@@ -9,6 +9,29 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-12 (Sebbe) — Två filmer till: Supportagenten och en ren leadsfilm
+
+**Beslut.** Två nya Instagram-filmer i `marknad/video`, 22 sekunder var, i
+9:16 och 4:5: en om Supportagenten (natten då kontoret är stängt) och en
+ljus, typografisk film om Iris i fyra steg. Sebbes beställning: "ännu
+proffsigare", "anpassa storleken så att de ryms perfekt i en instagram
+inlägg/reel", och "attraktiva texter som företagskunder kommer snappa upp".
+
+**Resonemang.** Storleken löses med en gemensam säker yta: 4:5-filen är exakt
+mittbeskärningen av 9:16-filen, så samma bild visas i flödet, i rutnätet och
+som reel. Texterna håller sig till det sajten redan säger om agenterna
+(`lib/llms.ts`): svenska och engelska, chatt och mejl, svar ur kundens egen
+kunskapsbas, återbetalningar till en människa, och en människa som godkänner
+Iris utskick. "Svar på 4 sekunder" och morgonrapportens tal är illustration
+och bär raden "Illustration med påhittade exempel"; ingen text påstår en
+svarsfrekvens eller en garanterad svarstid.
+
+**I koden.** `marknad/video/src/filmer/Support.tsx` och `LeadsRen.tsx`,
+`src/delar/Typ.tsx` (ytan `YTA2`), `ljud/synt.py` med ett skript per film,
+`rendera.mjs`.
+
+---
+
 ## 2026-11-10 (Sebbe) — Stabilitetsarbetet, fas 2 till 4: mät först, och låt mätningen välja ändringen
 
 **Beslut.** Sebbe: "kör klart alla faser och allting du ska göra, du får

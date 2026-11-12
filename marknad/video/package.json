@@ -2,11 +2,11 @@
   "name": "snajp-marknadsvideo",
   "private": true,
   "version": "1.0.0",
-  "description": "Instagram-reel om Iris: fran korning till svar. Fristaende Remotion-projekt, ingen del av appen.",
+  "description": "Snajps Instagram-filmer: Iris (korning till svar), Supportagenten och den rena leadsfilmen. Fristaende Remotion-projekt, ingen del av appen.",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "ljud": "python ljud/gor_ljud.py",
-    "rendera": "remotion render src/index.ts Reel-9x16 out/snajp-iris-reel-9x16.mp4 && remotion render src/index.ts Flode-4x5 out/snajp-iris-flode-4x5.mp4",
+    "ljud": "python ljud/gor_ljud.py && python ljud/gor_ljud_support.py && python ljud/gor_ljud_leadsren.py",
+    "rendera": "node rendera.mjs",
     "typkoll": "tsc --noEmit"
   },
   "dependencies": {
