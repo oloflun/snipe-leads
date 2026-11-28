@@ -143,6 +143,32 @@ INTE är byggda med skälet rad för rad, vilka ändpunkter vyn anropar, vad som
 kontroller du körde med utfall i siffror, bildernas filnamn, och allt du inte kunde verifiera. En lucka
 du redovisar är bättre än en du döljer: säg aldrig "klart" om en rad som saknas.
 
+## Antons första genomgång (2026-11-28): bygg efter det här från början
+
+Orden står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md` (§ Navigeringen i huvudkategorier,
+§ Översikterna, § Uppgiftens panel, § Tavlan i sidled). Varje punkt nedan kommer ur något han såg.
+
+- **Navigeringen är kategorier.** En ny vy får `kategori` i `lib/crm/navigering.ts` (kunder, leads,
+  kundtjanst, kvitton, data, plattform), och `kortnamn` när kategorin redan säger det ("Översikt" under
+  Leads). Lägg aldrig en post i `CrmRam` direkt, och lägg aldrig något nytt i sidofältets fot: där står
+  bara Inställningar och Till arbetsytan.
+- **Detaljer öppnas i en panel i samma vy**, styrd av adressen (`?lead=`, `?uppgift=`), med det posten
+  hör till (affären, kunden) i grupper och en länk som öppnar posten. Skicka aldrig användaren till en
+  annan sida för att se det en panel kan visa (`UppgiftPanel.tsx` är mönstret).
+- **Inga interna agentnamn i texten.** Jev heter Förbedömning för kunden. Fältnamnen i API:t får heta
+  vad de heter.
+- **Ett tips över ett diagram ligger överst**, och det som står i diagrammet (ringens tal) tonas bort
+  medan tipset visas. Använd `Ringdiagram` och `Veckograf` i `diagram.tsx`, rita inga egna.
+- **En popover från sidofältet ryms i sidofältet** (232 px). Mät dess bredd.
+- **En bred yta går att röra sig i sidled** med hjul, med drag i tom yta och med pilar, och ett drag
+  öppnar aldrig det man drog i (`tavlarullning.ts`). Rullningslisten ska synas: ta bilden med
+  `chromium.launch(ignore_default_args=["--hide-scrollbars"])`, annars döljer headless den.
+- **Varje del har en översikt** med en rad om fyra nyckeltal (`Nyckeltalskort`, med `jamforelse` mot
+  förra perioden där svaret bär den) och kort två i bredd. Ett nytt tal hör hemma i den befintliga
+  raden eller i ett befintligt kort, inte i en ny ruta.
+- **Bladet rullar inuti sig självt**: en helsidesbild visar bara vecket. Rulla bladets innehåll och ta
+  en bild per skärm.
+
 ## Lärdomar ur stegen 4.1 till 4.4 (orkestratorns bildgranskning: gör rätt från början)
 
 - **Besluten för en post står i panelens fot, aldrig under vecket.** Godkänn, Spara, Avvisa och liknande
@@ -164,4 +190,4 @@ du redovisar är bättre än en du döljer: säg aldrig "klart" om en rad som sa
 - **Disken C: är nästan full (omkring 0,6 GB).** Skriv ingenting utöver koden och bilderna du behöver:
   inga loggdumpar, inga kopior av filer, inga hjälpfiler i repot. Högst omkring 25 bilder per steg.
   Faller ett kommando på "No space left on device": stanna, stäng servern och skriv det i rapporten.
-- Invarianterna är i dag 769 gröna och 89 överhoppade.
+- Invarianterna är i dag 778 gröna och 91 överhoppade (2026-11-28).

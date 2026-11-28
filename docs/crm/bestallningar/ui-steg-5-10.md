@@ -1,5 +1,9 @@
 # Steg 5.10: `/crm/att-gora`
 
+**Ändrat 2026-11-28:** den totala översikten har kortet Väntar på dig (uppgifter ur CRM:et och hos Iris).
+Var kön Att göra står i sidofältet är inte avgjort: fråga Anton innan steget startar. Den får inte
+upprepa talen i översiktens nyckeltal.
+
 Bildernas prefix: `510-`, och de sparas i `docs/crm/bilder/fas5/` (inte fas4: det är det enda
 som skiljer fas 5 från den gemensamma beställningen). Läs `git log --oneline -25` och
 `ls components/crm/app components/crm/app/*/` först: fas 4 är byggd, och du ÅTERANVÄNDER dess mönster

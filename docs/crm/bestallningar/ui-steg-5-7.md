@@ -1,5 +1,10 @@
 # Steg 5.7: `/crm/kundtjanst` med Översikt och Ärenden (Ärenden, Testmail, Dolda)
 
+**Ändrat 2026-11-28:** Support-översikten `/crm/kundtjanst` är byggd (`components/crm/app/SupportOversiktVy.tsx`,
+commit `66c586d0`), och kategorin Support finns. Bygg Ärenden (Ärenden, Testmail, Dolda) som poster i
+kategorin `kundtjanst`, och peka om översiktens rader och Väntar på dig från dagens `/dashboard/support`
+till ärendevyn.
+
 Bildernas prefix: `57-`, och de sparas i `docs/crm/bilder/fas5/` (inte fas4: det är det enda
 som skiljer fas 5 från den gemensamma beställningen). Läs `git log --oneline -25` och
 `ls components/crm/app components/crm/app/*/` först: fas 4 är byggd, och du ÅTERANVÄNDER dess mönster

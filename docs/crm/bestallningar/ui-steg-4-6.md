@@ -1,5 +1,9 @@
 # Steg 4.6: tråd- och inkorgsvyn och `/crm/iris/konversationer`
 
+**Ändrat 2026-11-28:** Konversationer blir en post i kategorin Leads (`kategori: "leads"`). Leads-översikten
+(`IrisOversiktVy.tsx`) har kortet Svar som väntar på dig, som i dag öppnar leadets panel: peka om dess rader
+till trådvyn när den finns.
+
 Bildernas prefix: `46-`. Läs `git log --oneline -15` först: stegen före ditt är byggda, och du återanvänder deras komponenter (läs dem) i stället för att bygga egna.
 
 ## Raderna

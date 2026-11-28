@@ -1,5 +1,10 @@
 # Steg 4.10, 4.11 och 4.12: kampanjer, Iris-översikten och bolagssöket
 
+**Ändrat 2026-11-28:** 4.11, Leads-översikten `/crm/iris`, är byggd (`components/crm/app/iris/IrisOversiktVy.tsx`,
+commit `66c586d0`) på Antons beställning. Bygg bara 4.10 och 4.12, och diagrammen över körningarna
+(OV-033 till OV-036) och LU-174 in i den befintliga översikten om du rör den. Kategorin heter Leads, inte
+Iris, i sidofältet.
+
 Bildernas prefix: `410-`. Läs `git log --oneline -15` först: stegen före ditt är byggda, och du återanvänder deras komponenter (läs dem) i stället för att bygga egna.
 
 ## Raderna

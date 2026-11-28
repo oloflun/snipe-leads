@@ -1,5 +1,10 @@
 # Steg 5.1: inställningsskalet `/crm/installningar`
 
+**Ändrat 2026-11-28:** Inställningar är en fast post längst ned i sidofältet och pekar på dagens `/settings`.
+Peka om den till `/crm/installningar` när skalet är byggt (`CrmRam.tsx`, sidofältets fot) och ta bort
+raden ur arbetsytemenyn om den kommer tillbaka där. Inställningarnas undermeny är inte en kategori i
+sidofältet, utan sidans egen meny.
+
 Bildernas prefix: `51-`, och de sparas i `docs/crm/bilder/fas5/` (inte fas4: det är det enda
 som skiljer fas 5 från den gemensamma beställningen). Läs `git log --oneline -25` och
 `ls components/crm/app components/crm/app/*/` först: fas 4 är byggd, och du ÅTERANVÄNDER dess mönster

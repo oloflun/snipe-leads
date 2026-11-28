@@ -8,8 +8,9 @@ export const meta = {
   ],
 }
 
-const S = 'C:/Users/ANTONL~1/AppData/Local/Temp/claude/05d8e7d92420aa22/4b7c04f9-a411-45fa-addb-72e117ec542a/scratchpad/'
 const ROT = 'C:/Users/Anton L/snipe-leads/.claude/worktrees/snajp-crm-dd0d83'
+// Beställningarna ligger i repot sedan 2026-11-28 (förr i en sessions scratchpad).
+const S = ROT + '/docs/crm/bestallningar/'
 const GEMENSAMT = S + 'ui-gemensamt.md'
 const STEG = (args && args.steg) || []
 
