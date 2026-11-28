@@ -130,7 +130,9 @@ Orkestratören gör den slutliga visuella bedömningen, men du ska ha sett din e
 uppenbara (text som kapas, överlapp, vågrät rullning på telefon, tomma ytor, fel i mörkt läge).
 
 1. Kontrollera ledigt minne i PowerShell: `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory/1024`
-   ska vara över 4000 (MB). Under det: ta inga bilder, skriv det i rapporten.
+   Över 4000 (MB): som vanligt. Mellan 3000 och 4000: CLAUDE.md tillåter EN server, så starta den
+   ändå om inget annat lyssnar på 3005 eller 3111, ta bilderna i en följd och stäng den direkt. Under
+   3000: ta inga bilder, skriv det i rapporten. Committa aldrig en synlig ändring du inte sett.
 2. Kontrollera att gsap och lenis är riktiga mappar, inte länkar (`ls -la node_modules | grep -iE " gsap| lenis"`).
    Är de länkar svarar varje sida 500: skriv det i rapporten och ta inga bilder (orkestratören lagar det).
    Kontrollera att port 3111 är ledig (`Get-NetTCPConnection -LocalPort 3111 -State Listen`). Starta EN
