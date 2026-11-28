@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, CalendarClock, Clock, FilePlus2, Send, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock, FilePlus2, MessagesSquare, Send, Undo2 } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -234,7 +234,13 @@ export function UtkastPanel({
                 {/* Besluten och utfallet för ett utkast som väntar: redigeraren ritar dem här (prop fot). */}
                 {ko ? <div ref={setFot} className="min-w-0 flex-1 basis-full sm:basis-0" /> : null}
                 {prospekt ? (
-                  <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads?lead=${encodeURIComponent(prospekt)}`} />
+                  <HStack gap={1} vAlign="center" wrap="wrap">
+                    <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads?lead=${encodeURIComponent(prospekt)}`} />
+                    {/* Ett utskick som fått svar: vägen till hela tråden, där svaret besvaras (steg 4.6). */}
+                    {rad?.thread_id && rad.konversation?.some((m) => m.direction === "inbound") ? (
+                      <Button label={text({ sv: "Hela konversationen", en: "The whole conversation" })} variant="ghost" icon={<Icon icon={MessagesSquare} size="sm" />} href={`${bas}/iris/konversationer?trad=${encodeURIComponent(rad.thread_id)}`} />
+                    ) : null}
+                  </HStack>
                 ) : (
                   <Text type="supporting" color="secondary">
                     {ko?.created_at ? (

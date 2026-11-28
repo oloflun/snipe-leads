@@ -26,6 +26,7 @@ import {
   LayoutDashboard,
   ListTodo,
   Mail,
+  MessagesSquare,
   Phone,
   Plug,
   Radar,
@@ -59,7 +60,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -75,6 +76,8 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   utkast: { ton: "bla", ikon: FilePen, namn: { sv: "Utkast", en: "Drafts" } },
   // Iris körningar (/crm/iris/korningar, steg 4.4): mossa, den tredje färgen i Iris-sektionen bredvid ockra och blått.
   korningar: { ton: "mossa", ikon: Radar, namn: { sv: "Körningar", en: "Runs" } },
+  // Iris konversationer (/crm/iris/konversationer, steg 4.6): sigill, den fjärde färgen i Iris-sektionen.
+  konversationer: { ton: "sigill", ikon: MessagesSquare, namn: { sv: "Konversationer", en: "Conversations" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },

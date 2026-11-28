@@ -24,7 +24,7 @@ import { leadsAnrop } from "@/lib/leads/suite";
  * svarsutkast och möten hos Iris.
  *
  * Två delar som läser samma tal:
- * - räknaren på menyposten Leads (registret: `raknare: "leadsnotiser"`), i ockra
+ * - räknaren på menyposten Konversationer och kategorin Leads (registret: `raknare: "leadsnotiser"`), i ockra
  *   som `crm-railtal`, och
  * - klockan i sidhuvudet (`NotisKlocka`), som öppnar listan med Markera alla som lästa.
  *

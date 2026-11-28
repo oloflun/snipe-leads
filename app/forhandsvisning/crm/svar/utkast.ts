@@ -31,10 +31,10 @@ const SIG = {
   webb: "exempelbolaget.test",
   bolag: "Exempelbolaget AB"
 };
-const SIGNATUR = { ...SIG, text: [SIG.namn, SIG.titel, SIG.verksamhet, SIG.telefon, SIG.epost, "", SIG.ort, SIG.webb, SIG.bolag].join("\n") };
+export const SIGNATUR = { ...SIG, text: [SIG.namn, SIG.titel, SIG.verksamhet, SIG.telefon, SIG.epost, "", SIG.ort, SIG.webb, SIG.bolag].join("\n") };
 const FOT =
   "--\nExempelbolaget AB, org.nr 559900-0000, Exempelgatan 1, 901 00 Umeå.\nVill du inte få fler mejl från oss? Avregistrera dig här: https://exempelbolaget.test/avregistrera/exempel";
-const SVANS = `${SIGNATUR.text}\n\n${FOT}`;
+export const SVANS = `${SIGNATUR.text}\n\n${FOT}`;
 
 /** Bolagen en sändspärr stoppar vid Godkänn och skicka eller Skicka nu, med spärrens egen mening. */
 const STOPP: Record<string, string> = {
@@ -148,7 +148,8 @@ function skickatrader() {
         subject: r.amne,
         body: `${brod(r)}\n\n${SVANS}`,
         sent_at: r.skickat_at,
-        thread_id: null,
+        // Konversationerna i svar/konversationer.ts har samma tråd-id, så att Hela konversationen landar rätt.
+        thread_id: konv ? `00000000-0000-4000-c000-${String(100000000000 + i).slice(-12)}` : null,
         prospect_id: r.id,
         company_name: r.company_name,
         contact_name: r.contact_name,

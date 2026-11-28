@@ -86,7 +86,10 @@ export const NAVPOSTER: Navpost[] = [
     byggd: true
   },
   // Steg 4.2: Iris leads som lista och panel (components/crm/app/iris/LeadsVy.tsx).
-  fran("leads", "leads", { nyckel: "iris/leads", produkt: "leads", raknare: "leadsnotiser" }),
+  fran("leads", "leads", { nyckel: "iris/leads", produkt: "leads" }),
+  // Steg 4.6: Iris konversationer, tråd- och inkorgsvyn (components/crm/app/iris/KonversationerVy.tsx).
+  // Räknaren för olästa notiser står här, som på dagens flik Konversationer (LR-004), och därmed på kategorin.
+  fran("konversationer", "leads", { nyckel: "iris/konversationer", produkt: "leads", raknare: "leadsnotiser" }),
   // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
   fran("utkast", "leads", { nyckel: "iris/utkast", produkt: "leads" }),
   // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).

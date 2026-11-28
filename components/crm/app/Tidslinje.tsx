@@ -727,7 +727,7 @@ export function Tidslinje({
           const r = rad(p, text, locale);
           const kalla = varifran(p, text);
           // Raden leder vidare dit saken finns: affären i CRM:et, leadet och konversationen i Leads.
-          // Leadet öppnas i CRM:ets Iris-panel (steg 4.2); konversationen bor kvar i dagens Leads tills den vyn finns.
+          // Leadet öppnas i CRM:ets Iris-panel (steg 4.2), konversationen i Iris konversationer (steg 4.6).
           const iLeads = p.link?.kind === "conversation";
           const affar =
             p.link?.kind === "deal"
@@ -735,7 +735,7 @@ export function Tidslinje({
               : p.link?.kind === "lead"
                 ? `${bas}/iris/leads?lead=${encodeURIComponent(p.link.id)}`
                 : p.link?.kind === "conversation"
-                  ? `/dashboard/leads?vy=konversationer&trad=${encodeURIComponent(p.link.id)}`
+                  ? `${bas}/iris/konversationer?trad=${encodeURIComponent(p.link.id)}`
                   : null;
           return (
             <li key={p.key} className="crm-tidslinje-rad">

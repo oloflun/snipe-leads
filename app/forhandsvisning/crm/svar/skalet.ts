@@ -8,33 +8,12 @@
  * - `POST /api/snajp-support/leads/notiser/last` `{ ids? }` → `{ lasta, olasta }`
  * - `GET  /api/admin/kunder` → `{ tenants: [{ slug, name }] }` (app/api/admin/kunder/route.ts)
  *
- * Påhittade bolag, märkta som exempel här och bara här. Markera som lästa ändrar
+ * Påhittade bolag, märkta som exempel här och bara här. Notiserna kommer ur
+ * konversationernas exempel (svar/konversationer.ts). Markera som lästa ändrar
  * datan, så att räknaren och listan följer med tills sidan laddas om.
  */
-
-type Notis = {
-  id: string;
-  typ: "svar" | "utkast" | "mote" | "overlamnat";
-  tid: string;
-  last: boolean;
-  thread_id: string | null;
-  prospect_id: string;
-  company_name: string | null;
-  klass: string | null;
-  oppnat: boolean;
-};
-
-const nu = Date.now();
-const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
-
-// Exempel: inga riktiga bolag.
-const NOTISER: Notis[] = [
-  { id: "00000000-0000-4000-8000-0000000000a1", typ: "svar", tid: iso(12), last: false, thread_id: "t1", prospect_id: "p1", company_name: "Exempelbolaget AB", klass: "positivt", oppnat: false },
-  { id: "00000000-0000-4000-8000-0000000000a2", typ: "utkast", tid: iso(14), last: false, thread_id: "t1", prospect_id: "p1", company_name: "Exempelbolaget AB", klass: null, oppnat: false },
-  { id: "00000000-0000-4000-8000-0000000000a3", typ: "mote", tid: iso(95), last: false, thread_id: "t2", prospect_id: "p2", company_name: "Hittepå Bygg AB", klass: null, oppnat: false },
-  { id: "00000000-0000-4000-8000-0000000000a4", typ: "utkast", tid: iso(60 * 26), last: true, thread_id: "t3", prospect_id: "p3", company_name: "Låtsas Logistik AB", klass: null, oppnat: true },
-  { id: "00000000-0000-4000-8000-0000000000a5", typ: "svar", tid: iso(60 * 50), last: true, thread_id: "t4", prospect_id: "p4", company_name: "Attrapp Energi AB", klass: "fraga", oppnat: false }
-];
+// Notiserna är konversationernas händelser, så att en öppnad tråd släcker sina.
+import { markeraNotiserLasta, notiser, olastaNotiser } from "./konversationer";
 
 const KUNDER = [
   { slug: "exempelbolaget", name: "Exempelbolaget AB" },
@@ -44,8 +23,6 @@ const KUNDER = [
   { slug: "skissad-verkstad", name: "Skissad Verkstad AB" },
   { slug: "demokontot", name: "Demokontot" }
 ];
-
-const olasta = () => NOTISER.filter((n) => !n.last).length;
 
 function json(kropp: unknown, status = 200) {
   return new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
@@ -58,11 +35,11 @@ export function svaraSkalet(url: URL, init?: RequestInit): Promise<Response> | n
   const vanta = <T,>(svar: () => T) => new Promise<T>((r) => setTimeout(() => r(svar()), 160));
 
   if (vag === "/api/snajp-support/leads/notiser/antal" && metod === "GET") {
-    return vanta(() => json({ olasta: olasta() }));
+    return vanta(() => json({ olasta: olastaNotiser() }));
   }
   if (vag === "/api/snajp-support/leads/notiser" && metod === "GET") {
     const grans = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 30) || 30, 100));
-    return vanta(() => json({ notiser: NOTISER.slice(0, grans), olasta: olasta() }));
+    return vanta(() => json({ notiser: notiser(grans), olasta: olastaNotiser() }));
   }
   if (vag === "/api/snajp-support/leads/notiser/last" && metod === "POST") {
     return vanta(() => {
@@ -73,14 +50,8 @@ export function svaraSkalet(url: URL, init?: RequestInit): Promise<Response> | n
           return {};
         }
       })();
-      let lasta = 0;
-      for (const n of NOTISER) {
-        if (!n.last && (!kropp.ids || kropp.ids.includes(n.id))) {
-          n.last = true;
-          lasta++;
-        }
-      }
-      return json({ lasta, olasta: olasta() });
+      const lasta = markeraNotiserLasta(kropp.ids ?? null);
+      return json({ lasta, olasta: olastaNotiser() });
     });
   }
   if (vag === "/api/admin/kunder" && metod === "GET") {

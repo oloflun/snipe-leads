@@ -81,7 +81,8 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const attBearbeta = fordelning.data ? FORE_UTSKICK.reduce((s, k) => s + (fordelning.data?.status[k] ?? 0), 0) : null;
   const utkast = ko.data ? ko.data.length : null;
   const vantande = (konversationer.data?.konversationer ?? []).filter((k) => k.att_gora).slice(0, 5);
-  const leadHref = (id: string) => `${bas}/iris/leads?lead=${encodeURIComponent(id)}`;
+  // Ett svar som väntar öppnas i sin tråd (steg 4.6), där utkastet till svar står sist.
+  const tradHref = (id: string) => `${bas}/iris/konversationer?trad=${encodeURIComponent(id)}`;
 
   return (
     <Sida
@@ -156,7 +157,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                 {vantande.map((k) => (
                   <Kortrad
                     key={k.thread_id}
-                    href={leadHref(k.prospect_id)}
+                    href={tradHref(k.thread_id)}
                     rubrik={k.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" })}
                     under={k.senaste_svar?.utdrag ?? undefined}
                     ton={k.utkast ? "ockra" : "bla"}

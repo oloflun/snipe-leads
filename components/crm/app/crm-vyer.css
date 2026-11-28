@@ -355,3 +355,29 @@
 .crm-vaxelrad + .crm-vaxelrad {
   border-top: 1px solid oklch(var(--ink) / 0.07);
 }
+
+/* ---------------------------------------------------------------------------
+ * Tråd- och inkorgsvyn (steg 4.6, Tradvy.tsx): listan till vänster med en
+ * hårlinje mot tråden, raderna med samma platta som sidofältets valda post.
+ * ------------------------------------------------------------------------- */
+@media (min-width: 640px) {
+  .crm-tradlista {
+    border-right: 1px solid oklch(var(--ink) / 0.08);
+  }
+}
+.crm-tradrad {
+  color: inherit;
+  transition: background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-tradrad:hover {
+    background-color: oklch(var(--ink) / 0.04);
+  }
+}
+.crm-tradrad.crm-tradrad-vald {
+  background-color: oklch(var(--ink) / 0.07);
+}
+.crm-tradrad:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 0;
+}

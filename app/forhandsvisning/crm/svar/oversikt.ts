@@ -4,7 +4,8 @@
  *
  * - `GET /api/snajp-support/analytics/weekly?weeks=` → `{ weeks: [{ week, start, new_leads, replies, sent, tickets, resolved, escalated }] }` (analytics.py)
  * - `GET /api/snajp-support/leads/prospects/fordelning` → `{ antal, status, kontaktvag }` (leads.py, listvy.fordelning)
- * - `GET /api/snajp-support/leads/konversationer` → `{ konversationer, antal, sammanfattning }` (leads_konversationer.py)
+ * - `GET /api/snajp-support/leads/konversationer`: svarar svar/konversationer.ts (steg 4.6), så att översikten och
+ *   konversationerna visar samma trådar
  * - `GET /api/snajp-support/support/oversikt` → `OversiktSvar` (support_oversikt.py), ur demons data
  * - `GET /api/snajp-support/inbox?limit=` → `{ emails }` (inbox.py)
  *
@@ -42,34 +43,6 @@ function veckor(antal: number) {
   });
 }
 
-// Exempel: konversationer med leads ur förhandsvisningens Iris-lista, så att en rad öppnar rätt lead.
-const KONVERSATIONER = [
-  { i: 2, steg: "svarat", svar: "Hej, låter intressant. Kan ni ringa mig på torsdag förmiddag?", tid: 25, olasta: 1, utkast: true, att_gora: true },
-  { i: 5, steg: "mote", svar: "Tack, vi ses den 4 december klockan 10.", tid: 60 * 5, olasta: 0, utkast: false, att_gora: false },
-  { i: 8, steg: "svarat", svar: "Vi har redan en leverantör, men skicka gärna en offert.", tid: 60 * 20, olasta: 1, utkast: true, att_gora: true },
-  { i: 11, steg: "aterkom", svar: "Hör av er efter nyår, då har vi budgeten klar.", tid: 60 * 30, olasta: 0, utkast: false, att_gora: true },
-  { i: 14, steg: "svarat", svar: "Vad kostar det per månad för tio användare?", tid: 60 * 50, olasta: 0, utkast: true, att_gora: true }
-].map((k) => {
-  const r = RADER[k.i % RADER.length];
-  return {
-    thread_id: `00000000-0000-4000-c000-${String(100000000000 + k.i).slice(-12)}`,
-    prospect_id: r.id,
-    company_name: r.company_name,
-    contact_name: r.contact_name,
-    contact_email: r.contact_email,
-    steg: k.steg,
-    svarsklass: null,
-    aterkom_datum: null,
-    aterkom_forfallet: false,
-    senaste_svar: { utdrag: k.svar, tid: iso(k.tid) },
-    utkast: k.utkast ? { message_id: `m-${k.i}`, subject: "Re: Telefoni för företag", tid: iso(k.tid - 5), flaggat: false } : null,
-    olasta: k.olasta,
-    antal_meddelanden: 3,
-    att_gora: k.att_gora,
-    senast: iso(k.tid)
-  };
-});
-
 const INBOX = [
   { id: "e1", subject: "Var är min beställning?", from_name: "Exempelkund", from_email: "kund1@exempel.test", received_at: iso(18), status: "awaiting_approval", classification: { category: "orderstatus" } },
   { id: "e2", subject: "Fel storlek, vill byta", from_name: "Exempelkund", from_email: "kund2@exempel.test", received_at: iso(52), status: "escalated", classification: { category: "retur_reklamation" } },
@@ -95,18 +68,6 @@ export function svaraOversikt(url: URL, init?: RequestInit): Promise<Response> |
         mejl: RADER.filter((r) => r.contact_email && !r.contact_phone).length,
         telefon: RADER.filter((r) => !r.contact_email && r.contact_phone).length,
         saknas: RADER.filter((r) => !r.contact_email && !r.contact_phone).length
-      }
-    }));
-  }
-  if (v === "/leads/konversationer") {
-    return vanta(() => ({
-      konversationer: KONVERSATIONER,
-      antal: { alla: KONVERSATIONER.length, att_gora: KONVERSATIONER.filter((k) => k.att_gora).length, utkast: KONVERSATIONER.filter((k) => k.utkast).length, mote: 1 },
-      sammanfattning: {
-        nya_svar: KONVERSATIONER.filter((k) => k.olasta && k.senaste_svar).length,
-        utkast_vantar: KONVERSATIONER.filter((k) => k.utkast).length,
-        moten: KONVERSATIONER.filter((k) => k.steg === "mote").length,
-        aterkom_idag: 0
       }
     }));
   }
