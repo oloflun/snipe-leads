@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarClock, CalendarX2, Columns3, Plus, SearchX } from "lucide-react";
+import { CalendarClock, CalendarX2, ChevronLeft, ChevronRight, Columns3, Plus, SearchX } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -21,6 +21,7 @@ import { Postchip, Prick, tonFor, tonklass, useBestallning, useSmal, Vyval } fro
 import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Stegdialog } from "@/components/crm/app/Stegdialog";
+import { useTavlarullning } from "@/components/crm/app/tavlarullning";
 import { STEGTYPER, belopp, sannolikhet, summa, type Affar, type Affarssteg, type Tavelsteg, type Tavla } from "@/lib/crm/affar";
 import { CrmFel, crmAnrop, dagtext, idagLokalt, type Bolag, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -71,6 +72,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  const rullning = useTavlarullning();
   const params = useSearchParams();
   const adressensPost = params?.get("affar") ?? null;
   const [postId, setPostId] = useState<string | null>(adressensPost);
@@ -386,6 +388,8 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         className="crm-tavla-kort"
         draggable={!smal && !flyttar}
         onClick={() => {
+          // Ett försök att dra eller panorera öppnar aldrig kortet (Antons punkt 6).
+          if (rullning.rorde()) return;
           setPost(a);
           sattPost(a.id);
         }}
@@ -570,7 +574,29 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         )
       }
       vyradHoger={
-        <div className="min-w-0 flex-1 sm:w-[260px] sm:flex-none">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+          {/* Pilarna: en kolumn åt gången, för tangentbordet och den som inte hittar rullningen. */}
+          {vy === "tavla" && tavla && !smal && (rullning.kanter.vanster || rullning.kanter.hoger) ? (
+            <span className="flex items-center gap-1">
+              <IconButton
+                variant="ghost"
+                size="sm"
+                icon={<Icon icon={ChevronLeft} size="sm" />}
+                label={text({ sv: "Visa stegen till vänster", en: "Show the stages to the left" })}
+                isDisabled={!rullning.kanter.vanster}
+                onClick={() => rullning.steg(-1)}
+              />
+              <IconButton
+                variant="ghost"
+                size="sm"
+                icon={<Icon icon={ChevronRight} size="sm" />}
+                label={text({ sv: "Visa stegen till höger", en: "Show the stages to the right" })}
+                isDisabled={!rullning.kanter.hoger}
+                onClick={() => rullning.steg(1)}
+              />
+            </span>
+          ) : null}
+          <div className="min-w-0 flex-1 sm:w-[260px] sm:flex-none">
           <TextInput
             type="search"
             label={text({ sv: "Sök affärer", en: "Search deals" })}
@@ -583,6 +609,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             width="100%"
             controlClassName="crm-sokfalt"
           />
+          </div>
         </div>
       }
     >
@@ -613,7 +640,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           />
         </div>
       ) : (
-        <div className="crm-tavla" onDragEnd={slapp}>
+        <div className="crm-tavla" ref={rullning.satt} onDragEnd={slapp}>
           {synliga.map(kolumn)}
         </div>
       )}

@@ -270,7 +270,8 @@ export const antalJobb = (k: Korning | null | undefined) => k?.jobs?.length ?? k
 /** Trattens steg i kundens ord (LK-031, LK-042). Okända steg visas som de står. */
 export const STEG: Record<string, Localized> = {
   register: { sv: "Registret", en: "Register" },
-  jev: { sv: "Jev", en: "Jev" },
+  // Steget heter "jev" i motorn; för kunden är det förbedömningen (Antons punkt 4, 2026-11-28).
+  jev: { sv: "Förbedömningen", en: "Pre-assessment" },
   "förfilter": { sv: "Förfiltret", en: "Pre-filter" },
   existens: { sv: "Existenskontrollen", en: "Existence check" },
   research: { sv: "Researchen", en: "Research" },
@@ -281,7 +282,7 @@ export const STEG: Record<string, Localized> = {
 /** Vad varje steg gör, för förklaringen under tratten. */
 export const STEG_VAD: Record<string, Localized> = {
   register: { sv: "Föll i registrets filter på bransch, ort eller storlek.", en: "Dropped by the register's filter on industry, location or size." },
-  jev: { sv: "Jev bedömde att bolaget inte passar er målgrupp.", en: "Jev judged that the company does not fit your target group." },
+  jev: { sv: "Förbedömningen fann att bolaget inte passar er målgrupp.", en: "The pre-assessment found that the company does not fit your target group." },
   "förfilter": { sv: "Föll på storlek, bransch, område eller en utesluten domän.", en: "Dropped on size, industry, area or an excluded domain." },
   existens: { sv: "Bolagets egen sajt kunde inte styrka att bolaget finns.", en: "The company's own site could not confirm that it exists." },
   research: { sv: "Researchen fann att bolaget inte blev ett leverbart lead.", en: "The research found that the company did not become a deliverable lead." },

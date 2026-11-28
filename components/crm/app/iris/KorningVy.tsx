@@ -829,7 +829,7 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
             id="crm-korning-tratt"
             titel={text({ sv: "Tratten", en: "The funnel" })}
             hoger={nBortvalda > 0 ? <Button size="sm" variant="ghost" label={text({ sv: "Se de bortvalda", en: "See the dropped" })} onClick={() => setFlik("bortvalda")} /> : undefined}
-            fot={text({ sv: "Registrets och Jevs bortval kostar inget. Ett bolag prövas aldrig två gånger.", en: "The register's and Jev's drops cost nothing. A company is never tried twice." })}
+            fot={text({ sv: "Registrets och förbedömningens bortval kostar inget. Ett bolag prövas aldrig två gånger.", en: "Drops by the register and the pre-assessment cost nothing. A company is never tried twice." })}
           >
             <ul className="flex flex-col">
               <li className="flex items-baseline justify-between gap-3 border-b border-ink/[0.07] py-2">

@@ -108,7 +108,8 @@ export function Sida({
               utfyllnad === "sida"
                 ? "px-4 pb-8 pt-2 sm:px-6"
                 : utfyllnad === "tavla"
-                  ? "flex min-h-full flex-col border-t border-ink/[0.08]"
+                  ? // Bladets innehåll går 8 px under bladets synliga kant: utan luft hamnar tavlans rullningslist där.
+                    "flex h-full min-h-0 flex-col border-t border-ink/[0.08] pb-4"
                   : "border-t border-ink/[0.08]"
             }
           >

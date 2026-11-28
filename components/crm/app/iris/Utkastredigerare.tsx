@@ -8,7 +8,6 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -443,6 +442,8 @@ export function Utkastredigerare({
 
   const lasning = { isDisabled: !skriv.far || upptagen != null || ai.pagar != null, tooltip: skriv.skal ?? undefined };
   const visaFalt = redigerbar && !skrivs;
+  // Email Studios val (AP15) går bara på en text som står i rutan och får ändras.
+  const kanBearbeta = Boolean(kontext) && visaFalt;
   const rader = Math.min(22, Math.max(8, falt.text.split("\n").length + Math.floor(falt.text.length / 72) + 1));
   const aiNamn = (v: Studioval) => text(STUDIOVAL.find((s) => s.v === v)?.namn ?? { sv: v, en: v });
 
@@ -582,9 +583,54 @@ export function Utkastredigerare({
         </section>
       ) : null}
 
-      {/* Skriv om: Iris skriver ett nytt utkast, med struktur och önskemål. */}
+      {/* Skriv om (Antons punkt 5, 2026-11-28): samma val som Email Studio för texten som står här,
+          och ett nytt utkast från Iris med struktur och önskemål. Ett kort, två delar. */}
       {omskrivning ? (
-        <div className="crm-skrivyta flex flex-col gap-3 rounded-[16px] p-4">
+        <div className="crm-skrivyta flex flex-col gap-4 rounded-[16px] p-4">
+          {kanBearbeta ? (
+            <section className="flex flex-col gap-2" aria-labelledby={`${nyckel}-bearbeta`}>
+              <span id={`${nyckel}-bearbeta`} className="text-[0.875rem] font-semibold text-ink">
+                {text({ sv: "Bearbeta texten", en: "Edit the text" })}
+              </span>
+              <p className="text-[0.8125rem] text-ink-muted">
+                {text({
+                  sv: "AI:n arbetar på texten som står här. Kortare, Förbättra, Personalisera, Ny vinkel och Översätt skrivs in direkt och går att ångra. Resten visas bredvid, och du väljer.",
+                  en: "The AI works on the text shown here. Shorter, Improve, Personalise, New angle and Translate are written in directly and can be undone. The rest is shown beside it, and you choose."
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {STUDIOVAL.map((s) => (
+                  <Button
+                    key={s.v}
+                    size="sm"
+                    variant="secondary"
+                    label={text(s.namn)}
+                    icon={DIREKTA.has(s.v) ? <Icon icon={Sparkles} size="sm" /> : undefined}
+                    {...lasning}
+                    onClick={() => {
+                      setOmskrivning(null);
+                      void korStudio(s.v);
+                    }}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {!kanBearbeta && kontext && !skrivs ? (
+            // Ett stoppat eller skickat utkast går inte att ändra, och då inte heller att bearbeta med AI:n.
+            <p className="text-[0.8125rem] text-ink-muted">
+              {text({
+                sv: "Det här utkastet går inte att ändra, så AI:ns val för texten (Kortare, Förbättra, Personalisera och de andra) finns inte här. Låt Iris skriva ett nytt utkast, så kan du bearbeta det innan du godkänner.",
+                en: "This draft cannot be changed, so the AI's options for the text (Shorter, Improve, Personalise and the others) are not available here. Let Iris write a new draft, and you can edit it before you approve."
+              })}
+            </p>
+          ) : null}
+          {kanBearbeta && skrivOm ? <hr className="border-ink/[0.08]" /> : null}
+          {skrivOm ? (
+          <section className="flex flex-col gap-3" aria-labelledby={`${nyckel}-nytt`}>
+          <span id={`${nyckel}-nytt`} className="text-[0.875rem] font-semibold text-ink">
+            {text({ sv: "Nytt utkast från Iris", en: "New draft from Iris" })}
+          </span>
           {skrivOm?.struktur ? (
             <div className="max-w-[320px]">
               <StrukturVal value={omskrivning.struktur} onChange={(v) => setOmskrivning((o) => (o ? { ...o, struktur: v } : o))} />
@@ -605,9 +651,13 @@ export function Utkastredigerare({
           <p className="text-[0.8125rem] text-ink-muted">
             {text({ sv: "Det väntande utkastet ersätts och skickas aldrig. Det nya väntar på ditt ja.", en: "The pending draft is replaced and never sent. The new one waits for your yes." })}
           </p>
+          </section>
+          ) : null}
           <HStack gap={2} justify="end">
             <Button size="sm" variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} isDisabled={upptagen === "skriv"} onClick={() => setOmskrivning(null)} />
-            <Button size="sm" variant="primary" label={text({ sv: "Skriv om", en: "Rewrite" })} icon={<Icon icon={RefreshCw} size="sm" />} isLoading={upptagen === "skriv"} {...lasning} onClick={skrivOmNu} />
+            {skrivOm ? (
+              <Button size="sm" variant="primary" label={text({ sv: "Skriv nytt utkast", en: "Write a new draft" })} icon={<Icon icon={RefreshCw} size="sm" />} isLoading={upptagen === "skriv"} {...lasning} onClick={skrivOmNu} />
+            ) : null}
           </HStack>
         </div>
       ) : null}
@@ -616,24 +666,14 @@ export function Utkastredigerare({
         <div className="flex flex-wrap items-center gap-2">
           {fot ? null : knappGodkann}
           {fot ? null : knappSpara}
-          {skrivOm && !omskrivning ? (
-            <Button label={text({ sv: "Skriv om", en: "Rewrite" })} variant="secondary" icon={<Icon icon={RefreshCw} size="sm" />} {...lasning} onClick={startaOmskrivning} />
-          ) : null}
-          {kontext && visaFalt ? (
-            <DropdownMenu
-              button={{
-                label: ai.pagar ? text({ sv: `${aiNamn(ai.pagar)} pågår`, en: `${aiNamn(ai.pagar)} running` }) : text({ sv: "Bearbeta texten", en: "Edit the text" }),
-                variant: "ghost",
-                icon: <Icon icon={Sparkles} size="sm" />,
-                isLoading: ai.pagar != null,
-                isDisabled: lasning.isDisabled,
-                tooltip: lasning.tooltip
-              }}
-              items={STUDIOVAL.map((s) => ({
-                label: text(s.namn),
-                description: DIREKTA.has(s.v) ? text({ sv: "Skrivs in i texten", en: "Written into the text" }) : text({ sv: "Visas bredvid, du väljer", en: "Shown beside it, you choose" }),
-                onClick: () => void korStudio(s.v)
-              }))}
+          {(skrivOm || kanBearbeta) && !omskrivning ? (
+            <Button
+              label={ai.pagar ? text({ sv: `${aiNamn(ai.pagar)} pågår`, en: `${aiNamn(ai.pagar)} running` }) : text({ sv: "Skriv om", en: "Rewrite" })}
+              variant="secondary"
+              icon={<Icon icon={RefreshCw} size="sm" />}
+              isLoading={ai.pagar != null}
+              {...lasning}
+              onClick={startaOmskrivning}
             />
           ) : null}
           {provmejl && (provmejl.queueItemId || provmejl.messageId) ? (

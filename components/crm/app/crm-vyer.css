@@ -117,21 +117,37 @@
 
 /*
  * Affärstavlan: stegen som kolumner, affärerna som kort. Kolumnen är en tvättad
- * yta (som bladets bakgrund), kortet ett blad med hårlinje. Tavlan rullar i
- * sidled inuti bladet; sidan själv rullar aldrig i sidled.
+ * yta (som bladets bakgrund), kortet ett blad med hårlinje. Tavlan fyller
+ * bladets höjd och rullar i sidled inuti det, med rullningslisten längst ned i
+ * bladet; varje kolumn rullar sina kort själv (Antons punkt 6, 2026-11-28).
+ * Sidan själv rullar aldrig i sidled.
  */
 .crm-tavla {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
   align-items: flex-start;
   gap: 12px;
-  overflow-x: auto;
-  padding: 16px 24px 24px;
+  overflow: auto hidden;
+  padding: 16px 24px 16px;
   scroll-padding-inline: 24px;
+  overscroll-behavior-x: contain;
+}
+/* Tom yta går att dra i: tavlan följer musen (tavlarullning.ts). */
+@media (hover: hover) and (pointer: fine) {
+  .crm-tavla {
+    cursor: grab;
+  }
+}
+.crm-tavla[data-panorerar] {
+  cursor: grabbing;
+  user-select: none;
 }
 .crm-tavla-kolumn {
   display: flex;
   width: 288px;
+  max-height: 100%;
+  min-height: 0;
   flex: none;
   flex-direction: column;
   gap: 8px;
@@ -146,6 +162,11 @@
   min-height: 8px;
   flex-direction: column;
   gap: 8px;
+  /* Kolumnens kort rullar inuti kolumnen; huvudet och Lägg till står kvar. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin-inline: -4px;
+  padding: 2px 4px;
 }
 .crm-tavla-kolumn[data-mal="true"] {
   background-color: oklch(var(--ochre) / 0.1);
@@ -223,10 +244,17 @@
 /* Telefon: stegen under varandra över hela bredden, och 44 px att trycka på. */
 @media (max-width: 639.98px) {
   .crm-tavla {
+    flex: none;
     flex-direction: column;
     align-items: stretch;
-    overflow-x: visible;
+    overflow: visible;
     padding: 12px 16px 24px;
+  }
+  .crm-tavla-kolumn {
+    max-height: none;
+  }
+  .crm-tavla-kortlista {
+    overflow: visible;
   }
   .crm-tavla-kolumn {
     width: 100%;

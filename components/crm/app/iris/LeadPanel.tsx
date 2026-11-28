@@ -602,7 +602,7 @@ export function LeadPanel({
                             {post.jev?.triage || post.jev?.klassning ? (
                               <section className="flex flex-col gap-1.5">
                                 <Text type="label" color="secondary" weight="medium">
-                                  {text({ sv: "Jevs förbedömning", en: "Jev's pre-assessment" })}
+                                  {text({ sv: "Förbedömning", en: "Pre-assessment" })}
                                 </Text>
                                 <p className="max-w-[65ch] text-[0.875rem] leading-6 text-ink2">
                                   {[
