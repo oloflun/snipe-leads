@@ -728,7 +728,7 @@ export function Tidslinje({
           const kalla = varifran(p, text);
           // Raden leder vidare dit saken finns: affären i CRM:et, leadet och konversationen i Leads.
           // Leadet öppnas i CRM:ets Iris-panel (steg 4.2), konversationen i Iris konversationer (steg 4.6).
-          const iLeads = p.link?.kind === "conversation";
+          const iKonversationer = p.link?.kind === "conversation";
           const affar =
             p.link?.kind === "deal"
               ? `${bas}/affarer?affar=${encodeURIComponent(p.link.id)}`
@@ -748,12 +748,12 @@ export function Tidslinje({
                   <NextLink
                     href={affar}
                     className="crm-tidslinje-lank inline-flex items-center gap-1 text-[0.875rem] text-ink"
-                    title={iLeads ? text({ sv: "Öppna i Leads", en: "Open in Leads" }) : undefined}
+                    title={iKonversationer ? text({ sv: "Öppna i Konversationer", en: "Open in Conversations" }) : undefined}
                   >
                     <span className="min-w-0">{r.vad}</span>
                     {/* Pilen säger att raden leder vidare, också på pekskärm där inget hovras. */}
                     <Icon icon={ArrowUpRight} size="xsm" color="secondary" />
-                    {iLeads ? <span className="sr-only">{text({ sv: ", öppnas i Leads", en: ", opens in Leads" })}</span> : null}
+                    {iKonversationer ? <span className="sr-only">{text({ sv: ", öppnas i Konversationer", en: ", opens in Conversations" })}</span> : null}
                   </NextLink>
                 ) : (
                   <span className="text-[0.875rem] text-ink [overflow-wrap:anywhere]">{r.vad}</span>

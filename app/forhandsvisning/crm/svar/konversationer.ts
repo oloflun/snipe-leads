@@ -12,7 +12,8 @@
  * - `POST /leads/konversationer/{id}/utkast/generera` `{ instruktion }` → 202 `{ job_id, pagar }`; klart efter några sekunder
  * - `POST /leads/konversationer/{id}/steg` `{ steg, aterkom_datum }` → `{ steg, kasserat }` (422 för Återkom utan datum)
  * - `POST /leads/konversationer/{id}/extern` `{ riktning, text, tid }` → 201 `{ ok }`
- * - `GET  /inbox?klass=lead` → `{ emails, category_counts, status_counts, visar_test_i_arenden }`
+ * - `GET  /inbox?klass=lead&q=` → `{ emails, category_counts, status_counts, visar_test_i_arenden }` (q söker i ämne, brödtext och avsändarens adress)
+ * - `POST /inbox/{id}/hanterad` `{ hanterad }` → `{ email_id, hanterad_at }` (404 för ett okänt mejl)
  *
  * Notiserna (`/leads/notiser...`, svar/skalet.ts) läses ur samma händelser, så att
  * en tråd som öppnas släcker sina notiser i klockan och räknaren.
@@ -28,7 +29,7 @@ const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
 const dag = (dagar: number) => new Date(nu + dagar * 864e5).toISOString().slice(0, 10);
 
 type Typ = "svar" | "skickat" | "kasserat" | "utkast";
-type Medd = { id: string; typ: Typ; subject: string | null; body: string; tid: string; kasserad_at: string | null };
+type Medd = { id: string; typ: Typ; subject: string | null; body: string; tid: string; kasserad_at: string | null; ko?: "awaiting_review" | "queued" };
 type Extern = { nyckel: string; kalla: "citat" | "manuell"; riktning: "outbound" | "inbound"; avsandare: string | null; text: string; amne: string | null; tid: string; tid_ur_citat: boolean };
 type Handelse = { id: string; typ: string; kalla: "kod" | "manuell"; detalj: Record<string, unknown>; tid: string; notis: boolean; last: boolean };
 type Steg = "svarat" | "mote" | "aterkom" | "ej_intresserad" | "kontakta_inte";
@@ -214,7 +215,8 @@ const INKORG = [
     status: "lead",
     klass: "lead",
     classification: null,
-    attachment_count: 0
+    attachment_count: 0,
+    hanterad_at: null as string | null
   },
   {
     id: "00000000-0000-4000-e900-000000000002",
@@ -226,7 +228,8 @@ const INKORG = [
     status: "lead",
     klass: "lead",
     classification: null,
-    attachment_count: 0
+    attachment_count: 2,
+    hanterad_at: null as string | null
   },
   {
     id: "00000000-0000-4000-e900-000000000003",
@@ -238,7 +241,8 @@ const INKORG = [
     status: "lead",
     klass: "lead",
     classification: null,
-    attachment_count: 0
+    attachment_count: 1,
+    hanterad_at: iso(60 * 2) as string | null
   }
 ];
 
@@ -350,7 +354,7 @@ function trad(k: Konv) {
     externa: [...k.externa].sort((a, b) => a.tid.localeCompare(b.tid)),
     samtal: k.samtal,
     handelser: k.handelser.map((h) => ({ id: h.id, typ: h.typ, kalla: h.kalla, detalj: h.detalj, tid: h.tid, olast: h.notis && !h.last })).sort((a, b) => a.tid.localeCompare(b.tid)),
-    utkast: u ? { message_id: u.id, subject: u.subject ?? "", brodtext: u.body, svans: SVANS, tid: u.tid, handlingar: handlingar(u.body), ko_status: "awaiting_review" } : null,
+    utkast: u ? { message_id: u.id, subject: u.subject ?? "", brodtext: u.body, svans: SVANS, tid: u.tid, handlingar: handlingar(u.body), ko_status: u.ko ?? "awaiting_review" } : null,
     aterkom_forfallet: forfallet(k),
     generering: { pagar: k.generering.startad != null, fel: k.generering.fel, startad_at: k.generering.startad_at },
     forslag_mote: k.steg !== "mote" && /inbjudan|teams|invite|calendar|kalender/i.test(motestext),
@@ -415,6 +419,19 @@ function kropp<T>(init?: RequestInit): T {
   }
 }
 
+/**
+ * En tid utan zon är svensk tid, som i backenden (`tid.replace(tzinfo=STOCKHOLM)`): räknas om till
+ * UTC med Stockholms förskjutning just den dagen. En tid med zon lämnas som den är.
+ */
+function svenskTid(v: string): string {
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/.test(v)) return new Date(v).toISOString();
+  const somUtc = new Date(`${v.length === 16 ? `${v}:00` : v}Z`);
+  const delar = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Stockholm", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(somUtc);
+  const d = Object.fromEntries(delar.map((x) => [x.type, x.value]));
+  const iStockholm = Date.UTC(Number(d.year), Number(d.month) - 1, Number(d.day), Number(d.hour), Number(d.minute), Number(d.second));
+  return new Date(somUtc.getTime() - (iStockholm - somUtc.getTime())).toISOString();
+}
+
 const AVSLUTANDE = new Set<Steg>(["mote", "ej_intresserad", "kontakta_inte"]);
 const STATUS_FOR_STEG: Record<Steg, string> = { svarat: "replied", aterkom: "replied", mote: "meeting", ej_intresserad: "lost", kontakta_inte: "suppressed" };
 
@@ -426,7 +443,20 @@ export function svaraKonversationer(url: URL, init?: RequestInit): Promise<Respo
   const vanta = (svar: () => Response) => new Promise<Response>((r) => setTimeout(() => r(svar()), 220));
 
   if (v === "/inbox" && metod === "GET" && url.searchParams.get("klass") === "lead") {
-    return vanta(() => json({ emails: INKORG, category_counts: {}, status_counts: { lead: INKORG.length }, visar_test_i_arenden: false }));
+    // Som storage.list_emails: q söker i ämne, brödtext och avsändarens adress.
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const emails = INKORG.filter((e) => !q || [e.subject, e.body_text, e.from_email].some((f) => f?.toLowerCase().includes(q)));
+    return vanta(() => json({ emails, category_counts: {}, status_counts: { lead: emails.length }, visar_test_i_arenden: false }));
+  }
+  const hanterad = v.match(/^\/inbox\/([^/]+)\/hanterad$/);
+  if (hanterad && metod === "POST") {
+    return vanta(() => {
+      const e = INKORG.find((x) => x.id === decodeURIComponent(hanterad[1]));
+      if (!e) return fel(404, "Mejlet finns inte.");
+      const b = kropp<{ hanterad?: boolean }>(init);
+      e.hanterad_at = b.hanterad === false ? null : new Date().toISOString();
+      return json({ email_id: e.id, hanterad_at: e.hanterad_at });
+    });
   }
   if (v === "/leads/konversationer" && metod === "GET") return vanta(() => json(lista()));
 
@@ -467,6 +497,12 @@ export function svaraKonversationer(url: URL, init?: RequestInit): Promise<Respo
       if (!u) return fel(409, "Konversationen har inget utkast att skicka.");
       if (handlingar(u.body).length && !kropp<{ bekraftat_handlingar?: boolean }>(init).bekraftat_handlingar) {
         return fel(409, "Utkastet påstår att något redan är gjort. Kontrollera det och bekräfta innan du skickar.");
+      }
+      if (k === KONVERSATIONER[1]) {
+        // Exemplet för sändfönstret: godkänt, köat, skickas vardagar från 08:00 (backendens requeued).
+        u.ko = "queued";
+        k.handelser.push(handelse("skickat", 0, { message_id: u.id, utfall: "requeued" }, false, true, "manuell"));
+        return json({ utfall: "requeued", besked: "Godkänt. Mejlet skickas i tur och ordning från kön, vardagar från 08:00.", skal: null });
       }
       u.typ = "skickat";
       u.body = `${u.body}\n\nVänliga hälsningar\n\n${SVANS}`;
@@ -541,9 +577,10 @@ export function svaraKonversationer(url: URL, init?: RequestInit): Promise<Respo
     return vanta(() => {
       const b = kropp<{ riktning?: "outbound" | "inbound"; text?: string; tid?: string | null }>(init);
       if (!b.text?.trim()) return json({ detail: [{ msg: "Texten får inte vara tom." }] }, 422);
-      const h = handelse("extern", 0, { riktning: b.riktning ?? "outbound", text: b.text.trim(), tid: b.tid ?? null }, false, true, "manuell");
+      const tid = b.tid ? svenskTid(b.tid) : null;
+      const h = handelse("extern", 0, { riktning: b.riktning ?? "outbound", text: b.text.trim(), tid }, false, true, "manuell");
       k.handelser.push(h);
-      k.externa.push({ nyckel: h.id, kalla: "manuell", riktning: b.riktning ?? "outbound", avsandare: null, text: b.text.trim(), amne: null, tid: b.tid ?? h.tid, tid_ur_citat: false });
+      k.externa.push({ nyckel: h.id, kalla: "manuell", riktning: b.riktning ?? "outbound", avsandare: null, text: b.text.trim(), amne: null, tid: tid ?? h.tid, tid_ur_citat: false });
       return json({ ok: true }, 201);
     });
   }

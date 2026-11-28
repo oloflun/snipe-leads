@@ -25,6 +25,7 @@ type Konversation = {
   steg: string;
   senaste_svar: { utdrag: string; tid: string | null } | null;
   utkast: { subject: string | null } | null;
+  aterkom_forfallet?: boolean;
   att_gora: boolean;
   senast: string | null;
 };
@@ -139,18 +140,27 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-konversationer"
             titel={text({ sv: "Svar som väntar på dig", en: "Replies waiting for you" })}
-            hoger={<Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />}
+            hoger={<Kortlank label={text({ sv: "Alla konversationer", en: "All conversations" })} href={`${bas}/iris/konversationer`} />}
           >
             {konversationer.fel && !konversationer.data ? (
               <Kortfel igen={konversationer.igen} />
             ) : !konversationer.data ? (
               <Radskelett />
             ) : vantande.length === 0 ? (
+              // Två lägen, som dagens Leads (LU-024): konversationer finns men inget väntar, eller inget svar alls än.
               <EmptyState
                 isCompact
                 icon={<Icon icon={Inbox} size="lg" color="secondary" />}
-                title={text({ sv: "Inga svar väntar", en: "No replies are waiting" })}
-                description={text({ sv: "När ett lead svarar står det här, med Iris förslag på svar.", en: "When a lead replies it shows here, with Iris's suggested answer." })}
+                title={
+                  konversationer.data.konversationer.length
+                    ? text({ sv: "Inget väntar på dig just nu.", en: "Nothing is waiting for you right now." })
+                    : text({ sv: "Inga svar från leads än.", en: "No replies from leads yet." })
+                }
+                description={
+                  konversationer.data.konversationer.length
+                    ? undefined
+                    : text({ sv: "När ett lead svarar står det här, med Iris förslag på svar.", en: "When a lead replies it shows here, with Iris's suggested answer." })
+                }
               />
             ) : (
               <ul className="-mx-2 flex flex-col">
@@ -159,7 +169,19 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     key={k.thread_id}
                     href={tradHref(k.thread_id)}
                     rubrik={k.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" })}
-                    under={k.senaste_svar?.utdrag ?? undefined}
+                    // Orsaken står i text, inte bara i prickens färg (LU-024).
+                    under={
+                      <>
+                        <span className="font-medium text-ink2">
+                          {k.utkast
+                            ? text({ sv: "Utkast väntar", en: "Draft waiting" })
+                            : k.aterkom_forfallet
+                              ? text({ sv: "Återkom i dag", en: "Follow up today" })
+                              : text({ sv: "Nytt svar", en: "New reply" })}
+                        </span>
+                        {k.senaste_svar?.utdrag ? ` · ${k.senaste_svar.utdrag}` : null}
+                      </>
+                    }
                     ton={k.utkast ? "ockra" : "bla"}
                     tid={k.senast}
                   />

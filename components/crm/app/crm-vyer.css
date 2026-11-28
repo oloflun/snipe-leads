@@ -360,7 +360,7 @@
  * Tråd- och inkorgsvyn (steg 4.6, Tradvy.tsx): listan till vänster med en
  * hårlinje mot tråden, raderna med samma platta som sidofältets valda post.
  * ------------------------------------------------------------------------- */
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .crm-tradlista {
     border-right: 1px solid oklch(var(--ink) / 0.08);
   }

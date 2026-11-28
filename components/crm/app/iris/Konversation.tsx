@@ -21,7 +21,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Lankpiller, Objektikon, Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
-import { Meddelande, Tradhuvud, Tradpanel, Tradtom } from "@/components/crm/app/Tradvy";
+import { Meddelande, TIDSZON, Tradhuvud, Tradpanel, Tradtom } from "@/components/crm/app/Tradvy";
 import { Mejlsvans, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
 import { CrmFel } from "@/lib/crm/api";
 import { meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
@@ -85,19 +85,31 @@ export function Konversation({
   id,
   bas,
   tillbaka,
-  andrad
-}: Readonly<{ id: string; bas: string; tillbaka: (() => void) | null; andrad: () => void }>) {
+  andrad,
+  fokusera = false
+}: Readonly<{
+  id: string;
+  bas: string;
+  tillbaka: (() => void) | null;
+  andrad: () => void;
+  /** Fokus till trådens rubrik när den hämtats: på telefon, och när raden valdes med tangentbordet. */
+  fokusera?: boolean;
+}>) {
   const { text } = useLocale();
-  // Svaren och utkasten är agentdata: under ett kundbesök går de som test, läsrollen skriver inget.
-  const skriv = useSkrivratt("test");
-  // Att läsa notiserna ändrar kundens riktiga läge: inte under ett kundbesök och inte i läsrollen.
-  const lasbar = useSkrivratt();
+  // Konversationernas ändpunkter har inget testläge (kropparna tar inget is_test, och Kassera,
+  // Återställ och Läst saknar kropp): allt skrivande här ändrar kundens riktiga tråd. Under ett
+  // kundbesök är det därför stängt, med förklaringen vid knapparna, och läsrollen skriver inget.
+  const skriv = useSkrivratt();
   const [trad, setTrad] = useState<Trad | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [besked, setBesked] = useState<Besked | null>(null);
   const [fot, setFot] = useState<HTMLElement | null>(null);
   const [extern, setExtern] = useState(false);
   const [logg, setLogg] = useState(false);
+  // Snabbvalen i tråden (Markera Möte bokat, Låt Iris skriva en återkontakt) medan anropet pågår.
+  const [snabb, setSnabb] = useState<"mote" | "aterkontakt" | null>(null);
+  const fokuseraRef = useRef(fokusera);
+  fokuseraRef.current = fokusera;
   const nr = useRef(0);
   const andradRef = useRef(andrad);
   andradRef.current = andrad;
@@ -119,9 +131,11 @@ export function Konversation({
     setFel(null);
     setBesked(null);
     setLogg(false);
+    setSnabb(null);
     void hamta();
-    // Att öppna tråden är att läsa dess notiser (LU-006). Ett fel här visas inte.
-    if (lasbar.far) {
+    // Att öppna tråden är att läsa dess notiser (LU-006). Ett fel här visas inte. Läst ändrar
+    // kundens riktiga läge: inte under ett kundbesök och inte i läsrollen.
+    if (skriv.far) {
       void konversationsanrop
         .last(id)
         .then(() => {
@@ -163,14 +177,16 @@ export function Konversation({
   // En öppnad tråd visar det senaste i tråden, med svarsrutan under: äldre mejl står ovanför och nås genom att rulla upp.
   const flode = useRef<HTMLOListElement>(null);
   const visadTrad = useRef<string | null>(null);
+  const rubrikId = `trad-${id}`;
   useEffect(() => {
     if (!trad || visadTrad.current === id) return;
     visadTrad.current = id;
     const sista = flode.current?.lastElementChild as HTMLElement | null;
     if (sista && flode.current && flode.current.childElementCount > 1) sista.scrollIntoView({ block: "start" });
-  }, [trad, id]);
+    // Den som öppnade tråden med tangentbordet, eller på telefon där tråden ersätter listan, står i trådens rubrik.
+    if (fokuseraRef.current) document.getElementById(rubrikId)?.focus({ preventScroll: true });
+  }, [trad, id, rubrikId]);
 
-  const rubrikId = `trad-${id}`;
   const tillbakaKnapp = tillbaka ? { etikett: text({ sv: "Alla konversationer", en: "All conversations" }), gor: tillbaka } : null;
 
   if (!trad) {
@@ -207,6 +223,10 @@ export function Konversation({
   const bolag = tradnamn(t, text({ sv: "bolaget", en: "the company" }));
   const harSvar = trad.meddelanden.some((m) => m.typ === "svar");
   const utkast = trad.utkast;
+  // Godkänt men inte skickat än: köposten väntar på sändfönstret (LU-015, utfallet requeued). Läget är backendens och står kvar efter en omladdning.
+  const koad = utkast?.ko_status === "queued";
+  // Kontakta inte: uppgifterna visas men går inte att klicka, som i leadets panel.
+  const kontaktasInte = t.steg === "kontakta_inte";
 
   async function skrivNytt(instruktion: string | null): Promise<Besked | null> {
     await konversationsanrop.generera(id, instruktion);
@@ -229,8 +249,8 @@ export function Konversation({
           ) : null}
           {t.contact_email || t.contact_phone ? (
             <span className="flex flex-wrap items-center gap-1.5">
-              {t.contact_email ? <Lankpiller slag="epost" varde={t.contact_email} /> : null}
-              {t.contact_phone ? <Lankpiller slag="telefon" varde={t.contact_phone} /> : null}
+              {t.contact_email ? <Lankpiller slag="epost" varde={t.contact_email} passiv={kontaktasInte} /> : null}
+              {t.contact_phone ? <Lankpiller slag="telefon" varde={t.contact_phone} passiv={kontaktasInte} /> : null}
             </span>
           ) : null}
         </>
@@ -259,6 +279,12 @@ export function Konversation({
               </div>
             ) : null}
           </div>
+          {koad && !pagar ? (
+            <p className="mb-3 inline-flex items-center gap-2 text-[0.875rem] text-ink2">
+              <Prick ton="ockra" />
+              {text({ sv: "Godkänt, skickas när sändfönstret öppnar.", en: "Approved, sends when the sending window opens." })}
+            </p>
+          ) : null}
         <HStack gap={2} vAlign="end" justify="between" wrap="wrap">
           {/* Besluten och utfallet för utkastet: redigeraren ritar dem här (prop fot), som i utkastets panel. */}
           {utkast && !pagar ? <div ref={setFot} className="min-w-0 flex-1 basis-full sm:basis-0" /> : null}
@@ -305,7 +331,7 @@ export function Konversation({
                   <span className="font-semibold">{text({ sv: "Samtal", en: "Call" })}:</span> {SAMTALSUTFALL[p.s.utfall] ? text(SAMTALSUTFALL[p.s.utfall]) : p.s.utfall}
                   {p.s.anteckning ? <span className="text-ink-muted"> · {p.s.anteckning}</span> : null}
                 </p>
-                <Timestamp value={p.s.tid} format="date_time" color="secondary" />
+                <Timestamp timezoneID={TIDSZON} value={p.s.tid} format="date_time" color="secondary" />
               </div>
             )}
           </li>
@@ -323,15 +349,18 @@ export function Konversation({
               size="sm"
               variant="secondary"
               label={text({ sv: "Markera Möte bokat", en: "Mark Meeting booked" })}
-              isDisabled={!skriv.far}
+              isLoading={snabb === "mote"}
+              isDisabled={!skriv.far || snabb != null}
               tooltip={skriv.skal ?? undefined}
-              onClick={() =>
+              onClick={() => {
+                setSnabb("mote");
                 void konversationsanrop
                   .steg(id, "mote", null)
                   .then(() => efter())
                   .then(() => setBesked({ text: text({ sv: "Steget är Möte bokat.", en: "The stage is Meeting booked." }), fel: false }))
                   .catch((e) => setBesked({ text: text(feltext(e)), fel: true }))
-              }
+                  .finally(() => setSnabb(null));
+              }}
             />
           }
         />
@@ -349,9 +378,15 @@ export function Konversation({
                 size="sm"
                 variant="secondary"
                 label={text({ sv: "Låt Iris skriva en återkontakt", en: "Let Iris draft a recontact" })}
-                isDisabled={!skriv.far}
+                isLoading={snabb === "aterkontakt"}
+                isDisabled={!skriv.far || snabb != null}
                 tooltip={skriv.skal ?? undefined}
-                onClick={() => void skrivNytt(text(ATERKONTAKT_ONSKEMAL)).catch((e) => setBesked({ text: text(feltext(e)), fel: true }))}
+                onClick={() => {
+                  setSnabb("aterkontakt");
+                  void skrivNytt(text(ATERKONTAKT_ONSKEMAL))
+                    .catch((e) => setBesked({ text: text(feltext(e)), fel: true }))
+                    .finally(() => setSnabb(null));
+                }}
               />
             ) : undefined
           }
@@ -397,7 +432,7 @@ export function Konversation({
                   <span className="text-ink-muted"> · {h.kalla === "manuell" ? text({ sv: "människa", en: "person" }) : "Iris"}</span>
                 </span>
               </span>
-              <Timestamp value={h.tid} format="date_time" color="secondary" />
+              <Timestamp timezoneID={TIDSZON} value={h.tid} format="date_time" color="secondary" />
             </li>
           ))}
         </ul>
@@ -412,11 +447,25 @@ export function Konversation({
           {utkast?.tid ? (
             <span className="text-[0.8125rem] text-ink-muted">
               {text({ sv: "Skrivet ", en: "Written " })}
-              <Timestamp value={utkast.tid} format="relative" />
+              <Timestamp timezoneID={TIDSZON} value={utkast.tid} format="relative" />
             </span>
           ) : null}
         </div>
-        {trad.generering.fel && !pagar ? <Banner status="error" container="card" title={trad.generering.fel} /> : null}
+        {/* Förloppet och utfallet för Skriv om sägs i en region som finns hela tiden och bara byter text
+            (LU-017). Med ett utkast i rutan säger redigeraren själv att Iris skriver. */}
+        <div role="status" aria-live="polite" className="flex flex-col gap-3 empty:-mt-3">
+          {trad.generering.fel && !pagar ? <Banner status="error" container="card" title={trad.generering.fel} /> : null}
+          {pagar && !utkast ? (
+            <div className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4">
+              <span className="inline-flex items-center gap-2 text-[0.875rem] text-ink2">
+                <Prick ton="ockra" pulserar />
+                {text({ sv: "Iris skriver ett nytt utkast. Det brukar ta under en minut, och du kan lämna sidan under tiden.", en: "Iris is writing a new draft. It usually takes under a minute, and you can leave the page meanwhile." })}
+              </span>
+              <Skeleton width="100%" height={10} radius="rounded" />
+              <Skeleton width="80%" height={10} radius="rounded" />
+            </div>
+          ) : null}
+        </div>
         {utkast ? (
           <Utkastredigerare
             key={utkast.message_id}
@@ -434,16 +483,21 @@ export function Konversation({
               await efter();
             }}
             godkann={{
+              stangt: koad ? text({ sv: "Utkastet är redan godkänt och skickas när sändfönstret öppnar.", en: "The draft is already approved and sends when the sending window opens." }) : null,
               gor: async (bekraftat) => {
                 // Utfallet står i trådens region: utkastet lämnar rutan när det gått ut.
                 const s = await konversationsanrop.skicka(id, bekraftat);
                 await efter();
-                setBesked({ text: s.besked, fel: !GICK_UT.has(s.utfall), orsaker: s.skal ? [s.skal] : undefined });
+                // Backenden har redan satt skälet i beskedet ("besked: skäl") för de flesta utfall: det sägs en gång.
+                const skal = s.skal && !s.besked.includes(s.skal) ? [s.skal] : undefined;
+                setBesked({ text: s.besked, fel: !GICK_UT.has(s.utfall), orsaker: skal });
                 return null;
               }
             }}
             avvisa={{
-              fraga: { sv: "Utkastet skickas inte. Det står kvar i tråden som kasserat och går att återställa.", en: "The draft is not sent. It stays in the thread as discarded and can be restored." },
+              etikett: text({ sv: "Kassera", en: "Discard" }),
+              titel: text({ sv: "Kassera utkastet?", en: "Discard the draft?" }),
+              fraga: { sv: "Det står kvar i tråden och går att återställa.", en: "It stays in the thread and can be restored." },
               gor: async () => {
                 await konversationsanrop.kassera(id);
                 await efter();
@@ -455,16 +509,7 @@ export function Konversation({
             skriv={skriv}
             fot={fot}
           />
-        ) : pagar ? (
-          <div role="status" className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4">
-            <span className="inline-flex items-center gap-2 text-[0.875rem] text-ink2">
-              <Prick ton="ockra" pulserar />
-              {text({ sv: "Iris skriver ett nytt utkast. Det brukar ta under en minut, och du kan lämna sidan under tiden.", en: "Iris is writing a new draft. It usually takes under a minute, and you can leave the page meanwhile." })}
-            </span>
-            <Skeleton width="100%" height={10} radius="rounded" />
-            <Skeleton width="80%" height={10} radius="rounded" />
-          </div>
-        ) : (
+        ) : pagar ? null : (
           <IngetUtkast harSvar={harSvar} skriv={skriv} skrivNytt={skrivNytt} />
         )}
       </section>
@@ -532,7 +577,7 @@ function Kasserat({ m, id, skriv, efter }: Readonly<{ m: Trad["meddelanden"][num
           <span className="font-semibold text-ink">{text({ sv: "Kasserat utkast", en: "Discarded draft" })}</span>
           {m.subject ? ` · ${m.subject}` : ""}
         </span>
-        <Timestamp value={m.kasserad_at ?? m.tid ?? ""} format="date_time" color="secondary" />
+        <Timestamp timezoneID={TIDSZON} value={m.kasserad_at ?? m.tid ?? ""} format="date_time" color="secondary" />
       </div>
       {visa ? <p className="whitespace-pre-wrap break-words text-[0.875rem] leading-6 text-ink-muted">{m.body}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
@@ -746,7 +791,9 @@ function ExternDialog({
     setArbetar(true);
     setFel({});
     try {
-      await konversationsanrop.extern(id, riktning, innehall.trim(), nar ? new Date(nar).toISOString() : null);
+      // Utan tidszon: backenden läser tiden som svensk tid (leads_konversationer.py, extern), som
+      // fältet säger. Att räkna om i webbläsaren skulle ge fel tid för den som sitter i en annan zon.
+      await konversationsanrop.extern(id, riktning, innehall.trim(), nar ?? null);
       await efter();
       visa({ text: text({ sv: "Mejlet är inlagt i tråden.", en: "The email is added to the thread." }), fel: false });
       stang();

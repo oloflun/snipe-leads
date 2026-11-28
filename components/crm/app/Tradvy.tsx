@@ -18,6 +18,7 @@
  * vet inget om Iris.
  */
 
+import { useSyncExternalStore } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Button } from "@astryxdesign/core/Button";
@@ -25,23 +26,63 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Layout, LayoutContent, LayoutFooter, LayoutHeader } from "@astryxdesign/core/Layout";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Prick, tonFor, tonklass, useSmal, utanBolagsform, type Ton } from "@/components/crm/app/kit";
+import { Prick, tonFor, tonklass, utanBolagsform, type Ton } from "@/components/crm/app/kit";
 import { useLocale } from "@/lib/i18n";
 
 const klasser = (...delar: (string | false | null | undefined)[]) => delar.filter(Boolean).join(" ");
 
+/** Tiderna i tråden står i svensk tid, som i dagens app (LU-008), var användaren än sitter. */
+export const TIDSZON = "Europe/Stockholm";
+
+/** Under lg (1024 px) står listan och tråden var för sig, som i dagens Leads (LU-005). */
+const ENSPALT = "(max-width: 1023.98px)";
+function prenumereraEnspalt(anmal: () => void) {
+  const m = window.matchMedia(ENSPALT);
+  m.addEventListener("change", anmal);
+  return () => m.removeEventListener("change", anmal);
+}
+
+/** Sant under lg: listan, och tråden i dess ställe när en rad öppnas. Vyn styr tillbakaknappen och vyraden med den. */
+export function useEnspalt(): boolean {
+  return useSyncExternalStore(
+    prenumereraEnspalt,
+    () => window.matchMedia(ENSPALT).matches,
+    () => false
+  );
+}
+
 /**
- * Ramen: listan och tråden bredvid varandra, på telefon den ena i taget.
- * `oppen` säger att en tråd är vald (adressen bär den).
+ * Ramen: listan och tråden bredvid varandra från lg, under lg den ena i taget.
+ * `oppen` säger att en tråd är vald (adressen bär den). Listan står kvar,
+ * dold, medan tråden är öppen under lg, så att rullningen och raden att
+ * lämna tillbaka fokus till finns kvar när man går tillbaka.
  */
 export function Tradvy({ lista, trad, oppen }: Readonly<{ lista: React.ReactNode; trad: React.ReactNode; oppen: boolean }>) {
-  const smal = useSmal();
+  const enspalt = useEnspalt();
+  const dold = enspalt && oppen;
   return (
-    <div className="crm-tradvy flex min-h-0 flex-1">
-      {!smal || !oppen ? <div className="crm-tradlista flex min-h-0 w-full flex-col sm:w-[340px] sm:shrink-0 xl:w-[380px]">{lista}</div> : null}
-      {!smal || oppen ? <div className="relative min-h-0 min-w-0 flex-1">{trad}</div> : null}
+    <div className="crm-tradvy relative flex min-h-0 flex-1">
+      <div
+        className={klasser("crm-tradlista flex min-h-0 w-full flex-col lg:w-[340px] lg:shrink-0 xl:w-[380px]", dold && "invisible absolute inset-0")}
+        aria-hidden={dold || undefined}
+        inert={dold || undefined}
+      >
+        {lista}
+      </div>
+      {!enspalt || oppen ? <div className="relative min-h-0 min-w-0 flex-1">{trad}</div> : null}
     </div>
   );
+}
+
+/** Pil upp och ned mellan listans rader, Home och End till första och sista. */
+function pilar(e: React.KeyboardEvent<HTMLDivElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const rader = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button.crm-tradrad"));
+  const nu = rader.indexOf(document.activeElement as HTMLButtonElement);
+  if (nu < 0) return;
+  e.preventDefault();
+  const mal = e.key === "Home" ? 0 : e.key === "End" ? rader.length - 1 : Math.min(rader.length - 1, Math.max(0, nu + (e.key === "ArrowDown" ? 1 : -1)));
+  rader[mal]?.focus();
 }
 
 /**
@@ -57,7 +98,8 @@ export function Tradlista({
   return (
     <>
       {huvud}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2" role="region" aria-label={etikett}>
+      {/* Pil upp och ned flyttar mellan raderna, Enter öppnar (raden är en knapp). */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2" role="region" aria-label={etikett} onKeyDown={pilar}>
         {children}
       </div>
       {fot ? <div className="border-t border-ink/[0.08]">{fot}</div> : null}
@@ -88,7 +130,8 @@ export function Tradrad({
   utdrag?: string | null;
   olast?: boolean;
   vald: boolean;
-  onValj: () => void;
+  /** `tangent`: raden valdes med tangentbordet (Enter eller mellanslag), så att vyn kan flytta fokus till tråden. */
+  onValj: (tangent: boolean) => void;
   etiketter?: React.ReactNode;
   form?: "fyrkant" | "rund";
   ton?: Ton;
@@ -101,7 +144,7 @@ export function Tradrad({
         type="button"
         id={id}
         aria-current={vald ? "true" : undefined}
-        onClick={onValj}
+        onClick={(e) => onValj(e.detail === 0)}
         className={klasser("crm-tradrad flex w-full flex-col gap-1 rounded-[10px] px-3 py-2.5 text-left", vald && "crm-tradrad-vald")}
       >
         <span className="flex w-full min-w-0 items-center gap-2">
@@ -117,7 +160,7 @@ export function Tradrad({
           ) : null}
           {tid ? (
             <span className="shrink-0 whitespace-nowrap text-[0.75rem] text-ink-muted">
-              <Timestamp value={tid} format="relative" hasTooltip={false} />
+              <Timestamp timezoneID={TIDSZON} value={tid} format="relative" hasTooltip={false} />
             </span>
           ) : null}
         </span>
@@ -176,7 +219,8 @@ export function Tradhuvud({
             <Avatar name={initialnamn} size={40} shape="rounded" tooltip={false} className={klasser("crm-avatar crm-avatar-stor", tonklass(tonFor(initialnamn)))} />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <h2 id={rubrikId} className="break-words font-sans text-[1.0625rem] font-semibold leading-6 tracking-normal text-ink">
+            {/* tabIndex -1: vyn flyttar fokus hit när tråden öppnas (telefon, tangentbord). */}
+            <h2 id={rubrikId} tabIndex={-1} className="break-words font-sans text-[1.0625rem] font-semibold leading-6 tracking-normal text-ink outline-none">
               {namn}
             </h2>
             {under}
@@ -253,7 +297,7 @@ export function Meddelande({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
         <span className="min-w-0 break-words text-[0.875rem] font-semibold text-ink">{avsandare}</span>
-        {tid ? <Timestamp value={tid} format="date_time" color="secondary" /> : tidText ? <span className="text-[0.8125rem] text-ink-muted">{tidText}</span> : null}
+        {tid ? <Timestamp timezoneID={TIDSZON} value={tid} format="date_time" color="secondary" /> : tidText ? <span className="text-[0.8125rem] text-ink-muted">{tidText}</span> : null}
       </div>
       {under ? <div className="-mt-1 flex flex-wrap gap-x-2 text-[0.8125rem] text-ink2">{under}</div> : null}
       {children}

@@ -198,8 +198,10 @@ export function Utkastredigerare({
   handlingar?: string[] | null;
   /** Sparar ämne och brödtext. Kastar `CrmFel` med backendens mening. */
   spara?: (amne: string, brodtext: string) => Promise<void>;
-  godkann?: { etikett?: string; gor: (bekraftatHandlingar: boolean) => Promise<Besked | null> };
-  avvisa?: { fraga?: Localized; gor: () => Promise<Besked | null> };
+  /** `stangt`: skälet till att Godkänn är avstängd just nu (redan godkänt och köat), visas vid knappen. */
+  godkann?: { etikett?: string; stangt?: string | null; gor: (bekraftatHandlingar: boolean) => Promise<Besked | null> };
+  /** `etikett` och `titel`: knappens och dialogens ord, när ytan säger något annat än Avvisa (konversationen säger Kassera). */
+  avvisa?: { etikett?: string; titel?: string; fraga?: Localized; gor: () => Promise<Besked | null> };
   skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Struktur) => Promise<Besked | null> };
   provmejl?: Provmejlmal | null;
   /** `useSkrivratt("test")` hos ytan: läsrollen ändrar ingenting. */
@@ -453,8 +455,8 @@ export function Utkastredigerare({
       variant="primary"
       icon={<Icon icon={Send} size="sm" />}
       isLoading={upptagen === "godkann"}
-      isDisabled={lasning.isDisabled || (handlingslista.length > 0 && !kontrollerat)}
-      tooltip={skriv.skal ?? (handlingslista.length > 0 && !kontrollerat ? text({ sv: "Bekräfta först att det utkastet påstår är gjort.", en: "First confirm that what the draft claims is done." }) : undefined)}
+      isDisabled={lasning.isDisabled || Boolean(godkann.stangt) || (handlingslista.length > 0 && !kontrollerat)}
+      tooltip={skriv.skal ?? godkann.stangt ?? (handlingslista.length > 0 && !kontrollerat ? text({ sv: "Bekräfta först att det utkastet påstår är gjort.", en: "First confirm that what the draft claims is done." }) : undefined)}
       onClick={() => void gor("godkann", () => godkann.gor(handlingslista.length > 0 && kontrollerat))}
     />
   ) : null;
@@ -463,7 +465,7 @@ export function Utkastredigerare({
       <Button label={text({ sv: "Spara", en: "Save" })} variant="secondary" icon={<Icon icon={Check} size="sm" />} isLoading={upptagen === "spara"} {...lasning} onClick={sparaNu} />
     ) : null;
   const knappAvvisa = avvisa ? (
-    <Button label={text({ sv: "Avvisa", en: "Reject" })} variant="ghost" icon={<Icon icon={X} size="sm" />} className="crm-farlig" isLoading={upptagen === "avvisa"} {...lasning} onClick={() => setAvvisas(true)} />
+    <Button label={avvisa.etikett ?? text({ sv: "Avvisa", en: "Reject" })} variant="ghost" icon={<Icon icon={X} size="sm" />} className="crm-farlig" isLoading={upptagen === "avvisa"} {...lasning} onClick={() => setAvvisas(true)} />
   ) : null;
 
   return (
@@ -769,9 +771,9 @@ export function Utkastredigerare({
       <AlertDialog
         isOpen={avvisas}
         onOpenChange={(o) => !o && upptagen !== "avvisa" && setAvvisas(false)}
-        title={text({ sv: "Avvisa utkastet?", en: "Reject the draft?" })}
+        title={avvisa?.titel ?? text({ sv: "Avvisa utkastet?", en: "Reject the draft?" })}
         description={text(avvisa?.fraga ?? { sv: "Utkastet skickas aldrig. Du kan skapa ett nytt efteråt.", en: "The draft is never sent. You can create a new one afterwards." })}
-        actionLabel={text({ sv: "Avvisa", en: "Reject" })}
+        actionLabel={avvisa?.etikett ?? text({ sv: "Avvisa", en: "Reject" })}
         cancelLabel={text({ sv: "Avbryt", en: "Cancel" })}
         isActionLoading={upptagen === "avvisa"}
         onAction={() => {

@@ -67,6 +67,8 @@ export type Inkorgsmejl = {
   status: string;
   klass?: string | null;
   attachment_count?: number | null;
+  /** Människans avbockning (migration 071), skild från pipelinens status. Null: ohanterat. */
+  hanterad_at?: string | null;
 };
 
 const vag = (id: string) => `/leads/konversationer/${encodeURIComponent(id)}`;
@@ -89,7 +91,11 @@ export const konversationsanrop = {
     irisAnrop<{ job_id?: string; pagar: boolean }>(`${vag(id)}/utkast/generera`, { method: "POST", body: JSON.stringify({ instruktion }) }),
   extern: (id: string, riktning: "outbound" | "inbound", text: string, tid: string | null) =>
     irisAnrop<{ ok: boolean }>(`${vag(id)}/extern`, { method: "POST", body: JSON.stringify({ riktning, text, tid }) }),
-  inkorg: () => irisAnrop<{ emails?: Inkorgsmejl[] }>("/inbox?klass=lead&limit=200")
+  /** Inkorgens leadsmejl. `q` söker på servern i ämne, brödtext och avsändarens adress, som dagens inkorg. */
+  inkorg: (q: string) => irisAnrop<{ emails?: Inkorgsmejl[] }>(`/inbox?klass=lead&limit=200${q ? `&q=${encodeURIComponent(q)}` : ""}`),
+  /** Bocka av ett mejl, eller ångra avbockningen (`POST /inbox/{id}/hanterad`, LU-081). */
+  hanterad: (id: string, hanterad: boolean) =>
+    irisAnrop<{ email_id: string; hanterad_at: string | null }>(`/inbox/${encodeURIComponent(id)}/hanterad`, { method: "POST", body: JSON.stringify({ hanterad }) })
 };
 
 /**
