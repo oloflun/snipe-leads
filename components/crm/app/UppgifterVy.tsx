@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, CalendarX2, CheckCheck, Handshake, Link2, ListTodo, MoreHorizontal, Pencil, Plus, SearchX, Trash2, UserRound } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -22,6 +23,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Kolumnrubrik, Objektikon, Personchip, Postchip, Tabellskelett, grannfokus, useBestallning, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { UppgiftPanel } from "@/components/crm/app/UppgiftPanel";
 import { CrmFel, crmAnrop, dagtext, idagLokalt, type Bolag, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import type { Affar } from "@/lib/crm/affar";
 import { FALT, FALTKODER, kodtext } from "@/lib/crm/felkoder";
@@ -94,7 +96,9 @@ function useNamn(rader: Uppgift[]) {
  * posten först öppnas.
  *
  * Vyerna: Att göra (förfallodag först), Försenade (förfallodagen har passerat)
- * och Klara (senast avbockad först). `?ny=1` öppnar dialogen.
+ * och Klara (senast avbockad först). `?ny=1` öppnar dialogen. `?uppgift=<id>`
+ * öppnar uppgiftens panel med affären och kunden (Antons punkt 8, 2026-11-28),
+ * också från översikten.
  */
 export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
@@ -115,6 +119,33 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const omgang = useRef(0);
   const namn = useNamn(rader);
   const idag = idagLokalt();
+
+  // Uppgiftens panel styrs av adressen, så att den går att länka till och överlever en omladdning.
+  const params = useSearchParams();
+  const router = useRouter();
+  const vag = usePathname();
+  const valdId = params?.get("uppgift") ?? null;
+  const [vald, setVald] = useState<Uppgift | null>(null);
+  useEffect(() => {
+    if (!valdId) return setVald(null);
+    const iListan = rader.find((r) => r.id === valdId);
+    if (iListan) return setVald(iListan);
+    // Öppnad från översikten, eller avbockad ur vyn: uppgiften hämtas för sig.
+    let levande = true;
+    crmAnrop<Uppgift>(`/v1/tasks/${encodeURIComponent(valdId)}`)
+      .then((u) => levande && setVald(u))
+      .catch(() => levande && setVald(null));
+    return () => {
+      levande = false;
+    };
+  }, [valdId, rader]);
+  const sattPanel = (id: string | null) => {
+    const q = new URLSearchParams(params?.toString() ?? "");
+    if (id) q.set("uppgift", id);
+    else q.delete("uppgift");
+    const fraga = q.toString();
+    router.replace(fraga ? `${vag}?${fraga}` : (vag ?? ""), { scroll: false });
+  };
 
   useEffect(() => {
     const t = window.setTimeout(() => setFraga(sok.trim()), 250);
@@ -234,9 +265,9 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     <span data-uppgift={u.id} className="flex min-w-0 flex-col items-start">
       <button
         type="button"
-        title={text({ sv: "Ändra uppgiften", en: "Edit the task" })}
+        title={text({ sv: "Visa uppgiften", en: "Show the task" })}
         className={`crm-uppgiftstitel max-w-full truncate text-left text-[0.875rem] font-semibold ${klara ? "text-ink-muted line-through" : "text-ink"}`}
-        onClick={() => setFormular({ uppgift: u })}
+        onClick={() => sattPanel(u.id)}
       >
         {u.title ?? text({ sv: "Utan titel", en: "Untitled" })}
       </button>
@@ -429,12 +460,28 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </div>
       )}
 
+      <UppgiftPanel
+        uppgift={vald}
+        bas={bas}
+        stang={() => sattPanel(null)}
+        andra={(u) => setFormular({ uppgift: u })}
+        bocka={(u, klar) => {
+          void bocka(u, klar ? "done" : "todo");
+          setVald({ ...u, status: klar ? "done" : "todo", completed_at: klar ? new Date().toISOString() : null });
+        }}
+        taBort={(u) => {
+          sattPanel(null);
+          void taBort(u);
+        }}
+      />
+
       <Uppgiftsformular
         lage={formular}
         bolagsnamn={formular?.uppgift?.company_id ? (namn[`b:${formular.uppgift.company_id}`] ?? null) : null}
         stang={() => setFormular(null)}
         sparad={(u, ny) => {
           setFormular(null);
+          if (vald && vald.id === u.id) setVald(u);
           visa({ body: ny ? text({ sv: `Tillagd: ${u.title ?? "uppgiften"}`, en: `Added: ${u.title ?? "the task"}` }) : text({ sv: "Uppgiften är sparad.", en: "The task is saved." }), uniqueID: "crm-uppgift" });
           void hamta(null);
         }}

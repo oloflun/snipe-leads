@@ -518,7 +518,8 @@ export function Tabellskelett({
 /**
  * Ett nyckeltal: etikett överst, talet i Fraunces 2,5 rem, en dämpad rad under.
  * `framhavd` är sidans enda framhävda ruta (ockratonad). Med `href` är hela kortet
- * en länk dit talet kommer ifrån.
+ * en länk dit talet kommer ifrån. `jamforelse` är förändringen mot förra perioden
+ * i procent, med `battre` som säger om en ökning är bra (inkomna) eller dålig (svarstid).
  */
 export function Nyckeltalskort({
   etikett,
@@ -527,26 +528,40 @@ export function Nyckeltalskort({
   href,
   label,
   framhavd = false,
-  laddar = false
+  laddar = false,
+  jamforelse
 }: Readonly<{
   etikett: string;
-  varde: number | null;
+  varde: number | string | null;
   rad?: string;
   href?: string;
   label?: string;
   framhavd?: boolean;
   laddar?: boolean;
+  jamforelse?: { procent: number; battre: "upp" | "ned" } | null;
 }>) {
-  const { locale } = useLocale();
+  const { locale, text } = useLocale();
+  const bra = jamforelse ? (jamforelse.procent === 0 ? null : (jamforelse.procent > 0) === (jamforelse.battre === "upp")) : null;
   const innehall = (
     <VStack gap={2}>
-      <Text type="label" color="secondary" weight="medium">
-        {etikett}
-      </Text>
+      <span className="flex items-center gap-2">
+        <Text type="label" color="secondary" weight="medium">
+          {etikett}
+        </Text>
+        {jamforelse ? (
+          <span className={klasser("crm-jamforelse ml-auto tabular-nums", bra === true && "crm-jamforelse-bra", bra === false && "crm-jamforelse-samre")}>
+            {jamforelse.procent > 0 ? "+" : jamforelse.procent < 0 ? "−" : ""}
+            {text({ sv: `${Math.abs(jamforelse.procent)} %`, en: `${Math.abs(jamforelse.procent)}%` })}
+            <span className="sr-only">{text({ sv: " mot förra perioden", en: " against the previous period" })}</span>
+          </span>
+        ) : null}
+      </span>
       {laddar || varde == null ? (
         <Skeleton width={72} height={40} radius={2} />
       ) : (
-        <span className="crm-tal block text-[2.5rem] leading-[1.05] text-ink">{varde.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB")}</span>
+        <span className="crm-tal block text-[2.5rem] leading-[1.05] text-ink">
+          {typeof varde === "number" ? varde.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB") : varde}
+        </span>
       )}
       {rad ? (
         <Text type="supporting" color="secondary" maxLines={2}>

@@ -3,12 +3,15 @@
 import { AffarerVy } from "@/components/crm/app/AffarerVy";
 import { BolagVy } from "@/components/crm/app/BolagVy";
 import { CrmRam } from "@/components/crm/app/CrmRam";
+import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
+import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KorningVy } from "@/components/crm/app/iris/KorningVy";
 import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { svaraIris } from "./svar/iris";
+import { svaraOversikt } from "./svar/oversikt";
 import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
@@ -1453,6 +1456,8 @@ function fangaAnrop() {
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
+    const oversikt = iForhandsvisning ? svaraOversikt(url, init) : null;
+    if (oversikt) return oversikt;
     const korningar = iForhandsvisning ? svaraKorningar(url, init) : null;
     if (korningar) return korningar;
     const utkast = iForhandsvisning ? svaraUtkast(url, init) : null;
@@ -1519,7 +1524,7 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
 };
 
 /** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris/leads", "iris/utkast", "iris/korningar"];
+const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "kundtjanst"];
 
 export function CrmForhandsvisning({
   tema,
@@ -1553,6 +1558,8 @@ export function CrmForhandsvisning({
         {visad === "synk" ? <SynkVy utvecklarvag="/forhandsvisning/crm/utvecklare" /> : null}
         {visad === "sparrar" ? <SparrarVy /> : null}
         {visad === "utvecklare" ? <UtvecklareVy /> : null}
+        {visad === "iris" ? <IrisOversiktVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "kundtjanst" ? <SupportOversiktVy /> : null}
         {visad === "iris/leads" ? <LeadsVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/utkast" ? <UtkastVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas="/forhandsvisning/crm" /> : null}
