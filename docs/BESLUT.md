@@ -9,6 +9,40 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-28 — Snajp CRM: det som gjorde ytan plattare är återställt (Anton)
+
+Antons ord efter att ha sett bilderna av första omgången, ordagrant:
+
+> Du har ändrat och gjort all UI, all typografi och alla element mer basic och mindre levande än
+> tidigare, PUSHA INTE. Ta reda på exakt ALLT UI-mässigt som ändrades och återställ det.
+
+Vad genomgången visade (före- och efterbilder av elva vyer ur samma server, mätta pixel för pixel):
+
+- **Typografin var aldrig ändrad i koden.** De 23 bilderna i `docs/crm/bilder/genomgang1/` togs medan
+  utvecklingsservern inte nådde Google Fonts, så varje bild visade reservtypsnitt (Arial och Times) i
+  stället för Geist och Fraunces. Huvudagenten läste bilderna och såg det inte. Bilderna är omtagna.
+- **Bladen för Bolag, Personer, Uppgifter, Synk, Spärrar, Utvecklare, Leads, Utkast och Körningar** var
+  oförändrade (0,0 till 0,1 % av bildpunkterna, tid och förlopp).
+- **Det som faktiskt blev plattare** var huvudagentens egna val, inte Antons beställning: synkkortet
+  togs ur sidofältet, och översiktens fyra paneler (Bolag per relation, Senaste synkarna, Största
+  orterna, Senast ändrade) byttes mot ett kort Kunder. Sidans knapp byttes från Nytt bolag till Ny
+  uppgift, och tavlans kort flyttades 2 px.
+
+**Återställt:** synkkortet står i sidofältets fot som förut (pricken på Data utgår, den sa samma sak).
+Översiktens fyra paneler, synkraderna med förlopp och knappen Nytt bolag står som de stod. Tavlans kort
+står på samma bildpunkt som förut.
+
+**Kvar, för att Anton beställde det samma dag** (se posten nedan): navigeringen i huvudkategorier,
+punkterna 1, 2 och 4 till 7, uppgiftens panel, översiktens nyckeltal och korten Väntar på dig, Leads
+och Support, och de två nya översikterna. Punkt 3 (synkkortet dolde menyposter) är löst av att listan
+blivit kort, inte av att kortet togs bort.
+
+**Regeln det blev:** en rättning tar aldrig bort eller byter ut något Anton redan godkänt utan att han
+bett om det, och en bild räknas inte som sedd förrän typsnitten är laddade i den (bildskriptet avbryter
+annars). Ersätter agentens val 2, 3 och delar av 8 i posten nedan.
+
+---
+
 ## 2026-11-28 — Snajp CRM: navigeringen i huvudkategorier och översikter per del (Anton)
 
 Antons ord efter första genomgången av förhandsvisningen på Railway, ordagrant:

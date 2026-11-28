@@ -165,7 +165,7 @@
   /* Kolumnens kort rullar inuti kolumnen; huvudet och Lägg till står kvar. */
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  margin-inline: -4px;
+  margin: -2px -4px;
   padding: 2px 4px;
 }
 .crm-tavla-kolumn[data-mal="true"] {

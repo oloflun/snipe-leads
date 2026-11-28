@@ -18,9 +18,11 @@ import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { LinkProvider } from "@astryxdesign/core/Link";
 import svSE from "@astryxdesign/core/locales/sv-SE.generated.js";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection, useSideNavRenderMode } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
+import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Theme } from "@astryxdesign/core/theme";
 import { Logo } from "@/components/Logo";
 import { HjalpRuta, useHjalpArenden } from "@/components/snajp/HjalpRuta";
@@ -34,8 +36,10 @@ import { ArbetsytanAktiveras, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { snajpTheme } from "@/lib/crm/astryx/snajp";
 import { ASTRYX_SVENSKA } from "@/lib/crm/astryx/svenska";
-import { SynklageKalla, pagar, useSynklage } from "@/components/crm/app/synklage";
+import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components/crm/app/synklage";
 import { TillaggSaknas, TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
+import { SYSTEMNAMN } from "@/lib/crm/api";
+import { attRatta } from "@/lib/crm/felkoder";
 import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type SynligKategori } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
@@ -80,28 +84,60 @@ function TemaVakt({ tema, children }: Readonly<{ tema: Tema; children: React.Rea
 }
 
 /**
- * Synkens läge som en prick på kategorin Data (Antons punkt 3, 2026-11-28: kortet
- * i sidofältets fot dolde menyposterna). Pulserar medan en körning går, röd när
- * den senaste föll. Inget när allt är lugnt; hela läget står i Översikt och Synk.
+ * Senaste synkens läge, längst ned i navigeringen. Läser det delade synkläget
+ * (synklage.tsx), så att kortet visar samma tal som Synk och Översikten.
  */
-function Synkprick() {
+function Synkkort({ bas }: Readonly<{ bas: string }>) {
   const { text } = useLocale();
-  const senaste = useSynklage().korningar?.[0];
+  const { korningar, anslutningar } = useSynklage();
+  const senaste = korningar?.[0];
+
   if (!senaste) return null;
-  if (senaste.status === "failed") {
-    return (
-      <span className="inline-flex items-center">
-        <Prick ton="fara" />
-        <span className="sr-only">{text({ sv: ", senaste synken misslyckades", en: ", the last sync failed" })}</span>
-      </span>
-    );
-  }
-  if (!pagar(senaste)) return null;
+  const igang = pagar(senaste);
+  const anslutning = senaste.connection_id ? anslutningar[senaste.connection_id] : undefined;
+  const rubrik = anslutning ? (SYSTEMNAMN[anslutning.system] ?? anslutning.name) : text({ sv: "Synk", en: "Sync" });
+  const lage =
+    senaste.status === "failed"
+      ? { ton: "fara" as const, text: text({ sv: "Misslyckades", en: "Failed" }) }
+      : avslutar(senaste)
+        ? { ton: "ockra" as const, text: text({ sv: "Avslutar", en: "Finishing" }) }
+        : igang
+          ? { ton: "ockra" as const, text: text({ sv: "Synkar nu", en: "Syncing now" }) }
+          : attRatta(senaste) > 0
+            ? { ton: "ockra" as const, text: text({ sv: "Klar, med poster att rätta", en: "Done, with records to fix" }) }
+            : { ton: "mossa" as const, text: text({ sv: "Klar", en: "Done" }) };
+  const tid = senaste.completed_at ?? senaste.created_at;
+
   return (
-    <span className="inline-flex items-center">
-      <Prick ton="ockra" pulserar />
-      <span className="sr-only">{text({ sv: ", en synk pågår", en: ", a sync is running" })}</span>
-    </span>
+    <NextLink
+      href={`${bas}/synk?korning=${encodeURIComponent(senaste.id)}`}
+      className="crm-synkkort mx-1 mb-1 block rounded-[16px] p-3 no-underline"
+    >
+      <span className="flex items-center gap-2">
+        <Prick ton={lage.ton} pulserar={igang} />
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-rail-text">{rubrik}</span>
+        {tid ? <Timestamp value={tid} format="relative" isLive hasTooltip={false} /> : null}
+      </span>
+      <span className="mt-1 block text-[0.8125rem] text-rail-muted">{lage.text}</span>
+      <span className="sr-only">{text({ sv: "Öppna körningen i Synk.", en: "Open the run in Sync." })}</span>
+      {igang ? (
+        <span className="mt-2 block">
+          <ProgressBar
+            label={text({ sv: "Synkens förlopp", en: "Sync progress" })}
+            isLabelHidden
+            isIndeterminate={senaste.status === "queued" || senaste.counts.total === 0 || avslutar(senaste)}
+            value={klara(senaste)}
+            max={Math.max(senaste.counts.total, 1)}
+          />
+          <span className="mt-1 block text-[0.75rem] tabular-nums text-rail-muted">
+            {text({
+              sv: `${klara(senaste).toLocaleString("sv-SE")} av ${senaste.counts.total.toLocaleString("sv-SE")} poster`,
+              en: `${klara(senaste).toLocaleString("en-GB")} of ${senaste.counts.total.toLocaleString("en-GB")} records`
+            })}
+          </span>
+        </span>
+      ) : null}
+    </NextLink>
   );
 }
 
@@ -133,7 +169,6 @@ function Kategoripost({
   const tal = kategori.poster.some((p) => p.raknare === "leadsnotiser") ? antal : 0;
   const slut = (
     <span className="flex items-center gap-1.5">
-      {kategori.nyckel === "data" ? <Synkprick /> : null}
       <Railtal tal={tal} />
       <Icon icon={ChevronRight} size="sm" color="secondary" />
     </span>
@@ -420,6 +455,7 @@ export function CrmRam({
                   }
                   footer={
                     <div className="flex flex-col gap-1">
+                      {hopfalld ? null : <Synkkort bas={bas} />}
                       <SideNavItem
                         label={text({ sv: "Inställningar", en: "Settings" })}
                         href="/settings"

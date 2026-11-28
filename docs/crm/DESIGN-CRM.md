@@ -161,13 +161,13 @@ Byggt 2026-11-28 (sett i bild av agenten, inte av Anton än):
 - **Ett tryck** på en kategori går till dess första sida och byter listan. Står man redan i kategorin
   byts bara listan. Tillbakaknappen byter bara listan. Adressen styr vilken kategori som är öppen.
 - **Bytet** glider 12 px i läsriktningen på 160 ms (framåt från höger, tillbaka från vänster).
-- **Talen:** Leads räknare står på kategorin och på posten. Data har en ockraprick som pulserar medan en
-  synk går, och en röd när den senaste föll.
+- **Talen:** Leads räknare står på kategorin och på posten.
 - **Hopfällt:** ikonerna med tooltip (mörk platta, ljus text).
 - **Registret** (`lib/crm/navigering.ts`) bär `kategori` per post, `kortnamn` för sidofältet
   ("Översikt" under Leads) och `namn` för kommandopaletten ("Leads-översikt").
-- **Synkkortet är borta ur sidofältet**, och Hjälp och fel står i arbetsytemenyn. Menyn är 232 px och
-  ryms i sidofältet; långa rader kapas.
+- **Synkkortet står kvar i sidofältets fot** som i version 2 (återställt 2026-11-28 på Antons ord: det
+  var ett levande element, och med kategorierna är listan så kort att kortet inte döljer något). Hjälp
+  och fel står i arbetsytemenyn. Menyn är 232 px och ryms i sidofältet; långa rader kapas.
 
 ## Översikterna (tillagt 2026-11-28, inte sett av Anton än)
 
@@ -179,8 +179,10 @@ sämre i varningsfärg).
 
 - **Den totala översikten** (`/crm/oversikt`): Kunder, Svar från leads, Ärenden som väntar, Uppgifter i
   dag. Korten Väntar på dig (uppgifter ur CRM:et och hos Iris den närmaste veckan), Leads (veckograf
-  och senaste körningen), Support (veckograf och andelen agenten besvarade), Kunder (ringen och senaste
-  synken). Utan en produkt fyller Att rätta och Personer raden.
+  och senaste körningen) och Support (veckograf och andelen agenten besvarade). Under dem står
+  kundstockens fyra paneler som i version 2, oförändrade: Bolag per relation, Senaste synkarna (med
+  förlopp), Största orterna och Senast ändrade. Utan en produkt fyller Att rätta och Personer raden.
+  **Ett nytt kort läggs till bredvid de godkända, det ersätter dem aldrig.**
 - **Leads-översikten** (`/crm/iris`): Att bearbeta, Utkast att granska, Svar på fyra veckor, Möten
   bokade. Svar som väntar på dig, Senaste utkasten, veckografen i hela bredden, Leadsen per status,
   Senaste körningarna. Kör Iris i sidhuvudet.

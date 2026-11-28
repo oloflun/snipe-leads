@@ -1,8 +1,9 @@
 # Steg 5.12: `/crm` Översikt utökad med agentavsnitten och Kom igång
 
 **Ändrat 2026-11-28:** agentavsnitten är byggda i `OversiktVy.tsx` (commit `66c586d0`): Kunder, Svar från
-leads, Ärenden som väntar och Uppgifter i dag som nyckeltal, och korten Väntar på dig, Leads, Support och
-Kunder. Kvar: Kom igång och veckans utfall, byggda in i de befintliga korten.
+leads, Ärenden som väntar och Uppgifter i dag som nyckeltal, och korten Väntar på dig, Leads och Support, ovanför
+de fyra panelerna ur version 2 (Bolag per relation, Senaste synkarna, Största orterna, Senast ändrade),
+som ska stå kvar oförändrade. Kvar: Kom igång och veckans utfall, byggda in i de befintliga korten.
 
 Bildernas prefix: `512-`, och de sparas i `docs/crm/bilder/fas5/` (inte fas4: det är det enda
 som skiljer fas 5 från den gemensamma beställningen). Läs `git log --oneline -25` och

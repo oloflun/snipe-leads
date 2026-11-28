@@ -159,15 +159,21 @@ arbetsflöde), sett i bild i 1440 ljust och mörkt och i 390, och med läsroll f
 | Navigeringen i huvudkategorier | byggt, sett i bild | `ad8d2487` |
 | 1 Texten bakom diagrammet | rättat: tipset överst, mittetiketten tonas bort, i alla ringar | `66c586d0` |
 | 2 Menyn flyter ut | rättat: 232 px, ryms i sidofältet (mätt) | `ad8d2487` |
-| 3 Synkkortet döljer menyposter | rättat: kortet borta, prick på Data | `ad8d2487` |
+| 3 Synkkortet döljer menyposter | rättat av kategorierna (listan är kort). Kortet togs först bort och står tillbaka sedan Antons dom samma dag | `ad8d2487`, återställningen |
 | 4 Jev | rättat: Förbedömning i gränssnittet, `jev` kvar i API:t | `c9a5a7ce` |
 | 5 Skriv om bara A eller B | rättat: Email Studios åtta val och nytt utkast i samma kort | `c9a5a7ce` |
 | 6 Tavlan i sidled | rättat: hjul, dra i tom yta, kanter, pilar, lista längst ned; ett drag öppnar inget kort (mätt) | `c9a5a7ce` |
 | 7 Tooltip i hopfällt sidofält | rättat: ljus text på mörk platta (mätt) | `ad8d2487` |
-| 8 Översikterna | total, Leads och Support byggda | `66c586d0` |
+| 8 Översikterna | total, Leads och Support byggda. Den totala fick tillbaka sina fyra paneler ur version 2 efter Antons dom | `66c586d0`, återställningen |
 | 8 Uppgiftens panel | byggd, `?uppgift=<id>` | `66c586d0` |
 
 Typkontrollen (CRM-mapparna) 0 fel, invarianterna 778 gröna och 91 överhoppade.
+
+**Antons dom på första omgången (samma dag):** ytan hade blivit plattare. Bilderna var tagna utan
+typsnitt (reservtypsnitt i alla 23), och synkkortet och översiktens fyra paneler var borttagna utan
+att han bett om det. Återställt och omtaget, se `docs/BESLUT.md` 2026-11-28 (översta posten). Före-
+och efterbilder ur samma server: nio blad oförändrade, och skillnaden som står kvar är det han
+beställde. Före-bilden av översikten ligger som `bilder/genomgang1/fore-oversikt-1440.png`.
 
 **Inte gjort och inte verifierat:** ingen oberoende granskare har läst de tre commitsen. Inget är kört
 inloggat mot en riktig backend: översikternas svar i förhandsvisningen är skrivna efter backendkoden

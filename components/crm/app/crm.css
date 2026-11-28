@@ -272,6 +272,27 @@
   color: oklch(var(--rail-text));
 }
 
+/* Synkkortet nederst: lyft platta i --rail-2, förloppet i ockra. */
+.crm-synkkort {
+  background-color: oklch(var(--rail-2));
+  box-shadow: inset 0 0 0 1px oklch(var(--rail-text) / 0.08);
+  color: oklch(var(--rail-text));
+  transition: background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-synkkort:hover {
+    background-color: color-mix(in oklch, oklch(var(--rail-2)) 88%, oklch(var(--rail-text)));
+  }
+}
+.crm-synkkort:focus-visible {
+  outline: 2px solid oklch(var(--rail-ochre));
+  outline-offset: 2px;
+}
+.crm-synkkort .astryx-progress-bar,
+.crm-synkkort [role="progressbar"] {
+  --color-accent: oklch(var(--rail-ochre));
+}
+
 /* Tooltipen i sidofältet (hopfällt läge): mörk platta, ljus text, uttryckligen,
  * så att inget av sidofältets färger ärvs in i den. */
 .crm-rail [role="tooltip"],

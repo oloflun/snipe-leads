@@ -2,16 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import NextLink from "next/link";
-import { CalendarClock, CalendarX2, ListTodo, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Building2, CalendarClock, CalendarX2, ListTodo, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Objektikon, Panelkort, Prick, type Ton } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
@@ -39,6 +41,9 @@ const RING: { nyckel: string; namn: Localized; farg: string; ton: Ton | null }[]
   { nyckel: "ovrigt", namn: { sv: "Övrigt", en: "Other" }, farg: "oklch(var(--ink) / 0.3)", ton: null }
 ];
 
+/** Så många bolag räknas orterna ur. Är registret större står det i kortets fot. */
+const ORTSURVAL = 500;
+
 /** Så långt fram Väntar på dig ser: en vecka, och allt som redan passerat. */
 const FRAMAT_DAGAR = 7;
 
@@ -54,14 +59,43 @@ type Supportsvar = {
   vantande: { antal: number; aldsta: string | null };
 };
 
+type Register = { urval: Bolag[]; helt: boolean; senast: Bolag[] };
+
 /** En rad i Väntar på dig: en uppgift ur CRM:et eller hos Iris. */
 type Vantar = { nyckel: string; titel: string; dag: string | null; under: string | null; href: string; slag: "crm" | "iris" };
 
 /**
+ * Senast ändrade bolag. API:t listar ändringsordning äldst först, så de nyaste
+ * ligger sist. Ryms hela registret i urvalet räcker det; annars hämtas bara det
+ * som ändrats den senaste veckan (sedan månaden, sedan allt), sida för sida.
+ */
+async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
+  const nyast = (lista: Bolag[]) =>
+    [...lista].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 5);
+  if (helt) return nyast(urval);
+  for (const dagar of [7, 31, null]) {
+    const funna: Bolag[] = [];
+    let markor: string | null = null;
+    for (let sida = 0; sida < 6; sida++) {
+      const q = new URLSearchParams({ limit: "500", sort: "updated" });
+      if (dagar) q.set("updated_since", new Date(Date.now() - dagar * 864e5).toISOString());
+      if (markor) q.set("cursor", markor);
+      const svar: Svarssida<Bolag> = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?${q}`);
+      funna.push(...svar.data);
+      markor = svar.next_cursor;
+      if (!markor) break;
+    }
+    if (funna.length >= 5 || dagar == null) return nyast(funna);
+  }
+  return [];
+}
+
+/**
  * Den totala översikten (Antons punkt 8, 2026-11-28): det viktigaste ur varje
  * del arbetsytan har, på en sida. En rad nyckeltal, där varje tal länkar dit
- * det kommer ifrån; vad som väntar på den som tittar; och ett kort per del
- * (Leads, Support, Kunder) med en länk till delens egen översikt.
+ * det kommer ifrån; vad som väntar på den som tittar; ett kort per del (Leads,
+ * Support) med en länk till delens egen översikt; och kundstockens fyra
+ * paneler som de stod förut (ringen, synkarna, orterna, senast ändrade).
  *
  * Leads och Support syns bara med produkten. Varje källa hämtas för sig: en som
  * faller tömmer bara sitt eget kort.
@@ -78,6 +112,11 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     const [oversikt, anslutningar] = await Promise.all([crmAnrop<Oversikt>("/oversikt"), crmAnrop<{ data: Anslutning[] }>("/v1/connections")]);
     return { oversikt, anslutningar: Object.fromEntries(anslutningar.data.map((a) => [a.id, a])) };
   });
+  const register = useSvar<Register>(async () => {
+    const urval = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?limit=${ORTSURVAL}&sort=name`);
+    const helt = urval.next_cursor == null;
+    return { urval: urval.data, helt, senast: await senastAndrade(urval.data, helt) };
+  });
   const uppgifter = useSvar<Uppgift[]>(async () => {
     const q = (status: string) => new URLSearchParams({ limit: "100", status, sort: "due" });
     const [att, pagaende] = await Promise.all([
@@ -93,7 +132,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const senasteKorning = useSvar<KorningsRad | null>(harLeads ? async () => (await irisAnrop<{ korningar?: KorningsRad[] }>("/leads/korningar?limit=1")).korningar?.[0] ?? null : null);
   const support = useSvar<Supportsvar>(harSupport ? () => irisAnrop<Supportsvar>("/support/oversikt") : null);
 
-  // Synkens körningar delas med skalet (pricken på Data) och Synk.
+  // Synkens körningar delas med skalet (synkkortet i sidofältet) och Synk.
   const { publicera } = useSynklage();
   useEffect(() => {
     if (crm.data) publicera(crm.data.oversikt.korningar);
@@ -360,48 +399,13 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     );
   }
 
-  paneler.push(
-    <Panelkort key="kunder" id="crm-kunder" titel={text({ sv: "Kunder", en: "Customers" })} hoger={<Kortlank label={text({ sv: "Öppna Bolag", en: "Open Companies" })} href={`${bas}/bolag`} />}>
-      <div className="flex flex-col gap-4">
-        {crm.fel && !o ? (
-          <Kortfel igen={crm.igen} />
-        ) : o ? (
-          alla === 0 ? (
-            <EmptyState
-              isCompact
-              icon={<Icon icon={RefreshCw} size="lg" color="secondary" />}
-              title={text({ sv: "Inga bolag än", en: "No companies yet" })}
-              description={text({ sv: "Koppla ert CRM eller ekonomisystem så kommer kundstocken in här.", en: "Connect your CRM or accounting system and the customer base comes in here." })}
-              actions={<Button label={text({ sv: "Ny anslutning", en: "New connection" })} href={`${bas}/synk?ny=1`} />}
-            />
-          ) : (
-            <Ringdiagram
-              delar={RING.map<Ringdel>((r) => ({ ...r, antal: o.bolag[r.nyckel] ?? 0 }))}
-              enhet={{ sv: "bolag", en: "companies" }}
-              etikett={{ sv: "Bolag per relation", en: "Companies by relation" }}
-              totalt={alla}
-              storlek={180}
-            />
-          )
-        ) : (
-          <Skeleton width="100%" height={200} radius={3} />
-        )}
-        {korningar && korningar.length > 0 ? (
-          <ul className="-mx-2 flex flex-col border-t border-ink/[0.07] pt-2">
-            <Synkrad k={korningar[0]} namn={anslutningsnamn(korningar[0])} href={`${bas}/synk?korning=${encodeURIComponent(korningar[0].id)}`} />
-          </ul>
-        ) : null}
-      </div>
-    </Panelkort>
-  );
-
   const udda = paneler.length % 2 === 1;
 
   return (
     <Sida
       objekt="oversikt"
       rubrik={text({ sv: "Översikt", en: "Overview" })}
-      atgarder={<Button variant="primary" label={text({ sv: "Ny uppgift", en: "New task" })} icon={<Icon icon={Plus} size="sm" />} href={`${bas}/uppgifter?ny=1`} />}
+      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={`${bas}/bolag?ny=1`} />}
       utfyllnad="sida"
     >
       <div className="flex flex-col gap-4 pt-2">
@@ -423,6 +427,130 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             </div>
           ))}
         </div>
+
+        {/* Kundstocken, som den stod före 2026-11-28: ringen och synkarna, orterna och de senast ändrade. */}
+        <Grid columns={{ minWidth: 360, max: 2, repeat: "fit" }} gap={4}>
+          <Panelkort id="crm-ring" titel={text({ sv: "Bolag per relation", en: "Companies by relation" })}>
+            {crm.fel && !o ? (
+              <Kortfel igen={crm.igen} />
+            ) : !o ? (
+              <Skeleton width="100%" height={260} radius={3} />
+            ) : alla === 0 ? (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={Building2} size="lg" color="secondary" />}
+                title={text({ sv: "Inga bolag än", en: "No companies yet" })}
+                description={text({ sv: "Ringen fylls när det första bolaget finns.", en: "The ring fills in once the first company exists." })}
+              />
+            ) : (
+              <Ringdiagram
+                delar={RING.map<Ringdel>((r) => ({ ...r, antal: o.bolag[r.nyckel] ?? 0 }))}
+                enhet={{ sv: "bolag", en: "companies" }}
+                etikett={{ sv: "Bolag per relation", en: "Companies by relation" }}
+                totalt={alla}
+              />
+            )}
+          </Panelkort>
+
+          <Panelkort
+            id="crm-synkar"
+            titel={text({ sv: "Senaste synkarna", en: "Latest syncs" })}
+            hoger={
+              <Button
+                variant="ghost"
+                size="sm"
+                label={text({ sv: "Öppna Synk", en: "Open Sync" })}
+                endContent={<Icon icon={ArrowRight} size="sm" />}
+                href={`${bas}/synk`}
+              />
+            }
+          >
+            {crm.fel && !o ? (
+              <Kortfel igen={crm.igen} />
+            ) : !o || !korningar ? (
+              <Radskelett />
+            ) : korningar.length === 0 ? (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={RefreshCw} size="lg" color="secondary" />}
+                title={text({ sv: "Ingen synk har körts än", en: "No sync has run yet" })}
+                description={text({ sv: "Koppla ert CRM eller ekonomisystem så kommer kundstocken in här.", en: "Connect your CRM or accounting system and the customer base comes in here." })}
+                actions={<Button label={text({ sv: "Ny anslutning", en: "New connection" })} href={`${bas}/synk?ny=1`} />}
+              />
+            ) : (
+              <ul className="-mx-2 flex flex-col">
+                {korningar.slice(0, 5).map((k) => (
+                  <Synkrad key={k.id} k={k} namn={anslutningsnamn(k)} href={`${bas}/synk?korning=${encodeURIComponent(k.id)}`} />
+                ))}
+              </ul>
+            )}
+          </Panelkort>
+        </Grid>
+
+        <Grid columns={{ minWidth: 360, max: 2, repeat: "fit" }} gap={4}>
+          <Panelkort
+            id="crm-orter"
+            titel={text({ sv: "Största orterna", en: "Largest cities" })}
+            fot={
+              register.data && !register.data.helt
+                ? text({
+                    sv: `Räknat på de första ${tal(register.data.urval.length)} bolagen i bokstavsordning av ${tal(alla)}.`,
+                    en: `Counted from the first ${tal(register.data.urval.length)} companies alphabetically, of ${tal(alla)}.`
+                  })
+                : undefined
+            }
+          >
+            {register.fel && !register.data ? <Kortfel igen={register.igen} /> : register.data ? <Orter bolag={register.data.urval} /> : <Radskelett />}
+          </Panelkort>
+
+          <Panelkort
+            id="crm-senast"
+            titel={text({ sv: "Senast ändrade", en: "Recently changed" })}
+            hoger={
+              <Button
+                variant="ghost"
+                size="sm"
+                label={text({ sv: "Alla bolag", en: "All companies" })}
+                endContent={<Icon icon={ArrowRight} size="sm" />}
+                href={`${bas}/bolag`}
+              />
+            }
+          >
+            {register.fel && !register.data ? (
+              <Kortfel igen={register.igen} />
+            ) : !register.data ? (
+              <Radskelett />
+            ) : register.data.senast.length === 0 ? (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={Building2} size="lg" color="secondary" />}
+                title={text({ sv: "Inga bolag än", en: "No companies yet" })}
+                description={text({ sv: "Lägg till ett bolag eller koppla en synk.", en: "Add a company or connect a sync." })}
+              />
+            ) : (
+              <ul className="-mx-2 flex flex-col">
+                {register.data.senast.map((b) => (
+                  <li key={b.id} className="flex h-11 items-center gap-3 rounded-[10px] px-2">
+                    <span className="min-w-0 flex-1">
+                      <Postchip
+                        namn={b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" })}
+                        href={`${bas}/bolag?bolag=${encodeURIComponent(b.id)}`}
+                      />
+                    </span>
+                    <span className="hidden sm:inline-flex">
+                      <Relationsetikett relation={b.relation} />
+                    </span>
+                    {b.updated_at ? (
+                      <span className="shrink-0 whitespace-nowrap text-right sm:w-[9.5rem]">
+                        <Timestamp value={b.updated_at} format="relative" />
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panelkort>
+        </Grid>
       </div>
     </Sida>
   );
@@ -493,42 +621,118 @@ function Synkrad({ k, namn, href }: Readonly<{ k: Korning; namn: string; href: s
         : avslutar(k)
           ? text({ sv: `Avslutar, ${tal(k.counts.total)} poster behandlade`, en: `Finishing, ${tal(k.counts.total)} records processed` })
           : k.status === "processing"
-            ? text({ sv: `${tal(klara(k))} av ${tal(k.counts.total)} poster`, en: `${tal(klara(k))} of ${tal(k.counts.total)} records` })
-            : ratta > 0
-              ? text({ sv: `${k.counts.created} nya, ${k.counts.updated} ändrade, ${ratta} att rätta`, en: `${k.counts.created} new, ${k.counts.updated} changed, ${ratta} to fix` })
-              : text({ sv: `${k.counts.created} nya, ${k.counts.updated} ändrade, inget att rätta`, en: `${k.counts.created} new, ${k.counts.updated} changed, nothing to fix` });
+          ? text({ sv: `${tal(klara(k))} av ${tal(k.counts.total)} poster`, en: `${tal(klara(k))} of ${tal(k.counts.total)} records` })
+          : ratta > 0
+            ? text({
+                sv: `${k.counts.created} nya, ${k.counts.updated} ändrade, ${ratta} att rätta`,
+                en: `${k.counts.created} new, ${k.counts.updated} changed, ${ratta} to fix`
+              })
+            : text({
+                sv: `${k.counts.created} nya, ${k.counts.updated} ändrade, inget att rätta`,
+                en: `${k.counts.created} new, ${k.counts.updated} changed, nothing to fix`
+              });
   const ton = k.status === "failed" ? ("fara" as const) : pagar(k) || ratta > 0 ? ("ockra" as const) : ("mossa" as const);
+  const status =
+    k.status === "failed"
+      ? text({ sv: "Misslyckades", en: "Failed" })
+      : pagar(k)
+        ? text({ sv: "Pågår", en: "Running" })
+        : text({ sv: "Klar", en: "Completed" });
   const tid = k.completed_at ?? k.created_at;
   return (
     <li>
       <NextLink href={href} className="crm-synkrad flex min-h-11 flex-col justify-center gap-1.5 rounded-[10px] px-2 py-2 no-underline">
-        <span className="flex items-center gap-3">
-          <Prick ton={ton} pulserar={pagar(k)} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[0.875rem] font-semibold text-ink">{text({ sv: `Senaste synken, ${namn}`, en: `Latest sync, ${namn}` })}</span>
-            <span className="line-clamp-2 text-[0.8125rem] text-ink-muted" title={utfall}>
-              {utfall}
-            </span>
-          </span>
-          {tid ? (
-            <span className="shrink-0 whitespace-nowrap text-right">
-              <Timestamp value={tid} format="relative" isLive={pagar(k)} />
+      {/* På mobil står utfallet på en egen rad under namnet och tiden. Utfallet
+          bryter i stället för att kapas: ett felmeddelande ska gå att läsa färdigt. */}
+      <span className="grid grid-cols-[0.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 sm:grid-cols-[0.5rem_6rem_minmax(0,1fr)_auto]">
+        <Prick ton={ton} pulserar={pagar(k)} />
+        <span className="truncate text-[0.875rem] font-semibold text-ink">{namn}</span>
+        <span
+          className="col-span-2 col-start-2 row-start-2 line-clamp-2 text-[0.875rem] text-ink-muted sm:col-span-1 sm:col-start-auto sm:row-start-auto"
+          title={utfall}
+        >
+          <span className="sr-only">{`${status}. `}</span>
+          {utfall}
+          {/* Har körningen gått vidare till supporten står det på samma rad, inget mer. */}
+          {k.support ? (
+            <span>
+              {k.support.ticket
+                ? text({ sv: `, hos supporten (ärende ${k.support.ticket})`, en: `, with support (case ${k.support.ticket})` })
+                : text({ sv: ", hos supporten", en: ", with support" })}
             </span>
           ) : null}
         </span>
-        {k.status === "processing" ? (
-          <span className="pl-5">
-            <ProgressBar
-              label={text({ sv: `Förloppet för ${namn}`, en: `Progress for ${namn}` })}
-              isLabelHidden
-              value={klara(k)}
-              max={Math.max(k.counts.total, 1)}
-              isIndeterminate={k.counts.total === 0 || avslutar(k)}
-            />
+        {tid ? (
+          <span className="col-start-3 row-start-1 whitespace-nowrap text-right sm:col-start-auto sm:row-start-auto">
+            <Timestamp value={tid} format="relative" isLive={pagar(k)} />
           </span>
         ) : null}
+      </span>
+      {k.status === "processing" ? (
+        <span className="pl-5">
+          <ProgressBar
+            label={text({ sv: `Förloppet för ${namn}`, en: `Progress for ${namn}` })}
+            isLabelHidden
+            value={klara(k)}
+            max={Math.max(k.counts.total, 1)}
+            isIndeterminate={k.counts.total === 0 || avslutar(k)}
+          />
+        </span>
+      ) : null}
       </NextLink>
     </li>
   );
 }
 
+/** De sex vanligaste orterna som liggande, helt rundade staplar i Bolags blå. */
+function Orter({ bolag }: Readonly<{ bolag: Bolag[] }>) {
+  const { text, locale } = useLocale();
+  const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
+  const orter = useMemo(() => {
+    const rakning = new Map<string, number>();
+    for (const b of bolag) {
+      const ort = b.address.city?.trim();
+      if (ort) rakning.set(ort, (rakning.get(ort) ?? 0) + 1);
+    }
+    return [...rakning.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "sv")).slice(0, 6);
+  }, [bolag]);
+
+  if (orter.length === 0) {
+    return (
+      <Text color="secondary">
+        {text({ sv: "Inget bolag har en ort ifylld än.", en: "No company has a city filled in yet." })}
+      </Text>
+    );
+  }
+  const storst = orter[0][1];
+  const medOrt = bolag.filter((b) => b.address.city?.trim()).length;
+  return (
+    <ul className="flex flex-col gap-3.5">
+      {orter.map(([ort, antal]) => (
+        <li key={ort}>
+          <Tooltip
+            content={text({
+              sv: `${ort}: ${tal(antal)} bolag, ${Math.round((antal / medOrt) * 100)} % av dem med ort`,
+              en: `${ort}: ${tal(antal)} companies, ${Math.round((antal / medOrt) * 100)}% of those with a city`
+            })}
+            hasHoverIndication={false}
+          >
+            <span
+              className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 rounded-[6px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--focus-outline-color)]"
+              tabIndex={0}
+            >
+              <span className="truncate text-[0.875rem] text-ink2">{ort}</span>
+              <span className="h-3 overflow-hidden rounded-full bg-ink/[0.06]">
+                <span
+                  className="block h-full rounded-full"
+                  style={{ width: `${Math.max(4, (antal / storst) * 100)}%`, backgroundColor: "oklch(var(--chart-blue))" }}
+                />
+              </span>
+              <span className="text-right text-[0.875rem] font-semibold tabular-nums text-ink">{tal(antal)}</span>
+            </span>
+          </Tooltip>
+        </li>
+      ))}
+    </ul>
+  );
+}

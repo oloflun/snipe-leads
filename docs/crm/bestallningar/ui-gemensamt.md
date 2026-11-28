@@ -151,7 +151,7 @@ Orden står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md` (§ Navigeri
 - **Navigeringen är kategorier.** En ny vy får `kategori` i `lib/crm/navigering.ts` (kunder, leads,
   kundtjanst, kvitton, data, plattform), och `kortnamn` när kategorin redan säger det ("Översikt" under
   Leads). Lägg aldrig en post i `CrmRam` direkt, och lägg aldrig något nytt i sidofältets fot: där står
-  bara Inställningar och Till arbetsytan.
+  bara synkkortet, Inställningar och Till arbetsytan.
 - **Detaljer öppnas i en panel i samma vy**, styrd av adressen (`?lead=`, `?uppgift=`), med det posten
   hör till (affären, kunden) i grupper och en länk som öppnar posten. Skicka aldrig användaren till en
   annan sida för att se det en panel kan visa (`UppgiftPanel.tsx` är mönstret).
@@ -166,6 +166,13 @@ Orden står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md` (§ Navigeri
 - **Varje del har en översikt** med en rad om fyra nyckeltal (`Nyckeltalskort`, med `jamforelse` mot
   förra perioden där svaret bär den) och kort två i bredd. Ett nytt tal hör hemma i den befintliga
   raden eller i ett befintligt kort, inte i en ny ruta.
+- **Ta aldrig bort och byt aldrig ut något som redan är godkänt** för att lösa något annat. En rättning
+  rör det Anton pekade på. Ett nytt kort läggs bredvid de godkända. Synkkortet och översiktens fyra
+  paneler togs bort i första omgången och fick läggas tillbaka samma dag.
+- **En bild utan typsnitt är inte en bild av ytan.** Når utvecklingsservern inte Google Fonts ritas
+  allt i Arial och Times, och ytan ser platt ut. Bildskriptet ska avbryta om `document.fonts` inte
+  har Geist och Fraunces laddade, och serverns logg får inte säga `Failed to download`. Alla 23
+  bilder i första omgången var tagna så.
 - **Bladet rullar inuti sig självt**: en helsidesbild visar bara vecket. Rulla bladets innehåll och ta
   en bild per skärm.
 
