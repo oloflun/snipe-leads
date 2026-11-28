@@ -44,6 +44,7 @@ export type Samtalsrad = {
   ring_idag: boolean;
 };
 
+/** `ring_idag`: radernas antal att ringa i dag, det vyvalet visar per lista (LU-130, LU-136). */
 export type Samtalssvar = { rader: Samtalsrad[]; ring_idag: number };
 
 /** Det `POST /leads/prospects/{id}/samtal` tar (SamtalRequest, okända fält avvisas). */
@@ -54,24 +55,56 @@ export const hamtaSamtalslista = (lista: Samtalslista) => irisAnrop<Samtalssvar>
 export const registreraSamtal = (prospektId: string, kropp: Nyttsamtal) =>
   irisAnrop<{ samtal: { id: string; utfall: Utfall } }>(`/leads/prospects/${encodeURIComponent(prospektId)}/samtal`, { method: "POST", body: JSON.stringify(kropp) });
 
-/** Antal anställda med ental och flertal. Numret kan gå till någon annan när de är fler än en (leadsregel 15). */
-export function anstalldaText(n: number | null, text: (v: Localized) => string): string | null {
-  if (n == null) return null;
-  if (n <= 1) return text({ sv: "1 anställd", en: "1 employee" });
+/**
+ * Antal anställda med ental och flertal, alltid något (leadsregel 15: säljaren ska se hur många
+ * numret kan nå). Okänt antal sägs som okänt, inte som tomt.
+ */
+export function anstalldaText(n: number | null, text: (v: Localized) => string): string {
+  if (n == null) return text({ sv: "Antal anställda okänt", en: "Employees unknown" });
+  if (n === 0) return text({ sv: "0 anställda", en: "No employees" });
+  if (n === 1) return text({ sv: "1 anställd", en: "1 employee" });
   return text({ sv: `${n} anställda`, en: `${n} employees` });
 }
 
-/** Signalen vyn sänder när ett samtal sparats: räknaren i sidofältet hämtar om. */
+/**
+ * Signalen vyn sänder när listorna lästs (efter start, ett sparat samtal eller en ändring):
+ * `detail` bär listornas `ring_idag`, så att sidofältets räknare tar talen ur samma svar som
+ * sidan och inte hämtar dem en gång till.
+ */
 export const SAMTAL_UPPDATERADE = "crm-samtal-uppdaterade";
+
+export type RingIdag = Record<Samtalslista, number>;
+
+/** Vyn läser listorna: räknaren får talen ur deras svar. */
+export function meddelaRingIdag(antal: RingIdag) {
+  window.dispatchEvent(new CustomEvent<RingIdag>(SAMTAL_UPPDATERADE, { detail: antal }));
+}
+
+/** Så många samtalsvyer som är monterade. Medan någon är det läser räknaren vyns svar i stället för att hämta. */
+let monteradeVyer = 0;
+
+/** Anropas av SamtalVy när den monteras; svaret avregistrerar. */
+export function anmalSamtalsvy(): () => void {
+  monteradeVyer += 1;
+  return () => {
+    monteradeVyer = Math.max(0, monteradeVyer - 1);
+  };
+}
 
 /** Räknaren hämtar om så här ofta medan fliken syns: dagen byts sällan, och anropet läser hela kundens leads. */
 const RAKNARE_MS = 10 * 60_000;
+/** Flera ändringar i följd (en massåtgärd, ett sparat samtal och listans signal) blir ett anrop. */
+const DEBOUNCE_MS = 800;
 
 /**
  * "Ring i dag" för sidofältets post Samtal: summan av båda listornas rader att
- * ringa i dag (`GET /leads/samtal/antal`, samma underlag som listorna). Hämtas vid
- * start, när något i Leads ändrats, när ett samtal sparats och var tionde minut.
- * Ett anrop som faller visar ingenting, inte ett fel.
+ * ringa i dag (`GET /leads/samtal/antal`, samma underlag som listorna). Samma tal
+ * som de två vyvalen på sidan (" · N i dag"), så att de går att stämma av mot varandra.
+ *
+ * Hämtas vid start, var tionde minut och, med en kort fördröjning som slår ihop
+ * flera signaler, när något i Leads ändrats. Medan SamtalVy är monterad tar räknaren
+ * talen ur vyns egna listsvar (`meddelaRingIdag`) och hämtar inte själv. Ett anrop
+ * som faller visar ingenting, inte ett fel.
  */
 export function useRingIdag(aktiv: boolean): number {
   const [antal, setAntal] = useState(0);
@@ -86,16 +119,30 @@ export function useRingIdag(aktiv: boolean): number {
   useEffect(() => {
     if (!aktiv) return;
     void hamta();
-    const om = () => void hamta();
-    window.addEventListener(LEADS_UPPDATERADE, om);
-    window.addEventListener(SAMTAL_UPPDATERADE, om);
+    let vantar: number | undefined;
+    const senare = () => {
+      // Listans svar kommer strax och bär talen: ingen egen hämtning medan vyn är monterad.
+      if (monteradeVyer > 0) return;
+      window.clearTimeout(vantar);
+      vantar = window.setTimeout(() => void hamta(), DEBOUNCE_MS);
+    };
+    const franVyn = (e: Event) => {
+      const d = (e as CustomEvent<RingIdag | undefined>).detail;
+      if (d && typeof d.aterkoppling === "number" && typeof d.ring === "number") {
+        window.clearTimeout(vantar);
+        setAntal(d.aterkoppling + d.ring);
+      } else senare();
+    };
+    window.addEventListener(LEADS_UPPDATERADE, senare);
+    window.addEventListener(SAMTAL_UPPDATERADE, franVyn);
     const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") void hamta();
+      if (document.visibilityState === "visible" && monteradeVyer === 0) void hamta();
     }, RAKNARE_MS);
     return () => {
-      window.removeEventListener(LEADS_UPPDATERADE, om);
-      window.removeEventListener(SAMTAL_UPPDATERADE, om);
+      window.removeEventListener(LEADS_UPPDATERADE, senare);
+      window.removeEventListener(SAMTAL_UPPDATERADE, franVyn);
       window.clearInterval(id);
+      window.clearTimeout(vantar);
     };
   }, [aktiv, hamta]);
   return aktiv ? antal : 0;

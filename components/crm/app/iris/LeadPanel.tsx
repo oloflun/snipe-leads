@@ -132,7 +132,12 @@ export function LeadPanel({
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
-  const skriv = useSkrivratt("test");
+  // Panelens egna skrivningar (status, arkivera, välj bort, flytta, kontakta inte, ta bort, historiken)
+  // tar inget is_test: under ett kundbesök ändrar de kundens riktiga lead och är stängda. Ett testlead
+  // (från en provkörning) är testdata och går att ändra, utom att flytta det till skarpa listan.
+  // Utkastfliken (LeadUtkast) har egna rätter: Skapa utkast är test, kundens utkast stängt.
+  const testratt = useSkrivratt("test");
+  const register = useSkrivratt("stangt");
   const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const [flik, setFlik] = useState<Flik>("oversikt");
@@ -195,6 +200,7 @@ export function LeadPanel({
   const arkiverad = Boolean(visad?.arkiverad_at);
   const test = visad?.origin === "test";
   const exempel = visad?.origin === "example";
+  const skriv = test ? testratt : register;
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
     <MetadataListItem label={text(etikett)} icon={ikon(i)}>
@@ -317,9 +323,27 @@ export function LeadPanel({
       : post?.niva !== "C"
         ? [{ label: text({ sv: "Välj bort", en: "Rule out" }), icon: <Icon icon={ThumbsDown} size="sm" />, description: text({ sv: "Flyttas till Bortvalda", en: "Moves to Ruled out" }), onClick: () => valjBort(true) }]
         : []),
-    ...(!kontaktasInte ? [{ label: text({ sv: "Kontakta inte", en: "Do not contact" }), icon: <Icon icon={Ban} size="sm" />, onClick: () => setFraga("kontakta-inte") }] : []),
+    // Kontakta inte spärrar adressen i kundens riktiga spärrlista, även för ett testlead: inte under ett kundbesök.
+    ...(!kontaktasInte
+      ? [
+          {
+            label: text({ sv: "Kontakta inte", en: "Do not contact" }),
+            icon: <Icon icon={Ban} size="sm" />,
+            isDisabled: !register.far,
+            description: register.far ? undefined : text({ sv: "Inte under ett kundbesök", en: "Not during a customer visit" }),
+            onClick: () => setFraga("kontakta-inte")
+          }
+        ]
+      : []),
     test
-      ? { label: text({ sv: "Flytta till skarpa listan", en: "Move to the live list" }), icon: <Icon icon={ArrowRightLeft} size="sm" />, onClick: () => flytta("skarp") }
+      ? {
+          label: text({ sv: "Flytta till skarpa listan", en: "Move to the live list" }),
+          icon: <Icon icon={ArrowRightLeft} size="sm" />,
+          // I skarpa listan går leadet att skicka till: inte under ett kundbesök.
+          isDisabled: !register.far,
+          description: register.far ? undefined : text({ sv: "Inte under ett kundbesök", en: "Not during a customer visit" }),
+          onClick: () => flytta("skarp")
+        }
       : { label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, description: text({ sv: "Kan då inte skickas", en: "Can then not be sent" }), onClick: () => flytta("test") },
     { type: "divider" },
     { label: text({ sv: "Ta bort för gott", en: "Delete for good" }), icon: <Icon icon={Trash2} size="sm" />, variant: "destructive" as const, onClick: () => setFraga("ta-bort") }
@@ -623,7 +647,7 @@ export function LeadPanel({
 
                       {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} /> : null}
 
-                      {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} /> : null}
+                      {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} test={test} /> : null}
 
                       {flik === "kalla" ? (
                         <div className="flex flex-col gap-4">

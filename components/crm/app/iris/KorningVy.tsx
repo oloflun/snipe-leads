@@ -25,7 +25,7 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { KORNINGARNAS_KALLA, Korningsstatus, korningstid } from "@/components/crm/app/iris/KorningarVy";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { UtkastPanel } from "@/components/crm/app/iris/UtkastPanel";
-import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
@@ -128,6 +128,11 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const smal = useSmal();
   const params = useSearchParams();
   const skriv = useSkrivratt("test");
+  // Under ett kundbesök: styrningen (pausa, återuppta, avbryt, fortsätt) och Skriv utkast till de som
+  // saknar tar inget is_test, utan följer körningens eget. En testkörning går att styra, kundens riktiga
+  // inte. Godkänn och skicka alla skickar på riktigt och är alltid stängd.
+  const besok = useSkrivratt("stangt");
+  const skicka = useSkrivratt("skicka");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   const listvag = `${bas}/iris/korningar`;
@@ -663,7 +668,9 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const nBortvalda = antalBortvalda(k);
   // Antalet leads står först när körningens svar finns: barnjobben räknar också dem researchen valde bort.
   const nLeads = utkast && harJobb ? leads.length : undefined;
-  const av = { isDisabled: !skriv.far, tooltip: skriv.skal ?? undefined };
+  const korningsratt = rad?.is_test ? skriv : bada(skriv, besok);
+  const av = { isDisabled: !korningsratt.far, tooltip: korningsratt.skal ?? undefined };
+  const skickratt = bada(skriv, skicka);
   const tillbaka = <Button variant="ghost" label={text({ sv: "Alla körningar", en: "All runs" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={listvag} />;
   const leadsvag = `${bas}/iris/leads`;
   const levererat = (lev: number, mal: number) =>
@@ -947,8 +954,8 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
                       : text({ sv: `Godkänn och skicka alla ${vantar.length}`, en: `Approve and send all ${vantar.length}` })
                   }
                   isLoading={skickar}
-                  {...av}
-                  isDisabled={av.isDisabled || skickar || skriver}
+                  tooltip={skickratt.skal ?? undefined}
+                  isDisabled={!skickratt.far || skickar || skriver}
                   onClick={() => setBekrafta(true)}
                 />
               ) : null}

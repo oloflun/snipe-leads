@@ -206,14 +206,26 @@ export function domanAv(url: string | null | undefined): string | null {
 /** Har leadet fått ett mejl (Skapa uppföljning gäller bara dem, LR-044). */
 export const harFattMejl = (p: Lead) => Boolean(p.skickat_at) || p.utkast_status === "skickat";
 
-/** Skälen Skapa uppföljning hoppar över ett lead (Uppfoljningar.tsx i dagens Leads, `hoppade`). */
-export const UPPFOLJNING_HOPPAD: Record<string, Localized> = {
-  inget_skickat: { sv: "har inte fått något mejl än", en: "have not been emailed yet" },
-  avslutad: { sv: "har svarat eller är avslutade", en: "have replied or are closed" },
-  sekvensen_klar: { sv: "har fått alla uppföljningar", en: "have had every follow-up" },
-  skrivs_redan: { sv: "får redan en uppföljning skriven", en: "already have one being written" },
-  har_utkast: { sv: "har redan en uppföljning som väntar", en: "already have one waiting" }
+/** Skälen Skapa uppföljning hoppar över ett lead (Uppfoljningar.tsx i dagens Leads, `hoppade`), med ental och flertal. */
+const UPPFOLJNING_HOPPAD: Record<string, (n: number) => Localized> = {
+  inget_skickat: (n) => (n === 1 ? { sv: "1 har inte fått något mejl än", en: "1 has not been emailed yet" } : { sv: `${n} har inte fått något mejl än`, en: `${n} have not been emailed yet` }),
+  avslutad: (n) => (n === 1 ? { sv: "1 har svarat eller är avslutat", en: "1 has replied or is closed" } : { sv: `${n} har svarat eller är avslutade`, en: `${n} have replied or are closed` }),
+  sekvensen_klar: (n) => (n === 1 ? { sv: "1 har fått alla uppföljningar", en: "1 has had every follow-up" } : { sv: `${n} har fått alla uppföljningar`, en: `${n} have had every follow-up` }),
+  skrivs_redan: (n) => (n === 1 ? { sv: "1 får redan en uppföljning skriven", en: "1 already has one being written" } : { sv: `${n} får redan en uppföljning skriven`, en: `${n} already have one being written` }),
+  har_utkast: (n) => (n === 1 ? { sv: "1 har redan en uppföljning som väntar", en: "1 already has one waiting" } : { sv: `${n} har redan en uppföljning som väntar`, en: `${n} already have one waiting` })
 };
+
+/**
+ * "2 har inte fått något mejl än, 1 har redan en uppföljning som väntar" ur Skapa uppföljnings
+ * `hoppade` (skäl → lead-id:n). Tom text när inget hoppades över. Ett okänt skäl står som det kom.
+ */
+export function hoppadeText(hoppade: Record<string, string[] | number> | undefined, text: (v: Localized) => string): string {
+  return Object.entries(hoppade ?? {})
+    .map(([skal, v]) => [skal, typeof v === "number" ? v : v.length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([skal, n]) => text(UPPFOLJNING_HOPPAD[skal]?.(n) ?? { sv: `${n} ${skal}`, en: `${n} ${skal}` }))
+    .join(", ");
+}
 
 /** Samtalens utfall på tidslinjen (app/leads/samtal.py). */
 export const SAMTALSUTFALL: Record<string, Localized> = {

@@ -43,9 +43,11 @@ const iso = (v: string): ISODateString | undefined => (/^\d{4}-\d{2}-\d{2}$/.tes
  * En öppen uppgift bockas av i raden; avbockningen är optimistisk och återställs
  * vid fel.
  */
-export function LeadHistorik({ id, omgang = 0 }: Readonly<{ id: string; omgang?: number }>) {
+export function LeadHistorik({ id, omgang = 0, test = false }: Readonly<{ id: string; omgang?: number; test?: boolean }>) {
   const { text, locale } = useLocale();
-  const skriv = useSkrivratt("test");
+  // Anteckningar och uppgifter tar inget is_test: under ett kundbesök stängda för kundens riktiga lead,
+  // öppna för ett testlead (från en provkörning).
+  const skriv = useSkrivratt(test ? "test" : "stangt");
   const [handelser, setHandelser] = useState<Leadhandelse[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [skriver, setSkriver] = useState<"anteckning" | "uppgift" | null>(null);

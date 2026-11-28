@@ -77,6 +77,11 @@ function forbered() {
     const r = trad(i, skickade, dagar);
     Object.assign(r, { ...uppfoljningstext(r, skickade), utkast_status: "vantar", queue_item_id: nyttId("9100"), senaste_handelse_at: sedan(0.2 + i / 100) });
   }
+  // Godkänd och köad: står kvar i backendens fack `vantar` (osänd) med köpostens läge, tills den gått ut.
+  {
+    const r = trad(11, 1, 6);
+    Object.assign(r, { ...uppfoljningstext(r, 1), utkast_status: "godkant", queue_item_id: nyttId("9100"), skickas_tidigast: new Date(Date.now() + 15 * 36e5).toISOString() });
+  }
   // Nästa uppföljning: dags nu, kommande, avstängd för leadets typ, och en som inte gick att skriva.
   trad(16, 2, 7, { fel: "Affärskontexten saknas, uppföljningen kunde inte grundas." });
   trad(24, 1, 5);
@@ -132,11 +137,13 @@ function lista() {
       continue;
     }
     const avslutad = AVSLUTADE.has(r.status);
-    if (r.utkast_status === "vantar" && r.queue_item_id && !avslutad) {
-      fack.vantar.push({ ...rad, nummer: Math.min(t.skickade, AV), queue_item_id: r.queue_item_id, ko_status: "awaiting_review", subject: r.amne, body: r.brodtext ?? "", message_id: null });
+    // Varje osänd uppföljning, med köpostens läge (utkast_lagen: ko_status), som `fordela`.
+    const koStatus = r.utkast_status === "vantar" ? "awaiting_review" : r.utkast_status === "godkant" ? "queued" : r.utkast_status === "stoppat" ? "blocked" : null;
+    if (koStatus && r.queue_item_id && !avslutad) {
+      fack.vantar.push({ ...rad, nummer: Math.min(t.skickade, AV), queue_item_id: r.queue_item_id, ko_status: koStatus, subject: r.amne, body: r.brodtext ?? "", message_id: null });
       continue;
     }
-    if (avslutad || t.skickade > AV || r.utkast_status === "godkant") continue;
+    if (avslutad || t.skickade > AV) continue;
     if (t.fel) fack.fel.push({ ...rad, nummer: t.skickade, fel: t.fel });
     const dagar = t.avstangd ? 0 : KUNDENS_DAGAR;
     const vanta = (t.skickade === 1 ? dagar : VANTAN[t.skickade]) * DAG;

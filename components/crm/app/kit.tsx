@@ -231,12 +231,15 @@ export function Personchip(props: ChipProps) {
 export function Lankpiller({
   slag,
   varde,
-  passiv = false
+  passiv = false,
+  etikett
 }: Readonly<{
   slag: "webb" | "epost" | "telefon";
   varde: string;
   /** Uppgiften visas men går inte att klicka: personen ska inte kontaktas. */
   passiv?: boolean | null;
+  /** Länkens namn för skärmläsare när värdet ensamt inte säger vem det gäller ("Ring Exempel AB"). */
+  etikett?: string;
 }>) {
   const { text } = useLocale();
   const ikon = slag === "webb" ? Globe : slag === "epost" ? Mail : Phone;
@@ -263,7 +266,7 @@ export function Lankpiller({
     );
   }
   const href = slag === "epost" ? `mailto:${varde}` : `tel:${varde.replace(/[^\d+]/g, "")}`;
-  return <Token label={visning} size="sm" icon={ikonElement} href={href} className="crm-lankpiller" />;
+  return <Token label={visning} size="sm" icon={ikonElement} href={href} className="crm-lankpiller" aria-label={etikett} />;
 }
 
 /**
@@ -644,16 +647,32 @@ export function Panelkort({
  *   kundens riktiga uppgifter, som CRM:ets register, där proxyn vägrar
  *   (`impersonation_read_only`). `test`: agenternas körningar och utkast, som
  *   proxyn märker som test och släpper igenom.
+ * - `skicka`: stängt som `stangt`, med förklaringen för mejl. Godkänn och skicka,
+ *   Skicka nu, schemaläggningen och kundens utkast (spara, avvisa, Tillbaka till
+ *   Iris) har inget testläge i backenden: `skicka_godkant` skickar på riktigt även
+ *   när proxyn lagt `is_test` på anropet. Provmejlet till en själv är äkta test
+ *   och använder `test`.
  *
- * Det här är hövlighet. Spärren sitter i proxyn (app/api/snajp-support/_auth.ts).
+ * Det här är hövlighet. För CRM-registret sitter spärren i proxyn
+ * (app/api/snajp-support/_auth.ts); för leads-kön finns ingen spärr där, så
+ * knappen är det enda som stoppar ett riktigt utskick under ett kundbesök.
  */
-export function useSkrivratt(underBesok: "stangt" | "test" = "stangt"): { far: boolean; skal: string | null } {
+export function useSkrivratt(underBesok: "stangt" | "test" | "skicka" = "stangt"): { far: boolean; skal: string | null } {
   const { text } = useLocale();
   const { arLasare, impersonation } = useDashboard();
   if (arLasare) {
     return {
       far: false,
       skal: text({ sv: "Du har läsbehörighet. Du kan följa allt, men inte ändra något.", en: "You have read access. You can follow everything, but not change anything." })
+    };
+  }
+  if (impersonation && underBesok === "skicka") {
+    return {
+      far: false,
+      skal: text({
+        sv: "Du tittar som kunden. Under ett kundbesök skickas inget mejl och kundens utkast ändras inte. Ett provmejl till dig själv går att skicka.",
+        en: "You are viewing as the customer. During a customer visit no email is sent and the customer's drafts do not change. You can send a test email to yourself."
+      })
     };
   }
   if (impersonation && underBesok === "stangt") {
@@ -666,6 +685,14 @@ export function useSkrivratt(underBesok: "stangt" | "test" = "stangt"): { far: b
     };
   }
   return { far: true, skal: null };
+}
+
+/** Svaret från `useSkrivratt`: får den som tittar göra det här, och skälet när inte. */
+export type Skrivratt = { far: boolean; skal: string | null };
+
+/** Båda rätterna krävs: `far` bara när båda släpper, och det första skälet som finns. */
+export function bada(a: Skrivratt, b: Skrivratt): Skrivratt {
+  return { far: a.far && b.far, skal: a.skal ?? b.skal };
 }
 
 // ---------------------------------------------------------------------------

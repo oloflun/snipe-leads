@@ -29,7 +29,7 @@ import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
-import { UPPFOLJNING_HOPPAD, sandtid, type Utkastsvar } from "@/lib/crm/iris/lead";
+import { hoppadeText, sandtid, type Utkastsvar } from "@/lib/crm/iris/lead";
 import { forstaMening } from "@/lib/crm/iris/mejl";
 import {
   SKICKATLAGE,
@@ -123,8 +123,10 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  // Agenternas data: under ett kundbesök märks det som test, läsrollen skriver inget.
-  const skriv = useSkrivratt("test");
+  // Varje handling här går mot kundens riktiga kö (godkänn, skicka nu, ändra tid, avvisa, tillbaka till
+  // Iris, skapa uppföljning), och ingen av ändpunkterna har ett testläge: stängda under ett kundbesök.
+  // Provmejlet i panelen är äkta test och följer redigerarens egen rätt.
+  const skriv = useSkrivratt("skicka");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -528,10 +530,7 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         const forr = foljning?.kvar ?? [];
         setFoljning({ alla: [...new Set([...(foljning?.alla ?? []), ...skrivs])], kvar: [...new Set([...forr, ...skrivs])] });
       }
-      const hoppade = Object.entries(s.hoppade ?? {})
-        .filter(([, ids]) => ids.length)
-        .map(([skal, ids]) => `${ids.length} ${text(UPPFOLJNING_HOPPAD[skal] ?? { sv: skal, en: skal })}`)
-        .join(", ");
+      const hoppade = hoppadeText(s.hoppade, text);
       return {
         text:
           (s.count === 1
@@ -912,12 +911,12 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       }
       vyradHoger={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
-          <div className="w-full min-w-0 sm:w-[220px] sm:flex-none">
+          <div className="w-full min-w-0 sm:w-[240px] sm:flex-none">
             <TextInput
               type="search"
               label={text({ sv: "Sök utkast", en: "Search drafts" })}
               isLabelHidden
-              placeholder={text({ sv: "Bolag, mottagare eller ämne", en: "Company, recipient or subject" })}
+              placeholder={text({ sv: "Bolag, mottagare, ämne", en: "Company, recipient, subject" })}
               startIcon="search"
               hasClear
               value={sok}

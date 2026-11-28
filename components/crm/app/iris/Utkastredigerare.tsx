@@ -16,7 +16,7 @@ import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Prick } from "@/components/crm/app/kit";
+import { Prick, bada, useSkrivratt } from "@/components/crm/app/kit";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { CrmFel } from "@/lib/crm/api";
@@ -174,7 +174,7 @@ export function Utkastredigerare({
   avvisa,
   skrivOm,
   provmejl,
-  skriv,
+  skriv: ytansSkriv,
   extra,
   fot,
   visaText = true
@@ -204,7 +204,12 @@ export function Utkastredigerare({
   avvisa?: { etikett?: string; titel?: string; fraga?: Localized; gor: () => Promise<Besked | null> };
   skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Struktur) => Promise<Besked | null> };
   provmejl?: Provmejlmal | null;
-  /** `useSkrivratt("test")` hos ytan: läsrollen ändrar ingenting. */
+  /**
+   * Ytans skrivrätt (`useSkrivratt`). Redigeraren lägger själv till `skicka`: kundens utkast
+   * (Godkänn och skicka, Spara, Avvisa, texten, Skriv om) har inget testläge i backenden och är
+   * stängda under ett kundbesök oavsett vad ytan skickar. Provmejlet går bara till en själv och
+   * följer `test`: öppet under kundbesöket, stängt för läsrollen.
+   */
   skriv: { far: boolean; skal: string | null };
   /** Ytans egna knappar, sist i raden. */
   extra?: React.ReactNode;
@@ -217,6 +222,9 @@ export function Utkastredigerare({
   visaText?: boolean;
 }>) {
   const { text, locale } = useLocale();
+  const skicka = useSkrivratt("skicka");
+  const skriv = bada(ytansSkriv, skicka);
+  const provratt = useSkrivratt("test");
   const [falt, setFalt] = useState({ amne: amne ?? "", text: brodtext });
   const [fel, setFel] = useState<{ amne?: string; text?: string }>({});
   const [upptagen, setUpptagen] = useState<Upptagen>(null);
@@ -679,7 +687,15 @@ export function Utkastredigerare({
             />
           ) : null}
           {provmejl && (provmejl.queueItemId || provmejl.messageId) ? (
-            <Button label={text({ sv: "Skicka provmejl", en: "Send test email" })} variant="ghost" icon={<Icon icon={Mail} size="sm" />} {...lasning} onClick={() => void oppnaProv()} />
+            // Provmejlet ändrar inget hos kunden. Under ett kundbesök är fälten låsta, så det som skickas är det sparade utkastet.
+            <Button
+              label={text({ sv: "Skicka provmejl", en: "Send test email" })}
+              variant="ghost"
+              icon={<Icon icon={Mail} size="sm" />}
+              isDisabled={!provratt.far || upptagen != null || ai.pagar != null}
+              tooltip={provratt.skal ?? undefined}
+              onClick={() => void oppnaProv()}
+            />
           ) : null}
           {extra}
           {fot ? null : knappAvvisa}

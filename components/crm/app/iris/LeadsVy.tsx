@@ -50,7 +50,7 @@ import { pafyllnadSkal } from "@/components/leads/pafyllnad";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
-import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
@@ -62,7 +62,7 @@ import {
   STATUSTON,
   STATUS_ETIKETT,
   SYSTEMSTATUS,
-  UPPFOLJNING_HOPPAD,
+  hoppadeText,
   UTAN_UTKAST,
   UTKASTTON,
   VALBARA,
@@ -159,8 +159,14 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const smal = useSmal();
   const params = useSearchParams();
   const { isPlatformAdmin, vy: dashboardvy, impersonation, isDemo } = useDashboard();
-  // Agenternas data: under ett kundbesök skrivs det som test (LR-094), läsrollen skriver inget (LR-093).
+  // Iris arbete (Skapa utkast, Bearbeta om): under ett kundbesök skrivs det som test (LR-094), läsrollen
+  // skriver inget (LR-093). Det andra tar inget is_test och ändrar kundens riktiga leads, utkast och vyer:
+  // stängt under ett kundbesök (`register`), med undantag för leads som alla är testleads. Skicka utkast,
+  // Skapa om utkast och Skapa uppföljning går mot kundens riktiga kö och är alltid stängda (`koratt`).
   const skriv = useSkrivratt("test");
+  const register = useSkrivratt("stangt");
+  const koratt = useSkrivratt("skicka");
+  const forRader = (rader: Lead[]): Skrivratt => (rader.length > 0 && rader.every((p) => p.origin === "test") ? skriv : register);
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   // Flytta till main (LR-048, LR-097): plattformsadmin i den egna arbetsytan, aldrig under kundbesök eller i demon.
@@ -697,10 +703,7 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     await utfor("uppfoljning", async () => {
       const svar = await irisAnrop<{ count: number; hoppade?: Record<string, string[]> }>("/leads/uppfoljningar/skapa", { method: "POST", body: JSON.stringify({ prospect_ids: rader.filter(harFattMejl).map((p) => p.id) }) });
       klart();
-      const hoppade = Object.entries(svar.hoppade ?? {})
-        .filter(([, ids]) => ids.length)
-        .map(([skal, ids]) => `${ids.length} ${text(UPPFOLJNING_HOPPAD[skal] ?? { sv: skal, en: skal })}`)
-        .join(", ");
+      const hoppade = hoppadeText(svar.hoppade, text);
       return {
         text:
           (svar.count === 1
@@ -859,9 +862,11 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       const etikett = text(STATUS_ETIKETT[p.status] ?? { sv: p.status, en: p.status });
       const ton = STATUSTON[p.status] ?? null;
       const last = p.origin === "example" || iUndan;
-      if (last || !skriv.far) {
+      const far = p.origin === "test" ? skriv.far : register.far;
+      const skal = p.origin === "test" ? skriv.skal : register.skal;
+      if (last || !far) {
         return (
-          <span className="inline-flex items-center gap-1.5 text-[0.875rem] text-ink2" title={!skriv.far ? (skriv.skal ?? undefined) : undefined}>
+          <span className="inline-flex items-center gap-1.5 text-[0.875rem] text-ink2" title={!far ? (skal ?? undefined) : undefined}>
             <Prick ton={ton} />
             {etikett}
           </span>
@@ -880,7 +885,7 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </span>
       );
     },
-    [text, iUndan, skriv.far, skriv.skal, bytStatus]
+    [text, iUndan, skriv.far, skriv.skal, register.far, register.skal, bytStatus]
   );
 
   const kolumner = useMemo<TableColumn<Lead>[]>(() => {
@@ -1077,11 +1082,11 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     {
       label: text({ sv: "Spara filtret som vy", en: "Save the filter as a view" }),
       icon: <Icon icon={Bookmark} size="sm" />,
-      isDisabled: Object.keys(aktivtFilter).length === 0 || !skriv.far,
-      description: !skriv.far ? (skriv.skal ?? undefined) : Object.keys(aktivtFilter).length === 0 ? text({ sv: "Välj ett filter, en status eller sök först", en: "Choose a filter, a status or a search first" }) : undefined,
+      isDisabled: Object.keys(aktivtFilter).length === 0 || !register.far,
+      description: !register.far ? (register.skal ?? undefined) : Object.keys(aktivtFilter).length === 0 ? text({ sv: "Välj ett filter, en status eller sök först", en: "Choose a filter, a status or a search first" }) : undefined,
       onClick: () => setSparaVy({ namn: "", sparar: false, fel: null })
     },
-    ...(sparade.length && skriv.far
+    ...(sparade.length && register.far
       ? [
           {
             label: text({ sv: "Ta bort en vy", en: "Delete a view" }),
@@ -1166,6 +1171,11 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // ---- Åtgärdsraden ----------------------------------------------------------------
   const utan = valt.filter((p) => UTAN_UTKAST.has(p.utkast_status ?? "saknas")).length;
   const av = { isDisabled: !skriv.far || atgard != null, tooltip: skriv.skal ?? undefined };
+  const avFor = (r: Skrivratt) => ({ isDisabled: !r.far || atgard != null, tooltip: r.skal ?? undefined });
+  const valtRatt = forRader(valt);
+  const avValt = avFor(valtRatt);
+  const avSkicka = avFor(koratt);
+  const menyFor = (r: Skrivratt, beskrivning?: string) => ({ isDisabled: !r.far, description: r.far ? beskrivning : (r.skal ?? beskrivning) });
   const fler: DropdownMenuOption[] =
     vy === "bortvalda" || vy === "arkiverade"
       ? []
@@ -1174,9 +1184,9 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             { label: text({ sv: "Bearbeta om", en: "Process again" }), icon: <Icon icon={RefreshCw} size="sm" />, isDisabled: !skriv.far, description: text({ sv: "Ny research och nytt utkast", en: "New research and a new draft" }), onClick: () => setBekraftas({ typ: "bearbeta", rader: valt }) }
           ]
         : [
-            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, isDisabled: !skriv.far, onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
-            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, isDisabled: !skriv.far, onClick: () => void uppfoljning(valt) }] : []),
-            { label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, isDisabled: !skriv.far, description: text({ sv: "Kan då inte skickas", en: "Can then not be sent" }), onClick: () => void flytta(valt, "test") },
+            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(koratt), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
+            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(koratt), onClick: () => void uppfoljning(valt) }] : []),
+            { label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, ...menyFor(valtRatt, text({ sv: "Kan då inte skickas", en: "Can then not be sent" })), onClick: () => void flytta(valt, "test") },
             ...(flyttbar ? [{ label: text({ sv: "Flytta till main", en: "Move to main" }), icon: <Icon icon={Truck} size="sm" />, onClick: () => void tillMain(valt) }] : [])
           ];
 
@@ -1204,15 +1214,15 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               startContent={
                 <>
                   {vy === "arkiverade" ? (
-                    <Button label={text({ sv: "Återställ", en: "Restore" })} variant="ghost" size="md" icon={<Icon icon={ArchiveRestore} size="sm" />} isLoading={atgard === "aterstall"} {...av} onClick={(e) => void arkivera(valt, false, e.currentTarget)} />
+                    <Button label={text({ sv: "Återställ", en: "Restore" })} variant="ghost" size="md" icon={<Icon icon={ArchiveRestore} size="sm" />} isLoading={atgard === "aterstall"} {...avValt} onClick={(e) => void arkivera(valt, false, e.currentTarget)} />
                   ) : null}
                   {vy === "testyta" ? (
-                    <Button label={text({ sv: "Flytta till skarpa listan", en: "Move to the live list" })} variant="ghost" size="md" icon={<Icon icon={ArrowRightLeft} size="sm" />} isLoading={atgard === "skarp"} {...av} onClick={() => void flytta(valt, "skarp")} />
+                    <Button label={text({ sv: "Flytta till skarpa listan", en: "Move to the live list" })} variant="ghost" size="md" icon={<Icon icon={ArrowRightLeft} size="sm" />} isLoading={atgard === "skarp"} {...avFor(register)} onClick={() => void flytta(valt, "skarp")} />
                   ) : null}
                   {/* Skicka finns även på testytan: provkörningens bolag skickas där bara om de flyttas över i bekräftelsen (LR-043). */}
                   {!iUndan ? (
                     <>
-                      <Button label={text({ sv: "Skicka utkast", en: "Send drafts" })} variant="primary" size="md" icon={<Icon icon={Send} size="sm" />} isLoading={atgard === "skicka"} {...av} onClick={() => {
+                      <Button label={text({ sv: "Skicka utkast", en: "Send drafts" })} variant="primary" size="md" icon={<Icon icon={Send} size="sm" />} isLoading={atgard === "skicka"} {...avSkicka} onClick={() => {
                         if (valt.some(kanSkickas)) {
                           setFlyttaProv(false);
                           setBekraftas({ typ: "skicka", rader: valt });
@@ -1234,12 +1244,12 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     </>
                   ) : null}
                   {vy !== "arkiverade" ? (
-                    <Button label={text({ sv: "Arkivera", en: "Archive" })} variant="ghost" size="md" icon={<Icon icon={Archive} size="sm" />} isLoading={atgard === "arkivera"} {...av} onClick={(e) => void arkivera(valt, true, e.currentTarget)} />
+                    <Button label={text({ sv: "Arkivera", en: "Archive" })} variant="ghost" size="md" icon={<Icon icon={Archive} size="sm" />} isLoading={atgard === "arkivera"} {...avValt} onClick={(e) => void arkivera(valt, true, e.currentTarget)} />
                   ) : null}
                   {fler.length ? (
                     <DropdownMenu button={{ label: text({ sv: "Fler", en: "More" }), variant: "ghost", size: "md", icon: <Icon icon={MoreHorizontal} size="sm" />, isDisabled: av.isDisabled, tooltip: av.tooltip }} items={fler} placement="above" />
                   ) : null}
-                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...av} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
+                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...avValt} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
                 </>
               }
             />
@@ -1661,7 +1671,7 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                         <TextInput label={text({ sv: "E-post", en: "Email" })} type="email" value={r.contact_email} onChange={(v) => andraIfyllnad(r.lead.id, (x) => ({ ...x, contact_email: v }))} width="100%" isDisabled={r.sparar} status={vid("contact_email")} />
                       </div>
                       <div className="flex justify-end">
-                        <Button type="submit" size="sm" variant="primary" label={text({ sv: "Flytta till skarpa listan", en: "Move to the live list" })} isLoading={r.sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
+                        <Button type="submit" size="sm" variant="primary" label={text({ sv: "Flytta till skarpa listan", en: "Move to the live list" })} isLoading={r.sparar} isDisabled={!register.far} tooltip={register.skal ?? undefined} />
                       </div>
                     </form>
                   );

@@ -25,7 +25,7 @@ import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
-import { UPPFOLJNING_HOPPAD } from "@/lib/crm/iris/lead";
+import { hoppadeText, type Utkastsvar } from "@/lib/crm/iris/lead";
 import { forstaMening } from "@/lib/crm/iris/mejl";
 import { SKAPA_TAK, hamtaUppfoljningar, nummertext, skapaUppfoljningar, uppfoljningsdag, type Uppfoljningar } from "@/lib/crm/iris/uppfoljning";
 import { UTAN_AMNE, skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Signatur } from "@/lib/crm/iris/utkast";
@@ -42,12 +42,18 @@ const VYNAMN: Record<Vy, Localized> = {
   skickade: { sv: "Skickade", en: "Sent" }
 };
 
-/** En rad i listan, samma form i alla tre vyerna (facken bär olika fält). */
+/**
+ * En rad i listan, samma form i alla tre vyerna (facken bär olika fält).
+ *
+ * Backendens fack `vantar` bär varje lead med en osänd uppföljning, oavsett köpostens läge. Bara
+ * `awaiting_review` väntar på ditt ja (`vantar`); en godkänd och köad (`koad`) skickas snart, och
+ * en stoppad (`stoppad`) har fastnat i en sändspärr. De två senare står kvar i vyn med sitt läge.
+ */
 type Rad = {
-  /** Väntar: köposten. Skrivs och nästa: leadet. Skickade: meddelandet. */
+  /** Väntar, köad och stoppad: köposten. Skrivs och nästa: leadet. Skickade: meddelandet. */
   id: string;
   prospektId: string;
-  slag: "vantar" | "skrivs" | "nasta" | "skickad";
+  slag: "vantar" | "koad" | "stoppad" | "skrivs" | "nasta" | "skickad";
   bolag: string;
   mottagare: string | null;
   nummer: { nummer: number; av: number };
@@ -69,6 +75,8 @@ const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : { sv:
 const VYNS_KALLA = "crm-uppfoljningar";
 /** Medan Iris skriver hämtas listan om så här ofta (bara när fliken syns), som i dagens Uppföljningar. */
 const SKRIVS_MS = 5000;
+/** Radens kontroll som fokus går till: bolagets chip i tabellen, radens knapp eller länk på telefon. */
+const RADENS_KONTROLL = ".crm-chip, li[data-uppf-rad] > button, li[data-uppf-rad] > a";
 
 /** Sätter eller tar bort parametrar i adressen utan att ladda om (samma sätt som leadets panel). */
 function skrivAdress(andra: Record<string, string | null>) {
@@ -102,8 +110,9 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  // Godkänn, Avvisa och Skapa uppföljning har inget testläge i backenden: stängda under kundbesök och i läsrollen.
-  const skriv = useSkrivratt();
+  // Godkänn, Avvisa, Spara och Skapa uppföljning har inget testläge i backenden (skapa sätter is_test=False):
+  // stängda under kundbesök och i läsrollen. Provmejlet i panelen följer redigerarens egen rätt.
+  const skriv = useSkrivratt("skicka");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -170,40 +179,108 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       if (mitt === koNr.current) setKo((k) => k ?? []);
     }
   }, []);
-  const hamtaAllt = useCallback(() => {
-    void hamta();
-    void hamtaKo();
-  }, [hamta, hamtaKo]);
+  const hamtaAllt = useCallback(() => Promise.all([hamta(), hamtaKo()]).then(() => undefined), [hamta, hamtaKo]);
   useEffect(() => {
-    hamtaAllt();
+    void hamtaAllt();
     // Kundens erbjudande är bakgrunden AI:n skriver om utifrån. Saknas det körs AI:n utan.
     void offertForUtkast().then(setOffer, () => setOffer(null));
   }, [hamtaAllt]);
   // Ändras leads eller utkast någon annanstans (panelen, Utkast, dagens Leads) hämtas allt om.
   useEffect(() => {
     const om = (e: Event) => {
-      if ((e as CustomEvent).detail !== VYNS_KALLA) hamtaAllt();
+      if ((e as CustomEvent).detail !== VYNS_KALLA) void hamtaAllt();
     };
     window.addEventListener(LEADS_UPPDATERADE, om);
     return () => window.removeEventListener(LEADS_UPPDATERADE, om);
   }, [hamtaAllt]);
 
+  // ---- Den öppna uppföljningen utanför kön ----------------------------------------------------
+  // Granskningskön (GET /leads/queue) är kapad till de 200 nyaste och hämtas för sig. Finns den öppna
+  // uppföljningen inte där hämtas just den ur leadets utkast (samma text, delad i brödtext och svans).
+  const [enskild, setEnskild] = useState<{ ko: Kopost; signatur: Signatur | null } | null>(null);
+  const enskildNr = useRef(0);
+  const hamtaEnskild = useCallback(
+    async (qid: string, pid: string) => {
+      const mitt = ++enskildNr.current;
+      try {
+        const u = await irisAnrop<Utkastsvar>(`/leads/prospects/${encodeURIComponent(pid)}/utkast`);
+        if (mitt !== enskildNr.current) return;
+        const rad = lista?.vantar.find((r) => r.queue_item_id === qid);
+        if (!u?.utkast || u.queue_item_id !== qid || u.utkast_status !== "vantar") {
+          setEnskild(null);
+          if (utkastIdRef.current === qid) {
+            oppnaUtkast(null);
+            visa({ type: "error", body: text({ sv: "Uppföljningen väntar inte längre på granskning.", en: "The follow-up is no longer awaiting review." }), uniqueID: "iris-uppfoljning" });
+          }
+          return;
+        }
+        setEnskild({
+          ko: {
+            id: qid,
+            subject: u.utkast.subject,
+            body: u.utkast.body,
+            brodtext: u.utkast.brodtext,
+            svans: u.utkast.svans,
+            message_id: u.utkast.id ?? rad?.message_id ?? null,
+            thread_id: u.thread_id ?? rad?.thread_id ?? null,
+            prospect_id: pid,
+            prospect_email: rad?.contact_email ?? null,
+            company_name: rad?.company_name ?? null
+          },
+          signatur: u.signatur ?? null
+        });
+      } catch (e) {
+        if (mitt !== enskildNr.current || utkastIdRef.current !== qid) return;
+        oppnaUtkast(null);
+        visa({ type: "error", body: text(feltext(e)), uniqueID: "iris-uppfoljning" });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listan läses vid anropet
+    [lista, oppnaUtkast, text, visa]
+  );
+  const iKon = utkastId != null && ko?.some((k) => k.id === utkastId) === true;
+  const valdPid = utkastId ? (lista?.vantar.find((r) => r.queue_item_id === utkastId)?.prospect_id ?? null) : null;
+  useEffect(() => {
+    if (!utkastId || iKon || !valdPid || enskild?.ko.id === utkastId) return;
+    void hamtaEnskild(utkastId, valdPid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- en gång per vald post
+  }, [utkastId, iKon, valdPid]);
+  // En vald post som inte finns i uppföljningarna (avvisad i en annan flik, en gammal länk) stängs med ett besked.
+  useEffect(() => {
+    if (!utkastId || !lista || ko == null || iKon || valdPid) return;
+    oppnaUtkast(null);
+    visa({ type: "error", body: text({ sv: "Uppföljningen väntar inte längre på granskning.", en: "The follow-up is no longer awaiting review." }), uniqueID: "iris-uppfoljning" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- när listan eller kön svarat
+  }, [utkastId, lista, ko, iKon, valdPid]);
+
+  // Bara en köpost som väntar på granskning väntar på ditt ja.
+  const vantarJa = useMemo(() => (lista?.vantar ?? []).filter((r) => r.ko_status === "awaiting_review"), [lista]);
+
   // Första gången: väntar inget på ditt ja men något är dags, visas Nästa uppföljning i stället för en tom lista.
   useEffect(() => {
     if (!lista || valdVy.current) return;
     valdVy.current = true;
-    if (!lista.vantar.length && !lista.skrivs.length && (lista.forfallna.length || lista.kommande.length || lista.fel.length)) setVyState("nasta");
-  }, [lista]);
+    if (!vantarJa.length && !lista.skrivs.length && (lista.forfallna.length || lista.kommande.length || lista.fel.length)) setVyState("nasta");
+  }, [lista, vantarJa]);
 
   // ---- Förloppet: medan Iris skriver hämtas listan om, tills uppföljningarna väntar på ditt ja ----
+  // Kön hämtas bara när de väntande köposterna ändras, inte vid varje varv.
   const skrivs = lista?.skrivs.length ?? 0;
   useEffect(() => {
     if (!skrivs) return;
     const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") hamtaAllt();
+      if (document.visibilityState === "visible") void hamta();
     }, SKRIVS_MS);
     return () => window.clearInterval(id);
-  }, [skrivs, hamtaAllt]);
+  }, [skrivs, hamta]);
+  const vantarNyckel = vantarJa.map((r) => r.queue_item_id ?? "").join(",");
+  const forraVantar = useRef<string | null>(null);
+  useEffect(() => {
+    if (lista == null) return;
+    const forr = forraVantar.current;
+    forraVantar.current = vantarNyckel;
+    if (forr != null && forr !== vantarNyckel) void hamtaKo();
+  }, [vantarNyckel, lista, hamtaKo]);
 
   // ---- Raderna --------------------------------------------------------------------------
   const okant = text({ sv: "Okänt bolag", en: "Unknown company" });
@@ -220,10 +297,11 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       utdrag: null,
       tid: r.senast_skickat
     }));
+    const lage = (k: string | null | undefined): Rad["slag"] => (k === "awaiting_review" ? "vantar" : k === "blocked" ? "stoppad" : "koad");
     const vantar: Rad[] = lista.vantar.map((r) => ({
       id: r.queue_item_id ?? `lead-${r.prospect_id}`,
       prospektId: r.prospect_id,
-      slag: "vantar",
+      slag: lage(r.ko_status),
       bolag: r.company_name || r.contact_email || okant,
       mottagare: r.contact_email,
       nummer: r,
@@ -232,7 +310,8 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       tid: r.senast_skickat,
       qid: r.queue_item_id ?? null
     }));
-    return [...skrivsRader, ...vantar];
+    // Det som väntar på ditt ja först, de godkända och stoppade sist.
+    return [...skrivsRader, ...vantar.filter((r) => r.slag === "vantar"), ...vantar.filter((r) => r.slag !== "vantar")];
   }, [lista, okant]);
   // Förfallna först, sedan de som inte gick att skriva och de kommande. Ett fel står på leadets rad, inte som en egen rad.
   const nastaRader = useMemo<Rad[]>(() => {
@@ -313,27 +392,44 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   };
 
   // ---- Besked och handlingar ---------------------------------------------------------------
-  const [besked, setBesked] = useState<Besked | null>(null);
+  // `info`: ett besked som varken är ett fel eller en framgång (Skapa uppföljning där alla hoppades över).
+  const [besked, setBesked] = useState<(Besked & { info?: boolean }) | null>(null);
   const [statusbesked, setStatusbesked] = useState("");
   const [skapar, setSkapar] = useState(false);
-  const saga = (b: Besked) => {
+  const saga = (b: Besked & { info?: boolean }) => {
     setBesked(b);
     setStatusbesked(b.text);
   };
   const klart = () => {
-    hamtaAllt();
+    void hamtaAllt();
     meddelaLeadsUppdaterade(VYNS_KALLA);
   };
 
-  // När Iris skrivit klart (skrivs gick från några till inga) sägs det där handlingen startades.
-  const forraSkrivs = useRef<number | null>(null);
+  // När Iris skrivit klart (skrivs gick från några till inga) sägs det där handlingen startades: hur
+  // många som väntar på ditt ja, och hur många som inte gick att skriva. Alla som skrivits sedan
+  // senaste beskedet räknas, även de som blev klara i ett tidigare varv.
+  const skrivna = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!lista) return;
-    const forr = forraSkrivs.current;
-    forraSkrivs.current = lista.skrivs.length;
-    if (forr && forr > 0 && lista.skrivs.length === 0) {
-      saga({ text: text({ sv: "Iris har skrivit klart. Uppföljningarna väntar på ditt ja.", en: "Iris has finished writing. The follow-ups are waiting for your yes." }), fel: false });
-    }
+    for (const r of lista.skrivs) skrivna.current.add(r.prospect_id);
+    if (lista.skrivs.length > 0 || skrivna.current.size === 0) return;
+    const ids = skrivna.current;
+    skrivna.current = new Set();
+    const klara = lista.vantar.filter((r) => ids.has(r.prospect_id)).length;
+    const foll = lista.fel.filter((r) => ids.has(r.prospect_id)).length;
+    const huvud =
+      klara === 0
+        ? text({ sv: "Iris kunde inte skriva uppföljningarna.", en: "Iris could not write the follow-ups." })
+        : klara === 1
+          ? text({ sv: "Iris har skrivit klart. 1 uppföljning väntar på ditt ja.", en: "Iris has finished writing. 1 follow-up is waiting for your yes." })
+          : text({ sv: `Iris har skrivit klart. ${klara} uppföljningar väntar på ditt ja.`, en: `Iris has finished writing. ${klara} follow-ups are waiting for your yes.` });
+    const fallna =
+      foll === 1
+        ? text({ sv: "1 gick inte att skriva, skälet står under Nästa uppföljning.", en: "1 could not be written, the reason is under Next follow-up." })
+        : foll > 1
+          ? text({ sv: `${foll} gick inte att skriva, skälen står under Nästa uppföljning.`, en: `${foll} could not be written, the reasons are under Next follow-up.` })
+          : "";
+    saga({ text: fallna ? `${huvud} ${fallna}` : huvud, fel: klara === 0 && foll > 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bara när listan byts
   }, [lista]);
 
@@ -351,15 +447,23 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         antal += s?.count ?? 0;
         for (const [skal, lista_] of Object.entries(s?.hoppade ?? {})) hoppade[skal] = (hoppade[skal] ?? 0) + lista_.length;
       }
-      const over = Object.entries(hoppade)
-        .filter(([, n]) => n > 0)
-        .map(([skal, n]) => `${n} ${text(UPPFOLJNING_HOPPAD[skal] ?? { sv: skal, en: skal })}`)
-        .join(", ");
-      const huvud =
-        antal === 1
-          ? text({ sv: "Iris skriver 1 uppföljning. Den står under Väntar på ditt ja när den är klar.", en: "Iris is writing 1 follow-up. It shows under Waiting for your yes when done." })
-          : text({ sv: `Iris skriver ${antal} uppföljningar. De står under Väntar på ditt ja när de är klara.`, en: `Iris is writing ${antal} follow-ups. They show under Waiting for your yes when done.` });
-      saga({ text: over ? `${huvud} ${text({ sv: "Hoppade över:", en: "Skipped:" })} ${over}.` : huvud, fel: false });
+      const over = hoppadeText(hoppade, text);
+      if (antal === 0) {
+        // Ingen skrevs: inget grönt besked om att Iris skriver, bara varför.
+        saga({
+          text: over
+            ? `${text({ sv: "Ingen uppföljning skrevs.", en: "No follow-up was written." })} ${over}.`
+            : text({ sv: "Ingen uppföljning skrevs.", en: "No follow-up was written." }),
+          fel: false,
+          info: true
+        });
+      } else {
+        const huvud =
+          antal === 1
+            ? text({ sv: "Iris skriver 1 uppföljning. Den står under Väntar på ditt ja när den är klar.", en: "Iris is writing 1 follow-up. It shows under Waiting for your yes when done." })
+            : text({ sv: `Iris skriver ${antal} uppföljningar. De står under Väntar på ditt ja när de är klara.`, en: `Iris is writing ${antal} follow-ups. They show under Waiting for your yes when done.` });
+        saga({ text: over ? `${huvud} ${text({ sv: "Hoppade över:", en: "Skipped:" })} ${over}.` : huvud, fel: false });
+      }
       setValda(new Set());
       setValjer(false);
       klart();
@@ -370,23 +474,37 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     }
   }
 
-  /** Ett beslut i panelen tar uppföljningen ur listan: panelen stängs, utfallet sägs, fokus går till grannraden. */
-  function lamnaRad(qid: string, b: Besked) {
+  /**
+   * Ett beslut i panelen: panelen stängs och utfallet sägs. En avvisad uppföljning lämnar listan och
+   * fokus går till grannraden; en godkänd står kvar som Godkänd, skickas snart, och fokus går tillbaka
+   * till samma rad.
+   */
+  function lamnaRad(qid: string, b: Besked, kvar = false) {
     const oppenNu = utkastIdRef.current === qid;
     const fran = document.querySelector(`[data-uppf-rad="${CSS.escape(qid)}"]`);
-    const fokus = grannfokus(fran, "button.crm-chip");
+    const fokus = grannfokus(fran, RADENS_KONTROLL);
     if (oppenNu) oppnaUtkast(null);
     visa({ body: b.text, uniqueID: "iris-uppfoljning" });
     setStatusbesked(b.text);
     klart();
-    if (oppenNu) fokus();
+    if (!oppenNu) return;
+    // Raden ritas om när listan läst om: fokus läggs på dess nya kontroll när listan svarat.
+    if (kvar) fokusPa.current = qid;
+    else fokus();
   }
+  const fokusPa = useRef<string | null>(null);
+  useEffect(() => {
+    const qid = fokusPa.current;
+    if (!qid || !lista) return;
+    fokusPa.current = null;
+    window.setTimeout(() => document.querySelector(`[data-uppf-rad="${CSS.escape(qid)}"]`)?.closest("tr, li")?.querySelector<HTMLElement>(RADENS_KONTROLL)?.focus(), 0);
+  }, [lista]);
   async function godkann(k: Kopost): Promise<Besked | null> {
     const s = await irisAnrop<Sandutfall>(`/leads/queue/${encodeURIComponent(k.id)}/approve`, { method: "POST" });
     const mottagare = k.prospect_email ?? k.company_name ?? "";
     if (s.utfall === "sent") lamnaRad(k.id, { text: text({ sv: `Uppföljningen är skickad till ${mottagare}.`, en: `The follow-up is sent to ${mottagare}.` }), fel: false });
     else if (s.utfall === "requeued")
-      lamnaRad(k.id, { text: text({ sv: `Godkänd. Uppföljningen till ${mottagare} skickas i tur och ordning från kön (vardagar från 08:00).`, en: `Approved. The follow-up to ${mottagare} goes out in turn from the queue (weekdays from 08:00).` }), fel: false });
+      lamnaRad(k.id, { text: text({ sv: `Godkänd. Uppföljningen till ${mottagare} skickas i tur och ordning från kön (vardagar från 08:00).`, en: `Approved. The follow-up to ${mottagare} goes out in turn from the queue (weekdays from 08:00).` }), fel: false }, true);
     else {
       // Stoppad av en sändspärr: uppföljningen står kvar, och skälet står i panelen.
       klart();
@@ -402,18 +520,19 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }
   async function spara(k: Kopost, amne: string, brodtext: string) {
     await irisAnrop(`/leads/queue/${encodeURIComponent(k.id)}`, { method: "PUT", body: JSON.stringify({ subject: amne, brodtext }) });
-    // Kön läser om: backenden rättar hälsning och signatur, och panelen visar det som sparats.
-    await hamtaKo();
+    // Hela vyn läser om: backenden rättar hälsning och signatur, panelen visar det som sparats och
+    // raden får den nya ämnesraden. Hämtades posten för sig hämtas den om också.
+    await Promise.all([hamtaAllt(), enskild?.ko.id === k.id ? hamtaEnskild(k.id, k.prospect_id ?? "") : Promise.resolve()]);
     meddelaLeadsUppdaterade(VYNS_KALLA);
   }
 
-  /** Raden öppnar uppföljningen i redigeraren när den väntar på ditt ja, annars leadet. */
+  /** Raden öppnar uppföljningen i redigeraren när den väntar på ditt ja, annars leadet. Den godkända är en länk till Utkast. */
   const oppna = useCallback(
     (r: Rad) => {
-      if (r.slag === "vantar" && r.qid && (ko == null || ko.some((k) => k.id === r.qid))) oppnaUtkast(r.qid);
+      if (r.slag === "vantar" && r.qid) oppnaUtkast(r.qid);
       else oppnaLead(r.prospektId);
     },
-    [ko, oppnaUtkast, oppnaLead]
+    [oppnaUtkast, oppnaLead]
   );
 
   // ---- Kolumnerna --------------------------------------------------------------------------
@@ -424,11 +543,15 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       width: proportional(1.15, { minWidth: 236 }),
       renderCell: (r) => (
         <span data-uppf-rad={r.id} className="flex min-w-0">
-          <Postchip
-            namn={r.bolag}
-            onClick={() => oppna(r)}
-            label={r.slag === "vantar" ? text({ sv: `Öppna uppföljningen till ${r.bolag}`, en: `Open the follow-up to ${r.bolag}` }) : text({ sv: `Öppna leadet ${r.bolag}`, en: `Open the lead ${r.bolag}` })}
-          />
+          {r.slag === "koad" ? (
+            <Postchip namn={r.bolag} href={`${bas}/iris/utkast?vy=snart`} label={text({ sv: `${r.bolag}: godkänd, skickas snart. Öppna Utkast`, en: `${r.bolag}: approved, sending soon. Open Drafts` })} />
+          ) : (
+            <Postchip
+              namn={r.bolag}
+              onClick={() => oppna(r)}
+              label={r.slag === "vantar" ? text({ sv: `Öppna uppföljningen till ${r.bolag}`, en: `Open the follow-up to ${r.bolag}` }) : text({ sv: `Öppna leadet ${r.bolag}`, en: `Open the lead ${r.bolag}` })}
+            />
+          )}
         </span>
       )
     };
@@ -453,6 +576,13 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <span className="inline-flex items-center gap-2 text-[0.875rem] text-ink2">
             <Prick ton="ockra" pulserar />
             {text({ sv: "Iris skriver uppföljningen", en: "Iris is writing the follow-up" })}
+          </span>
+        ) : r.slag === "koad" || r.slag === "stoppad" ? (
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[0.875rem] text-ink" title={r.amne ?? undefined}>
+              {r.amne || text(UTAN_AMNE)}
+            </span>
+            <Kolage rad={r} />
           </span>
         ) : (
           <span className="flex min-w-0 flex-col">
@@ -501,12 +631,13 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       },
       tid({ sv: "Skickad", en: "Sent" })
     ];
-  }, [text, vy, oppna]);
+  }, [text, vy, oppna, bas]);
 
   // ---- Vyerna, nyckeltalen och foten -----------------------------------------------------------
   const vyantal = (v: Vy) => {
     if (!lista) return undefined;
-    return tal(v === "vantar" ? lista.vantar.length + lista.skrivs.length : v === "nasta" ? nastaRader.length : lista.skickade.length);
+    // Fliken räknar det som väntar på ditt ja: inte de Iris skriver, inte de godkända eller stoppade.
+    return tal(v === "vantar" ? vantarJa.length : v === "nasta" ? nastaRader.length : lista.skickade.length);
   };
   const dagsNu = lista?.forfallna.length ?? 0;
   const nyckeltal = (klass: string) =>
@@ -600,8 +731,10 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     ) : null;
 
   // ---- Den öppna posten ------------------------------------------------------------------------
-  const kopost = utkastId ? (ko?.find((k) => k.id === utkastId) ?? null) : null;
+  const kopost = utkastId ? (ko?.find((k) => k.id === utkastId) ?? (enskild?.ko.id === utkastId ? enskild.ko : null)) : null;
   const utkastpost: Utkastpost | null = kopost ? { slag: "granska", ko: kopost } : null;
+  // Vald men inte hämtad än: panelen visar en laddning med bolagets namn.
+  const laddarPost = utkastId && !kopost ? (vantarJa.find((r) => r.queue_item_id === utkastId)?.company_name ?? "") : null;
   const laddar = lista === null && !fel;
   const ingen = () => undefined;
 
@@ -629,12 +762,12 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       }
       vyradHoger={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
-          <div className="min-w-0 flex-1 sm:w-[220px] sm:flex-none">
+          <div className="min-w-0 flex-1 sm:w-[240px] sm:flex-none">
             <TextInput
               type="search"
               label={text({ sv: "Sök uppföljningar", en: "Search follow-ups" })}
               isLabelHidden
-              placeholder={text({ sv: "Bolag, mottagare eller ämne", en: "Company, recipient or subject" })}
+              placeholder={text({ sv: "Bolag, mottagare, ämne", en: "Company, recipient, subject" })}
               startIcon="search"
               hasClear
               value={sok}
@@ -665,7 +798,7 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         {besked ? (
           <div className="px-4 pt-3 sm:px-6">
             <Banner
-              status={besked.fel ? "error" : "success"}
+              status={besked.fel ? "error" : besked.info ? "warning" : "success"}
               container="card"
               title={besked.text}
               endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
@@ -718,14 +851,22 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                             return ny;
                           });
                         const beskrivning =
-                          r.slag === "skrivs"
-                            ? text({ sv: "Iris skriver uppföljningen", en: "Iris is writing the follow-up" })
-                            : r.slag === "nasta"
-                              ? nummertext(r.nummer, text)
-                              : [nummertext(r.nummer, text), r.amne || text(UTAN_AMNE)].join(" · ");
+                          r.slag === "skrivs" ? (
+                            text({ sv: "Iris skriver uppföljningen", en: "Iris is writing the follow-up" })
+                          ) : r.slag === "nasta" ? (
+                            nummertext(r.nummer, text)
+                          ) : r.slag === "koad" || r.slag === "stoppad" ? (
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="truncate">{[nummertext(r.nummer, text), r.amne || text(UTAN_AMNE)].join(" · ")}</span>
+                              <Kolage rad={r} />
+                            </span>
+                          ) : (
+                            [nummertext(r.nummer, text), r.amne || text(UTAN_AMNE)].join(" · ")
+                          );
                         return (
                           <ListItem
                             key={r.id}
+                            data-uppf-rad={r.id}
                             label={<span className="font-semibold text-ink">{r.bolag}</span>}
                             description={beskrivning}
                             startContent={
@@ -752,7 +893,8 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                                 <Timestamp value={r.tid} format="relative" color="secondary" timezoneID={TIDSZON} />
                               ) : undefined
                             }
-                            onClick={() => (valjer && markerbar ? vaxla(!vald) : oppna(r))}
+                            href={r.slag === "koad" && !(valjer && markerbar) ? `${bas}/iris/utkast?vy=snart` : undefined}
+                            onClick={r.slag === "koad" && !(valjer && markerbar) ? undefined : () => (valjer && markerbar ? vaxla(!vald) : oppna(r))}
                             isSelected={valjer ? false : (r.qid != null && utkastId === r.qid) || leadId === r.prospektId}
                           />
                         );
@@ -787,10 +929,11 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
       <UtkastPanel
         post={utkastpost}
-        signatur={signatur}
+        signatur={signatur ?? enskild?.signatur ?? null}
         offer={offer}
         bas={bas}
         skriv={skriv}
+        laddar={laddarPost}
         stang={() => oppnaUtkast(null)}
         spara={spara}
         godkann={godkann}
@@ -802,6 +945,26 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       />
       <LeadPanel id={leadId} listrad={null} bas={bas} stang={() => oppnaLead(null)} andrat={() => meddelaLeadsUppdaterade(PANELENS_KALLA)} />
     </Sida>
+  );
+}
+
+/**
+ * En uppföljning som inte väntar på ditt ja men ännu inte gått ut: godkänd och köad (skickas i
+ * sändfönstret, syns under Utkast › Skickas snart) eller stoppad av en sändspärr (skälet står i
+ * leadets utkast; uppföljningssvaret bär det inte).
+ */
+function Kolage({ rad }: Readonly<{ rad: Rad }>) {
+  const { text } = useLocale();
+  return rad.slag === "koad" ? (
+    <span className="inline-flex items-center gap-1.5 text-[0.8125rem] text-ink2">
+      <Prick ton="mossa" />
+      {text({ sv: "Godkänd, skickas snart", en: "Approved, sending soon" })}
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1.5 text-[0.8125rem] text-danger">
+      <Prick ton="fara" />
+      {text({ sv: "Stoppad av en sändspärr, skälet står i leadets utkast", en: "Stopped by a send guard, the reason is in the lead's draft" })}
+    </span>
   );
 }
 

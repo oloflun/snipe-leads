@@ -25,19 +25,22 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida } from "@/components/leads/sidindelning";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
-import { Kolumnrubrik, Lankpiller, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Lankpiller, Postchip, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { useNotiser } from "@/components/crm/app/Notiser";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { SAMTALSUTFALL } from "@/lib/crm/iris/lead";
 import {
   AVSLUTANDE,
-  SAMTAL_UPPDATERADE,
   UTFALLEN,
+  anmalSamtalsvy,
   anstalldaText,
   hamtaSamtalslista,
+  meddelaRingIdag,
   registreraSamtal,
+  type RingIdag,
   type Samtalslista,
   type Samtalsrad,
   type Utfall
@@ -72,12 +75,18 @@ const FOLJD: Record<Utfall, Localized> = {
   ej_svar: { sv: "Bolaget kommer tillbaka i listan efter två arbetsdagar.", en: "The company comes back to the list after two working days." },
   aterkom: { sv: "Bolaget kommer tillbaka i listan den dag du väljer.", en: "The company comes back to the list on the day you choose." },
   ej_intresserad: { sv: "Leadet blir förlorat, väntande utskick ställs in och bolaget lämnar listan.", en: "The lead is marked lost, pending emails are cancelled and the company leaves the list." },
-  kontakta_inte: {
-    sv: "Leadet spärras, kontaktmejlet läggs i spärrlistan och alla utskick stoppas. Bolaget lämnar listan.",
-    en: "The lead is blocked, the contact email goes on the block list and all emails stop. The company leaves the list."
-  },
+  kontakta_inte: { sv: "Leadet spärras och alla utskick stoppas. Bolaget lämnar listan.", en: "The lead is blocked and all emails stop. The company leaves the list." },
   mote: { sv: "Leadet går till Möte, väntande utskick ställs in och bolaget lämnar listan.", en: "The lead moves to Meeting, pending emails are cancelled and the company leaves the list." }
 };
+
+/** Kontakta inte med en kontaktmejl: backenden lägger den i spärrlistan (samtal.registrera), annars finns ingen att spärra. */
+const KONTAKTA_INTE_MED_MEJL: Localized = {
+  sv: "Leadet spärras, kontaktmejlet läggs i spärrlistan och alla utskick stoppas. Bolaget lämnar listan.",
+  en: "The lead is blocked, the contact email goes on the block list and all emails stop. The company leaves the list."
+};
+
+/** Vad utfallet leder till för just den raden. */
+const foljd = (u: Utfall, rad: Samtalsrad | null): Localized => (u === "kontakta_inte" && rad?.contact_email ? KONTAKTA_INTE_MED_MEJL : FOLJD[u]);
 
 /** Källan vyn sänder med när den sparat ett samtal: den har redan läst om. */
 const VYNS_KALLA = "crm-samtal";
@@ -88,7 +97,8 @@ const idagISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe
 /** Ett datum ur listan ("2026-10-08" eller en tidpunkt) som "8 okt." i Stockholm. */
 function dag(iso: string | null, locale: "sv" | "en"): string | null {
   if (!iso) return null;
-  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+  // Backenden skriver tidpunkter som "2026-10-06 09:00:00.123456+00:00": Safari tolkar bara formen med T.
+  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso.replace(" ", "T").replace(/(\.\d{3})\d+/, "$1"));
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString(locale === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", timeZone: "Europe/Stockholm" });
 }
@@ -177,6 +187,8 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // ---- Hämtning: båda listorna samtidigt, som i dagens -------------------------------------
   const [rader, setRader] = useState<Record<Samtalslista, Samtalsrad[] | null>>({ aterkoppling: null, ring: null });
+  // Svarens `ring_idag` per lista: det vyvalet visar (" · N i dag") och sidofältets räknare summerar.
+  const [ringIdag, setRingIdag] = useState<RingIdag | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const nr = useRef(0);
   const hamta = useCallback(async (): Promise<Record<Samtalslista, Samtalsrad[]> | null> => {
@@ -190,8 +202,11 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       const [a, r] = await Promise.all(LISTOR.map((l) => hamtaSamtalslista(l)));
       const ny = { aterkoppling: a?.rader ?? [], ring: r?.rader ?? [] };
       if (mitt !== nr.current) return ny;
+      const antal = { aterkoppling: a?.ring_idag ?? 0, ring: r?.ring_idag ?? 0 };
       setRader(ny);
+      setRingIdag(antal);
       setFel(null);
+      meddelaRingIdag(antal);
       return ny;
     } catch (e) {
       if (mitt === nr.current) setFel(e);
@@ -201,6 +216,8 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   useEffect(() => {
     void hamta();
   }, [hamta]);
+  // Medan vyn är monterad tar sidofältets räknare talen ur vyns svar och hämtar inte själv.
+  useEffect(() => anmalSamtalsvy(), []);
   // Ändras leads någon annanstans (leadets panel, en körning, dagens Leads) hämtas listorna om.
   useEffect(() => {
     if (demo) return;
@@ -210,6 +227,15 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     window.addEventListener(LEADS_UPPDATERADE, om);
     return () => window.removeEventListener(LEADS_UPPDATERADE, om);
   }, [demo, hamta]);
+  // Ett mejlsvar tar bort leadet ur återkopplingen (leadsregel 17). Svaren syns som nya notiser:
+  // stiger räknaren läses listorna om, så att den som ringer inte ringer ett bolag som redan svarat.
+  const { antal: notiser } = useNotiser();
+  const forraNotiser = useRef(notiser);
+  useEffect(() => {
+    const forr = forraNotiser.current;
+    forraNotiser.current = notiser;
+    if (!demo && notiser > forr) void hamta();
+  }, [notiser, demo, hamta]);
 
   // ---- Sök och urval -----------------------------------------------------------------------
   const [sok, setSok] = useState("");
@@ -230,7 +256,8 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     const el = listref.current;
     if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
   };
-  const idag = (l: Samtalslista) => rader[l]?.filter((r) => r.ring_idag).length ?? 0;
+  // Svarets tal; demon (och tiden före svaret) räknar raderna.
+  const idag = (l: Samtalslista) => ringIdag?.[l] ?? rader[l]?.filter((r) => r.ring_idag).length ?? 0;
 
   // ---- Ringd: dialogen med utfallet (LU-134) -------------------------------------------------
   const [ringd, setRingd] = useState<Samtalsrad | null>(null);
@@ -242,34 +269,44 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   async function sparat(rad: Samtalsrad, utfall: Utfall) {
     const bolag = rad.company_name ?? okant;
     const namn = text(SAMTALSUTFALL[utfall]);
+    // Grannfokus räknas fram före omläsningen: lämnar raden listan, eller flyttas den (Ej svar och
+    // Återkom sorterar ned den), går fokus till raden som tar dess plats i stället för att följa med.
     const fran = document.querySelector(`[data-ringd="${CSS.escape(rad.prospect_id)}"]`);
     const fokus = grannfokus(fran, "[data-ringd] button");
+    const plats = (rader[lista] ?? []).findIndex((r) => r.prospect_id === rad.prospect_id);
     setRingd(null);
-    let ny: Record<Samtalslista, Samtalsrad[]> | null = null;
+    // `kvar`: raden står kvar (med nästa dag), `borta`: bolaget lämnade listan, `okant`: omläsningen föll.
+    let lage: { slag: "kvar"; nasta: string | null; plats: number } | { slag: "borta" } | { slag: "okant" };
     if (demo) {
-      // Demon har ingen backend: avslutande försvinner, resten väntar till nästa gång.
+      // Demon har ingen backend: avslutande försvinner, resten väntar till nästa gång (samma regel som backenden).
+      const borta = AVSLUTANDE.has(utfall);
       setRader((nu) => ({
         ...nu,
         [lista]: (nu[lista] ?? [])
-          .filter((r) => r.prospect_id !== rad.prospect_id || !AVSLUTANDE.has(utfall))
+          .filter((r) => r.prospect_id !== rad.prospect_id || !borta)
           .map((r) => (r.prospect_id === rad.prospect_id ? { ...r, senaste_utfall: utfall, senaste_samtal: new Date().toISOString(), antal_samtal: r.antal_samtal + 1, ring_idag: false } : r))
       }));
+      lage = borta ? { slag: "borta" } : { slag: "kvar", nasta: null, plats };
     } else {
-      ny = await hamta();
+      const ny = await hamta();
       meddelaLeadsUppdaterade(VYNS_KALLA);
-      window.dispatchEvent(new CustomEvent(SAMTAL_UPPDATERADE));
+      if (!ny) lage = { slag: "okant" };
+      else {
+        const i = ny[lista].findIndex((r) => r.prospect_id === rad.prospect_id);
+        const kvar = i >= 0 ? ny[lista][i] : [...ny.aterkoppling, ...ny.ring].find((r) => r.prospect_id === rad.prospect_id);
+        lage = kvar ? { slag: "kvar", nasta: dag(kvar.nasta, locale), plats: i } : { slag: "borta" };
+      }
     }
-    const kvar = ny ? [...ny.aterkoppling, ...ny.ring].find((r) => r.prospect_id === rad.prospect_id) : null;
-    const nasta = kvar ? dag(kvar.nasta, locale) : null;
-    const t = kvar
-      ? nasta
-        ? text({ sv: `Samtalet med ${bolag} är sparat: ${namn}. Nästa samtal ${nasta}.`, en: `The call with ${bolag} is saved: ${namn}. Next call ${nasta}.` })
-        : text({ sv: `Samtalet med ${bolag} är sparat: ${namn}.`, en: `The call with ${bolag} is saved: ${namn}.` })
-      : text({ sv: `Samtalet med ${bolag} är sparat: ${namn}. Bolaget har lämnat listan.`, en: `The call with ${bolag} is saved: ${namn}. The company has left the list.` });
+    const t =
+      lage.slag === "borta"
+        ? text({ sv: `Samtalet med ${bolag} är sparat: ${namn}. Bolaget har lämnat listan.`, en: `The call with ${bolag} is saved: ${namn}. The company has left the list.` })
+        : lage.slag === "kvar" && lage.nasta
+          ? text({ sv: `Samtalet med ${bolag} är sparat: ${namn}. Nästa samtal ${lage.nasta}.`, en: `The call with ${bolag} is saved: ${namn}. Next call ${lage.nasta}.` })
+          : text({ sv: `Samtalet med ${bolag} är sparat: ${namn}.`, en: `The call with ${bolag} is saved: ${namn}.` });
     setBesked({ text: t, fel: false });
     setStatusbesked(t);
     visa({ body: t, uniqueID: "iris-samtal" });
-    if (!kvar) fokus();
+    if (lage.slag === "borta" || (lage.slag === "kvar" && lage.plats !== plats)) fokus();
   }
 
   // ---- Kolumnerna ----------------------------------------------------------------------------
@@ -279,6 +316,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       <span data-ringd={r.prospect_id} className="inline-flex" onClick={(e) => e.stopPropagation()}>
         <Button
           label={text({ sv: "Ringd", en: "Called" })}
+          aria-label={text({ sv: `Ringd: ${r.company_name ?? okant}`, en: `Called: ${r.company_name ?? okant}` })}
           variant="secondary"
           size={storlek}
           icon={<Icon icon={PhoneCall} size="sm" />}
@@ -288,7 +326,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         />
       </span>
     ),
-    [skriv.far, skriv.skal, text]
+    [skriv.far, skriv.skal, text, okant]
   );
 
   const kolumner = useMemo<TableColumn<Samtalsrad>[]>(() => {
@@ -301,7 +339,8 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           const namn = r.company_name ?? okant;
           return (
             <span className="flex min-w-0 flex-col items-start">
-              <Postchip namn={namn} onClick={() => oppnaLead(r.prospect_id)} label={text({ sv: `Öppna leadet ${namn}`, en: `Open the lead ${namn}` })} />
+              {/* Demon har ingen leadpanel: bolaget står där, men öppnar ingenting. */}
+              {demo ? <Postchip namn={namn} /> : <Postchip namn={namn} onClick={() => oppnaLead(r.prospect_id)} label={text({ sv: `Öppna leadet ${namn}`, en: `Open the lead ${namn}` })} />}
               {r.ort ? <span className="truncate pl-8 text-[0.8125rem] text-ink-muted">{r.ort}</span> : null}
             </span>
           );
@@ -325,7 +364,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         key: "telefon",
         header: <Kolumnrubrik ikon={Phone}>{text({ sv: "Telefon", en: "Phone" })}</Kolumnrubrik>,
         width: proportional(1.3, { minWidth: 240 }),
-        renderCell: (r) => <Telefon rad={r} />
+        renderCell: (r) => <Telefon rad={r} bolag={r.company_name ?? okant} />
       }
     ];
     if (lista === "aterkoppling") {
@@ -358,19 +397,17 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       }
     );
     return k;
-  }, [text, locale, lista, okant, oppnaLead, ringdKnapp]);
+  }, [text, locale, lista, okant, oppnaLead, ringdKnapp, demo]);
 
   // ---- Vyerna och foten ------------------------------------------------------------------------
-  const vyantal = (l: Samtalslista) => (rader[l] ? tal(rader[l]?.length ?? 0) : undefined);
-  const nyckeltal = (klass: string) =>
-    visade ? (
-      <span className={klass}>
-        <span className="inline-flex items-center gap-1.5">
-          {idag(lista) > 0 ? <Prick ton="ockra" /> : null}
-          <span className="crm-raknefot-etikett">{text({ sv: "Ring i dag", en: "Call today" })}</span> <span className="crm-raknefot-tal">{tal(idag(lista))}</span>
-        </span>
-      </span>
-    ) : null;
+  // Vyvalet bär listans antal och, när något ska ringas, " · N i dag" (LU-130, LU-136). De två
+  // talen "i dag" är tillsammans sidofältets räknare på Samtal.
+  const vyantal = (l: Samtalslista) => {
+    if (!rader[l]) return undefined;
+    const n = tal(rader[l]?.length ?? 0);
+    const d = idag(l);
+    return d > 0 ? text({ sv: `${n} · ${tal(d)} i dag`, en: `${n} · ${tal(d)} today` }) : n;
+  };
   const fot = (
     <div className="crm-raknefot">
       <span>
@@ -378,7 +415,6 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         <span className="crm-raknefot-tal">{urval.length ? `${tal(sidor.fran + 1)}–${tal(sidor.till)}` : "0"}</span>{" "}
         <span className="crm-raknefot-etikett">{text({ sv: "av", en: "of" })}</span> <span className="crm-raknefot-tal">{tal(urval.length)}</span>
       </span>
-      {nyckeltal("inline-flex items-center gap-x-5 lg:hidden")}
       {sidor.antalSidor > 1 ? (
         <span className="ml-auto">
           <Pagination page={sidor.sida + 1} onChange={bytSida} totalItems={urval.length} pageSize={SIDSTORLEK} variant="compact" size="sm" label={text({ sv: "Sidor", en: "Pages" })} />
@@ -428,7 +464,6 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         ) : (
           <>
             <Vyval value={lista} onChange={setLista} label={text({ sv: "Lista", en: "List" })} val={LISTOR.map((l) => ({ v: l, namn: text(LISTNAMN[l]), antal: vyantal(l) }))} />
-            {nyckeltal("ml-3 hidden items-center gap-x-5 text-[0.8125rem] lg:inline-flex")}
           </>
         )
       }
@@ -496,7 +531,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                             description={
                               <span className="flex flex-col gap-1.5 pt-0.5">
                                 <span className="text-[0.8125rem] text-ink-muted">{[r.contact_name, r.contact_role, r.ort].filter(Boolean).join(" · ") || "-"}</span>
-                                <Telefon rad={r} />
+                                <Telefon rad={r} bolag={namn} hel />
                                 <span className="text-[0.8125rem] text-ink-muted">
                                   <Senaste rad={r} rad1 />
                                 </span>
@@ -513,8 +548,8 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                                 {ringdKnapp(r)}
                               </span>
                             }
-                            onClick={() => oppnaLead(r.prospect_id)}
-                            isSelected={leadId === r.prospect_id}
+                            onClick={demo ? undefined : () => oppnaLead(r.prospect_id)}
+                            isSelected={!demo && leadId === r.prospect_id}
                           />
                         );
                       })}
@@ -543,30 +578,40 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         )}
       </div>
 
-      <Utfallsdialog rad={ringd} demo={demo} skriv={skriv} stang={() => setRingd(null)} sparat={(r, u) => void sparat(r, u)} />
+      <Utfallsdialog rad={ringd} lista={lista} demo={demo} skriv={skriv} stang={() => setRingd(null)} sparat={(r, u) => void sparat(r, u)} />
       {demo ? null : <LeadPanel id={leadId} listrad={null} bas={bas} stang={() => oppnaLead(null)} andrat={() => meddelaLeadsUppdaterade(PANELENS_KALLA)} />}
     </Sida>
   );
 }
 
-/** Numret som piller att ringa från, och antal anställda under (leadsregel 15: numret kan gå till någon annan). */
-function Telefon({ rad }: Readonly<{ rad: Samtalsrad }>) {
+/**
+ * Numret som piller att ringa från, och antal anställda under (leadsregel 15: numret kan gå till
+ * någon annan). Pillret heter "Ring <bolag>" och bär förklaringen i namnet. `hel`: telefonens rad,
+ * där förklaringen står utskriven och radbryts i stället för att kapas (LU-133).
+ */
+function Telefon({ rad, bolag, hel = false }: Readonly<{ rad: Samtalsrad; bolag: string; hel?: boolean }>) {
   const { text } = useLocale();
   const anstallda = anstalldaText(rad.anstallda, text);
   const vem = rad.contact_name ?? text({ sv: "VD", en: "the CEO" });
   const flera = rad.anstallda != null && rad.anstallda > 1;
   const forklaring = flera ? text({ sv: `Numret kan gå till någon annan än ${vem}.`, en: `The number may reach someone other than ${vem}.` }) : undefined;
+  const namn = text({ sv: `Ring ${bolag}`, en: `Call ${bolag}` }) + (forklaring ? `, ${anstallda}. ${forklaring}` : "");
   // Numret ringer, det öppnar inte raden (telefonens lista öppnar leadet vid tryck på raden).
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5" onClick={(e) => e.stopPropagation()}>
-      {rad.contact_phone ? <Lankpiller slag="telefon" varde={rad.contact_phone} /> : <span className="text-[0.875rem] text-ink-muted">-</span>}
-      {anstallda ? (
+      {rad.contact_phone ? <Lankpiller slag="telefon" varde={rad.contact_phone} etikett={namn} /> : <span className="text-[0.875rem] text-ink-muted">-</span>}
+      {hel ? (
+        <span className="text-[0.8125rem] text-ink-muted">
+          {anstallda}
+          {forklaring ? text({ sv: `, numret kan gå till någon annan än ${vem}`, en: `, the number may reach someone other than ${vem}` }) : null}
+        </span>
+      ) : (
         <span className="max-w-full truncate text-[0.8125rem] text-ink-muted" title={forklaring}>
           {anstallda}
           {flera ? text({ sv: ", kan nå någon annan", en: ", may reach someone else" }) : null}
           {forklaring ? <span className="sr-only">{` ${forklaring}`}</span> : null}
         </span>
-      ) : null}
+      )}
     </span>
   );
 }
@@ -593,12 +638,15 @@ function Senaste({ rad, rad1 = false }: Readonly<{ rad: Samtalsrad; rad1?: boole
  */
 function Utfallsdialog({
   rad,
+  lista,
   demo,
   skriv,
   stang,
   sparat
 }: Readonly<{
   rad: Samtalsrad | null;
+  /** Återkopplingens leads är kontaktade och har en tråd; ringlistans har ingen. */
+  lista: Samtalslista;
   demo: boolean;
   skriv: { far: boolean; skal: string | null };
   stang: () => void;
@@ -673,7 +721,7 @@ function Utfallsdialog({
                 disabledMessage={skriv.skal ?? undefined}
               >
                 {UTFALLEN.map((u) => (
-                  <RadioListItem key={u} value={u} label={text(SAMTALSUTFALL[u])} description={text(FOLJD[u])} />
+                  <RadioListItem key={u} value={u} label={text(SAMTALSUTFALL[u])} description={text(foljd(u, rad))} />
                 ))}
               </RadioList>
               {utfall === "aterkom" ? (
@@ -705,7 +753,9 @@ function Utfallsdialog({
                 isDisabled={!skriv.far || sparar}
               />
               <Text type="supporting" color="secondary">
-                {text({ sv: "Ett sparat samtal står i leadets historik och i konversationen. Det går inte att ändra i efterhand.", en: "A saved call shows in the lead's history and in the conversation. It cannot be changed afterwards." })}
+                {lista === "aterkoppling"
+                  ? text({ sv: "Ett sparat samtal står i leadets historik och i konversationen. Det går inte att ändra i efterhand.", en: "A saved call shows in the lead's history and in the conversation. It cannot be changed afterwards." })
+                  : text({ sv: "Ett sparat samtal står i leadets historik. Det går inte att ändra i efterhand.", en: "A saved call shows in the lead's history. It cannot be changed afterwards." })}
               </Text>
               <div role="status">{fel ? <p className="text-[0.8125rem] text-danger">{fel}</p> : null}</div>
             </form>

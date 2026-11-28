@@ -8,11 +8,12 @@ import { Button } from "@astryxdesign/core/Button";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Mejlsvans, Mejlvisning, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
-import { Prick, tonFor, tonklass, utanBolagsform } from "@/components/crm/app/kit";
+import { Prick, bada, tonFor, tonklass, useSkrivratt, utanBolagsform } from "@/components/crm/app/kit";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { SKICKATLAGE, signalUr, skickatlage, skickatton, type Besked, type Kopost, type Signatur, type SkickatRad } from "@/lib/crm/iris/utkast";
 import { sandtid } from "@/lib/crm/iris/lead";
@@ -108,7 +109,8 @@ export function UtkastPanel({
   skickaNu,
   andraTid,
   tillbaka,
-  uppfoljning
+  uppfoljning,
+  laddar = null
 }: Readonly<{
   post: Utkastpost | null;
   signatur: Signatur | null;
@@ -123,15 +125,23 @@ export function UtkastPanel({
   andraTid: (rad: SkickatRad) => void;
   tillbaka: (rad: SkickatRad) => void;
   uppfoljning: (rad: SkickatRad) => void;
+  /**
+   * Bolagets namn när posten är vald men inte hämtad än: panelen öppnas med en laddning i stället
+   * för att klicket ser dött ut.
+   */
+  laddar?: string | null;
 }>) {
   const { text, locale } = useLocale();
   // Fotens plats för redigerarens beslut och utfall (se propen fot i Utkastredigerare).
   const [fot, setFot] = useState<HTMLElement | null>(null);
   const ko = post?.slag === "granska" ? post.ko : null;
   const rad = post && post.slag !== "granska" ? post.rad : null;
-  const namn = (ko?.company_name ?? rad?.company_name) || (ko?.prospect_email ?? rad?.prospect_email) || text({ sv: "Okänt bolag", en: "Unknown company" });
+  const namn = (ko?.company_name ?? rad?.company_name) || (ko?.prospect_email ?? rad?.prospect_email) || laddar || text({ sv: "Okänt bolag", en: "Unknown company" });
   const prospekt = ko?.prospect_id ?? rad?.prospect_id ?? null;
-  const av = { isDisabled: !skriv.far, tooltip: skriv.skal ?? undefined };
+  // Skicka nu, Ändra tid, Tillbaka till Iris och Skapa uppföljning ändrar kundens riktiga kö och har
+  // inget testläge i backenden: stängda under ett kundbesök, vad ytan än skickar som `skriv`.
+  const koratt = bada(skriv, useSkrivratt("skicka"));
+  const av = { isDisabled: !koratt.far, tooltip: koratt.skal ?? undefined };
 
   const huvudrad = post ? (
     <span className="mt-1 inline-flex flex-wrap items-center gap-2">
@@ -148,7 +158,7 @@ export function UtkastPanel({
   ) : undefined;
 
   return (
-    <Drawer isOpen={post != null} onOpenChange={(o) => !o && stang()} label={text({ sv: `Utkastet till ${namn}`, en: `The draft to ${namn}` })} width={600} hasScrim={false}>
+    <Drawer isOpen={post != null || laddar != null} onOpenChange={(o) => !o && stang()} label={text({ sv: `Utkastet till ${namn}`, en: `The draft to ${namn}` })} width={600} hasScrim={false}>
       <Layout
         header={
           <DrawerHeader
@@ -162,7 +172,13 @@ export function UtkastPanel({
         content={
           <LayoutContent padding={0}>
             <div data-autofocus tabIndex={-1} className="crm-autofokus px-5 pb-6 pt-2">
-              {ko ? (
+              {!post && laddar != null ? (
+                <div className="flex flex-col gap-3 pt-2" role="status" aria-busy="true" aria-label={text({ sv: "Hämtar utkastet", en: "Loading the draft" })}>
+                  <Skeleton width="55%" height={14} radius="rounded" />
+                  <Skeleton width="100%" height={36} radius={2} />
+                  <Skeleton width="100%" height={180} radius={3} />
+                </div>
+              ) : ko ? (
                 // key: listan bakom går att klicka i medan panelen är öppen. Ett nytt utkast får en ny redigerare,
                 // så att ett AI-svar eller en handling som pågår aldrig hamnar i fel utkast.
                 <Utkastredigerare
