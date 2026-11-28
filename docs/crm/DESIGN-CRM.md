@@ -142,6 +142,67 @@ medan man skriver, träffar som postchips).
 - **Skrivrätten** (`useSkrivratt()` i kit): `{ far, skal }`. En skrivande knapp som inte får användas är
   avstängd och bär skälet som förklaring. Den göms inte.
 
+### Navigeringen i huvudkategorier (Antons beställning 2026-11-28, ersätter grupperna ovan)
+
+Antons ord: sidofältet ska "i största möjliga utsträckning" visa "endast större huvudkategorier som
+sedan expanderar", och "det ska inte bara fyllas ut med fler flikar som tar större plats, de övriga
+flikarna utöver den valda kategorin ska bytas ut vid tryck, med enbart Översikt, Tillbakaknapp och
+Inställningar som fasta flikar". Hela beställningen står i `docs/BESLUT.md` 2026-11-28.
+
+Byggt 2026-11-28 (sett i bild av agenten, inte av Anton än):
+
+- **Två nivåer.** Nivå 1: Översikt (fast) och kategorierna Kunder, Leads, Support, Kvitton, Data,
+  Plattform, var och en med sin ikonplatta och en vinkel. Nivå 2: Översikt (fast), tillbakaknappen
+  (kategorins namn halvfett och dämpat, med en vinkel åt vänster) och kategorins poster. Längst ned
+  står Inställningar och Till arbetsytan fast i båda nivåerna.
+- **Kategorierna:** Kunder (Bolag, Personer, Affärer, Uppgifter), Leads (Översikt, Leads, Utkast,
+  Körningar), Support (Översikt; ärendena i 5.7), Data (Synk, Spärrar, Utvecklare). Kvitton och
+  Plattform visas när deras vyer är byggda. En kategori utan synlig post syns inte.
+- **Ett tryck** på en kategori går till dess första sida och byter listan. Står man redan i kategorin
+  byts bara listan. Tillbakaknappen byter bara listan. Adressen styr vilken kategori som är öppen.
+- **Bytet** glider 12 px i läsriktningen på 160 ms (framåt från höger, tillbaka från vänster).
+- **Talen:** Leads räknare står på kategorin och på posten. Data har en ockraprick som pulserar medan en
+  synk går, och en röd när den senaste föll.
+- **Hopfällt:** ikonerna med tooltip (mörk platta, ljus text).
+- **Registret** (`lib/crm/navigering.ts`) bär `kategori` per post, `kortnamn` för sidofältet
+  ("Översikt" under Leads) och `namn` för kommandopaletten ("Leads-översikt").
+- **Synkkortet är borta ur sidofältet**, och Hjälp och fel står i arbetsytemenyn. Menyn är 232 px och
+  ryms i sidofältet; långa rader kapas.
+
+## Översikterna (tillagt 2026-11-28, inte sett av Anton än)
+
+En rad om fyra nyckeltal per sida, ett framhävt (det mest brådskande), varje tal en länk dit det kommer
+ifrån. Korten två i bredd; är de udda till antalet tar det första hela bredden. Ringen och veckografen
+delas av alla tre (`diagram.tsx`): tipset ligger överst och ringens mittetikett tonas bort medan det
+visas. `Nyckeltalskort` tar en jämförelse mot förra perioden som ett litet piller (bättre i mossa,
+sämre i varningsfärg).
+
+- **Den totala översikten** (`/crm/oversikt`): Kunder, Svar från leads, Ärenden som väntar, Uppgifter i
+  dag. Korten Väntar på dig (uppgifter ur CRM:et och hos Iris den närmaste veckan), Leads (veckograf
+  och senaste körningen), Support (veckograf och andelen agenten besvarade), Kunder (ringen och senaste
+  synken). Utan en produkt fyller Att rätta och Personer raden.
+- **Leads-översikten** (`/crm/iris`): Att bearbeta, Utkast att granska, Svar på fyra veckor, Möten
+  bokade. Svar som väntar på dig, Senaste utkasten, veckografen i hela bredden, Leadsen per status,
+  Senaste körningarna. Kör Iris i sidhuvudet.
+- **Support-översikten** (`/crm/kundtjanst`): Inkomna, Besvarade av agenten, Svarstid, Väntar på dig.
+  Veckografen, Senaste ärendena, Vad kunderna frågar om, Luckor i kunskapsbasen, och Driften för
+  plattformsadmin.
+- **Telefon:** korten under varandra, tiden under texten i raderna.
+
+## Uppgiftens panel (tillagt 2026-11-28, inte sett av Anton än)
+
+Titeln eller en rad i Väntar på dig öppnar `?uppgift=<id>`: en Drawer på 520 px i bolagets form, med
+grupperna Uppgift, Affär (namn, steg med prick, belopp, sannolikhet, väntat avslut), Kund (bolaget,
+org.nr, relation, telefon och e-post som piller) och Person, var och en med en länk som öppnar posten.
+Foten har Ta bort och Markera som klar. Ändra är pennan i huvudet.
+
+## Tavlan i sidled (tillagt 2026-11-28, inte sett av Anton än)
+
+Tavlan fyller bladets höjd med rullningslisten längst ned, och varje kolumn rullar sina kort själv.
+Hjulet rullar i sidled (utom över en kolumn som själv kan rulla), tom yta går att dra i med
+gripmarkör, kanterna rullar själva medan ett kort dras, och pilarna i vyraden flyttar en kolumn åt
+gången. Ett drag eller en panorering öppnar aldrig kortet.
+
 ## Sidhuvud och vyrad (alla listvyer)
 
 - Sidhuvud, 64 px: objektets ikonplatta (32 px, radie 10), Fraunces-rubrik, antalet
@@ -312,7 +373,7 @@ lista (sekundär) och Ny spärr (primär). Vyraden: Alla, Mejl, Telefon och Upph
   (Pausa, Avbryt), tratten per steg med en mening om varför bolagen föll, och vad körningen kördes med.
   Fliken Leads har Godkänn och skicka alla och Granska per rad. Ett påfyllt lead bär märket Påfyllt.
 
-## Översikten (`/crm`, ny startsida)
+## Översikten (`/crm`, ny startsida). Ersatt 2026-11-28, se § Översikterna
 
 Twentys dashboardrutnät i Astryx kort (`Grid` plus `Card`, radie 16, luftig marginal).
 Allt är riktiga tal ur API:t; förhandsvisningen har påhittade bolag.

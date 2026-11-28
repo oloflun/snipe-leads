@@ -1,7 +1,7 @@
 # Status: hela Snajp i det nya gränssnittet
 
 Uppdateras efter varje arbetspass. Planen: [`PLAN-MIGRERING.md`](PLAN-MIGRERING.md).
-Senast uppdaterad: 2026-11-27.
+Senast uppdaterad: 2026-11-28.
 
 Lägen: **klart** (byggt och verifierat), **pågår**, **väntar** (på kvot eller på Anton),
 **inte påbörjat**.
@@ -127,8 +127,8 @@ inom en minut. Kunderna ser inte tillägget i sin lista förrän CRM:et öppnas 
 ## Fas 4: Leads i CRM-miljön
 
 Påbörjad 2026-11-27 på Antons ord. Byggs i samma worktree och gren som CRM-kärnan (disken rymmer inte
-ett andra worktree med egna paket). Beställningarna för varje steg ligger i sessionens scratchpad
-(`ui-gemensamt.md`, `ui-steg-4-*.md`), och arbetsflödet heter `crm-ui-steg`.
+ett andra worktree med egna paket). Beställningarna för varje steg ligger i `docs/crm/bestallningar/`
+(`ui-gemensamt.md`, `ui-steg-4-*.md`), och arbetsflödet är `docs/crm/bestallningar/crm-ui-steg.workflow.js`.
 
 En rad per vy, i byggordningen ur funktionslistans avsnitt "Ordningen" (där steg 4.7 här är delat i två och bolagssöket står som eget steg). Raderna i
 funktionslistan som hör till vyn står i noten.
@@ -139,14 +139,41 @@ funktionslistan som hör till vyn står i noten.
 | 4.2 | `/crm/iris/leads` med panelen `?lead=` | byggt och granskat, inte kört inloggat | `07f34196`, `6a017538`, `3b93e04c`. LR-001–LR-075, LR-090–LR-114 utom de som hör till 4.3, 4.9, 4.11 och 4.12. Webbgrinden sitter i `lib/crm/iris/webb.ts`: ytan visar bedömningen bara när svaret bär fälten. `signal_detalj` behövde ingen rättning (se beslutsloggen) |
 | 4.3 | Utkastredigeraren och `/crm/iris/utkast` (Att granska, Skickas snart, Skickat) | byggt och granskat, inte kört inloggat | `fb8003e9`, `bf669477`, `c8985e14`. LU-030–LU-070, LU-080–LU-088, LU-150–LU-159, LU-172–LU-183, AP15. Redigeraren (`iris/Utkastredigerare.tsx`) används av utkastvyn, leadets panel och körningens sida. LU-032 och LU-174 hör till Iris-översikten, LU-081 till konversationerna, LU-158 till listorna, LU-179 till inställningarna |
 | 4.4 | `/crm/iris/korningar` och `/crm/iris/korningar/[id]`, dialogen Kör Iris | byggt och granskat, inte kört inloggat | `4455670d`, `a92d9d3b`, `c8985e14`. LK-001–LK-057, LK-135–LK-138, OV-031, OV-032, OV-037. Demons exempelkörning (LK-015, LK-130–LK-133) väntar på steg 5.22, adminens testkörningar (LK-016, LK-134) hör till admin-loggen, diagrammen (OV-033–OV-036) till Iris-översikten |
-| 4.5 | `/crm/installningar/iris` | byggs 2026-11-27 | LK-060–LK-073, IN-100–IN-112, IN-144 |
-| 4.6 | Tråd- och inkorgsvyn och `/crm/iris/konversationer` | byggs 2026-11-27 | LU-001–LU-024, LU-081, LU-089, LU-110–LU-122, OV-105 |
+| 4.5 | `/crm/installningar/iris` | inte påbörjat (två starter 2026-11-27 stoppades innan något skrevs) | LK-060–LK-073, IN-100–IN-112, IN-144 |
+| 4.6 | Tråd- och inkorgsvyn och `/crm/iris/konversationer` | inte påbörjat (som 4.5) | LU-001–LU-024, LU-081, LU-089, LU-110–LU-122, OV-105 |
 | 4.7 | `/crm/iris/uppfoljningar` | inte påbörjat | LU-100–LU-107 |
 | 4.8 | `/crm/iris/samtal` | inte påbörjat | LU-130–LU-138, LU-170, LU-171 |
 | 4.9 | `/crm/iris/listor` med import och säljlista | inte påbörjat | LR-120–LR-135, LK-100–LK-118, LK-142–LK-151 |
 | 4.10 | `/crm/iris/kampanjer` | inte påbörjat | LU-160–LU-162 |
-| 4.11 | `/crm/iris` Iris-översikten | inte påbörjat | LR-020–LR-027, LU-024, LU-032, LU-174 |
+| 4.11 | `/crm/iris` Leads-översikten | byggt 2026-11-28 på Antons ord, sett i bild, inte granskat av en oberoende granskare, inte kört inloggat | `66c586d0`. LR-020–LR-027, LU-024, LU-032. LU-174 och OV-033–OV-036 (diagrammen över körningarna) är inte byggda: översikten visar senaste körningarna som rader |
 | 4.12 | Bolagssöket i kommandopaletten | inte påbörjat | LR-080–LR-082 |
+
+### Antons första genomgång (2026-11-28)
+
+Anton klickade igenom förhandsvisningen på Railway och gav åtta punkter och en ny navigering. Orden
+står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md`. Byggt av huvudagenten själv (inget
+arbetsflöde), sett i bild i 1440 ljust och mörkt och i 390, och med läsroll för uppgiftens panel.
+
+| Punkt | Läge | Commit |
+|---|---|---|
+| Navigeringen i huvudkategorier | byggt, sett i bild | `ad8d2487` |
+| 1 Texten bakom diagrammet | rättat: tipset överst, mittetiketten tonas bort, i alla ringar | `66c586d0` |
+| 2 Menyn flyter ut | rättat: 232 px, ryms i sidofältet (mätt) | `ad8d2487` |
+| 3 Synkkortet döljer menyposter | rättat: kortet borta, prick på Data | `ad8d2487` |
+| 4 Jev | rättat: Förbedömning i gränssnittet, `jev` kvar i API:t | `c9a5a7ce` |
+| 5 Skriv om bara A eller B | rättat: Email Studios åtta val och nytt utkast i samma kort | `c9a5a7ce` |
+| 6 Tavlan i sidled | rättat: hjul, dra i tom yta, kanter, pilar, lista längst ned; ett drag öppnar inget kort (mätt) | `c9a5a7ce` |
+| 7 Tooltip i hopfällt sidofält | rättat: ljus text på mörk platta (mätt) | `ad8d2487` |
+| 8 Översikterna | total, Leads och Support byggda | `66c586d0` |
+| 8 Uppgiftens panel | byggd, `?uppgift=<id>` | `66c586d0` |
+
+Typkontrollen (CRM-mapparna) 0 fel, invarianterna 778 gröna och 91 överhoppade.
+
+**Inte gjort och inte verifierat:** ingen oberoende granskare har läst de tre commitsen. Inget är kört
+inloggat mot en riktig backend: översikternas svar i förhandsvisningen är skrivna efter backendkoden
+(`svar/oversikt.ts`). Läsroll och kundbesök är sedda för uppgiftens panel, inte för översikterna.
+Rullningen på tavlan är prövad med mus i Chromium, inte med styrplatta eller pekskärm. Anton har inte
+sett något av det.
 
 ### Öppet efter 4.1 och 4.2
 
@@ -219,12 +246,12 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | inte påbörjat | SU-105–SU-107, SU-212, SU-213, IN-160–IN-166 |
 | 5.5 | Inställningar: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd, Kvitton | inte påbörjat | IN-080–IN-095, IN-120–IN-125, IN-143, IN-145. IN-083 saknar ändpunkt |
 | 5.6 | Inställningar: Plattformen (instruktioner, tvåstegsverifiering) | inte påbörjat | IN-130–IN-137, AD-110–AD-116, SK-048 |
-| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | inte påbörjat | SU-001–SU-064. Driftdatan (E3) grindas i backenden först |
+| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | Översikten byggd 2026-11-28 (`66c586d0`), resten inte påbörjat | SU-001–SU-064. Driftdatan (E3) grindas i backenden först |
 | 5.8 | `/crm/kundtjanst/testchatt` (chattvyn) | inte påbörjat | SU-007, SU-070–SU-088 |
 | 5.9 | `/crm/kundtjanst/overlamnade` | inte påbörjat | SU-100–SU-110, SU-207–SU-211, SU-218. Beslut om portalen väntar på Anton |
 | 5.10 | `/crm/att-gora` | inte påbörjat | OV-060–OV-079, KV-170 |
 | 5.11 | `/crm/larande` | inte påbörjat | OV-080–OV-091 |
-| 5.12 | `/crm` Översikt utökad med agentavsnitt och Kom igång | inte påbörjat | OV-020–OV-048, OV-101, SU-126, SU-190, AD-138 |
+| 5.12 | `/crm` Översikt utökad med agentavsnitt och Kom igång | agentavsnitten byggda 2026-11-28 (`66c586d0`); Kom igång och veckans utfall inte påbörjat | OV-020–OV-048, OV-101, SU-126, SU-190, AD-138 |
 | 5.13 | `/crm/kvitton` (Översikt, Kvitton, assistenten) | inte påbörjat | KV-01–KV-208. Vilande, bara plattformsadmin |
 | 5.14 | `/crm/admin` Admin-översikt | inte påbörjat | AD-020–AD-027 |
 | 5.15 | `/crm/admin/kunder` och `/crm/admin/kunder/[id]` (fyra flikar) | inte påbörjat | AD-030–AD-077, LK-126, LK-127 |

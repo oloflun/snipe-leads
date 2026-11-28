@@ -9,6 +9,66 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-28 — Snajp CRM: navigeringen i huvudkategorier och översikter per del (Anton)
+
+Antons ord efter första genomgången av förhandsvisningen på Railway, ordagrant:
+
+> Feedback efter första genomgången att vara uppmärksam på och bygga efter: 1. Texten hamnar bakom
+> diagrammet vid hovring. 2. Menyfliken flyter ut förbi sidofältet 3. Hubspot- synken svävar statiskt
+> och vill döljer menyflikar. 4. Jev nämns, som inte längre finns i koden, Istället används Googles
+> förbedömning, låt det vara endast Förbedömning. 5. Vid omskrivning av utkast visas inga ytterligare
+> alternativ som i Email-studio, endast alternativ A eller B. 6. Kanban-boarden är snygg men väldigt
+> svår att navigera sidledes, scrollen fungerar inte automatiskt eller gör att man råkar klicka på
+> någon av rutorna, hitta ett intuitivt sätt för detta. 7. Vid minimering av sidfältet visas inte
+> texterna vid hovring. 8. Översikt-sidan är väldigt fattig och innehåller endast datapunkter från
+> CRM:et, Det viktigaste från Leads och även Support(när det läggs till & om kunden har det, eller
+> vice versa), samt de mest aktuella uppgifterna behöver också synas på den totala översikten. Även
+> en egen översikt för både Leads och support med fler av de viktigaste datapunkterna och händelser,
+> likt den nuvarande appen fast med den nya, renare layouten och passande struktur och
+> ikoner/övriga element från det nya gränssnittet. 8. I uppgifter, går det inte att klicka och se mer
+> detaljer om uppgiften, där både information om affär och kund dyker upp i ett eget fönster i samma
+> vy, nu behöver man gå till varje enskilt fönster för att få den informationen. Ett tillägg att
+> designa och bygga runt: I största möjliga utsträckning, Visa endast större huvudkategorier som
+> sedan expanderar, tex Översikt, Kunder- Bolag- Personer Affärer- Uppgifter, Leads- Utkast-
+> Körningar, Data- Synk- Spärrar- Utvecklare, Inställningar Det ska inte bara fyllas ut med fler
+> flikar som tar större plats, de övriga flikarna utöver den valda kategorin ska bytas ut vid tryck,
+> med enbart Översikt, Tillbakaknapp och Inställningar som fasta flikar.
+
+**Beslutet.** Sidofältet visar huvudkategorierna. Ett tryck byter sidofältets innehåll mot kategorins
+poster. Översikt, en tillbakaknapp och Inställningar står fast. Den totala översikten visar det
+viktigaste ur Leads, Support (med produkten), Kunder och uppgifterna. Leads och Support får varsin
+översikt. En uppgift öppnas i en panel med affären och kunden, i samma vy.
+
+**Resonemanget**, i hans ord: navigeringen "ska inte bara fyllas ut med fler flikar som tar större
+plats", och informationen om en uppgift ska inte kräva att man "går till varje enskilt fönster".
+
+**Det agenten tolkade och valde (agentens val, går att ändra):**
+
+1. **Kunder har ingen egen översikt.** Han nämnde översikter för Leads och Support, inte för Kunder.
+   Ett tryck på Kunder leder till Bolag, och CRM:ets ring och synk står i den totala översikten.
+2. **Två tillbakavägar.** "Till arbetsytan" (dagens app, tills växlingen) står fast längst ned. Inne i
+   en kategori är tillbakaknappen kategorins namn med en vinkel överst, och den visar kategorierna
+   igen utan att byta sida. Inställningar står fast längst ned.
+3. **Synkkortet lämnar sidofältet.** Det var det som dolde menyposterna. Synkens läge är en prick på
+   kategorin Data, och hela läget står i Översikt och Synk. Skäl: regeln att en funktion byggs in i den
+   befintliga ytan.
+4. **Hjälp och fel flyttar in i arbetsytemenyn**, med talet för ärenden som väntar och en prick på
+   växlaren. Skäl: bara de fasta posterna står kvar utanför kategorierna.
+5. **Största orterna och Senast ändrade lämnar översikten.** De hör till Bolag-listan, och översikten
+   ska bära det viktigaste ur varje del.
+6. **Fältet `jev` i API:t byter inte namn.** Bara texten i gränssnittet säger Förbedömning.
+7. **Skriv om** samlar Email Studios åtta val och ett nytt utkast från Iris i samma kort. Ett utkast
+   som inte går att ändra (stoppat, skickat) säger varför AI-valen saknas.
+8. **Support-översiktens ärenden leder till dagens ärendevy** tills steg 5.7 är byggt, och det står i
+   kortet. Driften visas bara för plattformsadmin, som i dag.
+9. **Var Att göra (steg 5.10) och Lärande (5.11) står** i den nya navigeringen är inte avgjort.
+
+Kod: `lib/crm/navigering.ts`, `components/crm/app/CrmRam.tsx`, `OversiktVy.tsx`,
+`iris/IrisOversiktVy.tsx`, `SupportOversiktVy.tsx`, `UppgiftPanel.tsx`, `tavlarullning.ts`,
+`diagram.tsx`. Commits `ad8d2487`, `c9a5a7ce`, `66c586d0`.
+
+---
+
 ## 2026-11-27 — Snajp CRM: utkasten och körningarna, det byggarna och agenten valde (agentens val)
 
 Inget av detta är Antons ord. Det är val som gjordes när steg 4.3 och 4.4 blev kod, och varje punkt

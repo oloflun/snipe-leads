@@ -45,6 +45,14 @@ diagram), **SynkVy** (förlopp och utfall), **Kommandopalett**, **CrmRam** (skal
 
 ## Navigeringen i det nya gränssnittet
 
+**Ändrat 2026-11-28 (Antons beställning, `docs/BESLUT.md`):** sidofältet visar huvudkategorier som
+byter sidofältets innehåll vid tryck, inte grupper med alla poster. Fasta: Översikt överst,
+Inställningar och Till arbetsytan längst ned, och en tillbakaknapp inne i en kategori. Tabellen nedan
+gäller fortfarande för vilka poster som finns och vem som ser dem; grupperna heter nu kategorier:
+Arbetsyta blir **Kunder** (Bolag, Personer, Affärer, Uppgifter), Iris blir **Leads**, Kundtjänst blir
+**Support**, Kvitton, **Data** (Synk, Spärrar, Utvecklare) och Plattform står kvar. Synkkortet står
+inte längre i sidofältet (en prick på Data). Var Att göra och Lärande står är inte avgjort.
+
 Förslaget när allt är flyttat. Grupperat som Twenty: arbetsyteväxlare och sökning överst,
 objekten i grupper, data och plattform längst ner. Bara poster som gör något: en grupp
 syns bara när arbetsytan har produkten (Iris, Kundtjänst, Kvitton), och en agent kunden
