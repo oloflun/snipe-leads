@@ -17,6 +17,7 @@ import {
   ArrowRight,
   Ban,
   Building2,
+  CalendarClock,
   Check,
   Code2,
   Copy,
@@ -28,6 +29,7 @@ import {
   Mail,
   MessagesSquare,
   Phone,
+  PhoneCall,
   Plug,
   Radar,
   RefreshCw,
@@ -60,7 +62,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -78,6 +80,10 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   korningar: { ton: "mossa", ikon: Radar, namn: { sv: "Körningar", en: "Runs" } },
   // Iris konversationer (/crm/iris/konversationer, steg 4.6): sigill, den fjärde färgen i Iris-sektionen.
   konversationer: { ton: "sigill", ikon: MessagesSquare, namn: { sv: "Konversationer", en: "Conversations" } },
+  // Iris uppföljningar (/crm/iris/uppfoljningar, steg 4.7): mineral, den femte färgen i Iris-sektionen.
+  uppfoljningar: { ton: "mineral", ikon: CalendarClock, namn: { sv: "Uppföljningar", en: "Follow-ups" } },
+  // Iris samtal (/crm/iris/samtal, steg 4.8): mossa, som Körningar, med luren.
+  samtal: { ton: "mossa", ikon: PhoneCall, namn: { sv: "Samtal", en: "Calls" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },

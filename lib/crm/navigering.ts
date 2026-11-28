@@ -33,8 +33,8 @@ export const KATEGORIER: { nyckel: Kategori; namn: Localized; ikon: LucideIcon; 
   { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" }, ikon: ShieldCheck, ton: "mineral" }
 ];
 
-/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx). */
-export type Raknare = "leadsnotiser";
+/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, och samtal att ringa i dag. */
+export type Raknare = "leadsnotiser" | "ringidag";
 
 export type Navpost = {
   /** Postens nyckel, samma som vägen under `/crm`: `bolag`, `iris/leads`. */
@@ -90,8 +90,12 @@ export const NAVPOSTER: Navpost[] = [
   // Steg 4.6: Iris konversationer, tråd- och inkorgsvyn (components/crm/app/iris/KonversationerVy.tsx).
   // Räknaren för olästa notiser står här, som på dagens flik Konversationer (LR-004), och därmed på kategorin.
   fran("konversationer", "leads", { nyckel: "iris/konversationer", produkt: "leads", raknare: "leadsnotiser" }),
+  // Steg 4.8: Iris samtal, återkopplingen och ringlistan (components/crm/app/iris/SamtalVy.tsx), med räknaren "ring i dag".
+  fran("samtal", "leads", { nyckel: "iris/samtal", produkt: "leads", raknare: "ringidag" }),
   // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
   fran("utkast", "leads", { nyckel: "iris/utkast", produkt: "leads" }),
+  // Steg 4.7: Iris uppföljningar, väntar på ditt ja, nästa uppföljning och skickade (components/crm/app/iris/UppfoljningarVy.tsx).
+  fran("uppfoljningar", "leads", { nyckel: "iris/uppfoljningar", produkt: "leads" }),
   // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).
   fran("korningar", "leads", { nyckel: "iris/korningar", produkt: "leads" }),
   // Support (produkten Support). Översikten först; ärendena kommer i steg 5.7.

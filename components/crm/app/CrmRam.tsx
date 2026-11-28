@@ -40,7 +40,7 @@ import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components
 import { TillaggSaknas, TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
 import { SYSTEMNAMN } from "@/lib/crm/api";
 import { attRatta } from "@/lib/crm/felkoder";
-import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type SynligKategori } from "@/lib/crm/navigering";
+import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
 
@@ -141,14 +141,20 @@ function Synkkort({ bas }: Readonly<{ bas: string }>) {
   );
 }
 
-/** Notisräknarens tal på en post eller på kategorin Leads. */
-function Railtal({ tal }: Readonly<{ tal: number }>) {
+/** Räknarens tal på en post eller på kategorin Leads: olästa notiser, eller samtal att ringa i dag. */
+function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: Raknare }>) {
   const { text } = useLocale();
   if (tal <= 0) return null;
   return (
     <span className="crm-railtal tabular-nums">
       {notistal(tal)}
-      <span className="sr-only">{tal === 1 ? text({ sv: " oläst", en: " unread" }) : text({ sv: " olästa", en: " unread" })}</span>
+      <span className="sr-only">
+        {slag === "ringidag"
+          ? text({ sv: " att ringa i dag", en: " to call today" })
+          : tal === 1
+            ? text({ sv: " oläst", en: " unread" })
+            : text({ sv: " olästa", en: " unread" })}
+      </span>
     </span>
   );
 }
@@ -243,15 +249,15 @@ function Blad({ children }: Readonly<{ children: React.ReactNode }>) {
 /** En post ur registret i sidofältet, med sitt tal (Leads: olästa notiser) när den har ett. */
 function Menypost({ post, bas, vald }: Readonly<{ post: Navpost; bas: string; vald: boolean }>) {
   const { text } = useLocale();
-  const { antal } = useNotiser();
-  const tal = post.raknare === "leadsnotiser" ? antal : 0;
+  const { antal, ringIdag } = useNotiser();
+  const tal = post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : 0;
   return (
     <SideNavItem
       label={text(post.kortnamn ?? post.namn)}
       href={`${bas}/${post.nyckel}`}
       icon={<Objektikon ikon={post.ikon} ton={post.ton} storlek={24} />}
       isSelected={vald}
-      endContent={tal > 0 ? <Railtal tal={tal} /> : undefined}
+      endContent={tal > 0 ? <Railtal tal={tal} slag={post.raknare} /> : undefined}
     />
   );
 }

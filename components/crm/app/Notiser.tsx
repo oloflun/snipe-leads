@@ -14,6 +14,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { navpost } from "@/lib/crm/navigering";
+import { useRingIdag } from "@/lib/crm/iris/samtal";
 import { tillAdminvag } from "@/lib/routes";
 import { useLocale } from "@/lib/i18n";
 import { klassText, meddelaNotiser, notisEtikett, useNotisantal, type Notis } from "@/lib/leads/konversationer";
@@ -36,13 +37,16 @@ import { leadsAnrop } from "@/lib/leads/suite";
  * Nästa vy som visar notiser återanvänder `useNotiser()` och `NotisKlocka`.
  */
 
-type Notislage = { pa: boolean; antal: number; bas: string };
+/** `ringIdag`: samtal att ringa i dag i båda listorna (lib/crm/iris/samtal.ts), talet på posten Samtal (`raknare: "ringidag"`). */
+type Notislage = { pa: boolean; antal: number; ringIdag: number; bas: string };
 
-const Kontext = createContext<Notislage>({ pa: false, antal: 0, bas: "/crm" });
+const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, bas: "/crm" });
 
 export function NotisKalla({ pa, bas, children }: Readonly<{ pa: boolean; bas: string; children: React.ReactNode }>) {
   const antal = useNotisantal(pa);
-  return <Kontext.Provider value={{ pa, antal, bas }}>{children}</Kontext.Provider>;
+  // Bara när registret visar posten Samtal; samma grind som notiserna (inloggad, inte demo, produkten Leads).
+  const ringIdag = useRingIdag(pa && navpost("iris/samtal")?.byggd === true);
+  return <Kontext.Provider value={{ pa, antal, ringIdag, bas }}>{children}</Kontext.Provider>;
 }
 
 export const useNotiser = () => useContext(Kontext);

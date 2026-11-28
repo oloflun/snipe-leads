@@ -8,6 +8,8 @@ import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KonversationerVy } from "@/components/crm/app/iris/KonversationerVy";
+import { SamtalVy } from "@/components/crm/app/iris/SamtalVy";
+import { UppfoljningarVy } from "@/components/crm/app/iris/UppfoljningarVy";
 import { KorningVy } from "@/components/crm/app/iris/KorningVy";
 import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
@@ -19,6 +21,8 @@ import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
+import { svaraUppfoljningar } from "./svar/uppfoljningar";
+import { svaraSamtal } from "./svar/samtal";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1467,6 +1471,9 @@ function fangaAnrop() {
     if (konversationer) return konversationer;
     const oversikt = iForhandsvisning ? svaraOversikt(url, init) : null;
     if (oversikt) return oversikt;
+    // Före utkasten och Iris: uppföljningarna (och kön, som först får uppföljningens text) och samtalslistornas bolag.
+    const uppfoljningar = iForhandsvisning ? (svaraUppfoljningar(url, init) ?? svaraSamtal(url, init)) : null;
+    if (uppfoljningar) return uppfoljningar;
     const korningar = iForhandsvisning ? svaraKorningar(url, init) : null;
     if (korningar) return korningar;
     const utkast = iForhandsvisning ? svaraUtkast(url, init) : null;
@@ -1533,7 +1540,7 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
 };
 
 /** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "kundtjanst", "installningar/iris"];
+const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "kundtjanst", "installningar/iris"];
 
 export function CrmForhandsvisning({
   tema,
@@ -1573,6 +1580,8 @@ export function CrmForhandsvisning({
         {visad === "iris/utkast" ? <UtkastVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/konversationer" ? <KonversationerVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "iris/samtal" ? <SamtalVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
         {visad === "installningar/iris" ? <IrisInstallningarVy bas="/forhandsvisning/crm" /> : null}
       </CrmRam>
