@@ -11,6 +11,7 @@ import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import type { SearchSource, SearchableItem } from "@astryxdesign/core/Typeahead";
 import { Objektikon, tonFor, tonklass, useSkrivratt, utanBolagsform, type Ton } from "@/components/crm/app/kit";
+import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
 import { crmAnrop, type Bolag, type Sida } from "@/lib/crm/api";
 import type { Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
@@ -184,11 +185,13 @@ export function Kommandopalett({
           if (id === "gor:bytkund") bytKund?.();
           return;
         }
+        // En sida med osparade ändringar (inställningarna) frågar först, som för en länk (Osparat.tsx).
+        const ga = (mal: string) => lamnaSidan(mal, () => router.push(mal));
         if (vald?.auxiliaryData) {
-          router.push(vald.auxiliaryData.mal);
+          ga(vald.auxiliaryData.mal);
           return;
         }
-        if (id.startsWith("bolag:")) router.push(`${bas}/bolag?bolag=${encodeURIComponent(id.slice("bolag:".length))}`);
+        if (id.startsWith("bolag:")) ga(`${bas}/bolag?bolag=${encodeURIComponent(id.slice("bolag:".length))}`);
       }}
     />
   );

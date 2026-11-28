@@ -199,12 +199,30 @@ export const pydantiskText = (kod: string): Localized => PYDANTISKA[kod] ?? { sv
 type Felkropp = { detail?: unknown; error?: string; kod?: string };
 
 /**
+ * Skrivvakten (INV-SEC-014): en inställningssida som öppnats för en kund får
+ * aldrig spara hos en annan. `OsparatSkydd` (components/crm/app/installningar/
+ * Osparat.tsx) sätter den medan sidan visas; den kastar när identiteten bytts
+ * sedan sidan renderades, och varje anrop som skriver (allt utom GET) går
+ * igenom den först.
+ */
+let skrivvakt: (() => Promise<void>) | null = null;
+
+export function sattSkrivvakt(vakt: () => Promise<void>): () => void {
+  skrivvakt = vakt;
+  return () => {
+    if (skrivvakt === vakt) skrivvakt = null;
+  };
+}
+
+/**
  * Som `irisAnrop`, men backendens fältfel följer med som `falt`: pydantics 422
  * har `loc` (`["body", "signatur", "namn"]`), som blir `signatur.namn`, med
  * feltypen som kod. Ett fel som bara är en mening (målgruppens validering)
  * kommer som text; `icpFalt` pekar ut fältet den gäller.
  */
 export async function installningsAnrop<T>(vag: string, init?: RequestInit): Promise<T> {
+  const metod = (init?.method ?? "GET").toUpperCase();
+  if (metod !== "GET" && skrivvakt) await skrivvakt();
   const svar = await fetch(`/api/snajp-support${vag}`, {
     cache: "no-store",
     ...init,
@@ -248,6 +266,9 @@ export const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text 
  * inte går att knyta till ett fält visas överst i kortet.
  */
 export type Malgruppsfalt = IcpNyckel | "geo" | "sni_codes" | "anstallda" | "max_prospects_per_run";
+
+/** Målgruppsfälten som står i formuläret. Taket per körning (`max_prospects_per_run`) har inget fält, så ett fel om det visas som backendens mening. */
+export const SYNLIGA_MALGRUPPSFALT: readonly Malgruppsfalt[] = [...ICP_LISTFALT, "geo", "sni_codes", "anstallda"];
 
 export function icpFalt(mening: string): Malgruppsfalt | null {
   const falt = mening.match(/^Fältet '([a-z_]+)'/);

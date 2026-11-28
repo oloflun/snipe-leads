@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, Globe2, MapPin, RefreshCw, ShoppingBag, Target, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -15,6 +15,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Panelkort, useSmal } from "@/components/crm/app/kit";
+import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -23,6 +24,7 @@ import {
   AUTONOMI_NAMN,
   BEHOV_MAX,
   ICP_LISTFALT,
+  SYNLIGA_MALGRUPPSFALT,
   feltext,
   icpFalt,
   installningsAnrop,
@@ -304,32 +306,88 @@ function ProfilKort() {
 function AutonomiKort() {
   const { text } = useLocale();
   const { konfig, spara, skriv } = useIrisKonfig();
-  const { sparar, utfall, kor } = useKortsparning();
+  const { sparar, utfall, setUtfall, kor } = useKortsparning();
   const nivaer = konfig.autonomy_levels.length ? konfig.autonomy_levels : [{ value: konfig.autonomy, description: konfig.autonomy_description }];
+  // Valet är lokalt tills det sparas: en piltangent i listan byter bara markeringen, den sparar ingenting.
+  const [vald, setVald] = useState<Autonomi>(konfig.autonomy);
+  const [bekraftar, setBekraftar] = useState(false);
+  const sparad = useRef(konfig.autonomy);
+  useEffect(() => {
+    // Bara när den sparade nivån faktiskt ändrats (en sparning här, eller ett svar som säger annat).
+    if (sparad.current === konfig.autonomy) return;
+    sparad.current = konfig.autonomy;
+    setVald(konfig.autonomy);
+  }, [konfig.autonomy]);
+  const andrad = vald !== konfig.autonomy;
+  useOsparat("iris-autonomi", { sv: "hur långt agenterna får gå", en: "how far the agents may go" }, andrad);
+  const namn = (v: string): Localized => AUTONOMI_NAMN[v as Autonomi] ?? { sv: v, en: v };
 
-  function valj(v: string) {
-    const niva = nivaer.find((n) => n.value === v);
-    if (!niva || niva.value === konfig.autonomy) return;
-    void kor(() => spara({ autonomy: niva.value }, { autonomy: niva.value, autonomy_description: niva.description }));
+  async function sparaNiva() {
+    const niva = nivaer.find((n) => n.value === vald);
+    if (!niva || !andrad || sparar) return;
+    const n = namn(niva.value);
+    const ok = await kor(() => spara({ autonomy: niva.value }, { autonomy: niva.value, autonomy_description: niva.description }), {
+      sv: `Sparat: ${n.sv}.`,
+      en: `Saved: ${n.en}.`
+    });
+    setBekraftar(false);
+    if (!ok) setVald(konfig.autonomy);
   }
 
+  const nu = namn(konfig.autonomy);
   return (
     <Panelkort id="iris-autonomi" titel={text({ sv: "Hur långt agenterna får gå", en: "How far the agents may go" })}>
-      <div className="flex flex-col gap-4">
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!andrad || sparar) return;
+          // Att släppa iväg mejl utan granskning bekräftas först; de andra nivåerna sparas direkt.
+          if (vald === "auto_send") setBekraftar(true);
+          else void sparaNiva();
+        }}
+      >
         <RadioList
           label={text({ sv: "Hur långt agenterna får gå", en: "How far the agents may go" })}
           isLabelHidden
-          value={konfig.autonomy}
-          onChange={valj}
+          value={vald}
+          onChange={(v) => {
+            setVald(v as Autonomi);
+            if (utfall) setUtfall(null);
+          }}
           isDisabled={!skriv.far || sparar}
           disabledMessage={skriv.skal ?? undefined}
         >
           {nivaer.map((n) => (
-            <RadioListItem key={n.value} value={n.value} label={text(AUTONOMI_NAMN[n.value as Autonomi] ?? { sv: n.value, en: n.value })} description={n.description} />
+            <RadioListItem key={n.value} value={n.value} label={text(namn(n.value))} description={n.description} />
           ))}
         </RadioList>
-        <Utfallsrad utfall={utfall} />
-      </div>
+        <Utfallsrad utfall={utfall}>
+          <Button
+            type="submit"
+            variant="primary"
+            label={text({ sv: "Spara nivån", en: "Save the level" })}
+            isLoading={sparar && !bekraftar}
+            isDisabled={!skriv.far || !andrad}
+            tooltip={skriv.skal ?? (!andrad ? text({ sv: "Inget är ändrat.", en: "Nothing has changed." }) : undefined)}
+          />
+        </Utfallsrad>
+      </form>
+      <Bekraftelse
+        oppen={bekraftar}
+        titel={text({ sv: "Låta agenterna skicka automatiskt?", en: "Let the agents send automatically?" })}
+        poster={[]}
+        kanBekrafta
+        forklaring={text({
+          sv: `Med Skickar automatiskt går mejlen till bolagen utan att någon hos er läser dem först. Det gäller från nästa utskick, tills ni väljer en annan nivå. Nu gäller ${nu.sv}.`,
+          en: `With Sends automatically, the emails go to the companies without anyone on your side reading them first. It applies from the next sending, until you choose another level. Now: ${nu.en}.`
+        })}
+        handling={text({ sv: "Skicka automatiskt", en: "Send automatically" })}
+        upptagen={sparar}
+        bekrafta={() => void sparaNiva()}
+        stang={() => setBekraftar(false)}
+      />
     </Panelkort>
   );
 }
@@ -360,7 +418,17 @@ function MalgruppKort() {
   const [v, setV] = useState<Malgrupp>(start);
   const [falt, setFalt] = useState<Partial<Record<Malgruppsfalt, string>>>({});
   const { sparar, utfall, setUtfall, kor } = useKortsparning();
-  useEffect(() => setV(start), [start]);
+  // Varje lyckad PUT svarar med en ny `icp`, också när ett annat kort sparar. Formuläret tar bara in det
+  // sparade när det faktiskt ändrats, eller efter kortets egen sparning, så att osparad text står kvar.
+  const sparatNu = useRef(JSON.stringify(start));
+  const egenSparning = useRef(false);
+  useEffect(() => {
+    const nyckel = JSON.stringify(start);
+    if (!egenSparning.current && nyckel === sparatNu.current) return;
+    egenSparning.current = false;
+    sparatNu.current = nyckel;
+    setV(start);
+  }, [start]);
   const andrad = !lika(v, start);
   useOsparat("iris-malgrupp", { sv: "målgruppen", en: "the target group" }, andrad);
 
@@ -394,12 +462,16 @@ function MalgruppKort() {
     let faltfel: Malgruppsfalt | null = null;
     const ok = await kor(
       async () => {
+        egenSparning.current = true;
         try {
           await spara({ icp });
         } catch (orsak) {
-          // LK-137: backendens mening står vid fältet den gäller, när den går att knyta till ett.
+          egenSparning.current = false;
+          // LK-137: backendens mening står vid fältet den gäller, när fältet står i formuläret.
+          // Annars (taket per körning, en mening utan fält) står backendens mening i utfallet.
           if (orsak instanceof CrmFel && orsak.status === 422) {
-            faltfel = icpFalt(orsak.text.sv);
+            const f = icpFalt(orsak.text.sv);
+            faltfel = f && SYNLIGA_MALGRUPPSFALT.includes(f) ? f : null;
             if (faltfel) setFalt({ [faltfel]: text(orsak.text) });
           }
           throw orsak;
@@ -442,7 +514,6 @@ function MalgruppKort() {
           <div className="sm:col-span-2" data-falt="geo">
             <MultiSelector
               label={text({ sv: "Regioner", en: "Regions" })}
-              description={text({ sv: "Iris söker i regionerna i den ordning ni väljer dem.", en: "Iris searches the regions in the order you choose them." })}
               options={konfig.options.geo}
               value={v.geo}
               onChange={(x) => satt("geo", x)}

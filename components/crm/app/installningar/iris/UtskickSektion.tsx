@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AtSign, Ban, CalendarClock, Shapes } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -63,8 +63,20 @@ function SignaturKort() {
   const [v, setV] = useState<Varden>(start);
   const [falt, setFalt] = useState<Partial<Record<Falt, Localized>>>({});
   const { sparar, utfall, setUtfall, kor } = useKortsparning();
-  useEffect(() => setV(start), [start]);
-  const andrad = JSON.stringify(v) !== JSON.stringify(start);
+  // GET och PUT svarar `signatur: null` när den är avstängd, utan fälten. Formuläret tar därför bara in det
+  // sparade när det faktiskt ändrats, och en avstängd signatur behåller fälten man skrivit (de skickades med
+  // och ligger kvar i backenden), så att en påslagning inte sparar bara namnet.
+  const sparatNu = useRef(JSON.stringify(start));
+  const egenSparning = useRef(false);
+  useEffect(() => {
+    const nyckel = JSON.stringify(start);
+    if (!egenSparning.current && nyckel === sparatNu.current) return;
+    egenSparning.current = false;
+    sparatNu.current = nyckel;
+    setV((f) => (start.aktiv ? start : { ...f, aktiv: false }));
+  }, [start]);
+  // Avstängd mot avstängd är oförändrad: fälten går inte att ändra då, och backenden visar dem inte.
+  const andrad = v.aktiv || start.aktiv ? JSON.stringify(v) !== JSON.stringify(start) : false;
   useOsparat("iris-signatur", { sv: "signaturen", en: "the signature" }, andrad);
   const las = !skriv.far;
   const forhand = somSignatur(v);
@@ -92,9 +104,11 @@ function SignaturKort() {
     const signatur = { aktiv: v.aktiv, ...(Object.fromEntries(FALT.map((k) => [k, v[k].trim() || undefined])) as Signaturfalt), namn: v.namn.trim() };
     await kor(
       async () => {
+        egenSparning.current = true;
         try {
           await spara({ signatur });
         } catch (orsak) {
+          egenSparning.current = false;
           if (orsak instanceof CrmFel && orsak.falt.length) {
             setFalt(Object.fromEntries(orsak.falt.map((f) => [f.field.replace(/^signatur\./, ""), pydantiskText(f.code)])));
           }
@@ -136,6 +150,14 @@ function SignaturKort() {
           </Text>
           <CheckboxInput
             label={text({ sv: "Lägg signaturen under varje mejl", en: "Add the signature below every email" })}
+            description={
+              !start.aktiv
+                ? text({
+                    sv: "När signaturen är avstängd går fälten inte att läsa tillbaka efter en omladdning. Slår du på den efter en omladdning, fyll i alla fält du vill ha med innan du sparar.",
+                    en: "While the signature is turned off, its fields cannot be read back after a reload. If you turn it on after a reload, fill in every field you want before saving."
+                  })
+                : undefined
+            }
             value={v.aktiv}
             onChange={(x) => setV((f) => ({ ...f, aktiv: x }))}
             isDisabled={las}
@@ -143,7 +165,7 @@ function SignaturKort() {
           <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             {textfalt("namn", { sv: "Namn", en: "Name" }, { autoComplete: "name" })}
             {textfalt("titel", { sv: "Titel", en: "Title" })}
-            {textfalt("verksamhet", { sv: "Raden under titeln", en: "The line below the title" }, { placeholder: "Exempelbolaget | Bygg och service" }, true)}
+            {textfalt("verksamhet", { sv: "Raden under titeln", en: "The line below the title" }, { placeholder: text({ sv: "Exempelbolaget | Bygg och service", en: "Example Company | Construction and service" }) }, true)}
             {textfalt("telefon", { sv: "Telefon", en: "Phone" }, { type: "tel" })}
             {textfalt("epost", { sv: "E-post", en: "Email" }, { type: "email" })}
             {textfalt("ort", { sv: "Ort", en: "City" })}

@@ -21,6 +21,8 @@ import { UtskickSektion } from "@/components/crm/app/installningar/iris/UtskickS
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { installningsAnrop, type Konfig, type Konfigandring } from "@/lib/crm/iris/installningar";
 import { useLocale, type Localized } from "@/lib/i18n";
+// .crm-vaxelrad (delar.tsx) och de andra CRM-vyernas klasser, också när sidan öppnas direkt.
+import "@/components/crm/app/crm-vyer.css";
 
 /**
  * Iris inställningar (steg 4.5, `/crm/installningar/iris`): allt som styr Iris på
@@ -112,8 +114,11 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
   }, [harLeads, router, bas]);
 
   const spara = useCallback(async (andring: Konfigandring, optimistiskt?: Partial<Konfig>) => {
+    // Bara nycklarna i den här ändringen visas direkt och tas tillbaka om den faller, så att ett annat
+    // korts sparning som landat under tiden står kvar (två kort kan spara samtidigt).
     const fore = konfigRef.current;
-    if (optimistiskt && fore) setKonfig({ ...fore, ...optimistiskt });
+    const nycklar = (optimistiskt ? Object.keys(optimistiskt) : []) as (keyof Konfig)[];
+    if (optimistiskt) setKonfig((k) => (k ? { ...k, ...optimistiskt } : k));
     try {
       const svar = await installningsAnrop<Partial<Konfig>>("/leads/config", { method: "PUT", body: JSON.stringify(andring) });
       // PUT svarar med autonomin, målgruppen, överlämningen, automationen, synken och signaturen.
@@ -126,7 +131,15 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
       if (andring.behov != null) skickat.behov = andring.behov.trim();
       setKonfig((k) => (k ? { ...k, ...(svar ?? {}), ...skickat } : k));
     } catch (orsak) {
-      if (optimistiskt && fore) setKonfig(fore);
+      if (optimistiskt && fore) {
+        setKonfig((k) => {
+          if (!k) return k;
+          const tillbaka: Partial<Konfig> = {};
+          // En nyckel som någon annan ändrat sedan dess (den är inte längre det vi visade) lämnas som den är.
+          for (const n of nycklar) if (k[n] === optimistiskt[n]) Object.assign(tillbaka, { [n]: fore[n] });
+          return { ...k, ...tillbaka };
+        });
+      }
       throw orsak;
     }
   }, []);
@@ -188,20 +201,22 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
   );
 }
 
-/** Laddning i sidans form: två kort i bredd med fältens skelett. */
+/** Laddning i sidans form: ett kort i full bredd, som profilens, med fältens skelett i två spalter. Ingen tom rubrik. */
 function Laddar() {
   const { text } = useLocale();
   return (
-    <div role="status" aria-busy="true" aria-label={text({ sv: "Hämtar inställningarna", en: "Loading the settings" })} className="grid grid-cols-1 gap-4 pt-2 lg:grid-cols-2">
-      {[0, 1].map((k) => (
-        <Panelkort key={k} titel={k === 0 ? text({ sv: "Hämtar", en: "Loading" }) : ""}>
-          <div className="flex flex-col gap-4">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} width="100%" height={36} radius={2} index={i + k} />
-            ))}
-          </div>
-        </Panelkort>
-      ))}
+    <div role="status" aria-busy="true" className="pt-2">
+      <Panelkort titel={text({ sv: "Hämtar inställningarna", en: "Loading the settings" })}>
+        <div className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
+          {[0, 1].map((k) => (
+            <div key={k} className="flex flex-col gap-4">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} width="100%" height={36} radius={2} index={i + k} />
+              ))}
+            </div>
+          ))}
+        </div>
+      </Panelkort>
     </div>
   );
 }

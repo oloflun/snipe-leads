@@ -27,15 +27,18 @@ export function OverlamningSektion() {
         <div className="flex flex-col gap-3">
           <Text type="supporting" color="secondary">
             {text({
-              sv: "Iris hanterar svaren själv, utom i de lägen som är på här. Då får du ett mejl och ärendet väntar på dig.",
-              en: "Iris handles the replies itself, except in the situations switched on here. Then you get an email and the case waits for you."
+              sv: "Iris hanterar körningarna och svaren själv, utom i de lägen som är på här. Vad som händer då står vid varje val.",
+              en: "Iris handles the runs and the replies itself, except in the situations switched on here. What happens then is described with each choice."
             })}
           </Text>
           <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
             <div className="flex flex-col">
             <Vaxelrad
               etikett={text({ sv: "Osäker kvalificering", en: "Uncertain qualification" })}
-              beskrivning={text({ sv: "Bolag under tröskeln får inget automatiskt utkast.", en: "Companies below the threshold get no automatic draft." })}
+              beskrivning={text({
+                sv: "Ett bolag vars träffsäkerhet ligger under tröskeln får inget utkast och blir inget lead.",
+                en: "A company whose confidence is below the threshold gets no draft and does not become a lead."
+              })}
               varde={r.osaker_kvalificering}
               onByt={(osaker_kvalificering) => andra({ osaker_kvalificering })}
               upptagen={sparar}
@@ -64,7 +67,10 @@ export function OverlamningSektion() {
             <div className="flex flex-col">
             <Vaxelrad
               etikett={text({ sv: "Pris och budget", en: "Price and budget" })}
-              beskrivning={text({ sv: "Svar om pris, rabatt eller budget går till dig.", en: "Replies about price, discounts or budget go to you." })}
+              beskrivning={text({
+                sv: "Ett svar om pris, rabatt eller budget får inget utkast. Du får ett mejl och svaret väntar på dig.",
+                en: "A reply about price, discounts or budget gets no draft. You get an email and the reply waits for you."
+              })}
               varde={r.prisfragor}
               onByt={(prisfragor) => andra({ prisfragor })}
               upptagen={sparar}
@@ -72,7 +78,10 @@ export function OverlamningSektion() {
             />
             <Vaxelrad
               etikett={text({ sv: "Negativt svar", en: "Negative reply" })}
-              beskrivning={text({ sv: "Mejl till dig när ett bolag svarar avvisande.", en: "An email to you when a company replies negatively." })}
+              beskrivning={text({
+                sv: "Du får ett mejl när ett bolag svarar avvisande. Uppföljningen mot bolaget stoppas oavsett valet.",
+                en: "You get an email when a company replies negatively. The follow-up to the company stops whatever the choice."
+              })}
               varde={r.negativt_svar}
               onByt={(negativt_svar) => andra({ negativt_svar })}
               upptagen={sparar}
@@ -80,7 +89,10 @@ export function OverlamningSektion() {
             />
             <Vaxelrad
               etikett={text({ sv: "Avtal, juridik och personuppgifter", en: "Contracts, legal matters and personal data" })}
-              beskrivning={text({ sv: "Svar om avtal, juridik eller personuppgifter går till dig.", en: "Replies about contracts, legal matters or personal data go to you." })}
+              beskrivning={text({
+                sv: "Ett svar om avtal, juridik eller personuppgifter får inget utkast. Du får ett mejl och svaret väntar på dig.",
+                en: "A reply about contracts, legal matters or personal data gets no draft. You get an email and the reply waits for you."
+              })}
               varde={r.juridik}
               onByt={(juridik) => andra({ juridik })}
               upptagen={sparar}

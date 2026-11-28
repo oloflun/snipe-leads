@@ -134,6 +134,14 @@ export function Forhandsgranskning({
     }
   }
 
+  /** Avbryt i förhandsgranskningen: dialogen stängs, och kvittot om att den var klar gäller inte längre. */
+  function avbryt() {
+    if (arbetar === "sparar") return;
+    setBakning(null);
+    setKvitto(null);
+    setDialogfel(null);
+  }
+
   async function godkann() {
     if (!bakning || arbetar) return;
     setArbetar("sparar");
@@ -199,6 +207,8 @@ export function Forhandsgranskning({
               onChange={(v) => {
                 setFeedback(v);
                 if (bakning) setBakning(null);
+                // Felet gällde den förra texten.
+                if (fel) setFel(null);
               }}
               rows={5}
               maxLength={max}
@@ -267,13 +277,13 @@ export function Forhandsgranskning({
       </div>
 
       {/* Förhandsgranskningen: före och efter sida vid sida, beslutet i foten. */}
-      <Dialog isOpen={bakning != null} onOpenChange={(o) => !o && arbetar !== "sparar" && setBakning(null)} purpose="form" width={880}>
+      <Dialog isOpen={bakning != null} onOpenChange={(o) => !o && avbryt()} purpose="form" width={880}>
         <Layout
           header={
             <DialogHeader
               title={text({ sv: "Förhandsgranskning", en: "Preview" })}
               subtitle={text({ sv: "Så här ändras det agenten läser. Inget är sparat än.", en: "This is how what the agent reads changes. Nothing is saved yet." })}
-              onOpenChange={(o) => !o && arbetar !== "sparar" && setBakning(null)}
+              onOpenChange={(o) => !o && avbryt()}
             />
           }
           content={
@@ -324,7 +334,7 @@ export function Forhandsgranskning({
                     : ""}
                 </span>
                 <HStack gap={2}>
-                  <Button variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} isDisabled={arbetar === "sparar"} onClick={() => setBakning(null)} />
+                  <Button variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} isDisabled={arbetar === "sparar"} onClick={avbryt} />
                   <Button variant="primary" label={text({ sv: "Godkänn och spara", en: "Approve and save" })} isLoading={arbetar === "sparar"} onClick={() => void godkann()} />
                 </HStack>
               </div>
