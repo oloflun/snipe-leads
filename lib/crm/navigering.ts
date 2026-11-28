@@ -1,32 +1,36 @@
 /**
  * Snajp CRM:s navigering som ett register (docs/crm/MIGRERING-FUNKTIONSLISTA.md
- * § Navigeringen i det nya gränssnittet).
+ * § Navigeringen i det nya gränssnittet, DESIGN-CRM.md § Skalet).
+ *
+ * Sidofältet visar huvudkategorier (Kunder, Leads, Support, Data ...). Ett tryck
+ * på en kategori byter sidofältets innehåll mot kategorins poster (Antons
+ * beställning 2026-11-28). Översikt, Inställningar och Till arbetsytan står fast.
  *
  * Sidofältet, kommandopaletten, strandningsskyddet och notisräknaren läser alla
  * härifrån, så att en ny vy läggs till på ETT ställe: steget som bygger vyn lägger
  * dess post här (eller slår om `byggd` till sant). Bara poster som gör något visas:
- * en post med `byggd: false` står i registret men syns ingenstans, och en grupp
+ * en post med `byggd: false` står i registret men syns ingenstans, och en kategori
  * utan synlig post syns inte heller.
  *
  * Vem som ser en post (`produkt`, `tillagg`, `roll`) är en ritregel, inte en
  * grind. Grindarna sitter i servern och i proxyn (Sekretess punkt 5 till 8).
  */
-import type { LucideIcon } from "lucide-react";
+import { Database, Headset, LayoutDashboard, Receipt, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { OBJEKT, type Objekt, type Ton } from "@/components/crm/app/kit";
 import type { AddonKey } from "@/lib/addons";
 import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
 
-/** Sidofältets grupper, i den ordning de står. */
-export type Navgrupp = "arbetsyta" | "iris" | "kundtjanst" | "kvitton" | "data" | "plattform";
+/** Sidofältets huvudkategorier, i den ordning de står. */
+export type Kategori = "kunder" | "leads" | "kundtjanst" | "kvitton" | "data" | "plattform";
 
-export const NAVGRUPPER: { nyckel: Navgrupp; namn: Localized }[] = [
-  { nyckel: "arbetsyta", namn: { sv: "Arbetsyta", en: "Workspace" } },
-  { nyckel: "iris", namn: { sv: "Iris", en: "Iris" } },
-  { nyckel: "kundtjanst", namn: { sv: "Kundtjänst", en: "Support" } },
-  { nyckel: "kvitton", namn: { sv: "Kvitton", en: "Receipts" } },
-  { nyckel: "data", namn: { sv: "Data", en: "Data" } },
-  { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" } }
+export const KATEGORIER: { nyckel: Kategori; namn: Localized; ikon: LucideIcon; ton: Ton }[] = [
+  { nyckel: "kunder", namn: { sv: "Kunder", en: "Customers" }, ikon: Users, ton: "bla" },
+  { nyckel: "leads", namn: { sv: "Leads", en: "Leads" }, ikon: OBJEKT.leads.ikon, ton: "ockra" },
+  { nyckel: "kundtjanst", namn: { sv: "Support", en: "Support" }, ikon: Headset, ton: "mossa" },
+  { nyckel: "kvitton", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, ton: "mineral" },
+  { nyckel: "data", namn: { sv: "Data", en: "Data" }, ikon: Database, ton: "sigill" },
+  { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" }, ikon: ShieldCheck, ton: "mineral" }
 ];
 
 /** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx). */
@@ -35,8 +39,12 @@ export type Raknare = "leadsnotiser";
 export type Navpost = {
   /** Postens nyckel, samma som vägen under `/crm`: `bolag`, `iris/leads`. */
   nyckel: string;
-  grupp: Navgrupp;
+  /** Kategorin posten står i. Saknas för de fasta posterna (Översikt). */
+  kategori?: Kategori;
+  /** Namnet i kommandopaletten och i sidhuvudet. */
   namn: Localized;
+  /** Kortare namn i sidofältet, där kategorin redan står ovanför ("Översikt" under Leads). */
+  kortnamn?: Localized;
   ikon: LucideIcon;
   ton: Ton;
   /** Syns bara när arbetsytan har produkten (`products` i DashboardState). */
@@ -51,47 +59,47 @@ export type Navpost = {
   raknare?: Raknare;
 };
 
-/** De vyer som fanns före registret, med namn, ikon och ton ur verktygslådan (kit.tsx: OBJEKT). */
-function fran(objekt: Objekt, grupp: Navgrupp): Navpost {
+/** De vyer som har ett objekt i verktygslådan (kit.tsx: OBJEKT), med namn, ikon och ton därifrån. */
+function fran(objekt: Objekt, kategori?: Kategori, extra?: Partial<Navpost>): Navpost {
   const o = OBJEKT[objekt];
-  return { nyckel: objekt, grupp, namn: o.namn, ikon: o.ikon, ton: o.ton, byggd: true };
+  return { nyckel: objekt, kategori, namn: o.namn, ikon: o.ikon, ton: o.ton, byggd: true, ...extra };
 }
 
+const OVERSIKT_KORT: Localized = { sv: "Översikt", en: "Overview" };
+
 export const NAVPOSTER: Navpost[] = [
-  fran("oversikt", "arbetsyta"),
-  fran("bolag", "arbetsyta"),
-  fran("personer", "arbetsyta"),
-  fran("affarer", "arbetsyta"),
-  fran("uppgifter", "arbetsyta"),
-  // Steg 4.2: Iris leads som lista och panel (components/crm/app/iris/LeadsVy.tsx).
+  fran("oversikt"),
+  // Kunder: registret och arbetet med det.
+  fran("bolag", "kunder"),
+  fran("personer", "kunder"),
+  fran("affarer", "kunder"),
+  fran("uppgifter", "kunder"),
+  // Leads (produkten Leads). Översikten (steg 4.11) leder kategorin.
   {
-    nyckel: "iris/leads",
-    grupp: "iris",
-    namn: OBJEKT.leads.namn,
-    ikon: OBJEKT.leads.ikon,
-    ton: OBJEKT.leads.ton,
-    produkt: "leads",
-    byggd: true,
-    raknare: "leadsnotiser"
-  },
-  // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
-  {
-    nyckel: "iris/utkast",
-    grupp: "iris",
-    namn: OBJEKT.utkast.namn,
-    ikon: OBJEKT.utkast.ikon,
-    ton: OBJEKT.utkast.ton,
+    nyckel: "iris",
+    kategori: "leads",
+    namn: { sv: "Leads-översikt", en: "Leads overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "ockra",
     produkt: "leads",
     byggd: true
   },
+  // Steg 4.2: Iris leads som lista och panel (components/crm/app/iris/LeadsVy.tsx).
+  fran("leads", "leads", { nyckel: "iris/leads", produkt: "leads", raknare: "leadsnotiser" }),
+  // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
+  fran("utkast", "leads", { nyckel: "iris/utkast", produkt: "leads" }),
   // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).
+  fran("korningar", "leads", { nyckel: "iris/korningar", produkt: "leads" }),
+  // Support (produkten Support). Översikten först; ärendena kommer i steg 5.7.
   {
-    nyckel: "iris/korningar",
-    grupp: "iris",
-    namn: OBJEKT.korningar.namn,
-    ikon: OBJEKT.korningar.ikon,
-    ton: OBJEKT.korningar.ton,
-    produkt: "leads",
+    nyckel: "kundtjanst",
+    kategori: "kundtjanst",
+    namn: { sv: "Support-översikt", en: "Support overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "mossa",
+    produkt: "support",
     byggd: true
   },
   fran("synk", "data"),
@@ -119,10 +127,17 @@ export function synligaPoster(lage: Navlage): Navpost[] {
   return NAVPOSTER.filter((p) => p.byggd && narbar(p, lage));
 }
 
-/** Grupperna med sina synliga poster. En grupp utan synlig post är borta. */
-export function synligaGrupper(lage: Navlage): { nyckel: Navgrupp; namn: Localized; poster: Navpost[] }[] {
+/** De fasta posterna överst (Översikt). */
+export function fastaPoster(lage: Navlage): Navpost[] {
+  return synligaPoster(lage).filter((p) => !p.kategori);
+}
+
+export type SynligKategori = (typeof KATEGORIER)[number] & { poster: Navpost[] };
+
+/** Kategorierna med sina synliga poster. En kategori utan synlig post är borta. */
+export function synligaKategorier(lage: Navlage): SynligKategori[] {
   const poster = synligaPoster(lage);
-  return NAVGRUPPER.map((g) => ({ ...g, poster: poster.filter((p) => p.grupp === g.nyckel) })).filter((g) => g.poster.length > 0);
+  return KATEGORIER.map((k) => ({ ...k, poster: poster.filter((p) => p.kategori === k.nyckel) })).filter((k) => k.poster.length > 0);
 }
 
 /** Vägen under roten, utan roten och utan snedstreck i ändarna: `/crm/iris/leads` blir `iris/leads`. */
@@ -133,7 +148,8 @@ export function vagUnder(vag: string, bas: string): string {
 
 /**
  * Posten adressen hör till: den längsta nyckeln som adressen börjar med, så att
- * `iris/leads/42` hör till `iris/leads`. Roten är översikten.
+ * `iris/leads/42` hör till `iris/leads` och `iris` till Leads-översikten. Roten
+ * är översikten.
  */
 export function postForVag(vag: string, bas: string): Navpost | undefined {
   const under = vagUnder(vag, bas) || "oversikt";

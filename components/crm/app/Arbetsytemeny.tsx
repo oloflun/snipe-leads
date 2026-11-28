@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Eye, Flag, Languages, LogOut, Mail, Moon, Repeat, Settings, ShieldCheck, Sun, Lock } from "lucide-react";
+import { Eye, Flag, Languages, LifeBuoy, LogOut, Mail, Moon, Repeat, ShieldCheck, Sun, Lock } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -55,13 +55,16 @@ export function Arbetsytemeny({
   tema,
   valjTema,
   oppna,
-  oppnaHjalp
+  oppnaHjalp,
+  hjalpVantar = 0
 }: Readonly<{
   tema: Tema;
   valjTema: (tema: Tema) => void;
   oppna: (dialog: Exclude<Skaldialog, null>) => void;
   /** Hjälprutan, där en felrapport blir ett ärende. Utan den öppnar Anmäl felaktigt svar e-postklienten. */
   oppnaHjalp?: () => void;
+  /** Ärenden i hjälprutan som väntar på kunden (ett svar, eller att prova en rättning). */
+  hjalpVantar?: number;
 }>) {
   const { text, toggleLocale } = useLocale();
   const { isPlatformAdmin, impersonation, vy, signedIn, userEmail } = useDashboard();
@@ -71,8 +74,8 @@ export function Arbetsytemeny({
   const morkt = tema === "morkt";
 
   return (
+    // Bredden sätts i crm.css (.crm-rail-huvud): menyn ryms i sidofältet (Antons punkt 2, 2026-11-28).
     <NavHeadingMenu>
-      <NavHeadingMenuItem label={text({ sv: "Inställningar", en: "Settings" })} href="/settings" icon={Settings} />
       <NavHeadingMenuItem
         label={text({ sv: "English", en: "Svenska" })}
         description={text({ sv: "Byt språk till engelska", en: "Change the language to Swedish" })}
@@ -89,9 +92,15 @@ export function Arbetsytemeny({
       <NavHeadingMenuItem label={text({ sv: "Dataskydd", en: "Data protection" })} icon={Lock} onClick={() => oppna("dataskydd")} />
       {oppnaHjalp ? (
         <NavHeadingMenuItem
-          label={text({ sv: "Anmäl felaktigt svar", en: "Report an incorrect answer" })}
-          description={text({ sv: "Blir ett ärende hos Snajp", en: "Becomes a case at Snajp" })}
-          icon={Flag}
+          label={text({ sv: "Hjälp och fel", en: "Help and issues" })}
+          description={
+            hjalpVantar > 0
+              ? hjalpVantar === 1
+                ? text({ sv: "Ett ärende väntar på dig", en: "A case is waiting for you" })
+                : text({ sv: `${hjalpVantar} ärenden väntar på dig`, en: `${hjalpVantar} cases are waiting for you` })
+              : text({ sv: "Fråga, eller anmäl ett fel", en: "Ask, or report an issue" })
+          }
+          icon={LifeBuoy}
           onClick={oppnaHjalp}
         />
       ) : (
@@ -132,7 +141,6 @@ export function Arbetsytemeny({
         </>
       ) : null}
       <Divider />
-      <NavHeadingMenuItem label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} href="/dashboard" icon={ArrowLeft} />
       {signedIn ? (
         <NavHeadingMenuItem
           label={text({ sv: "Logga ut", en: "Sign out" })}
