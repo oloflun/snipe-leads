@@ -134,7 +134,10 @@ uppenbara (text som kapas, överlapp, vågrät rullning på telefon, tomma ytor,
    ändå om inget annat lyssnar på 3005 eller 3111, ta bilderna i en följd och stäng den direkt. Under
    3000: ta inga bilder, skriv det i rapporten. Committa aldrig en synlig ändring du inte sett.
 2. Kontrollera att gsap och lenis är riktiga mappar, inte länkar (`ls -la node_modules | grep -iE " gsap| lenis"`).
-   Är de länkar svarar varje sida 500: skriv det i rapporten och ta inga bilder (orkestratören lagar det).
+   Är de länkar (designhooken länkar om dem vid varje designprompt) svarar varje sida 500. Byt då
+   länken mot en riktig kopia, för båda: i `node_modules`, `cmd //c "rmdir gsap"` (aldrig `rm -r`, som
+   följer länken) och `cp -r "/c/Users/Anton L/AppData/Roaming/npm/node_modules/gsap" ./gsap`, samma
+   för lenis. Versionerna är desamma som i package.json. Kör aldrig `npm install`.
    Kontrollera att port 3111 är ledig (`Get-NetTCPConnection -LocalPort 3111 -State Listen`). Starta EN
    server i bakgrunden: `NODE_OPTIONS=--max-old-space-size=3072 npx next dev -p 3111` (Bash,
    `run_in_background`). Vänta med
