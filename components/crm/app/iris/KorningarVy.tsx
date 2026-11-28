@@ -4,7 +4,7 @@ import "@/components/crm/app/crm-vyer.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleDot, Clock, Layers, Radar, Search, Target, Type } from "lucide-react";
+import { CircleDot, Clock, Layers, Radar, Search, SlidersHorizontal, Target, Type } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -513,7 +513,13 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       objekt="korningar"
       rubrik={text({ sv: "Körningar", en: "Runs" })}
       antal={rader ? tal(rader.length) : undefined}
-      atgarder={korIris}
+      atgarder={
+        <>
+          {/* Iris inställningar (steg 4.5) nås härifrån och ur arbetsyteväxlarens meny, inte som en egen post. */}
+          <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />
+          {korIris}
+        </>
+      }
       vyrad={
         !laddar && rader.length > 0 ? (
           smal ? (

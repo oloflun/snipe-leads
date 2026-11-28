@@ -1,0 +1,221 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { AtSign, Ban, CalendarClock, Shapes } from "lucide-react";
+import { Button } from "@astryxdesign/core/Button";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Icon } from "@astryxdesign/core/Icon";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Krocklank, Panelkort, useSmal } from "@/components/crm/app/kit";
+import { Mejlsvans } from "@/components/crm/app/iris/Utkastredigerare";
+import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
+import { useOsparat } from "@/components/crm/app/installningar/Osparat";
+import { Utfallsrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
+import { CrmFel } from "@/lib/crm/api";
+import { LOGOTYP_MAX, SIGNATURFALT_MAX, pydantiskText, type Signaturfalt } from "@/lib/crm/iris/installningar";
+import type { Signatur } from "@/lib/crm/iris/utkast";
+import { useLocale, type Localized } from "@/lib/i18n";
+
+/**
+ * Utskicken (IN-110, IN-144, LU-179): mejlsignaturen som koden lägger under
+ * varje leadsmejl, och det som styr när och från vem mejlen går. Signaturen
+ * sparas med en knapp (`PUT /leads/config {signatur}`); avsändaren och schemat
+ * har ingen ändpunkt för kunden och visas som de är. Spärrlistan bor i Spärrar.
+ */
+
+type Falt = keyof Signaturfalt;
+type Varden = Record<Falt, string> & { aktiv: boolean };
+
+const FALT: Falt[] = ["namn", "titel", "verksamhet", "telefon", "epost", "ort", "webb", "bolag", "logotyp_url"];
+
+function fran(s: Signaturfalt | null): Varden {
+  return { aktiv: s != null, ...(Object.fromEntries(FALT.map((k) => [k, s?.[k] ?? ""])) as Record<Falt, string>) };
+}
+
+/** Signaturens textblock som koden bygger det (app/leads/signatur.py: namn, titel, verksamhet, telefon, e-post). */
+function somSignatur(v: Varden): Signatur | null {
+  if (!v.aktiv || !v.namn.trim()) return null;
+  const ren = Object.fromEntries(FALT.map((k) => [k, v[k].trim() || undefined])) as Signaturfalt;
+  const text = (["namn", "titel", "verksamhet", "telefon", "epost"] as const)
+    .map((k) => ren[k])
+    .filter(Boolean)
+    .join("\n");
+  // Bara https bäddas in i mejlet: en annan adress tas bort av backenden.
+  const logotyp_url = ren.logotyp_url?.startsWith("https://") ? ren.logotyp_url : undefined;
+  return { ...ren, logotyp_url, namn: ren.namn ?? "", text };
+}
+
+export function UtskickSektion() {
+  return (
+    <div className="flex flex-col gap-4 pt-2">
+      <SignaturKort />
+      <AvsandareKort />
+    </div>
+  );
+}
+
+function SignaturKort() {
+  const { text } = useLocale();
+  const { konfig, spara, skriv } = useIrisKonfig();
+  const start = useMemo(() => fran(konfig.signatur), [konfig.signatur]);
+  const [v, setV] = useState<Varden>(start);
+  const [falt, setFalt] = useState<Partial<Record<Falt, Localized>>>({});
+  const { sparar, utfall, setUtfall, kor } = useKortsparning();
+  useEffect(() => setV(start), [start]);
+  const andrad = JSON.stringify(v) !== JSON.stringify(start);
+  useOsparat("iris-signatur", { sv: "signaturen", en: "the signature" }, andrad);
+  const las = !skriv.far;
+  const forhand = somSignatur(v);
+
+  const satt = (k: Falt, x: string) => {
+    setV((f) => ({ ...f, [k]: x.slice(0, k === "logotyp_url" ? LOGOTYP_MAX : SIGNATURFALT_MAX) }));
+    if (falt[k]) setFalt((f) => ({ ...f, [k]: undefined }));
+  };
+  const status = (k: Falt) => (falt[k] ? { type: "error" as const, message: text(falt[k]!) } : undefined);
+
+  async function sparaSignatur(e: React.FormEvent) {
+    e.preventDefault();
+    if (sparar || !andrad) return;
+    const lokala: Partial<Record<Falt, Localized>> = {};
+    if (!v.namn.trim()) lokala.namn = { sv: "Signaturen behöver ett namn. Utan namn läggs ingen signatur på.", en: "The signature needs a name. Without a name no signature is added." };
+    if (v.logotyp_url.trim() && !v.logotyp_url.trim().startsWith("https://")) {
+      lokala.logotyp_url = { sv: "Adressen ska börja med https://, annars visas ingen logotyp i mejlet.", en: "The address must start with https://, otherwise no logo shows in the email." };
+    }
+    if (Object.keys(lokala).length) {
+      setFalt(lokala);
+      setUtfall({ text: { sv: "Ett fält behöver rättas innan signaturen kan sparas.", en: "A field needs fixing before the signature can be saved." }, fel: true });
+      return;
+    }
+    setFalt({});
+    const signatur = { aktiv: v.aktiv, ...(Object.fromEntries(FALT.map((k) => [k, v[k].trim() || undefined])) as Signaturfalt), namn: v.namn.trim() };
+    await kor(
+      async () => {
+        try {
+          await spara({ signatur });
+        } catch (orsak) {
+          if (orsak instanceof CrmFel && orsak.falt.length) {
+            setFalt(Object.fromEntries(orsak.falt.map((f) => [f.field.replace(/^signatur\./, ""), pydantiskText(f.code)])));
+          }
+          throw orsak;
+        }
+      },
+      v.aktiv
+        ? { sv: "Signaturen är sparad. Den läggs under varje mejl som köas från och med nu.", en: "The signature is saved. It is added below every email queued from now on." }
+        : { sv: "Signaturen är avstängd. Mejlen som köas från och med nu går utan den.", en: "The signature is turned off. Emails queued from now on go without it." }
+    );
+  }
+
+  const textfalt = (k: Falt, etikett: Localized, mer?: Partial<React.ComponentProps<typeof TextInput>>, hel = false) => (
+    <div className={hel ? "sm:col-span-2" : undefined} data-falt={k}>
+      <TextInput
+        label={text(etikett)}
+        value={v[k]}
+        onChange={(x) => satt(k, x)}
+        width="100%"
+        status={status(k)}
+        isDisabled={las || !v.aktiv}
+        disabledMessage={skriv.skal ?? (!v.aktiv ? text({ sv: "Signaturen är avstängd.", en: "The signature is turned off." }) : undefined)}
+        isOptional={k !== "namn"}
+        isRequired={k === "namn"}
+        {...mer}
+      />
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <Panelkort id="iris-signatur" titel={text({ sv: "Signatur", en: "Signature" })}>
+        <form onSubmit={sparaSignatur} noValidate className="flex flex-col gap-5">
+          <Text type="supporting" color="secondary">
+            {text({
+              sv: "Koden lägger signaturen under varje leadsmejl, efter texten och före den lagstadgade foten. Iris skriver aldrig om den.",
+              en: "The code adds the signature below every lead email, after the text and before the legal footer. Iris never rewrites it."
+            })}
+          </Text>
+          <CheckboxInput
+            label={text({ sv: "Lägg signaturen under varje mejl", en: "Add the signature below every email" })}
+            value={v.aktiv}
+            onChange={(x) => setV((f) => ({ ...f, aktiv: x }))}
+            isDisabled={las}
+          />
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            {textfalt("namn", { sv: "Namn", en: "Name" }, { autoComplete: "name" })}
+            {textfalt("titel", { sv: "Titel", en: "Title" })}
+            {textfalt("verksamhet", { sv: "Raden under titeln", en: "The line below the title" }, { placeholder: "Exempelbolaget | Bygg och service" }, true)}
+            {textfalt("telefon", { sv: "Telefon", en: "Phone" }, { type: "tel" })}
+            {textfalt("epost", { sv: "E-post", en: "Email" }, { type: "email" })}
+            {textfalt("ort", { sv: "Ort", en: "City" })}
+            {textfalt("webb", { sv: "Webbplats", en: "Website" }, { placeholder: "exempelbolaget.test" })}
+            {textfalt("bolag", { sv: "Bolagsnamn", en: "Company name" }, undefined, true)}
+            {textfalt(
+              "logotyp_url",
+              { sv: "Logotypens adress", en: "Logo address" },
+              { type: "url", placeholder: "https://", description: text({ sv: "Visas i mejlets HTML-del. Bara https.", en: "Shows in the HTML part of the email. Only https." }) },
+              true
+            )}
+          </div>
+          <Utfallsrad utfall={utfall}>
+            <Button
+              type="submit"
+              variant="primary"
+              label={text({ sv: "Spara signaturen", en: "Save the signature" })}
+              isLoading={sparar}
+              isDisabled={las || !andrad}
+              tooltip={skriv.skal ?? (!andrad ? text({ sv: "Inget är ändrat.", en: "Nothing has changed." }) : undefined)}
+            />
+          </Utfallsrad>
+        </form>
+      </Panelkort>
+
+      <Panelkort id="iris-signatur-forhand" titel={text({ sv: "Så ser mottagaren den", en: "How the recipient sees it" })}>
+        {forhand ? (
+          <Mejlsvans signatur={forhand} svans={forhand.text} />
+        ) : (
+          <Text type="supporting" color="secondary">
+            {v.aktiv
+              ? text({ sv: "Skriv ett namn så visas signaturen här.", en: "Enter a name and the signature shows here." })
+              : text({ sv: "Signaturen är avstängd. Mejlen slutar med texten och den lagstadgade foten.", en: "The signature is turned off. The emails end with the text and the legal footer." })}
+          </Text>
+        )}
+      </Panelkort>
+    </div>
+  );
+}
+
+/** Avsändaren, schemat, strukturen och spärrarna (IN-144): det som styr utskicken men inte ställs in här. */
+function AvsandareKort() {
+  const { text } = useLocale();
+  const { konfig, bas } = useIrisKonfig();
+  const smal = useSmal();
+  const ikon = (i: typeof AtSign) => <Icon icon={i} size="sm" color="inherit" />;
+  const etikett = { position: smal ? ("top" as const) : ("start" as const), width: 160 };
+  return (
+    <Panelkort id="iris-avsandare" titel={text({ sv: "Avsändare, schema och spärrar", en: "Sender, schedule and blocks" })}>
+      <MetadataList label={etikett}>
+        <MetadataListItem label={text({ sv: "Avsändare", en: "Sender" })} icon={ikon(AtSign)}>
+          {text({
+            sv: "Avsändardomänen ställs inte in här. Utan den skickas inga mejl automatiskt, oavsett vad Hur långt agenterna får gå säger.",
+            en: "The sender domain is not set here. Without it no emails are sent automatically, whatever How far the agents may go says."
+          })}
+        </MetadataListItem>
+        <MetadataListItem label={text({ sv: "Schema", en: "Schedule" })} icon={ikon(CalendarClock)}>
+          {text({
+            sv: "Autopiloten startar en körning varje vardag från 06:00, utom helgdagar. Schemat är fast.",
+            en: "The autopilot starts a run every weekday from 06:00, except public holidays. The schedule is fixed."
+          })}
+        </MetadataListItem>
+        <MetadataListItem label={text({ sv: "Struktur i automatiska körningar", en: "Structure in automatic runs" })} icon={ikon(Shapes)}>
+          {text(STRUKTURNAMN[konfig.automation.struktur === "b" ? "b" : "a"])}
+        </MetadataListItem>
+        <MetadataListItem label={text({ sv: "Spärrlistan", en: "The block list" })} icon={ikon(Ban)}>
+          <span className="flex flex-col items-start gap-1">
+            <span>{text({ sv: "Spärrade adresser, domäner och nummer får inga mejl, i något utskick.", en: "Blocked addresses, domains and numbers get no emails, in any sending." })}</span>
+            <Krocklank etikett={text({ sv: "Öppna Spärrar", en: "Open Blocks" })} href={`${bas}/sparrar`} />
+          </span>
+        </MetadataListItem>
+      </MetadataList>
+    </Panelkort>
+  );
+}

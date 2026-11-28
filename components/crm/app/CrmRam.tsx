@@ -429,6 +429,7 @@ export function CrmRam({
                             oppna={setDialog}
                             oppnaHjalp={hjalp ? () => setHjalpOppen(true) : undefined}
                             hjalpVantar={hjalpVantar}
+                            bas={bas}
                           />
                         }
                       />

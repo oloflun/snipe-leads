@@ -22,15 +22,30 @@ const STRUKTURVAD: Record<Struktur, Localized> = {
  * Skapa utkast, så att namnen och förklaringarna aldrig skiljer sig åt. Den minns
  * inget själv: den som använder den sparar valet (`sparaStruktur`) när det ska minnas.
  */
-export function StrukturVal({ value, onChange }: Readonly<{ value: Struktur; onChange: (s: Struktur) => void }>) {
+export function StrukturVal({
+  value,
+  onChange,
+  etikett,
+  isDisabled,
+  disabledMessage
+}: Readonly<{
+  value: Struktur;
+  onChange: (s: Struktur) => void;
+  /** Etiketten när valet gäller något särskilt, som de automatiska körningarna i Iris inställningar (steg 4.5). */
+  etikett?: Localized;
+  isDisabled?: boolean;
+  disabledMessage?: string;
+}>) {
   const { text } = useLocale();
   return (
     <Selector
-      label={text({ sv: "Mejlens struktur", en: "Email structure" })}
+      label={text(etikett ?? { sv: "Mejlens struktur", en: "Email structure" })}
       value={value}
       onChange={(v) => (v === "a" || v === "b") && onChange(v)}
       options={(["a", "b"] as const).map((s) => ({ value: s, label: text(STRUKTURNAMN[s]), description: text(STRUKTURVAD[s]) }))}
       width="100%"
+      isDisabled={isDisabled}
+      disabledMessage={disabledMessage}
     />
   );
 }

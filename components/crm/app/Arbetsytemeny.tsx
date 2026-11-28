@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Eye, Flag, Languages, LifeBuoy, LogOut, Mail, Moon, Repeat, ShieldCheck, Sun, Lock } from "lucide-react";
+import { Eye, Flag, Languages, LifeBuoy, LogOut, Mail, Moon, Repeat, ShieldCheck, SlidersHorizontal, Sun, Lock } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -56,7 +56,8 @@ export function Arbetsytemeny({
   valjTema,
   oppna,
   oppnaHjalp,
-  hjalpVantar = 0
+  hjalpVantar = 0,
+  bas = "/crm"
 }: Readonly<{
   tema: Tema;
   valjTema: (tema: Tema) => void;
@@ -65,9 +66,11 @@ export function Arbetsytemeny({
   oppnaHjalp?: () => void;
   /** Ärenden i hjälprutan som väntar på kunden (ett svar, eller att prova en rättning). */
   hjalpVantar?: number;
+  /** Roten vyerna ligger under: `/crm`, eller förhandsvisningens. */
+  bas?: string;
 }>) {
   const { text, toggleLocale } = useLocale();
-  const { isPlatformAdmin, impersonation, vy, signedIn, userEmail } = useDashboard();
+  const { isPlatformAdmin, impersonation, vy, signedIn, userEmail, products } = useDashboard();
   // Admin och Demo har ingen egen yta för förloppet (menyn stänger sig): banderollen visar det.
   const { bytVyMedBesked, vybyte, loggaUt } = useSkaletsAtgarder();
   const byter = vybyte?.lage === "pagar";
@@ -76,6 +79,18 @@ export function Arbetsytemeny({
   return (
     // Bredden sätts i crm.css (.crm-rail-huvud): menyn ryms i sidofältet (Antons punkt 2, 2026-11-28).
     <NavHeadingMenu>
+      {/* Iris inställningar (steg 4.5): nås härifrån och från Körningar, inte som en egen post i sidofältet. */}
+      {products.includes("leads") ? (
+        <>
+          <NavHeadingMenuItem
+            label={text({ sv: "Iris inställningar", en: "Iris settings" })}
+            description={text({ sv: "Målgrupp, automation, utskick", en: "Target group, automation, sending" })}
+            icon={SlidersHorizontal}
+            href={`${bas}/installningar/iris`}
+          />
+          <Divider />
+        </>
+      ) : null}
       <NavHeadingMenuItem
         label={text({ sv: "English", en: "Svenska" })}
         description={text({ sv: "Byt språk till engelska", en: "Change the language to Swedish" })}

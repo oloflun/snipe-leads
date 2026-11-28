@@ -1,0 +1,207 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Radar } from "lucide-react";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Panelkort, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { OsparatSkydd, useLamna } from "@/components/crm/app/installningar/Osparat";
+import { AutomationSektion } from "@/components/crm/app/installningar/iris/AutomationSektion";
+import { IrisKonfigKontext, type IrisKonfigLage } from "@/components/crm/app/installningar/iris/delar";
+import { OnskemalSektion } from "@/components/crm/app/installningar/iris/OnskemalSektion";
+import { OverlamningSektion } from "@/components/crm/app/installningar/iris/OverlamningSektion";
+import { ProfilSektion } from "@/components/crm/app/installningar/iris/ProfilSektion";
+import { SaljerSektion } from "@/components/crm/app/installningar/iris/SaljerSektion";
+import { UtskickSektion } from "@/components/crm/app/installningar/iris/UtskickSektion";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { installningsAnrop, type Konfig, type Konfigandring } from "@/lib/crm/iris/installningar";
+import { useLocale, type Localized } from "@/lib/i18n";
+
+/**
+ * Iris inställningar (steg 4.5, `/crm/installningar/iris`): allt som styr Iris på
+ * en sida (IN-100), i sex avsnitt som var och en är en egen komponent, så att de
+ * går att lyfta in i inställningsskalet i steg 5.1 utan att skrivas om. Sidan
+ * hämtar konfigen en gång (`GET /leads/config`) och ger avsnitten den genom
+ * `IrisKonfigKontext`; varje avsnitt sparar för sig och säger utfallet där.
+ *
+ * Avsnittet står i adressen (`?flik=automation`), så att en omladdning visar
+ * samma. Osparade ändringar frågas om innan man byter avsnitt eller lämnar sidan
+ * (`OsparatSkydd`). Sidan nås från arbetsyteväxlarens meny och från Körningar,
+ * inte som en egen post i sidofältet.
+ *
+ * Under ett kundbesök ändras ingenting: inställningarna har inget testläge, och en
+ * sparning hade ändrat kundens riktiga Iris. I demon visas bara profilen och
+ * målgruppen (IN-100).
+ */
+
+type Flik = "profil" | "saljer" | "automation" | "overlamning" | "utskick" | "onskemal";
+
+const FLIKAR: { v: Flik; namn: Localized }[] = [
+  { v: "profil", namn: { sv: "Profil och målgrupp", en: "Profile and target group" } },
+  { v: "saljer", namn: { sv: "Vad ni säljer", en: "What you sell" } },
+  { v: "automation", namn: { sv: "Automation", en: "Automation" } },
+  { v: "overlamning", namn: { sv: "Överlämning", en: "Handover" } },
+  { v: "utskick", namn: { sv: "Utskick", en: "Sending" } },
+  { v: "onskemal", namn: { sv: "Önskemål", en: "Instructions" } }
+];
+
+export function IrisInstallningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+  return (
+    <OsparatSkydd>
+      <Innehall bas={bas} />
+    </OsparatSkydd>
+  );
+}
+
+function Innehall({ bas }: Readonly<{ bas: string }>) {
+  const { text } = useLocale();
+  const { products, isDemo, vy } = useDashboard();
+  const router = useRouter();
+  const vag = usePathname();
+  const params = useSearchParams();
+  const smal = useSmal();
+  const lamna = useLamna();
+  const demo = isDemo || vy === "demo";
+  const harLeads = products.includes("leads");
+  const skrivratt = useSkrivratt("stangt");
+  const skriv = useMemo(
+    () => (demo ? { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) } : skrivratt),
+    [demo, skrivratt.far, skrivratt.skal, text] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const onskad = params?.get("flik") ?? "profil";
+  const flikar = demo ? FLIKAR.filter((f) => f.v === "profil") : FLIKAR;
+  const flik: Flik = flikar.find((f) => f.v === onskad)?.v ?? "profil";
+  const byt = (ny: Flik) => {
+    if (ny === flik) return;
+    lamna(() => {
+      const fraga = new URLSearchParams(params?.toString() ?? "");
+      if (ny === "profil") fraga.delete("flik");
+      else fraga.set("flik", ny);
+      const q = fraga.toString();
+      router.replace(q ? `${vag}?${q}` : (vag ?? ""), { scroll: false });
+    });
+  };
+
+  const [konfig, setKonfig] = useState<Konfig | null>(null);
+  const [fel, setFel] = useState<unknown>(null);
+  const konfigRef = useRef(konfig);
+  konfigRef.current = konfig;
+
+  const hamta = useCallback(async () => {
+    setFel(null);
+    try {
+      setKonfig(await installningsAnrop<Konfig>("/leads/config"));
+    } catch (orsak) {
+      setFel(orsak);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (harLeads) void hamta();
+  }, [hamta, harLeads]);
+
+  // Utan produkten Leads finns inget att ställa in: samma skydd som skalets (SK-071).
+  useEffect(() => {
+    if (!harLeads) router.replace(`${bas}/oversikt`);
+  }, [harLeads, router, bas]);
+
+  const spara = useCallback(async (andring: Konfigandring, optimistiskt?: Partial<Konfig>) => {
+    const fore = konfigRef.current;
+    if (optimistiskt && fore) setKonfig({ ...fore, ...optimistiskt });
+    try {
+      const svar = await installningsAnrop<Partial<Konfig>>("/leads/config", { method: "PUT", body: JSON.stringify(andring) });
+      // PUT svarar med autonomin, målgruppen, överlämningen, automationen, synken och signaturen.
+      // Det andra (produkter, segment, kundval) står som det skickades.
+      const skickat: Partial<Konfig> = {};
+      if (andring.produkter) skickat.produkter = andring.produkter;
+      if (andring.segment) skickat.segment = andring.segment;
+      if (andring.offentlig_sektor != null) skickat.offentlig_sektor = andring.offentlig_sektor;
+      if (andring.webbplats_kravs != null) skickat.webbplats_kravs = andring.webbplats_kravs;
+      if (andring.behov != null) skickat.behov = andring.behov.trim();
+      setKonfig((k) => (k ? { ...k, ...(svar ?? {}), ...skickat } : k));
+    } catch (orsak) {
+      if (optimistiskt && fore) setKonfig(fore);
+      throw orsak;
+    }
+  }, []);
+
+  const lage = useMemo<IrisKonfigLage | null>(() => (konfig ? { konfig, spara, skriv, bas } : null), [konfig, spara, skriv, bas]);
+
+  if (!harLeads) return null;
+
+  const vyval = smal ? (
+    <Selector
+      label={text({ sv: "Avsnitt", en: "Section" })}
+      isLabelHidden
+      variant="secondary"
+      size="md"
+      value={flik}
+      onChange={(v) => v && byt(v as Flik)}
+      options={flikar.map((f) => ({ value: f.v, label: text(f.namn) }))}
+    />
+  ) : (
+    <Vyval value={flik} onChange={byt} label={text({ sv: "Avsnitt", en: "Section" })} val={flikar.map((f) => ({ v: f.v, namn: text(f.namn) }))} />
+  );
+
+  return (
+    <Sida
+      objekt="installningar"
+      rubrik={text({ sv: "Iris inställningar", en: "Iris settings" })}
+      atgarder={<Button variant="secondary" label={text({ sv: "Körningar", en: "Runs" })} icon={<Icon icon={Radar} size="sm" />} href={`${bas}/iris/korningar`} />}
+      vyrad={vyval}
+      utfyllnad="sida"
+    >
+      {fel && !konfig ? (
+        // IN-106: utan hämtade inställningar visas inget formulär, så att tomma fält aldrig skriver över kundens.
+        <div className="pt-2">
+          <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
+        </div>
+      ) : !lage ? (
+        <Laddar />
+      ) : (
+        <IrisKonfigKontext.Provider value={lage}>
+          {demo ? (
+            <div className="pt-2">
+              <Banner
+                status="info"
+                container="card"
+                title={text({ sv: "Demon visar profilen och målgruppen", en: "The demo shows the profile and the target group" })}
+                description={text({ sv: "Överlämning och automation redigeras inte i demon.", en: "Handover and automation are not edited in the demo." })}
+              />
+            </div>
+          ) : null}
+          {flik === "profil" ? <ProfilSektion /> : null}
+          {flik === "saljer" ? <SaljerSektion /> : null}
+          {flik === "automation" ? <AutomationSektion /> : null}
+          {flik === "overlamning" ? <OverlamningSektion /> : null}
+          {flik === "utskick" ? <UtskickSektion /> : null}
+          {flik === "onskemal" ? <OnskemalSektion /> : null}
+        </IrisKonfigKontext.Provider>
+      )}
+    </Sida>
+  );
+}
+
+/** Laddning i sidans form: två kort i bredd med fältens skelett. */
+function Laddar() {
+  const { text } = useLocale();
+  return (
+    <div role="status" aria-busy="true" aria-label={text({ sv: "Hämtar inställningarna", en: "Loading the settings" })} className="grid grid-cols-1 gap-4 pt-2 lg:grid-cols-2">
+      {[0, 1].map((k) => (
+        <Panelkort key={k} titel={k === 0 ? text({ sv: "Hämtar", en: "Loading" }) : ""}>
+          <div className="flex flex-col gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} width="100%" height={36} radius={2} index={i + k} />
+            ))}
+          </div>
+        </Panelkort>
+      ))}
+    </div>
+  );
+}

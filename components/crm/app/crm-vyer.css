@@ -347,3 +347,11 @@
     padding-block: 6px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Iris inställningar (steg 4.5): val som gäller direkt står under varandra med
+ * en hårlinje emellan (installningar/iris/delar.tsx: Vaxelrad).
+ * ------------------------------------------------------------------------- */
+.crm-vaxelrad + .crm-vaxelrad {
+  border-top: 1px solid oklch(var(--ink) / 0.07);
+}
