@@ -4,6 +4,19 @@ Arbetskatalog: `C:\Users\Anton L\snipe-leads\.claude\worktrees\snajp-crm-dd0d83`
 `claude/snajp-crm-dd0d83`). Next.js 16 med Astryx som komponentbibliotek. Backend är FastAPI under
 `snajp-support/` och rörs inte av dig.
 
+## Antons mål för resten av fas 4 (2026-11-28, ordagrant)
+
+> Fortsätt att bygga ut resten av Fas 4, var noga med att inte avvika från den nuvarande designen och
+> använda samma tillvägagångssätt för nya sidor och komponenter- Twenty- struktur, med Snajps färger
+> och komponenter från Astryx
+
+Det betyder: en ny vy ska se ut som om den byggts samtidigt som `BolagVy`, `LeadsVy` och
+`IrisOversiktVy`. Samma sidhuvud, samma vyrad, samma tabell, samma panel, samma kort, samma avstånd och
+samma typsnitt. Twenty är förebilden för strukturen (lista, panel från höger, vyer), Snajps tokens för
+färgerna och Astryx för komponenterna. Hittar du på en ny form för något som redan har en, är det fel.
+Jämför dina bilder sida vid sida med `docs/crm/bilder/genomgang1/` och `docs/crm/bilder/fas4/42-*`
+innan du committar.
+
 ## Uppdraget
 
 Antons beställning: hela den befintliga appen (arbetsytan under `/dashboard`, inställningarna, adminytan)
@@ -84,7 +97,8 @@ hör till ditt steg ska vara byggd, eller redovisad som inte byggd med skälet.
   ska inte få falla på 403. **Kundbesök** (`impersonation`): gå aldrig förbi proxyn.
 - **Leadsreglerna** i CLAUDE.md ("Leads: källor, filter och kontakter") beskriver vad backenden gör.
   Gränssnittet visar det backenden svarar och lägger inte till egna regler.
-- Text säger **supportagent**, aldrig supportbot. Namn på agenterna: Iris (leads), Jev.
+- Text säger **supportagent**, aldrig supportbot. Iris får heta Iris. Jev nämns aldrig: steget heter
+  Förbedömning.
 - Inga riktiga bolag, personer eller adresser i exempeldata: domänen `.test`, telefonserien
   070-174 06 xx, namn som "Exempelbolaget AB", "Kim Exempel".
 
@@ -117,7 +131,9 @@ uppenbara (text som kapas, överlapp, vågrät rullning på telefon, tomma ytor,
 
 1. Kontrollera ledigt minne i PowerShell: `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory/1024`
    ska vara över 4000 (MB). Under det: ta inga bilder, skriv det i rapporten.
-2. Kontrollera att port 3111 är ledig (`Get-NetTCPConnection -LocalPort 3111 -State Listen`). Starta EN
+2. Kontrollera att gsap och lenis är riktiga mappar, inte länkar (`ls -la node_modules | grep -iE " gsap| lenis"`).
+   Är de länkar svarar varje sida 500: skriv det i rapporten och ta inga bilder (orkestratören lagar det).
+   Kontrollera att port 3111 är ledig (`Get-NetTCPConnection -LocalPort 3111 -State Listen`). Starta EN
    server i bakgrunden: `NODE_OPTIONS=--max-old-space-size=3072 npx next dev -p 3111` (Bash,
    `run_in_background`). Vänta med
    `curl -s -o /dev/null -w "%{http_code}" --retry 40 --retry-delay 3 --retry-connrefused --max-time 240 http://localhost:3111/forhandsvisning/crm/<vy>`.
@@ -128,6 +144,8 @@ uppenbara (text som kapas, överlapp, vågrät rullning på telefon, tomma ytor,
    mörkt, 390x844 ljust. Varje vy, varje panel, varje dialog, tomläge och fel där det finns.
    Spara som `docs/crm/bilder/fas4/<steg>-<vad>-<1440|1440-morkt|390>.png`. En Astryx-dialog är
    `dialog[open]`, inte `[role=dialog]`.
+   Före första bilden: `await document.fonts.ready` och kontrollera att `document.fonts` har Geist och
+   Fraunces med status `loaded`. Saknas något: ta inga bilder, skriv det i rapporten.
 4. Läs dina bilder med Read och rätta det du ser. Ta om bilderna efter rättningen.
 5. STÄNG servern: stoppa bakgrundsjobbet, och döda det som lyssnar på port 3111 i PowerShell
    (`Get-NetTCPConnection -LocalPort 3111 -State Listen | % { Stop-Process -Id $_.OwningProcess -Force }`).
@@ -194,7 +212,7 @@ Orden står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md` (§ Navigeri
 - **Återanvänd det som finns under `components/crm/app/iris/`:** `Utkastredigerare`, `UtkastPanel`,
   `Mejlvisning`, `Mejlsvans`, `StrukturVal`, `Bekraftelse`, `LeadPanel`, och logiken i `lib/crm/iris/`
   (`anrop`, `lead`, `utkast`, `korning`, `mejl`, `webb`).
-- **Disken C: är nästan full (omkring 0,6 GB).** Skriv ingenting utöver koden och bilderna du behöver:
+- **Disken C: har omkring 14 GB ledigt (2026-11-28).** Skriv ändå ingenting utöver koden och bilderna du behöver:
   inga loggdumpar, inga kopior av filer, inga hjälpfiler i repot. Högst omkring 25 bilder per steg.
   Faller ett kommando på "No space left on device": stanna, stäng servern och skriv det i rapporten.
 - Invarianterna är i dag 778 gröna och 91 överhoppade (2026-11-28).
