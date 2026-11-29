@@ -29,6 +29,17 @@ export function crmForKunder(miljo: Miljo = process.env): boolean {
   return miljo[CRM_FOR_KUNDER] === "1";
 }
 
+/**
+ * Miljövariabeln som låter onboardingen starta en ny kund i Snajp CRM (Antons beslut
+ * 2026-11-29, migration 170). Gäller bara tillsammans med `CRM_FOR_KUNDER`.
+ */
+export const CRM_NYA_KUNDER = "CRM_NYA_KUNDER";
+
+/** Startar en ny kund i det nya gränssnittet efter onboardingen. Båda flaggorna, exakt `1`. */
+export function nyaKunderTillCrm(miljo: Miljo = process.env): boolean {
+  return crmForKunder(miljo) && miljo[CRM_NYA_KUNDER] === "1";
+}
+
 /** Vilket gränssnitt arbetsytan använder. */
 export type Yta = "crm" | "klassisk";
 
@@ -122,8 +133,11 @@ function leadsMal(sok: URLSearchParams): string {
       return med("/crm/iris/leads", sok);
     case "utkast":
       return med("/crm/iris/utkast", sok);
-    case "korningar":
-      return med("/crm/iris/korningar", sok);
+    case "korningar": {
+      // `&id=<körning>` (dagens länkar till en enskild körning) öppnar körningens egen sida.
+      const id = sok.get("id");
+      return id ? med(`/crm/iris/korningar/${encodeURIComponent(id)}`, sok, {}, [...LEADS_STYRNING, "id"]) : med("/crm/iris/korningar", sok);
+    }
     case "konversationer":
       // `&trad=` följer med och öppnar tråden.
       return med("/crm/iris/konversationer", sok);

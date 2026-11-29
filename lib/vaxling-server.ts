@@ -2,7 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { INSTALLNINGSSEKTIONER } from "@/lib/crm/installningar";
-import { anvanderCrm, crmForKunder, omdirigering, startsidaFor, ytaUr, type Vem } from "@/lib/vaxling";
+import { anvanderCrm, crmForKunder, nyaKunderTillCrm, omdirigering, STARTSIDA_CRM, startsidaFor, ytaUr, type Vem } from "@/lib/vaxling";
 import { getWorkspaceContext, getWorkspaceForUser } from "@/lib/workspace";
 
 /**
@@ -37,6 +37,26 @@ export async function narCrmForInloggad(plattformsadmin: boolean): Promise<boole
   if (plattformsadmin) return true;
   if (!crmForKunder()) return false;
   return anvanderCrm(await inloggad());
+}
+
+/**
+ * Onboardingen är klar: med `CRM_NYA_KUNDER` på sätts läget `crm` på kundens egen
+ * arbetsyta om läget aldrig satts (migration 170, `ny_kund_till_crm`), och kunden
+ * landar direkt i CRM:et. Annars, och om anropet faller, dagens startsida. Svaret
+ * räknas ur funktionens svar och inte ur `getWorkspaceContext`, som är cachad för
+ * requesten och fortfarande bär läget från före skrivningen.
+ */
+export async function startsidaEfterOnboarding(userId: string): Promise<string> {
+  if (nyaKunderTillCrm()) {
+    try {
+      const { sqlAsUser } = await import("@/lib/db");
+      const rader = await sqlAsUser<{ yta: string | null }>(userId, "select public.ny_kund_till_crm() as yta");
+      if (rader[0]?.yta === "crm") return STARTSIDA_CRM;
+    } catch (fel) {
+      console.error("[vaxling] ny_kund_till_crm föll; kunden landar på dagens startsida", fel);
+    }
+  }
+  return startsidaForInloggad();
 }
 
 /** Startsidan för den inloggade: `/dashboard`, eller CRM:ets översikt för en växlad kund. */

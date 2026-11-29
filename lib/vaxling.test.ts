@@ -12,6 +12,7 @@ import {
   anvanderCrm,
   crmAdress,
   crmForKunder,
+  nyaKunderTillCrm,
   gammalInstallningsvag,
   narCrm,
   omdirigering,
@@ -147,6 +148,7 @@ test("hela tabellen: varje källa ger sitt mål, och målet finns", () => {
 
 test("frågeparametrarna följer med, och Leads-styrningen översätts", () => {
   assert.equal(crmAdress("/dashboard/leads", "vy=korningar&a=1&b=2", val()), "/crm/iris/korningar?a=1&b=2");
+  assert.equal(crmAdress("/dashboard/leads", "vy=korningar&id=job-1", val()), "/crm/iris/korningar/job-1");
   assert.equal(crmAdress("/dashboard/leads", "vy=konversationer&trad=t%201", val()), "/crm/iris/konversationer?trad=t+1");
   assert.equal(crmAdress("/settings/leads", "x=1", val()), "/crm/installningar/iris?x=1");
   assert.equal(crmAdress("/dashboard/", "", val()), STARTSIDA_CRM);
@@ -261,4 +263,12 @@ test("obyggda inställningar har en väg till dagens sida", () => {
   assert.equal(gammalInstallningsvag("plattformen/tvasteg"), "/admin/installningar/tvafaktor");
   assert.equal(gammalInstallningsvag("dataskydd"), null);
   assert.equal(gammalInstallningsvag("kanaler"), null);
+});
+
+test("en ny kund startar i det nya bara med båda flaggorna (CRM_NYA_KUNDER, migration 170)", () => {
+  assert.equal(nyaKunderTillCrm({}), false);
+  assert.equal(nyaKunderTillCrm({ CRM_NYA_KUNDER: "1" }), false);
+  assert.equal(nyaKunderTillCrm({ CRM_FOR_KUNDER: "1" }), false);
+  assert.equal(nyaKunderTillCrm({ CRM_FOR_KUNDER: "1", CRM_NYA_KUNDER: "true" }), false);
+  assert.equal(nyaKunderTillCrm({ CRM_FOR_KUNDER: "1", CRM_NYA_KUNDER: "1" }), true);
 });
