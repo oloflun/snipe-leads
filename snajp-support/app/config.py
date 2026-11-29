@@ -476,6 +476,15 @@ class Settings(BaseSettings):
     # (lib/admin/halsa.ts). 0 = grinden avstängd (test/dev utan databas har
     # inget att skydda). Sätts per miljö via LEADS_DAILY_TOKEN_BUDGET.
     leads_daily_token_budget: int = 2_000_000
+    # Dagstaket för Iris-leads (app/leads/dagstak.py, Antons beslut
+    # 2026-11-29: "Cappa leads för kunder (ej Admin) till 50 per dag"): högst
+    # så många beställda Iris-leads per kund och svensk kalenderdag, kundens
+    # egna körningar och autopilotens tillsammans. Testkörningar räknas inte.
+    # 0 = inget tak. Via LEADS_DAGSTAK.
+    leads_dagstak: int = 50
+    # Arbetsytor som aldrig stoppas av dagstaket (plattformens egna): komma-
+    # separerade tenant-id eller slugs. Tom som standard. Via LEADS_DAGSTAK_UNDANTAG.
+    leads_dagstak_undantag: str = ""
     # Supportens dygnstak (app/budget.py, Livrustning-piloten): max summa
     # tokens_in+tokens_out per tenant och rullande 24 timmar för agent_type
     # 'support'. 0 = avstängd (default — taket sätts per miljö via

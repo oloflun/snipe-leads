@@ -4175,9 +4175,9 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
     job_id = await request.app.state.jobs.create(
         tenant_id=tenant["tenant_id"], status="queued"
     )
-    await request.app.state.storage.set_leads_job_status(
-        tenant["tenant_id"], job_id=job_id, status="queued", scope="batch", is_test=payload.is_test
-    )
+    from ..leads import dagstak  # köad liggarrad + dagstaket (Anton 2026-11-29), 422 dagstak_natt
+    await dagstak.boka(request.app.state, tenant["tenant_id"], job_id=job_id, scope=payload.scope,
+                       limit=payload.limit, is_test=payload.is_test, company_names=payload.company_names)
     post = {
         "kind": "batch",
         "job_id": job_id,

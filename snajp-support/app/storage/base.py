@@ -1074,6 +1074,31 @@ class Storage(Protocol):
         halvårsbuggar föds."""
         ...
 
+    async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
+        """Dagstakets förbrukning (app/leads/dagstak.py, migration 171): summan
+        av `bestallt` i kundens körningar med scope 'batch', inte test, inte
+        'failed', skapade från och med `sedan`. Rader utan `bestallt` räknas
+        inte."""
+        ...
+
+    async def boka_iris_korning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        bestallt: int,
+        is_test: bool,
+        tak: int | None,
+        sedan: datetime,
+    ) -> dict[str, Any]:
+        """Skriver körningens köade liggarrad (scope 'batch', status 'queued',
+        `bestallt`) om beställningen ryms under `tak`, i ETT steg under ett lås
+        per kund, så att två starter i följd inte båda ryms. `tak=None` eller
+        `is_test` bokar alltid. Returnerar {"bokad": bool, "forbrukat": int},
+        där förbrukat är summan före den här bokningen (summa_iris_bestallt).
+        En avvisad bokning skriver ingenting."""
+        ...
+
     async def get_leads_job_status(self, tenant_id: str, job_id: str) -> str | None:
         """Läser liggarens status för ETT jobb: 'queued' | 'processing' |
         'completed' | 'failed' — eller None om raden saknas (jobb från före

@@ -16,7 +16,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Sequence
 
@@ -3293,6 +3293,52 @@ class PostgresStorage:
                 error,
                 is_test,
             )
+
+    #: Dagstakets förbrukning (app/leads/dagstak.py, migration 171).
+    _IRIS_BESTALLT_SQL = """
+        select coalesce(sum(bestallt), 0)
+          from leads_job_ledger
+         where tenant_id = $1 and scope = 'batch' and not is_test
+           and status <> 'failed' and bestallt is not null and created_at >= $2
+    """
+
+    async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
+        async with self._scoped(tenant_id) as conn:
+            return int(await conn.fetchval(self._IRIS_BESTALLT_SQL, tenant_id, sedan) or 0)
+
+    async def boka_iris_korning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        bestallt: int,
+        is_test: bool,
+        tak: int | None,
+        sedan: datetime,
+    ) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            # Låset gäller transaktionen ut: nästa start för samma kund räknar
+            # först när den här raden är skriven (eller avvisningen klar).
+            await conn.execute(
+                "select pg_advisory_xact_lock(hashtext($1))", f"leads_dagstak:{tenant_id}"
+            )
+            forbrukat = int(await conn.fetchval(self._IRIS_BESTALLT_SQL, tenant_id, sedan) or 0)
+            if tak is not None and not is_test and forbrukat + bestallt > tak:
+                return {"bokad": False, "forbrukat": forbrukat}
+            await conn.execute(
+                """
+                insert into leads_job_ledger (job_id, tenant_id, scope, status, is_test, bestallt)
+                values ($1, $2, 'batch', 'queued', $3, $4)
+                on conflict (job_id) do update set
+                  status = 'queued', is_test = excluded.is_test, bestallt = excluded.bestallt,
+                  updated_at = now()
+                """,
+                job_id,
+                tenant_id,
+                bool(is_test),
+                int(bestallt),
+            )
+            return {"bokad": True, "forbrukat": forbrukat}
 
     async def get_leads_job_status(self, tenant_id: str, job_id: str) -> str | None:
         async with self._scoped(tenant_id) as conn:

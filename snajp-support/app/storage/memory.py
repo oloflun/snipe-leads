@@ -2370,6 +2370,59 @@ class MemoryStorage:
         if is_test is not None:
             rad["is_test"] = is_test
 
+    def _iris_bestallt(self, tenant_id: str, sedan: datetime) -> int:
+        summa = 0
+        for r in self.leads_job_ledger.values():
+            if (
+                r["tenant_id"] != tenant_id
+                or r["scope"] != "batch"
+                or r.get("is_test")
+                or r["status"] == "failed"
+                or r.get("bestallt") is None
+            ):
+                continue
+            skapad = r["created_at"]
+            if isinstance(skapad, str):
+                skapad = datetime.fromisoformat(skapad)
+            if skapad >= sedan:
+                summa += int(r["bestallt"])
+        return summa
+
+    async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
+        return self._iris_bestallt(tenant_id, sedan)
+
+    async def boka_iris_korning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        bestallt: int,
+        is_test: bool,
+        tak: int | None,
+        sedan: datetime,
+    ) -> dict[str, Any]:
+        # Ingen await mellan räkningen och skrivningen: i en händelseloop är
+        # det samma lås som Postgres advisory lock ger.
+        forbrukat = self._iris_bestallt(tenant_id, sedan)
+        if tak is not None and not is_test and forbrukat + bestallt > tak:
+            return {"bokad": False, "forbrukat": forbrukat}
+        rad = self.leads_job_ledger.setdefault(
+            job_id,
+            {
+                "job_id": job_id,
+                "tenant_id": tenant_id,
+                "prospect_id": None,
+                "scope": "batch",
+                "created_at": _now(),
+                "completed_at": None,
+                "korning": None,
+                "error": None,
+                "is_test": False,
+            },
+        )
+        rad.update(status="queued", updated_at=_now(), is_test=bool(is_test), bestallt=int(bestallt))
+        return {"bokad": True, "forbrukat": forbrukat}
+
     async def get_leads_job_status(self, tenant_id: str, job_id: str) -> str | None:
         rad = self.leads_job_ledger.get(job_id)
         if not rad or rad["tenant_id"] != tenant_id:
