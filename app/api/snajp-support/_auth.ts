@@ -10,7 +10,7 @@ export const IDENTITET_HUVUD = "X-Snajp-Identitet";
  * Backendvägar som skickar, schemalägger eller köar ett riktigt mejl (SEC-10).
  * Under kundbesök stoppas de här: backenden läser inte `is_test` på dem, så ett
  * klick eller ett anrop förbi gränssnittet hade skickat i kundens namn.
- * tests/invariants/test_inv_sec_utskick_kundbesok.py kräver att varje
+ * tests/invariants/test_inv_sec_015.py (INV-SEC-015) kräver att varje
  * backendrutt som når en sändning matchar.
  */
 export const UTSKICK_VAGAR =
