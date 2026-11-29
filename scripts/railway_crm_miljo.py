@@ -17,6 +17,10 @@ Körbart om och om igen. Utan `--apply` visas bara vad som skulle göras.
     python scripts/railway_crm_miljo.py            # planen
     python scripts/railway_crm_miljo.py --apply    # skapa, koppla, bygg
 
+En egen miljö för en egen gren, med samma tomma form (2026-11-29):
+
+    python scripts/railway_crm_miljo.py --miljo crm-sebbe --tjanst crm-sebbe-web --gren crm-sebbe --apply
+
 Läckagespärr: `AUTH_SECRET` slumpas här och skrivs aldrig ut.
 """
 from __future__ import annotations
@@ -48,13 +52,30 @@ TJANST = "crm-web"
 GREN = "crm"
 #: Regionen läses ur api i den här miljön, så att bygget hamnar i EU som resten.
 REGIONKALLA = "development"
+#: Miljöer och grenar som aldrig får väljas med --miljo eller --gren.
+SKYDDADE = frozenset({"main", "development", "production", "railway-main", "railway-development"})
 
 
 def main() -> int:
+    global MILJO, TJANST, GREN
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="skapa och bygg (annars visas bara planen)")
+    # En egen miljö per gren (Sebbes beställning 2026-11-29): den som bygger parallellt ser sitt
+    # arbete utan att pusha till `crm`, som bygger om Antons miljö. Samma tomma form: en tjänst,
+    # ingen databas, inga nycklar.
+    ap.add_argument("--miljo", default=MILJO, help=f"miljöns namn (standard: {MILJO})")
+    ap.add_argument("--tjanst", default=TJANST, help=f"tjänstens namn, unikt i projektet (standard: {TJANST})")
+    ap.add_argument("--gren", default=GREN, help=f"grenen som byggs (standard: {GREN})")
     args = ap.parse_args()
     gor = args.apply
+    MILJO, TJANST, GREN = args.miljo, args.tjanst, args.gren
+    # De riktiga miljöerna och grenarna rörs aldrig härifrån: de bär kunddata eller en spegel av den.
+    if MILJO in SKYDDADE or GREN in SKYDDADE:
+        print(f"STOPP: {MILJO} / {GREN} är en skyddad miljö eller gren. Skriptet bygger bara tomma CRM-miljöer.")
+        return 1
+    if (MILJO == "crm") != (TJANST == "crm-web"):
+        print("STOPP: miljön crm och tjänsten crm-web hör ihop. En egen miljö får ett eget tjänstnamn.")
+        return 1
 
     projekt = state()
     miljoer = envs_by_name(projekt)
