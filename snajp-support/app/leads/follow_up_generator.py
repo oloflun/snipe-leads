@@ -32,7 +32,11 @@ kodvägarna), så v1 följer LEVERS kanoniska ordning och avslutar med breakup.
 
 En genererad uppföljning ligger som osänt utkast/köpost i tråden, och
 `has_pending_item` gör då tråden icke-förfallen — generatorn kan inte spamma
-samma tråd hur ofta den än körs. Ett inkommet svar sätter `last_inbound_at`
+samma tråd hur ofta den än körs. En uppföljning som INTE köas (en grind
+stoppade den, eller kedjan föll) lämnar ingen sådan post, så tråden minns
+stoppet i stället (migration 160): nästa försök väntar STOPP_PAUS, och efter
+MAX_STOPP stopp på samma steg ger svepet upp (serverloggen säger det). Utan det skrevs samma uppföljning om var tionde minut (2026-11-29).
+Ett inkommet svar sätter `last_inbound_at`
 (app/leads/svar.py) och tar tråden ur svepet permanent: svarade trådar ägs
 av svarshanteringen, inte av sekvensen.
 
@@ -95,6 +99,14 @@ FOLLOW_UP_DELAYS: dict[int, timedelta] = {
 
 #: Max antal utgående per tråd: initialt + tre spak-uppföljningar + breakup.
 MAX_OUTBOUND = len(LEVERS) + 1
+
+#: En uppföljning som inte blev köad (stoppad av en grind, eller fel i
+#: kedjan) prövas igen först efter STOPP_PAUS, och efter MAX_STOPP stopp på
+#: samma steg inte alls: då är det en människas sak (Skapa om utkast).
+#: Förut prövades den om i varje svep, var tionde minut, och drog omkring
+#: 50 M inputtokens per dygn i main (Anton 2026-11-29, migration 160).
+STOPP_PAUS = timedelta(hours=24)
+MAX_STOPP = 3
 
 #: Vinkeln per sekvensnummer. Texten går in i stegets task — modellen får
 #: veta VAD uppföljningen ska trycka på, koden bestämmer VILKEN.
@@ -210,9 +222,28 @@ def trad_som_ar_forfallna(
         if senast.tzinfo is None:
             senast = senast.replace(tzinfo=now.tzinfo)
         vanta = timedelta(days=dagar) if sent == 1 else FOLLOW_UP_DELAYS[sent]
-        if now - senast >= vanta:
-            forfallna.append((thread, sent))
+        if now - senast < vanta:
+            continue
+        if _vilar_efter_stopp(thread, sent, now=now):
+            continue  # stegets uppföljning stoppades nyss, eller för många gånger
+        forfallna.append((thread, sent))
     return forfallna
+
+
+def _vilar_efter_stopp(thread: dict[str, Any], sekvens: int, *, now: datetime) -> bool:
+    """Sant när steget `sekvens` stoppats MAX_STOPP gånger, eller senast för
+    mindre än STOPP_PAUS sedan (migration 160). Ett stopp i ett tidigare steg
+    räknas inte."""
+    if thread.get("uppfoljning_stopp_sekvens") != sekvens:
+        return False
+    if int(thread.get("uppfoljning_stopp_antal") or 0) >= MAX_STOPP:
+        return True
+    stoppad = _tidpunkt(thread.get("uppfoljning_stoppad_at"))
+    if stoppad is None:
+        return False
+    if stoppad.tzinfo is None:
+        stoppad = stoppad.replace(tzinfo=now.tzinfo)
+    return now - stoppad < STOPP_PAUS
 
 
 async def generate_due_follow_ups(
@@ -252,21 +283,50 @@ async def generate_due_follow_ups(
     resultat: list[dict[str, Any]] = []
     for thread, sekvens in forfallna:
         try:
-            resultat.append(
-                await _en_uppfoljning(
-                    storage,
-                    tenant_id,
-                    thread=thread,
-                    sekvens=sekvens,
-                    tenant_name=tenant_name,
-                    context_pack=context_pack,
-                    lager=lager,
-                )
+            rad = await _en_uppfoljning(
+                storage,
+                tenant_id,
+                thread=thread,
+                sekvens=sekvens,
+                tenant_name=tenant_name,
+                context_pack=context_pack,
+                lager=lager,
             )
         except Exception as error:  # noqa: BLE001 — en tråd fäller inte svepet
             logger.exception("Uppföljning för tråd %s misslyckades.", thread.get("id"))
-            resultat.append({"thread_id": thread.get("id"), "queued": False, "fel": str(error)})
+            rad = {"thread_id": thread.get("id"), "sekvens": sekvens, "queued": False, "fel": str(error)}
+        await _bokfor_utfall(storage, tenant_id, thread, sekvens, rad, now=now)
+        resultat.append(rad)
     return resultat
+
+
+async def _bokfor_utfall(
+    storage, tenant_id: str, thread: dict[str, Any], sekvens: int, rad: dict[str, Any], *, now: datetime
+) -> None:
+    """Svepets minne per tråd (migration 160). En köad uppföljning nollställer
+    stoppen; allt annat räknas som ett stopp, så att nästa försök väntar
+    STOPP_PAUS. Det sista tillåtna stoppet skrivs i serverloggen.
+    Kastar aldrig: står kolumnerna inte där än är svepet som förut."""
+    thread_id = str(thread.get("id") or "")
+    if not thread_id or rad.get("hoppad"):
+        return
+    try:
+        if rad.get("queued"):
+            if thread.get("uppfoljning_stopp_antal"):
+                await storage.nollstall_uppfoljningsstopp(tenant_id, thread_id)
+            return
+        antal = await storage.markera_uppfoljningsstopp(tenant_id, thread_id, sekvens, nar=now)
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte bokföra uppföljningens utfall för tråd %s.", thread_id)
+        return
+    rad["stopp_antal"] = antal
+    if antal >= MAX_STOPP:
+        # ponytail: bara serverloggen; att visa uppgivandet i konversationen
+        # kräver en egen tvåspråkig händelsetext i lib/leads/konversationer.ts.
+        logger.warning(
+            "Uppföljning %s i tråd %s stoppades %s gånger; svepet skriver den inte igen.",
+            sekvens, thread_id, antal,
+        )
 
 
 async def uppfoljningstrad(storage, tenant_id: str, prospect_id: str) -> dict[str, Any] | None:
@@ -310,7 +370,7 @@ async def skriv_om_uppfoljning(
     if not 1 <= sekvens < MAX_OUTBOUND:
         return {"thread_id": str(thread["id"]), "sekvens": sekvens, "queued": False, "hoppad": "sekvensen_klar"}
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
-    return await _en_uppfoljning(
+    rad = await _en_uppfoljning(
         storage,
         tenant_id,
         thread=thread,
@@ -320,6 +380,13 @@ async def skriv_om_uppfoljning(
         lager=lager,
         ersatt=True,
     )
+    if rad.get("queued") and thread.get("uppfoljning_stopp_antal"):
+        # En människa fick fram uppföljningen: svepets stopp gäller inte längre.
+        try:
+            await storage.nollstall_uppfoljningsstopp(tenant_id, str(thread["id"]))
+        except Exception:  # noqa: BLE001
+            logger.exception("Kunde inte nollställa uppföljningens stopp för tråd %s.", thread.get("id"))
+    return rad
 
 
 #: Stilfynd som inte prövas i en uppföljning: villkoren dikterar

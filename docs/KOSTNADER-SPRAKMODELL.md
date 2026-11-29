@@ -92,3 +92,23 @@ för main". Läget per punkt står sist i varje punkt.
 
 Båda budgetarna skriver sina förvarningar (80 %) och stopp (100 %) till
 `platform_events`.
+
+## 6. Läckan 2026-11-22 till 29: uppföljningssvepet
+
+Kreditkontot drog 1 469 kr brutto på nio dagar. 338 kr var modellprovet
+2026-11-20 och omkring 17 kr leadskörningarnas bildbedömning. Resten, omkring
+1 100 kr, var Lite-anrop dygnet runt som växte från 10 M till 52 M inputtokens
+per dygn. Orsaken var uppföljningssvepet i main: en uppföljning som en grind
+stoppade köades inte, och svepet skrev om den var tionde minut. Rättat med
+migration 160 och `STOPP_PAUS`/`MAX_STOPP` i `follow_up_generator.py`
+(`BESLUT.md` 2026-11-29). Läckan i siffror: omkring 200 kr per dygn, så krediten
+hade tagit slut runt 2026-12-07 och kortet börjat dras.
+
+**Hur en sådan läcka syns:** Cloud Billing → Reports, en dag i taget, grupperat på
+SKU. Leadskörningar syns som `Gemini 3.8 Flash Regional Image Input`. Lite-tokens
+utan bildrader under ett dygn utan körningar betyder att något i bakgrunden
+anropar modellen. Tidsmönstret per minut finns i Metrics Explorer:
+`sum(increase(aiplatform_googleapis_com:publisher_online_serving_token_count{type="input"}[1m]))`.
+
+Budgeten på 3 000 kr/mån fångade inte läckan, eftersom den bara mejlar vid 50 %
+(1 500 kr) och läckan låg under det fram till nu.
