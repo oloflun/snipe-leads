@@ -5,10 +5,13 @@ import { Avstangning } from "@/components/admin/Avstangning";
 import { KonverteraTestkund } from "@/components/admin/KonverteraTestkund";
 import { Kundprofil } from "@/components/admin/Kundprofil";
 import { Tillaggsvaljare } from "@/components/admin/Tillaggsvaljare";
+import { Ytavaljare } from "@/components/admin/Ytavaljare";
 import { KundHuvud } from "@/components/admin/KundHuvud";
 import { chip, chipAktiv, chipInaktiv, chiplista } from "@/components/ui";
 import { hamtaKundprofil } from "@/lib/actions/agentinstruktioner";
 import { hamtaTillagg } from "@/lib/actions/tillagg";
+import { hamtaYta } from "@/lib/actions/yta";
+import { crmForKunder } from "@/lib/vaxling";
 import { listTenants, unwrap } from "@/lib/data/admin";
 
 export const dynamic = "force-dynamic";
@@ -44,10 +47,14 @@ export default async function Page({
   // Kundlistan hämtas alltid, inte bara för testkund-flytten: avstängningen
   // längst ned behöver radens aktiv-läge, trialdatum och avtalsstatus, och
   // de bor i list_tenants_with_stats — profil-endpointen bär dem inte.
-  const [{ profil, error }, tillagg, tenantsSvar] = await Promise.all([
+  // Växlingen (steg 6.1, X-13): läget läses bara när CRM_FOR_KUNDER=1, och
+  // växeln visas bara då. Med flaggan av är sidan som förut.
+  const vaxling = crmForKunder();
+  const [{ profil, error }, tillagg, tenantsSvar, yta] = await Promise.all([
     hamtaKundprofil(id, agentType),
     hamtaTillagg(id),
-    listTenants()
+    listTenants(),
+    vaxling ? hamtaYta(id) : Promise.resolve(null)
   ]);
   const rad = unwrap(tenantsSvar).data?.find((t) => t.id === id);
 
@@ -124,6 +131,12 @@ export default async function Page({
           migrationSaknas={tillagg.migrationSaknas}
         />
       </div>
+
+      {yta ? (
+        <div className="mt-14">
+          <Ytavaljare tenantId={profil.tenant.id} initial={yta.yta ?? "klassisk"} lasfel={yta.error} />
+        </div>
+      ) : null}
 
       {profil.tenant.slug?.startsWith("testkund-") ? (
         <KonverteraTestkund

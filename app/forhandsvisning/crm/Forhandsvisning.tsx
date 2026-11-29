@@ -19,6 +19,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
+import { stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKorningar } from "./svar/korningar";
@@ -1501,7 +1502,12 @@ function fangaAnrop() {
     const iris = iForhandsvisning ? svaraIris(url, init) : null;
     if (iris) return iris;
     const galler = iForhandsvisning && url.pathname.startsWith("/api/snajp-support/crm");
-    return galler ? svara(url, init) : riktig(in_, init);
+    if (galler) return svara(url, init);
+    // Inget anrop lämnar förhandsvisningen (steg 6.1, UI-29): appens API och server
+    // actions som inget svar ovan fångat får 404 med en tydlig kod (lib/crm/forhandsvisning.ts).
+    const rubriker = init?.headers ?? (in_ instanceof Request ? in_.headers : undefined);
+    if (stoppasIForhandsvisning(window.location, url, { headers: rubriker })) return Promise.resolve(stoppatSvar(url));
+    return riktig(in_, init);
   };
 }
 

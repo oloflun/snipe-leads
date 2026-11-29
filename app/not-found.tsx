@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui";
 import { getCurrentTenant } from "@/lib/tenants/server";
+import { startsidaForInloggad } from "@/lib/vaxling-server";
 
 export default async function NotFound() {
   const tenant = await getCurrentTenant();
@@ -40,6 +41,11 @@ export default async function NotFound() {
   // Snajp-grenen låg i en EmptyState, vars ikon är en grön BOCK: en
   // bekräftelsesymbol på ett felmeddelande. Sett i skärmdump bredvid
   // app/error.tsx såg de två sidorna ut att komma från olika produkter.
+  //
+  // Länken leder till den inloggades startsida (steg 6.1, lib/vaxling.ts):
+  // /dashboard, eller CRM:ets översikt för en växlad arbetsyta. Med
+  // CRM_FOR_KUNDER av är den /dashboard utan någon fråga mot databasen.
+  const start = await startsidaForInloggad();
   return (
     <main className="grid min-h-screen place-items-center bg-paper p-6">
       <div className="max-w-lg text-center">
@@ -50,7 +56,7 @@ export default async function NotFound() {
           Adressen kan ha ändrats eller skrivits fel. Länkarna i menyn leder alltid rätt.
         </p>
         <div className="mt-8 flex justify-center">
-          <ButtonLink href="/dashboard">Till dashboard</ButtonLink>
+          <ButtonLink href={start}>Till dashboard</ButtonLink>
         </div>
       </div>
     </main>

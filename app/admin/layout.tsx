@@ -4,6 +4,7 @@ import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/
 import { AdminShell } from "@/components/admin/AdminShell";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { resolveDashboardState } from "@/lib/data/dashboard";
+import { startsidaForInloggad } from "@/lib/vaxling-server";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
 
@@ -60,7 +61,9 @@ export default async function AdminLayout({
 
   const admin = await getPlatformAdmin();
   if (!admin) {
-    redirect((await getPlatformAdminUtanTvafaktorkrav()) ? "/settings/tvafaktor" : "/dashboard");
+    // En kund leds till sin startsida: /dashboard, eller CRM:et när arbetsytan
+    // växlats (steg 6.1, lib/vaxling.ts).
+    redirect((await getPlatformAdminUtanTvafaktorkrav()) ? "/settings/tvafaktor" : await startsidaForInloggad());
   }
 
   const state = await resolveDashboardState();

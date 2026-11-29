@@ -12,10 +12,8 @@ import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Prick, useSkrivratt } from "@/components/crm/app/kit";
-import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { navpost } from "@/lib/crm/navigering";
 import { useRingIdag } from "@/lib/crm/iris/samtal";
-import { tillAdminvag } from "@/lib/routes";
 import { useLocale } from "@/lib/i18n";
 import { klassText, meddelaNotiser, notisEtikett, useNotisantal, type Notis } from "@/lib/leads/konversationer";
 import { leadsAnrop } from "@/lib/leads/suite";
@@ -55,16 +53,13 @@ export const useNotiser = () => useContext(Kontext);
 export const notistal = (antal: number) => (antal > 99 ? "99+" : String(antal));
 
 /**
- * Vart en notis leder: konversationen. Tills CRM:et har vyn Konversationer
- * (registret: `iris/konversationer`) öppnas den i dagens Leads. En plattformsadmin
- * i vyn admin skickas av app/dashboard/layout.tsx vidare till /admin (SK-041),
- * och då försvinner vägen: hon får adminytans väg direkt, som i AdminShell.
+ * Vart en notis leder: konversationen i CRM:ets Konversationer. Reservvägen till
+ * dagens Leads är borta sedan vyn byggdes (steg 6.1, UI-26): en växlad kund hade
+ * skickats från /dashboard tillbaka hit.
  */
-function notisMal(n: Notis, bas: string, tillAdmin: boolean): string {
-  const trad = n.thread_id ? `trad=${encodeURIComponent(n.thread_id)}` : "";
-  if (navpost("iris/konversationer")?.byggd) return `${bas}/iris/konversationer${trad ? `?${trad}` : ""}`;
-  const vag = `/dashboard/leads?vy=konversationer${trad ? `&${trad}` : ""}`;
-  return tillAdmin ? tillAdminvag(vag) : vag;
+function notisMal(n: Notis, bas: string): string {
+  const trad = n.thread_id ? `?trad=${encodeURIComponent(n.thread_id)}` : "";
+  return `${bas}/iris/konversationer${trad}`;
 }
 
 /** Klockan i sidhuvudet med antalet olästa, och listan den öppnar. */
@@ -72,8 +67,6 @@ export function NotisKlocka() {
   const { text } = useLocale();
   const { pa, antal, bas } = useNotiser();
   const skriv = useSkrivratt();
-  const { isPlatformAdmin, vy } = useDashboard();
-  const tillAdmin = isPlatformAdmin && vy === "admin";
   // Markera alla som lästa försvinner när allt är läst: fokus går då till rubriken, inte till sidans början.
   const rubrik = useRef<HTMLSpanElement>(null);
   const [oppen, setOppen] = useState(false);
@@ -165,7 +158,7 @@ export function NotisKlocka() {
               return (
                 <ListItem
                   key={n.id}
-                  href={notisMal(n, bas, tillAdmin)}
+                  href={notisMal(n, bas)}
                   label={
                     <>
                       {text(notisEtikett(n))}

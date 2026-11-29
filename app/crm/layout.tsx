@@ -6,6 +6,7 @@ import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { requireOnboarded } from "@/lib/auth/onboarding-gate";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 import { TEMA_COOKIE, parseTema } from "@/lib/tema";
+import { narCrmForInloggad } from "@/lib/vaxling-server";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
 
@@ -36,18 +37,20 @@ export const metadata: Metadata = { title: "Snajp CRM" };
  */
 export default async function CrmLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const state = await resolveDashboardState();
-  // Bara plattformsadmin når CRM:et tills Anton säger annat (hans svar
-  // 2026-11-26). `adminOnly` i lib/routes.ts döljer bara menyposten: utan den
-  // här grinden nådde varje inloggad kund sidan via adressen, vilket
-  // kartläggningen av skalet hittade. 404 och inte en omdirigering, som
-  // adminytan: en sida kunden inte har ska inte avslöja att den finns.
+  // Plattformsadmin når CRM:et som förut. En kund når det bara när växlingen
+  // släpper in den (steg 6.1, lib/vaxling.ts): miljövariabeln CRM_FOR_KUNDER=1
+  // OCH arbetsytans läge `crm` (workspaces.settings.yta, migration 169). Med
+  // flaggan av är grinden densamma som före växlingen (Antons svar 2026-11-26):
+  // bara plattformsadmin. `adminOnly` i lib/routes.ts döljer bara menyposten,
+  // så grinden måste stå här. 404 och inte en omdirigering, som adminytan: en
+  // sida kunden inte har ska inte avslöja att den finns.
   //
   // Tillägget (`crm` i lib/addons.ts, fritt under provperioden) grindas inte
   // här utan i backenden (snajp-support/app/crm/tillgang.py), eftersom CRM:et
-  // har ett publikt API som inte passerar webben. Vyerna visar backendens
-  // besked (`addon_missing`). Den dag kunderna släpps in tas raden nedan bort,
-  // och tillägget är då den grind som återstår.
-  if (!state.isPlatformAdmin) {
+  // har ett publikt API som inte passerar webben. Det stänger bara Kunder och
+  // Data (UI-16): vyerna där visar backendens besked (`addon_missing`), medan
+  // Översikten, Leads, Support och Inställningar öppnas utan tillägget.
+  if (!(await narCrmForInloggad(state.isPlatformAdmin))) {
     notFound();
   }
   if (state.vy !== "demo") {

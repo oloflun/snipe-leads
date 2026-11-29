@@ -191,7 +191,10 @@ async function startsidaFor(userId: string | null, nextPath: string): Promise<st
   }
   const { isPlatformAdmin, saknarKravdTvafaktor } = await import("@/lib/auth/admin");
   if (!(await isPlatformAdmin(userId))) {
-    return tillAdmin ? "/dashboard" : nextPath;
+    // Växlingen (steg 6.1, lib/vaxling.ts): en kund vars arbetsyta flyttats till
+    // Snajp CRM landar där direkt. Med CRM_FOR_KUNDER av är svaret /dashboard.
+    const { startsidaForKund } = await import("@/lib/vaxling-server");
+    return startsidaForKund(userId);
   }
   // Med tvånget påslaget (TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN) har en admin
   // utan tvåfaktor ingen adminrätt förrän inrullningen är gjord.

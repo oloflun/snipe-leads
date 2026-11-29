@@ -4,6 +4,13 @@ import { TEMA_COOKIE, parseTema } from "@/lib/tema";
 import "@/lib/fonts-rubrik";
 
 /**
+ * Aldrig i ett sökindex (steg 6.1, UI-28, SEC-34): sidan visar hela produkten
+ * med påhittad data. robots.ts stänger dessutom /forhandsvisning i produktionen.
+ * Om sidan alls ska nås på produktionens domän är Antons beslut (UI-28).
+ */
+export const metadata = { robots: { index: false, follow: false } };
+
+/**
  * Förhandsvisning (2026-11-25): Snajp CRM med påhittade bolag, ingen databas
  * och ingen inloggning. /forhandsvisning/crm/oversikt (start), /bolag,
  * /personer, /affarer, /uppgifter, /synk, /sparrar och /utvecklare. Vägar i flera
