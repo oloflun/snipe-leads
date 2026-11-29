@@ -1,18 +1,23 @@
 "use client";
 
-import { FilePen, Inbox, Play, Radar } from "lucide-react";
+import { FilePen, Inbox, List as ListIcon, MousePointerClick, Play, Radar, Upload } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Objektikon, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { isoVecka } from "@/lib/admin/statistik";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad } from "@/lib/crm/iris/korning";
+import { hamtaDemobesok } from "@/lib/crm/iris/kampanjer";
+import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad, type Lage } from "@/lib/crm/iris/korning";
+import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
 import { FORE_UTSKICK, STATUS_ETIKETT } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -47,16 +52,127 @@ const STATUSRING: { nyckel: string; farg: string; ton: Ringdel["ton"] }[] = [
 ];
 
 /**
+ * Hur körningarna slutade (OV-034): indelningen är körningens läge (korning.ts: lage)
+ * med LAGE-namnen, så att en körning heter samma sak i ringen som i Senaste
+ * körningarna. Färgerna ur paletten, med ringens ton för tipsets prick.
+ */
+const LAGESRING: { nyckel: Lage; farg: string; ton: Ringdel["ton"] }[] = [
+  { nyckel: "klar", farg: "oklch(var(--moss))", ton: "mossa" },
+  { nyckel: "under", farg: "oklch(var(--chart-ochre))", ton: "ockra" },
+  { nyckel: "stannade", farg: "oklch(var(--danger))", ton: "fara" },
+  { nyckel: "fel", farg: "oklch(var(--ink))", ton: null },
+  { nyckel: "pagar", farg: "oklch(var(--chart-blue))", ton: "bla" },
+  { nyckel: "vilar", farg: "oklch(var(--chart-ramp-3))", ton: "bla" },
+  { nyckel: "koad", farg: "oklch(var(--ink-subtle))", ton: "mineral" },
+  { nyckel: "pausad", farg: "oklch(var(--mineral))", ton: "mineral" },
+  { nyckel: "avbryts", farg: "oklch(var(--ink) / 0.3)", ton: null }
+];
+/** Typ av körning (OV-035): de fyra största i var sin ton, resten delar den sista. */
+const TYPFARG: { farg: string; ton: Ringdel["ton"] }[] = [
+  { farg: "oklch(var(--chart-ramp-6))", ton: "bla" },
+  { farg: "oklch(var(--chart-ramp-4))", ton: "bla" },
+  { farg: "oklch(var(--chart-ramp-2))", ton: "bla" },
+  { farg: "oklch(var(--ink-subtle))", ton: "mineral" }
+];
+/** Kontaktvägen bland leadsen i listan (OV-036, LeadsDiagram), samma nycklar som serverns fördelning. */
+const KONTAKTRING: { nyckel: "bada" | "telefon" | "mejl" | "saknas"; namn: Localized; farg: string; ton: Ringdel["ton"] }[] = [
+  { nyckel: "bada", namn: { sv: "Tel och mejl", en: "Phone and email" }, farg: "oklch(var(--moss))", ton: "mossa" },
+  { nyckel: "telefon", namn: { sv: "Tel", en: "Phone" }, farg: "oklch(var(--chart-blue))", ton: "bla" },
+  { nyckel: "mejl", namn: { sv: "Mejl", en: "Email" }, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
+  { nyckel: "saknas", namn: { sv: "Saknas", en: "Missing" }, farg: "oklch(var(--danger))", ton: "fara" }
+];
+const DYGN = 864e5;
+const PERIOD = 28 * DYGN;
+/** Körningarna hämtas en gång, så många som ändpunkten lämnar (leads.py: lista_korningar, högst 100). */
+const KORNINGAR_MAX = 100;
+const VECKOR = 12;
+
+/** Körningarna de senaste 28 dygnen, räknade som dagens Aktivitet (irisTal): läge och typ. */
+function korningstal(rader: KorningsRad[]) {
+  const fran = Date.now() - PERIOD;
+  const iNu = rader.filter((r) => r.created_at && new Date(r.created_at).getTime() >= fran);
+  const utfall: Partial<Record<Lage, number>> = {};
+  const typer = new Map<string, { namn: Localized; antal: number }>();
+  for (const r of iNu) {
+    const id = korningslage(r);
+    utfall[id] = (utfall[id] ?? 0) + 1;
+    const typ = korningsTyp(r);
+    const post = typer.get(typ.sv) ?? { namn: typ, antal: 0 };
+    post.antal += 1;
+    typer.set(typ.sv, post);
+  }
+  return {
+    antal: iNu.length,
+    utfall: LAGESRING.map((u) => ({ ...u, namn: LAGE[u.nyckel].namn, antal: utfall[u.nyckel] ?? 0 })),
+    typer: [...typer.values()]
+      .sort((a, b) => b.antal - a.antal)
+      .map((t, i) => ({ nyckel: t.namn.sv, namn: t.namn, antal: t.antal, ...TYPFARG[Math.min(i, TYPFARG.length - 1)] }))
+  };
+}
+
+/** Måndagarna för de `antal` senaste veckorna, äldst först, som lokal midnatt (som Aktivitet.tsx). */
+function mandagar(antal: number): Date[] {
+  const idag = new Date();
+  const mandag = new Date(idag.getFullYear(), idag.getMonth(), idag.getDate() - ((idag.getDay() + 6) % 7));
+  return Array.from({ length: antal }, (_, i) => new Date(mandag.getFullYear(), mandag.getMonth(), mandag.getDate() - (antal - 1 - i) * 7));
+}
+
+/**
+ * Beställt och levererat per vecka (OV-033), räknat som dagens Aktivitet
+ * (irisTal): körningarnas `mal` och `levererade` per vecka de tolv senaste
+ * veckorna, och de tre talen för de senaste 28 dygnen. `franVecka` är veckan
+ * räkningen börjar i när hämtningens tak (100 körningar) inte räcker ända bak.
+ */
+function bestalltTal(rader: KorningsRad[]) {
+  const start = mandagar(VECKOR);
+  const veckor = start.map((m) => ({ week: `v${isoVecka(new Date(Date.UTC(m.getFullYear(), m.getMonth(), m.getDate())))}`, bestallt: 0, levererade: 0 }));
+  for (const r of rader) {
+    if (!r.created_at || !r.korning) continue;
+    const t = new Date(r.created_at).getTime();
+    let i = -1;
+    for (let j = start.length - 1; j >= 0; j--) {
+      if (t >= start[j].getTime()) {
+        i = t < start[j].getTime() + 7 * DYGN ? j : -1;
+        break;
+      }
+    }
+    if (i < 0) continue;
+    veckor[i].bestallt += r.korning.mal ?? 0;
+    veckor[i].levererade += r.korning.levererade ?? 0;
+  }
+  const fran = Date.now() - PERIOD;
+  const iNu = rader.filter((r) => r.created_at && new Date(r.created_at).getTime() >= fran);
+  const nu = {
+    korningar: iNu.length,
+    levererade: iNu.reduce((s, r) => s + (r.korning?.levererade ?? 0), 0),
+    bestallt: iNu.reduce((s, r) => s + (r.korning?.mal ?? 0), 0),
+    undersokta: iNu.reduce((s, r) => s + (r.korning?.undersokta ?? 0), 0)
+  };
+  // Taket nått och den äldsta hämtade körningen yngre än första veckan: veckorna före den saknas.
+  const aldsta = rader.length >= KORNINGAR_MAX ? rader[rader.length - 1]?.created_at : null;
+  const aldstaTid = aldsta ? new Date(aldsta).getTime() : null;
+  const franVecka = aldstaTid != null && aldstaTid > start[0].getTime() ? `v${isoVecka(new Date(aldstaTid))}` : null;
+  return { veckor, nu, harNagot: veckor.some((v) => v.bestallt > 0), franVecka };
+}
+
+/**
  * Leads-översikten (steg 4.11, tidigarelagt på Antons beställning 2026-11-28):
  * det viktigaste ur Iris på en sida. Talen säger samma sak som listorna och
  * länkar dit (LR-021): Att bearbeta till Leads, utkasten till Utkast, svaren
  * och mötena till leadens panel. Beteendet följer dagens Leads › Översikt
  * (components/leads/LeadsOversikt.tsx), formen DESIGN-CRM.md § Översikterna.
  *
+ * Steg 4.10 lade till fyra kort under de godkända: beställt och levererat per
+ * vecka med leveransgraden och två tal till i foten (OV-033), hur körningarna
+ * slutade och vilken typ de var (OV-034, OV-035, de senaste 28 dygnen),
+ * demolänken (LU-174) och listorna (LR-026). Kontaktvägen (OV-036) står som en
+ * andra ring i det befintliga kortet med leadsens status, som i dagens
+ * LeadsDiagram, utan ett andra mittal: totalen är densamma.
+ *
  * Webbplatsbedömningen syns aldrig här: inget av svaren bär den.
  */
 export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
-  const { text } = useLocale();
+  const { text, locale } = useLocale();
   const tal = useTal();
   // Körningar och utkast går under ett kundbesök som test (useSkrivratt "test"); läsrollen kör inget.
   const skriv = useSkrivratt("test");
@@ -77,7 +193,20 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const skickat = useSvar<Skickat>(() => irisAnrop<Skickat>("/leads/skickat/antal?dagar=28"));
   const konversationer = useSvar<Konversationer>(() => irisAnrop<Konversationer>("/leads/konversationer"));
   const veckor = useSvar<Vecka[]>(async () => (await irisAnrop<{ weeks: Vecka[] }>("/analytics/weekly?weeks=12")).weeks);
-  const korningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>("/leads/korningar?limit=3")).korningar ?? []);
+  // Körningarna hämtas en gång (som dagens Aktivitet, högst 100): de tre senaste, ringarna och veckorna ur samma svar.
+  const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
+  const korningar = allaKorningar;
+  const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  const demo = useSvar(() => hamtaDemobesok(4));
+  const listor = useSvar(hamtaListor);
+  const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
+  const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
+  const decimal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // Importen har inget testläge (steg 4.9): bara när den som tittar får skriva, och bara med tillägget
+  // Leadslistor (som paletten). Utan tillägget leder knappen till listvyn, som visar tillvalet (LR-026).
+  const importRatt = useSkrivratt();
+  const { addons, isDemo, vy: dashboardvy } = useDashboard();
+  const harListtillagg = addons.includes("leadlists") || isDemo || dashboardvy === "demo";
 
   const attBearbeta = fordelning.data ? FORE_UTSKICK.reduce((s, k) => s + (fordelning.data?.status[k] ?? 0), 0) : null;
   const utkast = ko.data ? ko.data.length : null;
@@ -251,18 +380,33 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             {fordelning.fel && !fordelning.data ? (
               <Kortfel igen={fordelning.igen} />
             ) : fordelning.data ? (
-              <Ringdiagram
-                delar={STATUSRING.map((s) => ({
-                  nyckel: s.nyckel,
-                  namn: (STATUS_ETIKETT[s.nyckel] ?? { sv: s.nyckel, en: s.nyckel }) as Localized,
-                  antal: fordelning.data?.status[s.nyckel] ?? 0,
-                  farg: s.farg,
-                  ton: s.ton
-                }))}
-                enhet={{ sv: "leads", en: "leads" }}
-                etikett={{ sv: "Leads per status", en: "Leads by status" }}
-                storlek={180}
-              />
+              <div className="flex flex-col gap-5">
+                <Ringdiagram
+                  delar={STATUSRING.map((s) => ({
+                    nyckel: s.nyckel,
+                    namn: (STATUS_ETIKETT[s.nyckel] ?? { sv: s.nyckel, en: s.nyckel }) as Localized,
+                    antal: fordelning.data?.status[s.nyckel] ?? 0,
+                    farg: s.farg,
+                    ton: s.ton
+                  }))}
+                  enhet={{ sv: "leads", en: "leads" }}
+                  enhetEtt={{ sv: "lead", en: "lead" }}
+                  etikett={{ sv: "Leads per status", en: "Leads by status" }}
+                  storlek={180}
+                />
+                {/* Kontaktvägen (OV-036) räknar samma leads: ringen står utan eget mittal. */}
+                <div className="flex flex-col gap-2 border-t border-ink/[0.08] pt-4">
+                  <h3 className="font-sans text-[0.8125rem] font-semibold tracking-normal text-ink-muted">{text({ sv: "Kontaktväg", en: "Contact path" })}</h3>
+                  <Ringdiagram
+                    delar={KONTAKTRING.map((k) => ({ ...k, antal: fordelning.data?.kontaktvag[k.nyckel] ?? 0 }))}
+                    enhet={{ sv: "leads", en: "leads" }}
+                    enhetEtt={{ sv: "lead", en: "lead" }}
+                    etikett={{ sv: "Leads per kontaktväg", en: "Leads by contact path" }}
+                    storlek={180}
+                    utanMitt
+                  />
+                </div>
+              </div>
             ) : (
               <Skeleton width="100%" height={200} radius={3} />
             )}
@@ -275,9 +419,9 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           >
             {korningar.fel && !korningar.data ? (
               <Kortfel igen={korningar.igen} />
-            ) : !korningar.data ? (
+            ) : !senasteKorningar ? (
               <Radskelett antal={3} />
-            ) : korningar.data.length === 0 ? (
+            ) : senasteKorningar.length === 0 ? (
               <EmptyState
                 isCompact
                 icon={<Icon icon={Radar} size="lg" color="secondary" />}
@@ -287,7 +431,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               />
             ) : (
               <ul className="-mx-2 flex flex-col">
-                {korningar.data.map((k) => {
+                {senasteKorningar.map((k) => {
                   const kl = korningslage(k);
                   const m = k.korning;
                   return (
@@ -316,6 +460,218 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                   );
                 })}
               </ul>
+            )}
+          </Panelkort>
+
+          <Panelkort
+            id="iris-bestallt"
+            titel={text({ sv: "Beställt och levererat per vecka", en: "Ordered and delivered per week" })}
+            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            fot={
+              btal ? (
+                <div className="flex flex-col gap-3 border-t border-ink/[0.08] pt-4">
+                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+                    {[
+                      {
+                        id: "grad",
+                        namn: text({ sv: "Leveransgrad", en: "Delivery rate" }),
+                        varde: btal.nu.bestallt
+                          ? text({ sv: `${Math.round((btal.nu.levererade / btal.nu.bestallt) * 100)} %`, en: `${Math.round((btal.nu.levererade / btal.nu.bestallt) * 100)}%` })
+                          : "-"
+                      },
+                      { id: "perKorning", namn: text({ sv: "Leads per körning", en: "Leads per run" }), varde: btal.nu.korningar ? decimal(btal.nu.levererade / btal.nu.korningar) : "-" },
+                      { id: "undersokta", namn: text({ sv: "Undersökta per lead", en: "Researched per lead" }), varde: btal.nu.levererade ? decimal(btal.nu.undersokta / btal.nu.levererade) : "-" }
+                    ].map((x) => (
+                      <div key={x.id} className="flex items-baseline justify-between gap-3 sm:block">
+                        <dt className="text-[0.8125rem] text-ink-muted">{x.namn}</dt>
+                        <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink sm:mt-1">{x.varde}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <Text type="supporting" color="secondary">
+                    {btal.franVecka
+                      ? text({
+                          sv: `Talen gäller de senaste 28 dygnen. Veckorna räknas ur de ${KORNINGAR_MAX} senaste körningarna, från ${btal.franVecka}.`,
+                          en: `The figures cover the last 28 days. The weeks are counted from the latest ${KORNINGAR_MAX} runs, from ${btal.franVecka}.`
+                        })
+                      : text({ sv: "Talen gäller de senaste 28 dygnen.", en: "The figures cover the last 28 days." })}
+                  </Text>
+                </div>
+              ) : undefined
+            }
+          >
+            {allaKorningar.fel && !allaKorningar.data ? (
+              <Kortfel igen={allaKorningar.igen} />
+            ) : !btal ? (
+              <Skeleton width="100%" height={240} radius={3} />
+            ) : btal.harNagot ? (
+              <Veckograf
+                veckor={btal.veckor}
+                etikett={{ sv: "Beställt och levererat per vecka", en: "Ordered and delivered per week" }}
+                serier={[
+                  { nyckel: "bestallt", namn: { sv: "Beställda", en: "Ordered" }, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
+                  { nyckel: "levererade", namn: { sv: "Levererade", en: "Delivered" }, farg: "oklch(var(--chart-blue))", ton: "bla" }
+                ]}
+                hojd={200}
+              />
+            ) : (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={Radar} size="lg" color="secondary" />}
+                title={text({ sv: "Inga Iris-körningar de senaste tolv veckorna.", en: "No Iris runs in the last twelve weeks." })}
+                actions={korIris}
+              />
+            )}
+          </Panelkort>
+
+          <Panelkort
+            id="iris-korningsutfall"
+            titel={text({ sv: "Körningarna, 28 dygn", en: "The runs, 28 days" })}
+            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+          >
+            {allaKorningar.fel && !allaKorningar.data ? (
+              <Kortfel igen={allaKorningar.igen} />
+            ) : !ktal ? (
+              <Skeleton width="100%" height={200} radius={3} />
+            ) : ktal.antal === 0 ? (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={Radar} size="lg" color="secondary" />}
+                title={text({ sv: "Inget att visa än.", en: "Nothing to show yet." })}
+                description={text({ sv: "Ingen körning de senaste 28 dygnen.", en: "No run in the last 28 days." })}
+              />
+            ) : (
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-2">
+                  <h3 className="font-sans text-[0.8125rem] font-semibold tracking-normal text-ink-muted">{text({ sv: "Hur körningarna slutade", en: "How the runs ended" })}</h3>
+                  <Ringdiagram delar={ktal.utfall} enhet={{ sv: "körningar", en: "runs" }} enhetEtt={{ sv: "körning", en: "run" }} etikett={{ sv: "Hur körningarna slutade", en: "How the runs ended" }} storlek={140} />
+                </div>
+                <div className="flex flex-col gap-2 border-t border-ink/[0.08] pt-4">
+                  <h3 className="font-sans text-[0.8125rem] font-semibold tracking-normal text-ink-muted">{text({ sv: "Typ av körning", en: "Type of run" })}</h3>
+                  <Ringdiagram delar={ktal.typer} enhet={{ sv: "körningar", en: "runs" }} enhetEtt={{ sv: "körning", en: "run" }} etikett={{ sv: "Typ av körning", en: "Type of run" }} storlek={140} utanMitt />
+                </div>
+              </div>
+            )}
+          </Panelkort>
+
+          <Panelkort
+            id="iris-demolanken"
+            titel={text({ sv: "Demolänken", en: "The demo link" })}
+            hoger={<Kortlank label={text({ sv: "Alla besök", en: "All visits" })} href={`${bas}/iris/kampanjer?vy=erbjudanden#demobesok`} />}
+            fot={text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." })}
+          >
+            {demo.fel && !demo.data ? (
+              <Kortfel igen={demo.igen} />
+            ) : !demo.data ? (
+              <Skeleton width="100%" height={200} radius={3} />
+            ) : demo.data.totalt.lankar === 0 && demo.data.besokare.length === 0 ? (
+              <EmptyState
+                isCompact
+                icon={<Icon icon={MousePointerClick} size="lg" color="secondary" />}
+                title={text({ sv: "Ingen har klickat på en demolänk än.", en: "Nobody has clicked a demo link yet." })}
+                description={text({ sv: "Demolänken läggs i varje första mejl när ni angett en demo under Erbjudanden.", en: "The demo link goes into every first email once you have set a demo under Offers." })}
+              />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {/* Länkarna delas i tre som inte överlappar: besökta, bara klick och inte klickade. */}
+                <Ringdiagram
+                  delar={[
+                    { nyckel: "besokt", namn: { sv: "Besökte demon", en: "Visited the demo" }, antal: demo.data.totalt.besokta, farg: "oklch(var(--moss))", ton: "mossa" },
+                    { nyckel: "klick", namn: { sv: "Bara klick", en: "Click only" }, antal: Math.max(0, demo.data.totalt.klickade - demo.data.totalt.besokta), farg: "oklch(var(--chart-ochre))", ton: "ockra" },
+                    { nyckel: "inget", namn: { sv: "Inte klickad än", en: "Not clicked yet" }, antal: Math.max(0, demo.data.totalt.lankar - demo.data.totalt.klickade), farg: "oklch(var(--ink) / 0.3)", ton: null }
+                  ]}
+                  enhet={{ sv: "länkar", en: "links" }}
+                  enhetEtt={{ sv: "länk", en: "link" }}
+                  etikett={{ sv: "Spårade demolänkar", en: "Tracked demo links" }}
+                  storlek={140}
+                />
+                {demo.data.besokare.length ? (
+                  <ul className="-mx-2 flex flex-col border-t border-ink/[0.08] pt-2">
+                    {demo.data.besokare.slice(0, 4).map((b, i) => (
+                      <Kortrad
+                        key={`${b.prospect_id ?? b.foretag}-${i}`}
+                        href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/iris/kampanjer?vy=erbjudanden`}
+                        rubrik={b.foretag}
+                        under={
+                          b.besok > 0
+                            ? text({ sv: "Besökte demon", en: "Visited the demo" })
+                            : b.skanner_misstankt
+                              ? text({ sv: "Bara klick, troligen e-postskydd", en: "Click only, likely email security" })
+                              : text({ sv: "Bara klick", en: "Click only" })
+                        }
+                        ton={b.besok > 0 ? "mossa" : "ockra"}
+                        tid={b.senaste_besok ?? b.senaste_klick}
+                      />
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            )}
+          </Panelkort>
+
+          <Panelkort id="iris-listor" titel={text({ sv: "Listor", en: "Lists" })} hoger={<Kortlank label={text({ sv: "Alla listor", en: "All lists" })} href={`${bas}/iris/listor`} />}>
+            {listor.fel && !listor.data ? (
+              <Kortfel igen={listor.igen} />
+            ) : !listor.data ? (
+              <Radskelett antal={3} />
+            ) : (
+              (() => {
+                const egna = listor.data.filter(arEgenLista).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")).slice(0, 3);
+                const kunder = listor.data.filter((l) => l.kalla === "crm").reduce((s, l) => s + (l.item_count ?? 0), 0);
+                // Med tillägget öppnar knappen importen i listvyn; utan det leder den till listvyn, där tillvalet står.
+                const importera = harListtillagg ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={text({ sv: "Importera lista", en: "Import a list" })}
+                    icon={<Icon icon={Upload} size="sm" />}
+                    href={importRatt.far ? `${bas}/iris/listor?importera=1` : undefined}
+                    isDisabled={!importRatt.far}
+                    tooltip={importRatt.skal ?? undefined}
+                  />
+                ) : (
+                  <Button size="sm" variant="secondary" label={text({ sv: "Importera lista", en: "Import a list" })} icon={<Icon icon={Upload} size="sm" />} href={`${bas}/iris/listor`} />
+                );
+                return (
+                  <div className="flex flex-col gap-3">
+                    {egna.length === 0 ? (
+                      <EmptyState
+                        isCompact
+                        icon={<Icon icon={ListIcon} size="lg" color="secondary" />}
+                        title={text({ sv: "Inga listor ännu", en: "No lists yet" })}
+                        description={text({ sv: "Importera en egen lista, till exempel gamla prospekt eller förlorade affärer.", en: "Import a list of your own, for example old prospects or lost deals." })}
+                        actions={importera}
+                      />
+                    ) : (
+                      <ul className="-mx-2 flex flex-col">
+                        {egna.map((l) => (
+                          <Kortrad
+                            key={l.id}
+                            href={l.status === "klar" ? `${bas}/iris/listor/${encodeURIComponent(l.id)}` : `${bas}/iris/listor`}
+                            rubrik={l.titel}
+                            under={typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 bolag", en: "1 company" }) : text({ sv: `${tal(l.item_count)} bolag`, en: `${tal(l.item_count)} companies` })) : undefined}
+                            start={<Objektikon objekt="listor" storlek={20} />}
+                            tid={l.completed_at ?? l.created_at}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/[0.08] pt-3">
+                      <Kortlank
+                        label={
+                          kunder > 0
+                            ? kunder === 1
+                              ? text({ sv: "1 befintlig kund utesluts", en: "1 existing customer is excluded" })
+                              : text({ sv: `${tal(kunder)} befintliga kunder utesluts`, en: `${tal(kunder)} existing customers are excluded` })
+                            : text({ sv: "Ladda upp befintliga kunder", en: "Upload existing customers" })
+                        }
+                        href={`${bas}/iris/listor?vy=kunder`}
+                      />
+                      {egna.length ? importera : null}
+                    </div>
+                  </div>
+                );
+              })()
             )}
           </Panelkort>
         </div>

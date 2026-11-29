@@ -28,6 +28,7 @@ import {
   List,
   ListTodo,
   Mail,
+  Megaphone,
   MessagesSquare,
   Phone,
   PhoneCall,
@@ -63,7 +64,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -87,6 +88,8 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   samtal: { ton: "mossa", ikon: PhoneCall, namn: { sv: "Samtal", en: "Calls" } },
   // Iris listor (/crm/iris/listor, steg 4.9): blått, som Utkast, med listan. Importen, säljlistan och kundlistan bor här.
   listor: { ton: "bla", ikon: List, namn: { sv: "Listor", en: "Lists" } },
+  // Iris kampanjer och erbjudanden (/crm/iris/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
+  kampanjer: { ton: "sigill", ikon: Megaphone, namn: { sv: "Kampanjer", en: "Campaigns" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
@@ -647,10 +650,13 @@ export function Panelkort({
           {hoger}
         </HStack>
         <div className="flex-1">{children}</div>
-        {fot ? (
+        {/* En text i foten står som förklaring; ett element (talen under ett diagram) står som det är. */}
+        {typeof fot === "string" ? (
           <Text type="supporting" color="secondary">
             {fot}
           </Text>
+        ) : fot ? (
+          <div className="min-w-0">{fot}</div>
         ) : null}
       </section>
     </Card>

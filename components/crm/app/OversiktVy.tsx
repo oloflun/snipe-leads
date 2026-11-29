@@ -446,6 +446,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               <Ringdiagram
                 delar={RING.map<Ringdel>((r) => ({ ...r, antal: o.bolag[r.nyckel] ?? 0 }))}
                 enhet={{ sv: "bolag", en: "companies" }}
+                enhetEtt={{ sv: "bolag", en: "company" }}
                 etikett={{ sv: "Bolag per relation", en: "Companies by relation" }}
                 totalt={alla}
               />

@@ -51,7 +51,7 @@ function flytta<X>(lista: X[], i: number, steg: number): X[] {
 const utanId = (p: ProduktRad[], s: SegmentRad[], o: boolean) =>
   JSON.stringify({ p: p.filter((x) => x.namn.trim()).map(({ namn, nytta }) => [namn.trim(), nytta.trim()]), s: s.filter((x) => x.bransch.trim()).map(({ bransch, varfor }) => [bransch.trim(), varfor.trim()]), o });
 
-export function SaljerSektion() {
+export function SaljerSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text } = useLocale();
   const { konfig, spara, skriv } = useIrisKonfig();
   const startProdukter = useMemo(() => konfig.produkter.map((p) => ({ ...p, id: nyttId() })), [konfig.produkter]);
@@ -367,10 +367,10 @@ export function SaljerSektion() {
         </div>
       </Panelkort>
 
-      {/* Erbjudandena flyttade till Leads › Erbjudanden 2026-10-25 (IN-107). Vyn är inte byggd i CRM:et än. */}
-      <p className="flex flex-wrap items-center gap-x-1.5 px-1 text-[0.875rem] text-ink-muted">
+      {/* Erbjudandena flyttade till Leads › Erbjudanden 2026-10-25 (IN-107); i CRM:et vyn Erbjudanden under Kampanjer (steg 4.10). */}
+      <p className="flex flex-wrap items-baseline gap-x-1.5 px-1 text-[0.875rem] text-ink-muted">
         <span>{text({ sv: "Erbjudandena i mejlen och kampanjerna ställer du in under", en: "The offers in the emails and the campaigns are set up under" })}</span>
-        <Krocklank etikett={text({ sv: "Leads › Erbjudanden", en: "Leads › Offers" })} href="/dashboard/leads?vy=erbjudanden" />
+        <Krocklank etikett={text({ sv: "Leads › Kampanjer › Erbjudanden", en: "Leads › Campaigns › Offers" })} href={`${bas}/iris/kampanjer?vy=erbjudanden`} />
       </p>
     </div>
   );

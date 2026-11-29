@@ -166,6 +166,13 @@ const LIGGAREN: Liggarrad[] = [
 type Jobb = { klart: number; status?: "failed"; error?: string; result: () => Record<string, unknown>; forlopp?: { klara: number; totalt: number }; steg?: () => void };
 const JOBB = new Map<string, Jobb>();
 
+/** Ett utskicksjobb för en annan vys svar (kampanjernas, steg 4.10), som `GET /leads/jobb/{id}` sedan stegar. */
+export function nyttUtskicksjobb(totalt: number, result: () => Record<string, unknown>): string {
+  const id = nyttId();
+  JOBB.set(id, { klart: 0, forlopp: { klara: 0, totalt }, result });
+  return id;
+}
+
 const STOPP = new Set(["Fiktiv Telefoni AB", "Kuliss Event AB"]);
 const SIGNATUR = {
   namn: "Kim Exempel",

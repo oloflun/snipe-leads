@@ -190,7 +190,7 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
             </div>
           ) : null}
           {flik === "profil" ? <ProfilSektion /> : null}
-          {flik === "saljer" ? <SaljerSektion /> : null}
+          {flik === "saljer" ? <SaljerSektion bas={bas} /> : null}
           {flik === "automation" ? <AutomationSektion /> : null}
           {flik === "overlamning" ? <OverlamningSektion /> : null}
           {flik === "utskick" ? <UtskickSektion /> : null}

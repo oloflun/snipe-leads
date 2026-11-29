@@ -9,24 +9,49 @@ import { useHotkeys } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Timestamp } from "@astryxdesign/core/Timestamp";
 import type { SearchSource, SearchableItem } from "@astryxdesign/core/Typeahead";
 import { Objektikon, tonFor, tonklass, useSkrivratt, utanBolagsform, type Ton } from "@/components/crm/app/kit";
 import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { crmAnrop, type Bolag, type Sida } from "@/lib/crm/api";
+import { irisAnrop } from "@/lib/crm/iris/anrop";
+import { STATUS_ETIKETT } from "@/lib/crm/iris/lead";
 import type { Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 
 /** Varje träff bär sin grupp och vad ett val ska göra. */
 type Traff = SearchableItem<{
   group: string;
-  slag: "ga" | "skapa" | "bolag" | "gor";
+  slag: "ga" | "skapa" | "bolag" | "lead" | "gor";
   mal: string;
   /** Gå till: postens ikon och ton ur navigeringsregistret. */
   ton?: Ton;
   ikon?: LucideIcon;
   ort?: string | null;
+  /** Ett lead: läget i klartext ("Kontaktad", "Arkiverad") till höger. */
+  lage?: string | null;
+  /** Ett lead: raden under namnet, som dagens bolagssök (BolagsSok.tsx): ort · kontakt · org.nr, mejlen och svaret. */
+  lead?: { under: string | null; skickade: number; senast: string | null; svarat: boolean };
 }>;
+
+/** En träff ur bolagssöket bland leads (`GET /leads/sok`, LR-081). Webbplatsbedömningen följer aldrig med. */
+type Leadstraff = {
+  id: string;
+  company_name: string | null;
+  ort: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  orgnr: string | null;
+  status: string | null;
+  arkiverad: boolean;
+  skickade: number;
+  senast_skickat: string | null;
+  svarat: boolean;
+};
+
+/** Tiderna i svensk tid, som i resten av CRM:et (Tradvy.tsx: TIDSZON), utan att paletten laddar trådvyn. */
+const TIDSZON = "Europe/Stockholm";
 
 /** Gemener utan accenter, så att "oversikt" hittar Översikt. */
 const enkel = (s: string) => s.toLocaleLowerCase("sv").normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -36,7 +61,9 @@ const enkel = (s: string) => s.toLocaleLowerCase("sv").normalize("NFD").replace(
  * poster som sidofältet, ur navigeringsregistret), Skapa (nytt bolag, ny affär, ny
  * uppgift, ny anslutning, ny spärr, ny nyckel; bara när `useSkrivratt` släpper
  * fram skrivningar), för plattformsadmin Byt kund, och
- * Bolag, som söks mot `/v1/companies?q=` medan man skriver.
+ * Bolag, som söks mot `/v1/companies?q=` medan man skriver, och Leads (steg 4.12,
+ * LR-080 till LR-082), som söks bland ALLA kundens leads mot `/leads/sok?q=` och
+ * öppnar leadets panel (`/iris/leads?lead=<id>`). Båda sökningarna går samtidigt.
  *
  * Skapa och bolagsträffar beställer av vyn genom adressen (`?ny=1`,
  * `?bolag=<id>`, se `useBestallning` i kit.tsx), så att det fungerar från vilken
@@ -64,6 +91,8 @@ export function Kommandopalett({
   // Kör Iris är agenternas data: under ett kundbesök märks körningen som test och släpps igenom (steg 4.4).
   const { far: farKoraIris } = useSkrivratt("test");
   const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
+  // Bolagssöket bland leads finns där Leads finns (produkten Leads).
+  const harLeads = poster.some((p) => p.nyckel === "iris/leads");
   // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
   const { addons, isDemo, vy } = useDashboard();
   const harListor = poster.some((p) => p.nyckel === "iris/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
@@ -109,6 +138,7 @@ export function Kommandopalett({
   const kalla = useMemo<SearchSource<Traff>>(() => {
     let styrning: AbortController | null = null;
     const bolagsgrupp = text({ sv: "Bolag", en: "Companies" });
+    const leadsgrupp = text({ sv: "Leads", en: "Leads" });
     return {
       bootstrap: () => kommandon,
       // Paletten anropar cancel() före varje ny sökning och när den stängs.
@@ -122,23 +152,42 @@ export function Kommandopalett({
         // Paletten debouncar inte: vänta själv, och ge upp om nästa tangent hann före.
         await new Promise((klar) => window.setTimeout(klar, 180));
         if (denna.signal.aborted) return lokala;
-        try {
-          const sida = await crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fraga.trim(), limit: "8", sort: "name" })}`, {
-            signal: denna.signal
-          });
-          const bolag: Traff[] = sida.data.map((b) => ({
-            id: `bolag:${b.id}`,
-            label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
-            auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
-          }));
-          return [...lokala, ...bolag];
-        } catch {
-          // Avbrutet eller fel: visa kommandona, inte en tom lista.
-          return lokala;
-        }
+        const fragan = fraga.trim();
+        // Bolagen i registret och leadsen hämtas samtidigt; en sökning som faller ger bara ingen grupp.
+        const [bolagen, leadsen] = await Promise.all([
+          crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fragan, limit: "8", sort: "name" })}`, { signal: denna.signal }).then(
+            (sida) =>
+              sida.data.map<Traff>((b) => ({
+                id: `bolag:${b.id}`,
+                label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
+                auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
+              })),
+            () => [] as Traff[]
+          ),
+          harLeads && fragan.length <= 100
+            ? irisAnrop<{ traffar?: Leadstraff[] }>(`/leads/sok?${new URLSearchParams({ q: fragan })}`, { signal: denna.signal }).then(
+                (svar) =>
+                  (svar?.traffar ?? []).map<Traff>((l) => ({
+                    id: `lead:${l.id}`,
+                    label: l.company_name ?? l.contact_email ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
+                    auxiliaryData: {
+                      group: leadsgrupp,
+                      slag: "lead",
+                      mal: `${bas}/iris/leads?lead=${encodeURIComponent(l.id)}`,
+                      // Läget är statusetiketten eller Arkiverad; att leadet svarat är ett tillägg på raden under.
+                      lage: l.arkiverad ? text({ sv: "Arkiverad", en: "Archived" }) : l.status && STATUS_ETIKETT[l.status] ? text(STATUS_ETIKETT[l.status]) : null,
+                      lead: { under: [l.ort, l.contact_name, l.orgnr].filter(Boolean).join(" · ") || null, skickade: l.skickade ?? 0, senast: l.senast_skickat ?? null, svarat: Boolean(l.svarat) }
+                    }
+                  })),
+                () => [] as Traff[]
+              )
+            : Promise.resolve([] as Traff[])
+        ]);
+        if (denna.signal.aborted) return lokala;
+        return [...lokala, ...bolagen, ...leadsen];
       }
     };
-  }, [kommandon, text, bas]);
+  }, [kommandon, text, bas, harLeads]);
 
   return (
     <CommandPalette<Traff>
@@ -149,7 +198,11 @@ export function Kommandopalett({
       input={
         <CommandPaletteInput
           label={text({ sv: "Sök eller hoppa till", en: "Search or jump to" })}
-          placeholder={text({ sv: "Sök bolag, eller skriv vart du vill", en: "Search companies, or type where to go" })}
+          placeholder={
+            harLeads
+              ? text({ sv: "Sök bolag, kontakt eller org.nr, eller skriv vart du vill", en: "Search company, contact or org. no., or type where to go" })
+              : text({ sv: "Sök bolag, eller skriv vart du vill", en: "Search companies, or type where to go" })
+          }
         />
       }
       emptySearchText={text({ sv: "Inga träffar", en: "No results" })}
@@ -158,7 +211,7 @@ export function Kommandopalett({
         const d = item.auxiliaryData;
         return (
           <HStack gap={3} vAlign="center">
-            {d?.slag === "bolag" ? (
+            {d?.slag === "bolag" || d?.slag === "lead" ? (
               <Avatar
                 name={utanBolagsform(item.label)}
                 size={24}
@@ -174,15 +227,35 @@ export function Kommandopalett({
               </span>
             )}
             <StackItem size="fill">
-              <Text maxLines={1} weight={d?.slag === "bolag" ? "semibold" : "normal"}>
+              <Text maxLines={1} weight={d?.slag === "bolag" || d?.slag === "lead" ? "semibold" : "normal"}>
                 {item.label}
               </Text>
+              {d?.lead && (d.lead.under || d.lead.skickade > 0 || d.lead.svarat) ? (
+                // En rad som kapas sist: ort, kontakt och org.nr först, sedan mejlen och svaret om de ryms.
+                <span className="block min-w-0 truncate text-[0.8125rem] text-ink-muted">
+                  {d.lead.under}
+                  {d.lead.skickade > 0 ? (
+                    <>
+                      {d.lead.under ? " · " : null}
+                      {d.lead.skickade === 1 ? text({ sv: "1 mejl", en: "1 email" }) : text({ sv: `${d.lead.skickade} mejl`, en: `${d.lead.skickade} emails` })}
+                      {d.lead.senast ? (
+                        <>
+                          {text({ sv: ", senast ", en: ", last " })}
+                          <Timestamp timezoneID={TIDSZON} value={d.lead.senast} format="relative" />
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {d.lead.svarat ? `${d.lead.under || d.lead.skickade > 0 ? " · " : ""}${text({ sv: "har svarat", en: "has replied" })}` : null}
+                </span>
+              ) : null}
             </StackItem>
             {d?.ort ? (
-              <Text type="supporting" color="secondary">
+              <Text type="supporting" color="secondary" maxLines={1}>
                 {d.ort}
               </Text>
             ) : null}
+            {d?.lage ? <span className="shrink-0 text-[0.8125rem] text-ink2">{d.lage}</span> : null}
           </HStack>
         );
       }}
@@ -200,6 +273,8 @@ export function Kommandopalett({
           return;
         }
         if (id.startsWith("bolag:")) ga(`${bas}/bolag?bolag=${encodeURIComponent(id.slice("bolag:".length))}`);
+        // Ett lead öppnas i sin panel i Leads (LR-082), var man än står.
+        if (id.startsWith("lead:")) ga(`${bas}/iris/leads?lead=${encodeURIComponent(id.slice("lead:".length))}`);
       }}
     />
   );

@@ -25,17 +25,25 @@ export type Ringdel = { nyckel: string; namn: Localized; antal: number; farg: st
 
 /**
  * Ringen: delarna runt om, totalen i mitten, förklaringen bredvid (under på
- * telefon). `enhet` är det som räknas ("bolag", "leads"). `totalt` är talet i
- * mitten när det är fler än delarnas summa (privatpersoner har ingen sektor men
- * räknas i registret): då säger ringen samma tal som nyckeltalet bredvid.
+ * telefon). `enhet` är det som räknas i flertal ("bolag", "leads") och
+ * `enhetEtt` samma sak i ental ("lead", "körning"), för talet 1 i mitten och i
+ * tipset. `totalt` är talet i mitten när det är fler än delarnas summa
+ * (privatpersoner har ingen sektor men räknas i registret): då säger ringen samma
+ * tal som nyckeltalet bredvid.
+ *
+ * `utanMitt` döljer talet i mitten. Använd den på den andra ringen i ett kort som
+ * räknar samma poster en gång till (leadsen per status och per kontaktväg), så att
+ * samma total inte står två gånger.
  */
 export function Ringdiagram({
   delar,
   enhet,
   etikett,
+  enhetEtt,
   totalt: helt,
-  storlek = 200
-}: Readonly<{ delar: Ringdel[]; enhet: Localized; etikett: Localized; totalt?: number; storlek?: number }>) {
+  storlek = 200,
+  utanMitt = false
+}: Readonly<{ delar: Ringdel[]; enhet: Localized; enhetEtt?: Localized; etikett: Localized; totalt?: number; storlek?: number; utanMitt?: boolean }>) {
   const { text, locale } = useLocale();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const [aktiv, setAktiv] = useState(false);
@@ -44,6 +52,7 @@ export function Ringdiagram({
   const andel = (n: number) => (totalt > 0 ? Math.round((n / totalt) * 100) : 0);
   const beskrivning = synliga.map((d) => `${text(d.namn)} ${d.antal}`).join(", ");
   const inre = Math.round(storlek * 0.34);
+  const enheten = (n: number) => text(n === 1 && enhetEtt ? enhetEtt : enhet);
 
   return (
     <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:gap-8">
@@ -51,7 +60,7 @@ export function Ringdiagram({
         className="relative shrink-0"
         style={{ width: storlek, height: storlek }}
         role="img"
-        aria-label={`${text(etikett)}: ${tal(totalt)} ${text(enhet)}, ${beskrivning}`}
+        aria-label={`${text(etikett)}: ${tal(totalt)} ${enheten(totalt)}, ${beskrivning}`}
       >
         <PieChart width={storlek} height={storlek} onMouseLeave={() => setAktiv(false)}>
           <Pie
@@ -89,21 +98,23 @@ export function Ringdiagram({
                     <span className="font-semibold">{text(rad.namn)}</span>
                   </span>
                   <span className="mt-0.5 block whitespace-nowrap tabular-nums text-ink-muted">
-                    {`${tal(rad.antal)} ${text(enhet)}, ${text({ sv: `${andel(rad.antal)} %`, en: `${andel(rad.antal)}%` })}`}
+                    {`${tal(rad.antal)} ${enheten(rad.antal)}, ${text({ sv: `${andel(rad.antal)} %`, en: `${andel(rad.antal)}%` })}`}
                   </span>
                 </div>
               );
             }}
           />
         </PieChart>
-        <figcaption
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-150"
-          style={{ opacity: aktiv ? 0 : 1 }}
-          aria-hidden
-        >
-          <span className="crm-tal text-[2rem] leading-none text-ink">{tal(totalt)}</span>
-          <span className="mt-1 text-[0.8125rem] text-ink-muted">{text(enhet)}</span>
-        </figcaption>
+        {utanMitt ? null : (
+          <figcaption
+            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-150"
+            style={{ opacity: aktiv ? 0 : 1 }}
+            aria-hidden
+          >
+            <span className="crm-tal text-[2rem] leading-none text-ink">{tal(totalt)}</span>
+            <span className="mt-1 text-[0.8125rem] text-ink-muted">{enheten(totalt)}</span>
+          </figcaption>
+        )}
       </figure>
       <ul className="grid w-full grid-cols-[auto_1fr_auto_auto] items-center gap-x-3 gap-y-2.5 text-[0.875rem] sm:w-auto sm:min-w-[14rem]">
         {synliga.map((d) => (
