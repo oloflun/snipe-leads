@@ -5046,6 +5046,12 @@ async def kombinera_leadslistor(
         )
     await storage.set_lead_list_status(tenant_id, ny["id"], status="klar")
     ny["status"] = "klar"
+    from ..leads import webbpool
+
+    # Raderna bär källans source_name, så att GET /listor/{id} känner igen
+    # en webbpoolsrad även i den kombinerade listan (SEC-03).
+    if not await webbpool.far_se(storage, tenant_id):
+        nya = [webbpool.dolj_listrad(r) for r in nya]
     return {"list": ny, "items": nya, "dubbletter_bort": dubbletter}
 
 
@@ -5071,7 +5077,7 @@ async def hamta_leadslista(
 
     items = await storage.list_lead_list_items(tenant["tenant_id"], list_id)
     if not await webbpool.far_se(storage, tenant["tenant_id"]):
-        items = [webbpool.dolj(i) for i in items]
+        items = [webbpool.dolj_listrad(i, lista) for i in items]
     # Radens lead (migration 110): utkaststatusen ur samma härledning som
     # Iris-tabellen, så att listan visar samma läge som ett Iris-lead.
     kopplade = [str(i["prospect_id"]) for i in items if i.get("prospect_id")]

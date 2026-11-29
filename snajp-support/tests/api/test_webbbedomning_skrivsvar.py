@@ -125,6 +125,38 @@ async def test_lanet_gar_inte_ut_till_en_kund_som_inte_far_se_bedomningen(monkey
         assert all("lan" not in r for r in rader)
 
 
+async def test_webbpoolsradens_skal_och_kalla_gar_inte_ut(monkeypatch):
+    """SEC-03 (2026-11-29): en webbpoolsrads signal_detalj ÄR bedömningen och
+    source_name avslöjar poolen. Båda nollas för en kund utanför synliga(),
+    i listan och i Kombinera listors svar, också i den kombinerade listan."""
+    monkeypatch.delenv("WEBBBEDOMNING_SYNLIG", raising=False)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        listor = []
+        for titel, kalla in (("Poolen", "webbpool"), ("Egna", "sok")):
+            lista = await storage.create_lead_list(T, titel=titel, icp={}, antal=1, kalla=kalla)
+            await storage.add_lead_list_item(
+                T, list_id=lista["id"], company_name=f"{titel}bolaget AB", source_name="webbpool",
+                signal_detalj="Akut · modernitet 3/10", contact_email=f"info@{titel.lower()}.se",
+            )
+            await storage.set_lead_list_status(T, lista["id"], status="klar")
+            listor.append(lista)
+
+        async with _klient() as klient:
+            pool = await klient.get(f"/api/leads/listor/{listor[0]['id']}", headers=DEMO)
+            komb = await klient.post(
+                "/api/leads/listor/kombinera", headers=DEMO,
+                json={"titel": "Ihop", "list_ids": [l["id"] for l in listor], "kontaktfilter": "alla"},
+            )
+            assert komb.status_code == 201, komb.text
+            ihop = await klient.get(f"/api/leads/listor/{komb.json()['list']['id']}", headers=DEMO)
+
+        assert pool.status_code == 200 and ihop.status_code == 200
+        rader = pool.json()["items"] + komb.json()["items"] + ihop.json()["items"]
+        assert len(rader) == 5
+        assert all(r["signal_detalj"] is None and r["source_name"] is None for r in rader)
+
+
 def test_varje_prospektsvar_gar_genom_grinden():
     """En ny väg som svarar med en prospektrad ska inte kunna glömma grinden."""
     kalla = (Path(__file__).resolve().parents[2] / "app" / "api" / "leads.py").read_text(encoding="utf-8")
