@@ -1,0 +1,145 @@
+"use client";
+
+import { createContext, useContext, useId, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { LogOut } from "lucide-react";
+import { Icon } from "@astryxdesign/core/Icon";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Sida } from "@/components/crm/app/Sida";
+import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
+import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { INSTALLNINGSSEKTIONER, sektionsvag, synligaGrupper, type Installningssektion } from "@/lib/crm/installningar";
+import { useLocale } from "@/lib/i18n";
+// .crm-installningsmeny och de andra CRM-vyernas klasser, också när sidan öppnas direkt.
+import "@/components/crm/app/crm-vyer.css";
+
+/**
+ * NYTT MÖNSTER (steg 5.1): inställningsskalet, efter Twentys inställningssidor
+ * (twenty-12 UX-088, UX-208) och Astryx mall `settings-sidebar`. Varje sektion i
+ * fas 5 (Vad ni säljer, Kunskapsbas, Inkorgar, Team ...) ritas i det här skalet
+ * och bygger bara sitt innehåll:
+ *
+ * - `Installningsskal`: sidan. `Sida` med rubriken Inställningar, och i bladet en
+ *   grupperad undermeny till vänster (Astryx `List` per grupp, en `ListItem` per
+ *   sektion, vald sektion markerad) med Logga ut nederst (IN-011), och sektionen
+ *   till höger. Under 768 px står ett val överst i stället för menyn. Menyn och
+ *   sektionen rullar var för sig.
+ * - `Sektion`: sektionens ram. Rubriken och beskrivningen ur registret
+ *   (lib/crm/installningar.ts, IN-010), sektionens egna knappar till höger,
+ *   en valfri vyrad (flikar inom sektionen) och innehållet.
+ *
+ * Vilka sektioner som syns avgörs av registret, och vilka som går att öppna av
+ * servern (app/crm/installningar/[[...sektion]]/page.tsx). Menyn är en artighet.
+ * Undermenyn är sidans egen meny, inte en kategori i sidofältet: sidofältet har
+ * bara posten Inställningar i foten.
+ */
+
+const SektionKontext = createContext<Installningssektion | null>(null);
+
+export function Installningsskal({ bas, aktiv, children }: Readonly<{ bas: string; aktiv: string; children: React.ReactNode }>) {
+  const { text } = useLocale();
+  const router = useRouter();
+  const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
+  const { loggaUt } = useSkaletsAtgarder();
+  const grupper = useMemo(() => synligaGrupper({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
+  const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
+  const menynamn = text({ sv: "Inställningar", en: "Settings" });
+
+  // Telefonens val: samma grupper och sektioner som menyn. Ett byte frågar först om något är osparat (Osparat.tsx).
+  const byt = (nyckel: string) => {
+    if (nyckel === aktiv) return;
+    const mal = sektionsvag(bas, nyckel);
+    lamnaSidan(mal, () => router.push(mal));
+  };
+
+  return (
+    <Sida objekt="installningar" rubrik={menynamn} utfyllnad="tavla">
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label={menynamn} className="crm-installningsmeny hidden w-[248px] shrink-0 flex-col gap-5 overflow-y-auto px-3 pb-4 pt-4 md:flex">
+          {grupper.map((g) => (
+            <List
+              key={g.nyckel}
+              density="balanced"
+              edge="padded"
+              header={<span className="crm-installningsgrupp">{text(g.namn)}</span>}
+            >
+              {g.sektioner.map((s) => (
+                <ListItem
+                  key={s.nyckel}
+                  label={text(s.namn)}
+                  href={sektionsvag(bas, s.nyckel)}
+                  startContent={<Icon icon={s.ikon} size="sm" color={s.nyckel === aktiv ? "primary" : "secondary"} />}
+                  isSelected={s.nyckel === aktiv}
+                />
+              ))}
+            </List>
+          ))}
+          {/* Utloggningen hör till kontot och står under menyn, avskild med en linje (IN-011). */}
+          {signedIn ? (
+            <div className="mt-auto border-t border-ink/[0.08] pt-3">
+              <List density="balanced" edge="padded">
+                <ListItem
+                  label={text({ sv: "Logga ut", en: "Sign out" })}
+                  description={userEmail ?? undefined}
+                  startContent={<Icon icon={LogOut} size="sm" color="secondary" />}
+                  onClick={() => void loggaUt()}
+                />
+              </List>
+            </div>
+          ) : null}
+        </nav>
+        <div className="crm-installningsinnehall min-w-0 flex-1 overflow-y-auto">
+          <div className="px-4 pt-3 md:hidden">
+            <Selector
+              label={menynamn}
+              isLabelHidden
+              variant="secondary"
+              size="md"
+              value={aktiv}
+              onChange={(v) => v && byt(String(v))}
+              options={grupper.map((g) => ({
+                type: "section" as const,
+                title: text(g.namn),
+                options: g.sektioner.map((s) => ({ value: s.nyckel, label: text(s.namn) }))
+              }))}
+            />
+          </div>
+          <SektionKontext.Provider value={sektion}>{children}</SektionKontext.Provider>
+        </div>
+      </div>
+    </Sida>
+  );
+}
+
+/**
+ * Sektionens ram i skalet: rubriken (Geist halvfet; Fraunces står bara i sidhuvudet)
+ * och beskrivningen ur registret, `atgarder` till höger om rubriken, `vyrad` under
+ * den (sektionens flikar), och innehållet. Rubriken är sektionens `h2`, och
+ * sektionen är en region med den som namn.
+ */
+export function Sektion({ atgarder, vyrad, children }: Readonly<{ atgarder?: React.ReactNode; vyrad?: React.ReactNode; children: React.ReactNode }>) {
+  const { text } = useLocale();
+  const sektion = useContext(SektionKontext);
+  const id = useId();
+  return (
+    <section aria-labelledby={sektion ? id : undefined} className="flex flex-col">
+      {sektion ? (
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 sm:px-6 md:pt-5">
+          <div className="min-w-0">
+            {/* På telefon står sektionens namn redan i valet ovanför: rubriken finns kvar för skärmläsaren. */}
+            <h2 id={id} className="sr-only break-words font-sans text-[1.125rem] font-semibold leading-7 tracking-normal text-ink md:not-sr-only">
+
+              {text(sektion.namn)}
+            </h2>
+            {sektion.beskrivning ? <p className="mt-0.5 max-w-[68ch] text-[0.875rem] leading-relaxed text-ink-muted">{text(sektion.beskrivning)}</p> : null}
+          </div>
+          {atgarder ? <div className="flex flex-wrap items-center gap-2">{atgarder}</div> : null}
+        </div>
+      ) : null}
+      {vyrad ? <div className="px-4 pt-3 sm:px-6">{vyrad}</div> : null}
+      <div className="px-4 pb-8 pt-2 sm:px-6">{children}</div>
+    </section>
+  );
+}

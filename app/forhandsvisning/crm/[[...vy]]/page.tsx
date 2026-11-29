@@ -7,7 +7,8 @@ import "@/lib/fonts-rubrik";
  * Förhandsvisning (2026-11-25): Snajp CRM med påhittade bolag, ingen databas
  * och ingen inloggning. /forhandsvisning/crm/oversikt (start), /bolag,
  * /personer, /affarer, /uppgifter, /synk, /sparrar och /utvecklare. Vägar i flera
- * led (`iris/leads`) går vidare hela, så att vyer under en grupp går att visa.
+ * led (`iris/leads`) går vidare hela, så att vyer under en grupp går att visa,
+ * också inställningarnas sektioner (`installningar/iris`, steg 5.1).
  * Temat följer samma cookie som resten av appen.
  *
  * Lägen i adressen: `?vy=kund` (kundens nivå), `?besok=1` (kundbesök),

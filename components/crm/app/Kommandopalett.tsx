@@ -17,6 +17,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { crmAnrop, type Bolag, type Sida } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { STATUS_ETIKETT } from "@/lib/crm/iris/lead";
+import { sektionsvag, synligaSektioner } from "@/lib/crm/installningar";
 import type { Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 
@@ -28,6 +29,8 @@ type Traff = SearchableItem<{
   /** Gå till: postens ikon och ton ur navigeringsregistret. */
   ton?: Ton;
   ikon?: LucideIcon;
+  /** Fler ord träffen hittas på än namnet: inställningarnas sektioner hittas också på "inställningar". */
+  sok?: string;
   ort?: string | null;
   /** Ett lead: läget i klartext ("Kontaktad", "Arkiverad") till höger. */
   lage?: string | null;
@@ -58,7 +61,8 @@ const enkel = (s: string) => s.toLocaleLowerCase("sv").normalize("NFD").replace(
 
 /**
  * Kommandopaletten (DESIGN-CRM.md § Skalet), Ctrl K och Cmd K: Gå till (samma
- * poster som sidofältet, ur navigeringsregistret), Skapa (nytt bolag, ny affär, ny
+ * poster som sidofältet, ur navigeringsregistret), Inställningar (steg 5.1: de
+ * sektioner skalets undermeny visar, ur lib/crm/installningar.ts), Skapa (nytt bolag, ny affär, ny
  * uppgift, ny anslutning, ny spärr, ny nyckel; bara när `useSkrivratt` släpper
  * fram skrivningar), för plattformsadmin Byt kund, och
  * Bolag, som söks mot `/v1/companies?q=` medan man skriver, och Leads (steg 4.12,
@@ -94,7 +98,9 @@ export function Kommandopalett({
   // Bolagssöket bland leads finns där Leads finns (produkten Leads).
   const harLeads = poster.some((p) => p.nyckel === "iris/leads");
   // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
-  const { addons, isDemo, vy } = useDashboard();
+  const { addons, isDemo, vy, products, isPlatformAdmin } = useDashboard();
+  // Inställningarnas sektioner (steg 5.1): samma som skalets undermeny visar, ur registret.
+  const sektioner = useMemo(() => synligaSektioner({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
   const harListor = poster.some((p) => p.nyckel === "iris/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
 
   // Ctrl K överallt och Cmd K på Mac. Den första träffen vinner, så inget körs två gånger.
@@ -120,6 +126,15 @@ export function Kommandopalett({
         label: text(p.namn),
         auxiliaryData: { group: ga, slag: "ga", mal: `${bas}/${p.nyckel}`, ikon: p.ikon, ton: p.ton }
       })),
+      // Inställningar, med sektionerna som mål. Gruppens namn är sökbart, så "inställningar" hittar alla.
+      ...sektioner.map<Traff>((sektion) => {
+        const installningar = text({ sv: "Inställningar", en: "Settings" });
+        return {
+          id: `ga:installningar/${sektion.nyckel}`,
+          label: text(sektion.namn),
+          auxiliaryData: { group: installningar, slag: "ga", mal: sektionsvag(bas, sektion.nyckel), ikon: sektion.ikon, ton: "mineral", sok: installningar }
+        };
+      }),
       ...(farSkriva ? skapa : []),
       ...(farKoraIris && harKorningar
         ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/korningar?ny=1`, ikon: Radar } }]
@@ -132,7 +147,7 @@ export function Kommandopalett({
         ? [{ id: "gor:bytkund", label: text({ sv: "Byt kund", en: "Switch customer" }), auxiliaryData: { group: text({ sv: "Plattform", en: "Platform" }), slag: "gor" as const, mal: "", ikon: Repeat } }]
         : [])
     ];
-  }, [text, bas, poster, bytKund, farSkriva, farKoraIris, harKorningar, harListor]);
+  }, [text, bas, poster, sektioner, bytKund, farSkriva, farKoraIris, harKorningar, harListor]);
 
   // Stabil källa: en ny källa medan paletten är öppen kör om sökningen.
   const kalla = useMemo<SearchSource<Traff>>(() => {
@@ -145,7 +160,7 @@ export function Kommandopalett({
       cancel: () => styrning?.abort(),
       async search(fraga) {
         const q = enkel(fraga.trim());
-        const lokala = kommandon.filter((k) => enkel(k.label).includes(q));
+        const lokala = kommandon.filter((k) => enkel(k.label).includes(q) || (k.auxiliaryData?.sok != null && enkel(k.auxiliaryData.sok).includes(q)));
         if (q.length < 2) return lokala;
         const denna = new AbortController();
         styrning = denna;

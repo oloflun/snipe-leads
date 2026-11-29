@@ -40,7 +40,7 @@ import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components
 import { TillaggSaknas, TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
 import { SYSTEMNAMN } from "@/lib/crm/api";
 import { attRatta } from "@/lib/crm/felkoder";
-import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
+import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, vagUnder, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
 
@@ -463,10 +463,12 @@ export function CrmRam({
                   footer={
                     <div className="flex flex-col gap-1">
                       {hopfalld ? null : <Synkkort bas={bas} />}
+                      {/* Inställningsskalet (steg 5.1): sektionerna står i sidans egen undermeny, inte i sidofältet. */}
                       <SideNavItem
                         label={text({ sv: "Inställningar", en: "Settings" })}
-                        href="/settings"
+                        href={`${bas}/installningar`}
                         icon={<Objektikon ikon={Settings} ton="mineral" storlek={24} />}
+                        isSelected={vagUnder(vag, bas) === "installningar" || vagUnder(vag, bas).startsWith("installningar/")}
                       />
                       <SideNavItem label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} href="/dashboard" icon={ArrowLeft} />
                     </div>

@@ -9,7 +9,8 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Panelkort, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
-import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Felruta } from "@/components/crm/app/Sida";
+import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { OsparatSkydd, useLamna } from "@/components/crm/app/installningar/Osparat";
 import { AutomationSektion } from "@/components/crm/app/installningar/iris/AutomationSektion";
 import { IrisKonfigKontext, type IrisKonfigLage } from "@/components/crm/app/installningar/iris/delar";
@@ -26,15 +27,17 @@ import "@/components/crm/app/crm-vyer.css";
 
 /**
  * Iris inställningar (steg 4.5, `/crm/installningar/iris`): allt som styr Iris på
- * en sida (IN-100), i sex avsnitt som var och en är en egen komponent, så att de
- * går att lyfta in i inställningsskalet i steg 5.1 utan att skrivas om. Sidan
+ * en sida (IN-100), i sex avsnitt som var och en är en egen komponent. Sedan steg
+ * 5.1 står sidan i inställningsskalet som sektionen Målgrupp och automation under
+ * gruppen Iris (`Sektion` i Installningsskal.tsx ger rubriken), med avsnitten som
+ * flikar under rubriken och Körningar till höger om den. Sidan
  * hämtar konfigen en gång (`GET /leads/config`) och ger avsnitten den genom
  * `IrisKonfigKontext`; varje avsnitt sparar för sig och säger utfallet där.
  *
  * Avsnittet står i adressen (`?flik=automation`), så att en omladdning visar
  * samma. Osparade ändringar frågas om innan man byter avsnitt eller lämnar sidan
- * (`OsparatSkydd`). Sidan nås från arbetsyteväxlarens meny och från Körningar,
- * inte som en egen post i sidofältet.
+ * (`OsparatSkydd`). Sidan nås från skalets meny, från arbetsyteväxlarens meny
+ * och från Körningar, inte som en egen post i sidofältet.
  *
  * Under ett kundbesök ändras ingenting: inställningarna har inget testläge, och en
  * sparning hade ändrat kundens riktiga Iris. I demon visas bara profilen och
@@ -163,12 +166,9 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
   );
 
   return (
-    <Sida
-      objekt="installningar"
-      rubrik={text({ sv: "Iris inställningar", en: "Iris settings" })}
+    <Sektion
       atgarder={<Button variant="secondary" label={text({ sv: "Körningar", en: "Runs" })} icon={<Icon icon={Radar} size="sm" />} href={`${bas}/iris/korningar`} />}
       vyrad={vyval}
-      utfyllnad="sida"
     >
       {fel && !konfig ? (
         // IN-106: utan hämtade inställningar visas inget formulär, så att tomma fält aldrig skriver över kundens.
@@ -197,7 +197,7 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
           {flik === "onskemal" ? <OnskemalSektion /> : null}
         </IrisKonfigKontext.Provider>
       )}
-    </Sida>
+    </Sektion>
   );
 }
 

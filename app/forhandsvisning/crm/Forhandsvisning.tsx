@@ -15,8 +15,9 @@ import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
 import { ListaVy } from "@/components/crm/app/iris/ListaVy";
 import { ListorVy } from "@/components/crm/app/iris/ListorVy";
 import { KampanjerVy } from "@/components/crm/app/iris/KampanjerVy";
-import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
+import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
+import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKorningar } from "./svar/korningar";
@@ -1553,7 +1554,7 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
 };
 
 /** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer", "kundtjanst", "installningar/iris"];
+const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer", "kundtjanst"];
 
 export function CrmForhandsvisning({
   tema,
@@ -1569,7 +1570,12 @@ export function CrmForhandsvisning({
   const korning = vy.startsWith("iris/korningar/") ? vy.slice("iris/korningar/".length) : null;
   // `iris/listor/<id>`: listans egen sida (steg 4.9).
   const listaId = vy.startsWith("iris/listor/") ? vy.slice("iris/listor/".length) : null;
-  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : KANDA_VYER.includes(vy) ? vy : "oversikt";
+  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
+  // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
+  const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
+  const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
+  const sektionOppen = sektion != null && sektionTillaten(sektion, state);
+  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : KANDA_VYER.includes(vy) ? vy : "oversikt";
 
   return (
     <DashboardProvider state={state}>
@@ -1601,7 +1607,7 @@ export function CrmForhandsvisning({
         {visad === "iris/kampanjer" ? <KampanjerVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
-        {visad === "installningar/iris" ? <IrisInstallningarVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "installningar" && sektion ? <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} /> : null}
       </CrmRam>
     </DashboardProvider>
   );

@@ -440,3 +440,23 @@
 .crm-tabell tbody tr[data-saljstatus="nej"] { background-color: oklch(var(--danger) / 0.05); }
 .crm-saljrad-ej_svar,
 .crm-tabell tbody tr[data-saljstatus="ej_svar"] { background-color: oklch(var(--ochre) / 0.09); }
+
+/* ---------------------------------------------------------------------------
+ * Inställningsskalet (steg 5.1, installningar/Installningsskal.tsx): undermenyn
+ * till vänster i bladet med en hårlinje mot sektionen, och gruppernas namn i
+ * kolumnrubrikens form (13 px halvfet, dämpad, ingen versal).
+ * ------------------------------------------------------------------------- */
+@media (min-width: 768px) {
+  .crm-installningsmeny {
+    border-right: 1px solid oklch(var(--ink) / 0.08);
+  }
+}
+.crm-installningsgrupp {
+  display: block;
+  padding-inline: 12px;
+  padding-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: oklch(var(--ink-muted));
+}
