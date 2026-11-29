@@ -1855,8 +1855,12 @@ async def _erbjudandelage(storage, tenant_id: str, settings: dict) -> dict:
         # Kundens produkter: villkoren kan skrivas per produkt.
         "produkter": [p["namn"] for p in las_produkter(settings)],
         **val,
-        "resultat": erbjudanden.sammanstall(
-            await storage.erbjudande_utfall(tenant_id), val, await storage.struktur_utfall(tenant_id)
+        # Demolänkens klick och besök bara i Admin-översikten (SEC-08,
+        # api/admin.py:tenant_demolank).
+        "resultat": erbjudanden.utan_demolank(
+            erbjudanden.sammanstall(
+                await storage.erbjudande_utfall(tenant_id), val, await storage.struktur_utfall(tenant_id)
+            )
         ),
     }
 
@@ -1898,18 +1902,18 @@ async def put_leads_erbjudanden(
     return await _erbjudandelage(storage, tenant["tenant_id"], saved)
 
 
-@router.get("/api/leads/demobesok")
-async def get_leads_demobesok(
-    request: Request, tenant: dict = Depends(require_tenant), limit: int = 200
-) -> dict:
+async def demolankslage(storage, tenant_id: str, limit: int = 200) -> dict:
     """Vilka som klickat på demolänken i utkasten och vilka som faktiskt
     besökt demon (app/leads/demolank.py, migration 116). Ett klick utan besök
-    kan vara mottagarens e-postskydd; ett besök är en människa på sidan."""
-    storage = request.app.state.storage
-    tenant_id = tenant["tenant_id"]
+    kan vara mottagarens e-postskydd; ett besök är en människa på sidan.
+
+    Antons beslut 2026-11-29: ENDAST i Admin-översikten. Kundens väg
+    GET /api/leads/demobesok är borttagen; datan lämnar bara master-vägen
+    GET /api/admin/tenants/{id}/demolank (api/admin.py, SEC-08)."""
     rader = await storage.demobesok(tenant_id, limit=max(1, min(limit, 500)))
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    namn = {k: e.namn for k, e in erbjudanden.armar(erbjudanden.normalisera(settings.get("erbjudanden"))).items()}
+    val = erbjudanden.normalisera(settings.get("erbjudanden"))
+    namn = {k: e.namn for k, e in erbjudanden.armar(val).items()}
     return {
         "besokare": [
             {
@@ -1928,6 +1932,13 @@ async def get_leads_demobesok(
             for r in rader
         ],
         "totalt": await storage.demolank_totalt(tenant_id),
+        # Klick och besök per erbjudande och struktur, som kundens
+        # /api/leads/erbjudanden inte längre bär.
+        "resultat": erbjudanden.bara_demolank(
+            erbjudanden.sammanstall(
+                await storage.erbjudande_utfall(tenant_id), val, await storage.struktur_utfall(tenant_id)
+            )
+        ),
     }
 
 

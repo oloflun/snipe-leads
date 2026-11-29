@@ -720,6 +720,30 @@ def _ledare(utfall: list[dict[str, Any]]) -> tuple[str | None, float | None]:
     return ledare, p
 
 
+#: Demolänkens mått per arm. Antons beslut 2026-11-29: syns ENDAST i
+#: Admin-översikten, så de lämnar bara master-vägen (api/admin.py, SEC-08).
+DEMOLANKSFALT = ("klick", "besok", "klick_andel", "besok_andel")
+
+
+def utan_demolank(resultat: dict[str, Any]) -> dict[str, Any]:
+    """`sammanstall` utan demolänkens mått, så som kunden får det."""
+    return {
+        **resultat,
+        **{
+            dim: [{f: v for f, v in arm.items() if f not in DEMOLANKSFALT} for arm in resultat.get(dim) or []]
+            for dim in ("armar", "strukturer")
+        },
+    }
+
+
+def bara_demolank(resultat: dict[str, Any]) -> dict[str, Any]:
+    """Bara demolänkens mått per arm och struktur, för Admin-översikten."""
+    return {
+        dim: [{f: arm.get(f) for f in ("nyckel", "namn", "skickade", *DEMOLANKSFALT)} for arm in resultat.get(dim) or []]
+        for dim in ("armar", "strukturer")
+    }
+
+
 #: Strukturernas namn i mätningen (app/leads/utkaststruktur.py).
 STRUKTURNAMN = {"a": "A", "b": "B"}
 

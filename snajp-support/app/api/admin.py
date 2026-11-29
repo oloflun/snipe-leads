@@ -20,7 +20,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import get_settings
-from .deps import require_master_key
+from .deps import kraev_uuid, require_master_key
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key)])
 
@@ -41,6 +41,16 @@ async def list_tenant_runs(request: Request, tenant_id: str, limit: int = 50) ->
         tenant_id=tenant_id, limit=min(limit, 200)
     )
     return {"runs": runs}
+
+
+@router.get("/tenants/{tenant_id}/demolank")
+async def tenant_demolank(request: Request, tenant_id: str, limit: int = 200) -> dict:
+    """Demolänkens klick och besök för en kund. Antons beslut 2026-11-29: syns
+    ENDAST i Admin-översikten, så datan har ingen kundväg (SEC-08)."""
+    from .leads import demolankslage
+
+    kraev_uuid(tenant_id, "Kunden")
+    return await demolankslage(request.app.state.storage, tenant_id, limit)
 
 
 @router.get("/runs")
