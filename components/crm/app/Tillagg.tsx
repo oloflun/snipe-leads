@@ -56,11 +56,24 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
 }
 
 /**
+ * Vyerna som kräver tillägget Snajp CRM: Kunder (Bolag, Personer, Affärer,
+ * Uppgifter) och Data (Synk, Spärrar, Utvecklare). Saknas tillägget står helsidan
+ * i vyns ställe, och resten av CRM:et (Översikten, Leads, Support, Inställningar)
+ * öppnas som vanligt (steg 6.1, UI-16). Fram till steg 6.1 stängde skalet allt.
+ * En ny vy under Kunder eller Data läggs i den här, i appens sida och i
+ * förhandsvisningen, och får `tillagg: "crm"` i lib/crm/navigering.ts.
+ */
+export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
+  return useTillgang() === "saknas" ? <TillaggSaknas bas={bas} /> : children;
+}
+
+/**
  * Helsidan i skalets form när tillägget saknas: vad Snajp CRM är, att det är ett
  * tillägg som ingår fritt under provperioden, och vägen vidare. Plattformsadmin
- * får veta var tillägget slås på; en kund att höra av sig till Snajp.
+ * får veta var tillägget slås på; en kund att höra av sig till Snajp. Den andra
+ * knappen leder till översikten, som öppnas utan tillägget.
  */
-export function TillaggSaknas() {
+export function TillaggSaknas({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text } = useLocale();
   const admin = useDashboard().isPlatformAdmin;
 
@@ -98,7 +111,7 @@ export function TillaggSaknas() {
               ) : (
                 <Button variant="primary" label={text({ sv: "Mejla Snajp", en: "Email Snajp" })} href="mailto:kontakt@snajp.se" />
               )}
-              <Button variant="secondary" label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} icon={<Icon icon={ArrowLeft} size="sm" />} href="/dashboard" />
+              <Button variant="secondary" label={text({ sv: "Till översikten", en: "Go to the overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={`${bas}/oversikt`} />
             </div>
           </section>
         </Card>

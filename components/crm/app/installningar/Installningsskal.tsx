@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useId, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { ArrowUpRight, LogOut } from "lucide-react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -10,7 +10,7 @@ import { Sida } from "@/components/crm/app/Sida";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionsvag, synligaGrupper, type Installningssektion } from "@/lib/crm/installningar";
+import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, menyGrupper, menyvag, type Installningssektion } from "@/lib/crm/installningar";
 import { useLocale } from "@/lib/i18n";
 // .crm-installningsmeny och de andra CRM-vyernas klasser, också när sidan öppnas direkt.
 import "@/components/crm/app/crm-vyer.css";
@@ -51,7 +51,9 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   const aktiv = angiven ?? ((vag.startsWith(`${prefix}/`) ? vag.slice(prefix.length + 1).replace(/\/+$/, "") : "") || FORSTA_SEKTION);
   const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
   const { loggaUt } = useSkaletsAtgarder();
-  const grupper = useMemo(() => synligaGrupper({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
+  // Byggda sektioner, och de som ännu bara finns i arbetsytan som länk dit (steg 6.1).
+  const grupper = useMemo(() => menyGrupper({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
+  const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
   const menynamn = text({ sv: "Inställningar", en: "Settings" });
   const utloggning = (
@@ -68,7 +70,10 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   // Telefonens val: samma grupper och sektioner som menyn. Ett byte frågar först om något är osparat (Osparat.tsx).
   const byt = (nyckel: string) => {
     if (nyckel === aktiv) return;
-    const mal = sektionsvag(bas, nyckel);
+    const vald = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
+    if (!vald) return;
+    const mal = menyvag(bas, vald);
+    if (!mal) return;
     lamnaSidan(mal, () => router.push(mal));
   };
 
@@ -83,15 +88,33 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               edge="padded"
               header={<span className="crm-installningsgrupp">{text(g.namn)}</span>}
             >
-              {g.sektioner.map((s) => (
-                <ListItem
-                  key={s.nyckel}
-                  label={text(s.namn)}
-                  href={sektionsvag(bas, s.nyckel)}
-                  startContent={<Icon icon={s.ikon} size="sm" color={s.nyckel === aktiv ? "primary" : "secondary"} />}
-                  isSelected={s.nyckel === aktiv}
-                />
-              ))}
+              {g.sektioner.map((s) =>
+                s.byggd ? (
+                  <ListItem
+                    key={s.nyckel}
+                    label={text(s.namn)}
+                    href={menyvag(bas, s) ?? undefined}
+                    startContent={<Icon icon={s.ikon} size="sm" color={s.nyckel === aktiv ? "primary" : "secondary"} />}
+                    isSelected={s.nyckel === aktiv}
+                  />
+                ) : (
+                  // Inte byggd här än: länken leder till dagens sida, märkt med en pil ut (steg 6.1, punkt 6).
+                  // I förhandsvisningen står posten utan länk (menyvag ger null, UI-29).
+                  <ListItem
+                    key={s.nyckel}
+                    label={
+                      <>
+                        {text(s.namn)}
+                        <span className="sr-only">, {iArbetsytan}</span>
+                      </>
+                    }
+                    href={menyvag(bas, s) ?? undefined}
+                    isDisabled={menyvag(bas, s) == null}
+                    startContent={<Icon icon={s.ikon} size="sm" color="secondary" />}
+                    endContent={<Icon icon={ArrowUpRight} size="sm" color="secondary" />}
+                  />
+                )
+              )}
             </List>
           ))}
           {/* Utloggningen hör till kontot och står under menyn, avskild med en linje (IN-011). */}
@@ -109,7 +132,7 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               options={grupper.map((g) => ({
                 type: "section" as const,
                 title: text(g.namn),
-                options: g.sektioner.map((s) => ({ value: s.nyckel, label: text(s.namn) }))
+                options: g.sektioner.map((s) => ({ value: s.nyckel, label: s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})` }))
               }))}
             />
           </div>

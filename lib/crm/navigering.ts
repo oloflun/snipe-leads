@@ -69,11 +69,13 @@ const OVERSIKT_KORT: Localized = { sv: "Översikt", en: "Overview" };
 
 export const NAVPOSTER: Navpost[] = [
   fran("oversikt"),
-  // Kunder: registret och arbetet med det.
-  fran("bolag", "kunder"),
-  fran("personer", "kunder"),
-  fran("affarer", "kunder"),
-  fran("uppgifter", "kunder"),
+  // Kunder: registret och arbetet med det. Kunder och Data är tillägget Snajp CRM
+  // (steg 6.1, UI-16, funktionslistan "alla med CRM-tillägget"): bara de sju posterna
+  // grindas på det, och vyerna visar själva helsidan när det saknas (KraverTillagg).
+  fran("bolag", "kunder", { tillagg: "crm" }),
+  fran("personer", "kunder", { tillagg: "crm" }),
+  fran("affarer", "kunder", { tillagg: "crm" }),
+  fran("uppgifter", "kunder", { tillagg: "crm" }),
   // Leads (produkten Leads). Översikten (steg 4.11) leder kategorin.
   {
     nyckel: "iris",
@@ -114,9 +116,9 @@ export const NAVPOSTER: Navpost[] = [
     produkt: "support",
     byggd: true
   },
-  fran("synk", "data"),
-  fran("sparrar", "data"),
-  fran("utvecklare", "data")
+  fran("synk", "data", { tillagg: "crm" }),
+  fran("sparrar", "data", { tillagg: "crm" }),
+  fran("utvecklare", "data", { tillagg: "crm" })
 ];
 
 /** Det skalet vet om den som tittar: samma fält som `useDashboard()`. */
@@ -124,12 +126,20 @@ export type Navlage = {
   products: readonly ProductKey[];
   addons: readonly AddonKey[];
   isPlatformAdmin: boolean;
+  /**
+   * Når arbetsytan tillägget Snajp CRM, enligt backenden (Tillagg.tsx: `useTillgang`).
+   * Provperioden ger tillgång utan att tillägget står i `addons`, så backendens besked
+   * går före. Saknas fältet avgör `addons`.
+   */
+  crm?: boolean;
 };
 
 /** Får den som tittar se posten, bortsett från om den är byggd. */
 export function narbar(post: Navpost, lage: Navlage): boolean {
   if (post.produkt && !lage.products.includes(post.produkt)) return false;
-  if (post.tillagg && !lage.addons.includes(post.tillagg)) return false;
+  if (post.tillagg === "crm" && lage.crm !== undefined) {
+    if (!lage.crm) return false;
+  } else if (post.tillagg && !lage.addons.includes(post.tillagg)) return false;
   if (post.roll === "plattformsadmin" && !lage.isPlatformAdmin) return false;
   return true;
 }

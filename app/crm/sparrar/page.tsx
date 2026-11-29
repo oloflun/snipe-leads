@@ -1,5 +1,11 @@
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
+import { KraverTillagg } from "@/components/crm/app/Tillagg";
 
+/** Under Data: kräver tillägget Snajp CRM (steg 6.1, UI-16). */
 export default function Page() {
-  return <SparrarVy />;
+  return (
+    <KraverTillagg>
+      <SparrarVy />
+    </KraverTillagg>
+  );
 }

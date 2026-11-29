@@ -1,5 +1,11 @@
 import { BolagVy } from "@/components/crm/app/BolagVy";
+import { KraverTillagg } from "@/components/crm/app/Tillagg";
 
+/** Under Kunder: kräver tillägget Snajp CRM (steg 6.1, UI-16). */
 export default function Page() {
-  return <BolagVy />;
+  return (
+    <KraverTillagg>
+      <BolagVy />
+    </KraverTillagg>
+  );
 }

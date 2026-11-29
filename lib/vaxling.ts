@@ -75,6 +75,17 @@ export function startsida(vem: Vem | null | undefined, miljo: Miljo = process.en
   return anvanderCrm(vem, miljo) ? STARTSIDA_CRM : STARTSIDA_KLASSISK;
 }
 
+/**
+ * Startsidan, med den inloggade hämtad först när flaggan är på
+ * (lib/vaxling-server.ts: 404-sidan, inloggningen, onboardingen, adminytans grind).
+ * Med flaggan av svarar den dagens startsida utan att anropa `hamta`, så att ingen
+ * databasfråga ställs och ingenting kan ändras med flaggan av (lib/vaxling.test.ts).
+ */
+export async function startsidaFor(hamta: () => Promise<Vem | null>, miljo: Miljo = process.env): Promise<string> {
+  if (!crmForKunder(miljo)) return STARTSIDA_KLASSISK;
+  return startsida(await hamta(), miljo);
+}
+
 // ---------------------------------------------------------------------------
 // Omdirigeringarna (UI-20 till UI-24)
 // ---------------------------------------------------------------------------

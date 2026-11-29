@@ -37,7 +37,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { snajpTheme } from "@/lib/crm/astryx/snajp";
 import { ASTRYX_SVENSKA } from "@/lib/crm/astryx/svenska";
 import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components/crm/app/synklage";
-import { TillaggSaknas, TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
+import { TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
 import { SYSTEMNAMN } from "@/lib/crm/api";
 import { attRatta } from "@/lib/crm/felkoder";
 import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, vagUnder, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
@@ -212,12 +212,14 @@ function MobilSok({ oppna }: Readonly<{ oppna: () => void }>) {
 }
 
 /**
- * Vyn, eller helsidan om arbetsytan saknar tillägget (Tillagg.tsx) eller inte är
- * kopplad till agenterna än (SK-157). Avgörs en gång, i skalet.
+ * Vyn, eller helsidan om arbetsytan inte är kopplad till agenterna än (SK-157).
+ * Avgörs en gång, i skalet. Tillägget avgörs inte här sedan steg 6.1 (UI-16): bara
+ * vyerna under Kunder och Data kräver det, och de visar själva helsidan
+ * (`KraverTillagg` i Tillagg.tsx). Översikten, Leads, Support och Inställningar
+ * öppnas utan tillägget.
  */
 function Innehall({ children }: Readonly<{ children: React.ReactNode }>) {
   const tillgang = useTillgang();
-  if (tillgang === "saknas") return <TillaggSaknas />;
   if (tillgang === "aktiveras") {
     return (
       <Sida rubrik="Snajp CRM" utfyllnad="sida">
@@ -277,8 +279,19 @@ const HOPFALLD_NYCKEL = "snajp.crm.nav-hopfalld";
  *
  * `bas` är roten vyerna ligger under. Appen använder `/crm`, förhandsvisningen
  * `/forhandsvisning/crm`, och ramen är densamma i båda.
+ *
+ * Tillgången till tillägget (Tillagg.tsx) avgörs ytterst, så att navigeringen kan
+ * läsa den: Kunder och Data syns bara när backenden släpper fram tillägget (UI-16).
  */
-export function CrmRam({
+export function CrmRam(props: Parameters<typeof Ram>[0]) {
+  return (
+    <TillgangKalla>
+      <Ram {...props} />
+    </TillgangKalla>
+  );
+}
+
+function Ram({
   tema,
   bas = "/crm",
   arbetsyta,
@@ -306,7 +319,11 @@ export function CrmRam({
   const router = useRouter();
   const vag = usePathname() ?? "";
   const { products, addons, isPlatformAdmin } = useDashboard();
-  const lage = useMemo(() => ({ products, addons, isPlatformAdmin }), [products, addons, isPlatformAdmin]);
+  // Tillägget Snajp CRM: backendens besked när det kommit (provperioden räknas där),
+  // dessförinnan arbetsytans `addons` (lib/crm/navigering.ts: Navlage.crm).
+  const tillgang = useTillgang();
+  const crm = tillgang === "ja" ? true : tillgang === "saknas" ? false : addons.includes("crm");
+  const lage = useMemo(() => ({ products, addons, isPlatformAdmin, crm }), [products, addons, isPlatformAdmin, crm]);
   const kategorier = useMemo(() => synligaKategorier(lage), [lage]);
   const fasta = useMemo(() => fastaPoster(lage), [lage]);
   // Stabila värden till paletten: en ny källa medan den är öppen kör om sökningen.
@@ -375,7 +392,8 @@ export function CrmRam({
    * når (produkten saknas, eller bara plattformsadmin ser den), går man till
    * översikten. En vy som inte är byggd än har ingen sida och svarar 404 som förut.
    */
-  const strandad = aktiv != null && aktiv.byggd && !narbar(aktiv, lage);
+  // Utan tillägget strandas man inte: vyn under Kunder och Data visar själv vad tillägget är (KraverTillagg).
+  const strandad = aktiv != null && aktiv.byggd && !narbar(aktiv, { ...lage, crm: true });
   useEffect(() => {
     if (strandad) router.replace(`${bas}/oversikt`);
   }, [strandad, router, bas]);
@@ -391,7 +409,6 @@ export function CrmRam({
         >
           <LinkProvider component={NextLink}>
             <SkaletsAtgarder atgarder={atgarder}>
-            <TillgangKalla>
             <SynklageKalla>
             <NotisKalla pa={notiser && products.includes("leads")} bas={bas}>
             <AppShell
@@ -470,7 +487,9 @@ export function CrmRam({
                         icon={<Objektikon ikon={Settings} ton="mineral" storlek={24} />}
                         isSelected={vagUnder(vag, bas) === "installningar" || vagUnder(vag, bas).startsWith("installningar/")}
                       />
-                      <SideNavItem label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} href="/dashboard" icon={ArrowLeft} />
+                      {/* Bara för plattformsadmin (steg 6.1, UI-26): en kund som växlats till CRM:et
+                          leds från /dashboard tillbaka hit, så länken hade gått i en cirkel. */}
+                      {isPlatformAdmin ? <SideNavItem label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} href="/dashboard" icon={ArrowLeft} /> : null}
                     </div>
                   }
                   footerIcons={<MobilSok oppna={() => setPalett(true)} />}
@@ -525,7 +544,6 @@ export function CrmRam({
             </AppShell>
             </NotisKalla>
             </SynklageKalla>
-            </TillgangKalla>
             </SkaletsAtgarder>
           </LinkProvider>
         </InternationalizationProvider>

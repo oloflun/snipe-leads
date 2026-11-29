@@ -2,7 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { INSTALLNINGSSEKTIONER } from "@/lib/crm/installningar";
-import { anvanderCrm, crmForKunder, omdirigering, startsida, ytaUr, type Vem } from "@/lib/vaxling";
+import { anvanderCrm, crmForKunder, omdirigering, startsidaFor, ytaUr, type Vem } from "@/lib/vaxling";
 import { getWorkspaceContext, getWorkspaceForUser } from "@/lib/workspace";
 
 /**
@@ -41,8 +41,7 @@ export async function narCrmForInloggad(plattformsadmin: boolean): Promise<boole
 
 /** Startsidan för den inloggade: `/dashboard`, eller CRM:ets översikt för en växlad kund. */
 export async function startsidaForInloggad(): Promise<string> {
-  if (!crmForKunder()) return startsida(null);
-  return startsida(await inloggad());
+  return startsidaFor(inloggad);
 }
 
 /**
@@ -51,9 +50,10 @@ export async function startsidaForInloggad(): Promise<string> {
  * avgjort att användaren inte är plattformsadmin.
  */
 export async function startsidaForKund(userId: string): Promise<string> {
-  if (!crmForKunder()) return startsida(null);
-  const arbetsyta = await getWorkspaceForUser(userId).catch(() => null);
-  return startsida({ yta: ytaUr((arbetsyta as { settings?: unknown } | null)?.settings), plattformsadmin: false });
+  return startsidaFor(async () => {
+    const arbetsyta = await getWorkspaceForUser(userId).catch(() => null);
+    return { yta: ytaUr((arbetsyta as { settings?: unknown } | null)?.settings), plattformsadmin: false };
+  });
 }
 
 const sektionByggd = (nyckel: string) => INSTALLNINGSSEKTIONER.some((s) => s.nyckel === nyckel && s.byggd);

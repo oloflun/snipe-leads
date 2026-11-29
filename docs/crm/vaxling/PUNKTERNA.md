@@ -4,7 +4,7 @@ Genererad av `scripts/crm_vaxling_dokument.py` ur `docs/crm/vaxling/punkter.json
 den här filen: ändra datafilen och kör skriptet. Ordningen och besluten står i
 `docs/crm/VAXLINGEN-TILL-MAIN.md`.
 
-Kartlagd 2026-11-29. 231 punkter: klart 40, delvis 52, saknas 65, väntar på Anton 56, okänt 18.
+Kartlagd 2026-11-29. 231 punkter: klart 41, delvis 51, saknas 65, väntar på Anton 56, okänt 18.
 
 **Prioritering:** Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering).
 
@@ -98,7 +98,6 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | saknas | agent |
 | [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | väntar på Anton | Anton |
 | [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | väntar på Anton | Anton |
-| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | delvis | agent |
 | [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | delvis | agent |
 | [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | delvis | agent |
 | [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | delvis | agent |
@@ -148,7 +147,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | Grenar, sammanslagning och release | 38 | 6 | 10 | 12 | 6 | 4 |
 | Verifiering, öppna beslut och kunderna | 54 | 3 | 7 | 16 | 27 | 1 |
 | Backend och databas | 37 | 11 | 13 | 3 | 7 | 3 |
-| Gränssnittet och adresserna | 41 | 8 | 14 | 13 | 5 | 1 |
+| Gränssnittet och adresserna | 41 | 9 | 13 | 13 | 5 | 1 |
 | Säkerhet, sekretess och dataskydd | 38 | 11 | 6 | 8 | 10 | 3 |
 | fullständighet | 23 | 1 | 2 | 13 | 1 | 6 |
 
@@ -1561,7 +1560,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | Leads skarpt | saknas | agent | - |
 | [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | Leads skarpt | väntar på Anton | Anton | UI-16, UI-20 |
 | [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | Leads skarpt | väntar på Anton | Anton | - |
-| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | Leads skarpt | delvis | agent | - |
+| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | Leads skarpt | klart | agent | - |
 | [UI-17](#ui-17) | Onboardingen skickar till /dashboard | Leads skarpt | klart | agent | UI-14 |
 | [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | Leads skarpt | delvis | agent | UI-05, UI-10, UI-14 |
 | [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | Leads skarpt | delvis | agent | UI-10 |
@@ -1732,13 +1731,14 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### UI-16
 
-**Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support** (delvis, agent, prioritet: Leads skarpt)
+**Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En kund utan tillägget Snajp CRM (provperioden slut) når Leads, Support, Översikt och Inställningar i det nya gränssnittet. Bara Kunder (Bolag, Personer, Affärer, Uppgifter) och Data (Synk, Spärrar, Utvecklare) grindas på tillägget.
 - **Bevis för läget:** components/crm/app/CrmRam.tsx:218-220: if (tillgang === 'saknas') return <TillaggSaknas /> för hela innehållet. Tillagg.tsx:33-46 avgör tillgången med crmAnrop('/v1/me'), och vilket CRM-anrop som helst som får 403 addon_missing stänger skalet. lib/crm/navigering.ts:73-76 och 117-119 sätter inget tillagg: 'crm' på Bolag, Personer, Affärer, Uppgifter, Synk, Spärrar och Utvecklare (funktionslistan rad 69-70 och 86-87 säger 'alla med CRM-tillägget'). STATUS:123-125: också plattformsadmin möts av 'tillägget saknas' när provperioden är slut.
 - **Åtgärd:** Flytta TillaggSaknas från Innehall (CrmRam.tsx) till vyerna under Kunder och Data, eller grinda per post i registret. Sätt tillagg: 'crm' på de sju posterna i navigering.ts. Låt /v1/me-svaret bara styra de vyerna. Pröva i förhandsvisningen med ?tillagg=saknas att Iris, Support och Inställningar fortfarande öppnas.
 - **Risk om det missas:** Efter växlingen förlorar varje Leads- och Supportkund utan CRM-tillägg hela appen. Det är den största kunden av dagens produkter.
 - **2026-11-29, agent:** Byggt i steg 6.1 men INTE committat i dc16edba: tillagg crm på de sju posterna i lib/crm/navigering.ts (navigeringen läser backendens besked, Navlage.crm) och KraverTillagg i vyerna under Kunder och Data i stället för i skalet. Ligger ocommittat i worktree:n tills ytan setts i bild (maskinen hade under 3000 MB ledigt virtuellt minne). Översikten visar sina CRM-kort med fel när tillägget saknas: inte en del av steget.
+- **2026-11-29, agent:** Committat i fix(crm): rattelser efter granskning av steg 6.1, sett i bild med ?tillagg=saknas (docs/crm/bilder/fas6/61-bolag-utan-tillagg-*, 61-leads-utan-tillagg-1440, 61-oversikt-utan-tillagg-1440): Kunder och Data försvinner ur menyn och visar helsidan, Leads, Support, Översikten och Inställningar öppnas. lib/vaxling.test.ts fäller TillaggSaknas i CrmRams Innehall. Kvar: Översiktens CRM-kort (Kunder, Väntar på dig, Bolag per relation, Senaste synkarna) och knappen Nytt bolag visas med fel för en kund utan tillägget.
 
 ### UI-17
 

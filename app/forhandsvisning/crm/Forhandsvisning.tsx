@@ -39,6 +39,7 @@ import { SparrarVy } from "@/components/crm/app/SparrarVy";
 import { SynkVy } from "@/components/crm/app/SynkVy";
 import { UppgifterVy } from "@/components/crm/app/UppgifterVy";
 import { UtvecklareVy } from "@/components/crm/app/UtvecklareVy";
+import { KraverTillagg } from "@/components/crm/app/Tillagg";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { BILAGA_MAX, BILAGETYPER, orgnrVisning, type Anslutning, type Bilaga, type Bolag, type Handelse, type Korning, type Leverans, type Nyckel, type Relation, type Webhook } from "@/lib/crm/api";
 import type { Affar, Affarssteg } from "@/lib/crm/affar";
@@ -1602,13 +1603,14 @@ export function CrmForhandsvisning({
         atgarder={FORHANDSATGARDER}
       >
         {visad === "oversikt" ? <OversiktVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "bolag" ? <BolagVy /> : null}
-        {visad === "personer" ? <PersonerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "affarer" ? <AffarerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "uppgifter" ? <UppgifterVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "synk" ? <SynkVy utvecklarvag="/forhandsvisning/crm/utvecklare" /> : null}
-        {visad === "sparrar" ? <SparrarVy /> : null}
-        {visad === "utvecklare" ? <UtvecklareVy /> : null}
+        {/* Kunder och Data kräver tillägget (steg 6.1, UI-16): `?tillagg=saknas` visar helsidan där, och bara där. */}
+        {visad === "bolag" ? <KraverTillagg bas="/forhandsvisning/crm"><BolagVy /></KraverTillagg> : null}
+        {visad === "personer" ? <KraverTillagg bas="/forhandsvisning/crm"><PersonerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
+        {visad === "affarer" ? <KraverTillagg bas="/forhandsvisning/crm"><AffarerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
+        {visad === "uppgifter" ? <KraverTillagg bas="/forhandsvisning/crm"><UppgifterVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
+        {visad === "synk" ? <KraverTillagg bas="/forhandsvisning/crm"><SynkVy utvecklarvag="/forhandsvisning/crm/utvecklare" /></KraverTillagg> : null}
+        {visad === "sparrar" ? <KraverTillagg bas="/forhandsvisning/crm"><SparrarVy /></KraverTillagg> : null}
+        {visad === "utvecklare" ? <KraverTillagg bas="/forhandsvisning/crm"><UtvecklareVy /></KraverTillagg> : null}
         {visad === "iris" ? <IrisOversiktVy bas="/forhandsvisning/crm" /> : null}
         {visad === "kundtjanst" ? <SupportOversiktVy /> : null}
         {visad === "iris/leads" ? <LeadsVy bas="/forhandsvisning/crm" /> : null}

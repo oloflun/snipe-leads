@@ -4,9 +4,37 @@ import { useState } from "react";
 
 import { Vaxel } from "@/components/settings/Vaxel";
 import { Sektion } from "@/components/ui";
-import { sattYta } from "@/lib/actions/yta";
-import { useLocale } from "@/lib/i18n";
+import { sattYta, type Ytafel } from "@/lib/actions/yta";
+import { useLocale, type Localized } from "@/lib/i18n";
 import type { Yta } from "@/lib/vaxling";
+
+/** Serverns felkoder (lib/actions/yta.ts) på båda språken. */
+const YTAFEL: Record<Ytafel, Localized> = {
+  avstangd: {
+    sv: "Växlingen till Snajp CRM är avstängd i den här miljön (CRM_FOR_KUNDER).",
+    en: "Switching to Snajp CRM is turned off in this environment (CRM_FOR_KUNDER)."
+  },
+  behorighet: {
+    sv: "Bara plattformsadmin kan se eller ändra läget.",
+    en: "Only a platform admin can see or change the mode."
+  },
+  okantLage: {
+    sv: "Läget är okänt. Det kan bara vara Snajp CRM eller dagens arbetsyta.",
+    en: "The mode is unknown. It can only be Snajp CRM or today's workspace."
+  },
+  migrationSaknas: {
+    sv: "Läget kan inte läsas eller sparas: databasfunktionerna från migration 169 finns inte i den här miljön.",
+    en: "The mode cannot be read or saved: the database functions from migration 169 do not exist in this environment."
+  },
+  saknas: {
+    sv: "Kunden har ingen arbetsyta kopplad till sig, eller så saknas behörighet.",
+    en: "The customer has no workspace linked to it, or permission is missing."
+  },
+  okant: {
+    sv: "Läget kunde inte sparas.",
+    en: "The mode could not be saved."
+  }
+};
 
 /**
  * Kundens gränssnitt: dagens arbetsyta eller Snajp CRM (steg 6.1, punkt X-13).
@@ -21,11 +49,11 @@ export function Ytavaljare({
   tenantId,
   initial,
   lasfel
-}: Readonly<{ tenantId: string; initial: Yta; lasfel?: string }>) {
+}: Readonly<{ tenantId: string; initial: Yta; lasfel?: Ytafel }>) {
   const { text } = useLocale();
   const [yta, setYta] = useState<Yta>(initial);
   const [sparar, setSparar] = useState(false);
-  const [fel, setFel] = useState<string | null>(lasfel ?? null);
+  const [fel, setFel] = useState<Ytafel | null>(lasfel ?? null);
   const [kvitto, setKvitto] = useState<string | null>(null);
 
   async function vaxla(pa: boolean) {
@@ -40,7 +68,7 @@ export function Ytavaljare({
     setSparar(false);
     if (!svar.yta) {
       setYta(fore);
-      setFel(svar.error ?? text({ sv: "Läget kunde inte sparas.", en: "The mode could not be saved." }));
+      setFel(svar.fel ?? "okant");
       return;
     }
     setYta(svar.yta);
@@ -66,16 +94,14 @@ export function Ytavaljare({
           onChange={(nytt) => void vaxla(nytt)}
         />
       </div>
-      {fel ? (
-        <p role="alert" className="mt-5 max-w-[70ch] break-words text-[0.9375rem] text-danger">
-          {fel}
-        </p>
-      ) : null}
-      {kvitto && !fel ? (
-        <p role="status" className="mt-5 text-[0.9375rem] text-moss">
-          {kvitto}
-        </p>
-      ) : null}
+      {/* Utfallet, kvittot eller felet, sägs upp i en region som finns hela tiden och
+          bara byter text, så att en skärmläsare hör beskedet efter sparningen. */}
+      <p
+        role="status"
+        className={`max-w-[70ch] break-words text-[0.9375rem] ${fel ? "mt-5 text-danger" : kvitto ? "mt-5 text-moss" : ""}`}
+      >
+        {fel ? text(YTAFEL[fel]) : (kvitto ?? "")}
+      </p>
     </Sektion>
   );
 }

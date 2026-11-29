@@ -88,6 +88,14 @@ export type Installningssektion = {
   doldIDemo?: boolean;
   /** Falskt tills steget som bygger sektionen slår på den. En sektion som inte är byggd nås inte. */
   byggd: boolean;
+  /**
+   * Dagens sida för samma sak (steg 6.1, punkt 6). En sektion som inte är byggd men
+   * har en sida i dag står i menyn med en länk dit, märkt att den öppnas i
+   * arbetsytan, i stället för att saknas. Samma adress som lib/vaxling.ts:
+   * `gammalInstallningsvag` (lib/vaxling.test.ts håller dem lika). Tas bort när
+   * sektionen byggs.
+   */
+  idag?: string;
 };
 
 export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
@@ -146,16 +154,17 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
   { nyckel: "kanaler", grupp: "support", namn: { sv: "Kanaler", en: "Channels" }, ikon: MessagesSquare, produkt: "support", byggd: false },
   { nyckel: "integrationer", grupp: "support", namn: { sv: "Integrationer", en: "Integrations" }, ikon: Plug, produkt: "support", byggd: false },
   // Kontot: bolaget, pengarna och det personliga.
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false },
-  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false },
-  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: false },
+  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false, idag: "/settings/team" },
+  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false, idag: "/settings/billing" },
+  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: false, idag: "/settings/addons" },
   {
     nyckel: "notiser",
     grupp: "kontot",
     namn: { sv: "Notiser", en: "Notifications" },
     beskrivning: { sv: "Gäller bara dig.", en: "Applies only to you." },
     ikon: Bell,
-    byggd: false
+    byggd: false,
+    idag: "/settings/notiser"
   },
   {
     nyckel: "tema",
@@ -163,7 +172,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     namn: { sv: "Tema", en: "Theme" },
     beskrivning: { sv: "Gäller den här webbläsaren.", en: "Applies to this browser." },
     ikon: SunMoon,
-    byggd: false
+    byggd: false,
+    idag: "/settings/tema"
   },
   { nyckel: "dataskydd", grupp: "kontot", namn: { sv: "Dataskydd", en: "Data protection" }, ikon: Lock, byggd: false },
   { nyckel: "kvitton", grupp: "kontot", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, produkt: "bookkeeping", byggd: false },
@@ -178,7 +188,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     },
     ikon: ScrollText,
     adminOnly: true,
-    byggd: false
+    byggd: false,
+    idag: "/admin/installningar/agentinstruktioner"
   },
   {
     nyckel: "plattformen/tvasteg",
@@ -188,7 +199,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     ikon: KeyRound,
     adminOnly: true,
     utanTvafaktorkrav: true,
-    byggd: false
+    byggd: false,
+    idag: "/admin/installningar/tvafaktor"
   }
 ];
 
@@ -213,6 +225,9 @@ export type Installningslage = {
  * Supportläge, så produkten är det enda läget (IN-006).
  */
 export function sektionSynlig(sektion: Installningssektion, lage: Installningslage): boolean {
+  // Som SettingsNav: `vy` är `admin` som standard även för en kund, så en kund räknas
+  // som `kund`. Team (`doldIDemo`) syns alltså bara för plattformsadmin i adminvyn,
+  // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
   if (sektion.adminOnly && vy !== "admin") return false;
   if (sektion.doldIDemo && vy !== "admin") return false;
@@ -249,6 +264,30 @@ export type SynligGrupp = (typeof INSTALLNINGSGRUPPER)[number] & { sektioner: In
 export function synligaGrupper(lage: Installningslage): SynligGrupp[] {
   const sektioner = synligaSektioner(lage);
   return INSTALLNINGSGRUPPER.map((g) => ({ ...g, sektioner: sektioner.filter((s) => s.grupp === g.nyckel) })).filter((g) => g.sektioner.length > 0);
+}
+
+/**
+ * Undermenyns grupper (steg 6.1, punkt 6): de byggda sektionerna, och de som inte
+ * är byggda men har en sida i dag (`idag`), som länk dit. En sektion utan någon
+ * sida alls syns inte.
+ */
+export function menyGrupper(lage: Installningslage): SynligGrupp[] {
+  const sektioner = INSTALLNINGSSEKTIONER.filter((s) => (s.byggd || s.idag) && sektionSynlig(s, lage));
+  return INSTALLNINGSGRUPPER.map((g) => ({ ...g, sektioner: sektioner.filter((s) => s.grupp === g.nyckel) })).filter((g) => g.sektioner.length > 0);
+}
+
+/** Roten för det riktiga CRM:et. Bara därifrån leder menyn ut till dagens sidor. */
+const APPENS_BAS = "/crm";
+
+/**
+ * Adressen en sektion i menyn leder till: sektionen här, eller dagens sida när den
+ * inte är byggd. Null när en obyggd sektion visas under en annan bas än appens
+ * (förhandsvisningen): dagens sida är den riktiga appen med riktiga data, och
+ * ingenting i förhandsvisningen får leda dit (UI-29). Posten står då utan länk.
+ */
+export function menyvag(bas: string, sektion: Installningssektion): string | null {
+  if (sektion.byggd || !sektion.idag) return sektionsvag(bas, sektion.nyckel);
+  return bas === APPENS_BAS ? sektion.idag : null;
 }
 
 /** Sektionen en adress pekar ut, byggd eller inte: `["plattformen", "tvasteg"]` blir `plattformen/tvasteg`. */

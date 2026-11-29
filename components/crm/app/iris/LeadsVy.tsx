@@ -1125,7 +1125,7 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     <EmptyState
       icon={<Icon icon={Send} size="lg" color="secondary" />}
       title={vy === "alla" ? text({ sv: "Inga leads väntar på utskick", en: "No leads are waiting to be sent" }) : text({ sv: `Inga leads står som ${vynamnLiten}`, en: `No leads are ${vynamnLiten}` })}
-      description={text({ sv: "De kontaktade finns under Skickat i dagens Leads.", en: "The contacted ones are under Sent in today's Leads." })}
+      description={text({ sv: "De kontaktade finns under Utkast, i vyn Skickat.", en: "The contacted ones are under Drafts, in the Sent view." })}
       actions={vy !== "alla" ? <Button label={text({ sv: "Visa alla att bearbeta", en: "Show all to work on" })} variant="secondary" onClick={() => setVy("alla")} /> : undefined}
     />
   ) : (
@@ -1133,7 +1133,16 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={Target} size="lg" color="secondary" />}
       title={text({ sv: "Inga leads ännu", en: "No leads yet" })}
       description={text({ sv: "Kör Iris eller importera en lista, så hamnar bolagen här.", en: "Run Iris or import a list, and the companies land here." })}
-      actions={<Button label={text({ sv: "Kör Iris i Leads", en: "Run Iris in Leads" })} variant="secondary" href="/dashboard/leads" />}
+      // Samma skrivrätt som översiktens Kör Iris: läsrollen kör inget, ett kundbesök kör som test.
+      actions={
+        <Button
+          label={text({ sv: "Kör Iris", en: "Run Iris" })}
+          variant="secondary"
+          href={skriv.far ? `${bas}/iris/korningar?ny=1` : undefined}
+          isDisabled={!skriv.far}
+          tooltip={skriv.skal ?? undefined}
+        />
+      }
     />
   );
 

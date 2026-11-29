@@ -134,7 +134,7 @@ export default async function Page({
 
       {yta ? (
         <div className="mt-14">
-          <Ytavaljare tenantId={profil.tenant.id} initial={yta.yta ?? "klassisk"} lasfel={yta.error} />
+          <Ytavaljare tenantId={profil.tenant.id} initial={yta.yta ?? "klassisk"} lasfel={yta.fel} />
         </div>
       ) : null}
 
