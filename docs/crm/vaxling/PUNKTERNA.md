@@ -4,7 +4,7 @@ Genererad av `scripts/crm_vaxling_dokument.py` ur `docs/crm/vaxling/punkter.json
 den här filen: ändra datafilen och kör skriptet. Ordningen och besluten står i
 `docs/crm/VAXLINGEN-TILL-MAIN.md`.
 
-Kartlagd 2026-11-29. 231 punkter: klart 44, delvis 51, saknas 62, väntar på Anton 56, okänt 18.
+Kartlagd 2026-11-29. 231 punkter: klart 43, delvis 52, saknas 62, väntar på Anton 56, okänt 18.
 
 **Prioritering:** Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering).
 
@@ -73,6 +73,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [KUND-06](#kund-06) | Information till kunderna | saknas | Anton |
 | [KUND-07](#kund-07) | Testkonton för verifieringen | delvis | agent |
 | [DB-01](#db-01) | Nio CRM-migrationer på grenen, 160 till 168 | delvis | Anton |
+| [DB-02](#db-02) | Nummerserien krockar inte med development | delvis | agent |
 | [DB-03](#db-03) | Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168 | delvis | Anton |
 | [DB-05](#db-05) | Migration 168 låser prospects medan indexet byggs | delvis | Anton |
 | [DB-06](#db-06) | Radskydd och rättigheter på de nya tabellerna | delvis | agent |
@@ -143,7 +144,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 |---|---|---|---|---|---|---|
 | Grenar, sammanslagning och release | 38 | 6 | 10 | 11 | 7 | 4 |
 | Verifiering, öppna beslut och kunderna | 54 | 3 | 7 | 16 | 27 | 1 |
-| Backend och databas | 37 | 11 | 13 | 3 | 7 | 3 |
+| Backend och databas | 37 | 10 | 14 | 3 | 7 | 3 |
 | Gränssnittet och adresserna | 41 | 9 | 13 | 13 | 5 | 1 |
 | Säkerhet, sekretess och dataskydd | 38 | 14 | 6 | 6 | 9 | 3 |
 | fullständighet | 23 | 1 | 2 | 13 | 1 | 6 |
@@ -1145,7 +1146,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | Id | Punkt | Prioritet | Läge | Vem | Beror på |
 |---|---|---|---|---|---|
 | [DB-01](#db-01) | Nio CRM-migrationer på grenen, 160 till 168 | Leads skarpt | delvis | Anton | REL-01, REL-02 |
-| [DB-02](#db-02) | Nummerserien krockar inte med development | Leads skarpt | klart | agent | - |
+| [DB-02](#db-02) | Nummerserien krockar inte med development | Leads skarpt | delvis | agent | - |
 | [DB-03](#db-03) | Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168 | Leads skarpt | delvis | Anton | REL-02 |
 | [DB-04](#db-04) | Migrationerna är additiva och omkörbara | Leads skarpt | klart | agent | - |
 | [DB-05](#db-05) | Migration 168 låser prospects medan indexet byggs | Leads skarpt | delvis | Anton | REL-02 |
@@ -1194,12 +1195,13 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### DB-02
 
-**Nummerserien krockar inte med development** (klart, agent, prioritet: Leads skarpt)
+**Nummerserien krockar inte med development** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Inget nummer och ingen tidsstämpel i db/migrations krockar mellan grenen och development, eller med någon annan gren på GitHub.
 - **Bevis för läget:** `git merge-base HEAD origin/development` ger c42a00e1, samma commit som origin/development. `git rev-list --left-right --count origin/development...HEAD` ger 0 och 107, alltså 0 commits efter development. Development slutar på 20261125140000_159_kb_exempel_rensas. En sökning efter migrationer med nummer 154 till 179 på alla remote-grenar (`git ls-tree` per gren) hittar bara developments 156 till 159. `git merge-tree --write-tree origin/development HEAD` går igenom utan konflikt. Nummer 154 och 155 saknas helt, vilket inte gör något eftersom ordningen följer filnamnet. Skälet till numret 160: docs/BESLUT.md:548.
 - **Åtgärd:** Kör om kontrollen före sammanslagningen: `git fetch origin && git ls-tree --name-only origin/development db/migrations/ | tail -5`. Har development fått en ny migration, slå ihop development IN i grenen (aldrig rebase) och kontrollera att CRM-filernas tidsstämplar fortfarande sorterar efter den. Byt aldrig namn på en migration som redan körts någonstans: liggarens nyckel är filnamnet utan .sql (scripts/railway_migrate.py:98-101, 146-171).
 - **Risk om det missas:** En migration som byter namn efter körning körs en gång till. Ett nummer som delas av två filer gör loggarna förvirrande, men ordningen styrs av tidsstämpeln.
+- **2026-11-29, agent:** Numret 160 krockar nu: development har 20261129120000_160_uppfoljningens_stopp.sql (kostnadsläckans fix, 5e67d19a, PR 116) och grenen 20261126090000_160_crm_grund.sql. Tidsstämplarna krockar inte, och kedjan (scripts/railway_migrate.py) kör per filnamn i tidsstämpelordning och hoppar över det som körts, så båda ordningarna fungerar. Filen döps inte om: den är körd i development och liggaren nycklar på filnamnet.
 
 ### DB-03
 

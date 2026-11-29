@@ -115,7 +115,7 @@ UI-06, BES-06, SEC-09, BES-15.
    aldrig körts på grenen, så asyncpg-vägen, databastestet för CRM-lagret som `snajp_app` och
    migrationskedjan från noll är oprövade (DB-06, DB-07, TEST-02, REL-14, VER-01).
 3. **Nio migrationer (160 till 168) är aldrig körda mot Railway.** De är additiva och omkörbara (DB-04),
-   numren krockar inte (DB-02). 168 låser `prospects` kort medan ett index byggs (DB-05). Main måste först
+   tidsstämplarna krockar inte (DB-02; numret 160 finns två gånger sedan kostnadsläckans fix, ordningen avgörs av tidsstämpeln). 168 låser `prospects` kort medan ett index byggs (DB-05). Main måste först
    få 153 och 156 till 159 som redan ligger på development (DB-03, REL-04).
 4. **`/crm` släpper i dag bara in plattformsadmin** (`app/crm/layout.tsx`). Växlingen kräver en grind för
    kunderna, omdirigeringar från varje gammal adress, ny startsida efter inloggning och onboarding, nytt
