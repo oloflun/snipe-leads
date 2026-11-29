@@ -22,6 +22,21 @@ Main har kört till och med 152 (release-kontrollen 2026-11-24). Development har
 | 1 | 153, 156–159 | main, med en egen release av dagens `development` (3 commits) | 159 ändrar data: rensar exempelartiklar hos `testkund-%` som har eget innehåll |
 | 2 | 160–170 | `development` när `crm` mergas dit (`migrera` kör dem), sedan `main` med CRM-releasen | aldrig körda mot en riktig Postgres utanför CI. 168 bygger ett index på `prospects` utan `concurrently`: merga när ingen Iris-körning pågår. 170 är onboardingens funktion `ny_kund_till_crm()` |
 
+**Kostnadsläckan i uppföljningssvepet (måste följa med, Antons beställning 2026-11-29).** Fixen ligger på
+`development` (`5e67d19a`) och som egen PR mot main (PR 116, `76dff085`). Grenen `crm` skapades före den
+och bär den inte förrän `development` förts in. Migrationen heter
+`20261129120000_160_uppfoljningens_stopp.sql`: nummer 160 finns alltså två gånger (CRM:ets
+`20261126090000_160_crm_grund.sql`). Kedjan körs per filnamn och hoppar över det som redan körts, så det
+fungerar i båda ordningarna, men numret är inte längre unikt. Kontrollera efter bytet:
+
+1. Migrationen med kolumnerna `uppfoljning_stopp_sekvens`, `uppfoljning_stopp_antal`,
+   `uppfoljning_stoppad_at` på `outreach_threads` är körd. Utan dem faller svepet tyst tillbaka till den
+   gamla, läckande loopen; ingenting larmar.
+2. Koden som går ut bär `5e67d19a` eller `76dff085`.
+3. Bara en miljö sveper. Sveper gamla och nya main samtidigt dubblas anropen och uppföljningarna.
+4. Dagen efter: Cloud Billing, Reports på kreditkontot, en dag i taget per SKU. "Gemini 3.5 Flash Lite
+   Regional Text Input" ska ligga långt under 30 till 50 miljoner tokens per dygn utan körningar.
+
 Torrkörning mot main bara med Antons ord: `python scripts/railway_migrate.py --env main` (utan `--apply`
 listar den, men den ansluter som superuser och skapar ledgerns schema om det saknas).
 
