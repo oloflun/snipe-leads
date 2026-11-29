@@ -13,7 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, type Ton } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
@@ -102,6 +102,8 @@ async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
  */
 export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
+  // Läsrollen och kundbesöket skapar inget: knapparna står kvar avstängda med skälet (SK-039), som i Kommandopaletten.
+  const skriv = useSkrivratt();
   const tal = useTal();
   const { products } = useDashboard();
   const harLeads = products.includes("leads");
@@ -405,7 +407,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     <Sida
       objekt="oversikt"
       rubrik={text({ sv: "Översikt", en: "Overview" })}
-      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={`${bas}/bolag?ny=1`} />}
+      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={skriv.far ? `${bas}/bolag?ny=1` : undefined} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />}
       utfyllnad="sida"
     >
       <div className="flex flex-col gap-4 pt-2">
@@ -476,7 +478,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                 icon={<Icon icon={RefreshCw} size="lg" color="secondary" />}
                 title={text({ sv: "Ingen synk har körts än", en: "No sync has run yet" })}
                 description={text({ sv: "Koppla ert CRM eller ekonomisystem så kommer kundstocken in här.", en: "Connect your CRM or accounting system and the customer base comes in here." })}
-                actions={<Button label={text({ sv: "Ny anslutning", en: "New connection" })} href={`${bas}/synk?ny=1`} />}
+                actions={<Button label={text({ sv: "Ny anslutning", en: "New connection" })} href={skriv.far ? `${bas}/synk?ny=1` : undefined} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />}
               />
             ) : (
               <ul className="-mx-2 flex flex-col">

@@ -215,10 +215,15 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
           isCompact
           icon={<Icon icon={Paperclip} size="lg" color="secondary" />}
           title={text({ sv: "Inga filer här än", en: "No files here yet" })}
-          description={text({
-            sv: "Offerter, avtal och bilder som hör till posten. Dra hit en fil eller välj en. Högst 10 MB per fil.",
-            en: "Quotes, contracts and images that belong to the record. Drop a file here or choose one. At most 10 MB per file."
-          })}
+          description={
+            // Utan skrivrätt tas en släppt fil inte emot: texten lovar då inte det, utan säger varför (SK-039).
+            skriv.far
+              ? text({
+                  sv: "Offerter, avtal och bilder som hör till posten. Dra hit en fil eller välj en. Högst 10 MB per fil.",
+                  en: "Quotes, contracts and images that belong to the record. Drop a file here or choose one. At most 10 MB per file."
+                })
+              : `${text({ sv: "Offerter, avtal och bilder som hör till posten.", en: "Quotes, contracts and images that belong to the record." })} ${skriv.skal ?? ""}`
+          }
           actions={<Button variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => valjare.current?.click()} />}
         />
       ) : (
@@ -226,7 +231,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
           {/* På telefon bryts raden: texten först, knappen under med hela sin etikett. */}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <Text type="supporting" color="secondary">
-              {text({ sv: "Dra hit en fil eller välj en. Högst 10 MB per fil.", en: "Drop a file here or choose one. At most 10 MB per file." })}
+              {skriv.far ? text({ sv: "Dra hit en fil eller välj en. Högst 10 MB per fil.", en: "Drop a file here or choose one. At most 10 MB per file." }) : skriv.skal}
             </Text>
             <span className="shrink-0">
               <Button size="sm" variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={laddar || !skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => valjare.current?.click()} />

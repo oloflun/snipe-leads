@@ -40,7 +40,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import type { Affarsfalt } from "@/components/crm/app/AffarFormular";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { Tidslinje } from "@/components/crm/app/Tidslinje";
-import { Personchip, Postchip, Prick, tonklass, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
+import { Personchip, Postchip, Prick, Skrivknapp, tonklass, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
 import { FORLUSTORSAKER, STEGTYPER, belopp, sannolikhet, type Affar, type Affarssteg, type Stegtyp } from "@/lib/crm/affar";
 import { crmAnrop, dagtext, type Person } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -146,9 +146,9 @@ export function AffarPanel({
   /** Ett tomt värde är en dämpad "Lägg till" som öppnar redigeringen på fältet. */
   const varde = (v: React.ReactNode, falt: Affarsfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
+      <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => redigera(falt)}>
         {text({ sv: "Lägg till", en: "Add" })}
-      </button>
+      </Skrivknapp>
     ) : (
       <span className="crm-varde">{v}</span>
     );

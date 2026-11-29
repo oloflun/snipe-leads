@@ -10,7 +10,7 @@
  * läser Snajps tokens.
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -723,6 +723,50 @@ export type Skrivratt = { far: boolean; skal: string | null };
 /** Båda rätterna krävs: `far` bara när båda släpper, och det första skälet som finns. */
 export function bada(a: Skrivratt, b: Skrivratt): Skrivratt {
   return { far: a.far && b.far, skal: a.skal ?? b.skal };
+}
+
+/**
+ * NYTT MÖNSTER (steg 5.19): en vanlig knapp i CRM:ets egen form (`crm-lagg-till`,
+ * `crm-lagg-till-rad`, `crm-tavla-lagg-till`, `crm-nytt-kort`) som stängs av som
+ * Astryx `Button`: `aria-disabled` i stället för `disabled`, så att den stannar i
+ * tabbordningen, klicket spärras och skälet läses upp genom `aria-describedby`.
+ * Musen får skälet som `title`. Utseendet styrs av `[aria-disabled="true"]` i crm.css.
+ */
+export function Skrivknapp({
+  skriv,
+  onClick,
+  className,
+  children,
+  ...rest
+}: Readonly<{
+  skriv: Skrivratt;
+  onClick: () => void;
+  className: string;
+  children: React.ReactNode;
+  "aria-label"?: string;
+}>) {
+  const id = useId();
+  const av = !skriv.far;
+  return (
+    <>
+      <button
+        type="button"
+        className={className}
+        aria-disabled={av || undefined}
+        aria-describedby={av && skriv.skal ? id : undefined}
+        title={av ? (skriv.skal ?? undefined) : undefined}
+        onClick={av ? undefined : onClick}
+        {...rest}
+      >
+        {children}
+      </button>
+      {av && skriv.skal ? (
+        <span id={id} hidden>
+          {skriv.skal}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 // ---------------------------------------------------------------------------

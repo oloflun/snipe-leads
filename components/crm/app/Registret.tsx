@@ -134,7 +134,8 @@ export function Registret({
       {bolag.registry_advertising_block ? (
         <p className="text-[0.875rem] text-ink2">
           {text({ sv: "Bolaget har reklamspärr i registret. Den stoppar inget här förrän bolaget står i ", en: "The company has an advertising block in the registry. It stops nothing here until the company is in " })}
-          <NextLink href={`${sparrvag}?ny=1`} className="underline underline-offset-2">
+          {/* Läsrollen och kundbesöket kan läsa spärrlistan men inte lägga till: länken går då till listan (SK-039). */}
+          <NextLink href={skriv.far ? `${sparrvag}?ny=1` : sparrvag} className="underline underline-offset-2">
             {text({ sv: "Spärrar", en: "Blocks" })}
           </NextLink>
           .

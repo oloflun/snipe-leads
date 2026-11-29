@@ -196,7 +196,10 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const hamtaNu = useRef(hamta);
   hamtaNu.current = hamta;
 
-  useBestallning("ny", () => setFormular({ uppgift: null }));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setFormular({ uppgift: null });
+  });
 
   /** Raden i listan, sökt på uppgiftens id: menyns val har inget element i raden att utgå från. */
   const radFor = (u: Uppgift) => document.querySelector(`[data-uppgift="${u.id}"]`);

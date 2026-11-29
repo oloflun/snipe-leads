@@ -34,7 +34,7 @@ import { kallnamn } from "@/components/crm/app/BolagPanel";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { Tidslinje } from "@/components/crm/app/Tidslinje";
 import type { Personfalt } from "@/components/crm/app/PersonFormular";
-import { Kallpiller, Lankpiller, Postchip, tonFor, tonklass, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kallpiller, Lankpiller, Postchip, Skrivknapp, tonFor, tonklass, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { dagtext } from "@/lib/crm/api";
 import { GRUNDER, KALLTYPER, personnamn, type Personpost } from "@/lib/crm/person";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -91,9 +91,9 @@ export function PersonPanel({
   );
   const varde = (v: React.ReactNode, falt: Personfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
+      <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => redigera(falt)}>
         {text({ sv: "Lägg till", en: "Add" })}
-      </button>
+      </Skrivknapp>
     ) : (
       <span className="crm-varde">{v}</span>
     );

@@ -19,7 +19,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Tabellskelett, grannfokus, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Tabellskelett, grannfokus, useBestallning, useSkrivratt, useSmal, Vyval, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel, crmAnrop, orgnrVisning, type Sida as Svarssida } from "@/lib/crm/api";
@@ -81,6 +81,7 @@ export function SparrarVy() {
   const smal = useSmal();
   // Läsrollen och kundbesöket lägger inte in och häver inga spärrar (SK-039).
   const skriv = useSkrivratt();
+  const kontrollratt = useKontrollratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -142,7 +143,10 @@ export function SparrarVy() {
   const hamtaNu = useRef(hamta);
   hamtaNu.current = hamta;
 
-  useBestallning("ny", () => setDialog("ny"));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setDialog("ny");
+  });
 
   async function hav(s: Sparr) {
     if (haver) return;
@@ -252,7 +256,7 @@ export function SparrarVy() {
         sv: "Sökningen gäller spärrlistan. Kontrollera frågar också bolag, personer, avregistreringar och leads.",
         en: "The search covers the block list. Check also asks companies, people, unsubscribes and leads."
       })}
-      actions={<Button label={text({ sv: "Kontrollera en adress", en: "Check an address" })} variant="secondary" onClick={() => setDialog("kontroll")} />}
+      actions={<Button label={text({ sv: "Kontrollera en adress", en: "Check an address" })} variant="secondary" isDisabled={!kontrollratt.far} tooltip={kontrollratt.skal ?? undefined} onClick={() => setDialog("kontroll")} />}
     />
   ) : havda ? (
     <EmptyState
@@ -339,7 +343,7 @@ export function SparrarVy() {
       antal={laddar && rader.length === 0 ? undefined : `${tal(rader.length)}${nasta ? "+" : ""}`}
       atgarder={
         <>
-          {smal ? null : <Button variant="ghost" label={text({ sv: "Kontrollera", en: "Check" })} icon={<Icon icon={SearchCheck} size="sm" />} onClick={() => setDialog("kontroll")} />}
+          {smal ? null : <Button variant="ghost" label={text({ sv: "Kontrollera", en: "Check" })} icon={<Icon icon={SearchCheck} size="sm" />} isDisabled={!kontrollratt.far} tooltip={kontrollratt.skal ?? undefined} onClick={() => setDialog("kontroll")} />}
           {smal ? null : <Button variant="secondary" label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("lista")} />}
           <Button variant="primary" label={text({ sv: "Ny spärr", en: "New block" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("ny")} />
         </>
@@ -369,7 +373,7 @@ export function SparrarVy() {
           </div>
           {smal ? (
             <>
-              <Button variant="ghost" size="md" label={text({ sv: "Kontrollera", en: "Check" })} onClick={() => setDialog("kontroll")} />
+              <Button variant="ghost" size="md" label={text({ sv: "Kontrollera", en: "Check" })} isDisabled={!kontrollratt.far} tooltip={kontrollratt.skal ?? undefined} onClick={() => setDialog("kontroll")} />
               <Button variant="ghost" size="md" label={text({ sv: "Lista", en: "List" })} aria-label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("lista")} />
             </>
           ) : null}
@@ -916,6 +920,36 @@ function Listuppladdning({
 // ---------------------------------------------------------------------------
 // Kontrollera: frågar alla källor på en gång
 // ---------------------------------------------------------------------------
+
+/**
+ * Kontrollera är en läsning, men backenden tar den som `POST /v1/suppressions/check`, och proxyn
+ * (app/api/snajp-support/_auth.ts) stoppar varje POST från läsrollen och under kundbesök. Tills
+ * backenden har en läsande variant står Kontrollera kvar avstängd med ett eget skäl, så att
+ * anropet aldrig faller på 403 och skälet inte påstår att kontrollen ändrar något (SK-039).
+ */
+function useKontrollratt(): Skrivratt {
+  const { text } = useLocale();
+  const { arLasare, impersonation } = useDashboard();
+  if (arLasare) {
+    return {
+      far: false,
+      skal: text({
+        sv: "Med läsbehörighet går Kontrollera inte att köra än. Sök i spärrlistan i stället.",
+        en: "With read access, Check is not available yet. Search the block list instead."
+      })
+    };
+  }
+  if (impersonation) {
+    return {
+      far: false,
+      skal: text({
+        sv: "Under ett kundbesök går Kontrollera inte att köra än. Sök i spärrlistan i stället.",
+        en: "During a customer visit, Check is not available yet. Search the block list instead."
+      })
+    };
+  }
+  return { far: true, skal: null };
+}
 
 function Kontroll({ oppen, stang }: Readonly<{ oppen: boolean; stang: () => void }>) {
   const { text } = useLocale();

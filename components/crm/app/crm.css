@@ -637,7 +637,7 @@ button.crm-chip:active {
   --crm-lagg-till-start: calc(var(--crm-kant) + 44px);
 }
 @media (hover: hover) and (pointer: fine) {
-  .crm-lagg-till-rad:not(:disabled):hover {
+  .crm-lagg-till-rad:not([aria-disabled="true"]):hover {
     background-color: oklch(var(--ink) / 0.03);
     color: oklch(var(--ink));
   }
@@ -646,9 +646,9 @@ button.crm-chip:active {
   outline: 2px solid var(--focus-outline-color);
   outline-offset: -2px;
 }
-/* Läsrollen och kundbesöket (useSkrivratt): raden står kvar men går inte att trycka, skälet i title. */
-.crm-lagg-till-rad:disabled,
-.crm-lagg-till:disabled {
+/* Läsrollen och kundbesöket (useSkrivratt, Skrivknapp i kit): raden står kvar och går att fokusera, men inte att trycka. */
+.crm-lagg-till-rad[aria-disabled="true"],
+.crm-lagg-till[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -854,7 +854,7 @@ button.crm-chip:active {
   transition: background-color 100ms var(--ease-out), color 100ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  .crm-lagg-till:not(:disabled):hover {
+  .crm-lagg-till:not([aria-disabled="true"]):hover {
     background-color: oklch(var(--ink) / 0.05);
     color: oklch(var(--ink));
   }

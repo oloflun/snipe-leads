@@ -37,6 +37,7 @@ import {
   Privatpersonetikett,
   RELATIONSTON,
   Relationsetikett,
+  Skrivknapp,
   Tabellskelett,
   tonFor,
   tonklass,
@@ -197,7 +198,10 @@ export function BolagVy() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId]);
 
-  useBestallning("ny", () => setFormular({ bolag: null, fokus: null }));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setFormular({ bolag: null, fokus: null });
+  });
 
   // ---- Hämtning -------------------------------------------------------------
 
@@ -528,10 +532,10 @@ export function BolagVy() {
   );
 
   const laggTill = (
-    <button type="button" onClick={nyttBolag} className="crm-lagg-till-rad" disabled={!skriv.far} title={skriv.skal ?? undefined}>
+    <Skrivknapp skriv={skriv} onClick={nyttBolag} className="crm-lagg-till-rad">
       <Icon icon={Plus} size="sm" color="inherit" />
       <span>{text({ sv: "Lägg till bolag", en: "Add company" })}</span>
-    </button>
+    </Skrivknapp>
   );
 
   const fot = (

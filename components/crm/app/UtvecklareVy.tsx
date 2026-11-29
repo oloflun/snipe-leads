@@ -61,7 +61,10 @@ export function UtvecklareVy() {
   const [arbetar, setArbetar] = useState(false);
   const [filter, setFilter] = useState<Filter>("aktiva");
 
-  useBestallning("ny", () => setNy(true));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setNy(true);
+  });
 
   const hamta = useCallback(async () => {
     try {

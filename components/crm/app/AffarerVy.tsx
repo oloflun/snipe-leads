@@ -17,7 +17,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { AffarFormular, type Affarsfalt } from "@/components/crm/app/AffarFormular";
 import { AffarPanel, STEGTON } from "@/components/crm/app/AffarPanel";
-import { Postchip, Prick, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Postchip, Prick, Skrivknapp, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Stegdialog } from "@/components/crm/app/Stegdialog";
@@ -196,9 +196,14 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId]);
 
-  useBestallning("ny", () => setFormular({ affar: null, fokus: null, stegId: null }));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setFormular({ affar: null, fokus: null, stegId: null });
+  });
   // Från bolagets panel: en ny affär med bolaget redan valt (`?nybolag=<id>`).
-  useBestallning("nybolag", (bolagId) => setFormular({ affar: null, fokus: null, stegId: null, bolagId }));
+  useBestallning("nybolag", (bolagId) => {
+    if (skriv.far) setFormular({ affar: null, fokus: null, stegId: null, bolagId });
+  });
 
   // ---- Sökningen -------------------------------------------------------------
 
@@ -500,10 +505,10 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           {dras && malHar && mal?.foreId == null ? linje : null}
         </div>
         {s.type === "open" && !fraga ? (
-          <button type="button" className="crm-tavla-lagg-till" onClick={() => nyAffar(s.id)} disabled={!skriv.far} title={skriv.skal ?? undefined} aria-label={text({ sv: `Lägg till affär i ${s.name}`, en: `Add deal to ${s.name}` })}>
+          <Skrivknapp skriv={skriv} className="crm-tavla-lagg-till" onClick={() => nyAffar(s.id)} aria-label={text({ sv: `Lägg till affär i ${s.name}`, en: `Add deal to ${s.name}` })}>
             <Icon icon={Plus} size="sm" color="inherit" />
             <span>{text({ sv: "Lägg till affär", en: "Add deal" })}</span>
-          </button>
+          </Skrivknapp>
         ) : null}
       </section>
     );

@@ -51,7 +51,7 @@ import type { Bolagsfalt } from "@/components/crm/app/BolagFormular";
 import { STEGTON } from "@/components/crm/app/AffarPanel";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { LEADLAGE, Tidslinje } from "@/components/crm/app/Tidslinje";
-import { Kallpiller, Lankpiller, Personchip, Prick, Privatpersonetikett, Relationsetikett, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kallpiller, Lankpiller, Personchip, Prick, Privatpersonetikett, Relationsetikett, tonFor, tonklass, Skrivknapp, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { belopp, type Affar, type Affarssteg } from "@/lib/crm/affar";
 import { SYSTEMNAMN, crmAnrop, dagtext, orgnrVisning, type Bolag, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -213,9 +213,9 @@ export function BolagPanel({
   /** Ett tomt värde är en dämpad "Lägg till" som öppnar redigeringen på fältet. */
   const varde = (v: React.ReactNode, falt: Bolagsfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
+      <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => redigera(falt)}>
         {text({ sv: "Lägg till", en: "Add" })}
-      </button>
+      </Skrivknapp>
     ) : (
       <span className="crm-varde">{v}</span>
     );
@@ -411,10 +411,15 @@ export function BolagPanel({
                                     </span>
                                   );
                                 })}
-                                {bolag.private_person ? null : (
+                                {bolag.private_person ? null : skriv.far ? (
                                   <NextLink href={`${affarerVag}?nybolag=${encodeURIComponent(bolag.id)}`} className="crm-lagg-till no-underline">
                                     {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
                                   </NextLink>
+                                ) : (
+                                  // Läsrollen och kundbesöket: länken står kvar som avstängd knapp med skälet (SK-039).
+                                  <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => undefined}>
+                                    {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
+                                  </Skrivknapp>
                                 )}
                               </span>
                             )

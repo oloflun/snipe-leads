@@ -50,7 +50,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, type Anslutning, type Korning, type Relation } from "@/lib/crm/api";
 import { SYNKPULS, avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
@@ -165,7 +165,10 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
   const [taBort, setTaBort] = useState<Anslutning | null>(null);
   const [andrar, setAndrar] = useState<string | null>(null);
 
-  useBestallning("ny", () => setNy(true));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setNy(true);
+  });
 
   const hamta = useCallback(async () => {
     try {
@@ -424,12 +427,12 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
                     oppnaKorning={(id) => sattKorning(id)}
                   />
                 ))}
-                <button type="button" className="crm-nytt-kort" onClick={() => setNy(true)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
+                <Skrivknapp skriv={skriv} className="crm-nytt-kort" onClick={() => setNy(true)}>
                   <span aria-hidden className="inline-flex size-9 items-center justify-center rounded-full bg-ink/[0.05]">
                     <Icon icon={Plus} size="sm" color="inherit" />
                   </span>
                   {text({ sv: "Lägg till en anslutning", en: "Add a connection" })}
-                </button>
+                </Skrivknapp>
               </Grid>
             )}
           </section>

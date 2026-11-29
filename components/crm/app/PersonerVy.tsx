@@ -19,7 +19,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { PersonFormular, type Personfalt } from "@/components/crm/app/PersonFormular";
 import { PersonPanel, personensKalla } from "@/components/crm/app/PersonPanel";
-import { Kallpiller, Kolumnrubrik, Lankpiller, ORDNINGAR, Personchip, Postchip, Tabellskelett, tonFor, tonklass, useBestallning, useKolumnsortering, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kallpiller, Kolumnrubrik, Lankpiller, ORDNINGAR, Personchip, Postchip, Skrivknapp, Tabellskelett, tonFor, tonklass, useBestallning, useKolumnsortering, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, crmAnrop, type Bolag, type Ordning, type Oversikt, type Sida as Svarssida } from "@/lib/crm/api";
@@ -126,7 +126,10 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId]);
 
-  useBestallning("ny", () => setFormular({ person: null, fokus: null }));
+  // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
+  useBestallning("ny", () => {
+    if (skriv.far) setFormular({ person: null, fokus: null });
+  });
 
   // ---- Hämtning -------------------------------------------------------------
 
@@ -400,10 +403,10 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   const iUrvalet = !fraga && bolagsval === ALLA ? totalt : null;
   const laggTill = (
-    <button type="button" onClick={nyPerson} className="crm-lagg-till-rad" disabled={!skriv.far} title={skriv.skal ?? undefined}>
+    <Skrivknapp skriv={skriv} onClick={nyPerson} className="crm-lagg-till-rad">
       <Icon icon={Plus} size="sm" color="inherit" />
       <span>{text({ sv: "Lägg till person", en: "Add person" })}</span>
-    </button>
+    </Skrivknapp>
   );
   const utanBolag = rader.filter((p) => !p.company_id).length;
   const fot = (
