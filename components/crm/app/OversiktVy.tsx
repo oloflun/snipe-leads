@@ -17,6 +17,7 @@ import { Nyckeltalskort, Objektikon, Panelkort, Postchip, Prick, Relationsetiket
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
+import { useNarCrm } from "@/components/crm/app/Tillagg";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { SYSTEMNAMN, crmAnrop, dagtext, idagLokalt, type Anslutning, type Bolag, type Korning, type Oversikt, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import type { Affar } from "@/lib/crm/affar";
@@ -99,6 +100,11 @@ async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
  *
  * Leads och Support syns bara med produkten. Varje källa hämtas för sig: en som
  * faller tömmer bara sitt eget kort.
+ *
+ * Utan tillägget Snajp CRM (en Leads-kund, eller en provperiod som gått ut) bär
+ * sidan bara Leads och Support: inget hämtas ur CRM:et, raden fylls med delarnas
+ * egna tal, Väntar på dig visar uppgifterna hos Iris, och kundstockens paneler
+ * och Nytt bolag finns inte (kritiska vägen K1, 2026-11-29).
  */
 export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
@@ -108,25 +114,39 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { products } = useDashboard();
   const harLeads = products.includes("leads");
   const harSupport = products.includes("support");
+  // Tillägget Snajp CRM: utan det hämtas och visas ingenting ur CRM:et.
+  const harCrm = useNarCrm();
   const idag = idagLokalt();
 
-  const crm = useSvar<Crmdata>(async () => {
-    const [oversikt, anslutningar] = await Promise.all([crmAnrop<Oversikt>("/oversikt"), crmAnrop<{ data: Anslutning[] }>("/v1/connections")]);
-    return { oversikt, anslutningar: Object.fromEntries(anslutningar.data.map((a) => [a.id, a])) };
-  });
-  const register = useSvar<Register>(async () => {
-    const urval = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?limit=${ORTSURVAL}&sort=name`);
-    const helt = urval.next_cursor == null;
-    return { urval: urval.data, helt, senast: await senastAndrade(urval.data, helt) };
-  });
-  const uppgifter = useSvar<Uppgift[]>(async () => {
-    const q = (status: string) => new URLSearchParams({ limit: "100", status, sort: "due" });
-    const [att, pagaende] = await Promise.all([
-      crmAnrop<Svarssida<Uppgift>>(`/v1/tasks?${q("todo")}`),
-      crmAnrop<Svarssida<Uppgift>>(`/v1/tasks?${q("in_progress")}`).catch(() => ({ data: [] as Uppgift[], next_cursor: null }))
-    ]);
-    return [...att.data, ...pagaende.data];
-  });
+  const crm = useSvar<Crmdata>(
+    harCrm
+      ? async () => {
+          const [oversikt, anslutningar] = await Promise.all([crmAnrop<Oversikt>("/oversikt"), crmAnrop<{ data: Anslutning[] }>("/v1/connections")]);
+          return { oversikt, anslutningar: Object.fromEntries(anslutningar.data.map((a) => [a.id, a])) };
+        }
+      : null
+  );
+  const register = useSvar<Register>(
+    harCrm
+      ? async () => {
+          const urval = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?limit=${ORTSURVAL}&sort=name`);
+          const helt = urval.next_cursor == null;
+          return { urval: urval.data, helt, senast: await senastAndrade(urval.data, helt) };
+        }
+      : null
+  );
+  const uppgifter = useSvar<Uppgift[]>(
+    harCrm
+      ? async () => {
+          const q = (status: string) => new URLSearchParams({ limit: "100", status, sort: "due" });
+          const [att, pagaende] = await Promise.all([
+            crmAnrop<Svarssida<Uppgift>>(`/v1/tasks?${q("todo")}`),
+            crmAnrop<Svarssida<Uppgift>>(`/v1/tasks?${q("in_progress")}`).catch(() => ({ data: [] as Uppgift[], next_cursor: null }))
+          ]);
+          return [...att.data, ...pagaende.data];
+        }
+      : null
+  );
   const irisuppgifter = useSvar<Irisuppgift[]>(harLeads ? async () => (await irisAnrop<{ uppgifter: Irisuppgift[] }>("/leads/uppgifter?oppna=1")).uppgifter : null);
   const konversationer = useSvar<Konversationer>(harLeads ? () => irisAnrop<Konversationer>("/leads/konversationer") : null);
   const ko = useSvar<number>(harLeads ? async () => ((await irisAnrop<{ items?: unknown[] }>("/leads/queue")).items ?? []).length : null);
@@ -141,7 +161,8 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }, [crm.data, publicera]);
   const korningar = useAktuell(crm.data?.oversikt.korningar ?? null);
 
-  const o = crm.data?.oversikt;
+  // Tar provperioden slut mitt i besöket står svaren kvar i minnet: de räknas inte utan tillägget.
+  const o = harCrm ? crm.data?.oversikt : undefined;
   const alla = o?.bolag.alla ?? 0;
   const kunder = o?.bolag.kund ?? 0;
 
@@ -164,7 +185,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // Uppgifterna: i dag och försenade räknas, och Väntar på dig visar den närmaste veckan.
   const gransen = lokalDag(new Date(Date.now() + FRAMAT_DAGAR * 864e5).toISOString());
-  const crmUppgifter = uppgifter.data ?? [];
+  const crmUppgifter = useMemo(() => (harCrm ? (uppgifter.data ?? []) : []), [harCrm, uppgifter.data]);
   const forsenade = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) < idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller && u.forfaller < idag).length;
   const iDag = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) === idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller === idag).length;
 
@@ -193,7 +214,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     ];
     return rader.sort((a, b) => (a.dag ?? "9999").localeCompare(b.dag ?? "9999")).slice(0, 6);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uppgifter.data, irisuppgifter.data, gransen, bas, text]);
+  }, [crmUppgifter, irisuppgifter.data, gransen, bas, text]);
   const vantarNamn = useVantarNamn(vantar, crmUppgifter, irisuppgifter.data ?? []);
 
   const anslutningsnamn = (k: Korning) => {
@@ -201,7 +222,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     return a ? (SYSTEMNAMN[a.system] ?? a.name) : text({ sv: "Okänd anslutning", en: "Unknown connection" });
   };
 
-  if (crm.fel && !crm.data && !harLeads && !harSupport) {
+  if (harCrm && crm.fel && !crm.data && !harLeads && !harSupport) {
     return (
       <Sida objekt="oversikt" rubrik={text({ sv: "Översikt", en: "Overview" })} utfyllnad="sida">
         <Felruta fel={crm.fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={crm.igen} />} />
@@ -210,18 +231,24 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }
 
   // ---- Nyckeltalen: ett per del, och den mest brådskande rutan framhävd --------
-  const nyaSvar = konversationer.data?.sammanfattning.nya_svar ?? null;
-  const framhavd = forsenade > 0 ? "uppgifter" : (nyaSvar ?? 0) > 0 ? "leads" : (rattas ?? 0) > 0 ? "ratta" : null;
-  const kort: React.ReactNode[] = [
-    <Nyckeltalskort
-      key="kunder"
-      etikett={text({ sv: "Kunder", en: "Customers" })}
-      varde={o ? kunder : null}
-      rad={alla > 0 ? text({ sv: `av ${tal(alla)} bolag i registret`, en: `of ${tal(alla)} companies in the register` }) : text({ sv: "inga bolag än", en: "no companies yet" })}
-      href={`${bas}/bolag`}
-      label={text({ sv: `Kunder: ${kunder}. Öppna Bolag.`, en: `Customers: ${kunder}. Open Companies.` })}
-    />
-  ];
+  const sammanfattning = konversationer.data?.sammanfattning ?? null;
+  const nyaSvar = sammanfattning?.nya_svar ?? null;
+  const framhavd = forsenade > 0 ? "uppgifter" : (nyaSvar ?? 0) > 0 ? "leads" : harCrm && (rattas ?? 0) > 0 ? "ratta" : null;
+  // Uppgifterna är CRM:ets och Iris; utan tillägget bara Iris, och utan Leads finns inga.
+  const uppgifterKlara = harCrm ? uppgifter.data != null : irisuppgifter.data != null;
+  const kort: React.ReactNode[] = [];
+  if (harCrm) {
+    kort.push(
+      <Nyckeltalskort
+        key="kunder"
+        etikett={text({ sv: "Kunder", en: "Customers" })}
+        varde={o ? kunder : null}
+        rad={alla > 0 ? text({ sv: `av ${tal(alla)} bolag i registret`, en: `of ${tal(alla)} companies in the register` }) : text({ sv: "inga bolag än", en: "no companies yet" })}
+        href={`${bas}/bolag`}
+        label={text({ sv: `Kunder: ${kunder}. Öppna Bolag.`, en: `Customers: ${kunder}. Open Companies.` })}
+      />
+    );
+  }
   if (harLeads) {
     kort.push(
       <Nyckeltalskort
@@ -229,7 +256,18 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         framhavd={framhavd === "leads"}
         etikett={text({ sv: "Svar från leads", en: "Replies from leads" })}
         varde={nyaSvar}
-        rad={ko.data != null ? text({ sv: `${tal(ko.data)} utkast att granska`, en: `${tal(ko.data)} drafts to review` }) : undefined}
+        rad={
+          harCrm
+            ? ko.data != null
+              ? text({ sv: `${tal(ko.data)} utkast att granska`, en: `${tal(ko.data)} drafts to review` })
+              : undefined
+            : // Utan tillägget har utkasten en egen ruta; raden bär då dagens återkopplingar.
+              sammanfattning
+              ? sammanfattning.aterkom_idag > 0
+                ? text({ sv: `${tal(sammanfattning.aterkom_idag)} att återkomma till i dag`, en: `${tal(sammanfattning.aterkom_idag)} to get back to today` })
+                : text({ sv: "inget att återkomma till i dag", en: "nothing to get back to today" })
+              : undefined
+        }
         href={`${bas}/iris`}
         label={text({ sv: `Nya svar från leads: ${nyaSvar ?? 0}. Öppna Leads-översikten.`, en: `New replies from leads: ${nyaSvar ?? 0}. Open the Leads overview.` })}
       />
@@ -248,19 +286,67 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       />
     );
   }
-  kort.push(
-    <Nyckeltalskort
-      key="uppgifter"
-      framhavd={framhavd === "uppgifter"}
-      etikett={text({ sv: "Uppgifter i dag", en: "Tasks today" })}
-      varde={uppgifter.data ? iDag + forsenade : null}
-      rad={forsenade > 0 ? text({ sv: `varav ${tal(forsenade)} försenade`, en: `of which ${tal(forsenade)} overdue` }) : text({ sv: "inget är försenat", en: "nothing is overdue" })}
-      href={`${bas}/uppgifter`}
-      label={text({ sv: `Uppgifter i dag: ${iDag + forsenade}. Öppna Uppgifter.`, en: `Tasks today: ${iDag + forsenade}. Open Tasks.` })}
-    />
-  );
+  if (harCrm || harLeads) {
+    kort.push(
+      <Nyckeltalskort
+        key="uppgifter"
+        framhavd={framhavd === "uppgifter"}
+        etikett={text({ sv: "Uppgifter i dag", en: "Tasks today" })}
+        varde={uppgifterKlara ? iDag + forsenade : null}
+        rad={forsenade > 0 ? text({ sv: `varav ${tal(forsenade)} försenade`, en: `of which ${tal(forsenade)} overdue` }) : text({ sv: "inget är försenat", en: "nothing is overdue" })}
+        // Utan tillägget finns bara uppgifterna hos Iris, och de står på sina leads.
+        href={harCrm ? `${bas}/uppgifter` : `${bas}/iris/leads`}
+        label={
+          harCrm
+            ? text({ sv: `Uppgifter i dag: ${iDag + forsenade}. Öppna Uppgifter.`, en: `Tasks today: ${iDag + forsenade}. Open Tasks.` })
+            : text({ sv: `Uppgifter i dag: ${iDag + forsenade}. Öppna Leads.`, en: `Tasks today: ${iDag + forsenade}. Open Leads.` })
+        }
+      />
+    );
+  }
+  // Utan tillägget fyller delarnas egna tal raden: Leads utkast och möten före uppgifterna, sedan Supportens.
+  if (!harCrm) {
+    const fyll: React.ReactNode[] = [];
+    if (harLeads) {
+      fyll.push(
+        <Nyckeltalskort
+          key="utkast"
+          etikett={text({ sv: "Utkast att granska", en: "Drafts to review" })}
+          varde={ko.data}
+          rad={(ko.data ?? 0) > 0 ? text({ sv: "väntar på ditt ja", en: "waiting for your yes" }) : text({ sv: "inget väntar", en: "nothing is waiting" })}
+          href={`${bas}/iris/utkast`}
+          label={text({ sv: `Utkast att granska: ${ko.data ?? 0}. Öppna Utkast.`, en: `Drafts to review: ${ko.data ?? 0}. Open Drafts.` })}
+        />,
+        <Nyckeltalskort
+          key="moten"
+          etikett={text({ sv: "Möten bokade", en: "Meetings booked" })}
+          varde={sammanfattning ? sammanfattning.moten : null}
+          rad={text({ sv: "ur konversationerna", en: "from the conversations" })}
+          href={`${bas}/iris/konversationer?vy=alla&steg=mote`}
+          label={text({ sv: `Möten bokade: ${sammanfattning?.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${sammanfattning?.moten ?? 0}. Open the conversations with a meeting.` })}
+        />
+      );
+    }
+    if (harSupport) {
+      const s = support.data;
+      const besvarade = s ? s.nu.auto + s.nu.godkant : 0;
+      const andel = s && s.nu.inkomna > 0 ? Math.round((besvarade / s.nu.inkomna) * 100) : null;
+      fyll.push(
+        <Nyckeltalskort
+          key="besvarade"
+          etikett={text({ sv: "Besvarade av agenten", en: "Answered by the agent" })}
+          varde={andel != null ? text({ sv: `${andel} %`, en: `${andel}%` }) : s ? "–" : null}
+          rad={s ? text({ sv: `${tal(besvarade)} av ${tal(s.nu.inkomna)} ärenden`, en: `${tal(besvarade)} of ${tal(s.nu.inkomna)} cases` }) : undefined}
+          href={`${bas}/kundtjanst`}
+          label={text({ sv: "Besvarade av agenten. Öppna Support-översikten.", en: "Answered by the agent. Open the Support overview." })}
+        />
+      );
+    }
+    // Uppgifterna står sist i raden, som med tillägget.
+    kort.splice(harLeads ? kort.length - 1 : kort.length, 0, ...fyll.slice(0, Math.max(0, 4 - kort.length)));
+  }
   // Fyra i raden: utan en produkt fyller synkens Att rätta och sedan personerna platsen.
-  if (kort.length < 4) {
+  if (harCrm && kort.length < 4) {
     kort.splice(
       kort.length - 1,
       0,
@@ -275,7 +361,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       />
     );
   }
-  if (kort.length < 4) {
+  if (harCrm && kort.length < 4) {
     kort.splice(
       1,
       0,
@@ -292,11 +378,20 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // ---- Korten: Väntar på dig, och ett per del --------------------------------
   const paneler: React.ReactNode[] = [];
-  paneler.push(
-    <Panelkort key="vantar" id="crm-vantar" titel={text({ sv: "Väntar på dig", en: "Waiting for you" })} hoger={<Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} />}>
-      {uppgifter.fel && !uppgifter.data ? (
+  // Utan tillägget bär kortet bara uppgifterna hos Iris. Sidan Uppgifter finns inte då, så länken leder till leadsen, där de står.
+  const harVantar = harCrm || harLeads;
+  if (harVantar) paneler.push(
+    <Panelkort
+      key="vantar"
+      id="crm-vantar"
+      titel={text({ sv: "Väntar på dig", en: "Waiting for you" })}
+      hoger={harCrm ? <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} /> : <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />}
+    >
+      {harCrm && uppgifter.fel && !uppgifter.data ? (
         <Kortfel igen={uppgifter.igen} />
-      ) : !uppgifter.data || (harLeads && irisuppgifter.laddar && !irisuppgifter.data) ? (
+      ) : !harCrm && irisuppgifter.fel && !irisuppgifter.data ? (
+        <Kortfel igen={irisuppgifter.igen} />
+      ) : (harCrm && !uppgifter.data) || (harLeads && irisuppgifter.laddar && !irisuppgifter.data) ? (
         <Radskelett />
       ) : vantar.length === 0 ? (
         <EmptyState
@@ -407,19 +502,30 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     <Sida
       objekt="oversikt"
       rubrik={text({ sv: "Översikt", en: "Overview" })}
-      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={skriv.far ? `${bas}/bolag?ny=1` : undefined} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />}
+      atgarder={
+        harCrm ? (
+          <Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={skriv.far ? `${bas}/bolag?ny=1` : undefined} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
+        ) : undefined
+      }
       utfyllnad="sida"
     >
       <div className="flex flex-col gap-4 pt-2">
         {/* Fyra nyckeltal: 4 i bredd, 2 + 2 på mellanbredd, 1 på mobil, aldrig 3 + 1. */}
-        <Grid columns={{ minWidth: 420, max: 2, repeat: "fit" }} gap={4}>
-          <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
-            {kort.slice(0, 2)}
+        {kort.length > 2 ? (
+          <Grid columns={{ minWidth: 420, max: 2, repeat: "fit" }} gap={4}>
+            <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
+              {kort.slice(0, 2)}
+            </Grid>
+            <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
+              {kort.slice(2, 4)}
+            </Grid>
           </Grid>
+        ) : kort.length > 0 ? (
+          // Bara Support utan tillägget: två tal, som delar hela bredden.
           <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
-            {kort.slice(2, 4)}
+            {kort}
           </Grid>
-        </Grid>
+        ) : null}
 
         {/* Två kort i bredd. Är de udda till antalet tar Väntar på dig hela bredden. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -430,7 +536,9 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           ))}
         </div>
 
-        {/* Kundstocken, som den stod före 2026-11-28: ringen och synkarna, orterna och de senast ändrade. */}
+        {/* Kundstocken, som den stod före 2026-11-28: ringen och synkarna, orterna och de senast ändrade. Bara med tillägget. */}
+        {harCrm ? (
+        <>
         <Grid columns={{ minWidth: 360, max: 2, repeat: "fit" }} gap={4}>
           <Panelkort id="crm-ring" titel={text({ sv: "Bolag per relation", en: "Companies by relation" })}>
             {crm.fel && !o ? (
@@ -554,6 +662,8 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             )}
           </Panelkort>
         </Grid>
+        </>
+        ) : null}
       </div>
     </Sida>
   );

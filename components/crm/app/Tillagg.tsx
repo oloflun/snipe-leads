@@ -24,6 +24,18 @@ const Kontext = createContext<Tillgang>("okand");
 export const useTillgang = () => useContext(Kontext);
 
 /**
+ * Når arbetsytan tillägget Snajp CRM? Backendens besked när det kommit
+ * (provperioden räknas där), dessförinnan arbetsytans `addons`. Samma svar i
+ * menyn (lib/crm/navigering.ts: `Navlage.crm`) och i översikten, som inte hämtar
+ * eller visar något ur CRM:et utan tillägget.
+ */
+export function useNarCrm(): boolean {
+  const tillgang = useTillgang();
+  const { addons } = useDashboard();
+  return tillgang === "ja" ? true : tillgang === "saknas" ? false : addons.includes("crm");
+}
+
+/**
  * Avgör på ETT ställe om arbetsytan når CRM:et (snajp-support/app/crm/tillgang.py:
  * tillägget, eller en provperiod som inte gått ut). Skalet frågar `/v1/me` en
  * gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången

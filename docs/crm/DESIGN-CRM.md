@@ -183,6 +183,10 @@ sämre i varningsfärg).
   kundstockens fyra paneler som i version 2, oförändrade: Bolag per relation, Senaste synkarna (med
   förlopp), Största orterna och Senast ändrade. Utan en produkt fyller Att rätta och Personer raden.
   **Ett nytt kort läggs till bredvid de godkända, det ersätter dem aldrig.**
+  Utan tillägget Snajp CRM (K1, 2026-11-29, inte sett av Anton än) hämtas och visas inget ur CRM:et:
+  raden bär Svar från leads, Utkast att granska, Möten bokade och Uppgifter i dag (med Support tar
+  Ärenden som väntar Möten bokades plats), Väntar på dig bär uppgifterna hos Iris med länken Alla
+  leads, och kundstockens paneler och Nytt bolag finns inte.
 - **Leads-översikten** (`/crm/iris`): Att bearbeta, Utkast att granska, Svar på fyra veckor, Möten
   bokade. Svar som väntar på dig, Senaste utkasten, veckografen i hela bredden, Leadsen per status,
   Senaste körningarna. Kör Iris i sidhuvudet.

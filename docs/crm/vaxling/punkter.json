@@ -1939,6 +1939,11 @@
        "datum": "2026-11-29",
        "vem": "agent",
        "text": "Committat i fix(crm): rattelser efter granskning av steg 6.1, sett i bild med ?tillagg=saknas (docs/crm/bilder/fas6/61-bolag-utan-tillagg-*, 61-leads-utan-tillagg-1440, 61-oversikt-utan-tillagg-1440): Kunder och Data försvinner ur menyn och visar helsidan, Leads, Support, Översikten och Inställningar öppnas. lib/vaxling.test.ts fäller TillaggSaknas i CrmRams Innehall. Kvar: Översiktens CRM-kort (Kunder, Väntar på dig, Bolag per relation, Senaste synkarna) och knappen Nytt bolag visas med fel för en kund utan tillägget."
+      },
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "K1 klart (Sebbes session): Översikten hämtar och visar inget ur CRM:et utan tillägget (components/crm/app/OversiktVy.tsx, useNarCrm i Tillagg.tsx). Inga CRM-kort, inget Nytt bolag, Väntar på dig bär uppgifterna hos Iris. Sett i bild med ?tillagg=saknas&produkter=leads i 1440 ljust, mörkt och 390 (docs/crm/bilder/fas6/k1-*). Inte granskat av en andra agent, inte kört inloggat."
       }
      ]
     },

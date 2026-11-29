@@ -37,7 +37,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { snajpTheme } from "@/lib/crm/astryx/snajp";
 import { ASTRYX_SVENSKA } from "@/lib/crm/astryx/svenska";
 import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components/crm/app/synklage";
-import { TillgangKalla, useTillgang } from "@/components/crm/app/Tillagg";
+import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
 import { SYSTEMNAMN } from "@/lib/crm/api";
 import { attRatta } from "@/lib/crm/felkoder";
 import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, vagUnder, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
@@ -321,9 +321,8 @@ function Ram({
   const { products, addons, isPlatformAdmin } = useDashboard();
   // Tillägget Snajp CRM: backendens besked när det kommit (provperioden räknas där),
   // dessförinnan arbetsytans `addons` (lib/crm/navigering.ts: Navlage.crm).
-  const tillgang = useTillgang();
-  const crm = tillgang === "ja" ? true : tillgang === "saknas" ? false : addons.includes("crm");
-  const lage = useMemo(() => ({ products, addons, isPlatformAdmin, crm }), [products, addons, isPlatformAdmin, crm]);
+  const crm = useNarCrm();
+  const lage =useMemo(() => ({ products, addons, isPlatformAdmin, crm }), [products, addons, isPlatformAdmin, crm]);
   const kategorier = useMemo(() => synligaKategorier(lage), [lage]);
   const fasta = useMemo(() => fastaPoster(lage), [lage]);
   // Stabila värden till paletten: en ny källa medan den är öppen kör om sökningen.
