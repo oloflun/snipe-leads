@@ -102,7 +102,7 @@ export function Importguide({
 export function Stegrubrik({ rubrik, rad }: Readonly<{ rubrik: string; rad?: string | null }>) {
   return (
     <div className="flex flex-col gap-1">
-      <h3 data-stegrubrik tabIndex={-1} style={{ outline: "none" }} className="font-sans text-[1rem] font-semibold tracking-normal text-ink">
+      <h3 data-stegrubrik tabIndex={-1} className="crm-autofokus font-sans text-[1rem] font-semibold tracking-normal text-ink">
         {rubrik}
       </h3>
       {rad ? (
@@ -117,12 +117,16 @@ export function Stegrubrik({ rubrik, rad }: Readonly<{ rubrik: string; rad?: str
 /**
  * Filen in: dra och släpp eller välj. Inget skickas någonstans här; den som
  * använder guiden läser filen i webbläsaren (`onFil`).
+ *
+ * Format och storlek prövas av den som läser filen, inte av `FileInput`: Astryx
+ * egen kontroll (`accept`, `maxSize`) avvisar filen med en allmän engelsk text
+ * innan tolkningen hunnit säga vad som är fel och vad man gör åt det (för leads
+ * `lasImportfil` med `FELTEXT`). Därför får fältet inga sådana gränser, och
+ * felet visas i `fel`.
  */
 export function Filval({
   label,
   beskrivning,
-  accept,
-  maxStorlek,
   laser,
   fel,
   isDisabled,
@@ -131,8 +135,6 @@ export function Filval({
 }: Readonly<{
   label: string;
   beskrivning: string;
-  accept: string;
-  maxStorlek?: number;
   laser: boolean;
   fel: string | null;
   isDisabled?: boolean;
@@ -144,8 +146,6 @@ export function Filval({
       label={label}
       description={beskrivning}
       mode="dropzone"
-      accept={accept}
-      maxSize={maxStorlek}
       value={null}
       onChange={(f) => {
         const fil = Array.isArray(f) ? f[0] : f;
@@ -194,6 +194,7 @@ export function Kolumnkoppling({
     />
   );
   if (smal) {
+    // Ingen Astryx List här: varje rad bär ett val, och ListItem lägger beskrivningen i ett span som läses upp som text.
     return (
       <ul className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]" aria-label={text({ sv: "Kolumner i filen", en: "Columns in the file" })}>
         {kolumner.map((k) => (

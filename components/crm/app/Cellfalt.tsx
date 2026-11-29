@@ -15,7 +15,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
  * Värdet sparas när fältet lämnas eller med Enter (fritext: Ctrl eller Cmd och
  * Enter), Esc ångrar. Faller sparningen står felet vid fältet och värdet går
  * tillbaka till det sparade. Ett nytt värde från servern skriver inte över det
- * någon håller på att skriva. `las`: läsrollen ser värdet men kan inte ändra det.
+ * någon håller på att skriva, och medan det sparas står det nya värdet kvar.
+ * `las`: läsrollen ser värdet men kan inte ändra det.
  */
 export function Cellfalt({
   etikett,
@@ -25,7 +26,8 @@ export function Cellfalt({
   lasSkal,
   typ = "text",
   platshallare = "-",
-  maxLangd
+  maxLangd,
+  dampad = false
 }: Readonly<{
   /** Fältets namn för skärmläsare, med raden: "Kontaktperson, Exempelbolaget AB". */
   etikett: string;
@@ -37,14 +39,18 @@ export function Cellfalt({
   typ?: "text" | "tel" | "email" | "fritext" | "datum";
   platshallare?: string;
   maxLangd?: number;
+  /** Cellens andra rad (org.nr under namnet, mejlet under personen): mindre och dämpad text. */
+  dampad?: boolean;
 }>) {
   const [nu, setNu] = useState(varde);
   const [fokus, setFokus] = useState(false);
   const [sparar, setSparar] = useState(false);
   const [fel, setFel] = useState<string | null>(null);
+  // Medan fältet har fokus eller sparar står det nya värdet kvar: annars hoppar fältet tillbaka till
+  // det gamla tills servern svarat. Efter svaret bär `varde` det sparade (eller det gamla vid fel).
   useEffect(() => {
-    if (!fokus) setNu(varde);
-  }, [varde, fokus]);
+    if (!fokus && !sparar) setNu(varde);
+  }, [varde, fokus, sparar]);
 
   async function sparaOmAndrat(nytt: string) {
     if (nytt === varde || las) return;
@@ -130,7 +136,7 @@ export function Cellfalt({
       isLoading={sparar}
       status={status}
       width="100%"
-      controlClassName="crm-cellfalt"
+      controlClassName={dampad ? "crm-cellfalt crm-cellfalt-dampad" : "crm-cellfalt"}
       onChange={(v) => setNu(maxLangd ? v.slice(0, maxLangd) : v)}
       onFocus={() => {
         setFokus(true);

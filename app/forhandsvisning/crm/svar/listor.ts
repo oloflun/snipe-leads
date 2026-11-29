@@ -94,13 +94,16 @@ lagg(
   { id: lid(3), titel: "Ej kvalificerade, Iris 2026-11-25", antal: 6, status: "klar", kalla: "sok", created_at: iso(96), completed_at: iso(96) },
   Array.from({ length: 6 }, (_, i) => rad(i + 6, { website: null, contact_email: null, signal: "ring", signal_detalj: "VD namngiven i registret", extra: { anstallda: i % 3 === 0 ? 1 : 4 + i, omsattning: 2_400_000 + i * 300_000 } }))
 );
-// Webbpoolens veckolista: bara den här bär bedömningen.
+// Webbpoolens veckolista: bara den här bär bedömningen. De två sista har nivåerna utan etikett som
+// backenden också skriver (webbpool.py): `okand` (gick inte att bedöma) och `avvecklad` (skälet i platshallare).
 lagg(
   { id: lid(4), titel: "Webbleads vecka 47, 2026", antal: 200, status: "klar", kalla: "webbpool", created_at: iso(50), completed_at: iso(50) },
-  Array.from({ length: 8 }, (_, i) => {
-    const niva = (["akut", "dalig", "akut", "dalig", "mycket_bra", "akut", "dalig", "dalig"] as const)[i];
-    const m = [2, 4, 1, 5, 9, 2, 3, 4][i];
-    const brist = ["Parkerad domän", "Ingen mobilanpassning", "Sidan svarar inte", "Föråldrad layout", "Tydlig och snabb", "Under konstruktion", "Långsam laddning, 7,8 s", "Saknar kontaktsida"][i];
+  Array.from({ length: 10 }, (_, i) => {
+    const niva = (["akut", "dalig", "akut", "dalig", "mycket_bra", "akut", "dalig", "dalig", "okand", "avvecklad"] as const)[i];
+    const m = [2, 4, 1, 5, 9, 2, 3, 4, null, null][i];
+    const brist = ["Parkerad domän", "Ingen mobilanpassning", "Sidan svarar inte", "Föråldrad layout", "Tydlig och snabb", "Under konstruktion", "Långsam laddning, 7,8 s", "Saknar kontaktsida", null, null][i];
+    const platshallare = i === 0 ? "Parkerad domän" : niva === "avvecklad" ? "Under avveckling" : null;
+    const etikett = ({ akut: "Akut", dalig: "Dålig", mycket_bra: "Inspiration", bra: "Bra" } as Record<string, string>)[niva];
     return rad(i + 9, {
       source_name: "webbpool",
       source_url: null,
@@ -110,9 +113,9 @@ lagg(
       contact_phone: null,
       contact_level: null,
       signal: null,
-      signal_detalj: [({ akut: "Akut", dalig: "Dålig", mycket_bra: "Inspiration", bra: "Bra" } as const)[niva], `modernitet ${m}/10`, brist].join(" · "),
+      signal_detalj: [etikett, m != null ? `modernitet ${m}/10` : null, platshallare ?? brist].filter(Boolean).join(" · ") || null,
       webbniva: niva,
-      webbrevision: { modernitet: m, brister: [brist], platshallare: i === 0 ? "Parkerad domän" : null },
+      webbrevision: { modernitet: m, brister: brist ? [brist] : [], platshallare },
       lan: i % 3 === 0 ? "hallands-lan" : "vastra-gotalands-lan"
     });
   })
@@ -125,8 +128,7 @@ lagg(
   { id: lid(8), titel: "Befintliga kunder (CRM)", antal: 0, status: "klar", kalla: "crm", created_at: iso(300), completed_at: iso(300), importinfo: { fil: "kunder-hubspot.csv", format: "csv", rader_i_fil: 5, importerade: 5, hoppade: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0 }, anmarkningar: 0, kolumner: {}, importerad_at: iso(300) } },
   Array.from({ length: 5 }, (_, i) => rad(i + 12, { source_name: "import", source_url: null, signal: null, signal_detalj: null }))
 );
-lagg({ id: lid(9), titel: "Byggbolag i Kungsbacka", antal: 10, status: "klar", kalla: "saljlista", created_at: iso(48), completed_at: iso(47) }, []);
-// Ett pågående Skapa utkast på den första listan, så att förloppet syns.
+lagg({ id: lid(9), titel: "Byggbolag i Kungsbacka", antal: 10, status: "klar", kalla: "saljlista", created_at: iso(48), completed_at: iso(47) }, []);// Ett pågående Skapa utkast på den första listan, så att förloppet syns.
 const forsta = ITEMS[lid(1)];
 for (const r of forsta.slice(0, 3)) {
   const p = nyttProspekt(r);
@@ -208,7 +210,13 @@ const doljBedomning = () => typeof window !== "undefined" && new URLSearchParams
 const bolagsnyckel = (n: string) => n.toLowerCase().replace(/\b(ab|aktiebolag)\b/g, "").replace(/[^a-zåäö0-9]+/g, "");
 
 /** Säljlistans källa i förhandsvisningen: samma regler som server actions, i minnet. */
-export const FORHANDS_SALJKALLA = minneskalla(SALJ_EXEMPEL);
+export const FORHANDS_SALJKALLA = minneskalla(
+  // Beställningens rader bär anteckningen backenden skriver (leads.py:saljlista_kvalificerade), så att
+  // utfallet av beställningen "Byggbolag i Kungsbacka" (lid 9) går att läsa ur datan efter en omladdning.
+  SALJ_EXEMPEL.map((r) =>
+    r.id.endsWith("02") || r.id.endsWith("05") ? { ...r, anteckningar: `Ur beställningen ”Byggbolag i Kungsbacka”.${r.anteckningar ? ` ${r.anteckningar}` : ""}` } : r
+  )
+);
 
 /** Kopiera eller flytta till kund i förhandsvisningen (serveraktionen kräver en inloggad plattformsadmin). */
 export async function forhandsTillKund(listId: string, tillSlug: string, flytta: boolean) {
@@ -301,6 +309,9 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
         lagg(ny, []);
         LISTOR.unshift(LISTOR.pop()!);
         l = LISTOR[0];
+      } else if (kropp.importinfo) {
+        // Som leads_suite.importera: med list_id ersätter kvittot det sparade.
+        l.importinfo = kropp.importinfo as Lista["importinfo"];
       }
       const nya = rader.map((r) => ({ ...rad(0), ...r, id: nyttId("d200"), source_name: "import", source_url: null, signal: null, signal_detalj: null, prospect_id: null, utkast_status: null }));
       ITEMS[l.id] = [...(ITEMS[l.id] ?? []), ...nya];

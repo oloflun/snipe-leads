@@ -135,6 +135,7 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   // ---- Listorna ---------------------------------------------------------------------------
   const [listor, setListor] = useState<Lista[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
+  // Varje hämtning (även pollningens) tar ett nummer; bara den senast startade får skriva läget.
   const nr = useRef(0);
   const hamta = useCallback(async (): Promise<Lista[] | null> => {
     if (demo) {
@@ -159,22 +160,32 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   }, [hamta]);
 
   // Medan något byggs eller processas: läget hämtas om var 5:e sekund, och ett varv som faller tålts (LR-135).
+  // Ett varv som inte svarat än hoppas över, och ett svar som en senare hämtning hunnit förbi kastas.
   const pagarNagot = (listor ?? []).some((l) => PAGAENDE.has(l.status) || pagar(l.processering));
   const [pollfel, setPollfel] = useState<unknown>(null);
   useEffect(() => {
     if (!pagarNagot) return;
     const tyst = taligHamtning(hamtaListor);
+    let vantar = false;
     const id = window.setInterval(() => {
-      if (document.hidden) return;
-      tyst().then(
-        (l) => {
-          if (l) {
-            setListor(l);
-            setPollfel(null);
+      if (document.hidden || vantar) return;
+      vantar = true;
+      const mitt = ++nr.current;
+      tyst()
+        .then(
+          (l) => {
+            if (l && mitt === nr.current) {
+              setListor(l);
+              setPollfel(null);
+            }
+          },
+          (e) => {
+            if (mitt === nr.current) setPollfel(e);
           }
-        },
-        (e) => setPollfel(e)
-      );
+        )
+        .finally(() => {
+          vantar = false;
+        });
     }, 5000);
     return () => window.clearInterval(id);
   }, [pagarNagot]);
@@ -202,11 +213,13 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   const valt = visade.filter((l) => valda.has(l.id) && kombinerbar(l));
 
   // ---- Dialogerna ---------------------------------------------------------------------------
-  const [importKalla, setImportKalla] = useState<"import" | "crm" | null>(null);
-  const [importOppen, setImportOppen] = useState(false);
+  // Listans import och kundlistans import är två guider, var och en monterad från första öppningen: en
+  // pågående import i den ena går inte förlorad när den andra öppnas eller när vyn byts.
+  const [monterade, setMonterade] = useState<{ import: boolean; crm: boolean }>({ import: false, crm: false });
+  const [importOppen, setImportOppen] = useState<"import" | "crm" | null>(null);
   const oppnaImport = (k: "import" | "crm") => {
-    setImportKalla(k);
-    setImportOppen(true);
+    setMonterade((m) => (m[k] ? m : { ...m, [k]: true }));
+    setImportOppen(k);
   };
   useBestallning("importera", () => {
     setVy("listor");
@@ -224,6 +237,41 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
     setStatusbesked(t);
     if (!arFel) visa({ body: t, uniqueID: "iris-listor" });
   };
+
+  // En lista som blir klar eller faller, och ett Processa om eller Skapa utkast som tar slut, sägs upp
+  // i vyns statusregion (som finns hela tiden), inte i räknefoten.
+  const forraLagen = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!listor) return;
+    const lage = (l: Lista) => `${l.status}|${l.processering && pagar(l.processering) ? "igang" : (l.processering?.status ?? "")}`;
+    const forra = forraLagen.current;
+    forraLagen.current = new Map(listor.map((l) => [l.id, lage(l)]));
+    if (!forra) return;
+    const nya: string[] = [];
+    for (const l of listor) {
+      const fore = forra.get(l.id);
+      if (!fore || fore === lage(l)) continue;
+      const [forStatus, forProc] = fore.split("|");
+      if (PAGAENDE.has(forStatus) && l.status === "klar") {
+        const n = l.item_count ?? 0;
+        nya.push(n === 1 ? text({ sv: `Listan ${l.titel} är klar med 1 rad.`, en: `The list ${l.titel} is done with 1 row.` }) : text({ sv: `Listan ${l.titel} är klar med ${tal(n)} rader.`, en: `The list ${l.titel} is done with ${tal(n)} rows.` }));
+      } else if (PAGAENDE.has(forStatus) && l.status === "fel") {
+        nya.push(text({ sv: `Listan ${l.titel} kunde inte byggas.`, en: `The list ${l.titel} could not be built.` }));
+      } else if (forProc === "igang" && l.processering && !pagar(l.processering)) {
+        const utkast = l.processering.typ === "utkast";
+        nya.push(
+          l.processering.status === "klar"
+            ? utkast
+              ? text({ sv: `Skapa utkast är klart för ${l.titel}.`, en: `Create drafts is done for ${l.titel}.` })
+              : text({ sv: `Processa om är klart för ${l.titel}.`, en: `Reprocessing is done for ${l.titel}.` })
+            : utkast
+              ? text({ sv: `Skapa utkast stannade för ${l.titel}.`, en: `Create drafts stopped for ${l.titel}.` })
+              : text({ sv: `Processa om stannade för ${l.titel}.`, en: `Reprocessing stopped for ${l.titel}.` })
+        );
+      }
+    }
+    if (nya.length) setStatusbesked(nya.join(" "));
+  }, [listor, text, tal]);
 
   async function laddaNerLista(l: Lista) {
     try {
@@ -279,7 +327,9 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   const radmeny = (l: Lista): DropdownMenuOption[] => [
     ...(l.status === "klar" ? [{ label: text({ sv: "Öppna listan", en: "Open the list" }), icon: <Icon icon={ExternalLink} size="sm" />, onClick: () => oppnaLista(l) }] : []),
     ...(l.status === "klar" ? [{ label: text({ sv: "Ladda ner CSV", en: "Download CSV" }), icon: <Icon icon={Download} size="sm" />, onClick: () => void laddaNerLista(l) }] : []),
-    ...(isPlatformAdmin && l.status === "klar" && !demo
+    // Kundens befintliga kundbas (`crm`) och en webbpoollista (`webbpool`, själva bedömningen) förs aldrig
+    // över till en annan kund: orkestratorns beslut 2026-11-29 tills Anton säger annat.
+    ...(isPlatformAdmin && l.status === "klar" && !demo && l.kalla !== "crm" && l.kalla !== "webbpool"
       ? [{ label: text({ sv: "Kopiera eller flytta till kund", en: "Copy or move to customer" }), icon: <Icon icon={Send} size="sm" />, onClick: () => setTillKundFor(l) }]
       : []),
     ...(!demo
@@ -377,21 +427,27 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
     />
   );
 
-  const importen = importKalla ? (
-    <ListImport
-      key={importKalla}
-      oppen={importOppen}
-      kalla={importKalla}
-      demo={demo}
-      skriv={skriv}
-      stang={() => setImportOppen(false)}
-      onKlar={() => void hamta()}
-      onOppna={(l) => {
-        setImportOppen(false);
-        router.push(listvag(l));
-      }}
-    />
-  ) : null;
+  const importen = (
+    <>
+      {(["import", "crm"] as const).map((k) =>
+        monterade[k] ? (
+          <ListImport
+            key={k}
+            oppen={importOppen === k}
+            kalla={k}
+            demo={demo}
+            skriv={skriv}
+            stang={() => setImportOppen(null)}
+            onKlar={() => void hamta()}
+            onOppna={(l) => {
+              setImportOppen(null);
+              router.push(listvag(l));
+            }}
+          />
+        ) : null
+      )}
+    </>
+  );
 
   if (vy === "saljlista") {
     return (
@@ -407,7 +463,7 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   const utanTillagg = vy === "listor" && !harTillagg;
   const klara = visade.filter((l) => l.status === "klar").length;
   const fot = (
-    <div className="crm-raknefot" role="status">
+    <div className="crm-raknefot">
       {pagarNagot ? (
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <Prick ton="ockra" pulserar />
@@ -458,8 +514,8 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
             isIconOnly={smal}
             variant="secondary"
             icon={<Icon icon={Plus} size="sm" />}
-            isDisabled={!bestallRatt.far || demo}
-            tooltip={bestallRatt.skal ?? (demo ? text({ sv: "Demon beställer inga listor.", en: "The demo orders no lists." }) : undefined)}
+            isDisabled={!bestallRatt.far}
+            tooltip={bestallRatt.skal ?? undefined}
             onClick={() => setBestall(true)}
           />
         )}
@@ -697,7 +753,7 @@ function BestallLista({
 
   async function skicka(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar || !ratt.far || demo) return;
+    if (sparar || !ratt.far) return;
     const n = Number(antal);
     const f: { titel?: string; antal?: string } = {};
     if (!titel.trim()) f.titel = text({ sv: "Beskriv vilka bolag listan ska hitta.", en: "Describe which companies the list should find." });
@@ -707,12 +763,15 @@ function BestallLista({
     setSparar(true);
     setFel(null);
     try {
-      await bestallLista(titel.trim(), n);
+      // Adminens demovy beställer som test, som dagens app (LeadslistorView: is_test i demovyn); kundbesöket märks av proxyn.
+      await bestallLista(titel.trim(), n, "lista", demo);
       setTitel("");
       bestalld(
-        besok
-          ? text({ sv: "Listan är beställd som test. Den syns här medan den byggs.", en: "The list is ordered as a test. It shows here while it builds." })
-          : text({ sv: "Listan är beställd. Den syns här medan den byggs.", en: "The list is ordered. It shows here while it builds." })
+        demo
+          ? text({ sv: "Listan är beställd som test. Demovyn visar inga listor, och den räknas inte som kundvolym.", en: "The list is ordered as a test. The demo view shows no lists, and it does not count as customer volume." })
+          : besok
+            ? text({ sv: "Listan är beställd som test. Den syns här medan den byggs.", en: "The list is ordered as a test. It shows here while it builds." })
+            : text({ sv: "Listan är beställd. Den syns här medan den byggs.", en: "The list is ordered. It shows here while it builds." })
       );
     } catch (orsak) {
       setFel(felText(orsak, text));
@@ -760,7 +819,9 @@ function BestallLista({
                 />
               </div>
               <div className="crm-kallkort rounded-[16px] p-4 text-[0.875rem] leading-relaxed text-ink2">
-                {besok
+                {demo
+                  ? text({ sv: "Demovyn: listan beställs som test och räknas inte som kundvolym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "Demo view: the list is ordered as a test and does not count as customer volume. The agent builds it in the background, with no drafts and no sending." })
+                  : besok
                   ? text({ sv: "Du tittar som kunden: listan beställs som test och räknas inte som kundens volym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "You are viewing as the customer: the list is ordered as a test and does not count as the customer's volume. The agent builds it in the background, with no drafts and no sending." })
                   : text({ sv: "Agenten bygger listan i bakgrunden, utan utkast och utan utskick. Den syns här medan den byggs och räknas mot er dagliga budget.", en: "The agent builds the list in the background, with no drafts and no sending. It shows here while it builds and counts against your daily budget." })}
               </div>
@@ -772,7 +833,7 @@ function BestallLista({
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-bestall-lista" variant="primary" label={text({ sv: "Beställ listan", en: "Order the list" })} isLoading={sparar} isDisabled={!ratt.far || demo} tooltip={ratt.skal ?? undefined} />
+              <Button type="submit" form="crm-bestall-lista" variant="primary" label={text({ sv: "Beställ listan", en: "Order the list" })} isLoading={sparar} isDisabled={!ratt.far} tooltip={ratt.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

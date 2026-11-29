@@ -82,7 +82,14 @@ export type Lista = {
   importinfo?: Importinfo | null;
 };
 
-export type Webbniva = "akut" | "dalig" | "bra" | "mycket_bra";
+/** De fyra bedömda nivåerna (regel 18): de enda som har en etikett, ett filter och en plats i sorteringen. */
+export type BedomdNiva = "akut" | "dalig" | "bra" | "mycket_bra";
+/**
+ * Nivån som backenden skriver. Utöver de fyra skriver webbpoolen `okand` (sajten
+ * gick inte att bedöma, t.ex. en skymd bild) och `avvecklad` (bolaget avvecklas;
+ * skälet står i `platshallare`), och ett framtida värde ska inte heller fälla vyn.
+ */
+export type Webbniva = BedomdNiva | "okand" | "avvecklad" | (string & {});
 
 export type Listrad = {
   id: string;
@@ -121,11 +128,14 @@ export const hamtaListor = () => irisAnrop<{ lists?: Lista[] }>("/leads/listor")
 
 export const hamtaLista = (id: string) => irisAnrop<{ list?: Lista; items?: Listrad[] }>(`/leads/listor/${enc(id)}`);
 
-/** Titeln STYR sökningen (`must_have`), som i dagens beställning. `mal: "saljlista"` lägger raderna i säljlistan. */
-export const bestallLista = (titel: string, antal: number, mal: "lista" | "saljlista" = "lista") =>
+/**
+ * Titeln STYR sökningen (`must_have`), som i dagens beställning. `mal: "saljlista"` lägger raderna i säljlistan.
+ * `isTest`: adminens demovy beställer som test, som dagens app (LeadsListaRequest.is_test); ett kundbesök märks av proxyn.
+ */
+export const bestallLista = (titel: string, antal: number, mal: "lista" | "saljlista" = "lista", isTest = false) =>
   irisAnrop<{ list_id: string; job_id?: string }>("/leads/listor", {
     method: "POST",
-    body: JSON.stringify({ titel, antal, overrides: { must_have: [titel] }, ...(mal === "saljlista" ? { mal } : {}) })
+    body: JSON.stringify({ titel, antal, overrides: { must_have: [titel] }, ...(mal === "saljlista" ? { mal } : {}), ...(isTest ? { is_test: true } : {}) })
   });
 
 export type Kontaktfilter = "alla" | "telefon" | "mejl" | "bada";
@@ -278,13 +288,20 @@ export function avtalsfack(avtalsslut: string | null | undefined, idag: string):
   return "senare";
 }
 
-export const NIVAORDNING: Record<Webbniva, number> = { akut: 0, dalig: 1, mycket_bra: 2, bra: 3 };
-export const NIVAETIKETT: Record<Webbniva, Localized> = {
+export const NIVAORDNING: Record<BedomdNiva, number> = { akut: 0, dalig: 1, mycket_bra: 2, bra: 3 };
+export const NIVAETIKETT: Record<BedomdNiva, Localized> = {
   akut: { sv: "Akut", en: "Urgent" },
   dalig: { sv: "Dålig", en: "Poor" },
   bra: { sv: "Bra", en: "Good" },
   mycket_bra: { sv: "Inspiration", en: "Inspiration" }
 };
+/** De bedömda nivåerna i sorteringens ordning. */
+export const BEDOMDA_NIVAER = Object.keys(NIVAORDNING) as BedomdNiva[];
+const arBedomd = (n: Webbniva | null | undefined): n is BedomdNiva => n != null && Object.prototype.hasOwnProperty.call(NIVAORDNING, n);
+/** Etiketten för en bedömd nivå; `okand`, `avvecklad` och okända värden har ingen. */
+export const nivaEtikett = (n: Webbniva | null | undefined): Localized | null => (arBedomd(n) ? NIVAETIKETT[n] : null);
+/** Plats i sorteringen: de bedömda i ordning, allt annat (`okand`, `avvecklad`, saknad nivå) sist. */
+export const nivaPlats = (n: Webbniva | null | undefined): number => (arBedomd(n) ? NIVAORDNING[n] : 9);
 export const LANNAMN: Record<string, Localized> = {
   "vastra-gotalands-lan": { sv: "Västra Götaland", en: "Västra Götaland" },
   "hallands-lan": { sv: "Halland", en: "Halland" },
@@ -308,7 +325,7 @@ export type Radfilter = {
   kontakt: "alla" | Kontaktvag;
   webb: "alla" | "med" | "utan";
   avtal: "alla" | Avtalsfack;
-  niva: "alla" | Webbniva;
+  niva: "alla" | BedomdNiva;
   lan: string;
 };
 export const INGET_FILTER: Radfilter = { kontakt: "alla", webb: "alla", avtal: "alla", niva: "alla", lan: "alla" };
@@ -337,7 +354,7 @@ export function synligaRader(items: readonly Listrad[], f: Radfilter, sortering:
       if (d !== 0) return d;
     }
     if (sortering === "niva" && synlig) {
-      const d = (a.webbniva ? NIVAORDNING[a.webbniva] : 9) - (b.webbniva ? NIVAORDNING[b.webbniva] : 9);
+      const d = nivaPlats(a.webbniva) - nivaPlats(b.webbniva);
       if (d !== 0) return d;
       const m = (a.webbrevision?.modernitet ?? 11) - (b.webbrevision?.modernitet ?? 11);
       if (m !== 0) return m;
@@ -381,9 +398,11 @@ function extraText(nyckel: string, varde: string | number | null, text: (s: Loca
  */
 export function signaltext(rad: Listrad, lista: Lista | null, text: (s: Localized) => string, locale: Locale): string | null {
   if (rad.webbniva) {
+    // `okand` och `avvecklad` har ingen etikett: då står bara det backenden bär (modernitet, skäl).
+    const etikett = nivaEtikett(rad.webbniva);
     const m = rad.webbrevision?.modernitet;
     const detalj = rad.webbrevision?.platshallare ?? rad.webbrevision?.brister?.[0];
-    return [text(NIVAETIKETT[rad.webbniva]), typeof m === "number" ? text({ sv: `modernitet ${m}/10`, en: `modernity ${m}/10` }) : null, detalj].filter(Boolean).join(" · ");
+    return [etikett ? text(etikett) : null, typeof m === "number" ? text({ sv: `modernitet ${m}/10`, en: `modernity ${m}/10` }) : null, detalj].filter(Boolean).join(" · ") || null;
   }
   const detalj = arWebbpoolsrad(rad, lista) ? null : rad.signal_detalj;
   const signal = rad.signal === "ring" ? [text({ sv: "Ring", en: "Call" }), detalj].filter(Boolean).join(", ") : [rad.signal, detalj].filter(Boolean).join(", ");

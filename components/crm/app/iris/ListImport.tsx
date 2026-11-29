@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { Pagination } from "@astryxdesign/core/Pagination";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -95,8 +96,6 @@ const HOPPSKAL: Record<Exclude<Radstatus, "ok" | "anmarkning">, Localized> = {
   sparrad: { sv: "adressen har avböjt kontakt", en: "the address has declined contact" }
 };
 
-const ACCEPT = ".csv,.tsv,.tab,.txt,.xlsx,.xls,.xml,.html,.htm,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
 function radstatus(u: Radutfall, flagga: Flagga | null, taMedLeads: boolean): Radstatus {
   if (!u.rad) return "utan_bolag";
   if (u.dubblettAv !== undefined) return "dubblett";
@@ -183,6 +182,11 @@ export function ListImport({
   async function lasFil(f: File) {
     if (laser) return;
     setFel(null);
+    // För stor fil: importens egen text, innan filen läses in i minnet (lasImportfil prövar samma gräns).
+    if (f.size > MAX_FILSTORLEK) {
+      setFel(text(FELTEXT.stor));
+      return;
+    }
     setLaser(true);
     try {
       const innehall = await lasImportfil(new Uint8Array(await f.arrayBuffer()));
@@ -240,16 +244,33 @@ export function ListImport({
     setFel(null);
     const lage = pagaende.current ?? { listId: "", klara: 0, importerade: 0, server: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0 } };
     setForlopp({ klara: lage.klara, totalt: rader.length });
+    /**
+     * Kvittot som sparas på listan (LK-105): det som hölls kvar här plus det servern hoppat över i
+     * satserna som redan svarat. Det första anropet skapar listan med kvittot, och det sista ersätter
+     * det (leads_suite.importera: med `list_id` ersätter `importinfo` det sparade), så att kvittot
+     * efter en omladdning bär serverns summor. Den sista satsens egna överhopp vet servern först i
+     * svaret; de räknas här som importerade (granskningen har redan sorterat bort kunder, leads,
+     * spärrar och dubbletter, så de är i regel noll).
+     */
+    const kvittoFor = (satsen: number): Importinfo => {
+      const h = { ...hallna };
+      for (const k of Object.keys(h) as (keyof Hoppade)[]) h[k] += lage.server[k];
+      return { ...info, importerade: lage.importerade + satsen, hoppade: h };
+    };
     try {
       let lista: Lista | null = null;
       while (lage.klara < rader.length) {
+        const sats = rader.slice(lage.klara, lage.klara + SATS);
+        const sista = lage.klara + sats.length >= rader.length;
         const svar = await irisAnrop<Importsvar>("/leads/import", {
           method: "POST",
           body: JSON.stringify({
             kalla,
-            rader: rader.slice(lage.klara, lage.klara + SATS),
+            rader: sats,
             ta_med_leads: taMedLeads,
-            ...(lage.listId ? { list_id: lage.listId } : { titel: titel.trim() || fil.namn, importinfo: info })
+            ...(lage.listId
+              ? { list_id: lage.listId, ...(sista ? { importinfo: kvittoFor(sats.length) } : {}) }
+              : { titel: titel.trim() || fil.namn, importinfo: kvittoFor(sats.length) })
           })
         });
         lista = svar.list;
@@ -386,8 +407,6 @@ export function ListImport({
             sv: "CSV, text eller Excel (.xlsx). Exporten kan komma ur HubSpot, Pipedrive, Salesforce, Dynamics, Lime, Upsales, SuperOffice, Fortnox, Visma eller ett eget kalkylblad.",
             en: "CSV, text or Excel (.xlsx). The export can come from HubSpot, Pipedrive, Salesforce, Dynamics, Lime, Upsales, SuperOffice, Fortnox, Visma or your own spreadsheet."
           })}
-          accept={ACCEPT}
-          maxStorlek={MAX_FILSTORLEK}
           laser={laser}
           fel={fel}
           onFil={(f) => void lasFil(f)}
@@ -549,15 +568,20 @@ export function ListImport({
               />
             )}
             {smal ? (
-              <ul className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]" aria-label={text({ sv: "Filens rader", en: "The file's rows" })}>
+              <List hasDividers density="balanced" aria-label={text({ sv: "Filens rader", en: "The file's rows" })}>
                 {sidansGranskade.map(({ index, u, s }) => (
-                  <li key={index} className="flex flex-col gap-0.5 py-2.5">
-                    <span className="truncate text-[0.875rem] font-semibold text-ink">{u.rad?.company_name ?? text({ sv: "(inget bolagsnamn)", en: "(no company name)" })}</span>
-                    <span className="truncate text-[0.8125rem] text-ink-muted">{[u.rad?.contact_email, u.rad?.contact_phone].filter(Boolean).join(" · ") || "-"}</span>
-                    <span className={`text-[0.8125rem] ${s === "anmarkning" ? "text-warning" : importeras(s) ? "text-ink2" : "text-ink-muted"}`}>{utfallstext(u, s)}</span>
-                  </li>
+                  <ListItem
+                    key={index}
+                    label={<span className="font-semibold text-ink">{u.rad?.company_name ?? text({ sv: "(inget bolagsnamn)", en: "(no company name)" })}</span>}
+                    description={
+                      <span className="flex flex-col gap-0.5 pt-0.5">
+                        <span className="truncate text-[0.8125rem] text-ink-muted">{[u.rad?.contact_email, u.rad?.contact_phone].filter(Boolean).join(" · ") || "-"}</span>
+                        <span className={`whitespace-normal text-[0.8125rem] ${s === "anmarkning" ? "text-warning" : importeras(s) ? "text-ink2" : "text-ink-muted"}`}>{utfallstext(u, s)}</span>
+                      </span>
+                    }
+                  />
                 ))}
-              </ul>
+              </List>
             ) : (
               <div className="crm-tabell crm-tabell-utan-val crm-tabellram overflow-hidden">
                 <Table<Granskad>

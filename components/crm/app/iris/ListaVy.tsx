@@ -30,9 +30,9 @@ import {
   AVTALSFACK,
   INGET_FILTER,
   KONTAKTVAG_ETIKETT,
+  BEDOMDA_NIVAER,
   LANNAMN,
   NIVAETIKETT,
-  NIVAORDNING,
   avtalsfack,
   arWebbpoolsrad,
   bedomningSynlig,
@@ -56,10 +56,9 @@ import {
   type Listrad,
   type Processering,
   type Radfilter,
-  type Radsortering,
-  type Webbniva
+  type Radsortering
 } from "@/lib/crm/iris/listor";
-import { useLocale, type Localized } from "@/lib/i18n";
+import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
 
 /** Källan vyn sänder med när den själv ändrat leads: den har redan läst om. */
@@ -99,7 +98,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
   const medel = useMedel();
   const params = useSearchParams();
   const visa = useToast();
-  const { isDemo, vy: dashboardvy } = useDashboard();
+  const { isDemo, vy: dashboardvy, impersonation } = useDashboard();
   const demo = isDemo || dashboardvy === "demo";
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -132,20 +131,31 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
   const p = lista?.processering ?? null;
   const igang = pagar(p);
   const [pollfel, setPollfel] = useState<unknown>(null);
+  // Pollningen tar samma nummer som `hamta`: ett svar som en senare hämtning hunnit förbi kastas, och
+  // ett varv som inte svarat än hoppas över i stället för att ställa en ny fråga bredvid.
   useEffect(() => {
     if (!igang) return;
     const tyst = taligHamtning(() => hamtaLista(id));
+    let vantar = false;
     const t = window.setInterval(() => {
-      if (document.hidden) return;
-      tyst().then(
-        (svar) => {
-          if (!svar) return;
-          setLista(svar.list ?? null);
-          setItems(svar.items ?? []);
-          setPollfel(null);
-        },
-        (e) => setPollfel(e)
-      );
+      if (document.hidden || vantar) return;
+      vantar = true;
+      const mitt = ++nr.current;
+      tyst()
+        .then(
+          (svar) => {
+            if (!svar || mitt !== nr.current) return;
+            setLista(svar.list ?? null);
+            setItems(svar.items ?? []);
+            setPollfel(null);
+          },
+          (e) => {
+            if (mitt === nr.current) setPollfel(e);
+          }
+        )
+        .finally(() => {
+          vantar = false;
+        });
     }, 4000);
     return () => window.clearInterval(t);
   }, [igang, id]);
@@ -169,7 +179,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
   const idag = idagISO();
   const urval = useMemo(() => synligaRader(rader, filter, aktivSortering, sokord, synlig, idag), [rader, filter, aktivSortering, sokord, synlig, idag]);
   const lanen = useMemo(() => (synlig ? [...new Set(rader.map((r) => r.lan).filter((l): l is string => Boolean(l)))].sort() : []), [rader, synlig]);
-  const nivaer = useMemo(() => (synlig ? (Object.keys(NIVAORDNING) as Webbniva[]).filter((n) => rader.some((r) => r.webbniva === n)) : []), [rader, synlig]);
+  const nivaer = useMemo(() => (synlig ? BEDOMDA_NIVAER.filter((n) => rader.some((r) => r.webbniva === n)) : []), [rader, synlig]);
   const antalVag = (v: "alla" | Kontaktvag) => (v === "alla" ? rader.length : rader.filter((r) => kontaktvag(r) === v).length);
 
   // En CRM-kundlista prospekteras aldrig (LK-107): inga utkast, ingen panel. Demon kör ingenting.
@@ -205,6 +215,25 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
     setBesked({ text: t, fel: arFel });
     setStatusbesked(t);
   };
+  // När Processa om eller Skapa utkast tar slut (klart, stannat eller avbrutet) sägs utfallet upp i
+  // statusregionen, som finns hela tiden; kortet ovanför listan står kvar med samma rad.
+  const varIgang = useRef(false);
+  useEffect(() => {
+    if (varIgang.current && !igang && p) setStatusbesked(forloppRad(p, text, locale).rad);
+    varIgang.current = igang;
+  }, [igang, p, text, locale]);
+
+  /**
+   * En rad utan lead går inte att öppna när den som tittar inte får skriva: att öppna den skapar leadet
+   * (POST .../prospekt), och skrivningen är stängd under kundbesök och i läsrollen. Skälet står vid raden.
+   */
+  const stangdRad = (r: Listrad) => atgarder && !r.prospect_id && !skriv.far;
+  const stangdKort = impersonation
+    ? text({ sv: "Låst under kundbesök", en: "Locked during a visit" })
+    : text({ sv: "Inget lead än, läsbehörighet", en: "No lead yet, read access" });
+  const stangdSkal = impersonation
+    ? text({ sv: "Bolaget har inget lead än. Att öppna det skapar leadet, och under ett kundbesök ändras ingenting i kundens riktiga uppgifter.", en: "The company has no lead yet. Opening it creates the lead, and nothing in the customer's real records changes during a customer visit." })
+    : (skriv.skal ?? stangdKort);
 
   /** Bolaget öppnas som lead. Saknar raden ett skapas det först (idempotent), och raden stannar i listan (LR-126). */
   async function oppnaRad(rad: Listrad) {
@@ -286,22 +315,47 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
     [text, locale]
   );
 
+  /**
+   * Kolumner som är tomma på varje rad i listan visas inte (en webbpoollista bär varken kontakt, telefon
+   * eller kontaktnivå), så att de andra får platsen och tabellen ryms i bladet. Prövas mot hela listan,
+   * inte mot filtret, så att kolumnerna inte hoppar medan man filtrerar.
+   */
+  const tomKolumn = useMemo(() => {
+    const ingen = (har: (r: Listrad) => unknown) => !rader.some((r) => Boolean(har(r)));
+    return {
+      kontakt: ingen((r) => r.contact_name || r.contact_role || r.contact_email),
+      telefon: ingen((r) => r.contact_phone),
+      niva: ingen((r) => kontaktniva(r, locale)),
+      signal: ingen((r) => signaltext(r, lista, text, locale)),
+      // Utkastkolumnen behövs också medan Iris skriver, då raderna visar läget innan de har ett utkast.
+      utkast: !igang && ingen((r) => r.utkast_status && r.utkast_status.utkast_status !== "saknas"),
+      kalla: ingen((r) => !(arWebbpoolsrad(r, lista) && !synlig) && (r.source_url || r.source_name))
+    } as Record<string, boolean>;
+  }, [rader, lista, synlig, igang, text, locale]);
+
   const kolumner = useMemo<TableColumn<Listrad>[]>(
-    () => [
+    () => ([
       {
         key: "bolag",
         header: <Kolumnrubrik ikon={Building2}>{text({ sv: "Bolag", en: "Company" })}</Kolumnrubrik>,
-        width: proportional(1.25, { minWidth: 176 }),
+        width: proportional(1.6, { minWidth: 200 }),
         renderCell: (r) => {
           const namn = r.company_name || okant;
+          const stangd = stangdRad(r);
           return (
             <span className="flex min-w-0 flex-col items-start">
-              {atgarder ? (
+              {atgarder && !stangd ? (
                 <Postchip namn={namn} onClick={() => void oppnaRad(r)} label={oppnar === r.id ? text({ sv: `Öppnar ${namn}`, en: `Opening ${namn}` }) : text({ sv: `Öppna ${namn} som lead`, en: `Open ${namn} as a lead` })} />
               ) : (
                 <Postchip namn={namn} />
               )}
-              <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{[r.ort, r.website?.replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · ") || "-"}</span>
+              {stangd ? (
+                <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted" title={stangdSkal}>
+                  {stangdKort}
+                </span>
+              ) : (
+                <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{[r.ort, r.website?.replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · ") || "-"}</span>
+              )}
             </span>
           );
         }
@@ -309,7 +363,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
       {
         key: "kontakt",
         header: <Kolumnrubrik ikon={UserRound}>{text({ sv: "Kontakt", en: "Contact" })}</Kolumnrubrik>,
-        width: proportional(1, { minWidth: 140 }),
+        width: proportional(1.1, { minWidth: 140 }),
         renderCell: (r) => {
           const namnRoll = [r.contact_name, r.contact_role].filter(Boolean).join(", ");
           return (
@@ -335,7 +389,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
       {
         key: "signal",
         header: <Kolumnrubrik ikon={MessageSquareText}>{text({ sv: "Signal", en: "Signal" })}</Kolumnrubrik>,
-        width: proportional(1.2, { minWidth: 160 }),
+        width: proportional(1, { minWidth: 120 }),
         renderCell: (r) => {
           const s = signaltext(r, lista, text, locale);
           return (
@@ -362,9 +416,9 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
             <span className="block truncate text-[0.875rem] text-ink-muted">{r.source_name ?? "-"}</span>
           )
       }
-    ],
+    ] as TableColumn<Listrad>[]).filter((k) => !tomKolumn[String(k.key)]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text, locale, okant, atgarder, oppnar, lista, p, radlage, synlig]
+    [text, locale, okant, atgarder, oppnar, lista, p, radlage, synlig, tomKolumn, skriv.far, stangdKort, stangdSkal]
   );
 
   // ---- Delarna -------------------------------------------------------------------------------
@@ -481,7 +535,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
     );
 
   const fot = (
-    <div className="crm-raknefot" role="status">
+    <div className="crm-raknefot">
       {igang ? (
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <Prick ton="ockra" pulserar />
@@ -621,6 +675,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
                         description={
                           <span className="flex flex-col gap-1 pt-0.5">
                             <span className="text-[0.8125rem] text-ink-muted">{[[r.contact_name, r.contact_role].filter(Boolean).join(", ") || r.contact_email, r.ort].filter(Boolean).join(" · ") || "-"}</span>
+                            {stangdRad(r) ? <span className="text-[0.8125rem] text-ink-muted">{stangdKort}</span> : null}
                             {s ? <span className="text-[0.8125rem] text-ink2">{s}</span> : null}
                             {r.contact_phone ? (
                               <span onClick={(e) => e.stopPropagation()}>
@@ -635,7 +690,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
                           </span>
                         }
                         endContent={<span className="max-w-[8rem] text-right">{radlage(r, p)}</span>}
-                        onClick={atgarder ? () => void oppnaRad(r) : undefined}
+                        onClick={atgarder && !stangdRad(r) ? () => void oppnaRad(r) : undefined}
                         isSelected={leadId != null && r.prospect_id === leadId}
                       />
                     );
@@ -690,12 +745,8 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
   );
 }
 
-/**
- * Förloppet i listan (Antons regel 2026-10-10): medan det pågår räknare och
- * stapel, efteråt en bestående rad med tiden. Läses ur `lead_lists.processering`.
- */
-function Forlopp({ p, korningHref }: Readonly<{ p: Processering; korningHref: string | null }>) {
-  const { text, locale } = useLocale();
+/** Förloppets rad och om den är ett fel; samma text i kortet och i statusregionen när förloppet tagit slut. */
+function forloppRad(p: Processering, text: (v: Localized) => string, locale: Locale): { rad: string; fel: boolean } {
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const igang = pagar(p);
   const stannat = p.status === "pagar" && !igang;
@@ -727,12 +778,23 @@ function Forlopp({ p, korningHref }: Readonly<{ p: Processering; korningHref: st
         ? text({ sv: "Skapa utkast avbröts", en: "Creating drafts failed" })
         : text({ sv: `Skapa utkast klar ${tid}: ${tal(lev)} utkast av ${tal(p.totalt)} bolag. Utkasten väntar på ditt ja innan något skickas.`, en: `Creating drafts done ${tid}: ${tal(lev)} drafts for ${tal(p.totalt)} companies. The drafts wait for your yes before anything is sent.` });
   }
-  const fel = p.status === "fallen" || stannat;
+  if (p.status === "fallen" && p.fel) rad = `${rad}: ${p.fel}`;
+  return { rad, fel: p.status === "fallen" || stannat };
+}
+
+/**
+ * Förloppet i listan (Antons regel 2026-10-10): medan det pågår räknare och
+ * stapel, efteråt en bestående rad med tiden. Läses ur `lead_lists.processering`.
+ * Kortet läses inte upp själv: utfallet sägs i vyns statusregion när förloppet tar slut.
+ */
+function Forlopp({ p, korningHref }: Readonly<{ p: Processering; korningHref: string | null }>) {
+  const { text, locale } = useLocale();
+  const igang = pagar(p);
+  const { rad, fel } = forloppRad(p, text, locale);
   return (
-    <div className="crm-kallkort flex flex-col gap-2 rounded-[16px] p-4" aria-live={igang ? "off" : "polite"}>
+    <div className="crm-kallkort flex flex-col gap-2 rounded-[16px] p-4">
       <p className={`max-w-[90ch] text-[0.875rem] leading-relaxed ${fel ? "text-danger" : "text-ink"}`}>
         <span className="tabular-nums">{rad}</span>
-        {p.status === "fallen" && p.fel ? `: ${p.fel}` : null}
       </p>
       {igang ? <ProgressBar label={p.typ === "processa" ? text({ sv: "Processa om", en: "Reprocess" }) : text({ sv: "Skapa utkast", en: "Create drafts" })} isLabelHidden value={p.klara} max={Math.max(1, p.totalt)} /> : null}
       {p.typ === "utkast" && p.sammanfattning && !igang ? <p className="max-w-[90ch] text-[0.8125rem] leading-relaxed text-ink-muted">{p.sammanfattning}</p> : null}

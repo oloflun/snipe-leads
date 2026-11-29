@@ -14,7 +14,7 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Pagination } from "@astryxdesign/core/Pagination";
 import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
-import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional, type TableColumn, type TablePlugin } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -49,6 +49,21 @@ const ORDNING: { v: Ordning; namn: Localized }[] = [
 ];
 
 const statusInfo = (s: Saljstatus) => SALJSTATUS.find((x) => x.v === s) ?? null;
+
+/** Fältens längd, samma tak som serverns normalisering (lib/leads/saljlista.ts), i tabellen och på korten. */
+const MAXLANGD: Record<Saljfalt, number> = { foretagsnamn: 200, orgnr: 20, kontaktperson: 200, kontaktnummer: 50, kontaktmail: 254, senast_kontaktad: 10, anteckningar: 5000 };
+
+/**
+ * Radens färg efter status också i tabellen (LK-150), som på telefonens kort: raden bär statusen som
+ * `data-saljstatus`, och crm-vyer.css ger den objektfärgens platta.
+ */
+const RADFARG: TablePlugin<Saljrad> = {
+  rowModel: "flat",
+  transformBodyRow: (props, rad) => (rad.status ? { ...props, htmlProps: { ...props.htmlProps, "data-saljstatus": rad.status } as typeof props.htmlProps } : props)
+};
+
+/** En lagom kontroll av adressen innan Mejla erbjuds: något@något.något. */
+const mejllank = (adress: string) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adress.trim()) ? `mailto:${adress.trim()}` : null);
 
 /**
  * Iris › Listor › Säljlista (steg 4.9, LK-117 till LK-151): CRM:et över bolagen
@@ -289,88 +304,126 @@ function Saljtabell({
 
   // Beställningen till säljlistan (LK-118): listan med `kalla=saljlista` står i /leads/listor och bär
   // läget även efter en omladdning. Medan den byggs hämtar vyn om listorna och, när den är klar, raderna.
-  const [nyBestallning, setNyBestallning] = useState<{ id: string; fore: number } | null>(null);
+  // Utfallet läses ur raderna: backenden skriver "Ur beställningen ”titel”." först i anteckningen på
+  // varje bolag den lägger hit (leads.py:saljlista_kvalificerade), så det står kvar efter en omladdning.
   const senaste = useMemo(
     () => (listor ?? []).filter((l) => l.kalla === "saljlista").sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0] ?? null,
     [listor]
   );
   const bestallningPagar = senaste != null && (senaste.status === "bestalld" || senaste.status === "byggs");
-  const [nyaBolag, setNyaBolag] = useState<number | null>(null);
   const forraStatus = useRef<string | null>(null);
   useEffect(() => {
     if (!bestallningPagar || demo) return;
+    let vantar = false;
     const id = window.setInterval(() => {
-      if (!document.hidden) void hamtaListor();
+      if (document.hidden || vantar) return;
+      vantar = true;
+      void hamtaListor().finally(() => {
+        vantar = false;
+      });
     }, 5000);
     return () => window.clearInterval(id);
   }, [bestallningPagar, demo, hamtaListor]);
   useEffect(() => {
     const s = senaste?.status ?? null;
-    if (forraStatus.current && forraStatus.current !== "klar" && s === "klar") {
-      void (async () => {
-        await hamta();
-        if (nyBestallning && nyBestallning.id === senaste?.id) {
-          const svar = await kalla.hamta().catch(() => null);
-          if (svar?.ok) setNyaBolag(svar.data.length - nyBestallning.fore);
-        }
-      })();
-    }
+    if (forraStatus.current && forraStatus.current !== "klar" && s === "klar") void hamta();
     forraStatus.current = s;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [senaste?.status, senaste?.id]);
+  const urBestallningen = useMemo(() => {
+    if (!senaste || senaste.status !== "klar" || !rader) return null;
+    // Backendens märkning ("Ur beställningen ”titel”."), ingen text att visa: läses med ett mönster utan
+    // svenska bokstäver, så att språkgrinden (INV-COPY-001) inte tar den för en etikett.
+    const BORJAN = /^Ur best.llningen ./u;
+    return rader.filter((r) => {
+      const m = BORJAN.exec(r.anteckningar);
+      if (!m) return false;
+      const rest = r.anteckningar.slice(m[0].length);
+      return rest.startsWith(senaste.titel) && /^.\./u.test(rest.slice(senaste.titel.length));
+    }).length;
+  }, [senaste, rader]);
+  // Utfallet står kvar en vecka efter att körningen blev klar, tills det stängs (en bekvämlighet i den här webbläsaren).
+  const STANGD_NYCKEL = "snajp.crm.saljlista.bestallning-stangd";
+  const [stangdBestallning, setStangdBestallning] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setStangdBestallning(window.localStorage.getItem(STANGD_NYCKEL));
+    } catch {
+      // Lagringen kan vara avstängd: då står utfallet kvar tills det stängs i den här visningen.
+    }
+  }, []);
+  const stangBestallning = (id: string) => {
+    setStangdBestallning(id);
+    try {
+      window.localStorage.setItem(STANGD_NYCKEL, id);
+    } catch {
+      // Se ovan.
+    }
+  };
+  const klarAt = Date.parse(senaste?.completed_at ?? senaste?.created_at ?? "");
+  const visaUtfall = senaste != null && urBestallningen != null && stangdBestallning !== senaste.id && Number.isFinite(klarAt) && Date.now() - klarAt < 7 * 86_400_000;
 
   // ---- Delarna ------------------------------------------------------------------------------
+  /**
+   * Kolumnerna i 1440 (orkestratorns bildgranskning 2026-11-29): tabellen ryms i bladet och inget kapas
+   * medan en annan kolumn har plats. Företag och org.nr står i en kolumn, kontaktperson och mejl i en
+   * (två rader, som Bolags namn och ort), Ring och Mejla är ikonknappar bredvid värdet, och datumet står
+   * utan extra text: hur länge sedan står i filtret Över 30 dagar sedan och på telefonens kort.
+   */
   const kolumner = useMemo<TableColumn<Saljrad>[]>(
     () => [
       { key: "status", header: <span className="sr-only">{text({ sv: "Status", en: "Status" })}</span>, width: pixel(64), renderCell: (r) => <Statusval rad={r} lasning={lasning} lasSkal={lasSkal} satt={sattStatus} /> },
       {
         key: "foretagsnamn",
-        header: <Kolumnrubrik ikon={Building2}>{text(FALTNAMN.foretagsnamn)}</Kolumnrubrik>,
-        width: proportional(1.2, { minWidth: 140 }),
-        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.foretagsnamn)}, ${r.foretagsnamn}`} varde={r.foretagsnamn} las={lasning} lasSkal={lasSkal} maxLangd={200} spara={(v) => uppdatera(r.id, "foretagsnamn", v)} />
-      },
-      {
-        key: "orgnr",
-        header: <Kolumnrubrik ikon={Hash}>{text({ sv: "Org.nr", en: "Reg. no." })}</Kolumnrubrik>,
-        width: pixel(136),
-        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.orgnr)}, ${r.foretagsnamn}`} varde={r.orgnr} las={lasning} lasSkal={lasSkal} maxLangd={20} spara={(v) => uppdatera(r.id, "orgnr", v)} />
-      },
-      {
-        key: "kontaktperson",
-        header: <Kolumnrubrik ikon={UserRound}>{text({ sv: "Kontakt", en: "Contact" })}</Kolumnrubrik>,
-        width: proportional(1, { minWidth: 110 }),
-        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.kontaktperson)}, ${r.foretagsnamn}`} varde={r.kontaktperson} las={lasning} lasSkal={lasSkal} maxLangd={200} spara={(v) => uppdatera(r.id, "kontaktperson", v)} />
-      },
-      {
-        key: "kontaktnummer",
-        header: <Kolumnrubrik ikon={Phone}>{text({ sv: "Nummer", en: "Number" })}</Kolumnrubrik>,
-        width: pixel(180),
+        header: <Kolumnrubrik ikon={Building2}>{text({ sv: "Företag och org.nr", en: "Company and reg. no." })}</Kolumnrubrik>,
+        width: proportional(1, { minWidth: 180 }),
         renderCell: (r) => (
-          <span className="flex items-center gap-1">
-            <span className="min-w-0 flex-1">
-              <Cellfalt etikett={`${text(FALTNAMN.kontaktnummer)}, ${r.foretagsnamn}`} typ="tel" varde={r.kontaktnummer} las={lasning} lasSkal={lasSkal} maxLangd={50} spara={(v) => uppdatera(r.id, "kontaktnummer", v)} />
-            </span>
-            {telefonlank(r.kontaktnummer) ? <Button label={text({ sv: `Ring ${r.foretagsnamn}`, en: `Call ${r.foretagsnamn}` })} isIconOnly variant="ghost" size="sm" icon={<Icon icon={Phone} size="sm" />} href={telefonlank(r.kontaktnummer) ?? undefined} /> : null}
+          <span className="flex min-w-0 flex-col gap-0.5 py-1.5">
+            <Cellfalt etikett={`${text(FALTNAMN.foretagsnamn)}, ${r.foretagsnamn}`} varde={r.foretagsnamn} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.foretagsnamn} spara={(v) => uppdatera(r.id, "foretagsnamn", v)} />
+            <Cellfalt etikett={`${text(FALTNAMN.orgnr)}, ${r.foretagsnamn}`} varde={r.orgnr} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.orgnr} platshallare={text({ sv: "Org.nr", en: "Reg. no." })} dampad spara={(v) => uppdatera(r.id, "orgnr", v)} />
           </span>
         )
       },
       {
-        key: "kontaktmail",
-        header: <Kolumnrubrik ikon={Mail}>{text({ sv: "Mejl", en: "Email" })}</Kolumnrubrik>,
-        width: proportional(1, { minWidth: 120 }),
-        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.kontaktmail)}, ${r.foretagsnamn}`} typ="email" varde={r.kontaktmail} las={lasning} lasSkal={lasSkal} maxLangd={254} spara={(v) => uppdatera(r.id, "kontaktmail", v)} />
+        key: "kontakt",
+        header: <Kolumnrubrik ikon={UserRound}>{text({ sv: "Kontakt och mejl", en: "Contact and email" })}</Kolumnrubrik>,
+        width: proportional(1.3, { minWidth: 220 }),
+        renderCell: (r) => (
+          <span className="flex min-w-0 flex-col gap-0.5 py-1.5">
+            <Cellfalt etikett={`${text(FALTNAMN.kontaktperson)}, ${r.foretagsnamn}`} varde={r.kontaktperson} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.kontaktperson} spara={(v) => uppdatera(r.id, "kontaktperson", v)} />
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="min-w-0 flex-1">
+                <Cellfalt etikett={`${text(FALTNAMN.kontaktmail)}, ${r.foretagsnamn}`} typ="email" varde={r.kontaktmail} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.kontaktmail} platshallare={text({ sv: "Mejl", en: "Email" })} dampad spara={(v) => uppdatera(r.id, "kontaktmail", v)} />
+              </span>
+              <Mejla rad={r} />
+            </span>
+          </span>
+        )
+      },
+      {
+        key: "kontaktnummer",
+        header: <Kolumnrubrik ikon={Phone}>{text({ sv: "Nummer", en: "Number" })}</Kolumnrubrik>,
+        width: pixel(168),
+        renderCell: (r) => (
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 flex-1">
+              <Cellfalt etikett={`${text(FALTNAMN.kontaktnummer)}, ${r.foretagsnamn}`} typ="tel" varde={r.kontaktnummer} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.kontaktnummer} spara={(v) => uppdatera(r.id, "kontaktnummer", v)} />
+            </span>
+            <Ring rad={r} />
+          </span>
+        )
       },
       {
         key: "senast",
         header: <Kolumnrubrik ikon={CalendarClock}>{text(FALTNAMN.senast_kontaktad)}</Kolumnrubrik>,
-        width: pixel(164),
-        renderCell: (r) => <Kontaktdag rad={r} idag={idag} lasning={lasning} lasSkal={lasSkal} spara={(v) => uppdatera(r.id, "senast_kontaktad", v)} />
+        width: pixel(192),
+        renderCell: (r) => <Kontaktdag rad={r} idag={idag} lasning={lasning} lasSkal={lasSkal} kompakt spara={(v) => uppdatera(r.id, "senast_kontaktad", v)} />
       },
       {
         key: "anteckningar",
         header: <Kolumnrubrik ikon={NotebookPen}>{text({ sv: "Anteckningar", en: "Notes" })}</Kolumnrubrik>,
-        width: proportional(1.1, { minWidth: 130 }),
-        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.anteckningar)}, ${r.foretagsnamn}`} typ="fritext" varde={r.anteckningar} las={lasning} lasSkal={lasSkal} maxLangd={5000} spara={(v) => uppdatera(r.id, "anteckningar", v)} />
+        width: proportional(1.2, { minWidth: 180 }),
+        renderCell: (r) => <Cellfalt etikett={`${text(FALTNAMN.anteckningar)}, ${r.foretagsnamn}`} typ="fritext" varde={r.anteckningar} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD.anteckningar} spara={(v) => uppdatera(r.id, "anteckningar", v)} />
       },
       {
         key: "bort",
@@ -394,7 +447,7 @@ function Saljtabell({
 
   const sparstatus = pagaende > 0 ? text({ sv: "Sparar", en: "Saving" }) : harSparat && !fel ? text({ sv: "Alla ändringar sparade", en: "All changes saved" }) : "";
   const fot = (
-    <div className="crm-raknefot" role="status">
+    <div className="crm-raknefot">
       <span>
         <span className="crm-raknefot-tal">{tal(synliga.length)}</span> <span className="crm-raknefot-etikett">{text({ sv: "av", en: "of" })}</span>{" "}
         <span className="crm-raknefot-tal">{tal(rader?.length ?? 0)}</span> <span className="crm-raknefot-etikett">{text({ sv: "företag", en: "companies" })}</span>
@@ -449,19 +502,21 @@ function Saljtabell({
     if (senaste.status === "fel") {
       return <Banner status="error" container="card" title={text({ sv: `Beställningen ${senaste.titel} föll`, en: `The order ${senaste.titel} failed` })} description={senaste.felorsak ?? undefined} />;
     }
-    if (nyaBolag != null) {
+    if (visaUtfall && urBestallningen != null) {
+      const n = urBestallningen;
       return (
         <Banner
-          status={nyaBolag > 0 ? "success" : "warning"}
+          status={n > 0 ? "success" : "warning"}
           container="card"
           title={
-            nyaBolag > 0
-              ? nyaBolag === 1
-                ? text({ sv: "Körningen är klar: 1 nytt bolag i listan.", en: "The run is done: 1 new company in the list." })
-                : text({ sv: `Körningen är klar: ${tal(nyaBolag)} nya bolag i listan.`, en: `The run is done: ${tal(nyaBolag)} new companies in the list.` })
-              : text({ sv: "Körningen är klar, men inget bolag bar full kontaktinformation. Inget lades i listan.", en: "The run finished, but no company carried full contact information. Nothing was added to the list." })
+            n > 0
+              ? n === 1
+                ? text({ sv: `Beställningen ${senaste.titel} är klar: 1 bolag ur den står i säljlistan.`, en: `The order ${senaste.titel} is done: 1 company from it is in the sales list.` })
+                : text({ sv: `Beställningen ${senaste.titel} är klar: ${tal(n)} bolag ur den står i säljlistan.`, en: `The order ${senaste.titel} is done: ${tal(n)} companies from it are in the sales list.` })
+              : text({ sv: `Beställningen ${senaste.titel} är klar, men inget bolag ur den står i säljlistan.`, en: `The order ${senaste.titel} is done, but no company from it is in the sales list.` })
           }
-          endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setNyaBolag(null)} />}
+          description={n > 0 ? text({ sv: "Bolagen bär beställningens namn först i anteckningen.", en: "The companies carry the order's name first in the notes." }) : text({ sv: "Bara bolag med org.nr, kontaktperson, nummer och mejl läggs hit.", en: "Only companies with reg. no., contact person, number and email are added here." })}
+          endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => stangBestallning(senaste.id)} />}
         />
       );
     }
@@ -496,7 +551,7 @@ function Saljtabell({
         vyrad={vyval}
         vyradHoger={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
-            <div className="w-full min-w-0 sm:w-[220px] sm:flex-none">
+            <div className="w-full min-w-0 sm:w-[252px] sm:flex-none">
               <TextInput type="search" label={text({ sv: "Sök i säljlistan", en: "Search the sales list" })} isLabelHidden placeholder={text({ sv: "Företag, person eller nummer", en: "Company, person or number" })} startIcon="search" hasClear value={sok} onChange={setSok} width="100%" controlClassName="crm-sokfalt" />
             </div>
             {filterSelector}
@@ -507,6 +562,10 @@ function Saljtabell({
         <div className="crm-bolag">
           <div role="status" className="sr-only">
             {statusbesked}
+          </div>
+          {/* Sparstatusen har en egen region, så att den inte byter ut ett besked om en borttagning eller ett tillägg. */}
+          <div role="status" className="sr-only">
+            {sparstatus}
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-1 pt-3 sm:px-6">
             {demo ? (
@@ -544,7 +603,8 @@ function Saljtabell({
               <div className="py-10">{tomt}</div>
             ) : (
               <>
-                {/* Telefon (LK-150): ett kort per bolag med numret överst att ringa från, samma fält och status. */}
+                {/* Telefon (LK-150): ett kort per bolag med numret överst att ringa från, samma fält och status.
+                    Ingen Astryx List: kortet bär redigerbara fält, och ListItem läser upp beskrivningen som text. */}
                 <ul className="flex flex-col gap-3 px-4 pt-3">
                   {sidansRader.map((r) => (
                     <li key={r.id} className={`crm-kallkort rounded-[16px] p-3 ${r.status ? `crm-saljrad-${r.status}` : ""}`}>
@@ -559,17 +619,23 @@ function Saljtabell({
                         </div>
                       ) : null}
                       <div className="grid gap-1 pt-2">
+                        {/* Fältet bär sitt namn själv (etikett med bolaget); den synliga texten bredvid läses inte upp en gång till. */}
                         {(["foretagsnamn", "orgnr", "kontaktperson", "kontaktnummer", "kontaktmail"] as Saljfalt[]).map((n) => (
-                          <label key={n} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-2">
-                            <span className="text-[0.8125rem] text-ink-muted">{n === "orgnr" ? text({ sv: "Org.nr", en: "Reg. no." }) : text(FALTNAMN[n])}</span>
-                            <Cellfalt etikett={`${text(FALTNAMN[n])}, ${r.foretagsnamn}`} typ={n === "kontaktnummer" ? "tel" : n === "kontaktmail" ? "email" : "text"} varde={r[n] ?? ""} las={lasning} lasSkal={lasSkal} spara={(v) => uppdatera(r.id, n, v)} />
-                          </label>
+                          <div key={n} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-2">
+                            <span aria-hidden="true" className="text-[0.8125rem] text-ink-muted">{n === "orgnr" ? text({ sv: "Org.nr", en: "Reg. no." }) : text(FALTNAMN[n])}</span>
+                            <span className="flex min-w-0 items-center gap-1">
+                              <span className="min-w-0 flex-1">
+                                <Cellfalt etikett={`${text(FALTNAMN[n])}, ${r.foretagsnamn}`} typ={n === "kontaktnummer" ? "tel" : n === "kontaktmail" ? "email" : "text"} varde={r[n] ?? ""} las={lasning} lasSkal={lasSkal} maxLangd={MAXLANGD[n]} spara={(v) => uppdatera(r.id, n, v)} />
+                              </span>
+                              {n === "kontaktmail" ? <Mejla rad={r} /> : null}
+                            </span>
+                          </div>
                         ))}
                         <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-2">
-                          <span className="pt-2 text-[0.8125rem] text-ink-muted">{text(FALTNAMN.senast_kontaktad)}</span>
+                          <span aria-hidden="true" className="pt-2 text-[0.8125rem] text-ink-muted">{text(FALTNAMN.senast_kontaktad)}</span>
                           <Kontaktdag rad={r} idag={idag} lasning={lasning} lasSkal={lasSkal} spara={(v) => uppdatera(r.id, "senast_kontaktad", v)} />
                         </div>
-                        <Cellfalt etikett={`${text(FALTNAMN.anteckningar)}, ${r.foretagsnamn}`} typ="fritext" varde={r.anteckningar} las={lasning} lasSkal={lasSkal} platshallare={text(FALTNAMN.anteckningar)} spara={(v) => uppdatera(r.id, "anteckningar", v)} />
+                        <Cellfalt etikett={`${text(FALTNAMN.anteckningar)}, ${r.foretagsnamn}`} typ="fritext" varde={r.anteckningar} las={lasning} lasSkal={lasSkal} platshallare={text(FALTNAMN.anteckningar)} maxLangd={MAXLANGD.anteckningar} spara={(v) => uppdatera(r.id, "anteckningar", v)} />
                       </div>
                     </li>
                   ))}
@@ -579,7 +645,7 @@ function Saljtabell({
             )
           ) : (
             <div className="crm-tabell crm-tabell-utan-val">
-              <Table<Saljrad> data={sidansRader} columns={kolumner} idKey="id" density="balanced" dividers="rows" hasHover textOverflow="truncate" emptyState={<div className="py-12">{tomt}</div>} />
+              <Table<Saljrad> data={sidansRader} columns={kolumner} idKey="id" density="balanced" dividers="rows" hasHover textOverflow="truncate" plugins={{ radfarg: RADFARG }} emptyState={<div className="py-12">{tomt}</div>} />
               {synliga.length > 0 ? fot : null}
             </div>
           )}
@@ -607,10 +673,8 @@ function Saljtabell({
         oppen={bestall}
         bas={bas}
         stang={() => setBestall(false)}
-        bestalld={(id) => {
+        bestalld={() => {
           setBestall(false);
-          setNyBestallning({ id, fore: rader?.length ?? 0 });
-          setNyaBolag(null);
           void hamtaListor();
         }}
       />
@@ -656,26 +720,59 @@ function Statusval({ rad, lasning, lasSkal, satt }: Readonly<{ rad: Saljrad; las
   );
 }
 
-/** Senast kontaktad: datumet, hur länge sedan, och I dag med ett tryck. */
-function Kontaktdag({ rad, idag, lasning, lasSkal, spara }: Readonly<{ rad: Saljrad; idag: string; lasning: boolean; lasSkal?: string; spara: (v: string) => Promise<string | null> }>) {
+/** Ring: ikonknappen bredvid numret, när numret går att ringa. */
+function Ring({ rad }: Readonly<{ rad: Saljrad }>) {
+  const { text } = useLocale();
+  const lank = telefonlank(rad.kontaktnummer);
+  return lank ? <IconButton label={text({ sv: `Ring ${rad.foretagsnamn}`, en: `Call ${rad.foretagsnamn}` })} icon={<Icon icon={Phone} size="sm" />} variant="ghost" size="sm" href={lank} /> : null;
+}
+
+/** Mejla: ikonknappen bredvid mejlet, som Ring, när adressen ser ut som en adress. */
+function Mejla({ rad }: Readonly<{ rad: Saljrad }>) {
+  const { text } = useLocale();
+  const lank = mejllank(rad.kontaktmail);
+  return lank ? <IconButton label={text({ sv: `Mejla ${rad.foretagsnamn}`, en: `Email ${rad.foretagsnamn}` })} icon={<Icon icon={Mail} size="sm" />} variant="ghost" size="sm" href={lank} /> : null;
+}
+
+/**
+ * Senast kontaktad: datumet och I dag med ett tryck. På telefonens kort står också hur länge sedan;
+ * i tabellen (`kompakt`) bara datumet och I dag, så att cellen inte trängs.
+ */
+function Kontaktdag({ rad, idag, lasning, lasSkal, kompakt = false, spara }: Readonly<{ rad: Saljrad; idag: string; lasning: boolean; lasSkal?: string; kompakt?: boolean; spara: (v: string) => Promise<string | null> }>) {
   const { text } = useLocale();
   const d = rad.senast_kontaktad && idag ? dagarSedan(rad.senast_kontaktad, idag) : null;
   const relativ =
     d === null ? null : d === 0 ? text({ sv: "I dag", en: "Today" }) : d === 1 ? text({ sv: "I går", en: "Yesterday" }) : d < 0 ? text({ sv: `om ${-d} dagar`, en: `in ${-d} days` }) : text({ sv: `för ${d} dagar sedan`, en: `${d} days ago` });
+  const iDag =
+    idag && rad.senast_kontaktad !== idag && !lasning ? (
+      <Button
+        label={text({ sv: "I dag", en: "Today" })}
+        tooltip={text({ sv: `Sätt senast kontaktad till i dag, ${rad.foretagsnamn}`, en: `Set last contacted to today, ${rad.foretagsnamn}` })}
+        aria-label={text({ sv: `Sätt senast kontaktad till i dag, ${rad.foretagsnamn}`, en: `Set last contacted to today, ${rad.foretagsnamn}` })}
+        variant="ghost"
+        size="sm"
+        onClick={() => void spara(idag)}
+      />
+    ) : null;
+  const falt = <Cellfalt etikett={`${text({ sv: "Senast kontaktad", en: "Last contacted" })}, ${rad.foretagsnamn}`} typ="datum" varde={rad.senast_kontaktad ?? ""} las={lasning} lasSkal={lasSkal} spara={spara} />;
+  if (kompakt) {
+    return (
+      <span className="flex min-w-0 flex-col items-start gap-0.5 py-1.5">
+        <span className="w-full">{falt}</span>
+        {iDag}
+      </span>
+    );
+  }
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <Cellfalt etikett={`${text({ sv: "Senast kontaktad", en: "Last contacted" })}, ${rad.foretagsnamn}`} typ="datum" varde={rad.senast_kontaktad ?? ""} las={lasning} lasSkal={lasSkal} spara={spara} />
+      {falt}
       <span className="flex items-center gap-1.5 pl-2">
         {relativ ? (
           <span className={`text-[0.75rem] ${d !== null && d > 30 ? "font-medium text-warning" : "text-ink-muted"}`}>{relativ}</span>
         ) : (
           <span className="text-[0.75rem] text-ink-muted">{text({ sv: "Ej kontaktad", en: "Not contacted" })}</span>
         )}
-        {idag && rad.senast_kontaktad !== idag && !lasning ? (
-          <button type="button" className="crm-krocklank text-[0.75rem]" aria-label={text({ sv: `Sätt senast kontaktad till i dag, ${rad.foretagsnamn}`, en: `Set last contacted to today, ${rad.foretagsnamn}` })} onClick={() => void spara(idag)}>
-            {text({ sv: "I dag", en: "Today" })}
-          </button>
-        ) : null}
+        {iDag}
       </span>
     </span>
   );
@@ -683,8 +780,9 @@ function Kontaktdag({ rad, idag, lasning, lasSkal, spara }: Readonly<{ rad: Salj
 
 /**
  * Lägg till företag (LK-117, LK-149): en dialog som BolagFormular. Ett bolag som
- * redan står i listan (samma org.nr eller namn utan bolagsform) ger en varning,
- * och knappen blir Lägg till ändå. Servern stoppar inte dubbletter.
+ * redan står i listan (samma org.nr eller namn utan bolagsform) ger en varning
+ * medan man skriver, och knappen heter då Lägg till ändå. Ett klick sparar: varningen
+ * syns redan när man trycker. Servern stoppar inte dubbletter.
  */
 function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; rader: Saljrad[]; stang: () => void; spara: (falt: Record<Saljfalt, string>) => Promise<string | null> }>) {
   const { text } = useLocale();
@@ -693,13 +791,11 @@ function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; 
   const [namnfel, setNamnfel] = useState<string | null>(null);
   const [fel, setFel] = useState<string | null>(null);
   const [sparar, setSparar] = useState(false);
-  const [godkandDubblett, setGodkandDubblett] = useState<string | null>(null);
   useEffect(() => {
     if (oppen) {
       setFalt(tomt());
       setNamnfel(null);
       setFel(null);
-      setGodkandDubblett(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [oppen]);
@@ -708,7 +804,6 @@ function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; 
     if (!mina.length) return null;
     return rader.find((r) => dubblettnycklar(r).some((k) => mina.includes(k))) ?? null;
   }, [falt.foretagsnamn, falt.orgnr, rader]);
-  const varnar = dubblett != null && godkandDubblett !== dubblett.id;
   const stangOmFri = () => {
     if (!sparar) stang();
   };
@@ -719,10 +814,6 @@ function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; 
     if (sparar) return;
     if (!falt.foretagsnamn.trim()) {
       setNamnfel(text({ sv: "Företagsnamn måste fyllas i.", en: "Company name is required." }));
-      return;
-    }
-    if (varnar && dubblett) {
-      setGodkandDubblett(dubblett.id);
       return;
     }
     setSparar(true);

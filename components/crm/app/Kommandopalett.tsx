@@ -12,6 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import type { SearchSource, SearchableItem } from "@astryxdesign/core/Typeahead";
 import { Objektikon, tonFor, tonklass, useSkrivratt, utanBolagsform, type Ton } from "@/components/crm/app/kit";
 import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { crmAnrop, type Bolag, type Sida } from "@/lib/crm/api";
 import type { Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
@@ -63,7 +64,9 @@ export function Kommandopalett({
   // Kör Iris är agenternas data: under ett kundbesök märks körningen som test och släpps igenom (steg 4.4).
   const { far: farKoraIris } = useSkrivratt("test");
   const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
-  const harListor = poster.some((p) => p.nyckel === "iris/listor");
+  // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
+  const { addons, isDemo, vy } = useDashboard();
+  const harListor = poster.some((p) => p.nyckel === "iris/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
 
   // Ctrl K överallt och Cmd K på Mac. Den första träffen vinner, så inget körs två gånger.
   useHotkeys([

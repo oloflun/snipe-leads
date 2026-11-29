@@ -422,8 +422,21 @@
   max-height: 8rem;
 }
 
-/* Säljlistans status som platta på raden (LK-117): objektfärgens 6 procent. */
-.crm-saljrad-salt { background-color: oklch(var(--moss) / 0.06); }
-.crm-saljrad-signering { background-color: oklch(var(--chart-blue) / 0.06); }
-.crm-saljrad-nej { background-color: oklch(var(--danger) / 0.05); }
-.crm-saljrad-ej_svar { background-color: oklch(var(--ochre) / 0.09); }
+/* Cellens andra rad: org.nr under namnet, mejlet under personen. */
+.crm-cellfalt-dampad input {
+  font-size: 0.8125rem;
+  color: oklch(var(--ink-muted));
+}
+.crm-cellfalt-dampad:focus-within input {
+  color: oklch(var(--ink));
+}
+
+/* Säljlistans status som platta på raden (LK-117): objektfärgens 6 procent, på kortet och i tabellen. */
+.crm-saljrad-salt,
+.crm-tabell tbody tr[data-saljstatus="salt"] { background-color: oklch(var(--moss) / 0.06); }
+.crm-saljrad-signering,
+.crm-tabell tbody tr[data-saljstatus="signering"] { background-color: oklch(var(--chart-blue) / 0.06); }
+.crm-saljrad-nej,
+.crm-tabell tbody tr[data-saljstatus="nej"] { background-color: oklch(var(--danger) / 0.05); }
+.crm-saljrad-ej_svar,
+.crm-tabell tbody tr[data-saljstatus="ej_svar"] { background-color: oklch(var(--ochre) / 0.09); }
