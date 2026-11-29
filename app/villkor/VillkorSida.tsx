@@ -56,13 +56,14 @@ const T = {
   },
   policyLank: { sv: "integritetspolicyn", en: "privacy policy" },
   pris: { sv: "Pris och betalning", en: "Price and payment" },
+  // Antons lydelse 2026-11-30: tydligt och direkt, inte "inte fastställt".
   pris1: {
-    sv: "Det här avsnittet är inte fastställt. Priset sätts per kund och framgår av avtalet",
-    en: "This section has not been settled. The price is set per customer and stated in the agreement"
+    sv: "Vi avtalar paket och pris utifrån ert behov och er verksamhet. Pris, betalningsvillkor och fakturering står i det avtal vi tecknar med er.",
+    en: "We agree on package and price based on your needs and your business. Price, payment terms and invoicing are set out in the agreement we sign with you."
   },
   pris2: {
-    sv: ", men betalningsvillkor, indexering och vad som gäller vid utebliven betalning är inte reglerat här. Skriv till oss på",
-    en: ", but payment terms, indexation and what applies in case of non-payment are not governed here. Write to us at"
+    sv: "Vill ni veta mer, skriv till oss på",
+    en: "If you want to know more, write to us at"
   },
   innanAvtal: { sv: "innan avtal tecknas.", en: "before entering into a contract." },
   // Antons beslut 2026-10-10: garantiernas och pilotens siffror i utskicken är
@@ -131,8 +132,7 @@ export function VillkorSida() {
 
       <h2>{text(T.pris)}</h2>
       <p>
-        {text(T.pris1)}
-        {text(T.pris2)} {mejl} {text(T.innanAvtal)}
+        {text(T.pris1)} {text(T.pris2)} {mejl}.
       </p>
       <p>
         <small>{text(T.erbjudandenFinstilt)}</small>
