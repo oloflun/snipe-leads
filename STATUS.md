@@ -1,5 +1,13 @@
 # Snipra Status
 
+## 2026-11-29 — Claude — Snajp CRM: fas 4 klar, fas 5 till 5.3, växlingens kod för Leads, Leads-kunden direkt i det nya
+
+- Grenen `crm` (pushad, inte i development): fas 4 klar; 5.1–5.3 och beställning 5.19; steg 6.1 växlingens kod bakom flaggan `CRM_FOR_KUNDER` och läget per arbetsyta (migration 169).
+- Antons beslut: bara Leads skarpt på main, Support i demo sist; kunden som onboardas 2026-11-30 startar direkt i det nya.
+- Kritiska vägen K1–K8: `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Sebbe bär den (`docs/crm/PAKET-PARALLELLT-ARBETE.md` § 0). Handoff: `docs/crm/HANDOFF-2026-11-29.md` § 6.
+- Väntar på Anton: utkast-PR för CI, testmiljön, fyra backendgrindar, merge till development och release till main.
+- Senaste commit: `1083c451`. Inget kört inloggat.
+
 ## 2026-11-26 — Claude — felen från Buddy-demon rättade, Hjälprutan fas 1–2, CRM-sessionen självständig
 
 Hela underlaget står i [`HANDOFF-2026-11-26-BUDDY-DEMO.md`](HANDOFF-2026-11-26-BUDDY-DEMO.md): Antons första
