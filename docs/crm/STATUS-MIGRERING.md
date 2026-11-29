@@ -275,6 +275,25 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | 5.21 | Installera som app, offline, kundens domän | inte påbörjat | SK-001–SK-010, SK-150–SK-154, SK-170–SK-174 |
 | 5.22 | Luckorna: demon, Duo-demon, demobokningen | inte påbörjat | LX-001–LX-015. Väntar på Antons beslut |
 
+### Beställningarna (numreringen byggarna går efter)
+
+Stegbeställningarna i `docs/crm/bestallningar/` är delade annorlunda än tabellen ovan från 5.14. Byggarna
+går efter beställningarna:
+
+| Beställning | Tabellens steg | Innehåll |
+|---|---|---|
+| `ui-steg-5-1.md` till `5-13.md` | 5.1 till 5.13 | Samma |
+| `ui-steg-5-14.md` | 5.14 och 5.18 | Admin-översikten, plattformsadmin i skalet, och demolänken (Antons beslut 2026-11-29) |
+| `ui-steg-5-15.md` | 5.15 | Kunderna och kundens sida |
+| `ui-steg-5-16.md` | 5.16 och 5.17 | Paket och loggen |
+| `ui-steg-5-17.md` | 5.19 och 5.20 | Inloggning, återställning och onboarding |
+| `ui-steg-5-18.md` | 5.21 | Installera som app, offline, kundens domän |
+| `ui-steg-5-19.md` | (ingen rad) | Läsroll och kundbesök i de äldre CRM-vyerna (SK-039) |
+| `ui-steg-5-20.md` | 5.22 | Demons luckor. STOPP tills Anton beslutat om demon |
+
+Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger parallellt skriver sitt läge i
+`docs/crm/parallellt/STATUS-<namn>.md`, inte här.
+
 ## Fas 6: växlingen
 
 Inte påbörjat.

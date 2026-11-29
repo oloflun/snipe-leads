@@ -28,6 +28,13 @@ AD-001 till AD-027, AD-137 till AD-139b (`docs/crm/underlag/app-09-adminytan.md`
    `Card`).
 3. Det som återstår av plattformsadmin i skalet (AD-001 till AD-018) utöver det steg 4.1 byggde: läs
    `Arbetsytemeny.tsx` och `Banderoll.tsx` och bygg bara det som saknas.
+4. **Demolänken** (Antons beslut 2026-11-29: "Demolänkdatan är jättebra, men det får ENDAST vara synligt
+   från Admin-översikten"). Komponenterna finns färdiga i `components/crm/app/admin/Demolank.tsx`, i den
+   form Anton godkände: `DemolankKort` (ringen och de fyra senaste besökarna) står bland översiktens kort,
+   och `DemoBesokare` (hela listan, `id="demobesok"`, som kortets länk "Alla besök" leder till) står under
+   korten. Ändra inte deras form. Datan är kundens arbetsyta (`GET /leads/demobesok` med den kund admin
+   valt i Byt kund): säg i kortets fot vilken kund som visas. Importera dem aldrig i en vy som en kund ser.
+   Bilden av kortet före flytten: `docs/crm/bilder/referens/oversikter/` (Leads-översikten 2026-11-29).
 
 Kunddata i bilderna är påhittad (reglerna i den gemensamma beställningen). Commit:
 `feat(crm): admin-oversikten och gruppen Plattform`.

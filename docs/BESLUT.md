@@ -9,6 +9,50 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — Snajp CRM: paketet för parallellt arbete, demolänken bara i Admin-översikten (Anton)
+
+Antons beställning, ordagrant i sak: "Förbered paketet med så utförliga instruktioner som möjligt [...]
+se till att referenserna laddas upp till grenen på github OCH att Astryx installeras INNAN något arbete
+påbörjas, detta är ett krav som INTE får arbetas runt. INGEN push till development, ENDAST grenen."
+Och om översikterna: "Se till att även ladda upp referensbilder av den nuvarande översikten som också är
+godkänd för ytterligare inspiration för att bygga vyerna."
+
+Vad det betyder:
+
+1. **Förkontrollen är en grind.** `scripts/crm_forkontroll.py` stoppar allt CRM-arbete om Astryx inte är
+   installerat i den låsta versionen med sin projektskill, om referensbilderna och kontraktet inte finns
+   på `origin/crm`, om Playwright eller typsnitten saknas, eller om grenen är `development`/`main`.
+   Arbetsflödet `crm-ui-steg.workflow.js` låter varje byggare och rättare köra den först och stoppar
+   följden om den faller.
+2. **Astryx projektskill är installerad** med `npx astryx init --features agents --to skills`
+   (`.claude/skills/astryx-project/`, `.agents/skills/astryx-project/`, `astryx.config.mjs`). Inte i
+   `AGENTS.md`, som inte ska röras. Skillen säger vilken komponent och vilka props; `DESIGN-CRM.md` går
+   före dess allmänna regler om form (agentens tolkning, eftersom formen är låst av Anton).
+3. **Referenserna ligger på grenen** under `docs/crm/bilder/referens/`: version 1 (underkänd), 2 (låst),
+   3, 4, 5 och de tre översikterna som de ser ut 2026-11-29 (godkända av Anton samma dag). Bilderna av
+   Antons webbläsare laddades inte upp (bokmärken och flikar); översikterna togs om rena från Railway.
+4. **Paketet** står i `docs/crm/PAKET-PARALLELLT-ARBETE.md` (förutsättningar, uppsättning, omfattning,
+   designaspekten, arbetssätt, sammanslagning). Skillen `bygg-om-app-efter-forlaga` ligger i repot.
+
+**Demolänken (Anton):** "Demolänkdatan är jättebra, men det får ENDAST vara synligt från
+Admin-översikten." Kortet Demolänken lämnar Leads-översikten och listan "Vilka har besökt demon" lämnar
+Erbjudanden. Båda står oförändrade i `components/crm/app/admin/Demolank.tsx` och byggs in i
+Admin-översikten i steg 5.14. Listor tar hela bredden i Leads-översiktens sista rad. Knappen Demolänk
+(inställningen av adressen) står kvar i Erbjudanden: den visar ingen besöksdata (agentens tolkning,
+säg till om även den ska flytta).
+
+**Länkarna i Leads-översikten (Anton såg felet):** Svar ledde till Utkast och Möten till Leads. Svar leder
+nu till Konversationer (alla), Möten till Konversationer filtrerade på Möte bokat (`?vy=alla&steg=mote`,
+som adressen nu kan styra).
+
+**Beställningarnas numrering (agentens val):** stegbeställningarna 5.14 till 5.19 skrevs 2026-11-28 med
+en annan indelning än statusens tabell. Beställningarna gäller för byggarna; tabellen i
+`STATUS-MIGRERING.md` § Fas 5 visar hur de hänger ihop. Två nya beställningar för onboarding och
+installera som app skrevs och togs bort samma dag, eftersom 5.17 och 5.18 redan bär raderna. Demons
+luckor fick beställningen 5.20 (STOPP tills Anton beslutat om demon).
+
+---
+
 ## 2026-11-29 — Snajp CRM: resten av fas 4 (Anton, och agentens val märkta som agentens)
 
 Antons mål, ordagrant:

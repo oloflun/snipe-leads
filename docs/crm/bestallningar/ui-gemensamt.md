@@ -1,8 +1,31 @@
 # Gemensamt för alla gränssnittsbyggare i Snajp CRM, fas 4 och 5 (läs först, hela)
 
-Arbetskatalog: `C:\Users\Anton L\snipe-leads\.claude\worktrees\snajp-crm-dd0d83` (git-worktree, gren
-`claude/snajp-crm-dd0d83`). Next.js 16 med Astryx som komponentbibliotek. Backend är FastAPI under
-`snajp-support/` och rörs inte av dig.
+Arbetskatalog: repo-roten i den klon eller worktree orkestratören anger (hos Anton
+`C:\Users\Anton L\snipe-leads\.claude\worktrees\snajp-crm-dd0d83`, gren `claude/snajp-crm-dd0d83` som
+pushas till `crm`; för den som arbetar parallellt en egen gren från `origin/crm`, se
+`docs/crm/PAKET-PARALLELLT-ARBETE.md`). Next.js 16 med Astryx som komponentbibliotek. Backend är FastAPI
+under `snajp-support/` och rörs inte av dig.
+
+## Förkontrollen (krav, får inte arbetas runt)
+
+Innan du läser vidare eller rör en fil: kör `python scripts/crm_forkontroll.py` från repo-roten.
+Den kontrollerar att Astryx är installerat i exakt rätt version med sin projektskill, att
+referensbilderna och designkontraktet finns på grenen på GitHub, att Playwright och typsnitten går att
+nå, och att du inte står på `development` eller `main`. Faller en enda kontroll: gör INGENTING mer,
+ändra inte skriptet, och svara med rapporten där `inte_verifierat` citerar skriptets FEL-rader. Kör
+skriptet igen före varje commit.
+
+## Astryx och designkontraktet: vad som går först
+
+Astryx är installerat med sin projektskill (`.claude/skills/astryx-project/SKILL.md`, skriven av
+`npx astryx init`). Använd den för att VETA hur en komponent fungerar: `npx astryx component <Namn>`
+för props, `npx astryx search "<vad>"` för att hitta rätt komponent, `npx astryx docs <ämne>`. Läs
+inte paketets filer. Skillens allmänna regler om form (inga `div`, mallar ur `astryx template`,
+teman genom temaeditorn, inga `:root`-färger) gäller INTE före `docs/crm/DESIGN-CRM.md`: Snajp CRM:s
+form är låst av Anton, och verktygslådan (`kit.tsx`), `crm.css`, `crm-vyer.css` och Snajps tokens går
+först. Bygg aldrig om en befintlig vy efter en Astryx-mall, skapa inget Astryx-tema och kör aldrig
+`astryx init`, `astryx upgrade`, `astryx swizzle` eller `astryx theme` (de skriver filer). Kort sagt:
+Astryx säger vilken komponent och vilka props, DESIGN-CRM.md säger hur det ska se ut.
 
 ## Antons mål för resten av fas 4 (2026-11-28, ordagrant)
 
@@ -136,8 +159,8 @@ uppenbara (text som kapas, överlapp, vågrät rullning på telefon, tomma ytor,
 2. Kontrollera att gsap och lenis är riktiga mappar, inte länkar (`ls -la node_modules | grep -iE " gsap| lenis"`).
    Är de länkar (designhooken länkar om dem vid varje designprompt) svarar varje sida 500. Byt då
    länken mot en riktig kopia, för båda: i `node_modules`, `cmd //c "rmdir gsap"` (aldrig `rm -r`, som
-   följer länken) och `cp -r "/c/Users/Anton L/AppData/Roaming/npm/node_modules/gsap" ./gsap`, samma
-   för lenis. Versionerna är desamma som i package.json. Kör aldrig `npm install`.
+   följer länken) och `cp -r "$(npm root -g)/gsap" ./gsap`, samma för lenis (finns de inte globalt:
+   ta mappen ur en annan klons `node_modules`). Länkarna uppstår bara på en maskin med Antons designhook. Versionerna är desamma som i package.json. Kör aldrig `npm install`.
    Kontrollera att port 3111 är ledig (`Get-NetTCPConnection -LocalPort 3111 -State Listen`). Starta EN
    server i bakgrunden: `NODE_OPTIONS=--max-old-space-size=3072 npx next dev -p 3111` (Bash,
    `run_in_background`). Vänta med
@@ -217,7 +240,7 @@ Orden står i `docs/BESLUT.md` 2026-11-28, formen i `DESIGN-CRM.md` (§ Navigeri
 - **Återanvänd det som finns under `components/crm/app/iris/`:** `Utkastredigerare`, `UtkastPanel`,
   `Mejlvisning`, `Mejlsvans`, `StrukturVal`, `Bekraftelse`, `LeadPanel`, och logiken i `lib/crm/iris/`
   (`anrop`, `lead`, `utkast`, `korning`, `mejl`, `webb`).
-- **Disken C: har omkring 14 GB ledigt (2026-11-28).** Skriv ändå ingenting utöver koden och bilderna du behöver:
+- **Disken C: hos Anton har omkring 12 GB ledigt (2026-11-29).** Skriv ändå ingenting utöver koden och bilderna du behöver:
   inga loggdumpar, inga kopior av filer, inga hjälpfiler i repot. Högst omkring 25 bilder per steg.
   Faller ett kommando på "No space left on device": stanna, stäng servern och skriv det i rapporten.
 - Invarianterna är i dag 778 gröna och 91 överhoppade (2026-11-28).

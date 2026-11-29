@@ -48,10 +48,10 @@ alla testnamn på svenska, i samma stil som filerna du läser. Inga tankstreck (
 2. Från repo-roten: `python -m pytest tests/invariants tests/test_rls_nullif_vakt.py tests/test_gdpr_radera.py tests/test_tillagg_synk.py -q -p no:cacheprovider`.
 3. Från repo-roten: `python scripts/crm_openapi.py` (skriver `docs/crm/openapi.json`), och kör sedan kontroll 1 igen.
 4. Databasvägen mot riktig Postgres-SQL (PGlite, Postgres 17). Starta servern i bakgrunden:
-   `node D:/snajp-crm-forlaga/pglite/server.mjs 54329`, och kör sedan från repo-roten
-   `python "C:/Users/ANTONL~1/AppData/Local/Temp/claude/05d8e7d92420aa22/4b7c04f9-a411-45fa-addb-72e117ec542a/scratchpad/db_forbered.py" 160 161 162 163 164 165 <dina nummer>`
+   `node docs/crm/verktyg/pglite/server.mjs 54329` (första gången: `npm install` i `docs/crm/verktyg/pglite/`), och kör sedan från repo-roten
+   `python docs/crm/verktyg/db_forbered.py 160 161 162 163 164 165 <dina nummer>`
    (kör förspel och varje migration TVÅ gånger) och
-   `python "C:/Users/ANTONL~1/AppData/Local/Temp/claude/05d8e7d92420aa22/4b7c04f9-a411-45fa-addb-72e117ec542a/scratchpad/kor_dbtest.py"`
+   `python docs/crm/verktyg/kor_dbtest.py`
    (kör `snajp-support/tests/db/test_crm_lagring.py` genom en psycopg2-brygga). Läs de två skripten först så
    att du vet vad de gör; lägg dina egna databastester i `tests/db/test_crm_lagring.py`. Stäng PGlite-servern
    när du är klar (döda processen på port 54329). I en enda testtransaktion står Postgres `now()` still.

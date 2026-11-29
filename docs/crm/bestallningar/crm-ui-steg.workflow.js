@@ -8,11 +8,14 @@ export const meta = {
   ],
 }
 
-const ROT = 'C:/Users/Anton L/snipe-leads/.claude/worktrees/snajp-crm-dd0d83'
-// Beställningarna ligger i repot sedan 2026-11-28 (förr i en sessions scratchpad).
+// args: { rot: '<repo-roten, absolut, med snedstreck framåt>', steg: [{ nr: '5.1', namn: 'Inställningsskalet', fil: 'ui-steg-5-1.md' }] }
+// Hos Anton: rot = 'C:/Users/Anton L/snipe-leads/.claude/worktrees/snajp-crm-dd0d83'.
+if (!args || !args.rot) throw new Error('args.rot saknas: ange repo-roten (absolut sökväg)')
+const ROT = String(args.rot).replace(/\\/g, '/').replace(/\/$/, '')
 const S = ROT + '/docs/crm/bestallningar/'
 const GEMENSAMT = S + 'ui-gemensamt.md'
-const STEG = (args && args.steg) || []
+const STEG = (args.steg || []).map(b => ({ ...b, fil: /^[A-Za-z]:|^\//.test(b.fil) ? b.fil : S + b.fil }))
+const FORKONTROLL = 'Kör FÖRST, innan du läser något annat, `python scripts/crm_forkontroll.py` från ' + ROT + '. Avslutas den med kod 1: gör INGENTING mer, ändra inga filer och inte skriptet, och svara med rapporten (tomma listor, commits tom) där inte_verifierat citerar skriptets FEL-rader. Detta krav får inte arbetas runt. '
 
 const RAPPORT = {
   type: 'object',
@@ -57,10 +60,15 @@ const utfall = []
 for (const b of STEG) {
   phase('Bygg')
   const rapport = await agent(
-    'Du är gränssnittsbyggare i Snajp CRM. Läs FÖRST hela ' + GEMENSAMT + ' (uppdrag, gränser, form, regler, förhandsvisning, kontroller, bilder, commitregler) och sedan hela din beställning: ' + b.fil + '. Arbetskatalog: ' + ROT + '. Tidigare steg i samma följd har redan byggt och committat sina delar: läs `git log --oneline -12` och bygg ovanpå det som finns. Bygg allt beställningen säger, kör kontrollerna tills de är gröna, ta bilderna, stäng servern, och committa bara dina egna filer. Svara med rapporten.',
+    FORKONTROLL + 'Du är gränssnittsbyggare i Snajp CRM. Läs sedan hela ' + GEMENSAMT + ' (uppdrag, gränser, form, regler, förhandsvisning, kontroller, bilder, commitregler) och sedan hela din beställning: ' + b.fil + '. Arbetskatalog: ' + ROT + '. Tidigare steg i samma följd har redan byggt och committat sina delar: läs `git log --oneline -12` och bygg ovanpå det som finns. Bygg allt beställningen säger, kör kontrollerna tills de är gröna, ta bilderna, stäng servern, och committa bara dina egna filer. Svara med rapporten.',
     { label: 'bygg:' + b.nr + ' ' + b.namn, phase: 'Bygg', model: 'opus', agentType: 'general-purpose', schema: RAPPORT },
   )
   if (!rapport) { utfall.push({ steg: b.nr, rapport: null }); log('Steg ' + b.nr + ' gav ingen rapport'); continue }
+  if (!(rapport.commits || []).length && (rapport.inte_verifierat || []).some(t => /FEL|förkontroll/i.test(String(t)))) {
+    utfall.push({ steg: b.nr, namn: b.namn, rapport, stopp: 'förkontrollen föll' })
+    log('STOPP: förkontrollen föll i steg ' + b.nr + '. Inga fler steg körs.')
+    break
+  }
 
   phase('Granska')
   const granskning = await agent(
@@ -73,7 +81,7 @@ for (const b of STEG) {
   if (fynd.length || saknas.length) {
     phase('Rätta')
     rattning = await agent(
-      'Du rättar granskarens fynd i ett gränssnittssteg i Snajp CRM. Arbetskatalog: ' + ROT + '. Läs FÖRST hela ' + GEMENSAMT + ' och beställningen ' + b.fil + '. Fynden: ' + JSON.stringify(fynd) + '\n\nRader som granskaren säger saknas: ' + JSON.stringify(saknas) + '\n\nPröva varje fynd mot koden innan du rättar: stämmer det, rätta det. Stämmer det inte, säg varför och rör inte koden. En rad som saknas bygger du, eller redovisar som inte byggd med skälet (till exempel att ändpunkten saknas eller att raden hör till ett senare steg). Kör kontrollerna igen tills de är gröna, ta om bilderna för det du ändrat som syns (stäng servern efteråt), och committa dina ändringar med sökvägarna utskrivna (meddelande: "fix(crm): rattelser efter granskning av steg ' + b.nr + '"). Svara med rapporten för steget som det står EFTER rättningen, och skriv i inte_verifierat varje fynd du avfärdade med skälet.',
+      FORKONTROLL + 'Du rättar granskarens fynd i ett gränssnittssteg i Snajp CRM. Arbetskatalog: ' + ROT + '. Läs FÖRST hela ' + GEMENSAMT + ' och beställningen ' + b.fil + '. Fynden: ' + JSON.stringify(fynd) + '\n\nRader som granskaren säger saknas: ' + JSON.stringify(saknas) + '\n\nPröva varje fynd mot koden innan du rättar: stämmer det, rätta det. Stämmer det inte, säg varför och rör inte koden. En rad som saknas bygger du, eller redovisar som inte byggd med skälet (till exempel att ändpunkten saknas eller att raden hör till ett senare steg). Kör kontrollerna igen tills de är gröna, ta om bilderna för det du ändrat som syns (stäng servern efteråt), och committa dina ändringar med sökvägarna utskrivna (meddelande: "fix(crm): rattelser efter granskning av steg ' + b.nr + '"). Svara med rapporten för steget som det står EFTER rättningen, och skriv i inte_verifierat varje fynd du avfärdade med skälet.',
       { label: 'rätta:' + b.nr + ' ' + b.namn, phase: 'Rätta', model: 'opus', agentType: 'general-purpose', schema: RAPPORT },
     )
   }
