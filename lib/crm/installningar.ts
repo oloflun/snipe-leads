@@ -130,9 +130,19 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     namn: { sv: "När agenten får svara själv", en: "When the agent may reply on its own" },
     ikon: Reply,
     produkt: "support",
-    byggd: false
+    // Steg 5.3: KundtjanstSektion.tsx (IN-050 till IN-063, SU-141 till SU-151).
+    byggd: true
   },
-  { nyckel: "inkorgar", grupp: "support", namn: { sv: "Inkorgar", en: "Mailboxes" }, ikon: Inbox, produkt: "support", byggd: false },
+  {
+    nyckel: "inkorgar",
+    grupp: "support",
+    namn: { sv: "Inkorgar", en: "Mailboxes" },
+    beskrivning: { sv: "Brevlådorna supportagenten hämtar kundmejlen ur.", en: "The mailboxes the support agent fetches customer email from." },
+    ikon: Inbox,
+    produkt: "support",
+    // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
+    byggd: true
+  },
   { nyckel: "kanaler", grupp: "support", namn: { sv: "Kanaler", en: "Channels" }, ikon: MessagesSquare, produkt: "support", byggd: false },
   { nyckel: "integrationer", grupp: "support", namn: { sv: "Integrationer", en: "Integrations" }, ikon: Plug, produkt: "support", byggd: false },
   // Kontot: bolaget, pengarna och det personliga.

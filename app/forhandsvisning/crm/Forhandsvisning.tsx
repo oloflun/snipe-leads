@@ -31,6 +31,7 @@ import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
+import { svaraSupport } from "./svar/support";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1474,6 +1475,9 @@ function fangaAnrop() {
     if (skalet) return skalet;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
+    // Före inställningarna: supportagentens regler, önskemål och inkorgar (steg 5.3).
+    const support = iForhandsvisning ? svaraSupport(url, init) : null;
+    if (support) return support;
     const installningar = iForhandsvisning ? svaraInstallningar(url, init) : null;
     if (installningar) return installningar;
     // Före Iris: listorna och importen (steg 4.9) har egna vägar under /leads.
