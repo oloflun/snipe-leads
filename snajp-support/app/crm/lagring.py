@@ -166,8 +166,19 @@ class FinnsRedan(ValueError):
     eller e-postadressen finns redan hos kunden."""
 
 
+_senaste_nu = datetime.min.replace(tzinfo=timezone.utc)
+
+
 def nu() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """Tiden nu, aldrig samma två gånger. Windows klocka ger samma tid för anrop
+    tätt efter varandra, och då blev ordningen "senast ändrad först" slumpen för
+    rader som skapas i följd (sju tester röda på Windows, 2026-11-29)."""
+    global _senaste_nu
+    tid = datetime.now(timezone.utc)
+    if tid <= _senaste_nu:
+        tid = _senaste_nu + timedelta(microseconds=1)
+    _senaste_nu = tid
+    return tid.isoformat()
 
 
 def _ar_postgres(storage: Any) -> bool:
