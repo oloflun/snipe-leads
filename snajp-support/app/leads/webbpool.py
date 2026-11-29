@@ -95,7 +95,9 @@ def utesluten_kalla(tenant: dict[str, Any] | None) -> bool:
 #: och main för Alunix). WEBBBEDOMNING_SYNLIG ersätter listan; mottagarna och
 #: inspirationskunden räknas alltid in.
 SYNLIGA = ("kund-ea08b974", "kund-362d9dc5")
-DOLDA_FALT = ("webbrevision", "webbniva")
+#: `lan` är webbpoolens länfördelning, som regeln räknar till bedömningen
+#: (CLAUDE.md, SEC-02 2026-11-29).
+DOLDA_FALT = ("webbrevision", "webbniva", "lan")
 
 
 def synliga() -> set[str]:
