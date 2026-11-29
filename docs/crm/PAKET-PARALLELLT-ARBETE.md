@@ -4,6 +4,18 @@ Skrivet 2026-11-29 på Antons beställning, för att Sebbe (eller någon annan) 
 CRM:ets fas 5 parallellt med Anton och få **samma resultat som om Antons egen orkestrator gjort det**.
 Läs hela filen innan du startar något. Den är skriven så att en Claude-session kan följa den rad för rad.
 
+## 0. Ändrat igen 2026-11-29 kväll: du bär hela Leads-vägen
+
+> Starta dem direkt i den nya miljön, så allt måste vara klart, anpassa handoffen till Sebbe för detta
+
+Kunden som onboardas 2026-11-30 startar direkt i det nya gränssnittet. Antons agentsession har slut på
+veckokvoten till 2026-12-02 00:59, så **du tar hela den kritiska vägen K1 till K8** i
+`docs/crm/VAXLINGEN-TILL-MAIN.md` § 0 ("Kunden som onboardas 2026-11-30"), inte bara L1 och L4. Börja
+med `docs/crm/HANDOFF-2026-11-29.md` § 6. Allt annat i det här paketet gäller fortfarande: förkontrollen,
+designaspekten (§ 5), bilderna med egna ögon före commit, ingen push till `development` eller `main`
+(PR:er, och Antons merge), development-databasen rörs aldrig lokalt. Anton behöver svara på: utkast-PR:en
+för CI (K3), testmiljön för K5 (Railway `crm` med egen Postgres föreslås) och var och en av grindarna i K4.
+
 > **Ändrat 2026-11-29 kväll (Anton): bara Leads görs klart för skarp drift på main.** Support behöver
 > bara fungera i demovyn och kommer sist. Plattformsadmin i det nya väntar (dagens `/admin` används).
 > Din fas är därför Leads-vägens L1 och L4, se § 4 och `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Står det

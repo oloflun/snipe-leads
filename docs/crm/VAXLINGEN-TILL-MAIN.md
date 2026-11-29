@@ -61,6 +61,31 @@ L2).
 
 ### Kunden som onboardas 2026-11-30
 
+**Kunden som onboardas 2026-11-30 startar DIREKT i det nya (Anton 2026-11-29 kväll):**
+
+> Starta dem direkt i den nya miljön, så allt måste vara klart, anpassa handoffen till Sebbe för detta
+
+Därför måste L1 till L7 vara klara FÖRE onboardingen, och L8 (läget `crm` på kundens arbetsyta) slås på
+när kunden skapas. Antons sessionskvot är slut till 2026-12-02 00:59, så **Sebbe bär hela vägen**
+(`PAKET-PARALLELLT-ARBETE.md` § 0). Den kritiska vägen, i ordning:
+
+| # | Vad | Klart när |
+|---|---|---|
+| K1 | Översikten för en kund utan tillägget: CRM-korten och Nytt bolag bort (handoffen § 6 punkt 1) | bild 1440 ljust, mörkt, 390 med `?tillagg=saknas&produkter=leads` |
+| K2 | Kontots inställningar som Leads-kunden behöver, eller länkarna till dagens sidor (finns redan, `3fbfde22`). 5.5 kan vänta: länkarna räcker för onboardingen | länkarna leder rätt inloggat |
+| K3 | CI grön: utkast-PR `crm` → `development`, rätta tills Verify är grön (asyncpg, databastestet, migrationskedjan 000 till 169) | Verify grön |
+| K4 | Backendens grindar som Anton säger ja till (demolänken, webbpoolens fält, utskick under kundbesök, CRM-API:t utan tillägg) | test gröna |
+| K5 | Kört inloggat som Leads-kund mot riktig backend med syntetisk data: inloggning, onboarding, startsidan `/crm`, Översikt, Leads, Konversationer, Samtal, Utkast, Körningar (kör Iris), Listor, Kampanjer, Inställningar, läsroll | testplanen genomgången |
+| K6 | `crm` → `development` (Antons merge), migrationerna 160 till 169 körda, acceptans i spegeln | `migrera` grön, acceptans klar |
+| K7 | Release till `main`: först det som redan ligger på development, sedan CRM-releasen. `CRM_FOR_KUNDER=1` på web i main efter releasen | `/api/health` grön, en testkund når `/crm` |
+| K8 | Kunden skapas och onboardas, läget `crm` sätts i Admin › kunden, kunden landar i `/crm` | kunden inloggad i det nya |
+
+Går K3 till K7 inte att hinna före onboardingen: säg det till Anton i tid. Den enda säkra reserven är att
+onboarda i dagens app och slå på läget `crm` senare (samma växel, ingen ny onboarding).
+
+Tidigare förslag (ersatt av Antons beslut ovan):
+
+
 L3 till L7 kräver Antons ord i varje steg, och inget i det nya gränssnittet är kört inloggat än. **Agentens
 förslag:** kunden onboardas i morgon i dagens app på main, som fungerar i dag och visar Leads. När L1 till L7
 är gröna slås läget `crm` på för kundens arbetsyta (L2 bygger växeln), och kunden möter det nya utan ny

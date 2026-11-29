@@ -9,6 +9,17 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — Snajp CRM: Leads-kunden startar direkt i det nya (Anton)
+
+> Starta dem direkt i den nya miljön, så allt måste vara klart, anpassa handoffen till Sebbe för detta
+
+Ersätter agentens förslag att onboarda i dagens app. L1 till L7 måste vara klara före onboardingen
+2026-11-30, som den kritiska vägen K1 till K8 i `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Sebbe bär vägen
+eftersom agentsessionens veckokvot är slut till 2026-12-02. Öppet för Anton: utkast-PR för CI,
+testmiljön och grindarna i backenden.
+
+---
+
 ## 2026-11-29 — Snajp CRM: bara Leads görs klart för skarp drift på main (Anton)
 
 > En viktig ändring för att spara användning och skynda på arbetet både för oss och Sebbe: Vi gör bara
