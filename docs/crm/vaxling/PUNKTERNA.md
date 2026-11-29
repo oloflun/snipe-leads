@@ -4,7 +4,7 @@ Genererad av `scripts/crm_vaxling_dokument.py` ur `docs/crm/vaxling/punkter.json
 den här filen: ändra datafilen och kör skriptet. Ordningen och besluten står i
 `docs/crm/VAXLINGEN-TILL-MAIN.md`.
 
-Kartlagd 2026-11-29. 231 punkter: klart 41, delvis 51, saknas 65, väntar på Anton 56, okänt 18.
+Kartlagd 2026-11-29. 231 punkter: klart 44, delvis 51, saknas 62, väntar på Anton 56, okänt 18.
 
 **Prioritering:** Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering).
 
@@ -30,7 +30,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [REL-20](#rel-20) | CRM_FORHANDSVISNING får inte finnas i development eller main | okänt | agent |
 | [REL-21](#rel-21) | Hjälpens kund snajp-hjalp måste finnas för synkens ärenden | okänt | agent |
 | [REL-22](#rel-22) | Postgres i main: bilagor i databasen och säkerhetskopior | okänt | Anton |
-| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | saknas | Anton |
+| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | väntar på Anton | Anton |
 | [REL-24](#rel-24) | robots.txt i produktion stänger inte /crm och /forhandsvisning | saknas | agent |
 | [REL-25](#rel-25) | CRM-jobben i spegeln har ingen spegelspärr | okänt | agent |
 | [REL-26](#rel-26) | Synken mellan miljöerna och CRM-tabellerna | delvis | agent |
@@ -111,12 +111,9 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [UI-38](#ui-38) | Tvåspråkigheten: grinden håller men täcker inte .ts-filer | delvis | agent |
 | [UI-39](#ui-39) | Navigeringsregistret är inte komplett för växlingen | delvis | agent |
 | [UI-40](#ui-40) | Ingen vy är prövad inloggad mot riktig backend | saknas | Anton |
-| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | väntar på Anton | Anton |
-| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | delvis | agent |
-| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | saknas | agent |
 | [SEC-05](#sec-05) | Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1) | väntar på Anton | Anton |
 | [SEC-06](#sec-06) | Produktionens värden för webbgrinden är inte kontrollerade | okänt | agent |
-| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | saknas | agent |
+| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | delvis | agent |
 | [SEC-10](#sec-10) | Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte | väntar på Anton | Anton |
 | [SEC-11](#sec-11) | Andra skrivningar under kundbesök saknar testläge i backenden | delvis | Anton |
 | [SEC-13](#sec-13) | Inga automatiska tester för proxyns CRM-grenar | saknas | agent |
@@ -144,11 +141,11 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 | Område | Punkter | klart | delvis | saknas | väntar på Anton | okänt |
 |---|---|---|---|---|---|---|
-| Grenar, sammanslagning och release | 38 | 6 | 10 | 12 | 6 | 4 |
+| Grenar, sammanslagning och release | 38 | 6 | 10 | 11 | 7 | 4 |
 | Verifiering, öppna beslut och kunderna | 54 | 3 | 7 | 16 | 27 | 1 |
 | Backend och databas | 37 | 11 | 13 | 3 | 7 | 3 |
 | Gränssnittet och adresserna | 41 | 9 | 13 | 13 | 5 | 1 |
-| Säkerhet, sekretess och dataskydd | 38 | 11 | 6 | 8 | 10 | 3 |
+| Säkerhet, sekretess och dataskydd | 38 | 14 | 6 | 6 | 9 | 3 |
 | fullständighet | 23 | 1 | 2 | 13 | 1 | 6 |
 
 ## Grenar, sammanslagning och release
@@ -178,7 +175,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [REL-20](#rel-20) | CRM_FORHANDSVISNING får inte finnas i development eller main | Leads skarpt | okänt | agent | - |
 | [REL-21](#rel-21) | Hjälpens kund snajp-hjalp måste finnas för synkens ärenden | Leads skarpt | okänt | agent | REL-34 |
 | [REL-22](#rel-22) | Postgres i main: bilagor i databasen och säkerhetskopior | Leads skarpt | okänt | Anton | - |
-| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | Leads skarpt | saknas | Anton | - |
+| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | Leads skarpt | väntar på Anton | Anton | - |
 | [REL-24](#rel-24) | robots.txt i produktion stänger inte /crm och /forhandsvisning | Leads skarpt | saknas | agent | - |
 | [REL-25](#rel-25) | CRM-jobben i spegeln har ingen spegelspärr | Leads skarpt | okänt | agent | - |
 | [REL-26](#rel-26) | Synken mellan miljöerna och CRM-tabellerna | Leads skarpt | delvis | agent | - |
@@ -413,12 +410,13 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### REL-23
 
-**Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin** (saknas, Anton, prioritet: Leads skarpt)
+**Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Tills Anton öppnat CRM:et för kunderna kan ingen kund läsa, skriva eller skapa nycklar i CRM:et i produktionen.
 - **Bevis för läget:** app/crm/layout.tsx:39-51 ger notFound för den som inte är plattformsadmin, men det gäller bara sidorna. app/api/snajp-support/[...path]/route.ts vidarebefordrar varje `/api/...` med proxyAsTenant, utan någon admingrind för /api/crm (_auth.ts:58 stoppar bara skrivning under kundbesök). Backendens grind snajp-support/app/api/crm.py:23-27 och crm/tillgang.py släpper in den som har tillägget, den som är i en provperiod och den som saknar arbetsyta. `POST /api/crm/nycklar` (crm.py:45) skapar en API-nyckel.
 - **Åtgärd:** Anton beslutar om det ska vara så. Om inte: lägg en grind i proxyn (403 för /api/crm/* utan plattformsadmin) eller i crm.py tills fas 6, med test, i samma PR.
 - **Risk om det missas:** En kund på provperiod kan använda ett ej lanserat CRM och skapa API-nycklar i produktionen innan pris och villkor är bestämda.
+- **2026-11-29, agent:** Samma ändring som SEC-15, e9ce9f20 (väntar på Antons ja): en kund i provperiod når inte /api/crm/* (nycklar, webhooks, v1) medan CRM_OPPEN är av. Test i tests/crm/test_beslut.py prövar /v1/me och POST /api/crm/nycklar.
 
 ### REL-24
 
@@ -2017,13 +2015,13 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | Id | Punkt | Prioritet | Läge | Vem | Beror på |
 |---|---|---|---|---|---|
 | [SEC-01](#sec-01) | Webbgrinden i det nya gränssnittet visar bedömningen bara när svaret bär fälten | Leads skarpt | klart | agent | - |
-| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | Leads skarpt | väntar på Anton | Anton | - |
-| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | Leads skarpt | delvis | agent | SEC-02 |
-| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | Leads skarpt | saknas | agent | - |
+| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | Leads skarpt | klart | Anton | - |
+| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | Leads skarpt | klart | agent | SEC-02 |
+| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | Leads skarpt | klart | agent | - |
 | [SEC-05](#sec-05) | Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1) | Leads skarpt | väntar på Anton | Anton | - |
 | [SEC-06](#sec-06) | Produktionens värden för webbgrinden är inte kontrollerade | Leads skarpt | okänt | agent | - |
 | [SEC-07](#sec-07) | Bedömningen når inte prompten hos andra kunder | Leads skarpt | klart | agent | - |
-| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | Leads skarpt | saknas | agent | SEC-09 |
+| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | Leads skarpt | delvis | agent | SEC-09 |
 | [SEC-09](#sec-09) | Driftdatan i supportöversikten (E3) och saknad adminmarkering från proxyn | Support i demo, sist | väntar på Anton | Anton | - |
 | [SEC-10](#sec-10) | Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte | Leads skarpt | väntar på Anton | Anton | - |
 | [SEC-11](#sec-11) | Andra skrivningar under kundbesök saknar testläge i backenden | Leads skarpt | delvis | Anton | SEC-10 |
@@ -2066,31 +2064,34 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### SEC-02
 
-**Backenden skickar prospektets lan till alla kunder** (väntar på Anton, Anton, prioritet: Leads skarpt)
+**Backenden skickar prospektets lan till alla kunder** (klart, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Fältet lan (länfördelningen) når bara plattformsadmin, Umeå Webbdesign och Alunix i varje API-svar.
 - **Bevis för läget:** webbpool.py:97 DOLDA_FALT = ("webbrevision", "webbniva"); dolj på rad 119-120 tar bara bort de två. leads.py:2635 skriver {"lan": lan_for(bolag)} i profilen på VARJE prospekt som en körning skapar, hos alla kunder (_skapa_prospekt_ur_kandidat, rad 2581). postgres.py:72 visar att lan är en kolumn på prospects (migration 108). GET /api/leads/prospects/{id} (leads.py:751-753) och listan utan lista-läge (leads.py:672-673) svarar med raden efter dolj, alltså med lan. listvy.py:30-51 LISTKOLUMNER saknar lan, så bara listläget är rent. STATUS-MIGRERING.md:216 säger 'Rättas i backenden, Antons beslut'.
 - **Åtgärd:** Antons beslut: räknas en enskild rads län som en del av bedömningen? Vid ja: lägg "lan" i DOLDA_FALT (snajp-support/app/leads/webbpool.py:97) och utöka tests/api/test_webbbedomning_skrivsvar.py med en kund utanför synliga() som får en rad med lan och kontrollerar att GET /prospects, GET /prospects/{id}, skrivsvaren och GET /listor/{id} saknar fältet. Kör: cd snajp-support && python -m pytest tests/api/test_webbbedomning_skrivsvar.py tests/leads/test_leadslistor.py -q.
 - **Risk om det missas:** Länfördelningen, som projektregeln kallar hemlig, går ut i varje prospektsvar till varje kund, också i det nya gränssnittets nätverkstrafik, även om ytan inte visar den.
+- **2026-11-29, agent:** Byggt i d146ecb9: lan i webbpool.DOLDA_FALT (webbpool.py). Nytt test i tests/api/test_webbbedomning_skrivsvar.py prövar GET /prospects, GET /prospects/{id}, PATCH-svaret och GET /listor/{id} för en kund utanför synliga() och fäller utan ändringen. Regeln i CLAUDE.md räknar lan-fördelningen som hemlig, så inget nytt beslut krävdes. cd snajp-support && python -m pytest tests/api tests/leads -q -x: 2088 gröna; python -m pytest tests/invariants -q: 855 gröna, 98 hoppade.
 
 ### SEC-03
 
-**Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen** (delvis, agent, prioritet: Leads skarpt)
+**Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En listrad ur webbpoolen bär aldrig sitt skäl ('Akut · modernitet 3/10 · …') eller source_name='webbpool' till en kund utanför synliga().
 - **Bevis för läget:** GET /api/leads/listor/{id} kör bara webbpool.dolj (leads.py:5073-5074), som lämnar signal_detalj och source_name. webbpool.py:362-367 skapar webbpoolsrader bara hos mottagarna, som ingår i synliga() (webbpool.py:101-105), så i dag uppstår läckan bara om WEBBBEDOMNING_SYNLIG ändras, en mottagare tas bort eller rader flyttas (admin_flytt.py:146-150 tar med signal_detalj, lan, webbniva, webbrevision inom samma kund). Kopiera till kund nollar redan skälet (admin_listor.py:108-110). Gränssnittet döljer det (listor.ts:322, 407, 461). STATUS-MIGRERING.md:216.
 - **Åtgärd:** I hamta_leadslista (leads.py:5060-) och i kombinera (leads.py:4929-4965): när far_se är falskt, sätt signal_detalj=None och source_name=None på rader med source_name=='webbpool' eller lista.kalla=='webbpool', samma test som admin_listor.py:108. Test i tests/api/test_webbbedomning_skrivsvar.py.
 - **Risk om det missas:** Ändras listan över vem som får se bedömningen ligger hela webbpoolens klartextbedömning kvar i svaren till kunder som inte längre får se den.
 - **Beror på:** SEC-02
+- **2026-11-29, agent:** Byggt i 222eaed7: webbpool.dolj_listrad nollar signal_detalj och source_name på webbpoolsrader (källan eller listans kalla) i GET /listor/{id} och i svaret från Kombinera listor; den kombinerade listans rader känns igen på source_name. Test i test_webbbedomning_skrivsvar.py, fäller utan ändringen. cd snajp-support && python -m pytest tests/api tests/leads -q -x: 2088 gröna; python -m pytest tests/invariants -q: 855 gröna, 98 hoppade.
 
 ### SEC-04
 
-**Körningens webbpool_startad går ut till alla kunder** (saknas, agent, prioritet: Leads skarpt)
+**Körningens webbpool_startad går ut till alla kunder** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Inget i körningens svar avslöjar att webbpoolen finns för en kund som inte får se bedömningen.
 - **Bevis för läget:** leads.py:1998 _ARBETSMINNE = {kandidater, webbpool, listspar, utslag, rapporterade} rensar webbpool men inte nyckeln webbpool_startad, som sätts på leads.py:3602-3605 och följer med i GET /api/leads/korningar och /korningar/{id}.
 - **Åtgärd:** Lägg "webbpool_startad" i _ARBETSMINNE (snajp-support/app/api/leads.py:1998) och kontrollera att ingen vy läser den: grep -rn webbpool_startad components lib app.
 - **Risk om det missas:** Liten: en kund ser att körningen matat en webbpool, alltså att bolagen bedöms för någon annan.
+- **2026-11-29, agent:** Byggt i d4123d77: webbpool_startad i _ARBETSMINNE (api/leads.py), bara i API:t så att flaggan överlever återtag. Ny läcka hittad och stängd i samma commit: GET /api/jobs/{id} svarade med hela körningstillståndet (kandidater, webbpool med län); get_job skär nu med _utan_kandidater. grep webbpool_startad i components, lib, app: 0 träffar. Test i tests/api/test_korningar.py. cd snajp-support && python -m pytest tests/api tests/leads -q -x: 2088 gröna; python -m pytest tests/invariants -q: 855 gröna, 98 hoppade.
 
 ### SEC-05
 
@@ -2121,13 +2122,14 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### SEC-08
 
-**Demolänkens data går till alla roller i backenden** (saknas, agent, prioritet: Leads skarpt)
+**Demolänkens data går till alla roller i backenden** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Klick och besök på demolänken (lista och per erbjudande) syns ENDAST i Admin-översikten, enligt Antons beslut 2026-11-29, och backenden lämnar dem bara till plattformsadmin.
 - **Bevis för läget:** GET /api/leads/demobesok (leads.py:1901-1930) och GET /api/leads/erbjudanden (leads.py:1864-1869, resultat ur erbjudanden.sammanstall med UTFALLSFALT klick och besok, erbjudanden.py:678 och 696) har bara Depends(require_tenant): varje kund, läsroll och kundbesök får datan. Beslutet står i docs/BESLUT.md:37-40. Det nya gränssnittet visar datan bara i components/crm/app/admin/Demolank.tsx, som ingen vy monterar än (steg 5.14), och Erbjudanden.tsx:86-87 och 744 visar den inte. Dagens app visar den för kunden: components/leads/IrisErbjudanden.tsx:726. STATUS-MIGRERING.md:262.
 - **Åtgärd:** Flytta läsningen till en master-grindad adminväg, till exempel GET /api/admin/demolank/{tenant_id} i en ny snajp-support/app/api/admin_demolank.py med router-dependency require_master_key, som också fångas av INV-SEC-013. Ta bort klick och besök ur /api/leads/erbjudanden-svaret (eller nolla dem utan adminmarkering), och låt Demolank.tsx anropa adminvägen när 5.14 byggs. Test: en kundnyckel får 403/404 på adminvägen och inga klick- eller besöksfält i /leads/erbjudanden.
 - **Risk om det missas:** Kunden ser vilka mottagare som klickat och besökt demon, data som Anton bestämt bara ska vara plattformsadminens, och dagens app visar den redan i dag.
 - **Beror på:** SEC-09
+- **2026-11-29, agent:** Backenden byggd i efada10f: GET /api/leads/demobesok borttagen, /api/leads/erbjudanden utan klick, besok och andelarna (erbjudanden.utan_demolank), ny master-väg GET /api/admin/tenants/{id}/demolank i api/admin.py (INV-SEC-013 grön). Test tests/api/test_demolank_bara_admin.py. Kvar: dagens app (IrisErbjudanden.tsx) visar klick och besök som 0 och besökslistan ett felmeddelande; rättningen (dölj när fältet saknas, besökslistan bort) är skriven men inte committad eftersom ytan inte kunde ses (under 2 GB ledigt minne). Demolank.tsx ska anropa adminvägen när 5.14 byggs; lib/crm/iris/kampanjer.ts:hamtaDemobesok pekar på den borttagna vägen. cd snajp-support && python -m pytest tests/api tests/leads -q -x: 2088 gröna; python -m pytest tests/invariants -q: 855 gröna, 98 hoppade.
 
 ### SEC-09
 
@@ -2146,6 +2148,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Bevis för läget:** Proxyn lägger bara till is_test (app/api/snajp-support/_auth.ts:69-84) och stoppar bara CRM-skrivningar (rad 56-67). POST /api/leads/queue/{id}/approve (leads.py:2339-2366) och /queue/{id}/skicka-nu (leads.py:2425-2443) läser inte is_test och anropar skicka_godkant direkt. Samma för schemalagg (2368), korningar/*/utkast/skicka och skicka-jobb (2152, 2170), konversationer/*/utkast/skicka (leads_konversationer.py:326), kampanjer/*/skicka och skicka-jobb (leads_kampanjer.py:247, 259) och listor/*/koa. STATUS-MIGRERING.md:215: 'Dagens app kan fortfarande skicka riktiga mejl under kundbesök. Antons beslut: spärr i proxyn?' Det nya gränssnittet stänger knapparna (useSkrivratt("skicka")), men det skyddar inte ett direkt anrop.
 - **Åtgärd:** Anton beslutar om spärren. Vid ja: i _auth.ts, efter läsrollsspärren, returnera 403 {detail:{code:"impersonation_no_send",message,meddelande}} när tenant.impersonerar && arSkrivning && backendPath matchar /^\/api\/leads\/(queue\/[^/]+\/(approve|skicka-nu)|queue\/schemalagg|korningar\/[^/]+\/utkast\/skicka|konversationer\/[^/]+\/utkast\/skicka|kampanjer\/[^/]+\/skicka|listor\/[^/]+\/koa)/. Lägg en invariant som listar varje backendrutt som anropar skicka_godkant eller send_provider och kräver att den står i proxyns lista. Skriv beslutet i docs/BESLUT.md.
 - **Risk om det missas:** Ett klick i dagens app, eller ett anrop förbi gränssnittet, under ett kundbesök skickar ett riktigt kallmejl i kundens namn.
+- **2026-11-29, agent:** Byggt i d1f8f34e, väntar på Antons ja: UTSKICK_VAGAR och 403 impersonation_no_send (sv och en) i app/api/snajp-support/_auth.ts före is_test-grenen. INV-SEC-015 (tests/invariants/test_inv_sec_015.py, ARCHITECTURE_INVARIANTS.md) hittar nio sändande rutter och kräver att de och schemalägg/koa matchar; provmejlet och supportutkastets godkännande är med utöver punktens lista. Avgränsad tsc på _auth.ts utan fel. Beslutet är inte skrivet i BESLUT.md: det skrivs när Anton sagt ja. cd snajp-support && python -m pytest tests/api tests/leads -q -x: 2088 gröna; python -m pytest tests/invariants -q: 855 gröna, 98 hoppade.
 
 ### SEC-11
 
@@ -2193,6 +2196,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Bevis för läget:** tillgang.py:46-54: en kund utan arbetsyta, med tillägget, eller inom provperioden får tillgång. crm.py:24-25 och crm_v1.py:79-80 grindar bara på det. Catch-all-proxyn vidarebefordrar varje sökväg till /api/<path> (app/api/snajp-support/[...path]/route.ts:16-18), så en inloggad kund kan anropa /api/snajp-support/crm/nycklar och skapa en nyckel med crm:admin eller registrera en webhook, trots att /crm ger 404.
 - **Åtgärd:** Anton väljer: lämna öppet (kundens egen data), eller låt tillgang.har_tillgang kräva en flagga CRM_OPPEN=1 (av i main) tills fas 6. Skriv valet i docs/BESLUT.md.
 - **Risk om det missas:** Kunder kan skapa nycklar och webhooks som skickar deras data vidare innan någon i Snajp vet att funktionen används.
+- **2026-11-29, agent:** Byggt i e9ce9f20, väntar på Antons ja: tillgang.avgor räknar provperioden bara när CRM_OPPEN=1 (Settings.crm_oppen, av som standard); tillägget crm i addons och kunder utan arbetsyta som förut. /v1/me svarar 403 addon_missing direkt, så useCrmlage får 'saknas'. Plattformsadmins egen arbetsyta behöver tillägget om den bara har provperiod. tests/crm: 271 gröna. Beslutet skrivs i BESLUT.md när Anton sagt ja.
 
 ### SEC-16
 
