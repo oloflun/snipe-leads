@@ -1233,6 +1233,21 @@ felet var att klienten aldrig märkte bytet.
 Test: tests/invariants/test_inv_sec_014.py
 Införd: 2026-11-24 · Upphävs endast genom waiver
 
+### INV-SEC-015 — Inget riktigt mejl under kundbesök
+När plattformsadmin tittar som kund (`tenant.impersonerar`) stoppar proxyn
+(`app/api/snajp-support/_auth.ts`) varje skrivning mot en väg i
+`UTSKICK_VAGAR` med 403 `impersonation_no_send`, före grenen som lägger
+`is_test` på skrivningarna. Varje skrivande backendrutt utanför
+`api/admin*.py` vars handler, själv eller genom en hjälpfunktion i samma modul,
+når `skicka_godkant`, `get_send_provider` eller `skicka_supportsvar` ska matcha
+mönstret, liksom vägarna som bara schemalägger eller köar ett utskick.
+Varför: SEC-10 (2026-11-29). Vägarna som skickar läser inte `is_test`, så ett
+klick i dagens app eller ett anrop förbi gränssnittet under ett kundbesök hade
+skickat ett riktigt kallmejl i kundens namn. Det nya gränssnittet stänger
+knapparna, men det skyddar inte ett direkt anrop.
+Test: tests/invariants/test_inv_sec_015.py
+Införd: 2026-11-29 · Upphävs endast genom waiver
+
 ### INV-AUTH-002 — En inloggad yta utan session går till inloggningen, aldrig till en felsida
 Varje autentiserat prefix i proxyns matcher (`proxy.ts`, exporten `config`)
 finns bland `protectedRoutePrefixes` i `lib/routes.ts`; bara `/login` och

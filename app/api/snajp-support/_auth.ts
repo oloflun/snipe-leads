@@ -7,6 +7,16 @@ import { proxyWithApiKey } from "./_lib";
 export const IDENTITET_HUVUD = "X-Snajp-Identitet";
 
 /**
+ * Backendvägar som skickar, schemalägger eller köar ett riktigt mejl (SEC-10).
+ * Under kundbesök stoppas de här: backenden läser inte `is_test` på dem, så ett
+ * klick eller ett anrop förbi gränssnittet hade skickat i kundens namn.
+ * tests/invariants/test_inv_sec_utskick_kundbesok.py kräver att varje
+ * backendrutt som når en sändning matchar.
+ */
+export const UTSKICK_VAGAR =
+  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve)(\?|$)/;
+
+/**
  * Varje svar bär identiteten, även felsvaren: en utgången session svarar 401,
  * och det är just då en gammal flik ska märka bytet och ladda om
  * (components/dashboard/DashboardContext.tsx). Ett fel i uppslaget ger ett
@@ -62,6 +72,22 @@ async function vidarebefordra(path: string, init: RequestInit) {
             code: "impersonation_read_only",
             message: "You are viewing as the customer. Nothing is written to the CRM in that mode.",
             meddelande: "Du tittar som kunden. I det läget skrivs ingenting till CRM:et."
+          }
+        },
+        { status: 403 }
+      );
+    }
+
+    // Inget riktigt mejl under kundbesök (SEC-10). Före is_test-grenen: de här
+    // vägarna har inget testläge, och raden nedan hade bara lagt till ett fält
+    // som backenden inte läser.
+    if (tenant.impersonerar && arSkrivning && UTSKICK_VAGAR.test(backendPath)) {
+      return NextResponse.json(
+        {
+          detail: {
+            code: "impersonation_no_send",
+            message: "You are viewing as the customer. No email is sent in that mode.",
+            meddelande: "Du tittar som kunden. I det läget skickas inga mejl."
           }
         },
         { status: 403 }
