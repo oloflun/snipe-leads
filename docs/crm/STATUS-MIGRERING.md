@@ -252,7 +252,7 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 
 | Steg | Vy | Läge | Not |
 |---|---|---|---|
-| 5.1 | Inställningsskalet `/crm/installningar` | inte påbörjat | IN-001–IN-018 |
+| 5.1 | Inställningsskalet `/crm/installningar` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `7bbd1b75`, `5aeb1df0`. IN-001–IN-018. Inte byggt: IN-013 (hör till Tema, 5.5), IN-018 (ett skal, frågan försvinner). Serverns 404-grind för sektionerna bara typkontrollerad (kräver inloggning) |
 | 5.2 | Inställningar: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta | inte påbörjat | IN-012, IN-020–IN-042, SU-120–SU-133, IN-146 |
 | 5.3 | Inställningar: När agenten får svara själv, Inkorgar | inte påbörjat | IN-050–IN-076, SU-140–SU-168 |
 | 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | inte påbörjat | SU-105–SU-107, SU-212, SU-213, IN-160–IN-166 |
@@ -288,7 +288,7 @@ går efter beställningarna:
 | `ui-steg-5-16.md` | 5.16 och 5.17 | Paket och loggen |
 | `ui-steg-5-17.md` | 5.19 och 5.20 | Inloggning, återställning och onboarding |
 | `ui-steg-5-18.md` | 5.21 | Installera som app, offline, kundens domän |
-| `ui-steg-5-19.md` | (ingen rad) | Läsroll och kundbesök i de äldre CRM-vyerna (SK-039) |
+| `ui-steg-5-19.md` | (ingen rad) | Läsroll och kundbesök i de äldre CRM-vyerna (SK-039): byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat, `04ef9b3d`, `179e8539`. Kvar: backenden skickar demolänkens data till alla roller (`/leads/demobesok`, och klick och besök per erbjudande i `/leads/erbjudanden`); gränssnittet visar den bara i admin |
 | `ui-steg-5-20.md` | 5.22 | Demons luckor. STOPP tills Anton beslutat om demon |
 
 Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger parallellt skriver sitt läge i
