@@ -233,8 +233,8 @@ export const leadsCopy: ProductCopy = {
       en: "When a company replies, every automatic send and follow-up to that company stops."
     },
     {
-      sv: "Varje mejl skrivs utifrån det enskilda bolagets webbplats och verksamhet, inte från en mall.",
-      en: "Every email is written from the individual company's website and business, not from a template."
+      sv: "Varje mejl är skräddarsytt för varje bolag, aldrig skrivet från en mall.",
+      en: "Every email is tailored to each company, never written from a template."
     },
     {
       sv: "Varje utskick har en avregistreringslänk, och adresser på er spärrlista kontaktas aldrig.",

@@ -87,8 +87,8 @@ const leads: SectionCopy = {
     {
       q: { sv: "Hur skiljer sig det här från massutskick?", en: "How is this different from mass emailing?" },
       a: {
-        sv: "Iris väljer bolag utifrån er målgrupp och skriver varje mejl utifrån bolagets egen webbplats. Ni bestämmer hur mycket som skickas automatiskt, och de tre första utskicken granskar ni alltid.",
-        en: "Iris selects companies from your target audience and writes each email from the company's own website. You decide how much is sent automatically, and you always review the first three sends."
+        sv: "Iris väljer bolag utifrån er målgrupp, och varje mejl är skräddarsytt för varje bolag. Ni bestämmer hur mycket som skickas automatiskt, och de tre första utskicken granskar ni alltid.",
+        en: "Iris selects companies from your target audience, and every email is tailored to each company. You decide how much is sent automatically, and you always review the first three sends."
       }
     },
     {
@@ -101,8 +101,8 @@ const leads: SectionCopy = {
     {
       q: { sv: "Hur hanteras kunduppgifterna?", en: "How is customer data handled?" },
       a: {
-        sv: "Ni är personuppgiftsansvariga och Snajp är personuppgiftsbiträde, under ett personuppgiftsbiträdesavtal. Uppgifterna används bara för att agenterna ska arbeta för er räkning och lagras inom EU. Våra underleverantörer står med namn i integritetspolicyn.",
-        en: "You are the data controller and Snajp is the data processor, under a data processing agreement. The data is used only for the agents to work on your behalf and is stored in the EU. Our sub-processors are named in the privacy policy."
+        sv: "Uppgifterna lagras inom EU och används bara för att agenterna ska arbeta för er räkning. Mer om hur vi hanterar data står i integritetspolicyn.",
+        en: "The data is stored in the EU and used only for the agents to work on your behalf. More on how we handle data is in the privacy policy."
       }
     }
   ]
