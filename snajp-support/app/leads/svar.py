@@ -25,7 +25,10 @@ koden AGERAR. Ett svar ger:
                     ALLTID granskning, oavsett autonominivå: autonomin styr
                     den utgående SEKVENSEN; ett svar i ett levande samtal med
                     en människa är en annan sak, och den gränsen flyttas inte
-                    av en inställning.
+                    av en inställning. Köade utskick ställs in först
+                    (Anton 2026-11-29), även när grinden stoppar utkastet.
+  (klassningen   -> köade utskick ställs in, prospektet står som svarat och
+   föll)            en människa tar över: svaret finns, regeln gäller.
   aterkom        -> "inte nu, hör av er senare" (Anton 2026-11-15: Kanske/
                     Återkom är ett eget utfall i A/B-mätningen). Köade
                     utskick ställs in och kunden aviseras: när och hur man
@@ -54,6 +57,7 @@ wrap_untrusted_content och ligger i USER-position, aldrig i systemprompten
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -75,6 +79,8 @@ from .handoff import route_handoff
 from .language_gate import last_humanizer_variant
 from .research_playbook import THINKING
 from .untrusted_content import wrap_untrusted_content
+
+logger = logging.getLogger("snajp-support.leads-svar")
 
 _ROLL = "en svensk playbook för att tolka och besvara ett prospektsvar"
 
@@ -266,36 +272,57 @@ async def hantera_prospektsvar(
         return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
 
     # --- Steg 1: klassificering -------------------------------------------
-    klassificering = await run_step(
-        _STEG["sa:call-summary"],
-        ledger,
-        trace,
-        task=(
-            "Klassificera prospektets svar. Returnera JSON: klass (exakt ett av: "
-            f"{', '.join(KLASSER)}), motivering (svenska), "
-            "invandning_karna (svenska eller null — den faktiska invändningen "
-            "i en mening, om klass är invandning), "
-            "fraga_karna (svenska eller null — frågan i en mening, om klass är fraga), "
-            "tar_upp_pris (bool — frågar eller resonerar om pris, kostnad, rabatt "
-            "eller budget), tar_upp_juridik (bool — avtal, villkor, juridik eller "
-            "personuppgifter). "
-            "aterkom_datum (ISO-datum ÅÅÅÅ-MM-DD eller null — bara om prospektet själv "
-            "nämner när ni kan höra av er igen; \"i mars\" blir den första i den månaden, "
-            f"räknat från i dag {datetime.now(timezone.utc).date().isoformat()}). "
-            "'aterkom' är ett svar som varken är ja eller nej men skjuter frågan framåt: "
-            "\"inte just nu\", \"hör av er i vår\", \"återkom efter sommaren\", \"kanske längre fram\". "
-            "'autosvar' är frånvaromeddelanden och autosvar. 'negativt' är ett nej till "
-            "erbjudandet utan begäran om att slippa kontakt (\"nej tack\", \"inte "
-            "intresserade\"). 'avregistrering' är varje begäran att slippa fler mejl "
-            "eller mer kontakt, också vänligt sagd: \"sluta mejla\", \"ta bort mig\", "
-            "\"kontakta oss inte igen\", \"vi vill inte bli kontaktade\". Osäker mellan "
-            "två klasser: välj den försiktigare (fraga före positivt, avregistrering "
-            "före negativt: ett nej följs upp en gång längre fram, en avregistrering aldrig)."
-        ),
-        case_context=base,
-        playbook_role=_ROLL,
-        instruktioner=lager,
-    )
+    try:
+        klassificering = await run_step(
+            _STEG["sa:call-summary"],
+            ledger,
+            trace,
+            task=(
+                "Klassificera prospektets svar. Returnera JSON: klass (exakt ett av: "
+                f"{', '.join(KLASSER)}), motivering (svenska), "
+                "invandning_karna (svenska eller null — den faktiska invändningen "
+                "i en mening, om klass är invandning), "
+                "fraga_karna (svenska eller null — frågan i en mening, om klass är fraga), "
+                "tar_upp_pris (bool — frågar eller resonerar om pris, kostnad, rabatt "
+                "eller budget), tar_upp_juridik (bool — avtal, villkor, juridik eller "
+                "personuppgifter). "
+                "aterkom_datum (ISO-datum ÅÅÅÅ-MM-DD eller null — bara om prospektet själv "
+                "nämner när ni kan höra av er igen; \"i mars\" blir den första i den månaden, "
+                f"räknat från i dag {datetime.now(timezone.utc).date().isoformat()}). "
+                "'aterkom' är ett svar som varken är ja eller nej men skjuter frågan framåt: "
+                "\"inte just nu\", \"hör av er i vår\", \"återkom efter sommaren\", \"kanske längre fram\". "
+                "'autosvar' är frånvaromeddelanden och autosvar. 'negativt' är ett nej till "
+                "erbjudandet utan begäran om att slippa kontakt (\"nej tack\", \"inte "
+                "intresserade\"). 'avregistrering' är varje begäran att slippa fler mejl "
+                "eller mer kontakt, också vänligt sagd: \"sluta mejla\", \"ta bort mig\", "
+                "\"kontakta oss inte igen\", \"vi vill inte bli kontaktade\". Osäker mellan "
+                "två klasser: välj den försiktigare (fraga före positivt, avregistrering "
+                "före negativt: ett nej följs upp en gång längre fram, en avregistrering aldrig)."
+            ),
+            case_context=base,
+            playbook_role=_ROLL,
+            instruktioner=lager,
+        )
+    except Exception:  # noqa: BLE001 — svaret finns, och regeln gäller oavsett klass
+        # Granskningen 2026-11-29, lucka B: klassningen kastade, svaret var
+        # sparat men kön stod kvar, och en godkänd uppföljning gick ut en
+        # timme senare. Kön ställs in och en människa tar över.
+        logger.exception("Klassningen av svaret i tråd %s föll; kön ställs in.", thread_id)
+        utfall["klass"] = "ej_klassad"
+        utfall["handoff"] = True
+        utfall["eskalerat"].append("klassning_fel")
+        utfall["cancelled_sends"] = await stall_in_efter_svar(storage, tenant_id, thread_id)
+        await _notifiera(
+            tenant_id,
+            rubrik=f"Svar från {company_name} behöver en människa",
+            vad=(
+                f"{company_name} har svarat, men svaret gick inte att tolka automatiskt. "
+                "Köade uppföljningar är stoppade, så svaret är ditt."
+            ),
+            varfor="Klassningen av svaret misslyckades.",
+            nyckel=f"leads-svar:{tenant_id}:{thread_id}",
+        )
+        return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
     klass = _klass(klassificering.get("klass"))
     utfall["klass"] = klass
     # Ett andra nej (Anton 2026-11-23): den som tackat nej, fått en
@@ -464,6 +491,12 @@ async def hantera_prospektsvar(
             if prospect_id:
                 await storage.update_prospect(tenant_id, prospect_id, status="replied")
             return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
+        # Kön ställs in FÖRE svarsutkastet, som i de andra klasserna (Antons
+        # regel 2026-11-29). Förut stod en godkänd uppföljning kvar: köningen
+        # vägrade då svarsutkastet ("ett godkänt utkast väntar redan") och
+        # uppföljningen gick ut i stället för svaret. Stoppas utkastet av
+        # grinden får uppföljningen inte heller gå medan en människa svarar.
+        utfall["cancelled_sends"] = await storage.cancel_pending_sends(tenant_id, thread_id)
         karna = str(
             klassificering.get("invandning_karna")
             or klassificering.get("fraga_karna")
@@ -475,6 +508,15 @@ async def hantera_prospektsvar(
         )
         stoppat = skrivet.pop("stoppat")
         utfall.update(skrivet)
+        vantande_fore = utfall["_konversation"][1]
+        if utfall.get("queued") and vantande_fore and prospect_id:
+            # Svarsutkastet ersatte det som väntade före svaret: det syns i
+            # konversationen och går att återställa, som när köningen själv
+            # ersätter (utan svarsutkast loggar _avsluta det som kasserat).
+            await konversation.logga(
+                storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="utkast_ersatt",
+                detalj={"message_id": str(vantande_fore.get("id"))},
+            )
         if stoppat:
             # Den enda utgången för ett ostött påstående är en människa —
             # ingen reparationsrunda här: ett svar i ett levande samtal ska
@@ -491,6 +533,71 @@ async def hantera_prospektsvar(
             await storage.update_prospect(tenant_id, prospect_id, status="replied")
 
     return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
+
+
+#: Prospektets lägen före ett svar. Ett svar flyttar dem till 'replied'; ett
+#: läge efter svaret (möte, vunnen, förlorad, spärrad) rörs inte.
+_FORE_SVAR = ("new", "researching", "ready", "contacted")
+
+
+async def stall_in_efter_svar(storage, tenant_id: str, thread_id: str, *, stall_in_kon: bool = True) -> int:
+    """Svaret finns men kunde inte hanteras: köade utskick ställs in och
+    prospektet står som svarat (Antons regel 2026-11-29, oavsett klass).
+
+    Kampanjer och listutkast hoppar över ett lead som står som svarat
+    (`har_svarat`), så att ett ohanterat svar inte heller öppnar för nästa
+    massutskick. Idempotent. Returnerar antalet inställda köposter."""
+    antal = await storage.cancel_pending_sends(tenant_id, thread_id) if stall_in_kon else 0
+    trad = await storage.get_outreach_thread(tenant_id, thread_id) or {}
+    prospect_id = str(trad.get("prospect_id") or "")
+    if prospect_id:
+        prospekt = await storage.get_prospect(tenant_id, prospect_id) or {}
+        if prospekt and (prospekt.get("status") or "new") in _FORE_SVAR:
+            await storage.update_prospect(tenant_id, prospect_id, status="replied")
+    return antal
+
+
+async def sakra_ohanterat_svar(storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any) -> int:
+    """Inkorgens sista utväg när svarshanteringen föll (processor._hantera_lead).
+
+    Föll den innan svaret sparades (kontextpaketet, tenanten) hade tråden
+    inget `last_inbound_at`, och varken sändspärren före svaret
+    (scheduler.skrivet_fore_svaret) eller uppföljningssvepet visste att leadet
+    svarat. Svaret sparas därför här om trådens `last_inbound_at` är
+    oförändrat sedan före hanteringen (`inkommet_fore`), och kön ställs in.
+    Hann hanteringen spara svaret står kön kvar: ett utkast skrivet före
+    svaret stoppas ändå av sändspärren, och ett svarsutkast som redan hann
+    köas ska inte kasseras. Returnerar antalet inställda köposter."""
+    from .utkaststatus import _tid
+
+    trad = await storage.get_outreach_thread(tenant_id, thread_id)
+    if trad is None:
+        return 0
+    osparat = _tid(trad.get("last_inbound_at")) == _tid(inkommet_fore)
+    if osparat:
+        await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+        await konversation.logga(
+            storage, tenant_id, prospect_id=trad.get("prospect_id"), thread_id=thread_id, typ="svar",
+            detalj={},
+        )
+    antal = await stall_in_efter_svar(storage, tenant_id, thread_id, stall_in_kon=osparat)
+    if trad.get("prospect_id"):
+        await konversation.logga(
+            storage, tenant_id, prospect_id=trad.get("prospect_id"), thread_id=thread_id, typ="overlamnat",
+            detalj={"klass": None, "eskalerat": ["hantering_fel"]},
+        )
+    company_name = trad.get("company_name") or "prospektet"
+    await _notifiera(
+        tenant_id,
+        rubrik=f"Svar från {company_name} behöver en människa",
+        vad=(
+            f"{company_name} har svarat, men svaret gick inte att hantera automatiskt. "
+            "Köade uppföljningar är stoppade, så svaret är ditt."
+        ),
+        varfor="Svarshanteringen misslyckades.",
+        nyckel=f"leads-svar:{tenant_id}:{thread_id}",
+    )
+    return antal
 
 
 async def _satt_aterkontakt(
