@@ -18,8 +18,8 @@ Antons mål, ordagrant:
 > och komponenter från Astryx
 
 Stegen 4.5 till 4.9 är byggda, granskade av en oberoende granskare, rättade och sedda i bild av
-orkestratören före commit. 4.10 och 4.12 är byggda, granskade och rättade men inte committade: ledigt
-minne låg under 3 GB och ingen server fick startas för bilderna. Status per steg i
+orkestratören före commit. 4.10 och 4.12 likaså (`a3a84531`, bilderna togs när minnet räckte).
+Status per steg i
 `docs/crm/STATUS-MIGRERING.md`.
 
 **Agentens val (inte Antons), ändra gärna:**
