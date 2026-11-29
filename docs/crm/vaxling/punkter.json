@@ -199,7 +199,14 @@
      "beror_pa": [
       "REL-12"
      ],
-     "prioritet": "leads"
+     "prioritet": "leads",
+     "logg": [
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "Förberett lokalt på Sebbes dator mot bf300952, ingen PR öppnad: licensgrinden, compliance-testerna, invarianterna (852), INV-SKILL-006 och typkontrollen gröna. pytest i snajp-support 5 008 gröna och 7 röda i tests/crm som bara faller på Windows (minneslagrets klocka ger samma tid för rader som skapas tätt; gröna med unika tider). Inte kört: gitleaks, databasstegen (kedjan från noll, test_crm_lagring med asyncpg) och de två Docker-byggena. Se HANDOFF-2026-11-29.md, K3 förberett lokalt."
+      }
+     ]
     },
     {
      "id": "REL-15",

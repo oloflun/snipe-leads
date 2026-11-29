@@ -334,6 +334,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Åtgärd:** Öppna PR:en crm -> development som utkast när Anton sagt ja (REL-12), så att Verify körs utan att något mergas. Rätta det som fälls på crm tills allt är grönt: hemlighetsskanningen, licensgrinden, pytest, invarianterna, databassteget med test_crm_lagring och `npm run type-check`. Kör aldrig full tsc lokalt (minnet, HANDOFF §8).
 - **Risk om det missas:** Typfel utanför CRM-mapparna eller asyncpg-fel i CRM-lagret upptäcks först i Railway-bygget eller i drift.
 - **Beror på:** REL-12
+- **2026-11-29, agent:** Förberett lokalt på Sebbes dator mot bf300952, ingen PR öppnad: licensgrinden, compliance-testerna, invarianterna (852), INV-SKILL-006 och typkontrollen gröna. pytest i snajp-support 5 008 gröna och 7 röda i tests/crm som bara faller på Windows (minneslagrets klocka ger samma tid för rader som skapas tätt; gröna med unika tider). Inte kört: gitleaks, databasstegen (kedjan från noll, test_crm_lagring med asyncpg) och de två Docker-byggena. Se HANDOFF-2026-11-29.md, K3 förberett lokalt.
 
 ### REL-15
 
