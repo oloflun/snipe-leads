@@ -85,24 +85,24 @@ const leads: SectionCopy = {
   },
   objections: [
     {
-      q: { sv: "Blir det inte bara mer AI-spam?", en: "Is this not just more AI spam?" },
+      q: { sv: "Hur skiljer sig det här från massutskick?", en: "How is this different from mass emailing?" },
       a: {
-        sv: "Agenterna skickar personliga och professionella mail till noggrant utvalda kunder. Du är alltid den som trycker godkänn och skicka.",
-        en: "The agents write personal, professional emails to carefully chosen companies. You are always the one who presses approve and send."
+        sv: "Iris väljer bolag utifrån er målgrupp och skriver varje mejl utifrån bolagets egen webbplats. Ni bestämmer hur mycket som skickas automatiskt, och de tre första utskicken granskar ni alltid.",
+        en: "Iris selects companies from your target audience and writes each email from the company's own website. You decide how much is sent automatically, and you always review the first three sends."
       }
     },
     {
       q: { sv: "Var kommer uppgifterna ifrån?", en: "Where does the data come from?" },
       a: {
-        sv: "Öppna källor: bolagets egen webbplats, platsannonser, pressmeddelanden.",
-        en: "Public sources: the company's own site, job ads, press releases."
+        sv: "Urvalet görs ur bolagsregistret, efter bransch, ort och storlek. Kontaktuppgifter och det mejlet bygger på hämtas från bolagets egen webbplats. Uppgifter om privatpersoner används inte.",
+        en: "The selection is made from the company register, by industry, location and size. Contact details and what the email builds on come from the company's own website. Information about private individuals is not used."
       }
     },
     {
-      q: { sv: "Vad händer med kunduppgifterna?", en: "What happens to customer data?" },
+      q: { sv: "Hur hanteras kunduppgifterna?", en: "How is customer data handled?" },
       a: {
-        sv: "Det är aldrig publikt utan det är bara ni och vi som samlar in kunddata för att förbättra och träna agenterna utifrån ert bolag.",
-        en: "It is never public. Only you and we collect customer data, and it is used to improve and train the agents around your business."
+        sv: "Ni är personuppgiftsansvariga och Snajp är personuppgiftsbiträde, under ett personuppgiftsbiträdesavtal. Uppgifterna används bara för att agenterna ska arbeta för er räkning och lagras inom EU. Våra underleverantörer står med namn i integritetspolicyn.",
+        en: "You are the data controller and Snajp is the data processor, under a data processing agreement. The data is used only for the agents to work on your behalf and is stored in the EU. Our sub-processors are named in the privacy policy."
       }
     }
   ]
@@ -152,10 +152,10 @@ const support: SectionCopy = {
   },
   objections: [
     {
-      q: { sv: "Hittar den på svar?", en: "Does it invent answers?" },
+      q: { sv: "Kan supportagenten svara fel?", en: "Can the support agent answer wrongly?" },
       a: {
-        sv: "Nej. Den söker i er kunskapsbas och svarar bara på det den hittar täckning för. Finns inte underlaget lämnas ärendet vidare till en människa i stället.",
-        en: "No. It searches your knowledge base and answers only where it finds cover. Without the material, the case goes to a person instead."
+        sv: "Agenten svarar bara på det som har stöd i er kunskapsbas. När underlaget inte räcker lämnas ärendet till en handläggare hos er i stället för att agenten gissar.",
+        en: "The agent answers only what your knowledge base supports. When the material is not enough, the case goes to someone on your team instead of the agent guessing."
       }
     },
     {
@@ -168,8 +168,8 @@ const support: SectionCopy = {
     {
       q: { sv: "Märker kunden att det är en agent?", en: "Can the customer tell it is an agent?" },
       a: {
-        sv: "Ja, och det är meningen. Svaret är märkt. Att dölja det skulle spara en sekund och kosta förtroendet.",
-        en: "Yes, and that is deliberate. The reply is labelled. Hiding it would save a second and cost the trust."
+        sv: "Ja. Varje svar är märkt som skrivet av en AI-agent, så att kunden vet vem som svarar.",
+        en: "Yes. Every reply is labelled as written by an AI agent, so the customer knows who is answering."
       }
     }
   ]

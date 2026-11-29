@@ -216,26 +216,29 @@ export const leadsCopy: ProductCopy = {
     en: "Change, improve or rewrite the example email below by pressing the buttons."
   },
   exampleNote: { sv: "", en: "" },
+  // Anton 2026-11-30: specifikt och professionellt, inget som inte stämmer.
+  // Varje rad är belagd i koden: utskicksnivåerna, svarsspärren
+  // (scheduler.skrivet_fore_svaret), researchen per bolag, avregistreringen.
   limitsHeading: {
-    sv: "Byggd för att vara tryggt att använda",
-    en: "Built to be safe to use"
+    sv: "Kontrollen ligger hos er",
+    en: "You stay in control"
   },
   limits: [
     {
-      sv: "Skickar aldrig något du inte har läst och godkänt.",
-      en: "Never sends anything you have not read and approved."
+      sv: "Ni väljer hur mycket Iris skickar själv: bara utkast, första mejlet eller hela vägen till bokat möte. De tre första utskicken granskar ni alltid.",
+      en: "You decide how much Iris sends on its own: drafts only, the first email, or all the way to a booked meeting. You always review the first three sends."
     },
     {
-      sv: "Slutar följa upp i samma sekund som någon svarar.",
-      en: "Stops following up the second someone replies."
+      sv: "När ett bolag svarar stoppas alla automatiska utskick och uppföljningar till det bolaget.",
+      en: "When a company replies, every automatic send and follow-up to that company stops."
     },
     {
-      sv: "Skriver inte samma mejl till hundra bolag.",
-      en: "Does not write the same email to a hundred companies."
+      sv: "Varje mejl skrivs utifrån det enskilda bolagets webbplats och verksamhet, inte från en mall.",
+      en: "Every email is written from the individual company's website and business, not from a template."
     },
     {
-      sv: "Säkerhet och kontroll från början.",
-      en: "Safety and control from the start."
+      sv: "Varje utskick har en avregistreringslänk, och adresser på er spärrlista kontaktas aldrig.",
+      en: "Every send carries an unsubscribe link, and addresses on your block list are never contacted."
     }
   ]
 };
@@ -264,25 +267,25 @@ export const supportCopy: ProductCopy = {
     en: "The knowledge base and inbox in this demo are example data."
   },
   limitsHeading: {
-    sv: "Byggd för att vara tryggt att använda",
-    en: "Built to be safe to use"
+    sv: "Kontrollen ligger hos er",
+    en: "You stay in control"
   },
   limits: [
     {
-      sv: "Hittar aldrig på ett svar. Skickar det vidare till manuell hantering.",
-      en: "Never invents an answer. It passes the case on for manual handling."
+      sv: "Svarar bara utifrån er kunskapsbas. Saknas underlag går ärendet till en handläggare hos er.",
+      en: "Answers only from your knowledge base. Where the material is missing, the case goes to someone on your team."
     },
     {
-      sv: "Lovar inga betalningar, inga återbetalningar och fattar inga juridiska beslut.",
-      en: "Promises no payments, no refunds and makes no legal decisions."
+      sv: "Återbetalningar, juridiska frågor och GDPR-ärenden går alltid till en människa, med hela ärendehistoriken.",
+      en: "Refunds, legal questions and GDPR cases always go to a person, with the full case history."
     },
     {
-      sv: "Säkerhet och kontroll från början.",
-      en: "Safety and control from the start."
+      sv: "Lovar aldrig betalningar eller återbetalningar och fattar inga beslut i kundens ärende.",
+      en: "Never promises payments or refunds and makes no decisions on the customer's case."
     },
     {
-      sv: "Agenterna vet sina gränser.",
-      en: "The agents know their limits."
+      sv: "Varje svar är märkt, så att kunden vet att det kommer från en AI-agent.",
+      en: "Every reply is labelled, so the customer knows it comes from an AI agent."
     }
   ]
 };
