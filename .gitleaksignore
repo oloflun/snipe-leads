@@ -7,3 +7,9 @@
 # API, vilket fick generic-api-key att slå till. Namnet är bytt till TJANST_ID
 # i 61a29b44.
 cf7b8e571d90d91a2a4c5a81ab877ab4e22f9b87:scripts/satt_pagespeed_nyckel.py:generic-api-key:25
+#
+# 2026-11-30 (Antons ja): påhittad webhookhemlighet ("whsec_ex…") som
+# förhandsvisningens låtsas-API svarar med när en webhook skapas
+# (app/forhandsvisning/crm/Forhandsvisning.tsx). Ingen riktig nyckel; den nås
+# aldrig av något riktigt API.
+bd1b5b81dd75df9a347d14d0572122b6ab42b02c:app/forhandsvisning/crm/Forhandsvisning.tsx:generic-api-key:644
