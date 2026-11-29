@@ -1370,6 +1370,23 @@ class MemoryStorage:
     async def struktur_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
         return self._tradutfall(tenant_id, lambda t: t.get("struktur"))
 
+    async def markera_uppfoljningsstopp(
+        self, tenant_id: str, thread_id: str, sekvens: int, *, nar: Any = None
+    ) -> int:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is None:
+            return 0
+        samma = thread.get("uppfoljning_stopp_sekvens") == sekvens
+        thread["uppfoljning_stopp_antal"] = (int(thread.get("uppfoljning_stopp_antal") or 0) + 1) if samma else 1
+        thread["uppfoljning_stopp_sekvens"] = sekvens
+        thread["uppfoljning_stoppad_at"] = nar or _now()
+        return thread["uppfoljning_stopp_antal"]
+
+    async def nollstall_uppfoljningsstopp(self, tenant_id: str, thread_id: str) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is not None:
+            thread.update(uppfoljning_stopp_sekvens=None, uppfoljning_stopp_antal=0, uppfoljning_stoppad_at=None)
+
     async def satt_svarsklass(self, tenant_id: str, thread_id: str, klass: str) -> None:
         thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
         if thread is not None:

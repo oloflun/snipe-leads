@@ -1881,6 +1881,36 @@ class PostgresStorage:
             records = await conn.fetch(self._TRADUTFALL.format(grupp="struktur"), tenant_id)
         return [_row(r) for r in records]
 
+    async def markera_uppfoljningsstopp(
+        self, tenant_id: str, thread_id: str, sekvens: int, *, nar: Any = None
+    ) -> int:
+        async with self._scoped(tenant_id) as conn:
+            antal = await conn.fetchval(
+                """
+                update outreach_threads set
+                  uppfoljning_stopp_antal = case when uppfoljning_stopp_sekvens = $3
+                                                 then uppfoljning_stopp_antal + 1 else 1 end,
+                  uppfoljning_stopp_sekvens = $3,
+                  uppfoljning_stoppad_at = coalesce($4::timestamptz, now())
+                where tenant_id = $1 and id = $2
+                returning uppfoljning_stopp_antal
+                """,
+                tenant_id,
+                thread_id,
+                sekvens,
+                nar,
+            )
+        return int(antal or 0)
+
+    async def nollstall_uppfoljningsstopp(self, tenant_id: str, thread_id: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set uppfoljning_stopp_sekvens = null, uppfoljning_stopp_antal = 0, "
+                "uppfoljning_stoppad_at = null where tenant_id = $1 and id = $2 and uppfoljning_stopp_antal > 0",
+                tenant_id,
+                thread_id,
+            )
+
     async def satt_svarsklass(self, tenant_id: str, thread_id: str, klass: str) -> None:
         async with self._scoped(tenant_id) as conn:
             await conn.execute(

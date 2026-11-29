@@ -9,6 +9,54 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — En stoppad uppföljning prövas om efter ett dygn, högst tre gånger per steg (Claude (agent), på Antons uppdrag)
+
+**Beslut.** Uppföljningssvepet minns när en uppföljning inte blev köad. Nästa
+försök i samma steg görs tidigast efter 24 timmar, och efter tre stopp på samma
+steg skriver svepet den inte alls. Då är den en människas sak, via Skapa om
+utkast. En köad uppföljning nollställer räkningen.
+
+**Resonemanget.** Anton: "Kontrollera varför det dragits 1500, nästan hälften av
+krediten på mindre än en vecka med bara några hundra körningar och tester […]
+Gå till botten med detta, jag vill ha ett svar och en lösning."
+
+Kreditkontots rapport per SKU (1–29 november, brutto 1 469 kr):
+
+| Dag | Kronor | Vad |
+|---|---|---|
+| 20 nov | 338 | Modellprovet: 3.7, 4 Hydrogen, 3.8, 3.5 Flash och Lite på hela sviten |
+| 22 nov | 42 | Lite |
+| 23–24 nov | 281 | Lite, plus 3.8-bildbedömningar för ~17 kr (körningarna) |
+| 25–29 nov | 805 | Bara Lite, ingen bildbedömning: 31 → 41 → 52 → 52 M inputtokens per dygn |
+
+Leadskörningar syns som 3.8-bildanrop, och de kostade omkring 17 kr. Resten är ett
+bakgrundsjobb som går dygnet runt och växer. Googles mätning av inputtokens per
+minut (söndag kväll, ingen i appen) visade toppar på ~200 000 tokens ungefär var
+tionde minut. Det är bevakningen i `run_godkand_sandare`, som kör
+`sweep_follow_ups` var 600:e sekund i main. En uppföljning som faktagrinden,
+gissningsgrinden eller ett fel stoppar lämnar ingen köpost, så
+`has_pending_item` blir aldrig sant. Tråden stod kvar som förfallen och skrevs om
+från början i varje svep, med upp till sju modellanrop (utkast, omskrivning,
+humanizer, två varv till). Varje nytt stopp lade en tråd till i loopen, därför
+växte kostnaden dag för dag.
+
+Lite är inte billigare per token än 2.5-flash var: 0,33/2,75 USD per M i `eu` mot
+0,30/2,50 i europe-west1. Lite valdes 2026-11-20 som billigast bland de nya
+kandidaterna (mot 3.8 Flash). Läckan är oberoende av modellen.
+
+**Inte uppmätt.** Läsfrågan mot `agent_runs` i main nekades av
+behörighetsspärren, så fördelningen mellan svepet och supportens trafik är
+härledd ur rapporten, tidsmönstret och koden, inte räknad per rad.
+
+**I koden.** Migration 160 (`outreach_threads.uppfoljning_stopp_sekvens`,
+`uppfoljning_stopp_antal`, `uppfoljning_stoppad_at`),
+`app/leads/follow_up_generator.py` (`STOPP_PAUS`, `MAX_STOPP`,
+`_vilar_efter_stopp`, `_bokfor_utfall`), `storage.markera_uppfoljningsstopp`
+och `nollstall_uppfoljningsstopp`. Test: `tests/leads/test_follow_up_generator.py`.
+Gäller i drift först när main har koden: svepet körs bara i main.
+
+---
+
 ## 2026-11-25 — Resterna efter demorättningarna: fyra val som är agentens och väntar på Antons dom (agenten)
 
 **Beslut.** Inget av detta är Antons ord. Det är val agenten gjorde när demorättningarnas
