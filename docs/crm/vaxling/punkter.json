@@ -205,6 +205,11 @@
        "datum": "2026-11-29",
        "vem": "agent",
        "text": "Förberett lokalt på Sebbes dator mot bf300952, ingen PR öppnad: licensgrinden, compliance-testerna, invarianterna (852), INV-SKILL-006 och typkontrollen gröna. pytest i snajp-support 5 008 gröna och 7 röda i tests/crm som bara faller på Windows (minneslagrets klocka ger samma tid för rader som skapas tätt; gröna med unika tider). Inte kört: gitleaks, databasstegen (kedjan från noll, test_crm_lagring med asyncpg) och de två Docker-byggena. Se HANDOFF-2026-11-29.md, K3 förberett lokalt."
+      },
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen."
       }
      ]
     },
@@ -1317,7 +1322,14 @@
      "beror_pa": [
       "TEST-02"
      ],
-     "prioritet": "leads"
+     "prioritet": "leads",
+     "logg": [
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen."
+      }
+     ]
     },
     {
      "id": "DB-07",
@@ -1331,7 +1343,14 @@
      "beror_pa": [
       "TEST-02"
      ],
-     "prioritet": "leads"
+     "prioritet": "leads",
+     "logg": [
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen."
+      }
+     ]
     },
     {
      "id": "DB-08",
@@ -1631,7 +1650,14 @@
      "vem": "agent",
      "risk_om_det_missas": "Typ- och rättighetsfel i asyncpg-vägen syns först när development-databasen (en spegel av produktionen) och leadsflödet redan kör koden.",
      "beror_pa": [],
-     "prioritet": "leads"
+     "prioritet": "leads",
+     "logg": [
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen."
+      }
+     ]
     },
     {
      "id": "TEST-03",

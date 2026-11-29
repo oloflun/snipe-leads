@@ -29,6 +29,12 @@ pytestmark = [
 
 ORGNR_A, ORGNR_B = "556036-0793", "556016-0680"
 
+# En arbetsyta för kunden, inlagd som ägaren. `name` är obligatorisk i den riktiga kedjan
+# (000_base_schema.sql): utan den föll de två testerna som lägger in en arbetsyta med en
+# NotNullViolation i CI, första gången databassteget kördes för grenen (2026-11-29). Den
+# förenklade tabellen i docs/crm/verktyg/db_forbered.py bär samma kolumn.
+_NY_ARBETSYTA = "insert into workspaces (id, name, ss_tenant_id) values ($1::text::uuid, 'CRM-yta', $2::text::uuid)"
+
 
 @pytest.fixture
 def anyio_backend():
@@ -635,7 +641,7 @@ async def test_supportarendets_arbetsyta_och_kaskaden_for_en_affar_i_databasen(m
     ws = str(uuid.uuid4())
     # Arbetsytan läggs in som ägaren: workspaces har eget radskydd i kedjan.
     await lager.conn.execute("reset role")
-    await lager.conn.execute("insert into workspaces (id, ss_tenant_id) values ($1::text::uuid, $2::text::uuid)", ws, a)
+    await lager.conn.execute(_NY_ARBETSYTA, ws, a)
     await lager.conn.execute("set local role snajp_app")
     assert await supportrapport._arbetsyta(lager, a) == ws
     assert await supportrapport._arbetsyta(lager, b) is None
@@ -677,7 +683,7 @@ async def test_synkens_supportarende_skapas_och_ateranvands_i_databasen(miljo, m
     lager.get_tenant, lager.list_tenants = _kund, _inga_kunder
     ws = str(uuid.uuid4())
     await lager.conn.execute("reset role")
-    await lager.conn.execute("insert into workspaces (id, ss_tenant_id) values ($1::text::uuid, $2::text::uuid)", ws, a)
+    await lager.conn.execute(_NY_ARBETSYTA, ws, a)
     await lager.conn.execute("set local role snajp_app")
 
     anslutning = await lagring.skapa_anslutning(lager, a, namn="egen", system="generisk")

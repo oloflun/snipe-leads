@@ -24,7 +24,7 @@ create table if not exists public.ss_tenants (
   created_at timestamptz not null default now());
 create table if not exists public.prospects (id uuid primary key default gen_random_uuid());
 create table if not exists public.workspaces (
-  id uuid primary key default gen_random_uuid(), ss_tenant_id uuid, addons text[] not null default '{}',
+  id uuid primary key default gen_random_uuid(), name text not null, ss_tenant_id uuid, addons text[] not null default '{}',
   trial_slut date, created_at timestamptz not null default now());
 create table if not exists public.ss_api_keys (
   id uuid primary key default gen_random_uuid(), tenant_id uuid not null references public.ss_tenants(id),

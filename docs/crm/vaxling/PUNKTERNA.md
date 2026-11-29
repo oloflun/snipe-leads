@@ -335,6 +335,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Typfel utanför CRM-mapparna eller asyncpg-fel i CRM-lagret upptäcks först i Railway-bygget eller i drift.
 - **Beror på:** REL-12
 - **2026-11-29, agent:** Förberett lokalt på Sebbes dator mot bf300952, ingen PR öppnad: licensgrinden, compliance-testerna, invarianterna (852), INV-SKILL-006 och typkontrollen gröna. pytest i snajp-support 5 008 gröna och 7 röda i tests/crm som bara faller på Windows (minneslagrets klocka ger samma tid för rader som skapas tätt; gröna med unika tider). Inte kört: gitleaks, databasstegen (kedjan från noll, test_crm_lagring med asyncpg) och de två Docker-byggena. Se HANDOFF-2026-11-29.md, K3 förberett lokalt.
+- **2026-11-29, agent:** Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen.
 
 ### REL-15
 
@@ -1240,6 +1241,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Åtgärd:** Låt CI-steget med databastesterna gå (se TEST-02). Faller en insert i crm_handelser på `permission denied for sequence`: lägg en ny migration med `grant usage, select on sequence public.crm_handelser_id_seq to snajp_app` i samma do-block-form.
 - **Risk om det missas:** Varje skrivning i CRM:et loggar en händelse. Om den insertn fäller, faller alla CRM-skrivningar i drift.
 - **Beror på:** TEST-02
+- **2026-11-29, agent:** Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen.
 
 ### DB-07
 
@@ -1250,6 +1252,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Åtgärd:** Kör CI-jobbet Verify för grenen (se TEST-02). Ett alternativ är att köra `python scripts/lokal_stack.py --apply` med Docker, och sedan `DATABASE_URL=... pytest tests/db/test_crm_lagring.py` i snajp-support, men det kräver disk och minne som maskinen inte har i dag.
 - **Risk om det missas:** Ett typfel i drift fäller CRM-rutterna med 500. Det fäller också leadsflödets sändspärr, som läser spärrlistan i varje utskick (se JOB-05).
 - **Beror på:** TEST-02
+- **2026-11-29, agent:** Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen.
 
 ### DB-08
 
@@ -1472,6 +1475,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Bevis för läget:** verify.yml:18-24 startar bara vid pull_request och vid push till development eller main. `gh pr list --head crm --state all` ger [], och `gh run list --branch crm` ger ingenting. tests/db/test_crm_lagring.py har 31 tester, hoppas över utan DATABASE_URL (rad 23-27) och finns i databassteget (verify.yml:238-251, där ett överhoppat test räknas som fel). STATUS-MIGRERING.md:59 anger skälet "inget är pushat". Det skälet gäller inte längre: grenen är pushad, men en push till crm startar inte Verify.
 - **Åtgärd:** Öppna en utkast-PR crm → development med `gh pr create --draft --base development --head crm`. Den mergas inte, och den startar Verify (kedjan från noll, CRM-lagret i databassteget, invarianterna, licenserna, pytest och typkontrollen). Fråga Anton först, eftersom PLAN-MIGRERING §3 säger att inget går till development utan hans ord. Rätta det som fäller, och skriv in utfallet i STATUS-MIGRERING.md:59.
 - **Risk om det missas:** Typ- och rättighetsfel i asyncpg-vägen syns först när development-databasen (en spegel av produktionen) och leadsflödet redan kör koden.
+- **2026-11-29, agent:** Verify har körts för CRM-koden i PR 115 (crm-sebbe -> crm, körning 46307837620 på 155d3c2e): allt grönt utom två tester i tests/db/test_crm_lagring.py, som föll i sin egen uppsättning (arbetsytan lades in utan name, obligatorisk i den riktiga kedjan). Migrationskedjan 000 till 169 restes från noll, de övriga 29 testerna i CRM-lagret gick med asyncpg som snajp_app, och de sju Windows-röda testerna är gröna på Linux. Testerna är rättade; nästa körning visar om de går hela vägen.
 
 ### TEST-03
 
