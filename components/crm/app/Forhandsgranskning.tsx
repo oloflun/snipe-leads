@@ -168,10 +168,15 @@ export function Forhandsgranskning({
     if (!bakning || arbetar) return;
     setArbetar("sparar");
     setDialogfel(null);
+    const sparas = bakning.dokument;
     try {
-      await anropRef.current.spara(feedback, bakning.dokument);
+      await anropRef.current.spara(feedback, sparas);
       setBakning(null);
-      setFeedback("");
+      if (dokumentlage) {
+        // Fältet ÄR dokumentet: det står kvar med det som sparades, också om hämtningen efteråt faller.
+        setFeedback(sparas);
+        setLage((l) => (l ? { ...l, dokument: sparas } : l));
+      } else setFeedback("");
       setKvitto(sparatText);
       await hamta(dokumentlage);
     } catch (orsak) {
@@ -188,6 +193,10 @@ export function Forhandsgranskning({
     try {
       await anropRef.current.aterstall(v.id);
       setVisadVersion(null);
+      if (dokumentlage) {
+        setFeedback(v.content);
+        setLage((l) => (l ? { ...l, dokument: v.content } : l));
+      }
       setKvitto(aterstalldText);
       await hamta(dokumentlage);
     } catch (orsak) {
@@ -259,6 +268,16 @@ export function Forhandsgranskning({
               />
             )}
             {fel ? <Banner status="error" container="card" title={text({ sv: "Det gick inte att förhandsgranska", en: "Could not preview" })} description={text(fel)} /> : null}
+            {/* En hämtning efter sparning eller återställning som föll: det som står är det som sparades, men versionerna kan vara gamla. */}
+            {laddfel && lage ? (
+              <Banner
+                status="error"
+                container="card"
+                title={text({ sv: "Det gick inte att hämta det senaste", en: "Could not load the latest" })}
+                description={text(feltext(laddfel))}
+                endContent={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta(false)} />}
+              />
+            ) : null}
             <div className="flex flex-wrap items-center justify-end gap-3">
               <span role="status" className="mr-auto min-w-0 text-[0.8125rem] text-ink-muted">
                 {kvitto && !bakning ? text(kvitto) : ""}
@@ -419,6 +438,18 @@ export function Forhandsgranskning({
                     <Etikett>{text({ sv: "Dokumentet", en: "The document" })}</Etikett>
                     <Textblock>{visadVersion.content || <span className="text-ink-muted">{text({ sv: "Tomt", en: "Empty" })}</span>}</Textblock>
                   </div>
+                  {/* I dokumentläget ersätter återställningen fältet: osparad text där försvinner. */}
+                  {dokumentlage && andrat && historik[0]?.id !== visadVersion.id ? (
+                    <Banner
+                      status="warning"
+                      container="card"
+                      title={text({ sv: "Fältet har osparad text", en: "The field has unsaved text" })}
+                      description={text({
+                        sv: "Återställer ni den här versionen ersätts texten i fältet, och det ni skrivit sedan det sparades försvinner.",
+                        en: "If you restore this version the text in the field is replaced, and what you wrote since it was saved is lost."
+                      })}
+                    />
+                  ) : null}
                   {dialogfel ? <Banner status="error" container="card" title={text({ sv: "Det gick inte att återställa", en: "Could not restore" })} description={text(dialogfel)} /> : null}
                 </div>
               ) : null}

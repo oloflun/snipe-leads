@@ -268,6 +268,10 @@ export const FORHANDS_AFFARSKALLA: Affarskalla = {
     const produkt = falt.product.trim();
     if (!produkt) return { success: false, error: "Skriv en rad om vad ni säljer. Det är det agenterna ska sälja." };
     affarskontext = { product: produkt, target_audience: falt.target_audience.trim(), offer: falt.offer.trim() || produkt, cta: falt.cta.trim() };
+    // `?agenter=nere`: raden sparas men agenterna nås inte (IN-023), som när backenden kallstartar.
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("agenter") === "nere") {
+      return { success: true, varning: "Sparat i arbetsytan. Agenterna kunde inte nås just nu och läser texten vid nästa försök." };
+    }
     return { success: true };
   }
 };

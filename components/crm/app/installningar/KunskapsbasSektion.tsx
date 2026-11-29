@@ -13,7 +13,7 @@ import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Kolumnrubrik, Tabellskelett, Vyval, useMedel, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Tabellskelett, Vyval, grannfokus, useMedel, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
@@ -24,7 +24,7 @@ import { Uppladdning, type Uppladdningsutfall } from "@/components/crm/app/insta
 import { Webbplatsforslag, useSkanning } from "@/components/crm/app/installningar/kunskapsbas/Webbplatsforslag";
 import { KATEGORI, vard } from "@/components/settings/WebbplatsForslag";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { dagtext } from "@/lib/crm/api";
+import { CrmFel, dagtext } from "@/lib/crm/api";
 import { kb, kbFeltext, type Artikel, type Sparsvar } from "@/lib/crm/foretaget";
 import { useLocale, type Localized } from "@/lib/i18n";
 // .crm-uppgiftstitel och .crm-tabellram, också när sidan öppnas direkt.
@@ -157,17 +157,35 @@ function Innehall() {
     void hamta();
   }
 
+  /** Raden lämnar listan: panelen stängs och fokus går till grannraden, sökfältet eller tomlägets första knapp. */
+  function lamna(a: Artikel) {
+    const kvar = (artiklar?.length ?? 0) - 1;
+    const fokusVidare = grannfokus(document.querySelector(`[data-kb-artikel="${CSS.escape(a.id)}"]`), "button", kvar > 0 ? ".crm-sokfalt input, input.crm-sokfalt" : "#kb-tomt button");
+    setArtiklar((x) => (x ? x.filter((r) => r.id !== a.id) : x));
+    setTasBort(null);
+    if (artikelId === a.id) satt({ artikel: null });
+    fokusVidare();
+  }
+
   async function taBort() {
     const a = tasBort;
     if (!a || !skriv.far) return;
     setTarBort(true);
     try {
       await kb.taBort(a.id);
-      setArtiklar((x) => (x ? x.filter((r) => r.id !== a.id) : x));
-      setTasBort(null);
-      if (artikelId === a.id) satt({ artikel: null });
+      lamna(a);
       setBesked({ text: { sv: `${a.title} är borttagen ur kunskapsbasen.`, en: `${a.title} has been removed from the knowledge base.` }, fel: false });
     } catch (orsak) {
+      if (orsak instanceof CrmFel && orsak.status === 404) {
+        // Redan borttagen (i portalen eller en annan flik): raden lämnar listan, och listan hämtas om.
+        lamna(a);
+        setBesked({
+          text: { sv: `${a.title} fanns inte längre i kunskapsbasen och är borttagen ur listan.`, en: `${a.title} was no longer in the knowledge base and has been removed from the list.` },
+          fel: false
+        });
+        void hamta();
+        return;
+      }
       setTasBort(null);
       setBesked({ text: { sv: `${a.title} togs inte bort: ${kbFeltext(orsak).sv}`, en: `${a.title} was not removed: ${kbFeltext(orsak).en}` }, fel: true });
     } finally {
@@ -178,7 +196,7 @@ function Innehall() {
   const titelcell = (a: Artikel) => (
     <span className="flex min-w-0 flex-col gap-0.5 py-1">
       <span className="flex min-w-0 items-center gap-2">
-        <button type="button" className="crm-uppgiftstitel min-w-0 truncate text-left text-[0.875rem] font-semibold text-ink" title={text({ sv: "Visa artikeln", en: "Show the article" })} onClick={() => satt({ artikel: a.id })}>
+        <button type="button" data-kb-artikel={a.id} className="crm-uppgiftstitel min-w-0 truncate text-left text-[0.875rem] font-semibold text-ink" title={text({ sv: "Visa artikeln", en: "Show the article" })} onClick={() => satt({ artikel: a.id })}>
           {a.title}
         </button>
         {a.is_placeholder ? (
@@ -377,14 +395,20 @@ function Innehall() {
       <Tabellskelett rader={6} kolumner={smal ? 2 : 4} markering={false} label={text({ sv: "Hämtar kunskapsbasen", en: "Loading the knowledge base" })} />
     </div>
   ) : rader.length === 0 ? (
-    <div className="py-10">{tomt}</div>
+    <div id="kb-tomt" className="py-10">
+      {tomt}
+    </div>
   ) : smal ? (
     <div className="crm-tabellram mt-2">
       <List hasDividers density="balanced" edge="padded">
         {rader.map((a) => (
           <ListItem
             key={a.id}
-            label={<span className="font-semibold text-ink">{a.title}</span>}
+            label={
+              <span data-kb-artikel={a.id} className="font-semibold text-ink">
+                {a.title}
+              </span>
+            }
             description={[a.category && KATEGORI[a.category] ? text(KATEGORI[a.category]) : null, a.is_placeholder ? text({ sv: "Exempel", en: "Example" }) : null, harGattUt(a) ? text({ sv: "Har slutat gälla", en: "No longer valid" }) : null].filter(Boolean).join(" · ") || undefined}
             onClick={() => satt({ artikel: a.id })}
           />

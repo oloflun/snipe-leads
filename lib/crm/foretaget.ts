@@ -203,11 +203,18 @@ export function rostAnrop(): Forhandsgranskningsanrop {
     async forhandsgranska(text: string): Promise<Bakning> {
       return { dokument: text.trim(), andringar: jamfor(aktuellt, text) };
     },
-    spara: (_text, dokument) => installningsAnrop("/leads/soul", { method: "PUT", body: JSON.stringify({ content: dokument }) }),
+    // Det som sparades gäller från och med nu, också om hämtningen efteråt faller: nästa jämförelse utgår från det.
+    async spara(_text, dokument) {
+      const svar = await installningsAnrop("/leads/soul", { method: "PUT", body: JSON.stringify({ content: dokument }) });
+      aktuellt = dokument;
+      return svar;
+    },
     async aterstall(id: string) {
       const gammal = versioner.find((v) => v.id === id);
       if (!gammal) throw new CrmFel({ sv: "Versionen finns inte längre. Ladda om sidan.", en: "The version no longer exists. Reload the page." }, 404, null);
-      return installningsAnrop("/leads/soul", { method: "PUT", body: JSON.stringify({ content: gammal.content }) });
+      const svar = await installningsAnrop("/leads/soul", { method: "PUT", body: JSON.stringify({ content: gammal.content }) });
+      aktuellt = gammal.content;
+      return svar;
     }
   };
 }

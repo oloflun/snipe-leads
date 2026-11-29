@@ -62,6 +62,8 @@ function Formular({ kalla }: Readonly<{ kalla: Affarskalla }>) {
   const [faltfel, setFaltfel] = useState<Partial<Record<Falt, Localized>>>({});
   const [sparar, setSparar] = useState(false);
   const [utfall, setUtfall] = useState<{ text: Localized; fel: boolean } | null>(null);
+  /** Sparat i arbetsytan men inte hos agenterna (IN-023): Spara skickar då texten igen, också utan ändring. */
+  const [ejSkickat, setEjSkickat] = useState(false);
 
   const hamta = useCallback(async () => {
     setLaddfel(null);
@@ -103,6 +105,9 @@ function Formular({ kalla }: Readonly<{ kalla: Affarskalla }>) {
       }
       // Servern sparar ett tomt erbjudande som produkten; fältet visar det som skrevs tills nästa hämtning.
       setSparat(falt);
+      // Raden är sparad: ett hämtfel från början gäller inte längre.
+      setLaddfel(null);
+      setEjSkickat(Boolean(svar.varning));
       setUtfall({ text: svar.varning ? affarsbesked(svar.varning) : SPARAT, fel: false });
     } catch (orsak) {
       setUtfall({ text: orsak instanceof Error && orsak.message ? affarsbesked(orsak.message) : { sv: "Kunde inte spara.", en: "Could not save." }, fel: true });
@@ -172,13 +177,15 @@ function Formular({ kalla }: Readonly<{ kalla: Affarskalla }>) {
               variant="primary"
               label={text({ sv: "Spara affärskontexten", en: "Save business context" })}
               isLoading={sparar}
-              isDisabled={!skriv.far || !andrat}
+              isDisabled={!skriv.far || (!andrat && !ejSkickat)}
               tooltip={
                 !skriv.far
                   ? (skriv.skal ?? undefined)
-                  : !andrat
-                    ? text({ sv: "Inget är ändrat sedan det sparades.", en: "Nothing has changed since it was saved." })
-                    : undefined
+                  : !andrat && ejSkickat
+                    ? text({ sv: "Skickar texten till agenterna igen.", en: "Sends the text to the agents again." })
+                    : !andrat
+                      ? text({ sv: "Inget är ändrat sedan det sparades.", en: "Nothing has changed since it was saved." })
+                      : undefined
               }
             />
           </Utfallsrad>

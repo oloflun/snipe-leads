@@ -74,10 +74,13 @@ export function Uppladdning({
   const [kategori, setKategori] = useState("ovrigt");
   const [skickar, setSkickar] = useState<{ klara: number; totalt: number } | null>(null);
   const [utfall, setUtfall] = useState<Uppladdningsutfall | null>(null);
+  /** Det som sägs upp när uppladdningen är klar, i guidens statusregion (finns i alla steg och byter bara text). */
+  const [annons, setAnnons] = useState<Localized | null>(null);
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
 
   useEffect(() => {
     if (!oppen) return;
+    setAnnons(null);
     if (visa) {
       setUtfall(visa);
       setSteg(2);
@@ -141,9 +144,18 @@ export function Uppladdning({
       setSkickar({ klara: Math.min(i + SATS, filer.length), totalt: filer.length });
     }
     const ut: Uppladdningsutfall = { nar: new Date().toISOString(), sparade, utanVektor, hoppade, ejSparade };
+    const inte = hoppade.length + ejSparade.length;
+    const sparadeText: Localized =
+      sparade === 1 ? { sv: "1 artikel sparad.", en: "1 article saved." } : { sv: `${tal(sparade)} artiklar sparade.`, en: `${tal(sparade)} articles saved.` };
+    const inteText: Localized | null = !inte
+      ? null
+      : inte === 1
+        ? { sv: "1 fil blev inte en artikel.", en: "1 file did not become an article." }
+        : { sv: `${tal(inte)} filer blev inte artiklar.`, en: `${tal(inte)} files did not become articles.` };
     setUtfall(ut);
     setSkickar(null);
     setSteg(2);
+    setAnnons(inteText ? { sv: `${sparadeText.sv} ${inteText.sv}`, en: `${sparadeText.en} ${inteText.en}` } : sparadeText);
     klar(ut);
   }
 
@@ -180,6 +192,9 @@ export function Uppladdning({
       stang={stang}
       fot={fot}
     >
+      <p role="status" className="sr-only">
+        {annons ? text(annons) : ""}
+      </p>
       {steg === 0 ? (
         <div className="flex flex-col gap-4">
           <Stegrubrik rubrik={text({ sv: "Välj filerna", en: "Choose the files" })} rad={text({ sv: "Filnamnet utan ändelse blir rubriken, innehållet blir texten.", en: "The file name without extension becomes the title, the content becomes the text." })} />
@@ -281,7 +296,7 @@ export function Kvitto({ utfall }: Readonly<{ utfall: Uppladdningsutfall }>) {
         }
         rad={text({ sv: "Agenterna svarar ur dem från nästa fråga.", en: "The agents answer from them from the next question." })}
       />
-      <div className="crm-kallkort flex flex-wrap gap-x-8 gap-y-3 rounded-[16px] px-4 py-3" role="status">
+      <div className="crm-kallkort flex flex-wrap gap-x-8 gap-y-3 rounded-[16px] px-4 py-3">
         <span className="flex flex-col">
           <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Sparade", en: "Saved" })}</span>
           <span className="crm-tal text-[1.5rem] text-ink">{tal(utfall.sparade)}</span>

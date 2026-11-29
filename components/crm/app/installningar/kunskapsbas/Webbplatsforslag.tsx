@@ -61,6 +61,10 @@ export function useSkanning() {
   return { lage, fel, ladda };
 }
 
+/** Backendens gränser för adressen (schemas.KbSkannaRequest). */
+const ADRESS_MIN = 4;
+const ADRESS_MAX = 300;
+
 /** "{sajt}" och "{n}" i en mening. */
 const fyll = (mall: string, varden: Record<string, string | number>) => mall.replace(/\{(\w+)\}/g, (_, k: string) => String(varden[k] ?? ""));
 
@@ -72,6 +76,14 @@ const T = {
   klarInget: {
     sv: "Skanningen av {sajt} är klar. Den läste {sidor} sidor men hittade inget som inte redan finns i kunskapsbasen.",
     en: "The scan of {sajt} is done. It read {sidor} pages but found nothing that is not already in the knowledge base."
+  },
+  klarIngetEnSida: {
+    sv: "Skanningen av {sajt} är klar. Den läste 1 sida men hittade inget som inte redan finns i kunskapsbasen.",
+    en: "The scan of {sajt} is done. It read 1 page but found nothing that is not already in the knowledge base."
+  },
+  klarIngetUtanAntal: {
+    sv: "Skanningen av {sajt} är klar. Den hittade inget som inte redan finns i kunskapsbasen.",
+    en: "The scan of {sajt} is done. It found nothing that is not already in the knowledge base."
   },
   klarAllt: { sv: "Alla förslag från {sajt} är hanterade.", en: "All suggestions from {sajt} have been handled." },
   klarVantar: { sv: "Skanningen av {sajt} är klar. Förslagen står nedanför.", en: "The scan of {sajt} is done. The suggestions are below." },
@@ -132,15 +144,28 @@ export function Webbplatsforslag({
       setAdressfel({ sv: "Skriv er webbplats, till exempel exempel.se.", en: "Enter your website, for example example.se." });
       return;
     }
+    // Backendens gräns (KbSkannaRequest, 4 till 300 tecken). Ett avslag där sparas aldrig som en skanning, så det sägs här (IN-035).
+    if (ren.length < ADRESS_MIN || ren.length > ADRESS_MAX) {
+      setAdressfel(
+        ren.length < ADRESS_MIN
+          ? { sv: "Adressen är för kort. Skriv hela adressen, till exempel exempel.se.", en: "The address is too short. Enter the whole address, for example example.se." }
+          : { sv: "Adressen är längre än 300 tecken. Skriv bara webbplatsens adress.", en: "The address is longer than 300 characters. Enter only the website address." }
+      );
+      return;
+    }
     setAdressfel(null);
     setSkanutfall(null);
+    setBeslututfall(null);
     setStartar(true);
     try {
       await kb.skanna(ren);
       setAdress("");
     } catch (orsak) {
-      // Ett avslag (422) sparas av backenden som en skanning med skälet, och syns i kortet efter hämtningen.
-      if (!(orsak instanceof CrmFel && orsak.status === 422)) setSkanutfall({ text: kbFeltext(orsak), fel: true });
+      // Ett avslag i handlern (422) sparas av backenden som en skanning med skälet, och syns i kortet efter hämtningen.
+      // Ett avslag i schemat (fälten) sparas inte: det sägs vid fältet.
+      if (orsak instanceof CrmFel && orsak.status === 422 && orsak.falt.length > 0) {
+        setAdressfel({ sv: "Adressen går inte att läsa. Skriv bara webbplatsens adress, till exempel exempel.se.", en: "The address cannot be read. Enter only the website address, for example example.se." });
+      } else if (!(orsak instanceof CrmFel && orsak.status === 422)) setSkanutfall({ text: kbFeltext(orsak), fel: true });
     } finally {
       await laddaOm();
       setStartar(false);
@@ -151,7 +176,9 @@ export function Webbplatsforslag({
     if (!skriv.far || upptagen) return;
     setUpptagen(nyckel);
     setBeslututfall(null);
-    const fokusVidare = rad ? grannfokus(rad, "button", "#kb-forslag-lista") : null;
+    // Tar beslutet de sista förslagen försvinner kortet med listan: fokus går då till webbplatskortets fält eller knapp.
+    const tomNu = ids.length >= forslag.length;
+    const fokusVidare = grannfokus(tomNu ? null : rad, "button", tomNu ? "#kb-webbplats-form input, #kb-webbplats-knapp button" : "#kb-forslag-lista");
     try {
       const svar = await kb.besluta(ids, beslut);
       const tillagda = svar.tillagda?.length ?? 0;
@@ -194,6 +221,7 @@ export function Webbplatsforslag({
   // Webbplatsens kort: läget och vad man kan göra. Formuläret står när ingen skanning körts, och efter ett fel.
   const formular = (
     <form
+      id="kb-webbplats-form"
       noValidate
       className="flex flex-wrap items-end gap-3"
       onSubmit={(e) => {
@@ -265,7 +293,7 @@ export function Webbplatsforslag({
             {forslag.length > 0
               ? fyll(text(T.klarVantar), { sajt })
               : skanning.forslag === 0
-                ? fyll(text(T.klarInget), { sajt, sidor: sidor ?? 0 })
+                ? fyll(text(sidor == null ? T.klarIngetUtanAntal : sidor === 1 ? T.klarIngetEnSida : T.klarInget), { sajt, sidor: sidor ?? "" })
                 : fyll(text(T.klarAllt), { sajt })}
           </p>
         )}
@@ -277,23 +305,26 @@ export function Webbplatsforslag({
           </p>
         ) : null}
         {!skanning || skanning.status === "fel" ? formular : null}
-        <Utfallsrad utfall={skanutfall}>
+        {/* Utan förslagskortet står beslutens besked här, i en region som finns kvar när listan töms. */}
+        <Utfallsrad utfall={forslag.length === 0 ? (beslututfall ?? skanutfall) : skanutfall}>
           {skanning && skanning.status !== "pagar" ? (
-            <Button
-              variant={skanning.status === "fel" ? "primary" : "secondary"}
-              label={skanning.status === "fel" ? text({ sv: "Försök igen", en: "Try again" }) : text({ sv: "Läs in igen", en: "Read again" })}
-              icon={<Icon icon={RotateCcw} size="sm" />}
-              isLoading={startar}
-              isDisabled={!skriv.far}
-              tooltip={
-                skriv.skal ??
-                text({
-                  sv: "Läser webbplatsen på nytt. Förslag som redan finns eller har avvisats föreslås inte igen.",
-                  en: "Reads the website again. Suggestions that already exist or were dismissed are not suggested again."
-                })
-              }
-              onClick={() => void skanna(skanning.webbplats)}
-            />
+            <span id="kb-webbplats-knapp" className="contents">
+              <Button
+                variant={skanning.status === "fel" ? "primary" : "secondary"}
+                label={skanning.status === "fel" ? text({ sv: "Försök igen", en: "Try again" }) : text({ sv: "Läs in igen", en: "Read again" })}
+                icon={<Icon icon={RotateCcw} size="sm" />}
+                isLoading={startar}
+                isDisabled={!skriv.far}
+                tooltip={
+                  skriv.skal ??
+                  text({
+                    sv: "Läser webbplatsen på nytt. Förslag som redan finns eller har avvisats föreslås inte igen.",
+                    en: "Reads the website again. Suggestions that already exist or were dismissed are not suggested again."
+                  })
+                }
+                onClick={() => void skanna(skanning.webbplats)}
+              />
+            </span>
           ) : null}
         </Utfallsrad>
       </div>
