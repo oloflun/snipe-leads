@@ -1,7 +1,7 @@
 # Status: hela Snajp i det nya gränssnittet
 
 Uppdateras efter varje arbetspass. Planen: [`PLAN-MIGRERING.md`](PLAN-MIGRERING.md).
-Senast uppdaterad: 2026-11-28.
+Senast uppdaterad: 2026-11-29.
 
 Lägen: **klart** (byggt och verifierat), **pågår**, **väntar** (på kvot eller på Anton),
 **inte påbörjat**.
@@ -139,14 +139,14 @@ funktionslistan som hör till vyn står i noten.
 | 4.2 | `/crm/iris/leads` med panelen `?lead=` | byggt och granskat, inte kört inloggat | `07f34196`, `6a017538`, `3b93e04c`. LR-001–LR-075, LR-090–LR-114 utom de som hör till 4.3, 4.9, 4.11 och 4.12. Webbgrinden sitter i `lib/crm/iris/webb.ts`: ytan visar bedömningen bara när svaret bär fälten. `signal_detalj` behövde ingen rättning (se beslutsloggen) |
 | 4.3 | Utkastredigeraren och `/crm/iris/utkast` (Att granska, Skickas snart, Skickat) | byggt och granskat, inte kört inloggat | `fb8003e9`, `bf669477`, `c8985e14`. LU-030–LU-070, LU-080–LU-088, LU-150–LU-159, LU-172–LU-183, AP15. Redigeraren (`iris/Utkastredigerare.tsx`) används av utkastvyn, leadets panel och körningens sida. LU-032 och LU-174 hör till Iris-översikten, LU-081 till konversationerna, LU-158 till listorna, LU-179 till inställningarna |
 | 4.4 | `/crm/iris/korningar` och `/crm/iris/korningar/[id]`, dialogen Kör Iris | byggt och granskat, inte kört inloggat | `4455670d`, `a92d9d3b`, `c8985e14`. LK-001–LK-057, LK-135–LK-138, OV-031, OV-032, OV-037. Demons exempelkörning (LK-015, LK-130–LK-133) väntar på steg 5.22, adminens testkörningar (LK-016, LK-134) hör till admin-loggen, diagrammen (OV-033–OV-036) till Iris-översikten |
-| 4.5 | `/crm/installningar/iris` | inte påbörjat (två starter 2026-11-27 stoppades innan något skrevs) | LK-060–LK-073, IN-100–IN-112, IN-144 |
-| 4.6 | Tråd- och inkorgsvyn och `/crm/iris/konversationer` | inte påbörjat (som 4.5) | LU-001–LU-024, LU-081, LU-089, LU-110–LU-122, OV-105 |
-| 4.7 | `/crm/iris/uppfoljningar` | inte påbörjat | LU-100–LU-107 |
-| 4.8 | `/crm/iris/samtal` | inte påbörjat | LU-130–LU-138, LU-170, LU-171 |
-| 4.9 | `/crm/iris/listor` med import och säljlista | inte påbörjat | LR-120–LR-135, LK-100–LK-118, LK-142–LK-151 |
-| 4.10 | `/crm/iris/kampanjer` | inte påbörjat | LU-160–LU-162 |
+| 4.5 | `/crm/installningar/iris` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `0f379836`, `f9bb8e2c`. LK-060–LK-073, IN-100–IN-108, IN-110–IN-112, IN-144 (avsändare, schema och spärrlista bara som text: ingen kundändpunkt), LU-159, LU-179, LK-137, LK-138. Nytt mönster `Forhandsgranskning.tsx`. IN-109 hör till Synk. Allt skrivande är stängt under kundbesök (LeadsConfigRequest tar inte is_test) |
+| 4.6 | Tråd- och inkorgsvyn och `/crm/iris/konversationer` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `aca59cfb`, `37afd665`. LU-001–LU-024, LU-081 (med Hanterat och sökning i brödtext). Nytt mönster `Tradvy.tsx`. LU-089 och OV-105 avstådda (samma svar finns i Inkommande och trådarna). LU-110–LU-122 är backend och syns i tråden, händelseloggen och notiserna. Skrivandet är stängt under kundbesök |
+| 4.7 | `/crm/iris/uppfoljningar` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `eee49a35`, `d473cf87`. LU-100–LU-105, LU-107. LU-106 (sveppet på begäran) inte byggt: dagens app har ingen knapp |
+| 4.8 | `/crm/iris/samtal` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `eee49a35`, `d473cf87`. LU-130–LU-138, LU-170, LU-171. Ingen Ångra på ett samtalsutfall (backenden kan inte ändra ett samtal). Räknaren "ring i dag" på posten |
+| 4.9 | `/crm/iris/listor` med import och säljlista | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `d62ee378`, `1bfba4c8`. LR-120–LR-135, LK-100–LK-106, LK-110 (gränssnittet), LK-113–LK-115, LK-117, LK-118, LK-143–LK-151. Nya mönster `Importguide.tsx` och `Cellfalt.tsx`. LR-133 och LK-147 byggda som vyn Befintliga kunder i Listor (ingen backendväg till /crm/bolag). LK-116 anropas inte av någon vy. Kopiera till kund döljs för kundlistor och webbpoollistor |
+| 4.10 | `/crm/iris/kampanjer` | byggt, granskat och rättat 2026-11-29, INTE committat och inte sett i bild (ledigt minne under 3 GB, ingen server fick startas) | LU-160–LU-162, Erbjudanden med A/B, LU-174 (demobesöken). Utskicket följs per kampanj och står kvar efter omladdning |
 | 4.11 | `/crm/iris` Leads-översikten | byggt 2026-11-28 på Antons ord, sett i bild, inte granskat av en oberoende granskare, inte kört inloggat | `66c586d0`. LR-020–LR-027, LU-024, LU-032. LU-174 och OV-033–OV-036 (diagrammen över körningarna) är inte byggda: översikten visar senaste körningarna som rader |
-| 4.12 | Bolagssöket i kommandopaletten | inte påbörjat | LR-080–LR-082 |
+| 4.12 | Bolagssöket i kommandopaletten | byggt, granskat och rättat 2026-11-29, INTE committat och inte sett i bild (som 4.10) | LR-080–LR-082. Gruppen Leads ur `GET /leads/sok`. I samma ocommittade omgång: OV-033 (beställt och levererat per vecka), OV-034–OV-036 som ringar i Leads-översikten, kontaktvägen inlagd i det befintliga statuskortet, och kortet Listor (LR-026) |
 
 ### Antons första genomgång (2026-11-28)
 
@@ -241,6 +241,12 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | En körning med egna bolag har inget motortillstånd i liggaren | körningens sida kan inte lista bolagen och hänvisar till Leads |
 | Sammanfattningen och trattens steg och skäl är bara på svenska | de visas som de står även på engelska |
 | `POST /leads/notiser/last` tar inte `is_test` | Markera alla som lästa är avstängd under kundbesök |
+| Inget utskick har testläge (`queue/*/approve`, `skicka-nu`, `schemalagg`, `konversationer/*/utkast/skicka`, `korningar/*/utkast/skicka*`, `listor/*/koa`, `kampanjer/*/skicka*`), och proxyn stoppar dem inte | CRM:et stänger alla skickande knappar under kundbesök (`useSkrivratt("skicka")`). **Dagens app kan fortfarande skicka riktiga mejl under kundbesök.** Antons beslut: spärr i proxyn? |
+| `webbpool.dolj` tar bara bort `webbniva` och `webbrevision`: `lan`, `signal_detalj` och `source_name="webbpool"` går ut till kunder som inte får se bedömningen | CRM:et visar dem inte, men svaret bär dem (gäller dagens app också). Rättas i backenden, Antons beslut |
+| Konversationerna, Iris inställningar (`LeadsConfigRequest`), önskemål, samtal, import, kombinera, kampanjer och erbjudanden saknar testläge | skrivandet är stängt under kundbesök. Dagens app tillåter flera av dem |
+| Överlämningens tilldelning och 30-minutersmål (LU-114) finns bara i `route_handoff` | en överlämning blir ingen uppgift |
+| "I dag" i samtalslistorna räknas på UTC-datum | mellan 00 och 01/02 svensk tid saknar dagens rader märket |
+| `GET /leads/korningar` stannar vid 100 rader utan datumfilter | veckografen över beställt och levererat säger när veckorna inte räcker |
 
 ## Fas 5: resten av appen
 

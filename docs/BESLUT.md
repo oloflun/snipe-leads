@@ -9,6 +9,52 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — Snajp CRM: resten av fas 4 (Anton, och agentens val märkta som agentens)
+
+Antons mål, ordagrant:
+
+> Fortsätt att bygga ut resten av Fas 4, var noga med att inte avvika från den nuvarande designen och
+> använda samma tillvägagångssätt för nya sidor och komponenter- Twenty- struktur, med Snajps färger
+> och komponenter från Astryx
+
+Stegen 4.5 till 4.9 är byggda, granskade av en oberoende granskare, rättade och sedda i bild av
+orkestratören före commit. 4.10 och 4.12 är byggda, granskade och rättade men inte committade: ledigt
+minne låg under 3 GB och ingen server fick startas för bilderna. Status per steg i
+`docs/crm/STATUS-MIGRERING.md`.
+
+**Agentens val (inte Antons), ändra gärna:**
+
+1. **Inget i CRM:et skickar ett riktigt mejl under kundbesök.** Byggaren för 4.7 upptäckte att
+   `POST /leads/queue/{id}/approve` saknar testläge och att proxyn inte stoppar det: Godkänn och skicka
+   under ett kundbesök skickade ett riktigt mejl till kundens lead, fast banderollen säger att allt är
+   test. Alla skickande knappar i CRM:et är stängda under besök (`useSkrivratt("skicka")`), provmejl
+   till en själv är öppet. Samma sak för skrivningar vars ändpunkt inte tar `is_test` (Iris
+   inställningar, konversationer, samtal, import, kampanjer, erbjudanden). Skäl: banderollens löfte ska
+   hålla.
+2. **Kopiera till kund döljs för kundlistor och webbpoollistor.** En webbpoollista bär sitt namn
+   ("Webbleads vecka 47") till mottagaren, och en kundlista är kundens egen kundbas. Andra listor går
+   att kopiera, också under kundbesök (det är funktionens poäng).
+3. **Flytta lista till kund och uppladdning av kundlista är stängda under kundbesök**, eftersom de
+   ändrar den besökta kundens riktiga data utan testläge. Dagens app tillåter flytten.
+4. **Kontaktvägen står i det befintliga kortet med leadsens status** i Leads-översikten, inte i ett eget
+   kort, och den andra ringen i ett kort visar inte summan en gång till (regeln om två tal som säger
+   samma sak).
+5. **Svarsfliken (LU-089, OV-105) byggs inte som en egen lista**: samma svar står i Inkommande och i
+   varje tråd.
+
+**Öppet för Anton:**
+
+- Dagens app kan fortfarande skicka riktiga mejl under kundbesök. En spärr i proxyn
+  (`app/api/snajp-support/_auth.ts`) för skickande vägar under besök stänger det för båda ytorna.
+- `webbpool.dolj` släpper `lan`, `signal_detalj` och `source_name` till kunder som inte får se
+  webbplatsbedömningen. Rättas i backenden.
+- Iris inställningar under kundbesök: avstängt i CRM:et, öppet i dagens app. Ska plattformsadmin kunna
+  ändra kundens riktiga inställningar med en uttrycklig bekräftelse?
+- Kortet Kundval (webbplatskrav och behovskrav) i Iris inställningar: nytt för plattformsadmin, i dag
+  sätts de med skript. Står det kvar?
+
+---
+
 ## 2026-11-28 — Snajp CRM: det som gjorde ytan plattare är återställt (Anton)
 
 Antons ord efter att ha sett bilderna av första omgången, ordagrant:

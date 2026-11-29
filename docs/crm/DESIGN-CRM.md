@@ -375,6 +375,34 @@ lista (sekundär) och Ny spärr (primär). Vyraden: Alla, Mejl, Telefon och Upph
   (Pausa, Avbryt), tratten per steg med en mening om varför bolagen föll, och vad körningen kördes med.
   Fliken Leads har Godkänn och skicka alla och Granska per rad. Ett påfyllt lead bär märket Påfyllt.
 
+## Resten av fas 4: nya mönster (tillagt 2026-11-29, inte sett av Anton än)
+
+Byggda ur samma form som listvyerna och panelerna ovan. Varje mönster finns EN gång i
+`components/crm/app/` och återanvänds av fas 5.
+
+- **Inställningssida med sektioner** (`installningar/iris/`): `Sida` med vyrad där varje sektion är en
+  flik (`?flik=`), sektionerna är `Panelkort` två i bredd, varje kort sparar för sig och säger utfallet
+  i sin egen statusrad, fältfel vid fältet, och en varning innan man lämnar med osparade ändringar
+  (`Osparat.tsx`). Ett val som får stora följder (Skickar automatiskt) sparas först efter en uttrycklig
+  knapp och en `Bekraftelse`.
+- **Förhandsgranskning med versioner** (`Forhandsgranskning.tsx`): fritext in, före och efter sida vid
+  sida i en dialog, godkänn och spara, tidigare versioner med Visa och Återställ.
+- **Tråd- och inkorgsvyn** (`Tradvy.tsx`): listan till vänster (340 px) och den öppna tråden till höger
+  från 1024 px, under det listan och sedan tråden med en tillbakaknapp. Meddelanden i tidsordning med
+  avsändare och tid i svensk tid, steg som piller, svarsutkastet nederst med besluten i panelens fot.
+  Piltangenterna flyttar i listan, och fokus går till trådens rubrik när en tråd öppnas.
+- **Importguiden** (`Importguide.tsx`): en dialog med stegen Fil, Kolumner, Granska och Klart som
+  `Stepper`, kolumnkopplingen som en tabell med exempel och ett val per kolumn, importen i satser med
+  förlopp och ett kvitto som står kvar.
+- **Redigerbara celler** (`Cellfalt.tsx`): ett fält i cellen som ser ut som text tills man går in i det,
+  Enter sparar, Esc ångrar, felet står vid fältet, och värdet står kvar medan det sparas.
+- **Kolumner som är tomma på alla rader visas inte** i en lista, och tabellen ryms alltid i 1440
+  (`scrollWidth` lika med bladets `clientWidth`).
+- **Räknaren på en post i sidofältet** säger samma sak som sidan: Samtal visar summan, vyvalet visar
+  " · N i dag" per lista.
+- **Under kundbesök** är varje knapp som skickar eller ändrar kundens riktiga data avstängd med en
+  förklaring som tooltip, och provmejl till en själv är öppet.
+
 ## Översikten (`/crm`, ny startsida). Ersatt 2026-11-28, se § Översikterna
 
 Twentys dashboardrutnät i Astryx kort (`Grid` plus `Card`, radie 16, luftig marginal).
