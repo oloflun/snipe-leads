@@ -38,14 +38,12 @@ import {
   VILLKOR_MAX,
   demofaltAv,
   faltnycklar,
-  hamtaDemobesok,
   hamtaErbjudanden,
   procent,
   radernaAv,
   sparaErbjudanden,
   sparkropp,
   type Arm,
-  type Besokssvar,
   type Erbjudanderad,
   type Erbjudandesvar,
   type Form
@@ -74,7 +72,6 @@ const svarText = (n: number, tal: (n: number) => string, text: Texta) => (n === 
 const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n === 1 ? text({ sv: "1 möte", en: "1 meeting" }) : text({ sv: `${tal(n)} möten`, en: `${tal(n)} meetings` }));
 
 /** Antalet demobesökare som syns innan Visa alla (som dagens vy). */
-const SYNLIGA_BESOKARE = 25;
 
 /**
  * Iris › Kampanjer › Erbjudanden (steg 4.10, vyn `?vy=erbjudanden` i KampanjerVy):
@@ -322,7 +319,6 @@ export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval
           )}
 
           {data ? <Strukturer data={data} /> : null}
-          <DemoBesokare bas={bas} ovanforKlar={data != null || fel != null} />
         </div>
       </Sida>
 
@@ -725,7 +721,7 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
 // ---------------------------------------------------------------------------------------------
 
 /** En rubrik för ett avsnitt i bladet, under tabellen ovanför. Geist, inte Fraunces: den står inte i sidhuvudet. */
-function Avsnittsrubrik({ id, titel, om, hoger }: Readonly<{ id: string; titel: string; om: string; hoger?: React.ReactNode }>) {
+export function Avsnittsrubrik({ id, titel, om, hoger }: Readonly<{ id: string; titel: string; om: string; hoger?: React.ReactNode }>) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-t border-ink/[0.08] px-4 pb-2 pt-6 sm:px-6">
       <div className="min-w-0">
@@ -807,126 +803,3 @@ function Strukturer({ data }: Readonly<{ data: Erbjudandesvar }>) {
   );
 }
 
-/** Vilka som klickat demolänken och vilka som besökt demon (LU-174), hela listan. Översikten visar de senaste. */
-function DemoBesokare({ bas, ovanforKlar }: Readonly<{ bas: string; ovanforKlar: boolean }>) {
-  const { text, locale } = useLocale();
-  const smal = useSmal();
-  const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
-  const [svar, setSvar] = useState<Besokssvar | null>(null);
-  const [fel, setFel] = useState<unknown>(null);
-  const [alla, setAlla] = useState(false);
-  const hamta = useCallback(() => {
-    setFel(null);
-    hamtaDemobesok().then(setSvar, setFel);
-  }, []);
-  useEffect(() => hamta(), [hamta]);
-  // Översiktens länk "Alla besök" pekar hit (`#demobesok`). Bladet rullas dit en gång, när både
-  // erbjudandena ovanför och besöken laddats, så att avsnittet inte flyttas undan efteråt.
-  const rullat = useRef(false);
-  useEffect(() => {
-    if (rullat.current || !ovanforKlar || (!svar && !fel) || window.location.hash !== "#demobesok") return;
-    rullat.current = true;
-    window.requestAnimationFrame(() => document.getElementById("demobesok")?.scrollIntoView({ block: "start" }));
-  }, [ovanforKlar, svar, fel]);
-
-  const besokare = svar?.besokare ?? [];
-  const synliga = alla ? besokare : besokare.slice(0, SYNLIGA_BESOKARE);
-  type B = (typeof besokare)[number];
-  const lage = (b: B) =>
-    b.besok > 0 ? (
-      <span className="text-[0.875rem] font-semibold text-ink">
-        {text({ sv: "Besökt ", en: "Visited " })}
-        {b.senaste_besok ? <Timestamp timezoneID={TIDSZON} value={b.senaste_besok} format="date_time" /> : null}
-      </span>
-    ) : (
-      <span className="text-[0.8125rem] text-ink-muted">
-        {b.skanner_misstankt
-          ? text({ sv: "Bara klick, troligen e-postskydd", en: "Click only, likely email security" })
-          : text({ sv: "Bara klick (kan vara e-postskydd)", en: "Click only (may be email security)" })}
-      </span>
-    );
-  const kolumner: TableColumn<B & { nyckel: string }>[] = [
-    {
-      key: "foretag",
-      header: <Kolumnrubrik ikon={Users}>{text({ sv: "Bolag", en: "Company" })}</Kolumnrubrik>,
-      width: proportional(1, { minWidth: 220 }),
-      renderCell: (b) => (
-        <span className="flex min-w-0 flex-col items-start">
-          <Postchip namn={b.foretag} href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : undefined} />
-          {b.kontakt ? <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{b.kontakt}</span> : null}
-        </span>
-      )
-    },
-    {
-      key: "erbjudande",
-      header: <Kolumnrubrik ikon={Sparkles}>{text({ sv: "Struktur och erbjudande", en: "Structure and offer" })}</Kolumnrubrik>,
-      width: pixel(232),
-      renderCell: (b) => <span className="text-[0.875rem] text-ink2">{[b.struktur ? b.struktur.toUpperCase() : null, b.erbjudande].filter(Boolean).join(" / ") || "-"}</span>
-    },
-    {
-      key: "klick",
-      header: <Kolumnrubrik ikon={MousePointerClick}>{text({ sv: "Senaste klick", en: "Latest click" })}</Kolumnrubrik>,
-      width: pixel(220),
-      renderCell: (b) => (
-        <span className="text-[0.875rem] tabular-nums text-ink2">
-          {b.senaste_klick ? <Timestamp timezoneID={TIDSZON} value={b.senaste_klick} format="date_time" /> : "-"}
-          <span className="text-ink-muted"> ({tal(b.klick)})</span>
-        </span>
-      )
-    },
-    { key: "lage", header: <Kolumnrubrik ikon={Tag}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(300), renderCell: lage }
-  ];
-  return (
-    <section aria-labelledby="demobesok">
-      <Avsnittsrubrik
-        id="demobesok"
-        titel={text({ sv: "Vilka har besökt demon", en: "Who has visited the demo" })}
-        om={text({
-          sv: "Besökt betyder att någon skrollat eller klickat i demon. Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.",
-          en: "Visited means someone scrolled or clicked in the demo. A click alone may be the recipient's email security, which opens links before the email is shown."
-        })}
-      />
-      {fel && !svar ? (
-        <div className="px-4 pb-4 sm:px-6">
-          <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={hamta} />} />
-        </div>
-      ) : !svar ? (
-        <div className="px-4 pb-4 sm:px-6">
-          <Skeleton width="100%" height={96} radius={3} />
-        </div>
-      ) : besokare.length === 0 ? (
-        <div className="py-8">
-          <EmptyState isCompact icon={<Icon icon={MousePointerClick} size="lg" color="secondary" />} title={text({ sv: "Ingen har klickat på en demolänk än.", en: "Nobody has clicked a demo link yet." })} />
-        </div>
-      ) : (
-        <>
-          {smal ? (
-            <div className="px-2">
-              <List hasDividers density="balanced" edge="padded">
-                {synliga.map((b, i) => (
-                  <ListItem key={`${b.prospect_id ?? b.foretag}-${i}`} label={<span className="font-semibold text-ink">{b.foretag}</span>} description={<span className="flex flex-col gap-0.5">{b.kontakt ? <span>{b.kontakt}</span> : null}{lage(b)}</span>} />
-                ))}
-              </List>
-            </div>
-          ) : (
-            <div className="crm-tabell crm-tabell-utan-val">
-              <Table<B & { nyckel: string }> data={synliga.map((b, i) => ({ ...b, nyckel: `${b.prospect_id ?? b.foretag}-${i}` }))} columns={kolumner} idKey="nyckel" density="balanced" dividers="rows" textOverflow="truncate" />
-            </div>
-          )}
-          <div className="crm-raknefot">
-            <span>
-              <span className="crm-raknefot-etikett">{text({ sv: "Spårade länkar", en: "Tracked links" })}</span> <span className="crm-raknefot-tal">{tal(svar.totalt.lankar)}</span>
-            </span>
-            <span>
-              <span className="crm-raknefot-etikett">{text({ sv: "Klickade", en: "Clicked" })}</span> <span className="crm-raknefot-tal">{tal(svar.totalt.klickade)}</span>
-            </span>
-            <span>
-              <span className="crm-raknefot-etikett">{text({ sv: "Besökta", en: "Visited" })}</span> <span className="crm-raknefot-tal">{tal(svar.totalt.besokta)}</span>
-            </span>
-            {!alla && besokare.length > SYNLIGA_BESOKARE ? <Button size="sm" variant="ghost" label={text({ sv: `Visa alla ${tal(besokare.length)}`, en: `Show all ${tal(besokare.length)}` })} onClick={() => setAlla(true)} /> : null}
-          </div>
-        </>
-      )}
-    </section>
-  );
-}

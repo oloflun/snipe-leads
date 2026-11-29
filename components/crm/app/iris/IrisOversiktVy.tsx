@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePen, Inbox, List as ListIcon, MousePointerClick, Play, Radar, Upload } from "lucide-react";
+import { FilePen, Inbox, List as ListIcon, Play, Radar, Upload } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -15,7 +15,6 @@ import { isoVecka } from "@/lib/admin/statistik";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { hamtaDemobesok } from "@/lib/crm/iris/kampanjer";
 import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad, type Lage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
 import { FORE_UTSKICK, STATUS_ETIKETT } from "@/lib/crm/iris/lead";
@@ -197,7 +196,6 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
   const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
-  const demo = useSvar(() => hamtaDemobesok(4));
   const listor = useSvar(hamtaListor);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
@@ -246,8 +244,8 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               etikett={text({ sv: "Svar, 4 veckor", en: "Replies, 4 weeks" })}
               varde={skickat.data ? skickat.data.svarat : null}
               rad={skickat.data ? text({ sv: `på ${tal(skickat.data.skickat)} skickade mejl`, en: `to ${tal(skickat.data.skickat)} emails sent` }) : undefined}
-              href={`${bas}/iris/utkast?vy=skickat`}
-              label={text({ sv: `Svar senaste fyra veckorna: ${skickat.data?.svarat ?? 0}. Öppna Skickat.`, en: `Replies in the last four weeks: ${skickat.data?.svarat ?? 0}. Open Sent.` })}
+              href={`${bas}/iris/konversationer?vy=alla`}
+              label={text({ sv: `Svar senaste fyra veckorna: ${skickat.data?.svarat ?? 0}. Öppna Konversationer.`, en: `Replies in the last four weeks: ${skickat.data?.svarat ?? 0}. Open Conversations.` })}
             />
             <Nyckeltalskort
               etikett={text({ sv: "Möten bokade", en: "Meetings booked" })}
@@ -259,8 +257,8 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     : text({ sv: "inget att återkomma till i dag", en: "nothing to get back to today" })
                   : undefined
               }
-              href={`${bas}/iris/leads`}
-              label={text({ sv: `Möten bokade: ${konversationer.data?.sammanfattning.moten ?? 0}. Öppna Leads.`, en: `Meetings booked: ${konversationer.data?.sammanfattning.moten ?? 0}. Open Leads.` })}
+              href={`${bas}/iris/konversationer?vy=alla&steg=mote`}
+              label={text({ sv: `Möten bokade: ${konversationer.data?.sammanfattning.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${konversationer.data?.sammanfattning.moten ?? 0}. Open the conversations with a meeting.` })}
             />
           </Grid>
         </Grid>
@@ -554,126 +552,73 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             )}
           </Panelkort>
 
-          <Panelkort
-            id="iris-demolanken"
-            titel={text({ sv: "Demolänken", en: "The demo link" })}
-            hoger={<Kortlank label={text({ sv: "Alla besök", en: "All visits" })} href={`${bas}/iris/kampanjer?vy=erbjudanden#demobesok`} />}
-            fot={text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." })}
-          >
-            {demo.fel && !demo.data ? (
-              <Kortfel igen={demo.igen} />
-            ) : !demo.data ? (
-              <Skeleton width="100%" height={200} radius={3} />
-            ) : demo.data.totalt.lankar === 0 && demo.data.besokare.length === 0 ? (
-              <EmptyState
-                isCompact
-                icon={<Icon icon={MousePointerClick} size="lg" color="secondary" />}
-                title={text({ sv: "Ingen har klickat på en demolänk än.", en: "Nobody has clicked a demo link yet." })}
-                description={text({ sv: "Demolänken läggs i varje första mejl när ni angett en demo under Erbjudanden.", en: "The demo link goes into every first email once you have set a demo under Offers." })}
-              />
-            ) : (
-              <div className="flex flex-col gap-4">
-                {/* Länkarna delas i tre som inte överlappar: besökta, bara klick och inte klickade. */}
-                <Ringdiagram
-                  delar={[
-                    { nyckel: "besokt", namn: { sv: "Besökte demon", en: "Visited the demo" }, antal: demo.data.totalt.besokta, farg: "oklch(var(--moss))", ton: "mossa" },
-                    { nyckel: "klick", namn: { sv: "Bara klick", en: "Click only" }, antal: Math.max(0, demo.data.totalt.klickade - demo.data.totalt.besokta), farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-                    { nyckel: "inget", namn: { sv: "Inte klickad än", en: "Not clicked yet" }, antal: Math.max(0, demo.data.totalt.lankar - demo.data.totalt.klickade), farg: "oklch(var(--ink) / 0.3)", ton: null }
-                  ]}
-                  enhet={{ sv: "länkar", en: "links" }}
-                  enhetEtt={{ sv: "länk", en: "link" }}
-                  etikett={{ sv: "Spårade demolänkar", en: "Tracked demo links" }}
-                  storlek={140}
-                />
-                {demo.data.besokare.length ? (
-                  <ul className="-mx-2 flex flex-col border-t border-ink/[0.08] pt-2">
-                    {demo.data.besokare.slice(0, 4).map((b, i) => (
-                      <Kortrad
-                        key={`${b.prospect_id ?? b.foretag}-${i}`}
-                        href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/iris/kampanjer?vy=erbjudanden`}
-                        rubrik={b.foretag}
-                        under={
-                          b.besok > 0
-                            ? text({ sv: "Besökte demon", en: "Visited the demo" })
-                            : b.skanner_misstankt
-                              ? text({ sv: "Bara klick, troligen e-postskydd", en: "Click only, likely email security" })
-                              : text({ sv: "Bara klick", en: "Click only" })
-                        }
-                        ton={b.besok > 0 ? "mossa" : "ockra"}
-                        tid={b.senaste_besok ?? b.senaste_klick}
-                      />
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            )}
-          </Panelkort>
-
-          <Panelkort id="iris-listor" titel={text({ sv: "Listor", en: "Lists" })} hoger={<Kortlank label={text({ sv: "Alla listor", en: "All lists" })} href={`${bas}/iris/listor`} />}>
-            {listor.fel && !listor.data ? (
-              <Kortfel igen={listor.igen} />
-            ) : !listor.data ? (
-              <Radskelett antal={3} />
-            ) : (
-              (() => {
-                const egna = listor.data.filter(arEgenLista).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")).slice(0, 3);
-                const kunder = listor.data.filter((l) => l.kalla === "crm").reduce((s, l) => s + (l.item_count ?? 0), 0);
-                // Med tillägget öppnar knappen importen i listvyn; utan det leder den till listvyn, där tillvalet står.
-                const importera = harListtillagg ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label={text({ sv: "Importera lista", en: "Import a list" })}
-                    icon={<Icon icon={Upload} size="sm" />}
-                    href={importRatt.far ? `${bas}/iris/listor?importera=1` : undefined}
-                    isDisabled={!importRatt.far}
-                    tooltip={importRatt.skal ?? undefined}
-                  />
-                ) : (
-                  <Button size="sm" variant="secondary" label={text({ sv: "Importera lista", en: "Import a list" })} icon={<Icon icon={Upload} size="sm" />} href={`${bas}/iris/listor`} />
-                );
-                return (
-                  <div className="flex flex-col gap-3">
-                    {egna.length === 0 ? (
-                      <EmptyState
-                        isCompact
-                        icon={<Icon icon={ListIcon} size="lg" color="secondary" />}
-                        title={text({ sv: "Inga listor ännu", en: "No lists yet" })}
-                        description={text({ sv: "Importera en egen lista, till exempel gamla prospekt eller förlorade affärer.", en: "Import a list of your own, for example old prospects or lost deals." })}
-                        actions={importera}
-                      />
-                    ) : (
-                      <ul className="-mx-2 flex flex-col">
-                        {egna.map((l) => (
-                          <Kortrad
-                            key={l.id}
-                            href={l.status === "klar" ? `${bas}/iris/listor/${encodeURIComponent(l.id)}` : `${bas}/iris/listor`}
-                            rubrik={l.titel}
-                            under={typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 bolag", en: "1 company" }) : text({ sv: `${tal(l.item_count)} bolag`, en: `${tal(l.item_count)} companies` })) : undefined}
-                            start={<Objektikon objekt="listor" storlek={20} />}
-                            tid={l.completed_at ?? l.created_at}
-                          />
-                        ))}
-                      </ul>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/[0.08] pt-3">
-                      <Kortlank
-                        label={
-                          kunder > 0
-                            ? kunder === 1
-                              ? text({ sv: "1 befintlig kund utesluts", en: "1 existing customer is excluded" })
-                              : text({ sv: `${tal(kunder)} befintliga kunder utesluts`, en: `${tal(kunder)} existing customers are excluded` })
-                            : text({ sv: "Ladda upp befintliga kunder", en: "Upload existing customers" })
-                        }
-                        href={`${bas}/iris/listor?vy=kunder`}
-                      />
-                      {egna.length ? importera : null}
+          <div className="min-w-0 lg:col-span-2">
+            <Panelkort id="iris-listor" titel={text({ sv: "Listor", en: "Lists" })} hoger={<Kortlank label={text({ sv: "Alla listor", en: "All lists" })} href={`${bas}/iris/listor`} />}>
+              {listor.fel && !listor.data ? (
+                <Kortfel igen={listor.igen} />
+              ) : !listor.data ? (
+                <Radskelett antal={3} />
+              ) : (
+                (() => {
+                  const egna = listor.data.filter(arEgenLista).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")).slice(0, 3);
+                  const kunder = listor.data.filter((l) => l.kalla === "crm").reduce((s, l) => s + (l.item_count ?? 0), 0);
+                  // Med tillägget öppnar knappen importen i listvyn; utan det leder den till listvyn, där tillvalet står.
+                  const importera = harListtillagg ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={text({ sv: "Importera lista", en: "Import a list" })}
+                      icon={<Icon icon={Upload} size="sm" />}
+                      href={importRatt.far ? `${bas}/iris/listor?importera=1` : undefined}
+                      isDisabled={!importRatt.far}
+                      tooltip={importRatt.skal ?? undefined}
+                    />
+                  ) : (
+                    <Button size="sm" variant="secondary" label={text({ sv: "Importera lista", en: "Import a list" })} icon={<Icon icon={Upload} size="sm" />} href={`${bas}/iris/listor`} />
+                  );
+                  return (
+                    <div className="flex flex-col gap-3">
+                      {egna.length === 0 ? (
+                        <EmptyState
+                          isCompact
+                          icon={<Icon icon={ListIcon} size="lg" color="secondary" />}
+                          title={text({ sv: "Inga listor ännu", en: "No lists yet" })}
+                          description={text({ sv: "Importera en egen lista, till exempel gamla prospekt eller förlorade affärer.", en: "Import a list of your own, for example old prospects or lost deals." })}
+                          actions={importera}
+                        />
+                      ) : (
+                        <ul className="-mx-2 flex flex-col">
+                          {egna.map((l) => (
+                            <Kortrad
+                              key={l.id}
+                              href={l.status === "klar" ? `${bas}/iris/listor/${encodeURIComponent(l.id)}` : `${bas}/iris/listor`}
+                              rubrik={l.titel}
+                              under={typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 bolag", en: "1 company" }) : text({ sv: `${tal(l.item_count)} bolag`, en: `${tal(l.item_count)} companies` })) : undefined}
+                              start={<Objektikon objekt="listor" storlek={20} />}
+                              tid={l.completed_at ?? l.created_at}
+                            />
+                          ))}
+                        </ul>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/[0.08] pt-3">
+                        <Kortlank
+                          label={
+                            kunder > 0
+                              ? kunder === 1
+                                ? text({ sv: "1 befintlig kund utesluts", en: "1 existing customer is excluded" })
+                                : text({ sv: `${tal(kunder)} befintliga kunder utesluts`, en: `${tal(kunder)} existing customers are excluded` })
+                              : text({ sv: "Ladda upp befintliga kunder", en: "Upload existing customers" })
+                          }
+                          href={`${bas}/iris/listor?vy=kunder`}
+                        />
+                        {egna.length ? importera : null}
+                      </div>
                     </div>
-                  </div>
-                );
-              })()
-            )}
-          </Panelkort>
+                  );
+                })()
+              )}
+            </Panelkort>
+          </div>
         </div>
       </div>
     </Sida>

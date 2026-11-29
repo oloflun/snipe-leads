@@ -91,8 +91,13 @@ export function KonversationerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const adressensMejl = params?.get("mejl") ?? null;
   const [trad, setTrad] = useState<string | null>(adressensTrad);
   const [mejl, setMejl] = useState<string | null>(adressensMejl);
-  const [vy, setVyState] = useState<Konversationsvy>(adressensMejl ? "inkommande" : "att_gora");
-  const valdVy = useRef(Boolean(adressensTrad || adressensMejl));
+  // `?vy=` och `?steg=` låter en länk öppna ett urval, till exempel översiktens Svar och Möten.
+  const adressensVy = params?.get("vy") ?? null;
+  const adressensSteg = params?.get("steg") ?? null;
+  const [vy, setVyState] = useState<Konversationsvy>(
+    adressensMejl ? "inkommande" : adressensVy === "alla" || adressensVy === "inkommande" ? adressensVy : "att_gora",
+  );
+  const valdVy = useRef(Boolean(adressensTrad || adressensMejl || adressensVy));
   useEffect(() => {
     setTrad(adressensTrad);
     if (adressensTrad) setVyState((v) => (v === "inkommande" ? "alla" : v));
@@ -176,7 +181,9 @@ export function KonversationerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }, [lista, adressensTrad]);
 
   // ---- Filter och sök ----------------------------------------------------------------
-  const [filter, setFilter] = useState<Stegfilter>("alla");
+  const [filter, setFilter] = useState<Stegfilter>(() =>
+    STEGFILTER.some((f) => f.v === adressensSteg) ? (adressensSteg as Stegfilter) : "alla",
+  );
   const [sok, setSok] = useState("");
   const sokord = useDeferredValue(sok.trim().toLowerCase());
   const [baraOhanterade, setBaraOhanterade] = useState(false);
