@@ -1995,7 +1995,10 @@ async def lista_korningar(
 #:  - listspar, utslag, rapporterade: underlag som sparas på annat håll
 #:    (listspåret, prospekten). Ingen vy läser dem, och de var ~80 % av
 #:    körningslistans 640 KB per hämtning.
-_ARBETSMINNE = frozenset({"kandidater", "webbpool", "listspar", "utslag", "rapporterade"})
+#:  - webbpool_startad: motorns flagga att poolen startats; avslöjar för kunden
+#:    att bolagen bedöms för någon annan (SEC-04 2026-11-29). Skärs bara här,
+#:    inte i lagringens lätta läsning, så att flaggan överlever återtag.
+_ARBETSMINNE = frozenset({"kandidater", "webbpool", "listspar", "utslag", "rapporterade", "webbpool_startad"})
 
 
 def _utan_kandidater(rad: dict) -> dict:

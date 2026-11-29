@@ -406,9 +406,16 @@ async def get_job(
     # den här vägen. Översättningen här täcker varje pollande yta på en
     # gång — gamla redan-lagrade fel inräknade. Icke-kvotfel passerar orörda.
     fel = oversatt_felstext(job.get("error"))
+    resultat = utan_stegtexter(job.get("result"))
+    if isinstance(resultat, dict):
+        # En Iris-körnings resultat bär hela tillståndet: samma skärning av
+        # motorns arbetsminne som /api/leads/korningar (SEC-04 2026-11-29).
+        from .leads import _utan_kandidater
+
+        resultat = _utan_kandidater(resultat)
     svar = {
         "status": job["status"],
-        "result": utan_stegtexter(job.get("result")),
+        "result": resultat,
         "error": fel,
     }
     # Ett känt fel bär sin kod bredvid den svenska texten; ytan översätter
