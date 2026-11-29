@@ -131,7 +131,8 @@ export function Filval({
   fel,
   isDisabled,
   disabledMessage,
-  onFil
+  onFil,
+  onFiler
 }: Readonly<{
   label: string;
   beskrivning: string;
@@ -139,7 +140,9 @@ export function Filval({
   fel: string | null;
   isDisabled?: boolean;
   disabledMessage?: string;
-  onFil: (fil: File) => void;
+  onFil?: (fil: File) => void;
+  /** Flera filer på en gång (steg 5.2, kunskapsbasens textfiler). Med den tar fältet emot flera. */
+  onFiler?: (filer: File[]) => void;
 }>) {
   return (
     <FileInput
@@ -147,9 +150,14 @@ export function Filval({
       description={beskrivning}
       mode="dropzone"
       value={null}
+      isMultiple={onFiler != null}
       onChange={(f) => {
-        const fil = Array.isArray(f) ? f[0] : f;
-        if (fil) onFil(fil);
+        const filer = Array.isArray(f) ? f : f ? [f] : [];
+        if (onFiler) {
+          if (filer.length) onFiler(filer);
+          return;
+        }
+        if (filer[0]) onFil?.(filer[0]);
       }}
       isLoading={laser}
       isDisabled={isDisabled || laser}

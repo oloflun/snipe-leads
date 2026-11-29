@@ -36,6 +36,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * Anropen kommer utifrån (`Forhandsgranskningsanrop`, se lib/crm/onskemal.ts),
  * så att samma komponent bär kundens önskemål till Iris och supportagenten och
  * plattformens agentinstruktioner.
+ *
+ * `lage="dokument"` (steg 5.2, röstdokumentet IN-040, IN-041): fältet ÄR dokumentet.
+ * Det står ifyllt med det som gäller, räknaren visar längden mot taket (och Spara
+ * spärras över det), förhandsgranskningen visar hela före och efter, och
+ * blocket med det agenten läser nu står inte (det står redan i fältet). Utan
+ * `lage` är allt som förut.
  */
 
 const TYP: Record<Andring["typ"], { namn: Localized; variant: "green" | "yellow" | "red" }> = {
@@ -72,7 +78,9 @@ export function Forhandsgranskning({
   osparatNamn,
   sparatText = { sv: "Sparat. Gäller från nästa svar.", en: "Saved. Applies from the next reply." },
   aterstalldText = { sv: "Återställd. Gäller från nästa svar.", en: "Restored. Applies from the next reply." },
-  skrivratt
+  skrivratt,
+  lage: slag = "onskemal",
+  falt
 }: Readonly<{
   anrop: Forhandsgranskningsanrop;
   /** Prefix för elementens id, unikt på sidan. */
@@ -86,7 +94,12 @@ export function Forhandsgranskning({
   sparatText?: Localized;
   aterstalldText?: Localized;
   skrivratt: { far: boolean; skal: string | null };
+  /** `onskemal` (standard): fältet är det man vill ändra. `dokument`: fältet är hela dokumentet. */
+  lage?: "onskemal" | "dokument";
+  /** Fältets etikett, förklaring och platshållare i läget `dokument`. */
+  falt?: { etikett: string; beskrivning?: string; platshallare?: string };
 }>) {
+  const dokumentlage = slag === "dokument";
   const { locale, text } = useLocale();
   const [lage, setLage] = useState<Dokumentlage | null>(null);
   const [laddfel, setLaddfel] = useState<unknown>(null);
@@ -100,23 +113,32 @@ export function Forhandsgranskning({
   const anropRef = useRef(anrop);
   anropRef.current = anrop;
 
-  useOsparat(`${id}-feedback`, osparatNamn, feedback.trim().length > 0);
+  // I dokumentläget är fältet ändrat när det skiljer sig från det som gäller.
+  const andrat = dokumentlage ? lage != null && feedback !== lage.dokument : feedback.trim().length > 0;
+  useOsparat(`${id}-feedback`, osparatNamn, andrat);
 
-  const hamta = useCallback(async () => {
-    setLaddfel(null);
-    try {
-      setLage(await anropRef.current.hamta());
-    } catch (orsak) {
-      setLaddfel(orsak);
-    }
-  }, []);
+  /** `fyllI`: i dokumentläget står fältet sedan med det som gäller (första hämtningen, efter sparning och återställning). */
+  const hamta = useCallback(
+    async (fyllI = false) => {
+      setLaddfel(null);
+      try {
+        const nytt = await anropRef.current.hamta();
+        setLage(nytt);
+        if (fyllI) setFeedback(nytt.dokument);
+      } catch (orsak) {
+        setLaddfel(orsak);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    void hamta();
-  }, [hamta]);
+    void hamta(dokumentlage);
+  }, [hamta, dokumentlage]);
 
   const max = lage?.max_tecken ?? 4000;
-  const tom = !feedback.trim();
+  const forLangt = dokumentlage && feedback.length > max;
+  const tom = dokumentlage ? !andrat || forLangt : !feedback.trim();
 
   async function forhandsgranska() {
     if (tom || arbetar || !skrivratt.far) return;
@@ -151,7 +173,7 @@ export function Forhandsgranskning({
       setBakning(null);
       setFeedback("");
       setKvitto(sparatText);
-      await hamta();
+      await hamta(dokumentlage);
     } catch (orsak) {
       setDialogfel(feltext(orsak));
     } finally {
@@ -167,7 +189,7 @@ export function Forhandsgranskning({
       await anropRef.current.aterstall(v.id);
       setVisadVersion(null);
       setKvitto(aterstalldText);
-      await hamta();
+      await hamta(dokumentlage);
     } catch (orsak) {
       setDialogfel(feltext(orsak));
     } finally {
@@ -176,7 +198,7 @@ export function Forhandsgranskning({
   }
 
   if (laddfel && !lage) {
-    return <Felruta fel={laddfel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />;
+    return <Felruta fel={laddfel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta(dokumentlage)} />} />;
   }
 
   const historik = lage?.historik ?? [];
@@ -189,34 +211,53 @@ export function Forhandsgranskning({
             <Text type="supporting" color="secondary">
               {om}
             </Text>
-            <div className="flex flex-col gap-2">
-              <Etikett>{nuEtikett}</Etikett>
-              {lage ? (
-                <Textblock>{lage.dokument || <span className="text-ink-muted">{text({ sv: "Inga önskemål sparade.", en: "No instructions saved." })}</span>}</Textblock>
-              ) : (
-                <Skeleton width="100%" height={72} radius={2} />
-              )}
-            </div>
-            <TextArea
-              label={text({ sv: "Det ni vill ändra", en: "What you want to change" })}
-              description={text({
-                sv: "Skriv med egna ord. Ni ser ändringarna innan något sparas.",
-                en: "Write in your own words. You see the changes before anything is saved."
-              })}
-              value={feedback}
-              onChange={(v) => {
-                setFeedback(v);
-                if (bakning) setBakning(null);
-                // Felet gällde den förra texten.
-                if (fel) setFel(null);
-              }}
-              rows={5}
-              maxLength={max}
-              htmlMaxLength={max}
-              width="100%"
-              isDisabled={!skrivratt.far || !lage}
-              disabledMessage={skrivratt.skal ?? undefined}
-            />
+            {dokumentlage ? null : (
+              <div className="flex flex-col gap-2">
+                <Etikett>{nuEtikett}</Etikett>
+                {lage ? (
+                  <Textblock>{lage.dokument || <span className="text-ink-muted">{text({ sv: "Inga önskemål sparade.", en: "No instructions saved." })}</span>}</Textblock>
+                ) : (
+                  <Skeleton width="100%" height={72} radius={2} />
+                )}
+              </div>
+            )}
+            {dokumentlage && !lage ? (
+              <Skeleton width="100%" height={224} radius={2} />
+            ) : (
+              <TextArea
+                label={dokumentlage && falt ? falt.etikett : text({ sv: "Det ni vill ändra", en: "What you want to change" })}
+                description={
+                  dokumentlage
+                    ? falt?.beskrivning
+                    : text({
+                        sv: "Skriv med egna ord. Ni ser ändringarna innan något sparas.",
+                        en: "Write in your own words. You see the changes before anything is saved."
+                      })
+                }
+                placeholder={dokumentlage ? falt?.platshallare : undefined}
+                value={feedback}
+                onChange={(v) => {
+                  setFeedback(v);
+                  if (bakning) setBakning(null);
+                  // Felet gällde den förra texten.
+                  if (fel) setFel(null);
+                  // Kvittot gällde det som sparades, inte det som står nu (IN-041).
+                  if (dokumentlage && kvitto) setKvitto(null);
+                }}
+                rows={dokumentlage ? 10 : 5}
+                maxLength={max}
+                // I dokumentläget går det att skriva förbi taket: räknaren blir röd och Förhandsgranska spärras, som i dagens röstdokument.
+                htmlMaxLength={dokumentlage ? undefined : max}
+                status={
+                  forLangt
+                    ? { type: "error", message: text({ sv: `Texten är för lång. Korta den till högst ${max} tecken.`, en: `The text is too long. Shorten it to at most ${max} characters.` }) }
+                    : undefined
+                }
+                width="100%"
+                isDisabled={!skrivratt.far || !lage}
+                disabledMessage={skrivratt.skal ?? undefined}
+              />
+            )}
             {fel ? <Banner status="error" container="card" title={text({ sv: "Det gick inte att förhandsgranska", en: "Could not preview" })} description={text(fel)} /> : null}
             <div className="flex flex-wrap items-center justify-end gap-3">
               <span role="status" className="mr-auto min-w-0 text-[0.8125rem] text-ink-muted">
@@ -228,7 +269,17 @@ export function Forhandsgranskning({
                 icon={<Icon icon={Eye} size="sm" />}
                 isLoading={arbetar === "granskar"}
                 isDisabled={tom || !skrivratt.far}
-                tooltip={!skrivratt.far ? (skrivratt.skal ?? undefined) : tom ? text({ sv: "Skriv först vad ni vill ändra.", en: "First write what you want to change." }) : undefined}
+                tooltip={
+                  !skrivratt.far
+                    ? (skrivratt.skal ?? undefined)
+                    : forLangt
+                      ? text({ sv: "Korta texten först.", en: "Shorten the text first." })
+                      : tom && dokumentlage
+                        ? text({ sv: "Inget är ändrat sedan det sparades.", en: "Nothing has changed since it was saved." })
+                        : tom
+                          ? text({ sv: "Skriv först vad ni vill ändra.", en: "First write what you want to change." })
+                          : undefined
+                }
                 onClick={() => void forhandsgranska()}
               />
             </div>
@@ -357,10 +408,13 @@ export function Forhandsgranskning({
             <LayoutContent>
               {visadVersion ? (
                 <div className="flex flex-col gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <Etikett>{text({ sv: "Det som skrevs", en: "What was written" })}</Etikett>
-                    <Text wordBreak="break-word">{visadVersion.feedback || text({ sv: "Utan beskrivning", en: "No description" })}</Text>
-                  </div>
+                  {/* I dokumentläget är det som skrevs dokumentet självt. */}
+                  {dokumentlage ? null : (
+                    <div className="flex flex-col gap-1.5">
+                      <Etikett>{text({ sv: "Det som skrevs", en: "What was written" })}</Etikett>
+                      <Text wordBreak="break-word">{visadVersion.feedback || text({ sv: "Utan beskrivning", en: "No description" })}</Text>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1.5">
                     <Etikett>{text({ sv: "Dokumentet", en: "The document" })}</Etikett>
                     <Textblock>{visadVersion.content || <span className="text-ink-muted">{text({ sv: "Tomt", en: "Empty" })}</span>}</Textblock>

@@ -100,16 +100,19 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     namn: { sv: "Vad ni säljer", en: "What you sell" },
     beskrivning: { sv: "Och till vem. Båda agenterna läser det här.", en: "And to whom. Both agents read this." },
     ikon: Package,
-    byggd: false
+    // Steg 5.2: VadNiSaljerSektion.tsx (IN-020 till IN-026).
+    byggd: true
   },
-  { nyckel: "kunskapsbas", grupp: "foretaget", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, ikon: BookOpen, byggd: false },
+  // Steg 5.2: KunskapsbasSektion.tsx (IN-030 till IN-037, SU-120 till SU-130).
+  { nyckel: "kunskapsbas", grupp: "foretaget", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, ikon: BookOpen, byggd: true },
   {
     nyckel: "rost",
     grupp: "foretaget",
     namn: { sv: "Så ska agenten låta", en: "How the agent should sound" },
     beskrivning: { sv: "Tonen i utskick och svar.", en: "The tone of outreach and replies." },
     ikon: AudioLines,
-    byggd: false
+    // Steg 5.2: RostSektion.tsx (IN-040 till IN-042).
+    byggd: true
   },
   // Iris: steg 4.5, inlyft i skalet i steg 5.1 (installningar/iris/IrisInstallningarVy.tsx).
   {

@@ -26,6 +26,7 @@ import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
+import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
 import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
@@ -1471,6 +1472,8 @@ function fangaAnrop() {
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
+    const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
+    if (foretaget) return foretaget;
     const installningar = iForhandsvisning ? svaraInstallningar(url, init) : null;
     if (installningar) return installningar;
     // Före Iris: listorna och importen (steg 4.9) har egna vägar under /leads.
@@ -1611,7 +1614,7 @@ export function CrmForhandsvisning({
         {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
         {visad === "installningar" && sektion ? (
           <Installningsskal bas="/forhandsvisning/crm" aktiv={sektion.nyckel}>
-            <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} />
+            <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} />
           </Installningsskal>
         ) : null}
       </CrmRam>

@@ -3,8 +3,12 @@
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
+import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
+import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
+import { VadNiSaljerSektion } from "@/components/crm/app/installningar/VadNiSaljerSektion";
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import type { Affarskalla } from "@/lib/crm/foretaget";
 import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
 
 /**
@@ -21,12 +25,16 @@ import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } f
  * `adminUtanTvafaktorkrav`: serverns svar från `getPlatformAdminUtanTvafaktorkrav()`
  * för en sektion med `utanTvafaktorkrav` (Tvåstegsverifieringen). `isPlatformAdmin`
  * i läget räknas MED tvåfaktorkravet och kan inte avgöra den sektionen.
+ *
+ * `affarskalla`: var Vad ni säljer läses och sparas. Standard är server actions
+ * (lib/actions/affarskontext.ts); förhandsvisningen svarar ur minnet.
  */
 export function InstallningarVy({
   bas = "/crm",
   sektion,
-  adminUtanTvafaktorkrav = false
-}: Readonly<{ bas?: string; sektion: string; adminUtanTvafaktorkrav?: boolean }>) {
+  adminUtanTvafaktorkrav = false,
+  affarskalla
+}: Readonly<{ bas?: string; sektion: string; adminUtanTvafaktorkrav?: boolean; affarskalla?: Affarskalla }>) {
   const router = useRouter();
   const { products, addons, isPlatformAdmin, vy } = useDashboard();
   const post = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === sektion);
@@ -44,6 +52,9 @@ export function InstallningarVy({
   return (
     <>
       {post.nyckel === "foretaget" ? <ForetagetSektion /> : null}
+      {post.nyckel === "vad-ni-saljer" ? <VadNiSaljerSektion kalla={affarskalla} /> : null}
+      {post.nyckel === "kunskapsbas" ? <KunskapsbasSektion /> : null}
+      {post.nyckel === "rost" ? <RostSektion /> : null}
       {post.nyckel === "iris" ? <IrisInstallningarVy bas={bas} /> : null}
     </>
   );
