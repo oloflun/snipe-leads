@@ -44,7 +44,7 @@ REFERENSER = {
     "docs/crm/bilder/twenty": 17,
     "docs/crm/bilder/app": 13,
     "docs/crm/bilder/genomgang1": 25,
-    "docs/crm/bilder/referens/oversikter": 15,
+    "docs/crm/bilder/referens/oversikter": 19,
 }
 DOKUMENT = [
     "docs/crm/DESIGN-CRM.md",

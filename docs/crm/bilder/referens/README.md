@@ -21,7 +21,7 @@ inte finns på `origin/crm`.
 
 | Mapp | Vad | Läge |
 |---|---|---|
-| `oversikter/` | De tre översikterna som de ser ut 2026-11-29 (Leads-översikt `/crm/iris`, total översikt `/crm/oversikt`, Support-översikt `/crm/kundtjanst`), 1440 ljust och mörkt per skärm (bladet rullar inuti sig självt, därför `-1`, `-2`, `-3`) och 390 som hel sida. Tagna från Railway-miljön `crm`. | **Godkänd av Anton 2026-11-29** ("den nuvarande översikten som också är godkänd"). Måttet för varje ny översikt, kortrad och panel |
+| `oversikter/` | De tre översikterna som de ser ut 2026-11-29 (Leads-översikt `/crm/iris`, total översikt `/crm/oversikt`, Support-översikt `/crm/kundtjanst`), 1440 ljust och mörkt per skärm (bladet rullar inuti sig självt, därför `-1`, `-2`, `-3`) och 390 som hel sida.  Tagna från Railway-miljön `crm` efter att demolänken flyttat till Admin-översikten (commit `6bbc2b39`). | **Godkänd av Anton 2026-11-29** ("den nuvarande översikten som också är godkänd"). Måttet för varje ny översikt, kortrad och panel |
 | `v2/` | Version 2, commit `d438ff84` (2026-11-26 03:55). Bolag, Personer, Översikt, Synk, Utvecklare, palett, paneler, dialoger, fel, tomlägen, mörkt läge, mobil. Filerna `slut-*` är slutbilderna. | **Godkänd och låst av Anton 2026-11-26** ("Lås in precis alla delar av det som framtida referens att bygga utifrån") |
 | `v3/` | Antons tillägg samma dag: sidofältet marinblått i båda lägena, Snajps logga, ockra som accent, arbetsytemenyn. `utkast-a.png` och `utkast-b.png` är två prövade utföranden. | Beställt av Anton, byggt 2026-11-26 13:00 |
 | `v4/` | Fas 3 i bild: historik, krockar, papperskorg, privatperson, synk som kund och admin, tillägg, webhooks, mobilens toppfält. | Byggt 2026-11-26 21:00, sett av orkestratören |
