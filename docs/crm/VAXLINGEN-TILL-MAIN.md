@@ -24,6 +24,64 @@ Varje punkt har bevis (fil och rad, commit, kommandots utfall). Det läsarna int
 
 ---
 
+## 0. Prioriteringen gäller före allt annat i den här filen (Anton 2026-11-29 kväll)
+
+> En viktig ändring för att spara användning och skynda på arbetet både för oss och Sebbe: Vi gör bara
+> klart appen för att köras skarpt med Leads, support behöver endast vara klart i demovyn, kunden som ska
+> onboardas imorgon kommer endast använda och ska endast se Leads, ingen av de andra kunderna påverkas
+> eftersom vi inte har någon annan riktig kund, Livrustning är fortfarande internt testat av oss själva,
+> Umeå Webbdesign och Alunix är våra egna bolag- duoanvändare men vi använder endast leads, support enbart
+> för utvärdering, vilket inte borde hindra att vi endast förbereder Leads för main. [...] fokusera på att
+> få allt klart för Leads skarpt i main, support endast i demo, och det är sist i prioriteringen
+
+**Det betyder:** av de 231 punkterna har 158 prioriteten *Leads skarpt*, 69 *senare* och 4 *Support i
+demo, sist* (fältet `prioritet` i datafilen, och listan "Leads skarpt" överst i `vaxling/PUNKTERNA.md`).
+Etapperna i § 2 gäller fortfarande, men bara för Leads-punkterna. Allt med prioriteten *senare* väntar
+tills Leads är i drift på main.
+
+**Leads-kunden ser:** Översikten, kategorin Leads (Översikt, Leads, Konversationer, Samtal, Utkast,
+Uppföljningar, Körningar, Listor, Kampanjer), Inställningar (Företaget, Vad ni säljer, Så ska agenten låta,
+Iris, Inkorgar, och kontots sektioner) och arbetsytemenyn. Inte Support (kunden har inte produkten), inte
+Kunder och Data (kunden har inte tillägget Snajp CRM), inte Plattform. Det styrs redan av produkt och
+tillägg i `lib/crm/navigering.ts`, utom tilläggsgrinden som i dag stänger hela skalet (UI-16, rättas i
+L2).
+
+### Leads-vägen, L1 till L8
+
+| | Vad | Vem | Punkter | Läge 2026-11-29 |
+|---|---|---|---|---|
+| L1 | **Inställningar som en Leads-kund behöver.** Byggt: Företaget, Vad ni säljer, Så ska agenten låta, Iris, Inkorgar. Kvar: kontots sektioner ur beställning 5.5 utom Kvitton (Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd). Sektioner som inte är byggda leder till dagens `/settings/<sektion>` i stället för att saknas (L2). Kanaler och Integrationer (5.4) och Kunskapsbas är Support och väntar | Sebbe eller agent | UI-05 | 7 av 18 sektioner byggda |
+| L2 | **Växlingens kod för Leads, bakom flaggor** (beställning 6.1): kundgrind (`CRM_FOR_KUNDER` plus läget per arbetsyta), tilläggsgrinden bara på Kunder och Data, omdirigeringar från dagens Leads-adresser och `/dashboard`, startsida efter inloggning och onboarding, manifest, 404, förhandsvisningen stängd mot riktiga API:t, `robots` | agent | UI-14 till UI-27, UI-32, UI-36, X-13, SEC-14, UI-28, UI-29, UI-35 | beställning skriven, bygget startar 2026-11-29 |
+| L3 | **Grenen grön i CI** (utkast-PR `crm` → `development`, mergas inte) | agent, Antons ja | REL-14, TEST-02, DB-06, DB-07 | väntar på Antons ja |
+| L4 | **Backendens grindar som rör Leads-kunden**: demolänkens data bara för plattformsadmin, webbpoolens fält och `webbpool_startad` bara för kunder som får se bedömningen, spärr i proxyn för utskick under kundbesök, CRM-API:t stängt för kunder utan tillägget | Sebbe eller agent, Antons ja | SEC-02 till SEC-04, SEC-08, SEC-10, SEC-15, REL-23 | väntar på Antons ja |
+| L5 | **Kört inloggat** mot riktig backend med syntetisk data: Leads-vyerna, som kund, läsare, plattformsadmin och kundbesök | agent, Antons beslut om testmiljö | VER-01, VER-08, VER-10, UI-40 | inte påbörjat |
+| L6 | **`crm` in i `development`**, migrationerna 160 till 168 körda där, acceptans i spegeln som plattformsadmin | Anton mergar | BES-01, REL-28, REL-34, DB-01 | inte påbörjat |
+| L7 | **Release till `main`**: först en egen release av det som redan ligger på development (153, 156 till 159), sedan CRM-releasen med flaggorna av | Anton mergar | REL-04, REL-02, DB-03, DB-05 | inte påbörjat |
+| L8 | **Leads-kunden i det nya**: läget `crm` på kundens arbetsyta, uppföljning, väg tillbaka med samma växel | Anton | X-11, X-12, X-13, KUND-06 | inte påbörjat |
+
+### Kunden som onboardas 2026-11-30
+
+L3 till L7 kräver Antons ord i varje steg, och inget i det nya gränssnittet är kört inloggat än. **Agentens
+förslag:** kunden onboardas i morgon i dagens app på main, som fungerar i dag och visar Leads. När L1 till L7
+är gröna slås läget `crm` på för kundens arbetsyta (L2 bygger växeln), och kunden möter det nya utan ny
+onboarding. Samma växel flyttar tillbaka om något inte håller. Väljer Anton att kunden ska börja direkt i
+det nya, måste L2 till L7 vara klara före onboardingen.
+
+### Det som väntar (prioriteten *senare*)
+
+Kunder och Data för kunderna (CRM-kärnan, tillägget), adminytan i det nya (Anton och Sebbe använder dagens
+`/admin` tills vidare), inloggning och onboarding i CRM:ets form (dagens sidor används), Kvitton, Att göra,
+Lärande, Kanaler och Integrationer, installera som app och kundens domän, SCB-nyckeln, juridiken för
+CRM-data (PUB, registerförteckning, gallring), kom igång och veckans utfall i översikten.
+
+### Sist: Support i demovyn
+
+Support behöver bara fungera i demovyn (arbetsytan i demoläge och förhandsvisningen). Översikten för Support
+finns. Ärenden, testchatt och överlämnade (5.7 till 5.9) byggs sist och bara så långt demon kräver. Punkter:
+UI-06, BES-06, SEC-09, BES-15.
+
+---
+
 ## 1. Det viktigaste på en halv sida
 
 1. **CRM-koden finns bara på grenen `crm`.** 110 commits före `main`, 107 före `development`, 0 efter

@@ -36,6 +36,7 @@ LAGESNAMN = {
     "vantar_anton": "väntar på Anton",
     "okant": "okänt",
 }
+PRIONAMN = {"leads": "Leads skarpt", "senare": "senare", "support_demo": "Support i demo, sist"}
 VEMNAMN = {"agent": "agent", "anton": "Anton", "sebbe_eller_agent": "Sebbe eller agent", "kund": "kund"}
 
 
@@ -58,6 +59,20 @@ def main() -> int:
         f"Kartlagd {data.get('datum', '?')}. {len(alla)} punkter: "
         + ", ".join(f"{LAGESNAMN[k]} {lagen.get(k, 0)}" for k in LAGESNAMN) + ".",
         "",
+        f"**Prioritering:** {data.get('prioritering', '')}",
+        "",
+        "## Leads skarpt på main: alla punkter som inte är klara",
+        "",
+        "Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) står i `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Resten väntar tills Leads är i drift.",
+        "",
+        "| Id | Punkt | Läge | Vem |",
+        "|---|---|---|---|",
+    ]
+    for p in alla:
+        if p.get("prioritet") == "leads" and p["lage"] != "klart":
+            rader.append(f"| [{p['id']}](#{p['id'].lower()}) | {cell(p['rubrik'])} | {LAGESNAMN.get(p['lage'], p['lage'])} | {VEMNAMN.get(p['vem'], p['vem'])} |")
+    rader += [
+        "",
         "## Sammanställning per område",
         "",
         "| Område | Punkter | " + " | ".join(LAGESNAMN.values()) + " |",
@@ -70,16 +85,16 @@ def main() -> int:
     rader.append("")
     for o in data["omraden"]:
         rader += [f"## {OMRADESNAMN.get(o['omrade'], o['omrade'])}", "",
-                  "| Id | Punkt | Läge | Vem | Beror på |", "|---|---|---|---|---|"]
+                  "| Id | Punkt | Prioritet | Läge | Vem | Beror på |", "|---|---|---|---|---|---|"]
         for p in o["punkter"]:
-            rader.append(f"| [{p['id']}](#{p['id'].lower()}) | {cell(p['rubrik'])} | {LAGESNAMN.get(p['lage'], p['lage'])} | "
+            rader.append(f"| [{p['id']}](#{p['id'].lower()}) | {cell(p['rubrik'])} | {PRIONAMN.get(p.get('prioritet'), '-')} | {LAGESNAMN.get(p['lage'], p['lage'])} | "
                          f"{VEMNAMN.get(p['vem'], p['vem'])} | {cell(', '.join(p.get('beror_pa') or [])) or '-'} |")
         rader.append("")
         for p in o["punkter"]:
             rader += [
                 f"### {p['id']}",
                 "",
-                f"**{p['rubrik']}** ({LAGESNAMN.get(p['lage'], p['lage'])}, {VEMNAMN.get(p['vem'], p['vem'])})",
+                f"**{p['rubrik']}** ({LAGESNAMN.get(p['lage'], p['lage'])}, {VEMNAMN.get(p['vem'], p['vem'])}, prioritet: {PRIONAMN.get(p.get('prioritet'), '-')})",
                 "",
                 f"- **Vad som ska vara sant:** {p['vad']}",
                 f"- **Bevis för läget:** {p['bevis']}",

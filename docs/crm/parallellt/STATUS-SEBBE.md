@@ -7,9 +7,11 @@ Antons orkestrator flyttar in raderna i `STATUS-MIGRERING.md` och besluten i `BE
 
 | Beställning | Läge | Commits | Inte byggda rader (ID och skäl) | Saknas i backenden | Bilder |
 |---|---|---|---|---|---|
-| 5.15 | inte påbörjat | | | | |
-| 5.16 | inte påbörjat | | | | |
-| 5.14 | inte påbörjat | | | | |
+| L1: 5.5 utom Kvitton | inte påbörjat | | | | |
+| L4: SEC-08 demolänken | väntar på Antons ja | | | | |
+| L4: SEC-02 till SEC-04 webbpoolens fält | väntar på Antons ja | | | | |
+| L4: SEC-10 spärr för utskick under kundbesök | väntar på Antons ja | | | | |
+| L4: SEC-15, REL-23 CRM-API:t för kunder | väntar på Antons ja | | | | |
 
 ## Förkontrollen
 

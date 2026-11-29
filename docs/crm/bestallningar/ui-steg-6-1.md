@@ -1,4 +1,8 @@
-# Steg 6.1: växlingens kod bakom flaggor (etapp E i `docs/crm/VAXLINGEN-TILL-MAIN.md`)
+# Steg 6.1: växlingens kod bakom flaggor (L2 i `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0)
+
+**Bara Leads (Antons beslut 2026-11-29):** kunden som växlas har produkten Leads, inte Support och inte
+tillägget Snajp CRM. Allt nedan byggs så att en sådan kund når Översikten, Leads, Inställningar och
+arbetsytemenyn i det nya, och ingenting annat. Support och CRM-kärnan för kunder är inte en del av steget.
 
 Bildernas prefix: `61-`, och de sparas i `docs/crm/bilder/fas6/`. Läs först `docs/crm/VAXLINGEN-TILL-MAIN.md`
 § 2 etapp E och varje punkt nedan i `docs/crm/vaxling/PUNKTERNA.md` (vad, bevis, åtgärd, risk). Punkternas
@@ -24,13 +28,16 @@ en additiv migration för flaggan per arbetsyta (punkt 3), om den behövs.
 5. **Omdirigeringarna** (UI-20 till UI-24): tabellen i `lib/vaxling.ts`, ur funktionslistans tabell över
    gamla adresser, 307, frågeparametrarna bevarade, Leads-adresserna med parametrar, Inställningarnas
    gamla och nya sluggar, bara när `anvanderCrm` är sant. Test som går igenom hela tabellen.
-6. **Startsidorna och länkarna** (UI-17 till UI-19, UI-25, UI-26, UI-32, UI-36): efter inloggning och
+6. **Inställningar som inte är byggda** leder till dagens `/settings/<sektion>` från inställningsskalets
+   meny (en post per sektion som Leads-kunden ser i dag, märkt så att det syns att den öppnas i
+   arbetsytan), i stället för att saknas. Läs `lib/routes.ts` för vilka sektioner en Leads-kund ser.
+7. **Startsidorna och länkarna** (UI-17 till UI-19, UI-25, UI-26, UI-32, UI-36): efter inloggning och
    onboarding, vybytet, adminlayouten, appmanifestet och 404-sidan följer `anvanderCrm`. Backendens länkar
    till `/admin` fortsätter fungera.
-7. **Förhandsvisningen** (UI-29, UI-28): varje `/api/`-anrop och server action som inte fångas under
+8. **Förhandsvisningen** (UI-29, UI-28): varje `/api/`-anrop och server action som inte fångas under
    `/forhandsvisning/` svarar 404 med en tydlig kod i stället för att gå till riktiga API:t, med test.
    `robots` stänger `/forhandsvisning` och `/crm` (SEC-34, UI-35).
-8. **Strömbrytaren** (REL-31): beskriv i rapporten var en `CRM_AKTIV=0` skulle sitta i backenden. Bygg den
+9. **Strömbrytaren** (REL-31): beskriv i rapporten var en `CRM_AKTIV=0` skulle sitta i backenden. Bygg den
    inte här (backenden är utanför steget).
 
 ## Kontroller utöver de gemensamma

@@ -20,7 +20,8 @@
       "REL-23",
       "REL-30",
       "REL-34"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-01",
@@ -31,7 +32,8 @@
      "atgard": "Kör om `git fetch origin` och räkningen direkt före PR:en. Har development gått vidare: `git merge origin/development` in i crm (aldrig rebase), och ge nya migrationer nästa lediga nummer (HANDOFF-2026-11-28.md:308-310).",
      "vem": "agent",
      "risk_om_det_missas": "En PR mot en inaktuell bas ger konflikter, eller CRM-migrationer med nummer som krockar med Sebbes nya.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-02",
@@ -42,7 +44,8 @@
      "atgard": "Inget. Kontrollera igen före release-PR:en.",
      "vem": "agent",
      "risk_om_det_missas": "Liten. En hotfix direkt på main skulle visa sig här först.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-03",
@@ -55,7 +58,8 @@
      "risk_om_det_missas": "Konflikter upptäcks först i GitHub, mitt i Antons granskning.",
      "beror_pa": [
       "REL-01"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-04",
@@ -66,7 +70,8 @@
      "atgard": "Anton beslutar om nuvarande development släpps till main FÖRE crm -> development. Rekommendation: ja, med en egen release-PR. Då bär CRM-releasen bara 160 till 168 och CRM-koden.",
      "vem": "anton",
      "risk_om_det_missas": "En release med två oberoende stora ändringar, där ett fel inte går att härleda och en återställning tar med båda.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-05",
@@ -77,7 +82,8 @@
      "atgard": "Den pågående omgången committar sina filer med sökvägar (`git commit -F <fil> -- <filer>`) och pushar till crm. Före PR:en: `git checkout -- AGENTS.md`, och `git status --short` ska vara tomt.",
      "vem": "agent",
      "risk_om_det_missas": "Steg 5.3 tappas vid ett avbrott, eller så följer AGENTS.md med i PR:en.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-06",
@@ -88,7 +94,8 @@
      "atgard": "Skriv om tabellen i STATUS-MIGRERING.md § Befintliga filer ur `git diff --stat origin/development...HEAD -- . ':!docs/crm' ':!app/crm' ':!components/crm/app' ':!lib/crm' ':!snajp-support/app/crm' ':!app/api/snajp-support/crm' ':!app/forhandsvisning/crm' ':!snajp-support/tests/crm'`, och för in samma lista i PR-texten.",
      "vem": "agent",
      "risk_om_det_missas": "En ändring i delad kod, till exempel i proxyn eller sändspärren, går igenom granskningen osedd och påverkar dagens kunder.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-07",
@@ -99,7 +106,8 @@
      "atgard": "Mät hur stor `prospects` är i main innan releasen, med en läsande väg som redan godkänts. Är den stor: lägg releasen på en lugn tid eller skriv om 168 med `create index concurrently` (i en migration utan transaktion). Det är ett beslut, eftersom railway_migrate kör varje fil i en transaktion (scripts/railway_migrate.py:117).",
      "vem": "agent",
      "risk_om_det_missas": "Indexbygget låser skrivningar till prospects under releasen, och leadskörningar står still så länge.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-08",
@@ -112,7 +120,8 @@
      "risk_om_det_missas": "Ett fel i asyncpg:s typhärledning eller i en migration syns först i produktionen.",
      "beror_pa": [
       "REL-14"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-09",
@@ -123,7 +132,8 @@
      "atgard": "Skriv `docs/crm/ATERSTALLNING.md`: (a) kod tillbaka, schemat kvar. Det är normalfallet och fungerar eftersom allt är additivt: dagens kod läser inga crm_*-tabeller, och ss_api_keys nya kolumner har standardvärden. (b) Schemat tillbaka, bara på Antons ord och efter export: `drop table ... crm_* cascade`, `alter table ss_api_keys drop column if exists omfang, namn, revoked_at`, `drop index if exists prospects_kund_sparrad_idx`, 161:s check-villkor tillbaka till 060:s lista (fäller om någon arbetsyta har 'crm' i addons), och raderna 160 till 168 ur `supabase_migrations.schema_migrations`. Kör det aldrig mot main utan Antons ord.",
      "vem": "agent",
      "risk_om_det_missas": "Vid ett allvarligt fel improviseras SQL mot produktionen under tidspress.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-10",
@@ -136,7 +146,8 @@
      "risk_om_det_missas": "Sändvakten faller på en saknad tabell, och leadsutskicken stoppas eller ger fel tills migrationen gått.",
      "beror_pa": [
       "REL-08"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-11",
@@ -147,7 +158,8 @@
      "atgard": "Anton beslutar: (a) om Verify och `releasens migrationer` ska bli krävda statuskontroller på main, (b) om code owner-review ska krävas på riktigt, och (c) om admins förbikoppling ska stå kvar. Agenten rättar sedan DEPLOY.md och CLAUDE.md så att de beskriver det som gäller. Agenten mergar aldrig till main, även om token tekniskt kan.",
      "vem": "anton",
      "risk_om_det_missas": "En röd migrationskontroll stoppar inte mergen, och en agent med Antons token kan tekniskt merga till main.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-12",
@@ -158,7 +170,8 @@
      "atgard": "Anton ger ett uttryckligt ja till just PR:en crm -> development. Agenten öppnar PR:en men mergar den inte. Mergen görs av Anton efter grön Verify och pr-granskning.",
      "vem": "anton",
      "risk_om_det_missas": "En push eller merge till development deployar direkt till spegeln av produktionen och kör migrationerna där, utan att någon granskat.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-13",
@@ -171,7 +184,8 @@
      "risk_om_det_missas": "Liten. Kontrollen finns men stoppar inget av sig själv.",
      "beror_pa": [
       "REL-11"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-14",
@@ -184,7 +198,8 @@
      "risk_om_det_missas": "Typfel utanför CRM-mapparna eller asyncpg-fel i CRM-lagret upptäcks först i Railway-bygget eller i drift.",
      "beror_pa": [
       "REL-12"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-15",
@@ -197,7 +212,8 @@
      "risk_om_det_missas": "pr-granskning fäller PR:en, eller så godkänner Anton på ofullständigt underlag.",
      "beror_pa": [
       "REL-06"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-16",
@@ -208,7 +224,8 @@
      "atgard": "Efter mergen: läs `railway logs --service migrera --environment development` och Actions-jobbet `migrera`, och kontrollera `/api/health` på development.",
      "vem": "agent",
      "risk_om_det_missas": "Ett tyst fel i migrationerna i development upptäcks först av release-PR:ens kontroll.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-17",
@@ -219,7 +236,8 @@
      "atgard": "Rätta DEPLOY.md:18 till `main` i samma ändring som VAXLINGEN-TILL-MAIN.md skrivs.",
      "vem": "agent",
      "risk_om_det_missas": "Någon följer tabellen och pushar till den pensionerade railway-main.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-18",
@@ -230,7 +248,8 @@
      "atgard": "Inget att skapa. Skriv det i VAXLINGEN-TILL-MAIN.md, så att ingen lägger upp en egen CRM-tjänst i main.",
      "vem": "agent",
      "risk_om_det_missas": "Liten.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-19",
@@ -241,7 +260,8 @@
      "atgard": "Anton beslutar om nyckelns villkor. Därefter läggs värdet in med api-key-setup-skillen (SCB_API_NYCKEL på api i development och main). Agenten skriver aldrig ut värdet.",
      "vem": "anton",
      "risk_om_det_missas": "Knappen Hämta ur registret svarar 503 för varje kund i produktionen.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "REL-20",
@@ -252,7 +272,8 @@
      "atgard": "Läs variablerna på web i development och main med `scripts/railway.py` (bara läsning) och kontrollera att CRM_FORHANDSVISNING saknas. Lägg kontrollen i scripts/verify_railway.py.",
      "vem": "agent",
      "risk_om_det_missas": "Den inloggade ytan i produktionen leder om till påhittad data (ytan ser ut att fungera men visar fel).",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-21",
@@ -265,7 +286,8 @@
      "risk_om_det_missas": "Synkfel hos kunder blir inga ärenden, och supporten får aldrig veta.",
      "beror_pa": [
       "REL-34"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-22",
@@ -276,7 +298,8 @@
      "atgard": "Anton bekräftar att säkerhetskopior är påslagna för mains volym, och att ett återställningsprov gjorts. Agenten läser volymens storlek och fyllnadsgrad (bara läsning) och skriver dem i VAXLINGEN-TILL-MAIN.md.",
      "vem": "anton",
      "risk_om_det_missas": "Kundernas CRM-register och filer kan inte återställas efter ett fel, och volymen kan bli full.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-23",
@@ -287,7 +310,8 @@
      "atgard": "Anton beslutar om det ska vara så. Om inte: lägg en grind i proxyn (403 för /api/crm/* utan plattformsadmin) eller i crm.py tills fas 6, med test, i samma PR.",
      "vem": "anton",
      "risk_om_det_missas": "En kund på provperiod kan använda ett ej lanserat CRM och skapa API-nycklar i produktionen innan pris och villkor är bestämda.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-24",
@@ -298,7 +322,8 @@
      "atgard": "Lägg till \"/crm\" och \"/forhandsvisning\" i disallow och överväg noindex på förhandsvisningarna, i samma PR.",
      "vem": "agent",
      "risk_om_det_missas": "Ett ej lanserat gränssnitt med påhittade bolag indexeras under snajps produktionsdomän.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-25",
@@ -309,7 +334,8 @@
      "atgard": "Läs crm/webhooks.py och supportrapport.py med frågan: vad skickas ut från en spegel? Om något kan nå en extern mottagare: grinda på samma sätt som scheduler.skickas_har, med test, före mergen till development.",
      "vem": "agent",
      "risk_om_det_missas": "En prövning i spegeln skickar webhooks eller mejl till riktiga mottagare.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-26",
@@ -320,7 +346,8 @@
      "atgard": "Skriv i VAXLINGEN-TILL-MAIN.md: (1) CRM-data i main syns inte i development, så prövningar i development görs på en provkund där, (2) en manuell spegling med railway_seed_dev tömmer CRM-tabellerna i development, och (3) migrationerna körs alltid i development före main, annars stoppar synken. Om CRM ska speglas till development är Antons beslut.",
      "vem": "agent",
      "risk_om_det_missas": "Förvirring när data saknas i development, eller att synken stannar om main migreras först.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-27",
@@ -331,7 +358,8 @@
      "atgard": "Anton beslutar före produktionen. Det skrivs i BESLUT.md och i PUB-avtalets beskrivning.",
      "vem": "anton",
      "risk_om_det_missas": "Produktionen sparar persondata (crm_personer) utan beslutad lagringstid.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "REL-28",
@@ -344,7 +372,8 @@
      "risk_om_det_missas": "Antingen en granskning som inte går att göra ordentligt, eller 104 MB bilder för alltid i mains historik.",
      "beror_pa": [
       "REL-06"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-29",
@@ -357,7 +386,8 @@
      "risk_om_det_missas": "Dagens kunder får ändrat utskicksbeteende eller trasig stil utan att någon sett det.",
      "beror_pa": [
       "REL-34"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-30",
@@ -368,7 +398,8 @@
      "atgard": "Skriv `docs/crm/ATERSTALLNING.md` (samma fil som REL-09): (1) snabbast är att i Railway, under tjänsterna web och api i miljön main, Deployments, välja föregående lyckade deploy och Redeploy. Det är Antons handgrepp, eller ett skript via scripts/railway.py om han vill. (2) Varaktigt: PR med `git revert -m 1 <merge-sha>` mot development och en ny release-PR. (3) Schemat står kvar (additivt). (4) Stäng av jobben med CRM_STADJOBB=0 och CRM_SUPPORTARENDEN=0. Skriv in sha:n för mains senaste deploy före releasen.",
      "vem": "agent",
      "risk_om_det_missas": "Ett fel i produktionen blir långvarigt medan någon letar efter hur man backar.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-31",
@@ -381,7 +412,8 @@
      "risk_om_det_missas": "Ett fel i webhookjobbet går bara att stoppa med en ny deploy.",
      "beror_pa": [
       "REL-23"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-32",
@@ -392,7 +424,8 @@
      "atgard": "Rätta variabellistan till fem i DEPLOY.md och HANDOFF. Flytta tillbaka meningen om deploymentTriggers under identitetstabellen. Anton beslutar om miljön ska stå kvar som förhandsvisning medan fas 5 byggs på crm, eller tas bort (Railway, miljön crm, Delete).",
      "vem": "agent",
      "risk_om_det_missas": "Fel dokumentation när någon felsöker miljöerna.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "REL-33",
@@ -405,7 +438,8 @@
      "risk_om_det_missas": "CRM:et öppnas för kunder innan halva appen finns där, eller så tas dagens app bort för tidigt.",
      "beror_pa": [
       "REL-34"
-     ]
+     ],
+     "prioritet": "senare"
     },
     {
      "id": "REL-34",
@@ -418,7 +452,8 @@
      "risk_om_det_missas": "Fältnamn som skiljer sig mellan förhandsvisningens påhittade svar och backenden syns först hos kunden.",
      "beror_pa": [
       "REL-08"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-35",
@@ -429,7 +464,8 @@
      "atgard": "Före PR:en: lista öppna PR:er mot crm (`gh pr list --base crm`). Anton avgör om de ska in före eller efter. Frys crm under granskningen.",
      "vem": "anton",
      "risk_om_det_missas": "Halvfärdigt parallellt arbete följer med till development, eller så krockar det med granskningen.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "REL-36",
@@ -440,7 +476,8 @@
      "atgard": "Skriv docs/crm/VAXLINGEN-TILL-MAIN.md med punkterna REL-00 till REL-37 (läge, bevis, åtgärd, vem), commit och push till crm, och uppdatera HANDOFF-2026-11-29.md § 0.",
      "vem": "agent",
      "risk_om_det_missas": "Kartläggningen lever bara i den här sessionen och försvinner vid nästa överlämning.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "REL-37",
@@ -454,7 +491,8 @@
      "beror_pa": [
       "REL-11",
       "REL-14"
-     ]
+     ],
+     "prioritet": "leads"
     }
    ],
    "osakert": [
@@ -486,7 +524,8 @@
       "VER-09",
       "VER-10"
      ],
-     "risk_om_det_missas": "Fält som heter fel i förhandsvisningen syns först hos kunderna i produktion, med tomma eller trasiga vyer"
+     "risk_om_det_missas": "Fält som heter fel i förhandsvisningen syns först hos kunderna i produktion, med tomma eller trasiga vyer",
+     "prioritet": "leads"
     },
     {
      "id": "VER-02",
@@ -497,7 +536,8 @@
      "atgard": "1) Starta Docker Desktop och `docker run -d --name snajp-pg -e POSTGRES_PASSWORD=localdev -p 5432:5432 -v D:/snajp-pg:/var/lib/postgresql/data pgvector/pgvector:pg16` (volymen på D:). 2) `python scripts/lokal_stack.py --kontrollera`, sedan `--apply`. 3) Backenden enligt NASTA_STEG i skriptet, webben med `npm run dev` eller produktionsbygge (bygge på C: kräver minneskontroll först, CLAUDE.md). 4) Kör skriptet igen för SNAJP_KEY_*. Kontrollera ledigt virtuellt minne (>4 GB) före varje tung process",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Utan den enda tillåtna lokala vägen går inget att köra inloggat; development-databasen får aldrig nås lokalt"
+     "risk_om_det_missas": "Utan den enda tillåtna lokala vägen går inget att köra inloggat; development-databasen får aldrig nås lokalt",
+     "prioritet": "leads"
     },
     {
      "id": "VER-03",
@@ -510,7 +550,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Vyerna visar tomlägen eller 'tillägget saknas' och ser ut att fungera utan att något är prövat"
+     "risk_om_det_missas": "Vyerna visar tomlägen eller 'tillägget saknas' och ser ut att fungera utan att något är prövat",
+     "prioritet": "leads"
     },
     {
      "id": "VER-04",
@@ -523,7 +564,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "En migration eller en asyncpg-parameter faller först mot development eller produktionen, där migrera-jobbet kör av sig självt"
+     "risk_om_det_missas": "En migration eller en asyncpg-parameter faller först mot development eller produktionen, där migrera-jobbet kör av sig självt",
+     "prioritet": "leads"
     },
     {
      "id": "VER-05",
@@ -534,7 +576,8 @@
      "atgard": "Med Antons ja: öppna en utkast-PR från crm mot development (ingen merge, ingen push till development) så att verify körs, eller lägg till grenen crm under push.branches i verify.yml på grenen. Läs jobbet databastester och åtgärda fel",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Releasen blir första gången CI ser 107 commits, och ett rött jobb stoppar releasen eller missas"
+     "risk_om_det_missas": "Releasen blir första gången CI ser 107 commits, och ett rött jobb stoppar releasen eller missas",
+     "prioritet": "leads"
     },
     {
      "id": "VER-06",
@@ -548,7 +591,8 @@
       "VER-02",
       "VER-03"
      ],
-     "risk_om_det_missas": "Regressioner i CRM-vyerna upptäcks av kunder, och växlingen saknar en mekanisk grind"
+     "risk_om_det_missas": "Regressioner i CRM-vyerna upptäcks av kunder, och växlingen saknar en mekanisk grind",
+     "prioritet": "leads"
     },
     {
      "id": "VER-07",
@@ -561,7 +605,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Ett fältnamn som skiljer sig ger en tom eller trasig vy i produktion trots att förhandsvisningen ser rätt ut"
+     "risk_om_det_missas": "Ett fältnamn som skiljer sig ger en tom eller trasig vy i produktion trots att förhandsvisningen ser rätt ut",
+     "prioritet": "leads"
     },
     {
      "id": "VER-08",
@@ -572,7 +617,8 @@
      "atgard": "Skriv docs/crm/TESTPLAN-VAXLING.md med en rad per vy (21 sidor, paneler, dialoger) och kolumner: roller (plattformsadmin egen arbetsyta, plattformsadmin i kundbesök, kund, läsroll, kund utan tillägg och utgången provperiod), isolering (annan kunds id), webbgrind (Alunix/Umeå mot övrig kund: fälten finns eller saknas i svaret), sv och en, 1440 ljust och mörkt samt 390, förlopp kvar efter omladdning, skickande vägar under kundbesök, 0 svar 4xx/5xx och 0 konsolfel, funktionslistans rad-ID mot gamla vyn, utfall och datum",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Växlingen avgörs på känsla, och en tappad funktion syns först hos kund"
+     "risk_om_det_missas": "Växlingen avgörs på känsla, och en tappad funktion syns först hos kund",
+     "prioritet": "leads"
     },
     {
      "id": "VER-09",
@@ -583,7 +629,8 @@
      "atgard": "För in läget per rad ur stegens commits och STATUS-anteckningar (rad-ID står i STATUS-tabellerna), och skriv ett skript som räknar lägena och fäller om en rad saknar läge eller skäl",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Det går inte att visa att inget tappats, och fas 5-grinden är omätbar"
+     "risk_om_det_missas": "Det går inte att visa att inget tappats, och fas 5-grinden är omätbar",
+     "prioritet": "leads"
     },
     {
      "id": "VER-10",
@@ -596,7 +643,8 @@
      "beror_pa": [
       "VER-11"
      ],
-     "risk_om_det_missas": "Den enda vägen att köra inloggat förblir maskinen, som har kraschat av minnesbrist; eller så frestas någon att testa mot development-spegeln"
+     "risk_om_det_missas": "Den enda vägen att köra inloggat förblir maskinen, som har kraschat av minnesbrist; eller så frestas någon att testa mot development-spegeln",
+     "prioritet": "leads"
     },
     {
      "id": "VER-11",
@@ -607,7 +655,8 @@
      "atgard": "Anton lägger GOOGLE_SERVICE_ACCOUNT_JSON (kreditprojektet) och SNAJP_ADMIN_PASSWORD på api-tjänsten i miljön crm via skillen api-key-setup; LLM_PROVIDER=gemini och en EU-region sätts av agenten",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "api-tjänsten i crm-miljön dör vid uppstart, eller frestas någon kopiera nycklar från development"
+     "risk_om_det_missas": "api-tjänsten i crm-miljön dör vid uppstart, eller frestas någon kopiera nycklar från development",
+     "prioritet": "leads"
     },
     {
      "id": "VER-12",
@@ -621,7 +670,8 @@
       "VER-02",
       "VER-03"
      ],
-     "risk_om_det_missas": "Ett fel i sändspärren skickar mejl till spärrade mottagare eller stoppar alla utskick hos alla kunder"
+     "risk_om_det_missas": "Ett fel i sändspärren skickar mejl till spärrade mottagare eller stoppar alla utskick hos alla kunder",
+     "prioritet": "leads"
     },
     {
      "id": "VER-13",
@@ -634,7 +684,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Knappar och kanter i dagens app ändras för alla kunder i samma release"
+     "risk_om_det_missas": "Knappar och kanter i dagens app ändras för alla kunder i samma release",
+     "prioritet": "leads"
     },
     {
      "id": "VER-14",
@@ -645,7 +696,8 @@
      "atgard": "Mät antalet rader i prospects i main med en läsande fråga (av Anton eller med hans ja), och avgör: köra releasen utanför utskicksfönstret 08-17 vardagar, eller göra indexet till en egen migration med create index concurrently utanför transaktionen (kräver stöd i railway_migrate.py)",
      "vem": "sebbe_eller_agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Utskick och körningar hänger medan indexet byggs vid releasen"
+     "risk_om_det_missas": "Utskick och körningar hänger medan indexet byggs vid releasen",
+     "prioritet": "leads"
     },
     {
      "id": "VER-15",
@@ -659,7 +711,8 @@
       "VER-02",
       "BES-12"
      ],
-     "risk_om_det_missas": "Kundens integration faller första dagen, och Snajp får inget ärende om det"
+     "risk_om_det_missas": "Kundens integration faller första dagen, och Snajp får inget ärende om det",
+     "prioritet": "senare"
     },
     {
      "id": "VER-16",
@@ -672,7 +725,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Fel post sparas eller visas efter snabba byten, och vyerna går inte att använda utan mus"
+     "risk_om_det_missas": "Fel post sparas eller visas efter snabba byten, och vyerna går inte att använda utan mus",
+     "prioritet": "senare"
     },
     {
      "id": "VER-17",
@@ -685,7 +739,8 @@
      "beror_pa": [
       "VER-06"
      ],
-     "risk_om_det_missas": "En kund ser plattformssektioner som Instruktioner eller tvåstegsverifiering"
+     "risk_om_det_missas": "En kund ser plattformssektioner som Instruktioner eller tvåstegsverifiering",
+     "prioritet": "leads"
     },
     {
      "id": "VER-18",
@@ -696,7 +751,8 @@
      "atgard": "Orkestratorn granskar omgång 2, committar med sökvägar (`git commit -F <fil> -- <filer>`) och pushar till crm. Skriv i HANDOFF-2026-11-29.md vad som var ocommittat om sessionen stannar",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Steg 5.3 försvinner om worktreet städas eller maskinen kraschar"
+     "risk_om_det_missas": "Steg 5.3 försvinner om worktreet städas eller maskinen kraschar",
+     "prioritet": "leads"
     },
     {
      "id": "VER-19",
@@ -707,7 +763,8 @@
      "atgard": "Uppdatera 5.2 och 5.3 i STATUS-MIGRERING.md, skriv VAXLINGEN-TILL-MAIN.md ur den här kartläggningen och lägg statussidans generator i docs/crm/verktyg/",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Nästa agent gör om arbete eller hoppar över en punkt som tros vara klar"
+     "risk_om_det_missas": "Nästa agent gör om arbete eller hoppar över en punkt som tros vara klar",
+     "prioritet": "leads"
     },
     {
      "id": "VER-20",
@@ -718,7 +775,8 @@
      "atgard": "Kontrolläs de återstående områdena när kvoten tillåter, och lägg frågan om vilka luckor som stoppar växlingen till Anton (BES-25)",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder som väntar sig ett CRM saknar sparade vyer, import och export i gränssnittet"
+     "risk_om_det_missas": "Kunder som väntar sig ett CRM saknar sparade vyer, import och export i gränssnittet",
+     "prioritet": "senare"
     },
     {
      "id": "BES-01",
@@ -732,7 +790,8 @@
       "VER-04",
       "VER-05"
      ],
-     "risk_om_det_missas": "Utan sammanslagning går CRM:et aldrig att pröva mot speglad data; med en för tidig sammanslagning körs oprövade migrationer mot spegeln"
+     "risk_om_det_missas": "Utan sammanslagning går CRM:et aldrig att pröva mot speglad data; med en för tidig sammanslagning körs oprövade migrationer mot spegeln",
+     "prioritet": "leads"
     },
     {
      "id": "BES-02",
@@ -746,7 +805,8 @@
       "VER-08",
       "BES-03"
      ],
-     "risk_om_det_missas": "Kunderna möter en halvfärdig växling, eller gamla länkar i mejl och bokmärken går sönder"
+     "risk_om_det_missas": "Kunderna möter en halvfärdig växling, eller gamla länkar i mejl och bokmärken går sönder",
+     "prioritet": "leads"
     },
     {
      "id": "BES-03",
@@ -757,7 +817,8 @@
      "atgard": "Fråga Anton: ska Bolag, Personer, Affärer, Uppgifter, Synk och Spärrar vara dolda för kunder utan tillägget när skalet blir standard, och ska tillägget synas i kundens katalog? Agenten kontrollerar sedan att navigeringsregistret (lib/crm/navigering.ts) döljer posterna i stället för att visa helsidesläget",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Varje kund med utgången provperiod landar på 'tillägget saknas' i halva menyn"
+     "risk_om_det_missas": "Varje kund med utgången provperiod landar på 'tillägget saknas' i halva menyn",
+     "prioritet": "leads"
     },
     {
      "id": "BES-04",
@@ -768,7 +829,8 @@
      "atgard": "Fråga Anton. Förslag i handoffen: det nya gränssnittet följer koden (visar bara det svaret bär, lib/crm/iris/webb.ts). Ska plattformsadmin se bedömningen som roll behövs en ändring i far_se",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Plattformsadmin ser inte bedömningen där han väntar sig, eller regel och kod glider isär"
+     "risk_om_det_missas": "Plattformsadmin ser inte bedömningen där han väntar sig, eller regel och kod glider isär",
+     "prioritet": "leads"
     },
     {
      "id": "BES-05",
@@ -779,7 +841,8 @@
      "atgard": "Med Antons ja: lägg lan, signal_detalj och source_name='webbpool' i dolj, med ett test i snajp-support/tests/leads, i en egen commit (gäller dagens app också)",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Den hemliga bedömningen läcker till alla kunder i API-svaren, oavsett gränssnitt"
+     "risk_om_det_missas": "Den hemliga bedömningen läcker till alla kunder i API-svaren, oavsett gränssnitt",
+     "prioritet": "leads"
     },
     {
      "id": "BES-06",
@@ -790,7 +853,8 @@
      "atgard": "Fråga Anton. Förslag i handoffen: grinda i ändpunkten, vilket kräver att proxyn märker plattformsadmin även när kundens nyckel används. Ska göras före steg 5.7",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder kan läsa Snajps driftsiffror i nätverksfliken"
+     "risk_om_det_missas": "Kunder kan läsa Snajps driftsiffror i nätverksfliken",
+     "prioritet": "support_demo"
     },
     {
      "id": "BES-07",
@@ -801,7 +865,8 @@
      "atgard": "Med Antons ja: spärra queue/*/approve, skicka-nu, schemalagg, konversationer/*/utkast/skicka, korningar/*/utkast/skicka*, listor/*/koa, kampanjer/*/skicka* i proxyn när sessionen är ett kundbesök, med test",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Ett test under kundbesök skickar ett riktigt mejl i kundens namn"
+     "risk_om_det_missas": "Ett test under kundbesök skickar ett riktigt mejl i kundens namn",
+     "prioritet": "leads"
     },
     {
      "id": "BES-08",
@@ -812,7 +877,8 @@
      "atgard": "Fråga Anton: ska admin kunna ändra med en uttrycklig bekräftelse, och i så fall i vilka vyer? Ingen förslag står skrivet utöver dagens läsläge",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Supporten kan inte hjälpa en kund efter växlingen, där dagens app tillåter det"
+     "risk_om_det_missas": "Supporten kan inte hjälpa en kund efter växlingen, där dagens app tillåter det",
+     "prioritet": "leads"
     },
     {
      "id": "BES-09",
@@ -823,7 +889,8 @@
      "atgard": "Fråga Anton; ta bort kortet om svaret är nej",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "En ny skrivväg för kundval i produktion som Anton inte beställt"
+     "risk_om_det_missas": "En ny skrivväg för kundval i produktion som Anton inte beställt",
+     "prioritet": "senare"
     },
     {
      "id": "BES-10",
@@ -834,7 +901,8 @@
      "atgard": "Fråga Anton; byggarens skäl står i STATUS (Återuppta väcker motorn utanför vilans takt)",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder som pausar i dag hittar inte knappen efter växlingen"
+     "risk_om_det_missas": "Kunder som pausar i dag hittar inte knappen efter växlingen",
+     "prioritet": "senare"
     },
     {
      "id": "BES-11",
@@ -845,7 +913,8 @@
      "atgard": "Fråga Anton; att göra API:ts kod enhetlig ändrar ett svar som integrationer läser och bör göras före första kundens integration",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kundlistan och utfallen beter sig på ett sätt ingen beslutat, och API:t ändras efter att kunder byggt mot det"
+     "risk_om_det_missas": "Kundlistan och utfallen beter sig på ett sätt ingen beslutat, och API:t ändras efter att kunder byggt mot det",
+     "prioritet": "senare"
     },
     {
      "id": "BES-12",
@@ -858,7 +927,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Adaptrarna är skrivna efter dokumentation och kan fela mot verkliga svar"
+     "risk_om_det_missas": "Adaptrarna är skrivna efter dokumentation och kan fela mot verkliga svar",
+     "prioritet": "senare"
     },
     {
      "id": "BES-13",
@@ -869,7 +939,8 @@
      "atgard": "Anton läser SCB:s villkor och avgör; vid ja läggs nyckeln med api-key-setup. Vid nej: dölj rutan Hämta ur registret i stället för att visa 503",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunderna ser en funktion som alltid svarar att registret inte går att nå, eller Snajp bryter mot SCB:s villkor"
+     "risk_om_det_missas": "Kunderna ser en funktion som alltid svarar att registret inte går att nå, eller Snajp bryter mot SCB:s villkor",
+     "prioritet": "senare"
     },
     {
      "id": "BES-14",
@@ -880,7 +951,8 @@
      "atgard": "Fråga Anton. Förslag i funktionslistan: Lärande under Arbetsyta, Analys som kort, Assistent utelämnas",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Steg 5.10, 5.11 och 5.20 kan inte byggas, och demon saknas efter växlingen"
+     "risk_om_det_missas": "Steg 5.10, 5.11 och 5.20 kan inte byggas, och demon saknas efter växlingen",
+     "prioritet": "senare"
     },
     {
      "id": "BES-15",
@@ -891,7 +963,8 @@
      "atgard": "Fråga Anton och Sebbe; steg 5.4 och 5.9 bygger ytorna oavsett",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Två ytor för samma sak efter växlingen, eller en portal som stängs utan ersättning"
+     "risk_om_det_missas": "Två ytor för samma sak efter växlingen, eller en portal som stängs utan ersättning",
+     "prioritet": "support_demo"
     },
     {
      "id": "BES-16",
@@ -902,7 +975,8 @@
      "atgard": "Fråga Anton; inget förslag står skrivet",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Team syns för fel roll, och kostnaden visas i kronor på ett ställe och dollar på ett annat"
+     "risk_om_det_missas": "Team syns för fel roll, och kostnaden visas i kronor på ett ställe och dollar på ett annat",
+     "prioritet": "senare"
     },
     {
      "id": "BES-17",
@@ -913,7 +987,8 @@
      "atgard": "Fråga Anton",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "En funktion tappas utan att någon beslutat det"
+     "risk_om_det_missas": "En funktion tappas utan att någon beslutat det",
+     "prioritet": "senare"
     },
     {
      "id": "BES-18",
@@ -924,7 +999,8 @@
      "atgard": "Fråga Anton; mönstret finns i AffarerVy",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Liten; ingen funktion tappas"
+     "risk_om_det_missas": "Liten; ingen funktion tappas",
+     "prioritet": "senare"
     },
     {
      "id": "BES-19",
@@ -935,7 +1011,8 @@
      "atgard": "Fråga Anton. Utan beslut: lägg crm_* i SYNK med regler per rad (som ss_*) och ge synk_las läsrätt i en ny migration (mönster: migration 122), eller uteslut dem uttryckligen också i den fulla speglingen så att de två vägarna säger samma sak",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Development-regeln (spegel av produktionen) gäller inte för CRM:et, och de två speglingsvägarna beter sig olika"
+     "risk_om_det_missas": "Development-regeln (spegel av produktionen) gäller inte för CRM:et, och de två speglingsvägarna beter sig olika",
+     "prioritet": "leads"
     },
     {
      "id": "BES-20",
@@ -946,7 +1023,8 @@
      "atgard": "Anton tar texten till jurist; agenten skriver utkast till avtalsbilaga och registerpost ur SVENSK-STANDARD.md",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunders kundregister behandlas utan avtalsgrund när CRM:et öppnas"
+     "risk_om_det_missas": "Kunders kundregister behandlas utan avtalsgrund när CRM:et öppnas",
+     "prioritet": "senare"
     },
     {
      "id": "BES-21",
@@ -957,7 +1035,8 @@
      "atgard": "Bygg listan och raderingen vid avtalsslut i snajp-support/app/crm/ med tester och en ruta i Inställningar, Dataskydd (steg 5.5)",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Kundregistret sparas utan gräns efter avtalsslut"
+     "risk_om_det_missas": "Kundregistret sparas utan gräns efter avtalsslut",
+     "prioritet": "senare"
     },
     {
      "id": "BES-22",
@@ -970,7 +1049,8 @@
      "beror_pa": [
       "BES-06"
      ],
-     "risk_om_det_missas": "Kunder kan läsa demobesöken i nätverksfliken trots Antons beslut"
+     "risk_om_det_missas": "Kunder kan läsa demobesöken i nätverksfliken trots Antons beslut",
+     "prioritet": "leads"
     },
     {
      "id": "BES-23",
@@ -981,7 +1061,8 @@
      "atgard": "Lägg en genomgångslista med adresser i förhandsvisningen på Railway per vy och be Anton om dom; skriv domarna i BESLUT.md",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Ytor släpps till kunder som Anton underkänner efteråt"
+     "risk_om_det_missas": "Ytor släpps till kunder som Anton underkänner efteråt",
+     "prioritet": "leads"
     },
     {
      "id": "BES-24",
@@ -994,7 +1075,8 @@
      "beror_pa": [
       "BES-23"
      ],
-     "risk_om_det_missas": "Små fel i kundens första möte med det nya gränssnittet"
+     "risk_om_det_missas": "Små fel i kundens första möte med det nya gränssnittet",
+     "prioritet": "leads"
     },
     {
      "id": "BES-25",
@@ -1005,7 +1087,8 @@
      "atgard": "Fråga Anton; växlingens grind i planen är funktionslistan över dagens app (PLAN-MIGRERING.md:136), inte pariteten",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Växlingen dras ut för saker kunderna inte har i dag, eller släpps utan saker Anton räknar med"
+     "risk_om_det_missas": "Växlingen dras ut för saker kunderna inte har i dag, eller släpps utan saker Anton räknar med",
+     "prioritet": "senare"
     },
     {
      "id": "BES-26",
@@ -1016,7 +1099,8 @@
      "atgard": "Inget beslut kvar; bygg SEK-formatet i hela ytan före växlingen",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Liten"
+     "risk_om_det_missas": "Liten",
+     "prioritet": "senare"
     },
     {
      "id": "KUND-01",
@@ -1027,7 +1111,8 @@
      "atgard": "Inget att flytta för dagens funktioner. Säg i kundinformationen att Bolag och Personer är tomma tills kunden synkar eller laddar upp",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder tror att deras kunder försvunnit när CRM-delen är tom"
+     "risk_om_det_missas": "Kunder tror att deras kunder försvunnit när CRM-delen är tom",
+     "prioritet": "leads"
     },
     {
      "id": "KUND-02",
@@ -1040,7 +1125,8 @@
      "beror_pa": [
       "BES-01"
      ],
-     "risk_om_det_missas": "Två register för samma kunder, och Iris utesluter mot båda utan att kunden ser varför"
+     "risk_om_det_missas": "Två register för samma kunder, och Iris utesluter mot båda utan att kunden ser varför",
+     "prioritet": "senare"
     },
     {
      "id": "KUND-03",
@@ -1051,7 +1137,8 @@
      "atgard": "Anton eller Sebbe listar kunderna med integration (läsande fråga mot main med hans ja). Agenten skriver en kort guide per källsystem (vem anropar /api/crm/v1/sync, vilken nyckel, var den skapas i /crm/utvecklare) i docs/crm/API.md",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder förväntar sig att deras HubSpot dyker upp i CRM:et av sig själv"
+     "risk_om_det_missas": "Kunder förväntar sig att deras HubSpot dyker upp i CRM:et av sig själv",
+     "prioritet": "senare"
     },
     {
      "id": "KUND-04",
@@ -1065,7 +1152,8 @@
       "BES-12",
       "BES-20"
      ],
-     "risk_om_det_missas": "Den kund CRM:et byggdes för kan inte skriva något, eller synkar fel fält"
+     "risk_om_det_missas": "Den kund CRM:et byggdes för kan inte skriva något, eller synkar fel fält",
+     "prioritet": "senare"
     },
     {
      "id": "KUND-05",
@@ -1078,7 +1166,8 @@
      "beror_pa": [
       "BES-03"
      ],
-     "risk_om_det_missas": "Kunder möter en spärrad CRM-del dag ett"
+     "risk_om_det_missas": "Kunder möter en spärrad CRM-del dag ett",
+     "prioritet": "leads"
     },
     {
      "id": "KUND-06",
@@ -1091,7 +1180,8 @@
      "beror_pa": [
       "BES-02"
      ],
-     "risk_om_det_missas": "Kunder tror att appen gått sönder och hör av sig till supporten"
+     "risk_om_det_missas": "Kunder tror att appen gått sönder och hör av sig till supporten",
+     "prioritet": "leads"
     },
     {
      "id": "KUND-07",
@@ -1104,7 +1194,8 @@
      "beror_pa": [
       "VER-03"
      ],
-     "risk_om_det_missas": "Isolering och läsroll prövas inte, eller prövas mot spegelns riktiga kunder"
+     "risk_om_det_missas": "Isolering och läsroll prövas inte, eller prövas mot spegelns riktiga kunder",
+     "prioritet": "leads"
     },
     {
      "id": "KUND-08",
@@ -1115,7 +1206,8 @@
      "atgard": "Följ ordningen; varje steg mot development eller main kräver Antons uttryckliga ord",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Ett halvfärdigt gränssnitt når kunder eller spegeln utan beslut"
+     "risk_om_det_missas": "Ett halvfärdigt gränssnitt når kunder eller spegeln utan beslut",
+     "prioritet": "leads"
     }
    ],
    "osakert": [
@@ -1144,7 +1236,8 @@
      "beror_pa": [
       "REL-01",
       "REL-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "DB-02",
@@ -1155,7 +1248,8 @@
      "atgard": "Kör om kontrollen före sammanslagningen: `git fetch origin && git ls-tree --name-only origin/development db/migrations/ | tail -5`. Har development fått en ny migration, slå ihop development IN i grenen (aldrig rebase) och kontrollera att CRM-filernas tidsstämplar fortfarande sorterar efter den. Byt aldrig namn på en migration som redan körts någonstans: liggarens nyckel är filnamnet utan .sql (scripts/railway_migrate.py:98-101, 146-171).",
      "vem": "agent",
      "risk_om_det_missas": "En migration som byter namn efter körning körs en gång till. Ett nummer som delas av två filer gör loggarna förvirrande, men ordningen styrs av tidsstämpeln.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "DB-03",
@@ -1168,7 +1262,8 @@
      "risk_om_det_missas": "Släpps CRM-koden utan 156 skapas inga plattformsärenden. Felet fångas och loggas (supportrapport.py:318-321) men går inte att se utifrån.",
      "beror_pa": [
       "REL-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "DB-04",
@@ -1179,7 +1274,8 @@
      "atgard": "Ingen åtgärd.",
      "vem": "agent",
      "risk_om_det_missas": "Ingen känd risk.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "DB-05",
@@ -1192,7 +1288,8 @@
      "risk_om_det_missas": "Körningar och utskick som skriver till prospects väntar tills indexet är byggt. Med en stor tabell kan det bli sekunder eller mer.",
      "beror_pa": [
       "REL-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "DB-06",
@@ -1205,7 +1302,8 @@
      "risk_om_det_missas": "Varje skrivning i CRM:et loggar en händelse. Om den insertn fäller, faller alla CRM-skrivningar i drift.",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "DB-07",
@@ -1218,7 +1316,8 @@
      "risk_om_det_missas": "Ett typfel i drift fäller CRM-rutterna med 500. Det fäller också leadsflödets sändspärr, som läser spärrlistan i varje utskick (se JOB-05).",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "DB-08",
@@ -1229,7 +1328,8 @@
      "atgard": "Efter varje push: `gh run list --workflow migrera.yml --limit 3`, sedan `gh run view <id> --log | grep -E '  [+!] '`. Rader med `+ 20261126090000_160_crm_grund` till `+ 20261127120000_168_crm_reklamsparr` ska finnas, och ingen rad med `!`. Railways tjänstlogg är den andra källan (`railway logs --service migrera-main --environment main`, bara läsning).",
      "vem": "agent",
      "risk_om_det_missas": "En migration som fäller stoppar kedjan, och ingen ser det om ingen läser jobbet.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "DB-09",
@@ -1240,7 +1340,8 @@
      "atgard": "Ingen åtgärd. När 165, 167 och 168 har gått i main ska raderna i SENA_KOLUMNER strykas, som kommentaren på rad 185 säger.",
      "vem": "agent",
      "risk_om_det_missas": "Ingen, så länge felet är en saknad tabell eller kolumn. Andra fel (typer, rättigheter) går upp: se DB-06 och DB-07.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "DB-10",
@@ -1251,7 +1352,8 @@
      "atgard": "Anton bestämmer om CRM:et ska in i speglingen. Säger han ja: lägg crm_* i SYNK (föräldrar före barn, med synk_andrad_at och läsrätt för spegelns roll) i en egen ändring. Fram till dess står det i DEPLOY.md under spegeln att development inte speglar CRM:et.",
      "vem": "anton",
      "risk_om_det_missas": "En ändring som provas i development provas mot tomma CRM-tabeller, så projektregeln om spegeln gäller inte för CRM:et.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "DB-11",
@@ -1262,7 +1364,8 @@
      "atgard": "Läs main-Postgres-volymens storlek och nuvarande användning i Railway (bara läsning, Antons hand eller med hans ok) och jämför med 500 MB gånger antalet kunder som får tillägget.",
      "vem": "anton",
      "risk_om_det_missas": "En full volym stoppar hela databasen och därmed hela appen.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "DB-12",
@@ -1273,7 +1376,8 @@
      "atgard": "Anton bekräftar eller ändrar agentens val om lagringstid. Därefter läggs en gallring för crm_handelser (till exempel 24 månader) i stadning.py eller gallring.py.",
      "vem": "anton",
      "risk_om_det_missas": "Händelseloggen växer utan gräns. Lagringsminimeringen enligt GDPR är inte avgjord.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "DB-13",
@@ -1284,7 +1388,8 @@
      "atgard": "Bestäm om spärrlistans värde ska stå kvar efter en radering, eftersom spärren måste överleva för att gälla. Lägg crm_idempotens i gdpr_radera.py (sökning i svar::text) i samma commit som testet.",
      "vem": "agent",
      "risk_om_det_missas": "Ett utdrag eller en radering missar en kopia av personens uppgifter.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "JOB-01",
@@ -1295,7 +1400,8 @@
      "atgard": "Valfritt: lägg en flagga `crm_webhookjobb: bool = True` i config.py, likt CRM_STADJOBB, så att jobbet går att stänga av utan deploy. Lägg också till en rad om jobbet i DEPLOY.md.",
      "vem": "agent",
      "risk_om_det_missas": "Ingen avstängning om jobbet börjar svämma över eller fäller. Med många kunder blir det också ett svep med en fråga per kund var femte minut.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "JOB-02",
@@ -1308,7 +1414,8 @@
      "risk_om_det_missas": "Jobbet raderar för gott. Saknas variabeln i dokumentationen vet nästa person inte att det kan stängas av vid en incident.",
      "beror_pa": [
       "DB-07"
-     ]
+     ],
+     "prioritet": "senare"
     },
     {
      "id": "JOB-03",
@@ -1321,7 +1428,8 @@
      "risk_om_det_missas": "Ett synkfel syns för kunden som \"vidarebefordrat till supporten\", men inget ärende eller mejl når Snajp.",
      "beror_pa": [
       "DB-03"
-     ]
+     ],
+     "prioritet": "senare"
     },
     {
      "id": "JOB-04",
@@ -1332,7 +1440,8 @@
      "atgard": "Provsynken mot testkonton i källsystemen görs efter Antons ja per konto (HANDOFF §7.2).",
      "vem": "anton",
      "risk_om_det_missas": "Den första riktiga synken (till exempel Buddy) blir det första provet av adaptern.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "JOB-05",
@@ -1345,7 +1454,8 @@
      "risk_om_det_missas": "Ett fel i CRM-läsningen (typ eller rättighet) fäller sändspärren, och då stoppas alla Iris-utskick för alla kunder.",
      "beror_pa": [
       "DB-07"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "ENV-01",
@@ -1356,7 +1466,8 @@
      "atgard": "Anton avgör om en personlig SCB-nyckel får användas i en tjänst åt flera kunder. Säger han ja: lägg in den med skillen api-key-setup på api i main och development, och lägg till raden i DEPLOY.md.",
      "vem": "anton",
      "risk_om_det_missas": "Hämta ur registret svarar 503. Inget annat påverkas.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "ENV-02",
@@ -1367,7 +1478,8 @@
      "atgard": "Lägg in dem i DEPLOY.md, se JOB-02 och JOB-03.",
      "vem": "agent",
      "risk_om_det_missas": "Ingen i drift. Däremot vet ingen att avstängningen finns.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "ENV-03",
@@ -1378,7 +1490,8 @@
      "atgard": "Kontrollera att den fortfarande finns innan releasen: `python scripts/integration_nyckel.py` utan --apply visar läget utan att skriva ut värdet. Kräver Antons ok, eftersom skriptet läser Railway.",
      "vem": "agent",
      "risk_om_det_missas": "POST /webhooks svarar med fel, och leveranserna kan inte signeras.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "ENV-04",
@@ -1389,7 +1502,8 @@
      "atgard": "Lägg CRM_FORHANDSVISNING i tabellen i DEPLOY.md:593, med en varning om att den aldrig får finnas i main eller development. Gärna också en kontroll i scripts/verify_railway.py som slår larm om den finns där.",
      "vem": "agent",
      "risk_om_det_missas": "Sätts den i main kommer ingen kund åt sin arbetsyta, bara påhittad förhandsvisning.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "ENV-05",
@@ -1400,7 +1514,8 @@
      "atgard": "Hämta om baslinjen innan releasen, med skriptet som skrev filen (tests/test_railway_baslinje.py visar vilket). Det läser Railway och kräver Antons ok. Jämför sedan main-api med listan ovan.",
      "vem": "agent",
      "risk_om_det_missas": "En variabel som Hjälprutan eller CRM:et behöver saknas i main, och det märks först i drift.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "ENV-06",
@@ -1413,7 +1528,8 @@
      "risk_om_det_missas": "Ingen.",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "GRIND-01",
@@ -1424,7 +1540,8 @@
      "atgard": "Ingen åtgärd i koden.",
      "vem": "agent",
      "risk_om_det_missas": "Ingen.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "GRIND-02",
@@ -1437,7 +1554,8 @@
      "risk_om_det_missas": "Plattformsadmin möter \"tillägget saknas\" för kunder vars provperiod är slut.",
      "beror_pa": [
       "REL-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "GRIND-03",
@@ -1448,7 +1566,8 @@
      "atgard": "Anton avgör. Antingen grindar backenden på plattformsadmin tills fas 6 (till exempel stoppar proxyn /api/crm/ för den som inte är plattformsadmin, i samma mönster som _auth.ts:58), eller så accepterar han att API:t är öppet under provperioden.",
      "vem": "anton",
      "risk_om_det_missas": "Kunder kan skriva in kunddata i ett CRM som Anton inte öppnat för dem, och skapa API-nycklar till det.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "GRIND-04",
@@ -1459,7 +1578,8 @@
      "atgard": "Anton uppdaterar PUB-avtalet med CRM:et (först text, sedan jurist) och registrerar avtalsdatum per kund i Kunder & Data.",
      "vem": "anton",
      "risk_om_det_missas": "Kundens synk och skrivningar avvisas. Eller så behandlas kunddata utan avtal, om grinden kringgås.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "GRIND-05",
@@ -1470,7 +1590,8 @@
      "atgard": "Ingen åtgärd. Kör api med flera repliker blir taket 600 per replik; se osäkerheterna.",
      "vem": "agent",
      "risk_om_det_missas": "Liten.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "senare"
     },
     {
      "id": "TEST-01",
@@ -1483,7 +1604,8 @@
      "risk_om_det_missas": "Ett test som bara går grönt på Windows lokalt fäller i CI först vid releasen.",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "TEST-02",
@@ -1494,7 +1616,8 @@
      "atgard": "Öppna en utkast-PR crm → development med `gh pr create --draft --base development --head crm`. Den mergas inte, och den startar Verify (kedjan från noll, CRM-lagret i databassteget, invarianterna, licenserna, pytest och typkontrollen). Fråga Anton först, eftersom PLAN-MIGRERING §3 säger att inget går till development utan hans ord. Rätta det som fäller, och skriv in utfallet i STATUS-MIGRERING.md:59.",
      "vem": "agent",
      "risk_om_det_missas": "Typ- och rättighetsfel i asyncpg-vägen syns först när development-databasen (en spegel av produktionen) och leadsflödet redan kör koden.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "TEST-03",
@@ -1505,7 +1628,8 @@
      "atgard": "Valfritt: kör kedjan en andra gång efter `databas - res migrationskedjan från noll` i verify.yml, med liggaren tömd på 160 till 168, eller kör filerna direkt med psql. Annars räcker PGlite-provet, eftersom mönstren är de vanliga (DB-04).",
      "vem": "agent",
      "risk_om_det_missas": "Liten. En migration som fäller vid omkörning märks bara om liggaren och schemat glider isär.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "TEST-04",
@@ -1516,7 +1640,8 @@
      "atgard": "Kör `python -m pytest tests/test_tillagg_synk.py -q` från repo-roten före sammanslagningen, och lägg gärna testet i steget på verify.yml:213.",
      "vem": "agent",
      "risk_om_det_missas": "Ett tillägg som ser påslagbart ut men fäller med ett check-brott, om listorna glider isär i en senare ändring.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     },
     {
      "id": "TEST-05",
@@ -1529,7 +1654,8 @@
      "risk_om_det_missas": "En invariant (till exempel INV-SEC-010, INV-SEC-013 eller INV-COPY-001) fäller först i release-PR:en.",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-01",
@@ -1542,7 +1668,8 @@
      "risk_om_det_missas": "Utan sammanslagningen når CRM:et aldrig main. Görs den utan TEST-02 riskerar development, med riktig kunddata, att få en trasig sändspärr.",
      "beror_pa": [
       "TEST-02"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-02",
@@ -1558,7 +1685,8 @@
       "DB-05",
       "GRIND-03",
       "GRIND-04"
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "REL-03",
@@ -1569,7 +1697,8 @@
      "atgard": "Antingen kör man `python scripts/lokal_stack.py --apply` med Docker när disken räcker, eller så bygger man efter Antons ja ut miljön crm med en egen Postgres och api enligt HANDOFF §9. Aldrig en kopia av development-databasen.",
      "vem": "anton",
      "risk_om_det_missas": "Fält som heter fel mellan gränssnittet och backenden syns först i development, eller hos kunderna.",
-     "beror_pa": []
+     "beror_pa": [],
+     "prioritet": "leads"
     }
    ],
    "osakert": [
@@ -1595,7 +1724,8 @@
      "bevis": "git ls-tree -r origin/main -- app/crm app/forhandsvisning/crm components/crm/app lib/crm: 0 CRM-filer (bara 11 äldre sidor under app/forhandsvisning/*). git grep '/crm' origin/main -- proxy.ts lib/routes.ts: ingen träff. git ls-remote 2026-11-29: crm=71d53e9b, development=c42a00e1, main=522093ee. git rev-list --left-right --count origin/development...HEAD = 0 106, så grenen är 106 commits före development och 0 efter. De 22 commits main har som grenen saknar är bara PR-sammanslagningar (git log HEAD..origin/main). docs/crm/HANDOFF-2026-11-29.md (i 71d53e9b) § 1: Antons ord 2026-11-29 'INGEN push till development, ENDAST grenen'.",
      "atgard": "Ingen åtgärd förrän Anton säger till. Då: git fetch origin; slå ihop development in i crm (aldrig rebase), lös konflikter, kör grindarna, PR crm -> development, sedan release-PR development -> main som Anton mergar. Skriv in ordningen i docs/crm/VAXLINGEN-TILL-MAIN.md.",
      "vem": "anton",
-     "risk_om_det_missas": "Utan Antons ord når inget av CRM:et produktionen. Pushar någon ändå till development hamnar migrationerna 160–168 och /forhandsvisning/crm i drift utan beslut."
+     "risk_om_det_missas": "Utan Antons ord når inget av CRM:et produktionen. Pushar någon ändå till development hamnar migrationerna 160–168 och /forhandsvisning/crm i drift utan beslut.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-02",
@@ -1605,7 +1735,8 @@
      "bevis": "Ett skript i scratchpad räknade sista kolumnen per område: alla 1306 rader står som 'inte gjord', också de 99 LR-raderna som är byggda i steg 4.2–4.12. Filen ändrades senast i 8be1859b (2026-11-28). Läget per steg står bara i STATUS-MIGRERING.md.",
      "atgard": "Uppdatera kolumnen Läge rad för rad ur STATUS-MIGRERING.md (fas 4–5) och stegens commits. Sätt 'byggd' för radintervallen i de byggda stegen, och 'verifierad' först när vyn körts inloggat. Skriv ett litet skript (scripts/crm_funktionslista_lage.py) som räknar om sammanräkningen (rad 1699–1716) så att talen inte skrivs för hand.",
      "vem": "agent",
-     "risk_om_det_missas": "Ingen kan visa att varje funktion i dagens app finns i den nya. Växlingen görs då på känsla, och funktioner försvinner för kunderna utan att någon märker det."
+     "risk_om_det_missas": "Ingen kan visa att varje funktion i dagens app finns i den nya. Växlingen görs då på känsla, och funktioner försvinner för kunderna utan att någon märker det.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-03",
@@ -1618,7 +1749,8 @@
       "UI-02"
      ],
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "Växlas appen nu saknar kunderna Support (ärenden, testchatt, överlämnade), Att göra, Lärande, Kvitton, 13 av 18 inställningssektioner, hela adminytan och inloggningen i ny form."
+     "risk_om_det_missas": "Växlas appen nu saknar kunderna Support (ärenden, testchatt, överlämnade), Att göra, Lärande, Kvitton, 13 av 18 inställningssektioner, hela adminytan och inloggningen i ny form.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-04",
@@ -1631,7 +1763,8 @@
       "UI-02"
      ],
      "vem": "anton",
-     "risk_om_det_missas": "Funktioner som finns i dagens Leads (sveppet, demons exempelkörning, Pausa på en vilande körning) försvinner utan beslut."
+     "risk_om_det_missas": "Funktioner som finns i dagens Leads (sveppet, demons exempelkörning, Pausa på en vilande körning) försvinner utan beslut.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-05",
@@ -1648,7 +1781,8 @@
        "vem": "agent",
        "text": "Steg 5.1 till 5.3 byggda: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta, När agenten får svara själv, Inkorgar och Iris inställningar (7 av 18 sektioner). Commits 7bbd1b75, 5aeb1df0, 6c543796, e6ee0ba2, bfef46f9, 8f34a97c."
       }
-     ]
+     ],
+     "prioritet": "leads"
     },
     {
      "id": "UI-06",
@@ -1661,7 +1795,8 @@
       "UI-05"
      ],
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "Supportkunderna förlorar ärendeinkorgen, testchatten och överlämningarna vid växlingen."
+     "risk_om_det_missas": "Supportkunderna förlorar ärendeinkorgen, testchatten och överlämningarna vid växlingen.",
+     "prioritet": "support_demo"
     },
     {
      "id": "UI-07",
@@ -1671,7 +1806,8 @@
      "bevis": "Inga mappar app/crm/att-gora eller app/crm/larande. lib/crm/navigering.ts:25-34 saknar dem. Funktionslistan rad 54: 'Var Att göra och Lärande står är inte avgjort'. STATUS:264-265: 5.10 och 5.11 inte påbörjade. Oklarhet 5 (rad 1742): Lärande i menyn är Antons beslut.",
      "atgard": "Fråga Anton var Att göra och Lärande står. Bygg sedan ui-steg-5-10.md och 5-11.md och lägg posterna i registret.",
      "vem": "anton",
-     "risk_om_det_missas": "Kön där kunden godkänner utkast och svar för båda agenterna (OV-060–079) finns inte i det nya gränssnittet."
+     "risk_om_det_missas": "Kön där kunden godkänner utkast och svar för båda agenterna (OV-060–079) finns inte i det nya gränssnittet.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-08",
@@ -1681,7 +1817,8 @@
      "bevis": "STATUS-MIGRERING.md:266: 5.12 'agentavsnitten byggda 2026-11-28 (66c586d0); Kom igång och veckans utfall inte påbörjat'. Funktionslistan rad 136: /dashboard/analytics -> /crm (kortet för veckans utfall).",
      "atgard": "Bygg ui-steg-5-12.md. Regeln 'byggs in, aldrig ovanpå' gäller: kortet hamnar i översiktens befintliga rutnät.",
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "Nya kunder får ingen startguide, och omdirigeringen från /dashboard/analytics leder till en sida utan det som fanns där."
+     "risk_om_det_missas": "Nya kunder får ingen startguide, och omdirigeringen från /dashboard/analytics leder till en sida utan det som fanns där.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-09",
@@ -1691,7 +1828,8 @@
      "bevis": "Ingen app/crm/kvitton. lib/crm/navigering.ts:31 har kategorin 'kvitton' men ingen post i NAVPOSTER, så kategorin syns inte (synligaKategorier, rad 150-153). STATUS:267: 5.13 inte påbörjat. Oklarhet 7 (rad 1746): den gamla bokföringsytan är Antons beslut.",
      "atgard": "Bygg ui-steg-5-13.md, eller låt Anton besluta att Kvitton stannar i dagens app tills vidare. Då pekas /dashboard/kvitton inte om.",
      "vem": "anton",
-     "risk_om_det_missas": "Plattformsadmin förlorar kvittoytan, och /dashboard/kvitton leder till en 404."
+     "risk_om_det_missas": "Plattformsadmin förlorar kvittoytan, och /dashboard/kvitton leder till en 404.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-10",
@@ -1701,7 +1839,8 @@
      "bevis": "Ingen app/crm/admin. components/crm/app/admin/Demolank.tsx finns men används ingenstans (git grep: bara kommentarer). lib/crm/navigering.ts:33 har kategorin 'plattform' utan poster. docs/crm/parallellt/STATUS-SEBBE.md: 5.14–5.16 'inte påbörjat'. git ls-remote: ingen gren crm-sebbe. Själva skalets delar finns redan: Byt kund, Admin och Demo ligger i Arbetsytemeny.tsx:129-156.",
      "atgard": "Bygg ui-steg-5-15.md, 5-16.md och sedan 5-14.md (PAKET-PARALLELLT-ARBETE.md:114-130). Lägg posterna i kategorin plattform med roll: 'plattformsadmin'.",
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "/admin kan inte ledas om. Backendens länkar till /admin/kunder?arende= och /admin/handelser (UI-25) blir döda, och admin landar på /admin vid inloggning (lib/actions/auth.ts:201)."
+     "risk_om_det_missas": "/admin kan inte ledas om. Backendens länkar till /admin/kunder?arende= och /admin/handelser (UI-25) blir döda, och admin landar på /admin vid inloggning (lib/actions/auth.ts:201).",
+     "prioritet": "senare"
     },
     {
      "id": "UI-11",
@@ -1715,7 +1854,8 @@
       "UI-18"
      ],
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "Kunden möter dagens inloggning och onboarding och landar sedan i den gamla arbetsytan."
+     "risk_om_det_missas": "Kunden möter dagens inloggning och onboarding och landar sedan i den gamla arbetsytan.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-12",
@@ -1725,7 +1865,8 @@
      "bevis": "STATUS-MIGRERING.md:276 och 292: 'STOPP tills Anton beslutat om demon'. Funktionslistan rad 151: /demo/..., /duo-demo och /boka-demo står oförändrade utanför /crm. Admins Demo-läge i CRM:et finns (Arbetsytemeny.tsx:149-155), men demoleads saknas (LR-009, LR-010, LR-052, LR-095).",
      "atgard": "Anton beslutar om demon. Bygg sedan ui-steg-5-20.md.",
      "vem": "anton",
-     "risk_om_det_missas": "Admins Demo-vy i CRM:et visar tomma Leads-vyer vid säljvisningar."
+     "risk_om_det_missas": "Admins Demo-vy i CRM:et visar tomma Leads-vyer vid säljvisningar.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-13",
@@ -1735,7 +1876,8 @@
      "bevis": "STATUS-MIGRERING.md:256 säger 5.2 'inte påbörjat', men 6c543796 och e6ee0ba2 bygger Vad ni säljer, Kunskapsbas och Rösten, och HEAD:lib/crm/installningar.ts har dem som byggd: true. STATUS:272 säger 5.18 'Byt kund, Admin/Demo ... inte påbörjat', men Arbetsytemeny.tsx:129-156 har Byt kund, Admin och Demo (byggda i 4.1, AD-008–011). Driftkorten saknas. HANDOFF-2026-11-29.md pekar på docs/crm/VAXLINGEN-TILL-MAIN.md, som inte finns (Test-Path: False).",
      "atgard": "Sätt 5.2 till byggt med commits. Skriv i 5.18 att Byt kund och Admin/Demo finns och att bara driftkorten och Admin-översikten återstår. Skapa docs/crm/VAXLINGEN-TILL-MAIN.md med punkterna här.",
      "vem": "agent",
-     "risk_om_det_missas": "Steg byggs två gånger, och handoffen pekar på ett dokument som inte finns."
+     "risk_om_det_missas": "Steg byggs två gånger, och handoffen pekar på ett dokument som inte finns.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-14",
@@ -1749,7 +1891,8 @@
       "UI-20"
      ],
      "vem": "anton",
-     "risk_om_det_missas": "Tas grinden bort för tidigt når kunderna ett halvfärdigt gränssnitt. Glöms den vid växlingen får varje kund 404 på /crm."
+     "risk_om_det_missas": "Tas grinden bort för tidigt når kunderna ett halvfärdigt gränssnitt. Glöms den vid växlingen får varje kund 404 på /crm.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-15",
@@ -1759,7 +1902,8 @@
      "bevis": "lib/routes.ts:149-153: { href: '/crm', labelKey: 'nav.crm', product: 'shared', adminOnly: true }. Filtret på rad 170. components/AppShell.tsx:115 har ikonen för /crm.",
      "atgard": "Anton väljer: ta bort adminOnly för att släppa in kunderna gradvis, eller låta posten försvinna med det gamla skalet i fas 6.",
      "vem": "anton",
-     "risk_om_det_missas": "Kunderna hittar inte CRM:et under en övergång, eller ser en länk till en sida som ger 404."
+     "risk_om_det_missas": "Kunderna hittar inte CRM:et under en övergång, eller ser en länk till en sida som ger 404.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-16",
@@ -1769,7 +1913,8 @@
      "bevis": "components/crm/app/CrmRam.tsx:218-220: if (tillgang === 'saknas') return <TillaggSaknas /> för hela innehållet. Tillagg.tsx:33-46 avgör tillgången med crmAnrop('/v1/me'), och vilket CRM-anrop som helst som får 403 addon_missing stänger skalet. lib/crm/navigering.ts:73-76 och 117-119 sätter inget tillagg: 'crm' på Bolag, Personer, Affärer, Uppgifter, Synk, Spärrar och Utvecklare (funktionslistan rad 69-70 och 86-87 säger 'alla med CRM-tillägget'). STATUS:123-125: också plattformsadmin möts av 'tillägget saknas' när provperioden är slut.",
      "atgard": "Flytta TillaggSaknas från Innehall (CrmRam.tsx) till vyerna under Kunder och Data, eller grinda per post i registret. Sätt tillagg: 'crm' på de sju posterna i navigering.ts. Låt /v1/me-svaret bara styra de vyerna. Pröva i förhandsvisningen med ?tillagg=saknas att Iris, Support och Inställningar fortfarande öppnas.",
      "vem": "agent",
-     "risk_om_det_missas": "Efter växlingen förlorar varje Leads- och Supportkund utan CRM-tillägg hela appen. Det är den största kunden av dagens produkter."
+     "risk_om_det_missas": "Efter växlingen förlorar varje Leads- och Supportkund utan CRM-tillägg hela appen. Det är den största kunden av dagens produkter.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-17",
@@ -1782,7 +1927,8 @@
       "UI-14"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Nya kunder landar i den gamla arbetsytan, eller i en kedja av omdirigeringar, direkt efter onboardingen."
+     "risk_om_det_missas": "Nya kunder landar i den gamla arbetsytan, eller i en kedja av omdirigeringar, direkt efter onboardingen.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-18",
@@ -1797,7 +1943,8 @@
       "UI-14"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Varje inloggning landar i den gamla appen eller går genom två omdirigeringar. Admin utan tvåfaktor hamnar på en sida som inte finns i CRM:et."
+     "risk_om_det_missas": "Varje inloggning landar i den gamla appen eller går genom två omdirigeringar. Admin utan tvåfaktor hamnar på en sida som inte finns i CRM:et.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-19",
@@ -1810,7 +1957,8 @@
       "UI-10"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Admin som byter kund eller vy från en gammal sida hamnar i den gamla appen."
+     "risk_om_det_missas": "Admin som byter kund eller vy från en gammal sida hamnar i den gamla appen.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-20",
@@ -1826,7 +1974,8 @@
       "UI-24"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Bokmärken, mejllänkar, installerade appar och notiser leder till den gamla appen eller till 404. En 308 till fel mål sitter kvar i kundernas webbläsare."
+     "risk_om_det_missas": "Bokmärken, mejllänkar, installerade appar och notiser leder till den gamla appen eller till 404. En 308 till fel mål sitter kvar i kundernas webbläsare.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-21",
@@ -1839,7 +1988,8 @@
       "UI-20"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Länkar till ett lead eller en konversation, i notiser, mejl och bokmärken, öppnar fel vy eller tappar posten."
+     "risk_om_det_missas": "Länkar till ett lead eller en konversation, i notiser, mejl och bokmärken, öppnar fel vy eller tappar posten.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-22",
@@ -1852,7 +2002,8 @@
       "UI-05"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Ett generellt mönster ger 404 för de flesta inställningssidorna, till exempel Plan och fakturering och tvåstegsverifieringen."
+     "risk_om_det_missas": "Ett generellt mönster ger 404 för de flesta inställningssidorna, till exempel Plan och fakturering och tvåstegsverifieringen.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-23",
@@ -1865,7 +2016,8 @@
       "UI-20"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Sparade länkar till enskilda bolag och kampanjer ger 404 efter växlingen."
+     "risk_om_det_missas": "Sparade länkar till enskilda bolag och kampanjer ger 404 efter växlingen.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-24",
@@ -1882,7 +2034,8 @@
       "UI-10"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Kunderna leds från en fungerande gammal sida till 404."
+     "risk_om_det_missas": "Kunderna leds från en fungerande gammal sida till 404.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-25",
@@ -1896,7 +2049,8 @@
       "UI-20"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Prioriterade ärendemejl till Snajp och kostnadsvarningar leder till en sida som inte finns, eller tappar ärendet."
+     "risk_om_det_missas": "Prioriterade ärendemejl till Snajp och kostnadsvarningar leder till en sida som inte finns, eller tappar ärendet.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-26",
@@ -1911,7 +2065,8 @@
       "UI-10"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Kunden skickas tillbaka till den gamla appen, eller via en omdirigering i en cirkel, och texterna talar om en app som inte finns."
+     "risk_om_det_missas": "Kunden skickas tillbaka till den gamla appen, eller via en omdirigering i en cirkel, och texterna talar om en app som inte finns.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-27",
@@ -1921,7 +2076,8 @@
      "bevis": "STATUS-MIGRERING.md:214-216 och HANDOFF-2026-11-28.md § 6: kopior i lib/crm/iris/mejl.ts, original i components/leads/. 'Vid växlingen (fas 6) ska en av dem bort.'",
      "atgard": "I fas 6, när components/leads/ tas bort: behåll lib/crm/iris/mejl.ts och byt importen i det som finns kvar.",
      "vem": "agent",
-     "risk_om_det_missas": "Två versioner av samma logik glider isär, och utkast delas olika i gammal och ny vy."
+     "risk_om_det_missas": "Två versioner av samma logik glider isär, och utkast delas olika i gammal och ny vy.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-28",
@@ -1931,7 +2087,8 @@
      "bevis": "app/forhandsvisning/crm/[[...vy]]/page.tsx har ingen grind (git grep notFound|arProduktion|noindex i app/forhandsvisning: inga träffar). Den ligger utanför proxyns matcher (proxy.ts:107-125). app/robots.ts:39 utesluter inte /forhandsvisning. app/layout.tsx:29 sätter noindex bara utanför main (lib/miljo.ts: arProduktion = aktivMiljo() === 'main'). Det finns ett prejudikat: 11 andra sidor under app/forhandsvisning/ ligger redan på main. Sidan visar hela CRM:et med påhittad data, alla lägen (?besok=1, ?roll=lasare, ?demo=1) och adminens Byt kund, Admin och Demo.",
      "atgard": "Rekommendation: grinda sidan i produktionen med notFound() när arProduktion() och CRM_FORHANDSVISNING inte är '1', eller kräv plattformsadmin. Lägg i alla fall '/forhandsvisning' i robots.ts disallow och sätt metadata robots noindex på sidan. Anton avgör.",
      "vem": "anton",
-     "risk_om_det_missas": "Hela produktens gränssnitt, adminfunktionerna inräknade, ligger öppet och sökbart på snajp.se, med påhittad data som kan förväxlas med riktig."
+     "risk_om_det_missas": "Hela produktens gränssnitt, adminfunktionerna inräknade, ligger öppet och sökbart på snajp.se, med påhittad data som kan förväxlas med riktig.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-29",
@@ -1941,7 +2098,8 @@
      "bevis": "app/forhandsvisning/crm/Forhandsvisning.tsx:1468-1500: anrop som ingen svar-funktion tar hand om går till riktig(in_, init), alltså webbläsarens fetch med besökarens cookies. Bara /api/snajp-support/crm fångas helt (rad 1499-1500). svaraIris slutar med return null (svar/iris.ts:509), och svaraForetaget släpper allt utom /kb, /leads/soul och /leads/context-docs (svar/foretaget.ts). Vilka vyer som faktiskt gör ett anrop som inte fångas är inte prövat.",
      "atgard": "Svara 404 med en tydlig kod på varje /api/ (och varje server action-POST) som inte fångas medan sökvägen börjar med /forhandsvisning/, i stället för riktig(). Lägg ett test som kör vyerna i förhandsvisningen och fäller ett anrop som går ut.",
      "vem": "agent",
-     "risk_om_det_missas": "En inloggad kund eller admin som öppnar förhandsvisningen i produktionen kan få riktig kunddata inblandad i 'påhittad' yta, och i värsta fall utföra en riktig skrivning."
+     "risk_om_det_missas": "En inloggad kund eller admin som öppnar förhandsvisningen i produktionen kan få riktig kunddata inblandad i 'påhittad' yta, och i värsta fall utföra en riktig skrivning.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-30",
@@ -1951,7 +2109,8 @@
      "bevis": "proxy.ts:22-27: när variabeln är '1' leds varje adress i matchern (/dashboard, /settings, /onboarding, /crm, /admin, /login, /embed) om till /forhandsvisning/crm. Variabeln sätts bara av scripts/railway_crm_miljo.py:119 för miljön crm (commit 22f421fd). Railways variabler för main är inte lästa (uppdraget förbjuder att röra Railway).",
      "atgard": "Läs main-tjänsten web:s variabler (scripts/verify_railway.py eller Railway-CLI, utan att skriva ut värden) och bekräfta att variabeln saknas. Lägg en kontroll i verify_railway.py som fäller main om den finns.",
      "vem": "agent",
-     "risk_om_det_missas": "Produktionen leder varje inloggning, varje sida i arbetsytan och widgeten till låtsasdata. Det vore ett totalt avbrott."
+     "risk_om_det_missas": "Produktionen leder varje inloggning, varje sida i arbetsytan och widgeten till låtsasdata. Det vore ett totalt avbrott.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-31",
@@ -1961,7 +2120,8 @@
      "bevis": "Funktionslistan rad 265-267 säger att CRM:et aldrig svarar på kundens domän. app/crm/layout.tsx anropar inte notFoundOnTenant (lib/tenants/server.ts:25). Det gör inte heller app/forhandsvisning/crm eller dagens app/dashboard (git grep notFoundOnTenant: bara marknads- och demosidor). app/layout.tsx:32 och :149 tar bort manifest och installation på kundens domän.",
      "atgard": "Lägg await notFoundOnTenant() i app/crm/layout.tsx och i app/forhandsvisning/crm/[[...vy]]/page.tsx. Fråga Anton om dagens /dashboard ska få samma grind.",
      "vem": "agent",
-     "risk_om_det_missas": "Snajps CRM, och förhandsvisningen med Snajps namn, öppnas under en kunds egen domän."
+     "risk_om_det_missas": "Snajps CRM, och förhandsvisningen med Snajps namn, öppnas under en kunds egen domän.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-32",
@@ -1974,7 +2134,8 @@
       "UI-14"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Kunder som installerat appen öppnar den gamla arbetsytan, eller går via en omdirigering, varje gång. Installationsdialogen visar det gamla gränssnittet."
+     "risk_om_det_missas": "Kunder som installerat appen öppnar den gamla arbetsytan, eller går via en omdirigering, varje gång. Installationsdialogen visar det gamla gränssnittet.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-33",
@@ -1984,7 +2145,8 @@
      "bevis": "public/sw.js:77-85: arKanslig listar /api/, /dashboard, /admin, /settings och /chat/, men inte /crm. Sidnavigeringar går alltid till nätet först (:105-110), och bara /icons/ cachas (:135-149), så ingen CRM-data cachas i dag. CACHE = 'snajp-v4' (:44). public/offline.html är dagens form. components/InstalleraApp.tsx:51-52 registrerar /sw.js och renderas i rotlayouten (app/layout.tsx:149), alltså också på /crm.",
      "atgard": "Lägg /crm i arKanslig för tydlighetens skull. Bygg offlinebeskedet i CRM:ets form (ui-steg-5-18.md), och höj CACHE till snajp-v5 om offline.html ändras.",
      "vem": "agent",
-     "risk_om_det_missas": "Liten i dag. Ändras cachereglerna senare utan /crm i listan kan CRM-svar hamna i cachen."
+     "risk_om_det_missas": "Liten i dag. Ändras cachereglerna senare utan /crm i listan kan CRM-svar hamna i cachen.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-34",
@@ -1994,7 +2156,8 @@
      "bevis": "components/crm/app/Arbetsytemeny.tsx:79-167 har ingen post för installation. STATUS-MIGRERING.md:275: 5.21 (beställning ui-steg-5-18.md) inte påbörjat.",
      "atgard": "Bygg ui-steg-5-18.md med components/InstalleraApp.tsx som facit för beteendet.",
      "vem": "sebbe_eller_agent",
-     "risk_om_det_missas": "Kunder kan inte installera det nya gränssnittet från menyn."
+     "risk_om_det_missas": "Kunder kan inte installera det nya gränssnittet från menyn.",
+     "prioritet": "senare"
     },
     {
      "id": "UI-35",
@@ -2004,7 +2167,8 @@
      "bevis": "app/robots.ts:39: disallow ['/dashboard', '/settings', '/admin', '/onboarding', '/avregistrera', '/api'].",
      "atgard": "Lägg till '/crm' och '/forhandsvisning'.",
      "vem": "agent",
-     "risk_om_det_missas": "Låg: /crm grindas av inloggningen, men inloggningssidan med ?next=/crm kan indexeras."
+     "risk_om_det_missas": "Låg: /crm grindas av inloggningen, men inloggningssidan med ?next=/crm kan indexeras.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-36",
@@ -2014,7 +2178,8 @@
      "bevis": "app/not-found.tsx:53: <ButtonLink href='/dashboard'>Till dashboard</ButtonLink>. CRM:et har egen felgräns (app/crm/error.tsx) och laddning, men ingen not-found.tsx, så layoutens notFound() visar rotens 404.",
      "atgard": "Byt länken till /crm vid växlingen. Överväg en app/crm/not-found.tsx i skalets form.",
      "vem": "agent",
-     "risk_om_det_missas": "Den som hamnar fel skickas till den gamla appen."
+     "risk_om_det_missas": "Den som hamnar fel skickas till den gamla appen.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-37",
@@ -2027,7 +2192,8 @@
       "UI-14"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Kunden får hjälp som pekar på menyer som inte finns."
+     "risk_om_det_missas": "Kunden får hjälp som pekar på menyer som inte finns.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-38",
@@ -2037,7 +2203,8 @@
      "bevis": "tests/invariants/test_inv_ui_001.py:30-31 och test_inv_copy_001.py:58 tar med app/crm/**/*.tsx och components/crm/**/*.tsx. Körda 2026-11-29 med 'python -B -m pytest tests/invariants/test_inv_copy_001.py tests/invariants/test_inv_ui_001.py -q -p no:cacheprovider': 8 gröna. Inte i grinden: .ts-filer i lib/crm (navigering.ts och installningar.ts bär Localized), components/crm/app/**/*.ts och app/forhandsvisning/crm. Grindens egen _fynd() körd på dem gav 8 rader i lib/crm, alla data eller backendfraser som koden matchar mot (foretaget.ts:50 och 64, iris/korning.ts:294, iris/saljlista.ts:133-135, iris/utkast.ts:192), och 336 rader i förhandsvisningens påhittade data. Backendens texter för sammanfattning och trattens steg och skäl finns bara på svenska och visas så även på engelska (STATUS-MIGRERING.md:242).",
      "atgard": "Ta med lib/crm/**/*.ts och components/crm/app/**/*.ts i YTOR i test_inv_copy_001.py, och märk matchningsfraserna med '// inte-copy'. Lämna förhandsvisningens data utanför. Ge backendens trattsteg en engelsk motsvarighet (en kod och en ordlista i klienten).",
      "vem": "agent",
-     "risk_om_det_missas": "En svensk text i en .ts-fil, till exempel ett nytt felbesked i lib/crm, når engelska kunder utan att grinden fäller den."
+     "risk_om_det_missas": "En svensk text i en .ts-fil, till exempel ett nytt felbesked i lib/crm, når engelska kunder utan att grinden fäller den.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-39",
@@ -2050,7 +2217,8 @@
       "UI-16"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Byggda vyer går inte att hitta, eller syns för kunder som saknar tillägget och möts då av helsidan."
+     "risk_om_det_missas": "Byggda vyer går inte att hitta, eller syns för kunder som saknar tillägget och möts då av helsidan.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-40",
@@ -2060,7 +2228,8 @@
      "bevis": "HANDOFF-2026-11-29.md § 4: 'Inget är kört inloggat mot riktig backend'. STATUS-MIGRERING.md:60: 'Körning med inloggning mot den lokala stacken: inte påbörjat'. Varje steg 4.1–5.2 står som 'inte kört inloggat'. Förhandsvisningens svar är skrivna efter att backendkoden lästs (HANDOFF-2026-11-28 § 5 punkt 1).",
      "atgard": "Kör scripts/lokal_stack.py --apply (kräver Docker och diskutrymme), eller bygg en full stack i Railway-miljön crm med egen Postgres och påhittad kund (HANDOFF-2026-11-28 § 9, kräver Antons ord). Gå igenom varje vy i 1440 och 390, som kund, i kundbesök och med läsroll. Rätta varje fält som heter fel.",
      "vem": "anton",
-     "risk_om_det_missas": "Fält med fel namn eller form syns först hos kunderna efter växlingen, i alla vyer samtidigt."
+     "risk_om_det_missas": "Fält med fel namn eller form syns först hos kunderna efter växlingen, i alla vyer samtidigt.",
+     "prioritet": "leads"
     },
     {
      "id": "UI-41",
@@ -2074,7 +2243,8 @@
       "UI-13"
      ],
      "vem": "agent",
-     "risk_om_det_missas": "Växlingen görs utan en gemensam lista över vad som är kontrollerat, och handoffen pekar på ett dokument som inte finns."
+     "risk_om_det_missas": "Växlingen görs utan en gemensam lista över vad som är kontrollerat, och handoffen pekar på ett dokument som inte finns.",
+     "prioritet": "senare"
     }
    ],
    "osakert": [
@@ -2099,7 +2269,8 @@
      "bevis": "lib/crm/iris/webb.ts:1-30 (barWebb, nagonHarBetyg, betyg, forstaBrist). LeadsVy.tsx:317 och 859 (kolumn och filter bara om något betyg finns), LeadPanel.tsx:357 och 529. ListaVy.tsx:181-182, 408, 432, 510 (län, nivå och källa bara när synlig). lib/crm/iris/listor.ts:319 (bedomningSynlig), 322 (arWebbpoolsrad), 395-407 (signalen), 441-461 (byggListCsv: aldrig nivå, revision eller län, signal_detalj tom för webbpoolsrad, source_name bara om synlig). ListorVy.tsx:330-332 (Kopiera till kund döljs för kalla webbpool och crm). Backendens CRM-kod läser aldrig fälten: grep på webbrevision|webbniva i snajp-support/app/crm och app/api/crm*.py ger 0 träffar. tidslinje.py:90 och kundlista.py:35 har uttryckliga kolumnlistor utan bedömningen. Inte kört mot riktig backend (HANDOFF §5 punkt 1).",
      "atgard": "Inget att bygga. I varje nytt steg (4.11/4.12-rester, 5.14 Admin, webbpoolen i admin) ska webbfälten läsas BARA via lib/crm/iris/webb.ts eller listor.ts:bedomningSynlig. Lägg gärna en invariant (tests/invariants/test_inv_sec_crm_webb.py) som fäller en fil under components/crm/app som nämner webbrevision|webbniva|\\.lan\\b|signal_detalj utan att importera webb.ts eller listor.ts.",
      "vem": "agent",
-     "risk_om_det_missas": "En ny vy som räknar ut eller visar bedömningen själv läcker den till en kund som inte får se den, i strid med projektregeln 2026-10-08."
+     "risk_om_det_missas": "En ny vy som räknar ut eller visar bedömningen själv läcker den till en kund som inte får se den, i strid med projektregeln 2026-10-08.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-02",
@@ -2110,7 +2281,8 @@
      "atgard": "Antons beslut: räknas en enskild rads län som en del av bedömningen? Vid ja: lägg \"lan\" i DOLDA_FALT (snajp-support/app/leads/webbpool.py:97) och utöka tests/api/test_webbbedomning_skrivsvar.py med en kund utanför synliga() som får en rad med lan och kontrollerar att GET /prospects, GET /prospects/{id}, skrivsvaren och GET /listor/{id} saknar fältet. Kör: cd snajp-support && python -m pytest tests/api/test_webbbedomning_skrivsvar.py tests/leads/test_leadslistor.py -q.",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Länfördelningen, som projektregeln kallar hemlig, går ut i varje prospektsvar till varje kund, också i det nya gränssnittets nätverkstrafik, även om ytan inte visar den."
+     "risk_om_det_missas": "Länfördelningen, som projektregeln kallar hemlig, går ut i varje prospektsvar till varje kund, också i det nya gränssnittets nätverkstrafik, även om ytan inte visar den.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-03",
@@ -2123,7 +2295,8 @@
      "beror_pa": [
       "SEC-02"
      ],
-     "risk_om_det_missas": "Ändras listan över vem som får se bedömningen ligger hela webbpoolens klartextbedömning kvar i svaren till kunder som inte längre får se den."
+     "risk_om_det_missas": "Ändras listan över vem som får se bedömningen ligger hela webbpoolens klartextbedömning kvar i svaren till kunder som inte längre får se den.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-04",
@@ -2133,7 +2306,8 @@
      "bevis": "leads.py:1998 _ARBETSMINNE = {kandidater, webbpool, listspar, utslag, rapporterade} rensar webbpool men inte nyckeln webbpool_startad, som sätts på leads.py:3602-3605 och följer med i GET /api/leads/korningar och /korningar/{id}.",
      "atgard": "Lägg \"webbpool_startad\" i _ARBETSMINNE (snajp-support/app/api/leads.py:1998) och kontrollera att ingen vy läser den: grep -rn webbpool_startad components lib app.",
      "vem": "agent",
-     "risk_om_det_missas": "Liten: en kund ser att körningen matat en webbpool, alltså att bolagen bedöms för någon annan."
+     "risk_om_det_missas": "Liten: en kund ser att körningen matat en webbpool, alltså att bolagen bedöms för någon annan.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-05",
@@ -2143,7 +2317,8 @@
      "bevis": "webbpool.py:108-116 far_se avgör på arbetsytans slug eller id, aldrig på användarens roll. CLAUDE.md säger plattformsadmin och de två webbyråerna. HANDOFF-2026-11-28.md §7 punkt 6 och STATUS-MIGRERING.md:10 (E1) står öppna. Det nya gränssnittet följer koden (webb.ts:4-10).",
      "atgard": "Anton beslutar. Skriv beslutet i docs/BESLUT.md. Ska plattformsadmin se den i kundvyn behövs en adminmarkering från proxyn (se SEC-09), annars räcker koden som den är.",
      "vem": "anton",
-     "risk_om_det_missas": "Regel och kod säger olika saker. En senare ändring 'efter regeln' kan öppna bedömningen för fel roll."
+     "risk_om_det_missas": "Regel och kod säger olika saker. En senare ändring 'efter regeln' kan öppna bedömningen för fel roll.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-06",
@@ -2153,7 +2328,8 @@
      "bevis": "webbpool.py:94-105: SYNLIGA = (\"kund-ea08b974\", \"kund-362d9dc5\") som standard, och WEBBBEDOMNING_SYNLIG ersätter listan helt om den är satt. Railway lästes inte (uppdraget förbjuder det).",
      "atgard": "Läs variablerna på api i main och development med Railways CLI eller API, utan att skriva ut andra värden, och jämför med slugs i ss_tenants. Skriv utfallet i STATUS-MIGRERING.md.",
      "vem": "agent",
-     "risk_om_det_missas": "En felsatt variabel i main ger bedömningen till fel kund, eller tar den från en webbyrå, utan att något test märker det."
+     "risk_om_det_missas": "En felsatt variabel i main ger bedömningen till fel kund, eller tar den från en webbyrå, utan att något test märker det.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-07",
@@ -2163,7 +2339,8 @@
      "bevis": "leads_research_v2.py:430-445: utan far_se blir webbrevision {} eller {saknas: True}. CRM:ets AI-hjälp skickar bara companyName, signal (lagesbeskrivning plus signaler), offer och contactName (lib/crm/iris/utkast.ts:166-171, 212-226; LeadUtkast.tsx:258, UtkastPanel.tsx:193). app/api/email-studio/route.ts är inte ändrad på grenen (git diff --stat tom).",
      "atgard": "Inget. Håll Studiokontext utan webbfält när nya vyer använder redigeraren.",
      "vem": "agent",
-     "risk_om_det_missas": "Bedömningen kan synas i ett utkast som går till kunden eller mottagaren."
+     "risk_om_det_missas": "Bedömningen kan synas i ett utkast som går till kunden eller mottagaren.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-08",
@@ -2176,7 +2353,8 @@
      "beror_pa": [
       "SEC-09"
      ],
-     "risk_om_det_missas": "Kunden ser vilka mottagare som klickat och besökt demon, data som Anton bestämt bara ska vara plattformsadminens, och dagens app visar den redan i dag."
+     "risk_om_det_missas": "Kunden ser vilka mottagare som klickat och besökt demon, data som Anton bestämt bara ska vara plattformsadminens, och dagens app visar den redan i dag.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-09",
@@ -2186,7 +2364,8 @@
      "bevis": "snajp-support/app/support_oversikt.py:181 lägger \"drift\" i svaret till varje kund. Bara vyn grindar: SupportOversiktVy.tsx:230 (isPlatformAdmin). X-Snajp-Admin skickas bara med master-nyckeln (app/api/snajp-support/_lib.ts:218-226). HANDOFF-2026-11-28.md §7 punkt 5 och STATUS-MIGRERING.md:10-12 (E3, ska rättas före fas 5).",
      "atgard": "Anton väljer: (a) proxyn sätter en signerad adminmarkering på varje anrop från en plattformsadmin (även med kundens nyckel) och backenden litar bara på den när användaren står i platform_admins, eller (b) adminens drift- och demolänksdata hämtas över master-vägen. Bygg sedan grinden i support_oversikt.py och samma mönster för SEC-08.",
      "vem": "anton",
-     "risk_om_det_missas": "Driftuppgifter som är Snajps interna går ut i varje kunds nätverkstrafik, och samma brist hindrar en riktig grind för demolänken."
+     "risk_om_det_missas": "Driftuppgifter som är Snajps interna går ut i varje kunds nätverkstrafik, och samma brist hindrar en riktig grind för demolänken.",
+     "prioritet": "support_demo"
     },
     {
      "id": "SEC-10",
@@ -2196,7 +2375,8 @@
      "bevis": "Proxyn lägger bara till is_test (app/api/snajp-support/_auth.ts:69-84) och stoppar bara CRM-skrivningar (rad 56-67). POST /api/leads/queue/{id}/approve (leads.py:2339-2366) och /queue/{id}/skicka-nu (leads.py:2425-2443) läser inte is_test och anropar skicka_godkant direkt. Samma för schemalagg (2368), korningar/*/utkast/skicka och skicka-jobb (2152, 2170), konversationer/*/utkast/skicka (leads_konversationer.py:326), kampanjer/*/skicka och skicka-jobb (leads_kampanjer.py:247, 259) och listor/*/koa. STATUS-MIGRERING.md:215: 'Dagens app kan fortfarande skicka riktiga mejl under kundbesök. Antons beslut: spärr i proxyn?' Det nya gränssnittet stänger knapparna (useSkrivratt(\"skicka\")), men det skyddar inte ett direkt anrop.",
      "atgard": "Anton beslutar om spärren. Vid ja: i _auth.ts, efter läsrollsspärren, returnera 403 {detail:{code:\"impersonation_no_send\",message,meddelande}} när tenant.impersonerar && arSkrivning && backendPath matchar /^\\/api\\/leads\\/(queue\\/[^/]+\\/(approve|skicka-nu)|queue\\/schemalagg|korningar\\/[^/]+\\/utkast\\/skicka|konversationer\\/[^/]+\\/utkast\\/skicka|kampanjer\\/[^/]+\\/skicka|listor\\/[^/]+\\/koa)/. Lägg en invariant som listar varje backendrutt som anropar skicka_godkant eller send_provider och kräver att den står i proxyns lista. Skriv beslutet i docs/BESLUT.md.",
      "vem": "anton",
-     "risk_om_det_missas": "Ett klick i dagens app, eller ett anrop förbi gränssnittet, under ett kundbesök skickar ett riktigt kallmejl i kundens namn."
+     "risk_om_det_missas": "Ett klick i dagens app, eller ett anrop förbi gränssnittet, under ett kundbesök skickar ett riktigt kallmejl i kundens namn.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-11",
@@ -2209,7 +2389,8 @@
      "beror_pa": [
       "SEC-10"
      ],
-     "risk_om_det_missas": "Kundbesöket ändrar kundens riktiga inställningar, samtal och listor, och efter växlingen finns ingen gammal yta som visar att det hänt."
+     "risk_om_det_missas": "Kundbesöket ändrar kundens riktiga inställningar, samtal och listor, och efter växlingen finns ingen gammal yta som visar att det hänt.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-12",
@@ -2219,7 +2400,8 @@
      "bevis": "app/api/snajp-support/_auth.ts:47-50 (403 lasroll för varje icke-GET). app/api/snajp-support/crm/_binar.ts:34 (samma för uppladdning) och 35-37 (kundbesök skriver inget i CRM:et). Bilagornas rutter anropar requireSnajpTenant själva (attachments/route.ts:21-26, [id]/content/route.ts:11-16) så att INV-SEC-010 ser grinden. Steg 5.19 stänger knapparna i de äldre CRM-vyerna (04ef9b3d, 179e8539; STATUS-MIGRERING.md:262).",
      "atgard": "Inget i koden. Se SEC-13 för tester.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-13",
@@ -2229,7 +2411,8 @@
      "bevis": "grep -rn 'impersonation_read_only' i tests och *.test.ts ger inga träffar. Ingen test- eller invariantfil nämner lasroll för CRM-vägarna (grep -rln 'lasroll' tests/invariants gav 0).",
      "atgard": "Lägg tests/invariants/test_inv_sec_crm_proxy.py (statisk läsning, som INV-SEC-010): kräver att _auth.ts har grenen tenant.impersonerar && arSkrivning && backendPath.startsWith(\"/api/crm/\") före is_test-grenen, och att _binar.ts prövar LASROLL, impersonerar och MAX_KROPP före arrayBuffer(). Eller en node:test i app/api/snajp-support/crm/_binar.test.ts med mockad requireSnajpTenant.",
      "vem": "agent",
-     "risk_om_det_missas": "En refaktorering av proxyn kan ta bort spärren tyst, och då skriver kundbesöket i kundens riktiga CRM."
+     "risk_om_det_missas": "En refaktorering av proxyn kan ta bort spärren tyst, och då skriver kundbesöket i kundens riktiga CRM.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-14",
@@ -2239,7 +2422,8 @@
      "bevis": "app/crm/layout.tsx:50-52 notFound() för alla som inte är plattformsadmin; kommentaren rad 41-49 säger att raden tas bort den dag kunderna släpps in och att tillägget då är den grind som återstår. HANDOFF §6 Fas 6 och §7 punkt 10: kräver Antons ord.",
      "atgard": "I fas 6, med Antons ja: ersätt grinden i app/crm/layout.tsx med samma kontroll som app/dashboard/layout.tsx (inloggning, onboarding, plattformsadmin till rätt vy) plus tilläggets besked från backenden. Lägg /crm i robots.ts disallow (se SEC-31). Pröva inloggat som owner, member, viewer och kundbesök innan release-PR:en.",
      "vem": "anton",
-     "risk_om_det_missas": "Antingen når ingen kund det nya gränssnittet, eller så öppnas det utan att roller och onboarding prövats."
+     "risk_om_det_missas": "Antingen når ingen kund det nya gränssnittet, eller så öppnas det utan att roller och onboarding prövats.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-15",
@@ -2249,7 +2433,8 @@
      "bevis": "tillgang.py:46-54: en kund utan arbetsyta, med tillägget, eller inom provperioden får tillgång. crm.py:24-25 och crm_v1.py:79-80 grindar bara på det. Catch-all-proxyn vidarebefordrar varje sökväg till /api/<path> (app/api/snajp-support/[...path]/route.ts:16-18), så en inloggad kund kan anropa /api/snajp-support/crm/nycklar och skapa en nyckel med crm:admin eller registrera en webhook, trots att /crm ger 404.",
      "atgard": "Anton väljer: lämna öppet (kundens egen data), eller låt tillgang.har_tillgang kräva en flagga CRM_OPPEN=1 (av i main) tills fas 6. Skriv valet i docs/BESLUT.md.",
      "vem": "anton",
-     "risk_om_det_missas": "Kunder kan skapa nycklar och webhooks som skickar deras data vidare innan någon i Snajp vet att funktionen används."
+     "risk_om_det_missas": "Kunder kan skapa nycklar och webhooks som skickar deras data vidare innan någon i Snajp vet att funktionen används.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-16",
@@ -2262,7 +2447,8 @@
      "beror_pa": [
       "SEC-35"
      ],
-     "risk_om_det_missas": "En tabell utan fungerande policy märks först när en kund ser en annan kunds anteckningar eller filer."
+     "risk_om_det_missas": "En tabell utan fungerande policy märks först när en kund ser en annan kunds anteckningar eller filer.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-17",
@@ -2272,7 +2458,8 @@
      "bevis": "tests/crm/test_api.py:74 (annan kund kan inte dra in nyckeln), 98-101 (samma orgnr hos annan kund är egen post, person kan inte knytas till annan kunds bolag); tests/db/test_crm_lagring.py:189 och 501; tidslinje.py:117-120 och kundlista.py:43 har tenant_id = $1 i frågan och går genom storage._scoped. webhooks.py:226-245 och 343-357 läser kön per kund. HANDOFF §5: 359 gröna i minnet, inte kört mot Railway.",
      "atgard": "Inget utöver SEC-16.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-18",
@@ -2282,7 +2469,8 @@
      "bevis": "crm.py:40-56: POST och DELETE /api/crm/nycklar kräver bara require_tenant, så owner och member kan (viewer stoppas i proxyn). nycklar.py sparar bara sha256 (rad 19, 63) och skriver ingen skapare eller loggrad (grep logga|audit i nycklar.py och crm.py: 0). Rollerna är owner, member, viewer (lib/actions/team.ts:31). require_tenant avvisar nycklar utan '*' utanför CRM-API:t (deps.py:65-85).",
      "atgard": "Anton beslutar om owner-only. Vid ja: proxyn skickar redan X-Snajp-User; låt webben bära rollen eller kontrollera owner i en server action före anropet. Lägg created_by (X-Snajp-User) på ss_api_keys och crm_webhooks i en ny additiv migration, och en rad i crm_handelser eller audit_logs vid skapa och dra in.",
      "vem": "anton",
-     "risk_om_det_missas": "En medlem kan skapa en nyckel med crm:admin eller en webhook som skickar kundens register till en egen adress, och ingen kan se vem."
+     "risk_om_det_missas": "En medlem kan skapa en nyckel med crm:admin eller en webhook som skickar kundens register till en egen adress, och ingen kan se vem.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-19",
@@ -2292,7 +2480,8 @@
      "bevis": "git diff origin/development...HEAD -- snajp-support/app/config.py ändrar bara tre nya inställningar (crm_stadjobb, crm_supportarenden, scb_api_nyckel); llm_provider_fault (config.py:823-) är oförändrad, liksom anropet i main.py:125-132. grep llm|anthropic|gemini|deepseek|vertex i snajp-support/app/crm och app/api/crm*.py ger bara falska träffar (re.fullmatch). lib/llm och app/api/email-studio är oförändrade på grenen.",
      "atgard": "Inget.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-20",
@@ -2302,7 +2491,8 @@
      "bevis": "objekt.py:67-68 (MAX_BILAGA 10 MB, MAX_BILAGOR_PER_KUND 500 MB), 75-88 (pdf, png, jpg, webp, gif, txt, csv, docx, xlsx, pptx), 568-576 (filtyp: html döpt till .pdf avvisas), 579-600 (kvot efter tömda papperskorgar). crm_v1_objekt.py:781-798 (Content-Disposition attachment, X-Content-Type-Options nosniff, Cache-Control private no-store). _binar.ts:20 och 38-41 (11 MB prövas före läsning), 67-73. Test: tests/crm/test_objekt_ovriga.py:187 och 218.",
      "atgard": "Inget i koden. Prövas mot riktig backend i SEC-22.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-21",
@@ -2312,7 +2502,8 @@
      "bevis": "grep virus|clam|magic i snajp-support/app/crm och app/api/crm_v1*.py: 0 träffar. filtyp (objekt.py:568-576) litar på ändelse och angiven typ, inte på filens innehåll. Filerna ligger som bytea i crm_bilagor (objekt.py:596-598, migration 164:177-). JURIDIK_ATGARDER.md:47 (4b): produktionsdatabasen har ingen säkerhetskopia.",
      "atgard": "Anton beslutar: (a) godta utan skanning och skriv det i PUB-avtalets Bilaga 2, eller (b) skanna vid uppladdning (till exempel ClamAV som egen tjänst i Railway, Amsterdam) innan raden sparas. Säkerhetskopian följer beslutet i JURIDIK 4b.",
      "vem": "anton",
-     "risk_om_det_missas": "En skadlig fil som en användare laddar upp kan laddas ned av en kollega, och en förlorad databas tar kundernas filer med sig."
+     "risk_om_det_missas": "En skadlig fil som en användare laddar upp kan laddas ned av en kollega, och en förlorad databas tar kundernas filer med sig.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-22",
@@ -2322,7 +2513,8 @@
      "bevis": "STATUS-MIGRERING.md:43: 'Proxyvägen är typkontrollerad men inte körd mot backenden'. HANDOFF §5 punkt 1: ingenting kört inloggat.",
      "atgard": "I en lokal stack (scripts/lokal_stack.py --apply) eller en egen Railway-stack utan spegeldata: ladda upp en pdf, en 10,5 MB-fil (413), en html döpt .pdf (422 file_type_not_allowed), ladda ned (Content-Disposition attachment), och pröva som viewer och under kundbesök (403). Skriv utfallet i STATUS-MIGRERING.md.",
      "vem": "agent",
-     "risk_om_det_missas": "En binär väg som förstör filen eller släpper igenom en skrivning syns först hos en kund."
+     "risk_om_det_missas": "En binär väg som förstör filen eller släpper igenom en skrivning syns först hos en kund.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-23",
@@ -2332,7 +2524,8 @@
      "bevis": "handelser.py:9-11 ('Loggen bär VILKA fält som ändrades, aldrig värdena'), 97-99 (insert med falt som sorterade namn), 51-61 (ar_tunn för person, enskild firma, privatperson), 122-128. Test: tests/crm/test_objekt_ovriga.py:390 (webhooken bär ingen fil).",
      "atgard": "Inget.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-24",
@@ -2342,7 +2535,8 @@
      "bevis": "webhooks.py:9-14 och 90-92 (signera: HMAC-SHA256 över 't.kropp'), 262-272 (X-Snajp-Signature t=…,v1=…, X-Snajp-Delivery), 121-131 (whsec_ + token_urlsafe(32), hemligheter.kryptera, Fernet), 18-22 (sju försök, avstängd efter 20 fel i rad). natvakt.py:64-86 (is_global, bara https), 18-25 (DNS-ombindning dokumenterad som kvarstående). Test: tests/crm/test_handelser_webhooks.py:194. Inte prövat mot riktig mottagare (HANDOFF §5 punkt 5).",
      "atgard": "Pröva mot en riktig mottagare i en testmiljö (till exempel en egen tjänst som verifierar signaturen) innan release. Dokumentera verifieringen för kunden i docs/crm/API.md om det saknas.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-25",
@@ -2352,7 +2546,8 @@
      "bevis": "hemligheter.py:65-75: utan nyckel i en miljö med riktig kunddata kastas IngenNyckelError, alltså faller POST /api/crm/v1/webhooks. scripts/integration_nyckel.py:2-39 är verktyget. DEPLOY.md nämner varken INTEGRATION_NYCKEL, CRM_STADJOBB, CRM_SUPPORTARENDEN eller SCB_API_NYCKEL (grep: 0 träffar). Railway lästes inte.",
      "atgard": "Kör scripts/integration_nyckel.py i kontrolläge mot main (värdet skrivs aldrig ut). Lägg de fyra variablerna i DEPLOY.md under main: INTEGRATION_NYCKEL (krävs), CRM_STADJOBB och CRM_SUPPORTARENDEN (på som standard), SCB_API_NYCKEL (tom = 503).",
      "vem": "agent",
-     "risk_om_det_missas": "Webhooks går inte att skapa i produktion, och en roterad nyckel utan den gamla i listan gör alla sparade hemligheter oläsbara."
+     "risk_om_det_missas": "Webhooks går inte att skapa i produktion, och en roterad nyckel utan den gamla i listan gör alla sparade hemligheter oläsbara.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-26",
@@ -2362,7 +2557,8 @@
      "bevis": "main.py (diff): run_webhookjobb startas alltid. scripts/railway_synk.py:118-149 (SYNK) saknar alla crm_*-tabeller, och migration 160:228-233 säger att tabellerna inte speglas. Development har därför inga av produktionens webhooks.",
      "atgard": "Om CRM-tabellerna någon gång läggs i SYNK: lägg samtidigt en spärr i webhooks.kor_varv som inte skickar i en spegel (samma mönster som scheduler.skickas_har / mirror_meta.lage = 'envags'), och ett test.",
      "vem": "agent",
-     "risk_om_det_missas": "En spegling av crm_webhooks skulle få development att skicka kundens data en gång till till kundens mottagare."
+     "risk_om_det_missas": "En spegling av crm_webhooks skulle få development att skicka kundens data en gång till till kundens mottagare.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-27",
@@ -2372,7 +2568,8 @@
      "bevis": "gdpr_radera.py:101-103 hittar en CRM-person bara på epost, inte på telefon, mobil eller namn. Täckt: crm_externa_id, crm_webhook_leveranser, crm_bilagor, crm_anteckningar, crm_aktiviteter, crm_personer (133-143), MANUELLT crm_bolag och crm_affarer (202-206), FRITEXT (237-245). Saknas helt i alla listor: crm_sparrar (värde är e-post eller nummer; bör stå i BEHALLS som suppressions), crm_idempotens (svar jsonb med hela svaret, rensas bara vid kundens nästa skrivning, lagring.py:1123 och 1148-1156), crm_handelser (aktor), crm_webhooks (url). tests/test_gdpr_radera.py:107-109 fångar bara kolumnnamn som email|namn|telefon|adress, så varde, svar och kropp passerar. snajp-support/tests/db/test_gdpr_radera_db.py nämner inget crm_ (grep 0). JURIDIK_ATGARDER.md:71 (18): aldrig provkört.",
      "atgard": "Lägg crm_sparrar i BEHALLS med motivering (spärren ska stå kvar), crm_idempotens i TABELLER med villkoret svar::text ilike '%'||%s||'%' eller radera kundens rader äldre än 24 h i städjobbet (app/crm/stadning.py), och sök personer även på telefon och mobil (normaliserat). Lägg CRM-fall i tests/db/test_gdpr_radera_db.py. Torrkör mot lokal stack.",
      "vem": "agent",
-     "risk_om_det_missas": "En begäran om radering lämnar kvar en persons uppgifter i CRM:et, och Snajp kan inte visa att den uppfyllts."
+     "risk_om_det_missas": "En begäran om radering lämnar kvar en persons uppgifter i CRM:et, och Snajp kan inte visa att den uppfyllts.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-28",
@@ -2382,7 +2579,8 @@
      "bevis": "grep crm i snajp-support/app/jobs/gallring.py och scripts/gallra.py: 0 träffar. PUB-avtalet Bilaga 1 punkt 5 (pub-avtal.md:525-530) lovar gallring enligt kundens policy. JURIDIK_ATGARDER.md:56 (8): gallringen täcker bara supportmejl.",
      "atgard": "Anton beslutar om CRM:et ingår i gallringspolicyn. Vid ja: lägg crm_anteckningar, crm_aktiviteter, crm_bilagor, crm_webhook_leveranser och crm_synkkorningar i gallringen per kund. Vid nej: skriv i PUB-avtalet att CRM-poster lever tills kunden raderar dem.",
      "vem": "anton",
-     "risk_om_det_missas": "Avtalet och integritetstexten lovar en gallring som inte sker för CRM:ets personuppgifter."
+     "risk_om_det_missas": "Avtalet och integritetstexten lovar en gallring som inte sker för CRM:ets personuppgifter.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-29",
@@ -2392,7 +2590,8 @@
      "bevis": "pub-avtal.md:476-488 listar ändamålen support, leads och kvitton, inte CRM. Registrerade (490-498) saknar kontaktpersoner hos kundens kunder, leverantörer och partner som inte är prospekt, privatpersoner och enskilda firmor som poster. Kategorier (500-511) saknar fritext i anteckningar och aktiviteter, bilagor upp till 10 MB per fil, rättslig grund samt källa och insamlingsdag (migration 165), NIX-utfall och spärrade telefonnummer (migration 166), och överföring till kundens egna mottagare via webhooks och nycklar. JURIDIK_ATGARDER.md:80 (22): 'Kanaler och CRM … saknas i PUB-avtalet (blir B när en kund aktiverar en kanal)'. Grenen ändrar inga juridiska dokument (git diff --stat på app/cookies, app/integritetspolicy, docs/pub-avtal.md, docs/registerforteckning.md, lib/bolag.ts, docs/JURIDIK_ATGARDER.md: tomt).",
      "atgard": "Agenten skriver ett utkast: Bilaga 1 punkt 1.5 'Snajp CRM: lagra och synkronisera Kundens kund-, leverantörs- och kontaktregister, filer och aktiviteter, och lämna ut dem till de system Kunden kopplar med nyckel eller webhook', nya registrerade och kategorier enligt beviset, och i Bilaga 2 bilagornas skydd (SEC-20, SEC-21). Anton och jurist godkänner. Flytta JURIDIK punkt 22 till 'Blockerar första kund' för CRM.",
      "vem": "anton",
-     "risk_om_det_missas": "Snajp behandlar personuppgifter i CRM:et utan instruktion i avtalet, vilket bryter mot art. 28.3."
+     "risk_om_det_missas": "Snajp behandlar personuppgifter i CRM:et utan instruktion i avtalet, vilket bryter mot art. 28.3.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-30",
@@ -2402,7 +2601,8 @@
      "bevis": "docs/registerforteckning.md:86-123 har B1 Supportagenten, B2 Leadsagenten och B3 Bokföringsagenten; grep -i crm ger 0 träffar. SCB nämns inte någonstans i lib/bolag.ts, docs/pub-avtal.md, docs/pilotavtal.md eller docs/registerforteckning.md (grep -i scb: 0).",
      "atgard": "Lägg 'B4. Snajp CRM' med ändamål, kategorier (samma som SEC-29), mottagare (kundens egna system via nyckel och webhook), lagring (Railway Amsterdam), radering (gdpr_radera.py) och SCB:s företagsregister som källa för bolagsuppgifter (aldrig personer, enskild firma slås inte upp: scb.py:1-20, 227-231). Uppdatera de fyra ställena i JURIDIK 'Löpande' om något underbiträde tillkommer.",
      "vem": "agent",
-     "risk_om_det_missas": "Förteckningen enligt art. 30 stämmer inte med driften."
+     "risk_om_det_missas": "Förteckningen enligt art. 30 stämmer inte med driften.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-31",
@@ -2412,7 +2612,8 @@
      "bevis": "CRM:et lagrar i Railways Postgres, anropar ingen modell (SEC-19), och adaptrarna tar emot data som kunden skickar (crm_anslutningar har ingen kolumn för kundens inloggningsuppgifter, migration 160:43-56). Astryx är ett npm-paket utan anrop ut (grep efter adresser i node_modules/@astryxdesign/core/dist: bara dokumentationslänkar). SCB får organisationsnumret för aktiebolag (scb.py:237-239, X-API-Key), aldrig för enskild firma (227-231). Nyckeln är personlig enligt SCB (scb.py:17-18; HANDOFF §7 punkt 1), och SCB_API_NYCKEL finns inte (STATUS:48).",
      "atgard": "Anton frågar SCB om nyckeln får användas i en tjänst åt flera kunder, eller skaffar en nyckel i bolagets namn, och lägger in den med api-key-setup-skillen på api i main och development. Skriv svaret i docs/BESLUT.md.",
      "vem": "anton",
-     "risk_om_det_missas": "En personlig nyckel i en tjänst åt flera kunder kan bryta SCB:s villkor och stängas av."
+     "risk_om_det_missas": "En personlig nyckel i en tjänst åt flera kunder kan bryta SCB:s villkor och stängas av.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-32",
@@ -2422,7 +2623,8 @@
      "bevis": "_avtal (crm_v1.py:110-114) anropas av hjälparna för bolag och personer (crm_v1.py:497, 544, 562, 578), webhooks (818, 840), synk (1059, 1090, 1125, 1138) och objekten (crm_v1_objekt.py:319-354, 380-429, 498, 744). Inga anrop i crm_v1_sparr.py (4 skrivvägar), crm_v1_berikning.py (POST /companies/{id}/enrich, rad 161) och crm_v1_tidslinje.py (POST /companies/{id}/outcome, rad 149). Grinden är av som standard (JURIDIK_ATGARDER.md:57, punkt 9).",
      "atgard": "Lägg await _avtal(request, tenant) i enrich och outcome; för spärrlistan är det rimligt att låta den vara öppen (en spärr minskar behandlingen), men skriv det i modulens docstring. Lägg ett test som listar varje skrivrutt under /api/crm/v1 och kräver avtalsgrinden eller ett namngivet undantag.",
      "vem": "agent",
-     "risk_om_det_missas": "När grinden slås på kan en kund utan avtal fortfarande berika och ändra poster."
+     "risk_om_det_missas": "När grinden slås på kan en kund utan avtal fortfarande berika och ändra poster.",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-33",
@@ -2432,7 +2634,8 @@
      "bevis": "next.config.ts:47-50 sätter bara Strict-Transport-Security. proxy.ts:30-39 sätter CSP frame-ancestors bara för widgetens inbäddningssida. grep efter X-Frame-Options, Referrer-Policy och Permissions-Policy i next.config.ts, proxy.ts och lib: 0 träffar. Bilagornas svar har nosniff (_binar.ts:70-72) men sidorna har det inte.",
      "atgard": "Lägg en header-regel i next.config.ts för /crm/:path*, /dashboard/:path*, /settings/:path*, /admin/:path*: Content-Security-Policy \"frame-ancestors 'none'; base-uri 'self'; object-src 'none'\" (börja utan script-src så att Astryx/StyleX och Next inte bryts), Referrer-Policy strict-origin-when-cross-origin, X-Content-Type-Options nosniff. Pröva i förhandsvisning och inloggat, desktop och mobil, före commit (projektregeln om bild).",
      "vem": "agent",
-     "risk_om_det_missas": "En främmande sida kan rama in CRM:et och lura en inloggad användare att klicka (clickjacking) på ytor med kunddata."
+     "risk_om_det_missas": "En främmande sida kan rama in CRM:et och lura en inloggad användare att klicka (clickjacking) på ytor med kunddata.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-34",
@@ -2442,7 +2645,8 @@
      "bevis": "app/robots.ts:39 disallow: /dashboard, /settings, /admin, /onboarding, /avregistrera, /api. /crm och /forhandsvisning saknas. Förhandsvisningen är öppen utan inloggning i varje miljö (app/forhandsvisning/crm/[[...vy]]/page.tsx saknar grind).",
      "atgard": "Lägg \"/crm\" och \"/forhandsvisning\" i disallow i app/robots.ts. Överväg att stänga /forhandsvisning med notFound() när arProduktion() (lib/miljo), utom i miljön crm.",
      "vem": "agent",
-     "risk_om_det_missas": "Liten: förhandsvisningen med påhittad data kan indexeras och visa produktens inre."
+     "risk_om_det_missas": "Liten: förhandsvisningen med påhittad data kan indexeras och visa produktens inre.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-35",
@@ -2453,7 +2657,8 @@
      "atgard": "När Anton säger ja till sammanslagningen: öppna PR:en crm → development (triggar verify.yml, alla jobb inklusive hemligheter och databas). Byt den påhittade hemligheten mot en sträng som inte liknar en nyckel (till exempel 'whsec_' + 'EXEMPEL'), inte ett undantag i .gitleaks.toml. Kontrollera att jobbet databas med tests/db/test_crm_lagring.py blev grönt (verify.yml:250).",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "En hemlighet i någon av 107 commits går oupptäckt till development, och asyncpg-vägen mot Postgres är oprövad tills dess."
+     "risk_om_det_missas": "En hemlighet i någon av 107 commits går oupptäckt till development, och asyncpg-vägen mot Postgres är oprövad tills dess.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-36",
@@ -2463,7 +2668,8 @@
      "bevis": "CookiesSida.tsx:9-25 kräver att varje ny lagringsnyckel läggs in i samma ändring. CRM:et sparar snajp.crm.nav-hopfalld (CrmRam.tsx:265), snajp.crm.sparrimport:<arbetsyta> (SparrarVy.tsx:100, 592), snajp.crm.kb.uppladdning:<arbetsyta> (KunskapsbasSektion.tsx:53, 98), snajp:crm:kampanjutskick:<id> (KampanjerVy.tsx:90), crm-iris-uppfoljningar (UtkastVy.tsx:81), crm-iris-start:<identitet> (KorningarVy.tsx:46), crm-iris-skriver:<id> (KorningVy.tsx:75), snajp.crm.saljlista.bestallning-stangd (Saljlista.tsx:346). Ingen av dem står på sidan. Värdena är rensade från personuppgifter (SparrarVy.tsx:607-608).",
      "atgard": "Lägg en rad för CRM:ets lokala lagring (vad, varför, hur länge) på svenska och engelska i CookiesSida.tsx och lägg filerna i kommentarens lista. Gör crm-iris-uppfoljningar per arbetsyta som de andra.",
      "vem": "agent",
-     "risk_om_det_missas": "Informationen om vad tjänsten sparar i webbläsaren stämmer inte med koden."
+     "risk_om_det_missas": "Informationen om vad tjänsten sparar i webbläsaren stämmer inte med koden.",
+     "prioritet": "leads"
     },
     {
      "id": "SEC-37",
@@ -2473,7 +2679,8 @@
      "bevis": "supportrapport.py:18-22 (070-123 45 blir 999-999 99), 34-38 (ärendet bär räknare och felkodernas namn). Loggraderna i app/crm (grep logger.*): bara tenant- och körnings-id, statuskoder och feltyper. admin_crm.py:27 router med require_master_key (fångas av INV-SEC-013).",
      "atgard": "Inget.",
      "vem": "agent",
-     "risk_om_det_missas": "—"
+     "risk_om_det_missas": "—",
+     "prioritet": "senare"
     },
     {
      "id": "SEC-38",
@@ -2490,7 +2697,8 @@
        "vem": "agent",
        "text": "Beställning 5.19 (läsroll och kundbesök i de äldre vyerna) byggd: 04ef9b3d, 179e8539. 5.1 till 5.3 använder useSkrivratt."
       }
-     ]
+     ],
+     "prioritet": "leads"
     }
    ],
    "osakert": [
@@ -2516,7 +2724,8 @@
      "atgard": "Lägg en räknare för fel per jobb och tiden för senaste lyckade varv i app.state (webhooks.run_webhookjobb, stadning.run_stadjobb), och skriv ett fel till platform_events (samma tabell som migration 026) när ett varv faller, högst en rad per jobb och timme. Alternativt: Anton beslutar om Sentry eller motsvarande (kräver ett konto, hans hand). Test i snajp-support/tests/crm/test_handelser_webhooks.py och test_stadning.py.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Webhooks slutar levereras eller papperskorgar töms inte, i dagar, utan att någon märker det. Kunden ser det först."
+     "risk_om_det_missas": "Webhooks slutar levereras eller papperskorgar töms inte, i dagar, utan att någon märker det. Kunden ser det först.",
+     "prioritet": "leads"
     },
     {
      "id": "X-02",
@@ -2529,7 +2738,8 @@
      "beror_pa": [
       "X-01"
      ],
-     "risk_om_det_missas": "Driftlarmet säger friskt medan CRM-delen ligger nere."
+     "risk_om_det_missas": "Driftlarmet säger friskt medan CRM-delen ligger nere.",
+     "prioritet": "leads"
     },
     {
      "id": "X-03",
@@ -2540,7 +2750,8 @@
      "atgard": "Skriv ett avsnitt 'CRM' i INCIDENT_RESPONSE.md och i docs/crm/VAXLINGEN-TILL-MAIN.md: symptom, var man läser (api-loggen, crm_synkkorningar via admin_crm, plattformsärenden), strömbrytarna (CRM_STADJOBB=0, CRM_SUPPORTARENDEN=0, och REL-31 om den byggs), återställningen (REL-30) och en kort text till kunden. Gå igenom det med Sebbe.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Första incidenten hanteras på improvisation av den som råkar vara vaken."
+     "risk_om_det_missas": "Första incidenten hanteras på improvisation av den som råkar vara vaken.",
+     "prioritet": "leads"
     },
     {
      "id": "X-04",
@@ -2553,7 +2764,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Kundernas integrationer får sina händelser långt efter ändringen, och en kunds trasiga mottagare saktar ner alla andra."
+     "risk_om_det_missas": "Kundernas integrationer får sina händelser långt efter ändringen, och en kunds trasiga mottagare saktar ner alla andra.",
+     "prioritet": "senare"
     },
     {
      "id": "X-05",
@@ -2564,7 +2776,8 @@
      "atgard": "Anton beslutar om spärrlistan är en del av tillägget eller ett grundskydd. Förslag: grundskydd. Släpp då /suppressions förbi tilläggsgrinden (men behåll nyckelns omfång och avtalsgrinden), och visa Spärrar för alla kunder i navigeringen. Test: en kund utan tillägget kan lista och skapa en spärr.",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "En mottagare som ber att inte kontaktas kan inte spärras av kunden, och en spärr som lagts fel kan inte tas bort. Det är ett avtals- och marknadsföringslagsproblem, inte bara ett gränssnittsproblem."
+     "risk_om_det_missas": "En mottagare som ber att inte kontaktas kan inte spärras av kunden, och en spärr som lagts fel kan inte tas bort. Det är ett avtals- och marknadsföringslagsproblem, inte bara ett gränssnittsproblem.",
+     "prioritet": "senare"
     },
     {
      "id": "X-06",
@@ -2577,7 +2790,8 @@
      "beror_pa": [
       "VER-02"
      ],
-     "risk_om_det_missas": "Sök och kommandopalett blir långsamma för de största kunderna, och belastar databasen som leadsflödet delar."
+     "risk_om_det_missas": "Sök och kommandopalett blir långsamma för de största kunderna, och belastar databasen som leadsflödet delar.",
+     "prioritet": "senare"
     },
     {
      "id": "X-07",
@@ -2588,7 +2802,8 @@
      "atgard": "Anton beslutar om domänen och lägger DNS-posten (hans hand). Agenten kopplar domänen till api-tjänsten i main via Railways API, skriver adressen i API.md och openapi.json (servers), och kontrollerar CORS och nätvakten. Gör det innan första kunden (Buddy) får dokumentationen.",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kundernas integrationer går sönder vid en omflyttning i Railway, och dokumentationen kan inte lämnas ut utan en adress."
+     "risk_om_det_missas": "Kundernas integrationer går sönder vid en omflyttning i Railway, och dokumentationen kan inte lämnas ut utan en adress.",
+     "prioritet": "senare"
     },
     {
      "id": "X-08",
@@ -2599,7 +2814,8 @@
      "atgard": "Skriv ett avsnitt i API.md: vad som räknas som brytande, varsel (till exempel 90 dagar), huvudet Deprecation/Sunset, och var ändringar annonseras. Anton godkänner texten. Gör BES-11:s kodändring före första kundintegrationen.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Varje framtida ändring i API:t kan bryta en kunds integration utan förvarning."
+     "risk_om_det_missas": "Varje framtida ändring i API:t kan bryta en kunds integration utan förvarning.",
+     "prioritet": "senare"
     },
     {
      "id": "X-09",
@@ -2610,7 +2826,8 @@
      "atgard": "Anton bestämmer pris och vad som händer när provperioden går ut. Agenten räknar lagringskostnaden (bilagor och händelselogg per kund) mot Railways pris och skriver underlaget i docs/crm/VAXLINGEN-TILL-MAIN.md.",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunderna använder CRM:et gratis utan slut, eller förlorar tillgången utan att veta vad det kostar att behålla den."
+     "risk_om_det_missas": "Kunderna använder CRM:et gratis utan slut, eller förlorar tillgången utan att veta vad det kostar att behålla den.",
+     "prioritet": "senare"
     },
     {
      "id": "X-10",
@@ -2623,7 +2840,8 @@
      "beror_pa": [
       "X-09"
      ],
-     "risk_om_det_missas": "Kunden kan inte ta med sig sina uppgifter, vilket strider mot PUB-avtalets löfte om återlämnande, och persondata ligger kvar utan beslutad tid."
+     "risk_om_det_missas": "Kunden kan inte ta med sig sina uppgifter, vilket strider mot PUB-avtalets löfte om återlämnande, och persondata ligger kvar utan beslutad tid.",
+     "prioritet": "senare"
     },
     {
      "id": "X-11",
@@ -2637,7 +2855,8 @@
       "X-12",
       "X-13"
      ],
-     "risk_om_det_missas": "Ett fel som en pilot hade fångat drabbar alla kunder samtidigt."
+     "risk_om_det_missas": "Ett fel som en pilot hade fångat drabbar alla kunder samtidigt.",
+     "prioritet": "leads"
     },
     {
      "id": "X-12",
@@ -2648,7 +2867,8 @@
      "atgard": "Skriv i VAXLINGEN-TILL-MAIN.md: andel 4xx/5xx på /api/snajp-support/* per vy, antal godkända utkast och skickade mejl per dag (ska inte sjunka), supportärenden om gränssnittet, tid till första vy. Läs före-värden ur development och main (läsande, med Antons ok) innan piloten startar.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Ingen kan säga om växlingen gick bra, och beslutet att backa tas på känsla."
+     "risk_om_det_missas": "Ingen kan säga om växlingen gick bra, och beslutet att backa tas på känsla.",
+     "prioritet": "leads"
     },
     {
      "id": "X-13",
@@ -2661,7 +2881,8 @@
      "beror_pa": [
       "UI-20"
      ],
-     "risk_om_det_missas": "En kund som fastnar i det nya gränssnittet kan bara hjälpas genom att backa alla."
+     "risk_om_det_missas": "En kund som fastnar i det nya gränssnittet kan bara hjälpas genom att backa alla.",
+     "prioritet": "leads"
     },
     {
      "id": "X-14",
@@ -2674,7 +2895,8 @@
      "beror_pa": [
       "UI-37"
      ],
-     "risk_om_det_missas": "Supporten kan inte svara på frågor om det nya gränssnittet, och kunderna hör av sig om saker som bara flyttat."
+     "risk_om_det_missas": "Supporten kan inte svara på frågor om det nya gränssnittet, och kunderna hör av sig om saker som bara flyttat.",
+     "prioritet": "leads"
     },
     {
      "id": "X-15",
@@ -2687,7 +2909,8 @@
      "beror_pa": [
       "VER-06"
      ],
-     "risk_om_det_missas": "Kontrast-, etikett- och fokusfel når kunderna, och upphandlande kunder kan inte visa att tjänsten håller kraven."
+     "risk_om_det_missas": "Kontrast-, etikett- och fokusfel når kunderna, och upphandlande kunder kan inte visa att tjänsten håller kraven.",
+     "prioritet": "senare"
     },
     {
      "id": "X-16",
@@ -2698,7 +2921,8 @@
      "atgard": "Anton beslutar om minsta webbläsare. Agenten provar /forhandsvisning/crm i Safari 16 eller 17.0 (till exempel med Playwright webkit eller en äldre iPad) och lägger vid behov reservvärden före light-dark() eller en @supports-gren. Skriv stödet i kundguiden (X-14).",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Kunder med äldre iPad eller Mac ser ett gränssnitt utan färger eller med osynlig text."
+     "risk_om_det_missas": "Kunder med äldre iPad eller Mac ser ett gränssnitt utan färger eller med osynlig text.",
+     "prioritet": "leads"
     },
     {
      "id": "X-17",
@@ -2709,7 +2933,8 @@
      "atgard": "I förhandsvisningen och lokala stacken: öppna /crm, klicka 'Till arbetsytan' och jämför /dashboard i bild mot en hård omladdning (1440 och 390). Faller det: skopa Astryx stilar under CRM-skalets rotklass, eller gör länken till en hård navigering (a href).",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Dagens app ser trasig ut för admin, och senare för kunder, efter ett besök i CRM:et."
+     "risk_om_det_missas": "Dagens app ser trasig ut för admin, och senare för kunder, efter ett besök i CRM:et.",
+     "prioritet": "leads"
     },
     {
      "id": "X-18",
@@ -2720,7 +2945,8 @@
      "atgard": "Behåll exakta versioner. Skriv i DESIGN-CRM.md eller VAXLINGEN-TILL-MAIN.md: uppgradering bara som egen ändring med bilder av alla vyer, och vilka komponenter som är kritiska (AppShell, SideNav, fälten). Kontrollera att licensgrinden (test_licenser.py) täcker paketen och att MIT-notiserna följer med där tredjepartslicenser redovisas.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "En brytande uppdatering eller ett övergivet paket tvingar fram en omskrivning av skalet."
+     "risk_om_det_missas": "En brytande uppdatering eller ett övergivet paket tvingar fram en omskrivning av skalet.",
+     "prioritet": "leads"
     },
     {
      "id": "X-19",
@@ -2733,7 +2959,8 @@
      "beror_pa": [
       "REL-28"
      ],
-     "risk_om_det_missas": "Tredjeparts skärmbilder ligger för alltid i mains historik, och påståendet att ingen AGPL-kod kopierats är inte belagt."
+     "risk_om_det_missas": "Tredjeparts skärmbilder ligger för alltid i mains historik, och påståendet att ingen AGPL-kod kopierats är inte belagt.",
+     "prioritet": "senare"
     },
     {
      "id": "X-20",
@@ -2744,7 +2971,8 @@
      "atgard": "Läs tjänsternas inställningar och minnesanvändning i main via Railways API (bara läsning, med Antons ok) och skriv dem i DEPLOY.md. Pröva tio samtidiga uppladdningar på 10 MB i lokala stacken och mät web-processens minne.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Några samtidiga uppladdningar kan få web att slå i minnestaket och starta om mitt i dagen."
+     "risk_om_det_missas": "Några samtidiga uppladdningar kan få web att slå i minnestaket och starta om mitt i dagen.",
+     "prioritet": "leads"
     },
     {
      "id": "X-21",
@@ -2755,7 +2983,8 @@
      "atgard": "Bygg med 'next build' i lokala stacken eller läs CI:s byggutdata, skriv storleken per /crm-rutt i STATUS-MIGRERING.md och mät LCP på mobilprofil med Lighthouse mot förhandsvisningen. Sätt en budget, och överväg att låta förhandsvisningen bara byggas utanför main.",
      "vem": "agent",
      "beror_pa": [],
-     "risk_om_det_missas": "Det nya gränssnittet känns långsammare än det gamla på telefon, och växlingen får ett dåligt första intryck."
+     "risk_om_det_missas": "Det nya gränssnittet känns långsammare än det gamla på telefon, och växlingen får ett dåligt första intryck.",
+     "prioritet": "leads"
     },
     {
      "id": "X-22",
@@ -2768,7 +2997,8 @@
      "beror_pa": [
       "REL-22"
      ],
-     "risk_om_det_missas": "En kunds felaktiga synk förstör registret för gott, eller kräver en återställning som tar tillbaka alla kunders data."
+     "risk_om_det_missas": "En kunds felaktiga synk förstör registret för gott, eller kräver en återställning som tar tillbaka alla kunders data.",
+     "prioritet": "senare"
     },
     {
      "id": "X-23",
@@ -2779,7 +3009,8 @@
      "atgard": "Anton beslutar om en enkel statussida eller en e-postlista för integrationskunder. Skriv kanalen i API.md.",
      "vem": "anton",
      "beror_pa": [],
-     "risk_om_det_missas": "Kundernas utvecklare felsöker sina egna system när felet ligger hos Snajp."
+     "risk_om_det_missas": "Kundernas utvecklare felsöker sina egna system när felet ligger hos Snajp.",
+     "prioritet": "senare"
     }
    ],
    "osakert": [
@@ -2797,5 +3028,6 @@
     "Railway lästes inte (förbjudet). Därför är minne, repliker, Postgres-version i main och pg_trgm i main okända (X-06, X-20)."
    ]
   }
- ]
+ ],
+ "prioritering": "Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering)."
 }

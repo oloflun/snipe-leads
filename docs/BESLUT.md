@@ -9,6 +9,34 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — Snajp CRM: bara Leads görs klart för skarp drift på main (Anton)
+
+> En viktig ändring för att spara användning och skynda på arbetet både för oss och Sebbe: Vi gör bara
+> klart appen för att köras skarpt med Leads, support behöver endast vara klart i demovyn, kunden som ska
+> onboardas imorgon kommer endast använda och ska endast se Leads, ingen av de andra kunderna påverkas
+> eftersom vi inte har någon annan riktig kund, Livrustning är fortfarande internt testat av oss själva,
+> Umeå Webbdesign och Alunix är våra egna bolag- duoanvändare men vi använder endast leads, support enbart
+> för utvärdering, vilket inte borde hindra att vi endast förbereder Leads för main. [...] fokusera på att
+> få allt klart för Leads skarpt i main, support endast i demo, och det är sist i prioriteringen
+
+Vad det betyder:
+
+1. **Leads-vägen L1 till L8** (`docs/crm/VAXLINGEN-TILL-MAIN.md` § 0) går före allt annat. Av växlingens 231
+   punkter har 158 prioriteten Leads skarpt, 69 senare och 4 Support i demo (fältet `prioritet` i
+   `docs/crm/vaxling/punkter.json`).
+2. **Support behöver bara fungera i demovyn** och byggs sist (5.7 till 5.9 bara så långt demon kräver).
+3. **Omgång 3 (5.4 Kanaler och Integrationer, 5.5 kontot) körs inte som planerat.** 5.4 är Support och
+   väntar. 5.5 utom Kvitton är Leads-kundens kontoinställningar och går till Sebbe (L1).
+4. **Sebbes fas byts** från Plattformsadmin (5.14 till 5.16, nu senare) till L1 och L4
+   (`docs/crm/PAKET-PARALLELLT-ARBETE.md` § 4).
+5. **Antons sida bygger L2**, växlingens kod bakom flaggor, bara för Leads (beställning 6.1).
+
+**Agentens förslag, inte beslutat:** kunden som onboardas 2026-11-30 börjar i dagens app på main, och läget
+`crm` slås på för kundens arbetsyta när L1 till L7 är gröna. Skäl: inget i det nya är kört inloggat än, och
+L3, L6 och L7 kräver Antons ord i varje steg.
+
+---
+
 ## 2026-11-29 — Snajp CRM: paketet för parallellt arbete, demolänken bara i Admin-översikten (Anton)
 
 Antons beställning, ordagrant i sak: "Förbered paketet med så utförliga instruktioner som möjligt [...]

@@ -4,9 +4,10 @@ Skrivet 2026-11-29 på Antons beställning, för att Sebbe (eller någon annan) 
 CRM:ets fas 5 parallellt med Anton och få **samma resultat som om Antons egen orkestrator gjort det**.
 Läs hela filen innan du startar något. Den är skriven så att en Claude-session kan följa den rad för rad.
 
-> **Omfattningen i § 4 är provisorisk.** Den slutliga avgränsningen av din fas skrivs in i
-> `docs/crm/HANDOFF-2026-11-29.md` kvällen 2026-11-29, när det är klart hur långt Antons sida hunnit.
-> Står det något annat där gäller handoffen.
+> **Ändrat 2026-11-29 kväll (Anton): bara Leads görs klart för skarp drift på main.** Support behöver
+> bara fungera i demovyn och kommer sist. Plattformsadmin i det nya väntar (dagens `/admin` används).
+> Din fas är därför Leads-vägens L1 och L4, se § 4 och `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Står det
+> något annat i `docs/crm/HANDOFF-2026-11-29.md` gäller handoffen.
 
 ---
 
@@ -111,24 +112,24 @@ i samma avsnitt visar hur de hänger ihop). Antons sida bygger i ordning bestäl
 (Inställningsskalet), 5.19 (läsroll och kundbesök i de äldre vyerna) och 5.2 till 5.6 (resten av
 Inställningar).
 
-**Din fas, provisoriskt: Plattformsadmin, beställningarna 5.14 till 5.16.** Den är vald för att den är
-mest isolerad: egna adresser under `/crm/admin`, en egen kategori i navigeringen (`plattform`), egna
-förhandsvisningssvar, och ingen annan del av fas 5 läser den.
+**Din fas (Antons prioritering 2026-11-29): Leads skarpt på main, delarna L1 och L4.** De är valda för att
+de inte rör samma filer som Antons sida, som bygger L2 (växlingens kod, beställning 6.1) samtidigt.
 
-| Beställning | Vad | Statusens steg |
+| Del | Vad | Var |
 |---|---|---|
-| `ui-steg-5-14.md` | `/crm/admin` Admin-översikten, plattformsadmin i skalet (Byt kund, Admin/Demo, driftkort) och demolänken | 5.14 och 5.18 |
-| `ui-steg-5-15.md` | `/crm/admin/kunder` och kundens sida (fyra flikar) | 5.15 |
-| `ui-steg-5-16.md` | `/crm/admin/paket` och `/crm/admin/logg` | 5.16 och 5.17 |
+| L1 | Kontots sektioner i Inställningar för en Leads-kund: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd. **Inte Kvitton.** | Beställning `ui-steg-5-5.md`, utom Kvitton. Bilder `55-*` |
+| L4 | Backendens grindar som rör Leads-kunden, **först när Anton sagt ja till var och en**: demolänkens data bara för plattformsadmin (SEC-08), webbpoolens fält och `webbpool_startad` (SEC-02 till SEC-04), spärr i proxyn för utskick under kundbesök (SEC-10), CRM-API:t stängt för kunder utan tillägget (SEC-15, REL-23) | `docs/crm/vaxling/PUNKTERNA.md`, punkternas åtgärd. Varje grind med test i `snajp-support/tests/` eller `tests/invariants/` |
 
-Ordningen: 5.15, sedan 5.16, sist 5.14 (den rör skalet, som är delat: slå ihop `origin/crm` precis före).
+Ordningen: L1 först (den kräver inget beslut). L4 en punkt i taget när Anton sagt ja.
 
-**Demolänken** (Antons beslut 2026-11-29): datan om vem som klickat och besökt demon får ENDAST synas i
-Admin-översikten. Komponenterna står färdiga i `components/crm/app/admin/Demolank.tsx` i den form Anton
-godkände. Bygg in dem i 5.14 utan att ändra formen, och importera dem aldrig i en vy som en kund ser.
+**L4 är ett undantag från "rör aldrig backend"** i § 4 och i `ui-gemensamt.md`: bara de filer punkten pekar
+ut, additivt, med test, och utan att dagens app beter sig annorlunda för den som får se fälten.
 
-**Filerna du äger:** `app/crm/admin/**`, `components/crm/app/admin/**`, `lib/crm/admin/**`,
-`app/forhandsvisning/crm/svar/admin*.ts`, `docs/crm/bilder/fas5/514-*` till `516-*`, `docs/crm/parallellt/STATUS-SEBBE.md`.
+Det som tidigare var din fas (Plattformsadmin, 5.14 till 5.16) har prioriteten *senare*.
+
+**Filerna du äger:** för L1 de nya sektionskomponenterna under `components/crm/app/installningar/`
+(Team, Plan, Tillägg, Notiser, Tema, Dataskydd) och deras svar i `app/forhandsvisning/crm/svar/`, bilderna
+`docs/crm/bilder/fas5/55-*`; för L4 de backendfiler varje punkt pekar ut; och `docs/crm/parallellt/STATUS-SEBBE.md`.
 
 **Delade filer** (Antons sida rör dem också): `components/crm/app/kit.tsx`, `lib/crm/navigering.ts`,
 `app/forhandsvisning/crm/Forhandsvisning.tsx`, `components/crm/app/CrmRam.tsx`, `crm.css`,
@@ -138,8 +139,9 @@ godkände. Bygg in dem i 5.14 utan att ändra formen, och importera dem aldrig i
   den delade filen, med meddelandet `chore(crm): delad <fil> för steg <nr>`.
 - Lägg till, ta aldrig bort och byt aldrig namn på något som redan finns där.
 - `Forhandsvisning.tsx` får EN ny rad i `fangaAnrop` per svarsfil. Svaren ligger i egna filer.
-- Beställning 5.14 rör skalet (`CrmRam.tsx`, arbetsytemenyn). Bygg den SIST, efter att du slagit ihop
-  `origin/crm` en gång till.
+- Antons sida bygger beställning 6.1 samtidigt, och den rör `CrmRam.tsx`, `lib/crm/navigering.ts`,
+  `lib/crm/installningar.ts` och `app/crm/layout.tsx`. Rör dem inte; behöver L1 en ändring där, gör den
+  efter att du slagit ihop `origin/crm`.
 
 **Det du aldrig rör:** dagens app (`components/leads/`, `components/snajp/`, `components/settings/`,
 `components/admin/`, `app/dashboard/`, `app/settings/`, `app/admin/`, `lib/leads/`, `lib/data/`), backend
@@ -268,7 +270,7 @@ Arbetssättet står i skillen `.claude/skills/bygg-om-app-efter-forlaga/SKILL.md
 
 1. **Kör arbetsflödet** för ett eller två steg åt gången. Be Claude i din session:
    "Kör arbetsflödet `docs/crm/bestallningar/crm-ui-steg.workflow.js` med args
-   `{ rot: '<din repo-rot, absolut, snedstreck framåt>', steg: [{ nr: '5.15', namn: 'Kunderna', fil: 'ui-steg-5-15.md' }] }`".
+   `{ rot: '<din repo-rot, absolut, snedstreck framåt>', steg: [{ nr: '5.5', namn: 'Kontot utom Kvitton', fil: 'ui-steg-5-5.md' }] }`".
    Byggaren bygger, tar bilder och committar. Granskaren läser commiten mot raderna och reglerna utan att
    ändra något. Rättaren prövar varje fynd mot koden och rättar.
 2. **Efter varje omgång gör din huvudsession själv**, i den här ordningen:

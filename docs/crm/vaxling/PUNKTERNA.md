@@ -6,6 +6,151 @@ den här filen: ändra datafilen och kör skriptet. Ordningen och besluten står
 
 Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på Anton 56, okänt 18.
 
+**Prioritering:** Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering).
+
+## Leads skarpt på main: alla punkter som inte är klara
+
+Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) står i `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Resten väntar tills Leads är i drift.
+
+| Id | Punkt | Läge | Vem |
+|---|---|---|---|
+| [REL-00](#rel-00) | Föreslagen ordning från crm till skarp drift på main | saknas | Anton |
+| [REL-04](#rel-04) | Development bär osläppt arbete som skulle följa med CRM:et till main | väntar på Anton | Anton |
+| [REL-05](#rel-05) | Ocommittat arbete i worktreet | delvis | agent |
+| [REL-06](#rel-06) | Listan över befintliga filer som ändrats är ofullständig | delvis | agent |
+| [REL-07](#rel-07) | Migrationerna rör tre delade tabeller | delvis | agent |
+| [REL-08](#rel-08) | Migrationerna 160 till 168 är aldrig körda mot Railway | saknas | agent |
+| [REL-09](#rel-09) | Migrationerna går inte att backa | saknas | agent |
+| [REL-10](#rel-10) | Schemat måste ligga före koden, särskilt för sändspärren | saknas | Anton |
+| [REL-11](#rel-11) | Grenskyddet på main är svagare än dokumenten säger | delvis | Anton |
+| [REL-12](#rel-12) | Development har inget skydd alls | väntar på Anton | Anton |
+| [REL-14](#rel-14) | CI har aldrig körts på CRM-grenen | saknas | agent |
+| [REL-15](#rel-15) | PR-texten och mallens frågor | saknas | agent |
+| [REL-17](#rel-17) | Hur main deployar, och en inaktuell rad i DEPLOY.md | delvis | agent |
+| [REL-20](#rel-20) | CRM_FORHANDSVISNING får inte finnas i development eller main | okänt | agent |
+| [REL-21](#rel-21) | Hjälpens kund snajp-hjalp måste finnas för synkens ärenden | okänt | agent |
+| [REL-22](#rel-22) | Postgres i main: bilagor i databasen och säkerhetskopior | okänt | Anton |
+| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | saknas | Anton |
+| [REL-24](#rel-24) | robots.txt i produktion stänger inte /crm och /forhandsvisning | saknas | agent |
+| [REL-25](#rel-25) | CRM-jobben i spegeln har ingen spegelspärr | okänt | agent |
+| [REL-26](#rel-26) | Synken mellan miljöerna och CRM-tabellerna | delvis | agent |
+| [REL-28](#rel-28) | Lagren och om grenen ska delas upp i flera PR:er | väntar på Anton | Anton |
+| [REL-29](#rel-29) | Lager 3 måste granskas för sig, före resten | delvis | agent |
+| [REL-30](#rel-30) | Återställning av deploy är inte beskriven | saknas | agent |
+| [REL-31](#rel-31) | Strömbrytare för CRM i produktionen | delvis | Sebbe eller agent |
+| [REL-34](#rel-34) | Körning inloggat i development (spegeln) som acceptans | saknas | agent |
+| [REL-35](#rel-35) | Parallella grenar mot crm före PR:en | väntar på Anton | Anton |
+| [REL-37](#rel-37) | Railway väntar inte på CI | delvis | Anton |
+| [VER-01](#ver-01) | Ingen CRM-vy är körd inloggat mot riktig backend | saknas | agent |
+| [VER-02](#ver-02) | Den lokala stacken: vad som krävs | delvis | agent |
+| [VER-03](#ver-03) | Lokala stacken seedar inget för CRM:et | saknas | agent |
+| [VER-04](#ver-04) | Migrationskedjan 000 till 168 i en följd mot riktig Postgres med pgvector | delvis | agent |
+| [VER-05](#ver-05) | CI har aldrig kört CRM-testerna | saknas | Anton |
+| [VER-06](#ver-06) | E2e-testerna täcker inte CRM:et | saknas | agent |
+| [VER-07](#ver-07) | Kontraktstest mellan förhandsvisningens svar och backenden saknas | saknas | agent |
+| [VER-08](#ver-08) | Testplan per vy före växlingen saknas | saknas | agent |
+| [VER-09](#ver-09) | Funktionslistans läge är aldrig uppdaterat | saknas | agent |
+| [VER-10](#ver-10) | Railway-miljön crm som testmiljö med egen Postgres och påhittad data | väntar på Anton | Anton |
+| [VER-11](#ver-11) | Modellnyckel och adminlösenord för en crm-miljö | väntar på Anton | Anton |
+| [VER-12](#ver-12) | Leadsflödets ändringar från CRM-grenen är inte körda mot riktig data | delvis | agent |
+| [VER-13](#ver-13) | Ändringen i app/globals.css är inte omkontrollerad mot dagens sidor | saknas | agent |
+| [VER-14](#ver-14) | Migration 168 låser prospects kort i produktion | delvis | Sebbe eller agent |
+| [VER-17](#ver-17) | Serverns sektionsgrind i Inställningar är bara typkontrollerad | saknas | agent |
+| [VER-18](#ver-18) | Ocommittat arbete ligger bara på datorn | delvis | agent |
+| [VER-19](#ver-19) | Statusdokumenten är inaktuella och ett hänvisat dokument saknas | saknas | agent |
+| [BES-01](#bes-01) | När grenen crm slås ihop med development | väntar på Anton | Anton |
+| [BES-02](#bes-02) | När kunderna får det nya, och hur växlingen går till | väntar på Anton | Anton |
+| [BES-03](#bes-03) | CRM:et som tillägg eller standard när det ersätter appen | väntar på Anton | Anton |
+| [BES-04](#bes-04) | Vem ser webbplatsbedömningen: roll eller arbetsyta (E1) | väntar på Anton | Anton |
+| [BES-05](#bes-05) | webbpool.dolj släpper lan, signal_detalj och source_name | väntar på Anton | Anton |
+| [BES-07](#bes-07) | Spärr i proxyn för skickande vägar under kundbesök | väntar på Anton | Anton |
+| [BES-08](#bes-08) | Skrivningar under kundbesök i CRM:et | väntar på Anton | Anton |
+| [BES-19](#bes-19) | CRM-tabellerna i speglingen till development | väntar på Anton | Anton |
+| [BES-22](#bes-22) | Demolänkens data grindas i backenden | saknas | agent |
+| [BES-23](#bes-23) | Anton har inte sett de nya ytorna | väntar på Anton | Anton |
+| [BES-24](#bes-24) | Texter och små avvikelser som väntar på dom | väntar på Anton | Anton |
+| [KUND-05](#kund-05) | Tillägget per kund vid växlingen | okänt | Anton |
+| [KUND-06](#kund-06) | Information till kunderna | saknas | Anton |
+| [KUND-07](#kund-07) | Testkonton för verifieringen | delvis | agent |
+| [DB-01](#db-01) | Nio CRM-migrationer på grenen, 160 till 168 | delvis | Anton |
+| [DB-03](#db-03) | Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168 | delvis | Anton |
+| [DB-05](#db-05) | Migration 168 låser prospects medan indexet byggs | delvis | Anton |
+| [DB-06](#db-06) | Radskydd och rättigheter på de nya tabellerna | delvis | agent |
+| [DB-07](#db-07) | asyncpg-vägen (typade parametrar) är inte prövad | saknas | agent |
+| [DB-10](#db-10) | CRM-tabellerna speglas inte till development | väntar på Anton | Anton |
+| [JOB-01](#job-01) | Webhookjobbet startar alltid med backenden | delvis | agent |
+| [JOB-05](#job-05) | Leadsflödets sändspärr och ringlistor läser CRM:et | delvis | Sebbe eller agent |
+| [ENV-04](#env-04) | CRM_FORHANDSVISNING får aldrig sättas i main eller development | delvis | agent |
+| [ENV-05](#env-05) | Baslinjen över Railways variabler är tio dagar gammal | okänt | agent |
+| [GRIND-02](#grind-02) | Så slås tillägget på per kund | väntar på Anton | Anton |
+| [GRIND-03](#grind-03) | Bara plattformsadmin är en regel i gränssnittet, inte i backenden | delvis | Anton |
+| [TEST-01](#test-01) | Backendtesterna i snajp-support/tests/crm | delvis | agent |
+| [TEST-02](#test-02) | CI har aldrig körts för grenen, och databastestet för CRM-lagret saknas därför | saknas | agent |
+| [TEST-03](#test-03) | Omkörningen av migrationerna prövas inte i CI | delvis | agent |
+| [TEST-04](#test-04) | Testet för tilläggskatalogen körs inte i CI | delvis | agent |
+| [TEST-05](#test-05) | Invarianterna är inte omkörda efter de senaste commitarna | okänt | agent |
+| [REL-01](#rel-01) | Sammanslagningen crm → development | väntar på Anton | Anton |
+| [REL-02](#rel-02) | Release-PR:en development → main | väntar på Anton | Anton |
+| [REL-03](#rel-03) | Inget flöde är kört inloggat mot en riktig backend | saknas | Anton |
+| [UI-02](#ui-02) | Funktionslistans lägeskolumn är aldrig uppdaterad | saknas | agent |
+| [UI-04](#ui-04) | Leads (fas 4): byggt, men med kvarvarande rader | delvis | Anton |
+| [UI-05](#ui-05) | Inställningar: 5 av 18 sektioner byggda | delvis | Sebbe eller agent |
+| [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | saknas | agent |
+| [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | väntar på Anton | Anton |
+| [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | väntar på Anton | Anton |
+| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | saknas | agent |
+| [UI-17](#ui-17) | Onboardingen skickar till /dashboard | saknas | agent |
+| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | saknas | agent |
+| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | saknas | agent |
+| [UI-20](#ui-20) | Inga omdirigeringar till /crm finns | saknas | agent |
+| [UI-21](#ui-21) | Leads-adresserna kräver omdirigering på frågeparametrar | saknas | agent |
+| [UI-22](#ui-22) | Inställningarnas gamla och nya sluggar är inte desamma | saknas | agent |
+| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | delvis | agent |
+| [UI-24](#ui-24) | Flera mål i tabellen finns inte än | saknas | agent |
+| [UI-25](#ui-25) | Backendens länkar till /admin måste fortsätta fungera | saknas | agent |
+| [UI-26](#ui-26) | Länkar ut från CRM:et till dagens app | saknas | agent |
+| [UI-27](#ui-27) | Kopierad mejllogik ska slås ihop vid växlingen | saknas | agent |
+| [UI-28](#ui-28) | /forhandsvisning/crm blir publik och sökbar i produktionen | väntar på Anton | Anton |
+| [UI-29](#ui-29) | Förhandsvisningen släpper igenom anrop till riktiga API:t | saknas | agent |
+| [UI-30](#ui-30) | CRM_FORHANDSVISNING får aldrig sättas i produktionen | okänt | agent |
+| [UI-32](#ui-32) | Appmanifestet pekar på /dashboard | saknas | agent |
+| [UI-35](#ui-35) | robots.txt utesluter inte /crm | saknas | agent |
+| [UI-36](#ui-36) | 404-sidan leder till /dashboard | saknas | agent |
+| [UI-37](#ui-37) | Hjälpagentens kunskap beskriver den gamla menyn | saknas | agent |
+| [UI-38](#ui-38) | Tvåspråkigheten: grinden håller men täcker inte .ts-filer | delvis | agent |
+| [UI-39](#ui-39) | Navigeringsregistret är inte komplett för växlingen | delvis | agent |
+| [UI-40](#ui-40) | Ingen vy är prövad inloggad mot riktig backend | saknas | Anton |
+| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | väntar på Anton | Anton |
+| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | delvis | agent |
+| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | saknas | agent |
+| [SEC-05](#sec-05) | Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1) | väntar på Anton | Anton |
+| [SEC-06](#sec-06) | Produktionens värden för webbgrinden är inte kontrollerade | okänt | agent |
+| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | saknas | agent |
+| [SEC-10](#sec-10) | Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte | väntar på Anton | Anton |
+| [SEC-11](#sec-11) | Andra skrivningar under kundbesök saknar testläge i backenden | delvis | Anton |
+| [SEC-13](#sec-13) | Inga automatiska tester för proxyns CRM-grenar | saknas | agent |
+| [SEC-14](#sec-14) | /crm släpper bara in plattformsadmin: grinden måste bytas vid växlingen | väntar på Anton | Anton |
+| [SEC-15](#sec-15) | CRM-backenden nås av varje kund i provperiod genom proxyn, fast ytan är stängd | väntar på Anton | Anton |
+| [SEC-16](#sec-16) | Radskydd (RLS) på varje CRM-tabell | delvis | agent |
+| [SEC-25](#sec-25) | INTEGRATION_NYCKEL måste finnas på api i main för webhookhemligheterna | okänt | agent |
+| [SEC-33](#sec-33) | Säkerhetshuvuden: ingen CSP och inget skydd mot inramning för /crm | saknas | agent |
+| [SEC-34](#sec-34) | robots.txt stänger inte /crm och /forhandsvisning i produktion | saknas | agent |
+| [SEC-35](#sec-35) | Hemlighetsskanningen och CI har aldrig körts på grenens 107 commits | saknas | agent |
+| [SEC-36](#sec-36) | Cookiesidan saknar CRM:ets lagringsnycklar | saknas | agent |
+| [SEC-38](#sec-38) | Nya vyer i fas 5 måste ärva läsroll, kundbesök och webbgrind | delvis | agent |
+| [X-01](#x-01) | Bakgrundsjobbens fel hamnar bara i stdout | saknas | agent |
+| [X-02](#x-02) | Den externa övervakningen ser inte CRM:et | saknas | agent |
+| [X-03](#x-03) | Supportens rutin för CRM-fel och incidenter saknas | saknas | agent |
+| [X-11](#x-11) | Ingen plan för en pilot med en eller två kunder | saknas | Anton |
+| [X-12](#x-12) | Inga mätpunkter för att växlingen lyckats | saknas | agent |
+| [X-13](#x-13) | Ingen väg tillbaka till dagens app per kund | saknas | agent |
+| [X-14](#x-14) | Utbildning för supporten och en guide för kunderna | saknas | Sebbe eller agent |
+| [X-16](#x-16) | Webbläsarstöd: light-dark() kräver webbläsare från 2024 | okänt | agent |
+| [X-17](#x-17) | Astryx globala CSS kan följa med till dagens app | okänt | agent |
+| [X-18](#x-18) | Beroendet Astryx är förhandsversion och mycket nytt | delvis | agent |
+| [X-20](#x-20) | Kapacitet i Railway: minne och repliker för web och api | okänt | agent |
+| [X-21](#x-21) | Sidvikt och laddtid för /crm är inte mätt | okänt | agent |
+
 ## Sammanställning per område
 
 | Område | Punkter | klart | delvis | saknas | väntar på Anton | okänt |
@@ -19,50 +164,50 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## Grenar, sammanslagning och release
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [REL-00](#rel-00) | Föreslagen ordning från crm till skarp drift på main | saknas | Anton | REL-04, REL-10, REL-14, REL-23, REL-30, REL-34 |
-| [REL-01](#rel-01) | Grenen mot origin/development: 107 före, 0 efter | klart | agent | - |
-| [REL-02](#rel-02) | Grenen mot origin/main: 110 före, 22 efter (bara merge-commits) | klart | agent | - |
-| [REL-03](#rel-03) | Sammanslagning med development ger inga konflikter | klart | agent | REL-01 |
-| [REL-04](#rel-04) | Development bär osläppt arbete som skulle följa med CRM:et till main | väntar på Anton | Anton | - |
-| [REL-05](#rel-05) | Ocommittat arbete i worktreet | delvis | agent | - |
-| [REL-06](#rel-06) | Listan över befintliga filer som ändrats är ofullständig | delvis | agent | - |
-| [REL-07](#rel-07) | Migrationerna rör tre delade tabeller | delvis | agent | - |
-| [REL-08](#rel-08) | Migrationerna 160 till 168 är aldrig körda mot Railway | saknas | agent | REL-14 |
-| [REL-09](#rel-09) | Migrationerna går inte att backa | saknas | agent | - |
-| [REL-10](#rel-10) | Schemat måste ligga före koden, särskilt för sändspärren | saknas | Anton | REL-08 |
-| [REL-11](#rel-11) | Grenskyddet på main är svagare än dokumenten säger | delvis | Anton | - |
-| [REL-12](#rel-12) | Development har inget skydd alls | väntar på Anton | Anton | - |
-| [REL-13](#rel-13) | Release-PR:ens kontroller | klart | agent | REL-11 |
-| [REL-14](#rel-14) | CI har aldrig körts på CRM-grenen | saknas | agent | REL-12 |
-| [REL-15](#rel-15) | PR-texten och mallens frågor | saknas | agent | REL-06 |
-| [REL-16](#rel-16) | Hur development deployar | klart | agent | - |
-| [REL-17](#rel-17) | Hur main deployar, och en inaktuell rad i DEPLOY.md | delvis | agent | - |
-| [REL-18](#rel-18) | Tjänster, volymer och domäner i Railway main | klart | agent | - |
-| [REL-19](#rel-19) | SCB-nyckeln saknas | väntar på Anton | Anton | - |
-| [REL-20](#rel-20) | CRM_FORHANDSVISNING får inte finnas i development eller main | okänt | agent | - |
-| [REL-21](#rel-21) | Hjälpens kund snajp-hjalp måste finnas för synkens ärenden | okänt | agent | REL-34 |
-| [REL-22](#rel-22) | Postgres i main: bilagor i databasen och säkerhetskopior | okänt | Anton | - |
-| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | saknas | Anton | - |
-| [REL-24](#rel-24) | robots.txt i produktion stänger inte /crm och /forhandsvisning | saknas | agent | - |
-| [REL-25](#rel-25) | CRM-jobben i spegeln har ingen spegelspärr | okänt | agent | - |
-| [REL-26](#rel-26) | Synken mellan miljöerna och CRM-tabellerna | delvis | agent | - |
-| [REL-27](#rel-27) | Gallringen omfattar inte CRM-data | väntar på Anton | Anton | - |
-| [REL-28](#rel-28) | Lagren och om grenen ska delas upp i flera PR:er | väntar på Anton | Anton | REL-06 |
-| [REL-29](#rel-29) | Lager 3 måste granskas för sig, före resten | delvis | agent | REL-34 |
-| [REL-30](#rel-30) | Återställning av deploy är inte beskriven | saknas | agent | - |
-| [REL-31](#rel-31) | Strömbrytare för CRM i produktionen | delvis | Sebbe eller agent | REL-23 |
-| [REL-32](#rel-32) | Railway-miljön crm och dokumentationen av den | delvis | agent | - |
-| [REL-33](#rel-33) | Fas 6, växlingen: CRM:et ersätter dagens app | saknas | Anton | REL-34 |
-| [REL-34](#rel-34) | Körning inloggat i development (spegeln) som acceptans | saknas | agent | REL-08 |
-| [REL-35](#rel-35) | Parallella grenar mot crm före PR:en | väntar på Anton | Anton | - |
-| [REL-36](#rel-36) | Dokumentet för växlingen till main finns inte | saknas | agent | - |
-| [REL-37](#rel-37) | Railway väntar inte på CI | delvis | Anton | REL-11, REL-14 |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [REL-00](#rel-00) | Föreslagen ordning från crm till skarp drift på main | Leads skarpt | saknas | Anton | REL-04, REL-10, REL-14, REL-23, REL-30, REL-34 |
+| [REL-01](#rel-01) | Grenen mot origin/development: 107 före, 0 efter | Leads skarpt | klart | agent | - |
+| [REL-02](#rel-02) | Grenen mot origin/main: 110 före, 22 efter (bara merge-commits) | Leads skarpt | klart | agent | - |
+| [REL-03](#rel-03) | Sammanslagning med development ger inga konflikter | Leads skarpt | klart | agent | REL-01 |
+| [REL-04](#rel-04) | Development bär osläppt arbete som skulle följa med CRM:et till main | Leads skarpt | väntar på Anton | Anton | - |
+| [REL-05](#rel-05) | Ocommittat arbete i worktreet | Leads skarpt | delvis | agent | - |
+| [REL-06](#rel-06) | Listan över befintliga filer som ändrats är ofullständig | Leads skarpt | delvis | agent | - |
+| [REL-07](#rel-07) | Migrationerna rör tre delade tabeller | Leads skarpt | delvis | agent | - |
+| [REL-08](#rel-08) | Migrationerna 160 till 168 är aldrig körda mot Railway | Leads skarpt | saknas | agent | REL-14 |
+| [REL-09](#rel-09) | Migrationerna går inte att backa | Leads skarpt | saknas | agent | - |
+| [REL-10](#rel-10) | Schemat måste ligga före koden, särskilt för sändspärren | Leads skarpt | saknas | Anton | REL-08 |
+| [REL-11](#rel-11) | Grenskyddet på main är svagare än dokumenten säger | Leads skarpt | delvis | Anton | - |
+| [REL-12](#rel-12) | Development har inget skydd alls | Leads skarpt | väntar på Anton | Anton | - |
+| [REL-13](#rel-13) | Release-PR:ens kontroller | Leads skarpt | klart | agent | REL-11 |
+| [REL-14](#rel-14) | CI har aldrig körts på CRM-grenen | Leads skarpt | saknas | agent | REL-12 |
+| [REL-15](#rel-15) | PR-texten och mallens frågor | Leads skarpt | saknas | agent | REL-06 |
+| [REL-16](#rel-16) | Hur development deployar | Leads skarpt | klart | agent | - |
+| [REL-17](#rel-17) | Hur main deployar, och en inaktuell rad i DEPLOY.md | Leads skarpt | delvis | agent | - |
+| [REL-18](#rel-18) | Tjänster, volymer och domäner i Railway main | Leads skarpt | klart | agent | - |
+| [REL-19](#rel-19) | SCB-nyckeln saknas | senare | väntar på Anton | Anton | - |
+| [REL-20](#rel-20) | CRM_FORHANDSVISNING får inte finnas i development eller main | Leads skarpt | okänt | agent | - |
+| [REL-21](#rel-21) | Hjälpens kund snajp-hjalp måste finnas för synkens ärenden | Leads skarpt | okänt | agent | REL-34 |
+| [REL-22](#rel-22) | Postgres i main: bilagor i databasen och säkerhetskopior | Leads skarpt | okänt | Anton | - |
+| [REL-23](#rel-23) | Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin | Leads skarpt | saknas | Anton | - |
+| [REL-24](#rel-24) | robots.txt i produktion stänger inte /crm och /forhandsvisning | Leads skarpt | saknas | agent | - |
+| [REL-25](#rel-25) | CRM-jobben i spegeln har ingen spegelspärr | Leads skarpt | okänt | agent | - |
+| [REL-26](#rel-26) | Synken mellan miljöerna och CRM-tabellerna | Leads skarpt | delvis | agent | - |
+| [REL-27](#rel-27) | Gallringen omfattar inte CRM-data | senare | väntar på Anton | Anton | - |
+| [REL-28](#rel-28) | Lagren och om grenen ska delas upp i flera PR:er | Leads skarpt | väntar på Anton | Anton | REL-06 |
+| [REL-29](#rel-29) | Lager 3 måste granskas för sig, före resten | Leads skarpt | delvis | agent | REL-34 |
+| [REL-30](#rel-30) | Återställning av deploy är inte beskriven | Leads skarpt | saknas | agent | - |
+| [REL-31](#rel-31) | Strömbrytare för CRM i produktionen | Leads skarpt | delvis | Sebbe eller agent | REL-23 |
+| [REL-32](#rel-32) | Railway-miljön crm och dokumentationen av den | senare | delvis | agent | - |
+| [REL-33](#rel-33) | Fas 6, växlingen: CRM:et ersätter dagens app | senare | saknas | Anton | REL-34 |
+| [REL-34](#rel-34) | Körning inloggat i development (spegeln) som acceptans | Leads skarpt | saknas | agent | REL-08 |
+| [REL-35](#rel-35) | Parallella grenar mot crm före PR:en | Leads skarpt | väntar på Anton | Anton | - |
+| [REL-36](#rel-36) | Dokumentet för växlingen till main finns inte | senare | saknas | agent | - |
+| [REL-37](#rel-37) | Railway väntar inte på CI | Leads skarpt | delvis | Anton | REL-11, REL-14 |
 
 ### REL-00
 
-**Föreslagen ordning från crm till skarp drift på main** (saknas, Anton)
+**Föreslagen ordning från crm till skarp drift på main** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** CRM:et når main i en kontrollerad följd där varje steg har en grön kontroll och Antons ord, och där schemat alltid ligger före koden.
 - **Bevis för läget:** Ingen PR finns: `gh pr list --state all --head crm` gav []. HANDOFF-2026-11-29.md:28 och :43 hänvisar till docs/crm/VAXLINGEN-TILL-MAIN.md, som inte finns (`ls` gav 'No such file'). BESLUT.md:16 (2026-11-29, Anton): "INGEN push till development, ENDAST grenen." PLAN-MIGRERING.md:57: "Inget pushas och inget går till development utan Antons ord, fas för fas."
@@ -72,7 +217,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-01
 
-**Grenen mot origin/development: 107 före, 0 efter** (klart, agent)
+**Grenen mot origin/development: 107 före, 0 efter** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** crm innehåller allt på development, och development har inte gått vidare sedan grenen senast slogs ihop med den.
 - **Bevis för läget:** `git rev-list --left-right --count origin/development...HEAD` gav `0 107` (HEAD 71d53e9b = origin/crm enligt `git ls-remote`; origin/development c42a00e1 2026-11-26, samma som ls-remote). `git merge-base --is-ancestor origin/development HEAD` sant. En merge-commit på grenen: 07d831fc "merge: development in i CRM-grenen". Alla 107 commits är skrivna som Anton L.
@@ -81,7 +226,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-02
 
-**Grenen mot origin/main: 110 före, 22 efter (bara merge-commits)** (klart, agent)
+**Grenen mot origin/main: 110 före, 22 efter (bara merge-commits)** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** main har inget innehåll som saknas på grenen.
 - **Bevis för läget:** `git rev-list --left-right --count origin/main...HEAD` gav `22 110`. `git log --oneline origin/development..origin/main` visar 22 commits, alla 'Merge pull request #NN from oloflun/development' (senast 522093ee #113, 2026-11-24). `git merge-tree --write-tree origin/main HEAD` exit 0 med samma träd som HEAD.
@@ -90,7 +235,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-03
 
-**Sammanslagning med development ger inga konflikter** (klart, agent)
+**Sammanslagning med development ger inga konflikter** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** PR:en crm -> development går att slå ihop utan konflikter.
 - **Bevis för läget:** `git merge-tree --write-tree origin/development HEAD` gav exit 0 och trädet 02c1e35f, samma som `git rev-parse HEAD^{tree}`. Ingen konfliktfil. Snabbspolning är möjlig, eftersom development är förfader till HEAD.
@@ -100,7 +245,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-04
 
-**Development bär osläppt arbete som skulle följa med CRM:et till main** (väntar på Anton, Anton)
+**Development bär osläppt arbete som skulle följa med CRM:et till main** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Releasen av CRM till main bär bara CRM:et, eller så vet Anton exakt vad mer den bär.
 - **Bevis för läget:** `git log origin/main..origin/development`: 40d4773c (Buddy-demon, Hjälprutan fas 1–2), a7822a96, c42a00e1. `git diff --name-status origin/main origin/development -- db/migrations`: 153_kb_kategori_salj, 156_plattformsarenden, 157_kb_forslag_kalla, 158_pafyllt_lead, 159_kb_exempel_rensas finns inte på main. Release-PR:en går alltid från development (BESLUT.md:3520-3545, prejudikatet med #42, där en del revertades ut ur development för att hållas utanför).
@@ -109,7 +254,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-05
 
-**Ocommittat arbete i worktreet** (delvis, agent)
+**Ocommittat arbete i worktreet** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Inget som ska med ligger bara på datorn. Det som aldrig ska med (AGENTS.md) står kvar orört.
 - **Bevis för läget:** `git status --short` (2026-11-29, efter 71d53e9b): ` M AGENTS.md`, ` M components/crm/app/installningar/InstallningarVy.tsx`, ` M lib/crm/installningar.ts`, `?? components/crm/app/Stegguide.tsx`, `?? components/crm/app/installningar/InkorgarSektion.tsx`, `?? .../KundtjanstSektion.tsx`, `?? .../inkorgar/`, `?? lib/crm/support.ts` (255 rader, steg 5.3). HANDOFF-2026-11-29.md:26: 5.2 och 5.3 "pågår (omgång 2)". HANDOFF-2026-11-28.md:249: AGENTS.md ändras av next dev och ska aldrig committas.
@@ -118,7 +263,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-06
 
-**Listan över befintliga filer som ändrats är ofullständig** (delvis, agent)
+**Listan över befintliga filer som ändrats är ofullständig** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Statusfilen räknar upp varje fil utanför CRM:ets mappar som grenen ändrar, så att Antons granskning av delad kod blir fullständig.
 - **Bevis för läget:** STATUS-MIGRERING.md:301-309 har fem rader. `git diff --name-status origin/development...HEAD` utanför CRM-mapparna ger fler. Utöver dem på listan: `app/api/snajp-support/_auth.ts` (+17, 403 för CRM-skrivning under kundbesök), `app/forhandsvisning/felrapporter/page.tsx` (+23), `tailwind.config.ts` (+12, rail-färger), `package.json` och `package-lock.json` (+2342), `snajp-support/requirements.txt` (python-multipart), `snajp-support/app/config.py` (+15), `snajp-support/app/api/leads.py` (+22), `leads_suite.py` (+28), `leads/samtal.py` (+31), `leads/upptagna.py` (+30), `storage/base.py`, `memory.py`, `postgres.py`, `lib/addons.ts`, `components/settings/AddonSettings.tsx`, `lib/admin/sprak.ts`, `tests/test_gdpr_radera.py`, `.gitignore`, `DEPLOY.md`, `DESIGN.md` (+46), `docs/BESLUT.md` (+776), `astryx.config.mjs`, `.claude/skills/` (12 filer), `.agents/skills/astryx-project/SKILL.md`, `scripts/crm_forkontroll.py`, `crm_openapi.py` och `railway_crm_miljo.py`. Totalt 37 filer med 4 120 rader utanför docs/crm och CRM-mapparna. HANDOFF-2026-11-28.md:49-60 täcker fler, men saknar _auth.ts, felrapporter, tailwind.config.ts, requirements.txt och test_gdpr_radera.py.
@@ -127,7 +272,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-07
 
-**Migrationerna rör tre delade tabeller** (delvis, agent)
+**Migrationerna rör tre delade tabeller** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Migrationerna 160 till 168 är additiva och idempotenta också där de rör tabeller som dagens app använder.
 - **Bevis för läget:** 160_crm_grund.sql:260-262: `ss_api_keys` får `omfang text[] not null default '{*}'`, `namn` och `revoked_at` (befintliga nycklar behåller fullt omfång). 161_crm_beslut.sql:18-34 skriver om `workspaces_addons_check`. Listan är densamma som i 060_leadlists.sql:28-38 plus 'crm', alltså ingen nyckel försvinner. 168_crm_reklamsparr.sql:35 `create index if not exists prospects_kund_sparrad_idx on public.prospects (tenant_id) where status = 'suppressed'` utan concurrently (STATUS-MIGRERING.md:58: skrivningar låses kort). Övriga ändringar är `create table if not exists` och `drop constraint if exists` + `add constraint` på crm_*-tabeller.
@@ -136,7 +281,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-08
 
-**Migrationerna 160 till 168 är aldrig körda mot Railway** (saknas, agent)
+**Migrationerna 160 till 168 är aldrig körda mot Railway** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Kedjan har gått grönt mot development (spegeln) innan den når main.
 - **Bevis för läget:** HANDOFF-2026-11-28.md:124: "Migrationerna 160 till 168 är aldrig körda mot Railway. asyncpg:s typinferens är inte prövad." STATUS-MIGRERING.md:58-59 säger detsamma, och att databasvägen i drift "väntar". migrera.yml:197-200 fäller release-PR:en om development har okörda migrationer.
@@ -146,7 +291,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-09
 
-**Migrationerna går inte att backa** (saknas, agent)
+**Migrationerna går inte att backa** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns en skriven och granskad väg tillbaka för schemat, även om den aldrig behöver köras.
 - **Bevis för läget:** Inga nedåtmigrationer i db/migrations (`ls db/migrations | grep -iE 'down|revert|rollback'` gav bara en orelaterad fil från 2026-08-07). scripts/railway_migrate.py:117-173 kör varje fil i en egen transaktion och rullar bara tillbaka den som faller. migrera.yml:24-25: migrationerna ska vara additiva så att schemat får ligga före koden.
@@ -155,7 +300,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-10
 
-**Schemat måste ligga före koden, särskilt för sändspärren** (saknas, Anton)
+**Schemat måste ligga före koden, särskilt för sändspärren** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ingen api-process med CRM-koden startar mot en databas som saknar crm_*-tabellerna.
 - **Bevis för läget:** snajp-support/app/leads/scheduler.py (diff): `_kor_send_guard` anropar `crm_sparr.sparrade_domaner`, `crm_sparr.sparrade_orgnr` och `crm_lagring.kontakta_inte_adresser` före varje utskick. main.py (diff): `run_webhookjobb` startar alltid och `run_stadjobb` startar som standard. migrera.yml:13-16: "Det är en ordning, ingen grind: Railway väntar inte på GitHub Actions." DEPLOY.md:59-60: migrationerna "går fortfarande att köra för hand före mergen, torrkörning först." Railway-tjänsten `migrera-main` bygger också en egen image (DEPLOY.md:99, 103) och är alltså inte säkert snabbare än api.
@@ -165,7 +310,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-11
 
-**Grenskyddet på main är svagare än dokumenten säger** (delvis, Anton)
+**Grenskyddet på main är svagare än dokumenten säger** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Skyddet på main är det dokumenten beskriver, eller så beskriver dokumenten det som faktiskt gäller.
 - **Bevis för läget:** `gh api repos/{owner}/{repo}/rules/branches/main`: deletion (main-1), non_fast_forward (main-2, bypass: användaren oloflun) och pull_request (main-3: required_approving_review_count 1, require_code_owner_review false, bypass för RepositoryRole 5, alltså admin, 'always'). Klassiskt skydd: require_code_owner_reviews false, allow_force_pushes true, enforce_admins false, required_status_checks contexts [] (enforcement_level off). CODEOWNERS: `* @oloflun`. PR #113 (författare Sebbe) mergades av oloflun med `reviews: []`, alltså via admins förbikoppling. `gh api user` = oloflun och `gh repo view` viewerPermission ADMIN, så agentens gh-token är Antons. CLAUDE.md och DEPLOY.md:50-53 säger att grenskyddet kräver code owner-review från oloflun.
@@ -174,7 +319,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-12
 
-**Development har inget skydd alls** (väntar på Anton, Anton)
+**Development har inget skydd alls** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** PR:en crm -> development granskas av Anton och har grön CI innan den mergas.
 - **Bevis för läget:** `gh api .../branches/development/protection` gav 404 'Branch not protected'. `gh api .../rules/branches/development` gav []. Ruleset 'Standard rules' har `include: []`, alltså inga grenar (se osäkert). Antons ord 2026-11-29 (BESLUT.md:16): "INGEN push till development, ENDAST grenen."
@@ -183,7 +328,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-13
 
-**Release-PR:ens kontroller** (klart, agent)
+**Release-PR:ens kontroller** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Release-PR:en development -> main får de kontroller som visar vilka migrationer den bär och att development redan har dem.
 - **Bevis för läget:** migrera.yml:42-44 (pull_request mot main) och jobbet `releasens migrationer` (143-200). Jobbet frågar api:erna över HTTPS med SCHEMA_LASNYCKEL (156-165), annars kör det railway_migrate mot båda miljöerna, och fäller om development har okörda migrationer (197-200). Jobbet `kör migrationerna` körs på push till main (11-17). verify.yml körs på varje pull_request. pr-granskning.yml (INV-PROC-001) kräver kryss i .github/pull_request_template.md. PR #113 hade 'releasens migrationer' SUCCESS och 'Verify' SUCCESS. Ingen av kontrollerna är krävd (REL-11).
@@ -193,7 +338,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-14
 
-**CI har aldrig körts på CRM-grenen** (saknas, agent)
+**CI har aldrig körts på CRM-grenen** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Hela Verify har gått grönt för grenen: full typkontroll, full pytest, invarianterna och CRM:s databastest mot Postgres.
 - **Bevis för läget:** `gh run list --branch crm` gav inga körningar. verify.yml körs bara på push till development och main och på pull_request (rad 19-24). HANDOFF-2026-11-28.md:112: typkontrollen är "Avgränsad ... bara CRM-mapparna". STATUS-MIGRERING.md:59: asyncpg-vägen "bara prövat i ett CI-jobb som inte körts". verify.yml (diff) lägger `tests/db/test_crm_lagring.py` i databassteget, och ett överhoppat test räknas som fel.
@@ -203,7 +348,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-15
 
-**PR-texten och mallens frågor** (saknas, agent)
+**PR-texten och mallens frågor** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** PR:en besvarar säkerhets- och AI-frågan sant och redovisar vad som inte är verifierat.
 - **Bevis för läget:** .github/pull_request_template.md: minst ett kryss under Säkerhet och dataskydd, och ett under AI-påverkan, annars fäller scripts/pr_granskning.py PR:en. CRM:et rör persondata (crm_personer), behörighet (ss_api_keys omfång, deps.py), beroenden (package.json, requirements.txt) och visar webbplatsbedömningen (lib/crm/iris/webb.ts enligt STATUS-MIGRERING.md:139).
@@ -213,7 +358,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-16
 
-**Hur development deployar** (klart, agent)
+**Hur development deployar** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En merge till development bygger web och api i Railway-miljön development och kör migrationerna där.
 - **Bevis för läget:** DEPLOY.md:27-44: deploymentTrigger för web och api i development pekar på grenen development. DEPLOY.md:96-99: Railway-tjänsten `migrera` (development) körs vid deploy som rör db/migrations. migrera.yml:34-41 gör samma sak från GitHub, och de två vägarna väntar på varandra genom samma rådgivande lås (DEPLOY.md:113-115). Verify på development: senaste körningen (c42a00e1, 2026-11-26) success.
@@ -222,7 +367,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-17
 
-**Hur main deployar, och en inaktuell rad i DEPLOY.md** (delvis, agent)
+**Hur main deployar, och en inaktuell rad i DEPLOY.md** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Dokumentationen säger utan motsägelse att mergen till main deployar web och api och kör migrera-main.
 - **Bevis för läget:** DEPLOY.md:46-60 och :578: deploy-grenen för main är `main` sedan 2026-09-15. DEPLOY.md:99: Railway-tjänsten `migrera-main`. Men tabellen i DEPLOY.md:18 säger fortfarande "`railway-main` (tills vidare, se nedan)", och CLAUDE.md säger att railway-main är pensionerad.
@@ -231,7 +376,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-18
 
-**Tjänster, volymer och domäner i Railway main** (klart, agent)
+**Tjänster, volymer och domäner i Railway main** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** CRM:et kräver inga nya tjänster eller domäner i main. Det körs i befintliga web (Next, /crm) och api (FastAPI).
 - **Bevis för läget:** snajp-support/app/main.py (diff): routrarna crm_v1, crm och admin_crm, samt två bakgrundsjobb i api-processen (webhookjobbet var 10:e sekund, städjobbet per dygn). Ingen ny Dockerfile eller tjänst i diffen. `grep process.env` i app/crm, lib/crm, components/crm/app och app/api/snajp-support/crm gav inga träffar. /crm ligger under samma webbdomän (lib/routes.ts diff). Webhookjobbet reserverar med `for update skip locked` (crm/webhooks.py:232-244), så flera api-repliker dubblerar inte.
@@ -240,7 +385,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-19
 
-**SCB-nyckeln saknas** (väntar på Anton, Anton)
+**SCB-nyckeln saknas** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Uppslaget i SCB:s företagsregister fungerar i main, eller visas uttryckligen som inte konfigurerat.
 - **Bevis för läget:** snajp-support/app/config.py (diff): `scb_api_nyckel: str = ""` och 'Tom nyckel = ... 503 enrichment_not_configured'. HANDOFF-2026-11-28.md:186: SCB:s nyckel och om en personlig nyckel får användas i en tjänst åt flera kunder väntar på Anton.
@@ -249,7 +394,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-20
 
-**CRM_FORHANDSVISNING får inte finnas i development eller main** (okänt, agent)
+**CRM_FORHANDSVISNING får inte finnas i development eller main** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Variabeln som leder hela /crm till förhandsvisningen finns bara i miljön crm.
 - **Bevis för läget:** proxy.ts (diff): `if (process.env.CRM_FORHANDSVISNING === "1")` skickar varje begäran till `/forhandsvisning/crm`. scripts/railway_crm_miljo.py:119 sätter den i miljön crm. Railways variabler i main och development är inte lästa i den här kartläggningen.
@@ -258,7 +403,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-21
 
-**Hjälpens kund snajp-hjalp måste finnas för synkens ärenden** (okänt, agent)
+**Hjälpens kund snajp-hjalp måste finnas för synkens ärenden** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En synkkörning med fel i main blir ett plattformsärende och ett mejl till Snajp.
 - **Bevis för läget:** snajp-support/app/crm/supportrapport.py:230-237 letar upp kunden med slug `HJALP_TENANT_SLUG` (standard 'snajp-hjalp', config.py:547), och svarar None om den saknas. CRM_SUPPORTARENDEN är på som standard (config.py diff). STATUS-MIGRERING.md:69: mejlet är inte provat mot en riktig mejltjänst. Huruvida kunden finns i main är inte läst.
@@ -268,7 +413,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-22
 
-**Postgres i main: bilagor i databasen och säkerhetskopior** (okänt, Anton)
+**Postgres i main: bilagor i databasen och säkerhetskopior** (okänt, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Mains Postgres-volym har plats för bilagorna och har säkerhetskopior innan CRM-data börjar skrivas.
 - **Bevis för läget:** 164_crm_affarer_uppgifter.sql:22 och :183: bilagans innehåll ligger som bytea i raden. crm/objekt.py:67-68: 10 MB per fil, 500 MB per kund. docs/compliance/BESLUTSUNDERLAG-2026-11-17.md:110: produktionens Postgres-volym hade 2026-11-17 inget backupschema och ingen kopia. BESLUT.md:2810: Anton sa ja till att slå på säkerhetskopior. Om det är gjort framgår inte av repot.
@@ -277,7 +422,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-23
 
-**Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin** (saknas, Anton)
+**Kunder på provperiod når CRM-API:t genom proxyn, fast ytan bara är öppen för admin** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Tills Anton öppnat CRM:et för kunderna kan ingen kund läsa, skriva eller skapa nycklar i CRM:et i produktionen.
 - **Bevis för läget:** app/crm/layout.tsx:39-51 ger notFound för den som inte är plattformsadmin, men det gäller bara sidorna. app/api/snajp-support/[...path]/route.ts vidarebefordrar varje `/api/...` med proxyAsTenant, utan någon admingrind för /api/crm (_auth.ts:58 stoppar bara skrivning under kundbesök). Backendens grind snajp-support/app/api/crm.py:23-27 och crm/tillgang.py släpper in den som har tillägget, den som är i en provperiod och den som saknar arbetsyta. `POST /api/crm/nycklar` (crm.py:45) skapar en API-nyckel.
@@ -286,7 +431,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-24
 
-**robots.txt i produktion stänger inte /crm och /forhandsvisning** (saknas, agent)
+**robots.txt i produktion stänger inte /crm och /forhandsvisning** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Sökmotorer indexerar varken CRM:et eller förhandsvisningarna i produktionen.
 - **Bevis för läget:** app/robots.ts: i produktion är disallow `["/dashboard", "/settings", "/admin", "/onboarding", "/avregistrera", "/api"]`, alltså varken /crm eller /forhandsvisning. app/forhandsvisning/crm/[[...vy]]/page.tsx har ingen grind och visar hela CRM:et med påhittad data utan inloggning.
@@ -295,7 +440,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-25
 
-**CRM-jobben i spegeln har ingen spegelspärr** (okänt, agent)
+**CRM-jobben i spegeln har ingen spegelspärr** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Development (spegeln) skickar inget till kunders riktiga mottagare från CRM:et.
 - **Bevis för läget:** main.py (diff): webhookjobbet startar alltid. `grep -iE 'mirror|spegel|envags|skickas_har' snajp-support/app/crm/*.py` gav inga träffar. Leadsutskick spärras i spegeln (railway_synk.py:36-41, `mirror_meta.lage = 'envags'`), men den spärren gäller inte crm/webhooks.py. Huruvida supportrapportens mejl går ut från development är inte läst.
@@ -304,7 +449,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-26
 
-**Synken mellan miljöerna och CRM-tabellerna** (delvis, agent)
+**Synken mellan miljöerna och CRM-tabellerna** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är känt hur CRM-data beter sig mellan main och development.
 - **Bevis för läget:** scripts/railway_synk.py:118-148: tabellerna i SYNK saknar crm_*. BESLUT.md:729: "CRM-tabellerna speglas inte till development än." Synken tål att development ligger före main (railway_synk.py:26-34) men stoppar om main ligger före. scripts/railway_seed_dev.py:185-187 (för hand, inget arbetsflöde anropar den) kör `truncate auth.users cascade` och truncate på varje tabell i main, och crm_*-tabellerna har `references public.ss_tenants(id) on delete cascade` (160_crm_grund.sql:45 m.fl.).
@@ -313,7 +458,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-27
 
-**Gallringen omfattar inte CRM-data** (väntar på Anton, Anton)
+**Gallringen omfattar inte CRM-data** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det finns ett beslut om CRM-data ska gallras som kundens övriga data.
 - **Bevis för läget:** BESLUT.md:740-741 (öppen fråga 4): "CRM-data gallras inte av `gallra_tenant`. Är det kundens register på kundens ansvar, eller ska det in i gallringen (24 månader)?" GDPR-raderingen omfattar CRM (scripts/gdpr_radera.py +30 rader, tests/test_gdpr_radera.py).
@@ -322,7 +467,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-28
 
-**Lagren och om grenen ska delas upp i flera PR:er** (väntar på Anton, Anton)
+**Lagren och om grenen ska delas upp i flera PR:er** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Anton har valt hur grenen går in i development: en PR eller flera, och om referensbilderna följer med.
 - **Bevis för läget:** HANDOFF-2026-11-28.md:25-63 beskriver tre lager: 1 CRM-kärnan, 2 dagens app i den nya miljön (fas 4 och 5) och 3 ändringar i delad kod (det enda som kan påverka dagens kunder). HANDOFF och PLAN säger inget om att dela upp PR:en. PLAN-MIGRERING.md:57 säger "fas för fas" om pushar. Storleken: 1 087 filer, 120 037 rader tillagda, 107 commits. Därav docs/crm 825 filer och 46 253 rader, components/crm/app 41 k, och 715 binärfiler (`git ls-tree -r -l HEAD docs/crm/bilder` = 103,7 MB). Commitarna blandar lagren.
@@ -332,7 +477,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-29
 
-**Lager 3 måste granskas för sig, före resten** (delvis, agent)
+**Lager 3 måste granskas för sig, före resten** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ändringarna i delad kod, som påverkar dagens kunder i main, är granskade och körda mot riktig data i development.
 - **Bevis för läget:** HANDOFF-2026-11-28.md:49-60: sändspärren och ringlistorna läser CRM:ets spärrlista ("Inte kört mot leadsflödet med riktig data"), deps.py nycklar med omfång, städjobbet och ärendeskapandet PÅ som standard, och app/globals.css "Rör varje sida. Sett i bild på dagens sidor 2026-11-25, inte efter det" (HANDOFF :133). Tester: 359 gröna för CRM, utskick, ringlistor och ärenden (HANDOFF :110).
@@ -342,7 +487,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-30
 
-**Återställning av deploy är inte beskriven** (saknas, agent)
+**Återställning av deploy är inte beskriven** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns en prövad, skriven väg att ta tillbaka en dålig release i main inom minuter.
 - **Bevis för läget:** `grep -iE 'rollback|rulla tillbaka|återställ|redeploy|revert' DEPLOY.md INCIDENT_RESPONSE.md` gav inga träffar om deployer. Inget skript i scripts/ använder Railways deploymentRollback eller deploymentRedeploy. Prejudikat för revert på development: BESLUT.md:3534-3541 (#42).
@@ -351,7 +496,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-31
 
-**Strömbrytare för CRM i produktionen** (delvis, Sebbe eller agent)
+**Strömbrytare för CRM i produktionen** (delvis, Sebbe eller agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** CRM:ets bakgrundsjobb och ytor går att stänga av i main utan ny kod.
 - **Bevis för läget:** config.py (diff): CRM_STADJOBB och CRM_SUPPORTARENDEN, båda på som standard. main.py (diff): webhookjobbet har ingen brytare ("Körs alltid"). Ytan: menyposten har `adminOnly: true` (lib/routes.ts) och layout.tsx ger notFound för andra än admin. API:t har ingen brytare (REL-23).
@@ -361,7 +506,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-32
 
-**Railway-miljön crm och dokumentationen av den** (delvis, agent)
+**Railway-miljön crm och dokumentationen av den** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är bestämt vad som händer med miljön crm efter sammanslagningen, och dokumenten beskriver den rätt.
 - **Bevis för läget:** DEPLOY.md (diff, +18) och HANDOFF-2026-11-28.md:274-276 räknar fyra variabler, men scripts/railway_crm_miljo.py:117-122 sätter också CRM_FORHANDSVISNING (commit 22f421fd). Det infogade avsnittet hamnade mellan identitetstabellen och meningen "Verifierat mot Railways API — grenarna är lästa ur deploymentTriggers" (DEPLOY.md:599-600), som nu ser ut att gälla miljön crm. Miljön bygger grenen crm och hålls levande av den (HANDOFF :277).
@@ -370,7 +515,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-33
 
-**Fas 6, växlingen: CRM:et ersätter dagens app** (saknas, Anton)
+**Fas 6, växlingen: CRM:et ersätter dagens app** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunderna använder CRM:et i stället för dagens app, med samma funktioner, gamla adresser omdirigerade och gammal kod borttagen på Antons ord.
 - **Bevis för läget:** STATUS-MIGRERING.md:297-299: "Fas 6: växlingen. Inte påbörjat." Fas 5: bara 5.1, 5.2 och beställning 5.19 är byggda. 5.3 pågår, och 5.4 till 5.22 är inte påbörjade (STATUS :255-276, HANDOFF-2026-11-29.md:55-65). HANDOFF-2026-11-28.md:175-180: omdirigeringar, /crm öppet för kunder, inloggningen utbytt och dagens komponenter borttagna. Vid växlingen ska kopiorna av delaMejl och forstaMening i lib/crm/iris/mejl.ts slås ihop. PLAN-MIGRERING.md:138-142: båda körs sida vid sida och Anton avgör.
@@ -380,7 +525,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-34
 
-**Körning inloggat i development (spegeln) som acceptans** (saknas, agent)
+**Körning inloggat i development (spegeln) som acceptans** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje CRM-vy och de delade flödena är körda inloggat mot riktig backend och riktig databas innan något når main.
 - **Bevis för läget:** HANDOFF-2026-11-28.md:120-122: "Ingenting är kört inloggat mot en riktig backend. Inte en enda vy." HANDOFF-2026-11-29.md:29: "INTE gjort, för någon vy". STATUS-MIGRERING.md:121-125: plattformsadmin möts av "tillägget saknas" för en kund vars provperiod är slut. Tillägget slås på under Admin, kunden, Tillägg. Development är en spegel med riktig kunddata (CLAUDE.md): inga skärmdumpar med kunddata och inga utomstående länkar.
@@ -390,7 +535,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-35
 
-**Parallella grenar mot crm före PR:en** (väntar på Anton, Anton)
+**Parallella grenar mot crm före PR:en** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Allt parallellt arbete (Sebbes fas) är antingen inne i crm eller uttryckligen utanför när PR:en crm -> development öppnas.
 - **Bevis för läget:** PAKET-PARALLELLT-ARBETE.md:60 och :308: parallella byggare öppnar PR mot crm, aldrig mot development. Avsnittet 4 (:106-124) ger Sebbe provisoriskt 5.14 till 5.16 och säger att skalet ska slås ihop med origin/crm precis före.
@@ -399,7 +544,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-36
 
-**Dokumentet för växlingen till main finns inte** (saknas, agent)
+**Dokumentet för växlingen till main finns inte** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Allt i den här kartläggningen ligger i ett dokument på grenen, med löpande läge per punkt, så att nästa agent kan ta över.
 - **Bevis för läget:** HANDOFF-2026-11-29.md:28 och :43 pekar på `docs/crm/VAXLINGEN-TILL-MAIN.md`. `ls docs/crm/VAXLINGEN-TILL-MAIN.md` gav 'No such file or directory'.
@@ -408,7 +553,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-37
 
-**Railway väntar inte på CI** (delvis, Anton)
+**Railway väntar inte på CI** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ingen ändring når development eller main med röd Verify.
 - **Bevis för läget:** migrera.yml:13-16 och DEPLOY.md:128-130: "Det är en ordning och ingen grind: Railway väntar inte på GitHub Actions." Railways triggers bygger på pushen (DEPLOY.md:39-44, :55-58). Inga krävda statuskontroller på main (REL-11), och inget skydd på development (REL-12). Senaste exemplet: 40d4773c fick Verify failure på development 2026-11-26 och deployades ändå, rättat i a7822a96.
@@ -430,66 +575,66 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## Verifiering, öppna beslut och kunderna
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [VER-01](#ver-01) | Ingen CRM-vy är körd inloggat mot riktig backend | saknas | agent | VER-02, VER-03, VER-09, VER-10 |
-| [VER-02](#ver-02) | Den lokala stacken: vad som krävs | delvis | agent | - |
-| [VER-03](#ver-03) | Lokala stacken seedar inget för CRM:et | saknas | agent | VER-02 |
-| [VER-04](#ver-04) | Migrationskedjan 000 till 168 i en följd mot riktig Postgres med pgvector | delvis | agent | VER-02 |
-| [VER-05](#ver-05) | CI har aldrig kört CRM-testerna | saknas | Anton | - |
-| [VER-06](#ver-06) | E2e-testerna täcker inte CRM:et | saknas | agent | VER-02, VER-03 |
-| [VER-07](#ver-07) | Kontraktstest mellan förhandsvisningens svar och backenden saknas | saknas | agent | VER-02 |
-| [VER-08](#ver-08) | Testplan per vy före växlingen saknas | saknas | agent | - |
-| [VER-09](#ver-09) | Funktionslistans läge är aldrig uppdaterat | saknas | agent | - |
-| [VER-10](#ver-10) | Railway-miljön crm som testmiljö med egen Postgres och påhittad data | väntar på Anton | Anton | VER-11 |
-| [VER-11](#ver-11) | Modellnyckel och adminlösenord för en crm-miljö | väntar på Anton | Anton | - |
-| [VER-12](#ver-12) | Leadsflödets ändringar från CRM-grenen är inte körda mot riktig data | delvis | agent | VER-02, VER-03 |
-| [VER-13](#ver-13) | Ändringen i app/globals.css är inte omkontrollerad mot dagens sidor | saknas | agent | VER-02 |
-| [VER-14](#ver-14) | Migration 168 låser prospects kort i produktion | delvis | Sebbe eller agent | - |
-| [VER-15](#ver-15) | Synk, webhooks och synkärendets mejl är inte prövade mot riktiga mottagare | saknas | agent | VER-02, BES-12 |
-| [VER-16](#ver-16) | Tillgänglighet och kapplöpningar är bara kodlästa | saknas | Sebbe eller agent | VER-02 |
-| [VER-17](#ver-17) | Serverns sektionsgrind i Inställningar är bara typkontrollerad | saknas | agent | VER-06 |
-| [VER-18](#ver-18) | Ocommittat arbete ligger bara på datorn | delvis | agent | - |
-| [VER-19](#ver-19) | Statusdokumenten är inaktuella och ett hänvisat dokument saknas | saknas | agent | - |
-| [VER-20](#ver-20) | Pariteten mot Twenty är inte kontrolläst | delvis | agent | - |
-| [BES-01](#bes-01) | När grenen crm slås ihop med development | väntar på Anton | Anton | VER-04, VER-05 |
-| [BES-02](#bes-02) | När kunderna får det nya, och hur växlingen går till | väntar på Anton | Anton | VER-08, BES-03 |
-| [BES-03](#bes-03) | CRM:et som tillägg eller standard när det ersätter appen | väntar på Anton | Anton | - |
-| [BES-04](#bes-04) | Vem ser webbplatsbedömningen: roll eller arbetsyta (E1) | väntar på Anton | Anton | - |
-| [BES-05](#bes-05) | webbpool.dolj släpper lan, signal_detalj och source_name | väntar på Anton | Anton | - |
-| [BES-06](#bes-06) | Driftdata i supportöversiktens svar (E3) | väntar på Anton | Anton | - |
-| [BES-07](#bes-07) | Spärr i proxyn för skickande vägar under kundbesök | väntar på Anton | Anton | - |
-| [BES-08](#bes-08) | Skrivningar under kundbesök i CRM:et | väntar på Anton | Anton | - |
-| [BES-09](#bes-09) | Kortet Kundval i Iris inställningar | väntar på Anton | Anton | - |
-| [BES-10](#bes-10) | Pausa för en vilande körning | väntar på Anton | Anton | - |
-| [BES-11](#bes-11) | Tre produktval i kundlistan och utfallen | väntar på Anton | Anton | - |
-| [BES-12](#bes-12) | Testkonton i källsystemen och synkprovet | väntar på Anton | Anton | VER-02 |
-| [BES-13](#bes-13) | SCB-nyckeln och dess villkor | väntar på Anton | Anton | - |
-| [BES-14](#bes-14) | Demon, Lärande och Att göra i navigeringen, Assistent och Analys | väntar på Anton | Anton | - |
-| [BES-15](#bes-15) | Supportportalen support-webb | väntar på Anton | Anton | - |
-| [BES-16](#bes-16) | Team-vyn och kostnadsmodellen (E6, E7) | väntar på Anton | Anton | - |
-| [BES-17](#bes-17) | Den gamla bokföringsytan och Kvitton | väntar på Anton | Anton | - |
-| [BES-18](#bes-18) | Pipelinen som tavla för Iris leads | väntar på Anton | Anton | - |
-| [BES-19](#bes-19) | CRM-tabellerna i speglingen till development | väntar på Anton | Anton | - |
-| [BES-20](#bes-20) | Juridiken före kunddata i CRM:et | väntar på Anton | Anton | - |
-| [BES-21](#bes-21) | Lagringstiden i CRM:et är beslutad men inte byggd | saknas | agent | - |
-| [BES-22](#bes-22) | Demolänkens data grindas i backenden | saknas | agent | BES-06 |
-| [BES-23](#bes-23) | Anton har inte sett de nya ytorna | väntar på Anton | Anton | - |
-| [BES-24](#bes-24) | Texter och små avvikelser som väntar på dom | väntar på Anton | Anton | BES-23 |
-| [BES-25](#bes-25) | Vilka luckor mot Twenty stoppar växlingen | väntar på Anton | Anton | - |
-| [BES-26](#bes-26) | Svensk standard: de tio frågorna är besvarade | klart | agent | - |
-| [KUND-01](#kund-01) | Kundernas data finns redan i samma databas | klart | agent | - |
-| [KUND-02](#kund-02) | Befintliga kundlistor (kalla='crm') flyttas inte in i CRM:ets bolag | väntar på Anton | Anton | BES-01 |
-| [KUND-03](#kund-03) | HubSpot och Pipedrive: dagens synk ut och CRM:ets synk in | saknas | Anton | - |
-| [KUND-04](#kund-04) | Buddy: avtalsdatum och källsystem | väntar på Anton | Anton | BES-12, BES-20 |
-| [KUND-05](#kund-05) | Tillägget per kund vid växlingen | okänt | Anton | BES-03 |
-| [KUND-06](#kund-06) | Information till kunderna | saknas | Anton | BES-02 |
-| [KUND-07](#kund-07) | Testkonton för verifieringen | delvis | agent | VER-03 |
-| [KUND-08](#kund-08) | Antons ordning för grenen, development och kunderna | klart | Anton | - |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [VER-01](#ver-01) | Ingen CRM-vy är körd inloggat mot riktig backend | Leads skarpt | saknas | agent | VER-02, VER-03, VER-09, VER-10 |
+| [VER-02](#ver-02) | Den lokala stacken: vad som krävs | Leads skarpt | delvis | agent | - |
+| [VER-03](#ver-03) | Lokala stacken seedar inget för CRM:et | Leads skarpt | saknas | agent | VER-02 |
+| [VER-04](#ver-04) | Migrationskedjan 000 till 168 i en följd mot riktig Postgres med pgvector | Leads skarpt | delvis | agent | VER-02 |
+| [VER-05](#ver-05) | CI har aldrig kört CRM-testerna | Leads skarpt | saknas | Anton | - |
+| [VER-06](#ver-06) | E2e-testerna täcker inte CRM:et | Leads skarpt | saknas | agent | VER-02, VER-03 |
+| [VER-07](#ver-07) | Kontraktstest mellan förhandsvisningens svar och backenden saknas | Leads skarpt | saknas | agent | VER-02 |
+| [VER-08](#ver-08) | Testplan per vy före växlingen saknas | Leads skarpt | saknas | agent | - |
+| [VER-09](#ver-09) | Funktionslistans läge är aldrig uppdaterat | Leads skarpt | saknas | agent | - |
+| [VER-10](#ver-10) | Railway-miljön crm som testmiljö med egen Postgres och påhittad data | Leads skarpt | väntar på Anton | Anton | VER-11 |
+| [VER-11](#ver-11) | Modellnyckel och adminlösenord för en crm-miljö | Leads skarpt | väntar på Anton | Anton | - |
+| [VER-12](#ver-12) | Leadsflödets ändringar från CRM-grenen är inte körda mot riktig data | Leads skarpt | delvis | agent | VER-02, VER-03 |
+| [VER-13](#ver-13) | Ändringen i app/globals.css är inte omkontrollerad mot dagens sidor | Leads skarpt | saknas | agent | VER-02 |
+| [VER-14](#ver-14) | Migration 168 låser prospects kort i produktion | Leads skarpt | delvis | Sebbe eller agent | - |
+| [VER-15](#ver-15) | Synk, webhooks och synkärendets mejl är inte prövade mot riktiga mottagare | senare | saknas | agent | VER-02, BES-12 |
+| [VER-16](#ver-16) | Tillgänglighet och kapplöpningar är bara kodlästa | senare | saknas | Sebbe eller agent | VER-02 |
+| [VER-17](#ver-17) | Serverns sektionsgrind i Inställningar är bara typkontrollerad | Leads skarpt | saknas | agent | VER-06 |
+| [VER-18](#ver-18) | Ocommittat arbete ligger bara på datorn | Leads skarpt | delvis | agent | - |
+| [VER-19](#ver-19) | Statusdokumenten är inaktuella och ett hänvisat dokument saknas | Leads skarpt | saknas | agent | - |
+| [VER-20](#ver-20) | Pariteten mot Twenty är inte kontrolläst | senare | delvis | agent | - |
+| [BES-01](#bes-01) | När grenen crm slås ihop med development | Leads skarpt | väntar på Anton | Anton | VER-04, VER-05 |
+| [BES-02](#bes-02) | När kunderna får det nya, och hur växlingen går till | Leads skarpt | väntar på Anton | Anton | VER-08, BES-03 |
+| [BES-03](#bes-03) | CRM:et som tillägg eller standard när det ersätter appen | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-04](#bes-04) | Vem ser webbplatsbedömningen: roll eller arbetsyta (E1) | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-05](#bes-05) | webbpool.dolj släpper lan, signal_detalj och source_name | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-06](#bes-06) | Driftdata i supportöversiktens svar (E3) | Support i demo, sist | väntar på Anton | Anton | - |
+| [BES-07](#bes-07) | Spärr i proxyn för skickande vägar under kundbesök | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-08](#bes-08) | Skrivningar under kundbesök i CRM:et | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-09](#bes-09) | Kortet Kundval i Iris inställningar | senare | väntar på Anton | Anton | - |
+| [BES-10](#bes-10) | Pausa för en vilande körning | senare | väntar på Anton | Anton | - |
+| [BES-11](#bes-11) | Tre produktval i kundlistan och utfallen | senare | väntar på Anton | Anton | - |
+| [BES-12](#bes-12) | Testkonton i källsystemen och synkprovet | senare | väntar på Anton | Anton | VER-02 |
+| [BES-13](#bes-13) | SCB-nyckeln och dess villkor | senare | väntar på Anton | Anton | - |
+| [BES-14](#bes-14) | Demon, Lärande och Att göra i navigeringen, Assistent och Analys | senare | väntar på Anton | Anton | - |
+| [BES-15](#bes-15) | Supportportalen support-webb | Support i demo, sist | väntar på Anton | Anton | - |
+| [BES-16](#bes-16) | Team-vyn och kostnadsmodellen (E6, E7) | senare | väntar på Anton | Anton | - |
+| [BES-17](#bes-17) | Den gamla bokföringsytan och Kvitton | senare | väntar på Anton | Anton | - |
+| [BES-18](#bes-18) | Pipelinen som tavla för Iris leads | senare | väntar på Anton | Anton | - |
+| [BES-19](#bes-19) | CRM-tabellerna i speglingen till development | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-20](#bes-20) | Juridiken före kunddata i CRM:et | senare | väntar på Anton | Anton | - |
+| [BES-21](#bes-21) | Lagringstiden i CRM:et är beslutad men inte byggd | senare | saknas | agent | - |
+| [BES-22](#bes-22) | Demolänkens data grindas i backenden | Leads skarpt | saknas | agent | BES-06 |
+| [BES-23](#bes-23) | Anton har inte sett de nya ytorna | Leads skarpt | väntar på Anton | Anton | - |
+| [BES-24](#bes-24) | Texter och små avvikelser som väntar på dom | Leads skarpt | väntar på Anton | Anton | BES-23 |
+| [BES-25](#bes-25) | Vilka luckor mot Twenty stoppar växlingen | senare | väntar på Anton | Anton | - |
+| [BES-26](#bes-26) | Svensk standard: de tio frågorna är besvarade | senare | klart | agent | - |
+| [KUND-01](#kund-01) | Kundernas data finns redan i samma databas | Leads skarpt | klart | agent | - |
+| [KUND-02](#kund-02) | Befintliga kundlistor (kalla='crm') flyttas inte in i CRM:ets bolag | senare | väntar på Anton | Anton | BES-01 |
+| [KUND-03](#kund-03) | HubSpot och Pipedrive: dagens synk ut och CRM:ets synk in | senare | saknas | Anton | - |
+| [KUND-04](#kund-04) | Buddy: avtalsdatum och källsystem | senare | väntar på Anton | Anton | BES-12, BES-20 |
+| [KUND-05](#kund-05) | Tillägget per kund vid växlingen | Leads skarpt | okänt | Anton | BES-03 |
+| [KUND-06](#kund-06) | Information till kunderna | Leads skarpt | saknas | Anton | BES-02 |
+| [KUND-07](#kund-07) | Testkonton för verifieringen | Leads skarpt | delvis | agent | VER-03 |
+| [KUND-08](#kund-08) | Antons ordning för grenen, development och kunderna | Leads skarpt | klart | Anton | - |
 
 ### VER-01
 
-**Ingen CRM-vy är körd inloggat mot riktig backend** (saknas, agent)
+**Ingen CRM-vy är körd inloggat mot riktig backend** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje vy under /crm har körts inloggat mot en riktig backend och databas, i varje roll, innan växlingen
 - **Bevis för läget:** docs/crm/HANDOFF-2026-11-28.md:120-123 ('Ingenting är kört inloggat mot en riktig backend. Inte en enda vy'); HANDOFF-2026-11-29.md:31 och 72-73; STATUS-MIGRERING.md:60 ('Körning med inloggning mot den lokala stacken: inte påbörjat'). Förhandsvisningens svar är skrivna efter att ha läst backendkoden (app/forhandsvisning/crm/svar/*.ts, 13 filer)
@@ -499,7 +644,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-02
 
-**Den lokala stacken: vad som krävs** (delvis, agent)
+**Den lokala stacken: vad som krävs** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Hela stacken (Postgres 16 med pgvector, migrationskedjan, backend, webb) går att resa lokalt mot en tom, syntetisk databas
 - **Bevis för läget:** scripts/lokal_stack.py:56 (DSN 127.0.0.1:5432, databasen railway), 83-118 (kontrollerar Postgres, pgvector, node_modules), 394-410 (.env.local), 450-470 (backend med uvicorn, webben, inloggningarna). Skriptet kräver inte Docker i sig; Docker-avbildningen pgvector/pgvector:pg16 användes förut (HANDOFF-2026-09-19-TILL-SEBBE.md:119). Docker CLI finns (`which docker` gav .../DockerDesktop/resources/bin/docker); om daemonen startar är inte prövat. C: har nu 12 GB ledigt (`df -h /c`: 225G av 237G använt), mot under 2 GB i handoffen. psql saknas. Backend mot loopback räknas som syntetisk (snajp-support/app/config.py:806-820), så modellspärren gäller inte där
@@ -508,7 +653,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-03
 
-**Lokala stacken seedar inget för CRM:et** (saknas, agent)
+**Lokala stacken seedar inget för CRM:et** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En syntetisk testkund har tillägget crm (eller giltig provperiod), registrerat biträdesavtal, en CRM-nyckel med omfång och påhittade bolag, personer, affärer, uppgifter, spärrar och en synkkörning med fel
 - **Bevis för läget:** `grep -n crm scripts/lokal_stack.py` ger noll träffar. Testkunden kopplas till livrustning (lokal_stack.py:260-318). Tillgången avgörs av workspaces.addons eller trial_slut (snajp-support/app/crm/tillgang.py:45-53). Skrivningar i CRM-API:t ger 403 agreement_missing utan registrerat avtal (snajp-support/app/api/crm_v1.py:110-114, 497, 544)
@@ -518,7 +663,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-04
 
-**Migrationskedjan 000 till 168 i en följd mot riktig Postgres med pgvector** (delvis, agent)
+**Migrationskedjan 000 till 168 i en följd mot riktig Postgres med pgvector** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Hela kedjan har gått från noll och ovanpå en databas på 159, två gånger, mot Postgres 16 med pgvector, och CRM-lagrets databastester (asyncpg) är gröna
 - **Bevis för läget:** HANDOFF-2026-11-28.md:116 (160-164 mot lokal Postgres 17, 165-168 mot PGlite), 124 (asyncpg:s typinferens inte prövad), 296-297 (asyncpg hänger mot PGlite, testerna gick genom psycopg2). snajp-support/tests/db/test_crm_lagring.py: 31 tester, importerar asyncpg, hoppas över utan DATABASE_URL. Main står på 152 (`git ls-tree origin/main db/migrations/`), development på 159, grenen på 168
@@ -528,7 +673,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-05
 
-**CI har aldrig kört CRM-testerna** (saknas, Anton)
+**CI har aldrig kört CRM-testerna** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** verify.yml (enhetstester, invarianter, databastesterna med test_crm_lagring.py) har gått grönt på grenens innehåll
 - **Bevis för läget:** .github/workflows/verify.yml:18-23 (triggar bara på pull_request och push till development/main); verify.yml:250 tar med tests/db/test_crm_lagring.py. `gh pr list --head crm --state all` gav tomt; `gh run list` visar bara schemalagda jobb på main. STATUS-MIGRERING.md:59 ('bara prövat i ett CI-jobb som inte körts')
@@ -537,7 +682,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-06
 
-**E2e-testerna täcker inte CRM:et** (saknas, agent)
+**E2e-testerna täcker inte CRM:et** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ett Playwright-test går igenom varje /crm-vy inloggat, med samma felvakt som kundresan, i rollerna plattformsadmin och kund
 - **Bevis för läget:** tests/e2e/ har bara kundresa.spec.ts (564 rader), playwright.config.ts och testkund.ts. `grep -n /crm tests/e2e/*.ts` ger noll träffar; vylistan i kundresa.spec.ts:251-283 är /dashboard och /settings. scripts/qa_vyer.mjs har 0 träffar på /crm. Playwright är med flit inget beroende (playwright.config.ts:6-9) och konfigurationen vägrar produktionsadresser (rad 18-22). Kundresan kördes mot development 2026-11-24 (kundresa.spec.ts:9-12)
@@ -547,7 +692,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-07
 
-**Kontraktstest mellan förhandsvisningens svar och backenden saknas** (saknas, agent)
+**Kontraktstest mellan förhandsvisningens svar och backenden saknas** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje sökväg och varje svarsfält som förhandsvisningen påhittar finns i backenden med samma namn och typ
 - **Bevis för läget:** app/forhandsvisning/crm/svar/*.ts (13 filer, cirka 4 200 rader inklusive den ocommittade support.ts) och Forhandsvisning.tsx (1 623 rader, rutter som /v1/companies/... på rad 738-1433). Inget test läser dem (Grep i tests/ träffar bara test_inv_ui_001.py). docs/crm/openapi.json har 61 vägar och täcker bara crm_v1; snajp-support/tests/crm/test_openapi_fil.py jämför bara specifikationen med koden. `grep -rn response_model snajp-support/app/api/*.py` ger 0 i 55 filer; leads.py har 69 rutter utan svarsmodell. Mönstret för ett ruttkontrakt finns i tests/test_leads_ui_endpoints.py
@@ -557,7 +702,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-08
 
-**Testplan per vy före växlingen saknas** (saknas, agent)
+**Testplan per vy före växlingen saknas** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ett dokument i repot listar för varje vy vad som ska prövas, med utfall och datum, och är grinden för fas 6
 - **Bevis för läget:** Inget dokument finns (docs/crm/ har ingen testplan; VAXLINGEN-TILL-MAIN.md som HANDOFF-2026-11-29.md:29 och 42 hänvisar till finns inte, `ls` fallerar och filen saknas i origin/crm). PLAN-MIGRERING.md:140 kräver att varje vy jämförs med sin gamla funktion för funktion, och :119 att varje flöde körs mot lokala stacken med kundisolering prövad
@@ -566,7 +711,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-09
 
-**Funktionslistans läge är aldrig uppdaterat** (saknas, agent)
+**Funktionslistans läge är aldrig uppdaterat** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje rad i MIGRERING-FUNKTIONSLISTA.md har rätt läge (byggd, verifierad, inte gjord med Antons ord), så att fas 5-grinden går att mäta
 - **Bevis för läget:** Räkning av sista kolumnen i docs/crm/MIGRERING-FUNKTIONSLISTA.md: 1 306 rader 'inte gjord', fast fas 4 (alla tolv steg) och 5.1 är byggda enligt STATUS-MIGRERING.md:138-149 och 255. Grinden: PLAN-MIGRERING.md:136 ('funktionslistan har ingen rad som är inte gjord utan Antons ord')
@@ -575,7 +720,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-10
 
-**Railway-miljön crm som testmiljö med egen Postgres och påhittad data** (väntar på Anton, Anton)
+**Railway-miljön crm som testmiljö med egen Postgres och påhittad data** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Miljön crm bär en hel stack (egen Postgres, api på grenen crm, crm-web) med enbart syntetisk data, så att CRM:et går att köra inloggat utan maskinens begränsningar
 - **Bevis för läget:** HANDOFF-2026-11-28.md:281-284 ('För en hel stack i miljön krävs ... Det är inte gjort och väntar på Antons ord'); DEPLOY.md:581-600 (miljön da3dc201-..., bara crm-web och fyra variabler). scripts/railway_crm_miljo.py:119 sätter CRM_FORHANDSVISNING=1, och proxy.ts:22-27 skickar då hela /crm till förhandsvisningen. scripts/railway_migrate.py:107 tar bara --env main|development och :84-95 kräver att MIGRERA_PG_URL hör till miljön. scripts/railway_seed_dev.py är en spegling main till development med hårdkodat mål och kan inte användas
@@ -585,7 +730,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-11
 
-**Modellnyckel och adminlösenord för en crm-miljö** (väntar på Anton, Anton)
+**Modellnyckel och adminlösenord för en crm-miljö** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En crm-miljö med egen databas startar, vilket kräver Gemini via Vertex i EU med läsbart servicekonto, och ett eget adminlösenord
 - **Bevis för läget:** snajp-support/app/config.py:819-820 (en databas som inte är loopback räknas som riktig kunddata), :900-910 (openai fäller uppstarten), deepseek fäller (CLAUDE.md, config.py:886-893), :950-960 (gemini utan läsbart servicekonto fäller). Adminlösenordet läses ur SNAJP_ADMIN_PASSWORD (scripts/lokal_stack.py:61-67)
@@ -594,7 +739,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-12
 
-**Leadsflödets ändringar från CRM-grenen är inte körda mot riktig data** (delvis, agent)
+**Leadsflödets ändringar från CRM-grenen är inte körda mot riktig data** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Sändspärren, ringlistorna och upptagna-regeln som nu läser CRM:ets spärrlista och bolag fungerar för alla kunder i ett riktigt Iris-flöde
 - **Bevis för läget:** HANDOFF-2026-11-28.md:54 ('Inte kört mot leadsflödet med riktig data'); BESLUT.md 2026-11-27 punkt 3 (gäller varje kund). 359 enhetstester gröna enligt HANDOFF-2026-11-28.md:110
@@ -604,7 +749,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-13
 
-**Ändringen i app/globals.css är inte omkontrollerad mot dagens sidor** (saknas, agent)
+**Ändringen i app/globals.css är inte omkontrollerad mot dagens sidor** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Tailwinds grundstilar i lagret tw-base ändrar inget på dagens sidor
 - **Bevis för läget:** HANDOFF-2026-11-28.md:58 och 133 ('inte omkontrollerad mot dagens sidor efter 11-25'); commit e86d6675 (STATUS-MIGRERING.md:305)
@@ -614,7 +759,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-14
 
-**Migration 168 låser prospects kort i produktion** (delvis, Sebbe eller agent)
+**Migration 168 låser prospects kort i produktion** (delvis, Sebbe eller agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Indexet prospects_kund_sparrad_idx byggs utan att blockera leadsflödets skrivningar på ett märkbart sätt
 - **Bevis för läget:** STATUS-MIGRERING.md:58 ('utan concurrently: skrivningar låses kort medan det byggs'); db/migrations/20261127120000_168_crm_reklamsparr.sql
@@ -623,7 +768,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-15
 
-**Synk, webhooks och synkärendets mejl är inte prövade mot riktiga mottagare** (saknas, agent)
+**Synk, webhooks och synkärendets mejl är inte prövade mot riktiga mottagare** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** En synk från ett riktigt källsystem, en webhook till en riktig mottagare med signatur och omförsök, och mejlet om ett nytt synkärende fungerar
 - **Bevis för läget:** HANDOFF-2026-11-28.md:125-129; STATUS-MIGRERING.md:67 och 69
@@ -633,7 +778,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-16
 
-**Tillgänglighet och kapplöpningar är bara kodlästa** (saknas, Sebbe eller agent)
+**Tillgänglighet och kapplöpningar är bara kodlästa** (saknas, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Skärmläsare, tangentbord och fördröjda svar (byte av post medan ett svar är på väg) är prövade
 - **Bevis för läget:** HANDOFF-2026-11-28.md:130-132; STATUS-MIGRERING.md:207 och 223-224
@@ -643,7 +788,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-17
 
-**Serverns sektionsgrind i Inställningar är bara typkontrollerad** (saknas, agent)
+**Serverns sektionsgrind i Inställningar är bara typkontrollerad** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** /crm/installningar/<sektion> svarar 404 för en sektion rollen inte får se
 - **Bevis för läget:** STATUS-MIGRERING.md:255; HANDOFF-2026-11-29.md:74
@@ -653,7 +798,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-18
 
-**Ocommittat arbete ligger bara på datorn** (delvis, agent)
+**Ocommittat arbete ligger bara på datorn** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Allt arbete finns i commits på origin/crm, inget enbart i arbetskatalogen
 - **Bevis för läget:** `git status --short` 2026-11-29: ändrade app/forhandsvisning/crm/Forhandsvisning.tsx, components/crm/app/installningar/InstallningarVy.tsx, lib/crm/installningar.ts; ospårade app/forhandsvisning/crm/svar/support.ts, components/crm/app/Stegguide.tsx, installningar/InkorgarSektion.tsx, KundtjanstSektion.tsx, installningar/inkorgar/, lib/crm/support.ts (omgång 2, steg 5.3). AGENTS.md är ändrad av next dev och ska aldrig committas (HANDOFF-2026-11-28.md:249)
@@ -662,7 +807,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-19
 
-**Statusdokumenten är inaktuella och ett hänvisat dokument saknas** (saknas, agent)
+**Statusdokumenten är inaktuella och ett hänvisat dokument saknas** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** STATUS-MIGRERING.md och handoffen säger samma sak som commit-loggen, och VAXLINGEN-TILL-MAIN.md finns
 - **Bevis för läget:** STATUS-MIGRERING.md:256 säger att 5.2 är 'inte påbörjat', men commits 6c543796 och e6ee0ba2 bygger 5.2 och HANDOFF-2026-11-29.md:28 säger 'pågår'. HANDOFF-2026-11-29.md:29 och 42 hänvisar till docs/crm/VAXLINGEN-TILL-MAIN.md, som inte finns. Statussidan (artifact) genereras av ett skript i en scratchpad som inte finns kvar (HANDOFF-2026-11-28.md:17)
@@ -671,7 +816,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### VER-20
 
-**Pariteten mot Twenty är inte kontrolläst** (delvis, agent)
+**Pariteten mot Twenty är inte kontrolläst** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är känt vilka Twenty-luckor som finns kvar vid växlingen och om någon av dem stoppar den
 - **Bevis för läget:** docs/crm/PARITET.md:43 (3 665 rader: 135 verifierade, 78 byggda, 736 delvis, 2 319 inte gjorda, 397 avstår), :102-106 (kontroll av tolv områden inte gjord), :79-100 (de tio största luckorna)
@@ -680,7 +825,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-01
 
-**När grenen crm slås ihop med development** (väntar på Anton, Anton)
+**När grenen crm slås ihop med development** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Anton har sagt när och hur grenen (107 commits, migrationerna 160-168) går till development
 - **Bevis för läget:** HANDOFF-2026-11-28.md:200 (§7 punkt 10); BESLUT.md 2026-11-29 ('INGEN push till development, ENDAST grenen'); PLAN-MIGRERING.md:57. `git rev-list --left-right --count origin/development...HEAD` = 0 107
@@ -690,7 +835,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-02
 
-**När kunderna får det nya, och hur växlingen går till** (väntar på Anton, Anton)
+**När kunderna får det nya, och hur växlingen går till** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Anton har bestämt tidpunkt, ordning och omfattning för fas 6: /crm öppet för kunder, omdirigeringarna, inloggningen, borttagning av gammal kod
 - **Bevis för läget:** PLAN-MIGRERING.md:138-142; MIGRERING-FUNKTIONSLISTA.md:112-152 (tabellen över gamla adresser) och Oklarheter punkt 12; app/crm/layout.tsx:39-52 (notFound för alla utom plattformsadmin); lib/routes.ts:153 (adminOnly). HANDOFF-2026-11-28.md:161-162 och 175-180 (/login, /auth/reset, /onboarding rörs först i fas 6). Ingen beställning för fas 6 finns i docs/crm/bestallningar/
@@ -700,7 +845,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-03
 
-**CRM:et som tillägg eller standard när det ersätter appen** (väntar på Anton, Anton)
+**CRM:et som tillägg eller standard när det ersätter appen** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är bestämt vad en kund utan tillägget och med utgången provperiod ser i det nya gränssnittet
 - **Bevis för läget:** snajp-support/app/crm/tillgang.py:45-53 (tillägget eller provperioden; kund utan arbetsyta släpps igenom); lib/addons.ts:96-100 (crm dolt i kundens katalog); BESLUT.md 2026-11-26 ('Pris: CRM:et är ett tillägg, med fri tillgång under provperioden'); HANDOFF-2026-11-28.md:199 (§7 punkt 9). Inget förslag för växlingen står skrivet
@@ -709,7 +854,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-04
 
-**Vem ser webbplatsbedömningen: roll eller arbetsyta (E1)** (väntar på Anton, Anton)
+**Vem ser webbplatsbedömningen: roll eller arbetsyta (E1)** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Grinden för webbplatsbedömningen följer ett beslut, inte bara koden
 - **Bevis för läget:** snajp-support/app/leads/webbpool.py:93-117 (SYNLIGA är två slugs, ingen rollkontroll); CLAUDE.md ('BARA för plattformsadmin och kunderna Umeå Webdesign och Alunix'); HANDOFF-2026-11-28.md:194-195; MIGRERING-FUNKTIONSLISTA.md Oklarheter 1; underlag/app-99-luckor.md:450
@@ -718,7 +863,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-05
 
-**webbpool.dolj släpper lan, signal_detalj och source_name** (väntar på Anton, Anton)
+**webbpool.dolj släpper lan, signal_detalj och source_name** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Kunder som inte får se bedömningen får inga fält som härleds ur den, i någon yta
 - **Bevis för läget:** snajp-support/app/leads/webbpool.py:97 och 119-120 (DOLDA_FALT är bara webbrevision och webbniva); STATUS-MIGRERING.md:245; BESLUT.md 2026-11-29 ('Rättas i backenden')
@@ -727,7 +872,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-06
 
-**Driftdata i supportöversiktens svar (E3)** (väntar på Anton, Anton)
+**Driftdata i supportöversiktens svar (E3)** (väntar på Anton, Anton, prioritet: Support i demo, sist)
 
 - **Vad som ska vara sant:** Fältet drift (körningar, tokens, cache, modell) skickas bara till plattformsadmin
 - **Bevis för läget:** HANDOFF-2026-11-28.md:191-193; STATUS-MIGRERING.md:39-41 och 261 ('grindas i backenden först'); app/api/snajp-support/_lib.ts:224 (X-Snajp-Admin sätts bara i adminfallet); underlag/app-99-luckor.md:452
@@ -736,7 +881,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-07
 
-**Spärr i proxyn för skickande vägar under kundbesök** (väntar på Anton, Anton)
+**Spärr i proxyn för skickande vägar under kundbesök** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ingen yta kan skicka ett riktigt mejl till en kunds lead medan plattformsadmin är i kundbesök
 - **Bevis för läget:** STATUS-MIGRERING.md:244 ('Dagens app kan fortfarande skicka riktiga mejl under kundbesök'); BESLUT.md 2026-11-29, Öppet för Anton punkt 1 (förslag: spärr i app/api/snajp-support/_auth.ts)
@@ -745,7 +890,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-08
 
-**Skrivningar under kundbesök i CRM:et** (väntar på Anton, Anton)
+**Skrivningar under kundbesök i CRM:et** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är bestämt om plattformsadmin får ändra kundens riktiga data (Iris inställningar, flytt av lista, kundlista, CRM-poster) under kundbesök
 - **Bevis för läget:** BESLUT.md 2026-11-29 agentens val 3 och Öppet punkt 3; BESLUT.md 2026-11-27 punkt 12 (CRM:et är läsläge under kundbesök); STATUS-MIGRERING.md:246
@@ -754,7 +899,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-09
 
-**Kortet Kundval i Iris inställningar** (väntar på Anton, Anton)
+**Kortet Kundval i Iris inställningar** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är bestämt om kortet (webbplatskrav och behovskrav, i dag satt med skript) står kvar för plattformsadmin
 - **Bevis för läget:** BESLUT.md 2026-11-29, Öppet för Anton punkt 4; CLAUDE.md regel 22
@@ -763,7 +908,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-10
 
-**Pausa för en vilande körning** (väntar på Anton, Anton)
+**Pausa för en vilande körning** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det nya gränssnittets avvikelse från dagens app (Pausa visas inte för vilande körning) är bekräftad eller ändrad
 - **Bevis för läget:** BESLUT.md 2026-11-27 (utkasten och körningarna) punkt 7; STATUS-MIGRERING.md:211-213; HANDOFF-2026-11-28.md:190
@@ -772,7 +917,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-11
 
-**Tre produktval i kundlistan och utfallen** (väntar på Anton, Anton)
+**Tre produktval i kundlistan och utfallen** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Anton har bekräftat: vunnet Iris-lead för bolag märkt Ej aktuell döljs i kundlistan; Ej intresserad sätter inte Ej aktuell; samtalsutfallets kod (mote mot meeting_booked) på tidslinjen
 - **Bevis för läget:** BESLUT.md 2026-11-27 (spärrar, uppgifter ...), stycket 'Väntar på Antons bekräftelse'; HANDOFF-2026-11-28.md:188-189; STATUS-MIGRERING.md:75
@@ -781,7 +926,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-12
 
-**Testkonton i källsystemen och synkprovet** (väntar på Anton, Anton)
+**Testkonton i källsystemen och synkprovet** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Synken är prövad mot minst HubSpot och Pipedrive från riktiga testkonton
 - **Bevis för läget:** BESLUT.md 2026-11-27 punkt 5 ('ja, men vänta till i morgon'); HANDOFF-2026-11-28.md:127 och 187 ('Inget konto skapas utan hans ja per konto'); STATUS-MIGRERING.md:87; SVENSK-STANDARD.md:316 (fältnamn för Upsales, Visma.net och Fortnox antagna)
@@ -791,7 +936,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-13
 
-**SCB-nyckeln och dess villkor** (väntar på Anton, Anton)
+**SCB-nyckeln och dess villkor** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är avgjort om en personlig SCB-nyckel får användas i en tjänst åt flera kunder, och nyckeln ligger i main om svaret är ja
 - **Bevis för läget:** BESLUT.md 2026-11-27 punkt 13; HANDOFF-2026-11-28.md:186; STATUS-MIGRERING.md:77 (utan SCB_API_NYCKEL svarar uppslagen 503); snajp-support/app/config.py:525-530
@@ -800,7 +945,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-14
 
-**Demon, Lärande och Att göra i navigeringen, Assistent och Analys** (väntar på Anton, Anton)
+**Demon, Lärande och Att göra i navigeringen, Assistent och Analys** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Anton har avgjort demon (5.22, beställning 5.20 STOPP), Duo-demon, demobokningen, var Att göra och Lärande står, och Assistent- och Analysvyerna
 - **Bevis för läget:** HANDOFF-2026-11-28.md:196; BESLUT.md 2026-11-28 agentens punkt 9; MIGRERING-FUNKTIONSLISTA.md Oklarheter 5, 6 och 10; STATUS-MIGRERING.md:276 och 292; HANDOFF-2026-11-29.md:57
@@ -809,7 +954,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-15
 
-**Supportportalen support-webb** (väntar på Anton, Anton)
+**Supportportalen support-webb** (väntar på Anton, Anton, prioritet: Support i demo, sist)
 
 - **Vad som ska vara sant:** Det är avgjort om Överlämnade, Kanaler och Integrationer flyttar in i CRM:et och portalen läggs ner
 - **Bevis för läget:** MIGRERING-FUNKTIONSLISTA.md Oklarheter 8; HANDOFF-2026-11-28.md:196; DEPLOY.md, raden support ('Står kvar tills Anton och Sebbe avgjort'); STATUS-MIGRERING.md:263
@@ -818,7 +963,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-16
 
-**Team-vyn och kostnadsmodellen (E6, E7)** (väntar på Anton, Anton)
+**Team-vyn och kostnadsmodellen (E6, E7)** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Inställningsskalet har en betydelse av 'vy' för Team, och översikt och adminlogg visar kostnad i en modell
 - **Bevis för läget:** MIGRERING-FUNKTIONSLISTA.md Oklarheter 3 och 4; underlag/app-99-luckor.md:455-456
@@ -827,7 +972,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-17
 
-**Den gamla bokföringsytan och Kvitton** (väntar på Anton, Anton)
+**Den gamla bokföringsytan och Kvitton** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är avgjort om SIE4 och avstämning (KV-150 till KV-153) får en vy i /crm/kvitton
 - **Bevis för läget:** MIGRERING-FUNKTIONSLISTA.md Oklarheter 7; STATUS-MIGRERING.md:267 (Kvitton vilande, bara plattformsadmin)
@@ -836,7 +981,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-18
 
-**Pipelinen som tavla för Iris leads** (väntar på Anton, Anton)
+**Pipelinen som tavla för Iris leads** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är avgjort om /crm/iris/leads får en tavla som alternativ vy
 - **Bevis för läget:** MIGRERING-FUNKTIONSLISTA.md Oklarheter 11
@@ -845,7 +990,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-19
 
-**CRM-tabellerna i speglingen till development** (väntar på Anton, Anton)
+**CRM-tabellerna i speglingen till development** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är avgjort om crm_* speglas från main till development, så att CRM:et går att utvärdera med produktionens data efter växlingen
 - **Bevis för läget:** BESLUT.md 2026-11-25 ('CRM-tabellerna speglas inte till development än'); SVENSK-STANDARD.md § 2.7 ('väntar på beslut'); scripts/railway_synk.py:118 (SYNK saknar crm-tabeller); scripts/railway_seed_dev.py:75-79 (den fulla speglingen för hand tar ALLA tabeller i public, alltså också crm_*); .github/workflows/spegla-dev.yml finns inte längre
@@ -854,7 +999,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-20
 
-**Juridiken före kunddata i CRM:et** (väntar på Anton, Anton)
+**Juridiken före kunddata i CRM:et** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Biträdesavtalet tar upp CRM:et och webhooks, registerförteckningen har en post för CRM:et, och juristfrågorna är besvarade
 - **Bevis för läget:** docs/JURIDIK_ATGARDER.md:80 (punkt 22, 'Kanaler och CRM som kunden slår på saknas i PUB-avtalet'); BESLUT.md 2026-11-25 Öppet punkt 7; SVENSK-STANDARD.md § 2.7 (registerförteckning, logg per API-nyckel: föreslås) och § 5 (J1 till J9 till jurist); BESLUT.md 2026-11-25 (gränsen mot härlett verk av Twenty är inte prövad av jurist)
@@ -863,7 +1008,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-21
 
-**Lagringstiden i CRM:et är beslutad men inte byggd** (saknas, agent)
+**Lagringstiden i CRM:et är beslutad men inte byggd** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Listan över personer utan händelse på 24 månader och raderingen när avtalet upphör finns i koden
 - **Bevis för läget:** SVENSK-STANDARD.md § 2.7 ('beslutat, inte byggt ... Ingen kod hittad för listan eller raderingen vid avtalsslut'); BESLUT.md 2026-11-26 (agentens val om lagringstid)
@@ -872,7 +1017,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-22
 
-**Demolänkens data grindas i backenden** (saknas, agent)
+**Demolänkens data grindas i backenden** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** /leads/demobesok och klick och besök per erbjudande i /leads/erbjudanden svarar bara plattformsadmin
 - **Bevis för läget:** HANDOFF-2026-11-29.md:69-71; STATUS-MIGRERING.md:291; BESLUT.md 2026-11-29 (Anton: 'ENDAST synligt från Admin-översikten')
@@ -882,7 +1027,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-23
 
-**Anton har inte sett de nya ytorna** (väntar på Anton, Anton)
+**Anton har inte sett de nya ytorna** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Anton har godkänt varje ny yta i bild före växlingen
 - **Bevis för läget:** HANDOFF-2026-11-28.md:197-198 (tavlan, historikens skrivyta, Filer, Spärrar, Uppgifter, stegdialogen, registret, allt i fas 4); STATUS-MIGRERING.md:181-182; DESIGN-CRM.md (version 2 är det enda godkända)
@@ -891,7 +1036,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-24
 
-**Texter och små avvikelser som väntar på dom** (väntar på Anton, Anton)
+**Texter och små avvikelser som väntar på dom** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Kontakt och Dataskydd i arbetsytemenyn, 'Skicka 0 mejl' på testytan, Arbetsytemenyns Inställningar som pekar på /settings, och uppföljningarnas förlopp i localStorage är bedömda
 - **Bevis för läget:** STATUS-MIGRERING.md:203-205 och 217-219; HANDOFF-2026-11-28.md:212-220
@@ -901,7 +1046,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-25
 
-**Vilka luckor mot Twenty stoppar växlingen** (väntar på Anton, Anton)
+**Vilka luckor mot Twenty stoppar växlingen** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är avgjort om sparade vyer, postsida, import och export i gränssnittet, egna fält med flera måste finnas före växlingen
 - **Bevis för läget:** docs/crm/PARITET.md:79-100; HANDOFF-2026-11-28.md:167-173 ('Ingen av dem har en beställning')
@@ -910,7 +1055,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### BES-26
 
-**Svensk standard: de tio frågorna är besvarade** (klart, agent)
+**Svensk standard: de tio frågorna är besvarade** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** De tio frågorna i SVENSK-STANDARD.md § 4 har svar
 - **Bevis för läget:** SVENSK-STANDARD.md:225-285 (tio frågor med förslag); BESLUT.md 2026-11-27, Antons ja till sexton förslag, punkterna 7 till 16 motsvarar frågorna 1 till 10. Kvar: 'pågående' och 'Uppskjuten' väntar (punkt 15 och 16), SEK-format i hela ytan inte gjort (STATUS-MIGRERING.md:76)
@@ -919,7 +1064,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-01
 
-**Kundernas data finns redan i samma databas** (klart, agent)
+**Kundernas data finns redan i samma databas** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Iris, utkast, konversationer, samtal, support och inställningar behöver ingen dataflytt: det nya gränssnittet läser samma ändpunkter
 - **Bevis för läget:** PLAN-MIGRERING.md:52-54 ('En backend, ett API'); BESLUT.md 2026-11-27 (resten av appen) punkt 3; HANDOFF-2026-11-28.md:45-47 (samma ändpunkter genom samma proxy). CRM-tabellerna 160-168 är nya och tomma vid releasen
@@ -928,7 +1073,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-02
 
-**Befintliga kundlistor (kalla='crm') flyttas inte in i CRM:ets bolag** (väntar på Anton, Anton)
+**Befintliga kundlistor (kalla='crm') flyttas inte in i CRM:ets bolag** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kundens uppladdade kundbas och CRM:ets bolag är ett register, eller medvetet två
 - **Bevis för läget:** MIGRERING-FUNKTIONSLISTA.md Oklarheter 9; BESLUT.md 2026-11-25 Öppet punkt 1; BESLUT.md 2026-11-26 ('hålls isär nu ... samlad kundlista senare'); components/crm/app/iris/ListorVy.tsx:98 (Befintliga kunder visar kalla=crm); inget skript flyttar listan (grep i scripts/ träffar bara omklassa_listspar.py:184, som läser den)
@@ -938,7 +1083,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-03
 
-**HubSpot och Pipedrive: dagens synk ut och CRM:ets synk in** (saknas, Anton)
+**HubSpot och Pipedrive: dagens synk ut och CRM:ets synk in** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunder med HubSpot eller Pipedrive vet vad som händer med dagens envägssynk ut, och hur de matar CRM:et
 - **Bevis för läget:** snajp-support/app/leads/crm_synk.py:1-10 (dagens envägssynk UT, nyckeln krypterad i integrationen); BESLUT.md 2026-11-25 ('Synken är ett anrop kunden gör ... ingen nyckel till kundens system i Snajps databas'); nycklar med omfång (snajp-support/app/api/deps.py, migration 160). Vilka kunder som har en HubSpot- eller Pipedrive-integration i dag går inte att läsa utan databasen
@@ -947,7 +1092,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-04
 
-**Buddy: avtalsdatum och källsystem** (väntar på Anton, Anton)
+**Buddy: avtalsdatum och källsystem** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Buddy har registrerat biträdesavtal, ett känt källsystem och ett prov mot testkonto innan synken slås på
 - **Bevis för läget:** BESLUT.md 2026-11-26 ('Buddy har inget avtalsdatum än. Synken körs mot ett testkonto'); BESLUT.md 2026-11-25 Öppet punkt 7 (avtalsgrinden stoppar Buddys skrivningar); snajp-support/app/api/crm_v1.py:110-114 (403 agreement_missing); SVENSK-STANDARD.md:271 ('Buddys system är inte känt'); STATUS-MIGRERING.md:88
@@ -957,7 +1102,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-05
 
-**Tillägget per kund vid växlingen** (okänt, Anton)
+**Tillägget per kund vid växlingen** (okänt, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje befintlig kund har det tillägg eller den provperiod Anton bestämt
 - **Bevis för läget:** STATUS-MIGRERING.md:121-125 (också plattformsadmin möter 'tillägget saknas' där provperioden är slut; slås på under Admin, kunden, Tillägg); tillgang.py:45-53. Kundernas provperioder och tillägg går inte att läsa utan databasen
@@ -967,7 +1112,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-06
 
-**Information till kunderna** (saknas, Anton)
+**Information till kunderna** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Kunderna får veta vad som ändras, när, att gamla adresser leder om, och var de hittar sina funktioner, på svenska och engelska
 - **Bevis för läget:** Ingen träff på kundinformation eller meddelande om växlingen i docs/crm/*.md eller docs/BESLUT.md (grep). PLAN-MIGRERING.md:141 ('Anton avgör när kunderna får det nya')
@@ -977,7 +1122,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-07
 
-**Testkonton för verifieringen** (delvis, agent)
+**Testkonton för verifieringen** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns syntetiska konton i varje roll för lokala stacken och crm-miljön, och inga testkonton skapas i development eller main för CRM-provet
 - **Bevis för läget:** scripts/lokal_stack.py:61-67 och 252-318 (admin och en vanlig kund kopplad till livrustning); tests/e2e/testkund.ts; scripts/qa_radera_konto.py (städning i development). Ingen läsroll och ingen andra kund för isoleringsprov i lokala stacken; inget konto alls i crm-miljön
@@ -987,7 +1132,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### KUND-08
 
-**Antons ordning för grenen, development och kunderna** (klart, Anton)
+**Antons ordning för grenen, development och kunderna** (klart, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ordningen Anton sagt är skriven och följs: bara grenen crm pushas, development och main bara på hans ord, kunderna ser inget förrän han säger till
 - **Bevis för läget:** BESLUT.md 2026-11-29 ('INGEN push till development, ENDAST grenen'); PLAN-MIGRERING.md:57 ('Inget pushas och inget går till development utan Antons ord, fas för fas'), :140-142 ('Båda apparna körs sida vid sida ... Anton avgör när kunderna får det nya. Gamla adresser leder om. Gammal kod tas bort först efter hans ord, i en egen ändring'); BESLUT.md 2026-11-26 ('Kunderna ser inte länken till CRM:et än'); CLAUDE.md (release = PR development till main som Anton mergar)
@@ -1007,49 +1152,49 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## Backend och databas
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [DB-01](#db-01) | Nio CRM-migrationer på grenen, 160 till 168 | delvis | Anton | REL-01, REL-02 |
-| [DB-02](#db-02) | Nummerserien krockar inte med development | klart | agent | - |
-| [DB-03](#db-03) | Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168 | delvis | Anton | REL-02 |
-| [DB-04](#db-04) | Migrationerna är additiva och omkörbara | klart | agent | - |
-| [DB-05](#db-05) | Migration 168 låser prospects medan indexet byggs | delvis | Anton | REL-02 |
-| [DB-06](#db-06) | Radskydd och rättigheter på de nya tabellerna | delvis | agent | TEST-02 |
-| [DB-07](#db-07) | asyncpg-vägen (typade parametrar) är inte prövad | saknas | agent | TEST-02 |
-| [DB-08](#db-08) | Så kör migrera.yml och Railways tjänster migrationerna | klart | agent | - |
-| [DB-09](#db-09) | Koden tål att schemat ligger efter | klart | agent | - |
-| [DB-10](#db-10) | CRM-tabellerna speglas inte till development | väntar på Anton | Anton | - |
-| [DB-11](#db-11) | Bilagor som bytea i main-databasen | okänt | Anton | - |
-| [DB-12](#db-12) | Lagringstid för händelseloggen, idempotensen och CRM-data | väntar på Anton | Anton | - |
-| [DB-13](#db-13) | Rättighetsskriptet (GDPR) täcker CRM-tabellerna | delvis | agent | - |
-| [JOB-01](#job-01) | Webhookjobbet startar alltid med backenden | delvis | agent | - |
-| [JOB-02](#job-02) | Städjobbet tömmer papperskorgarna (CRM_STADJOBB) | klart | agent | DB-07 |
-| [JOB-03](#job-03) | Synkens fel blir plattformsärenden (CRM_SUPPORTARENDEN) | delvis | Sebbe eller agent | DB-03 |
-| [JOB-04](#job-04) | Inget synkjobb: synken är kundens anrop | klart | Anton | - |
-| [JOB-05](#job-05) | Leadsflödets sändspärr och ringlistor läser CRM:et | delvis | Sebbe eller agent | DB-07 |
-| [ENV-01](#env-01) | SCB_API_NYCKEL saknas | väntar på Anton | Anton | - |
-| [ENV-02](#env-02) | CRM_STADJOBB och CRM_SUPPORTARENDEN behöver inte sättas | klart | agent | - |
-| [ENV-03](#env-03) | INTEGRATION_NYCKEL krävs för webhook-hemligheterna | klart | agent | - |
-| [ENV-04](#env-04) | CRM_FORHANDSVISNING får aldrig sättas i main eller development | delvis | agent | - |
-| [ENV-05](#env-05) | Baslinjen över Railways variabler är tio dagar gammal | okänt | agent | - |
-| [ENV-06](#env-06) | Nytt Python-beroende: python-multipart | klart | agent | TEST-02 |
-| [GRIND-01](#grind-01) | Tillägget Snajp CRM som grind (app/crm/tillgang.py) | klart | agent | - |
-| [GRIND-02](#grind-02) | Så slås tillägget på per kund | väntar på Anton | Anton | REL-02 |
-| [GRIND-03](#grind-03) | Bara plattformsadmin är en regel i gränssnittet, inte i backenden | delvis | Anton | - |
-| [GRIND-04](#grind-04) | Avtalsgrinden stoppar CRM-skrivningar utan registrerat PUB-avtal | väntar på Anton | Anton | - |
-| [GRIND-05](#grind-05) | Nycklar med omfång, master-vägen och anropstaket | klart | agent | - |
-| [TEST-01](#test-01) | Backendtesterna i snajp-support/tests/crm | delvis | agent | TEST-02 |
-| [TEST-02](#test-02) | CI har aldrig körts för grenen, och databastestet för CRM-lagret saknas därför | saknas | agent | - |
-| [TEST-03](#test-03) | Omkörningen av migrationerna prövas inte i CI | delvis | agent | - |
-| [TEST-04](#test-04) | Testet för tilläggskatalogen körs inte i CI | delvis | agent | - |
-| [TEST-05](#test-05) | Invarianterna är inte omkörda efter de senaste commitarna | okänt | agent | TEST-02 |
-| [REL-01](#rel-01) | Sammanslagningen crm → development | väntar på Anton | Anton | TEST-02 |
-| [REL-02](#rel-02) | Release-PR:en development → main | väntar på Anton | Anton | REL-01, DB-05, GRIND-03, GRIND-04 |
-| [REL-03](#rel-03) | Inget flöde är kört inloggat mot en riktig backend | saknas | Anton | - |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [DB-01](#db-01) | Nio CRM-migrationer på grenen, 160 till 168 | Leads skarpt | delvis | Anton | REL-01, REL-02 |
+| [DB-02](#db-02) | Nummerserien krockar inte med development | Leads skarpt | klart | agent | - |
+| [DB-03](#db-03) | Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168 | Leads skarpt | delvis | Anton | REL-02 |
+| [DB-04](#db-04) | Migrationerna är additiva och omkörbara | Leads skarpt | klart | agent | - |
+| [DB-05](#db-05) | Migration 168 låser prospects medan indexet byggs | Leads skarpt | delvis | Anton | REL-02 |
+| [DB-06](#db-06) | Radskydd och rättigheter på de nya tabellerna | Leads skarpt | delvis | agent | TEST-02 |
+| [DB-07](#db-07) | asyncpg-vägen (typade parametrar) är inte prövad | Leads skarpt | saknas | agent | TEST-02 |
+| [DB-08](#db-08) | Så kör migrera.yml och Railways tjänster migrationerna | Leads skarpt | klart | agent | - |
+| [DB-09](#db-09) | Koden tål att schemat ligger efter | Leads skarpt | klart | agent | - |
+| [DB-10](#db-10) | CRM-tabellerna speglas inte till development | Leads skarpt | väntar på Anton | Anton | - |
+| [DB-11](#db-11) | Bilagor som bytea i main-databasen | senare | okänt | Anton | - |
+| [DB-12](#db-12) | Lagringstid för händelseloggen, idempotensen och CRM-data | senare | väntar på Anton | Anton | - |
+| [DB-13](#db-13) | Rättighetsskriptet (GDPR) täcker CRM-tabellerna | senare | delvis | agent | - |
+| [JOB-01](#job-01) | Webhookjobbet startar alltid med backenden | Leads skarpt | delvis | agent | - |
+| [JOB-02](#job-02) | Städjobbet tömmer papperskorgarna (CRM_STADJOBB) | senare | klart | agent | DB-07 |
+| [JOB-03](#job-03) | Synkens fel blir plattformsärenden (CRM_SUPPORTARENDEN) | senare | delvis | Sebbe eller agent | DB-03 |
+| [JOB-04](#job-04) | Inget synkjobb: synken är kundens anrop | senare | klart | Anton | - |
+| [JOB-05](#job-05) | Leadsflödets sändspärr och ringlistor läser CRM:et | Leads skarpt | delvis | Sebbe eller agent | DB-07 |
+| [ENV-01](#env-01) | SCB_API_NYCKEL saknas | senare | väntar på Anton | Anton | - |
+| [ENV-02](#env-02) | CRM_STADJOBB och CRM_SUPPORTARENDEN behöver inte sättas | Leads skarpt | klart | agent | - |
+| [ENV-03](#env-03) | INTEGRATION_NYCKEL krävs för webhook-hemligheterna | Leads skarpt | klart | agent | - |
+| [ENV-04](#env-04) | CRM_FORHANDSVISNING får aldrig sättas i main eller development | Leads skarpt | delvis | agent | - |
+| [ENV-05](#env-05) | Baslinjen över Railways variabler är tio dagar gammal | Leads skarpt | okänt | agent | - |
+| [ENV-06](#env-06) | Nytt Python-beroende: python-multipart | Leads skarpt | klart | agent | TEST-02 |
+| [GRIND-01](#grind-01) | Tillägget Snajp CRM som grind (app/crm/tillgang.py) | Leads skarpt | klart | agent | - |
+| [GRIND-02](#grind-02) | Så slås tillägget på per kund | Leads skarpt | väntar på Anton | Anton | REL-02 |
+| [GRIND-03](#grind-03) | Bara plattformsadmin är en regel i gränssnittet, inte i backenden | Leads skarpt | delvis | Anton | - |
+| [GRIND-04](#grind-04) | Avtalsgrinden stoppar CRM-skrivningar utan registrerat PUB-avtal | senare | väntar på Anton | Anton | - |
+| [GRIND-05](#grind-05) | Nycklar med omfång, master-vägen och anropstaket | senare | klart | agent | - |
+| [TEST-01](#test-01) | Backendtesterna i snajp-support/tests/crm | Leads skarpt | delvis | agent | TEST-02 |
+| [TEST-02](#test-02) | CI har aldrig körts för grenen, och databastestet för CRM-lagret saknas därför | Leads skarpt | saknas | agent | - |
+| [TEST-03](#test-03) | Omkörningen av migrationerna prövas inte i CI | Leads skarpt | delvis | agent | - |
+| [TEST-04](#test-04) | Testet för tilläggskatalogen körs inte i CI | Leads skarpt | delvis | agent | - |
+| [TEST-05](#test-05) | Invarianterna är inte omkörda efter de senaste commitarna | Leads skarpt | okänt | agent | TEST-02 |
+| [REL-01](#rel-01) | Sammanslagningen crm → development | Leads skarpt | väntar på Anton | Anton | TEST-02 |
+| [REL-02](#rel-02) | Release-PR:en development → main | Leads skarpt | väntar på Anton | Anton | REL-01, DB-05, GRIND-03, GRIND-04 |
+| [REL-03](#rel-03) | Inget flöde är kört inloggat mot en riktig backend | Leads skarpt | saknas | Anton | - |
 
 ### DB-01
 
-**Nio CRM-migrationer på grenen, 160 till 168** (delvis, Anton)
+**Nio CRM-migrationer på grenen, 160 till 168** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Alla CRM-tabeller och kolumner finns i main innan, eller samtidigt som, CRM-koden körs där.
 - **Bevis för läget:** `git diff --name-only origin/development...HEAD -- db/migrations` ger nio filer: 20261126090000_160_crm_grund, 20261126100000_161_crm_beslut, 20261126110000_162_crm_handelser_webhooks, 20261126120000_163_crm_supportrapport, 20261126130000_164_crm_affarer_uppgifter, 20261127090000_165_crm_kalla_forlustorsak, 20261127100000_166_crm_sparrar, 20261127110000_167_crm_registerstatus och 20261127120000_168_crm_reklamsparr. HEAD är 71d53e9b, lika med origin/crm. (Under läsningen flyttade huvudsessionen HEAD från e6ee0ba2 till 71d53e9b, och den committen ändrade bara dokument.) Ingen av de nio är körd mot någon Railway-databas (STATUS-MIGRERING.md:58, HANDOFF §5 punkt 2).
@@ -1059,7 +1204,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-02
 
-**Nummerserien krockar inte med development** (klart, agent)
+**Nummerserien krockar inte med development** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Inget nummer och ingen tidsstämpel i db/migrations krockar mellan grenen och development, eller med någon annan gren på GitHub.
 - **Bevis för läget:** `git merge-base HEAD origin/development` ger c42a00e1, samma commit som origin/development. `git rev-list --left-right --count origin/development...HEAD` ger 0 och 107, alltså 0 commits efter development. Development slutar på 20261125140000_159_kb_exempel_rensas. En sökning efter migrationer med nummer 154 till 179 på alla remote-grenar (`git ls-tree` per gren) hittar bara developments 156 till 159. `git merge-tree --write-tree origin/development HEAD` går igenom utan konflikt. Nummer 154 och 155 saknas helt, vilket inte gör något eftersom ordningen följer filnamnet. Skälet till numret 160: docs/BESLUT.md:548.
@@ -1068,7 +1213,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-03
 
-**Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168** (delvis, Anton)
+**Ordningen mot main: först 153 och 156 till 159, sedan 160 till 168** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Main kör de migrationer development redan bär (153, 156, 157, 158, 159) och därefter CRM:ets 160 till 168, i filnamnsordning.
 - **Bevis för läget:** `git ls-tree origin/main db/migrations/` slutar på 20261123110000_152_import_avtalsslut_extra. `git diff --name-only origin/main...origin/development -- db/migrations` ger 153 och 156 till 159. Development körde dem 2026-11-26 07:52 (gh run 45778548538: `+ 20261125100000_153_kb_kategori_salj` till `+ 20261125140000_159_kb_exempel_rensas`). Körordningen är `sorted(MIGRATIONS.glob("*.sql"))` (railway_migrate.py:100), och varje migration körs i en egen transaktion. Inbördes beroenden: 161, 163 och 165 kräver 160 och 164. 166 kräver 160 och 162 (den byter crm_handelser_typ_check). 168 kräver 160 och prospects. Koden i supportrapport.py kräver tabellen plattformsarenden ur 156, som inte finns i main.
@@ -1078,7 +1223,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-04
 
-**Migrationerna är additiva och omkörbara** (klart, agent)
+**Migrationerna är additiva och omkörbara** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje migration går att köra igen utan fel och tar inte bort något som dagens app använder.
 - **Bevis för läget:** Lästa en och en. De använder `create table if not exists`, `create index if not exists`, `add column if not exists`, `drop constraint if exists` följt av `add constraint`, och `drop policy if exists` följt av `create policy`. Tre villkor byts ut, och alla tre vidgas: 161 byter workspaces_addons_check till listan från 060_leadlists.sql:28-37 plus 'crm', 165 lägger 'ej_aktuell' till crm_bolag_relation_check och 166 lägger 'havd' till crm_handelser_typ_check. Befintliga rader i workspaces bär bara de sju gamla värdena, så omvalideringen går igenom. 160 lägger `omfang text[] not null default '{*}'` på ss_api_keys, vilket ger befintliga nycklar full åtkomst som förut. Omkörningen är prövad två gånger per migration mot PGlite (165 till 168) och mot en lokal Postgres 17 (160 till 164) (STATUS-MIGRERING.md:58).
@@ -1087,7 +1232,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-05
 
-**Migration 168 låser prospects medan indexet byggs** (delvis, Anton)
+**Migration 168 låser prospects medan indexet byggs** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Indexet prospects_kund_sparrad_idx byggs i main utan att leadsflödet märker det.
 - **Bevis för läget:** 20261127120000_168_crm_reklamsparr.sql bygger `create index if not exists prospects_kund_sparrad_idx on public.prospects (tenant_id) where status = 'suppressed'` utan `concurrently`, inne i transaktionen som railway_migrate.py öppnar. Skrivningar till prospects väntar medan indexet byggs (STATUS-MIGRERING.md:58). Hur stor prospects är i main framgår inte av repot.
@@ -1097,7 +1242,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-06
 
-**Radskydd och rättigheter på de nya tabellerna** (delvis, agent)
+**Radskydd och rättigheter på de nya tabellerna** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje CRM-tabell har radskydd per kund och rätta rättigheter för snajp_app. Varken snajp_web eller en oskopad anslutning ser en annan kunds rader.
 - **Bevis för läget:** 160, 162, 164 och 166 slår på och tvingar radskyddet (`enable` och `force row level security`), sätter policyn tenant_isolation på `nullif(current_setting('app.tenant_id', true), '')::uuid` och ger snajp_app select, insert, update och delete om rollen finns. snajp_web får breda rättigheter genom default privileges (030_snajp_web_role.sql), men policyn håller ute den eftersom webben sätter app.user_id och inte app.tenant_id. crm_handelser har `id bigint generated always as identity` (162), och ingen migration ger snajp_app rätt på sekvensen (019 gör det för en serial-kolumn). tests/db/test_crm_lagring.py kör som snajp_app (`set local role snajp_app`, rad 93) och har testet test_rls_en_kund_nar_aldrig_en_annans_rader (rad 235). Det har aldrig körts i CI.
@@ -1107,7 +1252,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-07
 
-**asyncpg-vägen (typade parametrar) är inte prövad** (saknas, agent)
+**asyncpg-vägen (typade parametrar) är inte prövad** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje CRM-fråga går igenom asyncpg mot Postgres 17 med rätt typer på parametrarna (`$1::text::uuid`, `::text[]`, `::uuid[]`, `::jsonb`, bytea).
 - **Bevis för läget:** STATUS-MIGRERING.md:59: "Hur asyncpg tolkar parametrarna är bara prövat i ett CI-jobb som inte körts". HANDOFF §9: asyncpg hänger sig mot PGlite, så testerna gick genom ett skal runt psycopg2 (docs/crm/verktyg/kor_dbtest.py), och "asyncpgs egen typhärledning ... prövas först mot en riktig Postgres". Frågorna byggs dynamiskt i snajp-support/app/crm/lagring.py:398-441 (`_valj`, `_plats`, `_varde`).
@@ -1117,7 +1262,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-08
 
-**Så kör migrera.yml och Railways tjänster migrationerna** (klart, agent)
+**Så kör migrera.yml och Railways tjänster migrationerna** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Migrationerna körs av sig själva mot development vid sammanslagningen och mot main vid releasen, och det syns om de lyckades.
 - **Bevis för läget:** .github/workflows/migrera.yml:34-41 startar vid push till development eller main när db/migrations/** eller railway/000_auth_compat.sql ändrats. Rad 63-125: torrkörning, sedan `--apply`, sedan en kontroll att inget väntar. Rad 143-200: på en PR mot main fäller den om development har okörda migrationer och listar vad main kommer att få. Railway har dessutom tjänsterna `migrera` (development) och `migrera-main` (main), som kör samma kedja vid deploy (DEPLOY.md:90-117). MIGRERA_APPLY=1 i båda: development sedan 2026-11-19 och main sedan 2026-11-23 (docs/compliance/synkflytt-runbook.md:25). De två vägarna delar ett rådgivande lås (railway_migrate.py:121-124). GitHub Actions går igen: senaste lyckade migrera-körning var development 2026-11-26 (`gh run list --workflow migrera.yml`).
@@ -1126,7 +1271,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-09
 
-**Koden tål att schemat ligger efter** (klart, agent)
+**Koden tål att schemat ligger efter** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Under minuterna mellan deploy och migration fäller CRM-koden inte dagens flöden.
 - **Bevis för läget:** lagring.py:177-178 `_saknar_tabell` fångar sqlstate 42P01 och 42703. `_valj` svarar med en tom lista när tabellen saknas (rad 434-440). SENA_KOLUMNER (rad 186-190) skriver utan kolumnerna från 165, 167 och 168 om de saknas. Nyckeluppslaget använder `select k.*` (storage/postgres.py:4669), så det fäller inte när omfang saknas. deps.py läser `record.get("omfang") or ["*"]`. sparrade_varden fångar en saknad tabell (lagring.py:776-783).
@@ -1135,7 +1280,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-10
 
-**CRM-tabellerna speglas inte till development** (väntar på Anton, Anton)
+**CRM-tabellerna speglas inte till development** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är bestämt om development ska vara en spegel av produktionens CRM-data, eller ha sina egna CRM-poster.
 - **Bevis för läget:** Kommentaren i migration 160 ("Tabellerna speglas INTE till development än"), och docs/BESLUT.md:729. scripts/railway_synk.py:118-147 (SYNK) saknar crm_*. Synken stoppas inte av ändringen: inga nya kolumner i SYNK-tabellerna, 160 ändrar ss_api_keys som inte synkas, och 168 lägger bara ett index. Development får ligga före main (railway_synk.py:26-34).
@@ -1144,7 +1289,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-11
 
-**Bilagor som bytea i main-databasen** (okänt, Anton)
+**Bilagor som bytea i main-databasen** (okänt, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Main-databasens volym och säkerhetskopior klarar kundernas filer.
 - **Bevis för läget:** Migration 164: crm_bilagor.innehall är bytea, med villkoret storlek mellan 0 och 10485760. objekt.py:30: högst 10 MB per fil och 500 MB per kund (Antons ja 2026-11-27, STATUS-MIGRERING.md:72). Main-volymens storlek framgår inte av repot.
@@ -1153,7 +1298,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-12
 
-**Lagringstid för händelseloggen, idempotensen och CRM-data** (väntar på Anton, Anton)
+**Lagringstid för händelseloggen, idempotensen och CRM-data** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det finns ett beslut om gallring för crm_handelser, crm_idempotens och kundregistret.
 - **Bevis för läget:** Ingen kod raderar ur crm_handelser (sökning efter delete och gallr i app/crm). crm_idempotens rensas bara vid kundens nästa skrivning (lagring.py:1154). crm_webhook_leveranser gallras efter 30 dagar (webhooks.py:64, `_gallra`). app/jobs/gallring.py nämner inte crm. Den öppna frågan står i docs/BESLUT.md:739, och agentens val (inte gallra som leads) i BESLUT.md:581-586.
@@ -1162,7 +1307,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### DB-13
 
-**Rättighetsskriptet (GDPR) täcker CRM-tabellerna** (delvis, agent)
+**Rättighetsskriptet (GDPR) täcker CRM-tabellerna** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** En begäran om radering eller utdrag når alla CRM-tabeller som kan bära en persons uppgifter.
 - **Bevis för läget:** I diffen mot development lägger scripts/gdpr_radera.py till crm_externa_id, crm_webhook_leveranser, crm_bilagor, crm_anteckningar, crm_aktiviteter, crm_personer, crm_bolag, crm_affarer och fritextkolumnerna. tests/test_gdpr_radera.py körs i CI (verify.yml:213), och test_gdpr_radera_db.py i databassteget. crm_idempotens.svar (svaret på ett anrop, kan bära personens fält i upp till ett dygn) och crm_sparrar.varde (e-post och telefon i spärrlistan) finns inte i listan.
@@ -1171,7 +1316,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### JOB-01
 
-**Webhookjobbet startar alltid med backenden** (delvis, agent)
+**Webhookjobbet startar alltid med backenden** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Webhookjobbet går i main utan fel, och det går att stänga av om det behövs.
 - **Bevis för läget:** main.py (diff): `webhook_task = asyncio.create_task(run_webhookjobb(app.state))` startas utan flagga. webhooks.py:360-372 kör ett varv var tionde sekund, och vart trettionde varv (var femte minut) går det igenom alla aktiva kunder (`list_tenants`) och gallrar loggen (rad 336-357). Hemligheterna dekrypteras med INTEGRATION_NYCKEL (integrationer/hemligheter.py:65-75), som finns på api i main och development enligt docs/compliance/railway-baslinje.json (hämtad 2026-11-19). Utgående anrop går genom nätvakten (natvakt.kontrollera_url). Jobbet körs också i development och skickar där developments egna webhooks.
@@ -1180,7 +1325,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### JOB-02
 
-**Städjobbet tömmer papperskorgarna (CRM_STADJOBB)** (klart, agent)
+**Städjobbet tömmer papperskorgarna (CRM_STADJOBB)** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Papperskorgarna töms för gott efter 30 dagar, en gång per dygn, hos alla kunder.
 - **Bevis för läget:** config.py (diff): `crm_stadjobb: bool = True`. main.py startar run_stadjobb bara om flaggan är på. stadning.py:40-49: FORDROJNING är 60 sekunder och DYGN 24*3600. kor_varv läser storage.list_alla_tenant_ids() (storage/postgres.py, diff), som tar med pausade kunder. Kunder med begränsad behandling (GDPR art. 18) undantas. Testerna i tests/crm/test_stadning.py (9 stycken) prövar flaggan med setenv CRM_STADJOBB=0.
@@ -1190,7 +1335,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### JOB-03
 
-**Synkens fel blir plattformsärenden (CRM_SUPPORTARENDEN)** (delvis, Sebbe eller agent)
+**Synkens fel blir plattformsärenden (CRM_SUPPORTARENDEN)** (delvis, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** En synkkörning med fel blir ett internt plattformsärende, och Snajp får ett mejl om det.
 - **Bevis för läget:** config.py (diff): `crm_supportarenden: bool = True`. supportrapport.py:173 skapar ärendet med SYSTEMRAPPORTOR, ett uuid5 (rad 61). plattformsarenden.rapportor_user_id har ingen främmande nyckel (156_plattformsarenden.sql:38), så det fasta id:t går att använda. Mejlet går till hjälpens kund, HJALP_TENANT_SLUG med standardvärdet 'snajp-hjalp' (config.py:547, supportrapport.py:230-248). Saknas den kunden hoppar koden över mejlet och loggar det (rad 241-243). Tabellerna kommer från migration 156 (Hjälprutan), som inte finns i main. Inte prövat mot en riktig databas eller mejltjänst (STATUS-MIGRERING.md:69).
@@ -1200,7 +1345,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### JOB-04
 
-**Inget synkjobb: synken är kundens anrop** (klart, Anton)
+**Inget synkjobb: synken är kundens anrop** (klart, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Ingen bakgrundssynk mot kundernas källsystem körs från Snajp. Kundsynken är ett API-anrop som kunden gör.
 - **Bevis för läget:** docs/BESLUT.md:725-728: "Synken är ett anrop kunden gör, inte ett jobb Snajp kör". main.py (diff) startar bara webhook- och städjobbet. Adaptrarna (app/crm/adaptrar.py) är aldrig körda mot ett riktigt källsystem (HANDOFF §5 punkt 3).
@@ -1209,7 +1354,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### JOB-05
 
-**Leadsflödets sändspärr och ringlistor läser CRM:et** (delvis, Sebbe eller agent)
+**Leadsflödets sändspärr och ringlistor läser CRM:et** (delvis, Sebbe eller agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Utskick och ringlistor i main hos alla kunder fortsätter att fungera, och CRM:ets spärrar gäller.
 - **Bevis för läget:** Diff i snajp-support/app/leads/scheduler.py: `_kor_send_guard` läser crm_sparr.sparrade_domaner och sparrade_orgnr, och lägger crm_lagring.kontakta_inte_adresser och kundadresser till suppressions och egna_kunder. Diffar finns också i leads/samtal.py och leads/upptagna.py, och storage/postgres.py lägger crm_lagring.upptagna_rader till upptagna. En tom spärrlista ändrar ingenting (HANDOFF §2, lager 3). Inte kört mot leadsflödet med riktig data.
@@ -1219,7 +1364,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-01
 
-**SCB_API_NYCKEL saknas** (väntar på Anton, Anton)
+**SCB_API_NYCKEL saknas** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Uppslaget i SCB:s företagsregister fungerar i main, eller svarar tydligt att det inte är konfigurerat.
 - **Bevis för läget:** config.py (diff): `scb_api_nyckel: str = ""` och `scb_bas_url: str = "https://apiafr.scb.se"`. scb.py:90 och 126: utan nyckel svarar /v1/lookup/companies och /v1/companies/{id}/enrich med 503 enrichment_not_configured. Variabeln finns inte i railway-baslinje.json för någon miljö. Nyckeln är personlig (HANDOFF §7.1).
@@ -1228,7 +1373,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-02
 
-**CRM_STADJOBB och CRM_SUPPORTARENDEN behöver inte sättas** (klart, agent)
+**CRM_STADJOBB och CRM_SUPPORTARENDEN behöver inte sättas** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Main kör med rätt värden utan att någon variabel sätts.
 - **Bevis för läget:** Standardvärdet är True för båda (config.py, diff rad 516-524). Ingen av dem finns på api i någon miljö enligt railway-baslinje.json (hämtad 2026-11-19), och ingen behövs. Varken DEPLOY.md eller något skript nämner dem; de står bara i config.py, stadning.py, supportrapport.py och CRM-dokumenten.
@@ -1237,7 +1382,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-03
 
-**INTEGRATION_NYCKEL krävs för webhook-hemligheterna** (klart, agent)
+**INTEGRATION_NYCKEL krävs för webhook-hemligheterna** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Webhooks går att skapa och skicka i main.
 - **Bevis för läget:** hemligheter.py:65-75 kastar IngenNyckelError när INTEGRATION_NYCKEL saknas i en miljö med riktig kunddata. Variabeln finns på api i main och development (railway-baslinje.json, `variabler`, hämtad 2026-11-19). Den skapas och kontrolleras med scripts/integration_nyckel.py.
@@ -1246,7 +1391,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-04
 
-**CRM_FORHANDSVISNING får aldrig sättas i main eller development** (delvis, agent)
+**CRM_FORHANDSVISNING får aldrig sättas i main eller development** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Variabeln finns bara i Railway-miljön crm.
 - **Bevis för läget:** proxy.ts:22-27 (diff): `if (process.env.CRM_FORHANDSVISNING === "1")` skickar varje sida som proxyns matcher täcker (/dashboard, /settings, /onboarding, /admin och /crm) vidare till /forhandsvisning/crm. scripts/railway_crm_miljo.py:119 sätter den i miljön crm. DEPLOY.md:593 listar fyra variabler för miljön crm men inte den här.
@@ -1255,7 +1400,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-05
 
-**Baslinjen över Railways variabler är tio dagar gammal** (okänt, agent)
+**Baslinjen över Railways variabler är tio dagar gammal** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns en aktuell bild av vilka variabler main-api och main-web har före releasen.
 - **Bevis för läget:** docs/compliance/railway-baslinje.json är hämtad 2026-11-19T00:20:26Z (commit 3ade061d). Den är äldre än Hjälprutan (SNAJP_KEY_SNAJP_HJALP och kunden snajp-hjalp) och CRM:et. På api i main finns där DATABASE_URL, INTEGRATION_NYCKEL, SNAJP_MASTER_API_KEY, LLM_PROVIDER=gemini och PUBLIC_BASE_URL, men inga CRM_* eller SCB_*.
@@ -1264,7 +1409,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### ENV-06
 
-**Nytt Python-beroende: python-multipart** (klart, agent)
+**Nytt Python-beroende: python-multipart** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Backendens image i main innehåller python-multipart för CRM:ets bilagor.
 - **Bevis för läget:** snajp-support/requirements.txt (diff, commit 2fa09eb3): `python-multipart>=0.0.20,<1`. Paketet kom förut bara in transitivt via mcp. Licenskontrollen körs i CI (verify.yml:183-187). Inga andra nya Python-beroenden.
@@ -1274,7 +1419,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### GRIND-01
 
-**Tillägget Snajp CRM som grind (app/crm/tillgang.py)** (klart, agent)
+**Tillägget Snajp CRM som grind (app/crm/tillgang.py)** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Bara kunder med tillägget, eller med en provperiod som inte gått ut, når CRM-API:t.
 - **Bevis för läget:** tillgang.py:45-54: åtkomst om 'crm' finns i workspaces.addons eller om trial_slut >= i dag. En kund utan arbetsyta släpps igenom (rad 47-48). Svaret sparas 60 sekunder per kund (rad 24-25 och 69-79). Läsningen är oskopad, samma som get_tenant_products (storage/postgres.py:426-445). Grinden används i api/crm.py:25 och api/crm_v1.py:80.
@@ -1283,7 +1428,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### GRIND-02
 
-**Så slås tillägget på per kund** (väntar på Anton, Anton)
+**Så slås tillägget på per kund** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Plattformsadmin kan slå på tillägget för de kunder som ska använda CRM:et i main.
 - **Bevis för läget:** Admin, kunden, Tillägg anropar lib/actions/tillagg.ts, som anropar set_workspace_addons (063_workspace_addons_admin.sql:50). Värdet godkänns först när 161 har lagt 'crm' i workspaces_addons_check. I lib/addons.ts:96-101 är tillägget `dold: true`, så kunden ser det inte. STATUS-MIGRERING.md:121-125: det slår igenom inom en minut, och också plattformsadmin stoppas för en kund vars provperiod är slut.
@@ -1293,7 +1438,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### GRIND-03
 
-**Bara plattformsadmin är en regel i gränssnittet, inte i backenden** (delvis, Anton)
+**Bara plattformsadmin är en regel i gränssnittet, inte i backenden** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Antons beslut "bara plattformsadmin ser CRM:et" gäller också API:t i main, eller så är det uttryckligen accepterat att det inte gör det.
 - **Bevis för läget:** app/api/snajp-support/[...path]/route.ts skickar varje sökväg, också /api/crm/*, vidare med kundens nyckel (proxyAsTenant). _auth.ts:58 stoppar bara skrivningar under kundbesök. Backenden grindar bara på tillägg eller provperiod (GRIND-01). api/crm.py:40-56 låter kunden skapa CRM-nycklar. Begränsningen till plattformsadmin sitter i app/crm/layout.tsx (HANDOFF §2, lager 3). Följden i main: varje inloggad kund i provperiod når CRM-API:t och kan skapa nycklar, om kunden känner till adressen.
@@ -1302,7 +1447,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### GRIND-04
 
-**Avtalsgrinden stoppar CRM-skrivningar utan registrerat PUB-avtal** (väntar på Anton, Anton)
+**Avtalsgrinden stoppar CRM-skrivningar utan registrerat PUB-avtal** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunder som ska använda CRM:et har ett registrerat personuppgiftsbiträdesavtal som täcker CRM:et.
 - **Bevis för läget:** api/crm_v1.py:24-26 och 110-114: varje skrivning anropar `_avtal`, som svarar med fel när avtal_saknas (app/avtalsgrind.py, INV-AVTAL-001). Skrivrutterna i crm_v1_objekt.py går via `_skapa` (crm_v1.py:497). docs/JURIDIK_ATGARDER.md:80 (punkt 22): CRM:et saknas i PUB-avtalet. docs/BESLUT.md:745-746: grinden stoppar Buddys skrivningar tills ett avtalsdatum är registrerat.
@@ -1311,7 +1456,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### GRIND-05
 
-**Nycklar med omfång, master-vägen och anropstaket** (klart, agent)
+**Nycklar med omfång, master-vägen och anropstaket** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** En CRM-nyckel når bara CRM-API:t, adminvägen kräver master-nyckeln och loggas, och taket per kund gäller.
 - **Bevis för läget:** deps.py (diff): require_tenant avvisar nycklar utan '*' i omfang med 403 "Nyckeln gäller bara CRM-API:t". require_crm_nyckel används bara av CRM-API:t. admin_crm.py:27 har `dependencies=[Depends(require_master_key)]`, vilket åtkomstloggen kräver (INV-SEC-013). crm_v1.py:53: taket är 600 anrop per minut och kund, räknat i minnet per process. 99 rutter: 92 i crm_v1*.py, 4 i crm.py och 3 i admin_crm.py.
@@ -1320,7 +1465,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### TEST-01
 
-**Backendtesterna i snajp-support/tests/crm** (delvis, agent)
+**Backendtesterna i snajp-support/tests/crm** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** CRM-logiken är prövad i CI mot minneslagret.
 - **Bevis för läget:** 15 testfiler med 219 testfunktioner (räknat med grep efter `def test_`): test_api 38, test_falt_och_adaptrar 30, test_sparr 24, test_objekt_ovriga 19, test_kalla_forlustorsak 18, test_scb 14, test_supportarende 13, test_handelser_webhooks 12, test_objekt 11, test_beslut 9, test_stadning 9, test_utfall_kundlista 8, test_tidslinje 7, test_supportrapport 5 och test_openapi_fil 2. Ingen skip. CI-steget `pytest (snajp-support)` (verify.yml:189-192, pytest.ini testpaths=tests) tar med dem. HANDOFF §5: 359 gröna lokalt efter 83ed8c57, tillsammans med leads och plattformsärenden. De har aldrig körts i CI för grenen: `gh run list --branch crm` ger ingenting.
@@ -1330,7 +1475,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### TEST-02
 
-**CI har aldrig körts för grenen, och databastestet för CRM-lagret saknas därför** (saknas, agent)
+**CI har aldrig körts för grenen, och databastestet för CRM-lagret saknas därför** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Verify, med migrationskedjan från noll mot pgvector/pg17 och tests/db/test_crm_lagring.py som snajp_app, är grön för grenens topp innan den slås ihop.
 - **Bevis för läget:** verify.yml:18-24 startar bara vid pull_request och vid push till development eller main. `gh pr list --head crm --state all` ger [], och `gh run list --branch crm` ger ingenting. tests/db/test_crm_lagring.py har 31 tester, hoppas över utan DATABASE_URL (rad 23-27) och finns i databassteget (verify.yml:238-251, där ett överhoppat test räknas som fel). STATUS-MIGRERING.md:59 anger skälet "inget är pushat". Det skälet gäller inte längre: grenen är pushad, men en push till crm startar inte Verify.
@@ -1339,7 +1484,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### TEST-03
 
-**Omkörningen av migrationerna prövas inte i CI** (delvis, agent)
+**Omkörningen av migrationerna prövas inte i CI** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Att varje migration går att köra två gånger är visat mot riktig Postgres 17.
 - **Bevis för läget:** lokal_stack.kor_kedjan (scripts/lokal_stack.py:153-190), som verify.yml:225-226 kör, kör varje migration en gång. Den dubbla körningen är bara gjord lokalt mot PGlite med docs/crm/verktyg/db_forbered.py (HANDOFF §9).
@@ -1348,7 +1493,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### TEST-04
 
-**Testet för tilläggskatalogen körs inte i CI** (delvis, agent)
+**Testet för tilläggskatalogen körs inte i CI** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Att lib/addons.ts och workspaces_addons_check är samma lista prövas automatiskt.
 - **Bevis för läget:** tests/test_tillagg_synk.py ligger i rotens tests/. verify.yml kör av rotens tester bara tests/invariants, test_licenser.py, test_gdpr_radera.py, test_sakerhetsbevakning.py och test_railway_baslinje.py (rad 186 och 213). I dag stämmer listorna: 161 är 060_leadlists.sql:29-37 plus 'crm', och lib/addons.ts:29 har 'crm'.
@@ -1357,7 +1502,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### TEST-05
 
-**Invarianterna är inte omkörda efter de senaste commitarna** (okänt, agent)
+**Invarianterna är inte omkörda efter de senaste commitarna** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** `pytest tests/invariants` är grönt för grenens topp.
 - **Bevis för läget:** HANDOFF §5: 769 gröna och 89 överhoppade efter c8985e14. Därefter har grenen fått fler commits (fas 4, 5.1, 5.2, 5.19 med flera, se `git log`). Ingen körning finns för 71d53e9b.
@@ -1367,7 +1512,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-01
 
-**Sammanslagningen crm → development** (väntar på Anton, Anton)
+**Sammanslagningen crm → development** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Grenen är sammanslagen med development efter Antons ord, och migrationerna 160 till 168 har gått mot development-databasen.
 - **Bevis för läget:** HANDOFF §7.10 och PLAN-MIGRERING.md §3: "Inget pushas och inget går till development utan Antons ord". Grenen ligger 107 commits före development och 0 efter, och sammanslagningen är konfliktfri (`git merge-tree`). En push till development startar migrera.yml (kör 160 till 168 mot development-databasen, en spegel av produktionen) och Verify.
@@ -1377,7 +1522,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-02
 
-**Release-PR:en development → main** (väntar på Anton, Anton)
+**Release-PR:en development → main** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** PR:en mergas av Anton, och main kör 153, 156 till 159 och 160 till 168 och startar med CRM-jobben.
 - **Bevis för läget:** CLAUDE.md: release är en PR development → main som bara Anton mergar (code owner-review från oloflun). migrera.yml:143-200 kontrollerar PR:en, och mergen kör migrationerna mot main (migrera.yml och Railway-tjänsten migrera-main). Senaste release: PR #113, 2026-11-24 (origin/main 522093ee).
@@ -1387,7 +1532,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### REL-03
 
-**Inget flöde är kört inloggat mot en riktig backend** (saknas, Anton)
+**Inget flöde är kört inloggat mot en riktig backend** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje CRM-flöde har körts en gång med inloggning mot en riktig backend och databas, innan kunderna får det.
 - **Bevis för läget:** STATUS-MIGRERING.md:60: "Körning med inloggning mot den lokala stacken: inte påbörjat". HANDOFF §5 punkt 1: svaren i förhandsvisningen är skrivna efter att ha läst backendkoden. HANDOFF §9: miljön crm har ingen databas och ingen api. En hel stack där kräver en egen Postgres, en api-tjänst på grenen crm, migrationerna 000 till 168, en master-nyckel och en påhittad kund (förebild: scripts/railway_seed_dev.py), och väntar på Antons ord.
@@ -1408,53 +1553,53 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## Gränssnittet och adresserna
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [UI-01](#ui-01) | CRM-koden finns inte på main eller development | väntar på Anton | Anton | - |
-| [UI-02](#ui-02) | Funktionslistans lägeskolumn är aldrig uppdaterad | saknas | agent | - |
-| [UI-03](#ui-03) | Sammanräkning per område: byggt och kvar | delvis | Sebbe eller agent | UI-02 |
-| [UI-04](#ui-04) | Leads (fas 4): byggt, men med kvarvarande rader | delvis | Anton | UI-02 |
-| [UI-05](#ui-05) | Inställningar: 5 av 18 sektioner byggda | delvis | Sebbe eller agent | - |
-| [UI-06](#ui-06) | Support: bara översikten finns | saknas | Sebbe eller agent | UI-05 |
-| [UI-07](#ui-07) | Att göra och Lärande saknas, och deras plats är inte avgjord | saknas | Anton | - |
-| [UI-08](#ui-08) | Översikten saknar Kom igång och veckans utfall | delvis | Sebbe eller agent | - |
-| [UI-09](#ui-09) | Kvitton saknas helt | saknas | Anton | - |
-| [UI-10](#ui-10) | Adminytan finns inte under /crm/admin | saknas | Sebbe eller agent | - |
-| [UI-11](#ui-11) | Inloggning, återställning och onboarding i CRM:ets form saknas | saknas | Sebbe eller agent | UI-17, UI-18 |
-| [UI-12](#ui-12) | Demons luckor väntar på Antons beslut | väntar på Anton | Anton | - |
-| [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | saknas | agent | - |
-| [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | väntar på Anton | Anton | UI-16, UI-20 |
-| [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | väntar på Anton | Anton | - |
-| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | saknas | agent | - |
-| [UI-17](#ui-17) | Onboardingen skickar till /dashboard | saknas | agent | UI-14 |
-| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | saknas | agent | UI-05, UI-10, UI-14 |
-| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | saknas | agent | UI-10 |
-| [UI-20](#ui-20) | Inga omdirigeringar till /crm finns | saknas | agent | UI-21, UI-22, UI-23, UI-24 |
-| [UI-21](#ui-21) | Leads-adresserna kräver omdirigering på frågeparametrar | saknas | agent | UI-20 |
-| [UI-22](#ui-22) | Inställningarnas gamla och nya sluggar är inte desamma | saknas | agent | UI-05 |
-| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | delvis | agent | UI-20 |
-| [UI-24](#ui-24) | Flera mål i tabellen finns inte än | saknas | agent | UI-05, UI-06, UI-07, UI-09, UI-10 |
-| [UI-25](#ui-25) | Backendens länkar till /admin måste fortsätta fungera | saknas | agent | UI-10, UI-20 |
-| [UI-26](#ui-26) | Länkar ut från CRM:et till dagens app | saknas | agent | UI-06, UI-07, UI-10 |
-| [UI-27](#ui-27) | Kopierad mejllogik ska slås ihop vid växlingen | saknas | agent | - |
-| [UI-28](#ui-28) | /forhandsvisning/crm blir publik och sökbar i produktionen | väntar på Anton | Anton | - |
-| [UI-29](#ui-29) | Förhandsvisningen släpper igenom anrop till riktiga API:t | saknas | agent | - |
-| [UI-30](#ui-30) | CRM_FORHANDSVISNING får aldrig sättas i produktionen | okänt | agent | - |
-| [UI-31](#ui-31) | Kundens domän: CRM:et grindas inte på värdnamnet | saknas | agent | - |
-| [UI-32](#ui-32) | Appmanifestet pekar på /dashboard | saknas | agent | UI-14 |
-| [UI-33](#ui-33) | Service workern och offlinesidan | delvis | agent | - |
-| [UI-34](#ui-34) | Installera som app saknas i CRM:ets meny | saknas | Sebbe eller agent | - |
-| [UI-35](#ui-35) | robots.txt utesluter inte /crm | saknas | agent | - |
-| [UI-36](#ui-36) | 404-sidan leder till /dashboard | saknas | agent | - |
-| [UI-37](#ui-37) | Hjälpagentens kunskap beskriver den gamla menyn | saknas | agent | UI-14 |
-| [UI-38](#ui-38) | Tvåspråkigheten: grinden håller men täcker inte .ts-filer | delvis | agent | - |
-| [UI-39](#ui-39) | Navigeringsregistret är inte komplett för växlingen | delvis | agent | UI-16 |
-| [UI-40](#ui-40) | Ingen vy är prövad inloggad mot riktig backend | saknas | Anton | - |
-| [UI-41](#ui-41) | Ingen checklista för sida vid sida-jämförelsen | saknas | agent | UI-02, UI-13 |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [UI-01](#ui-01) | CRM-koden finns inte på main eller development | senare | väntar på Anton | Anton | - |
+| [UI-02](#ui-02) | Funktionslistans lägeskolumn är aldrig uppdaterad | Leads skarpt | saknas | agent | - |
+| [UI-03](#ui-03) | Sammanräkning per område: byggt och kvar | senare | delvis | Sebbe eller agent | UI-02 |
+| [UI-04](#ui-04) | Leads (fas 4): byggt, men med kvarvarande rader | Leads skarpt | delvis | Anton | UI-02 |
+| [UI-05](#ui-05) | Inställningar: 5 av 18 sektioner byggda | Leads skarpt | delvis | Sebbe eller agent | - |
+| [UI-06](#ui-06) | Support: bara översikten finns | Support i demo, sist | saknas | Sebbe eller agent | UI-05 |
+| [UI-07](#ui-07) | Att göra och Lärande saknas, och deras plats är inte avgjord | senare | saknas | Anton | - |
+| [UI-08](#ui-08) | Översikten saknar Kom igång och veckans utfall | senare | delvis | Sebbe eller agent | - |
+| [UI-09](#ui-09) | Kvitton saknas helt | senare | saknas | Anton | - |
+| [UI-10](#ui-10) | Adminytan finns inte under /crm/admin | senare | saknas | Sebbe eller agent | - |
+| [UI-11](#ui-11) | Inloggning, återställning och onboarding i CRM:ets form saknas | senare | saknas | Sebbe eller agent | UI-17, UI-18 |
+| [UI-12](#ui-12) | Demons luckor väntar på Antons beslut | senare | väntar på Anton | Anton | - |
+| [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | Leads skarpt | saknas | agent | - |
+| [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | Leads skarpt | väntar på Anton | Anton | UI-16, UI-20 |
+| [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | Leads skarpt | väntar på Anton | Anton | - |
+| [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | Leads skarpt | saknas | agent | - |
+| [UI-17](#ui-17) | Onboardingen skickar till /dashboard | Leads skarpt | saknas | agent | UI-14 |
+| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | Leads skarpt | saknas | agent | UI-05, UI-10, UI-14 |
+| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | Leads skarpt | saknas | agent | UI-10 |
+| [UI-20](#ui-20) | Inga omdirigeringar till /crm finns | Leads skarpt | saknas | agent | UI-21, UI-22, UI-23, UI-24 |
+| [UI-21](#ui-21) | Leads-adresserna kräver omdirigering på frågeparametrar | Leads skarpt | saknas | agent | UI-20 |
+| [UI-22](#ui-22) | Inställningarnas gamla och nya sluggar är inte desamma | Leads skarpt | saknas | agent | UI-05 |
+| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | Leads skarpt | delvis | agent | UI-20 |
+| [UI-24](#ui-24) | Flera mål i tabellen finns inte än | Leads skarpt | saknas | agent | UI-05, UI-06, UI-07, UI-09, UI-10 |
+| [UI-25](#ui-25) | Backendens länkar till /admin måste fortsätta fungera | Leads skarpt | saknas | agent | UI-10, UI-20 |
+| [UI-26](#ui-26) | Länkar ut från CRM:et till dagens app | Leads skarpt | saknas | agent | UI-06, UI-07, UI-10 |
+| [UI-27](#ui-27) | Kopierad mejllogik ska slås ihop vid växlingen | Leads skarpt | saknas | agent | - |
+| [UI-28](#ui-28) | /forhandsvisning/crm blir publik och sökbar i produktionen | Leads skarpt | väntar på Anton | Anton | - |
+| [UI-29](#ui-29) | Förhandsvisningen släpper igenom anrop till riktiga API:t | Leads skarpt | saknas | agent | - |
+| [UI-30](#ui-30) | CRM_FORHANDSVISNING får aldrig sättas i produktionen | Leads skarpt | okänt | agent | - |
+| [UI-31](#ui-31) | Kundens domän: CRM:et grindas inte på värdnamnet | senare | saknas | agent | - |
+| [UI-32](#ui-32) | Appmanifestet pekar på /dashboard | Leads skarpt | saknas | agent | UI-14 |
+| [UI-33](#ui-33) | Service workern och offlinesidan | senare | delvis | agent | - |
+| [UI-34](#ui-34) | Installera som app saknas i CRM:ets meny | senare | saknas | Sebbe eller agent | - |
+| [UI-35](#ui-35) | robots.txt utesluter inte /crm | Leads skarpt | saknas | agent | - |
+| [UI-36](#ui-36) | 404-sidan leder till /dashboard | Leads skarpt | saknas | agent | - |
+| [UI-37](#ui-37) | Hjälpagentens kunskap beskriver den gamla menyn | Leads skarpt | saknas | agent | UI-14 |
+| [UI-38](#ui-38) | Tvåspråkigheten: grinden håller men täcker inte .ts-filer | Leads skarpt | delvis | agent | - |
+| [UI-39](#ui-39) | Navigeringsregistret är inte komplett för växlingen | Leads skarpt | delvis | agent | UI-16 |
+| [UI-40](#ui-40) | Ingen vy är prövad inloggad mot riktig backend | Leads skarpt | saknas | Anton | - |
+| [UI-41](#ui-41) | Ingen checklista för sida vid sida-jämförelsen | senare | saknas | agent | UI-02, UI-13 |
 
 ### UI-01
 
-**CRM-koden finns inte på main eller development** (väntar på Anton, Anton)
+**CRM-koden finns inte på main eller development** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Allt under app/crm, components/crm/app, lib/crm, app/forhandsvisning/crm och app/api/snajp-support/crm finns på main, efter en release-PR development -> main som Anton mergar.
 - **Bevis för läget:** git ls-tree -r origin/main -- app/crm app/forhandsvisning/crm components/crm/app lib/crm: 0 CRM-filer (bara 11 äldre sidor under app/forhandsvisning/*). git grep '/crm' origin/main -- proxy.ts lib/routes.ts: ingen träff. git ls-remote 2026-11-29: crm=71d53e9b, development=c42a00e1, main=522093ee. git rev-list --left-right --count origin/development...HEAD = 0 106, så grenen är 106 commits före development och 0 efter. De 22 commits main har som grenen saknar är bara PR-sammanslagningar (git log HEAD..origin/main). docs/crm/HANDOFF-2026-11-29.md (i 71d53e9b) § 1: Antons ord 2026-11-29 'INGEN push till development, ENDAST grenen'.
@@ -1463,7 +1608,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-02
 
-**Funktionslistans lägeskolumn är aldrig uppdaterad** (saknas, agent)
+**Funktionslistans lägeskolumn är aldrig uppdaterad** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje rad i MIGRERING-FUNKTIONSLISTA.md har läget byggd, verifierad eller inte gjord med Antons ord. Det är planens grind för fas 5 (PLAN-MIGRERING.md:136).
 - **Bevis för läget:** Ett skript i scratchpad räknade sista kolumnen per område: alla 1306 rader står som 'inte gjord', också de 99 LR-raderna som är byggda i steg 4.2–4.12. Filen ändrades senast i 8be1859b (2026-11-28). Läget per steg står bara i STATUS-MIGRERING.md.
@@ -1472,7 +1617,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-03
 
-**Sammanräkning per område: byggt och kvar** (delvis, Sebbe eller agent)
+**Sammanräkning per område: byggt och kvar** (delvis, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Varje område i dagens app har sin plats i /crm innan kunderna flyttas.
 - **Bevis för läget:** Uppskattning med skript: radintervallen i STATUS-MIGRERING.md:138-149 (4.1–4.12) och 255 (5.1), plus 5.2 ur commit 6c543796 (IN-020–026, IN-030–037, SU-120–130, IN-040–042), jämförda med funktionslistans ID. Undantagna rader som statusfilen säger inte är byggda. Av 1306 rader ligger 394 i byggda steg. SK 25/121 (79 kvar med egen vy, 17 'ingen egen vy'). OV 7/85 (74 kvar). LR 99/104. LK 92/132 (14 kvar, 26 utan vy). LU 107/129 (2 kvar). SU 11/176 (116 kvar, 49 utan vy). KV 0/141 (64 kvar, 77 utan vy). IN 47/109 (61 kvar). AD 5/116 (88 kvar, 23 utan vy). AP 1/179 (178 är ändpunkter utan vy). LX 0/14.
@@ -1482,7 +1627,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-04
 
-**Leads (fas 4): byggt, men med kvarvarande rader** (delvis, Anton)
+**Leads (fas 4): byggt, men med kvarvarande rader** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje Leads-rad (LR, LK, LU) är byggd eller avstådd med Antons ord.
 - **Bevis för läget:** STATUS-MIGRERING.md:138-149: alla tolv steg 'byggt, granskat', ingen 'kört inloggat'. Utanför stegen (skriptet): LR-009, LR-010, LR-052, LR-095 (demoläget, väntar 5.22), LR-059 (radanimationen), LK-015 och LK-130–133 (demons exempelkörning), LK-016 och LK-134 (adminens testkörningar, hör till /crm/admin/logg), LK-126 och LK-127 (fas 5 admin), LK-111, LK-112, LK-142 (bakgrund, ingen vy), LK-116 (ingen vy anropar den), LK-152 (förhandsvisning), LU-089 (avstådd utan Antons ord), LU-106 (sveppet på begäran, inte byggt). STATUS:211-213: Pausa för en vilande körning är byggarens val och väntar på Antons bekräftelse.
@@ -1492,7 +1637,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-05
 
-**Inställningar: 5 av 18 sektioner byggda** (delvis, Sebbe eller agent)
+**Inställningar: 5 av 18 sektioner byggda** (delvis, Sebbe eller agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje sektion under /settings och /admin/installningar har en byggd motsvarighet under /crm/installningar/<sektion>.
 - **Bevis för läget:** git show HEAD:lib/crm/installningar.ts: byggd: true för foretaget, vad-ni-saljer, kunskapsbas, rost, iris. byggd: false för kundtjanst, inkorgar, kanaler, integrationer, team, plan, tillagg, notiser, tema, dataskydd, kvitton, plattformen/instruktioner, plattformen/tvasteg. app/crm/installningar/[[...sektion]]/page.tsx:29 ger 404 för sektioner som inte är byggda. Ocommittat i worktreet under läsningen (5.3 pågår): KundtjanstSektion.tsx, InkorgarSektion.tsx, inkorgar/, Stegguide.tsx, lib/crm/support.ts, och ändringar i lib/crm/installningar.ts.
@@ -1502,7 +1647,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-06
 
-**Support: bara översikten finns** (saknas, Sebbe eller agent)
+**Support: bara översikten finns** (saknas, Sebbe eller agent, prioritet: Support i demo, sist)
 
 - **Vad som ska vara sant:** /crm/kundtjanst med Ärenden, Testmail och Dolda, /crm/kundtjanst/testchatt och /crm/kundtjanst/overlamnade finns.
 - **Bevis för läget:** app/crm/kundtjanst/page.tsx renderar bara SupportOversiktVy. Inga undermappar under app/crm/kundtjanst. lib/crm/navigering.ts:106-116 har bara posten 'kundtjanst'. STATUS-MIGRERING.md:261-263: 5.7 'Översikten byggd, resten inte påbörjat', 5.8 och 5.9 inte påbörjade. Driftdatan (E3) ska grindas i backenden först. Beslut om supportportalen väntar på Anton.
@@ -1512,7 +1657,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-07
 
-**Att göra och Lärande saknas, och deras plats är inte avgjord** (saknas, Anton)
+**Att göra och Lärande saknas, och deras plats är inte avgjord** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** /crm/att-gora och /crm/larande finns och har en plats i navigeringen.
 - **Bevis för läget:** Inga mappar app/crm/att-gora eller app/crm/larande. lib/crm/navigering.ts:25-34 saknar dem. Funktionslistan rad 54: 'Var Att göra och Lärande står är inte avgjort'. STATUS:264-265: 5.10 och 5.11 inte påbörjade. Oklarhet 5 (rad 1742): Lärande i menyn är Antons beslut.
@@ -1521,7 +1666,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-08
 
-**Översikten saknar Kom igång och veckans utfall** (delvis, Sebbe eller agent)
+**Översikten saknar Kom igång och veckans utfall** (delvis, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** /crm (översikten) bär Kom igång och veckans utfall (OV-020–OV-048), dit /dashboard/analytics leds.
 - **Bevis för läget:** STATUS-MIGRERING.md:266: 5.12 'agentavsnitten byggda 2026-11-28 (66c586d0); Kom igång och veckans utfall inte påbörjat'. Funktionslistan rad 136: /dashboard/analytics -> /crm (kortet för veckans utfall).
@@ -1530,7 +1675,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-09
 
-**Kvitton saknas helt** (saknas, Anton)
+**Kvitton saknas helt** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** /crm/kvitton finns för plattformsadmin (produkten är vilande).
 - **Bevis för läget:** Ingen app/crm/kvitton. lib/crm/navigering.ts:31 har kategorin 'kvitton' men ingen post i NAVPOSTER, så kategorin syns inte (synligaKategorier, rad 150-153). STATUS:267: 5.13 inte påbörjat. Oklarhet 7 (rad 1746): den gamla bokföringsytan är Antons beslut.
@@ -1539,7 +1684,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-10
 
-**Adminytan finns inte under /crm/admin** (saknas, Sebbe eller agent)
+**Adminytan finns inte under /crm/admin** (saknas, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** /crm/admin, /crm/admin/kunder[/id], /crm/admin/paket och /crm/admin/logg[/id] finns, och kategorin Plattform har poster.
 - **Bevis för läget:** Ingen app/crm/admin. components/crm/app/admin/Demolank.tsx finns men används ingenstans (git grep: bara kommentarer). lib/crm/navigering.ts:33 har kategorin 'plattform' utan poster. docs/crm/parallellt/STATUS-SEBBE.md: 5.14–5.16 'inte påbörjat'. git ls-remote: ingen gren crm-sebbe. Själva skalets delar finns redan: Byt kund, Admin och Demo ligger i Arbetsytemeny.tsx:129-156.
@@ -1548,7 +1693,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-11
 
-**Inloggning, återställning och onboarding i CRM:ets form saknas** (saknas, Sebbe eller agent)
+**Inloggning, återställning och onboarding i CRM:ets form saknas** (saknas, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** /login, /auth/reset och /onboarding har CRM:ets form och leder in i /crm.
 - **Bevis för läget:** STATUS-MIGRERING.md:273-274 och beställningstabellen rad 289: ui-steg-5-17.md (5.19 och 5.20 i tabellen) är inte påbörjad. HANDOFF-2026-11-28.md § 6: '5.17 byter inte ut dagens sidor ... rörs först i fas 6'. Dagens sidor: app/login/page.tsx, app/auth/reset/page.tsx, app/onboarding/page.tsx.
@@ -1558,7 +1703,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-12
 
-**Demons luckor väntar på Antons beslut** (väntar på Anton, Anton)
+**Demons luckor väntar på Antons beslut** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** LX-001–LX-015 (demon, Duo-demon, demobokningen) och demoläget med påhittade leads i CRM-vyerna är avgjorda.
 - **Bevis för läget:** STATUS-MIGRERING.md:276 och 292: 'STOPP tills Anton beslutat om demon'. Funktionslistan rad 151: /demo/..., /duo-demo och /boka-demo står oförändrade utanför /crm. Admins Demo-läge i CRM:et finns (Arbetsytemeny.tsx:149-155), men demoleads saknas (LR-009, LR-010, LR-052, LR-095).
@@ -1567,7 +1712,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-13
 
-**STATUS-MIGRERING.md säger fel om 5.2 och 5.18** (saknas, agent)
+**STATUS-MIGRERING.md säger fel om 5.2 och 5.18** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Statusfilen stämmer med koden, så att nästa agent inte gör om arbete.
 - **Bevis för läget:** STATUS-MIGRERING.md:256 säger 5.2 'inte påbörjat', men 6c543796 och e6ee0ba2 bygger Vad ni säljer, Kunskapsbas och Rösten, och HEAD:lib/crm/installningar.ts har dem som byggd: true. STATUS:272 säger 5.18 'Byt kund, Admin/Demo ... inte påbörjat', men Arbetsytemeny.tsx:129-156 har Byt kund, Admin och Demo (byggda i 4.1, AD-008–011). Driftkorten saknas. HANDOFF-2026-11-29.md pekar på docs/crm/VAXLINGEN-TILL-MAIN.md, som inte finns (Test-Path: False).
@@ -1576,7 +1721,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-14
 
-**/crm släpper bara in plattformsadmin** (väntar på Anton, Anton)
+**/crm släpper bara in plattformsadmin** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Vid växlingen når varje inloggad, onboardad kund /crm. Grinden för plattformsadmin ersätts av produkt- och tilläggsgrindar.
 - **Bevis för läget:** app/crm/layout.tsx:50-52: if (!state.isPlatformAdmin) notFound(). Kommentaren på rad 39-49 hänvisar till Antons svar 2026-11-26 och säger att raden tas bort den dag kunderna släpps in. I main finns /crm inte alls (UI-01), så kunderna når det inte i dag, inte heller bakom en flagga.
@@ -1586,7 +1731,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-15
 
-**Menyposten /crm i dagens skal är bara för admin** (väntar på Anton, Anton)
+**Menyposten /crm i dagens skal är bara för admin** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Dagens skal (AppShell) bär antingen en länk till CRM:et för kunderna under övergången, eller tas bort vid växlingen.
 - **Bevis för läget:** lib/routes.ts:149-153: { href: '/crm', labelKey: 'nav.crm', product: 'shared', adminOnly: true }. Filtret på rad 170. components/AppShell.tsx:115 har ikonen för /crm.
@@ -1595,7 +1740,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-16
 
-**Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support** (saknas, agent)
+**Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En kund utan tillägget Snajp CRM (provperioden slut) når Leads, Support, Översikt och Inställningar i det nya gränssnittet. Bara Kunder (Bolag, Personer, Affärer, Uppgifter) och Data (Synk, Spärrar, Utvecklare) grindas på tillägget.
 - **Bevis för läget:** components/crm/app/CrmRam.tsx:218-220: if (tillgang === 'saknas') return <TillaggSaknas /> för hela innehållet. Tillagg.tsx:33-46 avgör tillgången med crmAnrop('/v1/me'), och vilket CRM-anrop som helst som får 403 addon_missing stänger skalet. lib/crm/navigering.ts:73-76 och 117-119 sätter inget tillagg: 'crm' på Bolag, Personer, Affärer, Uppgifter, Synk, Spärrar och Utvecklare (funktionslistan rad 69-70 och 86-87 säger 'alla med CRM-tillägget'). STATUS:123-125: också plattformsadmin möts av 'tillägget saknas' när provperioden är slut.
@@ -1604,7 +1749,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-17
 
-**Onboardingen skickar till /dashboard** (saknas, agent)
+**Onboardingen skickar till /dashboard** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En kund som blir klar med onboardingen, eller redan är klar och öppnar /onboarding, landar i /crm.
 - **Bevis för läget:** lib/actions/onboarding.ts:612: redirect('/dashboard'). lib/auth/onboarding-gate.ts:61: redirect('/dashboard') i redirectIfOnboarded. app/crm/layout.tsx:53-55 kör requireOnboarded, som skickar till /onboarding (onboarding-gate.ts:48). components/crm/app/installningar/ForetagetSektion.tsx:74 länkar till /onboarding.
@@ -1614,7 +1759,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-18
 
-**Inloggningens startsida är /dashboard och /admin** (saknas, agent)
+**Inloggningens startsida är /dashboard och /admin** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Efter inloggning landar kunden i /crm och admin i /crm (eller /crm/admin). Den som redan är inloggad och öppnar /login skickas också till /crm.
 - **Bevis för läget:** lib/auth/nasta.ts:10: const STANDARD = '/dashboard'. lib/actions/auth.ts:95 och 496: nextPath = '/dashboard'. auth.ts:189-194 och 201: kund till /dashboard, admin till /admin. auth.ts:199: admin utan tvåfaktor till /settings/tvafaktor. proxy.ts:79-84: inloggad på /login -> /dashboard. lib/auth/nasta.test.ts:22-29 låser '/dashboard' som standard.
@@ -1624,7 +1769,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-19
 
-**Vybytet och adminlayouten leder till /dashboard och /admin** (saknas, agent)
+**Vybytet och adminlayouten leder till /dashboard och /admin** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Vybyte (Admin/Demo, Byt kund) och adminens grindar landar i /crm.
 - **Bevis för läget:** lib/actions/vy.ts:70 och 81 returnerar '/dashboard' eller '/admin'. CRM:et ignorerar adressen och laddar om samma sida (components/crm/app/Skalet.tsx:40-45), men dagens bytVyOchOppna (components/dashboard/DashboardContext.tsx:50-53) följer den. app/admin/layout.tsx:63 och 72 skickar till /settings/tvafaktor och /dashboard.
@@ -1634,7 +1779,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-20
 
-**Inga omdirigeringar till /crm finns** (saknas, agent)
+**Inga omdirigeringar till /crm finns** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje gammal adress i funktionslistans tabell (rad 112-151) leder till sin nya adress när Anton säger till, med frågeparametrarna bevarade.
 - **Bevis för läget:** next.config.ts:100-131 har bara de äldre 308-omdirigeringarna (/snajp-support, /dashboard/leads/kontroll -> /settings/leads, /settings/general, workspaceSlugs -> /dashboard/<slug>). git grep '/crm' i app/dashboard, app/settings, app/admin, lib/actions, lib/auth, next.config.ts och proxy.ts: inget utom menyposten i lib/routes.ts. Funktionslistan rad 114: 'Omdirigeringarna slås på först i fas 6'.
@@ -1644,7 +1789,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-21
 
-**Leads-adresserna kräver omdirigering på frågeparametrar** (saknas, agent)
+**Leads-adresserna kräver omdirigering på frågeparametrar** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** /dashboard/leads?vy=korningar|konversationer|uppfoljningar|inkorg|samtal|listor|erbjudanden, ?lead=<id> och &trad= hamnar på rätt /crm/iris-adress.
 - **Bevis för läget:** Funktionslistan rad 122-133 skiljer målen på ?vy= och ?del=, och ?vy=inkorg på Inkommande eller Skickat. Det finns ingen sådan omdirigering. Dagens /dashboard är en enda sida (app/dashboard/[[...slug]]/page.tsx). CRM:ets vyer läser ?lead=, ?trad= och ?vy= (till exempel LeadsVy.tsx:183, KonversationerVy.tsx:44).
@@ -1654,7 +1799,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-22
 
-**Inställningarnas gamla och nya sluggar är inte desamma** (saknas, agent)
+**Inställningarnas gamla och nya sluggar är inte desamma** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje /settings/<slug> och /admin/installningar/<slug> leder till rätt /crm/installningar/<nyckel>.
 - **Bevis för läget:** Funktionslistan rad 141 säger '/settings/<sektion> -> /crm/installningar/<sektion>', alltså samma namn. lib/routes.ts:267-328 och lib/crm/installningar.ts visar andra namn: affarskontext -> vad-ni-saljer, soul -> rost, leads -> iris, regler -> kundtjanst, mailboxes -> inkorgar, billing -> plan, addons -> tillagg, /admin/installningar/agentinstruktioner -> plattformen/instruktioner, tvafaktor -> plattformen/tvasteg. Lika namn: kunskapsbas, team, notiser, tema. /settings ensam -> foretaget. next.config.ts:112 och 115 leder redan /dashboard/leads/kontroll och /settings/general till gamla sluggar.
@@ -1664,7 +1809,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-23
 
-**Adresser som saknas i omdirigeringstabellen** (delvis, agent)
+**Adresser som saknas i omdirigeringstabellen** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Tabellen täcker varje rutt i dagens app.
 - **Bevis för läget:** next.config.ts:12-20: workspaceSlugs innehåller campaigns och emails, som tabellen inte nämner (emails bara via OV-007). Detaljadresser som /dashboard/companies/<id> och /dashboard/contacts/<id> (workspaceSlugs/:path*) saknas. git ls-files: app/admin/[...slug]/page.tsx, app/admin/kunder/[id]/data och /insyn (tabellen säger /data och /insyn), app/admin/arbetsyta och app/admin/installningar/[[...slug]]. /crm leder till /crm/oversikt (app/crm/page.tsx:5), så /dashboard -> /crm blir två omdirigeringar.
@@ -1674,7 +1819,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-24
 
-**Flera mål i tabellen finns inte än** (saknas, agent)
+**Flera mål i tabellen finns inte än** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje mål i omdirigeringstabellen svarar 200 för en behörig användare innan omdirigeringen slås på.
 - **Bevis för läget:** Tabellen (rad 119-149) leder till /crm/att-gora, /crm/larande, /crm/kundtjanst/arenden, /crm/kundtjanst/testchatt, /crm/kundtjanst/overlamnade, /crm/kvitton, /crm/admin, /crm/admin/kunder, /crm/admin/paket och /crm/admin/logg. Ingen av mapparna finns under app/crm, och 13 sektioner under /crm/installningar ger 404 (UI-05).
@@ -1684,7 +1829,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-25
 
-**Backendens länkar till /admin måste fortsätta fungera** (saknas, agent)
+**Backendens länkar till /admin måste fortsätta fungera** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Länkar som backenden skriver i mejl och händelser (till /admin/…) leder till rätt plats efter växlingen, med frågeparametrarna kvar.
 - **Bevis för läget:** snajp-support/app/notifications/prioriterat_mejl.py:317 (f'{bas}/admin/kunder?arende={ticket_id}') och :333 (f'{bas}/admin?felrapport={arende_id}'). snajp-support/app/budget.py:149 och kvotfel.py:262 (lank='/admin/handelser'). snajp-support/app/agentcore/insyn.py:171 ('/admin/installningar/agentinstruktioner'), :323 och :327 (f'/admin/kunder/{tenant_id}').
@@ -1694,7 +1839,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-26
 
-**Länkar ut från CRM:et till dagens app** (saknas, agent)
+**Länkar ut från CRM:et till dagens app** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ingen länk i det nya gränssnittet pekar på dagens app efter växlingen, och ingen text hänvisar till 'dagens app'.
 - **Bevis för läget:** components/crm/app/CrmRam.tsx:473 'Till arbetsytan' -> /dashboard. Tillagg.tsx:97 -> /admin/kunder och :101 -> /dashboard. SupportOversiktVy.tsx:130, 163 och 180 -> /dashboard/support, :224 -> /dashboard/larande, och texterna på :131 och :164 ('Öppna ärendena i arbetsytan', 'Ärendena öppnas i arbetsytan tills de finns här'). iris/LeadHistorik.tsx:306-307 -> /dashboard/att-gora ('Svara under Att göra i dagens app'). iris/LeadsVy.tsx:1128 ('De kontaktade finns under Skickat i dagens Leads') och :1136 'Kör Iris i Leads' -> /dashboard/leads, fast Kör Iris finns under /crm/iris/korningar. installningar/ForetagetSektion.tsx:74 -> /onboarding. Notiser.tsx:63-67 har en reservväg till /dashboard/leads som är död sedan iris/konversationer är byggd.
@@ -1704,7 +1849,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-27
 
-**Kopierad mejllogik ska slås ihop vid växlingen** (saknas, agent)
+**Kopierad mejllogik ska slås ihop vid växlingen** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** delaMejl och forstaMening finns på ett ställe.
 - **Bevis för läget:** STATUS-MIGRERING.md:214-216 och HANDOFF-2026-11-28.md § 6: kopior i lib/crm/iris/mejl.ts, original i components/leads/. 'Vid växlingen (fas 6) ska en av dem bort.'
@@ -1713,7 +1858,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-28
 
-**/forhandsvisning/crm blir publik och sökbar i produktionen** (väntar på Anton, Anton)
+**/forhandsvisning/crm blir publik och sökbar i produktionen** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Anton har beslutat om förhandsvisningen ska nås på produktionens domän, och den är i så fall noindex.
 - **Bevis för läget:** app/forhandsvisning/crm/[[...vy]]/page.tsx har ingen grind (git grep notFound|arProduktion|noindex i app/forhandsvisning: inga träffar). Den ligger utanför proxyns matcher (proxy.ts:107-125). app/robots.ts:39 utesluter inte /forhandsvisning. app/layout.tsx:29 sätter noindex bara utanför main (lib/miljo.ts: arProduktion = aktivMiljo() === 'main'). Det finns ett prejudikat: 11 andra sidor under app/forhandsvisning/ ligger redan på main. Sidan visar hela CRM:et med påhittad data, alla lägen (?besok=1, ?roll=lasare, ?demo=1) och adminens Byt kund, Admin och Demo.
@@ -1722,7 +1867,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-29
 
-**Förhandsvisningen släpper igenom anrop till riktiga API:t** (saknas, agent)
+**Förhandsvisningen släpper igenom anrop till riktiga API:t** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** I förhandsvisningen når inget anrop den riktiga backenden, och ingen server action körs mot en riktig session.
 - **Bevis för läget:** app/forhandsvisning/crm/Forhandsvisning.tsx:1468-1500: anrop som ingen svar-funktion tar hand om går till riktig(in_, init), alltså webbläsarens fetch med besökarens cookies. Bara /api/snajp-support/crm fångas helt (rad 1499-1500). svaraIris slutar med return null (svar/iris.ts:509), och svaraForetaget släpper allt utom /kb, /leads/soul och /leads/context-docs (svar/foretaget.ts). Vilka vyer som faktiskt gör ett anrop som inte fångas är inte prövat.
@@ -1731,7 +1876,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-30
 
-**CRM_FORHANDSVISNING får aldrig sättas i produktionen** (okänt, agent)
+**CRM_FORHANDSVISNING får aldrig sättas i produktionen** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Produktionens webbtjänst har inte CRM_FORHANDSVISNING=1.
 - **Bevis för läget:** proxy.ts:22-27: när variabeln är '1' leds varje adress i matchern (/dashboard, /settings, /onboarding, /crm, /admin, /login, /embed) om till /forhandsvisning/crm. Variabeln sätts bara av scripts/railway_crm_miljo.py:119 för miljön crm (commit 22f421fd). Railways variabler för main är inte lästa (uppdraget förbjuder att röra Railway).
@@ -1740,7 +1885,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-31
 
-**Kundens domän: CRM:et grindas inte på värdnamnet** (saknas, agent)
+**Kundens domän: CRM:et grindas inte på värdnamnet** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** /crm och /forhandsvisning/crm svarar inte på en kunds egen domän, enligt SK-172–SK-174 ('CRM:et svarar aldrig på kundens domän').
 - **Bevis för läget:** Funktionslistan rad 265-267 säger att CRM:et aldrig svarar på kundens domän. app/crm/layout.tsx anropar inte notFoundOnTenant (lib/tenants/server.ts:25). Det gör inte heller app/forhandsvisning/crm eller dagens app/dashboard (git grep notFoundOnTenant: bara marknads- och demosidor). app/layout.tsx:32 och :149 tar bort manifest och installation på kundens domän.
@@ -1749,7 +1894,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-32
 
-**Appmanifestet pekar på /dashboard** (saknas, agent)
+**Appmanifestet pekar på /dashboard** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En installerad app startar i /crm, genvägarna leder till CRM:ets Leads och Support, och skärmbilderna visar det nya gränssnittet.
 - **Bevis för läget:** app/manifest.ts:47 start_url '/dashboard'. :114-127 genvägarna url '/dashboard/support' och '/dashboard/leads'. :77-113 skärmbilderna är tagna ur dagens app (genererade av scripts/generera_butiksbilder.mjs). :58-59 background_color och theme_color är dagens papper (#f6f3ed). id '/?app=snajp' (:42) fryser appens identitet, så start_url går att byta utan att installerade appar dubbleras.
@@ -1759,7 +1904,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-33
 
-**Service workern och offlinesidan** (delvis, agent)
+**Service workern och offlinesidan** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Service workern behandlar /crm som känsligt, och offlinesidan har CRM:ets form.
 - **Bevis för läget:** public/sw.js:77-85: arKanslig listar /api/, /dashboard, /admin, /settings och /chat/, men inte /crm. Sidnavigeringar går alltid till nätet först (:105-110), och bara /icons/ cachas (:135-149), så ingen CRM-data cachas i dag. CACHE = 'snajp-v4' (:44). public/offline.html är dagens form. components/InstalleraApp.tsx:51-52 registrerar /sw.js och renderas i rotlayouten (app/layout.tsx:149), alltså också på /crm.
@@ -1768,7 +1913,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-34
 
-**Installera som app saknas i CRM:ets meny** (saknas, Sebbe eller agent)
+**Installera som app saknas i CRM:ets meny** (saknas, Sebbe eller agent, prioritet: senare)
 
 - **Vad som ska vara sant:** CRM:ets arbetsytemeny erbjuder Installera som app där dagens app gör det (SK-150–SK-154).
 - **Bevis för läget:** components/crm/app/Arbetsytemeny.tsx:79-167 har ingen post för installation. STATUS-MIGRERING.md:275: 5.21 (beställning ui-steg-5-18.md) inte påbörjat.
@@ -1777,7 +1922,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-35
 
-**robots.txt utesluter inte /crm** (saknas, agent)
+**robots.txt utesluter inte /crm** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** robots.txt i produktionen utesluter /crm (och /forhandsvisning om den lämnas publik).
 - **Bevis för läget:** app/robots.ts:39: disallow ['/dashboard', '/settings', '/admin', '/onboarding', '/avregistrera', '/api'].
@@ -1786,7 +1931,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-36
 
-**404-sidan leder till /dashboard** (saknas, agent)
+**404-sidan leder till /dashboard** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** 404-sidan på Snajps domän leder till /crm.
 - **Bevis för läget:** app/not-found.tsx:53: <ButtonLink href='/dashboard'>Till dashboard</ButtonLink>. CRM:et har egen felgräns (app/crm/error.tsx) och laddning, men ingen not-found.tsx, så layoutens notFound() visar rotens 404.
@@ -1795,7 +1940,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-37
 
-**Hjälpagentens kunskap beskriver den gamla menyn** (saknas, agent)
+**Hjälpagentens kunskap beskriver den gamla menyn** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Hjälpagenten (kunden snajp-hjalp) svarar med det nya gränssnittets namn och vägar.
 - **Bevis för läget:** snajp-support/app/tenants/snajp_hjalp.py:53-66 ('Arbetsytans meny', 'Knappen Meny längst ned i sidomenyn'), :135 (Leads › Körningar), :146 (utkasten under Leads › Översikt), :160 (Leads › Uppföljningar), :187 (Leads › Listor), :203 (Leads › Erbjudanden, i CRM:et Kampanjer), :217 (Inställningar › Iris › Målgrupp och automation), :240 (Inställningar › Kundtjänst), :248 och :273-291 (Inställningar, Hjälp och fel). snajp-support/app/tenants/snajp_kb.py:64 ('Hitta rätt på arbetsytan').
@@ -1805,7 +1950,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-38
 
-**Tvåspråkigheten: grinden håller men täcker inte .ts-filer** (delvis, agent)
+**Tvåspråkigheten: grinden håller men täcker inte .ts-filer** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje text som syns i CRM:et finns på svenska och engelska, och INV-COPY-001 täcker alla filer som bär sådan text.
 - **Bevis för läget:** tests/invariants/test_inv_ui_001.py:30-31 och test_inv_copy_001.py:58 tar med app/crm/**/*.tsx och components/crm/**/*.tsx. Körda 2026-11-29 med 'python -B -m pytest tests/invariants/test_inv_copy_001.py tests/invariants/test_inv_ui_001.py -q -p no:cacheprovider': 8 gröna. Inte i grinden: .ts-filer i lib/crm (navigering.ts och installningar.ts bär Localized), components/crm/app/**/*.ts och app/forhandsvisning/crm. Grindens egen _fynd() körd på dem gav 8 rader i lib/crm, alla data eller backendfraser som koden matchar mot (foretaget.ts:50 och 64, iris/korning.ts:294, iris/saljlista.ts:133-135, iris/utkast.ts:192), och 336 rader i förhandsvisningens påhittade data. Backendens texter för sammanfattning och trattens steg och skäl finns bara på svenska och visas så även på engelska (STATUS-MIGRERING.md:242).
@@ -1814,7 +1959,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-39
 
-**Navigeringsregistret är inte komplett för växlingen** (delvis, agent)
+**Navigeringsregistret är inte komplett för växlingen** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje vy som ersätter en del av dagens app har en post i lib/crm/navigering.ts med rätt synlighet (produkt, tillägg, roll).
 - **Bevis för läget:** lib/crm/navigering.ts:70-120: 17 poster, alla byggd: true. Kategorierna kvitton och plattform (rad 31 och 33) saknar poster. Att göra och Lärande finns inte. Kundtjänst har bara översikten. Synk, Spärrar och Utvecklare (rad 117-119) och Kunder (rad 73-76) saknar tillagg: 'crm'.
@@ -1824,7 +1969,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-40
 
-**Ingen vy är prövad inloggad mot riktig backend** (saknas, Anton)
+**Ingen vy är prövad inloggad mot riktig backend** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje CRM-vy är körd inloggad mot en riktig backend (lokala stacken, eller en full stack i miljön crm), med kundbesök och läsroll.
 - **Bevis för läget:** HANDOFF-2026-11-29.md § 4: 'Inget är kört inloggat mot riktig backend'. STATUS-MIGRERING.md:60: 'Körning med inloggning mot den lokala stacken: inte påbörjat'. Varje steg 4.1–5.2 står som 'inte kört inloggat'. Förhandsvisningens svar är skrivna efter att backendkoden lästs (HANDOFF-2026-11-28 § 5 punkt 1).
@@ -1833,7 +1978,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### UI-41
 
-**Ingen checklista för sida vid sida-jämförelsen** (saknas, agent)
+**Ingen checklista för sida vid sida-jämförelsen** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Det finns en lista per vy för jämförelsen i fas 6 ('varje vy jämförs med sin gamla, funktion för funktion', PLAN-MIGRERING.md:140), med Antons signatur per område.
 - **Bevis för läget:** STATUS-MIGRERING.md:297-299: 'Fas 6: växlingen. Inte påbörjat.' docs/crm/VAXLINGEN-TILL-MAIN.md finns inte (Test-Path False), fast HANDOFF-2026-11-29.md pekar på den.
@@ -1854,50 +1999,50 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## Säkerhet, sekretess och dataskydd
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [SEC-01](#sec-01) | Webbgrinden i det nya gränssnittet visar bedömningen bara när svaret bär fälten | klart | agent | - |
-| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | väntar på Anton | Anton | - |
-| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | delvis | agent | SEC-02 |
-| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | saknas | agent | - |
-| [SEC-05](#sec-05) | Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1) | väntar på Anton | Anton | - |
-| [SEC-06](#sec-06) | Produktionens värden för webbgrinden är inte kontrollerade | okänt | agent | - |
-| [SEC-07](#sec-07) | Bedömningen når inte prompten hos andra kunder | klart | agent | - |
-| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | saknas | agent | SEC-09 |
-| [SEC-09](#sec-09) | Driftdatan i supportöversikten (E3) och saknad adminmarkering från proxyn | väntar på Anton | Anton | - |
-| [SEC-10](#sec-10) | Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte | väntar på Anton | Anton | - |
-| [SEC-11](#sec-11) | Andra skrivningar under kundbesök saknar testläge i backenden | delvis | Anton | SEC-10 |
-| [SEC-12](#sec-12) | Läsrollen i proxyn stoppar varje skrivning, också CRM:ets bilagor | klart | agent | - |
-| [SEC-13](#sec-13) | Inga automatiska tester för proxyns CRM-grenar | saknas | agent | - |
-| [SEC-14](#sec-14) | /crm släpper bara in plattformsadmin: grinden måste bytas vid växlingen | väntar på Anton | Anton | - |
-| [SEC-15](#sec-15) | CRM-backenden nås av varje kund i provperiod genom proxyn, fast ytan är stängd | väntar på Anton | Anton | - |
-| [SEC-16](#sec-16) | Radskydd (RLS) på varje CRM-tabell | delvis | agent | SEC-35 |
-| [SEC-17](#sec-17) | Kundisolering i API:t och lagret | klart | agent | - |
-| [SEC-18](#sec-18) | API-nycklar med omfång: alla medlemmar kan skapa dem, och ingen logg säger vem | väntar på Anton | Anton | - |
-| [SEC-19](#sec-19) | DeepSeek-spärren är orörd och CRM:et anropar ingen språkmodell | klart | agent | - |
-| [SEC-20](#sec-20) | Bilagor: gränser, filtyper och nedladdning | klart | agent | - |
-| [SEC-21](#sec-21) | Bilagor: ingen virusskanning, ingen innehållskontroll, och filerna saknar säkerhetskopia | väntar på Anton | Anton | - |
-| [SEC-22](#sec-22) | Bilagornas binära väg är aldrig körd mot backenden | okänt | agent | - |
-| [SEC-23](#sec-23) | Händelseloggen bär bara fältnamn, och webhooks för personer är tunna | klart | agent | - |
-| [SEC-24](#sec-24) | Webhooks: signering, hemlighet och nätvakt | klart | agent | - |
-| [SEC-25](#sec-25) | INTEGRATION_NYCKEL måste finnas på api i main för webhookhemligheterna | okänt | agent | - |
-| [SEC-26](#sec-26) | Webhookjobbet körs i varje miljö: spegeln får inte börja bära CRM-tabellerna | klart | agent | - |
-| [SEC-27](#sec-27) | Raderingsverktyget täcker CRM:et delvis | delvis | agent | - |
-| [SEC-28](#sec-28) | Gallringen omfattar inte CRM:et | saknas | Anton | - |
-| [SEC-29](#sec-29) | PUB-avtalet saknar CRM:et som ändamål och nya kategorier | väntar på Anton | Anton | - |
-| [SEC-30](#sec-30) | Registerförteckningen saknar CRM:et | saknas | agent | - |
-| [SEC-31](#sec-31) | Inga nya underbiträden, men SCB-nyckelns villkor är öppna | väntar på Anton | Anton | - |
-| [SEC-32](#sec-32) | Avtalsgrinden täcker inte alla CRM-skrivningar | delvis | agent | - |
-| [SEC-33](#sec-33) | Säkerhetshuvuden: ingen CSP och inget skydd mot inramning för /crm | saknas | agent | - |
-| [SEC-34](#sec-34) | robots.txt stänger inte /crm och /forhandsvisning i produktion | saknas | agent | - |
-| [SEC-35](#sec-35) | Hemlighetsskanningen och CI har aldrig körts på grenens 107 commits | saknas | agent | - |
-| [SEC-36](#sec-36) | Cookiesidan saknar CRM:ets lagringsnycklar | saknas | agent | - |
-| [SEC-37](#sec-37) | Synkens felrapport och ärende bär inga personuppgifter | klart | agent | - |
-| [SEC-38](#sec-38) | Nya vyer i fas 5 måste ärva läsroll, kundbesök och webbgrind | delvis | agent | - |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [SEC-01](#sec-01) | Webbgrinden i det nya gränssnittet visar bedömningen bara när svaret bär fälten | Leads skarpt | klart | agent | - |
+| [SEC-02](#sec-02) | Backenden skickar prospektets lan till alla kunder | Leads skarpt | väntar på Anton | Anton | - |
+| [SEC-03](#sec-03) | Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen | Leads skarpt | delvis | agent | SEC-02 |
+| [SEC-04](#sec-04) | Körningens webbpool_startad går ut till alla kunder | Leads skarpt | saknas | agent | - |
+| [SEC-05](#sec-05) | Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1) | Leads skarpt | väntar på Anton | Anton | - |
+| [SEC-06](#sec-06) | Produktionens värden för webbgrinden är inte kontrollerade | Leads skarpt | okänt | agent | - |
+| [SEC-07](#sec-07) | Bedömningen når inte prompten hos andra kunder | Leads skarpt | klart | agent | - |
+| [SEC-08](#sec-08) | Demolänkens data går till alla roller i backenden | Leads skarpt | saknas | agent | SEC-09 |
+| [SEC-09](#sec-09) | Driftdatan i supportöversikten (E3) och saknad adminmarkering från proxyn | Support i demo, sist | väntar på Anton | Anton | - |
+| [SEC-10](#sec-10) | Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte | Leads skarpt | väntar på Anton | Anton | - |
+| [SEC-11](#sec-11) | Andra skrivningar under kundbesök saknar testläge i backenden | Leads skarpt | delvis | Anton | SEC-10 |
+| [SEC-12](#sec-12) | Läsrollen i proxyn stoppar varje skrivning, också CRM:ets bilagor | Leads skarpt | klart | agent | - |
+| [SEC-13](#sec-13) | Inga automatiska tester för proxyns CRM-grenar | Leads skarpt | saknas | agent | - |
+| [SEC-14](#sec-14) | /crm släpper bara in plattformsadmin: grinden måste bytas vid växlingen | Leads skarpt | väntar på Anton | Anton | - |
+| [SEC-15](#sec-15) | CRM-backenden nås av varje kund i provperiod genom proxyn, fast ytan är stängd | Leads skarpt | väntar på Anton | Anton | - |
+| [SEC-16](#sec-16) | Radskydd (RLS) på varje CRM-tabell | Leads skarpt | delvis | agent | SEC-35 |
+| [SEC-17](#sec-17) | Kundisolering i API:t och lagret | Leads skarpt | klart | agent | - |
+| [SEC-18](#sec-18) | API-nycklar med omfång: alla medlemmar kan skapa dem, och ingen logg säger vem | senare | väntar på Anton | Anton | - |
+| [SEC-19](#sec-19) | DeepSeek-spärren är orörd och CRM:et anropar ingen språkmodell | Leads skarpt | klart | agent | - |
+| [SEC-20](#sec-20) | Bilagor: gränser, filtyper och nedladdning | senare | klart | agent | - |
+| [SEC-21](#sec-21) | Bilagor: ingen virusskanning, ingen innehållskontroll, och filerna saknar säkerhetskopia | senare | väntar på Anton | Anton | - |
+| [SEC-22](#sec-22) | Bilagornas binära väg är aldrig körd mot backenden | senare | okänt | agent | - |
+| [SEC-23](#sec-23) | Händelseloggen bär bara fältnamn, och webhooks för personer är tunna | senare | klart | agent | - |
+| [SEC-24](#sec-24) | Webhooks: signering, hemlighet och nätvakt | senare | klart | agent | - |
+| [SEC-25](#sec-25) | INTEGRATION_NYCKEL måste finnas på api i main för webhookhemligheterna | Leads skarpt | okänt | agent | - |
+| [SEC-26](#sec-26) | Webhookjobbet körs i varje miljö: spegeln får inte börja bära CRM-tabellerna | Leads skarpt | klart | agent | - |
+| [SEC-27](#sec-27) | Raderingsverktyget täcker CRM:et delvis | senare | delvis | agent | - |
+| [SEC-28](#sec-28) | Gallringen omfattar inte CRM:et | senare | saknas | Anton | - |
+| [SEC-29](#sec-29) | PUB-avtalet saknar CRM:et som ändamål och nya kategorier | senare | väntar på Anton | Anton | - |
+| [SEC-30](#sec-30) | Registerförteckningen saknar CRM:et | senare | saknas | agent | - |
+| [SEC-31](#sec-31) | Inga nya underbiträden, men SCB-nyckelns villkor är öppna | senare | väntar på Anton | Anton | - |
+| [SEC-32](#sec-32) | Avtalsgrinden täcker inte alla CRM-skrivningar | senare | delvis | agent | - |
+| [SEC-33](#sec-33) | Säkerhetshuvuden: ingen CSP och inget skydd mot inramning för /crm | Leads skarpt | saknas | agent | - |
+| [SEC-34](#sec-34) | robots.txt stänger inte /crm och /forhandsvisning i produktion | Leads skarpt | saknas | agent | - |
+| [SEC-35](#sec-35) | Hemlighetsskanningen och CI har aldrig körts på grenens 107 commits | Leads skarpt | saknas | agent | - |
+| [SEC-36](#sec-36) | Cookiesidan saknar CRM:ets lagringsnycklar | Leads skarpt | saknas | agent | - |
+| [SEC-37](#sec-37) | Synkens felrapport och ärende bär inga personuppgifter | senare | klart | agent | - |
+| [SEC-38](#sec-38) | Nya vyer i fas 5 måste ärva läsroll, kundbesök och webbgrind | Leads skarpt | delvis | agent | - |
 
 ### SEC-01
 
-**Webbgrinden i det nya gränssnittet visar bedömningen bara när svaret bär fälten** (klart, agent)
+**Webbgrinden i det nya gränssnittet visar bedömningen bara när svaret bär fälten** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ingen CRM-vy, CSV-export eller listkopiering visar webbrevision, webbniva, betyg, brister, platshallare, lan, webbpoolens källa eller en webbpoolsrads signal_detalj om inte backenden lämnat fälten i svaret.
 - **Bevis för läget:** lib/crm/iris/webb.ts:1-30 (barWebb, nagonHarBetyg, betyg, forstaBrist). LeadsVy.tsx:317 och 859 (kolumn och filter bara om något betyg finns), LeadPanel.tsx:357 och 529. ListaVy.tsx:181-182, 408, 432, 510 (län, nivå och källa bara när synlig). lib/crm/iris/listor.ts:319 (bedomningSynlig), 322 (arWebbpoolsrad), 395-407 (signalen), 441-461 (byggListCsv: aldrig nivå, revision eller län, signal_detalj tom för webbpoolsrad, source_name bara om synlig). ListorVy.tsx:330-332 (Kopiera till kund döljs för kalla webbpool och crm). Backendens CRM-kod läser aldrig fälten: grep på webbrevision|webbniva i snajp-support/app/crm och app/api/crm*.py ger 0 träffar. tidslinje.py:90 och kundlista.py:35 har uttryckliga kolumnlistor utan bedömningen. Inte kört mot riktig backend (HANDOFF §5 punkt 1).
@@ -1906,7 +2051,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-02
 
-**Backenden skickar prospektets lan till alla kunder** (väntar på Anton, Anton)
+**Backenden skickar prospektets lan till alla kunder** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Fältet lan (länfördelningen) når bara plattformsadmin, Umeå Webbdesign och Alunix i varje API-svar.
 - **Bevis för läget:** webbpool.py:97 DOLDA_FALT = ("webbrevision", "webbniva"); dolj på rad 119-120 tar bara bort de två. leads.py:2635 skriver {"lan": lan_for(bolag)} i profilen på VARJE prospekt som en körning skapar, hos alla kunder (_skapa_prospekt_ur_kandidat, rad 2581). postgres.py:72 visar att lan är en kolumn på prospects (migration 108). GET /api/leads/prospects/{id} (leads.py:751-753) och listan utan lista-läge (leads.py:672-673) svarar med raden efter dolj, alltså med lan. listvy.py:30-51 LISTKOLUMNER saknar lan, så bara listläget är rent. STATUS-MIGRERING.md:216 säger 'Rättas i backenden, Antons beslut'.
@@ -1915,7 +2060,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-03
 
-**Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen** (delvis, agent)
+**Webbpoolsradens signal_detalj och source_name skalas inte av för kunder som inte får se bedömningen** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En listrad ur webbpoolen bär aldrig sitt skäl ('Akut · modernitet 3/10 · …') eller source_name='webbpool' till en kund utanför synliga().
 - **Bevis för läget:** GET /api/leads/listor/{id} kör bara webbpool.dolj (leads.py:5073-5074), som lämnar signal_detalj och source_name. webbpool.py:362-367 skapar webbpoolsrader bara hos mottagarna, som ingår i synliga() (webbpool.py:101-105), så i dag uppstår läckan bara om WEBBBEDOMNING_SYNLIG ändras, en mottagare tas bort eller rader flyttas (admin_flytt.py:146-150 tar med signal_detalj, lan, webbniva, webbrevision inom samma kund). Kopiera till kund nollar redan skälet (admin_listor.py:108-110). Gränssnittet döljer det (listor.ts:322, 407, 461). STATUS-MIGRERING.md:216.
@@ -1925,7 +2070,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-04
 
-**Körningens webbpool_startad går ut till alla kunder** (saknas, agent)
+**Körningens webbpool_startad går ut till alla kunder** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Inget i körningens svar avslöjar att webbpoolen finns för en kund som inte får se bedömningen.
 - **Bevis för läget:** leads.py:1998 _ARBETSMINNE = {kandidater, webbpool, listspar, utslag, rapporterade} rensar webbpool men inte nyckeln webbpool_startad, som sätts på leads.py:3602-3605 och följer med i GET /api/leads/korningar och /korningar/{id}.
@@ -1934,7 +2079,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-05
 
-**Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1)** (väntar på Anton, Anton)
+**Vem som ser webbplatsbedömningen: per arbetsyta i koden, per roll i regeln (E1)** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ett beslutat och dokumenterat svar på om plattformsadmin ser bedömningen när den tittar på en vanlig kund, och koden följer det.
 - **Bevis för läget:** webbpool.py:108-116 far_se avgör på arbetsytans slug eller id, aldrig på användarens roll. CLAUDE.md säger plattformsadmin och de två webbyråerna. HANDOFF-2026-11-28.md §7 punkt 6 och STATUS-MIGRERING.md:10 (E1) står öppna. Det nya gränssnittet följer koden (webb.ts:4-10).
@@ -1943,7 +2088,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-06
 
-**Produktionens värden för webbgrinden är inte kontrollerade** (okänt, agent)
+**Produktionens värden för webbgrinden är inte kontrollerade** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** WEBBBEDOMNING_SYNLIG, WEBBPOOL_UTESLUT, WEBBPOOL_INSPIRATION och mottagarlistan på api i main ger exakt plattformsadmin, Alunix och Umeå Webbdesign.
 - **Bevis för läget:** webbpool.py:94-105: SYNLIGA = ("kund-ea08b974", "kund-362d9dc5") som standard, och WEBBBEDOMNING_SYNLIG ersätter listan helt om den är satt. Railway lästes inte (uppdraget förbjuder det).
@@ -1952,7 +2097,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-07
 
-**Bedömningen når inte prompten hos andra kunder** (klart, agent)
+**Bedömningen når inte prompten hos andra kunder** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Research, utkast och AI-hjälpen i redigeraren får aldrig webbrevision för en kund utanför synliga().
 - **Bevis för läget:** leads_research_v2.py:430-445: utan far_se blir webbrevision {} eller {saknas: True}. CRM:ets AI-hjälp skickar bara companyName, signal (lagesbeskrivning plus signaler), offer och contactName (lib/crm/iris/utkast.ts:166-171, 212-226; LeadUtkast.tsx:258, UtkastPanel.tsx:193). app/api/email-studio/route.ts är inte ändrad på grenen (git diff --stat tom).
@@ -1961,7 +2106,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-08
 
-**Demolänkens data går till alla roller i backenden** (saknas, agent)
+**Demolänkens data går till alla roller i backenden** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Klick och besök på demolänken (lista och per erbjudande) syns ENDAST i Admin-översikten, enligt Antons beslut 2026-11-29, och backenden lämnar dem bara till plattformsadmin.
 - **Bevis för läget:** GET /api/leads/demobesok (leads.py:1901-1930) och GET /api/leads/erbjudanden (leads.py:1864-1869, resultat ur erbjudanden.sammanstall med UTFALLSFALT klick och besok, erbjudanden.py:678 och 696) har bara Depends(require_tenant): varje kund, läsroll och kundbesök får datan. Beslutet står i docs/BESLUT.md:37-40. Det nya gränssnittet visar datan bara i components/crm/app/admin/Demolank.tsx, som ingen vy monterar än (steg 5.14), och Erbjudanden.tsx:86-87 och 744 visar den inte. Dagens app visar den för kunden: components/leads/IrisErbjudanden.tsx:726. STATUS-MIGRERING.md:262.
@@ -1971,7 +2116,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-09
 
-**Driftdatan i supportöversikten (E3) och saknad adminmarkering från proxyn** (väntar på Anton, Anton)
+**Driftdatan i supportöversikten (E3) och saknad adminmarkering från proxyn** (väntar på Anton, Anton, prioritet: Support i demo, sist)
 
 - **Vad som ska vara sant:** Tokens, cacheandel, modell och körningar i supportöversiktens svar når bara plattformsadmin, och backenden kan avgöra det även när kundens egen nyckel används.
 - **Bevis för läget:** snajp-support/app/support_oversikt.py:181 lägger "drift" i svaret till varje kund. Bara vyn grindar: SupportOversiktVy.tsx:230 (isPlatformAdmin). X-Snajp-Admin skickas bara med master-nyckeln (app/api/snajp-support/_lib.ts:218-226). HANDOFF-2026-11-28.md §7 punkt 5 och STATUS-MIGRERING.md:10-12 (E3, ska rättas före fas 5).
@@ -1980,7 +2125,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-10
 
-**Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte** (väntar på Anton, Anton)
+**Kundbesök kan skicka riktiga mejl: utskicken saknar testläge och proxyn stoppar dem inte** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** När plattformsadmin tittar som kund kan inget anrop skicka ett riktigt mejl, oavsett vilken yta som anropar.
 - **Bevis för läget:** Proxyn lägger bara till is_test (app/api/snajp-support/_auth.ts:69-84) och stoppar bara CRM-skrivningar (rad 56-67). POST /api/leads/queue/{id}/approve (leads.py:2339-2366) och /queue/{id}/skicka-nu (leads.py:2425-2443) läser inte is_test och anropar skicka_godkant direkt. Samma för schemalagg (2368), korningar/*/utkast/skicka och skicka-jobb (2152, 2170), konversationer/*/utkast/skicka (leads_konversationer.py:326), kampanjer/*/skicka och skicka-jobb (leads_kampanjer.py:247, 259) och listor/*/koa. STATUS-MIGRERING.md:215: 'Dagens app kan fortfarande skicka riktiga mejl under kundbesök. Antons beslut: spärr i proxyn?' Det nya gränssnittet stänger knapparna (useSkrivratt("skicka")), men det skyddar inte ett direkt anrop.
@@ -1989,7 +2134,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-11
 
-**Andra skrivningar under kundbesök saknar testläge i backenden** (delvis, Anton)
+**Andra skrivningar under kundbesök saknar testläge i backenden** (delvis, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Under kundbesök skriver ingen ändpunkt till kundens riktiga data utan att den hanterar is_test.
 - **Bevis för läget:** STATUS-MIGRERING.md:217: konversationerna, Iris inställningar (LeadsConfigRequest), önskemål, samtal, import, kombinera, kampanjer och erbjudanden saknar testläge. STATUS:214: POST /leads/notiser/last svarar 422 på is_test. Det nya gränssnittet stänger skrivandet (useSkrivratt, STATUS:113-118, 262), men proxyn släpper igenom anropen med is_test, som backenden ignorerar.
@@ -1999,7 +2144,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-12
 
-**Läsrollen i proxyn stoppar varje skrivning, också CRM:ets bilagor** (klart, agent)
+**Läsrollen i proxyn stoppar varje skrivning, också CRM:ets bilagor** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En användare med rollen viewer kan inte skriva något i backenden, varken via den allmänna proxyn eller via bilagornas binära väg.
 - **Bevis för läget:** app/api/snajp-support/_auth.ts:47-50 (403 lasroll för varje icke-GET). app/api/snajp-support/crm/_binar.ts:34 (samma för uppladdning) och 35-37 (kundbesök skriver inget i CRM:et). Bilagornas rutter anropar requireSnajpTenant själva (attachments/route.ts:21-26, [id]/content/route.ts:11-16) så att INV-SEC-010 ser grinden. Steg 5.19 stänger knapparna i de äldre CRM-vyerna (04ef9b3d, 179e8539; STATUS-MIGRERING.md:262).
@@ -2008,7 +2153,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-13
 
-**Inga automatiska tester för proxyns CRM-grenar** (saknas, agent)
+**Inga automatiska tester för proxyns CRM-grenar** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ett test fäller en ändring som tar bort kundbesökets CRM-spärr i _auth.ts eller läsrolls- och storleksspärren i _binar.ts.
 - **Bevis för läget:** grep -rn 'impersonation_read_only' i tests och *.test.ts ger inga träffar. Ingen test- eller invariantfil nämner lasroll för CRM-vägarna (grep -rln 'lasroll' tests/invariants gav 0).
@@ -2017,7 +2162,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-14
 
-**/crm släpper bara in plattformsadmin: grinden måste bytas vid växlingen** (väntar på Anton, Anton)
+**/crm släpper bara in plattformsadmin: grinden måste bytas vid växlingen** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** När CRM:et ersätter dagens app i main når kunderna /crm genom en grind som är beslutad, och inga andra grindar (onboarding, demo, läsroll) försvagas.
 - **Bevis för läget:** app/crm/layout.tsx:50-52 notFound() för alla som inte är plattformsadmin; kommentaren rad 41-49 säger att raden tas bort den dag kunderna släpps in och att tillägget då är den grind som återstår. HANDOFF §6 Fas 6 och §7 punkt 10: kräver Antons ord.
@@ -2026,7 +2171,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-15
 
-**CRM-backenden nås av varje kund i provperiod genom proxyn, fast ytan är stängd** (väntar på Anton, Anton)
+**CRM-backenden nås av varje kund i provperiod genom proxyn, fast ytan är stängd** (väntar på Anton, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är ett medvetet val vilka kunder som når CRM-API:t (nycklar, webhooks, bilagor) i main innan fas 6.
 - **Bevis för läget:** tillgang.py:46-54: en kund utan arbetsyta, med tillägget, eller inom provperioden får tillgång. crm.py:24-25 och crm_v1.py:79-80 grindar bara på det. Catch-all-proxyn vidarebefordrar varje sökväg till /api/<path> (app/api/snajp-support/[...path]/route.ts:16-18), så en inloggad kund kan anropa /api/snajp-support/crm/nycklar och skapa en nyckel med crm:admin eller registrera en webhook, trots att /crm ger 404.
@@ -2035,7 +2180,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-16
 
-**Radskydd (RLS) på varje CRM-tabell** (delvis, agent)
+**Radskydd (RLS) på varje CRM-tabell** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje crm_*-tabell har tenant_isolation med force row level security, och lagret frågar alltid genom en kundskopad anslutning.
 - **Bevis för läget:** Migration 160:242-253 (sex tabeller), 162:92-102 (tre), 164:211-222 (sex), 166:83-90 (crm_sparrar): enable och force RLS, policyn tenant_isolation, grant till snajp_app. Bara två oskopade läsningar, båda på workspaces och avsiktliga: tillgang.py:63 och supportrapport.py:222. RLS-testet test_crm_lagring.py:235-260 prövar bara crm_bolag, crm_anslutningar, crm_synkkorningar och crm_idempotens, inte personer, externa_id, handelser, webhooks, leveranser, affärssteg, affärer, uppgifter, anteckningar, aktiviteter, bilagor eller sparrar. Migrationerna är aldrig körda mot Railway (STATUS-MIGRERING.md:29-30).
@@ -2045,7 +2190,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-17
 
-**Kundisolering i API:t och lagret** (klart, agent)
+**Kundisolering i API:t och lagret** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje fråga bär tenant_id, och en koppling till en annan kunds post avvisas.
 - **Bevis för läget:** tests/crm/test_api.py:74 (annan kund kan inte dra in nyckeln), 98-101 (samma orgnr hos annan kund är egen post, person kan inte knytas till annan kunds bolag); tests/db/test_crm_lagring.py:189 och 501; tidslinje.py:117-120 och kundlista.py:43 har tenant_id = $1 i frågan och går genom storage._scoped. webhooks.py:226-245 och 343-357 läser kön per kund. HANDOFF §5: 359 gröna i minnet, inte kört mot Railway.
@@ -2054,7 +2199,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-18
 
-**API-nycklar med omfång: alla medlemmar kan skapa dem, och ingen logg säger vem** (väntar på Anton, Anton)
+**API-nycklar med omfång: alla medlemmar kan skapa dem, och ingen logg säger vem** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Bara den som får (beslutad roll) kan skapa och dra in CRM-nycklar och webhooks, och det syns i efterhand vem som gjorde det.
 - **Bevis för läget:** crm.py:40-56: POST och DELETE /api/crm/nycklar kräver bara require_tenant, så owner och member kan (viewer stoppas i proxyn). nycklar.py sparar bara sha256 (rad 19, 63) och skriver ingen skapare eller loggrad (grep logga|audit i nycklar.py och crm.py: 0). Rollerna är owner, member, viewer (lib/actions/team.ts:31). require_tenant avvisar nycklar utan '*' utanför CRM-API:t (deps.py:65-85).
@@ -2063,7 +2208,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-19
 
-**DeepSeek-spärren är orörd och CRM:et anropar ingen språkmodell** (klart, agent)
+**DeepSeek-spärren är orörd och CRM:et anropar ingen språkmodell** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Settings.llm_provider_fault fäller fortfarande uppstarten i main och development, och ingen ny CRM-väg skickar kunddata till en modell.
 - **Bevis för läget:** git diff origin/development...HEAD -- snajp-support/app/config.py ändrar bara tre nya inställningar (crm_stadjobb, crm_supportarenden, scb_api_nyckel); llm_provider_fault (config.py:823-) är oförändrad, liksom anropet i main.py:125-132. grep llm|anthropic|gemini|deepseek|vertex i snajp-support/app/crm och app/api/crm*.py ger bara falska träffar (re.fullmatch). lib/llm och app/api/email-studio är oförändrade på grenen.
@@ -2072,7 +2217,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-20
 
-**Bilagor: gränser, filtyper och nedladdning** (klart, agent)
+**Bilagor: gränser, filtyper och nedladdning** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Högst 10 MB per fil och 500 MB per kund, bara tillåtna filtyper där angiven typ passar ändelsen, alltid nedladdning med nosniff och utan cache.
 - **Bevis för läget:** objekt.py:67-68 (MAX_BILAGA 10 MB, MAX_BILAGOR_PER_KUND 500 MB), 75-88 (pdf, png, jpg, webp, gif, txt, csv, docx, xlsx, pptx), 568-576 (filtyp: html döpt till .pdf avvisas), 579-600 (kvot efter tömda papperskorgar). crm_v1_objekt.py:781-798 (Content-Disposition attachment, X-Content-Type-Options nosniff, Cache-Control private no-store). _binar.ts:20 och 38-41 (11 MB prövas före läsning), 67-73. Test: tests/crm/test_objekt_ovriga.py:187 och 218.
@@ -2081,7 +2226,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-21
 
-**Bilagor: ingen virusskanning, ingen innehållskontroll, och filerna saknar säkerhetskopia** (väntar på Anton, Anton)
+**Bilagor: ingen virusskanning, ingen innehållskontroll, och filerna saknar säkerhetskopia** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är beslutat om uppladdade filer ska skannas, och kundfilerna i databasen omfattas av en säkerhetskopia.
 - **Bevis för läget:** grep virus|clam|magic i snajp-support/app/crm och app/api/crm_v1*.py: 0 träffar. filtyp (objekt.py:568-576) litar på ändelse och angiven typ, inte på filens innehåll. Filerna ligger som bytea i crm_bilagor (objekt.py:596-598, migration 164:177-). JURIDIK_ATGARDER.md:47 (4b): produktionsdatabasen har ingen säkerhetskopia.
@@ -2090,7 +2235,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-22
 
-**Bilagornas binära väg är aldrig körd mot backenden** (okänt, agent)
+**Bilagornas binära väg är aldrig körd mot backenden** (okänt, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Uppladdning, nedladdning, 413, läsroll och kundbesök är prövade inloggat mot en riktig backend innan release.
 - **Bevis för läget:** STATUS-MIGRERING.md:43: 'Proxyvägen är typkontrollerad men inte körd mot backenden'. HANDOFF §5 punkt 1: ingenting kört inloggat.
@@ -2099,7 +2244,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-23
 
-**Händelseloggen bär bara fältnamn, och webhooks för personer är tunna** (klart, agent)
+**Händelseloggen bär bara fältnamn, och webhooks för personer är tunna** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** crm_handelser lagrar vilka fält som ändrades, aldrig värdena, och en webhook om en person eller enskild firma bär bara id, typ och fältnamn.
 - **Bevis för läget:** handelser.py:9-11 ('Loggen bär VILKA fält som ändrades, aldrig värdena'), 97-99 (insert med falt som sorterade namn), 51-61 (ar_tunn för person, enskild firma, privatperson), 122-128. Test: tests/crm/test_objekt_ovriga.py:390 (webhooken bär ingen fil).
@@ -2108,7 +2253,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-24
 
-**Webhooks: signering, hemlighet och nätvakt** (klart, agent)
+**Webhooks: signering, hemlighet och nätvakt** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Varje leverans är HMAC-SHA256-signerad med tid, hemligheten är krypterad i vila och visas en gång, och bara publika https-adresser nås.
 - **Bevis för läget:** webhooks.py:9-14 och 90-92 (signera: HMAC-SHA256 över 't.kropp'), 262-272 (X-Snajp-Signature t=…,v1=…, X-Snajp-Delivery), 121-131 (whsec_ + token_urlsafe(32), hemligheter.kryptera, Fernet), 18-22 (sju försök, avstängd efter 20 fel i rad). natvakt.py:64-86 (is_global, bara https), 18-25 (DNS-ombindning dokumenterad som kvarstående). Test: tests/crm/test_handelser_webhooks.py:194. Inte prövat mot riktig mottagare (HANDOFF §5 punkt 5).
@@ -2117,7 +2262,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-25
 
-**INTEGRATION_NYCKEL måste finnas på api i main för webhookhemligheterna** (okänt, agent)
+**INTEGRATION_NYCKEL måste finnas på api i main för webhookhemligheterna** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** api-tjänsten i main har en Fernet-nyckel i INTEGRATION_NYCKEL med säkerhetskopia, så att webhookhemligheter kan sparas och läsas.
 - **Bevis för läget:** hemligheter.py:65-75: utan nyckel i en miljö med riktig kunddata kastas IngenNyckelError, alltså faller POST /api/crm/v1/webhooks. scripts/integration_nyckel.py:2-39 är verktyget. DEPLOY.md nämner varken INTEGRATION_NYCKEL, CRM_STADJOBB, CRM_SUPPORTARENDEN eller SCB_API_NYCKEL (grep: 0 träffar). Railway lästes inte.
@@ -2126,7 +2271,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-26
 
-**Webhookjobbet körs i varje miljö: spegeln får inte börja bära CRM-tabellerna** (klart, agent)
+**Webhookjobbet körs i varje miljö: spegeln får inte börja bära CRM-tabellerna** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Development levererar aldrig webhooks som hör till produktionens kunder.
 - **Bevis för läget:** main.py (diff): run_webhookjobb startas alltid. scripts/railway_synk.py:118-149 (SYNK) saknar alla crm_*-tabeller, och migration 160:228-233 säger att tabellerna inte speglas. Development har därför inga av produktionens webhooks.
@@ -2135,7 +2280,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-27
 
-**Raderingsverktyget täcker CRM:et delvis** (delvis, agent)
+**Raderingsverktyget täcker CRM:et delvis** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** scripts/gdpr_radera.py hittar och raderar (eller tar medvetet beslut om) varje CRM-uppgift om en registrerad, och verktyget är provkört.
 - **Bevis för läget:** gdpr_radera.py:101-103 hittar en CRM-person bara på epost, inte på telefon, mobil eller namn. Täckt: crm_externa_id, crm_webhook_leveranser, crm_bilagor, crm_anteckningar, crm_aktiviteter, crm_personer (133-143), MANUELLT crm_bolag och crm_affarer (202-206), FRITEXT (237-245). Saknas helt i alla listor: crm_sparrar (värde är e-post eller nummer; bör stå i BEHALLS som suppressions), crm_idempotens (svar jsonb med hela svaret, rensas bara vid kundens nästa skrivning, lagring.py:1123 och 1148-1156), crm_handelser (aktor), crm_webhooks (url). tests/test_gdpr_radera.py:107-109 fångar bara kolumnnamn som email|namn|telefon|adress, så varde, svar och kropp passerar. snajp-support/tests/db/test_gdpr_radera_db.py nämner inget crm_ (grep 0). JURIDIK_ATGARDER.md:71 (18): aldrig provkört.
@@ -2144,7 +2289,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-28
 
-**Gallringen omfattar inte CRM:et** (saknas, Anton)
+**Gallringen omfattar inte CRM:et** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kundens beslutade lagringstid gäller också CRM-tabellerna, eller så är det uttryckligen beslutat att CRM:et är kundens register utan Snajps gallring.
 - **Bevis för läget:** grep crm i snajp-support/app/jobs/gallring.py och scripts/gallra.py: 0 träffar. PUB-avtalet Bilaga 1 punkt 5 (pub-avtal.md:525-530) lovar gallring enligt kundens policy. JURIDIK_ATGARDER.md:56 (8): gallringen täcker bara supportmejl.
@@ -2153,7 +2298,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-29
 
-**PUB-avtalet saknar CRM:et som ändamål och nya kategorier** (väntar på Anton, Anton)
+**PUB-avtalet saknar CRM:et som ändamål och nya kategorier** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** PUB-avtalets Bilaga 1 (ändamål, registrerade, kategorier) och Bilaga 2 täcker Snajp CRM innan en kund använder det i produktion.
 - **Bevis för läget:** pub-avtal.md:476-488 listar ändamålen support, leads och kvitton, inte CRM. Registrerade (490-498) saknar kontaktpersoner hos kundens kunder, leverantörer och partner som inte är prospekt, privatpersoner och enskilda firmor som poster. Kategorier (500-511) saknar fritext i anteckningar och aktiviteter, bilagor upp till 10 MB per fil, rättslig grund samt källa och insamlingsdag (migration 165), NIX-utfall och spärrade telefonnummer (migration 166), och överföring till kundens egna mottagare via webhooks och nycklar. JURIDIK_ATGARDER.md:80 (22): 'Kanaler och CRM … saknas i PUB-avtalet (blir B när en kund aktiverar en kanal)'. Grenen ändrar inga juridiska dokument (git diff --stat på app/cookies, app/integritetspolicy, docs/pub-avtal.md, docs/registerforteckning.md, lib/bolag.ts, docs/JURIDIK_ATGARDER.md: tomt).
@@ -2162,7 +2307,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-30
 
-**Registerförteckningen saknar CRM:et** (saknas, agent)
+**Registerförteckningen saknar CRM:et** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** docs/registerforteckning.md har en B-post för Snajp CRM (biträde), med SCB som källa för bolagsnivå.
 - **Bevis för läget:** docs/registerforteckning.md:86-123 har B1 Supportagenten, B2 Leadsagenten och B3 Bokföringsagenten; grep -i crm ger 0 träffar. SCB nämns inte någonstans i lib/bolag.ts, docs/pub-avtal.md, docs/pilotavtal.md eller docs/registerforteckning.md (grep -i scb: 0).
@@ -2171,7 +2316,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-31
 
-**Inga nya underbiträden, men SCB-nyckelns villkor är öppna** (väntar på Anton, Anton)
+**Inga nya underbiträden, men SCB-nyckelns villkor är öppna** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är belagt att CRM:et inte för in något nytt underbiträde, och att SCB-nyckeln får användas i en tjänst åt flera kunder.
 - **Bevis för läget:** CRM:et lagrar i Railways Postgres, anropar ingen modell (SEC-19), och adaptrarna tar emot data som kunden skickar (crm_anslutningar har ingen kolumn för kundens inloggningsuppgifter, migration 160:43-56). Astryx är ett npm-paket utan anrop ut (grep efter adresser i node_modules/@astryxdesign/core/dist: bara dokumentationslänkar). SCB får organisationsnumret för aktiebolag (scb.py:237-239, X-API-Key), aldrig för enskild firma (227-231). Nyckeln är personlig enligt SCB (scb.py:17-18; HANDOFF §7 punkt 1), och SCB_API_NYCKEL finns inte (STATUS:48).
@@ -2180,7 +2325,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-32
 
-**Avtalsgrinden täcker inte alla CRM-skrivningar** (delvis, agent)
+**Avtalsgrinden täcker inte alla CRM-skrivningar** (delvis, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Varje CRM-väg som tar in eller ändrar personuppgifter står bakom avtalsgrinden, som crm_v1.py:24-26 utlovar.
 - **Bevis för läget:** _avtal (crm_v1.py:110-114) anropas av hjälparna för bolag och personer (crm_v1.py:497, 544, 562, 578), webhooks (818, 840), synk (1059, 1090, 1125, 1138) och objekten (crm_v1_objekt.py:319-354, 380-429, 498, 744). Inga anrop i crm_v1_sparr.py (4 skrivvägar), crm_v1_berikning.py (POST /companies/{id}/enrich, rad 161) och crm_v1_tidslinje.py (POST /companies/{id}/outcome, rad 149). Grinden är av som standard (JURIDIK_ATGARDER.md:57, punkt 9).
@@ -2189,7 +2334,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-33
 
-**Säkerhetshuvuden: ingen CSP och inget skydd mot inramning för /crm** (saknas, agent)
+**Säkerhetshuvuden: ingen CSP och inget skydd mot inramning för /crm** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** /crm och resten av den inloggade ytan svarar med Content-Security-Policy (minst frame-ancestors 'none'), Referrer-Policy och X-Content-Type-Options.
 - **Bevis för läget:** next.config.ts:47-50 sätter bara Strict-Transport-Security. proxy.ts:30-39 sätter CSP frame-ancestors bara för widgetens inbäddningssida. grep efter X-Frame-Options, Referrer-Policy och Permissions-Policy i next.config.ts, proxy.ts och lib: 0 träffar. Bilagornas svar har nosniff (_binar.ts:70-72) men sidorna har det inte.
@@ -2198,7 +2343,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-34
 
-**robots.txt stänger inte /crm och /forhandsvisning i produktion** (saknas, agent)
+**robots.txt stänger inte /crm och /forhandsvisning i produktion** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Den inloggade CRM-ytan och förhandsvisningen står i disallow i produktion.
 - **Bevis för läget:** app/robots.ts:39 disallow: /dashboard, /settings, /admin, /onboarding, /avregistrera, /api. /crm och /forhandsvisning saknas. Förhandsvisningen är öppen utan inloggning i varje miljö (app/forhandsvisning/crm/[[...vy]]/page.tsx saknar grind).
@@ -2207,7 +2352,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-35
 
-**Hemlighetsskanningen och CI har aldrig körts på grenens 107 commits** (saknas, agent)
+**Hemlighetsskanningen och CI har aldrig körts på grenens 107 commits** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** gitleaks-jobbet och databastesterna i verify.yml har körts grönt på allt grenen bär innan något når development.
 - **Bevis för läget:** verify.yml:18-23: on: pull_request och push till development och main. gh run list --branch crm gav inga körningar; gh pr list --head crm gav ingen PR. git rev-list --left-right --count origin/development...HEAD = 0 107. Förhandsvisningen bär en påhittad hemlighet 'whsec_exempel4f2a9c0e1d7b3a5c8e6f0a2b4c6d8e0f' (app/forhandsvisning/crm/Forhandsvisning.tsx:1372), och .gitleaks.toml undantar bara tests/.
@@ -2216,7 +2361,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-36
 
-**Cookiesidan saknar CRM:ets lagringsnycklar** (saknas, agent)
+**Cookiesidan saknar CRM:ets lagringsnycklar** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** app/cookies/CookiesSida.tsx listar varje post CRM:et sparar i webbläsaren, enligt sidans egen regel.
 - **Bevis för läget:** CookiesSida.tsx:9-25 kräver att varje ny lagringsnyckel läggs in i samma ändring. CRM:et sparar snajp.crm.nav-hopfalld (CrmRam.tsx:265), snajp.crm.sparrimport:<arbetsyta> (SparrarVy.tsx:100, 592), snajp.crm.kb.uppladdning:<arbetsyta> (KunskapsbasSektion.tsx:53, 98), snajp:crm:kampanjutskick:<id> (KampanjerVy.tsx:90), crm-iris-uppfoljningar (UtkastVy.tsx:81), crm-iris-start:<identitet> (KorningarVy.tsx:46), crm-iris-skriver:<id> (KorningVy.tsx:75), snajp.crm.saljlista.bestallning-stangd (Saljlista.tsx:346). Ingen av dem står på sidan. Värdena är rensade från personuppgifter (SparrarVy.tsx:607-608).
@@ -2225,7 +2370,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-37
 
-**Synkens felrapport och ärende bär inga personuppgifter** (klart, agent)
+**Synkens felrapport och ärende bär inga personuppgifter** (klart, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Supportens rapport visar ett otolkbart värde bara som form, och ärendet och loggarna bär räknare och koder, aldrig värden.
 - **Bevis för läget:** supportrapport.py:18-22 (070-123 45 blir 999-999 99), 34-38 (ärendet bär räknare och felkodernas namn). Loggraderna i app/crm (grep logger.*): bara tenant- och körnings-id, statuskoder och feltyper. admin_crm.py:27 router med require_master_key (fångas av INV-SEC-013).
@@ -2234,7 +2379,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### SEC-38
 
-**Nya vyer i fas 5 måste ärva läsroll, kundbesök och webbgrind** (delvis, agent)
+**Nya vyer i fas 5 måste ärva läsroll, kundbesök och webbgrind** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Varje vy som byggs i 5.2 till 5.18 stänger skrivande och skickande knappar med useSkrivratt och läser webbfält bara via webb.ts/listor.ts.
 - **Bevis för läget:** useSkrivratt finns i components/crm/app/kit.tsx och används i Iris-vyerna och de äldre vyerna (5.19). STATUS-MIGRERING.md:230-247: 5.2 till 5.18 är inte påbörjade, utom delar av 5.1 och 5.7. 5.14 ska bära Demolank.tsx (SEC-08) och 5.18 driftkortet (SEC-09).
@@ -2255,35 +2400,35 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ## fullständighet
 
-| Id | Punkt | Läge | Vem | Beror på |
-|---|---|---|---|---|
-| [X-01](#x-01) | Bakgrundsjobbens fel hamnar bara i stdout | saknas | agent | - |
-| [X-02](#x-02) | Den externa övervakningen ser inte CRM:et | saknas | agent | X-01 |
-| [X-03](#x-03) | Supportens rutin för CRM-fel och incidenter saknas | saknas | agent | - |
-| [X-04](#x-04) | Webhookleveransens kapacitet och kö mellan kunder | okänt | agent | VER-02 |
-| [X-05](#x-05) | Spärrlistan bakom tillägget efter provperioden | saknas | Anton | - |
-| [X-06](#x-06) | Fritextsökningen saknar index | okänt | agent | VER-02 |
-| [X-07](#x-07) | En stabil API-domän för kundernas integrationer | saknas | Anton | - |
-| [X-08](#x-08) | Ingen ändringspolicy för det publika API:t | saknas | agent | - |
-| [X-09](#x-09) | Pris, fakturering och kostnad för tillägget | väntar på Anton | Anton | - |
-| [X-10](#x-10) | Kundens data när tillgången upphör | saknas | Anton | X-09 |
-| [X-11](#x-11) | Ingen plan för en pilot med en eller två kunder | saknas | Anton | X-12, X-13 |
-| [X-12](#x-12) | Inga mätpunkter för att växlingen lyckats | saknas | agent | - |
-| [X-13](#x-13) | Ingen väg tillbaka till dagens app per kund | saknas | agent | UI-20 |
-| [X-14](#x-14) | Utbildning för supporten och en guide för kunderna | saknas | Sebbe eller agent | UI-37 |
-| [X-15](#x-15) | Tillgänglighet prövas inte maskinellt | saknas | agent | VER-06 |
-| [X-16](#x-16) | Webbläsarstöd: light-dark() kräver webbläsare från 2024 | okänt | agent | - |
-| [X-17](#x-17) | Astryx globala CSS kan följa med till dagens app | okänt | agent | - |
-| [X-18](#x-18) | Beroendet Astryx är förhandsversion och mycket nytt | delvis | agent | - |
-| [X-19](#x-19) | Referensbilder och underlag om Twenty följer med till main | delvis | Anton | REL-28 |
-| [X-20](#x-20) | Kapacitet i Railway: minne och repliker för web och api | okänt | agent | - |
-| [X-21](#x-21) | Sidvikt och laddtid för /crm är inte mätt | okänt | agent | - |
-| [X-22](#x-22) | Återställning av en enskild kunds CRM-data | saknas | Anton | REL-22 |
-| [X-23](#x-23) | Ingen kanal för driftbesked till kunder med integrationer | saknas | Anton | - |
+| Id | Punkt | Prioritet | Läge | Vem | Beror på |
+|---|---|---|---|---|---|
+| [X-01](#x-01) | Bakgrundsjobbens fel hamnar bara i stdout | Leads skarpt | saknas | agent | - |
+| [X-02](#x-02) | Den externa övervakningen ser inte CRM:et | Leads skarpt | saknas | agent | X-01 |
+| [X-03](#x-03) | Supportens rutin för CRM-fel och incidenter saknas | Leads skarpt | saknas | agent | - |
+| [X-04](#x-04) | Webhookleveransens kapacitet och kö mellan kunder | senare | okänt | agent | VER-02 |
+| [X-05](#x-05) | Spärrlistan bakom tillägget efter provperioden | senare | saknas | Anton | - |
+| [X-06](#x-06) | Fritextsökningen saknar index | senare | okänt | agent | VER-02 |
+| [X-07](#x-07) | En stabil API-domän för kundernas integrationer | senare | saknas | Anton | - |
+| [X-08](#x-08) | Ingen ändringspolicy för det publika API:t | senare | saknas | agent | - |
+| [X-09](#x-09) | Pris, fakturering och kostnad för tillägget | senare | väntar på Anton | Anton | - |
+| [X-10](#x-10) | Kundens data när tillgången upphör | senare | saknas | Anton | X-09 |
+| [X-11](#x-11) | Ingen plan för en pilot med en eller två kunder | Leads skarpt | saknas | Anton | X-12, X-13 |
+| [X-12](#x-12) | Inga mätpunkter för att växlingen lyckats | Leads skarpt | saknas | agent | - |
+| [X-13](#x-13) | Ingen väg tillbaka till dagens app per kund | Leads skarpt | saknas | agent | UI-20 |
+| [X-14](#x-14) | Utbildning för supporten och en guide för kunderna | Leads skarpt | saknas | Sebbe eller agent | UI-37 |
+| [X-15](#x-15) | Tillgänglighet prövas inte maskinellt | senare | saknas | agent | VER-06 |
+| [X-16](#x-16) | Webbläsarstöd: light-dark() kräver webbläsare från 2024 | Leads skarpt | okänt | agent | - |
+| [X-17](#x-17) | Astryx globala CSS kan följa med till dagens app | Leads skarpt | okänt | agent | - |
+| [X-18](#x-18) | Beroendet Astryx är förhandsversion och mycket nytt | Leads skarpt | delvis | agent | - |
+| [X-19](#x-19) | Referensbilder och underlag om Twenty följer med till main | senare | delvis | Anton | REL-28 |
+| [X-20](#x-20) | Kapacitet i Railway: minne och repliker för web och api | Leads skarpt | okänt | agent | - |
+| [X-21](#x-21) | Sidvikt och laddtid för /crm är inte mätt | Leads skarpt | okänt | agent | - |
+| [X-22](#x-22) | Återställning av en enskild kunds CRM-data | senare | saknas | Anton | REL-22 |
+| [X-23](#x-23) | Ingen kanal för driftbesked till kunder med integrationer | senare | saknas | Anton | - |
 
 ### X-01
 
-**Bakgrundsjobbens fel hamnar bara i stdout** (saknas, agent)
+**Bakgrundsjobbens fel hamnar bara i stdout** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Ett fel i CRM:ets webhookjobb eller städjobb, eller i sändspärrens CRM-läsning, når en människa inom en timme utan att någon behöver läsa Railways logg.
 - **Bevis för läget:** snajp-support/app/crm/webhooks.py:351-372 och stadning.py:75-79 fångar varje fel med logger.exception och fortsätter. install_exception_handler (main.py:530-532) skriver bara ohanterade fel i förfrågningar till platform_events. Ingen logging.Handler i snajp-support/app (grep 'logging.Handler|def emit' ger 0). Sentry valdes bort med flit: docs/BESLUT.md:3323 ('Sentry (kräver ett konto)'). Ett jobb som faller på varje varv ser alltså friskt ut utifrån.
@@ -2292,7 +2437,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-02
 
-**Den externa övervakningen ser inte CRM:et** (saknas, agent)
+**Den externa övervakningen ser inte CRM:et** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** overvakning.yml larmar när CRM-jobben står still eller /crm inte svarar i main.
 - **Bevis för läget:** .github/workflows/overvakning.yml:1-11 och scripts/overvakning.py:21-22, 54-55 kontrollerar bara webbens startsida, /health och /health/ready. health() (main.py:560-571) säger inget om webhook- eller städjobbet. overvakning.yml:38-39 säger själv att fel bakom inloggning inte syns.
@@ -2302,7 +2447,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-03
 
-**Supportens rutin för CRM-fel och incidenter saknas** (saknas, agent)
+**Supportens rutin för CRM-fel och incidenter saknas** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Den som har jouren vet vad som ska göras när en kund rapporterar fel i synk, webhooks, bilagor eller spärrlistan: var man läser, vad som stängs av och vad kunden får höra.
 - **Bevis för läget:** INCIDENT_RESPONSE.md nämner inte CRM (grep 'crm' ger 0 träffar). docs/compliance/driftplan.md nämner inte CRM. Avstängningarna CRM_STADJOBB och CRM_SUPPORTARENDEN står bara i config.py (ENV-02). admin_crm.py (supportens vy av synkrapporterna) har ingen beskrivning för support.
@@ -2311,7 +2456,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-04
 
-**Webhookleveransens kapacitet och kö mellan kunder** (okänt, agent)
+**Webhookleveransens kapacitet och kö mellan kunder** (okänt, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** En stor synk hos en kund ger inte timmars fördröjning i webhooks, och en långsam mottagare hos en kund fördröjer inte de andra kundernas leveranser.
 - **Bevis för läget:** webhooks.py:59 MAX_PER_KUND = 10 och :63 TIDSGRANS = 10.0; run_webhookjobb (rad 360-372) tar ett varv var tionde sekund, och kor_varv (rad 337-357) går igenom kunderna en i taget och levererar sekventiellt (natvakt.anropa, rad 269). Det ger högst cirka en leverans per sekund och kund och process. En mottagare som svarar efter 10 sekunder gör att ett varv för den kunden tar upp till 100 sekunder, och alla andra kunder väntar under tiden. Om en synk av 500 bolag (MAX_SATS, crm_v1.py:51) ger en händelse per bolag är det inte prövat.
@@ -2321,7 +2466,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-05
 
-**Spärrlistan bakom tillägget efter provperioden** (saknas, Anton)
+**Spärrlistan bakom tillägget efter provperioden** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** En kund vars provperiod gått ut, eller som saknar tillägget, kan fortfarande se, lägga till och ta bort spärrar (kontakta inte, NIX, reklamspärr), eftersom spärrarna fortsätter att gälla i utskicken.
 - **Bevis för läget:** crm_v1_sparr.py:101-113 bygger spärrlistans rutter med crm_v1:s kraev, som går genom tilläggsgrinden (crm_v1.py:75-80, tillgang.py:45-54). Sändspärren läser spärrarna utan tilläggskontroll (scheduler.py diff, JOB-05). Efter provperioden gäller alltså spärrarna fortfarande, men kunden kan inte se eller ändra dem i CRM:et. Det nya gränssnittets Data-kategori ska enligt UI-16 grindas på tillägget.
@@ -2330,7 +2475,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-06
 
-**Fritextsökningen saknar index** (okänt, agent)
+**Fritextsökningen saknar index** (okänt, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Sökning i bolag och personer svarar snabbt också för en kund med tiotusentals poster.
 - **Bevis för läget:** snajp-support/app/crm/lagring.py:629 bygger 'kolumn ilike $n' över flera kolumner. Ingen migration 160-168 skapar ett gin- eller trigramindex (grep 'trgm|gin' i db/migrations/*16[0-8]_crm*.sql ger 0). Varje sökning blir därför en sekventiell genomläsning av kundens rader (radskyddet filtrerar på tenant_id). Om pg_trgm finns i main är inte kontrollerat.
@@ -2340,7 +2485,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-07
 
-**En stabil API-domän för kundernas integrationer** (saknas, Anton)
+**En stabil API-domän för kundernas integrationer** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunderna bygger sina integrationer mot en adress som Snajp äger (till exempel api.snajp.se), inte mot Railways genererade värdnamn.
 - **Bevis för läget:** docs/crm/API.md:7: 'Bas-URL: https://<api-värden>/api/crm/v1', alltså ingen adress. Produktionens api nås i dag som api-production-d7695.up.railway.app (scripts/overvakning.py:54). Byts tjänsten eller projektet i Railway ändras adressen.
@@ -2349,7 +2494,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-08
 
-**Ingen ändringspolicy för det publika API:t** (saknas, agent)
+**Ingen ändringspolicy för det publika API:t** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunderna vet hur länge v1 gäller, hur brytande ändringar meddelas och hur lång varseltiden är.
 - **Bevis för läget:** grep 'deprecat|bakåtkompat|versioner|breaking|sunset' i docs/crm/API.md ger 0 träffar. BES-11 föreslår redan en ändring av en kod i API:t (mote mot meeting_booked) som integrationer läser.
@@ -2358,7 +2503,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-09
 
-**Pris, fakturering och kostnad för tillägget** (väntar på Anton, Anton)
+**Pris, fakturering och kostnad för tillägget** (väntar på Anton, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Tillägget Snajp CRM har ett pris, en faktureringsväg och en kalkyl för lagringskostnaden innan provperioderna går ut.
 - **Bevis för läget:** lib/addons.ts:95-102: tillägget saknar pris och säger 'Det ingår fritt under provperioden'. lib/crm/installningar.ts:150: sektionen Plan och fakturering är byggd: false. Ingen kod om fakturering i app/crm eller lib/crm. Bilagorna tillåter 500 MB per kund i main-Postgres (objekt.py:68), och kostnaden per GB i Railway är inte räknad.
@@ -2367,7 +2512,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-10
 
-**Kundens data när tillgången upphör** (saknas, Anton)
+**Kundens data när tillgången upphör** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** En kund som förlorar tillägget eller säger upp avtalet kan få ut sitt register (bolag, personer, affärer, filer), och det är bestämt hur länge datan ligger kvar.
 - **Bevis för läget:** tillgang.py:45-54: utan tillägget och efter provperioden svarar hela CRM-API:t 403 addon_missing, och datan ligger kvar i tabellerna utan tidsgräns (DB-12, BES-21). Ingen exportfunktion i gränssnittet (docs/crm/PARITET.md:79-100 listar export som lucka). Bilagorna går bara att hämta en och en.
@@ -2377,7 +2522,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-11
 
-**Ingen plan för en pilot med en eller två kunder** (saknas, Anton)
+**Ingen plan för en pilot med en eller två kunder** (saknas, Anton, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** CRM:et och sedan det nya gränssnittet släpps först till en eller två namngivna kunder, under en bestämd tid, med uppföljning, innan alla får det.
 - **Bevis för läget:** PLAN-MIGRERING.md:138-142 säger att båda apparna körs sida vid sida och att Anton avgör, men inte för vilka kunder. Grinden är i dag antingen plattformsadmin (app/crm/layout.tsx:50-52) eller alla (UI-14). Tillägget kan slås på per kund (GRIND-02), men det gäller bara API:t, inte skalet.
@@ -2387,7 +2532,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-12
 
-**Inga mätpunkter för att växlingen lyckats** (saknas, agent)
+**Inga mätpunkter för att växlingen lyckats** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns några uppmätta tal före och efter växlingen, och en gräns för när den backas.
 - **Bevis för läget:** Ingen träff på mätpunkter, nyckeltal eller avbrottskriterier för växlingen i docs/crm/*.md (PLAN-MIGRERING, STATUS-MIGRERING, HANDOFF). Övervakningen mäter bara hälsa (X-02).
@@ -2396,7 +2541,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-13
 
-**Ingen väg tillbaka till dagens app per kund** (saknas, agent)
+**Ingen väg tillbaka till dagens app per kund** (saknas, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** En enskild kund kan flyttas tillbaka till dagens app under övergången, utan deploy och utan att andra påverkas.
 - **Bevis för läget:** app/crm/layout.tsx:50-52 och lib/routes.ts:149-153 grindar för alla på en gång. UI-14 föreslår en global miljövariabel (CRM_FOR_KUNDER). Inga omdirigeringar finns än (UI-20). Ingen flagga per arbetsyta (grep 'ny_yta|crm_for_kunder' ger 0).
@@ -2406,7 +2551,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-14
 
-**Utbildning för supporten och en guide för kunderna** (saknas, Sebbe eller agent)
+**Utbildning för supporten och en guide för kunderna** (saknas, Sebbe eller agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Sebbe och supporten har gått igenom det nya gränssnittet, och kunderna har en kort guide (sv och en) till var funktionerna finns.
 - **Bevis för läget:** Ingen användarguide för CRM-gränssnittet i repot. docs/crm/API.md riktar sig till utvecklare. Hjälpagentens kunskap beskriver den gamla menyn (UI-37). KUND-06 täcker utskicket, inte guiden eller utbildningen.
@@ -2416,7 +2561,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-15
 
-**Tillgänglighet prövas inte maskinellt** (saknas, agent)
+**Tillgänglighet prövas inte maskinellt** (saknas, agent, prioritet: senare)
 
 - **Vad som ska vara sant:** Varje CRM-vy klarar en automatisk tillgänglighetskontroll (WCAG 2.1 AA) och tangentbordsflödet är prövat.
 - **Bevis för läget:** Varken axe, pa11y eller lighthouse finns i package.json eller under tests och scripts (grep ger 0). VER-16 nämner bara manuell prövning. Ingen tillgänglighetsredogörelse finns under app/.
@@ -2426,7 +2571,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-16
 
-**Webbläsarstöd: light-dark() kräver webbläsare från 2024** (okänt, agent)
+**Webbläsarstöd: light-dark() kräver webbläsare från 2024** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är bestämt vilka webbläsare CRM:et stöder, och färgerna faller inte bort i äldre Safari på iPad.
 - **Bevis för läget:** lib/crm/astryx/snajp.css har 62 och components/crm/app/crm.css 9 anrop av CSS-funktionen light-dark(), som kräver ungefär Chrome 123, Firefox 120 och Safari 17.5. Utan stöd blir hela deklarationen ogiltig, och variabeln saknar värde. package.json saknar browserslist.
@@ -2435,7 +2580,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-17
 
-**Astryx globala CSS kan följa med till dagens app** (okänt, agent)
+**Astryx globala CSS kan följa med till dagens app** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Astryx reset.css och astryx.css påverkar bara /crm, också efter en mjuk navigering till /dashboard.
 - **Bevis för läget:** components/crm/app/CrmRam.tsx:5-6 importerar '@astryxdesign/core/reset.css' och 'astryx.css'. CrmRam.tsx:473 länkar 'Till arbetsytan' till /dashboard i samma app. Next App Router behåller laddad CSS vid navigering på klientsidan, så en återställning av grundstilar kan ligga kvar på dagens sidor tills omladdning. Inte prövat (VER-13 gäller globals.css, inte detta).
@@ -2444,7 +2589,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-18
 
-**Beroendet Astryx är förhandsversion och mycket nytt** (delvis, agent)
+**Beroendet Astryx är förhandsversion och mycket nytt** (delvis, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det finns en bedömning av Astryx som långsiktigt beroende, en uppgraderingsrutin och en reserv om paketet överges.
 - **Bevis för läget:** package.json (diff): @astryxdesign/core, theme-neutral och cli låsta exakt på 0.7.17, @stylexjs/stylex 0.19.2 (peer till Astryx). npm: 0.7.17 publicerad 2026-11-20, alltså nio dagar gammal, med canary-versioner flera gånger om dagen (0.7.18-canary 2026-11-22). Licens MIT, källa github.com/meta/astryx. @stylexjs/stylex används inte direkt i appens kod (grep ger 0), bara som peer. recharts fanns redan på development.
@@ -2453,7 +2598,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-19
 
-**Referensbilder och underlag om Twenty följer med till main** (delvis, Anton)
+**Referensbilder och underlag om Twenty följer med till main** (delvis, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Det är bestämt om skärmbilder av Twenty och inventeringen av Twentys funktioner ska ligga i main, och att ingen AGPL-kod finns i grenen.
 - **Bevis för läget:** docs/BESLUT.md:749-781 (2026-11-25): Twenty är förlaga, ingen källkod ur AGPL-paketen kopieras. grep 'twenty|agpl|copyright' i components/crm, app/crm, lib/crm och snajp-support/app/crm ger bara kommentarer om mönster ('som Twentys'), ingen kod eller licenstext. docs/crm/bilder/twenty har 17 bilder (412 kB) av Twentys gränssnitt, och docs/crm/underlag har 44 inventeringsfiler. Ingen maskinell kontroll mot kopiering.
@@ -2463,7 +2608,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-20
 
-**Kapacitet i Railway: minne och repliker för web och api** (okänt, agent)
+**Kapacitet i Railway: minne och repliker för web och api** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Det är känt hur mycket minne web och api har i main och hur många repliker som körs, och det räcker för bilagor genom proxyn och de två nya jobben.
 - **Bevis för läget:** DEPLOY.md nämner varken minne eller repliker (grep 'replicas|minne|RAM' ger 0). _binar.ts läser upp till 11 MB i minnet per uppladdning i web, och api läser filen och sparar den som bytea. Anropstaket (600 per minut) och webhookjobbets kö ligger i minnet per process (GRIND-05, osäkerheterna).
@@ -2472,7 +2617,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-21
 
-**Sidvikt och laddtid för /crm är inte mätt** (okänt, agent)
+**Sidvikt och laddtid för /crm är inte mätt** (okänt, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** /crm laddar inom en budget på mobil (JS, CSS och typsnitt), mätt i ett produktionsbygge.
 - **Bevis för läget:** CrmRam.tsx laddar Astryx hela astryx.css och reset.css, app/crm/layout.tsx laddar extra rubriktypsnitt (lib/fonts-rubrik). Förhandsvisningens påhittade svar (cirka 4 200 rader i app/forhandsvisning/crm/svar) och Forhandsvisning.tsx (1 623 rader) byggs in i produktionen. Inget bygge eller mätning finns i dokumenten.
@@ -2481,7 +2626,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-22
 
-**Återställning av en enskild kunds CRM-data** (saknas, Anton)
+**Återställning av en enskild kunds CRM-data** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Om en kunds register skrivs över (en synk med fel data, en massradering) kan just den kundens data återställas utan att hela databasen läses tillbaka.
 - **Bevis för läget:** Papperskorgen räcker 30 dagar och bara för raderade poster (stadning.py). Händelseloggen bär fältnamn men aldrig värden (handelser.py:9-11), så en överskriven uppgift går inte att återskapa ur den. Säkerhetskopian av main-volymen är inte bekräftad (REL-22) och skulle i så fall vara hela databasen.
@@ -2491,7 +2636,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 
 ### X-23
 
-**Ingen kanal för driftbesked till kunder med integrationer** (saknas, Anton)
+**Ingen kanal för driftbesked till kunder med integrationer** (saknas, Anton, prioritet: senare)
 
 - **Vad som ska vara sant:** Kunder som bygger mot API:t och webhooks får veta om störningar och planerade ändringar.
 - **Bevis för läget:** Ingen statussida eller driftkanal finns (grep 'statussida|driftstatus|status page' i app, lib och BESLUT.md ger 0). Larmet går bara till repots ägare (overvakning.yml:36-37).
