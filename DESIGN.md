@@ -216,6 +216,52 @@ spacing, italic display headings and em-dashes anywhere in the app-surface sourc
 
 **Inputs never below 16px.** iOS Safari force-zooms a focused field under 16px and breaks the layout.
 
+**Snajp CRM is built with Astryx, in these tokens (2026-11-25).** The CRM (`app/crm`,
+`components/crm/app`) is the one app surface that does not use the primitives in
+`components/ui.tsx`: every component is Astryx (`@astryxdesign/core`), and the look comes from
+one theme, `lib/crm/astryx/snajpTema.ts`. The theme sets no colours of its own. Each Astryx role
+points at a token in this file (`oklch(var(--ink))`, `oklch(var(--paper2))`, and so on), so dark
+mode and a tenant palette reach the CRM through the same variables as the rest of the app.
+
+**The CRM has its own form (Anton 2026-11-26).** The first version carried the dashboard's dark
+rail and a bare table, and Anton rejected it as generic. The CRM now takes structure and finish
+from Twenty, form from Astryx and only palette, Fraunces headings and these rules from Snajp.
+The contract is `docs/crm/DESIGN-CRM.md`. What that means against the rest of this section:
+the sidebar and the wash behind the sheet are Snajp's navy in BOTH modes (Anton 2026-11-26: it
+must not turn light in dark mode, as the rail did in version 1), drawn from the fixed tokens
+`--rail`, `--rail-2`, `--rail-text`, `--rail-muted`, `--rail-subtle` and `--rail-ochre` in
+`app/globals.css`, because `--ink` changes value in dark mode and cannot carry a fixed colour;
+the Snajp logo stands at the top of the sidebar and the selected item carries an ochre marker;
+the content is a raised sheet in `--paper` with a 24 px corner, lying on the navy; radii are 6/10/16/24, controls 32/36/44 px and
+body text 14 px on desktop; a record is a chip with an avatar, a link is a pill, a relation is
+a label with a status dot; Fraunces carries the page title, the record name in its panel and
+the numerals in the key-figure cards; cards and floating surfaces have a hairline plus a soft
+`--seal` shadow. Unchanged: colour only from tokens, ochre for focus, progress and one
+highlighted card per page, the primary button in ink, no kickers, no uppercase labels, no
+em-dashes, two languages, 4.5:1.
+
+Three things a change here has to respect:
+
+1. **The cascade.** Astryx styles live in cascade layers, and unlayered CSS beats layered CSS
+   whatever the specificity. Tailwind's preflight and the element rules in `app/globals.css`
+   therefore sit in `@layer tw-base`, declared below the Astryx layers on the first line of that
+   file. Tailwind's utilities stay unlayered and still win. Measured on nine existing pages in
+   both modes: every element's computed style is the same before and after.
+2. **The built theme.** `snajp.css` and `snajp.js` beside the source are generated
+   (`astryx theme build lib/crm/astryx/snajpTema.ts`) and must be rebuilt after every edit and
+   every Astryx upgrade. The build warns that Snajp's variables are unknown to it; that is the
+   point of the mapping.
+3. **`<html data-theme>`.** Astryx's root theme removes the attribute when it unmounts. The
+   guard `TemaVakt` in `components/crm/app/CrmRam.tsx` puts the server's value back.
+
+Measured 2026-11-26 on Översikt, Bolag, the open company panel, Personer, Synk and Utvecklare,
+in both modes: the lowest text contrast is 4.69:1 in light mode and 4.90:1 in dark. Field and
+checkbox borders are `--ink` at 52 % (3.58:1 light, 4.68:1 dark), and the focus ring is
+`--warning` in light mode (5.62:1) and `--focus` in dark (8.40:1): ochre itself is 2.16:1 on
+paper and cannot carry a ring there. The red badge plate is `--danger` at 7 %, not 12 %: at
+12 % `--danger` text on it measured 4.36:1. On touch, controls are 44 px and body text 16 px
+(the theme's `pointer: coarse` rule).
+
 ## Imagery
 
 Two sanctioned methods, both proven in the anti-slop-design demos:

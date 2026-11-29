@@ -26,7 +26,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from . import automation
+from . import automation, dagstak
 from .timing_gate import STOCKHOLM, is_blocked_day
 
 logger = logging.getLogger("snajp-support.leads.autopilot")
@@ -58,6 +58,11 @@ def ska_kora(regler: dict[str, Any], korningar: list[dict[str, Any]], nu: dateti
                 continue
         if k.get("autopilot") and isinstance(skapad, datetime) and skapad.astimezone(STOCKHOLM).date() == idag:
             return False
+        # En vilande körning (korning.vila) står kvar i processing tills den
+        # når målet, och väcks en gång per dygn: den ÄR kundens dagliga försök.
+        # Autopiloten startar därför ingen ny bredvid den. Annars samlas en
+        # vilande körning per dag på hög i en målgrupp som inte räcker, och var
+        # och en kostar en väckning om dygnet (beslut 2026-11-25, BESLUT.md).
         if rad.get("status") in ("queued", "processing") and k.get("autopilot"):
             return False
     return True
@@ -82,15 +87,42 @@ async def svep(app_state: Any, *, nu: datetime | None = None) -> list[str]:
             )
             if not ska_kora(regler, await storage.list_leads_korningar(tid, limit=20), nu):
                 continue
-            startade.append(
-                await _starta(app_state, tenant, regler["autopilot"]["leads_per_dag"], struktur=regler["struktur"])
-            )
+            antal = regler["autopilot"]["leads_per_dag"]
+            # Dagstaket (leads/dagstak.py, Anton 2026-11-29) räknar kundens egna
+            # körningar och autopilotens tillsammans. Ryms inte dagens körning
+            # startas den inte, och sänks aldrig (regel 23): ett nytt försök
+            # varje minut, till midnatt eller tills en körning fallit.
+            kvar = await dagstak.kvar_idag(storage, tid, nu=nu)
+            if kvar is not None and antal > kvar:
+                _logga_dagstak_en_gang(tid, nu, antal, kvar)
+                continue
+            startade.append(await _starta(app_state, tenant, antal, struktur=regler["struktur"], nu=nu))
         except Exception:  # noqa: BLE001 — en kund stoppar inte de andra
             logger.exception("Autopiloten kunde inte starta en körning för %s.", tid)
     return startade
 
 
-async def _starta(app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str = "a") -> str:
+#: (kund, svensk dag) som redan loggat att dagstaket stoppade autopiloten, så
+#: att minutsvepet inte skriver samma rad hela dagen.
+_DAGSTAK_LOGGAT: set[tuple[str, str]] = set()
+
+
+def _logga_dagstak_en_gang(tid: str, nu: datetime, antal: int, kvar: int) -> None:
+    dag = nu.astimezone(STOCKHOLM).date().isoformat()
+    if (tid, dag) in _DAGSTAK_LOGGAT:
+        return
+    if len(_DAGSTAK_LOGGAT) > 10_000:
+        _DAGSTAK_LOGGAT.clear()
+    _DAGSTAK_LOGGAT.add((tid, dag))
+    logger.info(
+        "Dagstaket: autopilotens körning för %s (%s leads) startas inte i dag, %s kvar under taket.",
+        tid, antal, kvar,
+    )
+
+
+async def _starta(
+    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str = "a", nu: datetime | None = None
+) -> str:
     """Samma väg som POST /api/leads/runs/batch, märkt `autopilot`."""
     from ..api.leads import _run_batch
     from .budget import kontrollera_leads_budget
@@ -98,7 +130,9 @@ async def _starta(app_state: Any, tenant: dict[str, Any], antal: int, *, struktu
     tid = tenant["id"]
     await kontrollera_leads_budget(app_state.storage, tid)
     job_id = await app_state.jobs.create(tenant_id=tid, status="queued")
-    await app_state.storage.set_leads_job_status(tid, job_id=job_id, status="queued", scope="batch")
+    # Köad liggarrad med det beställda antalet, under dagstaket (samma som
+    # kundens start). Avvisas den (422) fångar svep() felet.
+    await dagstak.boka(app_state, tid, job_id=job_id, scope="research_and_draft", limit=antal, is_test=False, nu=nu)
     post = {
         "kind": "batch", "job_id": job_id, "tenant_id": tid, "tenant_name": tenant.get("name") or "",
         "scope": "research_and_draft", "overrides": None, "is_test": False, "limit": antal,

@@ -95,7 +95,9 @@ def utesluten_kalla(tenant: dict[str, Any] | None) -> bool:
 #: och main för Alunix). WEBBBEDOMNING_SYNLIG ersätter listan; mottagarna och
 #: inspirationskunden räknas alltid in.
 SYNLIGA = ("kund-ea08b974", "kund-362d9dc5")
-DOLDA_FALT = ("webbrevision", "webbniva")
+#: `lan` är webbpoolens länfördelning, som regeln räknar till bedömningen
+#: (CLAUDE.md, SEC-02 2026-11-29).
+DOLDA_FALT = ("webbrevision", "webbniva", "lan")
 
 
 def synliga() -> set[str]:
@@ -118,6 +120,16 @@ async def far_se(storage: Any, tenant_id: str | None) -> bool:
 
 def dolj(rad: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in rad.items() if k not in DOLDA_FALT}
+
+
+def dolj_listrad(rad: dict[str, Any], lista: dict[str, Any] | None = None) -> dict[str, Any]:
+    """En listrad för en kund som inte får se bedömningen. En webbpoolsrads
+    skäl ("Akut · modernitet 3/10 · …") ÄR bedömningen, och källan avslöjar
+    poolen (SEC-03; samma test som admin_listor.lista_till_kund)."""
+    rad = dolj(rad)
+    if rad.get("source_name") == "webbpool" or (lista or {}).get("kalla") == "webbpool":
+        rad = {**rad, "signal_detalj": None, "source_name": None}
+    return rad
 
 
 # -- Län ---------------------------------------------------------------------
