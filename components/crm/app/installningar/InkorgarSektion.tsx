@@ -61,6 +61,9 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const [laddar, setLaddar] = useState(false);
   const [hamtar, setHamtar] = useState(false);
   const [guide, setGuide] = useState(false);
+  // Guidens rubrik räknas när den öppnas och står still: listan hämtas om direkt
+  // efter kopplingen, och rubriken ska inte byta medan utfallet står i dialogen.
+  const [guideForsta, setGuideForsta] = useState(false);
   const [urkoppling, setUrkoppling] = useState<Inkorg | null>(null);
   const [kopplarUr, setKopplarUr] = useState(false);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
@@ -220,7 +223,10 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={Plus} size="sm" />}
       isDisabled={!skriv.far}
       tooltip={skriv.skal ?? undefined}
-      onClick={() => setGuide(true)}
+      onClick={() => {
+        setGuideForsta((lista?.length ?? 0) === 0);
+        setGuide(true);
+      }}
     />
   );
 
@@ -314,7 +320,7 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       <KopplaInkorg
         oppen={guide}
         stang={() => setGuide(false)}
-        forsta={(lista?.length ?? 0) === 0}
+        forsta={guideForsta}
         forifyll={userEmail}
         redanKopplade={(lista ?? []).map((m) => (m.address ?? "").toLowerCase())}
         skriv={skriv}

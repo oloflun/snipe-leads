@@ -217,8 +217,41 @@ export const LOSENORDSGUIDE: Record<Guide, { lank?: { href: string; text: Locali
   }
 };
 
-/** Utfallet av den första hämtningen efter en koppling (IN-075), eller av Hämta nu. */
+/**
+ * Utfallet av den första hämtningen efter en koppling (IN-075), eller av Hämta nu.
+ *
+ * Backenden hämtar ur alla kundens kopplade inkorgar och sätter `error` om bara
+ * en av dem felar, medan `fetched` räknar mejlen ur de andra. Hämtades något
+ * sägs därför antalet först och felet sedan: att säga att inget hämtades vore fel.
+ */
 export function hamtningsutfall(svar: Synksvar | null, efterKoppling: boolean): { text: Localized; fel: boolean } {
+  const hamtade = svar?.fetched ?? 0;
+  if (svar?.error && hamtade > 0) {
+    const fel = svar.error;
+    if (efterKoppling) {
+      return hamtade === 1
+        ? {
+            text: {
+              sv: `Inkorgen är kopplad och 1 oläst mail är hämtat. En inkorg gick inte att läsa: ${fel}`,
+              en: `The mailbox is connected and 1 unread email is fetched. One mailbox could not be read: ${fel}`
+            },
+            fel: true
+          }
+        : {
+            text: {
+              sv: `Inkorgen är kopplad och ${hamtade} olästa mail är hämtade. En inkorg gick inte att läsa: ${fel}`,
+              en: `The mailbox is connected and ${hamtade} unread emails are fetched. One mailbox could not be read: ${fel}`
+            },
+            fel: true
+          };
+    }
+    return hamtade === 1
+      ? { text: { sv: `1 nytt mail är hämtat. En inkorg gick inte att läsa: ${fel}`, en: `1 new email is fetched. One mailbox could not be read: ${fel}` }, fel: true }
+      : {
+          text: { sv: `${hamtade} nya mail är hämtade. En inkorg gick inte att läsa: ${fel}`, en: `${hamtade} new emails are fetched. One mailbox could not be read: ${fel}` },
+          fel: true
+        };
+  }
   if (!svar || svar.error) {
     return efterKoppling
       ? {
@@ -233,7 +266,7 @@ export function hamtningsutfall(svar: Synksvar | null, efterKoppling: boolean): 
           fel: true
         };
   }
-  const n = svar.fetched ?? 0;
+  const n = hamtade;
   if (efterKoppling) {
     if (n === 0) return { text: { sv: "Inkorgen är kopplad. Inga olästa mail just nu. Nya mail hämtas automatiskt.", en: "The mailbox is connected. No unread email right now. New email is fetched automatically." }, fel: false };
     if (n === 1)

@@ -38,10 +38,15 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * - App-lösenordet visar var det skapas för den leverantör som hittades.
  * - Koppla provar inloggningen innan något sparas. Lösenordsfältet fylls aldrig i
  *   från ett svar, töms när kopplingen lyckats och när guiden stängs, och står
- *   aldrig i adressen eller i lagringen. Serverns fel står vid fältet.
+ *   aldrig i adressen eller i lagringen. Serverns fel står vid fältet (422) eller
+ *   i en felruta (400, 503), sägs upp i en statusregion som finns hela tiden, och
+ *   fokus flyttas dit.
  * - Klart: den första hämtningen körs direkt (`/inbox/sync`), och utfallet står i
- *   steget och i sektionens statusrad. Inkorgens rad i listan bär sedan senaste
- *   hämtningen och ett eventuellt fel, också efter en omladdning.
+ *   steget och i sektionens statusrad. Guiden går att stänga medan hämtningen
+ *   pågår. Inkorgens rad i listan bär sedan senaste hämtningen och ett eventuellt
+ *   fel, också efter en omladdning.
+ * - Öppnas guiden igen efter en lyckad koppling börjar den om helt (adress,
+ *   syfte, server); efter Avbryt står det man skrivit kvar.
  */
 
 const STEG_ADRESS = 0;
@@ -86,6 +91,9 @@ export function KopplaInkorg({
   const [utfall, setUtfall] = useState<{ text: Localized; fel: boolean } | null>(null);
   const [hamtar, setHamtar] = useState(false);
   const egenInmatning = useRef(false);
+  /** Stegets yta: fokus går hit tillbaka efter ett fel (lösenordsfältet eller felrutan). */
+  const stegYta = useRef<HTMLDivElement>(null);
+  const [fokusMal, setFokusMal] = useState<"losenord" | "fel" | null>(null);
 
   // Ny guide varje gång den öppnas; lösenordet lämnar minnet när den stängs.
   useEffect(() => {
@@ -95,15 +103,36 @@ export function KopplaInkorg({
       setAllmantFel(null);
       setUtfall(null);
       setLosenord("");
+      setFokusMal(null);
       if (!egenInmatning.current) {
+        // Efter en lyckad koppling (eller första gången) börjar guiden om helt:
+        // förra inkorgens syfte och server ska inte följa med till nästa.
         const konto = forifyll?.toLowerCase() ?? "";
         setAdress(konto && !redanKopplade.includes(konto) ? konto : "");
+        setSyfte("support");
+        setImapVard("");
+        setUpptackt(null);
       }
     } else {
       setLosenord("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [oppen]);
+
+  // Fältet är avstängt medan kopplingen pågår, så fokus faller bort ur det. När
+  // svaret kommit och fältet går att nå igen flyttas fokus till felets plats.
+  useEffect(() => {
+    if (!fokusMal || kopplar) return;
+    const id = window.setTimeout(() => {
+      const mal =
+        fokusMal === "losenord"
+          ? stegYta.current?.querySelector<HTMLElement>('input[type="password"]')
+          : stegYta.current?.querySelector<HTMLElement>("[data-kopplingsfel]");
+      mal?.focus();
+      setFokusMal(null);
+    }, 40);
+    return () => window.clearTimeout(id);
+  }, [fokusMal, kopplar]);
 
   // Vem driver adressens mejl? Frågas efter en kort paus i skrivandet (IN-072).
   useEffect(() => {
@@ -151,6 +180,7 @@ export function KopplaInkorg({
     if (!skriv.far) return;
     if (losenord.length < LOSENORD_MIN) {
       setFaltfel({ losenord: { sv: `Lösenordet är minst ${LOSENORD_MIN} tecken.`, en: `The password is at least ${LOSENORD_MIN} characters.` } });
+      setFokusMal("losenord");
       return;
     }
     setKopplar(true);
@@ -164,31 +194,48 @@ export function KopplaInkorg({
         ...(behoverVard && imapVard.trim() ? { imap_host: imapVard.trim() } : {})
       });
       if (!svar?.connected) throw new CrmFel({ sv: "Kopplingen misslyckades. Försök igen.", en: "Connecting failed. Try again." }, 500, null);
-      // Lösenordet har gjort sitt och ska inte ligga kvar i minnet.
-      setLosenord("");
-      egenInmatning.current = false;
-      setAktivt(STEG_KLART);
-      kopplad(null);
-      // Första hämtningen direkt; sedan hämtar backenden nya mail själv (IN-075).
-      setHamtar(true);
-      setUtfall({ text: { sv: "Inkorgen är kopplad. Hämtar era olästa mail …", en: "The mailbox is connected. Fetching your unread email …" }, fel: false });
-      let ut: { text: Localized; fel: boolean };
-      try {
-        ut = hamtningsutfall(await inkorgar.hamtaNu(), true);
-      } catch {
-        ut = { text: { sv: "Inkorgen är kopplad. Nya mail hämtas automatiskt.", en: "The mailbox is connected. New email is fetched automatically." }, fel: false };
-      }
-      setUtfall(ut);
-      setHamtar(false);
-      kopplad(ut);
     } catch (orsak) {
       const f: Localized = orsak instanceof CrmFel ? orsak.text : { sv: "Kopplingen misslyckades.", en: "Connecting failed." };
       // 422: inloggningen nekades eller lösenordet har fel längd. Det hör till lösenordsfältet.
-      if (orsak instanceof CrmFel && orsak.status === 422) setFaltfel({ losenord: f });
-      else setAllmantFel(f);
-    } finally {
+      if (orsak instanceof CrmFel && orsak.status === 422) {
+        setFaltfel({ losenord: f });
+        setFokusMal("losenord");
+      } else {
+        setAllmantFel(f);
+        setFokusMal("fel");
+      }
       setKopplar(false);
+      return;
     }
+    // Lösenordet har gjort sitt och ska inte ligga kvar i minnet.
+    setLosenord("");
+    egenInmatning.current = false;
+    setKopplar(false);
+    setAktivt(STEG_KLART);
+    // Första hämtningen direkt; sedan hämtar backenden nya mail själv (IN-075).
+    // Guiden går att stänga medan den pågår: utfallet hamnar då ändå i sektionens
+    // statusrad genom `kopplad`.
+    const hamtarNu: { text: Localized; fel: boolean } = {
+      text: { sv: "Inkorgen är kopplad. Hämtar era olästa mail …", en: "The mailbox is connected. Fetching your unread email …" },
+      fel: false
+    };
+    setHamtar(true);
+    setUtfall(hamtarNu);
+    kopplad(hamtarNu);
+    let ut: { text: Localized; fel: boolean };
+    try {
+      ut = hamtningsutfall(await inkorgar.hamtaNu(), true);
+    } catch (orsak) {
+      // Svaret kom men var inte ok: hämtningen föll. Nådde anropet inte fram alls
+      // (nätfel) vet vi inget om den, bara att backenden hämtar själv sedan.
+      ut =
+        orsak instanceof CrmFel
+          ? hamtningsutfall(null, true)
+          : { text: { sv: "Inkorgen är kopplad. Nya mail hämtas automatiskt.", en: "The mailbox is connected. New email is fetched automatically." }, fel: false };
+    }
+    setUtfall(ut);
+    setHamtar(false);
+    kopplad(ut);
   }
 
   const titel = forsta ? text({ sv: "Koppla er inkorg i tre steg", en: "Connect your mailbox in three steps" }) : text({ sv: "Koppla en inkorg till", en: "Connect another mailbox" });
@@ -206,7 +253,7 @@ export function KopplaInkorg({
       }}
       validera={validera}
       sista={aktivt === STEG_KLART}
-      upptagen={kopplar || hamtar}
+      upptagen={kopplar}
       stang={() => {
         setLosenord("");
         stang();
@@ -332,7 +379,7 @@ export function KopplaInkorg({
       ) : null}
 
       {aktivt === STEG_KOPPLA ? (
-        <div className="flex flex-col gap-4">
+        <div ref={stegYta} className="flex flex-col gap-4">
           <Stegrubrik rubrik={text({ sv: "Klistra in och koppla", en: "Paste and connect" })} rad={adress.trim()} />
           <TextInput
             type="password"
@@ -346,7 +393,6 @@ export function KopplaInkorg({
               setLosenord(v);
               if (faltfel.losenord) setFaltfel((x) => ({ ...x, losenord: undefined }));
             }}
-            onEnter={() => void koppla()}
             isRequired
             autoComplete="new-password"
             hasSpellCheck={false}
@@ -363,7 +409,20 @@ export function KopplaInkorg({
               en: "Unread email is fetched right away and then automatically, and marked as read in your mailbox once Snajp has received it."
             })}
           </Text>
-          {allmantFel ? <Banner status="error" container="card" title={text({ sv: "Inkorgen kopplades inte", en: "The mailbox was not connected" })} description={text(allmantFel)} /> : null}
+          {allmantFel ? (
+            // Fokus flyttas hit vid 400 och 503 (Banner har ingen egen live-roll).
+            <div data-kopplingsfel tabIndex={-1} className="rounded-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ink/20">
+              <Banner status="error" container="card" title={text({ sv: "Inkorgen kopplades inte", en: "The mailbox was not connected" })} description={text(allmantFel)} />
+            </div>
+          ) : null}
+          {/* Kopplingens fel sägs upp i en region som finns hela tiden och bara byter text. */}
+          <p role="status" className="sr-only">
+            {faltfel.losenord
+              ? text({ sv: `Inkorgen kopplades inte. ${faltfel.losenord.sv}`, en: `The mailbox was not connected. ${faltfel.losenord.en}` })
+              : allmantFel
+                ? text({ sv: `Inkorgen kopplades inte. ${allmantFel.sv}`, en: `The mailbox was not connected. ${allmantFel.en}` })
+                : ""}
+          </p>
         </div>
       ) : null}
 

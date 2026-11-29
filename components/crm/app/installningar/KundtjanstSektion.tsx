@@ -50,8 +50,9 @@ import "@/components/crm/app/crm-vyer.css";
  * - Regler: korten två i bredd. Svar per fack (`/rules`, ett val per fack som
  *   sparas direkt) och Vad agenten ska hjälpa till med till vänster; Ton, språk
  *   och faktakontroll och När en människa tar över till höger (`/support/config`,
- *   fältvis). Varje kort sparar för sig och säger utfallet i sin statusrad; ett
- *   val visas direkt och tas tillbaka om sparningen faller.
+ *   fältvis). Varje kort säger utfallet i sin statusrad; ett val visas direkt och
+ *   tas tillbaka om sparningen faller. Korten mot `/support/config` står still
+ *   medan något av dem sparar, så att två sparningar aldrig skriver över varandra.
  * - Önskemål: `Forhandsgranskning` mot `/agent/onskemal/support`.
  *
  * Läsrollen och kundbesöket stänger av valen med skälet; i demon ändras ingenting.
@@ -155,6 +156,8 @@ type Konfiglage = {
   konfig: Supportkonfig;
   spara: (andring: Supportandring, optimistiskt: Partial<Supportkonfig>) => Promise<void>;
   skriv: Skrivratt;
+  /** Något av de tre korten sparar till `/support/config`: alla tre står still tills det är klart. */
+  upptagen: boolean;
 };
 
 function Regler({ skriv }: Readonly<{ skriv: Skrivratt }>) {
@@ -177,27 +180,43 @@ function Regler({ skriv }: Readonly<{ skriv: Skrivratt }>) {
     void hamta();
   }, [hamta]);
 
+  // De tre korten skriver till samma `/support/config`, och backenden läser hela
+  // inställningen, slår ihop och skriver tillbaka allt utan lås. Två PUT samtidigt
+  // skulle därför skriva över varandra. Som i dagens SupportEskalering spärras alla
+  // tre korten medan något sparas (`upptagen`), och sparningarna köas ändå, så
+  // att bara en PUT går åt gången.
+  const [pagar, setPagar] = useState(0);
+  const ko = useRef<Promise<unknown>>(Promise.resolve());
+
   // Optimistiskt: valet visas direkt och tas tillbaka om sparningen faller (IN-052), bara de nycklar ändringen rör.
-  const spara = useCallback(async (andring: Supportandring, optimistiskt: Partial<Supportkonfig>) => {
+  const spara = useCallback((andring: Supportandring, optimistiskt: Partial<Supportkonfig>) => {
     const fore = konfigRef.current;
     setKonfig((k) => (k ? { ...k, ...optimistiskt } : k));
-    try {
-      const svar = await supportkonfig.spara(andring);
-      if (svar) setKonfig(svar);
-    } catch (orsak) {
-      if (fore) {
-        setKonfig((k) => {
-          if (!k) return k;
-          const tillbaka: Partial<Supportkonfig> = {};
-          for (const n of Object.keys(optimistiskt) as (keyof Supportkonfig)[]) if (k[n] === optimistiskt[n]) Object.assign(tillbaka, { [n]: fore[n] });
-          return { ...k, ...tillbaka };
-        });
+    setPagar((n) => n + 1);
+    const kor = async () => {
+      try {
+        const svar = await supportkonfig.spara(andring);
+        if (svar) setKonfig(svar);
+      } catch (orsak) {
+        if (fore) {
+          setKonfig((k) => {
+            if (!k) return k;
+            const tillbaka: Partial<Supportkonfig> = {};
+            for (const n of Object.keys(optimistiskt) as (keyof Supportkonfig)[]) if (k[n] === optimistiskt[n]) Object.assign(tillbaka, { [n]: fore[n] });
+            return { ...k, ...tillbaka };
+          });
+        }
+        throw orsak;
+      } finally {
+        setPagar((n) => n - 1);
       }
-      throw orsak;
-    }
+    };
+    const nasta = ko.current.then(kor, kor);
+    ko.current = nasta.catch(() => undefined);
+    return nasta;
   }, []);
 
-  const lage = konfig ? { konfig, spara, skriv } : null;
+  const lage = konfig ? { konfig, spara, skriv, upptagen: pagar > 0 } : null;
   const konfigfel = fel && !konfig ? (
     // IN-060: utan hämtade inställningar visas inga val, så att standardvärden aldrig skriver över kundens.
     <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
@@ -356,11 +375,11 @@ function FackKort({ skriv }: Readonly<{ skriv: Skrivratt }>) {
 // Ton, språk och faktakontroll (IN-052 till IN-054, SU-142 till SU-144)
 // ---------------------------------------------------------------------------
 
-function TonKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
+function TonKort({ konfig, spara, skriv, upptagen }: Readonly<Konfiglage>) {
   const { text } = useLocale();
   const { sparar, utfall, kor } = useKortsparning();
   const andra = (andring: Partial<Pick<Supportkonfig, "tonlage" | "sprak" | "faktakontroll">>) => void kor(() => spara(andring, andring));
-  const av = !skriv.far || sparar;
+  const av = !skriv.far || sparar || upptagen;
   const forklaring = <T extends string>(lista: { varde: T; forklaring: Localized }[], v: T) => {
     const f = lista.find((x) => x.varde === v)?.forklaring;
     return f ? text(f) : undefined;
@@ -416,12 +435,12 @@ function TonKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
 // När en människa tar över (IN-055 till IN-058, SU-145 till SU-148)
 // ---------------------------------------------------------------------------
 
-function OverlamningKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
+function OverlamningKort({ konfig, spara, skriv, upptagen }: Readonly<Konfiglage>) {
   const { text, locale } = useLocale();
   const { sparar, utfall, kor } = useKortsparning();
   const esk = konfig.eskalering;
   const andra = (andring: Partial<Eskalering>) => void kor(() => spara({ eskalering: andring }, { eskalering: { ...esk, ...andring } }));
-  const av = !skriv.far || sparar;
+  const av = !skriv.far || sparar || upptagen;
   const tak = konfig.options?.max_misslyckade_tak ?? MAX_MISSLYCKADE;
   // Ett sparat värde utanför stegen visas ändå (IN-056).
   const granser = Array.from(new Set([...SENTIMENTGRANSER, esk.sentimentgrans])).sort((a, b) => a - b);
@@ -478,7 +497,7 @@ function OverlamningKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
           beskrivning={text({ sv: "Till exempel när kunden skriver fattar du inte.", en: "For example when the customer writes don't you get it." })}
           varde={esk.frustration_raknas}
           onByt={(frustration_raknas) => andra({ frustration_raknas })}
-          upptagen={sparar}
+          upptagen={sparar || upptagen}
           skriv={skriv}
         />
         <Utfallsrad utfall={utfall} />
@@ -491,7 +510,7 @@ function OverlamningKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
 // Vad agenten ska hjälpa till med (IN-059, SU-149)
 // ---------------------------------------------------------------------------
 
-function AmneKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
+function AmneKort({ konfig, spara, skriv, upptagen }: Readonly<Konfiglage>) {
   const { text } = useLocale();
   const { sparar, utfall, setUtfall, kor } = useKortsparning();
   const sparat = konfig.amnesomrade ?? "";
@@ -520,17 +539,17 @@ function AmneKort({ konfig, spara, skriv }: Readonly<Konfiglage>) {
           rows={3}
           maxLength={tak}
           width="100%"
-          isDisabled={!skriv.far || sparar}
+          isDisabled={!skriv.far || sparar || upptagen}
           disabledMessage={skriv.skal ?? undefined}
         />
         <Utfallsrad utfall={utfall}>
-          {andrat ? <Button variant="ghost" label={text({ sv: "Ångra", en: "Undo" })} onClick={() => setAmne(sparat)} isDisabled={sparar} /> : null}
+          {andrat ? <Button variant="ghost" label={text({ sv: "Ångra", en: "Undo" })} onClick={() => setAmne(sparat)} isDisabled={sparar || upptagen} /> : null}
           <Button
             variant="primary"
             label={text({ sv: "Spara", en: "Save" })}
             onClick={() => void sparaAmne()}
             isLoading={sparar}
-            isDisabled={!skriv.far || !andrat}
+            isDisabled={!skriv.far || !andrat || upptagen}
             tooltip={skriv.skal ?? undefined}
           />
         </Utfallsrad>

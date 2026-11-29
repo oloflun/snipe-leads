@@ -16,7 +16,9 @@
  *   `POST /inbox/sync` → `{ fetched, processed, connected, processing, error }` (api/inbox.py).
  *
  * Lägen i adressen, för bilderna: `?inkorgar=tom` (ingen inkorg), `?inkorgar=fel` (listan går
- * inte att läsa), `?regler=fel` (inställningarna går inte att nå).
+ * inte att läsa), `?regler=fel` (inställningarna går inte att nå), `?hamtning=delvis` (en inkorg
+ * går inte att läsa men de andra hämtas, som backenden svarar då: `fetched` från de andra och
+ * `error` satt) och `?hamtning=fel` (`/inbox/sync` svarar 502).
  *
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och bara här.
  * Inget lösenord sparas: kopplingen minns bara adressen. Skrivningar ändrar datan tills sidan
@@ -236,16 +238,25 @@ function synka(): Response {
   if (!aktiva.length) {
     return json({ fetched: 0, processed: 0, connected: false, processing: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Inkorgar." });
   }
+  if (lage("hamtning") === "fel") return json({ detail: "Hämtningen gick inte att starta just nu." }, 502);
   const tidpunkt = new Date().toISOString();
+  // Backenden synkar varje inkorg för sig och samlar felen; de som går att läsa hämtas ändå.
+  const delvis = lage("hamtning") === "delvis";
+  const fel: string[] = [];
   for (const m of aktiva) {
+    if (delvis && m.address === "order@exempelbolaget.test") {
+      m.last_error = "Inloggningen nekades av mejlservern. Skapa ett nytt app-lösenord och koppla inkorgen igen.";
+      fel.push(m.last_error);
+      continue;
+    }
     m.last_sync_at = tidpunkt;
     m.last_error = null;
     m.status = "active";
   }
-  // Exempel: den första hämtningen hittar tre olästa mejl, sedan inga nya.
-  const hamtade = forstaHamtningen ? 3 : 0;
+  // Exempel: den första hämtningen hittar tre olästa mejl (fyra i läget delvis), sedan inga nya.
+  const hamtade = forstaHamtningen ? (delvis ? 4 : 3) : 0;
   forstaHamtningen = false;
-  return json({ fetched: hamtade, processed: 0, connected: true, processing: hamtade > 0, error: null });
+  return json({ fetched: hamtade, processed: 0, connected: true, processing: hamtade > 0, error: fel.join(" ") || null });
 }
 
 function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string, unknown>): Promise<Response> | null {

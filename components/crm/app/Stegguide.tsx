@@ -32,7 +32,11 @@ import { useLocale } from "@/lib/i18n";
  *   steg själv när handlingen lyckats.
  * - `sista`: guiden är klar (utfallet står i steget). Foten har bara Klar, och
  *   ingen väg tillbaka.
- * - `upptagen`: något pågår. Dialogen går inte att stänga och knapparna står still.
+ * - `upptagen`: något pågår. Dialogen går inte att stänga och knapparna står still
+ *   (också Klar). Låt det som får pågå medan man stänger (en hämtning efter
+ *   kopplingen) ligga utanför `upptagen`.
+ * - Enter i ett fält gör samma sak som stegets primärknapp (Fortsätt eller
+ *   `handling`), som i ett vanligt formulär. Ge därför inte fälten egen `onEnter`.
  *
  * Ett nytt steg flyttar fokus till stegets rubrik (`Stegrubrik` ur Importguide.tsx),
  * så att en skärmläsare inte står kvar på en knapp som är borta. `som="dialog"`
@@ -92,6 +96,24 @@ export function Stegguide({
   const tillbaka = () => {
     if (!upptagen && aktivt > 0) onSteg(aktivt - 1);
   };
+  // Enter i ett fält gör det stegets primärknapp gör: Fortsätt, eller stegets
+  // handling (Koppla inkorgen). Bara fält i guidens egen yta (inte en popover som
+  // ritas i en portal), inte textrutor, kryssrutor eller knappar, och inte mitt i
+  // en teckensammansättning.
+  const enter = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const mal = e.target;
+    if (!(mal instanceof HTMLInputElement) || !e.currentTarget.contains(mal)) return;
+    if (["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(mal.type)) return;
+    if (mal.getAttribute("role") === "combobox" || mal.getAttribute("aria-expanded") === "true") return;
+    e.preventDefault();
+    if (sista || upptagen) return;
+    if (handling) {
+      if (!handling.isDisabled && !handling.isLoading) handling.onClick();
+      return;
+    }
+    fortsatt();
+  };
 
   const nummer = aktivt + 1;
   const antal = steg.length;
@@ -120,7 +142,7 @@ export function Stegguide({
         </Text>
       </span>
       {sista ? (
-        <Button variant="primary" label={text({ sv: "Klar", en: "Done" })} onClick={stangOmFri} />
+        <Button variant="primary" label={text({ sv: "Klar", en: "Done" })} onClick={stangOmFri} isDisabled={upptagen} />
       ) : (
         <>
           {aktivt > 0 ? (
@@ -147,7 +169,8 @@ export function Stegguide({
   );
 
   const innehall = (
-    <div ref={yta} className="flex flex-col gap-5">
+    // Tangentbordets Enter, inte en egen handling: knapparna i foten gör samma sak.
+    <div ref={yta} className="flex flex-col gap-5" onKeyDown={enter}>
       {framsteg}
       {children}
     </div>
