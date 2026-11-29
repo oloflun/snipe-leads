@@ -161,10 +161,11 @@ function bestalltTal(rader: KorningsRad[]) {
  * och mötena till leadens panel. Beteendet följer dagens Leads › Översikt
  * (components/leads/LeadsOversikt.tsx), formen DESIGN-CRM.md § Översikterna.
  *
- * Steg 4.10 lade till fyra kort under de godkända: beställt och levererat per
+ * Steg 4.10 lade till kort under de godkända: beställt och levererat per
  * vecka med leveransgraden och två tal till i foten (OV-033), hur körningarna
  * slutade och vilken typ de var (OV-034, OV-035, de senaste 28 dygnen),
- * demolänken (LU-174) och listorna (LR-026). Kontaktvägen (OV-036) står som en
+ * och listorna (LR-026). Demolänkens kort (LU-174) står bara i Admin-översikten
+ * (admin/Demolank.tsx, Antons beslut 2026-11-29). Kontaktvägen (OV-036) står som en
  * andra ring i det befintliga kortet med leadsens status, som i dagens
  * LeadsDiagram, utan ett andra mittal: totalen är densamma.
  *

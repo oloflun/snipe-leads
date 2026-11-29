@@ -14,7 +14,9 @@ export const dynamic = "force-dynamic";
  * som inte finns, 404, och det gäller också en sektion som inte är byggd än.
  *
  * Inloggningen, onboardingen och plattformsadminens grind för hela CRM:et sitter
- * i app/crm/layout.tsx (IN-003). `resolveDashboardState()` är cachad per request,
+ * i app/crm/layout.tsx (IN-003). Skalet med undermenyn ritas av
+ * app/crm/installningar/layout.tsx, så att loading.tsx och error.tsx här bredvid
+ * bara byter sektionens yta och menyn står kvar. `resolveDashboardState()` är cachad per request,
  * så layouten och sidan läser samma läge.
  */
 export default async function Page({ params }: Readonly<{ params: Promise<{ sektion?: string[] }> }>) {
@@ -31,9 +33,13 @@ export default async function Page({ params }: Readonly<{ params: Promise<{ sekt
   // Plattformens sektioner (IN-008) före produkten: de har ingen produkt, och en
   // kund som gissar adressen ska mötas av 404. Tvåstegsverifieringen grindas på
   // `platform_admins` utan tvåfaktorkravet, så att inrullningen går att nå.
+  // Klienten får svaret för Tvåstegsverifieringen som prop: dess `isPlatformAdmin` räknas
+  // med tvåfaktorkravet och skulle annars stänga sektionen igen (lib/crm/installningar.ts).
+  let adminUtanTvafaktorkrav = false;
   if (sektion.adminOnly) {
     const admin = sektion.utanTvafaktorkrav ? await getPlatformAdminUtanTvafaktorkrav() : await getPlatformAdmin();
     if (!admin) notFound();
+    adminUtanTvafaktorkrav = sektion.utanTvafaktorkrav === true;
   }
   // Produkten och tillägget (IN-007): en sektion arbetsytan inte har finns inte.
   if (sektion.produkt && !state.products.includes(sektion.produkt)) notFound();
@@ -41,5 +47,5 @@ export default async function Page({ params }: Readonly<{ params: Promise<{ sekt
   // Team listar arbetsytans riktiga medlemsadresser och visas aldrig i demovyn (IN-009).
   if (sektion.doldIDemo && state.vy === "demo") notFound();
 
-  return <InstallningarVy sektion={sektion.nyckel} />;
+  return <InstallningarVy sektion={sektion.nyckel} adminUtanTvafaktorkrav={adminUtanTvafaktorkrav} />;
 }

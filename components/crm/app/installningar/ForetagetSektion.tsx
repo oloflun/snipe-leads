@@ -25,8 +25,15 @@ const PRODUKTNAMN: Record<ProductKey, Localized> = {
  * components/WorkspaceViews.tsx. Sidan äger inga fält: uppgifterna kommer från
  * uppstarten och ändras där, så att samma rad aldrig har två formulär.
  *
- * Uppstarten skriver kundens uppgifter, så länken är avstängd med skälet för
- * läsrollen och under ett kundbesök (`useSkrivratt`).
+ * Tre medvetna avvikelser från facit (redovisade i steg 5.1:s rättning, Anton bör
+ * känna till dem):
+ * - Paketet heter som i CRM:ets sidofält: Support i stället för Kundtjänst, och
+ *   Kvitton för `bookkeeping`, som facit felaktigt visar som Kundtjänst.
+ * - En produkt utan namn här visas inte. Facit visar varje produkt som inte är
+ *   `leads` som Kundtjänst; `ProductKey` har i dag bara de tre namngivna.
+ * - Uppstarten skriver kundens uppgifter, så länken är avstängd med skälet för
+ *   läsrollen och under ett kundbesök (`useSkrivratt`). I dagens app är den
+ *   öppen för alla.
  */
 export function ForetagetSektion() {
   const { text, locale } = useLocale();

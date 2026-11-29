@@ -16,6 +16,7 @@ import { ListaVy } from "@/components/crm/app/iris/ListaVy";
 import { ListorVy } from "@/components/crm/app/iris/ListorVy";
 import { KampanjerVy } from "@/components/crm/app/iris/KampanjerVy";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
+import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
 import { svaraIris } from "./svar/iris";
@@ -1607,7 +1608,12 @@ export function CrmForhandsvisning({
         {visad === "iris/kampanjer" ? <KampanjerVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
-        {visad === "installningar" && sektion ? <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} /> : null}
+        {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
+        {visad === "installningar" && sektion ? (
+          <Installningsskal bas="/forhandsvisning/crm" aktiv={sektion.nyckel}>
+            <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} />
+          </Installningsskal>
+        ) : null}
       </CrmRam>
     </DashboardProvider>
   );

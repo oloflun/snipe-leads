@@ -75,8 +75,13 @@ export type Installningssektion = {
   /** Bara plattformsadmin (IN-008). Servern frågar `getPlatformAdmin()`. */
   adminOnly?: boolean;
   /**
-   * Tvåstegsverifieringen: grindas på `platform_admins` utan tvåfaktorkravet, så att
-   * inrullningen går att nå också när tvånget är påslaget (IN-008, `getPlatformAdminUtanTvafaktorkrav`).
+   * Tvåstegsverifieringen: sidan grindas på `platform_admins` utan tvåfaktorkravet
+   * (IN-008, `getPlatformAdminUtanTvafaktorkrav`), och klienten får serverns svar som
+   * `adminUtanTvafaktorkrav` i läget. OBS för steget som slår på `byggd`: det räcker
+   * inte för att inrullningen ska gå att nå när tvånget är påslaget. app/crm/layout.tsx
+   * ger 404 för hela CRM:et när `isPlatformAdmin` (räknat MED tvåfaktorkravet) är falskt,
+   * och menyn (`sektionSynlig`) visar sektionen bara för `isPlatformAdmin`. Layouten
+   * måste först släppa fram en admin utan tvåfaktor till just den här sektionen.
    */
   utanTvafaktorkrav?: boolean;
   /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
@@ -180,6 +185,11 @@ export type Installningslage = {
   addons: readonly AddonKey[];
   isPlatformAdmin: boolean;
   vy: "admin" | "demo" | "kund";
+  /**
+   * Serverns svar från `getPlatformAdminUtanTvafaktorkrav()`, bara för sektioner med
+   * `utanTvafaktorkrav`. Saknas det räknas sektionen som de andra, ur `isPlatformAdmin`.
+   */
+  adminUtanTvafaktorkrav?: boolean;
 };
 
 /**
@@ -203,10 +213,12 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
  * `SettingsSection`), räknat i klienten ur samma läge. Förhandsvisningen, som
  * saknar server, och skalet, när läget byts medan sidan står öppen, frågar här.
  * Plattformsadminen räknas ur `isPlatformAdmin`; servern frågar `getPlatformAdmin()`.
+ * För en sektion med `utanTvafaktorkrav` räcker serverns `adminUtanTvafaktorkrav`.
  */
 export function sektionTillaten(sektion: Installningssektion, lage: Installningslage): boolean {
   if (!sektion.byggd) return false;
-  if (sektion.adminOnly && !lage.isPlatformAdmin) return false;
+  const admin = lage.isPlatformAdmin || (sektion.utanTvafaktorkrav === true && lage.adminUtanTvafaktorkrav === true);
+  if (sektion.adminOnly && !admin) return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarClock, Clock, FilePen, Globe, Hash, Link2, MessageSquareReply, MessageSquareX, MousePointerClick, Plus, Send, Shapes, Sparkles, Tag, Trash2, Trophy, Users, Weight } from "lucide-react";
+import { CalendarClock, Clock, FilePen, Hash, Link2, MessageSquareReply, MessageSquareX, Plus, Send, Shapes, Sparkles, Tag, Trash2, Trophy, Users, Weight } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -71,12 +71,10 @@ const skickadeText = (n: number, tal: (n: number) => string, text: Texta) => (n 
 const svarText = (n: number, tal: (n: number) => string, text: Texta) => (n === 1 ? text({ sv: "1 svar", en: "1 reply" }) : text({ sv: `${tal(n)} svar`, en: `${tal(n)} replies` }));
 const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n === 1 ? text({ sv: "1 möte", en: "1 meeting" }) : text({ sv: `${tal(n)} möten`, en: `${tal(n)} meetings` }));
 
-/** Antalet demobesökare som syns innan Visa alla (som dagens vy). */
-
 /**
  * Iris › Kampanjer › Erbjudanden (steg 4.10, vyn `?vy=erbjudanden` i KampanjerVy):
- * erbjudandena Iris A/B-testar i de kalla mejlen, demolänken, utkastens struktur
- * A/B och vilka som besökt demon. Beteendet följer dagens
+ * erbjudandena Iris A/B-testar i de kalla mejlen, demolänken och utkastens
+ * struktur A/B. Beteendet följer dagens
  * `components/leads/IrisErbjudanden.tsx`; formen är verktygslådans.
  *
  * - **Tabellen:** ett erbjudande per rad med växeln (sparas direkt), vikten och
@@ -84,7 +82,9 @@ const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n ===
  *   med villkoren och alla mått; Ändra öppnar formuläret i dialog.
  * - **Sparningen** skickar hela inställningen (`PUT /leads/erbjudanden`), som
  *   dagens vy. Ett erbjudande slås bara på när villkoren är ifyllda.
- * - **Demolänk** i sidhuvudet: adressen per produkt i en dialog.
+ * - **Demolänk** i sidhuvudet: adressen per produkt i en dialog. Demolänkens data
+ *   (klick och besök, också per erbjudande och struktur) visas BARA i Admin-översikten
+ *   (admin/Demolank.tsx, Antons beslut 2026-11-29), aldrig här.
  *
  * Inget här har ett testläge: sparningen ändrar kundens riktiga inställning och
  * är stängd under ett kundbesök och i läsrollen (`useSkrivratt()`).
@@ -422,7 +422,6 @@ function ErbjudandePanel({
     </span>
   );
   const avSvar: Localized = { sv: "av svaren", en: "of replies" };
-  const avSkickade: Localized = { sv: "av skickade", en: "of sent" };
   return (
     <Drawer isOpen={rad != null} onOpenChange={(o) => !o && stang()} label={namn || text({ sv: "Erbjudandet", en: "The offer" })} width={560} hasScrim={false}>
       <Layout
@@ -483,12 +482,6 @@ function ErbjudandePanel({
                   </MetadataListItem>
                   <MetadataListItem label={text({ sv: "Kanske/Återkom", en: "Maybe/Later" })} icon={ikon(Clock)}>
                     {matt(arm?.kanske, arm?.kanske_andel ?? null, avSvar)}
-                  </MetadataListItem>
-                  <MetadataListItem label={text({ sv: "Klickade demolänken", en: "Clicked the demo link" })} icon={ikon(MousePointerClick)}>
-                    {matt(arm?.klick, arm?.klick_andel ?? null, avSkickade)}
-                  </MetadataListItem>
-                  <MetadataListItem label={text({ sv: "Besökte demon", en: "Visited the demo" })} icon={ikon(Globe)}>
-                    {matt(arm?.besok, arm?.besok_andel ?? null, avSkickade)}
                   </MetadataListItem>
                   <MetadataListItem label={text({ sv: "Positiva", en: "Positive" })} icon={ikon(Trophy)}>
                     {matt(arm?.positiva, arm?.positiv_andel ?? null)}
@@ -678,8 +671,8 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
           <DialogHeader
             title={text({ sv: "Demolänk", en: "Demo link" })}
             subtitle={text({
-              sv: "Läggs sist i varje första mejl, en rad under texten. Varje mottagare får en egen spårad länk, så att ni ser vilka som klickat och vilka som besökt demon. Tomt fält betyder ingen demolänk.",
-              en: "Added last in every first email, one line below the text. Every recipient gets their own tracked link, so you can see who clicked and who visited the demo. An empty field means no demo link."
+              sv: "Läggs sist i varje första mejl, en rad under texten. Varje mottagare får en egen spårad länk. Tomt fält betyder ingen demolänk.",
+              en: "Added last in every first email, one line below the text. Every recipient gets their own tracked link. An empty field means no demo link."
             })}
             onOpenChange={(o) => !o && !sparar && stang()}
           />
@@ -717,7 +710,7 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
 }
 
 // ---------------------------------------------------------------------------------------------
-// Utkastens struktur A/B och demobesöken, under erbjudandena i samma blad
+// Utkastens struktur A/B, under erbjudandena i samma blad
 // ---------------------------------------------------------------------------------------------
 
 /** En rubrik för ett avsnitt i bladet, under tabellen ovanför. Geist, inte Fraunces: den står inte i sidhuvudet. */
@@ -746,8 +739,9 @@ function Strukturer({ data }: Readonly<{ data: Erbjudandesvar }>) {
       {tal(n ?? 0)} <span className="text-ink-muted">({procent(a)})</span>
     </span>
   );
-  // Tio kolumner i 1165 px: namnet tar det som blir över (minst 140), talen har fasta bredder som rymmer
+  // Åtta kolumner i 1165 px: namnet tar det som blir över (minst 140), talen har fasta bredder som rymmer
   // "123 (45 %)" och rubriken på båda språken, och läget står som text i stället för en bricka.
+  // Klick och besök på demolänken står inte här: de visas bara i Admin-översikten (admin/Demolank.tsx).
   const kolumner: TableColumn<Arm>[] = [
     { key: "nyckel", header: <Kolumnrubrik ikon={Shapes}>{text({ sv: "Struktur", en: "Structure" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 140 }), renderCell: (s) => <span className="text-[0.875rem] font-semibold text-ink">{STRUKTURNAMN[s.nyckel] ? text(STRUKTURNAMN[s.nyckel]) : s.namn}</span> },
     { key: "skickade", header: <Kolumnrubrik ikon={Send}>{text({ sv: "Skickade", en: "Sent" })}</Kolumnrubrik>, width: pixel(112), renderCell: (s) => <span className="text-[0.875rem] tabular-nums text-ink2">{tal(s.skickade)}</span> },
@@ -755,8 +749,6 @@ function Strukturer({ data }: Readonly<{ data: Erbjudandesvar }>) {
     { key: "ja", header: <Kolumnrubrik ikon={MessageSquareReply}>{text({ sv: "Ja", en: "Yes" })}</Kolumnrubrik>, width: pixel(92), renderCell: (s) => andel(s.ja, s.ja_andel) },
     { key: "nej", header: <Kolumnrubrik ikon={MessageSquareX}>{text({ sv: "Nej", en: "No" })}</Kolumnrubrik>, width: pixel(92), renderCell: (s) => andel(s.nej, s.nej_andel) },
     { key: "kanske", header: <Kolumnrubrik ikon={Clock}>{text({ sv: "Kanske/Återkom", en: "Maybe/Later" })}</Kolumnrubrik>, width: pixel(148), renderCell: (s) => andel(s.kanske, s.kanske_andel) },
-    { key: "klick", header: <Kolumnrubrik ikon={MousePointerClick}>{text({ sv: "Klick", en: "Clicks" })}</Kolumnrubrik>, width: pixel(100), renderCell: (s) => andel(s.klick, s.klick_andel) },
-    { key: "besok", header: <Kolumnrubrik ikon={Globe}>{text({ sv: "Besök", en: "Visits" })}</Kolumnrubrik>, width: pixel(100), renderCell: (s) => andel(s.besok, s.besok_andel) },
     { key: "moten", header: <Kolumnrubrik ikon={CalendarClock}>{text({ sv: "Möten", en: "Meetings" })}</Kolumnrubrik>, width: pixel(88), renderCell: (s) => <span className="text-[0.875rem] tabular-nums text-ink2">{tal(s.moten)}</span> },
     {
       key: "lage",
