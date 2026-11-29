@@ -3,14 +3,14 @@ import { JsonLd } from "@/components/JsonLd";
 import { ProductPage } from "@/components/marketing/ProductPage";
 import { sectionCopy } from "@/components/marketing/copy-sections";
 import { FAMILJ } from "@/lib/landningar";
-import { brodsmulor, faqSida, graf, prisrad, produkt, sidmeta } from "@/lib/seo";
+import { brodsmulor, faqSida, graf, produkt, sidmeta } from "@/lib/seo";
 import { notFoundOnTenant } from "@/lib/tenants/server";
 
 export const metadata: Metadata = {
   ...sidmeta({
     vag: "/leads",
     titel: "Svensk leadsagent för B2B | Iris från Snajp",
-    beskrivning: `Iris är en svensk leadsagent och AI-SDR. Hon letar svenska B2B-prospekt, gör en behovsanalys med källor och skriver mejlet på svenska. ${prisrad("leads")}`
+    beskrivning: "Iris är en svensk leadsagent och AI-SDR. Hon letar svenska B2B-prospekt, gör en behovsanalys med källor och skriver mejlet på svenska."
   })
 };
 

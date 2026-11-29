@@ -67,7 +67,7 @@ const ANCHORS: [string, string, number][] = [
   ["formiddag", "#demo, #support", -0.2],
   ["middag", "[data-mo=\"place\"]", -0.3],
   ["eftermiddag", "#fragor", -0.2],
-  ["varmvit", "#priser", -0.2]
+  ["varmvit", "#paket", -0.2]
 ];
 
 const smooth = (x: number) => x * x * (3 - 2 * x);

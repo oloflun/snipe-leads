@@ -57,10 +57,9 @@ const T = {
   policyLank: { sv: "integritetspolicyn", en: "privacy policy" },
   pris: { sv: "Pris och betalning", en: "Price and payment" },
   pris1: {
-    sv: "Det här avsnittet är inte fastställt. Priserna framgår av",
-    en: "This section has not been settled. Prices are shown in the"
+    sv: "Det här avsnittet är inte fastställt. Priset sätts per kund och framgår av avtalet",
+    en: "This section has not been settled. The price is set per customer and stated in the agreement"
   },
-  prislistan: { sv: "prislistan", en: "price list" },
   pris2: {
     sv: ", men betalningsvillkor, indexering och vad som gäller vid utebliven betalning är inte reglerat här. Skriv till oss på",
     en: ", but payment terms, indexation and what applies in case of non-payment are not governed here. Write to us at"
@@ -132,7 +131,7 @@ export function VillkorSida() {
 
       <h2>{text(T.pris)}</h2>
       <p>
-        {text(T.pris1)} <Link href="/#priser">{text(T.prislistan)}</Link>
+        {text(T.pris1)}
         {text(T.pris2)} {mejl} {text(T.innanAvtal)}
       </p>
       <p>

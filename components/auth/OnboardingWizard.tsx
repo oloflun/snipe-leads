@@ -281,10 +281,6 @@ const T = {
   },
   paket: { sv: "Paket", en: "Plan" },
   popularast: { sv: "Populärast", en: "Most popular" },
-  prisVidKontakt: { sv: "Pris vid kontakt", en: "Price on request" },
-  fran: { sv: "från", en: "from" },
-  krManad: { sv: "kr/mån", en: "SEK/month" },
-  exklMoms: { sv: "Priserna är exklusive moms.", en: "Prices exclude VAT." },
   osakra: { sv: "Osäkra?", en: "Not sure?" },
   utforska: { sv: "Utforska agenterna i demon", en: "Explore the agents in the demo" },
   nyFlik: {
@@ -1113,13 +1109,8 @@ export function OnboardingWizard({
                             {text(T.popularast)}
                           </span>
                         ) : null}
-                        {/* Egen rad på mobil: på 375 px bröts bara Supports pris
-                            ned, högerställt, och paketen lästes olika (2026-11-18). */}
-                        <span className="basis-full text-[0.9375rem] tabular-nums text-ink-muted sm:ml-auto sm:basis-auto">
-                          {p.prisPerManad === null
-                            ? text(T.prisVidKontakt)
-                            : `${text(T.fran)} ${p.prisPerManad.toLocaleString("sv-SE")} ${text(T.krManad)}`}
-                        </span>
+                        {/* Inget belopp: priset sätts per kund och står i avtalet
+                            (Antons beslut 2026-11-29). */}
                       </span>
                       <span className="mt-1 block max-w-[58ch] text-[14px] leading-6 text-ink-muted">
                         {text(p.beskrivning)}
@@ -1143,7 +1134,7 @@ export function OnboardingWizard({
               </div>
 
               <p className="mt-4 text-[14px] leading-6 text-ink-muted">
-                {text(T.exklMoms)} {text(T.osakra)}{" "}
+                {text(T.osakra)}{" "}
                 {/* Länken och punkten hålls ihop: punkten hamnade annars först
                     på nästa rad på smala skärmar (uppmätt 2026-11-18). */}
                 <span className="whitespace-nowrap">

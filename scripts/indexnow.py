@@ -17,13 +17,13 @@ Adresserna läses ur den LIVE sitemapen, inte ur koden: det som anmäls ska
 vara det som faktiskt svarar på sajten.
 
 `--vanta-pa-deploy` (används av .github/workflows/indexnow.yml efter varje
-push till main): väntar tills /llms.txt på sajten visar både priserna i
-lib/pricing.ts och varje sökordssida i lib/landningar.ts innan något anmäls.
-Annars hinner Bing hämta sidorna medan den gamla versionen fortfarande svarar,
-och sökträffen visar det gamla priset (Anton 2026-11-05: priserna i länkarna
-ska följa hemsidan av sig själva). Ändrar en release varken pris eller
-sökordssidor säger llms.txt ingenting om deployen, därför väntar workflowet
-först några minuter; webbens /api/health redovisar med flit ingen version.
+push till main): väntar tills /llms.txt på sajten visar varje sökordssida i
+lib/landningar.ts innan något anmäls. Annars hinner Bing hämta sidorna medan
+den gamla versionen fortfarande svarar. Priserna kontrolleras inte längre:
+sajten visar inga priser sedan Antons beslut 2026-11-29. Ändrar en release
+inga sökordssidor säger llms.txt ingenting om deployen, därför väntar
+workflowet först några minuter; webbens /api/health redovisar med flit ingen
+version.
 """
 
 from __future__ import annotations
@@ -71,10 +71,11 @@ def adresser() -> list[str]:
 
 
 def vantat_innehall() -> list[str]:
-    """Det den nya versionens llms.txt måste innehålla: priserna och sökordssidorna."""
-    priser = [f"{int(b):,}".replace(",", " ") + " kr" for b in _ur_kallan("lib/pricing.ts", r"prisPerManad:\s*(\d+)")]
-    sidor = [f"https://{VARD}{vag}" for vag in _ur_kallan("lib/landningar.ts", r'^\s*vag: "(/[^"]+)"')]
-    return priser + sidor
+    """Det den nya versionens llms.txt måste innehålla: sökordssidorna.
+
+    Priserna ingick förr. Sajten visar inga priser sedan 2026-11-29, och en
+    kontroll av dem hade fått workflowet att vänta ut sin tid efter varje release."""
+    return [f"https://{VARD}{vag}" for vag in _ur_kallan("lib/landningar.ts", r'^\s*vag: "(/[^"]+)"')]
 
 
 def vanta_pa_deploy(maxtid: int = 1800) -> None:
@@ -102,7 +103,7 @@ def main() -> None:
     parser.add_argument(
         "--vanta-pa-deploy",
         action="store_true",
-        help="vänta tills sajten visar priserna och sökordssidorna i koden",
+        help="vänta tills sajten visar sökordssidorna i koden",
     )
     args = parser.parse_args()
 

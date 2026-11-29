@@ -1,13 +1,15 @@
 """Kunskapsbas för Snajp — vår egen arbetsyta.
 
-Källor: `lib/pricing.ts` (enda stället prissiffror får bo, se filens egen regel),
-`lib/tenants/snajp.ts`, `TENANTS.md`, `AUTH.md` och produktens faktiska beteende
-i `app/leads/autonomy.py` och `snajp-support/app/`. Sammanställd 2026-08-17.
+Källor: `lib/pricing.ts` (paketen och volymerna), `lib/tenants/snajp.ts`,
+`TENANTS.md`, `AUTH.md` och produktens faktiska beteende i
+`app/leads/autonomy.py` och `snajp-support/app/`. Sammanställd 2026-08-17.
 
 Agenten får enligt sin grundningsregel bara svara utifrån dessa artiklar.
-Ändras en siffra här ändras alltså vad agenten påstår för vår räkning — och
-prissiffror ska ALDRIG ändras här först. De bor i `lib/pricing.ts`; den här
-filen speglar dem.
+Ändras en siffra här ändras alltså vad agenten påstår för vår räkning.
+
+INGA PRISER (Antons beslut 2026-11-29: "Ta bort priserna från ALLA vyer").
+Paketet sätts per kund efter volym och vilka delar kunden använder, och den som
+frågar om pris får höra av sig för ett förslag. Skriv aldrig in ett belopp här.
 
 VAD SOM MEDVETET SAKNAS, och därför är kodat som eskalering nedan:
 supporttider, svarslöften/SLA, faktureringsintervall, uppsägningstid (bindningstiden
@@ -114,31 +116,32 @@ KB_ARTICLES: list[dict] = [
             "LinkedIn-skrapning och inga köpta listor."
         ),
     },
-    # -- Priser. Speglar lib/pricing.ts, ändra aldrig här först. -----------
+    # -- Paket och pris. Inga belopp, se docstringen. ----------------------
     {
         "title": "Priser och paket",
         "category": "betalning",
         "content": (
-            "Vi har tre paket, priser per månad exklusive moms:\n"
-            "• Snajp Support — 9 990 kr/mån. Kundservice-agenten som svarar utifrån er "
-            "egen kunskapsbas.\n"
-            "• Snajp Leads — 12 990 kr/mån. Leads-agenten som hittar och skriver till rätt "
-            "företag.\n"
-            "• Snajp Duo — 19 990 kr/mån. Leads- och kundservice-agenten i samma dashboard, "
-            "med delad kunddata.\n"
-            "Duo kostar 2 990 kr mindre per månad än att köpa Support och Leads var för "
-            "sig (9 990 + 12 990 = 22 980 kr).\n"
-            "Priserna är tillfälliga under pilotperioden och kan komma att höjas. Vi hör "
-            "av oss innan något ändras för den som redan är kund."
+            "Vi har tre paket:\n"
+            "• Snajp Support — kundservice-agenten som svarar utifrån er egen "
+            "kunskapsbas.\n"
+            "• Snajp Leads — leads-agenten som hittar och skriver till rätt företag.\n"
+            "• Snajp Duo — leads- och kundservice-agenten i samma dashboard, med delad "
+            "kunddata.\n\n"
+            "Vi har inga fasta priser. Paketet sätts per kund, efter volymen och vilka "
+            "delar kunden använder. Frågar kunden vad det kostar: säg just det, och att "
+            "vi gärna sätter ihop ett förslag. Kunden hör av sig till kontakt@snajp.se "
+            "eller bokar en demo på /boka-demo. Nämn aldrig ett belopp, inte heller "
+            "ungefärligt."
         ),
     },
     {
         "title": "Uppstartsavgift och bindningstid",
         "category": "betalning",
         "content": (
-            "Vid start tillkommer en engångsavgift på 1 590 kr. Den täcker uppsättning av "
-            "kunskapsbasen och konfigurationen av agenten för verksamheten — alltså det "
-            "arbete som gör att agenten svarar om ert bolag och inte i allmänhet.\n\n"
+            "Uppstarten är uppsättningen av kunskapsbasen och konfigurationen av agenten "
+            "för verksamheten — alltså det arbete som gör att agenten svarar om ert bolag "
+            "och inte i allmänhet. Vad den kostar ingår i förslaget vi sätter ihop per "
+            "kund; vi anger inget fast belopp.\n\n"
             "Det finns ingen bindningstid: 0 månader.\n\n"
             "Frågar kunden om uppsägningstid, faktureringsintervall eller återbetalning: "
             "svara inte på egen hand. Att bindningstiden är noll säger INTE vilken "
@@ -150,9 +153,9 @@ KB_ARTICLES: list[dict] = [
         "title": "Volymer och vad som kostar extra",
         "category": "betalning",
         "content": (
-            "Snajp Leads innehåller 150 prospekt och 300 mejl per månad. Utöver den "
-            "volymen kostar varje ytterligare prospekt 9 kr och varje ytterligare mejl "
-            "3 kr.\n\n"
+            "Snajp Leads innehåller 150 prospekt och 300 mejl per månad. Behöver kunden "
+            "mer än så sätter vi paketet efter volymen; vi anger inget fast pris per "
+            "extra prospekt eller mejl.\n\n"
             "Snajp Support har obegränsade chattar — där finns alltså inget volymtak att "
             "räkna på.\n\n"
             "Frågar kunden hur överskjutande volym faktureras eller när i månaden den "
@@ -213,8 +216,8 @@ KB_ARTICLES: list[dict] = [
             "verkan och en lagstadgad svarsfrist — lämna alltid över till en människa."
         ),
     },
-    # -- Speglar sajtens FAQ (lib/faq.ts, 2026-08-25). Samma regel som för
-    # priserna: sakuppgifterna ägs av FAQ-filen och Next-sidorna; den här
+    # -- Speglar sajtens FAQ (lib/faq.ts, 2026-08-25). Sakuppgifterna ägs av
+    # FAQ-filen och Next-sidorna; den här
     # filen speglar dem så att chatten och sajten säger samma sak. FAQ-poster
     # med "TODO: bekräfta med Sebbe" (provperiodens längd, uppsägningstid)
     # speglas INTE — de är kodade som eskalering i artikeln nedan. ----------
@@ -310,7 +313,8 @@ KB_ARTICLES: list[dict] = [
             "• Faktureringsintervall, betalningsvillkor och återbetalning\n"
             "• Vad som gäller vid fel eller avbrott i tjänsten\n"
             "• Avtalstext, personuppgiftsbiträdesavtal och andra juridiska handlingar\n"
-            "• Rabatter, offerter och avsteg från prislistan\n\n"
+            "• Priser, rabatter och offerter — paketet sätts per kund, så ett pris "
+            "kommer alltid från en människa\n\n"
             "En gissning på någon av de här punkterna kan kosta pengar eller bli ett "
             "åtagande vi inte kan hålla."
         ),

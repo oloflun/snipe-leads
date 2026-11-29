@@ -11,7 +11,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import { landningsPost, smulspar } from "@/lib/landningar";
 import type { Landning } from "@/lib/landningssidor";
 import { versal } from "@/lib/seo";
-import { BINDNING, PAKET, PER_MANAD, PRIS_PREFIX, PRIS_SAKNAS, UPPSTARTSAVGIFT, formateraPris, type Paket } from "@/lib/pricing";
+import { PAKET, type Paket } from "@/lib/pricing";
 
 /**
  * Mallen för sökordssidorna (lib/landningar.ts). Skalet runt den, sidhuvud,
@@ -37,9 +37,13 @@ import { BINDNING, PAKET, PER_MANAD, PRIS_PREFIX, PRIS_SAKNAS, UPPSTARTSAVGIFT, 
 
 const COPY = {
   brodsmulor: { sv: "Brödsmulor", en: "Breadcrumb" },
-  pris: { sv: "Pris", en: "Price" },
-  ingar: { sv: "Ingår", en: "Included" },
-  allaPaket: { sv: "Alla paket och priser", en: "All packages and prices" },
+  pris: { sv: "Pris och offert", en: "Pricing and quotes" },
+  paketText: {
+    sv: "Kontakta oss så bokar vi en demo där vi går igenom era behov och vilket paket som passar er bäst. Efter demon får ni ett prisförslag.",
+    en: "Contact us and we'll book a demo where we go through your needs and which package suits you best. After the demo you'll get a price proposal."
+  },
+  paketLank: { sv: "Begär offert", en: "Request a quote" },
+  paketAmne: { sv: "Offertförfrågan", en: "Quote request" },
   fragor: { sv: "Frågor och svar", en: "Questions and answers" },
   lasVidare: { sv: "Läs vidare", en: "Read on" },
   // Egen rad och inte EXEMPELRAD ur ProduktBilder: den säger "ytorna ovan",
@@ -309,50 +313,19 @@ export function Landningssida({ sida }: Readonly<{ sida: Landning }>) {
         </section>
       ) : null}
 
-      {/* PRISET: en ledgerrad med beloppet i display-grad, INTE ett priskort.
-          Allt ur lib/pricing.ts, ingen siffra i den här filen. */}
+      {/* PAKETET: en ledgerrad om att paketet sätts per kund, INTE ett belopp.
+          Inga priser i någon vy (Antons beslut 2026-11-29). */}
       {paket ? (
         <section className={`${LEDGERRAD} gap-y-6`}>
           <h2 className={H_RAD}>{text(COPY.pris)}</h2>
           <div className="col-span-12 lg:col-span-8">
-            <p className="text-[0.9375rem] font-medium text-ink-muted">{paket.namn}</p>
-            <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-              {paket.prisPerManad === null ? (
-                <span className="font-display text-[2.5rem] font-semibold leading-none tracking-[-0.03em]">
-                  {text(PRIS_SAKNAS)}
-                </span>
-              ) : (
-                <>
-                  <span className="text-[1rem] text-mineral">{text(PRIS_PREFIX)}</span>
-                  <span className="font-display text-[clamp(2.75rem,5vw,3.75rem)] font-semibold leading-none tracking-[-0.03em] [font-variant-numeric:tabular-nums]">
-                    {formateraPris(paket.prisPerManad)}
-                  </span>
-                  <span className="text-[1rem] text-mineral">{text(PER_MANAD)}</span>
-                </>
-              )}
-            </p>
-            <p className="mt-6 text-[0.8125rem] font-medium text-ink-subtle">{text(COPY.ingar)}</p>
-            <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-              {paket.ingar.map((rad) => (
-                <li key={rad.sv} className="flex items-center gap-2 text-[0.9375rem] text-ink-muted">
-                  <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-ochre" />
-                  {text(rad)}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-6 max-w-[58ch] text-[0.9375rem] leading-[1.6] text-ink-muted">
-              {text({
-                sv: `Uppstart ${PRIS_PREFIX.sv} ${formateraPris(UPPSTARTSAVGIFT)}, engångs.`,
-                en: `Onboarding ${PRIS_PREFIX.en} ${formateraPris(UPPSTARTSAVGIFT)}, one-off.`
-              })}{" "}
-              {versal(text(BINDNING))}.
-            </p>
-            <Link
-              href="/#priser"
+            <p className="max-w-[58ch] text-[1.0625rem] leading-[1.7] text-ink-muted">{text(COPY.paketText)}</p>
+            <a
+              href={mejlaOss(text(COPY.paketAmne))}
               className="focus-ring mt-5 inline-block text-[0.9375rem] font-medium underline underline-offset-4 hover:text-warning"
             >
-              {text(COPY.allaPaket)}
-            </Link>
+              {text(COPY.paketLank)}
+            </a>
           </div>
         </section>
       ) : null}

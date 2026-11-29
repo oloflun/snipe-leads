@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     vag: "/jamfor-supportagenter",
     titel: "Jämför supportagenter och supportbotar i Sverige | Snajp",
     beskrivning:
-      "Supportagenter och chattbotar för svenska företag jämförda: svenska svar, överlämning, var datan bor och pris, kontrollerat mot leverantörernas sidor."
+      "Supportagenter och chattbotar för svenska företag jämförda: svenska svar, överlämning och var datan bor, kontrollerat mot leverantörernas sidor."
   })
 };
 

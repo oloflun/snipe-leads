@@ -5,9 +5,8 @@ iMessage eller en AI-assistents svar. Den fanns inte före 2026-11-05: en delad
 länk visade bara en grå ruta.
 
 Byggd av hjältefotot och sajtens egna tokens (DESIGN.md), inte av en mall.
-Inga priser i bilden: en statisk bild med ett pris blir fel samma dag som
-lib/pricing.ts ändras, och priserna i länkarna ska följa hemsidan av sig
-själva (lib/seo.ts, `prisrad`).
+Inga priser i bilden: sajten visar inga priser i någon vy (Antons beslut
+2026-11-29).
 
     python scripts/generera_og.py
 
