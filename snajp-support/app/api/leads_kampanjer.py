@@ -121,12 +121,15 @@ async def _mottagare(storage, tenant_id: str, payload: KampanjRequest) -> tuple[
 
 async def _kor_kampanj(storage, tenant_id: str, kampanj: dict, prospekt: list[dict], is_test: bool) -> None:
     """Köar kampanjens utkast, ett per mottagare med en mejladress. Hoppar
-    över de utan säljbar adress och de som redan har ett utkast som väntar
-    (köningen hade annars ersatt det)."""
+    över de utan säljbar adress, de som redan har ett utkast som väntar
+    (köningen hade annars ersatt det) och de som svarat och är i en
+    konversation (Antons regel 2026-11-29, `svar.har_svarat`; ett autosvar
+    räknas inte). Antalet och skälet står i kampanjens `hoppade`."""
     from ..agent.leads_context import OutreachContext
     from ..agent.leads_tools import _queue_outreach_draft_impl
     from ..leads.discovery import mottagare
     from ..leads.listutkast import HUMANIZER
+    from ..leads.svar import HOPPSKAL_SVARAT, har_svarat
 
     hoppade: dict[str, int] = {}
 
@@ -144,6 +147,9 @@ async def _kor_kampanj(storage, tenant_id: str, kampanj: dict, prospekt: list[di
             if epost.casefold() in sedda:
                 continue
             sedda.add(epost.casefold())
+            if har_svarat(p, await storage.find_outreach_thread(tenant_id, prospect_id=p["id"])):
+                hoppa(HOPPSKAL_SVARAT)
+                continue
             if (lagen.get(str(p["id"])) or {}).get("utkast_status") in _UPPTAGNA:
                 hoppa("har redan ett utkast som väntar")
                 continue

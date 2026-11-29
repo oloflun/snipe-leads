@@ -109,3 +109,53 @@ async def test_skapa_utkast_kor_iris_research_och_raderna_stannar(monkeypatch):
             # Samma rad köas inte två gånger.
             igen_koa = await client.post(url, headers=DEMO, json={"email": "vd@snickarn.se"})
             assert igen_koa.json() == {**igen_koa.json(), "queue_item_id": queue_item_id, "fanns": True}
+
+
+@pytest.mark.anyio
+async def test_listutkast_hoppar_over_bolag_som_svarat(monkeypatch):
+    """Antons regel 2026-11-29: ett bolag i listan som svarat och är i en
+    konversation får varken research och utkast ur listan eller ett köat
+    listutkast (köningen hade ersatt svarsutkastet). Svaret säger hur många
+    som hoppades över och varför."""
+    monkeypatch.setattr(leads_api, "_require_live_llm", lambda: None)
+    koade: list[list[str]] = []
+
+    async def _lagg(_app, _tenant, prospekt, *, scope, **_k):
+        koade.append([p["company_name"] for p in prospekt])
+        return []
+
+    monkeypatch.setattr(leads_api, "_lagg_prospektjobb", _lagg)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        t = DEFAULT_TENANT_ID
+        await storage.save_context_doc(
+            t, kind="product_marketing",
+            content="Vi hjälper små hantverksbolag i Norrland att få fler kunder med en agent som skriver första mejlet.",
+        )
+        lista = await storage.create_lead_list(t, titel="Svarade", icp={}, antal=10)
+        for namn in ("Svarat Bygg AB", "Tyst Bygg AB"):
+            await storage.add_lead_list_item(t, list_id=lista["id"], company_name=namn, ort="Umeå")
+        rader = await storage.list_lead_list_items(t, lista["id"])
+        svarat_rad = next(r for r in rader if r["company_name"] == "Svarat Bygg AB")
+        svarat, _ = await leads_api._befordra_listrad(storage, t, lista, svarat_rad)
+        trad = await storage.ensure_outreach_thread(t, prospect_id=svarat["id"])
+        await storage.record_inbound_reply(t, thread_id=trad["id"], body="Låter intressant, vad kostar det?")
+        await storage.update_prospect(t, svarat["id"], status="replied")
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            svar = await client.post(f"/api/leads/listor/{lista['id']}/utkast", headers=DEMO, json={})
+            assert svar.status_code == 202, svar.text
+            assert svar.json()["count"] == 1
+            assert svar.json()["hoppade"] == {"har svarat": 1}
+            assert svar.json()["hoppade_besked"]["message"]
+            assert koade == [["Tyst Bygg AB"]]
+
+            await storage.spara_listutkast(
+                t, str(svarat_rad["id"]), {"subject": "Fler kunder", "body": "Hej, vi hjälper hantverksbolag."}
+            )
+            koa = await client.post(
+                f"/api/leads/listor/{lista['id']}/items/{svarat_rad['id']}/koa", headers=DEMO,
+                json={"email": "vd@svaratbygg.se"},
+            )
+            assert koa.status_code == 409, koa.text
+            assert await storage.get_pending_outreach_message(t, trad["id"]) is None

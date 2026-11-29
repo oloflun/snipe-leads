@@ -5316,20 +5316,35 @@ async def skriv_listutkast_for_listan(
     lagen = utkaststatus.per_prospekt(
         await storage.utkast_lagen(tenant_id), [r["prospect_id"] for r in rader if r.get("prospect_id")]
     )
+    from ..leads.svar import HOPPSKAL_SVARAT, har_svarat
+
     prospekt: list[dict] = []
     sedda: set[str] = set()
     rad_ids: list[str] = []
+    svarade = 0
     for rad in rader:
         status = (lagen.get(str(rad.get("prospect_id"))) or {}).get("utkast_status")
         if status in ("vantar", "godkant", "koad", "skickat"):
             continue
         p, _skapad = await _befordra_listrad(storage, tenant_id, lista, rad)
+        # Antons regel 2026-11-29: ett bolag som svarat och är i en
+        # konversation får inget nytt utkast ur listan (ett autosvar räknas inte).
+        if har_svarat(p, await storage.find_outreach_thread(tenant_id, prospect_id=p["id"])):
+            svarade += 1
+            continue
         rad_ids.append(str(rad["id"]))
         if p["id"] not in sedda:
             sedda.add(p["id"])
             prospekt.append(p)
     if not prospekt:
-        raise HTTPException(status_code=422, detail="Alla valda bolag har redan ett utkast.")
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "De valda bolagen har redan ett utkast eller har svarat och är i en konversation."
+                if svarade
+                else "Alla valda bolag har redan ett utkast."
+            ),
+        )
     is_test = (payload.is_test if payload else False) or bool(lista.get("is_test"))
     batch_id, _scope = await _starta_listkorning(
         request.app.state, tenant, lista, prospekt, scope="research_and_draft", is_test=is_test
@@ -5340,7 +5355,15 @@ async def skriv_listutkast_for_listan(
         "rader": rad_ids,
     }
     await storage.satt_listprocessering(tenant_id, list_id, forlopp)
-    return {"count": len(prospekt), "batch_id": batch_id, "processering": forlopp}
+    return {
+        "count": len(prospekt), "batch_id": batch_id, "processering": forlopp,
+        # Hur många som hoppades över och varför (Antons regel 2026-11-29).
+        "hoppade": {HOPPSKAL_SVARAT: svarade} if svarade else {},
+        **({"hoppade_besked": {
+            "meddelande": f"{svarade} bolag hoppades över: de har svarat och är i en konversation.",
+            "message": f"{svarade} companies were skipped: they have replied and are in a conversation.",
+        }} if svarade else {}),
+    }
 
 
 @router.post("/api/leads/listor/{list_id}/items/{item_id}/koa")
@@ -5390,6 +5413,15 @@ async def koa_listutkast(
         return {"queue_item_id": utkast["queue_item_id"], "prospect_id": utkast.get("prospect_id"), "fanns": True}
 
     prospect, _ = await _befordra_listrad(storage, tenant_id, lista, rad)
+    # Antons regel 2026-11-29: ett bolag som svarat och är i en konversation
+    # får inget listutkast. Köningen hade annars ersatt svarsutkastet.
+    from ..leads.svar import har_svarat
+
+    if har_svarat(prospect, await storage.find_outreach_thread(tenant_id, prospect_id=prospect["id"])):
+        raise HTTPException(
+            status_code=409,
+            detail="Bolaget har svarat och är i en konversation. Svara i konversationen i stället för att köa listans utkast.",
+        )
     if (prospect.get("contact_email") or "").lower() != epost:
         await storage.update_prospect(tenant_id, prospect["id"], contact_email=epost)
     trad = await storage.ensure_outreach_thread(tenant_id, prospect_id=prospect["id"])

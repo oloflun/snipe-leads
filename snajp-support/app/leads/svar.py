@@ -539,6 +539,27 @@ async def hantera_prospektsvar(
 #: läge efter svaret (möte, vunnen, förlorad, spärrad) rörs inte.
 _FORE_SVAR = ("new", "researching", "ready", "contacted")
 
+#: Lägen där leadet har svarat och konversationen är påbörjad.
+SVARAT_STATUS = ("replied", "meeting", "won")
+
+#: Skälet när en kampanj eller ett listutkast hoppar över ett lead som svarat.
+#: Nyckeln i `hoppade`; frontend översätter den (lib/crm/iris/kampanjer.ts).
+HOPPSKAL_SVARAT = "har svarat"
+
+
+def har_svarat(prospekt: dict | None, trad: dict | None) -> bool:
+    """Har leadet svarat och en konversation påbörjats (Antons regel
+    2026-11-29)? Då får det ingen kampanj och inget listutkast.
+
+    Ja när prospektet står som svarat, möte eller vunnet, eller när tråden har
+    ett svar med en klass. Ett autosvar (frånvaro) skriver ingen klass
+    (svarsklass) och räknas inte: konversationen har inte börjat. Ett svar
+    vars hantering föll sätter prospektet som svarat (stall_in_efter_svar)."""
+    if (prospekt or {}).get("status") in SVARAT_STATUS:
+        return True
+    trad = trad or {}
+    return bool(trad.get("last_inbound_at")) and trad.get("svarsklass") not in (None, "autosvar")
+
 
 async def stall_in_efter_svar(storage, tenant_id: str, thread_id: str, *, stall_in_kon: bool = True) -> int:
     """Svaret finns men kunde inte hanteras: köade utskick ställs in och
