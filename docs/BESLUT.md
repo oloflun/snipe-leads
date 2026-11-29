@@ -9,6 +9,44 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-29 — Inga fler automatiska utskick efter ett svar (Anton)
+
+> Om man fått ett positivt svar och en påbörjad konversation gör vi inga ytterligare utskick eller uppföljningar
+
+Skälet: när leadet har svarat är samtalet en människas. En uppföljning eller ett kampanjmejl ovanpå ett
+svar ser ut som att ingen läst det, och det är det sämsta svaret av alla. En granskning samma dag hittade
+fem vägar där regeln inte höll; två (A och B) bekräftades med körning.
+
+Vad det betyder i koden:
+
+1. **Sista spärren i sändvägen** (`scheduler.skrivet_fore_svaret`, anropad i `_process_due_item` efter
+   `decide_send_action`): ett utkast vars `created_at` ligger före trådens `last_inbound_at` skickas inte
+   automatiskt, hur det än hann bli godkänt. Posten går till granskning med skälet "skrevs före leadets
+   svar" (`send_guard_regel` `fore_svaret`, svenska och engelska) och det gamla godkännandet tas bort.
+   Släpps: ett utkast skrivet efter svaret (svaret på svaret) och ett godkännande gjort efter svaret
+   (Godkänn och skicka). Utan skapandetid hålls utkastet.
+2. **Svaret ställer in kön för fråga och invändning** (`svar.py`) före svarsutkastet, som för de andra
+   klasserna, också när grundningsgrinden stoppar utkastet. Förut vägrade köningen svarsutkastet när en
+   godkänd uppföljning väntade, och uppföljningen gick ut i stället för svaret.
+3. **Fallerad klassning** ställer in kön, sätter leadet som svarat och lämnar över till en människa
+   (klass `ej_klassad`). Föll hanteringen i inkorgen innan svaret sparats sparar inkorgen svaret själv och
+   ställer in kön (`svar.sakra_ohanterat_svar`).
+4. **Kampanjer och listutkast hoppar över leads som svarat** (`svar.har_svarat`: status svarat, möte
+   eller vunnen, eller ett klassat svar i tråden). Antalet och skälet står i kampanjens `hoppade` och i
+   listutkastets svar.
+
+**Autosvar (frånvaro) är inget svar.** Det skriver ingen klass och stoppar inte en kampanj. En godkänd
+uppföljning som skrevs före autosvaret går däremot inte ut av sig själv efter det: den hamnar i
+granskningen genom spärren i punkt 1, och en människa som sett autosvaret väljer Godkänn och skicka.
+
+**Inte rättat än:** uppföljningssvepet läser inte om tråden precis före köningen (lucka D, ett svar som
+kommer medan uppföljningen skrivs). Spärren i punkt 1 stoppar en sådan uppföljning vid utskicket; rättningen
+i `follow_up_generator._en_uppfoljning` görs ovanpå development:s nya version av funktionen.
+**Inte upptäckt alls** (lucka E): ett svar från en annan adress eller en gratisdomän, en kund utan synkad
+brevlåda, och simuleringsläget, där inkorgen inte hanterar svaret.
+
+---
+
 ## 2026-11-29 — Snajp CRM: Leads-kunden startar direkt i det nya (Anton)
 
 > Starta dem direkt i den nya miljön, så allt måste vara klart, anpassa handoffen till Sebbe för detta
