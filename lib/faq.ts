@@ -180,14 +180,16 @@ export const FAQ: FaqPost[] = [
     svar: [
       {
         sv:
-          "Vi har inga fasta priser på sidan. Paketet sätts efter hur många agenter ni vill " +
-          "använda och hur stor volym ni har. Hör av er, så sätter vi ihop ett förslag.",
+          "Vi avtalar paket och pris utifrån ert behov och er verksamhet: vilka agenter ni " +
+          "använder och vilken volym ni har. Vi går igenom det på en demo, och därefter får ni " +
+          "ett prisförslag.",
         en:
-          "We don't list fixed prices on the site. The package is set by how many agents you " +
-          "want and what volume you have. Get in touch and we'll put together a proposal."
+          "We agree on package and price based on your needs and your business: which agents " +
+          "you use and what volume you have. We go through it in a demo, and afterwards you " +
+          "receive a price proposal."
       }
     ],
-    lank: { etikett: { sv: "Begär offert", en: "Request a quote" }, href: "/#paket" }
+    lank: { etikett: { sv: "Boka en demo", en: "Book a demo" }, href: "/boka-demo" }
   },
   {
     id: "gratis-period",

@@ -85,8 +85,8 @@ const MEJL = ingar("leads", "mejl");
  * Samma lydelse som lib/faq.ts och sektionen #paket på startsidan.
  */
 const PAKETSVAR: Localized = {
-  sv: "Vi har inga fasta priser på sidan. Paketet sätts efter er volym och vilka delar ni använder. Hör av er, så sätter vi ihop ett förslag.",
-  en: "We don't list fixed prices on the site. The package is set by your volume and the parts you use. Get in touch and we'll put together a proposal."
+  sv: "Vi avtalar paket och pris utifrån ert behov och er verksamhet: vilka agenter ni använder och vilken volym ni har. Vi går igenom det på en demo, och därefter får ni ett prisförslag.",
+  en: "We agree on package and price based on your needs and your business: which agents you use and what volume you have. We go through it in a demo, and afterwards you receive a price proposal."
 };
 const GRUNDARE: Localized = {
   sv: new Intl.ListFormat("sv", { type: "conjunction" }).format(TEAM.map((m) => m.namn)),
