@@ -12,7 +12,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { STEGTON } from "@/components/crm/app/AffarPanel";
-import { Prick, useSmal } from "@/components/crm/app/kit";
+import { Prick, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { STEGTYPER, type Affar, type Affarssteg, type Stegtyp, type Tavelsteg } from "@/lib/crm/affar";
 import { CrmFel, crmAnrop, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -71,6 +71,8 @@ export function Stegdialog({
 }: Readonly<{ oppen: boolean; steg: Tavelsteg[]; stang: () => void; /** `helt` är falskt när bara en del hann sparas. */ sparat: (andrat: boolean, helt: boolean) => void }>) {
   const { text } = useLocale();
   const smal = useSmal();
+  // Läsrollen och kundbesöket sparar inte stegen (SK-039); dialogen öppnas inte ens för dem.
+  const skriv = useSkrivratt();
   const knapp = smal ? "md" : "sm";
   const [rader, setRader] = useState<Rad[]>([]);
   const [radfel, setRadfel] = useState<Partial<Record<Felnyckel, Localized>>>({});
@@ -188,7 +190,7 @@ export function Stegdialog({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar || !provat()) return;
+    if (sparar || !skriv.far || !provat()) return;
     const fore = new Map(steg.map((s) => [s.id, s]));
     const kvar = new Set(rader.map((r) => r.id).filter(Boolean));
     const bort = steg.filter((s) => !kvar.has(s.id));
@@ -414,7 +416,7 @@ export function Stegdialog({
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-stegformular" variant="primary" label={text({ sv: "Spara", en: "Save" })} isLoading={sparar} />
+              <Button type="submit" form="crm-stegformular" variant="primary" label={text({ sv: "Spara", en: "Save" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

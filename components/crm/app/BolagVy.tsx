@@ -42,6 +42,7 @@ import {
   tonklass,
   useBestallning,
   useKolumnsortering,
+  useSkrivratt,
   useSmal,
   utanBolagsform,
   Vyval
@@ -115,6 +116,8 @@ export function BolagVy() {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte registret: knapparna står kvar men är avstängda (SK-039).
+  const skriv = useSkrivratt();
   const params = useSearchParams();
   const adressensPost = params?.get("bolag") ?? null;
   // Panelen följer adressen men hålls också i eget läge, som i Personer: replaceState
@@ -520,12 +523,12 @@ export function BolagVy() {
         sv: "Synka in kundstocken från ert CRM, eller lägg till det första bolaget för hand.",
         en: "Sync your customer base from your CRM, or add the first company by hand."
       })}
-      actions={<Button label={text({ sv: "Nytt bolag", en: "New company" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} onClick={nyttBolag} />}
+      actions={<Button label={text({ sv: "Nytt bolag", en: "New company" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={nyttBolag} />}
     />
   );
 
   const laggTill = (
-    <button type="button" onClick={nyttBolag} className="crm-lagg-till-rad">
+    <button type="button" onClick={nyttBolag} className="crm-lagg-till-rad" disabled={!skriv.far} title={skriv.skal ?? undefined}>
       <Icon icon={Plus} size="sm" color="inherit" />
       <span>{text({ sv: "Lägg till bolag", en: "Add company" })}</span>
     </button>
@@ -575,7 +578,7 @@ export function BolagVy() {
       objekt="bolag"
       rubrik={text({ sv: "Bolag", en: "Companies" })}
       antal={totalt == null ? undefined : tal(totalt)}
-      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} onClick={nyttBolag} />}
+      atgarder={<Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={nyttBolag} />}
       vyrad={
         smal ? (
           <Selector
@@ -783,7 +786,7 @@ export function BolagVy() {
                   startContent={
                     <>
                       <DropdownMenu
-                        button={{ label: text({ sv: "Ändra relation", en: "Change relation" }), variant: "ghost", size: "md", icon: <Icon icon={Tag} size="sm" /> }}
+                        button={{ label: text({ sv: "Ändra relation", en: "Change relation" }), variant: "ghost", size: "md", icon: <Icon icon={Tag} size="sm" />, isDisabled: !skriv.far, tooltip: skriv.skal ?? undefined }}
                         items={relationsval}
                         placement="above"
                       />
@@ -793,6 +796,8 @@ export function BolagVy() {
                         size="md"
                         icon={<Icon icon={Trash2} size="sm" />}
                         className="crm-farlig"
+                        isDisabled={!skriv.far}
+                        tooltip={skriv.skal ?? undefined}
                         onClick={() => setRadera(rader.filter((b) => selectionState.selectedKeys.has(b.id)))}
                       />
                     </>

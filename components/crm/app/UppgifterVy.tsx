@@ -21,7 +21,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Objektikon, Personchip, Postchip, Tabellskelett, grannfokus, useBestallning, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Personchip, Postchip, Tabellskelett, grannfokus, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { UppgiftPanel } from "@/components/crm/app/UppgiftPanel";
 import { CrmFel, crmAnrop, dagtext, idagLokalt, type Bolag, type Person, type Sida as Svarssida } from "@/lib/crm/api";
@@ -104,6 +104,8 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket bockar inte av och ändrar inga uppgifter (SK-039).
+  const skriv = useSkrivratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -257,6 +259,8 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       label={klara ? text({ sv: `Öppna igen: ${u.title ?? "uppgiften"}`, en: `Reopen: ${u.title ?? "the task"}` }) : text({ sv: `Klar: ${u.title ?? "uppgiften"}`, en: `Done: ${u.title ?? "the task"}` })}
       isLabelHidden
       value={klara}
+      isDisabled={!skriv.far}
+      disabledMessage={skriv.skal ?? undefined}
       onChange={(v) => void bocka(u, v ? "done" : "todo")}
     />
   );
@@ -323,8 +327,8 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         />
       )}
       items={[
-        { label: text({ sv: "Ändra", en: "Edit" }), icon: <Icon icon={Pencil} size="sm" />, onClick: () => setFormular({ uppgift: u }) },
-        { label: text({ sv: "Ta bort", en: "Delete" }), icon: <Icon icon={Trash2} size="sm" />, onClick: () => void taBort(u) }
+        { label: text({ sv: "Ändra", en: "Edit" }), icon: <Icon icon={Pencil} size="sm" />, isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => setFormular({ uppgift: u }) },
+        { label: text({ sv: "Ta bort", en: "Delete" }), icon: <Icon icon={Trash2} size="sm" />, isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => void taBort(u) }
       ]}
     />
   );
@@ -351,7 +355,7 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       { key: "meny", header: <span className="sr-only">{text({ sv: "Åtgärder", en: "Actions" })}</span>, width: pixel(72), align: "end" as const, renderCell: meny }
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text, locale, klara, namn, idag, bas, smal]
+    [text, locale, klara, namn, idag, bas, smal, skriv.far]
   );
 
   const tomt = fraga ? (
@@ -372,7 +376,7 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         sv: "En uppgift läggs till här, eller på ett bolag, en person eller en affär under Historik.",
         en: "A task is added here, or on a company, a person or a deal under History."
       })}
-      actions={<Button label={text({ sv: "Ny uppgift", en: "New task" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} onClick={() => setFormular({ uppgift: null })} />}
+      actions={<Button label={text({ sv: "Ny uppgift", en: "New task" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setFormular({ uppgift: null })} />}
     />
   );
 
@@ -401,7 +405,7 @@ export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       objekt="uppgifter"
       rubrik={text({ sv: "Uppgifter", en: "Tasks" })}
       antal={laddar && rader.length === 0 ? undefined : `${tal(rader.length)}${nasta ? "+" : ""}`}
-      atgarder={<Button variant="primary" label={text({ sv: "Ny uppgift", en: "New task" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setFormular({ uppgift: null })} />}
+      atgarder={<Button variant="primary" label={text({ sv: "Ny uppgift", en: "New task" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setFormular({ uppgift: null })} />}
       vyrad={
         smal ? (
           <Selector label={text({ sv: "Vy", en: "View" })} isLabelHidden variant="secondary" size="md" value={vy} onChange={(v) => v && setVy(v as Vy)} options={vyer.map((f) => ({ value: f.v, label: f.namn }))} />
@@ -501,6 +505,7 @@ function Uppgiftsformular({
   sparad
 }: Readonly<{ lage: { uppgift: Uppgift | null } | null; bolagsnamn: string | null; stang: () => void; sparad: (u: Uppgift, ny: boolean) => void }>) {
   const { text } = useLocale();
+  const skriv = useSkrivratt();
   const uppgift = lage?.uppgift ?? null;
   const [titel, setTitel] = useState("");
   const [beskrivning, setBeskrivning] = useState("");
@@ -539,7 +544,7 @@ function Uppgiftsformular({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!titel.trim()) {
       setFalt({ title: { sv: "Skriv vad som ska göras.", en: "Write what is to be done." } });
       return;
@@ -646,7 +651,7 @@ function Uppgiftsformular({
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-uppgiftsformular" variant="primary" label={uppgift ? text({ sv: "Spara", en: "Save" }) : text({ sv: "Lägg till", en: "Add" })} isLoading={sparar} />
+              <Button type="submit" form="crm-uppgiftsformular" variant="primary" label={uppgift ? text({ sv: "Spara", en: "Save" }) : text({ sv: "Lägg till", en: "Add" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

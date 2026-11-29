@@ -637,7 +637,7 @@ button.crm-chip:active {
   --crm-lagg-till-start: calc(var(--crm-kant) + 44px);
 }
 @media (hover: hover) and (pointer: fine) {
-  .crm-lagg-till-rad:hover {
+  .crm-lagg-till-rad:not(:disabled):hover {
     background-color: oklch(var(--ink) / 0.03);
     color: oklch(var(--ink));
   }
@@ -645,6 +645,12 @@ button.crm-chip:active {
 .crm-lagg-till-rad:focus-visible {
   outline: 2px solid var(--focus-outline-color);
   outline-offset: -2px;
+}
+/* Läsrollen och kundbesöket (useSkrivratt): raden står kvar men går inte att trycka, skälet i title. */
+.crm-lagg-till-rad:disabled,
+.crm-lagg-till:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 /* Räknefoten: etiketten dämpad, talet i bläck och halvfett (Twentys "Count all 5"). */
@@ -848,7 +854,7 @@ button.crm-chip:active {
   transition: background-color 100ms var(--ease-out), color 100ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  .crm-lagg-till:hover {
+  .crm-lagg-till:not(:disabled):hover {
     background-color: oklch(var(--ink) / 0.05);
     color: oklch(var(--ink));
   }

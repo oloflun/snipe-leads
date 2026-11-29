@@ -17,7 +17,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { AffarFormular, type Affarsfalt } from "@/components/crm/app/AffarFormular";
 import { AffarPanel, STEGTON } from "@/components/crm/app/AffarPanel";
-import { Postchip, Prick, tonFor, tonklass, useBestallning, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Postchip, Prick, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Stegdialog } from "@/components/crm/app/Stegdialog";
@@ -72,6 +72,9 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte affärerna: knapparna står kvar men är avstängda,
+  // och korten går inte att dra (SK-039).
+  const skriv = useSkrivratt();
   const rullning = useTavlarullning();
   const params = useSearchParams();
   const adressensPost = params?.get("affar") ?? null;
@@ -386,7 +389,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         data-dras={dras === a.id || undefined}
         data-vald={post?.id === a.id || undefined}
         className="crm-tavla-kort"
-        draggable={!smal && !flyttar}
+        draggable={skriv.far && !smal && !flyttar}
         onClick={() => {
           // Ett försök att dra eller panorera öppnar aldrig kortet (Antons punkt 6).
           if (rullning.rorde()) return;
@@ -400,6 +403,10 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           sattPost(a.id);
         }}
         onDragStart={(e) => {
+          if (!skriv.far) {
+            e.preventDefault();
+            return;
+          }
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", a.id);
           setDras(a.id);
@@ -463,6 +470,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         }}
         onDrop={(e) => {
           e.preventDefault();
+          if (!skriv.far) return;
           const id = dras ?? e.dataTransfer.getData("text/plain");
           const till = malFor(e, s.id);
           slapp();
@@ -492,7 +500,7 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           {dras && malHar && mal?.foreId == null ? linje : null}
         </div>
         {s.type === "open" && !fraga ? (
-          <button type="button" className="crm-tavla-lagg-till" onClick={() => nyAffar(s.id)} aria-label={text({ sv: `Lägg till affär i ${s.name}`, en: `Add deal to ${s.name}` })}>
+          <button type="button" className="crm-tavla-lagg-till" onClick={() => nyAffar(s.id)} disabled={!skriv.far} title={skriv.skal ?? undefined} aria-label={text({ sv: `Lägg till affär i ${s.name}`, en: `Add deal to ${s.name}` })}>
             <Icon icon={Plus} size="sm" color="inherit" />
             <span>{text({ sv: "Lägg till affär", en: "Add deal" })}</span>
           </button>
@@ -535,12 +543,12 @@ export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       atgarder={
         <>
           {vy !== "tavla" || !tavla ? null : smal ? (
-            <IconButton variant="ghost" icon={<Icon icon={Columns3} size="sm" />} label={text({ sv: "Anpassa stegen", en: "Edit the stages" })} onClick={() => setStegOppen(true)} />
+            <IconButton variant="ghost" icon={<Icon icon={Columns3} size="sm" />} label={text({ sv: "Anpassa stegen", en: "Edit the stages" })} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setStegOppen(true)} />
           ) : (
-            <Button variant="ghost" label={text({ sv: "Anpassa stegen", en: "Edit the stages" })} icon={<Icon icon={Columns3} size="sm" />} onClick={() => setStegOppen(true)} />
+            <Button variant="ghost" label={text({ sv: "Anpassa stegen", en: "Edit the stages" })} icon={<Icon icon={Columns3} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setStegOppen(true)} />
           )}
           <span data-ny-affar>
-            <Button variant="primary" label={text({ sv: "Ny affär", en: "New deal" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => nyAffar()} />
+            <Button variant="primary" label={text({ sv: "Ny affär", en: "New deal" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => nyAffar()} />
           </span>
         </>
       }

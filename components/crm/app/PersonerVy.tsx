@@ -19,7 +19,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { PersonFormular, type Personfalt } from "@/components/crm/app/PersonFormular";
 import { PersonPanel, personensKalla } from "@/components/crm/app/PersonPanel";
-import { Kallpiller, Kolumnrubrik, Lankpiller, ORDNINGAR, Personchip, Postchip, Tabellskelett, tonFor, tonklass, useBestallning, useKolumnsortering, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kallpiller, Kolumnrubrik, Lankpiller, ORDNINGAR, Personchip, Postchip, Tabellskelett, tonFor, tonklass, useBestallning, useKolumnsortering, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, crmAnrop, type Bolag, type Ordning, type Oversikt, type Sida as Svarssida } from "@/lib/crm/api";
@@ -46,6 +46,8 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte registret: knapparna står kvar men är avstängda (SK-039).
+  const skriv = useSkrivratt();
   const params = useSearchParams();
   const adressensPerson = params?.get("person") ?? null;
   // Panelen följer adressen men hålls också i eget läge: replaceState når inte
@@ -392,13 +394,13 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={Users} size="lg" color="secondary" />}
       title={text({ sv: "Inga personer än", en: "No people yet" })}
       description={text({ sv: "Personer följer med när ni synkar in kontakter från ert CRM, eller läggs till för hand.", en: "People arrive when you sync contacts from your CRM, or are added by hand." })}
-      actions={<Button label={text({ sv: "Ny person", en: "New person" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} onClick={nyPerson} />}
+      actions={<Button label={text({ sv: "Ny person", en: "New person" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={nyPerson} />}
     />
   );
 
   const iUrvalet = !fraga && bolagsval === ALLA ? totalt : null;
   const laggTill = (
-    <button type="button" onClick={nyPerson} className="crm-lagg-till-rad">
+    <button type="button" onClick={nyPerson} className="crm-lagg-till-rad" disabled={!skriv.far} title={skriv.skal ?? undefined}>
       <Icon icon={Plus} size="sm" color="inherit" />
       <span>{text({ sv: "Lägg till person", en: "Add person" })}</span>
     </button>
@@ -463,7 +465,7 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       objekt="personer"
       rubrik={text({ sv: "Personer", en: "People" })}
       antal={totalt == null ? undefined : tal(totalt)}
-      atgarder={<Button variant="primary" label={text({ sv: "Ny person", en: "New person" })} icon={<Icon icon={Plus} size="sm" />} onClick={nyPerson} />}
+      atgarder={<Button variant="primary" label={text({ sv: "Ny person", en: "New person" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={nyPerson} />}
       vyrad={
         <>
           {smal ? (
@@ -612,6 +614,8 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                         variant="ghost"
                         size="md"
                         icon={<Icon icon={Ban} size="sm" />}
+                        isDisabled={!skriv.far}
+                        tooltip={skriv.skal ?? undefined}
                         onClick={() => void kontaktaInte([...selectionState.selectedKeys])}
                       />
                       <Button
@@ -620,6 +624,8 @@ export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                         size="md"
                         icon={<Icon icon={Trash2} size="sm" />}
                         className="crm-farlig"
+                        isDisabled={!skriv.far}
+                        tooltip={skriv.skal ?? undefined}
                         onClick={() => setRadera(rader.filter((p) => selectionState.selectedKeys.has(p.id)))}
                       />
                     </>

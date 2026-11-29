@@ -10,7 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Krocklank } from "@/components/crm/app/kit";
+import { Krocklank, useSkrivratt } from "@/components/crm/app/kit";
 import { CrmFel, crmAnrop } from "@/lib/crm/api";
 import { FALTKODER, kodtext } from "@/lib/crm/felkoder";
 import { GRUNDER, KALLTYPER, personnamn, type Kalltyp, type Personpost, type RattsligGrund } from "@/lib/crm/person";
@@ -90,6 +90,8 @@ export function PersonFormular({
   oppnaPost?: (id: string) => void;
 }>) {
   const { text } = useLocale();
+  // Läsrollen och kundbesöket sparar inget: formuläret går att läsa, men inte skicka (SK-039).
+  const skriv = useSkrivratt();
   const [v, setV] = useState<Varden>(() => varden(person));
   const [falt, setFalt] = useState<Partial<Record<Personfalt, Localized>>>({});
   const [allmant, setAllmant] = useState<Localized | null>(null);
@@ -153,7 +155,7 @@ export function PersonFormular({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!personnamn({ first_name: v.first_name.trim(), last_name: v.last_name.trim(), email: v.email.trim() })) {
       visaFel({ first_name: { sv: "Personen behöver ett namn eller en e-postadress.", en: "The person needs a name or an email address." } });
       return;
@@ -370,6 +372,8 @@ export function PersonFormular({
                 variant="primary"
                 label={ny ? text({ sv: "Skapa personen", en: "Create person" }) : text({ sv: "Spara ändringarna", en: "Save changes" })}
                 isLoading={sparar}
+                isDisabled={!skriv.far}
+                tooltip={skriv.skal ?? undefined}
               />
             </HStack>
           </LayoutFooter>

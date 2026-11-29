@@ -11,6 +11,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useSkrivratt } from "@/components/crm/app/kit";
 import { CrmFel, crmAnrop, type Person, type Sida } from "@/lib/crm/api";
 import { FORLUSTORSAKER, type Affar, type Affarssteg, type Forlustorsak } from "@/lib/crm/affar";
 import { FALTKODER, kodtext } from "@/lib/crm/felkoder";
@@ -85,6 +86,8 @@ export function AffarFormular({
   sparat: (a: Affar, ny: boolean) => void;
 }>) {
   const { text } = useLocale();
+  // Läsrollen och kundbesöket sparar inget: formuläret går att läsa, men inte skicka (SK-039).
+  const skriv = useSkrivratt();
   const forstaSteg = forvalStegId ?? steg.find((s) => s.type === "open")?.id ?? steg[0]?.id ?? null;
   const [v, setV] = useState<Varden>(() => varden(affar, forstaSteg, forvalBolagId ?? null));
   const [falt, setFalt] = useState<Partial<Record<Affarsfalt, Localized>>>({});
@@ -197,7 +200,7 @@ export function AffarFormular({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!v.name.trim()) {
       visaFel({ name: { sv: "Affären behöver ett namn.", en: "The deal needs a name." } });
       return;
@@ -435,6 +438,8 @@ export function AffarFormular({
                 variant="primary"
                 label={ny ? text({ sv: "Skapa affären", en: "Create deal" }) : text({ sv: "Spara ändringarna", en: "Save changes" })}
                 isLoading={sparar}
+                isDisabled={!skriv.far}
+                tooltip={skriv.skal ?? undefined}
               />
             </HStack>
           </LayoutFooter>

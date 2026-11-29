@@ -34,7 +34,7 @@ import { kallnamn } from "@/components/crm/app/BolagPanel";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { Tidslinje } from "@/components/crm/app/Tidslinje";
 import type { Personfalt } from "@/components/crm/app/PersonFormular";
-import { Kallpiller, Lankpiller, Postchip, tonFor, tonklass, useSmal } from "@/components/crm/app/kit";
+import { Kallpiller, Lankpiller, Postchip, tonFor, tonklass, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { dagtext } from "@/lib/crm/api";
 import { GRUNDER, KALLTYPER, personnamn, type Personpost } from "@/lib/crm/person";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -78,6 +78,8 @@ export function PersonPanel({
 }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte personen (SK-039).
+  const skriv = useSkrivratt();
   const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
   const oppen = person != null || laddar;
   const namn = person ? (personnamn(person) ?? text({ sv: "Namnlös person", en: "Unnamed person" })) : "";
@@ -89,7 +91,7 @@ export function PersonPanel({
   );
   const varde = (v: React.ReactNode, falt: Personfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)}>
+      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
         {text({ sv: "Lägg till", en: "Add" })}
       </button>
     ) : (
@@ -128,7 +130,7 @@ export function PersonPanel({
               ) : undefined
             }
             endContent={
-              person ? <IconButton label={text({ sv: "Redigera personen", en: "Edit person" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" onClick={() => redigera()} /> : undefined
+              person ? <IconButton label={text({ sv: "Redigera personen", en: "Edit person" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => redigera()} /> : undefined
             }
             onOpenChange={(o) => !o && stang()}
           />
@@ -291,7 +293,7 @@ export function PersonPanel({
                     </>
                   ) : null}
                 </Text>
-                <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" onClick={() => taBort(person)} />
+                <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => taBort(person)} />
               </HStack>
             </LayoutFooter>
           ) : undefined

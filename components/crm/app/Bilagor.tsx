@@ -11,7 +11,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Objektikon, type Ton } from "@/components/crm/app/kit";
+import { Objektikon, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { BILAGA_MAX, BILAGETYPER, CrmFel, crmAnrop, crmLaddaUpp, type Bilaga, type Sida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -51,6 +51,8 @@ const andelse = (namn: string) => namn.slice(namn.lastIndexOf(".") + 1).toLowerC
 export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: string; andrat?: (antal: number) => void }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
+  // Läsrollen och kundbesöket laddar inte upp och tar inte bort filer (SK-039).
+  const skriv = useSkrivratt();
   const [filer, setFiler] = useState<Bilaga[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [pagaende, setPagaende] = useState<Pagaende[]>([]);
@@ -91,7 +93,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
   }, []);
 
   async function laddaUpp(lista: File[]) {
-    if (!lista.length) return;
+    if (!lista.length || !skriv.far) return;
     const stamp = Date.now();
     const nya = lista.map((f, i) => ({ fil: f, rad: { nyckel: `${stamp}-${i}-${f.name}`, namn: f.name, storlek: f.size, fel: hinder(f) } }));
     setPagaende((forr) => [...nya.map((n) => n.rad), ...forr]);
@@ -158,6 +160,11 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
+        // Utan skrivrätt tas filen inte emot: ytan markeras inte och webbläsaren öppnar den inte heller.
+        if (!skriv.far) {
+          e.dataTransfer.dropEffect = "none";
+          return;
+        }
         setOver(true);
       }}
       onDragLeave={(e) => {
@@ -167,6 +174,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         setOver(false);
+        if (!skriv.far) return;
         void laddaUpp([...e.dataTransfer.files]);
       }}
     >
@@ -211,7 +219,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
             sv: "Offerter, avtal och bilder som hör till posten. Dra hit en fil eller välj en. Högst 10 MB per fil.",
             en: "Quotes, contracts and images that belong to the record. Drop a file here or choose one. At most 10 MB per file."
           })}
-          actions={<Button variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} onClick={() => valjare.current?.click()} />}
+          actions={<Button variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => valjare.current?.click()} />}
         />
       ) : (
         <>
@@ -221,7 +229,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
               {text({ sv: "Dra hit en fil eller välj en. Högst 10 MB per fil.", en: "Drop a file here or choose one. At most 10 MB per file." })}
             </Text>
             <span className="shrink-0">
-              <Button size="sm" variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={laddar} onClick={() => valjare.current?.click()} />
+              <Button size="sm" variant="secondary" label={text({ sv: "Ladda upp fil", en: "Upload file" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={laddar || !skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => valjare.current?.click()} />
             </span>
           </div>
           <ul className="flex flex-col" aria-label={text({ sv: "Filer", en: "Files" })}>
@@ -280,7 +288,7 @@ export function Bilagor({ objekt, id, andrat }: Readonly<{ objekt: Objekt; id: s
                     // Backenden svarar med Content-Disposition: attachment, så länken hämtar filen i stället för att öppna den.
                     href={`/api/snajp-support/crm/v1/attachments/${encodeURIComponent(b.id)}/content`}
                   />
-                  <IconButton label={text({ sv: `Ta bort ${namn}`, en: `Remove ${namn}` })} icon={<Icon icon={Trash2} size="sm" />} variant="ghost" className="crm-farlig" onClick={() => void taBort(b)} />
+                  <IconButton label={text({ sv: `Ta bort ${namn}`, en: `Remove ${namn}` })} icon={<Icon icon={Trash2} size="sm" />} variant="ghost" className="crm-farlig" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => void taBort(b)} />
                 </li>
               );
             })}

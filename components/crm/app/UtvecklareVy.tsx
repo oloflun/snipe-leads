@@ -24,7 +24,7 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Objektikon, Panelkort, Prick, Tabellskelett, useBestallning, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Objektikon, Panelkort, Prick, Tabellskelett, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Webhooks } from "@/components/crm/app/Webhooks";
 import { CrmFel, crmAnrop, type Nyckel } from "@/lib/crm/api";
@@ -50,6 +50,8 @@ export function UtvecklareVy() {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket skapar och återkallar inga nycklar (SK-039).
+  const skriv = useSkrivratt();
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
   const [nycklar, setNycklar] = useState<Nyckel[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
@@ -177,16 +179,16 @@ export function UtvecklareVy() {
               label={text({ sv: `Val för ${n.namn}`, en: `Options for ${n.namn}` })}
               alignment="end"
               size="sm"
-              items={[{ label: text({ sv: "Återkalla", en: "Revoke" }), icon: Ban, variant: "destructive", onClick: () => setAterkalla(n) }]}
+              items={[{ label: text({ sv: "Återkalla", en: "Revoke" }), icon: Ban, variant: "destructive", isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => setAterkalla(n) }]}
             />
           )
       }
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text]
+    [text, skriv.far]
   );
 
-  const nyNyckel = <Button variant="primary" label={text({ sv: "Ny nyckel", en: "New key" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setNy(true)} />;
+  const nyNyckel = <Button variant="primary" label={text({ sv: "Ny nyckel", en: "New key" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />;
   const laddar = nycklar == null && !fel;
 
   return (
@@ -265,7 +267,7 @@ export function UtvecklareVy() {
                     <MoreMenu
                       label={text({ sv: `Val för ${n.namn}`, en: `Options for ${n.namn}` })}
                       alignment="end"
-                      items={[{ label: text({ sv: "Återkalla", en: "Revoke" }), icon: Ban, variant: "destructive", onClick: () => setAterkalla(n) }]}
+                      items={[{ label: text({ sv: "Återkalla", en: "Revoke" }), icon: Ban, variant: "destructive", isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => setAterkalla(n) }]}
                     />
                   )
                 }
@@ -432,6 +434,7 @@ function NyckelnEnGang({ nyckel, namn, omfang, stang }: Readonly<{ nyckel: strin
 
 function NyNyckel({ oppen, stang, klar }: Readonly<{ oppen: boolean; stang: () => void; klar: (n: Nyckel) => void }>) {
   const { text } = useLocale();
+  const skriv = useSkrivratt();
   const [namn, setNamn] = useState("");
   const [valda, setValda] = useState<string[]>(["crm:las", "crm:synk"]);
   const [sparar, setSparar] = useState(false);
@@ -447,7 +450,7 @@ function NyNyckel({ oppen, stang, klar }: Readonly<{ oppen: boolean; stang: () =
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!namn.trim()) {
       setFel({ sv: "Nyckeln behöver ett namn.", en: "The key needs a name." });
       return;
@@ -511,7 +514,7 @@ function NyNyckel({ oppen, stang, klar }: Readonly<{ oppen: boolean; stang: () =
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} />
-              <Button type="submit" form="crm-ny-nyckel" variant="primary" label={text({ sv: "Skapa nyckeln", en: "Create key" })} isLoading={sparar} isDisabled={valda.length === 0} />
+              <Button type="submit" form="crm-ny-nyckel" variant="primary" label={text({ sv: "Skapa nyckeln", en: "Create key" })} isLoading={sparar} isDisabled={valda.length === 0 || !skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

@@ -12,7 +12,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Krocklank } from "@/components/crm/app/kit";
+import { Krocklank, useSkrivratt } from "@/components/crm/app/kit";
 import { CrmFel, RELATIONER, crmAnrop, orgnrVisning, type Bolag, type Relation } from "@/lib/crm/api";
 import { FALTKODER, kodtext } from "@/lib/crm/felkoder";
 import { REGISTERSTATUS, type Registerpost } from "@/lib/crm/register";
@@ -119,6 +119,8 @@ export function BolagFormular({
   oppnaPost?: (id: string) => void;
 }>) {
   const { text } = useLocale();
+  // Läsrollen och kundbesöket sparar inget: formuläret går att läsa, men inte skicka (SK-039).
+  const skriv = useSkrivratt();
   const [v, setV] = useState<Varden>(() => varden(bolag));
   const [falt, setFalt] = useState<Partial<Record<Bolagsfalt, Localized>>>({});
   const [allmant, setAllmant] = useState<Localized | null>(null);
@@ -248,7 +250,7 @@ export function BolagFormular({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!v.name.trim()) {
       visaFel({ name: { sv: "Bolaget behöver ett namn.", en: "The company needs a name." } });
       return;
@@ -482,6 +484,8 @@ export function BolagFormular({
                 variant="primary"
                 label={nytt ? text({ sv: "Skapa bolaget", en: "Create company" }) : text({ sv: "Spara ändringarna", en: "Save changes" })}
                 isLoading={sparar}
+                isDisabled={!skriv.far}
+                tooltip={skriv.skal ?? undefined}
               />
             </HStack>
           </LayoutFooter>

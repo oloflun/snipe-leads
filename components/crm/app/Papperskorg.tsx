@@ -9,7 +9,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Krocklank, Objektikon, Personchip, Postchip, Tabellskelett, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Krocklank, Objektikon, Personchip, Postchip, Tabellskelett, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { CrmFel, crmAnrop, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -57,6 +57,8 @@ export function Papperskorg<T extends Raderad>({
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket återställer inget (SK-039).
+  const skriv = useSkrivratt();
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
   const bolag = objekt === "companies";
   const affar = objekt === "deals";
@@ -169,6 +171,8 @@ export function Papperskorg<T extends Raderad>({
       label={text({ sv: "Återställ", en: "Restore" })}
       icon={<Icon icon={RotateCcw} size="sm" />}
       isLoading={arbetar === r.id}
+      isDisabled={!skriv.far}
+      tooltip={skriv.skal ?? undefined}
       onClick={() => void aterstall(r.post)}
       aria-label={text({ sv: `Återställ ${r.namn}`, en: `Restore ${r.namn}` })}
     />
@@ -225,7 +229,7 @@ export function Papperskorg<T extends Raderad>({
       }
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text, bolag, affar, krockar, arbetar, locale]
+    [text, bolag, affar, krockar, arbetar, locale, skriv.far]
   );
 
   const tomt = (

@@ -40,7 +40,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import type { Affarsfalt } from "@/components/crm/app/AffarFormular";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { Tidslinje } from "@/components/crm/app/Tidslinje";
-import { Personchip, Postchip, Prick, tonklass, useSmal, type Ton } from "@/components/crm/app/kit";
+import { Personchip, Postchip, Prick, tonklass, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
 import { FORLUSTORSAKER, STEGTYPER, belopp, sannolikhet, type Affar, type Affarssteg, type Stegtyp } from "@/lib/crm/affar";
 import { crmAnrop, dagtext, type Person } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -101,6 +101,8 @@ export function AffarPanel({
 }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte affären (SK-039).
+  const skriv = useSkrivratt();
   const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
   const [flik, setFlik] = useState<Flik>("oversikt");
   const [person, setPerson] = useState<string | null>(null);
@@ -144,7 +146,7 @@ export function AffarPanel({
   /** Ett tomt värde är en dämpad "Lägg till" som öppnar redigeringen på fältet. */
   const varde = (v: React.ReactNode, falt: Affarsfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)}>
+      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
         {text({ sv: "Lägg till", en: "Add" })}
       </button>
     ) : (
@@ -181,7 +183,7 @@ export function AffarPanel({
             }
             endContent={
               affar ? (
-                <IconButton label={text({ sv: "Redigera affären", en: "Edit deal" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" onClick={() => redigera()} />
+                <IconButton label={text({ sv: "Redigera affären", en: "Edit deal" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => redigera()} />
               ) : undefined
             }
             onOpenChange={(o) => !o && stang()}
@@ -228,6 +230,8 @@ export function AffarPanel({
                               size="sm"
                               variant="secondary"
                               value={affar.stage_id ?? undefined}
+                              isDisabled={!skriv.far}
+                              disabledMessage={skriv.skal ?? undefined}
                               onChange={(v) => v && v !== affar.stage_id && flytta(affar, v)}
                               // Stegets typ står i ord under namnet: pricken visar den bara med färg.
                               options={steg.map((s) => ({ value: s.id, label: s.name, icon: <Prick ton={STEGTON[s.type].ton} />, description: s.type === "open" ? undefined : text(STEGTYPER[s.type]) }))}
@@ -245,7 +249,8 @@ export function AffarPanel({
                                     variant="ghost"
                                     label={text({ sv: "Flytta upp i steget", en: "Move up in the stage" })}
                                     icon={<Icon icon={ArrowUp} size="sm" />}
-                                    isDisabled={flyttar || plats.plats <= 1}
+                                    isDisabled={!skriv.far || flyttar || plats.plats <= 1}
+                                    tooltip={skriv.skal ?? undefined}
                                     onClick={() => flyttaPlats(affar, true)}
                                   />
                                   <IconButton
@@ -253,7 +258,8 @@ export function AffarPanel({
                                     variant="ghost"
                                     label={text({ sv: "Flytta ned i steget", en: "Move down in the stage" })}
                                     icon={<Icon icon={ArrowDown} size="sm" />}
-                                    isDisabled={flyttar || plats.plats >= plats.antal}
+                                    isDisabled={!skriv.far || flyttar || plats.plats >= plats.antal}
+                                    tooltip={skriv.skal ?? undefined}
                                     onClick={() => flyttaPlats(affar, false)}
                                   />
                                 </span>
@@ -365,7 +371,7 @@ export function AffarPanel({
                     </>
                   ) : null}
                 </Text>
-                <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" onClick={() => taBort(affar)} />
+                <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => taBort(affar)} />
               </HStack>
             </LayoutFooter>
           ) : undefined

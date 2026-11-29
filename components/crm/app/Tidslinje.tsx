@@ -45,7 +45,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Objektikon, type Ton } from "@/components/crm/app/kit";
+import { Objektikon, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { FORLUSTORSAKER, belopp, type Forlustorsak } from "@/lib/crm/affar";
 import { CrmFel, SYSTEMNAMN, crmAnrop, type Bolag } from "@/lib/crm/api";
 import { faltetikett, uppraknat } from "@/lib/crm/felkoder";
@@ -297,6 +297,8 @@ export function Tidslinje({
   bolagAndrat?: (b: Bolag) => void;
 }>) {
   const { text, locale } = useLocale();
+  // Läsrollen och kundbesöket skriver inget på tidslinjen och bockar inte av (SK-039).
+  const skriv = useSkrivratt();
   // Panelen ligger under <bas>/<vy>; en affär på tidslinjen öppnas i <bas>/affarer.
   const bas = (usePathname() ?? "/crm/bolag").replace(/\/[^/]+\/?$/, "");
   const visa = useToast();
@@ -360,7 +362,7 @@ export function Tidslinje({
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (!skriver || sparar) return;
+    if (!skriver || sparar || !skriv.far) return;
     if (skriver === "utfall") return void sparaUtfall();
     let vag = "/v1/notes";
     let kropp: Record<string, unknown>;
@@ -468,8 +470,8 @@ export function Tidslinje({
           />
         )}
         items={[
-          { label: text({ sv: "Ändra", en: "Edit" }), icon: <Icon icon={Pencil} size="sm" />, onClick: () => void andra(p) },
-          { label: text({ sv: "Ta bort", en: "Delete" }), icon: <Icon icon={Trash2} size="sm" />, onClick: () => void taBort(p) }
+          { label: text({ sv: "Ändra", en: "Edit" }), icon: <Icon icon={Pencil} size="sm" />, isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => void andra(p) },
+          { label: text({ sv: "Ta bort", en: "Delete" }), icon: <Icon icon={Trash2} size="sm" />, isDisabled: !skriv.far, description: skriv.skal ?? undefined, onClick: () => void taBort(p) }
         ]}
       />
     ) : null;
@@ -546,12 +548,12 @@ export function Tidslinje({
   const idag = new Date().toISOString();
 
   const knapp = (slag: Skriver, ikon: LucideIcon, namn: Localized) => (
-    <Button size="sm" variant="secondary" label={text(namn)} icon={<Icon icon={ikon} size="sm" />} onClick={() => setSkriver(slag)} />
+    <Button size="sm" variant="secondary" label={text(namn)} icon={<Icon icon={ikon} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setSkriver(slag)} />
   );
   const fot = (
     <div className="flex items-center justify-end gap-2">
       <Button size="sm" variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} onClick={stang} />
-      <Button size="sm" type="submit" variant="primary" label={text({ sv: "Spara", en: "Save" })} isLoading={sparar} />
+      <Button size="sm" type="submit" variant="primary" label={text({ sv: "Spara", en: "Save" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
     </div>
   );
   const kravs = saknas ? { type: "error" as const, message: text({ sv: "Skriv något först.", en: "Write something first." }) } : undefined;
@@ -801,6 +803,8 @@ export function Tidslinje({
                     label={text({ sv: `Klar: ${p.title ?? "uppgiften"}`, en: `Done: ${p.title ?? "the task"}` })}
                     isLabelHidden
                     value={false}
+                    isDisabled={!skriv.far}
+                    disabledMessage={skriv.skal ?? undefined}
                     onChange={(v, e) => {
                       // Raden försvinner när den bockats: fokus går till nästa uppgift, annars till skrivytans knappar.
                       const rad = e.target.closest("li");

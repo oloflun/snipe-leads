@@ -24,7 +24,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { CrmFel, crmAnrop, type Leverans, type Webhook } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -120,6 +120,9 @@ export function Webhooks() {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket skapar, slår av och tar inte bort webhooks (SK-039).
+  const skriv = useSkrivratt();
+  const avstangt = { isDisabled: !skriv.far, description: skriv.skal ?? undefined };
   const params = useSearchParams();
   const adressens = params?.get("webhook") ?? null;
   const [oppenId, setOppenId] = useState<string | null>(adressens);
@@ -205,10 +208,10 @@ export function Webhooks() {
   const meny = (w: Webhook) => [
     { label: text({ sv: "Leveranslogg", en: "Delivery log" }), icon: History, onClick: () => sattOppen(w.id) },
     w.active
-      ? { label: text({ sv: "Slå av", en: "Turn off" }), icon: PowerOff, onClick: () => void slaPa(w, false) }
-      : { label: text({ sv: "Slå på", en: "Turn on" }), icon: Power, onClick: () => void slaPa(w, true) },
+      ? { label: text({ sv: "Slå av", en: "Turn off" }), icon: PowerOff, ...avstangt, onClick: () => void slaPa(w, false) }
+      : { label: text({ sv: "Slå på", en: "Turn on" }), icon: Power, ...avstangt, onClick: () => void slaPa(w, true) },
     { type: "divider" as const },
-    { label: text({ sv: "Ta bort", en: "Delete" }), icon: Trash2, variant: "destructive" as const, onClick: () => setTaBort(w) }
+    { label: text({ sv: "Ta bort", en: "Delete" }), icon: Trash2, variant: "destructive" as const, ...avstangt, onClick: () => setTaBort(w) }
   ];
 
   const handelsetext = (w: Webhook) =>
@@ -268,7 +271,7 @@ export function Webhooks() {
     [text, arbetar, sattOppen]
   );
 
-  const nyKnapp = <Button variant="secondary" label={text({ sv: "Ny webhook", en: "New webhook" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setNy(true)} />;
+  const nyKnapp = <Button variant="secondary" label={text({ sv: "Ny webhook", en: "New webhook" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />;
   const oppen = oppenId ? (webhooks?.find((w) => w.id === oppenId) ?? null) : null;
 
   return (
@@ -469,6 +472,8 @@ function Leveranspanel({
 }>) {
   const { text } = useLocale();
   const visa = useToast();
+  // Slå på, testanropet och Skicka om skriver: avstängda för läsrollen och under kundbesök (SK-039).
+  const skriv = useSkrivratt();
   const [leveranser, setLeveranser] = useState<Leverans[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [hamtar, setHamtar] = useState(false);
@@ -578,7 +583,7 @@ function Leveranspanel({
                     sv: `Leveranserna misslyckades ${w.consecutive_failures} gånger i rad${w.last_error ? ` (senast: ${w.last_error})` : ""}. Se till att adressen svarar med 2xx och slå sedan på webhooken igen; räknaren börjar då om.`,
                     en: `Deliveries failed ${w.consecutive_failures} times in a row${w.last_error ? ` (last: ${w.last_error})` : ""}. Make sure the address answers with 2xx, then turn the webhook on again; the count then starts over.`
                   })}
-                  endContent={<Button size="sm" label={text({ sv: "Slå på igen", en: "Turn on again" })} isLoading={arbetar} onClick={() => slaPa(w)} />}
+                  endContent={<Button size="sm" label={text({ sv: "Slå på igen", en: "Turn on again" })} isLoading={arbetar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => slaPa(w)} />}
                 />
               ) : avstangd ? (
                 <Banner
@@ -586,7 +591,7 @@ function Leveranspanel({
                   container="card"
                   title={text({ sv: "Webhooken är avslagen", en: "The webhook is turned off" })}
                   description={text({ sv: "Inga händelser skickas förrän den slås på igen.", en: "No events are sent until it is turned on again." })}
-                  endContent={<Button size="sm" label={text({ sv: "Slå på", en: "Turn on" })} isLoading={arbetar} onClick={() => slaPa(w)} />}
+                  endContent={<Button size="sm" label={text({ sv: "Slå på", en: "Turn on" })} isLoading={arbetar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => slaPa(w)} />}
                 />
               ) : null}
 
@@ -607,7 +612,8 @@ function Leveranspanel({
                     label={text({ sv: "Skicka testanrop", en: "Send test call" })}
                     icon={<Icon icon={Send} size="sm" />}
                     isLoading={skickar === "test"}
-                    isDisabled={!w || !w.active}
+                    isDisabled={!w || !w.active || !skriv.far}
+                    tooltip={skriv.skal ?? undefined}
                     onClick={() =>
                       w &&
                       void skicka(`/v1/webhooks/${encodeURIComponent(w.id)}/test`, "test", {
@@ -688,6 +694,8 @@ function Leveranspanel({
                             variant="secondary"
                             label={text({ sv: "Skicka om", en: "Send again" })}
                             isLoading={skickar === l.id}
+                            isDisabled={!skriv.far}
+                            tooltip={skriv.skal ?? undefined}
                             onClick={() =>
                               void skicka(`/v1/webhooks/${encodeURIComponent(w.id)}/deliveries/${encodeURIComponent(l.id)}/retry`, l.id, {
                                 sv: "Leveransen skickas om. Utfallet syns i loggen.",
@@ -726,6 +734,7 @@ function Leveranspanel({
 
 function NyWebhook({ oppen, handelser, stang, skapad }: Readonly<{ oppen: boolean; handelser: string[]; stang: () => void; skapad: (w: Webhook) => void }>) {
   const { text } = useLocale();
+  const skriv = useSkrivratt();
   const [url, setUrl] = useState("");
   const [beskrivning, setBeskrivning] = useState("");
   const [alla, setAlla] = useState(true);
@@ -760,7 +769,7 @@ function NyWebhook({ oppen, handelser, stang, skapad }: Readonly<{ oppen: boolea
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!/^https:\/\//i.test(url.trim())) {
       setUrlfel({ sv: "Adressen ska börja med https://.", en: "The address must start with https://." });
       return;
@@ -868,7 +877,7 @@ function NyWebhook({ oppen, handelser, stang, skapad }: Readonly<{ oppen: boolea
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} />
-              <Button type="submit" form="crm-ny-webhook" variant="primary" label={text({ sv: "Skapa webhooken", en: "Create webhook" })} isLoading={sparar} />
+              <Button type="submit" form="crm-ny-webhook" variant="primary" label={text({ sv: "Skapa webhooken", en: "Create webhook" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

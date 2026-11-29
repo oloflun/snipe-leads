@@ -50,7 +50,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Tabellskelett, tonFor, tonklass, useBestallning, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, type Anslutning, type Korning, type Relation } from "@/lib/crm/api";
 import { SYNKPULS, avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
@@ -139,6 +139,8 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket skapar och ändrar inga anslutningar (SK-039).
+  const skriv = useSkrivratt();
   const params = useSearchParams();
   const adressensKorning = params?.get("korning") ?? null;
   // Panelen följer adressen men hålls också i eget läge: replaceState når inte
@@ -353,7 +355,7 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
     { v: "fel", namn: { sv: "Misslyckade", en: "Failed" } }
   ];
 
-  const nyAnslutning = <Button variant="primary" label={text({ sv: "Ny anslutning", en: "New connection" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setNy(true)} />;
+  const nyAnslutning = <Button variant="primary" label={text({ sv: "Ny anslutning", en: "New connection" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />;
 
   return (
     <Sida
@@ -422,7 +424,7 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
                     oppnaKorning={(id) => sattKorning(id)}
                   />
                 ))}
-                <button type="button" className="crm-nytt-kort" onClick={() => setNy(true)}>
+                <button type="button" className="crm-nytt-kort" onClick={() => setNy(true)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
                   <span aria-hidden className="inline-flex size-9 items-center justify-center rounded-full bg-ink/[0.05]">
                     <Icon icon={Plus} size="sm" color="inherit" />
                   </span>
@@ -575,10 +577,12 @@ function Anslutningskort({
   const { text, locale } = useLocale();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const namn = systemnamnFor(a);
+  // Menyn går att öppna och läsa, men valen är avstängda med skälet för läsrollen och kundbesöket (SK-039).
+  const skriv = useSkrivratt();
   const bock = (pa: boolean) => (pa ? <Icon icon={Check} size="sm" color="secondary" /> : undefined);
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
 
-  const meny: DropdownMenuOption[] = [
+  const allaVal: DropdownMenuOption[] = [
     a.active
       ? { label: text({ sv: "Pausa", en: "Pause" }), icon: Pause, description: text({ sv: "Källan kan inte synka förrän ni återupptar.", en: "The source cannot sync until you resume." }), onClick: () => andra({ active: false }, { sv: `${namn} är pausad.`, en: `${namn} is paused.` }) }
       : { label: text({ sv: "Återuppta", en: "Resume" }), icon: Play, onClick: () => andra({ active: true }, { sv: `${namn} är aktiv igen.`, en: `${namn} is active again.` }) },
@@ -621,6 +625,9 @@ function Anslutningskort({
     { type: "divider" },
     { label: text({ sv: "Ta bort anslutningen", en: "Delete the connection" }), icon: Trash2, variant: "destructive", onClick: taBort }
   ];
+  const meny: DropdownMenuOption[] = skriv.far
+    ? allaVal
+    : allaVal.map((m) => ("type" in m && m.type === "divider" ? m : ({ ...m, isDisabled: true, description: skriv.skal ?? undefined } as DropdownMenuOption)));
 
   return (
     <Card padding={5} className={a.active ? "crm-anslutning" : "crm-anslutning crm-anslutning-pausad"} height="100%">
@@ -1056,6 +1063,7 @@ function EnklaOrd({ k, utanSkal }: Readonly<{ k: Korning; utanSkal: number }>) {
 
 function NyAnslutning({ oppen, stang, skapad }: Readonly<{ oppen: boolean; stang: () => void; skapad: (a: Anslutning) => void }>) {
   const { text } = useLocale();
+  const skriv = useSkrivratt();
   const [namn, setNamn] = useState("");
   const [system, setSystem] = useState("generisk");
   const [konflikt, setKonflikt] = useState<Anslutning["conflict_rule"]>("source_wins");
@@ -1082,7 +1090,7 @@ function NyAnslutning({ oppen, stang, skapad }: Readonly<{ oppen: boolean; stang
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!namn.trim()) {
       setNamnfel({ sv: "Anslutningen behöver ett namn.", en: "The connection needs a name." });
       return;
@@ -1194,7 +1202,7 @@ function NyAnslutning({ oppen, stang, skapad }: Readonly<{ oppen: boolean; stang
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} />
-              <Button type="submit" form="crm-ny-anslutning" variant="primary" label={text({ sv: "Skapa anslutningen", en: "Create connection" })} isLoading={sparar} />
+              <Button type="submit" form="crm-ny-anslutning" variant="primary" label={text({ sv: "Skapa anslutningen", en: "Create connection" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }

@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { useSkrivratt } from "@/components/crm/app/kit";
 import { CrmFel, crmAnrop, type Bolag } from "@/lib/crm/api";
 import { FALT, uppraknat } from "@/lib/crm/felkoder";
 import { REGISTERNAMN, REGISTERSTATUS, type Berikning } from "@/lib/crm/register";
@@ -29,6 +30,8 @@ export function Registret({
   uppdaterat
 }: Readonly<{ bolag: Bolag; etikett: { position: "start"; width: number }; sparrvag: string; uppdaterat?: (b: Bolag) => void }>) {
   const { text } = useLocale();
+  // Hämtningen skriver registrets uppgifter på bolaget: avstängd för läsrollen och under kundbesök (SK-039).
+  const skriv = useSkrivratt();
   const [hamtar, setHamtar] = useState<"fyll" | "skriv" | null>(null);
   const [utfall, setUtfall] = useState<Berikning | null>(null);
   const [fel, setFel] = useState<Localized | null>(null);
@@ -49,7 +52,7 @@ export function Registret({
   const namn = (falt: string[]) => uppraknat(falt.map((f) => (FALT[f] ? text(FALT[f].naken) : f)), text({ sv: "och", en: "and" }));
 
   async function hamta(skrivOver: boolean) {
-    if (hamtar) return;
+    if (hamtar || !skriv.far) return;
     const fragat = bolag.id;
     setHamtar(skrivOver ? "skriv" : "fyll");
     setFel(null);
@@ -112,7 +115,8 @@ export function Registret({
             variant="secondary"
             label={status ? text({ sv: "Hämta igen", en: "Fetch again" }) : text({ sv: "Hämta ur registret", en: "Fetch from the registry" })}
             isLoading={hamtar === "fyll"}
-            isDisabled={!bolag.org_number || hamtar === "skriv"}
+            isDisabled={!bolag.org_number || hamtar === "skriv" || !skriv.far}
+            tooltip={skriv.skal ?? undefined}
             onClick={() => void hamta(false)}
           />
           <span className="text-[0.8125rem] text-ink-muted">
@@ -157,7 +161,7 @@ export function Registret({
                     })}
                   </p>
                   <Button size="sm" variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} onClick={() => setBekraftar(false)} />
-                  <Button size="sm" variant="secondary" label={text({ sv: "Skriv över", en: "Overwrite" })} isLoading={hamtar === "skriv"} onClick={() => void hamta(true)} />
+                  <Button size="sm" variant="secondary" label={text({ sv: "Skriv över", en: "Overwrite" })} isLoading={hamtar === "skriv"} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => void hamta(true)} />
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -167,7 +171,7 @@ export function Registret({
                       en: `The registry says otherwise about ${namn(utfall.skipped)}. The company's own values stay.`
                     })}
                   </p>
-                  <Button size="sm" variant="ghost" label={text({ sv: "Skriv över med registrets", en: "Overwrite with the registry's" })} isDisabled={hamtar != null} onClick={() => setBekraftar(true)} />
+                  <Button size="sm" variant="ghost" label={text({ sv: "Skriv över med registrets", en: "Overwrite with the registry's" })} isDisabled={hamtar != null || !skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setBekraftar(true)} />
                 </div>
               )
             ) : null}

@@ -51,7 +51,7 @@ import type { Bolagsfalt } from "@/components/crm/app/BolagFormular";
 import { STEGTON } from "@/components/crm/app/AffarPanel";
 import { Bilagor } from "@/components/crm/app/Bilagor";
 import { LEADLAGE, Tidslinje } from "@/components/crm/app/Tidslinje";
-import { Kallpiller, Lankpiller, Personchip, Prick, Privatpersonetikett, Relationsetikett, tonFor, tonklass, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kallpiller, Lankpiller, Personchip, Prick, Privatpersonetikett, Relationsetikett, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { belopp, type Affar, type Affarssteg } from "@/lib/crm/affar";
 import { SYSTEMNAMN, crmAnrop, dagtext, orgnrVisning, type Bolag, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -109,6 +109,8 @@ export function BolagPanel({
 }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte bolaget (SK-039).
+  const skriv = useSkrivratt();
   // Panelen ligger under <bas>/bolag; personerna öppnas i <bas>/personer.
   const vag = usePathname() ?? "/crm/bolag";
   const personerVag = vag.replace(/\/bolag\/?$/, "/personer");
@@ -211,7 +213,7 @@ export function BolagPanel({
   /** Ett tomt värde är en dämpad "Lägg till" som öppnar redigeringen på fältet. */
   const varde = (v: React.ReactNode, falt: Bolagsfalt) =>
     v == null || v === "" || v === false ? (
-      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)}>
+      <button type="button" className="crm-lagg-till" onClick={() => redigera(falt)} disabled={!skriv.far} title={skriv.skal ?? undefined}>
         {text({ sv: "Lägg till", en: "Add" })}
       </button>
     ) : (
@@ -264,7 +266,7 @@ export function BolagPanel({
             }
             endContent={
               bolag ? (
-                <IconButton label={text({ sv: "Redigera bolaget", en: "Edit company" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" onClick={() => redigera()} />
+                <IconButton label={text({ sv: "Redigera bolaget", en: "Edit company" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => redigera()} />
               ) : undefined
             }
             onOpenChange={(o) => !o && stang()}
@@ -584,6 +586,8 @@ export function BolagPanel({
                   variant="ghost"
                   icon={<Icon icon={Trash2} size="sm" />}
                   className="crm-farlig"
+                  isDisabled={!skriv.far}
+                  tooltip={skriv.skal ?? undefined}
                   onClick={() => taBort(bolag)}
                 />
               </HStack>

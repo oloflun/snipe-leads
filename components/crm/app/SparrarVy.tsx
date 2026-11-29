@@ -19,7 +19,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Tabellskelett, grannfokus, useBestallning, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Tabellskelett, grannfokus, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel, crmAnrop, orgnrVisning, type Sida as Svarssida } from "@/lib/crm/api";
@@ -79,6 +79,8 @@ export function SparrarVy() {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
+  // Läsrollen och kundbesöket lägger inte in och häver inga spärrar (SK-039).
+  const skriv = useSkrivratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -189,7 +191,7 @@ export function SparrarVy() {
   );
   const kanalmarke = useCallback((s: Sparr) => <Badge variant={s.channel === "all" ? "error" : "neutral"} label={text(SPARRKANALER[s.channel])} />, [text]);
   const havknapp = (s: Sparr) => (
-    <Button size={smal ? "md" : "sm"} variant="secondary" label={text({ sv: "Häv", en: "Lift" })} isLoading={haver === s.id} onClick={() => void hav(s)} aria-label={text({ sv: `Häv spärren för ${s.value}`, en: `Lift the block for ${s.value}` })} />
+    <Button size={smal ? "md" : "sm"} variant="secondary" label={text({ sv: "Häv", en: "Lift" })} isLoading={haver === s.id} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => void hav(s)} aria-label={text({ sv: `Häv spärren för ${s.value}`, en: `Lift the block for ${s.value}` })} />
   );
 
   const kolumner = useMemo<TableColumn<Sparr>[]>(
@@ -239,7 +241,7 @@ export function SparrarVy() {
           ])
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text, vardecell, kanalmarke, havda, haver, smal]
+    [text, vardecell, kanalmarke, havda, haver, smal, skriv.far]
   );
 
   const tomt = fraga ? (
@@ -268,8 +270,8 @@ export function SparrarVy() {
       })}
       actions={
         <HStack gap={2}>
-          <Button label={text({ sv: "Ladda upp lista", en: "Upload list" })} variant="secondary" icon={<Icon icon={Upload} size="sm" />} onClick={() => setDialog("lista")} />
-          <Button label={text({ sv: "Ny spärr", en: "New block" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} onClick={() => setDialog("ny")} />
+          <Button label={text({ sv: "Ladda upp lista", en: "Upload list" })} variant="secondary" icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("lista")} />
+          <Button label={text({ sv: "Ny spärr", en: "New block" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("ny")} />
         </HStack>
       }
     />
@@ -338,8 +340,8 @@ export function SparrarVy() {
       atgarder={
         <>
           {smal ? null : <Button variant="ghost" label={text({ sv: "Kontrollera", en: "Check" })} icon={<Icon icon={SearchCheck} size="sm" />} onClick={() => setDialog("kontroll")} />}
-          {smal ? null : <Button variant="secondary" label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} onClick={() => setDialog("lista")} />}
-          <Button variant="primary" label={text({ sv: "Ny spärr", en: "New block" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setDialog("ny")} />
+          {smal ? null : <Button variant="secondary" label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("lista")} />}
+          <Button variant="primary" label={text({ sv: "Ny spärr", en: "New block" })} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("ny")} />
         </>
       }
       vyrad={
@@ -368,7 +370,7 @@ export function SparrarVy() {
           {smal ? (
             <>
               <Button variant="ghost" size="md" label={text({ sv: "Kontrollera", en: "Check" })} onClick={() => setDialog("kontroll")} />
-              <Button variant="ghost" size="md" label={text({ sv: "Lista", en: "List" })} aria-label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} onClick={() => setDialog("lista")} />
+              <Button variant="ghost" size="md" label={text({ sv: "Lista", en: "List" })} aria-label={text({ sv: "Ladda upp lista", en: "Upload list" })} icon={<Icon icon={Upload} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setDialog("lista")} />
             </>
           ) : null}
         </>
@@ -429,6 +431,7 @@ export function SparrarVy() {
 function NySparr({ oppen, stang, sparad }: Readonly<{ oppen: boolean; stang: () => void; sparad: () => void }>) {
   const { text } = useLocale();
   const visa = useToast();
+  const skriv = useSkrivratt();
   const [kanal, setKanal] = useState<Sparrkanal>("all");
   const [slag, setSlag] = useState<Sparrslag>("email");
   const [varde, setVarde] = useState("");
@@ -458,7 +461,7 @@ function NySparr({ oppen, stang, sparad }: Readonly<{ oppen: boolean; stang: () 
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || !skriv.far) return;
     if (!varde.trim()) {
       setFalt({ value: { sv: "Skriv det som ska spärras.", en: "Enter what to block." } });
       return;
@@ -553,7 +556,7 @@ function NySparr({ oppen, stang, sparad }: Readonly<{ oppen: boolean; stang: () 
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-sparrformular" variant="primary" label={text({ sv: "Spärra", en: "Block" })} isLoading={sparar} />
+              <Button type="submit" form="crm-sparrformular" variant="primary" label={text({ sv: "Spärra", en: "Block" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
             </HStack>
           </LayoutFooter>
         }
@@ -646,6 +649,7 @@ function Listuppladdning({
   klar: (ut: Importutfall) => void;
 }>) {
   const { text, locale } = useLocale();
+  const skriv = useSkrivratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const [kanal, setKanal] = useState<Sparrkanal>("phone");
   const [orsak, setOrsak] = useState<Sparrorsak>("nix");
@@ -694,7 +698,7 @@ function Listuppladdning({
 
   async function laddaUpp(e: React.FormEvent) {
     e.preventDefault();
-    if (forlopp || varden.length === 0) return;
+    if (forlopp || varden.length === 0 || !skriv.far) return;
     const ut: Importutfall = { tillagda: 0, redan: 0, ogiltiga: [], ogiltigaAntal: 0, totalt: varden.length, skickade: 0, pagick: true, fel: null };
     // API:t tar ett slag per anrop. Varje värde får sitt slag ur hur det ser ut, och det som inte går att
     // spärra i kanalen står i utfallet utan att skickas. I kanalen Telefon prövas allt utom organisationsnummer som nummer.
@@ -889,7 +893,8 @@ function Listuppladdning({
                     type="submit"
                     form="crm-sparrlista"
                     variant="primary"
-                    isDisabled={varden.length === 0}
+                    isDisabled={varden.length === 0 || !skriv.far}
+                    tooltip={skriv.skal ?? undefined}
                     isLoading={pagar}
                     label={
                       varden.length === 1
