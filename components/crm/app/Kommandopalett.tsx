@@ -20,6 +20,7 @@ import { STATUS_ETIKETT } from "@/lib/crm/iris/lead";
 import { sektionsvag, synligaSektioner } from "@/lib/crm/installningar";
 import type { Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
+import { useNarCrm } from "@/components/crm/app/Tillagg";
 
 /** Varje träff bär sin grupp och vad ett val ska göra. */
 type Traff = SearchableItem<{
@@ -94,6 +95,9 @@ export function Kommandopalett({
   const { far: farSkriva } = useSkrivratt();
   // Kör Iris är agenternas data: under ett kundbesök märks körningen som test och släpps igenom (steg 4.4).
   const { far: farKoraIris } = useSkrivratt("test");
+  // Skapa-gruppen och bolagssöket hör till tillägget Snajp CRM: utan det leder de bara till sidan om
+  // tillägget, och sökningen gav ett 403 mot CRM-API:t vid varje tangent (K2, 2026-11-29).
+  const harCrm = useNarCrm();
   const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
   // Bolagssöket bland leads finns där Leads finns (produkten Leads).
   const harLeads = poster.some((p) => p.nyckel === "iris/leads");
@@ -135,7 +139,7 @@ export function Kommandopalett({
           auxiliaryData: { group: installningar, slag: "ga", mal: sektionsvag(bas, sektion.nyckel), ikon: sektion.ikon, ton: "mineral", sok: installningar }
         };
       }),
-      ...(farSkriva ? skapa : []),
+      ...(farSkriva && harCrm ? skapa : []),
       ...(farKoraIris && harKorningar
         ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/korningar?ny=1`, ikon: Radar } }]
         : []),
@@ -147,7 +151,7 @@ export function Kommandopalett({
         ? [{ id: "gor:bytkund", label: text({ sv: "Byt kund", en: "Switch customer" }), auxiliaryData: { group: text({ sv: "Plattform", en: "Platform" }), slag: "gor" as const, mal: "", ikon: Repeat } }]
         : [])
     ];
-  }, [text, bas, poster, sektioner, bytKund, farSkriva, farKoraIris, harKorningar, harListor]);
+  }, [text, bas, poster, sektioner, bytKund, farSkriva, harCrm, farKoraIris, harKorningar, harListor]);
 
   // Stabil källa: en ny källa medan paletten är öppen kör om sökningen.
   const kalla = useMemo<SearchSource<Traff>>(() => {
@@ -170,15 +174,17 @@ export function Kommandopalett({
         const fragan = fraga.trim();
         // Bolagen i registret och leadsen hämtas samtidigt; en sökning som faller ger bara ingen grupp.
         const [bolagen, leadsen] = await Promise.all([
-          crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fragan, limit: "8", sort: "name" })}`, { signal: denna.signal }).then(
-            (sida) =>
-              sida.data.map<Traff>((b) => ({
-                id: `bolag:${b.id}`,
-                label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
-                auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
-              })),
-            () => [] as Traff[]
-          ),
+          harCrm
+            ? crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fragan, limit: "8", sort: "name" })}`, { signal: denna.signal }).then(
+              (sida) =>
+                sida.data.map<Traff>((b) => ({
+                  id: `bolag:${b.id}`,
+                  label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
+                  auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
+                })),
+              () => [] as Traff[]
+            )
+            : Promise.resolve([] as Traff[]),
           harLeads && fragan.length <= 100
             ? irisAnrop<{ traffar?: Leadstraff[] }>(`/leads/sok?${new URLSearchParams({ q: fragan })}`, { signal: denna.signal }).then(
                 (svar) =>
@@ -202,7 +208,7 @@ export function Kommandopalett({
         return [...lokala, ...bolagen, ...leadsen];
       }
     };
-  }, [kommandon, text, bas, harLeads]);
+  }, [kommandon, text, bas, harLeads, harCrm]);
 
   return (
     <CommandPalette<Traff>

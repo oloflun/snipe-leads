@@ -5,7 +5,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { btnLiten, btnSecondary } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { KONTAKT_MEJL, mejlaOss } from "@/components/marketing/copy";
-import { PAKET, PRIS_PREFIX, PRIS_SAKNAS, formateraPris } from "@/lib/pricing";
+import { PAKET } from "@/lib/pricing";
 import { useLocale } from "@/lib/i18n";
 
 /**
@@ -23,8 +23,9 @@ import { useLocale } from "@/lib/i18n";
  *
  * Visar det vi FAKTISKT vet: vilka produkter arbetsytan har (samma
  * `products` som grindar varje flik, härlett ur entitlements på servern) och
- * vad de paketen kostar enligt `lib/pricing.ts` — samma källa som prislistan
- * på webbplatsen, så de två aldrig kan säga olika saker.
+ * vad paketet innehåller enligt `lib/pricing.ts`. Inget belopp: priset sätts
+ * per kund och står i avtalet (Antons beslut 2026-11-29, inga priser i någon
+ * vy).
  *
  * Förbrukning står INTE här. Vi mäter den inte per arbetsyta ännu, och en
  * uppmätt-ser-ut-siffra är värre än ingen: den enda som kan falsifiera den är
@@ -53,7 +54,6 @@ const PAKET_FOR_PRODUKTER: Record<string, string> = {
 export function PlanSettings() {
   const { products, addons, workspaceName } = useDashboard();
   const { text } = useLocale();
-  const perManad = text({ sv: "/mån", en: "/mo" });
 
   const nyckel = [...products].sort().join("+");
   const paketId = PAKET_FOR_PRODUKTER[nyckel];
@@ -71,14 +71,7 @@ export function PlanSettings() {
           <div className="col-span-12 md:col-span-6">
             {paket ? (
               <>
-                <p className="flex items-baseline gap-2">
-                  <span className="text-[1.0625rem] font-semibold">{paket.namn}</span>
-                  <span className="text-[0.9375rem] text-mineral">
-                    {paket.prisPerManad === null
-                      ? text(PRIS_SAKNAS)
-                      : `${text(PRIS_PREFIX)} ${formateraPris(paket.prisPerManad)}${perManad}`}
-                  </span>
-                </p>
+                <p className="text-[1.0625rem] font-semibold">{paket.namn}</p>
                 <p className="mt-2 max-w-[58ch] text-[0.9375rem] leading-6 text-ink-muted">
                   {text(paket.beskrivning)}
                 </p>
@@ -154,7 +147,10 @@ export function PlanSettings() {
             ) : (
               text({ sv: "er arbetsyta", en: "your workspace" })
             )}
-            {text({ sv: ". Ingen kortbetalning görs här i appen.", en: ". No card payment is made here in the app." })}
+            {text({
+              sv: ". Priset står i ert avtal, och ingen kortbetalning görs här i appen.",
+              en: ". The price is set out in your agreement, and no card payment is made here in the app."
+            })}
           </p>
           <p className="mt-3 max-w-[62ch] text-[0.9375rem] leading-6 text-ink-muted">
             {text({

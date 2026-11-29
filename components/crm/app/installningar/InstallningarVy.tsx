@@ -53,7 +53,7 @@ export function InstallningarVy({
 
   return (
     <>
-      {post.nyckel === "foretaget" ? <ForetagetSektion /> : null}
+      {post.nyckel === "foretaget" ? <ForetagetSektion bas={bas} /> : null}
       {post.nyckel === "vad-ni-saljer" ? <VadNiSaljerSektion kalla={affarskalla} /> : null}
       {post.nyckel === "kunskapsbas" ? <KunskapsbasSektion /> : null}
       {post.nyckel === "rost" ? <RostSektion /> : null}

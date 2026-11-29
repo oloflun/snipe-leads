@@ -152,7 +152,7 @@ export const shared = {
   //: till, bokmärker och skickar vidare. Priser är kvar som ankare av precis
   //: det gamla skälet — prissektionen är en del av säljargumentet där den står.
   menyBokaDemo: { sv: "Boka demo", en: "Book a demo" },
-  menyPriser: { sv: "Priser & planer", en: "Pricing & plans" },
+  menyPriser: { sv: "Pris och offert", en: "Pricing and quotes" },
   menyFaq: { sv: "FAQ", en: "FAQ" },
   menyTeam: { sv: "Vårt team", en: "Our team" },
   menyDataskydd: { sv: "Dataskydd", en: "Data protection" },

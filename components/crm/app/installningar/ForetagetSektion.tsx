@@ -11,6 +11,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { uppraknat } from "@/lib/crm/felkoder";
 import { useLocale, type Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
+import { sektionsvag } from "@/lib/crm/installningar";
 
 /** Produkternas namn som de heter i CRM:ets sidofält (lib/crm/navigering.ts: KATEGORIER). */
 const PRODUKTNAMN: Record<ProductKey, Localized> = {
@@ -35,7 +36,7 @@ const PRODUKTNAMN: Record<ProductKey, Localized> = {
  *   läsrollen och under ett kundbesök (`useSkrivratt`). I dagens app är den
  *   öppen för alla.
  */
-export function ForetagetSektion() {
+export function ForetagetSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const { workspaceName, products, isDemo } = useDashboard();
   const skriv = useSkrivratt();
@@ -70,8 +71,10 @@ export function ForetagetSektion() {
               <Button
                 variant="secondary"
                 size="sm"
-                label={text({ sv: "Ändra i uppstartsformuläret", en: "Edit in the onboarding form" })}
-                href={skriv.far ? "/onboarding" : undefined}
+                label={text({ sv: "Ändra under Vad ni säljer", en: "Edit under What you sell" })}
+                // Uppstartsformuläret öppnas inte igen för en kund som gått igenom det (redirectIfOnboarded
+                // skickar till startsidan): uppgifterna ändras i sektionen Vad ni säljer (K2, 2026-11-29).
+                href={skriv.far ? sektionsvag(bas, "vad-ni-saljer") : undefined}
                 isDisabled={!skriv.far}
                 tooltip={skriv.skal ?? undefined}
               />

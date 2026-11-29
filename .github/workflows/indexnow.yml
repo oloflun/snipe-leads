@@ -2,9 +2,8 @@
 # Copilots webbsökning) efter varje release till main som rör webben.
 #
 # Väntar först några minuter, så att Railway hinner deploya, och sedan tills
-# sajten visar priserna i lib/pricing.ts och varje sökordssida i
-# lib/landningar.ts. En anmälan före deployen hade fått Bing att hämta den
-# gamla sidan med det gamla priset. Se scripts/indexnow.py.
+# sajten visar varje sökordssida i lib/landningar.ts. En anmälan före deployen
+# hade fått Bing att hämta den gamla sidan. Se scripts/indexnow.py.
 name: IndexNow efter release
 
 on:

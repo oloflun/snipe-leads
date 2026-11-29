@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { KANONISK_ORIGIN, kanoniskUrl } from "@/lib/kanonisk";
-import { PAKET, PER_MANAD, PRIS_PREFIX, PRIS_SAKNAS, VALUTA, formateraPris, type Paket } from "@/lib/pricing";
+import { PAKET, type Paket } from "@/lib/pricing";
 import { TEAM } from "@/lib/team";
 
 /**
@@ -26,9 +26,13 @@ import { TEAM } from "@/lib/team";
  * ## JSON-LD
  *
  * Schemat beskriver bara det som går att belägga: bolagsnamnet, grundarna ur
- * lib/team.ts, orterna och priserna ur lib/pricing.ts. Inga betyg och inga
- * recensioner, eftersom vi inte har några (DESIGN.md, Honest-proof rule), och
- * inget organisationsnummer förrän lib/bolag.ts har ett.
+ * lib/team.ts, orterna och produkterna. Inga betyg och inga recensioner,
+ * eftersom vi inte har några (DESIGN.md, Honest-proof rule), och inget
+ * organisationsnummer förrän lib/bolag.ts har ett.
+ *
+ * Inga priser, varken i schemat (`offers`) eller i sökbeskrivningarna: Snajp
+ * visar inga priser i någon vy (Antons beslut 2026-11-29). Paketet sätts per
+ * kund. INV-SEO-001 fäller ett pris som kommer tillbaka.
  */
 
 /**
@@ -110,7 +114,7 @@ export const PRODUKTER: Record<Paket["id"], { vag: string; beskrivning: string }
   }
 };
 
-/** En produkt som programvara med sitt ingångspris. */
+/** En produkt som programvara, utan pris (se ovan). */
 export function produkt(id: Paket["id"]): Nod {
   const paket = PAKET.find((p) => p.id === id);
   if (!paket) throw new Error(`Unknown package: ${id}`);
@@ -124,25 +128,7 @@ export function produkt(id: Paket["id"]): Nod {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     inLanguage: ["sv-SE", "en"],
-    publisher: { "@id": ORG_ID },
-    ...(paket.prisPerManad === null
-      ? {}
-      : {
-          offers: {
-            "@type": "Offer",
-            price: paket.prisPerManad,
-            priceCurrency: VALUTA,
-            priceSpecification: {
-              "@type": "UnitPriceSpecification",
-              price: paket.prisPerManad,
-              priceCurrency: VALUTA,
-              unitText: "MON",
-              valueAddedTaxIncluded: false
-            },
-            availability: "https://schema.org/InStock",
-            areaServed: { "@type": "Country", name: "Sverige" }
-          }
-        })
+    publisher: { "@id": ORG_ID }
   };
 }
 
@@ -175,28 +161,7 @@ export function graf(...noder: Nod[]): Nod {
   return { "@context": "https://schema.org", "@graph": noder };
 }
 
-/** "4 490 kr" för ett paket, eller null när priset inte är satt. */
-export function paketpris(id: Paket["id"]): string | null {
-  const belopp = PAKET.find((p) => p.id === id)?.prisPerManad ?? null;
-  return belopp === null ? null : formateraPris(belopp);
-}
-
-/**
- * Prisets mening i en sökbeskrivning: "Från 4 490 kr/mån."
- *
- * Priset i en Google-träff ska följa prislistan av sig självt (Anton
- * 2026-11-05: "se till att priserna automatiskt uppdateras i länkarna").
- * Därför skrivs inget belopp i någon sidas metadata, bara det här anropet, och
- * INV-SEO-001 fäller en handskriven kronsumma i sidfilerna. Sökmotorn ser det
- * nya priset när den hämtar sidan igen; scripts/indexnow.py säger till Bing
- * direkt efter en release.
- */
-export function prisrad(id: Paket["id"]): string {
-  const pris = paketpris(id);
-  return pris ? `${versal(PRIS_PREFIX.sv)} ${pris}${PER_MANAD.sv}.` : `${PRIS_SAKNAS.sv}.`;
-}
-
-/** Första bokstaven versal, för en fras ur lib/pricing.ts som inleder en mening. */
+/** Första bokstaven versal, för en fras som inleder en mening. */
 export function versal(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -80,8 +80,8 @@ export const LANDNINGAR = [
     produkt: "leads",
     namn: { sv: "Jämför AI-SDR i Sverige", en: "Compare AI SDRs in Sweden" },
     kort: {
-      sv: "AI-SDR och leadsagenter för svenska företag sida vid sida: språk, godkännande, data och pris.",
-      en: "AI SDRs and lead agents for Swedish companies side by side: language, approval, data and price."
+      sv: "AI-SDR och leadsagenter för svenska företag sida vid sida: språk, godkännande och data.",
+      en: "AI SDRs and lead agents for Swedish companies side by side: language, approval and data."
     }
   },
   {
@@ -116,8 +116,8 @@ export const LANDNINGAR = [
     produkt: "support",
     namn: { sv: "Jämför supportagenter i Sverige", en: "Compare support agents in Sweden" },
     kort: {
-      sv: "Supportagenter och chattbotar för svenska företag sida vid sida: språk, överlämning, data och pris.",
-      en: "Support agents and chatbots for Swedish companies side by side: language, handover, data and price."
+      sv: "Supportagenter och chattbotar för svenska företag sida vid sida: språk, överlämning och data.",
+      en: "Support agents and chatbots for Swedish companies side by side: language, handover and data."
     }
   },
   {

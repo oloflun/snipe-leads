@@ -118,6 +118,7 @@ const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : { sv:
 export function LeadPanel({
   id,
   listrad,
+  bas = "/crm",
   stang,
   andrat
 }: Readonly<{
@@ -647,7 +648,7 @@ export function LeadPanel({
 
                       {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} /> : null}
 
-                      {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} test={test} /> : null}
+                      {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} test={test} bas={bas} /> : null}
 
                       {flik === "kalla" ? (
                         <div className="flex flex-col gap-4">

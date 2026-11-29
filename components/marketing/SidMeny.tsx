@@ -48,7 +48,7 @@ type Post = { etikett: string; href: string };
 /**
  * Om posten pekar på den sida man redan står på.
  *
- * Bara för postar med en egen route. Ett ankare ("#priser") är aldrig
+ * Bara för postar med en egen route. Ett ankare ("#paket") är aldrig
  * "aktivt": man står på sidan det pekar på oavsett om man skrollat dit, och
  * att markera det hade gjort markeringen till brus i stället för till besked.
  */
@@ -86,7 +86,7 @@ export function SidMeny({ tone = "paper" }: Readonly<{ tone?: "paper" | "ink" }>
     { etikett: text(shared.menyBokaDemo), href: "/boka-demo" },
     // Kvar som ankare. Se resonemanget överst: prissektionen hör hemma i
     // säljflödet den står i.
-    { etikett: text(shared.menyPriser), href: "#priser" },
+    { etikett: text(shared.menyPriser), href: "#paket" },
     { etikett: text(shared.menyFaq), href: "/faq" },
     { etikett: text(shared.menyTeam), href: "/vart-team" },
     // #dataskydd-avsnittet i sidfoten är en sammanfattning på fyra rader; den
@@ -139,7 +139,7 @@ export function SidMeny({ tone = "paper" }: Readonly<{ tone?: "paper" | "ink" }>
             };
 
             // Ankaret måste vara ett <a>. next/link gör en klientnavigering av
-            // "#priser", och den scrollar inte — hela poängen med ankaret.
+            // "#paket", och den scrollar inte — hela poängen med ankaret.
             return post.href.startsWith("/") ? (
               <Link key={post.href} href={post.href} {...gemensamt}>
                 {post.etikett}
