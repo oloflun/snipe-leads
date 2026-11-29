@@ -230,6 +230,103 @@ async def test_grundlost_pastaende_i_uppfoljningen_koas_inte():
     assert koade == [], "Ingenting får ligga i kön efter en fälld grindning."
 
 
+def _pahittad_kedja(anrop: list[str]):
+    from app.agent.step_runner import StepResult
+
+    async def _run_step(step, ledger, trace, *, task, case_context, **kwargs):
+        anrop.append(step.skill)
+        output = {
+            "sa:draft-outreach": {"subject": "Uppföljning", "body": "Våra kunder växer 300 %."},
+            "snajp:humanizer-svenska": {"final_subject": "Uppföljning", "final_body": "Våra kunder växer 300 %."},
+        }.get(step.skill, {})
+        ledger.mark_skill_injected(step.skill)
+        trace.steps.append(
+            StepResult(
+                skill=step.skill, output=output, attempts=1, escalated=False,
+                escalation_reason=None, latency_ms=1, tokens_in=1, tokens_out=1,
+            )
+        )
+        return output
+
+    return _run_step
+
+
+async def _svep_vid(storage, nu, kedja):
+    with patch("app.leads.follow_up_generator.run_step", new=kedja):
+        return await generate_due_follow_ups(
+            storage, TENANT, now=nu, tenant_name="Snajp",
+            context_pack="## Kontextpaket\nSnajp säljer AI-support.",
+        )
+
+
+@pytest.mark.anyio
+async def test_stoppad_uppfoljning_provas_inte_om_i_nasta_svep():
+    """Kostnadsläckan 2026-11-29: en stoppad uppföljning köas inte, så tråden
+    stod kvar som förfallen och skrevs om i varje svep (var tionde minut).
+    Nu väntar nästa försök STOPP_PAUS."""
+    from app.leads.follow_up_generator import STOPP_PAUS
+
+    storage = MemoryStorage()
+    thread_id = await _skickad_trad(storage)
+    anrop: list[str] = []
+    forsta = await _svep_vid(storage, NU, _pahittad_kedja(anrop))
+    assert forsta[0]["queued"] is False and forsta[0]["stopp_antal"] == 1
+    efter_forsta = len(anrop)
+    assert efter_forsta > 0
+
+    # Tio minuter senare, och strax före pausens slut: inga modellanrop.
+    assert await _svep_vid(storage, NU + timedelta(minutes=10), _pahittad_kedja(anrop)) == []
+    assert await _svep_vid(storage, NU + STOPP_PAUS - timedelta(minutes=1), _pahittad_kedja(anrop)) == []
+    assert len(anrop) == efter_forsta
+
+    # Efter pausen prövas den en gång till.
+    andra = await _svep_vid(storage, NU + STOPP_PAUS, _pahittad_kedja(anrop))
+    assert [r["thread_id"] for r in andra] == [thread_id]
+    assert andra[0]["stopp_antal"] == 2
+
+
+@pytest.mark.anyio
+async def test_efter_max_stopp_ger_svepet_upp():
+    from app.leads.follow_up_generator import MAX_STOPP, STOPP_PAUS
+
+    storage = MemoryStorage()
+    await _skickad_trad(storage)
+    anrop: list[str] = []
+    nu = NU
+    for _ in range(MAX_STOPP):
+        rader = await _svep_vid(storage, nu, _pahittad_kedja(anrop))
+        assert len(rader) == 1 and rader[0]["queued"] is False
+        nu += STOPP_PAUS
+    fore = len(anrop)
+    assert await _svep_vid(storage, nu + timedelta(days=30), _pahittad_kedja(anrop)) == []
+    assert len(anrop) == fore, "Efter sista stoppet ska inga modellanrop göras."
+
+
+def test_stopp_i_ett_steg_paverkar_inte_nasta_steg():
+    trad = _trad(
+        outbound_sent_count=2,
+        last_outbound_sent_at=(NU - timedelta(days=7)).isoformat(),
+        uppfoljning_stopp_sekvens=1,
+        uppfoljning_stopp_antal=3,
+        uppfoljning_stoppad_at=(NU - timedelta(hours=1)).isoformat(),
+    )
+    assert [seq for _, seq in trad_som_ar_forfallna([trad], now=NU)] == [2]
+
+
+@pytest.mark.anyio
+async def test_koad_uppfoljning_nollstaller_stoppen():
+    from app.leads.follow_up_generator import STOPP_PAUS
+
+    storage = MemoryStorage()
+    thread_id = await _skickad_trad(storage)
+    await _svep_vid(storage, NU, _pahittad_kedja([]))
+    assert storage.outreach_threads[TENANT][thread_id]["uppfoljning_stopp_antal"] == 1
+
+    rader = await _svep_vid(storage, NU + STOPP_PAUS, _stegsvar())
+    assert rader[0]["queued"] is True
+    assert storage.outreach_threads[TENANT][thread_id]["uppfoljning_stopp_antal"] == 0
+
+
 @pytest.mark.anyio
 async def test_trad_som_salde_vilande_produkt_foljs_inte_upp():
     """Sebbe 2026-10-17: Kvittohanteraren säljs inte. Main köade ändå nya

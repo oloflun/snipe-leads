@@ -1433,6 +1433,19 @@ class Storage(Protocol):
         struktur (från före strukturvalet) räknas inte."""
         ...
 
+    async def markera_uppfoljningsstopp(
+        self, tenant_id: str, thread_id: str, sekvens: int, *, nar: Any = None
+    ) -> int:
+        """En uppföljning i steget `sekvens` blev inte köad (migration 160).
+        `nar` är svepets klocka (standard: nu).
+        Räknar stoppen per steg och returnerar antalet; ett nytt steg börjar
+        om på 1."""
+        ...
+
+    async def nollstall_uppfoljningsstopp(self, tenant_id: str, thread_id: str) -> None:
+        """Uppföljningen köades: trådens stopp glöms."""
+        ...
+
     async def satt_svarsklass(self, tenant_id: str, thread_id: str, klass: str) -> None:
         """Sparar prospektsvarets klass på tråden (app/leads/svar.py). Senaste
         meningsfulla svaret vinner; anroparen skickar aldrig 'autosvar'."""
