@@ -1498,6 +1498,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 - **Bevis för läget:** git show HEAD:lib/crm/installningar.ts: byggd: true för foretaget, vad-ni-saljer, kunskapsbas, rost, iris. byggd: false för kundtjanst, inkorgar, kanaler, integrationer, team, plan, tillagg, notiser, tema, dataskydd, kvitton, plattformen/instruktioner, plattformen/tvasteg. app/crm/installningar/[[...sektion]]/page.tsx:29 ger 404 för sektioner som inte är byggda. Ocommittat i worktreet under läsningen (5.3 pågår): KundtjanstSektion.tsx, InkorgarSektion.tsx, inkorgar/, Stegguide.tsx, lib/crm/support.ts, och ändringar i lib/crm/installningar.ts.
 - **Åtgärd:** Bygg ui-steg-5-3.md (pågår), 5-4.md (Kanaler och Integrationer), 5-5.md (Team, Plan, Tillägg, Notiser, Tema, Dataskydd, Kvitton; IN-083 saknar ändpunkt) och 5-6.md (Plattformen). Slå om byggd i lib/crm/installningar.ts för varje sektion. Serverns 404-grind (page.tsx:39-48) är bara typkontrollerad: pröva den inloggat.
 - **Risk om det missas:** Efter växlingen når kunden inte Team, fakturering, tillägg, notiser eller inkorgar. Admin når inte tvåstegsverifieringen, och lib/actions/auth.ts:199 skickar admin dit vid inloggning.
+- **2026-11-29, agent:** Steg 5.1 till 5.3 byggda: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta, När agenten får svara själv, Inkorgar och Iris inställningar (7 av 18 sektioner). Commits 7bbd1b75, 5aeb1df0, 6c543796, e6ee0ba2, bfef46f9, 8f34a97c.
 
 ### UI-06
 
@@ -2239,6 +2240,7 @@ Kartlagd 2026-11-29. 231 punkter: klart 30, delvis 46, saknas 81, väntar på An
 - **Bevis för läget:** useSkrivratt finns i components/crm/app/kit.tsx och används i Iris-vyerna och de äldre vyerna (5.19). STATUS-MIGRERING.md:230-247: 5.2 till 5.18 är inte påbörjade, utom delar av 5.1 och 5.7. 5.14 ska bära Demolank.tsx (SEC-08) och 5.18 driftkortet (SEC-09).
 - **Åtgärd:** Lägg kraven i docs/crm/bestallningar/ui-gemensamt.md (om de inte står där) och låt granskaren pröva ?roll=lasare och ?besok=1 i förhandsvisningen för varje ny vy.
 - **Risk om det missas:** En ny vy visar en tryckbar knapp som faller på 403, eller skickar under kundbesök om SEC-10 inte är löst.
+- **2026-11-29, agent:** Beställning 5.19 (läsroll och kundbesök i de äldre vyerna) byggd: 04ef9b3d, 179e8539. 5.1 till 5.3 använder useSkrivratt.
 
 #### Det läsaren inte kunde avgöra
 

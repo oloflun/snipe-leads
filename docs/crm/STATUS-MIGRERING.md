@@ -253,8 +253,8 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | Steg | Vy | Läge | Not |
 |---|---|---|---|
 | 5.1 | Inställningsskalet `/crm/installningar` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `7bbd1b75`, `5aeb1df0`. IN-001–IN-018. Inte byggt: IN-013 (hör till Tema, 5.5), IN-018 (ett skal, frågan försvinner). Serverns 404-grind för sektionerna bara typkontrollerad (kräver inloggning) |
-| 5.2 | Inställningar: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta | inte påbörjat | IN-012, IN-020–IN-042, SU-120–SU-133, IN-146 |
-| 5.3 | Inställningar: När agenten får svara själv, Inkorgar | inte påbörjat | IN-050–IN-076, SU-140–SU-168 |
+| 5.2 | Inställningar: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `6c543796`, `e6ee0ba2`. IN-012, IN-020–IN-042, SU-120–SU-133. Inte byggt: IN-146 (ingen ändpunkt), IN-033 och SU-126 (översiktens kort, 5.12), IN-025, SU-131, SU-132. Saknas i backenden: ändra en artikel (`PUT /kb/<built-in function id>`), ändra bolagsuppgifter, röstens egen versionslista. Under kundbesök är sektionerna stängda (avviker från dagens app, Antons beslut) |
+| 5.3 | Inställningar: När agenten får svara själv, Inkorgar | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `bfef46f9`, `8f34a97c`. IN-050–IN-076, SU-140–SU-168. Saknas i backenden: prova en enskild inkorg, syftet i `GET /inbox/mailboxes`, antalet ur första hämtningen, vilken inkorg som föll i `/inbox/sync`, lås eller version på `PUT /support/config` |
 | 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | inte påbörjat | SU-105–SU-107, SU-212, SU-213, IN-160–IN-166 |
 | 5.5 | Inställningar: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd, Kvitton | inte påbörjat | IN-080–IN-095, IN-120–IN-125, IN-143, IN-145. IN-083 saknar ändpunkt |
 | 5.6 | Inställningar: Plattformen (instruktioner, tvåstegsverifiering) | inte påbörjat | IN-130–IN-137, AD-110–AD-116, SK-048 |
