@@ -522,6 +522,12 @@ class Settings(BaseSettings):
     # CRM_SUPPORTARENDEN=0 stänger av det, och rapporten väntar då på ett nummer
     # för hand (POST /api/admin/crm/supportrapporter/.../arende).
     crm_supportarenden: bool = True
+    # Provperioden ger tillgång till CRM-API:t bara när CRM_OPPEN=1
+    # (app/crm/tillgang.py, SEC-15/REL-23 2026-11-29). AV som standard: tills
+    # CRM:et öppnas för kunderna (fas 6) når bara den med tillägget `crm` i
+    # workspaces.addons API:t, så att ingen kund i provperiod skapar nycklar
+    # eller webhooks i ett ej lanserat CRM.
+    crm_oppen: bool = False
     # SCB:s företagsregister (app/crm/scb.py), bara bolagsnivå. Nyckeln är
     # personlig, hämtas i SCB:s Registreringsportal och skickas i X-API-Key
     # (det nya API:t, apiafr.scb.se; de gamla certifikaten gäller inte).

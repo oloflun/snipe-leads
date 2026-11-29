@@ -3,6 +3,8 @@
 Antons svar 2026-11-26: CRM:et är ett tillägg, med fri tillgång under
 provperioden. Tillägget är nyckeln `crm` på arbetsytan (workspaces.addons,
 migration 161) och provperioden är workspaces.trial_slut (migration 074).
+Provperioden räknas bara när CRM_OPPEN=1 (SEC-15/REL-23 2026-11-29): tills
+CRM:et öppnas för kunderna når bara den med tillägget API:t.
 
 Grinden sitter i backenden och inte bara i webben, till skillnad från
 tillägget leadslistor: CRM:et har ett publikt API som nås med en nyckel utan
@@ -43,15 +45,16 @@ def _datum(varde: Any) -> date | None:
         return None
 
 
-def avgor(grund: dict[str, Any] | None, idag: date) -> bool:
+def avgor(grund: dict[str, Any] | None, idag: date, *, oppen: bool = False) -> bool:
     """Regeln, utan databas: `grund` är arbetsytans tillägg och provperiodens
-    sista dag, eller None när kunden saknar arbetsyta."""
+    sista dag, eller None när kunden saknar arbetsyta. Provperioden räknas
+    bara när CRM:et är öppnat för kunderna (`oppen`, CRM_OPPEN=1; SEC-15)."""
     if grund is None:
         return True
     if TILLAGG in (grund.get("addons") or []):
         return True
     slut = _datum(grund.get("trial_slut"))
-    return slut is not None and slut >= idag
+    return oppen and slut is not None and slut >= idag
 
 
 async def grund(storage: Any, tenant_id: str) -> dict[str, Any] | None:
@@ -74,6 +77,8 @@ async def har_tillgang(storage: Any, tenant_id: str) -> bool:
     traff = _sparat.get(nyckel)
     if traff and nu - traff[0] < _SEKUNDER:
         return traff[1]
-    svar = avgor(await grund(storage, nyckel), datetime.now(timezone.utc).date())
+    from ..config import get_settings
+
+    svar = avgor(await grund(storage, nyckel), datetime.now(timezone.utc).date(), oppen=get_settings().crm_oppen)
     _sparat[nyckel] = (nu, svar)
     return svar

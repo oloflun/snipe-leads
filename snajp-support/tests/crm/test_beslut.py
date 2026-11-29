@@ -128,10 +128,12 @@ def test_regeln_for_tillgang():
     idag = date(2026, 11, 26)
     assert tillgang.avgor(None, idag)                                    # ingen arbetsyta
     assert tillgang.avgor({"addons": ["crm"], "trial_slut": None}, idag)  # tillägget
-    assert tillgang.avgor({"addons": [], "trial_slut": idag}, idag)       # sista provdagen
-    assert tillgang.avgor({"addons": [], "trial_slut": "2026-12-01"}, idag)
-    assert not tillgang.avgor({"addons": ["leadlists"], "trial_slut": idag - timedelta(days=1)}, idag)
-    assert not tillgang.avgor({"addons": [], "trial_slut": None}, idag)
+    # Provperioden ensam öppnar bara när CRM:et är öppnat för kunderna (SEC-15).
+    assert not tillgang.avgor({"addons": [], "trial_slut": idag}, idag)
+    assert tillgang.avgor({"addons": [], "trial_slut": idag}, idag, oppen=True)  # sista provdagen
+    assert tillgang.avgor({"addons": [], "trial_slut": "2026-12-01"}, idag, oppen=True)
+    assert not tillgang.avgor({"addons": ["leadlists"], "trial_slut": idag - timedelta(days=1)}, idag, oppen=True)
+    assert not tillgang.avgor({"addons": [], "trial_slut": None}, idag, oppen=True)
 
 
 async def test_utan_tillagg_och_efter_provperioden_ar_crm_stangt(buddy, annan, storage):
@@ -149,10 +151,23 @@ async def test_utan_tillagg_och_efter_provperioden_ar_crm_stangt(buddy, annan, s
     # Den andra kunden påverkas inte.
     async with annan.klient() as k:
         assert (await k.get(f"{V1}/companies")).status_code == 200
-    # Tillägget öppnar, och provperioden gör det också.
-    for grund in ({"addons": ["crm"], "trial_slut": None},
-                  {"addons": [], "trial_slut": date.today() + timedelta(days=3)}):
+    # Provperioden ensam öppnar inte medan CRM_OPPEN är av (SEC-15/REL-23),
+    # varken det publika API:t eller nyckelskapandet.
+    storage._crm_tillgang[buddy.id] = {"addons": [], "trial_slut": date.today() + timedelta(days=3)}
+    tillgang.nollstall()
+    async with buddy.klient() as k:
+        assert (await k.get(f"{V1}/me")).json()["detail"]["code"] == "addon_missing"
+    async with buddy.klient("snajp_live_appens_egen_nyckel") as k:
+        svar = await k.post("/api/crm/nycklar", json={"namn": "X", "omfang": ["crm:admin"]})
+        assert svar.status_code == 403 and svar.json()["detail"]["code"] == "addon_missing"
+    # Tillägget öppnar, och provperioden gör det när CRM_OPPEN=1.
+    from app.config import get_settings
+
+    for grund, oppen in (({"addons": ["crm"], "trial_slut": None}, False),
+                         ({"addons": [], "trial_slut": date.today() + timedelta(days=3)}, True)):
         storage._crm_tillgang[buddy.id] = grund
         tillgang.nollstall()
-        async with buddy.klient() as k:
-            assert (await k.get(f"{V1}/companies")).status_code == 200
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(get_settings(), "crm_oppen", oppen)
+            async with buddy.klient() as k:
+                assert (await k.get(f"{V1}/companies")).status_code == 200
