@@ -12,6 +12,8 @@ import { SamtalVy } from "@/components/crm/app/iris/SamtalVy";
 import { UppfoljningarVy } from "@/components/crm/app/iris/UppfoljningarVy";
 import { KorningVy } from "@/components/crm/app/iris/KorningVy";
 import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
+import { ListaVy } from "@/components/crm/app/iris/ListaVy";
+import { ListorVy } from "@/components/crm/app/iris/ListorVy";
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { svaraIris } from "./svar/iris";
@@ -23,6 +25,7 @@ import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
 import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
+import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1466,6 +1469,9 @@ function fangaAnrop() {
     if (skalet) return skalet;
     const installningar = iForhandsvisning ? svaraInstallningar(url, init) : null;
     if (installningar) return installningar;
+    // Före Iris: listorna och importen (steg 4.9) har egna vägar under /leads.
+    const listor = iForhandsvisning ? svaraListor(url, init) : null;
+    if (listor) return listor;
     // Före översikten: konversationerna och leadsinkorgen (`/inbox?klass=lead`) svarar härifrån.
     const konversationer = iForhandsvisning ? svaraKonversationer(url, init) : null;
     if (konversationer) return konversationer;
@@ -1497,6 +1503,8 @@ export type Forhandslage = {
   demo: "vy" | "yta" | null;
   /** `?produkter=support`: arbetsytans produkter (kommaseparerade). Standard: leads och support. */
   produkter: string[] | null;
+  /** `?listtillagg=saknas`: arbetsytan saknar tillägget Leadslistor (steg 4.9). Standard: tillägget finns. */
+  utanListtillagg?: boolean;
 };
 
 /**
@@ -1509,7 +1517,7 @@ function lage(l: Forhandslage): DashboardState {
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
     products: produkter,
-    addons: [],
+    addons: l.utanListtillagg ? [] : ["leadlists"],
     workspaceName: l.demo === "vy" ? "Demokontot" : "Exempelbolaget AB",
     userEmail: l.besok || l.demo === "vy" ? null : "kim@exempelbolaget.test",
     signedIn: true,
@@ -1540,7 +1548,7 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
 };
 
 /** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "kundtjanst", "installningar/iris"];
+const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "kundtjanst", "installningar/iris"];
 
 export function CrmForhandsvisning({
   tema,
@@ -1554,7 +1562,9 @@ export function CrmForhandsvisning({
   // En väg som ingen vy här visar än faller tillbaka på översikten, som förut.
   // `iris/korningar/<id>`: körningens egen sida (steg 4.4).
   const korning = vy.startsWith("iris/korningar/") ? vy.slice("iris/korningar/".length) : null;
-  const visad = korning ? "iris/korning" : KANDA_VYER.includes(vy) ? vy : "oversikt";
+  // `iris/listor/<id>`: listans egen sida (steg 4.9).
+  const listaId = vy.startsWith("iris/listor/") ? vy.slice("iris/listor/".length) : null;
+  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : KANDA_VYER.includes(vy) ? vy : "oversikt";
 
   return (
     <DashboardProvider state={state}>
@@ -1582,6 +1592,8 @@ export function CrmForhandsvisning({
         {visad === "iris/konversationer" ? <KonversationerVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/samtal" ? <SamtalVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "iris/listor" ? <ListorVy bas="/forhandsvisning/crm" saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
+        {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas="/forhandsvisning/crm" /> : null}
         {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
         {visad === "installningar/iris" ? <IrisInstallningarVy bas="/forhandsvisning/crm" /> : null}
       </CrmRam>

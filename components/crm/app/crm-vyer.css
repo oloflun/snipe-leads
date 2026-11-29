@@ -381,3 +381,49 @@
   outline: 2px solid var(--focus-outline-color);
   outline-offset: 0;
 }
+
+/* ---------------------------------------------------------------------------
+ * Redigerbara celler (steg 4.9, Cellfalt.tsx): Astryx fält utan ram tills
+ * pekaren eller fokus når dem, så att raden läses som en tabell. Fokus och fel
+ * behåller fältets egen ring och färg.
+ * ------------------------------------------------------------------------- */
+.crm-cellfalt {
+  padding-inline: 6px;
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  transition: border-color 100ms var(--ease-out), background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-cellfalt:hover {
+    border-color: oklch(var(--ink) / 0.16);
+    background-color: oklch(var(--paper));
+  }
+}
+.crm-cellfalt:focus-within {
+  border-color: oklch(var(--ink) / 0.28);
+  background-color: oklch(var(--paper));
+}
+.crm-cellfalt[aria-invalid="true"],
+.crm-cellfalt:has([aria-invalid="true"]) {
+  border-color: oklch(var(--danger));
+}
+.crm-cellfalt input,
+.crm-cellfalt textarea {
+  min-width: 0;
+  width: 100%;
+}
+/* Ett värde som inte ryms slutar med en ellips tills fältet får fokus. */
+.crm-cellfalt input:not(:focus) {
+  text-overflow: ellipsis;
+}
+.crm-cellfalt-fritext textarea {
+  field-sizing: content;
+  max-height: 8rem;
+}
+
+/* Säljlistans status som platta på raden (LK-117): objektfärgens 6 procent. */
+.crm-saljrad-salt { background-color: oklch(var(--moss) / 0.06); }
+.crm-saljrad-signering { background-color: oklch(var(--chart-blue) / 0.06); }
+.crm-saljrad-nej { background-color: oklch(var(--danger) / 0.05); }
+.crm-saljrad-ej_svar { background-color: oklch(var(--ochre) / 0.09); }

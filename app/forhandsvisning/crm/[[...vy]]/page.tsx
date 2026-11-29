@@ -13,7 +13,7 @@ import "@/lib/fonts-rubrik";
  * Lägen i adressen: `?vy=kund` (kundens nivå), `?besok=1` (kundbesök),
  * `?roll=lasare` (läsroll), `?demo=1` (adminens demovy), `?demo=yta`
  * (demoarbetsyta), `?produkter=support` (arbetsytans produkter) och
- * `?tillagg=saknas` (arbetsytan saknar tillägget).
+ * `?tillagg=saknas` (arbetsytan saknar tillägget) och `?listtillagg=saknas` (utan Leadslistor).
  */
 export default async function Page({
   params,
@@ -37,7 +37,8 @@ export default async function Page({
         besok: ett("besok") === "1",
         lasare: ett("roll") === "lasare",
         demo: ett("demo") === "1" ? "vy" : ett("demo") === "yta" ? "yta" : null,
-        produkter: produkter != null ? produkter.split(",").filter(Boolean) : null
+        produkter: produkter != null ? produkter.split(",").filter(Boolean) : null,
+        utanListtillagg: ett("listtillagg") === "saknas"
       }}
     />
   );

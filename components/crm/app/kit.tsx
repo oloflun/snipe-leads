@@ -25,6 +25,7 @@ import {
   Globe,
   Handshake,
   LayoutDashboard,
+  List,
   ListTodo,
   Mail,
   MessagesSquare,
@@ -62,7 +63,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -84,6 +85,8 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   uppfoljningar: { ton: "mineral", ikon: CalendarClock, namn: { sv: "Uppföljningar", en: "Follow-ups" } },
   // Iris samtal (/crm/iris/samtal, steg 4.8): mossa, som Körningar, med luren.
   samtal: { ton: "mossa", ikon: PhoneCall, namn: { sv: "Samtal", en: "Calls" } },
+  // Iris listor (/crm/iris/listor, steg 4.9): blått, som Utkast, med listan. Importen, säljlistan och kundlistan bor här.
+  listor: { ton: "bla", ikon: List, namn: { sv: "Listor", en: "Lists" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
@@ -385,6 +388,27 @@ export function grannfokus(fran: Element | null | undefined, valjare: string, re
       mal?.focus();
     }, 80);
   };
+}
+
+const MEDEL = "(max-width: 1023.98px)";
+
+function prenumereraMedel(anmal: () => void) {
+  const m = window.matchMedia(MEDEL);
+  m.addEventListener("change", anmal);
+  return () => m.removeEventListener("change", anmal);
+}
+
+/**
+ * Sant under 1024 px (en surfplatta, eller ett smalt fönster med sidofältet ute):
+ * sidhuvudets sekundära knappar blir då ikoner med namnet som tips, så att de
+ * ryms bredvid rubriken (steg 4.9).
+ */
+export function useMedel(): boolean {
+  return useSyncExternalStore(
+    prenumereraMedel,
+    () => window.matchMedia(MEDEL).matches,
+    () => false
+  );
 }
 
 export function useSmal(): boolean {

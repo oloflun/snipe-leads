@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, KeyRound, Plus, Radar, RefreshCw, Repeat, type LucideIcon } from "lucide-react";
+import { Ban, KeyRound, Plus, Radar, RefreshCw, Repeat, Upload, type LucideIcon } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { CommandPalette, CommandPaletteInput } from "@astryxdesign/core/CommandPalette";
 import { useHotkeys } from "@astryxdesign/core/hooks";
@@ -63,6 +63,7 @@ export function Kommandopalett({
   // Kör Iris är agenternas data: under ett kundbesök märks körningen som test och släpps igenom (steg 4.4).
   const { far: farKoraIris } = useSkrivratt("test");
   const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
+  const harListor = poster.some((p) => p.nyckel === "iris/listor");
 
   // Ctrl K överallt och Cmd K på Mac. Den första träffen vinner, så inget körs två gånger.
   useHotkeys([
@@ -91,11 +92,15 @@ export function Kommandopalett({
       ...(farKoraIris && harKorningar
         ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/korningar?ny=1`, ikon: Radar } }]
         : []),
+      // Importen har inget testläge (steg 4.9): som Skapa-gruppen bara när den som tittar får skriva.
+      ...(farSkriva && harListor
+        ? [{ id: "skapa:importera-lista", label: text({ sv: "Importera lista", en: "Import a list" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/listor?importera=1`, ikon: Upload } }]
+        : []),
       ...(bytKund
         ? [{ id: "gor:bytkund", label: text({ sv: "Byt kund", en: "Switch customer" }), auxiliaryData: { group: text({ sv: "Plattform", en: "Platform" }), slag: "gor" as const, mal: "", ikon: Repeat } }]
         : [])
     ];
-  }, [text, bas, poster, bytKund, farSkriva, farKoraIris, harKorningar]);
+  }, [text, bas, poster, bytKund, farSkriva, farKoraIris, harKorningar, harListor]);
 
   // Stabil källa: en ny källa medan paletten är öppen kör om sökningen.
   const kalla = useMemo<SearchSource<Traff>>(() => {

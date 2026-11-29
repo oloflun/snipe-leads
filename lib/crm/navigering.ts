@@ -98,6 +98,9 @@ export const NAVPOSTER: Navpost[] = [
   fran("uppfoljningar", "leads", { nyckel: "iris/uppfoljningar", produkt: "leads" }),
   // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).
   fran("korningar", "leads", { nyckel: "iris/korningar", produkt: "leads" }),
+  // Steg 4.9: Iris listor, import i steg, säljlistan och befintliga kunder (components/crm/app/iris/ListorVy.tsx).
+  // Ingen grind på tillägget leadlists: kundlistan (befintliga kunder) gäller Iris också och finns utan det (LK-147).
+  fran("listor", "leads", { nyckel: "iris/listor", produkt: "leads" }),
   // Support (produkten Support). Översikten först; ärendena kommer i steg 5.7.
   {
     nyckel: "kundtjanst",
