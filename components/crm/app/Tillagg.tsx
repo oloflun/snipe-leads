@@ -24,15 +24,30 @@ const Kontext = createContext<Tillgang>("okand");
 export const useTillgang = () => useContext(Kontext);
 
 /**
- * Når arbetsytan tillägget Snajp CRM? Backendens besked när det kommit
- * (provperioden räknas där), dessförinnan arbetsytans `addons`. Samma svar i
- * menyn (lib/crm/navigering.ts: `Navlage.crm`) och i översikten, som inte hämtar
- * eller visar något ur CRM:et utan tillägget.
+ * Når arbetsytan tillägget Snajp CRM: ja, nej, eller okänt tills backenden svarat.
+ * Backendens besked går först (provperioden räknas bara där). Innan det kommit
+ * vet webben bara det som står i arbetsytans `addons`: står tillägget där är
+ * svaret ja direkt, annars okänt, eftersom en pågående provperiod ger tillgång
+ * utan att stå i `addons`. En yta som ritar olika med och utan tillägget ska
+ * vänta ut det okända i stället för att gissa nej (granskningen 2026-11-29).
  */
-export function useNarCrm(): boolean {
+export type Crmlage = "ja" | "nej" | "okant";
+
+export function useCrmlage(): Crmlage {
   const tillgang = useTillgang();
   const { addons } = useDashboard();
-  return tillgang === "ja" ? true : tillgang === "saknas" ? false : addons.includes("crm");
+  if (tillgang === "ja") return "ja";
+  if (tillgang === "saknas") return "nej";
+  return addons.includes("crm") ? "ja" : "okant";
+}
+
+/**
+ * Når arbetsytan tillägget, så långt man vet? Okänt räknas som nej. Menyn
+ * (lib/crm/navigering.ts: `Navlage.crm`) och skalets hämtningar läser den här:
+ * de visar och hämtar CRM:et först när tillgången är säker.
+ */
+export function useNarCrm(): boolean {
+  return useCrmlage() === "ja";
 }
 
 /**
@@ -83,9 +98,11 @@ export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: strin
  * Helsidan i skalets form när tillägget saknas: vad Snajp CRM är, att det är ett
  * tillägg som ingår fritt under provperioden, och vägen vidare. Plattformsadmin
  * får veta var tillägget slås på; en kund att höra av sig till Snajp. Den andra
- * knappen leder till översikten, som öppnas utan tillägget.
+ * knappen leder till översikten, som öppnas utan tillägget. Översikten själv
+ * visar helsidan utan den knappen (`tillOversikten={false}`) när arbetsytan
+ * varken har tillägget, Leads eller Support: då finns inget annat att visa där.
  */
-export function TillaggSaknas({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function TillaggSaknas({ bas = "/crm", tillOversikten = true }: Readonly<{ bas?: string; tillOversikten?: boolean }>) {
   const { text } = useLocale();
   const admin = useDashboard().isPlatformAdmin;
 
@@ -123,7 +140,9 @@ export function TillaggSaknas({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               ) : (
                 <Button variant="primary" label={text({ sv: "Mejla Snajp", en: "Email Snajp" })} href="mailto:kontakt@snajp.se" />
               )}
-              <Button variant="secondary" label={text({ sv: "Till översikten", en: "Go to the overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={`${bas}/oversikt`} />
+              {tillOversikten ? (
+                <Button variant="secondary" label={text({ sv: "Till översikten", en: "Go to the overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={`${bas}/oversikt`} />
+              ) : null}
             </div>
           </section>
         </Card>

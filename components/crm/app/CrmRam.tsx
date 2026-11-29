@@ -408,7 +408,7 @@ function Ram({
         >
           <LinkProvider component={NextLink}>
             <SkaletsAtgarder atgarder={atgarder}>
-            <SynklageKalla>
+            <SynklageKalla pa={crm}>
             <NotisKalla pa={notiser && products.includes("leads")} bas={bas}>
             <AppShell
               variant="elevated"

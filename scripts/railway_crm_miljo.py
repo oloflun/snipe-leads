@@ -52,8 +52,45 @@ TJANST = "crm-web"
 GREN = "crm"
 #: Regionen läses ur api i den här miljön, så att bygget hamnar i EU som resten.
 REGIONKALLA = "development"
+#: Antons miljö (standardanropet). De tre namnen får bara förekomma tillsammans.
+MILJO_ANTON, TJANST_ANTON, GREN_ANTON = MILJO, TJANST, GREN
 #: Miljöer och grenar som aldrig får väljas med --miljo eller --gren.
 SKYDDADE = frozenset({"main", "development", "production", "railway-main", "railway-development"})
+
+
+def sparr(miljo: str, tjanst: str, gren: str) -> str | None:
+    """Skälet till att anropet inte får köras, eller None.
+
+    Ren funktion utan nätanrop, så att spärrarna går att pröva (tests/test_railway_crm_miljo.py).
+    """
+    # De riktiga miljöerna och grenarna rörs aldrig härifrån: de bär kunddata eller en spegel av den.
+    if miljo in SKYDDADE or gren in SKYDDADE:
+        return f"{miljo} / {gren} är en skyddad miljö eller gren. Skriptet bygger bara tomma CRM-miljöer."
+    # Miljön crm, tjänsten crm-web och grenen crm hör ihop, alla tre. Utan grenen i spärren lade
+    # `--gren crm-sebbe --apply` (med --miljo och --tjanst glömda) om Antons miljö till en annan gren
+    # genom ensure_trigger (granskningen 2026-11-29). En egen miljö anger alla tre flaggorna.
+    antons = (miljo == MILJO_ANTON, tjanst == TJANST_ANTON, gren == GREN_ANTON)
+    if any(antons) and not all(antons):
+        return (
+            f"miljön {MILJO_ANTON}, tjänsten {TJANST_ANTON} och grenen {GREN_ANTON} hör ihop. "
+            "En egen miljö anger --miljo, --tjanst och --gren, alla tre med egna namn."
+        )
+    return None
+
+
+def kallrad(kopplad: bool, triggergren: str | None, gren: str, gor: bool) -> str:
+    """Planens rad om källan, med grenen triggern FAKTISKT bär och ett förestående byte utskrivet.
+
+    Förut skrev raden alltid `--gren`, så att torrkörningen inte visade att en befintlig
+    miljö skulle läggas om till en annan gren.
+    """
+    if not kopplad:
+        return "källa: " + ("kopplas" if gor else "(skulle kopplas)") + f" till {gren}"
+    if triggergren is None:
+        return f"källa: kopplad, utan trigger; trigger för {gren} " + ("skapas" if gor else "(skulle skapas)")
+    if triggergren != gren:
+        return f"källa: kopplad till {triggergren}; " + ("läggs om" if gor else "(skulle läggas om)") + f" till {gren}"
+    return f"källa: kopplad till {gren}"
 
 
 def main() -> int:
@@ -69,17 +106,20 @@ def main() -> int:
     args = ap.parse_args()
     gor = args.apply
     MILJO, TJANST, GREN = args.miljo, args.tjanst, args.gren
-    # De riktiga miljöerna och grenarna rörs aldrig härifrån: de bär kunddata eller en spegel av den.
-    if MILJO in SKYDDADE or GREN in SKYDDADE:
-        print(f"STOPP: {MILJO} / {GREN} är en skyddad miljö eller gren. Skriptet bygger bara tomma CRM-miljöer.")
-        return 1
-    if (MILJO == "crm") != (TJANST == "crm-web"):
-        print("STOPP: miljön crm och tjänsten crm-web hör ihop. En egen miljö får ett eget tjänstnamn.")
+    stopp = sparr(MILJO, TJANST, GREN)
+    if stopp:
+        print(f"STOPP: {stopp}")
         return 1
 
     projekt = state()
     miljoer = envs_by_name(projekt)
     miljo_id = miljoer.get(MILJO)
+    # Tjänstnamnet är unikt i projektet. Finns det redan (i en annan miljö) stannar vi innan miljön
+    # skapas: förut skapades miljön först och stoppet kom efteråt, så att en tom miljö låg kvar, och
+    # torrkörningen sade att tjänsten skulle skapas (granskningen 2026-11-29).
+    if not miljo_id and services_by_name(projekt).get(TJANST):
+        print(f"STOPP: tjänsten {TJANST} finns redan i projektet, i en annan miljö. Välj ett eget tjänstnamn. Ingenting är skapat.")
+        return 1
     print(f"miljön {MILJO}: " + ("finns" if miljo_id else "skapas" if gor else "(skulle skapas, tom)"))
     if not miljo_id:
         if not gor:
@@ -155,11 +195,16 @@ def main() -> int:
         "query($s:String!,$e:String!){ serviceInstance(serviceId:$s, environmentId:$e){ source{ repo } latestDeployment{ id status } } }",
         {"s": sid, "e": miljo_id},
     )["serviceInstance"]
-    kopplad = bool((lage.get("source") or {}).get("repo")) or any(
-        t["node"]["serviceId"] == sid and t["node"]["environmentId"] == miljo_id
-        for t in state()["deploymentTriggers"]["edges"]
+    triggergren = next(
+        (
+            t["node"]["branch"]
+            for t in state()["deploymentTriggers"]["edges"]
+            if t["node"]["serviceId"] == sid and t["node"]["environmentId"] == miljo_id
+        ),
+        None,
     )
-    print("källa: " + (f"kopplad till {GREN}" if kopplad else "kopplas" if gor else "(skulle kopplas)"))
+    kopplad = bool((lage.get("source") or {}).get("repo")) or triggergren is not None
+    print(kallrad(kopplad, triggergren, GREN, gor))
     if gor:
         if not kopplad:
             reg = region(projekt, miljoer[REGIONKALLA])

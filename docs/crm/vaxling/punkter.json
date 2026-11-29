@@ -1951,6 +1951,11 @@
        "datum": "2026-11-29",
        "vem": "agent",
        "text": "K1 klart (Sebbes session): Översikten hämtar och visar inget ur CRM:et utan tillägget (components/crm/app/OversiktVy.tsx, useNarCrm i Tillagg.tsx). Inga CRM-kort, inget Nytt bolag, Väntar på dig bär uppgifterna hos Iris. Sett i bild med ?tillagg=saknas&produkter=leads i 1440 ljust, mörkt och 390 (docs/crm/bilder/fas6/k1-*). Inte granskat av en andra agent, inte kört inloggat."
+      },
+      {
+       "datum": "2026-11-29",
+       "vem": "agent",
+       "text": "K1 granskat i två omgångar och rättat på grenen crm-sebbe: beskedet om tillägget är ja, nej eller okänt (useCrmlage), och medan det är okänt står översiktens rad och Väntar på dig som skelett, så att en arbetsyta i provperiod inte först ritas utan tillägget. Utan tillägget, Leads och Support visas helsidan TillaggSaknas. Skalet hämtar inte synken utan tillägget. Mätt med /v1/me fördröjt: inget CRM-anrop före beskedet. Rättningarna ligger inte på crm förrän crm-sebbe slagits ihop dit."
       }
      ]
     },

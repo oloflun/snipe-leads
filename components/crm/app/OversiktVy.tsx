@@ -13,11 +13,11 @@ import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, type Ton } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
-import { useNarCrm } from "@/components/crm/app/Tillagg";
+import { TillaggSaknas, useCrmlage } from "@/components/crm/app/Tillagg";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { SYSTEMNAMN, crmAnrop, dagtext, idagLokalt, type Anslutning, type Bolag, type Korning, type Oversikt, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import type { Affar } from "@/lib/crm/affar";
@@ -114,8 +114,12 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { products } = useDashboard();
   const harLeads = products.includes("leads");
   const harSupport = products.includes("support");
-  // Tillägget Snajp CRM: utan det hämtas och visas ingenting ur CRM:et.
-  const harCrm = useNarCrm();
+  // Tillägget Snajp CRM: utan det hämtas och visas ingenting ur CRM:et. Innan backenden svarat är
+  // beskedet okänt för en arbetsyta utan tillägget i `addons` (provperioden räknas bara där): då
+  // väljs ingen form än, raden och Väntar på dig står som skelett, och CRM:et hämtas först på ett ja.
+  const crmlage = useCrmlage();
+  const harCrm = crmlage === "ja";
+  const okant = crmlage === "okant";
   const idag = idagLokalt();
 
   const crm = useSvar<Crmdata>(
@@ -229,6 +233,10 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       </Sida>
     );
   }
+
+  // Varken tillägget, Leads eller Support: översikten har inget att bära. Helsidan säger vad som
+  // saknas och vägen vidare, i stället för en tom sida under rubriken. Bara på ett säkert nej.
+  if (crmlage === "nej" && !harLeads && !harSupport) return <TillaggSaknas bas={bas} tillOversikten={false} />;
 
   // ---- Nyckeltalen: ett per del, och den mest brådskande rutan framhävd --------
   const sammanfattning = konversationer.data?.sammanfattning ?? null;
@@ -379,15 +387,30 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // ---- Korten: Väntar på dig, och ett per del --------------------------------
   const paneler: React.ReactNode[] = [];
   // Utan tillägget bär kortet bara uppgifterna hos Iris. Sidan Uppgifter finns inte då, så länken leder till leadsen, där de står.
+  // Medan beskedet är okänt står kortet som skelett, och länken väljs först när beskedet kommit (platsen
+  // hålls, så att rubriken inte flyttar sig). Utan Leads finns kortet bara med tillägget: då ritas det
+  // först på ett ja, så att en arbetsyta som bara har Support får sin stadiga form från början.
   const harVantar = harCrm || harLeads;
   if (harVantar) paneler.push(
     <Panelkort
       key="vantar"
       id="crm-vantar"
       titel={text({ sv: "Väntar på dig", en: "Waiting for you" })}
-      hoger={harCrm ? <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} /> : <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />}
+      hoger={
+        okant ? (
+          <span className="invisible" aria-hidden>
+            <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/oversikt`} />
+          </span>
+        ) : harCrm ? (
+          <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} />
+        ) : (
+          <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />
+        )
+      }
     >
-      {harCrm && uppgifter.fel && !uppgifter.data ? (
+      {okant ? (
+        <Radskelett />
+      ) : harCrm && uppgifter.fel && !uppgifter.data ? (
         <Kortfel igen={uppgifter.igen} />
       ) : !harCrm && irisuppgifter.fel && !irisuppgifter.data ? (
         <Kortfel igen={irisuppgifter.igen} />
@@ -497,6 +520,11 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }
 
   const udda = paneler.length % 2 === 1;
+  // Okänt besked: skelett på radens plats, så att inga tal ritas som sedan byts. Lika många som den
+  // stadiga formen har: två för en arbetsyta som bara har Support (utan tillägget är det dess rad),
+  // annars fyra. Bara en Support-arbetsyta i provperiod får då ett byte, från två till fyra.
+  const skelett = !harLeads && harSupport ? 2 : 4;
+  const rad = okant ? Array.from({ length: skelett }, (_, i) => <Nyckeltalsskelett key={`s${i}`} index={i} />) : kort;
 
   return (
     <Sida
@@ -511,19 +539,19 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     >
       <div className="flex flex-col gap-4 pt-2">
         {/* Fyra nyckeltal: 4 i bredd, 2 + 2 på mellanbredd, 1 på mobil, aldrig 3 + 1. */}
-        {kort.length > 2 ? (
+        {rad.length > 2 ? (
           <Grid columns={{ minWidth: 420, max: 2, repeat: "fit" }} gap={4}>
             <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
-              {kort.slice(0, 2)}
+              {rad.slice(0, 2)}
             </Grid>
             <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
-              {kort.slice(2, 4)}
+              {rad.slice(2, 4)}
             </Grid>
           </Grid>
-        ) : kort.length > 0 ? (
+        ) : rad.length > 0 ? (
           // Bara Support utan tillägget: två tal, som delar hela bredden.
           <Grid columns={{ minWidth: 150, max: 2, repeat: "fit" }} gap={4}>
-            {kort}
+            {rad}
           </Grid>
         ) : null}
 

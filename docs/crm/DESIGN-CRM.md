@@ -186,7 +186,10 @@ sämre i varningsfärg).
   Utan tillägget Snajp CRM (K1, 2026-11-29, inte sett av Anton än) hämtas och visas inget ur CRM:et:
   raden bär Svar från leads, Utkast att granska, Möten bokade och Uppgifter i dag (med Support tar
   Ärenden som väntar Möten bokades plats), Väntar på dig bär uppgifterna hos Iris med länken Alla
-  leads, och kundstockens paneler och Nytt bolag finns inte.
+  leads, och kundstockens paneler och Nytt bolag finns inte. Innan backenden sagt om arbetsytan når
+  tillägget (provperioden räknas bara där) väljs ingen form: raden står som skelett i kortens höjd
+  (`Nyckeltalsskelett`) och Väntar på dig som skelett. Varken tillägget, Leads eller Support: helsidan
+  om att Snajp CRM inte är påslaget, i stället för en tom sida.
 - **Leads-översikten** (`/crm/iris`): Att bearbeta, Utkast att granska, Svar på fyra veckor, Möten
   bokade. Svar som väntar på dig, Senaste utkasten, veckografen i hela bredden, Leadsen per status,
   Senaste körningarna. Kör Iris i sidhuvudet.

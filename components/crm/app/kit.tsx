@@ -558,6 +558,13 @@ export function Tabellskelett({
 // ---------------------------------------------------------------------------
 
 /**
+ * Talets höjd i ett nyckeltalskort: 2,5 rem med radhöjden 1,05 är 42 px. Skelettet
+ * för talet har samma höjd (det var 40), så att kortet inte växer två pixlar och
+ * flyttar allt under raden när talet kommer.
+ */
+const NYCKELTAL_HOJD = 42;
+
+/**
  * Ett nyckeltal: etikett överst, talet i Fraunces 2,5 rem, en dämpad rad under.
  * `framhavd` är sidans enda framhävda ruta (ockratonad). Med `href` är hela kortet
  * en länk dit talet kommer ifrån. `jamforelse` är förändringen mot förra perioden
@@ -599,7 +606,7 @@ export function Nyckeltalskort({
         ) : null}
       </span>
       {laddar || varde == null ? (
-        <Skeleton width={72} height={40} radius={2} />
+        <Skeleton width={72} height={NYCKELTAL_HOJD} radius={2} />
       ) : (
         <span className="crm-tal block text-[2.5rem] leading-[1.05] text-ink">
           {typeof varde === "number" ? varde.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB") : varde}
@@ -623,6 +630,35 @@ export function Nyckeltalskort({
   return (
     <Card variant={framhavd ? "yellow" : "default"} padding={5} className={klass} height="100%">
       {innehall}
+    </Card>
+  );
+}
+
+/**
+ * Ett nyckeltal vars innehåll inte är valt än: samma kort och samma höjd som
+ * `Nyckeltalskort`, med skelett där etiketten, talet och raden kommer. Översikten
+ * visar fyra sådana tills backenden sagt om arbetsytan når tillägget, så att
+ * raden inte först ritas med fel tal och sedan byts.
+ */
+export function Nyckeltalsskelett({ index = 0 }: Readonly<{ index?: number }>) {
+  // Raderna får sin höjd av samma textstilar som kortet, så att inget flyttar sig när talen kommer.
+  const textrad = (typ: "label" | "supporting", bredd: number) => (
+    <span className="relative flex" aria-hidden>
+      <Text type={typ} color="secondary">
+        <span className="invisible">–</span>
+      </Text>
+      <span className="absolute inset-y-0 left-0 flex items-center">
+        <Skeleton width={bredd} height={10} radius="rounded" index={index} />
+      </span>
+    </span>
+  );
+  return (
+    <Card padding={5} className="crm-kort" height="100%">
+      <VStack gap={2}>
+        {textrad("label", 96)}
+        <Skeleton width={72} height={NYCKELTAL_HOJD} radius={2} index={index} />
+        {textrad("supporting", 132)}
+      </VStack>
     </Card>
   );
 }

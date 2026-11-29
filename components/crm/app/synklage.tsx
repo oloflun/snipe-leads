@@ -37,7 +37,12 @@ type Synklage = {
 
 const Kontext = createContext<Synklage | null>(null);
 
-export function SynklageKalla({ children }: Readonly<{ children: React.ReactNode }>) {
+/**
+ * `pa` är om arbetsytan når tillägget Snajp CRM (Tillagg.tsx: `useNarCrm`). Utan
+ * det hämtas ingenting: synken hör till tillägget, och varje anrop svarade annars
+ * 403 vid varje vybyte för en kund som bara har Leads eller Support.
+ */
+export function SynklageKalla({ pa = true, children }: Readonly<{ pa?: boolean; children: React.ReactNode }>) {
   const [perId, setPerId] = useState<Record<string, Korning> | null>(null);
   const [anslutningar, setAnslutningar] = useState<Record<string, Anslutning>>({});
   const vag = usePathname();
@@ -52,6 +57,7 @@ export function SynklageKalla({ children }: Readonly<{ children: React.ReactNode
   }, []);
 
   const hamtaOm = useCallback(async () => {
+    if (!pa) return;
     const denna = ++omgang.current;
     try {
       const [o, a] = await Promise.all([crmAnrop<Oversikt>("/oversikt"), crmAnrop<{ data: Anslutning[] }>("/v1/connections")]);
@@ -61,16 +67,19 @@ export function SynklageKalla({ children }: Readonly<{ children: React.ReactNode
     } catch {
       if (denna === omgang.current) setPerId((forr) => forr ?? {});
     }
-  }, [publicera]);
+  }, [pa, publicera]);
 
   // Vid varje vybyte: en synk som startats någon annanstans syns direkt.
   useEffect(() => {
     void hamtaOm();
   }, [hamtaOm, vag]);
 
+  // Utan tillägget lämnas inget ut, inte heller det som hämtades medan tillgången fanns: tar
+  // provperioden slut mitt i ett besök försvinner synkkortet och pulsen stannar, i stället för
+  // att stå kvar med gamla uppgifter och en länk till en vy som inte längre öppnas.
   const korningar = useMemo(
-    () => (perId ? Object.values(perId).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")) : null),
-    [perId]
+    () => (pa && perId ? Object.values(perId).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")) : null),
+    [pa, perId]
   );
 
   const igang = korningar?.some(pagar) ?? false;
