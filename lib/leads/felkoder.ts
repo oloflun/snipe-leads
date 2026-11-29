@@ -34,6 +34,12 @@ export const KUNDFELKODER: Record<string, Localized> = {
     sv: "AI-leverantörens kvot är slut just nu. Det är inte ett fel i ditt ärende, försök igen om en stund.",
     en: "The AI provider's quota is used up right now. It is not a fault in your request, please try again in a moment."
   },
+  // leads/dagstak.py: högst 50 Iris-leads per kund och dag (Anton 2026-11-29).
+  // Backendens svar bär också `kvar`, men tabellen är fast text per kod.
+  dagstak_natt: {
+    sv: "Ni kan beställa högst 50 Iris-leads per dag, och den här beställningen ryms inte i dag. Beställ färre, eller fortsätt i morgon.",
+    en: "You can order at most 50 Iris leads per day, and this order does not fit today. Order fewer, or continue tomorrow."
+  },
   // jobs/store.py: jobbet passerade tidsgränsen.
   tidsgrans: {
     sv: "Jobbet tog för lång tid och avbröts. Försök igen.",
