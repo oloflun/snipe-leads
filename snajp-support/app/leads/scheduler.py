@@ -402,6 +402,48 @@ SANDFEL_TILLFALLIGT = (
 )
 
 
+#: Spärren före svaret (Antons regel 2026-11-29: "Om man fått ett positivt
+#: svar och en påbörjad konversation gör vi inga ytterligare utskick eller
+#: uppföljningar"). Ett utkast skrivet före leadets senaste svar går inte ut
+#: av sig självt, hur det än hann bli godkänt: posten går till granskning med
+#: skälet. Svenska och engelska; listorna visar `send_guard_skal`.
+FORE_SVARET_REGEL = "fore_svaret"
+FORE_SVARET_SKAL = (
+    "Utkastet skrevs före leadets svar och skickas inte automatiskt. Läs svaret "
+    "och välj Godkänn och skicka om utkastet fortfarande ska gå ut."
+)
+FORE_SVARET_SKAL_EN = (
+    "The draft was written before the lead replied and is not sent automatically. "
+    "Read the reply and choose Approve and send if the draft should still go out."
+)
+
+
+def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict | None) -> bool:
+    """Skrevs det väntande utkastet före leadets senaste svar, utan att en
+    människa godkänt det efter svaret?
+
+    Granskningen 2026-11-29 (luckorna A, B och D): en godkänd uppföljning gick
+    ut efter ett svar när svaret fick inget svarsutkast (fråga, invändning,
+    grundningsgrinden), när klassningen föll, eller när svaret kom medan
+    uppföljningen skrevs. Varje sådan väg slutar här, i sändvägen, oavsett var
+    luckan uppströms sitter.
+
+    Släpps igenom: ett utkast skapat efter svaret (svaret på svaret, Skriv om)
+    och ett godkännande gjort efter svaret (en människa har sett svaret och
+    sagt ja igen, till exempel efter ett autosvar). Utan skapandetid är det
+    inte visat att utkastet skrevs efter svaret: då hålls det (fail-closed)."""
+    from .utkaststatus import _tid
+
+    svarat = _tid((thread or {}).get("last_inbound_at"))
+    if svarat is None:
+        return False
+    skapat = _tid((message or {}).get("created_at"))
+    if skapat is not None and skapat > svarat:
+        return False
+    godkant_at = _tid((godkant or {}).get("godkand_at"))
+    return not (godkant_at is not None and godkant_at > svarat)
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -519,6 +561,24 @@ async def _process_due_item(
             decision = SendDecision("send", "Skicka nu: en människa valde att skicka utanför sändfönstret")
         except LanguageGateError as fel:
             decision = SendDecision("block", str(fel))
+
+    # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
+    # utkastet skrevs går det inte ut automatiskt. Före autonomin och de sex
+    # spärrarna, och också när tidsgrinden bara skjuter upp, så att kunden ser
+    # skälet direkt. Godkännandet följer inte med: ett nytt ja krävs, och
+    # Godkänn och skicka ger det (skicka_godkant sätter godkand_at nu).
+    if decision.action in ("send", "requeue") and skrivet_fore_svaret(thread, message, godkant):
+        await storage.update_send_queue_status(
+            tenant_id, item["id"], status="awaiting_review",
+            gate_checks={
+                "decision": decision.reason,
+                "send_guard_regel": FORE_SVARET_REGEL,
+                "send_guard_skal": FORE_SVARET_SKAL,
+                "send_guard_skal_en": FORE_SVARET_SKAL_EN,
+            },
+        )
+        logger.info("Utkast %s skrevs före leadets svar; till granskning.", item.get("id"))
+        return "awaiting_review"
 
     # Andra anropsplatsen för autonomiregeln. Grinden vid köningen räcker inte:
     # ett item kan ha köats innan kunden sänkte sin nivå, och det som ligger i
