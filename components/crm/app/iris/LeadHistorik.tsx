@@ -43,7 +43,7 @@ const iso = (v: string): ISODateString | undefined => (/^\d{4}-\d{2}-\d{2}$/.tes
  * En öppen uppgift bockas av i raden; avbockningen är optimistisk och återställs
  * vid fel.
  */
-export function LeadHistorik({ id, omgang = 0, test = false }: Readonly<{ id: string; omgang?: number; test?: boolean }>) {
+export function LeadHistorik({ id, omgang = 0, test = false, bas = "/crm" }: Readonly<{ id: string; omgang?: number; test?: boolean; bas?: string }>) {
   const { text, locale } = useLocale();
   // Anteckningar och uppgifter tar inget is_test: under ett kundbesök stängda för kundens riktiga lead,
   // öppna för ett testlead (från en provkörning).
@@ -303,8 +303,8 @@ export function LeadHistorik({ id, omgang = 0, test = false }: Readonly<{ id: st
       ) : null}
       {innehall}
       {(handelser ?? []).some((h) => h.typ === "mejl_in") ? (
-        <NextLink href="/dashboard/att-gora" className="crm-tidslinje-lank inline-flex items-center gap-1 text-[0.875rem] text-ink">
-          <span>{text({ sv: "Svara under Att göra i dagens app", en: "Reply under To do in today's app" })}</span>
+        <NextLink href={`${bas}/iris/konversationer`} className="crm-tidslinje-lank inline-flex items-center gap-1 text-[0.875rem] text-ink">
+          <span>{text({ sv: "Svara under Konversationer", en: "Reply under Conversations" })}</span>
           <Icon icon={ArrowUpRight} size="xsm" color="secondary" />
         </NextLink>
       ) : null}
