@@ -391,7 +391,8 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 4.1 Autopiloten kör varje dag | **verifierad med ett test per punkt, och en dubblering rättad** (en köad autopilotkörning startades om varje minut). Läget står under Körningar | `snajp-support/app/leads/autopilot.py`, `tests/leads/test_autopilot_dagligen.py`, `lib/crm/iris/autopilot.ts` |
 | 4.2 Dialogen | **byggd, testad och sedd i bild** (1440 och 390, ljust och mörkt). Potten är byggd men avstängd (`LEADS_POTT`), "möte" förklaras | `components/crm/app/iris/AutopilotForslag.tsx`, `snajp-support/app/leads/autopilotforslag.py`, `app/api/leads_autopilot.py` |
 | 4.3 Uppföljningarna och kvoten | **byggt och testat**: historiken utredd (`docs/BESLUT.md`), autopilotens uppföljningar dras av kvoten, kundens egna gör det inte | `snajp-support/app/leads/dagstak.py`, `follow_up_generator.py`, `app/storage/*` |
-| 5 till 6 | inte påbörjade | |
+| 5 Kundens API för egna listor och data | **hårdtestat och rättat**: 10 910 av 25 920 värden rätt före, 25 920 efter. Hålet för kund utan arbetsyta stängt. **Leads-kundens väg väntar på Anton** | `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`, `snajp-support/tests/crm/test_hardtest_kunddata.py`, `tests/crm/kunddata.py`, `tests/leads/test_import_eget_system.py` |
+| 6 | inte påbörjad | |
 
 **§ 2.1, läget 2026-11-30 kväll: ingenting är gjort i main.**
 
@@ -450,13 +451,49 @@ den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren 
 **Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
 sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
 
+**§ 5, det Anton behöver veta och avgöra:**
+
+- **Varningen stämde.** Med demonyckeln (standardvärde i `config.py`) gick det att skapa CRM-nycklar, skriva
+  bolag och registrera webhooks i demokunden. Nu är CRM:et stängt utan arbetsyta, med ett uttryckligt undantag
+  (`CRM_UTAN_ARBETSYTA`), och demonyckeln avvisas alltid. I development-spegeln saknar 27 av 63 kunder
+  arbetsyta, och ingen av dem har CRM-data eller CRM-nycklar. Adminens demovy får "tillägget saknas" på
+  CRM-sidorna.
+- **Mätningen:** tolv former av samma kundstock, 25 920 värden. Före: 42,1 % rätt, fem former avvisades helt
+  (Windows-1252, UTF-16, Mac Roman, DOS-kodningen, och det egna formatet med tkr), camelCase gav inga bolag
+  alls, och 1 432 värden föll bort utan besked. Efter: allt rätt, och testerna håller regeln att inget faller
+  bort tyst.
+- **Det en riktig databas inte tar emot** (NUL-tecken, en avklippt emoji, ett telefonnummer i kolumnen för
+  antal anställda, oändligt) hade fällt hela satsen med ett serverfel. Minneslagret i testerna märker det
+  inte: det hittades vid genomläsningen. Nu tas tecknen bort och talen blir fältfel på sin rad.
+- **Webbens listimport fick DOS-kodningen** (Excels "CSV (MS-DOS)"), som API:t, i `lib/leads/importfil.ts`.
+- **Två fel som var värre än bortfall:** ett Excel-löpnummer i ett datumfält sparades som 1970-01-01, och
+  en befintlig kund med numret i momsform (`SE…01`) i kundlistan kändes inte igen av listimporten och blev
+  ett nytt lead. Samma nyckel används när Iris utesluter befintliga kunder.
+- **Att avgöra, Leads-kundens väg** (din fråga i § 5): i dag finns inget API för en Leads-kund utan tillägget.
+  `/api/leads/import` kräver kundens fulla nyckel och är byggd för webben. Förslag i mätrapporten: ett eget
+  omfång för import på CRM-synkens läsare, som skriver till kundlistan. Inte byggt.
+- **Att avgöra, sju mindre val** (mätrapportens avsnitt "Att avgöra av Anton"): samma namn med olika
+  organisationsnummer är dubbletter i listimporten; en tidpunkt i UTC blir dagen i Sverige; rimlighetsgränserna
+  (högst 9 999 999 anställda, år 1900 till 2100 för ett tal i ett datumfält); den lösa rubrikjämförelsen;
+  DOS-kodningen gissas på byten; `unmapped_fields` sparas inte på körningen (kräver en migration); titelrad
+  och `.xlsx` i API:t.
+- **Okända värden i ett uppslag** (en status eller kundtyp Snajp inte känner) står nu i svaret som
+  `unrecognized_values`, för alla system. Det är inget fel och ger ingen supportrapport.
+- **Inte verifierat:** allt är kört mot MemoryStorage. Mot Postgres finns ett nytt test i
+  `tests/db/test_crm_lagring.py`, som körs första gången i Verify. Inget är kört i en miljö, och ingen riktig
+  kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
+- **En rättelse om § 4:** `tests/db/test_autopilot_liggare_db.py` stod inte i Verifys lista över databastester
+  och har aldrig körts mot Postgres, tvärtemot vad som stod här. Det står i listan nu. Se raden nedan.
+
 **§ 4, det Anton behöver veta och avgöra:**
 
 - **Inget är påslaget.** `LEADS_AUTOPILOT` saknas i main, och kundens `automation.autopilot.pa` är av som
   standard. Dialogen säger det ("Autopiloten startar inga körningar just nu: den är avstängd hos Snajp").
 - **Ingen migration.** Markörerna (dagens autopilotkörning, bokade uppföljningar, trådar kunden följer upp
-  själv) är rader i `leads_job_ledger` med egna scope. Postgres-vägen kan inte köras på Sebbes dator;
-  `tests/db/test_autopilot_liggare_db.py` prövar den i Verify.
+  själv) är rader i `leads_job_ledger` med egna scope. Postgres-vägen kan inte köras på Sebbes dator.
+  **Rättat 2026-11-30 kväll:** `tests/db/test_autopilot_liggare_db.py` skulle pröva den i Verify, men stod
+  inte i databasstegets lista och hoppades över utan att synas. Det lades i listan tillsammans med § 5.
+  Tills den körningen är grön är det nya SQL:et inte verifierat mot Postgres.
 - **Att avgöra, potten:** är veckopotten rätt läst? Med `LEADS_POTT=1` kan en kund beställa mer än 50 på
   en dag ur det den sparat sedan måndag. Utan låset är dagstaket som förut och dialogen nämner ingen pott.
 - **Att avgöra, "möte"** (§ 7 punkt 3): i dag förklaras nivån i dialogen och beter sig som Första kontakten.
@@ -498,8 +535,8 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete` (efter § 4):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 486 gröna,
+**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 487 gröna,
 `pytest tests/invariants` med skriptens och demons rottester 907 gröna, och i `snajp-support/`
-`pytest tests/leads tests/api tests/crm tests/invariants tests/agent tests/db` 4 074 gröna och 100 överhoppade
+`pytest tests/leads tests/api tests/crm tests/invariants tests/agent tests/db` 4 119 gröna och 101 överhoppade
 (databastesterna, som bara körs i Verify). `tests/test_provperiod_i_utkast.py` och
 `tests/test_railway_projekttoken.py` körs också av Verify (steget för skriptens tester utan databas).

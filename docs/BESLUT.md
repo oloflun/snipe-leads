@@ -9,6 +9,83 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — En kund utan arbetsyta når inte CRM:et, och demonyckeln aldrig (Anton)
+
+> Varning: `tillgang.py:13-15, 52-53` släpper igenom en kund utan arbetsyta. Pröva att det inte går att
+> utnyttja.
+
+Prövat (handoffen 2026-11-30 § 5): det gick. Demonyckeln står som standardvärde i `config.py` och hör till
+demokunden, som saknar arbetsyta. Med den svarade `GET /api/crm/v1/me` 200 med alla omfång, och det gick att
+skapa CRM-nycklar, skriva bolag och personer och registrera webhooks. En kund upplagd med skript, eller vars
+arbetsyta tagits bort, hade hela CRM:et utan tillägget.
+
+**Regeln nu:** utan arbetsyta är svaret nej (`tillgang.avgor`). Skälet till den gamla regeln var att en kund
+från före arbetsytorna inte skulle fällas, men CRM:et är nytt och ingen sådan kund har haft det. Ett undantag
+är uttryckligt: `CRM_UTAN_ARBETSYTA` räknar upp kunder på id eller slug. Demokunden går inte att undanta, och
+demonyckeln avvisas dessutom i `require_crm_nyckel`.
+
+Agentens val, att pröva av Anton:
+
+- **Stängt som standard i stället för en lista över spärrade.** Mätt i development-spegeln (bara läsning):
+  27 av 63 kunder saknar arbetsyta, ingen av dem har en rad i en CRM-tabell eller en CRM-nyckel, och ingen
+  arbetsyta har tillägget `crm`. Ingen tappar något.
+- **Plattformsadminens demovy** kör med demonyckeln och får nu "tillägget saknas" på CRM-sidorna, som en
+  Leads-kund utan CRM. Den publika demon är påhittad i webbläsaren och påverkas inte.
+
+Tester: `snajp-support/tests/crm/test_tillgang_utan_arbetsyta.py`.
+
+---
+
+## 2026-11-30 — Kundens data tas som den är, och inget faller bort utan besked (Anton)
+
+> kontrollera att en kund verkligen kan använda vårt API för att lägga in sina kundlistor och data från
+> egna system (även egengjorda), att datan dyker upp rätt hos oss, med så lite bortfall och så hög
+> anpassning som möjligt. Hårdtesta.
+
+Mätningen står i `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`: 120 påhittade bolag med känt facit, skrivna i
+tolv former som kunder har, 25 920 värden. Före rättningarna sparades 10 910 rätt (42,1 %), fem former gick
+inte in alls och 1 432 värden föll bort utan att svaret sa något. Efter: 25 920 rätt.
+
+**Regeln som testerna håller:** ett värde som går att tolka sparas rätt, ett som inte går att tolka står som
+fältfel på sin rad och resten av raden sparas, en kolumn som ingen regel läste står i svarets
+`unmapped_fields`, och ett fel värde sparas aldrig tyst.
+
+Vad det betyder i koden (`snajp-support/app/crm/adaptrar.py`, `falt.py`, `synk.py`, `app/api/crm_v1.py`):
+
+- CSV läses i UTF-8, UTF-16, Windows-1252, Mac Roman och DOS-kodningen CP850, i samma ordning som webbens
+  listimport (`lib/leads/importfil.ts`, som fick CP850 i samma ändring), så att samma fil läses lika på båda
+  ställena. En Excel-fil ger 415 med besked.
+- Det en riktig databas inte tar emot fäller inte längre hela satsen: NUL och halva tecken tas bort
+  (`falt.rensa`), och ett tal som kolumnen inte rymmer är ett fältfel på sin rad.
+- Rubriker jämförs utan skiftläge, skiljetecken och å, ä, ö, efter den exakta jämförelsen. Kundens egen
+  mappning går alltid före.
+- Flyttal ur kalkylblad och pandas läses som koden de var. Excels löpnummer är ett datum; ett litet tal i
+  ett datumfält är ett fel, inte 1970-01-01. Platshållare (`-`, `N/A`, `nan`) är tomma celler.
+- Mappningen fick `faktor`, för omsättning i tusental kronor. Rubriken `Omsättning (tkr)` räknas om.
+- Ett värde som ett uppslag inte känner räknas upp i svaret (`unrecognized_values`). Förut blev en okänd
+  status tyst en kund. Det är inget fältfel: leverantörernas standardmappningar räknar med okända
+  kategorier (Lime, Dynamics, Salesforce), och ett fel på varje rad hade gett en supportrapport per synk.
+- Rimlighetsgränser: högst 9 999 999 anställda, och ett tal i ett datumfält måste bli ett år mellan 1900
+  och 2100. Ett telefonnummer i kolumnen för antal anställda sparades annars som 701 miljoner.
+- `upptagna.orgnr_nyckel` läser momsformen och tal rätt. Förut gav `SE556036079301` en nyckel av fel
+  siffror, så att en befintlig kund i kundlistan inte kändes igen och kunde importeras som ett nytt lead.
+
+Agentens val, att pröva av Anton (står med skäl i mätrapportens avsnitt "Att avgöra av Anton"):
+
+- **En tidpunkt i UTC blir dagen i Sverige.** Rätt för svensk midnatt skriven som UTC (`23:00Z`, vad
+  JavaScript ger), fel för dagens sista sekund i UTC. Rena datum, midnatt i UTC och tidpunkter med egen
+  tidszon påverkas inte.
+- **Av flera mejladresser i ett fält gäller den första**, som redan gällde för telefon.
+- **Leads-kundens väg är inte byggd.** Det är Antons beslut (handoffen § 5): tillägget, eller ett eget
+  omfång för import utan CRM. Förslaget står i mätrapporten.
+- **DOS-kodningen gissas på byten**, och kan i teorin ta fel på en Windows-fil helt utan å, ä och ö.
+
+**En rättelse om § 4:** databastestet för autopilotens liggare (`tests/db/test_autopilot_liggare_db.py`)
+stod inte i Verifys lista över databastester och har aldrig körts mot Postgres, tvärtemot vad handoffen sa.
+Det står i listan från och med den här ändringen.
+
+---
+
 ## 2026-11-30 — Frågan om autopiloten efter tre godkända utkast, och potten (Anton)
 
 > Efter de 3 första godkända utkasten får kunden en dialogruta som frågar om den vill sätta igång Iris
