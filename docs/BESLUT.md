@@ -9,6 +9,23 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Sebbes agent gör driftstegen i main och får en testkund där (Anton)
+
+> Se till att allt inkluderas och löses av Sebbes agent [Hjälprutans nyckel, kunskapsbasen utan priser,
+> LEADS_AUTOPILOT och CRM-flaggorna]. Hans agent får även skapa eller använda en testkunds inloggning i main.
+
+Driftstegen i main låg hos Anton (handoffen 2026-11-30 § 2.1) och blev därför liggande: `LEADS_AUTOPILOT`
+saknades helt i main, så autopiloten körde inte för någon, och Hjälprutan svarade 503. De ligger nu i Sebbes
+arbete, med samma krav som resten: verifierat och redovisat i handoffens § 10.
+
+Agentens avgränsning: åtkomsten är en Railway-projekttoken för projektet och miljön `main`, inget konto och
+ingen annan miljö, så development förblir orörd. Testkunden får inte skicka till riktiga bolag, kör små
+körningar och är ingen källa till webbpoolen. `CRM_FOR_KUNDER` och `CRM_NYA_KUNDER` sätts först när
+Leads-kundens väg (§ 2.2) är grön, och `LEADS_AUTOPILOT` först efter en lista över vilka riktiga kunder som
+har autopiloten på. Vilka arbetsytor som slipper dagstaket avgör Anton som förut.
+
+---
+
 ## 2026-11-30 — Demons utkast är handskrivna per bolag (Anton)
 
 > skriv utkast som skiljer sig på riktigt per bolag (olika ingång, olika signal, olika längd)
