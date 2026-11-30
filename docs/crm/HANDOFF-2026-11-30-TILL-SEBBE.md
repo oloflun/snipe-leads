@@ -380,8 +380,8 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 | § | Läge | Var |
 |---|---|---|
-| 2.1 | Antons, inget gjort härifrån | |
-| 2.2 Genomgången av Leads-kundens väg | **inte gjord**: kräver en inloggad miljö (§ 7 punkt 5 eller en testkund i main på Antons ord) | |
+| 2.1 Driftstegen i main | **Sebbes sedan Antons beslut 2026-11-30 15:19. Inget gjort i main.** Stödet för projekttoken i `gql` är byggt och testat; stegen väntar på tokenen (se nedan) | `scripts/railway.py`, `tests/test_railway_projekttoken.py` |
+| 2.2 Genomgången av Leads-kundens väg | **inte gjord**: testkunden i main är godkänd 2026-11-30, men ingen testkund är skapad än (väntar på samma token) | |
 | 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
 | 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
 | 2.4 steg 2 Omskrivningen | **byggd, testad och torrkörd mot development**: 3 355 av 5 012 utkast skrivs om, 1 lämnas till en människa. Inget ändrat i någon databas | `scripts/provperiod_i_utkast.py`, `snajp-support/app/leads/provperiod.py` |
@@ -389,6 +389,22 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 2.5 Demons utkast | **skrivna och sedda i bild** (1440 och 390, ljust och mörkt): 33 handskrivna utkast i förhandsvisningen, 8 i den publika demons exempellista | `app/forhandsvisning/crm/svar/iris-utkast.ts`, `components/crm/CrmDemo.tsx`, `lib/crm/iris/exempelutkast.test.ts` |
 | 3 Den publika demon | **byggd, testad och sedd i bild**: `/demo` är förhandsvisningens sidor med kundens nivå. 26 sidor i fyra lägen (1440 och 390, ljust och mörkt) utan fel. Syns på `crm`-deployen först när PR 120 är mergad | `app/demo/[[...slug]]/page.tsx`, `lib/crm/forhandsvisning.ts`, `app/forhandsvisning/crm/Forhandsvisning.tsx`, `lib/crm/publikdemo.test.ts` |
 | 4 till 6 | inte påbörjade | |
+
+**§ 2.1, läget 2026-11-30 kväll: ingenting är gjort i main.**
+
+- `scripts/railway.py:gql` tar nu en projekttoken: `RAILWAY_PROJECT_TOKEN` (miljön eller `.env.deploy`) går
+  i huvudet `Project-Access-Token` och går före `RAILWAY_TOKEN`. En avvisad projekttoken går aldrig vidare
+  till Railways CLI, vars session kan nå fler miljöer. Sju tester i `tests/test_railway_projekttoken.py`,
+  som Verify kör.
+- Tokenen har inte kommit till Sebbes dator än. Den ska ligga som `RAILWAY_PROJECT_TOKEN=` i hans
+  gitignorerade `.env.deploy`; agenten läser den därifrån och ser den aldrig i chatten.
+- **Hinder att känna till:** Railways CLI går inte att köra på Sebbes dator (Smart App Control blockerar
+  den osignerade binären, prövat 2026-11-29). Steg 1 och 2 i § 2.1 är skrivna för `railway ssh --service
+  api`. Utan CLI:t behövs en annan väg in i api-tjänsten i main för `python -m app.tenants.snajp_hjalp` och
+  `python -m app.scripts.seed_kb snajp`, till exempel driftjobbet (`scripts/railway_driftjobb.py`) om det
+  går med en projekttoken. Det prövas först när tokenen finns, och redovisas här.
+- Varje steg som skriver i main (kunden `snajp-hjalp`, nyckeln, kunskapsbasen, testkunden, flaggorna)
+  bekräftas med Sebbe innan det körs, och redovisas här med datum och utfall.
 
 **Det Anton behöver veta om § 2.3:**
 

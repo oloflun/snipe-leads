@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Railway-klient: GraphQL v2, token ur .env.deploy.
+"""Railway-klient: GraphQL v2, token ur .env.deploy (kontotoken eller projekttoken).
 
 Ett kommando som går att köra om och falsifiera, i stället för en punktlista i
 ett dokument (samma mönster som scripts/verify_railway.py).
@@ -42,16 +42,43 @@ USER_AGENT = "snajp-railway-client/1.0"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_token() -> str | None:
-    tok = os.environ.get("RAILWAY_TOKEN")
+def _hemlighet(namn: str) -> str | None:
+    """Värdet ur miljön, annars ur .env.deploy. Skrivs aldrig ut."""
+    tok = os.environ.get(namn)
     if tok:
         return tok
     env = REPO_ROOT / ".env.deploy"
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
             line = line.strip()
-            if line.startswith("RAILWAY_TOKEN="):
+            if line.startswith(f"{namn}="):
                 return line.split("=", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
+def load_token() -> str | None:
+    """Kontotokenen (RAILWAY_TOKEN)."""
+    return _hemlighet("RAILWAY_TOKEN")
+
+
+#: En Railway-projekttoken gäller ETT projekt och EN miljö (Antons beslut
+#: 2026-11-30, handoffen § 2.1: Sebbes åtkomst till main). Den bärs av huvudet
+#: `Project-Access-Token`; som `Authorization: Bearer` avvisas den, eftersom
+#: det huvudet bara gäller en kontotoken.
+PROJEKTTOKEN = "RAILWAY_PROJECT_TOKEN"
+
+
+def auktorisering() -> tuple[str, dict[str, str]] | None:
+    """Vilken token som gäller och huvudet som bär den, eller None utan token.
+
+    Projekttokenen går FÖRE kontotokenen: den som fått en avgränsad åtkomst
+    ska inte råka använda en bredare som ligger kvar i samma fil."""
+    projekt = _hemlighet(PROJEKTTOKEN)
+    if projekt:
+        return PROJEKTTOKEN, {"Project-Access-Token": projekt}
+    konto = load_token()
+    if konto:
+        return "RAILWAY_TOKEN", {"Authorization": f"Bearer {konto}"}
     return None
 
 
@@ -95,18 +122,21 @@ def _gql_cli(query: str, variables: dict) -> dict:
 def gql(query: str, variables: dict | None = None) -> dict:
     """Kör en GraphQL-fråga. Kastar SystemExit med felmeddelandet vid fel.
 
-    Med RAILWAY_TOKEN går frågan direkt mot API:t. Saknas tokenen, eller
-    avvisas den, går samma fråga genom den inloggade CLI:n (`_gql_cli`)."""
+    Med en token går frågan direkt mot API:t (`auktorisering`). Saknas
+    kontotokenen, eller avvisas den, går samma fråga genom den inloggade CLI:n
+    (`_gql_cli`). En avvisad PROJEKTTOKEN går aldrig vidare till CLI:t: den är
+    avgränsad till en miljö med flit, och CLI:ts session kan nå fler."""
     variables = variables or {}
-    token = load_token()
+    auth = auktorisering()
     payload: dict
-    if token:
+    if auth:
+        namn, huvud = auth
         body = json.dumps({"query": query, "variables": variables}).encode()
         req = urllib.request.Request(
             ENDPOINT,
             data=body,
             headers={
-                "Authorization": f"Bearer {token}",
+                **huvud,
                 "Content-Type": "application/json",
                 # Se USER_AGENT ovan — utan den svarar Cloudflare 403 före auth.
                 "User-Agent": USER_AGENT,
@@ -118,6 +148,9 @@ def gql(query: str, variables: dict | None = None) -> dict:
         except urllib.error.HTTPError as exc:  # ponytail: felkroppen är det enda intressanta
             sys.exit(f"HTTP {exc.code}: {exc.read().decode()[:800]}")
         if _avvisad(payload):
+            if namn == PROJEKTTOKEN:
+                sys.exit(f"{PROJEKTTOKEN} avvisades. Den gäller ett projekt och en miljö: "
+                         "frågan rör något annat, eller tokenen är återkallad. Inget går vidare till Railways CLI.")
             print("RAILWAY_TOKEN avvisades; frågan går genom Railways CLI.", file=sys.stderr)
             payload = _gql_cli(query, variables)
     else:
