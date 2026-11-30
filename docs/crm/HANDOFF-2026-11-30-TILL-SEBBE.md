@@ -24,7 +24,9 @@ till samma kod, och den här filen ligger överst på den.
    jobbet. `python scripts/crm_forkontroll.py` ska vara grön före varje commit.
 7. **Varje användarvänd text på svenska och engelska** (`lib/i18n.tsx`, INV-COPY-001). Varje nytt beslut i
    `docs/BESLUT.md` med beslutsfattarens resonemang.
-8. **Hemligheter:** be aldrig om och skriv aldrig ut nycklar. Det som kräver en nyckel gör Anton (§ 8).
+8. **Hemligheter:** skriv aldrig ut, logga eller committa en nyckel, och ge den aldrig som
+   kommandoradsargument. Din åtkomst till main är en Railway-projekttoken som Anton ger dig (§ 2.1).
+   Allt annat som kräver en nyckel står i § 8.
 
 ---
 
@@ -58,18 +60,66 @@ och AgentLast (kräver inloggning) är inte sedda efter att beloppen togs bort.
 Gör i den här ordningen. Varje rad är klar först när den är sedd i bild och utfallet står i
 `docs/crm/TESTPLAN-LEADS-VAXLING.md` (kolumnerna Utfall och Datum).
 
-### 2.1 Det Anton gör i main (be honom, gör det inte själv)
+### 2.1 Driftstegen i main: Sebbes agent gör dem (Antons beslut 2026-11-30)
 
-- `SNAJP_KEY_SNAJP_HJALP` på web i main och development (skillen `api-key-setup`), efter att kunden
-  `snajp-hjalp` skapats i main: `python -m app.tenants.snajp_hjalp` i api-miljön, sedan en API-nyckel som i
-  `scripts/onboard_tenant.py`. Utan den svarar "Hjälp och fel" 503 i det nya skalet.
-- Kunskapsbasen utan priser in i chatten: `python -m app.scripts.seed_kb snajp` mot main. Utan den nämner
-  chatten på snajp.se de gamla beloppen.
-- `CRM_FOR_KUNDER=1` och `CRM_NYA_KUNDER=1` på web i main när § 2.2 är grön för en testkund.
-- Vilka arbetsytor som är admin och slipper dagstaket (`LEADS_DAGSTAK_UNDANTAG`).
-- Kontrollera att `LEADS_AUTOPILOT=1` är satt på api i main (annars kör autopiloten inte alls, § 4).
+Anton 2026-11-30: punkterna nedan ingår i ditt arbete och löses av din agent, inte av honom
+(`docs/BESLUT.md`, 2026-11-30). Varje steg verifieras och står i § 10 med datum och utfall.
+
+**Åtkomsten.** Anton ger dig en Railway-**projekttoken** genom en lösenordshanterare, aldrig i chatt, mejl
+eller GitHub. Den gäller bara projektet `brave-passion` och miljön `main`: development och `crm` går inte att
+nå med den, och development ska ändå ligga orörd (§ 0 punkt 1).
+
+- Railway-CLI:t: lägg den som `RAILWAY_TOKEN` i din egen gitignorerade `.env.deploy` eller i miljön, så
+  fungerar `railway variables`, `railway logs`, `railway run` och `railway ssh --service api` mot main.
+- Skripten under `scripts/` som går via `scripts/railway.py:gql` skickar tokenen som `Authorization: Bearer`,
+  vilket bara gäller en kontotoken. En projekttoken ska i stället gå i headern `Project-Access-Token`. Lägg
+  till det valet i `gql` (till exempel `RAILWAY_PROJECT_TOKEN` före `RAILWAY_TOKEN`), med ett test, i din PR
+  mot `crm`.
+- Ett värde (en API-nyckel) sätts aldrig med `railway variables --set NAMN=värde`, eftersom värdet då syns i
+  processlistan och historiken. Använd skriptens GraphQL-väg (`variableCollectionUpsert`, värdet ur en fil
+  eller stdin), som `scripts/railway_tenantnyckel.py` gör.
+
+**Stegen, i den här ordningen:**
+
+1. **Hjälprutan ("Hjälp och fel" svarar 503 i det nya gränssnittet i dag).** Skapa kunden `snajp-hjalp` i
+   main: `python -m app.tenants.snajp_hjalp` i api-tjänsten i main (`railway ssh --service api`). Utfärda
+   sedan nyckeln med `python scripts/railway_tenantnyckel.py --slug snajp-hjalp --name "Snajp Hjälp"
+   --env main --apply`, som också sätter `SNAJP_KEY_SNAJP_HJALP` på web. Ordningen spelar roll: körs steg
+   två först får kunden avtalsgrinden på (`app/tenants/snajp_hjalp.py`). Bara main; development får den
+   först på Antons ord. **Klart när** "Hjälp och fel" i `/crm` i main svarar utan 503, och en fråga där
+   besvaras.
+2. **Kunskapsbasen utan priser.** `python -m app.scripts.seed_kb snajp` i api-tjänsten i main. Läs först
+   vad den skriver över: `seed_kb` rör aldrig en riktig kunds bas som redan har innehåll, men `snajp` är vår
+   egen. **Klart när** chatten på www.snajp.se, frågad om pris, svarar utan belopp och hänvisar till demo
+   och prisförslag (samma lydelse som `lib/faq.ts`).
+3. **`LEADS_AUTOPILOT=1` på api i main.** Variabeln saknas helt i main i dag (kontrollerat 2026-11-30, bara
+   namnet läst), så autopiloten kör inte för någon. Innan du sätter den: lista vilka arbetsytor i main som
+   har `automation.autopilot.pa` på, och vilken autonominivå de har. Har en riktig kund den på, skriv det
+   till Anton innan variabeln sätts, eftersom den kunden då börjar få körningar nästa vardag 06:00. Sätt
+   den när § 4.1 har sina tester gröna. **Klart när** en autopilotkörning för testkunden startat en vardag
+   och syns där körningarna visas.
+4. **`CRM_FOR_KUNDER=1` och `CRM_NYA_KUNDER=1` på web i main**, när § 2.2 är grön för testkunden. Skriv i
+   § 10 när de sattes. Från den stunden möter riktiga kunder det nya gränssnittet, så sätt dem inte före.
+
+**Kvar hos Anton:** vilka arbetsytor som är admin och slipper dagstaket (`LEADS_DAGSTAK_UNDANTAG`, § 7
+punkt 2).
 
 ### 2.2 Gå igenom hela Leads-kundens väg
+
+**Testkunden i main (Antons beslut 2026-11-30).** Din agent får skapa en testkund i main, eller använda
+en som redan finns, och logga in som den. Villkoren:
+
+- Namnet och sluggen visar att det är en testkund (till exempel "Testkund Sebbe", `testkund-sebbe`).
+  Inloggningen skapas på en adress som Snajp eller du själv äger, och lösenordet ligger i din
+  lösenordshanterare, aldrig i repot, en handoff eller en PR.
+- Inga utskick till riktiga bolag. Autonominivån står på utkast (`draft`), och inget utkast godkänns för
+  sändning. Listimporter görs bara med påhittade eller egna adresser.
+- Iris-körningar kostar modellkrediter: kör dem små (högst fem leads) och sällan.
+- Testkundens körningar ska inte bli en källa till webbpoolen (regel 20 i CLAUDE.md). Kontrollera hur
+  `app/leads/webbpool.py` väljer källkunder, och fråga Anton innan en körning görs om det inte går att utesluta.
+- Ingen kunddata i bilder eller PR:er: plattformsadmin ser riktiga kunder i main, så bilderna tas som
+  testkunden eller beskärs.
+- Radera aldrig något i main. Testkunden ligger kvar och nämns i § 10.
 
 Med en testkund (påhittad, produkten Leads, inte tillägget `crm`): registrering, onboarding (landar i
 `/crm/oversikt`), Översikten (inga CRM-kort, inget Nytt bolag, inga anrop till `/api/crm`), Leads-översikten,
@@ -272,8 +322,8 @@ När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent full
 2. Vilka arbetsytor som är admin och slipper dagstaket (§ 2.1).
 3. "Möte" som autonominivå: eget beteende eller samma som första svar (§ 4.2).
 4. Vilken väg en Leads-kund har för API och egna listor (§ 5).
-5. Om `crm`-deployen ska få en hel stack med egen databas och påhittad data, så att inloggade flöden kan
-   testas där i stället för i main (§ 9, punkt VER-10 i `docs/crm/vaxling/punkter.json`).
+5. Om `crm`-deployen ska få en hel stack med egen databas och påhittad data (§ 9, punkt VER-10 i
+   `docs/crm/vaxling/punkter.json`). Inte längre ett hinder: testkunden i main är godkänd 2026-11-30 (§ 2.2).
 6. `/design-drafts` är inte stängd för sökmotorer i produktion och visar en påhittad adress och ett
    organisationsnummer. Stäng eller ta bort.
 7. "Ansvarsbegränsning" och "Uppsägning" i villkoren börjar med "Det här avsnittet är inte fastställt"
@@ -287,11 +337,12 @@ När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent full
 (`GOOGLE_SERVICE_ACCOUNT_JSON`, kreditprojektet), regionerna och webbpoolens variabler finns redan på api i
 main (inventerat 2026-11-29, bara namn lästa). CRM-releasen lade inte till någon nyckel som körningarna behöver.
 
-Det som faktiskt saknas eller måste göras (alla av Anton):
-- `SNAJP_KEY_SNAJP_HJALP` på web i main och development (Hjälprutan), § 2.1.
-- `RAILWAY_TOKEN` i `.env.deploy` avvisas ("Not Authorized") och behöver bytas (`scripts/set_railway_token.py`).
-- Flaggorna `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER` på web; kontrollera `LEADS_AUTOPILOT` på api.
-- Kunskapsbasen omseedad i main.
+Det som saknas eller måste göras:
+- Hjälprutans nyckel, kunskapsbasen, `LEADS_AUTOPILOT` och CRM-flaggorna: din agent, § 2.1.
+- Railway-projekttoken för main till dig: Anton, genom en lösenordshanterare (§ 2.1).
+- `RAILWAY_TOKEN` (kontotoken) i Antons `.env.deploy` avvisas ("Not Authorized"). Anton skapar en ny i
+  Railways konto och lägger in den med `scripts/set_railway_token.py`. Railway låter inte CLI-inloggningen
+  skapa tokens, så det kan inte göras med ett skript.
 
 **Att verifiera, inte anta:** main och development kör Iris olika. Development har `LEADS_MERINFO`,
 `IRIS_JEV`, `LEADS_WORKERS`, `LLM_TIMEOUT_CHATT_S`, `FLYTT_MAL_URL` och `SUPPORT_BUDGET_LIVRUSTNING`, som main
@@ -307,7 +358,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 - **Deployen:** `https://crm-web-crm-f9e3c48e.up.railway.app`. Den har i dag ingen databas och inga nycklar,
   och `CRM_FORHANDSVISNING=1` leder alla sidor till förhandsvisningen med påhittad data. Den visar alltså
   gränssnittet, inte riktiga inloggade flöden. För de inloggade flödena i § 2.2 behövs antingen Antons ja till
-  en hel stack i miljön `crm` (§ 7 punkt 5), eller en testkund i main på Antons ord.
+  en hel stack i miljön `crm` (§ 7 punkt 5), eller testkunden i main, som är godkänd 2026-11-30 (§ 2.2).
 - **Lokalt, för bilder:** projektregeln tillåter en enda server under ~4 GB ledigt minne, som stängs efter
   bilderna. Byt `node_modules/gsap` och `lenis` från länk till riktiga kopior om sidorna ger 500
   (designhooken länkar dem).
