@@ -9,6 +9,92 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Frågan om autopiloten efter tre godkända utkast, och potten (Anton)
+
+> Efter de 3 första godkända utkasten får kunden en dialogruta som frågar om den vill sätta igång Iris
+> på autopilot [...] reglage för hur långt Iris får gå [...] reglage för antalet 1 till 50 per dag
+> [...] alla leads som inte används av autopiloten samlas i en pott [...] "Påminn mig senare":
+> påminnelsen kommer först om 1 dag, sedan om 2 dagar, sedan varje vecka, tills kunden valt något högre
+> än första utkast
+
+I koden (handoffen 2026-11-30 § 4.2): reglerna i `snajp-support/app/leads/autopilotforslag.py`, API:t i
+`app/api/leads_autopilot.py`, dialogen i `components/crm/app/iris/AutopilotForslag.tsx`. Ramen bär
+dialogen, så den kommer på vilken CRM-sida kunden än står och direkt efter det tredje godkännandet.
+Spara slår på autopiloten med nivån och antalet. Tillståndet (antal "senare", nästa påminnelse,
+avstängd) ligger i kundens leadsinställningar under `autopilotforslag`.
+
+Agentens val, att pröva av Anton:
+
+- **"Möte" förklaras, den får inget eget beteende** (handoffens § 7 punkt 3 väntar på Anton). Nivån går
+  att välja och sparas som `meeting`, och texten säger att Iris tills vidare gör som vid Första
+  kontakten (`autonomy.py: MEETING_REQUIRES_HANDOFF`).
+- **Den som sparar men stannar på utkast får frågan igen om en vecka.** Specifikationen säger att
+  påminnelsen kommer tills kunden valt något högre än första utkast, och "Fråga inte igen" finns för
+  den som inte vill.
+- **Att stänga dialogen med krysset räknas som "Påminn mig senare".**
+- **Avstängningen finns på två ställen:** en lågmäld länk i dialogen ("Fråga inte igen") och en rad sist
+  i Autopilot-kortet under Inställningar, Målgrupp och automation, där den också slås på igen.
+- **Frågan ställs bara till den som får ändra kundens inställningar:** inte läsrollen, inte
+  plattformsadmin i ett kundbesök eller i demovyn, inte demoytor och inte den publika demon.
+- **Dialogen lovar ingen körning som inte kommer:** är miljöns lås (`LEADS_AUTOPILOT`) av säger den
+  det, och valet sparas ändå. Så är det i main i dag.
+- **Potten är byggd men avstängd (`LEADS_POTT`, av som standard).** Med låset på räknas taket per vecka:
+  varje dag från måndag lägger dagstaket (50) i potten, allt som bokats sedan måndag dras av, och på
+  måndag börjar den om. Det låter en kund beställa mer än 50 på en dag ur det den sparat (som mest sju
+  dagars tak på en söndag), vilket är en ändring av dagstaket från 2026-11-29. Därför står den bakom ett
+  lås tills Anton sagt att det är så potten ska fungera. Dialogen nämner potten bara när låset är på.
+- **Godkända utkast räknas som köposter med ett mänskligt godkännande eller som redan gått ut.** Ingen
+  ny tabell.
+
+---
+
+## 2026-11-30 — Autopilotens uppföljningar dras av kvoten, och autopiloten dubblar inte (Anton)
+
+> Det ska gå att generera uppföljningar själv, och då görs de inte automatiskt av autopiloten. Men
+> autopiloten måste kunna följa upp själv, och då dras uppföljningarna av kvoten.
+
+**Hur det faktiskt har fungerat (handoffens § 4.3 steg 1, utrett i git-historiken 2026-11-30):** ingen
+version av körningskoden har skrivit, schemalagt eller räknat uppföljningar. De har alltid skrivits av
+ett eget svep: `follow_up_generator.py` kom med `71fb992e` (2026-08-27) med svepet en gång i timmen, men
+svepet startade bara med `SEND_QUEUE_POLL_SECONDS` satt, och den var osatt i båda miljöerna, så ingen
+uppföljning skrevs före `29c03dbf` (2026-10-08), då svepet började gå var tionde minut. `01d59a59`
+(2026-10-31) stänger uttryckligen ute körningar från uppföljningsgrenen (`not batch_id`). Det som kan ha
+sett ut som att uppföljningarna ingick i körningarna: kampanjattrappen från maj hade en sekvens (dag 0, 4
+och 11), inställningen "uppföljning efter N dagar" står bredvid "utkast automatiskt" per leadtyp sedan
+2026-10-02, och uppföljningarna står i samma granskningskö som körningarnas första mejl. Dagstaket
+räknade inte uppföljningarna alls.
+
+**Vad som ändras (handoffen § 4.3):**
+
+- **Svepets uppföljningar är autopilotens, och var och en bokas som en mot dagens tak**, i samma liggare
+  och under samma lås som körningarna (`dagstak.boka_uppfoljning`, liggarens scope `uppfoljning`). Ryms
+  den inte skrivs den inte nu, ingen modell körs, och tråden prövas i nästa svep. En uppföljning som
+  aldrig blev ett utkast (stoppad av en grind) släpper sin bokning.
+- **En uppföljning kunden själv skapar** (Skapa uppföljning, Skapa om utkast) bokas inte, och tråden
+  lämnar autopiloten sedan i fred (`dagstak.markera_manuell`).
+- **Kundens antal per dag gäller uppföljningar och nya leads tillsammans när autopiloten är på.**
+  Uppföljningarna går först, och dagens körning beställer det som är kvar. Har uppföljningarna tagit
+  hela antalet startar ingen körning den dagen, och det står under Körningar.
+
+Agentens val, att pröva av Anton:
+
+- **Automatiska uppföljningar finns kvar för kunder utan autopilot**, som i dag, men räknas nu mot
+  dagstaket. Att knyta dem till autopilotens reglage hade tagit bort uppföljningar som kunder har i dag.
+- **Uppföljningarna går före nya leads.** En kund med ett lågt antal per dag och många trådar att följa
+  upp får alltså dagar utan nya leads; raden under Körningar säger det och föreslår ett högre antal.
+- **Varje uppföljning är fortfarande ett utkast som en människa godkänner** (regel 17, Anton 2026-10-07).
+  "Autopiloten följer upp själv" betyder att den skriver utkastet, inte att den skickar det.
+
+**Dubbleringen (handoffen § 4.1, "att den inte dubblar"):** en köad autopilotkörning bar ingen
+autopilotmärkning förrän motorn tagit den (`korning` är null i kön), så nästa minutsvep såg den inte och
+startade en till. I ett prov med motorn upptagen startade fem körningar på trettio minuter, och bara
+dagstaket stoppade fler. Dagens start skrivs nu som en egen markör i liggaren (scope `autopilot`), i ett
+steg som bara en kan vinna, också över flera processer. Markörerna är liggarrader, så ingen migration
+behövs. Autopilotens läge i dag står under körningslistan (`autopilot.lage`), också när ingen körning
+startade: helg, före 06:00, dagens tak, uppföljningarna tog allt, eller avstängd hos Snajp.
+
+---
+
 ## 2026-11-30 — Sebbes agent gör driftstegen i main och får en testkund där (Anton)
 
 > Se till att allt inkluderas och löses av Sebbes agent [Hjälprutans nyckel, kunskapsbasen utan priser,

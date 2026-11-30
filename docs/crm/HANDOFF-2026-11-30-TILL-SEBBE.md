@@ -388,7 +388,10 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 2.4 steg 3 Erbjudandet och exemplen | **ändrat i koden**. Inte skrivet till databasen: `snajp_malgrupp.py --apply` är Antons | `scripts/snajp_malgrupp.py`, `components/leads/IrisErbjudanden.tsx`, `lib/crm/iris/kampanjer.ts`, `app/forhandsvisning/crm/svar/foretaget.ts` |
 | 2.5 Demons utkast | **skrivna och sedda i bild** (1440 och 390, ljust och mörkt): 33 handskrivna utkast i förhandsvisningen, 8 i den publika demons exempellista | `app/forhandsvisning/crm/svar/iris-utkast.ts`, `components/crm/CrmDemo.tsx`, `lib/crm/iris/exempelutkast.test.ts` |
 | 3 Den publika demon | **byggd, testad och sedd i bild**: `/demo` är förhandsvisningens sidor med kundens nivå. 26 sidor i fyra lägen (1440 och 390, ljust och mörkt) utan fel. Syns på `crm`-deployen först när PR 120 är mergad | `app/demo/[[...slug]]/page.tsx`, `lib/crm/forhandsvisning.ts`, `app/forhandsvisning/crm/Forhandsvisning.tsx`, `lib/crm/publikdemo.test.ts` |
-| 4 till 6 | inte påbörjade | |
+| 4.1 Autopiloten kör varje dag | **verifierad med ett test per punkt, och en dubblering rättad** (en köad autopilotkörning startades om varje minut). Läget står under Körningar | `snajp-support/app/leads/autopilot.py`, `tests/leads/test_autopilot_dagligen.py`, `lib/crm/iris/autopilot.ts` |
+| 4.2 Dialogen | **byggd, testad och sedd i bild** (1440 och 390, ljust och mörkt). Potten är byggd men avstängd (`LEADS_POTT`), "möte" förklaras | `components/crm/app/iris/AutopilotForslag.tsx`, `snajp-support/app/leads/autopilotforslag.py`, `app/api/leads_autopilot.py` |
+| 4.3 Uppföljningarna och kvoten | **byggt och testat**: historiken utredd (`docs/BESLUT.md`), autopilotens uppföljningar dras av kvoten, kundens egna gör det inte | `snajp-support/app/leads/dagstak.py`, `follow_up_generator.py`, `app/storage/*` |
+| 5 till 6 | inte påbörjade | |
 
 **§ 2.1, läget 2026-11-30 kväll: ingenting är gjort i main.**
 
@@ -446,6 +449,27 @@ den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren 
 
 **Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
 sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
+
+**§ 4, det Anton behöver veta och avgöra:**
+
+- **Inget är påslaget.** `LEADS_AUTOPILOT` saknas i main, och kundens `automation.autopilot.pa` är av som
+  standard. Dialogen säger det ("Autopiloten startar inga körningar just nu: den är avstängd hos Snajp").
+- **Ingen migration.** Markörerna (dagens autopilotkörning, bokade uppföljningar, trådar kunden följer upp
+  själv) är rader i `leads_job_ledger` med egna scope. Postgres-vägen kan inte köras på Sebbes dator;
+  `tests/db/test_autopilot_liggare_db.py` prövar den i Verify.
+- **Att avgöra, potten:** är veckopotten rätt läst? Med `LEADS_POTT=1` kan en kund beställa mer än 50 på
+  en dag ur det den sparat sedan måndag. Utan låset är dagstaket som förut och dialogen nämner ingen pott.
+- **Att avgöra, "möte"** (§ 7 punkt 3): i dag förklaras nivån i dialogen och beter sig som Första kontakten.
+- **Att avgöra, uppföljningar utan autopilot:** de skrivs som förut för alla kunder med uppföljning
+  påslagen per leadtyp, och räknas nu mot dagstaket. Ska de i stället kräva att autopiloten är på?
+- **Uppföljningarnas andel i dialogen är uppmätt** ur liggaren över 14 dagar, och står som en siffra först
+  när minst 20 leads och uppföljningar bokats. Före det säger texten bara ordningen: uppföljningarna
+  först, resten nya leads. Ingen procentsats är antagen.
+- **Före `LEADS_AUTOPILOT=1` i main** (§ 2.1 steg 3): lista vilka arbetsytor som har autopiloten på.
+  Testerna i § 4.1 är gröna, så det villkoret är uppfyllt.
+- Bilder: `docs/crm/bilder/fas6/40-autopilot-*`, `41-korningar-autopilot-*`, `42-installning-paminnelse-*`.
+  Dialogen är sedd i förhandsvisningen med påhittade svar (`?vy=kund&autopilot=fraga`, `fraga-pott`,
+  `fraga-andel`, `fraga-av`), inte inloggad mot riktig backend.
 
 **§ 3, det Anton behöver veta:**
 
