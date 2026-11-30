@@ -16,7 +16,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..crm import sparr as crm_sparr
 from ..leads import crm_synk, samtal, upptagna
@@ -65,7 +65,12 @@ class VyRequest(BaseModel):
 class Importrad(BaseModel):
     """En CSV-rad efter kolumnmappningen i webbläsaren. `company_name` är
     valfritt HÄR med flit: en rad utan bolagsnamn ska räknas som överhoppad,
-    inte fälla hela importen med 422."""
+    inte fälla hela importen med 422.
+
+    Tal tas emot som text: ett eget system som skickar organisationsnumret
+    eller telefonnumret som ett tal fällde förut hela importen (2026-11-30)."""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)
 
     company_name: str | None = Field(default=None, max_length=200)
     orgnr: str | None = Field(default=None, max_length=200)
@@ -108,6 +113,8 @@ class ImportRequest(BaseModel):
 
 
 class GranskaRad(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
     company_name: str | None = Field(default=None, max_length=200)
     orgnr: str | None = Field(default=None, max_length=200)
     contact_email: str | None = Field(default=None, max_length=200)
