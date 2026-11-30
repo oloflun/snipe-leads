@@ -229,16 +229,12 @@ export const leadsCopy: ProductCopy = {
       en: "You decide how much Iris sends on its own: drafts only, the first email, or all the way to a booked meeting. You always review the first three sends."
     },
     {
-      sv: "När ett bolag svarar stoppas alla automatiska utskick och uppföljningar till det bolaget.",
-      en: "When a company replies, every automatic send and follow-up to that company stops."
+      sv: "Iris kontaktar bara bolag som matchar er målgrupp. Bolag utanför målgruppen sorteras bort innan något mejl skrivs.",
+      en: "Iris only contacts companies that match your target audience. Companies outside it are filtered out before any email is written."
     },
     {
-      sv: "Varje mejl är skräddarsytt för varje bolag, aldrig skrivet från en mall.",
-      en: "Every email is tailored to each company, never written from a template."
-    },
-    {
-      sv: "Varje utskick har en avregistreringslänk, och adresser på er spärrlista kontaktas aldrig.",
-      en: "Every send carries an unsubscribe link, and addresses on your block list are never contacted."
+      sv: "När ett bolag tackar nej stoppas alla automatiska utskick och uppföljningar till det bolaget.",
+      en: "When a company declines, every automatic send and follow-up to that company stops."
     }
   ]
 };
@@ -282,10 +278,6 @@ export const supportCopy: ProductCopy = {
     {
       sv: "Lovar aldrig betalningar eller återbetalningar och fattar inga beslut i kundens ärende.",
       en: "Never promises payments or refunds and makes no decisions on the customer's case."
-    },
-    {
-      sv: "Varje svar är märkt, så att kunden vet att det kommer från en AI-agent.",
-      en: "Every reply is labelled, so the customer knows it comes from an AI agent."
     }
   ]
 };
