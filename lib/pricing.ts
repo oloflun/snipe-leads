@@ -82,8 +82,8 @@ export const PAKET: Paket[] = [
     ingar: [
       { sv: "Iris, leadsagenten", en: "Iris, the leads agent" },
       { sv: "ICP-konfiguration", en: "ICP configuration" },
-      { sv: "150 prospekt per månad", en: "150 prospects per month" },
-      { sv: "300 mejl per månad", en: "300 emails per month" },
+      { sv: "Upp till 50 nya leads per dag", en: "Up to 50 new leads per day" },
+      { sv: "1 500 prospekt per månad", en: "1,500 prospects per month" },
       { sv: "Granskningskö", en: "Review queue" }
     ]
   },
@@ -93,27 +93,17 @@ export const PAKET: Paket[] = [
     // 6 990 till 2026-11-07.
     prisPerManad: 19990,
     populärast: true,
+    // Anton 2026-11-30: inte besparingen, utan allt på samma ställe.
     beskrivning: {
-      sv: "Båda agenterna i samma dashboard, med delad kunddata.",
-      en: "Both agents in one dashboard, with shared customer data."
+      sv: "Båda agenterna på samma ställe, med överblick över all kundkontakt.",
+      en: "Both agents in one place, with an overview of all customer contact."
     },
     ingar: [
       { sv: "Båda agenterna", en: "Both agents" },
-      { sv: "Gemensam dashboard", en: "One shared dashboard" },
-      { sv: "Delad kunddata", en: "Shared customer data" }
+      { sv: "All kundkontakt på ett ställe", en: "All customer contact in one place" },
+      { sv: "Agenterna delar kunskap om era kunder", en: "The agents share what they know about your customers" },
+      { sv: "Gemensam dashboard", en: "One shared dashboard" }
     ],
-    /**
-     * Besparingen räknas fram vid rendering (`besparingPerManad`) i stället
-     * för att stå som en siffra i texten. Den stod som "990 kr" när paketen
-     * kostade 2 990 och 4 490 mot 6 490; efter prisändringen till 3 990,
-     * 4 490 och 6 990 är den 1 490, och en handskriven siffra hade blivit fel
-     * i samma sekund utan att något sagt ifrån. Med pilotpriserna 2026-11-07
-     * (9 990, 12 990, 19 990) är den 2 990.
-     */
-    notisMall: {
-      sv: "Sparar {belopp}/mån jämfört med att köpa dem var för sig.",
-      en: "Saves {belopp}/month compared to buying them separately."
-    }
   }
 ];
 
