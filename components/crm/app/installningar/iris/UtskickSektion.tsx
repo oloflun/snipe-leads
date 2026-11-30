@@ -9,6 +9,7 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Krocklank, Panelkort, useSmal } from "@/components/crm/app/kit";
+import { useNarCrm } from "@/components/crm/app/Tillagg";
 import { Mejlsvans } from "@/components/crm/app/iris/Utkastredigerare";
 import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
@@ -211,6 +212,9 @@ function AvsandareKort() {
   const { text } = useLocale();
   const { konfig, bas } = useIrisKonfig();
   const smal = useSmal();
+  // Spärrar ligger under Data och kräver tillägget Snajp CRM. Utan det står bara meningen kvar: länken
+  // ledde annars en Leads-kund till helsidan om tillägget (K2, 2026-11-30).
+  const narSparrar = useNarCrm();
   const ikon = (i: typeof AtSign) => <Icon icon={i} size="sm" color="inherit" />;
   const etikett = { position: smal ? ("top" as const) : ("start" as const), width: 160 };
   return (
@@ -234,7 +238,7 @@ function AvsandareKort() {
         <MetadataListItem label={text({ sv: "Spärrlistan", en: "The block list" })} icon={ikon(Ban)}>
           <span className="flex flex-col items-start gap-1">
             <span>{text({ sv: "Spärrade adresser, domäner och nummer får inga mejl, i något utskick.", en: "Blocked addresses, domains and numbers get no emails, in any sending." })}</span>
-            <Krocklank etikett={text({ sv: "Öppna Spärrar", en: "Open Blocks" })} href={`${bas}/sparrar`} />
+            {narSparrar ? <Krocklank etikett={text({ sv: "Öppna Spärrar", en: "Open Blocks" })} href={`${bas}/sparrar`} /> : null}
           </span>
         </MetadataListItem>
       </MetadataList>

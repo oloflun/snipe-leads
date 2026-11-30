@@ -13,7 +13,7 @@ och rättat", "K3: Verify har körts" och "K3 förberett lokalt") och i växling
 | | Läge | Var |
 |---|---|---|
 | K1 Översikten utan tillägget | **klart**, granskat i två omgångar, sex fel rättade | `bf300952` på `crm`, rättningarna i PR 115 |
-| K2 Länkarna för Leads-kunden | **pågick** när filen skrevs: kodgranskning väg för väg (länkar ut, vägen in, roller). Resultatet står inte här | se nästa push på `crm-sebbe` |
+| K2 Länkarna för Leads-kunden | **granskat i koden**, två fel rättade, två kvar för dig (se K2 nedan). Inte kört inloggat | PR 115 |
 | K3 CI grön | **Verify grön** på PR 115 (`77060f8d`): migrationskedjan 000–169 från noll, CRM-lagret med asyncpg, typkontroll, Docker | PR 115, körning 46308602126 |
 | K4 Backendens grindar | väntar på ditt ja, inget gjort | `VAXLINGEN-TILL-MAIN.md` § 0 |
 | K5 Kört inloggat | inte gjort, väntar på ditt beslut om testmiljö | |
@@ -23,6 +23,25 @@ och rättat", "K3: Verify har körts" och "K3 förberett lokalt") och i växling
 **Kunden 2026-11-30:** K3–K7 hann inte bli klara i natt. K4, K5, K6 och K7 kräver ditt ord i varje steg.
 Den säkra reserven från handoffen gäller: onboarda i dagens app på main och slå på läget `crm` för
 arbetsytan när K1–K7 är gröna.
+
+## K2: länkarna för Leads-kunden (2026-11-30)
+
+Tre oberoende granskare följde koden väg för väg för en Leads-kund utan tillägget (länkar ut ur skalet,
+vägen in efter inloggning, onboarding och mejlkoppling, och roller), och varje fynd prövades av en
+skeptiker. Fyra fel bekräftades, alla med lågt allvar; tre fynd fälldes som redan kända.
+
+| Fel | Läge |
+|---|---|
+| Iris inställningar, fliken Utskick: "Öppna Spärrar" ledde till helsidan om tillägget | **rättat**: länken visas bara med tillägget (`UtskickSektion.tsx`) |
+| Kommandopaletten visade Skapa-kommandon för Kunder och Data (Nytt bolag, Ny spärr ...) utan tillägget, och bolagssöket gav 403 vid varje tangent | **rättat**: bara kommandon vars vy den som tittar når, bolagssöket bara med Bolag (`Kommandopalett.tsx`) |
+| Företaget: knappen "Ändra i uppstartsformuläret" leder till `/onboarding`, som skickar en färdig kund vidare till översikten. Formuläret öppnas aldrig, och det är den första inställningssidan | **ditt beslut**: ta bort knappen och skriv att uppgifterna ändras via Snajp, eller ett ändringsläge på `/onboarding`. Samma rundgång finns i dagens app |
+| Kommandopaletten saknar sektionerna som öppnas i dagens app (Plan och fakturering, Tillägg, Notiser, Tema) | **kvar**: paletten borde läsa samma källa som menyn (`menyGrupper`, `menyvag`). Lågt allvar |
+
+Fällda som redan kända: leadets historik länkar till dagens Att göra för att svara, och en kund som
+onboardar själv landar i `/dashboard` tills läget `crm` slås på (K8, ditt handgrepp).
+
+Kontrollerat i förhandsvisningen: utan tillägget ingen spärrlänk och inga Skapa-kommandon; med
+tillägget båda som förut. Typkontrollen 0 fel, 449 lib-tester och 870 Python-tester gröna.
 
 ## Det du behöver göra, i ordning
 

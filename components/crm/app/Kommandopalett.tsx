@@ -97,6 +97,8 @@ export function Kommandopalett({
   const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
   // Bolagssöket bland leads finns där Leads finns (produkten Leads).
   const harLeads = poster.some((p) => p.nyckel === "iris/leads");
+  // Bolagssöket i registret finns där Bolag finns (tillägget Snajp CRM). Utan det svarade sökningen 403 vid varje tangent.
+  const harBolag = poster.some((p) => p.nyckel === "bolag");
   // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
   const { addons, isDemo, vy, products, isPlatformAdmin } = useDashboard();
   // Inställningarnas sektioner (steg 5.1): samma som skalets undermeny visar, ur registret.
@@ -135,7 +137,9 @@ export function Kommandopalett({
           auxiliaryData: { group: installningar, slag: "ga", mal: sektionsvag(bas, sektion.nyckel), ikon: sektion.ikon, ton: "mineral", sok: installningar }
         };
       }),
-      ...(farSkriva ? skapa : []),
+      // Bara det vars vy den som tittar når: utan tillägget Snajp CRM är Kunder och Data dolda i menyn
+      // (`poster` är skalets synliga poster), och Skapa ledde då till helsidan om tillägget (K2, 2026-11-30).
+      ...(farSkriva ? skapa.filter((k) => poster.some((p) => (k.auxiliaryData?.mal ?? "").startsWith(`${bas}/${p.nyckel}?`))) : []),
       ...(farKoraIris && harKorningar
         ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/korningar?ny=1`, ikon: Radar } }]
         : []),
@@ -170,15 +174,17 @@ export function Kommandopalett({
         const fragan = fraga.trim();
         // Bolagen i registret och leadsen hämtas samtidigt; en sökning som faller ger bara ingen grupp.
         const [bolagen, leadsen] = await Promise.all([
-          crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fragan, limit: "8", sort: "name" })}`, { signal: denna.signal }).then(
-            (sida) =>
-              sida.data.map<Traff>((b) => ({
-                id: `bolag:${b.id}`,
-                label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
-                auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
-              })),
-            () => [] as Traff[]
-          ),
+          harBolag
+            ? crmAnrop<Sida<Bolag>>(`/v1/companies?${new URLSearchParams({ q: fragan, limit: "8", sort: "name" })}`, { signal: denna.signal }).then(
+                (sida) =>
+                  sida.data.map<Traff>((b) => ({
+                    id: `bolag:${b.id}`,
+                    label: b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" }),
+                    auxiliaryData: { group: bolagsgrupp, slag: "bolag", mal: `${bas}/bolag?bolag=${encodeURIComponent(b.id)}`, ort: b.address.city }
+                  })),
+                () => [] as Traff[]
+              )
+            : Promise.resolve([] as Traff[]),
           harLeads && fragan.length <= 100
             ? irisAnrop<{ traffar?: Leadstraff[] }>(`/leads/sok?${new URLSearchParams({ q: fragan })}`, { signal: denna.signal }).then(
                 (svar) =>
@@ -202,7 +208,7 @@ export function Kommandopalett({
         return [...lokala, ...bolagen, ...leadsen];
       }
     };
-  }, [kommandon, text, bas, harLeads]);
+  }, [kommandon, text, bas, harLeads, harBolag]);
 
   return (
     <CommandPalette<Traff>
