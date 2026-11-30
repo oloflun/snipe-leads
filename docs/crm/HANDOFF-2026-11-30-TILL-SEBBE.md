@@ -1,0 +1,315 @@
+# Handoff till Sebbe 2026-11-30: Leads-kunden körbar i main, sedan demon, autopiloten och API:t
+
+**Från:** Anton (sessionen kördes med Claude, 2026-11-29 kväll till 2026-11-30 natt).
+**Till:** Sebbe och Sebbes agent. Läs hela filen innan något arbete startar.
+**Utgångsläge:** PR 117 är mergad till `main` (`621c205f`, 2026-11-30 00:35). Grenen `crm` är snabbspolad
+till samma kod, och den här filen ligger överst på den.
+
+---
+
+## 0. Så arbetar du (Antons ord, gäller hela vägen)
+
+1. **Allt arbete pushas till grenen `crm`.** Inte till `development`, inte till `main`. `development` är
+   Antons reserv och ska ligga orörd (taggen `backup/development-fore-crm-2026-11-29` pekar på läget före
+   CRM-releasen).
+2. **Testa bara via `crm`-deployen på länken:** `https://crm-web-crm-f9e3c48e.up.railway.app`.
+   Railway bygger om den vid varje push till `crm`. Se § 9 om vad den deployen kan och inte kan visa.
+3. **PR mot `main` läggs först när allt i § 2 till § 7 är klart och verifierat.** Anton mergar.
+4. **Prio 1 är att Leads-kunden går att köra i `main`.** Inget annat påbörjas förrän § 2 är klart.
+5. **Gå igenom varje sida, knapp och funktion med egna ögon.** Rendera, ta en bild, läs bilden, på desktop
+   (1440) och mobil (390), ljust och mörkt där ytan har det. Typkontroll och tester ersätter inte det.
+   Inga felkoder får lämnas öppna: varje 4xx/5xx i nätverket och varje konsolfel ska vara förklarat eller
+   rättat.
+6. **Agenter kör på Opus** (byggare, granskare, rättare). Kontrollera i journalen vilken modell som gjorde
+   jobbet. `python scripts/crm_forkontroll.py` ska vara grön före varje commit.
+7. **Varje användarvänd text på svenska och engelska** (`lib/i18n.tsx`, INV-COPY-001). Varje nytt beslut i
+   `docs/BESLUT.md` med beslutsfattarens resonemang.
+8. **Hemligheter:** be aldrig om och skriv aldrig ut nycklar. Det som kräver en nyckel gör Anton (§ 8).
+
+---
+
+## 1. Läget efter releasen (verifierat 2026-11-30)
+
+**I `main` nu, med flaggorna av** (kunderna möter dagens app):
+
+| Del | Läge |
+|---|---|
+| Det nya gränssnittet `/crm` | bara plattformsadmin tills `CRM_FOR_KUNDER=1` på web |
+| Ny kund landar i `/crm` efter onboardingen (migration 170) | av tills `CRM_NYA_KUNDER=1` (kräver `CRM_FOR_KUNDER=1`) |
+| Inga automatiska utskick efter att ett lead svarat | på: sista spärr före utskick, svaren ställer in kön, kampanjer och listutkast hoppar över |
+| Tak 50 Iris-leads per kund och dag (migration 171) | på (`LEADS_DAGSTAK`, undantag `LEADS_DAGSTAK_UNDANTAG`, tom) |
+| Webbplatsbedömningen (`lan`, webbpoolens fält, `webbpool_startad`) | grindad |
+| Demolänkens klick och besök | bara via adminvägen `GET /api/admin/tenants/{id}/demolank` |
+| Inga riktiga mejl under "Byt kund" (kundbesök) | spärrat i proxyn, 403 `impersonation_no_send`. Gäller också Anton |
+| CRM-API:t för kunder utan tillägget | stängt, också i provperiod, tills `CRM_OPPEN=1` på api |
+| Priser | borta ur alla kund- och besökarvyer. "Pris och offert" på startsidan, villkoren och FAQ omskrivna |
+| Startsidans texter | "Kontrollen ligger hos er", Frågor och svar, avslutningen och dataskyddet omskrivna på Antons ord |
+
+**Kontrollerat:** `migrera` grön i main (153, 156 till 171 körda), `/api/health` 200, www.snajp.se visar
+"Pris och offert" och inga belopp. Development-databasen har 160 till 171 (körda 2026-11-30 på Antons ord).
+
+**Inte kontrollerat:** inget av det nya är kört inloggat mot riktig backend. Onboardingen, Plan och fakturering
+och AgentLast (kräver inloggning) är inte sedda efter att beloppen togs bort.
+
+---
+
+## 2. Prio 1: Leads-kunden körbar i `main`
+
+Gör i den här ordningen. Varje rad är klar först när den är sedd i bild och utfallet står i
+`docs/crm/TESTPLAN-LEADS-VAXLING.md` (kolumnerna Utfall och Datum).
+
+### 2.1 Det Anton gör i main (be honom, gör det inte själv)
+
+- `SNAJP_KEY_SNAJP_HJALP` på web i main och development (skillen `api-key-setup`), efter att kunden
+  `snajp-hjalp` skapats i main: `python -m app.tenants.snajp_hjalp` i api-miljön, sedan en API-nyckel som i
+  `scripts/onboard_tenant.py`. Utan den svarar "Hjälp och fel" 503 i det nya skalet.
+- Kunskapsbasen utan priser in i chatten: `python -m app.scripts.seed_kb snajp` mot main. Utan den nämner
+  chatten på snajp.se de gamla beloppen.
+- `CRM_FOR_KUNDER=1` och `CRM_NYA_KUNDER=1` på web i main när § 2.2 är grön för en testkund.
+- Vilka arbetsytor som är admin och slipper dagstaket (`LEADS_DAGSTAK_UNDANTAG`).
+- Kontrollera att `LEADS_AUTOPILOT=1` är satt på api i main (annars kör autopiloten inte alls, § 4).
+
+### 2.2 Gå igenom hela Leads-kundens väg
+
+Med en testkund (påhittad, produkten Leads, inte tillägget `crm`): registrering, onboarding (landar i
+`/crm/oversikt`), Översikten (inga CRM-kort, inget Nytt bolag, inga anrop till `/api/crm`), Leads-översikten,
+Leads med panelen, Konversationer, Samtal, Utkast, Uppföljningar, Körningar (kör Iris med litet antal, följ
+förloppet, ladda om), Listor (import av en liten CSV), Kampanjer, Inställningar (Företaget, Vad ni säljer,
+Så ska agenten låta, Iris, kontots länkar till dagens Plan, Tillägg, Notiser, Tema), kommandopaletten,
+språkbyte, utloggning. Som kund, som läsroll och som plattformsadmin via "Byt kund". Raderna står i
+`TESTPLAN-LEADS-VAXLING.md`.
+
+Kända saker att titta extra på:
+- Onboardingens paketval och Plan och fakturering utan belopp (inte sedda inloggat).
+- Dagstaket: en körning som inte ryms ska ge beskedet "högst 50 Iris-leads per dag" på kundens språk, aldrig
+  en tyst sänkning.
+- Svarsspärren: ett utkast skrivet före leadets svar ska hamna i granskning med skälet "skrevs före leadets
+  svar", inte skickas.
+- "Byt kund": utskick ska ge 403 med ett begripligt besked, inte ett rått fel.
+
+### 2.3 Varje fel ska nå oss direkt (bygg)
+
+Antons beställning: alla felkoder ska nå Snajp direkt när de uppstår, och användaren ska få ett mycket enkelt
+meddelande om att något verkar vara fel och att det skickas till supporten som åtgärdar det snarast.
+
+Det som finns i dag:
+- Kunden kan själv lämna en felrapport i Hjälprutan. Den blir ett plattformsärende (migration 156) och ett
+  prioriterat mejl till Snajp (`snajp-support/app/api/plattformsarenden.py`,
+  `notifications/prioriterat_mejl.py:349-364`).
+- Ohanterade 5xx i backenden loggas i `platform_events` (`snajp-support/app/api/events.py:218-240`) men syns
+  bara i adminvyn. Inget mejl, inget ärende.
+- Webbens felgränser (`app/crm/error.tsx` m.fl.) skriver bara `console.error` och säger ändå "Felet är loggat".
+  Det finns ingen `instrumentation.ts`/`onRequestError` och ingen rapport från webbläsaren.
+
+Bygg:
+1. En rapportväg från webben: felgränserna och klientens fetch-fel (4xx som inte är väntade, alla 5xx)
+   skickar en anonymiserad rapport (adress, felkod, tidpunkt, arbetsyta, ingen kunddata) till backenden.
+2. Backenden gör varje sådan rapport, och varje 5xx i `platform_events`, till ett plattformsärende och ett
+   prioriterat mejl, med avdubblering (samma fel inom några minuter blir ett ärende).
+3. Användaren ser ett enkelt besked i ytans egen form, på svenska och engelska, ungefär: "Något verkar ha
+   gått fel. Vi har skickat det till vår support, som åtgärdar det så snart som möjligt." Inga tekniska koder
+   i texten.
+4. Test: ett framkallat fel i webben och ett i backenden blir var sitt ärende och ett mejl, och samma fel två
+   gånger blir ett ärende.
+
+### 2.4 Två månaders provperiod överallt, och inga gamla utkast ut
+
+Antons ord: det ska stå **2 månaders provperiod** i stället för 3 i alla erbjudanden och mejl, även i utkast
+som redan är skrivna, och **inga utkast i kön får skickas utan att ha ändrats**.
+
+Där "3 månader" står i dag:
+- Snajps eget Iris-erbjudande `_PILOT` i `scripts/snajp_malgrupp.py:117-119`. Det skrivs till databasen via
+  `PUT /api/leads/erbjudanden`, så den gällande texten ligger i Snajp-kundens inställningar i main och måste
+  ändras där också, inte bara i filen.
+- Exempel i gränssnittet: `components/leads/IrisErbjudanden.tsx:139-140, 175-176`,
+  `lib/crm/iris/kampanjer.ts:250-251`.
+- Förhandsvisningens data: `app/forhandsvisning/crm/svar/foretaget.ts:84, 257`.
+- Kommentar: `snajp-support/app/leads/utkaststruktur.py:82`.
+
+Utkasten: texten ligger i `outreach_messages` (`subject`, `body`; `direction='outbound'`, `sent_at` och
+`kasserad_at` null), köraden i `send_queue` (`awaiting_review`, `queued`). Bygg i den här ordningen:
+1. **Först en spärr** i sändvägen (samma ställe som svarsspärren, `scheduler._process_due_item`): ett
+   utkast som nämner en provperiod på tre månader skickas inte, utan går till granskning med skälet. Så kan
+   inget gammalt utkast gå ut medan resten görs.
+2. Sedan omskrivningen av befintliga utkast i kön, med ett skript som visar vad som ändras (torrkörning först)
+   och ersätter bara provperiodens längd. `scripts/omskriv_utkast.py` skriver om med en ny modellkörning och
+   bara mot development; det duger inte här.
+3. Sist erbjudandet i main och exemplen. Kör torrkörningen mot development, visa Anton antalet, kör mot main
+   först på hans ord.
+
+### 2.5 Demons utkast ska skilja sig åt
+
+I dag får alla bolag i förhandsvisningen samma mall där bara namn, ort och förnamn byts
+(`app/forhandsvisning/crm/svar/iris.ts:154-157`, och en andra mall på `:212-213`), och `/demo/crm`
+(`components/crm/CrmDemo.tsx:398-449`) väljer bland tre mallar. Skriv utkast som skiljer sig på riktigt per
+bolag (olika ingång, olika signal, olika längd), i samma ton och nivå som `lib/demo/iris-exempel.ts`, som redan
+är handskrivna per bolag. Utkastkedjans nivå: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
+
+---
+
+## 3. Den nya publika demon
+
+Antons ord: den nya publika demovyn ska **vara** den nuvarande CRM-deployens exakta sidor (inte den deployen,
+utan deployad på `main` under `/demo`), med allt innehåll **utom adminens delar**, med alla exempeldata och
+alla sidor tydliga.
+
+Det betyder: förhandsvisningen under `/forhandsvisning/crm` (som `crm`-deployen visar) blir källan till
+`/demo`. Samma vyer, samma påhittade data (`app/forhandsvisning/crm/svar/*.ts`), samma navigering, men
+Plattform och adminvyerna borta, och inga anrop som når riktiga API:t (UI-29 är redan byggt: oväntade
+`/api/`-anrop får 404 i förhandsvisningen). Robots stänger redan `/forhandsvisning`; `/demo` ska vara öppen
+och se ut som produkten.
+
+Först när § 2 och den här demon är klara och verifierade: fyll på Support och de övriga flikarna och deras
+innehåll (fas 5, steg 5.7 till 5.9 och 5.10 till 5.13 i `docs/crm/HANDOFF-2026-11-29.md` § 3). Det som byggs
+då byggs också för demon i samma steg.
+
+---
+
+## 4. Autopiloten och dialogen efter tre godkända utkast (bygg och verifiera fullt ut)
+
+### 4.1 Autopiloten ska verkligen köra varje dag
+
+Så fungerar den i dag: leads-städaren anropar `autopilot.svep` varje varv (`snajp-support/app/jobs/stadare.py:208-216`).
+Svepet kör bara med `LEADS_AUTOPILOT=1` (`autopilot.py:39-40`), aldrig i en spegel (`:78-80`), vardagar från
+06:00, en körning per dag, och hoppar över dagen om en autopilotkörning redan väntar (`:36, 43-68`). Dagstaket
+gäller; en körning som inte ryms startas inte (`:95-98`). Inställningarna: `automation.autopilot.pa`
+(standard av), `leads_per_dag` (standard 10, max 50), `struktur` (`automation.py:39-65`). Gränssnitt: dagens app
+`components/leads/IrisAutomation.tsx`, nya `/crm`
+`components/crm/app/installningar/iris/AutomationSektion.tsx`.
+
+Verifiera: att den startar varje vardag enligt kundens inställningar, att den respekterar autonominivån, att
+helgdagar hoppas över, att den inte dubblar, och att utfallet syns för kunden där körningarna visas (projektregeln
+om förlopp och utfall). Skriv ett test per punkt.
+
+### 4.2 Dialogrutan (Antons specifikation)
+
+Efter de **3 första godkända utkasten** får kunden en dialogruta som frågar om den vill sätta igång Iris på
+autopilot:
+
+- **Reglage för hur långt Iris får gå:** utkast, första svar eller möte. Koden har nivåerna `draft`,
+  `first_contact`, `meeting` och `auto_send` (`snajp-support/app/leads/autonomy.py:30-36`); `meeting` beter
+  sig i dag som `first_contact` (`:38-40`), så "möte" måste ges sitt eget beteende eller förklaras.
+- **Reglage för antalet 1 till 50 per dag.** Den totala dagsbudgeten anges som 50. Vid fullt reglage
+  rödmarkeras det, med texten att den totala dagsbudgeten är nådd och att inga ytterligare leads kan
+  genereras.
+- **Finstilt längst ned:** se § 4.3 om uppföljningarna innan texten skrivs.
+- **Potten:** alla leads som inte används av autopiloten samlas i en pott som kunden själv kan använda till
+  skräddarsydda körningar eller körningar mot egna listor. Potten nollställs varje vecka. (Ny funktion; den
+  ska räknas ihop med dagstaket i `snajp-support/app/leads/dagstak.py` så att taket fortfarande håller.)
+- Texten säger att inställningarna går att ändra senare.
+- **"Påminn mig senare":** påminnelsen kommer först om 1 dag, sedan om 2 dagar, sedan varje vecka, tills
+  kunden valt något högre än första utkast.
+- En lite gömd (inte ful, inte framträdande) inställning för att stänga av påminnelsen.
+
+Inget räknar godkända utkast i dag (det som finns räknar skickade mejl, `send_guard.py:92-93`,
+`scheduler.py:74`). Räknaren behöver byggas. Dialogen byggs i det nya gränssnittets form (`kit.tsx`,
+`docs/crm/DESIGN-CRM.md`), tvåspråkig, med alla tillstånd, och ses i bild före commit.
+
+### 4.3 Antons fråga om "ca 10 % uppföljningar" (svaret ur koden)
+
+Anton ville skriva "Inkluderar ca 10 % uppföljningar till redan kontaktade kunder", alltså i praktiken
+40 nya leads per runda vid en större kundkrets. **Det stämmer inte med koden i dag:**
+
+- Uppföljningar ingår inte i någon körning. De skrivs i ett eget svep var tionde minut
+  (`scheduler.py:1036, 1060-1064`), upp till 4 per bolag (3 med olika vinkel och ett avslutande,
+  `follow_up_generator.py:101, 112-133`), efter 4, 6, 8 och 10 dagar (`:92-97`), alltid som utkast som väntar
+  på godkännande (`:683-686`).
+- De räknas inte mot dagstaket (`dagstak.py:10-17`), och det finns ingen kvot eller andel i koden.
+
+Två vägar, Antons val (skriv beslutet i `docs/BESLUT.md`):
+- **A, som koden är:** finstilt "Utöver de nya leadsen skriver Iris upp till fyra uppföljningar till bolag
+  som inte svarat. De väntar på ert godkännande och räknas inte mot dagens antal."
+- **B, som Anton beskrev:** uppföljningarna börjar räknas mot dagsbudgeten på 50, och finstilt anger den
+  verkliga andelen. Då måste andelen mätas (den beror på svarsfrekvensen), inte antas till 10 %.
+
+Fram till Antons val: bygg dialogen med A:s text.
+
+---
+
+## 5. Kundens API för egna listor och data (hårdtesta)
+
+Antons ord: kontrollera att en kund verkligen kan använda vårt API för att lägga in sina kundlistor och data
+från egna system (även egengjorda), att datan dyker upp rätt hos oss, med så lite bortfall och så hög
+anpassning som möjligt. Hårdtesta.
+
+Läget:
+- CRM-API:t v1 (`snajp-support/app/api/crm_v1*.py`, `docs/crm/API.md`): `/companies`, `/people`,
+  `/connections`, `/sync/runs`, `/sync/companies|people` med flera. Varje väg kräver tillägget `crm`
+  (`crm_v1.py:71-81`), och nycklarna (`/api/crm/nycklar`) likaså. En Leads-kund utan tillägget får 403
+  `addon_missing`. Provperioden öppnar det bara med `CRM_OPPEN=1`.
+- Listimporten (`POST /api/leads/import`, `/import/granska`, `leads_suite.py:426, 528`) kräver bara kundens
+  egen nyckel, men webben stänger egna listor utan tillägget `leadlists` (`ListorVy.tsx:112, 463`).
+- Det finns inget externt API för en Leads-kund utan tillägg.
+- Varning: `tillgang.py:13-15, 52-53` släpper igenom en kund utan arbetsyta. Pröva att det inte går att
+  utnyttja.
+
+Hårdtestet: skriv en testsvit som skickar in data i de former kunder faktiskt har (CSV med olika avgränsare
+och teckenkodningar, Excel-export, JSON från ett eget system, fält med olika namn, tomma och felaktiga värden,
+dubbletter, organisationsnummer i olika format, stora mängder) genom API:t och importen, och mäter bortfall
+per fält. Rätta fältmappningen tills bortfallet är förklarat rad för rad. Besluta med Anton vilken väg en
+Leads-kund ska ha (tillägget, eller en egen import-nyckel utan CRM).
+
+---
+
+## 6. Sist: vår egen supportagent
+
+När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent fullt fungerande (kunden
+`snajp-hjalp`, Hjälprutan, `docs/PLAN-HJALPRUTAN-2026-11-25.md`, och chatten på snajp.se med kunskapsbasen i
+`snajp-support/app/tenants/snajp_kb.py`).
+
+---
+
+## 7. Beslut som väntar på Anton
+
+1. Uppföljningarna i dagsbudgeten: A eller B (§ 4.3).
+2. Vilka arbetsytor som är admin och slipper dagstaket (§ 2.1).
+3. "Möte" som autonominivå: eget beteende eller samma som första svar (§ 4.2).
+4. Vilken väg en Leads-kund har för API och egna listor (§ 5).
+5. Om `crm`-deployen ska få en hel stack med egen databas och påhittad data, så att inloggade flöden kan
+   testas där i stället för i main (§ 9, punkt VER-10 i `docs/crm/vaxling/punkter.json`).
+6. `/design-drafts` är inte stängd för sökmotorer i produktion och visar en påhittad adress och ett
+   organisationsnummer. Stäng eller ta bort.
+7. "Ansvarsbegränsning" och "Uppsägning" i villkoren börjar med "Det här avsnittet är inte fastställt"
+   (juridisk text, bör formuleras av jurist).
+
+---
+
+## 8. Nycklar: vad som antas (Antons fråga)
+
+**Antagandet är att körningarna går direkt i main utan att någon nyckel flyttas.** Modellens nyckel
+(`GOOGLE_SERVICE_ACCOUNT_JSON`, kreditprojektet), regionerna och webbpoolens variabler finns redan på api i
+main (inventerat 2026-11-29, bara namn lästa). CRM-releasen lade inte till någon nyckel som körningarna behöver.
+
+Det som faktiskt saknas eller måste göras (alla av Anton):
+- `SNAJP_KEY_SNAJP_HJALP` på web i main och development (Hjälprutan), § 2.1.
+- `RAILWAY_TOKEN` i `.env.deploy` avvisas ("Not Authorized") och behöver bytas (`scripts/set_railway_token.py`).
+- Flaggorna `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER` på web; kontrollera `LEADS_AUTOPILOT` på api.
+- Kunskapsbasen omseedad i main.
+
+**Att verifiera, inte anta:** main och development kör Iris olika. Development har `LEADS_MERINFO`,
+`IRIS_JEV`, `LEADS_WORKERS`, `LLM_TIMEOUT_CHATT_S`, `FLYTT_MAL_URL` och `SUPPORT_BUDGET_LIVRUSTNING`, som main
+saknar; main har `LEADS_REGISTER`, som development saknar. Iris i main kör alltså utan registerfiltret och utan
+Jev, annorlunda än där det prövats. Kör en provkörning i main med testkunden och jämför med development innan
+kunden körs, och fråga Anton om skillnaden är avsiktlig.
+
+---
+
+## 9. Hur du testar och var
+
+- **Gren:** skapa din arbetsgren från `origin/crm`, pusha till `crm` (eller en egen gren med PR mot `crm`).
+- **Deployen:** `https://crm-web-crm-f9e3c48e.up.railway.app`. Den har i dag ingen databas och inga nycklar,
+  och `CRM_FORHANDSVISNING=1` leder alla sidor till förhandsvisningen med påhittad data. Den visar alltså
+  gränssnittet, inte riktiga inloggade flöden. För de inloggade flödena i § 2.2 behövs antingen Antons ja till
+  en hel stack i miljön `crm` (§ 7 punkt 5), eller en testkund i main på Antons ord.
+- **Lokalt, för bilder:** projektregeln tillåter en enda server under ~4 GB ledigt minne, som stängs efter
+  bilderna. Byt `node_modules/gsap` och `lenis` från länk till riktiga kopior om sidorna ger 500
+  (designhooken länkar dem).
+- **Grindar före commit:** `python scripts/crm_forkontroll.py`, `npx tsc --noEmit` (avgränsad om minnet är
+  lågt), `node --test "lib/**/*.test.ts"`, `pytest tests/invariants`, och i `snajp-support/`
+  `pytest tests/leads tests/api tests/crm`.
+- **PR mot `main`:** först när allt ovan är klart. Kontrollen `releasens migrationer` kräver att nya
+  migrationer först körts i development-databasen; be Anton om det (2026-11-30 gjordes det på hans ord).
+
+**Underlag:** `docs/crm/MAIN-KOPPLING-LEADS.md` (variabler, migrationer, kostnadsläckans kontroller),
+`docs/crm/TESTPLAN-LEADS-VAXLING.md`, `docs/crm/VAXLINGEN-TILL-MAIN.md`, `docs/crm/HANDOFF-2026-11-29.md`,
+`docs/crm/PAKET-PARALLELLT-ARBETE.md`.
