@@ -205,24 +205,31 @@ Inget räknar godkända utkast i dag (det som finns räknar skickade mejl, `send
 `scheduler.py:74`). Räknaren behöver byggas. Dialogen byggs i det nya gränssnittets form (`kit.tsx`,
 `docs/crm/DESIGN-CRM.md`), tvåspråkig, med alla tillstånd, och ses i bild före commit.
 
-### 4.3 Antons fråga om "ca 10 % uppföljningar" (svaret ur koden)
+### 4.3 Uppföljningarna och dagsbudgeten (Antons beslut 2026-11-30)
 
-Anton ville skriva "Inkluderar ca 10 % uppföljningar till redan kontaktade kunder", alltså i praktiken
-40 nya leads per runda vid en större kundkrets. **Det stämmer inte med koden i dag:**
+Antons ord: uppföljningarna har historiskt ingått i körningarna, det finns stöd för det i koden, men det har
+varit svårt att få koll på. **Det ska gå att generera uppföljningar själv, och då görs de inte automatiskt av
+autopiloten. Men autopiloten måste kunna följa upp själv, och då dras uppföljningarna av kvoten** (de 50 per
+dag).
 
-- Uppföljningar ingår inte i någon körning. De skrivs i ett eget svep var tionde minut
-  (`scheduler.py:1036, 1060-1064`), upp till 4 per bolag (3 med olika vinkel och ett avslutande,
-  `follow_up_generator.py:101, 112-133`), efter 4, 6, 8 och 10 dagar (`:92-97`), alltid som utkast som väntar
+Läget som en kodläsning 2026-11-30 fann (att pröva, inte lita på, eftersom Anton minns att uppföljningarna
+ingått i körningarna):
+- Uppföljningar skrivs i ett eget svep var tionde minut (`scheduler.py:1036, 1060-1064`), upp till 4 per bolag
+  (`follow_up_generator.py:101, 112-133`), efter 4, 6, 8 och 10 dagar (`:92-97`), alltid som utkast som väntar
   på godkännande (`:683-686`).
-- De räknas inte mot dagstaket (`dagstak.py:10-17`), och det finns ingen kvot eller andel i koden.
+- Dagstaket räknar bara beställda Iris-leads i körningar (`dagstak.py:10-17`); uppföljningarna räknas inte.
 
-Två vägar, Antons val (skriv beslutet i `docs/BESLUT.md`):
-- **A, som koden är:** finstilt "Utöver de nya leadsen skriver Iris upp till fyra uppföljningar till bolag
-  som inte svarat. De väntar på ert godkännande och räknas inte mot dagens antal."
-- **B, som Anton beskrev:** uppföljningarna börjar räknas mot dagsbudgeten på 50, och finstilt anger den
-  verkliga andelen. Då måste andelen mätas (den beror på svarsfrekvensen), inte antas till 10 %.
-
-Fram till Antons val: bygg dialogen med A:s text.
+Bygg:
+1. **Red ut den historiska kopplingen först:** sök i git-historiken och koden efter var uppföljningar tidigare
+   skapades i eller av en körning (`korning.py`, `api/leads.py`, `follow_up*.py`), och skriv ned i
+   `docs/BESLUT.md` hur det faktiskt fungerar i dag och vad som ändras.
+2. **Två lägen:** (a) kunden genererar uppföljningar själv (befintliga Skapa om/manuell uppföljning); då gör
+   autopiloten inga automatiska uppföljningar för de leadsen. (b) Autopiloten följer upp själv; varje sådan
+   uppföljning dras av dagens kvot i `dagstak.py`, så att nya leads + uppföljningar aldrig överstiger 50.
+3. **Dialogens finstilta rad** skrivs utifrån det faktiska utfallet i (b): hur stor andel av dagens 50 som i
+   praktiken går till uppföljningar (mät den, anta inte 10 %), och att resten är nya leads.
+4. Tester: autopilotens uppföljningar minskar kvoten; kundens egna uppföljningar gör det inte och gör att
+   autopiloten avstår; taket håller med båda.
 
 ---
 
@@ -261,7 +268,7 @@ När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent full
 
 ## 7. Beslut som väntar på Anton
 
-1. Uppföljningarna i dagsbudgeten: A eller B (§ 4.3).
+1. Uppföljningarna: beslutat 2026-11-30, autopilotens uppföljningar dras av kvoten (§ 4.3).
 2. Vilka arbetsytor som är admin och slipper dagstaket (§ 2.1).
 3. "Möte" som autonominivå: eget beteende eller samma som första svar (§ 4.2).
 4. Vilken väg en Leads-kund har för API och egna listor (§ 5).
