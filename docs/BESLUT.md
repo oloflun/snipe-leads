@@ -9,6 +9,43 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Den publika demon är förhandsvisningens sidor, utan adminens delar (Anton)
+
+> den nya publika demovyn ska vara den nuvarande CRM-deployens exakta sidor, deployad på main under
+> /demo, med allt innehåll utom adminens delar, med alla exempeldata och alla sidor tydliga
+
+I koden (handoffen 2026-11-30 § 3): `/demo` visar samma komponent som `/forhandsvisning/crm`
+(`CrmForhandsvisning`, nu med roten som prop), med samma påhittade bolag och samma navigering. Den som
+tittar är en kund hos Exempelbolaget AB (`PUBLIK_DEMOLAGE` i `lib/crm/forhandsvisning.ts`): aldrig
+plattformsadmin, aldrig inloggad. Inget anrop lämnar demon; appens API och server actions som inget
+påhittat svar fångar får 404, som i förhandsvisningen. `lib/crm/publikdemo.test.ts` håller det.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Webbplatsbedömningen finns inte i demon** (hemlig, CLAUDE.md): bedömningen saknas i varje svar,
+  vad adressen än säger, och webbpoolens veckolista finns inte alls. Förhandsvisningen visar den som förut.
+- **Adminens delar är borta på tre sätt:** läget är en kund (Plattform, Byt kund, vyväxeln, Till
+  arbetsytan och adminens inställningar ritas inte), `/api/admin/…` har inga svar i demon, inte ens
+  påhittade, och adminens inställningssektioner svarar 404.
+- **Inget läge läses ur adressen.** Förhandsvisningens `?besok`, `?roll`, `?demo`, `?vy`, `?produkter`
+  och `?tillagg`, och svarsfilernas testlägen (tomma listor, framkallade fel), gäller inte i demon.
+- **Ingen länk leder till den riktiga appen.** Support-översiktens ärenden och luckor står utan länk
+  (ärendevyn finns bara i arbetsytan än), API-specifikationen under Utvecklare står som text, och
+  inställningarnas sektioner som bara finns i arbetsytan visas inte. Den enda vägen ut är banderollens
+  knapp till kontoskapandet.
+- **Banderollen säger vad ytan är:** "Det här är en demo med påhittade bolag. Prova fritt. Inget sparas
+  och inget skickas.", på svenska och engelska.
+- **De gamla demoadresserna leder vidare** (`gammalDemoadress`): `/demo/leads` till `/demo/iris/leads`,
+  `/demo/support` till `/demo/kundtjanst` och så vidare, med besökstoken från en spårad demolänk kvar.
+  Utskicken och marknadssidorna bär de länkarna. En okänd adress svarar 404.
+- **Bara startsidan får indexeras.** Undersidorna bär samma påhittade bolag och pekar på `/demo` som
+  kanonisk adress.
+- **Den gamla demons komponenter är inte borttagna** (arbetsytans vyer mot `lib/mock-data` och
+  `lib/demo/*`, `CrmDemo`, `DemoSupportYta`, AppShells demoläge). Ingen adress visar dem längre. De tas
+  bort i ett eget steg när Anton sett den nya demon, så att bytet går att backa.
+
+---
+
 ## 2026-11-30 — Demons utkast är handskrivna per bolag (Anton)
 
 > skriv utkast som skiljer sig på riktigt per bolag (olika ingång, olika signal, olika längd)

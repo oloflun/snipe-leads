@@ -336,7 +336,8 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 2.4 steg 2 Omskrivningen | **byggd, testad och torrkörd mot development**: 3 355 av 5 012 utkast skrivs om, 1 lämnas till en människa. Inget ändrat i någon databas | `scripts/provperiod_i_utkast.py`, `snajp-support/app/leads/provperiod.py` |
 | 2.4 steg 3 Erbjudandet och exemplen | **ändrat i koden**. Inte skrivet till databasen: `snajp_malgrupp.py --apply` är Antons | `scripts/snajp_malgrupp.py`, `components/leads/IrisErbjudanden.tsx`, `lib/crm/iris/kampanjer.ts`, `app/forhandsvisning/crm/svar/foretaget.ts` |
 | 2.5 Demons utkast | **skrivna och sedda i bild** (1440 och 390, ljust och mörkt): 33 handskrivna utkast i förhandsvisningen, 8 i den publika demons exempellista | `app/forhandsvisning/crm/svar/iris-utkast.ts`, `components/crm/CrmDemo.tsx`, `lib/crm/iris/exempelutkast.test.ts` |
-| 3 till 6 | inte påbörjade | |
+| 3 Den publika demon | **byggd, testad och sedd i bild**: `/demo` är förhandsvisningens sidor med kundens nivå. 26 sidor i fyra lägen (1440 och 390, ljust och mörkt) utan fel. Syns på `crm`-deployen först när PR 120 är mergad | `app/demo/[[...slug]]/page.tsx`, `lib/crm/forhandsvisning.ts`, `app/forhandsvisning/crm/Forhandsvisning.tsx`, `lib/crm/publikdemo.test.ts` |
+| 4 till 6 | inte påbörjade | |
 
 **Det Anton behöver veta om § 2.3:**
 
@@ -379,6 +380,23 @@ den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren 
 **Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
 sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
 
+**§ 3, det Anton behöver veta:**
+
+- Adressen på `crm`-deployen efter mergen: `https://crm-web-crm-f9e3c48e.up.railway.app/demo`. Proxyn
+  rör inte `/demo` (den står inte i matchern), så sidan visas som den är.
+- Demon visar kundens nivå. Det som är borta jämfört med förhandsvisningen: Plattform och adminens
+  inställningar, Byt kund och vyväxeln, Till arbetsytan, hjälprutan, webbplatsbedömningen och webbpoolens
+  lista, länkarna till den riktiga arbetsytan, och lägena i adressen.
+- De gamla adresserna (`/demo/leads`, `/demo/support`, `/demo/att-gora` …) leder vidare till den nya
+  demon. Den gamla demons komponenter ligger kvar i koden men visas ingenstans: säg till när de ska bort.
+  Det gäller också `/demo/crm`, där startutkasten skrevs om i § 2.5 samma dag.
+- Support-översiktens ärenden står utan länk i demon tills ärendevyn finns i det nya gränssnittet
+  (fas 5.7). Uppföljningarnas och Email Studios mallar från § 2.5 syns nu också publikt.
+- Sett i bild: `docs/crm/bilder/fas6/30-demo-*` och `31-demo-*`. Varje sida är genomgången av ett skript
+  i alla fyra lägen (status, konsolfel, 4xx och 5xx, vågrät rullning, adminord, bedömningsord, länkar ut),
+  och ett urval är läst i bild. Knapparna är prövade på fem ställen (menyn, paletten, godkänn ett utkast,
+  leadets panel, Kör Iris), inte var och en.
+
 **§ 2.5, det som inte är gjort:** Email Studios svar för Skriv om och Översätt i förhandsvisningen är
 fortfarande allmänna meningar, och uppföljningarnas brödtext är tre mallar per nummer (ämnesraden är
 rättad). Utkastfliken i leadets panel är inte sedd i bild; kön och redigeraren är det
@@ -389,7 +407,7 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 463 gröna,
-`pytest tests/invariants tests/test_provperiod_i_utkast.py tests/test_lagg_pa_utskicksfot.py` 881 gröna, och i
+**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 476 gröna,
+`pytest tests/invariants` med skriptens och demons rottester 895 gröna, och i
 `snajp-support/` `pytest tests/leads tests/api tests/crm tests/invariants tests/agent` 4 016 gröna.
 `tests/test_provperiod_i_utkast.py` körs också av Verify (steget för skriptens tester utan databas).
