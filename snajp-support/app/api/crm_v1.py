@@ -1005,7 +1005,7 @@ async def forhandsgranska(request: Request, connection: str, kropp: Preview,
     objekt = _OBJEKT[kropp.object]
     svar = await synk.synka_sats(request.app.state.storage, tenant["tenant_id"], rad, {"id": None}, objekt,
                                  kropp.items, mappning=regler, torrkorning=True)
-    tolkade = [adaptrar.mappa(p, objekt, regler) for p in kropp.items]
+    tolkade = adaptrar.mappa_sats(list(kropp.items), objekt, regler)
     ut = _sats_ut(svar, None)
     for post, m in zip(ut["items"], tolkade):
         post["interpreted"] = {**m.falt, **({"extra": m.extra} if m.extra else {})}

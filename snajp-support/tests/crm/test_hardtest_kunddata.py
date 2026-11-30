@@ -86,7 +86,7 @@ async def test_korpusen_bar_de_former_den_sager():
     with pytest.raises(UnicodeDecodeError):
         kroppar["csv_excel_windows1252"].decode("utf-8")
     assert kroppar["csv_sep_rad_tomma"].startswith(b"sep=;")
-    assert b"NaN" in kroppar["json_pandas"] and b"5560000001.0" in kroppar["json_pandas"]
+    assert b"NaN" in kroppar["json_pandas"] and (kd.orgnr(0) + ".0").encode() in kroppar["json_pandas"]
     assert b'"companyName"' in kroppar["json_camelcase"] and b'"postalCode"' in kroppar["json_camelcase"]
     # Varje skrivsätt av organisationsnumret, telefonnumret och datumet förekommer i korpusen.
     skickat = [kd.varden(s, "egna") for s in sann]
@@ -122,7 +122,7 @@ OTOLKBARA = [
     ("employees", "ca 50", "tal_ogiltigt"),
     ("revenue_sek", "okänt", "tal_ogiltigt"),
     ("customer_since", "2024-02-30", "datum_ogiltigt"),
-    ("customer_since", "3/31/2024", "datum_ogiltigt"),       # amerikansk ordning går inte att gissa
+    ("customer_since", "24-01-31", "datum_ogiltigt"),        # ÅÅ-MM-DD eller DD-MM-ÅÅ: ingen gissning
     ("customer_since", 5, "datum_ogiltigt"),                 # förut sparat som 1970-01-01
     ("contract_end", "tills vidare", "datum_ogiltigt"),
     ("customer_since", 5560360793, "datum_ogiltigt"),        # ett organisationsnummer i datumkolumnen blev år 2146
@@ -174,7 +174,8 @@ async def test_en_enskild_firmas_nummer_sparas_inte_men_bolaget_gor_det(buddy):
         assert _personnummerlikt() not in json.dumps([ut, b])
 
 
-PLATSHALLARE = ["", "   ", "-", "--", "N/A", "n/a", "#N/A", "#SAKNAS!", "NULL", "null", "None", "nan", "NaN", "(tom)", None]
+PLATSHALLARE = ["", "   ", "-", "--", "N/A", "n/a", "#N/A", "#SAKNAS!", "NULL", "null", "None", "nan", "NaN", "(tom)", None,
+                "?", "saknas", "Okänd", "unknown", "ej angivet", "NA"]
 
 
 async def test_platshallare_och_luckor_ar_tomma_falt_inte_varden(buddy):
@@ -309,6 +310,9 @@ def test_tolkarna_kastar_bara_faltfel():
     assert falt.datum("2025-12-31T20:00:00-05:00") == "2025-12-31"
     assert falt.datum("2026-06-30T00:00:00+02:00") == "2026-06-30"
     assert falt.datum("9999-12-31") == "9999-12-31", "ett utskrivet datum sparas som det står"
+    # Systemens "inget datum" är en tom cell, inte ett fel och inte ett datum år 1900.
+    for inget in ("1900-01-01", "0001-01-01", "0000-00-00", "1899-12-30 00:00:00", "00/00/0000"):
+        assert falt.datum(inget) is None, inget
     # Normaliseringens minne tar inte emot långa namn, så det kan inte fyllas med kundens data.
     from app.crm import adaptrar
 
@@ -442,6 +446,101 @@ async def test_datum_ur_excel_och_ur_system_med_tidszon(buddy):
             "UTC AB": ("2024-01-01", "2026-07-01"),
             "Epok AB": ("2024-01-31", "2026-07-01"),
         }
+
+
+def _gemensamma_datum() -> dict:
+    """Fallen som webbens listimport och API:t ska läsa lika (lib/leads/fixtures/kunddata/datum.json).
+    Webbens test (lib/leads/importkunddata.test.ts) läser samma fil."""
+    from .kunddata_fixturer import MAPP
+
+    return json.loads((MAPP / "datum.json").read_text(encoding="utf-8"))
+
+
+def _datum_eller_inget(text, **kw):
+    from app.crm import falt
+
+    try:
+        return falt.datum(text, **kw)
+    except falt.FaltFel:
+        return None
+
+
+def test_datum_lases_som_webbens_listimport_laser_dem():
+    """Samma fil ska ge samma datum under Leads, Listor och genom API:t. Före 2026-11-30 läste
+    API:t varken månadens namn, en månad utan dag, tvåsiffriga år eller amerikansk ordning."""
+    fall = _gemensamma_datum()
+    assert len(fall["lika"]) > 45
+    fel = [(text, _datum_eller_inget(text), vantat) for text, vantat in fall["lika"] if _datum_eller_inget(text) != vantat]
+    assert not fel, fel
+    fel = [(text, _datum_eller_inget(text, ordning="md"), vantat) for text, vantat in fall["manadforst"]
+           if _datum_eller_inget(text, ordning="md") != vantat]
+    assert not fel, fel
+    # De kända skillnaderna står i filen med skäl. Ändras en av dem ska filen ändras med den.
+    for olik in fall["olika"]:
+        assert _datum_eller_inget(olik["text"]) == olik["api"], olik
+        assert olik["webben"] != olik["api"] and len(olik["skal"]) > 40, olik
+
+
+def test_platshallarna_ar_webbens_utom_krysset():
+    """Det webbens listimport räknar som en tom cell räknar API:t också som tom, så att samma fil
+    ger samma utfall. Undantaget är `x`: i en ja/nej-kolumn är det ett kryss, och betyder ja."""
+    import re
+    from pathlib import Path
+
+    from app.crm import adaptrar
+
+    kalla = (Path(__file__).resolve().parents[3] / "lib" / "leads" / "importvarden.ts").read_text(encoding="utf-8")
+    monster = re.search(r"export const TOMT =\s*/\^\((.+)\)\$/i;", kalla)
+    assert monster, "TOMT hittades inte i importvarden.ts"
+    webbens = re.compile(f"^({monster.group(1)})$", re.I)
+    for ord_ in ["-", "--", "–", "—", "?", "??", "n/a", "na", "null", "none", "nil", "nan", "undefined", "saknas", "ingen",
+                 "inget", "okänd", "okant", "unknown", "ej angivet", "ej angiven", "(tom)", "(blank)", "#n/a", "#saknas!",
+                 "#värdefel!", "#value!", "#ref!", "#referens!", "#namn?", "#name?", "#div/0!", "#division/0!"]:
+        assert webbens.match(ord_), f"webben räknar inte {ord_!r} som tomt"
+        assert adaptrar._tomt(ord_) and adaptrar._tomt(ord_.upper()) and adaptrar._tomt(f"  {ord_} "), ord_
+    assert webbens.match("x") and not adaptrar._tomt("x")
+    # Ett kryss i en ja/nej-kolumn betyder ja, och ett streck betyder inget.
+    regler = adaptrar.gallande_mappning("generisk", None)
+    assert adaptrar.mappa({"name": "Kryss AB", "kontakta_inte": "x"}, "bolag", regler).falt["kontakta_inte"] is True
+    assert "kontakta_inte" not in adaptrar.mappa({"name": "Streck AB", "kontakta_inte": "-"}, "bolag", regler).falt
+    for namn in ("Nan AB", "Null & Intet AB", "X", "Saknas Ej AB"):
+        assert not adaptrar._tomt(namn), namn
+
+
+async def test_amerikansk_datumordning_avgors_av_hela_satsen(buddy):
+    """`4/5/2027` är den 4 maj i en svensk fil och den 5 april i en amerikansk. Kolumnen avgör:
+    står månaden först någonstans i satsen (`3/25/2027`) läses alla datum i fältet så."""
+    amerikansk = [{"name": "A AB", "contract_end": "4/5/2027", "customer_since": "1/2/2020"},
+                  {"name": "B AB", "contract_end": "3/25/2027", "customer_since": "13/2/2020"},
+                  {"name": "C AB", "contract_end": "12/1/2026", "customer_since": "2020-03-04"}]
+    svensk = [{"name": "D AB", "contract_end": "4/5/2027"}, {"name": "E AB", "contract_end": "25/3/2027"},
+              {"name": "F AB", "contract_end": "5/6/2027"}]
+    async with buddy.klient() as k:
+        await _anslutning(k)
+        for sats in (amerikansk, svensk):
+            ut = await _synka(k, sats)
+            assert not [r for r in ut["items"] if r.get("field_errors")], ut["items"]
+        fick = {b["name"]: (b["contract_end"], b["customer_since"]) for b in await _bolag(k)}
+        assert fick == {
+            # Avtalsslutet är månad först, kund sedan är dag först: varje fält avgörs för sig.
+            "A AB": ("2027-04-05", "2020-02-01"), "B AB": ("2027-03-25", "2020-02-13"), "C AB": ("2026-12-01", "2020-03-04"),
+            "D AB": ("2027-05-04", None), "E AB": ("2027-03-25", None), "F AB": ("2027-06-05", None),
+        }
+        # Förhandsvisningen läser som synken.
+        prov = await k.post(f"{V1}/connections/eget/preview", json={"object": "company", "items": amerikansk})
+        assert [p["interpreted"]["avtalsslut"] for p in prov.json()["items"]] == ["2027-04-05", "2027-03-25", "2026-12-01"]
+
+
+def test_webbimportens_filer_ar_korpusens_filer():
+    """Filerna webbens test läser (lib/leads/fixtures/kunddata) är de korpusen ger i dag. Ändras
+    korpusen utan att filerna skrivs om mäter de två sviterna inte längre samma sak."""
+    from . import kunddata_fixturer as fx
+
+    for namn, innehall in fx.filer().items():
+        fil = fx.MAPP / namn
+        assert fil.exists() and fil.read_bytes() == innehall, (
+            f"{namn} är inaktuell. Kör: python -m tests.crm.kunddata_fixturer (från snajp-support/)")
+    assert {f.name for f in fx.MAPP.iterdir()} == set(fx.filer()) | {"datum.json"}
 
 
 # -- Dubbletter ----------------------------------------------------------------

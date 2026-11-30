@@ -715,6 +715,10 @@ _PLATSHALLARE = frozenset({
     "-", "--", "---", "\u2013", "\u2014", "n/a", "#n/a", "#saknas!", "#saknas", "null", "none", "nan", "nil",
     "undefined", "(tom)", "(blank)", "#värdefel!", "#value!", "#ref!", "#referens!", "#namn?", "#name?", "#div/0!",
     "#division/0!",
+    # Det webbens listimport räknar som tomt (lib/leads/importvarden.ts: TOMT), så att
+    # samma fil ger samma utfall. Med ett undantag: `x` är tomt där men står kvar här,
+    # eftersom ett kryss i en ja/nej-kolumn (kontakta inte) betyder ja.
+    "?", "??", "???", "na", "saknas", "ingen", "inget", "okänd", "okant", "unknown", "ej angivet", "ej angiven",
 })
 
 
@@ -823,6 +827,8 @@ class Mappad:
     #: Värden som målfältets uppslag inte kände: [(målfält, värde)]. Fältet fick
     #: då inget värde ur källan (för relationen: anslutningens standardrelation).
     okanda: list[tuple[str, str]] = field(default_factory=list)
+    #: Datumfältens råa text, som underlag för satsens datumordning (`mappa_sats`).
+    datum_ra: dict[str, str] = field(default_factory=dict)
 
 
 def _skalar(varde: Any) -> Any:
@@ -877,9 +883,28 @@ def _oanvanda(post: dict, sedda: set[tuple[str, ...]]) -> list[str]:
     return ut
 
 
-def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad:
+#: Bolagets datumfält, vars ordning (dag eller månad först) avgörs för hela satsen.
+DATUMFALT = ("kund_sedan", "avtalsslut")
+
+
+def mappa_sats(poster: list[Any], objekt: str, mappning: dict[str, dict[str, Any]]) -> list[Mappad]:
+    """Tolkar en hel sats. Datumens ordning avgörs av kolumnen, som i webbens
+    listimport: står månaden först någonstans (`3/25/2027`) läses hela kolumnen
+    så, också `4/5/2027`, som annars hade blivit den 4 maj. En sats utan ett
+    sådant värde läses dag först, som svenska filer skrivs."""
+    mappade = [mappa(p, objekt, mappning) for p in poster]
+    ordningar = {mal: "md" for mal in DATUMFALT
+                 if falt.datumordning([m.datum_ra.get(mal) for m in mappade]) == "md"}
+    if ordningar:
+        mappade = [mappa(p, objekt, mappning, datumordning=ordningar) for p in poster]
+    return mappade
+
+
+def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
+          datumordning: dict[str, str] | None = None) -> Mappad:
     """Tolkar en källpost. Kastar aldrig: fel hamnar i `Mappad.fel`."""
     ut = Mappad()
+    ordningar = datumordning or {}
     if not isinstance(post, dict):
         ut.fel.append({"falt": "*", "kod": "post_inte_objekt"})
         ut.hoppa_over = True
@@ -973,8 +998,11 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         satt("anstallda", lambda v: falt.heltal(v, lagst=0, hogst=falt.STORSTA_ANTAL))
         satt("omsattning", falt.belopp)
         satt("relation", _relation)
-        satt("kund_sedan", falt.datum)
-        satt("avtalsslut", falt.datum)
+        for mal in DATUMFALT:
+            if isinstance(ra.get(mal), str):
+                ut.datum_ra[mal] = ra[mal]
+        satt("kund_sedan", lambda v: falt.datum(v, ordning=ordningar.get("kund_sedan", "dm")))
+        satt("avtalsslut", lambda v: falt.datum(v, ordning=ordningar.get("avtalsslut", "dm")))
         satt("ansvarig", lambda v: falt.text(v, max_langd=200))
     else:
         satt("fornamn", lambda v: falt.text(v, max_langd=120))

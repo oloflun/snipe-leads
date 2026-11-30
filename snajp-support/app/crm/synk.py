@@ -169,7 +169,7 @@ async def synka_sats(
     skrivs ingenting: svaret visar vad som SKULLE hända, för att prova en
     mappning."""
     regler = mappning or adaptrar.gallande_mappning(anslutning["system"], anslutning.get("mappning"))
-    mappade = [adaptrar.mappa(p, objekt, regler) for p in poster]
+    mappade = adaptrar.mappa_sats(poster, objekt, regler)
     avregistrerade, begransade = await _sparrar(storage, tenant_id)
 
     externa = await lagring.externa_for_kalla(

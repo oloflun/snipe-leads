@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import urlparse
 
 from ..leads import orgnr as _orgnr
@@ -420,7 +421,16 @@ def belopp(varde: object) -> int | None:
     return heltal(varde, lagst=-_STORSTA_BELOPP, hogst=_STORSTA_BELOPP)
 
 
-_DATUMFORMAT = ("%Y-%m-%d", "%Y%m%d", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d", "%d-%m-%Y")
+#: Månadernas namn och förkortningar, på svenska och engelska.
+_MANADER: dict[str, int] = {}
+for _nr, _namn in enumerate((
+    ("jan", "januari", "january"), ("feb", "februari", "february"), ("mar", "mars", "march"), ("apr", "april"),
+    ("maj", "may"), ("jun", "juni", "june"), ("jul", "juli", "july"), ("aug", "augusti", "august"),
+    ("sep", "sept", "september"), ("okt", "oct", "oktober", "october"), ("nov", "november"), ("dec", "december"),
+), start=1):
+    _MANADER.update(dict.fromkeys(_namn, _nr))
+#: `0000-00-00` och `00/00/0000`: databasens sätt att skriva inget datum.
+_NOLLDATUM = re.compile(r"^0{1,4}[-/.]0{1,2}[-/.]0{1,4}(?:[t\s].*)?$", re.I)
 
 
 _EXCEL_NOLL = date(1899, 12, 30)
@@ -428,6 +438,8 @@ _EXCEL_NOLL = date(1899, 12, 30)
 #: tidpunkt (1e8 sekunder är 1973) går inte att tolka som datum.
 _EXCEL_FORST, _EXCEL_SIST, _EPOK_FORST = 10_000, 100_000, 100_000_000
 _TIDIGASTE_AR, _SENASTE_AR = 1900, 2100
+#: Till och med det här året är ett utskrivet datum systemets "inget datum".
+_INGET_DATUM_AR = 1900
 
 
 def _lokal_dag(tid: datetime) -> str:
@@ -445,9 +457,87 @@ def _lokal_dag(tid: datetime) -> str:
     return tid.date().isoformat()
 
 
-def datum(varde: object) -> str | None:
-    """ISO 8601-datum. Godtar ISO med klockslag, svenska och europeiska
-    skrivsätt och epoktid i millisekunder (HubSpot)."""
+def _iso(ar: int, manad: int, dag: int) -> str | None:
+    try:
+        return date(ar, manad, dag).isoformat()
+    except ValueError:
+        return None
+
+
+def _manadsslut(ar: int, manad: int) -> str | None:
+    """En månad utan dag är månadens sista dag: ett avtal som löper ut i mars gäller månaden ut."""
+    if not 1 <= manad <= 12:
+        return None
+    nasta = date(ar + (manad == 12), manad % 12 + 1, 1) if 1 <= ar < 9999 else None
+    return (nasta - timedelta(days=1)).isoformat() if nasta else None
+
+
+def _fyrsiffrigt(ar: int) -> int:
+    """Ett tvåsiffrigt år: högst tjugo år framåt är detta sekel, annars det förra.
+    `27` är 2027 (ett avtal som löper ut) och `98` är 1998 (kund sedan)."""
+    return 2000 + ar if ar <= date.today().year % 100 + 20 else 1900 + ar
+
+
+def _datum_ur_text(v: str, ordning: str) -> str | None:
+    """Datumet ur en text i gemener, eller None. Samma skrivsätt som webbens
+    listimport läser (`lib/leads/importvarden.ts: tolkaDatum`), så att samma fil
+    ger samma datum på båda ställena."""
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[t\s].*)?", v)
+    if m:
+        return _iso(int(m[1]), int(m[2]), int(m[3]))
+    m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})", v)
+    if m:
+        return _iso(int(m[1]), int(m[2]), int(m[3]))
+    m = re.fullmatch(r"(\d{4})[-/](\d{1,2})", v)                       # 2027-03
+    if m:
+        return _manadsslut(int(m[1]), int(m[2]))
+    m = re.fullmatch(r"(\d{1,2})[-/](\d{4})", v)                       # 3/2027
+    if m:
+        return _manadsslut(int(m[2]), int(m[1]))
+    m = re.fullmatch(r"(\d{1,2})([-/.\s])(\d{1,2})[-/.\s](\d{4}|\d{2})(?:\s.*)?", v)
+    if m:
+        a, skilje, b, ar = int(m[1]), m[2], int(m[3]), m[4]
+        if len(ar) == 2 and skilje == "-":
+            # 24-01-31 kan vara ÅÅ-MM-DD (vanligt i Sverige) eller DD-MM-ÅÅ:
+            # hellre ett fältfel än ett datum som kan vara sju år fel.
+            return None
+        y = _fyrsiffrigt(int(ar)) if len(ar) == 2 else int(ar)
+        # Går datumet inte i den valda ordningen (månad 31) gäller den andra.
+        return (_iso(y, b, a) or _iso(y, a, b)) if ordning == "dm" else (_iso(y, a, b) or _iso(y, b, a))
+    m = re.fullmatch(r"(\d{1,2})[.\s-]+([a-zåäö]+)[.,\s-]+(\d{4}|\d{2})", v)      # 31 mars 2027, 31-Mar-27
+    if m:
+        y = _fyrsiffrigt(int(m[3])) if len(m[3]) == 2 else int(m[3])
+        return _iso(y, _MANADER.get(m[2], 0), int(m[1]))
+    m = re.fullmatch(r"([a-zåäö]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})", v)   # March 31, 2027
+    if m:
+        return _iso(int(m[3]), _MANADER.get(m[1], 0), int(m[2]))
+    m = re.fullmatch(r"([a-zåäö]+)\.?[\s-]+(\d{4})", v)                     # mars 2027
+    if m:
+        return _manadsslut(int(m[2]), _MANADER.get(m[1], 0))
+    return None
+
+
+def datumordning(varden: list[Any]) -> str:
+    """Kolumnens datumordning: ett första tal över 12 betyder dag först (`dm`),
+    ett andra tal över 12 månad först (`md`, amerikanskt). Säger inget värde
+    något gäller dag först, som i svenska filer. Samma regel som webbens
+    listimport (`importvarden.ts: datumordning`)."""
+    for v in varden:
+        m = re.match(r"\s*(\d{1,2})[-/.\s](\d{1,2})[-/.\s]\d{2,4}", v) if isinstance(v, str) else None
+        if not m:
+            continue
+        if int(m[1]) > 12:
+            return "dm"
+        if int(m[2]) > 12:
+            return "md"
+    return "dm"
+
+
+def datum(varde: object, *, ordning: str = "dm") -> str | None:
+    """ISO 8601-datum. Godtar ISO med klockslag, svenska, europeiska och
+    amerikanska skrivsätt (`ordning`), månadens namn, en månad utan dag, Excels
+    löpnummer och epoktid. Ett datum till och med år 1900 är systemens sätt att
+    säga inget datum (`1900-01-01`, `0001-01-01`) och blir tomt, inte ett fel."""
     if varde is None or isinstance(varde, bool):
         return None
     if isinstance(varde, datetime):
@@ -482,18 +572,16 @@ def datum(varde: object) -> str | None:
             raise FaltFel("datum_ogiltigt", text(varde, max_langd=40))
         return dag
     ra = text(varde, max_langd=40)
-    if not ra:
+    if not ra or _NOLLDATUM.match(ra):
         return None
     try:
-        return _lokal_dag(datetime.fromisoformat(ra.replace("Z", "+00:00")))
+        dag = _lokal_dag(datetime.fromisoformat(ra.replace("Z", "+00:00"))) if "-" in ra or ":" in ra else None
     except ValueError:
-        pass
-    for fmt in _DATUMFORMAT:
-        try:
-            return datetime.strptime(ra, fmt).date().isoformat()
-        except ValueError:
-            continue
-    raise FaltFel("datum_ogiltigt", ra)
+        dag = None
+    dag = dag or _datum_ur_text(ra.lower(), ordning)
+    if dag is None:
+        raise FaltFel("datum_ogiltigt", ra)
+    return None if int(dag[:4]) <= _INGET_DATUM_AR else dag
 
 
 def tidpunkt(varde: object) -> str | None:

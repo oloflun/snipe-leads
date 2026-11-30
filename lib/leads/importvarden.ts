@@ -25,9 +25,23 @@ export type Anmarkningskod =
 
 export type Tolkat = { varde?: string; fel?: Anmarkningskod };
 
-/** Det folk skriver när uppgiften saknas. Räknas som tomt, inte som fel. */
-export const TOMT = /^(-+|–|—|\?+|n\/?a|null|none|nil|saknas|ingen|inget|okänd|okant|unknown|ej angivet|ej angiven|x)$/i;
+/**
+ * Det folk skriver när uppgiften saknas. Räknas som tomt, inte som fel. Också
+ * det program skriver: Excels felvärden (#SAKNAS!, #N/A, #REF!) i en cell vars
+ * formel inte gick att räkna, och `nan` och `undefined` ur ett skript. Utan dem
+ * kunde ett bolag heta `#SAKNAS!`. Samma lista som API:t
+ * (snajp-support/app/crm/adaptrar.py: _PLATSHALLARE), utom `x`, som är ett
+ * kryss i API:ts ja/nej-fält.
+ */
+export const TOMT =
+  /^(-+|–|—|\?+|n\/?a|null|none|nil|nan|undefined|saknas|ingen|inget|okänd|okant|unknown|ej angivet|ej angiven|x|\(tom\)|\(blank\)|#n\/a|#saknas!?|#värdefel!|#value!|#ref!|#referens!|#namn\?|#name\?|#div\/0!|#division\/0!)$/i;
 const VETENSKAPLIG = /^\d[.,]\d+e\+?\d+$/i;
+/**
+ * En kod som ett kalkylblad eller ett skript gjort till ett tal: `5560360793.0`
+ * är `5560360793`. Utan det här blev nollan en siffra i numret, och
+ * `701740605.0` sparades som telefonnumret 7017406050.
+ */
+const utanDecimalnolla = (v: string) => v.replace(/^(\d+)[.,]0+$/, "$1");
 
 function ren(ra: string): string {
   const v = (ra ?? "").trim();
@@ -57,7 +71,7 @@ function luhn(siffror: string): boolean {
  * och står kvar som de skrevs.
  */
 export function tolkaOrgnr(ra: string): Tolkat {
-  const v = ren(ra);
+  const v = utanDecimalnolla(ren(ra));
   if (!v) return {};
   if (VETENSKAPLIG.test(v)) return { fel: "excel" };
   let s = v.replace(/\D/g, "");
@@ -92,7 +106,7 @@ export function tolkaEpost(ra: string): Tolkat {
  * 0046 och 46 framför ett svenskt nummer blir +46.
  */
 export function tolkaTelefon(ra: string): Tolkat {
-  let v = ren(ra).replace(/^'+/, "");
+  let v = utanDecimalnolla(ren(ra).replace(/^'+/, ""));
   if (!v) return {};
   if (VETENSKAPLIG.test(v)) return { fel: "excel" };
   v = v.split(/\s*(?:[;,|\n]|\s\/\s|\/(?=\s*[+0])|\boch\b|\beller\b|\bor\b)\s*/)[0];
@@ -102,6 +116,8 @@ export function tolkaTelefon(ra: string): Tolkat {
     .replace(/\(\s*\)/g, "")
     .replace(/\s+/g, " ")
     .replace(/^[\s()-]+|[\s(-]+$/g, "");
+  // "(08) 123 45 67" tappade sin första parentes ovan: den som blev kvar ensam hör inte till numret.
+  if ((v.match(/\(/g) ?? []).length !== (v.match(/\)/g) ?? []).length) v = v.replace(/[()]/g, "").replace(/\s+/g, " ").trim();
   const plus = v.startsWith("+");
   const d = v.replace(/\D/g, "");
   if (d.length < 7 || d.length > 15) return { fel: "telefon" };
@@ -151,6 +167,8 @@ const MANADER: Record<string, number> = {};
 ].forEach((namn, i) => namn.forEach((n) => (MANADER[n] = i + 1)));
 
 const tva = (n: number) => String(n).padStart(2, "0");
+/** Dagen i Sverige för en tidpunkt, som ÅÅÅÅ-MM-DD. */
+const STOCKHOLMSDAG = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", year: "numeric", month: "2-digit", day: "2-digit" });
 const sistaDag = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 function iso(y: number, m: number, d: number): string | null {
@@ -174,6 +192,16 @@ export function tolkaDatum(ra: string, ordning: Datumordning = "dm"): Tolkat {
   const ok = (d: string | null): Tolkat => (d ? { varde: d } : { fel: "datum" });
   let m: RegExpExecArray | null;
 
+  // En tidpunkt i UTC är dagen i Sverige: ett svenskt system som skriver midnatt
+  // som UTC ger 2026-12-31T23:00:00Z för den 1 januari. Samma regel som API:t
+  // (snajp-support/app/crm/falt.py: _lokal_dag).
+  if (/^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]00:?00)$/.test(v)) {
+    const tid = new Date(v.replace(/([+-]00:?00)$/, "z").toUpperCase());
+    if (!Number.isNaN(tid.getTime())) {
+      const [y, mm, d] = STOCKHOLMSDAG.format(tid).split("-").map(Number);
+      return ok(iso(y, mm, d));
+    }
+  }
   if ((m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[t\s].*)?$/.exec(v))) return ok(iso(+m[1], +m[2], +m[3]));
   if ((m = /^(\d{4})(\d{2})(\d{2})$/.exec(v))) return ok(iso(+m[1], +m[2], +m[3]));
   if ((m = /^(\d{4})[-/](\d{1,2})$/.exec(v))) return ok(manadsslut(+m[1], +m[2]));

@@ -56,21 +56,28 @@ _TITLAR = ("VD", "Inköpschef", "Ekonomiansvarig", "Säljare", "Ägare")
 
 
 def orgnr(i: int) -> str:
-    """Tio siffror med rätt kontrollsiffra. Tredje siffran är 6 till 9, alltså aldrig ett personnummer."""
-    nio = f"55{6000000 + (i * 7919) % 3999999:07d}"
+    """Tio siffror med rätt kontrollsiffra, i serien 5699, som projektets övriga
+    påhittade bolag (569900-1219 i listimportens tester). Tredje siffran är 9,
+    alltså aldrig ett personnummer."""
+    assert 0 <= i < 100_000
+    nio = f"5699{i:05d}"
     return next(nio + str(k) for k in range(10) if _luhn_stammer(nio + str(k)))
 
 
 def _nsn(i: int) -> str:
-    """Numret utan landskod och utan nolla: mobil, Stockholm, Göteborg, Umeå."""
-    slag = i % 4
+    """Numret utan landskod och utan nolla: mobil, Stockholm, Göteborg, Malmö.
+
+    Ur de serier PTS har avsatt för påhittade nummer (070-174 06 05 till 99,
+    08-465 004 00 till 99, 031-390 06 00 till 99, 040-628 04 00 till 99), så att
+    inget nummer i korpusen eller i de incheckade filerna är någons riktiga."""
+    slag, n = i % 4, i // 4
     if slag == 0:
-        return "70" + f"{1000000 + (i * 7127) % 8999999:07d}"
+        return f"70174{605 + n % 95:04d}"
     if slag == 1:
-        return "8" + f"{1000000 + (i * 6113) % 8999999:07d}"
+        return f"8465004{n % 100:02d}"
     if slag == 2:
-        return "31" + f"{100000 + (i * 5113) % 899999:06d}"
-    return "90" + f"{100000 + (i * 4111) % 899999:06d}"
+        return f"3139006{n % 100:02d}"
+    return f"4062804{n % 100:02d}"
 
 
 def sanning(antal: int, start: int = 0) -> list[dict[str, Any]]:
@@ -88,8 +95,9 @@ def sanning(antal: int, start: int = 0) -> list[dict[str, Any]]:
             "vat_number": f"SE{nr}01",
             "legal_form": form,
             "sni_code": _SNI[i % len(_SNI)],
-            "domain": f"bolag{i}.se",
-            "email": f"info@bolag{i}.se",
+            # Under example.se, som projektets övriga påhittade domäner.
+            "domain": f"bolag{i}.example.se",
+            "email": f"info@bolag{i}.example.se",
             "phone": "+46" + _nsn(i),
             "address.street": f"{_GATOR[i % len(_GATOR)]} {i % 90 + 1}{' B' if i % 4 == 0 else ''}",
             "address.postal_code": f"{100 + (i * 31) % 880:03d} {(i * 17) % 100:02d}",
@@ -114,9 +122,9 @@ def personer(bolag: list[dict[str, Any]]) -> list[dict[str, Any]]:
         fornamn, efternamn = _FORNAMN[i % len(_FORNAMN)], _EFTERNAMN[(i // 3) % len(_EFTERNAMN)]
         ut.append({
             "i": i, "external_id": f"P{i:05d}", "first_name": fornamn, "last_name": efternamn,
-            "title": _TITLAR[i % len(_TITLAR)], "email": f"person{i}@bolag{i}.se",
-            "phone": "+46" + _nsn(i), "mobile": "+4670" + f"{2000000 + (i * 911) % 7999999:07d}",
-            "nsn": _nsn(i), "mobil_nsn": "70" + f"{2000000 + (i * 911) % 7999999:07d}",
+            "title": _TITLAR[i % len(_TITLAR)], "email": f"person{i}@bolag{i}.example.se",
+            "phone": "+46" + _nsn(i), "mobile": "+46" + _nsn(4 * (i * 7 % 95)),
+            "nsn": _nsn(i), "mobil_nsn": _nsn(4 * (i * 7 % 95)),
             "company_org_number": s["org_number"], "company_external_id": s["external_id"],
         })
     return ut

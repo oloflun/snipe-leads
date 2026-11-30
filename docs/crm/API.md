@@ -200,15 +200,19 @@ inte adressen. Fält där Snajps värde stod kvar redovisas som `kept_fields` p�
 | Organisationsnummer | `556036-0793`, `5560360793`, `16556036-0793`, `SE556036079301` | `556036-0793`. Kontrollsiffran räknas |
 | Telefon | `08-123 456 78`, `+46 (0)70 123 45 67`, `0046701234567` | `+46812345678` (E.164) |
 | Postnummer | `11122`, `SE-111 22` | `111 22` |
-| Datum | `2026-12-31`, `31/12/2026`, `31.12.2026`, ISO med klockslag, epoktid, Excels löpnummer (`46387`) | `2026-12-31` |
+| Datum | `2026-12-31`, `31/12/2026`, `31.12.2026`, `31/12/26`, `31 december 2026`, `Dec 31, 2026`, `2026-12` (månadens sista dag), ISO med klockslag, epoktid, Excels löpnummer (`46387`) | `2026-12-31` |
 | Belopp och tal | `1 234 567 kr`, `1.234,50`, `1,234.00`, `1 234 tkr`, `1,5 mkr` | heltal, kronor |
 
 Ett tal som ett kalkylblad eller pandas har gjort om till flyttal (`5560360793.0`, `11122.0`)
-läses som koden det var. En tom cell är en tom cell hur den än skrivs: `-`, `N/A`, `NULL`,
-`nan`, `#SAKNAS!` och JSON-värdet `NaN` sparas aldrig som värden. En tidpunkt i UTC blir
+läses som koden det var. En tom cell är en tom cell hur den än skrivs: `-`, `?`, `N/A`, `NULL`,
+`nan`, `saknas`, `okänd`, `#SAKNAS!` och JSON-värdet `NaN` sparas aldrig som värden. En tidpunkt i UTC blir
 dagen i Sverige: `2025-12-31T23:00:00Z` är den 1 januari 2026. En tidpunkt med egen tidszon
 (`+02:00`) behåller sin dag. Ett tal i ett datumfält läses som Excels löpnummer eller som
-epoktid, och måste bli ett år mellan 1900 och 2100. Av flera e-postadresser eller
+epoktid, och måste bli ett år mellan 1900 och 2100. Dag står före månad, som i svenska filer;
+står månaden först någonstans i satsen (`3/25/2027`) läses hela fältet så. `24-01-31` (bindestreck
+och tvåsiffrigt år) kan vara två olika dagar och ger fältfelet `datum_ogiltigt`. Ett datum till
+och med år 1900 (`1900-01-01`, `0000-00-00`) är systemens sätt att säga inget datum, och sparas
+inte. Samma skrivsätt läses av listimporten under Leads, Listor. Av flera e-postadresser eller
 telefonnummer i samma fält gäller den första. `Berg, Anna` i ett namnfält är efternamnet först,
 och `Anna Berg, VD` är namnet och titeln.
 En kolumn med rubriken `Omsättning (tkr)` räknas om till kronor.
