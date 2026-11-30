@@ -9,7 +9,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameAncestors, hittaTenantMedPublicKey } from "./widget.ts";
+import {
+  absolutAdress,
+  corsOrigin,
+  frameAncestors,
+  hittaTenantMedPublicKey,
+  tolkaExtraOrigins,
+  widgetKonfig
+} from "./widget.ts";
 import { livrustning } from "./livrustning.ts";
 
 const alla = [livrustning];
@@ -48,4 +55,65 @@ test("okänd tenant ger 'none' — sidan ska inte ens renderas i främmande ram"
 test("en tenant utan publicKey ger 'none' även om objektet finns", () => {
   const utanNyckel = { ...livrustning, publicKey: undefined };
   assert.equal(frameAncestors(utanNyckel), "frame-ancestors 'none'");
+});
+
+// -- Inställningarna till widget.js och domänlistan (2026-11-30) -------------
+
+test("förhandssajten på vercel.app står i Livrustnings lista", () => {
+  assert.ok(frameAncestors(livrustning).includes("https://livrustning.vercel.app"));
+});
+
+test("extra origins släpper bara igenom fullständiga http(s)-origins", () => {
+  assert.deepEqual(
+    tolkaExtraOrigins("http://localhost:3002, https://livrustning-widget.vercel.app"),
+    ["http://localhost:3002", "https://livrustning-widget.vercel.app"]
+  );
+  // Sökväg, jokertecken, CSP-nyckelord och tomt får aldrig nå ett svarshuvud.
+  assert.deepEqual(tolkaExtraOrigins("https://a.se/sida, https://*.vercel.app, 'unsafe-inline', *, ,"), []);
+  assert.deepEqual(tolkaExtraOrigins(undefined), []);
+  assert.deepEqual(tolkaExtraOrigins(""), []);
+});
+
+test("extra origins läggs efter kundens egna, och aldrig på en okänd nyckel", () => {
+  const rad = frameAncestors(livrustning, ["http://localhost:3002"]);
+  assert.ok(rad.startsWith("frame-ancestors 'self' https://livrustning.se"));
+  assert.ok(rad.endsWith(" http://localhost:3002"));
+  assert.equal(frameAncestors(null, ["http://localhost:3002"]), "frame-ancestors 'none'");
+});
+
+test("CORS: bara ett ursprung som står i listan får sitt eget namn tillbaka", () => {
+  assert.equal(corsOrigin(livrustning, "https://livrustning.vercel.app"), "https://livrustning.vercel.app");
+  assert.equal(corsOrigin(livrustning, "https://www.livrustning.se"), "https://www.livrustning.se");
+  // Främmande sajt, snarlik domän, saknat ursprung och okänd kund.
+  assert.equal(corsOrigin(livrustning, "https://elak.example"), null);
+  assert.equal(corsOrigin(livrustning, "https://livrustning.se.elak.example"), null);
+  assert.equal(corsOrigin(livrustning, null), null);
+  assert.equal(corsOrigin(null, "https://livrustning.se"), null);
+  // Utvecklingsursprung gäller bara när anroparen skickar med dem.
+  assert.equal(corsOrigin(livrustning, "http://localhost:3002"), null);
+  assert.equal(corsOrigin(livrustning, "http://localhost:3002", ["http://localhost:3002"]), "http://localhost:3002");
+});
+
+test("inställningarna bär färg, namn och kontaktvägar, men ingen nyckel och ingen slug", () => {
+  const konfig = widgetKonfig(livrustning);
+  assert.equal(konfig.namn, "Nice To Be Alive");
+  assert.match(konfig.farg, /^oklch\(.+\)$/);
+  assert.match(konfig.fargText, /^oklch\(.+\)$/);
+  assert.equal(konfig.kontakt.epost, livrustning.company.email);
+  assert.equal(konfig.kontakt.telefon, livrustning.company.phones[0]);
+  assert.equal(konfig.kontakt.sida, "/kontakt");
+  const ra = JSON.stringify(konfig);
+  assert.ok(!ra.includes(livrustning.supportKeyEnv), "namnet på nyckelvariabeln får inte följa med");
+  assert.ok(!ra.includes(livrustning.publicKey ?? "saknas"), "nyckeln står redan i snippet:et, inte här");
+  assert.ok(!ra.includes('"slug"'));
+});
+
+test("en sökväg räknas från sajten widgeten ligger på, en hel adress står kvar", () => {
+  assert.equal(
+    absolutAdress("/integritetspolicy", "https://livrustning.vercel.app"),
+    "https://livrustning.vercel.app/integritetspolicy"
+  );
+  assert.equal(absolutAdress("https://kund.se/policy", "https://annan.se"), "https://kund.se/policy");
+  assert.equal(absolutAdress("javascript:alert(1)", "https://kund.se"), undefined);
+  assert.equal(absolutAdress(undefined, "https://kund.se"), undefined);
 });

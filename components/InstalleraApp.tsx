@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useInstallation } from "@/lib/pwa";
 
@@ -44,8 +45,14 @@ const AVVISAD = "snajp.installation.avvisad";
 export function InstalleraApp() {
   const { plattform, installera: kor } = useInstallation();
   const [avvisad, setAvvisad] = useState(true);
+  // Widgeten (/embed) ligger i en iframe på KUNDENS sajt. Där ska varken vår
+  // service worker registreras eller en rad om att installera Snajp visas:
+  // rotlayouten känner bara igen kundens domän på värdnamnet, och /embed
+  // serveras från vårt eget.
+  const iWidgeten = (usePathname() ?? "").startsWith("/embed/");
 
   useEffect(() => {
+    if (iWidgeten) return;
     // Registreringen sker oavsett om rutan visas: service workern behövs för
     // offline-sidan och för att webbläsaren ska räkna sidan som installerbar.
     if ("serviceWorker" in navigator) {
@@ -56,8 +63,12 @@ export function InstalleraApp() {
     }
     // Startar som avvisad och öppnas först efter kontrollen. Motsatt ordning
     // hade blinkat fram rutan för den som redan tryckt bort den.
-    setAvvisad(localStorage.getItem(AVVISAD) === "1");
-  }, []);
+    try {
+      setAvvisad(localStorage.getItem(AVVISAD) === "1");
+    } catch {
+      // Blockerad lagring: rutan förblir stängd.
+    }
+  }, [iWidgeten]);
 
   function avvisa() {
     localStorage.setItem(AVVISAD, "1");
@@ -77,7 +88,7 @@ export function InstalleraApp() {
   // fastklistrad rad i sidfoten som säger "byt webbläsare" är en annons.
   const visaIOS = plattform === "ios";
   const kanInstallera = plattform === "kan-installera";
-  if (avvisad || (!kanInstallera && !visaIOS)) {
+  if (iWidgeten || avvisad || (!kanInstallera && !visaIOS)) {
     return null;
   }
 

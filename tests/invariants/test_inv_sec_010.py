@@ -57,6 +57,14 @@ ANON_ALLOWLIST: dict[str, str] = {
         "Triagering av ett inkommande meddelande innan avsändaren är känd — "
         "samma anonyma yta som chatten, samma tak."
     ),
+    "widget/[nyckel]/route.ts": (
+        "Chattwidgetens inställningar (docs/WIDGET.md): färger, visningsnamn, "
+        "inbjudans text och kundens offentliga kontaktvägar, hämtade av "
+        "public/widget.js på kundens sajt innan någon chatt finns. Besökaren "
+        "loggar aldrig in. Ren kod ur lib/tenants: ingen nyckel, ingen slug, "
+        "ingen databas, inget anrop till backenden. CORS bara för kundens "
+        "egna domäner (lib/tenants/widget.test.ts)."
+    ),
     "health/route.ts": (
         "Hälsokontroll. Railways healthcheck skickar ingen cookie, så en "
         "grindad kontroll kan inte användas av det som ska kontrollera hälsan. "

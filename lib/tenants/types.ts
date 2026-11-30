@@ -55,6 +55,13 @@ export type TenantCompany = {
 export type Tenant = {
   slug: string;
   name: string;
+  /**
+   * Namnet besökaren ser i chatten och widgeten, när det skiljer sig från
+   * `name`. `name` går till backenden och ska stämma med `ss_tenants.name`;
+   * ett bolag som bytt varumärke (Livrustning AB → Nice To Be Alive) får
+   * sitt nya namn här i stället för att tenanten döps om.
+   */
+  visningsnamn?: string;
   /** Visas i <title>. */
   tagline: string;
   logo: TenantLogo;
@@ -109,4 +116,33 @@ export type Tenant = {
    * ett fullgott läge, och en kund som inte vill bli påkallad ska slippa.
    */
   widgetInbjudan?: { rubrik: string; text: string };
+  /**
+   * Widgetens typsnitt, som nyckel i lib/fonts-tenant.ts. Sätts när kundens
+   * sajt har ett eget typsnitt som chatten ska bära, så att panelen läses
+   * som en del av sajten (Sebbes besked 2026-11-30, docs/BESLUT.md). Utan
+   * fältet gäller Snajps typsnitt, som förut. Gäller bara /embed.
+   */
+  typsnitt?: TenantTypsnitt;
+  /**
+   * Textfärgen ovanpå accenten (skickaknappen i widgeten och knappen på
+   * kundens sida), i samma OKLCH-format som paletten. Måste ge minst 4,5:1
+   * mot `palette.ochre`. Utan fältet: vitt.
+   */
+  accentText?: string;
+  /**
+   * Kundens integritetspolicy, som widgeten länkar till under skrivfältet.
+   * En hel adress, eller en sökväg ("/integritetspolicy") som då räknas från
+   * den sajt widgeten är inbäddad på. Kunden är personuppgiftsansvarig, så
+   * det är deras policy som ska gå att läsa, inte vår.
+   */
+  integritetspolicy?: string;
+  /**
+   * Kundens kontaktsida. Visas tillsammans med mejl och telefon när chatten
+   * inte går att öppna, så att besökaren alltid har en väg fram. Samma form
+   * som `integritetspolicy`: hel adress eller sökväg.
+   */
+  kontaktsida?: string;
 };
+
+/** Typsnitten en kund kan välja för widgeten. Laddas i lib/fonts-tenant.ts. */
+export type TenantTypsnitt = "familjen-grotesk";

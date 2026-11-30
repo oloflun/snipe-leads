@@ -393,7 +393,7 @@ export function SupportChat({
   localeRef.current = locale;
   const brandLabel = testMode
     ? (workspaceLabel ?? text({ sv: "Din arbetsyta", en: "Your workspace" }))
-    : (tenantConfig?.name ?? "Nordlys Handel");
+    : (tenantConfig?.visningsnamn ?? tenantConfig?.name ?? "Nordlys Handel");
   const intro = testMode
     ? text({
         sv: "Testa agenten mot din egen kunskapsbas. Körningar här märks som test och räknas inte som kundtrafik.",
@@ -1161,14 +1161,18 @@ export function SupportChat({
               inte i menyn: huvudet syns före och under hela samtalet, också i
               kundernas inbäddade widget. Kod, aldrig modellens ord. */}
           <p className="text-sm font-semibold">
-            Snajp Support
+            {/* På en kunds chatt står kundens namn, inte vårt (TENANTS.md:
+                inget "Snajp" utom "Powered by Snajp"). */}
+            {tenantConfig && !testMode ? brandLabel : "Snajp Support"}
             <span className="ml-2 font-normal text-ink-subtle">
               {text({ sv: "AI-assistent", en: "AI assistant" })} · {statusLabel}
             </span>
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-ink-subtle md:block">{brandLabel}</span>
+          {tenantConfig && !testMode ? null : (
+            <span className="hidden text-sm text-ink-subtle md:block">{brandLabel}</span>
+          )}
           {/* Menyn sitter i chattens huvud och inte i sidfoten: den som vill
               anmäla ett felaktigt svar eller läsa dataskyddstexten letar
               uppåt, inte nedanför en scrollande meddelandelista. */}
@@ -1179,8 +1183,19 @@ export function SupportChat({
 
       <div
         ref={scrollRef}
+        // En skärmläsare ska få veta att ett svar kommit utan att besökaren
+        // letar efter det: nya meddelanden läses upp, ett i taget.
+        role="log"
+        aria-live="polite"
+        aria-label={text({ sv: "Samtal", en: "Conversation" })}
         className={cn(
-          hjalpMode ? "space-y-4 overflow-y-auto px-4 py-4" : "space-y-4 overflow-y-auto px-5 py-6",
+          hjalpMode
+            ? "space-y-4 overflow-y-auto px-4 py-4"
+            : // Widgetens panel är 600 px hög: med py-6 fick tomt läge (intro och
+              // fem startfrågor) en rullist för några pixlars skull.
+              layout === "fyll"
+              ? "space-y-4 overflow-y-auto px-5 py-3"
+              : "space-y-4 overflow-y-auto px-5 py-6",
           layout === "fyll" ? "min-h-0 flex-1" : "h-[420px]"
         )}
       >
@@ -1306,8 +1321,8 @@ export function SupportChat({
 
         {busy ? (
           <div className="flex justify-start">
-            <div className="inline-flex items-center gap-2 rounded-card bg-paper2/80 px-4 py-3 text-[0.9375rem] text-ink-muted">
-              <Loader2 className="h-4 w-4 animate-spin" />
+            <div role="status" className="inline-flex items-center gap-2 rounded-card bg-paper2/80 px-4 py-3 text-[0.9375rem] text-ink-muted">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               {vaknar
                 ? text({
                     sv: "Assistenten vaknar. Det kan ta upp till en minut.",
@@ -1409,9 +1424,10 @@ export function SupportChat({
             // Kort med flit: fältet är en textarea med fast höjd, så en längre
             // platshållare radbryts och andra raden kapas på mobil.
             placeholder={text({ sv: "Skriv här…", en: "Type here…" })}
+            aria-label={text({ sv: "Skriv ditt meddelande", en: "Write your message" })}
             // 16px floor: iOS Safari force-zooms a focused input below it, which throws
             // the whole demo layout off on the device most visitors arrive on.
-            className="focus-ring min-h-11 flex-1 resize-none rounded-input bg-paper px-4 py-2.5 text-[1rem] outline-none placeholder:text-ink/35 max-[359px]:order-1 max-[359px]:w-full max-[359px]:flex-none"
+            className="focus-ring min-h-11 flex-1 resize-none rounded-input bg-paper px-4 py-2.5 text-[1rem] outline-none placeholder:text-ink/60 max-[359px]:order-1 max-[359px]:w-full max-[359px]:flex-none"
           />
           <button
             type="submit"
@@ -1420,6 +1436,8 @@ export function SupportChat({
             // krympte till 114px och platshållaren kapades mitt i ordet. Ikonen
             // ensam räcker på små skärmar; aria-label bär betydelsen.
             aria-label={text({ sv: "Skicka", en: "Send" })}
+            // Kroken som widgeten färgar i kundens accent (app/embed).
+            data-chatt-skicka
             className={cn(btnPrimary, "max-[359px]:order-3 max-[359px]:ml-auto")}
           >
             <Send className="h-4 w-4" />
