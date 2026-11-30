@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { FELBESKED, FELRUBRIK, rapporteraFel } from "@/lib/felrapport";
+
 /**
  * Sista skyddsnätet: fångar fel i rotlayouten själv, där app/error.tsx inte
  * når. Renderas UTANFÖR layouten och måste därför bära sin egen <html>/<body>
@@ -14,16 +17,17 @@
  * (hue 252). Min varma ink vände på precis det som gör paletten till vår.
  * Värdena nedan är kopierade ur app/globals.css.
  *
- * Samma princip som app/error.tsx i övrigt: inget felinnehåll visas, bara
- * digest — ett serverfel kan bära interna detaljer, och den som behöver dem
- * läser loggen.
+ * Samma princip som app/error.tsx i övrigt: inget felinnehåll visas. Felet
+ * skickas till Snajp med Nexts opaka `digest` (lib/felrapport.ts), och
+ * användaren får veta att supporten åtgärdar det.
+ *
+ * Språket: här finns ingen LocaleProvider (layouten har inte kört), så sidan
+ * läser webbläsarens språk efter monteringen. Svenska tills dess.
  */
 
 const PAPER = "oklch(0.965 0.008 88)";
 const INK = "oklch(0.20 0.018 252)";
 const INK2 = "oklch(0.28 0.018 252)";
-const OCHRE = "oklch(0.74 0.16 64)";
-const MINERAL = "oklch(0.55 0.015 252)";
 
 export default function GlobalError({
   error,
@@ -32,8 +36,13 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }>) {
+  const [sprak, setSprak] = useState<"sv" | "en">("sv");
+  useEffect(() => {
+    if (!navigator.language?.toLowerCase().startsWith("sv")) setSprak("en");
+    rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans" });
+  }, [error]);
   return (
-    <html lang="sv">
+    <html lang={sprak}>
       <body
         style={{
           margin: 0,
@@ -59,7 +68,7 @@ export default function GlobalError({
               fontWeight: 600
             }}
           >
-            Något gick fel
+            {FELRUBRIK[sprak]}
           </h1>
           <p
             style={{
@@ -70,25 +79,8 @@ export default function GlobalError({
               fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
             }}
           >
-            Felet är loggat på vår sida. Prova igen — hjälper inte det, mejla{" "}
-            <a href="mailto:kontakt@snajp.se" style={{ color: OCHRE }}>
-              kontakt@snajp.se
-            </a>
-            .
+            {FELBESKED[sprak]}
           </p>
-          {error.digest ? (
-            <p
-              style={{
-                fontSize: "13px",
-                letterSpacing: "0.04em",
-                marginTop: "12px",
-                color: MINERAL,
-                fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
-              }}
-            >
-              FELKOD {error.digest}
-            </p>
-          ) : null}
           <button
             type="button"
             onClick={reset}
@@ -105,7 +97,7 @@ export default function GlobalError({
               cursor: "pointer"
             }}
           >
-            Försök igen
+            {sprak === "sv" ? "Försök igen" : "Try again"}
           </button>
         </div>
       </body>

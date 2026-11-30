@@ -38,6 +38,7 @@ from .api import (
     demo,
     drafts,
     drift,
+    felrapporter,
     hjalp,
     inbox,
     integrationer,
@@ -510,6 +511,7 @@ app.include_router(admin_listor.router)
 # felrapporterna under hjälpens egen nyckel, adminlistan under master-nyckeln.
 app.include_router(hjalp.router)
 app.include_router(plattformsarenden.router)
+app.include_router(felrapporter.router)
 app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)

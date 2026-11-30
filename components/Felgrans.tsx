@@ -3,7 +3,9 @@
 import { useEffect } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { useRapporteratFel } from "@/components/Felrapportor";
 import { btnPrimary } from "@/components/ui";
+import { FELBESKED, FELRUBRIK } from "@/lib/felrapport";
 import { useLocale } from "@/lib/i18n";
 
 /**
@@ -17,7 +19,11 @@ import { useLocale } from "@/lib/i18n";
  *
  * Samma regel som i app/error.tsx: felmeddelandet återges INTE. Ett serverfel
  * kan bära interna detaljer, och den som har nytta av dem läser loggen.
- * `error.digest` är Nexts opaka referens och säker att visa.
+ *
+ * Sedan 2026-11-30 (Antons beställning) skickas felet till Snajp när gränsen
+ * slår till (lib/felrapport.ts), och användaren får bara veta att något verkar
+ * ha gått fel och att supporten åtgärdar det. Ingen felkod visas: `digest`
+ * följer med rapporten i stället för att stå på skärmen.
  *
  * Texten och typografin är den felsida som redan fanns; det nya är var den
  * visas, och att den finns på engelska.
@@ -27,35 +33,21 @@ type Felprops = Readonly<{
   reset: () => void;
 }>;
 
-function useLoggatFel(error: Error, var_: string) {
+function useLoggatFel(error: Error & { digest?: string }, var_: string, rapportera = true) {
   useEffect(() => {
     console.error(`${var_} fångade:`, error);
   }, [error, var_]);
+  useRapporteratFel(error, rapportera);
 }
 
-function Felruta({ error, reset }: Felprops) {
+function Felruta({ reset }: Felprops) {
   const { text } = useLocale();
   return (
     <div className="max-w-lg text-center" role="alert">
       <h1 className="font-display text-[2.5rem] leading-tight tracking-[-0.02em]">
-        {text({ sv: "Något gick fel", en: "Something went wrong" })}
+        {text(FELRUBRIK)}
       </h1>
-      <p className="mt-4 text-[17px] leading-8 text-ink2">
-        {text({
-          sv: "Felet är loggat på vår sida. Prova igen. Hjälper inte det, mejla",
-          en: "The error has been logged on our side. Try again. If that does not help, email"
-        })}{" "}
-        <a href="mailto:kontakt@snajp.se" className="text-warning">
-          kontakt@snajp.se
-        </a>
-        .
-      </p>
-      {/* Felkoden på egen rad: en referens att citera för supporten. */}
-      {error.digest ? (
-        <p className="mt-3 text-[13px] tracking-[0.04em] text-mineral">
-          {text({ sv: "FELKOD", en: "ERROR CODE" })} {error.digest}
-        </p>
-      ) : null}
+      <p className="mt-4 text-[17px] leading-8 text-ink2">{text(FELBESKED)}</p>
       <div className="mt-8 flex justify-center">
         <button type="button" onClick={reset} className={btnPrimary}>
           {text({ sv: "Försök igen", en: "Try again" })}
@@ -105,7 +97,8 @@ export function FelAdmin(props: Felprops) {
  * kan göra.
  */
 export function FelChatt({ error, reset }: Felprops) {
-  useLoggatFel(error, "Felgränsen (chatten)");
+  // Läsaren har ingen session hos oss: felet rapporteras när servern fångar det (instrumentation.ts), inte härifrån.
+  useLoggatFel(error, "Felgränsen (chatten)", false);
   const { text } = useLocale();
   return (
     <main className="grid min-h-screen place-items-center bg-paper p-6">
