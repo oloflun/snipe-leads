@@ -150,12 +150,32 @@ Tre fel hittades med riktade prov, utanför korpusen, och är rättade:
 | Organisationsnumret `5699001219.0` | anmärkning, numret sparades inte | `569900-1219` |
 | `(08) 465 004 01` | `08) 465 004 01` | `08 465 004 01` |
 | `#SAKNAS!`, `#N/A`, `nan`, `undefined` som bolagsnamn | ett bolag med det namnet | raden saknar bolagsnamn |
+| `08-465 004 01 ext. 12` | **sparades som `08-465 004 01 12`, ett annat nummer** | `08-465 004 01` |
+| `31/3/98` som avtalsslut | **2098-03-31** | 1998-03-31 |
+
+De två sista hittade den oberoende granskningen (se nedan).
+
+### I bild
+
+Importens steg sedda i förhandsvisningen (`/forhandsvisning/crm/iris/listor`), 1440 och 390 px, ljust och
+mörkt, utan konsolfel, 4xx eller rullning i sidled:
+
+- `docs/crm/bilder/fas6/50-import-dos-kolumner-1440.png` och `50-import-dos-granska-1440.png`: filen sparad
+  som "CSV (MS-DOS)" med å, ä och ö rätt i rubriker och värden, 60 av 60 rader importeras.
+- `50-import-rattade-granska-1440.png`, `-1440-morkt.png` och `-390.png`: de rättade värdena. Telefonnumret ur
+  flyttalet är `0701740605`, raden med `#SAKNAS!` som namn hoppas över, och `24-01-31` syns som 2031-01-24
+  utan anmärkning (punkt 2 under Att avgöra).
+
+Bilderna visade ett fel som inte hör till § 5 men som gör bortfallet svårt att läsa: i granskningens tabell
+klipptes utfallets text i dialogens högerkant när filen har en kolumn för avtalsslut ("Hoppas över:
+bolagsnamn sakn"). Tabellen var 898 px i en dialog som rymmer 870. Rättat med en kolumnbredd
+(`components/crm/app/iris/ListImport.tsx`): texten bryts nu på två rader och syns i sin helhet.
 
 ## Samma fil, samma utfall
 
 API:t och webbens listimport läser nu samma skrivsätt, och två gemensamma listor håller dem ihop:
 
-- **Datum.** `lib/leads/fixtures/kunddata/datum.json` bär 52 texter med det datum de ska bli, och båda
+- **Datum.** `lib/leads/fixtures/kunddata/datum.json` bär 66 texter med det datum de ska bli, och båda
   testsviterna läser filen. API:t läste förut varken månadens namn (`31 mars 2027`), en månad utan dag
   (`2027-03`), tvåsiffriga år (`31/3/27`) eller amerikansk ordning (`3/31/2027`). Nu avgörs ordningen
   av hela kolumnen, som i webben: står månaden först någonstans läses `4/5/2027` som den 5 april.
@@ -164,15 +184,42 @@ API:t och webbens listimport läser nu samma skrivsätt, och två gemensamma lis
   det API:t räknar som tomt (`#SAKNAS!`, `nan`) räknar webben som tomt. Ett test läser webbens lista ur
   källkoden och jämför.
 
-Tre kända skillnader står kvar, med skäl, i samma fil:
+Fem kända skillnader står kvar, med skäl, i samma fil:
 
 | Text | Webben | API:t | Varför |
 |---|---|---|---|
+| `1985-05-01` | anmärkning | 1985-05-01 | Webben bär bara avtalsslut och tar år 1990 till 2100. API:t bär också kund sedan, där 1985 är ett rimligt år |
+| `1/2/50` | anmärkning | 1950-02-01 | Samma år på båda ställena, men webben tar det inte av samma skäl som ovan |
 | `31-03-27` | 2027-03-31 | inget datum (fältfel) | Bindestreck och tvåsiffrigt år kan vara ÅÅ-MM-DD eller DD-MM-ÅÅ. Webben har en granskning där raden syns; API:t har ingen |
 | `24-01-31` | **2031-01-24** | inget datum (fältfel) | Samma tvetydighet. Skrivet som ÅÅ-MM-DD, som är vanligt i Sverige, är det den 31 januari 2024 |
 | `9999-12-31` | anmärkning | 9999-12-31 | Systemens sätt att skriva tills vidare. Ett fältfel på varje rad hade gett en supportrapport per synk |
 
 Och en med flit: `x` är en tom cell i listimporten men ett kryss i API:ts ja/nej-fält (kontakta inte).
+
+## Efter den oberoende granskningen
+
+En fristående granskare (en egen agent, utan min bild av koden) läste ändringen och körde egna prov. Den
+hittade nio saker. Alla är bekräftade av mig, och alla utom en är rättade (den sista är Antons att avgöra):
+
+| Fynd | Vad som hände | Nu |
+|---|---|---|
+| **Min regression:** SNI-koden `36.000` | kortades till `36`, en annan nivå i SNI. Rättningen för flyttal (`62010.0`) tog kodens nollor för decimaler | `36000`. Bara fem siffror följda av `.0` räknas som ett flyttal |
+| En webbadress med hakparentes (`http://[bolaget.se`) | `urlparse` kastade, och **hela satsen föll med ett serverfel**. Fanns före § 5 | fältfelet `webbplats_ogiltig` på raden. `mappa` fångar nu också varje oväntat undantag i en tolk (`varde_ogiltigt`) |
+| Förhandsvisningen sa något annat än synken | två rader för samma bolag visades som två skapade, där synken skapar ett och uppdaterar det | förhandsvisningen minns raden som skulle skapas |
+| Rubriken `Kund?` (ja eller nej) | lästes som bolagsnamn av den lösa rubrikjämförelsen: bolaget hette "Ja" | en rubrik med frågetecken träffar aldrig löst, och räknas upp som oanvänd |
+| `31/3/98` i webben | 2098-03-31 | 1998-03-31, som i API:t |
+| `2025-12-31 23:00:00Z` (blanksteg i stället för T) i webben | 2025-12-31 | 2026-01-01, som i API:t |
+| `08-123 45 67 ext. 12` i webben | anknytningen blev en del av numret | numret utan anknytning, som i API:t |
+| `08/123 45 67` i API:t | fältfel: snedstrecket lästes som två nummer | numret, som i webben |
+| Löpnummer 10 000 till 19 999, epoktid som text, veckodatum, `20240131` som tal | lästes olika i webben och API:t | lika, och i den gemensamma listan |
+
+Två av fynden är mina egna fel ur samma dag (SNI och rubriken med frågetecken). Ett tredje fel gjorde jag
+medan jag rättade de andra (ett oändligt tal i ett datumfält kastade igen): skyddsnätet i `mappa` och
+testet med skräpvärden fångade det direkt, innan något committades.
+
+Kvar till Anton ur granskningen: `24.01.31` och `24/01/31` läses dag först på båda ställena (2031-01-24).
+Det är samma tvetydighet som för `24-01-31`, men med punkt och snedstreck är dag först den vanliga
+läsningen i Sverige, så de sparas.
 
 ## Det en riktig databas inte tar emot
 
@@ -226,7 +273,8 @@ kunder, så rättningen gäller dit också. Tester: `tests/leads/test_import_ege
 2. **`24-01-31` läses av webbens listimport som den 24 januari 2031.** Ett befintligt test låser att
    `31-03-27` är den 31 mars 2027 (dag först), så jag har inte ändrat det. Men ÅÅ-MM-DD är vanligt i
    svenska system, och då blir datumet sju år fel utan anmärkning. Förslag: anmärk raden när båda
-   läsningarna ger ett giltigt datum. API:t sparar redan inget datum i det fallet.
+   läsningarna ger ett giltigt datum. API:t sparar redan inget datum i det fallet. Med punkt eller
+   snedstreck (`24.01.31`, `24/01/31`) läser båda dag först och sparar 2031-01-24.
 3. **Två bolag som heter lika men har olika organisationsnummer räknas som dubbletter i listimporten**, och
    det andra hoppas över (redovisat som dubblett). I CRM-synken är de två bolag. Beslutet 2026-11-26 om
    `bara_orgnr` gäller CRM-kundlistor, inte en vanlig import.

@@ -87,6 +87,14 @@ Agentens val, att pröva av Anton (står med skäl i mätrapportens avsnitt "Att
 - **DOS-kodningen gissas på byten**, och kan i teorin ta fel på en Windows-fil helt utan å, ä och ö.
 - **`24-01-31` är inget datum i API:t** (bindestreck och tvåsiffrigt år kan vara två dagar). Webbens
   listimport läser det som den 24 januari 2031, vilket ett befintligt test låser. Att avgöra av Anton.
+- **`mappa` fångar varje oväntat undantag i en tolk** och gör det till fältfelet `varde_ogiltigt` på sin rad
+  (loggat). Ett värde får aldrig fälla hela satsen; en webbadress med hakparentes gjorde det.
+- **En rubrik med frågetecken (`Kund?`) träffar aldrig den lösa jämförelsen.** Den är en ja/nej-kolumn.
+
+**Den oberoende granskningen** (en egen agent utan min bild av koden) hittade nio saker efter att mätningen
+var grön, bland dem en regression som var min: SNI-koden `36.000` kortades till `36`. Alla är rättade och
+låsta av tester; listan står i mätrapporten. Lärdomen: en mätning mot en korpus jag själv skrivit hittar
+det jag tänkt på. Det jag inte tänkt på hittade en läsare som inte delade min bild.
 
 **Ett fel i bygget, hittat av Verify och inte av § 5:** `httpx2` 2.17.0 kom 2026-11-30, och från den tar
 OpenAI-SDK:ns klient inte emot en tidsgräns ur paketet `httpx`. Varje LLM-klient kastade då `TypeError` i

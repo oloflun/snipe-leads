@@ -470,6 +470,12 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
   i alla sju filformer (2 940 av 2 940 värden). Tre fel hittades med riktade prov och är rättade; det
   värsta var att telefonnumret `701740605.0` sparades som ett annat nummer utan anmärkning. API:t och
   webben läser nu datum och tomma celler lika, låst av en gemensam lista.
+- **En oberoende granskning** (en egen agent) hittade nio saker efter att mätningen var grön, bland dem en
+  regression som var min (SNI-koden `36.000` kortades till `36`) och en krasch som fanns sedan tidigare (en
+  webbadress med hakparentes fällde hela satsen). Alla är rättade och låsta av tester; listan står i
+  mätrapporten. Förhandsvisningen av en mappning säger nu det synken gör.
+- **Importens steg är sedda i bild** (1440 och 390, ljust och mörkt): `docs/crm/bilder/fas6/50-import-*`.
+  Bilderna visade att utfallets text klipptes i granskningens tabell; det är rättat med en kolumnbredd.
 - **VIKTIGT, ett fel i bygget som inte hör till § 5:** Verify föll på 21 tester för att `httpx2` 2.17.0
   kom samma dag. Från den versionen kastar varje LLM-klient `TypeError` när den byggs. **En miljö som
   byggs om från en gren utan rättningen i `app/agent/llm.py` får felet i drift** (`development`, `main`,
@@ -546,8 +552,8 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 499 gröna,
+**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 501 gröna,
 `pytest tests/invariants` med skriptens och demons rottester 908 gröna, och i `snajp-support/` hela
-`pytest`, som Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 219 gröna och 101 överhoppade
-(databastesterna, som bara körs i Verify). `tests/test_provperiod_i_utkast.py` och
+`pytest`, som Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 226 gröna och 101 överhoppade
+(databastesterna, som bara körs i Verify). Verify var grön i alla steg på commit `413cca79`. `tests/test_provperiod_i_utkast.py` och
 `tests/test_railway_projekttoken.py` körs också av Verify (steget för skriptens tester utan databas).
