@@ -498,7 +498,8 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 476 gröna,
-`pytest tests/invariants` med skriptens och demons rottester 895 gröna, och i
-`snajp-support/` `pytest tests/leads tests/api tests/crm tests/invariants tests/agent` 4 016 gröna.
-`tests/test_provperiod_i_utkast.py` körs också av Verify (steget för skriptens tester utan databas).
+**Grindar på `crm-arbete` (efter § 4):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 486 gröna,
+`pytest tests/invariants` med skriptens och demons rottester 907 gröna, och i `snajp-support/`
+`pytest tests/leads tests/api tests/crm tests/invariants tests/agent tests/db` 4 074 gröna och 100 överhoppade
+(databastesterna, som bara körs i Verify). `tests/test_provperiod_i_utkast.py` och
+`tests/test_railway_projekttoken.py` körs också av Verify (steget för skriptens tester utan databas).
