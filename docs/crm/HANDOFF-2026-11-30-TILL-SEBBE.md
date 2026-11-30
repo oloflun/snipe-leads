@@ -325,7 +325,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 ## 10. Läget i Sebbes arbete (uppdateras efter varje steg)
 
-**2026-11-30 förmiddag, grenen `crm-arbete`, PR mot `crm`.**
+**2026-11-30 eftermiddag, grenen `crm-arbete`, PR 120 mot `crm` (Verify grön på första delen).**
 
 | § | Läge | Var |
 |---|---|---|
@@ -333,8 +333,9 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 2.2 Genomgången av Leads-kundens väg | **inte gjord**: kräver en inloggad miljö (§ 7 punkt 5 eller en testkund i main på Antons ord) | |
 | 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
 | 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
-| 2.4 steg 2 och 3 | inte påbörjade: omskrivningen av utkasten i kön, erbjudandet i main och exemplen | |
-| 2.5 Demons utkast | inte påbörjat | |
+| 2.4 steg 2 Omskrivningen | **byggd, testad och torrkörd mot development**: 3 355 av 5 012 utkast skrivs om, 1 lämnas till en människa. Inget ändrat i någon databas | `scripts/provperiod_i_utkast.py`, `snajp-support/app/leads/provperiod.py` |
+| 2.4 steg 3 Erbjudandet och exemplen | **ändrat i koden**. Inte skrivet till databasen: `snajp_malgrupp.py --apply` är Antons | `scripts/snajp_malgrupp.py`, `components/leads/IrisErbjudanden.tsx`, `lib/crm/iris/kampanjer.ts`, `app/forhandsvisning/crm/svar/foretaget.ts` |
+| 2.5 Demons utkast | **skrivna och sedda i bild** (1440 och 390, ljust och mörkt): 33 handskrivna utkast i förhandsvisningen, 8 i den publika demons exempellista | `app/forhandsvisning/crm/svar/iris-utkast.ts`, `components/crm/CrmDemo.tsx`, `lib/crm/iris/exempelutkast.test.ts` |
 | 3 till 6 | inte påbörjade | |
 
 **Det Anton behöver veta om § 2.3:**
@@ -350,11 +351,45 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 **Det Anton behöver avgöra om § 2.4:** spärren gäller bara Snajps egna avsändare
 (`PROVPERIOD_SPARR_KUNDER`, standard `snajp,kund-d2ae900d`). Ska den gälla alla kunder sätts `*`.
 
+**§ 2.4 steg 2 och 3: det som väntar på Antons ord, i den här ordningen.**
+
+1. Släpp koden (spärren och det nya erbjudandet) till den miljö som ska ändras, före skripten.
+2. Erbjudandet i databasen: `python scripts/snajp_malgrupp.py --env main` (visar planen), sedan `--apply`.
+   Annars skriver Iris nya utkast med tre månader, och spärren håller dem.
+3. Utkasten: `python scripts/provperiod_i_utkast.py --env main` (torrkörning, visar antal och meningarna
+   som ändras), sedan `--env main --apply --main-godkand`.
+
+Torrkörningen mot development 2026-11-30, Snajps avsändare (ingenting skrevs):
+
+| | Antal |
+|---|---|
+| Utkast som inte gått ut | 5 012 |
+| Nämner tre månaders provperiod | 3 356 |
+| Skrivs om till två månader | 3 355 |
+| varav i granskningskön | 1 104 |
+| varav godkända och köade | 2 244 |
+| varav stoppade, inställda eller med en skickad köpost | 7 |
+| Lämnas till en människa (meddelande `dcf53a05-ff00-4d28-bbeb-fc3659e30d54`: "Där får ni under tre månader se hur …", provordet står i meningen före) | 1 |
+
+De 199 olika meningar som ändras är alla pilotens längd ("… i en kostnadsfri pilot av Iris i tre månader
+…", "… testa Supportagenten kostnadsfritt i tre månader …"). Mains antal kan skilja sig från developments.
+Torrkörningen fann också "tremånaders pilot" i ett utkast, som spärren från steg 1 inte såg; mönstret tar
+den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren ser den.
+
+**Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
+sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
+
+**§ 2.5, det som inte är gjort:** Email Studios svar för Skriv om och Översätt i förhandsvisningen är
+fortfarande allmänna meningar, och uppföljningarnas brödtext är tre mallar per nummer (ämnesraden är
+rättad). Utkastfliken i leadets panel är inte sedd i bild; kön och redigeraren är det
+(`docs/crm/bilder/fas6/24-*`, `25-*`).
+
 **Windows-testerna:** `lagring.nu()` ger sedan 2026-11-29 aldrig samma tid två gånger, men kunde då hamna
 några mikrosekunder före den riktiga klockan, så att webhookens leverans inte såg den händelse som just
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 456 gröna,
-`pytest tests/invariants` 862 gröna, och i `snajp-support/` `pytest tests/leads tests/api tests/crm
-tests/invariants` gröna.
+**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 463 gröna,
+`pytest tests/invariants tests/test_provperiod_i_utkast.py tests/test_lagg_pa_utskicksfot.py` 881 gröna, och i
+`snajp-support/` `pytest tests/leads tests/api tests/crm tests/invariants tests/agent` 4 016 gröna.
+`tests/test_provperiod_i_utkast.py` körs också av Verify (steget för skriptens tester utan databas).

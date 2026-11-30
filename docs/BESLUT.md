@@ -9,6 +9,69 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Demons utkast är handskrivna per bolag (Anton)
+
+> skriv utkast som skiljer sig på riktigt per bolag (olika ingång, olika signal, olika längd)
+
+Förr fick alla bolag i förhandsvisningen samma mall där bara namn, ort och förnamn byttes (handoffen
+2026-11-30 § 2.5). Nu har vart och ett av de 33 bolagen en egen signal, en egen ämnesrad och ett eget
+utkast (`app/forhandsvisning/crm/svar/iris-utkast.ts`), på nivån i
+`docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`: ämnesraden utan bolagsnamn och produkt, förnamn och du-form
+till en namngiven, annars "Hej," och ni. Signalen är också bedömningens motivering, så att det leadets
+panel säger om bolaget är det utkastet bygger på. `lib/crm/iris/exempelutkast.test.ts` håller det.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Den publika demon (`/demo/crm`) läser besökarens egen lista**, så där går utkasten inte att skriva
+  för hand per bolag. Exempellistans åtta bolag har handskrivna utkast; en egen lista eller en ändrad
+  affärsidé får i stället en egen ingång per slags signal (annons, expansion, nytt uppdrag, notering).
+- **Email Studios förskrivna svar i förhandsvisningen påstår inget om bolaget längre.** Kortare,
+  A/B-varianten och uppföljningen byggs ur utkastets egna stycken; Förbättra och Personalisera lämnar
+  texten och säger varför. Skriv om och Översätt är fortfarande allmänna meningar.
+- Uppföljningarnas brödtext i förhandsvisningen är fortfarande tre mallar per nummer; bara ämnesraden är
+  rättad (den bar bolagets namn).
+
+---
+
+## 2026-11-30 — Utkasten i kön skrivs om utan modell, och godkännandet står kvar (Anton, steg 2 och 3)
+
+> det ska stå 2 månaders provperiod i stället för 3 i alla erbjudanden och mejl, även i utkast som redan
+> är skrivna, och inga utkast i kön får skickas utan att ha ändrats
+
+Steg 2 och 3 av tre (handoffen 2026-11-30 § 2.4), efter spärren i steg 1 (beslutet nedan).
+
+- **Omskrivningen** (`scripts/provperiod_i_utkast.py`, torrkörning som standard) byter bara talet: "tre"
+  mot "två", "3" mot "2", "three" mot "two". Allt annat står tecken för tecken som förut
+  (`app/leads/provperiod.py:med_tva_manader`). Ingen modell, så inget annat i texten kan ändras.
+- **Erbjudandet och exemplen** säger två månader: `_PILOT` i `scripts/snajp_malgrupp.py`, exemplen i
+  `components/leads/IrisErbjudanden.tsx` och `lib/crm/iris/kampanjer.ts`, och förhandsvisningens data.
+  Den gällande texten ligger i Snajp-kundens inställningar i databasen och ändras först när
+  `snajp_malgrupp.py --apply` körs (Anton).
+
+Agentens val, att pröva av Anton:
+
+- **Hellre ett utkast kvar till en människa än en ändrad uppgift om något annat.** Ett ställe byts bara
+  när ordet om provet (pilot, provperiod, kostnadsfri, gratis) står i samma mening och meningen inte
+  talar om tre månader bakåt i tiden. Ett utkast med ett oklart ställe rörs inte alls; spärren håller
+  det, och skriptet skriver ut meddelandets id.
+- **Godkännandet står kvar som standard.** Ett utkast som en människa godkänt och som sändaren inte
+  hunnit till går ut med två månader. Skälet: ändringen är Antons eget beslut om erbjudandet, och allt
+  annat i texten är det granskaren sa ja till. `--till-granskning` lägger i stället de godkända i
+  granskningskön utan godkännande. Ett utkast som spärren redan hållit står kvar i granskningen (spärren
+  tog godkännandet), nu utan spärrens skäl.
+- **Samma avgränsning som spärren:** bara Snajps egna avsändare, om inte `--kund` eller `--alla-kunder`
+  anges.
+
+Torrkörningen mot development 2026-11-30 (Snajps avsändare): 5 012 utkast som inte gått ut, 3 356 nämner
+tre månaders provperiod, 3 355 skrivs om och 1 lämnas till en människa. Av de 3 355 står 1 104 i
+granskningskön och 2 244 är godkända och köade. De 199 olika meningar som ändras är alla pilotens längd.
+Torrkörningen visade också en formulering som spärren från steg 1 inte såg ("tremånaders pilot", ett
+utkast); mönstret tar den nu, och ingen annan formulering av tre månader, ett kvartal eller 90 dagar
+står i något av de 5 012 utkasten utan att spärren ser den.
+Mot main körs skriptet först på Antons ord (`--env main --apply --main-godkand`).
+
+---
+
 ## 2026-11-30 — Provperioden är två månader, och inget gammalt utkast går ut oändrat (Anton)
 
 > det ska stå 2 månaders provperiod i stället för 3 i alla erbjudanden och mejl, även i utkast som redan
