@@ -15,12 +15,19 @@ En källa är en av:
 - en sökväg: `"properties.name"`
 - en lista av sökvägar, där den första som har ett värde gäller
 - ett objekt: `{"fran": <sökväg eller lista>, "uppslag": {...}, "standard": ...,
-  "fast": ..., "sammanfoga": [<sökvägar>], "skilje": " "}`
+  "fast": ..., "sammanfoga": [<sökvägar>], "skilje": " ", "faktor": 1000}`.
+  `faktor` räknar om ett tal: en omsättning i tusental kronor får `1000`.
 
 Sökvägen går med punkt genom objekt och listor: `addresses.0.city`. En lista
 kan filtreras på ett fält: `addresses[type=Visit].city`,
 `emails[primary=true].value`. Nycklar jämförs utan hänsyn till skiftläge när
 den exakta nyckeln saknas, så att en CSV-rubrik `Organisationsnummer` träffar.
+Träffar inte det heller jämförs namnen utan skiljetecken och utan å, ä och ö:
+`companyName`, `Company Name`, `COMPANY_NAME` och `company_name` är samma fält,
+liksom `Antal anställda` och `ANTAL_ANSTALLDA` (2026-11-30, handoffen § 5).
+
+Det som inte lästes av någon regel räknas upp i svaret (`Mappad.oanvanda`,
+API:ts `unmapped_fields`), så att en kolumn aldrig faller bort utan besked.
 
 Hur värdet tolkas avgörs av MÅLFÄLTET, inte av mappningen: `orgnr` går alltid
 genom `falt.orgnr`, `telefon` alltid genom `falt.telefon`. Kunden kan alltså
@@ -37,6 +44,7 @@ utländska system, och heter olika hos varje kund.
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import re
 from dataclasses import dataclass, field
@@ -86,54 +94,84 @@ _RELATION_ALLMAN = {
     "ovrigt": "ovrigt", "övrigt": "ovrigt", "other": "ovrigt",
     "ej_aktuell": "ej_aktuell", "ej aktuell": "ej_aktuell", "inte aktuell": "ej_aktuell",
     "not_relevant": "ej_aktuell", "not relevant": "ej_aktuell",
+    # Fler skrivsätt ur kunders listor (2026-11-30).
+    "aktiv kund": "kund", "befintlig kund": "kund", "existing customer": "kund", "kunder": "kund",
+    "f.d. kund": "tidigare_kund", "fd kund": "tidigare_kund", "ex-kund": "tidigare_kund",
+    "inaktiv": "tidigare_kund", "inactive": "tidigare_kund", "uppsagd": "tidigare_kund",
+    "potentiell kund": "prospekt", "prospects": "prospekt", "leads": "prospekt",
+    "samarbetspartner": "partner", "leverantörer": "leverantor",
 }
 _INTE_AKTIV = {"false": True, "0": True, "true": False, "1": False}
 
 STANDARD: dict[str, dict[str, dict[str, Any]]] = {
     "generisk": {
         "bolag": {
-            "externt_id": ["external_id", "externt_id", "id", "kundnummer", "customer_number"],
+            "externt_id": ["external_id", "externt_id", "id", "kundnummer", "customer_number", "kundnr", "kund_id",
+                           "customer_id", "customer_no", "account_id", "account_number"],
             "uppdaterad": ["updated_at", "uppdaterad", "modified", "andrad"],
             "raderad": ["deleted", "raderad", "archived"],
             "namn": ["name", "namn", "company_name", "company", "foretag", "företag",
-                     "foretagsnamn", "företagsnamn", "bolagsnamn", "kundnamn", "kund"],
+                     "foretagsnamn", "företagsnamn", "bolagsnamn", "kundnamn", "kund",
+                     "firma", "firmanamn", "bolag", "account_name", "organisation", "organization"],
             "orgnr": ["org_number", "orgnr", "org_nr", "organisationsnummer",
-                      "organization_number", "organisation_number", "registration_number"],
-            "momsnr": ["vat_number", "momsnr", "momsregistreringsnummer", "vat"],
-            "bolagsform": ["legal_form", "bolagsform"],
-            "sni": ["sni_code", "sni", "sni_kod"],
-            "webbplats": ["website", "webbplats", "hemsida", "url", "domain", "doman", "domän"],
-            "epost": ["email", "epost", "e_post", "e_mail", "mejl"],
-            "telefon": ["phone", "telefon", "telefonnummer", "tel"],
-            "gatuadress": ["address.street", "street", "gatuadress", "adress", "address"],
+                      "organization_number", "organisation_number", "registration_number",
+                      "organisationsnr", "org_no", "organisation_no", "organization_no",
+                      "company_registration_number", "registration_no", "reg_no"],
+            "momsnr": ["vat_number", "momsnr", "momsregistreringsnummer", "vat", "momsregnr", "momsnummer",
+                       "vat_no", "vat_nummer", "vat_id"],
+            "bolagsform": ["legal_form", "bolagsform", "juridisk_form", "foretagsform", "company_type"],
+            "sni": ["sni_code", "sni", "sni_kod", "branschkod"],
+            "webbplats": ["website", "webbplats", "hemsida", "url", "domain", "doman", "domän", "webbadress",
+                          "webb", "web", "www", "homepage", "webbsida", "website_url"],
+            "epost": ["email", "epost", "e_post", "e_mail", "mejl", "epostadress", "mejladress", "mailadress",
+                      "mail", "email_address"],
+            "telefon": ["phone", "telefon", "telefonnummer", "tel", "telefonnr", "phone_number", "telephone",
+                        "tfn", "vaxel", "vaxelnummer"],
+            "gatuadress": ["address.street", "street", "gatuadress", "adress", "address", "besoksadress",
+                           "street_address", "address1", "address_line_1", "adress1", "gata",
+                           "utdelningsadress", "visiting_address"],
             "co": ["address.co", "co", "c_o"],
-            "postnr": ["address.postal_code", "postal_code", "postnr", "postnummer", "zip", "zipcode"],
-            "postort": ["address.city", "city", "postort", "ort", "stad"],
-            "land": ["address.country", "country", "land"],
-            "anstallda": ["employees", "anstallda", "anställda", "antal_anstallda", "antal_anställda"],
-            "omsattning": ["revenue_sek", "revenue", "omsattning", "omsättning"],
-            "relation": {"fran": ["relation", "type", "typ", "status", "kundstatus"],
+            "postnr": ["address.postal_code", "postal_code", "postnr", "postnummer", "zip", "zipcode",
+                       "postcode", "postal"],
+            "postort": ["address.city", "city", "postort", "ort", "stad", "town", "locality"],
+            "land": ["address.country", "country", "land", "landskod", "country_code"],
+            "anstallda": ["employees", "anstallda", "anställda", "antal_anstallda", "antal_anställda",
+                          "number_of_employees", "employee_count", "num_employees", "antal_anst"],
+            "omsattning": ["revenue_sek", "revenue", "omsattning", "omsättning", "omsattning_kr",
+                           "omsattning_sek", "turnover", "annual_revenue", "arsomsattning", "nettoomsattning",
+                           # Svenska bokslut och register skriver tusental kronor.
+                           {"fran": ["omsattning_tkr", "oms_tkr", "nettoomsattning_tkr", "revenue_ksek",
+                                     "revenue_tsek", "omsattning_ksek"], "faktor": 1000}],
+            "relation": {"fran": ["relation", "type", "typ", "status", "kundstatus", "kundtyp", "customer_type"],
                          "uppslag": _RELATION_ALLMAN},
-            "kund_sedan": ["customer_since", "kund_sedan"],
-            "avtalsslut": ["contract_end", "avtalsslut", "avtal_slutar", "bindningstid_slut"],
-            "ansvarig": ["owner", "ansvarig", "saljare", "säljare", "kundansvarig"],
+            "kund_sedan": ["customer_since", "kund_sedan", "kund_fran", "startdatum", "start_date", "avtalsstart"],
+            "avtalsslut": ["contract_end", "avtalsslut", "avtal_slutar", "bindningstid_slut", "avtal_tom",
+                           "avtal_slut", "contract_end_date", "slutdatum", "end_date", "avtalet_loper_ut"],
+            "ansvarig": ["owner", "ansvarig", "saljare", "säljare", "kundansvarig", "ansvarig_saljare",
+                         "account_manager", "account_owner", "sales_rep", "saljansvarig"],
             "kontakta_inte": ["do_not_contact", "kontakta_inte"],
             "privatperson": ["is_private_person", "private_person", "privatperson"],
             "extra": {"*": "custom"},
         },
         "person": {
-            "externt_id": ["external_id", "externt_id", "id"],
+            "externt_id": ["external_id", "externt_id", "id", "kontakt_id", "contact_id", "person_id"],
             "uppdaterad": ["updated_at", "uppdaterad", "modified"],
             "raderad": ["deleted", "raderad", "archived"],
-            "fornamn": ["first_name", "fornamn", "förnamn"],
-            "efternamn": ["last_name", "efternamn"],
-            "namn": ["name", "namn", "full_name", "kontaktperson"],
-            "titel": ["title", "titel", "job_title", "befattning", "roll"],
-            "epost": ["email", "epost", "e_post", "e_mail", "mejl"],
-            "telefon": ["phone", "telefon", "direktnummer"],
-            "mobil": ["mobile", "mobil", "mobiltelefon", "mobilnummer"],
-            "bolag_externt_id": ["company_external_id", "company_id", "bolag_externt_id", "kundnummer"],
-            "bolag_orgnr": ["company_org_number", "org_number", "orgnr", "organisationsnummer"],
+            "fornamn": ["first_name", "fornamn", "förnamn", "given_name", "tilltalsnamn"],
+            "efternamn": ["last_name", "efternamn", "surname", "family_name"],
+            "namn": ["name", "namn", "full_name", "kontaktperson", "kontakt", "kontaktnamn", "contact",
+                     "contact_name", "contact_person"],
+            "titel": ["title", "titel", "job_title", "befattning", "roll", "position", "yrkestitel", "jobbtitel"],
+            "epost": ["email", "epost", "e_post", "e_mail", "mejl", "epostadress", "mejladress", "mailadress",
+                      "mail", "email_address"],
+            "telefon": ["phone", "telefon", "direktnummer", "telefonnr", "telefonnummer", "phone_number",
+                        "direkttelefon", "direct_phone", "tfn", "tel"],
+            "mobil": ["mobile", "mobil", "mobiltelefon", "mobilnummer", "mobile_phone", "mobilnr", "cell",
+                      "cell_phone", "mobiltelefonnummer"],
+            "bolag_externt_id": ["company_external_id", "company_id", "bolag_externt_id", "kundnummer", "kundnr",
+                                 "kund_id", "customer_number", "customer_id", "account_id"],
+            "bolag_orgnr": ["company_org_number", "org_number", "orgnr", "organisationsnummer", "organisationsnr",
+                            "organization_number", "company_orgnr", "bolagets_orgnr"],
             "rattslig_grund": ["legal_basis", "rattslig_grund"],
             "kontakta_inte": ["do_not_contact", "kontakta_inte"],
             "extra": {"*": "custom"},
@@ -523,10 +561,17 @@ def _validera_kalla(var: str, kalla: Any, *, djup: int = 0) -> None:
         for del_ in kalla:
             _validera_kalla(var, del_, djup=1)
         return
+    if isinstance(kalla, dict) and isinstance(kalla.get("fran"), list):
+        for del_ in kalla["fran"]:
+            if not isinstance(del_, str):
+                raise MappningsFel(f"{var}: fran är en sökväg eller en lista av sökvägar.")
     if isinstance(kalla, dict):
-        okanda = set(kalla) - {"fran", "uppslag", "standard", "fast", "sammanfoga", "skilje"}
+        okanda = set(kalla) - {"fran", "uppslag", "standard", "fast", "sammanfoga", "skilje", "faktor"}
         if okanda:
             raise MappningsFel(f"{var}: okända nycklar {sorted(okanda)}.")
+        faktor = kalla.get("faktor")
+        if faktor is not None and (isinstance(faktor, bool) or not isinstance(faktor, (int, float)) or not faktor):
+            raise MappningsFel(f"{var}: faktor ska vara ett tal skilt från noll.")
         if "uppslag" in kalla and not isinstance(kalla["uppslag"], dict):
             raise MappningsFel(f"{var}: uppslag ska vara ett objekt.")
         return
@@ -557,89 +602,188 @@ _DEL = re.compile(r"^([^\[\]]*)(?:\[([^=\]]+)=([^\]]*)\])?$")
 _SAKNAS = object()
 
 
-def _nyckel(objekt: dict, namn: str) -> Any:
+_SLAT = str.maketrans({"å": "a", "ä": "a", "ö": "o", "é": "e", "ü": "u", "æ": "a", "ø": "o"})
+
+
+#: Normaliseringen av ett namn sparas, eftersom samma rubriker kommer på varje
+#: rad. Bara korta namn: nycklarna är kundens data, och ett minne som räknar
+#: poster och inte byte får inte kunna fyllas med megabyte per nyckel.
+_MAX_MINNESNAMN = 80
+
+
+def _slat(namn: str) -> str:
+    """Namnet utan skiljetecken, skiftläge och svenska tecken: `Antal anställda`,
+    `ANTAL_ANSTALLDA` och `antalAnstallda` blir alla `antalanstallda`."""
+    return _slat_minne(namn) if len(namn) <= _MAX_MINNESNAMN else _slat_ra(namn)
+
+
+def _slat_ra(namn: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", namn.casefold().translate(_SLAT))
+
+
+_slat_minne = functools.lru_cache(maxsize=8192)(_slat_ra)
+
+
+def _hitta(objekt: dict, namn: str) -> Any:
+    """Postens egen nyckel för `namn`, eller `_SAKNAS`. Exakt först, sedan utan
+    hänsyn till skiftläge och skiljetecken i rubriken, sist helt slätt."""
     if namn in objekt:
-        return objekt[namn]
+        return namn
     lagt = namn.casefold()
-    for k, v in objekt.items():
+    for k in objekt:
         if isinstance(k, str) and _rubrik(k) == lagt:
-            return v
+            return k
+    slatt = _slat(namn)
+    if slatt:
+        for k in objekt:
+            if isinstance(k, str) and _slat(k) == slatt:
+                return k
     return _SAKNAS
+
+
+def _nyckel(objekt: dict, namn: str) -> Any:
+    k = _hitta(objekt, namn)
+    return _SAKNAS if k is _SAKNAS else objekt[k]
 
 
 def _rubrik(namn: str) -> str:
     """`Org.nr`, `E-post` och `Antal anställda` blir `org_nr`, `e_post`, `antal_anställda`."""
+    return _rubrik_minne(namn) if len(namn) <= _MAX_MINNESNAMN else _rubrik_ra(namn)
+
+
+def _rubrik_ra(namn: str) -> str:
     return re.sub(r"[\s.\-/]+", "_", namn.strip()).strip("_").casefold()
 
 
-def las(post: Any, sokvag: str) -> Any:
-    """Värdet på sökvägen, eller None. Kastar aldrig."""
+_rubrik_minne = functools.lru_cache(maxsize=8192)(_rubrik_ra)
+
+
+def las(post: Any, sokvag: str, sedda: set[tuple[str, ...]] | None = None) -> Any:
+    """Värdet på sökvägen, eller None. Kastar aldrig. `sedda` får stigen av
+    postens egna nycklar som lästes, så långt den gick genom objekt: det är
+    underlaget för vilka fält som aldrig användes (`Mappad.oanvanda`)."""
     nu: Any = post
+    stig: list[str] = []
+    i_objekt = True
+
+    def klar(varde: Any) -> Any:
+        if sedda is not None and stig:
+            sedda.add(tuple(stig))
+        return varde
+
     for del_ in sokvag.split("."):
         traff = _DEL.match(del_)
         if not traff:
-            return None
+            return klar(None)
         namn, filterfalt, filtervarde = traff.groups()
         if namn:
             if isinstance(nu, list):
+                i_objekt = False
                 if namn.isdigit():
                     nu = nu[int(namn)] if int(namn) < len(nu) else None
                 else:
                     nu = next((p for p in nu if isinstance(p, dict)), None)
                     nu = _nyckel(nu, namn) if isinstance(nu, dict) else None
             elif isinstance(nu, dict):
-                nu = _nyckel(nu, namn)
+                k = _hitta(nu, namn)
+                if k is _SAKNAS:
+                    return klar(None)
+                if i_objekt:
+                    stig.append(k)
+                nu = nu[k]
             else:
-                return None
+                return klar(None)
             if nu is _SAKNAS or nu is None:
-                return None
+                return klar(None)
         if filterfalt:
+            i_objekt = False
             if not isinstance(nu, list):
-                return None
+                return klar(None)
             nu = next(
                 (p for p in nu if isinstance(p, dict)
                  and str(_nyckel(p, filterfalt)).casefold() == filtervarde.casefold()),
                 None,
             )
             if nu is None:
-                return None
-    return nu
+                return klar(None)
+    return klar(nu)
+
+
+#: Det ett kalkylblad eller ett skript skriver i en tom cell. Jämförs som hela
+#: värdet, aldrig som en del av det: ett bolag kan heta "Null & Intet AB".
+_PLATSHALLARE = frozenset({
+    "-", "--", "---", "\u2013", "\u2014", "n/a", "#n/a", "#saknas!", "#saknas", "null", "none", "nan", "nil",
+    "undefined", "(tom)", "(blank)", "#värdefel!", "#value!", "#ref!", "#referens!", "#namn?", "#name?", "#div/0!",
+    "#division/0!",
+})
 
 
 def _tomt(varde: Any) -> bool:
-    return varde is None or varde == "" or varde == [] or varde == {}
+    """Ingenting att spara: null, tomt, NaN (pandas lucka) eller en platshållare
+    som `-`, `N/A` och `#SAKNAS!`. Förut blev `-` ett bolagsnamn och `nan` en postort."""
+    if varde is None or varde == [] or varde == {}:
+        return True
+    if isinstance(varde, float):
+        return varde != varde
+    if isinstance(varde, str):
+        ren = varde.strip()
+        return not ren or ren.casefold() in _PLATSHALLARE
+    return False
 
 
-def _los(post: Any, kalla: Any) -> Any:
+def _los(post: Any, kalla: Any, sedda: set[tuple[str, ...]] | None = None) -> Any:
     """Källans värde ur posten, eller None."""
     if kalla is None:
         return None
     if isinstance(kalla, str):
-        varde = las(post, kalla)
+        varde = las(post, kalla, sedda)
         return None if _tomt(varde) else varde
     if isinstance(kalla, list):
+        funnet = None
         for del_ in kalla:
-            varde = _los(post, del_)
-            if not _tomt(varde):
-                return varde
-        return None
+            varde = _los(post, del_, sedda)
+            # Alla källor läses även efter en träff: en kolumn som regeln känner
+            # till är inte "oanvänd" bara för att en annan kolumn hann före.
+            if funnet is None and not _tomt(varde):
+                funnet = varde
+                if sedda is None:
+                    break
+        return funnet
     if "fast" in kalla:
         return kalla["fast"]
     if "sammanfoga" in kalla:
-        delar = [las(post, s) for s in kalla["sammanfoga"]]
+        delar = [las(post, s, sedda) for s in kalla["sammanfoga"]]
         text = str(kalla.get("skilje") or "").join(
             str(d) for d in delar if not _tomt(d) and not isinstance(d, (dict, list)))
         varde: Any = text or None
     else:
-        varde = _los(post, kalla.get("fran"))
+        varde = _los(post, kalla.get("fran"), sedda)
     uppslag = kalla.get("uppslag")
     if uppslag is not None and not _tomt(varde) and not isinstance(varde, (dict, list)):
-        nyckel = str(varde).strip().casefold()
-        if isinstance(varde, bool):
-            nyckel = "true" if varde else "false"
+        nyckel = _uppslagsnyckel(varde)
         traff = next((v for k, v in uppslag.items() if str(k).casefold() == nyckel), _SAKNAS)
         varde = None if traff is _SAKNAS else traff
+    faktor = kalla.get("faktor")
+    if faktor is not None and not _tomt(varde) and not isinstance(varde, (dict, list, bool)):
+        try:
+            tal = falt.decimaltal(varde)
+        except falt.FaltFel:
+            pass                                     # målfältets tolk säger vad som är fel med värdet
+        else:
+            if tal is not None:
+                produkt = round(tal * faktor, 6)
+                varde = int(produkt) if float(produkt).is_integer() else produkt
     return kalla.get("standard") if _tomt(varde) else varde
+
+
+def _uppslagsnyckel(varde: Any) -> str:
+    """Värdet som uppslaget jämför med: utan skiftläge, ja/nej som `true`/`false`,
+    och statuskoden 1.0 ur pandas som koden 1."""
+    if isinstance(varde, bool):
+        return "true" if varde else "false"
+    if isinstance(varde, float) and varde.is_integer():
+        return str(int(varde))
+    return str(varde).strip().casefold()
 
 
 def _sann(varde: Any) -> bool:
@@ -650,12 +794,12 @@ def _sann(varde: Any) -> bool:
     return bool(varde)
 
 
-def _nagon_sann(post: Any, kalla: Any) -> bool:
+def _nagon_sann(post: Any, kalla: Any, sedda: set[tuple[str, ...]] | None = None) -> bool:
     """För `raderad` och `hoppa_over`: det räcker att EN av källorna säger ja.
     Annars hade ett `is_deleted: false` dolt ett `active_flag: false` bredvid."""
     if isinstance(kalla, list):
-        return any(_sann(_skalar(_los(post, del_))) for del_ in kalla)
-    return _sann(_skalar(_los(post, kalla)))
+        return any([_sann(_skalar(_los(post, del_, sedda))) for del_ in kalla])
+    return _sann(_skalar(_los(post, kalla, sedda)))
 
 
 # -- Mappning av en post -----------------------------------------------------
@@ -673,11 +817,64 @@ class Mappad:
     hoppa_over: bool = False
     #: Fält som inte gick att tolka: [{"falt", "kod", "varde"}]. Posten synkas ändå.
     fel: list[dict[str, Any]] = field(default_factory=list)
+    #: Källans fält med ett värde som ingen regel läste, som sökvägar (`nyckeltal.oms_tkr`).
+    #: Bara namnen, aldrig värdena.
+    oanvanda: list[str] = field(default_factory=list)
+    #: Värden som målfältets uppslag inte kände: [(målfält, värde)]. Fältet fick
+    #: då inget värde ur källan (för relationen: anslutningens standardrelation).
+    okanda: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _skalar(varde: Any) -> Any:
     """Ett objekt eller en lista är aldrig ett fältvärde."""
     return None if isinstance(varde, (dict, list)) else varde
+
+
+def _eget_falt(extra: dict[str, Any], namn: str, varde: Any) -> None:
+    """Ett eget fält som går att lagra som jsonb: tal och ja/nej som de är, allt
+    annat som text utan NUL och halva tecken. Oändligt och för stora tal sparas
+    som text, eftersom JSON inte har dem."""
+    nyckel = falt.rensa(namn)[:60]
+    if not nyckel:
+        return
+    if isinstance(varde, bool) or (isinstance(varde, int) and abs(varde) < 10**18):
+        extra[nyckel] = varde
+    elif isinstance(varde, float) and varde == varde and varde not in (float("inf"), float("-inf")):
+        extra[nyckel] = varde
+    else:
+        text = falt.rensa(str(varde))[:500]
+        if text:
+            extra[nyckel] = text
+
+
+#: Så många oanvända fält räknas upp per post, och så djupt går genomgången.
+_MAX_OANVANDA, _MAX_DJUP = 50, 3
+
+
+def _blad(post: dict, stig: tuple[str, ...] = ()):
+    """Stigarna till postens värden. Ett objekt gås igenom, en lista är ett värde."""
+    for k, v in post.items():
+        if not isinstance(k, str):
+            continue
+        if isinstance(v, dict) and v and len(stig) + 1 < _MAX_DJUP:
+            yield from _blad(v, stig + (k,))
+        elif not _tomt(v):
+            yield stig + (k,)
+
+
+def _oanvanda(post: dict, sedda: set[tuple[str, ...]]) -> list[str]:
+    """Fälten med värde som ingen regel läste. En regel som läst ett objekt
+    eller en lista har läst allt under det."""
+    ut: list[str] = []
+    for stig in _blad(post):
+        if any(stig[:len(s)] == s or s[:len(stig)] == stig for s in sedda):
+            continue
+        namn = falt.rensa(".".join(stig))[:200]
+        if namn:
+            ut.append(namn)
+        if len(ut) >= _MAX_OANVANDA:
+            break
+    return ut
 
 
 def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad:
@@ -688,17 +885,29 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         ut.hoppa_over = True
         return ut
     regler = mappning.get(objekt) or {}
+    sedda: set[tuple[str, ...]] = set()
 
-    eid = _skalar(_los(post, regler.get("externt_id")))
+    eid = _skalar(_los(post, regler.get("externt_id"), sedda))
     ut.externt_id = falt.text(eid, max_langd=200)
-    ut.raderad = _nagon_sann(post, regler.get("raderad"))
-    ut.hoppa_over = _nagon_sann(post, regler.get("hoppa_over"))
+    ut.raderad = _nagon_sann(post, regler.get("raderad"), sedda)
+    ut.hoppa_over = _nagon_sann(post, regler.get("hoppa_over"), sedda)
     try:
-        ut.uppdaterad = falt.tidpunkt(_skalar(_los(post, regler.get("uppdaterad"))))
+        ut.uppdaterad = falt.tidpunkt(_skalar(_los(post, regler.get("uppdaterad"), sedda)))
     except falt.FaltFel:
         ut.uppdaterad = None
 
-    ra = {mal: _skalar(_los(post, regler.get(mal))) for mal in MALFALT[objekt]}
+    ra = {mal: _skalar(_los(post, regler.get(mal), sedda)) for mal in MALFALT[objekt]}
+    # Ett värde som uppslaget inte känner: förut föll det bort utan besked, och en
+    # okänd status blev tyst anslutningens standardrelation. Det är inget fel
+    # (leverantörernas standardmappningar räknar med okända kategorier, och ett
+    # fältfel på varje rad hade gett en supportrapport per synk), men det sägs:
+    # värdet står i svaret, så att kunden kan lägga det i sitt uppslag.
+    for mal, regel in regler.items():
+        if (mal in ra and isinstance(regel, dict) and isinstance(regel.get("uppslag"), dict)
+                and "standard" not in regel and "fast" not in regel):
+            okant = _skalar(_los(post, {k: v for k, v in regel.items() if k in ("fran", "sammanfoga", "skilje")}))
+            if not _tomt(okant) and _uppslagsnyckel(okant) not in {str(k).casefold() for k in regel["uppslag"]}:
+                ut.okanda.append((mal, falt.rensa(str(okant)).strip()[:40]))
     land = (falt.text(ra.get("land"), max_langd=60) or "SE") if objekt == "bolag" else "SE"
     land = _landskod(land)
 
@@ -708,7 +917,7 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         try:
             varde = tolk(ra[mal])
         except falt.FaltFel as fel:
-            ut.fel.append({"falt": mal, "kod": fel.kod, "varde": str(fel.varde)[:80]})
+            ut.fel.append({"falt": mal, "kod": fel.kod, "varde": falt.rensa(str(fel.varde))[:80]})
             return
         if varde is not None:
             ut.falt[mal] = varde
@@ -752,7 +961,7 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
             try:
                 url, doman = falt.webbplats(ra["webbplats"])
             except falt.FaltFel as fel:
-                ut.fel.append({"falt": "webbplats", "kod": fel.kod, "varde": str(fel.varde)[:80]})
+                ut.fel.append({"falt": "webbplats", "kod": fel.kod, "varde": falt.rensa(str(fel.varde))[:80]})
             else:
                 ut.falt.update(webbplats=url, doman=doman)
         satt("epost", falt.epost)
@@ -761,8 +970,8 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         satt("co", lambda v: falt.text(v, max_langd=200))
         satt("postnr", lambda v: falt.postnr(v, land=land))
         satt("postort", lambda v: falt.text(v, max_langd=120))
-        satt("anstallda", falt.heltal)
-        satt("omsattning", falt.heltal)
+        satt("anstallda", lambda v: falt.heltal(v, lagst=0, hogst=falt.STORSTA_ANTAL))
+        satt("omsattning", falt.belopp)
         satt("relation", _relation)
         satt("kund_sedan", falt.datum)
         satt("avtalsslut", falt.datum)
@@ -772,7 +981,15 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         satt("efternamn", lambda v: falt.text(v, max_langd=120))
         if "fornamn" not in ut.falt and "efternamn" not in ut.falt and not _tomt(ra.get("namn")):
             namn = falt.text(ra["namn"], max_langd=240) or ""
-            forst, _, sist = namn.partition(" ")
+            fore, komma, efter = (d.strip() for d in namn.partition(","))
+            if komma and fore and efter and (" " not in fore or fore.split()[0].casefold() in _NAMNPREFIX):
+                # "Berg, Anna" och "von Essen, Carl": efternamnet först. Förut blev förnamnet "Berg,".
+                forst, sist = efter, fore
+            else:
+                # "Anna Berg, VD": namnet står före kommat, och resten är titeln när källan inte har någon.
+                forst, _, sist = (fore or efter).partition(" ")
+                if komma and fore and efter and _tomt(ra.get("titel")):
+                    ra["titel"] = efter
             ut.falt["fornamn"] = forst
             if sist:
                 ut.falt["efternamn"] = sist
@@ -797,16 +1014,21 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]]) -> Mappad
         ut.falt["kontakta_inte"] = True
 
     for namn, sokvag in (regler.get("extra") or {}).items():
-        varde = las(post, sokvag)
+        varde = las(post, sokvag, sedda)
         if namn == "*":
             # Hela objektet på sökvägen, bara skalära värden och högst 50 fält.
             if isinstance(varde, dict):
                 for k, v in list(varde.items())[:50]:
                     if isinstance(k, str) and not isinstance(v, (dict, list)) and not _tomt(v):
-                        ut.extra[k[:60]] = v if isinstance(v, (int, float, bool)) else str(v)[:500]
+                        _eget_falt(ut.extra, k, v)
         elif not _tomt(varde) and not isinstance(varde, (dict, list)):
-            ut.extra[namn[:60]] = varde if isinstance(varde, (int, float, bool)) else str(varde)[:500]
+            _eget_falt(ut.extra, namn, varde)
+    ut.oanvanda = _oanvanda(post, sedda)
     return ut
+
+
+#: Ord som inleder ett efternamn: "von Essen, Carl" är efternamnet först.
+_NAMNPREFIX = frozenset({"von", "af", "de", "van", "der", "den", "del", "di", "da", "la", "le", "du", "ter", "ten"})
 
 
 def _relation(varde: Any) -> str:
@@ -858,28 +1080,104 @@ def _landskod(land: str) -> str:
 # -- CSV ---------------------------------------------------------------------
 
 
+#: Byten för å, ä, ö, Å, Ä och Ö i de kodningar svenska filer skrivs i.
+_WINDOWS_BYTE = bytes([0xE5, 0xE4, 0xF6, 0xC5, 0xC4, 0xD6])
+_MAC_BYTE = bytes([0x8C, 0x8A, 0x9A])
+_DOS_BYTE = bytes([0x86, 0x84, 0x94, 0x8F, 0x8E, 0x99])
+#: Citattecken, tankstreck och ellips i Windows-1252. I en DOS-fil är samma byte
+#: bokstäver som svenskan inte har (æ, Æ, ô, û, ù, à), så de avgör åt andra hållet.
+_WINDOWS_SKILJE = bytes([0x91, 0x92, 0x93, 0x96, 0x97, 0x85])
+
+
+def avkoda(ra: bytes, teckenkodning: str | None = None) -> str:
+    """Filens text, vilken teckenkodning kundens system än skrev den i.
+
+    Samma ordning som listimporten i webben (`lib/leads/importfil.ts: avkoda`),
+    så att samma fil läses lika på båda ställena: BOM avgör; utan BOM prövas
+    UTF-16 (varannan byte noll), sedan strikt UTF-8. En fil som inte är UTF-8
+    läses i den kodning avsändaren anger i `Content-Type`, om den går att läsa
+    så, annars efter byten: Mac Roman har å, ä och ö på 0x8C, 0x8A och 0x9A,
+    DOS-kodningen (CP850, Excels "CSV (MS-DOS)") på 0x86, 0x84 och 0x94, och
+    Windows-1252 (svensk Excels "CSV (avgränsad)") på 0xE5, 0xE4 och 0xF6.
+
+    UTF-8 prövas före avsändarens ord: ett `charset=iso-8859-1` på en fil som
+    är UTF-8 gav annars `Ã¥` för å, och en riktig Latin-1-fil med å, ä eller ö
+    är aldrig giltig UTF-8.
+    """
+    if ra[:3] == b"\xef\xbb\xbf":
+        return ra[3:].decode("utf-8", errors="replace")
+    if ra[:2] == b"\xff\xfe":
+        return ra[2:].decode("utf-16-le", errors="replace")
+    if ra[:2] == b"\xfe\xff":
+        return ra[2:].decode("utf-16-be", errors="replace")
+    prov = ra[: min(len(ra), 4000) & ~1]
+    if len(prov) >= 8:
+        jamna, udda = prov[0::2].count(0), prov[1::2].count(0)
+        if udda > len(prov) * 0.2 and jamna < len(prov) * 0.02:
+            return ra.decode("utf-16-le", errors="replace")
+        if jamna > len(prov) * 0.2 and udda < len(prov) * 0.02:
+            return ra.decode("utf-16-be", errors="replace")
+    try:
+        return ra.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if teckenkodning and teckenkodning.strip().lower().replace("_", "-") not in ("utf-8", "utf8"):
+        try:
+            return ra.decode(teckenkodning.strip())
+        except (LookupError, ValueError):
+            pass                                    # okänd kodning, eller så är filen inte skriven i den
+    return ra.decode(_gissad_kodning(ra), errors="replace")
+
+
+def _gissad_kodning(ra: bytes) -> str:
+    """Vilken av de gamla kodningarna en fil utan BOM är skriven i, efter var å, ä och ö står."""
+    def antal(byte: bytes) -> int:
+        return sum(ra.count(bytes([b])) for b in byte)
+
+    if antal(_WINDOWS_BYTE):
+        return "cp1252"
+    if antal(_MAC_BYTE):
+        return "mac_roman"
+    if antal(_DOS_BYTE) and not antal(_WINDOWS_SKILJE):
+        return "cp850"
+    return "cp1252"
+
+
 def tolka_csv(text: str, *, max_rader: int = 5000) -> list[dict[str, str]]:
     """En CSV-kropp till poster med rubrikraden som nycklar.
 
     Skiljetecknet gissas mellan semikolon, komma och tabb (svensk Excel skriver
     semikolon). `sep=;` på första raden respekteras. Rubrikerna normaliseras
-    som i `_rubrik`, så att `Org.nr` och `org_nr` är samma kolumn.
+    som i `_rubrik`, så att `Org.nr` och `org_nr` är samma kolumn. Radslutet
+    får vara LF, CRLF eller bara CR (äldre Excel för Mac). Står samma rubrik
+    två gånger gäller den första kolumnen som har ett värde på raden.
     """
-    text = text.lstrip("﻿")
-    forsta, _, resten = text.partition("\n")
+    text = text.lstrip("\ufeff")
+    rader = text.splitlines()
+    forsta = next((r for r in rader if r.strip()), "")
     skilje = None
     if forsta.strip().lower().startswith("sep=") and len(forsta.strip()) == 5:
-        skilje, text = forsta.strip()[4], resten
-        forsta = text.partition("\n")[0]
+        skilje = forsta.strip()[4]
+        text = text[text.index(forsta) + len(forsta):].lstrip("\r\n")
+        forsta = next((r for r in text.splitlines() if r.strip()), "")
     if skilje is None:
         skilje = max(";,\t", key=forsta.count)
-    lasare = csv.reader(io.StringIO(text), delimiter=skilje)
-    rubriker = [_rubrik(r) for r in next(lasare, [])]
+    lasare = csv.reader(io.StringIO(text, newline=""), delimiter=skilje)
+    rubriker: list[str] = []
+    for rad in lasare:
+        if any(cell.strip() for cell in rad):
+            rubriker = [_rubrik(r) for r in rad]
+            break
     ut: list[dict[str, str]] = []
     for rad in lasare:
         if not any(cell.strip() for cell in rad):
             continue
         if len(ut) >= max_rader:
             raise MappningsFel(f"Filen har fler än {max_rader} rader. Dela upp den.")
-        ut.append({r: (rad[i].strip() if i < len(rad) else "") for i, r in enumerate(rubriker) if r})
+        post: dict[str, str] = {}
+        for i, r in enumerate(rubriker):
+            cell = rad[i].strip() if i < len(rad) else ""
+            if r and (r not in post or (cell and not post[r])):
+                post[r] = cell
+        ut.append(post)
     return ut

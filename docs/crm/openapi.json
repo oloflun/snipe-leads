@@ -2572,7 +2572,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2673,7 +2673,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2826,7 +2826,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2917,7 +2917,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }

@@ -28,6 +28,7 @@ registrerat avtal (INV-AVTAL-001).
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import sys
@@ -405,6 +406,15 @@ def _sats_ut(svar: dict[str, Any], korning: dict[str, Any] | None) -> dict[str, 
                    **({"kept_fields": p["behallna_falt"]} if p.get("behallna_falt") else {}),
                    **({"field_errors": p["faltfel"]} if p.get("faltfel") else {})}
                   for p in svar["poster"]],
+        # Källans fält som ingen mappningsregel läste, med antal poster. En
+        # kolumn faller aldrig bort utan besked: lägg den i anslutningens
+        # mappning, eller under `extra` om den ska följa med som eget fält.
+        "unmapped_fields": [{"field": o["falt"], "count": o["antal"]} for o in svar.get("omappade") or []],
+        # Värden som fältets uppslag inte kände (en status, en kundtyp). Fältet fick
+        # då inget värde ur källan; relationen blev anslutningens standardrelation.
+        # Inget fel: lägg värdet i anslutningens uppslag om det ska betyda något.
+        "unrecognized_values": [{"field": _FALT_UT.get(o["falt"], o["falt"]), "value": o["varde"], "count": o["antal"]}
+                                for o in svar.get("okanda") or []],
     }
 
 
@@ -1005,6 +1015,10 @@ async def forhandsgranska(request: Request, connection: str, kropp: Preview,
 # -- Synken ------------------------------------------------------------------
 
 
+#: Innehållstyper som läses som en tabell med rubrikrad.
+_CSV_TYPER = ("text/csv", "text/plain", "application/csv", "text/tab-separated-values", "text/tsv")
+
+
 async def _las_sats(request: Request) -> tuple[str | None, list[Any]]:
     """(anslutning, poster) ur kroppen: JSON `{"items": [...]}` eller en lista,
     eller text/csv med rubrikrad."""
@@ -1012,20 +1026,36 @@ async def _las_sats(request: Request) -> tuple[str | None, list[Any]]:
     if len(ra) > MAX_KROPP:
         raise fel(413, "body_too_large", "The body is larger than 8 MB. Send smaller batches.",
                   "Kroppen är större än 8 MB. Skicka mindre satser.")
-    typ = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    huvud = request.headers.get("content-type") or ""
+    typ = huvud.split(";")[0].strip().lower()
     anslutning = request.query_params.get("connection")
-    if typ in ("text/csv", "text/plain", "application/csv"):
+    if ra[:4] == b"PK\x03\x04" or ra[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        # En Excel-fil (.xlsx eller .xls) är inte text. Förut svarade vi
+        # "inte giltig JSON", vilket inte säger vad som ska göras. Filens första
+        # byte avgör, inte innehållstypen: Windows med Excel installerat skickar
+        # en vanlig CSV-fil som application/vnd.ms-excel.
+        raise fel(415, "unsupported_format",
+                  "Excel files are not accepted here. Save the sheet as CSV (any encoding) and send it as "
+                  "text/csv, or import the file under Leads, Lists in Snajp.",
+                  "Excel-filer tas inte emot här. Spara bladet som CSV (vilken teckenkodning som helst) och "
+                  "skicka det som text/csv, eller importera filen under Leads, Listor i Snajp.")
+    if typ in _CSV_TYPER or "ms-excel" in typ or "spreadsheet" in typ:
+        kodning = next((d.split("=", 1)[1].strip().strip('"') for d in huvud.split(";")[1:]
+                        if d.strip().lower().startswith("charset=")), None)
         try:
-            poster: list[Any] = adaptrar.tolka_csv(ra.decode("utf-8-sig"), max_rader=MAX_SATS)
-        except UnicodeDecodeError:
-            raise fel(422, "invalid_encoding", "CSV must be UTF-8.", "CSV-filen ska vara UTF-8.") from None
+            poster: list[Any] = adaptrar.tolka_csv(adaptrar.avkoda(ra, kodning), max_rader=MAX_SATS)
+        except csv.Error:
+            raise fel(422, "invalid_csv", "The CSV could not be read. Check the quotes and the separator.",
+                      "CSV-filen gick inte att läsa. Kontrollera citattecknen och avgränsaren.") from None
         except adaptrar.MappningsFel as orsak:
             raise fel(422, "too_many_items", str(orsak), str(orsak)) from None
     else:
         try:
             data = json.loads(ra or b"null")
         except ValueError:
-            raise fel(422, "invalid_json", "The body is not valid JSON.", "Kroppen är inte giltig JSON.") from None
+            raise fel(422, "invalid_json",
+                      "The body is not valid JSON. Send CSV with Content-Type: text/csv.",
+                      "Kroppen är inte giltig JSON. Skicka CSV med Content-Type: text/csv.") from None
         if isinstance(data, dict):
             anslutning = data.get("connection") or anslutning
             data = data.get("items")
@@ -1045,7 +1075,9 @@ _SATSKROPP = {
     "requestBody": {"required": True, "content": {
         "application/json": {"schema": Batch.model_json_schema()},
         "text/csv": {"schema": {"type": "string", "description":
-                                "UTF-8 with a header row. Semicolon, comma or tab separated. "
+                                "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, "
+                                "Windows-1252, Mac Roman and the DOS code page CP850 are all read: save "
+                                "the sheet as CSV as it is. "
                                 "Pass the connection as the query parameter `connection`."}},
     }},
 }

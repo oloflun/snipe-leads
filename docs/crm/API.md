@@ -47,8 +47,27 @@ CSV går också, med rubrikrad och semikolon, komma eller tabb som skiljetecken:
 
 ```bash
 curl -X POST "$BAS/sync/companies?connection=export" -H "X-API-Key: $NYCKEL" \
-  -H "Content-Type: text/csv; charset=utf-8" --data-binary @kunder.csv
+  -H "Content-Type: text/csv" --data-binary @kunder.csv
 ```
+
+Spara bladet som CSV som det är. Filen läses i UTF-8 (med eller utan BOM), UTF-16 (Excels
+"Unicode-text"), Windows-1252 (svensk Excels "CSV (avgränsad)"), Mac Roman ("CSV (Macintosh)")
+och DOS-kodningen CP850 ("CSV (MS-DOS)"), med radslut LF, CRLF eller CR. `sep=;` på första
+raden respekteras. En fil som är UTF-8 läses som UTF-8 vad `charset` än säger; för en fil i en
+annan kodning gäller den `charset` ni anger, när filen går att läsa i den. En Excel-fil
+(`.xlsx`, `.xls`) tas inte emot här: svaret är 415 `unsupported_format`.
+
+Rubrikerna behöver inte heta som i API:t. `Företagsnamn`, `Org.nr`, `Antal anställda`,
+`Company Name`, `companyName` och `ORGNR` känns igen: namnen jämförs utan skiftläge,
+skiljetecken och å, ä och ö. Det som inte känns igen faller aldrig bort tyst. Svaret räknar
+upp det:
+
+```json
+"unmapped_fields": [{"field": "rabatt_%", "count": 412}, {"field": "nyckeltal.vinst_tkr", "count": 398}]
+```
+
+Lägg fältet i anslutningens mappning (nedan), eller under `extra` om det ska följa med som
+ett eget fält. `count` är antalet poster som hade ett värde där. Värdena står aldrig i svaret.
 
 ## Nycklar och omfång
 
@@ -126,8 +145,25 @@ curl -X PATCH "$BAS/connections/hubspot" -H "X-API-Key: $NYCKEL" -H "Content-Typ
 
 Det ni anger läggs ovanpå standarden, fält för fält. En källa är en sökväg
 (`properties.name`), en lista av sökvägar där den första med ett värde gäller, eller ett
-objekt med `fran`, `uppslag`, `standard`, `fast` eller `sammanfoga`. Sökvägar går genom
+objekt med `fran`, `uppslag`, `standard`, `fast`, `sammanfoga` eller `faktor`. Sökvägar går genom
 listor med index (`addresses.0.city`) eller filter (`addresses[type=Visit].city`).
+
+`faktor` räknar om ett tal. En omsättning i tusental kronor, som i svenska bokslut:
+
+```json
+{"mapping": {"bolag": {"omsattning": {"fran": "nyckeltal.oms_tkr", "faktor": 1000}}}}
+```
+
+`uppslag` översätter era koder (`{"fran": "status_kod", "uppslag": {"1": "kund", "2": "prospekt"}}`).
+Ett värde som uppslaget inte känner ger fältet inget värde (relationen blir anslutningens
+`default_relation`), och räknas upp i svaret, om ni inte anger `standard`:
+
+```json
+"unrecognized_values": [{"field": "relation", "value": "VIP", "count": 12}]
+```
+
+Det är inget fel, och det gäller också standardmappningarna: en kundtyp eller status som ert
+system har och Snajp inte känner står där. Lägg värdet i uppslaget om det ska betyda något.
 
 Hur ett värde tolkas avgörs av fältet det hamnar i, inte av mappningen: ett
 organisationsnummer kontrolleras alltid, ett telefonnummer görs alltid om till E.164.
@@ -164,8 +200,23 @@ inte adressen. Fält där Snajps värde stod kvar redovisas som `kept_fields` p�
 | Organisationsnummer | `556036-0793`, `5560360793`, `16556036-0793`, `SE556036079301` | `556036-0793`. Kontrollsiffran räknas |
 | Telefon | `08-123 456 78`, `+46 (0)70 123 45 67`, `0046701234567` | `+46812345678` (E.164) |
 | Postnummer | `11122`, `SE-111 22` | `111 22` |
-| Datum | `2026-12-31`, `31/12/2026`, ISO med klockslag, epoktid | `2026-12-31` |
-| Belopp och tal | `1 234 567 kr`, `1.234,50`, `1,234.00` | heltal |
+| Datum | `2026-12-31`, `31/12/2026`, `31.12.2026`, ISO med klockslag, epoktid, Excels löpnummer (`46387`) | `2026-12-31` |
+| Belopp och tal | `1 234 567 kr`, `1.234,50`, `1,234.00`, `1 234 tkr`, `1,5 mkr` | heltal, kronor |
+
+Ett tal som ett kalkylblad eller pandas har gjort om till flyttal (`5560360793.0`, `11122.0`)
+läses som koden det var. En tom cell är en tom cell hur den än skrivs: `-`, `N/A`, `NULL`,
+`nan`, `#SAKNAS!` och JSON-värdet `NaN` sparas aldrig som värden. En tidpunkt i UTC blir
+dagen i Sverige: `2025-12-31T23:00:00Z` är den 1 januari 2026. En tidpunkt med egen tidszon
+(`+02:00`) behåller sin dag. Ett tal i ett datumfält läses som Excels löpnummer eller som
+epoktid, och måste bli ett år mellan 1900 och 2100. Av flera e-postadresser eller
+telefonnummer i samma fält gäller den första. `Berg, Anna` i ett namnfält är efternamnet först,
+och `Anna Berg, VD` är namnet och titeln.
+En kolumn med rubriken `Omsättning (tkr)` räknas om till kronor.
+
+Antalet anställda är ett heltal från 0 till 9 999 999 och omsättningen högst en biljon
+kronor. Ett tal utanför det är fältfelet `utanfor_intervall` på sin rad, till exempel ett
+telefonnummer som hamnat i fel kolumn. NUL-tecken och halva tecken (en avklippt emoji) tas
+bort ur texter innan de sparas.
 
 En enskild firmas organisationsnummer är ägarens personnummer, och personnummer sparas
 inte i Snajp. Bolaget skapas ändå, utan nummer och med `sole_proprietor: true`, och känns
@@ -683,7 +734,8 @@ engelska och `meddelande` på svenska.
 | 422 | `connection_required` | `connection` saknas |
 | 422 | `empty_batch` | satsen är tom |
 | 422 | `too_many_items` | fler än 500 poster (50 i förhandsgranskningen, 10 000 värden i en import av spärrar) |
-| 422 | `invalid_json`, `invalid_body`, `invalid_encoding` | kroppen går inte att läsa |
+| 415 | `unsupported_format` | kroppen är en Excel-fil. Spara bladet som CSV och skicka det som `text/csv` |
+| 422 | `invalid_json`, `invalid_body`, `invalid_csv` | kroppen går inte att läsa |
 | 422 | `invalid_mapping` | mappningen har fel form; `meddelande` säger var |
 | 422 | `invalid_url` | webhookens adress är inte en publik https-adress |
 | 422 | `invalid_events`, `too_many_webhooks` | okända händelser, eller fler än tio webhooks |

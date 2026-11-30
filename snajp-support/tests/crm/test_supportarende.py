@@ -98,7 +98,7 @@ async def test_ett_arende_skapas_med_ratt_falt_och_korningen_bar_numret(app, bud
 
 async def test_ingen_personuppgift_star_i_arendet(buddy, storage, mejl):
     _arbetsyta(storage, buddy)
-    await _synka(buddy, [{"id": "9", "name": "Anna Bergs Bygg AB", "email": f"{ADRESS} x", "phone": TELEFON[:5]},
+    await _synka(buddy, [{"id": "9", "name": "Anna Bergs Bygg AB", "email": f"{ADRESS}@x", "phone": TELEFON[:5]},
                          {"id": "8", "name": "Kalle AB", "email": ADRESS, "phone": "12 34"}])
     (arende,) = await _arenden(storage)
     text = json.dumps(arende, ensure_ascii=False)

@@ -15,7 +15,7 @@ en kund med ett felskrivet telefonnummer ska fortfarande bli en kund.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from ..leads import orgnr as _orgnr
@@ -51,11 +51,47 @@ class FaltFel(ValueError):
         self.varde = varde
 
 
+#: Styrtecken som aldrig hör hemma i ett värde. Tabb och radslut står kvar.
+_STYRTECKEN = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+
+
+def rensa(varde: str) -> str:
+    """Tecken som inte går att lagra eller skicka: NUL och andra styrtecken, och
+    halva surrogatpar (en avklippt emoji i en export). Postgres tar inte emot NUL
+    i text eller jsonb, och ett halvt surrogatpar går inte att koda som UTF-8.
+    Utan det här fällde ett enda sådant tecken hela satsen (2026-11-30)."""
+    ren = _STYRTECKEN.sub("", varde)
+    try:
+        ren.encode("utf-8")
+    except UnicodeEncodeError:
+        ren = ren.encode("utf-8", "ignore").decode("utf-8")
+    return ren
+
+
 def text(varde: object, *, max_langd: int = 500) -> str | None:
     if varde is None:
         return None
-    ut = re.sub(r"\s+", " ", str(varde)).strip()
+    if isinstance(varde, float):
+        # 5560360793.0 ur en pandas-export är talet 5560360793, och NaN är en lucka.
+        if varde != varde or varde in (float("inf"), float("-inf")):
+            return None
+        if varde.is_integer():
+            varde = int(varde)
+    ut = re.sub(r"\s+", " ", rensa(str(varde))).strip()
     return ut[:max_langd] or None
+
+
+_DECIMALNOLLA = re.compile(r"^(\d+)[.,]0+$")
+#: Bindestreck som inte är ASCII: hårt bindestreck, sifferstreck, tankstreck, minus.
+_STRECK = "\u2010\u2011\u2012\u2013\u2014\u2212"
+
+
+def _nummer(ra: str) -> str:
+    """En kod som ett kalkylblad gjort till ett tal: `5560360793.0` är `5560360793`.
+    Gäller organisationsnummer, postnummer, telefonnummer och SNI-koder, som
+    aldrig har decimaler."""
+    traff = _DECIMALNOLLA.match(ra)
+    return traff.group(1) if traff else ra
 
 
 # -- Organisationsnummer och momsnummer -------------------------------------
@@ -76,7 +112,7 @@ def orgnr(varde: object) -> tuple[str | None, str | None, bool]:
     ra = text(varde, max_langd=40)
     if not ra:
         return None, None, False
-    kompakt = re.sub(r"[\s.\-–]", "", ra).upper()
+    kompakt = re.sub(rf"[\s.\-{_STRECK}]", "", _nummer(ra)).upper()
     moms = _MOMS_SE.match(kompakt)
     siffror = moms.group(1) if moms else kompakt
     if not siffror.isdigit():
@@ -102,7 +138,7 @@ def momsnr(varde: object) -> str | None:
     ra = text(varde, max_langd=40)
     if not ra:
         return None
-    kompakt = re.sub(r"[\s.\-]", "", ra).upper()
+    kompakt = re.sub(rf"[\s.\-{_STRECK}]", "", ra).upper()
     if kompakt.startswith("SE"):
         traff = _MOMS_SE.match(kompakt)
         if not traff or not _orgnr._luhn_stammer(traff.group(1)):
@@ -174,7 +210,7 @@ def sni(varde: object) -> str | None:
     if not ra:
         return None
     koder: list[str] = []
-    for del_ in re.split(r"[,;/|]", ra):
+    for del_ in re.split(r"[,;/|]", _nummer(ra)):
         kod = re.sub(r"[\s.]", "", del_)
         if not kod:
             continue
@@ -204,7 +240,7 @@ def telefon(varde: object, *, land: str = "SE") -> str | None:
     if not ra:
         return None
     # "08-123 456 78 (vxl)" och "070 123 45 67 / 08 12 34 56": första numret gäller.
-    forsta = re.split(r"[/;,]|\b(?:eller|or)\b", ra)[0]
+    forsta = re.split(r"[/;,]|\b(?:eller|or)\b", _nummer(ra))[0]
     # Anknytningen hör inte till numret: "08-678 55 00 ankn. 123" är 08-678 55 00.
     # Utan det här blev den ett längre nummer av giltig längd, alltså fel nummer.
     forsta = re.split(r"(?i)\b(?:ankn\w*|anknytning|ext\w*|x)\b\.?\s*\d+", forsta)[0]
@@ -249,7 +285,13 @@ def epost(varde: object) -> str | None:
     inom = re.search(r"<([^>]+)>", ra)
     adress = (inom.group(1) if inom else ra).strip().lower().removeprefix("mailto:")
     if not _EPOST.match(adress):
-        raise FaltFel("epost_ogiltig", ra)
+        # "info@bolaget.se; ekonomi@bolaget.se" och "Anna Berg anna@bolaget.se": den första
+        # delen som är en adress gäller, som det första numret gäller för telefon.
+        delar = (d.removeprefix("mailto:") for d in re.split(r"[;,/\s]+", adress))
+        forsta = next((d for d in delar if _EPOST.match(d)), None)
+        if not forsta:
+            raise FaltFel("epost_ogiltig", ra)
+        adress = forsta
     return adress
 
 
@@ -276,7 +318,7 @@ def postnr(varde: object, *, land: str = "SE") -> str | None:
         return None
     if land != "SE":
         return ra.upper()
-    siffror = re.sub(r"\D", "", ra.upper().removeprefix("SE"))
+    siffror = re.sub(r"\D", "", _nummer(ra).upper().removeprefix("SE"))
     # Svenska postnummerområden är 10 till 98: 09 och 99 finns inte.
     if len(siffror) != 5 or not 10 <= int(siffror[:2]) <= 98:
         raise FaltFel("postnr_ogiltigt", ra)
@@ -286,17 +328,34 @@ def postnr(varde: object, *, land: str = "SE") -> str | None:
 # -- Tal och datum -----------------------------------------------------------
 
 
-def heltal(varde: object) -> int | None:
-    """`1 234`, `1,234.00`, `1.234,50` och 1234.0 blir 1234."""
+def heltal(varde: object, *, lagst: int | None = None, hogst: int | None = None) -> int | None:
+    """`1 234`, `1,234.00`, `1.234,50` och 1234.0 blir 1234. Med `lagst` och
+    `hogst` är ett tal utanför gränserna ett fel: kolumnen rymmer det inte, och
+    ett telefonnummer i fältet för antal anställda fällde annars hela satsen."""
+    tal = _heltal(varde)
+    if tal is not None and ((lagst is not None and tal < lagst) or (hogst is not None and tal > hogst)):
+        raise FaltFel("utanfor_intervall", text(varde, max_langd=40))
+    return tal
+
+
+def _heltal(varde: object) -> int | None:
     if varde is None or isinstance(varde, bool):
         return None
-    if isinstance(varde, (int, float)):
-        return int(varde)
+    if isinstance(varde, float):
+        if varde != varde:
+            return None
+        if varde in (float("inf"), float("-inf")):
+            raise FaltFel("tal_ogiltigt", "inf")
+        # Avrundas som texten gör: 12,5 och 12.5 ska ge samma tal.
+        return int(varde + 0.5) if varde >= 0 else -int(-varde + 0.5)
+    if isinstance(varde, int):
+        return varde
     ra = text(varde, max_langd=40)
     if not ra:
         return None
     # Det typografiska minustecknet (U+2212) är vad svensk talformatering ger.
-    kompakt = re.sub(r"[\s  ]|kr|sek", "", ra.replace("\u2212", "-"), flags=re.I)
+    # "12 st" och "1 234 kr" är talet: enheten efter talet hör inte till det.
+    kompakt = re.sub(r"\s|kr|sek|:-|st$", "", ra.replace("\u2212", "-"), flags=re.I)
     # Sista skiljetecknet följt av en eller två siffror är decimaler: avrunda, trunkera inte.
     decimaler = re.search(r"[.,](\d{1,2})$", kompakt)
     kompakt = re.sub(r"[.,]\d{1,2}$", "", kompakt)
@@ -309,7 +368,81 @@ def heltal(varde: object) -> int | None:
     return tal
 
 
+#: Enheter i svenska bokslut och register: tusental och miljoner kronor.
+_BELOPPSENHET = re.compile(r"(?i)\s*(tkr|kkr|ksek|tsek|mkr|mnkr|msek|mdkr|mdsek)\.?$")
+_BELOPPSFAKTOR = {"tkr": 1_000, "kkr": 1_000, "ksek": 1_000, "tsek": 1_000, "mkr": 1_000_000, "mnkr": 1_000_000,
+                  "msek": 1_000_000, "mdkr": 1_000_000_000, "mdsek": 1_000_000_000}
+
+
+_STORSTA_BELOPP = 10**15
+#: Högsta antalet anställda. Kolumnen är ett 32-bitars heltal, men gränsen är
+#: satt efter vad som är rimligt: inget företag har tio miljoner anställda, och
+#: ett telefonnummer eller organisationsnummer som hamnat i kolumnen har minst
+#: nio siffror. Utan gränsen sparades `0701234567` tyst som 701 miljoner anställda.
+STORSTA_ANTAL = 9_999_999
+
+
+def decimaltal(varde: object) -> float | None:
+    """`1 234,5`, `1,234.50` och 1234.5 blir 1234.5. Sista skiljetecknet följt av
+    en eller två siffror är decimaler, som i `heltal`."""
+    if varde is None or isinstance(varde, bool):
+        return None
+    if isinstance(varde, (int, float)):
+        if varde != varde:
+            return None
+        try:
+            tal = float(varde)
+        except OverflowError:
+            raise FaltFel("tal_ogiltigt", "för stort") from None
+        if tal in (float("inf"), float("-inf")):
+            raise FaltFel("tal_ogiltigt", "inf")
+        return tal
+    ra = text(varde, max_langd=40)
+    if not ra:
+        return None
+    kompakt = re.sub(r"\s|kr|sek|:-", "", ra.replace("\u2212", "-"), flags=re.I)
+    decimaler = re.search(r"[.,](\d{1,2})$", kompakt)
+    hel = re.sub(r"[.,]", "", re.sub(r"[.,]\d{1,2}$", "", kompakt))
+    if not re.fullmatch(r"-?\d+", hel):
+        raise FaltFel("tal_ogiltigt", ra)
+    return float(f"{hel}.{decimaler.group(1)}") if decimaler else float(hel)
+
+
+def belopp(varde: object) -> int | None:
+    """Kronor som heltal. `1 234 tkr` är 1 234 000 och `1,5 mkr` är 1 500 000:
+    svenska bokslut och register skriver omsättningen i tusental."""
+    if isinstance(varde, str):
+        enhet = _BELOPPSENHET.search(varde.strip())
+        if enhet:
+            tal = decimaltal(varde.strip()[: enhet.start()])
+            varde = None if tal is None else round(tal * _BELOPPSFAKTOR[enhet.group(1).lower()])
+    # Kolumnen är bigint. En biljon kronor rymmer varje omsättning som finns.
+    return heltal(varde, lagst=-_STORSTA_BELOPP, hogst=_STORSTA_BELOPP)
+
+
 _DATUMFORMAT = ("%Y-%m-%d", "%Y%m%d", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d", "%d-%m-%Y")
+
+
+_EXCEL_NOLL = date(1899, 12, 30)
+#: Löpnummer 10 000 till 99 999 är 1927 till 2173. Tal däremellan och en
+#: tidpunkt (1e8 sekunder är 1973) går inte att tolka som datum.
+_EXCEL_FORST, _EXCEL_SIST, _EPOK_FORST = 10_000, 100_000, 100_000_000
+_TIDIGASTE_AR, _SENASTE_AR = 1900, 2100
+
+
+def _lokal_dag(tid: datetime) -> str:
+    """Dagen för en tidpunkt. En tidpunkt i UTC räknas om till svensk tid: ett
+    svenskt system som skriver midnatt som UTC ger `2025-12-31T23:00:00Z` för
+    den 1 januari. En tidpunkt med en egen tidszon (`+02:00`, `-05:00`) har redan
+    sagt vilken dag det var där den skrevs, och behåller den."""
+    if tid.tzinfo is not None and tid.utcoffset() == timedelta(0):
+        try:
+            from zoneinfo import ZoneInfo
+
+            tid = tid.astimezone(ZoneInfo("Europe/Stockholm"))
+        except Exception:  # noqa: BLE001 - utan tidszonsdata gäller dagen som den står
+            pass
+    return tid.date().isoformat()
 
 
 def datum(varde: object) -> str | None:
@@ -321,14 +454,38 @@ def datum(varde: object) -> str | None:
         return varde.date().isoformat()
     if isinstance(varde, date):
         return varde.isoformat()
-    if isinstance(varde, (int, float)) or re.fullmatch(r"\d{11,13}", str(varde).strip()):
-        tal = float(varde)
-        return datetime.fromtimestamp(tal / 1000 if tal > 1e11 else tal, tz=timezone.utc).date().isoformat()
+    if isinstance(varde, float) and varde != varde:
+        return None
+    if isinstance(varde, (int, float)) or re.fullmatch(r"\d{5}(?:[.,]0+)?|\d{10,13}", str(varde).strip()):
+        try:
+            tal = float(str(varde).strip().replace(",", ".")) if isinstance(varde, str) else float(varde)
+        except OverflowError:
+            raise FaltFel("datum_ogiltigt", "för stort") from None
+        if _EXCEL_FORST <= tal < _EXCEL_SIST:
+            # Excels löpnummer: dagar sedan 1899-12-30. En datumcell som lästs
+            # som tal, eller sparats med formatet Allmänt, ser ut så (45322 är
+            # 2024-01-31). Förut lästes talet som sekunder och blev 1970-01-01.
+            dag = (_EXCEL_NOLL + timedelta(days=int(tal))).isoformat()
+        elif tal < _EPOK_FORST:
+            # För litet för att vara en tidpunkt: hellre ett fel än ett datum 1970.
+            raise FaltFel("datum_ogiltigt", varde)
+        else:
+            try:
+                dag = _lokal_dag(datetime.fromtimestamp(tal / 1000 if tal > 1e11 else tal, tz=timezone.utc))
+            except (ValueError, OverflowError, OSError):
+                # Oändligt, eller ett tal som inte ryms i en tidpunkt: förut ett serverfel.
+                raise FaltFel("datum_ogiltigt", text(varde, max_langd=40)) from None
+        if not _TIDIGASTE_AR <= int(dag[:4]) <= _SENASTE_AR:
+            # Ett tal som blir ett orimligt år är inget datum: ett organisationsnummer
+            # i datumkolumnen lästes annars som en dag år 2146. Ett utskrivet datum
+            # (`9999-12-31`) sparas som det står.
+            raise FaltFel("datum_ogiltigt", text(varde, max_langd=40))
+        return dag
     ra = text(varde, max_langd=40)
     if not ra:
         return None
     try:
-        return datetime.fromisoformat(ra.replace("Z", "+00:00")).date().isoformat()
+        return _lokal_dag(datetime.fromisoformat(ra.replace("Z", "+00:00")))
     except ValueError:
         pass
     for fmt in _DATUMFORMAT:
