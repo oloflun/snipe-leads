@@ -537,6 +537,11 @@ class Settings(BaseSettings):
     # workspaces.addons API:t, så att ingen kund i provperiod skapar nycklar
     # eller webhooks i ett ej lanserat CRM.
     crm_oppen: bool = False
+    # Kunder (id eller slug, kommaseparerat) som når CRM:et utan en kopplad
+    # arbetsyta. Tom som standard: utan arbetsyta finns inget tillägg, och då
+    # är CRM:et stängt (app/crm/tillgang.py, 2026-11-30). Demokunden går
+    # aldrig att undanta.
+    crm_utan_arbetsyta: str = ""
     # SCB:s företagsregister (app/crm/scb.py), bara bolagsnivå. Nyckeln är
     # personlig, hämtas i SCB:s Registreringsportal och skickas i X-API-Key
     # (det nya API:t, apiafr.scb.se; de gamla certifikaten gäller inte).

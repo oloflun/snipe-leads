@@ -10,9 +10,18 @@ Grinden sitter i backenden och inte bara i webben, till skillnad från
 tillägget leadslistor: CRM:et har ett publikt API som nås med en nyckel utan
 att passera webben, och en grind som bara fanns i webben hade inte gällt där.
 
-En kund utan kopplad arbetsyta (configfil-kunder, demokunden) släpps igenom,
-som i `require_bookkeeping_tenant`: där finns inget tillägg att läsa, och att
-stänga på okänt hade fällt varje kund som lades upp före arbetsytorna.
+En kund utan kopplad arbetsyta når INTE CRM:et (2026-11-30, handoffen § 5).
+Förut släpptes den igenom, som i `require_bookkeeping_tenant`, med skälet att
+det där inte finns något tillägg att läsa. Det gick att utnyttja: demonyckeln
+står som standardvärde i källkoden och hör till demokunden, som saknar
+arbetsyta, så vem som helst kunde skapa CRM-nycklar, skriva bolag och personer
+och registrera webhooks där. En kund som lagts upp med skript, eller vars
+arbetsyta tagits bort, hade också hela CRM:et utan tillägget. CRM:et är nytt:
+ingen kund från före arbetsytorna har haft det, så ingen tappar något.
+
+Undantaget är uttryckligt: `CRM_UTAN_ARBETSYTA` räknar upp de kunder (id eller
+slug, kommaseparerat) som ska nå CRM:et utan arbetsyta. Demokunden går aldrig
+att undanta, och demonyckeln avvisas dessutom redan i `require_crm_nyckel`.
 
 Svaret sparas en minut per kund, så att ett API som tar 600 anrop i minuten
 inte gör 600 uppslag.
@@ -45,12 +54,14 @@ def _datum(varde: Any) -> date | None:
         return None
 
 
-def avgor(grund: dict[str, Any] | None, idag: date, *, oppen: bool = False) -> bool:
+def avgor(grund: dict[str, Any] | None, idag: date, *, oppen: bool = False, undantagen: bool = False) -> bool:
     """Regeln, utan databas: `grund` är arbetsytans tillägg och provperiodens
-    sista dag, eller None när kunden saknar arbetsyta. Provperioden räknas
-    bara när CRM:et är öppnat för kunderna (`oppen`, CRM_OPPEN=1; SEC-15)."""
+    sista dag, eller None när kunden saknar arbetsyta. Utan arbetsyta är svaret
+    nej, om kunden inte är uttryckligt undantagen (`CRM_UTAN_ARBETSYTA`).
+    Provperioden räknas bara när CRM:et är öppnat för kunderna (`oppen`,
+    CRM_OPPEN=1; SEC-15)."""
     if grund is None:
-        return True
+        return undantagen
     if TILLAGG in (grund.get("addons") or []):
         return True
     slut = _datum(grund.get("trial_slut"))
@@ -77,8 +88,25 @@ async def har_tillgang(storage: Any, tenant_id: str) -> bool:
     traff = _sparat.get(nyckel)
     if traff and nu - traff[0] < _SEKUNDER:
         return traff[1]
-    from ..config import get_settings
+    from ..config import DEFAULT_TENANT_ID, get_settings
 
-    svar = avgor(await grund(storage, nyckel), datetime.now(timezone.utc).date(), oppen=get_settings().crm_oppen)
+    installningar = get_settings()
+    arbetsyta = await grund(storage, nyckel)
+    undantagen = False
+    if arbetsyta is None and nyckel != DEFAULT_TENANT_ID:
+        undantagen = await _undantagen(storage, nyckel, installningar.crm_utan_arbetsyta)
+    svar = avgor(arbetsyta, datetime.now(timezone.utc).date(), oppen=installningar.crm_oppen, undantagen=undantagen)
     _sparat[nyckel] = (nu, svar)
     return svar
+
+
+async def _undantagen(storage: Any, tenant_id: str, ratt: str | None) -> bool:
+    """Står kunden i `CRM_UTAN_ARBETSYTA`, på id eller slug?"""
+    undantag = {d.strip().lower() for d in (ratt or "").split(",") if d.strip()}
+    if not undantag:
+        return False
+    if tenant_id.lower() in undantag:
+        return True
+    tenant = await storage.get_tenant(tenant_id)
+    slug = str((tenant or {}).get("slug") or "").strip().lower()
+    return bool(slug) and slug in undantag

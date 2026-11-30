@@ -90,7 +90,18 @@ async def require_crm_nyckel(
     request: Request, x_api_key: str | None = Header(default=None)
 ) -> dict:
     """Nyckel med tenant-koppling, med eller utan omfång. Bara för CRM-API:t,
-    där varje endpoint själv kräver sitt omfång (app/api/crm_v1.py)."""
+    där varje endpoint själv kräver sitt omfång (app/api/crm_v1.py).
+
+    Demonyckeln avvisas: den står som standardvärde i källkoden och är därmed
+    känd, och demokunden har ingen arbetsyta som kan bära tillägget (2026-11-30,
+    handoffen § 5; se app/crm/tillgang.py)."""
+    if x_api_key and x_api_key == get_settings().snajp_demo_api_key:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "addon_missing",
+                    "message": "The demo key cannot be used with Snajp CRM.",
+                    "meddelande": "Demonyckeln går inte att använda mot Snajp CRM."},
+        )
     tenant = await require_api_key(request, x_api_key)
     if not tenant["tenant_id"]:
         raise HTTPException(
