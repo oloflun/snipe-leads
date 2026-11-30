@@ -15,6 +15,7 @@
  * Exempel, märkta som sådana här och bara här. Skrivningar ändrar datan tills sidan laddas om.
  */
 import { RADER, framat, nyttId, type Rad } from "./iris";
+import { exempelutkast } from "./iris-utkast";
 
 const DAG = 864e5;
 /** Uppföljningar per tråd, det första mejlet oräknat (MAX_OUTBOUND - 1 i backenden). */
@@ -40,7 +41,7 @@ function uppfoljningstext(r: Rad, nummer: number) {
   const hej = `Hej${forman ? ` ${forman}` : ""},`;
   if (nummer >= AV) {
     return {
-      amne: `Sista mejlet om telefonin hos ${kort(r)}`,
+      amne: `Sv: ${r.amne ?? exempelutkast(r.company_name).amne}`,
       brodtext: `${hej}\n\nDet här blir mitt sista mejl. Om telefonin blir aktuell längre fram hör du bara av dig, så skickar jag ett förslag som passar ${kort(r)}.\n\nVänliga hälsningar`
     };
   }
@@ -50,7 +51,7 @@ function uppfoljningstext(r: Rad, nummer: number) {
     `Det tar ungefär två veckor från ja till att allt är igång hos ${kort(r)}, och vi sköter flytten.`
   ][Math.min(nummer, 3) - 1];
   return {
-    amne: `Sv: Telefonin hos ${kort(r)}`,
+    amne: `Sv: ${r.amne ?? exempelutkast(r.company_name).amne}`,
     brodtext: `${hej}\n\n${vinkel}\n\nVill du att jag skickar ett förslag?\n\nVänliga hälsningar`
   };
 }
@@ -162,7 +163,7 @@ function lista() {
       prospect_id: s.rad.id,
       company_name: s.rad.company_name,
       contact_email: s.rad.contact_email,
-      subject: s.nummer >= AV ? `Sista mejlet om telefonin hos ${kort(s.rad)}` : `Sv: Telefonin hos ${kort(s.rad)}`,
+      subject: uppfoljningstext(s.rad, s.nummer).amne,
       body: uppfoljningstext(s.rad, s.nummer).brodtext,
       skickat_at: s.nar,
       nummer: s.nummer,

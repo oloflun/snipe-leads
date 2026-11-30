@@ -15,6 +15,7 @@
  * laddas om.
  */
 import { RADER, framat, type Rad } from "./iris";
+import { exempelutkast } from "./iris-utkast";
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
@@ -58,16 +59,14 @@ const SKICKADE: [number, string, number][] = [
 ];
 for (const [i, status, timmar] of SKICKADE) {
   const r = RADER[i];
-  const forman = r.contact_name?.split(" ")[0];
+  const eget = exempelutkast(r.company_name);
   Object.assign(r, {
     status,
     utkast_status: "skickat",
     skickat_at: iso(timmar),
     queue_item_id: null,
-    amne: r.amne ?? `Telefonin hos ${r.company_name.replace(/ AB$/, "")}`,
-    brodtext:
-      r.brodtext ??
-      `Hej${forman ? ` ${forman}` : ""},\n\nJag såg att ni på ${r.company_name.replace(/ AB$/, "")} har vuxit i ${r.ort}. Många i er storlek samlar växel och mobiler hos en leverantör.\n\nJag skickar gärna ett förslag som passar er.`
+    amne: r.amne ?? eget.amne,
+    brodtext: r.brodtext ?? eget.brodtext
   });
 }
 // Godkända som väntar på sändfönstret (LU-084): utöver det i svar/iris.ts, två till.
@@ -77,16 +76,14 @@ for (const [i, timmar] of [
 ] as const) {
   Object.assign(RADER[i], { utkast_status: "godkant", skickas_tidigast: new Date(nu - timmar * 36e5).toISOString(), queue_item_id: `00000000-0000-4000-9000-${String(100000000000 + i).slice(-12)}`, utkast_skal: null });
   if (!RADER[i].brodtext) {
-    Object.assign(RADER[i], {
-      amne: `Växeln hos ${RADER[i].company_name.replace(/ AB$/, "")}`,
-      brodtext: `Hej,\n\nNi har öppnat ett nytt kontor i ${RADER[i].ort}. Får jag visa hur andra i er storlek samlat telefonin hos en leverantör?\n\nJag skickar gärna ett förslag.`
-    });
+    const eget = exempelutkast(RADER[i].company_name);
+    Object.assign(RADER[i], { amne: eget.amne, brodtext: eget.brodtext });
   }
 }
 
 /** Svaren i konversationen för de leads som svarat. */
 const SVAR: Record<number, string> = {
-  5: "Hej Kim,\n\nTack för mejlet. Det låter intressant, vi ser över växeln efter sommaren. Kan du skicka ett prisexempel för tolv användare?\n\nMvh Sam\n\nDen 12 nov. 2026 skrev Kim Exempel <kim@exempelbolaget.test>:\n> Hej Sam,\n> Jag såg att ni har vuxit i Örebro.",
+  5: "Hej Kim,\n\nTack för mejlet. Det låter intressant, vi ser över växeln efter sommaren. Kan du skicka ett prisexempel för tolv användare?\n\nMvh Sam\n\nDen 12 nov. 2026 skrev Kim Exempel <kim@exempelbolaget.test>:\n> Hej,\n> När ni var en handfull räckte det att den som satt närmast tog luren.",
   13: "Hej!\n\nGärna ett möte. Tisdag kl. 10 passar bra, skicka en inbjudan.\n\nHälsningar Maja"
 };
 
@@ -177,13 +174,24 @@ function studiosvar(kropp: Record<string, unknown>) {
   const stycken = utkast.split(/\n{2,}/);
   const halsning = stycken[0] ?? "Hej,";
   const slut = stycken.at(-1) === HALSNING ? HALSNING : "";
+  /** Utkastets egna stycken mellan hälsningen och hälsningsfrasen. */
+  const kropp_ = stycken.slice(1, slut ? -1 : undefined);
   const ny: Record<string, string> = {
-    shorter: [halsning, `Många i er storlek samlar telefonin hos en leverantör. Jag skickar gärna ett förslag till ${bolag}.`, slut].filter(Boolean).join("\n\n"),
-    improve: [halsning, `${bolag} växer, och med fler medarbetare blir växel och mobiler snabbt ett lapptäcke. Vi samlar allt i ett abonnemang som går att ändra själv.`, "Jag skickar gärna ett förslag som passar er storlek.", slut].filter(Boolean).join("\n\n"),
-    personalize: [halsning, `Grattis till det nya kontoret. När ${bolag} nu sitter på två orter brukar frågan om en gemensam växel komma upp.`, "Jag skickar gärna ett förslag som passar er.", slut].filter(Boolean).join("\n\n"),
-    rewrite: [halsning, `Hur hanterar ${bolag} samtalen till det nya kontoret i dag? Många i er storlek tappar samtal i början.`, "Jag visar gärna hur andra löst det.", slut].filter(Boolean).join("\n\n"),
-    translate: ["Hi,", `I saw that ${bolag} is growing. Many companies your size bring their switchboard and mobiles together with one provider.`, "I would be happy to send you a proposal.", "Best regards"].join("\n\n")
+    // Kortare: utkastets egen ingång och dess sista stycke (frågan eller handlingen), inget nytt påstående.
+    shorter: [halsning, ...(kropp_.length > 2 ? [kropp_[0], kropp_.at(-1)] : kropp_.slice(-1)), slut].filter(Boolean).join("\n\n"),
+    // Skriv om: en fråga om deras läge först, sedan utkastets egen handling. Inget påstående om bolaget.
+    rewrite: [halsning, `Hur tar ni på ${bolag} emot samtalen när ingen sitter vid telefonen?`, kropp_.length > 2 ? kropp_.at(-1) : "Jag visar gärna hur andra har löst det.", slut].filter(Boolean).join("\n\n"),
+    translate: ["Hi,", `How does ${bolag} take calls today when no one is at the phone? Many companies your size bring their switchboard and mobiles together with one provider.`, "I would be happy to send you a proposal.", "Best regards"].join("\n\n")
   };
+  // Förbättra och Personalisera: utkasten är handskrivna per bolag och bygger redan på signalen. Texten står kvar.
+  if (action === "improve" || action === "personalize") {
+    const signal = exempelutkast(String((kropp.context as { companyName?: string } | undefined)?.companyName ?? ""))?.signal;
+    const explanation =
+      action === "personalize" && signal
+        ? `Utkastet bygger redan på det researchen hittade: ${signal} Inget ändrat.`
+        : "Ingången tar bolagets eget läge och handlingen är en mening. Inget ändrat.";
+    return { success: true, data: { new_version: utkast, explanation, subject_suggestions: [amne], simulated: false } };
+  }
   const direkt = ny[action];
   if (direkt) {
     return { success: true, data: { new_version: direkt, explanation: "Kortare stycken och ett tydligare nästa steg. Fakta oförändrade.", subject_suggestions: action === "translate" ? [`Telephony at ${bolag}`] : [amne], simulated: false } };
@@ -192,9 +200,10 @@ function studiosvar(kropp: Record<string, unknown>) {
     return { success: true, data: { new_version: utkast, explanation: "Ingången bygger på bolagets eget läge och handlingen är en mening. Ämnesraden är kort och utan bolagets namn.", confidence_tips: "Säkerhet: hög. Tips: nämn en konkret siffra ur deras sajt i andra stycket.", subject_suggestions: [amne], simulated: false } };
   }
   if (action === "ab_variants") {
-    return { success: true, data: { new_version: `${halsning}\n\nVad skulle en gemensam växel betyda för ${bolag}?\n\n${slut}`.trim(), explanation: "Variant B: kortare, och slutar med en fråga.", subject_suggestions: [amne, `En växel för ${bolag}`, "Samtalen till nya kontoret"], simulated: false } };
+    // Variant B: utkastets första stycke och en fråga, i stället för hela erbjudandet.
+    return { success: true, data: { new_version: [halsning, kropp_[0], "Är det värt ett kort samtal om hur det ser ut i dag?", slut].filter(Boolean).join("\n\n"), explanation: "Variant B: kortare, och slutar med en fråga.", subject_suggestions: [amne], simulated: false } };
   }
-  return { success: true, data: { new_version: `${halsning}\n\nJag skrev förra veckan om telefonin hos ${bolag}. Är det något ni tittar på i höst?\n\n${slut}`.trim(), explanation: "En kort uppföljning som knyter an till förra mejlet.", subject_suggestions: [`Sv: ${amne}`], simulated: false } };
+  return { success: true, data: { new_version: [halsning, `Jag skrev förra veckan, under ämnet "${amne}". Är det något att titta på i höst, eller passar det bättre längre fram?`, slut].filter(Boolean).join("\n\n"), explanation: "En kort uppföljning som knyter an till förra mejlet.", subject_suggestions: [`Sv: ${amne}`], simulated: false } };
 }
 
 /** Svarar på utkastens vägar, och `null` för allt annat (då svarar svar/iris.ts). */

@@ -22,6 +22,7 @@
  * här. Skrivningar ändrar datan tills sidan laddas om.
  */
 import { RADER, type Rad } from "./iris";
+import { exempelutkast } from "./iris-utkast";
 import { SIGNATUR, SVANS } from "./utkast";
 
 const nu = Date.now();
@@ -49,11 +50,10 @@ type Konv = {
 let lopnr = 1;
 const nyttId = (serie: string) => `00000000-0000-4000-${serie}-${String(200000000000 + lopnr++).slice(-12)}`;
 const tradId = (i: number) => `00000000-0000-4000-c000-${String(100000000000 + i).slice(-12)}`;
-const amne = (r: Rad) => r.amne ?? `Telefonin hos ${r.company_name.replace(/ AB$/, "")}`;
+const amne = (r: Rad) => r.amne ?? exempelutkast(r.company_name).amne;
 const forman = (r: Rad) => r.contact_name?.split(" ")[0] ?? "";
 const hej = (r: Rad) => (forman(r) ? `Hej ${forman(r)},` : "Hej,");
-const forstaMejl = (r: Rad) =>
-  `${r.brodtext ?? `${hej(r)}\n\nJag såg att ni på ${r.company_name.replace(/ AB$/, "")} har vuxit. Många i er storlek samlar växel och mobiler hos en leverantör.\n\nJag skickar gärna ett förslag som passar er.`}\n\nVänliga hälsningar\n\n${SVANS}`;
+const forstaMejl = (r: Rad) => `${r.brodtext ?? exempelutkast(r.company_name).brodtext}\n\nVänliga hälsningar\n\n${SVANS}`;
 
 function handelse(typ: string, minuter: number, detalj: Record<string, unknown> = {}, notis = false, last = true, kalla: "kod" | "manuell" = "kod"): Handelse {
   return { id: nyttId("d000"), typ, kalla, detalj, tid: iso(minuter), notis, last };

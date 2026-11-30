@@ -19,6 +19,8 @@
  * laddas om, så att flödet går att följa.
  */
 
+import { BOLAG, exempelutkast } from "./iris-utkast";
+
 export type Rad = {
   id: string;
   company_name: string;
@@ -61,51 +63,6 @@ export type Rad = {
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
 
-// Exempel: inga riktiga bolag.
-const BOLAG = [
-  ["Exempelbolaget AB", "Umeå", "Kim Exempel", "VD"],
-  ["Hittepå Bygg AB", "Göteborg", "Robin Prov", "Ägare"],
-  ["Låtsas Logistik AB", "Halmstad", null, null],
-  ["Attrapp Energi AB", "Luleå", "Alex Test", "Driftchef"],
-  ["Skissad Verkstad AB", "Örebro", "Sam Påhittsson", "VD"],
-  ["Modellverket AB", "Uppsala", null, null],
-  ["Prototyp Livsmedel AB", "Malmö", "Noor Exempeldotter", "Inköpschef"],
-  ["Kuliss Event AB", "Stockholm", "Viktor Provström", "VD"],
-  ["Övningsbolaget AB", "Umeå", "Elin Testberg", "Ekonomichef"],
-  ["Mockup Mode AB", "Göteborg", null, null],
-  ["Skenet Konsult AB", "Stockholm", "Jonas Skisslund", "Delägare"],
-  ["Testgränd Fastigheter AB", "Uppsala", "Maja Låtsasson", "VD"],
-  ["Utkast Arkitekter AB", "Luleå", "Ola Modellén", "Kontorschef"],
-  ["Dummy Transport AB", "Halmstad", null, null],
-  ["Nordisk Påhitt AB", "Umeå", "Sara Attrappius", "VD"],
-  ["Fiktiv Telefoni AB", "Malmö", "Karim Utkastare", "IT-ansvarig"],
-  ["Provkörning Media AB", "Örebro", "Linnea Exempelsson", "VD"],
-  ["Skenbar Redovisning AB", "Stockholm", "Erik Påhittsdotter", "Ägare"],
-  ["Kulissbygg Norr AB", "Luleå", "Anna Provström", "VD"],
-  ["Hittepå Måleri AB", "Göteborg", null, null],
-  ["Låtsas Café AB", "Uppsala", "Johan Testberg", "Ägare"],
-  ["Attrapp Tryck AB", "Umeå", "Kim Skisslund", "VD"],
-  ["Modell Städ AB", "Halmstad", "Robin Låtsasson", "VD"],
-  ["Exempel Elteknik AB", "Örebro", "Alex Modellén", "Ägare"],
-  ["Prototyp Plåt AB", "Malmö", null, null],
-  ["Skiss Snickeri AB", "Luleå", "Sam Attrappius", "VD"],
-  ["Påhitt Juridik AB", "Stockholm", "Noor Utkastare", "Delägare"],
-  ["Övning Bilvård AB", "Göteborg", "Viktor Exempelsson", "VD"],
-  ["Dummy Däck AB", "Umeå", "Elin Påhittsdotter", "Ägare"],
-  ["Mockup Möbler AB", "Uppsala", null, null],
-  ["Fiktiv Frakt AB", "Halmstad", "Jonas Provström", "VD"],
-  ["Skenbar Säkerhet AB", "Örebro", "Maja Testberg", "VD"],
-  ["Testvägen Måleri AB", "Malmö", "Ola Skisslund", "Ägare"]
-] as const;
-
-const MOTIVERINGAR = [
-  "Bolaget öppnar ett nytt kontor i vår och söker leverantör för telefoni. Storleken passar er målgrupp.",
-  "Växande bolag med tolv anställda och en egen säljavdelning. De nämner kundservice som ett fokusområde.",
-  "Familjeföretag i tredje generation med kontor i två städer. Inga tecken på en befintlig leverantör.",
-  "Har nyligen anställt en driftchef och annonserar efter fler tekniker.",
-  "Passar på bransch och storlek. Webbplatsen beskriver ett behov av bättre kundkontakt.",
-  "Bolaget har vuxit snabbt de senaste två åren och har öppnat en ny filial."
-];
 const BRISTER = ["Liten text i menyn", "Ingen mobilanpassning", "Bilderna laddar långsamt", "Kontaktuppgifter syns inte på startsidan", "Föråldrad layout med tabeller"];
 
 const ascii = (s: string) => s.toLowerCase().replace(/[åä]/g, "a").replace(/ö/g, "o").replace(/é/g, "e").replace(/[^a-z]+/g, "");
@@ -119,7 +76,8 @@ function rad(i: number): Rad {
   const bedomd = status !== "researching";
   const harMejl = kontakt !== null || i % 2 === 0;
   const utkast = !bedomd ? "saknas" : i % 7 === 3 ? "stoppat" : i % 5 === 2 ? "saknas" : i % 9 === 4 ? "avvisat" : "vantar";
-  const forman = kontakt ? kontakt.split(" ")[0] : null;
+  // Handskrivet per bolag (svar/iris-utkast.ts): signalen bär bedömningen och utkastets ingång.
+  const eget = exempelutkast(namn);
   return {
     id: `00000000-0000-4000-8000-${String(100000000000 + i).slice(-12)}`,
     company_name: namn,
@@ -140,7 +98,7 @@ function rad(i: number): Rad {
     orgnr: `55990${String(10000 + i * 137).slice(-5)}`,
     sni: i % 2 ? "43341" : "62010",
     anstallda: 3 + ((i * 11) % 60),
-    motivering: bedomd ? MOTIVERINGAR[i % MOTIVERINGAR.length] : null,
+    motivering: bedomd ? eget.signal : null,
     disqualifiers: null,
     arkiverad_at: null,
     pafylld: i === 14,
@@ -151,11 +109,8 @@ function rad(i: number): Rad {
     queue_item_id: utkast === "vantar" || utkast === "stoppat" ? `00000000-0000-4000-9000-${String(100000000000 + i).slice(-12)}` : null,
     skickas_tidigast: null,
     skickat_at: null,
-    amne: utkast === "saknas" ? null : `Telefonin hos ${namn.replace(/ AB$/, "")}`,
-    brodtext:
-      utkast === "saknas"
-        ? null
-        : `Hej${forman ? ` ${forman}` : ""},\n\nJag såg att ni på ${namn.replace(/ AB$/, "")} växer i ${ort}. Många bolag i er storlek samlar växel och mobiler hos en leverantör när de öppnar nya kontor.\n\nVill du att jag skickar ett förslag som passar er?`,
+    amne: utkast === "saknas" ? null : eget.amne,
+    brodtext: utkast === "saknas" ? null : eget.brodtext,
     klart_vid: i === 0 ? nu + 15_000 : null,
     jobb: i === 0 ? "research" : null
   };
@@ -201,16 +156,16 @@ export function framat() {
   for (const r of RADER) {
     if (!r.klart_vid || r.klart_vid > Date.now()) continue;
     if (r.jobb === "research") {
-      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: MOTIVERINGAR[0], senaste_handelse_at: new Date().toISOString() });
+      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: exempelutkast(r.company_name).signal, senaste_handelse_at: new Date().toISOString() });
     }
     if (r.jobb === "research" || r.jobb === "utkast") {
-      const forman = r.contact_name?.split(" ")[0];
+      const eget = exempelutkast(r.company_name);
       Object.assign(r, {
         utkast_status: "vantar",
         utkast_skal: null,
         queue_item_id: nyttId("9000"),
-        amne: `Telefonin hos ${r.company_name.replace(/ AB$/, "")}`,
-        brodtext: `Hej${forman ? ` ${forman}` : ""},\n\nJag läste om ${r.company_name.replace(/ AB$/, "")} och er nya satsning i ${r.ort}. Får jag visa hur andra i er storlek samlat telefonin?\n\nKan det vara intressant?`
+        amne: eget.amne,
+        brodtext: eget.brodtext
       });
     }
     r.klart_vid = null;

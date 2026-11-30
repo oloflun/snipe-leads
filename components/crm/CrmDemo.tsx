@@ -202,6 +202,8 @@ type Affarsprofil = {
 type Signal = {
   id: string;
   kalla: "CRM-notering" | "Nyhetsbevakning" | "Platsannonser";
+  /** Vad signalen handlar om: startutkastet har en egen ingång per slag. */
+  slag: "crm" | "annons" | "expansion" | "uppdrag";
   text: string;
   mojlighet: Localized;
 };
@@ -390,6 +392,7 @@ function signalerFor(kund: Kund): Signal[] {
     ut.push({
       id: `${kund.id}-crm`,
       kalla: "CRM-notering",
+      slag: "crm",
       text: kund.notering,
       mojlighet: T.mojlighetCrm
     });
@@ -400,16 +403,19 @@ function signalerFor(kund: Kund): Signal[] {
   const mallar: Array<Omit<Signal, "id">> = [
     {
       kalla: "Platsannonser",
+      slag: "annons",
       text: `${kund.foretag} söker ${2 + (hash % 3)} nya medarbetare${iOrt}`, // inte-copy
       mojlighet: T.mojlighetAnnons
     },
     {
       kalla: "Nyhetsbevakning",
+      slag: "expansion",
       text: `${kund.foretag} utökar verksamheten${iOrt}`, // inte-copy
       mojlighet: T.mojlighetExpansion
     },
     {
       kalla: "Nyhetsbevakning",
+      slag: "uppdrag",
       text: `${kund.foretag} har tagit ett nytt större uppdrag`, // inte-copy
       mojlighet: T.mojlighetUppdrag
     }
@@ -419,28 +425,145 @@ function signalerFor(kund: Kund): Signal[] {
 }
 
 /**
+ * Exempellistans startutkast, handskrivna ett och ett (Anton 2026-11-30,
+ * handoffen § 2.5): olika ingång, olika signal och olika längd per bolag, på
+ * nivån i docs/UTKASTKEDJAN-REFERENS-2026-10-16.md. De gäller exempellistans
+ * rad (public/demo/crm-exempel.csv, samma notering) och standardprofilen: byter
+ * besökaren affärsidé, eller laddar upp en egen lista, skrivs utkastet ur
+ * signalens slag i stället, för då stämmer inte texten om larm och brandskydd.
+ */
+const EXEMPELUTKAST: Record<string, { notering: string; subject: string; stycken: string[] }> = {
+  "E-Tech AB": {
+    notering: "Ny lokal i Göteborg och pågående expansion", // inte-copy
+    subject: "Innan flytten är klar", // inte-copy
+    stycken: [
+      "En ny lokal i Göteborg mitt i en expansion betyder att larm och brandskydd ska vara på plats samma dag som skrivborden, och det brukar vara den punkt som hamnar sist på listan.", // inte-copy
+      "Vi tar hela ansvaret, från riskgenomgång till installation och service, med fast pris och en kontaktperson.", // inte-copy
+      "Hör av dig, så går vi igenom lokalen före inflyttningen." // inte-copy
+    ]
+  },
+  "Byggkompaniet Syd": {
+    notering: "Rekrytering av tre arbetsledare i Hyllie", // inte-copy
+    subject: "Tre nya arbetsledare", // inte-copy
+    stycken: [
+      "Tre nya arbetsledare i Hyllie ska snart ha nycklar, koder och ansvar för var sin etablering.", // inte-copy
+      "Om larmet på varje bod och container gick att styra per arbetsledare, till ett fast pris per bygge, skulle det förenkla för dig?" // inte-copy
+    ]
+  },
+  "Nordform Kontor AB": {
+    notering: "Nytt showroom och växande säljteam", // inte-copy
+    subject: "Showroomet efter stängning", // inte-copy
+    stycken: [
+      "Ett showroom är byggt för att visa upp möblerna, också för den som går förbi efter stängning.", // inte-copy
+      "Vi gör en riskgenomgång av den nya ytan och installerar larm och brandskydd som passar en öppen utställning, till fast pris.", // inte-copy
+      "Hör av dig, så bokar vi en genomgång på plats." // inte-copy
+    ]
+  },
+  "Fjällrev Logistik": { // inte-copy
+    notering: "Nytt lager på 8 000 kvm under uppförande", // inte-copy
+    subject: "Lagret under uppförande", // inte-copy
+    stycken: [
+      "På 8 000 kvadratmeter avgörs brandskyddet medan stommen står öppen. Detektorer och larmvägar som ritas in nu kostar en bråkdel av dem som dras i efterhand.", // inte-copy
+      "Vi går in redan under bygget med en riskgenomgång och tar sedan installationen och servicen, med fast pris och samma kontaktperson hela vägen. Försäkringsbolagets krav går vi igenom innan något monteras.", // inte-copy
+      "Hör av dig, så tittar vi på ritningarna tillsammans." // inte-copy
+    ]
+  },
+  "Klarvatten Miljö AB": { // inte-copy
+    notering: "Vunnen upphandling i tre kommuner", // inte-copy
+    subject: "Efter den vunna upphandlingen", // inte-copy
+    stycken: [
+      "Grattis till upphandlingen i tre kommuner.", // inte-copy
+      "Om larm och brandskydd på de nya platserna följde samma standard och hade en och samma kontaktperson, skulle det underlätta när du redovisar mot kommunerna?" // inte-copy
+    ]
+  },
+  "Häggs Måleri": { // inte-copy
+    notering: "25-årsjubileum och två nya lärlingar", // inte-copy
+    subject: "Två nya lärlingar", // inte-copy
+    stycken: [
+      "Grattis till de 25 åren, och till två nya lärlingar.", // inte-copy
+      "Färg och lösningsmedel i ett förråd är en brandrisk som är lätt att bli hemmablind för. Vill du ha en genomgång av förrådet och verkstaden, till fast pris?" // inte-copy
+    ]
+  },
+  "Sirius Redovisning": {
+    notering: "Flytt till större kontor vid Lindholmen", // inte-copy
+    subject: "Flytten till Lindholmen", // inte-copy
+    stycken: [
+      "På en redovisningsbyrå är det kundernas räkenskaper som ska skyddas, och vid en flytt till större lokaler ändras både dörrarna och vilka som har nyckel.", // inte-copy
+      "Vi gör riskgenomgången före flytten och har larm och brandskydd i drift första dagen, med fast pris och en kontaktperson.", // inte-copy
+      "Hör av dig, så bokar vi en tid på Lindholmen." // inte-copy
+    ]
+  },
+  "Vindö Marin AB": { // inte-copy
+    notering: "Säsongsstart med öppnade servicebokningar", // inte-copy
+    subject: "Båtarna i hallen", // inte-copy
+    stycken: [
+      "När servicebokningarna öppnar fylls hallen med kundernas båtar, och ansvaret för dem är ert tills de sjösätts.", // inte-copy
+      "Om hallen och planen hade larm och brandskydd anpassat efter säsongen, med fast pris och en kontaktperson, vore det värt en genomgång?" // inte-copy
+    ]
+  }
+};
+
+/**
  * Startutkastet när en kunds studio öppnas första gången: kort, signalburen
  * text att arbeta vidare med i stället för ett tomt fält. En mening om
  * avsändaren hämtas ur affärsidén (första meningen); resten av mejlet handlar
  * om kunden, samma regel som Email studios systemprompt ställer.
+ *
+ * Anton 2026-11-30 (handoffen § 2.5): förr fick varje kund samma mall med
+ * signalen instoppad. Listan är besökarens egen, så utkasten kan inte skrivas
+ * för hand per bolag som i förhandsvisningen (svar/iris-utkast.ts). I stället
+ * har varje slags signal sin egen ingång, sin egen ämnesrad och sin egen
+ * längd, och ämnesraden bär aldrig bolagets namn. Exempellistans åtta bolag
+ * har handskrivna utkast (EXEMPELUTKAST).
  */
 function startutkast(kund: Kund, profil: Affarsprofil, signal: Signal | null): { subject: string; body: string } {
   const halsning = fornamn(kund.kontakt) ? `Hej ${fornamn(kund.kontakt)},` : "Hej,";
   const forstaMening = profil.affarside.split(/(?<=\.)\s+/)[0]?.trim() || profil.affarside.trim();
-  const signalrad = signal
-    ? `Jag såg att det händer saker hos er: ${signal.text.charAt(0).toLowerCase()}${signal.text.slice(1)}. ` // inte-copy
-    : `Vi har följt ${kund.foretag} ett tag. `; // inte-copy
-
-  return {
-    // Inte samma formulering som simuleringens ämnesförslag ("X: rätt läge
-    // nu?"), annars visas förslagslistan med en dublett av det som redan står.
-    subject: signal ? `${kund.foretag} och nästa steg` : `En fråga till ${kund.foretag}`, // inte-copy
-    body:
-      `${halsning}\n\n` +
-      `${signalrad}Det brukar vara läget då nästa steg är värt att titta på.\n\n` + // inte-copy
-      `Kort om oss: ${forstaMening}\n\n` +
-      `${profil.cta}`
+  const eget = EXEMPELUTKAST[kund.foretag];
+  if (
+    eget &&
+    signal?.slag === "crm" &&
+    kund.notering === eget.notering &&
+    profil.affarside === STANDARDPROFIL.affarside &&
+    profil.cta === STANDARDPROFIL.cta
+  ) {
+    return { subject: eget.subject, body: [halsning, ...eget.stycken].join("\n\n") };
+  }
+  const iOrt = kund.ort ? ` i ${kund.ort}` : "";
+  const antal = 2 + (namnhash(kund.foretag) % 3);
+  const former: Record<Signal["slag"] | "ingen", { subject: string; stycken: string[] }> = {
+    annons: {
+      subject: "Fler kollegor på väg", // inte-copy
+      stycken: [
+        `Ni söker ${antal} nya medarbetare${iOrt}. De första veckorna avgör hur snabbt nya kollegor kommer in i arbetet, och det är då det mesta annat får vänta.`, // inte-copy
+        forstaMening,
+        profil.cta
+      ]
+    },
+    expansion: {
+      subject: "När verksamheten växer", // inte-copy
+      stycken: [`Ni utökar verksamheten${iOrt}.`, `${forstaMening} ${profil.cta}`] // inte-copy
+    },
+    uppdrag: {
+      subject: "Det nya uppdraget", // inte-copy
+      stycken: [
+        "Grattis till det nya uppdraget. Ett större åtagande brukar visa var den nuvarande lösningen är som trängst.", // inte-copy
+        `Kort om oss: ${forstaMening}`, // inte-copy
+        profil.cta
+      ]
+    },
+    crm: {
+      subject: "Sedan vi hördes sist", // inte-copy
+      stycken: [
+        `Jag har förstått att det händer saker hos er: ${signal ? signal.text.charAt(0).toLowerCase() + signal.text.slice(1) : ""}.`, // inte-copy
+        forstaMening,
+        profil.cta
+      ]
+    },
+    ingen: { subject: "En kort fråga", stycken: [forstaMening, profil.cta] } // inte-copy
   };
+  const form = former[signal?.slag ?? "ingen"];
+  return { subject: form.subject, body: [halsning, ...form.stycken].join("\n\n") };
 }
 
 /**
