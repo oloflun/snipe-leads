@@ -102,6 +102,17 @@ def test_avvisad_projekttoken_gar_aldrig_vidare_till_cli(anrop, monkeypatch, cap
     assert PROJEKT not in utskrift
 
 
+def test_en_aterkallad_projekttoken_far_samma_besked(anrop, monkeypatch, capsys):
+    """Railway säger "Project Token not found" om en projekttoken som inte finns (uppmätt
+    2026-11-30), inte "Not Authorized". Också det är ett nej till tokenen, inte ett fel i frågan."""
+    monkeypatch.setenv("RAILWAY_PROJECT_TOKEN", PROJEKT)
+    anrop["svar"] = {"errors": [{"message": "Project Token not found"}]}
+    with pytest.raises(SystemExit) as fel:
+        railway.gql("query { ok }")
+    assert anrop["cli"] == 0
+    assert "RAILWAY_PROJECT_TOKEN avvisades" in str(fel.value) and PROJEKT not in str(fel.value)
+
+
 def test_avvisad_kontotoken_gar_genom_cli_som_forut(anrop, monkeypatch, capsys):
     monkeypatch.setenv("RAILWAY_TOKEN", KONTO)
     anrop["svar"] = {"errors": [{"message": "Not Authorized"}]}

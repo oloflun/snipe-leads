@@ -35,11 +35,39 @@ ENDPOINT = "https://backboard.railway.com/graphql/v2"
 #: Railway sitter bakom Cloudflare, som svarar 403 (error 1010) på Python-urllibs
 #: default-UA. Det är INTE auth som faller — svaret är identiskt oavsett om
 #: tokenen duger, och ett skript som tolkar det som "tokenen avvisades" pekar
-#: felsökningen åt fel håll. Konstanten är delad med set_railway_token.py, som
-#: hade en egen kopia av anropet UTAN headern och därför avvisade giltiga tokens.
+#: felsökningen åt fel håll. Konstanten är delad med railway_token.py; den äldre
+#: set_railway_token.py hade en egen kopia av anropet UTAN headern och avvisade
+#: därför giltiga tokens.
 #: Uppmätt: utan headern 403/1010, med headern 200 med ett riktigt auth-svar.
 USER_AGENT = "snajp-railway-client/1.0"
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def env_deploy() -> Path:
+    """Repots .env.deploy. I en git-worktree: huvudkatalogens.
+
+    Filen är gitignorerad och följer inte med till en worktree. Utan det här
+    läser skripten ingenting där, och det de skriver (en ny kundnyckel, en
+    token) hamnar i en fil som ingen annan katalog ser och som städas bort
+    med worktreen. En egen .env.deploy i worktreen gäller om den finns.
+
+    Gäller det som går genom den här filen och railway_provision.ENV_DEPLOY
+    (tokenen, env_read, env_set). Skript som själva skriver
+    `REPO_ROOT / ".env.deploy"` läser fortfarande worktreens egen sökväg."""
+    egen = REPO_ROOT / ".env.deploy"
+    if egen.exists():
+        return egen
+    pekare = REPO_ROOT / ".git"
+    if pekare.is_file():
+        text = pekare.read_text(encoding="utf-8", errors="replace").strip()
+        if text.startswith("gitdir:"):
+            gitdir = Path(text[len("gitdir:"):].strip())
+            if not gitdir.is_absolute():
+                gitdir = (REPO_ROOT / gitdir).resolve()
+            # <huvudkatalog>/.git/worktrees/<namn>
+            if gitdir.parent.name == "worktrees":
+                return gitdir.parent.parent.parent / ".env.deploy"
+    return egen
 
 
 def _hemlighet(namn: str) -> str | None:
@@ -47,7 +75,7 @@ def _hemlighet(namn: str) -> str | None:
     tok = os.environ.get(namn)
     if tok:
         return tok
-    env = REPO_ROOT / ".env.deploy"
+    env = env_deploy()
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -164,7 +192,10 @@ def gql(query: str, variables: dict | None = None) -> dict:
 def _avvisad(payload: dict) -> bool:
     """Tokenen avvisades (utgången eller fel scope), till skillnad från ett
     fel i själva frågan."""
-    return any("not authorized" in (e.get("message") or "").lower() for e in payload.get("errors") or [])
+    # "Project Token not found" är Railways nej till en projekttoken som inte finns eller är
+    # återkallad (uppmätt 2026-11-30); en kontotoken får "Not Authorized".
+    nej = ("not authorized", "project token not found")
+    return any(n in (e.get("message") or "").lower() for e in payload.get("errors") or [] for n in nej)
 
 
 PROJECTS = """
