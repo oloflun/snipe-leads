@@ -9,6 +9,26 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Paketkorten får orange skugga och lyfts under pekaren (Sebbe)
+
+**Beslut.** Korten Support, Leads och Duo på startsidan får en skugga och ram
+tonad i Snajps orange (--ochre) i stället för grå, större rubriker och något
+större text. Under pekaren stiger kortet, växer 4 %, skuggan djupnar och bockarna
+fylls; när pekaren lämnar går det tillbaka.
+
+**Resonemanget.** Sebbe: rutorna ska vara orange "som Snajp-färgen på sidan",
+rubrikerna större, och kortet man pekar på ska "förstoras och zoomas upp" och gå
+tillbaka när pekaren dras bort, "snyggt och välanpassat". Två förslag byggdes och
+visades lokalt: A, Lyft (kortet stiger och växer) och B, Fokus (kortet zoomas
+fram medan de andra backar och tonas). Sebbe valde A.
+
+**I koden.** `components/marketing/PricingSection.tsx`, konstanten `KORT`. Hovern
+gäller bara pekare som kan hovra, eftersom ett tryck på en telefon annars fastnar
+som hover. Zoomen gäller även med "minska rörelse", eftersom den bara sker på
+användarens egen pekning.
+
+---
+
 ## 2026-11-29 — En stoppad uppföljning prövas om efter ett dygn, högst tre gånger per steg (Claude (agent), på Antons uppdrag)
 
 **Beslut.** Uppföljningssvepet minns när en uppföljning inte blev köad. Nästa

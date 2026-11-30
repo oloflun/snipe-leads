@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n";
 import type { Localized } from "@/lib/i18n";
 import "@astryxdesign/core/astryx.css";
@@ -106,6 +107,31 @@ function AstryxYta({ children }: Readonly<{ children: React.ReactNode }>) {
   );
 }
 
+/**
+ * Kortens skugga och hover (Sebbe 2026-11-30, förslag A "Lyft" av två).
+ *
+ * Skuggan är tonad i --ochre (Snajps orange) i stället för bläck, och under
+ * pekaren stiger kortet, växer 4 %, skuggan djupnar, ramen tar färg och bockarna
+ * fylls. Transformen sitter på kortet och `data-mo="row"` på omslaget runt det:
+ * rörelsen (useLandingMotion) skriver en inline-transform på row-elementet, som
+ * annars hade slagit ut hover-klassen.
+ *
+ * Bara för pekare som kan hovra (`@media (hover:hover)`): på en telefon räknas ett
+ * tryck som hover och fastnar. Zoomen gäller även med "minska rörelse", eftersom
+ * den bara sker när pekaren läggs på kortet; den globala regeln (globals.css)
+ * hade annars gjort övergången till ett hack, därav `!duration-500`.
+ */
+const KORT = {
+  yta: "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)]",
+  vila: "ring-1 ring-ochre/20 !shadow-[0_18px_48px_-14px_oklch(var(--ochre)/0.30),0_2px_6px_-1px_oklch(var(--ochre)/0.12)]",
+  popular: "ring-1 ring-ochre/45 !shadow-[0_22px_56px_-14px_oklch(var(--ochre)/0.42),0_2px_8px_-1px_oklch(var(--ochre)/0.16)]",
+  hover: cn(
+    "transition-[transform,box-shadow] !duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
+    "[@media(hover:hover)]:hover:ring-ochre/70 [@media(hover:hover)]:hover:!shadow-[0_40px_90px_-18px_oklch(var(--ochre)/0.50),0_6px_16px_-4px_oklch(var(--ochre)/0.20)]",
+    "[@media(hover:hover)]:hover:-translate-y-2 [@media(hover:hover)]:hover:scale-[1.04]"
+  )
+};
+
 export function PricingSection() {
   const { text } = useLocale();
 
@@ -129,26 +155,25 @@ export function PricingSection() {
         {/* Korten i Astryx med Snajps tema, samma kort som i CRM:et: solid yta,
             ikonplatta, rubrik, etikett och en lista med bockar. */}
         <AstryxYta>
-          <div className="mt-14 grid gap-6 lg:grid-cols-3">
+          <div className="mt-14 grid gap-6 lg:grid-cols-3 lg:gap-7">
             {PAKET.map((paket) => (
+              <div key={paket.id} data-mo="row" className="h-full">
               <Card
-                key={paket.id}
-                data-mo="row"
                 padding={6}
                 elevation={paket.populärast ? "med" : "low"}
                 height="100%"
-                // Ljusare än sidans papper och lyft med skugga, så att korten står ut från ytan
-                // (Anton 2026-11-30). Blandat ur --paper, så att mörkt läge får en ljusare mörk yta.
-                className={
-                  paket.populärast
-                    ? "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)] !shadow-lift ring-1 ring-ochre/50"
-                    : "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)] !shadow-lift ring-1 ring-ink/10"
-                }
+                // Ljusare än sidans papper (Anton 2026-11-30), blandat ur --paper så att
+                // mörkt läge får en ljusare mörk yta. Skuggan är orange, se KORT.
+                className={cn("group/kort", KORT.yta, paket.populärast ? KORT.popular : KORT.vila, KORT.hover)}
               >
                 <VStack gap={5}>
                   <HStack gap={3} vAlign="center">
                     <StackItem size="fill">
-                      <Text as="h3" weight="semibold" className="font-display text-[1.5rem] tracking-[-0.015em]">
+                      <Text
+                        as="h3"
+                        weight="semibold"
+                        className="font-display text-[clamp(1.75rem,2.3vw,2.125rem)] leading-[1.1] tracking-[-0.025em]"
+                      >
                         {/* Bara Support, Leads och Duo på korten (Anton 2026-11-30); namnet i övriga vyer är orört. */}
                         {paket.namn.replace(/^Snajp /, "")}
                       </Text>
@@ -157,21 +182,25 @@ export function PricingSection() {
                       <Token label={text(copy.populärast)} size="sm" className="!bg-ochre/15 !text-warning font-medium" />
                     ) : null}
                   </HStack>
-                  <Text color="secondary" className="min-h-[3rem] text-[0.9375rem] leading-[1.6]">
+                  <Text color="secondary" className="min-h-[3.4rem] max-w-[36ch] text-[1.0625rem] leading-[1.6]">
                     {text(paket.beskrivning)}
                   </Text>
-                  <VStack gap={3} className="border-t border-ink/10 pt-5">
+                  <VStack gap={3} className="border-t border-ochre/20 pt-5">
                     {paket.ingar.map((rad, index) => (
                       <HStack key={index} gap={3} vAlign="center">
-                        <span aria-hidden className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-moss/15 text-moss">
+                        <span
+                          aria-hidden
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ochre/15 text-warning transition-colors duration-300 [@media(hover:hover)]:group-hover/kort:bg-ochre [@media(hover:hover)]:group-hover/kort:text-ink"
+                        >
                           <Icon icon={Check} size="xsm" color="inherit" />
                         </span>
-                        <Text className="text-[0.9375rem]">{text(rad)}</Text>
+                        <Text className="text-[1rem]">{text(rad)}</Text>
                       </HStack>
                     ))}
                   </VStack>
                 </VStack>
               </Card>
+              </div>
             ))}
           </div>
         </AstryxYta>
