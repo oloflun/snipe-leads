@@ -9,6 +9,55 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Provperioden är två månader, och inget gammalt utkast går ut oändrat (Anton)
+
+> det ska stå 2 månaders provperiod i stället för 3 i alla erbjudanden och mejl, även i utkast som redan
+> är skrivna, och inga utkast i kön får skickas utan att ha ändrats
+
+Steg 1 av tre (handoffen 2026-11-30 § 2.4): en spärr i sändvägen, så att inget gammalt utkast kan gå ut
+medan utkasten och erbjudandet skrivs om. `scheduler._process_due_item` håller varje utkast som nämner
+tre månader nära ett ord om prov, pilot eller kostnadsfritt (`namner_tre_manaders_provperiod`), också ett
+godkänt utkast, med skälet `provperiod_tre_manader` på svenska och engelska. Godkännandet följer inte med:
+den som ändrat texten säger ja till den nya lydelsen.
+
+**Agentens avgränsning, att pröva av Anton:** spärren gäller Snajps egna avsändare
+(`PROVPERIOD_SPARR_KUNDER`, standard `snajp,kund-d2ae900d`; `*` = alla kunder). Skälet: erbjudandet är
+Snajps, och en annan kund kan ha en egen provperiod på tre månader för sin egen produkt som inte ska
+hållas. Kvar: omskrivningen av utkasten i kön (torrkörning först) och erbjudandet i main och exemplen.
+
+---
+
+## 2026-11-30 — Varje fel når Snajp direkt, och användaren får ett enkelt besked (Anton)
+
+> alla felkoder ska nå Snajp direkt när de uppstår, och användaren ska få ett mycket enkelt meddelande
+> om att något verkar vara fel och att det skickas till supporten som åtgärdar det snarast
+
+I koden (handoffen 2026-11-30 § 2.3):
+
+- **Backenden:** ett ohanterat fel (500) blir ett plattformsärende och ett prioriterat mejl
+  (`snajp-support/app/felrapport.py`, anropat ur `api/events.py`). Webbens fel kommer in på
+  `POST /api/felrapporter` under master-nyckeln.
+- **Webben:** felgränserna, oväntade svar på anrop från webbläsaren (`components/Felrapportor.tsx`, alla
+  5xx och varje 4xx utom 401, 403, 404, 409, 422 och 429) och fel när servern ritar sidan
+  (`instrumentation.ts`) skickas dit genom `/api/felrapport`.
+- **Användaren** ser "Något verkar ha gått fel. Vi har skickat det till vår support, som åtgärdar det så
+  snart som möjligt." på svenska och engelska, utan felkod.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Ett fel är ett ärende, vilken kund det än drabbar.** Samma källa, kod, metod och väg (med id:n
+  utbytta mot `:id`) ger ett ärende och ett mejl; ett avbrott hos trettio kunder ska inte ge trettio mejl.
+  Ett öppet ärende får en intern händelse i stället, högst en per tio minuter. Ett stängt ger ett nytt.
+- **Ärendet bär aldrig kunddata:** ingen frågesträng, ingen kropp, inget felmeddelande, ingen användare.
+  Kundens slug och backendens referens (samma id som i loggen) räcker för att hitta felet.
+- **Bara inloggade användares webbläsare får skapa ärenden**, och högst 30 nya ärenden per timme: vägen
+  bär en sökväg som användaren styr. Fel hos en utloggad besökare fångas när servern ritar sidan.
+- **Beroendefel (503, databasen eller Redis svarar inte) rapporteras inte från backenden:** ärendet skrivs
+  i samma databas. De syns i loggen och i hälsokontrollen som förut.
+- Av med `FELRAPPORTER=0` på api.
+
+---
+
 ## 2026-11-29 — En stoppad uppföljning prövas om efter ett dygn, högst tre gånger per steg (Claude (agent), på Antons uppdrag)
 
 **Beslut.** Uppföljningssvepet minns när en uppföljning inte blev köad. Nästa

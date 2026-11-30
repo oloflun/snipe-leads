@@ -320,3 +320,41 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 **Underlag:** `docs/crm/MAIN-KOPPLING-LEADS.md` (variabler, migrationer, kostnadsläckans kontroller),
 `docs/crm/TESTPLAN-LEADS-VAXLING.md`, `docs/crm/VAXLINGEN-TILL-MAIN.md`, `docs/crm/HANDOFF-2026-11-29.md`,
 `docs/crm/PAKET-PARALLELLT-ARBETE.md`.
+
+---
+
+## 10. Läget i Sebbes arbete (uppdateras efter varje steg)
+
+**2026-11-30 förmiddag, grenen `crm-arbete`, PR mot `crm`.**
+
+| § | Läge | Var |
+|---|---|---|
+| 2.1 | Antons, inget gjort härifrån | |
+| 2.2 Genomgången av Leads-kundens väg | **inte gjord**: kräver en inloggad miljö (§ 7 punkt 5 eller en testkund i main på Antons ord) | |
+| 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
+| 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
+| 2.4 steg 2 och 3 | inte påbörjade: omskrivningen av utkasten i kön, erbjudandet i main och exemplen | |
+| 2.5 Demons utkast | inte påbörjat | |
+| 3 till 6 | inte påbörjade | |
+
+**Det Anton behöver veta om § 2.3:**
+
+- Mejlet går genom `skicka_prioriterat` (samma väg som Hjälprutans felrapporter). Ärendena syns i
+  adminytans lista över felrapporter, med rapportören "Snajp, felrapporteringen" och kunden `plattformen`.
+- Webbens rapport kräver `SNAJP_MASTER_API_KEY` på web (finns redan, används av adminens actions).
+- Ärendets händelsetyp `fel` och vyn `system` är nya värden i tabellen från migration 156. Ingen migration
+  behövs (kolumnerna är fri text), men adminytans lista har inte setts med ett sådant ärende.
+- Bilder: `docs/crm/bilder/fas6/23-fel-helsida-*` (1440 ljust och mörkt, 390). CRM:ets egen felgräns
+  (`app/crm/error.tsx`) har samma besked men är inte sedd i bild: den kräver inloggning.
+
+**Det Anton behöver avgöra om § 2.4:** spärren gäller bara Snajps egna avsändare
+(`PROVPERIOD_SPARR_KUNDER`, standard `snajp,kund-d2ae900d`). Ska den gälla alla kunder sätts `*`.
+
+**Windows-testerna:** `lagring.nu()` ger sedan 2026-11-29 aldrig samma tid två gånger, men kunde då hamna
+några mikrosekunder före den riktiga klockan, så att webhookens leverans inte såg den händelse som just
+köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
+271 i `tests/crm` är gröna på Windows.
+
+**Grindar på `crm-arbete`:** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 456 gröna,
+`pytest tests/invariants` 862 gröna, och i `snajp-support/` `pytest tests/leads tests/api tests/crm
+tests/invariants` gröna.
