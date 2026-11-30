@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from ..config import get_settings
@@ -444,6 +446,66 @@ def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict
     return not (godkant_at is not None and godkant_at > svarat)
 
 
+#: Provperioden är två månader (Anton 2026-11-30). Ett utkast som nämner en
+#: provperiod på tre månader skickas inte förrän texten ändrats, inte heller
+#: med ett godkännande: utkasten i kön skrevs medan erbjudandet löd tre
+#: månader, och inget av dem får gå ut som det står.
+PROVPERIOD_REGEL = "provperiod_tre_manader"
+PROVPERIOD_SKAL = (
+    "Utkastet nämner en provperiod på tre månader. Provperioden är två månader: "
+    "ändra texten, så går utkastet att skicka."
+)
+PROVPERIOD_SKAL_EN = (
+    "The draft mentions a three-month trial. The trial is two months: "
+    "change the text and the draft can be sent."
+)
+#: Kunderna spärren gäller: Snajps egna avsändare, vars erbjudande det är.
+#: En annan kund kan ha en egen provperiod på tre månader för sin egen
+#: produkt, och den ska inte hållas. `*` = alla kunder.
+PROVPERIOD_KUNDER_STANDARD = "snajp,kund-d2ae900d"
+
+_TRE_MANADER = re.compile(r"(?<![\w,.])(?:3|tre|three)(?:\s*-\s*|\s+)(?:månad|mån\b|month)", re.IGNORECASE)
+_PROVORD = re.compile(
+    r"pilot|provperiod|provtid|prova|\bprov\b|testperiod|testa|kostnadsfri|gratis|utan kostnad|trial|free",
+    re.IGNORECASE,
+)
+#: Så nära tre månader ska ett ord om provet stå, åt båda håll.
+_PROVFONSTER = 160
+
+
+def namner_tre_manaders_provperiod(*texter: str | None) -> bool:
+    """Står "tre månader" (eller 3, eller på engelska) nära ett ord om en
+    provperiod, en pilot eller något kostnadsfritt?
+
+    Hellre ett utkast för mycket till granskning än ett för lite: "tre
+    månader" utan ett sådant ord i närheten (en leveranstid, en bindningstid)
+    hålls inte, men varje formulering av piloten gör det."""
+    for text in texter:
+        text = text or ""
+        for traff in _TRE_MANADER.finditer(text):
+            runt = text[max(0, traff.start() - _PROVFONSTER): traff.end() + _PROVFONSTER]
+            if _PROVORD.search(runt):
+                return True
+    return False
+
+
+def provperiodens_kunder() -> frozenset[str]:
+    ra = os.environ.get("PROVPERIOD_SPARR_KUNDER", PROVPERIOD_KUNDER_STANDARD)
+    return frozenset(del_.strip() for del_ in ra.split(",") if del_.strip())
+
+
+async def haller_gammal_provperiod(storage: Storage, tenant_id: str, message: dict | None) -> bool:
+    """Ska utkastet hållas för att det nämner tre månaders provperiod?
+    Texten prövas först, så att kunden bara slås upp när det behövs."""
+    if not message or not namner_tre_manaders_provperiod(message.get("subject"), message.get("body")):
+        return False
+    kunder = provperiodens_kunder()
+    if "*" in kunder:
+        return True
+    tenant = await storage.get_tenant(tenant_id) or {}
+    return bool(tenant.get("slug")) and tenant["slug"] in kunder
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -578,6 +640,23 @@ async def _process_due_item(
             },
         )
         logger.info("Utkast %s skrevs före leadets svar; till granskning.", item.get("id"))
+        return "awaiting_review"
+
+    # Provperioden är två månader (Anton 2026-11-30): ett utkast som nämner tre
+    # går inte ut, vare sig det är godkänt eller inte, förrän texten ändrats.
+    # Godkännandet följer inte med, så att den som ändrat texten säger ja till
+    # den nya lydelsen.
+    if decision.action in ("send", "requeue") and await haller_gammal_provperiod(storage, tenant_id, message):
+        await storage.update_send_queue_status(
+            tenant_id, item["id"], status="awaiting_review",
+            gate_checks={
+                "decision": decision.reason,
+                "send_guard_regel": PROVPERIOD_REGEL,
+                "send_guard_skal": PROVPERIOD_SKAL,
+                "send_guard_skal_en": PROVPERIOD_SKAL_EN,
+            },
+        )
+        logger.info("Utkast %s nämner tre månaders provperiod; till granskning.", item.get("id"))
         return "awaiting_review"
 
     # Andra anropsplatsen för autonomiregeln. Grinden vid köningen räcker inte:
