@@ -5,7 +5,7 @@ import { useLocale } from "@/lib/i18n";
 import type { Localized } from "@/lib/i18n";
 import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
-import { Check, Headset, Layers, Radar, type LucideIcon } from "lucide-react";
+import { Check } from "lucide-react";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
@@ -57,8 +57,6 @@ const copy = {
   },
   populärast: { sv: "Populärast", en: "Most popular" }
 } satisfies Record<string, Localized>;
-
-const IKON: Record<string, LucideIcon> = { support: Headset, leads: Radar, duo: Layers };
 
 type Rot = { theme: string | null; astryx: string | null; scheme: string };
 
@@ -139,17 +137,20 @@ export function PricingSection() {
                 padding={6}
                 elevation={paket.populärast ? "med" : "low"}
                 height="100%"
-                // Solid upphöjd yta (DESIGN.md: paper2 alltid MED hårlinje), skild från sidans papper.
-                className={paket.populärast ? "!bg-paper2 ring-1 ring-ochre/50" : "!bg-paper2"}
+                // Ljusare än sidans papper och lyft med skugga, så att korten står ut från ytan
+                // (Anton 2026-11-30). Blandat ur --paper, så att mörkt läge får en ljusare mörk yta.
+                className={
+                  paket.populärast
+                    ? "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)] !shadow-lift ring-1 ring-ochre/50"
+                    : "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)] !shadow-lift ring-1 ring-ink/10"
+                }
               >
                 <VStack gap={5}>
                   <HStack gap={3} vAlign="center">
-                    <span aria-hidden className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-ochre/15 text-warning">
-                      <Icon icon={IKON[paket.id] ?? Layers} size="md" color="inherit" />
-                    </span>
                     <StackItem size="fill">
                       <Text as="h3" weight="semibold" className="font-display text-[1.5rem] tracking-[-0.015em]">
-                        {paket.namn}
+                        {/* Bara Support, Leads och Duo på korten (Anton 2026-11-30); namnet i övriga vyer är orört. */}
+                        {paket.namn.replace(/^Snajp /, "")}
                       </Text>
                     </StackItem>
                     {paket.populärast ? (
