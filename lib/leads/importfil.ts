@@ -42,11 +42,40 @@ function avkodaMed(kodning: string, bytes: Uint8Array, strikt = false): string {
 }
 
 /**
+ * CP850, DOS-kodningen som Excels "CSV (MS-DOS)" skriver, byte 0x80 till 0xFF.
+ * TextDecoder har den inte (Encoding Standard bär bara IBM866 av DOS-sidorna).
+ */
+const CP850 =
+  "\u00c7\u00fc\u00e9\u00e2\u00e4\u00e0\u00e5\u00e7\u00ea\u00eb\u00e8\u00ef\u00ee\u00ec\u00c4\u00c5" +
+  "\u00c9\u00e6\u00c6\u00f4\u00f6\u00f2\u00fb\u00f9\u00ff\u00d6\u00dc\u00f8\u00a3\u00d8\u00d7\u0192" +
+  "\u00e1\u00ed\u00f3\u00fa\u00f1\u00d1\u00aa\u00ba\u00bf\u00ae\u00ac\u00bd\u00bc\u00a1\u00ab\u00bb" +
+  "\u2591\u2592\u2593\u2502\u2524\u00c1\u00c2\u00c0\u00a9\u2563\u2551\u2557\u255d\u00a2\u00a5\u2510" +
+  "\u2514\u2534\u252c\u251c\u2500\u253c\u00e3\u00c3\u255a\u2554\u2569\u2566\u2560\u2550\u256c\u00a4" +
+  "\u00f0\u00d0\u00ca\u00cb\u00c8\u0131\u00cd\u00ce\u00cf\u2518\u250c\u2588\u2584\u00a6\u00cc\u2580" +
+  "\u00d3\u00df\u00d4\u00d2\u00f5\u00d5\u00b5\u00fe\u00de\u00da\u00db\u00d9\u00fd\u00dd\u00af\u00b4" +
+  "\u00ad\u00b1\u2017\u00be\u00b6\u00a7\u00f7\u00b8\u00b0\u00a8\u00b7\u00b9\u00b3\u00b2\u25a0\u00a0";
+
+function avkodaCp850(bytes: Uint8Array): string {
+  const delar: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    const bit = bytes.subarray(i, i + 8192);
+    const koder = new Array<number>(bit.length);
+    for (let j = 0; j < bit.length; j++) koder[j] = bit[j] < 0x80 ? bit[j] : CP850.charCodeAt(bit[j] - 0x80);
+    delar.push(String.fromCharCode(...koder));
+  }
+  return delar.join("");
+}
+
+/**
  * Texten och kodningen den lästes i. BOM avgör; utan BOM prövas UTF-16
  * (varannan byte noll), sedan strikt UTF-8, sist Windows-1252. Mac Roman
  * känns igen på byten: å, ä och ö är 0x8C, 0x8A och 0x9A där (Œ, Š och š i
  * Windows-1252, som svenska listor inte innehåller), och Windows-1252 har
- * dem på 0xE5, 0xE4 och 0xF6.
+ * dem på 0xE5, 0xE4 och 0xF6. DOS-kodningen (CP850) har dem på 0x86, 0x84
+ * och 0x94, och känns igen när filen saknar både Windows-bokstäverna och
+ * Windows citattecken och tankstreck (0x91 till 0x97, som i en DOS-fil är
+ * bokstäver svenskan inte har). Samma ordning som API:t
+ * (snajp-support/app/crm/adaptrar.py: avkoda), så att samma fil läses lika.
  */
 export function avkoda(bytes: Uint8Array): { text: string; kodning: string } {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { text: avkodaMed("utf-8", bytes.subarray(3)), kodning: "utf-8" };
@@ -68,10 +97,15 @@ export function avkoda(bytes: Uint8Array): { text: string; kodning: string } {
   } catch {
     let mac = 0;
     let windows = 0;
+    let dos = 0;
+    let skilje = 0;
     for (const byte of bytes) {
       if (byte === 0x8a || byte === 0x8c || byte === 0x9a) mac++;
       else if (byte === 0xe4 || byte === 0xe5 || byte === 0xf6 || byte === 0xc4 || byte === 0xc5 || byte === 0xd6) windows++;
+      else if (byte === 0x86 || byte === 0x84 || byte === 0x94 || byte === 0x8f || byte === 0x8e || byte === 0x99) dos++;
+      else if (byte === 0x91 || byte === 0x92 || byte === 0x93 || byte === 0x96 || byte === 0x97 || byte === 0x85) skilje++;
     }
+    if (windows === 0 && mac === 0 && dos > 0 && skilje === 0) return { text: avkodaCp850(bytes), kodning: "cp850" };
     const kodning = mac > 0 && windows === 0 ? "macintosh" : "windows-1252";
     return { text: avkodaMed(kodning, bytes), kodning };
   }
