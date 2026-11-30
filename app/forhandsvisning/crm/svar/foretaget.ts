@@ -81,7 +81,7 @@ const ARTIKLAR_EXEMPEL: Artikel[] = [
   {
     id: "a1000000-0000-4000-8000-000000000005",
     title: "Kampanj hösten 2026",
-    content: "Exempel: Under hösten ingår tre månader utan månadsavgift för nya kunder som tecknar växel och minst fem mobilabonnemang.",
+    content: "Exempel: Under hösten ingår två månader utan månadsavgift för nya kunder som tecknar växel och minst fem mobilabonnemang.",
     category: "salj",
     source_url: null,
     giltig_till: "2026-10-31",
@@ -254,7 +254,7 @@ let rostversioner = [
 let affarskontext: Affarskontextfalt = {
   product: "Exempel: Telefoni och molnväxel för mindre bolag, med svensk support och utan bindningstid.",
   target_audience: "Exempel: Bolag med 5 till 50 anställda i Norrland, framför allt VD och kontorschef.",
-  offer: "Exempel: Tre månader utan månadsavgift och hjälp med nummerflytten.",
+  offer: "Exempel: Två månader utan månadsavgift och hjälp med nummerflytten.",
   cta: "Exempel: Ett kort samtal om nuvarande lösning."
 };
 

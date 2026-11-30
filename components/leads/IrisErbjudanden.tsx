@@ -136,8 +136,8 @@ const ERBJUDANDEN: Record<string, { namn: Localized; om: Localized; exempel: Loc
       en: "A few places and a price that will not be offered again, with an honest reason."
     },
     exempel: {
-      sv: "Till exempel: 20 företag i en pilot, tre månader utan kostnad, sedan 50 % rabatt för den som stannar.",
-      en: "For example: 20 companies in a pilot, three months free of charge, then 50% off for those who stay."
+      sv: "Till exempel: 20 företag i en pilot, två månader utan kostnad, sedan 50 % rabatt för den som stannar.",
+      en: "For example: 20 companies in a pilot, two months free of charge, then 50% off for those who stay."
     }
   }
 };
@@ -172,8 +172,8 @@ const T = {
   namn: { sv: "Erbjudandets namn", en: "Name of the offer" },
   form: { sv: "Mejlets form", en: "Email form" },
   egetExempel: {
-    sv: "Beskriv erbjudandet med era ord: vad de får, vad det kostar och vad de gör för att få det. Till exempel: Tre månader utan kostnad, sedan 50 % rabatt. Handling: demo på er sajt, eller ett svar så bokar vi en genomgång.",
-    en: "Describe the offer in your own words: what they get, what it costs and what they do to get it. For example: Three months free of charge, then 50% off. Action: a demo on your site, or a reply and we book a walkthrough."
+    sv: "Beskriv erbjudandet med era ord: vad de får, vad det kostar och vad de gör för att få det. Till exempel: Två månader utan kostnad, sedan 50 % rabatt. Handling: demo på er sajt, eller ett svar så bokar vi en genomgång.",
+    en: "Describe the offer in your own words: what they get, what it costs and what they do to get it. For example: Two months free of charge, then 50% off. Action: a demo on your site, or a reply and we book a walkthrough."
   },
   laggTill: { sv: "Lägg till erbjudande", en: "Add offer" },
   taBort: { sv: "Ta bort", en: "Remove" },

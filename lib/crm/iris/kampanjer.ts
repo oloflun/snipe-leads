@@ -247,8 +247,8 @@ export const KATALOG: Record<string, { namn: Localized; om: Localized; exempel: 
     namn: { sv: "Begränsad pilot", en: "Limited pilot" },
     om: { sv: "Ett fåtal platser och ett pris som inte erbjuds igen, med ett ärligt skäl.", en: "A few places and a price that will not be offered again, with an honest reason." },
     exempel: {
-      sv: "Till exempel: 20 företag i en pilot, tre månader utan kostnad, sedan 50 % rabatt för den som stannar.",
-      en: "For example: 20 companies in a pilot, three months free of charge, then 50% off for those who stay."
+      sv: "Till exempel: 20 företag i en pilot, två månader utan kostnad, sedan 50 % rabatt för den som stannar.",
+      en: "For example: 20 companies in a pilot, two months free of charge, then 50% off for those who stay."
     }
   }
 };

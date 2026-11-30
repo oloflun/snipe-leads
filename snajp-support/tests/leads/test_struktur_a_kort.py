@@ -39,13 +39,13 @@ A_IRIS = (
     "Hej,\n\nNi lägger de flesta golven åt fastighetsbolag och bostadsrättsföreningar runt Göteborg. "
     "Vår agent Iris tar fram fler sådana kunder åt er varje vecka och skriver ett första mejl till varje, "
     "som ni godkänner innan det skickas.\n\nJust nu tar vi in 20 företag i en kostnadsfri pilot av Iris i "
-    "tre månader. Den som stannar efteråt får upp till 50 % rabatt.\n\nTitta gärna på demon på "
+    "två månader. Den som stannar efteråt får upp till 50 % rabatt.\n\nTitta gärna på demon på "
     "snajp.se/demo, eller svara på mejlet om ni vill ha en genomgång."
 )
 A_SUPPORT = (
     "Hej Lena,\n\nDina kunder frågar ofta om skötsel och lagning av jeansen långt efter köpet. Vår "
     "Supportagent svarar på de frågorna direkt på din webbplats, dygnet runt och utifrån din egen "
-    "information.\n\nJust nu tar vi in 20 företag i en kostnadsfri pilot av Supportagenten i tre månader. "
+    "information.\n\nJust nu tar vi in 20 företag i en kostnadsfri pilot av Supportagenten i två månader. "
     "Den som stannar efteråt får upp till 50 % rabatt.\n\nTitta gärna på demon på snajp.se/demo, eller "
     "svara på mejlet om du vill ha en genomgång."
 )
@@ -175,7 +175,7 @@ def test_agenten_namnd_i_forsta_stycket_ar_fore_lofte_aven_om_piloten_namner_den
     # Båthusets fel (2026-10-12) fälls fortfarande: löftet före agenten.
     fel = (
         "Hej,\n\nNi lägger golv åt fastighetsbolag runt Göteborg.\n\nJust nu tar vi in 20 företag i en "
-        "kostnadsfri pilot i tre månader, och den som stannar får upp till 50 % rabatt. Vår agent Iris tar "
+        "kostnadsfri pilot i två månader, och den som stannar får upp till 50 % rabatt. Vår agent Iris tar "
         "fram fler kunder åt er.\n\nTitta gärna på demon på snajp.se/demo."
     )
     assert "agent_efter_loftet" in {a.kod for a in stil.erbjudande_fynd(fel, villkor=villkor, produkt=sm.IRIS)}
@@ -199,9 +199,10 @@ def test_snajp_kor_bara_form_a_och_piloten_ryms_i_tva_korta_meningar():
     villkor = sm._PILOTER[sm.IRIS]
     innehall = villkor.split("Handling:")[0]
     assert all(len(m.split()) <= 20 for m in innehall.split(". ") if m.strip())
-    # Första meningen är den struktur B bär, med samma siffror som förut.
+    # Första meningen är den struktur B bär. Provperioden är två månader (Anton 2026-11-30).
     forsta = utkaststruktur.kort_villkor(villkor)
-    assert "20 företag" in forsta and "tre månader" in forsta and "50 %" not in forsta
+    assert "20 företag" in forsta and "två månader" in forsta and "50 %" not in forsta
+    assert "tre månader" not in villkor
     assert "Svara" not in villkor.split("Handling:")[1]
     assert json.dumps(sm.ERBJUDANDEN, ensure_ascii=False)  # serialiserbart till PUT /api/leads/erbjudanden
 
