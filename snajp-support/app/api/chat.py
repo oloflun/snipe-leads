@@ -100,6 +100,7 @@ async def _process(
                 vid_arende=vid_arende,
                 is_test=request.is_test,
                 arbetsyta=request.arbetsyta,
+                sida=request.sida,
                 forlopp=lambda steg: app_state.jobs.annotate(job_id, steg=steg),
             )
         # Bokför de LLM-anrop körningen FAKTISKT gjorde — ett steg är ett
@@ -219,6 +220,7 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         customer_name=payload.get("customer_name"),
         is_test=bool(payload.get("is_test")),
         arbetsyta=bool(payload.get("arbetsyta")),
+        sida=str(payload.get("sida") or "")[:300],
     )
     # x-snajp-user/is_demo gick igenom strömmen som RÅA primitiver (aldrig
     # ett Scope-objekt, se chat() nedan) — scopes byggs om här, exakt som de
@@ -305,6 +307,8 @@ async def chat(
                 # aldrig lokalt (paritetsvägen). Varje nytt ChatRequest-fält
                 # måste med både här och i rekonstruktionen.
                 "arbetsyta": payload.arbetsyta,
+                # Samma regel: fältet måste med här OCH i rekonstruktionen.
+                "sida": payload.sida,
             }
         )
     else:

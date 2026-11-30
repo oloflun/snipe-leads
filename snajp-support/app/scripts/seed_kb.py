@@ -182,35 +182,14 @@ async def seed_tenant(storage, tenant_slug: str, *, embeddings=None) -> int:
         # nådde aldrig dev). Ändrat innehåll byts genom delete + add — det
         # finns ingen update-metod, och artiklar kunden själv lagt till
         # (rubriker som inte finns i filen) rörs aldrig.
+        from ..tenants import egen_kb
         from ..tenants.snajp_kb import FORLEGADE_RUBRIKER
 
-        befintliga = {
-            (artikel.get("title") or "").strip().lower(): artikel
-            for artikel in await storage.list_kb(tenant["id"])
-        }
-        # Omdöpta filartiklar: den gamla rubrikens rad raderas, annars svarar
-        # chatten ur två versioner av samma artikel.
-        for rubrik in FORLEGADE_RUBRIKER:
-            gammal = befintliga.pop(rubrik.strip().lower(), None)
-            if gammal is not None:
-                await storage.delete_kb_article(tenant["id"], gammal["id"])
-        tillagda = 0
-        for article in articles:
-            rubrik = article["title"].strip().lower()
-            gammal = befintliga.get(rubrik)
-            if gammal is not None:
-                if (gammal.get("content") or "").strip() == article["content"].strip():
-                    continue
-                await storage.delete_kb_article(tenant["id"], gammal["id"])
-            await storage.add_kb_article(
-                tenant["id"],
-                title=article["title"],
-                content=article["content"],
-                category=article["category"],
-                embedding=None,
-            )
-            tillagda += 1
-        return tillagda
+        # Samma synk som uppstarten kör (egen_kb.synka_vid_uppstart): en ändrad
+        # artikel byts, en förlegad rubrik raderas, och två processer som
+        # synkar samtidigt lämnar en rad per rubrik.
+        utfall = await egen_kb.synka(storage, tenant["id"], articles, forlegade=tuple(FORLEGADE_RUBRIKER))
+        return utfall["tillagda"] + utfall["bytta"]
 
     vectors = embeddings or [None] * len(articles)
     for article, embedding in zip(articles, vectors):

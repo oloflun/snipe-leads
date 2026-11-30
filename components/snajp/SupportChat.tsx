@@ -587,13 +587,15 @@ export function SupportChat({
           // (INV-SEC-010) och löser bara kända, konfigurerade tenants.
           //
           // Hjälprutan har sin egen väg med samma resonemang, och servern
-          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten och bilden
-          // följer med härifrån.
+          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten, bilden och
+          // sidans sökväg följer med härifrån. Sökvägen säger vilket av Snajps
+          // två gränssnitt kunden står i, så att svaret beskriver rätt knappar.
+          // Söksträngen kan bära ett id eller en token och skickas aldrig.
           if (hjalpMode) {
             const response = await fetch("/api/snajp-support/hjalp", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ message: trimmed, attachments })
+              body: JSON.stringify({ message: trimmed, attachments, sida: window.location.pathname.slice(0, 300) })
             });
             const payload =
               (await readJsonBody<{
@@ -1278,7 +1280,11 @@ export function SupportChat({
                     {text({ sv: "Medarbetare", en: "Team member" })}
                   </p>
                 ) : null}
-                <p dir="auto" className="whitespace-pre-wrap break-words">{message.content}</p>
+                {/* text-inherit: i Snajp CRM ger designsystemets återställning varje <p> en egen
+                    textfärg (:where(p) i lagret reset). Utan den ärver stycket inte bubblans färg,
+                    och kundens egen fråga stod mörk på mörk bubbla i Hjälp och fel (sett i bild
+                    2026-11-30). */}
+                <p dir="auto" className="whitespace-pre-wrap break-words text-inherit">{message.content}</p>
               </div>
               {/* Feedback (6.3) — BARA i testMode och BARA på ett svar som bär
                   ett run_id. Den publika widgeten ska aldrig få tummar. */}

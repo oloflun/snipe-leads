@@ -167,6 +167,17 @@ async def lifespan(app: FastAPI):
             demo_added = await ensure_public_demo_kb(storage)
             if demo_added:
                 logger.info("G8-demons kunskapsbas var tom — seedade %s artiklar.", demo_added)
+            # Snajps EGNA kunder (snajp och hjälpens): basen följer filen, så att
+            # en ändrad artikel går ut med samma deploy som koden. Kunden skapas
+            # aldrig här. Se app/tenants/egen_kb.py.
+            from .tenants.egen_kb import synka_vid_uppstart
+
+            for slug, utfall in (await synka_vid_uppstart(storage)).items():
+                if any(utfall.values()):
+                    logger.info(
+                        "Kunskapsbasen för %s följer filen: %s nya, %s bytta, %s borttagna.",
+                        slug, utfall["tillagda"], utfall["bytta"], utfall["borttagna"],
+                    )
         except Exception as error:  # noqa: BLE001 — seedning får aldrig fälla uppstarten
             logger.warning("Kunde inte seeda kunskapsbasen (%s).", error)
     if storage is None:

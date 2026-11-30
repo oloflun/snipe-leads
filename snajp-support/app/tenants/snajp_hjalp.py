@@ -9,14 +9,32 @@ anonyma vägen ska inte kunna nå kundernas samtal.
 ## Kunskapsbasen
 
 Snajps befintliga artiklar (snajp_kb.py) plus produkthjälp för den inloggade
-ytan nedan. Ett undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" beskriver
-en äldre meny (Iris › Bolag, Granskning) och ersätts här av
-"Arbetsytans meny", som speglar dagens. Artikeln i snajp_kb.py rörs inte;
-marknadssidans demo använder den fortfarande.
+ytan. Ett undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" är skriven för
+chatten på snajp.se, som inte vet var en inloggad kund står, och hänvisar hit.
+Den följer därför inte med. Här står "Arbetsytans meny" och "Snajp CRM:
+menyn och var du hittar saker" i dess ställe.
 
 Varje påstående nedan är belagt i koden eller gränssnittets texter, med
 källan i en kommentar. Ändras gränssnittet ska artikeln ändras i samma
 ändring, annars beskriver agenten en knapp som inte finns.
+
+## Två gränssnitt, en kund har ett av dem
+
+Sedan växlingen (lib/vaxling.ts) finns två gränssnitt: arbetsytan (klassisk,
+adresser under /dashboard och /settings) och Snajp CRM (adresser under /crm).
+En arbetsyta har ETT av dem. Produkthjälpen finns därför i två uppsättningar:
+PRODUKTHJALP nedan för arbetsytan och PRODUKTHJALP_CRM (snajp_hjalp_crm.py)
+för Snajp CRM, märkta med `yta`. Artiklar utan `yta` gäller båda.
+
+Hjälprutan skickar med sidan kunden står på. `plats` översätter den till
+gränssnittet och sidans namn ur en fast tabell, och agenten får då bara se
+artiklarna för det gränssnittet (`for_ytan`). Sökvägen själv når aldrig
+prompten: den kommer ur klienten, och bara namn ur tabellen skrivs dit.
+Utan känd sida ser agenten båda uppsättningarna, och rubriken säger vilken
+en artikel hör till.
+
+Rubrikerna är unika över båda uppsättningarna, eftersom seedningen och
+urvalet går på rubrik.
 
 ## Så skapas kunden i en miljö
 
@@ -37,8 +55,17 @@ tangentbordet (CLAUDE.md: Railway och nycklar är driftsteg):
 
 from __future__ import annotations
 
+import re
+
 from ..config import get_settings
+from . import egen_kb
+from .snajp_hjalp_crm import PRODUKTHJALP_CRM
+from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
+
+#: De två gränssnitten, med samma ord som lib/vaxling.ts (`Yta`).
+KLASSISK = "klassisk"
+CRM = "crm"
 
 #: Namnet i ss_tenants. create_tenant är en upsert som skriver om namnet, så
 #: det står här och härleds inte ur sluggen (se app/tenants/__init__.py).
@@ -52,6 +79,7 @@ PRODUKTHJALP: list[dict] = [
         # lib/routes.ts appRoutes och settingsSections, lib/i18n.tsx nav.*.
         "title": "Arbetsytans meny",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Arbetsytan nås efter inloggning och har en meny till vänster (på mobilen en rad "
             "längst ned). Vilka poster som syns beror på vilka agenter ni har.\n"
@@ -70,6 +98,7 @@ PRODUKTHJALP: list[dict] = [
         # components/dashboard/StartView.tsx och Aktivitet.tsx.
         "title": "Översikt",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Översikt är startsidan. Den visar alla agenters arbete på ett ställe: nyckeltal för "
             "körningar, levererade leads, överlämningar och kostnad, vilka Iris-körningar som pågår "
@@ -82,6 +111,7 @@ PRODUKTHJALP: list[dict] = [
         # components/leads/AttGora.tsx.
         "title": "Att göra",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Att göra samlar det som väntar på ett beslut från dig, i viktordning. Överst står hur "
             "mycket som väntar och hur länge det väntat. Därunder står köerna:\n"
@@ -99,6 +129,7 @@ PRODUKTHJALP: list[dict] = [
         # Konversationer.tsx, IrisInkorg.tsx.
         "title": "Leads: flikarna och vad de visar",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
             "utkast till mejl. Sidan har åtta flikar:\n"
@@ -124,6 +155,7 @@ PRODUKTHJALP: list[dict] = [
         # IrisKorningar.tsx.
         "title": "Så kör du Iris",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "1. Gå till Leads och tryck Kör Iris.\n"
             "2. Välj Antal leads och Omfattning: Research och utkast, eller Bara research. Under "
@@ -142,6 +174,7 @@ PRODUKTHJALP: list[dict] = [
         # IrisGranskning.tsx, KorningensUtkast.tsx, Bolagssida.tsx.
         "title": "Så godkänner du ett utkast",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Iris skickar inget mejl utan ditt ja. Utkasten som väntar står under Leads › Översikt "
             "(Utkast att godkänna), i varje körning och i bolagets låda.\n"
@@ -156,6 +189,7 @@ PRODUKTHJALP: list[dict] = [
         # components/leads/Uppfoljningar.tsx.
         "title": "Uppföljningar",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "När Iris mejl gått ut utan svar står bolagen under Leads › Uppföljningar, med datumet "
             "för nästa uppföljning. Med automatiska uppföljningar påslagna skriver Iris förfallna "
@@ -168,8 +202,9 @@ PRODUKTHJALP: list[dict] = [
         # components/leads/Samtalslista.tsx, lib/leads/konversationer.ts.
         "title": "Samtal: ringlistan och återkopplingen",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
-            "Leads › Samtal har två delar.\n"
+            "Ringlistan och återkopplingen hittar du under Leads › Samtal, som har två delar.\n"
             "• Återkoppling: kontaktade leads med telefonnummer, äldst kontakt först. De som ska "
             "ringas i dag står överst.\n"
             "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
@@ -183,6 +218,7 @@ PRODUKTHJALP: list[dict] = [
         # components/leads/LeadslistorView.tsx.
         "title": "Listor",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Under Leads › Listor finns egna listor ur ert CRM eller ett kalkylblad, listor ni "
             "beställt och er kundlista. Varje bolag i en lista öppnas som ett lead, och Skapa "
@@ -199,6 +235,7 @@ PRODUKTHJALP: list[dict] = [
         # components/leads/IrisErbjudanden.tsx.
         "title": "Erbjudanden",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Under Leads › Erbjudanden skriver ni de erbjudanden Iris får använda i mejlen. Iris "
             "fördelar de påslagna erbjudandena mellan bolagen efter vikten och mäter vad som ger "
@@ -213,6 +250,7 @@ PRODUKTHJALP: list[dict] = [
         # lib/routes.ts (/settings/leads).
         "title": "Så lägger du till en produkt",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Produkterna Iris säljer står under Inställningar › Iris › Målgrupp och automation, i "
             "rutan Produkter och målgrupp.\n"
@@ -229,6 +267,7 @@ PRODUKTHJALP: list[dict] = [
         # lib/routes.ts settingsSections (Kundtjänst).
         "title": "Kundtjänst",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Kundtjänst är supportagentens yta. Den svarar på inkommande ärenden utifrån er egen "
             "kunskapsbas.\n"
@@ -244,6 +283,7 @@ PRODUKTHJALP: list[dict] = [
         # components/settings/Kunskapsbas.tsx, WebbplatsForslag.tsx.
         "title": "Så lägger du till kunskap i kunskapsbasen",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Kunskapsbasen är det agenterna svarar ur. Den finns under Inställningar › Företaget › "
             "Kunskapsbas.\n"
@@ -272,12 +312,14 @@ PRODUKTHJALP: list[dict] = [
         # lib/routes.ts settingsSections.
         "title": "Inställningar",
         "category": "teknisk_support",
+        "yta": KLASSISK,
         "content": (
             "Inställningar är uppdelade i delar:\n"
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
             "• Iris: Målgrupp och automation, med produkter och målsegment.\n"
             "• Kundtjänst: När agenten får svara själv, och Inkorgar.\n"
-            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser och Tema.\n"
+            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser och Tema. Fakturering hittar du "
+            "alltså under Kontot.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, erbjudandet "
             "och nästa steg ni vill ha. Tryck Spara affärskontexten."
         ),
@@ -288,8 +330,8 @@ PRODUKTHJALP: list[dict] = [
         "title": "Rapportera ett fel i Snajp, och vad som händer sedan",
         "category": "teknisk_support",
         "content": (
-            "Öppna Meny längst ned i sidomenyn och välj Hjälp och fel. Välj Något är fel och fyll i "
-            "vad du gjorde, vad som hände och vad du väntade dig. Du kan lägga till en bild. Under "
+            "I Hjälp och fel väljer du Något är fel och fyller i vad du gjorde, vad som hände och "
+            "vad du väntade dig. Du kan lägga till en bild. Under "
             "fälten står vad som skickas med: sidan, tiden och din roll. Rapporten kvitteras direkt "
             "med ett ärendenummer som börjar på F-.\n"
             "Under Mina ärenden i samma ruta ser du var rapporten står:\n"
@@ -310,50 +352,209 @@ PRODUKTHJALP: list[dict] = [
 
 def _artiklar() -> list[dict]:
     snajp = [a for a in SNAJP_KB if a["title"] not in UTESLUTNA_SNAJP_RUBRIKER]
-    return snajp + PRODUKTHJALP
+    return snajp + PRODUKTHJALP + PRODUKTHJALP_CRM
 
 
-#: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen.
+#: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen för båda gränssnitten.
 KB_ARTICLES: list[dict] = _artiklar()
 
 
-async def seed_hjalp(storage, *, slug: str | None = None) -> dict[str, int]:
+def _nyckel(rubrik: str | None) -> str:
+    return (rubrik or "").strip().lower()
+
+#: Rubriker som stått i filen och sedan tagits bort eller döpts om. Seedningen
+#: raderar dem, annars svarar agenten ur en artikel som filen inte längre bär
+#: (samma mönster som snajp_kb.FORLEGADE_RUBRIKER). När arbetsytan stängs och
+#: PRODUKTHJALP tas bort ska dess rubriker stå här.
+FORLEGADE_RUBRIKER: tuple[str, ...] = ()
+
+
+def forlegade() -> tuple[str, ...]:
+    """Rubrikerna synken ska radera hos hjälpens kund: de egna och Snajps.
+
+    Hjälpen bär också snajp_kb.py:s artiklar. Döps en av dem om där raderas
+    den gamla rubriken hos kunden `snajp` (snajp_kb.FORLEGADE_RUBRIKER), och
+    utan den listan hade hjälpens kund burit både den gamla och den nya för
+    alltid. En rubrik som står i hjälpens fil i dag raderas aldrig."""
+    finns = {_nyckel(a["title"]) for a in KB_ARTICLES}
+    return tuple(r for r in (*SNAJP_FORLEGADE, *FORLEGADE_RUBRIKER) if _nyckel(r) not in finns)
+
+
+#: Gränssnittet varje märkt artikel beskriver, per rubrik. Filen äger hjälpens
+#: artiklar, så filen är också registret: databasen behöver ingen egen kolumn.
+YTA_PER_RUBRIK: dict[str, str] = {_nyckel(a["title"]): a["yta"] for a in KB_ARTICLES if a.get("yta")}
+
+
+def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
+    """Träffarna utan det ANDRA gränssnittets artiklar.
+
+    En artikel utan märkning (Snajps allmänna artiklar, felrapporten, en
+    artikel lagd för hand) gäller båda och följer alltid med. Utan känd yta
+    rörs ingenting."""
+    if yta not in (KLASSISK, CRM):
+        return artiklar
+    return [a for a in artiklar if YTA_PER_RUBRIK.get(_nyckel(a.get("title")), yta) == yta]
+
+
+#: Sidorna i Snajp CRM: vägen under /crm och namnet som står i menyn
+#: (lib/crm/navigering.ts NAVPOSTER, lib/crm/installningar.ts). Den längsta
+#: vägen som adressen börjar med gäller, så att en körnings egen sida
+#: (iris/korningar/<id>) hör till Körningar.
+CRM_SIDOR: dict[str, str] = {
+    "": "Översikt",
+    "oversikt": "Översikt",
+    "bolag": "Kunder › Bolag",
+    "personer": "Kunder › Personer",
+    "affarer": "Kunder › Affärer",
+    "uppgifter": "Kunder › Uppgifter",
+    "iris": "Leads › Översikt",
+    "iris/leads": "Leads › Leads",
+    "iris/konversationer": "Leads › Konversationer",
+    "iris/samtal": "Leads › Samtal",
+    "iris/utkast": "Leads › Utkast",
+    "iris/uppfoljningar": "Leads › Uppföljningar",
+    "iris/korningar": "Leads › Körningar",
+    "iris/listor": "Leads › Listor",
+    "iris/kampanjer": "Leads › Kampanjer",
+    "kundtjanst": "Support › Översikt",
+    "synk": "Data › Synk",
+    "sparrar": "Data › Spärrar",
+    "utvecklare": "Data › Utvecklare",
+    "installningar": "Inställningar",
+    "installningar/foretaget": "Inställningar › Företaget",
+    "installningar/vad-ni-saljer": "Inställningar › Vad ni säljer",
+    "installningar/kunskapsbas": "Inställningar › Kunskapsbas",
+    "installningar/rost": "Inställningar › Så ska agenten låta",
+    "installningar/iris": "Inställningar › Iris › Målgrupp och automation",
+    "installningar/kundtjanst": "Inställningar › Support › När agenten får svara själv",
+    "installningar/inkorgar": "Inställningar › Support › Inkorgar",
+}
+
+#: Arbetsytans sidor (lib/routes.ts appRoutes och settingsSections), hela vägen.
+KLASSISKA_SIDOR: dict[str, str] = {
+    "/dashboard": "Översikt",
+    "/dashboard/att-gora": "Att göra",
+    "/dashboard/leads": "Leads",
+    "/dashboard/support": "Kundtjänst",
+    "/dashboard/kvitton": "Kvitton",
+    "/settings": "Inställningar",
+    "/settings/affarskontext": "Inställningar › Vad ni säljer",
+    "/settings/kunskapsbas": "Inställningar › Kunskapsbas",
+    "/settings/soul": "Inställningar › Så ska agenten låta",
+    "/settings/leads": "Inställningar › Iris › Målgrupp och automation",
+    "/settings/regler": "Inställningar › Kundtjänst › När agenten får svara själv",
+    "/settings/mailboxes": "Inställningar › Kundtjänst › Inkorgar",
+}
+
+#: Det en sökväg får bestå av. Allt annat är ingen sida.
+_SOKVAG = re.compile(r"/[A-Za-z0-9/_\-\[\].%]{0,299}")
+
+
+def _langsta(vag: str, tabell: dict[str, str]) -> str:
+    """Namnet för den längsta nyckeln som vägen är eller börjar med, annars tomt."""
+    for nyckel in sorted(tabell, key=len, reverse=True):
+        if vag == nyckel or (nyckel and vag.startswith(f"{nyckel}/")):
+            return tabell[nyckel]
+    return ""
+
+
+def plats(sida: str | None) -> tuple[str | None, str]:
+    """(gränssnitt, sidans namn) för sidan kunden står på. (None, "") för allt okänt.
+
+    Sidan kommer ur klienten. Ur den tas bara två saker, båda ur fasta
+    tabeller: vilket gränssnitt adressen hör till, och sidans namn i menyn."""
+    vag = (sida or "").split("?")[0].split("#")[0].strip()
+    if not _SOKVAG.fullmatch(vag):
+        return None, ""
+    vag = vag.rstrip("/") or "/"
+    if vag == "/crm" or vag.startswith("/crm/"):
+        return CRM, _langsta(vag[len("/crm"):].strip("/"), CRM_SIDOR)
+    for rot in ("/dashboard", "/settings"):
+        if vag == rot or vag.startswith(f"{rot}/"):
+            # /dashboard är startsidan och inget annat. En sida under den som tabellen inte
+            # känner (förhandsvyerna i lib/routes.ts) har inget namn, i stället för att kallas
+            # Översikt: raden i prompten säger att "här" betyder sidan som står där.
+            if vag == "/dashboard":
+                return KLASSISK, KLASSISKA_SIDOR["/dashboard"]
+            return KLASSISK, _langsta(vag, {k: v for k, v in KLASSISKA_SIDOR.items() if k != "/dashboard"})
+    return None, ""
+
+
+def ytblock(yta: str | None, sidnamn: str = "") -> str:
+    """Raden i ärendekontexten om var kunden står. Vår egen text, aldrig kundens."""
+    pa_sidan = f", på sidan {sidnamn}" if sidnamn else ""
+    if yta == CRM:
+        return (
+            f"VAR KUNDEN STÅR: i Snajp CRM, Snajps nya gränssnitt{pa_sidan}. Underlaget innehåller bara "
+            "artiklar som gäller det gränssnittet. Beskriv vägar och knappar som de står där, och säg inte "
+            '"Snajp CRM" i varje mening: kunden ser bara ett gränssnitt. Säger kunden "här" eller "den här '
+            'sidan" menas sidan ovan.'
+        )
+    if yta == KLASSISK:
+        return (
+            f"VAR KUNDEN STÅR: i arbetsytan, Snajps klassiska gränssnitt{pa_sidan}. Underlaget innehåller bara "
+            'artiklar som gäller det gränssnittet. Säger kunden "här" eller "den här sidan" menas sidan ovan.'
+        )
+    return (
+        "VAR KUNDEN STÅR: okänt. Snajp har två gränssnitt, och en kund har ett av dem. En artikel vars rubrik "
+        'börjar med "Snajp CRM:" gäller det nya gränssnittet (adressen börjar med /crm); övrig produkthjälp '
+        "gäller arbetsytan (adressen börjar med /dashboard). Skiljer sig svaret, säg vilket gränssnitt du "
+        "beskriver."
+    )
+
+
+#: Sidnamn som inte pekar ut ett ämne. Arbetsytans Leads är åtta flikar bakom en
+#: adress, och ordet stod i så många artiklar att "Var hittar jag ringlistan?"
+#: därifrån hittade flikarnas artikel i stället för ringlistans (sökprovet
+#: 2026-11-30).
+_SAGER_INGET = frozenset({"", "Översikt", "Leads", "Inställningar", "Kundtjänst", "Företaget"})
+
+
+def sokord(sidnamn: str) -> str:
+    """Ordet att lägga till sökfrågan: sidans eget namn, så att "hur godkänner jag det här?"
+    på sidan Utkast hittar artikeln om utkast. Ett namn som inte pekar ut ett ämne ger inget ord."""
+    sista = sidnamn.split("›")[-1].strip()
+    return "" if sista in _SAGER_INGET else sista
+
+
+async def ar_hjalpens(storage, tenant_id: str) -> bool:
+    """Är det här hjälpens egen kund. Bara den får urvalet och raden om var kunden står."""
+    rad = await storage.get_tenant(tenant_id)
+    return bool(rad) and rad.get("slug") == get_settings().hjalp_tenant_slug
+
+
+def artiklar_for(ytor: tuple[str, ...] | None = None) -> list[dict]:
+    """Filens artiklar. Med `ytor`: de omärkta plus de som hör till något av gränssnitten.
+
+    Urvalet finns för en miljö vars kod ännu inte kan välja efter gränssnitt
+    (`for_ytan` kom 2026-11-30): där får basen inte bära det andra
+    gränssnittets artiklar, för agenten skulle visa dem för alla."""
+    if ytor is None:
+        return list(KB_ARTICLES)
+    return [a for a in KB_ARTICLES if a.get("yta") is None or a["yta"] in ytor]
+
+
+async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] | None = None) -> dict[str, int]:
     """Skapar hjälpens kund (om den saknas) och synkar dess kunskapsbas mot filen.
 
-    Filen ÄGER artiklarna, som för "snajp" i seed_kb.seed_tenant: en artikel
-    som saknas läggs till, en ändrad byts (delete + add, det finns ingen
-    update), en oförändrad lämnas, och rubriker som inte finns i filen rörs
-    aldrig. Idempotent: en andra körning gör ingenting. Två artiklar med samma
-    rubrik i filen vore en dubblett i basen; KB_ARTICLES har inga, och
-    testet vaktar det (tests/test_snajp_hjalp_kb.py).
+    Filen ÄGER artiklarna (egen_kb.synka): en som saknas läggs till, en ändrad
+    byts, en oförändrad lämnas, förlegade rubriker raderas och en rubrik som
+    aldrig stått i filen rörs inte. Idempotent: en andra körning gör
+    ingenting. Två artiklar med samma rubrik i filen vore en dubblett i basen;
+    KB_ARTICLES har inga, och testet vaktar det (tests/test_snajp_hjalp_kb.py).
+    `ytor` begränsar till ett gränssnitts artiklar (se `artiklar_for`); det
+    andra gränssnittets artiklar som redan ligger i basen rörs då inte.
 
-    Returnerar {"tillagda": n, "bytta": n}.
+    När kunden väl finns följer basen filen vid varje uppstart
+    (egen_kb.synka_vid_uppstart), så skriptet behövs bara första gången.
+
+    Returnerar {"tillagda": n, "bytta": n, "borttagna": n}.
     """
     slug = slug or get_settings().hjalp_tenant_slug
     # kraver_avtal=False gäller bara en NY tenant (create_tenant är en upsert
     # som aldrig rör en befintligs flagga). Hjälpen är en intern tenant.
     tenant = await storage.create_tenant(slug=slug, name=HJALP_TENANT_NAME, kraver_avtal=False)
-    befintliga = {
-        (artikel.get("title") or "").strip().lower(): artikel for artikel in await storage.list_kb(tenant["id"])
-    }
-    tillagda = bytta = 0
-    for article in KB_ARTICLES:
-        gammal = befintliga.get(article["title"].strip().lower())
-        if gammal is not None:
-            if (gammal.get("content") or "").strip() == article["content"].strip():
-                continue
-            await storage.delete_kb_article(tenant["id"], gammal["id"])
-            bytta += 1
-        else:
-            tillagda += 1
-        await storage.add_kb_article(
-            tenant["id"],
-            title=article["title"],
-            content=article["content"],
-            category=article["category"],
-            embedding=None,
-        )
-    return {"tillagda": tillagda, "bytta": bytta}
+    return await egen_kb.synka(storage, tenant["id"], artiklar_for(ytor), forlegade=forlegade())
 
 
 async def main() -> None:
@@ -363,12 +564,18 @@ async def main() -> None:
         return
     from ..storage.postgres import PostgresStorage
 
+    import sys
+
+    # `--bara-klassisk`: för en miljö vars kod inte väljer artiklar efter gränssnitt än (se artiklar_for).
+    ytor = (KLASSISK,) if "--bara-klassisk" in sys.argv[1:] else None
     storage = await PostgresStorage.connect(settings.database_url)
     try:
-        utfall = await seed_hjalp(storage)
+        utfall = await seed_hjalp(storage, ytor=ytor)
         print(
-            f"{settings.hjalp_tenant_slug}: {utfall['tillagda']} nya och {utfall['bytta']} bytta artiklar "
-            "(utan vektorer; scripts/fyll_embeddings.py fyller dem)."
+            f"{settings.hjalp_tenant_slug}: {utfall['tillagda']} nya, {utfall['bytta']} bytta och "
+            f"{utfall['borttagna']} borttagna artiklar"
+            + (" (bara arbetsytans och de allmänna)" if ytor else "")
+            + ". Utan vektorer; scripts/fyll_embeddings.py fyller dem."
         )
     finally:
         await storage.close()

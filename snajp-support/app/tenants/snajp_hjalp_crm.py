@@ -1,0 +1,440 @@
+"""Produkthjälpen för Snajp CRM, det nya gränssnittet (adresser under /crm).
+
+Systern till PRODUKTHJALP i snajp_hjalp.py, som beskriver arbetsytan (det
+klassiska gränssnittet, adresser under /dashboard och /settings). En kund har
+ETT av de två (lib/vaxling.ts: `workspaces.settings.yta`), och agenten får bara
+se artiklarna för det gränssnitt kunden står i (snajp_hjalp.for_ytan). Annars
+beskriver den en knapp som kunden inte har.
+
+Ren data utan importer, så att filen går att läsa var som helst.
+
+## Så hålls artiklarna sanna
+
+Varje artikel bär `etiketter`: knappar, flikar och rubriker som texten nämner,
+och `kallor`: filerna eller katalogerna där de står. Testet
+tests/test_snajp_hjalp_kb.py kräver att varje etikett finns ordagrant i
+källan och i artikelns text. Byter någon namn på en knapp faller testet och
+pekar på artikeln. Ändras ett flöde utan att en etikett byter namn fångas det
+inte: läs artikeln när vyn ändras.
+
+Texterna är skrivna efter det kunden ser, läst ur förhandsvisningen
+(/forhandsvisning/crm, 2026-11-30) och sedan kontrollerat mot källan för allt
+som beror på produkt, tillägg eller roll. Förhandsvisningen är en demo och
+visar mer än en riktig kund ser.
+"""
+
+from __future__ import annotations
+
+_IRIS = "components/crm/app/iris"
+_INST = "components/crm/app/installningar"
+
+PRODUKTHJALP_CRM: list[dict] = [
+    {
+        "title": "Snajp CRM: menyn och var du hittar saker",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", "components/crm/app/CrmRam.tsx",
+                   "components/crm/app/Arbetsytemeny.tsx", "components/crm/app/Notiser.tsx"),
+        "etiketter": ("Översikt", "Leads", "Support", "Kunder", "Data", "Inställningar", "Sök eller hoppa till",
+                      "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser"),
+        "content": (
+            "Snajp CRM är Snajps nya gränssnitt, och adressen börjar med /crm. Menyn står i "
+            "sidofältet till vänster.\n"
+            "• Översikt: startsidan, med det som väntar på dig och läget i varje del.\n"
+            "• Leads: Iris, leadsagenten. Under Leads står Översikt, Leads, Konversationer, Samtal, "
+            "Utkast, Uppföljningar, Körningar, Listor och Kampanjer.\n"
+            "• Support: supportagentens översikt.\n"
+            "• Kunder (Bolag, Personer, Affärer och Uppgifter) och Data (Synk, Spärrar och "
+            "Utvecklare) syns när ni har tillägget Snajp CRM.\n"
+            "• Inställningar: företaget, Iris, supporten och kontot.\n"
+            "Vilka delar som syns beror på vilka agenter och tillägg ni har.\n"
+            "Överst i sidofältet står ert företagsnamn. Tryck på det för att öppna menyn med Iris "
+            "inställningar, byte av språk, Mörkt läge, Kontakt, Dataskydd och Hjälp och fel. I Hjälp "
+            "och fel frågar du om Snajp och rapporterar fel. Sök eller hoppa till tar dig till en sida "
+            "utan att du behöver leta i menyn, och Notiser visar det som hänt, till exempel ett nytt "
+            "svar från ett lead."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Översikt, startsidan",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/OversiktVy.tsx", "lib/crm/navigering.ts"),
+        "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt"),
+        "content": (
+            "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
+            "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
+            "dig och en ruta per del: Leads med nya leads och svar per vecka och den senaste "
+            "körningen, och Support med inkomna och besvarade ärenden. Varje ruta har en länk till "
+            "sin del, Leads-översikt och Support-översikt. Med tillägget Snajp CRM visas också "
+            "kundregistret: bolag per relation, de senaste synkarna och de senast ändrade bolagen. "
+            "Vilka rutor som syns beror på vilka agenter och tillägg ni har."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Leads, sidorna och vad de visar",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", _IRIS, "lib/crm/iris/lead.ts", "lib/prospekt.ts"),
+        "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade",
+                      "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Redo",
+                      "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Samtal",
+                      "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
+        "content": (
+            "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
+            "utkast till mejl. I Snajp CRM har Leads nio sidor:\n"
+            "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
+            "senaste fyra veckorna och Möten bokade. Därunder står Svar som väntar på dig, Senaste "
+            "utkasten, nya leads och svar per vecka, leadsen i listan per status och Senaste "
+            "körningarna. Knappen Kör Iris står här.\n"
+            "• Leads: alla leads i en lista. Flikarna Att bearbeta, Research pågår, Ny och Redo "
+            "snävar in listan, och under Fler står Bortvalda och Arkiverade. Ett lead öppnas i en "
+            "panel till höger med Bedömning, Historik och Källa.\n"
+            "• Konversationer: svar från leads, med Iris utkast till svar.\n"
+            "• Samtal: återkopplingen och ringlistan.\n"
+            "• Utkast: det som väntar på ditt ja, det som skickas snart och det som är skickat.\n"
+            "• Uppföljningar: bolag som fått mejl utan att svara.\n"
+            "• Körningar: varje körning med förlopp och utfall.\n"
+            "• Listor: beställda och importerade listor, och er kundlista.\n"
+            "• Kampanjer: utskick till en lista ni redan har, och erbjudandena Iris får använda."
+        ),
+    },
+    {
+        "title": "Snajp CRM: så kör du Iris",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/KorIris.tsx", f"{_IRIS}/KorningVy.tsx", f"{_IRIS}/KorningarVy.tsx",
+                   f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/StrukturVal.tsx"),
+        "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Mejlens struktur",
+                      "Filtrera", "Egna bolag", "Starta körningen", "Pausa", "Fortsätt körningen", "Avbryt körningen",
+                      "Tratten"),
+        "content": (
+            "Nya leads får ni genom att köra Iris: en körning där Iris letar bolag i er "
+            "målgrupp, researchar dem och skriver utkast.\n"
+            "1. Gå till Leads › Översikt eller Leads › Körningar och tryck Kör Iris.\n"
+            "2. Fyll i Antal leads, 1 till 200. Talet räknar leverbara leads, inte bolag som "
+            "prövas. Välj Omfattning: Research och utkast, eller Bara research. Med utkast väljer "
+            "du också Mejlens struktur.\n"
+            "3. Vill du snäva in just den här körningen trycker du Filtrera. Där kan du också lägga "
+            "in Egna bolag. Filtret gäller bara körningen och ändrar inte den sparade målgruppen. "
+            "Utan filter letar Iris i den sparade målgruppen.\n"
+            "4. Tryck Starta körningen.\n"
+            "Körningen fortsätter på servern, så du kan lämna sidan och komma tillbaka. Under "
+            "Leads › Körningar står varje körning med förlopp och utfall. Öppna körningen för att "
+            "trycka Pausa, Fortsätt körningen eller Avbryt körningen. Vid paus eller avbrott blir "
+            "bolag som redan researchas klara, men inga nya startas. Ett avbrott går inte att "
+            "ångra. Körningens sida visar också Tratten: hur många bolag som undersöktes och i "
+            "vilket steg de föll bort.\n"
+            "Hittar körningen färre leads än du beställt står skälet i körningens utfall, till "
+            "exempel att det inte fanns fler bolag i målgruppen. Pröva då en bredare målgrupp."
+        ),
+    },
+    {
+        "title": "Snajp CRM: så godkänner du ett utkast",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/UtkastVy.tsx", f"{_IRIS}/Utkastredigerare.tsx", f"{_IRIS}/UtkastPanel.tsx",
+                   "lib/crm/iris/installningar.ts", "lib/crm/iris/utkast.ts", f"{_INST}/iris"),
+        "etiketter": ("Att granska", "Skickas snart", "Skickat", "Ämnesrad", "Mejltext", "Skriv om", "Skicka provmejl",
+                      "Godkänn och skicka", "Avvisa", "Bara utkast", "Hur långt agenterna får gå"),
+        "content": (
+            "Med inställningen Bara utkast skickas ingenting förrän du godkänt det: Iris "
+            "skickar då aldrig ett mejl utan att du godkänner. Om Iris får skicka själv "
+            "styrs under Iris inställningar, vid Hur långt agenterna får gå.\n"
+            "1. Gå till Leads › Utkast. Fliken Att granska visar utkasten som väntar på ditt ja.\n"
+            "2. Öppna ett utkast. Du ser mottagaren, Ämnesrad och Mejltext, och under texten "
+            "signaturen och foten så som mottagaren ser dem. Signatur och fot läggs till av Snajp. "
+            "Du kan ändra ämnesraden och texten själv, eller trycka Skriv om och låta Iris skriva "
+            "om utkastet.\n"
+            "3. Vill du se mejlet i din egen inkorg först trycker du Skicka provmejl.\n"
+            "4. Tryck Godkänn och skicka. Avvisa tar bort utkastet ur granskningen.\n"
+            "Godkända mejl står under Skickas snart. De går ut ett i taget, ungefär ett i minuten, "
+            "vardagar 08 till 16. Tiden som visas är en uppskattning: en spärr eller ett svar "
+            "däremellan flyttar resten. Under Skickat står varje mejl med sitt läge, till exempel "
+            "Svarat, Möte eller Ej intresserad."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Konversationer, svar från leads",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/KonversationerVy.tsx", f"{_IRIS}/Konversation.tsx", f"{_IRIS}/Utkastredigerare.tsx"),
+        "etiketter": ("Att göra", "Inkommande", "Svarsutkast", "Skriv om", "Godkänn och skicka", "Kassera",
+                      "Lägg in ett mejl skickat utanför Snajp", "Händelselogg"),
+        "content": (
+            "När ett bolag svarar på ett mejl från Iris hamnar svaret under Leads › Konversationer. "
+            "Flikarna är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
+            "hela tråden, med Iris utkast till svar sist under Svarsutkast.\n"
+            "Du kan ändra texten själv eller trycka Skriv om. Tryck sedan Godkänn och skicka, eller "
+            "Kassera om utkastet inte ska användas. Lägg in ett mejl skickat utanför Snajp lägger "
+            "till ett mejl ni skickat från en annan brevlåda, så att tråden blir hel. Händelselogg "
+            "visar vad som hänt i konversationen.\n"
+            "Ett svar om pris och budget, eller om avtal, juridik och personuppgifter, kan lämnas "
+            "över till dig utan utkast. Det styrs under Iris inställningar, fliken Överlämning."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Uppföljningar",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/UppfoljningarVy.tsx", f"{_INST}/iris"),
+        "etiketter": ("Väntar på ditt ja", "Nästa uppföljning", "Skickade", "Automation"),
+        "content": (
+            "Under Leads › Uppföljningar står bolag som fått mejl utan att svara. Fliken Väntar på "
+            "ditt ja visar uppföljningar som är skrivna och väntar på att du godkänner dem. Nästa "
+            "uppföljning visar när nästa är dags för varje bolag, och Skickade visar de som gått "
+            "ut.\n"
+            "Iris skriver förfallna uppföljningar en gång i timmen. Varje uppföljning väntar på "
+            "ditt ja innan den skickas, och ett svar från bolaget stoppar resten. Under Nästa "
+            "uppföljning kan du markera bolag och skapa uppföljningen direkt, utan att vänta.\n"
+            "Efter hur många dagar utan svar en uppföljning ska gå ställs in under Iris "
+            "inställningar, fliken Automation. 0 betyder ingen uppföljning."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Samtal, återkopplingen och ringlistan",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/SamtalVy.tsx", "lib/crm/iris/samtal.ts", "lib/crm/iris/lead.ts", "lib/leads/suite.ts",
+                   "lib/leads/konversationer.ts"),
+        "etiketter": ("Återkoppling", "Ringlista", "Ringd", "Utfall", "Ej svar", "Återkom", "Ej intresserad",
+                      "Kontakta inte", "Möte bokat", "Spara samtalet"),
+        "content": (
+            "Ringlistan och återkopplingen hittar du under Leads › Samtal, som har två delar.\n"
+            "• Återkoppling: kontaktade leads med telefonnummer, äldst kontakt först. De som ska "
+            "ringas i dag står överst.\n"
+            "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
+            "bolagets och antas gå till VD.\n"
+            "Antalet anställda står vid numret, så att du vet om samtalet kan gå till någon annan.\n"
+            "Efter ett samtal trycker du Ringd, väljer Utfall och trycker Spara samtalet:\n"
+            "• Ej svar: bolaget kommer tillbaka i listan efter två arbetsdagar.\n"
+            "• Återkom: bolaget kommer tillbaka i listan den dag du väljer.\n"
+            "• Ej intresserad: leadet blir förlorat, väntande utskick ställs in och bolaget lämnar "
+            "listan.\n"
+            "• Kontakta inte: leadet spärras, kontaktmejlet läggs i spärrlistan och alla utskick "
+            "stoppas.\n"
+            "• Möte bokat: leadet går till Möte, väntande utskick ställs in och bolaget lämnar "
+            "listan.\n"
+            "Du kan skriva en anteckning. Ett sparat samtal står i leadets historik och i "
+            "konversationen, och går inte att ändra i efterhand."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Listor, beställ, importera och er kundlista",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx", "lib/addons.ts"),
+        "etiketter": ("Beställ en lista", "Importera lista", "Befintliga kunder", "Ladda upp kundlista", "Ladda ner CSV",
+                      "Leadslistor", "Kombinera"),
+        "content": (
+            "Under Leads › Listor står egna listor ur ert CRM eller ett kalkylblad, och listor ni "
+            "beställt. Varje bolag i en lista öppnas som ett lead, och Skapa utkast gör samma "
+            "research och utkast som för Iris-leads.\n"
+            "• Beställ en lista: beskriv vilka bolag listan ska hitta och hur många. Agenten bygger "
+            "listan i bakgrunden, utan utkast och utan utskick, och den räknas mot er dagliga "
+            "budget. Listorna är bredare och kallare än Iris: bolag med VD:ns telefon eller mejl, "
+            "för samtal eller ett mer generellt utskick. Ett bolag som redan är ett Iris-lead, står "
+            "i en annan lista eller är er befintliga kund kommer aldrig med.\n"
+            "• Importera lista: välj en fil (CSV, text eller Excel), para ihop kolumnerna och "
+            "granska raderna. Filen läses i webbläsaren och inget sparas förrän du importerar. "
+            "Granskningen säger varför en rad hoppas över.\n"
+            "• Befintliga kunder: med Ladda upp kundlista laddar ni upp er kundlista. Iris och "
+            "listorna hoppar sedan över de bolagen, så att ni aldrig får en befintlig kund som "
+            "lead.\n"
+            "Att beställa och importera listor hör till tillägget Leadslistor. Befintliga kunder "
+            "finns utan tillägget.\n"
+            "En öppnad lista har Ladda ner CSV, Processa om och Skapa utkast. Markera två eller "
+            "fler klara listor och tryck Kombinera för att slå ihop dem."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Kampanjer och erbjudanden",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/KampanjerVy.tsx", f"{_IRIS}/Erbjudanden.tsx"),
+        "etiketter": ("Ny kampanj", "Kampanjens namn", "Ämnesrad", "Text efter hälsningen", "Skapa kampanj",
+                      "Erbjudanden", "Nytt erbjudande", "Mejlets form", "Lägg till erbjudandet"),
+        "content": (
+            "Leads › Kampanjer är ett utskick till en lista ni redan har.\n"
+            "1. Tryck Ny kampanj.\n"
+            "2. Fyll i Kampanjens namn, välj mottagare (en lista eller en körning) och skriv "
+            "Ämnesrad och Text efter hälsningen.\n"
+            "3. Tryck Skapa kampanj.\n"
+            "Varje mottagare får Hej med sitt förnamn när kontakten är styrkt, annars bara Hej, "
+            "och sedan er text, utan research. Högst 1 000 mottagare. Bolag utan mejladress, "
+            "dubbletter och bolag som redan har ett utkast som väntar hoppas över. Utkasten hamnar "
+            "i granskningen under Leads › Utkast, och inget skickas förrän ni godkänt dem.\n"
+            "Erbjudanden, på samma sida, är de erbjudanden Iris får använda i mejlen. Iris fördelar "
+            "de påslagna erbjudandena mellan bolagen efter vikten och mäter vad som ger svar. "
+            "Erbjudandet styr hela mejlet, och mejlet lovar bara det som står i villkoren. "
+            "Ändringar gäller nya utkast. Tryck Nytt erbjudande, ge det ett namn, välj Mejlets "
+            "form och vikten och skriv ett villkor per produkt. Ett tomt fält betyder att "
+            "erbjudandet inte används för den produkten. Tryck Lägg till erbjudandet. Ett "
+            "erbjudande kallas ledande först när skillnaden håller statistiskt, tidigast efter 30 "
+            "skickade."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Körningar och autopiloten",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/KorningarVy.tsx", f"{_IRIS}/KorningVy.tsx", f"{_INST}/iris", "lib/crm/iris/installningar.ts"),
+        "etiketter": ("Pågår", "Klara", "Misslyckade", "Tratten", "Autopilot", "Leads per vardag", "Automation",
+                      "Hur långt agenterna får gå"),
+        "content": (
+            "Leads › Körningar visar varje körning med typ, status, leads av beställt antal, "
+            "undersökta bolag och utfall. Filtren är Alla, Pågår, Klara och Misslyckade, och sidan "
+            "följer förloppet medan en körning pågår. Öppna en körning för att se Tratten, de "
+            "bortvalda bolagen och vad körningen kördes med. En körning som avbröts av en omstart "
+            "hos Snajp markeras som misslyckad och kan köras om.\n"
+            "Autopilot startar en körning med research och utkast varje vardag från 06:00, utom "
+            "helgdagar. Den slås på under Iris inställningar, fliken Automation, där ni också "
+            "anger Leads per vardag, 1 till 50. Uppföljningar räknas in: de skrivs först, och "
+            "resten blir nya leads. Autopilotens körningar syns under Körningar som vilken "
+            "Iris-körning som helst. Vad som skickas utan ert ja styrs av Hur långt agenterna får "
+            "gå."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Iris inställningar, målgrupp, produkter och automation",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/iris", "lib/crm/iris/installningar.ts", "components/crm/app/Arbetsytemeny.tsx",
+                   "lib/crm/installningar.ts", "components/settings/AgentOnskemal.tsx"),
+        "etiketter": ("Iris inställningar", "Målgrupp och automation", "Profil och målgrupp", "Vad ni säljer",
+                      "Automation", "Överlämning", "Utskick", "Önskemål", "Spara målgruppen",
+                      "Hur långt agenterna får gå", "Bara utkast", "Första kontakten", "Till bokat möte",
+                      "Produkter och målsegment", "Lägg till produkt", "Spara produkter och målsegment",
+                      "Förhandsgranska"),
+        "content": (
+            "Iris inställningar nås på tre sätt: i menyn under ert företagsnamn överst i "
+            "sidofältet, med knappen Iris inställningar under Leads › Körningar, och under "
+            "Inställningar › Iris › Målgrupp och automation. Sidan har sex flikar.\n"
+            "• Profil och målgrupp: målgruppen Iris letar i, med branscher, branscher att undvika, "
+            "stad, regioner, SNI-koder, antal anställda, beslutsfattarroller, signaler som krävs "
+            "och egna kriterier. Målgruppen styr urvalet, inte tonen. Tryck Spara målgruppen. Här "
+            "står också Hur långt agenterna får gå: Bara utkast, Första kontakten eller Till bokat "
+            "möte. Med Bara utkast skickas ingenting förrän du godkänt det. Med Första kontakten "
+            "skickar agenten första mejlet själv, och uppföljningarna väntar på dig.\n"
+            "• Vad ni säljer: Produkter och målsegment. Tryck Lägg till produkt, fyll i produkten "
+            "och tryck Spara produkter och målsegment. Ändringen gäller från nästa körning.\n"
+            "• Automation: autopiloten, förbedömningen, och om utkast och uppföljningar ska skrivas "
+            "automatiskt för varje typ av lead.\n"
+            "• Överlämning: när Iris lämnar över till dig, till exempel vid ett svar om pris och "
+            "budget.\n"
+            "• Utskick: signaturen under varje mejl, avsändaren, schemat och spärrlistan.\n"
+            "• Önskemål: skriv med egna ord vad Iris ska göra annorlunda. Önskemålen styr ton och "
+            "fokus, inte reglerna för vad Iris får påstå. Tryck Förhandsgranska, så ser ni "
+            "ändringarna innan något sparas."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Inställningar",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/installningar.ts", _INST),
+        "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
+                      "När agenten får svara själv", "Inkorgar", "Plan och fakturering", "Tillägg", "Notiser", "Tema",
+                      "Spara affärskontexten", "öppnas i arbetsytan"),
+        "content": (
+            "Inställningar i Snajp CRM är uppdelade i delar:\n"
+            "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
+            "• Iris: Målgrupp och automation.\n"
+            "• Support: När agenten får svara själv, och Inkorgar.\n"
+            "• Kontot: till exempel Plan och fakturering, Tillägg, Notiser och Tema. Fakturering "
+            "hittar du alltså under Kontot. De här sidorna är märkta öppnas i arbetsytan och öppnas "
+            "i det tidigare gränssnittet tills de finns i Snajp CRM.\n"
+            "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
+            "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
+            "läser den. Så ska agenten låta är röstdokumentet, som styr tonen och orden i utskick "
+            "och svar, inte reglerna för vad agenterna får påstå."
+        ),
+    },
+    {
+        "title": "Snajp CRM: så lägger du till kunskap i kunskapsbasen",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KunskapsbasSektion.tsx", f"{_INST}/kunskapsbas", "components/settings/WebbplatsForslag.tsx",
+                   "lib/crm/installningar.ts"),
+        "etiketter": ("Kunskapsbas", "Ny artikel", "Spara i kunskapsbasen", "Ladda upp filer", "Förslag", "Läs in igen",
+                      "Erbjudande och säljfakta"),
+        "content": (
+            "Kunskapsbasen är det agenterna svarar ur. I Snajp CRM finns den under Inställningar › "
+            "Företaget › Kunskapsbas.\n"
+            "• Ny artikel: fyll i rubriken och texten agenterna ska svara ur och tryck Spara i "
+            "kunskapsbasen. Agenterna svarar ur texten som den står. Har ni texten i PDF eller "
+            "Word kopierar ni den och klistrar in den.\n"
+            "• Ladda upp filer: varje textfil blir en artikel, med filnamnet som rubrik.\n"
+            "• Fliken Förslag: förslag skrivna ur er webbplats, och text ni lagt till från Hjälp "
+            "och fel. De blir artiklar först när ni lägger till dem, och era egna texter ändras "
+            "inte. Läs in igen läser webbplatsen på nytt.\n"
+            "Kategorin Erbjudande och säljfakta är det Iris läser om vad ni säljer."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Support",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/SupportOversiktVy.tsx", "lib/crm/installningar.ts", "lib/crm/navigering.ts",
+                   f"{_INST}/KundtjanstSektion.tsx", f"{_INST}/InkorgarSektion.tsx", f"{_INST}/inkorgar"),
+        "etiketter": ("Support-översikt", "Inkomna ärenden", "Besvarade av agenten", "Väntar på dig",
+                      "Senaste ärendena", "Alla ärenden", "Vad kunderna frågar om", "Luckor i kunskapsbasen",
+                      "När agenten får svara själv", "Inkorgar", "Koppla inkorg"),
+        "content": (
+            "Support är supportagentens del i Snajp CRM. Support-översikt visar Inkomna ärenden, "
+            "Besvarade av agenten, svarstiden och Väntar på dig, följt av inkomna och besvarade "
+            "per vecka, Senaste ärendena, Vad kunderna frågar om och Luckor i kunskapsbasen. "
+            "Ärendena ser du under Senaste ärendena, och länken Alla ärenden visar resten. Själva "
+            "ärendena öppnas i det tidigare gränssnittet tills de finns i Snajp CRM.\n"
+            "Under Inställningar › Support › När agenten får svara själv väljer ni vad som händer "
+            "med svaret i varje fack: utkast som du godkänner, att agenten väljer själv, eller att "
+            "ärendet alltid går till en människa. Under Inkorgar kopplar ni brevlådorna agenten "
+            "hämtar kundmejlen ur, med Koppla inkorg. Nya mejl hämtas automatiskt och blir "
+            "ärenden."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Kunder, registret med bolag, personer, affärer och uppgifter",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app", "lib/crm"),
+        "etiketter": ("Bolag", "Personer", "Affärer", "Uppgifter", "Nytt bolag", "Ny person", "Ny affär",
+                      "Anpassa stegen", "Ny uppgift", "Papperskorg", "Prospekt", "Tidigare kund", "Partner"),
+        "content": (
+            "Kunder hör till tillägget Snajp CRM och är ert kundregister. Utan tillägget syns "
+            "inte Kunder i menyn.\n"
+            "• Bolag: registret, där varje bolag har en relation: Kund, Prospekt, Tidigare kund "
+            "eller Partner. Nytt bolag lägger till ett. Ett raderat bolag ligger i Papperskorg. "
+            "En privatperson i registret kontaktas aldrig.\n"
+            "• Personer: kontaktpersonerna, med titel, e-post, telefon och källa. Ny person lägger "
+            "till en.\n"
+            "• Affärer: en tavla med affärerna per steg. Ny affär lägger till en, och Anpassa "
+            "stegen ändrar stegen.\n"
+            "• Uppgifter: det som ska göras, det som är försenat och det som är klart. Ny uppgift "
+            "lägger till en.\n"
+            "Iris hämtar aldrig ett bolag som redan är er kund."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Data, synk, spärrar och utvecklare",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app", "lib/crm"),
+        "etiketter": ("Synk", "Spärrar", "Utvecklare", "Ny anslutning", "Ny spärr", "Ladda upp lista", "Kontrollera",
+                      "Häv", "Ny nyckel", "Ny webhook"),
+        "content": (
+            "Data hör till tillägget Snajp CRM.\n"
+            "• Synk: anslutningarna till ert eget CRM eller affärssystem. Ny anslutning lägger "
+            "till en. Varje körning visar hur många poster som är nya, ändrade eller behöver "
+            "rättas, och en körning som pågår visar förloppet.\n"
+            "• Spärrar: adresser, domäner och nummer som aldrig ska kontaktas. Spärrade får inga "
+            "mejl, i något utskick. Ny spärr lägger till en, Ladda upp lista laddar upp flera på en "
+            "gång, Kontrollera prövar om en adress eller ett nummer är spärrat och Häv tar bort en "
+            "spärr.\n"
+            "• Utvecklare: API-nycklar och webhooks. Ny nyckel skapar en nyckel, och Ny webhook "
+            "lägger till en adress dit Snajp skickar en signerad händelse när en post skapas, "
+            "ändras eller raderas, och när en synk blir klar. API:t ligger under /api/crm/v1, och "
+            "nyckeln skickas i huvudet X-API-Key."
+        ),
+    },
+]

@@ -15,6 +15,7 @@ modellen via verktyg. Modellen resonerar, koden agerar. Det gör att
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import re
@@ -32,6 +33,7 @@ from ..cache import svarscache, versioner
 from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
+from ..tenants import snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
 from ..moderation.maskering import maskera_personnummer
@@ -558,8 +560,23 @@ def _textfalt(utdata: dict[str, Any], falt: str) -> str:
     return ""
 
 
-async def _sok_kb(storage: Storage, tenant_id: str, fraga: str) -> list[dict[str, Any]]:
+async def _sok_kb(
+    storage: Storage,
+    tenant_id: str,
+    fraga: str,
+    *,
+    urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
     """En KB-sökning, med embedding när det går och fulltext annars.
+
+    `urval` (2026-11-30, Hjälp och fel): väljer bland träffarna, i dag bort
+    artiklarna om det gränssnitt kunden inte har (snajp_hjalp.for_ytan). Då
+    hämtas KB_URVALSTAK träffar i stället för KB_SOKTAK, så att urvalet inte
+    lämnar underlaget tomt när de bästa träffarna råkar gälla det andra
+    gränssnittet. Det är inte ett rent filter: med ett högre tak går fler
+    kandidater in i rangordningen (search_kb tar tre gånger taket ur varje
+    sökväg), så ordningen bland de kvarvarande kan skilja sig från en sökning
+    utan urval.
 
     Embeddingen räknas per FRÅGA och inte en gång per ärende: en bredare fråga
     ska sökas som den bredare frågan den är. Misslyckas embeddingen faller
@@ -577,12 +594,18 @@ async def _sok_kb(storage: Storage, tenant_id: str, fraga: str) -> list[dict[str
         embedding = await embed_text(fraga)
     except Exception:  # noqa: BLE001 — utan embeddings används fulltext-fallback
         embedding = None
-    return await storage.search_kb(tenant_id, fraga, embedding=embedding)
+    if urval is None:
+        return await storage.search_kb(tenant_id, fraga, embedding=embedding)
+    traffar = await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_URVALSTAK)
+    return urval(traffar)[:KB_SOKTAK]
 
 
 #: Fler träffar än search_kb:s standard när flera sökfrågor slås ihop. Varje
 #: artikel betalas i varje steg som läser underlaget, så taket är lågt.
 KB_TAK = 5
+#: search_kb:s standard, och hur många som hämtas inför ett urval (se _sok_kb).
+KB_SOKTAK = 3
+KB_URVALSTAK = 8
 
 
 def _artikelnyckel(artikel: dict[str, Any]) -> str:
@@ -961,6 +984,11 @@ async def run_support_agent(
     # se app/agent/arbetsyta_siffror.py för varför den aldrig får sättas
     # för en slutkund.
     arbetsyta: bool = False,
+    # 2026-11-30: sidan kunden står på i Hjälp och fel. Bara hjälpens egen
+    # kund läser den, och bara genom en fast tabell (snajp_hjalp.plats):
+    # gränssnittet avgör vilka artiklar agenten får se, och sidans namn går
+    # med i ärendekontexten och i sökfrågan. Tom = oförändrat beteende.
+    sida: str = "",
     # 2026-11-10: anropas med stegets namn före varje modellanrop, så att
     # chatten kan visa vad agenten gör (step_runner.RunTrace.vid_steg).
     forlopp: Callable[[str], Awaitable[None]] | None = None,
@@ -1156,10 +1184,18 @@ async def run_support_agent(
     )
     cfgv = await versioner.config_version(tenant_id)
     cache_kontext = svarscache.CacheKontext(behorig=False)
+    # Hjälp och fel (2026-11-30): svaret beror på vilket av Snajps två
+    # gränssnitt kunden står i, och cachens nyckel (kund, versioner, frågans
+    # vektor) bär inte det. En kund i arbetsytan hade annars fått svaret som
+    # skrevs för Snajp CRM. Hjälpens frågor går därför aldrig genom cachen:
+    # inget uppslag, ingen skuggmätning och ingen lagring (behorig förblir
+    # False). Bara Hjälp och fel skickar en sida (Next: lib/snajp/hjalp.ts),
+    # så övriga kunder kostar ingen fråga mot databasen.
+    hjalpfraga = bool(sida) and await snajp_hjalp.ar_hjalpens(storage, tenant_id)
     # `not abuse.ska_eskalera`: ett meddelande påhoppsbedömningen redan
     # flaggat ska aldrig ens titta i cachen — eskaleringsvägen är beslutad i
     # kod och en cachad FAQ-replik vore fel svar oavsett cosinuslikhet.
-    if settings.semantic_cache != "off" and not abuse.ska_eskalera and kbv is not None:
+    if settings.semantic_cache != "off" and not abuse.ska_eskalera and kbv is not None and not hjalpfraga:
         cache_kontext = await svarscache.forbered(
             tenant_id,
             history=history,
@@ -1241,6 +1277,24 @@ async def run_support_agent(
         sifferblock = await arbetsyta_siffror.bygg_sifferblock(storage, tenant_id)
         if sifferblock:
             case_context = f"{case_context}\n\n{sifferblock}"
+    # Hjälp och fel (2026-11-30): Snajp har två gränssnitt och en kund har ett
+    # av dem. Hjälpens agent får veta vilket, och ser då bara artiklarna som
+    # gäller det (kb_urval nedan). Vår egen text ur en fast tabell: sökvägen
+    # från klienten skrivs aldrig in i prompten.
+    kb_urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    sidord = ""
+    if hjalpfraga:
+        hjalpyta, sidnamn = snajp_hjalp.plats(sida)
+        case_context = f"{case_context}\n\n{snajp_hjalp.ytblock(hjalpyta, sidnamn)}"
+        if hjalpyta:
+            kb_urval = functools.partial(snajp_hjalp.for_ytan, yta=hjalpyta)
+            sidord = snajp_hjalp.sokord(sidnamn)
+
+    async def sok_kb(fraga: str) -> list[dict[str, Any]]:
+        """KB-sökningen för det här ärendet. Utan urval är anropet exakt det gamla."""
+        if kb_urval is None:
+            return await _sok_kb(storage, tenant_id, fraga)
+        return await _sok_kb(storage, tenant_id, fraga, urval=kb_urval)
     # Kundens valda tonläge och ämnesområde (bd snipe-1fl). Tonläget är vår
     # text via ett enumval; ämnesområdet är kundskrivet och wrappat.
     for block in (_tonblock(installningar), _amnesblock(installningar)):
@@ -1441,17 +1495,29 @@ async def run_support_agent(
     # inga LLM-anrop. De två sökningarna är oberoende och går samtidigt.
     if sokfraga_sv and sokfraga_sv.casefold() != sokfraga.casefold():
         articles, fler = await asyncio.gather(
-            _sok_kb(storage, tenant_id, sokfraga), _sok_kb(storage, tenant_id, sokfraga_sv)
+            sok_kb(sokfraga), sok_kb(sokfraga_sv)
         )
         if any(_artikelnyckel(a) not in {_artikelnyckel(b) for b in articles} for a in fler):
             articles = _sla_ihop(articles, fler)
             kb_forsok.append(f"svensk sökfråga ensam ({sokfraga_sv!r})")
     else:
-        articles = await _sok_kb(storage, tenant_id, sokfraga)
+        articles = await sok_kb(sokfraga)
+    # Hjälp och fel: "hur godkänner jag det här?" på sidan Utkast bär inte
+    # ordet utkast. Den korta frågan söks en gång till med sidans namn, och
+    # träffarna slås ihop: de med sidans namn först, sedan frågans egna. Båda
+    # behövs. Utan den första hittas inte sidans artikel, och utan den andra
+    # tränger sidans namn undan svaret på en fråga om något annat ("Vad kostar
+    # Snajp?" ställd från sidan Listor). Görs efter språkvalet ovan, så att
+    # också en fråga på engelska får sidans namn med sig.
+    if sidord and len(message) < 120 and sidord.casefold() not in sokfraga.casefold():
+        med_sidan = await sok_kb(f"{sokfraga} {sidord}")
+        if any(_artikelnyckel(a) not in {_artikelnyckel(b) for b in articles} for a in med_sidan):
+            articles = _sla_ihop(med_sidan, articles)
+            kb_forsok.append(f"med sidans namn ({sidord!r})")
     if not articles:
         bredare = _forenklad_fraga(subject, message)
         if bredare:
-            articles = await _sok_kb(storage, tenant_id, bredare)
+            articles = await sok_kb(bredare)
             kb_forsok.append(f"förenklad fråga ({bredare!r})")
     kb_block = _kb_block(articles)
 
@@ -1527,7 +1593,7 @@ async def run_support_agent(
     if saknas and not research.get("kb_supports_answer"):
         kanda = {_artikelnyckel(a) for a in articles}
         nya = [
-            a for a in await _sok_kb(storage, tenant_id, saknas)
+            a for a in await sok_kb(saknas)
             if _artikelnyckel(a) not in kanda
         ]
         if nya:

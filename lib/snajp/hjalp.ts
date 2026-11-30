@@ -120,10 +120,16 @@ export type HjalpChattkropp = {
   customer_name: string | null;
   attachments: { data_url: string }[];
   is_test: false;
+  /**
+   * Sidan kunden står på, bara sökvägen (renSida). Agenten slår upp gränssnittet och
+   * sidans namn ur en fast tabell (snajp-support/app/tenants/snajp_hjalp.py: plats):
+   * Snajp har två gränssnitt, och svaret ska beskriva det kunden ser.
+   */
+  sida: string;
 };
 
 /**
- * Chattanropet till hjälpens agent. Ur klienten: texten och högst en bild.
+ * Chattanropet till hjälpens agent. Ur klienten: texten, sidans sökväg och högst en bild.
  * Allt annat (customer_email, tenant, arbetsyta, is_test, subject) kastas.
  */
 export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet): HjalpChattkropp | null {
@@ -138,7 +144,8 @@ export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet): HjalpChatt
     customer_email: hjalpAvsandare(id.userId),
     customer_name: id.namn,
     attachments: bild ? [{ data_url: bild }] : [],
-    is_test: false
+    is_test: false,
+    sida: renSida(k.sida)
   };
 }
 

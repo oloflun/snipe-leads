@@ -29,6 +29,22 @@ class ChatRequest(BaseModel):
     #: den autentiserade testchatt-routen i Next och STRIPPAS av den publika
     #: chat-routen — en slutkund ska aldrig kunna fråga ut företagets siffror.
     arbetsyta: bool = False
+    #: 2026-11-30: sidan kunden står på när hen frågar i Hjälp och fel
+    #: (docs/PLAN-HJALPRUTAN-2026-11-25.md del 2). Bara hjälpens egen kund
+    #: läser den (app/tenants/snajp_hjalp.py: `plats`), och bara för att slå
+    #: upp gränssnittet och sidans namn i en fast tabell. Sökvägen själv når
+    #: aldrig prompten.
+    sida: str = ""
+
+    @field_validator("sida", mode="before")
+    @classmethod
+    def _sidan_faller_aldrig_chatten(cls, varde: object) -> str:
+        """Något annat än en kort sträng blir ingen sida, inte ett 422.
+
+        Fältet är frivilligt och läses av en enda kund. En klient som skickar
+        skräp där ska få sitt svar ändå, som före fältet fanns. Taket är
+        Next-serverns (`renSida`, 300 tecken)."""
+        return varde if isinstance(varde, str) and len(varde) <= 300 else ""
 
 
 class TriageEmail(BaseModel):
