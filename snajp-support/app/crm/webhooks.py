@@ -231,7 +231,8 @@ async def skicka_om(storage: Any, tenant_id: str, webhook_id: str, leverans_id: 
 async def _ta(storage: Any, tenant_id: str, antal: int) -> list[dict[str, Any]]:
     """Reserverar de leveranser som är dags. I Postgres med `skip locked`, så
     att två processer aldrig tar samma."""
-    nu = datetime.now(timezone.utc)
+    # Köade leveranser stämplas med lagring.nu(): jämför mot samma klocka.
+    nu = lagring.klockan()
     reserverad_till = (nu + timedelta(seconds=_RESERVATION)).isoformat()
     if lagring._ar_postgres(storage):
         try:
