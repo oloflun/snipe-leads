@@ -78,7 +78,12 @@ function ingar(id: Paket["id"], ord: string): Localized {
 }
 
 const PROSPEKT = ingar("leads", "prospekt");
-const MEJL = ingar("leads", "mejl");
+/** "Upp till 50 nya leads per dag", med liten bokstav för att stå mitt i en mening. */
+const LEADS_PER_DAG_RAD = ingar("leads", "per dag");
+const LEADS_PER_DAG: Localized = {
+  sv: LEADS_PER_DAG_RAD.sv.charAt(0).toLowerCase() + LEADS_PER_DAG_RAD.sv.slice(1),
+  en: LEADS_PER_DAG_RAD.en.charAt(0).toLowerCase() + LEADS_PER_DAG_RAD.en.slice(1)
+};
 /**
  * Svaret på "vad kostar det?". Inga belopp i någon vy (Antons beslut
  * 2026-11-29): paketet sätts per kund, och vägen dit är att höra av sig.
@@ -337,8 +342,8 @@ const B2B_LEADS: Landning = {
     {
       fraga: { sv: "Hur många leads får vi?", en: "How many leads do we get?" },
       svar: {
-        sv: `Snajp Leads innehåller ${PROSPEKT.sv} och ${MEJL.sv}. Behöver ni fler sätter vi paketet efter er volym.`,
-        en: `Snajp Leads includes ${PROSPEKT.en} and ${MEJL.en}. If you need more, we set the package by your volume.`
+        sv: `Snajp Leads innehåller ${PROSPEKT.sv} och ${LEADS_PER_DAG.sv}. Behöver ni fler sätter vi paketet efter er volym.`,
+        en: `Snajp Leads includes ${PROSPEKT.en} and ${LEADS_PER_DAG.en}. If you need more, we set the package by your volume.`
       }
     },
     {
