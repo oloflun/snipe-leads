@@ -67,6 +67,12 @@ Vad det betyder i koden (`snajp-support/app/crm/adaptrar.py`, `falt.py`, `synk.p
   kategorier (Lime, Dynamics, Salesforce), och ett fel på varje rad hade gett en supportrapport per synk.
 - Rimlighetsgränser: högst 9 999 999 anställda, och ett tal i ett datumfält måste bli ett år mellan 1900
   och 2100. Ett telefonnummer i kolumnen för antal anställda sparades annars som 701 miljoner.
+- **Samma fil, samma utfall.** Korpusens filer går också genom webbens listimport
+  (`lib/leads/importkunddata.test.ts`): varje fält rätt på varje rad i alla sju filformer. API:t läser nu
+  datum som webben gör (månadens namn, en månad utan dag, tvåsiffriga år, amerikansk ordning avgjord av
+  kolumnen), och de två delar en lista av datum (`lib/leads/fixtures/kunddata/datum.json`) och samma
+  tomma celler. Webben fick tre rättningar: ett telefonnummer som flyttal (`701740605.0`) sparades som
+  ett annat nummer, utan anmärkning.
 - `upptagna.orgnr_nyckel` läser momsformen och tal rätt. Förut gav `SE556036079301` en nyckel av fel
   siffror, så att en befintlig kund i kundlistan inte kändes igen och kunde importeras som ett nytt lead.
 
@@ -79,10 +85,19 @@ Agentens val, att pröva av Anton (står med skäl i mätrapportens avsnitt "Att
 - **Leads-kundens väg är inte byggd.** Det är Antons beslut (handoffen § 5): tillägget, eller ett eget
   omfång för import utan CRM. Förslaget står i mätrapporten.
 - **DOS-kodningen gissas på byten**, och kan i teorin ta fel på en Windows-fil helt utan å, ä och ö.
+- **`24-01-31` är inget datum i API:t** (bindestreck och tvåsiffrigt år kan vara två dagar). Webbens
+  listimport läser det som den 24 januari 2031, vilket ett befintligt test låser. Att avgöra av Anton.
+
+**Ett fel i bygget, hittat av Verify och inte av § 5:** `httpx2` 2.17.0 kom 2026-11-30, och från den tar
+OpenAI-SDK:ns klient inte emot en tidsgräns ur paketet `httpx`. Varje LLM-klient kastade då `TypeError` i
+bygget, och ett nytt bygge av api får felet i drift (Dockerfilen installerar utan låsfil; inte prövat i en
+miljö). `app/agent/llm.py` bygger nu tidsgränsen med SDK:ns egen typ. Underberoendet är inte låst i
+`requirements.txt`; rättningen gör låsningen onödig för det här felet, men nästa version kan bryta något
+annat. Om underberoendena ska låsas (en låsfil) är Antons att avgöra.
 
 **En rättelse om § 4:** databastestet för autopilotens liggare (`tests/db/test_autopilot_liggare_db.py`)
-stod inte i Verifys lista över databastester och har aldrig körts mot Postgres, tvärtemot vad handoffen sa.
-Det står i listan från och med den här ändringen.
+stod inte i Verifys lista över databastester och hade aldrig körts mot Postgres, tvärtemot vad handoffen sa.
+Det står i listan från och med den här ändringen, och gick igenom första gången det kördes (2026-11-30).
 
 ---
 

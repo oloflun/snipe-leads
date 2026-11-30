@@ -6,9 +6,10 @@ och så hög anpassning som möjligt. Hårdtesta."
 
 Det här är mätningen, vad som rättades och vad som står kvar att avgöra.
 
-**Vad som är kört och inte:** allt nedan är kört mot appen i minnet (MemoryStorage). Mot Postgres finns ett
-nytt test (`tests/db/test_crm_lagring.py`), som bara körs i Verify. Ingenting är kört i en miljö, och ingen
-riktig kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
+**Vad som är kört och inte:** API-mätningen är körd mot appen i minnet (MemoryStorage), och webbens
+listimport mot samma filer i Node. Mot Postgres finns ett nytt test (`tests/db/test_crm_lagring.py`): det
+gick igenom i Verify 2026-11-30 (82 databastester gröna). Ingenting är kört i en miljö, och ingen riktig
+kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
 
 ## Så mättes det
 
@@ -17,6 +18,10 @@ stock skrevs i tolv former som kunder har, och varje värde i de skrivsätt som 
 skrivs på tio sätt (med streck, utan, med sekel, som momsnummer, med blanksteg, med tankstreck, som tal),
 telefonnumret på tolv, datumet på fjorton, och så vidare. Formen väljs av radens nummer, så varje skrivsätt
 finns i varje fil och utfallet är detsamma varje körning.
+
+Inget i korpusen är någons riktiga uppgift: organisationsnumren ligger i serien 5699, telefonnumren i de
+serier PTS avsatt för påhittade nummer (070-174 06 05 till 99 med flera) och domänerna under `example.se`,
+som i projektets övriga tester.
 
 Varje form skickades som en sats till `POST /api/crm/v1/sync/companies` hos en tom kund. Sedan lästes bolagen
 tillbaka med `GET /companies` och jämfördes med facit, fält för fält. Varje värde hamnar i en av tre högar:
@@ -104,8 +109,68 @@ alla system; det upptäcktes vid genomläsningen och gjordes om innan något pus
 **Dubbletter i samma fil utan organisationsnummer** blir en post (samma domän eller samma namn), som de
 redan blev över två satser. Med nummer gällde det redan.
 
-**Rubrikjämförelsen fick ett minne.** Den normaliserade varje nyckel om för varje synonym. 5 000 bolag två
-gånger tog 199 sekunder i testet före och 55 efter.
+**Rubrikjämförelsen fick ett minne.** Beskedet om oanvända kolumner kräver att varje källa i en regel läses,
+och normaliseringen av rubrikerna gjordes då om för varje synonym: 5 000 bolag två gånger tog 199 sekunder i
+testet. Med ett minne för normaliseringen tar samma test under en minut. Hur lång tid den gamla koden tog är
+inte mätt: den avvisade filen.
+
+## Samma filer genom webbens listimport
+
+Under Leads, Listor laddar kunden upp filen i webbläsaren, som läser den (`lib/leads/import*.ts`). Det är
+den vägen en Leads-kund har i dag. Korpusens sju filformer (60 bolag var, samma byte som API:t fick) gick
+genom hela kedjan: filläsare, rubrikrad, kolumnmatchning och radbyggare.
+
+| Fil | Kodning läst som | Bolagsnamn | Org.nr | Webbplats | E-post | Telefon | Ort | Avtalsslut |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Svensk Excel, CSV UTF-8 med BOM | utf-8 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Svensk Excel, CSV (avgränsad) | windows-1252 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Engelsk export, komma och citat | utf-8 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Excels Unicode-text, tabb | utf-16le | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| CSV med `sep=;`, andra rubriker | utf-8 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Excel för Mac | macintosh | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Excel, CSV (MS-DOS) | cp850 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+
+Varje fält rätt på varje rad, utan en anmärkning: 2 940 av 2 940 värden. Listimporten var alltså redan
+god på det här. Före dagens ändring lästes DOS-filen som Windows-1252, med `”` för ö i både rubriker och
+värden. Testet: `lib/leads/importkunddata.test.ts`, som läser filerna i `lib/leads/fixtures/kunddata/`.
+Filerna skrivs av `python -m tests.crm.kunddata_fixturer`, och ett test fäller om de inte längre är de
+korpusen ger.
+
+Kolumner listan inte bär som egna fält följer med som extra fält (kundnummer, anställda, omsättning,
+status) eller hoppas över i kolumnsteget (adress, postnummer, momsnummer, bolagsform, SNI, land, säljare,
+kund sedan). Det är inget tyst bortfall: kolumnsteget visar valet och låter användaren ändra det.
+
+Tre fel hittades med riktade prov, utanför korpusen, och är rättade:
+
+| In | Före | Efter |
+|---|---|---|
+| Telefonnumret `701740605.0` (ett tal ur ett kalkylblad) | **sparades som `7017406050`, ett annat nummer, utan anmärkning** | `0701740605` |
+| Organisationsnumret `5699001219.0` | anmärkning, numret sparades inte | `569900-1219` |
+| `(08) 465 004 01` | `08) 465 004 01` | `08 465 004 01` |
+| `#SAKNAS!`, `#N/A`, `nan`, `undefined` som bolagsnamn | ett bolag med det namnet | raden saknar bolagsnamn |
+
+## Samma fil, samma utfall
+
+API:t och webbens listimport läser nu samma skrivsätt, och två gemensamma listor håller dem ihop:
+
+- **Datum.** `lib/leads/fixtures/kunddata/datum.json` bär 52 texter med det datum de ska bli, och båda
+  testsviterna läser filen. API:t läste förut varken månadens namn (`31 mars 2027`), en månad utan dag
+  (`2027-03`), tvåsiffriga år (`31/3/27`) eller amerikansk ordning (`3/31/2027`). Nu avgörs ordningen
+  av hela kolumnen, som i webben: står månaden först någonstans läses `4/5/2027` som den 5 april.
+  Webben fick i sin tur regeln att en tidpunkt i UTC blir dagen i Sverige.
+- **Tomma celler.** Det webben räknar som tomt (`saknas`, `okänd`, `?`, `n/a`) räknar API:t som tomt, och
+  det API:t räknar som tomt (`#SAKNAS!`, `nan`) räknar webben som tomt. Ett test läser webbens lista ur
+  källkoden och jämför.
+
+Tre kända skillnader står kvar, med skäl, i samma fil:
+
+| Text | Webben | API:t | Varför |
+|---|---|---|---|
+| `31-03-27` | 2027-03-31 | inget datum (fältfel) | Bindestreck och tvåsiffrigt år kan vara ÅÅ-MM-DD eller DD-MM-ÅÅ. Webben har en granskning där raden syns; API:t har ingen |
+| `24-01-31` | **2031-01-24** | inget datum (fältfel) | Samma tvetydighet. Skrivet som ÅÅ-MM-DD, som är vanligt i Sverige, är det den 31 januari 2024 |
+| `9999-12-31` | anmärkning | 9999-12-31 | Systemens sätt att skriva tills vidare. Ett fältfel på varje rad hade gett en supportrapport per synk |
+
+Och en med flit: `x` är en tom cell i listimporten men ett kryss i API:ts ja/nej-fält (kontakta inte).
 
 ## Det en riktig databas inte tar emot
 
@@ -122,16 +187,16 @@ satsen med ett serverfel**, inte bara sin rad. De hittades vid genomläsningen, 
 Tester: `test_varden_som_en_databas_inte_tar_emot_faller_aldrig_satsen` och
 `test_tolkarna_kastar_bara_faltfel` (varje tolk med fyrtio sorters skräp: svaret är ett värde, ingenting
 eller ett fältfel), och mot Postgres `tests/db/test_crm_lagring.py::
-test_kundens_svaraste_varden_och_hela_korpusen_gar_in_i_databasen`. **Databastestet har inte körts än:**
-det går inte att köra på Sebbes dator, och körs första gången i Verify när grenen pushas.
+test_kundens_svaraste_varden_och_hela_korpusen_gar_in_i_databasen`. Det går inte att köra på Sebbes
+dator; i Verify gick det igenom första gången det kördes (2026-11-30, 82 databastester gröna).
 
 ## Det som inte går att tolka
 
 Det står kvar som fältfel på raden, med en kod, och resten av raden sparas. Testet
-`test_otolkbara_varden_blir_faltfel_och_resten_av_raden_sparas` går igenom 21 sådana värden: fel
-kontrollsiffra, `5,56036E+09` (Excel i grundpotensform), `10-19` anställda, `2024-02-30`, `3/31/2024`
-(amerikansk ordning går inte att gissa), `tills vidare` som avtalsslut, ett telefonnummer utan riktnummer.
-Ett fel värde sparas aldrig tyst.
+`test_otolkbara_varden_blir_faltfel_och_resten_av_raden_sparas` går igenom 25 sådana värden: fel
+kontrollsiffra, `5,56036E+09` (Excel i grundpotensform), `10-19` anställda, `2024-02-30`, `24-01-31`
+(två möjliga dagar), `tills vidare` som avtalsslut, ett telefonnummer utan riktnummer, ett telefonnummer i
+kolumnen för antal anställda. Ett fel värde sparas aldrig tyst.
 
 ## Listimportens endpoint, anropad direkt
 
@@ -156,26 +221,30 @@ kunder, så rättningen gäller dit också. Tester: `tests/leads/test_import_ege
    dokumenterad för kunder. Förslag: ett eget omfång för import på samma läsare som CRM-synken (kodningar,
    rubriker, `unmapped_fields`), som skriver till kundlistan, så att kundens befintliga kunder utesluts av
    Iris utan att kunden får CRM:et. Inte byggt: det är ditt beslut.
-2. **Två bolag som heter lika men har olika organisationsnummer räknas som dubbletter i listimporten**, och
+2. **`24-01-31` läses av webbens listimport som den 24 januari 2031.** Ett befintligt test låser att
+   `31-03-27` är den 31 mars 2027 (dag först), så jag har inte ändrat det. Men ÅÅ-MM-DD är vanligt i
+   svenska system, och då blir datumet sju år fel utan anmärkning. Förslag: anmärk raden när båda
+   läsningarna ger ett giltigt datum. API:t sparar redan inget datum i det fallet.
+3. **Två bolag som heter lika men har olika organisationsnummer räknas som dubbletter i listimporten**, och
    det andra hoppas över (redovisat som dubblett). I CRM-synken är de två bolag. Beslutet 2026-11-26 om
    `bara_orgnr` gäller CRM-kundlistor, inte en vanlig import.
-3. **En tidpunkt i UTC blir dagen i Sverige.** Rätt för ett system som skriver svensk midnatt som UTC
+4. **En tidpunkt i UTC blir dagen i Sverige.** Rätt för ett system som skriver svensk midnatt som UTC
    (`23:00Z`), vilket är vad JavaScript ger. Fel för ett system som skriver dagens sista sekund i UTC
    (`2026-12-31T23:59:59Z` blir den 1 januari). Rena datum och midnatt i UTC påverkas inte, och en tidpunkt
-   med egen tidszon (`+02:00`, `-05:00`) behåller dagen den skrevs med.
-4. **Rimlighetsgränser.** Antalet anställda får vara högst 9 999 999, och ett tal i ett datumfält måste bli
+   med egen tidszon (`+02:00`, `-05:00`) behåller dagen den skrevs med. Gäller nu både API:t och webben.
+5. **Rimlighetsgränser.** Antalet anställda får vara högst 9 999 999, och ett tal i ett datumfält måste bli
    ett år mellan 1900 och 2100. Det fångar ett telefonnummer eller organisationsnummer i fel kolumn, som
    annars sparades som ett tal. Ett utskrivet datum (`9999-12-31`) sparas som det står.
-5. **Den lösa rubrikjämförelsen** kan i teorin träffa en kolumn kunden inte menade. Den används bara när
+6. **Den lösa rubrikjämförelsen** kan i teorin träffa en kolumn kunden inte menade. Den används bara när
    den exakta nyckeln och den skiftlägeslösa inte träffar, och kundens egen mappning går alltid före.
-6. **DOS-kodningen gissas på byten.** En fil utan BOM som inte är UTF-8 och saknar både Windows å, ä, ö och
+7. **DOS-kodningen gissas på byten.** En fil utan BOM som inte är UTF-8 och saknar både Windows å, ä, ö och
    Windows citattecken och tankstreck, men har byten där DOS har å, ä och ö, läses som CP850. En
    Windows-fil helt utan å, ä och ö men med tecknen `„`, `†` eller `™` skulle läsas fel. För en svensk
    kundlista är det osannolikt, men det är en gissning.
-7. **`unmapped_fields` står i svaret, inte på körningen.** Den som läser körningen efteråt
+8. **`unmapped_fields` står i svaret, inte på körningen.** Den som läser körningen efteråt
    (`GET /sync/runs/{id}`, eller körningsvyn i webben) ser inte vilka kolumner som inte användes. Att spara
    dem kräver en kolumn på körningen, alltså en migration.
-8. **Inte byggt:** en titelrad före rubrikraden i en CSV (webbens import klarar det), och `.xlsx` direkt i
+9. **Inte byggt:** en titelrad före rubrikraden i en CSV (webbens import klarar det), och `.xlsx` direkt i
    API:t (webbens import klarar det; API:t svarar 415 med besked).
 
 ## Tillgången: en kund utan arbetsyta
@@ -193,11 +262,32 @@ CRM-tabell eller en CRM-nyckel, och ingen arbetsyta har tillägget `crm`. Ingen 
 Följden att känna till: plattformsadminens demovy kör med demonyckeln och får nu "tillägget saknas" på
 CRM-sidorna, som en Leads-kund utan CRM. Leads-sidorna påverkas inte.
 
+## Ett fel i bygget som inte hör till § 5
+
+Verify föll på den första pushen av § 5, på 21 tester som inte rör § 5. Orsaken: samma dag kom
+`httpx2` 2.17.0, ett underberoende till OpenAI-SDK:n, och från den versionen tar SDK:ns klient inte längre
+emot en tidsgräns ur paketet `httpx`. `app/agent/llm.py` byggde LLM-klienternas tidsgräns så, och varje
+klient kastade `TypeError` när den byggdes. `requirements.txt` låser `openai` men inte underberoendet, och
+`snajp-support/Dockerfile` installerar ur den filen utan låsfil, så **ett nytt bygge av api får den nya
+versionen och därmed felet i drift**: ingen agent kan då anropa modellen. Det är inte prövat i en miljö;
+slutsatsen bygger på att samma `pip install` gav felet i Verify och lokalt.
+
+Versionen kom mellan två körningar av Verify samma dag: grön 15:41 UTC (commit `1fdea55b`), röd 19:14 UTC
+(commit `e1f57a41`, som installerade 2.17.0).
+
+Rättat i koden, inte med en låsning: tidsgränsen byggs nu med SDK:ns egen typ (`openai.Timeout`), som
+följer med vilken transport SDK:n än använder. Återskapat lokalt (21 fel med 2.17.0, noll efter
+rättningen) och låst av ett test som bygger en klient med tidsgränsen.
+
+Att veta: en miljö som byggdes före det kör den äldre versionen och är inte drabbad. En miljö som byggs om
+från en gren utan den här rättningen (`development`, `main`, `crm`) får felet. Varje push till de grenarna
+bygger om sin miljö.
+
 ## En rättelse om § 4
 
 Databastestet för autopilotens liggare (`tests/db/test_autopilot_liggare_db.py`, skrivet i § 4) stod inte i
 listan över databastester i Verify (`.github/workflows/verify.yml`). I det vanliga pytest-steget hoppas det
 över, eftersom databasen inte finns där. Det har alltså **aldrig körts mot Postgres**, tvärtemot vad
 handoffen och PR-beskrivningen sa. Det upptäcktes när § 5 fick sitt eget databastest. Testet står nu i
-listan och körs första gången när grenen pushas. Faller det är det nya SQL:et i § 4 (markören för dagens
-autopilotkörning och bokningen av uppföljningar) inte verifierat förrän det är rättat.
+listan, och båda dess tester gick igenom första gången de kördes mot Postgres (Verify 2026-11-30). Det nya
+SQL:et i § 4 (markören för dagens autopilotkörning och bokningen av uppföljningar) är därmed verifierat.

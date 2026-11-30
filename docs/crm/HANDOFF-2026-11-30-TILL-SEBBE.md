@@ -466,24 +466,35 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
   antal anställda, oändligt) hade fällt hela satsen med ett serverfel. Minneslagret i testerna märker det
   inte: det hittades vid genomläsningen. Nu tas tecknen bort och talen blir fältfel på sin rad.
 - **Webbens listimport fick DOS-kodningen** (Excels "CSV (MS-DOS)"), som API:t, i `lib/leads/importfil.ts`.
+- **Samma filer genom webbens listimport**, som är Leads-kundens väg i dag: varje fält rätt på varje rad
+  i alla sju filformer (2 940 av 2 940 värden). Tre fel hittades med riktade prov och är rättade; det
+  värsta var att telefonnumret `701740605.0` sparades som ett annat nummer utan anmärkning. API:t och
+  webben läser nu datum och tomma celler lika, låst av en gemensam lista.
+- **VIKTIGT, ett fel i bygget som inte hör till § 5:** Verify föll på 21 tester för att `httpx2` 2.17.0
+  kom samma dag. Från den versionen kastar varje LLM-klient `TypeError` när den byggs. **En miljö som
+  byggs om från en gren utan rättningen i `app/agent/llm.py` får felet i drift** (`development`, `main`,
+  `crm`), eftersom Dockerfilen installerar utan låsfil. Versionen kom 2026-11-30 mellan 15:41 och 19:14 UTC;
+  en miljö byggd före det är inte drabbad. Inte prövat i en miljö. Rättat här; se mätrapporten.
 - **Två fel som var värre än bortfall:** ett Excel-löpnummer i ett datumfält sparades som 1970-01-01, och
   en befintlig kund med numret i momsform (`SE…01`) i kundlistan kändes inte igen av listimporten och blev
   ett nytt lead. Samma nyckel används när Iris utesluter befintliga kunder.
 - **Att avgöra, Leads-kundens väg** (din fråga i § 5): i dag finns inget API för en Leads-kund utan tillägget.
   `/api/leads/import` kräver kundens fulla nyckel och är byggd för webben. Förslag i mätrapporten: ett eget
   omfång för import på CRM-synkens läsare, som skriver till kundlistan. Inte byggt.
-- **Att avgöra, sju mindre val** (mätrapportens avsnitt "Att avgöra av Anton"): samma namn med olika
+- **Att avgöra, åtta mindre val** (mätrapportens avsnitt "Att avgöra av Anton"): samma namn med olika
   organisationsnummer är dubbletter i listimporten; en tidpunkt i UTC blir dagen i Sverige; rimlighetsgränserna
-  (högst 9 999 999 anställda, år 1900 till 2100 för ett tal i ett datumfält); den lösa rubrikjämförelsen;
+  (högst 9 999 999 anställda, år 1900 till 2100 för ett tal i ett datumfält); `24-01-31` läses av webbens
+  listimport som den 24 januari 2031; den lösa rubrikjämförelsen;
   DOS-kodningen gissas på byten; `unmapped_fields` sparas inte på körningen (kräver en migration); titelrad
   och `.xlsx` i API:t.
 - **Okända värden i ett uppslag** (en status eller kundtyp Snajp inte känner) står nu i svaret som
   `unrecognized_values`, för alla system. Det är inget fel och ger ingen supportrapport.
-- **Inte verifierat:** allt är kört mot MemoryStorage. Mot Postgres finns ett nytt test i
-  `tests/db/test_crm_lagring.py`, som körs första gången i Verify. Inget är kört i en miljö, och ingen riktig
-  kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
+- **Inte verifierat:** API-mätningen är körd mot MemoryStorage. Det nya testet mot Postgres i
+  `tests/db/test_crm_lagring.py` gick igenom i Verify. Inget är kört i en miljö, och ingen riktig kundfil
+  har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
 - **En rättelse om § 4:** `tests/db/test_autopilot_liggare_db.py` stod inte i Verifys lista över databastester
-  och har aldrig körts mot Postgres, tvärtemot vad som stod här. Det står i listan nu. Se raden nedan.
+  och hade aldrig körts mot Postgres, tvärtemot vad som stod här. Det står i listan nu, och båda testerna
+  gick igenom första gången de kördes. Se raden nedan.
 
 **§ 4, det Anton behöver veta och avgöra:**
 
@@ -492,8 +503,8 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
 - **Ingen migration.** Markörerna (dagens autopilotkörning, bokade uppföljningar, trådar kunden följer upp
   själv) är rader i `leads_job_ledger` med egna scope. Postgres-vägen kan inte köras på Sebbes dator.
   **Rättat 2026-11-30 kväll:** `tests/db/test_autopilot_liggare_db.py` skulle pröva den i Verify, men stod
-  inte i databasstegets lista och hoppades över utan att synas. Det lades i listan tillsammans med § 5.
-  Tills den körningen är grön är det nya SQL:et inte verifierat mot Postgres.
+  inte i databasstegets lista och hoppades över utan att synas. Det lades i listan tillsammans med § 5,
+  och gick igenom mot Postgres i Verify samma kväll.
 - **Att avgöra, potten:** är veckopotten rätt läst? Med `LEADS_POTT=1` kan en kund beställa mer än 50 på
   en dag ur det den sparat sedan måndag. Utan låset är dagstaket som förut och dialogen nämner ingen pott.
 - **Att avgöra, "möte"** (§ 7 punkt 3): i dag förklaras nivån i dialogen och beter sig som Första kontakten.
@@ -535,8 +546,8 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 487 gröna,
-`pytest tests/invariants` med skriptens och demons rottester 907 gröna, och i `snajp-support/`
-`pytest tests/leads tests/api tests/crm tests/invariants tests/agent tests/db` 4 119 gröna och 101 överhoppade
+**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 499 gröna,
+`pytest tests/invariants` med skriptens och demons rottester 908 gröna, och i `snajp-support/` hela
+`pytest`, som Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 219 gröna och 101 överhoppade
 (databastesterna, som bara körs i Verify). `tests/test_provperiod_i_utkast.py` och
 `tests/test_railway_projekttoken.py` körs också av Verify (steget för skriptens tester utan databas).
