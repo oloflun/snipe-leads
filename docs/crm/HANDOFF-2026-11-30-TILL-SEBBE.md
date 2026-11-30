@@ -409,6 +409,24 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
   stoppades av agentens behörighetsspärr, och den kringgås inte. Stegen i § 2.1 går därför genom Railways
   API (projekttokenen) och genom appens eget API (masternyckeln, som `railway_tenantnyckel.py` gör), inte
   genom en egen databasanslutning.
+- **Steg 1 och 2 utan `railway ssh`: `scripts/snajps_egna_kunder.py`** (tio tester, i Verify). Skriptet
+  gör det `python -m app.tenants.snajp_hjalp` och `python -m app.scripts.seed_kb snajp` gör, men genom
+  `/api/keys` och `/api/kb`, med samma synk som backenden kör vid uppstart. Utan `--apply` ändras inget.
+  Ordningen för hjälpens kund, och ingen annan:
+  1. `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply` skapar
+     kunden utan avtalsgrind, sparar nyckeln i `.env.deploy` och fyller basen. `--bara-klassisk` tills PR 120
+     är släppt, se § 6 nedan.
+  2. `python scripts/snajps_egna_kunder.py fraga --kund hjalp --env main "Hur kör jag Iris?"` ställer en
+     testmärkt fråga. Svaret ska komma ur basen innan någon kund kan nå agenten.
+  3. `python scripts/snajps_egna_kunder.py web --env main --apply` sätter `SNAJP_KEY_SNAJP_HJALP` på web
+     och startar om tjänsten. Först då svarar Hjälp och fel.
+  Steg 2 i § 2.1: `python scripts/snajps_egna_kunder.py bas --kund snajp --env main --fran-gren origin/main
+  --apply` fyller chatten på snajp.se ur grenen `main`:s egen fil, alltså det `seed_kb snajp` i tjänsten
+  hade gjort. Utan `--fran-gren` används arbetskopians fil, som bär rättningar från § 6 som inte är
+  mergade.
+- **Torrkört mot main 2026-11-30 (inget ändrat):** den publika basen bär 14 artiklar. Mot `main`:s egen
+  fil saknas 6, 8 har annan text eller kategori, och 2 förlegade rubriker ligger kvar. Hjälpens kund finns
+  inte (nyckeln saknas), så 33 artiklar läggs in när den skapas.
 - **Hinder att känna till:** Railways CLI går inte att köra på Sebbes dator (Smart App Control blockerar
   den osignerade binären, prövat 2026-11-29). Steg 1 och 2 i § 2.1 är skrivna för `railway ssh --service
   api`. Utan CLI:t behövs en annan väg in i api-tjänsten i main för `python -m app.tenants.snajp_hjalp` och
@@ -593,8 +611,10 @@ köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jä
 271 i `tests/crm` är gröna på Windows.
 
 **Grindar på `crm-arbete` (efter § 6):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 501 gröna,
-hela `pytest tests` i roten 1 275 gröna och 100 överhoppade, och i `snajp-support/` hela `pytest`, som
+hela `pytest tests` i roten 1 285 gröna och 100 överhoppade, och i `snajp-support/` hela `pytest`, som
 Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 295 gröna och 103 överhoppade (databastesterna,
-som bara körs i Verify). Verify var grön i alla steg på commit `4731a662` (§ 5). `tests/test_provperiod_i_utkast.py`,
-`tests/test_railway_projekttoken.py` och `tests/test_railway_token.py` körs också av Verify (steget för
-skriptens tester utan databas), och `tests/db/test_hjalp_kb_sok.py` står i databasstegets lista.
+som bara körs i Verify). Verify var grön i alla steg på commit `4731a662` (§ 5) och på `e9d24920` (§ 6), där
+de två nya databastesterna i `tests/db/test_hjalp_kb_sok.py` gick igenom mot Postgres första gången de kördes
+(84 databastester gröna; namnen står i stegets logg). `tests/test_provperiod_i_utkast.py`,
+`tests/test_railway_projekttoken.py`, `tests/test_railway_token.py` och `tests/test_snajps_egna_kunder.py` körs
+också av Verify (steget för skriptens tester utan databas).

@@ -116,6 +116,21 @@ Railways nej till en projekttoken som inte finns är "Project Token not found", 
 Utfallet 2026-11-30: tokenen ligger på `RAILWAY_PROJECT_TOKEN`, och Railway svarar projekttoken, projektet
 brave-passion, miljön main. Den ser bara miljön main. Ingenting är skrivet i main.
 
+**Driftstegen går genom API:erna, inte genom ett skal eller en egen databasanslutning.** Handoffens § 2.1
+steg 1 och 2 är skrivna för `railway ssh`. Railways CLI går inte att köra på Sebbes dator, och en
+skrivskyddad läsning av mains databas stoppades av agentens behörighetsspärr, som inte kringgås.
+`scripts/snajps_egna_kunder.py` gör samma sak genom `/api/keys` och `/api/kb` (masternyckeln och kundens
+egen nyckel, som `railway_tenantnyckel.py`) och genom Railways API (projekttokenen). Basen fylls av samma
+kod som backenden kör vid uppstart, med en lagring som talar med API:t. Tre val med skäl:
+
+- Kunden skapas med `kraver_avtal: false` i samma anrop som utfärdar nyckeln. Hjälpen är Snajps egen
+  kund, och med avtalsgrinden på svarar agenten 403 på varje fråga. Fanns kunden redan med grinden på
+  stoppar skriptet, eftersom en upsert aldrig rör en befintlig kunds flagga.
+- Nyckeln sätts på web i ett eget steg, sist. Sätts den före basen är fylld möter kunderna en agent med
+  tom bas.
+- `--fran-gren origin/main` fyller chatten på snajp.se ur den grenens fil. En text som inte är granskad
+  och mergad ska inte nå produktionen genom ett driftsteg; den kommer med releasen.
+
 ## 2026-11-30 — En kund utan arbetsyta når inte CRM:et, och demonyckeln aldrig (Anton)
 
 > Varning: `tillgang.py:13-15, 52-53` släpper igenom en kund utan arbetsyta. Pröva att det inte går att

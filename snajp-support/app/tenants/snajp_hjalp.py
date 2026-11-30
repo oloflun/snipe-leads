@@ -57,11 +57,19 @@ from __future__ import annotations
 
 import re
 
-from ..config import get_settings
 from . import egen_kb
 from .snajp_hjalp_crm import PRODUKTHJALP_CRM
 from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
+
+
+def _hjalpens_slug() -> str:
+    """Inställningarna läses först här. Då går filens artiklar att läsa utan backendens beroenden
+    (scripts/snajps_egna_kunder.py lägger dem i en miljö genom API:t, med vanlig Python)."""
+    from ..config import get_settings
+
+    return get_settings().hjalp_tenant_slug
+
 
 #: De två gränssnitten, med samma ord som lib/vaxling.ts (`Yta`).
 KLASSISK = "klassisk"
@@ -520,7 +528,7 @@ def sokord(sidnamn: str) -> str:
 async def ar_hjalpens(storage, tenant_id: str) -> bool:
     """Är det här hjälpens egen kund. Bara den får urvalet och raden om var kunden står."""
     rad = await storage.get_tenant(tenant_id)
-    return bool(rad) and rad.get("slug") == get_settings().hjalp_tenant_slug
+    return bool(rad) and rad.get("slug") == _hjalpens_slug()
 
 
 def artiklar_for(ytor: tuple[str, ...] | None = None) -> list[dict]:
@@ -550,7 +558,7 @@ async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] 
 
     Returnerar {"tillagda": n, "bytta": n, "borttagna": n}.
     """
-    slug = slug or get_settings().hjalp_tenant_slug
+    slug = slug or _hjalpens_slug()
     # kraver_avtal=False gäller bara en NY tenant (create_tenant är en upsert
     # som aldrig rör en befintligs flagga). Hjälpen är en intern tenant.
     tenant = await storage.create_tenant(slug=slug, name=HJALP_TENANT_NAME, kraver_avtal=False)
@@ -558,6 +566,8 @@ async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] 
 
 
 async def main() -> None:
+    from ..config import get_settings
+
     settings = get_settings()
     if not settings.database_url:
         print("DATABASE_URL saknas. Inget att seeda.")
