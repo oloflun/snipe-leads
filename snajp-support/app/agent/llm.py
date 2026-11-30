@@ -42,10 +42,9 @@ import json
 import logging
 import threading
 
-import httpx
 from functools import lru_cache
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout as SdkTimeout
 
 from ..config import (
     VERTEX_EU_REGIONER,
@@ -512,8 +511,15 @@ def tankande_kwargs(modell: str | None = None) -> dict:
 # fungerar eftersom openai SDK:n läser self.api_key i _build_headers() vid
 # varje request, inte vid __init__.
 
-def _tidsgrans(settings: Settings) -> httpx.Timeout:
+def _tidsgrans(settings: Settings) -> SdkTimeout:
     """Tidsgränsen för ETT LLM-anrop.
+
+    Byggs med SDK:ns egen typ (`openai.Timeout`), inte med `httpx.Timeout`.
+    SDK:n kör på `httpx2`, och från httpx2 2.17.0 (2026-11-30) tar klienten inte
+    längre emot en tidsgräns ur paketet `httpx`: bygget kastade TypeError för
+    varje LLM-klient. Kravet i requirements.txt (`openai>=3.3,<4`) låser inte
+    underberoendet, så ett nytt bygge hade fått felet i drift. SDK:ns egen typ
+    följer med vilken transport SDK:n än använder.
 
     Ingen klient hade en egen gräns före 2026-11-09 (Fas 0-fyndet K6): SDK:ns
     standard är 600 s, så ett anrop som Vertex slutat svara på höll en av
@@ -523,7 +529,7 @@ def _tidsgrans(settings: Settings) -> httpx.Timeout:
     med marginal). Chatten har dessutom en egen, kortare gräns per steg i
     step_runner.
     """
-    return httpx.Timeout(float(settings.llm_timeout_s), connect=10.0)
+    return SdkTimeout(float(settings.llm_timeout_s), connect=10.0)
 
 
 _llm_client: AsyncOpenAI | None = None

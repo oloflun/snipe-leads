@@ -86,9 +86,23 @@ async def test_utan_database_url_ar_minneslaget_kvar():
 
 
 def test_llm_klienten_har_en_egen_tidsgrans():
+    import openai
+
     gr = llm._tidsgrans(_installningar(llm_timeout_s=90))
-    assert isinstance(gr, httpx.Timeout)
+    # SDK:ns egen typ, inte httpx.Timeout: från httpx2 2.17.0 (2026-11-30) vägrar
+    # klienten en tidsgräns ur paketet httpx, och varje LLM-klient föll då i bygget.
+    assert isinstance(gr, openai.Timeout)
     assert gr.read == 90 and gr.connect == 10
+
+
+def test_llm_klienten_gar_att_bygga_med_tidsgransen():
+    """Tidsgränsen ska gå att ge till SDK:ns klient, vilken version av underberoendet
+    (httpx2) som än installerats. Det här är felet Verify hittade 2026-11-30."""
+    from openai import AsyncOpenAI
+
+    klient = AsyncOpenAI(api_key="test-nyckel", base_url="http://127.0.0.1:9/v1",
+                         timeout=llm._tidsgrans(_installningar(llm_timeout_s=45)))
+    assert klient.timeout.read == 45 and klient.timeout.connect == 10
 
 
 def test_standardgransen_ar_langt_under_sdk_ns_tio_minuter():
