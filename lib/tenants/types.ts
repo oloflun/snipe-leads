@@ -117,6 +117,14 @@ export type Tenant = {
    */
   widgetInbjudan?: { rubrik: string; text: string };
   /**
+   * En kort rad som står ovanför widgetens knapp så länge chatten är stängd,
+   * till exempel "Behöver du hjälp?". Säger vad knappen är till för åt den
+   * som inte känner igen en chattknapp. Högst 40 tecken: den ska vara liten.
+   * Har kunden en etikett visas ingen `widgetInbjudan` — de står på samma
+   * plats, och den som står kvar går före den som kommer och går.
+   */
+  widgetEtikett?: string;
+  /**
    * Widgetens typsnitt, som nyckel i lib/fonts-tenant.ts. Sätts när kundens
    * sajt har ett eget typsnitt som chatten ska bära, så att panelen läses
    * som en del av sajten (Sebbes besked 2026-11-30, docs/BESLUT.md). Utan

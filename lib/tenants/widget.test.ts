@@ -102,6 +102,10 @@ test("inställningarna bär färg, namn och kontaktvägar, men ingen nyckel och 
   assert.equal(konfig.kontakt.epost, livrustning.company.email);
   assert.equal(konfig.kontakt.telefon, livrustning.company.phones[0]);
   assert.equal(konfig.kontakt.sida, "/kontakt");
+  // Raden ovanför knappen är kundens egen, och Livrustning har ingen inbjudan.
+  assert.equal(konfig.etikett, "Behöver du hjälp?");
+  assert.equal(konfig.inbjudan, undefined);
+  assert.equal(widgetKonfig({ ...livrustning, widgetEtikett: undefined }).etikett, undefined);
   const ra = JSON.stringify(konfig);
   assert.ok(!ra.includes(livrustning.supportKeyEnv), "namnet på nyckelvariabeln får inte följa med");
   assert.ok(!ra.includes(livrustning.publicKey ?? "saknas"), "nyckeln står redan i snippet:et, inte här");

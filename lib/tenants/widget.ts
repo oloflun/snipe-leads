@@ -109,6 +109,7 @@ export type WidgetKonfig = {
   toppText: string;
   text: string;
   inbjudan?: { rubrik: string; text: string };
+  etikett?: string;
   kontakt: { epost?: string; telefon?: string; sida?: string };
 };
 
@@ -126,6 +127,7 @@ export function widgetKonfig(tenant: Tenant): WidgetKonfig {
     toppText: `oklch(${morkTopp ? tenant.palette.paper : tenant.palette.ink})`,
     text: `oklch(${tenant.palette.ink})`,
     ...(tenant.widgetInbjudan ? { inbjudan: tenant.widgetInbjudan } : {}),
+    ...(tenant.widgetEtikett ? { etikett: tenant.widgetEtikett } : {}),
     kontakt: {
       epost: tenant.company.email || undefined,
       telefon: tenant.company.phones[0] || undefined,

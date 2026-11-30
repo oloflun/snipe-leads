@@ -9,6 +9,24 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Livrustnings widget får raden "Behöver du hjälp?" ovanför knappen (Sebbe)
+
+**Beslut.** Ovanför chattknappen på Livrustnings sajt står en liten rad,
+"Behöver du hjälp?", så länge chatten är stängd. Den gäller bara Livrustning och
+ersätter där bubblan som kom och gick ("Frågor om utbildningar?").
+
+**Resonemanget.** Sebbe: det ska stå "Behöver du hjälp?" ovanför widgeten "så man
+förstår att man ska trycka på den om man har någon fråga", gjort "snyggt och
+litet så det inte täcker för mycket", och det "gäller alltså endast" Livrustning.
+
+**I koden.** Nytt valfritt fält `widgetEtikett` i kundens configfil
+(`lib/tenants/types.ts`), som `/api/widget/<nyckel>` lämnar vidare och
+`public/widget.js` ritar som en tryckbar rad på 13 px. Andra kunder får ingen rad
+förrän de har fältet. Etiketten går före `widgetInbjudan`, eftersom de står på
+samma plats; Livrustnings inbjudan är därför borttagen.
+
+---
+
 ## 2026-11-30 — Widgeten bär kundens formspråk, inte Snajps (Sebbe)
 
 **Beslut.** Chattwidgeten på en kunds sajt ska anpassa sig efter kunden: färger,

@@ -69,7 +69,8 @@ Meddelanden mellan sidan och iframen (postMessage, bara mot vår origin):
 | Fokus | Öppnas panelen ställs markören i skrivfältet (på telefon bara i panelen, så att tangentbordet inte fälls upp). Stängs den går fokus tillbaka till knappen, med synlig ring när det skedde från tangentbordet. |
 | Sidbyten | Öppet eller stängt läge följer med mellan sidor i samma flik (`sessionStorage` på kundens origin). Ett återställt läge tar aldrig fokus. |
 | Samtalet | Följer med mellan sidor, omladdningar och flikar: identiteten ligger i iframens `localStorage` (vår origin, uppdelad per kundsajt av webbläsaren) och historiken hämtas från backenden. Efter ett dygn utan besök börjar besökaren om (`lib/sessionslagring.ts`). |
-| Inbjudan | Pratbubblan ur `widgetInbjudan` visas en gång per session efter 4,5 s, bara över 640 px bredd, och drar sig undan efter 12 s. |
+| Etikett | `widgetEtikett` (högst 40 tecken, till exempel "Behöver du hjälp?") står som en liten rad ovanför knappen så länge chatten är stängd, också på mobil. Den är tryckbar och öppnar chatten. Per kund: utan fältet visas ingen rad. |
+| Inbjudan | Pratbubblan ur `widgetInbjudan` visas en gång per session efter 4,5 s, bara över 640 px bredd, och drar sig undan efter 12 s. Visas inte för en kund som har en etikett. |
 | Minskad rörelse | Inget glider eller växer av sig självt. Knappens förstoring under pekaren står kvar, eftersom den bara sker på besökarens egen pekning. |
 | Språk | Svenska. Engelska bara när kundens sida själv är märkt `<html lang="en">`; inne i chatten väljer besökaren under Meny. |
 

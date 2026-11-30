@@ -219,6 +219,22 @@
     ".forsok{min-height:44px;padding:0 20px;border:0;border-radius:999px;cursor:pointer;" +
     "background:var(--a);color:var(--at);font-weight:600}" +
 
+    // Etiketten: en liten rad ovanför knappen som säger vad den är till för.
+    // Står kvar så länge chatten är stängd, och är själv tryckbar.
+    ".etikett{position:fixed;right:calc(var(--m) + env(safe-area-inset-right,0px));" +
+    "bottom:calc(var(--m) + var(--k) + 10px + env(safe-area-inset-bottom,0px));" +
+    "padding:6px 12px;border:0;border-radius:999px 999px 4px 999px;cursor:pointer;" +
+    "background:#fff;color:#17151a;font-size:13px;font-weight:600;line-height:1.3;white-space:nowrap;" +
+    "box-shadow:0 0 0 1px rgba(0,0,0,.08),0 8px 20px -10px rgba(0,0,0,.5);" +
+    "-webkit-tap-highlight-color:transparent;touch-action:manipulation;" +
+    "opacity:0;transform:translateY(4px);visibility:hidden;pointer-events:none;" +
+    "transition:opacity .2s ease,transform .2s cubic-bezier(.16,1,.3,1),visibility 0s linear .2s}" +
+    ".etikett.synlig{opacity:1;transform:none;visibility:visible;pointer-events:auto;transition-delay:0s}" +
+    "@media (hover:hover) and (pointer:fine){.etikett.synlig:hover{transform:translateY(-2px)}}" +
+    ".rot.oppen .etikett{opacity:0;transform:translateY(4px);visibility:hidden;pointer-events:none;" +
+    "transition-delay:0s,0s,.2s}" +
+    "@media (max-width:640px){.etikett{font-size:12.5px;padding:5px 11px}}" +
+
     // Inbjudan: pratbubblan ovanför knappen.
     ".inbjudan{position:fixed;right:calc(var(--m) + env(safe-area-inset-right,0px));" +
     "bottom:calc(var(--m) + var(--k) + 12px + env(safe-area-inset-bottom,0px));" +
@@ -242,6 +258,7 @@
     // "animeringar av" bara betyder ett rappare skrivbord.
     "@media (prefers-reduced-motion:reduce){" +
     ".knapp{transform:none}" +
+    ".etikett,.etikett.synlig,.etikett.synlig:hover,.rot.oppen .etikett{transform:none}" +
     ".panel,.rot.oppen .panel,.inbjudan,.inbjudan.synlig{transform:none;" +
     "transition:opacity .15s ease,visibility 0s linear .15s}" +
     ".rot.oppen .panel,.inbjudan.synlig{transition-delay:0s}" +
@@ -272,7 +289,7 @@
   var inbjudanTimer = null;
   var inbjudanBortTimer = null;
 
-  var vard, rot, panel, felKropp, knapp, stangKnapp, inbjudan;
+  var vard, rot, panel, felKropp, knapp, stangKnapp, inbjudan, etikett;
 
   function el(tagg, klass, text) {
     var e = document.createElement(tagg);
@@ -617,6 +634,34 @@
     }, 4500);
   }
 
+  // -- Etiketten ------------------------------------------------------------
+  // En kort rad ovanför knappen ("Behöver du hjälp?"), ur kundens
+  // inställningar. Till skillnad från inbjudan står den kvar, så den som inte
+  // känner igen en chattknapp ser vad den är till för. Skärmläsare får redan
+  // knappens egen etikett, så raden är dold för dem och står inte i tabbordningen.
+
+  function ritaEtikett(text) {
+    if (etikett) {
+      etikett.textContent = text;
+      return;
+    }
+    // Etiketten och inbjudan står på samma plats: etiketten går före.
+    doljInbjudan(false);
+    etikett = el("button", "etikett", text);
+    etikett.type = "button";
+    etikett.tabIndex = -1;
+    etikett.setAttribute("aria-hidden", "true");
+    etikett.addEventListener("click", function () {
+      visa(false);
+    });
+    etikett.addEventListener("pointerenter", forladda);
+    rot.insertBefore(etikett, knapp);
+    // Ett varv senare, så att den tonar in i stället för att slå upp.
+    window.setTimeout(function () {
+      etikett.classList.add("synlig");
+    }, 30);
+  }
+
   // -- Inställningarna ------------------------------------------------------
 
   function tillampaKonfig(k) {
@@ -636,11 +681,14 @@
         iframe.title = T.dialogMed + k.namn;
       }
     }
+    if (typeof k.etikett === "string" && k.etikett && k.etikett.length <= 40) {
+      ritaEtikett(k.etikett);
+    }
     var i = k.inbjudan;
     // Texterna kapas med flit: ett fält utan tak är ett fält som kan spränga
     // kundens layout.
     if (
-      i && typeof i.rubrik === "string" && typeof i.text === "string" &&
+      !etikett && i && typeof i.rubrik === "string" && typeof i.text === "string" &&
       i.rubrik && i.text && i.rubrik.length < 80 && i.text.length < 120
     ) {
       ritaInbjudan(i.rubrik, i.text);

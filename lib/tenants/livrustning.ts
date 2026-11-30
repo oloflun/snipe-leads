@@ -82,13 +82,11 @@ export const livrustning: Tenant = {
   integritetspolicy: "/integritetspolicy",
   kontaktsida: "/kontakt",
 
-  // Bubblan som frågar först. "Dygnet runt" är ett påstående om AGENTEN,
-  // som svarar när som helst — når frågan en människa säger chatten det
-  // själv i samma stund, så de två beskeden kan inte säga emot varandra.
-  widgetInbjudan: {
-    rubrik: "Frågor om utbildningar?",
-    text: "Jag svarar dygnet runt."
-  },
+  // Raden ovanför knappen (Sebbe 2026-11-30): så att man förstår att man
+  // ska trycka på den om man har en fråga. Den ersätter bubblan som kom och
+  // gick ("Frågor om utbildningar?" / "Jag svarar dygnet runt."), eftersom
+  // de två står på samma plats.
+  widgetEtikett: "Behöver du hjälp?",
 
   supportIntro: "Fråga om utbildningar, bokning, offert eller intyg.",
   supportPrompts: [
