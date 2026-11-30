@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
 import { isPlatformAdmin } from "@/lib/auth/admin";
+import { startsidaForInloggad } from "@/lib/vaxling-server";
 import { getWorkspaceContext, hasCompletedOnboarding } from "@/lib/workspace";
 
 /**
@@ -58,6 +59,8 @@ export async function redirectIfOnboarded(): Promise<void> {
   // "Fyll i affärskontext" i deras egen arbetsyta (/admin/arbetsyta), som är en
   // länk rakt hit. Undantaget gäller kravet, inte sidan.
   if (userId && (await hasCompletedOnboarding(userId))) {
-    redirect("/dashboard");
+    // Växlingen (steg 6.1, lib/vaxling.ts): /crm för en arbetsyta i läget crm,
+    // annars /dashboard som förut.
+    redirect(await startsidaForInloggad());
   }
 }

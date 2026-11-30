@@ -1,0 +1,186 @@
+/**
+ * Snajp CRM:s navigering som ett register (docs/crm/MIGRERING-FUNKTIONSLISTA.md
+ * § Navigeringen i det nya gränssnittet, DESIGN-CRM.md § Skalet).
+ *
+ * Sidofältet visar huvudkategorier (Kunder, Leads, Support, Data ...). Ett tryck
+ * på en kategori byter sidofältets innehåll mot kategorins poster (Antons
+ * beställning 2026-11-28). Översikt, Inställningar och Till arbetsytan står fast.
+ *
+ * Sidofältet, kommandopaletten, strandningsskyddet och notisräknaren läser alla
+ * härifrån, så att en ny vy läggs till på ETT ställe: steget som bygger vyn lägger
+ * dess post här (eller slår om `byggd` till sant). Bara poster som gör något visas:
+ * en post med `byggd: false` står i registret men syns ingenstans, och en kategori
+ * utan synlig post syns inte heller.
+ *
+ * Vem som ser en post (`produkt`, `tillagg`, `roll`) är en ritregel, inte en
+ * grind. Grindarna sitter i servern och i proxyn (Sekretess punkt 5 till 8).
+ */
+import { Database, Headset, LayoutDashboard, Receipt, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { OBJEKT, type Objekt, type Ton } from "@/components/crm/app/kit";
+import type { AddonKey } from "@/lib/addons";
+import type { Localized } from "@/lib/i18n";
+import type { ProductKey } from "@/lib/routes";
+
+/** Sidofältets huvudkategorier, i den ordning de står. */
+export type Kategori = "kunder" | "leads" | "kundtjanst" | "kvitton" | "data" | "plattform";
+
+export const KATEGORIER: { nyckel: Kategori; namn: Localized; ikon: LucideIcon; ton: Ton }[] = [
+  { nyckel: "kunder", namn: { sv: "Kunder", en: "Customers" }, ikon: Users, ton: "bla" },
+  { nyckel: "leads", namn: { sv: "Leads", en: "Leads" }, ikon: OBJEKT.leads.ikon, ton: "ockra" },
+  { nyckel: "kundtjanst", namn: { sv: "Support", en: "Support" }, ikon: Headset, ton: "mossa" },
+  { nyckel: "kvitton", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, ton: "mineral" },
+  { nyckel: "data", namn: { sv: "Data", en: "Data" }, ikon: Database, ton: "sigill" },
+  { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" }, ikon: ShieldCheck, ton: "mineral" }
+];
+
+/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, och samtal att ringa i dag. */
+export type Raknare = "leadsnotiser" | "ringidag";
+
+export type Navpost = {
+  /** Postens nyckel, samma som vägen under `/crm`: `bolag`, `iris/leads`. */
+  nyckel: string;
+  /** Kategorin posten står i. Saknas för de fasta posterna (Översikt). */
+  kategori?: Kategori;
+  /** Namnet i kommandopaletten och i sidhuvudet. */
+  namn: Localized;
+  /** Kortare namn i sidofältet, där kategorin redan står ovanför ("Översikt" under Leads). */
+  kortnamn?: Localized;
+  ikon: LucideIcon;
+  ton: Ton;
+  /** Syns bara när arbetsytan har produkten (`products` i DashboardState). */
+  produkt?: ProductKey;
+  /** Syns bara när arbetsytan har tillägget (`addons`). */
+  tillagg?: AddonKey;
+  /** Syns bara för plattformsadmin. */
+  roll?: "plattformsadmin";
+  /** Falskt tills steget som bygger vyn slår på den. En post som inte gör något visas aldrig. */
+  byggd: boolean;
+  /** Ett tal på posten (ockra, som `crm-railtal`). */
+  raknare?: Raknare;
+};
+
+/** De vyer som har ett objekt i verktygslådan (kit.tsx: OBJEKT), med namn, ikon och ton därifrån. */
+function fran(objekt: Objekt, kategori?: Kategori, extra?: Partial<Navpost>): Navpost {
+  const o = OBJEKT[objekt];
+  return { nyckel: objekt, kategori, namn: o.namn, ikon: o.ikon, ton: o.ton, byggd: true, ...extra };
+}
+
+const OVERSIKT_KORT: Localized = { sv: "Översikt", en: "Overview" };
+
+export const NAVPOSTER: Navpost[] = [
+  fran("oversikt"),
+  // Kunder: registret och arbetet med det. Kunder och Data är tillägget Snajp CRM
+  // (steg 6.1, UI-16, funktionslistan "alla med CRM-tillägget"): bara de sju posterna
+  // grindas på det, och vyerna visar själva helsidan när det saknas (KraverTillagg).
+  fran("bolag", "kunder", { tillagg: "crm" }),
+  fran("personer", "kunder", { tillagg: "crm" }),
+  fran("affarer", "kunder", { tillagg: "crm" }),
+  fran("uppgifter", "kunder", { tillagg: "crm" }),
+  // Leads (produkten Leads). Översikten (steg 4.11) leder kategorin.
+  {
+    nyckel: "iris",
+    kategori: "leads",
+    namn: { sv: "Leads-översikt", en: "Leads overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "ockra",
+    produkt: "leads",
+    byggd: true
+  },
+  // Steg 4.2: Iris leads som lista och panel (components/crm/app/iris/LeadsVy.tsx).
+  fran("leads", "leads", { nyckel: "iris/leads", produkt: "leads" }),
+  // Steg 4.6: Iris konversationer, tråd- och inkorgsvyn (components/crm/app/iris/KonversationerVy.tsx).
+  // Räknaren för olästa notiser står här, som på dagens flik Konversationer (LR-004), och därmed på kategorin.
+  fran("konversationer", "leads", { nyckel: "iris/konversationer", produkt: "leads", raknare: "leadsnotiser" }),
+  // Steg 4.8: Iris samtal, återkopplingen och ringlistan (components/crm/app/iris/SamtalVy.tsx), med räknaren "ring i dag".
+  fran("samtal", "leads", { nyckel: "iris/samtal", produkt: "leads", raknare: "ringidag" }),
+  // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
+  fran("utkast", "leads", { nyckel: "iris/utkast", produkt: "leads" }),
+  // Steg 4.7: Iris uppföljningar, väntar på ditt ja, nästa uppföljning och skickade (components/crm/app/iris/UppfoljningarVy.tsx).
+  fran("uppfoljningar", "leads", { nyckel: "iris/uppfoljningar", produkt: "leads" }),
+  // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).
+  fran("korningar", "leads", { nyckel: "iris/korningar", produkt: "leads" }),
+  // Steg 4.9: Iris listor, import i steg, säljlistan och befintliga kunder (components/crm/app/iris/ListorVy.tsx).
+  // Ingen grind på tillägget leadlists: kundlistan (befintliga kunder) gäller Iris också och finns utan det (LK-147).
+  fran("listor", "leads", { nyckel: "iris/listor", produkt: "leads" }),
+  // Steg 4.10: Iris kampanjer och erbjudanden, två vyer av samma sida (components/crm/app/iris/KampanjerVy.tsx).
+  fran("kampanjer", "leads", { nyckel: "iris/kampanjer", produkt: "leads" }),
+  // Support (produkten Support). Översikten först; ärendena kommer i steg 5.7.
+  {
+    nyckel: "kundtjanst",
+    kategori: "kundtjanst",
+    namn: { sv: "Support-översikt", en: "Support overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "mossa",
+    produkt: "support",
+    byggd: true
+  },
+  fran("synk", "data", { tillagg: "crm" }),
+  fran("sparrar", "data", { tillagg: "crm" }),
+  fran("utvecklare", "data", { tillagg: "crm" })
+];
+
+/** Det skalet vet om den som tittar: samma fält som `useDashboard()`. */
+export type Navlage = {
+  products: readonly ProductKey[];
+  addons: readonly AddonKey[];
+  isPlatformAdmin: boolean;
+  /**
+   * Når arbetsytan tillägget Snajp CRM, enligt backenden (Tillagg.tsx: `useTillgang`).
+   * Provperioden ger tillgång utan att tillägget står i `addons`, så backendens besked
+   * går före. Saknas fältet avgör `addons`.
+   */
+  crm?: boolean;
+};
+
+/** Får den som tittar se posten, bortsett från om den är byggd. */
+export function narbar(post: Navpost, lage: Navlage): boolean {
+  if (post.produkt && !lage.products.includes(post.produkt)) return false;
+  if (post.tillagg === "crm" && lage.crm !== undefined) {
+    if (!lage.crm) return false;
+  } else if (post.tillagg && !lage.addons.includes(post.tillagg)) return false;
+  if (post.roll === "plattformsadmin" && !lage.isPlatformAdmin) return false;
+  return true;
+}
+
+/** Posterna som syns för den som tittar, i registrets ordning. */
+export function synligaPoster(lage: Navlage): Navpost[] {
+  return NAVPOSTER.filter((p) => p.byggd && narbar(p, lage));
+}
+
+/** De fasta posterna överst (Översikt). */
+export function fastaPoster(lage: Navlage): Navpost[] {
+  return synligaPoster(lage).filter((p) => !p.kategori);
+}
+
+export type SynligKategori = (typeof KATEGORIER)[number] & { poster: Navpost[] };
+
+/** Kategorierna med sina synliga poster. En kategori utan synlig post är borta. */
+export function synligaKategorier(lage: Navlage): SynligKategori[] {
+  const poster = synligaPoster(lage);
+  return KATEGORIER.map((k) => ({ ...k, poster: poster.filter((p) => p.kategori === k.nyckel) })).filter((k) => k.poster.length > 0);
+}
+
+/** Vägen under roten, utan roten och utan snedstreck i ändarna: `/crm/iris/leads` blir `iris/leads`. */
+export function vagUnder(vag: string, bas: string): string {
+  if (!vag.startsWith(bas)) return "";
+  return vag.slice(bas.length).replace(/^\/+|\/+$/g, "");
+}
+
+/**
+ * Posten adressen hör till: den längsta nyckeln som adressen börjar med, så att
+ * `iris/leads/42` hör till `iris/leads` och `iris` till Leads-översikten. Roten
+ * är översikten.
+ */
+export function postForVag(vag: string, bas: string): Navpost | undefined {
+  const under = vagUnder(vag, bas) || "oversikt";
+  let bast: Navpost | undefined;
+  for (const p of NAVPOSTER) {
+    if ((under === p.nyckel || under.startsWith(`${p.nyckel}/`)) && (!bast || p.nyckel.length > bast.nyckel.length)) bast = p;
+  }
+  return bast;
+}
+
+/** En post ur registret på nyckeln, byggd eller inte. */
+export const navpost = (nyckel: string) => NAVPOSTER.find((p) => p.nyckel === nyckel);

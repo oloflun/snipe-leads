@@ -1,17 +1,17 @@
-"""INV-SEO-001: sökordssidorna hänger ihop, och priserna i länkarna följer prislistan.
+"""INV-SEO-001: sökordssidorna hänger ihop, och inga priser står i dem.
 
 Anton 2026-11-05: Snajp syntes bara på varumärket. Sajten hade tre produkt-
 adresser utan sökord i titeln och utan H1, och FAQ:ns svar saknades i HTML:en.
-Samma dag: "se till att priserna automatiskt uppdateras i länkarna vid ändring
-på hemsidan".
+Anton 2026-11-29: "Ta bort priserna från ALLA vyer". Prisraden i sökträffarna
+och `offers` i schemat är borta, och grinden håller dem borta.
 
 Grinden läser källan och fäller:
 
 * en post i lib/landningar.ts utan egen mapp, innehåll, schema eller tenantspärr;
 * en titel som är dubblett, längre än vad Google visar (60 tecken) eller har ett
   tankstreck; en beskrivning utanför 70 till 160 tecken;
-* ett kronbelopp skrivet för hand i sidornas metadata, sökordssidornas innehåll,
-  schemat eller llms.txt (allt ska räknas ur lib/pricing.ts);
+* ett kronbelopp, eller ett belopp ur lib/pricing.ts, i sidornas metadata,
+  sökordssidornas innehåll, schemat eller llms.txt;
 * att hjälterubriken slutar vara en h1, eller att FAQ-svaren åter tas ur HTML:en.
 """
 
@@ -87,11 +87,6 @@ def _sidor() -> list[Path]:
     return sorted((ROOT / "app").rglob("page.tsx"))
 
 
-#: `${prisrad("leads")}` blir t.ex. "Från 4 490 kr/mån." när sidan renderas. Längden
-#: mäts med ett femsiffrigt belopp, så att en titel inte går över gränsen den
-#: dag ett pris passerar 9 999 kr.
-_PRISRAD = re.compile(r"\$\{prisrad\([^)]*\)\}")
-_STORSTA_PRISRAD = "Från 99 999 kr/mån."
 #: Titeln och beskrivningen i ett `sidmeta({ vag, titel, beskrivning })`-anrop.
 _SIDMETA = re.compile(
     r"sidmeta\(\{\s*vag:[^,]+,\s*titel:\s*([\"`])(?P<titel>.*?)\1,\s*beskrivning:\s*([\"`])(?P<beskrivning>.*?)\3",
@@ -103,7 +98,7 @@ def _metatext(falt: str) -> list[tuple[str, str]]:
     ut = []
     for sida in _sidor():
         for m in _SIDMETA.finditer(sida.read_text(encoding="utf-8")):
-            ut.append((sida.relative_to(ROOT).as_posix(), _PRISRAD.sub(_STORSTA_PRISRAD, m.group(falt))))
+            ut.append((sida.relative_to(ROOT).as_posix(), m.group(falt)))
     return ut
 
 
@@ -144,14 +139,43 @@ _PRISBARARE = [
     "components/marketing/Sidfot.tsx",
 ]
 
+#: Allt ovan plus de publika ytor som förr bar Snajps eller konkurrenternas priser:
+#: FAQ:n, jämförelsetabellerna och startsidans paketsektion (Anton 2026-11-29).
+_PUBLIKA = [
+    *_PRISBARARE,
+    "lib/faq.ts",
+    "lib/jamforelser.ts",
+    "components/marketing/LandingPhoto.tsx",
+    "components/marketing/PaketKontakt.tsx",
+]
+
 
 def test_inga_handskrivna_priser():
     fel = [
         f"{rel}: {m.group(0)}"
-        for rel in _PRISBARARE
+        for rel in _PUBLIKA
         for m in _KRONOR.finditer(_utan_kommentarer(_las(rel)))
     ]
-    assert not fel, "Priset ska räknas ur lib/pricing.ts (prisrad, paketpris, formateraPris):\n" + "\n".join(fel)
+    assert not fel, "Inga priser i publika vyer (Anton 2026-11-29):\n" + "\n".join(fel)
+
+
+#: Vägarna ett pris ur lib/pricing.ts tar ut på sajten. Anton 2026-11-29: "Ta bort
+#: priserna från ALLA vyer". Prislistan finns kvar för adminens intäktsvyer, men
+#: inget publikt får läsa beloppen, och schemat får inget `offers`.
+_PRISVAGAR = re.compile(
+    r"\b(?:prisrad|paketpris|formateraPris|prisPerManad|PRIS_PREFIX|PER_MANAD|PRIS_SAKNAS|"
+    r'UPPSTARTSAVGIFT|EXTRA_PROSPEKT_PRIS|EXTRA_MEJL_PRIS|besparingPerManad)\b|\boffers:|"Offer"|kr/mån|SEK/mo'
+)
+
+
+def test_inga_priser_i_publika_vyer():
+    fel = [
+        f"{rel}: {rad.strip()[:100]}"
+        for rel in _PUBLIKA
+        for rad in _utan_kommentarer(_las(rel)).splitlines()
+        if _PRISVAGAR.search(rad)
+    ]
+    assert not fel, "Inga priser i publika vyer (Anton 2026-11-29):\n" + "\n".join(fel)
 
 
 def test_ingen_handskriven_bindningstid():
@@ -169,8 +193,11 @@ def test_ingen_handskriven_bindningstid():
 def test_grinden_fäller_ett_handskrivet_pris():
     assert _KRONOR.search('beskrivning: "Från 4 490 kr/mån."')
     assert _KRONOR.search("kostar 3990 kr")
-    assert not _KRONOR.search("beskrivning: `Ni godkänner. ${prisrad(\"leads\")}`")
     assert not _KRONOR.search("en demo på 15 till 20 minuter")
+    assert _PRISVAGAR.search("beskrivning: `Ni godkänner. ${prisrad(\"leads\")}`")
+    assert _PRISVAGAR.search("offers: { price: 4490 }")
+    assert not _PRISVAGAR.search("Hör av er, så sätter vi ihop ett förslag.")
+    assert not _PRISVAGAR.search("answers what it has support for and offers to have a colleague")
 
 
 #: Antons regel 2026-11-06: produkten heter supportagent i all text på sajten.

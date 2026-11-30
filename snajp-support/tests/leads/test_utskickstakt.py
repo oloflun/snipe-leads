@@ -39,11 +39,16 @@ def _godkanda(storage: MemoryStorage, antal: int, *, start: datetime, svarat: bo
     """`antal` godkända utkast till olika bolag, köade en minut isär (äldst först)."""
     ids = []
     for i in range(antal):
-        item_id, thread_id, _ = _seed(storage, scheduled_at=start + timedelta(minutes=i))
+        item_id, thread_id, message_id = _seed(storage, scheduled_at=start + timedelta(minutes=i))
         trad = storage.outreach_threads[TENANT][thread_id]
         trad["prospect_email"] = f"info@bolag{i}.se"
         if svarat:
             trad["last_inbound_at"] = start - timedelta(days=1)
+            # Ett svar i tråden: utkastet skrevs efter leadets svar (spärren
+            # före svaret, scheduler.skrivet_fore_svaret, släpper bara det).
+            next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)["created_at"] = (
+                start - timedelta(days=1) + timedelta(minutes=10)
+            ).isoformat()
         post = next(p for p in storage.send_queue[TENANT] if p["id"] == item_id)
         post["gate_checks"] = {"approved_by": "human", "via": "granskningskön", "godkand_i": "main"}
         ids.append(item_id)

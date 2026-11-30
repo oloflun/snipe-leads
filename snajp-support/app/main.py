@@ -25,15 +25,20 @@ from .api import (
     admin_utkastsvep,
     admin_webbpool,
     admin_kunddata,
+    admin_crm,
     admin_listor,
+    admin_plattformsarenden,
     admin_profil,
     analytics,
     bookkeeping,
     chat,
     chattar,
+    crm,
+    crm_v1,
     demo,
     drafts,
     drift,
+    hjalp,
     inbox,
     integrationer,
     kanaler,
@@ -46,6 +51,7 @@ from .api import (
     leads_massatgard,
     leads_suite,
     leads_uppfoljningar,
+    plattformsarenden,
     rules,
     sending_domains_api,
     support_config,
@@ -371,6 +377,21 @@ async def lifespan(app: FastAPI):
 
         trial_task = asyncio.create_task(run_trial_paminnare(app.state))
 
+    # CRM:ets webhooks ut (migration 162): skickar köade leveranser med
+    # omförsök. Se app/crm/webhooks.py. Körs alltid: utan webhooks är varvet
+    # en läsning ur minnet.
+    from .crm.webhooks import run_webhookjobb
+
+    webhook_task = asyncio.create_task(run_webhookjobb(app.state))
+
+    # CRM:ets papperskorgar töms efter 30 dagar av ett jobb, en gång per dygn,
+    # också hos en kund som aldrig skriver igen. Se app/crm/stadning.py.
+    stadjobb_task = None
+    if settings.crm_stadjobb:
+        from .crm.stadning import run_stadjobb
+
+        stadjobb_task = asyncio.create_task(run_stadjobb(app.state))
+
     # Gallringen: raderar kunddata äldre än kundens beslutade period, högst en
     # gång per dygn; i en spegel bara det synken inte för över. AV som
     # standard (GALLRING_AKTIV). Se app/jobs/gallring.py och migration 119, 133.
@@ -397,7 +418,7 @@ async def lifespan(app: FastAPI):
     uppgifter = [
         t
         for t in (poller_task, send_scheduler_task, stadare_task, trial_task, gallring_task, vertex_task,
-                  *chat_worker_tasks, *leads_worker_tasks)
+                  webhook_task, stadjobb_task, *chat_worker_tasks, *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:
@@ -485,6 +506,11 @@ app.include_router(admin_webbpool.router)
 app.include_router(admin_utkastsvep.router)
 # Kopiera eller flytta en leadslista till en annan kund; se api/admin_listor.py.
 app.include_router(admin_listor.router)
+# Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md): hjälpsamtalet och
+# felrapporterna under hjälpens egen nyckel, adminlistan under master-nyckeln.
+app.include_router(hjalp.router)
+app.include_router(plattformsarenden.router)
+app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
 # Journalens tenant-scopade förbrukning (Livrustning-piloten) — samma fråga
@@ -494,6 +520,12 @@ app.include_router(bookkeeping.router)
 # Kvittohanteraren — produktytan som ersatte bokföringsagenten (2026-09-16).
 # Bokföringsroutern ovan står kvar som maskineri (SIE-exporten m.m.).
 app.include_router(kvitton.router)
+# Snajp CRM (migration 160): det publika, versionerade API:t och appens
+# egen yta för nycklar och översikt. Se api/crm_v1.py och api/crm.py.
+app.include_router(crm_v1.router)
+app.include_router(crm.router)
+# Supportens sida av synkens felrapporter (migration 163); se api/admin_crm.py.
+app.include_router(admin_crm.router)
 
 # Ohanterade fel hamnar i platform_events i stället för att rulla förbi i
 # Renders stdout och försvinna vid nästa spin-down (migration 026).

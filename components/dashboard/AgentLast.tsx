@@ -12,7 +12,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
  *
  * Klicket ska inte vara en 404 — posten står i menyn med flit (säljytan),
  * och den som klickar har just visat intresse. Vyn säger vad agenten gör,
- * vad den kostar och hur man provar eller lägger till den. Ingen grind
+ * vad som ingår och hur man provar eller lägger till den. Ingen grind
  * öppnas här: entitlementen sätts bara via paketbytet i Inställningar →
  * Plan (set_workspace_products), och tills dess svarar varje datayta för
  * agenten som förut.
@@ -46,7 +46,7 @@ const AGENT_FOR_PRODUKT: Record<ProductKey, { paketId: string; demoVag: string; 
 };
 
 export function AgentLast({ product }: Readonly<{ product: ProductKey }>) {
-  const { locale, text } = useLocale();
+  const { text } = useLocale();
   const agent = AGENT_FOR_PRODUKT[product];
   const paket = PAKET.find((p) => p.id === agent.paketId);
   if (!paket && product === "bookkeeping") {
@@ -86,21 +86,10 @@ export function AgentLast({ product }: Readonly<{ product: ProductKey }>) {
           ))}
         </ul>
 
-        <div className="mt-8 flex flex-wrap items-baseline gap-x-3 border-t border-ink/15 pt-6">
-          {paket.prisPerManad === null ? (
-            <span className="text-[1.0625rem] font-semibold">
-              {text({ sv: "Pris vid kontakt", en: "Price on request" })}
-            </span>
-          ) : (
-            <>
-              <span className="text-[15px] text-ink-muted">{text({ sv: "från", en: "from" })}</span>
-              <span className="font-display text-[2.5rem] font-semibold leading-none text-warning">
-                {paket.prisPerManad.toLocaleString(locale === "en" ? "en-GB" : "sv-SE")}
-              </span>
-              <span className="text-[15px] text-ink-muted">{text({ sv: "kr/mån", en: "SEK/mo" })}</span>
-            </>
-          )}
-          <span className="basis-full text-[14px] leading-6 text-ink-subtle">
+        {/* Inget belopp: priset sätts per kund (Antons beslut 2026-11-29).
+            Vägen vidare är kontakt, via Plan och fakturering. */}
+        <div className="mt-8 border-t border-ink/15 pt-6">
+          <span className="block text-[14px] leading-6 text-ink-subtle">
             {text({
               sv: "Läggs till på ert befintliga paket — bytet gäller direkt, och er gratisperiod påverkas inte.",
               en: "Added to your current plan. The change applies right away and your free trial is not affected."

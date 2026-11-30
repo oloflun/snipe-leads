@@ -123,8 +123,9 @@ export const shared = {
     en: "Do not hesitate to *get in touch*."
   },
   closingBody: {
-    sv: "Har något inte fungerat som det ska, eller har du bara en fråga? Hör av dig så hjälper vi dig vidare.",
-    en: "Has something not worked the way it should, or do you simply have a question? Get in touch and we will help you on."
+    // Antons lydelse 2026-11-30.
+    sv: "Har ni gått i funderingar om att effektivisera er mötesbokning eller support? Hör av er så kollar vi hur vi skulle kunna hjälpa er, det kostar inget.",
+    en: "Have you been thinking about making your meeting booking or support more efficient? Get in touch and we'll look at how we could help you, at no cost."
   },
   closingCta: { sv: KONTAKT_MEJL, en: KONTAKT_MEJL },
   //: Ersätter "Sverige · GDPR · RLS" i hjältebilden.
@@ -152,7 +153,7 @@ export const shared = {
   //: till, bokmärker och skickar vidare. Priser är kvar som ankare av precis
   //: det gamla skälet — prissektionen är en del av säljargumentet där den står.
   menyBokaDemo: { sv: "Boka demo", en: "Book a demo" },
-  menyPriser: { sv: "Priser & planer", en: "Pricing & plans" },
+  menyPriser: { sv: "Pris och offert", en: "Pricing and quotes" },
   menyFaq: { sv: "FAQ", en: "FAQ" },
   menyTeam: { sv: "Vårt team", en: "Our team" },
   menyDataskydd: { sv: "Dataskydd", en: "Data protection" },
@@ -167,28 +168,15 @@ export const shared = {
   vilkaLank: { sv: "Läs mer om oss", en: "More about us" },
   fragorLank: { sv: "Fler frågor och svar", en: "More questions and answers" },
   footerPlats: { sv: "Göteborg och Umeå · Sverige", en: "Gothenburg and Umeå · Sweden" },
-  gdprRubrik: { sv: "Kunddata hanteras skilt, aldrig publikt", en: "Customer data is kept separate, never public" },
-  //: Texten säger numera OCKSÅ att mejltexten skickas till en AI-leverantör.
-  //:
-  //: Den gjorde inte det förut, och det var den sortens utelämnande som inte
-  //: syns förrän en inköpares jurist läser stycket och undrar vad mer som
-  //: inte står där. Produkten ÄR en språkmodell; att inte nämna att texten
-  //: bearbetas av en var att sälja på en halv beskrivning.
-  //:
-  //: Formuleringen är gjord mer specifik, inte mer försiktig. "Vi säger vad
-  //: vi faktiskt gör" väger tyngre hos en svensk B2B-köpare än trygghetsord,
-  //: och isoleringen mellan kunder är fortfarande det första som står.
+  //: Antons ord 2026-11-30: kort och lugnt, GDPR, skyddad data inom EU, och
+  //: resten i integritetspolicyn. Den förra texten lovade dessutom att
+  //: AI-leverantören "inte tränar på" texten, vilket integritetspolicyn med
+  //: flit inte lovar, och att inget mejl går ut utan godkännande, vilket inte
+  //: gäller när kunden valt mer självständighet.
+  gdprRubrik: { sv: "Dataskydd", en: "Data protection" },
   gdprText: {
-    sv: "Varje kunds data ligger i en egen avgränsning och kan bara läsas av den kunden — " +
-      "det är en spärr i databasen, inte en inställning i koden. Ingenting publiceras, och " +
-      "ingen kunds uppgifter delas med en annan kund. För att skriva svaret skickas mejltexten till vår " +
-      "AI-leverantör, som behandlar den åt oss och inte tränar på den. Inget mejl går ut " +
-      "utan att en människa godkänt det.",
-    en: "Every customer's data sits in its own boundary and can only be read by that customer — " +
-      "enforced in the database, not by a setting in the code. Nothing is published, and no " +
-      "customer's data is shared with another customer. To write the reply, the email text is sent to our AI " +
-      "provider, which processes it on our behalf and does not train on it. No email goes out " +
-      "without a person approving it."
+    sv: "Vi hanterar alla uppgifter enligt GDPR. All data är skyddad och lagras inom EU.",
+    en: "We handle all data in line with the GDPR. All data is protected and stored in the EU."
   },
   gdprLank: {
     sv: "Läs hela integritetspolicyn",
@@ -216,26 +204,25 @@ export const leadsCopy: ProductCopy = {
     en: "Change, improve or rewrite the example email below by pressing the buttons."
   },
   exampleNote: { sv: "", en: "" },
+  // Anton 2026-11-30: specifikt och professionellt, inget som inte stämmer.
+  // Varje rad är belagd i koden: utskicksnivåerna, svarsspärren
+  // (scheduler.skrivet_fore_svaret), researchen per bolag, avregistreringen.
   limitsHeading: {
-    sv: "Byggd för att vara tryggt att använda",
-    en: "Built to be safe to use"
+    sv: "Kontrollen ligger hos er",
+    en: "You stay in control"
   },
   limits: [
     {
-      sv: "Skickar aldrig något du inte har läst och godkänt.",
-      en: "Never sends anything you have not read and approved."
+      sv: "Ni väljer hur mycket Iris skickar själv: bara utkast, första mejlet eller hela vägen till bokat möte. De tre första utskicken granskar ni alltid.",
+      en: "You decide how much Iris sends on its own: drafts only, the first email, or all the way to a booked meeting. You always review the first three sends."
     },
     {
-      sv: "Slutar följa upp i samma sekund som någon svarar.",
-      en: "Stops following up the second someone replies."
+      sv: "Iris kontaktar bara bolag som matchar er målgrupp. Bolag utanför målgruppen sorteras bort innan något mejl skrivs.",
+      en: "Iris only contacts companies that match your target audience. Companies outside it are filtered out before any email is written."
     },
     {
-      sv: "Skriver inte samma mejl till hundra bolag.",
-      en: "Does not write the same email to a hundred companies."
-    },
-    {
-      sv: "Säkerhet och kontroll från början.",
-      en: "Safety and control from the start."
+      sv: "När ett bolag tackar nej stoppas alla automatiska utskick och uppföljningar till det bolaget.",
+      en: "When a company declines, every automatic send and follow-up to that company stops."
     }
   ]
 };
@@ -264,25 +251,21 @@ export const supportCopy: ProductCopy = {
     en: "The knowledge base and inbox in this demo are example data."
   },
   limitsHeading: {
-    sv: "Byggd för att vara tryggt att använda",
-    en: "Built to be safe to use"
+    sv: "Kontrollen ligger hos er",
+    en: "You stay in control"
   },
   limits: [
     {
-      sv: "Hittar aldrig på ett svar. Skickar det vidare till manuell hantering.",
-      en: "Never invents an answer. It passes the case on for manual handling."
+      sv: "Svarar bara utifrån er kunskapsbas. Saknas underlag går ärendet till en handläggare hos er.",
+      en: "Answers only from your knowledge base. Where the material is missing, the case goes to someone on your team."
     },
     {
-      sv: "Lovar inga betalningar, inga återbetalningar och fattar inga juridiska beslut.",
-      en: "Promises no payments, no refunds and makes no legal decisions."
+      sv: "Återbetalningar, juridiska frågor och GDPR-ärenden går alltid till en människa, med hela ärendehistoriken.",
+      en: "Refunds, legal questions and GDPR cases always go to a person, with the full case history."
     },
     {
-      sv: "Säkerhet och kontroll från början.",
-      en: "Safety and control from the start."
-    },
-    {
-      sv: "Agenterna vet sina gränser.",
-      en: "The agents know their limits."
+      sv: "Lovar aldrig betalningar eller återbetalningar och fattar inga beslut i kundens ärende.",
+      en: "Never promises payments or refunds and makes no decisions on the customer's case."
     }
   ]
 };

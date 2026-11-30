@@ -62,6 +62,16 @@ CATEGORY_LABELS = {
     "ovrigt": "Övrigt",
 }
 
+# Kunskapsbasens kategorier: supportens fack plus "salj" (sv "Erbjudande och
+# säljfakta", en "Offer and sales facts"), kundens tjänster, målgrupp, bevis
+# och pris för leadsagenten Iris (kunddemon 2026-11-24). "salj" är INGET
+# ärendefack: triage, ärenden, regler och agentens verktyg läser CATEGORIES
+# ovan och får aldrig välja det. Därför står det inte heller i
+# CATEGORY_LABELS (api/leads.py väljer ärendefack ur den). MÅSTE matcha
+# ss_knowledge_base_category_check (migration 153).
+KB_SALJ = "salj"
+KB_CATEGORIES = (*CATEGORIES, KB_SALJ)
+
 # Miljöer som bär eller speglar riktig kunddata. `development` står med MED
 # FLIT: Railway-miljön development är en spegel av produktionen (se CLAUDE.md),
 # alltså riktiga kunders mejladresser och ärenden. En "det är bara dev"-
@@ -466,6 +476,15 @@ class Settings(BaseSettings):
     # (lib/admin/halsa.ts). 0 = grinden avstängd (test/dev utan databas har
     # inget att skydda). Sätts per miljö via LEADS_DAILY_TOKEN_BUDGET.
     leads_daily_token_budget: int = 2_000_000
+    # Dagstaket för Iris-leads (app/leads/dagstak.py, Antons beslut
+    # 2026-11-29: "Cappa leads för kunder (ej Admin) till 50 per dag"): högst
+    # så många beställda Iris-leads per kund och svensk kalenderdag, kundens
+    # egna körningar och autopilotens tillsammans. Testkörningar räknas inte.
+    # 0 = inget tak. Via LEADS_DAGSTAK.
+    leads_dagstak: int = 50
+    # Arbetsytor som aldrig stoppas av dagstaket (plattformens egna): komma-
+    # separerade tenant-id eller slugs. Tom som standard. Via LEADS_DAGSTAK_UNDANTAG.
+    leads_dagstak_undantag: str = ""
     # Supportens dygnstak (app/budget.py, Livrustning-piloten): max summa
     # tokens_in+tokens_out per tenant och rullande 24 timmar för agent_type
     # 'support'. 0 = avstängd (default — taket sätts per miljö via
@@ -503,6 +522,27 @@ class Settings(BaseSettings):
     # databasen), tidigast den här timmen. Loopen tittar en gång i timmen.
     gallring_timme: int = 3
     gallring_kontroll_sekunder: int = 3600
+    # CRM:ets städjobb (app/crm/stadning.py): tömmer papperskorgarna efter 30
+    # dagar, en gång per dygn, också hos en kund som inte skriver något. PÅ
+    # som standard; CRM_STADJOBB=0 stänger av det.
+    crm_stadjobb: bool = True
+    # En synkkörning med fel blir ett plattformsärende (app/crm/supportrapport.py,
+    # `skapa_arende`), med numret på körningen. PÅ som standard;
+    # CRM_SUPPORTARENDEN=0 stänger av det, och rapporten väntar då på ett nummer
+    # för hand (POST /api/admin/crm/supportrapporter/.../arende).
+    crm_supportarenden: bool = True
+    # Provperioden ger tillgång till CRM-API:t bara när CRM_OPPEN=1
+    # (app/crm/tillgang.py, SEC-15/REL-23 2026-11-29). AV som standard: tills
+    # CRM:et öppnas för kunderna (fas 6) når bara den med tillägget `crm` i
+    # workspaces.addons API:t, så att ingen kund i provperiod skapar nycklar
+    # eller webhooks i ett ej lanserat CRM.
+    crm_oppen: bool = False
+    # SCB:s företagsregister (app/crm/scb.py), bara bolagsnivå. Nyckeln är
+    # personlig, hämtas i SCB:s Registreringsportal och skickas i X-API-Key
+    # (det nya API:t, apiafr.scb.se; de gamla certifikaten gäller inte).
+    # Tom nyckel = uppslaget är inte konfigurerat (503 enrichment_not_configured).
+    scb_api_nyckel: str = ""
+    scb_bas_url: str = "https://apiafr.scb.se"
     # Fas R2 (bd snipe-cku): semantisk svarscache. "off" (default): cachen
     # rörs aldrig — varken lookup eller store, inte ens ett embedding-anrop.
     # "shadow": lookup+store körs, men en TRÄFF ändrar inget i svaret, bara
@@ -515,6 +555,11 @@ class Settings(BaseSettings):
     semantic_cache: str = "off"
     snajp_master_api_key: str = "snajp_master_dev_key_change_me"
     snajp_demo_api_key: str = "snajp_demo_2f8c1a9e4b7d"
+    # Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md): hjälpens egen kund i
+    # systemet, skild från "snajp" som marknadssidans anonyma demo använder.
+    # Hjälpsamtalet och plattformsärendena svarar 404 för varje nyckel vars
+    # tenant inte har den här sluggen (app/api/hjalp.py).
+    hjalp_tenant_slug: str = "snajp-hjalp"
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)

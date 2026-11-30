@@ -344,3 +344,130 @@ async def test_negativt_svar_aviserar_bara_nar_regeln_ar_pa():
     assert av["eskalerat"] == []
     assert av["cancelled_sends"] == 1, "Kön ställs in oavsett regeln: ett nej är ett nej."
     mejl_av.assert_not_awaited()
+
+
+# -- Antons regel 2026-11-29: inga fler automatiska utskick efter ett svar ----
+#
+# Fixturen har en GODKÄND uppföljning i kön (en människa sa ja i går). Förut
+# vägrade köningen svarsutkastet ("ett godkänt utkast väntar redan") och
+# uppföljningen gick ut i stället för svaret (granskningen 2026-11-29, lucka A).
+
+
+async def _godkann_uppfoljningen(storage, thread_id) -> dict:
+    post = next(q for q in storage.send_queue[TENANT] if q["thread_id"] == thread_id and q["status"] == "queued")
+    post["gate_checks"] = {
+        "approved_by": "human", "via": "granskningskön", "godkand_i": "main",
+        "godkand_at": (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat(),
+    }
+    return post
+
+
+def _godkanda_kvar(storage, thread_id) -> list[dict]:
+    from app.leads.scheduler import godkannande
+
+    return [
+        q for q in storage.send_queue[TENANT]
+        if q["thread_id"] == thread_id and q["status"] in ("queued", "awaiting_review") and godkannande(q)
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("klass", ["fraga", "invandning"])
+async def test_fraga_och_invandning_staller_in_godkand_uppfoljning_och_koar_svaret(klass):
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    uppfoljning = await _godkann_uppfoljningen(storage, thread_id)
+
+    resultat, _, _ = await _kor(storage, thread_id, "Hur snabbt svarar ni?", {
+        "sa:call-summary": {"klass": klass, "fraga_karna": "Svarstid.", "invandning_karna": "Svarstid."},
+        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Bra fråga."},
+        "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Bra fråga. Hur ser det ut hos er i dag?"},
+    })
+
+    assert uppfoljning["status"] == "cancelled", "Uppföljningen skriven före svaret ska inte gå ut."
+    assert resultat["queued"] is True, resultat.get("fel")
+    assert resultat["cancelled_sends"] == 1
+    assert _godkanda_kvar(storage, thread_id) == []
+    pending = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert "Bra fråga" in pending["body"], "Det väntande utkastet ska vara svaret, inte uppföljningen."
+
+
+@pytest.mark.anyio
+async def test_stoppat_svarsutkast_staller_ocksa_in_godkand_uppfoljning():
+    """Grundningsgrinden stoppar svaret: en människa svarar, och uppföljningen
+    får inte gå ut medan hon gör det."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    uppfoljning = await _godkann_uppfoljningen(storage, thread_id)
+
+    resultat, _, _ = await _kor(storage, thread_id, "Hur snabbt svarar ni?", {
+        "sa:call-summary": {"klass": "fraga", "fraga_karna": "Svarstid."},
+        "mk:sales-enablement": {"subject": "Re:", "body": "Vi svarar alltid inom 30 sekunder, garanterat."},
+        "snajp:humanizer-svenska": {"final_subject": "Re:", "final_body": "Vi svarar alltid inom 30 sekunder, garanterat."},
+    })
+
+    assert resultat["grounding"]["ok"] is False
+    assert resultat["handoff"] is True
+    assert uppfoljning["status"] == "cancelled"
+    assert _godkanda_kvar(storage, thread_id) == []
+
+
+@pytest.mark.anyio
+async def test_fallerad_klassning_staller_in_kon_och_lamnar_over():
+    """Lucka B: klassningen kastade, svaret var sparat men kön stod kvar, och
+    den godkända uppföljningen gick ut 60 minuter senare. Svaret finns, så
+    regeln gäller oavsett klass."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    uppfoljning = await _godkann_uppfoljningen(storage, thread_id)
+
+    async def _kastar(step, ledger, trace, **kwargs):
+        raise RuntimeError("modellen svarade inte")
+
+    with patch("app.leads.svar.run_step", new=_kastar), patch(
+        "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)
+    ) as mejl:
+        resultat = await hantera_prospektsvar(
+            storage, TENANT, thread_id=thread_id, body="Hur snabbt svarar ni?",
+            tenant_name="Snajp", context_pack="## Kontextpaket",
+        )
+
+    assert resultat["klass"] == "ej_klassad"
+    assert resultat["handoff"] is True
+    assert resultat["cancelled_sends"] == 1
+    assert uppfoljning["status"] == "cancelled"
+    assert (await storage.get_outreach_thread(TENANT, thread_id))["last_inbound_at"] is not None
+    assert (await storage.list_prospects(TENANT))[0]["status"] == "replied"
+    mejl.assert_awaited()
+
+
+@pytest.mark.anyio
+async def test_svar_som_inte_hann_sparas_sparas_och_kon_stalls_in(monkeypatch):
+    """Lucka B i inkorgen: föll hanteringen innan svaret sparats (kontextpaketet,
+    tenanten) syntes svaret aldrig för sändspärren. Inkorgen sparar det då
+    själv och ställer in kön."""
+    from types import SimpleNamespace
+
+    from app.api import leads as leads_api
+    from app.email_pipeline import processor
+
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    uppfoljning = await _godkann_uppfoljningen(storage, thread_id)
+    prospect_id = (await storage.get_outreach_thread(TENANT, thread_id))["prospect_id"]
+
+    async def _kastar(*args, **kwargs):
+        raise RuntimeError("kontextpaketet gick inte att läsa")
+
+    monkeypatch.setattr(leads_api, "build_context_pack", _kastar)
+    monkeypatch.setattr(processor, "get_settings", lambda: SimpleNamespace(is_simulation=lambda: False))
+    mejl = {"id": "m-1", "from_email": "vd@nordiskaverktyg.se", "body_text": "Hur snabbt svarar ni?"}
+    with patch("app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)):
+        await processor._hantera_lead(
+            storage, TENANT, mejl, {"klass": "lead", "prospect_id": prospect_id, "thread_id": thread_id}
+        )
+
+    assert uppfoljning["status"] == "cancelled"
+    assert [r["body"] for r in await storage.list_replies(TENANT)] == ["Hur snabbt svarar ni?"]
+    assert (await storage.get_outreach_thread(TENANT, thread_id))["last_inbound_at"] is not None
+    assert (await storage.list_prospects(TENANT))[0]["status"] == "replied"

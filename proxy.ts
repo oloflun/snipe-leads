@@ -14,6 +14,18 @@ import { frameAncestors, getTenantByPublicKey } from "@/lib/tenants";
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Miljön `crm` hos Railway (scripts/railway_crm_miljo.py) har ingen databas
+  // och ingen inloggning: den finns för att se layout och struktur. Där leder
+  // den inloggade ytan till förhandsvisningen i stället för till /login, som
+  // bara kan svara att databasen saknas. Påslaget med en variabel som bara
+  // den miljön bär; utan den händer ingenting här.
+  if (process.env.CRM_FORHANDSVISNING === "1") {
+    const url = request.nextUrl.clone();
+    const rest = pathname.startsWith("/crm/") ? pathname.slice("/crm".length) : "";
+    url.pathname = `/forhandsvisning/crm${rest}`;
+    return NextResponse.redirect(url);
+  }
+
   // Widgetens inbäddningssida: domän-allowlisten per tenant sätts som CSP
   // frame-ancestors HÄR, eftersom en app-router-sida inte kan sätta sina
   // egna svarshuvuden. Det är webbläsaren som upprätthåller listan — läcker
@@ -41,7 +53,8 @@ export async function proxy(request: NextRequest) {
     if (isProtectedRoute(pathname)) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/login";
-      loginUrl.searchParams.set("next", pathname);
+      loginUrl.search = "";
+      loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next({ request });
@@ -56,7 +69,10 @@ export async function proxy(request: NextRequest) {
   if (isProtectedRoute(pathname) && !token) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
+    // Söksträngen följer med (?vy=korningar), men nollställs först i klonen:
+    // annars bar /login också sidans egna parametrar.
+    loginUrl.search = "";
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -92,10 +108,14 @@ export const config = {
     "/dashboard/:path*",
     "/settings/:path*",
     "/onboarding/:path*",
-    // /admin är tredje lagret, inte det bärande. Grinden som räknas är
-    // getPlatformAdmin() i app/admin/layout.tsx, som svarar 404 — och
-    // /api/admin, som proxyn medvetet INTE täcker (en redirect till /login
-    // är fel svarsform för ett API-anrop och skulle dölja 404:an).
+    // Snajp CRM: egen app bredvid arbetsytan, samma inloggning.
+    "/crm/:path*",
+    // /admin: proxyn skickar en besökare utan session till /login?next=…,
+    // som för /dashboard (protectedRoutePrefixes, INV-AUTH-002). Den gjorde
+    // förut ingenting här, och en utgången session fick layoutens 404.
+    // Behörigheten avgörs i app/admin/layout.tsx; /api/admin täcks medvetet
+    // INTE (en redirect till /login är fel svarsform för ett API-anrop och
+    // skulle dölja 404:an där).
     "/admin/:path*",
     "/login",
     // Publik, men behöver per-tenant CSP frame-ancestors (se embed-grenen

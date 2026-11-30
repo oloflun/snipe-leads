@@ -453,10 +453,12 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 await _utkast_for_inkorgslead(storage, tenant_id, prospekt)
     svar: dict[str, Any] | None = None
     if thread_id and not get_settings().is_simulation():
+        inkommet_fore = None
         try:
             from ..api.leads import build_context_pack
             from ..leads.svar import hantera_prospektsvar
 
+            inkommet_fore = ((await storage.get_outreach_thread(tenant_id, thread_id)) or {}).get("last_inbound_at")
             tenant = await storage.get_tenant(tenant_id) or {}
             context_pack, _ = await build_context_pack(storage, tenant_id)
             svar = await hantera_prospektsvar(
@@ -470,6 +472,18 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
             )
         except Exception:  # noqa: BLE001 — svarshanteringen får inte fälla inkorgen
             logger.exception("Prospektsvaret %s gick inte att hantera", email_id)
+            # Svaret finns, och Antons regel (2026-11-29) gäller oavsett om
+            # hanteringen gick: svaret sparas om det inte hann det och kön
+            # ställs in, så att ingen uppföljning går ut till någon som svarat.
+            try:
+                from ..leads.svar import sakra_ohanterat_svar
+
+                await sakra_ohanterat_svar(
+                    storage, tenant_id, thread_id, body=str(email.get("body_text") or ""),
+                    inkommet_fore=inkommet_fore,
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("Kön kunde inte ställas in efter prospektsvaret %s", email_id)
     await storage.log_decision(
         tenant_id, email_id=email_id, event="lead",
         detail={

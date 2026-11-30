@@ -593,3 +593,173 @@ async def test_storsta_dagsvolym_raknar_per_svensk_dag_utan_idag():
     assert await storage.storsta_dagsvolym(TENANT, dagar=7) == 2
     assert await storage.storsta_dagsvolym(TENANT, dagar=60) == 2
     assert await storage.storsta_dagsvolym("tom-tenant", dagar=7) == 0
+
+
+# -- Spärren före svaret (Antons regel 2026-11-29) ----------------------------
+#
+# "Om man fått ett positivt svar och en påbörjad konversation gör vi inga
+# ytterligare utskick eller uppföljningar." Den sista spärren sitter i
+# sändvägen: ett utkast skrivet före leadets senaste svar går inte ut
+# automatiskt, hur det än hann bli godkänt. Fixturerna har en GODKÄND köpost,
+# precis som uppföljningen som gick ut i stället för svaret (granskningen
+# 2026-11-29, lucka A, B och D).
+
+SVARET = WITHIN_WINDOW_UTC - timedelta(hours=3)
+
+
+def _godkand_post(storage: MemoryStorage, item_id: str, *, godkand_at) -> dict:
+    post = next(p for p in storage.send_queue[TENANT] if p["id"] == item_id)
+    post["gate_checks"] = {
+        "approved_by": "human", "via": "granskningskön", "godkand_i": "main",
+        "godkand_at": godkand_at.isoformat(),
+    }
+    return post
+
+
+def _meddelande(storage: MemoryStorage, message_id: str) -> dict:
+    return next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)
+
+
+@pytest.mark.anyio
+async def test_godkand_uppfoljning_skriven_fore_svaret_gar_inte_ut():
+    """Lucka A/B: uppföljningen godkändes dagen före, leadet svarade (frågan
+    fick inget svarsutkast, eller klassningen föll) och sändaren hade skickat
+    uppföljningen i stället för ett svar. Nu: till granskning med skälet."""
+    from app.leads.scheduler import FORE_SVARET_SKAL, godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+    assert post["status"] == "awaiting_review"
+    assert post["gate_checks"]["send_guard_regel"] == "fore_svaret"
+    assert post["gate_checks"]["send_guard_skal"] == FORE_SVARET_SKAL
+    assert post["gate_checks"]["send_guard_skal_en"]
+    # Godkännandet från före svaret följer inte med: ett nytt ja krävs.
+    assert godkannande(post) is None
+
+
+@pytest.mark.anyio
+async def test_autonomt_koad_post_fore_svaret_gar_inte_ut():
+    """Samma spärr utan godkännande (autonominivån): ett svar är ett svar."""
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat(), autonomy="auto_send"
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=2)).isoformat()
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+    post = next(p for p in storage.send_queue[TENANT] if p["id"] == item_id)
+    assert post["gate_checks"]["send_guard_regel"] == "fore_svaret"
+
+
+@pytest.mark.anyio
+async def test_utkast_utan_skapandetid_i_besvarad_trad_haller_sparren():
+    """Fail-closed: går det inte att se när utkastet skrevs är det inte visat
+    att det skrevs efter svaret."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET)
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=1))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+
+
+@pytest.mark.anyio
+async def test_godkant_svarsutkast_skrivet_efter_svaret_gar_ut():
+    """Spärren får inte stoppa svaret självt: utkastet skrevs efter leadets
+    svar och en människa har godkänt det."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET + timedelta(minutes=5)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET + timedelta(minutes=30))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "sent"
+    assert len(provider.sent) == 1
+
+
+@pytest.mark.anyio
+async def test_nytt_godkannande_efter_svaret_slapper_det_stoppade_utkastet():
+    """Efter ett autosvar (frånvaro) får uppföljningen gå, men bara genom ett
+    nytt ja från en människa som sett svaret: Godkänn och skicka."""
+    from app.leads.scheduler import godkannande, skicka_godkant
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    provider = _FakeSendProvider()
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    ) == "awaiting_review"
+
+    utfall, skal = await skicka_godkant(storage, TENANT, item_id, provider, now=WITHIN_WINDOW_UTC)
+
+    assert (utfall, skal) == ("sent", None)
+    assert len(provider.sent) == 1
+
+
+@pytest.mark.anyio
+async def test_sandaren_for_godkanda_skickar_inte_uppfoljningen_efter_svaret(monkeypatch):
+    """Hela sändarvarvet (process_godkanda), som i main: den godkända
+    uppföljningen står kvar som väntande, med skälet, och inget gick ut."""
+    from app.leads import scheduler
+    from app.leads.scheduler import process_godkanda
+
+    class _Klocka:
+        @staticmethod
+        def now(tz=None):
+            return WITHIN_WINDOW_UTC
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC - timedelta(days=1), last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    monkeypatch.setattr(scheduler, "datetime", _Klocka)
+    provider = _FakeSendProvider()
+
+    resultat = await process_godkanda(storage, provider)
+
+    assert [r["outcome"] for r in resultat] == ["awaiting_review"]
+    assert provider.sent == []
+    assert post["status"] == "awaiting_review"

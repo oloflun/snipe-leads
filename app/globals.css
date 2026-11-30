@@ -1,4 +1,18 @@
-@tailwind base;
+/* Kaskadlager (2026-11-25, Snajp CRM). Astryx, designsystemet CRM:et byggs med,
+   lägger sina stilar i lagren reset, astryx-base och astryx-theme. Olagrad CSS
+   slår alltid lagrad, oavsett specificitet, så Tailwinds grundstilar (som nollar
+   knappars bakgrund och alla kanter) och elementreglerna längre ner hade skrivit
+   över varje Astryx-komponent. De ligger därför i ett eget lager UNDER Astryx.
+   Ordningen måste deklareras här, först i den första stilmallen sidan laddar.
+
+   För sidor utan Astryx ändras ingenting: lagren ovanför tw-base är tomma där,
+   och Tailwinds klasser är fortfarande olagrade och vinner som förut. Astryx egen
+   CSS laddas bara av CRM:et (components/crm/CrmRam.tsx). */
+@layer reset, tw-base, astryx-base, astryx-theme;
+
+@layer tw-base {
+  @tailwind base;
+}
 @tailwind components;
 @tailwind utilities;
 
@@ -59,6 +73,19 @@
      bara dekorerar eller sitter på den mörka railen (--ink), där --ochre
      redan klarar 7.56:1 och --warning bara ger 3.44:1. */
   --warning: 0.50 0.16 64;
+
+  /* Sidofältet i CRM:et (Anton 2026-11-26: marinblått i båda lägena). Fasta
+     värden som med flit INTE står i :root[data-theme="dark"]: --ink blir ljust i
+     mörkt läge och kan därför inte bära en yta som ska vara bläck i båda.
+     --rail är --ink i ljust läge, --rail-2 dess lyfta platta (--ink2). Texten är
+     samma par som DESIGN.md mätt för den mörka railen: --rail-text (papper),
+     --rail-muted 7,29:1, --rail-subtle 4,97:1, --rail-ochre 7,56:1 mot --rail. */
+  --rail: 0.20 0.018 252;
+  --rail-2: 0.28 0.018 252;
+  --rail-text: 0.965 0.008 88;
+  --rail-muted: 0.72 0.008 88;
+  --rail-subtle: 0.62 0.008 88;
+  --rail-ochre: 0.74 0.16 64;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   /* Alias — ~40 existing usages reference the old name. Same curve, no churn. */
@@ -195,6 +222,8 @@
   );
 }
 
+/* Elementreglerna ligger i samma lager som Tailwinds grundstilar (se överst). */
+@layer tw-base {
 * {
   box-sizing: border-box;
 }
@@ -243,6 +272,7 @@ button {
 ::selection {
   background: oklch(var(--ochre) / 0.35);
 }
+} /* slut @layer tw-base */
 
 /* Även textmarkering på den mörka railen ska läsa som husets. Samma regel
    som bokforing-webb/app/globals.css — railen är arbetsytans skal här med. */

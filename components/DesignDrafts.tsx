@@ -292,7 +292,7 @@ function EditorialLandingHeader({ variant, asMain = false }: Readonly<{ variant:
           <a href="#metod" className="transition hover:text-ochre">{locale === "sv" ? "Metod" : "Method"}</a>
           <a href="#bevis" className="transition hover:text-ochre">{locale === "sv" ? "Bevis" : "Proof"}</a>
           <Link href={asMain ? "/dashboard" : draftPath(variant, "portal")} className="transition hover:text-ochre">Portal</Link>
-          <a href="#prislista" className="transition hover:text-ochre">{locale === "sv" ? "Prislista" : "Pricing"}</a>
+          <a href="#prislista" className="transition hover:text-ochre">{locale === "sv" ? "Paket" : "Packages"}</a>
           <LangToggle />
         </nav>
         <a
@@ -534,11 +534,11 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
         </section>
       )}
 
-      {/* Pricing */}
+      {/* Paketen, utan belopp: Snajp visar inga priser i någon vy (Anton 2026-11-29). */}
       <section id="prislista" className="border-t border-ink/15 bg-paper2/50">
         <div className="mx-auto grid max-w-[1480px] grid-cols-12 gap-x-8 px-6 py-24 md:px-8">
           <div className="col-span-12 md:col-span-3">
-            <div className="kicker text-mineral">{locale === "sv" ? "Prislista" : "Pricing"}</div>
+            <div className="kicker text-mineral">{locale === "sv" ? "Paket" : "Packages"}</div>
             <div className="rule mt-3 text-ink" />
             <p className="kicker mt-3 leading-snug text-mineral">
               {locale === "sv" ? <>En enkel meny.<br />Inga seat-priser.</> : <>One simple menu.<br />No per-seat pricing.</>}
@@ -552,9 +552,7 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
                 desc: locale === "sv"
                   ? "Sex veckor. Vi sätter upp domänen, tränar tonläget, kör en kampanj på 500 leads. Du står kvar med en domän som inte är förstörd och en månadsrapport på en sida."
                   : "Six weeks. We set up the domain, train the tone, run a campaign on 500 leads. You keep a clean domain and a one-page monthly report.",
-                includes: locale === "sv" ? "ingår: domän-setup, ton, en kampanj, en rapport" : "includes: domain setup, tone, one campaign, one report",
-                price: "24 800 kr",
-                unit: locale === "sv" ? "/ pilot" : "/ pilot"
+                includes: locale === "sv" ? "ingår: domän-setup, ton, en kampanj, en rapport" : "includes: domain setup, tone, one campaign, one report"
               },
               {
                 name: locale === "sv" ? "Operativ" : "Ongoing",
@@ -562,9 +560,7 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
                 desc: locale === "sv"
                   ? "Löpande. Du har en pipeline som lever. Vi roterar mellan tre tonlägen och sex segment. Möten landar i din kalender, inte i en CRM-rapport du måste tolka."
                   : "Ongoing. Your pipeline stays alive. We rotate across three tones and six segments. Meetings land in your calendar, not a CRM report you have to interpret.",
-                includes: locale === "sv" ? "obegränsade kampanjer · bokade möten · veckorapport" : "unlimited campaigns · booked meetings · weekly report",
-                price: "18 400 kr",
-                unit: locale === "sv" ? "/ mån" : "/ mo"
+                includes: locale === "sv" ? "obegränsade kampanjer · bokade möten · veckorapport" : "unlimited campaigns · booked meetings · weekly report"
               },
               {
                 name: "Hus",
@@ -572,9 +568,7 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
                 desc: locale === "sv"
                   ? "För dig som har en säljchef som vill ha veckomöten med oss och en VD som vill veta varför reply rate dippade i v18. Vi kommer in, sitter med er en dag i månaden, och flyttar ratten."
                   : "For teams with a sales lead who wants weekly calls and a CEO who wants to know why reply rate dipped in week 18. We come in, sit with you one day per month, and steer.",
-                includes: locale === "sv" ? "en dag på plats per månad · direktnummer" : "one on-site day per month · direct line",
-                price: "42 000 kr",
-                unit: locale === "sv" ? "/ mån" : "/ mo"
+                includes: locale === "sv" ? "en dag på plats per månad · direktnummer" : "one on-site day per month · direct line"
               }
             ].map((plan) => (
               <li key={plan.name} className="grid grid-cols-12 items-baseline gap-x-6 border-b border-ink/15 pb-7 last:border-0 last:pb-1">
@@ -582,10 +576,7 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
                   <h3 className={cn("font-display text-3xl italic-disp tighten", plan.nameAccent ? "text-warning" : "")}>{plan.name}</h3>
                   <p className="mt-2 max-w-[42ch] text-[15px] leading-relaxed text-ink-muted">{plan.desc}</p>
                 </div>
-                <div className="col-span-12 mt-3 leading-snug md:col-span-3 md:mt-0 kicker text-mineral">{plan.includes}</div>
-                <div className="col-span-12 mt-3 text-right font-display text-5xl italic-disp tighten md:col-span-4 md:mt-0">
-                  {plan.price}<span className="kicker ml-3 text-mineral">{plan.unit}</span>
-                </div>
+                <div className="col-span-12 mt-3 leading-snug md:col-span-7 md:mt-0 kicker text-mineral">{plan.includes}</div>
               </li>
             ))}
           </ul>
@@ -618,7 +609,7 @@ export function DraftLanding({ variant, asMain = false }: Readonly<{ variant: Dr
                 {locale === "sv" ? "Skriv till oss" : "Write to us"} <span className="font-mono">↗</span>
               </a>
               <a href="#prislista" className="inline-flex items-center gap-3 border border-paper/35 px-6 py-4 font-mono text-[13px] uppercase tracking-[0.18em] text-paper transition-colors hover:border-ochre hover:text-ochre">
-                {locale === "sv" ? "Eller läs prislistan" : "Or see pricing"}
+                {locale === "sv" ? "Eller läs om paketen" : "Or see the packages"}
               </a>
             </div>
           </div>
@@ -1518,7 +1509,7 @@ function SettingsShowcase({
         {section === "general" ? <BusinessContextSettings locale={locale} /> : null}
         {section === "mailboxes" ? <TextList title="Mailbox health" items={["sales@snajp-demo.se · healthy · 96 skick per dag", "elin@kundbolag.se · warming · 34 skick per dag"]} /> : null}
         {section === "team" ? <TextList title={locale === "sv" ? "Teamroller" : "Team roles"} items={[locale === "sv" ? "Owner · full åtkomst" : "Owner · full access", locale === "sv" ? "Sales lead · kampanjer och inbox" : "Sales lead · campaigns and inbox", locale === "sv" ? "Researcher · bolag och signaler" : "Researcher · companies and signals", locale === "sv" ? "Viewer · läsbehörighet" : "Viewer · read access"]} /> : null}
-        {section === "billing" ? <TextList title="Billing" items={[locale === "sv" ? "Plan · Team · 14 900 kr/mån" : "Plan · Team · SEK 14,900/mo", locale === "sv" ? "Leads · 312 av 1000 denna månad" : "Leads · 312 of 1,000 this month", locale === "sv" ? "Seats · 4 av 8 aktiva användare" : "Seats · 4 of 8 active users"]} /> : null}
+        {section === "billing" ? <TextList title="Billing" items={["Plan · Team", locale === "sv" ? "Leads · 312 av 1000 denna månad" : "Leads · 312 of 1,000 this month", locale === "sv" ? "Seats · 4 av 8 aktiva användare" : "Seats · 4 of 8 active users"]} /> : null}
       </div>
     </div>
   );

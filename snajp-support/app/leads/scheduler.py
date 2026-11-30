@@ -18,6 +18,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from ..config import get_settings
+from ..crm import lagring as crm_lagring
 from ..storage.base import Storage
 from .autonomy import allowed_action, normalize
 from .send_decision import decide_send_action
@@ -140,6 +141,18 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
                 "Mottagaren har begärt begränsning av behandlingen (GDPR art. 18). "
                 "Inget utskick förrän begränsningen hävts.",
             )
+        # Den gemensamma spärren (migration 166): en spärrad domän stoppar
+        # varje adress på den. Spärrlistans enskilda adresser följer med
+        # kontakta_inte_adresser in i regel 3 nedan.
+        if "@" in mottagare:
+            from ..crm import sparr as crm_sparr
+
+            if mottagare.rsplit("@", 1)[1] in await crm_sparr.sparrade_domaner(storage, tenant_id):
+                return GuardBeslut(
+                    SG_BLOCKERA,
+                    "sparrad_doman",
+                    "Mottagarens domän står i kundens spärrlista för mejl.",
+                )
     prospect_id = thread.get("prospect_id")
     if prospect_id:
         prospect = await storage.get_prospect(tenant_id, prospect_id) or {}
@@ -158,7 +171,10 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
         # ett färdigt utkast och ingenting som hindrade ett godkännande från
         # att bli ett utskick. Kundens egna bolag (origin 'manual', listor)
         # berörs inte: där har kunden själv pekat ut mottagaren.
-        if origin == "iris" and prospect.get("niva") not in ("A", "B"):
+        # Ett påfyllt lead (Antons regel 2026-11-24, korning.py § Påfyllnaden)
+        # är bedömt mot källmaterialet och behåller sin nivå; flaggan är det
+        # uttryckliga, märkta undantaget (INV-LEADS-EXIST-001).
+        if origin == "iris" and prospect.get("niva") not in ("A", "B") and not prospect.get("pafylld"):
             return GuardBeslut(
                 SG_BLOCKERA,
                 "ej_styrkt",
@@ -178,6 +194,28 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
                 if prospect.get("status") == "suppressed"
                 else "Leadet är markerat som ej intresserat.",
             )
+    else:
+        prospect = {}
+
+    # Den gemensamma spärren på organisationsnummer (migration 166): en spärr
+    # i kanalen mejl eller alla, och ett CRM-bolag märkt kontakta inte, gäller
+    # bolaget, vilken adress leadet än bär. Utfallet kontakta inte lägger en
+    # sådan spärr, så ett nytt lead på samma bolag med en annan adress stoppas här.
+    orgnr_ra = prospect.get("orgnr") or thread.get("prospect_orgnr")
+    if orgnr_ra:
+        from ..crm import falt as crm_falt
+        from ..crm import sparr as crm_sparr
+
+        try:
+            orgnr_nyckel = crm_falt.orgnr(orgnr_ra)[1]
+        except crm_falt.FaltFel:
+            orgnr_nyckel = None
+        if orgnr_nyckel and orgnr_nyckel in await crm_sparr.sparrade_orgnr(storage, tenant_id, kanal="mejl"):
+            return GuardBeslut(
+                SG_BLOCKERA,
+                "sparrat_orgnr",
+                "Bolagets organisationsnummer står i kundens spärrlista för mejl.",
+            )
 
     tenant = await storage.get_tenant(tenant_id) or {}
     nyckel = thread.get("foretagsnyckel") or foretagsnyckel(
@@ -193,14 +231,21 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
         senaste_kontakt_med_foretaget=await storage.last_contact_with_company(
             tenant_id, nyckel, utom_trad=thread.get("id")
         ),
-        suppressions=frozenset(await storage.list_suppressions(tenant_id)),
+        # Också det CRM:et märkt kontakta inte, dit varje privatperson hör
+        # (app/crm/lagring.py). De ligger här och inte bland egna kunder, så
+        # att de gäller också kampanjutskick.
+        suppressions=frozenset(await storage.list_suppressions(tenant_id))
+        | frozenset(await crm_lagring.kontakta_inte_adresser(storage, tenant_id)),
         # Trådens egna tidigare kontakter räknas inte som "tidigare kontaktad" —
         # det är hela poängen med en uppföljning. Regel 3 gäller nya trådar.
         tidigare_kontaktade=frozenset(),
         # Supportens kundregister ÄR kundens kundlista: den som har ett ärende
         # hos tenantens support är en befintlig kund och ska inte kallmejlas.
         # Var frozenset() fram till 2026-09-20 — spärren fanns utan data.
-        egna_kunder=frozenset(await storage.list_customer_emails(tenant_id)),
+        # Sedan migration 160 också kunderna i Snajp CRM: bolagets egen adress
+        # och personerna hos bolag med relationen kund (app/crm/lagring.py).
+        egna_kunder=frozenset(await storage.list_customer_emails(tenant_id))
+        | frozenset(await crm_lagring.kundadresser(storage, tenant_id)),
     )
 
     return check_send_guard(
@@ -357,6 +402,48 @@ SANDFEL_TILLFALLIGT = (
 )
 
 
+#: Spärren före svaret (Antons regel 2026-11-29: "Om man fått ett positivt
+#: svar och en påbörjad konversation gör vi inga ytterligare utskick eller
+#: uppföljningar"). Ett utkast skrivet före leadets senaste svar går inte ut
+#: av sig självt, hur det än hann bli godkänt: posten går till granskning med
+#: skälet. Svenska och engelska; listorna visar `send_guard_skal`.
+FORE_SVARET_REGEL = "fore_svaret"
+FORE_SVARET_SKAL = (
+    "Utkastet skrevs före leadets svar och skickas inte automatiskt. Läs svaret "
+    "och välj Godkänn och skicka om utkastet fortfarande ska gå ut."
+)
+FORE_SVARET_SKAL_EN = (
+    "The draft was written before the lead replied and is not sent automatically. "
+    "Read the reply and choose Approve and send if the draft should still go out."
+)
+
+
+def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict | None) -> bool:
+    """Skrevs det väntande utkastet före leadets senaste svar, utan att en
+    människa godkänt det efter svaret?
+
+    Granskningen 2026-11-29 (luckorna A, B och D): en godkänd uppföljning gick
+    ut efter ett svar när svaret fick inget svarsutkast (fråga, invändning,
+    grundningsgrinden), när klassningen föll, eller när svaret kom medan
+    uppföljningen skrevs. Varje sådan väg slutar här, i sändvägen, oavsett var
+    luckan uppströms sitter.
+
+    Släpps igenom: ett utkast skapat efter svaret (svaret på svaret, Skriv om)
+    och ett godkännande gjort efter svaret (en människa har sett svaret och
+    sagt ja igen, till exempel efter ett autosvar). Utan skapandetid är det
+    inte visat att utkastet skrevs efter svaret: då hålls det (fail-closed)."""
+    from .utkaststatus import _tid
+
+    svarat = _tid((thread or {}).get("last_inbound_at"))
+    if svarat is None:
+        return False
+    skapat = _tid((message or {}).get("created_at"))
+    if skapat is not None and skapat > svarat:
+        return False
+    godkant_at = _tid((godkant or {}).get("godkand_at"))
+    return not (godkant_at is not None and godkant_at > svarat)
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -474,6 +561,24 @@ async def _process_due_item(
             decision = SendDecision("send", "Skicka nu: en människa valde att skicka utanför sändfönstret")
         except LanguageGateError as fel:
             decision = SendDecision("block", str(fel))
+
+    # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
+    # utkastet skrevs går det inte ut automatiskt. Före autonomin och de sex
+    # spärrarna, och också när tidsgrinden bara skjuter upp, så att kunden ser
+    # skälet direkt. Godkännandet följer inte med: ett nytt ja krävs, och
+    # Godkänn och skicka ger det (skicka_godkant sätter godkand_at nu).
+    if decision.action in ("send", "requeue") and skrivet_fore_svaret(thread, message, godkant):
+        await storage.update_send_queue_status(
+            tenant_id, item["id"], status="awaiting_review",
+            gate_checks={
+                "decision": decision.reason,
+                "send_guard_regel": FORE_SVARET_REGEL,
+                "send_guard_skal": FORE_SVARET_SKAL,
+                "send_guard_skal_en": FORE_SVARET_SKAL_EN,
+            },
+        )
+        logger.info("Utkast %s skrevs före leadets svar; till granskning.", item.get("id"))
+        return "awaiting_review"
 
     # Andra anropsplatsen för autonomiregeln. Grinden vid köningen räcker inte:
     # ett item kan ha köats innan kunden sänkte sin nivå, och det som ligger i

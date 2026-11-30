@@ -13,7 +13,7 @@ import { AgentResultat } from "@/components/marketing/AgentResultat";
 import { AgentFlode, HemGranser, HemHjalte } from "@/components/marketing/Startsida";
 import { HeroText } from "@/components/marketing/LiveText";
 import { ProduktBilder } from "@/components/marketing/ProduktBilder";
-import { PricingSection } from "@/components/marketing/PricingSection";
+import { PaketKontakt } from "@/components/marketing/PaketKontakt";
 import { UspSection } from "@/components/marketing/UspSection";
 import { LaddaNerAppen } from "@/components/marketing/LaddaNerAppen";
 import { ProductSwitch } from "@/components/marketing/ProductSwitch";
@@ -632,9 +632,9 @@ export function LandingPhoto({
         </section>
         )}
 
-        {/* Priset är den sista frågan läsaren har innan kontaktuppmaningen,
-            alltså före avslutningssektionen och inte efter den. */}
-        <PricingSection />
+        {/* Paketen är den sista frågan läsaren har innan kontaktuppmaningen,
+            alltså före avslutningssektionen. Inga priser (Anton 2026-11-29). */}
+        <PaketKontakt />
 
         <section data-mo="plate" className="relative overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
