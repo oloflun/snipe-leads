@@ -47,6 +47,7 @@ from .api import (
     keys,
     kvitton,
     leads,
+    leads_autopilot,
     leads_kampanjer,
     leads_konversationer,
     leads_massatgard,
@@ -476,6 +477,8 @@ app.include_router(leads_suite.router)
 app.include_router(leads_konversationer.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
+# Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
+app.include_router(leads_autopilot.router)
 # Massåtgärder i Iris-listan och Ta bort lista; se api/leads_massatgard.py.
 app.include_router(leads_massatgard.router)
 app.include_router(leads_kampanjer.router)
