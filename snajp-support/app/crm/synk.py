@@ -267,8 +267,6 @@ async def synka_sats(
                 u.orsak = "saknar_namn" if objekt == "bolag" else "saknar_namn_och_epost"
                 continue
             u.status = "skapad"
-            if torrkorning:
-                continue
             ny = {**m.falt, "extra": m.extra, "kalla": "synk"}
             if objekt == "bolag":
                 ny.setdefault("relation", anslutning.get("standardrelation") or "kund")
@@ -280,13 +278,19 @@ async def synka_sats(
                     ny["kalla_typ"] = "synk"
                     ny["kalla_namn"] = anslutning.get("namn")
                 ny.setdefault("insamlad_at", lagring.nu())
-            try:
-                post = await lagring.skapa_post(storage, tenant_id, objekt, ny)
-            except lagring.FinnsRedan:
-                # En annan sats hann före med samma orgnr eller adress.
-                u.status, u.orsak = "konflikt", "finns_redan"
-                continue
-            logg.append(handelser.Handelse(objekt, post["id"], "skapad", post=post))
+            if torrkorning:
+                # Inget skrivs, men posten som SKULLE skapas ska synas för nästa rad i
+                # satsen. Annars sa förhandsvisningen "skapad" om två rader för samma
+                # bolag, där synken skapar en och uppdaterar den med den andra.
+                post = {**ny, "id": None}
+            else:
+                try:
+                    post = await lagring.skapa_post(storage, tenant_id, objekt, ny)
+                except lagring.FinnsRedan:
+                    # En annan sats hann före med samma orgnr eller adress.
+                    u.status, u.orsak = "konflikt", "finns_redan"
+                    continue
+                logg.append(handelser.Handelse(objekt, post["id"], "skapad", post=post))
         else:
             u.id = post["id"]
             if extern and extern.get("innehallshash") == ny_hash and not post.get("raderad_at"):
@@ -296,6 +300,9 @@ async def synka_sats(
                 if post.get("raderad_at"):
                     skriv["raderad_at"] = None
                 u.status = "uppdaterad" if skriv else "oforandrad"
+                if skriv and torrkorning:
+                    # Som ovan: nästa rad för samma post ska se det den här raden hade skrivit.
+                    post = {**post, **skriv}
                 if skriv and not torrkorning:
                     try:
                         post = await lagring.uppdatera_post(storage, tenant_id, objekt, post["id"], skriv) or post
@@ -312,14 +319,16 @@ async def synka_sats(
             if post.get("orgnr_nyckel"):
                 per_orgnr[post["orgnr_nyckel"]] = post
             # Också utan nummer: nästa rad med samma domän eller samma namn är samma bolag,
-            # som den hade varit i nästa sats (2026-11-30, handoffen § 5).
-            if post.get("doman") and not falt.doman_ar_privat(post["doman"]):
-                per_doman.setdefault(post["doman"], post)
-            if post.get("namnnyckel"):
-                per_namn.setdefault(post["namnnyckel"], post)
+            # som den hade varit i nästa sats (2026-11-30, handoffen § 5). Den första
+            # posten på en nyckel står kvar; samma post ersätts med sin nyare form.
+            for karta, nyckel in ((per_doman, post.get("doman")), (per_namn, post.get("namnnyckel"))):
+                if not nyckel or (karta is per_doman and falt.doman_ar_privat(nyckel)):
+                    continue
+                if nyckel not in karta or karta[nyckel].get("id") == post.get("id"):
+                    karta[nyckel] = post
         elif post and post.get("epost"):
             per_epost[post["epost"]] = post
-        if post:
+        if post and post.get("id"):
             kanda[post["id"]] = post
         ny_extern = await _markera(storage, tenant_id, anslutning, korning, objekt, m, extern, post,
                                    torrkorning, ny_hash)

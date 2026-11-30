@@ -46,11 +46,14 @@ from __future__ import annotations
 import csv
 import functools
 import io
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import falt
+
+_logg = logging.getLogger("snajp-support")
 
 SYSTEM = (
     "generisk", "hubspot", "pipedrive", "lime", "lime_go", "upsales", "salesforce",
@@ -636,7 +639,9 @@ def _hitta(objekt: dict, namn: str) -> Any:
     slatt = _slat(namn)
     if slatt:
         for k in objekt:
-            if isinstance(k, str) and _slat(k) == slatt:
+            # En rubrik som är en fråga ("Kund?", "Företag?") är en ja/nej-kolumn och
+            # träffar aldrig löst: annars blev svaret "Ja" bolagets namn.
+            if isinstance(k, str) and "?" not in k and _slat(k) == slatt:
                 return k
     return _SAKNAS
 
@@ -944,6 +949,10 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
         except falt.FaltFel as fel:
             ut.fel.append({"falt": mal, "kod": fel.kod, "varde": falt.rensa(str(fel.varde))[:80]})
             return
+        except Exception:  # noqa: BLE001 - mappa kastar aldrig: ett värde får inte fälla hela satsen
+            _logg.exception("crm: tolken för %s kastade ett oväntat undantag", mal)
+            ut.fel.append({"falt": mal, "kod": "varde_ogiltigt"})
+            return
         if varde is not None:
             ut.falt[mal] = varde
 
@@ -970,6 +979,9 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
                 # Värdet sparas inte i felloggen: ett felskrivet nummer kan vara ett personnummer.
                 if land == "SE":
                     ut.fel.append({"falt": "orgnr", "kod": fel.kod})
+            except Exception:  # noqa: BLE001 - som i satt: ett värde får inte fälla hela satsen
+                _logg.exception("crm: tolken för orgnr kastade ett oväntat undantag")
+                ut.fel.append({"falt": "orgnr", "kod": "varde_ogiltigt"})
             else:
                 if enskild:
                     # En enskild firmas organisationsnummer är ägarens personnummer, och
@@ -987,6 +999,9 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
                 url, doman = falt.webbplats(ra["webbplats"])
             except falt.FaltFel as fel:
                 ut.fel.append({"falt": "webbplats", "kod": fel.kod, "varde": falt.rensa(str(fel.varde))[:80]})
+            except Exception:  # noqa: BLE001 - som i satt: ett värde får inte fälla hela satsen
+                _logg.exception("crm: tolken för webbplats kastade ett oväntat undantag")
+                ut.fel.append({"falt": "webbplats", "kod": "varde_ogiltigt"})
             else:
                 ut.falt.update(webbplats=url, doman=doman)
         satt("epost", falt.epost)

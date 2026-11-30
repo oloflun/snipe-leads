@@ -210,8 +210,12 @@ def sni(varde: object) -> str | None:
     ra = text(varde, max_langd=200)
     if not ra:
         return None
+    # Ett flyttal ur ett kalkylblad (`62010.0`) är koden 62010. Bara fem siffror
+    # före punkten: `36.000` är koden 36000 skriven som SCB skriver den, och
+    # nollorna där är kodens siffror, inte decimaler.
+    ra = re.sub(r"^(\d{5})[.,]0+$", r"\1", ra)
     koder: list[str] = []
-    for del_ in re.split(r"[,;/|]", _nummer(ra)):
+    for del_ in re.split(r"[,;/|]", ra):
         kod = re.sub(r"[\s.]", "", del_)
         if not kod:
             continue
@@ -241,7 +245,9 @@ def telefon(varde: object, *, land: str = "SE") -> str | None:
     if not ra:
         return None
     # "08-123 456 78 (vxl)" och "070 123 45 67 / 08 12 34 56": första numret gäller.
-    forsta = re.split(r"[/;,]|\b(?:eller|or)\b", _nummer(ra))[0]
+    # Ett snedstreck skiljer två nummer bara med blanksteg omkring eller när
+    # nästa nummer börjar med + eller 0: "08/123 45 67" är riktnummer och nummer.
+    forsta = re.split(r"[;,|]|\s/\s|/(?=\s*[+0])|\b(?:eller|or|och)\b", _nummer(ra))[0]
     # Anknytningen hör inte till numret: "08-678 55 00 ankn. 123" är 08-678 55 00.
     # Utan det här blev den ett längre nummer av giltig längd, alltså fel nummer.
     forsta = re.split(r"(?i)\b(?:ankn\w*|anknytning|ext\w*|x)\b\.?\s*\d+", forsta)[0]
@@ -302,7 +308,12 @@ def webbplats(varde: object) -> tuple[str | None, str | None]:
     if not ra:
         return None, None
     url = ra if "://" in ra else f"https://{ra}"
-    vard = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    try:
+        vard = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        # "http://[bolaget.se" läser urlparse som en trasig IPv6-adress och kastar.
+        # Förut gick det undantaget rakt genom mappa, och hela satsen föll.
+        raise FaltFel("webbplats_ogiltig", ra) from None
     if "." not in vard or " " in vard:
         raise FaltFel("webbplats_ogiltig", ra)
     return url, vard
@@ -434,9 +445,11 @@ _NOLLDATUM = re.compile(r"^0{1,4}[-/.]0{1,2}[-/.]0{1,4}(?:[t\s].*)?$", re.I)
 
 
 _EXCEL_NOLL = date(1899, 12, 30)
-#: Löpnummer 10 000 till 99 999 är 1927 till 2173. Tal däremellan och en
+#: Löpnummer 20 000 till 80 000 är 1954 till 2119, samma intervall som webbens
+#: listimport läser. Under det ligger bland annat Stockholms postnummer, som
+#: annars lästes som datum på 1930-talet. Ett tal mellan löpnumren och en
 #: tidpunkt (1e8 sekunder är 1973) går inte att tolka som datum.
-_EXCEL_FORST, _EXCEL_SIST, _EPOK_FORST = 10_000, 100_000, 100_000_000
+_EXCEL_FORST, _EXCEL_SIST, _EPOK_FORST = 20_000, 80_001, 100_000_000
 _TIDIGASTE_AR, _SENASTE_AR = 1900, 2100
 #: Till och med det här året är ett utskrivet datum systemets "inget datum".
 _INGET_DATUM_AR = 1900
@@ -551,6 +564,12 @@ def datum(varde: object, *, ordning: str = "dm") -> str | None:
             tal = float(str(varde).strip().replace(",", ".")) if isinstance(varde, str) else float(varde)
         except OverflowError:
             raise FaltFel("datum_ogiltigt", "för stort") from None
+        # Gränserna prövas först: int() av ett oändligt tal kastar.
+        attasiffrigt = _iso(int(tal) // 10000, int(tal) // 100 % 100, int(tal) % 100) if (
+            1900_01_01 <= tal <= 2100_12_31 and tal == int(tal)) else None
+        if attasiffrigt:
+            # 20240131 som tal är datumet skrivet ÅÅÅÅMMDD, som texten "20240131".
+            return attasiffrigt
         if _EXCEL_FORST <= tal < _EXCEL_SIST:
             # Excels löpnummer: dagar sedan 1899-12-30. En datumcell som lästs
             # som tal, eller sparats med formatet Allmänt, ser ut så (45322 är
@@ -575,7 +594,10 @@ def datum(varde: object, *, ordning: str = "dm") -> str | None:
     if not ra or _NOLLDATUM.match(ra):
         return None
     try:
-        dag = _lokal_dag(datetime.fromisoformat(ra.replace("Z", "+00:00"))) if "-" in ra or ":" in ra else None
+        # Bara ÅÅÅÅ-MM-DD med eller utan klockslag: fromisoformat läser också
+        # veckodatum (2024-W05-3), som webbens listimport inte gör.
+        dag = (_lokal_dag(datetime.fromisoformat(ra.replace("Z", "+00:00").replace("z", "+00:00")))
+               if re.match(r"\d{4}-\d{2}-\d{2}(?:[Tt\s]|$)", ra) else None)
     except ValueError:
         dag = None
     dag = dag or _datum_ur_text(ra.lower(), ordning)

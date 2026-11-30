@@ -110,6 +110,9 @@ export function tolkaTelefon(ra: string): Tolkat {
   if (!v) return {};
   if (VETENSKAPLIG.test(v)) return { fel: "excel" };
   v = v.split(/\s*(?:[;,|\n]|\s\/\s|\/(?=\s*[+0])|\boch\b|\beller\b|\bor\b)\s*/)[0];
+  // Anknytningen hör inte till numret: "08-123 45 67 ext. 12" sparades förut som
+  // 08-123 45 67 12, ett annat nummer. Samma regel som API:t (falt.py: telefon).
+  v = v.split(/\b(?:ankn\w*|anknytning|ext\w*|x)\b\.?\s*\d+/i)[0];
   v = v
     .replace(/\(0\)/, "")
     .replace(/[^\d+()\s-]/g, "")
@@ -167,14 +170,27 @@ const MANADER: Record<string, number> = {};
 ].forEach((namn, i) => namn.forEach((n) => (MANADER[n] = i + 1)));
 
 const tva = (n: number) => String(n).padStart(2, "0");
-/** Dagen i Sverige för en tidpunkt, som ÅÅÅÅ-MM-DD. */
 const STOCKHOLMSDAG = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", year: "numeric", month: "2-digit", day: "2-digit" });
 const sistaDag = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
+/**
+ * Ett tvåsiffrigt år: högst tjugo år framåt är detta sekel, annars det förra.
+ * `27` är 2027 och `98` är 1998. Förut blev `31/3/98` den 31 mars 2098, ett
+ * avtal som löper ut om sjuttio år. Samma regel som API:t
+ * (snajp-support/app/crm/falt.py: _fyrsiffrigt).
+ */
+const fyrsiffrigt = (y: number) => (y <= (new Date().getFullYear() % 100) + 20 ? 2000 + y : 1900 + y);
+
 function iso(y: number, m: number, d: number): string | null {
-  const ar = y < 100 ? y + 2000 : y;
+  const ar = y < 100 ? fyrsiffrigt(y) : y;
   if (ar < 1990 || ar > 2100 || m < 1 || m > 12 || d < 1 || d > sistaDag(ar, m)) return null;
   return `${ar}-${tva(m)}-${tva(d)}`;
+}
+
+/** Dagen i Sverige för en tidpunkt, som ÅÅÅÅ-MM-DD, eller null utanför åren importen tar. */
+function stockholmsdag(tid: Date): string | null {
+  const [y, m, d] = STOCKHOLMSDAG.format(tid).split("-").map(Number);
+  return iso(y, m, d);
 }
 
 /** En månad utan dag ("2027-03", "mars 2027") är månadens sista dag: ett avtal
@@ -195,12 +211,15 @@ export function tolkaDatum(ra: string, ordning: Datumordning = "dm"): Tolkat {
   // En tidpunkt i UTC är dagen i Sverige: ett svenskt system som skriver midnatt
   // som UTC ger 2026-12-31T23:00:00Z för den 1 januari. Samma regel som API:t
   // (snajp-support/app/crm/falt.py: _lokal_dag).
-  if (/^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]00:?00)$/.test(v)) {
-    const tid = new Date(v.replace(/([+-]00:?00)$/, "z").toUpperCase());
-    if (!Number.isNaN(tid.getTime())) {
-      const [y, mm, d] = STOCKHOLMSDAG.format(tid).split("-").map(Number);
-      return ok(iso(y, mm, d));
-    }
+  // Också med blanksteg i stället för T, som databaser skriver (2026-12-31 23:00:00Z).
+  if (/^\d{4}-\d{2}-\d{2}[t\s]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]00:?00)$/.test(v)) {
+    const tid = new Date(v.replace(/\s/, "t").replace(/([+-]00:?00)$/, "z").toUpperCase());
+    if (!Number.isNaN(tid.getTime())) return ok(stockholmsdag(tid));
+  }
+  // Epoktid som text: tio siffror är sekunder, tretton millisekunder.
+  if (/^\d{10,13}$/.test(v)) {
+    const tid = new Date(+v > 1e11 ? +v : +v * 1000);
+    return ok(Number.isNaN(tid.getTime()) ? null : stockholmsdag(tid));
   }
   if ((m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[t\s].*)?$/.exec(v))) return ok(iso(+m[1], +m[2], +m[3]));
   if ((m = /^(\d{4})(\d{2})(\d{2})$/.exec(v))) return ok(iso(+m[1], +m[2], +m[3]));
@@ -214,7 +233,11 @@ export function tolkaDatum(ra: string, ordning: Datumordning = "dm"): Tolkat {
   if ((m = /^(\d{1,2})[.\s-]+([a-zåäö]+)[.,\s-]+(\d{4}|\d{2})$/.exec(v))) return ok(iso(+m[3], MANADER[m[2]] ?? 0, +m[1]));
   if ((m = /^([a-zåäö]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(v))) return ok(iso(+m[3], MANADER[m[1]] ?? 0, +m[2]));
   if ((m = /^([a-zåäö]+)\.?[\s-]+(\d{4})$/.exec(v))) return ok(manadsslut(+m[2], MANADER[m[1]] ?? 0));
-  if (/^\d{5}$/.test(v) && +v >= 20000 && +v <= 80000) return { varde: excelDatum(+v) };
+  // Excels löpnummer, också med den decimalnolla ett kalkylblad eller ett skript lägger till (45322.0).
+  if ((m = /^(\d{5})(?:[.,]0+)?$/.exec(v)) && +m[1] >= 20000 && +m[1] <= 80000) {
+    const [y, manad, d] = excelDatum(+m[1]).split("-").map(Number);
+    return ok(iso(y, manad, d));
+  }
   return { fel: "datum" };
 }
 

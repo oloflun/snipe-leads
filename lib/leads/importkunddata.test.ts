@@ -126,6 +126,25 @@ test("ett tal som ett kalkylblad gjort till flyttal är numret det var", () => {
   assert.deepEqual(tolkaOrgnr("5699001219.5"), { fel: "orgnr" });
 });
 
+test("anknytningen hör inte till numret", () => {
+  // Förut sparades siffrorna efter "ext." som en del av numret: ett annat nummer.
+  assert.deepEqual(tolkaTelefon("08-465 004 01 ext. 12"), { varde: "08-465 004 01" });
+  assert.deepEqual(tolkaTelefon("08-465 004 01 ankn 123"), { varde: "08-465 004 01" });
+  assert.deepEqual(tolkaTelefon("070-174 06 05 anknytning 7"), { varde: "070-174 06 05" });
+  // Snedstrecket efter riktnumret delar inte numret, men skiljer två nummer.
+  assert.deepEqual(tolkaTelefon("08/465 004 01"), { varde: "08465 004 01" });
+  assert.deepEqual(tolkaTelefon("08-465 004 01/070-174 06 05"), { varde: "08-465 004 01" });
+});
+
+test("ett tvåsiffrigt år långt fram är förra seklet", () => {
+  // Förut blev 31/3/98 den 31 mars 2098, ett avtal som löper ut om sjuttio år.
+  assert.deepEqual(tolkaDatum("31/3/98"), { varde: "1998-03-31" });
+  assert.deepEqual(tolkaDatum("31/3/27"), { varde: "2027-03-31" });
+  assert.deepEqual(tolkaDatum("31-Mar-27"), { varde: "2027-03-31" });
+  // Ett år före 1990 är inget avtalsslut: raden anmärks.
+  assert.deepEqual(tolkaDatum("1/2/50"), { fel: "datum" });
+});
+
 test("riktnumret inom parentes blir ett nummer utan lös parentes", () => {
   assert.deepEqual(tolkaTelefon("(08) 465 004 01"), { varde: "08 465 004 01" });
   assert.deepEqual(tolkaTelefon("(070) 174 06 05"), { varde: "070 174 06 05" });

@@ -531,6 +531,126 @@ async def test_amerikansk_datumordning_avgors_av_hela_satsen(buddy):
         assert [p["interpreted"]["avtalsslut"] for p in prov.json()["items"]] == ["2027-04-05", "2027-03-25", "2026-12-01"]
 
 
+# -- Efter den oberoende granskningen 2026-11-30 --------------------------------
+
+
+async def test_en_webbadress_med_hakparentes_faller_inte_satsen(buddy):
+    """`http://[bolaget.se` läser urlparse som en trasig IPv6-adress och kastar ValueError. Det
+    gick rakt genom mappa, och hela satsen föll med ett serverfel för ett enda värde."""
+    rader = "Namn;Hemsida;Telefon\r\nHake AB;http://[hake.example.se;08-465 004 01\r\nBra AB;www.bra.example.se;08-465 004 02\r\n"
+    async with buddy.klient() as k:
+        await _anslutning(k)
+        svar = await k.post(f"{V1}/sync/companies", params={"connection": "eget"}, content=rader.encode("utf-8"),
+                            headers={"content-type": "text/csv"})
+        assert svar.status_code == 200, svar.text[:200]
+        ut = svar.json()
+        assert [r["status"] for r in ut["items"]] == ["created", "created"]
+        assert ut["items"][0]["field_errors"] == [{"falt": "webbplats", "kod": "webbplats_ogiltig", "varde": "http://[hake.example.se"}]
+        fick = {b["name"]: (b["domain"], b["phone"]) for b in await _bolag(k)}
+        assert fick == {"Hake AB": (None, "+46846500401"), "Bra AB": ("bra.example.se", "+46846500402")}
+        for skrap in ("www.x.example.se]", "[1]", "http://[::1", "//[", "http://[fe80::1%25eth0]/x y"):
+            ett = await _synka(k, [{"name": f"Skräp {skrap} AB", "website": skrap}])
+            assert ett["items"][0]["status"] == "created", (skrap, ett["items"])
+
+
+def test_mappa_kastar_aldrig_vad_tolkarna_an_gor(monkeypatch):
+    """Löftet i mappa: ett värde får aldrig fälla hela satsen. En tolk som ändå kastar något
+    oväntat ger ett fältfel på sitt fält, och resten av raden tolkas."""
+    from app.crm import adaptrar, falt
+
+    regler = adaptrar.gallande_mappning("generisk", None)
+
+    def trasig(*_a, **_k):
+        raise RuntimeError("en tolk som går sönder")
+
+    for tolk in ("telefon", "webbplats", "orgnr", "epost", "postnr", "datum", "belopp", "heltal", "sni", "momsnr", "bolagsform"):
+        with monkeypatch.context() as mp:
+            mp.setattr(falt, tolk, trasig)
+            m = adaptrar.mappa({"name": "Tålig AB", "phone": "08-465 004 01", "website": "www.talig.example.se",
+                                "org_number": "569900-0005", "email": "info@talig.example.se", "postal_code": "111 22",
+                                "customer_since": "2020-01-01", "revenue": "100", "employees": "5", "sni": "62010",
+                                "vat": "SE569900000501", "legal_form": "AB", "city": "Umeå"}, "bolag", regler)
+        assert m.falt["namn"] == "Tålig AB" and m.falt["postort"] == "Umeå", tolk
+        # heltal tolkar både antalet anställda och omsättningen: två fält, samma kod.
+        assert m.fel and {f["kod"] for f in m.fel} == {"varde_ogiltigt"}, (tolk, m.fel)
+        assert not [f for f in m.fel if "varde" in f], "ett oväntat fel bär aldrig värdet"
+
+
+def test_sni_koder_med_nollor_efter_punkten_ar_hela_koden():
+    """SCB skriver koden `36.000`. Nollorna är kodens siffror, inte decimaler: en första version
+    av flyttalsrättningen kortade `36.000` till `36`, en annan nivå i SNI."""
+    from app.crm import falt
+
+    for skrivet, kod in [("36.000", "36000"), ("75.000", "75000"), ("47.00", "4700"), ("62.010", "62010"), ("62010", "62010"),
+                         ("62 010", "62010"), ("62010.0", "62010"), ("62010,0", "62010"), (62010.0, "62010"), (62010, "62010"),
+                         ("36", "36"), ("62.010, 43.210", "62010,43210")]:
+        assert falt.sni(skrivet) == kod, skrivet
+
+
+def test_snedstrecket_efter_riktnumret_delar_inte_numret():
+    from app.crm import falt
+
+    assert falt.telefon("08/465 004 01") == "+46846500401"
+    assert falt.telefon("08-465 004 01/070-174 06 05") == "+46846500401"
+    assert falt.telefon("08-465 004 01 / 0771-123 456") == "+46846500401"
+    assert falt.telefon("070-174 06 05 eller 08-465 004 01") == "+46701740605"
+    assert falt.telefon("08-465 004 01 ext. 12") == "+46846500401"
+
+
+def test_en_rubrik_som_ar_en_fraga_ar_aldrig_ett_namn():
+    """`Kund?` och `Företag?` är ja/nej-kolumner. Den lösa rubrikjämförelsen läste dem som
+    bolagsnamn, så att bolaget hette "Ja". Nu räknas de upp som oanvända i stället."""
+    from app.crm import adaptrar
+
+    regler = adaptrar.gallande_mappning("generisk", None)
+    for rubrik in ("Kund?", "Företag?", "Namn?", "E-post?", "Telefon ?"):
+        m = adaptrar.mappa({rubrik: "Ja", "Ort": "Umeå"}, "bolag", regler)
+        assert "namn" not in m.falt and "epost" not in m.falt and "telefon" not in m.falt, (rubrik, m.falt)
+        assert m.oanvanda == [rubrik], (rubrik, m.oanvanda)
+    # Utan frågetecknet är det rubriken det ser ut som.
+    assert adaptrar.mappa({"Kund": "Kalle AB"}, "bolag", regler).falt["namn"] == "Kalle AB"
+    assert adaptrar.mappa({"Företagsnamn:": "Kalle AB"}, "bolag", regler).falt["namn"] == "Kalle AB"
+
+
+async def test_forhandsvisningen_sager_det_synken_gor(buddy):
+    """Två rader för samma bolag: synken skapar ett och uppdaterar det med den andra raden.
+    Förhandsvisningen sa "skapad" om båda, eftersom den aldrig mindes raden som skulle skapas."""
+    a = kd.orgnr(1)
+    sats = [{"id": "1", "name": "Bara Namn HB"}, {"id": "2", "name": "bara  namn hb", "phone": "08-465 004 01"},
+            {"id": "3", "name": "Webb AB", "website": "webb.example.se"},
+            {"id": "4", "name": "Webb Sverige", "website": "www.webb.example.se", "city": "Umeå"},
+            {"id": "5", "name": "Nummer AB", "org_number": a}, {"id": "6", "name": "Nummer AB", "org_number": f"SE{a}01"},
+            {"id": "7", "name": "Ensam AB"}]
+    async with buddy.klient() as k:
+        await _anslutning(k)
+        prov = await k.post(f"{V1}/connections/eget/preview", json={"object": "company", "items": sats})
+        assert prov.status_code == 200, prov.text
+        forhand = [p["status"] for p in prov.json()["items"]]
+        assert await _bolag(k) == [], "förhandsvisningen skriver ingenting"
+        riktig = [p["status"] for p in (await _synka(k, sats))["items"]]
+        assert forhand == riktig == ["created", "updated", "created", "updated", "created", "unchanged", "created"], (forhand, riktig)
+        assert len(await _bolag(k)) == 4
+        # Och när bolagen finns: förhandsvisningen av samma sats säger att inget ändras.
+        igen = await k.post(f"{V1}/connections/eget/preview", json={"object": "company", "items": sats})
+        assert {p["status"] for p in igen.json()["items"]} <= {"unchanged", "updated"}
+        assert [p["status"] for p in (await _synka(k, sats))["items"]] == [p["status"] for p in igen.json()["items"]]
+
+
+def test_ett_tal_i_ett_datumfalt():
+    """Löpnummer i samma intervall som webben (20 000 till 80 000), ÅÅÅÅMMDD som tal, epoktid.
+    Stockholms postnummer (10 000 till 19 999) lästes förut som datum på 1930-talet."""
+    from app.crm import falt
+
+    assert falt.datum(45322) == falt.datum("45322") == falt.datum("45322.0") == "2024-01-31"
+    assert falt.datum(20240131) == falt.datum("20240131") == "2024-01-31"
+    assert falt.datum(1706659200) == falt.datum("1706659200") == falt.datum(1706659200000) == "2024-01-31"
+    for inget in (11122, "11122", 15000, 19999, 80001, 99999, 20241341, 5, 0, -1, 12345678):
+        with pytest.raises(falt.FaltFel):
+            falt.datum(inget)
+    with pytest.raises(falt.FaltFel):
+        falt.datum("2024-W05-3")            # veckodatum läser webben inte, och då inte API:t heller
+
+
 def test_webbimportens_filer_ar_korpusens_filer():
     """Filerna webbens test läser (lib/leads/fixtures/kunddata) är de korpusen ger i dag. Ändras
     korpusen utan att filerna skrivs om mäter de två sviterna inte längre samma sak."""
