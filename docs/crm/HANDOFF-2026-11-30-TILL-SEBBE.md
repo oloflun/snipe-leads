@@ -392,7 +392,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 4.2 Dialogen | **byggd, testad och sedd i bild** (1440 och 390, ljust och mörkt). Potten är byggd men avstängd (`LEADS_POTT`), "möte" förklaras | `components/crm/app/iris/AutopilotForslag.tsx`, `snajp-support/app/leads/autopilotforslag.py`, `app/api/leads_autopilot.py` |
 | 4.3 Uppföljningarna och kvoten | **byggt och testat**: historiken utredd (`docs/BESLUT.md`), autopilotens uppföljningar dras av kvoten, kundens egna gör det inte | `snajp-support/app/leads/dagstak.py`, `follow_up_generator.py`, `app/storage/*` |
 | 5 Kundens API för egna listor och data | **hårdtestat och rättat**: 10 910 av 25 920 värden rätt före, 25 920 efter. Hålet för kund utan arbetsyta stängt. **Leads-kundens väg väntar på Anton** | `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`, `snajp-support/tests/crm/test_hardtest_kunddata.py`, `tests/crm/kunddata.py`, `tests/leads/test_import_eget_system.py` |
-| 6 | inte påbörjad | |
+| 6 Snajps egen supportagent | **byggd, testad och sedd i bild; inget är gjort i main**: 17 artiklar om Snajp CRM bundna till källan, agenten ser bara artiklarna för kundens gränssnitt, basen följer filen vid uppstart, 63 kundfrågor prövade mot svensk fulltext. **Kunden `snajp-hjalp` och nyckeln i main återstår (§ 2.1 steg 1)** | `snajp-support/app/tenants/snajp_hjalp.py`, `snajp_hjalp_crm.py`, `egen_kb.py`, `tests/test_snajp_hjalp_kb.py`, `tests/db/test_hjalp_kb_sok.py` |
 
 **§ 2.1, läget 2026-11-30 kväll: ingenting är gjort i main.**
 
@@ -400,8 +400,15 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
   i huvudet `Project-Access-Token` och går före `RAILWAY_TOKEN`. En avvisad projekttoken går aldrig vidare
   till Railways CLI, vars session kan nå fler miljöer. Sju tester i `tests/test_railway_projekttoken.py`,
   som Verify kör.
-- Tokenen har inte kommit till Sebbes dator än. Den ska ligga som `RAILWAY_PROJECT_TOKEN=` i hans
-  gitignorerade `.env.deploy`; agenten läser den därifrån och ser den aldrig i chatten.
+- **Tokenen ligger på plats sedan 2026-11-30 kväll**, på raden `RAILWAY_PROJECT_TOKEN` i Sebbes
+  gitignorerade `.env.deploy` (lagd med `python scripts/railway_token.py --satt`, som läser den dolt och
+  frågar Railway vad den är). Railway svarar: projekttoken, projektet brave-passion, miljön main. Läst
+  med den, utan att något ändrats: tokenen ser bara miljön `main`; på `web` i main saknas
+  `SNAJP_KEY_SNAJP_HJALP`, `CRM_FOR_KUNDER` och `CRM_NYA_KUNDER`; på `api` saknas `LEADS_AUTOPILOT`.
+- **Mains databas nås inte direkt från Sebbes agent.** En skrivskyddad läsning av `ss_tenants` i main
+  stoppades av agentens behörighetsspärr, och den kringgås inte. Stegen i § 2.1 går därför genom Railways
+  API (projekttokenen) och genom appens eget API (masternyckeln, som `railway_tenantnyckel.py` gör), inte
+  genom en egen databasanslutning.
 - **Hinder att känna till:** Railways CLI går inte att köra på Sebbes dator (Smart App Control blockerar
   den osignerade binären, prövat 2026-11-29). Steg 1 och 2 i § 2.1 är skrivna för `railway ssh --service
   api`. Utan CLI:t behövs en annan väg in i api-tjänsten i main för `python -m app.tenants.snajp_hjalp` och
@@ -450,6 +457,39 @@ den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren 
 
 **Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
 sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
+
+**§ 6, läget 2026-11-30 kväll: klart i kod, inget gjort i någon miljö.**
+
+- **Vad som var fel:** hjälpens artiklar beskrev bara arbetsytan, och agenten fick inte veta var kunden
+  stod. En kund i Snajp CRM hade fått det gamla gränssnittets knappar beskrivna.
+- **Byggt:** 17 artiklar om Snajp CRM (`snajp_hjalp_crm.py`), var och en bunden till källan av ett test;
+  sidan kunden står på följer med frågan och blir gränssnitt och sidnamn ur en fast tabell (sökvägen når
+  aldrig prompten); agenten ser bara artiklarna för kundens gränssnitt; Snajps egna kunskapsbaser följer
+  filerna vid uppstart utan att någon kund skapas (`egen_kb.py`). Skälen: `docs/BESLUT.md`, 2026-11-30.
+- **Prövat:** 63 frågor som kunder ställer mot Postgres svenska fulltext (skrivskyddat mot development,
+  med artiklarna som parametrar så att inget skrevs). Fem missade först, bland dem "Vad är priset?" på
+  snajp.se som inte hittade någon artikel alls. Alla 63 hittar nu rätt artikel, och provet körs i CI
+  (`tests/db/test_hjalp_kb_sok.py`, tillagt i Verifys databassteg).
+- **Sett i bild:** Hjälp och fel i Snajp CRM, 1440 och 390, ljust och mörkt
+  (`docs/crm/bilder/fas6/60-hjalp-crm-*`). Kundens egen fråga syntes inte i bubblan där; rättat och sett
+  igen.
+- **Development:** kunden `snajp-hjalp` finns inte där (din regel: bara main tills du säger annat), och
+  `snajp` bär åtta artiklar med äldre text än filen. När PR 120 når en miljö synkas `snajp` av sig själv
+  vid uppstart.
+- **Inte verifierat:** agentens svar med en riktig modell. Det går inte lokalt (ingen modellnyckel här,
+  och development ska ligga orörd). Det prövas i main när kunden och nyckeln finns: en fråga genom
+  `/api/chat` med hjälpens nyckel, innan variabeln sätts på web.
+- **Ordningen i main spelar roll.** Mains kod väljer inte artiklar efter gränssnitt förrän PR 120 är
+  släppt. Seedas hela filen dit före det får kunder i arbetsytan artiklar om Snajp CRM. Därför läggs bara
+  arbetsytans och de allmänna artiklarna dit nu (`python -m app.tenants.snajp_hjalp --bara-klassisk`, eller
+  samma urval genom appens API eftersom databasen inte nås direkt), och resten kommer av sig själv med
+  releasen, när uppstarten synkar basen mot filen.
+- **Granskat av en oberoende agent före push:** elva fynd, inget allvarligt i dag, alla rättade och
+  låsta av tester (`docs/BESLUT.md`). Det tyngsta: hjälpens svar hade kunnat hamna i svarscachen och
+  serveras till en kund i det andra gränssnittet. Hjälpens frågor går nu aldrig genom cachen.
+- **Att avgöra av dig** (fem punkter i `docs/BESLUT.md`): provperioden i FAQ och chatt, formuleringen
+  "inga köpta listor", menyn som står kvar öppen över hjälprutan på telefon, om synken ska ligga i
+  uppstarten eller i migrationsjobbet, och cachen för frågor med arbetsytans siffror.
 
 **§ 5, det Anton behöver veta och avgöra:**
 
@@ -552,8 +592,9 @@ några mikrosekunder före den riktiga klockan, så att webhookens leverans inte
 köats (sju tester röda på Windows, gröna på Linux). `lagring.klockan()` jämför mot samma klocka; 271 av
 271 i `tests/crm` är gröna på Windows.
 
-**Grindar på `crm-arbete` (efter § 5):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 501 gröna,
-`pytest tests/invariants` med skriptens och demons rottester 908 gröna, och i `snajp-support/` hela
-`pytest`, som Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 226 gröna och 101 överhoppade
-(databastesterna, som bara körs i Verify). Verify var grön i alla steg på commit `413cca79`. `tests/test_provperiod_i_utkast.py` och
-`tests/test_railway_projekttoken.py` körs också av Verify (steget för skriptens tester utan databas).
+**Grindar på `crm-arbete` (efter § 6):** förkontrollen grön, `tsc --noEmit` 0 fel, `node --test` 501 gröna,
+hela `pytest tests` i roten 1 275 gröna och 100 överhoppade, och i `snajp-support/` hela `pytest`, som
+Verify kör det (alla kataloger, med `httpx2` 2.17.0), 5 295 gröna och 103 överhoppade (databastesterna,
+som bara körs i Verify). Verify var grön i alla steg på commit `4731a662` (§ 5). `tests/test_provperiod_i_utkast.py`,
+`tests/test_railway_projekttoken.py` och `tests/test_railway_token.py` körs också av Verify (steget för
+skriptens tester utan databas), och `tests/db/test_hjalp_kb_sok.py` står i databasstegets lista.

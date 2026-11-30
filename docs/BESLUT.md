@@ -9,6 +9,113 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Hjälpens agent svarar för det gränssnitt kunden står i (handoffen § 6; Sebbes agent, Anton avgör det som står sist)
+
+> När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent fullt fungerande (kunden
+> `snajp-hjalp`, Hjälprutan, `docs/PLAN-HJALPRUTAN-2026-11-25.md`, och chatten på snajp.se med
+> kunskapsbasen i `snajp-support/app/tenants/snajp_kb.py`).
+
+**Det som var fel.** Hjälprutan, dess vägar och spärrarna mellan kunder var byggda och testade. Kunskapen
+bakom var det inte. Hjälpens 16 artiklar beskrev bara arbetsytan, det klassiska gränssnittet. En kund i
+Snajp CRM hade fått höra om "Meny längst ned i sidomenyn" och åtta flikar som inte finns där. Agenten fick
+heller inte veta var kunden stod: planen (del 2) säger att sidans sökväg ska följa med frågan, men bara
+felrapporten bar den.
+
+**Besluten, med skälen.**
+
+- **Två uppsättningar produkthjälp, och agenten ser bara den ena.** En arbetsyta har ETT gränssnitt
+  (`lib/vaxling.ts`), så en artikel om det andra är aldrig ett rätt svar. De 17 nya artiklarna om Snajp CRM
+  ligger i `snajp_hjalp_crm.py`, de 14 om arbetsytan står kvar, och båda är märkta med `yta`. Sökträffarna
+  går genom `snajp_hjalp.for_ytan`, som tar bort det andra gränssnittets artiklar. Alternativet, en artikel
+  per ämne med två avsnitt, hade lämnat valet åt modellen. Ett urval i kod kan inte välja fel.
+- **Sidan följer med frågan, men sökvägen når aldrig prompten.** Klienten skickar sökvägen utan söksträng
+  (`renSida`). Backenden slår upp den i en fast tabell (`snajp_hjalp.plats`) och skriver bara gränssnittets
+  och sidans namn i ärendekontexten. En sökväg är text ur klienten, och text ur klienten i Snajps egen
+  agents prompt är en väg in för den som vill styra agenten. Bara hjälpens kund läser fältet: en annan
+  kunds chatt får aldrig raden. Sidans namn läggs också till korta frågor, så att "Hur godkänner jag det
+  här?" på sidan Utkast hittar artikeln om utkast.
+- **Artiklarna om Snajp CRM är bundna till källan.** Varje artikel räknar upp knapparna den nämner och
+  filerna de står i, och ett test kräver att varje knapp finns ordagrant i källan. Byter någon namn på en
+  knapp faller testet och pekar på artikeln. Skälet står i filens egen regel sedan förut: "annars beskriver
+  agenten en knapp som inte finns". Den regeln hade ingen vakt.
+- **Snajps egna kunskapsbaser följer sina filer vid uppstart** (`app/tenants/egen_kb.py`). Förut nådde en
+  ändrad artikel databasen bara när någon körde ett skript i varje miljö. Det glömdes två gånger: en
+  rättelse om kvitton nådde aldrig development (2026-10-05), och 2026-11-30 bar development åtta artiklar
+  med gammal text. En artikel om gränssnittet måste dessutom byta text i samma deploy som gränssnittet.
+  Uppstarten skapar aldrig en kund: att skapa `snajp-hjalp` i en miljö är fortfarande ett driftsteg. Två
+  processer som synkar samtidigt lämnar en rad per rubrik; det läks efter skrivningarna i stället för att
+  låsas bort, eftersom lagringslagret saknar ett lås som båda lagren (Postgres och minnet) delar.
+- **Sökningen prövas mot riktig svensk fulltext.** 63 frågor som kunder ställer, med artikeln som ska
+  hittas (`tests/sokfragor.py`), körs mot Postgres i CI (`tests/db/test_hjalp_kb_sok.py`). Provet fann
+  fem missar innan något var ute: ordstamningen gör inte "priset" till "pris", så frågan "Vad är priset?"
+  hittade INGEN artikel på snajp.se, och ordet "hittar" i "Var hittar jag …?" står i så många artiklar att
+  den rätta drunknade. Artiklarna har fått orden kunderna använder. Regeln i frågefilen: en miss är ett
+  fynd om artikeln, så artikeln rättas, inte frågan.
+
+- **Hjälpens frågor går aldrig genom svarscachen.** Cachens nyckel är kund, versioner och frågans vektor.
+  Gränssnittet står inte i den, så en kund i arbetsytan hade fått svaret som skrevs för Snajp CRM på samma
+  fråga. Cachen står i skuggläge i båda miljöerna i dag, så ingen har fått ett sådant svar, men
+  skuggmätningen hade räknat träffarna som riktiga. Hellre ingen cache för hjälpen än gränssnittet i
+  nyckeln: hjälpens volym är liten, och nyckeln delas av alla kunder.
+
+**En oberoende granskning** (en egen agent med ändringen men inte mina slutsatser) hittade elva saker innan
+något pushades. Ingen var allvarlig i dag, alla är rättade och låsta av tester: cachen ovan; en ny
+kontotoken som skuggades av en död projekttoken på raden före; filens rättigheter som tappades när
+`.env.deploy` byttes in (Linux och macOS); arbetsytans okända sidor som fick heta Översikt; Snajps
+omdöpta artiklar som hade legat kvar hos hjälpens kund; synken som bara jämförde texten (en ändrad
+kategori nådde aldrig basen) och som tog bort den gamla raden innan den nya fanns; sidans namn som
+försvann för en fråga på engelska och kunde tränga undan svaret på en fråga om något annat; och ett
+för långt `sida` som gav 422 för hela chatten.
+
+**Den publika basen (snajp.se), det som rättades.** Nivån "Till bokat möte" beskrevs som att agenten för
+dialogen fram till ett möte. Koden köar uppföljningarna också på den nivån (`MEETING_REQUIRES_HANDOFF`),
+och texten säger nu det. "Hitta rätt på arbetsytan" beskrev en meny som inte finns i något av gränssnitten
+och hänvisar nu till Hjälp och fel. Demon står med sin adress (snajp.se/demo). Inga priser är tillagda.
+
+**Sett i bild** (1440 och 390, ljust och mörkt): Hjälp och fel i Snajp CRM. Bilderna visade att kundens
+egen fråga stod mörk på mörk bubbla där: designsystemets återställning ger varje stycke en egen textfärg,
+så stycket ärvde inte bubblans. Rättat i `SupportChat.tsx` och sett igen.
+
+**Att avgöra av Anton.**
+
+1. Erbjudandet i Snajps egna mejl säger två månaders provperiod (ditt beslut 2026-11-30). Webbplatsens FAQ
+   och chatten på snajp.se nämner ingen provperiod och lämnar frågan till en människa (`lib/faq.ts` bär en
+   kommentar om att inget ska lovas förrän det är bestämt). Den som fått mejlet och frågar chatten får
+   alltså inget ja. Ska FAQ och kunskapsbasen säga två månader?
+2. Den publika basen säger "inga köpta listor". Kedjan använder ett bolagsregister som filter (merinfo,
+   senare allabolag). Stämmer formuleringen med hur du vill beskriva det?
+3. Menyn under företagsnamnet i Snajp CRM står kvar öppen när man valt Hjälp och fel, och på en telefon
+   ligger den då över rutans överkant tills man trycker någon annanstans. Det är designsystemets beteende i
+   ett utfällt sidhuvud, inte ett fel i rutan. Bild: `docs/crm/bilder/fas6/60-hjalp-crm-oppen-390.png`.
+4. Uppstartens synk skriver i databasen vid varje start där filen ändrats, och en filartikel som någon
+   ändrat för hand i basen skrivs då över (rubrikerna loggas). Vill du hellre att det sker i
+   migrationsjobbet än i api-tjänstens uppstart?
+5. Att känna till innan svarscachen slås på: frågor med arbetsytans siffror (`arbetsyta`) går genom samma
+   cache, och nyckeln bär inte dem heller. Inte ändrat här.
+
+## 2026-11-30 — Railway-tokenen läggs på rätt rad av ett skript som frågar Railway först (Sebbe)
+
+> Jag har skapat en access token idag som heter Sebbe_Token, anton har döpt den till det. Använd
+> API-skillen för att hjälpa mig lägga nyckeln på rätt ställe.
+
+Railway har projekttoken, kontotoken och teamtoken, och de ser likadana ut. På fel rad avvisas en gällande
+token på varje fråga, och det ser ut som en död token. `scripts/railway_token.py --satt` läser tokenen dolt
+i terminalen, frågar Railway vad den är och skriver den på raden som hör till slaget
+(`RAILWAY_PROJECT_TOKEN` eller `RAILWAY_TOKEN`). Den skrivs aldrig ut, går aldrig som argument och aldrig
+genom en chatt. Utan flagga mäter skriptet det som står i filen och visar längd och en kort sha256.
+
+Två fel i det gamla upptäcktes på vägen. `set_railway_token.py` skrev tokenen också när Railway sagt nej:
+svaret var ett par, och ett par är alltid sant. Och i en git-worktree skrev skripten nycklar till en
+`.env.deploy` i worktreens egen katalog, som försvinner när den städas. `railway.env_deploy()` pekar nu på
+huvudkatalogens fil för det som går genom `railway.py` och `railway_provision.py` (tokenen, `env_read`,
+`env_set`). Skript som själva skriver sökvägen läser fortfarande worktreens.
+
+Railways nej till en projekttoken som inte finns är "Project Token not found", inte "Not Authorized"
+(uppmätt 2026-11-30 med ett påhittat värde). `railway.gql` räknar nu båda som ett nej till tokenen.
+
+Utfallet 2026-11-30: tokenen ligger på `RAILWAY_PROJECT_TOKEN`, och Railway svarar projekttoken, projektet
+brave-passion, miljön main. Den ser bara miljön main. Ingenting är skrivet i main.
+
 ## 2026-11-30 — En kund utan arbetsyta når inte CRM:et, och demonyckeln aldrig (Anton)
 
 > Varning: `tillgang.py:13-15, 52-53` släpper igenom en kund utan arbetsyta. Pröva att det inte går att
