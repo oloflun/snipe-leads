@@ -32,12 +32,16 @@ KB_ARTICLES: list[dict] = [
         "title": "Om Snajp",
         "category": "ovrigt",
         "content": (
-            "Snajp bygger AI-agenter för svenska B2B-bolag. Vi levererar två agenter: en "
-            "kundservice-agent som svarar på inkommande ärenden utifrån kundens egen "
-            "kunskapsbas, och Iris — leads-agenten som hittar företag med konkreta signaler "
-            "och skriver utkast till mejl. Verksamheten drivs från Göteborg och Umeå och arbetar "
-            "med bolag i hela landet. Vi bygger inte om kundens hemsida — kunden "
-            "behåller sin egen sajt, och det vi levererar är agenterna."
+            # "Vad är Snajp?" bär bara ordet Snajp till fulltextsökningen (vad och är
+            # är stoppord), och artikeln som nämner Snajp flest gånger vinner. Namnet
+            # står därför utskrivet där "vi" annars hade räckt (sökprovet 2026-11-30).
+            "Snajp är ett svenskt bolag som bygger AI-agenter för svenska B2B-bolag. Snajp "
+            "levererar två agenter: Snajp Support, en kundservice-agent som svarar på "
+            "inkommande ärenden utifrån kundens egen kunskapsbas, och Snajp Leads med Iris, "
+            "leads-agenten som hittar företag med konkreta signaler och skriver utkast till "
+            "mejl. Snajp drivs från Göteborg och Umeå och arbetar med bolag i hela landet. "
+            "Snajp bygger inte om kundens hemsida: kunden behåller sin egen sajt, och det "
+            "Snajp levererar är agenterna."
         ),
     },
     {
@@ -65,24 +69,23 @@ KB_ARTICLES: list[dict] = [
     {
         "title": "Hitta rätt på arbetsytan",
         "category": "teknisk_support",
-        # Speglar arbetsytans faktiska navigering (components/AppShell.tsx,
-        # vyerna under components/). Uppdatera när menyn ändras.
+        # Chatten på snajp.se vet inte vilket av Snajps två gränssnitt en
+        # inloggad kund har (lib/vaxling.ts), och den äldre texten här beskrev en
+        # meny som inte finns kvar i något av dem. Vägbeskrivningarna bor hos
+        # hjälpens agent (snajp_hjalp.py och snajp_hjalp_crm.py), som får veta
+        # var kunden står. Här står bara det som gäller båda gränssnitten.
         "content": (
-            "Arbetsytan nås efter inloggning på snajp.se och har en meny till "
-            "vänster:\n"
-            "• Översikt — nyckeltalen överst (väntande utkast, nya leads, ärenden) "
-            "och Att göra för alla agenter.\n"
-            "• Iris — leads-agenten: Bolag (prospekten med bedömning och utkast), "
-            "Granskning (utkast som väntar på godkännande), Inställningar (målgrupp "
-            "och automation) och CRM-lista. Knappen \"Kör Iris\" startar en körning.\n"
-            "• Kundtjänst — Inkorgen (mejl med svarsutkast att godkänna, knapparna "
-            "Förbättra, Kortare och Mer personlig skriver om utkastet) och "
-            "Kundchatten.\n"
-            "• Inställningar — här kopplas mejlinkorgen, till exempel en Gmail-"
-            "inkorg, med ett app-lösenord från mejlleverantören (för Gmail skapas "
-            "det i Google-kontots säkerhetsinställningar). Här fylls också "
-            "kunskapsbasen på, affärskontexten \"Vad ni "
-            "säljer\" skrivs in, och eskaleringsregler ställs in.\n\n"
+            "Arbetsytan nås efter inloggning på snajp.se. Inloggade kunder får "
+            "vägbeskrivningar i Hjälp och fel inne i arbetsytan: där svarar Snajps "
+            "supportagent för just det gränssnitt kunden har, och där rapporteras fel. "
+            "Hänvisa dit när frågan gäller var en knapp eller en sida finns.\n\n"
+            "Det här gäller oavsett gränssnitt:\n"
+            "• Leads är Iris, leads-agenten. Knappen Kör Iris startar en körning, och "
+            "utkasten väntar på godkännande innan något skickas.\n"
+            "• Under Inställningar finns Företaget med Vad ni säljer och Kunskapsbas, "
+            "Iris med Målgrupp och automation, och Inkorgar där mejlinkorgen kopplas, "
+            "till exempel en Gmail-inkorg med ett app-lösenord från mejlleverantören "
+            "(för Gmail skapas det i Google-kontots säkerhetsinställningar).\n\n"
             "Ingenting skickas till riktiga mottagare utan godkännande enligt den "
             "autonominivå kunden valt. Går något inte att hitta: be kunden beskriva "
             "vad den försöker göra, eller koppla in en kollega."
@@ -127,11 +130,14 @@ KB_ARTICLES: list[dict] = [
             "• Snajp Leads — leads-agenten som hittar och skriver till rätt företag.\n"
             "• Snajp Duo — leads- och kundservice-agenten i samma dashboard, med delad "
             "kunddata.\n\n"
-            "Vi har inga fasta priser. Paketet sätts per kund, efter volymen och vilka "
-            "delar kunden använder. Frågar kunden vad det kostar: säg just det, och att "
-            "vi gärna sätter ihop ett förslag. Kunden hör av sig till kontakt@snajp.se "
-            "eller bokar en demo på /boka-demo. Nämn aldrig ett belopp, inte heller "
-            "ungefärligt."
+            # Orden pris, priset, prislista, kostar och kostnaden står alla här med
+            # flit: den svenska ordstamningen gör inte "priset" till "pris", och frågan
+            # "Vad är priset?" hittade ingen artikel alls (sökprovet 2026-11-30).
+            "Vi har inga fasta priser och ingen prislista. Priset sätts per kund, efter "
+            "volymen och vilka delar kunden använder. Frågar kunden vad det kostar, vad "
+            "priset är eller vad kostnaden blir: säg just det, och att vi gärna sätter "
+            "ihop ett prisförslag. Kunden hör av sig till kontakt@snajp.se eller bokar en "
+            "demo på /boka-demo. Nämn aldrig ett belopp, inte heller ungefärligt."
         ),
     },
     {
@@ -175,8 +181,11 @@ KB_ARTICLES: list[dict] = [
             "utan att kunden tryckt skicka.\n"
             "• Första kontakten — agenten får skicka det första mejlet själv. "
             "Uppföljningar kräver godkännande.\n"
-            "• Till bokat möte — agenten får föra dialogen fram till ett möte, men bokar "
-            "aldrig en tid utan bekräftelse.\n\n"
+            # app/leads/autonomy.py: MEETING_REQUIRES_HANDOFF. Överlämningen är inte
+            # påkopplad i drift, så uppföljningarna köas också på den här nivån.
+            "• Till bokat möte — agenten får driva samtalet mot ett bokat möte. I dag "
+            "väntar uppföljningarna ändå på kundens godkännande, också på den här nivån, "
+            "och agenten bokar aldrig en tid utan bekräftelse.\n\n"
             "Oavsett nivå granskas de tre första utskicken alltid av en människa. "
             "Kundservice-agentens svar kan på samma sätt ställas in per kategori: "
             "automatiskt svar, utkast för godkännande, eller alltid till en människa."
@@ -228,9 +237,12 @@ KB_ARTICLES: list[dict] = [
         # artikeln på "Hur kommer vi igång om vi vill testa?" när den bara
         # sa "prova" (batteritestet 2026-10-05).
         "content": (
+            # components/marketing/Landningssida.tsx: Prova Iris (/demo/leads) och
+            # Prova supportagenten (/demo/support).
             "Vill ni testa Snajp finns två vägar. Båda agenterna går att testa "
-            "direkt i webbläsaren utan konto, med exempeldata — på produktsidorna "
-            "för leads och support. Nästa steg är en demo på 15–20 "
+            "direkt i webbläsaren utan konto, med exempeldata, på snajp.se/demo. "
+            "Knapparna Prova Iris och Prova supportagenten på produktsidorna leder "
+            "dit. Nästa steg är en demo på 15–20 "
             "minuter, bokas på /boka-demo: vi går igenom kundens egna ärenden "
             "eller kunder live, kunden ser vad agenten föreslår, och vi säger "
             "rakt ut om vi tror att det passar. Inga förpliktelser.\n\n"
