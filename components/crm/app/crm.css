@@ -1145,3 +1145,11 @@ button.crm-chip:active {
   background-color: oklch(var(--ochre) / 0.16);
   color: oklch(var(--warning));
 }
+
+/* Frågan om autopiloten (iris/AutopilotForslag.tsx) öppnas av sig själv, inte av ett klick. Dialogen
+   ställer då fokus på rubriken, och webbläsaren ritar en fokusram runt en text som inte går att
+   använda. Ramen tas bort på rubriken; reglagen och knapparna behåller sin. */
+.crm-autopilotfraga [tabindex="-1"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}

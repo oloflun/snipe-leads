@@ -20,6 +20,8 @@ import {
   type LeadTyp,
   type PerTyp
 } from "@/lib/crm/iris/installningar";
+import { irisAnrop } from "@/lib/crm/iris/anrop";
+import type { Autopilotforslag } from "@/lib/crm/iris/autopilotforslag";
 import { useLocale } from "@/lib/i18n";
 
 /**
@@ -88,7 +90,7 @@ function AutopilotKort() {
         />
         <NumberInput
           label={text({ sv: "Leads per vardag", en: "Leads per weekday" })}
-          description={text({ sv: `${LEADS_PER_DAG.min} till ${LEADS_PER_DAG.max}. Sparas när du lämnar fältet.`, en: `${LEADS_PER_DAG.min} to ${LEADS_PER_DAG.max}. Saved when you leave the field.` })}
+          description={text({ sv: `${LEADS_PER_DAG.min} till ${LEADS_PER_DAG.max}. Uppföljningar räknas in: de skrivs först, och resten blir nya leads. Sparas när du lämnar fältet.`, en: `${LEADS_PER_DAG.min} to ${LEADS_PER_DAG.max}. Follow-ups count: they are written first, and the rest become new leads. Saved when you leave the field.` })}
           value={a.autopilot.leads_per_dag}
           onChange={(v) => {
             if (v === a.autopilot.leads_per_dag) return;
@@ -123,8 +125,67 @@ function AutopilotKort() {
         <Utfallsrad utfall={utfall}>
           <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/iris/korningar`} />
         </Utfallsrad>
+        <Paminnelserad />
       </div>
     </Panelkort>
+  );
+}
+
+/**
+ * Påminnelsen om autopiloten (Antons specifikation 2026-11-30, handoffen § 4.2):
+ * frågan som kommer efter tre godkända utkast och sedan igen tills kunden valt
+ * mer än utkast. Här stängs den av och slås på. En lågmäld rad sist i kortet,
+ * med flit: inställningen ska finnas, inte synas. Raden visas först när läget
+ * är läst, och inte alls om det inte gick att läsa.
+ */
+function Paminnelserad() {
+  const { text } = useLocale();
+  const { skriv } = useIrisKonfig();
+  const [av, setAv] = useState<boolean | null>(null);
+  const [arbetar, setArbetar] = useState(false);
+  const [fel, setFel] = useState(false);
+
+  useEffect(() => {
+    let avbruten = false;
+    void irisAnrop<Autopilotforslag>("/leads/autopilot/forslag")
+      .then((s) => {
+        if (!avbruten && s) setAv(s.paminnelse.av);
+      })
+      .catch(() => undefined);
+    return () => {
+      avbruten = true;
+    };
+  }, []);
+
+  if (av == null) return null;
+  const byt = async () => {
+    setArbetar(true);
+    setFel(false);
+    try {
+      const s = await irisAnrop<Autopilotforslag>("/leads/autopilot/forslag", { method: "POST", body: JSON.stringify({ val: av ? "pa" : "av" }) });
+      setAv(s.paminnelse.av);
+    } catch {
+      setFel(true);
+    } finally {
+      setArbetar(false);
+    }
+  };
+  return (
+    <p className="text-[0.8125rem] leading-relaxed text-ink-muted" role="status">
+      {av
+        ? text({ sv: "Påminnelsen om autopiloten är avstängd.", en: "The reminder about the autopilot is switched off." })
+        : text({ sv: "Så länge Iris bara skriver utkast påminner vi ibland om autopiloten.", en: "As long as Iris only writes drafts, we occasionally remind you about the autopilot." })}{" "}
+      <button
+        type="button"
+        className="underline underline-offset-2 hover:text-ink disabled:opacity-60"
+        onClick={() => void byt()}
+        disabled={arbetar || !skriv.far}
+        title={skriv.skal ?? undefined}
+      >
+        {av ? text({ sv: "Slå på den", en: "Switch it on" }) : text({ sv: "Stäng av påminnelsen", en: "Switch off the reminder" })}
+      </button>
+      {fel ? <span className="text-danger"> {text({ sv: "Det gick inte att spara. Försök igen.", en: "Could not save. Try again." })}</span> : null}
+    </p>
   );
 }
 

@@ -64,6 +64,8 @@ export type Korning = {
   tratt_antal?: number;
   jobs_antal?: number;
   styrning?: "paus" | "avbruten" | null;
+  /** Startad av autopiloten (app/leads/autopilot.py): en per vardag. Sätts när motorn tar körningen. */
+  autopilot?: boolean;
   /** Under målet med alla påfyllnadssteg tömda: körningen vilar och prövas igen en gång per dygn (CLAUDE.md regel 23). */
   vilande?: { sedan: string; skal: string } | null;
 };

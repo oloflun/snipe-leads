@@ -68,8 +68,16 @@ export async function irisAnrop<T>(vag: string, init?: RequestInit): Promise<T> 
     const text: Localized = detalj ? { sv: detalj, en: detalj } : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
     throw new IrisFel(text, svar.status, kod, saknas);
   }
+  // Ett godkänt utkast: frågan om autopiloten (components/crm/app/iris/AutopilotForslag.tsx) prövas
+  // igen, så att den kommer direkt efter det tredje. Alla ställen som godkänner går genom den här vägen.
+  if (typeof window !== "undefined" && (init?.method ?? "GET").toUpperCase() === "POST" && GODKANNANDE.test(vag)) {
+    window.dispatchEvent(new CustomEvent("snipra:utkast-godkant"));
+  }
   return kropp as T;
 }
+
+/** `POST /leads/queue/{id}/approve` och Skicka nu, som också godkänner. */
+const GODKANNANDE = /^\/leads\/queue\/[^/?]+\/(approve|skicka-nu)(\?|$)/;
 
 /**
  * Alla rader i Iris-listans läge (`lista=1`, upp till 5 000 per anrop) tills

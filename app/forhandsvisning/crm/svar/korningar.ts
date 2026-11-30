@@ -15,6 +15,9 @@
  * (domänen .test), märkta som exempel här och bara här. Skrivningar ändrar datan
  * tills sidan laddas om.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
+import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
 import { RADER, framat, type Rad } from "./iris";
 
 type Tratt = { namn: string; steg: string; skal: string; belagg?: string | null };
@@ -57,6 +60,65 @@ function korning(k: Partial<Korning> & { mal: number }): Korning {
 
 /** Den pågående körningen rör sig av sig själv: ett lead var åttonde sekund. */
 let paborjad = Date.now();
+/**
+ * Autopilotens läge i dag (leads/autopilot.py:lage), som körningslistan bär det. Standard: dagens
+ * körning (den översta i liggaren) är startad, tio leads och tre uppföljningar av kundens tretton per dag. `?autopilot=<utfall>` i
+ * sidans adress visar de andra lägena (dagstak, uppfoljningar, helg, vantar, avstangd, pagar, strax, av);
+ * i den publika demon (/demo) gäller alltid standardläget.
+ */
+function autopilotlage(): Autopilotlage {
+  const vald = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("autopilot");
+  const utfall = (vald ?? "startad") as Autopilotutfall;
+  if (utfall === "av") return { pa: false, utfall, leads_per_dag: 13 };
+  const startad = utfall === "startad";
+  return {
+    pa: true,
+    utfall,
+    leads_per_dag: 13,
+    korning: startad ? 10 : null,
+    uppfoljningar: startad ? 3 : utfall === "uppfoljningar" ? 13 : 0,
+    kvar: startad ? 37 : utfall === "dagstak" ? 5 : 50,
+    starttimme: 6
+  };
+}
+
+/**
+ * Frågan om autopiloten efter tre godkända utkast (leads_autopilot.py). I förhandsvisningen ställs den
+ * med `?autopilot=fraga` i sidans adress (`fraga-pott` med potten, `fraga-av` när Snajps lås är av,
+ * `fraga-andel` med en uppmätt andel uppföljningar); annars aldrig, och aldrig i den publika demon.
+ * Svaret ändrar läget tills sidan laddas om.
+ */
+const FORSLAG: { niva: Forslagsniva; pa: boolean; antal: number; av: boolean; senare: number; besvarad: boolean } = {
+  niva: "draft", pa: false, antal: 10, av: false, senare: 0, besvarad: false
+};
+
+function forslag(): Autopilotforslag {
+  const vald = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("autopilot");
+  const fraga = vald?.startsWith("fraga") ?? false;
+  return {
+    visa: fraga && !FORSLAG.besvarad && !FORSLAG.av,
+    godkanda: 3,
+    grans: 3,
+    niva: FORSLAG.niva,
+    nivaer: ["draft", "first_contact", "meeting"],
+    autopilot: { pa: FORSLAG.pa, leads_per_dag: FORSLAG.antal, max: 50, aktiv: vald !== "fraga-av", starttimme: 6 },
+    dagstak: 50,
+    uppfoljningar: { andel: vald === "fraga-andel" ? 0.24 : null, dagar: 14 },
+    pott: vald === "fraga-pott" ? { kvar: 135, per_dag: 50 } : null,
+    paminnelse: { av: FORSLAG.av, nasta: null, senare: FORSLAG.senare }
+  };
+}
+
+function svaraForslag(metod: string, kropp: Record<string, unknown>): Response {
+  if (metod === "POST") {
+    if (kropp.val === "spara") Object.assign(FORSLAG, { niva: kropp.niva, antal: kropp.leads_per_dag, pa: true, besvarad: true });
+    else if (kropp.val === "senare") Object.assign(FORSLAG, { senare: FORSLAG.senare + 1, besvarad: true });
+    else if (kropp.val === "av") FORSLAG.av = true;
+    else if (kropp.val === "pa") FORSLAG.av = false;
+  }
+  return json(forslag());
+}
+
 const LIGGAREN: Liggarrad[] = [
   {
     job_id: "00000000-0000-4000-7000-000000000001",
@@ -67,7 +129,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -255,7 +317,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   const vag = url.pathname;
   if (!vag.startsWith("/api/snajp-support/leads/")) return null;
   const v = vag.replace("/api/snajp-support/leads", "");
-  if (!v.startsWith("/korningar") && v !== "/runs/batch" && !v.startsWith("/jobb/")) return null;
+  if (!v.startsWith("/korningar") && v !== "/runs/batch" && !v.startsWith("/jobb/") && v !== "/autopilot/forslag") return null;
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = (() => {
     try {
@@ -268,9 +330,11 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   framat();
   rora();
 
+  if (v === "/autopilot/forslag") return vanta(() => svaraForslag(metod, kropp), metod === "POST" ? 500 : 180);
+
   if (v === "/korningar" && metod === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 20)));
-    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })) }));
+    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })), autopilot: autopilotlage() }));
   }
 
   // Starten: 202 innan sökningen, sökjobbet blir klart efter några sekunder.
