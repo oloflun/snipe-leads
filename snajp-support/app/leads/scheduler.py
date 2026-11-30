@@ -16,13 +16,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 
 from ..config import get_settings
 from ..crm import lagring as crm_lagring
 from ..storage.base import Storage
 from .autonomy import allowed_action, normalize
+from .provperiod import KUNDER_STANDARD as PROVPERIOD_KUNDER_STANDARD
+from .provperiod import namner_tre_manaders_provperiod
 from .send_decision import decide_send_action
 from .send_guard import BLOCKERA as SG_BLOCKERA
 from .send_guard import GRANSKA as SG_GRANSKA
@@ -459,34 +460,6 @@ PROVPERIOD_SKAL_EN = (
     "The draft mentions a three-month trial. The trial is two months: "
     "change the text and the draft can be sent."
 )
-#: Kunderna spärren gäller: Snajps egna avsändare, vars erbjudande det är.
-#: En annan kund kan ha en egen provperiod på tre månader för sin egen
-#: produkt, och den ska inte hållas. `*` = alla kunder.
-PROVPERIOD_KUNDER_STANDARD = "snajp,kund-d2ae900d"
-
-_TRE_MANADER = re.compile(r"(?<![\w,.])(?:3|tre|three)(?:\s*-\s*|\s+)(?:månad|mån\b|month)", re.IGNORECASE)
-_PROVORD = re.compile(
-    r"pilot|provperiod|provtid|prova|\bprov\b|testperiod|testa|kostnadsfri|gratis|utan kostnad|trial|free",
-    re.IGNORECASE,
-)
-#: Så nära tre månader ska ett ord om provet stå, åt båda håll.
-_PROVFONSTER = 160
-
-
-def namner_tre_manaders_provperiod(*texter: str | None) -> bool:
-    """Står "tre månader" (eller 3, eller på engelska) nära ett ord om en
-    provperiod, en pilot eller något kostnadsfritt?
-
-    Hellre ett utkast för mycket till granskning än ett för lite: "tre
-    månader" utan ett sådant ord i närheten (en leveranstid, en bindningstid)
-    hålls inte, men varje formulering av piloten gör det."""
-    for text in texter:
-        text = text or ""
-        for traff in _TRE_MANADER.finditer(text):
-            runt = text[max(0, traff.start() - _PROVFONSTER): traff.end() + _PROVFONSTER]
-            if _PROVORD.search(runt):
-                return True
-    return False
 
 
 def provperiodens_kunder() -> frozenset[str]:
