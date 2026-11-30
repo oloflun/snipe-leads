@@ -380,7 +380,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 | § | Läge | Var |
 |---|---|---|
-| 2.1 Driftstegen i main | **Sebbes sedan Antons beslut 2026-11-30 15:19. Inget gjort i main.** Stödet för projekttoken i `gql` är byggt och testat; stegen väntar på tokenen (se nedan) | `scripts/railway.py`, `tests/test_railway_projekttoken.py` |
+| 2.1 Driftstegen i main | **Påbörjat 2026-11-30 22:29 på Sebbes ord. Steg 1: kunden `snajp-hjalp`, nyckeln och basen finns i main och en provfråga är besvarad; nyckeln är INTE satt på web, så Hjälp och fel svarar som förut.** Steg 2 till 4 är inte gjorda | `scripts/snajps_egna_kunder.py`, `scripts/railway_token.py`, `scripts/railway.py` |
 | 2.2 Genomgången av Leads-kundens väg | **inte gjord**: testkunden i main är godkänd 2026-11-30, men ingen testkund är skapad än (väntar på samma token) | |
 | 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
 | 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
@@ -392,9 +392,32 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 4.2 Dialogen | **byggd, testad och sedd i bild** (1440 och 390, ljust och mörkt). Potten är byggd men avstängd (`LEADS_POTT`), "möte" förklaras | `components/crm/app/iris/AutopilotForslag.tsx`, `snajp-support/app/leads/autopilotforslag.py`, `app/api/leads_autopilot.py` |
 | 4.3 Uppföljningarna och kvoten | **byggt och testat**: historiken utredd (`docs/BESLUT.md`), autopilotens uppföljningar dras av kvoten, kundens egna gör det inte | `snajp-support/app/leads/dagstak.py`, `follow_up_generator.py`, `app/storage/*` |
 | 5 Kundens API för egna listor och data | **hårdtestat och rättat**: 10 910 av 25 920 värden rätt före, 25 920 efter. Hålet för kund utan arbetsyta stängt. **Leads-kundens väg väntar på Anton** | `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`, `snajp-support/tests/crm/test_hardtest_kunddata.py`, `tests/crm/kunddata.py`, `tests/leads/test_import_eget_system.py` |
-| 6 Snajps egen supportagent | **byggd, testad och sedd i bild; inget är gjort i main**: 17 artiklar om Snajp CRM bundna till källan, agenten ser bara artiklarna för kundens gränssnitt, basen följer filen vid uppstart, 63 kundfrågor prövade mot svensk fulltext. **Kunden `snajp-hjalp` och nyckeln i main återstår (§ 2.1 steg 1)** | `snajp-support/app/tenants/snajp_hjalp.py`, `snajp_hjalp_crm.py`, `egen_kb.py`, `tests/test_snajp_hjalp_kb.py`, `tests/db/test_hjalp_kb_sok.py` |
+| 6 Snajps egen supportagent | **byggd, testad och sedd i bild; i main finns kunden och basen, men inte nyckeln på web**: 17 artiklar om Snajp CRM bundna till källan, agenten ser bara artiklarna för kundens gränssnitt, basen följer filen vid uppstart, 63 kundfrågor prövade mot svensk fulltext. **Kunden `snajp-hjalp` finns i main sedan 2026-11-30 22:29 med arbetsytans artiklar; nyckeln på web återstår (§ 2.1 steg 1)** | `snajp-support/app/tenants/snajp_hjalp.py`, `snajp_hjalp_crm.py`, `egen_kb.py`, `tests/test_snajp_hjalp_kb.py`, `tests/db/test_hjalp_kb_sok.py` |
 
-**§ 2.1, läget 2026-11-30 kväll: ingenting är gjort i main.**
+**§ 2.1, läget 2026-11-30 22:30: steg 1 är gjort fram till web. Inget annat är ändrat i main.**
+
+- **Gjort 2026-11-30 22:29, på Sebbes uttryckliga ja till just det här steget:**
+  `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply`.
+  Utfall: kunden `snajp-hjalp` skapad utan avtalsgrind (svaret från `/api/keys` bar `kraver_avtal: false`),
+  nyckeln utfärdad och sparad som `RAILWAY_MAIN_KEY_SNAJP_HJALP` i Sebbes `.env.deploy` (43 tecken, aldrig
+  utskriven), basen gick från 0 till 33 artiklar, och en läsning tillbaka genom `/api/kb` visade alla
+  filens rubriker. `.env.deploy` är i övrigt orörd (93 rader, radslut och det flerradiga värdet som förut).
+- **Provfrågan, testmärkt (`is_test`), 22:30:** "Hur kör jag Iris?" Jobbet blev klart, lämnades inte till
+  en människa, och svaret följer artikeln Så kör du Iris: gå till Leads och tryck Kör Iris, välj antal
+  leads och omfattning (research och utkast eller bara research), snäva in under filtrering eller lägg in
+  egna bolag, och tryck Starta körning. Det är första gången hjälpens agent har svarat med en riktig
+  modell. Svaret slutade med en egen motfråga om produkter, som frågan inte bad om; den är grundad i en
+  annan artikel och inte fel, men värd att känna till.
+- **Inte gjort: nyckeln på web.** `SNAJP_KEY_SNAJP_HJALP` saknas fortfarande på web i main, så ingen kund
+  når agenten och Hjälp och fel svarar "Hjälpen är inte påslagen här ännu". Steget
+  (`snajps_egna_kunder.py web --env main --apply`) startar om web och väntar på Sebbes ja.
+- **Sju av de 33 artiklarna bär text som inte står på grenen `main` än** (PR 120): fyra av Snajps
+  allmänna (Om Snajp, Priser och paket, Ingenting skickas utan att kunden godkänt det, Komma igång) och
+  tre av hjälpens egna (en mening vardera i Samtal och Inställningar, och första meningen i Rapportera
+  ett fel). Skälen står i `docs/BESLUT.md`, § 6. Ingen kund ser dem förrän nyckeln sätts på web. Vill du
+  hellre ha `main`:s lydelse där tills PR 120 är mergad: säg till, så läggs den in innan web-steget.
+- **Artiklarna om Snajp CRM ligger INTE i main** (`--bara-klassisk`). Mains kod väljer inte artiklar
+  efter gränssnitt förrän PR 120 är släppt. När den är det fyller uppstarten på dem av sig själv.
 
 - `scripts/railway.py:gql` tar nu en projekttoken: `RAILWAY_PROJECT_TOKEN` (miljön eller `.env.deploy`) går
   i huvudet `Project-Access-Token` och går före `RAILWAY_TOKEN`. En avvisad projekttoken går aldrig vidare
