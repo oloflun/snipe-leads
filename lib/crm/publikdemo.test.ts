@@ -1,0 +1,205 @@
+/**
+ * Den publika demon (/demo) är förhandsvisningens sidor utan adminens delar
+ * (Antons beställning 2026-11-30, handoffen § 3).
+ *
+ * Det som hålls här: inget anrop lämnar demon, den som tittar är aldrig admin
+ * och aldrig inloggad, webbplatsbedömningen (hemlig, CLAUDE.md) finns inte i
+ * demons data, och den gamla demons adresser landar rätt.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  DEMO_BAS,
+  KANDA_VYER,
+  PUBLIK_DEMOLAGE,
+  adminanropIDemon,
+  arPahittadYta,
+  arPublikDemo,
+  gammalDemoadress,
+  kandVy,
+  stoppasIForhandsvisning
+} from "./forhandsvisning.ts";
+
+const ROT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const las = (vag: string) => readFileSync(join(ROT, vag), "utf8");
+const ORIGIN = "https://snajp.test";
+const sida = (pathname: string) => ({ pathname, origin: ORIGIN });
+const url = (vag: string) => new URL(vag, ORIGIN);
+const allaSektioner = () => true;
+
+test("demon är /demo och det som ligger under, inget annat", () => {
+  for (const vag of ["/demo", "/demo/oversikt", "/demo/iris/leads", "/demo/installningar/iris"]) assert.equal(arPublikDemo(vag), true, vag);
+  for (const vag of ["/", "/demonstration", "/boka-demo", "/demo-film", "/crm/oversikt", "/forhandsvisning/crm"]) assert.equal(arPublikDemo(vag), false, vag);
+  assert.equal(arPahittadYta("/forhandsvisning/crm/oversikt"), true);
+  assert.equal(arPahittadYta("/demo/bolag"), true);
+  assert.equal(arPahittadYta("/crm/bolag"), false);
+});
+
+test("inget anrop till appens API och ingen server action lämnar demon", () => {
+  const i = sida("/demo/iris/leads");
+  for (const vag of ["/api/snajp-support/leads/queue", "/api/snajp-support/crm/v1/me", "/api/admin/kunder", "/api/auth/session", "/api/felrapport"]) {
+    assert.equal(stoppasIForhandsvisning(i, url(vag)), true, vag);
+  }
+  assert.equal(stoppasIForhandsvisning(i, url("/demo/iris/leads"), { headers: { "Next-Action": "abc" } }), true);
+  // Sidbyten och besöksräkningen från en spårad demolänk (app/prova/[token]) går som vanligt.
+  assert.equal(stoppasIForhandsvisning(i, url("/demo/bolag?_rsc=1")), false);
+  assert.equal(stoppasIForhandsvisning(i, url("/prova/abc123def")), false);
+  assert.equal(stoppasIForhandsvisning(sida("/demo"), url("/api/snajp-support/leads/queue")), true);
+});
+
+test("adminens anrop har inga svar i demon, inte ens påhittade", () => {
+  const i = sida("/demo/oversikt");
+  for (const vag of ["/api/admin/kunder", "/api/admin", "/api/admin/kunder/exempelbolaget/paket"]) assert.equal(adminanropIDemon(i, url(vag)), true, vag);
+  for (const vag of ["/api/administrera", "/api/snajp-support/leads/queue", "/demo/admin"]) assert.equal(adminanropIDemon(i, url(vag)), false, vag);
+  // I förhandsvisningen svarar Byt kunds lista som förut: där går adminens vy att visa.
+  assert.equal(adminanropIDemon(sida("/forhandsvisning/crm/oversikt"), url("/api/admin/kunder")), false);
+  // Spärren står före de påhittade svaren.
+  const vyn = las("app/forhandsvisning/crm/Forhandsvisning.tsx");
+  const fanga = vyn.slice(vyn.indexOf("function fangaAnrop"), vyn.indexOf("export type Forhandslage"));
+  assert.ok(fanga.indexOf("adminanropIDemon(") > 0 && fanga.indexOf("adminanropIDemon(") < fanga.indexOf("svaraSkalet("));
+});
+
+test("den som tittar i demon är en kund: aldrig admin, aldrig inloggad, aldrig i kundbesök", () => {
+  assert.equal(PUBLIK_DEMOLAGE.isPlatformAdmin, false);
+  assert.equal(PUBLIK_DEMOLAGE.signedIn, false);
+  assert.equal(PUBLIK_DEMOLAGE.userEmail, null);
+  assert.equal(PUBLIK_DEMOLAGE.impersonation, null);
+  assert.equal(PUBLIK_DEMOLAGE.arLasare, false);
+  assert.deepEqual([...PUBLIK_DEMOLAGE.products], ["leads", "support"]);
+});
+
+test("demons vyer är förhandsvisningens, och en okänd adress finns inte", () => {
+  for (const vy of KANDA_VYER) assert.equal(kandVy(vy, allaSektioner), true, vy);
+  for (const vy of ["iris/korningar/abc", "iris/listor/00000000-0000-4000-c000-000000000001", "installningar", "installningar/iris"]) {
+    assert.equal(kandVy(vy, allaSektioner), true, vy);
+  }
+  for (const vy of ["plattform", "admin", "iris/okand", "iris/korningar/a/b", "oversikt/x", "leads", "support"]) assert.equal(kandVy(vy, allaSektioner), false, vy);
+  // En sektion registret inte släpper fram (adminens) finns inte heller.
+  assert.equal(kandVy("installningar/plattformen/instruktioner", () => false), false);
+});
+
+test("sidan frågar registret med demons läge, så adminens sektioner svarar 404", () => {
+  const sidan = las("app/demo/[[...slug]]/page.tsx");
+  assert.match(sidan, /sektionTillaten\(sektion, PUBLIK_DEMOLAGE\)/);
+  assert.match(sidan, /if \(!kandVy\(vy, sektionFinns\)\) notFound\(\);/);
+});
+
+test("den gamla demons adresser leder till samma sak i den nya", () => {
+  const vantat: [string[], string | undefined, string][] = [
+    [["leads"], undefined, "/demo/iris/leads"],
+    [["leads"], "listor", "/demo/iris/listor"],
+    [["leads"], "pipeline", "/demo/iris/leads"],
+    [["att-gora"], undefined, "/demo/iris/utkast"],
+    [["support"], undefined, "/demo/kundtjanst"],
+    [["inbox"], undefined, "/demo/kundtjanst"],
+    [["installningar"], undefined, ""],
+    [["regler"], undefined, "/demo/installningar/kundtjanst"],
+    [["kontroll"], undefined, "/demo/installningar/iris"],
+    [["companies"], undefined, "/demo/bolag"],
+    [["contacts"], undefined, "/demo/personer"],
+    [["analytics"], undefined, "/demo/oversikt"],
+    [["assistant"], undefined, "/demo/oversikt"],
+    [["emails"], undefined, "/demo/iris/utkast"],
+    [["crm"], undefined, "/demo/iris/listor"],
+    [["kvitton"], undefined, "/demo/oversikt"],
+    [["bokforing"], undefined, "/demo/oversikt"],
+    [["aktivitet"], undefined, "/demo/oversikt"],
+    [["iris", "pipeline"], undefined, "/demo/iris/leads"],
+    [["iris", "granskning"], undefined, "/demo/iris/utkast"],
+    [["iris", "installningar"], undefined, "/demo/installningar/iris"]
+  ];
+  for (const [slug, vy, mal] of vantat) {
+    // `installningar` heter likadant i den nya demon: ingen omdirigering.
+    assert.equal(gammalDemoadress(slug, vy), mal || null, slug.join("/"));
+    if (mal) assert.equal(kandVy(mal.slice(DEMO_BAS.length + 1), allaSektioner), true, mal);
+  }
+});
+
+test("den nya demons egna adresser dirigeras inte om", () => {
+  assert.equal(gammalDemoadress([]), null);
+  for (const vy of [...KANDA_VYER, "iris/korningar/abc", "installningar/iris"]) assert.equal(gammalDemoadress(vy.split("/")), null, vy);
+});
+
+test("varje länk till demon i koden leder till en sida som finns", () => {
+  // Marknadssidor, skalet och utskicksskript bär gamla och nya demolänkar.
+  const filer = [
+    "components/AppShell.tsx", "components/marketing/copy.ts", "lib/demo/sektioner.ts", "lib/routes.ts",
+    "components/marketing/SiteHeader.tsx", "components/marketing/SiteFooter.tsx", "scripts/qa_vyer.mjs"
+  ];
+  let antal = 0;
+  for (const fil of filer) {
+    let text: string;
+    try {
+      text = las(fil);
+    } catch {
+      continue;
+    }
+    for (const m of text.matchAll(/["'`]\/demo(\/[a-z0-9/-]*)?(?:\?vy=([a-z]+))?[^"'`]*["'`]/g)) {
+      const slug = (m[1] ?? "").split("/").filter(Boolean);
+      antal += 1;
+      const finns = slug.length === 0 || gammalDemoadress(slug, m[2]) != null || kandVy(slug.join("/"), allaSektioner);
+      assert.ok(finns, `${fil}: ${m[0]} leder ingenstans`);
+    }
+  }
+  assert.ok(antal > 10, `bara ${antal} demolänkar hittades: testet mäter för lite`);
+});
+
+test("sidan rör varken session eller databas, och läser inget läge ur adressen", () => {
+  const sidan = las("app/demo/[[...slug]]/page.tsx");
+  const kod = sidan.slice(sidan.indexOf("const TITEL"));
+  for (const forbjudet of ["resolveDashboardState", "getWorkspaceContext", "getServerSession", "auth()", "sql(", "requirePlatformAdmin"]) {
+    assert.ok(!kod.includes(forbjudet), forbjudet);
+  }
+  assert.match(kod, /bas=\{DEMO_BAS\}/);
+  assert.match(kod, /publik: true/);
+  assert.match(kod, /notFoundOnTenant\(\)/);
+  // Förhandsvisningens lägen i adressen (kundbesök, läsroll, adminens demovy, tillägget) gäller inte här.
+  for (const lage of ['ett("besok") === "1"', 'ett("roll")', 'ett("demo")', 'ett("tillagg")', 'ett("produkter")']) assert.ok(!kod.includes(lage), lage);
+  assert.match(kod, /lagen=\{\{ kund: true, besok: false, lasare: false, demo: null, produkter: null, publik: true \}\}/);
+});
+
+test("vyn ger demon kundens läge, ingen hjälpruta och banderollen", () => {
+  const vyn = las("app/forhandsvisning/crm/Forhandsvisning.tsx");
+  assert.match(vyn, /if \(l\.publik\) return PUBLIK_DEMOLAGE;/);
+  assert.match(vyn, /hjalp=\{!lagen\.publik && /);
+  assert.match(vyn, /publikDemo=\{lagen\.publik === true\}/);
+  assert.match(vyn, /const iForhandsvisning = arPahittadYta\(window\.location\.pathname\);/);
+  // Ingen fast adress kvar i renderingen: roten kommer ur `bas`.
+  assert.ok(!vyn.slice(vyn.indexOf("export function CrmForhandsvisning")).includes('"/forhandsvisning/crm'));
+});
+
+test("webbplatsbedömningen finns inte i demons data, vad adressen än säger", () => {
+  const iris = las("app/forhandsvisning/crm/svar/iris.ts");
+  assert.match(iris, /const webbSynlig = \(\) =>\s+typeof window !== "undefined" && !arPublikDemo\(window\.location\.pathname\) && /);
+  // Varje ställe som lägger bedömningen i ett svar går genom grinden.
+  for (const m of iris.matchAll(/^.*(?:ut\.webbrevision =|\{ webbrevision, webbniva:).*$/gm)) assert.match(m[0], /webbSynlig\(\)/);
+
+  const listor = las("app/forhandsvisning/crm/svar/listor.ts");
+  assert.match(listor, /const doljBedomning = \(\) => publikDemo\(\) \|\| /);
+  assert.match(listor, /const synliga = \(\) => \(publikDemo\(\) \? LISTOR\.filter\(\(l\) => l\.kalla !== "webbpool"\) : LISTOR\);/);
+  // Listorna läses bara genom `synliga()` där ett svar byggs: listningen, en lista, kombinera och import till en lista.
+  const svar = listor.slice(listor.indexOf("export function svaraListor"));
+  assert.match(svar, /lists: synliga\(\)\.map/);
+  assert.match(svar, /const l = synliga\(\)\.find\(\(x\) => x\.id === m\[1\]\);/);
+  assert.match(svar, /filter\(\(id\) => synliga\(\)\.some\(\(l\) => l\.id === id\)\)/);
+  assert.ok(!/LISTOR\.(find|map|filter)\(/.test(svar), "ett svar läser listorna förbi synliga()");
+  // Raderna med bedömningen lämnar bara filen genom `dolj` när den ska vara dold.
+  assert.match(svar, /items: doljBedomning\(\) \? items\.map\(dolj\) : items/);
+});
+
+test("svarsfilernas testlägen i adressen gäller inte i demon", () => {
+  for (const fil of ["foretaget.ts", "support.ts"]) {
+    const text = las(`app/forhandsvisning/crm/svar/${fil}`);
+    assert.match(text, /typeof window === "undefined" \|\| arPublikDemo\(window\.location\.pathname\) \? null : new URLSearchParams/, fil);
+  }
+  // Ingen svarsfil läser adressens frågesträng förbi de grindade hjälparna.
+  for (const fil of ["foretaget.ts", "support.ts", "iris.ts", "listor.ts", "utkast.ts", "korningar.ts", "konversationer.ts", "oversikt.ts", "installningar.ts", "kampanjer.ts", "samtal.ts", "uppfoljningar.ts", "skalet.ts"]) {
+    const text = las(`app/forhandsvisning/crm/svar/${fil}`);
+    for (const rad of text.split("\n").filter((r) => r.includes("window.location.search"))) {
+      assert.match(rad, /arPublikDemo\(window\.location\.pathname\)|publikDemo\(\)/, `${fil}: ${rad.trim().slice(0, 90)}`);
+    }
+  }
+});

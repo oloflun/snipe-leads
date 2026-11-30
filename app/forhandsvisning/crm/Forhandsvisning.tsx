@@ -19,7 +19,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
-import { stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
+import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, arPahittadYta, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKorningar } from "./svar/korningar";
@@ -1463,7 +1463,7 @@ let fangar = false;
  * före vyernas första hämtning. Den återställs aldrig: en effekt som städade
  * hade i utvecklingsläge (där React kör effekter två gånger) lämnat vyerna att
  * hämta mot det riktiga API:t. Fångsten gäller bara medan adressen är en
- * förhandsvisning, så en riktig CRM-sida kan aldrig få låtsassvar.
+ * förhandsvisning eller den publika demon, så en riktig CRM-sida kan aldrig få låtsassvar.
  */
 function fangaAnrop() {
   if (fangar || typeof window === "undefined") return;
@@ -1471,7 +1471,10 @@ function fangaAnrop() {
   const riktig = window.fetch.bind(window);
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);
-    const iForhandsvisning = window.location.pathname.startsWith("/forhandsvisning/");
+    // Förhandsvisningen och den publika demon (/demo): samma påhittade svar, och inget anrop lämnar ytan.
+    const iForhandsvisning = arPahittadYta(window.location.pathname);
+    // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
+    if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
@@ -1526,6 +1529,8 @@ export type Forhandslage = {
   produkter: string[] | null;
   /** `?listtillagg=saknas`: arbetsytan saknar tillägget Leadslistor (steg 4.9). Standard: tillägget finns. */
   utanListtillagg?: boolean;
+  /** Den publika demon (/demo): kundens nivå, alla lägen ovan avstängda. Sätts av sidan, aldrig ur adressen. */
+  publik?: boolean;
 };
 
 /**
@@ -1534,6 +1539,7 @@ export type Forhandslage = {
  * Ett påhittat läge, aldrig en riktig session: ingen identitet att jämföra mot.
  */
 function lage(l: Forhandslage): DashboardState {
+  if (l.publik) return PUBLIK_DEMOLAGE;
   const admin = !l.kund && !l.lasare && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
@@ -1568,15 +1574,20 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
   async loggaUt() {}
 };
 
-/** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer", "kundtjanst"];
-
 export function CrmForhandsvisning({
   tema,
   vy,
   lagen,
-  utanTillagg
-}: Readonly<{ tema: Tema; vy: string; lagen: Forhandslage; utanTillagg: boolean }>) {
+  utanTillagg,
+  bas = FORHANDS_BAS
+}: Readonly<{
+  tema: Tema;
+  vy: string;
+  lagen: Forhandslage;
+  utanTillagg: boolean;
+  /** Roten vyerna ligger under: förhandsvisningens, eller den publika demons (`/demo`). */
+  bas?: string;
+}>) {
   tillaggSaknas = utanTillagg;
   fangaAnrop();
   const state = lage(lagen);
@@ -1590,43 +1601,45 @@ export function CrmForhandsvisning({
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
-  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : KANDA_VYER.includes(vy) ? vy : "oversikt";
+  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) ? vy : "oversikt";
 
   return (
     <DashboardProvider state={state}>
       <CrmRam
         tema={tema}
-        bas="/forhandsvisning/crm"
+        bas={bas}
         arbetsyta={state.workspaceName ?? undefined}
-        hjalp={!state.isDemo && state.vy !== "demo"}
+        // Hjälprutan tar emot frågor och felrapporter från en inloggad: inte i den publika demon.
+        hjalp={!lagen.publik && !state.isDemo && state.vy !== "demo"}
         notiser={!state.isDemo}
         atgarder={FORHANDSATGARDER}
+        publikDemo={lagen.publik === true}
       >
-        {visad === "oversikt" ? <OversiktVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "oversikt" ? <OversiktVy bas={bas} /> : null}
         {/* Kunder och Data kräver tillägget (steg 6.1, UI-16): `?tillagg=saknas` visar helsidan där, och bara där. */}
-        {visad === "bolag" ? <KraverTillagg bas="/forhandsvisning/crm"><BolagVy /></KraverTillagg> : null}
-        {visad === "personer" ? <KraverTillagg bas="/forhandsvisning/crm"><PersonerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "affarer" ? <KraverTillagg bas="/forhandsvisning/crm"><AffarerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "uppgifter" ? <KraverTillagg bas="/forhandsvisning/crm"><UppgifterVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "synk" ? <KraverTillagg bas="/forhandsvisning/crm"><SynkVy utvecklarvag="/forhandsvisning/crm/utvecklare" /></KraverTillagg> : null}
-        {visad === "sparrar" ? <KraverTillagg bas="/forhandsvisning/crm"><SparrarVy /></KraverTillagg> : null}
-        {visad === "utvecklare" ? <KraverTillagg bas="/forhandsvisning/crm"><UtvecklareVy /></KraverTillagg> : null}
-        {visad === "iris" ? <IrisOversiktVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "kundtjanst" ? <SupportOversiktVy /> : null}
-        {visad === "iris/leads" ? <LeadsVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/utkast" ? <UtkastVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/korningar" ? <KorningarVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/konversationer" ? <KonversationerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/samtal" ? <SamtalVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/listor" ? <ListorVy bas="/forhandsvisning/crm" saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
-        {visad === "iris/kampanjer" ? <KampanjerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
+        {visad === "bolag" ? <KraverTillagg bas={bas}><BolagVy /></KraverTillagg> : null}
+        {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
+        {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
+        {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}
+        {visad === "synk" ? <KraverTillagg bas={bas}><SynkVy utvecklarvag={`${bas}/utvecklare`} /></KraverTillagg> : null}
+        {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
+        {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
+        {visad === "iris" ? <IrisOversiktVy bas={bas} /> : null}
+        {visad === "kundtjanst" ? <SupportOversiktVy publikDemo={lagen.publik === true} /> : null}
+        {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
+        {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
+        {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}
+        {visad === "iris/konversationer" ? <KonversationerVy bas={bas} /> : null}
+        {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas={bas} /> : null}
+        {visad === "iris/samtal" ? <SamtalVy bas={bas} /> : null}
+        {visad === "iris/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
+        {visad === "iris/kampanjer" ? <KampanjerVy bas={bas} /> : null}
+        {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
+        {visad === "iris/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
         {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
         {visad === "installningar" && sektion ? (
-          <Installningsskal bas="/forhandsvisning/crm" aktiv={sektion.nyckel}>
-            <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} />
+          <Installningsskal bas={bas} aktiv={sektion.nyckel}>
+            <InstallningarVy bas={bas} sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} />
           </Installningsskal>
         ) : null}
       </CrmRam>

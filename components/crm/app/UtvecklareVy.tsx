@@ -46,7 +46,11 @@ type Filter = "aktiva" | "aterkallade" | "alla";
  * kommer ur `/nycklar`; Återkalla frågar först och går inte att ångra.
  * `?ny=1` öppnar dialogen Ny nyckel.
  */
-export function UtvecklareVy() {
+/**
+ * `publikDemo` (/demo): specifikationen hämtas genom appens API med en inloggning, så där står den
+ * utan länk. Nycklarna och webhookarna är påhittade i demon (Forhandsvisning.tsx).
+ */
+export function UtvecklareVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -311,9 +315,13 @@ export function UtvecklareVy() {
                   <Kopierbar varde="X-API-Key" />
                 </MetadataListItem>
                 <MetadataListItem label={text({ sv: "Specifikation", en: "Specification" })} icon={<Icon icon={FileJson} size="sm" color="inherit" />}>
-                  <Link href="/api/snajp-support/crm/v1/openapi.json" isExternalLink>
-                    {text({ sv: "OpenAPI som JSON", en: "OpenAPI as JSON" })}
-                  </Link>
+                  {publikDemo ? (
+                    <span className="crm-varde">{text({ sv: "OpenAPI som JSON, hämtas med en inloggning", en: "OpenAPI as JSON, fetched when signed in" })}</span>
+                  ) : (
+                    <Link href="/api/snajp-support/crm/v1/openapi.json" isExternalLink>
+                      {text({ sv: "OpenAPI som JSON", en: "OpenAPI as JSON" })}
+                    </Link>
+                  )}
                 </MetadataListItem>
                 <MetadataListItem label={text({ sv: "Tak", en: "Rate limit" })} icon={<Icon icon={Gauge} size="sm" color="inherit" />}>
                   <span className="crm-varde">{text({ sv: "600 anrop per minut och nyckel", en: "600 requests per minute per key" })}</span>

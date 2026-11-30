@@ -237,10 +237,10 @@ function Innehall({ children }: Readonly<{ children: React.ReactNode }>) {
  * vyn under den. Vyn fyller resten av höjden och rullar själv, så banderollen
  * står kvar när man rullar.
  */
-function Blad({ children }: Readonly<{ children: React.ReactNode }>) {
+function Blad({ children, publikDemo = false }: Readonly<{ children: React.ReactNode; publikDemo?: boolean }>) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Banderoll />
+      <Banderoll publikDemo={publikDemo} />
       <div className="min-h-0 flex-1">
         <Innehall>{children}</Innehall>
       </div>
@@ -278,7 +278,7 @@ const HOPFALLD_NYCKEL = "snajp.crm.nav-hopfalld";
  * 2026-11-28). Bara poster som gör något, och bara de den som tittar får se.
  *
  * `bas` är roten vyerna ligger under. Appen använder `/crm`, förhandsvisningen
- * `/forhandsvisning/crm`, och ramen är densamma i båda.
+ * `/forhandsvisning/crm` och den publika demon `/demo`, och ramen är densamma i alla tre.
  *
  * Tillgången till tillägget (Tillagg.tsx) avgörs ytterst, så att navigeringen kan
  * läsa den: Kunder och Data syns bara när backenden släpper fram tillägget (UI-16).
@@ -298,6 +298,7 @@ function Ram({
   hjalp = false,
   notiser = false,
   atgarder,
+  publikDemo = false,
   children
 }: Readonly<{
   tema: Tema;
@@ -313,6 +314,8 @@ function Ram({
   notiser?: boolean;
   /** Förhandsvisningens egna åtgärder för vyväxeln och utloggningen (Skalet.tsx). */
   atgarder?: Partial<Skalatgarder>;
+  /** Den publika demon (/demo): banderollen säger att bolagen är påhittade och visar vägen till ett eget konto. */
+  publikDemo?: boolean;
   children: React.ReactNode;
 }>) {
   const { locale, text } = useLocale();
@@ -530,7 +533,7 @@ function Ram({
                 </SideNav>
               }
             >
-              <Blad>{children}</Blad>
+              <Blad publikDemo={publikDemo}>{children}</Blad>
               <Kommandopalett
                 oppen={palett}
                 setOppen={setPalett}

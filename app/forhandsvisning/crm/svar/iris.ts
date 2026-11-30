@@ -12,13 +12,14 @@
  *
  * Webbgrinden: utan `?webb=1` i sidans adress saknas `webbrevision` i varje svar,
  * som när backenden (webbpool.dolj) döljer bedömningen för en kund. Med `?webb=1`
- * bär raderna den, som hos en webbyrå.
+ * bär raderna den, som hos en webbyrå. I den publika demon (/demo) bär de den aldrig.
  *
  * Påhittade bolag, personer och adresser (domänen .test, numren 070-174 06 xx),
  * märkta som exempel här och bara här. Skrivningar ändrar datan tills sidan
  * laddas om, så att flödet går att följa.
  */
 
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { BOLAG, exempelutkast } from "./iris-utkast";
 
 export type Rad = {
@@ -173,7 +174,12 @@ export function framat() {
   }
 }
 
-const webbSynlig = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("webb") === "1";
+/**
+ * Webbplatsbedömningen är hemlig (CLAUDE.md, Antons beslut 2026-10-08): den syns bara med `?webb=1`,
+ * och ALDRIG i den publika demon (/demo), vad adressen än säger. Där finns fälten inte i något svar.
+ */
+const webbSynlig = () =>
+  typeof window !== "undefined" && !arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("webb") === "1";
 
 /** Det listläget bär per rad (listvy.listrad): tomma fält utelämnas, bedömningen bara när den får synas. */
 function listrad(r: Rad): Record<string, unknown> {

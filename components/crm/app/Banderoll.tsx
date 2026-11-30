@@ -24,12 +24,15 @@ import { useLocale } from "@/lib/i18n";
  *   felet med Försök igen när server actionen inte bytte.
  * - **Demo**: en demoarbetsyta (`isDemo`) får begränsningen och Kontakta oss,
  *   adminens demovy (`vy === "demo"`) bara märkningen.
+ * - **Den publika demon** (`publikDemo`, /demo): att bolagen är påhittade och
+ *   att inget sparas, med vägen till ett eget konto. Ramen säger det, inte
+ *   läget: demon har ingen session att läsa det ur.
  *
  * Ritregel, inte grind: spärrarna sitter i proxyn och i `aktivVy()`. Nästa
  * läge som behöver en rad överst lägger en gren här, inte en egen ruta i vyn.
  * Formen: Astryx `Banner` som sektion, en rad på bred skärm (crm.css: .crm-banderoll).
  */
-export function Banderoll() {
+export function Banderoll({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text } = useLocale();
   const { impersonation, arLasare, isDemo, vy } = useDashboard();
   const { bytVy, vybyte, bytVyMedBesked, glomVybyte } = useSkaletsAtgarder();
@@ -122,6 +125,33 @@ export function Banderoll() {
             sv: "Du ser allt som händer i arbetsytan, men kan inte ändra något.",
             en: "You see everything that happens in the workspace, but cannot change anything."
           })}
+        />
+      </div>
+    );
+  }
+
+  // Den publika demon (/demo): lugn och neutral som läsrollen, med vägen till ett eget konto.
+  // Besökaren ska veta att bolagen är påhittade och att inget lämnar webbläsaren.
+  if (publikDemo) {
+    return (
+      <div role="status" className="crm-banderoll crm-banderoll-lasroll">
+        <Banner
+          status="info"
+          container="section"
+          icon={<Icon icon={FlaskConical} size="sm" color="inherit" />}
+          title={text({ sv: "Det här är en demo med påhittade bolag.", en: "This is a demo with made-up companies." })}
+          description={text({
+            sv: "Prova fritt. Inget sparas och inget skickas.",
+            en: "Try it freely. Nothing is saved and nothing is sent."
+          })}
+          endContent={
+            <Button
+              size="sm"
+              variant="secondary"
+              label={text({ sv: "Testa med era egna data, kostnadsfritt", en: "Try it with your own data, free of charge" })}
+              href="/login?mode=signup"
+            />
+          }
         />
       </div>
     );

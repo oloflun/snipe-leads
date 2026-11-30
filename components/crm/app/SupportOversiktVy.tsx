@@ -63,11 +63,17 @@ const ARENDELAGE: Record<string, { namn: Localized; ton: "ockra" | "fara" | "mos
  * Ärendena har ingen vy i det nya gränssnittet än (steg 5.7): raderna leder till
  * dagens ärendevy, och det står i raden. Driftens tal (körningar, tokens, modell)
  * visas bara för plattformsadmin, som i dag.
+ *
+ * `publikDemo` (/demo): dagens ärendevy är den riktiga arbetsytan, bakom
+ * inloggning, så där står raderna och talet utan länk.
  */
-export function SupportOversiktVy() {
+export function SupportOversiktVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const { isPlatformAdmin } = useDashboard();
+  /** Dagens ärendevy och Lärande, eller ingenting i den publika demon. */
+  const arenden = publikDemo ? undefined : "/dashboard/support";
+  const larande = publikDemo ? undefined : "/dashboard/larande";
   const svar = useSvar<Svar>(() => irisAnrop<Svar>("/support/oversikt"));
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
   const s = svar.data;
@@ -127,8 +133,8 @@ export function SupportOversiktVy() {
                     : text({ sv: "inget väntar", en: "nothing is waiting" })
                   : undefined
               }
-              href="/dashboard/support"
-              label={text({ sv: `Ärenden som väntar: ${s?.vantande.antal ?? 0}. Öppna ärendena i arbetsytan.`, en: `Cases waiting: ${s?.vantande.antal ?? 0}. Open the cases in the workspace.` })}
+              href={arenden}
+              label={arenden ? text({ sv: `Ärenden som väntar: ${s?.vantande.antal ?? 0}. Öppna ärendena i arbetsytan.`, en: `Cases waiting: ${s?.vantande.antal ?? 0}. Open the cases in the workspace.` }) : undefined}
             />
           </Grid>
         </Grid>
@@ -160,8 +166,12 @@ export function SupportOversiktVy() {
           <Panelkort
             id="support-senaste"
             titel={text({ sv: "Senaste ärendena", en: "Latest cases" })}
-            hoger={<Kortlank label={text({ sv: "Alla ärenden", en: "All cases" })} href="/dashboard/support" />}
-            fot={text({ sv: "Ärendena öppnas i arbetsytan tills de finns här.", en: "The cases open in the workspace until they are here." })}
+            hoger={arenden ? <Kortlank label={text({ sv: "Alla ärenden", en: "All cases" })} href={arenden} /> : undefined}
+            fot={
+              arenden
+                ? text({ sv: "Ärendena öppnas i arbetsytan tills de finns här.", en: "The cases open in the workspace until they are here." })
+                : text({ sv: "Ärendena öppnas i arbetsytan, som inte ingår i demon.", en: "The cases open in the workspace, which is not part of the demo." })
+            }
           >
             {inkorg.fel && !inkorg.data ? (
               <Kortfel igen={inkorg.igen} />
@@ -177,7 +187,7 @@ export function SupportOversiktVy() {
                   return (
                     <Kortrad
                       key={m.id}
-                      href="/dashboard/support"
+                      href={arenden}
                       rubrik={m.subject ?? text({ sv: "Utan ämne", en: "No subject" })}
                       under={[l ? text(l.namn) : null, kat ? text(kategori(kat)) : null].filter(Boolean).join(" · ") || undefined}
                       ton={l?.ton ?? null}
@@ -221,7 +231,7 @@ export function SupportOversiktVy() {
             ) : (
               <ul className="-mx-2 flex flex-col">
                 {s.kb_luckor.rader.slice(0, 5).map((r) => (
-                  <Kortrad key={r.id} href="/dashboard/larande" rubrik={r.titel} ton="ockra" tid={r.created_at} />
+                  <Kortrad key={r.id} href={larande} rubrik={r.titel} ton="ockra" tid={r.created_at} />
                 ))}
               </ul>
             )}

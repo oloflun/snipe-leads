@@ -10,7 +10,8 @@
  * - `POST   /leads/listor/{id}/items/{item}/prospekt` → `{ prospect, skapad }`
  * - `POST   /leads/import/granska` → `{ flaggor }`, `POST /leads/import` → 201 `{ list, antal, hoppade_over, hoppade }`
  *
- * Webbgrinden: med `?bedomning=dold` i sidans adress tas `webbniva` och
+ * Webbgrinden: i den publika demon (/demo) finns varken bedömningen eller webbpoolens lista.
+ * I förhandsvisningen: med `?bedomning=dold` i sidans adress tas `webbniva` och
  * `webbrevision` bort ur raderna, som när backenden (webbpool.dolj) döljer
  * bedömningen för en kund. `lan` och webbpoolsradens `signal_detalj` står kvar,
  * precis som i backenden: det är gränssnittet som inte får visa dem då.
@@ -18,6 +19,7 @@
  * Påhittade bolag och personer (domänen .test, numren 070-174 06 xx), märkta som
  * exempel här och bara här. Skrivningar ändrar datan tills sidan laddas om.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Lista, Listrad, Processering } from "@/lib/crm/iris/listor";
 import { SALJ_EXEMPEL, minneskalla } from "@/lib/crm/iris/saljlista";
 import { RADER, nyttId } from "./iris";
@@ -206,7 +208,15 @@ const dolj = (r: Listrad): Listrad => {
   void _r;
   return kvar;
 };
-const doljBedomning = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("bedomning") === "dold";
+/**
+ * Webbplatsbedömningen är hemlig (CLAUDE.md, Antons beslut 2026-10-08). I den publika demon (/demo)
+ * finns därför varken bedömningen i raderna eller webbpoolens veckolista, vars rader också bär den i
+ * `signal_detalj` och `lan`. Förhandsvisningen visar den som förut, och döljer den med `?bedomning=dold`.
+ */
+const publikDemo = () => typeof window !== "undefined" && arPublikDemo(window.location.pathname);
+const doljBedomning = () => publikDemo() || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("bedomning") === "dold");
+/** Listorna den som tittar får se. */
+const synliga = () => (publikDemo() ? LISTOR.filter((l) => l.kalla !== "webbpool") : LISTOR);
 const bolagsnyckel = (n: string) => n.toLowerCase().replace(/\b(ab|aktiebolag)\b/g, "").replace(/[^a-zåäö0-9]+/g, "");
 
 /** Säljlistans källa i förhandsvisningen: samma regler som server actions, i minnet. */
@@ -243,7 +253,7 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
   const vanta = (svar: () => Response, ms = 220) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
   LISTOR.forEach(framat);
 
-  if (v === "/listor" && metod === "GET") return vanta(() => json({ lists: LISTOR.map((l) => ({ ...l, item_count: l.kalla === "saljlista" ? 0 : (ITEMS[l.id]?.length ?? 0) })) }));
+  if (v === "/listor" && metod === "GET") return vanta(() => json({ lists: synliga().map((l) => ({ ...l, item_count: l.kalla === "saljlista" ? 0 : (ITEMS[l.id]?.length ?? 0) })) }));
   if (v === "/listor" && metod === "POST") {
     return vanta(() => {
       const titel = String(kropp.titel ?? "").trim();
@@ -258,7 +268,7 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
   }
   if (v === "/listor/kombinera" && metod === "POST") {
     return vanta(() => {
-      const ids = (kropp.list_ids as string[]) ?? [];
+      const ids = ((kropp.list_ids as string[]) ?? []).filter((id) => synliga().some((l) => l.id === id));
       const filter = String(kropp.kontaktfilter ?? "alla");
       const sedda = new Set<string>();
       let dubbletter = 0;
@@ -301,7 +311,7 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
     return vanta(() => {
       const rader = (kropp.rader as Listrad[]) ?? [];
       const listId = kropp.list_id as string | undefined;
-      let l = listId ? LISTOR.find((x) => x.id === listId) : undefined;
+      let l = listId ? synliga().find((x) => x.id === listId) : undefined;
       if (!l) {
         const titel = String(kropp.titel ?? "").trim();
         if (!titel) return json({ detail: "Listan saknar titel." }, 422);
@@ -322,7 +332,7 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
 
   const m = v.match(/^\/listor\/([^/]+)(\/.*)?$/);
   if (!m) return null;
-  const l = LISTOR.find((x) => x.id === m[1]);
+  const l = synliga().find((x) => x.id === m[1]);
   if (!l) return vanta(() => json({ detail: "Listan finns inte." }, 404));
   const rest = m[2] ?? "";
 

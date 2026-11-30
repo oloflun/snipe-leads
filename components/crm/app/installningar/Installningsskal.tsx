@@ -1,5 +1,6 @@
 "use client";
 
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { createContext, useContext, useId, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowUpRight, LogOut } from "lucide-react";
@@ -52,7 +53,13 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
   const { loggaUt } = useSkaletsAtgarder();
   // Byggda sektioner, och de som ännu bara finns i arbetsytan som länk dit (steg 6.1).
-  const grupper = useMemo(() => menyGrupper({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
+  const grupper = useMemo(() => {
+    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy });
+    // Den publika demon (/demo) visar bara det som går att öppna där: en sektion som ännu bara finns i
+    // arbetsytan leder till den riktiga appen, och i demon hade posten stått som en död knapp.
+    if (!arPublikDemo(bas)) return alla;
+    return alla.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
+  }, [products, addons, isPlatformAdmin, vy, bas]);
   const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
   const menynamn = text({ sv: "Inställningar", en: "Settings" });

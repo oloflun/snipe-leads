@@ -17,6 +17,7 @@
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och bara här.
  * Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Affarskalla, Affarskontextfalt, Artikel, Forslag, Skanning } from "@/lib/crm/foretaget";
 
 const nu = Date.now();
@@ -28,7 +29,9 @@ function json(kropp: unknown, status = 200) {
 
 const vanta = (svar: () => Response, ms = 260) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
 
-const lage = (nyckel: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(nyckel));
+/** Testlägena i adressen (tomma listor, fel som går att se). Aldrig i den publika demon (/demo): där visas bara exempeldatan. */
+const lage = (nyckel: string) =>
+  typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
 
 let lopnr = 100;
 const nyttId = (prefix: string) => `${prefix}-0000-4000-8000-${String(lopnr++).padStart(12, "0")}`;
@@ -269,7 +272,7 @@ export const FORHANDS_AFFARSKALLA: Affarskalla = {
     if (!produkt) return { success: false, error: "Skriv en rad om vad ni säljer. Det är det agenterna ska sälja." };
     affarskontext = { product: produkt, target_audience: falt.target_audience.trim(), offer: falt.offer.trim() || produkt, cta: falt.cta.trim() };
     // `?agenter=nere`: raden sparas men agenterna nås inte (IN-023), som när backenden kallstartar.
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("agenter") === "nere") {
+    if (lage("agenter") === "nere") {
       return { success: true, varning: "Sparat i arbetsytan. Agenterna kunde inte nås just nu och läser texten vid nästa försök." };
     }
     return { success: true };

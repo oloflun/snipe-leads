@@ -51,9 +51,13 @@ const KUND = [process.env.QA_KUND_EPOST ?? "kund@example.com",
 
 const PUBLIKA = ["/", "/leads", "/support", "/login", "/duo-demo", "/auth/reset",
   "/forhandsvisning/exempelbolag",
-  "/demo", "/demo/leads", "/demo/emails", "/demo/support", "/demo/kontroll",
-  "/demo/companies", "/demo/contacts", "/demo/inbox", "/demo/analytics", "/demo/assistant",
-  "/demo/kvitton",
+  // Den publika demon är förhandsvisningens sidor sedan 2026-11-30 (handoffen § 3).
+  "/demo", "/demo/bolag", "/demo/personer", "/demo/affarer", "/demo/uppgifter", "/demo/synk", "/demo/sparrar", "/demo/utvecklare",
+  "/demo/iris", "/demo/iris/leads", "/demo/iris/utkast", "/demo/iris/korningar", "/demo/iris/konversationer",
+  "/demo/iris/uppfoljningar", "/demo/iris/samtal", "/demo/iris/listor", "/demo/iris/kampanjer",
+  "/demo/kundtjanst", "/demo/installningar",
+  // Gamla adresser som leder vidare (lib/crm/forhandsvisning.ts: gammalDemoadress).
+  "/demo/leads", "/demo/support", "/demo/kvitton",
   "/chat/livrustning", "/chat/snajp",
   "/design-drafts/editorial-clean", "/design-drafts/editorial-clean/portal"];
 
