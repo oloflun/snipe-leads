@@ -9,7 +9,9 @@ Det här är mätningen, vad som rättades och vad som står kvar att avgöra.
 **Vad som är kört och inte:** API-mätningen är körd mot appen i minnet (MemoryStorage), och webbens
 listimport mot samma filer i Node. Mot Postgres finns ett nytt test (`tests/db/test_crm_lagring.py`): det
 gick igenom i Verify 2026-11-30 (82 databastester gröna). Ingenting är kört i en miljö, och ingen riktig
-kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till.
+kundfil har gått igenom: korpusen är påhittad, skriven efter de former jag känner till. Korpusen är inte
+körd som kalkylblad (`.xlsx`): webbens läsare av kalkylblad har egna tester sedan tidigare
+(`lib/leads/importfil.test.ts`, filer skrivna av XlsxWriter och LibreOffice), och API:t tar inte emot dem.
 
 ## Så mättes det
 
