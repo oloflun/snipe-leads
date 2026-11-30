@@ -2392,7 +2392,7 @@ class MemoryStorage:
         for r in self.leads_job_ledger.values():
             if (
                 r["tenant_id"] != tenant_id
-                or r["scope"] != "batch"
+                or r["scope"] not in ("batch", "uppfoljning")
                 or r.get("is_test")
                 or r["status"] == "failed"
                 or r.get("bestallt") is None
@@ -2439,6 +2439,113 @@ class MemoryStorage:
         )
         rad.update(status="queued", updated_at=_now(), is_test=bool(is_test), bestallt=int(bestallt))
         return {"bokad": True, "forbrukat": forbrukat}
+
+    async def ledger_reservera(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        scope: str,
+        prospect_id: str | None = None,
+        bestallt: int | None = None,
+    ) -> bool:
+        rad = self.leads_job_ledger.get(job_id)
+        if rad and (rad["tenant_id"] != tenant_id or rad["status"] != "failed"):
+            return False
+        nu = _now()
+        self.leads_job_ledger[job_id] = {
+            "job_id": job_id,
+            "tenant_id": tenant_id,
+            "prospect_id": prospect_id,
+            "scope": scope,
+            "status": "completed",
+            "created_at": nu,
+            "updated_at": nu,
+            "completed_at": nu,
+            "korning": None,
+            "error": None,
+            "is_test": False,
+            "bestallt": bestallt,
+        }
+        return True
+
+    async def ledger_slapp(self, tenant_id: str, job_id: str) -> None:
+        rad = self.leads_job_ledger.get(job_id)
+        if rad and rad["tenant_id"] == tenant_id:
+            rad.update(status="failed", updated_at=_now())
+
+    def _autopilot_idag(self, tenant_id: str, sedan: datetime) -> dict[str, Any]:
+        korning: int | None = None
+        uppfoljningar = 0
+        for r in self.leads_job_ledger.values():
+            if r["tenant_id"] != tenant_id or r["status"] == "failed":
+                continue
+            skapad = r["created_at"]
+            if isinstance(skapad, str):
+                skapad = datetime.fromisoformat(skapad)
+            if skapad < sedan:
+                continue
+            if r["scope"] == "autopilot":
+                korning = int(r.get("bestallt") or 0)
+            elif r["scope"] == "uppfoljning":
+                uppfoljningar += int(r.get("bestallt") or 0)
+        return {"korning": korning, "uppfoljningar": uppfoljningar}
+
+    async def autopilot_idag(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        return self._autopilot_idag(tenant_id, sedan)
+
+    async def boka_uppfoljning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        prospect_id: str | None,
+        tak: int | None,
+        dagsmal: int | None,
+        sedan: datetime,
+        dagsmal_sedan: datetime | None = None,
+    ) -> dict[str, Any]:
+        # Ingen await mellan räkningen och skrivningen (se boka_iris_korning).
+        rad = self.leads_job_ledger.get(job_id)
+        if rad and rad["tenant_id"] == tenant_id and rad["status"] != "failed":
+            return {"bokad": True, "skal": None}
+        if tak is not None and self._iris_bestallt(tenant_id, sedan) + 1 > tak:
+            return {"bokad": False, "skal": "dagstak"}
+        if dagsmal is not None:
+            idag = self._autopilot_idag(tenant_id, dagsmal_sedan or sedan)
+            if int(idag["korning"] or 0) + idag["uppfoljningar"] + 1 > dagsmal:
+                return {"bokad": False, "skal": "dagsmal"}
+        if rad:
+            del self.leads_job_ledger[job_id]
+        await self.ledger_reservera(tenant_id, job_id=job_id, scope="uppfoljning", prospect_id=prospect_id, bestallt=1)
+        return {"bokad": True, "skal": None}
+
+    async def autopilot_period(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        summor = {"korningar": 0, "uppfoljningar": 0}
+        for r in self.leads_job_ledger.values():
+            if r["tenant_id"] != tenant_id or r["status"] == "failed" or r["scope"] not in ("autopilot", "uppfoljning"):
+                continue
+            skapad = r["created_at"]
+            if isinstance(skapad, str):
+                skapad = datetime.fromisoformat(skapad)
+            if skapad >= sedan:
+                summor["korningar" if r["scope"] == "autopilot" else "uppfoljningar"] += int(r.get("bestallt") or 0)
+        return summor
+
+    async def manuellt_uppfoljda(self, tenant_id: str) -> set[str]:
+        return {
+            r["job_id"].split(":", 1)[1]
+            for r in self.leads_job_ledger.values()
+            if r["tenant_id"] == tenant_id and r["scope"] == "uppfoljning_manuell" and r["status"] != "failed"
+        }
+
+    async def antal_godkanda_utkast(self, tenant_id: str) -> int:
+        antal = 0
+        for q in self.send_queue.get(tenant_id, []):
+            grindar = q.get("gate_checks") or {}
+            if q.get("status") == "sent" or (isinstance(grindar, dict) and grindar.get("approved_by") == "human"):
+                antal += 1
+        return antal
 
     async def get_leads_job_status(self, tenant_id: str, job_id: str) -> str | None:
         rad = self.leads_job_ledger.get(job_id)

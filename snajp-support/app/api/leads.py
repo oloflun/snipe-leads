@@ -1991,11 +1991,24 @@ async def lista_korningar(
     Listan är ett sammandrag (2026-11-15): trattens bortvalda bolag och
     barnjobben står som `tratt_antal` och `jobs_antal`, och den utfällda raden
     hämtar körningen själv (GET /leads/korningar/{id}). `detalj=1` ger de
-    hela listorna, som förut."""
-    rader = await request.app.state.storage.list_leads_korningar(
+    hela listorna, som förut.
+
+    `autopilot` är autopilotens läge i dag (leads/autopilot.py:lage): vad den
+    startat, eller varför den inte startat något. Körningarna är platsen där
+    kunden följer vad Iris gör, så utfallet står här (projektregeln om
+    förlopp och utfall). None om läget inte gick att läsa."""
+    storage = request.app.state.storage
+    rader = await storage.list_leads_korningar(
         tenant["tenant_id"], limit=max(1, min(limit, 100)), sammandrag=not detalj
     )
-    return {"korningar": [_utan_kandidater(r) for r in rader]}
+    try:
+        from ..leads import autopilot
+
+        autopilotens = await autopilot.lage(storage, tenant["tenant_id"])
+    except Exception:  # noqa: BLE001 — läget får aldrig fälla körningslistan
+        logger.exception("Kunde inte läsa autopilotens läge för %s.", tenant["tenant_id"])
+        autopilotens = None
+    return {"korningar": [_utan_kandidater(r) for r in rader], "autopilot": autopilotens}
 
 
 #: Motorns arbetsminne i körningens tillstånd — inget av det är kundens vy.
@@ -4727,6 +4740,15 @@ async def _run_uppfoljningsjobb(
             "produkt": rad.get("produkt"),
             "draft": {"subject": rad.get("subject"), "queued": bool(rad.get("queued"))},
         }
+        if rad.get("queued"):
+            # Kunden följer upp det här leadet själv: autopiloten skriver inga
+            # fler uppföljningar i tråden (Antons beslut 2026-11-30, dagstak.py).
+            from ..leads import dagstak
+
+            try:
+                await dagstak.markera_manuell(storage, tenant_id, thread_id=str(trad["id"]), prospect_id=prospect_id)
+            except Exception:  # noqa: BLE001 — markören får aldrig fälla ett skrivet utkast
+                logger.exception("Kunde inte markera tråd %s som följd upp av kunden.", trad.get("id"))
         if not rad.get("queued"):
             stoppad = rad.get("stoppad") or {}
             # Påståendena faktagrinden fällde står i beskedet, som i första

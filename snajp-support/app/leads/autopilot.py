@@ -17,6 +17,17 @@ Två lås, båda måste vara på:
     själv),
   * kundens `automation.autopilot.pa`.
 
+En körning per dag, också när den står i kö (2026-11-30): körningens rad bär
+ingen autopilotmärkning förrän motorn tagit den (`korning` är null i kön), så
+nästa minutsvep såg den inte och startade en till. Dagens start skrivs därför
+som en egen markörrad i liggaren (`markor_id`, scope 'autopilot'), i ett steg
+som bara en kan vinna, också över flera processer.
+
+Uppföljningarna går först (Antons beslut 2026-11-30, leads/dagstak.py):
+`leads_per_dag` är dagens antal för autopiloten, uppföljningar och nya leads
+tillsammans. Dagens körning beställer det som är kvar när dagens uppföljningar
+är räknade, och startar inte alls om de tagit hela antalet.
+
 Körs varje minut från leads-städaren (jobs/stadare.py). Kastar aldrig."""
 from __future__ import annotations
 
@@ -36,8 +47,17 @@ logger = logging.getLogger("snajp-support.leads.autopilot")
 KORTIMME = 6
 
 
+#: Liggarens scope för markören på dagens autopilotkörning.
+MARKOR = "autopilot"
+
+
 def aktiv() -> bool:
     return os.environ.get("LEADS_AUTOPILOT", "").strip() == "1"
+
+
+def markor_id(tenant_id: str, nu: datetime) -> str:
+    """Liggarens id för kundens autopilotkörning den svenska dagen `nu` ligger i."""
+    return f"autopilot:{tenant_id}:{nu.astimezone(STOCKHOLM).date().isoformat()}"
 
 
 def ska_kora(regler: dict[str, Any], korningar: list[dict[str, Any]], nu: datetime) -> bool:
@@ -87,37 +107,113 @@ async def svep(app_state: Any, *, nu: datetime | None = None) -> list[str]:
             )
             if not ska_kora(regler, await storage.list_leads_korningar(tid, limit=20), nu):
                 continue
-            antal = regler["autopilot"]["leads_per_dag"]
+            markor = markor_id(tid, nu)
+            if await storage.get_leads_job_status(tid, markor) == "completed":
+                continue  # dagens körning är startad, också om den står i kö
+            # Uppföljningarna först: dagens körning beställer det som är kvar
+            # av kundens antal per dag.
+            idag = await storage.autopilot_idag(tid, sedan=dagstak.dagens_start(nu))
+            antal = regler["autopilot"]["leads_per_dag"] - int(idag["uppfoljningar"] or 0)
+            if antal < 1:
+                _logga_en_gang("uppfoljningar", tid, nu, regler["autopilot"]["leads_per_dag"], 0)
+                continue
             # Dagstaket (leads/dagstak.py, Anton 2026-11-29) räknar kundens egna
             # körningar och autopilotens tillsammans. Ryms inte dagens körning
             # startas den inte, och sänks aldrig (regel 23): ett nytt försök
             # varje minut, till midnatt eller tills en körning fallit.
             kvar = await dagstak.kvar_idag(storage, tid, nu=nu)
             if kvar is not None and antal > kvar:
-                _logga_dagstak_en_gang(tid, nu, antal, kvar)
+                _logga_en_gang("dagstak", tid, nu, antal, kvar)
                 continue
-            startade.append(await _starta(app_state, tenant, antal, struktur=regler["struktur"], nu=nu))
+            if not await storage.ledger_reservera(tid, job_id=markor, scope=MARKOR, bestallt=antal):
+                continue  # en annan process hann före
+            try:
+                startade.append(await _starta(app_state, tenant, antal, struktur=regler["struktur"], nu=nu))
+            except BaseException:
+                # Starten föll (budgeten, ett avvisat tak): markören släpps, så
+                # att nästa varv får försöka igen.
+                await storage.ledger_slapp(tid, markor)
+                raise
         except Exception:  # noqa: BLE001 — en kund stoppar inte de andra
             logger.exception("Autopiloten kunde inte starta en körning för %s.", tid)
     return startade
 
 
-#: (kund, svensk dag) som redan loggat att dagstaket stoppade autopiloten, så
-#: att minutsvepet inte skriver samma rad hela dagen.
-_DAGSTAK_LOGGAT: set[tuple[str, str]] = set()
+#: (skäl, kund, svensk dag) som redan loggat att autopilotens körning inte
+#: startade, så att minutsvepet inte skriver samma rad hela dagen.
+_DAGSTAK_LOGGAT: set[tuple[str, str, str]] = set()
 
 
-def _logga_dagstak_en_gang(tid: str, nu: datetime, antal: int, kvar: int) -> None:
+def _logga_en_gang(skal: str, tid: str, nu: datetime, antal: int, kvar: int) -> None:
     dag = nu.astimezone(STOCKHOLM).date().isoformat()
-    if (tid, dag) in _DAGSTAK_LOGGAT:
+    if (skal, tid, dag) in _DAGSTAK_LOGGAT:
         return
     if len(_DAGSTAK_LOGGAT) > 10_000:
         _DAGSTAK_LOGGAT.clear()
-    _DAGSTAK_LOGGAT.add((tid, dag))
+    _DAGSTAK_LOGGAT.add((skal, tid, dag))
+    if skal == "uppfoljningar":
+        logger.info(
+            "Autopiloten: dagens uppföljningar för %s har tagit hela antalet (%s per dag); ingen körning i dag.",
+            tid, antal,
+        )
+        return
     logger.info(
         "Dagstaket: autopilotens körning för %s (%s leads) startas inte i dag, %s kvar under taket.",
         tid, antal, kvar,
     )
+
+
+async def lage(storage: Any, tenant_id: str, *, nu: datetime | None = None) -> dict[str, Any]:
+    """Autopilotens läge i dag, för ytan där körningarna visas (projektregeln
+    om förlopp och utfall): vad som startats, eller varför inget startats.
+
+    `utfall`:
+      av             kundens autopilot är av
+      avstangd       miljöns lås (LEADS_AUTOPILOT) är av: ingen körning startas
+      helg           helg eller svensk helgdag
+      vantar         vardag, före klockan KORTIMME
+      startad        dagens körning är startad (`korning` = beställda leads)
+      pagar          en tidigare autopilotkörning arbetar eller vilar fortfarande
+      uppfoljningar  dagens uppföljningar har tagit hela antalet
+      dagstak        körningen ryms inte under dagens tak (`kvar`)
+      strax          inget hindrar: körningen startar i nästa varv
+    """
+    nu = nu or datetime.now(timezone.utc)
+    regler = automation.normalisera(
+        (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("automation")
+    )
+    per_dag = regler["autopilot"]["leads_per_dag"]
+    if not regler["autopilot"]["pa"]:
+        # Av: inga fler läsningar. Ytan hämtar läget med varje körningslista.
+        return {"pa": False, "utfall": "av", "leads_per_dag": per_dag}
+    idag = await storage.autopilot_idag(tenant_id, sedan=dagstak.dagens_start(nu))
+    ut: dict[str, Any] = {
+        "pa": bool(regler["autopilot"]["pa"]),
+        "leads_per_dag": per_dag,
+        "korning": idag["korning"],
+        "uppfoljningar": int(idag["uppfoljningar"] or 0),
+        "kvar": await dagstak.kvar_idag(storage, tenant_id, nu=nu),
+        "starttimme": KORTIMME,
+    }
+    lokal = nu.astimezone(STOCKHOLM)
+    if idag["korning"] is not None:
+        utfall = "startad"
+    elif not aktiv():
+        utfall = "avstangd"
+    elif is_blocked_day(lokal):
+        utfall = "helg"
+    elif lokal.hour < KORTIMME:
+        utfall = "vantar"
+    elif not ska_kora(regler, await storage.list_leads_korningar(tenant_id, limit=20), nu):
+        utfall = "pagar"
+    elif per_dag - ut["uppfoljningar"] < 1:
+        utfall = "uppfoljningar"
+    elif ut["kvar"] is not None and per_dag - ut["uppfoljningar"] > ut["kvar"]:
+        utfall = "dagstak"
+    else:
+        utfall = "strax"
+    ut["utfall"] = utfall
+    return ut
 
 
 async def _starta(

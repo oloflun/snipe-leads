@@ -1076,9 +1076,87 @@ class Storage(Protocol):
 
     async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
         """Dagstakets förbrukning (app/leads/dagstak.py, migration 171): summan
-        av `bestallt` i kundens körningar med scope 'batch', inte test, inte
-        'failed', skapade från och med `sedan`. Rader utan `bestallt` räknas
-        inte."""
+        av `bestallt` i kundens körningar (scope 'batch') och autopilotens
+        uppföljningar (scope 'uppfoljning', en per rad, Anton 2026-11-30), inte
+        test, inte 'failed', skapade från och med `sedan`. Rader utan
+        `bestallt` räknas inte."""
+        ...
+
+    async def ledger_reservera(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        scope: str,
+        prospect_id: str | None = None,
+        bestallt: int | None = None,
+    ) -> bool:
+        """Skriver EN färdig liggarrad om ingen finns med det `job_id`, i ett
+        steg (insert … on conflict), så att två som försöker samtidigt inte
+        båda får den. En rad som står som 'failed' (släppt med `ledger_slapp`)
+        tas över och får ny tidpunkt. Sant = anroparen fick raden.
+
+        Bär markörer som inte är jobb men ska överleva en omstart och gälla
+        över flera processer: dagens autopilotkörning (scope 'autopilot',
+        app/leads/autopilot.py) och leads som kunden följer upp själv (scope
+        'uppfoljning_manuell'). Raderna syns inte bland körningarna (som läser
+        scope 'batch' och 'lista') och räknas inte mot dagstaket."""
+        ...
+
+    async def ledger_slapp(self, tenant_id: str, job_id: str) -> None:
+        """Släpper en reserverad rad (status 'failed'): den räknas inte längre,
+        och nästa `ledger_reservera` med samma id får den."""
+        ...
+
+    async def boka_uppfoljning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        prospect_id: str | None,
+        tak: int | None,
+        dagsmal: int | None,
+        sedan: datetime,
+        dagsmal_sedan: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Reserverar EN av autopilotens uppföljningar (scope 'uppfoljning',
+        `bestallt` 1) under samma lås per kund som `boka_iris_korning`.
+
+        Två gränser. Taket räknas från `sedan` och dagsmålet från
+        `dagsmal_sedan` (svensk midnatt; samma som `sedan` om den inte ges, och
+        skild från den när taket räknas per vecka, dagstak.ram):
+          * `tak`: dagstaket. Körningarnas beställda leads och uppföljningarna
+            får tillsammans inte gå över det. None = kunden har inget tak.
+          * `dagsmal`: autopilotens antal per dag när den är på. Dagens
+            autopilotkörning (markörens `bestallt`) och uppföljningarna får
+            tillsammans inte gå över det. None = autopiloten är av.
+
+        Returnerar {"bokad": bool, "skal": None | "dagstak" | "dagsmal"}. En
+        uppföljning som redan är bokad (samma `job_id`, inte släppt) räknas
+        inte en gång till och svarar bokad."""
+        ...
+
+    async def autopilot_idag(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens förbrukning från `sedan`: {"korning": det beställda
+        antalet i dagens autopilotkörning eller None om ingen startats,
+        "uppfoljningar": antalet bokade uppföljningar}."""
+        ...
+
+    async def autopilot_period(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens bokningar från `sedan`, summerade: {"korningar": beställda
+        leads i autopilotens körningar, "uppfoljningar": bokade uppföljningar}.
+        Underlaget för hur stor andel av antalet som går till uppföljningar."""
+        ...
+
+    async def manuellt_uppfoljda(self, tenant_id: str) -> set[str]:
+        """Trådarna (thread_id) där kunden själv skapat en uppföljning (scope
+        'uppfoljning_manuell'). Autopiloten följer inte upp dem."""
+        ...
+
+    async def antal_godkanda_utkast(self, tenant_id: str) -> int:
+        """Hur många utkast en människa hos kunden har godkänt: köposter som
+        bär ett mänskligt godkännande eller redan har gått ut. Underlaget för
+        frågan om autopiloten efter de tre första (Anton 2026-11-30)."""
         ...
 
     async def boka_iris_korning(

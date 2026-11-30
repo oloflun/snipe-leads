@@ -3328,9 +3328,133 @@ class PostgresStorage:
     _IRIS_BESTALLT_SQL = """
         select coalesce(sum(bestallt), 0)
           from leads_job_ledger
-         where tenant_id = $1 and scope = 'batch' and not is_test
+         where tenant_id = $1 and scope in ('batch', 'uppfoljning') and not is_test
            and status <> 'failed' and bestallt is not null and created_at >= $2
     """
+
+    #: Liggarens markörrader (base.ledger_reservera): en färdig rad om ingen
+    #: finns, eller om den som finns är släppt ('failed'). Kundens rad får
+    #: aldrig tas över av en annan kund med samma id.
+    _RESERVERA_SQL = """
+        insert into leads_job_ledger
+          (job_id, tenant_id, prospect_id, scope, status, bestallt, completed_at)
+        values ($1, $2, $3, $4, 'completed', $5, now())
+        on conflict (job_id) do update set
+          status = 'completed', bestallt = excluded.bestallt, prospect_id = excluded.prospect_id,
+          created_at = now(), updated_at = now(), completed_at = now()
+        where leads_job_ledger.status = 'failed' and leads_job_ledger.tenant_id = excluded.tenant_id
+        returning job_id
+    """
+    _AUTOPILOT_IDAG_SQL = """
+        select (select bestallt from leads_job_ledger
+                 where tenant_id = $1 and scope = 'autopilot' and status <> 'failed' and created_at >= $2
+                 order by created_at desc limit 1) as korning,
+               (select coalesce(sum(bestallt), 0) from leads_job_ledger
+                 where tenant_id = $1 and scope = 'uppfoljning' and status <> 'failed'
+                   and bestallt is not null and created_at >= $2) as uppfoljningar
+    """
+
+    async def ledger_reservera(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        scope: str,
+        prospect_id: str | None = None,
+        bestallt: int | None = None,
+    ) -> bool:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                return bool(await conn.fetchval(self._RESERVERA_SQL, job_id, tenant_id, prospect_id, scope, bestallt))
+        except asyncpg.exceptions.InsufficientPrivilegeError:
+            # Raden med det id:t är en annan kunds: radskyddet fäller uppdateringen
+            # i stället för att hoppa över den. Den är inte vår att ta.
+            return False
+
+    async def ledger_slapp(self, tenant_id: str, job_id: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update leads_job_ledger set status = 'failed', updated_at = now()"
+                " where job_id = $1 and tenant_id = $2",
+                job_id,
+                tenant_id,
+            )
+
+    async def autopilot_idag(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            rad = await conn.fetchrow(self._AUTOPILOT_IDAG_SQL, tenant_id, sedan)
+        return {
+            "korning": None if rad is None or rad["korning"] is None else int(rad["korning"]),
+            "uppfoljningar": int((rad["uppfoljningar"] if rad else 0) or 0),
+        }
+
+    async def boka_uppfoljning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        prospect_id: str | None,
+        tak: int | None,
+        dagsmal: int | None,
+        sedan: datetime,
+        dagsmal_sedan: datetime | None = None,
+    ) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            # Samma lås som boka_iris_korning: körningarna och uppföljningarna
+            # räknas mot samma tak och får inte räkna förbi varandra.
+            await conn.execute(
+                "select pg_advisory_xact_lock(hashtext($1))", f"leads_dagstak:{tenant_id}"
+            )
+            status = await conn.fetchval(
+                "select status from leads_job_ledger where job_id = $1 and tenant_id = $2", job_id, tenant_id
+            )
+            if status is not None and status != "failed":
+                return {"bokad": True, "skal": None}
+            if tak is not None:
+                forbrukat = int(await conn.fetchval(self._IRIS_BESTALLT_SQL, tenant_id, sedan) or 0)
+                if forbrukat + 1 > tak:
+                    return {"bokad": False, "skal": "dagstak"}
+            if dagsmal is not None:
+                idag = await conn.fetchrow(self._AUTOPILOT_IDAG_SQL, tenant_id, dagsmal_sedan or sedan)
+                if int(idag["korning"] or 0) + int(idag["uppfoljningar"] or 0) + 1 > dagsmal:
+                    return {"bokad": False, "skal": "dagsmal"}
+            fick = await conn.fetchval(self._RESERVERA_SQL, job_id, tenant_id, prospect_id, "uppfoljning", 1)
+            return {"bokad": bool(fick), "skal": None}
+
+    async def autopilot_period(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            rad = await conn.fetchrow(
+                """
+                select coalesce(sum(bestallt) filter (where scope = 'autopilot'), 0) as korningar,
+                       coalesce(sum(bestallt) filter (where scope = 'uppfoljning'), 0) as uppfoljningar
+                  from leads_job_ledger
+                 where tenant_id = $1 and scope in ('autopilot', 'uppfoljning')
+                   and status <> 'failed' and bestallt is not null and created_at >= $2
+                """,
+                tenant_id,
+                sedan,
+            )
+        return {"korningar": int(rad["korningar"] or 0), "uppfoljningar": int(rad["uppfoljningar"] or 0)}
+
+    async def manuellt_uppfoljda(self, tenant_id: str) -> set[str]:
+        async with self._scoped(tenant_id) as conn:
+            rader = await conn.fetch(
+                "select job_id from leads_job_ledger"
+                " where tenant_id = $1 and scope = 'uppfoljning_manuell' and status <> 'failed'",
+                tenant_id,
+            )
+        return {str(r["job_id"]).split(":", 1)[1] for r in rader if ":" in str(r["job_id"])}
+
+    async def antal_godkanda_utkast(self, tenant_id: str) -> int:
+        async with self._scoped(tenant_id) as conn:
+            return int(
+                await conn.fetchval(
+                    "select count(*) from send_queue"
+                    " where tenant_id = $1 and (status = 'sent' or gate_checks ->> 'approved_by' = 'human')",
+                    tenant_id,
+                )
+                or 0
+            )
 
     async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
         async with self._scoped(tenant_id) as conn:
