@@ -123,8 +123,9 @@ export const shared = {
     en: "Do not hesitate to *get in touch*."
   },
   closingBody: {
-    sv: "Har något inte fungerat som det ska, eller har du bara en fråga? Hör av dig så hjälper vi dig vidare.",
-    en: "Has something not worked the way it should, or do you simply have a question? Get in touch and we will help you on."
+    // Antons lydelse 2026-11-30.
+    sv: "Har ni gått i funderingar om att effektivisera er mötesbokning eller support? Hör av er så kollar vi hur vi skulle kunna hjälpa er, det kostar inget.",
+    en: "Have you been thinking about making your meeting booking or support more efficient? Get in touch and we'll look at how we could help you, at no cost."
   },
   closingCta: { sv: KONTAKT_MEJL, en: KONTAKT_MEJL },
   //: Ersätter "Sverige · GDPR · RLS" i hjältebilden.
@@ -167,28 +168,15 @@ export const shared = {
   vilkaLank: { sv: "Läs mer om oss", en: "More about us" },
   fragorLank: { sv: "Fler frågor och svar", en: "More questions and answers" },
   footerPlats: { sv: "Göteborg och Umeå · Sverige", en: "Gothenburg and Umeå · Sweden" },
-  gdprRubrik: { sv: "Kunddata hanteras skilt, aldrig publikt", en: "Customer data is kept separate, never public" },
-  //: Texten säger numera OCKSÅ att mejltexten skickas till en AI-leverantör.
-  //:
-  //: Den gjorde inte det förut, och det var den sortens utelämnande som inte
-  //: syns förrän en inköpares jurist läser stycket och undrar vad mer som
-  //: inte står där. Produkten ÄR en språkmodell; att inte nämna att texten
-  //: bearbetas av en var att sälja på en halv beskrivning.
-  //:
-  //: Formuleringen är gjord mer specifik, inte mer försiktig. "Vi säger vad
-  //: vi faktiskt gör" väger tyngre hos en svensk B2B-köpare än trygghetsord,
-  //: och isoleringen mellan kunder är fortfarande det första som står.
+  //: Antons ord 2026-11-30: kort och lugnt, GDPR, skyddad data inom EU, och
+  //: resten i integritetspolicyn. Den förra texten lovade dessutom att
+  //: AI-leverantören "inte tränar på" texten, vilket integritetspolicyn med
+  //: flit inte lovar, och att inget mejl går ut utan godkännande, vilket inte
+  //: gäller när kunden valt mer självständighet.
+  gdprRubrik: { sv: "Dataskydd", en: "Data protection" },
   gdprText: {
-    sv: "Varje kunds data ligger i en egen avgränsning och kan bara läsas av den kunden — " +
-      "det är en spärr i databasen, inte en inställning i koden. Ingenting publiceras, och " +
-      "ingen kunds uppgifter delas med en annan kund. För att skriva svaret skickas mejltexten till vår " +
-      "AI-leverantör, som behandlar den åt oss och inte tränar på den. Inget mejl går ut " +
-      "utan att en människa godkänt det.",
-    en: "Every customer's data sits in its own boundary and can only be read by that customer — " +
-      "enforced in the database, not by a setting in the code. Nothing is published, and no " +
-      "customer's data is shared with another customer. To write the reply, the email text is sent to our AI " +
-      "provider, which processes it on our behalf and does not train on it. No email goes out " +
-      "without a person approving it."
+    sv: "Vi hanterar alla uppgifter enligt GDPR. All data är skyddad och lagras inom EU.",
+    en: "We handle all data in line with the GDPR. All data is protected and stored in the EU."
   },
   gdprLank: {
     sv: "Läs hela integritetspolicyn",
