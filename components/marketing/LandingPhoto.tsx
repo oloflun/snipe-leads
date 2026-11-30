@@ -51,17 +51,26 @@ const pathForProduct: Record<ProductKey, string> = {
 };
 
 function Display({ text: value, accentClass = "italic-disp text-warning" }: Readonly<{ text: string; accentClass?: string }>) {
+  // Det markerade ordet och skiljetecknet direkt efter hålls ihop och bryts aldrig inuti
+  // (whitespace-nowrap). Annars kan webbläsaren bryta mitt i ordet; SplitText lägger då hela
+  // ordet på raden där det börjar och punkten ensam på nästa, och raden (nowrap) blir bredare
+  // än sin mask och klipps: "hela vä" på startsidan, uppmätt 427 mot 363 px (2026-11-30).
+  const delar = value.split(/\*([^*]+)\*/g);
   return (
     <>
-      {value.split(/\*([^*]+)\*/g).map((part, i) =>
-        i % 2 === 1 ? (
-          <span key={i} className={accentClass}>
-            {part}
-          </span>
-        ) : (
-          <span key={i}>{part}</span>
-        )
-      )}
+      {delar.map((del, i) => {
+        if (i % 2 === 1) {
+          const tecken = (delar[i + 1] ?? "").match(/^[.,!?:;…]+/)?.[0] ?? "";
+          return (
+            <span key={i} className="whitespace-nowrap">
+              <span className={accentClass}>{del}</span>
+              {tecken}
+            </span>
+          );
+        }
+        const fore = i > 0 ? (del.match(/^[.,!?:;…]+/)?.[0] ?? "") : "";
+        return <span key={i}>{del.slice(fore.length)}</span>;
+      })}
     </>
   );
 }
@@ -615,7 +624,7 @@ export function LandingPhoto({
               data-mo="lines"
               className="max-w-[22ch] font-display text-[clamp(1.875rem,3.6vw,2.875rem)] font-semibold leading-[1.06] tracking-[-0.028em]"
             >
-              {text(copy.limitsHeading)}
+              <Display text={text(copy.limitsHeading)} accentClass="italic-disp text-ochre" />
             </h2>
             <ul className="mt-10 grid grid-cols-1 gap-x-14 md:grid-cols-2">
               {copy.limits.map((limit) => (
