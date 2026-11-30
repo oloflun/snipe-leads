@@ -333,6 +333,30 @@ PRODUKTHJALP: list[dict] = [
         ),
     },
     {
+        # Gäller båda gränssnitten: inloggningen är gemensam. Luckan syntes i provfrågorna mot
+        # main 2026-11-30 ("Hur byter jag lösenord?" hade ingen artikel). Orden lösenord,
+        # lösenordet, byta, ändra och glömt står alla i texten: ordstamningen gör inte
+        # "lösenordet" till "lösenord".
+        "title": "Byta eller återställa lösenordet",
+        "category": "teknisk_support",
+        "kallor": ("components/auth/LoginForm.tsx", "components/auth/ResetPasswordForm.tsx"),
+        "etiketter": ("Glömt lösenordet?", "Nytt lösenord", "Upprepa lösenordet", "Spara lösenordet"),
+        "content": (
+            "Ditt lösenord byter du från inloggningssidan. Det finns ingen inställning för att ändra "
+            "lösenord inne i Snajp, så gör så här, oavsett om du har glömt lösenordet eller bara vill "
+            "byta det:\n"
+            "1. Logga ut och gå till inloggningssidan.\n"
+            "2. Tryck Glömt lösenordet? och skriv adressen du registrerade dig med. Vi skickar en "
+            "länk till den adressen.\n"
+            "3. Öppna länken. Under Nytt lösenord väljer du ett lösenord med minst 8 tecken, fyller "
+            "i det igen under Upprepa lösenordet och trycker Spara lösenordet. Du loggas in direkt "
+            "efteråt.\n"
+            "Länken går ut efter en timme och kan bara användas en gång. Har den gått ut begär du "
+            "en ny på samma sätt. Kommer inget mejl: titta i skräpposten och kontrollera att det är "
+            "adressen du registrerade dig med."
+        ),
+    },
+    {
         # Planens del 1 och 5, och statusorden i kontraktet
         # (app/api/plattformsarenden.py, migration 156).
         "title": "Rapportera ett fel i Snajp, och vad som händer sedan",

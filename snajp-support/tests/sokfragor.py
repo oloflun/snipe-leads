@@ -34,6 +34,7 @@ _MENY = "Snajp CRM: menyn och var du hittar saker"
 _KUNDER = "Snajp CRM: Kunder, registret med bolag, personer, affärer och uppgifter"
 _DATA = "Snajp CRM: Data, synk, spärrar och utvecklare"
 _FEL = "Rapportera ett fel i Snajp, och vad som händer sedan"
+_LOSEN = "Byta eller återställa lösenordet"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -81,6 +82,8 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/crm/synk", "Hur kopplar jag vårt CRM?", _DATA),
     ("/crm/utvecklare", "Hur skapar jag en API-nyckel?", _DATA),
     ("/crm/iris", "Något är fel, hur rapporterar jag det?", _FEL),
+    ("/crm/installningar", "Hur byter jag lösenord?", _LOSEN),
+    ("/crm", "Jag har glömt mitt lösenord", _LOSEN),
     # --- Arbetsytan -----------------------------------------------------------
     ("/dashboard/leads", "Hur kör jag Iris?", "Så kör du Iris"),
     ("/dashboard/leads", "Hur godkänner jag ett utkast?", "Så godkänner du ett utkast"),
@@ -92,6 +95,8 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/att-gora", "Vad är Att göra?", "Att göra"),
     ("/settings", "Var hittar jag fakturering?", "Inställningar"),
     ("/dashboard", "Något är fel, hur rapporterar jag det?", _FEL),
+    ("/settings", "Hur byter jag lösenord?", _LOSEN),
+    ("/dashboard", "Hur ändrar jag mitt lösenord?", _LOSEN),
 ]
 
 #: Chatten på snajp.se: (frågan, artikeln som ska vara bland träffarna).

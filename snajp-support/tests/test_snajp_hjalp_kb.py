@@ -82,7 +82,15 @@ def _kalltext(kallor) -> str:
     return "\n".join(delar)
 
 
-@pytest.mark.parametrize("artikel", PRODUKTHJALP_CRM, ids=lambda a: a["title"])
+#: Varje artikel som räknar upp sina knappar: alla om Snajp CRM, och de övriga som bär `etiketter`.
+BUNDNA = [a for a in snajp_hjalp.KB_ARTICLES if a.get("etiketter")]
+
+
+def test_varje_artikel_om_snajp_crm_ar_bunden_till_kallan():
+    assert _rubriker(PRODUKTHJALP_CRM) <= _rubriker(BUNDNA)
+
+
+@pytest.mark.parametrize("artikel", BUNDNA, ids=lambda a: a["title"])
 def test_artikeln_namner_bara_knappar_som_finns_i_kallan(artikel):
     """Etiketten ska stå ordagrant i källan, som en sträng: "Kör Iris" eller `Händelselogg ${n}`."""
     assert artikel["etiketter"] and artikel["kallor"]

@@ -270,7 +270,13 @@ def fraga(args) -> int:
     resultat = jobb.get("result") or {}
     print(f"Miljö: {args.env}  Kund: {args.kund}  Fråga: {args.text!r}")
     print(f"  jobbet: {lage or f'HTTP {status}'}" + (f" ({jobb.get('error')})" if jobb.get("error") else ""))
-    print(f"  lämnat till en människa: {bool(resultat.get('escalated'))}")
+    print(f"  lämnat till en människa: {bool(resultat.get('escalated'))}"
+          + (f" ({resultat.get('escalation_code')})" if resultat.get("escalation_code") else ""))
+    # Det som förklarar ett svar: språket agenten valde, kategorin och artiklarna sökningen gav den.
+    # Rubrikerna är Snajps egna artiklar; inget ur någon kunds data.
+    print(f"  språk: {resultat.get('sprak') or '-'}  kategori: {resultat.get('category') or '-'}")
+    kallor = [str(k.get("title")) for k in resultat.get("kb_sources") or []]
+    print(f"  artiklar agenten fick: {' | '.join(kallor) if kallor else '(inga)'}")
     print(f"  svaret: {str(resultat.get('reply') or '').strip()[:900] or '(inget)'}")
     return 0 if lage == "completed" and resultat.get("reply") else 1
 

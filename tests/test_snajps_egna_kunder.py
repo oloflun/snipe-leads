@@ -51,7 +51,10 @@ class _Backend:
         self.anrop: list[tuple[str, str]] = []
         self.avtal_pa = False
         self.fall_post_efter: int | None = None
-        self.jobb = {"status": "completed", "result": {"reply": "Gå till Leads och tryck Kör Iris.", "escalated": False}}
+        self.jobb = {"status": "completed", "result": {
+            "reply": "Gå till Leads och tryck Kör Iris.", "escalated": False, "sprak": "sv", "category": "teknisk_support",
+            "kb_sources": [{"title": "Så kör du Iris", "similarity": 0.4}, {"title": "Uppföljningar", "similarity": 0.1}],
+        }}
         self._lopnummer = 0
 
     def lagg(self, nyckel: str, title: str, content: str, category: str = "ovrigt") -> None:
@@ -239,6 +242,8 @@ def test_provfragan_ar_testmarkt_och_bar_sidan(miljo, capsys):
     assert fraga["customer_email"].endswith("@kund.snajp.se")
     ut = capsys.readouterr().out
     assert "Gå till Leads och tryck Kör Iris." in ut and _hjalpnyckel(miljo) not in ut
+    # Det som förklarar svaret står med: språket, kategorin och artiklarna sökningen gav agenten.
+    assert "språk: sv  kategori: teknisk_support" in ut and "artiklar agenten fick: Så kör du Iris | Uppföljningar" in ut
 
     miljo.jobb = {"status": "failed", "error": "Tidsgränsen gick ut.", "result": None}
     assert sek.main(["fraga", "--kund", "hjalp", "--env", "main", "Hur kör jag Iris?"]) == 1
