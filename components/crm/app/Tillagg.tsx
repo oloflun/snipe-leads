@@ -8,17 +8,21 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Objektikon } from "@/components/crm/app/kit";
 import { Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { CrmFel, EJ_AKTIVERAD, TILLAGG_SAKNAS, crmAnrop, type Jag } from "@/lib/crm/api";
+import { TILLAGG_SAKNAS } from "@/lib/crm/api";
+import type { Tillgangsbesked } from "@/lib/crm/tillgang";
 import { useLocale } from "@/lib/i18n";
 
 /**
- * Arbetsytans tillgång till CRM:et: okänd tills `/v1/me` svarat, sedan ja eller
+ * Arbetsytans tillgång till CRM:et: okänd tills webbens väg `/crm/tillgang` svarat, sedan ja eller
  * saknas, eller `aktiveras` när arbetsytan inte är kopplad till en backend-kund än
  * (proxyns 409 `ej_aktiverad`, SK-157).
  */
 export type Tillgang = "okand" | "ja" | "saknas" | "aktiveras";
 
 const Kontext = createContext<Tillgang>("okand");
+
+/** Webbens väg som svarar på skalets fråga (app/api/snajp-support/crm/tillgang/route.ts). */
+const TILLGANGSVAG = "/api/snajp-support/crm/tillgang";
 
 /** Tillgången som skalet avgjort. Vyer som vill veta läser den här, de frågar inte själva. */
 export const useTillgang = () => useContext(Kontext);
@@ -52,8 +56,8 @@ export function useNarCrm(): boolean {
 
 /**
  * Avgör på ETT ställe om arbetsytan når CRM:et (snajp-support/app/crm/tillgang.py:
- * tillägget, eller en provperiod som inte gått ut). Skalet frågar `/v1/me` en
- * gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
+ * tillägget, eller en provperiod som inte gått ut). Skalet frågar webbens väg
+ * `/crm/tillgang` en gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
  * upphör mitt i ett besök (provperioden tar slut), och `crmAnrop` säger då till
  * här. Utfallet delas genom en kontext.
  */
@@ -62,13 +66,16 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
 
   useEffect(() => {
     let aktuell = true;
-    crmAnrop<Jag>("/v1/me")
-      .then(() => aktuell && setTillgang((t) => (t === "saknas" ? t : "ja")))
-      .catch((e) => {
+    // Webbens väg frågar backenden och svarar 200 med beskedet (lib/crm/tillgang.ts). Frågan gick
+    // förut rakt till `/v1/me`, och det väntade svaret 403 stod som ett fel i konsolen på varje sida.
+    fetch(TILLGANGSVAG, { cache: "no-store" })
+      .then(async (svar) => (svar.ok ? ((await svar.json().catch(() => null)) as { tillgang?: Tillgangsbesked } | null) : null))
+      .catch(() => null)
+      .then((besked) => {
         if (!aktuell) return;
         // Bara beskedet om tillägget stänger CRM:et; andra fel visar varje vy själv.
-        if (e instanceof CrmFel && e.kod === TILLAGG_SAKNAS) setTillgang("saknas");
-        else if (e instanceof CrmFel && e.status === 409 && e.kod === EJ_AKTIVERAD) setTillgang("aktiveras");
+        if (besked?.tillgang === "saknas") setTillgang("saknas");
+        else if (besked?.tillgang === "aktiveras") setTillgang("aktiveras");
         else setTillgang((t) => (t === "saknas" ? t : "ja"));
       });
     const saknas = () => setTillgang("saknas");

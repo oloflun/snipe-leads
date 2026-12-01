@@ -742,6 +742,9 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
 
+  // Skalets fråga om tillägget (app/api/snajp-support/crm/tillgang/route.ts): alltid 200 med beskedet.
+  if (vag === "/tillgang") return json({ tillgang: tillaggSaknas ? "saknas" : "ja" });
+
   // ?tillagg=saknas: arbetsytan har varken tillägget eller en provperiod (crm_v1.tillagg_saknas).
   if (tillaggSaknas) {
     return json({ detail: { code: "addon_missing", message: "Snajp CRM is an add-on that is not enabled for this workspace. Contact Snajp.", meddelande: "Snajp CRM är ett tillägg som inte är påslaget för arbetsytan. Kontakta Snajp." } }, 403);

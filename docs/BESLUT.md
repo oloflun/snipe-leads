@@ -9,6 +9,32 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Skalets fråga om tillägget ger ett besked, inte ett fel (Sebbes agent)
+
+**Det som var fel.** Det nya gränssnittets skal frågar en gång om arbetsytan når tillägget Snajp CRM. Det
+frågade `/api/snajp-support/crm/v1/me`, och en Leads-kund utan tillägget fick 403 `addon_missing`. Svaret
+var väntat och skalet läste det rätt, men webbläsaren skriver varje 403 som ett rött fel i konsolen: en rad
+på varje sida, för varje Leads-kund. Testplanens rad 6 säger "inga anrop till `/api/crm`", och din regel
+är att inget oförklarat 4xx ska stå där. Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Webben får en egen väg, `GET /api/snajp-support/crm/tillgang`, som frågar backenden åt
+skalet och svarar 200 med beskedet: `ja`, `saknas` eller `aktiveras`. Tre väntade besked är inte två fel.
+Ett annat svar (utloggad, backenden nere) skickas vidare som det är. Backendens `/v1/me` är orörd: den
+är en del av kundens API, och en extern integration ska fortfarande få 403 när tillägget saknas.
+
+**Det som valdes bort.** Att låta webben avgöra ur arbetsytans `addons` utan att fråga: provperioden
+räknas bara i backenden, så en kund i provperiod hade fått nej. Att dölja felet i konsolen går inte från
+en sida.
+
+**I koden.** `lib/crm/tillgang.ts` (vad backendens svar betyder, fyra nodtester),
+`app/api/snajp-support/crm/tillgang/route.ts` (bakom `proxyAsTenant`, så INV-SEC-010 ser grinden),
+`components/crm/app/Tillagg.tsx`, och förhandsvisningens svar. Sedd i förhandsvisningen och den publika
+demon: vägen svarar 200, inget anrop går till `/v1/me`, sidan om tillägget visas som förut i 1440 och 390,
+och konsolen är tom. Inte sedd inloggad mot en riktig backend: det kräver en databas, och prövas i
+kundbesöket hos testkunden när PR 120 är släppt.
+
+---
+
 ## 2026-12-01 — Översikten räknar Att bearbeta som listan visar (Sebbes agent; Anton avgör resten)
 
 **Det som var fel.** I det nya gränssnittet sa Leads-översikten "Att bearbeta 2 av 2 leads i listan", och

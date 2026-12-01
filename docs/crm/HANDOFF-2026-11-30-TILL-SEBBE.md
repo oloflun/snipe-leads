@@ -480,11 +480,13 @@ Utkast, Körningar, Listor, Kampanjer och Inställningar: ingen sida rullar i si
 Leads-vyerna på 1440. Mörkt läge är sett på översikten och i utkastets panel, och engelskan slår igenom
 i skalet, bandet och sidorna. Språk och tema är återställda efteråt.
 
-Fem saker att ta ställning till, ingen av dem rättad:
+Fem iakttagelser. Tre är rättade på grenen sedan dess (1, 2 och 404-sidans språk i 5); 3, 4 och
+körningens utfall på engelska är kvar att ta ställning till:
 
-1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
-   (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
-   konsolen på varje sida för varje Leads-kund, och testplanens rad 6 säger "inga anrop till `/api/crm`".
+1. **Ett 403 i konsolen på varje sida för varje Leads-kund: rättat på grenen.** Skalet frågade
+   `/api/snajp-support/crm/v1/me` och fick 403 när tillägget saknades. Det frågar nu webbens väg
+   `/crm/tillgang`, som svarar 200 med beskedet (`docs/BESLUT.md`, 2026-12-01). Prövas inloggat hos
+   testkunden efter releasen.
 2. **Översikten och listan räknade olika: rättat på grenen.** Leads-översikten sa "Att bearbeta 2" och
    Leads visade 0. Översikten drar nu av provkörda leads och leads med godkänt utkast, som listan
    lägger i egna vyer (`docs/BESLUT.md`, 2026-12-01). I förhandsvisningen visar båda 17.
