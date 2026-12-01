@@ -409,6 +409,28 @@ Det går att utesluta utan kodändring: testkundens slug läggs i `WEBBPOOL_UTES
 (`webbpool.utesluten_kalla` läser den), vilket startar om api-tjänsten. Det görs när kontot finns och
 sluggen är känd, före testkundens första körning, och på Sebbes ja. Ingen körning görs innan dess.
 
+**§ 2.2, läget 2026-12-01 förmiddag: inte påbörjad, och den går inte att göra som kund i main som
+stegen står.** Två hinder, och inget av dem går att lösa från agenten:
+
+1. **Flaggan.** Med `CRM_FOR_KUNDER` av är `/crm` bara plattformsadminens (`lib/vaxling.ts:anvanderCrm`),
+   och läget per arbetsyta går inte ens att sätta (`lib/actions/yta.ts` svarar `avstangd`). § 2.2 vill ha
+   genomgången "som kund, som läsroll" med landning i `/crm/oversikt`, och § 2.1 steg 4 säger att
+   flaggorna sätts först när § 2.2 är grön. De två villkoren utesluter varandra. Förslag, att avgöra av
+   dig: sätt bara `CRM_FOR_KUNDER=1` först. Den flyttar ingen kund vars arbetsyta inte har läget `crm`,
+   och nya kunder landar fortfarande i `/dashboard` så länge `CRM_NYA_KUNDER` är av. Sedan sätts
+   testkundens arbetsyta till `crm` i Admin, § 2.2 görs, och `CRM_NYA_KUNDER=1` sätts sist (då prövas
+   också raden om att onboardingen landar i `/crm/oversikt`). Det förutsätter att ingen riktig kunds
+   arbetsyta redan har läget `crm` i main: det syns i Admin och går inte att läsa härifrån. Flaggan är
+   inte satt.
+2. **Inloggningen.** Agenten för aldrig in ett lösenord och skapar därför inget konto. Sebbe skapar
+   testkontot och loggar in i appens webbläsarpanel; resten gör agenten inloggad. Receptet: Skapa konto
+   på www.snajp.se med en adress Sebbe äger, och i onboardingen företagsnamnet "Testkund Sebbe", rutan
+   **Testarbetsyta** ikryssad (hoppar över organisationsnumret och ger kunden sluggen `testkund-<8 tecken>`,
+   `lib/actions/onboarding.ts`) och paketet Leads. Läsrollen och kundbesöket som plattformsadmin kräver
+   var sin inloggning till.
+
+Före testkundens första körning läggs dess slug i `WEBBPOOL_UTESLUT` (stycket ovan).
+
 **Verify är röd på ett falsklarm i hemlighetsskanningen, och raden som släcker det kräver ditt ja.**
 Gitleaks (regeln `generic-api-key`) läste ett påhittat chattsessions-id som en nyckel: värdet stod som
 `session_key` i nodtestet `lib/snajp/anonymChatt.test.ts`, rad 50 i commit `9b2728fa`. Det är ett UUID
