@@ -471,7 +471,11 @@ plattformsadmin, agenten gick in med Byt kund; 552 px bred panel, svenska):
   ett utkast till ett riktigt bolag.
 - **Som kund med flaggan av** svarar `/crm` 404, som väntat.
 
-Tre saker att ta ställning till, ingen av dem rättad:
+Konversationer, Samtal, Uppföljningar och Kampanjer öppnas också utan fel (tomma: testkunden har inga svar
+och inga kontaktade leads). `/crm/bolag` visar sidan om tillägget, och CRM-API:t svarar 403 `addon_missing`.
+Utfallet per rad står i `TESTPLAN-LEADS-VAXLING.md`.
+
+Fyra saker att ta ställning till, ingen av dem rättad:
 
 1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
    (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
@@ -483,6 +487,8 @@ Tre saker att ta ställning till, ingen av dem rättad:
 3. **Provkörningens ringlista syns inte i det nya gränssnittet heller.** Listor visar "Leadslistor är ett
    tillval" för en kund utan tillägget, medan körningens utfall säger "23 i ringlistan under Listor".
    I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
+4. **En okänd adress under `/crm`** (`/crm/finns-inte`) ger 404 med den allmänna 404-sidan, inte skalets
+   form som testplanens rad 4 väntar sig.
 Avvisa och Skriv om är också stängda i kundbesöket. (En första läsning hittade en öppen Avvisa-knapp;
 det var bekräftelsedialogens dolda knapp, inte den synliga. Kontrollerat i sidan 2026-12-01.)
 
