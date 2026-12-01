@@ -409,7 +409,29 @@ Det går att utesluta utan kodändring: testkundens slug läggs i `WEBBPOOL_UTES
 (`webbpool.utesluten_kalla` läser den), vilket startar om api-tjänsten. Det görs när kontot finns och
 sluggen är känd, före testkundens första körning, och på Sebbes ja. Ingen körning görs innan dess.
 
-**§ 2.2, läget 2026-12-01 förmiddag: inte påbörjad, och den går inte att göra som kund i main som
+**Testkunden i main finns sedan 2026-12-01 09:16: "Testkund Sebbe", slug `testkund-29ba1597`.** Sebbe
+skapade kontot och godkände villkoren själv; agenten fyllde i onboardingen (rutan Testarbetsyta, paketet
+Snajp Leads, målgruppen Redovisningsbyråer i Umeå, webbplatsen snajp.se). Kunden ligger kvar och raderas
+inte. Med flaggorna av landade den i `/dashboard`, så det som är prövat nedan är prövat i arbetsytan:
+
+- **Webbpoolen:** `WEBBPOOL_UTESLUT=testkund-29ba1597` satt på api i main 09:17:52, före första körningen.
+  api startades om på samma commit (`e1088d81`) och var uppe igen 09:18:33, `/health` 200 vid varje
+  läsning.
+- **Onboardingens paketval:** inga belopp. Sidan säger två månader gratis, och Leads-kortet säger upp till
+  50 nya leads per dag och 1 500 prospekt per månad.
+- **Plan och fakturering** (`/settings/billing`): inga belopp. "Priset står i ert avtal, och ingen
+  kortbetalning görs här i appen." Adressen `/settings/plan` finns inte (404); menyn leder rätt.
+- **En körning:** startad 09:19 från Kör Iris med 3 leads, research och utkast, struktur A. Arbetsytan startar den som testkörning. Förloppet stod där körningen startades ("Iris har 0 av 3 leads", länken Följ körningen) och under Körningar, och stod kvar efter en omladdning. Efter 79 undersökta bolag och 2 leads avbröt agenten den för krediternas skull (taket för undersökta flyttade sig från 72 till 84 medan den gick). Utfallet på körningens rad: "Klar", 2 Iris-leads, 23 i ringlistan, 4 ej kvalificerade, 10 sajter utan hittad kontakt, och att sökningen breddades till fler branscher när kundens tog slut i området. Tre saker att känna till: raden säger inte att körningen avbröts; **27 hämtningar föll hos tjänsten ("kredit, kvot eller tidsgräns")**, 1 betald och 170 ur cachen; och två utkast till riktiga bolag väntar nu hos testkunden. Inget är godkänt, och knappen "Godkänn och skicka alla 2" är inte rörd. Målgruppens storlek stod som 1 till 49 anställda och rollen som VD efter onboardingen, där agenten bara fyllde i bransch och ort.
+- **Dagstaket: ej prövat, med skäl.** En testarbetsyta startar testkörningar, och dagstaket gäller inte
+  dem (`not is_test` i lagringen). Att beställa 51 leads där hade alltså kunnat starta en körning på 51
+  i stället för att ge beskedet. Beskedet behöver prövas med en kund som inte är testmärkt.
+- **Listimporten: ej prövad.** Appens webbläsarpanel kan inte välja en fil. Sebbe kan göra den raden, eller
+  så prövas den när agenten har en annan väg att ladda upp.
+- **Sett på vägen:** testarbetsytan bär fem exempelutkast till adresser på `.example` och knappen "Godkänn
+  och skicka alla 5". Den är inte rörd, och inget utkast är godkänt. Arbetsytan visar bandet "Demo: du
+  testar Snajp med ett begränsat antal körningar".
+
+**§ 2.2 i det nya gränssnittet: inte påbörjad, och den går inte att göra som kund i main som
 stegen står.** Två hinder, och inget av dem går att lösa från agenten:
 
 1. **Flaggan.** Med `CRM_FOR_KUNDER` av är `/crm` bara plattformsadminens (`lib/vaxling.ts:anvanderCrm`),
