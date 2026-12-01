@@ -455,6 +455,36 @@ engelska; inte läsrollen och inte kundbesöket):
 - **Fel 2, rättat på grenen:** demobandets länk "Kontakta oss" var hårdkodad på svenska i
   `AppShell.tsx` och stod kvar på svenska i den engelska vyn.
 
+**Kundbesöket hos testkunden i det nya gränssnittet, 2026-12-01** (rollen B i testplanen: Sebbe inloggad som
+plattformsadmin, agenten gick in med Byt kund; 552 px bred panel, svenska):
+
+- **Bandet:** "Du testar som Testkund Sebbe. Allt du kör här är test och syns inte på kundens riktiga
+  profil. Inga skärmdumpar." Avsluta besöket leder tillbaka till adminens arbetsyta.
+- **Menyn:** Översikt, Leads, Inställningar och Till arbetsytan. Inte Support, Kunder, Data eller Plattform.
+- **Översikten:** fyra tal (Svar från leads, Utkast att granska, Möten bokade, Uppgifter i dag), inga
+  CRM-kort och ingen Nytt bolag.
+- **Leads-översikten, Leads, Utkast, Körningar, Listor och Inställningar** öppnas utan fel. Körningen från
+  arbetsytan står under Körningar (2 av 3 leads, Klar).
+- **Utskick i kundbesöket:** Godkänn och skicka är stängd, med skälet "Du tittar som kunden. Under ett
+  kundbesök skickas inget mejl och kundens utkast ändras inte. Ett provmejl till dig själv går att
+  skicka." Skriv om är stängd. Direktanropets 403 är inte prövat: det hade krävt ett försök att godkänna
+  ett utkast till ett riktigt bolag.
+- **Som kund med flaggan av** svarar `/crm` 404, som väntat.
+
+Fyra saker att ta ställning till, ingen av dem rättad:
+
+1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
+   (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
+   konsolen på varje sida för varje Leads-kund, och testplanens rad 6 säger "inga anrop till `/api/crm`".
+2. **Översikten och listan räknar olika.** Leads-översikten säger "Att bearbeta 2", och Leads visar
+   "Att bearbeta 0": listan lägger provkörningens leads i en egen vy (`origin === "test"`), översikten
+   räknar med dem. Syns bara där det finns provkörda leads.
+3. **Provkörningens ringlista syns inte i det nya gränssnittet heller.** Listor visar "Leadslistor är ett
+   tillval" för en kund utan tillägget, medan körningens utfall säger "23 i ringlistan under Listor".
+   I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
+4. **En Avvisa-knapp är inte stängd i kundbesöket** i utkastets panel (en av två; den andra är stängd).
+   Inte klickad. Värt att läsa i koden om anropet nekas.
+
 **§ 2.2 i det nya gränssnittet: inte påbörjad, och den går inte att göra som kund i main som
 stegen står.** Två hinder, och inget av dem går att lösa från agenten:
 
