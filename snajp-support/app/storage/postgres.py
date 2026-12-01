@@ -944,6 +944,33 @@ class PostgresStorage:
             )
         return [_row(r) for r in records]
 
+    async def get_messages_for_conversations(
+        self, tenant_id: str, conversation_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Meddelandena för flera samtal med EN fråga (se Storage-protokollet).
+
+        Varje chattmeddelande öppnar ett eget ärende, och historiken bär upp
+        till tjugo. Arbetsminnet läste dem med en fråga per ärende, före och
+        efter varje svar (2026-12-01). Samma kolumner, samma tenantvillkor och
+        samma ordning som get_messages."""
+        if not conversation_ids:
+            return {}
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select * from ss_messages
+                where tenant_id = $1 and conversation_id = any($2::uuid[])
+                order by created_at
+                """,
+                tenant_id,
+                conversation_ids,
+            )
+        svar: dict[str, list[dict[str, Any]]] = {}
+        for record in records:
+            rad = _row(record)
+            svar.setdefault(str(rad["conversation_id"]), []).append(rad)
+        return svar
+
     # -- Kunskapsbas --------------------------------------------------------
 
     #: Under den här likheten räknas en vektorträff som brus. Tröskeln är
