@@ -827,6 +827,13 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
 
 **§ 3, det Anton behöver veta:**
 
+- **Genomgången igen 2026-12-01 kväll**, efter att fyra senare commits rört demons filer (autopilotens
+  dialog, räkningen Att bearbeta och skalets fråga om tillägget): samma skript, 26 sidor i fyra lägen,
+  104 sidladdningar utan avvikelse. Inga konsolfel, inga 4xx eller 5xx, ingen vågrät rullning, inga ord
+  ur adminens delar eller webbplatsbedömningen, och de gamla adresserna leder rätt. Två bilder lästa
+  (Leads-översikten i 1440 mörkt, översikten i 390). Demon kräver ingen flagga, ingen miljövariabel och
+  ingen migration: den är skarp på main i samma stund som releasen är inne.
+
 - Adressen på `crm`-deployen efter mergen: `https://crm-web-crm-f9e3c48e.up.railway.app/demo`. Proxyn
   rör inte `/demo` (den står inte i matchern), så sidan visas som den är.
 - Demon visar kundens nivå. Det som är borta jämfört med förhandsvisningen: Plattform och adminens
