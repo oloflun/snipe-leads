@@ -9,6 +9,58 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-11-30 — Livrustnings widget får raden "Behöver du hjälp?" ovanför knappen (Sebbe)
+
+**Beslut.** Ovanför chattknappen på Livrustnings sajt står en liten rad,
+"Behöver du hjälp?", så länge chatten är stängd. Den gäller bara Livrustning och
+ersätter där bubblan som kom och gick ("Frågor om utbildningar?").
+
+**Resonemanget.** Sebbe: det ska stå "Behöver du hjälp?" ovanför widgeten "så man
+förstår att man ska trycka på den om man har någon fråga", gjort "snyggt och
+litet så det inte täcker för mycket", och det "gäller alltså endast" Livrustning.
+
+**I koden.** Nytt valfritt fält `widgetEtikett` i kundens configfil
+(`lib/tenants/types.ts`), som `/api/widget/<nyckel>` lämnar vidare och
+`public/widget.js` ritar som en tryckbar rad på 13 px. Andra kunder får ingen rad
+förrän de har fältet. Etiketten går före `widgetInbjudan`, eftersom de står på
+samma plats; Livrustnings inbjudan är därför borttagen.
+
+---
+
+## 2026-11-30 — Widgeten bär kundens formspråk, inte Snajps (Sebbe)
+
+**Beslut.** Chattwidgeten på en kunds sajt ska anpassa sig efter kunden: färger,
+typsnitt och logotyp följer kundens egen sajt, för Livrustning sajtens svart,
+ljusrosa och magenta med Familjen Grotesk och Nice To Be Alive-loggan. Det
+ersätter hållningen från 2026-09-19 (`lib/tenants/livrustning.ts`, `TENANTS.md`)
+att chatten bär Snajps formspråk med kundens logotyp och en accent som inte
+följer kundens profil. "Powered by Snajp" står kvar i sidhuvudet.
+
+**Resonemanget.** Sebbe: widgeten "måste vara snygg och oemotståndligt enkel att
+använda" och ska "se ut som en del av deras sajt, inte som en främmande sak", och
+på frågan om den skulle bära Livrustnings magenta och typsnitt eller Snajps
+formspråk som tidigare beslutats: "Widgeten ska anpassa sig efter kunden men
+främst från Livrustnings formspråk." Det gamla skälet, att accenten inte får
+kunna förväxlas med fel eller bekräftelse, löses i paletten i stället: `--danger`
+ligger i tegelrött, skilt från magentan i både ton och ljushet.
+
+**I koden.** `lib/tenants/types.ts` får `visningsnamn`, `typsnitt`, `accentText`,
+`integritetspolicy` och `kontaktsida`; `lib/fonts-tenant.ts` laddar kundens
+typsnitt bara på `/embed`; `app/embed/[nyckel]/page.tsx` pekar om Snajps
+typsnittsvariabler och färgar skickaknappen i kundens accent. Samtidigt gjordes
+`public/widget.js` om: Shadow DOM, chatten laddas först när besökaren närmar sig
+knappen, öppet läge följer med mellan sidor, fokus och Esc hanteras, och
+reservläget visar kundens kontaktvägar. Inställningarna hämtas från nya
+`GET /api/widget/<nyckel>`. Samtalets identitet ligger i `localStorage` med ett
+dygns giltighet, så att samtalet följer med till en ny flik. Allt står i
+`docs/WIDGET.md`, också det som inte är gjort (tak per IP och session,
+idempotens). Livrustnings `name` är orört eftersom det går till backenden;
+besökaren ser `visningsnamn`. Kunskapsbasen (`app/tenants/livrustning_kb.py`) är
+INTE uppdaterad: den säger fortfarande Livrustning AB i Täfteå och att bolaget
+inte säljer hjärtstartare, vilket sajten inte längre gör.
+
+---
+
 ## 2026-11-30 — Paketkorten får orange skugga och lyfts under pekaren (Sebbe)
 
 **Beslut.** Korten Support, Leads och Duo på startsidan får en skugga och ram
