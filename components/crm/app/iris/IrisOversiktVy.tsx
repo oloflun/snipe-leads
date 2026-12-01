@@ -17,7 +17,7 @@ import { Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad, type Lage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
-import { FORE_UTSKICK, STATUS_ETIKETT } from "@/lib/crm/iris/lead";
+import { STATUS_ETIKETT, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -34,7 +34,6 @@ type Konversation = {
   senast: string | null;
 };
 type Konversationer = { konversationer: Konversation[]; sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
-type Fordelning = { antal: number; status: Record<string, number>; kontaktvag: Record<string, number> };
 type Skickat = { dagar: number; skickat: number; svarat: number };
 type Vecka = { week: string; new_leads?: number; replies?: number };
 
@@ -207,7 +206,9 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { addons, isDemo, vy: dashboardvy } = useDashboard();
   const harListtillagg = addons.includes("leadlists") || isDemo || dashboardvy === "demo";
 
-  const attBearbeta = fordelning.data ? FORE_UTSKICK.reduce((s, k) => s + (fordelning.data?.status[k] ?? 0), 0) : null;
+  // Räknat som listan visar: provkörda leads bor i vyn Testyta och hör inte hit (lib/crm/iris/lead.ts).
+  const raknat = fordelning.data ? attBearbetaAv(fordelning.data) : null;
+  const attBearbeta = raknat?.attBearbeta ?? null;
   const utkast = ko.data ? ko.data.length : null;
   const vantande = (konversationer.data?.konversationer ?? []).filter((k) => k.att_gora).slice(0, 5);
   // Ett svar som väntar öppnas i sin tråd (steg 4.6), där utkastet till svar står sist.
@@ -226,7 +227,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             <Nyckeltalskort
               etikett={text({ sv: "Att bearbeta", en: "To work on" })}
               varde={attBearbeta}
-              rad={fordelning.data ? text({ sv: `av ${tal(fordelning.data.antal)} leads i listan`, en: `of ${tal(fordelning.data.antal)} leads in the list` }) : undefined}
+              rad={raknat ? text({ sv: `av ${tal(raknat.iListan)} leads i listan`, en: `of ${tal(raknat.iListan)} leads in the list` }) : undefined}
               href={`${bas}/iris/leads`}
               label={text({ sv: `Att bearbeta: ${attBearbeta ?? 0}. Öppna Leads.`, en: `To work on: ${attBearbeta ?? 0}. Open Leads.` })}
             />

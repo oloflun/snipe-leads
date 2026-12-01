@@ -9,6 +9,30 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Översikten räknar Att bearbeta som listan visar (Sebbes agent; Anton avgör resten)
+
+**Det som var fel.** I det nya gränssnittet sa Leads-översikten "Att bearbeta 2 av 2 leads i listan", och
+listan under den visade 0. Listan lägger provkörda leads (`origin` `test`) i vyn Testyta, och översikten
+räknade med dem. Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Översikten räknar som listan visar. Backendens fördelning (`listvy.fordelning`) bär två nya
+fält, `provkorda` och `status_provkorda`, och det nya gränssnittets översikt drar av dem
+(`lib/crm/iris/fordelning.ts`). De gamla fälten är orörda, så arbetsytans översikt räknar som förut: där
+står provkörda leads i samma lista som de andra, märkta Provkörning. Alternativet, att ändra vad de gamla
+fälten räknar, hade flyttat arbetsytans tal utan att någon bett om det.
+
+**Det som inte är löst, att avgöra av Anton.** Listan tar också bort leads vars utkast är godkänt (de bor
+under Skickat, LR-031), och det gör inte översikten: fördelningen bär inte utkastets status. För en kund
+med godkända utkast som väntar på att skickas kan talen alltså fortfarande skilja sig. Det kräver att
+fördelningen räknar ur samma rader som listan, vilket är en större ändring än den här.
+
+**I koden.** `snajp-support/app/leads/listvy.py` med tre tester (`tests/leads/test_listvy_fordelning.py`),
+`lib/crm/iris/fordelning.ts` med fyra nodtester, `IrisOversiktVy.tsx`, och förhandsvisningens svar
+(`app/forhandsvisning/crm/svar/oversikt.ts`). Sedd i förhandsvisningen i 1440 och 390: 25 av 32 där det
+förut stod 29 av 36, med fyra provkörda leads i exempeldatan.
+
+---
+
 ## 2026-12-01 — En besökare kan inte märka sin chatt som test (Sebbes agent, funnet under driftprovet i main)
 
 **Det som var fel.** Den publika chattvägen (`app/api/snajp-support/chat/route.ts`, anonym med flit enligt

@@ -3,7 +3,7 @@
  * form som backenden:
  *
  * - `GET /api/snajp-support/analytics/weekly?weeks=` → `{ weeks: [{ week, start, new_leads, replies, sent, tickets, resolved, escalated }] }` (analytics.py)
- * - `GET /api/snajp-support/leads/prospects/fordelning` → `{ antal, status, kontaktvag }` (leads.py, listvy.fordelning)
+ * - `GET /api/snajp-support/leads/prospects/fordelning` → `{ antal, status, kontaktvag, provkorda, status_provkorda }` (leads.py, listvy.fordelning)
  * - `GET /api/snajp-support/leads/konversationer`: svarar svar/konversationer.ts (steg 4.6), så att översikten och
  *   konversationerna visar samma trådar
  * - `GET /api/snajp-support/support/oversikt` → `OversiktSvar` (support_oversikt.py), ur demons data
@@ -68,7 +68,10 @@ export function svaraOversikt(url: URL, init?: RequestInit): Promise<Response> |
         mejl: RADER.filter((r) => r.contact_email && !r.contact_phone).length,
         telefon: RADER.filter((r) => !r.contact_email && r.contact_phone).length,
         saknas: RADER.filter((r) => !r.contact_email && !r.contact_phone).length
-      }
+      },
+      // Provkörda leads för sig, som backenden lämnar dem (listvy.fordelning): översikten drar av dem.
+      provkorda: RADER.filter((r) => r.origin === "test").length,
+      status_provkorda: RADER.filter((r) => r.origin === "test").reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {})
     }));
   }
   if (v === "/support/oversikt") return vanta(() => demoSupportOversikt());

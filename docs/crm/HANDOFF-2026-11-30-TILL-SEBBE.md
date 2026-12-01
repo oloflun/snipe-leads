@@ -485,10 +485,10 @@ Fem saker att ta ställning till, ingen av dem rättad:
 1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
    (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
    konsolen på varje sida för varje Leads-kund, och testplanens rad 6 säger "inga anrop till `/api/crm`".
-2. **Översikten och listan räknar olika.** Leads-översikten säger "Att bearbeta 2", och Leads visar
-   "Att bearbeta 0": listan lägger provkörningens leads i en egen vy (`origin === "test"`), översikten
-   räknar med dem (`/leads/prospects/fordelning` räknar alla synliga rader). Syns bara där det finns
-   provkörda leads. En rättning rör backendens räkning, som arbetsytans översikt också läser.
+2. **Översikten och listan räknade olika: rättat på grenen för provkörda leads.** Leads-översikten sa
+   "Att bearbeta 2" och Leads visade 0. Översikten drar nu av provkörda leads, som listan lägger i en
+   egen vy (`docs/BESLUT.md`, 2026-12-01). Kvar att avgöra: listan tar också bort leads med godkänt
+   utkast, och det gör inte översikten.
 3. **Provkörningens ringlista syns inte i det nya gränssnittet heller.** Listor visar "Leadslistor är ett
    tillval" för en kund utan tillägget, medan körningens utfall säger "23 i ringlistan under Listor".
    I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
