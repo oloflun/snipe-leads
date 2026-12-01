@@ -60,19 +60,19 @@ const ARENDELAGE: Record<string, { namn: Localized; ton: "ockra" | "fara" | "mos
  * (components/snajp/SupportOversikt.tsx): samma ändpunkt, samma period, och
  * jämförelsen mot perioden innan.
  *
- * Ärendena har ingen vy i det nya gränssnittet än (steg 5.7): raderna leder till
- * dagens ärendevy, och det står i raden. Driftens tal (körningar, tokens, modell)
+ * Raderna och Väntar på dig leder till Ärenden (steg 5.7, `?arende=<id>` öppnar
+ * ärendet, `?status=` väljer urvalet). Driftens tal (körningar, tokens, modell)
  * visas bara för plattformsadmin, som i dag.
  *
- * `publikDemo` (/demo): dagens ärendevy är den riktiga arbetsytan, bakom
- * inloggning, så där står raderna och talet utan länk.
+ * `publikDemo` (/demo): Lärande är den riktiga arbetsytan, bakom inloggning, så
+ * där står luckorna utan länk. Ärenden finns i demon med exempeldata.
  */
-export function SupportOversiktVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
+export function SupportOversiktVy({ publikDemo = false, bas = "/crm" }: Readonly<{ publikDemo?: boolean; bas?: string }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const { isPlatformAdmin } = useDashboard();
-  /** Dagens ärendevy och Lärande, eller ingenting i den publika demon. */
-  const arenden = publikDemo ? undefined : "/dashboard/support";
+  /** Ärenden (steg 5.7), och dagens Lärande eller ingenting i den publika demon. */
+  const arenden = `${bas}/kundtjanst/arenden`;
   const larande = publikDemo ? undefined : "/dashboard/larande";
   const svar = useSvar<Svar>(() => irisAnrop<Svar>("/support/oversikt"));
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
@@ -133,8 +133,8 @@ export function SupportOversiktVy({ publikDemo = false }: Readonly<{ publikDemo?
                     : text({ sv: "inget väntar", en: "nothing is waiting" })
                   : undefined
               }
-              href={arenden}
-              label={arenden ? text({ sv: `Ärenden som väntar: ${s?.vantande.antal ?? 0}. Öppna ärendena i arbetsytan.`, en: `Cases waiting: ${s?.vantande.antal ?? 0}. Open the cases in the workspace.` }) : undefined}
+              href={`${arenden}?status=awaiting_approval`}
+              label={text({ sv: `Ärenden som väntar: ${s?.vantande.antal ?? 0}. Öppna dem i Ärenden.`, en: `Cases waiting: ${s?.vantande.antal ?? 0}. Open them in Cases.` })}
             />
           </Grid>
         </Grid>
@@ -166,12 +166,8 @@ export function SupportOversiktVy({ publikDemo = false }: Readonly<{ publikDemo?
           <Panelkort
             id="support-senaste"
             titel={text({ sv: "Senaste ärendena", en: "Latest cases" })}
-            hoger={arenden ? <Kortlank label={text({ sv: "Alla ärenden", en: "All cases" })} href={arenden} /> : undefined}
-            fot={
-              arenden
-                ? text({ sv: "Ärendena öppnas i arbetsytan tills de finns här.", en: "The cases open in the workspace until they are here." })
-                : text({ sv: "Ärendena öppnas i arbetsytan, som inte ingår i demon.", en: "The cases open in the workspace, which is not part of the demo." })
-            }
+            hoger={<Kortlank label={text({ sv: "Alla ärenden", en: "All cases" })} href={arenden} />}
+            fot={text({ sv: "En rad öppnar ärendet i Ärenden.", en: "A row opens the case in Cases." })}
           >
             {inkorg.fel && !inkorg.data ? (
               <Kortfel igen={inkorg.igen} />
@@ -187,7 +183,7 @@ export function SupportOversiktVy({ publikDemo = false }: Readonly<{ publikDemo?
                   return (
                     <Kortrad
                       key={m.id}
-                      href={arenden}
+                      href={`${arenden}?arende=${encodeURIComponent(m.id)}`}
                       rubrik={m.subject ?? text({ sv: "Utan ämne", en: "No subject" })}
                       under={[l ? text(l.namn) : null, kat ? text(kategori(kat)) : null].filter(Boolean).join(" · ") || undefined}
                       ton={l?.ton ?? null}

@@ -24,6 +24,7 @@ import {
   FilePen,
   Globe,
   Handshake,
+  Inbox,
   LayoutDashboard,
   List,
   ListTodo,
@@ -64,7 +65,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -90,6 +91,8 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   listor: { ton: "bla", ikon: List, namn: { sv: "Listor", en: "Lists" } },
   // Iris kampanjer och erbjudanden (/crm/iris/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
   kampanjer: { ton: "sigill", ikon: Megaphone, namn: { sv: "Kampanjer", en: "Campaigns" } },
+  // Kundtjänstens ärenden (/crm/kundtjanst/arenden, steg 5.7): mossa, som kategorin Support, med inkorgen.
+  arenden: { ton: "mossa", ikon: Inbox, namn: { sv: "Ärenden", en: "Cases" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },

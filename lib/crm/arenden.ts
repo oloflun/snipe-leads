@@ -1,0 +1,417 @@
+/**
+ * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`): logiken utan
+ * gränssnitt, prövad i arenden.test.ts. Ren fil utan beroenden, så att nodens
+ * testkörare läser den som den är.
+ *
+ * Beteendet är dagens inkorg (`components/snajp/Dashboard.tsx` i lägena
+ * `arenden`, `testmail` och `ej_relaterat`), raderna SU-003 till SU-041.
+ * Svarets form är backendens (`snajp-support/app/api/inbox.py`, `drafts.py`).
+ * Inget här avgör något backenden avgör: vyn visar det backenden svarar.
+ */
+
+/** Text på båda språken (samma form som `Localized` i lib/i18n.tsx). */
+export type Text = { sv: string; en: string };
+
+export type Arendevy = "arenden" | "testmail" | "dolda";
+
+export type StatusTon = "neutral" | "ockra" | "mossa" | "fara";
+
+// ---------------------------------------------------------------------------
+// Svarets form (inbox.py, storage._email_summary och get_email)
+// ---------------------------------------------------------------------------
+
+export type Klassning = {
+  category: string;
+  priority?: string | null;
+  sentiment?: number | null;
+  confidence: number;
+  escalate: boolean;
+  escalation_reason?: string | null;
+  reasoning?: string | null;
+  kb_sources?: { title: string; similarity?: number }[];
+  offertforfragan?: boolean;
+  utbildningsintresse?: boolean;
+};
+
+export type Supportutkast = {
+  id: string;
+  content: string;
+  status: "pending" | "approved" | "rejected" | "auto_sent" | string;
+  auto?: boolean;
+  confidence: number;
+};
+
+export type Arende = {
+  id: string;
+  from_email: string;
+  from_name: string | null;
+  subject: string | null;
+  body_text?: string | null;
+  received_at: string;
+  status: string;
+  classification: Klassning | null;
+  draft: Supportutkast | null;
+  has_image?: boolean;
+  attachment_count?: number;
+  is_test?: boolean;
+  hanterad_at?: string | null;
+  klass?: string | null;
+  klass_kalla?: string | null;
+  last_i_brevladan?: boolean;
+  besvarat_i_brevladan?: boolean;
+};
+
+export type Beslut = { event: string; detail?: Record<string, unknown> | null; created_at: string };
+
+export type Arendedetalj = Arende & {
+  attachments?: { id: string; filename: string; content_type: string; data_url: string | null; is_image: boolean }[];
+  decisions?: Beslut[];
+};
+
+export type Inkorgssvar = {
+  emails?: Arende[];
+  category_counts?: Record<string, number>;
+  status_counts?: Record<string, number>;
+  visar_test_i_arenden?: boolean;
+};
+
+/** Provsorteringens förslag (`POST /inbox/sortera`). */
+export type Forslag = {
+  email_id: string;
+  nuvarande: string | null;
+  klass: string;
+  kalla: string;
+  jev: { klass: string; konfidens: number } | null;
+  hoppad?: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Statusar och fack
+// ---------------------------------------------------------------------------
+
+/** Statusarna i dagens ordning (SU-011), med prickens ton. */
+export const STATUSAR: { v: string; namn: Text; ton: StatusTon }[] = [
+  { v: "new", namn: { sv: "Ny", en: "New" }, ton: "neutral" },
+  { v: "processing", namn: { sv: "Bearbetas", en: "Processing" }, ton: "neutral" },
+  { v: "awaiting_approval", namn: { sv: "Väntar på godkännande", en: "Awaiting approval" }, ton: "ockra" },
+  { v: "auto_sent", namn: { sv: "Autosvar skickat", en: "Auto-reply sent" }, ton: "mossa" },
+  { v: "sent", namn: { sv: "Besvarat", en: "Answered" }, ton: "mossa" },
+  { v: "escalated", namn: { sv: "Eskalerat", en: "Escalated" }, ton: "fara" },
+  { v: "failed", namn: { sv: "Fel", en: "Error" }, ton: "fara" },
+  { v: "rejected", namn: { sv: "Utkast avvisat", en: "Draft rejected" }, ton: "neutral" },
+  { v: "taken_over", namn: { sv: "Manuellt övertaget", en: "Taken over manually" }, ton: "neutral" },
+  { v: "att_hantera", namn: { sv: "Att hantera", en: "To handle" }, ton: "ockra" }
+];
+
+/**
+ * Klassningens egna statusar (migration 084): ett mejl i Dolda står som Dold, inte som Ny.
+ * De är inga val i statusfiltret, där Dolda inte har något filter (SU-006).
+ */
+const KLASSTATUSAR: { v: string; namn: Text; ton: StatusTon }[] = [
+  { v: "ej_relaterat", namn: { sv: "Dold", en: "Hidden" }, ton: "neutral" },
+  { v: "lead", namn: { sv: "Lead", en: "Lead" }, ton: "neutral" }
+];
+
+/** En okänd status visas som Ny, som i dag. */
+export function statusFor(status: string): { v: string; namn: Text; ton: StatusTon } {
+  return STATUSAR.find((s) => s.v === status) ?? KLASSTATUSAR.find((s) => s.v === status) ?? STATUSAR[0];
+}
+
+/** Backendens fack (snajp-support/app/config.py: CATEGORIES), i dagens ordning. */
+export const FACK: { v: string; namn: Text }[] = [
+  { v: "teknisk_support", namn: { sv: "Teknisk support", en: "Technical support" } },
+  { v: "garanti", namn: { sv: "Garanti", en: "Warranty" } },
+  { v: "leverans", namn: { sv: "Leverans och frakt", en: "Delivery and shipping" } },
+  { v: "utbildning", namn: { sv: "Utbildning och användarstöd", en: "Training and user help" } },
+  { v: "retur_reklamation", namn: { sv: "Reklamation och retur", en: "Complaints and returns" } },
+  { v: "betalning", namn: { sv: "Betalning och faktura", en: "Payment and invoices" } },
+  { v: "orderstatus", namn: { sv: "Orderstatus", en: "Order status" } },
+  { v: "ovrigt", namn: { sv: "Övrigt", en: "Other" } }
+];
+
+/** Fackets namn. Kundens egna fack (ur reglerna) står som de heter, med versal först (SU-056). */
+export function fackNamn(id: string): Text {
+  const kant = FACK.find((f) => f.v === id);
+  if (kant) return kant.namn;
+  const namn = id.replace(/_/g, " ");
+  const versal = namn.charAt(0).toUpperCase() + namn.slice(1);
+  return { sv: versal, en: versal };
+}
+
+/** Klassen visas bara när den avviker från support, eller när förbedömningen avgjorde (SU-010). */
+export const KLASSER: Record<string, Text> = {
+  support: { sv: "Support", en: "Support" },
+  lead: { sv: "Lead", en: "Lead" },
+  ej_relaterat: { sv: "Ej relaterat", en: "Unrelated" }
+};
+
+/** Vem som avgjorde klassen. `jev` är klassningsmodellen, som heter Förbedömning för kunden. */
+export const KLASSKALLOR: Record<string, Text> = {
+  regel: { sv: "regel", en: "rule" },
+  jev: { sv: "förbedömning", en: "pre-assessment" },
+  syfte: { sv: "brevlådans syfte", en: "mailbox purpose" },
+  standard: { sv: "standard", en: "default" },
+  manuell: { sv: "manuellt", en: "manual" }
+};
+
+/** Klassen och källan för metaraden, eller null när den inte ska visas. */
+export function klassrad(rad: Pick<Arende, "klass" | "klass_kalla">): { klass: Text; kalla: Text | null } | null {
+  if (!rad.klass || !KLASSER[rad.klass]) return null;
+  if (rad.klass === "support" && rad.klass_kalla !== "jev") return null;
+  return { klass: KLASSER[rad.klass], kalla: rad.klass_kalla ? (KLASSKALLOR[rad.klass_kalla] ?? null) : null };
+}
+
+// ---------------------------------------------------------------------------
+// Vyerna, frågan och filtren
+// ---------------------------------------------------------------------------
+
+/** Testmail finns bara när backenden svarat att testmailen INTE står bland Ärenden (SU-003). */
+export function vyer(visarTest: boolean | null): Arendevy[] {
+  return visarTest === false ? ["arenden", "testmail", "dolda"] : ["arenden", "dolda"];
+}
+
+/** Högst så många rader, backendens standard (SU-010). */
+export const GRANS = 50;
+/** Sökningen går till servern så här länge efter sista tangenten (SU-012). */
+export const SOK_MS = 300;
+
+/** `GET /inbox` för vyn och filtren. Dolda har inget statusfilter (SU-006). */
+export function inkorgsfraga(vy: Arendevy, f: { q?: string | null; status?: string | null; fack?: string | null }, limit = GRANS): string {
+  const p = new URLSearchParams();
+  p.set("limit", String(limit));
+  const q = (f.q ?? "").trim();
+  if (q) p.set("q", q);
+  if (f.status && vy !== "dolda") p.set("status", f.status);
+  if (f.fack) p.set("category", f.fack);
+  if (vy === "testmail") p.set("is_test", "true");
+  if (vy === "dolda") p.set("klass", "ej_relaterat");
+  return `/inbox?${p.toString()}`;
+}
+
+/**
+ * Facken med antal (SU-014): Alla först, sedan bara fack som har ärenden plus
+ * det valda, i backendens ordning, och kundens egna fack sist. Antalen är
+ * backendens `category_counts`, räknade på den hämtade listan.
+ */
+export function fackval(counts: Record<string, number>, totalt: number, vald: string | null): { v: string | null; namn: Text; antal: number }[] {
+  const kanda = FACK.filter((f) => (counts[f.v] ?? 0) > 0 || f.v === vald).map((f) => ({ v: f.v as string | null, namn: f.namn, antal: counts[f.v] ?? 0 }));
+  const egna = Object.keys(counts)
+    .filter((k) => !FACK.some((f) => f.v === k) && ((counts[k] ?? 0) > 0 || k === vald))
+    .map((k) => ({ v: k as string | null, namn: fackNamn(k), antal: counts[k] ?? 0 }));
+  if (vald && !FACK.some((f) => f.v === vald) && !(vald in counts)) egna.push({ v: vald, namn: fackNamn(vald), antal: 0 });
+  return [{ v: null, namn: { sv: "Alla fack", en: "All categories" }, antal: totalt }, ...kanda, ...egna];
+}
+
+/** "n väntar på dig · n eskalerade" (SU-016), räknat på den hämtade listan. */
+export function summering(rader: readonly { status: string }[]): { vantar: number; eskalerade: number } {
+  return {
+    vantar: rader.filter((r) => r.status === "awaiting_approval").length,
+    eskalerade: rader.filter((r) => r.status === "escalated").length
+  };
+}
+
+/** Bara ohanterade (SU-015): på klienten, ingen serverresa. */
+export function synligaRader<T extends { hanterad_at?: string | null }>(rader: readonly T[], baraOhanterade: boolean): T[] {
+  return baraOhanterade ? rader.filter((r) => !r.hanterad_at) : [...rader];
+}
+
+/** Ett mejl pipelinen inte släppt än (ny eller under bearbetning). */
+export const iPipelinen = (r: { status: string }) => r.status === "new" || r.status === "processing";
+
+/**
+ * Agenten läser mejlet just nu (SU-011, SU-036): det saknar klassning och
+ * pipelinen håller det. Läget är backendens, så det står kvar efter en omladdning.
+ */
+export function lasesNu(r: { status: string; classification?: unknown }): boolean {
+  return !r.classification && iPipelinen(r);
+}
+
+/** Efter testmail eller synk läses listan om åtta gånger med växande mellanrum (SU-036). */
+export function pollschema(varv = 8): number[] {
+  return Array.from({ length: varv }, (_, i) => 1500 + i * 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Provsorteringen (SU-030, SU-031)
+// ---------------------------------------------------------------------------
+
+/** Ett oklassat mejl (från före 084) går redan supportvägen: support är inget byte för det. */
+export const byterKlass = (f: Pick<Forslag, "klass" | "nuvarande">) => f.klass !== (f.nuvarande ?? "support");
+
+/** Förslagen som Tillämpa skriver: de som byter klass, utom mejl pipelinen inte släppt (backenden hoppar över dem). */
+export function forslagAttTillampa(forslag: readonly Forslag[], rader: readonly { id: string; status: string }[]): Forslag[] {
+  const halls = new Set(rader.filter(iPipelinen).map((r) => r.id));
+  return forslag.filter((f) => byterKlass(f) && !halls.has(f.email_id));
+}
+
+/** Provsorteringen tar högst så många synliga mejl (backendens tak). */
+export const PROVSORTERA_TAK = 25;
+
+// ---------------------------------------------------------------------------
+// Verktygen och ärendets handlingar
+// ---------------------------------------------------------------------------
+
+/**
+ * Vilka verktyg vyn visar (SU-033 till SU-038, SU-045).
+ *
+ * - **Sandlådan:** ingen riktig inkorg är kopplad och testmailen visas här
+ *   (fliken Testmail, eller Ärenden hos ett test- och demokonto). Hämta testmail
+ *   finns då, och Uppdatera hämtar nya testmail. Med en kopplad inkorg läser
+ *   Uppdatera bara om listan: påhittade mejl bland en kunds riktiga ärenden
+ *   vore att förstöra inkorgen.
+ * - Synka finns bara när någon inkorg kan synkas, Koppla inkorg bara när ingen
+ *   är kopplad. Medan det inte är känt (`null`) lovas ingenting.
+ * - Dolda är en läsvy: ingen sandlåda, ingen provsortering, inga regler.
+ * - Demon döljer synk, koppla, regler och provsortering.
+ */
+export function verktyg(l: { vy: Arendevy; inkorgKopplad: boolean | null; visarTest: boolean | null; demo: boolean; antal: number }) {
+  const lasvy = l.vy === "dolda";
+  const sandlada = !lasvy && l.inkorgKopplad === false && (l.vy === "testmail" || l.visarTest === true);
+  return {
+    hamtaTestmail: sandlada,
+    uppdateraHamtar: sandlada,
+    synka: !l.demo && l.inkorgKopplad === true,
+    koppla: !l.demo && l.inkorgKopplad === false,
+    provsortera: !l.demo && !lasvy && l.antal > 0,
+    regler: !l.demo && !lasvy
+  };
+}
+
+/** Ärendets handlingar i detaljen (SU-021 till SU-028). */
+export function handlingar(m: { status: string; is_test?: boolean; draft?: { status: string } | null }, vy: Arendevy) {
+  const granska = m.draft?.status === "pending";
+  return {
+    granska,
+    // Ta över står bredvid Godkänn och Avvisa, som i dag: när ett utkast väntar.
+    taOver: granska,
+    hanterad: true,
+    befordra: Boolean(m.is_test),
+    tillbaka: vy === "dolda"
+  };
+}
+
+/** Utkastets rubrik efter status (SU-021). */
+export function utkastrubrik(status: string): Text {
+  if (status === "auto_sent") return { sv: "Autosvar, skickat", en: "Auto-reply, sent" };
+  if (status === "approved") return { sv: "Skickat svar", en: "Sent reply" };
+  if (status === "rejected") return { sv: "Avvisat utkast", en: "Rejected draft" };
+  return { sv: "Utkast som väntar på godkännande", en: "Draft awaiting approval" };
+}
+
+/** Säkerhetens ton (SU-020): grön från 75 procent, ockra från 50, annars röd. */
+export function konfidensTon(v: number): "mossa" | "ockra" | "fara" {
+  return v >= 0.75 ? "mossa" : v >= 0.5 ? "ockra" : "fara";
+}
+
+/** Sentimentets ton (SU-020): röd under 0,3, grön över 0,6, annars ockra. */
+export function sentimentTon(s: number): "mossa" | "ockra" | "fara" {
+  return s < 0.3 ? "fara" : s > 0.6 ? "mossa" : "ockra";
+}
+
+/** Omskrivningens riktningar (SU-025, `POST /drafts/{id}/omformulera`). */
+export const RIKTNINGAR: { v: "forbattra" | "kortare" | "personligare"; namn: Text }[] = [
+  { v: "forbattra", namn: { sv: "Förbättra", en: "Improve" } },
+  { v: "kortare", namn: { sv: "Kortare", en: "Shorter" } },
+  { v: "personligare", namn: { sv: "Mer personlig", en: "More personal" } }
+];
+
+// ---------------------------------------------------------------------------
+// Beslutsloggen (SU-039)
+// ---------------------------------------------------------------------------
+
+const HANDELSER: Record<string, Text> = {
+  received: { sv: "Mejl mottaget", en: "Email received" },
+  notis: { sv: "Larm från Snajp, flyttat till Att hantera", en: "Alert from Snajp, moved to To handle" },
+  last_i_brevladan: {
+    sv: "Öppnat i brevlådan men obesvarat: behandlas som vanligt, skickas aldrig automatiskt",
+    en: "Opened in the mailbox but unanswered: handled as usual, never sent automatically"
+  },
+  besvarat_i_brevladan: {
+    sv: "Redan besvarat från brevlådan: inget utkast, flyttat till Att hantera som hanterat",
+    en: "Already answered from the mailbox: no draft, moved to To handle as handled"
+  },
+  classified: { sv: "Klassificerat", en: "Classified" },
+  escalated: { sv: "Eskalerat till en människa", en: "Escalated to a person" },
+  draft_created: { sv: "Utkast skapat", en: "Draft created" },
+  auto_sent: { sv: "Autosvar skickat", en: "Auto-reply sent" },
+  approved_and_sent: { sv: "Godkänt och skickat", en: "Approved and sent" },
+  draft_rejected: { sv: "Utkast avvisat", en: "Draft rejected" },
+  draft_omformulerad: { sv: "Utkast omformulerat", en: "Draft rephrased" },
+  taken_over: { sv: "Manuellt övertaget", en: "Taken over manually" },
+  failed: { sv: "Fel vid bearbetning", en: "Processing error" },
+  rule_changed: { sv: "Regel ändrad", en: "Rule changed" },
+  befordrad: { sv: "Flyttad till ärenden", en: "Moved to cases" }
+};
+
+/** Händelsens namn. Okända händelser (klassning, omklassning, hanterad) visas med sitt rånamn, som i dag. */
+export function handelse(event: string): Text {
+  return HANDELSER[event] ?? { sv: event, en: event };
+}
+
+/** Händelsens ton i loggen: grön när något gick ut, röd vid fel och eskalering. */
+export function handelseTon(event: string): "mossa" | "ockra" | "fara" | "bla" | "mineral" {
+  if (event === "approved_and_sent" || event === "auto_sent" || event === "befordrad") return "mossa";
+  if (event === "failed" || event === "escalated") return "fara";
+  if (event === "draft_created" || event === "draft_omformulerad" || event === "last_i_brevladan") return "ockra";
+  if (event === "received") return "bla";
+  return "mineral";
+}
+
+/** Detaljfälten som läggs efter händelsen, i dagens ordning: reasoning, reason, why_not_auto, note. */
+export function beslutsdetalj(detail: Record<string, unknown> | null | undefined): string[] {
+  if (!detail) return [];
+  return (["reasoning", "reason", "why_not_auto", "note"] as const)
+    .map((k) => detail[k])
+    .filter((v): v is string | number => (typeof v === "string" && v.trim() !== "") || typeof v === "number")
+    .map(String);
+}
+
+// ---------------------------------------------------------------------------
+// Beskeden efter synk och testmail (SU-033, SU-035)
+// ---------------------------------------------------------------------------
+
+/** `POST /inbox/sync`. `connected: false` är inget fel, det är ett svar: ingen inkorg är kopplad. */
+export function synkutfall(s: { fetched?: number; connected?: boolean; processing?: boolean; error?: string | null } | null): {
+  text: Text;
+  fel: boolean;
+  kopplad: boolean;
+  bearbetar: boolean;
+} {
+  if (s?.connected === false) {
+    const t = s.error ? { sv: s.error, en: s.error } : { sv: "Ingen inkorg är kopplad ännu.", en: "No mailbox is connected yet." };
+    return { text: t, fel: false, kopplad: false, bearbetar: false };
+  }
+  if (s?.error) return { text: { sv: s.error, en: s.error }, fel: true, kopplad: true, bearbetar: Boolean(s.processing) };
+  const n = s?.fetched ?? 0;
+  const text: Text =
+    n === 0
+      ? { sv: "Synk klar: inga nya olästa mail i inkorgen.", en: "Sync done: no new unread email in the inbox." }
+      : n === 1
+        ? { sv: "1 nytt mail hämtat. Agenten sorterar och skriver utkast nu.", en: "1 new email fetched. The agent is sorting it and writing a draft now." }
+        : { sv: `${n} nya mail hämtade. Agenten sorterar och skriver utkast nu.`, en: `${n} new emails fetched. The agent is sorting them and writing drafts now.` };
+  return { text, fel: false, kopplad: true, bearbetar: Boolean(s?.processing) };
+}
+
+/** `POST /inbox/mock`. En tom kunskapsbas sägs ut: agenten eskalerar då allt, med flit. */
+export function testmailutfall(s: { ingested?: number; kb_tom?: boolean; processing?: boolean } | null): { text: Text; varning: boolean; bearbetar: boolean } {
+  const bearbetar = Boolean(s?.processing);
+  if (s?.kb_tom) {
+    return {
+      text: {
+        sv: "Testmailen är inlästa. Kunskapsbasen är tom, så agenten eskalerar allt tills ni lagt in något. Det är avsiktligt: den gissar aldrig.",
+        en: "The test emails are loaded. The knowledge base is empty, so the agent escalates everything until you add something. That is on purpose: it never guesses."
+      },
+      varning: true,
+      bearbetar
+    };
+  }
+  const n = s?.ingested ?? 0;
+  return {
+    text:
+      n === 1
+        ? { sv: "1 nytt mail i inkorgen. Agenten sorterar och skriver utkast nu.", en: "1 new email in the inbox. The agent is sorting it and writing a draft now." }
+        : { sv: `${n} nya mail i inkorgen. Agenten sorterar och skriver utkast nu.`, en: `${n} new emails in the inbox. The agent is sorting them and writing drafts now.` },
+    varning: false,
+    bearbetar
+  };
+}

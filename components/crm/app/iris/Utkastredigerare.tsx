@@ -127,7 +127,7 @@ export function Mejlvisning({ amne, brodtext, svans, signatur }: Readonly<{ amne
 /** Provmejlet (LU-037, LU-087) på ett utkast (`queueItemId`) eller ett skickat mejl (`messageId`). */
 export type Provmejlmal = { queueItemId?: string | null; messageId?: string | null };
 
-type Upptagen = "spara" | "godkann" | "avvisa" | "skriv" | "prov" | null;
+type Upptagen = "spara" | "godkann" | "avvisa" | "skriv" | "prov" | "riktning" | null;
 
 /**
  * NYTT MÖNSTER (steg 4.3): utkastredigeraren. En komponent för varje yta där ett
@@ -177,7 +177,10 @@ export function Utkastredigerare({
   skriv: ytansSkriv,
   extra,
   fot,
-  visaText = true
+  visaText = true,
+  utanAmne = false,
+  textBeskrivning,
+  riktningar
 }: Readonly<{
   /** Utkastets id: ett nytt värde (annat utkast) börjar om från den sparade texten. */
   nyckel: string;
@@ -199,7 +202,7 @@ export function Utkastredigerare({
   /** Sparar ämne och brödtext. Kastar `CrmFel` med backendens mening. */
   spara?: (amne: string, brodtext: string) => Promise<void>;
   /** `stangt`: skälet till att Godkänn är avstängd just nu (redan godkänt och köat), visas vid knappen. */
-  godkann?: { etikett?: string; stangt?: string | null; gor: (bekraftatHandlingar: boolean) => Promise<Besked | null> };
+  godkann?: { etikett?: string; stangt?: string | null; gor: (bekraftatHandlingar: boolean, falt: { amne: string; text: string }) => Promise<Besked | null> };
   /** `etikett` och `titel`: knappens och dialogens ord, när ytan säger något annat än Avvisa (konversationen säger Kassera). */
   avvisa?: { etikett?: string; titel?: string; fraga?: Localized; gor: () => Promise<Besked | null> };
   skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Struktur) => Promise<Besked | null> };
@@ -220,6 +223,19 @@ export function Utkastredigerare({
   fot?: HTMLElement | null;
   /** Falskt: bara handlingarna och utfallet, när ytan redan visar mejlet (en skickad konversation). */
   visaText?: boolean;
+  /**
+   * Utkastet har ingen ämnesrad att granska (Kundtjänsts svar, steg 5.7: svaret går i
+   * kundens tråd). Fältet visas inte och prövas inte; `godkann.gor` får texten i rutan.
+   */
+  utanAmne?: boolean;
+  /** Förklaringen under textfältet, när ytan säger något annat än Iris signatur och fot. `null`: ingen. */
+  textBeskrivning?: string | null;
+  /**
+   * Skriv om texten i rutan i en riktning (Kundtjänst, SU-025: Förbättra, Kortare, Mer
+   * personlig). `gor` svarar med den nya texten, som ersätter rutans; inget sparas och
+   * inget skickas. `skribent` är den som skriver, i förloppet ("Agenten").
+   */
+  riktningar?: { val: { v: string; namn: Localized }[]; skribent: Localized; gor: (riktning: string, text: string) => Promise<string> };
 }>) {
   const { text, locale } = useLocale();
   const skicka = useSkrivratt("skicka");
@@ -301,7 +317,9 @@ export function Utkastredigerare({
     const a = falt.amne.trim();
     const t = falt.text.trim();
     const nya: { amne?: string; text?: string } = {};
-    if (!a) nya.amne = text({ sv: "Ämnesraden får inte vara tom.", en: "The subject line cannot be empty." });
+    if (utanAmne) {
+      // Ingen ämnesrad att pröva.
+    } else if (!a) nya.amne = text({ sv: "Ämnesraden får inte vara tom.", en: "The subject line cannot be empty." });
     else if (a.length > AMNE_MAX) nya.amne = text({ sv: `Ämnesraden får vara högst ${AMNE_MAX} tecken.`, en: `The subject line can be at most ${AMNE_MAX} characters.` });
     if (!t) nya.text = text({ sv: "Texten får inte vara tom.", en: "The text cannot be empty." });
     setFel(nya);
@@ -450,6 +468,30 @@ export function Utkastredigerare({
       false
     );
 
+  // ---- Skriv om i en riktning (riktningar, SU-025) ---------------------------------
+  const [riktning, setRiktning] = useState<string | null>(null);
+  const skrivIRiktning = (v: string) =>
+    void gor(
+      "riktning",
+      async () => {
+        if (!riktningar) return null;
+        const start = nyckelRef.current;
+        const fore = { amne: falt.amne, text: falt.text };
+        setRiktning(v);
+        try {
+          const ny = await riktningar.gor(v, fore.text);
+          if (nyckelRef.current !== start || !ny) return null;
+          setFalt((f) => ({ ...f, text: ny }));
+          setAi({ pagar: null, resultat: null, fore });
+          return null;
+        } finally {
+          setRiktning(null);
+        }
+      },
+      false
+    );
+  const riktningsnamn = (v: string) => text(riktningar?.val.find((r) => r.v === v)?.namn ?? { sv: v, en: v });
+
   const lasning = { isDisabled: !skriv.far || upptagen != null || ai.pagar != null, tooltip: skriv.skal ?? undefined };
   const visaFalt = redigerbar && !skrivs;
   // Email Studios val (AP15) går bara på en text som står i rutan och får ändras.
@@ -465,7 +507,7 @@ export function Utkastredigerare({
       isLoading={upptagen === "godkann"}
       isDisabled={lasning.isDisabled || Boolean(godkann.stangt) || (handlingslista.length > 0 && !kontrollerat)}
       tooltip={skriv.skal ?? godkann.stangt ?? (handlingslista.length > 0 && !kontrollerat ? text({ sv: "Bekräfta först att det utkastet påstår är gjort.", en: "First confirm that what the draft claims is done." }) : undefined)}
-      onClick={() => void gor("godkann", () => godkann.gor(handlingslista.length > 0 && kontrollerat))}
+      onClick={() => void gor("godkann", () => godkann.gor(handlingslista.length > 0 && kontrollerat, { amne: falt.amne.trim(), text: falt.text.trim() }))}
     />
   ) : null;
   const knappSpara =
@@ -497,6 +539,7 @@ export function Utkastredigerare({
         </div>
       ) : visaFalt ? (
         <>
+          {utanAmne ? null : (
           <TextInput
             label={text({ sv: "Ämnesrad", en: "Subject line" })}
             value={falt.amne}
@@ -509,10 +552,11 @@ export function Utkastredigerare({
             disabledMessage={skriv.skal ?? undefined}
             status={fel.amne ? { type: "error", message: fel.amne } : undefined}
           />
+          )}
           <div className="flex flex-col gap-2">
             <TextArea
               label={text({ sv: "Mejltext", en: "Email text" })}
-              description={text({ sv: "Hälsningen och texten. Signatur och fot läggs till av Snajp.", en: "The greeting and the text. Signature and footer are added by Snajp." })}
+              description={textBeskrivning === undefined ? text({ sv: "Hälsningen och texten. Signatur och fot läggs till av Snajp.", en: "The greeting and the text. Signature and footer are added by Snajp." }) : (textBeskrivning ?? undefined)}
               value={falt.text}
               onChange={(v) => {
                 setFalt((f) => ({ ...f, text: v }));
@@ -528,6 +572,10 @@ export function Utkastredigerare({
             <Mejlsvans signatur={signatur} svans={svans} />
           </div>
         </>
+      ) : visaText && utanAmne ? (
+        <article className="rounded-[16px] border border-ink/[0.08] px-4 py-3.5" aria-label={text({ sv: "Svaret som kunden ser det", en: "The reply as the customer sees it" })}>
+          <p className="whitespace-pre-wrap break-words text-[0.9375rem] leading-7 text-ink">{brodtext}</p>
+        </article>
       ) : visaText ? (
         <Mejlvisning amne={amne} brodtext={brodtext} svans={svans} signatur={signatur} />
       ) : null}
@@ -548,6 +596,14 @@ export function Utkastredigerare({
             ))}
           </ul>
           <CheckboxInput label={text({ sv: "Jag har kontrollerat att det är gjort", en: "I have checked that it is done" })} value={kontrollerat} onChange={setKontrollerat} />
+        </div>
+      ) : null}
+
+      {/* Skriv om i en riktning: texten står i rutan, och det går att ångra (SU-025). */}
+      {ai.fore && !ai.resultat && visaFalt ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[0.8125rem] text-ink2">{text({ sv: "Texten är omskriven. Inget är skickat eller sparat.", en: "The text is rewritten. Nothing is sent or saved." })}</span>
+          <Button size="sm" variant="ghost" icon={<Icon icon={Undo2} size="sm" />} label={text({ sv: "Ångra", en: "Undo" })} onClick={angraResultat} />
         </div>
       ) : null}
 
@@ -686,6 +742,20 @@ export function Utkastredigerare({
               onClick={startaOmskrivning}
             />
           ) : null}
+          {riktningar && visaFalt
+            ? riktningar.val.map((r) => (
+                <Button
+                  key={r.v}
+                  label={text(r.namn)}
+                  variant="secondary"
+                  icon={<Icon icon={Sparkles} size="sm" />}
+                  isLoading={riktning === r.v}
+                  {...lasning}
+                  tooltip={skriv.skal ?? text({ sv: "Skriver om texten i rutan. Inget skickas förrän du godkänner.", en: "Rewrites the text in the box. Nothing is sent until you approve." })}
+                  onClick={() => skrivIRiktning(r.v)}
+                />
+              ))
+            : null}
           {provmejl && (provmejl.queueItemId || provmejl.messageId) ? (
             // Provmejlet ändrar inget hos kunden. Under ett kundbesök är fälten låsta, så det som skickas är det sparade utkastet.
             <Button
@@ -723,6 +793,12 @@ export function Utkastredigerare({
         {/* Förloppet medan Iris skriver sägs här; rutan ovanför visar det bara. */}
         {skrivs ? <span className="sr-only">{text({ sv: "Iris skriver utkastet.", en: "Iris is writing the draft." })}</span> : null}
         {ai.pagar ? <Text color="secondary" type="supporting">{text({ sv: `${aiNamn(ai.pagar)}: AI:n skriver om texten.`, en: `${aiNamn(ai.pagar)}: the AI is rewriting the text.` })}</Text> : null}
+        {riktning && riktningar ? (
+          <span className="inline-flex items-center gap-2 text-[0.8125rem] text-ink2">
+            <Prick ton="ockra" pulserar />
+            {text({ sv: `${riktningar.skribent.sv} skriver om texten: ${riktningsnamn(riktning)}.`, en: `${riktningar.skribent.en} is rewriting the text: ${riktningsnamn(riktning)}.` })}
+          </span>
+        ) : null}
         {besked ? (
           <Banner
             status={besked.fel ? "error" : "success"}

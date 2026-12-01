@@ -1,0 +1,721 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { EyeOff, Image as Bildikon, Inbox, Link2, ListFilter, Mail, RefreshCw, SearchX, Settings2, Sparkles } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Prick, Vyval, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { ArbetsytanAktiveras, Felruta, Sida, arEjAktiverad } from "@/components/crm/app/Sida";
+import { Tradlista, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
+import { Arende } from "@/components/crm/app/kundtjanst/Arende";
+import { Statusetikett, arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { CrmFel } from "@/lib/crm/api";
+import {
+  PROVSORTERA_TAK,
+  SOK_MS,
+  STATUSAR,
+  byterKlass,
+  fackNamn,
+  fackval,
+  forslagAttTillampa,
+  inkorgsfraga,
+  klassrad,
+  lasesNu,
+  pollschema,
+  summering,
+  synkutfall,
+  synligaRader,
+  testmailutfall,
+  verktyg,
+  vyer as vyerFor,
+  KLASSER,
+  KLASSKALLOR,
+  type Arende as Arenderad,
+  type Arendevy,
+  type Forslag,
+  type Inkorgssvar
+} from "@/lib/crm/arenden";
+import { sektionsvag } from "@/lib/crm/installningar";
+import { useLocale, type Localized } from "@/lib/i18n";
+
+const VYNAMN: Record<Arendevy, Localized> = {
+  arenden: { sv: "Ärenden", en: "Cases" },
+  testmail: { sv: "Testmail", en: "Test email" },
+  dolda: { sv: "Dolda", en: "Hidden" }
+};
+
+/** Sätter eller tar bort en parameter i adressen utan att ladda om (samma sätt som konversationerna). */
+function sattParam(nyckel: string, varde: string | null) {
+  const q = new URLSearchParams(window.location.search);
+  if (varde) q.set(nyckel, varde);
+  else q.delete(nyckel);
+  const s = q.toString();
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${s ? `?${s}` : ""}`);
+}
+
+type Besked = { text: Localized; ton: "ok" | "varning" | "fel" };
+
+/**
+ * Det senaste beskedet om testmail, synk och sortering står kvar efter en
+ * omladdning (SU-036), i den här fliken och en kvart. Listan bär själva utfallet.
+ */
+const BESKED_NYCKEL = "snajp.crm.arenden.besked";
+const BESKED_MS = 15 * 60_000;
+function lasBesked(): Besked | null {
+  try {
+    const r = JSON.parse(window.sessionStorage.getItem(BESKED_NYCKEL) ?? "null") as (Besked & { tid: number }) | null;
+    return r && Date.now() - r.tid < BESKED_MS ? { text: r.text, ton: r.ton } : null;
+  } catch {
+    return null;
+  }
+}
+function sparaBesked(b: Besked | null) {
+  try {
+    if (b) window.sessionStorage.setItem(BESKED_NYCKEL, JSON.stringify({ ...b, tid: Date.now() }));
+    else window.sessionStorage.removeItem(BESKED_NYCKEL);
+  } catch {
+    // Utan lagring står beskedet kvar tills sidan laddas om.
+  }
+}
+
+const tillVy = (v: string | null | undefined): Arendevy => (v === "testmail" || v === "dolda" ? v : "arenden");
+
+/**
+ * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`, SU-003 till SU-041):
+ * inkorgen för supportmejlen i tråd- och inkorgsvyn (Tradvy.tsx). Listan till
+ * vänster, det öppna ärendet till höger och i adressen (`?arende=<id>`), så att
+ * översikten kan länka hit och en omladdning landar rätt.
+ *
+ * - **Ärenden**, **Testmail** (bara när backenden svarar `visar_test_i_arenden=false`,
+ *   en riktig kund) och **Dolda** (det klassningen sorterade bort) i vyraden.
+ * - Sök på servern, status (inte i Dolda), fack med antal och Bara ohanterade.
+ * - Verktygen i sidhuvudet: Hämta testmail och Uppdatera i sandlådan, Synka inkorg
+ *   eller Koppla inkorg, Provsortera och Regler. Förloppet efter testmail och synk
+ *   står i listan ("Agenten läser") och i räknefoten, och följer backendens läge,
+ *   så att det står kvar efter en omladdning.
+ *
+ * Beteendet följer dagens `components/snajp/Dashboard.tsx`; formen är
+ * verktygslådans och Twentys, som Iris konversationer.
+ */
+export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+  const { text, locale } = useLocale();
+  const { isDemo, vy: lage } = useDashboard();
+  const demo = isDemo || lage === "demo";
+  const smal = useSmal();
+  const medel = useMedel();
+  const enspalt = useEnspalt();
+  const params = useSearchParams();
+  const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
+  // Skriver i kundens inkorg (testmail, synk, tillämpa): stängt i läsrollen och under ett kundbesök.
+  const skriv = useSkrivratt("stangt");
+  // Provsortera skriver ingenting: öppen under ett kundbesök, stängd för läsrollen (proxyn tar ingen POST från den).
+  const provratt = useSkrivratt("test");
+
+  // ---- Adressen: det öppna ärendet, vyn och statusen -------------------------------------
+  const adressensArende = params?.get("arende") ?? null;
+  const [arende, setArende] = useState<string | null>(adressensArende);
+  useEffect(() => setArende(adressensArende), [adressensArende]);
+  const [vy, setVyState] = useState<Arendevy>(() => tillVy(params?.get("vy")));
+  const [status, setStatus] = useState<string>(() => {
+    const s = params?.get("status");
+    return s && STATUSAR.some((x) => x.v === s) ? s : "alla";
+  });
+  const [fack, setFack] = useState<string | null>(() => params?.get("fack") ?? null);
+  const [baraOhanterade, setBaraOhanterade] = useState(false);
+  const [sok, setSok] = useState("");
+  const [sokning, setSokning] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setSokning(sok.trim()), SOK_MS);
+    return () => window.clearTimeout(t);
+  }, [sok]);
+
+  const [fokus, setFokus] = useState(false);
+  const atervand = useRef<string | null>(null);
+  const sattArende = useCallback((id: string | null) => {
+    setArende(id);
+    sattParam("arende", id);
+  }, []);
+  const setVy = (v: Arendevy) => {
+    setFokus(false);
+    setVyState(v);
+    setSortering(null);
+    sattParam("vy", v === "arenden" ? null : v);
+    if (v === "dolda") setStatus("alla");
+  };
+  useEffect(() => {
+    const id = atervand.current;
+    if (!id || arende) return;
+    atervand.current = null;
+    window.requestAnimationFrame(() => document.getElementById(id)?.focus());
+  }, [arende]);
+
+  // ---- Listan --------------------------------------------------------------------------
+  const [svar, setSvar] = useState<Inkorgssvar | null>(null);
+  const [fel, setFel] = useState<unknown>(null);
+  const [visarTest, setVisarTest] = useState<boolean | null>(null);
+  // Ökar vid varje hämtning: det öppna ärendet läser om sig när listan gjort det.
+  const [version, setVersion] = useState(0);
+  const nr = useRef(0);
+  const fraga = inkorgsfraga(vy, { q: sokning, status: status === "alla" ? null : status, fack });
+  const hamta = useCallback(async () => {
+    const mitt = ++nr.current;
+    try {
+      const s = await arendeAnrop<Inkorgssvar>(fraga);
+      if (mitt !== nr.current) return;
+      // Ett svar utan listan visas som en tom lista, inte som en krasch (SU-010).
+      setSvar({ ...s, emails: Array.isArray(s?.emails) ? s.emails : [] });
+      if (typeof s?.visar_test_i_arenden === "boolean") setVisarTest(s.visar_test_i_arenden);
+      setFel(null);
+      setVersion((n) => n + 1);
+    } catch (e) {
+      if (mitt === nr.current) setFel(e);
+    }
+  }, [fraga]);
+  useEffect(() => {
+    void hamta();
+  }, [hamta]);
+
+  // Står man på Testmail när det visar sig att fliken inte ska finnas byts den till Ärenden (SU-003).
+  useEffect(() => {
+    if (visarTest === true && vy === "testmail") setVy("arenden");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visarTest, vy]);
+
+  // ---- Inkorgarna: finns någon att synka (SU-035, SU-037) --------------------------------
+  const [inkorgKopplad, setInkorgKopplad] = useState<boolean | null>(null);
+  useEffect(() => {
+    let av = false;
+    void arendeAnrop<{ kan_synka?: boolean }>("/inbox/mailboxes")
+      .then((s) => !av && setInkorgKopplad(Boolean(s?.kan_synka)))
+      // Utan svar vet vi inte: ingen knapp lovar något, och tomläget säger var man kopplar.
+      .catch(() => !av && setInkorgKopplad(false));
+    return () => {
+      av = true;
+    };
+  }, []);
+
+  // ---- Förloppet: listan läses om medan agenten arbetar (SU-036) ------------------------
+  const rader = useMemo(() => svar?.emails ?? [], [svar]);
+  const [pollar, setPollar] = useState(false);
+  const pollId = useRef(0);
+  const avmonterad = useRef(false);
+  useEffect(() => {
+    avmonterad.current = false;
+    return () => {
+      avmonterad.current = true;
+      pollId.current += 1;
+    };
+  }, []);
+  const hamtaRef = useRef(hamta);
+  hamtaRef.current = hamta;
+  const polla = useCallback(async () => {
+    const mitt = ++pollId.current;
+    setPollar(true);
+    try {
+      for (const ms of pollschema()) {
+        await new Promise((r) => window.setTimeout(r, ms));
+        if (avmonterad.current || mitt !== pollId.current) return;
+        await hamtaRef.current();
+      }
+    } finally {
+      if (!avmonterad.current && mitt === pollId.current) setPollar(false);
+    }
+  }, []);
+  const lases = rader.filter(lasesNu).length;
+  // Läser agenten när listan hämtas (också efter en omladdning) följs förloppet av sig självt, en omgång.
+  const sjalvPollad = useRef(false);
+  useEffect(() => {
+    if (lases > 0 && !pollar && !sjalvPollad.current) {
+      sjalvPollad.current = true;
+      void polla();
+    }
+    if (lases === 0) sjalvPollad.current = false;
+  }, [lases, pollar, polla]);
+
+  // ---- Beskeden ------------------------------------------------------------------------
+  const [besked, setBeskedState] = useState<Besked | null>(null);
+  useEffect(() => setBeskedState(lasBesked()), []);
+  const setBesked = useCallback((b: Besked | null) => {
+    setBeskedState(b);
+    sparaBesked(b);
+  }, []);
+
+  // ---- Verktygen -----------------------------------------------------------------------
+  const [busy, setBusy] = useState<"seed" | "sync" | "sortera" | "tillampa" | null>(null);
+  const v = verktyg({ vy, inkorgKopplad, visarTest, demo, antal: rader.length });
+
+  /** Hämta testmail (SU-033). Står man i ett fack fylls det facket på. */
+  async function hamtaTestmail(kategori: string | null) {
+    if (!skriv.far || busy) return;
+    setBusy("seed");
+    setBesked({ text: { sv: "Hämtar testmail …", en: "Fetching test email …" }, ton: "ok" });
+    try {
+      const s = await arendeAnrop<{ ingested?: number; kb_tom?: boolean; processing?: boolean }>("/inbox/mock", {
+        method: "POST",
+        body: JSON.stringify(kategori ? { category: kategori } : {})
+      });
+      const u = testmailutfall(s);
+      setBesked({ text: u.text, ton: u.varning ? "varning" : "ok" });
+      await hamta();
+      if (u.bearbetar) void polla();
+    } catch (e) {
+      setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Synka inkorg nu (SU-035): hämtar olästa mejl ur kundens brevlådor; agenten sorterar i bakgrunden. */
+  async function synka() {
+    if (!skriv.far || busy) return;
+    setBusy("sync");
+    setBesked({ text: { sv: "Hämtar nya mejl ur inkorgen …", en: "Fetching new email from the mailbox …" }, ton: "ok" });
+    try {
+      const u = synkutfall(await arendeAnrop("/inbox/sync", { method: "POST" }));
+      if (!u.kopplad) setInkorgKopplad(false);
+      setBesked({ text: u.text, ton: u.fel ? "fel" : "ok" });
+      await hamta();
+      if (u.bearbetar) void polla();
+    } catch (e) {
+      setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // ---- Provsorteringen (SU-030, SU-031) -------------------------------------------------
+  const [sortering, setSortering] = useState<{ jev: string; forslag: Record<string, Forslag> } | null>(null);
+  const synliga = useMemo(() => synligaRader(rader, baraOhanterade), [rader, baraOhanterade]);
+  const andrade = sortering ? forslagAttTillampa(Object.values(sortering.forslag), rader) : [];
+
+  async function provsortera() {
+    if (!provratt.far || busy) return;
+    setBusy("sortera");
+    try {
+      const s = await arendeAnrop<{ jev: string; forslag: Forslag[] }>("/inbox/sortera", {
+        method: "POST",
+        body: JSON.stringify({ email_ids: synliga.slice(0, PROVSORTERA_TAK).map((r) => r.id) })
+      });
+      setSortering({ jev: s.jev, forslag: Object.fromEntries(s.forslag.map((f) => [f.email_id, f])) });
+    } catch (e) {
+      setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function tillampa() {
+    if (!skriv.far || busy || !andrade.length) return;
+    setBusy("tillampa");
+    const n = andrade.length;
+    try {
+      await arendeAnrop("/inbox/sortera", { method: "POST", body: JSON.stringify({ email_ids: andrade.map((f) => f.email_id), tillampa: true }) });
+      setSortering(null);
+      setBesked({
+        text: n === 1 ? { sv: "1 mejl är omsorterat.", en: "1 email is re-sorted." } : { sv: `${n} mejl är omsorterade.`, en: `${n} emails are re-sorted.` },
+        ton: "ok"
+      });
+      await hamta();
+    } catch (e) {
+      setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const forslagText = (f: Forslag) => {
+    const decimal = (n: number) => (locale === "sv" ? n.toFixed(2).replace(".", ",") : n.toFixed(2));
+    const klass = text(KLASSER[f.klass] ?? { sv: f.klass, en: f.klass });
+    const kalla = f.kalla === "jev" && f.jev ? `${text(KLASSKALLOR.jev)} ${decimal(f.jev.konfidens)}` : text(KLASSKALLOR[f.kalla] ?? { sv: f.kalla, en: f.kalla });
+    return text({ sv: `Förslag: ${klass} (${kalla})`, en: `Suggested: ${klass} (${kalla})` });
+  };
+
+  // ---- Listans innehåll ------------------------------------------------------------------
+  const counts = svar?.category_counts ?? {};
+  const facken = fackval(counts, rader.length, fack);
+  const sum = summering(rader);
+  const vyerna = vyerFor(visarTest);
+
+  const nollstall = () => {
+    setSok("");
+    setSokning("");
+    setStatus("alla");
+    setFack(null);
+    setBaraOhanterade(false);
+  };
+  const filtrerat = Boolean(sokning) || status !== "alla" || fack != null || baraOhanterade;
+
+  const valjArende = (id: string, tangent: boolean) => {
+    setFokus(enspalt || tangent);
+    sattArende(id);
+  };
+
+  const raden = (m: Arenderad) => {
+    const lasesRad = lasesNu(m);
+    const kat = m.classification?.category;
+    const k = klassrad(m);
+    const f = sortering?.forslag[m.id];
+    return (
+      <Tradrad
+        key={m.id}
+        id={`arende-rad-${m.id}`}
+        namn={m.from_name || m.from_email}
+        form="rund"
+        tid={m.received_at}
+        utdrag={m.subject || text({ sv: "(utan ämne)", en: "(no subject)" })}
+        halvfet={!m.hanterad_at}
+        vald={arende === m.id}
+        onValj={(tangent) => valjArende(m.id, tangent)}
+        etiketter={
+          <>
+            <Statusetikett status={m.status} lases={lasesRad} hanterad={Boolean(m.hanterad_at)} />
+            {m.is_test ? <Badge variant="neutral" label={text({ sv: "Test", en: "Test" })} /> : null}
+            {kat ? <span className="text-[0.75rem] text-ink-muted">{text(fackNamn(kat))}</span> : null}
+            {k ? (
+              <span className="text-[0.75rem] text-ink-muted">
+                {text(k.klass)}
+                {k.kalla ? ` (${text(k.kalla)})` : ""}
+              </span>
+            ) : null}
+            {m.has_image ? (
+              <span className="inline-flex text-ink-muted" title={text({ sv: "Bild bifogad", en: "Image attached" })}>
+                <Icon icon={Bildikon} size="xsm" color="secondary" />
+                <span className="sr-only">{text({ sv: "Bild bifogad", en: "Image attached" })}</span>
+              </span>
+            ) : null}
+            {m.besvarat_i_brevladan ? (
+              <span className="text-[0.75rem] font-medium text-ink-muted">{text({ sv: "Besvarat i brevlådan", en: "Answered in the mailbox" })}</span>
+            ) : m.last_i_brevladan ? (
+              <span className="text-[0.75rem] font-medium text-warning">{text({ sv: "Öppnat, obesvarat", en: "Opened, unanswered" })}</span>
+            ) : null}
+            {m.classification?.offertforfragan ? <span className="text-[0.75rem] font-medium text-warning">{text({ sv: "Offert", en: "Quote" })}</span> : null}
+            {m.classification?.utbildningsintresse ? <span className="text-[0.75rem] font-medium text-moss">{text({ sv: "Utbildning", en: "Training" })}</span> : null}
+            {f ? <span className={byterKlass(f) ? "text-[0.75rem] font-semibold text-ink" : "text-[0.75rem] text-ink-muted"}>{forslagText(f)}</span> : null}
+          </>
+        }
+      />
+    );
+  };
+
+  const reglerVag = sektionsvag(bas, "kundtjanst");
+  const inkorgarVag = sektionsvag(bas, "inkorgar");
+
+  const tomt =
+    vy === "dolda" ? (
+      <EmptyState
+        isCompact
+        icon={<Icon icon={EyeOff} size="lg" color="secondary" />}
+        title={text({ sv: "Inget har sorterats bort", en: "Nothing has been sorted out" })}
+        description={text({ sv: "Nyhetsbrev och automatiska utskick hamnar här.", en: "Newsletters and automated mail land here." })}
+      />
+    ) : (
+      <EmptyState
+        isCompact
+        icon={<Icon icon={Inbox} size="lg" color="secondary" />}
+        title={text({ sv: "Inkorgen är tom", en: "The inbox is empty" })}
+        description={
+          v.hamtaTestmail
+            ? text({
+                sv: "Tryck på Hämta testmail för att skicka testärenden mot er kunskapsbas och se hur agenten svarar.",
+                en: "Press Fetch test email to send test cases against your knowledge base and see how the agent replies."
+              })
+            : text({ sv: "Inga ärenden ännu. När en inkorg är kopplad hamnar kundmejlen här.", en: "No cases yet. When a mailbox is connected, customer email lands here." })
+        }
+        actions={
+          v.hamtaTestmail ? (
+            <Button size="sm" variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isLoading={busy === "seed"} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => void hamtaTestmail(null)} />
+          ) : v.koppla ? (
+            <Button size="sm" variant="secondary" label={text({ sv: "Inställningar, Inkorgar", en: "Settings, Mailboxes" })} icon={<Icon icon={Link2} size="sm" />} href={inkorgarVag} />
+          ) : undefined
+        }
+      />
+    );
+
+  const lista =
+    fel && !svar ? (
+      <div className="p-4">
+        <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
+      </div>
+    ) : !svar ? (
+      <Tradskelett label={text({ sv: "Hämtar ärendena", en: "Loading the cases" })} />
+    ) : rader.length === 0 && !filtrerat ? (
+      <div className="px-3 py-10">{tomt}</div>
+    ) : synliga.length === 0 ? (
+      <div className="px-3 py-10">
+        <EmptyState
+          isCompact
+          icon={<Icon icon={SearchX} size="lg" color="secondary" />}
+          title={sokning ? text({ sv: "Inget matchar sökningen", en: "Nothing matches the search" }) : text({ sv: "Inget i det här urvalet", en: "Nothing in this selection" })}
+          actions={<Button size="sm" variant="secondary" label={text({ sv: "Visa alla ärenden", en: "Show all cases" })} onClick={nollstall} />}
+        />
+      </div>
+    ) : (
+      <ul className="flex flex-col gap-0.5" aria-label={text({ sv: "Ärenden, nyast först", en: "Cases, newest first" })}>
+        {synliga.map(raden)}
+      </ul>
+    );
+
+  const fot =
+    svar && rader.length > 0 ? (
+      <div className="crm-raknefot flex-wrap" role="status">
+        {pollar || lases > 0 ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <Prick ton="ockra" pulserar={pollar} />
+            <span className="crm-raknefot-etikett">
+              {lases === 1 ? text({ sv: "Agenten läser 1 mejl", en: "The agent is reading 1 email" }) : lases > 1 ? text({ sv: `Agenten läser ${lases} mejl`, en: `The agent is reading ${lases} emails` }) : text({ sv: "Uppdateras live", en: "Updating live" })}
+            </span>
+          </span>
+        ) : null}
+        <span>
+          <span className="crm-raknefot-etikett">{text({ sv: "Visar", en: "Showing" })}</span> <span className="crm-raknefot-tal">{tal(synliga.length)}</span>{" "}
+          <span className="crm-raknefot-etikett">{text({ sv: "av", en: "of" })}</span> <span className="crm-raknefot-tal">{tal(rader.length)}</span>
+        </span>
+        {sum.vantar > 0 || sum.eskalerade > 0 ? (
+          <span>
+            {sum.vantar > 0 ? (
+              <>
+                <span className="crm-raknefot-tal">{tal(sum.vantar)}</span> <span className="crm-raknefot-etikett">{text({ sv: "väntar på dig", en: "waiting for you" })}</span>
+              </>
+            ) : null}
+            {sum.vantar > 0 && sum.eskalerade > 0 ? <span className="crm-raknefot-etikett"> · </span> : null}
+            {sum.eskalerade > 0 ? (
+              <>
+                <span className="crm-raknefot-tal">{tal(sum.eskalerade)}</span>{" "}
+                <span className="crm-raknefot-etikett">{sum.eskalerade === 1 ? text({ sv: "eskalerat", en: "escalated" }) : text({ sv: "eskalerade", en: "escalated" })}</span>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+    ) : undefined;
+
+  // ---- Listans huvud: besked, provsortering, fel när listan redan finns ---------------------
+  const huvud = (
+    <div className="flex flex-col gap-2 px-2 pt-2 empty:hidden">
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {besked ? (
+          <Banner
+            status={besked.ton === "fel" ? "error" : besked.ton === "varning" ? "warning" : "success"}
+            container="card"
+            title={text(besked.text)}
+            endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
+          />
+        ) : null}
+      </div>
+      {sortering ? (
+        <div className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4" role="status">
+          <p className="text-[0.875rem] text-ink">
+            {Object.keys(sortering.forslag).length === 1
+              ? text({ sv: `Förslag för 1 mejl, ${andrade.length} skulle flyttas.`, en: `Suggestion for 1 email, ${andrade.length} would move.` })
+              : text({
+                  sv: `Förslag för ${Object.keys(sortering.forslag).length} mejl, ${andrade.length} skulle flyttas.`,
+                  en: `Suggestions for ${Object.keys(sortering.forslag).length} emails, ${andrade.length} would move.`
+                })}
+          </p>
+          <p className="text-[0.8125rem] text-ink-muted">
+            {sortering.jev === "off"
+              ? text({ sv: "Förbedömningen är avstängd i inkorgen, så bara reglerna har sorterat.", en: "The pre-assessment is off for the inbox, so only the rules sorted." })
+              : text({ sv: "Reglerna först, sedan förbedömningen när den är säker (minst 0,90). Inget flyttas förrän du tillämpar.", en: "Rules first, then the pre-assessment when it is confident (0.90 or more). Nothing moves until you apply." })}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {andrade.length > 0 ? (
+              <Button size="sm" variant="primary" label={text({ sv: `Tillämpa ${andrade.length}`, en: `Apply ${andrade.length}` })} isLoading={busy === "tillampa"} isDisabled={!skriv.far || (busy != null && busy !== "tillampa")} tooltip={skriv.skal ?? undefined} onClick={() => void tillampa()} />
+            ) : null}
+            <Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} isDisabled={busy === "tillampa"} onClick={() => setSortering(null)} />
+          </div>
+        </div>
+      ) : null}
+      {fel && svar ? <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} /> : null}
+    </div>
+  );
+
+  // ---- Höger: det öppna ärendet ------------------------------------------------------------
+  const tillbaka = () => {
+    if (arende) atervand.current = `arende-rad-${arende}`;
+    sattArende(null);
+  };
+  const hoger = arende ? (
+    <Arende
+      key={arende}
+      id={arende}
+      vy={vy}
+      version={version}
+      tillbaka={enspalt ? tillbaka : null}
+      fokusera={fokus}
+      andrad={() => void hamta()}
+      lamnat={(b) => {
+        // Mejlet lämnade vyn (flyttat till Ärenden eller till kundtjänsten): tillbaka till listan, med beskedet där.
+        setBesked({ text: b, ton: "ok" });
+        sattArende(null);
+        void hamta().then(() => void polla());
+      }}
+    />
+  ) : (
+    <Tradtom>
+      <EmptyState
+        icon={<Icon icon={Inbox} size="lg" color="secondary" />}
+        title={text({ sv: "Välj ett ärende i listan", en: "Pick a case in the list" })}
+        description={text({ sv: "Mejlet visas här, med agentens bedömning, svarsutkastet och beslutsloggen.", en: "The email shows here, with the agent's assessment, the reply draft and the decision log." })}
+      />
+    </Tradtom>
+  );
+
+  // ---- Sidhuvudets verktyg ---------------------------------------------------------------------
+  const ikon = smal || medel;
+  const uppdateraTips = v.uppdateraHamtar
+    ? fack
+      ? text({ sv: "Hämtar nya testmail till det här facket", en: "Fetches new test email for this category" })
+      : text({ sv: "Hämtar nya testmail till alla fack", en: "Fetches new test email for all categories" })
+    : text({ sv: "Läser om listan", en: "Reloads the list" });
+  const uppdateraRatt: Skrivratt = v.uppdateraHamtar ? skriv : { far: true, skal: null };
+  const atgarder = (
+    <>
+      {v.provsortera ? (
+        <Button
+          variant="ghost"
+          label={text({ sv: "Provsortera", en: "Test sorting" })}
+          icon={<Icon icon={Sparkles} size="sm" />}
+          isIconOnly={ikon}
+          isLoading={busy === "sortera"}
+          isDisabled={!provratt.far || (busy != null && busy !== "sortera")}
+          tooltip={provratt.skal ?? text({ sv: "Visar hur mejlen hade sorterats i support, lead och ej relaterat. Inget flyttas förrän du tillämpar.", en: "Shows how the emails would be sorted into support, lead and unrelated. Nothing moves until you apply." })}
+          onClick={() => void provsortera()}
+        />
+      ) : null}
+      {v.regler ? <Button variant="ghost" label={text({ sv: "Regler", en: "Rules" })} icon={<Icon icon={Settings2} size="sm" />} isIconOnly={ikon} tooltip={ikon ? text({ sv: "Regler", en: "Rules" }) : undefined} href={reglerVag} /> : null}
+      <Button
+        variant="ghost"
+        label={text({ sv: "Uppdatera", en: "Refresh" })}
+        icon={<Icon icon={RefreshCw} size="sm" />}
+        isIconOnly={ikon}
+        isLoading={v.uppdateraHamtar && busy === "seed"}
+        isDisabled={!uppdateraRatt.far || (busy != null && busy !== "seed")}
+        tooltip={uppdateraRatt.skal ?? uppdateraTips}
+        onClick={() => (v.uppdateraHamtar ? void hamtaTestmail(fack) : void hamta())}
+      />
+      {v.hamtaTestmail ? (
+        <Button variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isIconOnly={smal} isLoading={busy === "seed"} isDisabled={!skriv.far || (busy != null && busy !== "seed")} tooltip={skriv.skal ?? undefined} onClick={() => void hamtaTestmail(null)} />
+      ) : null}
+      {v.synka ? (
+        <Button
+          variant="secondary"
+          label={text({ sv: "Synka inkorg", en: "Sync mailbox" })}
+          icon={<Icon icon={Mail} size="sm" />}
+          isIconOnly={smal}
+          isLoading={busy === "sync"}
+          isDisabled={!skriv.far || (busy != null && busy !== "sync")}
+          tooltip={skriv.skal ?? text({ sv: "Hämtar olästa mejl från er kopplade inkorg", en: "Fetches unread email from your connected mailbox" })}
+          onClick={() => void synka()}
+        />
+      ) : v.koppla ? (
+        <Button variant="secondary" label={text({ sv: "Koppla inkorg", en: "Connect mailbox" })} icon={<Icon icon={Link2} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Koppla inkorg", en: "Connect mailbox" }) : undefined} href={inkorgarVag} />
+      ) : null}
+    </>
+  );
+
+  const ejAktiverad = arEjAktiverad(fel) && !svar;
+  const listansRad = !(enspalt && arende) && !ejAktiverad;
+  const vyantal = (x: Arendevy) => (x === vy && svar ? tal(rader.length) : undefined);
+  const fackLabel = (f: (typeof facken)[number]) => `${text(f.namn)}  ${tal(f.antal)}`;
+
+  return (
+    <Sida
+      objekt="arenden"
+      rubrik={text({ sv: "Ärenden", en: "Cases" })}
+      antal={svar ? tal(rader.length) : undefined}
+      atgarder={ejAktiverad ? undefined : atgarder}
+      utfyllnad="tavla"
+      vyrad={
+        !listansRad ? undefined : smal ? (
+          <Selector
+            label={text({ sv: "Vy", en: "View" })}
+            isLabelHidden
+            variant="secondary"
+            size="md"
+            value={vy}
+            onChange={(x) => x && setVy(x as Arendevy)}
+            options={vyerna.map((x) => ({ value: x, label: vyantal(x) ? `${text(VYNAMN[x])}  ${vyantal(x)}` : text(VYNAMN[x]) }))}
+          />
+        ) : (
+          <Vyval value={vy} onChange={setVy} label={text({ sv: "Vy", en: "View" })} val={vyerna.map((x) => ({ v: x, namn: text(VYNAMN[x]), antal: vyantal(x) }))} />
+        )
+      }
+      vyradHoger={
+        !listansRad ? undefined : (
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+            <div className="min-w-0 basis-full sm:w-[220px] sm:basis-auto sm:flex-none">
+              <TextInput
+                type="search"
+                label={text({ sv: "Sök i ärendena", en: "Search the cases" })}
+                isLabelHidden
+                placeholder={text({ sv: "Avsändare, ämne eller text", en: "Sender, subject or text" })}
+                startIcon="search"
+                hasClear
+                value={sok}
+                onChange={setSok}
+                width="100%"
+                controlClassName="crm-sokfalt"
+              />
+            </div>
+            {vy !== "dolda" ? (
+              <Selector
+                label={text({ sv: "Filtrera på status", en: "Filter by status" })}
+                isLabelHidden
+                variant={status === "alla" ? "ghost" : "secondary"}
+                size="md"
+                startIcon={ListFilter}
+                value={status}
+                onChange={(x) => x && setStatus(x)}
+                options={[{ value: "alla", label: text({ sv: "Alla statusar", en: "All statuses" }) }, ...STATUSAR.map((s) => ({ value: s.v, label: text(s.namn) }))]}
+              />
+            ) : null}
+            <Selector
+              label={text({ sv: "Filtrera på fack", en: "Filter by category" })}
+              isLabelHidden
+              variant={fack ? "secondary" : "ghost"}
+              size="md"
+              value={fack ?? "alla"}
+              onChange={(x) => x && setFack(x === "alla" ? null : x)}
+              options={facken.map((f) => ({ value: f.v ?? "alla", label: fackLabel(f) }))}
+            />
+            <Selector
+              label={text({ sv: "Filtrera på hanterat", en: "Filter by handled" })}
+              isLabelHidden
+              variant={baraOhanterade ? "secondary" : "ghost"}
+              size="md"
+              value={baraOhanterade ? "ohanterade" : "alla"}
+              onChange={(x) => x && setBaraOhanterade(x === "ohanterade")}
+              options={[
+                { value: "alla", label: text({ sv: "Hanterade och ohanterade", en: "Handled and unhandled" }) },
+                { value: "ohanterade", label: text({ sv: "Bara ohanterade", en: "Unhandled only" }) }
+              ]}
+            />
+          </div>
+        )
+      }
+    >
+      {ejAktiverad ? (
+        <div className="p-4 sm:p-6">
+          <ArbetsytanAktiveras yta={text({ sv: "Kundtjänst", en: "Customer service" })} />
+        </div>
+      ) : (
+        <Tradvy
+          oppen={arende != null}
+          lista={
+            <Tradlista etikett={text(VYNAMN[vy])} huvud={huvud} fot={fot}>
+              {lista}
+            </Tradlista>
+          }
+          trad={hoger}
+        />
+      )}
+    </Sida>
+  );
+}

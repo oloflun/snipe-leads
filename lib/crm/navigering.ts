@@ -105,7 +105,7 @@ export const NAVPOSTER: Navpost[] = [
   fran("listor", "leads", { nyckel: "iris/listor", produkt: "leads" }),
   // Steg 4.10: Iris kampanjer och erbjudanden, två vyer av samma sida (components/crm/app/iris/KampanjerVy.tsx).
   fran("kampanjer", "leads", { nyckel: "iris/kampanjer", produkt: "leads" }),
-  // Support (produkten Support). Översikten först; ärendena kommer i steg 5.7.
+  // Support (produkten Support). Översikten först, sedan ärendena (steg 5.7).
   {
     nyckel: "kundtjanst",
     kategori: "kundtjanst",
@@ -116,6 +116,8 @@ export const NAVPOSTER: Navpost[] = [
     produkt: "support",
     byggd: true
   },
+  // Steg 5.7: ärendena, med vyerna Ärenden, Testmail och Dolda (components/crm/app/kundtjanst/ArendenVy.tsx).
+  fran("arenden", "kundtjanst", { nyckel: "kundtjanst/arenden", produkt: "support" }),
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
   fran("utvecklare", "data", { tillagg: "crm" })

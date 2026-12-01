@@ -5,6 +5,7 @@ import { BolagVy } from "@/components/crm/app/BolagVy";
 import { CrmRam } from "@/components/crm/app/CrmRam";
 import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
+import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KonversationerVy } from "@/components/crm/app/iris/KonversationerVy";
@@ -33,6 +34,7 @@ import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
 import { svaraSupport } from "./svar/support";
+import { svaraArenden } from "./svar/arenden";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1483,6 +1485,9 @@ function fangaAnrop() {
     if (skalet) return skalet;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
+    // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.
+    const arenden = iForhandsvisning ? svaraArenden(url, init) : null;
+    if (arenden) return arenden;
     // Före inställningarna: supportagentens regler, önskemål och inkorgar (steg 5.3).
     const support = iForhandsvisning ? svaraSupport(url, init) : null;
     if (support) return support;
@@ -1628,7 +1633,8 @@ export function CrmForhandsvisning({
         {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
         {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
         {visad === "iris" ? <IrisOversiktVy bas={bas} /> : null}
-        {visad === "kundtjanst" ? <SupportOversiktVy publikDemo={lagen.publik === true} /> : null}
+        {visad === "kundtjanst" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}
+        {visad === "kundtjanst/arenden" ? <ArendenVy bas={bas} /> : null}
         {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
         {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}
