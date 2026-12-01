@@ -40,7 +40,9 @@ ANON_ALLOWLIST: dict[str, str] = {
     "snajp-support/chat/route.ts": (
         "Den publika demon och kundernas egna chattlänkar. Kunden publicerar "
         "länken själv; att kräva inloggning här hade varit att kräva inloggning "
-        "av kundens kunder. Skyddas av rate limit (migration 019), inte session."
+        "av kundens kunder. Skyddas av tak, inte session: ursprungskontroll och "
+        "skurspärr i routen, tak per chattsession och adress i backenden "
+        "(docs/WIDGET.md, Skyddet mot missbruk)."
     ),
     "snajp-support/chat/samtal/route.ts": (
         "Chattfönstrets hämtning av sitt EGET samtal: medarbetarens svar efter "

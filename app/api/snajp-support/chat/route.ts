@@ -1,4 +1,11 @@
 import { NextRequest } from "next/server";
+import {
+  MAX_CHATTKROPP_TECKEN,
+  SKURTAK,
+  SKURTEXT,
+  franEgetUrsprung,
+  klientIp
+} from "@/lib/snajp/anonymtak";
 import { proxyToBackend } from "../_lib";
 
 export const runtime = "nodejs";
@@ -7,14 +14,27 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /**
- * ANONYM MED FLIT (INV-SEC-010). Den här routen är den publika demon och
- * kundernas egna chattlänkar. Kunden publicerar länken själv — att kräva
- * inloggning här hade varit att kräva inloggning av kundens kunder, alltså
- * att ta bort produkten.
+ * ANONYM MED FLIT (INV-SEC-010). Den här routen är den publika demon,
+ * kundernas egna chattlänkar och widgeten på kundernas sajter. Kunden
+ * publicerar chatten själv — att kräva inloggning här hade varit att kräva
+ * inloggning av kundens kunder, alltså att ta bort produkten.
  *
- * Skyddet är därför ett annat: rate limit per IP i databasen (migration 019),
- * som överlever Renders spin-down. Ingen session, ingen kunddata, ingen
- * administrativ yta — den får bara starta ett chattjobb.
+ * Skyddet är därför ett annat, i två led (2026-12-01):
+ *
+ * 1. HÄR, före backenden: anropet ska komma från en sida på vår egen origin,
+ *    kroppen har ett storlekstak, och en skurspärr per adress i processminnet
+ *    stoppar den som skickar frågor i en takt ingen människa skriver i
+ *    (lib/snajp/anonymtak.ts).
+ * 2. I BACKENDEN, i databasen: tak per chattsession och per adress, räknade i
+ *    LLM-anrop och bokförda redan när frågan tas emot, ovanpå tenant-taket och
+ *    supportens dygnsbudget (snajp-support/app/api/rate_limit_db.py,
+ *    anonyma_chattscopes). Adressen skickas dit i X-Snajp-Klient-Ip.
+ *
+ * Före det datumet stod här att skyddet var "rate limit per IP i databasen".
+ * Det fanns inget sådant tak på den här vägen, bara på /api/demo.
+ *
+ * Ingen session, ingen kunddata, ingen administrativ yta — routen får bara
+ * starta ett chattjobb.
  */
 const SESSIONSDOMAN = "@session.snajp.se";
 
@@ -24,8 +44,37 @@ function arSessionsidentitet(varde: unknown): boolean {
   return typeof varde === "string" && varde.trim().toLowerCase().endsWith(SESSIONSDOMAN);
 }
 
+const KUNDE_INTE_STARTA =
+  "Chatten kunde inte starta. Ladda om sidan och försök igen. / The chat could not start. Reload the page and try again.";
+
 export async function POST(request: NextRequest) {
+  // En främmande sida ska inte kunna låta sina besökares webbläsare ställa
+  // frågor till en kunds agent. Chatten anropar alltid sin egen origin.
+  if (!franEgetUrsprung(request.headers)) {
+    return Response.json({ error: KUNDE_INTE_STARTA }, { status: 403 });
+  }
+
+  const ip = klientIp(request.headers);
+  if (ip) {
+    const tak = SKURTAK.chatt.prova(ip);
+    if (!tak.tillaten) {
+      return Response.json(
+        { error: SKURTEXT },
+        { status: 429, headers: { "Retry-After": String(tak.vantaS) } }
+      );
+    }
+  }
+
+  // Storlekstaket prövas på Content-Length FÖRE läsningen, så att en jättekropp
+  // inte ens tas emot, och på den lästa texten efteråt för den som ljuger om längden.
+  const angiven = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(angiven) && angiven > MAX_CHATTKROPP_TECKEN) {
+    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+  }
   const body = await request.text();
+  if (body.length > MAX_CHATTKROPP_TECKEN) {
+    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+  }
 
   // Tenanten kommer från klientens payload och avgör vilken API-nyckel som
   // används. Den är inte känslig i sig — nyckeln finns bara på servern, så en
@@ -37,6 +86,7 @@ export async function POST(request: NextRequest) {
     const parsed = JSON.parse(body) as {
       tenant?: string;
       arbetsyta?: unknown;
+      is_test?: unknown;
       customer_email?: unknown;
     };
     tenant = parsed.tenant ?? null;
@@ -49,24 +99,32 @@ export async function POST(request: NextRequest) {
     // som integrerar /api/chat med riktiga adresser gör det med sin egen
     // nyckel mot backenden, inte genom den här anonyma vägen.
     if (!arSessionsidentitet(parsed.customer_email)) {
-      return Response.json(
-        {
-          error:
-            "Chatten kunde inte starta. Ladda om sidan och försök igen. / The chat could not start. Reload the page and try again.",
-        },
-        { status: 422 },
-      );
+      return Response.json({ error: KUNDE_INTE_STARTA }, { status: 422 });
     }
     // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA
     // sättas av den autentiserade testchatt-routen. Här är vem som helst —
     // fältet strippas, oavsett värde (2026-10-05).
-    if ("arbetsyta" in parsed) {
-      delete (parsed as Record<string, unknown>).arbetsyta;
-      payload = JSON.stringify(parsed);
+    //
+    // `is_test` märker körningen som test, så att den inte räknas som
+    // kundvolym. Också det får bara testchatten sätta: härifrån hade vem som
+    // helst kunnat gömma riktig trafik bland testerna (2026-12-01).
+    const rensad = parsed as Record<string, unknown>;
+    let andrad = false;
+    for (const falt of ["arbetsyta", "is_test"]) {
+      if (falt in rensad) {
+        delete rensad[falt];
+        andrad = true;
+      }
+    }
+    if (andrad) {
+      payload = JSON.stringify(rensad);
     }
   } catch {
     // Ogiltig JSON får backenden avvisa med sitt eget felmeddelande.
   }
 
-  return proxyToBackend("/api/chat", { method: "POST", body: payload }, tenant);
+  // Backendens tak per adress (rate_limit_db.chatt_ip_id). Huvudet sätts här
+  // på servern ur kantproxyns huvuden, aldrig ur något klienten skickat i kroppen.
+  const init: RequestInit = { method: "POST", body: payload, headers: ip ? { "X-Snajp-Klient-Ip": ip } : undefined };
+  return proxyToBackend("/api/chat", init, tenant);
 }

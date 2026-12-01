@@ -5,6 +5,7 @@ skopade till den tenanten.
 """
 
 import asyncio
+import hashlib
 import logging
 import time
 from typing import Any
@@ -228,6 +229,15 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         payload.get("rate_limit_user"),
         is_demo=bool(payload.get("rate_limit_is_demo")),
     )
+    if payload.get("rate_limit_anonym"):
+        # Samma två primitiver som vid enqueue (se chat() nedan): sessionen
+        # står redan i posten som customer_email, och adressen bara som det
+        # avtryck taket räknar på.
+        scopes += rate_limit_db.anonyma_chattscopes(
+            tenant_id,
+            session=_sessionsidentitet(payload.get("customer_email")),
+            ip_id=payload.get("rate_limit_ip_id"),
+        )
     await _process(
         app_state,
         job_id,
@@ -238,6 +248,24 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         aterta=aterta,
         vid_arende=vid_arende,
     )
+
+
+def _sessionsidentitet(customer_email: str | None) -> str | None:
+    """Chattsessionens identitet (`<uuid>@session.snajp.se`), eller None för en
+    riktig adress eller ingen alls. Se _SESSIONSDOMAN längre ned."""
+    varde = (customer_email or "").strip().lower()
+    return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
+
+
+def _idem_nyckel(tenant_id: str, session: str | None, klient_id: str | None) -> str | None:
+    """Nyckeln som gör ett omskickat meddelande till samma jobb.
+
+    Bara för en chattsession som skickat ett klient_id. Sessionen ingår, så
+    att två besökare som råkar (eller försöker) använda samma klient_id aldrig
+    får varandras jobb, och tenanten av samma skäl."""
+    if not session or not klient_id:
+        return None
+    return hashlib.sha256(f"{tenant_id}:{session}:{klient_id}".encode("utf-8")).hexdigest()
 
 
 @router.post("/api/chat", status_code=202)
@@ -258,6 +286,39 @@ async def chat(
     x_snajp_user = request.headers.get("x-snajp-user")
     is_demo = request.headers.get("x-snajp-demo") == "true"
     scopes = rate_limit_db.scopes_for(tenant["tenant_id"], x_snajp_user, is_demo=is_demo)
+
+    # Den anonyma chatten (widgeten, kundernas chattlänkar): ingen inloggad
+    # användare, alltså inget användartak. Taken per chattsession och per
+    # adress gäller i stället (rate_limit_db.anonyma_chattscopes).
+    # X-Snajp-Klient-Ip sätts av Next-proxyn ur kantproxyns huvuden. Som
+    # X-Snajp-User kräver den tenantens nyckel för att nå hit, så den som kan
+    # förfalska den kan redan anropa oss direkt.
+    session = _sessionsidentitet(payload.customer_email)
+    anonym = not x_snajp_user and (
+        session is not None or request.headers.get("x-snajp-klient-ip") is not None
+    )
+    ip_id = (
+        rate_limit_db.chatt_ip_id(tenant["tenant_id"], request.headers.get("x-snajp-klient-ip"))
+        if anonym
+        else None
+    )
+    anonyma = (
+        rate_limit_db.anonyma_chattscopes(tenant["tenant_id"], session=session, ip_id=ip_id)
+        if anonym
+        else []
+    )
+    scopes = scopes + anonyma
+
+    # Dubbelsändningsskyddet prövas FÖRE taken: ett omförsök av ett meddelande
+    # som redan tagits emot ska få sitt jobb tillbaka, också om just det
+    # meddelandet var det som nådde taket.
+    jobs = request.app.state.jobs
+    idem = _idem_nyckel(tenant["tenant_id"], session, payload.klient_id)
+    if idem:
+        befintligt = await jobs.hitta_reserverat(idem)
+        if befintligt:
+            return {"job_id": befintligt, "status": "processing", "dubblett": True}
+
     try:
         await rate_limit_db.enforce(request.app.state.storage, scopes)
     except rate_limit_db.RateLimitDbExceededError as error:
@@ -273,7 +334,17 @@ async def chat(
     except SupportBudgetExceededError as error:
         raise HTTPException(status_code=429, detail=str(error)) from error
 
-    job_id = await request.app.state.jobs.create(tenant_id=tenant["tenant_id"])
+    if idem:
+        job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"])
+        if not nytt:
+            # Samma meddelande hann tas emot av ett annat anrop under tiden.
+            return {"job_id": job_id, "status": "processing", "dubblett": True}
+    else:
+        job_id = await jobs.create(tenant_id=tenant["tenant_id"])
+
+    # Ett anrop bokförs redan nu på de anonyma taken, så att en skur av
+    # samtidiga frågor räknas innan den första körningen är klar.
+    await rate_limit_db.forboka(request.app.state.storage, anonyma)
 
     chattstrom = getattr(request.app.state, "chattstrom", None)
     if chattstrom is not None:
@@ -298,6 +369,10 @@ async def chat(
                 "attachments": attachments,
                 "rate_limit_user": x_snajp_user,
                 "rate_limit_is_demo": is_demo,
+                # De anonyma taken byggs om av hantera_strom_jobb ur de här
+                # två och customer_email. Adressen följer bara med som avtryck.
+                "rate_limit_anonym": anonym,
+                "rate_limit_ip_id": ip_id,
                 "is_test": payload.is_test,
                 # Tappades först (2026-10-05): rekonstruktionen i
                 # hantera_strom_jobb byggde ChatRequest utan fältet, så

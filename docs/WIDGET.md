@@ -87,8 +87,65 @@ personuppgifter." med länk till kundens integritetspolicy
 | Vad händer om nyckeln läcker? | Ingenting utöver det publika: `frame-ancestors` stoppar rendering på främmande domäner, och direktöppning visar bara den publika chatten. |
 | Vad lämnar `/api/widget/<nyckel>` ut? | Färger, visningsnamn, inbjudans text och kundens offentliga kontaktvägar. Ingen nyckel, ingen slug, inget namn på en miljövariabel (`lib/tenants/widget.test.ts`). |
 | Kan kundens sajt läsa samtalet? | Nej. Samtalets identitet ligger i iframens lagring på vår origin; kundens skript når varken den eller iframens innehåll. |
-| Rate limits? | I dag bara tenant-taket (400 LLM-anrop per timme) och supportens dygnsbudget (`app/budget.py`, av som standard). **Det finns inget tak per IP eller session på den här vägen.** Kommentaren i `app/api/snajp-support/chat/route.ts` och äldre versioner av det här dokumentet påstod det, men koden gör det inte. Se Kvar att göra. |
+| Rate limits? | Se Skyddet mot missbruk nedan. |
 | Avtalsgrinden? | `kraver_avtal` utan registrerat avtal ⇒ chatten svarar med den vänliga spärrtexten (migration 070, `app/avtalsgrind.py`). |
+
+## Skyddet mot missbruk
+
+Chatten är anonym med flit, så skyddet är tak och inte inloggning. Sedan
+2026-12-01 i två led. Före det gällde bara tenant-taket, fast äldre versioner
+av det här dokumentet påstod något annat.
+
+**I Next-proxyn** (`lib/snajp/anonymtak.ts`, de tre anonyma routerna under
+`app/api/snajp-support`):
+
+| Skydd | Vad det gör |
+|---|---|
+| Ursprungskontroll | Ett anrop som en webbläsare märkt som korsande (`Origin`, `Sec-Fetch-Site`) nekas med 403. Chatten anropar alltid sin egen origin, så en annan webbplats kan inte låta sina besökare ställa frågor till en kunds agent. Ett skript utan de huvudena släpps igenom: mot det hjälper taken. |
+| Skurspärr per adress | I processminnet, per minut: 20 nya frågor, 60 hämtningar av samtalet, 300 jobbfrågor. Nollställs vid omstart och är ett komplement till databastaken. |
+| Storlekstak | Kroppen till chatten får vara högst 19 miljoner tecken (tre bilder), samtalshämtningen 2 000. |
+| Fält som inte får sättas härifrån | `arbetsyta` och `is_test` stryks. Identiteten måste vara en chattsession (`<uuid>@session.snajp.se`). |
+
+**I backenden** (`snajp-support/app/api/rate_limit_db.py`,
+`anonyma_chattscopes`), räknat i LLM-anrop i databasen. Ett supportsvar är
+runt fem anrop.
+
+| Tak | Värde | Ungefär |
+|---|---|---|
+| Per chattsession och timme | 100 anrop | 20 frågor |
+| Per chattsession och dygn | 300 anrop | 60 frågor |
+| Per adress och timme | 200 anrop | 40 frågor (ett kontor delar adress) |
+| Per kund och timme (fanns förut) | 400 anrop | 80 frågor |
+| Per kund och dygn (fanns förut) | `SUPPORT_BUDGET_<SLUG>` i tokens | **av tills variabeln är satt** |
+
+- **Ett anrop bokförs redan när frågan tas emot.** De äldre taken kontrolleras
+  före körningen och bokförs efter den, och hundra samtidiga anrop passerade
+  då alla kontrollen. Mutationsprovat: utan förbokningen faller sex tester i
+  `tests/api/test_chatt_anonyma_tak.py`.
+- **Adressen lagras aldrig som den är**, bara som ett avtryck av kund och
+  adress. IPv6 räknas per /64. Sessionens räknare bär inte heller identiteten.
+- Adressen kommer från Next-proxyn i `X-Snajp-Klient-Ip`, läst ur `x-real-ip`
+  eller sista värdet i `x-forwarded-for`. **Hur Railways kant skriver de
+  huvudena är inte mätt.** Går adressen inte att läsa ut gäller inget
+  adresstak (sessions- och kundtaken står kvar), hellre än ett tak som alla
+  besökare delar.
+- Taken är fail-open som de äldre: en trasig räknare stoppar inte chatten.
+
+**Dubbelsändningsskyddet.** Klienten ger varje meddelande ett `klient_id` och
+skickar samma id vid omförsök. Backenden ger då samma jobb tillbaka
+(`jobs.reservera`, `SET NX` i Redis), så agenten svarar inte två gånger och
+skapar inte två ärenden. Nyckeln bär kund och session: samma `klient_id` från
+en annan session ger aldrig någon annans jobb.
+
+**Klienten** (`components/snajp/SupportChat.tsx`): tidsgräns på varje anrop,
+tre omförsök med växande paus när ett meddelande inte fick svar, och texten
+läggs tillbaka i fältet om den aldrig kom fram. Efter ett fel visas kundens
+mejl och telefon i chatten.
+
+**Vad som inte finns:** ingen captcha och ingen beviskedja för att avsändaren
+är en människa. Den som byter både session och adress för varje fråga stoppas
+först av kundens timtak och dygnsbudget, så sätt `SUPPORT_BUDGET_<SLUG>` för
+varje kund som har widgeten ute.
 
 ## Graciös degradering
 
@@ -133,13 +190,12 @@ Testerna bor i `lib/tenants/widget.test.ts` och `lib/sessionslagring.test.ts`
 
 Inte gjort i omgången 2026-11-30, som gällde utseende och beteende:
 
-- Tak per IP och per session på den anonyma chatten, botskydd och tak för
-  tokens per session.
-- Idempotens: ett meddelande kan i dag dubbleras eller tappas vid ett
-  nätverksfel, och texten rensas ur fältet innan sändningen lyckats.
-- Reservläget inne i chatten (backend nere) visar ännu inte kundens
-  kontaktvägar, bara panelens eget reservläge gör det.
-- Reservmodell hos modelleverantören, larm på felprocent, extern
-  upptidsövervakning, gallring av samtal.
+- Mäta hur Railways kant skriver `x-real-ip` och `x-forwarded-for`, så att
+  adresstaket är bekräftat i drift och inte bara i test.
+- Sätta `SUPPORT_BUDGET_LIVRUSTNING` i både development och main.
+- Reservmodell hos modelleverantören, Redis-reserv under drift, larm på
+  felprocent, extern upptidsövervakning, gallring av samtal.
+- Testchatten och hjälprutan bär inte `klient_id` genom sina egna routes och
+  har därför kvar det gamla beteendet (ett omförsök, bara vid offline).
 - Ingen webbläsartest (e2e) av widgeten finns i CI; `widget-test.html` är en
   manuell sida.
