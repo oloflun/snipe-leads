@@ -396,6 +396,12 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 **§ 2.1, läget 2026-12-01 08:45: steg 1 och 2 är gjorda. Steg 3 och 4 är orörda, och inget annat är ändrat i main.**
 
+**Steg 3 och 4 väntar på annat än ett ja.** `LEADS_AUTOPILOT=1` ska inte sättas i main före releasen av
+PR 120: rättningen från § 4.1 (en köad autopilotkörning startades om varje minut) finns bara på grenen.
+Stegets "klart när" kräver dessutom testkunden (§ 2.2). CRM-flaggorna (steg 4) sätts först när § 2.2 är
+grön för testkunden. Närmast står alltså testkunden i main: kontot skapas av Sebbe (agenten skapar inga
+konton och för aldrig in ett lösenord), och genomgången görs sedan inloggad som den.
+
 - **Gjort 2026-11-30 22:29, på Sebbes uttryckliga ja till just det här steget:**
   `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply`.
   Utfall: kunden `snajp-hjalp` skapad utan avtalsgrind (svaret från `/api/keys` bar `kraver_avtal: false`),
@@ -665,7 +671,10 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
   när minst 20 leads och uppföljningar bokats. Före det säger texten bara ordningen: uppföljningarna
   först, resten nya leads. Ingen procentsats är antagen.
 - **Före `LEADS_AUTOPILOT=1` i main** (§ 2.1 steg 3): lista vilka arbetsytor som har autopiloten på.
-  Testerna i § 4.1 är gröna, så det villkoret är uppfyllt.
+  Testerna i § 4.1 är gröna på grenen. **Men rättningen i § 4.1 finns inte i main förrän PR 120 är
+  släppt** (`snajp-support/app/leads/autopilot.py` skiljer sig mellan `main` och grenen): med mains kod
+  startas en köad autopilotkörning om varje minut. Variabeln ska därför inte sättas i main före
+  releasen (rättat 2026-12-01; den här punkten sa förut att villkoret var uppfyllt).
 - Bilder: `docs/crm/bilder/fas6/40-autopilot-*`, `41-korningar-autopilot-*`, `42-installning-paminnelse-*`.
   Dialogen är sedd i förhandsvisningen med påhittade svar (`?vy=kund&autopilot=fraga`, `fraga-pott`,
   `fraga-andel`, `fraga-av`), inte inloggad mot riktig backend.
