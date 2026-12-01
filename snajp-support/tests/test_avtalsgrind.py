@@ -101,6 +101,6 @@ async def test_chatten_svarar_403_utan_avtal():
                     json={"message": "Hej!"},
                 )
             assert svar.status_code == 403
-            assert svar.json()["detail"] == KUNDTEXT_AVTAL
+            assert svar.json()["detail"] == {"message": KUNDTEXT_AVTAL, "kod": "avtal"}
         finally:
             app.state.storage.tenants[DEFAULT_TENANT_ID].pop("kraver_avtal", None)

@@ -36,7 +36,7 @@ export async function GET(
     const tak = SKURTAK.jobb.prova(ip);
     if (!tak.tillaten) {
       return Response.json(
-        { error: SKURTEXT },
+        { error: SKURTEXT, kod: "tak_timme" },
         { status: 429, headers: { "Retry-After": String(tak.vantaS) } }
       );
     }

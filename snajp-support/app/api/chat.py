@@ -382,7 +382,7 @@ async def chat(
     # får ingen kundtext skickad till modelleverantören. 403 och inte 429 —
     # det här är inte ett tak som rullar vidare, det är en stängd dörr.
     if await avtal_saknas(request.app.state.storage, tenant["tenant_id"]):
-        raise HTTPException(status_code=403, detail=KUNDTEXT_AVTAL)
+        raise HTTPException(status_code=403, detail={"message": KUNDTEXT_AVTAL, "kod": "avtal"})
 
     # X-Snajp-User sätts av Next-proxyn efter sessionen. Den är frivillig:
     # saknas den gäller bara tenant-taket, och en förfalskad rubrik kan bara
@@ -455,7 +455,7 @@ async def chat(
     try:
         await kontrollera_support_budget(request.app.state.storage, tenant["tenant_id"])
     except SupportBudgetExceededError as error:
-        raise HTTPException(status_code=429, detail=str(error)) from error
+        raise HTTPException(status_code=429, detail={"message": str(error), "kod": "budget"}) from error
 
     # Kön prövas sist av avvisningarna: den är gemensam för alla kunder, och
     # den som redan nått sitt eget tak ska få det beskedet. Är kön längre än
@@ -610,6 +610,9 @@ _FELKODER = {
     KUNDTEXT_KREDITSLUT: "kreditslut",
     KUNDTEXT_KVOT: "kvot",
     TIDSGRANS_FEL: "tidsgrans",
+    # Chattens allmänna besked. Koden gör att chatten kan visa sin egen text
+    # på besökarens språk i stället för den svenska härifrån.
+    ALLMANT_FEL: "allmant",
 }
 
 

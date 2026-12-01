@@ -45,14 +45,19 @@ function arSessionsidentitet(varde: unknown): boolean {
   return typeof varde === "string" && varde.trim().toLowerCase().endsWith(SESSIONSDOMAN);
 }
 
+// Varje avvisning härifrån bär en kod. Chatten översätter koden till sin egen
+// text på besökarens språk (lib/snajp/chattbesked.ts); texten i `error` är
+// svensk och går bara till en äldre klient. Förut stod svenska och engelska i
+// samma rad här, eftersom routen inte vet vilket språk besökaren läser.
 const KUNDE_INTE_STARTA =
-  "Chatten kunde inte starta. Ladda om sidan och försök igen. / The chat could not start. Reload the page and try again.";
+  "Chatten kunde inte starta. Ladda om sidan och försök igen.";
+const FOR_STOR = "Meddelandet är för stort. Skicka en mindre bild.";
 
 export async function POST(request: NextRequest) {
   // En främmande sida ska inte kunna låta sina besökares webbläsare ställa
   // frågor till en kunds agent. Chatten anropar alltid sin egen origin.
   if (!franEgetUrsprung(request.headers)) {
-    return Response.json({ error: KUNDE_INTE_STARTA }, { status: 403 });
+    return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 403 });
   }
 
   const ip = klientIp(request.headers);
@@ -60,7 +65,7 @@ export async function POST(request: NextRequest) {
     const tak = SKURTAK.chatt.prova(ip);
     if (!tak.tillaten) {
       return Response.json(
-        { error: SKURTEXT },
+        { error: SKURTEXT, kod: "tak_timme" },
         { status: 429, headers: { "Retry-After": String(tak.vantaS) } }
       );
     }
@@ -70,11 +75,11 @@ export async function POST(request: NextRequest) {
   // inte ens tas emot, och på den lästa texten efteråt för den som ljuger om längden.
   const angiven = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(angiven) && angiven > MAX_CHATTKROPP_TECKEN) {
-    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+    return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
   const body = await request.text();
   if (body.length > MAX_CHATTKROPP_TECKEN) {
-    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+    return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
 
   // Tenanten kommer från klientens payload och avgör vilken API-nyckel som
@@ -100,7 +105,7 @@ export async function POST(request: NextRequest) {
     // som integrerar /api/chat med riktiga adresser gör det med sin egen
     // nyckel mot backenden, inte genom den här anonyma vägen.
     if (!arSessionsidentitet(parsed.customer_email)) {
-      return Response.json({ error: KUNDE_INTE_STARTA }, { status: 422 });
+      return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
     }
     // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA
     // sättas av den autentiserade testchatt-routen. Här är vem som helst —
