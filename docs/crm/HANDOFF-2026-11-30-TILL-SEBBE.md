@@ -471,19 +471,20 @@ plattformsadmin, agenten gick in med Byt kund; 552 px bred panel, svenska):
   ett utkast till ett riktigt bolag.
 - **Som kund med flaggan av** svarar `/crm` 404, som väntat.
 
-Fyra saker att ta ställning till, ingen av dem rättad:
+Tre saker att ta ställning till, ingen av dem rättad:
 
 1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
    (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
    konsolen på varje sida för varje Leads-kund, och testplanens rad 6 säger "inga anrop till `/api/crm`".
 2. **Översikten och listan räknar olika.** Leads-översikten säger "Att bearbeta 2", och Leads visar
    "Att bearbeta 0": listan lägger provkörningens leads i en egen vy (`origin === "test"`), översikten
-   räknar med dem. Syns bara där det finns provkörda leads.
+   räknar med dem (`/leads/prospects/fordelning` räknar alla synliga rader). Syns bara där det finns
+   provkörda leads. En rättning rör backendens räkning, som arbetsytans översikt också läser.
 3. **Provkörningens ringlista syns inte i det nya gränssnittet heller.** Listor visar "Leadslistor är ett
    tillval" för en kund utan tillägget, medan körningens utfall säger "23 i ringlistan under Listor".
    I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
-4. **En Avvisa-knapp är inte stängd i kundbesöket** i utkastets panel (en av två; den andra är stängd).
-   Inte klickad. Värt att läsa i koden om anropet nekas.
+Avvisa och Skriv om är också stängda i kundbesöket. (En första läsning hittade en öppen Avvisa-knapp;
+det var bekräftelsedialogens dolda knapp, inte den synliga. Kontrollerat i sidan 2026-12-01.)
 
 **§ 2.2 i det nya gränssnittet: inte påbörjad, och den går inte att göra som kund i main som
 stegen står.** Två hinder, och inget av dem går att lösa från agenten:
