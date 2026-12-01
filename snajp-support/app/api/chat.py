@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from .. import chattlarm
 from ..avtalsgrind import KUNDTEXT_AVTAL, avtal_saknas
 from ..budget import SupportBudgetExceededError, kontrollera_support_budget
 from ..config import get_settings
@@ -71,6 +72,9 @@ async def _process(
 ) -> None:
     settings = get_settings()
     storage = app_state.storage
+    # Tiden från att körningen börjar tills svaret är klart: det besökaren
+    # väntar, utan kötiden. Går till chattens utfallslogg (app/chattlarm.py).
+    borjade = time.monotonic()
     try:
         if settings.is_simulation():
             from ..simulation.sim_agent import run_sim_agent
@@ -117,6 +121,14 @@ async def _process(
         llm_steg = [steg for steg in (result.get("step_log") or []) if "skill" in steg]
         await rate_limit_db.record(storage, scopes or [], len(llm_steg))
         await app_state.jobs.complete(job_id, result)
+        await chattlarm.bokfor(
+            storage,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            lyckades=True,
+            ms=(time.monotonic() - borjade) * 1000,
+            is_test=request.is_test,
+        )
     except Exception as fel:  # noqa: BLE001 — jobbet får aldrig fastna i processing
         # Loggen får HELA stacken, jobbet får en mening.
         #
@@ -149,7 +161,20 @@ async def _process(
         # slut och varje chatt svarade med den generiska raden. Ingen
         # leverantörstext läcker — meningen är vår egen; diagnosen står i
         # loggen och i platform_events ovan.
-        if ar_kreditslut(fel):
+        # Felets SLAG till utfallsloggen och felprocentlarmet, aldrig dess
+        # text. Kreditslut räknas inte in i larmet: det har sitt eget nedan.
+        kreditslut = ar_kreditslut(fel)
+        await chattlarm.bokfor(
+            storage,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            lyckades=False,
+            ms=(time.monotonic() - borjade) * 1000,
+            klass="kreditslut" if kreditslut else "kvot" if ar_kvotfel(fel) else type(fel).__name__,
+            is_test=request.is_test,
+            raknas=not kreditslut,
+        )
+        if kreditslut:
             # Permanent tills en människa fyllt på — "försök igen om en
             # stund" vore vilseledande, och rätt mottagare av beskedet är
             # vi. Larmet dedupliceras per dygn. Klassningen täcker sedan

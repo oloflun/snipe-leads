@@ -110,6 +110,12 @@ jobb för repot, och alla tre stod still tills de flyttades.
 - Larmet från `overvakning` går som mejl till `snajpsupport@gmail.com`, högst
   en gång per sex timmar för samma avvikelse. Prov utan att något är nere:
   sätt `SIMULERA_FEL=1` på tjänsten, vänta en körning och ta bort den igen.
+- `overvakning` ser sedan 2026-12-01 också webbens `/api/health` och
+  `/widget.js`, filen kundernas sajter laddar chattknappen från. Den ser om
+  tjänsterna SVARAR, inte om chattsvaren går att ta fram: det larmet går
+  inifrån api:t (`snajp-support/app/chattlarm.py`, "Chatten misslyckas ofta",
+  högst ett mejl i timmen). Sätt `LOG_FORMAT=json` på `api` för att kunna söka
+  på chattens utfall som fält (`handelse=chattsvar`, `utfall`, `ms`, `klass`).
 - GitHub-flödena `migrera.yml` och `overvakning.yml` står kvar som en andra
   väg när GitHub går. Migrationerna håller samma rådgivande lås, så de två
   vägarna väntar på varandra. `synk.yml` har inget schema längre.
