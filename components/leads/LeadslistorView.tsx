@@ -629,7 +629,10 @@ export function LeadslistorView({
   const hamtaListor = useCallback(async (tyst = false) => {
     if (!tyst) setListFel(null);
     // Demon har inget konto: inget anrop, ingen "Du måste vara inloggad" (a11y-audit 2026-10-02).
-    if (demo || isDemo || vy === "demo") {
+    // En testarbetsyta (isDemo) HAR ett konto och egna listor: en provkörnings ringbolag sparas som
+    // en lista (api/leads.py:_spara_listspar), och körningens utfall pekar hit. Med isDemo i villkoret
+    // stod Listor tom fast API:t bar listorna (sett hos testkunden i main 2026-12-01).
+    if (demo || vy === "demo") {
       setListor([]);
       return;
     }
@@ -642,7 +645,7 @@ export function LeadslistorView({
       // kan lyckas, och en lista som blinkar bort är värre än en gammal.
       if (!tyst || listor === null) setListFel(felmeddelande(fel));
     }
-  }, [listor, demo, isDemo, vy]);
+  }, [listor, demo, vy]);
 
   useEffect(() => {
     void hamtaListor();

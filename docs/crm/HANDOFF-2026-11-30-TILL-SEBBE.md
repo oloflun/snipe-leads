@@ -431,6 +431,30 @@ inte. Med flaggorna av landade den i `/dashboard`, så det som är prövat nedan
   och skicka alla 5". Den är inte rörd, och inget utkast är godkänt. Arbetsytan visar bandet "Demo: du
   testar Snajp med ett begränsat antal körningar".
 
+**Arbetsytan genomgången som testkunden, 2026-12-01 förmiddag** (ägaren, 552 px bred panel, svenska och
+engelska; inte läsrollen och inte kundbesöket):
+
+- **Översikten och Leads med alla flikar** (Översikt, Konversationer, Uppföljningar, Inkorg, Samtal, Listor,
+  Körningar, Erbjudanden): öppnas utan fel. Översiktens anrop svarar 200, och inget anrop går till
+  `/api/crm`.
+- **Leadets panel** (`?lead=`): bedömning, kriterier med citat och källor. **Webbplatsbedömningen finns
+  inte i testkundens svar**: `webbrevision`, `webbniva`, `lan`, `webbpool` och `signal_detalj` saknas i
+  leadslistan, leadet och utkastet.
+- **Utkastet:** hälsning med förnamn, sidfot med personuppgiftsansvarig och avregistreringslänk. Ingen
+  formulering om tre månader. Inte godkänt.
+- **Språkbytet:** engelska slår igenom och står kvar efter en sidladdning; innehåll (utkast, bedömningar)
+  står kvar på svenska, som det ska.
+- **Hjälp och fel som kund:** "Hur godkänner jag ett utkast?" fick ett rätt svar för arbetsytan, och
+  kundens egen fråga syns i bubblan där.
+- **Fel 1, rättat på grenen: Listor står tom för en testarbetsyta.** Körningens utfall säger "23 i
+  ringlistan under Listor", och API:t bär listorna (`Ringlista, Iris 2026-12-01` med 23 bolag och
+  `Ej kvalificerade` med 4), men vyn hämtade dem aldrig: `LeadslistorView.tsx` hoppade över anropet för
+  `isDemo`, ett villkor från 2026-10-02 som gällde demon utan konto. En testarbetsyta har konto. Villkoret
+  är nu `demo || vy === "demo"`. Inte sett i bild: det kräver inloggning mot en databas, och prövas hos
+  testkunden när PR 120 är släppt.
+- **Fel 2, rättat på grenen:** demobandets länk "Kontakta oss" var hårdkodad på svenska i
+  `AppShell.tsx` och stod kvar på svenska i den engelska vyn.
+
 **§ 2.2 i det nya gränssnittet: inte påbörjad, och den går inte att göra som kund i main som
 stegen står.** Två hinder, och inget av dem går att lösa från agenten:
 

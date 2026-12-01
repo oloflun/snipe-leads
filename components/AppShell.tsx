@@ -588,7 +588,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       href={mejlaOss()}
                       className="ml-auto text-[0.8125rem] font-medium text-warning underline underline-offset-4 hover:text-ink"
                     >
-                      Kontakta oss
+                      {text({ sv: "Kontakta oss", en: "Contact us" })}
                     </a>
                   )}
                 </div>
