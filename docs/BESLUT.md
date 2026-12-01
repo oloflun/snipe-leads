@@ -9,6 +9,33 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Larm när chattsvaren misslyckas, och widgetens skript i övervakningen (Sebbe; trösklarna är Claudes förslag)
+
+**Beslut.** Api:t larmar själv när chattsvaren börjar misslyckas: minst tre fel
+som är minst hälften av den senaste halvtimmens svar ger en rad i händelserna
+och ett prioriterat mejl, högst en gång i timmen. Varje chattkörning skriver en
+loggrad med utfall, tid och felets slag. Övervakningsjobbet kontrollerar också
+webbens `/api/health` och `/widget.js`.
+
+**Resonemanget.** Sebbe beställde för piloten "strukturerad loggning av fel,
+latens och misslyckade svar, samt ett larm om felprocenten stiger", och gav
+klartecken till steget 2026-12-01. Skälet till att larmet sitter inne i api:t:
+2026-11-30 gjorde ett underberoende att varje modellklient kastade när den
+byggdes medan `/health` svarade ok, och den yttre övervakningen ser bara om
+tjänsterna svarar. En provfråga från övervakningen hade sett felet men kostat
+modellanrop dygnet runt. Trösklarna är valda för liten trafik (en pilotkund har
+några samtal i timmen) och har inte mätts mot riktig trafik. Kreditslut och
+testkörningar räknas inte.
+
+**I koden.** `snajp-support/app/chattlarm.py` (fönstret, loggraden, larmet),
+anropad från `app/api/chat.py:_process`; `app/sparning.py` låter en loggrad bära
+egna fält i JSON-formatet; `scripts/overvakning.py` får `WEBB_HALSA_URL` och
+`WIDGET_URL`. Fönstret bor i processminnet. Inte gjort: en oberoende övervakning
+utanför Railway, `LOG_FORMAT=json` i main, gallring och reservmodell
+(`docs/WIDGET.md`, Drift och larm).
+
+---
+
 ## 2026-12-01 — Den anonyma chatten får tak per besökare och ett dubbelsändningsskydd (Sebbe; talen är Claudes förslag)
 
 **Beslut.** Widgeten och kundernas chattlänkar får egna tak per chattsession

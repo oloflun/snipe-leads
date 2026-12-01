@@ -147,6 +147,39 @@ mejl och telefon i chatten.
 först av kundens timtak och dygnsbudget, så sätt `SUPPORT_BUDGET_<SLUG>` för
 varje kund som har widgeten ute.
 
+## Drift och larm
+
+| Vad som går fel | Vem märker det | Hur |
+|---|---|---|
+| Webben eller api:t svarar inte, api:t kör i minnet eller simulering | `scripts/overvakning.py`, var femtonde minut från development | Mejl till `snajpsupport@gmail.com`, högst en gång per sex timmar och avvikelse |
+| `widget.js` går inte att hämta (knappen försvinner från kundernas sajter) | Samma jobb, sedan 2026-12-01 | Samma mejl |
+| Tjänsten svarar men chattsvaren misslyckas | `snajp-support/app/chattlarm.py`, inifrån api:t | "Chatten misslyckas ofta": minst tre fel som är minst hälften av den senaste halvtimmens svar. Högst ett mejl i timmen, plus en rad i händelserna (källa chat) |
+| AI-krediten är slut | `kvotfel.larma_kreditslut` | Ett mejl per dygn |
+| Kundens dygnsbudget är nådd | `app/budget.py` | Mejl vid 80 % och 100 %, **bara när `SUPPORT_BUDGET_<SLUG>` är satt** |
+
+Varje chattkörning skriver dessutom en loggrad med utfall, tid, felets slag,
+jobb och kund (aldrig felets text, som kan bära kundens ord). Med
+`LOG_FORMAT=json` på `api` är de egna fält: `handelse=chattsvar`, `utfall`,
+`ms`, `klass`, `job`, `tenant`. Ett lyckat svar som tog över 30 sekunder loggas
+som varning.
+
+Larmet inifrån api:t har sitt fönster i processminnet. Det nollställs vid en
+omstart, och det ser bara körningar som avslutas: en process som dör mitt i
+ett svar fångas av jobbets tidsgräns och av den yttre övervakningen.
+
+**En oberoende övervakning utanför Railway finns inte.** Vill ni ha en
+(UptimeRobot, BetterStack eller liknande, en kontroll i minuten), är det de
+här adresserna som ska bevakas, alla med väntat svar HTTP 200:
+
+- `https://www.snajp.se/api/health` (kroppen ska innehålla `"status":"ok"`)
+- `https://www.snajp.se/widget.js`
+- `https://api-production-d7695.up.railway.app/health/ready` (kroppen ska
+  innehålla `"degraded":false`)
+
+Och när widgeten är släppt till main: `https://www.snajp.se/api/widget/<nyckel>`
+för en kund. Övervaka inte chatten med riktiga frågor: varje fråga är
+modellanrop.
+
 ## Graciös degradering
 
 - `widget.js` går inte att hämta ⇒ ingenting händer på kundens sida.
@@ -193,8 +226,12 @@ Inte gjort i omgången 2026-11-30, som gällde utseende och beteende:
 - Mäta hur Railways kant skriver `x-real-ip` och `x-forwarded-for`, så att
   adresstaket är bekräftat i drift och inte bara i test.
 - Sätta `SUPPORT_BUDGET_LIVRUSTNING` i både development och main.
-- Reservmodell hos modelleverantören, Redis-reserv under drift, larm på
-  felprocent, extern upptidsövervakning, gallring av samtal.
+- Reservmodell hos modelleverantören och Redis-reserv under drift. Båda rör
+  hur agenten körs och ska mätas före och efter.
+- En oberoende övervakning utanför Railway (se Drift och larm), och
+  `LOG_FORMAT=json` på `api` i main.
+- Gallring av samtal: koden finns (`app/jobs/gallring.py`) men är av, och
+  perioden per kund är inte beslutad.
 - Testchatten och hjälprutan bär inte `klient_id` genom sina egna routes och
   har därför kvar det gamla beteendet (ett omförsök, bara vid offline).
 - Ingen webbläsartest (e2e) av widgeten finns i CI; `widget-test.html` är en

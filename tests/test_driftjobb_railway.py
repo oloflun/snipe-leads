@@ -35,6 +35,9 @@ FRISK = {
     overvakning.WEBB_URL: (200, None),
     overvakning.API_HALSA_URL: (200, {"status": "ok", "mode": "live", "storage": "postgres", "jobs": "redis"}),
     overvakning.API_REDO_URL: (200, {"status": "ok", "degraded": False}),
+    overvakning.WEBB_HALSA_URL: (200, {"status": "ok", "database": "ok"}),
+    # widget.js är JavaScript, inte JSON: hämtaren ger då ingen kropp.
+    overvakning.WIDGET_URL: (200, None),
 }
 
 
@@ -64,6 +67,25 @@ def test_simulering_och_minneslagring_i_produktionen_ar_avvikelser():
     rader = overvakning.avvikelser(_hamtare({**FRISK, overvakning.API_HALSA_URL: (200, halsa)}))
     assert [r for r in rader if "fältet mode är simulation" in r]
     assert [r for r in rader if "fältet storage är memory" in r]
+
+
+def test_widgetens_skript_borta_larmar_och_sager_vad_det_betyder():
+    """Går widget.js inte att hämta försvinner chattknappen från varje
+    kundsajt utan att något annat märks. Larmet ska säga just det."""
+    rader = overvakning.avvikelser(_hamtare({**FRISK, overvakning.WIDGET_URL: (404, None)}))
+    assert len(rader) == 1
+    assert "HTTP 404" in rader[0] and "kundernas sajter" in rader[0]
+
+
+def test_webbens_egen_halsokontroll_larmar_nar_databasen_inte_nas():
+    svar = {**FRISK, overvakning.WEBB_HALSA_URL: (503, None)}
+    rader = overvakning.avvikelser(_hamtare(svar))
+    assert len(rader) == 1 and "HTTP 503" in rader[0] and "databasen" in rader[0]
+
+    degraderad = {**FRISK, overvakning.WEBB_HALSA_URL: (200, {"status": "degraded"})}
+    assert overvakning.avvikelser(_hamtare(degraderad)) == [
+        f"Webbens hälsokontroll {overvakning.WEBB_HALSA_URL}: fältet status är degraded (väntat ok)."
+    ]
 
 
 def test_degraderat_lage_larmar():

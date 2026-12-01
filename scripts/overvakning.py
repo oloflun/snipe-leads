@@ -15,11 +15,21 @@ GitHub-flödet står kvar som en andra, oberoende kontroll när det går.
 
 ## Kontrollen
 
-Samma som i GitHub-flödet, och bara publika adresser:
+Bara publika adresser. De tre första är samma som i GitHub-flödet:
 
   * webbens startsida svarar HTTP 200,
   * /health svarar 200 med status=ok, mode=live, storage=postgres, jobs=redis,
   * /health/ready svarar 200 med status=ok och degraded=false.
+
+Sedan 2026-12-01 också det kundernas sajter hänger på (docs/WIDGET.md):
+
+  * webbens egen hälsokontroll /api/health svarar 200 med status=ok,
+  * /widget.js svarar HTTP 200. Det är filen kundernas sajter laddar: går den
+    inte att hämta försvinner chattknappen från varje kundsajt, tyst.
+
+Att chattsvaren faktiskt går att ta fram ser den här kontrollen inte, och ska
+inte se: en provfråga var femtonde minut hade kostat modellanrop dygnet runt.
+Det larmet går inifrån api:t i stället (snajp-support/app/chattlarm.py).
 
 Tre försök med en halv minut emellan, så att en omstart under en deploy inte
 larmar. Ett enda friskt försök räcker.
@@ -53,9 +63,12 @@ from datetime import datetime, timezone
 WEBB_URL = "https://www.snajp.se/"
 API_HALSA_URL = "https://api-production-d7695.up.railway.app/health"
 API_REDO_URL = "https://api-production-d7695.up.railway.app/health/ready"
+WEBB_HALSA_URL = "https://www.snajp.se/api/health"
+WIDGET_URL = "https://www.snajp.se/widget.js"
 
 HALSA_VANTAT = {"status": "ok", "mode": "live", "storage": "postgres", "jobs": "redis"}
 REDO_VANTAT = {"status": "ok", "degraded": "false"}
+WEBB_HALSA_VANTAT = {"status": "ok"}
 
 FORSOK = 3
 PAUS_SEKUNDER = 30
@@ -122,6 +135,16 @@ def avvikelser(hamtare: Callable[[str], Svar] = hamta) -> list[str]:
         API_REDO_URL, "Beredskapskontrollen", hamtare(API_REDO_URL), REDO_VANTAT,
         "; 503 betyder att lagringen inte svarar",
     )
+    ut += _falt(
+        WEBB_HALSA_URL, "Webbens hälsokontroll", hamtare(WEBB_HALSA_URL), WEBB_HALSA_VANTAT,
+        "; 503 betyder att webben inte når databasen",
+    )
+    kod, _ = hamtare(WIDGET_URL)
+    if kod != 200:
+        ut.append(
+            f"Chattwidgetens skript {WIDGET_URL} svarade HTTP {kod} (väntat 200): "
+            "chattknappen laddas inte på kundernas sajter."
+        )
     return ut
 
 
