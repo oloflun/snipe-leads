@@ -35,6 +35,8 @@ class MemoryJobStore:
 
     def __init__(self) -> None:
         self.jobs: dict[str, dict[str, Any]] = {}
+        #: Idempotensnyckel → jobb-id (se reservera).
+        self.reserverade: dict[str, str] = {}
 
     def _sweep(self) -> None:
         now = time.time()
@@ -42,6 +44,8 @@ class MemoryJobStore:
             job = self.jobs[job_id]
             if now - job["created"] > JOB_TTL_SECONDS:
                 del self.jobs[job_id]
+                for idem in [k for k, v in self.reserverade.items() if v == job_id]:
+                    del self.reserverade[idem]
             # Timeout-klockan räknar från "started" när den finns (satt av
             # start() när arbetet FAKTISKT börjar), annars från "created" —
             # chattjobb skapas som "processing" utan start() och behåller
@@ -64,6 +68,26 @@ class MemoryJobStore:
             "tenant_id": tenant_id,
         }
         return job_id
+
+    async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
+        """Jobbet som redan skapats för idempotensnyckeln, eller None."""
+        self._sweep()
+        job_id = self.reserverade.get(idem_nyckel)
+        return job_id if job_id in self.jobs else None
+
+    async def reservera(self, idem_nyckel: str, *, tenant_id: str | None = None) -> tuple[str, bool]:
+        """Skapar ett jobb för idempotensnyckeln, eller lämnar tillbaka det som
+        redan finns. Andra värdet är True när jobbet skapades nu.
+
+        Det är chattens dubbelsändningsskydd: klienten gör om ett anrop som
+        den inte fick svar på, och får då samma jobb i stället för ett andra
+        (app/api/chat.py). Nyckeln lever lika länge som jobbet."""
+        befintligt = await self.hitta_reserverat(idem_nyckel)
+        if befintligt:
+            return befintligt, False
+        job_id = await self.create(tenant_id=tenant_id)
+        self.reserverade[idem_nyckel] = job_id
+        return job_id, True
 
     async def start(self, job_id: str) -> None:
         """Markerar att arbetet FAKTISKT börjar: status processing och en
@@ -126,6 +150,9 @@ class RedisJobStore:
     def _key(self, job_id: str) -> str:
         return nyckel(f"crm:job:{job_id}")
 
+    def _idem_key(self, idem_nyckel: str) -> str:
+        return nyckel(f"crm:jobidem:{idem_nyckel}")
+
     async def create(self, *, tenant_id: str | None = None, status: str = "processing") -> str:
         job_id = str(uuid.uuid4())
         await self.client.set(
@@ -134,6 +161,31 @@ class RedisJobStore:
             ex=JOB_TTL_SECONDS,
         )
         return job_id
+
+    async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
+        """Se MemoryJobStore.hitta_reserverat."""
+        job_id = await self.client.get(self._idem_key(idem_nyckel))
+        return job_id or None
+
+    async def reservera(self, idem_nyckel: str, *, tenant_id: str | None = None) -> tuple[str, bool]:
+        """Se MemoryJobStore.reservera — samma kontrakt, och säkert också när
+        två processer tar emot samma meddelande samtidigt: SET NX låter exakt
+        en av dem vinna nyckeln.
+
+        Jobbposten skrivs FÖRE nyckeln. I omvänd ordning hade den som förlorar
+        kunnat få ett jobb-id vars post inte hunnit skrivas, och klientens
+        första pollning hade svarat "jobbet finns inte"."""
+        job_id = await self.create(tenant_id=tenant_id)
+        vann = await self.client.set(self._idem_key(idem_nyckel), job_id, nx=True, ex=JOB_TTL_SECONDS)
+        if vann:
+            return job_id, True
+        befintligt = await self.client.get(self._idem_key(idem_nyckel))
+        if not befintligt:
+            # Nyckeln löpte ut mellan de två anropen: det nya jobbet gäller.
+            await self.client.set(self._idem_key(idem_nyckel), job_id, ex=JOB_TTL_SECONDS)
+            return job_id, True
+        await self.client.delete(self._key(job_id))
+        return befintligt, False
 
     async def start(self, job_id: str) -> None:
         """Se MemoryJobStore.start — samma kontrakt. _merge förnyar dessutom

@@ -9,6 +9,38 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Den anonyma chatten får tak per besökare och ett dubbelsändningsskydd (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Widgeten och kundernas chattlänkar får egna tak per chattsession
+(100 LLM-anrop per timme, 300 per dygn) och per adress (200 per timme), ovanpå
+kundens timtak. Ett anrop bokförs redan när frågan tas emot. Ett meddelande som
+skickas om med samma `klient_id` ger samma jobb tillbaka. I Next-proxyn nekas
+anrop från främmande webbplatser, och en skurspärr per adress står före
+backenden.
+
+**Resonemanget.** Sebbe beställde för Livrustning-piloten "rate limiting per
+IP/session, max meddelandelängd, enkel bot-/spamskydd, och tak för
+tokenanvändning per session och dygn", eftersom "öppna publika endpoints utan
+begränsning är inte acceptabelt", och "dubbelsändningsskydd (idempotens) så
+inget meddelande försvinner eller dupliceras". Granskningen 2026-11-30 visade
+att den anonyma vägen bara hade kundens timtak, trots att både koden och
+`docs/WIDGET.md` påstod ett tak per IP. Sebbe gav klartecken till steget
+2026-12-01. Talen är valda av Claude så att ett vanligt samtal aldrig når dem
+(ett svar är runt fem anrop) och har inte mätts mot riktig trafik: de står som
+konstanter överst i `rate_limit_db.py` och är lätta att ändra.
+
+**I koden.** `snajp-support/app/api/rate_limit_db.py` (`anonyma_chattscopes`,
+`chatt_ip_id`, `forboka`), `app/api/chat.py` (`klient_id`, `_idem_nyckel`),
+`app/jobs/store.py` (`reservera`), `lib/snajp/anonymtak.ts` och de tre anonyma
+routerna under `app/api/snajp-support`, samt `components/snajp/SupportChat.tsx`
+(tidsgränser, omförsök, texten tillbaka i fältet, kundens kontaktvägar efter
+ett fel). Ingen migration: räknarna använder de befintliga `scope_kind`-värdena
+i `platform_rate_events`, sessionen som `user` med eget prefix. Adressen lagras
+bara som avtryck. Ingen captcha, och hur Railways kant skriver adresshuvudena
+är inte mätt; båda står utskrivna i `docs/WIDGET.md`.
+
+---
+
 ## 2026-11-30 — Livrustnings widget får raden "Behöver du hjälp?" ovanför knappen (Sebbe)
 
 **Beslut.** Ovanför chattknappen på Livrustnings sajt står en liten rad,
