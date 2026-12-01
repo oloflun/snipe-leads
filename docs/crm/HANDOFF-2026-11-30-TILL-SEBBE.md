@@ -380,7 +380,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 | § | Läge | Var |
 |---|---|---|
-| 2.1 Driftstegen i main | **Steg 1 och 2 är gjorda i main, på Sebbes ord för varje del:** kunden `snajp-hjalp`, nyckeln och basen (2026-11-30 22:29), tio testmärkta provfrågor, artikeln om lösenordet och nyckeln på web (2026-12-01 02:23), och den publika chattens bas (2026-12-01 08:15; prisfrågan på www.snajp.se besvaras utan belopp). **Hjälp och fel är inte sedd inloggad än.** Steg 3 och 4 är inte gjorda | `scripts/snajps_egna_kunder.py`, `scripts/railway_token.py`, `scripts/railway.py` |
+| 2.1 Driftstegen i main | **Steg 1 och 2 är gjorda i main, på Sebbes ord för varje del:** kunden `snajp-hjalp`, nyckeln och basen (2026-11-30 22:29), tio testmärkta provfrågor, artikeln om lösenordet och nyckeln på web (2026-12-01 02:23), och den publika chattens bas (2026-12-01 08:15; prisfrågan på www.snajp.se besvaras utan belopp). **Hjälp och fel sedd inloggad 2026-12-01, och frågan besvarades.** Steg 3 och 4 är inte gjorda | `scripts/snajps_egna_kunder.py`, `scripts/railway_token.py`, `scripts/railway.py` |
 | 2.2 Genomgången av Leads-kundens väg | **inte gjord**: testkunden i main är godkänd 2026-11-30, men ingen testkund är skapad än (väntar på samma token) | |
 | 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
 | 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
@@ -420,8 +420,11 @@ stegen står.** Två hinder, och inget av dem går att lösa från agenten:
    och nya kunder landar fortfarande i `/dashboard` så länge `CRM_NYA_KUNDER` är av. Sedan sätts
    testkundens arbetsyta till `crm` i Admin, § 2.2 görs, och `CRM_NYA_KUNDER=1` sätts sist (då prövas
    också raden om att onboardingen landar i `/crm/oversikt`). Det förutsätter att ingen riktig kunds
-   arbetsyta redan har läget `crm` i main: det syns i Admin och går inte att läsa härifrån. Flaggan är
-   inte satt.
+   arbetsyta redan har läget `crm` i main. Koden talar för att ingen har det: läget skrivs bara av
+   `set_workspace_yta` genom `lib/actions/yta.ts`, som svarar `avstangd` med flaggan av, och onboardingen
+   skriver det bara med båda flaggorna på (`lib/vaxling-server.ts`). Flaggan har aldrig varit satt i
+   main. Det är läst ur koden, inte ur databasen: Admin visar inte läget med flaggan av
+   (`app/admin/kunder/[id]/page.tsx`), och mains databas nås inte härifrån. Flaggan är inte satt.
 2. **Inloggningen.** Agenten för aldrig in ett lösenord och skapar därför inget konto. Sebbe skapar
    testkontot och loggar in i appens webbläsarpanel; resten gör agenten inloggad. Receptet: Skapa konto
    på www.snajp.se med en adress Sebbe äger, och i onboardingen företagsnamnet "Testkund Sebbe", rutan
@@ -484,7 +487,7 @@ PR:ens 41 commits.
   `python scripts/snajps_egna_kunder.py web --env main --apply` satte `SNAJP_KEY_SNAJP_HJALP` på web och
   startade om tjänsten. Före: senaste deploy SUCCESS på commit `e1088d81` (toppen av `main`), `/api/health`
   200. Samma commit byggdes om, så ingen kod ändrades. Efter: bygget syntes 02:23:44 och var klart 02:24:46 (SUCCESS, samma commit), variabeln finns på web, och `/api/health` svarade 200 vid varje läsning under bygget. Startsidan svarar 200, och hjälpens väg svarar 401 för den som inte är inloggad.
-- **Det inloggade provet (stegets "klart när"):** **inte gjort.** Agenten för aldrig in ett lösenord, och den inbyggda webbläsaren hade ingen session på www.snajp.se. Sebbe öppnar Hjälp och fel i main och ställer en fråga; först då är stegets "klart när" uppfyllt. Verifierat fram till dess: agenten svarar genom API:t med hjälpens nyckel, nyckeln sitter på web och deployen är klar.
+- **Det inloggade provet (stegets "klart när"): gjort 2026-12-01 förmiddag.** Sebbe loggade in som plattformsadmin i appens webbläsarpanel, och agenten öppnade Hjälp och fel från kontomenyn i `/crm/oversikt` i main. Rutan öppnades utan 503, och frågan "Hur kör jag Iris?" fick ett svar i tre steg som följer artikeln. Två saker syntes, båda kända och rättade i PR 120: frågans egen bubbla visar ingen text i Snajp CRM (mörk text på mörk botten; `text-inherit` i `SupportChat.tsx`), och svaret beskriver arbetsytans knappar fast frågan ställdes i Snajp CRM, eftersom main bara bär arbetsytans artiklar tills PR 120 är släppt. Frågan ligger som ett ärende hos hjälpens kund i main.
 - **Åtta av de 34 artiklarna bär text som inte står på grenen `main` än** (PR 120): fyra av Snajps
   allmänna (Om Snajp, Priser och paket, Ingenting skickas utan att kunden godkänt det, Komma igång), tre
   av hjälpens egna (en mening vardera i Samtal och Inställningar, och första meningen i Rapportera ett
