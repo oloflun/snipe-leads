@@ -77,6 +77,41 @@ def test_widgetens_skript_borta_larmar_och_sager_vad_det_betyder():
     assert "HTTP 404" in rader[0] and "kundernas sajter" in rader[0]
 
 
+def test_med_widgetnyckel_provas_chattens_sida_och_dess_installningar():
+    """widget.js kan svara 200 medan chatten bakom knappen är trasig: sidan i
+    iframen (/embed/<nyckel>) och knappens inställningar (/api/widget/<nyckel>)
+    är egna vägar. De prövas för nyckeln i WIDGET_NYCKEL."""
+    nyckel = "pk_test_0123456789abcdef"
+    embed = f"https://www.snajp.se/embed/{nyckel}"
+    konfig = f"https://www.snajp.se/api/widget/{nyckel}"
+
+    friskt = {**FRISK, embed: (200, None), konfig: (200, {"v": 1})}
+    assert overvakning.avvikelser(_hamtare(friskt), widget_nyckel=nyckel) == []
+
+    rader = overvakning.avvikelser(_hamtare({**friskt, embed: (404, None)}), widget_nyckel=nyckel)
+    assert len(rader) == 1 and "HTTP 404" in rader[0] and embed in rader[0]
+
+    rader = overvakning.avvikelser(_hamtare({**friskt, konfig: (500, None)}), widget_nyckel=nyckel)
+    assert len(rader) == 1 and "HTTP 500" in rader[0] and konfig in rader[0]
+
+
+def test_utan_widgetnyckel_provas_bara_det_som_fanns_forut():
+    """/api/widget/ finns inte i produktionen före releasen. Utan nyckel får
+    de två vägarna inte ens hämtas: hämtaren här känner inte till dem."""
+    assert overvakning.avvikelser(_hamtare(FRISK)) == []
+    assert overvakning.avvikelser(_hamtare(FRISK), widget_nyckel="  ") == []
+
+
+def test_widgetnyckeln_las_ur_miljon(monkeypatch):
+    monkeypatch.delenv("WIDGET_NYCKEL", raising=False)
+    assert overvakning.widget_nyckel_ur_miljon() is None
+    monkeypatch.setenv("WIDGET_NYCKEL", " pk_test_0123456789abcdef ")
+    assert overvakning.widget_nyckel_ur_miljon() == "pk_test_0123456789abcdef"
+    # Ett värde som inte ser ut som en publik nyckel hamnar inte i en adress.
+    monkeypatch.setenv("WIDGET_NYCKEL", "../admin?x=1")
+    assert overvakning.widget_nyckel_ur_miljon() is None
+
+
 def test_webbens_egen_halsokontroll_larmar_nar_databasen_inte_nas():
     svar = {**FRISK, overvakning.WEBB_HALSA_URL: (503, None)}
     rader = overvakning.avvikelser(_hamtare(svar))

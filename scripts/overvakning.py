@@ -124,8 +124,26 @@ def _falt(url: str, namn: str, svar: Svar, vantat: dict[str, str], vid_fel: str)
     return ut
 
 
-def avvikelser(hamtare: Callable[[str], Svar] = hamta) -> list[str]:
-    """Ren mot `hamtare`: det som skiljer produktionen från det friska läget."""
+#: En publik widgetnyckel (lib/tenants/*.ts, `publicKey`). Bara ett sådant
+#: värde får hamna i en adress som skriptet hämtar.
+_WIDGETNYCKEL = re.compile(r"^pk_[A-Za-z0-9_]{8,80}$")
+
+
+def widget_nyckel_ur_miljon() -> str | None:
+    """Nyckeln i WIDGET_NYCKEL, eller None när den saknas eller inte ser ut
+    som en publik nyckel."""
+    varde = (os.environ.get("WIDGET_NYCKEL") or "").strip()
+    return varde if _WIDGETNYCKEL.match(varde) else None
+
+
+def avvikelser(hamtare: Callable[[str], Svar] = hamta, *, widget_nyckel: str | None = None) -> list[str]:
+    """Ren mot `hamtare`: det som skiljer produktionen från det friska läget.
+
+    Med `widget_nyckel` prövas också chattens sida och knappens inställningar
+    för den kunden. widget.js kan svara 200 medan chatten bakom knappen är
+    trasig. Utan nyckel hämtas de inte: /api/widget/ finns inte i en miljö som
+    inte fått widgetarbetet.
+    """
     ut: list[str] = []
     kod, _ = hamtare(WEBB_URL)
     if kod != 200:
@@ -145,6 +163,16 @@ def avvikelser(hamtare: Callable[[str], Svar] = hamta) -> list[str]:
             f"Chattwidgetens skript {WIDGET_URL} svarade HTTP {kod} (väntat 200): "
             "chattknappen laddas inte på kundernas sajter."
         )
+    nyckel = (widget_nyckel or "").strip()
+    if nyckel:
+        bas = WEBB_URL.rstrip("/")
+        for url, betyder in (
+            (f"{bas}/embed/{nyckel}", "chattfönstret öppnas inte när besökaren trycker på knappen"),
+            (f"{bas}/api/widget/{nyckel}", "knappen får inte kundens utseende och texter"),
+        ):
+            kod, _ = hamtare(url)
+            if kod != 200:
+                ut.append(f"Chattwidgeten {url} svarade HTTP {kod} (väntat 200): {betyder}.")
     return ut
 
 
@@ -205,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
 
     rader: list[str] = []
     for forsok in range(1, FORSOK + 1):
-        rader = avvikelser()
+        rader = avvikelser(widget_nyckel=widget_nyckel_ur_miljon())
         if not rader:
             break
         print(f"Försök {forsok} avvek:", *rader, sep="\n  ", flush=True)

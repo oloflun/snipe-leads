@@ -243,3 +243,110 @@ async def test_ett_lyckat_chattjobb_bokfors_som_lyckat(caplog):
     assert (await jobs.get(job_id))["status"] == "completed"
     poster = [p for p in caplog.records if p.name == "snajp-support.chatt"]
     assert len(poster) == 1 and poster[0].falt["utfall"] == "ok" and poster[0].falt["ms"] >= 0
+
+
+# -- Stopp: besökare som nekas innan något jobb finns (2026-12-01) ------------
+#
+# Felprocentlarmet ser bara körningar. En besökare som stoppas av ett tak, en
+# slut budget eller en full kö får aldrig ett jobb, och syntes därför ingenstans.
+# Sedan chatten slutade visa serverns texter (lib/snajp/chattbesked.ts) är det
+# här det enda stället vi ser dem.
+
+
+async def test_tio_stopp_av_samma_slag_larmar_en_gang(mejl):
+    storage = MemoryStorage()
+    for _ in range(9):
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="tak_timme")
+    assert mejl == []
+
+    await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="tak_timme")
+    assert len(mejl) == 1
+    larm = mejl[0]
+    assert larm["rubrik"] == "Besökare stoppas i chatten"
+    assert "10" in larm["vad"] and "tak_timme" in larm["vad"]
+    assert larm["tenant_id"] == "t-1"
+    assert larm["nyckel"].startswith("chattstopp:t-1:tak_timme:")
+
+    handelser = [h for h in storage.platform_events if h["detail"].get("klass") == "chattstopp"]
+    assert len(handelser) == 1
+    assert handelser[0]["level"] == "warning"
+    assert handelser[0]["detail"]["slag"] == "tak_timme" and handelser[0]["detail"]["antal"] == 10
+
+    # Samma timme: fler stopp ger inget nytt larm.
+    for _ in range(15):
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="tak_timme")
+    assert len(mejl) == 1
+
+
+async def test_stopp_raknas_per_kund_och_slag(mejl):
+    storage = MemoryStorage()
+    for _ in range(9):
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="tak_timme")
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="budget")
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-2", slag="tak_timme")
+    assert mejl == []
+
+    # Den tionde av ett slag för en kund larmar, och bara den.
+    await chattlarm.bokfor_stopp(storage, tenant_id="t-2", slag="tak_timme")
+    assert [(m["tenant_id"], m["nyckel"].split(":")[2]) for m in mejl] == [("t-2", "tak_timme")]
+
+
+async def test_stopp_aldre_an_en_timme_raknas_inte(mejl, monkeypatch):
+    storage = MemoryStorage()
+    klocka = {"nu": 1000.0}
+    monkeypatch.setattr(chattlarm.time, "monotonic", lambda: klocka["nu"])
+    for _ in range(9):
+        await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="ko_full")
+    klocka["nu"] += chattlarm.STOPP_FONSTER_SEKUNDER + 1
+    await chattlarm.bokfor_stopp(storage, tenant_id="t-1", slag="ko_full")
+    assert mejl == []
+
+
+async def test_stopploggen_bar_slag_och_kund_men_ingen_text(caplog):
+    with caplog.at_level(logging.INFO, logger="snajp-support.chatt"):
+        await chattlarm.bokfor_stopp(MemoryStorage(), tenant_id="t-1", slag="tak_dygn")
+    rader = [r for r in caplog.records if getattr(r, "falt", {}).get("handelse") == "chattstopp"]
+    assert len(rader) == 1
+    assert rader[0].falt == {"handelse": "chattstopp", "slag": "tak_dygn", "tenant": "t-1"}
+    assert rader[0].levelno == logging.WARNING
+
+
+async def test_stoppbokforingen_kastar_aldrig(mejl):
+    class Trasig:
+        def __getattr__(self, _namn):
+            raise RuntimeError("lagringen svarar inte")
+
+    for _ in range(12):
+        await chattlarm.bokfor_stopp(Trasig(), tenant_id="t-1", slag="tak_timme")  # ska inte kasta
+
+
+async def test_talen_for_stopplarmet():
+    assert chattlarm.STOPP_FONSTER_SEKUNDER == 3600
+    assert chattlarm.STOPP_MINST == 10
+    assert chattlarm.KOTID_LARM_S == 60
+
+
+# -- Kötid ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("vantat_s", "fel"), [(61, 1), (59, 0)])
+async def test_lang_kotid_raknas_som_fel_i_felprocentlarmet(vantat_s, fel):
+    """En fråga som stått i kö i över en minut är ett fel för besökaren, också
+    om svaret sedan blir bra. Utan det såg larmet en full kö som en frisk chatt."""
+    import time as _time
+
+    from app.api import chat as chat_api
+
+    jobs = MemoryJobStore()
+    job_id = await jobs.create(tenant_id="t-1", status="queued")
+    jobs.jobs[job_id]["created"] = _time.time() - vantat_s
+    app_state = SimpleNamespace(storage=MemoryStorage(), jobs=jobs)
+
+    with patch("app.api.chat._process", new=AsyncMock()):
+        await chat_api.hantera_strom_jobb(
+            app_state, {"job_id": job_id, "tenant_id": "t-1", "message": "Hej", "customer_email": None}
+        )
+
+    lage = chattlarm._fonster.lage(_time.monotonic())
+    assert lage.fel == fel
+    assert lage.klasser == ({"kotid": 1} if fel else {})

@@ -267,6 +267,20 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
     # omtaget dubblettsäkert.)
     if befintligt.get("status") == "completed":
         return
+    # Frågan har stått länge i kö innan en arbetare tog den. För besökaren är
+    # det ett fel, också om svaret sedan blir bra, och felprocentlarmet ska se
+    # det: annars ser en full kö ut som en frisk chatt.
+    kotid_s = float(befintligt.get("kotid_s") or 0)
+    if kotid_s > chattlarm.KOTID_LARM_S:
+        await chattlarm.bokfor(
+            app_state.storage,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            lyckades=False,
+            ms=kotid_s * 1000,
+            klass="kotid",
+            is_test=bool(payload.get("is_test")),
+        )
     aterta = None
     if befintligt.get("ticket_id") and befintligt.get("conversation_id"):
         aterta = {
@@ -447,6 +461,7 @@ async def chat(
         # koden, och meddelandet ska gå att förstå utan att läsa loggen.
         # Chatten översätter koden (lib/snajp/chattbesked.ts); texten är det
         # en äldre klient visar.
+        await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag=error.kod)
         raise HTTPException(status_code=429, detail={"message": str(error), "kod": error.kod}) from error
 
     # Supportbudgeten (app/budget.py): dygnstaket i tokens, med 80 %-larm.
@@ -455,6 +470,7 @@ async def chat(
     try:
         await kontrollera_support_budget(request.app.state.storage, tenant["tenant_id"])
     except SupportBudgetExceededError as error:
+        await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag="budget")
         raise HTTPException(status_code=429, detail={"message": str(error), "kod": "budget"}) from error
 
     # Kön prövas sist av avvisningarna: den är gemensam för alla kunder, och
@@ -467,6 +483,7 @@ async def chat(
         except Exception:  # noqa: BLE001 — en kölängd som inte går att läsa stänger inte chatten
             vantande = None
         if vantande is not None and vantande > MAX_VANTANDE:
+            await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag="ko_full")
             raise HTTPException(
                 status_code=429,
                 detail={"message": KO_FULL_TEXT, "kod": "ko_full"},
@@ -533,6 +550,9 @@ async def chat(
             # jobbet i upp till en timme.
             logger.warning("chatt: köläggningen föll för jobb %s (%s)", job_id, type(fel).__name__)
             await _stang_dott_jobb(jobs, job_id, idem)
+            await chattlarm.bokfor_stopp(
+                request.app.state.storage, tenant_id=tenant["tenant_id"], slag="kunde_inte_ta_emot"
+            )
             raise HTTPException(
                 status_code=503, detail={"message": ALLMANT_FEL, "kod": "kunde_inte_ta_emot"}
             ) from fel
