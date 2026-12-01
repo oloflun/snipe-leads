@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fastext, pollpaus, POLL_FORSOK } from "./chattfas.ts";
+import { EFTERPOLL_FORSOK, EFTERPOLL_PAUS_MS, efterpollUtfall, fastext, pollpaus, POLL_FORSOK } from "./chattfas.ts";
 
 test("varje skede har en egen text på båda språken", () => {
   const texter = ["laser", "soker", "skriver", "kontrollerar"].map((f) => fastext(f));
@@ -47,4 +47,28 @@ test("pollningen glesnar och ger inte upp tidigare än förut", () => {
   for (let forsok = 0; forsok < POLL_FORSOK; forsok += 1) total += pollpaus(forsok);
   // Förut: 5 × 0,8 s + 85 × 2 s = 174 s.
   assert.ok(total >= 174_000, `väntar bara ${total} ms`);
+});
+
+test("efter att chatten slutat vänta hämtas svaret var femte sekund i tio minuter", () => {
+  assert.equal(EFTERPOLL_PAUS_MS, 5000);
+  assert.equal(EFTERPOLL_FORSOK * EFTERPOLL_PAUS_MS, 10 * 60 * 1000);
+});
+
+test("ett sent jobb är klart, fallet eller väntar", () => {
+  assert.equal(efterpollUtfall({ status: "completed", result: { reply: "Hej" } }), "klart");
+  assert.equal(efterpollUtfall({ status: "failed", error: "x" }), "fallet");
+  // Jobbet finns inte längre: det kommer inte tillbaka.
+  assert.equal(efterpollUtfall({ httpStatus: 404, error: "Jobbet finns inte." }), "fallet");
+  for (const pagar of [
+    { status: "queued" },
+    { status: "processing", fas: "skriver" },
+    // Skurspärr, backend som startar om, eller ett svar utan läge: fråga igen.
+    { httpStatus: 429, error: "många frågor" },
+    { offline: true },
+    {},
+    // Klart utan resultat är inte ett svar att visa.
+    { status: "completed" }
+  ]) {
+    assert.equal(efterpollUtfall(pagar), "vantar", JSON.stringify(pagar));
+  }
 });

@@ -50,3 +50,34 @@ export function pollpaus(forsok: number): number {
   if (forsok < 50) return 1500;
   return 2500;
 }
+
+/**
+ * Efter att chatten slutat vänta aktivt (POLL_FORSOK) hämtas svaret vidare i
+ * bakgrunden: var femte sekund i tio minuter, så länge som jobbet får ta
+ * (snajp-support/app/jobs/store.py). Fältet är upplåst under tiden. Förut
+ * visades ett svar som kom efter tre och en halv minut aldrig, bara efter en
+ * omladdning.
+ */
+export const EFTERPOLL_PAUS_MS = 5000;
+export const EFTERPOLL_FORSOK = 120;
+
+// Jobbsvaret bär fler fält (fel, fas, offline). Bara de här tre avgör utfallet.
+type Jobblage = {
+  httpStatus?: number;
+  status?: string;
+  result?: unknown;
+  [annat: string]: unknown;
+};
+
+/**
+ * Vad en hämtning i bakgrunden betyder: svaret är klart, jobbet har fallit
+ * (eller finns inte längre), eller så är det bara att fråga igen. Allt som
+ * inte är ett tydligt slut är "vantar": en skurspärr, en backend som startar
+ * om och ett svar utan läge går alla över av sig själva.
+ */
+export function efterpollUtfall(jobb: Jobblage): "klart" | "fallet" | "vantar" {
+  if (jobb.httpStatus === 404) return "fallet";
+  if (jobb.status === "failed") return "fallet";
+  if (jobb.status === "completed" && jobb.result) return "klart";
+  return "vantar";
+}
