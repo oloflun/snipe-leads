@@ -64,9 +64,10 @@ inga konsolfel, och att förlopp och utfall står kvar efter en omladdning (proj
 ## Körd 2026-12-01, delvis
 
 Körd i main med testkunden `testkund-29ba1597` (Antons beslut i handoffen 2026-11-30, inte någon av de två
-vägarna ovan), i appens webbläsarpanel på 552 px och på svenska. Rollen B är prövad i det nya gränssnittet.
+vägarna ovan), i appens webbläsarpanel. Rollen B är prövad i det nya gränssnittet: 1440 och 390 utan vågrät
+rullning på någon sida, mörkt läge (översikten och utkastets panel) och engelska.
 Rollen K är bara prövad i arbetsytan, eftersom `CRM_FOR_KUNDER` är av i main. L, W och den andra testkunden
-är inte prövade. 1440, mörkt läge och engelska i det nya gränssnittet är inte prövade. Grinden är alltså
+är inte prövade. Grinden är alltså
 inte passerad. Detaljerna står i `HANDOFF-2026-11-30-TILL-SEBBE.md` § 10.
 
 ## När något fallerar

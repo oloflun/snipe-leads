@@ -475,7 +475,12 @@ Konversationer, Samtal, Uppföljningar och Kampanjer öppnas också utan fel (to
 och inga kontaktade leads). `/crm/bolag` visar sidan om tillägget, och CRM-API:t svarar 403 `addon_missing`.
 Utfallet per rad står i `TESTPLAN-LEADS-VAXLING.md`.
 
-Fyra saker att ta ställning till, ingen av dem rättad:
+**Bredd, tema och språk i kundbesöket:** 1440 och 390 är prövade på Översikt, Leads-översikt, Leads,
+Utkast, Körningar, Listor, Kampanjer och Inställningar: ingen sida rullar i sidled. Menyn bär de nio
+Leads-vyerna på 1440. Mörkt läge är sett på översikten och i utkastets panel, och engelskan slår igenom
+i skalet, bandet och sidorna. Språk och tema är återställda efteråt.
+
+Fem saker att ta ställning till, ingen av dem rättad:
 
 1. **Ett anrop till CRM-API:t på varje sida.** Skalet frågar `/api/snajp-support/crm/v1/me` en gång
    (`components/crm/app/Tillagg.tsx`), och en Leads-kund får 403. Det är avsett, men det ger ett rött fel i
@@ -489,6 +494,9 @@ Fyra saker att ta ställning till, ingen av dem rättad:
    I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
 4. **En okänd adress under `/crm`** (`/crm/finns-inte`) ger 404 med den allmänna 404-sidan, inte skalets
    form som testplanens rad 4 väntar sig.
+5. **Körningens utfall står på svenska i den engelska vyn** ("Done. 79 undersökta, 63 bortvalda …").
+   Texten skrivs av backenden och visas som den är (`app/leads/korning.py`), så regeln om två språk
+   håller inte där. Samma sak gäller den allmänna 404-sidan.
 Avvisa och Skriv om är också stängda i kundbesöket. (En första läsning hittade en öppen Avvisa-knapp;
 det var bekräftelsedialogens dolda knapp, inte den synliga. Kontrollerat i sidan 2026-12-01.)
 
