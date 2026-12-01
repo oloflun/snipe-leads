@@ -380,7 +380,7 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 
 | § | Läge | Var |
 |---|---|---|
-| 2.1 Driftstegen i main | **Steg 1 är gjort i main, på Sebbes ord för varje del:** kunden `snajp-hjalp`, nyckeln och basen (2026-11-30 22:29), tio testmärkta provfrågor, artikeln om lösenordet och nyckeln på web (2026-12-01 02:23). **Inte sett inloggad än.** Steg 2 till 4 är inte gjorda | `scripts/snajps_egna_kunder.py`, `scripts/railway_token.py`, `scripts/railway.py` |
+| 2.1 Driftstegen i main | **Steg 1 och 2 är gjorda i main, på Sebbes ord för varje del:** kunden `snajp-hjalp`, nyckeln och basen (2026-11-30 22:29), tio testmärkta provfrågor, artikeln om lösenordet och nyckeln på web (2026-12-01 02:23), och den publika chattens bas (2026-12-01 08:15; prisfrågan på www.snajp.se besvaras utan belopp). **Hjälp och fel är inte sedd inloggad än.** Steg 3 och 4 är inte gjorda | `scripts/snajps_egna_kunder.py`, `scripts/railway_token.py`, `scripts/railway.py` |
 | 2.2 Genomgången av Leads-kundens väg | **inte gjord**: testkunden i main är godkänd 2026-11-30, men ingen testkund är skapad än (väntar på samma token) | |
 | 2.3 Varje fel når oss direkt | **byggt och testat**: backend, webb, besked. Inte sett inloggat | `snajp-support/app/felrapport.py`, `api/felrapporter.py`, `lib/felrapport.ts`, `components/Felrapportor.tsx`, `instrumentation.ts`, `docs/BESLUT.md` |
 | 2.4 steg 1 Spärren | **byggd och testad**: utkast med tre månaders provperiod går inte ut, inte heller godkända | `snajp-support/app/leads/scheduler.py` |
@@ -392,9 +392,9 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
 | 4.2 Dialogen | **byggd, testad och sedd i bild** (1440 och 390, ljust och mörkt). Potten är byggd men avstängd (`LEADS_POTT`), "möte" förklaras | `components/crm/app/iris/AutopilotForslag.tsx`, `snajp-support/app/leads/autopilotforslag.py`, `app/api/leads_autopilot.py` |
 | 4.3 Uppföljningarna och kvoten | **byggt och testat**: historiken utredd (`docs/BESLUT.md`), autopilotens uppföljningar dras av kvoten, kundens egna gör det inte | `snajp-support/app/leads/dagstak.py`, `follow_up_generator.py`, `app/storage/*` |
 | 5 Kundens API för egna listor och data | **hårdtestat och rättat**: 10 910 av 25 920 värden rätt före, 25 920 efter. Hålet för kund utan arbetsyta stängt. **Leads-kundens väg väntar på Anton** | `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`, `snajp-support/tests/crm/test_hardtest_kunddata.py`, `tests/crm/kunddata.py`, `tests/leads/test_import_eget_system.py` |
-| 6 Snajps egen supportagent | **byggd, testad och sedd i bild; i main är hjälpens kund, bas och nyckel på plats**: 17 artiklar om Snajp CRM bundna till källan, agenten ser bara artiklarna för kundens gränssnitt, basen följer filen vid uppstart, 63 kundfrågor prövade mot svensk fulltext. **Kunden `snajp-hjalp` finns i main sedan 2026-11-30 22:29 med arbetsytans artiklar, och nyckeln sitter på web sedan 2026-12-01 02:23** | `snajp-support/app/tenants/snajp_hjalp.py`, `snajp_hjalp_crm.py`, `egen_kb.py`, `tests/test_snajp_hjalp_kb.py`, `tests/db/test_hjalp_kb_sok.py` |
+| 6 Snajps egen supportagent | **byggd, testad och sedd i bild; i main är hjälpens kund, bas och nyckel på plats**: 17 artiklar om Snajp CRM bundna till källan, agenten ser bara artiklarna för kundens gränssnitt, basen följer filen vid uppstart, 63 kundfrågor prövade mot svensk fulltext. **Kunden `snajp-hjalp` finns i main sedan 2026-11-30 22:29 med arbetsytans artiklar, och nyckeln sitter på web sedan 2026-12-01 02:23. Chatten på snajp.se svarar ur `main`-grenens artiklar sedan 2026-12-01 08:15** | `snajp-support/app/tenants/snajp_hjalp.py`, `snajp_hjalp_crm.py`, `egen_kb.py`, `tests/test_snajp_hjalp_kb.py`, `tests/db/test_hjalp_kb_sok.py` |
 
-**§ 2.1, läget 2026-12-01 02:40: steg 1 är gjort. Steg 2 till 4 är orörda, och inget annat är ändrat i main.**
+**§ 2.1, läget 2026-12-01 08:45: steg 1 och 2 är gjorda. Steg 3 och 4 är orörda, och inget annat är ändrat i main.**
 
 - **Gjort 2026-11-30 22:29, på Sebbes uttryckliga ja till just det här steget:**
   `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply`.
@@ -441,6 +441,42 @@ kunden körs, och fråga Anton om skillnaden är avsiktlig.
   hellre ha `main`:s lydelse där tills PR 120 är mergad läggs den in med samma skript.
 - **Artiklarna om Snajp CRM ligger INTE i main** (`--bara-klassisk`). Mains kod väljer inte artiklar
   efter gränssnitt förrän PR 120 är släppt. När den är det fyller uppstarten på dem av sig själv.
+- **Steg 2, den publika chattens bas, 2026-12-01 08:15, på Sebbes ja ("kör steg 2"):**
+  `python scripts/snajps_egna_kunder.py bas --kund snajp --env main --fran-gren origin/main --apply`.
+  Torrkört först samma morgon mot `origin/main` på `e1088d81`, med samma utfall som 2026-11-30. Basen gick
+  från 14 till 18 artiklar: 6 nya, 8 bytta, och de 2 förlegade rubrikerna borta (`Hur man kommer igång,
+  och hur lång tid det tar` och `Sparas kvittona som laddas upp till bokföringsagenten?`). Läst tillbaka:
+  alla 18 i filen finns, och basen bär inget utöver dem. Texten är grenen `main`:s egen, alltså utan
+  rättningarna från § 6, och filen bär inget belopp i kronor.
+- **Stegets "klart när", sett 2026-12-01 08:16 till 08:20:**
+  - Webbens nyckel för chatten (`SNAJP_KEY_SNAJP` på web i main) är samma som basen fylldes med, jämfört
+    på sha256 utan att något värde skrivits ut. Chatten på snajp.se läser alltså den basen.
+  - En testmärkt fråga genom API:t, "Vad kostar Snajp?": agenten fick `Priser och paket`, `Volymer och
+    vad som kostar extra` och `Kontakt med Snajp` och svarade "Vi har inga fasta priser. Paketet sätts
+    per kund, efter volymen och vilka delar du använder, och vi sätter gärna ihop ett förslag åt dig. Hör
+    av dig till kontakt@snajp.se eller boka en demo på /boka-demo."
+  - Chatten på www.snajp.se/support, i webbläsaren, med chattens egen föreslagna fråga "Vad kostar Snajp
+    och vad ingår i paketen?": de tre paketen, 150 prospekt och 300 mejl per månad för Leads, "Vi har
+    inga fasta priser, utan priset sätts per kund utifrån volym och vilka delar du använder", och
+    kontakt@snajp.se eller en demo på snajp.se/boka-demo. Inget belopp. Innebörden är den i `lib/faq.ts`
+    (pris efter behov, demo, prisförslag); ordalydelsen är artikelns.
+  - **Den frågan är inte testmärkt.** En besökare kan inte märka sin fråga som test, och ska inte kunna
+    det (nästa punkt). Ett ärende från en besökare med den frågan ligger därför hos kunden `snajp` i
+    main, 2026-12-01 08:20. Det är mitt.
+  - Svaret sa "obegränsade chattar och e-posttriage". Orden "och e-posttriage" står inte i filens
+    artiklar; resten av svaret följer dem.
+- **Fynd under provet, rättat i PR 120: den publika chattvägen släppte igenom `is_test`.**
+  `app/api/snajp-support/chat/route.ts` tog bort `arbetsyta` men skickade `is_test` vidare. En besökare
+  som själv satte fältet fick sin chatt märkt som test: ärendet räknas då inte som kundvolym och visas
+  inte bland kundens ärenden (om kunden inte valt att visa testärenden), och agenten får kundens
+  rättningar från testchatten i prompten (kalibreringsblocket i `support_agent.py`). Det gäller varje
+  kunds publika chatt och står så i main i dag. Rättat: den anonyma vägen tar bort fältet
+  (`lib/snajp/anonymChatt.ts`, sju nodtester). Felet uppstod när fältet lades till i backendens schema
+  utan att vägen rördes, så varje fält i `ChatRequest` är nu klassat där, och ett test i INV-SEC-010
+  (som Verify kör) fäller ett nytt fält som ingen har klassat. Jag har inte använt luckan: proven ovan gick med
+  kundens egen nyckel (testmärkt) och som vanlig besökare. Bedömning: låg risk, eftersom ingen annans
+  data nås och takten gäller som förut (den läser inte fältet), men rättningen når main först när PR 120
+  släpps. Skälet står i `docs/BESLUT.md`, 2026-12-01.
 
 - `scripts/railway.py:gql` tar nu en projekttoken: `RAILWAY_PROJECT_TOKEN` (miljön eller `.env.deploy`) går
   i huvudet `Project-Access-Token` och går före `RAILWAY_TOKEN`. En avvisad projekttoken går aldrig vidare
@@ -522,7 +558,7 @@ den nu, och ingen annan formulering står i de 5 012 utkasten utan att spärren 
 **Att avgöra:** de 2 244 godkända utkasten behåller sitt godkännande och går ut med två månader när
 sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg till `--till-granskning`.
 
-**§ 6, läget 2026-11-30 kväll: klart i kod, inget gjort i någon miljö.**
+**§ 6, läget 2026-12-01 morgon: klart i kod. I main är hjälpens kund och den publika chattens bas på plats (§ 2.1 ovan).**
 
 - **Vad som var fel:** hjälpens artiklar beskrev bara arbetsytan, och agenten fick inte veta var kunden
   stod. En kund i Snajp CRM hade fått det gamla gränssnittets knappar beskrivna.
@@ -554,6 +590,11 @@ sändfönstret öppnar. Vill Anton att en människa godkänner dem igen: lägg t
 - **Att avgöra av dig** (fem punkter i `docs/BESLUT.md`): provperioden i FAQ och chatt, formuleringen
   "inga köpta listor", menyn som står kvar öppen över hjälprutan på telefon, om synken ska ligga i
   uppstarten eller i migrationsjobbet, och cachen för frågor med arbetsytans siffror.
+- **Sedan dess, i main (utfallen står under § 2.1 ovan):** agentens svar med en riktig modell är prövat
+  med elva testmärkta frågor hos hjälpens kund, och chatten på snajp.se svarar ur `main`-grenens artiklar
+  sedan 2026-12-01 08:15. Rättningarna från § 6 i den publika basen (bland annat att "Vad är priset?"
+  hittar prisartikeln) når main med PR 120, när uppstarten synkar basen mot filen.
+- **Den publika chattvägen tar bort `is_test`** (funnet under provet 2026-12-01, se § 2.1 ovan).
 
 **§ 5, det Anton behöver veta och avgöra:**
 
