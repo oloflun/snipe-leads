@@ -9,6 +9,33 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Kunskaps-API:t följer kodbasens regler, inte beställningens form (Sebbe)
+
+**Beslut.** Det versionerade API:t mot kunskapsbasen (`/api/knowledge/v1`) byggs
+som en yta ovanpå det som finns och följer fyra regler där beställningen sa
+annat: nyckeln avgör kunden (ingen kund i sökvägen), inläsningen skriver utkast
+som en människa lägger till, företagsprofilen går in i samtalet som underlag och
+inte i systemprompten, och löpande omläsning hör till tillägget `kb_autoingest`.
+pgvector behålls; Chroma tas inte in.
+
+**Resonemanget.** Sebbe beställde ett "Knowledge/Onboarding-API" så att agenten
+"kan svara brett och korrekt från dag ett", med uppmaningen "bygg inte parallella
+system om något redan finns". Kartläggningen 2026-11-30 visade att det mesta
+fanns och att fyra punkter i beställningen krockade med INV-LEARN-001,
+INV-SEC-009/012, nyckelmodellen och tilläggslistan. På frågan om krockarna skulle
+tas med Anton eller om reglerna skulle följas valde Sebbe 2026-12-01 att följa
+"Snajps befintliga regler (förslag i stället för automatisk publicering, nyckeln
+avgör kund)". Skälet att behålla pgvector är Claudes: kundisoleringen är då samma
+RLS som för all annan kunddata, i stället för en andra databas med egen isolering.
+
+**I koden.** `snajp-support/app/api/kunskap_v1.py` (fas 1, elva vägar som
+anropar samma kod som `/api/kb`), och sitemapen läses först i
+`app/kb_skanning.py`. Faserna, det som inte är byggt och provet mot Livrustning
+står i `docs/PLAN-KUNSKAPS-API-2026-12-01.md`. Beställningens avsnitt om
+svarslogik kom aldrig fram i sin helhet och berör fas 3.
+
+---
+
 ## 2026-12-01 — Larm när chattsvaren misslyckas, och widgetens skript i övervakningen (Sebbe; trösklarna är Claudes förslag)
 
 **Beslut.** Api:t larmar själv när chattsvaren börjar misslyckas: minst tre fel

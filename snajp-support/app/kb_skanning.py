@@ -14,6 +14,7 @@ sparas via POST /api/kb.
 
 from __future__ import annotations
 
+import html
 import json
 import math
 import re
@@ -335,6 +336,64 @@ def las_robots(hamtare: Hamtare, webbplats: str) -> Robots:
     return Robots("hittad", parser, float(delay) if delay is not None else None)
 
 
+#: Sitemapen. Högst så många adresser läses ur den, ur högst tre filer (ett
+#: index och två av dess delar): en butik med tiotusen produktsidor ska inte
+#: kunna göra kön till en lista ingen hinner sortera.
+MAX_SITEMAP_ADRESSER = 200
+MAX_SITEMAP_FILER = 3
+#: Rank för sitemapens övriga sidor i den breda skanningen: efter startsidans
+#: meny, som är det sajten själv lyfter fram.
+SITEMAP_RANK = BRED_RANK + 1
+_LOC = re.compile(r"<loc>\s*(.*?)\s*</loc>", re.IGNORECASE | re.DOTALL)
+
+
+def las_sitemap(hamtare: Hamtare, webbplats: str, robots: Robots) -> list[str]:
+    """Adresserna i sajtens sitemap, på samma domän, i sitemapens ordning.
+
+    Sitemapen är sajtens egen lista över sina sidor. Utan den hittar
+    genomsökningen bara det som är länkat från startsidan, och en sida som
+    ligger två klick in (ett enskilt paket, en policy i en undermeny) lästes
+    aldrig. Den pekas ut i robots.txt (`Sitemap:`), annars prövas /sitemap.xml.
+
+    Läses med ett reguljärt uttryck och inte en XML-tolk: innehållet är
+    främmande, och en tolk hade behövt skyddas mot entitetsexpansion för att
+    hämta ut något så enkelt som en lista adresser. En sitemap som saknas,
+    inte går att hämta eller inte får hämtas ger en tom lista, aldrig ett fel:
+    genomsökningen går då som förut.
+    """
+    bas = urlparse(webbplats)
+    utpekade = list(robots.parser.site_maps() or [])
+    ko = [u for u in utpekade if samma_doman(u, webbplats)] or [f"{bas.scheme}://{bas.netloc}/sitemap.xml"]
+    lasta: set[str] = set()
+    adresser: list[str] = []
+    while ko and len(lasta) < MAX_SITEMAP_FILER and len(adresser) < MAX_SITEMAP_ADRESSER:
+        fil = ko.pop(0)
+        if fil in lasta or not robots.far_hamta(fil):
+            continue
+        lasta.add(fil)
+        try:
+            svar = hamtare.hamta(fil)
+        except HamtningsFel:
+            continue
+        if svar.status >= 400 or not samma_doman(svar.url, webbplats):
+            continue
+        ar_index = "<sitemapindex" in svar.text[:2000].lower()
+        for ra in _LOC.findall(svar.text):
+            adress = ra.strip()
+            if adress.startswith("<![CDATA[") and adress.endswith("]]>"):
+                adress = adress[9:-3].strip()
+            adress = html.unescape(adress)
+            if not samma_doman(adress, webbplats):
+                continue
+            if ar_index:
+                ko.append(adress)
+            else:
+                adresser.append(adress)
+                if len(adresser) >= MAX_SITEMAP_ADRESSER:
+                    break
+    return adresser
+
+
 # ---------------------------------------------------------------------------
 # HTML -> text
 # ---------------------------------------------------------------------------
@@ -524,6 +583,8 @@ class Genomsokning:
     fel: list[dict[str, str]] = field(default_factory=list)
     pdf_lankar: list[dict[str, str]] = field(default_factory=list)
     ej_hamtade: list[str] = field(default_factory=list)  # prioriterade men över sidtaket
+    #: Adresser på sajtens egen domän som stod i sitemapen (0 = ingen sitemap).
+    sitemap_adresser: int = 0
     #: Hämtade HTML-sidor med under 40 tecken egen text. Nästan alltid en
     #: klientrenderad sida: skriptet kör inget JavaScript, med flit — en
     #: headless-webbläsare är en helt annan attackyta och kostnad för en pilot.
@@ -543,6 +604,12 @@ def genomsok(
 ) -> Genomsokning:
     """Startsidan, sedan de prioriterade länkarna på samma domän, bästa först.
 
+    Sitemapens adresser (`las_sitemap`) läggs i samma kö som startsidans
+    länkar och rankas på samma sätt: en sida med ett prioriterat ord i
+    adressen hämtas tidigt också när ingen länk på startsidan leder dit. I
+    den breda skanningen fyller sitemapens övriga sidor de platser som blir
+    över efter menyn.
+
     `bred=True` (appens skanning) hämtar även startsidans övriga länkar, efter
     de prioriterade: för ett tjänsteföretag ÄR menyn erbjudandet — Livrustnings
     utbildningssidor träffar inget villkorsnyckelord men är precis det kunderna
@@ -559,6 +626,25 @@ def genomsok(
     sedda = {_besoksnyckel(start)}
     ordning = 0
     forsta = True
+
+    ur_sitemap = las_sitemap(hamtare, start, robots)
+    resultat.sitemap_adresser = len(ur_sitemap)
+    for adress in ur_sitemap:
+        try:
+            kanonisk = normalisera_webbplats(adress)
+        except Exception:  # noqa: BLE001 — en trasig adress hoppas över
+            continue
+        besok = _besoksnyckel(kanonisk)
+        if besok in sedda or urlparse(kanonisk).path.lower().endswith(".pdf"):
+            continue
+        rank = lank_prioritet(kanonisk, "")
+        if rank is None and bred and _far_hamtas_brett(kanonisk):
+            rank = SITEMAP_RANK
+        if rank is None:
+            continue
+        sedda.add(besok)
+        ordning += 1
+        ko.append((rank, ordning, kanonisk))
 
     while ko and len(resultat.sidor) < max_sidor:
         ko.sort()
@@ -1153,6 +1239,7 @@ async def skanna(
         "sidor": len(genomsokning.sidor),
         "lasbara_sidor": len(lasbara),
         "blockerade": len(genomsokning.blockerade),
+        "sitemap_adresser": genomsokning.sitemap_adresser,
         "artiklar": [
             {k: a[k] for k in ("title", "content", "category", "source_url", "confidence", "varningar")}
             for a in utkast.artiklar[:APP_MAX_ARTIKLAR]
