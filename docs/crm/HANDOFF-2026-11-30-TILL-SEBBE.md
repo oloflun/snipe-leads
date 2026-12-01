@@ -495,12 +495,10 @@ körningens utfall på engelska är kvar att ta ställning till:
    I arbetsytan är det rättat (ovan); här är det en fråga om var listan ska visas utan tillägget.
 4. **En okänd adress under `/crm`** (`/crm/finns-inte`) ger 404 med den allmänna 404-sidan, inte skalets
    form som testplanens rad 4 väntar sig.
-5. **Körningens utfall står på svenska i den engelska vyn** ("Done. 79 undersökta, 63 bortvalda …").
-   Texten skrivs av backenden och visas som den är (`app/leads/korning.py`), så regeln om två språk
-   håller inte där. Den allmänna 404-sidan hade samma brist och är rättad på grenen
-   (`components/SidanFinnsInte.tsx`): sedd lokalt på svenska och engelska, 1440 och 390, utan konsolfel.
-Avvisa och Skriv om är också stängda i kundbesöket. (En första läsning hittade en öppen Avvisa-knapp;
-det var bekräftelsedialogens dolda knapp, inte den synliga. Kontrollerat i sidan 2026-12-01.)
+5. **Körningens utfall stod på svenska i den engelska vyn: rättat på grenen.** Backenden lämnar nu
+   meningen på båda språken (`docs/BESLUT.md`, 2026-12-01). Kvar på svenska: felmeddelandet på en
+   körning som föll och skälen i tratten. Den allmänna 404-sidan hade samma brist och är också rättad
+   (`components/SidanFinnsInte.tsx`).
 
 **§ 2.2 i det nya gränssnittet: inte påbörjad, och den går inte att göra som kund i main som
 stegen står.** Två hinder, och inget av dem går att lösa från agenten:

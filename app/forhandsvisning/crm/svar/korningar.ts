@@ -159,6 +159,7 @@ const LIGGAREN: Liggarrad[] = [
       klar: true,
       slut_orsak: "klar",
       sammanfattning: "18 undersökta, 13 bortvalda: utanför målområdet, fel storlek, ingen kontaktmejl → 5 Iris-leads, 2 till ringlistan, 1 ej kvalificerad. 41 betalda sidhämtningar, 12 ur cachen.",
+      sammanfattning_en: "18 examined, 13 rejected: outside the target area, wrong size, no contact email → 5 Iris leads, 2 to the call list, 1 not qualified. 41 paid page fetches, 12 from the cache.",
       tratt: tratt(13, 1),
       jobs: jobb([2, 5, 13, 14, 15])
     })
@@ -181,6 +182,7 @@ const LIGGAREN: Liggarrad[] = [
       slut_orsak: "slut_pa_kandidater",
       flaskhals: "Utanför målområdet",
       sammanfattning: "40 undersökta, 37 bortvalda: utanför målområdet, fel storlek → 3 Iris-leads, 4 till ringlistan. Det som strypte mest: utanför målområdet. 88 betalda sidhämtningar, 30 ur cachen.",
+      sammanfattning_en: "40 examined, 37 rejected: outside the target area, wrong size → 3 Iris leads, 4 to the call list. What held it back most: outside the target area. 88 paid page fetches, 30 from the cache.",
       overrides: { geography: ["Kiruna"], roles: ["VD"] },
       tratt: tratt(37, 5),
       jobs: jobb([4, 7, 30, 32])
@@ -209,7 +211,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(299),
     completed_at: iso(299),
     error: null,
-    korning: korning({ mal: 2, levererade: 2, undersokta: 6, rundor: 1, klar: true, slut_orsak: "klar", scope: "research", is_test: true, sammanfattning: "6 undersökta, 4 bortvalda: fel storlek → 2 Iris-leads.", tratt: tratt(4, 9), jobs: jobb([29, 31]) })
+    korning: korning({ mal: 2, levererade: 2, undersokta: 6, rundor: 1, klar: true, slut_orsak: "klar", scope: "research", is_test: true, sammanfattning: "6 undersökta, 4 bortvalda: fel storlek → 2 Iris-leads.", sammanfattning_en: "6 examined, 4 rejected: wrong size → 2 Iris leads.", tratt: tratt(4, 9), jobs: jobb([29, 31]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000008",
@@ -220,7 +222,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(319),
     completed_at: iso(319),
     error: null,
-    korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
+    korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", sammanfattning_en: "11 examined, 9 rejected → 2 Iris leads. Cancelled by you.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
   }
 ];
 
@@ -254,7 +256,7 @@ function rora() {
     const steg = Math.floor((Date.now() - paborjad) / 8000);
     if (steg < 1) continue;
     if (k.styrning === "avbruten") {
-      Object.assign(k, { klar: true, slut_orsak: "avbruten", pagaende: 0, sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda → ${k.levererade} Iris-leads. Avbruten av er.` });
+      Object.assign(k, { klar: true, slut_orsak: "avbruten", pagaende: 0, sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda → ${k.levererade} Iris-leads. Avbruten av er.`, sammanfattning_en: `${k.undersokta} examined, ${k.tratt.length} rejected → ${k.levererade} Iris leads. Cancelled by you.` });
       Object.assign(r, { status: "completed", completed_at: new Date().toISOString(), updated_at: new Date().toISOString() });
       continue;
     }
@@ -269,7 +271,8 @@ function rora() {
         klar: true,
         pagaende: 0,
         slut_orsak: "klar",
-        sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda: utanför målområdet, fel storlek → ${k.levererade} Iris-leads, 3 till ringlistan. 64 betalda sidhämtningar, 20 ur cachen.`
+        sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda: utanför målområdet, fel storlek → ${k.levererade} Iris-leads, 3 till ringlistan. 64 betalda sidhämtningar, 20 ur cachen.`,
+        sammanfattning_en: `${k.undersokta} examined, ${k.tratt.length} rejected: outside the target area, wrong size → ${k.levererade} Iris leads, 3 to the call list. 64 paid page fetches, 20 from the cache.`
       });
       Object.assign(r, { status: "completed", completed_at: r.updated_at });
     }
@@ -484,7 +487,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
     return vanta(() => {
       const kan = rad.scope === "batch" && (rad.status === "completed" || rad.status === "failed") && k && k.mal && k.levererade < k.mal && k.slut_orsak !== "avbruten" && k.kalla !== "lista";
       if (!kan) return json({ detail: "Körningen kan inte fortsätta: den pågår, nådde målet eller avbröts." }, 409);
-      Object.assign(k, { klar: false, slut_orsak: null, flaskhals: null, sammanfattning: null, rundor: 0, pagaende: 1, styrning: null, fortsatt: Number(k.fortsatt ?? 0) + 1 });
+      Object.assign(k, { klar: false, slut_orsak: null, flaskhals: null, sammanfattning: null, sammanfattning_en: null, rundor: 0, pagaende: 1, styrning: null, fortsatt: Number(k.fortsatt ?? 0) + 1 });
       Object.assign(rad, { status: "processing", error: null, completed_at: null, updated_at: new Date().toISOString() });
       paborjad = Date.now();
       return json({ job_id: rad.job_id, fortsatt: k.fortsatt });

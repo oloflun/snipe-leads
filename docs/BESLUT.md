@@ -9,6 +9,34 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Körningens utfall finns på engelska (Sebbes agent)
+
+**Det som var fel.** Körningens sammanfattning ("79 undersökta, 63 bortvalda: …") stod på svenska också
+för den som valt engelska. Regeln är att varje användarvänd text är tvåspråkig, utan undantag, men den
+här meningen byggs av backenden och webben fick bara den färdiga texten. Kommentaren i koden sa "därför
+bara svenska". Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Backenden bygger meningen på båda språken och lämnar den engelska bredvid den svenska
+(`sammanfattning_en`, `korning.sammanfatta_en`). Webben väljer efter läsarens språk, i båda gränssnitten,
+och faller tillbaka på den svenska om fältet saknas. Skälens rubriker översätts ur en lista. Det som inte
+står där, till exempel kundens egna kriterier, står kvar som det är: det är kundens ord.
+
+**Det som valdes bort.** Att låta webben bygga meningen ur körningens tal hade gett en mening till som
+ska hållas i takt med backendens, i ett annat språk. Nu står de två bredvid varandra i samma fil, gren
+för gren, och ett test håller att talen är desamma i båda.
+
+**Det som inte är löst.** Felmeddelandet på en körning som föll ("Körningen avbröts innan den blev klar")
+är också backendens text och står kvar på svenska, liksom skälen i körningens tratt och bortvalda bolag.
+De är många och kommer från flera ställen; det är ett eget arbete.
+
+**I koden.** `snajp-support/app/leads/korning.py` (`sammanfatta_en`, `_SKAL_EN`), tre rader i
+`app/api/leads.py`, sju tester i `tests/leads/test_korning_sammanfattning_en.py`. Webben:
+`lib/crm/iris/korning.ts` (`sammanfattningText`), `KorningVy.tsx`, arbetsytans `IrisKorningar.tsx`, och
+förhandsvisningens exempelkörningar. Sedd i förhandsvisningen i 1440 och 390 på engelska och 1440 på
+svenska.
+
+---
+
 ## 2026-12-01 — Tydlig engelska får engelskt svar, också när triagen är osäker (Sebbes agent; gäller alla kunders agenter, så Anton bör läsa)
 
 **Det som var fel.** Provfrågan "How do I add a product for Iris?" till hjälpens agent i main 2026-11-30

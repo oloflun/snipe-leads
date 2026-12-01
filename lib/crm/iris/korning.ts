@@ -50,6 +50,8 @@ export type Korning = {
   slut_orsak?: string | null;
   flaskhals?: string | null;
   sammanfattning?: string | null;
+  /** Samma mening på engelska (korning.sammanfatta_en). Saknas hos en äldre backend: då visas den svenska. */
+  sammanfattning_en?: string | null;
   scope?: string;
   struktur?: Struktur;
   overrides?: Overskrivningar | null;
@@ -222,13 +224,20 @@ export function vilaText(k: Korning | null | undefined, text: (l: Localized) => 
   return text({ sv: `${k.levererade} av ${k.mal}, letar vidare: ${skal}`, en: `${k.levererade} of ${k.mal}, still looking: ${skal}` });
 }
 
+/** Körningens sammanfattning på läsarens språk. Backenden bygger båda; utan den engelska visas den svenska. */
+export function sammanfattningText(k: { sammanfattning?: string | null; sammanfattning_en?: string | null }, text: (l: Localized) => string): string {
+  const sv = k.sammanfattning ?? "";
+  return text({ sv, en: k.sammanfattning_en || sv });
+}
+
 /** Utfallet i en mening (LK-023): felet, vilan, sammanfattningen eller vad den gör nu. */
 export function utfallText(rad: KorningsRad, text: (l: Localized) => string): string {
   const k = rad.korning;
   if (rad.error) return rad.error;
   const vila = vilaText(k, text);
   if (vila) return vila;
-  if (k?.klar) return k.sammanfattning ?? (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text({ sv: "Klar", en: "Done" }));
+  if (k?.klar && k.sammanfattning) return sammanfattningText(k, text);
+  if (k?.klar) return (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text({ sv: "Klar", en: "Done" }));
   if (k) {
     if (k.styrning === "paus") return text({ sv: "Pausad. De som redan researchas blir klara.", en: "Paused. Those already in research finish." });
     if (k.styrning === "avbruten") return text({ sv: "Avbryts när bolagen som researchas är klara.", en: "Cancels once the companies in research are done." });

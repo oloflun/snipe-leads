@@ -3407,6 +3407,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
                 k, "avbruten" if await _styrning(app_state, tenant_id, batch_id) == "avbruten" else "klar"
             )
             k["sammanfattning"] = iris_korning.sammanfatta(k)
+            k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
         resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
         await jobs.complete(batch_id, resultat)
         await _spara_korning(app_state, tenant_id, batch_id, k)
@@ -3614,6 +3615,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
                 await _spara_listspar(storage, tenant_id, k)
                 _starta_webbpool(storage, tenant_id, k)
                 k["sammanfattning"] = iris_korning.sammanfatta(k)
+                k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
                 resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
                 await jobs.complete(batch_id, resultat)
                 await _spara_korning(app_state, tenant_id, batch_id, k)
@@ -3623,6 +3625,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         await _spara_listspar(storage, tenant_id, k)
         _starta_webbpool(storage, tenant_id, k)
         k["sammanfattning"] = iris_korning.sammanfatta(k)
+        k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
     resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
     await jobs.complete(batch_id, resultat)
     await _spara_korning(app_state, tenant_id, batch_id, k)

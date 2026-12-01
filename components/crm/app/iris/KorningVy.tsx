@@ -55,7 +55,8 @@ import {
   type Lage,
   type KorningsRad,
   type KorningsUtkastSvar,
-  type Tratt
+  type Tratt,
+  sammanfattningText
 } from "@/lib/crm/iris/korning";
 import { skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Signatur } from "@/lib/crm/iris/utkast";
 import { offertForUtkast } from "@/lib/leads/offert";
@@ -789,7 +790,7 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
                     : text({ sv: "Körningen fortsätter på servern. Du kan lämna sidan och komma tillbaka hit.", en: "The run continues on the server. You can leave this page and come back." })}
               </p>
             ) : null}
-            {k.klar && k.sammanfattning ? <p className="max-w-[80ch] text-[0.9375rem] leading-relaxed text-ink">{k.sammanfattning}</p> : null}
+            {k.klar && k.sammanfattning ? <p className="max-w-[80ch] text-[0.9375rem] leading-relaxed text-ink">{sammanfattningText(k, text)}</p> : null}
             {k.klar && k.slut_orsak ? (
               <p className="text-[0.875rem] text-ink-muted">
                 {SLUT_ETIKETT[k.slut_orsak] ? text(SLUT_ETIKETT[k.slut_orsak]) : k.slut_orsak}
