@@ -4,7 +4,8 @@ Byggd för Livrustning-piloten (2026-09-19) som en generell per-tenant-widget,
 inte en engångslösning. Kundens besökare chattar med supportagenten direkt på
 kundens webbplats, i en panel som bär kundens logotyp, färger och typsnitt.
 Omgjord 2026-11-30 (Shadow DOM, lat laddning, kundens formspråk, se
-`docs/BESLUT.md`).
+`docs/BESLUT.md`). Läget inför skarp drift, med testresultat och GO/NO-GO:
+[`docs/widget-2026-12/SLUTRAPPORT.md`](widget-2026-12/SLUTRAPPORT.md).
 
 ## Vad kunden lägger in
 
