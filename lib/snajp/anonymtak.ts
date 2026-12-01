@@ -132,15 +132,33 @@ export class Glidfonster {
   }
 }
 
-/** Skurspärrarna för de tre anonyma routerna, per adress och minut. */
+/**
+ * Skurspärrarna för de tre anonyma routerna, per minut.
+ *
+ * Talen höjdes 2026-12-01: ett kontor eller ett klassrum delar adress, och
+ * trettio besökare bakom samma adress ska kunna fråga och vänta på svar
+ * samtidigt (docs/PLAN-CHATT-STABILITET-2026-12-01.md). Backendens tak per
+ * adress och timme (rate_limit_db.CHATT_ADRESS_TIMME) håller över tid.
+ */
 export const SKURTAK = {
-  /** Nya frågor. En människa skriver inte tjugo i minuten. */
-  chatt: new Glidfonster(20, 60_000),
+  /** Nya frågor per adress. Trettio besökare med tre frågor var ryms (det var 20). */
+  chatt: new Glidfonster(120, 60_000),
   /** Hämtning av samtalet: vid sidladdning och var fjärde sekund efter en överlämning. */
   samtal: new Glidfonster(60, 60_000),
-  /** Pollning av ett svar: som tätast var 0,7:e sekund, och flera flikar samtidigt. */
-  jobb: new Glidfonster(300, 60_000)
+  /**
+   * Pollning av ETT svar, per adress och jobb (se jobbnyckel): som tätast en
+   * gång i sekunden. Förut räknades alla jobb på adressen ihop (300), och tre
+   * till fyra besökare som väntade samtidigt nådde spärren.
+   */
+  jobb: new Glidfonster(120, 60_000),
+  /** Taket över alla jobb på en adress, mot den som pollar påhittade jobb-id:n. */
+  jobbAdress: new Glidfonster(6000, 60_000)
 };
+
+/** Nyckeln för pollningens skurspärr: en räknare per adress och jobb. */
+export function jobbnyckel(ip: string, jobbId: string): string {
+  return `${ip}:${jobbId}`;
+}
 
 export const SKURTEXT = "Det har kommit många frågor på kort tid. Vänta en stund och försök igen.";
 

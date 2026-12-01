@@ -3,7 +3,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Glidfonster, franEgetUrsprung, klientIp } from "./anonymtak.ts";
+import { Glidfonster, SKURTAK, franEgetUrsprung, klientIp, jobbnyckel } from "./anonymtak.ts";
 
 function huvuden(varden: Record<string, string>) {
   const sma = Object.fromEntries(Object.entries(varden).map(([k, v]) => [k.toLowerCase(), v]));
@@ -102,4 +102,36 @@ test("en ström av nya adresser fyller inte minnet", () => {
   }
   const intern = tak as unknown as { handelser: Map<string, number[]> };
   assert.ok(intern.handelser.size <= 101, `kartan växte till ${intern.handelser.size}`);
+});
+
+// -- Talen (2026-12-01): ett kontor eller ett klassrum bakom samma adress ------
+
+test("trettio besökare bakom samma adress stör inte varandras pollning", () => {
+  // Förut räknades pollningen per adress (300 i minuten), och tre till fyra
+  // besökare som väntade samtidigt nådde spärren.
+  for (let jobb = 0; jobb < 30; jobb += 1) {
+    for (let i = 0; i < 60; i += 1) {
+      assert.ok(SKURTAK.jobb.prova(jobbnyckel("198.51.100.1", `jobb-${jobb}`), 0).tillaten, `jobb ${jobb}, hämtning ${i}`);
+      assert.ok(SKURTAK.jobbAdress.prova("198.51.100.1", 0).tillaten, `adressen, jobb ${jobb}`);
+    }
+  }
+});
+
+test("ett och samma jobb får högst 120 hämtningar per minut", () => {
+  const nyckel = jobbnyckel("198.51.100.2", "ett-jobb");
+  for (let i = 0; i < 120; i += 1) assert.ok(SKURTAK.jobb.prova(nyckel, 0).tillaten, `hämtning ${i}`);
+  assert.equal(SKURTAK.jobb.prova(nyckel, 0).tillaten, false);
+  // Samma jobb-id från en annan adress är en annan räknare.
+  assert.ok(SKURTAK.jobb.prova(jobbnyckel("198.51.100.3", "ett-jobb"), 0).tillaten);
+});
+
+test("en adress får högst 6 000 hämtningar per minut, hur många jobb den än frågar om", () => {
+  for (let i = 0; i < 6000; i += 1) assert.ok(SKURTAK.jobbAdress.prova("198.51.100.4", 0).tillaten, `hämtning ${i}`);
+  assert.equal(SKURTAK.jobbAdress.prova("198.51.100.4", 0).tillaten, false);
+});
+
+test("en adress får ställa 120 frågor i minuten", () => {
+  // Trettio besökare bakom samma adress med tre frågor var ska rymmas (det var 20).
+  for (let i = 0; i < 120; i += 1) assert.ok(SKURTAK.chatt.prova("198.51.100.5", 0).tillaten, `fråga ${i}`);
+  assert.equal(SKURTAK.chatt.prova("198.51.100.5", 0).tillaten, false);
 });
