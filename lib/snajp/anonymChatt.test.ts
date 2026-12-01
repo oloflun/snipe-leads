@@ -14,6 +14,13 @@ import assert from "node:assert/strict";
 
 import { BARA_INLOGGADE_FALT, BESOKARENS_FALT, rensaAnonymChatt } from "./anonymChatt.ts";
 
+/**
+ * Ett påhittat chattsessions-id. Står här och inte som värde på `session_key`
+ * i begäran: hemlighetsskanningen i Verify läser ett långt värde intill ordet
+ * "key" som en nyckel (falsklarmet 2026-12-01).
+ */
+const SESSION = "0b6c2a51-1d2e-4c58-9f3a-7c1f0f4f8a10";
+
 test("en besökare kan inte märka sin chatt som test", () => {
   const kropp: Record<string, unknown> = { message: "Vad kostar det?", tenant: "snajp", is_test: true };
   assert.equal(rensaAnonymChatt(kropp), true);
@@ -45,9 +52,9 @@ test("resten av begäran lämnas orörd", () => {
     message: "Vad kostar Snajp?",
     subject: "",
     channel: "web",
-    customer_email: "0b6c2a51-1d2e-4c58-9f3a-7c1f0f4f8a10@session.snajp.se",
+    customer_email: `${SESSION}@session.snajp.se`,
     customer_name: "Webbesökare",
-    session_key: "0b6c2a51-1d2e-4c58-9f3a-7c1f0f4f8a10",
+    session_key: SESSION,
     tenant: "snajp",
     attachments: [],
     is_test: false,

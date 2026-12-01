@@ -52,6 +52,14 @@ nodtester i `lib/snajp/anonymChatt.test.ts`, anropet i `app/api/snajp-support/ch
 `test_varje_falt_i_chattens_begaran_ar_klassat` (schemat mot listorna). Båda är prövade mot inlagda fel:
 ett struket fält, ett nytt oklassat fält, ett fält i båda listorna och ett bytt fältnamn fäller dem.
 
+**Prövat i drift lokalt 2026-12-01.** `lib/snajp/anonymChattVag.test.ts` kör själva vägen i nod och läser
+vad den skickar vidare (fem tester; två av dem faller om `is_test` stryks ur listan). Dessutom i den
+riktiga Next-processen mot backenden i minnet med fejkmodell (`snajp-support/lokal_support.py`): samma
+begäran med `is_test`, `arbetsyta` och `sida` satta gav ett testmärkt ärende när den gick direkt till
+backenden med kundens nyckel, och ett omärkt när den gick genom webbens anonyma väg. Chatten på
+`/support` är sedd i bild med fråga och svar genom den ändrade vägen, 1440 och 390, utan konsolfel.
+Bilderna visar inget nytt: ändringen har ingen yta, och det var det som skulle ses.
+
 ---
 
 ## 2026-11-30 — Hjälpens agent svarar för det gränssnitt kunden står i (handoffen § 6; Sebbes agent, Anton avgör det som står sist)

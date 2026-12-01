@@ -409,6 +409,23 @@ Det går att utesluta utan kodändring: testkundens slug läggs i `WEBBPOOL_UTES
 (`webbpool.utesluten_kalla` läser den), vilket startar om api-tjänsten. Det görs när kontot finns och
 sluggen är känd, före testkundens första körning, och på Sebbes ja. Ingen körning görs innan dess.
 
+**Verify är röd på ett falsklarm i hemlighetsskanningen, och raden som släcker det kräver ditt ja.**
+Gitleaks (regeln `generic-api-key`) läste ett påhittat chattsessions-id som en nyckel: värdet stod som
+`session_key` i nodtestet `lib/snajp/anonymChatt.test.ts`, rad 50 i commit `9b2728fa`. Det är ett UUID
+som skrevs för testet, ingen nyckel och ingen riktig session. Värdet är flyttat till en konstant i
+commiten efter, men fyndet sitter i historiken och skannas i varje körning av PR:en. `.gitleaksignore`
+säger att varje rad kräver ditt ja, så raden är inte inlagd. Säger du ja är det den här, med skälet
+ovanför som filen vill ha det:
+
+    # 2026-12-01 (Antons ja): påhittat chattsessions-id (ett UUID) som stod som
+    # session_key i nodtestet lib/snajp/anonymChatt.test.ts. Ingen nyckel och ingen
+    # riktig session. Värdet är flyttat till en konstant i commiten efter.
+    9b2728faab55111c5c38dcde3c6cfcf6b6054ae9:lib/snajp/anonymChatt.test.ts:generic-api-key:50
+
+Alla andra steg i Verify gick igenom på `c8a1e623`: backendens tester, invarianterna (med de två nya),
+skriptens tester, databasstegen, typkontrollen och docker-stegen. Skanningen hittade ett enda fynd i
+PR:ens 41 commits.
+
 - **Gjort 2026-11-30 22:29, på Sebbes uttryckliga ja till just det här steget:**
   `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply`.
   Utfall: kunden `snajp-hjalp` skapad utan avtalsgrind (svaret från `/api/keys` bar `kraver_avtal: false`),
@@ -486,7 +503,10 @@ sluggen är känd, före testkundens första körning, och på Sebbes ja. Ingen 
   kunds publika chatt och står så i main i dag. Rättat: den anonyma vägen tar bort fältet
   (`lib/snajp/anonymChatt.ts`, sju nodtester). Felet uppstod när fältet lades till i backendens schema
   utan att vägen rördes, så varje fält i `ChatRequest` är nu klassat där, och ett test i INV-SEC-010
-  (som Verify kör) fäller ett nytt fält som ingen har klassat. Jag har inte använt luckan: proven ovan gick med
+  (som Verify kör) fäller ett nytt fält som ingen har klassat. Prövat lokalt i den riktiga
+  Next-processen mot backenden i minnet med fejkmodell: samma begäran blir testmärkt direkt mot
+  backenden och omärkt genom webbens väg, och chatten på `/support` svarar som förut (sedd i bild, 1440
+  och 390, inga konsolfel). Jag har inte använt luckan: proven ovan gick med
   kundens egen nyckel (testmärkt) och som vanlig besökare. Bedömning: låg risk, eftersom ingen annans
   data nås och takten gäller som förut (den läser inte fältet), men rättningen når main först när PR 120
   släpps. Skälet står i `docs/BESLUT.md`, 2026-12-01.
