@@ -402,6 +402,13 @@ Stegets "klart när" kräver dessutom testkunden (§ 2.2). CRM-flaggorna (steg 4
 grön för testkunden. Närmast står alltså testkunden i main: kontot skapas av Sebbe (agenten skapar inga
 konton och för aldrig in ett lösenord), och genomgången görs sedan inloggad som den.
 
+**Inför testkunden (§ 2.2), läst 2026-12-01 utan att något ändrats.** Ditt villkor är att testkundens
+körningar inte blir en källa till webbpoolen. Som det står nu blir de det: webbpoolen är på i main
+(`WEBBPOOL` är osatt, `WEBBPOOL_FORDELNING` är på, två mottagare), och `WEBBPOOL_UTESLUT` saknas på api.
+Det går att utesluta utan kodändring: testkundens slug läggs i `WEBBPOOL_UTESLUT` på api i main
+(`webbpool.utesluten_kalla` läser den), vilket startar om api-tjänsten. Det görs när kontot finns och
+sluggen är känd, före testkundens första körning, och på Sebbes ja. Ingen körning görs innan dess.
+
 - **Gjort 2026-11-30 22:29, på Sebbes uttryckliga ja till just det här steget:**
   `python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply`.
   Utfall: kunden `snajp-hjalp` skapad utan avtalsgrind (svaret från `/api/keys` bar `kraver_avtal: false`),
