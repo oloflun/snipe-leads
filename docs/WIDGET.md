@@ -103,26 +103,39 @@ av det här dokumentet påstod något annat.
 | Skydd | Vad det gör |
 |---|---|
 | Ursprungskontroll | Ett anrop som en webbläsare märkt som korsande (`Origin`, `Sec-Fetch-Site`) nekas med 403. Chatten anropar alltid sin egen origin, så en annan webbplats kan inte låta sina besökare ställa frågor till en kunds agent. Ett skript utan de huvudena släpps igenom: mot det hjälper taken. |
-| Skurspärr per adress | I processminnet, per minut: 20 nya frågor, 60 hämtningar av samtalet, 300 jobbfrågor. Nollställs vid omstart och är ett komplement till databastaken. |
+| Skurspärr | I processminnet, per minut: 120 nya frågor per adress, 60 hämtningar av samtalet per adress, och 120 hämtningar av ett svar per adress och jobb (högst 6 000 per adress över alla jobb). Nollställs vid omstart och är ett komplement till databastaken. Talen höjdes 2026-12-01 så att trettio besökare bakom samma adress ryms. |
 | Storlekstak | Kroppen till chatten får vara högst 19 miljoner tecken (tre bilder), samtalshämtningen 2 000. |
 | Fält som inte får sättas härifrån | `arbetsyta` och `is_test` stryks. Identiteten måste vara en chattsession (`<uuid>@session.snajp.se`). |
 
 **I backenden** (`snajp-support/app/api/rate_limit_db.py`,
-`anonyma_chattscopes`), räknat i LLM-anrop i databasen. Ett supportsvar är
-runt fem anrop.
+`anonyma_chattscopes`), i databasen. Taken räknas i **frågor** sedan
+2026-12-01: en händelse per mottaget meddelande. Den första versionen räknade
+LLM-anrop, och ett svar är mellan fyra och sexton anrop, så en besökare
+stoppades efter ungefär tjugo frågor.
 
-| Tak | Värde | Ungefär |
-|---|---|---|
-| Per chattsession och timme | 100 anrop | 20 frågor |
-| Per chattsession och dygn | 300 anrop | 60 frågor |
-| Per adress och timme | 200 anrop | 40 frågor (ett kontor delar adress) |
-| Per kund och timme (fanns förut) | 400 anrop | 80 frågor |
-| Per kund och dygn (fanns förut) | `SUPPORT_BUDGET_<SLUG>` i tokens | **av tills variabeln är satt** |
+| Tak | Värde |
+|---|---|
+| Per chattsession och timme | 150 frågor |
+| Per chattsession och dygn | 500 frågor |
+| Per adress och timme | 600 frågor (ett kontor eller ett klassrum delar adress) |
+| Per kund och timme, den anonyma chatten | 400 frågor, på en egen räknare. Sätts per kund med `SUPPORT_CHATT_TIMTAK_<SLUG>` |
+| Per kund och dygn | `SUPPORT_BUDGET_<SLUG>` i tokens, annars det globala `SUPPORT_DAILY_TOKEN_BUDGET` |
 
-- **Ett anrop bokförs redan när frågan tas emot.** De äldre taken kontrolleras
-  före körningen och bokförs efter den, och hundra samtidiga anrop passerade
-  då alla kontrollen. Mutationsprovat: utan förbokningen faller sex tester i
-  `tests/api/test_chatt_anonyma_tak.py`.
+- **Dygnsbudgeten är det tak som nås först.** I produktionen är det globala
+  värdet 2 miljoner tokens per kund och dygn (läst 2026-12-01). Ett svar kostar
+  ungefär 27 000 tokens (räknat ur `docs/KOSTNADER-SPRAKMODELL.md`, inte uppmätt
+  per kund), så en kunds alla besökare delar på ungefär 75 svar per dygn. Taken
+  ovan tål 100 frågor i ett samtal; budgeten gör det inte förrän den höjs för
+  kunden.
+- Kundens vanliga tak (400 LLM-anrop per timme) delas av testchatten,
+  skanningen och kanalerna och gäller inte den anonyma chatten längre.
+- Den publika demon (chatten utan kund) behåller sina lägre tal: 20 frågor per
+  session och timme, 60 per dygn och 40 per adress. Next-proxyn märker den med
+  `X-Snajp-Demochatt`.
+- **Frågan bokförs när den tas emot**, inte när svaret är klart. Kontroll och
+  bokföring är ändå två steg, så verkligt samtidiga frågor kan passera några
+  fler än taket: högst så många som tas emot samtidigt
+  (`tests/db/test_chattak_db.py`).
 - **Adressen lagras aldrig som den är**, bara som ett avtryck av kund och
   adress. IPv6 räknas per /64. Sessionens räknare bär inte heller identiteten.
 - Adressen kommer från Next-proxyn i `X-Snajp-Klient-Ip`, läst ur `x-real-ip`
@@ -130,7 +143,8 @@ runt fem anrop.
   huvudena är inte mätt.** Går adressen inte att läsa ut gäller inget
   adresstak (sessions- och kundtaken står kvar), hellre än ett tak som alla
   besökare delar.
-- Taken är fail-open som de äldre: en trasig räknare stoppar inte chatten.
+- Taken är fail-open som de äldre: en trasig räknare stoppar inte chatten. Ett
+  fallet uppslag släpper bara sitt eget tak, inte de andra.
 
 **Dubbelsändningsskyddet.** Klienten ger varje meddelande ett `klient_id` och
 skickar samma id vid omförsök. Backenden ger då samma jobb tillbaka
@@ -138,14 +152,41 @@ skickar samma id vid omförsök. Backenden ger då samma jobb tillbaka
 skapar inte två ärenden. Nyckeln bär kund och session: samma `klient_id` från
 en annan session ger aldrig någon annans jobb.
 
+Skyddet släpper ett dött jobb (2026-12-01). Förut svarade samma frågetext med
+det döda jobbet i upp till en timme, och besökaren kunde inte ställa just den
+frågan igen. Nu får frågan ett nytt försök när jobbet har misslyckats, när
+köläggningen föll efter reservationen, och när jobbet stått köat i över fem
+minuter utan att någon arbetare tagit det.
+
+**Kön.** Tolv svar tas fram åt gången (`CHAT_WORKERS`). Ett jobb står som
+`queued` tills en arbetare tar det, och jobbets tio minuter räknas från att
+arbetet börjar. Den som väntat i kö i över fem sekunder ser "Många frågar just
+nu. Din fråga står på tur." Väntar fler än 150 frågor tas nya inte emot
+(`ko_full`). Kön är gemensam för alla kunder, testchatten och hjälprutan.
+`/health/ready` visar hur många som väntar (`chattko.vantande`).
+
+**Besked till besökaren.** Varje avvisning och varje fallet jobb bär en kod
+(`tak_timme`, `tak_dygn`, `tak_kund`, `budget`, `avtal`, `ko_full`,
+`kunde_inte_ta_emot`, `kvot`, `kreditslut`, `tidsgrans`, `allmant`,
+`for_stor`, `kunde_inte_starta`). Chatten visar bara texter ur sin egen tabell
+(`lib/snajp/chattbesked.ts`), på svenska eller engelska efter besökarens
+språk: aldrig serverns text, aldrig en statuskod. En kod den inte känner igen
+ger det allmänna beskedet. Felsvaren från `POST /api/chat` har formen
+`{"detail": {"message": ..., "kod": ...}}`; texten är svensk och finns kvar
+för en äldre klient.
+
 **Klienten** (`components/snajp/SupportChat.tsx`): tidsgräns på varje anrop,
 tre omförsök med växande paus när ett meddelande inte fick svar, och texten
 läggs tillbaka i fältet om den aldrig kom fram. Efter ett fel visas kundens
-mejl och telefon i chatten.
+mejl och telefon i chatten. Har svaret inte kommit efter ungefär tre och en
+halv minut säger chatten "Det tar längre än vanligt. Svaret kommer här så fort
+det är klart.", låser upp fältet och hämtar svaret var femte sekund i tio
+minuter. Svaret läggs in efter sin fråga.
 
 **Vad som inte finns:** ingen captcha och ingen beviskedja för att avsändaren
 är en människa. Den som byter både session och adress för varje fråga stoppas
-först av kundens timtak och dygnsbudget, så sätt `SUPPORT_BUDGET_<SLUG>` för
+först av kundens timtak och dygnsbudget. Budgeten är också det som avgör hur
+många svar en kund får per dygn, så sätt `SUPPORT_BUDGET_<SLUG>` medvetet för
 varje kund som har widgeten ute.
 
 ## Drift och larm
@@ -156,7 +197,10 @@ varje kund som har widgeten ute.
 | `widget.js` går inte att hämta (knappen försvinner från kundernas sajter) | Samma jobb, sedan 2026-12-01 | Samma mejl |
 | Tjänsten svarar men chattsvaren misslyckas | `snajp-support/app/chattlarm.py`, inifrån api:t | "Chatten misslyckas ofta": minst tre fel som är minst hälften av den senaste halvtimmens svar. Högst ett mejl i timmen, plus en rad i händelserna (källa chat) |
 | AI-krediten är slut | `kvotfel.larma_kreditslut` | Ett mejl per dygn |
-| Kundens dygnsbudget är nådd | `app/budget.py` | Mejl vid 80 % och 100 %, **bara när `SUPPORT_BUDGET_<SLUG>` är satt** |
+| Kundens dygnsbudget är nådd | `app/budget.py` | Mejl vid 80 % och 100 % av kundens tak (`SUPPORT_BUDGET_<SLUG>`, annars det globala) |
+| Besökare stoppas (tak, slut budget, full kö, fallen köläggning) | `app/chattlarm.py` (`bokfor_stopp`), sedan 2026-12-01 | "Besökare stoppas i chatten": tio stopp av samma slag för en kund inom en timme. Högst ett mejl i timmen per kund och slag, plus en rad i händelserna. Varje stopp loggas (`handelse=chattstopp`, `slag`, `tenant`) |
+| Frågor står länge i kö, eller strömmen ger upp om ett jobb | `app/chattlarm.py` | Räknas som fel i "Chatten misslyckas ofta" (`klass=kotid` efter 60 sekunder i kö, `klass=uppgivet`) |
+| Chattens sida eller knappens inställningar svarar inte | `scripts/overvakning.py`, när `WIDGET_NYCKEL` är satt | Samma mejl som de andra kontrollerna. Prövar `/embed/<nyckel>` och `/api/widget/<nyckel>` |
 
 Varje chattkörning skriver dessutom en loggrad med utfall, tid, felets slag,
 jobb och kund (aldrig felets text, som kan bära kundens ord). Med
@@ -178,8 +222,13 @@ här adresserna som ska bevakas, alla med väntat svar HTTP 200:
   innehålla `"degraded":false`)
 
 Och när widgeten är släppt till main: `https://www.snajp.se/api/widget/<nyckel>`
-för en kund. Övervaka inte chatten med riktiga frågor: varje fråga är
-modellanrop.
+för en kund. Sätt då också `WIDGET_NYCKEL` (kundens publika nyckel) på
+övervakningsjobbet, så prövar det chattens sida och knappens inställningar.
+Före releasen ska variabeln vara osatt: `/api/widget/` finns inte i main än.
+Övervaka inte chatten med riktiga frågor: varje fråga är modellanrop.
+
+Chatten visar inte längre serverns texter för besökaren. Stoppen och felen syns
+därför bara i larmen ovan och i loggen, inte i en skärmbild från en kund.
 
 ## Graciös degradering
 
