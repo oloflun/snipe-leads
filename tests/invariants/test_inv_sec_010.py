@@ -40,7 +40,9 @@ ANON_ALLOWLIST: dict[str, str] = {
     "snajp-support/chat/route.ts": (
         "Den publika demon och kundernas egna chattlänkar. Kunden publicerar "
         "länken själv; att kräva inloggning här hade varit att kräva inloggning "
-        "av kundens kunder. Skyddas av rate limit (migration 019), inte session."
+        "av kundens kunder. Skyddas av tak, inte session: ursprungskontroll och "
+        "skurspärr i routen, tak per chattsession och adress i backenden "
+        "(docs/WIDGET.md, Skyddet mot missbruk)."
     ),
     "snajp-support/chat/samtal/route.ts": (
         "Chattfönstrets hämtning av sitt EGET samtal: medarbetarens svar efter "
@@ -56,6 +58,14 @@ ANON_ALLOWLIST: dict[str, str] = {
     "snajp-support/triage/route.ts": (
         "Triagering av ett inkommande meddelande innan avsändaren är känd — "
         "samma anonyma yta som chatten, samma tak."
+    ),
+    "widget/[nyckel]/route.ts": (
+        "Chattwidgetens inställningar (docs/WIDGET.md): färger, visningsnamn, "
+        "inbjudans text och kundens offentliga kontaktvägar, hämtade av "
+        "public/widget.js på kundens sajt innan någon chatt finns. Besökaren "
+        "loggar aldrig in. Ren kod ur lib/tenants: ingen nyckel, ingen slug, "
+        "ingen databas, inget anrop till backenden. CORS bara för kundens "
+        "egna domäner (lib/tenants/widget.test.ts)."
     ),
     "health/route.ts": (
         "Hälsokontroll. Railways healthcheck skickar ingen cookie, så en "

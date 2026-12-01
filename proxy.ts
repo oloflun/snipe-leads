@@ -2,6 +2,7 @@ import { getToken } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAuthRoute, isProtectedRoute } from "@/lib/routes";
 import { frameAncestors, getTenantByPublicKey } from "@/lib/tenants";
+import { tolkaExtraOrigins } from "@/lib/tenants/widget";
 
 /**
  * Proxyn läser Auth.js sessions-JWT i stället för Supabases cookie.
@@ -36,7 +37,14 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith("/embed/")) {
     const nyckel = pathname.split("/")[2] ?? "";
     const response = NextResponse.next({ request });
-    response.headers.set("Content-Security-Policy", frameAncestors(getTenantByPublicKey(nyckel)));
+    // WIDGET_DEV_ORIGINS: förhandsvisningar och lokal utveckling av kundens
+    // sajt (t.ex. http://localhost:3002). Aldrig i produktion — där är
+    // kundens egen lista hela sanningen. Samma grind som lib/miljo.ts
+    // (arProduktion), utskriven här eftersom den modulen är server-only.
+    const produktion =
+      (process.env.RAILWAY_ENVIRONMENT_NAME || process.env.ENVIRONMENT || "").trim().toLowerCase() === "main";
+    const extra = produktion ? [] : tolkaExtraOrigins(process.env.WIDGET_DEV_ORIGINS);
+    response.headers.set("Content-Security-Policy", frameAncestors(getTenantByPublicKey(nyckel), extra));
     // En inbäddningsadress ska aldrig hamna i ett sökindex — samma beslut
     // som sessionssidorna i /chat.
     response.headers.set("X-Robots-Tag", "noindex, nofollow");

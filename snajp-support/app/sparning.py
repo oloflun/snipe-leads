@@ -18,6 +18,10 @@ webbens proxy kan sätta det och samma värde gäller hela vägen.
 Loggformatet är text som förut, med id:t tillagt. `LOG_FORMAT=json` ger en
 JSON-rad per händelse (Railway läser `level` och `message` ur den) för den
 som vill söka och larma på fält i stället för på text.
+
+En loggrad kan bära egna fält: `logger.info("...", extra={"falt": {...}})`.
+I JSON-formatet blir de egna nycklar på raden (app/chattlarm.py skriver
+chattens utfall så). I textformatet står de bara i meddelandet.
 """
 
 from __future__ import annotations
@@ -118,7 +122,14 @@ class _JsonFormat(logging.Formatter):
             post["anrop"] = anrop
         if record.exc_info:
             post["exception"] = self.formatException(record.exc_info)
-        return json.dumps(post, ensure_ascii=False)
+        # Egna fält (extra={"falt": {...}}). De fasta nycklarna ovan vinner,
+        # så att ett fält aldrig kan skriva över nivån eller meddelandet.
+        falt = getattr(record, "falt", None)
+        if isinstance(falt, dict):
+            for nyckel, varde in falt.items():
+                if nyckel not in post and varde is not None:
+                    post[str(nyckel)] = varde
+        return json.dumps(post, ensure_ascii=False, default=str)
 
 
 TEXTFORMAT = "%(asctime)s %(name)s %(levelname)s [%(anrop)s] %(message)s"
