@@ -535,6 +535,10 @@ fortsätter vakta nya fält. I `docs/BESLUT.md` står båda sidornas beslut. Mai
 klassat som ett fält besökaren får sätta; utan det föll klassningstestet, som det ska. På den
 sammanslagna koden: tsc 0 fel, nod 546, rotens tester 1 307 och backendens svit 5 391 gröna. `crm` har
 inte fått main än, så PR 120 visar mains ändringar i sin diff tills du mergar main dit.
+Efter mergen, på den sammanslagna koden: Verify grön i alla steg utom hemlighetsskanningens falsklarm
+(samma enda fynd i 72 commits); chattvägen prövad i den riktiga Next-processen med samma utfall som
+förut, och chatten på `/support` sedd i 1440 och 390; den publika demon genomgången en gång till, 26
+sidor i fyra lägen utan avvikelse.
 
 **Verify är röd på ett falsklarm i hemlighetsskanningen, och raden som släcker det kräver ditt ja.**
 Gitleaks (regeln `generic-api-key`) läste ett påhittat chattsessions-id som en nyckel: värdet stod som
