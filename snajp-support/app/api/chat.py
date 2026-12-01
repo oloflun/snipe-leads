@@ -255,13 +255,15 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         is_demo=bool(payload.get("rate_limit_is_demo")),
     )
     if payload.get("rate_limit_anonym"):
-        # Samma två primitiver som vid enqueue (se chat() nedan): sessionen
-        # står redan i posten som customer_email, och adressen bara som det
-        # avtryck taket räknar på.
-        scopes += rate_limit_db.anonyma_chattscopes(
+        # Samma primitiver som vid enqueue (se chat() nedan): sessionen står
+        # redan i posten som customer_email, och adressen bara som det avtryck
+        # taket räknar på. Den anonyma chatten har bara sina egna tak.
+        scopes = rate_limit_db.anonyma_chattscopes(
             tenant_id,
             session=_sessionsidentitet(payload.get("customer_email")),
             ip_id=payload.get("rate_limit_ip_id"),
+            slug=payload.get("rate_limit_slug"),
+            demo=bool(payload.get("rate_limit_demochatt")),
         )
     await _process(
         app_state,
@@ -280,6 +282,20 @@ def _sessionsidentitet(customer_email: str | None) -> str | None:
     riktig adress eller ingen alls. Se _SESSIONSDOMAN längre ned."""
     varde = (customer_email or "").strip().lower()
     return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
+
+
+async def _slug_for_chattak(storage, tenant_id: str) -> str | None:
+    """Kundens slug, när den behövs för ett eget chattak (SUPPORT_CHATT_TIMTAK_<SLUG>).
+
+    Slås bara upp när någon sådan variabel finns: annars gäller standardvärdet
+    för alla, och uppslaget vore en databasfråga per mottagen fråga i onödan."""
+    if not rate_limit_db.har_egna_chattak():
+        return None
+    try:
+        kund = await storage.get_tenant(tenant_id)
+    except Exception:  # noqa: BLE001 — ett fallet uppslag ger standardtaket, inte ett avbrott
+        return None
+    return (kund or {}).get("slug") or None
 
 
 def _idem_nyckel(tenant_id: str, session: str | None, klient_id: str | None) -> str | None:
@@ -327,12 +343,23 @@ async def chat(
         if anonym
         else None
     )
+    # Den publika demon (chatten utan kund) märks av Next-proxyn, som är den
+    # som vet att ingen kund angavs. Demon behåller sina lägre tak. Ett
+    # förfalskat huvud kan bara ge den som förfalskar det en snävare kvot.
+    demochatt = request.headers.get("x-snajp-demochatt") == "1"
+    slug = await _slug_for_chattak(request.app.state.storage, tenant["tenant_id"]) if anonym else None
     anonyma = (
-        rate_limit_db.anonyma_chattscopes(tenant["tenant_id"], session=session, ip_id=ip_id)
+        rate_limit_db.anonyma_chattscopes(
+            tenant["tenant_id"], session=session, ip_id=ip_id, slug=slug, demo=demochatt
+        )
         if anonym
         else []
     )
-    scopes = scopes + anonyma
+    if anonym:
+        # Den anonyma chatten räknas i frågor på sina egna tak, kundens
+        # inräknat. Kundens vanliga tak i LLM-anrop gäller de inloggade
+        # vägarna (testchatten, skanningen, kanalerna) och rörs inte härifrån.
+        scopes = anonyma
 
     # Dubbelsändningsskyddet prövas FÖRE taken: ett omförsök av ett meddelande
     # som redan tagits emot ska få sitt jobb tillbaka, också om just det
@@ -347,9 +374,11 @@ async def chat(
     try:
         await rate_limit_db.enforce(request.app.state.storage, scopes)
     except rate_limit_db.RateLimitDbExceededError as error:
-        # 429 med svenskt besked. En slut kvot är inte ett fel i koden, och
-        # meddelandet ska gå att förstå utan att läsa loggen.
-        raise HTTPException(status_code=429, detail=str(error)) from error
+        # 429 med svenskt besked och en kod. En slut kvot är inte ett fel i
+        # koden, och meddelandet ska gå att förstå utan att läsa loggen.
+        # Chatten översätter koden (lib/snajp/chattbesked.ts); texten är det
+        # en äldre klient visar.
+        raise HTTPException(status_code=429, detail={"message": str(error), "kod": error.kod}) from error
 
     # Supportbudgeten (app/budget.py): dygnstaket i tokens, med 80 %-larm.
     # Prövas EFTER timtaket — timtaket är billigare att räkna och den som
@@ -398,6 +427,8 @@ async def chat(
                 # två och customer_email. Adressen följer bara med som avtryck.
                 "rate_limit_anonym": anonym,
                 "rate_limit_ip_id": ip_id,
+                "rate_limit_slug": slug,
+                "rate_limit_demochatt": demochatt,
                 "is_test": payload.is_test,
                 # Tappades först (2026-10-05): rekonstruktionen i
                 # hantera_strom_jobb byggde ChatRequest utan fältet, så

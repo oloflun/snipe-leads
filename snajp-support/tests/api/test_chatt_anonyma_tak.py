@@ -74,103 +74,171 @@ def test_ipv6_raknas_per_natverk():
 
 
 # -- Taken -------------------------------------------------------------------
+#
+# Taken för den anonyma chatten räknas i FRÅGOR sedan 2026-12-01: en händelse
+# per mottaget meddelande, bokförd när frågan tas emot. Ett svar är mellan
+# fyra och sexton modellanrop, så ett tak i modellanrop stoppade en besökare
+# efter ungefär tjugo frågor, och olika tidigt beroende på hur svaren råkade gå.
+
+TENANT = "tenant-a"
 
 
-def test_utan_session_och_adress_finns_inga_anonyma_tak():
-    assert rate_limit_db.anonyma_chattscopes("t", session=None, ip_id=None) == []
-    assert rate_limit_db.anonyma_chattscopes("t", session="  ", ip_id=None) == []
+async def _antal(storage, scope_kind: str, scope_id: str, *, timmar: int = 1) -> int:
+    return await storage.count_rate_events(
+        scope_kind=scope_kind,
+        scope_id=scope_id,
+        kind=rate_limit_db.LLM_CALL,
+        since=datetime.now(timezone.utc) - timedelta(hours=timmar),
+    )
+
+
+def _scopes(session: str | None = SESSION_A, adress: str | None = "203.0.113.7", **extra):
+    return rate_limit_db.anonyma_chattscopes(
+        TENANT,
+        session=session,
+        ip_id=rate_limit_db.chatt_ip_id(TENANT, adress),
+        **extra,
+    )
+
+
+async def _ta_emot(storage, scopes) -> None:
+    await rate_limit_db.enforce(storage, scopes)
+    await rate_limit_db.forboka(storage, scopes)
+
+
+def test_utan_session_och_adress_galler_bara_kundens_tak():
+    for session in (None, "  "):
+        scopes = rate_limit_db.anonyma_chattscopes(TENANT, session=session, ip_id=None)
+        assert [(s.scope_kind, s.id) for s in scopes] == [("tenant", "chatt:" + TENANT)]
 
 
 def test_sessionens_raknare_bar_inte_sessionsidentiteten():
     """Identiteten är nyckeln som läser tillbaka samtalet. Den ska inte ligga
     i klartext i en räknartabell."""
-    scopes = rate_limit_db.anonyma_chattscopes("t", session=SESSION_A, ip_id=None)
+    scopes = _scopes()
     assert scopes and all(SESSION_A.split("@")[0] not in s.id for s in scopes)
     assert all(s.id.startswith("chatt:") for s in scopes)
 
 
-async def test_en_skur_raknas_innan_forsta_korningen_ar_klar(storage):
-    """Kontrollera-först, bokför-efter släppte igenom hur många samtidiga
-    anrop som helst. Med förbokningen tar varje mottagen fråga en plats."""
-    scopes = rate_limit_db.anonyma_chattscopes(
-        "t", session=SESSION_A, ip_id=rate_limit_db.chatt_ip_id("t", "203.0.113.7")
-    )
+async def test_en_fraga_bokfors_en_gang_oavsett_antal_steg(storage):
+    """En fråga är en händelse på varje räknare, hur många modellanrop svaret
+    än tog. Dygnstaket läser sessionens räknare utan att skriva en egen."""
+    scopes = _scopes()
+    await rate_limit_db.forboka(storage, scopes)
+    await rate_limit_db.record(storage, scopes, 7)
+
+    sid = scopes[0].id
+    assert await _antal(storage, "user", sid) == 1
+    assert await _antal(storage, "ip", rate_limit_db.chatt_ip_id(TENANT, "203.0.113.7")) == 1
+    assert await _antal(storage, "tenant", "chatt:" + TENANT) == 1
+
+
+async def test_hundra_fragor_i_en_session_nekas_inte(storage):
+    """Sebbes krav 2026-12-01: chatten får inte stoppa efter 100 frågor."""
+    scopes = _scopes()
+    for _ in range(100):
+        await _ta_emot(storage, scopes)
+    await rate_limit_db.enforce(storage, scopes)  # den 101:a passerar
+
+
+async def test_sessionens_timtak_stoppar_vid_150(storage):
+    scopes = _scopes(adress=None)
     mottagna = 0
     with pytest.raises(rate_limit_db.RateLimitDbExceededError) as fel:
-        for _ in range(rate_limit_db.CHATT_SESSION_HOURLY_LLM_CALLS + 5):
-            await rate_limit_db.enforce(storage, scopes)
-            await rate_limit_db.forboka(storage, scopes)
+        for _ in range(200):
+            await _ta_emot(storage, scopes)
             mottagna += 1
-    assert mottagna == rate_limit_db.CHATT_SESSION_HOURLY_LLM_CALLS
-    assert fel.value.scope_kind == "user"
+    assert mottagna == 150
+    assert fel.value.kod == "tak_timme"
     assert "många frågor" in str(fel.value)
 
 
-async def test_en_korning_bokfors_en_gang_inte_tva(storage):
-    """Det förbokade anropet dras av när körningen bokförs, och dygnstaket
-    läser samma händelser som timtaket utan att skriva egna."""
-    scopes = rate_limit_db.anonyma_chattscopes(
-        "t", session=SESSION_A, ip_id=rate_limit_db.chatt_ip_id("t", "203.0.113.7")
-    )
-    await rate_limit_db.forboka(storage, scopes)
-    await rate_limit_db.record(storage, scopes, 5)
-
-    since = datetime.now(timezone.utc) - timedelta(hours=1)
-    session_scope = scopes[0]
-    ip_scope = scopes[-1]
-    for scope in (session_scope, ip_scope):
-        anvant = await storage.count_rate_events(
-            scope_kind=scope.scope_kind, scope_id=scope.id, kind=scope.event_kind, since=since
-        )
-        assert anvant == 5, f"{scope.scope_kind}: {anvant} bokförda för en körning på fem anrop"
-
-
-async def test_en_korning_utan_modellanrop_kostar_bara_forbokningen(storage):
-    """Ett svar ur cachen eller ett jobb som föll tidigt: det förbokade
-    anropet står kvar (frågan togs emot), men inget mer läggs på."""
-    scopes = rate_limit_db.anonyma_chattscopes("t", session=SESSION_A, ip_id=None)
-    await rate_limit_db.forboka(storage, scopes)
-    await rate_limit_db.record(storage, scopes, 0)
-    await rate_limit_db.record(storage, scopes, 1)
-    anvant = await storage.count_rate_events(
-        scope_kind="user",
-        scope_id=scopes[0].id,
-        kind=rate_limit_db.LLM_CALL,
-        since=datetime.now(timezone.utc) - timedelta(hours=1),
-    )
-    assert anvant == 1
-
-
-async def test_dygnstaket_stoppar_den_som_sprider_ut_sina_fragor(storage):
+async def test_sessionens_dygnstak_stoppar_vid_500(storage):
     """Under timtaket varje timme, men över dygnstaket: beskedet ska då inte
     vara "vänta en stund", för taket släpper inte förrän i morgon."""
-    scopes = rate_limit_db.anonyma_chattscopes("t", session=SESSION_A, ip_id=None)
+    scopes = _scopes(adress=None)
     for_tre_timmar_sedan = datetime.now(timezone.utc) - timedelta(hours=3)
-    storage.rate_events[("user", scopes[0].id, rate_limit_db.LLM_CALL)] = [
-        for_tre_timmar_sedan
-    ] * rate_limit_db.CHATT_SESSION_DAILY_LLM_CALLS
+    storage.rate_events[("user", scopes[0].id, rate_limit_db.LLM_CALL)] = [for_tre_timmar_sedan] * 499
+    await _ta_emot(storage, scopes)  # den 500:e tas emot
 
     with pytest.raises(rate_limit_db.RateLimitDbExceededError) as fel:
         await rate_limit_db.enforce(storage, scopes)
+    assert fel.value.kod == "tak_dygn"
     assert "i morgon" in str(fel.value)
 
 
-async def test_adresstaket_stoppar_den_som_byter_session_for_varje_fraga(storage):
-    ip_id = rate_limit_db.chatt_ip_id("t", "203.0.113.7")
+async def test_adressens_tak_stoppar_vid_600(storage, monkeypatch):
+    """Den som byter session för varje fråga stoppas av adressens tak. Kundens
+    tak höjs här, så att det är adressens som prövas."""
+    monkeypatch.setattr(rate_limit_db, "CHATT_KUND_TIMME", 10_000)
+    mottagna = 0
     with pytest.raises(rate_limit_db.RateLimitDbExceededError) as fel:
-        for n in range(rate_limit_db.CHATT_IP_HOURLY_LLM_CALLS + 1):
-            scopes = rate_limit_db.anonyma_chattscopes(
-                "t", session=f"{n:08d}-0000-4000-8000-000000000000@session.snajp.se", ip_id=ip_id
-            )
-            await rate_limit_db.enforce(storage, scopes)
-            await rate_limit_db.forboka(storage, scopes)
+        for n in range(700):
+            await _ta_emot(storage, _scopes(session=f"{n:08d}-0000-4000-8000-000000000000@session.snajp.se"))
+            mottagna += 1
+    assert mottagna == 600
     assert fel.value.scope_kind == "ip"
+    assert fel.value.kod == "tak_timme"
 
     # En besökare på en annan adress påverkas inte.
-    andra = rate_limit_db.anonyma_chattscopes(
-        "t", session=SESSION_B, ip_id=rate_limit_db.chatt_ip_id("t", "198.51.100.9")
-    )
-    await rate_limit_db.enforce(storage, andra)
+    await rate_limit_db.enforce(storage, _scopes(session=SESSION_B, adress="198.51.100.9"))
+
+
+async def test_kundens_chattak_stoppar_vid_400_och_ror_inte_testchattens_rakning(storage):
+    """Kundens alla besökare delar på 400 frågor i timmen, på en EGEN räknare.
+    Testchatten, skanningen och kanalerna räknar på kundens vanliga."""
+    mottagna = 0
+    with pytest.raises(rate_limit_db.RateLimitDbExceededError) as fel:
+        for n in range(500):
+            await _ta_emot(
+                storage,
+                _scopes(session=f"{n:08d}-0000-4000-8000-000000000000@session.snajp.se", adress=f"198.51.{n // 250}.{n % 250}"),
+            )
+            mottagna += 1
+    assert mottagna == 400
+    assert fel.value.scope_kind == "tenant"
+    assert fel.value.kod == "tak_kund"
+    assert await _antal(storage, "tenant", "chatt:" + TENANT) == 400
+    assert await _antal(storage, "tenant", TENANT) == 0
+    # Den inloggade vägens tak är oförändrat och opåverkat.
+    await rate_limit_db.enforce(storage, rate_limit_db.scopes_for(TENANT, "user-1"))
+
+
+def test_kundens_chattak_gar_att_satta_per_kund(monkeypatch):
+    assert rate_limit_db.chatt_kundtak("livrustning") == 400
+    assert rate_limit_db.chatt_kundtak(None) == 400
+    monkeypatch.setenv("SUPPORT_CHATT_TIMTAK_LIVRUSTNING", "900")
+    assert rate_limit_db.chatt_kundtak("livrustning") == 900
+    assert rate_limit_db.chatt_kundtak("annan-kund") == 400
+    monkeypatch.setenv("SUPPORT_CHATT_TIMTAK_ANNAN_KUND", "abc")
+    assert rate_limit_db.chatt_kundtak("annan-kund") == 400
+    kundens = _scopes(slug="livrustning")[-1]
+    assert (kundens.scope_kind, kundens.cap) == ("tenant", 900)
+
+
+def test_demon_behaller_sina_tak():
+    """Den publika demon är den mest utsatta ytan. Den får inte de höjda talen,
+    och den har inget tak per kund: demons kund är alla besökare."""
+    scopes = _scopes(demo=True)
+    assert [(s.scope_kind, s.cap) for s in scopes] == [("user", 20), ("user", 60), ("ip", 40)]
+
+
+async def test_ett_fallande_uppslag_slapper_bara_det_taket(storage):
+    """Fail-open gäller taket vars uppslag föll, inte de andra. Förut släppte
+    ett enda fallet uppslag igenom frågan förbi alla tak."""
+    scopes = _scopes()
+    storage.rate_events[("ip", scopes[2].id, rate_limit_db.LLM_CALL)] = [datetime.now(timezone.utc)] * 600
+    riktig = storage.count_rate_events
+
+    async def faller_for_sessionen(**kw):
+        if kw["scope_kind"] == "user":
+            raise RuntimeError("databasen svarar inte")
+        return await riktig(**kw)
+
+    storage.count_rate_events = faller_for_sessionen
+    with pytest.raises(rate_limit_db.RateLimitDbExceededError) as fel:
+        await rate_limit_db.enforce(storage, scopes)
+    assert fel.value.scope_kind == "ip"
 
 
 async def test_en_trasig_raknare_stoppar_inte_chatten():
@@ -180,8 +248,7 @@ async def test_en_trasig_raknare_stoppar_inte_chatten():
         async def record_rate_events(self, **_):
             raise RuntimeError("databasen svarar inte")
 
-    scopes = rate_limit_db.anonyma_chattscopes("t", session=SESSION_A, ip_id=None)
-    await rate_limit_db.forboka(Trasig(), scopes)  # ska inte kasta
+    await rate_limit_db.forboka(Trasig(), _scopes())  # ska inte kasta
 
 
 # -- Dubbelsändningsskyddet i jobblagret -------------------------------------
@@ -274,7 +341,7 @@ async def test_utan_klient_id_ar_varje_anrop_ett_nytt_jobb_som_forut():
 
 
 async def test_adresstaket_galler_genom_api_et(monkeypatch):
-    monkeypatch.setattr(rate_limit_db, "CHATT_IP_HOURLY_LLM_CALLS", 2)
+    monkeypatch.setattr(rate_limit_db, "CHATT_ADRESS_TIMME", 2)
     async with app.router.lifespan_context(app):
         async with await _klient() as client:
             huvud = {"X-API-Key": DEMO_KEY, "X-Snajp-Klient-Ip": "203.0.113.7"}
@@ -288,7 +355,8 @@ async def test_adresstaket_galler_genom_api_et(monkeypatch):
                 koder.append(svar.status_code)
             assert koder[:2] == [202, 202]
             assert koder[2:] == [429, 429]
-            assert "många frågor" in svar.json()["detail"]
+            assert svar.json()["detail"]["kod"] == "tak_timme"
+            assert "många frågor" in svar.json()["detail"]["message"]
 
             # En annan adress är inte stoppad.
             annan = await client.post(
@@ -301,7 +369,7 @@ async def test_adresstaket_galler_genom_api_et(monkeypatch):
 
 async def test_ett_omforsok_far_sitt_jobb_aven_nar_taket_ar_natt(monkeypatch):
     """Meddelandet som nådde taket togs emot. Dess omförsök ska inte få 429."""
-    monkeypatch.setattr(rate_limit_db, "CHATT_SESSION_HOURLY_LLM_CALLS", 1)
+    monkeypatch.setattr(rate_limit_db, "CHATT_SESSION_TIMME", 1)
     async with app.router.lifespan_context(app):
         async with await _klient() as client:
             huvud = {"X-API-Key": DEMO_KEY}
@@ -319,7 +387,7 @@ async def test_ett_omforsok_far_sitt_jobb_aven_nar_taket_ar_natt(monkeypatch):
 async def test_en_inloggad_anvandare_far_inte_de_anonyma_taken(monkeypatch):
     """Testchatten och arbetsytan går med X-Snajp-User och har sitt eget tak.
     Sessionstaket (satt till noll här) ska inte röra dem."""
-    monkeypatch.setattr(rate_limit_db, "CHATT_SESSION_HOURLY_LLM_CALLS", 0)
+    monkeypatch.setattr(rate_limit_db, "CHATT_SESSION_TIMME", 0)
     async with app.router.lifespan_context(app):
         async with await _klient() as client:
             inloggad = await client.post(
@@ -348,3 +416,22 @@ async def test_falt_utan_rimlig_form_avvisas(kropp):
         async with await _klient() as client:
             svar = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=kropp)
             assert svar.status_code == 422
+
+
+async def test_demochatten_far_demons_tak_genom_api_et(monkeypatch):
+    """Next-proxyn märker chatten utan kund med X-Snajp-Demochatt. Den går då
+    på demons lägre tak, medan en kunds chatt har sina egna."""
+    monkeypatch.setattr(rate_limit_db, "DEMOCHATT_SESSION_TIMME", 1)
+    async with app.router.lifespan_context(app):
+        async with await _klient() as client:
+            demo = {"X-API-Key": DEMO_KEY, "X-Snajp-Demochatt": "1"}
+            forsta = await client.post("/api/chat", headers=demo, json=_fraga(SESSION_A))
+            andra = await client.post("/api/chat", headers=demo, json=_fraga(SESSION_A))
+            assert forsta.status_code == 202
+            assert andra.status_code == 429
+            assert andra.json()["detail"]["kod"] == "tak_timme"
+
+            # Utan huvudet (en kunds chatt) gäller kundens tal: samma session får fråga igen.
+            kund = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
+            kund_igen = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
+            assert kund.status_code == 202 and kund_igen.status_code == 202

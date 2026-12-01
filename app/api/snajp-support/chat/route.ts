@@ -6,6 +6,7 @@ import {
   franEgetUrsprung,
   klientIp
 } from "@/lib/snajp/anonymtak";
+import { getTenant } from "@/lib/tenants";
 import { proxyToBackend } from "../_lib";
 
 export const runtime = "nodejs";
@@ -125,6 +126,17 @@ export async function POST(request: NextRequest) {
 
   // Backendens tak per adress (rate_limit_db.chatt_ip_id). Huvudet sätts här
   // på servern ur kantproxyns huvuden, aldrig ur något klienten skickat i kroppen.
-  const init: RequestInit = { method: "POST", body: payload, headers: ip ? { "X-Snajp-Klient-Ip": ip } : undefined };
+  // Chatten utan kund (eller med en okänd slug) är den publika demon: den går
+  // med demonyckeln och behåller sina lägre tak i backenden
+  // (rate_limit_db.anonyma_chattscopes). En registrerad kund får aldrig huvudet.
+  const demochatt = !tenant || !getTenant(tenant);
+  const init: RequestInit = {
+    method: "POST",
+    body: payload,
+    headers: {
+      ...(ip ? { "X-Snajp-Klient-Ip": ip } : {}),
+      ...(demochatt ? { "X-Snajp-Demochatt": "1" } : {})
+    }
+  };
   return proxyToBackend("/api/chat", init, tenant);
 }
