@@ -81,10 +81,23 @@ class MemoryJobStore:
         return job_id
 
     async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
-        """Jobbet som redan skapats för idempotensnyckeln, eller None."""
+        """Jobbet som redan skapats för idempotensnyckeln, eller None.
+
+        Bara ett jobb som FINNS och inte har MISSLYCKATS lämnas ut. Ett dött
+        jobb släpper sin nyckel här: förut svarade samma frågetext med det
+        döda jobbet tills nyckeln löpte ut efter en timme, och besökaren kunde
+        inte ställa just den frågan igen (2026-12-01)."""
         self._sweep()
         job_id = self.reserverade.get(idem_nyckel)
-        return job_id if job_id in self.jobs else None
+        job = self.jobs.get(job_id) if job_id else None
+        if job is None or job["status"] == "failed":
+            self.reserverade.pop(idem_nyckel, None)
+            return None
+        return job_id
+
+    async def slapp_reservation(self, idem_nyckel: str) -> None:
+        """Tar bort idempotensnyckeln, så att nästa försök får ett nytt jobb."""
+        self.reserverade.pop(idem_nyckel, None)
 
     async def reservera(
         self, idem_nyckel: str, *, tenant_id: str | None = None, status: str = "processing"
@@ -178,9 +191,20 @@ class RedisJobStore:
         return job_id
 
     async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
-        """Se MemoryJobStore.hitta_reserverat."""
+        """Se MemoryJobStore.hitta_reserverat. Jobbet läses genom get(), så att
+        ett jobb som passerat tidsgränsen räknas som misslyckat också här."""
         job_id = await self.client.get(self._idem_key(idem_nyckel))
-        return job_id or None
+        if not job_id:
+            return None
+        job = await self.get(job_id)
+        if job is None or job["status"] == "failed":
+            await self.client.delete(self._idem_key(idem_nyckel))
+            return None
+        return job_id
+
+    async def slapp_reservation(self, idem_nyckel: str) -> None:
+        """Se MemoryJobStore.slapp_reservation."""
+        await self.client.delete(self._idem_key(idem_nyckel))
 
     async def reservera(
         self, idem_nyckel: str, *, tenant_id: str | None = None, status: str = "processing"
@@ -196,9 +220,10 @@ class RedisJobStore:
         vann = await self.client.set(self._idem_key(idem_nyckel), job_id, nx=True, ex=JOB_TTL_SECONDS)
         if vann:
             return job_id, True
-        befintligt = await self.client.get(self._idem_key(idem_nyckel))
+        befintligt = await self.hitta_reserverat(idem_nyckel)
         if not befintligt:
-            # Nyckeln löpte ut mellan de två anropen: det nya jobbet gäller.
+            # Nyckeln löpte ut mellan de två anropen, eller pekade på ett dött
+            # jobb (hitta_reserverat tog då bort den): det nya jobbet gäller.
             await self.client.set(self._idem_key(idem_nyckel), job_id, ex=JOB_TTL_SECONDS)
             return job_id, True
         await self.client.delete(self._key(job_id))

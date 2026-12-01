@@ -63,6 +63,14 @@ MAX_VANTANDE = 150
 #: Efter så här många sekunder i kö får besökaren veta att frågan står på tur.
 KO_BESKED_EFTER_S = 5
 KO_FULL_TEXT = "Det är många som frågar just nu. Försök igen om en liten stund."
+#: Beskedet när ett svar inte gick att ta fram och inget särskilt finns att
+#: säga. En fast mening, aldrig undantagets text (se _process).
+ALLMANT_FEL = "Svaret gick inte att ta fram den här gången. Prova gärna igen om en liten stund."
+#: Ett jobb som stått köat så här länge har ingen arbetare tagit, och ingen
+#: lär ta det. Samma fråga får då ett nytt försök i stället för det döda
+#: jobbet. Regeln ligger här och inte i jobblagret: ett köat LEADS-jobb får
+#: aldrig falla för att det väntar (INV-JOB-002).
+KOTID_GRANS_S = 300
 
 
 async def _process(
@@ -201,11 +209,31 @@ async def _process(
             # omslaget kvotfel och kunde slå till på "429 kr" i en feltext.
             kundtext = KUNDTEXT_KVOT
         else:
-            kundtext = (
-                "Svaret gick inte att ta fram den här gången. "
-                "Prova gärna igen om en liten stund."
-            )
+            kundtext = ALLMANT_FEL
         await app_state.jobs.fail(job_id, kundtext)
+
+
+async def uppgivet_strom_jobb(app_state, payload: dict[str, Any]) -> None:
+    """Strömmen har gett upp om en post (för många leveranser). Jobbet märks
+    misslyckat direkt, så att besökaren får sitt besked nu och kan fråga igen.
+    Utan det stod jobbet som pågående tills tidsgränsen löpte ut efter tio
+    minuter. Kopplas in i app/main.py som strömmens `vid_uppgivet`."""
+    job_id = payload.get("job_id")
+    if not job_id:
+        return
+    jobb = await app_state.jobs.get(job_id)
+    if not jobb or jobb.get("status") in ("completed", "failed"):
+        return
+    await app_state.jobs.fail(job_id, ALLMANT_FEL)
+    await chattlarm.bokfor(
+        app_state.storage,
+        tenant_id=payload.get("tenant_id"),
+        job_id=job_id,
+        lyckades=False,
+        ms=0,
+        klass="uppgivet",
+        is_test=bool(payload.get("is_test")),
+    )
 
 
 async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
@@ -297,6 +325,28 @@ def _sessionsidentitet(customer_email: str | None) -> str | None:
     return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
 
 
+async def _dott_i_kon(jobs, job_id: str) -> bool:
+    """Sant för ett jobb som stått köat längre än KOTID_GRANS_S."""
+    jobb = await jobs.get(job_id)
+    return bool(jobb) and jobb.get("status") == "queued" and float(jobb.get("kotid_s") or 0) > KOTID_GRANS_S
+
+
+async def _stang_dott_jobb(jobs, job_id: str, idem: str | None) -> None:
+    """Märker jobbet misslyckat och släpper dess reservation. Kastar aldrig:
+    det anropas när jobblagret redan krånglar, och det ursprungliga felet är
+    det besökaren ska få besked om."""
+    try:
+        await jobs.fail(job_id, ALLMANT_FEL)
+    except Exception:  # noqa: BLE001
+        logger.warning("chatt: jobbet %s gick inte att märka misslyckat", job_id)
+    if not idem:
+        return
+    try:
+        await jobs.slapp_reservation(idem)
+    except Exception:  # noqa: BLE001
+        logger.warning("chatt: reservationen för jobbet %s gick inte att släppa", job_id)
+
+
 async def _slug_for_chattak(storage, tenant_id: str) -> str | None:
     """Kundens slug, när den behövs för ett eget chattak (SUPPORT_CHATT_TIMTAK_<SLUG>).
 
@@ -381,6 +431,12 @@ async def chat(
     idem = _idem_nyckel(tenant["tenant_id"], session, payload.klient_id)
     if idem:
         befintligt = await jobs.hitta_reserverat(idem)
+        if befintligt and await _dott_i_kon(jobs, befintligt):
+            # Ingen arbetare har tagit jobbet, och ingen lär göra det. Frågan
+            # får ett nytt försök i stället för att vänta på det döda.
+            await jobs.fail(befintligt, ALLMANT_FEL)
+            await jobs.slapp_reservation(idem)
+            befintligt = None
         if befintligt:
             return {"job_id": befintligt, "status": "processing", "dubblett": True}
 
@@ -441,7 +497,7 @@ async def chat(
         # självt, och att pickla/serialisera dataklassen hade bakat in ett
         # internt datakontrakt i Redis-nyttolasten. hantera_strom_jobb
         # rekonstruerar scopes med samma rate_limit_db.scopes_for.
-        await chattstrom.enqueue(
+        post = (
             {
                 "job_id": job_id,
                 "tenant_id": tenant["tenant_id"],
@@ -468,6 +524,18 @@ async def chat(
                 "arbetsyta": payload.arbetsyta,
             }
         )
+        try:
+            await chattstrom.enqueue(post)
+        except Exception as fel:  # noqa: BLE001 — frågan får inte bli kvar som ett dött jobb
+            # Jobbet finns men kom aldrig in i kön. Det märks misslyckat och
+            # reservationen släpps, så att besökarens nästa försök med samma
+            # fråga får ett nytt jobb. Förut svarade samma fråga med det döda
+            # jobbet i upp till en timme.
+            logger.warning("chatt: köläggningen föll för jobb %s (%s)", job_id, type(fel).__name__)
+            await _stang_dott_jobb(jobs, job_id, idem)
+            raise HTTPException(
+                status_code=503, detail={"message": ALLMANT_FEL, "kod": "kunde_inte_ta_emot"}
+            ) from fel
     else:
         # Paritetsvägen — OFÖRÄNDRAD i minsta detalj, det är den hela
         # testsviten redan bevisar (t.ex. tests/test_api.py).

@@ -237,12 +237,14 @@ async def lifespan(app: FastAPI):
     chat_worker_tasks: list[asyncio.Task] = []
     if isinstance(jobs, RedisJobStore):
         try:
-            from .api.chat import hantera_strom_jobb
+            from .api.chat import hantera_strom_jobb, uppgivet_strom_jobb
             from .jobs.stream import ChattStrom, consumer_name
 
             # SAMMA klient som RedisJobStore redan öppnat — en anslutning
             # mindre att hantera i drift, se app/jobs/stream.py.
-            chattstrom = ChattStrom(jobs.client)
+            # vid_uppgivet: ett jobb som strömmen ger upp om märks misslyckat
+            # direkt. Utan kroken stod det som pågående i tio minuter.
+            chattstrom = ChattStrom(jobs.client, vid_uppgivet=partial(uppgivet_strom_jobb, app.state))
             hanterare = partial(hantera_strom_jobb, app.state)
             # Engångssvep INNAN några worker-tasks startar: poster som en
             # process som dog FÖRE den här deployen lämnade okvitterade ska
