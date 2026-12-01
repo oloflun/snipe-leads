@@ -682,10 +682,19 @@ async def health_ready(response: Response) -> dict:
         warnings.append(f"Lagringen svarar inte ({type(error).__name__}).")
         response.status_code = 503
 
-    return {
+    svar = {
         "status": "ok" if storage_ok else "unavailable",
         "degraded": bool(warnings),
         "storage": app.state.storage.name,
         "mode": "simulation" if settings.is_simulation() else "live",
         "warnings": warnings,
     }
+    # Chattens kö: hur många frågor som väntar på en arbetare just nu. None
+    # när det inte går att läsa. Finns bara med när strömmen körs (Redis).
+    chattstrom = getattr(app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            svar["chattko"] = {"vantande": await chattstrom.kolangd()}
+        except Exception:  # noqa: BLE001 — readiness får aldrig kasta
+            svar["chattko"] = {"vantande": None}
+    return svar

@@ -180,6 +180,26 @@ class ChattStrom:
             approximate=True,
         )
 
+    async def kolangd(self) -> int | None:
+        """Antalet poster som ännu inte lämnats till någon arbetare, eller None
+        när det inte går att säga.
+
+        Läses ur gruppens `lag` (XINFO GROUPS, Redis 7). Redis kan inte alltid
+        räkna ut den, en äldre Redis har inte fältet, och anropet kan falla:
+        allt det ger None, och anroparen ska då ta emot frågan som vanligt. En
+        kölängd som inte går att läsa får aldrig stänga chatten.
+
+        Posterna läses inte (XRANGE): en post kan bära tre bilder à sex megabyte.
+        """
+        try:
+            for grupp in await self.client.xinfo_groups(self.stream_key):
+                if grupp.get("name") == self.group:
+                    lag = grupp.get("lag")
+                    return int(lag) if lag is not None else None
+        except Exception as fel:  # noqa: BLE001 — se docstringen
+            logger.warning("Ström %s: kölängden gick inte att läsa (%s).", self.stream_key, type(fel).__name__)
+        return None
+
     @staticmethod
     def _packa_upp(falt: dict[str, Any]) -> dict[str, Any]:
         return json.loads(falt["payload"])

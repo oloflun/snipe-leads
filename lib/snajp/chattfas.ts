@@ -17,7 +17,13 @@ const FASER: Record<string, Tvasprakig> = {
   laser: { sv: "Läser din fråga", en: "Reading your question" },
   soker: { sv: "Söker efter svaret", en: "Looking for the answer" },
   skriver: { sv: "Skriver svaret", en: "Writing the reply" },
-  kontrollerar: { sv: "Kontrollerar svaret", en: "Checking the reply" }
+  kontrollerar: { sv: "Kontrollerar svaret", en: "Checking the reply" },
+  // Frågan väntar på en ledig arbetare (snajp-support/app/api/chat.py,
+  // KO_BESKED_EFTER_S). Utan raden stod "Agenten arbetar" stilla.
+  ko: {
+    sv: "Många frågar just nu. Din fråga står på tur.",
+    en: "Many people are asking right now. Your question is next in line."
+  }
 };
 
 export function fastext(fas: string | null | undefined): Tvasprakig {
@@ -30,14 +36,17 @@ export const POLL_FORSOK = 110;
 /**
  * Pausen före hämtning nummer `forsok` (0-baserat), i millisekunder.
  *
- * Tätt de första fjorton sekunderna, där ett vanligt svar blir klart; förut
+ * Tätt de första tjugo sekunderna, där ett vanligt svar blir klart; förut
  * var pausen två sekunder redan efter fyra, och ett färdigt svar väntade i
  * snitt en sekund på att hämtas. Därefter glesare: ett svar som tar en minut
  * är ett svar med omförsök, och då gör en halv sekund ingen skillnad.
- * Sammanlagt väntar chatten lika länge som förut (omkring tre minuter).
+ * Sammanlagt väntar chatten omkring tre och en halv minut.
+ *
+ * En sekund sedan 2026-12-01 (0,7 förut): tre till fyra besökare bakom samma
+ * adress nådde annars proxyns skurspärr bara genom att vänta samtidigt.
  */
 export function pollpaus(forsok: number): number {
-  if (forsok < 20) return 700;
+  if (forsok < 20) return 1000;
   if (forsok < 50) return 1500;
   return 2500;
 }

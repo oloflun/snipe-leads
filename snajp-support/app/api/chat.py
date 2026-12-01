@@ -55,6 +55,16 @@ def _validate_attachments(request: ChatRequest) -> list[str]:
     return urls
 
 
+#: Så många frågor får vänta på en arbetare innan chatten slutar ta emot nya.
+#: Med tolv arbetare och svar på 12–15 sekunder töms 150 väntande på ungefär
+#: tre minuter, vilket är så länge chattfönstret väntar på ett svar
+#: (lib/snajp/chattfas.ts). En längre kö vore frågor ingen hinner få svar på.
+MAX_VANTANDE = 150
+#: Efter så här många sekunder i kö får besökaren veta att frågan står på tur.
+KO_BESKED_EFTER_S = 5
+KO_FULL_TEXT = "Det är många som frågar just nu. Försök igen om en liten stund."
+
+
 async def _process(
     app_state,
     job_id: str,
@@ -76,6 +86,9 @@ async def _process(
     # väntar, utan kötiden. Går till chattens utfallslogg (app/chattlarm.py).
     borjade = time.monotonic()
     try:
+        # Jobbet skapades som "queued". Härifrån är det arbete: läget blir
+        # "processing" och jobbets tio minuter börjar räknas (INV-JOB-002).
+        await app_state.jobs.start(job_id)
         if settings.is_simulation():
             from ..simulation.sim_agent import run_sim_agent
 
@@ -388,19 +401,36 @@ async def chat(
     except SupportBudgetExceededError as error:
         raise HTTPException(status_code=429, detail=str(error)) from error
 
+    # Kön prövas sist av avvisningarna: den är gemensam för alla kunder, och
+    # den som redan nått sitt eget tak ska få det beskedet. Är kön längre än
+    # någon hinner vänta tas frågan inte emot, och ingenting bokförs.
+    chattstrom = getattr(request.app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            vantande = await chattstrom.kolangd()
+        except Exception:  # noqa: BLE001 — en kölängd som inte går att läsa stänger inte chatten
+            vantande = None
+        if vantande is not None and vantande > MAX_VANTANDE:
+            raise HTTPException(
+                status_code=429,
+                detail={"message": KO_FULL_TEXT, "kod": "ko_full"},
+                headers={"Retry-After": "30"},
+            )
+
+    # Jobbet skapas som "queued": det väntar på en arbetare. _process märker
+    # det "processing" när arbetet börjar.
     if idem:
-        job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"])
+        job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"], status="queued")
         if not nytt:
             # Samma meddelande hann tas emot av ett annat anrop under tiden.
             return {"job_id": job_id, "status": "processing", "dubblett": True}
     else:
-        job_id = await jobs.create(tenant_id=tenant["tenant_id"])
+        job_id = await jobs.create(tenant_id=tenant["tenant_id"], status="queued")
 
     # Ett anrop bokförs redan nu på de anonyma taken, så att en skur av
     # samtidiga frågor räknas innan den första körningen är klar.
     await rate_limit_db.forboka(request.app.state.storage, anonyma)
 
-    chattstrom = getattr(request.app.state, "chattstrom", None)
     if chattstrom is not None:
         # Strömvägen (Fas R1): jobbet körs av en worker-process — kanske en
         # annan än den som svarar på det här anropet — och överlever en
@@ -554,7 +584,12 @@ async def get_job(
     kod = _felkod(fel)
     if kod:
         svar["error_kod"] = kod
-    if job.get("steg") and job["status"] not in ("completed", "failed"):
+    if job["status"] == "queued":
+        # Frågan väntar på en arbetare. Efter några sekunder får besökaren
+        # veta det, i stället för en fasrad som står stilla.
+        if float(job.get("kotid_s") or 0) > KO_BESKED_EFTER_S:
+            svar["fas"] = "ko"
+    elif job.get("steg") and job["status"] not in ("completed", "failed"):
         svar["fas"] = _FASER.get(str(job["steg"]), "arbetar")
     # Arbete som räknar sig fram (massutskick: `klara` av `totalt`), se
     # app/jobs/bakgrund.py.

@@ -24,12 +24,21 @@ test("okänt eller saknat skede ger den allmänna texten", () => {
 });
 
 test("svaret hämtas tätt medan ett vanligt svar blir klart", () => {
-  // Ett svar tar 8–12 sekunder i median: under den tiden högst 700 ms mellan hämtningarna.
+  // Ett svar tar 8–12 sekunder i median: under den tiden en sekund mellan
+  // hämtningarna. Det var 700 ms till 2026-12-01. Då nådde tre till fyra
+  // besökare bakom samma adress skurspärren bara genom att vänta samtidigt.
   let tid = 0;
   for (let forsok = 0; tid < 12_000; forsok += 1) {
-    assert.ok(pollpaus(forsok) <= 700, `försök ${forsok}`);
+    assert.equal(pollpaus(forsok), 1000, `försök ${forsok}`);
     tid += pollpaus(forsok);
   }
+});
+
+test("den som står i kö får veta det, på båda språken", () => {
+  assert.deepEqual(fastext("ko"), {
+    sv: "Många frågar just nu. Din fråga står på tur.",
+    en: "Many people are asking right now. Your question is next in line."
+  });
 });
 
 test("pollningen glesnar och ger inte upp tidigare än förut", () => {
