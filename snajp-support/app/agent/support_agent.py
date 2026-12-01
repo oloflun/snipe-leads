@@ -1400,8 +1400,12 @@ async def run_support_agent(
     # Svarsspråket (bd snipe-xtr): kundens språk om kunden (tenanten) valt
     # det, med förra turens språk som reserv och svenska i varje tveksamhet.
     # Kunskapsbasen är fortfarande svensk — därför en svensk sökfråga nedan.
+    # Tydlig engelska vinner över triagens "sv" (support_regler.signal_med_ordkontroll,
+    # 2026-12-01): en kort engelsk fråga bedömdes som osäker och fick svenskt svar.
     svar_sprak = support_regler.svarsprak(
-        installningar, triage.get("sprak"), tidigare=samtal.get("sprak")
+        installningar,
+        support_regler.signal_med_ordkontroll(triage.get("sprak"), message),
+        tidigare=samtal.get("sprak"),
     )
     ar_svenska = svar_sprak == "sv"
     sprak_namn = support_regler.spraknamn(svar_sprak)

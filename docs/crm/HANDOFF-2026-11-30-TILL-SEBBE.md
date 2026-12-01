@@ -568,7 +568,8 @@ PR:ens 41 commits.
     databaser", vilket är starkare än artikelns "separerade per kund på databasnivå".
   - "How do I add a product for Iris?": rätt i sak, men svaret kom på svenska. Triagen bedömde språket
     som osäkert för en så kort fråga. Ett längre meddelande på tydlig engelska fick svar på engelska ur
-    rätt artikel. Regeln är triagens och gäller alla kunders agenter; den är inte ändrad.
+    rätt artikel. **Rättat på grenen 2026-12-01:** en ordkontroll i kod ger tydlig engelska engelskt svar
+    också när triagen säger svenska. Den gäller alla kunders agenter (`docs/BESLUT.md`, 2026-12-01).
   - Varje svar slutar med en egen motfråga. Det är samtalsreglernas avsnitt Nästa steg
     (`agent-core/overlays/support-conversation.md`), alltså avsett och gemensamt för alla kunder. I en
     hjälpruta blir den ibland udda ("Vill du titta på ett utkast nu?").

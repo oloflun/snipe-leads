@@ -228,3 +228,87 @@ async def test_tysk_kund_far_svenskt_svar_som_namner_sprakstodet():
     uppgift = llm.user_by_skill["cs:draft-response"]
     assert "Kunden skriver på tyska" in uppgift
     assert "svenska eller engelska" in uppgift
+
+
+# -- Ordkontrollen: tydlig engelska vinner över triagens "sv" ------------------
+#
+# Provfrågorna till hjälpens agent i main 2026-11-30: "How do I add a product
+# for Iris?" fick svar på svenska. Triagen ska svara "sv" när den är osäker, och
+# bedömde en kort fråga som osäker. Ordkontrollen är avgjord i kod: den slår bara
+# om från svenska, och bara när texten bär engelska ord och inga svenska.
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "How do I add a product for Iris?",
+        "What is the price?",
+        "Where can I see my invoices",
+        "Can you help me with the settings please",
+        "I would like to change my password",
+    ],
+)
+def test_tydlig_engelska_kanns_igen(text):
+    assert support_regler.tydlig_engelska(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hur lägger jag till en produkt för Iris?",
+        "Vad kostar det?",
+        "ok",
+        "Thanks",                       # ett ord räcker inte: förra turens språk får avgöra
+        "Hi",
+        "Hej, how are you?",            # svenskt ord i texten: svenska vinner tveksamheten
+        "Kan ni skicka the report?",
+        "Hur funkar Snajp Leads?",      # produktnamn på engelska gör inte frågan engelsk
+        "Wie kann ich bezahlen?",       # tyska är inte engelska
+        "",
+        "   ",
+        "12345 !!!",
+    ],
+)
+def test_annat_an_tydlig_engelska_lamnas_at_triagen(text):
+    assert support_regler.tydlig_engelska(text) is False
+
+
+def test_ordkontrollen_slar_bara_om_fran_svenska():
+    eng = "How do I add a product for Iris?"
+    assert support_regler.signal_med_ordkontroll("sv", eng) == "en"
+    assert support_regler.signal_med_ordkontroll(None, eng) == "en"
+    assert support_regler.signal_med_ordkontroll("", eng) == "en"
+    # Triagen sa något annat än svenska: det står kvar (tyska ger svenska i svarsprak, som förut).
+    assert support_regler.signal_med_ordkontroll("de", eng) == "de"
+    assert support_regler.signal_med_ordkontroll("en", "Hur gör jag?") == "en"
+    # Svensk text rörs aldrig.
+    assert support_regler.signal_med_ordkontroll("sv", "Hur gör jag?") == "sv"
+    assert support_regler.signal_med_ordkontroll(None, "ok") is None
+
+
+@pytest.mark.anyio
+async def test_kort_engelsk_fraga_far_engelskt_svar_fast_triagen_sa_svenska():
+    storage = MemoryStorage()
+    llm = _LLM(triage={"sprak": "sv", "sokfraga_sv": "lägga till produkt"})
+    svar = await _tur(storage, llm, "How do I add a product for Iris?")
+
+    assert svar["sprak"] == "en"
+    assert "snajp:humanizer-svenska" not in llm.calls
+    assert "engelska" in llm.user_by_skill["cs:draft-response"]
+
+
+@pytest.mark.anyio
+async def test_svensk_fraga_far_svenskt_svar_som_forut():
+    storage = MemoryStorage()
+    llm = _LLM(triage={"sprak": "sv", "sokfraga_sv": "betalsätt"})
+    svar = await _tur(storage, llm, "Hur betalar jag?")
+    assert svar["sprak"] == "sv"
+
+
+@pytest.mark.anyio
+async def test_alltid_svenska_galler_ocksa_tydlig_engelska():
+    storage = MemoryStorage()
+    await storage.set_agent_settings(TENANT, agent_type="support", settings={"sprak": "svenska"})
+    llm = _LLM(triage={"sprak": "sv", "sokfraga_sv": "lägga till produkt"})
+    svar = await _tur(storage, llm, "How do I add a product for Iris?")
+    assert svar["sprak"] == "sv"

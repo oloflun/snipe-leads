@@ -9,6 +9,36 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — Tydlig engelska får engelskt svar, också när triagen är osäker (Sebbes agent; gäller alla kunders agenter, så Anton bör läsa)
+
+**Det som var fel.** Provfrågan "How do I add a product for Iris?" till hjälpens agent i main 2026-11-30
+fick ett rätt svar, på svenska. Triagen ska svara `sv` när den är osäker på språket, och bedömde en kort
+fråga som osäker. Ett längre engelskt meddelande fick engelskt svar. Regeln "svenska vinner varje
+tveksamhet" är avsedd (Sebbe 2026-10-06), men den här frågan var inte tveksam för en läsare.
+
+**Beslutet.** En ordkontroll i kod avgör de tydliga fallen, före svarsspråket väljs
+(`support_regler.signal_med_ordkontroll`). Den slår bara om FRÅN svenska, eller från en saknad signal, och
+bara när texten bär minst två ord som bara finns i engelskan, inget vanligt svenskt ord och inget å, ä
+eller ö. Allt annat är som förut: kundens val "svenska" går före allt, ett annat språk än svenska och
+engelska ger svenska, och ett ensamt "Thanks" lämnas åt förra turens språk.
+
+**Varför i kod och inte i prompten.** Triagens instruktion säger redan rätt sak. Felet är modellens
+bedömning av en kort text, och en skärpt mening i prompten flyttar gränsen utan att göra den förutsägbar.
+En ordlista är trubbigare men säger samma sak varje gång, och går att läsa och pröva.
+
+**Risken.** Regeln gäller varje kunds supportagent. Den kan ge ett engelskt svar på ett blandat
+meddelande utan svenska småord ("Skicka the report please"). Den kan inte göra ett svenskt meddelande
+engelskt: ett enda av de vanliga svenska orden, eller ett å, ä eller ö, stänger den. Ordlistorna står i
+`support_regler.py` och är lätta att ändra.
+
+**I koden.** `snajp-support/app/agent/support_regler.py` (`tydlig_engelska`, `signal_med_ordkontroll`),
+ett anrop i `support_agent.py`, och tester i `tests/agent/test_support_sprak.py`: fem engelska och tolv
+andra texter, regeln om att bara slå om från svenska, och tre genom hela agenten med en låtsasmodell
+(engelsk fråga med triagens `sv` ger engelskt svar, svensk fråga ger svenskt, kundens val "svenska"
+håller). Inte prövat med en riktig modell: provet görs med en testmärkt fråga i main efter releasen.
+
+---
+
 ## 2026-12-01 — Skalets fråga om tillägget ger ett besked, inte ett fel (Sebbes agent)
 
 **Det som var fel.** Det nya gränssnittets skal frågar en gång om arbetsytan når tillägget Snajp CRM. Det
