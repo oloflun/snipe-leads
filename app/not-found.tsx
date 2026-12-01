@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ButtonLink } from "@/components/ui";
+import { SidanFinnsInte } from "@/components/SidanFinnsInte";
 import { getCurrentTenant } from "@/lib/tenants/server";
 import { startsidaForInloggad } from "@/lib/vaxling-server";
 
@@ -45,20 +45,8 @@ export default async function NotFound() {
   // Länken leder till den inloggades startsida (steg 6.1, lib/vaxling.ts):
   // /dashboard, eller CRM:ets översikt för en växlad arbetsyta. Med
   // CRM_FOR_KUNDER av är den /dashboard utan någon fråga mot databasen.
+  //
+  // Texten ritas av en klientkomponent: språkvalet bor i webbläsaren (2026-12-01).
   const start = await startsidaForInloggad();
-  return (
-    <main className="grid min-h-screen place-items-center bg-paper p-6">
-      <div className="max-w-lg text-center">
-        <h1 className="font-display text-[2.5rem] leading-tight tracking-[-0.02em]">
-          Sidan finns inte
-        </h1>
-        <p className="mt-4 text-[17px] leading-8 text-ink2">
-          Adressen kan ha ändrats eller skrivits fel. Länkarna i menyn leder alltid rätt.
-        </p>
-        <div className="mt-8 flex justify-center">
-          <ButtonLink href={start}>Till dashboard</ButtonLink>
-        </div>
-      </div>
-    </main>
-  );
+  return <SidanFinnsInte start={start} />;
 }

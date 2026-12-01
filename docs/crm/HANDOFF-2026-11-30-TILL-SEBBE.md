@@ -496,7 +496,8 @@ Fem saker att ta ställning till, ingen av dem rättad:
    form som testplanens rad 4 väntar sig.
 5. **Körningens utfall står på svenska i den engelska vyn** ("Done. 79 undersökta, 63 bortvalda …").
    Texten skrivs av backenden och visas som den är (`app/leads/korning.py`), så regeln om två språk
-   håller inte där. Samma sak gäller den allmänna 404-sidan.
+   håller inte där. Den allmänna 404-sidan hade samma brist och är rättad på grenen
+   (`components/SidanFinnsInte.tsx`): sedd lokalt på svenska och engelska, 1440 och 390, utan konsolfel.
 Avvisa och Skriv om är också stängda i kundbesöket. (En första läsning hittade en öppen Avvisa-knapp;
 det var bekräftelsedialogens dolda knapp, inte den synliga. Kontrollerat i sidan 2026-12-01.)
 
