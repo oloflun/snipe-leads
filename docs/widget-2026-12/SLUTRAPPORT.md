@@ -1,0 +1,164 @@
+# Slutrapport: chattwidgeten hos Livrustning
+
+2026-12-01. Uppdraget (Sebbe, 2026-11-30): installera Supportagentens
+chattwidget på Livrustnings sajt, göra den snygg och enkel, och göra kedjan
+bakom den driftsäker. Arbetet ligger i `development` (`91836de`) och är
+utrullat i Snajps utvecklingsmiljö. Widgeten är ute på
+`https://livrustning.vercel.app` och går mot utvecklingsmiljön. **Inget är
+släppt till `main`.**
+
+## 1. Slutsats
+
+**GO för att fortsätta piloten på förhandssajten `livrustning.vercel.app`.
+NO-GO för att köra skarpt mot riktiga besökare på `livrustning.se`.**
+
+Widgeten fungerar, ser ut som en del av sajten och försämrar inte sajtens
+prestanda. Skyddet mot missbruk, dubbelsändningsskyddet och larmen är byggda
+och testade. Det som stoppar skarp drift är inte widgeten utan det runt den:
+
+1. **Widgeten finns inte i produktionen.** Livrustnings sajt går mot
+   utvecklingsmiljön, där besökarnas frågor hamnar i en databas som speglar
+   produktionen. Beslutet 2026-11-29 (`docs/BESLUT.md`) säger dessutom att bara
+   Leads görs klart för `main` och att supporten är sist i prioriteringen.
+2. **`main` saknar rättningen av modellklienten** (`2d1b7f28`). Verify föll på
+   `main` 2026-11-30 med samma fel, och produktionens api kör den committen.
+   Om agenterna i produktionen faktiskt är drabbade är inte prövat.
+3. **Agentens kunskap om Livrustning är från 2026-09-19.** Den säger
+   Livrustning AB i Täfteå och att bolaget inte säljer hjärtstartare. Sajten
+   säger Nice To Be Alive AB i Stockholm och säljer fyra hjärtstartarpaket.
+   Samma fråga ("Vad ingår i en Säkerhetsdag?") fick 2026-12-01 ett korrekt
+   svar en gång och "jag har inte den informationen" en annan.
+4. **Dataskyddet är inte klart.** Personuppgiftsbiträdesavtalet är enligt
+   `docs/pilot_onboarding.md` ett ogranskat utkast, gallringsperioden är inte
+   beslutad, och ingen gallring körs (`docs/dpia_supportagenten.md`).
+5. **Dygnsbudgeten är inte satt** (`SUPPORT_BUDGET_LIVRUSTNING`). Utan den är
+   kundens timtak den enda spärren mot den som byter både session och adress.
+
+Villkoren för GO står i avsnitt 8.
+
+## 2. Vad som är gjort
+
+| Steg | Innehåll | PR |
+|---|---|---|
+| 1 | Ny `public/widget.js` (Shadow DOM, lat laddning, fokus, reservläge), kundens formspråk, raden "Behöver du hjälp?", `GET /api/widget/<nyckel>` | oloflun/snipe-leads#123 |
+| 1 | Widgeten i Livrustnings rotlayout, styrd av två miljövariabler | bergmansebastian2002/Umea-Webbdesign#53 |
+| 2 | Tak per chattsession och adress, förbokning, dubbelsändningsskydd, ursprungskontroll, skurspärr, tåligare klient | oloflun/snipe-leads#124 |
+| 3 | Larm när chattsvaren misslyckas, loggrad per svar, `widget.js` i övervakningen | oloflun/snipe-leads#125 |
+
+Med steg 1 följde rättningen av modellklientens tidsgräns (`cb11715f` från
+`crm-arbete`), eftersom ett nytt bygge av api:t annars hade fått felet i drift.
+
+Installationsguide, säkerhetsmodell, tak och larm står i `docs/WIDGET.md`.
+Besluten står i `docs/BESLUT.md` (2026-11-30 och 2026-12-01).
+
+## 3. Kraven, ett i taget
+
+| Krav | Läge |
+|---|---|
+| Flytande knapp nere till höger på varje sida, 20–24 px marginal (12–16 på mobil), säkerhetsmarginaler | Uppfyllt. 24 respektive 16 px, mätt. En komponent i rotlayouten |
+| Stör inte sajten | Uppfyllt på de bredder som prövats. Sidfotens sista rad låg under knappen och fick mer luft. Ingen cookie-banner finns på sajten |
+| Hovring: växer 8–12 % på 150–200 ms | Uppfyllt: 10 % på 180 ms |
+| Panel 380 × 600, mobil nästan helskärm, Esc och kryss, tangentbord, fokusring | Uppfyllt. Esc fungerar också när fokus står inne i chatten |
+| Tillgänglighet: `aria-label`, dialogroll, fokus, minskad rörelse, kontrast | Delvis. Byggt och prövat med tangentbord; vitt på magenta är 4,79:1. **Inte prövat med skärmläsare** |
+| Svenska i all text | Uppfyllt, utom "Online"/"Offline" i chattens huvud |
+| Samtalet och öppet läge följer med mellan sidor | Uppfyllt, också till en ny flik. Samtalet gäller ett dygn |
+| Färger och typsnitt som sajtens | Uppfyllt: svart, ljusrosa, magenta, Familjen Grotesk, sajtens logga |
+| Isolering, asynkron laddning, CLS 0 | Uppfyllt. Shadow DOM och iframe; chatten laddas först vid pekning eller klick |
+| Ett ställe att lägga in den, publik nyckel | Uppfyllt |
+| Aldrig sova eller kallstarta | Enligt ögonblicksbilden 2026-11-19 (`docs/compliance/railway-baslinje.json`): `sleep: false`, en replika, omstart vid fel. **Nuvarande inställning är inte läst, och en replika betyder avbrott vid varje deploy** |
+| Extern övervakning en gång i minuten | **Inte gjort.** Kräver ett konto. Det egna jobbet går var femtonde minut och ser nu också `widget.js` |
+| Uppvärmning vid hovring | Delvis. Chatten börjar laddas vid hovring; api:t sover inte och behöver ingen uppvärmning |
+| Tidsgränser, omförsök, återanslutning, idempotens | Uppfyllt för den anonyma chatten. Chatten strömmar inte, så det finns ingen ström att återansluta |
+| Redis nere: chatten fortsätter | **Delvis.** Vid uppstart faller api:t tillbaka på minnet. Faller Redis under drift svarar api:t 503 tills det är tillbaka; besökaren får då omförsök och ett vänligt besked |
+| Modellen ger 429/5xx/tidsgräns: omförsök och reservväg | **Delvis.** Omförsök finns (`step_runner.py`). **Ingen reservmodell** |
+| Aldrig tom ruta eller evig laddare | Uppfyllt, prövat med api:t respektive hela webben avstängd |
+| Tak per IP och session, meddelandelängd, botskydd, tak per session och dygn | Uppfyllt, utom att botskyddet är enkelt (ingen captcha) och att dygnsbudgeten per kund inte är satt |
+| Strukturerad logg och larm på felprocent | Uppfyllt i kod. `LOG_FORMAT=json` är inte satt i `main` |
+| Strikt kundisolering, IDOR | Uppfyllt enligt kod och test. Samma `klient_id` från en annan session ger aldrig någon annans jobb |
+| CORS och CSP | Uppfyllt. Sajten har ingen CSP att ta hänsyn till |
+| GDPR: text i chatten, länk till kundens policy, kort lagringstid | Texten och länken finns. **Lagringstiden är inte löst** (punkt 4 ovan) |
+| Inga hemligheter i klientkod eller repo | Uppfyllt |
+
+## 4. Prestanda: Lighthouse före och efter
+
+Startsidan på `livrustning.vercel.app`, mobil, simulerad strypning, Lighthouse
+13.6.0, åtta körningar vardera 2026-12-01. "Utan" är samma driftsättning med
+`widget.js` och inställningsanropet blockerade, så att bara widgeten skiljer.
+
+| | Utan widget | Med widget |
+|---|---|---|
+| Prestanda, median (min–max) | 95 (86–98) | 96 (90–99) |
+| LCP, median | 975 ms | 1 032 ms |
+| Blockeringstid (TBT), median (min–max) | 263 ms (176–573) | 229 ms (143–400) |
+| Speed Index, median | 1 547 | 1 546 |
+| CLS | 0,000 | 0,000 |
+| Sidvikt | 427 kB | 437 kB |
+
+Ingen mätbar försämring: skillnaderna ligger inom spridningen mellan
+körningarna. Widgeten lägger till två anrop (9,8 kB skript och 0,5 kB
+inställningar) efter att sidan laddat. Chatten laddas inte förrän besökaren
+närmar sig knappen. De tre första paren gav 97 mot 93, vilket är skälet till
+att jämförelsen gjordes om med fler körningar.
+
+## 5. Tester
+
+- `npm test`: 472 av 472. `tsc --noEmit`: rent.
+- `tests/invariants` med backendens paket: 886 gröna, 100 överhoppade.
+- Backendsviten lokalt: 5 092 gröna, 7 fel i `tests/crm/`. Samma sju faller på
+  orörd `development` med den lokala Python-miljön. Verify är grön på alla tre
+  PR:erna. Databastesterna körs bara i CI.
+- Nya tester: 26 för taken och dubbelsändningsskyddet (mutationsprovade: utan
+  förbokningen faller sex), 11 för proxyns skydd, 13 för larmet och loggen, och
+  testerna för inställningarna, CORS och sessionens giltighetstid.
+- I utvecklingsmiljön efter varje steg: en riktig fråga fick ett riktigt svar
+  (8–20 s), ett omskickat meddelande gav samma jobb med `dubblett: true`, och
+  samtalet hämtades tillbaka efter omladdning.
+
+## 6. Felprov
+
+| Prov | Hur | Utfall |
+|---|---|---|
+| Api:t nere | Lokalt, backenden stoppad mitt i ett samtal | "Assistenten vaknar…", tre omförsök, sedan besked med kundens mejl och telefon. Frågan låg kvar i fältet, och gick fram utan dubblerad bubbla när api:t var tillbaka |
+| Hela webben nere | Lokalt, Next-appen stoppad | Panelen visade efter 15 s "Chatten gick inte att öppna just nu" med mejl, telefon och kontaktsida. Provet hittade ett fel där felrutan gömde hela widgeten; rättat |
+| Främmande webbplats anropar chatten | Lokalt och i utvecklingsmiljön | 403 |
+| Skur från en adress | Lokalt, 24 frågor i följd | 20 togs emot, 4 fick 429 med `Retry-After`; en annan adress påverkades inte |
+| Förfalskad adress i huvudena | Utvecklingsmiljön, 66 anrop med olika påhittade adresser | Spärren slog till vid anrop 60: Railways kant skriver över det klienten skickar |
+| Modellen ger fel | Enhetstest med kastat undantag | Jobbet får en mänsklig mening, och larmet löser ut efter tre |
+| Redis nere under drift | **Inte provat** | Enligt koden 503 tills Redis är tillbaka |
+| Modellen ger 429 eller 5xx på riktigt | **Inte provat** mot leverantören | Enligt koden omförsök, sedan en ärlig mening till besökaren |
+| Kall instans | **Går inte att prova**: tjänsten sover inte | |
+
+## 7. Inte verifierat
+
+- Att två besökare får var sin räknare för adresstaket. Det kräver ett prov
+  från två nät samtidigt. Om Railways kant skulle ge alla besökare samma
+  adress blir taket (ungefär 40 frågor i timmen) gemensamt för hela kunden.
+- Att larmmejlet "Chatten misslyckas ofta" kommer fram i drift.
+- Trösklarna i taken och i larmet mot riktig trafik.
+- Riktig iPhone (säkerhetsmarginalerna), surfplattebredd 768 px, skärmläsare.
+- Railways nuvarande inställningar. De är lästa ur en ögonblicksbild.
+- Om agenterna i produktionen påverkas av modellklientfelet.
+
+## 8. Vad som krävs för GO
+
+I den här ordningen:
+
+1. `main` får rättningen av modellklienten, och någon kontrollerar att
+   agenterna i produktionen svarar.
+2. Anton beslutar att supporten får gå skarpt (beslutet 2026-11-29) och släpper
+   `development` till `main`.
+3. Livrustnings kunskapsbas görs om efter den nuvarande sajten och provas med
+   de fem startfrågorna.
+4. Personuppgiftsbiträdesavtalet är granskat och registrerat, och en
+   gallringsperiod är beslutad och påslagen för Livrustning.
+5. `SUPPORT_BUDGET_LIVRUSTNING` och `LOG_FORMAT=json` sätts i `main`.
+6. Adresstaket provas från två nät.
+7. `NEXT_PUBLIC_SNAJP_WIDGET_URL` i Livrustnings Vercel-projekt byts till
+   `https://www.snajp.se`, och sajten driftsätts om.
+
+Bör göras men stoppar inte en pilot med liten trafik: en oberoende övervakning
+utanför Railway, en reservmodell hos leverantören, och en reserv för Redis
+under drift. De två sista ändrar hur agenten körs och ska mätas före och efter.
+
+Vill man stänga av widgeten: ta bort `NEXT_PUBLIC_SNAJP_WIDGET_NYCKEL` i
+Livrustnings Vercel-projekt och driftsätt om.
