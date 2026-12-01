@@ -14,12 +14,15 @@ import {
   byterKlass,
   fackNamn,
   fackval,
+  beskedAttSpara,
   forslagAttTillampa,
+  godkannKropp,
   handelse,
   handlingar,
   inkorgsfraga,
   konfidensTon,
   lasesNu,
+  omkorningsutfall,
   pollschema,
   sentimentTon,
   statusFor,
@@ -27,6 +30,7 @@ import {
   synkutfall,
   synligaRader,
   testmailutfall,
+  urvalUrAdress,
   utkastrubrik,
   verktyg,
   vyer
@@ -101,11 +105,15 @@ test("Bara ohanterade filtrerar bort avbockade på klienten", () => {
   assert.equal(synligaRader(rader, false).length, 2);
 });
 
-test("agenten läser ett mejl som saknar klassning och står som nytt eller under bearbetning", () => {
-  assert.equal(lasesNu(rad("a1", "new")), true);
-  assert.equal(lasesNu(rad("a1", "processing")), true);
-  assert.equal(lasesNu(rad("a1", "processing", { classification: { category: "ovrigt" } })), false);
-  assert.equal(lasesNu(rad("a1", "escalated")), false);
+test("agenten läser bara inom pollningsfönstret efter testmail eller synk, aldrig av sig självt", () => {
+  // I fönstret: ett nytt mejl utan klassning läses.
+  assert.equal(lasesNu(rad("a1", "new"), true), true);
+  assert.equal(lasesNu(rad("a1", "processing"), true), true);
+  assert.equal(lasesNu(rad("a1", "processing", { classification: { category: "ovrigt" } }), true), false);
+  assert.equal(lasesNu(rad("a1", "escalated"), true), false);
+  // Utanför fönstret är ett nytt mejl Ny: avtalsgrinden eller budgeten har stoppat det, och inget kör det igen (SU-168).
+  assert.equal(lasesNu(rad("a1", "new"), false), false);
+  assert.equal(lasesNu(rad("a1", "processing"), false), false);
 });
 
 test("pollningen är åtta varv med växande mellanrum", () => {
@@ -177,13 +185,64 @@ test("Dolda är en läsvy och demon döljer synk, koppla, regler och provsorteri
   assert.equal(demo.hamtaTestmail, true);
 });
 
-test("ärendets handlingar följer utkastet, testlagret och vyn", () => {
-  const pending = { status: "awaiting_approval", is_test: false, draft: { status: "pending" } };
-  assert.deepEqual(handlingar(pending, "arenden"), { granska: true, taOver: true, hanterad: true, befordra: false, tillbaka: false });
-  const test = { status: "sent", is_test: true, draft: { status: "approved" } };
-  assert.deepEqual(handlingar(test, "arenden"), { granska: false, taOver: false, hanterad: true, befordra: true, tillbaka: false });
-  const dold = { status: "ej_relaterat", is_test: false, draft: null };
-  assert.deepEqual(handlingar(dold, "dolda"), { granska: false, taOver: false, hanterad: true, befordra: false, tillbaka: true });
+test("ärendets handlingar följer mejlet, aldrig vald vy", () => {
+  const pending = { status: "awaiting_approval", is_test: false, klass: "support", draft: { status: "pending" } };
+  assert.deepEqual(handlingar(pending), { granska: true, taOver: true, hanterad: true, befordra: false, tillbaka: false, dolj: true, forsokIgen: false });
+  const test = { status: "sent", is_test: true, klass: "support", draft: { status: "approved" } };
+  assert.deepEqual(handlingar(test), { granska: false, taOver: false, hanterad: true, befordra: true, tillbaka: false, dolj: true, forsokIgen: false });
+  const dold = { status: "ej_relaterat", is_test: false, klass: "ej_relaterat", draft: null };
+  assert.deepEqual(handlingar(dold), { granska: false, taOver: false, hanterad: true, befordra: false, tillbaka: true, dolj: false, forsokIgen: false });
+  // Klassen räcker: ett dolt mejl är dolt även om statusen är en annan.
+  assert.equal(handlingar({ status: "rejected", klass: "ej_relaterat", draft: null }).tillbaka, true);
+  // Ett ärende med väntande utkast får aldrig Flytta till kundtjänst, vilken vy som än är vald.
+  assert.equal(handlingar(pending).tillbaka, false);
+  // Ett mejl i pipelinen kan inte döljas (pipelinen skriver strax över klassen), och ett fel kan köras om.
+  assert.equal(handlingar({ status: "processing", klass: null, draft: null }).dolj, false);
+  assert.equal(handlingar({ status: "new", klass: null, draft: null }).dolj, false);
+  assert.equal(handlingar({ status: "failed", klass: null, draft: null }).forsokIgen, true);
+  assert.equal(handlingar({ status: "failed", klass: null, draft: null }).dolj, true);
+  assert.equal(handlingar({ status: "lead", klass: "lead", draft: null }).dolj, false);
+});
+
+test("godkännandet skickar bara en redigerad text, och jämför trimmat mot trimmat", () => {
+  assert.deepEqual(godkannKropp("Hej!\n\nTack.", "Hej!\n\nTack.\n"), {});
+  assert.deepEqual(godkannKropp("Hej!", "  Hej!  "), {});
+  assert.deepEqual(godkannKropp("Hej igen!", "Hej!"), { edited_content: "Hej igen!" });
+  assert.deepEqual(godkannKropp("  Hej igen!\n", "Hej!"), { edited_content: "Hej igen!" });
+});
+
+test("omkörningens utfall (processa-om) i egna ord, och om mejlet lämnar Ärenden", () => {
+  assert.deepEqual(omkorningsutfall({ action: "draft_created" }).ton, "ok");
+  assert.equal(omkorningsutfall({ action: "draft_created" }).lamnar, false);
+  assert.equal(omkorningsutfall({ action: "auto_sent" }).ton, "ok");
+  assert.equal(omkorningsutfall({ action: "escalated" }).ton, "varning");
+  assert.equal(omkorningsutfall({ action: "failed", error: "Kvoten är slut." }).ton, "fel");
+  assert.equal(omkorningsutfall({ action: "vantar_avtal" }).ton, "varning");
+  assert.equal(omkorningsutfall({ action: "budget" }).ton, "varning");
+  assert.equal(omkorningsutfall({ action: "ej_relaterat" }).lamnar, true);
+  assert.equal(omkorningsutfall({ action: "lead" }).lamnar, true);
+  assert.equal(omkorningsutfall({ action: "att_hantera" }).lamnar, true);
+  // Texten är alltid vår egen, på båda språken: backendens fel är bara svenska.
+  const fel = omkorningsutfall({ action: "failed", error: "Kvoten är slut." });
+  assert.doesNotMatch(fel.text.en, /Kvoten/);
+  assert.equal(omkorningsutfall(null).ton, "ok");
+});
+
+test("bara utfall sparas till en omladdning, aldrig ett besked om något som pågår", () => {
+  assert.equal(beskedAttSpara({ text: { sv: "Hämtar testmail …", en: "Fetching test email …" }, ton: "ok", pagar: true }), null);
+  const utfall = { text: { sv: "8 nya mail.", en: "8 new emails." }, ton: "ok" as const };
+  assert.deepEqual(beskedAttSpara(utfall), utfall);
+  assert.equal(beskedAttSpara(null), null);
+});
+
+test("adressen bär vyn, statusen och facket", () => {
+  const q = (s: string) => new URLSearchParams(s);
+  assert.deepEqual(urvalUrAdress(q("")), { vy: "arenden", status: "alla", fack: null });
+  assert.deepEqual(urvalUrAdress(q("vy=testmail&status=sent&fack=leverans")), { vy: "testmail", status: "sent", fack: "leverans" });
+  // Okänd status och okänd vy faller tillbaka; Dolda har inget statusfilter.
+  assert.deepEqual(urvalUrAdress(q("vy=okand&status=pa_hittat")), { vy: "arenden", status: "alla", fack: null });
+  assert.deepEqual(urvalUrAdress(q("vy=dolda&status=sent")), { vy: "dolda", status: "alla", fack: null });
+  assert.deepEqual(urvalUrAdress(null), { vy: "arenden", status: "alla", fack: null });
 });
 
 test("utkastets rubrik följer dess status", () => {
@@ -207,6 +266,8 @@ test("beslutsloggen: kända händelser på två språk, okända med sitt rånamn
   assert.equal(handelse("approved_and_sent").sv, "Godkänt och skickat");
   assert.equal(handelse("befordrad").en, "Moved to cases");
   assert.deepEqual(handelse("omklassning"), { sv: "omklassning", en: "omklassning" });
+  // Omkörningen har en knapp nu (SU-043), och händelsen ett namn.
+  assert.equal(handelse("reprocessed").en, "Run again by hand");
   assert.deepEqual(beslutsdetalj({ reasoning: "Leveransfråga.", note: "SMTP", annat: 3, reason: "" }), ["Leveransfråga.", "SMTP"]);
   assert.deepEqual(beslutsdetalj(null), []);
 });
@@ -220,10 +281,12 @@ test("synkens besked: antal, inget nytt, ingen inkorg och fel", () => {
   });
   assert.equal(synkutfall({ fetched: 1, connected: true }).text.sv, "1 nytt mail hämtat. Agenten sorterar och skriver utkast nu.");
   assert.equal(synkutfall({ fetched: 0, connected: true }).text.sv, "Synk klar: inga nya olästa mail i inkorgen.");
-  const ingen = synkutfall({ fetched: 0, connected: false, error: "Ingen inkorg är kopplad ännu." });
+  // Ingen inkorg: vår egen text på båda språken, inte backendens svenska.
+  const ingen = synkutfall({ fetched: 0, connected: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail under Inställningar → Inkorgar." });
   assert.equal(ingen.kopplad, false);
   assert.equal(ingen.fel, false);
-  assert.equal(ingen.text.sv, "Ingen inkorg är kopplad ännu.");
+  assert.match(ingen.text.sv, /^Ingen inkorg är kopplad ännu\./);
+  assert.match(ingen.text.en, /^No mailbox is connected yet\./);
   const fel = synkutfall({ fetched: 0, connected: true, error: "Inloggningen nekades." });
   assert.equal(fel.fel, true);
   assert.equal(fel.text.sv, "Inloggningen nekades.");

@@ -37,10 +37,13 @@ import {
   vyer as vyerFor,
   KLASSER,
   KLASSKALLOR,
+  beskedAttSpara,
+  urvalUrAdress,
   type Arende as Arenderad,
   type Arendevy,
   type Forslag,
-  type Inkorgssvar
+  type Inkorgssvar,
+  type Listbesked
 } from "@/lib/crm/arenden";
 import { sektionsvag } from "@/lib/crm/installningar";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -60,11 +63,12 @@ function sattParam(nyckel: string, varde: string | null) {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${s ? `?${s}` : ""}`);
 }
 
-type Besked = { text: Localized; ton: "ok" | "varning" | "fel" };
+type Besked = Listbesked;
 
 /**
- * Det senaste beskedet om testmail, synk och sortering står kvar efter en
- * omladdning (SU-036), i den här fliken och en kvart. Listan bär själva utfallet.
+ * Det senaste UTFALLET av testmail, synk och sortering står kvar efter en
+ * omladdning (SU-036), i den här fliken och en kvart. Ett besked om något som
+ * pågår sparas aldrig (`beskedAttSpara`): listan bär själva läget.
  */
 const BESKED_NYCKEL = "snajp.crm.arenden.besked";
 const BESKED_MS = 15 * 60_000;
@@ -78,14 +82,13 @@ function lasBesked(): Besked | null {
 }
 function sparaBesked(b: Besked | null) {
   try {
-    if (b) window.sessionStorage.setItem(BESKED_NYCKEL, JSON.stringify({ ...b, tid: Date.now() }));
+    const utfall = beskedAttSpara(b);
+    if (utfall) window.sessionStorage.setItem(BESKED_NYCKEL, JSON.stringify({ ...utfall, tid: Date.now() }));
     else window.sessionStorage.removeItem(BESKED_NYCKEL);
   } catch {
     // Utan lagring står beskedet kvar tills sidan laddas om.
   }
 }
-
-const tillVy = (v: string | null | undefined): Arendevy => (v === "testmail" || v === "dolda" ? v : "arenden");
 
 /**
  * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`, SU-003 till SU-041):
@@ -98,8 +101,9 @@ const tillVy = (v: string | null | undefined): Arendevy => (v === "testmail" || 
  * - Sök på servern, status (inte i Dolda), fack med antal och Bara ohanterade.
  * - Verktygen i sidhuvudet: Hämta testmail och Uppdatera i sandlådan, Synka inkorg
  *   eller Koppla inkorg, Provsortera och Regler. Förloppet efter testmail och synk
- *   står i listan ("Agenten läser") och i räknefoten, och följer backendens läge,
- *   så att det står kvar efter en omladdning.
+ *   står i listan ("Agenten läser") och i räknefoten medan listan läses om, som
+ *   dagens `bearbetas`; utfallet står i listan (status, utkast) efter en omladdning.
+ * - Adressen bär det öppna ärendet, vyn, statusen och facket. Ett vybyte stänger ärendet.
  *
  * Beteendet följer dagens `components/snajp/Dashboard.tsx`; formen är
  * verktygslådans och Twentys, som Iris konversationer.
@@ -118,16 +122,25 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // Provsortera skriver ingenting: öppen under ett kundbesök, stängd för läsrollen (proxyn tar ingen POST från den).
   const provratt = useSkrivratt("test");
 
-  // ---- Adressen: det öppna ärendet, vyn och statusen -------------------------------------
+  // ---- Adressen: det öppna ärendet, vyn, statusen och facket --------------------------------
   const adressensArende = params?.get("arende") ?? null;
   const [arende, setArende] = useState<string | null>(adressensArende);
   useEffect(() => setArende(adressensArende), [adressensArende]);
-  const [vy, setVyState] = useState<Arendevy>(() => tillVy(params?.get("vy")));
-  const [status, setStatus] = useState<string>(() => {
-    const s = params?.get("status");
-    return s && STATUSAR.some((x) => x.v === s) ? s : "alla";
-  });
-  const [fack, setFack] = useState<string | null>(() => params?.get("fack") ?? null);
+  const urval = urvalUrAdress(params);
+  const [vy, setVyState] = useState<Arendevy>(urval.vy);
+  // Vyn läses ur adressen som ärendet (en länk hit med `?vy=` byter vy också när sidan redan står öppen).
+  useEffect(() => setVyState(urval.vy), [urval.vy]);
+  const [status, setStatusState] = useState<string>(urval.status);
+  const [fack, setFackState] = useState<string | null>(urval.fack);
+  // Statusen och facket skrivs till adressen, så att en omladdning landar i samma urval.
+  const setStatus = useCallback((s: string) => {
+    setStatusState(s);
+    sattParam("status", s === "alla" ? null : s);
+  }, []);
+  const setFack = useCallback((f: string | null) => {
+    setFackState(f);
+    sattParam("fack", f);
+  }, []);
   const [baraOhanterade, setBaraOhanterade] = useState(false);
   const [sok, setSok] = useState("");
   const [sokning, setSokning] = useState("");
@@ -148,6 +161,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     setSortering(null);
     sattParam("vy", v === "arenden" ? null : v);
     if (v === "dolda") setStatus("alla");
+    // Ett vybyte stänger det öppna ärendet: dess handlingar hör till mejlet, och listan bredvid är en annan.
+    if (v !== vy) sattArende(null);
   };
   useEffect(() => {
     const id = atervand.current;
@@ -228,16 +243,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       if (!avmonterad.current && mitt === pollId.current) setPollar(false);
     }
   }, []);
-  const lases = rader.filter(lasesNu).length;
-  // Läser agenten när listan hämtas (också efter en omladdning) följs förloppet av sig självt, en omgång.
-  const sjalvPollad = useRef(false);
-  useEffect(() => {
-    if (lases > 0 && !pollar && !sjalvPollad.current) {
-      sjalvPollad.current = true;
-      void polla();
-    }
-    if (lases === 0) sjalvPollad.current = false;
-  }, [lases, pollar, polla]);
+  // "Agenten läser" bara medan listan läses om efter testmail eller synk: inget annat startar bearbetningen.
+  const lases = rader.filter((r) => lasesNu(r, pollar)).length;
 
   // ---- Beskeden ------------------------------------------------------------------------
   const [besked, setBeskedState] = useState<Besked | null>(null);
@@ -255,7 +262,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   async function hamtaTestmail(kategori: string | null) {
     if (!skriv.far || busy) return;
     setBusy("seed");
-    setBesked({ text: { sv: "Hämtar testmail …", en: "Fetching test email …" }, ton: "ok" });
+    setBesked({ text: { sv: "Hämtar testmail …", en: "Fetching test email …" }, ton: "ok", pagar: true });
     try {
       const s = await arendeAnrop<{ ingested?: number; kb_tom?: boolean; processing?: boolean }>("/inbox/mock", {
         method: "POST",
@@ -276,7 +283,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   async function synka() {
     if (!skriv.far || busy) return;
     setBusy("sync");
-    setBesked({ text: { sv: "Hämtar nya mejl ur inkorgen …", en: "Fetching new email from the mailbox …" }, ton: "ok" });
+    setBesked({ text: { sv: "Hämtar nya mejl ur inkorgen …", en: "Fetching new email from the mailbox …" }, ton: "ok", pagar: true });
     try {
       const u = synkutfall(await arendeAnrop("/inbox/sync", { method: "POST" }));
       if (!u.kopplad) setInkorgKopplad(false);
@@ -358,7 +365,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   };
 
   const raden = (m: Arenderad) => {
-    const lasesRad = lasesNu(m);
+    const lasesRad = lasesNu(m, pollar);
     const kat = m.classification?.category;
     const k = klassrad(m);
     const f = sortering?.forslag[m.id];
@@ -502,7 +509,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       <div role="status" aria-live="polite" className="empty:hidden">
         {besked ? (
           <Banner
-            status={besked.ton === "fel" ? "error" : besked.ton === "varning" ? "warning" : "success"}
+            status={besked.ton === "fel" ? "error" : besked.ton === "varning" ? "warning" : besked.pagar ? "info" : "success"}
             container="card"
             title={text(besked.text)}
             endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
@@ -547,14 +554,16 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       id={arende}
       vy={vy}
       version={version}
+      bearbetar={pollar}
       tillbaka={enspalt ? tillbaka : null}
       fokusera={fokus}
       andrad={() => void hamta()}
-      lamnat={(b) => {
-        // Mejlet lämnade vyn (flyttat till Ärenden eller till kundtjänsten): tillbaka till listan, med beskedet där.
-        setBesked({ text: b, ton: "ok" });
+      lamnat={(b, ton = "ok") => {
+        // Mejlet lämnade vyn (flyttat, dolt, sorterat bort): tillbaka till listan, med beskedet där.
+        // Ingen pollning: ingen av de handlingarna startar någon bearbetning.
+        setBesked({ text: b, ton });
         sattArende(null);
-        void hamta().then(() => void polla());
+        void hamta();
       }}
     />
   ) : (

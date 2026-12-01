@@ -6,7 +6,8 @@
  *   Utan statusfilter syns inte larm, leads eller dolda; utan `is_test` döljs testmailen hos en riktig kund.
  * - `GET /inbox/{id}` → mejlet med `classification`, `draft`, `attachments`, `decisions`; 404 "Mejlet finns inte.".
  * - `POST /inbox/{id}/takeover` → `{ status }`; `/hanterad` `{ hanterad }` → `{ email_id, hanterad_at }`;
- *   `/befordra` → `{ email, andrad }`; `/klassa` `{ klass }` → `{ email }`.
+ *   `/befordra` → `{ email, andrad }`; `/klassa` `{ klass }` → `{ email }` (startar ingen bearbetning);
+ *   `/processa-om` → `{ email_id, action, ... }` för Fel och Ny, annars 409 (kedjan körs medan anropet väntar).
  * - `POST /inbox/sortera` `{ email_ids, tillampa }` → `{ jev, tillampat, forslag }`.
  * - `POST /inbox/mock` `{ category?, antal? }` → `{ ingested, removed, kb_seeded, kb_tom, category, processing, email_ids }`.
  * - `POST /inbox/sync`: svaras av svar/support.ts (inkorgarna); de hämtade mejlen läggs in här, nya.
@@ -19,7 +20,7 @@
  * Lägen i adressen, för bilderna: `?arenden=tom` (inga ärenden), `?arenden=fel` (listan går inte att hämta),
  * `?arenden=nere` (proxyn: tjänsten nås inte), `?arenden=ej_aktiverad` (arbetsytan aktiveras),
  * `?testkonto=1` (testmailen står bland Ärenden), `?sandning=fel` (Godkänn: sändningen faller, 502),
- * `?budget=slut` (Skriv om: 429). `?inkorgar=tom` (ingen inkorg kopplad) läser svar/support.ts.
+ * `?budget=slut` (Skriv om: 429), `?omkorning=fel` (Försök igen: bearbetningen faller igen). `?inkorgar=tom` (ingen inkorg kopplad) läser svar/support.ts.
  *
  * Allt är påhittat (Exempelbolaget AB:s kunder, domänen .test), märkt som exempel här och bara här.
  */
@@ -631,13 +632,31 @@ export function svaraArenden(url: URL, init?: RequestInit): Promise<Response> | 
         r.klass_kalla = "manuell";
         r.status = { lead: "lead", ej_relaterat: "ej_relaterat", support: "new" }[k] as string;
         logga(r, "omklassning", { fran, till: k, av: "manuell" });
-        // Som backenden: ett mejl som går tillbaka till support tas av nästa bearbetning.
-        if (k === "support") {
-          r.classification = null;
-          r.klar = { at: Date.now() + 4000, status: "awaiting_approval", classification: klass("ovrigt", 0.72, { reasoning: "Flyttat tillbaka till kundtjänsten för hand." }), draft: nyttUtkast("Hej!\n\nTack för ditt mejl. Vi återkommer med svar i dag.\n\nVänliga hälsningar\nExempelbolagets kundtjänst", 0.7) };
-        }
+        // Som backenden: ett mejl som går tillbaka till support står som Ny, och INGET kör det
+        // (inbox.klassa_om startar ingen bearbetning). Förhandsvisningen lovar inte mer än backenden.
         return json({ email: sammanfattning(r) });
       }, 600);
+    }
+    if (rest === "/processa-om") {
+      // Som inbox.processa_om_mail: bara Fel och Ny, annars 409; kedjan körs medan anropet väntar.
+      if (!["failed", "new"].includes(r.status)) return vanta(() => detalj(`Mejlet har status '${r.status}': bara misslyckade eller nya mejl kan köras om.`, 409));
+      return vanta(() => {
+        logga(r, "reprocessed", { note: "Manuell omkörning efter fel." });
+        if (lage("omkorning") === "fel") {
+          r.status = "failed";
+          logga(r, "failed", { reason: "Modellen svarade inte i tid." });
+          return json({ email_id: r.id, action: "failed", error: "Modellen svarade inte i tid." });
+        }
+        const d = nyttUtkast("Hej!\n\nProva att logga ut helt, starta om appen och logga in med det nya lösenordet. Hjälper det inte, svara på det här mejlet så nollställer vi kontot åt dig.\n\nVänliga hälsningar\nExempelbolagets kundtjänst", 0.78);
+        r.classification = klass("teknisk_support", 0.82, { reasoning: "Inloggningsproblem i appen.", kb_sources: [{ title: "Logga in i appen", similarity: 0.79 }] });
+        r.draft = d;
+        r.status = "awaiting_approval";
+        r.klass = r.klass ?? "support";
+        r.klass_kalla = r.klass_kalla ?? "standard";
+        logga(r, "classified", {});
+        logga(r, "draft_created", {});
+        return json({ email_id: r.id, action: "draft_created", draft_id: d.id, ticket_id: `k-${r.id}` });
+      }, 2200);
     }
     return null;
   }

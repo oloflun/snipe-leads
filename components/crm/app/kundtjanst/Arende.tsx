@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, CheckCircle2, ChevronDown, ChevronUp, Inbox, Mail, Paperclip, PenLine, RefreshCw, Send, ShieldAlert, Sparkles, TriangleAlert, UserRound, X } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, ChevronDown, ChevronUp, EyeOff, Inbox, Mail, Paperclip, PenLine, RefreshCw, Send, ShieldAlert, Sparkles, TriangleAlert, UserRound, X } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -20,11 +20,13 @@ import {
   RIKTNINGAR,
   beslutsdetalj,
   fackNamn,
+  godkannKropp,
   handelse,
   handelseTon,
   handlingar,
   konfidensTon,
   lasesNu,
+  omkorningsutfall,
   sentimentTon,
   utkastrubrik,
   type Arendedetalj,
@@ -33,10 +35,6 @@ import {
 import type { Besked } from "@/lib/crm/iris/utkast";
 import { delaCitat } from "@/lib/leads/konversation";
 import { useLocale, type Localized } from "@/lib/i18n";
-
-/** Medan agenten läser mejlet läses ärendet om så här ofta, högst så många gånger. */
-const POLL_MS = 2500;
-const POLL_MAX = 12;
 
 const feltext = (e: unknown, reserv: Localized): Localized => (e instanceof CrmFel ? e.text : reserv);
 const NAGOT_FEL: Localized = { sv: "Något gick fel. Försök igen.", en: "Something went wrong. Try again." };
@@ -60,8 +58,9 @@ function Sakerhet({ varde, etikett }: Readonly<{ varde: number; etikett: string 
 /**
  * Ett ärende i Kundtjänst (steg 5.7, SU-017 till SU-039): mejlet med bilderna,
  * brevlådans läge, agentens bedömning, svarsutkastet i utkastredigeraren och
- * beslutsloggen. Besluten (Godkänn och skicka, Avvisa, Ta över, Markera som
- * hanterat, Flytta) står i trådens fot.
+ * beslutsloggen. Besluten (Godkänn och skicka, Avvisa, Ta över, Dölj, Försök
+ * igen, Markera som hanterat, Flytta) står i trådens fot. Vilka som visas följer
+ * mejlet (`handlingar`), aldrig den valda vyn.
  *
  * Beteendet följer detaljpanelen i dagens `components/snajp/Dashboard.tsx`;
  * formen är tråd- och inkorgsvyns (Tradvy.tsx), som ett Iris-mejl i Inkommande.
@@ -70,6 +69,7 @@ export function Arende({
   id,
   vy,
   version,
+  bearbetar,
   tillbaka,
   fokusera,
   andrad,
@@ -79,21 +79,24 @@ export function Arende({
   vy: Arendevy;
   /** Listans hämtning: ärendet läser om sig när listan gjort det. */
   version: number;
+  /** Listan läses om efter testmail eller synk: bara då läser agenten ett nytt mejl. */
+  bearbetar: boolean;
   tillbaka: (() => void) | null;
   fokusera: boolean;
   /** Något ändrades: listan läser om. */
   andrad: () => void;
-  /** Mejlet lämnade vyn (flyttat): listan tar över med beskedet. */
-  lamnat: (besked: Localized) => void;
+  /** Mejlet lämnade vyn (flyttat, dolt, sorterat bort): listan tar över med beskedet. */
+  lamnat: (besked: Localized, ton?: "ok" | "varning") => void;
 }>) {
   const { text } = useLocale();
   // Inkorgens ändpunkter har inget testläge: allt som ändrar ärendet är stängt under ett kundbesök och i läsrollen.
   const skriv = useSkrivratt("stangt");
   const [m, setM] = useState<Arendedetalj | null>(null);
   const [fel, setFel] = useState<unknown>(null);
-  const [besked, setBesked] = useState<{ text: string; fel: boolean } | null>(null);
-  const [arbetar, setArbetar] = useState<"hanterad" | "befordra" | "tillbaka" | "taover" | null>(null);
+  const [besked, setBesked] = useState<{ text: string; fel: boolean; varning?: boolean } | null>(null);
+  const [arbetar, setArbetar] = useState<Arbete | null>(null);
   const [taOver, setTaOver] = useState(false);
+  const [dolj, setDolj] = useState(false);
   const [logg, setLogg] = useState(false);
   const [citat, setCitat] = useState(false);
   const [fot, setFot] = useState<HTMLElement | null>(null);
@@ -116,19 +119,10 @@ export function Arende({
     void hamta();
   }, [hamta, version]);
 
-  // Agenten läser mejlet: ärendet läses om tills klassningen och utkastet finns (SU-036).
-  const lases = m ? lasesNu(m) : false;
-  useEffect(() => {
-    if (!lases) return;
-    let varv = 0;
-    const t = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      varv += 1;
-      if (varv > POLL_MAX) window.clearInterval(t);
-      else void hamta();
-    }, POLL_MS);
-    return () => window.clearInterval(t);
-  }, [lases, hamta]);
+  // Agenten läser mejlet (SU-036): medan listan läses om efter testmail eller synk (ärendet läser om sig
+  // med listan, genom `version`), och medan Försök igen väntar på backenden. Annars är ett nytt mejl Ny.
+  const omkors = arbetar === "omkor";
+  const lases = omkors || (m ? lasesNu(m, bearbetar) : false);
 
   // Fokus till rubriken när ärendet hämtats: på telefon, och när raden valdes med tangentbordet.
   const fokuserat = useRef(false);
@@ -173,7 +167,7 @@ export function Arende({
     );
   }
 
-  const h = handlingar(m, vy);
+  const h = handlingar(m);
   const c = m.classification;
   const d = m.draft;
   const bilder = (m.attachments ?? []).filter((a) => a.is_image && a.data_url);
@@ -181,7 +175,7 @@ export function Arende({
   const beslut = m.decisions ?? [];
   const besvarat = m.status === "sent" || m.status === "auto_sent";
 
-  async function gor(vad: "hanterad" | "befordra" | "tillbaka" | "taover", fn: () => Promise<void>) {
+  async function gor(vad: Arbete, fn: () => Promise<void>) {
     if (arbetar || !skriv.far) return;
     setArbetar(vad);
     setBesked(null);
@@ -214,10 +208,37 @@ export function Arende({
       }
     });
 
+  // SU-028. Backenden sätter klass support och status `new`, men kör inte mejlet: `processa-om` efteråt
+  // klassar om det med reglerna och sorterar bort det igen (klassningen bortser från den manuella klassen).
+  // Därför lovas ingen bearbetning, bara var mejlet ligger.
   const tillKundtjanst = () =>
     gor("tillbaka", async () => {
       await arendeAnrop(`/inbox/${encodeURIComponent(id)}/klassa`, { method: "POST", body: JSON.stringify({ klass: "support" }) });
-      lamnat({ sv: "Mejlet är flyttat till kundtjänsten. Agenten läser det strax.", en: "The email is moved to customer service. The agent reads it shortly." });
+      lamnat({ sv: "Mejlet ligger nu i Ärenden, som Ny.", en: "The email is now in Cases, as New." });
+    });
+
+  // SU-029: ett supportärende döljs (klass ej relaterat). Backenden avvisar ett väntande utkast och stänger ärendet.
+  const doljNu = () =>
+    gor("dolj", async () => {
+      try {
+        await arendeAnrop(`/inbox/${encodeURIComponent(id)}/klassa`, { method: "POST", body: JSON.stringify({ klass: "ej_relaterat" }) });
+        lamnat({ sv: "Mejlet är dolt och ligger i Dolda. Där kan du flytta tillbaka det.", en: "The email is hidden and is in Hidden. You can move it back from there." });
+      } finally {
+        setDolj(false);
+      }
+    });
+
+  // SU-043: ett mejl i Fel körs igen. Backenden kör hela kedjan medan anropet väntar och svarar med utfallet.
+  const forsokIgen = () =>
+    gor("omkor", async () => {
+      const s = await arendeAnrop<{ action?: string; error?: string | null }>(`/inbox/${encodeURIComponent(id)}/processa-om`, { method: "POST" });
+      const u = omkorningsutfall(s);
+      if (u.lamnar) {
+        lamnat(u.text, "varning");
+        return;
+      }
+      await efter();
+      setBesked({ text: text(u.text), fel: u.ton === "fel", varning: u.ton === "varning" });
     });
 
   const taOverNu = () =>
@@ -263,14 +284,25 @@ export function Arende({
           onClick={() => setTaOver(true)}
         />
       ) : null}
+      {h.forsokIgen ? (
+        <Button
+          label={text({ sv: "Försök igen", en: "Try again" })}
+          variant="primary"
+          icon={<Icon icon={RefreshCw} size="sm" />}
+          isLoading={arbetar === "omkor"}
+          isDisabled={!skriv.far || (arbetar != null && arbetar !== "omkor")}
+          tooltip={skriv.skal ?? text({ sv: "Agenten läser mejlet igen från början.", en: "The agent reads the email again from the start." })}
+          onClick={() => void forsokIgen()}
+        />
+      ) : null}
       {h.tillbaka ? (
         <Button
           label={text({ sv: "Flytta till kundtjänst", en: "Move to customer service" })}
-          variant={h.granska ? "secondary" : "primary"}
+          variant="primary"
           icon={<Icon icon={ArrowRightLeft} size="sm" />}
           isLoading={arbetar === "tillbaka"}
           isDisabled={!skriv.far || (arbetar != null && arbetar !== "tillbaka")}
-          tooltip={skriv.skal ?? text({ sv: "Mejlet blir ett ärende, och agenten läser det som ett nytt.", en: "The email becomes a case, and the agent reads it as a new one." })}
+          tooltip={skriv.skal ?? text({ sv: "Mejlet flyttas till Ärenden och står där som Ny.", en: "The email moves to Cases and shows there as New." })}
           onClick={() => void tillKundtjanst()}
         />
       ) : null}
@@ -283,6 +315,17 @@ export function Arende({
           isDisabled={!skriv.far || (arbetar != null && arbetar !== "befordra")}
           tooltip={skriv.skal ?? text({ sv: "Testmejlet blir ett skarpt ärende. Samma mejl, inget kopieras.", en: "The test email becomes a live case. The same email, nothing is copied." })}
           onClick={() => void befordra()}
+        />
+      ) : null}
+      {h.dolj ? (
+        <Button
+          label={text({ sv: "Dölj", en: "Hide" })}
+          variant="ghost"
+          icon={<Icon icon={EyeOff} size="sm" />}
+          isLoading={arbetar === "dolj"}
+          isDisabled={!skriv.far || (arbetar != null && arbetar !== "dolj")}
+          tooltip={skriv.skal ?? text({ sv: "Mejlet hör inte till kundtjänsten: det flyttas till Dolda.", en: "The email does not belong to customer service: it moves to Hidden." })}
+          onClick={() => setDolj(true)}
         />
       ) : null}
       <Button
@@ -307,7 +350,7 @@ export function Arende({
           <div role="status" aria-live="polite" className="empty:hidden">
             {besked ? (
               <Banner
-                status={besked.fel ? "error" : "success"}
+                status={besked.fel ? "error" : besked.varning ? "warning" : "success"}
                 container="card"
                 title={besked.text}
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
@@ -384,7 +427,9 @@ export function Arende({
         <div className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4" role="status">
           <span className="inline-flex items-center gap-2 text-[0.875rem] text-ink2">
             <Prick ton="ockra" pulserar />
-            {text({ sv: "Agenten läser mejlet och skriver ett utkast. Det visas här när det är klart, och du kan lämna sidan under tiden.", en: "The agent is reading the email and writing a draft. It shows here when done, and you can leave the page meanwhile." })}
+            {omkors
+              ? text({ sv: "Agenten läser mejlet igen. Utfallet visas här när det är klart.", en: "The agent is reading the email again. The outcome shows here when done." })
+              : text({ sv: "Agenten läser mejlet och skriver ett utkast. Det visas här när det är klart, och du kan lämna sidan under tiden.", en: "The agent is reading the email and writing a draft. It shows here when done, and you can leave the page meanwhile." })}
           </span>
           <Skeleton width="100%" height={10} radius="rounded" />
           <Skeleton width="70%" height={10} radius="rounded" />
@@ -449,7 +494,7 @@ export function Arende({
                       // Backenden skickar FÖRST: faller sändningen står utkastet kvar och felet sägs (SU-022).
                       await arendeAnrop(`/drafts/${encodeURIComponent(d.id)}/approve`, {
                         method: "POST",
-                        body: JSON.stringify(falt.text !== d.content ? { edited_content: falt.text } : {})
+                        body: JSON.stringify(godkannKropp(falt.text, d.content))
                       });
                       await efter();
                       setBesked({ text: text({ sv: "Svaret är skickat. Ärendet är besvarat och stängt i CRM:et.", en: "The reply is sent. The case is answered and closed in the CRM." }), fel: false });
@@ -496,7 +541,7 @@ export function Arende({
       ) : !lases && (m.status === "escalated" || m.status === "failed") ? (
         <p className="border-t border-ink/[0.08] pt-4 text-[0.875rem] text-ink2">
           {m.status === "failed"
-            ? text({ sv: "Inget utkast: bearbetningen föll. Svara kunden från er egen brevlåda, och bocka av ärendet här.", en: "No draft: processing failed. Reply to the customer from your own mailbox, and tick off the case here." })
+            ? text({ sv: "Inget utkast: bearbetningen föll. Försök igen, eller svara kunden från er egen brevlåda och bocka av ärendet här.", en: "No draft: processing failed. Try again, or reply to the customer from your own mailbox and tick off the case here." })
             : text({ sv: "Inget utkast: agenten lämnade ärendet till en människa. Svara från er egen brevlåda, och bocka av ärendet här.", en: "No draft: the agent handed the case to a person. Reply from your own mailbox, and tick off the case here." })}
         </p>
       ) : null}
@@ -559,9 +604,32 @@ export function Arende({
         isActionLoading={arbetar === "taover"}
         onAction={() => void taOverNu()}
       />
+      <AlertDialog
+        isOpen={dolj}
+        onOpenChange={(o) => !o && arbetar !== "dolj" && setDolj(false)}
+        title={text({ sv: "Dölja ärendet?", en: "Hide the case?" })}
+        description={
+          d?.status === "pending"
+            ? text({
+                sv: "Det väntande utkastet avvisas och skickas aldrig, och ärendet stängs. Mejlet hamnar i Dolda, och därifrån går det att flytta tillbaka till Ärenden.",
+                en: "The pending draft is rejected and never sent, and the case is closed. The email moves to Hidden, and from there it can be moved back to Cases."
+              })
+            : text({
+                sv: "Ärendet stängs och mejlet hamnar i Dolda. Därifrån går det att flytta tillbaka till Ärenden.",
+                en: "The case is closed and the email moves to Hidden. From there it can be moved back to Cases."
+              })
+        }
+        actionLabel={text({ sv: "Dölj", en: "Hide" })}
+        cancelLabel={text({ sv: "Avbryt", en: "Cancel" })}
+        isActionLoading={arbetar === "dolj"}
+        onAction={() => void doljNu()}
+      />
     </Tradpanel>
   );
 }
+
+/** Det som pågår i ärendets fot. `omkor`: Försök igen väntar på backenden. */
+type Arbete = "hanterad" | "befordra" | "tillbaka" | "taover" | "dolj" | "omkor";
 
 /** Händelsens ikon i loggen. */
 function handelseIkon(event: string) {

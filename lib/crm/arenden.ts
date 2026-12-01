@@ -219,11 +219,17 @@ export function synligaRader<T extends { hanterad_at?: string | null }>(rader: r
 export const iPipelinen = (r: { status: string }) => r.status === "new" || r.status === "processing";
 
 /**
- * Agenten läser mejlet just nu (SU-011, SU-036): det saknar klassning och
- * pipelinen håller det. Läget är backendens, så det står kvar efter en omladdning.
+ * Agenten läser mejlet just nu (SU-011, SU-036): det saknar klassning, pipelinen
+ * håller det, OCH vyn pollar efter en handling som faktiskt startar bearbetning
+ * (testmail, synk), som `bearbetas` i dagens Dashboard.tsx.
+ *
+ * Utan fönstret lovas ingenting: inget i backenden kör ett mejl i `new` igen av
+ * sig självt (`process_email` anropas bara av testmailen, synken, ingest och
+ * `processa-om`), och ett mejl som avtalsgrinden eller budgeten stoppat står
+ * som `new` utan klassning. Det är Ny, inte "Agenten läser" (SU-168).
  */
-export function lasesNu(r: { status: string; classification?: unknown }): boolean {
-  return !r.classification && iPipelinen(r);
+export function lasesNu(r: { status: string; classification?: unknown }, bearbetar: boolean): boolean {
+  return bearbetar && !r.classification && iPipelinen(r);
 }
 
 /** Efter testmail eller synk läses listan om åtta gånger med växande mellanrum (SU-036). */
@@ -277,17 +283,76 @@ export function verktyg(l: { vy: Arendevy; inkorgKopplad: boolean | null; visarT
   };
 }
 
-/** Ärendets handlingar i detaljen (SU-021 till SU-028). */
-export function handlingar(m: { status: string; is_test?: boolean; draft?: { status: string } | null }, vy: Arendevy) {
+/** Mejlet är sorterat bort (Dolda): klassen eller statusen säger det. */
+export const arDold = (m: { status: string; klass?: string | null }) => m.klass === "ej_relaterat" || m.status === "ej_relaterat";
+
+/**
+ * Ärendets handlingar i detaljen (SU-021 till SU-029, SU-043). De följer MEJLET,
+ * aldrig den valda vyn: ett ärende med väntande utkast som står öppet när man
+ * byter till Dolda ska inte få "Flytta till kundtjänst" (backenden satte då
+ * status `new` på ett mejl med ett väntande utkast).
+ *
+ * - `tillbaka` (Flytta till kundtjänst, SU-028): bara ett dolt mejl.
+ * - `befordra` (Flytta till ärenden, SU-027): bara ett testmejl.
+ * - `dolj` (SU-029, `klassa {klass:"ej_relaterat"}`): ett supportärende som
+ *   pipelinen släppt. Ett mejl i `new`/`processing` klassas strax av pipelinen,
+ *   som då skriver över (samma skäl som provsorteringens `hoppad`).
+ * - `forsokIgen` (SU-043, `processa-om`): ett mejl i Fel.
+ */
+export function handlingar(m: { status: string; is_test?: boolean; klass?: string | null; draft?: { status: string } | null }) {
   const granska = m.draft?.status === "pending";
+  const dold = arDold(m);
   return {
     granska,
     // Ta över står bredvid Godkänn och Avvisa, som i dag: när ett utkast väntar.
     taOver: granska,
     hanterad: true,
     befordra: Boolean(m.is_test),
-    tillbaka: vy === "dolda"
+    tillbaka: dold,
+    dolj: !dold && !iPipelinen(m) && m.status !== "lead" && m.klass !== "lead",
+    forsokIgen: m.status === "failed"
   };
+}
+
+/**
+ * Godkännandets kropp (SU-022): `edited_content` bara när texten ändrats, prövat
+ * trimmat mot trimmat. Redigeraren lämnar texten trimmad; jämförd mot det
+ * otrimmade utkastet loggades en oredigerad text som `edit` i granskningen.
+ */
+export function godkannKropp(text: string, original: string | null | undefined): { edited_content?: string } {
+  const t = text.trim();
+  return t !== (original ?? "").trim() ? { edited_content: t } : {};
+}
+
+/**
+ * Utfallet av `POST /inbox/{id}/processa-om` (SU-043) i egna ord. Backenden kör
+ * hela kedjan medan anropet väntar och svarar med `process_email`s `action`.
+ * `lamnar`: mejlet står inte längre bland Ärenden (sorterat bort, ett lead,
+ * till Att hantera). Backendens feltext är bara svensk och sägs inte.
+ */
+export function omkorningsutfall(s: { action?: string | null; error?: string | null } | null): { text: Text; ton: "ok" | "varning" | "fel"; lamnar: boolean } {
+  switch (s?.action) {
+    case "draft_created":
+      return { text: { sv: "Agenten har läst mejlet igen och skrivit ett utkast. Det väntar på ditt ja.", en: "The agent has read the email again and written a draft. It waits for your yes." }, ton: "ok", lamnar: false };
+    case "auto_sent":
+      return { text: { sv: "Agenten har läst mejlet igen och svarat kunden.", en: "The agent has read the email again and replied to the customer." }, ton: "ok", lamnar: false };
+    case "escalated":
+      return { text: { sv: "Agenten har läst mejlet igen och lämnat det till en människa.", en: "The agent has read the email again and handed it to a person." }, ton: "varning", lamnar: false };
+    case "ej_relaterat":
+      return { text: { sv: "Mejlet sorterades bort när det kördes igen och ligger nu i Dolda.", en: "The email was sorted out when it ran again and is now in Hidden." }, ton: "varning", lamnar: true };
+    case "lead":
+      return { text: { sv: "Mejlet sorterades som ett lead när det kördes igen och ligger nu i leadsinkorgen.", en: "The email was sorted as a lead when it ran again and is now in the leads inbox." }, ton: "varning", lamnar: true };
+    case "att_hantera":
+      return { text: { sv: "Mejlet gick till Att hantera, där en människa läser det.", en: "The email went to To handle, where a person reads it." }, ton: "varning", lamnar: true };
+    case "vantar_avtal":
+      return { text: { sv: "Mejlet väntar fortfarande: avtalet är inte registrerat, så agenten får inte läsa det än.", en: "The email is still waiting: the agreement is not registered, so the agent may not read it yet." }, ton: "varning", lamnar: false };
+    case "budget":
+      return { text: { sv: "Mejlet väntar fortfarande: dygnsbudgeten för supportagenten är slut. Försök igen när den fyllts på.", en: "The email is still waiting: the daily budget of the support agent is used up. Try again when it has refilled." }, ton: "varning", lamnar: false };
+    case "failed":
+      return { text: { sv: "Bearbetningen föll igen. Försök om en stund, eller svara kunden från er egen brevlåda.", en: "Processing failed again. Try again in a while, or reply to the customer from your own mailbox." }, ton: "fel", lamnar: false };
+    default:
+      return { text: { sv: "Mejlet är kört igen.", en: "The email has run again." }, ton: "ok", lamnar: false };
+  }
 }
 
 /** Utkastets rubrik efter status (SU-021). */
@@ -340,7 +405,8 @@ const HANDELSER: Record<string, Text> = {
   taken_over: { sv: "Manuellt övertaget", en: "Taken over manually" },
   failed: { sv: "Fel vid bearbetning", en: "Processing error" },
   rule_changed: { sv: "Regel ändrad", en: "Rule changed" },
-  befordrad: { sv: "Flyttad till ärenden", en: "Moved to cases" }
+  befordrad: { sv: "Flyttad till ärenden", en: "Moved to cases" },
+  reprocessed: { sv: "Körd igen för hand", en: "Run again by hand" }
 };
 
 /** Händelsens namn. Okända händelser (klassning, omklassning, hanterad) visas med sitt rånamn, som i dag. */
@@ -351,6 +417,7 @@ export function handelse(event: string): Text {
 /** Händelsens ton i loggen: grön när något gick ut, röd vid fel och eskalering. */
 export function handelseTon(event: string): "mossa" | "ockra" | "fara" | "bla" | "mineral" {
   if (event === "approved_and_sent" || event === "auto_sent" || event === "befordrad") return "mossa";
+  if (event === "reprocessed") return "bla";
   if (event === "failed" || event === "escalated") return "fara";
   if (event === "draft_created" || event === "draft_omformulerad" || event === "last_i_brevladan") return "ockra";
   if (event === "received") return "bla";
@@ -378,8 +445,13 @@ export function synkutfall(s: { fetched?: number; connected?: boolean; processin
   bearbetar: boolean;
 } {
   if (s?.connected === false) {
-    const t = s.error ? { sv: s.error, en: s.error } : { sv: "Ingen inkorg är kopplad ännu.", en: "No mailbox is connected yet." };
-    return { text: t, fel: false, kopplad: false, bearbetar: false };
+    // Läget är känt: vår egen text, på båda språken (backendens `error` är bara svensk).
+    return {
+      text: { sv: "Ingen inkorg är kopplad ännu. Koppla er brevlåda under Inställningar, Inkorgar.", en: "No mailbox is connected yet. Connect your mailbox under Settings, Mailboxes." },
+      fel: false,
+      kopplad: false,
+      bearbetar: false
+    };
   }
   if (s?.error) return { text: { sv: s.error, en: s.error }, fel: true, kopplad: true, bearbetar: Boolean(s.processing) };
   const n = s?.fetched ?? 0;
@@ -414,4 +486,29 @@ export function testmailutfall(s: { ingested?: number; kb_tom?: boolean; process
     varning: false,
     bearbetar
   };
+}
+
+// ---------------------------------------------------------------------------
+// Beskeden till en omladdning, och urvalet i adressen
+// ---------------------------------------------------------------------------
+
+/** Ett besked i listans huvud. `pagar`: något pågår ("Hämtar testmail …"), inget utfall. */
+export type Listbesked = { text: Text; ton: "ok" | "varning" | "fel"; pagar?: boolean };
+
+/**
+ * Det som sparas till en omladdning (SU-036): bara utfall. Ett "pågår"-besked
+ * som stod kvar efter en omladdning vore ett grönt besked om något som inte
+ * längre pågår; listan bär själva läget.
+ */
+export function beskedAttSpara<T extends Listbesked>(b: T | null): T | null {
+  return b && !b.pagar ? b : null;
+}
+
+/** Vyn, statusen och facket ur adressen (`?vy=`, `?status=`, `?fack=`). Dolda har inget statusfilter. */
+export function urvalUrAdress(p: { get(nyckel: string): string | null } | null): { vy: Arendevy; status: string; fack: string | null } {
+  const v = p?.get("vy");
+  const vy: Arendevy = v === "testmail" || v === "dolda" ? v : "arenden";
+  const s = p?.get("status");
+  const status = vy !== "dolda" && s && STATUSAR.some((x) => x.v === s) ? s : "alla";
+  return { vy, status, fack: p?.get("fack") || null };
 }

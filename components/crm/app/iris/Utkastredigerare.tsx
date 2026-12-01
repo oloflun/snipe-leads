@@ -507,7 +507,11 @@ export function Utkastredigerare({
       isLoading={upptagen === "godkann"}
       isDisabled={lasning.isDisabled || Boolean(godkann.stangt) || (handlingslista.length > 0 && !kontrollerat)}
       tooltip={skriv.skal ?? godkann.stangt ?? (handlingslista.length > 0 && !kontrollerat ? text({ sv: "Bekräfta först att det utkastet påstår är gjort.", en: "First confirm that what the draft claims is done." }) : undefined)}
-      onClick={() => void gor("godkann", () => godkann.gor(handlingslista.length > 0 && kontrollerat, { amne: falt.amne.trim(), text: falt.text.trim() }))}
+      onClick={() => {
+        // Fälten prövas före varje godkännande: en tömd ruta får aldrig gå ut som ett tomt svar till kunden.
+        if (!provaFalt()) return;
+        void gor("godkann", () => godkann.gor(handlingslista.length > 0 && kontrollerat, { amne: falt.amne.trim(), text: falt.text.trim() }));
+      }}
     />
   ) : null;
   const knappSpara =
