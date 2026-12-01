@@ -22,7 +22,9 @@ const STUBBAR: Record<string, string> = {
 };
 
 const RIKTIGA: Record<string, string> = {
-  "@/lib/snajp/anonymChatt": new URL("./anonymChatt.ts", import.meta.url).href
+  "@/lib/snajp/anonymChatt": new URL("./anonymChatt.ts", import.meta.url).href,
+  // Vägens egna skydd före backenden (ursprung, skurspärr, storlekstak): de riktiga, inga stubbar.
+  "@/lib/snajp/anonymtak": new URL("./anonymtak.ts", import.meta.url).href
 };
 
 registerHooks({
@@ -45,9 +47,9 @@ type Vidare = { path: string; init: { method: string; body: string }; tenant: st
 const global = globalThis as unknown as { __vidare?: Vidare };
 
 /** Anropar vägen med en kropp och svarar med svaret och det som gick vidare (om något gjorde det). */
-async function posta(kropp: string): Promise<{ svar: Response; vidare: Vidare | undefined }> {
+async function posta(kropp: string, huvuden: Record<string, string> = {}): Promise<{ svar: Response; vidare: Vidare | undefined }> {
   delete global.__vidare;
-  const svar: Response = await vag.POST({ text: async () => kropp } as never);
+  const svar: Response = await vag.POST({ text: async () => kropp, headers: new Headers(huvuden) } as never);
   return { svar, vidare: global.__vidare };
 }
 
@@ -61,6 +63,7 @@ const BESOKARE = {
   session_key: SESSION,
   tenant: "snajp",
   attachments: [],
+  klient_id: "3f1c9a52-7b0e-4d11-8a6f-2e5d7c9b1a04",
   is_test: false
 };
 
@@ -112,4 +115,16 @@ test("ogiltig JSON går vidare orörd, och backenden får avvisa den", async () 
   assert.ok(vidare);
   assert.equal(vidare.init.body, "{inte json");
   assert.equal(vidare.tenant, null);
+});
+
+test("en främmande sida får inte ställa frågor genom besökarens webbläsare", async () => {
+  const { svar, vidare } = await posta(JSON.stringify(BESOKARE), { origin: "https://annan-sajt.example", host: "www.snajp.se" });
+  assert.equal(svar.status, 403);
+  assert.equal(vidare, undefined);
+});
+
+test("chattfönstrets id per meddelande går vidare, så att ett omförsök inte svaras två gånger", async () => {
+  const { vidare } = await posta(JSON.stringify(BESOKARE), { origin: "https://www.snajp.se", host: "www.snajp.se" });
+  assert.ok(vidare);
+  assert.equal(JSON.parse(vidare.init.body).klient_id, BESOKARE.klient_id);
 });

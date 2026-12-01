@@ -52,3 +52,65 @@ export function sessionsId(nyckel: string): string {
     return nytt;
   }
 }
+
+/** Så länge får widgetens samtal ligga orört innan besökaren börjar om. */
+export const WIDGET_SESSION_MAX_MS = 24 * 60 * 60 * 1000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Widgetens identitet: överlever omladdning OCH en ny flik.
+ *
+ * `sessionsId` ovan bor i sessionStorage, alltså per flik: öppnade besökaren
+ * kundens sajt i en ny flik var chatten tom, mitt i ett pågående ärende. Här
+ * ligger identiteten i localStorage i stället, som flikarna delar. (Lagringen
+ * är iframens, på vår origin och uppdelad per kundsajt av webbläsaren;
+ * kundens egna skript når den inte.)
+ *
+ * localStorage har inget slutdatum, så identiteten bär ett själv: har
+ * samtalet legat orört längre än `maxAlderMs` börjar besökaren om med en ny.
+ * Annars hade nästa person vid en delad dator fått den förras samtal, hur
+ * länge efteråt som helst. Varje läsning räknas som aktivitet.
+ *
+ * Kastar aldrig. Går localStorage inte att nå faller den tillbaka på
+ * `sessionsId` (sessionStorage, sedan minnet).
+ */
+export function bestandigtSessionsId(
+  nyckel: string,
+  maxAlderMs: number = WIDGET_SESSION_MAX_MS,
+  nu: number = Date.now()
+): string {
+  try {
+    const lagring = window.localStorage;
+    let id: string | null = null;
+    try {
+      const sparat = JSON.parse(lagring.getItem(nyckel) ?? "null") as { id?: unknown; senast?: unknown } | null;
+      if (
+        sparat &&
+        typeof sparat.id === "string" &&
+        UUID.test(sparat.id) &&
+        typeof sparat.senast === "number" &&
+        nu - sparat.senast < maxAlderMs
+      ) {
+        id = sparat.id;
+      }
+    } catch {
+      // Trasigt värde: behandlas som inget värde.
+    }
+    if (!id) {
+      // En identitet från före bytet (sessionStorage) följer med, så att ett
+      // pågående samtal inte tappas i samma stund som den här koden går ut.
+      try {
+        const arv = window.sessionStorage.getItem(nyckel);
+        if (arv && UUID.test(arv)) id = arv;
+      } catch {
+        // Ingen sessionStorage: inget att ärva.
+      }
+    }
+    if (!id) id = nyttId();
+    lagring.setItem(nyckel, JSON.stringify({ id, senast: nu }));
+    return id;
+  } catch {
+    return sessionsId(nyckel);
+  }
+}

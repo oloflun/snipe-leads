@@ -23,6 +23,10 @@ export const BESOKARENS_FALT = [
   "customer_email",
   "customer_name",
   "attachments",
+  // Chattfönstrets eget id per skickat meddelande: ett omförsök ger samma jobb tillbaka
+  // (snajp-support/app/api/chat.py, 2026-12-01). Besökaren sätter det, och det gäller bara
+  // inom besökarens egen chattsession.
+  "klient_id",
 ] as const;
 
 /**

@@ -44,6 +44,7 @@ from .api import (
     integrationer,
     kanaler,
     kb,
+    kunskap_v1,
     keys,
     kvitton,
     leads,
@@ -482,6 +483,8 @@ app.include_router(triage.router)
 app.include_router(tickets.router)
 app.include_router(keys.router)
 app.include_router(kb.router)
+# Det versionerade API:t ovanpå kunskapsbasen (docs/PLAN-KUNSKAPS-API-2026-12-01.md).
+app.include_router(kunskap_v1.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.

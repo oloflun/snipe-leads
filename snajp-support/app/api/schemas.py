@@ -17,11 +17,19 @@ class ChatRequest(BaseModel):
     #: i den publika chatten sätta det, eller tar den anonyma vägen bort det?
     #: tests/invariants/test_inv_sec_010.py fäller ett fält som ingen har klassat.
     message: str = Field(..., min_length=1, max_length=8000)
-    subject: str = ""
-    channel: str = "web"
-    customer_email: str | None = None
-    customer_name: str | None = None
+    # Längdtaken nedan kom 2026-12-01: fälten går vidare till agentens kontext,
+    # och utan tak kunde den anonyma chatten fylla dem med vad som helst.
+    subject: str = Field(default="", max_length=500)
+    channel: str = Field(default="web", max_length=40)
+    customer_email: str | None = Field(default=None, max_length=320)
+    customer_name: str | None = Field(default=None, max_length=200)
     attachments: list[Attachment] = []
+    #: Klientens eget id för JUST DET HÄR meddelandet (ett UUID per skickat
+    #: meddelande, samma vid omförsök). Samma id från samma chattsession ger
+    #: samma jobb tillbaka i stället för ett nytt: ett omförsök efter ett
+    #: nätverksfel får därmed aldrig agenten att svara två gånger eller skapa
+    #: två ärenden. Frivilligt; utan det är varje anrop ett nytt jobb, som förut.
+    klient_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
     #: Fas 2.5 (snipe-vxq): supportkörningar kunde inte märkas som test alls —
     #: adminytans Testkörningar-flik LOVADE märkningen i sin egen beskrivning
     #: medan fältet saknades här, så varje admintest räknades som kundvolym.

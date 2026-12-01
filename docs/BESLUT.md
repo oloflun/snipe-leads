@@ -149,6 +149,92 @@ Bilderna visar inget nytt: ändringen har ingen yta, och det var det som skulle 
 
 ---
 
+## 2026-12-01 — Kunskaps-API:t följer kodbasens regler, inte beställningens form (Sebbe)
+
+**Beslut.** Det versionerade API:t mot kunskapsbasen (`/api/knowledge/v1`) byggs
+som en yta ovanpå det som finns och följer fyra regler där beställningen sa
+annat: nyckeln avgör kunden (ingen kund i sökvägen), inläsningen skriver utkast
+som en människa lägger till, företagsprofilen går in i samtalet som underlag och
+inte i systemprompten, och löpande omläsning hör till tillägget `kb_autoingest`.
+pgvector behålls; Chroma tas inte in.
+
+**Resonemanget.** Sebbe beställde ett "Knowledge/Onboarding-API" så att agenten
+"kan svara brett och korrekt från dag ett", med uppmaningen "bygg inte parallella
+system om något redan finns". Kartläggningen 2026-11-30 visade att det mesta
+fanns och att fyra punkter i beställningen krockade med INV-LEARN-001,
+INV-SEC-009/012, nyckelmodellen och tilläggslistan. På frågan om krockarna skulle
+tas med Anton eller om reglerna skulle följas valde Sebbe 2026-12-01 att följa
+"Snajps befintliga regler (förslag i stället för automatisk publicering, nyckeln
+avgör kund)". Skälet att behålla pgvector är Claudes: kundisoleringen är då samma
+RLS som för all annan kunddata, i stället för en andra databas med egen isolering.
+
+**I koden.** `snajp-support/app/api/kunskap_v1.py` (fas 1, elva vägar som
+anropar samma kod som `/api/kb`), och sitemapen läses först i
+`app/kb_skanning.py`. Faserna, det som inte är byggt och provet mot Livrustning
+står i `docs/PLAN-KUNSKAPS-API-2026-12-01.md`. Beställningens avsnitt om
+svarslogik kom aldrig fram i sin helhet och berör fas 3.
+
+---
+
+## 2026-12-01 — Larm när chattsvaren misslyckas, och widgetens skript i övervakningen (Sebbe; trösklarna är Claudes förslag)
+
+**Beslut.** Api:t larmar själv när chattsvaren börjar misslyckas: minst tre fel
+som är minst hälften av den senaste halvtimmens svar ger en rad i händelserna
+och ett prioriterat mejl, högst en gång i timmen. Varje chattkörning skriver en
+loggrad med utfall, tid och felets slag. Övervakningsjobbet kontrollerar också
+webbens `/api/health` och `/widget.js`.
+
+**Resonemanget.** Sebbe beställde för piloten "strukturerad loggning av fel,
+latens och misslyckade svar, samt ett larm om felprocenten stiger", och gav
+klartecken till steget 2026-12-01. Skälet till att larmet sitter inne i api:t:
+2026-11-30 gjorde ett underberoende att varje modellklient kastade när den
+byggdes medan `/health` svarade ok, och den yttre övervakningen ser bara om
+tjänsterna svarar. En provfråga från övervakningen hade sett felet men kostat
+modellanrop dygnet runt. Trösklarna är valda för liten trafik (en pilotkund har
+några samtal i timmen) och har inte mätts mot riktig trafik. Kreditslut och
+testkörningar räknas inte.
+
+**I koden.** `snajp-support/app/chattlarm.py` (fönstret, loggraden, larmet),
+anropad från `app/api/chat.py:_process`; `app/sparning.py` låter en loggrad bära
+egna fält i JSON-formatet; `scripts/overvakning.py` får `WEBB_HALSA_URL` och
+`WIDGET_URL`. Fönstret bor i processminnet. Inte gjort: en oberoende övervakning
+utanför Railway, `LOG_FORMAT=json` i main, gallring och reservmodell
+(`docs/WIDGET.md`, Drift och larm).
+
+---
+
+## 2026-12-01 — Den anonyma chatten får tak per besökare och ett dubbelsändningsskydd (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Widgeten och kundernas chattlänkar får egna tak per chattsession
+(100 LLM-anrop per timme, 300 per dygn) och per adress (200 per timme), ovanpå
+kundens timtak. Ett anrop bokförs redan när frågan tas emot. Ett meddelande som
+skickas om med samma `klient_id` ger samma jobb tillbaka. I Next-proxyn nekas
+anrop från främmande webbplatser, och en skurspärr per adress står före
+backenden.
+
+**Resonemanget.** Sebbe beställde för Livrustning-piloten "rate limiting per
+IP/session, max meddelandelängd, enkel bot-/spamskydd, och tak för
+tokenanvändning per session och dygn", eftersom "öppna publika endpoints utan
+begränsning är inte acceptabelt", och "dubbelsändningsskydd (idempotens) så
+inget meddelande försvinner eller dupliceras". Granskningen 2026-11-30 visade
+att den anonyma vägen bara hade kundens timtak, trots att både koden och
+`docs/WIDGET.md` påstod ett tak per IP. Sebbe gav klartecken till steget
+2026-12-01. Talen är valda av Claude så att ett vanligt samtal aldrig når dem
+(ett svar är runt fem anrop) och har inte mätts mot riktig trafik: de står som
+konstanter överst i `rate_limit_db.py` och är lätta att ändra.
+
+**I koden.** `snajp-support/app/api/rate_limit_db.py` (`anonyma_chattscopes`,
+`chatt_ip_id`, `forboka`), `app/api/chat.py` (`klient_id`, `_idem_nyckel`),
+`app/jobs/store.py` (`reservera`), `lib/snajp/anonymtak.ts` och de tre anonyma
+routerna under `app/api/snajp-support`, samt `components/snajp/SupportChat.tsx`
+(tidsgränser, omförsök, texten tillbaka i fältet, kundens kontaktvägar efter
+ett fel). Ingen migration: räknarna använder de befintliga `scope_kind`-värdena
+i `platform_rate_events`, sessionen som `user` med eget prefix. Adressen lagras
+bara som avtryck. Ingen captcha, och hur Railways kant skriver adresshuvudena
+är inte mätt; båda står utskrivna i `docs/WIDGET.md`.
+
+---
+
 ## 2026-11-30 — Hjälpens agent svarar för det gränssnitt kunden står i (handoffen § 6; Sebbes agent, Anton avgör det som står sist)
 
 > När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent fullt fungerande (kunden
@@ -620,6 +706,75 @@ Agentens val, som följer av beställningen men inte står i den:
 - **Beroendefel (503, databasen eller Redis svarar inte) rapporteras inte från backenden:** ärendet skrivs
   i samma databas. De syns i loggen och i hälsokontrollen som förut.
 - Av med `FELRAPPORTER=0` på api.
+## 2026-11-30 — Livrustnings widget får raden "Behöver du hjälp?" ovanför knappen (Sebbe)
+
+**Beslut.** Ovanför chattknappen på Livrustnings sajt står en liten rad,
+"Behöver du hjälp?", så länge chatten är stängd. Den gäller bara Livrustning och
+ersätter där bubblan som kom och gick ("Frågor om utbildningar?").
+
+**Resonemanget.** Sebbe: det ska stå "Behöver du hjälp?" ovanför widgeten "så man
+förstår att man ska trycka på den om man har någon fråga", gjort "snyggt och
+litet så det inte täcker för mycket", och det "gäller alltså endast" Livrustning.
+
+**I koden.** Nytt valfritt fält `widgetEtikett` i kundens configfil
+(`lib/tenants/types.ts`), som `/api/widget/<nyckel>` lämnar vidare och
+`public/widget.js` ritar som en tryckbar rad på 13 px. Andra kunder får ingen rad
+förrän de har fältet. Etiketten går före `widgetInbjudan`, eftersom de står på
+samma plats; Livrustnings inbjudan är därför borttagen.
+
+---
+
+## 2026-11-30 — Widgeten bär kundens formspråk, inte Snajps (Sebbe)
+
+**Beslut.** Chattwidgeten på en kunds sajt ska anpassa sig efter kunden: färger,
+typsnitt och logotyp följer kundens egen sajt, för Livrustning sajtens svart,
+ljusrosa och magenta med Familjen Grotesk och Nice To Be Alive-loggan. Det
+ersätter hållningen från 2026-09-19 (`lib/tenants/livrustning.ts`, `TENANTS.md`)
+att chatten bär Snajps formspråk med kundens logotyp och en accent som inte
+följer kundens profil. "Powered by Snajp" står kvar i sidhuvudet.
+
+**Resonemanget.** Sebbe: widgeten "måste vara snygg och oemotståndligt enkel att
+använda" och ska "se ut som en del av deras sajt, inte som en främmande sak", och
+på frågan om den skulle bära Livrustnings magenta och typsnitt eller Snajps
+formspråk som tidigare beslutats: "Widgeten ska anpassa sig efter kunden men
+främst från Livrustnings formspråk." Det gamla skälet, att accenten inte får
+kunna förväxlas med fel eller bekräftelse, löses i paletten i stället: `--danger`
+ligger i tegelrött, skilt från magentan i både ton och ljushet.
+
+**I koden.** `lib/tenants/types.ts` får `visningsnamn`, `typsnitt`, `accentText`,
+`integritetspolicy` och `kontaktsida`; `lib/fonts-tenant.ts` laddar kundens
+typsnitt bara på `/embed`; `app/embed/[nyckel]/page.tsx` pekar om Snajps
+typsnittsvariabler och färgar skickaknappen i kundens accent. Samtidigt gjordes
+`public/widget.js` om: Shadow DOM, chatten laddas först när besökaren närmar sig
+knappen, öppet läge följer med mellan sidor, fokus och Esc hanteras, och
+reservläget visar kundens kontaktvägar. Inställningarna hämtas från nya
+`GET /api/widget/<nyckel>`. Samtalets identitet ligger i `localStorage` med ett
+dygns giltighet, så att samtalet följer med till en ny flik. Allt står i
+`docs/WIDGET.md`, också det som inte är gjort (tak per IP och session,
+idempotens). Livrustnings `name` är orört eftersom det går till backenden;
+besökaren ser `visningsnamn`. Kunskapsbasen (`app/tenants/livrustning_kb.py`) är
+INTE uppdaterad: den säger fortfarande Livrustning AB i Täfteå och att bolaget
+inte säljer hjärtstartare, vilket sajten inte längre gör.
+
+---
+
+## 2026-11-30 — Paketkorten får orange skugga och lyfts under pekaren (Sebbe)
+
+**Beslut.** Korten Support, Leads och Duo på startsidan får en skugga och ram
+tonad i Snajps orange (--ochre) i stället för grå, större rubriker och något
+större text. Under pekaren stiger kortet, växer 4 %, skuggan djupnar och bockarna
+fylls; när pekaren lämnar går det tillbaka.
+
+**Resonemanget.** Sebbe: rutorna ska vara orange "som Snajp-färgen på sidan",
+rubrikerna större, och kortet man pekar på ska "förstoras och zoomas upp" och gå
+tillbaka när pekaren dras bort, "snyggt och välanpassat". Två förslag byggdes och
+visades lokalt: A, Lyft (kortet stiger och växer) och B, Fokus (kortet zoomas
+fram medan de andra backar och tonas). Sebbe valde A.
+
+**I koden.** `components/marketing/PricingSection.tsx`, konstanten `KORT`. Hovern
+gäller bara pekare som kan hovra, eftersom ett tryck på en telefon annars fastnar
+som hover. Zoomen gäller även med "minska rörelse", eftersom den bara sker på
+användarens egen pekning.
 
 ---
 

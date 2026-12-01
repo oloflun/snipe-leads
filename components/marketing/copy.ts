@@ -208,8 +208,8 @@ export const leadsCopy: ProductCopy = {
   // Varje rad är belagd i koden: utskicksnivåerna, svarsspärren
   // (scheduler.skrivet_fore_svaret), researchen per bolag, avregistreringen.
   limitsHeading: {
-    sv: "Kontrollen ligger hos er",
-    en: "You stay in control"
+    sv: "Kontrollen ligger *hos er*",
+    en: "You stay *in control*"
   },
   limits: [
     {
@@ -251,8 +251,8 @@ export const supportCopy: ProductCopy = {
     en: "The knowledge base and inbox in this demo are example data."
   },
   limitsHeading: {
-    sv: "Kontrollen ligger hos er",
-    en: "You stay in control"
+    sv: "Kontrollen ligger *hos er*",
+    en: "You stay *in control*"
   },
   limits: [
     {

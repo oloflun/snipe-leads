@@ -527,6 +527,15 @@ stegen står.** Två hinder, och inget av dem går att lösa från agenten:
 
 Före testkundens första körning läggs dess slug i `WEBBPOOL_UTESLUT` (stycket ovan).
 
+**Main är inmergad i `crm-arbete` 2026-12-01 kväll, efter din merge av PR 128** (`5da8eecd`, 27 commits).
+Två filer krockade. I den publika chattvägen (`app/api/snajp-support/chat/route.ts`) hade båda rättat
+samma lucka (`is_test` från en besökare): mains nya skydd står kvar (ursprungskontrollen, skurspärren,
+storlekstaket), och fältlistan i `lib/snajp/anonymChatt.ts` ersätter mains slinga, så att INV-SEC-010
+fortsätter vakta nya fält. I `docs/BESLUT.md` står båda sidornas beslut. Mains nya fält `klient_id` är
+klassat som ett fält besökaren får sätta; utan det föll klassningstestet, som det ska. På den
+sammanslagna koden: tsc 0 fel, nod 546, rotens tester 1 307 och backendens svit 5 391 gröna. `crm` har
+inte fått main än, så PR 120 visar mains ändringar i sin diff tills du mergar main dit.
+
 **Verify är röd på ett falsklarm i hemlighetsskanningen, och raden som släcker det kräver ditt ja.**
 Gitleaks (regeln `generic-api-key`) läste ett påhittat chattsessions-id som en nyckel: värdet stod som
 `session_key` i nodtestet `lib/snajp/anonymChatt.test.ts`, rad 50 i commit `9b2728fa`. Det är ett UUID
