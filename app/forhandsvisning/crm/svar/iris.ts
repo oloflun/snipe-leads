@@ -246,6 +246,10 @@ const synlig = (r: Rad, bortvalda: boolean, arkiverade: boolean) => {
   return bortvald === bortvalda;
 };
 
+/** Raderna listan visar (inte bortvalda, inte arkiverade). Översiktens fördelning räknar på samma
+ *  rader (svar/oversikt.ts), som backenden gör (listvy.synliga). */
+export const aktivaRader = (): Rad[] => RADER.filter((r) => synlig(r, false, false));
+
 /** Svarar på Iris-vägarna, och `null` för allt annat. */
 export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | null {
   const vag = url.pathname;

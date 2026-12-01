@@ -346,3 +346,47 @@ async def test_skapa_utkast_koar_inte_ett_lead_som_redan_researchas(monkeypatch)
                 json={"prospect_ids": [pagaende["id"]], "scope": "research_and_draft"},
             )
         assert bara.json()["count"] == 0 and koade == [ledig["id"]]
+
+
+async def test_fordelningen_raknar_att_bearbeta_som_listan_visar():
+    """Det nya gränssnittets översikt säger "Att bearbeta N", och listan under
+    den visar leads före utskick utan provkörda och utan dem vars utkast är
+    godkänt (LeadsVy: de bor under Testyta respektive Skickat). Sett i main
+    2026-12-01: översikten sa 2 där listan visade 0. Fördelningen bär därför
+    de två grupperna för sig, och översikten drar av dem."""
+    fore_utskick = ("researching", "new", "ready")
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        vantar = await _lead(storage, "Vantarbolaget AB")
+        await _utkast(storage, vantar["id"])
+        godkant = await _lead(storage, "Godkantbolaget AB")
+        g = await _utkast(storage, godkant["id"], status="queued")
+        await storage.update_send_queue_status(T, g["queue_item"]["id"], status="queued", gate_checks={"approved_by": "human"})
+        await _lead(storage, "Utanbolaget AB")
+        prov = await _lead(storage, "Provbolaget AB", origin="test")
+        # Provkört OCH godkänt: får bara dras av en gång.
+        bada = await _lead(storage, "Badabolaget AB", origin="test")
+        b = await _utkast(storage, bada["id"], status="queued")
+        await storage.update_send_queue_status(T, b["queue_item"]["id"], status="queued", gate_checks={"approved_by": "human"})
+
+        async with _klient() as klient:
+            lista = (await klient.get("/api/leads/prospects?lista=1&limit=5000", headers=DEMO)).json()["prospects"]
+            f = (await klient.get("/api/leads/prospects/fordelning", headers=DEMO)).json()
+
+    rader = {p["id"]: p for p in lista}
+    assert rader[godkant["id"]]["utkast_status"] == "godkant" and rader[prov["id"]]["origin"] == "test"
+    # Det listan visar under Att bearbeta (components/crm/app/iris/LeadsVy.tsx).
+    i_listan = [
+        p for p in lista
+        if p["status"] in fore_utskick and p.get("utkast_status") != "godkant" and p.get("origin") != "test"
+    ]
+    att_bearbeta = sum(
+        f["status"].get(s, 0) - f["status_provkorda"].get(s, 0) - f["status_godkanda"].get(s, 0) for s in fore_utskick
+    )
+    assert att_bearbeta == len(i_listan)
+    assert f["status_godkanda"].get("new", 0) >= 1
+    # Provkörda med godkänt utkast står bara bland de provkörda.
+    assert f["provkorda"] == sum(1 for p in lista if p.get("origin") == "test")
+    assert sum(f["status_godkanda"].values()) == sum(
+        1 for p in lista if p.get("utkast_status") == "godkant" and p.get("origin") != "test"
+    )

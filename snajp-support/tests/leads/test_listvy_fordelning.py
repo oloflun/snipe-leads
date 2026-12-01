@@ -43,3 +43,21 @@ def test_provkort_lead_under_research_raknas_under_researching():
     f = listvy.fordelning([_rad(1, "new", origin="test"), _rad(2, "new")], {"lead-1", "lead-2"})
     assert f["status"] == {"researching": 2}
     assert f["status_provkorda"] == {"researching": 1}
+
+
+def test_leads_med_godkant_utkast_raknas_for_sig_och_bara_en_gang():
+    rader = [
+        _rad(1, "new"),
+        _rad(2, "new"),
+        _rad(3, "ready"),
+        _rad(4, "new", origin="test"),
+    ]
+    # 2 och 3 har godkänt utkast, och den provkörda 4 också: den står bara bland de provkörda.
+    f = listvy.fordelning(rader, set(), ["lead-2", "lead-3", "lead-4"])
+    assert f["status"] == {"new": 3, "ready": 1}
+    assert f["status_provkorda"] == {"new": 1}
+    assert f["status_godkanda"] == {"new": 1, "ready": 1}
+
+
+def test_utan_godkanda_ar_faltet_tomt():
+    assert listvy.fordelning([_rad(1)], set())["status_godkanda"] == {}

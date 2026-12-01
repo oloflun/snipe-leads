@@ -704,9 +704,12 @@ async def prospekt_fordelning(request: Request, tenant: dict = Depends(require_t
     "fordelning" för ett id."""
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
-    kopplade, i_research = await asyncio.gather(
+    kopplade, i_research, lagen = await asyncio.gather(
         storage.listkopplade_prospekt(tenant_id),
         storage.list_prospekt_i_research(tenant_id),
+        # Utkastens lägen, EN fråga som i listan: det nya gränssnittets översikt
+        # räknar Att bearbeta utan leads vars utkast är godkänt (2026-12-01).
+        storage.utkast_lagen(tenant_id),
     )
     rader: list[dict] = []
     offset = 0
@@ -718,7 +721,13 @@ async def prospekt_fordelning(request: Request, tenant: dict = Depends(require_t
         if len(sida) < LISTLAGE_SIDA:
             break
         offset += len(sida)
-    return listvy.fordelning(listvy.synliga(rader, tenant_id=tenant_id, kopplade=kopplade), i_research)
+    synliga = listvy.synliga(rader, tenant_id=tenant_id, kopplade=kopplade)
+    nu = datetime.now(timezone.utc)
+    godkanda = [
+        p["id"] for p in synliga
+        if utkaststatus.harled(lagen.get(str(p["id"])), now=nu)["utkast_status"] == "godkant"
+    ]
+    return listvy.fordelning(synliga, i_research, godkanda)
 
 
 @router.get("/api/leads/prospects/{prospect_id}")

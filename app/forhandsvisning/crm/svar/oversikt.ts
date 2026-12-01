@@ -3,7 +3,7 @@
  * form som backenden:
  *
  * - `GET /api/snajp-support/analytics/weekly?weeks=` → `{ weeks: [{ week, start, new_leads, replies, sent, tickets, resolved, escalated }] }` (analytics.py)
- * - `GET /api/snajp-support/leads/prospects/fordelning` → `{ antal, status, kontaktvag, provkorda, status_provkorda }` (leads.py, listvy.fordelning)
+ * - `GET /api/snajp-support/leads/prospects/fordelning` → `{ antal, status, kontaktvag, provkorda, status_provkorda, status_godkanda }` (leads.py, listvy.fordelning)
  * - `GET /api/snajp-support/leads/konversationer`: svarar svar/konversationer.ts (steg 4.6), så att översikten och
  *   konversationerna visar samma trådar
  * - `GET /api/snajp-support/support/oversikt` → `OversiktSvar` (support_oversikt.py), ur demons data
@@ -12,7 +12,7 @@
  * Påhittade bolag, märkta som exempel här och bara här.
  */
 import { demoSupportOversikt } from "@/lib/demo/support-oversikt";
-import { RADER } from "./iris";
+import { aktivaRader } from "./iris";
 
 const nu = Date.now();
 const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
@@ -60,19 +60,24 @@ export function svaraOversikt(url: URL, init?: RequestInit): Promise<Response> |
 
   if (v === "/analytics/weekly") return vanta(() => ({ weeks: veckor(Math.min(12, Number(url.searchParams.get("weeks") ?? 8))), coverage: null }));
   if (v === "/leads/prospects/fordelning") {
-    return vanta(() => ({
-      antal: RADER.length,
-      status: RADER.reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {}),
-      kontaktvag: {
-        bada: RADER.filter((r) => r.contact_email && r.contact_phone).length,
-        mejl: RADER.filter((r) => r.contact_email && !r.contact_phone).length,
-        telefon: RADER.filter((r) => !r.contact_email && r.contact_phone).length,
-        saknas: RADER.filter((r) => !r.contact_email && !r.contact_phone).length
-      },
-      // Provkörda leads för sig, som backenden lämnar dem (listvy.fordelning): översikten drar av dem.
-      provkorda: RADER.filter((r) => r.origin === "test").length,
-      status_provkorda: RADER.filter((r) => r.origin === "test").reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {})
-    }));
+    return vanta(() => {
+      // Samma rader som listan visar, så att översiktens tal går att jämföra med den.
+      const rader = aktivaRader();
+      return {
+        antal: rader.length,
+        status: rader.reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {}),
+        kontaktvag: {
+          bada: rader.filter((r) => r.contact_email && r.contact_phone).length,
+          mejl: rader.filter((r) => r.contact_email && !r.contact_phone).length,
+          telefon: rader.filter((r) => !r.contact_email && r.contact_phone).length,
+          saknas: rader.filter((r) => !r.contact_email && !r.contact_phone).length
+        },
+        // Provkörda leads för sig, som backenden lämnar dem (listvy.fordelning): översikten drar av dem.
+        provkorda: rader.filter((r) => r.origin === "test").length,
+        status_provkorda: rader.filter((r) => r.origin === "test").reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {}),
+        status_godkanda: rader.filter((r) => r.origin !== "test" && r.utkast_status === "godkant").reduce<Record<string, number>>((s, r) => ({ ...s, [r.status]: (s[r.status] ?? 0) + 1 }), {})
+      };
+    });
   }
   if (v === "/support/oversikt") return vanta(() => demoSupportOversikt());
   if (v === "/inbox") return vanta(() => ({ emails: INBOX.slice(0, Number(url.searchParams.get("limit") ?? 8)), category_counts: {} }));

@@ -21,15 +21,22 @@ fält, `provkorda` och `status_provkorda`, och det nya gränssnittets översikt 
 står provkörda leads i samma lista som de andra, märkta Provkörning. Alternativet, att ändra vad de gamla
 fälten räknar, hade flyttat arbetsytans tal utan att någon bett om det.
 
-**Det som inte är löst, att avgöra av Anton.** Listan tar också bort leads vars utkast är godkänt (de bor
-under Skickat, LR-031), och det gör inte översikten: fördelningen bär inte utkastets status. För en kund
-med godkända utkast som väntar på att skickas kan talen alltså fortfarande skilja sig. Det kräver att
-fördelningen räknar ur samma rader som listan, vilket är en större ändring än den här.
+**Godkända utkast, samma dag.** Listan tar också bort leads vars utkast är godkänt (de bor under Skickat,
+LR-031), och det gjorde inte översikten. Fördelningen bär nu också `status_godkanda`, härlett med samma
+funktion som listan använder (`utkaststatus.harled`), ur en fråga till (`storage.utkast_lagen`, som listan
+redan ställer). En provkörd rad med godkänt utkast står bara bland de provkörda, så att den dras av en
+gång. Kostnaden är en fråga per översiktsladdning; alternativet, att låta översikten hämta hela listan och
+räkna i webbläsaren, är det fördelningen byggdes för att slippa (9,6 MB i sex anrop, 2026-11-15).
 
-**I koden.** `snajp-support/app/leads/listvy.py` med tre tester (`tests/leads/test_listvy_fordelning.py`),
-`lib/crm/iris/fordelning.ts` med fyra nodtester, `IrisOversiktVy.tsx`, och förhandsvisningens svar
-(`app/forhandsvisning/crm/svar/oversikt.ts`). Sedd i förhandsvisningen i 1440 och 390: 25 av 32 där det
-förut stod 29 av 36, med fyra provkörda leads i exempeldatan.
+**Att avgöra av Anton.** "Av N leads i listan" räknar alla synliga rader utom de provkörda, alltså också
+kontaktade och vunna. Det är som förut, men säg till om raden ska betyda något annat.
+
+**I koden.** `snajp-support/app/leads/listvy.py` och `app/api/leads.py` (`prospekt_fordelning`), fem tester i
+`tests/leads/test_listvy_fordelning.py` och ett i `tests/api/test_massatgarder_api.py` som jämför
+fördelningen med listans rader genom HTTP-lagret. `lib/crm/iris/fordelning.ts` med fem nodtester,
+`IrisOversiktVy.tsx`, och förhandsvisningens svar, som nu räknar på samma rader som dess lista
+(`app/forhandsvisning/crm/svar/oversikt.ts`, `iris.ts:aktivaRader`). Sedd i förhandsvisningen i 1440 och
+390: översikten säger 17, och listans vy Att bearbeta bär 17 rader. Förut stod det 29.
 
 ---
 

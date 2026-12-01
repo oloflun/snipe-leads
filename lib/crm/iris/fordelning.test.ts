@@ -36,3 +36,15 @@ test("talen blir aldrig negativa om fälten inte stämmer med varandra", () => {
   const f = { antal: 1, status: { new: 1 }, kontaktvag: VAG, provkorda: 4, status_provkorda: { new: 4 } };
   assert.deepEqual(attBearbetaAv(f), { attBearbeta: 0, iListan: 0 });
 });
+
+test("leads med godkänt utkast räknas inte som att bearbeta", () => {
+  const f = {
+    antal: 6,
+    status: { new: 4, ready: 2 },
+    kontaktvag: VAG,
+    provkorda: 1,
+    status_provkorda: { new: 1 },
+    status_godkanda: { new: 1, ready: 1 }
+  };
+  assert.deepEqual(attBearbetaAv(f), { attBearbeta: 3, iListan: 5 });
+});

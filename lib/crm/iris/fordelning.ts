@@ -16,16 +16,20 @@ export type Fordelning = {
   /** Hur många av raderna som kommer ur en provkörning (origin `test`). Saknas hos en äldre backend. */
   provkorda?: number;
   status_provkorda?: Record<string, number>;
+  /** De övriga radernas antal med godkänt utkast, per status. Listan lägger dem under Skickat. */
+  status_godkanda?: Record<string, number>;
 };
 
 /**
  * Översiktens tal Att bearbeta och "av N leads i listan", räknade som listan visar dem.
- * Listans vy Att bearbeta bär inte provkörda leads (de bor i vyn Testyta), så de dras av här.
+ * Listans vy Att bearbeta bär inte provkörda leads (de bor i vyn Testyta) och inte leads vars utkast
+ * är godkänt (de bor under Skickat), så båda dras av här.
  * Före 2026-12-01 räknade översikten med dem och sa 2 där listan visade 0 (sett hos testkunden
  * i main). Saknas de nya fälten räknas allt som förut.
  */
 export function attBearbetaAv(f: Fordelning): { attBearbeta: number; iListan: number } {
   const prov = f.status_provkorda ?? {};
-  const attBearbeta = FORE_UTSKICK.reduce((summa, status) => summa + Math.max(0, (f.status[status] ?? 0) - (prov[status] ?? 0)), 0);
+  const godkanda = f.status_godkanda ?? {};
+  const attBearbeta = FORE_UTSKICK.reduce((summa, status) => summa + Math.max(0, (f.status[status] ?? 0) - (prov[status] ?? 0) - (godkanda[status] ?? 0)), 0);
   return { attBearbeta, iListan: Math.max(0, f.antal - (f.provkorda ?? 0)) };
 }
