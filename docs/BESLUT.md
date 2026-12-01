@@ -9,6 +9,51 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-01 — En besökare kan inte märka sin chatt som test (Sebbes agent, funnet under driftprovet i main)
+
+**Det som var fel.** Den publika chattvägen (`app/api/snajp-support/chat/route.ts`, anonym med flit enligt
+INV-SEC-010) tog bort `arbetsyta` ur besökarens begäran men skickade `is_test` vidare orörd. Chattfönstret
+märker aldrig en besökares fråga som test, och kommentaren där säger att ingen annan anropare ska kunna
+sätta fältet. Servern höll inte det löftet: den som postade direkt till vägen kunde sätta fältet själv. Jag såg det
+2026-12-01, när jag läste vägen för att pröva prisfrågan på snajp.se som en besökare (handoffen § 2.1
+steg 2).
+
+**Vad fältet styr i backenden.** En testmärkt körning räknas inte som kundvolym, ärendet visas inte bland
+kundens ärenden om kunden inte valt att visa testärenden, och agenten får kundens rättningar från
+testchatten i sin prompt (kalibreringsblocket i `snajp-support/app/agent/support_agent.py`). Det sista är
+avsett för kunden själv, som tränar agenten i testchatten, inte för kundens besökare.
+
+**Beslutet.** Den anonyma vägen tar bort `is_test`, oavsett värde, på samma sätt som `arbetsyta` sedan
+2026-10-05. Backenden ändras inte: en kund som integrerar `/api/chat` med sin egen nyckel får fortfarande
+märka sina egna prov, och det är så driftproven i main görs (`scripts/snajps_egna_kunder.py fraga`).
+
+**Varför det hände, och vad som hindrar nästa.** Ingen tog bort en kontroll. Fältet lades till i
+backendens schema (Fas 2.5), och den anonyma vägen rördes inte. En rättning som bara stryker `is_test`
+lämnar samma fälla gillrad för nästa fält. Därför står nu varje fält i `ChatRequest` i en av två listor i
+`lib/snajp/anonymChatt.ts`: det en besökare får sätta (`message`, `subject`, `channel`, `customer_email`,
+`customer_name`, `attachments`) och det den anonyma vägen tar bort (`arbetsyta`, `is_test`, `sida`). Ett
+test i INV-SEC-010 läser schemat och fäller ett fält som inte står i någon av dem, så att den som lägger
+till ett fält måste ta ställning. `sida` hamnade i den andra listan av samma skäl som den finns: servern
+sätter den för en inloggad kund i Hjälp och fel, och en besökare har ingen sådan sida.
+
+**Varför vägen inte bygger om begäran av bara de tillåtna fälten.** Det hade varit strängare. Men
+begäran bär också sådant som inte står i schemat (`tenant`, som Next-vägen läser för att välja nyckel, och
+`session_key`), och i dag går den vidare som den kom, minus det som tas bort. Klassningen ger skyddet mot
+felet som faktiskt inträffade utan att ändra vad som skickas för en vanlig besökare. Vill du ha den
+strängare formen är det ett eget, litet arbete ovanpå samma listor.
+
+**Bedömning.** Låg risk: ingen annans data nås, och takten gäller som förut eftersom den inte läser
+fältet. Luckan står kvar i main tills PR 120 släpps. Jag har inte använt den.
+
+**I koden.** `lib/snajp/anonymChatt.ts` (`BESOKARENS_FALT`, `BARA_INLOGGADE_FALT`, `rensaAnonymChatt`), sju
+nodtester i `lib/snajp/anonymChatt.test.ts`, anropet i `app/api/snajp-support/chat/route.ts` före
+`proxyToBackend`, och två tester i `tests/invariants/test_inv_sec_010.py` som Verify kör:
+`test_anonym_chatt_tar_bort_falt_som_bara_inloggade_far_satta` (anropet och listan) och
+`test_varje_falt_i_chattens_begaran_ar_klassat` (schemat mot listorna). Båda är prövade mot inlagda fel:
+ett struket fält, ett nytt oklassat fält, ett fält i båda listorna och ett bytt fältnamn fäller dem.
+
+---
+
 ## 2026-11-30 — Hjälpens agent svarar för det gränssnitt kunden står i (handoffen § 6; Sebbes agent, Anton avgör det som står sist)
 
 > När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent fullt fungerande (kunden

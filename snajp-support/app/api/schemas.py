@@ -13,6 +13,9 @@ class Attachment(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    #: Ett nytt fält här ska klassas i lib/snajp/anonymChatt.ts: får en besökare
+    #: i den publika chatten sätta det, eller tar den anonyma vägen bort det?
+    #: tests/invariants/test_inv_sec_010.py fäller ett fält som ingen har klassat.
     message: str = Field(..., min_length=1, max_length=8000)
     subject: str = ""
     channel: str = "web"
@@ -23,6 +26,10 @@ class ChatRequest(BaseModel):
     #: adminytans Testkörningar-flik LOVADE märkningen i sin egen beskrivning
     #: medan fältet saknades här, så varje admintest räknades som kundvolym.
     #: Samma fält och samma innebörd som LeadsBatchRequest.is_test.
+    #: Sätts bara av inloggade vägar (testchatten, admins kundbesök). Den publika
+    #: chat-routen i Next tar bort fältet (lib/snajp/anonymChatt.ts, 2026-12-01):
+    #: en testmärkt körning räknas inte som kundvolym och får kundens rättningar
+    #: i prompten, och det ska en besökare inte kunna välja.
     is_test: bool = False
     #: 2026-10-05: arbetsytans hjälpchatt får ett sifferblock med tenantens
     #: egna nyckeltal (app/agent/arbetsyta_siffror.py). Flaggan sätts BARA av

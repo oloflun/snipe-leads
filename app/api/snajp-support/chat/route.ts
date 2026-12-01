@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { rensaAnonymChatt } from "@/lib/snajp/anonymChatt";
 import { proxyToBackend } from "../_lib";
 
 export const runtime = "nodejs";
@@ -57,11 +58,13 @@ export async function POST(request: NextRequest) {
         { status: 422 },
       );
     }
-    // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA
-    // sättas av den autentiserade testchatt-routen. Här är vem som helst —
-    // fältet strippas, oavsett värde (2026-10-05).
-    if ("arbetsyta" in parsed) {
-      delete (parsed as Record<string, unknown>).arbetsyta;
+    // Fält som bara en inloggad väg får sätta tas bort, oavsett värde: här är
+    // vem som helst. `arbetsyta` ger agenten tenantens interna nyckeltal
+    // (2026-10-05), och `is_test` tar chatten ur kundens volym och ärenden och
+    // ger agenten kundens rättningar från testchatten (2026-12-01). Listan och
+    // skälen står i lib/snajp/anonymChatt.ts, och INV-SEC-010 fäller ett nytt
+    // fält i backendens ChatRequest som ingen har klassat där.
+    if (rensaAnonymChatt(parsed as Record<string, unknown>)) {
       payload = JSON.stringify(parsed);
     }
   } catch {
