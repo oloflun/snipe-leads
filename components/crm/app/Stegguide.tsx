@@ -62,7 +62,6 @@ export function Stegguide({
   sista = false,
   upptagen = false,
   andrad = false,
-  utanAvbryt = false,
   stang,
   children
 }: Readonly<{
@@ -80,11 +79,6 @@ export function Stegguide({
   upptagen?: boolean;
   /** Osparat i guiden: stängningen frågar först. */
   andrad?: boolean;
-  /**
-   * Inget Avbryt i första steget (steg 5.17): en guide som är hela sidan och inte
-   * går att lämna, som onboardingen, där vägen ut är Logga ut i ramen.
-   */
-  utanAvbryt?: boolean;
   stang: () => void;
   children: React.ReactNode;
 }>) {
@@ -165,7 +159,7 @@ export function Stegguide({
         <>
           {aktivt > 0 ? (
             <Button variant="secondary" label={text({ sv: "Tillbaka", en: "Back" })} icon={<Icon icon={ArrowLeft} size="sm" />} onClick={tillbaka} isDisabled={upptagen} />
-          ) : utanAvbryt ? null : (
+          ) : (
             <Button variant="secondary" label={text({ sv: "Avbryt", en: "Cancel" })} onClick={stangOmFri} isDisabled={upptagen} />
           )}
           {handling ? (
