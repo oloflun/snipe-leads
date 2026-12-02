@@ -51,6 +51,15 @@ NAR_SLUTKUND = (
     "/api/chattar/{customer_id}/aterlamna",
 )
 
+#: Provningar som anropar något utanför Snajp med kundens nycklar: kanalens prov
+#: (Meta, Slack, Microsoft) och integrationens prov, som gör ett riktigt anrop mot
+#: kundens eget system och kan skriva där. Ingen av dem läser `is_test`. Sedan
+#: 2026-12-02 nås de från CRM:ets inställningar genom kundproxyn.
+ANROPAR_UTAT = (
+    "/api/kanaler/{anslutning_id}/prova",
+    "/api/integrationer/{integration_id}/prova",
+)
+
 
 def _utskicksvagar() -> re.Pattern[str]:
     kalla = AUTH.read_text(encoding="utf-8")
@@ -111,7 +120,7 @@ def test_varje_sandande_route_star_i_proxyns_sparr():
     )
     # Ett tomt urval hade gjort testet meningslöst grönt.
     assert len(hittade) >= 8, hittade
-    saknas = [v for v in [*hittade, *SCHEMALAGGER, *NAR_SLUTKUND] if not monster.match(_exempel(v))]
+    saknas = [v for v in [*hittade, *SCHEMALAGGER, *NAR_SLUTKUND, *ANROPAR_UTAT] if not monster.match(_exempel(v))]
     assert not saknas, (
         "De här vägarna kan skicka ett riktigt mejl men stoppas inte under kundbesök "
         "(UTSKICK_VAGAR i app/api/snajp-support/_auth.ts): " + ", ".join(saknas)
@@ -136,6 +145,20 @@ def test_overlamnade_samtal_gar_att_lasa_men_inte_svara_i():
     vagar = {r.path for r in _alla_routes()}
     for v in NAR_SLUTKUND:
         assert v in vagar, f"{v} finns inte längre i backenden: rätta NAR_SLUTKUND"
+
+
+def test_provningar_mot_kundens_system_stoppas_men_inte_kanalernas_webhookar():
+    monster = _utskicksvagar()
+    assert monster.match("/api/kanaler/x1/prova")
+    assert monster.match("/api/integrationer/x1/prova?is_test=true")
+    # Listor, poster och verktygslistan stoppas inte här, och kanalens egen
+    # webhook (som aldrig går genom kundproxyn) ska inte råka matcha.
+    for vag in ("/api/kanaler", "/api/kanaler/x1", "/api/integrationer", "/api/integrationer/x1",
+                "/api/integrationer/x1/verktyg", "/api/kanaler/slack/x1/x2/webhook"):
+        assert not monster.match(vag), vag
+    vagar = {r.path for r in _alla_routes()}
+    for v in ANROPAR_UTAT:
+        assert v in vagar, f"{v} finns inte längre i backenden: rätta ANROPAR_UTAT"
 
 
 def test_sparren_kommer_fore_is_test_grenen():

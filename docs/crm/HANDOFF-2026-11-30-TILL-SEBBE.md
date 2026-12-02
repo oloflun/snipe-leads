@@ -940,3 +940,27 @@ som Överlämnade och Kvittoassistenten återanvänder; sändningen och pollning
   omladdning bär inget `run_id`, så tummarna står bara på svar från den egna fliken.
 - Kontroller: avgränsad typkontroll 0 fel, `npm test` 634 gröna, invarianterna 906 gröna. Bara
   förhandsvisningen är körd.
+
+**Steg 5.9, Överlämnade** (`e0f8df30`, `d6fa75e3`, spärren `ec455ba9`). `/crm/kundtjanst/overlamnade`
+bär det som förut bara fanns i supportportalen: samtalen supportagenten lämnat över till en människa
+(väntar först, med kanal, orsak och märken), hela samtalet med vem som skrev vad, svar som medarbetare
+(4 000 tecken, Ctrl+Enter), och Lämna tillbaka till agenten med bekräftelse. Nya meddelanden hämtas
+medan samtalet står öppet, och talet som väntar står på posten och på kategorin Support. "Kör agent"
+(SU-100, SU-218, SU-002) byggs inte: det portalen gjorde bor nu i CRM:et. Portalen är orörd.
+
+- **Under kundbesök skickas ingenting.** Ett medarbetarsvar hade nått den riktiga slutkunden, eftersom
+  backenden inte läser `is_test` där. Vägarna står i proxyns `UTSKICK_VAGAR` (INV-SEC-015), och vyn
+  stänger fältet och knappen med skälet. Beslutet står i `docs/BESLUT.md` 2026-12-02.
+- **Vyn säger sanningen om leveransen.** WhatsApp, Messenger, Slack och Teams levererar svaret; i
+  webbchatten hämtar kundens fönster det; i ett e-postsamtal sparas svaret men skickas inte, och det
+  säger fältet före sändningen ("svara kunden från er e-post"). Den första versionen visade "Svaret står
+  i kundens chattfönster" också där: granskningen fann det.
+- **Saknas i backenden (inte ändrat):** leveransutfallet sparas inte, så efter en omladdning ser ett
+  svar som kanalen avvisade ut som alla andra; det finns ingen lista över samtal som agenten fortfarande
+  äger, så att kliva in i ett sådant (SU-211) går bara via adressen `?samtal=<id>`;
+  `GET /chattar/{id}` bär inte namn, ämne eller kanal; `GET /inbox/{id}` bär inte `customer_id` eller
+  kanal, så Ärenden kan inte länka till samtalet.
+- **Ändrat i ett delat anrop:** `lib/crm/iris/anrop.ts` läser nu `detail.code` och det tvåspråkiga
+  beskedet ur proxyns 403, så att kundbesökets spärr visas på läsarens språk i alla vyer.
+- Kontroller: avgränsad typkontroll 0 fel, `npm test` 651 gröna, invarianterna 913 gröna. Bara
+  förhandsvisningen är körd; ingen kanal är prövad på riktigt.

@@ -1244,6 +1244,8 @@ mönstret, liksom vägarna som bara schemalägger eller köar ett utskick.
 Sedan 2026-12-02 också vägarna som når kundens egen kund utan att vara ett mejl:
 medarbetarens svar i ett överlämnat samtal och återlämningen
 (`chattar/<kund>/svar|aterlamna`, `NAR_SLUTKUND` i testet).
+Och provningarna som anropar något utanför Snajp med kundens nycklar
+(`kanaler|integrationer/<id>/prova`, `ANROPAR_UTAT`).
 Varför: SEC-10 (2026-11-29). Vägarna som skickar läser inte `is_test`, så ett
 klick i dagens app eller ett anrop förbi gränssnittet under ett kundbesök hade
 skickat ett riktigt kallmejl i kundens namn. Det nya gränssnittet stänger

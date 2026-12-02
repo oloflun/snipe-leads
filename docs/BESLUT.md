@@ -28,9 +28,18 @@ skälet utskrivet, men spärren ska hålla också för ett anrop förbi gränssn
 för ett samtal som är riktigt: det finns ingen testkopia av slutkundens chatt att skriva i. Att bara
 stänga knappen i vyn skyddar inte ett direkt anrop, vilket var just skälet till SEC-10.
 
-**I koden.** `app/api/snajp-support/_auth.ts` (mönstret och beskedet, som nu säger "inga mejl och inga
-svar"), `tests/invariants/test_inv_sec_015.py` (`NAR_SLUTKUND`, och ett test att listan och samtalet
-fortfarande går att läsa), `ARCHITECTURE_INVARIANTS.md`.
+**Tillägg samma dag: provningarna.** När Kanaler och Integrationer byggdes i inställningarna gällde samma
+sak provknapparna. `kanaler/<id>/prova` anropar Meta, Slack eller Microsoft med kundens nycklar, och
+`integrationer/<id>/prova` gör ett riktigt anrop mot kundens eget system och kan skriva där. Ingen av dem
+läser `is_test`. Båda står nu i samma spärr. Att skapa, ändra och ta bort en kanal eller en integration
+under kundbesök ändrar kundens riktiga konfiguration, precis som övriga inställningar gör i dag (regler,
+kunskapsbas, inkorgar): vyn stänger av det med skälet, men proxyn stoppar det inte. Om proxyn ska stoppa
+inställningsskrivningar under kundbesök gäller alla inställningar och är Antons beslut.
+
+**I koden.** `app/api/snajp-support/_auth.ts` (mönstret och beskedet, som nu säger "inga mejl, inga svar
+och inga anrop till kundens system"), `tests/invariants/test_inv_sec_015.py` (`NAR_SLUTKUND`,
+`ANROPAR_UTAT`, och tester att läsningarna och kanalernas egna webhookar inte fastnar),
+`ARCHITECTURE_INVARIANTS.md`.
 
 ---
 
