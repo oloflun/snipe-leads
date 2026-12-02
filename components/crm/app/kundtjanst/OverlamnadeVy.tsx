@@ -728,7 +728,12 @@ function Samtal({
         ) : null}
         {overlamnad && !vantar(samtal) ? (
           <p className="text-[0.8125rem] leading-5 text-ink-muted">
-            {text({ sv: "Vilande. Supportagenten svarar inte förrän du har svarat.", en: "Dormant. The support agent does not answer until you have replied." })}
+            {/* Backenden (support_agent.ar_overlamnat): efter 24 timmar utan rörelse äger ingen människa samtalet
+                längre, och agenten svarar på nästa meddelande. Portalens rad sade tvärtom. */}
+            {text({
+              sv: "Vilande: samtalet har legat stilla i mer än 24 timmar. Skriver kunden igen svarar supportagenten.",
+              en: "Dormant: the conversation has been idle for more than 24 hours. If the customer writes again, the support agent answers."
+            })}
           </p>
         ) : null}
         {!overlamnad ? (
