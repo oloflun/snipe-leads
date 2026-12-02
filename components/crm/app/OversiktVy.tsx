@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import NextLink from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowRight, Building2, CalendarClock, CalendarX2, ListTodo, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -12,19 +13,24 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { kostnadUsd } from "@/components/admin/AgentAnvandning";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
+import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
 import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
 import { TillaggSaknas, useCrmlage } from "@/components/crm/app/Tillagg";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { SYSTEMNAMN, crmAnrop, dagtext, idagLokalt, type Anslutning, type Bolag, type Korning, type Oversikt, type Person, type Sida as Svarssida } from "@/lib/crm/api";
+import { CrmFel, SYSTEMNAMN, crmAnrop, dagtext, idagLokalt, type Anslutning, type Bolag, type Korning, type Oversikt, type Person, type Sida as Svarssida } from "@/lib/crm/api";
 import type { Affar } from "@/lib/crm/affar";
 // Samma räkning som Synk-vyns kolumn Att rätta (felkoder.ts: attRatta).
 import { KORNINGSFEL, attRatta, kodtext } from "@/lib/crm/felkoder";
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { lage as korningslage, LAGE, utfallText, type KorningsRad } from "@/lib/crm/iris/korning";
+import { svarsfrekvens, veckansUtfall, visaKomIgang, type Usagedag } from "@/lib/crm/komigang";
+import { driftnyckeltal, type Supportoversikt } from "@/lib/crm/supportoversikt";
 import { lokalDag, type Uppgift } from "@/lib/crm/uppgift";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -51,14 +57,13 @@ const FRAMAT_DAGAR = 7;
 type Crmdata = { oversikt: Oversikt; anslutningar: Record<string, Anslutning> };
 type Irisuppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
 type Konversationer = { sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
-type Vecka = { week: string; new_leads?: number; replies?: number };
-type Supportsvar = {
-  period_dygn: number;
-  veckor: { week: string; inkomna: number; besvarade: number }[];
-  nu: { inkomna: number; auto: number; godkant: number; vantar: number };
-  forra: { inkomna: number; auto: number; godkant: number };
-  vantande: { antal: number; aldsta: string | null };
-};
+/** En vecka ur `GET /analytics/weekly` (analytics.py, storage.weekly_analytics). `coverage` säger vilka tal som mäts. */
+type Vecka = { week: string; start?: string; new_leads?: number; replies?: number; sent?: number };
+type Tackning = Partial<Record<"sent" | "replies", boolean>>;
+/** `GET /support/oversikt` (support_oversikt.bygg_oversikt). `drift` visas bara för plattformsadmin i vyn admin (AD-138). */
+type Supportsvar = Supportoversikt;
+/** `GET /usage?days=60` (usage.py): bara för att avgöra om kundtjänsten kört (Kom igång). */
+type Usage = { dagar: Usagedag[] | null; ejAktiverad: boolean };
 
 type Register = { urval: Bolag[]; helt: boolean; senast: Bolag[] };
 
@@ -105,15 +110,25 @@ async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
  * sidan bara Leads och Support: inget hämtas ur CRM:et, raden fylls med delarnas
  * egna tal, Väntar på dig visar uppgifterna hos Iris, och kundstockens paneler
  * och Nytt bolag finns inte (kritiska vägen K1, 2026-11-29).
+ *
+ * Steg 5.12 byggde in, utan att flytta något: Kom igång (KomIgangKort.tsx) som ett
+ * kort i hela bredden ovanför korten, bara medan arbetsytan saknar aktivitet
+ * (lib/crm/komigang.ts); veckans utfall (OV-101) som tre tal i foten på korten Leads
+ * och Support; och Driften (AD-138) i Supports fot, bara för plattformsadmin i vyn admin.
  */
 export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   // Läsrollen och kundbesöket skapar inget: knapparna står kvar avstängda med skälet (SK-039), som i Kommandopaletten.
   const skriv = useSkrivratt();
   const tal = useTal();
-  const { products } = useDashboard();
+  const { products, isDemo, isPlatformAdmin, vy } = useDashboard();
   const harLeads = products.includes("leads");
   const harSupport = products.includes("support");
+  // Kom igång visas aldrig i demon (OV-043): demoarbetsytan, adminens demovy och den publika demon (/demo).
+  const vag = usePathname();
+  const demo = isDemo || vy === "demo" || arPublikDemo(vag ?? "");
+  // Driften (AD-138) bara för plattformsadmin i vyn admin, som supportöversikten.
+  const visaDrift = isPlatformAdmin && vy === "admin";
   // Tillägget Snajp CRM: utan det hämtas och visas ingenting ur CRM:et. Innan backenden svarat är
   // beskedet okänt för en arbetsyta utan tillägget i `addons` (provperioden räknas bara där): då
   // väljs ingen form än, raden och Väntar på dig står som skelett, och CRM:et hämtas först på ett ja.
@@ -154,9 +169,41 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const irisuppgifter = useSvar<Irisuppgift[]>(harLeads ? async () => (await irisAnrop<{ uppgifter: Irisuppgift[] }>("/leads/uppgifter?oppna=1")).uppgifter : null);
   const konversationer = useSvar<Konversationer>(harLeads ? () => irisAnrop<Konversationer>("/leads/konversationer") : null);
   const ko = useSvar<number>(harLeads ? async () => ((await irisAnrop<{ items?: unknown[] }>("/leads/queue")).items ?? []).length : null);
-  const veckor = useSvar<Vecka[]>(harLeads ? async () => (await irisAnrop<{ weeks: Vecka[] }>("/analytics/weekly?weeks=8")).weeks : null);
+  // Veckorna bär också veckans utfall (OV-101: skick och svar), och `coverage` säger vad som mäts.
+  const veckosvar = useSvar<{ weeks: Vecka[]; coverage?: Tackning | null }>(harLeads ? () => irisAnrop<{ weeks: Vecka[]; coverage?: Tackning | null }>("/analytics/weekly?weeks=8") : null);
+  const veckor = { ...veckosvar, data: veckosvar.data?.weeks ?? null };
   const senasteKorning = useSvar<KorningsRad | null>(harLeads ? async () => (await irisAnrop<{ korningar?: KorningsRad[] }>("/leads/korningar?limit=1")).korningar?.[0] ?? null : null);
   const support = useSvar<Supportsvar>(harSupport ? () => irisAnrop<Supportsvar>("/support/oversikt") : null);
+
+  // Kom igång (OV-044): en arbetsyta utan aktivitet. Iris körningar räcker med den senaste (finns det någon alls);
+  // kundtjänstens körningar (testkörningar inräknade) hämtas bara när Iris inte redan avgjort saken.
+  const irisLaddad = !harLeads || !senasteKorning.laddar;
+  const irisFel = harLeads && senasteKorning.fel != null && senasteKorning.data == null;
+  const irisTom = !harLeads || (irisLaddad && !irisFel && senasteKorning.data == null);
+  const usage = useSvar<Usage>(
+    harSupport && !demo && irisTom
+      ? async () => {
+          try {
+            const svar = await irisAnrop<{ dagar?: Usagedag[]; offline?: boolean }>("/usage?days=60");
+            // Ett svar som bär `offline` räknas som saknad data (OV-048).
+            if (svar?.offline) throw new Error("offline");
+            return { dagar: svar?.dagar ?? [], ejAktiverad: false };
+          } catch (e) {
+            // 409 ej aktiverad: kundtjänsten har inte kört, och det är inget fel (OV-048).
+            if (e instanceof CrmFel && e.status === 409 && e.kod === "ej_aktiverad") return { dagar: null, ejAktiverad: true };
+            throw e;
+          }
+        }
+      : null
+  );
+  const komIgang = visaKomIgang({
+    demo,
+    leads: harLeads,
+    support: harSupport,
+    iris: { laddad: irisLaddad, fel: irisFel, korningar: senasteKorning.data ? 1 : 0 },
+    usage: { laddad: usage.data != null || usage.fel != null, fel: usage.fel != null && usage.data == null, ejAktiverad: usage.data?.ejAktiverad ?? false, dagar: usage.data?.dagar ?? null },
+    nu: Date.now()
+  });
 
   // Synkens körningar delas med skalet (synkkortet i sidofältet) och Synk.
   const { publicera } = useSynklage();
@@ -443,8 +490,39 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   if (harLeads) {
     const k = senasteKorning.data;
     const kl = k ? korningslage(k) : null;
+    // Veckans utfall (OV-101): skick, svar och svarsfrekvens för veckan som går, mot veckan före.
+    const lv = veckor.data ? veckansUtfall(veckor.data) : null;
+    const tackning = veckosvar.data?.coverage ?? null;
+    const matt = (nyckel: "sent" | "replies") => tackning?.[nyckel] !== false;
+    const leadsFot = lv ? (
+      <Veckotal
+        tal={[
+          { id: "sent", namn: text({ sv: "Skickade", en: "Sent" }), varde: matt("sent") ? tal(lv.nu.sent ?? 0) : null },
+          { id: "replies", namn: text({ sv: "Svar", en: "Replies" }), varde: matt("replies") ? tal(lv.nu.replies ?? 0) : null },
+          {
+            id: "frekvens",
+            namn: text({ sv: "Svarsfrekvens", en: "Reply rate" }),
+            varde: matt("sent") && matt("replies") ? (() => {
+              const f = svarsfrekvens(lv.nu.replies ?? 0, lv.nu.sent ?? 0);
+              return f == null ? "–" : text({ sv: `${f} %`, en: `${f}%` });
+            })() : null
+          }
+        ]}
+        fot={[
+          veckorubrik(lv.nu, text),
+          lv.forra
+            ? text({
+                sv: `Veckan före: ${tal(lv.forra.sent ?? 0)} skickade och ${tal(lv.forra.replies ?? 0)} svar.`,
+                en: `The week before: ${tal(lv.forra.sent ?? 0)} sent and ${tal(lv.forra.replies ?? 0)} replies.`
+              })
+            : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      />
+    ) : undefined;
     paneler.push(
-      <Panelkort key="leads" id="crm-leads" titel={text({ sv: "Leads", en: "Leads" })} hoger={<Kortlank label={text({ sv: "Leads-översikt", en: "Leads overview" })} href={`${bas}/iris`} />}>
+      <Panelkort key="leads" id="crm-leads" titel={text({ sv: "Leads", en: "Leads" })} hoger={<Kortlank label={text({ sv: "Leads-översikt", en: "Leads overview" })} href={`${bas}/iris`} />} fot={leadsFot}>
         <div className="flex flex-col gap-4">
           {veckor.fel && !veckor.data ? (
             <Kortfel igen={veckor.igen} />
@@ -483,22 +561,75 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     const besvaradeNu = s ? s.nu.auto + s.nu.godkant : 0;
     const andelNu = s && s.nu.inkomna > 0 ? Math.round((besvaradeNu / s.nu.inkomna) * 100) : null;
     const andelForra = s && s.forra.inkomna > 0 ? Math.round(((s.forra.auto + s.forra.godkant) / s.forra.inkomna) * 100) : null;
+    const andelText =
+      andelNu != null
+        ? andelForra != null
+          ? text({
+              sv: `Agenten besvarade ${andelNu} % av ärendena de senaste ${s?.period_dygn} dygnen, mot ${andelForra} % perioden innan.`,
+              en: `The agent answered ${andelNu}% of the cases in the last ${s?.period_dygn} days, against ${andelForra}% the period before.`
+            })
+          : text({ sv: `Agenten besvarade ${andelNu} % av ärendena de senaste ${s?.period_dygn} dygnen.`, en: `The agent answered ${andelNu}% of the cases in the last ${s?.period_dygn} days.` })
+        : undefined;
+    // Veckans utfall (OV-101): inkomna, besvarade och eskalerade ärenden veckan som går, ur samma veckor som diagrammet.
+    const sveckan = s ? veckansUtfall(s.veckor) : null;
+    // Driften (AD-138): bara när svaret bär den, och bara för plattformsadmin i vyn admin.
+    const drift = visaDrift && s?.drift ? s.drift : null;
+    const usd = drift ? kostnadUsd(drift.tokens_in, drift.tokens_out) : 0;
+    const dn = drift && s ? driftnyckeltal(drift, s.nu.inkomna, usd) : null;
+    const dygn = s?.period_dygn ?? 28;
+    const driftPerArende = dn?.perArende != null ? dn.perArende.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "–";
+    const driftKostnad = `$${usd.toFixed(2)}`;
+    const driftCache = dn?.cacheAndel != null ? `${Math.round(dn.cacheAndel * 100)}${locale === "sv" ? " %" : "%"}` : "–";
+    const driftModell = drift?.modell ?? "–";
+    const supportFot =
+      sveckan || drift ? (
+        <div className="flex flex-col gap-3">
+          {sveckan ? (
+            <Veckotal
+              tal={[
+                { id: "inkomna", namn: text({ sv: "Inkomna", en: "Received" }), varde: tal(sveckan.nu.inkomna) },
+                { id: "besvarade", namn: text({ sv: "Besvarade", en: "Answered" }), varde: tal(sveckan.nu.besvarade) },
+                { id: "eskalerade", namn: text({ sv: "Eskalerade", en: "Escalated" }), varde: tal(sveckan.nu.eskalerade) }
+              ]}
+              fot={[
+                veckorubrik(sveckan.nu, text),
+                sveckan.forra
+                  ? text({
+                      sv: `Veckan före: ${tal(sveckan.forra.inkomna)} inkomna och ${tal(sveckan.forra.eskalerade)} eskalerade.`,
+                      en: `The week before: ${tal(sveckan.forra.inkomna)} received and ${tal(sveckan.forra.eskalerade)} escalated.`
+                    })
+                  : "",
+                andelText ?? ""
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            />
+          ) : andelText ? (
+            <Text type="supporting" color="secondary">
+              {andelText}
+            </Text>
+          ) : null}
+          {drift && dn ? (
+            <div className="rounded-[10px] border border-dashed border-ink/[0.18] px-3 py-2.5">
+              <Text type="supporting" color="secondary">
+                {text({
+                  sv: `Driften, syns bara för Snajp-admin: ${tal(drift.korningar)} körningar (${driftPerArende} per ärende), ${driftKostnad}, ${driftCache} ur cachen, modell ${driftModell}. Senaste ${dygn} dygnen.`,
+                  en: `Operations, visible to Snajp admins only: ${tal(drift.korningar)} runs (${driftPerArende} per case), ${driftKostnad}, ${driftCache} from cache, model ${driftModell}. Last ${dygn} days.`
+                })}
+              </Text>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        andelText
+      );
     paneler.push(
       <Panelkort
         key="support"
         id="crm-support"
         titel={text({ sv: "Support", en: "Support" })}
         hoger={<Kortlank label={text({ sv: "Support-översikt", en: "Support overview" })} href={`${bas}/kundtjanst`} />}
-        fot={
-          andelNu != null
-            ? andelForra != null
-              ? text({
-                  sv: `Agenten besvarade ${andelNu} % av ärendena de senaste ${s?.period_dygn} dygnen, mot ${andelForra} % perioden innan.`,
-                  en: `The agent answered ${andelNu}% of the cases in the last ${s?.period_dygn} days, against ${andelForra}% the period before.`
-                })
-              : text({ sv: `Agenten besvarade ${andelNu} % av ärendena de senaste ${s?.period_dygn} dygnen.`, en: `The agent answered ${andelNu}% of the cases in the last ${s?.period_dygn} days.` })
-            : undefined
-        }
+        fot={supportFot}
       >
         {support.fel && !s ? (
           <Kortfel igen={support.igen} />
@@ -554,6 +685,10 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             {rad}
           </Grid>
         ) : null}
+
+        {/* Kom igång (OV-044, SU-190): ett kort i hela bredden, först i kortens rutnät, bara medan arbetsytan
+            saknar aktivitet. Det försvinner av sig självt vid första körningen; inget annat flyttar sig för en kund som kört. */}
+        {komIgang ? <KomIgangKort bas={bas} leads={harLeads} support={harSupport} skriv={skriv} /> : null}
 
         {/* Två kort i bredd. Är de udda till antalet tar Väntar på dig hela bredden. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -695,6 +830,40 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       </div>
     </Sida>
   );
+}
+
+/**
+ * Veckans utfall i ett kort (OV-101): tre tal under kortets innehåll, i samma
+ * form som talen under diagrammet i Leads-översikten, och en förklarande rad.
+ */
+function Veckotal({ tal, fot }: Readonly<{ tal: { id: string; namn: string; varde: string | null }[]; fot: string }>) {
+  const { text } = useLocale();
+  return (
+    <div className="flex flex-col gap-3 border-t border-ink/[0.08] pt-4">
+      <dl className="grid grid-cols-3 gap-3 sm:gap-4">
+        {tal.map((x) => (
+          <div key={x.id} className="min-w-0">
+            <dt className="truncate text-[0.8125rem] text-ink-muted">{x.namn}</dt>
+            {/* Ett tal utan källa är ett streck, inte en nolla (OV-101: coverage). */}
+            <dd className="crm-tal mt-1 text-[1.25rem] font-semibold tabular-nums text-ink" title={x.varde == null ? text({ sv: "Mäts inte ännu", en: "Not measured yet" }) : undefined}>
+              {x.varde ?? "–"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <Text type="supporting" color="secondary">
+        {fot}
+      </Text>
+    </div>
+  );
+}
+
+/** "Vecka 49 hittills." när veckan pågår, annars "Vecka 41.": serien slutar med veckan som går, men exempeldata kan vara äldre. */
+function veckorubrik(v: { week: string; start?: string }, text: (l: Localized) => string): string {
+  const nr = v.week.replace(/^[vVwW]/, "");
+  const start = v.start ? Date.parse(v.start) : NaN;
+  const pagar = Number.isFinite(start) && Date.now() - start < 7 * 864e5;
+  return pagar ? text({ sv: `Vecka ${nr} hittills.`, en: `Week ${nr} so far.` }) : text({ sv: `Vecka ${nr}.`, en: `Week ${nr}.` });
 }
 
 /** Förfallodagen i Väntar på dig: passerad i varningsfärg med egen ikon, dagens dag halvfet. */

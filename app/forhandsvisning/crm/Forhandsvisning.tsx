@@ -26,6 +26,7 @@ import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/instal
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, arPahittadYta, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
+import { svaraKomIgang } from "./svar/komigang";
 import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
@@ -1491,6 +1492,9 @@ function fangaAnrop() {
     // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
     if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
+    // Kom igång på översikten (steg 5.12): `/usage`, och med `?komigang=` en arbetsyta utan aktivitet. Först, så att skalets räknare följer med.
+    const komIgang = iForhandsvisning ? svaraKomIgang(url, init) : null;
+    if (komIgang) return komIgang;
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
     // Agenternas förslag och domarna (steg 5.11, Lärande): samma förslag som testchatten visar i sitt flöde.
