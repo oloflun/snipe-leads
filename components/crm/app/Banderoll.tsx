@@ -145,19 +145,20 @@ function Lagesrad({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
     );
   }
 
-  // Den publika demon (/demo): lugn och neutral som läsrollen, med vägen till ett eget konto.
-  // Besökaren ska veta att bolagen är påhittade och att inget lämnar webbläsaren.
+  // Den publika demon (/demo): samma demomärkning som adminens demokonto (ockra, kolven), med
+  // vad läget innebär och vägen till ett eget konto (Anton 2026-12-02). Besökaren ska veta att
+  // allt är exempeldata och att inget skickas på riktigt.
   if (publikDemo) {
     return (
-      <div role="status" className="crm-banderoll crm-banderoll-lasroll">
+      <div role="status" className="crm-banderoll crm-banderoll-demo">
         <Banner
-          status="info"
+          status="warning"
           container="section"
           icon={<Icon icon={FlaskConical} size="sm" color="inherit" />}
-          title={text({ sv: "Det här är en demo med påhittade bolag.", en: "This is a demo with made-up companies." })}
+          title={text({ sv: "Demoläge med exempeldata.", en: "Demo mode with example data." })}
           description={text({
-            sv: "Prova fritt. Inget sparas och inget skickas.",
-            en: "Try it freely. Nothing is saved and nothing is sent."
+            sv: "Prova fritt. Bolagen är påhittade och inget skickas på riktigt.",
+            en: "Try it freely. The companies are made up and nothing is actually sent."
           })}
           endContent={
             <Button
