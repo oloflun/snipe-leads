@@ -33,8 +33,11 @@ export const KATEGORIER: { nyckel: Kategori; namn: Localized; ikon: LucideIcon; 
   { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" }, ikon: ShieldCheck, ton: "mineral" }
 ];
 
-/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, samtal att ringa i dag och överlämnade samtal som väntar på svar. */
-export type Raknare = "leadsnotiser" | "ringidag" | "overlamnade";
+/**
+ * Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, samtal att ringa i dag,
+ * överlämnade samtal som väntar på svar och det som väntar i Att göra (`attgora`, räknas bara när posten står i menyn).
+ */
+export type Raknare = "leadsnotiser" | "ringidag" | "overlamnade" | "attgora";
 
 export type Navpost = {
   /** Postens nyckel, samma som vägen under `/crm`: `bolag`, `iris/leads`. */
@@ -74,6 +77,12 @@ const OVERSIKT_KORT: Localized = { sv: "Översikt", en: "Overview" };
 
 export const NAVPOSTER: Navpost[] = [
   fran("oversikt"),
+  // Steg 5.10: Att göra, kön över det som väntar på ett beslut (components/crm/app/AttGoraVy.tsx).
+  // Var den står i sidofältet avgör Anton: tills dess utanför menyn, som Lärande, och nådd med
+  // adressen, i kommandopaletten och från översiktens kort Väntar på dig. Räknaren är byggd
+  // (`attgora`, Notiser.tsx) och hämtar först när posten står i menyn. ANTON: ta bort
+  // `iMenyn: false` här för att lägga posten under Översikt (ge den `kategori` för en kategori).
+  fran("attgora", undefined, { nyckel: "att-gora", iMenyn: false, raknare: "attgora" }),
   // Kunder: registret och arbetet med det. Kunder och Data är tillägget Snajp CRM
   // (steg 6.1, UI-16, funktionslistan "alla med CRM-tillägget"): bara de sju posterna
   // grindas på det, och vyerna visar själva helsidan när det saknas (KraverTillagg).

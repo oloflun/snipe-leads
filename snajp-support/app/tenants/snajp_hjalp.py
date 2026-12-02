@@ -453,6 +453,7 @@ CRM_SIDOR: dict[str, str] = {
     "kundtjanst/testchatt": "Support › Testchatt",
     "kundtjanst/overlamnade": "Support › Överlämnade",
     "larande": "Lärande",
+    "att-gora": "Att göra",
     "synk": "Data › Synk",
     "sparrar": "Data › Spärrar",
     "utvecklare": "Data › Utvecklare",

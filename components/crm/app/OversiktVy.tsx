@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Building2, CalendarClock, CalendarX2, ListTodo, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Building2, CalendarClock, CalendarX2, ListChecks, ListTodo, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -16,7 +16,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { kostnadUsd } from "@/components/admin/AgentAnvandning";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
 import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
-import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, type Ton } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
@@ -123,6 +123,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   // Läsrollen och kundbesöket skapar inget: knapparna står kvar avstängda med skälet (SK-039), som i Kommandopaletten.
   const skriv = useSkrivratt();
+  const smal = useSmal();
   const tal = useTal();
   const { products, isDemo, isPlatformAdmin, vy } = useDashboard();
   const harLeads = products.includes("leads");
@@ -460,15 +461,27 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       id="crm-vantar"
       titel={text({ sv: "Väntar på dig", en: "Waiting for you" })}
       hoger={
-        okant ? (
-          <span className="invisible" aria-hidden>
-            <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/oversikt`} />
-          </span>
-        ) : harCrm ? (
-          <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} />
-        ) : (
-          <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />
-        )
+        <span className="flex shrink-0 items-center gap-1">
+          {/* Steg 5.10: vägen till kön Att göra, till vänster om kortets egen länk, som står kvar där den stod. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            label={text({ sv: "Att göra", en: "To do" })}
+            icon={<Icon icon={ListChecks} size="sm" />}
+            isIconOnly={smal}
+            tooltip={text({ sv: "Allt som väntar på ett beslut från dig", en: "Everything waiting for a decision from you" })}
+            href={`${bas}/att-gora`}
+          />
+          {okant ? (
+            <span className="invisible" aria-hidden>
+              <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/oversikt`} />
+            </span>
+          ) : harCrm ? (
+            <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} />
+          ) : (
+            <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />
+          )}
+        </span>
       }
     >
       {okant ? (

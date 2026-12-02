@@ -248,8 +248,11 @@ function dashboardMal(slug: readonly string[], sok: URLSearchParams, val: Malval
       return id ? null : med("/crm/kundtjanst", sok, {}, []);
     case "larande":
       return id ? null : med("/crm/larande", sok, {}, []);
+    // Att göra finns i det nya sedan steg 5.10 (`/crm/att-gora`). Dagens sida bär inga parametrar som kön läser.
+    case "att-gora":
+      return id ? null : med("/crm/att-gora", sok, {}, []);
     default:
-      // Att göra, Kvitton och exempelvyn Assistent har inget mål än (UI-24).
+      // Kvitton och exempelvyn Assistent har inget mål än (UI-24).
       return null;
   }
 }
@@ -284,7 +287,7 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/dashboard", till: "/crm/oversikt" },
   { fran: "/dashboard/aktivitet", till: "/crm/oversikt" },
   { fran: "/dashboard/analytics", till: "/crm/oversikt" },
-  { fran: "/dashboard/att-gora", till: null },
+  { fran: "/dashboard/att-gora", till: "/crm/att-gora" },
   { fran: "/dashboard/larande", till: "/crm/larande" },
   { fran: "/dashboard/larande?forslag=f-1", till: "/crm/larande?forslag=f-1" },
   { fran: "/dashboard/leads", till: "/crm/iris" },

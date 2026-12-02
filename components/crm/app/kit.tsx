@@ -29,6 +29,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   List,
+  ListChecks,
   ListTodo,
   Mail,
   Megaphone,
@@ -68,10 +69,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
+  // Att göra (/crm/att-gora, steg 5.10): kön över det som väntar på ett beslut. Mineral, med bocklistan; den står utanför menyn tills Anton valt plats.
+  attgora: { ton: "mineral", ikon: ListChecks, namn: { sv: "Att göra", en: "To do" } },
   bolag: { ton: "bla", ikon: Building2, namn: { sv: "Bolag", en: "Companies" } },
   personer: { ton: "mossa", ikon: Users, namn: { sv: "Personer", en: "People" } },
   // Sigill, som Synk: de står i var sin sektion av navigeringen och möts aldrig.

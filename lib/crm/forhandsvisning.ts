@@ -58,7 +58,7 @@ export const KANDA_VYER = [
   "oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare",
   "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer",
   "kundtjanst", "kundtjanst/arenden", "kundtjanst/testchatt", "kundtjanst/overlamnade",
-  "larande"
+  "larande", "att-gora"
 ] as const;
 
 /**
@@ -93,7 +93,6 @@ export function gammalDemoadress(slug: readonly string[], vy?: string | null): s
   if (under) return null;
   const mal: Record<string, string> = {
     leads: vy === "listor" ? "iris/listor" : vy === "korningar" ? "iris/korningar" : "iris/leads",
-    "att-gora": "iris/utkast",
     aktivitet: "oversikt",
     emails: "iris/utkast",
     crm: "iris/listor",

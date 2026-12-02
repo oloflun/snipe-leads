@@ -9,6 +9,7 @@ import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
 import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
 import { LarandeVy } from "@/components/crm/app/LarandeVy";
+import { AttGoraVy } from "@/components/crm/app/AttGoraVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KonversationerVy } from "@/components/crm/app/iris/KonversationerVy";
@@ -43,6 +44,7 @@ import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
 import { svaraTestchatt } from "./svar/testchatt";
 import { svaraLarande } from "./svar/larande";
+import { svaraAttGora } from "./svar/attgora";
 import { svaraOverlamnade } from "./svar/overlamnade";
 import { svaraKanaler } from "./svar/kanaler";
 import { svaraIntegrationer } from "./svar/integrationer";
@@ -1504,6 +1506,9 @@ function fangaAnrop() {
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
     // Agenternas förslag och domarna (steg 5.11, Lärande): samma förslag som testchatten visar i sitt flöde.
+    // Att göra (steg 5.10): bara lägena tom kö, ett fel i utkastkön och kvittona; köerna läser annars samma svar som sina vyer.
+    const attgora = iForhandsvisning ? svaraAttGora(url, init) : null;
+    if (attgora) return attgora;
     const larande = iForhandsvisning ? svaraLarande(url, init) : null;
     if (larande) return larande;
     // Testchatten (steg 5.8): före Företaget, som annars tar `/kb/extrahera`.
@@ -1670,6 +1675,7 @@ export function CrmForhandsvisning({
         {visad === "kundtjanst/testchatt" ? <TestchattVy /> : null}
         {visad === "kundtjanst/overlamnade" ? <OverlamnadeVy /> : null}
         {visad === "larande" ? <LarandeVy bas={bas} /> : null}
+        {visad === "att-gora" ? <AttGoraVy bas={bas} /> : null}
         {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
         {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}

@@ -164,6 +164,8 @@ function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: 
           ? text({ sv: " att ringa i dag", en: " to call today" })
           : slag === "overlamnade"
             ? text({ sv: " väntar på svar", en: " waiting for a reply" })
+          : slag === "attgora"
+            ? text({ sv: " väntar på ett beslut", en: " waiting for a decision" })
           : tal === 1
             ? text({ sv: " oläst", en: " unread" })
             : text({ sv: " olästa", en: " unread" })}
@@ -266,8 +268,9 @@ function Blad({ children, publikDemo = false }: Readonly<{ children: React.React
 /** En post ur registret i sidofältet, med sitt tal (Leads: olästa notiser) när den har ett. */
 function Menypost({ post, bas, vald }: Readonly<{ post: Navpost; bas: string; vald: boolean }>) {
   const { text } = useLocale();
-  const { antal, ringIdag, overlamnade } = useNotiser();
-  const tal = post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : post.raknare === "overlamnade" ? overlamnade : 0;
+  const { antal, ringIdag, overlamnade, attgora } = useNotiser();
+  const tal =
+    post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : post.raknare === "overlamnade" ? overlamnade : post.raknare === "attgora" ? attgora : 0;
   return (
     <SideNavItem
       label={text(post.kortnamn ?? post.namn)}

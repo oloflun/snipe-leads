@@ -92,7 +92,8 @@ test("den gamla demons adresser leder till samma sak i den nya", () => {
     [["leads"], undefined, "/demo/iris/leads"],
     [["leads"], "listor", "/demo/iris/listor"],
     [["leads"], "pipeline", "/demo/iris/leads"],
-    [["att-gora"], undefined, "/demo/iris/utkast"],
+    // Att göra finns i den nya sedan steg 5.10: samma adress, ingen omdirigering.
+    [["att-gora"], undefined, ""],
     [["support"], undefined, "/demo/kundtjanst"],
     [["inbox"], undefined, "/demo/kundtjanst"],
     [["installningar"], undefined, ""],

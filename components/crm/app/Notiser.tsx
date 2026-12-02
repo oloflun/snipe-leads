@@ -15,6 +15,7 @@ import { Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { navpost } from "@/lib/crm/navigering";
 import { useRingIdag } from "@/lib/crm/iris/samtal";
 import { useOverlamnade } from "@/components/crm/app/kundtjanst/overlamnadeRaknare";
+import { useAttGoraRaknare } from "@/components/crm/app/attGoraKoer";
 import { useLocale } from "@/lib/i18n";
 import { klassText, meddelaNotiser, notisEtikett, useNotisantal, type Notis } from "@/lib/leads/konversationer";
 import { leadsAnrop } from "@/lib/leads/suite";
@@ -39,10 +40,11 @@ import { leadsAnrop } from "@/lib/leads/suite";
 /**
  * `ringIdag`: samtal att ringa i dag i båda listorna (lib/crm/iris/samtal.ts), talet på posten Samtal (`raknare: "ringidag"`).
  * `overlamnade`: överlämnade samtal där kunden väntar (kundtjanst/overlamnadeRaknare.ts), talet på posten Överlämnade.
+ * `attgora`: det som väntar i Att göras köer (attGoraKoer.ts), talet på posten Att göra.
  */
-type Notislage = { pa: boolean; antal: number; ringIdag: number; overlamnade: number; bas: string };
+type Notislage = { pa: boolean; antal: number; ringIdag: number; overlamnade: number; attgora: number; bas: string };
 
-const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, overlamnade: 0, bas: "/crm" });
+const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, overlamnade: 0, attgora: 0, bas: "/crm" });
 
 export function NotisKalla({ pa, support = false, bas, children }: Readonly<{ pa: boolean; support?: boolean; bas: string; children: React.ReactNode }>) {
   const antal = useNotisantal(pa);
@@ -50,7 +52,10 @@ export function NotisKalla({ pa, support = false, bas, children }: Readonly<{ pa
   const ringIdag = useRingIdag(pa && navpost("iris/samtal")?.byggd === true);
   // Samma grind för supporten: inloggad, inte demo, produkten Support (steg 5.9).
   const overlamnade = useOverlamnade(support && navpost("kundtjanst/overlamnade")?.byggd === true);
-  return <Kontext.Provider value={{ pa, antal, ringIdag, overlamnade, bas }}>{children}</Kontext.Provider>;
+  // Att göra (steg 5.10): hämtar bara när posten står i menyn. I dag står den utanför (Antons val), så inget hämtas och inget ritas.
+  const attgoraPost = navpost("att-gora");
+  const attgora = useAttGoraRaknare((pa || support) && attgoraPost?.byggd === true && attgoraPost.iMenyn !== false);
+  return <Kontext.Provider value={{ pa, antal, ringIdag, overlamnade, attgora, bas }}>{children}</Kontext.Provider>;
 }
 
 export const useNotiser = () => useContext(Kontext);
