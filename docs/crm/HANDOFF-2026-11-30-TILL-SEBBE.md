@@ -1014,6 +1014,10 @@ Prova på riktigt där ett anrop som ändrar data kräver ett uttryckligt ja.
   inte att förslaget fortfarande är nytt, så två samtidiga godkännanden från olika maskiner ger två
   artiklar; `is_test` läses inte på godkänn och avfärda (vyn stänger dem under kundbesök).
 - Kontroller: avgränsad typkontroll 0 fel, `npm test` 727 gröna, invarianterna 941 gröna.
+- **Ett fel som CI fann och som byggarnas kontroller inte ser:** varje sida under `app/crm` ska ha ett namn
+  i hjälpens sidtabell (`CRM_SIDOR` i `snajp-support/app/tenants/snajp_hjalp.py`,
+  `tests/test_snajp_hjalp_kb.py`). `/crm/larande` saknade det, och backendens svit föll i Verify. De sex nya
+  sidorna har nu namn. Byggarna kör bara invarianterna: kör backendens svit när en sida läggs till.
 
 **Det som återstår av Support i den nya miljön, och varför.**
 
@@ -1025,6 +1029,7 @@ Prova på riktigt där ett anrop som ändrar data kräver ett uttryckligt ja.
 | Team, Plan, Tillägg, Notiser, Tema (steg 5.5) | inställningarna länkar till dagens sidor |
 | Widgeten, `/embed` och den publika chattsidan (SU-090 till SU-097) | kundens sajt, inte arbetsytan: oförändrade |
 | Säljvyn för en arbetsyta utan produkten support (SU-001) | skalet skickar till översikten, som för alla produktgrindade poster |
+| Hjälpens artiklar om de nya supportvyerna (§ 6, `snajp_hjalp.py`) | inte skrivna: hjälpen vet vad sidorna heter (`CRM_SIDOR`) men har ingen artikel om Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer eller Lärande i det nya gränssnittet |
 
 **Inget av det nya är sett inloggat mot en riktig backend.** `/crm` är fortfarande bara för plattformsadmin
 tills `CRM_FOR_KUNDER` sätts, och allt ovan är sett i förhandsvisningen (1440 och 390, ljust och mörkt)

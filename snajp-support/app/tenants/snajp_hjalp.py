@@ -449,6 +449,10 @@ CRM_SIDOR: dict[str, str] = {
     "iris/listor": "Leads › Listor",
     "iris/kampanjer": "Leads › Kampanjer",
     "kundtjanst": "Support › Översikt",
+    "kundtjanst/arenden": "Support › Ärenden",
+    "kundtjanst/testchatt": "Support › Testchatt",
+    "kundtjanst/overlamnade": "Support › Överlämnade",
+    "larande": "Lärande",
     "synk": "Data › Synk",
     "sparrar": "Data › Spärrar",
     "utvecklare": "Data › Utvecklare",
@@ -460,6 +464,8 @@ CRM_SIDOR: dict[str, str] = {
     "installningar/iris": "Inställningar › Iris › Målgrupp och automation",
     "installningar/kundtjanst": "Inställningar › Support › När agenten får svara själv",
     "installningar/inkorgar": "Inställningar › Support › Inkorgar",
+    "installningar/kanaler": "Inställningar › Support › Kanaler",
+    "installningar/integrationer": "Inställningar › Support › Integrationer",
 }
 
 #: Arbetsytans sidor (lib/routes.ts appRoutes och settingsSections), hela vägen.
