@@ -39,6 +39,8 @@ import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
 import { svaraTestchatt } from "./svar/testchatt";
 import { svaraOverlamnade } from "./svar/overlamnade";
+import { svaraKanaler } from "./svar/kanaler";
+import { svaraIntegrationer } from "./svar/integrationer";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1493,6 +1495,9 @@ function fangaAnrop() {
     // De överlämnade samtalen (steg 5.9): `/chattar` har inga andra svar.
     const overlamnade = iForhandsvisning ? svaraOverlamnade(url, init) : null;
     if (overlamnade) return overlamnade;
+    // Kanalerna och integrationerna i inställningarna (steg 5.4): `/kanaler` och `/integrationer` har inga andra svar.
+    const kopplingar = iForhandsvisning ? (svaraKanaler(url, init) ?? svaraIntegrationer(url, init)) : null;
+    if (kopplingar) return kopplingar;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
     // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.

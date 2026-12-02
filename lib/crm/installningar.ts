@@ -151,8 +151,26 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
     byggd: true
   },
-  { nyckel: "kanaler", grupp: "support", namn: { sv: "Kanaler", en: "Channels" }, ikon: MessagesSquare, produkt: "support", byggd: false },
-  { nyckel: "integrationer", grupp: "support", namn: { sv: "Integrationer", en: "Integrations" }, ikon: Plug, produkt: "support", byggd: false },
+  {
+    nyckel: "kanaler",
+    grupp: "support",
+    namn: { sv: "Kanaler", en: "Channels" },
+    beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
+    ikon: MessagesSquare,
+    produkt: "support",
+    // Steg 5.4: KanalerSektion.tsx (SU-105, SU-106, SU-212).
+    byggd: true
+  },
+  {
+    nyckel: "integrationer",
+    grupp: "support",
+    namn: { sv: "Integrationer", en: "Integrations" },
+    beskrivning: { sv: "Era egna system som supportagenten får som verktyg.", en: "Your own systems the support agent gets as tools." },
+    ikon: Plug,
+    produkt: "support",
+    // Steg 5.4: IntegrationerSektion.tsx (SU-107, SU-213, IN-160 till IN-166).
+    byggd: true
+  },
   // Kontot: bolaget, pengarna och det personliga.
   { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false, idag: "/settings/team" },
   { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false, idag: "/settings/billing" },

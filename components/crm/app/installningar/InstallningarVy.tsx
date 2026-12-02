@@ -4,6 +4,8 @@ import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
 import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
+import { IntegrationerSektion } from "@/components/crm/app/installningar/IntegrationerSektion";
+import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektion";
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
 import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
@@ -60,6 +62,8 @@ export function InstallningarVy({
       {post.nyckel === "iris" ? <IrisInstallningarVy bas={bas} /> : null}
       {post.nyckel === "kundtjanst" ? <KundtjanstSektion bas={bas} /> : null}
       {post.nyckel === "inkorgar" ? <InkorgarSektion bas={bas} /> : null}
+      {post.nyckel === "kanaler" ? <KanalerSektion /> : null}
+      {post.nyckel === "integrationer" ? <IntegrationerSektion /> : null}
     </>
   );
 }
