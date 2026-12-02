@@ -1029,7 +1029,34 @@ Prova på riktigt där ett anrop som ändrar data kräver ett uttryckligt ja.
 | Team, Plan, Tillägg, Notiser, Tema (steg 5.5) | inställningarna länkar till dagens sidor |
 | Widgeten, `/embed` och den publika chattsidan (SU-090 till SU-097) | kundens sajt, inte arbetsytan: oförändrade |
 | Säljvyn för en arbetsyta utan produkten support (SU-001) | skalet skickar till översikten, som för alla produktgrindade poster |
-| Hjälpens artiklar om de nya supportvyerna (§ 6, `snajp_hjalp.py`) | inte skrivna: hjälpen vet vad sidorna heter (`CRM_SIDOR`) men har ingen artikel om Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer eller Lärande i det nya gränssnittet |
+
+**Hjälpens artiklar om supportens sidor (§ 6, skrivna 2026-12-02 på Sebbes ja).** Sex nya artiklar i
+`snajp-support/app/tenants/snajp_hjalp_crm.py`: Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer och
+Lärande. Artiklarna Support, menyn och Inställningar är rättade: Support sade att ärendena öppnas i det
+tidigare gränssnittet, och det stämmer inte längre. Nu 23 artiklar om Snajp CRM, var och en bunden till
+källans etiketter av testet.
+
+- **Sökningen är prövad mot svensk fulltext, lokalt.** 18 nya kundfrågor i `tests/sokfragor.py` (75 i
+  allt). CI kör dem i jobbet `databas`; lokalt kör `python scripts/hjalp_sokprov.py` (nytt) samma fråga som
+  `_sok_fulltext` mot en lokal Postgres i en
+  temporär tabell, utan schemat. Första körningen gav fyra missar, varav en GAMMAL fråga: "Vad händer när
+  jag väljer Ej svar?" från Samtal hittade inte längre ringlistans artikel, för de nya texterna bar orden
+  svar och samtal oftare. Artiklarna fick orden kunden använder (också Samtal-artikeln), och provet ger nu
+  75 av 75 utan delad rang på gränsen.
+- **Fynd i backenden, inte ändrat (för Anton):** `_sok_fulltext` (`app/storage/postgres.py`) tar
+  ordstammarna ur `to_tsvector` och ger dem till `to_tsquery('swedish', …)`, som stammar dem EN GÅNG TILL.
+  För de flesta ord gör det ingen skillnad, men Testchatt blir `testchat` och sedan `testch`, som ingen
+  artikel bär. Ordet Testchatt (sidans namn, som läggs till frågan) träffar därför aldrig. Samma sak kan
+  gälla ord i kundernas egna kunskapsbaser. Rättningen är `to_tsquery('simple', …)` på de redan stammade
+  orden, och den ändrar rangordningen för alla kunder: Antons beslut.
+- **En text i Överlämnade sade emot backenden och är rättad.** Vyn sade, som portalen, att supportagenten
+  inte svarar i ett vilande samtal förrän en människa har svarat. Backenden gör tvärtom
+  (`support_agent.ar_overlamnat`, `OVERLAMNING_GILTIG_TIMMAR = 24`): efter 24 timmar utan rörelse svarar
+  agenten på nästa meddelande. Vyn säger nu det. Portalens rad (`support-webb/components/vyer/ChattarVy.tsx`,
+  "Vilande — agenten svarar inte förrän du har svarat") står kvar och är fel på samma sätt.
+- **Artiklarna är skrivna ur källan och förhandsvisningen.** Ingen av vyerna är sedd inloggad, så läs
+  artiklarna mot vyn vid genomgången efter releasen. Hjälpens bas följer filen vid uppstart: artiklarna når
+  kunderna när PR 120 är släppt.
 
 **Inget av det nya är sett inloggat mot en riktig backend.** `/crm` är fortfarande bara för plattformsadmin
 tills `CRM_FOR_KUNDER` sätts, och allt ovan är sett i förhandsvisningen (1440 och 390, ljust och mörkt)

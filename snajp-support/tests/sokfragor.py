@@ -30,6 +30,12 @@ _IRISINST = "Snajp CRM: Iris inställningar, målgrupp, produkter och automation
 _INST = "Snajp CRM: Inställningar"
 _KB = "Snajp CRM: så lägger du till kunskap i kunskapsbasen"
 _SUPPORT = "Snajp CRM: Support"
+_ARENDEN = "Snajp CRM: Ärenden, kundmejlen och agentens svar"
+_TESTCHATT = "Snajp CRM: Testchatt, prova supportagenten"
+_OVERL = "Snajp CRM: Överlämnade, svara kunden när agenten lämnat över"
+_KANALER = "Snajp CRM: Kanaler, WhatsApp, Messenger, Slack och Teams"
+_INTEGR = "Snajp CRM: Integrationer, era egna system som verktyg"
+_LARANDE = "Snajp CRM: Lärande, agenternas förslag"
 _MENY = "Snajp CRM: menyn och var du hittar saker"
 _KUNDER = "Snajp CRM: Kunder, registret med bolag, personer, affärer och uppgifter"
 _DATA = "Snajp CRM: Data, synk, spärrar och utvecklare"
@@ -74,6 +80,25 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/crm/installningar/kunskapsbas", "Kan jag ladda upp en fil?", _KB),
     ("/crm/kundtjanst", "Var ser jag ärendena?", _SUPPORT),
     ("/crm/kundtjanst", "Hur kopplar jag en inkorg?", _SUPPORT),
+    # Supportens sidor i Snajp CRM (2026-12-02).
+    ("/crm/kundtjanst/arenden", "Hur godkänner jag ett svar till kunden?", _ARENDEN),
+    ("/crm/kundtjanst/arenden", "Hur godkänner jag det här?", _ARENDEN),
+    ("/crm/kundtjanst/arenden", "Hur tar jag över ett ärende?", _ARENDEN),
+    ("/crm/kundtjanst/arenden", "Var hamnar nyhetsbreven?", _ARENDEN),
+    ("/crm/kundtjanst/arenden", "Agenten lämnade ärendet till en människa, vad gör jag?", _ARENDEN),
+    ("/crm/kundtjanst", "Hur testar jag agenten?", _TESTCHATT),
+    ("/crm/kundtjanst/testchatt", "Svaret var fel, hur säger jag det?", _TESTCHATT),
+    ("/crm/kundtjanst/testchatt", "Kan jag ladda upp en PDF?", _TESTCHATT),
+    ("/crm/kundtjanst/overlamnade", "Hur svarar jag kunden?", _OVERL),
+    ("/crm/kundtjanst/overlamnade", "Hur lämnar jag tillbaka samtalet till agenten?", _OVERL),
+    ("/crm/kundtjanst", "Var ser jag samtalen som väntar på en människa?", _OVERL),
+    ("/crm/installningar/kanaler", "Hur ansluter jag WhatsApp?", _KANALER),
+    ("/crm/installningar", "Kan agenten svara i Slack?", _KANALER),
+    ("/crm/installningar/kanaler", "Var hittar jag webhookadressen?", _KANALER),
+    ("/crm/installningar/integrationer", "Hur kopplar jag vårt ordersystem?", _INTEGR),
+    ("/crm/installningar/integrationer", "Hur provar jag att integrationen fungerar?", _INTEGR),
+    ("/crm/kundtjanst", "Var godkänner jag agentens förslag?", _LARANDE),
+    ("/crm/larande", "Vad händer när jag godkänner ett förslag?", _LARANDE),
     ("/crm", "Var hittar jag hjälpen?", _MENY),
     ("/crm", "Hur byter jag till mörkt läge?", _MENY),
     ("/crm/bolag", "Hur lägger jag till ett bolag?", _KUNDER),

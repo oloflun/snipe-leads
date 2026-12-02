@@ -21,12 +21,19 @@ Texterna är skrivna efter det kunden ser, läst ur förhandsvisningen
 (/forhandsvisning/crm, 2026-11-30) och sedan kontrollerat mot källan för allt
 som beror på produkt, tillägg eller roll. Förhandsvisningen är en demo och
 visar mer än en riktig kund ser.
+
+Supportens sidor (Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer och
+Lärande) kom 2026-12-02, när de byggts i Snajp CRM. De artiklarna är skrivna
+ur källan och förhandsvisningen: ingen av vyerna var då sedd inloggad mot en
+riktig backend. Läs dem mot vyn första gången den körs skarpt.
 """
 
 from __future__ import annotations
 
-_IRIS = "components/crm/app/iris"
-_INST = "components/crm/app/installningar"
+_APP = "components/crm/app"
+_IRIS = f"{_APP}/iris"
+_INST = f"{_APP}/installningar"
+_KT = f"{_APP}/kundtjanst"
 
 PRODUKTHJALP_CRM: list[dict] = [
     {
@@ -36,14 +43,16 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", "components/crm/app/CrmRam.tsx",
                    "components/crm/app/Arbetsytemeny.tsx", "components/crm/app/Notiser.tsx"),
         "etiketter": ("Översikt", "Leads", "Support", "Kunder", "Data", "Inställningar", "Sök eller hoppa till",
-                      "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser"),
+                      "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser",
+                      "Ärenden", "Testchatt", "Överlämnade", "Lärande"),
         "content": (
             "Snajp CRM är Snajps nya gränssnitt, och adressen börjar med /crm. Menyn står i "
             "sidofältet till vänster.\n"
             "• Översikt: startsidan, med det som väntar på dig och läget i varje del.\n"
             "• Leads: Iris, leadsagenten. Under Leads står Översikt, Leads, Konversationer, Samtal, "
             "Utkast, Uppföljningar, Körningar, Listor och Kampanjer.\n"
-            "• Support: supportagentens översikt.\n"
+            "• Support: supportagenten. Under Support står Översikt, Ärenden, Testchatt och "
+            "Överlämnade.\n"
             "• Kunder (Bolag, Personer, Affärer och Uppgifter) och Data (Synk, Spärrar och "
             "Utvecklare) syns när ni har tillägget Snajp CRM.\n"
             "• Inställningar: företaget, Iris, supporten och kontot.\n"
@@ -52,7 +61,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "inställningar, byte av språk, Mörkt läge, Kontakt, Dataskydd och Hjälp och fel. I Hjälp "
             "och fel frågar du om Snajp och rapporterar fel. Sök eller hoppa till tar dig till en sida "
             "utan att du behöver leta i menyn, och Notiser visar det som hänt, till exempel ett nytt "
-            "svar från ett lead."
+            "svar från ett lead. Lärande, där du godkänner eller avfärdar agenternas förslag, står "
+            "inte i menyn: skriv Lärande i Sök eller hoppa till."
         ),
     },
     {
@@ -206,7 +216,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
             "bolagets och antas gå till VD.\n"
             "Antalet anställda står vid numret, så att du vet om samtalet kan gå till någon annan.\n"
-            "Efter ett samtal trycker du Ringd, väljer Utfall och trycker Spara samtalet:\n"
+            "Efter ett samtal trycker du Ringd, väljer Utfall och trycker Spara samtalet. Vad som "
+            "händer sedan beror på utfallet du väljer:\n"
             "• Ej svar: bolaget kommer tillbaka i listan efter två arbetsdagar.\n"
             "• Återkom: bolaget kommer tillbaka i listan den dag du väljer.\n"
             "• Ej intresserad: leadet blir förlorat, väntande utskick ställs in och bolaget lämnar "
@@ -334,13 +345,13 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("lib/crm/installningar.ts", _INST),
         "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
-                      "När agenten får svara själv", "Inkorgar", "Plan och fakturering", "Tillägg", "Notiser", "Tema",
-                      "Spara affärskontexten", "öppnas i arbetsytan"),
+                      "När agenten får svara själv", "Inkorgar", "Kanaler", "Integrationer", "Plan och fakturering",
+                      "Tillägg", "Notiser", "Tema", "Spara affärskontexten", "öppnas i arbetsytan"),
         "content": (
             "Inställningar i Snajp CRM är uppdelade i delar:\n"
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
             "• Iris: Målgrupp och automation.\n"
-            "• Support: När agenten får svara själv, och Inkorgar.\n"
+            "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
             "• Kontot: till exempel Plan och fakturering, Tillägg, Notiser och Tema. Fakturering "
             "hittar du alltså under Kontot. De här sidorna är märkta öppnas i arbetsytan och öppnas "
             "i det tidigare gränssnittet tills de finns i Snajp CRM.\n"
@@ -375,22 +386,220 @@ PRODUKTHJALP_CRM: list[dict] = [
         "title": "Snajp CRM: Support",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": ("components/crm/app/SupportOversiktVy.tsx", "lib/crm/installningar.ts", "lib/crm/navigering.ts",
+        "kallor": (f"{_APP}/SupportOversiktVy.tsx", f"{_APP}/kit.tsx", "lib/crm/installningar.ts", "lib/crm/navigering.ts",
                    f"{_INST}/KundtjanstSektion.tsx", f"{_INST}/InkorgarSektion.tsx", f"{_INST}/inkorgar"),
         "etiketter": ("Support-översikt", "Inkomna ärenden", "Besvarade av agenten", "Väntar på dig",
-                      "Senaste ärendena", "Alla ärenden", "Vad kunderna frågar om", "Luckor i kunskapsbasen",
-                      "När agenten får svara själv", "Inkorgar", "Koppla inkorg"),
+                      "Utkast som väntar", "Senaste ärendena", "Alla ärenden", "Hur ärendena besvarades",
+                      "Svarstider", "Vad kunderna frågar om", "Luckor i kunskapsbasen", "Ärenden", "Testchatt",
+                      "Överlämnade", "När agenten får svara själv", "Inkorgar", "Koppla inkorg", "Kanaler",
+                      "Integrationer"),
         "content": (
-            "Support är supportagentens del i Snajp CRM. Support-översikt visar Inkomna ärenden, "
-            "Besvarade av agenten, svarstiden och Väntar på dig, följt av inkomna och besvarade "
-            "per vecka, Senaste ärendena, Vad kunderna frågar om och Luckor i kunskapsbasen. "
-            "Ärendena ser du under Senaste ärendena, och länken Alla ärenden visar resten. Själva "
-            "ärendena öppnas i det tidigare gränssnittet tills de finns i Snajp CRM.\n"
+            "Support är supportagentens del i Snajp CRM. Den har fyra sidor: Översikt, Ärenden, "
+            "Testchatt och Överlämnade.\n"
+            "• Översikt (Support-översikt): Inkomna ärenden, Besvarade av agenten, svarstiden och "
+            "Väntar på dig, följt av inkomna och besvarade per vecka, Utkast som väntar, Senaste "
+            "ärendena, Hur ärendena besvarades, Svarstider, Vad kunderna frågar om och Luckor i "
+            "kunskapsbasen. En rad under Senaste ärendena eller Utkast som väntar öppnar ärendet, "
+            "och länken Alla ärenden visar resten.\n"
+            "• Ärenden: här ser du ärendena, alltså kundmejlen med agentens svar. Där godkänner du "
+            "svar och tar över ärenden.\n"
+            "• Testchatt: prova agenten mot er egen kunskapsbas.\n"
+            "• Överlämnade: samtal agenten lämnat över till en människa, där du svarar kunden.\n"
             "Under Inställningar › Support › När agenten får svara själv väljer ni vad som händer "
             "med svaret i varje fack: utkast som du godkänner, att agenten väljer själv, eller att "
             "ärendet alltid går till en människa. Under Inkorgar kopplar ni brevlådorna agenten "
             "hämtar kundmejlen ur, med Koppla inkorg. Nya mejl hämtas automatiskt och blir "
-            "ärenden."
+            "ärenden. Under Kanaler ansluter ni WhatsApp, Messenger, Slack och Teams, och under "
+            "Integrationer kopplar ni era egna system, som agenten får som verktyg."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Ärenden, kundmejlen och agentens svar",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_KT}/ArendenVy.tsx", f"{_KT}/Arende.tsx", "lib/crm/arenden.ts", f"{_IRIS}/Utkastredigerare.tsx"),
+        "etiketter": ("Ärenden", "Testmail", "Dolda", "Väntar på godkännande", "Eskalerat", "Fel", "Utkast avvisat",
+                      "Agentens bedömning", "Beslutslogg", "Förbättra", "Kortare", "Mer personlig",
+                      "Godkänn och skicka", "Avvisa", "Ta över ärendet", "Markera som hanterat", "Försök igen",
+                      "Dölj", "Flytta till kundtjänst", "Flytta till ärenden", "Synka inkorg", "Koppla inkorg",
+                      "Hämta testmail", "Provsortera", "Sortera bort utskick"),
+        "content": (
+            "Under Support › Ärenden står kundmejlen supportagenten har läst, nyast först. Sidan "
+            "har vyerna Ärenden, Testmail och Dolda. Testmail finns på riktiga konton, så att "
+            "testärenden inte blandas med skarpa. I Dolda ligger det som sorterats bort, till "
+            "exempel nyhetsbrev och automatiska utskick.\n"
+            "Du kan söka på avsändare, ämne eller text och filtrera på status och fack. Ett ärende "
+            "som väntar på ditt ja har statusen Väntar på godkännande, ett som agenten lämnat till "
+            "en människa har Eskalerat, och ett där bearbetningen föll har Fel.\n"
+            "Välj ett ärende i listan, så visas mejlet med Agentens bedömning, svarsutkastet och "
+            "Beslutslogg, som visar vad som hänt med ärendet.\n"
+            "Så godkänner du ett svar till kunden:\n"
+            "1. Öppna ett ärende med statusen Väntar på godkännande.\n"
+            "2. Läs utkastet. Det som står i rutan skickas till kunden när du godkänner. Du kan "
+            "ändra texten själv, eller trycka Förbättra, Kortare eller Mer personlig, så skriver "
+            "agenten om texten i rutan.\n"
+            "3. Tryck Godkänn och skicka. Med Avvisa skickas utkastet aldrig, och ärendet står som "
+            "Utkast avvisat.\n"
+            "Så tar du över ett ärende: tryck Ta över ärendet. Utkastet avvisas, och du svarar "
+            "kunden själv från er egen brevlåda. "
+            "Ett eskalerat ärende har inget utkast: svara kunden från er egen brevlåda och tryck "
+            "Markera som hanterat. Försök igen, på ett ärende i Fel, låter agenten läsa mejlet "
+            "igen från början. Dölj flyttar ett mejl som inte hör till kundtjänsten till Dolda, "
+            "och därifrån flyttar Flytta till kundtjänst tillbaka det. Med Flytta till ärenden "
+            "blir ett testmejl ett skarpt ärende.\n"
+            "Överst på sidan hämtar Synka inkorg olästa mejl från er kopplade inkorg. Koppla "
+            "inkorg visas när ingen brevlåda är kopplad. Då finns också Hämta testmail, på riktiga "
+            "konton i vyn Testmail: knappen läser in testärenden, så att du ser hur agenten svarar "
+            "ur er kunskapsbas. Provsortera "
+            "visar hur mejlen hade sorterats i support, lead och ej relaterat, och inget flyttas "
+            "förrän du tillämpar. Med statusfiltret på Eskalerat flyttar Sortera bort utskick "
+            "nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Testchatt, prova supportagenten",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_KT}/TestchattVy.tsx", f"{_APP}/Chattvy.tsx", f"{_APP}/kit.tsx"),
+        "etiketter": ("Testchatt", "Skicka", "Bifoga bild", "Bra svar", "Dåligt svar", "Skicka rättning",
+                      "Öppna som ärende", "Spara som kunskapsartikel", "Avfärda",
+                      "Lägg till dokument i kunskapsbasen", "Lägg till i kunskapsbasen"),
+        "content": (
+            "Under Support › Testchatt provar du supportagenten innan kunderna möter den. Du "
+            "testar en riktig agent mot er egen kunskapsbas. Körningar här märks som test och "
+            "räknas inte som kundtrafik.\n"
+            "Skriv en fråga som en kund hade skrivit den och tryck Skicka, eller välj en av "
+            "startfrågorna. Med Bifoga bild skickar du med en bild.\n"
+            "Under varje svar står Bra svar och Dåligt svar, och där säger du vad du tycker om "
+            "svaret. Var svaret fel trycker du Dåligt svar, skriver vad agenten borde ha svarat "
+            "och trycker Skicka rättning. Nästa "
+            "testsvar tar hänsyn till återkopplingen, och omdömena samlas under Lärande.\n"
+            "Ibland behöver agenten undersöka något innan den kan svara. Då visar den ett "
+            "förslag, och du väljer Öppna som ärende, Spara som kunskapsartikel eller Avfärda.\n"
+            "Du kan också ladda upp ett dokument härifrån: med knappen Lägg till dokument i "
+            "kunskapsbasen väljer du en textfil eller en PDF att ladda upp. Du "
+            "ser rubriken och texten som lästes ut ur filen, och kan ändra rubriken innan du "
+            "trycker Lägg till i kunskapsbasen. En text längre än 8 000 tecken blir flera "
+            "artiklar, en per del.\n"
+            "Har du läsbehörighet kan du följa samtalet men inte skriva i det."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Överlämnade, svara kunden när agenten lämnat över",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_KT}/OverlamnadeVy.tsx", "lib/crm/overlamnade.ts", f"{_APP}/Chattvy.tsx", f"{_APP}/kit.tsx"),
+        "etiketter": ("Överlämnade", "Alla", "Väntar", "Vilande", "Ditt svar", "Skicka",
+                      "Lämna tillbaka till agenten"),
+        "content": (
+            "När supportagenten lämnar över ett samtal till en människa hamnar det under Support "
+            "› Överlämnade, och där svarar du kunden. Siffran vid Överlämnade i menyn är antalet "
+            "samtal där kunden väntar på svar.\n"
+            "Listan visar samtalen som väntar först, och urvalet är Alla, Väntar och Vilande. "
+            "Väntar betyder att kunden väntar på en människa, och då svarar supportagenten inte. "
+            "Vilande betyder att samtalet legat stilla i mer än 24 timmar. Skriver kunden igen "
+            "svarar supportagenten.\n"
+            "Välj ett samtal, så visas hela samtalet, var agenten lämnade över och varför, till "
+            "exempel att kunden bad om att få prata med en människa eller att kunskapsbasen "
+            "saknar svar.\n"
+            "Skriv under Ditt svar och tryck Skicka. Svaret får vara högst 4 000 tecken. Vid "
+            "fältet står vart svaret går: det visas i kundens chattfönster, eller skickas till "
+            "kunden i kanalen hen skrev i, till exempel WhatsApp. Skrev kunden med e-post sparas "
+            "svaret i samtalet men skickas inte härifrån. Svara då kunden från er e-post.\n"
+            "Med Lämna tillbaka till agenten svarar supportagenten kunden igen från nästa "
+            "meddelande, och samtalet lämnar listan. Svarar du i ett samtal som agenten har "
+            "tagit tillbaka tar du över det igen, och det står som överlämnat i 24 timmar från "
+            "ditt senaste svar."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Kanaler, WhatsApp, Messenger, Slack och Teams",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KanalerSektion.tsx", f"{_INST}/kanaler", "lib/crm/kanaler.ts", "lib/crm/installningar.ts"),
+        "etiketter": ("Kanaler", "Microsoft Teams", "Anslut kanal", "Webhookadressen", "Prova anslutningen",
+                      "Aktiv", "Saknar nycklar", "Avstängd", "Senaste provet", "Ändra", "Stäng av", "Koppla bort"),
+        "content": (
+            "Under Inställningar › Support › Kanaler ansluter ni WhatsApp, Messenger, Slack eller "
+            "Microsoft Teams. Supportagenten svarar då kunderna i kanalen, där de redan skriver, "
+            "med samma kunskapsbas och regler som i chatten.\n"
+            "1. Tryck Anslut kanal och välj kanal.\n"
+            "2. Fyll i anslutningens id. Guiden visar var det står hos kanalen och vad ni ska "
+            "ställa in där.\n"
+            "3. Klistra in nycklarna från kanalen. De sparas krypterade och visas aldrig igen, "
+            "inte heller för er.\n"
+            "4. När anslutningen är sparad visas Webhookadressen. Kopiera den, klistra in den "
+            "hos kanalen och tryck Prova anslutningen.\n"
+            "Prova anslutningen frågar kanalen om nycklarna fungerar. Inget meddelande skickas "
+            "till någon. I listan står varje anslutning med läget Aktiv, Saknar nycklar eller "
+            "Avstängd och med Senaste provet.\n"
+            "Öppna en anslutning för att se webhookadressen och vilka nycklar som är sparade. "
+            "Ändra byter namnet eller nycklarna. En sparad nyckel visas aldrig, och de ni inte "
+            "rör ligger kvar. Med Stäng av slutar agenten svara i kanalen tills den "
+            "aktiveras igen. Koppla bort raderar nycklarna, och agenten slutar svara i kanalen "
+            "direkt. Pågående samtal ligger kvar."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Integrationer, era egna system som verktyg",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/IntegrationerSektion.tsx", f"{_INST}/integrationer", f"{_INST}/Nycklar.tsx",
+                   "lib/crm/installningar.ts"),
+        "etiketter": ("Integrationer", "Lägg till system", "HTTP-anrop", "MCP-server", "Lägg till förfrågan",
+                      "Klistra in JSON", "Nycklar", "Lägg till nyckel", "Lägg till systemet", "Det agenten ser",
+                      "Prova på riktigt", "Kör provet", "Ändra", "Stäng av", "Ta bort"),
+        "content": (
+            "Under Inställningar › Support › Integrationer kopplar ni era egna system till "
+            "supportagenten, till exempel ordersystemet, webbutiken eller ärendesystemet. Agenten "
+            "får systemet som verktyg och kan slå upp en order eller skapa ett ärende när "
+            "kunskapsbasen inte räcker. Den ändrar data högst en gång per ärende.\n"
+            "1. Tryck Lägg till system och välj typ: HTTP-anrop mot ert API, eller MCP-server, "
+            "en fjärrserver som erbjuder verktyg.\n"
+            "2. Ge systemet ett namn och gärna en beskrivning.\n"
+            "3. För HTTP-anrop trycker ni Lägg till förfrågan och fyller i namn, beskrivning, "
+            "metod och adress. Varje förfrågan blir ett verktyg agenten kan använda, och bara "
+            "https-adresser är tillåtna. Klistra in JSON lägger in en färdig konfiguration. För "
+            "en MCP-server fyller ni i serverns adress.\n"
+            "4. Under Nycklar trycker ni Lägg till nyckel. Nycklarna sparas krypterade och visas "
+            "aldrig, varken för agenten eller för er. Skriv aldrig en nyckel direkt i en "
+            "förfrågan.\n"
+            "5. Tryck Lägg till systemet.\n"
+            "Öppna systemet för att se verktygen under Det agenten ser. Under Prova på riktigt "
+            "väljer ni ett verktyg, fyller i exempelvärden och trycker Kör provet. Anropet görs "
+            "mot ert riktiga system, och svaret visas som agenten får det. Ett verktyg som "
+            "ändrar data provas först när ni bekräftat det, och i testchatten simuleras sådana "
+            "anrop.\n"
+            "Ändra öppnar guiden igen. Med Stäng av slutar agenten använda systemet tills "
+            "det aktiveras, och Ta bort tar bort systemet med sina nycklar."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Lärande, agenternas förslag",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_APP}/LarandeVy.tsx", "lib/crm/larande.ts", f"{_APP}/kit.tsx", f"{_APP}/SupportOversiktVy.tsx"),
+        "etiketter": ("Lärande", "Luckor i kunskapsbasen", "Kunskapsartikel", "Marknadsinsikt", "Väntar på beslut",
+                      "Historik", "Domar från teamet", "Godkänn och skapa artikeln", "Godkänn", "Avfärda"),
+        "content": (
+            "Lärande samlar agenternas förslag, som du godkänner eller avfärdar. Sidan står "
+            "inte i menyn. Du når den från Luckor i kunskapsbasen på supportens översikt, eller "
+            "genom att skriva Lärande i Sök eller hoppa till.\n"
+            "När supportagenten inte hittar svaret i kunskapsbasen föreslår den en "
+            "Kunskapsartikel. När Iris ser något nytt om målgruppen föreslår den en "
+            "Marknadsinsikt.\n"
+            "Sidan har tre vyer: Väntar på beslut, Historik och Domar från teamet. Du kan "
+            "filtrera på agent.\n"
+            "1. Öppna ett förslag under Väntar på beslut. Du ser förslaget och vad som ändras "
+            "när du godkänner.\n"
+            "2. För en kunskapsartikel trycker du Godkänn och skapa artikeln. Förslaget blir en "
+            "ny artikel i kunskapsbasen, och supportagenten använder den från nästa svar. För "
+            "en marknadsinsikt trycker du Godkänn. Då ändras ingenting av sig självt: "
+            "målgruppen ändrar ni själva under Inställningar › Iris.\n"
+            "3. Avfärda tar bort förslaget ur listan, och inget ändras i kunskapsbasen. Samma "
+            "lucka kan föreslås igen.\n"
+            "Historik visar det som är avgjort. Domar från teamet visar omdömena ni lämnat på "
+            "agentens svar i testchatten: Bra, Fel eller Granska, med kommentar och rättad text."
         ),
     },
     {

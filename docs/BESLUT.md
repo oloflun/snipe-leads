@@ -9,6 +9,30 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-02 — Hjälpens artiklar om supportens sidor, och vad Vilande betyder (Sebbe, Sebbes agent)
+
+**Beslutet (Sebbes ord 2026-12-02).** "Ja, skriv dem", på frågan om hjälpagentens artiklar om de nya
+supportvyerna skulle skrivas.
+
+**Val som gjordes, med skälen (Sebbes agent).**
+
+- **En miss i sökningen rättas i artikeln, aldrig i frågan** (regeln i `tests/sokfragor.py`). De nya
+  artiklarna trängde undan ringlistans artikel för en gammal fråga, eftersom rangen räknar hur ofta orden
+  står. Ringlistans artikel fick därför orden i frågan, och de nya texterna skrevs om där ett allmänt ord
+  (gör, samtal) stod oftare än det behövde.
+- **Överlämnade säger vad backenden gör med ett vilande samtal.** Portalens rad säger att agenten inte
+  svarar förrän en människa har svarat. Koden säger tvärtom: efter 24 timmar utan rörelse svarar agenten
+  igen. En kund som litar på raden lämnar ett samtal i tron att ingen svarar i det. Vyn i CRM:et följer
+  koden. Portalen är orörd, som allt i den, och felet står i handoffen.
+- **Sökningens dubbla ordstamning ändras inte här.** Den gör att ordet Testchatt aldrig träffar, men
+  rättningen ändrar rangordningen för varje kunds kunskapsbas. Det är Antons beslut och står i handoffen.
+
+**I koden.** `snajp-support/app/tenants/snajp_hjalp_crm.py`, `snajp-support/tests/sokfragor.py`,
+`snajp-support/tests/test_snajp_hjalp_kb.py`, `components/crm/app/kundtjanst/OverlamnadeVy.tsx`, och det
+lokala sökprovet `scripts/hjalp_sokprov.py` med `tests/test_hjalp_sokprov.py`.
+
+---
+
 ## 2026-12-02 — Hela supportagenten byggs i den nya miljön (Sebbe)
 
 **Beslutet (Sebbes ord 2026-12-01).** "Just nu syns bara Översikten för Supporten, bygg ut resten av
