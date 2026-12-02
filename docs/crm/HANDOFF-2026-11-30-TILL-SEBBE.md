@@ -964,3 +964,28 @@ medan samtalet står öppet, och talet som väntar står på posten och på kate
   beskedet ur proxyns 403, så att kundbesökets spärr visas på läsarens språk i alla vyer.
 - Kontroller: avgränsad typkontroll 0 fel, `npm test` 651 gröna, invarianterna 913 gröna. Bara
   förhandsvisningen är körd; ingen kanal är prövad på riktigt.
+
+**Steg 5.4, Kanaler och Integrationer** (`c0f8e4f2`, `59eb1af8`, spärren `8662037a`). Två nya sektioner i
+`/crm/installningar` under Support, som förut bara fanns i supportportalen. **Kanaler:** anslut WhatsApp,
+Messenger, Slack eller Teams i steg med kanalens instruktion, se och kopiera webhookadressen, prova, ändra,
+stäng av och koppla bort. **Integrationer:** kundens egna system som supportagentens verktyg, som
+HTTP-förfrågningar fält för fält (eller inklistrad JSON) och som MCP-servrar, med vad agenten ser, och
+Prova på riktigt där ett anrop som ändrar data kräver ett uttryckligt ja.
+
+- **Nycklarna** visas aldrig efter att de sparats: backenden lämnar bara namnen, och vyn säger "Sparad"
+  med möjlighet att byta (mönstret `installningar/Nycklar.tsx`).
+- **Rättat efter granskningen:** ett provsvar ur kundens system kunde hamna i webbläsarens lagring (nu
+  sparas bara lyckat eller föll, tid och statusklass); en nyckel i klartext i en inklistrad konfiguration
+  sparades utan varning (nu varnar fältet, erbjuder att flytta värdet till nycklarna och kräver ett ja för
+  att spara ändå); formuläret stoppade adresser backenden tar emot och släppte igenom sådana nätvakten
+  vägrar; en ändrad dialog stängdes utan fråga; ett tomt standardvärde blev krävt efter en ändring.
+- **Under kundbesök** är allt som skriver eller provar avstängt i vyn, och provanropen stoppas också i
+  proxyn (INV-SEC-015). Att skapa, ändra och ta bort stoppas bara i vyn, som övriga inställningar:
+  frågan om proxyn ska stoppa inställningsskrivningar under kundbesök står i `docs/BESLUT.md` 2026-12-02.
+- **Inte byggt, med skäl:** SU-106 (kanalernas webhookar tas emot av backenden, vyn visar adressen) och
+  IN-166 (agentens användning av verktygen sker i backenden).
+- **Saknas i backenden:** provets utfall och en kanals senaste fel sparas inte (utfallet står kvar i
+  samma webbläsare, inte för en kollega); inget rensar Iris CRM-synk när integrationen den pekar på tas
+  bort. **För Anton:** om kunden själv ska få provköra skrivande anrop (i dag: ja, efter bekräftelse).
+- Kontroller: avgränsad typkontroll 0 fel, `npm test` 695 gröna, invarianterna 933 gröna. Bara
+  förhandsvisningen är körd; ingen kanal och inget system är prövat på riktigt.

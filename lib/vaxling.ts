@@ -242,8 +242,14 @@ function dashboardMal(slug: readonly string[], sok: URLSearchParams, val: Malval
       if (id) return med("/crm/iris/leads", sok, { lead: id }, []);
       if (!val.crmTillagg) return med("/crm/iris/leads", sok, {}, []);
       return med(sektion === "companies" ? "/crm/bolag" : "/crm/personer", sok, { segment: "iris" }, []);
+    // Kundtjänst och Lärande finns i det nya sedan 2026-12-02 (stegen 5.7 till 5.9 och 5.11).
+    // Dagens Kundtjänst håller sin flik i minnet, inte i adressen, så alla landar på översikten.
+    case "support":
+      return id ? null : med("/crm/kundtjanst", sok, {}, []);
+    case "larande":
+      return id ? null : med("/crm/larande", sok, {}, []);
     default:
-      // Att göra, Lärande, Support, Kvitton och exempelvyn Assistent har inget mål än (UI-24).
+      // Att göra, Kvitton och exempelvyn Assistent har inget mål än (UI-24).
       return null;
   }
 }
@@ -279,7 +285,8 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/dashboard/aktivitet", till: "/crm/oversikt" },
   { fran: "/dashboard/analytics", till: "/crm/oversikt" },
   { fran: "/dashboard/att-gora", till: null },
-  { fran: "/dashboard/larande", till: null },
+  { fran: "/dashboard/larande", till: "/crm/larande" },
+  { fran: "/dashboard/larande?forslag=f-1", till: "/crm/larande?forslag=f-1" },
   { fran: "/dashboard/leads", till: "/crm/iris" },
   { fran: "/dashboard/leads?vy=oversikt", till: "/crm/iris" },
   { fran: "/dashboard/leads?vy=pipeline", till: "/crm/iris/leads" },
@@ -320,7 +327,8 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/dashboard/companies/p-1", till: "/crm/iris/leads?lead=p-1" },
   { fran: "/dashboard/contacts/p-1", till: "/crm/iris/leads?lead=p-1" },
   { fran: "/dashboard/assistant", till: null },
-  { fran: "/dashboard/support", till: null },
+  { fran: "/dashboard/support", till: "/crm/kundtjanst" },
+  { fran: "/dashboard/support?utm_source=mejl", till: "/crm/kundtjanst?utm_source=mejl" },
   { fran: "/dashboard/kvitton", till: null },
   { fran: "/dashboard/bokforing", till: null },
   { fran: "/settings", till: "/crm/installningar/foretaget" },
