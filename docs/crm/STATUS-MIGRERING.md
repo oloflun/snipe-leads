@@ -258,8 +258,8 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | inte påbörjat | SU-105–SU-107, SU-212, SU-213, IN-160–IN-166 |
 | 5.5 | Inställningar: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd, Kvitton | inte påbörjat | IN-080–IN-095, IN-120–IN-125, IN-143, IN-145. IN-083 saknar ändpunkt |
 | 5.6 | Inställningar: Plattformen (instruktioner, tvåstegsverifiering) | inte påbörjat | IN-130–IN-137, AD-110–AD-116, SK-048 |
-| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | Översikten byggd 2026-11-28 (`66c586d0`), resten inte påbörjat | SU-001–SU-064. Driftdatan (E3) grindas i backenden först |
-| 5.8 | `/crm/kundtjanst/testchatt` (chattvyn) | inte påbörjat | SU-007, SU-070–SU-088 |
+| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | byggt, granskat och rättat 2026-12-01, sett i bild av orkestratören, inte kört inloggat | `66c586d0`, `4b225e6c`, `4552b1d1`. SU-001–SU-064. Lagt till: Dölj och Försök igen. Inte byggt: SU-029 till lead (finns inte i dagens inkorg), Eskalera (ingen ändpunkt), minidiagrammen i nyckeltalen (SU-050, SU-053), SU-032 och SU-042 (kölägen, 5.10), SU-044. Backenden läser inte om ett mejl som flyttats tillbaka från Dolda |
+| 5.8 | `/crm/kundtjanst/testchatt` (chattvyn) | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `5cf6b259`, `408a9e78`. SU-007, SU-070–SU-088. Mönstret `Chattvy.tsx`, logiken i `lib/crm/chatt.ts`. Inte byggt: SU-080 (skalets meny bär det), SU-085, SU-086, SU-088 (backend). Posten syns för läsrollen med läsläge i vyn: Antons beslut om den ska döljas |
 | 5.9 | `/crm/kundtjanst/overlamnade` | inte påbörjat | SU-100–SU-110, SU-207–SU-211, SU-218. Beslut om portalen väntar på Anton |
 | 5.10 | `/crm/att-gora` | inte påbörjat | OV-060–OV-079, KV-170 |
 | 5.11 | `/crm/larande` | inte påbörjat | OV-080–OV-091 |

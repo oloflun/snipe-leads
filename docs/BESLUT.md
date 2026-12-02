@@ -9,6 +9,31 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-02 — Inget svar till en slutkund under kundbesök (Sebbes agent)
+
+**Det som hittades.** När Överlämnade byggdes i CRM:et (Sebbes beställning 2026-12-01: hela
+supportagenten i den nya miljön) blev medarbetarens svar i ett överlämnat samtal nåbart genom
+kundproxyn för första gången. Förut fanns det bara i supportportalen, som har egen inloggning. Proxyn
+märker varje skrivning under kundbesök som test, men `MedarbetarsvarRequest` läser inte `is_test`: ett
+svar som plattformsadmin skriver medan hen tittar som kunden hade sparats i kundens riktiga samtal och
+nått den riktiga slutkunden, i chattfönstret eller i WhatsApp, Messenger, Slack eller Teams.
+Återlämningen hade på samma sätt ändrat vem som svarar slutkunden.
+
+**Beslutet.** Samma regel som för mejlen (SEC-10, INV-SEC-015): under kundbesök skickas ingenting.
+`chattar/<kund>/svar` och `chattar/<kund>/aterlamna` står i `UTSKICK_VAGAR`, så proxyn svarar 403
+`impersonation_no_send` före grenen som lägger `is_test`. Vyn stänger dessutom fältet och knappen med
+skälet utskrivet, men spärren ska hålla också för ett anrop förbi gränssnittet.
+
+**Det som valdes bort.** Att lära backenden läsa `is_test` på medarbetarsvaret hade krävt ett testläge
+för ett samtal som är riktigt: det finns ingen testkopia av slutkundens chatt att skriva i. Att bara
+stänga knappen i vyn skyddar inte ett direkt anrop, vilket var just skälet till SEC-10.
+
+**I koden.** `app/api/snajp-support/_auth.ts` (mönstret och beskedet, som nu säger "inga mejl och inga
+svar"), `tests/invariants/test_inv_sec_015.py` (`NAR_SLUTKUND`, och ett test att listan och samtalet
+fortfarande går att läsa), `ARCHITECTURE_INVARIANTS.md`.
+
+---
+
 ## 2026-12-01 — Körningens utfall finns på engelska (Sebbes agent)
 
 **Det som var fel.** Körningens sammanfattning ("79 undersökta, 63 bortvalda: …") stod på svenska också

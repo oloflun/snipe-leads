@@ -878,3 +878,65 @@ de två nya databastesterna i `tests/db/test_hjalp_kb_sok.py` gick igenom mot Po
 (84 databastester gröna; namnen står i stegets logg). `tests/test_provperiod_i_utkast.py`,
 `tests/test_railway_projekttoken.py`, `tests/test_railway_token.py` och `tests/test_snajps_egna_kunder.py` körs
 också av Verify (steget för skriptens tester utan databas).
+### Supportagenten i den nya miljön (Sebbes beställning 2026-12-01 kväll)
+
+Sebbes ord: "Just nu syns bara Översikten för Supporten, bygg ut resten av Supportagenten helt komplett i den
+nya miljön, de tidigare instruktionerna om att vänta med det gäller inte längre eftersom resten är byggt."
+Stegen byggs i ordning efter beställningarna i `docs/crm/bestallningar/` (bygg, granska, rätta, på Opus, en
+byggare i taget), och varje steg ses i bild av orkestratören i 1440 och 390, ljust och mörkt.
+
+**Steg 5.7, Ärenden, Testmail och Dolda, och översiktens saknade delar** (`4b225e6c`, `4552b1d1`).
+`/crm/kundtjanst/arenden` bär hela ärendeinkorgen: lista, sök, status, fack med antal, bara ohanterade,
+ärendet till höger med agentens bedömning, utkastet (godkänn, redigera, avvisa, ta över, skriv om i tre
+riktningar), bocka av, flytta testmejl, flytta tillbaka från Dolda, provsortera och tillämpa, testmail,
+synk med förlopp, beslutslogg, tomlägen, fel och väntläget för en arbetsyta som inte är aktiverad.
+
+- **Lagt till utöver dagens inkorg:** Dölj (beställningen räknar upp den; `POST /inbox/{id}/klassa` med
+  `ej_relaterat`, med bekräftelse) och Försök igen på ett ärende i Fel (`POST /inbox/{id}/processa-om`, som
+  fanns i backenden men saknade knapp).
+- **Granskningen fann två fel, båda rättade:** flyttknapparna följde vald vy i stället för mejlet (ett
+  ärende med väntande utkast kunde få "Flytta till kundtjänst"), och "Agenten läser" visades för varje
+  mejl i Ny, också de som ingen läser (en pilotkunds mejl som väntar på avtal). Nu står "läser" bara medan
+  listan följer en handling som faktiskt startar bearbetning (testmail, synk, försök igen).
+- **Översikten** fick det som dagens översikt har och den nya saknade, bredvid det godkända: Utkast som
+  väntar, Hur ärendena besvarades, Svarstider, raden under veckografen, Till en människa per fack,
+  kunskapsbasens träffbild, och driftens körningar per ärende, kostnad och cache. Inget godkänt är borttaget.
+- **Inte byggt, med skäl:** omklassning till lead (finns inte i dagens inkorg), Eskalera (backenden har
+  ingen sådan ändpunkt; Ta över är vägen), minidiagrammen i nyckeltalen (`Nyckeltalskort` bär inga, och
+  formen är godkänd), SU-032 och SU-042 (kölägena hör till Att göra, steg 5.10), SU-044 (API utan vy).
+- **Att känna till (backenden, inte ändrad):** ett mejl som flyttas tillbaka från Dolda står som Ny och
+  läses inte av agenten igen. `processa-om` kör kodreglerna utan att se att klassen är satt för hand, så
+  samma regel skulle sortera bort det igen. Vyn lovar därför ingenting: "Mejlet ligger nu i Ärenden, som
+  Ny." Dagens app har samma lucka. Ska ett återflyttat mejl få ett utkast behöver bearbetningen respektera
+  `klass_kalla="manuell"`: Antons beslut.
+- **Driften** visas bara för plattformsadmin i vyn admin, som beställningen säger. Dagens översikt visar
+  den också under kundbesök.
+- Kontroller: avgränsad typkontroll 0 fel, `npm test` 577 gröna, invarianterna 900 gröna. Bara
+  förhandsvisningen är körd; inget är sett inloggat mot en riktig backend.
+
+**Steg 5.8, Testchatten** (`5cf6b259`, `408a9e78`). `/crm/kundtjanst/testchatt` talar med den inloggade
+rutten `/api/snajp-support/testchatt` och bär det dagens testchatt bär: frågan med skede medan svaret
+skrivs, kallstarten, felbesked skrivna för människor, bild som bilaga, startfrågor, överlämning till en
+medarbetare, samtalet kvar efter omladdning, tumme upp och ned med rättning, dokument till kunskapsbasen
+och agentens förslag i flödet. Bubblorna, fältet och rullningen är mönstret `components/crm/app/Chattvy.tsx`,
+som Överlämnade och Kvittoassistenten återanvänder; sändningen och pollningen är ren logik i
+`lib/crm/chatt.ts` med injicerad hämtning och klocka (57 tester).
+
+- **Rättat efter granskningen, och bättre än dagens testchatt på de punkterna:** ett dokument som är
+  längre än backendens gräns (8 000 tecken) delas i flera artiklar i stället för att falla på 422, och
+  rubriken går att rätta; en utgången inloggning ger besked direkt i stället för tre och en halv minuts
+  "Agenten arbetar"; en ny bild tappas inte vid omförsök; historiken försvinner inte om man skriver
+  medan samtalet hämtas; två pollningar kan inte gå samtidigt under en överlämning; Iris förslag
+  (marknadsinsikter) visas inte i supportens chatt.
+- **Under kundbesök** går frågan och bilden som test, men dokument, tummar och förslagsval är avstängda
+  med skälet: de skriver i kundens riktiga kunskapsbas och lärloop (`KbArticleRequest` bär ingen testmärkning).
+- **Inte byggt, med skäl:** chattmenyn (SU-080): språk, kontakt och dataskydd står i skalets meny, och
+  "Anmäl felaktigt svar" ersätts inloggad av Hjälp och fel. SU-085, SU-086 och SU-088 är backenden och den
+  publika vägen.
+- **För Anton att avgöra:** beställningen säger att posten Testchatt inte ska finnas för läsrollen.
+  Registret har ingen roll för läsare, och DESIGN-CRM säger att en post inte göms, så posten syns och vyn
+  visar ett läsläge med förklaring. Ska posten döljas behöver `CrmRam` känna läsrollen.
+- **Saknas i backenden:** inget sätt att börja om ett testsamtal (bara en ny flik), och samtalet efter en
+  omladdning bär inget `run_id`, så tummarna står bara på svar från den egna fliken.
+- Kontroller: avgränsad typkontroll 0 fel, `npm test` 634 gröna, invarianterna 906 gröna. Bara
+  förhandsvisningen är körd.
