@@ -2616,6 +2616,7 @@ async def _korningens_profil(storage, tenant_id: str, overrides: dict | None) ->
 
 async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, origin: str) -> dict:
     from ..leads.discovery import ar_arbetsmejl
+    from ..leads import webbpool
     from ..leads.webbpool import lan_for
 
     if bolag.get("kalla") == "gemini":
@@ -2678,7 +2679,8 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         await storage.spara_bedomning(
             tenant_id, prospect["id"], bedomning={"jev": {"triage": bolag["jev_triage"]}}
         )
-    if isinstance(bolag.get("webbrevision"), dict):
+    if isinstance(bolag.get("webbrevision"), dict) and await webbpool.far_se(storage, tenant_id):
+        # Bara hos en kund som får se bedömningen (CLAUDE.md 2026-10-08).
         # Sidbedömningen från en webbpoollista (plan 2026-10-08) följer med,
         # så att researchen använder samma kritik i stället för att betala igen.
         await storage.spara_bedomning(tenant_id, prospect["id"], bedomning={"webbrevision": bolag["webbrevision"]})
@@ -5108,7 +5110,14 @@ async def lista_leadslistor(request: Request, tenant: dict = Depends(require_ten
     # Lat städning FÖRE läsningen: en lista som hängt sedan en krasch ska
     # visas med sitt ärliga fel, inte som "byggs" med skräprader.
     await _stada_lat(request.app.state, tenant["tenant_id"])
-    return {"lists": await request.app.state.storage.list_lead_lists(tenant["tenant_id"])}
+    from ..leads import webbpool
+
+    storage = request.app.state.storage
+    listor = await storage.list_lead_lists(tenant["tenant_id"])
+    # En webbpoolslistas källa röjer poolen (CLAUDE.md, webbplatsbedömningen är hemlig).
+    if not await webbpool.far_se(storage, tenant["tenant_id"]):
+        listor = [webbpool.dolj_lista(l) for l in listor]
+    return {"lists": listor}
 
 
 @router.get("/api/leads/listor/{list_id}")
@@ -5124,7 +5133,8 @@ async def hamta_leadslista(
     from ..leads import webbpool
 
     items = await storage.list_lead_list_items(tenant["tenant_id"], list_id)
-    if not await webbpool.far_se(storage, tenant["tenant_id"]):
+    far_se_webb = await webbpool.far_se(storage, tenant["tenant_id"])
+    if not far_se_webb:
         items = [webbpool.dolj_listrad(i, lista) for i in items]
     # Radens lead (migration 110): utkaststatusen ur samma härledning som
     # Iris-tabellen, så att listan visar samma läge som ett Iris-lead.
@@ -5142,7 +5152,7 @@ async def hamta_leadslista(
             for i in items
         ]
     lista = await _uppdatera_utkastforlopp(storage, tenant["tenant_id"], lista)
-    return {"list": lista, "items": items}
+    return {"list": lista if far_se_webb else webbpool.dolj_lista(lista), "items": items}
 
 
 async def _uppdatera_utkastforlopp(storage, tenant_id: str, lista: dict) -> dict:
@@ -5255,6 +5265,8 @@ async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> 
     returnerar ett befintligt prospekt för samma bolag (org.nr, annars namnet
     utan bolagsform), och raden märks flyttad så att listan inte visar
     bolaget en gång till."""
+    from ..leads import webbpool
+
     namn = (rad.get("company_name") or "").strip()
     if not namn:
         raise HTTPException(status_code=422, detail="Raden saknar bolagsnamn.")
@@ -5271,7 +5283,12 @@ async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> 
             if rad.get(k) is not None
         },
     )
-    if isinstance(rad.get("webbrevision"), dict) and not prospect.get("fanns_redan"):
+    if (
+        isinstance(rad.get("webbrevision"), dict)
+        and not prospect.get("fanns_redan")
+        # Bara hos en kund som får se bedömningen (CLAUDE.md 2026-10-08).
+        and await webbpool.far_se(storage, tenant_id)
+    ):
         # Webbpoolens sidkritik följer med till Iris (plan 2026-10-08), så att
         # researchen och utkastet bygger på samma bedömning som listan visade.
         await storage.spara_bedomning(tenant_id, prospect["id"], bedomning={"webbrevision": rad["webbrevision"]})

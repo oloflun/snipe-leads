@@ -132,6 +132,21 @@ def dolj_listrad(rad: dict[str, Any], lista: dict[str, Any] | None = None) -> di
     return rad
 
 
+#: Listans källa som en kund utan bedömningen ser i stället för "webbpool".
+#: Samma värde som lagringens standard (create_lead_list) och kopieringens
+#: reserv (admin_listor), så att listan ser ut som vilken färdig lista som helst.
+NEUTRAL_KALLA = "sok"
+
+
+def dolj_lista(lista: dict[str, Any]) -> dict[str, Any]:
+    """Listans huvud för en kund som inte får se bedömningen: `kalla="webbpool"`
+    röjer att bolagen kom ur poolen (2026-12-02, handoffens § 4). Bara en
+    webbpoolslista ändras; listraderna går genom dolj_listrad."""
+    if lista.get("kalla") == "webbpool":
+        return {**lista, "kalla": NEUTRAL_KALLA}
+    return lista
+
+
 # -- Län ---------------------------------------------------------------------
 
 #: Postnummerprefix (två siffror) → län, bara för fördelningens län. Taket:

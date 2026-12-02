@@ -92,13 +92,20 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
         # som inte förde över något.
         return svar
 
+    from ..leads import webbpool
+
+    # Får mottagaren inte se bedömningen ska listan inte heller röja att
+    # bolagen kom ur webbpoolen: källan blir neutral och radernas
+    # source_name nollas (CLAUDE.md, webbplatsbedömningen är hemlig).
+    mottagaren_ser = await webbpool.far_se(storage, str(till["id"]))
+    kalla = str(lista.get("kalla") or "sok")
     ny = await storage.create_lead_list(
         str(till["id"]),
         titel=str(lista.get("titel") or "Lista"),
         icp=lista.get("icp") or {},
         antal=max(1, min(len(rader), 200)),
         is_test=bool(lista.get("is_test")),
-        kalla=str(lista.get("kalla") or "sok"),
+        kalla=kalla if mottagaren_ser or kalla != "webbpool" else webbpool.NEUTRAL_KALLA,
         # Källistorna (082) är källkundens listor; hos mottagaren finns de inte.
         kallistor=None,
         kontaktfilter=lista.get("kontaktfilter"),
@@ -108,6 +115,8 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
         if rad.get("source_name") == "webbpool" or lista.get("kalla") == "webbpool":
             # Webbpoolens skäl ("Akut · modernitet 3/10 · …") ÄR bedömningen.
             falt["signal_detalj"] = None
+            if not mottagaren_ser:
+                falt["source_name"] = None
         await storage.add_lead_list_item(str(till["id"]), list_id=ny["id"], **falt)
     await storage.set_lead_list_status(str(till["id"]), ny["id"], status="klar")
     ny["status"] = "klar"

@@ -27,6 +27,21 @@ async def approve_draft(
     payload: ApproveDraftRequest,
     tenant: dict = Depends(require_tenant),
 ) -> dict:
+    from ..leads.scheduler import sandlas
+
+    # Hela läs-skicka-skriv under utkastets sändlås, samma lås som Iris
+    # Godkänn och skicka (leads/scheduler.sandlas). Utan det läste två samtidiga
+    # godkännanden (dubbelklick, två granskare) båda 'pending' och skickade
+    # båda mejlet. Den som kommer efter läser om utkastet när låset släppts och
+    # får samma 409 som ett senare godkännande. Låset gäller inom processen,
+    # som Iris: api kör EN replika.
+    async with sandlas(f"utkast:{draft_id}"):
+        return await _godkann_och_skicka(request, draft_id, payload, tenant)
+
+
+async def _godkann_och_skicka(
+    request: Request, draft_id: str, payload: ApproveDraftRequest, tenant: dict
+) -> dict:
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
     draft = await storage.get_draft(tenant_id, draft_id)
@@ -152,6 +167,15 @@ async def reject_draft(
     payload: RejectDraftRequest,
     tenant: dict = Depends(require_tenant),
 ) -> dict:
+    from ..leads.scheduler import sandlas
+
+    # Samma lås som Godkänn: ett Avvisa mitt i en sändning hade annars skrivit
+    # 'rejected' på ett mejl som går ut, och godkännandet sedan 'approved' över det.
+    async with sandlas(f"utkast:{draft_id}"):
+        return await _avvisa(request, draft_id, payload, tenant)
+
+
+async def _avvisa(request: Request, draft_id: str, payload: RejectDraftRequest, tenant: dict) -> dict:
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
     draft = await storage.get_draft(tenant_id, draft_id)
