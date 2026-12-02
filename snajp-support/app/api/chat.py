@@ -87,6 +87,12 @@ async def _process(
     # kallar _process utan dem och beteendet är OFÖRÄNDRAT.
     aterta: dict[str, str] | None = None,
     vid_arende: Any = None,
+    # Sant när jobbet redan står som ett fel i felprocentlarmet (det väntade
+    # för länge i kö, se hantera_strom_jobb). Körningens eget utfall loggas
+    # då men räknas inte en gång till: annars späddes varje sådant fel ut av
+    # jobbets eget lyckade svar, och en kö där nästan alla väntade över en
+    # minut gav inget larm.
+    redan_bokford: bool = False,
 ) -> None:
     settings = get_settings()
     storage = app_state.storage
@@ -149,6 +155,7 @@ async def _process(
             lyckades=True,
             ms=(time.monotonic() - borjade) * 1000,
             is_test=request.is_test,
+            raknas=not redan_bokford,
         )
     except Exception as fel:  # noqa: BLE001 — jobbet får aldrig fastna i processing
         # Loggen får HELA stacken, jobbet får en mening.
@@ -193,7 +200,7 @@ async def _process(
             ms=(time.monotonic() - borjade) * 1000,
             klass="kreditslut" if kreditslut else "kvot" if ar_kvotfel(fel) else type(fel).__name__,
             is_test=request.is_test,
-            raknas=not kreditslut,
+            raknas=not kreditslut and not redan_bokford,
         )
         if kreditslut:
             # Permanent tills en människa fyllt på — "försök igen om en
@@ -267,11 +274,19 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
     # omtaget dubblettsäkert.)
     if befintligt.get("status") == "completed":
         return
+    # Chatten har gett upp om jobbet (det stod för länge i kö, eller
+    # köläggningen föll) och besökaren har fått ett nytt jobb eller ett besked
+    # om att försöka igen. Posten ligger kvar i strömmen och levereras när
+    # arbetarna är tillbaka. Körs den då blir det två ärenden och två svar på
+    # ett meddelande. Ett jobb som bara är "failed" tas däremot om, se ovan.
+    if befintligt.get("overgivet"):
+        return
     # Frågan har stått länge i kö innan en arbetare tog den. För besökaren är
     # det ett fel, också om svaret sedan blir bra, och felprocentlarmet ska se
     # det: annars ser en full kö ut som en frisk chatt.
     kotid_s = float(befintligt.get("kotid_s") or 0)
-    if kotid_s > chattlarm.KOTID_LARM_S:
+    stod_lange_i_ko = kotid_s > chattlarm.KOTID_LARM_S
+    if stod_lange_i_ko:
         await chattlarm.bokfor(
             app_state.storage,
             tenant_id=tenant_id,
@@ -313,13 +328,16 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         # Samma primitiver som vid enqueue (se chat() nedan): sessionen står
         # redan i posten som customer_email, och adressen bara som det avtryck
         # taket räknar på. Den anonyma chatten har bara sina egna tak.
-        scopes = rate_limit_db.anonyma_chattscopes(
+        demochatt = bool(payload.get("rate_limit_demochatt"))
+        anonyma = rate_limit_db.anonyma_chattscopes(
             tenant_id,
             session=_sessionsidentitet(payload.get("customer_email")),
             ip_id=payload.get("rate_limit_ip_id"),
             slug=payload.get("rate_limit_slug"),
-            demo=bool(payload.get("rate_limit_demochatt")),
+            demo=demochatt,
         )
+        # Demon behåller kundens tak i LLM-anrop ovanpå sina egna (se chat()).
+        scopes = scopes + anonyma if demochatt else anonyma
     await _process(
         app_state,
         job_id,
@@ -329,6 +347,7 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         scopes,
         aterta=aterta,
         vid_arende=vid_arende,
+        redan_bokford=stod_lange_i_ko,
     )
 
 
@@ -346,10 +365,15 @@ async def _dott_i_kon(jobs, job_id: str) -> bool:
 
 
 async def _stang_dott_jobb(jobs, job_id: str, idem: str | None) -> None:
-    """Märker jobbet misslyckat och släpper dess reservation. Kastar aldrig:
-    det anropas när jobblagret redan krånglar, och det ursprungliga felet är
-    det besökaren ska få besked om."""
+    """Märker jobbet övergivet och misslyckat, och släpper dess reservation.
+    Kastar aldrig: det anropas när jobblagret redan kan krångla, och det
+    ursprungliga felet är det besökaren ska få besked om.
+
+    "overgivet" är det som hindrar att jobbet körs om dess post ändå ligger i
+    strömmen (se hantera_strom_jobb): en köläggning kan ha gått fram fast
+    klienten såg ett fel."""
     try:
+        await jobs.annotate(job_id, overgivet=True)
         await jobs.fail(job_id, ALLMANT_FEL)
     except Exception:  # noqa: BLE001
         logger.warning("chatt: jobbet %s gick inte att märka misslyckat", job_id)
@@ -421,8 +445,10 @@ async def chat(
         else None
     )
     # Den publika demon (chatten utan kund) märks av Next-proxyn, som är den
-    # som vet att ingen kund angavs. Demon behåller sina lägre tak. Ett
-    # förfalskat huvud kan bara ge den som förfalskar det en snävare kvot.
+    # som vet att ingen kund angavs. Demon behåller de tak den hade: sina
+    # lägre tal per besökare, och kundens tak i LLM-anrop, som är demons enda
+    # tak över alla besökare tillsammans. Huvudet kräver kundens nyckel för
+    # att nå hit, och det ger alltid snävare tak än en kunds chatt har.
     demochatt = request.headers.get("x-snajp-demochatt") == "1"
     slug = await _slug_for_chattak(request.app.state.storage, tenant["tenant_id"]) if anonym else None
     anonyma = (
@@ -433,10 +459,12 @@ async def chat(
         else []
     )
     if anonym:
-        # Den anonyma chatten räknas i frågor på sina egna tak, kundens
+        # En kunds anonyma chatt räknas i frågor på sina egna tak, kundens
         # inräknat. Kundens vanliga tak i LLM-anrop gäller de inloggade
         # vägarna (testchatten, skanningen, kanalerna) och rörs inte härifrån.
-        scopes = anonyma
+        # Demon har inget eget tak per kund i frågor och behåller därför
+        # kundens tak i LLM-anrop ovanpå sina egna.
+        scopes = scopes + anonyma if demochatt else anonyma
 
     # Dubbelsändningsskyddet prövas FÖRE taken: ett omförsök av ett meddelande
     # som redan tagits emot ska få sitt jobb tillbaka, också om just det
@@ -447,9 +475,19 @@ async def chat(
         befintligt = await jobs.hitta_reserverat(idem)
         if befintligt and await _dott_i_kon(jobs, befintligt):
             # Ingen arbetare har tagit jobbet, och ingen lär göra det. Frågan
-            # får ett nytt försök i stället för att vänta på det döda.
-            await jobs.fail(befintligt, ALLMANT_FEL)
-            await jobs.slapp_reservation(idem)
+            # får ett nytt försök i stället för att vänta på det döda. Jobbet
+            # märks övergivet, så att dess post i strömmen inte körs om
+            # arbetarna kommer tillbaka (hantera_strom_jobb), och bokförs som
+            # ett fel: en kö som ingen läser syntes annars inte i något larm.
+            await _stang_dott_jobb(jobs, befintligt, idem)
+            await chattlarm.bokfor(
+                request.app.state.storage,
+                tenant_id=tenant["tenant_id"],
+                job_id=befintligt,
+                lyckades=False,
+                ms=KOTID_GRANS_S * 1000,
+                klass="kotid",
+            )
             befintligt = None
         if befintligt:
             return {"job_id": befintligt, "status": "processing", "dubblett": True}

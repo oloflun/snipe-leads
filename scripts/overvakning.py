@@ -66,6 +66,10 @@ API_REDO_URL = "https://api-production-d7695.up.railway.app/health/ready"
 WEBB_HALSA_URL = "https://www.snajp.se/api/health"
 WIDGET_URL = "https://www.snajp.se/widget.js"
 
+#: Så många väntande frågor i chattens kö ger ett larm. Tolv arbetare tar
+#: ungefär femtio frågor i minuten, så en kö över femtio är en kö som inte töms.
+KO_LARM = 50
+
 HALSA_VANTAT = {"status": "ok", "mode": "live", "storage": "postgres", "jobs": "redis"}
 REDO_VANTAT = {"status": "ok", "degraded": "false"}
 WEBB_HALSA_VANTAT = {"status": "ok"}
@@ -149,10 +153,20 @@ def avvikelser(hamtare: Callable[[str], Svar] = hamta, *, widget_nyckel: str | N
     if kod != 200:
         ut.append(f"Webbens startsida {WEBB_URL} svarade HTTP {kod} (väntat 200).")
     ut += _falt(API_HALSA_URL, "Hälsokontrollen", hamtare(API_HALSA_URL), HALSA_VANTAT, "")
+    redo = hamtare(API_REDO_URL)
     ut += _falt(
-        API_REDO_URL, "Beredskapskontrollen", hamtare(API_REDO_URL), REDO_VANTAT,
+        API_REDO_URL, "Beredskapskontrollen", redo, REDO_VANTAT,
         "; 503 betyder att lagringen inte svarar",
     )
+    # Chattens kö (chattko.vantande, sedan 2026-12-01). En kö som ingen arbetare
+    # läser syns inte i api:ts egna larm förrän den är full. En okänd längd
+    # (None) larmar inte: en Redis utan fältet hade gett ett larm var sjätte timme.
+    ko = (redo[1].get("chattko") or {}).get("vantande") if isinstance(redo[1], dict) else None
+    if isinstance(ko, int) and not isinstance(ko, bool) and ko > KO_LARM:
+        ut.append(
+            f"Chattens kö är lång: {ko} frågor väntar på en arbetare (larm över {KO_LARM}). "
+            "Besökarna får vänta, och över 150 tas nya frågor inte emot."
+        )
     ut += _falt(
         WEBB_HALSA_URL, "Webbens hälsokontroll", hamtare(WEBB_HALSA_URL), WEBB_HALSA_VANTAT,
         "; 503 betyder att webben inte når databasen",

@@ -3,7 +3,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Glidfonster, SKURTAK, franEgetUrsprung, klientIp, jobbnyckel } from "./anonymtak.ts";
+import { Glidfonster, SKURTAK, franEgetUrsprung, klientIp, jobbnyckel, loggaStopp } from "./anonymtak.ts";
 
 function huvuden(varden: Record<string, string>) {
   const sma = Object.fromEntries(Object.entries(varden).map(([k, v]) => [k.toLowerCase(), v]));
@@ -134,4 +134,17 @@ test("en adress får ställa 120 frågor i minuten", () => {
   // Trettio besökare bakom samma adress med tre frågor var ska rymmas (det var 20).
   for (let i = 0; i < 120; i += 1) assert.ok(SKURTAK.chatt.prova("198.51.100.5", 0).tillaten, `fråga ${i}`);
   assert.equal(SKURTAK.chatt.prova("198.51.100.5", 0).tillaten, false);
+});
+
+test("ett stopp i proxyn lämnar en loggrad med slag och kund, aldrig adressen", (t) => {
+  // Chatten visar inte längre serverns text, och proxyns stopp når aldrig
+  // backendens larm. Utan raden syntes de ingenstans.
+  const rader: string[] = [];
+  t.mock.method(console, "warn", (rad: string) => rader.push(rad));
+  loggaStopp("tak_timme", "livrustning");
+  loggaStopp("kunde_inte_starta");
+  assert.deepEqual(rader.map((r) => JSON.parse(r)), [
+    { handelse: "chattstopp_proxy", slag: "tak_timme", kund: "livrustning" },
+    { handelse: "chattstopp_proxy", slag: "kunde_inte_starta", kund: null }
+  ]);
 });

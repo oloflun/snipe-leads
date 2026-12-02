@@ -4,7 +4,8 @@ import {
   SKURTAK,
   SKURTEXT,
   franEgetUrsprung,
-  klientIp
+  klientIp,
+  loggaStopp
 } from "@/lib/snajp/anonymtak";
 import { getTenant } from "@/lib/tenants";
 import { proxyToBackend } from "../_lib";
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest) {
   // En främmande sida ska inte kunna låta sina besökares webbläsare ställa
   // frågor till en kunds agent. Chatten anropar alltid sin egen origin.
   if (!franEgetUrsprung(request.headers)) {
+    loggaStopp("framande_ursprung");
     return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 403 });
   }
 
@@ -64,6 +66,7 @@ export async function POST(request: NextRequest) {
   if (ip) {
     const tak = SKURTAK.chatt.prova(ip);
     if (!tak.tillaten) {
+      loggaStopp("skursparr_fragor");
       return Response.json(
         { error: SKURTEXT, kod: "tak_timme" },
         { status: 429, headers: { "Retry-After": String(tak.vantaS) } }
@@ -75,10 +78,12 @@ export async function POST(request: NextRequest) {
   // inte ens tas emot, och på den lästa texten efteråt för den som ljuger om längden.
   const angiven = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(angiven) && angiven > MAX_CHATTKROPP_TECKEN) {
+    loggaStopp("for_stor");
     return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
   const body = await request.text();
   if (body.length > MAX_CHATTKROPP_TECKEN) {
+    loggaStopp("for_stor");
     return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
 
@@ -105,6 +110,7 @@ export async function POST(request: NextRequest) {
     // som integrerar /api/chat med riktiga adresser gör det med sin egen
     // nyckel mot backenden, inte genom den här anonyma vägen.
     if (!arSessionsidentitet(parsed.customer_email)) {
+      loggaStopp("inte_en_chattsession", tenant);
       return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
     }
     // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA

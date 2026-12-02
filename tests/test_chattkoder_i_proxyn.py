@@ -40,3 +40,11 @@ def test_ingen_text_bar_tva_sprak_i_samma_rad():
     text = CHATT.read_text(encoding="utf-8")
     assert "The chat could not start" not in text
     assert 'KUNDE_INTE_STARTA =\n  "Chatten kunde inte starta. Ladda om sidan och försök igen.";' in text
+
+
+def test_varje_stopp_i_proxyn_loggas():
+    """Proxyns stopp (skurspärr, främmande ursprung, för stor kropp) når aldrig
+    backendens larm. Varje avvisning ska därför skriva en loggrad med sitt slag."""
+    for fil, antal in ((CHATT, 5), (JOBB, 1)):
+        text = fil.read_text(encoding="utf-8")
+        assert text.count("loggaStopp(") == antal, f"{fil.name}: {text.count('loggaStopp(')} loggade stopp, väntat {antal}"

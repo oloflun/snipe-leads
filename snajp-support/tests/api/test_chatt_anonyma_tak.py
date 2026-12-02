@@ -435,3 +435,22 @@ async def test_demochatten_far_demons_tak_genom_api_et(monkeypatch):
             kund = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
             kund_igen = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
             assert kund.status_code == 202 and kund_igen.status_code == 202
+
+
+async def test_demochatten_behaller_kundens_tak_i_llm_anrop(monkeypatch):
+    """Designen: den publika demon behåller de tak den hade. Dit hör kundens tak
+    i LLM-anrop, som är demons enda tak över alla besökare tillsammans. Den
+    första versionen tog bort det för hela den anonyma vägen
+    (slutgranskningen 2026-12-02)."""
+    monkeypatch.setattr(rate_limit_db, "TENANT_HOURLY_LLM_CALLS", 0)
+    async with app.router.lifespan_context(app):
+        async with await _klient() as client:
+            demo = await client.post(
+                "/api/chat", headers={"X-API-Key": DEMO_KEY, "X-Snajp-Demochatt": "1"}, json=_fraga(SESSION_A)
+            )
+            assert demo.status_code == 429
+            assert demo.json()["detail"]["kod"] == "tak_kund"
+
+            # En kunds chatt räknas på sina egna tak i frågor och rörs inte av det.
+            kund = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
+            assert kund.status_code == 202

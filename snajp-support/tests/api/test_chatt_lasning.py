@@ -234,3 +234,85 @@ async def test_chattstrommen_byggs_med_kroken_for_uppgivna_jobb(monkeypatch):
     finally:
         get_settings.cache_clear()
         await fake_client.aclose()
+
+
+# -- Övergivna jobb (slutgranskningen 2026-12-02) -----------------------------
+#
+# Ett jobb som chatten gett upp om har kvar sin post i strömmen. Kommer
+# arbetarna tillbaka levereras posten, och jobbet kördes då ändå: ett
+# chattmeddelande gav två ärenden, två svar och dubbel modellkostnad.
+
+
+async def test_ett_overgivet_jobb_kors_inte_nar_dess_post_levereras():
+    async with app.router.lifespan_context(app):
+        strom = FalskStrom()
+        app.state.chattstrom = strom
+        async with await _klient() as client:
+            forsta = (await client.post("/api/chat", headers=HUVUD, json=_fraga())).json()["job_id"]
+            jobs, storage = app.state.jobs, app.state.storage
+            jobs.jobs[forsta]["created"] = time.time() - (chat_api.KOTID_GRANS_S + 1)
+            nytt = (await client.post("/api/chat", headers=HUVUD, json=_fraga())).json()["job_id"]
+            assert nytt != forsta and len(strom.poster) == 2
+            arenden_fore = len(storage.tickets)
+
+            # Arbetarna är tillbaka: den gamla posten levereras först.
+            await chat_api.hantera_strom_jobb(app.state, strom.poster[0])
+            assert (await jobs.get(forsta))["status"] == "failed"
+            assert len(storage.tickets) == arenden_fore, "det övergivna jobbet kördes ändå"
+
+            await chat_api.hantera_strom_jobb(app.state, strom.poster[1])
+            assert (await jobs.get(nytt))["status"] == "completed"
+            assert len(storage.tickets) == arenden_fore + 1
+
+
+async def test_ett_jobb_vars_kolaggning_foll_kors_inte_om_posten_anda_kom_in():
+    """Redis kan ha tagit emot posten fast klienten såg ett fel (tidsgräns på
+    svaret). Besökaren har redan fått "försök igen", så posten får inte köras."""
+
+    class HalvStrom(FalskStrom):
+        async def enqueue(self, payload: dict) -> str:
+            self.poster.append(payload)
+            raise TimeoutError("svaret från redis kom aldrig")
+
+    async with app.router.lifespan_context(app):
+        strom = HalvStrom()
+        app.state.chattstrom = strom
+        async with await _klient() as client:
+            fallet = await client.post("/api/chat", headers=HUVUD, json=_fraga())
+            assert fallet.status_code == 503
+            arenden_fore = len(app.state.storage.tickets)
+            await chat_api.hantera_strom_jobb(app.state, strom.poster[0])
+            assert len(app.state.storage.tickets) == arenden_fore
+            assert [j["status"] for j in app.state.jobs.jobs.values()] == ["failed"]
+
+
+async def test_ett_jobb_som_misslyckats_av_sig_sjalvt_far_fortfarande_en_andra_chans():
+    """Bara ett ÖVERGIVET jobb hoppas över. Ett jobb som märktes misslyckat av
+    ett hanterat fel och sedan kraschade tas om med flit (INV-JOB-001)."""
+    async with app.router.lifespan_context(app):
+        strom = FalskStrom()
+        app.state.chattstrom = strom
+        async with await _klient() as client:
+            job_id = (await client.post("/api/chat", headers=HUVUD, json=_fraga())).json()["job_id"]
+            await app.state.jobs.fail(job_id, chat_api.ALLMANT_FEL)
+            await chat_api.hantera_strom_jobb(app.state, strom.poster[0])
+            assert (await app.state.jobs.get(job_id))["status"] == "completed"
+
+
+async def test_ett_jobb_som_ingen_arbetare_tog_syns_i_felprocentlarmet():
+    """En kö som ingen läser gav inget larm alls: kötiden bokfördes bara när en
+    arbetare till slut tog jobbet. Nu bokförs den också när chatten ger upp."""
+    import time as _time
+
+    from app import chattlarm
+
+    chattlarm.nollstall()
+    async with app.router.lifespan_context(app):
+        app.state.chattstrom = FalskStrom()
+        async with await _klient() as client:
+            forsta = (await client.post("/api/chat", headers=HUVUD, json=_fraga())).json()["job_id"]
+            app.state.jobs.jobs[forsta]["created"] = time.time() - (chat_api.KOTID_GRANS_S + 1)
+            await client.post("/api/chat", headers=HUVUD, json=_fraga())
+    lage = chattlarm._fonster.lage(_time.monotonic())
+    chattlarm.nollstall()
+    assert lage.fel == 1 and lage.klasser == {"kotid": 1}

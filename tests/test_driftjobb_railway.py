@@ -112,6 +112,22 @@ def test_widgetnyckeln_las_ur_miljon(monkeypatch):
     assert overvakning.widget_nyckel_ur_miljon() is None
 
 
+def test_en_lang_chattko_larmar():
+    """En kö som ingen arbetare läser syns inte i något annat larm förrän den
+    är full. Beredskapskontrollen bär köns längd (chattko.vantande)."""
+    def redo(ko):
+        kropp = {"status": "ok", "degraded": False}
+        if ko != "saknas":
+            kropp["chattko"] = {"vantande": ko}
+        return {**FRISK, overvakning.API_REDO_URL: (200, kropp)}
+
+    rader = overvakning.avvikelser(_hamtare(redo(overvakning.KO_LARM + 1)))
+    assert len(rader) == 1 and str(overvakning.KO_LARM + 1) in rader[0] and "kö" in rader[0]
+    # Vid gränsen, utan kö i svaret (ingen Redis-ström) och med okänd längd: inget larm.
+    for lugnt in (overvakning.KO_LARM, 0, None, "saknas"):
+        assert overvakning.avvikelser(_hamtare(redo(lugnt))) == [], lugnt
+
+
 def test_webbens_egen_halsokontroll_larmar_nar_databasen_inte_nas():
     svar = {**FRISK, overvakning.WEBB_HALSA_URL: (503, None)}
     rader = overvakning.avvikelser(_hamtare(svar))

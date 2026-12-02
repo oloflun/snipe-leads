@@ -350,3 +350,47 @@ async def test_lang_kotid_raknas_som_fel_i_felprocentlarmet(vantat_s, fel):
     lage = chattlarm._fonster.lage(_time.monotonic())
     assert lage.fel == fel
     assert lage.klasser == ({"kotid": 1} if fel else {})
+
+
+async def test_ett_jobb_som_stod_lange_i_ko_ar_ett_fel_aven_nar_svaret_blir_bra():
+    """Varje långsamt jobb bokfördes som ett fel (kötiden) OCH ett lyckat svar.
+    Andelen fel kunde då aldrig nå larmets hälft så länge något annat fanns i
+    fönstret: femtio långsamma och två snabba gav inget larm
+    (slutgranskningen 2026-12-02). Ett jobb är ett utfall."""
+    import time as _time
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.api import chat as chat_api
+    from app.config import get_settings
+    from app.main import app
+
+    class Strom:
+        def __init__(self) -> None:
+            self.poster: list[dict] = []
+
+        async def kolangd(self):
+            return 0
+
+        async def enqueue(self, payload: dict) -> str:
+            self.poster.append(payload)
+            return "1-0"
+
+    async with app.router.lifespan_context(app):
+        strom = Strom()
+        app.state.chattstrom = strom
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            svar = await client.post(
+                "/api/chat",
+                headers={"X-API-Key": get_settings().snajp_demo_api_key},
+                json={"message": "Hej", "customer_email": "66666666-6666-4666-8666-666666666666@session.snajp.se"},
+            )
+            job_id = svar.json()["job_id"]
+        app.state.jobs.jobs[job_id]["created"] = _time.time() - 61
+        chattlarm.nollstall()
+        await chat_api.hantera_strom_jobb(app.state, strom.poster[0])
+        assert (await app.state.jobs.get(job_id))["status"] == "completed"
+
+    lage = chattlarm._fonster.lage(_time.monotonic())
+    assert (lage.antal, lage.fel) == (1, 1)
+    assert lage.klasser == {"kotid": 1}

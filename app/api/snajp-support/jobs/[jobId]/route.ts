@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { SKURTAK, SKURTEXT, jobbnyckel, klientIp } from "@/lib/snajp/anonymtak";
+import { SKURTAK, SKURTEXT, jobbnyckel, klientIp, loggaStopp } from "@/lib/snajp/anonymtak";
 import { proxyToBackend } from "../../_lib";
 
 export const runtime = "nodejs";
@@ -38,6 +38,7 @@ export async function GET(
     const perJobb = SKURTAK.jobb.prova(jobbnyckel(ip, jobId));
     const tak = perJobb.tillaten ? SKURTAK.jobbAdress.prova(ip) : perJobb;
     if (!tak.tillaten) {
+      loggaStopp(perJobb.tillaten ? "skursparr_pollning_adress" : "skursparr_pollning_jobb");
       return Response.json(
         { error: SKURTEXT, kod: "tak_timme" },
         { status: 429, headers: { "Retry-After": String(tak.vantaS) } }

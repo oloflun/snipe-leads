@@ -155,6 +155,17 @@ export const SKURTAK = {
   jobbAdress: new Glidfonster(6000, 60_000)
 };
 
+/**
+ * Loggraden för ett stopp i proxyn: skurspärren, ett främmande ursprung eller
+ * en för stor kropp. De här stoppen når aldrig backenden och därmed inte dess
+ * larm (snajp-support/app/chattlarm.py), och chatten visar inte längre
+ * serverns text. Utan raden syntes de ingenstans. Slag och kund, aldrig
+ * besökarens adress.
+ */
+export function loggaStopp(slag: string, kund?: string | null): void {
+  console.warn(JSON.stringify({ handelse: "chattstopp_proxy", slag, kund: kund ?? null }));
+}
+
 /** Nyckeln för pollningens skurspärr: en räknare per adress och jobb. */
 export function jobbnyckel(ip: string, jobbId: string): string {
   return `${ip}:${jobbId}`;

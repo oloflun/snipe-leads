@@ -129,9 +129,10 @@ stoppades efter ungefär tjugo frågor.
   kunden.
 - Kundens vanliga tak (400 LLM-anrop per timme) delas av testchatten,
   skanningen och kanalerna och gäller inte den anonyma chatten längre.
-- Den publika demon (chatten utan kund) behåller sina lägre tal: 20 frågor per
-  session och timme, 60 per dygn och 40 per adress. Next-proxyn märker den med
-  `X-Snajp-Demochatt`.
+- Den publika demon (chatten utan kund) behåller de tak den hade: 20 frågor per
+  session och timme, 60 per dygn och 40 per adress, och kundens tak i
+  LLM-anrop (400 per timme), som är demons enda tak över alla besökare
+  tillsammans. Next-proxyn märker den med `X-Snajp-Demochatt`.
 - **Frågan bokförs när den tas emot**, inte när svaret är klart. Kontroll och
   bokföring är ändå två steg, så verkligt samtidiga frågor kan passera några
   fler än taket: högst så många som tas emot samtidigt
@@ -165,7 +166,8 @@ nu. Din fråga står på tur." Väntar fler än 150 frågor tas nya inte emot
 (`ko_full`). Kön är gemensam för alla kunder, testchatten och hjälprutan.
 `/health/ready` visar hur många som väntar (`chattko.vantande`).
 
-**Besked till besökaren.** Varje avvisning och varje fallet jobb bär en kod
+**Besked till besökaren.** Varje avvisning från taken, budgeten, avtalet, kön
+och proxyn, och varje fallet jobb, bär en kod
 (`tak_timme`, `tak_dygn`, `tak_kund`, `budget`, `avtal`, `ko_full`,
 `kunde_inte_ta_emot`, `kvot`, `kreditslut`, `tidsgrans`, `allmant`,
 `for_stor`, `kunde_inte_starta`). Chatten visar bara texter ur sin egen tabell
@@ -173,7 +175,13 @@ nu. Din fråga står på tur." Väntar fler än 150 frågor tas nya inte emot
 språk: aldrig serverns text, aldrig en statuskod. En kod den inte känner igen
 ger det allmänna beskedet. Felsvaren från `POST /api/chat` har formen
 `{"detail": {"message": ..., "kod": ...}}`; texten är svensk och finns kvar
-för en äldre klient.
+för en äldre klient. Ett valideringsfel från backenden (422, till exempel en
+för stor bild som inte gått genom chattens egen förminskning) bär ingen kod
+och ger det allmänna beskedet.
+
+Ett jobb som chatten gett upp om märks övergivet och körs inte om dess post
+ändå levereras ur strömmen senare. Annars hade ett meddelande kunnat ge två
+ärenden och två svar.
 
 **Klienten** (`components/snajp/SupportChat.tsx`): tidsgräns på varje anrop,
 tre omförsök med växande paus när ett meddelande inte fick svar, och texten
@@ -199,7 +207,9 @@ varje kund som har widgeten ute.
 | AI-krediten är slut | `kvotfel.larma_kreditslut` | Ett mejl per dygn |
 | Kundens dygnsbudget är nådd | `app/budget.py` | Mejl vid 80 % och 100 % av kundens tak (`SUPPORT_BUDGET_<SLUG>`, annars det globala) |
 | Besökare stoppas (tak, slut budget, full kö, fallen köläggning) | `app/chattlarm.py` (`bokfor_stopp`), sedan 2026-12-01 | "Besökare stoppas i chatten": tio stopp av samma slag för en kund inom en timme. Högst ett mejl i timmen per kund och slag, plus en rad i händelserna. Varje stopp loggas (`handelse=chattstopp`, `slag`, `tenant`) |
-| Frågor står länge i kö, eller strömmen ger upp om ett jobb | `app/chattlarm.py` | Räknas som fel i "Chatten misslyckas ofta" (`klass=kotid` efter 60 sekunder i kö, `klass=uppgivet`) |
+| Frågor står länge i kö, eller strömmen ger upp om ett jobb | `app/chattlarm.py` | Räknas som fel i "Chatten misslyckas ofta" (`klass=kotid` efter 60 sekunder i kö eller när chatten ger upp om ett köat jobb, `klass=uppgivet`). Ett sådant jobb räknas en gång, också om svaret sedan blir bra |
+| Kön töms inte (ingen arbetare läser den) | `scripts/overvakning.py`, ur `/health/ready` | Larm när fler än 50 frågor väntar. En okänd kölängd (Redis utan fältet `lag`) larmar inte |
+| Stopp i Next-proxyn (skurspärr, främmande ursprung, för stor kropp) | Webbens logg | En rad per stopp: `handelse=chattstopp_proxy`, `slag`, `kund`. Aldrig besökarens adress. Inget larm |
 | Chattens sida eller knappens inställningar svarar inte | `scripts/overvakning.py`, när `WIDGET_NYCKEL` är satt | Samma mejl som de andra kontrollerna. Prövar `/embed/<nyckel>` och `/api/widget/<nyckel>` |
 
 Varje chattkörning skriver dessutom en loggrad med utfall, tid, felets slag,
