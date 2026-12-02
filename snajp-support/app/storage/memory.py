@@ -608,6 +608,16 @@ class MemoryStorage:
             return []
         return self.messages.get(conversation_id, [])
 
+    async def get_messages_for_conversations(
+        self, tenant_id: str, conversation_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        svar: dict[str, list[dict[str, Any]]] = {}
+        for conversation_id in conversation_ids:
+            rader = await self.get_messages(tenant_id, conversation_id)
+            if rader:
+                svar[conversation_id] = rader
+        return svar
+
     async def find_customer(self, tenant_id: str, *, email: str) -> dict[str, Any] | None:
         if not email:
             return None

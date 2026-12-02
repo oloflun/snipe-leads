@@ -373,7 +373,7 @@ class Settings(BaseSettings):
     # 2026-10-06): varje arbetsyta har flera användare som kör agenter
     # samtidigt, och med 2 workers stod tredje samtidiga chatten bakom en
     # agentkörning på uppåt en minut.
-    chat_workers: int = 4
+    chat_workers: int = 12
     # Fas R4 (bd snipe-2xj): antal worker-tasks som läser crm:jobb:leads
     # (samma ChattStrom-klass som chatten, andra stream_key/group — se
     # app/jobs/stream.py) PER PROCESS. 1 -> 3 (Sebbes krav 2026-10-06:
