@@ -7,6 +7,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { Chattvy, type Chattinlagg } from "@/components/crm/app/Chattvy";
 import { Objektikon, Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { ArbetsytanAktiveras, Sida } from "@/components/crm/app/Sida";
@@ -14,11 +15,13 @@ import { LÄSBARA } from "@/components/settings/Kunskapsbas";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import {
   FELTEXTER,
-  JOBBPOLL_OMFORSOK_MS,
+  KB_MAX_ARTIKLAR,
+  KB_RUBRIK_MAX,
+  KB_RUBRIK_MIN,
+  KB_TEXT_MAX,
+  KB_TEXT_MIN,
   MAX_FRAGA,
   MAX_RATTNING,
-  POLL_FORSOK,
-  SAND_OMFORSOK_MS,
   SESSIONSNYCKEL,
   TIMEOUT_TEXTER,
   VAKNAR,
@@ -29,26 +32,27 @@ import {
   forslagsinnehall,
   historik,
   identitet,
+  kandText,
   kanSkicka,
+  kbArtiklar,
   kbFilslag,
-  nastaSamtalspaus,
+  nastaSandning,
   nedskalning,
   nyaForslag,
   nyaMedarbetarsvar,
-  omforsokbar,
   pdfForStor,
-  pollpaus,
   sammanfoga,
+  samtalspollning,
+  skickaOchVanta,
   slumpad,
   titelUrFilnamn,
-  tolkaJobb,
-  tolkaSandsvar,
-  type Jobbutfall,
+  type KbHinder,
+  type Miljo,
+  type Misslyckad,
   type RaForslag,
-  type Samtalsrad,
+  type Samtalssvar,
   type Text
 } from "@/lib/crm/chatt";
-import { KUNDFELKODER } from "@/lib/leads/felkoder";
 import { useLocale } from "@/lib/i18n";
 import { harSessionsId, sessionsId } from "@/lib/sessionslagring";
 
@@ -60,7 +64,11 @@ const STARTFRAGOR: Text[] = [
   { sv: "Hur kommer jag i kontakt med er?", en: "How do I get in touch with you?" }
 ];
 
-/** Kortet med en fil på väg in i kunskapsbasen (SU-082): förhandsvisning först, ett klick sist. */
+/**
+ * Kortet med en fil på väg in i kunskapsbasen (SU-082): förhandsvisning först, ett klick sist.
+ * Rubriken går att rätta i kortet, och en text längre än backendens 8000 tecken
+ * sparas som flera artiklar (`kbArtiklar`).
+ */
 type KbKort = {
   id: string;
   slag: "kb";
@@ -74,14 +82,14 @@ type KbKort = {
   fel?: Text | null;
 };
 
-/** Agentens förslag i flödet (SU-083). */
+/** Agentens förslag i flödet (SU-083). Varje handling har sin egen väntstatus, så att rätt knapp snurrar. */
 type ForslagKort = {
   id: string;
   slag: "forslag";
   forslagId: string;
   rubrik: string;
   brodtext: string;
-  status: "oppet" | "sparar" | "avfardar" | "sparat" | "avfardat" | "arende" | "fel";
+  status: "oppet" | "oppnar" | "sparar" | "avfardar" | "sparat" | "avfardat" | "arende" | "fel";
 };
 
 /**
@@ -93,20 +101,12 @@ type Inlagg =
   | { id: string; slag: "agent"; text: string; runId: string | null }
   | { id: string; slag: "medarbetare"; text: string }
   | { id: string; slag: "system"; text: Text }
-  | { id: string; slag: "ej_aktiverad" }
   | KbKort
   | ForslagKort;
 
 type Feedback = { fas: "vila" | "rattar" | "skickar" | "skickad" | "fel"; text?: string };
 
-/** Ett fel vars mening är skriven för människor och får visas som den är (SU-073). */
-class Visbart extends Error {
-  constructor(readonly besked: Text) {
-    super(besked.sv);
-  }
-}
-
-const vila = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+/** Id för ett inlägg i flödet (inte klient-id:t, som `nastaSandning` ger). */
 const nyttId = () => crypto.randomUUID();
 
 /** Hämtning med tidsgräns: ett anrop som aldrig får svar ska inte hålla chatten på "arbetar". */
@@ -122,24 +122,6 @@ async function hamtaMedTidsgrans(url: string, init: RequestInit, ms: number): Pr
 const lasJson = async (r: Response): Promise<Record<string, unknown> | null> => (await r.json().catch(() => null)) as Record<string, unknown> | null;
 const posta = (url: string, kropp: unknown, ms = 20_000) =>
   hamtaMedTidsgrans(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kropp) }, ms);
-
-/** Ett jobb, med omförsök efter 1, 2 och 4 s vid nätfel och 5xx (SU-071). */
-async function hamtaJobb(url: string): Promise<Jobbutfall> {
-  for (let forsok = 0; ; forsok += 1) {
-    let status: number | null = null;
-    let kropp: Record<string, unknown> | null = null;
-    try {
-      const r = await hamtaMedTidsgrans(url, {}, 25_000);
-      status = r.status;
-      kropp = await lasJson(r);
-    } catch {
-      status = null;
-    }
-    if (!omforsokbar(status, kropp)) return tolkaJobb(status as number, kropp);
-    if (forsok >= JOBBPOLL_OMFORSOK_MS.length) throw new Error(`Testchatt: jobb gick inte att hamta (${status ?? "natfel"})`);
-    await vila(JOBBPOLL_OMFORSOK_MS[forsok]);
-  }
-}
 
 /** Bilden till en data-URL, nedskalad till högst 1024 px eller omkodad när den är över 1,5 MB (SU-074). */
 async function bildTillDataUrl(fil: File): Promise<string> {
@@ -162,6 +144,25 @@ async function bildTillDataUrl(fil: File): Promise<string> {
   duk.height = Math.round(bild.height * skala);
   duk.getContext("2d")?.drawImage(bild, 0, 0, duk.width, duk.height);
   return duk.toDataURL("image/jpeg", 0.85);
+}
+
+/** Varför dokumentkortet inte kan sparas som det står (backendens gränser, SU-082). */
+function hindertext(hinder: KbHinder, delar: number): Text {
+  switch (hinder) {
+    case "rubrik_kort":
+      return { sv: `Rubriken behöver minst ${KB_RUBRIK_MIN} tecken.`, en: `The title needs at least ${KB_RUBRIK_MIN} characters.` };
+    case "rubrik_lang":
+      return { sv: `Rubriken får vara högst ${KB_RUBRIK_MAX} tecken.`, en: `The title can be at most ${KB_RUBRIK_MAX} characters.` };
+    case "text_kort":
+      return { sv: `Texten behöver minst ${KB_TEXT_MIN} tecken.`, en: `The text needs at least ${KB_TEXT_MIN} characters.` };
+    case "for_manga":
+      return {
+        sv: `Texten blir ${delar} delar, och högst ${KB_MAX_ARTIKLAR} går att lägga till på en gång. Dela upp filen och lägg till den i omgångar.`,
+        en: `The text becomes ${delar} parts, and at most ${KB_MAX_ARTIKLAR} can be added at once. Split the file and add it in rounds.`
+      };
+    default:
+      return { sv: "Det finns ingen text att lägga till.", en: "There is no text to add." };
+  }
 }
 
 /** Läsrollens förklaring när proxyn svarat 403 innan vyn visste om rollen. */
@@ -213,18 +214,37 @@ export function TestchattVy() {
   const [lasrollSvar, setLasrollSvar] = useState(false);
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
   const [aterhamtar, setAterhamtar] = useState(false);
+  // Arbetsytan är inte kopplad till agenterna (SU-008): ett läge i stället för det tomma läget, och fältet stängt.
+  const [ejAktiverad, setEjAktiverad] = useState(false);
 
-  const misslyckat = useRef<{ text: string; klientId: string; bild: string | null } | null>(null);
+  const misslyckat = useRef<Misslyckad | null>(null);
   const oppnad = useRef(Date.now());
   const kandaForslag = useRef(new Set<string>());
   const visade = useRef(new Set<string>());
-  const pollTimer = useRef<number | null>(null);
-  const pollStart = useRef(0);
   const kbFilRef = useRef<HTMLInputElement>(null);
-  useEffect(
-    () => () => {
-      if (pollTimer.current) window.clearTimeout(pollTimer.current);
-    },
+
+  // Väntetiderna i sändningskedjan, så att de kan rensas när vyn lämnas.
+  const timrar = useRef(new Set<number>());
+  useEffect(() => {
+    const aktiva = timrar.current;
+    return () => {
+      aktiva.forEach((id) => window.clearTimeout(id));
+      aktiva.clear();
+    };
+  }, []);
+  const miljo = useMemo<Miljo>(
+    () => ({
+      hamta: (url, init, ms) => hamtaMedTidsgrans(url, init, ms),
+      vila: (ms) =>
+        new Promise<void>((ok) => {
+          const id = window.setTimeout(() => {
+            timrar.current.delete(id);
+            ok();
+          }, ms);
+          timrar.current.add(id);
+        }),
+      levande: () => alive.current
+    }),
     []
   );
 
@@ -234,37 +254,37 @@ export function TestchattVy() {
 
   // ---- Samtalet: överlämningen och omladdningen (SU-078, SU-079) -------------------------------
 
-  const hamtaSamtal = useCallback(async (): Promise<{ overlamnad?: boolean; meddelanden?: Samtalsrad[] } | null> => {
+  const hamtaSamtal = useCallback(async (): Promise<Samtalssvar | null> => {
     try {
       const r = await posta("/api/snajp-support/testchatt/samtal", { customer_email: identitet(sessionsId(SESSIONSNYCKEL)) });
       if (!r.ok) return null;
-      return (await lasJson(r)) as { overlamnad?: boolean; meddelanden?: Samtalsrad[] } | null;
+      return (await lasJson(r)) as Samtalssvar | null;
     } catch {
       // En missad hämtning visas inte: nästa varv försöker igen.
       return null;
     }
   }, []);
 
-  const startaPollning = useCallback(() => {
-    if (pollTimer.current) return;
-    pollStart.current = Date.now();
-    const varv = async () => {
-      pollTimer.current = null;
-      if (!alive.current) return;
-      const svar = await hamtaSamtal();
-      if (!alive.current) return;
-      const nya = nyaMedarbetarsvar(svar?.meddelanden ?? [], visade.current);
-      if (nya.length) {
+  // En kedja i taget, städad när vyn lämnas (`samtalspollning` i lib/crm/chatt.ts).
+  const pollning = useRef<ReturnType<typeof samtalspollning> | null>(null);
+  useEffect(() => {
+    const p = samtalspollning({
+      hamta: hamtaSamtal,
+      paSvar: (svar) => {
+        const nya = nyaMedarbetarsvar(svar?.meddelanden ?? [], visade.current);
+        if (!nya.length) return;
         nya.forEach((r) => visade.current.add(r.id));
         lagg(...nya.map((r): Inlagg => ({ id: r.id, slag: "medarbetare", text: r.content })));
-      }
-      // Samtalet lämnat tillbaka till agenten, eller fönstret har stått för länge.
-      const paus = nastaSamtalspaus(Date.now() - pollStart.current);
-      if ((svar && !svar.overlamnad) || paus == null) return;
-      pollTimer.current = window.setTimeout(() => void varv(), paus);
+      },
+      klocka: { nu: () => Date.now(), satt: (gor, ms) => window.setTimeout(gor, ms), rensa: (id) => window.clearTimeout(id as number) }
+    });
+    pollning.current = p;
+    return () => {
+      p.stoppa();
+      pollning.current = null;
     };
-    pollTimer.current = window.setTimeout(() => void varv(), nastaSamtalspaus(0) ?? 4000);
   }, [hamtaSamtal, lagg]);
+  const startaPollning = useCallback(() => pollning.current?.starta(), []);
 
   useEffect(() => {
     // Den som aldrig chattat i fliken har inget samtal; läsrollen får inte ens hämta det (POST).
@@ -297,6 +317,7 @@ export function TestchattVy() {
       const r = await hamtaMedTidsgrans("/api/snajp-support/agent/forslag?status=ny", {}, 20_000);
       if (!r.ok) return;
       const kropp = (await lasJson(r)) as { suggestions?: RaForslag[] } | null;
+      // Bara supportens kunskapsartiklar: samma ändpunkt bär Iris marknadsinsikter (nyaForslag filtrerar).
       const nya = nyaForslag(kropp?.suggestions ?? [], kandaForslag.current, oppnad.current);
       if (!nya.length || !alive.current) return;
       nya.forEach((f) => kandaForslag.current.add(f.id));
@@ -308,7 +329,7 @@ export function TestchattVy() {
 
   const avgorForslag = useCallback(
     async (kortId: string, forslagId: string, handling: "godkann" | "avfard" | "arende") => {
-      andra<ForslagKort>(kortId, (k) => ({ ...k, status: handling === "avfard" ? "avfardar" : "sparar" }));
+      andra<ForslagKort>(kortId, (k) => ({ ...k, status: handling === "avfard" ? "avfardar" : handling === "arende" ? "oppnar" : "sparar" }));
       try {
         const r = await posta(`/api/snajp-support/agent/forslag/${encodeURIComponent(forslagId)}/${handling}`, {});
         if (!r.ok) throw new Error(`Testchatt: forslag svarade ${r.status}`);
@@ -325,98 +346,66 @@ export function TestchattVy() {
 
   const skicka = useCallback(
     async (fraga: string) => {
-      if (!kanSkicka(fraga, upptagen) || !verktyg.fraga || lasrollSvar) return;
+      if (!kanSkicka(fraga, upptagen) || !verktyg.fraga || lasrollSvar || ejAktiverad) return;
       const trimmad = fraga.trim();
-      // Samma text som nyss inte kom fram är ett omförsök: samma klient-id och bild, ingen andra bubbla.
-      const omforsok = misslyckat.current?.text === trimmad ? misslyckat.current : null;
-      const klientId = omforsok?.klientId ?? nyttId();
-      const bilden = omforsok ? omforsok.bild : bild;
+      // Samma text och samma bild som nyss inte kom fram är ett omförsök: samma klient-id, ingen andra bubbla.
+      // Bytt eller borttagen bild är en ny fråga, med den bild som står i förhandsvisningen nu (SU-074).
+      const bilden = bild;
+      const { klientId, omforsok } = nastaSandning(misslyckat.current, trimmad, bilden);
       misslyckat.current = null;
-      if (!omforsok) lagg({ id: nyttId(), slag: "egen", text: trimmad, bild: bilden });
+      const bubbla = omforsok ? null : nyttId();
+      if (bubbla) lagg({ id: bubbla, slag: "egen", text: trimmad, bild: bilden });
       setVarde("");
       setBild(null);
       setUpptagen(true);
       setFas(null);
-      let mottaget = false;
-      try {
-        const kropp = chattkropp({ fraga: trimmad, klientId, sessionId: sessionsId(SESSIONSNYCKEL), bild: bilden });
-        let utfall = null as ReturnType<typeof tolkaSandsvar> | null;
-        // Kallstart: offline görs om en gång, med en förklarande text i väntbubblan (SU-072).
-        for (let forsok = 0; ; forsok += 1) {
-          const r = await posta("/api/snajp-support/testchatt", kropp, 45_000);
-          utfall = tolkaSandsvar(r.status, await lasJson(r));
-          if (utfall.slag !== "offline" || forsok >= SAND_OMFORSOK_MS.length) break;
-          setVaknar(true);
-          await vila(SAND_OMFORSOK_MS[forsok]);
-          if (!alive.current) return;
-        }
-        setVaknar(false);
-        if (utfall.slag === "offline") {
-          setOffline(true);
-          system(utfall.text);
-          return;
-        }
-        if (utfall.slag === "lasroll") {
-          setLasrollSvar(true);
-          return;
-        }
-        if (utfall.slag === "ej_aktiverad") {
-          lagg({ id: nyttId(), slag: "ej_aktiverad" });
-          return;
-        }
-        if (utfall.slag === "fel") throw new Visbart(utfall.text ?? slumpad(FELTEXTER));
-        mottaget = true;
+      const u = await skickaOchVanta({
+        kropp: chattkropp({ fraga: trimmad, klientId, sessionId: sessionsId(SESSIONSNYCKEL), bild: bilden }),
+        miljo,
+        vaknar: setVaknar,
+        fas: setFas
+      });
+      if (u.slag === "avbruten" || !alive.current) return;
+      setUpptagen(false);
+      setVaknar(false);
+      setFas(null);
 
-        const url = `/api/snajp-support/testchatt/jobb/${encodeURIComponent(utfall.jobId)}`;
-        for (let forsok = 0; forsok < POLL_FORSOK; forsok += 1) {
-          await vila(pollpaus(forsok));
-          if (!alive.current) return;
-          const jobb = await hamtaJobb(url);
-          if (!alive.current) return;
-          if (jobb.slag === "borta") throw new Visbart(slumpad(FELTEXTER));
-          if (jobb.slag === "skur") {
-            await vila(5000);
-            continue;
-          }
-          if (jobb.slag === "offline") {
-            setOffline(true);
-            system(jobb.text);
-            return;
-          }
-          if (jobb.slag === "vantar") {
-            if (jobb.fas) setFas(jobb.fas);
-            continue;
-          }
-          if (jobb.slag === "misslyckat") {
-            // En känd kod har sin text på båda språken; annars backendens mening, och reserven.
-            const reserv = slumpad(FELTEXTER);
-            const kand = jobb.kod && Object.prototype.hasOwnProperty.call(KUNDFELKODER, jobb.kod) ? KUNDFELKODER[jobb.kod] : null;
-            throw new Visbart(kand ?? (jobb.text ? backendtext(jobb.text, reserv) : reserv));
-          }
-          setOffline(false);
-          // Ett tomt svar: en människa äger samtalet och agenten tiger. Ingen tom bubbla (SU-078).
-          if (jobb.svar) lagg({ id: nyttId(), slag: "agent", text: jobb.svar, runId: jobb.runId });
-          if (jobb.overlamnad) startaPollning();
-          void uppdateraForslag();
-          return;
-        }
-        throw new Visbart(slumpad(TIMEOUT_TEXTER));
-      } catch (e) {
+      if (u.slag === "svar") {
+        setOffline(false);
+        // Ett tomt svar: en människa äger samtalet och agenten tiger. Ingen tom bubbla (SU-078).
+        if (u.svar) lagg({ id: nyttId(), slag: "agent", text: u.svar, runId: u.runId });
+        if (u.overlamnad) startaPollning();
+        void uppdateraForslag();
+        return;
+      }
+      if (u.slag === "lasroll") {
+        setLasrollSvar(true);
+        return;
+      }
+      if (u.slag === "ej_aktiverad") {
+        // Frågan kom aldrig fram: bubblan tas bort, och läget ersätter det tomma läget.
+        if (bubbla) setInlagg((nu) => nu.filter((i) => i.id !== bubbla));
+        setEjAktiverad(true);
+        return;
+      }
+      if (u.slag === "offline") {
+        setOffline(true);
+        system(u.text);
+      } else if (u.slag === "tidsgrans") {
+        system(slumpad(TIMEOUT_TEXTER));
+      } else {
         // Tekniska detaljer går till konsolen, aldrig till bubblan (SU-073).
-        if (!(e instanceof Visbart)) console.error(e);
-        system(e instanceof Visbart ? e.besked : slumpad(FELTEXTER));
-      } finally {
-        setUpptagen(false);
-        setVaknar(false);
-        setFas(null);
-        if (!mottaget) {
-          // Frågan kom aldrig fram: texten tillbaka i fältet, och nästa försök känns igen som samma fråga.
-          misslyckat.current = { text: trimmad, klientId, bild: bilden };
-          setVarde((nu) => nu || trimmad);
-        }
+        if (u.orsak) console.error(u.orsak);
+        system(u.text ?? slumpad(FELTEXTER));
+      }
+      if ((u.slag === "offline" || u.slag === "fel") && !u.mottaget) {
+        // Frågan kom aldrig fram: texten och bilden tillbaka, och nästa försök känns igen som samma fråga.
+        misslyckat.current = { text: trimmad, bild: bilden, klientId };
+        setVarde((nu) => nu || trimmad);
+        setBild((nu) => nu ?? bilden);
       }
     },
-    [bild, lagg, lasrollSvar, startaPollning, system, upptagen, uppdateraForslag, verktyg.fraga]
+    [bild, ejAktiverad, lagg, lasrollSvar, miljo, startaPollning, system, upptagen, uppdateraForslag, verktyg.fraga]
   );
 
   // ---- Bilden (SU-074) -------------------------------------------------------------------------
@@ -434,11 +423,13 @@ export function TestchattVy() {
   // ---- Dokument till kunskapsbasen (SU-082) ----------------------------------------------------
 
   const laggTillIKb = useCallback(
-    async (kort: KbKort) => {
+    async (kort: KbKort, artiklar: { title: string; content: string }[]) => {
+      if (!artiklar.length) return;
       andra<KbKort>(kort.id, (k) => ({ ...k, status: "sparar", fel: null }));
       try {
         // Samma väg som kunskapsbasen i inställningarna. Klicket här är godkännandet: agenten skriver aldrig själv.
-        const r = await posta("/api/snajp-support/kb", { articles: [{ title: kort.titel, content: kort.innehall }] });
+        // En lång text går som flera artiklar i samma anrop (högst 50, prövat i kortet).
+        const r = await posta("/api/snajp-support/kb", { articles: artiklar });
         if (!r.ok) {
           const k = await lasJson(r);
           const reserv: Text = { sv: "Texten gick inte att spara. Försök igen om en stund.", en: "The text could not be saved. Try again in a moment." };
@@ -447,7 +438,7 @@ export function TestchattVy() {
             r.status === 422 && !detalj
               ? { sv: "Texten passar inte kunskapsbasen: rubriken ska vara 3 till 200 tecken och texten 10 till 8 000.", en: "The text does not fit the knowledge base: the title must be 3 to 200 characters and the text 10 to 8,000." }
               : detalj
-                ? backendtext(detalj, reserv)
+                ? (kandText(detalj) ?? reserv)
                 : reserv;
           andra<KbKort>(kort.id, (x) => ({ ...x, status: "fel", fel }));
           return;
@@ -498,11 +489,15 @@ export function TestchattVy() {
         const r = await posta("/api/snajp-support/kb/extrahera", { filename: fil.name, data_url: dataUrl }, 60_000);
         const k = await lasJson(r);
         if (!r.ok) {
-          const detalj = typeof k?.detail === "string" ? k.detail : null;
-          andra<KbKort>(id, (x) => ({ ...x, status: "fel", fel: detalj ? backendtext(detalj, reserv) : reserv }));
+          // Bara backendens kända meningar visas; en okänd kan vara teknisk och ger reserven.
+          const detalj = typeof k?.detail === "string" ? kandText(k.detail) : null;
+          andra<KbKort>(id, (x) => ({ ...x, status: "fel", fel: detalj ?? reserv }));
           return;
         }
-        const varning = typeof k?.varning === "string" && k.varning ? backendtext(k.varning, { sv: "", en: "Read the preview carefully before you add it: the text layer looks thin." }) : null;
+        const varning =
+          typeof k?.varning === "string" && k.varning
+            ? backendtext(k.varning, { sv: "", en: "Read the preview carefully before you add it." })
+            : null;
         andra<KbKort>(id, (x) => ({ ...x, status: "forhandsvisning", innehall: typeof k?.text === "string" ? k.text : "", sidor: typeof k?.sidor === "number" ? k.sidor : undefined, varning }));
       } catch (e) {
         console.error(e);
@@ -530,9 +525,20 @@ export function TestchattVy() {
     [satt]
   );
 
+  const andraTitel = useCallback(
+    (id: string, titel: string) => andra<KbKort>(id, (k) => ({ ...k, titel, ...(k.status === "fel" ? { status: "forhandsvisning" as const, fel: null } : {}) })),
+    [andra]
+  );
+
   // ---- Det som ritas ---------------------------------------------------------------------------
 
-  const avstangd = lasrollSvar ? text(LASROLL_TEXT) : verktyg.fraga ? null : lasratt.skal;
+  const avstangd = lasrollSvar
+    ? text(LASROLL_TEXT)
+    : !verktyg.fraga
+      ? lasratt.skal
+      : ejAktiverad
+        ? text({ sv: "Du kan skriva här när arbetsytan är aktiverad.", en: "You can write here once the workspace is activated." })
+        : null;
   const kundskal = kundratt.skal ?? text(LASROLL_TEXT);
 
   const flode: Chattinlagg[] = useMemo(
@@ -541,8 +547,12 @@ export function TestchattVy() {
         if (i.slag === "egen") return { id: i.id, slag: "egen", text: i.text, bild: i.bild };
         if (i.slag === "medarbetare") return i;
         if (i.slag === "system") return { id: i.id, slag: "system", text: text(i.text) };
-        if (i.slag === "ej_aktiverad") return { id: i.id, slag: "kort", innehall: <div className="w-full"><ArbetsytanAktiveras yta={text({ sv: "Testchatten", en: "The test chat" })} /></div> };
-        if (i.slag === "kb") return { id: i.id, slag: "kort", innehall: <KbKortVy kort={i} far={verktyg.dokument} skal={kundskal} onLaggTill={() => void laggTillIKb(i)} /> };
+        if (i.slag === "kb")
+          return {
+            id: i.id,
+            slag: "kort",
+            innehall: <KbKortVy kort={i} far={verktyg.dokument} skal={kundskal} onTitel={(t) => andraTitel(i.id, t)} onLaggTill={(a) => void laggTillIKb(i, a)} />
+          };
         if (i.slag === "forslag") return { id: i.id, slag: "kort", innehall: <ForslagKortVy kort={i} far={verktyg.forslagsval} skal={kundskal} onBeslut={(h) => void avgorForslag(i.id, i.forslagId, h)} /> };
         const runId = i.runId;
         return {
@@ -565,13 +575,17 @@ export function TestchattVy() {
           ) : undefined
         };
       }),
-    [avgorForslag, feedback, inlagg, kundskal, laggTillIKb, satt, skickaFeedback, text, verktyg.dokument, verktyg.forslagsval, verktyg.tummar]
+    [andraTitel, avgorForslag, feedback, inlagg, kundskal, laggTillIKb, satt, skickaFeedback, text, verktyg.dokument, verktyg.forslagsval, verktyg.tummar]
   );
 
   const vantar = upptagen ? text(vaknar ? VAKNAR : fastext(fas)) : null;
   const arbetsyta = workspaceName ?? text({ sv: "Din arbetsyta", en: "Your workspace" });
 
-  const tomt = aterhamtar ? (
+  const tomt = ejAktiverad ? (
+    <div className="m-auto w-full max-w-lg">
+      <ArbetsytanAktiveras yta={text({ sv: "Testchatten", en: "The test chat" })} />
+    </div>
+  ) : aterhamtar ? (
     <div role="status" className="m-auto inline-flex items-center gap-2 text-[0.875rem] text-ink-muted">
       <span aria-hidden className="inline-flex">
         <Spinner size="sm" aria-label={text({ sv: "Hämtar samtalet", en: "Loading the conversation" })} />
@@ -737,9 +751,25 @@ function Tummar({
   );
 }
 
-/** En textfil eller PDF på väg in i kunskapsbasen: det som lästes ut, och ett klick (SU-082). */
-function KbKortVy({ kort, far, skal, onLaggTill }: Readonly<{ kort: KbKort; far: boolean; skal: string; onLaggTill: () => void }>) {
+/**
+ * En textfil eller PDF på väg in i kunskapsbasen: det som lästes ut, rubriken att
+ * rätta, och ett klick (SU-082). Backendens gränser prövas här (`kbArtiklar`):
+ * en text över 8000 tecken blir flera artiklar, och det som inte går att spara
+ * stänger knappen med skälet. Utan text finns ingen knapp.
+ */
+function KbKortVy({
+  kort,
+  far,
+  skal,
+  onTitel,
+  onLaggTill
+}: Readonly<{ kort: KbKort; far: boolean; skal: string; onTitel: (t: string) => void; onLaggTill: (artiklar: { title: string; content: string }[]) => void }>) {
   const { text } = useLocale();
+  const plan = kbArtiklar(kort.titel, kort.innehall, (i, n) => text({ sv: `del ${i} av ${n}`, en: `part ${i} of ${n}` }));
+  const rubrikfel = plan.hinder === "rubrik_kort" || plan.hinder === "rubrik_lang" ? text(hindertext(plan.hinder, plan.delar)) : null;
+  const ovrigtHinder = plan.hinder && plan.hinder !== "text_tom" && !rubrikfel ? text(hindertext(plan.hinder, plan.delar)) : null;
+  const sparar = kort.status === "sparar";
+  const sparad = kort.status === "sparad";
   return (
     <div className="crm-kallkort flex w-full max-w-[min(90%,40rem)] flex-col gap-3 rounded-[16px] p-4 text-[0.875rem] leading-6">
       <div className="flex min-w-0 items-center gap-2">
@@ -759,36 +789,58 @@ function KbKortVy({ kort, far, skal, onLaggTill }: Readonly<{ kort: KbKort; far:
         </p>
       ) : (
         <>
-          <span className="font-semibold text-ink">{kort.titel}</span>
+          {kort.innehall ? (
+            <TextInput
+              label={text({ sv: "Rubrik i kunskapsbasen", en: "Title in the knowledge base" })}
+              size="sm"
+              value={kort.titel}
+              onChange={(v) => onTitel(v)}
+              isDisabled={!far || sparar || sparad}
+              disabledMessage={!far ? skal : undefined}
+              status={rubrikfel ? { type: "error", message: rubrikfel } : undefined}
+            />
+          ) : null}
           {kort.varning ? <p className="text-warning">{text(kort.varning)}</p> : null}
           <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[10px] bg-paper px-3 py-2 text-ink2" tabIndex={0} aria-label={text({ sv: "Texten som lästes ut", en: "The extracted text" })}>
             {kort.innehall || text({ sv: "(ingen text hittades i filen)", en: "(no text found in the file)" })}
           </div>
-          {kort.sidor ? (
+          {kort.sidor || plan.delar > 1 ? (
             <span className="text-[0.8125rem] text-ink-muted">
-              {kort.sidor === 1 ? text({ sv: "1 sida", en: "1 page" }) : text({ sv: `${kort.sidor} sidor`, en: `${kort.sidor} pages` })}
+              {kort.sidor ? (kort.sidor === 1 ? text({ sv: "1 sida", en: "1 page" }) : text({ sv: `${kort.sidor} sidor`, en: `${kort.sidor} pages` })) : null}
+              {kort.sidor && plan.delar > 1 ? " · " : null}
+              {plan.delar > 1
+                ? text({
+                    sv: `Längre än ${KB_TEXT_MAX.toLocaleString("sv-SE")} tecken: blir ${plan.delar} artiklar i kunskapsbasen, en per del.`,
+                    en: `Longer than ${KB_TEXT_MAX.toLocaleString("en-GB")} characters: becomes ${plan.delar} articles in the knowledge base, one per part.`
+                  })
+                : null}
             </span>
           ) : null}
-          <div role="status" className="flex flex-wrap items-center gap-3">
-            {kort.status === "sparad" ? (
-              <span className="inline-flex items-center gap-1.5 text-ink2">
-                <Prick ton="mossa" />
-                {text({ sv: "Tillagt i kunskapsbasen.", en: "Added to the knowledge base." })}
-              </span>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                label={text({ sv: "Lägg till i kunskapsbasen", en: "Add to knowledge base" })}
-                icon={<Icon icon={Check} size="sm" />}
-                isLoading={kort.status === "sparar"}
-                isDisabled={!far}
-                tooltip={far ? undefined : skal}
-                onClick={onLaggTill}
-              />
-            )}
-            {kort.status === "fel" && kort.fel ? <span className="text-danger">{text(kort.fel)}</span> : null}
-          </div>
+          {kort.innehall ? (
+            <div role="status" className="flex flex-wrap items-center gap-3">
+              {sparad ? (
+                <span className="inline-flex items-center gap-1.5 text-ink2">
+                  <Prick ton="mossa" />
+                  {plan.delar > 1
+                    ? text({ sv: `Tillagt i kunskapsbasen som ${plan.delar} artiklar.`, en: `Added to the knowledge base as ${plan.delar} articles.` })
+                    : text({ sv: "Tillagt i kunskapsbasen.", en: "Added to the knowledge base." })}
+                </span>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={text({ sv: "Lägg till i kunskapsbasen", en: "Add to knowledge base" })}
+                  icon={<Icon icon={Check} size="sm" />}
+                  isLoading={sparar}
+                  isDisabled={!far || Boolean(plan.hinder)}
+                  tooltip={!far ? skal : (rubrikfel ?? ovrigtHinder ?? undefined)}
+                  onClick={() => onLaggTill(plan.artiklar)}
+                />
+              )}
+              {ovrigtHinder && !sparad ? <span className="text-ink-muted">{ovrigtHinder}</span> : null}
+              {kort.status === "fel" && kort.fel ? <span className="text-danger">{text(kort.fel)}</span> : null}
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -803,7 +855,7 @@ function ForslagKortVy({
   onBeslut
 }: Readonly<{ kort: ForslagKort; far: boolean; skal: string; onBeslut: (h: "godkann" | "avfard" | "arende") => void }>) {
   const { text } = useLocale();
-  const arbetar = kort.status === "sparar" || kort.status === "avfardar";
+  const arbetar = kort.status === "oppnar" || kort.status === "sparar" || kort.status === "avfardar";
   const avgjort = kort.status === "arende" || kort.status === "sparat" || kort.status === "avfardat";
   return (
     <div className="crm-kallkort flex w-full max-w-[min(90%,40rem)] flex-col gap-3 rounded-[16px] p-4 text-[0.875rem] leading-6">
@@ -831,8 +883,8 @@ function ForslagKortVy({
         ) : null}
         {!avgjort ? (
           <>
-            <Button variant="primary" size="sm" label={text({ sv: "Öppna som ärende", en: "Open as case" })} isLoading={kort.status === "sparar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("arende")} />
-            <Button variant="secondary" size="sm" label={text({ sv: "Spara som kunskapsartikel", en: "Save as knowledge article" })} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("godkann")} />
+            <Button variant="primary" size="sm" label={text({ sv: "Öppna som ärende", en: "Open as case" })} isLoading={kort.status === "oppnar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("arende")} />
+            <Button variant="secondary" size="sm" label={text({ sv: "Spara som kunskapsartikel", en: "Save as knowledge article" })} isLoading={kort.status === "sparar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("godkann")} />
             <Button variant="ghost" size="sm" label={text({ sv: "Avfärda", en: "Dismiss" })} isLoading={kort.status === "avfardar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("avfard")} />
           </>
         ) : null}

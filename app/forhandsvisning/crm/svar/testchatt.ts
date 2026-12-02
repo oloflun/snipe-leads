@@ -5,9 +5,11 @@
  *
  * - `POST /testchatt` → 202 `{ job_id, status: "processing" }`. Proxyns läsroll: 403
  *   `{ error, kod: "lasroll" }`. Proxyns offline: 503 `{ offline: true, error }`. Taket: 429
- *   `{ detail }`. Avtalsgrinden: 403 `{ detail }`. Fel identitet: 422.
+ *   `{ detail }`. Avtalsgrinden: 403 `{ detail }`. Arbetsytan inte aktiverad: 409 `{ error, kod:
+ *   "ej_aktiverad" }`. (Den inloggade rutten prövar inte identiteten; det gör bara den anonyma.)
  * - `GET /testchatt/jobb/{id}` → `{ status, result, error }` med `fas` (laser, soker, skriver,
- *   kontrollerar) medan jobbet går och `error_kod` när felet är känt; 404 `{ detail }`.
+ *   kontrollerar) medan jobbet går och `error_kod` när felet är känt; 404 `{ detail }`; en utgången
+ *   session 401 `{ error, kod: "ej_inloggad" }` som proxyn svarar.
  *   Resultatet bär som backendens `meta` (fack, sentiment, eskalering, källor), så att det syns
  *   att vyn inte visar det.
  * - `POST /testchatt/samtal` `{ customer_email }` → `{ overlamnad, meddelanden: [{ id, author,
@@ -27,8 +29,9 @@
  * Lägen i adressen, för bilderna: `?testchatt=offline` (motorn nås inte), `kallstart` (första
  * försöket offline, det andra går igenom), `kvot` (timtaket, 429), `avtal` (avtalsgrinden, 403),
  * `jobbfel` (jobbet faller med backendens mening), `kreditslut` (känd felkod), `borta` (jobbet
- * finns inte), `feedbackfel` (återkopplingen går inte att spara), `extraherafel` (PDF:en går inte
- * att läsa) och `snabb` (agenten svarar direkt). `?roll=lasare` ger proxyns 403 på varje skrivning.
+ * finns inte), `utloggad` (sessionen går ut medan jobbet hämtas), `ej_aktiverad` (arbetsytan är
+ * inte kopplad), `feedbackfel` (återkopplingen faller som proxyn svarar på en ohanterad 500),
+ * `extraherafel` (PDF:en går inte att läsa) och `snabb` (agenten svarar direkt). `?roll=lasare` ger proxyns 403 på varje skrivning.
  *
  * Allt är påhittat (Exempelbolaget AB, domänen .test, telefonserien 070-174 06 xx), märkt som
  * exempel här och bara här.
@@ -77,9 +80,9 @@ function sparaSamtal() {
     // Se ovan.
   }
 }
-let radnr = 0;
 function laggTill(author: Rad["author"], content: string) {
-  hamtaSamtal().rader.push({ id: `m${Date.now()}-${++radnr}`, author, content, created_at: new Date().toISOString() });
+  const s = hamtaSamtal();
+  s.rader.push({ id: `m${s.rader.length + 1}`, author, content, created_at: new Date().toISOString() });
   sparaSamtal();
 }
 
@@ -166,6 +169,7 @@ const JOBB = new Map<string, Jobb>();
 const FORSLAG: Forslag[] = [];
 let jobbnr = 0;
 let forslagsnr = 0;
+let feedbacknr = 0;
 let forstaForsoket = true;
 
 /** Skedena som backenden skriver på jobbet (chat.py: _FASER), med tid i millisekunder. */
@@ -180,6 +184,8 @@ const KLAR_MS = 4800;
 function jobbsvar(id: string): Response {
   const j = JOBB.get(id);
   if (!j || lage("testchatt") === "borta") return json({ detail: "Jobbet finns inte eller har städats bort." }, 404);
+  // Proxyns svar när sessionen gått ut (lib/snajp/tenant.ts, svarForTenantfel).
+  if (lage("testchatt") === "utloggad") return json({ error: "Du måste vara inloggad.", kod: "ej_inloggad" }, 401);
   const gatt = Date.now() - j.skapad;
   const klar = lage("testchatt") === "snabb" ? 0 : j.fel ? 2600 : KLAR_MS;
   if (gatt < klar) {
@@ -269,8 +275,9 @@ export function svaraTestchatt(url: URL, init?: RequestInit): Promise<Response> 
     }
     if (l === "kvot") return vanta(() => json({ detail: "Agenten har nått sitt tak för den här timmen. Försök igen om en stund." }, 429));
     if (l === "avtal") return vanta(() => json({ detail: "Tjänsten är inte öppnad ännu. Vi aktiverar den så snart allt är på plats med företaget — försök gärna igen senare." }, 403));
-    const email = String(kropp.customer_email ?? "");
-    if (!email.endsWith("@session.snajp.se")) return vanta(() => json({ detail: "Chatten kunde inte starta." }, 422));
+    if (l === "ej_aktiverad") {
+      return vanta(() => json({ error: "Arbetsytan håller på att läggas upp. Det brukar ta någon minut. Ladda om sidan om en stund.", kod: "ej_aktiverad" }, 409));
+    }
     const fraga = String(kropp.message ?? "").trim();
     if (!fraga) return vanta(() => json({ detail: [{ loc: ["body", "message"], type: "string_too_short", msg: "String should have at least 1 character" }] }, 422));
     const harBild = Array.isArray(kropp.attachments) && kropp.attachments.length > 0;
@@ -320,14 +327,17 @@ export function svaraTestchatt(url: URL, init?: RequestInit): Promise<Response> 
   }
 
   if (v === "/agent/feedback" && metod === "POST") {
-    if (lage("testchatt") === "feedbackfel") return vanta(() => json({ detail: "Internal Server Error" }, 500), 400);
+    // Backendens ohanterade 500 är text, inte JSON: proxyn (_lib.ts) svarar då så här.
+    if (lage("testchatt") === "feedbackfel") {
+      return vanta(() => json({ error: "Svaret gick inte att tolka. Vänta en liten stund och prova igen.", upstreamStatus: 500 }, 500), 400);
+    }
     return vanta(() => {
       if (!String(kropp.run_id ?? "")) return json({ detail: "Körningen finns inte." }, 404);
       const rattad = typeof kropp.corrected_output === "string" && kropp.corrected_output.trim();
       return json(
         {
-          feedback: { id: `fb-${Date.now()}`, run_id: kropp.run_id, verdict: kropp.verdict, created_at: new Date().toISOString() },
-          eval_case: rattad ? { id: `fall-${Date.now()}` } : null
+          feedback: { id: `fb-${++feedbacknr}`, run_id: kropp.run_id, verdict: kropp.verdict, created_at: new Date().toISOString() },
+          eval_case: rattad ? { id: `fall-${feedbacknr}` } : null
         },
         201
       );

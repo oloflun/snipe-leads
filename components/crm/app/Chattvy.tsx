@@ -11,25 +11,31 @@
  * lämnar hit vad som ska stå. Det som ritas:
  *
  * - **Inlägg** (`Chattinlagg`): den egna frågan (bläck, till höger, med en
- *   bifogad bild), agentens svar (tvättad yta med hårlinje), en medarbetares
- *   svar (mossa, med etiketten Medarbetare), ett besked från systemet (tonat i
- *   varningsfärg) och ett fritt kort (förhandsvisning, förslag) i samma flöde,
- *   i den ordning det tillkom. Under agentens svar står det vyn lägger i
- *   `under` (tummarna).
+ *   bifogad bild), agentens svar (tvättad yta med hårlinje), en kunds
+ *   meddelande (`kund`, samma yta till vänster, för överlämnade samtal där en
+ *   medarbetare svarar), en medarbetares svar (mossa, med etiketten
+ *   Medarbetare), ett besked från systemet (tonat i varningsfärg) och ett fritt
+ *   kort (förhandsvisning, förslag) i samma flöde, i den ordning det tillkom.
+ *   Under agentens svar står det vyn lägger i `under` (tummarna).
  * - **Väntan** (`vantar`): en bubbla med det skede agenten är i, där frågan
  *   ställdes, som `role="status"`.
  * - **Tomt läge** (`tomt`): vad vyn vill, oftast en mening och startfrågor.
  * - **Fältet**: Enter skickar, Skift+Enter ger ny rad, tom text skickas inte och
- *   ingen ny fråga medan ett svar väntar. Bifoga bild (bara bildfiler) med en
- *   förhandsvisning och Ta bort bild, och vyns egna verktyg (`verktyg`) bredvid.
- *   `avstangd` stänger fältet och knapparna med skälet (läsrollen): de göms inte.
+ *   ingen ny fråga medan ett svar väntar. Etiketten och platshållaren är vyns
+ *   (`faltEtikett`, `platshallare`). Bifoga en fil (`accept`, bilder om inget
+ *   annat sägs) med en förhandsvisning och Ta bort bild, och vyns egna verktyg
+ *   (`verktyg`) bredvid. `avstangd` stänger fältet och knapparna med skälet
+ *   (läsrollen): de göms inte.
+ * - **Rullningen**: till botten när ett inlägg tillkommer, och när innehållet
+ *   längst ned växer (ett kort som blir klart, rättningsrutan som öppnas) om
+ *   man redan stod vid botten. Den som rullat upp för att läsa lämnas i fred.
  *
  * Svaren visas med `dir="auto"`, så att ett höger-till-vänster-språk fungerar.
  * Flödet är `role="log"` med `aria-live="polite"`: ett nytt svar läses upp utan
  * att man letar efter det. Bubblans färger står i crm-vyer.css (`.crm-bubbla`).
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { ImagePlus, Send, X } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -44,6 +50,8 @@ const klasser = (...delar: (string | false | null | undefined)[]) => delar.filte
 export type Chattinlagg =
   | { id: string; slag: "egen"; text: string; bild?: string | null }
   | { id: string; slag: "agent"; text: string; under?: React.ReactNode }
+  /** En kunds meddelande i ett samtal som en medarbetare svarar i: till vänster, aldrig "Agenten svarade". */
+  | { id: string; slag: "kund"; text: string }
   | { id: string; slag: "medarbetare"; text: string }
   | { id: string; slag: "system"; text: string }
   | { id: string; slag: "kort"; innehall: React.ReactNode };
@@ -62,7 +70,9 @@ export function Chattvy({
   bild,
   onValjBild,
   onTaBortBild,
-  bildAvstangd = null,
+  accept = "image/*",
+  faltEtikett,
+  platshallare,
   verktyg,
   ovanfor
 }: Readonly<{
@@ -85,8 +95,12 @@ export function Chattvy({
   bild?: string | null;
   onValjBild?: (fil: File) => void;
   onTaBortBild?: () => void;
-  /** Skälet till att bildknappen är avstängd, när fältet i övrigt är öppet. */
-  bildAvstangd?: string | null;
+  /** Filtyperna bildknappen tar (`accept` på filfältet). Bilder om inget annat sägs. */
+  accept?: string;
+  /** Fältets etikett för skärmläsare; "Skriv ditt meddelande" om inget annat sägs. */
+  faltEtikett?: string;
+  /** Fältets platshållare; "Skriv här…" om inget annat sägs. */
+  platshallare?: string;
   /** Vyns egna knappar bredvid bildknappen (dokument till kunskapsbasen). */
   verktyg?: React.ReactNode;
   /** Något som står fast ovanför flödet (inget i testchatten). */
@@ -97,13 +111,40 @@ export function Chattvy({
   const filRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  // Till botten när något nytt kommer. Inte på ett tomt flöde: då rullade introt bort på smala skärmar.
+  const innehall = useRef<HTMLDivElement>(null);
+  // Står läsaren vid botten? Uppdateras när hen rullar, så att växande innehåll inte drar iväg den som läser längre upp.
+  const vidBotten = useRef(true);
   const antal = inlagg.length;
+  const harFlode = useRef(false);
+  harFlode.current = antal > 0 || Boolean(vantar);
+
+  // Till botten när något nytt kommer. Inte på ett tomt flöde: då rullade introt bort på smala skärmar.
   useEffect(() => {
     if (antal === 0) return;
     const el = rulla.current;
+    vidBotten.current = true;
     el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [antal, vantar]);
+
+  // Innehållet längst ned växer utan att antalet ändras (ett kort blir klart, rättningsrutan öppnas).
+  useLayoutEffect(() => {
+    const el = rulla.current;
+    const inre = innehall.current;
+    if (!el || !inre || typeof ResizeObserver === "undefined") return;
+    const nara = () => el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    const paRulla = () => {
+      vidBotten.current = nara();
+    };
+    const iakttagare = new ResizeObserver(() => {
+      if (harFlode.current && vidBotten.current) el.scrollTo({ top: el.scrollHeight });
+    });
+    el.addEventListener("scroll", paRulla, { passive: true });
+    iakttagare.observe(inre);
+    return () => {
+      el.removeEventListener("scroll", paRulla);
+      iakttagare.disconnect();
+    };
+  }, []);
 
   const kanSkicka = !avstangd && !upptagen && varde.trim().length > 0;
   const skicka = () => {
@@ -114,7 +155,7 @@ export function Chattvy({
     <div className="flex min-h-0 flex-1 flex-col">
       {ovanfor}
       <div ref={rulla} role="log" aria-live="polite" aria-label={etikett} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
+        <div ref={innehall} className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
           {antal === 0 && !vantar ? tomt : null}
           {inlagg.map((i) => (
             <Inlagg key={i.id} inlagg={i} />
@@ -172,7 +213,7 @@ export function Chattvy({
                 <input
                   ref={filRef}
                   type="file"
-                  accept="image/*"
+                  accept={accept}
                   hidden
                   onChange={(e) => {
                     const fil = e.target.files?.[0];
@@ -184,9 +225,9 @@ export function Chattvy({
                   variant="secondary"
                   isIconOnly
                   label={text({ sv: "Bifoga bild", en: "Attach image" })}
-                  tooltip={avstangd ?? bildAvstangd ?? text({ sv: "Bifoga bild", en: "Attach image" })}
+                  tooltip={avstangd ?? text({ sv: "Bifoga bild", en: "Attach image" })}
                   icon={<Icon icon={ImagePlus} size="sm" />}
-                  isDisabled={Boolean(avstangd || bildAvstangd || upptagen)}
+                  isDisabled={Boolean(avstangd || upptagen)}
                   onClick={() => filRef.current?.click()}
                 />
               </>
@@ -194,13 +235,13 @@ export function Chattvy({
             {verktyg}
             <div className="min-w-0 flex-1">
               <TextArea
-                label={text({ sv: "Skriv ditt meddelande", en: "Write your message" })}
+                label={faltEtikett ?? text({ sv: "Skriv ditt meddelande", en: "Write your message" })}
                 isLabelHidden
                 value={varde}
                 onChange={(v) => onVarde(v)}
                 rows={1}
                 htmlMaxLength={maxLangd}
-                placeholder={text({ sv: "Skriv här…", en: "Type here…" })}
+                placeholder={platshallare ?? text({ sv: "Skriv här…", en: "Type here…" })}
                 isDisabled={Boolean(avstangd)}
                 disabledMessage={avstangd ?? undefined}
                 enterKeyHint="send"
@@ -260,6 +301,18 @@ function Inlagg({ inlagg: i }: Readonly<{ inlagg: Chattinlagg }>) {
     return (
       <div className="flex justify-start">
         <div className={klasser("crm-bubbla crm-bubbla-system")} data-chatt-roll="system">
+          <div dir="auto" className="whitespace-pre-wrap break-words">
+            {i.text}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (i.slag === "kund") {
+    return (
+      <div className="flex justify-start">
+        <div className="crm-bubbla crm-bubbla-agent" data-chatt-roll="kund">
+          <span className="sr-only">{text({ sv: "Kunden skrev: ", en: "The customer wrote: " })}</span>
           <div dir="auto" className="whitespace-pre-wrap break-words">
             {i.text}
           </div>

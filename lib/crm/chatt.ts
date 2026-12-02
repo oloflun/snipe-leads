@@ -10,11 +10,26 @@
  * (`app/api/snajp-support/_auth.ts` och `_lib.ts`). Inget här avgör något
  * backenden avgör: tenanten, `is_test` och `arbetsyta` sätter den inloggade
  * rutten `app/api/snajp-support/testchatt/route.ts`.
+ *
+ * Sändningen och pollningen (`skickaOchVanta`, `hamtaJobb`, `samtalspollning`)
+ * står här som ren logik med injicerad hämtfunktion och klocka, så att
+ * omförsöken, kallstarten och överlämningskedjan går att pröva utan webbläsare.
  */
-export { POLL_FORSOK, fastext, pollpaus } from "../snajp/chattfas.ts";
+import { POLL_FORSOK, fastext, pollpaus } from "../snajp/chattfas.ts";
+import { KUNDFELKODER } from "../leads/felkoder.ts";
+
+export { POLL_FORSOK, fastext, pollpaus };
 
 /** Text på båda språken (samma form som `Localized` i lib/i18n.tsx). */
 export type Text = { sv: string; en: string };
+
+/** Backendens mönster för `klient_id` (`schemas.ChatRequest`): annars 422. */
+export const KLIENT_ID_MONSTER = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** Ett nytt klient-id för en fråga: en UUID, 36 tecken av bokstäver, siffror och bindestreck. */
+export function nyttKlientId(): string {
+  return crypto.randomUUID();
+}
 
 /**
  * Testchattens sessionsnyckel i sessionStorage, samma som i dagens app (SU-079):
@@ -144,8 +159,42 @@ const KANDA: Record<string, string> = {
   "Chatten har nått sitt kapacitetstak för dygnet. Kontakta oss gärna via mejl så återkommer vi — eller försök igen i morgon.":
     "The chat has reached its capacity for today. Email us and we will get back to you, or try again tomorrow.",
   // snajp-support/app/api/chat.py: _process, annat fel
-  "Svaret gick inte att ta fram den här gången. Prova gärna igen om en liten stund.": "The answer could not be produced this time. Please try again in a little while."
+  "Svaret gick inte att ta fram den här gången. Prova gärna igen om en liten stund.": "The answer could not be produced this time. Please try again in a little while.",
+  // snajp-support/app/api/kb.py: extrahera_pdf, varningarna
+  "Textlagret är tomt. Det här är troligen en skannad PDF utan maskinläsbar text. Klistra in texten för hand i stället.":
+    "The text layer is empty. This is probably a scanned PDF without machine-readable text. Paste the text by hand instead.",
+  "Textlagret är mycket glest i förhållande till sidantalet. Läs igenom förhandsvisningen noga innan du lägger till den, det kan vara en delvis skannad eller bildbaserad PDF.":
+    "The text layer is very thin for the number of pages. Read the preview carefully before you add it, it may be a partly scanned or image-based PDF.",
+  // snajp-support/app/api/kb.py: extrahera_pdf, felen
+  "Filen är tom.": "The file is empty.",
+  "PDF:en gick inte att läsa. Den kan vara skadad eller lösenordsskyddad. Prova en annan fil, eller klistra in texten.":
+    "The PDF could not be read. It may be damaged or password protected. Try another file, or paste the text.",
+  "PDF:en har inga sidor.": "The PDF has no pages."
 };
+
+/**
+ * Backendens meningar med ett varierande led (kb.py: extrahera_pdf). Ledet är
+ * tekniskt (mimetypen, avkodningens orsak) och visas inte; storleken visas.
+ */
+const KANDA_MONSTER: [RegExp, (m: RegExpMatchArray) => Text][] = [
+  [/^Bara PDF stöds här, filen är .+\.$/, () => ({ sv: "Bara PDF går att läsa här. Välj en PDF-fil.", en: "Only PDF can be read here. Choose a PDF file." })],
+  [/^Ogiltig fil: .+$/, () => ({ sv: "Filen gick inte att läsa. Prova en annan fil.", en: "The file could not be read. Try another file." })],
+  [
+    /^Filen är (\d+) MB, taket är (\d+) MB\.$/,
+    (m) => ({ sv: `Filen är ${m[1]} MB, taket är ${m[2]} MB.`, en: `The file is ${m[1]} MB, the limit is ${m[2]} MB.` })
+  ]
+];
+
+/** En känd mening från backenden på båda språken, annars null (en okänd kan vara teknisk). */
+export function kandText(sv: string): Text | null {
+  const t = sv.trim();
+  if (Object.prototype.hasOwnProperty.call(KANDA, t)) return { sv: t.replace(/\s+—\s+/g, ", "), en: KANDA[t] };
+  for (const [monster, gor] of KANDA_MONSTER) {
+    const m = t.match(monster);
+    if (m) return gor(m);
+  }
+  return null;
+}
 
 /**
  * En svensk mening från backenden på båda språken: den kända engelskan, annars
@@ -154,7 +203,28 @@ const KANDA: Record<string, string> = {
  */
 export function backendtext(sv: string, reserv: Text): Text {
   const t = sv.trim();
-  return { sv: t.replace(/\s+—\s+/g, ", "), en: KANDA[t] ?? reserv.en };
+  return kandText(t) ?? { sv: t.replace(/\s+—\s+/g, ", "), en: reserv.en };
+}
+
+/**
+ * Proxyns tenantfel (`lib/snajp/tenant.ts`, `svarForTenantfel`): koden är
+ * kontraktet, texten här är kundens mening på båda språken. `ej_aktiverad` är
+ * ett eget läge (SU-008) och står inte här.
+ */
+const TENANTFEL: Record<string, Text> = {
+  ej_inloggad: {
+    sv: "Du är inte inloggad längre. Ladda om sidan och logga in igen.",
+    en: "You are no longer signed in. Reload the page and sign in again."
+  },
+  nyckel_saknas: {
+    sv: "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
+    en: "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a while."
+  }
+};
+
+/** Kundens mening för en tenantkod från proxyn, annars null. */
+export function tenantbesked(kod: unknown): Text | null {
+  return typeof kod === "string" && Object.prototype.hasOwnProperty.call(TENANTFEL, kod) ? TENANTFEL[kod] : null;
 }
 
 /** Engelskan för en 429 eller 403 vars mening inte är känd. */
@@ -193,6 +263,9 @@ export function tolkaSandsvar(status: number, kropp: Kropp): Sandutfall {
   if (k.offline === true) return { slag: "offline", text: strang(k.error) ? backendtext(strang(k.error) as string, OFFLINE_RESERV) : OFFLINE_RESERV };
   if (k.kod === "lasroll") return { slag: "lasroll" };
   if (k.kod === "ej_aktiverad") return { slag: "ej_aktiverad" };
+  // Proxyns tenantfel (401 ej_inloggad, 409/503 nyckel_saknas) bär en kod: kundens mening, aldrig en slumpad (SU-073).
+  const tenant = tenantbesked(k.kod) ?? (status === 401 ? tenantbesked("ej_inloggad") : null);
+  if (tenant) return { slag: "fel", text: tenant };
   const jobId = strang(k.job_id);
   if (status >= 200 && status < 300 && jobId) return { slag: "jobb", jobId };
   // 429 (taken, budgeten) och 403 (avtalsgrinden) bär backendens kundvända mening:
@@ -210,7 +283,8 @@ export function tolkaSandsvar(status: number, kropp: Kropp): Sandutfall {
  */
 export function omforsokbar(status: number | null, kropp: Kropp): boolean {
   if (status == null) return true;
-  return status >= 500 && kropp?.offline !== true;
+  // Ett tenantfel (503 nyckel_saknas) är ett svar, inte en hicka: det blir inte bättre av fler försök.
+  return status >= 500 && kropp?.offline !== true && !tenantbesked(kropp?.kod);
 }
 
 export type Jobbutfall =
@@ -234,7 +308,12 @@ export function tolkaJobb(status: number, kropp: Kropp): Jobbutfall {
   if (k.offline === true) return { slag: "offline", text: strang(k.error) ? backendtext(strang(k.error) as string, OFFLINE_JOBB_RESERV) : OFFLINE_JOBB_RESERV };
   if (status === 404) return { slag: "borta" };
   if (status === 429) return { slag: "skur" };
-  if (k.status === "completed" && k.result && typeof k.result === "object") {
+  // Varje annat fel (401 utgången session, 409, 5xx som inte görs om) är ett misslyckande,
+  // aldrig "väntar": annars stod "Agenten arbetar" kvar i tre och en halv minut (SU-073).
+  if (status >= 400) return { slag: "misslyckat", text: null, kod: strang(k.kod) ?? (status === 401 ? "ej_inloggad" : null) };
+  if (k.status === "completed") {
+    // Klart utan resultat är ett trasigt svar, inte ett jobb som pågår.
+    if (!k.result || typeof k.result !== "object") return { slag: "misslyckat", text: null, kod: null };
     const r = k.result as Record<string, unknown>;
     return {
       slag: "klart",
@@ -245,6 +324,156 @@ export function tolkaJobb(status: number, kropp: Kropp): Jobbutfall {
   }
   if (k.status === "failed") return { slag: "misslyckat", text: strang(k.error), kod: strang(k.error_kod) };
   return { slag: "vantar", fas: strang(k.fas) };
+}
+
+/**
+ * Meningen för ett misslyckat jobb: en känd felkod har sin text på båda
+ * språken, ett tenantfel sin, annars backendens kuraterade mening. Null: vyn
+ * slumpar en av `FELTEXTER`.
+ */
+export function jobbesked(jobb: { text: string | null; kod: string | null }): Text | null {
+  if (jobb.kod && Object.prototype.hasOwnProperty.call(KUNDFELKODER, jobb.kod)) return KUNDFELKODER[jobb.kod];
+  const tenant = tenantbesked(jobb.kod);
+  if (tenant) return tenant;
+  return jobb.text ? backendtext(jobb.text, slumpad(FELTEXTER, 0)) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Sändningen som kedja: frågan, kallstarten, jobbet (SU-070 till SU-073)
+// ---------------------------------------------------------------------------
+
+/** Det kedjan behöver av omvärlden. Injicerat, så att testerna styr nätet och klockan. */
+export type Miljo = {
+  /** Ett anrop med tidsgräns i millisekunder; kastar vid nätfel och tidsgräns. */
+  hamta: (url: string, init: RequestInit, ms: number) => Promise<Response>;
+  vila: (ms: number) => Promise<void>;
+  /** Falskt när vyn har lämnats: kedjan slutar utan att göra något mer. */
+  levande: () => boolean;
+};
+
+/** Kroppen som JSON; en tom kropp, en HTML-sida eller en 204 blir null. */
+const lasKropp = async (r: Response): Promise<Record<string, unknown> | null> =>
+  ((await r.json().catch(() => null)) as Record<string, unknown> | null) ?? null;
+
+/** Ett jobb, med omförsök efter 1, 2 och 4 s vid nätfel och 5xx (SU-071). Kastar när försöken är slut. */
+export async function hamtaJobb(url: string, m: Miljo): Promise<Jobbutfall> {
+  for (let forsok = 0; ; forsok += 1) {
+    let status: number | null = null;
+    let kropp: Record<string, unknown> | null = null;
+    try {
+      const r = await m.hamta(url, { method: "GET" }, 25_000);
+      status = r.status;
+      kropp = await lasKropp(r);
+    } catch {
+      status = null;
+    }
+    if (status != null && !omforsokbar(status, kropp)) return tolkaJobb(status, kropp);
+    if (forsok >= JOBBPOLL_OMFORSOK_MS.length) throw new Error(`Testchatt: jobb gick inte att hamta (${status ?? "natfel"})`);
+    await m.vila(JOBBPOLL_OMFORSOK_MS[forsok]);
+  }
+}
+
+/** Kedjans utgång. `mottaget` säger om frågan kom fram till backenden (ett jobb skapades). */
+export type Sandutgang =
+  | { slag: "svar"; svar: string; runId: string | null; overlamnad: boolean }
+  | { slag: "offline"; text: Text; mottaget: boolean }
+  | { slag: "lasroll" }
+  | { slag: "ej_aktiverad" }
+  /** `text` null: vyn slumpar en av `FELTEXTER`. `orsak` går till konsolen, aldrig till bubblan. */
+  | { slag: "fel"; text: Text | null; mottaget: boolean; orsak?: unknown }
+  | { slag: "tidsgrans" }
+  | { slag: "avbruten" };
+
+/** Vägarna kedjan går genom. Testchattens inloggade rutter, om inget annat sägs. */
+export type Chattvagar = { sand: string; jobb: (jobId: string) => string };
+export const TESTCHATT_VAGAR: Chattvagar = {
+  sand: "/api/snajp-support/testchatt",
+  jobb: (id) => `/api/snajp-support/testchatt/jobb/${encodeURIComponent(id)}`
+};
+
+/**
+ * Skickar frågan och väntar ut svaret: kallstarten görs om en gång efter 5 s
+ * (SU-072), jobbet hämtas enligt schemat i `chattfas.ts` med omförsök per
+ * hämtning (SU-071), och varje utgång är en mening för människor (SU-073).
+ * `vaknar` och `fas` säger vad väntbubblan ska visa medan kedjan går.
+ */
+export async function skickaOchVanta({
+  kropp,
+  miljo: m,
+  vagar = TESTCHATT_VAGAR,
+  vaknar,
+  fas
+}: {
+  kropp: unknown;
+  miljo: Miljo;
+  vagar?: Chattvagar;
+  vaknar?: (ja: boolean) => void;
+  fas?: (fas: string | null) => void;
+}): Promise<Sandutgang> {
+  let utfall: Sandutfall = { slag: "fel", text: null };
+  try {
+    for (let forsok = 0; ; forsok += 1) {
+      const r = await m.hamta(vagar.sand, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kropp) }, 45_000);
+      utfall = tolkaSandsvar(r.status, await lasKropp(r));
+      if (utfall.slag !== "offline" || forsok >= SAND_OMFORSOK_MS.length) break;
+      vaknar?.(true);
+      await m.vila(SAND_OMFORSOK_MS[forsok]);
+      if (!m.levande()) return { slag: "avbruten" };
+    }
+  } catch (orsak) {
+    return { slag: "fel", text: null, mottaget: false, orsak };
+  } finally {
+    vaknar?.(false);
+  }
+  if (!m.levande()) return { slag: "avbruten" };
+  if (utfall.slag === "offline") return { slag: "offline", text: utfall.text, mottaget: false };
+  if (utfall.slag === "lasroll") return { slag: "lasroll" };
+  if (utfall.slag === "ej_aktiverad") return { slag: "ej_aktiverad" };
+  if (utfall.slag === "fel") return { slag: "fel", text: utfall.text, mottaget: false };
+
+  const url = vagar.jobb(utfall.jobId);
+  try {
+    for (let forsok = 0; forsok < POLL_FORSOK; forsok += 1) {
+      await m.vila(pollpaus(forsok));
+      if (!m.levande()) return { slag: "avbruten" };
+      const jobb = await hamtaJobb(url, m);
+      if (!m.levande()) return { slag: "avbruten" };
+      if (jobb.slag === "borta") return { slag: "fel", text: null, mottaget: true };
+      if (jobb.slag === "skur") {
+        await m.vila(5000);
+        continue;
+      }
+      if (jobb.slag === "offline") return { slag: "offline", text: jobb.text, mottaget: true };
+      if (jobb.slag === "vantar") {
+        if (jobb.fas) fas?.(jobb.fas);
+        continue;
+      }
+      if (jobb.slag === "misslyckat") return { slag: "fel", text: jobbesked(jobb), mottaget: true };
+      return { slag: "svar", svar: jobb.svar, runId: jobb.runId, overlamnad: jobb.overlamnad };
+    }
+  } catch (orsak) {
+    return { slag: "fel", text: null, mottaget: true, orsak };
+  }
+  return { slag: "tidsgrans" };
+}
+
+/** En fråga som inte kom fram: texten, bilden och klient-id:t den skickades med (SU-074). */
+export type Misslyckad = { text: string; bild: string | null; klientId: string };
+
+/**
+ * Är nästa sändning ett omförsök av frågan som inte kom fram? Bara när både
+ * texten och bilden är oförändrade: då går samma `klient_id` (backenden ger
+ * samma jobb tillbaka) och ingen andra bubbla. Annars är det en ny fråga.
+ */
+export function nastaSandning(
+  misslyckad: Misslyckad | null,
+  fraga: string,
+  bild: string | null,
+  nytt: () => string = nyttKlientId
+): { klientId: string; omforsok: boolean } {
+  const text = fraga.trim();
+  if (misslyckad && misslyckad.text === text && misslyckad.bild === bild) return { klientId: misslyckad.klientId, omforsok: true };
+  return { klientId: nytt(), omforsok: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -286,11 +515,80 @@ export function nyaMedarbetarsvar(rader: Samtalsrad[], visade: ReadonlySet<strin
 }
 
 /**
- * Historiken efter en omladdning ersätter bara ett tomt flöde: har användaren
- * hunnit skriva något medan den hämtades står det kvar (SU-079).
+ * Historiken efter en omladdning läggs FÖRE det som redan står i flödet: har
+ * användaren hunnit skriva något (eller lagt ett dokument) medan den hämtades
+ * står det kvar efter samtalet, och det tidigare samtalet försvinner inte
+ * (SU-079). Ett inlägg som redan står (samma id) läggs inte dit en gång till.
  */
-export function sammanfoga<T>(nu: T[], hamtad: T[]): T[] {
-  return nu.length ? nu : hamtad;
+export function sammanfoga<T extends { id: string }>(nu: T[], hamtad: T[]): T[] {
+  const finns = new Set(nu.map((i) => i.id));
+  return [...hamtad.filter((h) => !finns.has(h.id)), ...nu];
+}
+
+/** Svaret på `POST /api/snajp-support/testchatt/samtal`. */
+export type Samtalssvar = { overlamnad?: boolean; meddelanden?: Samtalsrad[] };
+
+/** Klockan pollningen går på. Injicerad, så att testerna styr tiden. */
+export type Klocka = {
+  nu: () => number;
+  satt: (gor: () => void, ms: number) => unknown;
+  rensa: (id: unknown) => void;
+};
+
+/**
+ * Hämtningen av medarbetarens svar medan samtalet är överlämnat (SU-078): var
+ * 4:e s i två minuter, sedan var 10:e, slut efter 30 min eller när samtalet
+ * lämnats tillbaka till agenten.
+ *
+ * Kedjan är EN: `igang` är sann från `starta` tills kedjan slutar, också medan
+ * ett varv väntar på svaret, så att en andra överlämning under tiden inte
+ * startar en andra kedja. `stoppa` (avmonteringen) rensar timern och gör att
+ * ett varv som redan väntar inte schemalägger något mer.
+ */
+export function samtalspollning({
+  hamta,
+  paSvar,
+  klocka
+}: {
+  hamta: () => Promise<Samtalssvar | null>;
+  paSvar: (svar: Samtalssvar | null) => void;
+  klocka: Klocka;
+}) {
+  let igang = false;
+  let stoppad = false;
+  let timer: unknown = null;
+  let start = 0;
+  const slut = () => {
+    igang = false;
+    timer = null;
+  };
+  const varv = async () => {
+    timer = null;
+    if (stoppad) return slut();
+    const svar = await hamta();
+    if (stoppad) return slut();
+    paSvar(svar);
+    const paus = nastaSamtalspaus(klocka.nu() - start);
+    // Samtalet lämnat tillbaka till agenten, eller fönstret har stått för länge.
+    if ((svar && !svar.overlamnad) || paus == null) return slut();
+    timer = klocka.satt(() => void varv(), paus);
+  };
+  return {
+    starta() {
+      if (igang || stoppad) return;
+      igang = true;
+      start = klocka.nu();
+      timer = klocka.satt(() => void varv(), nastaSamtalspaus(0) ?? POLL_TAT_MS);
+    },
+    stoppa() {
+      stoppad = true;
+      if (timer != null) klocka.rensa(timer);
+      slut();
+    },
+    get igang() {
+      return igang;
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -333,6 +631,89 @@ export function titelUrFilnamn(namn: string): string {
   return namn.replace(/\.[^.]+$/, "");
 }
 
+/** Backendens gränser för en artikel (`schemas.KbArticle`, `KbArticleRequest`). */
+export const KB_RUBRIK_MIN = 3;
+export const KB_RUBRIK_MAX = 200;
+export const KB_TEXT_MIN = 10;
+export const KB_TEXT_MAX = 8000;
+export const KB_MAX_ARTIKLAR = 50;
+
+/** Varför texten inte kan sparas som den står. */
+export type KbHinder = "rubrik_kort" | "rubrik_lang" | "text_tom" | "text_kort" | "for_manga";
+
+export type KbPlan = { artiklar: { title: string; content: string }[]; delar: number; hinder: KbHinder | null };
+
+/**
+ * Var i `text` (mellan `lag` och `hog`) en del helst slutar: vid ett stycke, en
+ * rad, en mening eller ett ord, så nära `ideal` som möjligt.
+ */
+function brytpunkt(text: string, lag: number, ideal: number, hog: number): number {
+  for (const sep of ["\n\n", "\n", ". ", " "]) {
+    const kandidater = [text.lastIndexOf(sep, ideal), text.indexOf(sep, ideal)]
+      .map((p) => (p < 0 ? -1 : sep === ". " ? p + 1 : p))
+      .filter((p) => p >= lag && p <= hog)
+      .sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal));
+    if (kandidater.length) return kandidater[0];
+  }
+  return ideal;
+}
+
+/**
+ * Texten i så få delar som ryms (högst `max` tecken var), ungefär lika stora och
+ * brutna vid ett stycke, en rad, en mening eller ett ord. Ingen del blir kort:
+ * varje del är minst hälften av en jämn delning.
+ */
+export function delaText(text: string, max: number = KB_TEXT_MAX): string[] {
+  const t = text.trim();
+  if (!t) return [];
+  const n = Math.ceil(t.length / max);
+  const delar: string[] = [];
+  let start = 0;
+  for (let k = 0; k < n - 1; k += 1) {
+    const kvar = n - k;
+    const storlek = (t.length - start) / kvar;
+    const ideal = Math.round(start + storlek);
+    // Resten måste rymmas i de delar som är kvar, och ingen del får bli för kort eller för lång.
+    const lag = Math.max(t.length - (kvar - 1) * max, Math.ceil(start + storlek / 2));
+    const hog = Math.min(start + max, Math.floor(ideal + storlek / 2));
+    const snitt = brytpunkt(t, lag, ideal, hog);
+    delar.push(t.slice(start, snitt).trim());
+    start = snitt;
+  }
+  delar.push(t.slice(start).trim());
+  return delar.filter(Boolean);
+}
+
+/**
+ * Vad som sparas i kunskapsbasen ur ett dokumentkort (SU-082): en artikel, eller
+ * en per del när texten är längre än backendens 8000 tecken, med rubriken och
+ * `delord` ("del 1 av 3") i parentes. Rubriken kortas så att den med delordet
+ * ryms i 200 tecken. `hinder` säger varför inget går att spara.
+ */
+export function kbArtiklar(titel: string, innehall: string, delord: (i: number, n: number) => string = (i, n) => `del ${i} av ${n}`): KbPlan {
+  const rubrik = titel.trim();
+  const delar = delaText(innehall);
+  const n = delar.length;
+  const hinder: KbHinder | null = !n
+    ? "text_tom"
+    : rubrik.length < KB_RUBRIK_MIN
+      ? "rubrik_kort"
+      : rubrik.length > KB_RUBRIK_MAX
+        ? "rubrik_lang"
+        : delar.some((d) => d.length < KB_TEXT_MIN)
+          ? "text_kort"
+          : n > KB_MAX_ARTIKLAR
+            ? "for_manga"
+            : null;
+  if (hinder) return { artiklar: [], delar: n, hinder };
+  if (n === 1) return { artiklar: [{ title: rubrik, content: delar[0] }], delar: 1, hinder: null };
+  const artiklar = delar.map((content, i) => {
+    const svans = ` (${delord(i + 1, n)})`;
+    return { title: rubrik.slice(0, KB_RUBRIK_MAX - svans.length).trimEnd() + svans, content };
+  });
+  return { artiklar, delar: n, hinder: null };
+}
+
 // ---------------------------------------------------------------------------
 // Agentens förslag
 // ---------------------------------------------------------------------------
@@ -356,9 +737,14 @@ function tolkaJson(s: string): Record<string, unknown> {
   }
 }
 
-/** Förslagen som är nya sedan fliken öppnades och inte redan står i flödet (SU-083). */
+/**
+ * Förslagen som är nya sedan fliken öppnades och inte redan står i flödet (SU-083).
+ * Bara supportens kunskapsartiklar: `GET /agent/forslag` bär också Iris
+ * marknadsinsikter, och de hör inte hemma i supportens testchatt.
+ */
 export function nyaForslag(lista: RaForslag[], kanda: ReadonlySet<string>, oppnadMs: number): RaForslag[] {
   return lista.filter((f) => {
+    if (f.kind !== "kb_article") return false;
     if (kanda.has(f.id)) return false;
     const tid = new Date(f.created_at).getTime();
     return Number.isFinite(tid) && tid > oppnadMs;
@@ -378,7 +764,8 @@ export function forslagsinnehall(f: RaForslag): { rubrik: string; brodtext: stri
 // Verktygen per läge
 // ---------------------------------------------------------------------------
 
-export type Chattverktyg = { fraga: boolean; bild: boolean; dokument: boolean; tummar: boolean; forslagsval: boolean };
+/** Bilden följer frågan: den som får fråga får bifoga en bild, så den har ingen egen flagga. */
+export type Chattverktyg = { fraga: boolean; dokument: boolean; tummar: boolean; forslagsval: boolean };
 
 /**
  * Vad den som tittar får göra i testchatten. Läsrollen skriver ingenting (proxyn
@@ -387,7 +774,7 @@ export type Chattverktyg = { fraga: boolean; bild: boolean; dokument: boolean; t
  * är kundens riktiga data och ändras inte. Knapparna stängs av med skälet; de göms inte.
  */
 export function chattverktyg({ lasare, besok }: { lasare: boolean; besok: boolean }): Chattverktyg {
-  if (lasare) return { fraga: false, bild: false, dokument: false, tummar: false, forslagsval: false };
-  if (besok) return { fraga: true, bild: true, dokument: false, tummar: false, forslagsval: false };
-  return { fraga: true, bild: true, dokument: true, tummar: true, forslagsval: true };
+  if (lasare) return { fraga: false, dokument: false, tummar: false, forslagsval: false };
+  if (besok) return { fraga: true, dokument: false, tummar: false, forslagsval: false };
+  return { fraga: true, dokument: true, tummar: true, forslagsval: true };
 }
