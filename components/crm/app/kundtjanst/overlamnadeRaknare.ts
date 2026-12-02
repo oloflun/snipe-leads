@@ -1,0 +1,59 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
+import { antalVantar, type Chatt } from "@/lib/crm/overlamnade";
+
+/**
+ * Räknaren på menyposten Överlämnade och kategorin Support (registret:
+ * `raknare: "overlamnade"`): samtal där kunden väntar på en människa (steg 5.9).
+ *
+ * Hämtas vid start och varje minut när fliken syns. Medan vyn Överlämnade är
+ * monterad tar räknaren talet ur vyns egen lista (`meddelaOverlamnade`), som läses
+ * om var 10:e sekund, och hämtar inte själv. Ett anrop som faller visar ingenting.
+ */
+const RAKNARE_MS = 60_000;
+const HANDELSE = "snajp:overlamnade";
+let monteradeVyer = 0;
+
+/** Vyn säger hur många som väntar, varje gång listan lästs. */
+export function meddelaOverlamnade(antal: number) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<number>(HANDELSE, { detail: antal }));
+}
+
+/** Vyn är monterad: räknaren hämtar inte själv under tiden. Returnerar avmonteringen. */
+export function vynMonterad(): () => void {
+  monteradeVyer += 1;
+  return () => {
+    monteradeVyer -= 1;
+  };
+}
+
+export function useOverlamnade(aktiv: boolean): number {
+  const [antal, setAntal] = useState(0);
+  const hamta = useCallback(async () => {
+    try {
+      const s = await arendeAnrop<{ chattar?: Chatt[] }>("/chattar");
+      setAntal(antalVantar(Array.isArray(s?.chattar) ? s.chattar : []));
+    } catch {
+      // En räknare som inte går att läsa visar ingenting.
+    }
+  }, []);
+  useEffect(() => {
+    if (!aktiv) return;
+    if (monteradeVyer === 0) void hamta();
+    const franVyn = (e: Event) => {
+      const d = (e as CustomEvent<number>).detail;
+      if (typeof d === "number") setAntal(d);
+    };
+    window.addEventListener(HANDELSE, franVyn);
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible" && monteradeVyer === 0) void hamta();
+    }, RAKNARE_MS);
+    return () => {
+      window.removeEventListener(HANDELSE, franVyn);
+      window.clearInterval(id);
+    };
+  }, [aktiv, hamta]);
+  return aktiv ? antal : 0;
+}

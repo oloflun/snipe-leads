@@ -7,6 +7,7 @@ import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
+import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KonversationerVy } from "@/components/crm/app/iris/KonversationerVy";
@@ -37,6 +38,7 @@ import { svaraKampanjer } from "./svar/kampanjer";
 import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
 import { svaraTestchatt } from "./svar/testchatt";
+import { svaraOverlamnade } from "./svar/overlamnade";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1488,6 +1490,9 @@ function fangaAnrop() {
     // Testchatten (steg 5.8): före Företaget, som annars tar `/kb/extrahera`.
     const testchatt = iForhandsvisning ? svaraTestchatt(url, init) : null;
     if (testchatt) return testchatt;
+    // De överlämnade samtalen (steg 5.9): `/chattar` har inga andra svar.
+    const overlamnade = iForhandsvisning ? svaraOverlamnade(url, init) : null;
+    if (overlamnade) return overlamnade;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
     // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.
@@ -1641,6 +1646,7 @@ export function CrmForhandsvisning({
         {visad === "kundtjanst" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}
         {visad === "kundtjanst/arenden" ? <ArendenVy bas={bas} /> : null}
         {visad === "kundtjanst/testchatt" ? <TestchattVy /> : null}
+        {visad === "kundtjanst/overlamnade" ? <OverlamnadeVy /> : null}
         {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
         {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}

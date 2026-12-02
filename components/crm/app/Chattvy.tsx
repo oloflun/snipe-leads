@@ -30,6 +30,11 @@
  *   längst ned växer (ett kort som blir klart, rättningsrutan som öppnas) om
  *   man redan stod vid botten. Den som rullat upp för att läsa lämnas i fred.
  *
+ * - **Överlämnade samtal** (steg 5.9, `kundtjanst/OverlamnadeVy.tsx`): inläggen
+ *   `kund`, `agent` och `medarbetare` bär en `meta` (vem och när) under bubblan,
+ *   `skickaMed="ctrl"` gör att Ctrl+Enter skickar och Enter ger ny rad (ett längre
+ *   svar till en kund), `rader` ger fältet fler rader och `tips` står under fältet.
+ *
  * Svaren visas med `dir="auto"`, så att ett höger-till-vänster-språk fungerar.
  * Flödet är `role="log"` med `aria-live="polite"`: ett nytt svar läses upp utan
  * att man letar efter det. Bubblans färger står i crm-vyer.css (`.crm-bubbla`).
@@ -49,10 +54,10 @@ const klasser = (...delar: (string | false | null | undefined)[]) => delar.filte
 /** Ett inlägg i flödet. `kort` är fritt innehåll i flödets bredd. */
 export type Chattinlagg =
   | { id: string; slag: "egen"; text: string; bild?: string | null }
-  | { id: string; slag: "agent"; text: string; under?: React.ReactNode }
+  | { id: string; slag: "agent"; text: string; under?: React.ReactNode; meta?: React.ReactNode }
   /** En kunds meddelande i ett samtal som en medarbetare svarar i: till vänster, aldrig "Agenten svarade". */
-  | { id: string; slag: "kund"; text: string }
-  | { id: string; slag: "medarbetare"; text: string }
+  | { id: string; slag: "kund"; text: string; meta?: React.ReactNode }
+  | { id: string; slag: "medarbetare"; text: string; meta?: React.ReactNode }
   | { id: string; slag: "system"; text: string }
   | { id: string; slag: "kort"; innehall: React.ReactNode };
 
@@ -74,7 +79,10 @@ export function Chattvy({
   faltEtikett,
   platshallare,
   verktyg,
-  ovanfor
+  ovanfor,
+  skickaMed = "enter",
+  rader = 1,
+  tips
 }: Readonly<{
   /** Flödets namn för skärmläsare ("Samtal med supportagenten"). */
   etikett: string;
@@ -105,6 +113,12 @@ export function Chattvy({
   verktyg?: React.ReactNode;
   /** Något som står fast ovanför flödet (inget i testchatten). */
   ovanfor?: React.ReactNode;
+  /** `enter` (standard): Enter skickar, Skift+Enter ger ny rad. `ctrl`: Ctrl+Enter (Cmd+Enter) skickar, Enter ger ny rad. */
+  skickaMed?: "enter" | "ctrl";
+  /** Fältets höjd i rader. */
+  rader?: number;
+  /** En rad under fältet ("Ctrl+Enter skickar."), när fältet inte är avstängt. */
+  tips?: string;
 }>) {
   const { text } = useLocale();
   const rulla = useRef<HTMLDivElement>(null);
@@ -201,8 +215,9 @@ export function Chattvy({
           <div
             className="flex items-end gap-2"
             onKeyDown={(e) => {
-              // Enter skickar, Skift+Enter ger ny rad. Inte mitt i en teckenkomposition (IME).
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") {
+              // Enter skickar, Skift+Enter ger ny rad (`skickaMed="ctrl"`: Ctrl+Enter skickar). Inte mitt i en teckenkomposition (IME).
+              const tangent = skickaMed === "ctrl" ? e.ctrlKey || e.metaKey : !e.shiftKey;
+              if (e.key === "Enter" && tangent && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") {
                 e.preventDefault();
                 skicka();
               }
@@ -239,7 +254,7 @@ export function Chattvy({
                 isLabelHidden
                 value={varde}
                 onChange={(v) => onVarde(v)}
-                rows={1}
+                rows={rader}
                 htmlMaxLength={maxLangd}
                 placeholder={platshallare ?? text({ sv: "Skriv här…", en: "Type here…" })}
                 isDisabled={Boolean(avstangd)}
@@ -258,7 +273,7 @@ export function Chattvy({
               isDisabled={!kanSkicka}
             />
           </div>
-          {avstangd ? <p className="text-[0.8125rem] leading-5 text-ink-muted">{avstangd}</p> : null}
+          {avstangd ? <p className="text-[0.8125rem] leading-5 text-ink-muted">{avstangd}</p> : tips ? <p className="text-[0.8125rem] leading-5 text-ink-muted">{tips}</p> : null}
         </form>
       </div>
     </div>
@@ -287,13 +302,14 @@ function Inlagg({ inlagg: i }: Readonly<{ inlagg: Chattinlagg }>) {
   }
   if (i.slag === "medarbetare") {
     return (
-      <div className="flex justify-start">
+      <div className="flex flex-col items-start gap-1">
         <div className="crm-bubbla crm-bubbla-medarbetare flex flex-col items-start gap-1.5">
           <Badge variant="green" label={text({ sv: "Medarbetare", en: "Team member" })} />
           <div dir="auto" className="whitespace-pre-wrap break-words">
             {i.text}
           </div>
         </div>
+        <Meta meta={i.meta} />
       </div>
     );
   }
@@ -310,13 +326,14 @@ function Inlagg({ inlagg: i }: Readonly<{ inlagg: Chattinlagg }>) {
   }
   if (i.slag === "kund") {
     return (
-      <div className="flex justify-start">
+      <div className="flex flex-col items-start gap-1">
         <div className="crm-bubbla crm-bubbla-agent" data-chatt-roll="kund">
           <span className="sr-only">{text({ sv: "Kunden skrev: ", en: "The customer wrote: " })}</span>
           <div dir="auto" className="whitespace-pre-wrap break-words">
             {i.text}
           </div>
         </div>
+        <Meta meta={i.meta} />
       </div>
     );
   }
@@ -328,7 +345,13 @@ function Inlagg({ inlagg: i }: Readonly<{ inlagg: Chattinlagg }>) {
           {i.text}
         </div>
       </div>
+      <Meta meta={i.meta} />
       {i.under}
     </div>
   );
+}
+
+/** Vem och när, under bubblan (överlämnade samtal). Inget när vyn inte lämnar något. */
+function Meta({ meta }: Readonly<{ meta?: React.ReactNode }>) {
+  return meta ? <div className="px-1 text-[0.75rem] leading-5 text-ink-muted">{meta}</div> : null;
 }

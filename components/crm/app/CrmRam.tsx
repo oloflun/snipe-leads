@@ -152,6 +152,8 @@ function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: 
       <span className="sr-only">
         {slag === "ringidag"
           ? text({ sv: " att ringa i dag", en: " to call today" })
+          : slag === "overlamnade"
+            ? text({ sv: " väntar på svar", en: " waiting for a reply" })
           : tal === 1
             ? text({ sv: " oläst", en: " unread" })
             : text({ sv: " olästa", en: " unread" })}
@@ -172,11 +174,13 @@ function Kategoripost({
   oppna
 }: Readonly<{ kategori: SynligKategori; bas: string; aktiv: boolean; oppna: () => void }>) {
   const { text } = useLocale();
-  const { antal } = useNotiser();
-  const tal = kategori.poster.some((p) => p.raknare === "leadsnotiser") ? antal : 0;
+  const { antal, overlamnade } = useNotiser();
+  // Support bär de överlämnade samtalen som väntar (steg 5.9), Leads de olästa notiserna.
+  const slag: Raknare = kategori.poster.some((p) => p.raknare === "overlamnade") ? "overlamnade" : "leadsnotiser";
+  const tal = slag === "overlamnade" ? overlamnade : kategori.poster.some((p) => p.raknare === "leadsnotiser") ? antal : 0;
   const slut = (
     <span className="flex items-center gap-1.5">
-      <Railtal tal={tal} />
+      <Railtal tal={tal} slag={slag} />
       <Icon icon={ChevronRight} size="sm" color="secondary" />
     </span>
   );
@@ -252,8 +256,8 @@ function Blad({ children, publikDemo = false }: Readonly<{ children: React.React
 /** En post ur registret i sidofältet, med sitt tal (Leads: olästa notiser) när den har ett. */
 function Menypost({ post, bas, vald }: Readonly<{ post: Navpost; bas: string; vald: boolean }>) {
   const { text } = useLocale();
-  const { antal, ringIdag } = useNotiser();
-  const tal = post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : 0;
+  const { antal, ringIdag, overlamnade } = useNotiser();
+  const tal = post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : post.raknare === "overlamnade" ? overlamnade : 0;
   return (
     <SideNavItem
       label={text(post.kortnamn ?? post.namn)}
@@ -413,7 +417,7 @@ function Ram({
           <LinkProvider component={NextLink}>
             <SkaletsAtgarder atgarder={atgarder}>
             <SynklageKalla pa={crm}>
-            <NotisKalla pa={notiser && products.includes("leads")} bas={bas}>
+            <NotisKalla pa={notiser && products.includes("leads")} support={notiser && products.includes("support")} bas={bas}>
             <AppShell
               variant="elevated"
               contentPadding={0}

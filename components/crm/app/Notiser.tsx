@@ -14,6 +14,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { navpost } from "@/lib/crm/navigering";
 import { useRingIdag } from "@/lib/crm/iris/samtal";
+import { useOverlamnade } from "@/components/crm/app/kundtjanst/overlamnadeRaknare";
 import { useLocale } from "@/lib/i18n";
 import { klassText, meddelaNotiser, notisEtikett, useNotisantal, type Notis } from "@/lib/leads/konversationer";
 import { leadsAnrop } from "@/lib/leads/suite";
@@ -35,16 +36,21 @@ import { leadsAnrop } from "@/lib/leads/suite";
  * Nästa vy som visar notiser återanvänder `useNotiser()` och `NotisKlocka`.
  */
 
-/** `ringIdag`: samtal att ringa i dag i båda listorna (lib/crm/iris/samtal.ts), talet på posten Samtal (`raknare: "ringidag"`). */
-type Notislage = { pa: boolean; antal: number; ringIdag: number; bas: string };
+/**
+ * `ringIdag`: samtal att ringa i dag i båda listorna (lib/crm/iris/samtal.ts), talet på posten Samtal (`raknare: "ringidag"`).
+ * `overlamnade`: överlämnade samtal där kunden väntar (kundtjanst/overlamnadeRaknare.ts), talet på posten Överlämnade.
+ */
+type Notislage = { pa: boolean; antal: number; ringIdag: number; overlamnade: number; bas: string };
 
-const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, bas: "/crm" });
+const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, overlamnade: 0, bas: "/crm" });
 
-export function NotisKalla({ pa, bas, children }: Readonly<{ pa: boolean; bas: string; children: React.ReactNode }>) {
+export function NotisKalla({ pa, support = false, bas, children }: Readonly<{ pa: boolean; support?: boolean; bas: string; children: React.ReactNode }>) {
   const antal = useNotisantal(pa);
   // Bara när registret visar posten Samtal; samma grind som notiserna (inloggad, inte demo, produkten Leads).
   const ringIdag = useRingIdag(pa && navpost("iris/samtal")?.byggd === true);
-  return <Kontext.Provider value={{ pa, antal, ringIdag, bas }}>{children}</Kontext.Provider>;
+  // Samma grind för supporten: inloggad, inte demo, produkten Support (steg 5.9).
+  const overlamnade = useOverlamnade(support && navpost("kundtjanst/overlamnade")?.byggd === true);
+  return <Kontext.Provider value={{ pa, antal, ringIdag, overlamnade, bas }}>{children}</Kontext.Provider>;
 }
 
 export const useNotiser = () => useContext(Kontext);

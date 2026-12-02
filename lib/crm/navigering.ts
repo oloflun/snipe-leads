@@ -33,8 +33,8 @@ export const KATEGORIER: { nyckel: Kategori; namn: Localized; ikon: LucideIcon; 
   { nyckel: "plattform", namn: { sv: "Plattform", en: "Platform" }, ikon: ShieldCheck, ton: "mineral" }
 ];
 
-/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, och samtal att ringa i dag. */
-export type Raknare = "leadsnotiser" | "ringidag";
+/** Talen som kan stå på en menypost. Skalet räknar dem (Notiser.tsx): olästa notiser, samtal att ringa i dag och överlämnade samtal som väntar på svar. */
+export type Raknare = "leadsnotiser" | "ringidag" | "overlamnade";
 
 export type Navpost = {
   /** Postens nyckel, samma som vägen under `/crm`: `bolag`, `iris/leads`. */
@@ -121,6 +121,9 @@ export const NAVPOSTER: Navpost[] = [
   // Steg 5.8: testchatten, agenten mot arbetsytans egen kunskapsbas (components/crm/app/kundtjanst/TestchattVy.tsx).
   // Syns för läsrollen också: vyn visar då att den bara kan läsas, i stället för att posten försvinner (SU-200).
   fran("testchatt", "kundtjanst", { nyckel: "kundtjanst/testchatt", produkt: "support" }),
+  // Steg 5.9: samtalen supportagenten lämnat över till en människa (components/crm/app/kundtjanst/OverlamnadeVy.tsx),
+  // med räknaren för samtal där kunden väntar på svar.
+  fran("overlamnade", "kundtjanst", { nyckel: "kundtjanst/overlamnade", produkt: "support", raknare: "overlamnade" }),
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
   fran("utvecklare", "data", { tillagg: "crm" })

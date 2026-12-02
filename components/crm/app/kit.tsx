@@ -23,6 +23,7 @@ import {
   Copy,
   FilePen,
   Globe,
+  HandHelping,
   Handshake,
   Inbox,
   LayoutDashboard,
@@ -66,7 +67,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "synk" | "sparrar" | "utvecklare" | "installningar";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -96,6 +97,8 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   arenden: { ton: "mossa", ikon: Inbox, namn: { sv: "Ärenden", en: "Cases" } },
   // Kundtjänstens testchatt (/crm/kundtjanst/testchatt, steg 5.8): blått, bredvid ärendenas mossa, med pratbubblan.
   testchatt: { ton: "bla", ikon: MessageCircle, namn: { sv: "Testchatt", en: "Test chat" } },
+  // Kundtjänstens överlämnade samtal (/crm/kundtjanst/overlamnade, steg 5.9): ockra, som ett samtal som väntar på en människa, med handen.
+  overlamnade: { ton: "ockra", ikon: HandHelping, namn: { sv: "Överlämnade", en: "Handed over" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
