@@ -118,6 +118,9 @@ export const NAVPOSTER: Navpost[] = [
   },
   // Steg 5.7: ärendena, med vyerna Ärenden, Testmail och Dolda (components/crm/app/kundtjanst/ArendenVy.tsx).
   fran("arenden", "kundtjanst", { nyckel: "kundtjanst/arenden", produkt: "support" }),
+  // Steg 5.8: testchatten, agenten mot arbetsytans egen kunskapsbas (components/crm/app/kundtjanst/TestchattVy.tsx).
+  // Syns för läsrollen också: vyn visar då att den bara kan läsas, i stället för att posten försvinner (SU-200).
+  fran("testchatt", "kundtjanst", { nyckel: "kundtjanst/testchatt", produkt: "support" }),
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
   fran("utvecklare", "data", { tillagg: "crm" })

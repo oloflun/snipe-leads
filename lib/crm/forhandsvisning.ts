@@ -57,7 +57,7 @@ export const PUBLIK_DEMOLAGE: DashboardState = {
 export const KANDA_VYER = [
   "oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare",
   "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer",
-  "kundtjanst", "kundtjanst/arenden"
+  "kundtjanst", "kundtjanst/arenden", "kundtjanst/testchatt"
 ] as const;
 
 /**
