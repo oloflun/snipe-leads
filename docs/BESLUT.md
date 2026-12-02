@@ -9,6 +9,40 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-02 — Resten av migreringen byggs nu (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-02).** "Du ska köra genom allt som är kvar", och på frågan om ordningen:
+"kör vidare sen och gör allt klart som återstår, du behöver ej stanna upp och vänta innan du kan hoppa på
+nästa steg".
+
+**Det betyder.** De obyggda stegen i fas 5 byggs i tur och ordning (`docs/crm/STATUS-MIGRERING.md`):
+kontots och plattformens inställningar, Kom igång, Att göra, inloggning och onboarding i CRM:ets form,
+adminytan och kvitton. Varje steg byggs, granskas och rättas som förut.
+
+**Val som gjordes under bygget, med skälen (Sebbes agent).**
+
+- **Demons luckor (statusens 5.22) byggs inte.** Beställningen har ett uttryckligt STOPP tills Anton
+  beslutat om `/demo/crm`, demoförfrågningarna och Duo-demon, och en av frågorna gäller personuppgifter
+  som samlas in utan att någon läser dem. Det är inget en byggare ska avgöra.
+- **Att göra byggs utanför menyn.** Beställningen säger att Anton avgör var kön står. Sidan byggs, men
+  posten får `iMenyn: false` som Lärande, så att placeringen fortfarande är hans: en rad i
+  `lib/crm/navigering.ts` lägger den i menyn.
+- **En ny sektion lovar aldrig mer än dagens sida.** Notiser sparar ett val som ingen kod läser. Den nya
+  sektionen säger det dagens sida säger och inget mer, och saken ligger hos Anton.
+- **Dataskyddstexten säger bara det som går att belägga.** Texten möter kunder som fått en begäran från en
+  registrerad. Varje mening pekar på en rad i `scripts/gdpr_radera.py` eller integritetspolicyn, och det
+  som inte går att belägga hänvisas dit. Anton bör läsa den innan den når kunder.
+- **Plattformens sektioner svarar 404 också för en admin i kundbesök och demovy.** Dagens sidor släppte
+  igenom adminen där. Instruktionerna gäller alla kunder och hör inte hemma i en vy där man tittar som en
+  av dem.
+- **Översiktens veckotal visar bara det diagrammen inte visar.** Regeln "två tal som säger nästan samma
+  sak" (2026-11-24) fällde Inkomna, Besvarade och Svar, som redan är diagrammens sista stapel.
+
+**I koden.** `components/crm/app/installningar/*Sektion.tsx`, `lib/crm/konto.ts`, `plattformen.ts`,
+`komigang.ts`, `components/crm/app/KomIgangKort.tsx`, `OversiktVy.tsx`.
+
+---
+
 ## 2026-12-02 — Hjälpens artiklar om supportens sidor, och vad Vilande betyder (Sebbe, Sebbes agent)
 
 **Beslutet (Sebbes ord 2026-12-02).** "Ja, skriv dem", på frågan om hjälpagentens artiklar om de nya

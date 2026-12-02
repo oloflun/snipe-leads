@@ -1062,3 +1062,73 @@ källans etiketter av testet.
 tills `CRM_FOR_KUNDER` sätts, och allt ovan är sett i förhandsvisningen (1440 och 390, ljust och mörkt)
 och prövat med tester. Efter releasen: gå igenom Kundtjänst som testkunden (ärende, utkast, testchatt,
 överlämnat samtal, en kanal och en integration med provanrop), och pröva spärrarna under kundbesök.
+
+### Resten av migreringen (Sebbes beställning 2026-12-02)
+
+Sebbe 2026-12-02: "Du ska köra genom allt som är kvar" och "kör vidare sen och gör allt klart som
+återstår, du behöver ej stanna upp och vänta innan du kan hoppa på nästa steg". Det som återstod stod i
+`docs/crm/STATUS-MIGRERING.md` § Fas 5. Varje steg byggs, granskas mot raderna och rättas som förut
+(Opus, en byggare eller rättare i taget; granskaren läser parallellt). Läget rad för rad står i STATUS.
+
+**Steg 5.5, Kontots inställningar** (`31ef8050`, rättat i `d1cef445`). Team, Plan och fakturering, Tillägg,
+Notiser, Tema och Dataskydd är sektioner i `/crm/installningar` och länkar inte längre till arbetsytan.
+De läser och skriver genom dagens serveråtgärder, inga nya vägar.
+
+- **Rättat efter granskningen:** notiserna gick att spara över personens riktiga val när hämtningen föll;
+  Snajp CRM kunde stå som "Provperiod, ingår fritt" när backenden inte svarat; Team sade att den inbjudna
+  läggs till vid nästa inloggning, men triggern körs bara när ett konto SKAPAS (`006_auth_selfheal.sql`), så
+  den som redan har ett konto läggs aldrig till; Plan visade inte produkterna för en manuellt satt plan.
+- **Dataskyddstexten (IN-143) är ny och juridiskt laddad: Anton bör läsa den.** Första versionen sade mer än
+  `scripts/gdpr_radera.py` gör ("allt som finns om adressen", och en lista över vad som står kvar som såg
+  fullständig ut). Den är omskriven så att varje mening går att belägga i skriptet eller i
+  integritetspolicyn: begäran skickas vidare till Snajp, svar inom en månad, spärrlistan står kvar,
+  bokföringsunderlaget är kundens. Resten hänvisas till policyn.
+- **För Anton, gäller dagens app också:** ingen kod läser `notification_preferences`. Sidan Notiser sparar
+  valet, men inget mejl om nytt lead eller eskalering skickas. Den nya sektionen lovar inte mer än dagens.
+- **Finns inte att bygga mot:** rollbyte och ta bort en medlem (ingen skrivväg), en kvittoinställning, och
+  Följer systemet i Tema (cookien `snajp.tema` bär ljust och mörkt, och `app/layout.tsx` stämplar temat).
+- **Läsrollen får ändra sina egna notiser** (som IN-121 säger). `sparaNotiser` stoppas inte på servern
+  under kundbesök: den skriver adminens egen rad, inte kundens, och vyn hämtar och sparar därför inget då.
+
+**Steg 5.6, Plattformens inställningar** (`e9961091`, rättat i `d1cef445`). Globala agentinstruktioner med
+förhandsgranskning, versioner och ett andra steg "Det här gäller alla kunder", och tvåstegsverifiering.
+
+- **Grinden sitter på servern och är skarpare än förut:** sidan svarar 404 för kund, läsroll, kundbesök och
+  adminens demovy (`plattformsvy` i `lib/crm/plattformen.ts`), och varje serveråtgärd kräver plattformsadmin
+  (`lib/actions/agentinstruktioner.ts`, `tvafaktor.ts`). Den publika demon svarar 404 på båda adresserna.
+- **Hemligheten, QR-koden och återställningskoderna** finns bara i React-state och försvinner när läget
+  byts. Inget i lagring, adress eller konsol; felrapporteringen läser ingen DOM.
+- **Rättat efter granskningen:** ändringen i `Forhandsgranskning.tsx` gjorde att kundens önskemål (Iris och
+  supportagenten) visade serverns svenska anmärkningar också i det engelska gränssnittet; de ritas nu bara
+  för plattformens instruktioner. Efter att tvåsteg slagits på stängs hela CRM:et vid nästa sidbyte tills
+  man loggat in med kod: det står nu i steget, med Logga ut.
+- **För Anton:** två admins som sparar instruktionerna samtidigt skriver tyst över varandra (PUT i
+  `admin_profil.py` har ingen versionskontroll; gäller dagens sida också). Med
+  `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN` på stänger `app/crm/layout.tsx` hela CRM:et för en admin utan
+  tvåfaktor, så inrullningen nås då bara på dagens `/settings/tvafaktor` (ingen inlåsning, `/admin` leder
+  dit). Backenden bär inte vem som sparade en version.
+
+**Steg 5.12, Kom igång och veckans utfall på översikten** (`df012f6c`, rättat i `3566a000`). Inget
+befintligt på `/crm` är flyttat eller ändrat: före-bilden `512-fore-oversikt-1440.png` mot
+`512-klar-bada-1440.png`.
+
+- **Kom igång** står mellan nyckeltalen och Väntar på dig hos en kund utan körningar de åtta senaste
+  veckorna (facits villkor), med steg per produkt som leder till de nya vyerna. Det försvinner vid första
+  körningen och visas aldrig i demon.
+- **Veckans utfall** står i foten på korten Leads och Support, och bara det diagrammen inte redan visar:
+  Skickade och Svarsfrekvens, och Eskalerade, vart och ett med länk till raderna bakom. Supportens tal
+  räknas ur `/support/oversikt` (som kortets diagram), inte ur `weekly_analytics` som OV-101 beskriver.
+- **Driftraden (AD-138)** syns bara för plattformsadmin i vyn admin.
+- **Rättat efter granskningen:** pollningen av webbplatsskanningen dog vid ett enda fel och gick också när
+  fliken var dold; meningen "Agenten besvarade N %" hade bakats in i en ny rad och står nu för sig som
+  förut; veckotalen upprepade diagrammens sista stapel; en admin på kundbesök fick veta att stegen görs av
+  någon annan, fast testkörning och testchatt är tillåtna där.
+- **För Anton, backend och sedan oktober:** `/support/oversikt` lämnar `drift` (modellnamn och tokens)
+  till varje kund och läsroll. Vyn döljer det, men svaret bär det (E3 i STATUS).
+- **Det här ur dagens översikt finns inte i det nya gränssnittet** (ersatt av Antons beslut 2026-11-28 om
+  att delarna får varsin översikt, men talen själva byggdes aldrig där): körningar per vecka med
+  testkörningar, kundens kostnad i kronor, dygnsbudgeten med ringen, och listan per dag (OV-024,
+  OV-027–OV-030, OV-038, OV-039, OV-041). De byggs in i delarnas översikter i ett eget steg.
+- **Fyra bilder visar de gamla veckotalen** (`512-ny-bada-1440-morkt`, `512-ny-bada-390`,
+  `512-ny-bada-390-morkt`, `512-ny-leads-utan-crm-1440`): inte omtagna.
+
