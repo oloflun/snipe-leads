@@ -69,6 +69,51 @@ const Etikett = ({ children, id }: Readonly<{ children: React.ReactNode; id?: st
   </span>
 );
 
+/**
+ * Ändringarna i förhandsgranskningens form: varje ändring med sin etikett (Läggs
+ * till, Ersätts, Tas bort) och sitt skäl, före och efter sida vid sida på bred
+ * skärm. Lärande (steg 5.11) visar med den vad ett godkänt förslag lägger till.
+ */
+export function Andringslista({
+  andringar,
+  efterEtikett,
+  enSpalt = false
+}: Readonly<{
+  andringar: Andring[];
+  /** Etiketten över det nya ("Efter"). */
+  efterEtikett?: string;
+  /** Före och efter under varandra också på bred skärm: i en panel, där två spalter blir för smala. */
+  enSpalt?: boolean;
+}>) {
+  const { text } = useLocale();
+  return (
+    <ol className="flex flex-col" aria-label={text({ sv: "Ändringar", en: "Changes" })}>
+      {andringar.map((a, i) => (
+        <li key={i} className="flex flex-col gap-2.5 border-b border-ink/[0.07] py-3.5 first:pt-0 last:border-b-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge variant={TYP[a.typ].variant} label={text(TYP[a.typ].namn)} />
+            {a.skal ? <span className="min-w-0 text-[0.875rem] text-ink2">{a.skal}</span> : null}
+          </span>
+          <div className={enSpalt ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+            {a.typ !== "lagg_till" && a.befintlig ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Etikett>{text({ sv: "Före", en: "Before" })}</Etikett>
+                <Textblock struken>{a.befintlig}</Textblock>
+              </div>
+            ) : null}
+            {a.typ !== "ta_bort" && a.ny ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Etikett>{efterEtikett ?? text({ sv: "Efter", en: "After" })}</Etikett>
+                <Textblock>{a.ny}</Textblock>
+              </div>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Forhandsgranskning({
   anrop,
   id,
@@ -365,30 +410,7 @@ export function Forhandsgranskning({
                   {bakning.andringar.length === 0 ? (
                     <Text color="secondary">{text({ sv: "Förhandsgranskningen ändrar ingenting i dokumentet.", en: "The preview changes nothing in the document." })}</Text>
                   ) : (
-                    <ol className="flex flex-col" aria-label={text({ sv: "Ändringar", en: "Changes" })}>
-                      {bakning.andringar.map((a, i) => (
-                        <li key={i} className="flex flex-col gap-2.5 border-b border-ink/[0.07] py-3.5 first:pt-0 last:border-b-0">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <Badge variant={TYP[a.typ].variant} label={text(TYP[a.typ].namn)} />
-                            {a.skal ? <span className="min-w-0 text-[0.875rem] text-ink2">{a.skal}</span> : null}
-                          </span>
-                          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            {a.typ !== "lagg_till" && a.befintlig ? (
-                              <div className="flex min-w-0 flex-col gap-1.5">
-                                <Etikett>{text({ sv: "Före", en: "Before" })}</Etikett>
-                                <Textblock struken>{a.befintlig}</Textblock>
-                              </div>
-                            ) : null}
-                            {a.typ !== "ta_bort" && a.ny ? (
-                              <div className="flex min-w-0 flex-col gap-1.5">
-                                <Etikett>{text({ sv: "Efter", en: "After" })}</Etikett>
-                                <Textblock>{a.ny}</Textblock>
-                              </div>
-                            ) : null}
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
+                    <Andringslista andringar={bakning.andringar} />
                   )}
                   {dialogfel ? <Banner status="error" container="card" title={text({ sv: "Det gick inte att spara", en: "Could not save" })} description={text(dialogfel)} /> : null}
                 </div>

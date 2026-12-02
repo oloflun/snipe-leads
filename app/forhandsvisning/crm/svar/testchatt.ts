@@ -15,9 +15,9 @@
  * - `POST /testchatt/samtal` `{ customer_email }` → `{ overlamnad, meddelanden: [{ id, author,
  *   content, created_at }] }`; 422 när adressen inte är en chattsession. Samtalet ligger i
  *   sessionStorage, så att det finns kvar efter en omladdning som hos backenden.
- * - `GET /agent/forslag?status=ny` → `{ suggestions }`; `POST /agent/forslag/{id}/godkann` →
- *   `{ suggestion, created_article }`, `/avfard` → `{ suggestion }`, `/arende` → 201 `{ ticket,
- *   suggestion }`; 404 "Förslaget finns inte.".
+ * - Agentens förslag (`/agent/forslag`, godkänn, avfärda, öppna som ärende) svarar
+ *   svar/larande.ts, som Lärande delar: ett förslag agenten lägger här (`nyttForslag`) står
+ *   där också.
  * - `POST /agent/feedback` `{ run_id, verdict, corrected_output? }` → 201 `{ feedback, eval_case }`.
  * - `POST /kb/extrahera` `{ filename, data_url }` → `{ text, sidor, varning }`; 422 `{ detail }`.
  *   `POST /kb` svarar svar/foretaget.ts.
@@ -37,11 +37,11 @@
  * exempel här och bara här.
  */
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import { nyttForslag } from "./larande";
 
 type Rad = { id: string; author: "customer" | "agent" | "human"; content: string; created_at: string };
 type Samtal = { rader: Rad[]; overlamnad: boolean; medarbetareVid: number | null; medarbetareSvarat: boolean };
 type Jobb = { skapad: number; svar: string; overlamnad: boolean; runId: string; fel: { error: string; kod?: string } | null; bokford: boolean };
-type Forslag = { id: string; kind: string; title: string; content: { title: string; content: string }; status: string; created_at: string };
 
 const json = (kropp: unknown, status = 200) => new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
 const vanta = (svar: () => Response, ms = 220) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
@@ -166,9 +166,7 @@ function svarFor(fraga: string, harBild: boolean): { svar: string; overlamnad: b
 // ---- Jobben och förslagen -------------------------------------------------------------------
 
 const JOBB = new Map<string, Jobb>();
-const FORSLAG: Forslag[] = [];
 let jobbnr = 0;
-let forslagsnr = 0;
 let feedbacknr = 0;
 let forstaForsoket = true;
 
@@ -235,15 +233,8 @@ function nyttJobb(fraga: string, harBild: boolean): Response {
         : null;
   JOBB.set(id, { skapad: Date.now(), svar: u.svar, overlamnad: u.overlamnad, runId: `kor-${jobbnr}`, fel, bokford: false });
   if (u.forslag && !fel) {
-    // Förslaget skapas medan agenten arbetar, efter att fliken öppnades.
-    FORSLAG.unshift({
-      id: `forslag-${++forslagsnr}`,
-      kind: "kb_article",
-      title: u.forslag.title,
-      content: { title: u.forslag.title, content: u.forslag.content },
-      status: "ny",
-      created_at: new Date().toISOString()
-    });
+    // Förslaget skapas medan agenten arbetar, efter att fliken öppnades. Det står i Lärande också.
+    nyttForslag(u.forslag);
   }
   return json({ job_id: id, status: "processing" }, 202);
 }
@@ -260,7 +251,8 @@ function las(init?: RequestInit): Record<string, unknown> {
 export function svaraTestchatt(url: URL, init?: RequestInit): Promise<Response> | null {
   const v = url.pathname.replace(/^\/api\/snajp-support/, "");
   const metod = (init?.method ?? "GET").toUpperCase();
-  const mina = v.startsWith("/testchatt") || v.startsWith("/agent/forslag") || v === "/agent/feedback" || v === "/kb/extrahera";
+  // `/agent/forslag` och domarnas `GET /agent/feedback` svarar svar/larande.ts.
+  const mina = v.startsWith("/testchatt") || (v === "/agent/feedback" && metod === "POST") || v === "/kb/extrahera";
   if (!mina) return null;
   // Proxyn tar ingen skrivning från läsrollen (app/api/snajp-support/_auth.ts), inte heller samtalets POST.
   if (metod !== "GET" && lage("roll") === "lasare") return vanta(() => json(LASROLL, 403), 120);
@@ -303,27 +295,6 @@ export function svaraTestchatt(url: URL, init?: RequestInit): Promise<Response> 
       }
       return json({ overlamnad: s.overlamnad, meddelanden: s.rader });
     }, 200);
-  }
-
-  if (v === "/agent/forslag" && metod === "GET") {
-    const status = url.searchParams.get("status");
-    return vanta(() => json({ suggestions: FORSLAG.filter((f) => !status || f.status === status) }));
-  }
-  const beslut = v.match(/^\/agent\/forslag\/([^/]+)\/(godkann|avfard|arende)$/);
-  if (beslut && metod === "POST") {
-    return vanta(() => {
-      const f = FORSLAG.find((x) => x.id === decodeURIComponent(beslut[1]));
-      if (!f) return json({ detail: "Förslaget finns inte." }, 404);
-      if (beslut[2] === "godkann") {
-        f.status = "godkand";
-        return json({ suggestion: f, created_article: { id: `kb-${f.id}`, title: f.content.title } });
-      }
-      if (beslut[2] === "avfard") {
-        f.status = "avfard";
-        return json({ suggestion: f });
-      }
-      return json({ ticket: { id: `arende-${f.id}`, status: "open", subject: f.title }, suggestion: f }, 201);
-    }, 500);
   }
 
   if (v === "/agent/feedback" && metod === "POST") {

@@ -730,17 +730,26 @@ export function kbArtiklar(titel: string, innehall: string, delord: (i: number, 
 // Agentens förslag
 // ---------------------------------------------------------------------------
 
-/** Ett förslag ur `GET /api/agent/forslag?status=ny`. */
+/**
+ * Ett förslag ur `GET /api/agent/forslag` (agent_suggestions, migration 051). Samma
+ * typ i testchatten och i Lärande (lib/crm/larande.ts). `content` är jsonb: en
+ * kunskapsartikel bär `{title, content, category}`, en marknadsinsikt `{gap,
+ * icp_adjustment, evidence}`. Bara de fälten läses, aldrig något annat.
+ */
 export type RaForslag = {
   id: string;
+  /** `support` eller `leads` (migration 051 tillåter inget annat). */
+  agent_type?: string;
   kind: string;
   title: string;
-  content: { title?: string; content?: string; gap?: string; icp_adjustment?: string } | string;
+  content: { title?: string; content?: string; category?: string; gap?: string; icp_adjustment?: string; evidence?: unknown[] } | string;
+  /** `ny`, `godkand` eller `avfard`. */
   status: string;
   created_at: string;
 };
 
-function tolkaJson(s: string): Record<string, unknown> {
+/** jsonb kan nå klienten som sträng beroende på proxyled: ett objekt, eller tomt. */
+export function tolkaJson(s: string): Record<string, unknown> {
   try {
     const v: unknown = JSON.parse(s);
     return v && typeof v === "object" ? (v as Record<string, unknown>) : {};

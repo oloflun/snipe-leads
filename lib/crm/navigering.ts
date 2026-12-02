@@ -57,6 +57,11 @@ export type Navpost = {
   byggd: boolean;
   /** Ett tal på posten (ockra, som `crm-railtal`). */
   raknare?: Raknare;
+  /**
+   * Falskt för en vy som inte står i sidofältet men nås med sin adress och i
+   * kommandopaletten, som dagens förhandsvyer utanför menyn (OV-100). Saknas: i menyn.
+   */
+  iMenyn?: boolean;
 };
 
 /** De vyer som har ett objekt i verktygslådan (kit.tsx: OBJEKT), med namn, ikon och ton därifrån. */
@@ -124,6 +129,10 @@ export const NAVPOSTER: Navpost[] = [
   // Steg 5.9: samtalen supportagenten lämnat över till en människa (components/crm/app/kundtjanst/OverlamnadeVy.tsx),
   // med räknaren för samtal där kunden väntar på svar.
   fran("overlamnade", "kundtjanst", { nyckel: "kundtjanst/overlamnade", produkt: "support", raknare: "overlamnade" }),
+  // Steg 5.11: Lärande, agenternas förslag att godkänna eller avfärda (components/crm/app/LarandeVy.tsx).
+  // Som i dag (OV-080, OV-100): utanför menyn, för alla inloggade och utan produktgrind (båda agenterna
+  // föreslår). Den nås med adressen, från supportöversiktens luckor och i kommandopaletten.
+  fran("larande", undefined, { iMenyn: false }),
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
   fran("utvecklare", "data", { tillagg: "crm" })
@@ -157,16 +166,19 @@ export function synligaPoster(lage: Navlage): Navpost[] {
   return NAVPOSTER.filter((p) => p.byggd && narbar(p, lage));
 }
 
+/** Posterna sidofältet visar: de synliga, utom de som står utanför menyn (`iMenyn: false`). */
+const iMenyn = (p: Navpost) => p.iMenyn !== false;
+
 /** De fasta posterna överst (Översikt). */
 export function fastaPoster(lage: Navlage): Navpost[] {
-  return synligaPoster(lage).filter((p) => !p.kategori);
+  return synligaPoster(lage).filter((p) => !p.kategori && iMenyn(p));
 }
 
 export type SynligKategori = (typeof KATEGORIER)[number] & { poster: Navpost[] };
 
 /** Kategorierna med sina synliga poster. En kategori utan synlig post är borta. */
 export function synligaKategorier(lage: Navlage): SynligKategori[] {
-  const poster = synligaPoster(lage);
+  const poster = synligaPoster(lage).filter(iMenyn);
   return KATEGORIER.map((k) => ({ ...k, poster: poster.filter((p) => p.kategori === k.nyckel) })).filter((k) => k.poster.length > 0);
 }
 

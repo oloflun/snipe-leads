@@ -76,16 +76,23 @@ function Underrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
  * Driften visas bara för plattformsadmin i vyn admin, och dess fält läses bara
  * där (utom `drift.kb_artiklar`, som kunskapsbasens träffbild visar för alla).
  *
- * `publikDemo` (/demo): Lärande är den riktiga arbetsytan, bakom inloggning, så
- * där står luckorna utan länk. Ärenden finns i demon med exempeldata.
+ * Luckorna leder till förslaget i Lärande (steg 5.11, `?forslag=<id>`), under samma
+ * rot som vyn: i CRM:et, i förhandsvisningen och i den publika demon, där Lärande
+ * finns med exempeldata som Ärenden.
  */
-export function SupportOversiktVy({ publikDemo = false, bas = "/crm" }: Readonly<{ publikDemo?: boolean; bas?: string }>) {
+export function SupportOversiktVy({
+  bas = "/crm"
+}: Readonly<{
+  /** Den publika demon (/demo). Sedan steg 5.11 skiljer inget: Lärande finns där med exempeldata. */
+  publikDemo?: boolean;
+  bas?: string;
+}>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const { isPlatformAdmin, vy } = useDashboard();
-  /** Ärenden (steg 5.7), och dagens Lärande eller ingenting i den publika demon. */
+  /** Ärenden (steg 5.7) och Lärande (steg 5.11), under samma rot som vyn. */
   const arenden = `${bas}/kundtjanst/arenden`;
-  const larande = publikDemo ? undefined : "/dashboard/larande";
+  const larande = (id: string) => `${bas}/larande?forslag=${encodeURIComponent(id)}`;
   const svar = useSvar<Svar>(() => irisAnrop<Svar>("/support/oversikt"));
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
   const utkast = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>(`/inbox?status=awaiting_approval&limit=${UTKAST_HAMTAS}`)).emails ?? []);
@@ -302,7 +309,7 @@ export function SupportOversiktVy({ publikDemo = false, bas = "/crm" }: Readonly
                   ) : (
                     <ul className="-mx-2 flex flex-col">
                       {s.kb_luckor.rader.slice(0, 5).map((r) => (
-                        <Kortrad key={r.id} href={larande} rubrik={r.titel} ton="ockra" tid={r.created_at} />
+                        <Kortrad key={r.id} href={larande(r.id)} rubrik={r.titel} ton="ockra" tid={r.created_at} />
                       ))}
                     </ul>
                   )}
