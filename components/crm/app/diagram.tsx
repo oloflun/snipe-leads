@@ -21,7 +21,8 @@ const TIPSRUTA =
   "rounded-[10px] bg-paper px-3 py-2 text-[0.8125rem] text-ink shadow-[0_0_0_1px_oklch(var(--ink)/0.1),0_8px_24px_oklch(var(--seal)/0.1)]";
 const TIPSLAGER = { zIndex: 5, outline: "none" } as const;
 
-export type Ringdel = { nyckel: string; namn: Localized; antal: number; farg: string; ton: Ton | "fara" | null };
+/** `fler`: delens antal är ett tak (svaret gav inte fler), och talet står med plustecken ("50+"), liksom totalen. */
+export type Ringdel = { nyckel: string; namn: Localized; antal: number; farg: string; ton: Ton | "fara" | null; fler?: boolean };
 
 /**
  * Ringen: delarna runt om, totalen i mitten, förklaringen bredvid (under på
@@ -50,7 +51,9 @@ export function Ringdiagram({
   const synliga = delar.filter((d) => d.antal > 0);
   const totalt = Math.max(helt ?? 0, synliga.reduce((s, d) => s + d.antal, 0));
   const andel = (n: number) => (totalt > 0 ? Math.round((n / totalt) * 100) : 0);
-  const beskrivning = synliga.map((d) => `${text(d.namn)} ${d.antal}`).join(", ");
+  const plus = (d: { fler?: boolean }) => (d.fler ? "+" : "");
+  const totalPlus = synliga.some((d) => d.fler) ? "+" : "";
+  const beskrivning = synliga.map((d) => `${text(d.namn)} ${d.antal}${plus(d)}`).join(", ");
   const inre = Math.round(storlek * 0.34);
   const enheten = (n: number) => text(n === 1 && enhetEtt ? enhetEtt : enhet);
 
@@ -60,7 +63,7 @@ export function Ringdiagram({
         className="relative shrink-0"
         style={{ width: storlek, height: storlek }}
         role="img"
-        aria-label={`${text(etikett)}: ${tal(totalt)} ${enheten(totalt)}, ${beskrivning}`}
+        aria-label={`${text(etikett)}: ${tal(totalt)}${totalPlus} ${enheten(totalt)}, ${beskrivning}`}
       >
         <PieChart width={storlek} height={storlek} onMouseLeave={() => setAktiv(false)}>
           <Pie
@@ -98,7 +101,7 @@ export function Ringdiagram({
                     <span className="font-semibold">{text(rad.namn)}</span>
                   </span>
                   <span className="mt-0.5 block whitespace-nowrap tabular-nums text-ink-muted">
-                    {`${tal(rad.antal)} ${enheten(rad.antal)}, ${text({ sv: `${andel(rad.antal)} %`, en: `${andel(rad.antal)}%` })}`}
+                    {`${tal(rad.antal)}${plus(rad)} ${enheten(rad.antal)}, ${text({ sv: `${andel(rad.antal)} %`, en: `${andel(rad.antal)}%` })}`}
                   </span>
                 </div>
               );
@@ -111,7 +114,7 @@ export function Ringdiagram({
             style={{ opacity: aktiv ? 0 : 1 }}
             aria-hidden
           >
-            <span className="crm-tal text-[2rem] leading-none text-ink">{tal(totalt)}</span>
+            <span className="crm-tal text-[2rem] leading-none text-ink">{`${tal(totalt)}${totalPlus}`}</span>
             <span className="mt-1 text-[0.8125rem] text-ink-muted">{enheten(totalt)}</span>
           </figcaption>
         )}
@@ -121,7 +124,7 @@ export function Ringdiagram({
           <li key={d.nyckel} className="contents">
             <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: d.farg }} />
             <span className="text-ink2">{text(d.namn)}</span>
-            <span className="text-right font-semibold tabular-nums text-ink">{tal(d.antal)}</span>
+            <span className="text-right font-semibold tabular-nums text-ink">{`${tal(d.antal)}${plus(d)}`}</span>
             <span className="w-10 text-right tabular-nums text-ink-muted">{text({ sv: `${andel(d.antal)} %`, en: `${andel(d.antal)}%` })}</span>
           </li>
         ))}

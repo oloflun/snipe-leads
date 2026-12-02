@@ -33,7 +33,17 @@ import {
   samtalsantal,
   total,
   utkastrader,
-  utkastutfall,
+  irisutfall,
+  svarsutfall,
+  godkannFel,
+  godkannSparr,
+  jamforUtkast,
+  svarsamne,
+  halvGrupp,
+  nadde,
+  antalText,
+  totalFler,
+  LASTAK,
   type Inkorgsrad,
   type Ko
 } from "./attgora.ts";
@@ -96,9 +106,10 @@ test("en larmgrupp är avbockad först när alla larmen i den är det", () => {
   assert.equal(hel[0].hanterad, true);
 });
 
-test("eskalerat räknar också avbockade (OV-069), leadsvar bara ohanterade (OV-071)", () => {
+test("ett avbockat mejl väntar inte: raden står kvar men räknas inte (OV-069), leadsvar bara ohanterade (OV-071)", () => {
   const esk = inkorgsrader("eskalerade", [mejl("a"), mejl("b", { hanterad_at: "2026-12-01T11:00:00Z" })]);
-  assert.equal(kolage("eskalerade", esk)?.antal, 2);
+  assert.equal(esk.length, 2, "den avbockade raden står kvar");
+  assert.equal(kolage("eskalerade", esk)?.antal, 1);
   const svar = inkorgsrader("leadsvar", [mejl("a", { status: "lead" }), mejl("b", { status: "lead", hanterad_at: "t" })]);
   assert.deepEqual(svar.map((r) => r.id), ["a"]);
   assert.equal(kolage("leadsvar", svar)?.antal, 1);
@@ -110,7 +121,7 @@ test("bara ett väntande svarsutkast går att godkänna i raden", () => {
     mejl("b", { status: "awaiting_approval", draft: null }),
     mejl("c", { status: "awaiting_approval", draft: { id: "d3", content: "Hej!", status: "approved" } })
   ]);
-  assert.deepEqual(med.utkast, { id: "d1", text: "Hej!", mottagare: "a@exempel.test", amne: "Ämne a" });
+  assert.deepEqual(med.utkast, { id: "d1", text: "Hej!", mottagare: "a@exempel.test", amne: "Ämne a", svans: null });
   assert.deepEqual(radhandlingar(med), ["godkann", "taover"]);
   assert.deepEqual(radhandlingar(utan), []);
   assert.deepEqual(radhandlingar(hanterat), []);
@@ -202,9 +213,9 @@ test("totalen är okänd tills varje kö svarat, och ett fel räknas aldrig som 
 test("samtalen räknar båda listorna, och kvittona har ingen ankomsttid", () => {
   assert.equal(samtalsantal({ aterkoppling: 2, ring: 3 }), 5);
   assert.equal(samtalsantal(null), 0);
-  assert.deepEqual(kolage("samtal", [], 4), { antal: 4, tider: [] });
+  assert.deepEqual(kolage("samtal", [], 4), { antal: 4, tider: [], fler: false });
   const kv = kvittorader([{ id: "k1", status: "granska", datum: "2026-11-30", brutto: "99.5", valuta: null }]);
-  assert.deepEqual(kolage("kvitton", kv), { antal: 1, tider: [] });
+  assert.deepEqual(kolage("kvitton", kv), { antal: 1, tider: [], fler: false });
   assert.deepEqual(kv[0].kvitto, { datum: "2026-11-30", kategori: null, brutto: 99.5, valuta: "SEK" });
   assert.equal(kvittorader([{ id: "k1", status: "ny", brutto: "" }])[0].kvitto?.brutto, null);
 });
@@ -239,11 +250,203 @@ test("raden leder till den befintliga vyn under samma rot", () => {
   assert.equal(kolank("vantar", "/crm"), "/crm/kundtjanst/arenden?status=awaiting_approval");
 });
 
-test("utfallet av ett godkänt Iris-utkast i egna ord", () => {
-  assert.equal(utkastutfall({ utfall: "sent" }).ton, "ok");
-  assert.match(utkastutfall({ utfall: "requeued" }).text.sv, /i tur och ordning/);
-  const stopp = utkastutfall({ utfall: "blocked", skal: "Adressen är spärrad." });
-  assert.equal(stopp.ton, "varning");
-  assert.equal(stopp.text.sv, "Mejlet skickades inte: Adressen är spärrad.");
-  assert.equal(utkastutfall(null).text.sv, "Mejlet skickades inte.");
+// ---------------------------------------------------------------------------
+// Utskicket i raden (granskningen 2026-12-02, punkt 1 till 5)
+// ---------------------------------------------------------------------------
+
+const svarsrad = (draft: { id: string; content: string; status: string } | null, extra: Partial<Inkorgsrad> = {}) =>
+  inkorgsrader("vantar", [mejl("a", { status: "awaiting_approval", draft, ...extra })])[0];
+
+test("ett tomt utkast har ingen Godkänn i raden, bara skälet (samma krav som utkastredigeraren)", () => {
+  const tomt = svarsrad({ id: "d1", content: "  \n ", status: "pending" });
+  assert.ok(godkannSparr(tomt), "ett svar utan text får inte gå ut");
+  assert.deepEqual(radhandlingar(tomt), ["taover"]);
+  const fullt = svarsrad({ id: "d1", content: "Hej!", status: "pending" });
+  assert.equal(godkannSparr(fullt), null);
+  // Kundtjänstens svar har ingen ämnesrad att pröva: ett ärende utan ämne går att godkänna.
+  assert.equal(godkannSparr(svarsrad({ id: "d1", content: "Hej!", status: "pending" }, { subject: null })), null);
+
+  const [utanText] = utkastrader([{ id: "q1", subject: "Hej", brodtext: "   " }]);
+  assert.match(godkannSparr(utanText)!.sv, /ingen text/);
+  assert.deepEqual(radhandlingar(utanText), []);
+  const [utanAmne] = utkastrader([{ id: "q2", subject: " ", brodtext: "Text" }]);
+  assert.match(godkannSparr(utanAmne)!.sv, /ingen ämnesrad/);
+  assert.deepEqual(radhandlingar(utanAmne), []);
+  const [langtAmne] = utkastrader([{ id: "q3", subject: "x".repeat(201), brodtext: "Text" }]);
+  assert.match(godkannSparr(langtAmne)!.sv, /200 tecken/);
+  const [precis] = utkastrader([{ id: "q4", subject: "x".repeat(200), brodtext: "Text" }]);
+  assert.equal(godkannSparr(precis), null);
+  assert.deepEqual(radhandlingar(precis), ["godkann"]);
+  // Skälet finns på båda språken.
+  assert.ok(godkannSparr(utanText)!.en && godkannSparr(utanAmne)!.en);
+});
+
+test("öppnat i brevlådan, obesvarat märks på raden; besvarat i brevlådan likaså", () => {
+  assert.equal(svarsrad({ id: "d1", content: "Hej", status: "pending" }, { last_i_brevladan: true }).brevlada, "oppnat");
+  assert.equal(svarsrad({ id: "d1", content: "Hej", status: "pending" }, { last_i_brevladan: true, besvarat_i_brevladan: true }).brevlada, "besvarat");
+  assert.equal(svarsrad({ id: "d1", content: "Hej", status: "pending" }).brevlada, null);
+});
+
+test("Iris-utkastet bär svansen (signatur och fot), och kundtjänstens svar får backendens ämnesrad", () => {
+  const [u] = utkastrader([{ id: "q1", subject: "Hej", brodtext: "Text", svans: "Kim Exempel\n\n--\nFot" }]);
+  assert.equal(u.utkast?.svans, "Kim Exempel\n\n--\nFot");
+  assert.equal(svarsamne("Garantin"), "Re: Garantin");
+  assert.equal(svarsamne("RE: Garantin"), "RE: Garantin");
+  assert.equal(svarsamne(""), "Re: ert ärende");
+  assert.equal(svarsamne(null), "Re: ert ärende");
+});
+
+test("posten läses om före sändningen: ändrad text, borta eller okänd skickar inget", () => {
+  const visad = svarsrad({ id: "d1", content: "Hej Kim!", status: "pending" });
+  assert.equal(jamforUtkast(visad, svarsrad({ id: "d1", content: "Hej Kim!", status: "pending" })), "samma");
+  assert.equal(jamforUtkast(visad, svarsrad({ id: "d1", content: "Hej Kim! Ändrat.", status: "pending" })), "andrad");
+  // Godkänt, avvisat eller övertaget någon annanstans: inget väntande utkast.
+  assert.equal(jamforUtkast(visad, svarsrad({ id: "d1", content: "Hej Kim!", status: "approved" })), "borta");
+  // Ett nytt utkast på samma mejl är inte det som visades.
+  assert.equal(jamforUtkast(visad, svarsrad({ id: "d2", content: "Hej Kim!", status: "pending" })), "borta");
+  assert.equal(jamforUtkast(visad, null), "borta");
+  // Syns inte i en lista som nådde sitt tak: okänt, och inget skickas.
+  assert.equal(jamforUtkast(visad, null, true), "okand");
+
+  const [iris] = utkastrader([{ id: "q1", subject: "Hej", brodtext: "Text", svans: "Sig", prospect_email: "kim@exempelbolaget.test" }]);
+  const ny = (p: Record<string, string>) => utkastrader([{ id: "q1", subject: "Hej", brodtext: "Text", svans: "Sig", prospect_email: "kim@exempelbolaget.test", ...p }])[0];
+  assert.equal(jamforUtkast(iris, ny({})), "samma");
+  assert.equal(jamforUtkast(iris, ny({ subject: "Hej igen" })), "andrad");
+  assert.equal(jamforUtkast(iris, ny({ svans: "Ny signatur" })), "andrad");
+  assert.equal(jamforUtkast(iris, ny({ prospect_email: "annan@exempelbolaget.test" })), "andrad");
+});
+
+test("varje utfall av Godkänn och skicka på Iris väg sägs som Utkast säger det, aldrig skickat när det köats eller stoppats", () => {
+  const sent = irisutfall({ utfall: "sent" }, "kim@exempelbolaget.test");
+  assert.deepEqual([sent.lage, sent.text.sv, sent.klar], ["skickat", "Skickat till kim@exempelbolaget.test.", true]);
+  const koat = irisutfall({ utfall: "requeued" }, "kim@exempelbolaget.test");
+  assert.equal(koat.lage, "koat");
+  assert.match(koat.text.sv, /^Godkänt\. Mejlet till kim@exempelbolaget\.test skickas i tur och ordning/);
+  assert.doesNotMatch(koat.text.sv, /skickat/i);
+  for (const u of ["blocked", "awaiting_review", "sandfel"]) {
+    const s = irisutfall({ utfall: u, besked: "Stoppat av en sändspärr: Adressen är spärrad.", skal: "Adressen är spärrad." }, "x");
+    assert.equal(s.lage, "stoppat");
+    assert.equal(s.text.sv, "Inte skickat: Adressen är spärrad.");
+    assert.equal(s.klar, false, "utkastet står kvar");
+  }
+  // Skälet ur beskedet när `skal` saknas, som skalUr.
+  assert.equal(irisutfall({ utfall: "blocked", besked: "Stoppat av en sändspärr: Karens." }, "x").text.sv, "Inte skickat: Karens.");
+  assert.equal(irisutfall({ utfall: "blocked" }, "x").text.sv, "Inte skickat.");
+  // 200 med redan_hanterad: redan hanterat någon annanstans, inget skickades härifrån.
+  const redan = irisutfall({ utfall: "redan_hanterad", besked: "Utkastet är redan hanterat." }, "x");
+  assert.equal(redan.lage, "redan");
+  assert.match(redan.text.sv, /redan hanterat.*annan flik eller av en kollega.*Ingenting skickades härifrån nu/);
+  assert.match(redan.text.en, /already been handled.*Nothing was sent from here now/);
+  assert.equal(svarsutfall("kim@kund.test").lage, "skickat");
+});
+
+test("ett godkännande som föll: redan hanterat, borta, stoppat, inte skickat eller okänt", () => {
+  const t = (sv: string) => ({ sv, en: sv });
+  // drafts.py: 409 "Utkastet är redan godkänt." betyder att någon annan redan skickat det.
+  const redan = godkannFel("vantar", { status: 409, text: t("Utkastet är redan godkänt.") });
+  assert.equal(redan.lage, "redan");
+  assert.match(redan.text.sv, /Ingenting skickades härifrån nu/);
+  assert.equal(godkannFel("vantar", { status: 404, text: t("Utkastet finns inte.") }).lage, "borta");
+  // En begränsad mottagare är ett beslut: inte skickat, och samma svar igen.
+  const stopp = godkannFel("vantar", { status: 409, text: t("Mottagaren är begränsad.") });
+  assert.deepEqual([stopp.lage, stopp.igen], ["stoppat", false]);
+  // Backendens 502 (SandningsFel) kommer före varje statusskrivning: inget gick ut, och ett nytt försök är säkert.
+  const sandfel = godkannFel("vantar", { status: 502, text: t("Svaret kunde inte skickas.") });
+  assert.deepEqual([sandfel.lage, sandfel.igen], ["ejskickat", true]);
+  // Utan backendens mening, eller utan svar alls: okänt, och posten läses om innan ett nytt försök.
+  for (const f of [null, { status: 502, text: t("Anropet gick inte igenom (HTTP 502).") }, { status: 504, text: t("Anropet gick inte igenom (HTTP 504).") }, { status: 500, text: t("Internt fel.") }]) {
+    const u = godkannFel("vantar", f);
+    assert.deepEqual([u.lage, u.igen], ["okant", false]);
+  }
+  // Iris väg svarar sina stopp med 200: varje 5xx där är okänt.
+  assert.equal(godkannFel("utkast", { status: 502, text: t("Något") }).lage, "okant");
+  const las = godkannFel("utkast", { status: 403, text: t("Du har läsbehörighet.") });
+  assert.deepEqual([las.lage, las.igen], ["ejskickat", true]);
+});
+
+// ---------------------------------------------------------------------------
+// Räkningen (punkt 6 till 9)
+// ---------------------------------------------------------------------------
+
+test("avbockat räknas som klart i alla kundtjänstens köer, också mejl backenden själv bockat av", () => {
+  // processor.py: ett mejl som redan besvarats från brevlådan läggs i Att hantera med hanterad=True.
+  const larm = inkorgsrader("larm", [
+    mejl("a", { subject: "Besvarat", status: "att_hantera", besvarat_i_brevladan: true, hanterad_at: "2026-12-01T10:05:00Z" }),
+    mejl("b", { subject: "Studsat", status: "att_hantera" })
+  ]);
+  assert.equal(larm.length, 2, "raderna står kvar");
+  assert.deepEqual(kolage("larm", larm), { antal: 1, tider: [Date.parse("2026-12-01T10:00:00Z")], fler: false });
+  // Allt avbockat: kön väntar inte på någon (tomläget och totalen räknar noll).
+  const klart = inkorgsrader("eskalerade", [mejl("a", { hanterad_at: "t" }), mejl("b", { hanterad_at: "t" })]);
+  assert.equal(kolage("eskalerade", klart)?.antal, 0);
+  assert.equal(total({ eskalerade: kolage("eskalerade", klart) }, ["eskalerade"]), 0);
+  const vantar = inkorgsrader("vantar", [mejl("a", { status: "awaiting_approval", hanterad_at: "t" })]);
+  assert.equal(kolage("vantar", vantar)?.antal, 0);
+});
+
+test("en halvt avbockad larmgrupp räknar bara de larm som väntar", () => {
+  const [g] = inkorgsrader("larm", [
+    mejl("a", { subject: "X", hanterad_at: "t", received_at: "2026-12-01T08:00:00Z" }),
+    mejl("b", { subject: "X", received_at: "2026-12-01T09:00:00Z" }),
+    mejl("c", { subject: "X", received_at: "2026-12-01T10:00:00Z" })
+  ]);
+  assert.equal(g.hanterad, false);
+  assert.equal(kolage("larm", [g])?.antal, 2);
+  assert.deepEqual(kolage("larm", [g])?.tider, [Date.parse("2026-12-01T09:00:00Z"), Date.parse("2026-12-01T10:00:00Z")]);
+});
+
+test("hinkarna och ringen räknar per mejl: hinkarnas summa är totalen minus köerna utan tid", () => {
+  const nu = Date.parse("2026-12-02T12:00:00Z");
+  const t = (timmar: number) => new Date(nu - timmar * 3_600_000).toISOString();
+  const lage = {
+    eskalerade: kolage("eskalerade", inkorgsrader("eskalerade", [mejl("e1", { received_at: t(2) }), mejl("e2", { received_at: t(50), hanterad_at: "t" })])),
+    larm: kolage(
+      "larm",
+      inkorgsrader("larm", [
+        mejl("l1", { subject: "Studsat", received_at: t(0.5) }),
+        mejl("l2", { subject: "Studsat", received_at: t(30) }),
+        mejl("l3", { subject: "Studsat", received_at: t(100) }),
+        mejl("l4", { subject: "Annat", received_at: t(5) })
+      ])
+    ),
+    leadsvar: kolage("leadsvar", inkorgsrader("leadsvar", [mejl("s1", { received_at: t(1.5) })])),
+    utkast: kolage("utkast", utkastrader([{ id: "q1", created_at: t(80) }, { id: "q2", created_at: t(3) }])),
+    samtal: kolage("samtal", [], 3),
+    kvitton: kolage("kvitton", kvittorader([{ id: "k1", status: "ny", datum: "2026-11-30" }]))
+  };
+  const koer: Ko[] = ["eskalerade", "larm", "leadsvar", "utkast", "samtal", "kvitton"];
+  const summa = total(lage, koer)!;
+  assert.equal(summa, 1 + 4 + 1 + 2 + 3 + 1);
+  const tider = koer.flatMap((k) => lage[k as keyof typeof lage]?.tider ?? []);
+  const iHinkar = hinkar(tider, nu).reduce((s, h) => s + h.antal, 0);
+  const utanTid = (lage.samtal?.antal ?? 0) + (lage.kvitton?.antal ?? 0);
+  assert.equal(iHinkar, summa - utanTid);
+  // Larmgruppen med tre larm står i tre hinkar, inte en.
+  assert.equal(lage.larm?.tider.length, 4);
+});
+
+test("taket: ett svar som når sitt tak bär plustecknet, i kön och i totalen", () => {
+  assert.equal(LASTAK.eskalerade, 50);
+  assert.equal(LASTAK.leadsvar, 200);
+  assert.equal(LASTAK.utkast, 200);
+  assert.equal(nadde("vantar", 50), true);
+  assert.equal(nadde("vantar", 49), false);
+  assert.equal(nadde("leadsvar", 200), true);
+  assert.equal(nadde("utkast", 199), false);
+  assert.equal(nadde("samtal", 9999), false);
+  assert.equal(nadde("kvitton", 9999), false);
+  const fullt = kolage("eskalerade", inkorgsrader("eskalerade", Array.from({ length: 50 }, (_, i) => mejl(`m${i}`))), undefined, nadde("eskalerade", 50));
+  assert.deepEqual([fullt?.antal, fullt?.fler], [50, true]);
+  assert.equal(antalText(fullt!.antal, fullt!.fler), "50+");
+  assert.equal(antalText(12, false), "12");
+  assert.equal(antalText(1200, true, (n) => n.toLocaleString("sv-SE")), "1 200+");
+  assert.equal(totalFler({ eskalerade: fullt, vantar: { antal: 2, tider: [] } }, ["eskalerade", "vantar"]), true);
+  assert.equal(totalFler({ vantar: { antal: 2, tider: [] }, larm: null }, ["vantar", "larm"]), false);
+});
+
+test("en larmgrupp som föll halvvägs säger hur långt den kom, på båda språken", () => {
+  const fel = { sv: "Inkorgen svarade inte.", en: "The inbox did not answer." };
+  assert.equal(halvGrupp("hanterad", 2, 5, fel).sv, "2 av 5 larm bockades av, sedan föll det: Inkorgen svarade inte.");
+  assert.equal(halvGrupp("hanterad", 2, 5, fel).en, "2 of 5 alerts were ticked off, then it failed: The inbox did not answer.");
+  assert.equal(halvGrupp("ohanterad", 0, 3, fel).sv, "0 av 3 larm ångrades, sedan föll det: Inkorgen svarade inte.");
 });

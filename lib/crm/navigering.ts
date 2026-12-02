@@ -82,6 +82,11 @@ export const NAVPOSTER: Navpost[] = [
   // adressen, i kommandopaletten och från översiktens kort Väntar på dig. Räknaren är byggd
   // (`attgora`, Notiser.tsx) och hämtar först när posten står i menyn. ANTON: ta bort
   // `iMenyn: false` här för att lägga posten under Översikt (ge den `kategori` för en kategori).
+  // Det kostar: med posten i menyn hämtar skalet varje minut ALLA köer på varje sida
+  // (attGoraKoer.ts: useAttGoraRaknare), alltså `/leads/queue` (som skriver vid läsning:
+  // leads.py rättar hälsning och signatur i de lagrade utkasten), tre inkorgslistor och,
+  // med `bookkeeping`, ett års kvitton. Räknaren bör därför få en lätt räkneändpunkt i
+  // backenden (bara antalen per kö) innan posten läggs i menyn.
   fran("attgora", undefined, { nyckel: "att-gora", iMenyn: false, raknare: "attgora" }),
   // Kunder: registret och arbetet med det. Kunder och Data är tillägget Snajp CRM
   // (steg 6.1, UI-16, funktionslistan "alla med CRM-tillägget"): bara de sju posterna

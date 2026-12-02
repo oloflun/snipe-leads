@@ -39,9 +39,11 @@ export function Kokort({
   id,
   titel,
   antal,
+  fler = false,
   forklaring,
   lank,
   larm = false,
+  fyll = true,
   skal,
   status,
   children
@@ -49,9 +51,13 @@ export function Kokort({
   id: string;
   titel: string;
   antal: number | null;
+  /** Svaret nådde sitt tak (50 eller 200): antalet står som "50+". */
+  fler?: boolean;
   forklaring: string;
   lank?: { etikett: string; href: string } | null;
   larm?: boolean;
+  /** Kortet fyller sin cell i rutnätet (samma höjd som grannen). Falskt i en kolumn där korten står på varandra. */
+  fyll?: boolean;
   /** Varför åtgärderna i raderna är stängda (läsroll, kundbesök): utskrivet, inte bara som tips. */
   skal?: string | null;
   status?: React.ReactNode;
@@ -59,15 +65,18 @@ export function Kokort({
 }>) {
   const { locale } = useLocale();
   return (
-    <Card padding={5} className={larm && (antal ?? 0) > 0 ? "crm-kort crm-kokort-larm" : "crm-kort"} height="100%">
+    <Card padding={5} className={larm && (antal ?? 0) > 0 ? "crm-kort crm-kokort-larm" : "crm-kort"} height={fyll ? "100%" : undefined}>
       <section id={id} aria-labelledby={`${id}-rubrik`} className="flex h-full scroll-mt-6 flex-col gap-3">
         <HStack gap={3} vAlign="center">
           <StackItem size="fill">
-            <span className="flex min-w-0 items-center gap-2">
+            {/* Fokus landar här när köns sista rad lämnar kön (`${id}-fokus`), i stället för på sidan. */}
+            <span id={`${id}-fokus`} tabIndex={-1} className="flex min-w-0 items-center gap-2 rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-outline-color)]">
               <Text as="h2" id={`${id}-rubrik`} weight="semibold" maxLines={1}>
                 {titel}
               </Text>
-              {antal != null ? <Badge variant="neutral" label={<span className="tabular-nums">{antal.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB")}</span>} /> : null}
+              {antal != null ? (
+                <Badge variant="neutral" label={<span className="tabular-nums">{`${antal.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB")}${fler ? "+" : ""}`}</span>} />
+              ) : null}
             </span>
           </StackItem>
           {lank ? <Button variant="ghost" size="sm" label={lank.etikett} endContent={<Icon icon={ArrowRight} size="sm" />} href={lank.href} /> : null}
@@ -128,7 +137,8 @@ export function Korad({
   tid,
   hanterad = false,
   atgarder,
-  slut
+  slut,
+  notis
 }: Readonly<{
   /** Radens nyckel (`data-korad`), så att fokus kan gå vidare när raden lämnar kön. */
   id: string;
@@ -141,6 +151,8 @@ export function Korad({
   atgarder?: React.ReactNode;
   /** Ett värde till höger i stället för åtgärder (kvittots belopp). */
   slut?: React.ReactNode;
+  /** En egen rad under texten: varför åtgärden saknas (ett tomt utkast går inte att godkänna härifrån). */
+  notis?: React.ReactNode;
 }>) {
   const { text } = useLocale();
   const titel = href ? (
@@ -170,6 +182,7 @@ export function Korad({
               </span>
             ) : null}
           </span>
+          {notis ? <span className="mt-0.5 text-[0.8125rem] text-ink2">{notis}</span> : null}
         </span>
       </span>
       {slut ? <span className="shrink-0">{slut}</span> : null}

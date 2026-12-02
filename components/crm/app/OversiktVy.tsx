@@ -27,6 +27,7 @@ import type { Affar } from "@/lib/crm/affar";
 // Samma räkning som Synk-vyns kolumn Att rätta (felkoder.ts: attRatta).
 import { KORNINGSFEL, attRatta, kodtext } from "@/lib/crm/felkoder";
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import { koerFor } from "@/lib/crm/attgora";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { lage as korningslage, LAGE, utfallText, type KorningsRad } from "@/lib/crm/iris/korning";
 import { svarsfrekvens, veckansUtfall, visaKomIgang, type Usagedag } from "@/lib/crm/komigang";
@@ -462,16 +463,19 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       titel={text({ sv: "Väntar på dig", en: "Waiting for you" })}
       hoger={
         <span className="flex shrink-0 items-center gap-1">
-          {/* Steg 5.10: vägen till kön Att göra, till vänster om kortets egen länk, som står kvar där den stod. */}
-          <Button
-            variant="ghost"
-            size="sm"
-            label={text({ sv: "Att göra", en: "To do" })}
-            icon={<Icon icon={ListChecks} size="sm" />}
-            isIconOnly={smal}
-            tooltip={text({ sv: "Allt som väntar på ett beslut från dig", en: "Everything waiting for a decision from you" })}
-            href={`${bas}/att-gora`}
-          />
+          {/* Steg 5.10: vägen till kön Att göra, till vänster om kortets egen länk, som står kvar där den stod.
+              Bara när arbetsytan har en agent med en kö: utan Leads, Support och Kvitton är kön tom per definition. */}
+          {koerFor(products).length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              label={text({ sv: "Att göra", en: "To do" })}
+              icon={<Icon icon={ListChecks} size="sm" />}
+              isIconOnly={smal}
+              tooltip={text({ sv: "Allt som väntar på ett beslut från dig", en: "Everything waiting for a decision from you" })}
+              href={`${bas}/att-gora`}
+            />
+          ) : null}
           {okant ? (
             <span className="invisible" aria-hidden>
               <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/oversikt`} />

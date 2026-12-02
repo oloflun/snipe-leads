@@ -128,6 +128,9 @@ export type Inkorgsrad = {
   hanterad_at?: string | null;
   is_test?: boolean;
   draft?: { id: string; content: string; status: string } | null;
+  /** Brevlådans läge när mejlet hämtades (SU-018, processor.py): öppnat men obesvarat, eller redan besvarat därifrån. */
+  last_i_brevladan?: boolean;
+  besvarat_i_brevladan?: boolean;
 };
 
 export type Utkastpost = {
@@ -137,6 +140,8 @@ export type Utkastpost = {
   subject?: string | null;
   brodtext?: string | null;
   body?: string | null;
+  /** Signaturen och den lagstadgade foten som läggs till sist (signatur.dela_utkast). */
+  svans?: string | null;
   created_at?: string | null;
   scheduled_at?: string | null;
 };
@@ -167,10 +172,20 @@ export type Korad = {
   tid: string | null;
   hanterad: boolean;
   ids: string[];
+  /**
+   * Mejlen i raden som väntar på någon, med sin ankomst: de som inte bockats av. Det är
+   * de som räknas i köns tal, ringen och åldershinkarna (en larmgrupp en gång per mejl).
+   */
+  oppna: { id: string; tid: string | null }[];
   /** Likadana larm i raden (×N). */
   antal: number;
-  /** Svarsutkastet som väntar (kundtjänst) eller Iris utkast: det som skickas. */
-  utkast: { id: string; text: string; mottagare: string | null; amne: string | null } | null;
+  /**
+   * Svarsutkastet som väntar (kundtjänst) eller Iris utkast: det som skickas. `svans` är
+   * signaturen och foten som läggs till i ett Iris-utkast (kundtjänstens svar har ingen).
+   */
+  utkast: { id: string; text: string; mottagare: string | null; amne: string | null; svans: string | null } | null;
+  /** Brevlådans läge (SU-018): `oppnat` = öppnat men obesvarat, en kollega kan vara på väg att svara därifrån. */
+  brevlada: "oppnat" | "besvarat" | null;
   test: boolean;
   /** Kvittots belopp och kategori. */
   kvitto?: { datum: string | null; kategori: string | null; brutto: number | null; valuta: string };
@@ -183,18 +198,26 @@ const amne = (s: string | null | undefined) => s || "";
  * som ett ämne) blir en rad, den senaste, med alla larmen i `ids` (OV-068, SU-042).
  */
 export function inkorgsrader(ko: Ko, emails: readonly Inkorgsrad[]): Korad[] {
-  const rad = (m: Inkorgsrad, ids: string[]): Korad => ({
-    id: m.id,
-    ko,
-    rubrik: m.subject || "",
-    vem: m.from_name || m.from_email || null,
-    tid: m.received_at || null,
-    hanterad: ids.every((id) => Boolean(emails.find((e) => e.id === id)?.hanterad_at)),
-    ids,
-    antal: ids.length,
-    utkast: m.draft && m.draft.status === "pending" ? { id: m.draft.id, text: m.draft.content, mottagare: m.from_email || null, amne: m.subject ?? null } : null,
-    test: Boolean(m.is_test)
-  });
+  const rad = (m: Inkorgsrad, ids: string[]): Korad => {
+    const mejlen = ids.map((id) => emails.find((e) => e.id === id)).filter((e): e is Inkorgsrad => e != null);
+    return {
+      id: m.id,
+      ko,
+      rubrik: m.subject || "",
+      vem: m.from_name || m.from_email || null,
+      tid: m.received_at || null,
+      hanterad: mejlen.every((e) => Boolean(e.hanterad_at)),
+      ids,
+      oppna: mejlen.filter((e) => !e.hanterad_at).map((e) => ({ id: e.id, tid: e.received_at || null })),
+      antal: ids.length,
+      utkast:
+        m.draft && m.draft.status === "pending"
+          ? { id: m.draft.id, text: m.draft.content ?? "", mottagare: m.from_email || null, amne: m.subject ?? null, svans: null }
+          : null,
+      brevlada: m.besvarat_i_brevladan ? "besvarat" : m.last_i_brevladan ? "oppnat" : null,
+      test: Boolean(m.is_test)
+    };
+  };
   if (ko === "leadsvar") return emails.filter((e) => !e.hanterad_at).map((m) => rad(m, [m.id]));
   if (ko !== "larm") return emails.map((m) => rad(m, [m.id]));
   const grupper = new Map<string, Inkorgsrad[]>();
@@ -215,8 +238,10 @@ export function utkastrader(items: readonly Utkastpost[]): Korad[] {
     tid: k.created_at ?? k.scheduled_at ?? null,
     hanterad: false,
     ids: [k.id],
+    oppna: [{ id: k.id, tid: k.created_at ?? k.scheduled_at ?? null }],
     antal: 1,
-    utkast: { id: k.id, text: (k.brodtext ?? k.body ?? "").trim(), mottagare: k.prospect_email ?? null, amne: k.subject ?? null },
+    utkast: { id: k.id, text: (k.brodtext ?? k.body ?? "").trim(), mottagare: k.prospect_email ?? null, amne: k.subject ?? null, svans: k.svans ?? null },
+    brevlada: null,
     test: false
   }));
 }
@@ -235,8 +260,10 @@ export function kvittorader(kvitton: readonly Kvittopost[]): Korad[] {
         tid: null,
         hanterad: false,
         ids: [k.id],
+        oppna: [{ id: k.id, tid: null }],
         antal: 1,
         utkast: null,
+        brevlada: null,
         test: false,
         kvitto: { datum: k.datum ?? null, kategori: k.kategorietikett ?? null, brutto: k.brutto != null && k.brutto !== "" && !Number.isNaN(n) ? n : null, valuta: k.valuta || "SEK" }
       };
@@ -269,21 +296,51 @@ export function ordna(rader: readonly Korad[]): Korad[] {
 // Räkningen
 // ---------------------------------------------------------------------------
 
-/** En kös läge: antalet och ankomsttiderna. `null` = inte läst än, eller gick inte att läsa. */
-export type Kolage = { antal: number; tider: number[] } | null;
+/**
+ * En kös läge: antalet, ankomsttiderna (en per mejl som väntar) och om svaret nådde
+ * sitt tak (`fler`: det finns fler än kön fick se). `null` = inte läst än, eller gick
+ * inte att läsa.
+ */
+export type Kolage = { antal: number; tider: number[]; fler?: boolean } | null;
 
 /**
- * Hur många en kö räknar. Kundtjänstens köer räknar alla rader i statusen, också de
- * avbockade (OV-069: avbockningen tar inte bort raden ur kön), och larmen räknar
- * varje larm, inte grupperna (OV-068). Leadsinkorgen räknar bara de ohanterade
- * (OV-071), och raderna är redan bara dem.
+ * Hur många en kö räknar: de mejl som väntar på någon (`oppna`). Ett avbockat mejl
+ * väntar inte på någon, och räknas inte, i någon kö (OV-069: raden står kvar,
+ * nedtonad, men talet, ringen, hinkarna och tomläget räknar den som klar). Det gäller
+ * också mejl backenden själv bockat av, som de som redan besvarats från brevlådan
+ * (processor.py lägger dem i Att hantera med `hanterad=True`). Larmen räknas per mejl,
+ * inte per grupp (OV-068), och tiderna likaså, så att hinkarna och ringen räknar samma
+ * sak. Leadsinkorgen räknar bara de ohanterade (OV-071), och raderna är redan bara dem.
  */
-export function kolage(ko: Ko, rader: readonly Korad[], antal?: number): Kolage {
-  if (ko === "samtal") return { antal: antal ?? 0, tider: [] };
-  const n = rader.reduce((s, r) => s + r.ids.length, 0);
-  // Tiderna per mejl: en larmgrupp bär bara den senastes tid, så den räknas en gång per grupp.
-  const tider = ko === "kvitton" ? [] : rader.map((r) => (r.tid ? Date.parse(r.tid) : NaN)).filter((t) => !Number.isNaN(t));
-  return { antal: n, tider };
+export function kolage(ko: Ko, rader: readonly Korad[], antal?: number, fler = false): Kolage {
+  if (ko === "samtal") return { antal: antal ?? 0, tider: [], fler };
+  const oppna = rader.flatMap((r) => r.oppna);
+  // Kvittona bär kvittots datum, inte ankomsten: ingen tid i hinkarna.
+  const tider = ko === "kvitton" ? [] : oppna.map((o) => (o.tid ? Date.parse(o.tid) : NaN)).filter((t) => !Number.isNaN(t));
+  return { antal: oppna.length, tider, fler };
+}
+
+/**
+ * Taket på varje kös läsning: kundtjänstens köer läses med backendens standard (50,
+ * inbox.py:list_inbox), leadssvaren bland de 200 senaste och Iris utkast högst 200
+ * (leads.py:list_review_queue). Når svaret taket finns det fler än kön ser.
+ */
+export const LASTAK: Partial<Record<Ko, number>> = { eskalerade: 50, vantar: 50, larm: 50, leadsvar: 200, utkast: 200 };
+
+/** Nådde svaret sitt tak (antalet poster i svaret, före filtreringen)? */
+export function nadde(ko: Ko, antalISvaret: number): boolean {
+  const t = LASTAK[ko];
+  return t != null && antalISvaret >= t;
+}
+
+/** Ett antal som det står i rubriken och ringen: "50+" när svaret nådde taket. */
+export function antalText(antal: number, fler: boolean | undefined, tal: (n: number) => string = String): string {
+  return `${tal(antal)}${fler ? "+" : ""}`;
+}
+
+/** Bär någon kö fler än den fick se (då bär totalen plustecknet). */
+export function totalFler(lage: Partial<Record<Ko, Kolage>>, koer: readonly Ko[]): boolean {
+  return koer.some((k) => Boolean(lage[k]?.fler));
 }
 
 /**
@@ -353,17 +410,180 @@ export type Handling = "godkann" | "taover" | "hanterad" | "ohanterad";
 export function radhandlingar(r: Korad): Handling[] {
   switch (r.ko) {
     case "vantar":
-      return r.utkast ? ["godkann", "taover"] : [];
+      // Ett utkast som inte går att skicka (tom text) har ingen Godkänn i raden, bara länken med skälet.
+      return r.utkast ? (godkannSparr(r) ? ["taover"] : ["godkann", "taover"]) : [];
     case "eskalerade":
     case "larm":
       return [r.hanterad ? "ohanterad" : "hanterad"];
     case "leadsvar":
       return ["hanterad"];
     case "utkast":
-      return ["godkann"];
+      return godkannSparr(r) ? [] : ["godkann"];
     default:
       return [];
   }
+}
+
+/** Gränserna utkastredigeraren håller före varje godkännande (Utkastredigerare.tsx: `provaFalt`, AMNE_MAX). */
+export const AMNE_MAX = 200;
+
+/**
+ * Varför ett utkast inte får godkännas härifrån, eller `null` när det får det. Samma
+ * prövning som utkastredigeraren gör före varje godkännande: en tom text går aldrig ut,
+ * och ett Iris-utkast kräver en ämnesrad på högst 200 tecken. Kundtjänstens svar går i
+ * kundens tråd och har ingen ämnesrad att pröva. Raden visar då länken till posten
+ * med skälet i stället för Godkänn och skicka.
+ */
+export function godkannSparr(r: Korad): Text | null {
+  if (!r.utkast) return null;
+  const iris = r.ko === "utkast";
+  if (!r.utkast.text.trim()) {
+    return iris
+      ? { sv: "Utkastet har ingen text. Öppna det och skriv texten innan det godkänns.", en: "The draft has no text. Open it and write the text before it is approved." }
+      : { sv: "Svaret har ingen text. Öppna ärendet och skriv svaret innan det godkänns.", en: "The reply has no text. Open the case and write the reply before it is approved." };
+  }
+  if (iris) {
+    const a = (r.utkast.amne ?? "").trim();
+    if (!a) return { sv: "Utkastet har ingen ämnesrad. Öppna det och skriv en innan det godkänns.", en: "The draft has no subject line. Open it and write one before it is approved." };
+    if (a.length > AMNE_MAX) {
+      return { sv: `Ämnesraden är längre än ${AMNE_MAX} tecken. Öppna utkastet och korta den.`, en: `The subject line is longer than ${AMNE_MAX} characters. Open the draft and shorten it.` };
+    }
+  }
+  return null;
+}
+
+/** Ämnesraden på kundtjänstens svar, som backenden sätter den (sender.py:_svarsamne). */
+export function svarsamne(amne: string | null | undefined): string {
+  const t = (amne ?? "").trim();
+  if (!t) return "Re: ert ärende";
+  return t.toLowerCase().startsWith("re:") ? t : `Re: ${t}`;
+}
+
+/**
+ * Är utkastet som lästes om precis före sändningen samma som det bekräftelsen visade?
+ * - `samma`: samma utkast med samma mottagare, ämne, text och svans; det får skickas.
+ * - `andrad`: samma utkast, men något i det som går ut har ändrats; inget skickas, och
+ *   bekräftelsen visar den nya texten.
+ * - `borta`: utkastet väntar inte längre (godkänt, avvisat, övertaget eller borta).
+ * - `okand`: utkastet syns inte, men listan nådde sitt tak (`full`), så det kan stå
+ *   längre bak; inget skickas härifrån.
+ */
+export function jamforUtkast(visad: Korad, nu: Korad | null, full = false): "samma" | "andrad" | "borta" | "okand" {
+  if (!visad.utkast) return "borta";
+  if (!nu) return full ? "okand" : "borta";
+  if (!nu.utkast || nu.utkast.id !== visad.utkast.id) return "borta";
+  const a = visad.utkast;
+  const b = nu.utkast;
+  const lika = a.text === b.text && (a.amne ?? "") === (b.amne ?? "") && (a.svans ?? "") === (b.svans ?? "") && (a.mottagare ?? "") === (b.mottagare ?? "");
+  return lika ? "samma" : "andrad";
+}
+
+/** Det som hände med ett godkännande, i samma ord som Utkast och Ärenden. */
+export type Godkannutfall = {
+  lage: "skickat" | "koat" | "stoppat" | "redan" | "borta" | "ejskickat" | "okant";
+  text: Text;
+  ton: "ok" | "varning" | "fel";
+  /** Raden har lämnat kön, eller står inte längre som väntande (skickad, köad, redan hanterad, borta). */
+  klar: boolean;
+  /** Ett nytt försök är säkert utan att läsa om posten först (inget gick ut). */
+  igen: boolean;
+};
+
+const REDAN: Text = {
+  sv: "Utkastet var redan hanterat, troligen från en annan flik eller av en kollega. Ingenting skickades härifrån nu.",
+  en: "The draft had already been handled, probably from another tab or by a colleague. Nothing was sent from here now."
+};
+
+/**
+ * Utfallet av `POST /leads/queue/{id}/approve` (scheduler.skicka_godkant), i samma
+ * ord som Iris › Utkast (UtkastVy.tsx: godkannEtt): `sent` skickat, `requeued`
+ * godkänt och köat till sändfönstret, `blocked`, `awaiting_review` och `sandfel`
+ * inte skickat med skälet, `redan_hanterad` redan hanterat någon annanstans. Ett
+ * köat eller stoppat mejl kallas aldrig skickat.
+ */
+export function irisutfall(s: { utfall?: string; besked?: string; skal?: string | null } | null, mottagare: string): Godkannutfall {
+  const u = s?.utfall;
+  if (u === "sent") return { lage: "skickat", text: { sv: `Skickat till ${mottagare}.`, en: `Sent to ${mottagare}.` }, ton: "ok", klar: true, igen: false };
+  if (u === "requeued") {
+    return {
+      lage: "koat",
+      text: {
+        sv: `Godkänt. Mejlet till ${mottagare} skickas i tur och ordning från kön (vardagar från 08:00).`,
+        en: `Approved. The email to ${mottagare} goes out in turn from the queue (weekdays from 08:00).`
+      },
+      ton: "ok",
+      klar: true,
+      igen: false
+    };
+  }
+  if (u === "redan_hanterad") return { lage: "redan", text: REDAN, ton: "varning", klar: true, igen: false };
+  // Stoppat av en sändspärr, behöver granskas eller sändfel: utkastet står kvar, med skälet (skalUr i lib/crm/iris/utkast.ts).
+  const skal = s?.skal || s?.besked?.split(": ").slice(1).join(": ") || "";
+  return {
+    lage: "stoppat",
+    text: skal ? { sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` } : { sv: "Inte skickat.", en: "Not sent." },
+    ton: "varning",
+    klar: false,
+    igen: false
+  };
+}
+
+/** Utfallet av ett lyckat `POST /drafts/{id}/approve` (drafts.py: sändningen sker före statusen). */
+export function svarsutfall(mottagare: string): Godkannutfall {
+  return {
+    lage: "skickat",
+    text: { sv: `Svaret är skickat till ${mottagare}. Ärendet är besvarat och stängt.`, en: `The reply is sent to ${mottagare}. The case is answered and closed.` },
+    ton: "ok",
+    klar: true,
+    igen: false
+  };
+}
+
+/**
+ * Ett godkännande som föll. `fel` är backendens svar (status och mening), eller `null`
+ * när inget svar kom (nätet föll): då är det okänt om mejlet gick ut.
+ * - 409 "Utkastet är redan …" (drafts.py): redan hanterat någon annanstans.
+ * - 404: utkastet finns inte längre.
+ * - 409 annars (en begränsad mottagare): ett beslut, inte skickat; samma svar igen.
+ * - 502 med backendens mening (drafts.py: SandningsFel före varje statusskrivning):
+ *   inte skickat, och ett nytt försök är säkert.
+ * - Ett 5xx utan backendens mening (proxyn eller nätet gav upp), varje 5xx på Iris
+ *   väg (den svarar sina stopp med 200), eller inget svar: okänt. Posten läses om
+ *   innan ett nytt försök släpps.
+ * - Övriga 4xx: avvisat innan något skickades.
+ */
+export function godkannFel(ko: Ko, fel: { status: number; text: Text } | null): Godkannutfall {
+  const iris = ko === "utkast";
+  const utanMening = (t: Text) => /HTTP \d{3}/.test(t.sv);
+  if (!fel || (fel.status >= 500 && (iris || fel.status !== 502 || utanMening(fel.text)))) {
+    return {
+      lage: "okant",
+      text: {
+        sv: `Svaret från servern kom inte fram, så det är okänt om ${iris ? "mejlet" : "svaret"} gick ut.`,
+        en: `The server's answer did not come through, so it is unknown whether the ${iris ? "email" : "reply"} went out.`
+      },
+      ton: "fel",
+      klar: false,
+      igen: false
+    };
+  }
+  if (fel.status === 409 && /^Utkastet är redan/.test(fel.text.sv)) return { lage: "redan", text: REDAN, ton: "varning", klar: true, igen: false };
+  if (fel.status === 404) {
+    return { lage: "borta", text: { sv: "Utkastet finns inte längre. Ingenting skickades.", en: "The draft no longer exists. Nothing was sent." }, ton: "varning", klar: true, igen: false };
+  }
+  if (fel.status === 409) return { lage: "stoppat", text: { sv: `Inte skickat: ${fel.text.sv}`, en: `Not sent: ${fel.text.en}` }, ton: "varning", klar: false, igen: false };
+  return { lage: "ejskickat", text: { sv: `Inget skickades. ${fel.text.sv}`, en: `Nothing was sent. ${fel.text.en}` }, ton: "fel", klar: false, igen: true };
+}
+
+/**
+ * Hur långt en larmgrupp kom när den bockades av eller ångrades mejl för mejl och ett
+ * anrop föll: "2 av 5 larm bockades av, sedan föll det: …". `klara` är de som gick igenom.
+ */
+export function halvGrupp(h: "hanterad" | "ohanterad", klara: number, totalt: number, fel: Text): Text {
+  if (h === "hanterad") {
+    return { sv: `${klara} av ${totalt} larm bockades av, sedan föll det: ${fel.sv}`, en: `${klara} of ${totalt} alerts were ticked off, then it failed: ${fel.en}` };
+  }
+  return { sv: `${klara} av ${totalt} larm ångrades, sedan föll det: ${fel.sv}`, en: `${klara} of ${totalt} alerts were undone, then it failed: ${fel.en}` };
 }
 
 /**
@@ -421,17 +641,4 @@ export function kolank(ko: Ko, bas: string): string | null {
   if (ko === "utkast") return `${bas}/iris/utkast`;
   if (ko === "samtal") return `${bas}/iris/samtal`;
   return bas === "/crm" ? "/dashboard/kvitton" : null;
-}
-
-/** Utfallet av ett godkänt Iris-utkast (`/leads/queue/{id}/approve`: `utfall` sent, requeued eller ett stopp). */
-export function utkastutfall(s: { utfall?: string; besked?: string; skal?: string | null } | null): { text: Text; ton: "ok" | "varning" } {
-  if (s?.utfall === "sent") return { text: { sv: "Mejlet är godkänt och skickat.", en: "The email is approved and sent." }, ton: "ok" };
-  if (s?.utfall === "requeued") {
-    return { text: { sv: "Mejlet är godkänt och skickas i tur och ordning från kön (vardagar från 08:00).", en: "The email is approved and goes out in turn from the queue (weekdays from 08:00)." }, ton: "ok" };
-  }
-  const skal = s?.skal || s?.besked || s?.utfall || "";
-  return {
-    text: skal ? { sv: `Mejlet skickades inte: ${skal}`, en: `The email was not sent: ${skal}` } : { sv: "Mejlet skickades inte.", en: "The email was not sent." },
-    ton: "varning"
-  };
 }
