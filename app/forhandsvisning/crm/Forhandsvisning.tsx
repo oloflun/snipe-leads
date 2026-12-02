@@ -29,6 +29,7 @@ import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVis
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKomIgang } from "./svar/komigang";
+import { svaraKundtjanstkorningar } from "./svar/kundtjanstkorningar";
 import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
@@ -1521,6 +1522,9 @@ function fangaAnrop() {
     // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
     if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
+    // Kundtjänstens körningar i Support-översikten (steg 5.13): bara med `?usage=`, annars svarar Kom igång på `/usage`.
+    const kundtjanstkorningar = iForhandsvisning ? svaraKundtjanstkorningar(url, init) : null;
+    if (kundtjanstkorningar) return kundtjanstkorningar;
     // Kom igång på översikten (steg 5.12): `/usage`, och med `?komigang=` en arbetsyta utan aktivitet. Först, så att skalets räknare följer med.
     const komIgang = iForhandsvisning ? svaraKomIgang(url, init) : null;
     if (komIgang) return komIgang;

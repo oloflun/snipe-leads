@@ -164,6 +164,37 @@ export function adminanropIDemon(sida: { pathname: string; origin: string }, url
   return url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/");
 }
 
+/**
+ * Spärren ensam, för förhandssidor som inte har några påhittade svar att ge
+ * (kontots sidor under /forhandsvisning/crm-konto, steg 5.17): `riktig` lindad
+ * så att varje anrop till appens API och varje server action får `stoppatSvar`
+ * medan adressen är en yta med påhittad data. Allt annat (sidbyten, typsnitt,
+ * statiska filer) går till `riktig` som förut. `sida` läses vid varje anrop,
+ * så att en sida som lämnat förhandsvisningen inte längre stoppas.
+ */
+export function sparraAnrop(riktig: typeof fetch, sida: () => { pathname: string; origin: string }): typeof fetch {
+  return (in_: RequestInfo | URL, init?: RequestInit) => {
+    const s = sida();
+    const href = typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url;
+    const url = new URL(href, s.origin);
+    const rubriker = init?.headers ?? (typeof in_ === "object" && !(in_ instanceof URL) ? in_.headers : undefined);
+    if (stoppasIForhandsvisning(s, url, { headers: rubriker })) return Promise.resolve(stoppatSvar(url));
+    return riktig(in_, init);
+  };
+}
+
+/**
+ * Syns förhandssidorna under /forhandsvisning/crm-konto (inloggningen,
+ * återställningen och onboardingen med påhittade svar)? Överallt utom i den
+ * skarpa produktionen (`arProduktion()` i lib/miljo.ts), och där bara om
+ * förhandsvisningen uttryckligen är påslagen med `CRM_FORHANDSVISNING=1`, samma
+ * variabel som miljön `crm` bär (proxy.ts). En riktig kund ska inte kunna landa
+ * på en sida som ser ut som inloggningen och tar emot ett lösenord.
+ */
+export function forhandssidornaSyns(miljo: { produktion: boolean; flagga?: string | null }): boolean {
+  return !miljo.produktion || miljo.flagga === "1";
+}
+
 /** Svaret på ett stoppat anrop, i samma form som proxyns fel (`kod`, `error`) och API:ts (`detail.code`). */
 export function stoppatSvar(url: URL): Response {
   const text = {

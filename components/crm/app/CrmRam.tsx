@@ -476,6 +476,7 @@ function Ram({
                             oppnaHjalp={hjalp ? () => setHjalpOppen(true) : undefined}
                             hjalpVantar={hjalpVantar}
                             bas={bas}
+                            publikDemo={publikDemo}
                           />
                         }
                       />

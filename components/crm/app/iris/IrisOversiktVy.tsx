@@ -11,11 +11,11 @@ import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
 import { Nyckeltalskort, Objektikon, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { isoVecka } from "@/lib/admin/statistik";
+import { isoVecka } from "@/lib/crm/isovecka";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad, type Lage } from "@/lib/crm/iris/korning";
+import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Lage, type Vantelage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
 import { STATUS_ETIKETT, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
@@ -168,6 +168,12 @@ function bestalltTal(rader: KorningsRad[]) {
  * andra ring i det befintliga kortet med leadsens status, som i dagens
  * LeadsDiagram, utan ett andra mittal: totalen är densamma.
  *
+ * Steg 5.13 lade Pågår nu (OV-027, dagens Aktivitet) som tal i foten på Senaste
+ * körningarna, ur samma hämtning: bara läget Pågår, som ringens Pågår, och de
+ * väntande (letar vidare, köad, pausad) för sig i raden under (granskningen
+ * 2026-12-02). Iris körningar de senaste 28 dygnen (OV-024) står redan som
+ * ringens total i Körningarna, 28 dygn.
+ *
  * Webbplatsbedömningen syns aldrig här: inget av svaren bär den.
  */
 export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
@@ -196,6 +202,16 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
   const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  // Pågår nu: bara läget Pågår, som ringen; de väntande (letar vidare, köad, pausad) för sig.
+  const pagande = allaKorningar.data ? pagarNu(allaKorningar.data) : null;
+  /** En väntande körning i Pågår nu-raden, med ental och flertal. */
+  const vanteord = (l: Vantelage, n: number): string => {
+    const t = tal(n);
+    if (l === "vilar") return text({ sv: `${t} letar vidare`, en: `${t} still looking` });
+    if (l === "koad") return n === 1 ? text({ sv: `${t} köad`, en: `${t} queued` }) : text({ sv: `${t} köade`, en: `${t} queued` });
+    if (l === "pausad") return n === 1 ? text({ sv: `${t} pausad`, en: `${t} paused` }) : text({ sv: `${t} pausade`, en: `${t} paused` });
+    return text({ sv: `${t} avbryts`, en: `${t} cancelling` });
+  };
   const listor = useSvar(hamtaListor);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
@@ -416,6 +432,24 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             id="iris-korningar"
             titel={text({ sv: "Senaste körningarna", en: "Latest runs" })}
             hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            fot={
+              // OV-027 (steg 5.13): Pågår nu som tal, bara läget Pågår (samma som ringens Pågår); de väntande i raden under.
+              pagande != null ? (
+                <div className="flex flex-col gap-1 border-t border-ink/[0.08] pt-4">
+                  <dl className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
+                    <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande.pagar)}</dd>
+                  </dl>
+                  <Text type="supporting" color="secondary">
+                    {pagande.vantar.length > 0
+                      ? `${[text({ sv: `${tal(pagande.pagar)} pågår`, en: `${tal(pagande.pagar)} running` }), ...pagande.vantar.map((v) => vanteord(v.lage, v.antal))].join(", ")}.${text({ sv: " Följ förloppet i Körningar.", en: " Follow the progress in Runs." })}`
+                      : pagande.pagar > 0
+                        ? text({ sv: "Iris arbetar. Följ förloppet i Körningar.", en: "Iris is working. Follow the progress in Runs." })
+                        : text({ sv: "Ingen körning är igång.", en: "No run is going." })}
+                  </Text>
+                </div>
+              ) : undefined
+            }
           >
             {korningar.fel && !korningar.data ? (
               <Kortfel igen={korningar.igen} />
