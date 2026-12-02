@@ -10,8 +10,10 @@ testerna redan använder.
 
 Det är INTE Redis. Uppmätt 2026-12-01: strömmarna, XAUTOCLAIM och SET NX
 fungerar som chatten behöver, men gruppens `lag` (kölängden) kan visa en för
-lite. Gränsen för kölängden (150) är alltså inte visad förrän provet körts mot
-en riktig Redis. Stoppa processen för att pröva vad chatten gör när Redis faller.
+lite, och servern stänger anslutningen efter varje felsvar. Gränsen för
+kölängden (150) och återhämtningen efter ett avbrott prövas därför mot en riktig
+Redis i CI (tests/redisprov). Stoppa processen för att pröva vad chatten gör när
+Redis faller.
 """
 import sys
 

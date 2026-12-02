@@ -207,12 +207,35 @@ sedan förut och gällde också leadsens kö. Test:
   arbetare är oprövat mot leverantören, och svarstiden i ett långt samtal med
   riktig modell är inte mätt. Det kräver ett prov i development (ungefär 190
   frågor, omkring 30 kr) som inte är kört.
-- **Postgres.** Taken och den nya frågan för historiken har tester i `tests/db`,
-  men de körs först i CI. Lokalt fanns ingen användbar Postgres.
-- **Riktig Redis.** Gränsen för kölängden (150) och återhämtningen hela vägen
-  efter ett Redis-avbrott. Redis-ersättaren stänger anslutningen efter varje
-  felsvar, vilket en riktig Redis inte gör, så efter en tom omstart nekades
-  varje ny fråga där.
+- **Hela provet mot Postgres.** Proven med 100 frågor och 30 besökare är körda
+  mot minneslagring. Taken och historikens fråga är prövade var för sig mot
+  Postgres i CI (se nedan), men inte under last.
+- **En verklig omstart av Redis i driften.** Se nedan vad CI visar och inte visar.
 - **100 frågor i produktionen.** Dygnsbudgeten räcker till ungefär 75 svar. Det
   är ett värde i Railway och ett beslut om kostnad, inte kod.
 - **Besökarens adress bakom Railways kant**, som förut (avsnitt 7).
+
+**Visat i CI 2026-12-02** (PR #129, efter att grenen pushats):
+
+| Vad | Utfall |
+|---|---|
+| Taken och historikens fråga mot Postgres 17 (`tests/db/test_chattak_db.py`, `test_samtalsrader_db.py`) | Tre tester gröna. De stod först inte i databasstegets lista i `verify.yml` och hoppades över också i CI; det är rättat, och ett överhoppat test fäller steget |
+| Kölängden mot Redis 7 (`tests/redisprov`) | Gruppens `lag` är antalet poster som ingen arbetare fått: 5 efter fem frågor, 3 när två lämnats ut |
+| Gränsen på 150 väntande, hela vägen genom `POST /api/chat` mot Redis 7 | Med 151 väntande: 429 med koden `ko_full`, inget läggs i kön. Med 150: frågan tas emot |
+| Läsaren när Redis tappat sina data mitt i en blockerande läsning | Nästa fråga kördes efter 0,10 s |
+| Samma, med varje anslutning bruten samtidigt | Nästa fråga kördes efter 0,05 s, och kön fungerade som vanligt efteråt |
+
+Redis-proven körs i varje CI-körning från och med nu (tjänstcontainer `redis:7`).
+Docker gick inte att köra på utvecklingsdatorn (WSL saknas), därför görs provet där.
+
+Det CI **inte** visar om Redis: en verklig omstart, där Redis är borta i flera
+sekunder och anslutningarna vägras under tiden (provet bryter anslutningarna och
+tömmer databasen, men tjänsten står kvar), och vilken version Railway kör.
+Kölängden kräver Redis 7 eller nyare. På en äldre saknas fältet `lag`, gränsen
+gäller då aldrig, och `chattko.vantande` i `/health/ready` visar `null` i
+stället för ett tal. Det ska läsas av i development när grenen är driftsatt där.
+
+Ett test föll i den första CI-körningen utan att något var fel i koden:
+`test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data` väntade tre sekunder,
+och CI:s fakeredis (2.41) blockerar läsningen i fem. Testet kortar nu läsningens
+väntan i stället.
