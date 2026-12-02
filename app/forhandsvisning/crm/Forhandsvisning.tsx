@@ -32,6 +32,7 @@ import { svaraSkalet } from "./svar/skalet";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
+import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
 import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
@@ -1671,7 +1672,7 @@ export function CrmForhandsvisning({
         {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
         {visad === "installningar" && sektion ? (
           <Installningsskal bas={bas} aktiv={sektion.nyckel}>
-            <InstallningarVy bas={bas} sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} />
+            <InstallningarVy bas={bas} sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} teamkalla={FORHANDS_TEAMKALLA} notiskalla={FORHANDS_NOTISKALLA} />
           </Installningsskal>
         ) : null}
       </CrmRam>

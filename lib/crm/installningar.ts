@@ -172,17 +172,20 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     byggd: true
   },
   // Kontot: bolaget, pengarna och det personliga.
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false, idag: "/settings/team" },
-  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false, idag: "/settings/billing" },
-  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: false, idag: "/settings/addons" },
+  // Steg 5.5: TeamSektion.tsx (IN-080 till IN-082; IN-083 saknar skrivväg och byggs inte).
+  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: true },
+  // Steg 5.5: PlanSektion.tsx (IN-090 till IN-092).
+  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: true },
+  // Steg 5.5: TillaggSektion.tsx (IN-093), med Snajp CRM i samma lista.
+  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: true },
   {
     nyckel: "notiser",
     grupp: "kontot",
     namn: { sv: "Notiser", en: "Notifications" },
     beskrivning: { sv: "Gäller bara dig.", en: "Applies only to you." },
     ikon: Bell,
-    byggd: false,
-    idag: "/settings/notiser"
+    // Steg 5.5: NotiserSektion.tsx (IN-120 till IN-122).
+    byggd: true
   },
   {
     nyckel: "tema",
@@ -190,10 +193,19 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     namn: { sv: "Tema", en: "Theme" },
     beskrivning: { sv: "Gäller den här webbläsaren.", en: "Applies to this browser." },
     ikon: SunMoon,
-    byggd: false,
-    idag: "/settings/tema"
+    // Steg 5.5: TemaSektion.tsx (IN-123, IN-124), samma val som arbetsytemenyns Mörkt läge.
+    byggd: true
   },
-  { nyckel: "dataskydd", grupp: "kontot", namn: { sv: "Dataskydd", en: "Data protection" }, ikon: Lock, byggd: false },
+  {
+    nyckel: "dataskydd",
+    grupp: "kontot",
+    namn: { sv: "Dataskydd", en: "Data protection" },
+    beskrivning: { sv: "Registerutdrag, rättelse och radering för en person.", en: "Access, correction and erasure for a person." },
+    ikon: Lock,
+    // Steg 5.5: DataskyddSektion.tsx (IN-143). Ingen ändpunkt: vägen är ett mejl till Snajp.
+    byggd: true
+  },
+  // IN-145: Kvittohanteraren är vilande och har ingen inställning i dag. Inte byggd.
   { nyckel: "kvitton", grupp: "kontot", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, produkt: "bookkeeping", byggd: false },
   // Plattformen: bara plattformsadmin.
   {

@@ -176,10 +176,11 @@ test("registrets länk till dagens sida är samma adress som växlingens karta",
       assert.equal(s.idag, gammalInstallningsvag(s.nyckel), s.nyckel);
     }
   }
-  // Leads-kundens obyggda sektioner i dag: Kontots fyra (lib/routes.ts: settingsGroups,
-  // där Team döljs för en kund eftersom SettingsNav räknar en kund som vyn `kund`).
+  // Kontots fyra var Leads-kundens sista obyggda sektioner; steg 5.5 byggde dem, och de leder
+  // inte längre till dagens sidor.
   for (const nyckel of ["plan", "tillagg", "notiser", "tema"]) {
-    assert.ok(INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel)?.idag, nyckel);
+    const s = INSTALLNINGSSEKTIONER.find((x) => x.nyckel === nyckel);
+    assert.ok(s?.byggd && !s.idag, nyckel);
   }
 });
 
@@ -201,7 +202,7 @@ test("Team syns som i dag: bara för plattformsadmin i adminvyn, aldrig för en 
   assert.equal(sektionSynlig(sektion("plattformen/instruktioner"), leadsKund), false);
 });
 
-test("Leads-kundens meny: de byggda sektionerna och Kontots fyra till dagens sidor", () => {
+test("Leads-kundens meny: de byggda sektionerna, Kontots fyra med dem", () => {
   const nycklar = menyGrupper(leadsKund).flatMap((g) => g.sektioner.map((s) => s.nyckel));
   for (const nyckel of ["plan", "tillagg", "notiser", "tema"]) assert.ok(nycklar.includes(nyckel), nyckel);
   for (const nyckel of ["team", "plattformen/instruktioner", "plattformen/tvasteg"]) assert.ok(!nycklar.includes(nyckel), nyckel);

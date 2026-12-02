@@ -8,7 +8,7 @@ import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
 import "@/components/crm/app/crm.css";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Search, Settings } from "lucide-react";
@@ -83,6 +83,16 @@ function TemaVakt({ tema, children }: Readonly<{ tema: Tema; children: React.Rea
   );
   return children;
 }
+
+/**
+ * Temat skalet bär, och bytet som arbetsytemenyns Mörkt läge gör (steg 5.5): samma
+ * cookie (`snajp.tema`), samma `<html data-theme>`, samma tillstånd. Inställningar ›
+ * Tema läser och byter det härifrån, så att menyn och sektionen aldrig visar två
+ * olika lägen. Null utanför skalet.
+ */
+const TemaKontext = createContext<{ tema: Tema; valjTema: (tema: Tema) => void } | null>(null);
+
+export const useSkaletsTema = () => useContext(TemaKontext);
 
 /**
  * Senaste synkens läge, längst ned i navigeringen. Läser det delade synkläget
@@ -384,7 +394,7 @@ function Ram({
     }
   };
 
-  const valjTema = (nytt: Tema) => {
+  const valjTema = useCallback((nytt: Tema) => {
     setTemaNu(nytt);
     const rot = document.documentElement;
     const varde = dataTheme(nytt);
@@ -392,7 +402,8 @@ function Ram({
     else rot.removeAttribute("data-theme");
     rot.style.colorScheme = colorScheme(nytt);
     document.cookie = `${TEMA_COOKIE}=${nytt}; path=/; max-age=31536000; samesite=lax`;
-  };
+  }, []);
+  const temaval = useMemo(() => ({ tema: temaNu, valjTema }), [temaNu, valjTema]);
 
   /**
    * Skydd mot att bli strandad (SK-071): står man på en vy som arbetsytan inte
@@ -407,6 +418,7 @@ function Ram({
 
   return (
     <TemaVakt tema={temaNu}>
+      <TemaKontext.Provider value={temaval}>
       {/* Aldrig mode="system": då tar Astryx bort <html data-theme>, som Snajps mörka läge läser. */}
       <Theme theme={snajpTheme} mode={morkt ? "dark" : "light"}>
         <InternationalizationProvider
@@ -557,6 +569,7 @@ function Ram({
           </LinkProvider>
         </InternationalizationProvider>
       </Theme>
+      </TemaKontext.Provider>
     </TemaVakt>
   );
 }

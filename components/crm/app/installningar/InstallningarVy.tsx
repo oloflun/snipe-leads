@@ -2,18 +2,25 @@
 
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { DataskyddSektion } from "@/components/crm/app/installningar/DataskyddSektion";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
 import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
 import { IntegrationerSektion } from "@/components/crm/app/installningar/IntegrationerSektion";
 import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektion";
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
+import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektion";
+import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
 import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
+import { TeamSektion } from "@/components/crm/app/installningar/TeamSektion";
+import { TemaSektion } from "@/components/crm/app/installningar/TemaSektion";
+import { TillaggSektion } from "@/components/crm/app/installningar/TillaggSektion";
 import { VadNiSaljerSektion } from "@/components/crm/app/installningar/VadNiSaljerSektion";
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import type { Affarskalla } from "@/lib/crm/foretaget";
 import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
+import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
 
 /**
  * Inställningarna (steg 5.1, `/crm/installningar/<sektion>`): den öppna
@@ -32,13 +39,17 @@ import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } f
  *
  * `affarskalla`: var Vad ni säljer läses och sparas. Standard är server actions
  * (lib/actions/affarskontext.ts); förhandsvisningen svarar ur minnet.
+ * `teamkalla` och `notiskalla` likadant för Team och Notiser (steg 5.5,
+ * lib/crm/kontokalla.ts).
  */
 export function InstallningarVy({
   bas = "/crm",
   sektion,
   adminUtanTvafaktorkrav = false,
-  affarskalla
-}: Readonly<{ bas?: string; sektion: string; adminUtanTvafaktorkrav?: boolean; affarskalla?: Affarskalla }>) {
+  affarskalla,
+  teamkalla,
+  notiskalla
+}: Readonly<{ bas?: string; sektion: string; adminUtanTvafaktorkrav?: boolean; affarskalla?: Affarskalla; teamkalla?: Teamkalla; notiskalla?: Notiskalla }>) {
   const router = useRouter();
   const { products, addons, isPlatformAdmin, vy } = useDashboard();
   const post = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === sektion);
@@ -64,6 +75,12 @@ export function InstallningarVy({
       {post.nyckel === "inkorgar" ? <InkorgarSektion bas={bas} /> : null}
       {post.nyckel === "kanaler" ? <KanalerSektion /> : null}
       {post.nyckel === "integrationer" ? <IntegrationerSektion /> : null}
+      {post.nyckel === "team" ? <TeamSektion kalla={teamkalla} /> : null}
+      {post.nyckel === "plan" ? <PlanSektion /> : null}
+      {post.nyckel === "tillagg" ? <TillaggSektion /> : null}
+      {post.nyckel === "notiser" ? <NotiserSektion kalla={notiskalla} /> : null}
+      {post.nyckel === "tema" ? <TemaSektion /> : null}
+      {post.nyckel === "dataskydd" ? <DataskyddSektion /> : null}
     </>
   );
 }
