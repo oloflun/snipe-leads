@@ -224,7 +224,9 @@ Samma arbetssätt som dina beställningar beskriver, med det som skilde sig på 
   integrationernas prov och kundbesökets spärrar är lästa i koden och prövade med tester.
 - **Bilder som inte togs om** efter rättningar: `512-ny-bada-1440-morkt`, `512-ny-bada-390`,
   `512-ny-bada-390-morkt`, `512-ny-leads-utan-crm-1440` (visar de gamla veckotalen).
-- **Verify för den sista pushen** (Att göra och den här filen) hade inte kört klart när filen skrevs.
+- **Verify startade inte för de två sista pusharna** (`0c61cd89` med översiktens rättningar, och toppen med
+  Att göra och den här filen): GitHub skapade ingen körning alls, varken Verify eller pr-granskning, och
+  ingen orsak syns. Kör om den från PR:en eller med en ny push innan du mergar.
   Senaste lästa körningen (`d1cef445`, inställningarna) var grön på allt utom gitleaks. Lokalt på toppen:
   hela typkontrollen 0 fel, 805 nodtester, 1 389 tester i roten, hela backendens svit och sökprovets 76
   frågor.
