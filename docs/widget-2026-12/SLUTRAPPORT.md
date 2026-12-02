@@ -203,16 +203,20 @@ sedan förut och gällde också leadsens kö. Test:
 
 **Inte visat:**
 
-- **Riktig modell och riktig last.** Proven är körda mot fejkmodell. Talet tolv
-  arbetare är oprövat mot leverantören, och svarstiden i ett långt samtal med
-  riktig modell är inte mätt. Det kräver ett prov i development (ungefär 190
-  frågor, omkring 30 kr) som inte är kört.
-- **Hela provet mot Postgres.** Proven med 100 frågor och 30 besökare är körda
-  mot minneslagring. Taken och historikens fråga är prövade var för sig mot
-  Postgres i CI (se nedan), men inte under last.
+- **100 frågor i ett samtal med riktig modell.** Provet i development
+  2026-12-02 (se sist i avsnittet) stoppades av dygnsbudgeten efter 49 svar.
+  Svarstiden i ett långt samtal är alltså mätt över 49 frågor, inte 100.
+- **Tolv arbetare under ihållande last.** 30 samtidiga frågor gick igenom mot
+  riktig modell. Flera vågor i följd (30 besökare med tre frågor var) är inte
+  körda, eftersom budgeten tog slut.
+- **Hela provet mot Postgres.** De lokala proven med 100 frågor och 30 besökare
+  är körda mot minneslagring. Proven i development gick mot Postgres, men nådde
+  bara 49 frågor i ett samtal och 30 samtidiga.
 - **En verklig omstart av Redis i driften.** Se nedan vad CI visar och inte visar.
-- **100 frågor i produktionen.** Dygnsbudgeten räcker till ungefär 75 svar. Det
-  är ett värde i Railway och ett beslut om kostnad, inte kod.
+- **100 frågor på ett dygn, i development eller produktionen.** Dygnsbudgeten
+  på 2 M token räckte till 49 korta svar hos `testkund` och 30 fylligare hos
+  `livrustning`, inte de ungefär 75 som designen räknade med. Det är ett värde
+  i Railway och ett beslut om kostnad, inte kod.
 - **Besökarens adress bakom Railways kant**, som förut (avsnitt 7).
 
 **Visat i CI 2026-12-02** (PR #129, efter att grenen pushats):
@@ -239,3 +243,28 @@ Ett test föll i den första CI-körningen utan att något var fel i koden:
 `test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data` väntade tre sekunder,
 och CI:s fakeredis (2.41) blockerar läsningen i fem. Testet kortar nu läsningens
 väntan i stället.
+
+**Prov i development med riktig modell 2026-12-02** (commit `eb2c91e`,
+`gemini-3.5-flash-lite`, Postgres, Redis, tolv arbetare, `scripts/chattprov.py
+--utan-adress` genom webbens proxy):
+
+| Prov | Utfall |
+|---|---|
+| 100 frågor i ett samtal, `testkund` | 49 svar, sedan 51 nekade med koden `budget` (429 inom 0,3 s). Inget jobb föll, ingen fråga blev hängande. Median 5,8 s, längst 7,2 s. De tio första 5,8 s, de tio sista 6,9 s: kvot 1,19 mot gränsen 1,2 |
+| 30 besökare samtidigt, en fråga var, `livrustning` | 30 svar, ingen nekad, inget fel. Median 10,8 s, längst 15,9 s. Svaren kom i tre omgångar (omkring 7, 11 och 15 s), sex besökare fick köbeskedet |
+| 100 frågor i ett samtal, `livrustning`, direkt efteråt | Inget svar: budgeten var slut efter de 30. 90 nekade med `budget`, de tio sista med `tak_timme` från proxyns skurspärr, eftersom nekade frågor skickas om utan väntan |
+| `chattko.vantande` i `/health/ready` | Ett tal (0) före och efter proven. Railways Redis har alltså fältet `lag`, och gränsen på 150 gäller där |
+
+Att läsa utfallen med:
+
+- Kravet "100 frågor i ett samtal" är **inte** visat med riktig modell. Det som
+  stoppade var budgeten, och chatten gav då ett eget besked och ingen felkod.
+- Svarstiden steg mot slutet av de 49 frågorna (5,8 till 6,9 s). Kvoten håller
+  sig under gränsen, men marginalen är liten och mätningen kort.
+- 45 av `testkund`s 49 svar var korta överlämningar (130 tecken i median),
+  eftersom kunden nästan saknar kunskapsbas. `livrustning`s 30 svar var
+  fylligare (334 tecken i median, ingen överlämning) och drog budgeten fortare.
+- Leverantören avvisade inget anrop vid tolv samtidiga. Det är prövat med en
+  våg om 30 frågor, inte med ihållande last.
+- Proven lade 49 testärenden hos `testkund` och 30 hos `livrustning` i
+  development.
