@@ -130,7 +130,7 @@ test("trafiken är stoppad bara när grinden är på och inget avtalsdatum är s
 });
 
 test("körningsvalet: agentens typer, högst 40, etikett ur sammanfattningen, och vilka som hämtar kedjan", () => {
-  assert.equal(korningsetikett({ agent_type: "leads_research", output: JSON.stringify({ company_summary: "Exempel  AB\nsäljer" }) }), "Exempel AB säljer");
+  assert.equal(korningsetikett({ agent_type: "leads_research", output: JSON.stringify({ company_summary: ["Exempel", "", "AB\nsäljer"].join(" ") }) }), "Exempel AB säljer");
   assert.equal(korningsetikett({ agent_type: "support", input: "Hej", output: "Svar" }), "Hej");
   assert.equal(korningsetikett({ agent_type: "leads_svar", output: "x".repeat(200) }).length, 140);
   const runs = [
