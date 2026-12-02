@@ -321,9 +321,9 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   );
 
   const periodfalt = visaEgen ? (
-    <div className="grid max-w-[24rem] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4 pt-3 sm:px-6">
+    <div className="grid max-w-[24rem] grid-cols-1 items-center gap-2 px-4 pt-3 min-[430px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:px-6">
       <DateInput label={text({ sv: "Från", en: "From" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.fran)} onChange={(v) => v && andraAdress({ fran: v, kvitto: null })} />
-      <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "till", en: "to" })}</span>
+      <span className="hidden min-[430px]:inline text-[0.8125rem] text-ink-muted">{text({ sv: "till", en: "to" })}</span>
       <DateInput label={text({ sv: "Till", en: "To" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.till)} onChange={(v) => v && andraAdress({ till: v, kvitto: null })} />
     </div>
   ) : null;
