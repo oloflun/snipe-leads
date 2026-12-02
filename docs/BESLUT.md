@@ -9,6 +9,54 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-02 — Hela supportagenten byggs i den nya miljön (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-01).** "Just nu syns bara Översikten för Supporten, bygg ut resten av
+Supportagenten helt komplett i den nya miljön, de tidigare instruktionerna om att vänta med det gäller
+inte längre eftersom resten är byggt, fortsätt tills ALLA delar från den befintliga appen är byggt i det
+nya gränssnittet."
+
+**Det som byggdes.** Ärenden med Testmail och Dolda (steg 5.7), Testchatten (5.8), Överlämnade (5.9),
+Kanaler och Integrationer i inställningarna (5.4) och Lärande (5.11), vart och ett byggt, granskat mot
+funktionslistans rader och rättat. Läget rad för rad står i `docs/crm/STATUS-MIGRERING.md` och i
+handoffens § 10.
+
+**Val som gjordes under bygget, med skälen (Sebbes agent).**
+
+- **Det supportportalen gjorde bor nu i CRM:et.** Överlämnade, Kanaler och Integrationer fanns bara i
+  portalen `support-webb`, bakom knappen "Kör agent". Alla ändpunkterna kräver kundens nyckel och nås
+  genom den inloggade proxyn, så knappen byggs inte i det nya. Portalen är orörd och lever kvar.
+- **Vyn lovar aldrig mer än backenden gör.** "Agenten läser" visas bara medan något faktiskt bearbetas.
+  Ett mejl som flyttas tillbaka från Dolda sägs ligga i Ärenden som Ny, inte att agenten läser det: inget
+  i backenden läser om det. Ett svar i ett överlämnat e-postsamtal sägs vara sparat men inte skickat.
+  Historiken i Lärande säger att artikeln ska finnas, inte att den skapades. Skälet är detsamma varje
+  gång: granskningen fann text som beskrev ett arbete som inte utförs.
+- **Två knappar som backenden hade men dagens app saknade** lades till i Ärenden: Dölj (beställningen
+  räknar upp den) och Försök igen på ett ärende i Fel, som annars inte har någon väg vidare.
+- **Driften på supportöversikten** visas bara för plattformsadmin i vyn admin, som beställningen säger.
+  Dagens översikt visar den också under kundbesök.
+- **Översikten kompletterades bredvid det godkända.** Det dagens översikt har och den nya saknade (utkast
+  som väntar, hur ärendena besvarades, svarstider, träffbilden, eskaleringar per fack) lades som nya kort
+  efter de godkända eller som rader i befintliga kort. Inget godkänt togs bort. Minidiagrammen i
+  nyckeltalen byggdes inte: nyckeltalskortets form är godkänd utan dem.
+- **Nycklar visas aldrig, och en nyckel i klartext sparas inte tyst.** En inklistrad konfiguration med
+  ett värde i en Authorization-rubrik varnar vid fältet, erbjuder att flytta värdet till nycklarna och
+  kräver ett uttryckligt ja för att spara ändå. Ett provsvar ur kundens system sparas aldrig i
+  webbläsaren, bara att provet lyckades eller föll.
+- **Supportens köfunktioner står i Ärenden.** Sortera bort utskick och grupperade larm hör i dagens app
+  till Att göra. Var Att göra ska stå i det nya är Antons beslut (beställningen för steg 5.10), så
+  funktionerna lades under statusfiltret i Ärenden i stället för att vänta.
+- **Lärande står utanför menyn, som i dag,** och nås från supportöversikten och kommandopaletten.
+- **Gamla adresser leder till det nya:** `/dashboard/support` och `/dashboard/larande` i `lib/vaxling.ts`.
+
+**Det som väntar på Anton.** Om posten Testchatt ska döljas för läsrollen (beställningen säger det,
+DESIGN-CRM säger att en post inte göms); om kunden själv ska få provköra skrivande anrop mot sitt system
+(i dag: ja, efter bekräftelse); om proxyn ska stoppa inställningsskrivningar under kundbesök (i dag
+stoppar bara vyn); och backendluckorna i handoffens § 10 (ett återflyttat mejl läses inte om,
+leveransutfallet sparas inte, godkänn saknar statusspärr och sätter status före artikeln).
+
+---
+
 ## 2026-12-02 — Inget svar till en slutkund under kundbesök (Sebbes agent)
 
 **Det som hittades.** När Överlämnade byggdes i CRM:et (Sebbes beställning 2026-12-01: hela

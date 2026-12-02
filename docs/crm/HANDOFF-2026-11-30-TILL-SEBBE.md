@@ -989,3 +989,44 @@ Prova på riktigt där ett anrop som ändrar data kräver ett uttryckligt ja.
   bort. **För Anton:** om kunden själv ska få provköra skrivande anrop (i dag: ja, efter bekräftelse).
 - Kontroller: avgränsad typkontroll 0 fel, `npm test` 695 gröna, invarianterna 933 gröna. Bara
   förhandsvisningen är körd; ingen kanal och inget system är prövat på riktigt.
+
+**Lärande och kölägena** (`3d43fb62`, `49873866`, `b73cad88`, växlingen `1ed1980e`).
+
+- **Lärande** på `/crm/larande` (steg 5.11): agenternas förslag som väntar på beslut, med panelen "Det här
+  ändras när du godkänner", Godkänn och Avfärda i panelens fot, historiken över avgjorda förslag och
+  teamets domar. Posten står utanför menyn som i dag och hittas med kommandopaletten; supportöversiktens
+  "Luckor i kunskapsbasen" länkar till förslaget. Förslagens innehåll ritas bara ur kända fält: ett okänt
+  eller nästlat fält når aldrig skärmen (test). Iris insikter är fri text ur researchen; backenden lägger
+  bara webbplatsbedömningens rader i det underlaget för de kunder som får se dem (`far_se`), så
+  hemlighetsregeln hålls där.
+- **Sortera bort utskick (SU-032) och grupperade larm (SU-042)** står i Ärenden under statusfiltret
+  (Eskalerat respektive Att hantera), eftersom Att göra som egen sida väntar på Antons beslut om
+  placeringen (steg 5.10).
+- **Gamla adresser:** `/dashboard/support` och `/dashboard/larande` leder till de nya vyerna för den som
+  har det nya gränssnittet (`lib/vaxling.ts`).
+- **Rättat efter granskningen:** ett godkännande till av samma förslag skapade en artikel till (vyn läser
+  nu om läget före varje beslut); historiken lovade en artikel som kanske inte fanns; sparade besked var
+  inte knutna till arbetsytan (ett besked ur förhandsvisningen eller en annan arbetsyta kunde stå över en
+  annan lista, också vid kundbesök); ett äldre larm i en grupp kallades det senaste; Sortera bort utskick
+  såg ut att gälla den filtrerade listan men gäller alla eskalerade.
+- **Saknas i backenden (inte ändrat, för Anton):** `godkann_forslag` sätter status godkänd FÖRE
+  inbäddningen och `add_kb_article`, så ett fel där ger ett godkänt förslag utan artikel; rutterna prövar
+  inte att förslaget fortfarande är nytt, så två samtidiga godkännanden från olika maskiner ger två
+  artiklar; `is_test` läses inte på godkänn och avfärda (vyn stänger dem under kundbesök).
+- Kontroller: avgränsad typkontroll 0 fel, `npm test` 727 gröna, invarianterna 941 gröna.
+
+**Det som återstår av Support i den nya miljön, och varför.**
+
+| Del | Läge |
+|---|---|
+| Att göra som egen sida (steg 5.10) | inte byggd: beställningen säger att Anton avgör var kön står. Supportens köfunktioner finns i Ärenden |
+| Kom igång-stegen för support på översikten (SU-190, steg 5.12) | inte byggda här |
+| Globala agentinstruktioner för supportagenten (SU-152, steg 5.6) | plattformens yta, inte byggd här |
+| Team, Plan, Tillägg, Notiser, Tema (steg 5.5) | inställningarna länkar till dagens sidor |
+| Widgeten, `/embed` och den publika chattsidan (SU-090 till SU-097) | kundens sajt, inte arbetsytan: oförändrade |
+| Säljvyn för en arbetsyta utan produkten support (SU-001) | skalet skickar till översikten, som för alla produktgrindade poster |
+
+**Inget av det nya är sett inloggat mot en riktig backend.** `/crm` är fortfarande bara för plattformsadmin
+tills `CRM_FOR_KUNDER` sätts, och allt ovan är sett i förhandsvisningen (1440 och 390, ljust och mörkt)
+och prövat med tester. Efter releasen: gå igenom Kundtjänst som testkunden (ärende, utkast, testchatt,
+överlämnat samtal, en kanal och en integration med provanrop), och pröva spärrarna under kundbesök.
