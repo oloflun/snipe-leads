@@ -38,8 +38,20 @@ adminytan och kvitton. Varje steg byggs, granskas och rättas som förut.
 - **Översiktens veckotal visar bara det diagrammen inte visar.** Regeln "två tal som säger nästan samma
   sak" (2026-11-24) fällde Inkomna, Besvarade och Svar, som redan är diagrammens sista stapel.
 
+- **Kön i Att göra får aldrig vara en svagare väg till ett utskick än vyn.** Granskningen fann att
+  Godkänn i raden kunde skicka ett tomt utkast och visade två rader av texten. Nu ställer kön samma krav
+  som utkastredigeraren, visar hela mejlet och läser om posten före sändningen. Hellre ett klick till än
+  ett mejl ingen läst.
+- **Det som är avbockat väntar inte.** Backenden lägger mejl som redan besvarats från brevlådan i Att
+  hantera som hanterade, "så att det syns men inte väntar på någon". Kön räknar därför bara det som inte
+  är avbockat, annars kan "Inget väntar på dig" aldrig visas för den som svarar i sin brevlåda.
+
+**Bygget stannar efter Att göra (Sebbes ord 2026-12-02).** "när du är klar med dethär steget, gör en
+handoff till anton på det som är gjort och vad som är kvar så han kan fortsätta arbetet." Adminytan,
+kvitton, inloggningen och onboardingen i CRM:ets form och det av dagens översikt som saknas i det nya är
+inte byggda: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md` § 3.
 **I koden.** `components/crm/app/installningar/*Sektion.tsx`, `lib/crm/konto.ts`, `plattformen.ts`,
-`komigang.ts`, `components/crm/app/KomIgangKort.tsx`, `OversiktVy.tsx`.
+`komigang.ts`, `attgora.ts`, `components/crm/app/KomIgangKort.tsx`, `OversiktVy.tsx`, `AttGoraVy.tsx`, `Ko.tsx`.
 
 ---
 

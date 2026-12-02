@@ -1132,3 +1132,37 @@ befintligt på `/crm` är flyttat eller ändrat: före-bilden `512-fore-oversikt
 - **Fyra bilder visar de gamla veckotalen** (`512-ny-bada-1440-morkt`, `512-ny-bada-390`,
   `512-ny-bada-390-morkt`, `512-ny-leads-utan-crm-1440`): inte omtagna.
 
+**Steg 5.10, Att göra** (`85abb4d2`, rättat i `2afa1192`). `/crm/att-gora` samlar det som väntar på ett
+beslut: Eskalerat till dig, Svar att godkänna, Larm, Svar från leads, Leadsutkast att godkänna, Samtal att
+ringa i dag och, med produkten, kvitton. Överst en ring per kö och åldershinkar. Raden leder till den
+befintliga vyn med posten öppen.
+
+- **Utanför menyn, med flit.** Beställningen säger att Anton avgör var kön står. Posten har
+  `iMenyn: false` i `lib/crm/navigering.ts`, som Lärande. Sidan nås med adressen, i Sök eller hoppa till och
+  från länken Att göra i översiktens kort Väntar på dig (det enda som lagts till på översikten). Räknaren
+  är byggd men hämtar ingenting så länge posten står utanför menyn.
+- **Kön skickar mejl från raden, och granskningen fann att den var en svagare väg än vyerna.** Rättat:
+  ett tomt utkast (eller ett Iris-utkast utan ämnesrad) har ingen Godkänn-knapp; bekräftelsen visar HELA
+  mejlet som går ut, för Iris med signatur och fot; ett mejl som låg öppnat i brevlådan varnar för att en
+  kollega kan vara på väg att svara; posten läses om precis före sändningen, och har texten ändrats eller
+  utkastet slutat vänta skickas ingenting; ett utkast som redan hanterats i en annan flik sägs som det är
+  och inte som "inget skickades"; ett fel visas i dialogen, och efter ett okänt utfall läses posten om
+  innan ett nytt försök tillåts. Båda sändvägarna står i proxyns `UTSKICK_VAGAR`.
+- **Räkningen:** det som är avbockat räknas inte som väntande (backenden bockar själv av mejl som besvarats
+  från brevlådan), taket sägs ("50+", "200+"), och hinkarna räknar per mejl som ringen.
+- **För Anton:** köernas rubriker och ringen visar antal, och två av dem är samma tal som översiktens
+  nyckeltal; "Svar från leads" räknas dessutom olika på de två sidorna. Detaljen öppnas genom en länk till
+  vyn, inte i en panel på Att göra. `takeover` och `hanterad` stoppas inte av proxyn under kundbesök (gäller
+  Ärenden också), och `drafts.approve` saknar sändlås. Den dag posten läggs i menyn hämtar skalet alla köer
+  varje minut för räknaren: bygg en lätt räkneändpunkt först.
+- **Två utfall avgörs av text i backendens felmeddelande** (409 som börjar "Utkastet är redan", och 502
+  utan "HTTP 5xx"). Ändras meningarna i backenden faller igenkänningen tillbaka på "okänt utfall", som
+  läser om posten: ingenting skickas två gånger, men beskedet blir sämre.
+
+**Hjälpens artiklar följer stegen ovan.** Artikeln om Inställningar sade att Kontots sidor öppnas i
+arbetsytan; den, menyartikeln och översiktens artikel är rättade (`snajp_hjalp_crm.py`), och sökprovet
+har 76 frågor. Att göra har ingen egen artikel än.
+
+**Här stannar bygget, på Sebbes ord 2026-12-02:** "när du är klar med dethär steget, gör en handoff till
+anton på det som är gjort och vad som är kvar så han kan fortsätta arbetet." Handoffen är
+`docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`.
