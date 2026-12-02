@@ -168,6 +168,10 @@ function bestalltTal(rader: KorningsRad[]) {
  * andra ring i det befintliga kortet med leadsens status, som i dagens
  * LeadsDiagram, utan ett andra mittal: totalen är densamma.
  *
+ * Steg 5.13 lade Pågår nu (OV-027, dagens Aktivitet) som tal i foten på Senaste
+ * körningarna, ur samma hämtning. Iris körningar de senaste 28 dygnen (OV-024)
+ * står redan som ringens total i Körningarna, 28 dygn.
+ *
  * Webbplatsbedömningen syns aldrig här: inget av svaren bär den.
  */
 export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
@@ -196,6 +200,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
   const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  const pagande = allaKorningar.data ? allaKorningar.data.filter(pagar).length : null;
   const listor = useSvar(hamtaListor);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
@@ -416,6 +421,22 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             id="iris-korningar"
             titel={text({ sv: "Senaste körningarna", en: "Latest runs" })}
             hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            fot={
+              // OV-027 (steg 5.13): Pågår nu som tal, räknat som dagens översikt (`pagar` över de hämtade körningarna).
+              pagande != null ? (
+                <div className="flex flex-col gap-1 border-t border-ink/[0.08] pt-4">
+                  <dl className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
+                    <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande)}</dd>
+                  </dl>
+                  <Text type="supporting" color="secondary">
+                    {pagande > 0
+                      ? text({ sv: "Iris arbetar. Följ förloppet i Körningar.", en: "Iris is working. Follow the progress in Runs." })
+                      : text({ sv: "Ingen körning är igång.", en: "No run is going." })}
+                  </Text>
+                </div>
+              ) : undefined
+            }
           >
             {korningar.fel && !korningar.data ? (
               <Kortfel igen={korningar.igen} />
