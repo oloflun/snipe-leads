@@ -230,3 +230,33 @@ Samma arbetssätt som dina beställningar beskriver, med det som skilde sig på 
   Senaste lästa körningen (`d1cef445`, inställningarna) var grön på allt utom gitleaks. Lokalt på toppen:
   hela typkontrollen 0 fel, 805 nodtester, 1 389 tester i roten, hela backendens svit och sökprovets 76
   frågor.
+
+---
+
+## 7. Pågår sedan 2026-12-02 kväll: bygget fortsätter (Sebbes ord: "Du ska fortsätta arbetet framåt")
+
+Samma text står som kommentar i PR 120.
+
+Sebbes session fortsätter bygget på `crm-arbete` från och med nu (2026-12-02 kväll). Det här är exakt vad som byggs och i vilken ordning, så att vi inte bygger samma sak två gånger. Läget i övrigt står i `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`.
+
+**Byggs nu, i den här ordningen** (varje steg: byggare, oberoende granskare, rättare, på Opus):
+
+| # | Steg | Beställning | Filer som rörs |
+|---|---|---|---|
+| 1 | Det av dagens översikt som saknas i det nya: körningar per vecka med testkörningar, kundens kostnad i kronor, dygnsbudgeten med ringen, listan per dag (OV-024, OV-027 till OV-030, OV-038, OV-039, OV-041) | ingen, skrivs av sessionen | `components/crm/app/iris/IrisOversiktVy.tsx`, `SupportOversiktVy.tsx`, `lib/crm/` |
+| 2 | Inloggning, återställning och onboarding i CRM:ets form, bara som komponenter i förhandsvisningen (statusens 5.19 och 5.20), och Installera som app och offlinebeskedet (5.21) | `ui-steg-5-17.md`, `ui-steg-5-18.md` | `components/crm/app/konto/`, `app/forhandsvisning/crm-konto/`. Dagens `/login`, `/auth/reset` och `/onboarding` rörs inte |
+| 3 | Admin-översikten, gruppen Plattform och plattformsadmin i skalet, med demolänken (5.14 och 5.18) | `ui-steg-5-14.md` | `app/crm/admin/`, `components/crm/app/admin/`, `lib/crm/navigering.ts` |
+| 4 | Admin: kunder och kundens sida med fyra flikar (5.15) | `ui-steg-5-15.md` | `app/crm/admin/kunder/` |
+| 5 | Admin: paket och logg med stegspår (5.16 och 5.17) | `ui-steg-5-16.md` | `app/crm/admin/paket/`, `app/crm/admin/logg/` |
+| 6 | Kvitton (5.13) | `ui-steg-5-13.md` | `app/crm/kvitton/`, `components/crm/app/kvitton/` |
+
+**Byggs inte av den här sessionen:**
+
+- Demons luckor (5.22, `ui-steg-5-20.md`): beställningen har STOPP tills du beslutat.
+- Växlingen (fas 6, `ui-steg-6-1.md`).
+- Backenden (`snajp-support/`), utöver en rad i `CRM_SIDOR` per ny sida. Luckorna där står i handoffen § 4.
+- Inget i `main` eller `development`, inga flaggor, inga driftsteg.
+
+**Så undviker vi krockar:** allt pushas till `crm-arbete` (PR 120) efter varje steg. Vill du ta något av stegen ovan själv: skriv det här i PR:en, så hoppar sessionen över det. Bygger du parallellt på `crm`: filerna i tabellen är de som sessionen skriver i.
+
+**Det som fortfarande väntar på dig** är oförändrat: raden i `.gitleaksignore`, att Verify inte startade för de sista pusharna, och besluten i handoffen § 4. Två av dem påverkar stegen ovan: du skrev 2026-11-29 att plattformsadmin i det nya väntar (steg 3 till 5 byggs nu på Sebbes ord), och kvitton är en vilande produkt (steg 6 byggs sist).
