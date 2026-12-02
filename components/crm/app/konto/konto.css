@@ -1,0 +1,91 @@
+/*
+ * Sidorna utanför skalet (KontoRam.tsx): inloggning, återställning, onboarding och
+ * offlinebeskedet. Samma form som skalet i crm.css: marinblå tvätt i fasta
+ * --rail-tokens (lika i ljust och mörkt läge) och innehållet som ett upphöjt blad
+ * med radie 24, hårlinje och en mjuk skugga i --seal.
+ */
+
+.crm-konto {
+  min-height: 100svh;
+  background-color: oklch(var(--rail));
+  color: oklch(var(--ink));
+}
+
+/* Bladet: samma skugga och radie som skalets blad (crm.css § Skalet). */
+.crm-konto-blad {
+  background-color: oklch(var(--paper));
+  color: oklch(var(--ink));
+  border-radius: 24px;
+  box-shadow:
+    0 0 0 1px light-dark(oklch(var(--ink) / 0.07), oklch(var(--rail-text) / 0.12)),
+    0 1px 2px oklch(var(--seal) / 0.06),
+    0 12px 32px oklch(var(--seal) / 0.06);
+}
+
+/* Inloggningens spalt: under 900 px ligger bladet under fotot, med rundade övre hörn. */
+.crm-konto-blad[data-form="spalt"] {
+  border-radius: 24px 24px 0 0;
+}
+@media (min-width: 900px) {
+  .crm-konto-blad[data-form="spalt"] {
+    border-radius: 24px;
+  }
+}
+
+/* Loggan i tvätten: fokusringen i railens ockra, som sidofältets logga. */
+.crm-konto-logga {
+  display: inline-flex;
+  border-radius: 10px;
+}
+.crm-konto-logga:focus-visible {
+  outline: 2px solid oklch(var(--rail-ochre));
+  outline-offset: 3px;
+}
+
+/*
+ * Fotot på inloggningen (SK-130). Bandet ligger i fotot, underifrån där rubriken
+ * står, i railens bläck: lika mörkt i båda lägena, eftersom fotot är det.
+ */
+.crm-konto-fotoband {
+  background: linear-gradient(
+    to top,
+    oklch(var(--rail) / 0.8) 0%,
+    oklch(var(--rail) / 0.52) 30%,
+    oklch(var(--rail) / 0.22) 52%,
+    oklch(var(--rail) / 0) 72%
+  );
+}
+/* Överkanten tonas också, så att loggan står på bläck och inte på himlen. */
+.crm-konto-fotoband-topp {
+  background: linear-gradient(to bottom, oklch(var(--rail) / 0.55) 0%, oklch(var(--rail) / 0) 100%);
+}
+
+/* Branschvalet (SK-113): fjorton val i två spalter från 640 px, i stället för en lång lista. */
+@media (min-width: 640px) {
+  .crm-konto-bransch .astryx-radio-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+}
+
+/* Installationsrutan (SK-153): fast längst ned, ovanför iPhonens hemindikator. */
+.crm-installationsruta {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+.crm-installationsruta > * {
+  pointer-events: auto;
+}
+
+/* Stegets rubrik får fokus av koden när steget byts (Stegrubrik). Ramen hör till tangentbordet,
+   inte hit: samma regel som crm-vyer.css, som inte laddas utanför skalet. */
+.crm-autofokus:focus,
+.crm-autofokus:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
