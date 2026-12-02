@@ -44,7 +44,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                    "components/crm/app/Arbetsytemeny.tsx", "components/crm/app/Notiser.tsx"),
         "etiketter": ("Översikt", "Leads", "Support", "Kunder", "Data", "Inställningar", "Sök eller hoppa till",
                       "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser",
-                      "Ärenden", "Testchatt", "Överlämnade", "Lärande"),
+                      "Ärenden", "Testchatt", "Överlämnade", "Lärande", "Att göra"),
         "content": (
             "Snajp CRM är Snajps nya gränssnitt, och adressen börjar med /crm. Menyn står i "
             "sidofältet till vänster.\n"
@@ -61,16 +61,18 @@ PRODUKTHJALP_CRM: list[dict] = [
             "inställningar, byte av språk, Mörkt läge, Kontakt, Dataskydd och Hjälp och fel. I Hjälp "
             "och fel frågar du om Snajp och rapporterar fel. Sök eller hoppa till tar dig till en sida "
             "utan att du behöver leta i menyn, och Notiser visar det som hänt, till exempel ett nytt "
-            "svar från ett lead. Lärande, där du godkänner eller avfärdar agenternas förslag, står "
-            "inte i menyn: skriv Lärande i Sök eller hoppa till."
+            "svar från ett lead. Två sidor står inte i menyn: Att göra, som samlar det som väntar "
+            "på ditt beslut, och Lärande, där du godkänner eller avfärdar agenternas förslag. "
+            "Skriv namnet i Sök eller hoppa till."
         ),
     },
     {
         "title": "Snajp CRM: Översikt, startsidan",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": ("components/crm/app/OversiktVy.tsx", "lib/crm/navigering.ts"),
-        "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt"),
+        "kallor": ("components/crm/app/OversiktVy.tsx", "components/crm/app/KomIgangKort.tsx", "lib/crm/navigering.ts"),
+        "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt",
+                      "Kom igång"),
         "content": (
             "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
             "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
@@ -78,7 +80,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "körningen, och Support med inkomna och besvarade ärenden. Varje ruta har en länk till "
             "sin del, Leads-översikt och Support-översikt. Med tillägget Snajp CRM visas också "
             "kundregistret: bolag per relation, de senaste synkarna och de senast ändrade bolagen. "
-            "Vilka rutor som syns beror på vilka agenter och tillägg ni har."
+            "Vilka rutor som syns beror på vilka agenter och tillägg ni har. En ny arbetsyta ser "
+            "också Kom igång överst: stegen fram till den första körningen, med en knapp till "
+            "rätt sida för varje steg. Rutan försvinner efter den första körningen."
         ),
     },
     {
@@ -346,15 +350,18 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kallor": ("lib/crm/installningar.ts", _INST),
         "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
                       "När agenten får svara själv", "Inkorgar", "Kanaler", "Integrationer", "Plan och fakturering",
-                      "Tillägg", "Notiser", "Tema", "Spara affärskontexten", "öppnas i arbetsytan"),
+                      "Tillägg", "Notiser", "Tema", "Team", "Dataskydd", "Bjud in", "Spara affärskontexten"),
         "content": (
             "Inställningar i Snajp CRM är uppdelade i delar:\n"
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
             "• Iris: Målgrupp och automation.\n"
             "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
-            "• Kontot: till exempel Plan och fakturering, Tillägg, Notiser och Tema. Fakturering "
-            "hittar du alltså under Kontot. De här sidorna är märkta öppnas i arbetsytan och öppnas "
-            "i det tidigare gränssnittet tills de finns i Snajp CRM.\n"
+            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Tema och Dataskydd. "
+            "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
+            "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
+            "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
+            "Notiser och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
+            "begäran om en persons uppgifter.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
             "läser den. Så ska agenten låta är röstdokumentet, som styr tonen och orden i utskick "

@@ -76,6 +76,7 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/crm/iris", "Kan Iris skicka mejl utan att jag godkänner?", _GODKANN),
     ("/crm/installningar", "Var hittar jag fakturering?", _INST),
     ("/crm/installningar", "Var ändrar jag vad vi säljer?", _INST),
+    ("/crm/installningar", "Hur bjuder jag in en kollega?", _INST),
     ("/crm/installningar/kunskapsbas", "Hur lägger jag till en artikel i kunskapsbasen?", _KB),
     ("/crm/installningar/kunskapsbas", "Kan jag ladda upp en fil?", _KB),
     ("/crm/kundtjanst", "Var ser jag ärendena?", _SUPPORT),
