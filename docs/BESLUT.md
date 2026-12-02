@@ -9,6 +9,37 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-02 — Anton tar över bygget, och en PR mot main (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-02).** "när du är klar med detta så comiita, pusha och gör en pr till main och
+notera anton att han tar över arbetet framåt. gör en handoff till han". Före det, samma kväll: "Du ska
+fortsätta arbetet framåt", vilket gav tre steg till: delarnas översikter, inloggning och onboarding i
+CRM:ets form, och appinstallationen med offlineraden.
+
+**Val som gjordes, med skälen (Sebbes agent).**
+
+- **Kostnaden i kronor byggdes inte in för kunden.** Dagens översikt visar den, men talet räknas på
+  listpriset för en annan modell än den som kör, räknar in testkörningar och kan läsas som ett pris. Ett tal
+  som är känt fel flyttas inte till ett nytt gränssnitt. Anton avgör om kunden ska se ett kostnadstal.
+- **Förhandsinloggningen svarar 404 i produktion och är märkt.** De nya sidorna visas bara i
+  förhandsvisningen tills växlingen, men en publik sida som ser ut som Snajps inloggning och tar emot ett
+  lösenord går att förväxla med den riktiga. Därför: en fast rad överst med länk till `/login`, ingen
+  inbjudan till lösenordshanterare, samma spärr mot riktiga anrop som resten av förhandsvisningen, och 404
+  i produktion utan flaggan.
+- **Offlineraden laddar aldrig om sidan.** Första versionen gjorde det och lovade samtidigt att inget gått
+  förlorat. Utan nät byts sidan då mot offlinesidan och det osparade försvinner. Knappen prövar nätet och
+  säger utfallet.
+- **Commits med beads-kroken avstängd.** Windows programkontroll blockerar `bd.exe` på Sebbes dator, så
+  krokarna fäller varje commit. Sebbe: "ja, committa med kroken avstängd och kör vidare". Krokarna bär bara
+  beads-integrationen, ingen kontroll.
+- **PR:en mot `main` läggs från `crm-arbete`,** som bär hela `main` och allt i PR 120. Mergen är Antons,
+  som grenskyddet kräver, och driftstegen efter den står i handoffen.
+
+**I koden.** `lib/crm/isovecka.ts`, `kundtjanstkorningar.ts`, `components/crm/app/konto/`, `Appen.tsx`,
+`app/forhandsvisning/crm-konto/`. Handoffen: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md` § 7.
+
+---
+
 ## 2026-12-02 — Resten av migreringen byggs nu (Sebbe)
 
 **Beslutet (Sebbes ord 2026-12-02).** "Du ska köra genom allt som är kvar", och på frågan om ordningen:

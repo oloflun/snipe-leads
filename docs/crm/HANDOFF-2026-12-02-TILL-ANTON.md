@@ -22,8 +22,8 @@ skälen i `docs/BESLUT.md` (posterna 2026-11-30 till 2026-12-02).
    `CRM_FOR_KUNDER` sätts.
 4. **Byggt sedan din handoff:** § 2.3 till § 6 i den, hela Support i `/crm`, hjälpagentens artiklar om det
    nya gränssnittet, och av resten av fas 5: kontots och plattformens inställningar, Kom igång och Att göra.
-5. **Kvar att bygga:** adminytan, kvitton, inloggning och onboarding i CRM:ets form, appinstallationen,
-   och det av dagens översikt som saknas i det nya (§ 3).
+5. **Kvar att bygga:** adminytan och kvitton (§ 3 raderna 4 till 9). Inloggningen, onboardingen,
+   appinstallationen och översiktens luckor byggdes efter att filen först skrevs: se § 7, som är slutläget.
 6. **Kvar i drift:** `LEADS_AUTOPILOT` i main, CRM-flaggorna och genomgången som testkunden. Alla tre väntar
    på att PR 120 släpps (§ 4).
 
@@ -233,30 +233,56 @@ Samma arbetssätt som dina beställningar beskriver, med det som skilde sig på 
 
 ---
 
-## 7. Pågår sedan 2026-12-02 kväll: bygget fortsätter (Sebbes ord: "Du ska fortsätta arbetet framåt")
+## 7. Slutläget 2026-12-02 natt: du tar över härifrån
 
-Samma text står som kommentar i PR 120.
+Sebbe 2026-12-02: "när du är klar med detta så comiita, pusha och gör en pr till main och notera anton att han
+tar över arbetet framåt". Sessionen byggde tre steg till efter att den här filen först skrevs, och stannade
+sedan. **Inget pågår. Ingen session skriver i grenen längre.**
 
-Sebbes session fortsätter bygget på `crm-arbete` från och med nu (2026-12-02 kväll). Det här är exakt vad som byggs och i vilken ordning, så att vi inte bygger samma sak två gånger. Läget i övrigt står i `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`.
+**Byggt efter § 1 till § 6 (granskat och rättat som de förra):**
 
-**Byggs nu, i den här ordningen** (varje steg: byggare, oberoende granskare, rättare, på Opus):
+| Steg | Vad | Commits |
+|---|---|---|
+| Delarnas översikter | dygnsbudget, körningar per vecka, per dag, överlämnade chattsamtal i `/crm/kundtjanst`, och Pågår nu i `/crm/iris` | `1ba2132b`, `4a1a328f` |
+| Inloggning, återställning, onboarding | komponenter i `components/crm/app/konto/`, visade bara under `/forhandsvisning/crm-konto` | `ca3b4836`, `40e40ceb` |
+| Installera som app och offline | menyval i arbetsytemenyn och en rad i banderollen | `9ae07f80`, `40e40ceb` |
 
-| # | Steg | Beställning | Filer som rörs |
-|---|---|---|---|
-| 1 | Det av dagens översikt som saknas i det nya: körningar per vecka med testkörningar, kundens kostnad i kronor, dygnsbudgeten med ringen, listan per dag (OV-024, OV-027 till OV-030, OV-038, OV-039, OV-041) | ingen, skrivs av sessionen | `components/crm/app/iris/IrisOversiktVy.tsx`, `SupportOversiktVy.tsx`, `lib/crm/` |
-| 2 | Inloggning, återställning och onboarding i CRM:ets form, bara som komponenter i förhandsvisningen (statusens 5.19 och 5.20), och Installera som app och offlinebeskedet (5.21) | `ui-steg-5-17.md`, `ui-steg-5-18.md` | `components/crm/app/konto/`, `app/forhandsvisning/crm-konto/`. Dagens `/login`, `/auth/reset` och `/onboarding` rörs inte |
-| 3 | Admin-översikten, gruppen Plattform och plattformsadmin i skalet, med demolänken (5.14 och 5.18) | `ui-steg-5-14.md` | `app/crm/admin/`, `components/crm/app/admin/`, `lib/crm/navigering.ts` |
-| 4 | Admin: kunder och kundens sida med fyra flikar (5.15) | `ui-steg-5-15.md` | `app/crm/admin/kunder/` |
-| 5 | Admin: paket och logg med stegspår (5.16 och 5.17) | `ui-steg-5-16.md` | `app/crm/admin/paket/`, `app/crm/admin/logg/` |
-| 6 | Kvitton (5.13) | `ui-steg-5-13.md` | `app/crm/kvitton/`, `components/crm/app/kvitton/` |
+Raderna 1 till 3 i tabellen i § 3 är alltså gjorda. **Kvar att bygga är raderna 4 till 9:** admin-översikten
+med plattformsadmin i skalet, admin kunder, admin paket och logg, kvitton, demons luckor (STOPP) och växlingen.
 
-**Byggs inte av den här sessionen:**
+**Det som tillkom till din lista i § 4:**
 
-- Demons luckor (5.22, `ui-steg-5-20.md`): beställningen har STOPP tills du beslutat.
-- Växlingen (fas 6, `ui-steg-6-1.md`).
-- Backenden (`snajp-support/`), utöver en rad i `CRM_SIDOR` per ny sida. Luckorna där står i handoffen § 4.
-- Inget i `main` eller `development`, inga flaggor, inga driftsteg.
+1. **Kostnaden i kronor visas inte i det nya.** Dagens översikt visar "Uppskattad kostnad" för kunden, räknad
+   med `tokenkostnad()` i `lib/admin/halsa.ts` på listpriset för `gemini-3.6-flash`. Driften kör en annan modell
+   (`docs/BESLUT.md` 2026-11-20 och 2026-11-22), testkörningarnas tokens räknas in, och kunden kan läsa talet
+   som vad den ska betala. Avgör om kunden ska se ett kostnadstal, och rätta priset i `halsa.ts` (dagens app
+   visar det felaktiga talet i dag).
+2. **Veckonumren i dagens app blir fel från 2026-12-28.** `isoVecka` i `lib/admin/statistik.ts` flyttar till
+   fredag i stället för torsdag: v1 i stället för v53, och varje vecka 2027 ett nummer för högt. Rättat i
+   CRM:et (`lib/crm/isovecka.ts`, med tester), inte i dagens app (`Aktivitet.tsx`, `lib/demo/`).
+3. **Förhandsinloggningen.** En publik sida som ser ut som Snajps inloggning och tar emot ett lösenord är en
+   risk i sig. Den är märkt överst, svarar 404 i produktion (`arProduktion()` och `CRM_FORHANDSVISNING` i
+   `app/forhandsvisning/crm-konto/layout.tsx`), bjuder inte in lösenordshanterare och kan inte nå en riktig
+   ändpunkt. Webbläsarnas egna lösenordshanterare går inte att stänga av: märkningen och 404 är skyddet.
+   **404 i produktion är inte sett**, bara belagt med test och läsning.
+4. **Onboardingen säger "Byta paket går när som helst under Inställningar › Plan".** Ordagrant dagens text, men
+   kunden kan inte byta själv: `bytPaket` kräver plattformsadmin och Plan öppnar ett mejl till Snajp.
+5. **Den installerade appen öppnar `/dashboard`** (manifestets `start_url`), och dagens fasta installationsruta
+   i rotlayouten syns också under `/crm`, bredvid det nya menyvalet. Båda hör till växlingen.
+6. **Utan nät kan en del av appen som inte hunnit laddas ge helsidesfelet** (ChunkLoadError), sett i
+   utvecklingsläget. Offlineraden hjälper inte där.
+7. **Commit-kroken på Sebbes dator.** Windows programkontroll blockerar `bd.exe`, så beads-krokarna fäller
+   varje commit. De sista commitsen är gjorda med `git -c core.hooksPath=/dev/null` på Sebbes ord; krokarna
+   bär bara beads-integrationen. Inget i beads är uppdaterat för de här stegen.
 
-**Så undviker vi krockar:** allt pushas till `crm-arbete` (PR 120) efter varje steg. Vill du ta något av stegen ovan själv: skriv det här i PR:en, så hoppar sessionen över det. Bygger du parallellt på `crm`: filerna i tabellen är de som sessionen skriver i.
+**PR:erna.** PR 120 (`crm-arbete` mot `crm`) bär allt. På Sebbes ord finns också en PR mot `main` från samma
+gren, så att releasen är din att granska och merga när du vill: grenen bär hela `main` och inga migrationer.
+Mergar du PR:en mot `main` gäller § 4 punkt 3 till 5 direkt efteråt (autopiloten, genomgången som testkunden,
+flaggorna, provperioden i databasen). **Verify behöver köras om först:** GitHub startade ingen körning för de
+sista pusharna.
 
-**Det som fortfarande väntar på dig** är oförändrat: raden i `.gitleaksignore`, att Verify inte startade för de sista pusharna, och besluten i handoffen § 4. Två av dem påverkar stegen ovan: du skrev 2026-11-29 att plattformsadmin i det nya väntar (steg 3 till 5 byggs nu på Sebbes ord), och kvitton är en vilande produkt (steg 6 byggs sist).
+**Lokalt på toppen:** hela typkontrollen 0 fel, 870 nodtester, 1 413 tester i roten, sökprovets 76 frågor.
+Backendens svit (5 407) kördes senast före de tre sista stegen, som inte rör `snajp-support/`.
+
+**Bilder som inte togs om** efter rättningarna: ett tjugotal `517-`-bilder saknar förhandsradens märkning, och
+`518-meny-installera-1440`. Listan står i STATUS-noten för stegen och i commiten `40e40ceb`.
