@@ -276,6 +276,12 @@ async def test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data(strom, redis_c
     # Läsaren väntar en sekund efter ett fel i drift. Här räcker ett ögonblick.
     riktig_somn = asyncio.sleep
     monkeypatch.setattr(stream_mod.asyncio, "sleep", lambda s: riktig_somn(min(s, 0.01)))
+    # Läsaren står i en blockerande läsning när datat försvinner. En nyare
+    # fakeredis (2.41) blockerar på riktigt och väcks varken av FLUSHALL eller
+    # av nästa XADD, så läsaren märker felet först när BLOCK_MS gått ut. Med
+    # fem sekunder föll testet i CI fast återhämtningen fungerade. Testet
+    # prövar att läsaren återhämtar sig, inte hur länge läsningen blockerar.
+    monkeypatch.setattr(stream_mod, "BLOCK_MS", 50)
 
     korda: list[str] = []
 
