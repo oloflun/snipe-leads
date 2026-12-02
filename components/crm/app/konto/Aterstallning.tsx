@@ -4,9 +4,9 @@ import { useRef, useState, useTransition } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Link } from "@astryxdesign/core/Link";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Beskedsregion, Kontorubrik, Losenordsfalt, fokuseraForsta } from "@/components/crm/app/konto/delar";
+import { Beskedsregion, Kontorubrik, Losenordsfalt, UTAN_HANTERARE, fokuseraForsta, medAtgardsfel } from "@/components/crm/app/konto/delar";
 import { Kontoram } from "@/components/crm/app/konto/Kontoram";
-import { aterstallningsbesked, inloggningsfel, losenordsbytesfel, nyttLosenordsfel, serverbesked, type Text as Tvasprakig } from "@/lib/crm/inloggning";
+import { ATGARDSFEL, aterstallningsbesked, efterBytet, inloggningsfel, losenordsbytesfel, nyttLosenordsfel, type Text as Tvasprakig } from "@/lib/crm/inloggning";
 import { useLocale } from "@/lib/i18n";
 import type { requestPasswordReset, updatePassword } from "@/lib/actions/auth";
 import type { Tema } from "@/lib/tema";
@@ -25,9 +25,15 @@ import type { Tema } from "@/lib/tema";
  *
  * Åtgärderna kommer som props med dagens signaturer (lib/actions/auth.ts:
  * `requestPasswordReset`, `updatePassword`), så att växlingen är ett byte av
- * komponent. Komponenterna importerar ingen serveråtgärd och navigerar inte själva:
- * efter ett lyckat byte anropas `oppna("/dashboard")`, dagens mål, och växlingen
- * (lib/vaxling.ts) leder en kund i Snajp CRM vidare därifrån.
+ * komponent. Komponenterna importerar ingen serveråtgärd och navigerar inte själva.
+ * Efter ett lyckat byte står beskedet kvar med en knapp: Till arbetsytan anropar
+ * `oppna("/dashboard")`, dagens mål, och växlingen (lib/vaxling.ts) leder en kund i
+ * Snajp CRM vidare därifrån; säger servern att man ska logga in med det nya
+ * lösenordet anropar knappen `oppna(inloggning)`. Dagens formulär går vidare direkt,
+ * innan beskedet hunnit läsas.
+ *
+ * Kastar en åtgärd (nätet, en felsida) står `ATGARDSFEL` vid formuläret och det
+ * ifyllda står kvar (`medAtgardsfel`); lösenordsfälten töms då.
  */
 
 /** Exakt dagens signaturer (`requestPasswordReset`, `updatePassword`). */
@@ -39,8 +45,16 @@ export function BegarLank({
   begar,
   epost,
   onEpost,
-  tillbaka
-}: Readonly<{ begar: BegarAtgard; epost: string; onEpost: (v: string) => void; tillbaka: () => void }>) {
+  tillbaka,
+  utanHanterare = false
+}: Readonly<{
+  begar: BegarAtgard;
+  epost: string;
+  onEpost: (v: string) => void;
+  tillbaka: () => void;
+  /** Bara förhandsvisningen: inga ifyllda eller sparade uppgifter. */
+  utanHanterare?: boolean;
+}>) {
   const { text } = useLocale();
   const yta = useRef<HTMLFormElement>(null);
   const [fel, setFel] = useState<Tvasprakig | null>(null);
@@ -58,15 +72,17 @@ export function BegarLank({
       fokuseraForsta(yta.current, ["epost"]);
       return;
     }
-    starta(async () => {
-      const svar = await begar(epost.trim());
-      if (svar.success) setBesked(aterstallningsbesked(svar));
-      else setFel(aterstallningsbesked(svar));
-    });
+    starta(() =>
+      medAtgardsfel(async () => {
+        const svar = await begar(epost.trim());
+        if (svar.success) setBesked(aterstallningsbesked(svar));
+        else setFel(aterstallningsbesked(svar));
+      }, () => setFel(ATGARDSFEL))
+    );
   }
 
   return (
-    <form ref={yta} onSubmit={skicka} noValidate className="flex flex-col gap-6">
+    <form ref={yta} onSubmit={skicka} noValidate autoComplete={utanHanterare ? "off" : undefined} className="flex flex-col gap-6">
       <Kontorubrik
         rubrik={text({ sv: "Återställ lösenordet", en: "Reset your password" })}
         rad={text({
@@ -84,7 +100,8 @@ export function BegarLank({
             setFaltfel(null);
           }}
           placeholder={text({ sv: "du@bolag.se", en: "you@company.com" })}
-          autoComplete="email"
+          autoComplete={utanHanterare ? "off" : "email"}
+          {...(utanHanterare ? UTAN_HANTERARE : {})}
           inputMode="email"
           autoCapitalize="none"
           hasAutoCorrect={false}
@@ -112,20 +129,33 @@ export function BegarLank({
  * den inloggade sessionen (byte inifrån appen). Upprepningen finns för att länken
  * är förbrukad när sparningen gått igenom: ett felstavat lösenord låser annars ute.
  */
-export function NyttLosenord({ token, spara, oppna }: Readonly<{ token?: string; spara: SparaAtgard; oppna: (url: string) => void }>) {
+export function NyttLosenord({
+  token,
+  spara,
+  oppna,
+  inloggning = "/login",
+  utanHanterare = false
+}: Readonly<{
+  token?: string;
+  spara: SparaAtgard;
+  oppna: (url: string) => void;
+  /** Dit knappen leder när servern säger att man ska logga in med det nya lösenordet. */
+  inloggning?: string;
+  /** Bara förhandsvisningen: lösenordsfälten bjuder inte in lösenordshanteraren. */
+  utanHanterare?: boolean;
+}>) {
   const { text } = useLocale();
   const yta = useRef<HTMLFormElement>(null);
   const [nytt, setNytt] = useState("");
   const [upprepat, setUpprepat] = useState("");
   const [faltfel, setFaltfel] = useState<Partial<Record<"nytt" | "upprepat", Tvasprakig>>>({});
   const [fel, setFel] = useState<Tvasprakig | null>(null);
-  const [besked, setBesked] = useState<Tvasprakig | null>(null);
+  const [klart, setKlart] = useState<ReturnType<typeof efterBytet> | null>(null);
   const [pagar, starta] = useTransition();
 
   function skicka(e: React.FormEvent) {
     e.preventDefault();
     setFel(null);
-    setBesked(null);
     const f = nyttLosenordsfel(nytt, upprepat);
     setFaltfel(f);
     const nycklar = Object.keys(f);
@@ -133,22 +163,45 @@ export function NyttLosenord({ token, spara, oppna }: Readonly<{ token?: string;
       fokuseraForsta(yta.current, nycklar);
       return;
     }
-    starta(async () => {
-      const svar = await spara(nytt, token);
-      if (!svar.success) {
-        setFel(losenordsbytesfel(svar));
-        return;
-      }
-      setBesked(svar.message ? serverbesked(svar.message) : { sv: "Lösenordet är bytt.", en: "Your password has been changed." });
-      // Fälten töms: lösenordet ska inte ligga kvar i sidans minne efter bytet.
-      setNytt("");
-      setUpprepat("");
-      oppna("/dashboard");
-    });
+    starta(() =>
+      medAtgardsfel(
+        async () => {
+          const svar = await spara(nytt, token);
+          if (!svar.success) {
+            setFel(losenordsbytesfel(svar));
+            return;
+          }
+          // Fälten töms: lösenordet ska inte ligga kvar i sidans minne efter bytet.
+          setNytt("");
+          setUpprepat("");
+          // Beskedet står kvar; användaren går vidare med knappen.
+          setKlart(efterBytet(svar));
+        },
+        () => {
+          setNytt("");
+          setUpprepat("");
+          setFel(ATGARDSFEL);
+        }
+      )
+    );
+  }
+
+  if (klart) {
+    return (
+      <div className="flex flex-col gap-6">
+        <Kontorubrik rubrik={text({ sv: "Lösenordet är bytt", en: "Your password has been changed" })} />
+        <Beskedsregion besked={text(klart.besked)} />
+        {klart.mal === "inloggning" ? (
+          <Button variant="primary" size="lg" width="100%" label={text({ sv: "Till inloggningen", en: "To the sign-in page" })} onClick={() => oppna(inloggning)} />
+        ) : (
+          <Button variant="primary" size="lg" width="100%" label={text({ sv: "Till arbetsytan", en: "To the workspace" })} onClick={() => oppna("/dashboard")} />
+        )}
+      </div>
+    );
   }
 
   return (
-    <form ref={yta} onSubmit={skicka} noValidate className="flex flex-col gap-6">
+    <form ref={yta} onSubmit={skicka} noValidate autoComplete={utanHanterare ? "off" : undefined} className="flex flex-col gap-6">
       <Kontorubrik
         rubrik={text({ sv: "Nytt lösenord", en: "New password" })}
         rad={text({ sv: "Välj ett nytt lösenord. Du loggas in direkt efteråt.", en: "Choose a new password. You will be signed in right after." })}
@@ -165,6 +218,7 @@ export function NyttLosenord({ token, spara, oppna }: Readonly<{ token?: string;
         autoComplete="new-password"
         fel={faltfel.nytt ? text(faltfel.nytt) : null}
         isDisabled={pagar}
+        utanLosenordshanterare={utanHanterare}
       />
       <Losenordsfalt
         falt="upprepat"
@@ -177,8 +231,9 @@ export function NyttLosenord({ token, spara, oppna }: Readonly<{ token?: string;
         autoComplete="new-password"
         fel={faltfel.upprepat ? text(faltfel.upprepat) : null}
         isDisabled={pagar}
+        utanLosenordshanterare={utanHanterare}
       />
-      <Beskedsregion fel={fel ? text(fel) : null} besked={besked ? text(besked) : null} />
+      <Beskedsregion fel={fel ? text(fel) : null} />
       <Button type="submit" variant="primary" size="lg" width="100%" label={pagar ? text({ sv: "Sparar", en: "Saving" }) : text({ sv: "Spara lösenordet", en: "Save password" })} isLoading={pagar} />
     </form>
   );
@@ -211,7 +266,21 @@ export function Aterstallning({
   giltig,
   spara,
   oppna,
-  inloggning = "/login"
-}: Readonly<{ tema: Tema; token?: string; giltig: boolean; spara: SparaAtgard; oppna: (url: string) => void; inloggning?: string }>) {
-  return <Kontoram tema={tema}>{giltig ? <NyttLosenord token={token} spara={spara} oppna={oppna} /> : <LankenGallerInte inloggning={inloggning} />}</Kontoram>;
+  inloggning = "/login",
+  forhandsvisning = false
+}: Readonly<{
+  tema: Tema;
+  token?: string;
+  giltig: boolean;
+  spara: SparaAtgard;
+  oppna: (url: string) => void;
+  inloggning?: string;
+  /** Bara förhandsvisningen: märkningen överst och inga sparade lösenord. */
+  forhandsvisning?: boolean;
+}>) {
+  return (
+    <Kontoram tema={tema} forhandsvisning={forhandsvisning}>
+      {giltig ? <NyttLosenord token={token} spara={spara} oppna={oppna} inloggning={inloggning} utanHanterare={forhandsvisning} /> : <LankenGallerInte inloggning={inloggning} />}
+    </Kontoram>
+  );
 }

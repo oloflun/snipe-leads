@@ -1115,6 +1115,31 @@ button.crm-chip:active {
 .crm-banderoll-lasroll .astryx-banner svg {
   color: oklch(var(--mineral));
 }
+/* Offlineraden (Appen.tsx): skalets marinblå i fasta --rail-tokens, i båda lägena.
+ * Ett tillstånd hos nätet, inte ett läge: den får aldrig likna kundbesökets ockra
+ * säkerhetsupplysning, som kan stå direkt under den. Text och knapp i railens
+ * färger, som sidofältet (samma variabler som kontots topprad, konto.css). */
+.crm-banderoll-offline .astryx-banner {
+  background-color: oklch(var(--rail));
+  border-bottom: 1px solid oklch(var(--rail-text) / 0.18);
+  color: oklch(var(--rail-text));
+  --color-text-primary: oklch(var(--rail-text));
+  --color-text-secondary: oklch(var(--rail-muted));
+  --color-icon-primary: oklch(var(--rail-text));
+  --color-icon-secondary: oklch(var(--rail-muted));
+  --color-overlay-hover: oklch(var(--rail-text) / 0.08);
+  --color-overlay-pressed: oklch(var(--rail-text) / 0.14);
+  --color-border: oklch(var(--rail-text) / 0.18);
+  --focus-outline-color: oklch(var(--rail-ochre));
+}
+.crm-banderoll-offline .astryx-banner svg {
+  color: oklch(var(--rail-muted));
+}
+/* Försök igen syns som en knapp på det marinblå i båda lägena. */
+.crm-banderoll-offline .astryx-button[data-variant="secondary"] {
+  background-color: oklch(var(--rail-text) / 0.12);
+  color: oklch(var(--rail-text));
+}
 /* En rad på bred skärm: rubriken och förklaringen bredvid varandra, och raden bryter om den inte ryms. */
 @media (min-width: 1024px) {
   .crm-banderoll .astryx-banner-message {

@@ -10,6 +10,7 @@ import "@/components/crm/app/konto/konto.css";
 import { useEffect, useRef } from "react";
 import NextLink from "next/link";
 import { Languages } from "lucide-react";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
@@ -34,6 +35,12 @@ import { colorScheme, dataTheme, type Tema } from "@/lib/tema";
  *
  * `bredd`: bladets största bredd (inloggningen är smal, onboardingen bred).
  *
+ * `forhandsvisning`: sätts BARA av förhandsvisningen (app/forhandsvisning/crm-konto).
+ * Då står en rad överst, fast när sidan rullar, som säger att sidan är en
+ * förhandsvisning där ingenting skickas eller sparas, med länken till den riktiga
+ * inloggningen. Sidorna ser annars ut som inloggningen och tar emot ett lösenord;
+ * en kund som hamnat där ska se direkt att hen är fel. Utan propen är ramen oförändrad.
+ *
  * Temat byts inte här: det följer cookien, som i dag. Vakten nedan gör samma sak
  * som `TemaVakt` i CrmRam.tsx: Astryx rot-tema tar bort `<html data-theme>` när
  * det avmonteras, och vakten sätter tillbaka det temat servern stämplade.
@@ -43,10 +50,13 @@ export function Kontoram({
   bredd = 440,
   topp,
   fot,
+  forhandsvisning = false,
   children
 }: Readonly<{
   tema: Tema;
   bredd?: number;
+  /** Bara förhandsvisningen: raden överst som säger att ingenting skickas eller sparas. */
+  forhandsvisning?: boolean;
   /** Det som står till höger i raden ovanför bladet, före språkvalet (Logga ut i onboardingen). */
   topp?: React.ReactNode;
   /** Raden under bladet (länkar). */
@@ -76,7 +86,23 @@ export function Kontoram({
     <Theme theme={snajpTheme} mode={tema === "morkt" ? "dark" : "light"}>
       <InternationalizationProvider locale={locale === "sv" ? "sv-SE" : "en"} messages={{ "sv-SE": svSE }} overrides={{ "sv-SE": ASTRYX_SVENSKA }}>
         <LinkProvider component={NextLink}>
-          <main className="crm-konto">
+          <main className={forhandsvisning ? "crm-konto crm-konto-med-forhand" : "crm-konto"}>
+            {forhandsvisning ? (
+              <div className="crm-konto-forhand">
+                <Banner
+                  status="warning"
+                  container="section"
+                  title={
+                    <>
+                      {text({ sv: "Förhandsvisning. Ingenting skickas och ingenting sparas. Logga in på riktigt här:", en: "Preview. Nothing is sent and nothing is saved. Sign in for real here:" })}{" "}
+                      <a href="/login" className="font-semibold underline underline-offset-4">
+                        {text({ sv: "Till inloggningen", en: "To the sign-in page" })}
+                      </a>
+                    </>
+                  }
+                />
+              </div>
+            ) : null}
             <div className="crm-konto-topp" style={{ maxWidth: bredd }}>
               <NextLink href="/" className="crm-logga" aria-label={text({ sv: "Snajp, till startsidan", en: "Snajp, back to home" })}>
                 <Logo tone="paper" />

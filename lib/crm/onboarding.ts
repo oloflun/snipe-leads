@@ -120,10 +120,40 @@ export function tomtUtkast(start: { namn: string | null; epost: string | null; r
   };
 }
 
+/**
+ * Exemplet på organisationsnummer i fältet och i felen: ett påhittat nummer ur
+ * den 5599-serie förhandsvisningen använder för sina påhittade bolag
+ * (app/forhandsvisning/crm/Forhandsvisning.tsx: `bolag`), med giltig
+ * kontrollsiffra, så att exemplet går att skriva av utan att få fel. Aldrig ett
+ * nummer som kan höra till ett riktigt bolag.
+ */
+export const EXEMPEL_ORGNR = "559900-0006";
+
+/** Exemplet dagens delade fel (lib/orgnr.ts) skriver; här byts det mot `EXEMPEL_ORGNR`. */
+const DAGENS_EXEMPEL = "556824-9022";
+
+/**
+ * Villkorsrutans etikett (SK-119), ordagrant den sats användaren kryssar för.
+ * Samma sats som dagens guide (components/auth/OnboardingWizard.tsx), och det
+ * servern skriver in i beviskedjan (lib/actions/onboarding.ts: "användarvillkoren
+ * samt informationen om distansavtalslagen och ångerrätt"). `lankar` är de delar
+ * av satsen som leder till texten de nämner.
+ */
+export const VILLKORSSATS = {
+  hel: {
+    sv: "Jag godkänner användarvillkoren och har tagit del av informationen om distansavtalslagen och ångerrätt.",
+    en: "I accept the terms of service and have read the information about the Distance Contracts Act and the right of withdrawal."
+  },
+  lankar: [
+    { href: "/villkor", text: { sv: "användarvillkoren", en: "terms of service" } },
+    { href: "/angerratt", text: { sv: "informationen om distansavtalslagen och ångerrätt", en: "information about the Distance Contracts Act and the right of withdrawal" } }
+  ]
+} satisfies { hel: Text; lankar: { href: string; text: Text }[] };
+
 const T = {
   felForetag: { sv: "Fyll i företagets namn.", en: "Enter the company name." },
   felOrgnrTomt: { sv: "Fyll i organisationsnumret.", en: "Enter the registration number." },
-  felOrgnrLangd: { sv: "Ett organisationsnummer har tio siffror. Skriv det som 556824-9022.", en: "A registration number has ten digits. Write it as 556824-9022." },
+  felOrgnrLangd: { sv: `Ett organisationsnummer har tio siffror. Skriv det som ${EXEMPEL_ORGNR}.`, en: `A registration number has ten digits. Write it as ${EXEMPEL_ORGNR}.` },
   felOrgnrKontroll: {
     sv: "Kontrollsiffran stämmer inte, vilket nästan alltid betyder ett skrivfel. Kontrollera numret mot en faktura eller registreringsbeviset.",
     en: "The check digit does not match, which almost always means a typo. Check the number against an invoice or the certificate of registration."
@@ -177,8 +207,8 @@ export function formateraPostnummer(ra: string): string {
 export function orgnrBesked(fel: string): Text {
   if (fel.startsWith("Fyll i")) return T.felOrgnrTomt;
   if (fel.startsWith("Kontrollsiffran")) return T.felOrgnrKontroll;
-  // Längdfelet bär antalet siffror på svenska; engelskan säger regeln.
-  return { sv: fel, en: T.felOrgnrLangd.en };
+  // Längdfelet bär antalet siffror på svenska; engelskan säger regeln. Exemplet byts mot det påhittade.
+  return { sv: fel.split(DAGENS_EXEMPEL).join(EXEMPEL_ORGNR), en: T.felOrgnrLangd.en };
 }
 
 /** Organisationsnumrets fel vid fältet, eller null. Ett tomt fält är inget fel förrän man går vidare. */

@@ -21,8 +21,10 @@ export type Text = { sv: string; en: string };
  * redan körs installerad, på macOS Safari, i Firefox eller före montering. Aldrig
  * på kundens domän (SK-002: där finns inget Snajp-manifest).
  */
-export function installationsval(plattform: Plattform | null, lage: { kundensDoman?: boolean } = {}): "knapp" | "instruktion" | null {
+export function installationsval(plattform: Plattform | null, lage: { kundensDoman?: boolean; publikDemo?: boolean } = {}): "knapp" | "instruktion" | null {
   if (lage.kundensDoman) return null;
+  // Den publika demon (/demo): den installerade appen öppnar inloggningen, inte demon.
+  if (lage.publikDemo) return null;
   if (plattform === "kan-installera") return "knapp";
   if (plattform === "ios") return "instruktion";
   return null;
@@ -36,15 +38,57 @@ export function uppkoppling(onLine: boolean | undefined): "online" | "offline" {
   return onLine === false ? "offline" : "online";
 }
 
-/** Samma ord som dagens offlinesida (public/offline.html, SK-152). */
+/**
+ * Offlineradens ord (SK-152). Dagens offlinesida (public/offline.html) säger att
+ * ingenting har gått förlorat; det stämmer för en sida som laddats om, inte för en
+ * öppen CRM-sida med något osparat. Raden säger därför bara det som är sant: det
+ * sparade finns kvar, det man gör nu sparas inte förrän nätet är tillbaka, och en
+ * omladdning utan nät ger offlinesidan (service workern) och tar det osparade med sig.
+ * I den publika demon finns ingen egen data: där säger raden bara att nätet saknas.
+ */
 export const OFFLINE = {
   rubrik: { sv: "Ingen uppkoppling", en: "No connection" },
   text: {
-    sv: "Appen når inte servern just nu. Din data ligger kvar, ingenting har gått förlorat. Försök igen när du har nät.",
-    en: "The app cannot reach the server right now. Your data is still there and nothing has been lost. Try again when you are online."
+    sv: "Appen når inte servern. Det som redan är sparat finns kvar, men det du gör nu sparas inte förrän nätet är tillbaka. Ladda inte om sidan.",
+    en: "The app cannot reach the server. What is already saved is still there, but what you do now is not saved until the connection is back. Do not reload the page."
   },
-  igen: { sv: "Försök igen", en: "Try again" }
+  demotext: { sv: "Webbläsaren saknar nät just nu.", en: "The browser has no connection right now." },
+  igen: { sv: "Försök igen", en: "Try again" },
+  fortfarande: { sv: "Fortfarande ingen uppkoppling", en: "Still no connection" },
+  tillbaka: {
+    sv: "Uppkopplingen är tillbaka. Det som inte hann hämtas kan hämtas om med vyns Försök igen.",
+    en: "The connection is back. Anything that did not load can be fetched again with the view's Try again."
+  }
 } satisfies Record<string, Text>;
+
+/** Förklaringen på offlineraden: i den publika demon bara att nätet saknas. */
+export function offlinetext(lage: { publikDemo?: boolean } = {}): Text {
+  return lage.publikDemo ? OFFLINE.demotext : OFFLINE.text;
+}
+
+/**
+ * Nätprovet bakom Försök igen: ett litet anrop som går till servern och aldrig
+ * besvaras ur en cache. `HEAD` på offlinesidan: service workern (public/sw.js)
+ * släpper allt som inte är GET rakt till nätet, `no-store` hoppar förbi
+ * webbläsarens cache, filen är statisk och rör varken databas eller inloggning,
+ * och vägen ligger utanför /api, så att förhandsvisningens och demons spärr
+ * (lib/crm/forhandsvisning.ts) inte svarar i nätets ställe.
+ */
+export const NATPROV = { url: "/offline.html", init: { method: "HEAD", cache: "no-store" } } as const;
+
+/**
+ * Finns nätet? Varje svar från servern, vilken status det än har, betyder att den
+ * gick att nå; ett anrop som kastar (TypeError i webbläsaren) betyder att den inte
+ * gick det. Laddar aldrig om sidan.
+ */
+export async function provaNatet(hamta: (url: string, init: RequestInit) => Promise<Response>): Promise<"finns" | "saknas"> {
+  try {
+    await hamta(NATPROV.url, { ...NATPROV.init });
+    return "finns";
+  } catch {
+    return "saknas";
+  }
+}
 
 /** Dagens ord för installationen (components/InstalleraApp.tsx), nu på båda språken. */
 export const INSTALLATION = {

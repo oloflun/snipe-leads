@@ -35,12 +35,13 @@ import { useLocale } from "@/lib/i18n";
  *
  * Offline (steg 5.18, SK-152) är inget läge man tittar i utan ett tillstånd hos
  * nätet, och kan gälla samtidigt som ett av lägena ovan: den raden står därför
- * överst, ovanför lägets rad, och bara när webbläsaren saknar nät (Appen.tsx).
+ * överst, ovanför lägets rad, och bara när webbläsaren saknar nät (Appen.tsx). Den
+ * har en egen ton (.crm-banderoll-offline), aldrig kundbesökets ockra.
  */
 export function Banderoll(props: Readonly<{ publikDemo?: boolean }>) {
   return (
     <>
-      <Offlinerad />
+      <Offlinerad publikDemo={props.publikDemo === true} />
       <Lagesrad {...props} />
     </>
   );

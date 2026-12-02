@@ -213,6 +213,28 @@ export function aterstallningsbesked(svar: Svar): Text {
   return svarsbesked(svar, T.nagotFel);
 }
 
+/**
+ * Beskedet när en åtgärd kastar i stället för att svara (nätet föll, servern
+ * svarade med en felsida). Visas vid formuläret med det ifyllda kvar; Nexts
+ * omdirigering och notFound kastas vidare och visas aldrig så (unstable_rethrow).
+ */
+export const ATGARDSFEL: Text = {
+  sv: "Det gick inte just nu. Försök igen om en stund.",
+  en: "It did not work right now. Try again in a while."
+};
+
+/**
+ * Efter ett lyckat lösenordsbyte (SK-035, SK-137): beskedet, och vart knappen
+ * leder. Har servern loggat in användaren går knappen till arbetsytan; säger den
+ * att man ska logga in med det nya lösenordet går knappen till inloggningen.
+ * Beskedet står kvar tills användaren själv går vidare.
+ */
+export function efterBytet(svar: Svar): { besked: Text; mal: "arbetsyta" | "inloggning" } {
+  const besked = svar.message ? serverbesked(svar.message) : { sv: "Lösenordet är bytt.", en: "Your password has been changed." };
+  const loggaIn = (svar.message ?? "").trim().startsWith("Lösenordet är bytt. Logga in med det nya lösenordet.");
+  return { besked, mal: loggaIn ? "inloggning" : "arbetsyta" };
+}
+
 /** Felet efter ett misslyckat lösenordsbyte (SK-035, SK-137). */
 export function losenordsbytesfel(svar: Svar): Text {
   return svar.error ? serverbesked(svar.error) : T.bytFel;

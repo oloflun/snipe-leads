@@ -9,9 +9,9 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { BegarLank, type BegarAtgard } from "@/components/crm/app/konto/Aterstallning";
-import { Beskedsregion, Kontorubrik, Losenordsfalt, fokuseraForsta } from "@/components/crm/app/konto/delar";
+import { Beskedsregion, Kontorubrik, Losenordsfalt, UTAN_HANTERARE, fokuseraForsta, medAtgardsfel } from "@/components/crm/app/konto/delar";
 import { Kontoram } from "@/components/crm/app/konto/Kontoram";
-import { TVAFAKTOR_KRAVS, adressbesked, inloggningsfel, svarsbesked, type Falt, type Text as Tvasprakig } from "@/lib/crm/inloggning";
+import { ATGARDSFEL, TVAFAKTOR_KRAVS, adressbesked, inloggningsfel, svarsbesked, type Falt, type Text as Tvasprakig } from "@/lib/crm/inloggning";
 import { useLocale } from "@/lib/i18n";
 import type { signInWithOAuth, signInWithPassword, signUpWithPassword } from "@/lib/actions/auth";
 import type { Tema } from "@/lib/tema";
@@ -43,7 +43,12 @@ import type { Tema } from "@/lib/tema";
  * uppgifter är samma besked oavsett om adressen eller lösenordet var fel, spärren
  * säger "vänta några minuter", och ingenting avslöjar om en adress har ett konto.
  * Lösenordet skrivs aldrig någon annanstans än i fältet: inte i en logg, ett
- * besked eller adressen.
+ * besked eller adressen. Kastar en åtgärd (nätet, en felsida) står `ATGARDSFEL`
+ * vid formuläret och det ifyllda står kvar (`medAtgardsfel`).
+ *
+ * `forhandsvisning` sätts BARA av förhandsvisningen: ramen märks som
+ * förhandsvisning och fälten bjuder inte in lösenordshanteraren. Utan den har
+ * fälten de riktiga `autocomplete`-värdena.
  */
 
 export type OAuthUtbud = Readonly<{ google: boolean; microsoft: boolean }>;
@@ -64,7 +69,8 @@ export function Inloggning({
   begarAterstallning,
   oauthInloggning,
   oppna,
-  demo = "/demo"
+  demo = "/demo",
+  forhandsvisning = false
 }: Readonly<{
   tema: Tema;
   oauth: OAuthUtbud;
@@ -75,8 +81,11 @@ export function Inloggning({
   oppna: Oppna;
   /** Länken Öppna demon (SK-131). */
   demo?: string;
+  /** Bara förhandsvisningen: märkningen överst och inga sparade lösenord. */
+  forhandsvisning?: boolean;
 }>) {
   const { text } = useLocale();
+  const utanHanterare = forhandsvisning;
   const fraga = useSearchParams();
   // `/dashboard` och inte en av dess flikar, som i dag. Servern prövar värdet (sakerNasta).
   const nasta = fraga.get("next") ?? "/dashboard";
@@ -118,49 +127,53 @@ export function Inloggning({
       fokuseraForsta(yta.current, nycklar);
       return;
     }
-    starta(async () => {
-      if (kodsteg) {
-        const svar = await loggaIn(epost.trim(), losenord, nasta, kod.trim());
-        if (svar.success && svar.url) return oppna(svar.url, "identitet");
-        if (!svar.success) {
-          // Fel eller använd kod: fältet töms, som i dag.
-          setKod("");
-          setFel(svarsbesked(svar));
+    starta(() =>
+      medAtgardsfel(async () => {
+        if (kodsteg) {
+          const svar = await loggaIn(epost.trim(), losenord, nasta, kod.trim());
+          if (svar.success && svar.url) return oppna(svar.url, "identitet");
+          if (!svar.success) {
+            // Fel eller använd kod: fältet töms, som i dag.
+            setKod("");
+            setFel(svarsbesked(svar));
+          }
+          return;
         }
-        return;
-      }
-      if (lage === "signup") {
-        // Lyckas det svarar servern med /onboarding, som öppnas hårt.
-        const svar = await skapaKonto(epost.trim(), losenord, namn.trim());
-        if (svar.success && svar.url) oppna(svar.url, "identitet");
-        else if (!svar.success) setFel(svarsbesked(svar, { sv: "Något gick fel. Försök igen.", en: "Something went wrong. Try again." }));
-        return;
-      }
-      const svar = await loggaIn(epost.trim(), losenord, nasta);
-      if (svar.success && svar.url) return oppna(svar.url, "identitet");
-      if (svar.kod === TVAFAKTOR_KRAVS) {
-        setKodsteg(true);
-        // Fältet finns först efter nästa rendering.
-        window.setTimeout(() => fokuseraForsta(yta.current, ["kod"]), 0);
-        return;
-      }
-      if (!svar.success) setFel(svarsbesked(svar));
-    });
+        if (lage === "signup") {
+          // Lyckas det svarar servern med /onboarding, som öppnas hårt.
+          const svar = await skapaKonto(epost.trim(), losenord, namn.trim());
+          if (svar.success && svar.url) oppna(svar.url, "identitet");
+          else if (!svar.success) setFel(svarsbesked(svar, { sv: "Något gick fel. Försök igen.", en: "Something went wrong. Try again." }));
+          return;
+        }
+        const svar = await loggaIn(epost.trim(), losenord, nasta);
+        if (svar.success && svar.url) return oppna(svar.url, "identitet");
+        if (svar.kod === TVAFAKTOR_KRAVS) {
+          setKodsteg(true);
+          // Fältet finns först efter nästa rendering.
+          window.setTimeout(() => fokuseraForsta(yta.current, ["kod"]), 0);
+          return;
+        }
+        if (!svar.success) setFel(svarsbesked(svar));
+      }, () => setFel(ATGARDSFEL))
+    );
   }
 
   function viaLeverantor(provider: "google" | "azure") {
     setFel(null);
-    starta(async () => {
-      const svar = await oauthInloggning(provider, nasta);
-      if (svar.success && svar.url) return oppna(svar.url, "leverantor");
-      setFel(svarsbesked(svar, { sv: "Inloggningen kunde inte startas.", en: "Sign-in could not be started." }));
-    });
+    starta(() =>
+      medAtgardsfel(async () => {
+        const svar = await oauthInloggning(provider, nasta);
+        if (svar.success && svar.url) return oppna(svar.url, "leverantor");
+        setFel(svarsbesked(svar, { sv: "Inloggningen kunde inte startas.", en: "Sign-in could not be started." }));
+      }, () => setFel(ATGARDSFEL))
+    );
   }
 
   if (lage === "reset") {
     return (
-      <Kontoram tema={tema} fot={<Demolank demo={demo} />}>
-        <BegarLank begar={begarAterstallning} epost={epost} onEpost={setEpost} tillbaka={() => bytLage("login")} />
+      <Kontoram tema={tema} fot={<Demolank demo={demo} />} forhandsvisning={forhandsvisning}>
+        <BegarLank begar={begarAterstallning} epost={epost} onEpost={setEpost} tillbaka={() => bytLage("login")} utanHanterare={utanHanterare} />
       </Kontoram>
     );
   }
@@ -192,8 +205,8 @@ export function Inloggning({
   const ff = (f: Falt) => (faltfel[f] ? { type: "error" as const, message: text(faltfel[f]!) } : undefined);
 
   return (
-    <Kontoram tema={tema} fot={<Demolank demo={demo} />}>
-      <form ref={yta} onSubmit={skicka} noValidate className="flex flex-col gap-6">
+    <Kontoram tema={tema} fot={<Demolank demo={demo} />} forhandsvisning={forhandsvisning}>
+      <form ref={yta} onSubmit={skicka} noValidate autoComplete={utanHanterare ? "off" : undefined} className="flex flex-col gap-6">
         <Kontorubrik rubrik={rubrik} rad={rad} />
 
         {kodsteg ? null : (
@@ -244,7 +257,7 @@ export function Inloggning({
                   value={namn}
                   onChange={andra("namn", setNamn)}
                   placeholder={text({ sv: "Ditt namn", en: "Your name" })}
-                  autoComplete="name"
+                  autoComplete={utanHanterare ? "off" : "name"}
                   status={ff("namn")}
                   isDisabled={pagar}
                   width="100%"
@@ -260,7 +273,8 @@ export function Inloggning({
                 onChange={andra("epost", setEpost)}
                 placeholder={text({ sv: "du@bolag.se", en: "you@company.com" })}
                 // `username`: lösenordshanteraren kopplar adressen till lösenordet bredvid.
-                autoComplete="username"
+                autoComplete={utanHanterare ? "off" : "username"}
+                {...(utanHanterare ? UTAN_HANTERARE : {})}
                 inputMode="email"
                 autoCapitalize="none"
                 hasAutoCorrect={false}
@@ -280,6 +294,7 @@ export function Inloggning({
               autoComplete={lage === "signup" ? "new-password" : "current-password"}
               fel={faltfel.losenord ? text(faltfel.losenord) : null}
               isDisabled={pagar}
+              utanLosenordshanterare={utanHanterare}
             />
             {lage === "login" ? (
               <span className="-mt-1">

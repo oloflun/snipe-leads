@@ -3,13 +3,19 @@
  * Kör: node --test lib/crm/onboarding.test.ts
  *
  * Facit för beteendet: components/auth/OnboardingWizard.tsx och lib/actions/onboarding.ts.
- * Exempeldata är påhittad (domänen .test, orgnr ur dagens platshållare).
+ * Exempeldata är påhittad (domänen .test, orgnr ur förhandsvisningens 5599-serie).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { orgnrFel } from "../orgnr.ts";
 
 import {
+  EXEMPEL_ORGNR,
   ONBOARDINGSTEG,
+  VILLKORSSATS,
   STEG,
   formateraPostnummer,
   medProtokoll,
@@ -25,7 +31,7 @@ import {
 const ifyllt = (extra: Partial<Utkast> = {}): Utkast => ({
   ...tomtUtkast({ namn: "Kim Exempel", epost: "kim@exempel.test", roller: ["VD"], anstallda: [1, 50], rost: "Kort och vänligt." }),
   foretag: "Exempelbolaget AB",
-  orgnr: "556824-9022",
+  orgnr: EXEMPEL_ORGNR,
   webbplats: "exempel.test",
   produkt: "Utbildning i första hjälpen",
   faktGata: "Exempelgatan 1",
@@ -74,7 +80,7 @@ test("steg 1: webbplats utan protokoll godtas, en adress utan punkt inte", () =>
 });
 
 test("steg 1: organisationsnumret prövas med kontrollsiffra, på båda språken", () => {
-  const fel = valideraSteg(0, ifyllt({ orgnr: "556824-9023" })).falt.orgnr;
+  const fel = valideraSteg(0, ifyllt({ orgnr: "559900-0007" })).falt.orgnr;
   assert.match(fel!.sv, /^Kontrollsiffran stämmer inte/);
   assert.match(fel!.en, /^The check digit does not match/);
   const kort = valideraSteg(0, ifyllt({ orgnr: "55682" })).falt.orgnr;
@@ -120,7 +126,7 @@ test("steg 5 går alltid vidare; steg 6 kräver att villkoren är kryssade av an
 
 test("inskickningen har dagens form: orgnr och adress tomma för en testarbetsyta", () => {
   const riktig = tillInskickning(ifyllt({ villkor: true }));
-  assert.equal(riktig.orgnr, "556824-9022");
+  assert.equal(riktig.orgnr, EXEMPEL_ORGNR);
   assert.deepEqual(riktig.faktureringsadress, { gata: "Exempelgatan 1", postnummer: "11122", ort: "Exempelby" });
   assert.equal(riktig.villkorGodkanda, true);
   assert.equal(riktig.bransch, "Utbildning");
@@ -137,4 +143,39 @@ test("serverns besked: kända får sitt engelska par, okända står ordagrant", 
   assert.match(onboardingsvar("Uppgifterna gick inte att spara just nu. Försök igen om en stund. Det du fyllt i ligger kvar.").en, /could not be saved/);
   assert.deepEqual(onboardingsvar("Okänt paket: x."), { sv: "Okänt paket: x.", en: "Okänt paket: x." });
   assert.equal(onboardingfel({ success: false }).sv, "Kunde inte spara. Försök igen.");
+});
+
+const ROT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const las = (vag: string) => readFileSync(join(ROT, vag), "utf8");
+
+test("exemplet på organisationsnummer är påhittat, ur förhandsvisningens 5599-serie, och har giltig kontrollsiffra", () => {
+  assert.match(EXEMPEL_ORGNR, /^5599\d{2}-\d{4}$/);
+  assert.equal(orgnrFel(EXEMPEL_ORGNR), null);
+  // En ändrad sista siffra faller på kontrollsiffran: exemplet är inte giltigt av en slump.
+  const fel = EXEMPEL_ORGNR.slice(0, -1) + String((Number(EXEMPEL_ORGNR.slice(-1)) + 1) % 10);
+  assert.match(orgnrFel(fel) ?? "", /^Kontrollsiffran/);
+  // Längdfelet visar samma exempel, aldrig dagens.
+  const kort = valideraSteg(0, ifyllt({ orgnr: "55682" })).falt.orgnr!;
+  assert.ok(kort.sv.includes(EXEMPEL_ORGNR) && kort.en.includes(EXEMPEL_ORGNR));
+  assert.ok(!kort.sv.includes("556824") && !kort.en.includes("556824"));
+  // Fältets exempel är samma konstant.
+  assert.match(las("components/crm/app/konto/Onboarding.tsx"), /placeholder: EXEMPEL_ORGNR/);
+});
+
+test("villkorsrutans etikett är hela satsen, med länkarna i satsen, och den sats servern sparar som bevis", () => {
+  assert.equal(VILLKORSSATS.hel.sv, "Jag godkänner användarvillkoren och har tagit del av informationen om distansavtalslagen och ångerrätt.");
+  for (const l of VILLKORSSATS.lankar) {
+    assert.ok(VILLKORSSATS.hel.sv.includes(l.text.sv), l.text.sv);
+    assert.ok(VILLKORSSATS.hel.en.includes(l.text.en), l.text.en);
+  }
+  // Det servern skriver in i beviskedjan säger samma två saker.
+  const server = las("lib/actions/onboarding.ts");
+  assert.match(server, /\(användarvillkoren samt informationen om distansavtalslagen och ångerrätt\)/);
+  // Dagens guide har samma sats som etikett.
+  const facit = las("components/auth/OnboardingWizard.tsx");
+  for (const del of ["Jag godkänner", "användarvillkoren", "och har tagit del av", "informationen om distansavtalslagen och ångerrätt"]) assert.ok(facit.includes(del), del);
+  // Komponenten använder satsen som rutans etikett, inte en kortare text.
+  const komponent = las("components/crm/app/konto/Onboarding.tsx");
+  assert.match(komponent, /label=\{text\(VILLKORSSATS\.hel\)\}/);
+  assert.ok(!komponent.includes("Jag godkänner villkoren"));
 });

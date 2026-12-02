@@ -58,7 +58,8 @@ export function Arbetsytemeny({
   oppna,
   oppnaHjalp,
   hjalpVantar = 0,
-  bas = "/crm"
+  bas = "/crm",
+  publikDemo = false
 }: Readonly<{
   tema: Tema;
   valjTema: (tema: Tema) => void;
@@ -69,6 +70,8 @@ export function Arbetsytemeny({
   hjalpVantar?: number;
   /** Roten vyerna ligger under: `/crm`, eller förhandsvisningens. */
   bas?: string;
+  /** Den publika demon (/demo): inget Installera som app (appen öppnar inloggningen, inte demon). */
+  publikDemo?: boolean;
 }>) {
   const { text, toggleLocale } = useLocale();
   const { isPlatformAdmin, impersonation, vy, signedIn, userEmail, products } = useDashboard();
@@ -103,8 +106,8 @@ export function Arbetsytemeny({
         icon={morkt ? Sun : Moon}
         onClick={() => valjTema(morkt ? "ljust" : "morkt")}
       />
-      {/* Installera som app (steg 5.18, SK-153): bara där webbläsaren erbjuder det, eller instruktionen på iOS. */}
-      <InstalleraMenyval visaInstruktion={() => oppna("installera")} />
+      {/* Installera som app (steg 5.18, SK-153): bara där webbläsaren erbjuder det, eller instruktionen på iOS. Aldrig i den publika demon. */}
+      <InstalleraMenyval publikDemo={publikDemo} visaInstruktion={() => oppna("installera")} />
       <Divider />
       <NavHeadingMenuItem label={text({ sv: "Kontakt", en: "Contact" })} icon={Mail} onClick={() => oppna("kontakt")} />
       <NavHeadingMenuItem label={text({ sv: "Dataskydd", en: "Data protection" })} icon={Lock} onClick={() => oppna("dataskydd")} />

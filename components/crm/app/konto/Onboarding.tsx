@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Check, LogOut } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -16,12 +17,15 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Stegrubrik } from "@/components/crm/app/Importguide";
 import { Stegguide } from "@/components/crm/app/Stegguide";
-import { Beskedsregion, Kontorubrik, fokuseraForsta } from "@/components/crm/app/konto/delar";
+import { Beskedsregion, Kontorubrik, fokuseraForsta, medAtgardsfel } from "@/components/crm/app/konto/delar";
 import { Kontoram } from "@/components/crm/app/konto/Kontoram";
 import { BRANSCHER, type Bransch } from "@/lib/bransch";
+import { ATGARDSFEL } from "@/lib/crm/inloggning";
 import {
+  EXEMPEL_ORGNR,
   ONBOARDINGSTEG,
   STEG,
+  VILLKORSSATS,
   arWebbadress,
   formateraPostnummer,
   medProtokoll,
@@ -65,7 +69,11 @@ import type { Tema } from "@/lib/tema";
  * (SU-192), startar webbplatsskanningen (SU-191) och skickar vidare
  * (`redirect`, genom lib/vaxling.ts till rätt yta). `loggaUt` = `signOut`, och
  * `oppna(url)` öppnar adressen den svarar med (i appen `oppnaEfterIdentitetsbyte`).
- * Komponenten importerar ingen serveråtgärd.
+ * Komponenten importerar ingen serveråtgärd. Kastar `skickaIn` (nätet, en felsida)
+ * står `ATGARDSFEL` vid knappen och allt ifyllt står kvar; serverns omdirigering
+ * efter en lyckad sparning kastas vidare till routern (`medAtgardsfel`).
+ *
+ * `forhandsvisning` sätts BARA av förhandsvisningen: ramen märks som förhandsvisning.
  */
 
 /** Exakt dagens signaturer (`saveBusinessContext`, `signOut`). */
@@ -133,7 +141,8 @@ export function Onboarding({
   skickaIn,
   loggaUt,
   oppna,
-  demo = "/demo"
+  demo = "/demo",
+  forhandsvisning = false
 }: Readonly<{
   tema: Tema;
   /** Kontots adress och namn (sessionen), förifyller kontaktpersonen (SK-046). */
@@ -147,6 +156,8 @@ export function Onboarding({
   oppna: (url: string) => void;
   /** Länken Utforska agenterna i demon (ny flik). */
   demo?: string;
+  /** Bara förhandsvisningen: märkningen överst. */
+  forhandsvisning?: boolean;
 }>) {
   const { text } = useLocale();
   const [steg, setSteg] = useState(0);
@@ -191,11 +202,13 @@ export function Onboarding({
     // Sista steget prövas som de andra: kryssrutan är inte dekor, och servern gör om kontrollen.
     if (!validera(STEG.length - 1)) return;
     setServerfel(null);
-    starta(async () => {
-      const svar = await skickaIn(tillInskickning(u));
-      // Lyckas det skickar servern vidare; svarar den ändå lyckat står väntan kvar tills sidan byts.
-      if (!svar.success) setServerfel(onboardingfel(svar));
-    });
+    starta(() =>
+      medAtgardsfel(async () => {
+        const svar = await skickaIn(tillInskickning(u));
+        // Lyckas det skickar servern vidare; svarar den ändå lyckat står väntan kvar tills sidan byts.
+        if (!svar.success) setServerfel(onboardingfel(svar));
+      }, () => setServerfel(ATGARDSFEL))
+    );
   }
 
   async function utloggning() {
@@ -203,8 +216,11 @@ export function Onboarding({
     try {
       const { url } = await loggaUt();
       oppna(url);
-    } catch {
+    } catch (fel) {
+      // En omdirigering ur serveråtgärden är ingen misslyckad utloggning.
+      unstable_rethrow(fel);
       setLoggarUt(false);
+      setServerfel(ATGARDSFEL);
     }
   }
 
@@ -240,6 +256,7 @@ export function Onboarding({
     <Kontoram
       tema={tema}
       bredd={880}
+      forhandsvisning={forhandsvisning}
       topp={
         <Button
           variant="ghost"
@@ -319,7 +336,7 @@ export function Onboarding({
                   })}
                   {falt("orgnr", { sv: "Organisationsnummer", en: "Company registration number" }, {
                     description: text({ sv: "Identifierar er, och krävs enligt lag i sidfoten på varje utskick.", en: "Identifies you, and is required by law in the footer of every email sent." }),
-                    placeholder: "556824-9022",
+                    placeholder: EXEMPEL_ORGNR,
                     inputMode: "numeric",
                     autoComplete: "off",
                     isDisabled: pagar || u.testkund,
@@ -541,28 +558,31 @@ export function Onboarding({
                       en: "The free period starts right away and runs for two calendar months. No minimum term and no card. We get in touch well before the period ends, and stopping costs nothing."
                     })}
                   </Text>
-                  {/* Kort etikett: etikettraden har fast höjd i CRM:et (crm.css), och hela meningen står i förklaringen. */}
-                  <CheckboxInput
-                    label={text({ sv: "Jag godkänner villkoren", en: "I accept the terms" })}
-                    description={text({
-                      sv: "Användarvillkoren, och jag har tagit del av informationen om distansavtalslagen och ångerrätt.",
-                      en: "The terms of service, and I have read the information about the Distance Contracts Act and the right of withdrawal."
-                    })}
-                    value={u.villkor}
-                    onChange={(v) => {
-                      satt("villkor", v);
-                      if (v) satFaltfel("villkor", null);
-                    }}
-                    status={faltfel.villkor ? { type: "error", message: text(faltfel.villkor) } : undefined}
-                    isDisabled={pagar}
-                  />
-                  <span className="flex flex-wrap gap-x-5 gap-y-1">
-                    <Link href="/villkor" target="_blank" rel="noopener">
-                      {text({ sv: "Användarvillkoren", en: "The terms of service" })}
-                    </Link>
-                    <Link href="/angerratt" target="_blank" rel="noopener">
-                      {text({ sv: "Distansavtal och ångerrätt", en: "Distance contracts and withdrawal" })}
-                    </Link>
+                  {/*
+                   * Etiketten är hela satsen, ordagrant den servern skriver in i beviskedjan
+                   * (lib/crm/onboarding.ts: VILLKORSSATS). Astryx etikett är text, så länkarna
+                   * står direkt under och bär satsens egna ord. konto.css låter etiketten brytas.
+                   */}
+                  <div className="crm-konto-villkor">
+                    <CheckboxInput
+                      label={text(VILLKORSSATS.hel)}
+                      value={u.villkor}
+                      onChange={(v) => {
+                        satt("villkor", v);
+                        if (v) satFaltfel("villkor", null);
+                      }}
+                      status={faltfel.villkor ? { type: "error", message: text(faltfel.villkor) } : undefined}
+                      isDisabled={pagar}
+                    />
+                  </div>
+                  <span className="crm-konto-villkorslankar flex flex-col gap-1 pl-9">
+                    {VILLKORSSATS.lankar.map((l) => (
+                      <span key={l.href}>
+                        <Link href={l.href} isExternalLink newTabLabel={text({ sv: "(öppnas i en ny flik)", en: "(opens in a new tab)" })}>
+                          {text({ sv: `Läs ${l.text.sv}`, en: `Read the ${l.text.en}` })}
+                        </Link>
+                      </span>
+                    ))}
                   </span>
                 </div>
               </Card>

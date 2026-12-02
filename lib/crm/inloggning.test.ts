@@ -10,9 +10,11 @@ import assert from "node:assert/strict";
 
 import {
   ADRESSFEL,
+  ATGARDSFEL,
   MINSTA_LOSENORD,
   adressbesked,
   aterstallningsbesked,
+  efterBytet,
   inloggningsfel,
   losenordsbytesfel,
   nyttLosenordsfel,
@@ -122,4 +124,20 @@ test("besked ur adressfältet: förbrukad länk och spärren", () => {
   assert.equal(adressbesked({ code: "for_manga_forsok" })?.sv, "För många försök. Vänta några minuter och försök igen.");
   assert.equal(adressbesked({}), null);
   assert.equal(adressbesked({ error: "annat" }), null);
+});
+
+test("efter bytet: beskedet står kvar, och knappen leder dit servern säger", () => {
+  const inne = efterBytet({ success: true, message: "Lösenordet är bytt. Du är inloggad." });
+  assert.equal(inne.mal, "arbetsyta");
+  assert.equal(inne.besked.en, "Your password has been changed. You are signed in.");
+  const ute = efterBytet({ success: true, message: "Lösenordet är bytt. Logga in med det nya lösenordet." });
+  assert.equal(ute.mal, "inloggning");
+  assert.equal(ute.besked.en, "Your password has been changed. Sign in with the new password.");
+  assert.equal(efterBytet({ success: true }).mal, "arbetsyta");
+});
+
+test("en åtgärd som kastar ger ett besked på båda språken, utan tankstreck", () => {
+  assert.equal(ATGARDSFEL.sv, "Det gick inte just nu. Försök igen om en stund.");
+  assert.equal(ATGARDSFEL.en, "It did not work right now. Try again in a while.");
+  assert.ok(!/[—–]/.test(ATGARDSFEL.sv + ATGARDSFEL.en));
 });

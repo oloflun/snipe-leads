@@ -10,7 +10,7 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { NavHeadingMenuItem } from "@astryxdesign/core/NavMenu";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { INSTALLATION, OFFLINE, installationsval, uppkoppling } from "@/lib/crm/appinstallation";
+import { INSTALLATION, OFFLINE, installationsval, offlinetext, provaNatet, uppkoppling } from "@/lib/crm/appinstallation";
 import { useLocale } from "@/lib/i18n";
 import { useInstallation } from "@/lib/pwa";
 
@@ -33,18 +33,21 @@ function harManifest(): boolean {
 }
 
 /**
- * Menyvalet Installera Snajp som app, med samma villkor som dagens ruta (SK-153):
+ * Menyvalet Installera Snajp som app, med samma villkor som dagens ruta (SK-153).
+ * Aldrig i den publika demon (`publikDemo`): den installerade appen öppnar
+ * inloggningen, inte demon, och en besökare där har inget konto att öppna.
+ * Villkoren i övrigt:
  * en knapp som kör webbläsarens dialog där den erbjuds (Chrome, Edge, Android), och
  * instruktionen i en dialog på iOS. Inget val när appen redan körs installerad, på
  * macOS Safari, i Firefox eller före montering. Källan är `useInstallation`
  * (lib/pwa.ts), samma som rutan och hjältebildens knapp: ingen egen lyssnare.
  */
-export function InstalleraMenyval({ visaInstruktion }: Readonly<{ visaInstruktion: () => void }>) {
+export function InstalleraMenyval({ visaInstruktion, publikDemo = false }: Readonly<{ visaInstruktion: () => void; publikDemo?: boolean }>) {
   const { text } = useLocale();
   const { plattform, installera } = useInstallation();
   const [manifest, setManifest] = useState(false);
   useEffect(() => setManifest(harManifest()), []);
-  const val = installationsval(plattform, { kundensDoman: !manifest });
+  const val = installationsval(plattform, { kundensDoman: !manifest, publikDemo });
   if (!val) return null;
   return (
     <NavHeadingMenuItem
@@ -114,24 +117,67 @@ export function useUppkoppling(): "online" | "offline" {
 
 /**
  * Offlinebeskedet (SK-152) i CRM:ets form: en rad överst i bladet, i banderollens
- * form, med dagens ord och Försök igen (laddar om, som offlinesidan). Raden står kvar
- * så länge webbläsaren saknar nät och försvinner av sig själv när nätet kommer
- * tillbaka. Det som redan står på sidan står kvar; service workern visar
- * offlinesidan först vid nästa sidladdning, aldrig en cachad arbetsyta (SK-151).
+ * form men i en egen ton (crm.css: .crm-banderoll-offline, marinblå), så att den
+ * aldrig förväxlas med kundbesökets ockra säkerhetsupplysning när båda står där.
+ *
+ * Raden visas så länge webbläsaren saknar nät och försvinner av sig själv när nätet
+ * kommer tillbaka. Försök igen laddar INTE om sidan: utan nät svarar service
+ * workern med offlinesidan, och det osparade på CRM-sidan försvinner. Knappen gör
+ * i stället ett litet nätprov (lib/crm/appinstallation.ts: provaNatet) och säger
+ * bara utfallet: nås servern försvinner raden och regionen säger att uppkopplingen
+ * är tillbaka; nås den inte säger raden det, med klockslaget för provet.
+ *
+ * Regionen (`role="status"`) finns hela tiden och bara innehållet byts, så att en
+ * skärmläsare läser upp raden när den kommer (ui-gemensamt.md § Formen).
+ *
+ * `publikDemo`: den publika demon har ingen egen data, så raden säger bara att nätet saknas.
  */
-export function Offlinerad() {
-  const { text } = useLocale();
-  if (useUppkoppling() !== "offline") return null;
+export function Offlinerad({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
+  const { text, locale } = useLocale();
+  const natet = useUppkoppling();
+  // Nätprovets utfall. Nollställs varje gång webbläsaren tappar nätet igen.
+  const [prov, setProv] = useState<"vilar" | "provar" | "saknas" | "finns">("vilar");
+  const [provat, setProvat] = useState<string | null>(null);
+  // Har raden visats: då säger regionen att nätet är tillbaka när den försvinner.
+  const [visad, setVisad] = useState(false);
+  useEffect(() => {
+    const nollstall = () => {
+      setProv("vilar");
+      setProvat(null);
+    };
+    window.addEventListener("offline", nollstall);
+    return () => window.removeEventListener("offline", nollstall);
+  }, []);
+
+  const visas = natet === "offline" && prov !== "finns";
+  if (visas && !visad) setVisad(true);
+
+  async function forsokIgen() {
+    setProv("provar");
+    const utfall = await provaNatet((url, init) => window.fetch(url, init));
+    setProvat(new Date().toLocaleTimeString(locale === "sv" ? "sv-SE" : "en-GB", { hour: "2-digit", minute: "2-digit" }));
+    setProv(utfall);
+  }
+
+  const forklaring = text(offlinetext({ publikDemo }));
   return (
-    <div role="status" className="crm-banderoll crm-banderoll-demo">
-      <Banner
-        status="warning"
-        container="section"
-        icon={<Icon icon={WifiOff} size="sm" color="inherit" />}
-        title={text(OFFLINE.rubrik)}
-        description={text(OFFLINE.text)}
-        endContent={<Button size="sm" variant="secondary" label={text(OFFLINE.igen)} onClick={() => window.location.reload()} />}
-      />
+    <div role="status" aria-live="polite" className={visas ? "crm-banderoll crm-banderoll-offline" : undefined}>
+      {visas ? (
+        <Banner
+          status="info"
+          container="section"
+          icon={<Icon icon={WifiOff} size="sm" color="inherit" />}
+          title={prov === "saknas" ? text(OFFLINE.fortfarande) : text(OFFLINE.rubrik)}
+          description={
+            prov === "saknas" && provat
+              ? `${forklaring} ${text({ sv: `Prövat ${provat}.`, en: `Checked at ${provat}.` })}`
+              : forklaring
+          }
+          endContent={<Button size="sm" variant="secondary" label={text(OFFLINE.igen)} isLoading={prov === "provar"} onClick={() => void forsokIgen()} />}
+        />
+      ) : visad ? (
+        <span className="sr-only">{publikDemo ? text({ sv: "Uppkopplingen är tillbaka.", en: "The connection is back." }) : text(OFFLINE.tillbaka)}</span>
+      ) : null}
     </div>
   );
 }

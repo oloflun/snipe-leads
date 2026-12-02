@@ -144,3 +144,55 @@ body:has(.crm-konto) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/*
+ * Förhandsvisningens märkning (Kontoram med `forhandsvisning`): en rad över hela
+ * bredden, överst och fast när sidan rullar, så att den aldrig går att missa.
+ * Bara på /forhandsvisning/crm-konto; utan propen finns varken raden eller klassen.
+ */
+.crm-konto-med-forhand {
+  padding-top: 0;
+}
+
+.crm-konto-forhand {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -16px 12px;
+  /* Bannerns ton är genomskinlig: under den ligger papper, inte det marinblå, så att texten och länken läses i båda lägena. */
+  background-color: oklch(var(--paper));
+  color: oklch(var(--ink));
+}
+
+.crm-konto-forhand .astryx-banner {
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  .crm-konto-forhand {
+    margin: 0 -24px 20px;
+  }
+}
+
+/* Villkorsrutan bär hela satsen som etikett: etikettraden får brytas här (crm.css ger fält en fast höjd),
+ * och rutan står vid första raden, inte mitt för hela satsen. */
+.crm-konto-villkor .astryx-checkbox-input > div:first-child {
+  align-items: flex-start;
+}
+
+/* Länkarna under satsen bryts som text, med pilen efter sista ordet. */
+.crm-konto-villkorslankar .astryx-link {
+  display: inline;
+}
+
+.crm-konto-villkor .astryx-field-label {
+  height: auto;
+  line-height: 1.5;
+}
+
+.crm-konto-villkor .astryx-field-label * {
+  line-height: 1.5;
+}
