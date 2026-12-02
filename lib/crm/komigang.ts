@@ -39,6 +39,32 @@ export function komIgangSteg(p: { leads: boolean; support: boolean }): Komigangs
 }
 
 /**
+ * Vem får göra ett steg (steg 5.12, rättning 10). Varje steg följer SIN mottagares
+ * skrivrätt: testkörningen och testchatten släpper igenom kundbesöket som test
+ * (`useSkrivratt("test")` i KorningarVy och TestchattVy), inställningarna är
+ * stängda under ett kundbesök (`useSkrivratt("stangt")`). Läsrollen får inget.
+ */
+export type Komigangsratt = { andra: boolean; prova: boolean };
+
+export function stegetFar(steg: Komigangssteg, r: Komigangsratt): boolean {
+  return steg === "korning" || steg === "testchatt" ? r.prova : r.andra;
+}
+
+/**
+ * Ingressens form: målet efter arbetsytans produkter (bara Support: det första
+ * svaret; bara Leads: det första leadet; båda: båda), och läget efter vad den som
+ * tittar får göra med stegen som visas (alla, bara provstegen, inga).
+ */
+export function komIgangIngress(p: { leads: boolean; support: boolean }, r: Komigangsratt): { mal: "svar" | "lead" | "bada"; lage: "alla" | "prova" | "las" } | null {
+  const steg = komIgangSteg(p);
+  if (steg.length === 0) return null;
+  const far = steg.map((s) => stegetFar(s, r));
+  const lage = far.every(Boolean) ? "alla" : far.some(Boolean) ? "prova" : "las";
+  const mal = p.leads && p.support ? "bada" : p.support ? "svar" : "lead";
+  return { mal, lage };
+}
+
+/**
  * Vart ett steg leder. `installning` är skalets väg till en inställningssektion
  * (`sektionsvag` i lib/crm/installningar.ts), så att vägen bara står på ett ställe.
  * Väntar förslag från webbplatsskanningen öppnar kunskapsbassteget förslagsfliken.

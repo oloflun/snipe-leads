@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { egnaArtiklar, harSupportaktivitet, komIgangSteg, skanningsrader, stegHref, svarsfrekvens, veckansUtfall, visaKomIgang, type Komigangsunderlag, type Usagedag } from "./komigang.ts";
+import { egnaArtiklar, harSupportaktivitet, komIgangIngress, komIgangSteg, stegetFar, skanningsrader, stegHref, svarsfrekvens, veckansUtfall, visaKomIgang, type Komigangsunderlag, type Usagedag } from "./komigang.ts";
 
 const NU = Date.parse("2026-12-02T10:00:00Z"); // en onsdag
 
@@ -118,4 +118,42 @@ test("veckans utfall är seriens sista vecka, mot veckan före", () => {
   assert.deepEqual(veckansUtfall(veckor), { nu: { week: "v49", a: 3 }, forra: { week: "v48", a: 2 } });
   assert.deepEqual(veckansUtfall([{ week: "v49", a: 3 }]), { nu: { week: "v49", a: 3 }, forra: null });
   assert.equal(veckansUtfall([]), null);
+});
+
+test("ingressen nämner målet efter produkterna: svaret, leadet eller båda", () => {
+  const alla = { andra: true, prova: true };
+  assert.equal(komIgangIngress({ leads: false, support: true }, alla)?.mal, "svar");
+  assert.equal(komIgangIngress({ leads: true, support: false }, alla)?.mal, "lead");
+  assert.equal(komIgangIngress({ leads: true, support: true }, alla)?.mal, "bada");
+  assert.equal(komIgangIngress({ leads: false, support: false }, alla), null);
+});
+
+test("varje steg följer sin mottagares skrivrätt: provstegen som test, inställningarna stängda", () => {
+  // Kundbesöket: testkörning och testchatt släpps igenom som test, inställningarna inte.
+  const besok = { andra: false, prova: true };
+  assert.equal(stegetFar("korning", besok), true);
+  assert.equal(stegetFar("testchatt", besok), true);
+  assert.equal(stegetFar("kunskapsbas", besok), false);
+  assert.equal(stegetFar("malgrupp", besok), false);
+  assert.equal(stegetFar("rost", besok), false);
+  // Läsrollen får inget, den som får ändra arbetsytan får allt.
+  for (const s of komIgangSteg({ leads: true, support: true })) {
+    assert.equal(stegetFar(s, { andra: false, prova: false }), false);
+    assert.equal(stegetFar(s, { andra: true, prova: true }), true);
+  }
+});
+
+test("ingressens läge: alla steg, bara provstegen (kundbesöket) eller inga (läsrollen)", () => {
+  const p = { leads: true, support: true };
+  assert.equal(komIgangIngress(p, { andra: true, prova: true })?.lage, "alla");
+  assert.equal(komIgangIngress(p, { andra: false, prova: true })?.lage, "prova");
+  assert.equal(komIgangIngress(p, { andra: false, prova: false })?.lage, "las");
+  assert.equal(komIgangIngress({ leads: true, support: false }, { andra: false, prova: true })?.lage, "prova");
+});
+
+test("kundbesöket öppnar dialogen för en testkörning, läsrollen körningarna", () => {
+  const installning = (n: string) => `/crm/installningar/${n}`;
+  const besok = { andra: false, prova: true };
+  assert.equal(stegHref("korning", { bas: "/crm", installning, skriv: stegetFar("korning", besok), forslagVantar: false }), "/crm/iris/korningar?ny=1");
+  assert.equal(stegHref("korning", { bas: "/crm", installning, skriv: stegetFar("korning", { andra: false, prova: false }), forslagVantar: false }), "/crm/iris/korningar");
 });

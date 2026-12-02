@@ -23,6 +23,9 @@ function json(kropp: unknown, status = 200) {
   return new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
 }
 
+/** Vilka tal veckoserien mäter, i backendens form (snajp-support/app/storage/base.py, ANALYTICS_COVERAGE). */
+const TACKNING = { sent: true, replies: true, leads_runs: true, support_runs: true, tickets: true, escalated: true, resolved: true, new_leads: true, meetings: false };
+
 /** Tolv veckor, äldst först. Nya leads kommer i körningarnas takt, svaren i utskickens. */
 function veckor(antal: number) {
   const nya = [0, 0, 18, 42, 64, 31, 0, 96, 188, 120, 74, 52];
@@ -97,7 +100,8 @@ export function svaraOversikt(url: URL, init?: RequestInit): Promise<Response> |
   const v = url.pathname.slice("/api/snajp-support".length);
   const vanta = (svar: () => unknown) => new Promise<Response>((r) => setTimeout(() => r(json(svar())), 180));
 
-  if (v === "/analytics/weekly") return vanta(() => ({ weeks: veckor(Math.min(12, Number(url.searchParams.get("weeks") ?? 8))), coverage: null }));
+  // `coverage` som backenden lämnar det (storage/base.py ANALYTICS_COVERAGE): möten mäts inte.
+  if (v === "/analytics/weekly") return vanta(() => ({ weeks: veckor(Math.min(12, Number(url.searchParams.get("weeks") ?? 8))), coverage: TACKNING }));
   if (v === "/leads/prospects/fordelning") {
     return vanta(() => {
       // Samma rader som listan visar, så att översiktens tal går att jämföra med den.

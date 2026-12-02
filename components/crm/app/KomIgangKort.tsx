@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Text } from "@astryxdesign/core/Text";
-import { Panelkort, type Skrivratt } from "@/components/crm/app/kit";
+import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { skanningsfel, vard } from "@/components/settings/WebbplatsForslag";
 import { SKANNING_POLL_MS, kb, type Forslagslage } from "@/lib/crm/foretaget";
 import { sektionsvag } from "@/lib/crm/installningar";
-import { egnaArtiklar, komIgangSteg, skanningsrader, stegHref, type Komigangssteg } from "@/lib/crm/komigang";
+import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, stegetFar, type Komigangssteg } from "@/lib/crm/komigang";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -23,9 +23,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * stegen har ingen källa som säger att de är gjorda: kortet försvinner i stället
  * vid första körningen, som i dag.
  *
- * Läsrollen och kundbesöket ändrar ingenting: stegen står då som en beskrivning,
- * knapparna är spöken som leder till vyn att läsa (Kör Iris blir Körningarna), och
- * skälet står i ingressen och i skalets banderoll.
+ * Varje steg följer sin mottagares skrivrätt (lib/crm/komigang.ts: `stegetFar`):
+ * testkörningen och testchatten släpper igenom kundbesöket som test, som
+ * KorningarVy och TestchattVy gör, medan inställningarna är stängda under ett
+ * kundbesök. Ett steg den som tittar inte får göra står som en beskrivning, med ett
+ * spöke som leder till vyn att läsa (Kör Iris blir Körningarna), och ingressen
+ * säger vad som gäller. Läsrollen får inga steg att göra.
  * Ingen egen skrivning (inget "dölj kortet"), som facit.
  */
 
@@ -74,12 +77,49 @@ const STEG: Record<Komigangssteg, Steg> = {
   }
 };
 
+/**
+ * Ingressen: målet efter arbetsytans produkter, och läget efter vad den som tittar
+ * får göra (lib/crm/komigang.ts: `komIgangIngress`).
+ */
+const INGRESS: Record<"alla" | "prova", Record<"svar" | "lead" | "bada", Localized>> & { las: Localized } = {
+  alla: {
+    svar: { sv: "Arbetsytan är upplagd. De här stegen tar er till det första svaret.", en: "Your workspace is set up. These steps take you to the first reply." },
+    lead: { sv: "Arbetsytan är upplagd. De här stegen tar er till det första leadet.", en: "Your workspace is set up. These steps take you to the first lead." },
+    bada: {
+      sv: "Arbetsytan är upplagd. De här stegen tar er till det första svaret och det första leadet.",
+      en: "Your workspace is set up. These steps take you to the first reply and the first lead."
+    }
+  },
+  prova: {
+    svar: {
+      sv: "Arbetsytan är upplagd. Under kundbesöket går testchatten att prova härifrån, och inställningarna ändras inte.",
+      en: "Your workspace is set up. During the customer visit you can try the test chat from here, and the settings do not change."
+    },
+    lead: {
+      sv: "Arbetsytan är upplagd. Under kundbesöket går en testkörning att starta härifrån, och inställningarna ändras inte.",
+      en: "Your workspace is set up. During the customer visit you can start a test run from here, and the settings do not change."
+    },
+    bada: {
+      sv: "Arbetsytan är upplagd. Under kundbesöket går testchatten och en testkörning att prova härifrån, och inställningarna ändras inte.",
+      en: "Your workspace is set up. During the customer visit you can try the test chat and a test run from here, and the settings do not change."
+    }
+  },
+  las: {
+    sv: "Arbetsytan är upplagd. Stegen nedan görs av den som får ändra arbetsytan, och du kan följa dem härifrån.",
+    en: "Your workspace is set up. The steps below are done by someone who can change the workspace, and you can follow them from here."
+  }
+};
+
 const fyll = (mall: string, varden: Record<string, string | number>) => mall.replace(/\{(\w+)\}/g, (_, k: string) => String(varden[k] ?? ""));
 
 /**
  * Skanningens läge och de väntande förslagen, och kunskapsbasens artiklar. Bara
- * med Support. Skanningen hämtas om var fjärde sekund medan den pågår (OV-047);
- * ett hämtningsfel visas inte här, raden utelämnas.
+ * med Support. Skanningen hämtas om var fjärde sekund medan den pågår (OV-047),
+ * bara när fliken syns, och en gång när fliken syns igen (som KorningarVy). Ett
+ * hämtningsfel behåller förra läget och pollningen fortsätter, som facit
+ * (`useWebbplatsskanning` i WebbplatsForslag.tsx); felet visas inte här.
+ * Kunskapsbasen hämtas en gång, och igen bara när en pågående skanning blivit
+ * klar (då kan förslag ha blivit artiklar).
  */
 function useKunskapsbas(aktiv: boolean) {
   const [lage, setLage] = useState<Forslagslage | null>(null);
@@ -90,43 +130,58 @@ function useKunskapsbas(aktiv: boolean) {
       const svar = await kb.forslag();
       setLage({ skanning: svar.skanning ?? null, forslag: svar.forslag ?? [] });
     } catch {
-      setLage(null);
+      // Förra läget står kvar, och pollningen fortsätter (facit).
     }
+  }, []);
+
+  const laddaArtiklar = useCallback((forsta: boolean) => {
+    kb.lista()
+      .then((s) => setArtiklar(egnaArtiklar(s.articles ?? [])))
+      .catch(() => {
+        if (forsta) setArtiklar(null);
+      });
   }, []);
 
   useEffect(() => {
     if (!aktiv) return;
     void laddaSkanning();
-    kb.lista()
-      .then((s) => setArtiklar(egnaArtiklar(s.articles ?? [])))
-      .catch(() => setArtiklar(null));
-  }, [aktiv, laddaSkanning]);
+    laddaArtiklar(true);
+  }, [aktiv, laddaSkanning, laddaArtiklar]);
 
   const pagar = lage?.skanning?.status === "pagar";
   useEffect(() => {
     if (!aktiv || !pagar) return;
-    const tid = window.setInterval(() => void laddaSkanning(), SKANNING_POLL_MS);
-    return () => window.clearInterval(tid);
+    const tid = window.setInterval(() => {
+      if (document.visibilityState === "visible") void laddaSkanning();
+    }, SKANNING_POLL_MS);
+    const synlig = () => {
+      if (document.visibilityState === "visible") void laddaSkanning();
+    };
+    document.addEventListener("visibilitychange", synlig);
+    return () => {
+      window.clearInterval(tid);
+      document.removeEventListener("visibilitychange", synlig);
+    };
   }, [aktiv, pagar, laddaSkanning]);
 
-  // När skanningen blivit klar kan förslag ha blivit artiklar: läs om antalet.
+  // Bara på övergången från pågående till klar: förslag kan ha blivit artiklar, läs om antalet.
+  const pagadeNyss = useRef(false);
   useEffect(() => {
-    if (!aktiv || pagar || !lage) return;
-    kb.lista()
-      .then((s) => setArtiklar(egnaArtiklar(s.articles ?? [])))
-      .catch(() => undefined);
-  }, [aktiv, pagar, lage]);
+    if (!aktiv) return;
+    if (pagadeNyss.current && !pagar) laddaArtiklar(false);
+    pagadeNyss.current = pagar;
+  }, [aktiv, pagar, laddaArtiklar]);
 
   return { lage, artiklar };
 }
 
-export function KomIgangKort({
-  bas,
-  leads,
-  support,
-  skriv
-}: Readonly<{ bas: string; leads: boolean; support: boolean; skriv: Skrivratt }>) {
+export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; leads: boolean; support: boolean }>) {
   const { text, locale } = useLocale();
+  // Inställningarna: stängda under ett kundbesök. Testkörningen och testchatten: som mottagarna, som test.
+  const andra = useSkrivratt("stangt");
+  const prova = useSkrivratt("test");
+  const ratt = { andra: andra.far, prova: prova.far };
+  const ingress = komIgangIngress({ leads, support }, ratt);
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const { lage, artiklar } = useKunskapsbas(support);
   const steg = komIgangSteg({ leads, support });
@@ -149,29 +204,24 @@ export function KomIgangKort({
       }
     >
       <div className="flex flex-col gap-4">
-        <Text color="secondary">
-          {skriv.far
-            ? text({
-                sv: "Arbetsytan är upplagd. De här stegen tar er till det första svaret och det första leadet.",
-                en: "Your workspace is set up. These steps take you to the first reply and the first lead."
-              })
-            : text({
-                sv: "Arbetsytan är upplagd. Stegen nedan görs av den som får ändra arbetsytan, och du kan följa dem härifrån.",
-                en: "Your workspace is set up. The steps below are done by someone who can change the workspace, and you can follow them from here."
-              })}
-        </Text>
+        {ingress ? (
+          <div data-komigang-ingress={`${ingress.lage}-${ingress.mal}`}>
+            <Text color="secondary">{text(ingress.lage === "las" ? INGRESS.las : INGRESS[ingress.lage][ingress.mal])}</Text>
+          </div>
+        ) : null}
         <ol className="flex flex-col">
           {steg.map((s, i) => {
             const d = STEG[s];
             const klar = s === "kunskapsbas" && kbKlar;
             const granska = s === "kunskapsbas" && vantande > 0;
-            const href = stegHref(s, { bas, installning: (n) => sektionsvag(bas, n), skriv: skriv.far, forslagVantar: granska });
+            const far = stegetFar(s, ratt);
+            const href = stegHref(s, { bas, installning: (n) => sektionsvag(bas, n), skriv: far, forslagVantar: granska });
             const rader = s === "kunskapsbas" ? skanningsrader(skanning, vantande) : [];
             // Den som inte får skriva får vägen att läsa: knappen säger vyn, inte en uppmaning.
             const knapp =
-              !skriv.far && s === "korning"
+              !far && s === "korning"
                 ? text({ sv: "Körningarna", en: "Runs" })
-                : skriv.far && granska
+                : far && granska
                   ? text({ sv: "Granska förslagen", en: "Review the suggestions" })
                   : text(d.knapp);
             return (
@@ -232,7 +282,7 @@ export function KomIgangKort({
                 </span>
                 <span className="w-full shrink-0 pl-10 sm:w-auto sm:pl-0">
                   <Button
-                    variant={!skriv.far ? "ghost" : granska ? "primary" : "secondary"}
+                    variant={!far ? "ghost" : granska ? "primary" : "secondary"}
                     size="sm"
                     label={knapp}
                     href={href}
