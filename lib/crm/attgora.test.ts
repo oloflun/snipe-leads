@@ -244,8 +244,9 @@ test("raden leder till den befintliga vyn under samma rot", () => {
   assert.equal(detaljvag(utk, "/forhandsvisning/crm"), "/forhandsvisning/crm/iris/utkast?utkast=q1");
   const [kv] = kvittorader([{ id: "k1", status: "ny" }]);
   assert.equal(detaljvag(kv, "/crm"), null);
-  // Kvittons sida finns bara i appen; i förhandsvisningen och demon ingen länk.
-  assert.equal(kolank("kvitton", "/crm"), "/dashboard/kvitton");
+  // Kvittona leder till CRM:ets kvittolista (steg 5.13), urvalet Att granska och samma år som kön läser; demon har inga kvitton.
+  assert.equal(kolank("kvitton", "/crm", new Date(2026, 11, 2)), "/crm/kvitton/underlag?urval=granska&fran=2025-12-02&till=2026-12-02");
+  assert.equal(kolank("kvitton", "/forhandsvisning/crm", new Date(2026, 11, 2)), "/forhandsvisning/crm/kvitton/underlag?urval=granska&fran=2025-12-02&till=2026-12-02");
   assert.equal(kolank("kvitton", "/demo"), null);
   assert.equal(kolank("vantar", "/crm"), "/crm/kundtjanst/arenden?status=awaiting_approval");
 });

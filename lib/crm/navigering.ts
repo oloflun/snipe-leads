@@ -15,7 +15,7 @@
  * Vem som ser en post (`produkt`, `tillagg`, `roll`) är en ritregel, inte en
  * grind. Grindarna sitter i servern och i proxyn (Sekretess punkt 5 till 8).
  */
-import { Database, Headset, LayoutDashboard, Receipt, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { Database, Headset, LayoutDashboard, Package, Receipt, ScrollText, ShieldCheck, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { OBJEKT, type Objekt, type Ton } from "@/components/crm/app/kit";
 import type { AddonKey } from "@/lib/addons";
 import type { Localized } from "@/lib/i18n";
@@ -147,9 +147,55 @@ export const NAVPOSTER: Navpost[] = [
   // Som i dag (OV-080, OV-100): utanför menyn, för alla inloggade och utan produktgrind (båda agenterna
   // föreslår). Den nås med adressen, från supportöversiktens luckor och i kommandopaletten.
   fran("larande", undefined, { iMenyn: false }),
+  // Steg 5.13: Kvitton (produkten `bookkeeping`). Vilande sedan 2026-10-17 (lib/routes.ts: VILANDE_PRODUKTER):
+  // bara plattformsadmin, och bara i en arbetsyta med produkten (KV-01, AD-004, AD-139). Grinden sitter i
+  // servern (app/crm/kvitton/layout.tsx) och i kvittoproxyn; att posterna döljs är hövlighet.
+  {
+    nyckel: "kvitton",
+    kategori: "kvitton",
+    namn: { sv: "Kvitto-översikt", en: "Receipts overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "mineral",
+    produkt: "bookkeeping",
+    roll: "plattformsadmin",
+    byggd: true
+  },
+  fran("kvitton", "kvitton", { nyckel: "kvitton/underlag", produkt: "bookkeeping", roll: "plattformsadmin" }),
+  {
+    nyckel: "kvitton/assistenten",
+    kategori: "kvitton",
+    namn: { sv: "Kvitto-assistenten", en: "Receipt assistant" },
+    kortnamn: { sv: "Assistenten", en: "Assistant" },
+    ikon: Sparkles,
+    ton: "ockra",
+    produkt: "bookkeeping",
+    roll: "plattformsadmin",
+    byggd: true
+  },
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
-  fran("utvecklare", "data", { tillagg: "crm" })
+  fran("utvecklare", "data", { tillagg: "crm" }),
+  // Steg 5.14: Plattform, bara plattformsadmin och aldrig i demovyn (AD-001, AD-002, AD-017).
+  // Admin-översikten leder kategorin (components/crm/app/admin/AdminOversiktVy.tsx). Grinden
+  // sitter i servern (app/crm/admin/layout.tsx: getPlatformAdmin); att posten döljs är hövlighet.
+  {
+    nyckel: "admin",
+    kategori: "plattform",
+    namn: { sv: "Admin-översikt", en: "Admin overview" },
+    kortnamn: OVERSIKT_KORT,
+    ikon: LayoutDashboard,
+    ton: "mineral",
+    roll: "plattformsadmin",
+    byggd: true
+  },
+  // Steg 5.15: Kunder, alla registrerade kunder och kundens sida med fyra flikar
+  // (components/crm/app/admin/kunder/KunderVy.tsx, KundVy.tsx). Bolagets ikon och ton, som sidhuvudet.
+  fran("bolag", "plattform", { nyckel: "admin/kunder", namn: { sv: "Kunder", en: "Customers" }, roll: "plattformsadmin" }),
+  // Steg 5.16: Paket och avtal (components/crm/app/admin/paket/AdminPaketVy.tsx) och Loggen med
+  // stegspåret (components/crm/app/admin/logg/AdminLoggVy.tsx, KorningsparVy.tsx).
+  { nyckel: "admin/paket", kategori: "plattform", namn: { sv: "Paket och avtal", en: "Plans and contracts" }, kortnamn: { sv: "Paket", en: "Plans" }, ikon: Package, ton: "ockra", roll: "plattformsadmin", byggd: true },
+  { nyckel: "admin/logg", kategori: "plattform", namn: { sv: "Logg", en: "Log" }, ikon: ScrollText, ton: "sigill", roll: "plattformsadmin", byggd: true }
 ];
 
 /** Det skalet vet om den som tittar: samma fält som `useDashboard()`. */
@@ -163,6 +209,11 @@ export type Navlage = {
    * går före. Saknas fältet avgör `addons`.
    */
   crm?: boolean;
+  /**
+   * Adminens läge (`vy` i DashboardState). I demovyn är adminen en kund bland andra:
+   * plattformens poster syns inte (AD-007, AD-017), som i dagens app.
+   */
+  vy?: string;
 };
 
 /** Får den som tittar se posten, bortsett från om den är byggd. */
@@ -171,7 +222,7 @@ export function narbar(post: Navpost, lage: Navlage): boolean {
   if (post.tillagg === "crm" && lage.crm !== undefined) {
     if (!lage.crm) return false;
   } else if (post.tillagg && !lage.addons.includes(post.tillagg)) return false;
-  if (post.roll === "plattformsadmin" && !lage.isPlatformAdmin) return false;
+  if (post.roll === "plattformsadmin" && (!lage.isPlatformAdmin || lage.vy === "demo")) return false;
   return true;
 }
 

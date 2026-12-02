@@ -75,7 +75,9 @@ function serverfel(detail: unknown): { falt: Partial<Record<Falt, string>>; ovri
  * när körningen är överlämnad, och vyn bakom (KorningarVy) följer sökningen och
  * körningen där den startades. Dialogen stängs inte medan den skickar.
  */
-export function KorIris({ oppen, stang, startad }: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void }>) {
+// `test` (steg 5.16, LK-134, AD-092): adminens Testkörningar startar samma körning märkt `is_test`, som dagens
+// LeadsRunForm isTest. Den räknas aldrig som kundvolym, och arbetsytans sparade målgrupp rörs inte.
+export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void; test?: boolean }>) {
   const { text, locale } = useLocale();
   const { impersonation } = useDashboard();
   const etik = icpEtiketter(locale);
@@ -169,7 +171,7 @@ export function KorIris({ oppen, stang, startad }: Readonly<{ oppen: boolean; st
           scope: omfattning,
           // Bara research skriver inga utkast: strukturen är då A, som i dagens formulär.
           struktur: omfattning === "research_and_draft" ? struktur : "a",
-          is_test: false,
+          is_test: test,
           company_names: egnaBolag,
           ...(o ? { overrides: o } : {})
         })
@@ -248,7 +250,7 @@ export function KorIris({ oppen, stang, startad }: Readonly<{ oppen: boolean; st
       <Layout
         header={
           <DialogHeader
-            title={text({ sv: "Kör Iris", en: "Run Iris" })}
+            title={test ? text({ sv: "Starta en testkörning", en: "Start a test run" }) : text({ sv: "Kör Iris", en: "Run Iris" })}
             subtitle={text({ sv: "Iris letar bolag, researchar dem och skriver utkast du granskar.", en: "Iris finds companies, researches them and writes drafts you review." })}
             onOpenChange={(o) => !o && !skickar && stang()}
           />
@@ -394,7 +396,7 @@ export function KorIris({ oppen, stang, startad }: Readonly<{ oppen: boolean; st
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} isDisabled={skickar} />
-              <Button type="submit" form="crm-kor-iris" variant="primary" label={text({ sv: "Starta körningen", en: "Start the run" })} isLoading={skickar} />
+              <Button type="submit" form="crm-kor-iris" variant="primary" label={test ? text({ sv: "Starta testkörning", en: "Start test run" }) : text({ sv: "Starta körningen", en: "Start the run" })} isLoading={skickar} />
             </HStack>
           </LayoutFooter>
         }

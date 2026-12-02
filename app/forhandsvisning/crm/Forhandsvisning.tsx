@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { AffarerVy } from "@/components/crm/app/AffarerVy";
 import { BolagVy } from "@/components/crm/app/BolagVy";
 import { CrmRam } from "@/components/crm/app/CrmRam";
@@ -24,13 +25,17 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
-import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, arPahittadYta, arPublikDemo, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
+import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKomIgang } from "./svar/komigang";
 import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
+import { svaraAdmin } from "./svar/admin";
+import { FORHANDS_PAKETKALLA, svaraAdminPaket } from "./svar/admin-paket";
+import { FORHANDS_LOGGKALLA, svaraAdminLogg } from "./svar/admin-logg";
+import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
@@ -45,6 +50,7 @@ import { svaraArenden } from "./svar/arenden";
 import { svaraTestchatt } from "./svar/testchatt";
 import { svaraLarande } from "./svar/larande";
 import { svaraAttGora } from "./svar/attgora";
+import { svaraKvitton } from "./svar/kvitton";
 import { svaraOverlamnade } from "./svar/overlamnade";
 import { svaraKanaler } from "./svar/kanaler";
 import { svaraIntegrationer } from "./svar/integrationer";
@@ -63,6 +69,21 @@ import type { Personpost } from "@/lib/crm/person";
 import { SLAG_I_KANAL, gissaSlag, type Sparr, type Sparrkanal, type Sparrorsak, type Sparrslag } from "@/lib/crm/sparr";
 import type { Tema } from "@/lib/tema";
 import type { Uppgift } from "@/lib/crm/uppgift";
+
+/** Admin-översikten (steg 5.14) bara för plattformsadmin: egen kodbit, som aldrig hämtas i den publika demon. */
+const AdminOversiktVy = dynamic(() => import("@/components/crm/app/admin/AdminOversiktVy").then((m) => m.AdminOversiktVy));
+/** Paket och avtal och Loggen (steg 5.16), likadant: bara plattformsadmin, egna kodbitar. */
+const AdminPaketVy = dynamic(() => import("@/components/crm/app/admin/paket/AdminPaketVy").then((m) => m.AdminPaketVy));
+const AdminLoggVy = dynamic(() => import("@/components/crm/app/admin/logg/AdminLoggVy").then((m) => m.AdminLoggVy));
+const KorningsparVy = dynamic(() => import("@/components/crm/app/admin/logg/KorningsparVy").then((m) => m.KorningsparVy));
+/** Kunder och kundens sida (steg 5.15), likadant: bara plattformsadmin, egna kodbitar. */
+const KunderVy = dynamic(() => import("@/components/crm/app/admin/kunder/KunderVy").then((m) => m.KunderVy));
+const KundVy = dynamic(() => import("@/components/crm/app/admin/kunder/KundVy").then((m) => m.KundVy));
+/** Kvitton (steg 5.13): vilande, bara plattformsadmin, egna kodbitar som aldrig hämtas i den publika demon. */
+const KvittoOversiktVy = dynamic(() => import("@/components/crm/app/kvitton/KvittoOversiktVy").then((m) => m.KvittoOversiktVy));
+const KvittonVy = dynamic(() => import("@/components/crm/app/kvitton/KvittonVy").then((m) => m.KvittonVy));
+const KvittoAssistentVy = dynamic(() => import("@/components/crm/app/kvitton/AssistentVy").then((m) => m.AssistentVy));
+const KvittoGrindad = dynamic(() => import("@/components/crm/app/kvitton/KvittoGrindad").then((m) => m.KvittoGrindad));
 
 /**
  * Förhandsvisning av Snajp CRM utan databas och utan inloggning. Anropen mot
@@ -1505,10 +1526,22 @@ function fangaAnrop() {
     if (komIgang) return komIgang;
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
+    // Admin-översikten (steg 5.14): `/api/admin/tenants`, `/events` och `/plattformsarenden`. Aldrig i den publika demon (stoppad ovan).
+    // Paket och avtal och Loggen (steg 5.16): före Admin-översikten, och bara på sina egna sidor.
+    // Kunder och kundens sida (steg 5.15): profilen, registret, insynen och körningarna, bara på kundernas sidor.
+    const adminKunder = iForhandsvisning ? svaraAdminKunder(url, init) : null;
+    if (adminKunder) return adminKunder;
+    const adminPaket = iForhandsvisning ? (svaraAdminPaket(url, init) ?? svaraAdminLogg(url, init)) : null;
+    if (adminPaket) return adminPaket;
+    const admin = iForhandsvisning ? svaraAdmin(url, init) : null;
+    if (admin) return admin;
     // Agenternas förslag och domarna (steg 5.11, Lärande): samma förslag som testchatten visar i sitt flöde.
     // Att göra (steg 5.10): bara lägena tom kö, ett fel i utkastkön och kvittona; köerna läser annars samma svar som sina vyer.
     const attgora = iForhandsvisning ? svaraAttGora(url, init) : null;
     if (attgora) return attgora;
+    // Kvitton (steg 5.13): `/kvitton…` har inga andra svar (Att göras kö ovan läser sina egna exempelkvitton).
+    const kvitton = iForhandsvisning ? svaraKvitton(url, init) : null;
+    if (kvitton) return kvitton;
     const larande = iForhandsvisning ? svaraLarande(url, init) : null;
     if (larande) return larande;
     // Testchatten (steg 5.8): före Företaget, som annars tar `/kb/extrahera`.
@@ -1646,7 +1679,9 @@ export function CrmForhandsvisning({
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
-  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) ? vy : "oversikt";
+  // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
+  const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
+  const visad = loggKorning ? "admin/logg/korning" : korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
 
   return (
     <DashboardProvider state={state}>
@@ -1676,6 +1711,19 @@ export function CrmForhandsvisning({
         {visad === "kundtjanst/overlamnade" ? <OverlamnadeVy /> : null}
         {visad === "larande" ? <LarandeVy bas={bas} /> : null}
         {visad === "att-gora" ? <AttGoraVy bas={bas} /> : null}
+        {/* Kvitton (steg 5.13): bara plattformsadmin; utan `bookkeeping` i `?produkter=` visar vyn förklaringen (KV-03). */}
+        {visad === "kvitton" ? <KvittoGrindad vy="oversikt" bas={bas}><KvittoOversiktVy bas={bas} /></KvittoGrindad> : null}
+        {visad === "kvitton/underlag" ? <KvittoGrindad vy="underlag" bas={bas}><KvittonVy bas={bas} /></KvittoGrindad> : null}
+        {visad === "kvitton/assistenten" ? <KvittoGrindad vy="assistenten" bas={bas}><KvittoAssistentVy bas={bas} /></KvittoGrindad> : null}
+        {/* Plattformsadmin (steg 5.14): laddas först när den visas, så att den publika demon aldrig får koden. */}
+        {/* Adminens egen arbetsyta är Exempelbolaget AB (svar/admin.ts), som i kundbesöket. */}
+        {visad === "admin" ? <AdminOversiktVy bas={bas} egen={{ slug: "exempelbolaget" }} /> : null}
+        {visad === "admin/paket" ? <AdminPaketVy bas={bas} kalla={FORHANDS_PAKETKALLA} /> : null}
+        {visad === "admin/logg" ? <AdminLoggVy bas={bas} /> : null}
+        {visad === "admin/logg/korning" && loggKorning ? <KorningsparVy id={loggKorning} bas={bas} kalla={FORHANDS_LOGGKALLA} /> : null}
+        {/* Kunder och kundens sida (steg 5.15): `admin/kunder` och `admin/kunder/<id>`, med fliken i adressen (`?flik=`). */}
+        {visad === "admin/kunder" ? <KunderVy bas={bas} /> : null}
+        {visad.startsWith("admin/kunder/") ? <KundVy key={visad} id={decodeURIComponent(visad.slice("admin/kunder/".length))} bas={bas} kalla={FORHANDS_ADMINKUNDKALLA} /> : null}
         {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
         {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
         {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}

@@ -633,12 +633,17 @@ export function detaljvag(r: Korad, bas: string): string | null {
   return null;
 }
 
-/** Vart köns egen länk leder (hela kön i sin vy). */
-export function kolank(ko: Ko, bas: string): string | null {
+/**
+ * Vart köns egen länk leder (hela kön i sin vy). Kvittona (steg 5.13) leder till CRM:ets
+ * kvittolista med urvalet Att granska och samma år bakåt som kön läser (`kovag`). Den
+ * publika demon har inga kvitton (produkten är vilande) och får ingen länk.
+ */
+export function kolank(ko: Ko, bas: string, idag: Date = new Date()): string | null {
   const status = INKORGSSTATUS[ko];
   if (status) return `${bas}/kundtjanst/arenden?status=${status}`;
   if (ko === "leadsvar") return `${bas}/iris/konversationer?vy=inkommande`;
   if (ko === "utkast") return `${bas}/iris/utkast`;
   if (ko === "samtal") return `${bas}/iris/samtal`;
-  return bas === "/crm" ? "/dashboard/kvitton" : null;
+  if (bas === "/demo") return null;
+  return `${bas}/kvitton/underlag?urval=granska&fran=${lokaltDatum(new Date(idag.getTime() - 365 * DYGN))}&till=${lokaltDatum(idag)}`;
 }

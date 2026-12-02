@@ -339,11 +339,12 @@ function Ram({
   const { locale, text } = useLocale();
   const router = useRouter();
   const vag = usePathname() ?? "";
-  const { products, addons, isPlatformAdmin } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy } = useDashboard();
   // Tillägget Snajp CRM: backendens besked när det kommit (provperioden räknas där),
   // dessförinnan arbetsytans `addons` (lib/crm/navigering.ts: Navlage.crm).
   const crm = useNarCrm();
-  const lage =useMemo(() => ({ products, addons, isPlatformAdmin, crm }), [products, addons, isPlatformAdmin, crm]);
+  // `vy`: i adminens demovy syns inte gruppen Plattform (steg 5.14, AD-017).
+  const lage =useMemo(() => ({ products, addons, isPlatformAdmin, crm, vy }), [products, addons, isPlatformAdmin, crm, vy]);
   const kategorier = useMemo(() => synligaKategorier(lage), [lage]);
   const fasta = useMemo(() => fastaPoster(lage), [lage]);
   // Stabila värden till paletten: en ny källa medan den är öppen kör om sökningen.
