@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -37,6 +38,11 @@ import { useLocale } from "@/lib/i18n";
  *   kopplingen) ligga utanför `upptagen`.
  * - Enter i ett fält gör samma sak som stegets primärknapp (Fortsätt eller
  *   `handling`), som i ett vanligt formulär. Ge därför inte fälten egen `onEnter`.
+ * - `andrad` (valfri, standard falsk): det som fyllts i är inte sparat. Avbryt,
+ *   Escape och krysset frågar då först ("Stäng utan att spara?"); en orörd guide,
+ *   och Klar i sista steget, stänger direkt. Utan propen är beteendet det gamla.
+ *   Sidbyten fångar `useOsparat` (installningar/Osparat.tsx), som guiden ska
+ *   rapportera till samtidigt.
  *
  * Ett nytt steg flyttar fokus till stegets rubrik (`Stegrubrik` ur Importguide.tsx),
  * så att en skärmläsare inte står kvar på en knapp som är borta. `som="dialog"`
@@ -55,6 +61,7 @@ export function Stegguide({
   handling,
   sista = false,
   upptagen = false,
+  andrad = false,
   stang,
   children
 }: Readonly<{
@@ -70,6 +77,8 @@ export function Stegguide({
   handling?: { label: string; onClick: () => void; isLoading?: boolean; isDisabled?: boolean; tooltip?: string; icon?: React.ReactNode };
   sista?: boolean;
   upptagen?: boolean;
+  /** Osparat i guiden: stängningen frågar först. */
+  andrad?: boolean;
   stang: () => void;
   children: React.ReactNode;
 }>) {
@@ -85,8 +94,11 @@ export function Stegguide({
     return () => window.clearTimeout(id);
   }, [aktivt]);
 
+  const [fragaStang, setFragaStang] = useState(false);
   const stangOmFri = () => {
-    if (!upptagen) stang();
+    if (upptagen) return;
+    if (andrad && !sista) setFragaStang(true);
+    else stang();
   };
   const fortsatt = () => {
     if (upptagen) return;
@@ -176,6 +188,22 @@ export function Stegguide({
     </div>
   );
 
+  const fraga = (
+    <AlertDialog
+      isOpen={fragaStang}
+      onOpenChange={(o) => !o && setFragaStang(false)}
+      title={text({ sv: "Stäng utan att spara?", en: "Close without saving?" })}
+      description={text({ sv: "Det du fyllt i är inte sparat och försvinner om du stänger.", en: "What you have filled in is not saved and is lost if you close." })}
+      actionLabel={text({ sv: "Stäng utan att spara", en: "Close without saving" })}
+      actionVariant="destructive"
+      cancelLabel={text({ sv: "Fortsätt fylla i", en: "Keep editing" })}
+      onAction={() => {
+        setFragaStang(false);
+        stang();
+      }}
+    />
+  );
+
   if (som === "sida") {
     return (
       <Card padding={5} className="crm-kort">
@@ -183,17 +211,21 @@ export function Stegguide({
           {innehall}
           <div className="border-t border-ink/[0.08] pt-4">{fot}</div>
         </section>
+        {fraga}
       </Card>
     );
   }
 
   return (
-    <Dialog isOpen={oppen} onOpenChange={(o) => !o && stangOmFri()} purpose="form" width={640}>
-      <Layout
-        header={<DialogHeader title={titel} subtitle={undertitel} onOpenChange={(o) => !o && stangOmFri()} />}
-        content={<LayoutContent>{innehall}</LayoutContent>}
-        footer={<LayoutFooter>{fot}</LayoutFooter>}
-      />
-    </Dialog>
+    <>
+      <Dialog isOpen={oppen} onOpenChange={(o) => !o && stangOmFri()} purpose="form" width={640}>
+        <Layout
+          header={<DialogHeader title={titel} subtitle={undertitel} onOpenChange={(o) => !o && stangOmFri()} />}
+          content={<LayoutContent>{innehall}</LayoutContent>}
+          footer={<LayoutFooter>{fot}</LayoutFooter>}
+        />
+      </Dialog>
+      {fraga}
+    </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarClock, FileText, Globe, KeyRound, ListChecks, Pencil, Play, Plug, Power, Radio, Shapes, Trash2, type LucideIcon } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -33,6 +33,7 @@ import {
   type Verktyg
 } from "@/lib/crm/integrationer";
 import { felText, integrationsanrop } from "@/lib/crm/kopplingar";
+import { statusklass } from "@/lib/crm/provutfall";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const ETIKETT_BRED = { position: "start" as const, width: 150 };
@@ -51,8 +52,14 @@ const BARA_ANSLUTNINGEN = "__anslutningen";
  * ändrar data provas först efter en bekräftelse som säger det, och skickar då
  * `tillat_skrivning: true`; svarar backenden ändå 409 (servern räknar verktyget
  * som skrivande) visas samma bekräftelse. Svaret visas som agenten får det, med
- * hemligheterna tvättade av backenden; det sparas inte, bara beskedet
- * (Provutfall.tsx). Besluten står i foten: Ändra, Stäng av eller Aktivera, Ta bort.
+ * hemligheterna tvättade av backenden. Svaret och provets besked (som för en
+ * MCP-server bär verktygets egen feltext) finns bara i panelens minne medan den
+ * står öppen; till raden och webbläsaren går bara lyckat eller inte, tiden och
+ * statusklassen (Provutfall.tsx). Besluten står i foten: Ändra, Stäng av eller
+ * Aktivera, Ta bort.
+ *
+ * Varje svar (verktygslistan, provet) vaktas mot systemet som står öppet NU: byter
+ * man system innan ett långsamt svar kommit, hamnar det inte i fel panel.
  */
 export function IntegrationPanel({
   integration,
@@ -64,6 +71,7 @@ export function IntegrationPanel({
   stang,
   provat,
   provBorjar,
+  finnsInte,
   andra,
   vaxla,
   taBort
@@ -77,6 +85,8 @@ export function IntegrationPanel({
   stang: () => void;
   provat: (id: string, p: Prov | null) => void;
   provBorjar: (id: string) => void;
+  /** Backenden svarade 404: systemet finns inte längre. */
+  finnsInte: (i: Integration) => void;
   andra: (i: Integration) => void;
   vaxla: (i: Integration) => void;
   taBort: (i: Integration) => void;
@@ -91,31 +101,46 @@ export function IntegrationPanel({
   const [falt, setFalt] = useState<Record<string, string>>({});
   const [kontext, setKontext] = useState<Record<string, string>>({});
   const [argfel, setArgfel] = useState<Faltfel>({});
-  const [svar, setSvar] = useState<{ ut: ReturnType<typeof provutfall>; latens: number | null } | null>(null);
+  /** Provets svar och besked, bara i panelens minne. `id` är systemet det hör till. */
+  const [svar, setSvar] = useState<{ id: string; ut: ReturnType<typeof provutfall>; text: Localized; latens: number | null; tid: string } | null>(null);
   const [bekrafta, setBekrafta] = useState(false);
+  /** Systemet som står öppet just nu, för att vakta svar som kommer sent. */
+  const oppetId = useRef<string | null>(i?.id ?? null);
+  oppetId.current = i?.id ?? null;
 
   const lasVerktyg = useCallback(async (x: Integration) => {
     setVerktyg(null);
     setVerktygsfel(null);
     try {
       const data = await integrationsanrop.verktyg(x.id);
+      if (oppetId.current !== x.id) return;
       const lista = data?.verktyg ?? [];
       setVerktyg(lista);
       const forsta = lista[0];
       setValt(forsta ? forsta.namn : x.typ === "mcp" ? BARA_ANSLUTNINGEN : "");
       setFalt(forsta ? exempelvarden(forsta.argument) : {});
     } catch (orsak) {
+      if (oppetId.current !== x.id) return;
+      if (orsak instanceof CrmFel && orsak.status === 404) {
+        finnsInte(x);
+        return;
+      }
       setVerktyg([]);
       setValt(x.typ === "mcp" ? BARA_ANSLUTNINGEN : "");
       setVerktygsfel(felText(orsak, integrationsfel));
     }
-  }, []);
+  }, [finnsInte]);
 
   const nyckel = i ? `${i.id}:${i.updated_at ?? ""}` : "";
   useEffect(() => {
     setSvar(null);
     setArgfel({});
     setKontext({});
+    setBekrafta(false);
+    // Förra systemets verktyg och val får aldrig stå kvar medan det nya läses.
+    setVerktyg(null);
+    setValt("");
+    setFalt({});
     if (!i) return;
     // Under ett kundbesök frågas inte kundens MCP-server: listan hade gått live mot kundens system.
     if (i.typ === "mcp" && !far.fragaServern) {
@@ -141,30 +166,45 @@ export function IntegrationPanel({
     }
     setBekrafta(false);
     setSvar(null);
-    provBorjar(i.id);
+    const id = i.id;
+    provBorjar(id);
     const verktygsnamn = valt === BARA_ANSLUTNINGEN ? undefined : i.typ === "http" ? (aktuellt?.forfragan ?? aktuellt?.namn) : aktuellt?.namn;
     try {
-      const data: Provsvar = await integrationsanrop.prova(i.id, {
+      const data: Provsvar = await integrationsanrop.prova(id, {
         ...(verktygsnamn ? { verktyg: verktygsnamn } : {}),
         argument,
         kontext: Object.fromEntries(Object.entries(kontext).filter(([, v]) => v.trim() !== "")),
         tillat_skrivning: tillatSkrivning
       });
       const ut = provutfall(data);
-      setSvar({ ut, latens: typeof data.logg?.latens_ms === "number" ? data.logg.latens_ms : null });
+      const tid = new Date().toISOString();
+      const ok = ut.ton === "ok";
+      // Till raden och webbläsaren: bara det fasta. Beskedet stannar i panelen.
+      provat(id, { ok, tid, klass: statusklass(data.resultat?.status ?? data.logg?.status) });
+      if (oppetId.current !== id) return;
       const vad = verktygsnamn ?? text({ sv: "Anslutningen", en: "The connection" });
-      provat(i.id, { ok: ut.ton === "ok", text: { sv: `${vad}: ${ut.text.sv}`, en: `${vad}: ${ut.text.en}` }, tid: new Date().toISOString() });
+      setSvar({ id, ut, text: { sv: `${vad}: ${ut.text.sv}`, en: `${vad}: ${ut.text.en}` }, latens: typeof data.logg?.latens_ms === "number" ? data.logg.latens_ms : null, tid });
     } catch (orsak) {
       if (orsak instanceof CrmFel && skrivvagran(orsak.status, orsak.text.sv)) {
-        provat(i.id, null);
-        setBekrafta(true);
+        provat(id, null);
+        if (oppetId.current === id) setBekrafta(true);
         return;
       }
+      if (orsak instanceof CrmFel && orsak.status === 404) {
+        provat(id, null);
+        if (oppetId.current === id && i) finnsInte(i);
+        return;
+      }
+      const tid = new Date().toISOString();
+      provat(id, { ok: false, tid });
+      if (oppetId.current !== id) return;
       const f = felText(orsak, integrationsfel);
-      setSvar({ ut: { ton: "fel", text: f, data: null }, latens: null });
-      provat(i.id, { ok: false, text: f, tid: new Date().toISOString() });
+      setSvar({ id, ut: { ton: "fel", text: f, data: null }, text: f, latens: null, tid });
     }
   }
+
+  /** Provet i panelen: det egna beskedet medan panelen står öppen, annars det fasta från raden. */
+  const visatProv = svar && i && svar.id === i.id ? { ok: svar.ut.ton === "ok", tid: svar.tid, text: svar.text } : prov.prov;
 
   const ikon = (x: LucideIcon) => <Icon icon={x} size="sm" color="inherit" />;
   const rad = (etikett: Localized, x: LucideIcon, innehall: React.ReactNode) => (
@@ -384,11 +424,11 @@ export function IntegrationPanel({
                               onClick={() => void kor(false)}
                             />
                             <div role="status" className="min-w-0 flex-1 pt-1">
-                              <Provrad pagar={prov.pagar} prov={prov.prov} />
+                              <Provrad pagar={prov.pagar} prov={visatProv} />
                             </div>
                           </div>
                           {!far.prova && skal ? <p className="text-[0.8125rem] leading-5 text-ink-muted">{skal}</p> : null}
-                          {svar?.ut.data ? (
+                          {svar && i && svar.id === i.id && svar.ut.data ? (
                             <div className="flex flex-col gap-1">
                               <pre className="crm-kallkort max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[12px] px-3 py-2.5 font-mono text-[0.75rem] leading-5 text-ink">{svar.ut.data}</pre>
                               {svar.latens != null ? (

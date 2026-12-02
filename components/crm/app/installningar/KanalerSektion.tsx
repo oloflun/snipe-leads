@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CircleDot, Lock, Fingerprint, FlaskConical, MessagesSquare, Plus, PlugZap, RefreshCw } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -15,7 +15,7 @@ import { Felruta } from "@/components/crm/app/Sida";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { OsparatSkydd } from "@/components/crm/app/installningar/Osparat";
-import { Provrad, useSenasteProv } from "@/components/crm/app/installningar/Provutfall";
+import { Provrad, useProvnyckel, useSenasteProv } from "@/components/crm/app/installningar/Provutfall";
 import { AnslutKanal } from "@/components/crm/app/installningar/kanaler/AnslutKanal";
 import { AndraKanal } from "@/components/crm/app/installningar/kanaler/AndraKanal";
 import { KanalPanel } from "@/components/crm/app/installningar/kanaler/KanalPanel";
@@ -28,9 +28,11 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Kanaler (steg 5.4, `/crm/installningar/kanaler`, SU-105, SU-106, SU-212):
+ * Kanaler (steg 5.4, `/crm/installningar/kanaler`, SU-105, SU-212):
  * supportagenten svarar kunder i WhatsApp, Messenger, Slack och Teams. Facit för
  * beteendet: supportportalens support-webb/components/integrationer/Kanaler.tsx.
+ * SU-106 (ta emot meddelanden från kanalerna, webhookändpunkten) är backend och
+ * byggs inte här: ytan visar bara adressen kanalen ska skicka till.
  *
  * Listan i Bolags form: tabell på bred skärm (kanalen med namnet, anslutningens id,
  * läget med prick, senaste provet och Prova), rader på telefon, räknefot, tomläge
@@ -75,7 +77,7 @@ function Innehall() {
   const smal = useSmal();
   const medel = useMedel();
   const lasratt = useSkrivratt("stangt");
-  const { arLasare, impersonation, isDemo, vy, workspaceName } = useDashboard();
+  const { arLasare, impersonation, isDemo, vy } = useDashboard();
   const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: isDemo || vy === "demo" });
   const skal = r.skal === "lasare" ? lasratt.skal : r.skal ? text(KANALSKAL[r.skal]) : null;
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
@@ -90,7 +92,9 @@ function Innehall() {
   const [tarBort, setTarBort] = useState(false);
   const [vaxlar, setVaxlar] = useState<string | null>(null);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
-  const prov = useSenasteProv(`snajp.crm.kanaler.prov:${impersonation?.slug ?? workspaceName ?? ""}`);
+  const prov = useSenasteProv(useProvnyckel("kanaler"));
+  /** Anslutningen som just lämnat listan med ett eget besked; det allmänna beskedet om ett okänt id ska inte skriva över det. */
+  const lamnad = useRef<string | null>(null);
 
   const kanalId = params?.get("kanal") ?? null;
   const satt = useCallback(
@@ -110,13 +114,15 @@ function Innehall() {
     setLaddar(true);
     setLaddfel(null);
     try {
-      setSvar(await kanalanrop.lista());
+      const ut = await kanalanrop.lista();
+      setSvar(ut);
+      prov.behall(ut.anslutningar.map((a) => a.id));
     } catch (orsak) {
       setLaddfel(orsak);
     } finally {
       setLaddar(false);
     }
-  }, []);
+  }, [prov.behall]);
 
   useEffect(() => {
     void hamta();
@@ -124,6 +130,17 @@ function Innehall() {
 
   const lista = svar?.anslutningar ?? null;
   const oppen = useMemo(() => (kanalId ? (lista?.find((a) => a.id === kanalId) ?? null) : null), [kanalId, lista]);
+
+  // Ett id i adressen som inte finns i listan (en gammal länk, en anslutning som
+  // tagits bort någon annanstans): säg det och rensa parametern, i stället för en
+  // tom sida utan panel.
+  useEffect(() => {
+    if (!kanalId || !lista || laddar || lista.some((a) => a.id === kanalId)) return;
+    if (lamnad.current !== kanalId) {
+      setBesked({ text: { sv: "Anslutningen i länken finns inte längre.", en: "The connection in the link no longer exists." }, fel: false });
+    }
+    satt({ kanal: null });
+  }, [kanalId, lista, laddar, satt]);
   const aktiva = (lista ?? []).filter((a) => a.aktiv).length;
 
   const namnFor = (a: Anslutning) => {
@@ -139,9 +156,7 @@ function Innehall() {
       prov.klart(a.id, { ok: ut.ok, text: ut.text, tid: new Date().toISOString() });
     } catch (orsak) {
       if (orsak instanceof CrmFel && orsak.status === 404) {
-        prov.klart(a.id, null);
-        void hamta();
-        setBesked({ text: { sv: `${namnFor(a)} fanns inte längre och är borttagen ur listan.`, en: `${namnFor(a)} no longer existed and has been removed from the list.` }, fel: false });
+        borta(a);
         return;
       }
       prov.klart(a.id, { ok: false, text: felText(orsak, kanalfel), tid: new Date().toISOString() });
@@ -161,9 +176,12 @@ function Innehall() {
         fel: false
       });
     } catch (orsak) {
+      if (orsak instanceof CrmFel && orsak.status === 404) {
+        borta(a);
+        return;
+      }
       const f = felText(orsak, kanalfel);
       setBesked({ text: { sv: `${namnFor(a)} ändrades inte: ${f.sv}`, en: `${namnFor(a)} was not changed: ${f.en}` }, fel: true });
-      if (orsak instanceof CrmFel && orsak.status === 404) void hamta();
     } finally {
       setVaxlar(null);
     }
@@ -171,6 +189,7 @@ function Innehall() {
 
   /** Raden lämnar listan: panelen stängs och fokus går till grannraden, eller till tomlägets knapp. */
   function lamna(a: Anslutning) {
+    lamnad.current = a.id;
     const kvar = (lista?.length ?? 0) - 1;
     const fokusVidare = grannfokus(document.querySelector(`[data-kanal="${CSS.escape(a.id)}"]`), "button", kvar > 0 ? "#kanaler-anslut button" : "#kanaler-tomt button");
     setSvar((s) => (s ? { ...s, anslutningar: s.anslutningar.filter((x) => x.id !== a.id) } : s));
@@ -178,6 +197,13 @@ function Innehall() {
     prov.glom(a.id);
     if (kanalId === a.id) satt({ kanal: null });
     fokusVidare();
+  }
+
+  /** Backenden svarade 404: anslutningen är borta. Den lämnar listan (och panelen), med ett besked, och listan läses om. */
+  function borta(a: Anslutning) {
+    lamna(a);
+    setBesked({ text: { sv: `${namnFor(a)} fanns inte längre och är borttagen ur listan.`, en: `${namnFor(a)} no longer existed and has been removed from the list.` }, fel: false });
+    void hamta();
   }
 
   async function taBort() {
@@ -190,9 +216,7 @@ function Innehall() {
       setBesked({ text: { sv: `${namnFor(a)} är bortkopplad. Agenten svarar inte längre i kanalen.`, en: `${namnFor(a)} is disconnected. The agent no longer answers in the channel.` }, fel: false });
     } catch (orsak) {
       if (orsak instanceof CrmFel && orsak.status === 404) {
-        lamna(a);
-        setBesked({ text: { sv: `${namnFor(a)} fanns inte längre och är borttagen ur listan.`, en: `${namnFor(a)} no longer existed and has been removed from the list.` }, fel: false });
-        void hamta();
+        borta(a);
         return;
       }
       setTasBort(null);

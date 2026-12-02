@@ -55,6 +55,9 @@ const vanta = (svar: () => Response, ms = 220) => new Promise<Response>((r) => s
 const lage = (nyckel: string) =>
   typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
 
+/** Pythons repr av en sträng, som backendens `{namn!r}`: dubbla citattecken när namnet bär en apostrof. */
+const pyRepr = (t: string) => (t.includes("'") && !t.includes('"') ? `"${t}"` : `'${t}'`);
+
 const LASROLL = { error: "Ditt konto har läsbehörighet — du kan följa allt, men inte ändra något.", kod: "lasroll" };
 const OFFLINE = {
   offline: true,
@@ -330,7 +333,7 @@ export function svaraIntegrationer(url: URL, init?: RequestInit): Promise<Respon
     if (kfel) return vanta(() => kfel);
     const ren = namn.trim();
     if (lageVal === "dubblett" || data().some((r) => r.namn.toLowerCase() === ren.toLowerCase())) {
-      return vanta(() => json({ detail: `Det finns redan en integration som heter '${ren}'.` }, 409));
+      return vanta(() => json({ detail: `Det finns redan en integration som heter ${pyRepr(ren)}.` }, 409));
     }
     const nu = new Date().toISOString();
     const ny: Rad = { id: `in-${nasta++}`, typ: k.typ, namn: ren, beskrivning: String(k.beskrivning ?? "").trim(), konfig, hemlighetsnamn: hemligheter, aktiv: k.aktiv !== false, created_at: nu, updated_at: nu };
@@ -365,7 +368,7 @@ export function svaraIntegrationer(url: URL, init?: RequestInit): Promise<Respon
     if (kfel) return vanta(() => kfel);
     if (typeof k.namn === "string") {
       const ren = k.namn.trim();
-      if (data().some((r) => r.id !== rad.id && r.namn.toLowerCase() === ren.toLowerCase())) return vanta(() => json({ detail: `Det finns redan en integration som heter '${ren}'.` }, 409));
+      if (data().some((r) => r.id !== rad.id && r.namn.toLowerCase() === ren.toLowerCase())) return vanta(() => json({ detail: `Det finns redan en integration som heter ${pyRepr(ren)}.` }, 409));
       rad.namn = ren;
     }
     if (typeof k.beskrivning === "string") rad.beskrivning = k.beskrivning.trim();

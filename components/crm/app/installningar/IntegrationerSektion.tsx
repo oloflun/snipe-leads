@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CircleDot, Lock, FlaskConical, Plug, Plus, RefreshCw, Shapes, Wrench } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
@@ -14,7 +14,7 @@ import { Felruta } from "@/components/crm/app/Sida";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { OsparatSkydd } from "@/components/crm/app/installningar/Osparat";
-import { Provrad, useSenasteProv } from "@/components/crm/app/installningar/Provutfall";
+import { Provrad, useProvnyckel, useSenasteProv } from "@/components/crm/app/installningar/Provutfall";
 import { IntegrationGuide } from "@/components/crm/app/installningar/integrationer/IntegrationGuide";
 import { IntegrationPanel } from "@/components/crm/app/installningar/integrationer/IntegrationPanel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -27,8 +27,9 @@ import "@/components/crm/app/crm-vyer.css";
 
 /**
  * Integrationer (steg 5.4, `/crm/installningar/integrationer`, SU-107, SU-213,
- * IN-160 till IN-166): kundens egna system som supportagenten får som verktyg,
- * HTTP-anrop och MCP-servrar. Facit för beteendet: supportportalens
+ * IN-160 till IN-165): kundens egna system som supportagenten får som verktyg,
+ * HTTP-anrop och MCP-servrar. IN-166 (agenten använder integrationerna under ett
+ * ärende) är backend och byggs inte här. Facit för beteendet: supportportalens
  * support-webb/components/integrationer/System.tsx. Samma lista läser CRM-synkens
  * val i Iris (IN-109), som hänvisar hit.
  *
@@ -70,7 +71,7 @@ function Innehall() {
   const smal = useSmal();
   const medel = useMedel();
   const lasratt = useSkrivratt("stangt");
-  const { arLasare, impersonation, isDemo, vy, workspaceName } = useDashboard();
+  const { arLasare, impersonation, isDemo, vy } = useDashboard();
   const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: isDemo || vy === "demo" });
   const skal = r.skal === "lasare" ? lasratt.skal : r.skal ? text(SKAL[r.skal]) : null;
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
@@ -83,7 +84,9 @@ function Innehall() {
   const [tarBort, setTarBort] = useState(false);
   const [vaxlar, setVaxlar] = useState<string | null>(null);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
-  const prov = useSenasteProv(`snajp.crm.integrationer.prov:${impersonation?.slug ?? workspaceName ?? ""}`);
+  const prov = useSenasteProv(useProvnyckel("integrationer"));
+  /** Systemet som just lämnat listan med ett eget besked; det allmänna beskedet om ett okänt id ska inte skriva över det. */
+  const lamnad = useRef<string | null>(null);
 
   const integrationId = params?.get("integration") ?? null;
   const satt = useCallback(
@@ -103,13 +106,15 @@ function Innehall() {
     setLaddar(true);
     setLaddfel(null);
     try {
-      setSvar(await integrationsanrop.lista());
+      const ut = await integrationsanrop.lista();
+      setSvar(ut);
+      prov.behall(ut.integrationer.map((i) => i.id));
     } catch (orsak) {
       setLaddfel(orsak);
     } finally {
       setLaddar(false);
     }
-  }, []);
+  }, [prov.behall]);
 
   useEffect(() => {
     void hamta();
@@ -119,6 +124,16 @@ function Innehall() {
   const oppen = useMemo(() => (integrationId ? (lista?.find((i) => i.id === integrationId) ?? null) : null), [integrationId, lista]);
   const aktiva = (lista ?? []).filter((i) => i.aktiv).length;
   const kontextvarden = svar?.kontextvarden?.length ? svar.kontextvarden : KONTEXTNAMN;
+
+  // Ett id i adressen som inte finns i listan (en gammal länk, ett system som tagits
+  // bort någon annanstans): säg det och rensa parametern, i stället för en tom sida.
+  useEffect(() => {
+    if (!integrationId || !lista || laddar || lista.some((i) => i.id === integrationId)) return;
+    if (lamnad.current !== integrationId) {
+      setBesked({ text: { sv: "Systemet i länken finns inte längre.", en: "The system in the link no longer exists." }, fel: false });
+    }
+    satt({ integration: null });
+  }, [integrationId, lista, laddar, satt]);
 
   async function vaxla(i: Integration) {
     if (!r.skriva) return;
@@ -133,15 +148,19 @@ function Innehall() {
         fel: false
       });
     } catch (orsak) {
+      if (orsak instanceof CrmFel && orsak.status === 404) {
+        borta(i);
+        return;
+      }
       const f = felText(orsak, integrationsfel);
       setBesked({ text: { sv: `${i.namn} ändrades inte: ${f.sv}`, en: `${i.namn} was not changed: ${f.en}` }, fel: true });
-      if (orsak instanceof CrmFel && orsak.status === 404) void hamta();
     } finally {
       setVaxlar(null);
     }
   }
 
   function lamna(i: Integration) {
+    lamnad.current = i.id;
     const kvar = (lista?.length ?? 0) - 1;
     const fokusVidare = grannfokus(document.querySelector(`[data-integration="${CSS.escape(i.id)}"]`), "button", kvar > 0 ? "#integrationer-ny button" : "#integrationer-tomt button");
     setSvar((s) => (s ? { ...s, integrationer: s.integrationer.filter((x) => x.id !== i.id) } : s));
@@ -149,6 +168,13 @@ function Innehall() {
     prov.glom(i.id);
     if (integrationId === i.id) satt({ integration: null });
     fokusVidare();
+  }
+
+  /** Backenden svarade 404 (växlingen, provet): systemet är borta. Det lämnar listan och panelen, med ett besked. */
+  function borta(i: Integration) {
+    lamna(i);
+    setBesked({ text: { sv: `${i.namn} fanns inte längre och är borttaget ur listan.`, en: `${i.namn} no longer existed and has been removed from the list.` }, fel: false });
+    void hamta();
   }
 
   async function taBort() {
@@ -161,9 +187,7 @@ function Innehall() {
       setBesked({ text: { sv: `${i.namn} är borttaget, med sina nycklar.`, en: `${i.namn} has been removed, with its keys.` }, fel: false });
     } catch (orsak) {
       if (orsak instanceof CrmFel && orsak.status === 404) {
-        lamna(i);
-        setBesked({ text: { sv: `${i.namn} fanns inte längre och är borttaget ur listan.`, en: `${i.namn} no longer existed and has been removed from the list.` }, fel: false });
-        void hamta();
+        borta(i);
         return;
       }
       setTasBort(null);
@@ -362,6 +386,7 @@ function Innehall() {
         stang={() => satt({ integration: null })}
         provBorjar={prov.borja}
         provat={prov.klart}
+        finnsInte={(i) => borta(i)}
         andra={(i) => setGuide({ befintlig: i })}
         vaxla={(i) => void vaxla(i)}
         taBort={(i) => setTasBort(i)}

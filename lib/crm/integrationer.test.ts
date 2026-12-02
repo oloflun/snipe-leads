@@ -1,5 +1,5 @@
 /**
- * Integrationerna i inställningarna (steg 5.4, SU-107, SU-213, IN-160 till IN-166).
+ * Integrationerna i inställningarna (steg 5.4, SU-107, SU-213, IN-160 till IN-165; IN-166 är backend och prövas inte här).
  * Kör: node --test lib/crm/integrationer.test.ts
  *
  * Beteendet är portalens support-webb/components/integrationer/System.tsx; reglerna
@@ -11,10 +11,13 @@ import assert from "node:assert/strict";
 
 import {
   argumentUrFalt,
+  arKlartextnyckel,
   arSkrivande,
   exempelvarden,
+  flyttaKlartextnycklar,
   forfragningarUrKonfig,
   integrationsfel,
+  klartextnycklar,
   kontextFor,
   konfigUrForfragningar,
   konfigUrMcp,
@@ -25,6 +28,7 @@ import {
   provaHemlighetsnamn,
   provaMcp,
   provaSystemet,
+  provaVard,
   provutfall,
   ratt,
   saknadeHemligheter,
@@ -283,4 +287,143 @@ test("vem får göra vad: kundbesöket läser men varken ändrar, provar eller f
   // integrationer.py läser inte is_test; provet och MCP-serverns verktygslista anropar kundens riktiga system.
   assert.deepEqual(ratt({ lasare: false, besok: true, demo: false }), { skriva: false, prova: false, fragaServern: false, skal: "besok" });
   assert.deepEqual(ratt({ lasare: false, besok: false, demo: true }), { skriva: false, prova: false, fragaServern: true, skal: "demo" });
+});
+
+// ---------------------------------------------------------------------------
+// Rättelserna efter granskningen av steg 5.4
+// ---------------------------------------------------------------------------
+
+test("en konfig med alla fälttyper läses in och skrivs ut utan ändring till exakt samma konfig", () => {
+  // Backendens form: model_dump(exclude_none=True), alltså description, headers och placeholders alltid med.
+  const konfig = {
+    requests: [
+      {
+        name: "Skapa ärende",
+        description: "Skapar ärendet",
+        method: "POST",
+        url: "https://{{hemlighet.instans}}.exempel.test/api/tickets/{{kategori}}",
+        headers: { Authorization: "Bearer {{hemlighet.token}}", "X-Kanal": "{{kanal}}" },
+        body: { ticket: { subject: "{{handelse.orsak}}", tags: ["a", "b"] } },
+        placeholders: [
+          { key: "text", type: "string", description: "Fri text", default: "hej" },
+          { key: "tom", type: "string", description: "", default: "" },
+          { key: "blank", type: "string", description: "", default: "  " },
+          { key: "kravs", type: "string", description: "Krävs" },
+          { key: "tal", type: "number", description: "", default: 1.5 },
+          { key: "heltal", type: "integer", description: "", default: 3 },
+          { key: "flagga", type: "boolean", description: "", default: false },
+          { key: "objekt", type: "object", description: "", default: { a: 1 } },
+          { key: "lista", type: "array", description: "", default: ["x", 2] },
+          { key: "kategori", type: "string", description: "", default: "normal", enum: ["låg", "normal"] }
+        ],
+        responsePath: "ticket.id",
+        skrivande: true
+      },
+      { name: "Sök", description: "", method: "POST", url: "https://api.exempel.test/sok", headers: {}, body: "q={{fraga}}", placeholders: [], skrivande: false },
+      { name: "Hämta", description: "", method: "GET", url: "https://api.exempel.test/h", headers: {}, placeholders: [] }
+    ],
+    handelser: { arende_eskalerat: "Skapa ärende" }
+  };
+  assert.deepEqual(konfigUrForfragningar(forfragningarUrKonfig(structuredClone(konfig))).konfig, konfig);
+});
+
+test("ett tomt standardvärde förblir ett standardvärde: parametern blir inte krävd efter en ändring", () => {
+  const fs = forfragningarUrKonfig({
+    requests: [{ name: "x", method: "GET", url: "https://api.exempel.test/x", placeholders: [{ key: "tom", type: "string", default: "" }, { key: "kravs", type: "string" }] }]
+  });
+  // En ändring någon annanstans i förfrågan.
+  const andrad = [{ ...fs[0], description: "Ny beskrivning" }];
+  const p = (konfigUrForfragningar(andrad).konfig as { requests: { placeholders: Record<string, unknown>[] }[] }).requests[0].placeholders;
+  assert.equal(p[0].default, "");
+  assert.ok(!("default" in p[1]));
+  // Skriver man i fältet och tömmer det igen betyder tomt "inget standardvärde", som förut.
+  const tomd = [{ ...fs[0], placeholders: [{ ...fs[0].placeholders[0], standard: "", tomStandard: false }] }];
+  assert.ok(!("default" in (konfigUrForfragningar(tomd).konfig as { requests: { placeholders: Record<string, unknown>[] }[] }).requests[0].placeholders[0]));
+  // En händelsebunden förfrågan kan fylla i en parameter vars standardvärde är tom text.
+  const bunden = forfragan({ handelse: "arende_eskalerat", headers: [], placeholders: [{ key: "ordernummer", type: "string", description: "", standard: "", tomStandard: true }] });
+  assert.deepEqual(provaForfragningar([bunden], [], HANDELSER).per[0], {});
+});
+
+test("en sparad GET med body {} går att spara om: {} räknas som ingen kropp", () => {
+  const fs = forfragningarUrKonfig({ requests: [{ name: "x", method: "GET", url: "https://api.exempel.test/x", headers: {}, body: {}, placeholders: [] }] });
+  assert.equal(fs[0].body, "");
+  assert.deepEqual(provaForfragningar(fs, [], HANDELSER).per[0], {});
+  // Också {} skrivet i fältet för en GET.
+  assert.deepEqual(provaForfragningar([forfragan({ headers: [], body: " { } " })], [], HANDELSER).per[0], {});
+  assert.ok(provaForfragningar([forfragan({ headers: [], body: '{"a":1}' })], [], HANDELSER).per[0].body);
+  // En POST behåller sin tomma kropp: den kan betyda något för mottagaren.
+  assert.equal(forfragningarUrKonfig({ requests: [{ name: "x", method: "POST", url: "https://api.exempel.test/x", body: {} }] })[0].body, "{}");
+});
+
+test("en platshållare i värddelen: formuläret hoppar över värdkontrollen, som backenden", () => {
+  assert.deepEqual(provaForfragningar([forfragan({ url: "https://{{hemlighet.bas}}/v1/x", headers: [], placeholders: [] })], ["bas"], HANDELSER).per[0], {});
+  assert.deepEqual(provaForfragningar([forfragan({ url: "https://{{hemlighet.bas}}:8443/v1/x", headers: [], placeholders: [] })], ["bas"], HANDELSER).per[0], {});
+  // Utan platshållare prövas värden som förut.
+  assert.match(provaForfragningar([forfragan({ url: "https://intern/v1/x", headers: [], placeholders: [] })], [], HANDELSER).per[0].url?.sv ?? "", /fullständigt domännamn/);
+});
+
+test("nätvaktens regler som går att avgöra utan namnuppslag står vid adressfältet", () => {
+  for (const vard of ["localhost", "metadata", "metadata.google.internal", "api.local", "x.internal", "router.lan", "nas.home.arpa", "a.intranet", "b.corp", "app.localhost", "API.LOCAL."]) {
+    assert.match(provaVard(vard)?.sv ?? "", /intern adress/, vard);
+  }
+  for (const ip of ["127.0.0.1", "10.0.0.5", "172.16.3.4", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "[::1]", "[fe80::1]", "[fd00::1]", "[::ffff:10.0.0.1]", "198.51.100.7"]) {
+    assert.match(provaVard(ip)?.sv ?? "", /internt eller reserverat nät/, ip);
+  }
+  assert.equal(provaVard("8.8.8.8"), null);
+  assert.equal(provaVard("[2606:4700::1111]"), null);
+  assert.equal(provaVard("api.exempel.test:8443"), null);
+  assert.match(provaVard("enkelnamn")?.sv ?? "", /fullständigt domännamn/);
+  // I formuläret: felet hamnar på adressen, för HTTP-förfrågningar och MCP-servrar.
+  assert.ok(provaForfragningar([forfragan({ url: "https://192.168.0.10/api", headers: [], placeholders: [] })], [], HANDELSER).per[0].url);
+  assert.ok(provaMcp({ url: "https://mcp.internal/mcp", transport: "streamable_http", authRubrik: "Authorization", headers: [], tillatna: "", skrivande: "" }).url);
+});
+
+test("en nyckel i klartext i en rubrik känns igen, och flyttas till nycklarna", () => {
+  // Korta ord som värden: hemlighetsskannern ska inte se något som liknar en nyckel.
+  assert.equal(arKlartextnyckel({ namn: "Authorization", varde: "Bearer abc" }), true);
+  assert.equal(arKlartextnyckel({ namn: "X-Api-Key", varde: "abc" }), true);
+  assert.equal(arKlartextnyckel({ namn: "x-access-token", varde: "abc" }), true);
+  assert.equal(arKlartextnyckel({ namn: "Client-Secret", varde: "abc" }), true);
+  assert.equal(arKlartextnyckel({ namn: "Proxy-Authorization", varde: "Basic abc" }), true);
+  assert.equal(arKlartextnyckel({ namn: "Authorization", varde: "Bearer {{hemlighet.token}}" }), false);
+  assert.equal(arKlartextnyckel({ namn: "Authorization", varde: "Bearer {{ hemlighet.token }}" }), false);
+  assert.equal(arKlartextnyckel({ namn: "Authorization", varde: " " }), false);
+  assert.equal(arKlartextnyckel({ namn: "Accept", varde: "application/json" }), false);
+  assert.equal(arKlartextnyckel({ namn: "X-Kanal", varde: "{{kanal}}" }), false);
+
+  // En inklistrad konfiguration med klartextrubriker i två förfrågningar.
+  const fs = forfragningarUrKonfig({
+    requests: [
+      { name: "a", method: "GET", url: "https://api.exempel.test/a", headers: { Authorization: "Bearer abc", Accept: "application/json" } },
+      { name: "b", method: "GET", url: "https://api.exempel.test/b", headers: { Authorization: "Bearer abc", "X-Api-Key": "def" } }
+    ]
+  });
+  assert.deepEqual(klartextnycklar(fs), [
+    { forfragan: 0, rubrik: 0, namn: "Authorization" },
+    { forfragan: 1, rubrik: 0, namn: "Authorization" },
+    { forfragan: 1, rubrik: 1, namn: "X-Api-Key" }
+  ]);
+  // `token` är upptaget: nyckeln får nästa lediga namn. Samma värde ger samma nyckel; schemat (Bearer) står kvar.
+  const ut = flyttaKlartextnycklar(fs, ["token"]);
+  assert.deepEqual(ut.nycklar, { token_2: "abc", x_api_key: "def" });
+  assert.deepEqual(ut.forfragningar[0].headers, [
+    { namn: "Authorization", varde: "Bearer {{hemlighet.token_2}}" },
+    { namn: "Accept", varde: "application/json" }
+  ]);
+  assert.deepEqual(ut.forfragningar[1].headers, [
+    { namn: "Authorization", varde: "Bearer {{hemlighet.token_2}}" },
+    { namn: "X-Api-Key", varde: "{{hemlighet.x_api_key}}" }
+  ]);
+  assert.deepEqual(klartextnycklar(ut.forfragningar), []);
+  // Konfigen bär inte längre värdena, och de nya nycklarna täcker det den använder.
+  const konfig = konfigUrForfragningar(ut.forfragningar).konfig;
+  assert.ok(!JSON.stringify(konfig).includes("abc") && !JSON.stringify(konfig).includes("def"));
+  assert.deepEqual(saknadeHemligheter("http", konfig, ["token", ...Object.keys(ut.nycklar)]), []);
+});
+
+test("dubblettnamnet känns igen också när backenden citerar med dubbla citattecken (namn med apostrof)", () => {
+  assert.deepEqual(integrationsfel(`Det finns redan en integration som heter "Kim's butik".`, 409), {
+    sv: "Det finns redan en integration som heter Kim's butik.",
+    en: "There is already an integration called Kim's butik."
+  });
 });

@@ -1,7 +1,9 @@
 /**
  * Integrationerna i inställningarna (`/crm/installningar/integrationer`, steg 5.4,
- * SU-107, SU-213, IN-160 till IN-166): kundens egna system som supportagenten får
- * som verktyg, HTTP-förfrågningar och MCP-servrar. Logiken utan gränssnitt, prövad
+ * SU-107, SU-213, IN-160 till IN-165): kundens egna system som supportagenten får
+ * som verktyg, HTTP-förfrågningar och MCP-servrar. IN-166 (agenten använder
+ * integrationerna under ett ärende) är backend och byggs inte här: ytan ställer
+ * bara in det agenten sedan använder. Logiken utan gränssnitt, prövad
  * i integrationer.test.ts. Inga `@/`-importer, så att rotens testkörare kan läsa filen.
  *
  * Beteendet är supportportalens `support-webb/components/integrationer/System.tsx`;
@@ -151,7 +153,21 @@ export function arSkrivande(method: string, skrivande?: boolean | null): boolean
 // ---------------------------------------------------------------------------
 
 export type Rubrikrad = { namn: string; varde: string };
-export type Parameterrad = { key: string; type: Typ; description: string; /** Tomt: agenten måste fylla i den. */ standard: string; enum?: unknown[] };
+export type Parameterrad = {
+  key: string;
+  type: Typ;
+  description: string;
+  /** Tomt: agenten måste fylla i den, om inte `tomStandard` säger att standardvärdet är tom text. */
+  standard: string;
+  /**
+   * Den sparade parametern har ett standardvärde som är tom text (`"default": ""`).
+   * Backenden räknar bara en parameter UTAN `default` som krävd, så skillnaden
+   * mellan "inget standardvärde" och "tom text" måste bäras genom formuläret.
+   * Fältet släpper flaggan så fort någon skriver i det.
+   */
+  tomStandard?: boolean;
+  enum?: unknown[];
+};
 export type Forfraganutkast = {
   name: string;
   description: string;
@@ -177,6 +193,17 @@ const somText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : JS
 const arTyp = (t: unknown): t is Typ => (TYPER as readonly string[]).includes(String(t));
 const arMetod = (m: string): m is Metod => (METODER as readonly string[]).includes(m);
 
+/** Ett tomt objekt, som värde eller som JSON-text. Backenden godtar `{}` som kropp för GET (modell.py). */
+function arTomtObjekt(v: unknown): boolean {
+  if (typeof v === "string") return /^\s*\{\s*\}\s*$/.test(v);
+  return v != null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
+}
+
+/** Kroppen räknas som tom: ingen text, eller för GET ett tomt objekt (`"body": {}` som backenden godtar). */
+function utanKropp(method: string, body: string): boolean {
+  return body.trim() === "" || (method === "GET" && arTomtObjekt(body));
+}
+
 /** Den sparade konfigen som formulärets förfrågningar. */
 export function forfragningarUrKonfig(konfig: Record<string, unknown> | null | undefined): Forfraganutkast[] {
   const requests = Array.isArray(konfig?.requests) ? (konfig.requests as Record<string, unknown>[]) : [];
@@ -185,13 +212,14 @@ export function forfragningarUrKonfig(konfig: Record<string, unknown> | null | u
     const name = strang(r.name);
     const metod = strang(r.method || "GET").toUpperCase();
     const headers = r.headers && typeof r.headers === "object" ? Object.entries(r.headers as Record<string, unknown>).map(([namn, varde]) => ({ namn, varde: strang(varde) })) : [];
-    const body = r.body == null || r.body === "" ? "" : typeof r.body === "string" ? r.body : JSON.stringify(r.body, null, 2);
+    const body = r.body == null || r.body === "" || (metod === "GET" && arTomtObjekt(r.body)) ? "" : typeof r.body === "string" ? r.body : JSON.stringify(r.body, null, 2);
     const placeholders = Array.isArray(r.placeholders)
       ? (r.placeholders as Record<string, unknown>[]).map((p) => ({
           key: strang(p.key),
           type: arTyp(p.type) ? p.type : ("string" as Typ),
           description: strang(p.description),
           standard: somText(p.default),
+          ...(typeof p.default === "string" && p.default.trim() === "" ? { tomStandard: true } : {}),
           ...(Array.isArray(p.enum) ? { enum: p.enum } : {})
         }))
       : [];
@@ -238,7 +266,7 @@ export function konfigUrForfragningar(fs: readonly Forfraganutkast[]): { konfig:
     if (f.handelse) handelser[f.handelse] = name;
     const headers = Object.fromEntries(f.headers.filter((h) => h.namn.trim() !== "").map((h) => [h.namn.trim(), h.varde]));
     const ut: Record<string, unknown> = { name, description: f.description.trim(), method: f.method, url: f.url.trim(), headers };
-    if (f.body.trim() !== "") {
+    if (!utanKropp(f.method, f.body)) {
       let body: unknown = f.body;
       if (arJsonText(f.body)) {
         try {
@@ -256,6 +284,8 @@ export function konfigUrForfragningar(fs: readonly Forfraganutkast[]): { konfig:
         const standard = tolka(p.type, p.standard);
         if (standard !== undefined && standard !== null) rad.default = standard;
         else if (standard === null) rad.default = p.standard;
+        // Ett standardvärde som är tom text står kvar: utan `default` blir parametern krävd (modell.py).
+        else if (p.tomStandard) rad.default = p.standard;
         if (p.enum) rad.enum = p.enum;
         return rad;
       });
@@ -327,17 +357,100 @@ function provaRubriker(rader: readonly Rubrikrad[], fel: Faltfel) {
   });
 }
 
-/** Adressens form, som `natvakt.kontrollera_url` utan nätet: https, ett värdnamn med punkt, inga inloggningsuppgifter. */
+/** `natvakt._FORBJUDNA_SUFFIX` och `_FORBJUDNA_VARDAR`. */
+const FORBJUDNA_SUFFIX = [".local", ".localhost", ".internal", ".home.arpa", ".lan", ".intranet", ".corp"];
+const FORBJUDNA_VARDAR = new Set(["localhost", "metadata", "metadata.google.internal"]);
+
+/** IPv4-nät som inte är globalt routbara (Pythons `is_global` och multicast), som [nät, prefixlängd]. */
+const ICKE_GLOBALA_V4: [number, number][] = [
+  [0x00000000, 8], // 0.0.0.0/8
+  [0x0a000000, 8], // 10/8
+  [0x64400000, 10], // 100.64/10 (CGNAT)
+  [0x7f000000, 8], // 127/8
+  [0xa9fe0000, 16], // 169.254/16 (länklokalt, metadatatjänsten)
+  [0xac100000, 12], // 172.16/12
+  [0xc0000000, 24], // 192.0.0/24
+  [0xc0000200, 24], // 192.0.2/24
+  [0xc0a80000, 16], // 192.168/16
+  [0xc6120000, 15], // 198.18/15
+  [0xc6336400, 24], // 198.51.100/24
+  [0xcb007100, 24], // 203.0.113/24
+  [0xe0000000, 4], // 224/4 (multicast)
+  [0xf0000000, 4] // 240/4 och 255.255.255.255
+];
+
+function ipv4Tal(text: string): number | null {
+  const m = text.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const delar = m.slice(1).map(Number);
+  if (delar.some((d, i) => d > 255 || (m[i + 1].length > 1 && m[i + 1].startsWith("0")))) return null;
+  return ((delar[0] << 24) >>> 0) + (delar[1] << 16) + (delar[2] << 8) + delar[3];
+}
+
+const ipv4Globalt = (tal: number) => !ICKE_GLOBALA_V4.some(([nat, langd]) => (tal >>> (32 - langd)) === (nat >>> (32 - langd)));
+
+/**
+ * En IP-literal som värd: `true` när den är tillåten, `false` när nätvakten fäller
+ * den, `null` när värden inte är en IP-adress. IPv6 prövas grovt: globala
+ * unicastadresser (2000::/3, utom dokumentationsnätet) släpps fram, liksom en
+ * IPv4-mappad adress som prövas som sin IPv4; allt annat (::1, fc00::/7, fe80::/10,
+ * multicast) fälls. Det backenden avgör finare (`is_global`) avgör den ändå.
+ */
+function ipTillaten(vard: string): boolean | null {
+  const v4 = ipv4Tal(vard);
+  if (v4 != null) return ipv4Globalt(v4);
+  if (!vard.includes(":") || !/^[0-9a-f:.]+$/.test(vard)) return null;
+  const mappad = vard.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mappad) {
+    const tal = ipv4Tal(mappad[1]);
+    return tal != null && ipv4Globalt(tal);
+  }
+  const forsta = vard.startsWith("::") ? 0 : parseInt(vard.split(":")[0] || "0", 16);
+  if (Number.isNaN(forsta)) return null;
+  if (vard.startsWith("2001:db8:") || vard === "2001:db8::") return false;
+  return forsta >= 0x2000 && forsta <= 0x3fff;
+}
+
+/**
+ * Värden som `natvakt.kontrollera_url` prövar den utan namnuppslag: en IP-literal
+ * måste vara globalt routbar, interna namn (localhost, metadata, .local,
+ * .internal, .lan och de andra) fälls, och namnet behöver en punkt. Att namnet
+ * pekar på en publik adress kan bara backenden pröva (DNS), och dess besked gäller.
+ */
+export function provaVard(vardel: string): Text | null {
+  let vard = vardel.trim().toLowerCase();
+  if (vard.startsWith("[")) {
+    const slut = vard.indexOf("]");
+    vard = slut > 0 ? vard.slice(1, slut) : vard.slice(1);
+  } else {
+    vard = vard.split(":")[0];
+  }
+  vard = vard.replace(/\.+$/, "");
+  if (!vard) return { sv: "Adressen saknar värdnamn.", en: "The address has no host name." };
+  const ip = ipTillaten(vard);
+  if (ip === false) return { sv: "Adressen pekar på ett internt eller reserverat nät.", en: "The address points to an internal or reserved network." };
+  if (ip === true) return null;
+  if (FORBJUDNA_VARDAR.has(vard) || FORBJUDNA_SUFFIX.some((s) => vard.endsWith(s)))
+    return { sv: `Värden ${vard} är en intern adress. Snajp når bara adresser på internet.`, en: `The host ${vard} is an internal address. Snajp only reaches addresses on the internet.` };
+  if (!vard.includes(".")) return { sv: "Adressen behöver ett fullständigt domännamn.", en: "The address needs a full domain name." };
+  return null;
+}
+
+/**
+ * Adressen, som `natvakt.kontrollera_url` utan nätet: https, inga
+ * inloggningsuppgifter, och värden prövad med `provaVard`. Står en platshållare i
+ * värddelen hoppar backenden över nätvakten (modell.py, `_url_och_platshallare`),
+ * och då gör formuläret det också.
+ */
 function provaAdress(url: string, platshallareTillatna: boolean): Text | null {
   if (url.length < GRANSER.urlMin) return { sv: "Fyll i adressen.", en: "Fill in the address." };
   if (url.length > GRANSER.url) return { sv: `Adressen får vara högst ${GRANSER.url} tecken.`, en: `The address can be at most ${GRANSER.url} characters.` };
   if (!url.toLowerCase().startsWith("https://")) return { sv: "Bara https-adresser är tillåtna.", en: "Only https addresses are allowed." };
   if (!platshallareTillatna && platshallareI(url).length > 0) return { sv: "Adressen får inte innehålla platshållare.", en: "The address cannot contain placeholders." };
-  const vardel = url.slice("https://".length).split("/")[0].split("?")[0];
+  const vardel = url.slice("https://".length).split("/")[0].split("?")[0].split("#")[0];
   if (vardel.includes("@")) return { sv: "Adressen får inte innehålla inloggningsuppgifter.", en: "The address cannot contain sign-in details." };
-  const vard = vardel.replace(PLATSHALLARE, "x").split(":")[0];
-  if (!vard.includes(".")) return { sv: "Adressen behöver ett fullständigt domännamn.", en: "The address needs a full domain name." };
-  return null;
+  if (platshallareI(vardel).length > 0) return null;
+  return provaVard(vardel);
 }
 
 /**
@@ -387,7 +500,7 @@ export function provaForfragningar(
 
     provaRubriker(f.headers, fel);
 
-    if (f.body.trim() !== "") {
+    if (!utanKropp(f.method, f.body)) {
       if (f.method === "GET") fel.body = { sv: "En GET-förfrågan kan inte ha en kropp.", en: "A GET request cannot have a body." };
       else if (arJsonText(f.body)) {
         try {
@@ -423,7 +536,7 @@ export function provaForfragningar(
         const fri = anvanda.find((n) => {
           if (n.startsWith(HEMLIGHET_PREFIX) || tillatna.has(n)) return false;
           const p = f.placeholders.find((x) => x.key.trim() === n);
-          return !p || p.standard.trim() === "";
+          return !p || (p.standard.trim() === "" && !p.tomStandard);
         });
         if (fri)
           fel.handelse = {
@@ -480,6 +593,75 @@ export function saknadeHemligheter(typ: Integrationstyp, konfig: Record<string, 
     behovs.delete("auth");
   }
   return [...behovs].filter((n) => !hemlighetsnamn.includes(n)).sort();
+}
+
+// ---------------------------------------------------------------------------
+// Nycklar i klartext
+// ---------------------------------------------------------------------------
+
+/** Rubriker som bär en nyckel: Authorization, X-Api-Key och andra namn med key, token, secret eller auth. */
+const NYCKELRUBRIK = /key|token|secret|auth/i;
+const HEMLIGHET_I_TEXT = /\{\{\s*hemlighet\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}/;
+
+/** En rubrik vars värde ser ut att vara en nyckel i klartext. */
+export type Klartextnyckel = { forfragan: number; rubrik: number; namn: string };
+
+/** Rubriken bär sannolikt en nyckel i klartext: namnet säger nyckel och värdet saknar `{{hemlighet.…}}`. */
+export function arKlartextnyckel(h: Rubrikrad): boolean {
+  return NYCKELRUBRIK.test(h.namn) && h.varde.trim() !== "" && !HEMLIGHET_I_TEXT.test(h.varde);
+}
+
+/**
+ * Rubrikerna i förfrågningarna som bär en nyckel i klartext. En inklistrad
+ * konfiguration med `"Authorization": "Bearer <nyckel>"` hade annars sparats i
+ * konfigen, som visas i listan och i `GET /integrationer`; nycklarna hör hemma
+ * bland nycklarna, krypterade och aldrig visade.
+ */
+export function klartextnycklar(fs: readonly Forfraganutkast[]): Klartextnyckel[] {
+  return fs.flatMap((f, i) => f.headers.flatMap((h, j) => (arKlartextnyckel(h) ? [{ forfragan: i, rubrik: j, namn: h.namn.trim() }] : [])));
+}
+
+/** Ett ledigt nyckelnamn för rubriken: `token` för Authorization, annars rubrikens namn som slug. */
+export function nyckelnamnFor(rubrik: string, upptagna: readonly string[]): string {
+  const bas = /^authorization$/i.test(rubrik.trim()) ? "token" : slug(rubrik, 36).replace(/^(\d)/, "n$1") || "nyckel";
+  if (!upptagna.includes(bas)) return bas;
+  for (let n = 2; ; n += 1) {
+    const forslag = `${bas}_${n}`;
+    if (!upptagna.includes(forslag)) return forslag;
+  }
+}
+
+/**
+ * Flyttar klartextnycklarna till nycklarna: värdet läggs under ett nyckelnamn och
+ * ersätts i rubriken med `{{hemlighet.namn}}`. Ett schema först i värdet (Bearer,
+ * Basic, Token) står kvar i rubriken, så att bara själva nyckeln flyttas. Samma
+ * värde i flera rubriker får samma nyckel.
+ */
+export function flyttaKlartextnycklar(
+  fs: readonly Forfraganutkast[],
+  upptagna: readonly string[]
+): { forfragningar: Forfraganutkast[]; nycklar: Record<string, string> } {
+  const nycklar: Record<string, string> = {};
+  const perVarde = new Map<string, string>();
+  const tagna = [...upptagna];
+  const forfragningar = fs.map((f) => ({
+    ...f,
+    headers: f.headers.map((h) => {
+      if (!arKlartextnyckel(h)) return h;
+      const m = h.varde.trim().match(/^(Bearer|Basic|Token)\s+(\S[\s\S]*)$/i);
+      const schema = m ? `${m[1]} ` : "";
+      const varde = m ? m[2].trim() : h.varde.trim();
+      let namn = perVarde.get(varde);
+      if (!namn) {
+        namn = nyckelnamnFor(h.namn, tagna);
+        tagna.push(namn);
+        perVarde.set(varde, namn);
+        nycklar[namn] = varde;
+      }
+      return { ...h, varde: `${schema}{{hemlighet.${namn}}}` };
+    })
+  }));
+  return { forfragningar, nycklar };
 }
 
 // ---------------------------------------------------------------------------
@@ -554,7 +736,8 @@ const OLASBAR: Text = {
 
 const MONSTER: [RegExp, (m: RegExpMatchArray) => Text][] = [
   [/^Integrationen finns inte\.$/, () => ({ sv: "Integrationen finns inte.", en: "The integration does not exist." })],
-  [/^Det finns redan en integration som heter '(.+)'\.$/, (m) => ({ sv: `Det finns redan en integration som heter ${m[1]}.`, en: `There is already an integration called ${m[1]}.` })],
+  // Pythons repr citerar med dubbla citattecken när namnet självt bär en apostrof.
+  [/^Det finns redan en integration som heter (['"])(.+)\1\.$/, (m) => ({ sv: `Det finns redan en integration som heter ${m[2]}.`, en: `There is already an integration called ${m[2]}.` })],
   [
     /^Konfigurationen använder hemligheter som inte är sparade: (.+)\. Lägg till dem under hemligheter\.$/,
     (m) => ({ sv: `Konfigurationen använder hemligheter som inte är sparade: ${m[1]}. Lägg till dem under nycklarna.`, en: `The configuration uses secrets that are not saved: ${m[1]}. Add them under the keys.` })

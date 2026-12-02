@@ -158,7 +158,7 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
     ikon: MessagesSquare,
     produkt: "support",
-    // Steg 5.4: KanalerSektion.tsx (SU-105, SU-106, SU-212).
+    // Steg 5.4: KanalerSektion.tsx (SU-105, SU-212). SU-106 (ta emot meddelandena) är backend, inte byggd här.
     byggd: true
   },
   {
@@ -168,7 +168,7 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     beskrivning: { sv: "Era egna system som supportagenten får som verktyg.", en: "Your own systems the support agent gets as tools." },
     ikon: Plug,
     produkt: "support",
-    // Steg 5.4: IntegrationerSektion.tsx (SU-107, SU-213, IN-160 till IN-166).
+    // Steg 5.4: IntegrationerSektion.tsx (SU-107, SU-213, IN-160 till IN-165). IN-166 (agenten använder dem) är backend, inte byggd här.
     byggd: true
   },
   // Kontot: bolaget, pengarna och det personliga.

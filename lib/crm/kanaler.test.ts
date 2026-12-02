@@ -1,5 +1,5 @@
 /**
- * Kanalerna i inställningarna (steg 5.4, SU-105, SU-106, SU-212).
+ * Kanalerna i inställningarna (steg 5.4, SU-105, SU-212; SU-106 är backend och prövas inte här).
  * Kör: node --test lib/crm/kanaler.test.ts
  *
  * Beteendet är portalens support-webb/components/integrationer/Kanaler.tsx och

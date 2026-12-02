@@ -27,7 +27,8 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * - `friaNamn`: egna namn får läggas till (HTTP-integrationer, `{{hemlighet.namn}}`),
  *   prövade mot backendens mönster.
  *
- * Fel per nyckel kommer som `fel[namn]` och står vid fältet.
+ * Fel per nyckel kommer som `fel[namn]` och står vid fältet, eller på raden när
+ * raden inte har något fält (en nyckel som tas bort när man sparar).
  */
 export type Nyckelrad = { namn: string; etikett: Localized; hjalp?: Localized | null };
 
@@ -154,6 +155,9 @@ export function Nycklar({
                   disabledMessage={avstangd ?? undefined}
                   status={faltfel ? { type: "error", message: text(faltfel) } : undefined}
                 />
+              ) : faltfel ? (
+                // En rad utan fält (en nyckel som tas bort, en sparad som inte byts) bär felet här i stället för vid fältet.
+                <span className="text-[0.8125rem] leading-5 text-danger">{text(faltfel)}</span>
               ) : null}
               {r.hjalp ? <span className="text-[0.8125rem] leading-5 text-ink-muted">{text(r.hjalp)}</span> : null}
             </li>

@@ -12,6 +12,7 @@ import { Kopierbar } from "@/components/crm/app/kit";
 import { Stegguide } from "@/components/crm/app/Stegguide";
 import { Stegrubrik } from "@/components/crm/app/Importguide";
 import { Nycklar } from "@/components/crm/app/installningar/Nycklar";
+import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Provrad, type useSenasteProv } from "@/components/crm/app/installningar/Provutfall";
 import { CrmFel } from "@/lib/crm/api";
 import {
@@ -45,6 +46,10 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * anslutningen sparats och när guiden stängs, och visas aldrig igen. Serverns fel
  * (409 dubblett, 422 okänd inställning, 503 utan krypteringsnyckel) står i en
  * felruta i nyckelsteget och sägs upp i en statusregion.
+ *
+ * Det som fyllts i men inte anslutits rapporteras till sidans skydd
+ * (`useOsparat`), och Avbryt, Escape och krysset frågar först (`Stegguide`,
+ * `andrad`). Valet av kanal ensamt räknas inte: inget skrivet går förlorat.
  */
 
 const STEG_KANAL = 0;
@@ -105,6 +110,11 @@ export function AnslutKanal({
     }
     setNycklar({});
   }, [oppen]);
+
+  const ifyllt =
+    aktivt !== STEG_KLART &&
+    (namn.trim() !== "" || externIdVarde.trim() !== "" || entraTenant.trim() !== "" || Object.values(nycklar).some((v) => typeof v === "string" && v !== ""));
+  useOsparat("kanal-anslut", { sv: "den nya kanalen", en: "the new channel" }, oppen && ifyllt);
 
   const krav = kravFor(kanal, kanaler);
   const k = kanalnamn(kanal);
@@ -196,6 +206,7 @@ export function AnslutKanal({
       validera={validera}
       sista={aktivt === STEG_KLART}
       upptagen={sparar}
+      andrad={ifyllt}
       stang={() => {
         setNycklar({});
         stang();

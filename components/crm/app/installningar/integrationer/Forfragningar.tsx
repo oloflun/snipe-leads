@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Braces, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Braces, KeyRound, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -13,8 +13,10 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import {
   METODER,
   TYPER,
+  arKlartextnyckel,
   arSkrivande,
   forfragningarUrKonfig,
+  klartextnycklar,
   konfigUrForfragningar,
   platshallareI,
   slag,
@@ -40,6 +42,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * fyller i dem. Klistra in JSON tar en hel konfiguration (en kund som flyttar
  * från Ebbot klistrar in sin oförändrad). Felen står vid fältet
  * (`provaForfragningar` i lib/crm/integrationer.ts).
+ *
+ * En rubrik som bär en nyckel i klartext (Authorization, X-Api-Key och andra
+ * namn med key, token, secret, auth, utan `{{hemlighet.…}}`) varnas vid fältet,
+ * med Flytta till nycklarna (`flytta`). En inklistrad konfiguration med en sådan
+ * rubrik används inte förrän man valt: flytta nycklarna, eller använda den som
+ * den står (då frågar guiden igen när man sparar).
  */
 
 const SLAG: Record<Platshallarslag, { etikett: Localized; variant: "neutral" | "blue" | "purple" | "green" }> = {
@@ -72,6 +80,7 @@ export function Forfragningar({
   hemlighetsnamn,
   oppen,
   setOppen,
+  flytta,
   avstangd
 }: Readonly<{
   lista: Forfraganutkast[];
@@ -85,16 +94,26 @@ export function Forfragningar({
   /** Förfrågan som står öppen i formuläret, eller null för listan. Styrs av guiden, så att ett fel kan öppna rätt förfrågan. */
   oppen: number | null;
   setOppen: (i: number | null) => void;
+  /** Flyttar klartextnycklarna till nycklarna, i `lista` (en inklistrad konfiguration) eller i förfrågningarna som de står. */
+  flytta: (lista?: Forfraganutkast[]) => void;
   avstangd: string | null;
 }>) {
   const { text } = useLocale();
   const [jsonLage, setJsonLage] = useState(false);
   const [json, setJson] = useState("");
   const [jsonFel, setJsonFel] = useState<Localized | null>(null);
+  /** En inklistrad konfiguration med nycklar i klartext, som väntar på ett val. */
+  const [jsonKlartext, setJsonKlartext] = useState<Forfraganutkast[] | null>(null);
+  const lamnaJson = () => {
+    setJsonKlartext(null);
+    setOppen(null);
+    setJsonLage(false);
+  };
 
   const andra = (i: number, del: Partial<Forfraganutkast>) => satt(lista.map((f, j) => (j === i ? { ...f, ...del } : f)));
 
   if (jsonLage) {
+    const jsonRubriker = jsonKlartext ? [...new Set(klartextnycklar(jsonKlartext).map((k) => k.namn))].join(", ") : "";
     return (
       <div className="flex flex-col gap-3">
         <TextArea
@@ -107,33 +126,85 @@ export function Forfragningar({
           onChange={(v) => {
             setJson(v);
             if (jsonFel) setJsonFel(null);
+            if (jsonKlartext) setJsonKlartext(null);
           }}
           rows={14}
           hasSpellCheck={false}
           width="100%"
           controlClassName="font-mono text-[0.8125rem]"
-          status={jsonFel ? { type: "error", message: text(jsonFel) } : undefined}
+          status={
+            jsonFel
+              ? { type: "error", message: text(jsonFel) }
+              : jsonKlartext
+                ? { type: "warning", message: text({ sv: "Konfigurationen har en nyckel i klartext.", en: "The configuration has a key in plain text." }) }
+                : undefined
+          }
         />
+        {jsonKlartext ? (
+          <Banner
+            status="warning"
+            container="card"
+            title={text({ sv: "En nyckel står i klartext", en: "A key is in plain text" })}
+            description={text({
+              sv: `Rubriken ${jsonRubriker} bär ett värde utan {{hemlighet.namn}}. Som det står sparas det i konfigurationen och syns för alla som kan öppna inställningarna. Flytta det till nycklarna, så sparas det krypterat och visas aldrig.`,
+              en: `The header ${jsonRubriker} has a value without {{hemlighet.name}}. As it stands it is saved in the configuration and visible to anyone who can open the settings. Move it to the keys, and it is stored encrypted and never shown.`
+            })}
+          />
+        ) : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} onClick={() => setJsonLage(false)} />
           <Button
-            variant="secondary"
-            label={text({ sv: "Använd", en: "Use" })}
+            variant="ghost"
+            label={text({ sv: "Avbryt", en: "Cancel" })}
             onClick={() => {
-              try {
-                const v: unknown = JSON.parse(json);
-                if (!v || typeof v !== "object" || Array.isArray(v) || !Array.isArray((v as { requests?: unknown }).requests)) {
-                  setJsonFel({ sv: "JSON:en behöver en lista requests.", en: "The JSON needs a list called requests." });
-                  return;
-                }
-                satt(forfragningarUrKonfig(v as Record<string, unknown>));
-                setOppen(null);
-                setJsonLage(false);
-              } catch {
-                setJsonFel({ sv: "Det går inte att läsa som JSON.", en: "It cannot be read as JSON." });
-              }
+              setJsonKlartext(null);
+              setJsonLage(false);
             }}
           />
+          {jsonKlartext ? (
+            <>
+              <Button
+                variant="secondary"
+                label={text({ sv: "Använd som det står", en: "Use as it is" })}
+                onClick={() => {
+                  satt(jsonKlartext);
+                  lamnaJson();
+                }}
+              />
+              <Button
+                variant="primary"
+                label={text({ sv: "Flytta till nycklarna", en: "Move to the keys" })}
+                icon={<Icon icon={KeyRound} size="sm" />}
+                onClick={() => {
+                  flytta(jsonKlartext);
+                  lamnaJson();
+                }}
+              />
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              label={text({ sv: "Använd", en: "Use" })}
+              onClick={() => {
+                try {
+                  const v: unknown = JSON.parse(json);
+                  if (!v || typeof v !== "object" || Array.isArray(v) || !Array.isArray((v as { requests?: unknown }).requests)) {
+                    setJsonFel({ sv: "JSON:en behöver en lista requests.", en: "The JSON needs a list called requests." });
+                    return;
+                  }
+                  const fs = forfragningarUrKonfig(v as Record<string, unknown>);
+                  // En nyckel i klartext: inget används förrän man valt vad som ska hända med den.
+                  if (klartextnycklar(fs).length > 0) {
+                    setJsonKlartext(fs);
+                    return;
+                  }
+                  satt(fs);
+                  lamnaJson();
+                } catch {
+                  setJsonFel({ sv: "Det går inte att läsa som JSON.", en: "It cannot be read as JSON." });
+                }
+              }}
+            />
+          )}
         </div>
       </div>
     );
@@ -261,7 +332,18 @@ export function Forfragningar({
                   hasSpellCheck={false}
                   width="100%"
                   isDisabled={avstangd != null}
-                  status={status(`headers.${j}.varde`)}
+                  status={
+                    status(`headers.${j}.varde`) ??
+                    (arKlartextnyckel(h)
+                      ? {
+                          type: "warning" as const,
+                          message: text({
+                            sv: "Värdet ser ut som en nyckel i klartext. Det sparas i konfigurationen och syns för alla som kan öppna inställningarna.",
+                            en: "The value looks like a key in plain text. It is saved in the configuration and visible to anyone who can open the settings."
+                          })
+                        }
+                      : undefined)
+                  }
                 />
               </span>
               <Button
@@ -275,7 +357,17 @@ export function Forfragningar({
               />
             </div>
           ))}
-          <span>
+          <span className="flex flex-wrap gap-2">
+            {f.headers.some(arKlartextnyckel) ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                label={text({ sv: "Flytta till nycklarna", en: "Move to the keys" })}
+                icon={<Icon icon={KeyRound} size="sm" />}
+                isDisabled={avstangd != null}
+                onClick={() => flytta()}
+              />
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -358,7 +450,7 @@ export function Forfragningar({
                 <TextInput
                   label={text({ sv: "Standardvärde", en: "Default value" })}
                   value={p.standard}
-                  onChange={(v) => andra(i, { placeholders: f.placeholders.map((x, k) => (k === j ? { ...x, standard: v } : x)) })}
+                  onChange={(v) => andra(i, { placeholders: f.placeholders.map((x, k) => (k === j ? { ...x, standard: v, tomStandard: false } : x)) })}
                   placeholder={text({ sv: "Tomt: krävs", en: "Empty: required" })}
                   size="sm"
                   width="100%"
@@ -448,6 +540,7 @@ export function Forfragningar({
                     {arSkrivande(f.method, f.skrivande === "auto" ? null : f.skrivande === "ja") ? <Badge variant="yellow" label={text({ sv: "Ändrar data", en: "Changes data" })} /> : null}
                     {f.handelse ? <Badge variant="blue" label={HANDELSENAMN[f.handelse] ? text(HANDELSENAMN[f.handelse]) : f.handelse} /> : null}
                     {harFel ? <Badge variant="red" label={text({ sv: "Behöver rättas", en: "Needs fixing" })} /> : null}
+                    {f.headers.some(arKlartextnyckel) ? <Badge variant="yellow" label={text({ sv: "Nyckel i klartext", en: "Key in plain text" })} /> : null}
                   </span>
                   <code className="crm-kod min-w-0 truncate">{f.url}</code>
                 </span>

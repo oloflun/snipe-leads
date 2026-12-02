@@ -1,7 +1,8 @@
 /**
- * Kanalerna i inställningarna (`/crm/installningar/kanaler`, steg 5.4, SU-105,
- * SU-106 och SU-212): logiken utan gränssnitt, prövad i kanaler.test.ts. Inga
- * `@/`-importer, så att rotens testkörare kan läsa filen.
+ * Kanalerna i inställningarna (`/crm/installningar/kanaler`, steg 5.4, SU-105
+ * och SU-212): logiken utan gränssnitt, prövad i kanaler.test.ts. Inga
+ * `@/`-importer, så att rotens testkörare kan läsa filen. SU-106 (ta emot
+ * meddelandena från kanalerna) är backendens webhookändpunkt och byggs inte här.
  *
  * Beteendet är supportportalens `support-webb/components/integrationer/Kanaler.tsx`
  * och `Hemligheter.tsx`; svarens form och reglerna backendens
