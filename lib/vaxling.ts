@@ -345,8 +345,8 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/settings/addons", till: "/crm/installningar/tillagg" },
   { fran: "/settings/notiser", till: "/crm/installningar/notiser" },
   { fran: "/settings/tema", till: "/crm/installningar/tema" },
-  { fran: "/settings/agentinstruktioner", till: null },
-  { fran: "/settings/tvafaktor", till: null },
+  { fran: "/settings/agentinstruktioner", till: "/crm/installningar/plattformen/instruktioner" },
+  { fran: "/settings/tvafaktor", till: "/crm/installningar/plattformen/tvasteg" },
   { fran: "/admin", till: null },
   { fran: "/admin/kunder?arende=a-1", till: null }
 ];

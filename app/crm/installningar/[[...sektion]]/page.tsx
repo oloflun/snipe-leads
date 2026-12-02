@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
 import { FORSTA_SEKTION, sektionForVag } from "@/lib/crm/installningar";
+import { plattformsvy } from "@/lib/crm/plattformen";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +36,15 @@ export default async function Page({ params }: Readonly<{ params: Promise<{ sekt
   // `platform_admins` utan tvåfaktorkravet, så att inrullningen går att nå.
   // Klienten får svaret för Tvåstegsverifieringen som prop: dess `isPlatformAdmin` räknas
   // med tvåfaktorkravet och skulle annars stänga sektionen igen (lib/crm/installningar.ts).
+  //
+  // Steg 5.6: dessutom bara i adminens egen vy. Ett kundbesök (`impersonation`), adminens
+  // demovy och en läsroll möter samma 404 som en kund, fast `getPlatformAdmin()` svarar
+  // för adminen även då (lib/crm/plattformen.ts: `plattformsvy`). Menyn döljer posten
+  // med samma villkor, men det är hövlighet: grinden är den här raden.
   let adminUtanTvafaktorkrav = false;
   if (sektion.adminOnly) {
     const admin = sektion.utanTvafaktorkrav ? await getPlatformAdminUtanTvafaktorkrav() : await getPlatformAdmin();
-    if (!admin) notFound();
+    if (!admin || !plattformsvy(state)) notFound();
     adminUtanTvafaktorkrav = sektion.utanTvafaktorkrav === true;
   }
   // Produkten och tillägget (IN-007): en sektion arbetsytan inte har finns inte.

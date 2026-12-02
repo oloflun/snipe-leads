@@ -45,6 +45,7 @@ import {
 import type { AddonKey } from "@/lib/addons";
 import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
+import { plattformsvy } from "./plattformen.ts";
 
 /** Undermenyns grupper, i den ordning de står (funktionslistans tabell). */
 export type Installningsgrupp = "foretaget" | "iris" | "support" | "kontot" | "plattformen";
@@ -218,8 +219,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     },
     ikon: ScrollText,
     adminOnly: true,
-    byggd: false,
-    idag: "/admin/installningar/agentinstruktioner"
+    // Steg 5.6: InstruktionerSektion.tsx (IN-135 till IN-137, AD-110 till AD-115).
+    byggd: true
   },
   {
     nyckel: "plattformen/tvasteg",
@@ -229,8 +230,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     ikon: KeyRound,
     adminOnly: true,
     utanTvafaktorkrav: true,
-    byggd: false,
-    idag: "/admin/installningar/tvafaktor"
+    // Steg 5.6: TvastegSektion.tsx (IN-130 till IN-134, AD-116, SK-048).
+    byggd: true
   }
 ];
 
@@ -245,6 +246,10 @@ export type Installningslage = {
    * `utanTvafaktorkrav`. Saknas det räknas sektionen som de andra, ur `isPlatformAdmin`.
    */
   adminUtanTvafaktorkrav?: boolean;
+  /** Kundbesöket (`impersonation`): plattformens sektioner gäller aldrig då (steg 5.6). */
+  impersonation?: unknown;
+  /** Läsrollen: plattformens sektioner gäller aldrig då (steg 5.6). */
+  arLasare?: boolean;
 };
 
 /**
@@ -259,7 +264,7 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   // som `kund`. Team (`doldIDemo`) syns alltså bara för plattformsadmin i adminvyn,
   // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
-  if (sektion.adminOnly && vy !== "admin") return false;
+  if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
   if (sektion.doldIDemo && vy !== "admin") return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
@@ -276,7 +281,9 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
 export function sektionTillaten(sektion: Installningssektion, lage: Installningslage): boolean {
   if (!sektion.byggd) return false;
   const admin = lage.isPlatformAdmin || (sektion.utanTvafaktorkrav === true && lage.adminUtanTvafaktorkrav === true);
-  if (sektion.adminOnly && !admin) return false;
+  // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
+  // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.
+  if (sektion.adminOnly && !(admin && plattformsvy(lage))) return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;

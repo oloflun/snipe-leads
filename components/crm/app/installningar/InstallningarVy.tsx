@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DataskyddSektion } from "@/components/crm/app/installningar/DataskyddSektion";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
 import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
+import { InstruktionerSektion } from "@/components/crm/app/installningar/InstruktionerSektion";
 import { IntegrationerSektion } from "@/components/crm/app/installningar/IntegrationerSektion";
 import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektion";
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
@@ -15,12 +16,14 @@ import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
 import { TeamSektion } from "@/components/crm/app/installningar/TeamSektion";
 import { TemaSektion } from "@/components/crm/app/installningar/TemaSektion";
 import { TillaggSektion } from "@/components/crm/app/installningar/TillaggSektion";
+import { TvastegSektion } from "@/components/crm/app/installningar/TvastegSektion";
 import { VadNiSaljerSektion } from "@/components/crm/app/installningar/VadNiSaljerSektion";
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import type { Affarskalla } from "@/lib/crm/foretaget";
 import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
 import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
+import type { Instruktionskalla, Tvastegskalla } from "@/lib/crm/plattformen";
 
 /**
  * Inställningarna (steg 5.1, `/crm/installningar/<sektion>`): den öppna
@@ -40,7 +43,8 @@ import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
  * `affarskalla`: var Vad ni säljer läses och sparas. Standard är server actions
  * (lib/actions/affarskontext.ts); förhandsvisningen svarar ur minnet.
  * `teamkalla` och `notiskalla` likadant för Team och Notiser (steg 5.5,
- * lib/crm/kontokalla.ts).
+ * lib/crm/kontokalla.ts). `instruktionskalla` och `tvastegskalla` likadant för
+ * Plattformen (steg 5.6, lib/crm/plattformkalla.ts).
  */
 export function InstallningarVy({
   bas = "/crm",
@@ -48,14 +52,25 @@ export function InstallningarVy({
   adminUtanTvafaktorkrav = false,
   affarskalla,
   teamkalla,
-  notiskalla
-}: Readonly<{ bas?: string; sektion: string; adminUtanTvafaktorkrav?: boolean; affarskalla?: Affarskalla; teamkalla?: Teamkalla; notiskalla?: Notiskalla }>) {
+  notiskalla,
+  instruktionskalla,
+  tvastegskalla
+}: Readonly<{
+  bas?: string;
+  sektion: string;
+  adminUtanTvafaktorkrav?: boolean;
+  affarskalla?: Affarskalla;
+  teamkalla?: Teamkalla;
+  notiskalla?: Notiskalla;
+  instruktionskalla?: Instruktionskalla;
+  tvastegskalla?: Tvastegskalla;
+}>) {
   const router = useRouter();
-  const { products, addons, isPlatformAdmin, vy } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, impersonation, arLasare } = useDashboard();
   const post = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === sektion);
   const tillaten = useMemo(
-    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav }),
-    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav]
+    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare }),
+    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare]
   );
 
   useEffect(() => {
@@ -81,6 +96,8 @@ export function InstallningarVy({
       {post.nyckel === "notiser" ? <NotiserSektion kalla={notiskalla} /> : null}
       {post.nyckel === "tema" ? <TemaSektion /> : null}
       {post.nyckel === "dataskydd" ? <DataskyddSektion /> : null}
+      {post.nyckel === "plattformen/instruktioner" ? <InstruktionerSektion kalla={instruktionskalla} /> : null}
+      {post.nyckel === "plattformen/tvasteg" ? <TvastegSektion kalla={tvastegskalla} /> : null}
     </>
   );
 }
