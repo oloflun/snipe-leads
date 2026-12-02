@@ -10,13 +10,11 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { kostnadUsd } from "@/components/admin/AgentAnvandning";
-import { TOKENKOSTNAD_MODELL, tokenkostnad } from "@/lib/admin/halsa";
-import { CrmFel, EJ_AKTIVERAD } from "@/lib/crm/api";
-import { PER_DAG_VISAS, budgetlage, kronor, kundtjanstkorningar, overlamnadeTal, visaDriftdata, type Overlamnat, type Usagesvar } from "@/lib/crm/kundtjanstkorningar";
+import { PER_DAG_VISAS, budgetlage, kundtjanstkorningar, overlamnadeTal, visaDriftdata, type Overlamnat, type Usagesvar } from "@/lib/crm/kundtjanstkorningar";
 import { Ringdiagram, Veckograf } from "@/components/crm/app/diagram";
 import { Nyckeltalskort, Panelkort } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, forandring, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
-import { Sida } from "@/components/crm/app/Sida";
+import { ArbetsytanAktiveras, Sida, arEjAktiverad } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { driftnyckeltal, eskaleradeFack, hanteringsdelar, kategorirader, svarsnyckeltal, svarstidsrader, type Period, type Supportoversikt as Svar } from "@/lib/crm/supportoversikt";
@@ -86,12 +84,17 @@ function Underrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
  * finns med exempeldata som Ärenden.
  *
  * Steg 5.13 lade till det av dagens översikt (components/dashboard/Aktivitet.tsx)
- * som bara fanns där: kundtjänstens körningar per vecka med uppskattad kostnad i
- * kronor (OV-024, OV-029, OV-038), dygnsbudgeten och de överlämnade samtalen
- * (OV-028, OV-030, OV-039) och Per dag (OV-041), som tre kort efter de godkända.
+ * som bara fanns där: kundtjänstens körningar per vecka (OV-024, OV-029, OV-038),
+ * dygnsbudgeten och de överlämnade chattsamtalen (OV-028, OV-030, OV-039) och
+ * Per dag (OV-041), som tre kort efter de godkända.
  * Källorna är `GET /usage?days=60` och `GET /chattar`; logiken bor i
- * lib/crm/kundtjanstkorningar.ts. Tokens och listprisets modell syns bara för
- * plattformsadmin i vyn admin, som Driften; kunden ser körningar, procent och kronor.
+ * lib/crm/kundtjanstkorningar.ts. Tokens syns bara för plattformsadmin i vyn
+ * admin, som Driften; kunden ser körningar och procent.
+ *
+ * Granskningen 2026-12-02: ingen kostnad i kronor i de nya korten (listpriset
+ * gäller en annan modell än driftens, och om kunden ska se ett kostnadstal är
+ * Antons beslut); Körningar, 28 dygn visas inte när Driften visar sina körningar;
+ * 409 ej aktiverad visas som Din arbetsyta aktiveras, aldrig som ett fel.
  */
 export function SupportOversiktVy({
   bas = "/crm"
@@ -110,17 +113,12 @@ export function SupportOversiktVy({
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
   const utkast = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>(`/inbox?status=awaiting_approval&limit=${UTKAST_HAMTAS}`)).emails ?? []);
   const [allaUtkast, setAllaUtkast] = useState(false);
-  // Kundtjänstens körningar och dygnsbudget (steg 5.13). 409 ej aktiverad är inget fel: kundtjänsten har inte kört (OV-048).
-  const usage = useSvar<{ svar: Usagesvar | null; ejAktiverad: boolean }>(async () => {
-    try {
-      const u = await irisAnrop<Partial<Usagesvar> & { offline?: boolean }>("/usage?days=60");
-      // Ett svar som bär `offline` räknas som saknad data (OV-048).
-      if (u?.offline) throw new Error("offline");
-      return { svar: { dagar: u?.dagar ?? [], budget: u?.budget ?? { tak: 0, forbrukat_24h: 0 } }, ejAktiverad: false };
-    } catch (e) {
-      if (e instanceof CrmFel && e.status === 409 && e.kod === EJ_AKTIVERAD) return { svar: null, ejAktiverad: true };
-      throw e;
-    }
+  // Kundtjänstens körningar och dygnsbudget (steg 5.13). 409 ej aktiverad blir Din arbetsyta aktiveras (SK-157), inget fel.
+  const usage = useSvar<Usagesvar>(async () => {
+    const u = await irisAnrop<Partial<Usagesvar> & { offline?: boolean }>("/usage?days=60");
+    // Ett svar som bär `offline` räknas som saknad data (OV-048).
+    if (u?.offline) throw new Error("offline");
+    return { dagar: u?.dagar ?? [], budget: u?.budget ?? { tak: 0, forbrukat_24h: 0 } };
   });
   const chattar = useSvar<Overlamnat[]>(async () => {
     const c = await irisAnrop<{ chattar?: Overlamnat[]; offline?: boolean }>("/chattar");
@@ -132,22 +130,17 @@ export function SupportOversiktVy({
   // Som dagens Driftruta: bara plattformsadmin, och bara i adminens egen vy (inte i ett kundbesök eller demovyn).
   const visaDrift = visaDriftdata({ isPlatformAdmin, vy });
   const driftSyns = visaDrift && Boolean(s?.drift);
-  const kt = usage.data?.svar ? kundtjanstkorningar(usage.data.svar.dagar, tokenkostnad) : null;
-  const budget = usage.data?.svar ? budgetlage(usage.data.svar.budget) : null;
+  const kt = usage.data ? kundtjanstkorningar(usage.data.dagar) : null;
+  const budget = usage.data ? budgetlage(usage.data.budget) : null;
   const ot = chattar.data ? overlamnadeTal(chattar.data) : null;
-  const kr = (n: number) => kronor(n, locale === "en" ? "en" : "sv");
+  // Proxyns 409 ej aktiverad (SK-157): arbetsytan läggs upp, inget att försöka igen med.
+  const usageEj = arEjAktiverad(usage.fel) && !usage.data;
+  const chattarEj = arEjAktiverad(chattar.fel) && !chattar.data;
+  const kundtjansten = text({ sv: "Kundtjänsten", en: "Customer service" });
   const kortDatum = (iso: string) => {
     const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
     return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "sv-SE", { weekday: "short", day: "numeric", month: "short" }).format(d);
   };
-  const ejKort = (
-    <EmptyState
-      isCompact
-      icon={<Icon icon={Activity} size="lg" color="secondary" />}
-      title={text({ sv: "Kundtjänsten har inte kört än", en: "Customer service has not run yet" })}
-      description={text({ sv: "Här syns körningarna när supportagenten börjat svara.", en: "The runs show here once the support agent starts answering." })}
-    />
-  );
 
   const besvarade = (p: Period) => p.auto + p.godkant;
   const andel = (p: Period) => (p.inkomna > 0 ? Math.round((besvarade(p) / p.inkomna) * 100) : null);
@@ -471,89 +464,109 @@ export function SupportOversiktVy({
             </Panelkort>
           ) : null}
 
-          {/* OV-030, OV-039: dygnsbudgeten och de överlämnade samtalen (steg 5.13). Står bredvid Driften för admin. */}
+          {/* OV-030, OV-039: dygnsbudgeten och de överlämnade chattsamtalen (steg 5.13). Står bredvid Driften för admin. */}
           <Panelkort id="support-budget" titel={text({ sv: "Dygnsbudget", en: "Daily budget" })}>
-            <div className="flex flex-col gap-4">
-              {usage.fel && !usage.data ? (
-                <Kortfel igen={usage.igen} />
-              ) : !usage.data ? (
-                <Radskelett antal={2} />
-              ) : !usage.data.svar || !budget ? (
-                <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Kundtjänsten har inte kört än, så det finns ingen förbrukning att visa.", en: "Customer service has not run yet, so there is no usage to show." })}</p>
-              ) : budget.lage === "utanTak" ? (
-                <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Inget dygnstak är satt för er arbetsyta.", en: "No daily cap is set for your workspace." })}</p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-baseline gap-3">
-                    <span className="crm-tal shrink-0 whitespace-nowrap text-[1.5rem] font-semibold leading-none tabular-nums text-ink">
-                      {text({ sv: `${budget.procent} %`, en: `${budget.procent}%` })}
-                    </span>
-                    <span className="min-w-0 text-[0.8125rem] text-ink-muted">{text({ sv: "av dygnstaket, senaste dygnet", en: "of the daily cap, last 24 hours" })}</span>
-                  </div>
-                  <ProgressBar
-                    label={text({ sv: "Dygnsbudgetens förbrukning", en: "Daily budget usage" })}
-                    isLabelHidden
-                    value={Math.min(100, budget.procent ?? 0)}
-                    max={100}
-                    variant={budget.lage === "nadd" ? "error" : budget.lage === "nara" ? "warning" : "accent"}
-                  />
-                  {visaDrift && usage.data.svar ? (
-                    <Text type="supporting" color="secondary">
-                      {text({
-                        sv: `${tal(usage.data.svar.budget.forbrukat_24h)} av ${tal(usage.data.svar.budget.tak)} tokens senaste dygnet. Syns bara för Snajp-admin.`,
-                        en: `${tal(usage.data.svar.budget.forbrukat_24h)} of ${tal(usage.data.svar.budget.tak)} tokens in the last 24 hours. Visible to Snajp admins only.`
-                      })}
-                    </Text>
-                  ) : null}
-                  {budget.lage === "nadd" ? (
-                    <p className="text-[0.8125rem] leading-5 text-danger">{text({ sv: "Taket är nått. Agenten pausar tills fönstret rullat vidare.", en: "The cap is reached. The agent pauses until the window rolls forward." })}</p>
-                  ) : budget.lage === "nara" ? (
-                    <p className="text-[0.8125rem] leading-5 text-danger">{text({ sv: "Nära taket. Vid 100 % pausar agenten tills fönstret rullat vidare.", en: "Close to the cap. At 100% the agent pauses until the window rolls forward." })}</p>
-                  ) : null}
-                </div>
-              )}
-
-              {/* OV-028: de överlämnade samtalen, räknade som vyn Överlämnade räknar dem. */}
-              <div className="flex flex-col gap-2 border-t border-ink/[0.08] pt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <Underrubrik>{text({ sv: "Överlämnade samtal", en: "Handed-over conversations" })}</Underrubrik>
-                  <Kortlank label={text({ sv: "Överlämnade", en: "Handed over" })} href={`${bas}/kundtjanst/overlamnade`} />
-                </div>
-                {chattar.fel && !chattar.data ? (
-                  <Kortfel igen={chattar.igen} />
-                ) : !ot ? (
-                  <Skeleton width="100%" height={140} radius={3} />
-                ) : ot.alla === 0 ? (
-                  <EmptyState
-                    isCompact
-                    icon={<Icon icon={MessagesSquare} size="lg" color="secondary" />}
-                    title={text({ sv: "Inga överlämningar", en: "No handovers" })}
-                    description={text({ sv: "Agenten har hanterat samtalen själv.", en: "The agent has handled the conversations on its own." })}
-                  />
+            {usageEj && chattarEj ? (
+              // Hela arbetsytan läggs upp: ett besked för kortet, inte ett per del.
+              <ArbetsytanAktiveras yta={kundtjansten} />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {usageEj ? (
+                  <ArbetsytanAktiveras yta={kundtjansten} />
+                ) : usage.fel && !usage.data ? (
+                  <Kortfel igen={usage.igen} />
+                ) : !usage.data || !budget ? (
+                  <Radskelett antal={2} />
+                ) : budget.lage === "utanTak" ? (
+                  <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Inget dygnstak är satt för er arbetsyta.", en: "No daily cap is set for your workspace." })}</p>
                 ) : (
                   <div className="flex flex-col gap-3">
-                    <Ringdiagram
-                      delar={[
-                        { nyckel: "vantar", namn: { sv: "Väntar på en människa", en: "Waiting for a person" }, antal: ot.vantar, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-                        { nyckel: "vilande", namn: { sv: "Vilande", en: "Dormant" }, antal: ot.vilande, farg: "oklch(var(--moss))", ton: "mossa" }
-                      ]}
-                      enhet={{ sv: "samtal", en: "conversations" }}
-                      enhetEtt={{ sv: "samtal", en: "conversation" }}
-                      etikett={{ sv: "Överlämnade samtal", en: "Handed-over conversations" }}
-                      storlek={140}
+                    <div className="flex items-baseline gap-3">
+                      <span className="crm-tal shrink-0 whitespace-nowrap text-[1.5rem] font-semibold leading-none tabular-nums text-ink">
+                        {text({ sv: `${budget.procent} %`, en: `${budget.procent}%` })}
+                      </span>
+                      <span className="min-w-0 text-[0.8125rem] text-ink-muted">{text({ sv: "av dygnstaket, senaste dygnet", en: "of the daily cap, last 24 hours" })}</span>
+                    </div>
+                    <ProgressBar
+                      label={text({ sv: "Dygnsbudgetens förbrukning", en: "Daily budget usage" })}
+                      isLabelHidden
+                      value={Math.min(100, budget.procent ?? 0)}
+                      max={100}
+                      variant={budget.lage === "nadd" ? "error" : budget.lage === "nara" ? "warning" : "accent"}
                     />
-                    <Text type="supporting" color="secondary">
-                      {ot.senaste === 1
-                        ? text({ sv: "1 av dem lämnades över de senaste 28 dygnen.", en: "1 of them was handed over in the last 28 days." })
-                        : text({ sv: `${tal(ot.senaste)} av dem lämnades över de senaste 28 dygnen.`, en: `${tal(ot.senaste)} of them were handed over in the last 28 days.` })}
-                    </Text>
+                    {visaDrift ? (
+                      <Text type="supporting" color="secondary">
+                        {text({
+                          sv: `${tal(usage.data.budget.forbrukat_24h)} av ${tal(usage.data.budget.tak)} tokens senaste dygnet. Syns bara för Snajp-admin.`,
+                          en: `${tal(usage.data.budget.forbrukat_24h)} of ${tal(usage.data.budget.tak)} tokens in the last 24 hours. Visible to Snajp admins only.`
+                        })}
+                      </Text>
+                    ) : null}
+                    {budget.lage === "nadd" ? (
+                      <p className="text-[0.8125rem] leading-5 text-danger">{text({ sv: "Taket är nått. Agenten pausar tills fönstret rullat vidare.", en: "The cap is reached. The agent pauses until the window rolls forward." })}</p>
+                    ) : budget.lage === "nara" ? (
+                      <p className="text-[0.8125rem] leading-5 text-danger">{text({ sv: "Nära taket. Vid 100 % pausar agenten tills fönstret rullat vidare.", en: "Close to the cap. At 100% the agent pauses until the window rolls forward." })}</p>
+                    ) : null}
                   </div>
                 )}
+
+                {/* OV-028: de överlämnade chattsamtalen, räknade som vyn Överlämnade räknar dem (testsamtalen med). Ärendena ovan är mejl. */}
+                <div className="flex flex-col gap-2 border-t border-ink/[0.08] pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <Underrubrik>{text({ sv: "Överlämnade chattsamtal", en: "Handed-over chat conversations" })}</Underrubrik>
+                    </div>
+                    {/* Länken kapas aldrig i 390: rubriken får radbrytas i stället. */}
+                    <span className="shrink-0">
+                      <Kortlank label={text({ sv: "Överlämnade", en: "Handed over" })} href={`${bas}/kundtjanst/overlamnade`} />
+                    </span>
+                  </div>
+                  <Text type="supporting" color="secondary">
+                    {text({ sv: "Chattsamtal som agenten lämnat till en människa. Ärendena ovan är mejl.", en: "Chat conversations the agent handed to a person. The cases above are emails." })}
+                  </Text>
+                  {chattarEj ? (
+                    <ArbetsytanAktiveras yta={kundtjansten} />
+                  ) : chattar.fel && !chattar.data ? (
+                    <Kortfel igen={chattar.igen} />
+                  ) : !ot ? (
+                    <Skeleton width="100%" height={140} radius={3} />
+                  ) : ot.alla === 0 ? (
+                    <EmptyState
+                      isCompact
+                      icon={<Icon icon={MessagesSquare} size="lg" color="secondary" />}
+                      title={text({ sv: "Inga överlämningar", en: "No handovers" })}
+                      description={text({ sv: "Agenten har hanterat chattsamtalen själv.", en: "The agent has handled the chat conversations on its own." })}
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      <Ringdiagram
+                        delar={[
+                          { nyckel: "vantar", namn: { sv: "Väntar på en människa", en: "Waiting for a person" }, antal: ot.vantar, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
+                          { nyckel: "vilande", namn: { sv: "Vilande", en: "Dormant" }, antal: ot.vilande, farg: "oklch(var(--moss))", ton: "mossa" }
+                        ]}
+                        enhet={{ sv: "samtal", en: "conversations" }}
+                        enhetEtt={{ sv: "samtal", en: "conversation" }}
+                        etikett={{ sv: "Överlämnade chattsamtal", en: "Handed-over chat conversations" }}
+                        storlek={140}
+                      />
+                      <Text type="supporting" color="secondary">
+                        {ot.senaste === 1
+                          ? text({ sv: "1 av dem lämnades över de senaste 28 dygnen.", en: "1 of them was handed over in the last 28 days." })
+                          : text({ sv: `${tal(ot.senaste)} av dem lämnades över de senaste 28 dygnen.`, en: `${tal(ot.senaste)} of them were handed over in the last 28 days.` })}
+                        {ot.test === 0
+                          ? null
+                          : ot.test === 1
+                            ? text({ sv: " 1 av samtalen är ett testsamtal.", en: " 1 of the conversations is a test conversation." })
+                            : text({ sv: ` ${tal(ot.test)} av samtalen är testsamtal.`, en: ` ${tal(ot.test)} of the conversations are test conversations.` })}
+                      </Text>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </Panelkort>
 
-          {/* OV-024, OV-029, OV-038: kundtjänstens körningar per vecka och vad de uppskattas kosta (steg 5.13). */}
+          {/* OV-024, OV-029, OV-038: kundtjänstens körningar per vecka (steg 5.13). Ingen kostnad: se granskningen 2026-12-02 överst. */}
           <Panelkort
             id="support-korningar"
             titel={text({ sv: "Körningar per vecka", en: "Runs per week" })}
@@ -561,35 +574,43 @@ export function SupportOversiktVy({
               kt ? (
                 <div className="flex flex-col gap-3 border-t border-ink/[0.08] pt-4">
                   <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                    {[
-                      { id: "korningar", namn: text({ sv: "Körningar, 28 dygn", en: "Runs, 28 days" }), varde: tal(kt.nu.korningar) },
-                      { id: "kostnad", namn: text({ sv: "Uppskattad kostnad", en: "Estimated cost" }), varde: kr(kt.nu.kostnad) },
-                      { id: "perKorning", namn: text({ sv: "Kostnad per körning", en: "Cost per run" }), varde: kt.perKorning == null ? "–" : kr(kt.perKorning) },
-                      { id: "perDygn", namn: text({ sv: "Körningar per dygn", en: "Runs per day" }), varde: decimal(kt.perDygn) }
-                    ].map((x) => (
-                      <div key={x.id} className="flex items-baseline justify-between gap-3 sm:block">
-                        <dt className="text-[0.8125rem] text-ink-muted">{x.namn}</dt>
-                        <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink sm:mt-1">{x.varde}</dd>
+                    {/* Driften visar körningarna för admin (exakt tidpunkt): talet här står bara för den som inte ser Driften. */}
+                    {visaDrift ? null : (
+                      <div className="flex items-baseline justify-between gap-3 sm:block">
+                        <dt className="flex items-center gap-2 text-[0.8125rem] text-ink-muted">
+                          {text({ sv: "Körningar, 28 dygn", en: "Runs, 28 days" })}
+                          {/* Förändringen mot de 28 dygnen före, som Nyckeltalskort: neutral, fler körningar är varken bättre eller sämre. */}
+                          {kt.jamforelse != null ? (
+                            <span className="crm-jamforelse tabular-nums">
+                              {kt.jamforelse > 0 ? "+" : kt.jamforelse < 0 ? "−" : ""}
+                              {text({ sv: `${Math.abs(kt.jamforelse)} %`, en: `${Math.abs(kt.jamforelse)}%` })}
+                              <span className="sr-only">{text({ sv: " mot förra perioden", en: " against the previous period" })}</span>
+                            </span>
+                          ) : null}
+                        </dt>
+                        <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink sm:mt-1">{tal(kt.nu.korningar)}</dd>
                       </div>
-                    ))}
+                    )}
+                    <div className="flex items-baseline justify-between gap-3 sm:block">
+                      <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Körningar per dygn", en: "Runs per day" })}</dt>
+                      <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink sm:mt-1">{decimal(kt.perDygn)}</dd>
+                    </div>
                   </dl>
                   <Text type="supporting" color="secondary">
-                    {text({
-                      sv: "Talen gäller de senaste 28 dygnen, utan testkörningar. Kostnaden är kundtjänstens förbrukning till listpris: en uppskattning, inte en faktura.",
-                      en: "The figures cover the last 28 days, without test runs. The cost is customer service usage at list price: an estimate, not an invoice."
-                    })}
-                    {visaDrift ? text({ sv: ` Listpris ${TOKENKOSTNAD_MODELL}.`, en: ` List price ${TOKENKOSTNAD_MODELL}.` }) : null}
+                    {visaDrift
+                      ? text({ sv: "Talet gäller de senaste 28 dygnen, utan testkörningar.", en: "The figure covers the last 28 days, without test runs." })
+                      : text({ sv: "Talen gäller de senaste 28 dygnen, utan testkörningar, jämfört med de 28 dygnen före.", en: "The figures cover the last 28 days, without test runs, compared with the 28 days before." })}
                   </Text>
                 </div>
               ) : undefined
             }
           >
-            {usage.fel && !usage.data ? (
+            {usageEj ? (
+              <ArbetsytanAktiveras yta={kundtjansten} />
+            ) : usage.fel && !usage.data ? (
               <Kortfel igen={usage.igen} />
-            ) : !usage.data ? (
-              <Skeleton width="100%" height={240} radius={3} />
             ) : !kt ? (
-              ejKort
+              <Skeleton width="100%" height={240} radius={3} />
             ) : kt.harNagot ? (
               <Veckograf
                 veckor={kt.veckor}
@@ -605,66 +626,65 @@ export function SupportOversiktVy({
             )}
           </Panelkort>
 
-          {/* OV-041: Per dag. Bredvid Körningar per vecka när Driften står ensam för admin, annars över hela bredden. */}
-          <div className={driftSyns ? "min-w-0" : "min-w-0 lg:col-span-2"}>
-            <Panelkort
-              id="support-perdag"
-              titel={text({ sv: "Per dag", en: "Per day" })}
-              hoger={
-                kt && kt.dagar.length > PER_DAG_VISAS ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    label={allaDagar ? text({ sv: "Visa färre", en: "Show fewer" }) : text({ sv: `Visa alla ${kt.dagar.length}`, en: `Show all ${kt.dagar.length}` })}
-                    aria-expanded={allaDagar}
-                    onClick={() => setAllaDagar((x) => !x)}
-                  />
-                ) : undefined
-              }
-              fot={
-                visaDrift
-                  ? text({ sv: "Körningar, tokens och uppskattad kostnad per dag, senaste 30 dygnen. Testkörningar efter plustecknet. Tokens syns bara för Snajp-admin.", en: "Runs, tokens and estimated cost per day, last 30 days. Test runs after the plus sign. Tokens are visible to Snajp admins only." })
-                  : text({ sv: "Körningar och uppskattad kostnad per dag, senaste 30 dygnen. Testkörningar efter plustecknet.", en: "Runs and estimated cost per day, last 30 days. Test runs after the plus sign." })
-              }
-            >
-              {usage.fel && !usage.data ? (
-                <Kortfel igen={usage.igen} />
-              ) : !usage.data ? (
-                <Radskelett antal={5} />
-              ) : !kt ? (
-                ejKort
-              ) : kt.dagar.length === 0 ? (
-                <EmptyState isCompact icon={<Icon icon={Activity} size="lg" color="secondary" />} title={text({ sv: "Inga körningar de senaste 30 dygnen.", en: "No runs in the last 30 days." })} />
-              ) : (
-                <ul className="flex flex-col gap-3">
-                  {(allaDagar ? kt.dagar : kt.dagar.slice(0, PER_DAG_VISAS)).map((d) => (
-                    <li
-                      key={d.datum}
-                      className={
-                        visaDrift
-                          ? "grid grid-cols-[minmax(0,6.5rem)_1fr_3.5rem_4.5rem] items-center gap-2 text-[0.875rem] sm:grid-cols-[minmax(0,7.5rem)_1fr_3.5rem_6rem_5rem] sm:gap-3"
-                          : "grid grid-cols-[minmax(0,6.5rem)_1fr_3.5rem_4.5rem] items-center gap-2 text-[0.875rem] sm:grid-cols-[minmax(0,7.5rem)_1fr_3.5rem_5rem] sm:gap-3"
-                      }
-                    >
-                      <span className="truncate text-ink2">{kortDatum(d.datum)}</span>
-                      <span className="h-3 overflow-hidden rounded-full bg-ink/[0.06]" aria-hidden>
-                        <span
-                          className="block h-full rounded-full"
-                          style={{ width: `${Math.max(4, ((d.korningar + d.korningar_test) / kt.storstaDag) * 100)}%`, backgroundColor: "oklch(var(--chart-blue))" }}
-                        />
-                      </span>
-                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-ink">
-                        {tal(d.korningar)}
-                        {d.korningar_test ? <span className="font-normal text-ink-muted">{` +${tal(d.korningar_test)}`}</span> : null}
-                      </span>
-                      {visaDrift ? <span className="hidden text-right tabular-nums text-ink-muted sm:block">{tal(d.tokens_in + d.tokens_out)}</span> : null}
-                      <span className="whitespace-nowrap text-right tabular-nums text-ink-muted">{kr(d.kostnad)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panelkort>
-          </div>
+          {/* OV-041: Per dag. Bredvid Körningar per vecka när Driften står ensam för admin, annars över hela bredden. Inte medan arbetsytan läggs upp. */}
+          {usageEj ? null : (
+            <div className={driftSyns ? "min-w-0" : "min-w-0 lg:col-span-2"}>
+              <Panelkort
+                id="support-perdag"
+                titel={text({ sv: "Per dag", en: "Per day" })}
+                hoger={
+                  kt && kt.dagar.length > PER_DAG_VISAS ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      label={allaDagar ? text({ sv: "Visa färre", en: "Show fewer" }) : text({ sv: `Visa alla ${kt.dagar.length}`, en: `Show all ${kt.dagar.length}` })}
+                      aria-expanded={allaDagar}
+                      onClick={() => setAllaDagar((x) => !x)}
+                    />
+                  ) : undefined
+                }
+                fot={
+                  visaDrift
+                    ? text({ sv: "Körningar och tokens per dag, senaste 30 dygnen. Testkörningar efter plustecknet. Tokens syns bara för Snajp-admin.", en: "Runs and tokens per day, last 30 days. Test runs after the plus sign. Tokens are visible to Snajp admins only." })
+                    : text({ sv: "Körningar per dag, senaste 30 dygnen. Testkörningar efter plustecknet.", en: "Runs per day, last 30 days. Test runs after the plus sign." })
+                }
+              >
+                {usage.fel && !usage.data ? (
+                  <Kortfel igen={usage.igen} />
+                ) : !kt ? (
+                  <Radskelett antal={5} />
+                ) : kt.dagar.length === 0 ? (
+                  <EmptyState isCompact icon={<Icon icon={Activity} size="lg" color="secondary" />} title={text({ sv: "Inga körningar de senaste 30 dygnen.", en: "No runs in the last 30 days." })} />
+                ) : (
+                  <ul className="flex flex-col gap-3">
+                    {(allaDagar ? kt.dagar : kt.dagar.slice(0, PER_DAG_VISAS)).map((d) => (
+                      <li
+                        key={d.datum}
+                        className={
+                          visaDrift
+                            ? "grid grid-cols-[minmax(0,6.5rem)_1fr_3.5rem] items-center gap-2 text-[0.875rem] sm:grid-cols-[minmax(0,7.5rem)_1fr_3.5rem_6rem] sm:gap-3"
+                            : "grid grid-cols-[minmax(0,6.5rem)_1fr_3.5rem] items-center gap-2 text-[0.875rem] sm:grid-cols-[minmax(0,7.5rem)_1fr_3.5rem] sm:gap-3"
+                        }
+                      >
+                        <span className="truncate text-ink2">{kortDatum(d.datum)}</span>
+                        <span className="h-3 overflow-hidden rounded-full bg-ink/[0.06]" aria-hidden>
+                          <span
+                            className="block h-full rounded-full"
+                            style={{ width: `${Math.max(4, ((d.korningar + d.korningar_test) / kt.storstaDag) * 100)}%`, backgroundColor: "oklch(var(--chart-blue))" }}
+                          />
+                        </span>
+                        <span className="whitespace-nowrap text-right font-semibold tabular-nums text-ink">
+                          {tal(d.korningar)}
+                          {d.korningar_test ? <span className="font-normal text-ink-muted">{` +${tal(d.korningar_test)}`}</span> : null}
+                        </span>
+                        {visaDrift ? <span className="hidden text-right tabular-nums text-ink-muted sm:block">{tal(d.tokens_in + d.tokens_out)}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panelkort>
+            </div>
+          )}
         </div>
       </div>
     </Sida>

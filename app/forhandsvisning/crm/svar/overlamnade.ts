@@ -179,6 +179,21 @@ function borja(): Record<string, Kund> {
         ["customer", "Båda typ", 4402]
       ])
     },
+    // Ett äldre vilande samtal (sex veckor), så att Support-översiktens "de senaste 28 dygnen" inte är alla.
+    "k-1006": {
+      namn: "Sam Exempelström",
+      amne: "Mängdrabatt på kontorsstolar",
+      kategori: "ovrigt",
+      kanal: "web",
+      test: false,
+      nyttKommer: false,
+      lage: lageFor("k-1006", "kund_bad_om_manniska", "t-1006", 60480, 60470),
+      rader: rader("k-1006", "t-1006", [
+        ["customer", "Vi behöver tolv stolar till kontoret. Ger ni mängdrabatt?", 60490],
+        ["agent", "Rabatter kan jag inte lova, men en kollega kan ta fram en offert. Jag lämnar över.", 60480],
+        ["human", "Hej Sam! Offerten är skickad till din e-post.", 60470]
+      ])
+    },
     // Ett samtal agenten fortfarande äger (SU-211): inte i listan, bara via `?samtal=k-2001`.
     "k-2001": {
       namn: "Kim Exempel",

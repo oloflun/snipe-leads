@@ -163,6 +163,29 @@ export function lage(rad: KorningsRad): Lage {
   return ton === "stannade" ? "stannade" : ton === "under" ? "under" : "klar";
 }
 
+/** De lägen en körning som inte är klar kan stå i utom Pågår, i den ordning de skrivs. */
+export type Vantelage = "vilar" | "koad" | "pausad" | "avbryts";
+const VANTELAGEN: Vantelage[] = ["vilar", "koad", "pausad", "avbryts"];
+
+/**
+ * Pågår nu (OV-027, Leads-översikten): bara körningar i läget Pågår, samma läge
+ * som ringen Hur körningarna slutade kallar Pågår. De som väntar (letar vidare,
+ * köad, pausad, avbryts) räknas för sig, bara de som finns, så att foten kan
+ * säga "1 pågår, 1 letar vidare" utan att säga emot ringen.
+ */
+export function pagarNu(rader: readonly KorningsRad[]): { pagar: number; vantar: { lage: Vantelage; antal: number }[] } {
+  const antal: Partial<Record<Lage, number>> = {};
+  for (const r of rader) {
+    if (!pagar(r)) continue;
+    const l = lage(r);
+    antal[l] = (antal[l] ?? 0) + 1;
+  }
+  return {
+    pagar: antal.pagar ?? 0,
+    vantar: VANTELAGEN.filter((l) => (antal[l] ?? 0) > 0).map((l) => ({ lage: l, antal: antal[l] ?? 0 }))
+  };
+}
+
 /**
  * Lägena i kundens ord (LK-022). "Klar, under målet" finns kvar för äldre körningar:
  * sedan regel 23 (2026-11-24) blir en körning under målet vilande i stället.
