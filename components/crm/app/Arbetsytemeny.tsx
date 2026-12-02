@@ -12,6 +12,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { InstalleraDialog, InstalleraMenyval } from "@/components/crm/app/Appen";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { SNAJP_SUPPORT_EPOST } from "@/components/snajp/AgentMenu";
@@ -32,7 +33,7 @@ import type { Tema } from "@/lib/tema";
  * `Skaldialoger`: menyn stänger sig själv vid ett val.
  */
 
-export type Skaldialog = "bytkund" | "kontakt" | "dataskydd" | null;
+export type Skaldialog = "bytkund" | "kontakt" | "dataskydd" | "installera" | null;
 
 /** "Anmäl felaktigt svar" utan hjälprutan: e-postklienten med ämne, mall och tekniska uppgifter (AgentMenu.tsx). */
 function anmalLank(text: (v: Localized) => string): string {
@@ -102,6 +103,8 @@ export function Arbetsytemeny({
         icon={morkt ? Sun : Moon}
         onClick={() => valjTema(morkt ? "ljust" : "morkt")}
       />
+      {/* Installera som app (steg 5.18, SK-153): bara där webbläsaren erbjuder det, eller instruktionen på iOS. */}
+      <InstalleraMenyval visaInstruktion={() => oppna("installera")} />
       <Divider />
       <NavHeadingMenuItem label={text({ sv: "Kontakt", en: "Contact" })} icon={Mail} onClick={() => oppna("kontakt")} />
       <NavHeadingMenuItem label={text({ sv: "Dataskydd", en: "Data protection" })} icon={Lock} onClick={() => oppna("dataskydd")} />
@@ -177,6 +180,7 @@ export function Skaldialoger({ dialog, stang }: Readonly<{ dialog: Skaldialog; s
     <>
       <BytKundDialog oppen={dialog === "bytkund"} stang={stang} />
       <OmSnajpDialog slag={dialog === "kontakt" || dialog === "dataskydd" ? dialog : null} stang={stang} />
+      <InstalleraDialog oppen={dialog === "installera"} stang={stang} />
     </>
   );
 }

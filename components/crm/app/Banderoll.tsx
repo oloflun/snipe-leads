@@ -6,6 +6,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { Offlinerad } from "@/components/crm/app/Appen";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { mejlaOss } from "@/components/marketing/copy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -31,8 +32,21 @@ import { useLocale } from "@/lib/i18n";
  * Ritregel, inte grind: spärrarna sitter i proxyn och i `aktivVy()`. Nästa
  * läge som behöver en rad överst lägger en gren här, inte en egen ruta i vyn.
  * Formen: Astryx `Banner` som sektion, en rad på bred skärm (crm.css: .crm-banderoll).
+ *
+ * Offline (steg 5.18, SK-152) är inget läge man tittar i utan ett tillstånd hos
+ * nätet, och kan gälla samtidigt som ett av lägena ovan: den raden står därför
+ * överst, ovanför lägets rad, och bara när webbläsaren saknar nät (Appen.tsx).
  */
-export function Banderoll({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
+export function Banderoll(props: Readonly<{ publikDemo?: boolean }>) {
+  return (
+    <>
+      <Offlinerad />
+      <Lagesrad {...props} />
+    </>
+  );
+}
+
+function Lagesrad({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text } = useLocale();
   const { impersonation, arLasare, isDemo, vy } = useDashboard();
   const { bytVy, vybyte, bytVyMedBesked, glomVybyte } = useSkaletsAtgarder();

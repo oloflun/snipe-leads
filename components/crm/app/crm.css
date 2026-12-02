@@ -1092,6 +1092,10 @@ button.crm-chip:active {
     border-top-left-radius: 24px;
     border-top-right-radius: 24px;
   }
+  /* Offlineraden (steg 5.18) står ovanför lägets rad: bara den översta rundas. */
+  .crm-banderoll + .crm-banderoll {
+    border-radius: 0;
+  }
 }
 .crm-banderoll-besok .astryx-banner,
 .crm-banderoll-demo .astryx-banner {
