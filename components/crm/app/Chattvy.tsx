@@ -259,7 +259,8 @@ export function Chattvy({
                 placeholder={platshallare ?? text({ sv: "Skriv här…", en: "Type here…" })}
                 isDisabled={Boolean(avstangd)}
                 disabledMessage={avstangd ?? undefined}
-                enterKeyHint="send"
+                // Med Ctrl+Enter ger Enter ny rad: telefonens tangent säger det, och sändknappen skickar.
+                enterKeyHint={skickaMed === "ctrl" ? "enter" : "send"}
                 controlClassName="crm-chattfalt"
               />
             </div>

@@ -59,13 +59,21 @@ export async function irisAnrop<T>(vag: string, init?: RequestInit): Promise<T> 
   const kropp = (await svar.json().catch(() => null)) as (T & Felkropp) | null;
   if (!svar.ok) {
     const okant: Localized = { sv: `Anropet gick inte igenom (HTTP ${svar.status}).`, en: `The request failed (HTTP ${svar.status}).` };
-    const kod = typeof kropp?.kod === "string" ? kropp.kod : null;
+    // Proxyns kundbesöksstopp (`impersonation_no_send` i _auth.ts) svarar `{ detail: { code, message, meddelande } }`:
+    // koden följer med och meningen står på sitt språk, i stället för den engelska på båda.
+    const objekt = kropp?.detail && typeof kropp.detail === "object" && !Array.isArray(kropp.detail) ? (kropp.detail as { code?: unknown; message?: unknown; meddelande?: unknown }) : null;
+    const kod = typeof kropp?.kod === "string" ? kropp.kod : typeof objekt?.code === "string" ? objekt.code : null;
     const detalj = detaljtext(kropp?.detail);
     const saknas =
       kropp?.detail && typeof kropp.detail === "object" && !Array.isArray(kropp.detail) && Array.isArray((kropp.detail as { saknas?: unknown }).saknas)
         ? ((kropp.detail as { saknas: unknown[] }).saknas.map(String))
         : [];
-    const text: Localized = detalj ? { sv: detalj, en: detalj } : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
+    const text: Localized =
+      typeof objekt?.meddelande === "string" && typeof objekt.message === "string"
+        ? { sv: objekt.meddelande, en: objekt.message }
+        : detalj
+          ? { sv: detalj, en: detalj }
+          : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
     throw new IrisFel(text, svar.status, kod, saknas);
   }
   // Ett godkänt utkast: frågan om autopiloten (components/crm/app/iris/AutopilotForslag.tsx) prövas

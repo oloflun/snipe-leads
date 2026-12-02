@@ -7,9 +7,14 @@
  *   överlämnade ärendets ämne, kategori, kanal och `is_test`, plus `orsak_text` och `aktiv`. Bara
  *   läget `overlamnad`, senast uppdaterade först.
  * - `GET /chattar/{kund}` → `{ samtal, meddelanden }`. `samtal` är samtalsläget utan namn, ämne och
- *   kanal (som `get_chat_state`), med `orsak_text` och `aktiv`. 404 `{ detail: "Samtalet finns inte." }`.
+ *   kanal (som `get_chat_state`), med `orsak_text` och `aktiv`. 404 `{ detail: "Samtalet finns inte." }`
+ *   för ett id utan samtal, och 404 `{ detail: "Kunden finns inte." }` för ett id som inte är ett id
+ *   (`kraev_uuid` i deps.py). Påhittade korta id:n (`k-1001`) räknas här som riktiga.
  * - `POST /chattar/{kund}/svar` `{ text }` → 201 `{ message, ticket_id, levererat, leveransfel }`.
- *   Ett samtal agenten äger tas över (orsaken "en medarbetare tog över"). 409 `{ detail }`.
+ *   Kroppen prövas först (Pydantic: 1 till 4000 tecken, annars 422 med listan i `detail`, och proxyns
+ *   `error`), sedan id:t (404) och sist texten trimmad (409 "Svaret är tomt."). Ett samtal agenten
+ *   äger tas över (orsaken "en medarbetare tog över"). `levererat` som `kanaler/leverans.py`: true för
+ *   WhatsApp, Messenger, Slack och Teams, null för webbchatten OCH e-posten (ingen adapter).
  * - `POST /chattar/{kund}/aterlamna` → `{ samtal }`: läget `agent`, samtalet lämnar listan.
  * - Läsrollen: proxyns 403 `{ error, kod: "lasroll" }` på varje POST.
  *
@@ -18,7 +23,8 @@
  *
  * Lägen i adressen, för bilderna: `?overlamnade=tom` (inga samtal), `?overlamnade=fel` (listan går
  * inte att hämta, proxyns offline), `?overlamnade=detaljfel` (samtalet går inte att hämta) och
- * `?overlamnade=leveransfel` (WhatsApp tar inte emot svaret).
+ * `?overlamnade=leveransfel` (WhatsApp tar inte emot svaret) och `?overlamnade=aterlamnas` (en kollega
+ * lämnar tillbaka Kim Exempels samtal några sekunder efter att det öppnats). `?samtal=finns-inte` ger 404.
  *
  * Allt är påhittat (Kim Exempel, domänen .test), märkt som exempel här och bara här.
  */
@@ -43,6 +49,25 @@ const vanta = (svar: () => Response, ms = 200) => new Promise<Response>((r) => s
 /** Testlägena i adressen. Aldrig i den publika demon (/demo): där visas bara exempeldatan. */
 const lage = (nyckel: string) =>
   typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
+
+/** `kanaler.ADAPTRAR`: de kanaler där ett medarbetarsvar skickas. Webbchatten och e-posten har ingen. */
+const LEVERERANDE = new Set(["whatsapp", "messenger", "slack", "teams"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Ett id backenden skulle slå upp: ett uuid, eller ett av förhandsvisningens korta påhittade. */
+const giltigtId = (id: string | undefined) => Boolean(id && (UUID.test(id) || Object.prototype.hasOwnProperty.call(data(), id)));
+const KUNDEN_FINNS_INTE = { detail: "Kunden finns inte." };
+const PROXYNS_422 = "Uppgifterna gick inte att läsa. Kontrollera det du fyllt i och försök igen.";
+
+/** Pydantics prövning av `MedarbetarsvarRequest` (text: 1 till 4000 tecken), i FastAPI:s 422-form med proxyns `error`. */
+function pydanticFel(kropp: unknown): Record<string, unknown>[] | null {
+  const t = kropp && typeof kropp === "object" ? (kropp as { text?: unknown }).text : undefined;
+  const loc = ["body", "text"];
+  if (t === undefined) return [{ type: "missing", loc, msg: "Field required", input: kropp ?? null }];
+  if (typeof t !== "string") return [{ type: "string_type", loc, msg: "Input should be a valid string", input: t }];
+  if (t.length < 1) return [{ type: "string_too_short", loc, msg: "String should have at least 1 character", input: t, ctx: { min_length: 1 } }];
+  if (t.length > 4000) return [{ type: "string_too_long", loc, msg: "String should have at most 4000 characters", input: t, ctx: { max_length: 4000 } }];
+  return null;
+}
 
 const LASROLL = { error: "Ditt konto har läsbehörighet — du kan följa allt, men inte ändra något.", kod: "lasroll" };
 const OFFLINE = {
@@ -192,6 +217,16 @@ function nyttFranKunden(id: string, k: Kund) {
   }, 6000);
 }
 
+/** `?overlamnade=aterlamnas`: en kollega lämnar tillbaka samtalet några sekunder efter att det öppnats, en gång. */
+let aterlamnatAvKollega = false;
+function aterlamnasAvKollega(k: Kund) {
+  if (aterlamnatAvKollega || k.lage.lage !== "overlamnad") return;
+  aterlamnatAvKollega = true;
+  setTimeout(() => {
+    k.lage = { ...k.lage, lage: "agent", misslyckade_i_rad: 0, erbjod_manniska: false, overlamnad_orsak: null, overlamnad_ticket_id: null, overlamnad_at: null, updated_at: new Date().toISOString() };
+  }, 7000);
+}
+
 export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response> | null {
   const bas = "/api/snajp-support/chattar";
   if (url.pathname !== bas && !url.pathname.startsWith(`${bas}/`)) return null;
@@ -218,8 +253,10 @@ export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response
 
   if (metod === "GET" && delar.length === 1) {
     if (lageVal === "detaljfel") return vanta(() => json(OFFLINE, 503));
+    if (!giltigtId(id)) return vanta(() => json(KUNDEN_FINNS_INTE, 404));
     if (!k || !k.rader.length) return vanta(() => json({ detail: "Samtalet finns inte." }, 404));
     nyttFranKunden(id, k);
+    if (lageVal === "aterlamnas") aterlamnasAvKollega(k);
     return vanta(() => json({ samtal: medOrsak(k.lage), meddelanden: [...k.rader] }));
   }
 
@@ -227,13 +264,17 @@ export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response
   if (lasare) return vanta(() => json(LASROLL, 403));
 
   if (handling === "svar") {
-    let text = "";
+    let kropp: unknown = null;
     try {
-      text = String((JSON.parse(String(init?.body ?? "{}")) as { text?: unknown }).text ?? "").trim();
+      kropp = JSON.parse(String(init?.body ?? ""));
     } catch {
-      text = "";
+      kropp = null;
     }
-    if (!text || text.length > 4000) return vanta(() => json({ error: "Uppgifterna gick inte att läsa. Kontrollera det du fyllt i och försök igen." }, 422));
+    const valideringsfel = pydanticFel(kropp);
+    if (valideringsfel) return vanta(() => json({ detail: valideringsfel, error: PROXYNS_422 }, 422));
+    if (!giltigtId(id)) return vanta(() => json(KUNDEN_FINNS_INTE, 404));
+    const text = String((kropp as { text: string }).text).trim();
+    if (!text) return vanta(() => json({ detail: "Svaret är tomt." }, 409));
     if (!k || !k.rader.length) return vanta(() => json({ detail: "Kunden har inget samtal att svara i." }, 409));
     // Ett samtal agenten äger tas över av svaret (overlamning.medarbetarsvar).
     if (k.lage.lage !== "overlamnad") {
@@ -243,7 +284,8 @@ export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response
     const message = { id: `${id}-m${k.rader.length + 1}`, conversation_id: `c-${k.lage.overlamnad_ticket_id}`, direction: "outbound", content: text, sentiment: null, has_image: false, author: "human", created_at: nu };
     k.rader.push({ id: message.id, author: "human", content: text, created_at: nu, ticket_id: k.lage.overlamnad_ticket_id ?? "" });
     k.lage = { ...k.lage, misslyckade_i_rad: 0, updated_at: nu };
-    const kanal = k.kanal === "web" ? null : k.kanal;
+    // leverans.leverera: bara kanalerna med adapter skickas; webbchatten och e-posten ger null.
+    const kanal = LEVERERANDE.has(k.kanal) ? k.kanal : null;
     const fel = lageVal === "leveransfel" && kanal === "whatsapp";
     return vanta(
       () =>
@@ -252,7 +294,8 @@ export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response
             message,
             ticket_id: k.lage.overlamnad_ticket_id,
             levererat: kanal ? !fel : null,
-            leveransfel: fel ? "Meddelandet skickades inte: kunden har inte skrivit på 24 timmar, och WhatsApp tar då bara emot mallmeddelanden." : null
+            // `kanaler/meta.py`, felkod 131047, ordagrant.
+            leveransfel: fel ? "Det har gått mer än 24 timmar sedan kundens senaste meddelande. WhatsApp tillåter då bara godkända mallmeddelanden, inte fritt svar." : null
           },
           201
         ),
@@ -261,6 +304,7 @@ export function svaraOverlamnade(url: URL, init?: RequestInit): Promise<Response
   }
 
   if (handling === "aterlamna") {
+    if (!giltigtId(id)) return vanta(() => json(KUNDEN_FINNS_INTE, 404));
     if (!k) return vanta(() => json({ samtal: medOrsak(lageFor(id, null, null, null, 0)) }));
     k.lage = { ...k.lage, lage: "agent", misslyckade_i_rad: 0, erbjod_manniska: false, overlamnad_orsak: null, overlamnad_ticket_id: null, overlamnad_at: null, updated_at: new Date().toISOString() };
     return vanta(() => json({ samtal: medOrsak(k.lage) }), 350);

@@ -10,7 +10,9 @@ import { antalVantar, type Chatt } from "@/lib/crm/overlamnade";
  *
  * Hämtas vid start och varje minut när fliken syns. Medan vyn Överlämnade är
  * monterad tar räknaren talet ur vyns egen lista (`meddelaOverlamnade`), som läses
- * om var 10:e sekund, och hämtar inte själv. Ett anrop som faller visar ingenting.
+ * om var 10:e sekund, och hämtar inte själv. Ett anrop som faller nollställer talet,
+ * så att en arbetsyta som inte är aktiverad (eller ett nät som fallit) inte bär
+ * ett gammalt tal.
  */
 const RAKNARE_MS = 60_000;
 const HANDELSE = "snajp:overlamnade";
@@ -36,7 +38,8 @@ export function useOverlamnade(aktiv: boolean): number {
       const s = await arendeAnrop<{ chattar?: Chatt[] }>("/chattar");
       setAntal(antalVantar(Array.isArray(s?.chattar) ? s.chattar : []));
     } catch {
-      // En räknare som inte går att läsa visar ingenting.
+      // En räknare som inte går att läsa visar ingenting, inte ett gammalt tal.
+      setAntal(0);
     }
   }, []);
   useEffect(() => {

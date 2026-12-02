@@ -18,6 +18,8 @@ import {
   kanalnamn,
   kundnamn,
   leveransbesked,
+  leveransfelText,
+  leveransvag,
   orsakstext,
   ratt,
   sammanfogaRader,
@@ -47,7 +49,7 @@ const chatt = (id: string, extra: Partial<Chatt> = {}): Chatt => ({
 
 const rad = (id: string, author: Chattrad["author"], tid: string, content = "Hej"): Chattrad => ({ id, author, content, created_at: tid });
 
-test("listan läses om var 10:e sekund, som portalen (SU-101)", () => {
+test("listan läses om var 10:e sekund, som portalen (SU-101); samtalet har pollningen i chatt.ts", () => {
   assert.equal(UPPDATERA_MS, 10_000);
 });
 
@@ -116,10 +118,15 @@ test("sorteringen: de som väntar först, sedan senast uppdaterade (SU-101)", ()
   assert.equal(lista[0].customer_id, "vilande-ny");
 });
 
-test("avsändaren: kunden, supportagenten eller en medarbetare (SU-102)", () => {
+test("avsändaren: kunden, supportagenten eller en medarbetare; en okänd är ingen (SU-102)", () => {
   assert.deepEqual(avsandare("customer"), { sv: "Kunden", en: "The customer" });
   assert.deepEqual(avsandare("agent"), { sv: "Supportagenten", en: "The support agent" });
   assert.deepEqual(avsandare("human"), { sv: "Medarbetare", en: "Team member" });
+  // En avsändare vyn inte känner ritas som ett systeminlägg, aldrig som kunden.
+  assert.equal(avsandare("system"), null);
+  assert.equal(avsandare(""), null);
+  assert.equal(avsandare(null), null);
+  assert.equal(avsandare("constructor"), null);
 });
 
 test("svarets gränser: inte tomt, högst 4000 tecken (SU-103)", () => {
@@ -194,19 +201,76 @@ test("samtalet för pollningen: överlämnat så länge läget är det (SU-102)"
   assert.deepEqual(samtalssvar({ samtal: chatt("a") } as never), { overlamnad: true, meddelanden: [] });
 });
 
-test("leveransen: webbchatten säger inget, kanalen säger om svaret kom fram (SU-103)", () => {
-  assert.equal(leveransbesked({ levererat: null }, "web"), null);
-  assert.equal(leveransbesked({}, "web"), null);
+test("leveransvägen: webbchatten hämtar, fyra kanaler skickas, e-post och okända kanaler inte (SU-103)", () => {
+  // leverans.leverera: ADAPTRAR har whatsapp, messenger, slack och teams; allt annat ger levererat null.
+  assert.equal(leveransvag("web"), "chattfonster");
+  assert.equal(leveransvag(null), "chattfonster");
+  assert.equal(leveransvag(undefined), "chattfonster");
+  for (const k of ["whatsapp", "messenger", "slack", "teams"]) assert.equal(leveransvag(k), "kanal");
+  assert.equal(leveransvag("email"), "ingen");
+  assert.equal(leveransvag("fax"), "ingen");
+  // Ett samtal vars rad aldrig synts (agenten äger det): kanalen är okänd.
+  assert.equal(leveransvag("web", false), "okand");
+});
+
+test("leveransen: beskedet säger sanningen för varje väg (SU-103)", () => {
+  assert.deepEqual(leveransbesked({ levererat: null }, "web"), {
+    ton: "ok",
+    text: { sv: "Svaret står i kundens chattfönster.", en: "The reply shows in the customer's chat window." }
+  });
+  assert.equal(leveransbesked({}, null)?.ton, "ok");
   assert.deepEqual(leveransbesked({ levererat: true }, "whatsapp"), {
-    ok: true,
+    ton: "ok",
     text: { sv: "Skickat till kunden i WhatsApp.", en: "Sent to the customer in WhatsApp." }
   });
-  const fel = leveransbesked({ levererat: false, leveransfel: "Utanför 24-timmarsfönstret." }, "whatsapp");
-  assert.equal(fel?.ok, false);
-  assert.equal(fel?.text.sv, "Svaret är sparat men nådde inte kunden i WhatsApp. Utanför 24-timmarsfönstret.");
-  assert.equal(fel?.text.en, "The reply is saved but did not reach the customer in WhatsApp.");
-  // En kanal vyn inte känner: kundens kanal.
-  assert.equal(leveransbesked({ levererat: true }, "fax")?.text.sv, "Skickat till kunden i kundens kanal.");
+  // E-post: backenden sparar svaret men skickar det inte (levererat null).
+  const epost = leveransbesked({ levererat: null }, "email");
+  assert.equal(epost.ton, "info");
+  assert.equal(epost.text.sv, "Svaret är sparat i samtalet men skickades inte till kunden. Svara kunden från er e-post.");
+  assert.equal(epost.text.en, "The reply is saved in the conversation but was not sent to the customer. Reply to the customer from your email.");
+  assert.equal(leveransbesked({ levererat: null }, "fax").ton, "info");
+  // Okänd kanal: ingen gissning om chattfönstret.
+  const okand = leveransbesked({ levererat: null }, null, false);
+  assert.equal(okand.ton, "info");
+  assert.match(okand.text.sv, /^Svaret är sparat i samtalet\./);
+  // Leveransfelet: den svenska meningen som den står, den kända på engelska.
+  const fel = leveransbesked(
+    {
+      levererat: false,
+      leveransfel: "Det har gått mer än 24 timmar sedan kundens senaste meddelande. WhatsApp tillåter då bara godkända mallmeddelanden, inte fritt svar."
+    },
+    "whatsapp"
+  );
+  assert.equal(fel.ton, "fel");
+  assert.equal(
+    fel.text.sv,
+    "Svaret är sparat men nådde inte kunden i WhatsApp. Det har gått mer än 24 timmar sedan kundens senaste meddelande. WhatsApp tillåter då bara godkända mallmeddelanden, inte fritt svar."
+  );
+  assert.equal(
+    fel.text.en,
+    "The reply is saved but did not reach the customer in WhatsApp. More than 24 hours have passed since the customer's latest message. WhatsApp then only allows approved template messages, not a free reply."
+  );
+  // Ett okänt fel: kanalen avvisade svaret, på engelska.
+  const okantFel = leveransbesked({ levererat: false, leveransfel: "Något helt nytt." }, "teams");
+  assert.equal(okantFel.text.en, "The reply is saved but did not reach the customer in Teams. The channel turned the reply down.");
+  assert.equal(leveransbesked({ levererat: false }, "slack").text.en, "The reply is saved but did not reach the customer in Slack.");
+  assert.equal(leveransbesked({ levererat: true }, "fax").text.sv, "Skickat till kunden i kundens kanal.");
+});
+
+test("kanaladaptrarnas felmeningar får engelska (kanaler/meta.py, slack.py, teams.py, leverans.py)", () => {
+  assert.equal(leveransfelText("Messenger tillåter inte svar så långt efter kundens senaste meddelande.").en, "Messenger does not allow a reply this long after the customer's latest message.");
+  assert.equal(leveransfelText("Boten är inte medlem i kanalen.").en, "The bot is not a member of the channel.");
+  assert.equal(leveransfelText("Teams nekade boten att skriva i konversationen.").en, "Teams refused to let the bot write in the conversation.");
+  assert.equal(
+    leveransfelText("Kunden har ingen aktiv whatsapp-anslutning att svara i. Är kanalen avstängd eller borttagen?").en,
+    "The customer has no active whatsapp connection to reply in. Is the channel turned off or removed?"
+  );
+  assert.equal(leveransfelText("Slack avvisade anropet (fatal_error).").en, "Slack rejected the call (fatal_error).");
+  assert.equal(leveransfelText("Meta svarade 500: Internal").en, "Meta answered 500: Internal");
+  assert.equal(leveransfelText("Teams gick inte att nå (ConnectError).").en, "Teams could not be reached (ConnectError).");
+  assert.equal(leveransfelText("Okänt.").en, "The channel turned the reply down.");
+  // Inga tankstreck (INV-UI-001).
+  assert.equal(leveransfelText("Ett — två").sv, "Ett, två");
 });
 
 test("backendens kända fel får engelska, ett okänt står som det kom (SU-211)", () => {
@@ -214,5 +278,7 @@ test("backendens kända fel får engelska, ett okänt står som det kom (SU-211)
   assert.equal(svarsfel("Kunden har inget samtal att svara i.").en, "The customer has no conversation to reply in.");
   assert.equal(svarsfel("Det överlämnade ärendet finns inte längre.").en, "The handed-over case no longer exists.");
   assert.equal(svarsfel("Samtalet finns inte.").en, "The conversation does not exist.");
+  // Ett id som inte är ett id (kraev_uuid i deps.py): 404 med den meningen.
+  assert.equal(svarsfel("Kunden finns inte.").en, "The customer does not exist.");
   assert.deepEqual(svarsfel("Något annat."), { sv: "Något annat.", en: "Something went wrong. Try again in a moment." });
 });

@@ -32,10 +32,14 @@ export type Chatt = {
   aktiv?: boolean;
 };
 
-/** En rad i samtalsutskriften (`overlamning.samtalsutskrift`). */
+/**
+ * En rad i samtalsutskriften (`overlamning.samtalsutskrift`). Backenden lämnar
+ * bara customer, agent och human, men vyn litar inte på det: en okänd avsändare
+ * ritas som ett systeminlägg (`avsandare` ger null), aldrig som kunden.
+ */
 export type Chattrad = {
   id: string;
-  author: "customer" | "agent" | "human";
+  author: string;
   content: string;
   created_at?: string | null;
   ticket_id?: string | null;
@@ -53,7 +57,13 @@ export type Svarsutfall = {
   leveransfel?: string | null;
 };
 
-/** Listan och det öppna samtalet läses om var 10:e sekund, som i portalen (SU-101, SU-102). */
+/**
+ * Listan läses om var 10:e sekund när fliken syns, som i portalen (SU-101). Det
+ * öppna samtalet har egen takt: pollningen i `lib/crm/chatt.ts` (`samtalspollning`,
+ * var 4:e sekund i två minuter, sedan var 10:e, i högst 30 minuter, inga varv
+ * medan fliken är dold) så länge det är överlämnat, och en hämtning per läsning
+ * av listan annars (SU-102, SU-211).
+ */
 export const UPPDATERA_MS = 10_000;
 
 /** Backendens gräns för ett medarbetarsvar (`schemas.MedarbetarsvarRequest`). */
@@ -174,15 +184,15 @@ export function sorterade<T extends Pick<Chatt, "aktiv" | "updated_at">>(lista: 
 // Samtalet
 // ---------------------------------------------------------------------------
 
-const AVSANDARE: Record<Chattrad["author"], Text> = {
+const AVSANDARE: Record<"customer" | "agent" | "human", Text> = {
   customer: { sv: "Kunden", en: "The customer" },
   agent: { sv: "Supportagenten", en: "The support agent" },
   human: { sv: "Medarbetare", en: "Team member" }
 };
 
-/** Vem som skrev raden (SU-102). */
-export function avsandare(author: Chattrad["author"]): Text {
-  return AVSANDARE[author] ?? AVSANDARE.customer;
+/** Vem som skrev raden (SU-102), eller null för en avsändare vyn inte känner: den ritas som ett systeminlägg. */
+export function avsandare(author: string | null | undefined): Text | null {
+  return author && Object.prototype.hasOwnProperty.call(AVSANDARE, author) ? AVSANDARE[author as keyof typeof AVSANDARE] : null;
 }
 
 /**
@@ -248,12 +258,12 @@ export function svarHinder(text: string): "tom" | "for_lang" | null {
 
 /**
  * Vad den som tittar får göra i ett samtal. Läsrollen skriver ingenting (proxyn
- * svarar 403 på varje POST, SU-200). Under ett kundbesök märker proxyn
- * skrivningen som test, men `chattar.py` läser inte `is_test`: svaret hade
- * sparats i kundens riktiga samtal och nått slutkunden (webbchatten hämtar det,
- * en kanal får det skickat), och en återlämning hade lämnat det riktiga samtalet
- * till agenten. Båda är därför stängda under besöket. Ett samtal agenten
- * äger (SU-211) har inget att lämna tillbaka.
+ * svarar 403 på varje POST, SU-200). Under ett kundbesök stoppar proxyn både
+ * svaret och återlämningen (`UTSKICK_VAGAR` i app/api/snajp-support/_auth.ts,
+ * 403 `impersonation_no_send`): `chattar.py` läser inte `is_test`, så ett svar
+ * hade nått kundens riktiga slutkund. Vyn stänger knapparna också, så att ingen
+ * trycker på något som ändå nekas. Ett samtal agenten äger (SU-211) har inget
+ * att lämna tillbaka.
  */
 export function ratt({ lasare, besok, lage }: { lasare: boolean; besok: boolean; lage: string | null | undefined }): { svara: boolean; aterlamna: boolean } {
   if (lasare || besok) return { svara: false, aterlamna: false };
@@ -261,24 +271,140 @@ export function ratt({ lasare, besok, lage }: { lasare: boolean; besok: boolean;
 }
 
 /**
- * Beskedet efter ett svar (SU-103). Webbchatten hämtar själv och får inget
- * besked; en kanal säger om svaret kom fram. Leveransfelet är kanalens egen
- * svenska mening och står bara i den svenska texten.
+ * Vart ett medarbetarsvar tar vägen (`kanaler/leverans.py`): webbchatten hämtar
+ * det själv (`chattfonster`, också utan kanal), WhatsApp, Messenger, Slack och
+ * Teams får det skickat (`kanal`, de som har en adapter i `kanaler.ADAPTRAR`),
+ * och för e-post och varje annan kanal utan adapter sparas det bara i samtalet
+ * (`ingen`): backenden svarar då `levererat: null`, precis som för webbchatten.
+ * `okand`: samtalets rad har aldrig synts (ett samtal agenten äger), så kanalen
+ * är okänd och vyn lovar ingenting.
  */
-export function leveransbesked(utfall: Pick<Svarsutfall, "levererat" | "leveransfel"> | null | undefined, kanal: string | null | undefined): { ok: boolean; text: Text } | null {
+export type Leveransvag = "chattfonster" | "kanal" | "ingen" | "okand";
+
+const LEVERERANDE = new Set(["whatsapp", "messenger", "slack", "teams"]);
+
+export function leveransvag(kanal: string | null | undefined, kand = true): Leveransvag {
+  if (!kand) return "okand";
+  if (!kanal || kanal === "web") return "chattfonster";
+  return LEVERERANDE.has(kanal) ? "kanal" : "ingen";
+}
+
+/** Kanaladaptrarnas kända felmeningar (`kanaler/meta.py`, `slack.py`, `teams.py`), med sitt par. */
+const LEVERANSFEL: Record<string, string> = {
+  "Det har gått mer än 24 timmar sedan kundens senaste meddelande. WhatsApp tillåter då bara godkända mallmeddelanden, inte fritt svar.":
+    "More than 24 hours have passed since the customer's latest message. WhatsApp then only allows approved template messages, not a free reply.",
+  "Messenger tillåter inte svar så långt efter kundens senaste meddelande.": "Messenger does not allow a reply this long after the customer's latest message.",
+  "Åtkomsttoken har gått ut eller dragits tillbaka. Skapa en ny i Meta-appen.": "The access token has expired or been revoked. Create a new one in the Meta app.",
+  "Appen saknar behörighet för det här anropet.": "The app lacks permission for this call.",
+  "Meddelandet gick inte att leverera till mottagaren.": "The message could not be delivered to the recipient.",
+  "Mottagarens nummer finns inte på tillåtelselistan (testnummer).": "The recipient's number is not on the allow list (test number).",
+  "Mottagaren kan inte ta emot meddelanden från sidan just nu.": "The recipient cannot receive messages from the page right now.",
+  "Åtkomsttoken saknas för anslutningen.": "The connection has no access token.",
+  "Bot-token är ogiltig.": "The bot token is invalid.",
+  "Bot-token saknas.": "The bot token is missing.",
+  "Bot-token saknas för anslutningen.": "The connection has no bot token.",
+  "Bot-token hör till en app som tagits bort eller inaktiverats.": "The bot token belongs to an app that has been removed or deactivated.",
+  "Bot-token har dragits tillbaka.": "The bot token has been revoked.",
+  "Kanalen finns inte, eller så är boten inte medlem i den.": "The channel does not exist, or the bot is not a member of it.",
+  "Boten är inte medlem i kanalen.": "The bot is not a member of the channel.",
+  "Appen saknar behörighet (scope) för anropet.": "The app lacks permission (scope) for the call.",
+  "Slack begränsar anropen just nu. Försök igen om en stund.": "Slack is limiting calls right now. Try again in a moment.",
+  "Teams nekade boten att skriva i konversationen.": "Teams refused to let the bot write in the conversation.",
+  "Kontakten saknar en giltig Teams-adress. Kunden behöver skriva till boten först.": "The contact has no valid Teams address. The customer needs to write to the bot first.",
+  "Botens klienthemlighet saknas.": "The bot's client secret is missing."
+};
+
+/** Adaptrarnas meningar med ett värde i (`leverans.py`, `slack.py`, `meta.py`, `teams.py`). */
+const LEVERANSFEL_MONSTER: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^Kunden har ingen aktiv (\S+)-anslutning att svara i\. Är kanalen avstängd eller borttagen\?$/, (m) => `The customer has no active ${m[1]} connection to reply in. Is the channel turned off or removed?`],
+  [/^Slack avvisade anropet \((.+)\)\.$/, (m) => `Slack rejected the call (${m[1]}).`],
+  [/^Slack svarade (\d+) utan läsbart svar\.$/, (m) => `Slack answered ${m[1]} without a readable reply.`],
+  [/^Meta svarade (\d+): ([\s\S]*)$/, (m) => `Meta answered ${m[1]}: ${m[2]}`],
+  [/^Teams svarade (\d+)\.$/, (m) => `Teams answered ${m[1]}.`],
+  [/^(Meta|Slack|Teams) gick inte att nå \((.+)\)\.$/, (m) => `${m[1]} could not be reached (${m[2]}).`],
+  [/^Kanalens nycklar gick inte att läsa: /, () => "The channel's keys could not be read."],
+  [/^Microsoft gav ingen token för boten/, () => "Microsoft gave the bot no token."]
+];
+
+/**
+ * Kanalens felmening (`leveransfel`, alltid svensk) på båda språken: den kända
+ * engelskan, annars en engelsk mening som säger att kanalen avvisade svaret.
+ */
+export function leveransfelText(fel: string): Text {
+  const t = fel.trim();
+  const sv = utanTankstreck(t);
+  if (Object.prototype.hasOwnProperty.call(LEVERANSFEL, t)) return { sv, en: LEVERANSFEL[t] };
+  for (const [monster, en] of LEVERANSFEL_MONSTER) {
+    const m = t.match(monster);
+    if (m) return { sv, en: en(m) };
+  }
+  return { sv, en: "The channel turned the reply down." };
+}
+
+/** Beskedet efter ett svar: `ok` (det kom fram), `info` (sparat men inte skickat) eller `fel` (kanalen tog inte emot det). */
+export type Leveransbesked = { ton: "ok" | "info" | "fel"; text: Text };
+
+/**
+ * Beskedet efter ett svar (SU-103), efter backendens `levererat` och samtalets
+ * kanal. Webbchatten hämtar själv, en kanal med adapter säger om svaret kom
+ * fram, och e-post (eller en annan kanal utan adapter) får svaret bara sparat:
+ * beskedet säger det och var kunden ska få sitt svar i stället. Utfallet sparas
+ * inte i backenden, så efter en omladdning syns det inte längre.
+ */
+export function leveransbesked(
+  utfall: Pick<Svarsutfall, "levererat" | "leveransfel"> | null | undefined,
+  kanal: string | null | undefined,
+  kand = true
+): Leveransbesked {
   const k = kanalnamn(kanal) ?? { sv: "kundens kanal", en: "the customer's channel" };
-  if (utfall?.levererat === true) return { ok: true, text: { sv: `Skickat till kunden i ${k.sv}.`, en: `Sent to the customer in ${k.en}.` } };
+  if (utfall?.levererat === true) return { ton: "ok", text: { sv: `Skickat till kunden i ${k.sv}.`, en: `Sent to the customer in ${k.en}.` } };
   if (utfall?.levererat === false) {
     const fel = (utfall.leveransfel ?? "").trim();
+    const orsak = fel ? leveransfelText(fel) : null;
     return {
-      ok: false,
+      ton: "fel",
       text: {
-        sv: `Svaret är sparat men nådde inte kunden i ${k.sv}.${fel ? ` ${utanTankstreck(fel)}` : ""}`,
-        en: `The reply is saved but did not reach the customer in ${k.en}.`
+        sv: `Svaret är sparat men nådde inte kunden i ${k.sv}.${orsak ? ` ${orsak.sv}` : ""}`,
+        en: `The reply is saved but did not reach the customer in ${k.en}.${orsak ? ` ${orsak.en}` : ""}`
       }
     };
   }
-  return null;
+  const vag = leveransvag(kanal, kand);
+  if (vag === "chattfonster") return { ton: "ok", text: { sv: "Svaret står i kundens chattfönster.", en: "The reply shows in the customer's chat window." } };
+  if (vag === "okand") {
+    return {
+      ton: "info",
+      text: {
+        sv: "Svaret är sparat i samtalet. Skrev kunden i webbchatten står det i chattfönstret, men e-post skickas inte härifrån.",
+        en: "The reply is saved in the conversation. If the customer wrote in the web chat it shows in the chat window, but email is not sent from here."
+      }
+    };
+  }
+  return { ton: "info", text: utanLeverans(kanal) };
+}
+
+/** Beskedet för ett samtal vars svar inte skickas någonstans (e-post och kanaler utan adapter). */
+export function utanLeverans(kanal: string | null | undefined): Text {
+  return kanal === "email"
+    ? {
+        sv: "Svaret är sparat i samtalet men skickades inte till kunden. Svara kunden från er e-post.",
+        en: "The reply is saved in the conversation but was not sent to the customer. Reply to the customer from your email."
+      }
+    : {
+        sv: "Svaret är sparat i samtalet men skickades inte till kunden. Svara kunden i kanalen hen skrev i.",
+        en: "The reply is saved in the conversation but was not sent to the customer. Reply to the customer in the channel they wrote in."
+      };
+}
+
+/**
+ * Raden vid fältet FÖRE sändningen, när svaret inte når kunden härifrån (e-post och
+ * kanaler utan adapter). Platshållaren säger att svaret bara sparas; raden säger var
+ * kunden ska få sitt svar.
+ */
+export function foreSandning(kanal: string | null | undefined): Text {
+  return kanal === "email"
+    ? { sv: "Kunden skrev med e-post: svara kunden från er e-post.", en: "The customer wrote by email: reply to the customer from your email." }
+    : { sv: "Svara kunden i kanalen hen skrev i.", en: "Reply to the customer in the channel they wrote in." };
 }
 
 /** Backendens meningar från `chattar.py` och `overlamning.py`, med sitt par. */
@@ -286,7 +412,9 @@ const KANDA_FEL: Record<string, string> = {
   "Svaret är tomt.": "The reply is empty.",
   "Kunden har inget samtal att svara i.": "The customer has no conversation to reply in.",
   "Det överlämnade ärendet finns inte längre.": "The handed-over case no longer exists.",
-  "Samtalet finns inte.": "The conversation does not exist."
+  "Samtalet finns inte.": "The conversation does not exist.",
+  // `kraev_uuid` i deps.py: ett id i adressen som inte är ett id ger 404 med den meningen.
+  "Kunden finns inte.": "The customer does not exist."
 };
 
 /** En svensk mening från backenden på båda språken: den kända engelskan, annars en reserv. */

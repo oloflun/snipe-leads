@@ -544,15 +544,21 @@ export type Klocka = {
  * ett varv väntar på svaret, så att en andra överlämning under tiden inte
  * startar en andra kedja. `stoppa` (avmonteringen) rensar timern och gör att
  * ett varv som redan väntar inte schemalägger något mer.
+ *
+ * `synlig` (valfri, steg 5.9): ett varv medan den ger falskt hämtar ingenting
+ * utan väntar sin paus och frågar igen, så att en dold flik inte läser samtalet
+ * och varven tas upp när fliken syns. Utan den (testchatten) hämtar varje varv.
  */
 export function samtalspollning({
   hamta,
   paSvar,
-  klocka
+  klocka,
+  synlig
 }: {
   hamta: () => Promise<Samtalssvar | null>;
   paSvar: (svar: Samtalssvar | null) => void;
   klocka: Klocka;
+  synlig?: () => boolean;
 }) {
   let igang = false;
   let stoppad = false;
@@ -565,6 +571,12 @@ export function samtalspollning({
   const varv = async () => {
     timer = null;
     if (stoppad) return slut();
+    if (synlig && !synlig()) {
+      const vila = nastaSamtalspaus(klocka.nu() - start);
+      if (vila == null) return slut();
+      timer = klocka.satt(() => void varv(), vila);
+      return;
+    }
     const svar = await hamta();
     if (stoppad) return slut();
     paSvar(svar);

@@ -700,3 +700,38 @@ test("extraheringens varningar och fel har var sin engelska, och tekniska led vi
   assert.match(kandText("PDF:en har inga sidor.")?.en ?? "", /no pages/);
   assert.equal(kandText("Något helt okänt"), null);
 });
+
+test("pollningen: inga varv medan fliken är dold, och de tas upp när den syns igen (steg 5.9)", async () => {
+  const k = testklocka();
+  let synlig = false;
+  let hamtningar = 0;
+  const p = samtalspollning({
+    hamta: async () => {
+      hamtningar += 1;
+      return { overlamnad: true };
+    },
+    paSvar: () => {},
+    klocka: k.klocka,
+    synlig: () => synlig
+  });
+  p.starta();
+  for (let i = 0; i < 3; i++) {
+    k.korNasta();
+    await nastaVarv();
+  }
+  assert.equal(hamtningar, 0, "hämtade medan fliken var dold");
+  assert.equal(p.igang, true);
+  assert.equal(k.timrar.size, 1, "kedjan står kvar och väntar på att fliken syns");
+  synlig = true;
+  k.korNasta();
+  await nastaVarv();
+  assert.equal(hamtningar, 1);
+  // Utan kontrollen (testchatten) hämtar varje varv som förut.
+  const k2 = testklocka();
+  let h2 = 0;
+  const p2 = samtalspollning({ hamta: async () => ((h2 += 1), { overlamnad: true }), paSvar: () => {}, klocka: k2.klocka });
+  p2.starta();
+  k2.korNasta();
+  await nastaVarv();
+  assert.equal(h2, 1);
+});
