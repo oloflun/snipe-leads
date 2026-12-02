@@ -11,6 +11,7 @@ import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { OsparatSkydd, useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
+import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { TVASTEG_FEL, far, grupperaHemlighet, kodRedo, lageUrStatus, rensaKod, type Tvastegskalla, type Tvasteglage } from "@/lib/crm/plattformen";
 import { TVASTEGSKALLA } from "@/lib/crm/plattformkalla";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -30,6 +31,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * i det läge där de visas. De skrivs aldrig till lagring, adress eller konsol, och
  * försvinner när läget byts eller sidan lämnas. Lämnar man sidan medan koderna står
  * frågar sidan först, eftersom de inte går att få fram igen.
+ *
+ * Efter aktiveringen har kontot tvåfaktor men sessionen har inte gått igenom den,
+ * och `getPlatformAdmin()` (lib/auth/admin.ts) svarar då null: adminytan och
+ * CRM:et öppnas först efter en ny inloggning med kod. Det sägs i steget med koderna
+ * och i läget På direkt efteråt, med skalets egen Logga ut (Skalet.tsx, samma som
+ * arbetsytemenyn).
  */
 export function TvastegSektion({ kalla = TVASTEGSKALLA }: Readonly<{ kalla?: Tvastegskalla }>) {
   return (
@@ -51,6 +58,10 @@ function Innehall({ kalla }: Readonly<{ kalla: Tvastegskalla }>) {
   const [losenord, setLosenord] = useState("");
   const [utfall, setUtfall] = useState<Utfall>(null);
   const [arbetar, setArbetar] = useState(false);
+  // Sant från att koderna sparats tills sidan lämnas: sessionen har inte gått igenom koden än.
+  const [nyssPa, setNyssPa] = useState(false);
+  const { loggaUt } = useSkaletsAtgarder();
+  const [loggarUt, setLoggarUt] = useState(false);
 
   // Koderna visas en gång: att lämna sidan medan de står är att förlora dem.
   useOsparat("tvasteg-koder", { sv: "återställningskoderna, som bara visas nu", en: "the recovery codes, which are only shown now" }, lage.typ === "koder");
@@ -115,6 +126,7 @@ function Innehall({ kalla }: Readonly<{ kalla: Tvastegskalla }>) {
       const svar = await kalla.avaktivera(kod);
       if (!svar.ok) return setUtfall({ text: TVASTEG_FEL[svar.fel], fel: true });
       setKod("");
+      setNyssPa(false);
       await lasOm();
       setUtfall({ text: { sv: "Tvåstegsverifieringen är avstängd.", en: "Two-step verification is turned off." }, fel: false });
     });
@@ -276,7 +288,42 @@ function Innehall({ kalla }: Readonly<{ kalla: Tvastegskalla }>) {
         </form>
       ) : null}
 
-      {lage.typ === "koder" ? <Aterstallningskoder koder={lage.koder} klar={() => void gor(lasOm)} upptagen={arbetar} /> : null}
+      {lage.typ === "koder" ? (
+        <Aterstallningskoder
+          koder={lage.koder}
+          klar={() =>
+            void gor(async () => {
+              setNyssPa(true);
+              await lasOm();
+            })
+          }
+          upptagen={arbetar}
+        />
+      ) : null}
+
+      {lage.typ === "pa" && nyssPa ? (
+        <Banner
+          status="warning"
+          container="card"
+          title={text({ sv: "Logga in igen med koden", en: "Sign in again with the code" })}
+          description={text({
+            sv: "Tvåstegsverifieringen är på, men den här inloggningen gick inte igenom den. Adminytan och Snajp CRM öppnas först efter en ny inloggning med kod. Byter du sida innan dess stängs de.",
+            en: "Two-step verification is on, but this sign-in did not go through it. The admin area and Snajp CRM open only after a new sign-in with a code. If you change page before then they close."
+          })}
+          endContent={
+            <Button
+              size="sm"
+              variant="primary"
+              label={text({ sv: "Logga ut", en: "Sign out" })}
+              isLoading={loggarUt}
+              onClick={() => {
+                setLoggarUt(true);
+                void loggaUt().finally(() => setLoggarUt(false));
+              }}
+            />
+          }
+        />
+      ) : null}
 
       {lage.typ === "pa" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -374,8 +421,14 @@ function Aterstallningskoder({ koder, klar, upptagen }: Readonly<{ koder: string
       <div className="flex flex-col gap-4">
         <Text color="secondary">
           {text({
-            sv: "Tvåstegsverifieringen är på. Har du inte telefonen kan du logga in med en av koderna nedan i stället för koden ur appen. Varje kod fungerar en gång. Koderna visas bara nu: spara dem i din lösenordshanterare. Logga sedan ut och in igen med koden: adminytan öppnas bara för en inloggning som gått igenom båda stegen.",
-            en: "Two-step verification is on. If you don't have your phone, you can sign in with one of the codes below instead of the app code. Each code works once. The codes are only shown now: save them in your password manager. Then sign out and back in with the code: the admin area only opens for a sign-in that passed both steps."
+            sv: "Tvåstegsverifieringen är på. Har du inte telefonen kan du logga in med en av koderna nedan i stället för koden ur appen. Varje kod fungerar en gång. Koderna visas bara nu: spara dem i din lösenordshanterare.",
+            en: "Two-step verification is on. If you don't have your phone, you can sign in with one of the codes below instead of the app code. Each code works once. The codes are only shown now: save them in your password manager."
+          })}
+        </Text>
+        <Text color="secondary">
+          {text({
+            sv: "Adminytan och Snajp CRM öppnas sedan först efter en ny inloggning med kod. Byter du sida innan dess stängs de, så spara koderna först och logga sedan ut och in igen.",
+            en: "The admin area and Snajp CRM then open only after a new sign-in with a code. If you change page before then they close, so save the codes first, then sign out and back in."
           })}
         </Text>
         <ol aria-label={text({ sv: "Återställningskoder", en: "Recovery codes" })} className="crm-kallkort grid w-fit grid-cols-1 gap-x-8 gap-y-2 rounded-[16px] px-5 py-4 font-mono text-[0.9375rem] text-ink sm:grid-cols-2">

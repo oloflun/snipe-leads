@@ -15,9 +15,12 @@ import { useLocale } from "@/lib/i18n";
 /**
  * Arbetsytans tillgång till CRM:et: okänd tills webbens väg `/crm/tillgang` svarat, sedan ja eller
  * saknas, eller `aktiveras` när arbetsytan inte är kopplad till en backend-kund än
- * (proxyns 409 `ej_aktiverad`, SK-157).
+ * (proxyns 409 `ej_aktiverad`, SK-157). `utanbesked`: svaret kom men var inget besked
+ * (5xx, nätfel). Skalet beter sig då som vid ja (CRM:et stängs inte för att svaret
+ * uteblev), men den som visar tilläggets läge (Inställningar, Tillägg) skiljer det från
+ * ett riktigt ja och visar aldrig en provperiod på det (lib/crm/konto.ts: `crmbesked`).
  */
-export type Tillgang = "okand" | "ja" | "saknas" | "aktiveras";
+export type Tillgang = "okand" | "ja" | "saknas" | "aktiveras" | "utanbesked";
 
 const Kontext = createContext<Tillgang>("okand");
 
@@ -40,7 +43,8 @@ export type Crmlage = "ja" | "nej" | "okant";
 export function useCrmlage(): Crmlage {
   const tillgang = useTillgang();
   const { addons } = useDashboard();
-  if (tillgang === "ja") return "ja";
+  // Utan besked håller skalet CRM:et öppet, som förut.
+  if (tillgang === "ja" || tillgang === "utanbesked") return "ja";
   if (tillgang === "saknas") return "nej";
   return addons.includes("crm") ? "ja" : "okant";
 }
@@ -76,7 +80,8 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
         // Bara beskedet om tillägget stänger CRM:et; andra fel visar varje vy själv.
         if (besked?.tillgang === "saknas") setTillgang("saknas");
         else if (besked?.tillgang === "aktiveras") setTillgang("aktiveras");
-        else setTillgang((t) => (t === "saknas" ? t : "ja"));
+        else if (besked?.tillgang === "ja") setTillgang((t) => (t === "saknas" ? t : "ja"));
+        else setTillgang((t) => (t === "saknas" ? t : "utanbesked"));
       });
     const saknas = () => setTillgang("saknas");
     window.addEventListener(TILLAGG_SAKNAS, saknas);

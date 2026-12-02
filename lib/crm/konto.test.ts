@@ -9,11 +9,14 @@ import {
   NOTIS_STANDARD,
   ROLLER,
   arEpostfel,
+  crmbesked,
+  hamtaNotisval,
   kontobesked,
   normaliseraEpost,
   notisratt,
   notiserAndrade,
   planlage,
+  produktnamn,
   provaInbjudan,
   rollAv,
   teamrakning,
@@ -78,9 +81,21 @@ test("vem som får göra vad i Team", () => {
 
 test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", () => {
   const lyckad = kontobesked("ny@exempelbolaget.test läggs till i arbetsytan nästa gång de loggar in. Skicka länken till dem — vi mejlar inte inbjudan automatiskt än.");
-  assert.ok(lyckad.sv.startsWith("ny@exempelbolaget.test läggs till i arbetsytan"));
+  assert.ok(lyckad.sv.startsWith("Inbjudan till ny@exempelbolaget.test är skapad."));
   assert.ok(!lyckad.sv.includes("—"), "tankstrecket ur serverns mening står inte i vyn");
-  assert.ok(lyckad.en.startsWith("ny@exempelbolaget.test is added to the workspace"));
+  assert.ok(lyckad.en.startsWith("The invite to ny@exempelbolaget.test is created."));
+  // Triggern on_auth_user_created körs bara när ett konto SKAPAS (db/migrations/006): kvittot
+  // säger det, säger att ett befintligt konto inte läggs till, och lovar ingen länk som inte finns.
+  assert.match(lyckad.sv, /skapar sitt konto/);
+  assert.match(lyckad.sv, /redan har ett Snajp-konto/);
+  assert.match(lyckad.sv, /kontakt@snajp\.se/);
+  assert.match(lyckad.en, /create their account/);
+  assert.match(lyckad.en, /already have a Snajp account/);
+  assert.match(lyckad.en, /kontakt@snajp\.se/);
+  for (const t of [lyckad.sv, lyckad.en]) {
+    assert.ok(!/länk|link/i.test(t), "ingen länk finns att skicka");
+    assert.ok(!/loggar in|sign in/i.test(t), "inloggningen lägger inte till ett befintligt konto");
+  }
   assert.equal(kontobesked("ny@exempelbolaget.test har redan en inbjudan som väntar.").en, "ny@exempelbolaget.test already has an invite waiting.");
   for (const sv of [
     "Skriv en giltig e-postadress.",
@@ -141,6 +156,24 @@ test("CRM-tillägget är dolt för en kund som inte har det, som i dagens katalo
   assert.equal(lagen(tillaggsrader(KATALOG, [], "okant", true)).crm, "kontrolleras");
 });
 
+test("bara ett riktigt ja ur backenden blir provperiod; inget besked blir aldrig det", () => {
+  // Backendens ja: provperioden (eller tillägget) räknas där.
+  assert.equal(crmbesked("ja", []), "ja");
+  assert.equal(crmbesked("saknas", []), "nej");
+  // Inget besked (5xx, nätfel): skalet håller CRM:et öppet, men tillägget kontrolleras.
+  assert.equal(crmbesked("utanbesked", []), "okant");
+  assert.equal(lagen(tillaggsrader(KATALOG, [], crmbesked("utanbesked", []), true)).crm, "kontrolleras");
+  assert.equal(lagen(tillaggsrader(KATALOG, [], crmbesked("utanbesked", []), false)).crm, undefined);
+  // Står tillägget i arbetsytans addons ingår det, besked eller inte.
+  assert.equal(lagen(tillaggsrader(KATALOG, ["crm"], crmbesked("utanbesked", ["crm"]), false)).crm, "ingar");
+  assert.equal(crmbesked("okand", ["crm"]), "ja");
+  assert.equal(crmbesked("okand", []), "okant");
+  // Arbetsytan är inte kopplad till agenterna än (proxyns 409 ej_aktiverad): ett eget läge, inte Kontrolleras.
+  assert.equal(crmbesked("aktiveras", []), "aktiveras");
+  assert.equal(lagen(tillaggsrader(KATALOG, [], "aktiveras", true)).crm, "aktiveras");
+  assert.equal(lagen(tillaggsrader(KATALOG, [], "aktiveras", false)).crm, undefined);
+});
+
 // ---- Notiser ---------------------------------------------------------------
 
 test("notiserna: sista händelsen av slår av mejlen, mejlen på utan händelse ger båda", () => {
@@ -153,6 +186,22 @@ test("notiserna: sista händelsen av slår av mejlen, mejlen på utan händelse 
   assert.deepEqual(vaxlaEpost({ epost: true, handelser: ["escalation"] }, false), { epost: false, handelser: ["escalation"] });
   // Ordningen följer listan, inte klickordningen.
   assert.deepEqual(vaxlaHandelse({ epost: true, handelser: ["escalation"] }, "lead", true).handelser, ["lead", "escalation"]);
+});
+
+test("hämtningen av notiserna: personens val, ingen session, eller fel utan något val", async () => {
+  const val = { epost: false, handelser: ["lead" as const] };
+  assert.deepEqual(await hamtaNotisval({ hamta: async () => val, spara: async () => ({ success: true }) }), { slag: "val", val });
+  // null är ingen session: standarden visas, men sparningen står stängd.
+  assert.deepEqual(await hamtaNotisval({ hamta: async () => null, spara: async () => ({ success: true }) }), { slag: "utanSession", val: NOTIS_STANDARD });
+  // Ett kastat fel bär inget val: inga växlar som ser ut att vara personens, och inget att spara över dem.
+  const fel = await hamtaNotisval({ hamta: async () => { throw new Error("Kunde inte spara."); }, spara: async () => ({ success: true }) });
+  assert.equal(fel.slag, "fel");
+  assert.ok(!("val" in fel));
+  assert.deepEqual(fel.slag === "fel" ? fel.besked : null, { sv: "Kunde inte spara.", en: "Could not save." });
+  const okand = await hamtaNotisval({ hamta: async () => { throw new Error("connection refused"); }, spara: async () => ({ success: true }) });
+  assert.deepEqual(okand.slag === "fel" ? okand.besked : null, { sv: "Notiserna gick inte att hämta.", en: "The notifications could not be loaded." });
+  const utanText = await hamtaNotisval({ hamta: async () => { throw "nej"; }, spara: async () => ({ success: true }) });
+  assert.deepEqual(utanText.slag === "fel" ? utanText.besked : null, { sv: "Notiserna gick inte att hämta.", en: "The notifications could not be loaded." });
 });
 
 test("ändrat jämförs på värdet, inte på ordningen", () => {

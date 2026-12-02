@@ -15,6 +15,7 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, grannfokus, useMedel, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
+import { KONTAKT_MEJL } from "@/components/marketing/copy";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { Skalrad, useKontolage } from "@/components/crm/app/installningar/Kontodelar";
@@ -191,8 +192,8 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
       </span>
       <span className="crm-raknefot-etikett">
         {text({
-          sv: "En inbjudan blir ett konto vid första inloggningen. En medlems roll går inte att byta här, och en medlem går inte att ta bort här.",
-          en: "An invite becomes an account at the first sign-in. A member's role cannot be changed here, and a member cannot be removed here."
+          sv: `Den inbjudna läggs till när hen skapar sitt konto med adressen. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}. En medlems roll går inte att byta här, och en medlem går inte att ta bort här.`,
+          en: `The invited person is added when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead. A member's role cannot be changed here, and a member cannot be removed here.`
         })}
       </span>
     </div>
@@ -234,8 +235,8 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
         icon={<Icon icon={Users} size="lg" color="secondary" />}
         title={text({ sv: "Du är ensam i arbetsytan", en: "You are the only one in the workspace" })}
         description={text({
-          sv: "Bjud in en kollega med adressen hen loggar in med. Läsbehörighet passar en extern kontakt som ska följa arbetet.",
-          en: "Invite a colleague with the address they sign in with. Read only suits an external contact who should follow the work."
+          sv: "Bjud in en kollega med adressen hen ska skapa sitt konto med. Läsbehörighet passar en extern kontakt som ska följa arbetet.",
+          en: "Invite a colleague with the address they will create their account with. Read only suits an external contact who should follow the work."
         })}
         actions={<HStack justify="center">{bjudInKnapp}</HStack>}
       />
@@ -311,8 +312,8 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
         titel={text({ sv: "Ta bort inbjudan?", en: "Remove the invite?" })}
         poster={tasBort ? [{ id: tasBort.id, namn: tasBort.label, under: text(ROLLNAMN[rollAv(tasBort.role)]) }] : []}
         forklaring={text({
-          sv: "Adressen läggs inte till i arbetsytan när den loggar in. Den går att bjuda in igen.",
-          en: "The address is not added to the workspace when it signs in. It can be invited again."
+          sv: "Adressen läggs inte till i arbetsytan när ett konto skapas med den. Den går att bjuda in igen.",
+          en: "The address is not added to the workspace when an account is created with it. It can be invited again."
         })}
         handling={text({ sv: "Ta bort inbjudan", en: "Remove invite" })}
         farlig
@@ -384,8 +385,8 @@ function BjudIn({
           <DialogHeader
             title={text({ sv: "Bjud in till arbetsytan", en: "Invite to the workspace" })}
             subtitle={text({
-              sv: "Personen läggs till nästa gång hen loggar in med adressen. Vi mejlar inte inbjudan, så skicka länken själv.",
-              en: "The person is added the next time they sign in with the address. We do not email the invite, so send the link yourself."
+              sv: `Personen läggs till när hen skapar sitt konto med adressen. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}. Vi mejlar inte inbjudan, så säg till personen själv.`,
+              en: `The person is added when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead. We do not email the invite, so tell the person yourself.`
             })}
             onOpenChange={(o) => !o && avbryt()}
           />

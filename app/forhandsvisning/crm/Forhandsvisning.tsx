@@ -23,7 +23,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
-import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, arPahittadYta, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
+import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, arPahittadYta, arPublikDemo, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
 import { svaraKomIgang } from "./svar/komigang";
@@ -755,8 +755,14 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
 
-  // Skalets fråga om tillägget (app/api/snajp-support/crm/tillgang/route.ts): alltid 200 med beskedet.
-  if (vag === "/tillgang") return json({ tillgang: tillaggSaknas ? "saknas" : "ja" });
+  // Skalets fråga om tillägget (app/api/snajp-support/crm/tillgang/route.ts): 200 med beskedet.
+  // `?tillagg=utanbesked`: backenden svarar inte (vägen skickar då 5xx vidare), och inget besked kommer.
+  if (vag === "/tillgang") {
+    if (!arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("tillagg") === "utanbesked") {
+      return json({ error: "Backenden svarade inte." }, 503);
+    }
+    return json({ tillgang: tillaggSaknas ? "saknas" : "ja" });
+  }
 
   // ?tillagg=saknas: arbetsytan har varken tillägget eller en provperiod (crm_v1.tillagg_saknas).
   if (tillaggSaknas) {

@@ -260,8 +260,9 @@ export function Forhandsgranskning({
         setFeedback(sparas);
         setLage((l) => (l ? { ...l, dokument: sparas } : l));
       } else setFeedback("");
-      // Modellens anmärkning när den inte kom i mål går före kvittot, ordagrant som i dag.
-      const anmarkning = svar && typeof svar === "object" && "anmarkning" in svar && typeof svar.anmarkning === "string" ? svar.anmarkning : "";
+      // Modellens anmärkning när den inte kom i mål går före kvittot, ordagrant som i dag. Bara med
+      // `granskning`: kundens önskemål får svenska anmärkningar också i det engelska gränssnittet.
+      const anmarkning = granskning && svar && typeof svar === "object" && "anmarkning" in svar && typeof svar.anmarkning === "string" ? svar.anmarkning : "";
       setKvitto(anmarkning ? { sv: anmarkning, en: anmarkning } : sparatText);
       await hamta(dokumentlage);
     } catch (orsak) {
@@ -299,6 +300,10 @@ export function Forhandsgranskning({
   // Versionen som gäller: backendens markering när den finns, annars den senaste.
   const aktivId = historik.some((v) => v.aktiv !== undefined) ? (historik.find((v) => v.aktiv)?.id ?? null) : (historik[0]?.id ?? null);
   const redigerbar = granskning?.redigerbar === true;
+  // Talen i dialogens fot i samma form som räknaren intill: "12 000" på svenska, "12,000" på engelska.
+  const talform = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
+  const efterTal = bakning ? talform((redigerbar ? utkast : bakning.dokument).length) : "";
+  const maxTal = talform(max);
   const sparbar = bakning && redigerbar ? sparbarGranskning({ dokument: utkast, tak: max, varning: bakning.varning, lastBorttagning: lastBort }) : { far: true, skal: null };
 
   return (
@@ -464,7 +469,9 @@ export function Forhandsgranskning({
                     <Banner status="warning" container="card" title={granskning.bekraftelse.titel} description={granskning.bekraftelse.text} />
                   ) : null}
                   {bakning.sammanfattning ? <Text>{bakning.sammanfattning}</Text> : null}
-                  {bakning.anmarkning ? <Banner status="info" container="card" title={text({ sv: "Anmärkning", en: "Note" })} description={bakning.anmarkning} /> : null}
+                  {/* Anmärkningen och Ej tillämpade bara med `granskning` (plattformens instruktioner): för kundens
+                      önskemål svarar servern på svenska också i det engelska gränssnittet, och där ritas de inte, som före steg 5.6. */}
+                  {granskning && bakning.anmarkning ? <Banner status="info" container="card" title={text({ sv: "Anmärkning", en: "Note" })} description={bakning.anmarkning} /> : null}
                   {bakning.varning ? <Banner status="warning" container="card" title={text({ sv: "Tänk på", en: "Note" })} description={bakning.varning} /> : null}
                   {/* Kryssrutan står vid varningen, så att den syns utan att rulla: Spara är låst tills den är ikryssad. */}
                   {redigerbar && bakning.varning ? (
@@ -480,7 +487,7 @@ export function Forhandsgranskning({
                   ) : (
                     <Andringslista andringar={bakning.andringar} />
                   )}
-                  {bakning.ej_tillampade?.length ? (
+                  {granskning && bakning.ej_tillampade?.length ? (
                     <div className="flex flex-col gap-1.5">
                       <Etikett>{text({ sv: "Ej tillämpade", en: "Not applied" })}</Etikett>
                       <ul className="flex flex-col gap-1 text-[0.875rem] leading-6 text-ink-muted">
@@ -525,7 +532,7 @@ export function Forhandsgranskning({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-[0.8125rem] tabular-nums text-ink-muted">
                   {bakning
-                    ? text({ sv: `Dokumentet blir ${(redigerbar ? utkast : bakning.dokument).length} av ${max} tecken`, en: `The document becomes ${(redigerbar ? utkast : bakning.dokument).length} of ${max} characters` })
+                    ? text({ sv: `Dokumentet blir ${efterTal} av ${maxTal} tecken`, en: `The document becomes ${efterTal} of ${maxTal} characters` })
                     : ""}
                 </span>
                 <HStack gap={2}>

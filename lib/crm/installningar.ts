@@ -201,7 +201,7 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     nyckel: "dataskydd",
     grupp: "kontot",
     namn: { sv: "Dataskydd", en: "Data protection" },
-    beskrivning: { sv: "Registerutdrag, rättelse och radering för en person.", en: "Access, correction and erasure for a person." },
+    beskrivning: { sv: "Vägen för en begäran om en persons uppgifter.", en: "How to send a request about a person's data." },
     ikon: Lock,
     // Steg 5.5: DataskyddSektion.tsx (IN-143). Ingen ändpunkt: vägen är ett mejl till Snajp.
     byggd: true

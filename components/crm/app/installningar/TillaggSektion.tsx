@@ -5,12 +5,12 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Objektikon } from "@/components/crm/app/kit";
-import { useCrmlage } from "@/components/crm/app/Tillagg";
+import { useTillgang } from "@/components/crm/app/Tillagg";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { mejlaOss } from "@/components/marketing/copy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { addonCatalog } from "@/lib/addons";
-import { tillaggsrader, type Tillaggslage } from "@/lib/crm/konto";
+import { crmbesked, tillaggsrader, type Tillaggslage } from "@/lib/crm/konto";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { Puzzle } from "lucide-react";
 // .crm-tabellram, också när sidan öppnas direkt.
@@ -20,7 +20,8 @@ const LAGE: Record<Tillaggslage, { etikett: Localized; badge: "yellow" | "neutra
   ingar: { etikett: { sv: "Ingår", en: "Included" }, badge: "yellow" },
   provperiod: { etikett: { sv: "Provperiod", en: "Trial" }, badge: "blue" },
   tillval: { etikett: { sv: "Tillval", en: "Optional" }, badge: "neutral" },
-  kontrolleras: { etikett: { sv: "Kontrolleras", en: "Checking" }, badge: "neutral" }
+  kontrolleras: { etikett: { sv: "Kontrolleras", en: "Checking" }, badge: "neutral" },
+  aktiveras: { etikett: { sv: "Aktiveras", en: "Being activated" }, badge: "neutral" }
 };
 
 /**
@@ -29,8 +30,11 @@ const LAGE: Record<Tillaggslage, { etikett: Localized; badge: "yellow" | "neutra
  * components/settings/AddonSettings.tsx (katalogen i lib/addons.ts, i fast
  * ordning, ett dolt tillägg bara när det gäller arbetsytan, "Hör av er" som
  * mejl). Snajp CRM står på samma lista som de andra, med skalets besked om
- * tillgången (Tillagg.tsx: `useCrmlage`), eftersom provperioden bara räknas i
- * backenden. Kunden slår inte på något själv: inget skrivs här.
+ * tillgången (Tillagg.tsx: `useTillgang`), eftersom provperioden bara räknas i
+ * backenden. Bara backendens ja blir Provperiod: kom inget besked (5xx, nätfel)
+ * står Kontrolleras, och en arbetsyta som inte är kopplad till agenterna än står
+ * som Aktiveras (lib/crm/konto.ts: `crmbesked`). Kunden slår inte på något själv:
+ * inget skrivs här.
  *
  * IN-094 (plattformsadmin slår på och av tillägg per kund) är adminytans och
  * byggs inte här; plattformsadmin får en rad om var det görs.
@@ -38,10 +42,10 @@ const LAGE: Record<Tillaggslage, { etikett: Localized; badge: "yellow" | "neutra
 export function TillaggSektion() {
   const { text, locale } = useLocale();
   const { addons, isPlatformAdmin } = useDashboard();
-  const crm = useCrmlage();
+  const crm = crmbesked(useTillgang(), addons);
   const rader = useMemo(() => tillaggsrader(addonCatalog, addons, crm, isPlatformAdmin), [addons, crm, isPlatformAdmin]);
   const ingar = rader.filter((r) => r.lage === "ingar" || r.lage === "provperiod").length;
-  const tillval = rader.length - ingar;
+  const tillval = rader.filter((r) => r.lage === "tillval").length;
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
 
   return (
@@ -53,7 +57,7 @@ export function TillaggSektion() {
             return (
               <ListItem
                 key={spec.key}
-                startContent={<Objektikon ikon={Puzzle} ton={lage === "tillval" || lage === "kontrolleras" ? "mineral" : "ockra"} storlek={28} />}
+                startContent={<Objektikon ikon={Puzzle} ton={lage === "ingar" || lage === "provperiod" ? "ockra" : "mineral"} storlek={28} />}
                 label={<span className="font-semibold text-ink">{text(spec.name)}</span>}
                 description={
                   <span className="flex flex-col gap-1.5 pt-0.5">
@@ -61,6 +65,11 @@ export function TillaggSektion() {
                     {lage === "provperiod" ? (
                       <span className="text-[0.8125rem] leading-5 text-ink-muted">
                         {text({ sv: "Ingår fritt under provperioden.", en: "Included free during the trial." })}
+                      </span>
+                    ) : null}
+                    {lage === "aktiveras" ? (
+                      <span className="text-[0.8125rem] leading-5 text-ink-muted">
+                        {text({ sv: "Snajp CRM är redo när arbetsytan kopplats till agenterna.", en: "Snajp CRM is ready once the workspace has been connected to the agents." })}
                       </span>
                     ) : null}
                     {lage === "tillval" ? (

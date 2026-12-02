@@ -7,11 +7,13 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Panelkort } from "@/components/crm/app/kit";
+import { Felruta } from "@/components/crm/app/Sida";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { Skalrad, useKontolage } from "@/components/crm/app/installningar/Kontodelar";
 import { OsparatSkydd, useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, Vaxelrad } from "@/components/crm/app/installningar/iris/delar";
-import { NOTIS_STANDARD, kontobesked, notiserAndrade, notisratt, vaxlaEpost, vaxlaHandelse, type Notishandelse, type Notiskalla, type Notisval } from "@/lib/crm/konto";
+import { CrmFel } from "@/lib/crm/api";
+import { NOTIS_STANDARD, hamtaNotisval, kontobesked, notiserAndrade, notisratt, vaxlaEpost, vaxlaHandelse, type Notishandelse, type Notiskalla, type Notisval, type Text } from "@/lib/crm/konto";
 import { NOTISKALLA } from "@/lib/crm/kontokalla";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -30,6 +32,15 @@ const HANDELSER: { nyckel: Notishandelse; etikett: Localized; beskrivning: Local
  * Händelserna står kvar nedtonade när mejlen är av, så att man ser vad man tackar
  * ja till. Sista händelsen av slår av mejlen, och mejlen på utan vald händelse
  * ger båda tillbaka, som servern sparar (lib/crm/konto.ts).
+ *
+ * Går hämtningen inte att göra står felet med Försök igen, och inga växlar ritas:
+ * standarden hade sett ut som personens val, och en sparning hade skrivit den
+ * över det personen faktiskt valt (granskningen av steg 5.5). Sparningen står då
+ * stängd, som utan session.
+ *
+ * Texterna är dagens sidas, ordagrant: ingen kod läser `notification_preferences`
+ * i dag, så sektionen lovar inte mer än dagens sida gör (kvittot om
+ * inloggningsadressen står bara i kvittot, som där).
  *
  * Läsrollen får ändra sina egna notiser: valet är personligt och har ingen
  * läsrollsspärr i dag (IN-121, app-08 Oklarhet 5). Under ett kundbesök hämtas och
@@ -56,23 +67,24 @@ function Innehall({ kalla }: Readonly<{ kalla: Notiskalla }>) {
   const [sparat, setSparat] = useState<Notisval | null>(null);
   const [val, setVal] = useState<Notisval>(NOTIS_STANDARD);
   const [saknasSession, setSaknasSession] = useState(false);
+  const [hamtfel, setHamtfel] = useState<Text | null>(null);
   const [sparar, setSparar] = useState(false);
   const [utfall, setUtfall] = useState<{ text: Localized; fel: boolean } | null>(null);
 
   const hamta = useCallback(async () => {
     if (!r.lasa) return;
-    try {
-      const rad = await kalla.hamta();
-      // null är ingen session eller ingen databas, inte "inga notiser": standarden visas men kan inte sparas.
-      setSaknasSession(rad === null);
-      const v = rad ?? NOTIS_STANDARD;
-      setSparat(v);
-      setVal(v);
-    } catch (orsak) {
-      setSparat(NOTIS_STANDARD);
-      setVal(NOTIS_STANDARD);
-      setUtfall({ text: orsak instanceof Error && orsak.message ? kontobesked(orsak.message) : { sv: "Notiserna gick inte att hämta.", en: "The notifications could not be loaded." }, fel: true });
+    setHamtfel(null);
+    const svar = await hamtaNotisval(kalla);
+    if (svar.slag === "fel") {
+      // Inget val att visa: inga växlar, ingen sparning (lib/crm/konto.ts: hamtaNotisval).
+      setSparat(null);
+      setHamtfel(svar.besked);
+      return;
     }
+    // utanSession är ingen session eller ingen databas, inte "inga notiser": standarden visas men kan inte sparas.
+    setSaknasSession(svar.slag === "utanSession");
+    setSparat(svar.val);
+    setVal(svar.val);
   }, [kalla, r.lasa]);
 
   useEffect(() => {
@@ -81,7 +93,7 @@ function Innehall({ kalla }: Readonly<{ kalla: Notiskalla }>) {
 
   const andrat = useMemo(() => sparat != null && notiserAndrade(sparat, val), [sparat, val]);
   useOsparat("notiser", { sv: "notiserna", en: "the notifications" }, andrat);
-  const far = r.far && !saknasSession;
+  const far = r.far && !saknasSession && !hamtfel && sparat != null;
 
   async function spara() {
     if (!far || sparar) return;
@@ -124,6 +136,14 @@ function Innehall({ kalla }: Readonly<{ kalla: Notiskalla }>) {
 
   const titel = text({ sv: "Mejlnotiser", en: "Email notifications" });
 
+  if (hamtfel) {
+    return (
+      <div className="pt-2">
+        <Felruta fel={new CrmFel(hamtfel, 0, null)} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
+      </div>
+    );
+  }
+
   if (sparat == null) {
     return (
       <div className="pt-2" role="status" aria-busy="true" aria-label={text({ sv: "Hämtar notiserna", en: "Loading the notifications" })}>
@@ -149,13 +169,7 @@ function Innehall({ kalla }: Readonly<{ kalla: Notiskalla }>) {
   return (
     <div className="flex flex-col gap-1 pt-2">
       <Skalrad skal={skal} />
-      <Panelkort
-        titel={titel}
-        fot={text({
-          sv: "Mejlen går till adressen du loggar in med. Valet gäller bara dig, inte dina kollegor.",
-          en: "The emails go to the address you sign in with. The choice applies only to you, not your colleagues."
-        })}
-      >
+      <Panelkort titel={titel}>
         <div className="flex flex-col gap-4">
           <Vaxelrad
             etikett={text({ sv: "Mejla mig", en: "Email me" })}
@@ -187,7 +201,7 @@ function Innehall({ kalla }: Readonly<{ kalla: Notiskalla }>) {
           <Utfallsrad utfall={utfall ?? (saknasSession ? { text: { sv: "Kräver inloggning.", en: "Requires sign-in." }, fel: false } : null)}>
             <Button
               variant="primary"
-              label={text({ sv: "Spara notiserna", en: "Save notifications" })}
+              label={text({ sv: "Spara notisinställningarna", en: "Save notification settings" })}
               isLoading={sparar}
               isDisabled={!far || !andrat}
               tooltip={skrivEpost.skal ?? (!andrat ? text({ sv: "Inget är ändrat sedan det sparades.", en: "Nothing has changed since it was saved." }) : undefined)}

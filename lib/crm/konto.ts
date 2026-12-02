@@ -120,10 +120,12 @@ export function notisratt(l: Kontolage): Kontoratt {
 
 const BESKED: { monster: RegExp; ut: (m: RegExpMatchArray) => Text }[] = [
   {
+    // Serverns mening säger "nästa gång de loggar in", men triggern on_auth_user_created
+    // (db/migrations/006_auth_selfheal.sql) körs bara när ett konto SKAPAS, och någon länk finns inte.
     monster: /^(.+) läggs till i arbetsytan nästa gång de loggar in\./,
     ut: (m) => ({
-      sv: `${m[1]} läggs till i arbetsytan nästa gång de loggar in. Skicka länken till dem: vi mejlar inte inbjudan automatiskt än.`,
-      en: `${m[1]} is added to the workspace the next time they sign in. Send them the link: we do not email the invite automatically yet.`
+      sv: `Inbjudan till ${m[1]} är skapad. Personen läggs till i arbetsytan när hen skapar sitt konto med adressen. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se. Vi mejlar inte inbjudan, så säg till personen själv.`,
+      en: `The invite to ${m[1]} is created. The person is added to the workspace when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead. We do not email the invite, so tell the person yourself.`
     })
   },
   {
@@ -169,6 +171,15 @@ export type Paketid = "support" | "leads" | "duo";
  */
 const PAKET_FOR_PRODUKTER: Record<string, Paketid> = { leads: "leads", support: "support", "leads+support": "duo" };
 
+/**
+ * Produkternas namn för en plan som inte är ett av paketen (IN-091). `namn` är
+ * paketens och tilläggets namn (lib/pricing.ts); en produkt utan namn där visas
+ * med sin nyckel, som dagens sida visar alla.
+ */
+export function produktnamn(produkter: readonly string[], namn: Readonly<Record<string, Text>>): Text[] {
+  return produkter.map((p) => namn[p] ?? { sv: p, en: p });
+}
+
 export function planlage(produkter: readonly string[]): { slag: "paket"; id: Paketid } | { slag: "manuell" } | { slag: "ingen" } {
   if (produkter.length === 0) return { slag: "ingen" };
   const id = PAKET_FOR_PRODUKTER[[...produkter].sort().join("+")];
@@ -179,11 +190,33 @@ export function planlage(produkter: readonly string[]): { slag: "paket"; id: Pak
 // Tillägg
 // ---------------------------------------------------------------------------
 
-/** CRM-tilläggets läge ur skalets fråga (components/crm/app/Tillagg.tsx: `useCrmlage`). */
-export type Crmlage = "ja" | "nej" | "okant";
+/**
+ * CRM-tilläggets läge i listan: ja (backenden svarade ja, eller tillägget står i
+ * `addons`), nej, okänt (inget besked än, eller inget besked alls), eller
+ * aktiveras (arbetsytan är inte kopplad till agenterna än).
+ */
+export type Crmlage = "ja" | "nej" | "okant" | "aktiveras";
 
-/** Ingår (i arbetsytans `addons`), provperiod (bara CRM:et), tillval, eller kontrolleras (CRM:et innan svaret kommit). */
-export type Tillaggslage = "ingar" | "provperiod" | "tillval" | "kontrolleras";
+/**
+ * Skalets tillgång (components/crm/app/Tillagg.tsx: `Tillgang`). `utanbesked` är ett
+ * svar som inte var ett besked (5xx, nätfel): skalet håller CRM:et öppet då, men
+ * det är inget ja om tillägget.
+ */
+export type Skaltillgang = "okand" | "ja" | "saknas" | "aktiveras" | "utanbesked";
+
+/**
+ * Tilläggets läge ur skalets tillgång. Bara backendens ja blir ja (provperioden
+ * räknas bara där); utan besked vet vi bara det som står i arbetsytans `addons`.
+ */
+export function crmbesked(tillgang: Skaltillgang, addons: readonly string[]): Crmlage {
+  if (tillgang === "ja") return "ja";
+  if (tillgang === "saknas") return "nej";
+  if (tillgang === "aktiveras") return "aktiveras";
+  return addons.includes("crm") ? "ja" : "okant";
+}
+
+/** Ingår (i arbetsytans `addons`), provperiod (bara CRM:et), tillval, kontrolleras (inget besked), eller aktiveras. */
+export type Tillaggslage = "ingar" | "provperiod" | "tillval" | "kontrolleras" | "aktiveras";
 
 /**
  * Katalogen (lib/addons.ts) som en lista, med CRM-tillägget på samma rad som de
@@ -201,7 +234,7 @@ export function tillaggsrader<T extends { key: string; dold?: boolean }>(
   for (const spec of katalog) {
     let lage: Tillaggslage;
     if (addons.includes(spec.key)) lage = "ingar";
-    else if (spec.key === "crm") lage = crm === "ja" ? "provperiod" : crm === "okant" ? "kontrolleras" : "tillval";
+    else if (spec.key === "crm") lage = crm === "ja" ? "provperiod" : crm === "okant" ? "kontrolleras" : crm === "aktiveras" ? "aktiveras" : "tillval";
     else lage = "tillval";
     const galler = lage === "ingar" || lage === "provperiod";
     if (spec.dold && !galler && !admin) continue;
@@ -227,6 +260,25 @@ export type Notiskalla = {
   hamta: () => Promise<Notisval | null>;
   spara: (val: Notisval) => Promise<{ success: boolean; error?: string }>;
 };
+
+/**
+ * Hämtningen av personens val. `fel` bär inget val: vyn ritar då inga växlar som
+ * ser ut att vara personens och stänger sparningen, så att standarden aldrig
+ * sparas över det personen valt. `utanSession` (null) visar standarden men
+ * sparar inte, som dagens sida.
+ */
+export type Notishamtning = { slag: "val"; val: Notisval } | { slag: "utanSession"; val: Notisval } | { slag: "fel"; besked: Text };
+
+export async function hamtaNotisval(kalla: Notiskalla): Promise<Notishamtning> {
+  try {
+    const rad = await kalla.hamta();
+    return rad === null ? { slag: "utanSession", val: NOTIS_STANDARD } : { slag: "val", val: rad };
+  } catch (orsak) {
+    // En känd mening får sitt par; en okänd (ramverkets eller databasens) ersätts av vår, på båda språken.
+    const kand = orsak instanceof Error && orsak.message ? kontobesked(orsak.message) : null;
+    return { slag: "fel", besked: kand && kand.sv !== kand.en ? kand : { sv: "Notiserna gick inte att hämta.", en: "The notifications could not be loaded." } };
+  }
+}
 
 /** En händelse av eller på. Sista av slår av mejlen, som servern gör (ett "på utan något" finns inte). */
 export function vaxlaHandelse(val: Notisval, nyckel: Notishandelse, pa: boolean): Notisval {

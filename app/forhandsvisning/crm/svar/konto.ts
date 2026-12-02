@@ -12,7 +12,7 @@
  * Plan, Tillägg, Tema och Dataskydd läser bara skalets läge och behöver inga svar.
  *
  * Lägen i adressen, för bilderna: `?team=tom` (bara du), `?team=fel` (listan går inte
- * att hämta), `?notiser=fel` (sparningen faller). Aldrig i den publika demon (/demo).
+ * att hämta), `?notiser=fel` (sparningen faller), `?notiser=hamtfel` (hämtningen faller). Aldrig i den publika demon (/demo).
  *
  * Allt är påhittat (Exempelbolaget AB, domänen .test). Skrivningar ändrar datan tills
  * sidan laddas om, så att flödet går att följa.
@@ -68,6 +68,7 @@ let notiser: Notisval = { epost: true, handelser: ["escalation"] };
 export const FORHANDS_NOTISKALLA: Notiskalla = {
   async hamta() {
     await vanta(300);
+    if (lage("notiser") === "hamtfel") throw new Error("Notiserna gick inte att hämta.");
     return { epost: notiser.epost, handelser: [...notiser.handelser] };
   },
   async spara(val) {
