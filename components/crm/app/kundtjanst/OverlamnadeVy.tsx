@@ -1,5 +1,6 @@
 "use client";
 
+import "@/components/crm/app/crm-vyer.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CornerUpLeft, HandHelping, RefreshCw, SearchX } from "lucide-react";

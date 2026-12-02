@@ -621,6 +621,28 @@ export function klartextnycklar(fs: readonly Forfraganutkast[]): Klartextnyckel[
   return fs.flatMap((f, i) => f.headers.flatMap((h, j) => (arKlartextnyckel(h) ? [{ forfragan: i, rubrik: j, namn: h.namn.trim() }] : [])));
 }
 
+/**
+ * Varningen när en inklistrad konfiguration bär nycklar i klartext, med rubrikerna
+ * uppräknade: ental för en ("Rubriken X bär"), flertal för flera ("Rubrikerna X och
+ * Y bär"), på båda språken. Samma namn räknas en gång.
+ */
+export function klartextvarning(namn: readonly string[]): Text {
+  const unika = [...new Set(namn)];
+  const lista = (och: string) => (unika.length <= 1 ? (unika[0] ?? "") : `${unika.slice(0, -1).join(", ")} ${och} ${unika[unika.length - 1]}`);
+  const sv = lista("och");
+  const en = lista("and");
+  if (unika.length > 1) {
+    return {
+      sv: `Rubrikerna ${sv} bär värden utan {{hemlighet.namn}}. Som det står sparas de i konfigurationen och syns för alla som kan öppna inställningarna. Flytta dem till nycklarna, så sparas de krypterade och visas aldrig.`,
+      en: `The headers ${en} have values without {{hemlighet.name}}. As it stands they are saved in the configuration and visible to anyone who can open the settings. Move them to the keys, and they are stored encrypted and never shown.`
+    };
+  }
+  return {
+    sv: `Rubriken ${sv} bär ett värde utan {{hemlighet.namn}}. Som det står sparas det i konfigurationen och syns för alla som kan öppna inställningarna. Flytta det till nycklarna, så sparas det krypterat och visas aldrig.`,
+    en: `The header ${en} has a value without {{hemlighet.name}}. As it stands it is saved in the configuration and visible to anyone who can open the settings. Move it to the keys, and it is stored encrypted and never shown.`
+  };
+}
+
 /** Ett ledigt nyckelnamn för rubriken: `token` för Authorization, annars rubrikens namn som slug. */
 export function nyckelnamnFor(rubrik: string, upptagna: readonly string[]): string {
   const bas = /^authorization$/i.test(rubrik.trim()) ? "token" : slug(rubrik, 36).replace(/^(\d)/, "n$1") || "nyckel";

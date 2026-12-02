@@ -1,5 +1,7 @@
 "use client";
 
+import "@/components/crm/app/crm-vyer.css";
+
 /**
  * NYTT MÖNSTER (steg 5.8): chattvyn. Ett samtal med en agent i bladet: flödet
  * med bubblor och kort som rullar, och fältet att skriva i fast i bladets

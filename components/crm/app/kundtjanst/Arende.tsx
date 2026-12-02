@@ -69,7 +69,8 @@ export function Arende({
   id,
   vy,
   version,
-  grupp = 1,
+  grupp = null,
+  oppnaSenaste,
   bearbetar,
   tillbaka,
   fokusera,
@@ -78,8 +79,14 @@ export function Arende({
 }: Readonly<{
   id: string;
   vy: Arendevy;
-  /** Att hantera (SU-042): hur många larm med samma ämne raden står för. Det öppnade är det senaste. */
-  grupp?: number;
+  /**
+   * Att hantera (SU-042): gruppen av larm med samma ämne som det öppnade hör till
+   * (`larmgrupp` i lib/crm/arenden.ts), när den är större än ett. Det öppnade kan
+   * vara ett äldre larm i gruppen (`?arende=` i adressen).
+   */
+  grupp?: { antal: number; senaste: string; arSenaste: boolean } | null;
+  /** Öppnar gruppens senaste larm, när ett äldre står öppet. */
+  oppnaSenaste?: (id: string) => void;
   /** Listans hämtning: ärendet läser om sig när listan gjort det. */
   version: number;
   /** Listan läses om efter testmail eller synk: bara då läser agenten ett nytt mejl. */
@@ -388,15 +395,27 @@ export function Arende({
         />
       ) : null}
 
-      {grupp > 1 ? (
+      {grupp && grupp.antal > 1 ? (
         <Banner
           status="info"
           container="card"
-          title={text({ sv: `${grupp} larm med samma ämne`, en: `${grupp} alerts with the same subject` })}
-          description={text({
-            sv: "Listan visar dem som en rad, och det här är det senaste. De äldre står kvar i Att hantera.",
-            en: "The list shows them as one row, and this is the latest. The older ones stay in To handle."
-          })}
+          title={text({ sv: `Ett av ${grupp.antal} larm med samma ämne`, en: `One of ${grupp.antal} alerts with the same subject` })}
+          description={
+            grupp.arSenaste
+              ? text({
+                  sv: "Listan visar dem som en rad, och det här är det senaste. De äldre står kvar i Att hantera.",
+                  en: "The list shows them as one row, and this is the latest. The older ones stay in To handle."
+                })
+              : text({
+                  sv: "Det här är ett äldre larm. Listan visar gruppen som en rad, med det senaste larmet.",
+                  en: "This is an older alert. The list shows the group as one row, with the latest alert."
+                })
+          }
+          endContent={
+            !grupp.arSenaste && oppnaSenaste ? (
+              <Button size="sm" variant="secondary" label={text({ sv: "Öppna det senaste", en: "Open the latest" })} onClick={() => oppnaSenaste(grupp.senaste)} />
+            ) : undefined
+          }
         />
       ) : null}
 

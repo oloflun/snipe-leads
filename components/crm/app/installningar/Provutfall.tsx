@@ -5,7 +5,7 @@ import { CircleCheck, CircleX } from "lucide-react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { useArbetsytenyckel } from "@/components/crm/app/arbetsytenyckel";
 import { behallProv, fastText, glomProv, lasProv, skrivProv, sparbart, type Provutfall } from "@/lib/crm/provutfall";
 import { useLocale } from "@/lib/i18n";
 
@@ -39,8 +39,8 @@ const lagring = () => {
  * används kundbesökets slug och sist namnet.
  */
 export function useProvnyckel(omrade: string): string {
-  const { identitet, impersonation, workspaceName } = useDashboard();
-  return `snajp.crm.${omrade}.prov:${identitet ?? impersonation?.slug ?? workspaceName ?? ""}`;
+  // Den delade nyckeln (components/crm/app/arbetsytenyckel.ts), utan rot: samma nyckel som förut.
+  return useArbetsytenyckel(`snajp.crm.${omrade}.prov`);
 }
 
 export function useSenasteProv(nyckel: string) {

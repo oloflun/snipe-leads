@@ -1,8 +1,9 @@
 "use client";
 
+import "@/components/crm/app/crm-vyer.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, BookOpen, Bot, Check, CheckCheck, Clock, Gavel, History, Lightbulb, ListFilter, MessageCircle, PenLine, Tag, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Bot, Check, CheckCheck, Clock, Gavel, History, Lightbulb, ListFilter, MessageCircle, PenLine, Tag, X } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -19,22 +20,28 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Andringslista } from "@/components/crm/app/Forhandsgranskning";
 import { Kolumnrubrik, Objektikon, Tabellskelett, Vyval, grannfokus, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { ArbetsytanAktiveras, Felruta, Sida, arEjAktiverad } from "@/components/crm/app/Sida";
+import { useSparatBesked } from "@/components/crm/app/arbetsytenyckel";
 import { arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
 import { fackNamn } from "@/lib/crm/arenden";
 import { sektionsvag } from "@/lib/crm/installningar";
 import {
+  OKANT_FORSLAG,
   TAK,
   agentNamn,
   andring,
+  beslutstext,
   beslutsutfall,
   delar,
   domNamn,
+  efterFel,
   filtrera,
+  forslagslage,
   historik,
   kanAvgoras,
   laddfel,
+  redanAvgjort,
   slagNamn,
   statusNamn,
   type Agentval,
@@ -63,27 +70,13 @@ function sattParam(nyckel: string, varde: string | null) {
 
 /**
  * Det senaste beslutets utfall står kvar efter en omladdning, i den här fliken och
- * en kvart (samma regel som Ärendens besked). Förslaget självt står i Historik.
+ * en kvart (samma regel som Ärendens besked), per arbetsyta och rot
+ * (`useSparatBesked`): ett besked med en artikelrubrik ur förhandsvisningen eller en
+ * annan arbetsyta står aldrig över den här listan. Förslaget självt står i Historik.
  */
-const BESKED_NYCKEL = "snajp.crm.larande.besked";
-const BESKED_MS = 15 * 60_000;
-type Besked = { text: Localized; ton: "ok" | "fel" };
-function lasBesked(): Besked | null {
-  try {
-    const r = JSON.parse(window.sessionStorage.getItem(BESKED_NYCKEL) ?? "null") as (Besked & { tid: number }) | null;
-    return r && Date.now() - r.tid < BESKED_MS ? { text: r.text, ton: r.ton } : null;
-  } catch {
-    return null;
-  }
-}
-function sparaBesked(b: Besked | null) {
-  try {
-    if (b) window.sessionStorage.setItem(BESKED_NYCKEL, JSON.stringify({ ...b, tid: Date.now() }));
-    else window.sessionStorage.removeItem(BESKED_NYCKEL);
-  } catch {
-    // Utan lagring står beskedet kvar tills sidan laddas om.
-  }
-}
+type Besked = { text: Localized; ton: "ok" | "fel" | "varning" };
+/** Panelens besked: fel och varningar vid knapparna, "redan avgjort" vid beslutet. */
+type Panelbesked = { text: Localized; ton: "fel" | "varning" | "info" | "ok" };
 
 /** Ett laddningsfel i OV-089:s ord: 5xx som att tjänsten inte svarar. Proxyns koder (läsroll, ej aktiverad, offline) står kvar. */
 function laddningsfel(e: unknown): unknown {
@@ -151,68 +144,116 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const [domar, setDomar] = useState<Dom[] | null>(null);
   const nr = useRef(0);
 
-  const hamta = useCallback(async () => {
+  /**
+   * Läser alla tre listorna och sätter dem tillsammans (så att ett förslag aldrig står
+   * i ingen av dem mellan två svar). Svarar med det som lästes, också när en senare
+   * hämtning hunnit före, så att beslutet kan pröva förslagets läge på färsk data.
+   */
+  const hamta = useCallback(async (): Promise<{ vantar: Forslag[] | null; avgjorda: Forslag[] | null }> => {
     const mitt = ++nr.current;
-    await Promise.all([
-      hamtaForslag("ny")
-        .then((r) => {
-          if (mitt !== nr.current) return;
-          setVantar(r);
-          setFel(null);
-        })
-        .catch((e) => mitt === nr.current && setFel(laddningsfel(e))),
-      Promise.all([hamtaForslag("godkand"), hamtaForslag("avfard")])
-        .then(([g, a]) => {
-          if (mitt !== nr.current) return;
-          setAvgjorda(historik(g, a));
-          setHistorikfel(null);
-        })
-        .catch((e) => mitt === nr.current && setHistorikfel(laddningsfel(e))),
-      // Domarna är en läsvy: ett hämtningsfel döljs och listan blir tom, som i dag (OV-086).
+    const [ny, avgj, dom] = await Promise.allSettled([
+      hamtaForslag("ny"),
+      Promise.all([hamtaForslag("godkand"), hamtaForslag("avfard")]).then(([g, a]) => historik(g, a)),
       arendeAnrop<{ feedback?: Dom[] }>("/agent/feedback")
-        .then((s) => mitt === nr.current && setDomar(s?.feedback ?? []))
-        .catch(() => mitt === nr.current && setDomar([]))
     ]);
+    if (mitt === nr.current) {
+      if (ny.status === "fulfilled") {
+        setVantar(ny.value);
+        setFel(null);
+      } else setFel(laddningsfel(ny.reason));
+      if (avgj.status === "fulfilled") {
+        setAvgjorda(avgj.value);
+        setHistorikfel(null);
+      } else setHistorikfel(laddningsfel(avgj.reason));
+      // Domarna är en läsvy: ett hämtningsfel döljs och listan blir tom, som i dag (OV-086).
+      setDomar(dom.status === "fulfilled" ? (dom.value?.feedback ?? []) : []);
+    }
+    return { vantar: ny.status === "fulfilled" ? ny.value : null, avgjorda: avgj.status === "fulfilled" ? avgj.value : null };
   }, []);
   useEffect(() => {
     void hamta();
   }, [hamta]);
 
   // ---- Beskeden ----------------------------------------------------------------------------
-  const [besked, setBeskedState] = useState<Besked | null>(null);
-  useEffect(() => setBeskedState(lasBesked()), []);
-  const setBesked = useCallback((b: Besked | null) => {
-    setBeskedState(b);
-    sparaBesked(b);
-  }, []);
+  // Utfallet sparas per arbetsyta och rot; `visaBesked` visar ett besked utan att spara det.
+  const [besked, setBesked, visaBesked] = useSparatBesked<Besked>("snajp.crm.larande.besked", bas);
 
   // ---- Beslutet ----------------------------------------------------------------------------
+  // Spärren är synkron (ref): två snabba klick, eller ett klick medan ett annat beslut sparas,
+  // når aldrig backenden två gånger. Backenden har ingen statusspärr, och ett andra
+  // godkännande av en kunskapsartikel skapar en andra artikel (OV-084).
   const [arbetar, setArbetar] = useState<{ id: string; handling: Handling } | null>(null);
-  const [panelfel, setPanelfel] = useState<Localized | null>(null);
-  useEffect(() => setPanelfel(null), [valdId]);
+  const arbetarRef = useRef(false);
+  const valdRef = useRef(valdId);
+  valdRef.current = valdId;
+  const [panelbesked, setPanelbesked] = useState<Panelbesked | null>(null);
+  useEffect(() => setPanelbesked(null), [valdId]);
+  // Panelen stängs bara om det är samma förslag som fortfarande står öppet.
+  const stangOm = (id: string) => {
+    if (valdRef.current === id) sattPanel(null);
+  };
 
   async function avgor(f: Forslag, handling: Handling) {
-    if (arbetar || !skriv.far || !kanAvgoras(f)) return;
+    if (arbetarRef.current || !skriv.far || !kanAvgoras(f)) return;
+    arbetarRef.current = true;
     setArbetar({ id: f.id, handling });
-    setPanelfel(null);
+    setPanelbesked(null);
     try {
-      await arendeAnrop(`/agent/forslag/${encodeURIComponent(f.id)}/${handling}`, { method: "POST" });
+      // Läs om förslagets läge först: två flikar, eller ett svar som tappades, ska inte ge ett andra beslut.
+      const fore = await hamta();
+      if (!fore.vantar) {
+        setPanelbesked({
+          text: { sv: "Kunde inte läsa om förslaget, så inget beslut skickades. Försök igen.", en: "Could not reload the suggestion, so no decision was sent. Try again." },
+          ton: "fel"
+        });
+        return;
+      }
+      const lage = forslagslage(f.id, fore.vantar, fore.avgjorda ?? []);
+      if (lage === "godkand" || lage === "avfard") {
+        // Panelen visar nu beslutet (förslaget står i historiken), och säger varför inget skickades.
+        setPanelbesked({ text: redanAvgjort(lage), ton: "info" });
+        return;
+      }
+      if (lage === "okand") {
+        // Inte längre bland de väntande: utan historiken vet vyn inte hur det avgjordes, men skickar inget.
+        setPanelbesked({
+          text: fore.avgjorda ? OKANT_FORSLAG : { sv: "Förslaget väntar inte längre på beslut, så inget skickades.", en: "The suggestion is no longer waiting for a decision, so nothing was sent." },
+          ton: "fel"
+        });
+        return;
+      }
+      try {
+        await arendeAnrop(`/agent/forslag/${encodeURIComponent(f.id)}/${handling}`, { method: "POST" });
+      } catch (e) {
+        // Läs om efter varje fel: godkännandet kan ha registrerats trots felet (statusen sätts före artikeln).
+        const efter = await hamta();
+        const u = efter.vantar ? efterFel(f, handling, forslagslage(f.id, efter.vantar, efter.avgjorda ?? [])) : null;
+        if (u) {
+          // Ett godkänt förslag visar beslutet, med länken till kunskapsbasen under: där kontrolleras artikeln.
+          setPanelbesked({ text: u.text, ton: u.ton });
+          return;
+        }
+        // Proxyns och backendens egen mening (läsroll, finns inte) står efter vår, på läsarens språk.
+        const orsak = e instanceof CrmFel ? ` ${text(e.text)}` : "";
+        setPanelbesked({
+          text:
+            handling === "godkann"
+              ? { sv: `Kunde inte godkänna förslaget.${orsak}`, en: `Could not approve the suggestion.${orsak}` }
+              : { sv: `Kunde inte avfärda förslaget.${orsak}`, en: `Could not dismiss the suggestion.${orsak}` },
+          ton: "fel"
+        });
+        return;
+      }
       // Raden lämnar listan: fokus till nästa rad, panelen stängs och utfallet står överst i listan.
       const fokusVidare = grannfokus(document.querySelector(`[data-forslag="${CSS.escape(f.id)}"]`), "button[data-forslag]");
       setVantar((nu) => (nu ? nu.filter((x) => x.id !== f.id) : nu));
-      sattPanel(null);
+      const varOppen = valdRef.current === f.id;
+      stangOm(f.id);
       setBesked({ text: beslutsutfall(f, handling), ton: "ok" });
-      fokusVidare();
+      if (varOppen) fokusVidare();
       void hamta();
-    } catch (e) {
-      // Proxyns och backendens egen mening (läsroll, finns inte) står efter vår, på läsarens språk.
-      const orsak = e instanceof CrmFel ? ` ${text(e.text)}` : "";
-      setPanelfel(
-        handling === "godkann"
-          ? { sv: `Kunde inte godkänna förslaget.${orsak}`, en: `Could not approve the suggestion.${orsak}` }
-          : { sv: `Kunde inte avfärda förslaget.${orsak}`, en: `Could not dismiss the suggestion.${orsak}` }
-      );
     } finally {
+      arbetarRef.current = false;
       setArbetar(null);
     }
   }
@@ -220,6 +261,14 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // ---- Det som visas -----------------------------------------------------------------------
   const alla = useMemo(() => [...(vantar ?? []), ...(avgjorda ?? [])], [vantar, avgjorda]);
   const vald = valdId ? (alla.find((f) => f.id === valdId) ?? null) : null;
+  // `?forslag=` som inte står i någon av listorna (de 200 senaste av varje): sägs, och parametern rensas.
+  // Bara när båda listorna är lästa; utan historiken kan förslaget stå där.
+  useEffect(() => {
+    if (!valdId || arbetarRef.current || vantar == null || avgjorda == null) return;
+    if (alla.some((f) => f.id === valdId)) return;
+    visaBesked({ text: OKANT_FORSLAG, ton: "varning" });
+    sattPanel(null);
+  }, [valdId, vantar, avgjorda, alla, visaBesked, sattPanel]);
   const rader = useMemo(() => filtrera(vy === "historik" ? (avgjorda ?? []) : (vantar ?? []), agent), [vy, vantar, avgjorda, agent]);
   const totalt = vy === "historik" ? (avgjorda?.length ?? 0) : (vantar?.length ?? 0);
   const laddar = vy === "domar" ? domar == null : vy === "historik" ? avgjorda == null && !historikfel : vantar == null;
@@ -338,7 +387,7 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       {besked ? (
         <div className="px-4 pt-3 sm:px-6">
           <Banner
-            status={besked.ton === "fel" ? "error" : "success"}
+            status={besked.ton === "fel" ? "error" : besked.ton === "varning" ? "warning" : "success"}
             container="card"
             title={text(besked.text)}
             endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
@@ -441,11 +490,21 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   const ejAktiverad = arEjAktiverad(fel) && !vantar;
 
+  // Lärande står utanför menyn (som i dag), så ingen post i sidofältet är markerad här. Vägen
+  // tillbaka står i sidhuvudet, som körningens "Alla körningar": till supportöversikten, där
+  // luckorna länkar hit, och utan Support till översikten.
+  const tillbaka = harSupport ? (
+    <Button variant="ghost" label={text({ sv: "Support-översikt", en: "Support overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Support-översikt", en: "Support overview" }) : undefined} href={`${bas}/kundtjanst`} />
+  ) : (
+    <Button variant="ghost" label={text({ sv: "Översikt", en: "Overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Översikt", en: "Overview" }) : undefined} href={`${bas}/oversikt`} />
+  );
+
   return (
     <Sida
       objekt="larande"
       rubrik={text({ sv: "Lärande", en: "Learning" })}
       antal={vantar ? tal(vantar.length) : undefined}
+      atgarder={tillbaka}
       vyrad={
         ejAktiverad || (fel && !vantar) ? undefined : smal ? (
           <Selector
@@ -491,7 +550,7 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </>
       )}
 
-      <ForslagPanel forslag={vald} bas={bas} arbetar={arbetar} fel={panelfel} stang={() => sattPanel(null)} avgor={(f, h) => void avgor(f, h)} />
+      <ForslagPanel forslag={vald} bas={bas} arbetar={arbetar} besked={panelbesked} stang={() => sattPanel(null)} avgor={(f, h) => void avgor(f, h)} />
     </Sida>
   );
 }
@@ -523,14 +582,15 @@ function ForslagPanel({
   forslag,
   bas,
   arbetar,
-  fel,
+  besked,
   stang,
   avgor
 }: Readonly<{
   forslag: Forslag | null;
   bas: string;
+  /** Beslutet som sparas just nu, i det här förslaget eller ett annat. */
   arbetar: { id: string; handling: Handling } | null;
-  fel: Localized | null;
+  besked: Panelbesked | null;
   stang: () => void;
   avgor: (f: Forslag, handling: Handling) => void;
 }>) {
@@ -542,6 +602,12 @@ function ForslagPanel({
   const a = forslag ? andring(forslag) : null;
   const vantar = forslag ? kanAvgoras(forslag) : false;
   const upptagen = arbetar != null && arbetar.id === forslag?.id;
+  // Medan ett annat förslag sparas är knapparna här avstängda, med skälet: inga knappar som tyst inte gör något.
+  const annatSparas = arbetar != null && !upptagen;
+  const vantaSkal = annatSparas ? text({ sv: "Ett annat beslut sparas. Vänta tills det är klart.", en: "Another decision is being saved. Wait until it is done." }) : null;
+  const banner = (b: Panelbesked) => (
+    <Banner status={b.ton === "fel" ? "error" : b.ton === "varning" ? "warning" : b.ton === "info" ? "info" : "success"} container="card" title={text(b.text)} />
+  );
   const ikon = (i: typeof Tag) => <Icon icon={i} size="sm" color="inherit" />;
   const fack = a ? text(fackNamn(a.kategori)) : "";
 
@@ -570,6 +636,10 @@ function ForslagPanel({
               {forslag && d ? (
                 <div className="crm-panelinnehall border-t border-ink/[0.08] px-5 pb-6 pt-5">
                   <div className="flex flex-col gap-6">
+                    {/* Ett avgjort förslag har ingen fot: beskedet (redan avgjort, registrerat trots felet) står överst. */}
+                    <div role="status" aria-live="polite" className="empty:hidden">
+                      {besked && !vantar ? banner(besked) : null}
+                    </div>
                     <MetadataList title={text({ sv: "Förslag", en: "Suggestion" })} label={ETIKETT}>
                       <MetadataListItem label={text({ sv: "Från", en: "From" })} icon={ikon(Bot)}>
                         {text(agentNamn(forslag.agent_type))}
@@ -639,13 +709,8 @@ function ForslagPanel({
                     {!vantar ? (
                       <section className="flex flex-col gap-2">
                         <Blockrubrik>{text({ sv: "Beslutet", en: "The decision" })}</Blockrubrik>
-                        <Text color="secondary">
-                          {forslag.status === "godkand"
-                            ? forslag.kind === "kb_article"
-                              ? text({ sv: "Godkänt. Artikeln skapades i kunskapsbasen när förslaget godkändes.", en: "Approved. The article was created in the knowledge base when the suggestion was approved." })
-                              : text({ sv: "Godkänt. Målgruppen ändras i Inställningar, Iris.", en: "Approved. The target group is changed in Settings, Iris." })
-                            : text({ sv: "Avfärdat. Samma lucka kan föreslås igen.", en: "Dismissed. The same gap can be suggested again." })}
-                        </Text>
+                        {/* Vyn vet att förslaget godkändes, inte att artikeln skapades (statusen sätts före artikeln). */}
+                        <Text color="secondary">{text(beslutstext(forslag))}</Text>
                       </section>
                     ) : null}
 
@@ -671,7 +736,7 @@ function ForslagPanel({
             <LayoutFooter>
               <div className="flex flex-col gap-3">
                 <div role="status" aria-live="polite" className="empty:hidden">
-                  {fel ? <Banner status="error" container="card" title={text(fel)} /> : null}
+                  {besked && vantar ? banner(besked) : null}
                 </div>
                 {/* Läsrollen och kundbesöket: skälet står vid knapparna, inte bara i tipset. */}
                 {!skriv.far && skriv.skal ? (
@@ -686,8 +751,8 @@ function ForslagPanel({
                     variant="ghost"
                     icon={<Icon icon={X} size="sm" />}
                     isLoading={upptagen && arbetar?.handling === "avfard"}
-                    isDisabled={!skriv.far || (upptagen && arbetar?.handling !== "avfard")}
-                    tooltip={skriv.skal ?? text({ sv: "Förslaget lämnar listan. Inget ändras i kunskapsbasen.", en: "The suggestion leaves the list. Nothing changes in the knowledge base." })}
+                    isDisabled={!skriv.far || annatSparas || (upptagen && arbetar?.handling !== "avfard")}
+                    tooltip={skriv.skal ?? vantaSkal ?? text({ sv: "Förslaget lämnar listan. Inget ändras i kunskapsbasen.", en: "The suggestion leaves the list. Nothing changes in the knowledge base." })}
                     onClick={() => avgor(forslag, "avfard")}
                   />
                   <Button
@@ -695,8 +760,8 @@ function ForslagPanel({
                     variant="primary"
                     icon={<Icon icon={Check} size="sm" />}
                     isLoading={upptagen && arbetar?.handling === "godkann"}
-                    isDisabled={!skriv.far || (upptagen && arbetar?.handling !== "godkann")}
-                    tooltip={skriv.skal ?? undefined}
+                    isDisabled={!skriv.far || annatSparas || (upptagen && arbetar?.handling !== "godkann")}
+                    tooltip={skriv.skal ?? vantaSkal ?? undefined}
                     onClick={() => avgor(forslag, "godkann")}
                   />
                 </HStack>

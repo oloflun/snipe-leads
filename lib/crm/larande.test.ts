@@ -17,7 +17,11 @@ import {
   filtrera,
   historik,
   kanAvgoras,
+  beslutstext,
+  efterFel,
+  forslagslage,
   laddfel,
+  redanAvgjort,
   slagNamn,
   statusNamn,
   type Forslag
@@ -158,4 +162,37 @@ test("utfallet säger vad som hände, med artikelns rubrik", () => {
 test("laddningsfelet säger 5xx som att tjänsten inte svarar, annars statusen (OV-089)", () => {
   assert.deepEqual(laddfel(502), { sv: "Tjänsten svarar inte. Försök igen om en minut.", en: "The service is not responding. Try again in a minute." });
   assert.deepEqual(laddfel(404), { sv: "Kunde inte hämta förslagen (status 404).", en: "Could not fetch the suggestions (status 404)." });
+});
+
+test("förslagets läge i de lästa listorna: väntar, avgjort eller okänt", () => {
+  const vantar = [kb("a")];
+  const avgjorda = [kb("b", { status: "godkand" }), insikt("c", { status: "avfard" })];
+  assert.equal(forslagslage("a", vantar, avgjorda), "ny");
+  assert.equal(forslagslage("b", vantar, avgjorda), "godkand");
+  assert.equal(forslagslage("c", vantar, avgjorda), "avfard");
+  assert.equal(forslagslage("x", vantar, avgjorda), "okand");
+});
+
+test("historiken lovar inte att artikeln skapades: backenden sätter statusen före artikeln", () => {
+  const t = beslutstext(kb("b", { status: "godkand" }));
+  assert.doesNotMatch(t.sv, /skapades/);
+  assert.match(t.sv, /ska artikeln ha lagts i kunskapsbasen/);
+  assert.match(t.en, /should have been added/);
+  assert.match(beslutstext(insikt("c", { status: "godkand" })).sv, /Inställningar, Iris/);
+  assert.match(beslutstext(kb("d", { status: "avfard" })).sv, /^Avfärdat/);
+});
+
+test("ett redan avgjort förslag sägs, med beslutet", () => {
+  assert.match(redanAvgjort("godkand").sv, /redan godkänt/);
+  assert.match(redanAvgjort("avfard").en, /already dismissed/);
+});
+
+test("efter ett fel: står förslaget som godkänt registrerades godkännandet, men artikeln kan saknas", () => {
+  const u = efterFel(kb("a"), "godkann", "godkand");
+  assert.equal(u?.ton, "varning");
+  assert.match(u?.text.sv ?? "", /registrerades.*artikeln kan saknas.*kunskapsbasen/);
+  assert.equal(efterFel(insikt("b"), "godkann", "godkand")?.ton, "ok");
+  assert.equal(efterFel(kb("a"), "avfard", "avfard")?.ton, "ok");
+  assert.equal(efterFel(kb("a"), "godkann", "ny"), null, "står det kvar som nytt registrerades inget");
+  assert.equal(efterFel(kb("a"), "godkann", "okand"), null);
 });

@@ -140,6 +140,66 @@ export function beslutsutfall(f: Forslag, handling: "godkann" | "avfard"): Text 
   return { sv: "Förslaget är godkänt.", en: "The suggestion is approved." };
 }
 
+/** Var förslaget står i de lästa listorna: väntar, avgjort, eller finns inte bland de 200 senaste. */
+export type Forslagslage = "ny" | "godkand" | "avfard" | "okand";
+
+export function forslagslage(id: string, vantar: readonly Forslag[], avgjorda: readonly Forslag[]): Forslagslage {
+  if (vantar.some((f) => f.id === id)) return "ny";
+  const a = avgjorda.find((f) => f.id === id);
+  if (a?.status === "godkand" || a?.status === "avfard") return a.status;
+  return "okand";
+}
+
+/**
+ * Beslutet så som vyn vet det, i historiken. Backenden sätter `godkand` FÖRE
+ * inbäddningen och `add_kb_article` (`leads.py:godkann_forslag`), så ett fel där
+ * ger ett godkänt förslag utan artikel: vyn lovar inte att artikeln skapades.
+ */
+export function beslutstext(f: Pick<Forslag, "status" | "kind">): Text {
+  if (f.status === "avfard") return { sv: "Avfärdat. Samma lucka kan föreslås igen.", en: "Dismissed. The same gap can be suggested again." };
+  if (f.kind === "kb_article") {
+    return {
+      sv: "Godkänt. Med godkännandet ska artikeln ha lagts i kunskapsbasen. Syns den inte där, lägg in den själv.",
+      en: "Approved. With the approval, the article should have been added to the knowledge base. If it is not there, add it yourself."
+    };
+  }
+  if (f.kind === "marknadsinsikt") return { sv: "Godkänt. Målgruppen ändras i Inställningar, Iris.", en: "Approved. The target group is changed in Settings, Iris." };
+  return { sv: "Godkänt.", en: "Approved." };
+}
+
+/** Förslaget avgjordes någon annanstans (en annan flik, ett svar som tappades): inget nytt beslut skickas. */
+export function redanAvgjort(lage: "godkand" | "avfard"): Text {
+  return lage === "godkand"
+    ? { sv: "Förslaget är redan godkänt, så inget nytt beslut skickades. Beslutet står nedan.", en: "The suggestion is already approved, so no new decision was sent. The decision is shown below." }
+    : { sv: "Förslaget är redan avfärdat, så inget nytt beslut skickades. Beslutet står nedan.", en: "The suggestion is already dismissed, so no new decision was sent. The decision is shown below." };
+}
+
+/**
+ * Efter ett fel vid beslutet läses listorna om. Står förslaget då som avgjort
+ * registrerades beslutet trots felet: ett godkänt kunskapsförslag kan sakna sin
+ * artikel (statusen sätts före artikeln). `null`: beslutet registrerades inte.
+ */
+export function efterFel(f: Pick<Forslag, "kind">, handling: "godkann" | "avfard", lage: Forslagslage): { text: Text; ton: "varning" | "ok" } | null {
+  if (lage === "godkand" && handling === "godkann" && f.kind === "kb_article") {
+    return {
+      text: {
+        sv: "Godkännandet registrerades, men något gick fel efteråt, så artikeln kan saknas. Kontrollera den i kunskapsbasen.",
+        en: "The approval was registered, but something went wrong afterwards, so the article may be missing. Check it in the knowledge base."
+      },
+      ton: "varning"
+    };
+  }
+  if (lage === "godkand") return { text: { sv: "Godkännandet registrerades.", en: "The approval was registered." }, ton: "ok" };
+  if (lage === "avfard") return { text: { sv: "Förslaget står som avfärdat.", en: "The suggestion is dismissed." }, ton: "ok" };
+  return null;
+}
+
+/** `?forslag=` pekar på något som inte står i listorna. */
+export const OKANT_FORSLAG: Text = {
+  sv: "Förslaget finns inte, eller ligger utanför de 200 senaste.",
+  en: "The suggestion does not exist, or is outside the latest 200."
+};
+
 /** Laddningsfelet (OV-089): 5xx som att tjänsten inte svarar, annars med statusen. */
 export function laddfel(status: number): Text {
   if (status >= 500) return { sv: "Tjänsten svarar inte. Försök igen om en minut.", en: "The service is not responding. Try again in a minute." };

@@ -524,10 +524,13 @@ export const SORTERA_BORT_TAK = 200;
 
 /**
  * Sortera bort utskick (SU-032, OV-079) syns bland Ärenden när statusfiltret står
- * på Eskalerat och listan har rader, aldrig i demon. Inte i Testmail eller Dolda:
- * bulkläget går över alla eskalerade mejl, inte bara de som står i fliken.
+ * på Eskalerat och det finns eskalerade mejl, aldrig i demon. Inte i Testmail eller
+ * Dolda, och inte med ett fack, en sökning eller Bara ohanterade valt: bulkläget går
+ * över ALLA eskalerade mejl (högst 200, också testmejl) oavsett urval, så knappen får
+ * inte se ut att gälla en filtrerad lista.
  */
-export function sorteraBortSyns(l: { vy: Arendevy; status: string; demo: boolean; antal: number }): boolean {
+export function sorteraBortSyns(l: { vy: Arendevy; status: string; demo: boolean; antal: number; fack?: string | null; sok?: string; baraOhanterade?: boolean }): boolean {
+  if (l.fack || (l.sok ?? "").trim() || l.baraOhanterade) return false;
   return !l.demo && l.vy === "arenden" && l.status === "escalated" && l.antal > 0;
 }
 
@@ -541,7 +544,14 @@ export function sorteraBortKropp(): { status: "escalated"; tillampa: true } {
  * support och inte hoppades över (pipelinen höll dem). Ett mejl en regel säger är
  * ett lead går till leadsinkorgen, inte till Dolda, och sägs för sig.
  */
-export function sorteraBortUtfall(forslag: readonly Forslag[]): { text: Text; flyttade: number } {
+export function sorteraBortUtfall(forslag: readonly Forslag[]): { text: Text; flyttade: number; taket: boolean } {
+  const u = sorteraBortUtfallet(forslag);
+  // Gick taket igenom kan fler finnas kvar: backenden läser bara de 200 senaste eskalerade.
+  if (forslag.length < SORTERA_BORT_TAK) return { ...u, taket: false };
+  return { text: { sv: `${u.text.sv} Fler eskalerade kan finnas kvar. Kör igen.`, en: `${u.text.en} More escalated emails may remain. Run it again.` }, flyttade: u.flyttade, taket: true };
+}
+
+function sorteraBortUtfallet(forslag: readonly Forslag[]): { text: Text; flyttade: number } {
   const flyttat = forslag.filter((f) => !f.hoppad && f.klass !== "support");
   const dolda = flyttat.filter((f) => f.klass === "ej_relaterat").length;
   const leads = flyttat.length - dolda;
@@ -581,6 +591,23 @@ export function grupperaLarm<T extends Larm>(synliga: readonly T[], alla: readon
   return [...senast.values()]
     .sort((a, b) => (b.received_at ?? "").localeCompare(a.received_at ?? ""))
     .map((rad) => ({ rad, antal: Math.max(1, antal.get(amne(rad)) ?? 1) }));
+}
+
+/**
+ * Gruppen ett öppnat larm hör till (SU-042): hur många larm den bär, vilket som är
+ * det senaste, om det öppna är det, och vilken rad listan visar för gruppen (den
+ * senaste som syns, som `grupperaLarm`). Raden markeras och får fokus tillbaka
+ * också när ett äldre larm i gruppen står öppet. Står larmet inte i listan är det
+ * en grupp om ett, sitt eget senaste.
+ */
+export function larmgrupp(id: string, synliga: readonly Larm[], alla: readonly Larm[]): { antal: number; senaste: string; arSenaste: boolean; rad: string | null } {
+  const oppet = alla.find((r) => r.id === id) ?? synliga.find((r) => r.id === id);
+  if (!oppet) return { antal: 1, senaste: id, arSenaste: true, rad: null };
+  const senastAv = (rader: readonly Larm[]) =>
+    rader.filter((r) => amne(r) === amne(oppet)).reduce<Larm | null>((nu, r) => (!nu || (r.received_at ?? "") > (nu.received_at ?? "") ? r : nu), null);
+  const gruppen = alla.filter((r) => amne(r) === amne(oppet));
+  const senaste = senastAv(alla)?.id ?? id;
+  return { antal: Math.max(1, gruppen.length), senaste, arSenaste: senaste === id, rad: senastAv(synliga)?.id ?? null };
 }
 
 /** Hur många larm gruppen bär som ett öppnat larm hör till; 1 när det inte står i listan. */

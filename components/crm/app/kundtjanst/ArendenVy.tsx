@@ -12,6 +12,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Prick, Vyval, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { ArbetsytanAktiveras, Felruta, Sida, arEjAktiverad } from "@/components/crm/app/Sida";
+import { useSparatBesked } from "@/components/crm/app/arbetsytenyckel";
 import { Tradlista, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
 import { Arende } from "@/components/crm/app/kundtjanst/Arende";
 import { Statusetikett, arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
@@ -41,7 +42,7 @@ import {
   urvalUrAdress,
   SORTERA_BORT_TAK,
   grupperaLarm,
-  gruppstorlek,
+  larmgrupp,
   sorteraBortKropp,
   sorteraBortSyns,
   sorteraBortUtfall,
@@ -73,28 +74,11 @@ type Besked = Listbesked;
 
 /**
  * Det senaste UTFALLET av testmail, synk och sortering står kvar efter en
- * omladdning (SU-036), i den här fliken och en kvart. Ett besked om något som
- * pågår sparas aldrig (`beskedAttSpara`): listan bär själva läget.
+ * omladdning (SU-036), i den här fliken och en kvart, per arbetsyta och rot
+ * (`useSparatBesked`). Ett besked om något som pågår sparas aldrig
+ * (`beskedAttSpara`): listan bär själva läget.
  */
 const BESKED_NYCKEL = "snajp.crm.arenden.besked";
-const BESKED_MS = 15 * 60_000;
-function lasBesked(): Besked | null {
-  try {
-    const r = JSON.parse(window.sessionStorage.getItem(BESKED_NYCKEL) ?? "null") as (Besked & { tid: number }) | null;
-    return r && Date.now() - r.tid < BESKED_MS ? { text: r.text, ton: r.ton } : null;
-  } catch {
-    return null;
-  }
-}
-function sparaBesked(b: Besked | null) {
-  try {
-    const utfall = beskedAttSpara(b);
-    if (utfall) window.sessionStorage.setItem(BESKED_NYCKEL, JSON.stringify({ ...utfall, tid: Date.now() }));
-    else window.sessionStorage.removeItem(BESKED_NYCKEL);
-  } catch {
-    // Utan lagring står beskedet kvar tills sidan laddas om.
-  }
-}
 
 /**
  * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`, SU-003 till SU-041):
@@ -257,12 +241,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const lases = rader.filter((r) => lasesNu(r, pollar)).length;
 
   // ---- Beskeden ------------------------------------------------------------------------
-  const [besked, setBeskedState] = useState<Besked | null>(null);
-  useEffect(() => setBeskedState(lasBesked()), []);
-  const setBesked = useCallback((b: Besked | null) => {
-    setBeskedState(b);
-    sparaBesked(b);
-  }, []);
+  const [besked, setBesked] = useSparatBesked<Besked>(BESKED_NYCKEL, bas, beskedAttSpara);
 
   // ---- Verktygen -----------------------------------------------------------------------
   const [busy, setBusy] = useState<"seed" | "sync" | "sortera" | "tillampa" | "bortsortera" | null>(null);
@@ -312,6 +291,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const synliga = useMemo(() => synligaRader(rader, baraOhanterade), [rader, baraOhanterade]);
   // Att hantera: larm med samma ämne blir en rad, den senaste, med räknaren (SU-042).
   const larmgrupper = useMemo(() => (status === "att_hantera" && vy !== "dolda" ? grupperaLarm(synliga, rader) : null), [status, vy, synliga, rader]);
+  // Gruppen det öppna larmet hör till: dess rad markeras och får fokus tillbaka, också när ett äldre larm står öppet.
+  const oppenGrupp = larmgrupper && arende ? larmgrupp(arende, synliga, rader) : null;
   const andrade = sortering ? forslagAttTillampa(Object.values(sortering.forslag), rader) : [];
 
   async function provsortera() {
@@ -362,7 +343,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     try {
       const s = await arendeAnrop<{ forslag?: Forslag[] }>("/inbox/sortera", { method: "POST", body: JSON.stringify(sorteraBortKropp()) });
       const u = sorteraBortUtfall(s?.forslag ?? []);
-      setBesked({ text: u.text, ton: "ok" });
+      // Nåddes taket kan fler finnas kvar: beskedet säger det, i varningens ton.
+      setBesked({ text: u.text, ton: u.taket ? "varning" : "ok" });
       await hamta();
     } catch (e) {
       setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
@@ -412,7 +394,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         tid={m.received_at}
         utdrag={m.subject || text({ sv: "(utan ämne)", en: "(no subject)" })}
         halvfet={!m.hanterad_at}
-        vald={arende === m.id}
+        vald={arende === m.id || (oppenGrupp != null && oppenGrupp.antal > 1 && oppenGrupp.rad === m.id)}
         onValj={(tangent) => valjArende(m.id, tangent)}
         etiketter={
           <>
@@ -589,7 +571,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           </div>
         </div>
       ) : null}
-      {sorteraBortSyns({ vy, status, demo, antal: rader.length }) ? (
+      {sorteraBortSyns({ vy, status, demo, antal: rader.length, fack, sok: sokning, baraOhanterade }) ? (
         <div className="crm-kallkort flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] p-3">
           <Button
             size="sm"
@@ -604,8 +586,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <span className="min-w-0 flex-1 basis-[16rem] text-[0.8125rem] leading-5 text-ink-muted">
             {skriv.skal ??
               text({
-                sv: `Reglerna går igenom upp till ${SORTERA_BORT_TAK} eskalerade mejl och flyttar nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar.`,
-                en: `The rules go through up to ${SORTERA_BORT_TAK} escalated emails and move newsletters, notices and automated mail to Hidden. Real cases stay.`
+                sv: `Reglerna går igenom alla eskalerade mejl, också testmejl, högst ${SORTERA_BORT_TAK} åt gången, och flyttar nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar.`,
+                en: `The rules go through all escalated emails, test emails too, at most ${SORTERA_BORT_TAK} at a time, and move newsletters, notices and automated mail to Hidden. Real cases stay.`
               })}
           </span>
         </div>
@@ -616,7 +598,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // ---- Höger: det öppna ärendet ------------------------------------------------------------
   const tillbaka = () => {
-    if (arende) atervand.current = `arende-rad-${arende}`;
+    // Fokus tillbaka till raden: i en larmgrupp gruppens rad, som också står för ett äldre larm.
+    if (arende) atervand.current = `arende-rad-${oppenGrupp?.rad ?? arende}`;
     sattArende(null);
   };
   const hoger = arende ? (
@@ -625,7 +608,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       id={arende}
       vy={vy}
       version={version}
-      grupp={status === "att_hantera" && vy !== "dolda" ? gruppstorlek(arende, rader) : 1}
+      grupp={oppenGrupp && oppenGrupp.antal > 1 ? oppenGrupp : null}
+      oppnaSenaste={(id) => sattArende(id)}
       bearbetar={pollar}
       tillbaka={enspalt ? tillbaka : null}
       fokusera={fokus}

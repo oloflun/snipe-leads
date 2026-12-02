@@ -18,6 +18,7 @@ import {
   forfragningarUrKonfig,
   integrationsfel,
   klartextnycklar,
+  klartextvarning,
   kontextFor,
   konfigUrForfragningar,
   konfigUrMcp,
@@ -426,4 +427,20 @@ test("dubblettnamnet känns igen också när backenden citerar med dubbla citatt
     sv: "Det finns redan en integration som heter Kim's butik.",
     en: "There is already an integration called Kim's butik."
   });
+});
+
+test("varningen om nycklar i klartext: ental för en rubrik, flertal för flera, på båda språken", () => {
+  const en = klartextvarning(["Authorization"]);
+  assert.match(en.sv, /^Rubriken Authorization bär ett värde utan/);
+  assert.match(en.en, /^The header Authorization has a value without/);
+  const tva = klartextvarning(["Authorization", "X-Api-Key"]);
+  assert.match(tva.sv, /^Rubrikerna Authorization och X-Api-Key bär värden utan/);
+  assert.match(tva.sv, /Flytta dem till nycklarna/);
+  assert.match(tva.en, /^The headers Authorization and X-Api-Key have values without/);
+  assert.match(tva.en, /Move them to the keys/);
+  const tre = klartextvarning(["Authorization", "X-Api-Key", "X-Token", "X-Api-Key"]);
+  assert.match(tre.sv, /^Rubrikerna Authorization, X-Api-Key och X-Token bär/);
+  assert.match(tre.en, /^The headers Authorization, X-Api-Key and X-Token have/);
+  // Samma namn två gånger är en rubrik.
+  assert.match(klartextvarning(["Authorization", "Authorization"]).sv, /^Rubriken Authorization bär/);
 });

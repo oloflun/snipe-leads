@@ -17,6 +17,7 @@ import {
   arSkrivande,
   forfragningarUrKonfig,
   klartextnycklar,
+  klartextvarning,
   konfigUrForfragningar,
   platshallareI,
   slag,
@@ -113,7 +114,8 @@ export function Forfragningar({
   const andra = (i: number, del: Partial<Forfraganutkast>) => satt(lista.map((f, j) => (j === i ? { ...f, ...del } : f)));
 
   if (jsonLage) {
-    const jsonRubriker = jsonKlartext ? [...new Set(klartextnycklar(jsonKlartext).map((k) => k.namn))].join(", ") : "";
+    // Ental för en rubrik, flertal för flera (lib/crm/integrationer.ts: klartextvarning).
+    const jsonVarning = jsonKlartext ? klartextvarning(klartextnycklar(jsonKlartext).map((k) => k.namn)) : null;
     return (
       <div className="flex flex-col gap-3">
         <TextArea
@@ -145,10 +147,7 @@ export function Forfragningar({
             status="warning"
             container="card"
             title={text({ sv: "En nyckel står i klartext", en: "A key is in plain text" })}
-            description={text({
-              sv: `Rubriken ${jsonRubriker} bär ett värde utan {{hemlighet.namn}}. Som det står sparas det i konfigurationen och syns för alla som kan öppna inställningarna. Flytta det till nycklarna, så sparas det krypterat och visas aldrig.`,
-              en: `The header ${jsonRubriker} has a value without {{hemlighet.name}}. As it stands it is saved in the configuration and visible to anyone who can open the settings. Move it to the keys, and it is stored encrypted and never shown.`
-            })}
+            description={jsonVarning ? text(jsonVarning) : undefined}
           />
         ) : null}
         <div className="flex flex-wrap justify-end gap-2">
