@@ -39,6 +39,12 @@ import {
   KLASSKALLOR,
   beskedAttSpara,
   urvalUrAdress,
+  SORTERA_BORT_TAK,
+  grupperaLarm,
+  gruppstorlek,
+  sorteraBortKropp,
+  sorteraBortSyns,
+  sorteraBortUtfall,
   type Arende as Arenderad,
   type Arendevy,
   type Forslag,
@@ -104,6 +110,10 @@ function sparaBesked(b: Besked | null) {
  *   står i listan ("Agenten läser") och i räknefoten medan listan läses om, som
  *   dagens `bearbetas`; utfallet står i listan (status, utkast) efter en omladdning.
  * - Adressen bär det öppna ärendet, vyn, statusen och facket. Ett vybyte stänger ärendet.
+ * - Kölägena ur dagens Att göra, under statusfiltret (SU-032, SU-042): med Eskalerat
+ *   finns Sortera bort utskick, som flyttar nyhetsbrev, notiser och maskinadresser
+ *   bland de eskalerade till Dolda; med Att hantera blir larm med samma ämne en rad
+ *   med räknaren ×n, som öppnar det senaste.
  *
  * Beteendet följer dagens `components/snajp/Dashboard.tsx`; formen är
  * verktygslådans och Twentys, som Iris konversationer.
@@ -255,7 +265,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   }, []);
 
   // ---- Verktygen -----------------------------------------------------------------------
-  const [busy, setBusy] = useState<"seed" | "sync" | "sortera" | "tillampa" | null>(null);
+  const [busy, setBusy] = useState<"seed" | "sync" | "sortera" | "tillampa" | "bortsortera" | null>(null);
   const v = verktyg({ vy, inkorgKopplad, visarTest, demo, antal: rader.length });
 
   /** Hämta testmail (SU-033). Står man i ett fack fylls det facket på. */
@@ -300,6 +310,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // ---- Provsorteringen (SU-030, SU-031) -------------------------------------------------
   const [sortering, setSortering] = useState<{ jev: string; forslag: Record<string, Forslag> } | null>(null);
   const synliga = useMemo(() => synligaRader(rader, baraOhanterade), [rader, baraOhanterade]);
+  // Att hantera: larm med samma ämne blir en rad, den senaste, med räknaren (SU-042).
+  const larmgrupper = useMemo(() => (status === "att_hantera" && vy !== "dolda" ? grupperaLarm(synliga, rader) : null), [status, vy, synliga, rader]);
   const andrade = sortering ? forslagAttTillampa(Object.values(sortering.forslag), rader) : [];
 
   async function provsortera() {
@@ -337,6 +349,28 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     }
   }
 
+  /**
+   * Sortera bort utskick (SU-032, OV-079): kodreglerna, utan förbedömningen, på upp till
+   * 200 eskalerade mejl. Nyhetsbrev, notiser och maskinadresser flyttar till Dolda, och
+   * deras väntande utkast och ärenden följer med bort. Förloppet står i listans huvud
+   * medan det går, och utfallet står kvar efter en omladdning.
+   */
+  async function sorteraBort() {
+    if (!skriv.far || busy) return;
+    setBusy("bortsortera");
+    setBesked({ text: { sv: "Går igenom de eskalerade mejlen med reglerna …", en: "Going through the escalated emails with the rules …" }, ton: "ok", pagar: true });
+    try {
+      const s = await arendeAnrop<{ forslag?: Forslag[] }>("/inbox/sortera", { method: "POST", body: JSON.stringify(sorteraBortKropp()) });
+      const u = sorteraBortUtfall(s?.forslag ?? []);
+      setBesked({ text: u.text, ton: "ok" });
+      await hamta();
+    } catch (e) {
+      setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const forslagText = (f: Forslag) => {
     const decimal = (n: number) => (locale === "sv" ? n.toFixed(2).replace(".", ",") : n.toFixed(2));
     const klass = text(KLASSER[f.klass] ?? { sv: f.klass, en: f.klass });
@@ -364,7 +398,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     sattArende(id);
   };
 
-  const raden = (m: Arenderad) => {
+  const raden = (m: Arenderad, grupp = 1) => {
     const lasesRad = lasesNu(m, pollar);
     const kat = m.classification?.category;
     const k = klassrad(m);
@@ -383,6 +417,14 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         etiketter={
           <>
             <Statusetikett status={m.status} lases={lasesRad} hanterad={Boolean(m.hanterad_at)} />
+            {grupp > 1 ? (
+              <span
+                className="crm-chip inline-flex h-5 shrink-0 items-center rounded-[6px] px-1.5 text-[0.75rem] font-medium tabular-nums text-ink2"
+                aria-label={text({ sv: `${grupp} larm med samma ämne`, en: `${grupp} alerts with the same subject` })}
+              >
+                ×{grupp}
+              </span>
+            ) : null}
             {m.is_test ? <Badge variant="neutral" label={text({ sv: "Test", en: "Test" })} /> : null}
             {kat ? <span className="text-[0.75rem] text-ink-muted">{text(fackNamn(kat))}</span> : null}
             {k ? (
@@ -465,7 +507,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       </div>
     ) : (
       <ul className="flex flex-col gap-0.5" aria-label={text({ sv: "Ärenden, nyast först", en: "Cases, newest first" })}>
-        {synliga.map(raden)}
+        {larmgrupper ? larmgrupper.map((g) => raden(g.rad, g.antal)) : synliga.map((m) => raden(m))}
       </ul>
     );
 
@@ -480,10 +522,18 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             </span>
           </span>
         ) : null}
-        <span>
-          <span className="crm-raknefot-etikett">{text({ sv: "Visar", en: "Showing" })}</span> <span className="crm-raknefot-tal">{tal(synliga.length)}</span>{" "}
-          <span className="crm-raknefot-etikett">{text({ sv: "av", en: "of" })}</span> <span className="crm-raknefot-tal">{tal(rader.length)}</span>
-        </span>
+        {larmgrupper ? (
+          <span>
+            <span className="crm-raknefot-tal">{tal(rader.length)}</span> <span className="crm-raknefot-etikett">{text({ sv: "larm i", en: "alerts in" })}</span>{" "}
+            <span className="crm-raknefot-tal">{tal(larmgrupper.length)}</span>{" "}
+            <span className="crm-raknefot-etikett">{larmgrupper.length === 1 ? text({ sv: "rad", en: "row" }) : text({ sv: "rader", en: "rows" })}</span>
+          </span>
+        ) : (
+          <span>
+            <span className="crm-raknefot-etikett">{text({ sv: "Visar", en: "Showing" })}</span> <span className="crm-raknefot-tal">{tal(synliga.length)}</span>{" "}
+            <span className="crm-raknefot-etikett">{text({ sv: "av", en: "of" })}</span> <span className="crm-raknefot-tal">{tal(rader.length)}</span>
+          </span>
+        )}
         {sum.vantar > 0 || sum.eskalerade > 0 ? (
           <span>
             {sum.vantar > 0 ? (
@@ -539,6 +589,27 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           </div>
         </div>
       ) : null}
+      {sorteraBortSyns({ vy, status, demo, antal: rader.length }) ? (
+        <div className="crm-kallkort flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] p-3">
+          <Button
+            size="sm"
+            variant="secondary"
+            label={text({ sv: "Sortera bort utskick", en: "Clear out automated mail" })}
+            icon={<Icon icon={Sparkles} size="sm" />}
+            isLoading={busy === "bortsortera"}
+            isDisabled={!skriv.far || (busy != null && busy !== "bortsortera")}
+            tooltip={skriv.skal ?? undefined}
+            onClick={() => void sorteraBort()}
+          />
+          <span className="min-w-0 flex-1 basis-[16rem] text-[0.8125rem] leading-5 text-ink-muted">
+            {skriv.skal ??
+              text({
+                sv: `Reglerna går igenom upp till ${SORTERA_BORT_TAK} eskalerade mejl och flyttar nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar.`,
+                en: `The rules go through up to ${SORTERA_BORT_TAK} escalated emails and move newsletters, notices and automated mail to Hidden. Real cases stay.`
+              })}
+          </span>
+        </div>
+      ) : null}
       {fel && svar ? <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} /> : null}
     </div>
   );
@@ -554,6 +625,7 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       id={arende}
       vy={vy}
       version={version}
+      grupp={status === "att_hantera" && vy !== "dolda" ? gruppstorlek(arende, rader) : 1}
       bearbetar={pollar}
       tillbaka={enspalt ? tillbaka : null}
       fokusera={fokus}

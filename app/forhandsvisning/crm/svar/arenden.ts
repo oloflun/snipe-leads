@@ -8,7 +8,11 @@
  * - `POST /inbox/{id}/takeover` → `{ status }`; `/hanterad` `{ hanterad }` → `{ email_id, hanterad_at }`;
  *   `/befordra` → `{ email, andrad }`; `/klassa` `{ klass }` → `{ email }` (startar ingen bearbetning);
  *   `/processa-om` → `{ email_id, action, ... }` för Fel och Ny, annars 409 (kedjan körs medan anropet väntar).
- * - `POST /inbox/sortera` `{ email_ids, tillampa }` → `{ jev, tillampat, forslag }`.
+ * - `POST /inbox/sortera` `{ email_ids, tillampa }` → `{ jev, tillampat, forslag }`. Bulkläget `{ status, tillampa }`
+ *   (Sortera bort utskick, SU-032): alla mejl i statusen, högst 200, bara reglerna (`jev: "off"`).
+ *
+ * Bland de eskalerade står två utskick som reglerna flyttar till Dolda (en avisering och ett
+ * nyhetsbrev), och i Att hantera Snajps larm, tre med samma ämne (SU-042).
  * - `POST /inbox/mock` `{ category?, antal? }` → `{ ingested, removed, kb_seeded, kb_tom, category, processing, email_ids }`.
  * - `POST /inbox/sync`: svaras av svar/support.ts (inkorgarna); de hämtade mejlen läggs in här, nya.
  * - `POST /drafts/{id}/approve` `{ edited_content? }` → `{ status, edited, content }`, 409 "Utkastet är redan …";
@@ -327,6 +331,78 @@ const RADER: Rad[] = [
     decisions: [beslut("received", 34), beslut("classified", 33), beslut("escalated", 33, { reason: "Betalning står på Eskalera i reglerna." })],
     mock: true
   },
+  // Utskick som hamnat bland de eskalerade: Sortera bort utskick flyttar dem till Dolda (SU-032).
+  {
+    id: "e1",
+    from_email: "noreply@fraktbolaget.test",
+    from_name: "Fraktbolaget",
+    subject: "Avisering: ditt paket är på väg",
+    body_text: "Ditt paket med sändningsnummer 00012345 lämnas hos ombudet i morgon. Svara inte på det här mejlet.",
+    received_at: iso(70),
+    status: "escalated",
+    classification: klass("leverans", 0.42, { sentiment: 0.5, escalate: true, escalation_reason: "Inget i kunskapsbasen svarar på mejlet.", reasoning: "Låg säkerhet." }),
+    draft: null,
+    is_test: false,
+    hanterad_at: null,
+    klass: "support",
+    klass_kalla: "standard",
+    attachments: [],
+    decisions: [beslut("received", 70), beslut("classified", 69), beslut("escalated", 69, { reason: "Inget i kunskapsbasen svarar på mejlet." })]
+  },
+  {
+    id: "e2",
+    from_email: "nyhetsbrev@grossisten.test",
+    from_name: "Grossisten",
+    subject: "Nyhetsbrev: decemberkampanjen",
+    body_text: "Se decembers erbjudanden för återförsäljare. Avregistrera dig längst ned.",
+    received_at: iso(130),
+    status: "escalated",
+    classification: klass("ovrigt", 0.38, { sentiment: 0.6, escalate: true, escalation_reason: "Inget i kunskapsbasen svarar på mejlet.", reasoning: "Låg säkerhet." }),
+    draft: null,
+    is_test: false,
+    hanterad_at: null,
+    klass: "support",
+    klass_kalla: "standard",
+    attachments: [],
+    decisions: [beslut("received", 130), beslut("classified", 129), beslut("escalated", 129, { reason: "Inget i kunskapsbasen svarar på mejlet." })]
+  },
+  // Att hantera: Snajps egna larm, tre med samma ämne (SU-042). Ingen klassning, inget utkast.
+  ...[12, 95, 260].map(
+    (minuter, i): Rad => ({
+      id: `h${i + 1}`,
+      from_email: "larm@snajp.test",
+      from_name: "Snajp",
+      subject: "[PRIORITERAT] Ett ärende väntar på en människa",
+      body_text: `Det här mejlet kommer från Snajp.\n\nSupportagenten lämnade över ett ärende för en stund sedan. Öppna Ärenden i Snajp för att svara kunden.`,
+      received_at: iso(minuter),
+      status: "att_hantera",
+      classification: null,
+      draft: null,
+      is_test: false,
+      hanterad_at: i === 2 ? iso(200) : null,
+      klass: null,
+      klass_kalla: null,
+      attachments: [],
+      decisions: [beslut("received", minuter), beslut("notis", minuter, { note: "Eskaleringslarm från Snajp, till Att hantera, inget utkast." })]
+    })
+  ),
+  {
+    id: "h4",
+    from_email: "larm@snajp.test",
+    from_name: "Snajp",
+    subject: "[PRIORITERAT] Inkorgen kunde inte synkas",
+    body_text: "Det här mejlet kommer från Snajp.\n\nInkorgen kunde inte läsas vid senaste synken. Kontrollera lösenordet under Inställningar, Inkorgar.",
+    received_at: iso(40),
+    status: "att_hantera",
+    classification: null,
+    draft: null,
+    is_test: false,
+    hanterad_at: null,
+    klass: null,
+    klass_kalla: null,
+    attachments: [],
+    decisions: [beslut("received", 40), beslut("notis", 40, { note: "Eskaleringslarm från Snajp, till Att hantera, inget utkast." })]
+  },
   // Dolda: det klassningen sorterade bort.
   {
     id: "d1",
@@ -549,16 +625,22 @@ export function svaraArenden(url: URL, init?: RequestInit): Promise<Response> | 
   }
   if (v === "/inbox/sortera" && metod === "POST") {
     return vanta(() => {
-      const ids = Array.isArray(kropp.email_ids) ? (kropp.email_ids as string[]) : [];
-      if (ids.length > 25) return json({ detail: [{ loc: ["body", "email_ids"], type: "too_long", msg: "List should have at most 25 items" }] }, 422);
+      const valda = Array.isArray(kropp.email_ids) ? (kropp.email_ids as string[]) : [];
+      if (valda.length > 25) return json({ detail: [{ loc: ["body", "email_ids"], type: "too_long", msg: "List should have at most 25 items" }] }, 422);
+      // Bulkläget (SorteraRequest.status): alla mejl i statusen, högst 200, och bara reglerna.
+      const bulk = kropp.status === "escalated" || kropp.status === "awaiting_approval" ? (kropp.status as string) : null;
+      if (kropp.status != null && !bulk) return json({ detail: [{ loc: ["body", "status"], type: "literal_error", msg: "Input should be 'escalated' or 'awaiting_approval'" }] }, 422);
+      if (!valda.length && !bulk) return json({ detail: [{ loc: ["body"], type: "value_error", msg: "Value error, Ange email_ids eller status." }] }, 422);
+      const ids = [...new Set([...valda, ...(bulk ? RADER.filter((r) => r.status === bulk).slice(0, 200).map((r) => r.id) : [])])];
       const tillampa = kropp.tillampa === true;
       const forslag = ids
         .map((id) => hitta(id))
         .filter((r): r is Rad => Boolean(r))
         .map((r) => {
+          const nuvarande = r.klass;
           // Påhittade regler: utskick från maskinadresser är ej relaterat, en offertförfrågan är ett lead.
           const maskin = /nyhetsbrev|noreply|no-reply|avisering/i.test(r.from_email);
-          const offert = /offert/i.test(r.subject);
+          const offert = !bulk && /offert/i.test(r.subject);
           const utfall = maskin
             ? { klass: "ej_relaterat", kalla: "regel", jev: null }
             : offert
@@ -574,9 +656,9 @@ export function svaraArenden(url: URL, init?: RequestInit): Promise<Response> | 
             r.klass_kalla = utfall.kalla;
             logga(r, "klassning", { klass: utfall.klass, kalla: utfall.kalla, av: "provsortera" });
           }
-          return { email_id: r.id, nuvarande: r.klass, klass: utfall.klass, kalla: utfall.kalla, jev: utfall.jev, hoppad: tillampa && hoppad };
+          return { email_id: r.id, nuvarande, klass: utfall.klass, kalla: utfall.kalla, jev: bulk ? null : utfall.jev, hoppad: tillampa && hoppad };
         });
-      return json({ jev: "pa", tillampat: tillampa, forslag });
+      return json({ jev: bulk ? "off" : "pa", tillampat: tillampa, forslag });
     }, 1300);
   }
 

@@ -69,6 +69,7 @@ export function Arende({
   id,
   vy,
   version,
+  grupp = 1,
   bearbetar,
   tillbaka,
   fokusera,
@@ -77,6 +78,8 @@ export function Arende({
 }: Readonly<{
   id: string;
   vy: Arendevy;
+  /** Att hantera (SU-042): hur många larm med samma ämne raden står för. Det öppnade är det senaste. */
+  grupp?: number;
   /** Listans hämtning: ärendet läser om sig när listan gjort det. */
   version: number;
   /** Listan läses om efter testmail eller synk: bara då läser agenten ett nytt mejl. */
@@ -382,6 +385,18 @@ export function Arende({
                   en: "This email was opened but unanswered in the mailbox when Snajp fetched it. The agent handles it as usual so it is not forgotten, but the reply is never sent on its own: it waits for your yes."
                 })
           }
+        />
+      ) : null}
+
+      {grupp > 1 ? (
+        <Banner
+          status="info"
+          container="card"
+          title={text({ sv: `${grupp} larm med samma ämne`, en: `${grupp} alerts with the same subject` })}
+          description={text({
+            sv: "Listan visar dem som en rad, och det här är det senaste. De äldre står kvar i Att hantera.",
+            en: "The list shows them as one row, and this is the latest. The older ones stay in To handle."
+          })}
         />
       ) : null}
 

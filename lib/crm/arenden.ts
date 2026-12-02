@@ -512,3 +512,80 @@ export function urvalUrAdress(p: { get(nyckel: string): string | null } | null):
   const status = vy !== "dolda" && s && STATUSAR.some((x) => x.v === s) ? s : "alla";
   return { vy, status, fack: p?.get("fack") || null };
 }
+
+// ---------------------------------------------------------------------------
+// Kölägena i Ärenden (SU-032 och SU-042): det dagens Att göra gör i lägena
+// `eskalerade` och `att_hantera` (components/snajp/Dashboard.tsx), här under
+// statusfiltret. Att göra som egen sida väntar på Antons beslut.
+// ---------------------------------------------------------------------------
+
+/** Bulklägets tak i backenden (`inbox.py:sortera`: `list_emails(..., limit=200)`). */
+export const SORTERA_BORT_TAK = 200;
+
+/**
+ * Sortera bort utskick (SU-032, OV-079) syns bland Ärenden när statusfiltret står
+ * på Eskalerat och listan har rader, aldrig i demon. Inte i Testmail eller Dolda:
+ * bulkläget går över alla eskalerade mejl, inte bara de som står i fliken.
+ */
+export function sorteraBortSyns(l: { vy: Arendevy; status: string; demo: boolean; antal: number }): boolean {
+  return !l.demo && l.vy === "arenden" && l.status === "escalated" && l.antal > 0;
+}
+
+/** `POST /inbox/sortera` i bulkläget (SorteraRequest): bara kodreglerna, utan förbedömningen, högst 200 mejl. */
+export function sorteraBortKropp(): { status: "escalated"; tillampa: true } {
+  return { status: "escalated", tillampa: true };
+}
+
+/**
+ * Utfallet i egna ord: det som flyttades, räknat som i dag på förslag som inte är
+ * support och inte hoppades över (pipelinen höll dem). Ett mejl en regel säger är
+ * ett lead går till leadsinkorgen, inte till Dolda, och sägs för sig.
+ */
+export function sorteraBortUtfall(forslag: readonly Forslag[]): { text: Text; flyttade: number } {
+  const flyttat = forslag.filter((f) => !f.hoppad && f.klass !== "support");
+  const dolda = flyttat.filter((f) => f.klass === "ej_relaterat").length;
+  const leads = flyttat.length - dolda;
+  const mejl = (n: number): Text => (n === 1 ? { sv: "1 mejl flyttat", en: "1 email moved" } : { sv: `${n} mejl flyttade`, en: `${n} emails moved` });
+  if (flyttat.length === 0) {
+    return { text: { sv: "Inget mejl flyttades. De eskalerade ser ut som riktiga ärenden.", en: "No email was moved. The escalated ones look like real cases." }, flyttade: 0 };
+  }
+  if (leads === 0) {
+    const m = mejl(dolda);
+    return { text: { sv: `${m.sv} till Dolda.`, en: `${m.en} to Hidden.` }, flyttade: dolda };
+  }
+  if (dolda === 0) {
+    const m = mejl(leads);
+    return { text: { sv: `${m.sv} till leadsinkorgen.`, en: `${m.en} to the leads inbox.` }, flyttade: leads };
+  }
+  const m = mejl(dolda);
+  return { text: { sv: `${m.sv} till Dolda, och ${leads} till leadsinkorgen.`, en: `${m.en} to Hidden, and ${leads} to the leads inbox.` }, flyttade: flyttat.length };
+}
+
+type Larm = { id: string; subject?: string | null; received_at?: string };
+
+const amne = (r: { subject?: string | null }) => r.subject || "";
+
+/**
+ * Larm med samma ämne blir en rad (SU-042): den senaste som syns, med antalet i
+ * hela gruppen, i den ordning grupperna har sitt senaste larm. `synliga` är det
+ * listan visar (Bara ohanterade), `alla` det som räknas, som i dagens Att göra.
+ */
+export function grupperaLarm<T extends Larm>(synliga: readonly T[], alla: readonly Larm[]): { rad: T; antal: number }[] {
+  const antal = new Map<string, number>();
+  for (const r of alla) antal.set(amne(r), (antal.get(amne(r)) ?? 0) + 1);
+  const senast = new Map<string, T>();
+  for (const r of synliga) {
+    const nu = senast.get(amne(r));
+    if (!nu || (r.received_at ?? "") > (nu.received_at ?? "")) senast.set(amne(r), r);
+  }
+  return [...senast.values()]
+    .sort((a, b) => (b.received_at ?? "").localeCompare(a.received_at ?? ""))
+    .map((rad) => ({ rad, antal: Math.max(1, antal.get(amne(rad)) ?? 1) }));
+}
+
+/** Hur många larm gruppen bär som ett öppnat larm hör till; 1 när det inte står i listan. */
+export function gruppstorlek(id: string, alla: readonly Larm[]): number {
+  const rad = alla.find((r) => r.id === id);
+  if (!rad) return 1;
+  return alla.filter((r) => amne(r) === amne(rad)).length;
+}

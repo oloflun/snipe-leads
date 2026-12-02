@@ -33,7 +33,13 @@ import {
   urvalUrAdress,
   utkastrubrik,
   verktyg,
-  vyer
+  vyer,
+  SORTERA_BORT_TAK,
+  grupperaLarm,
+  gruppstorlek,
+  sorteraBortKropp,
+  sorteraBortSyns,
+  sorteraBortUtfall
 } from "./arenden.ts";
 
 test("statusarna står i dagens ordning med sina toner, och en okänd status är Ny", () => {
@@ -301,4 +307,93 @@ test("testmailens besked: antal, eller att kunskapsbasen är tom", () => {
   const tom = testmailutfall({ ingested: 8, kb_tom: true, processing: true });
   assert.equal(tom.varning, true);
   assert.match(tom.text.sv, /Kunskapsbasen är tom/);
+});
+
+// ---------------------------------------------------------------------------
+// Kölägena (SU-032 och SU-042): Sortera bort utskick och grupperade larm
+// ---------------------------------------------------------------------------
+
+test("Sortera bort utskick syns bara bland Ärenden med statusen Eskalerat, med rader, och aldrig i demon", () => {
+  assert.equal(sorteraBortSyns({ vy: "arenden", status: "escalated", demo: false, antal: 3 }), true);
+  assert.equal(sorteraBortSyns({ vy: "arenden", status: "escalated", demo: false, antal: 0 }), false);
+  assert.equal(sorteraBortSyns({ vy: "arenden", status: "alla", demo: false, antal: 3 }), false);
+  assert.equal(sorteraBortSyns({ vy: "arenden", status: "att_hantera", demo: false, antal: 3 }), false);
+  assert.equal(sorteraBortSyns({ vy: "arenden", status: "escalated", demo: true, antal: 3 }), false);
+  // Testmail och Dolda: bulkläget går över alla eskalerade mejl, inte bara de som står i fliken.
+  assert.equal(sorteraBortSyns({ vy: "testmail", status: "escalated", demo: false, antal: 3 }), false);
+  assert.equal(sorteraBortSyns({ vy: "dolda", status: "escalated", demo: false, antal: 3 }), false);
+});
+
+test("kroppen är bulkläget: statusen och tillämpa, inga id:n (SorteraRequest)", () => {
+  assert.deepEqual(sorteraBortKropp(), { status: "escalated", tillampa: true });
+  assert.equal(SORTERA_BORT_TAK, 200);
+});
+
+test("utfallet räknar det som flyttades, inte det som hoppades över eller stod kvar som support", () => {
+  const f = (klass: string, hoppad = false) => ({ email_id: "x", nuvarande: "support", klass, kalla: "regel", jev: null, hoppad });
+  assert.deepEqual(sorteraBortUtfall([f("ej_relaterat"), f("ej_relaterat"), f("support"), f("ej_relaterat", true)]), {
+    text: { sv: "2 mejl flyttade till Dolda.", en: "2 emails moved to Hidden." },
+    flyttade: 2
+  });
+  assert.deepEqual(sorteraBortUtfall([f("ej_relaterat")]), { text: { sv: "1 mejl flyttat till Dolda.", en: "1 email moved to Hidden." }, flyttade: 1 });
+  assert.deepEqual(sorteraBortUtfall([f("support"), f("lead", true)]), {
+    text: { sv: "Inget mejl flyttades. De eskalerade ser ut som riktiga ärenden.", en: "No email was moved. The escalated ones look like real cases." },
+    flyttade: 0
+  });
+  // En regel kan säga lead: det mejlet går till leadsinkorgen, inte till Dolda, och sägs för sig.
+  assert.deepEqual(sorteraBortUtfall([f("ej_relaterat"), f("lead")]), {
+    text: { sv: "1 mejl flyttat till Dolda, och 1 till leadsinkorgen.", en: "1 email moved to Hidden, and 1 to the leads inbox." },
+    flyttade: 2
+  });
+  assert.deepEqual(sorteraBortUtfall([f("lead"), f("lead")]).text, { sv: "2 mejl flyttade till leadsinkorgen.", en: "2 emails moved to the leads inbox." });
+});
+
+test("larm med samma ämne blir en rad: den senaste, med antalet i gruppen", () => {
+  const larm = (id: string, subject: string | null, minuter: number, hanterad = false) => ({
+    id,
+    subject,
+    received_at: new Date(Date.UTC(2026, 11, 1, 12, 0) - minuter * 60_000).toISOString(),
+    hanterad_at: hanterad ? "2026-12-01T12:00:00Z" : null
+  });
+  const alla = [larm("l1", "[PRIORITERAT] Ett ärende väntar", 5), larm("l2", "[PRIORITERAT] Synken föll", 8), larm("l3", "[PRIORITERAT] Ett ärende väntar", 20), larm("l4", null, 30), larm("l5", "[PRIORITERAT] Ett ärende väntar", 40), larm("l6", null, 50)];
+  const g = grupperaLarm(alla, alla);
+  assert.deepEqual(
+    g.map((x) => [x.rad.id, x.antal]),
+    [
+      ["l1", 3],
+      ["l2", 1],
+      ["l4", 2]
+    ]
+  );
+  // Ordningen i listan avgör inte: den senaste i gruppen är raden.
+  const omvand = [...alla].reverse();
+  assert.deepEqual(
+    grupperaLarm(omvand, omvand).map((x) => [x.rad.id, x.antal]),
+    [
+      ["l1", 3],
+      ["l2", 1],
+      ["l4", 2]
+    ]
+  );
+  // Bara ohanterade: raden är den senaste som syns, antalet räknar hela gruppen (som dagens Att göra).
+  const synliga = alla.filter((r) => r.id !== "l1");
+  assert.deepEqual(
+    grupperaLarm(synliga, alla).map((x) => [x.rad.id, x.antal]),
+    [
+      ["l2", 1],
+      ["l3", 3],
+      ["l4", 2]
+    ]
+  );
+});
+
+test("gruppens storlek för ett öppnat larm, också när det öppnas med adressen", () => {
+  const alla = [
+    { id: "l1", subject: "[PRIORITERAT] A" },
+    { id: "l2", subject: "[PRIORITERAT] A" },
+    { id: "l3", subject: "[PRIORITERAT] B" }
+  ];
+  assert.equal(gruppstorlek("l2", alla), 2);
+  assert.equal(gruppstorlek("l3", alla), 1);
+  assert.equal(gruppstorlek("okand", alla), 1);
 });
