@@ -78,6 +78,26 @@
 }
 
 /* ---------------------------------------------------------------------------
+ * En rullande behållare är alltid positionerad.
+ *
+ * Tailwinds `.sr-only` är `position: absolute`. I en rullande behållare som inte
+ * själv är positionerad hör en sådan text till närmaste positionerade förfader,
+ * ligger kvar på sin plats långt ner i listan, och räknas in i BLADETS rullhöjd.
+ * Med 56 konversationer blev bladet 3 085 px i ett fönster på 783: hjulet tog hela
+ * vyn ner i tomrum, förbi "Visar 56 av 56" (Anton i development 2026-12-03).
+ *
+ * Regeln ligger i lagret `reset`, det lägsta (app/globals.css), så att den bara
+ * gäller där inget annat sätter position: Tailwinds `absolute`, `sticky` och
+ * `fixed` och Astryx egna lager går alltid före.
+ * ------------------------------------------------------------------------- */
+@layer reset {
+  .astryx-app-shell
+    :is(.overflow-y-auto, .overflow-x-auto, .overflow-auto, .overflow-y-scroll, .overflow-scroll, .crm-tavla, .crm-tavla-kortlista, .crm-installningsmeny, .crm-installningsinnehall) {
+    position: relative;
+  }
+}
+
+/* ---------------------------------------------------------------------------
  * Skalet.
  * ------------------------------------------------------------------------- */
 
