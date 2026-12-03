@@ -16,7 +16,7 @@ samma topp, så de bär exakt samma kod. Föregående handoff: `docs/crm/HANDOFF
 | Hela typkontrollen | 0 fel |
 | `npm test` | 995 av 995 |
 | `pytest tests` i roten (med invarianterna) | 1 496 gröna, 119 överhoppade |
-| Backendens hela svit | se PR:ens Verify på toppen |
+| Backendens hela svit | 5 434 gröna, 103 överhoppade |
 | `python scripts/crm_forkontroll.py` | grön |
 | Kört inloggat mot en riktig backend | **ingenting av `/crm`** |
 | Flaggor satta i någon miljö | inga |
