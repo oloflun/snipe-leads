@@ -1,7 +1,12 @@
 # Status: hela Snajp i det nya gränssnittet
 
 Uppdateras efter varje arbetspass. Planen: [`PLAN-MIGRERING.md`](PLAN-MIGRERING.md).
-Senast uppdaterad: 2026-12-02.
+Senast uppdaterad: 2026-12-03.
+
+**Läs fas 7 först.** Den 2026-12-03 flyttade det nya gränssnittet från `/crm` till `/dashboard` och `/admin`,
+och växlingen per kund (fas 6) ersattes av att alla byter samtidigt. Adresserna i faserna nedan står kvar som
+de skrevs: `/crm/iris/...` är nu `/dashboard/leads/...`, `/crm/kundtjanst/...` är `/dashboard/support/...` och
+`/crm/admin/...` är `/admin/...`. Läget inför main, sak för sak: [`STATUSRAPPORT-INFOR-MAIN.md`](STATUSRAPPORT-INFOR-MAIN.md).
 
 Lägen: **klart** (byggt och verifierat), **pågår**, **väntar** (på kvot eller på Anton),
 **inte påbörjat**.
@@ -297,6 +302,9 @@ Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger paralle
 
 ## Fas 6: växlingen
 
+**Ersatt 2026-12-03 (fas 7).** Flaggorna `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER`, `CRM_FOR_ADMIN`, arbetsytans `yta` och
+kortet Gränssnitt är borttagna. Raderna nedan står kvar som historik.
+
 **Koden är byggd bakom flaggor som står av (steg 6.1), granskad av en oberoende granskare och rättad
 2026-12-03. Ingen flagga är satt i någon miljö, och inget är kört inloggat.** Commits: `dc16edba`,
 `3fbfde22`, `0d596972`, `1ed1980e` (2026-11-29), `ac543893` (2026-12-03).
@@ -312,6 +320,30 @@ Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger paralle
 | Dagens komponenter borttagna, kopierad logik sammanslagen (UI-27) | inte gjort. Görs först när allt är kört inloggat |
 
 Så växlas en arbetsyta, och så backas den: `docs/crm/HANDOFF-2026-12-03-INFOR-MERGEN.md` § 4.
+
+## Fas 7: det nya tar över /dashboard och /admin (2026-12-03)
+
+Antons beställning och besked står ordagrant i `docs/BESLUT.md` (posten 2026-12-03 överst). Beställningarna:
+`bestallningar/steg-7-*.md`. Arbetssätt: en Opus-byggare per del, oberoende granskare som bara läser, rättning
+av samma byggare, och orkestratörens bilder (`bilder/steg7/`).
+
+| Steg | Del | Läge | Not |
+|---|---|---|---|
+| 7.1 | Adresserna: `/dashboard/...` och `/admin/...`, nycklarna `leads` och `support`, `lib/crm/adress.ts` | byggt, oberoende granskat, sex fynd rättade, hela typkontrollen ren, inte kört inloggat | Ruttgruppen `app/(app)/`. Test fäller en hårdkodad `/crm/` och en `/dashboard/admin` |
+| 7.2 | Gamla adresser leder vidare (`lib/crm/omdirigering.ts`) | byggt, test per rad och mot slingor | `/crm/...`, `/settings/...`, dagens flikar och länkar i skickade mejl |
+| 7.3 | Dagens app i `app/gamla/` bakom nödbromsen `GAMLA_GRANSSNITTET=1` | byggt, beskrivet i `DEPLOY.md`. **Inte prövat i en webbläsare** | Tas bort en release senare, tillsammans med `app/gamla/` |
+| 7.4 | Inloggningen och återställningen i ny form på `/login` och `/auth/reset` | byggt, sett i bild. Anton har inte sagt ja till utseendet | Knapparna för Google och Microsoft kunde aldrig fungera: rättat i 7.12 |
+| 7.5 | Onboardingen: dagens utseende behålls (Antons besked), valet mellan provperiod och test i stället för kryssrutan | klart, sett i bild | `components/auth/OnboardingWizard.tsx`. Den nya formens `Onboarding.tsx` är inte inkopplad |
+| 7.6 | Demon: `/demo` alltid båda agenterna, produktleden borta, banderollens två vägar | klart | En produkt för den inloggade: servergrind i `leads/layout.tsx` och `support/layout.tsx` |
+| 7.7 | Testläget i backenden (`snajp-support/app/testlage.py`, kontraktet `TESTLAGE.md`, migration 172) | byggt, två oberoende granskningar, fynden rättade | Inget skickas, inga kopplingar, 10 körningar och 10 supportärenden per dygn, 5 leads per körning, 25 rader per lista, 5 meddelanden per ärende. Den delade kunden `testkund` är alltid i testläge |
+| 7.8 | Testlägets ytor: banderollen, körnings- och listdialogerna, utkasten, testchatten, låsta inställningar, export, Starta provperioden, adminens undantag | byggt, oberoende granskat, fynden rättade, sett i bild | `components/crm/app/testlage/`. Förhandsvisningen: `?testlage=1` och `?testlage=slut` |
+| 7.9 | Det jämförelsen fann saknas (`FLIKJAMFORELSE-2026-12-03.md`): snabbsöket under Testkörningar, felrapporter, demoförfrågningar och eskalerade ärenden per kund på Admin-översikten, Att göra i menyn | byggt, sett i bild | Ett enskilt eskalerat ärende går inte att öppna från admin: backenden lämnar bara antalet per kund |
+| 7.10 | Agenter kunden inte har: mörklagda och låsta i menyn, med erbjudandets sida. Kvitton säger Kommer snart | klart, sett i bild | `AgentErbjudande.tsx`, `lib/crm/erbjudande.ts` |
+| 7.11 | Kvitton: oberoende granskad för första gången, tio fel rättade | byggt | Byggs inte vidare (Antons ord). Det allvarligaste: Rensa kunde radera en annan period än den som visades |
+| 7.12 | Kopplingarna verifierade (`KOPPLINGAR-VERIFIERING-2026-12-03.md`) | 19 kopplingar, alla med tester, fyra fel rättade | Ingen är prövad mot den riktiga tjänsten: kräver Antons konton |
+| 7.13 | Demolänken i mejlen och tillägget Spårad webbplatslänk (`SPARAD-LANK.md`, migration 173) | byggt, oberoende granskat, tio fynd rättas | Tillägget är dolt för kunder tills Anton satt pris. Dataskyddet: rad 31 i `docs/JURIDIK_ATGARDER.md` |
+| 7.14 | Chattwidgetens stabilitet (PR 129, 130, 132) sammanslagen från `development` | klart och pushat | Tre konflikter lösta |
+| 7.15 | Kört inloggat i `development` som testkund | **inte gjort** | Antons ja finns. Migrationerna 172 och 173 körs där av sig själva vid pushen |
 
 ## Befintliga filer som ändrats utanför CRM:ets egna mappar
 

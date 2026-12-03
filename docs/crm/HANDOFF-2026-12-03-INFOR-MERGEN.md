@@ -1,5 +1,10 @@
 # Handoff 2026-12-03: inför mergen av PR 120 och PR 131
 
+> **Ersatt samma dag av [`HANDOFF-2026-12-03-STEG-7.md`](HANDOFF-2026-12-03-STEG-7.md).** Växlingen per kund
+> med flaggor (§ 4 nedan), adresserna under `/crm` och `/demo/bara-leads` finns inte längre: det nya
+> gränssnittet ligger på `/dashboard` och `/admin`, och PR 120 stängs. Läs den nya filen. Den här står kvar
+> som historik.
+
 **Från:** Antons session (Claude), 2026-12-02 kväll till 2026-12-03.
 **Till:** Anton, Sebbe och nästa agent. Läs § 1 till § 5 före mergen.
 **Utgångsläge:** grenen `crm-arbete`. PR 120 (mot `crm`) och PR 131 (mot `main`) har samma källgren och

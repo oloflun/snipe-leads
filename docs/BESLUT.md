@@ -65,6 +65,42 @@ Agenten ställde femton frågor med förslag. Antons svar: **"Bygg allting enlig
 `steg-7-testlage-backend.md`, kontraktet `docs/crm/TESTLAGE.md`, och `scripts/railway_crm_miljo.py`
 (grenen `crm-arbete`). Kvitton flyttas med men byggs inte vidare.
 
+**Tillägg samma dag, Antons besked under bygget:**
+
+- Om agenter kunden inte har: "Det ska fortfarande se ut såhär för kunder och testkunder, att det är
+  mörklagt och låst, så att de ser tjänsten och blir mer intresserade." En säljbar agent arbetsytan saknar
+  står därför kvar i menyn, mörklagd med lås, och leder till en sida med agentens erbjudande
+  (`components/crm/app/AgentErbjudande.tsx`, `lib/crm/erbjudande.ts`). Den vilande agenten Kvitton säger
+  "Kommer snart" och går inte att öppna, som i dagens app.
+- Om onboardingen, efter att ha sett den i ny form: "Behåll det befintliga, rena onboardingflödets
+  utseende och lägg ändringarna om testkontot där istället för att göra om det helt". `/onboarding` visar
+  därför dagens onboarding (`components/auth/OnboardingWizard.tsx`), med valet mellan Starta provperioden
+  och Testa först i stället för kryssrutan Testarbetsyta. Onboardingen i ny form
+  (`components/crm/app/konto/Onboarding.tsx`) är inte inkopplad. Inloggningen och återställningen i ny
+  form står kvar: Anton har inte sagt något om dem.
+
+- Om valets texter i onboardingen: "istället för 'med mejl och eget CRM kopplat och riktiga utskick', skriv
+  'med mejl, egna kopplingar och riktiga utskick från er adress.' och istället för 'inget skickas, inget
+  kopplas och högst 10 körningar', ändra till: 'Pröva agenten med 10 körningar/supportärenden per dygn,
+  utan utskick eller kopplingar'". Texterna står ordagrant. Eftersom taket nu också nämner supportärenden
+  räknas de: 10 nya supportärenden per dygn i testläge, för sig och inte ur körningarnas pott (agentens
+  val, går att ändra till en gemensam pott).
+- Om långa samtal: "Se till att begränsa varje ärende till 5 meddelanden också för att kunder inte ska
+  kunna utnyttja en enda lång konversation." Ett supportärende i testläge har högst 5 meddelanden från
+  kunden; agentens svar räknas inte.
+- Om priset: "Lägg till en rad i dessa vyer om att pris avtalas efter provperiodens slut [...] Eftersom
+  att inget pris är satt kommer det inte ske någon automatisk dragning eller fakturering innan priset
+  satts. [...] Eller lägg det inte i varje ruta, utan i texten nedanför." Texten under paketen i
+  onboardingen och på sidan Starta provperioden säger nu att Snajp hör av sig innan perioden tar slut och
+  avtalar pris, och att inget dras och ingen faktura skickas förrän kunden har godkänt ett pris. Agenten
+  är inte jurist: villkorssidan och hjälptexten under Faktureringsadress är inte ändrade och bör läsas av
+  juristen som skriver ansvarsbegränsningen.
+
+**Det jämförelsen flik för flik fann och som byggdes** (`docs/crm/FLIKJAMFORELSE-2026-12-03.md`):
+snabbsöket under Testkörningar i admin, och listorna över felrapporter, demoförfrågningar och eskalerade
+ärenden per kund på Admin-översikten. Ett enskilt eskalerat ärende går inte att öppna från admin, varken
+i dag eller i det nya: backenden lämnar bara antalet per kund, och ärendet läses under ett loggat kundbesök.
+
 ## 2026-12-03 — Demon, och rutan för det som pågår (Anton)
 
 **Demons fyra frågor** (`docs/crm/bestallningar/ui-steg-5-20.md`, öppna sedan 2026-11-28). Antons svar, ordagrant:
