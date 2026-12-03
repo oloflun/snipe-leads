@@ -5554,17 +5554,36 @@ class PostgresStorage:
         # var 17 MB JSON som avkodades i händelseloopen för en tabell som visar
         # tokens och latens. Bokföringens delning (underlag/frågor) behöver bara
         # veta OM chattsteget finns i loggen — det avgörs i databasen.
-        kolumner = (
-            "r.id, r.tenant_id, r.agent_type, r.pack_version, r.tokens_in, r.tokens_out, "
-            "r.latency_ms, r.is_test, r.prospect_id, r.created_at, "
-            "coalesce(r.step_log::text like '%bokforing-chatt%', false) as bokforingschatt"
-            if sammandrag
-            else "r.*"
-        )
-        async with self.pool.acquire() as conn:
-            records = await conn.fetch(
-                f"""
-                select {kolumner}, t.slug as tenant_slug, t.name as tenant_name
+        #
+        # Urvalet görs FÖRST (`urval`, med ordningen och taket) och stegloggen
+        # läses bara för de raderna. Stod uttrycket i samma select som
+        # `order by ... limit` räknades det för VARJE körning så fort frågan
+        # fick en generisk plan (asyncpg förbereder frågan, och med `$1 is
+        # null or ...` blir planen seq scan + sort): 35 sekunder i development
+        # 2026-12-03, mot 0,2 med urvalet först, och adminloggen gav 503.
+        if sammandrag:
+            sql = """
+                with urval as (
+                    select r.id, r.tenant_id, r.agent_type, r.pack_version, r.tokens_in,
+                           r.tokens_out, r.latency_ms, r.is_test, r.prospect_id, r.created_at
+                    from agent_runs r
+                    where ($1::uuid is null or r.tenant_id = $1)
+                      and ($2::text is null or r.agent_type = $2)
+                      and ($4::uuid is null or r.prospect_id = $4)
+                    order by r.created_at desc
+                    limit $3
+                )
+                select u.*,
+                       coalesce(r.step_log::text like '%bokforing-chatt%', false) as bokforingschatt,
+                       t.slug as tenant_slug, t.name as tenant_name
+                from urval u
+                join agent_runs r on r.id = u.id
+                join ss_tenants t on t.id = u.tenant_id
+                order by u.created_at desc
+                """
+        else:
+            sql = """
+                select r.*, t.slug as tenant_slug, t.name as tenant_name
                 from agent_runs r
                 join ss_tenants t on t.id = r.tenant_id
                 where ($1::uuid is null or r.tenant_id = $1)
@@ -5572,12 +5591,9 @@ class PostgresStorage:
                   and ($4::uuid is null or r.prospect_id = $4)
                 order by r.created_at desc
                 limit $3
-                """,
-                tenant_id,
-                agent_type,
-                limit,
-                prospect_id,
-            )
+                """
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(sql, tenant_id, agent_type, limit, prospect_id)
         if sammandrag:
             return [_row(r) for r in records]
         return [_avkoda_jsonb(_row(r), "step_log", "grounding") for r in records]

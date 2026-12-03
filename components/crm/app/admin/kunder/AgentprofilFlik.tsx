@@ -40,7 +40,7 @@ import type { KonverteraRapport } from "@/lib/actions/konvertera";
 import { addonCatalog, type AddonKey } from "@/lib/addons";
 import { ADMIN, a, ordagrant } from "@/lib/admin/sprak";
 import type { Adminkundkalla } from "@/lib/crm/adminkundkalla";
-import { idagIStockholm, type Agent } from "@/lib/crm/adminkunder";
+import { idagIStockholm, iTestlage, type Agent } from "@/lib/crm/adminkunder";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { CrmFel } from "@/lib/crm/api";
 import type { TenantRow } from "@/lib/data/admin";
@@ -469,7 +469,11 @@ function Konto({ id, namn, rad, kalla }: Readonly<{ id: string; namn: string; ra
     ? text({ sv: `Avtal signerat ${avtal}. Kunden betalar. Avstängning härifrån är för uppsägning, inte provperiod.`, en: `Contract signed ${avtal}. The customer pays. Suspending from here is for termination, not trial.` })
     : trialSlutPasserad
       ? text({ sv: `Provperioden gick ut ${trialDatum} och inget avtal är registrerat. Att stänga av kontot är provperiodens nej. Ingenting stängs av automatiskt.`, en: `The trial ended ${trialDatum} and no contract is registered. Suspending the account is the trial's no. Nothing is suspended automatically.` })
-      : trialDatum
+      : iTestlage(rad as { slug?: string | null; testlage?: boolean | null })
+        ? // En testkund har inte startat provperioden (genomgången 2026-12-03): arbetsytans datum räknas från
+          // kontots skapande och säger ingenting än, och påminnaren mejlar aldrig en testarbetsyta.
+          text({ sv: "Kunden testar och har inte startat provperioden. Ingen påminnelse mejlas, och ingenting stängs av automatiskt.", en: "The customer is trying the product and has not started the trial. No reminder is emailed, and nothing is suspended automatically." })
+        : trialDatum
         ? text({ sv: `Provperioden löper till ${trialDatum}. Kunden mejlas 7 dagar och 1 dag innan. Avstängning före det är ett aktivt ingripande.`, en: `The trial runs until ${trialDatum}. The customer is emailed 7 days and 1 day before. Suspending before then is an active intervention.` })
         : text({ sv: "Ingen provperiod är registrerad för kontot.", en: "No trial is registered for this account." });
 

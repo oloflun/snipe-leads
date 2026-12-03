@@ -38,6 +38,28 @@ const SYNLIGA_BESOKARE = 25;
 const hamtaDemolank = (tenantId: string, limit = 200) => adminAnrop<Besokssvar>(demolankVag(tenantId, limit));
 
 /**
+ * Kortet och listan står på samma sida och frågade var för sig (4 och 200 rader): frågan är backendens
+ * tyngsta på Admin-översikten (5 till 7 sekunder i development 2026-12-03) och kördes då två gånger.
+ * De delar nu ett anrop per kund: det som redan pågår eller är högst tio sekunder gammalt återanvänds,
+ * och ett misslyckat glöms direkt så att Försök igen frågar på nytt.
+ */
+const DELAD_MS = 10_000;
+const delade = new Map<string, { nar: number; svar: Promise<Besokssvar> }>();
+function hamtaDelad(tenantId: string): Promise<Besokssvar> {
+  const finns = delade.get(tenantId);
+  if (finns && Date.now() - finns.nar < DELAD_MS) return finns.svar;
+  const svar = hamtaDemolank(tenantId);
+  delade.set(tenantId, { nar: Date.now(), svar });
+  svar.catch(() => {
+    if (delade.get(tenantId)?.svar === svar) delade.delete(tenantId);
+  });
+  return svar;
+}
+/** Kortets fyra senaste, ur det delade svaret. */
+const KORTETS_RADER = 4;
+const hamtaSenaste = (tenantId: string) => hamtaDelad(tenantId).then((s) => ({ ...s, besokare: s.besokare.slice(0, KORTETS_RADER) }));
+
+/**
  * `tenantId`: kunden vars arbetsyta visas. `undefined` medan Admin-översikten slår upp den
  * (skelettet står kvar), `null` när kunden inte har någon tenant att läsa ur.
  */
@@ -63,7 +85,7 @@ function UtanTenant() {
  */
 export function DemolankKort({ bas, kundrad, tenantId }: Readonly<{ bas: string; kundrad?: string } & Kund>) {
   const { text } = useLocale();
-  const demo = useSvar(tenantId ? () => hamtaDemolank(tenantId, 4) : null);
+  const demo = useSvar(tenantId ? () => hamtaSenaste(tenantId) : null);
   const skydd = text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." });
   return (
     <Panelkort
@@ -137,7 +159,7 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
     if (!tenantId) return;
     setFel(null);
     setSvar(null);
-    hamtaDemolank(tenantId).then(setSvar, setFel);
+    hamtaDelad(tenantId).then(setSvar, setFel);
   }, [tenantId]);
   useEffect(() => hamta(), [hamta]);
   // Översiktens länk "Alla besök" pekar hit (`#demobesok`). Bladet rullas dit en gång, när både
