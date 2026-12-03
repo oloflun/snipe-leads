@@ -112,6 +112,10 @@ LISTRAD_UPPDATERBARA = (
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
 LISTRAD_JSONB = ("webbrevision", "kallor")
 
+#: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
+#: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
+RIKTADE_INSTALLNINGAR = ("testlage",)
+
 
 class Storage(Protocol):
     name: str
@@ -1601,29 +1605,55 @@ class Storage(Protocol):
         tomt värde: ett omskrivet första mejl ska inte byta arm."""
         ...
 
-    async def demolanktoken(self, tenant_id: str, *, thread_id: str, mal_url: str) -> str:
-        """Demolänkens ogenomskinliga token för tråden (app/leads/demolank.py).
-        Idempotent per tråd, så att uppföljningar och omskrivna utkast bär
-        samma länk; `mal_url` uppdateras om kunden bytt demolänk."""
+    async def demolanktoken(
+        self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
+    ) -> str:
+        """Den spårade länkens ogenomskinliga token för tråden och slaget
+        ('demo': app/leads/demolank.py, 'webbplats': app/leads/webblank.py).
+        Idempotent per tråd och slag, så att uppföljningar och omskrivna utkast
+        bär samma länk. En befintlig token behåller sitt mål (`mal_url`), också
+        när kunden bytt adress: länken i ett skickat mejl ska fortsätta räknas."""
+        ...
+
+    async def webblank_provtoken(self, tenant_id: str, *, mal_url: str) -> str:
+        """Kundens provtoken för skriptet på sajten (slag 'prov', ingen tråd).
+        En per kund; `mal_url` uppdateras."""
+        ...
+
+    async def webblank_skript_hort(self, tenant_id: str) -> Any:
+        """När skriptet på kundens sajt senast rapporterade något (en händelse
+        på en webbplats- eller provtoken), eller None."""
         ...
 
     async def registrera_demolank(
-        self, token: str, *, typ: str, user_agent: str | None = None
+        self, token: str, *, typ: str, user_agent: str | None = None, origin: str | None = None
     ) -> str | None:
-        """Loggar ett klick ('klick') eller besök ('besok') på en demolänk, som
-        Next-routen app/prova/[token] gör via SQL-funktionerna i migration 116.
-        Returnerar mål-URL:en (klick) eller "ok" (besök), None för okänd token."""
+        """Loggar ett klick ('klick') eller besök ('besok'), som Next-routen
+        app/prova/[token] gör via SQL-funktionerna (migration 116 och 173).
+        Med `origin` är det skriptet på kundens sajt (webblank_handelse).
+        Returnerar mål-URL:en (demoklick) eller "ok", None när händelsen
+        inte togs emot."""
         ...
 
-    async def demobesok(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
-        """Trådar vars demolänk klickats eller besökts, senast aktiva först:
-        prospect_id, foretag, kontakt, erbjudande (nyckel), struktur, klick,
-        forsta_klick, senaste_klick, besok, forsta_besok, senaste_besok,
-        skanner_klick (klick märkta som skanner)."""
+    async def demobesok(
+        self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
+    ) -> list[dict[str, Any]]:
+        """Trådar vars länk av slaget klickats eller besökts, senast aktiva
+        först: prospect_id, foretag, kontakt, epost (mottagarens adress),
+        erbjudande (nyckel), struktur, klick, forsta_klick, senaste_klick,
+        besok, forsta_besok, senaste_besok (besök märkta skanner räknas inte),
+        skanner_klick (händelser märkta som skanner)."""
         ...
 
-    async def demolank_totalt(self, tenant_id: str) -> dict[str, int]:
-        """{lankar, klickade, besokta}: trådar med demolänk, med klick, med besök."""
+    async def demolank_totalt(self, tenant_id: str, *, slag: str = "demo") -> dict[str, int]:
+        """{lankar, klickade, besokta}: trådar med länk av slaget, med klick,
+        med besök. Skannerhändelser räknas inte."""
+        ...
+
+    async def lankhandelser(
+        self, tenant_id: str, *, thread_id: str, slag: str
+    ) -> list[dict[str, Any]]:
+        """Trådens händelser på länken av slaget, äldst först: id, typ, skanner, created_at."""
         ...
 
     # -- Leads: proveniensregister (Fas B, INV-DATA-001, research-verktygets allowlist) --
@@ -1998,7 +2028,23 @@ class Storage(Protocol):
 
     async def set_agent_settings(
         self, tenant_id: str, *, agent_type: str, settings: dict[str, Any]
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Skriver inställningarna. Nycklarna i `RIKTADE_INSTALLNINGAR`
+        (testläget, app/testlage.py) skrivs ALDRIG härifrån: det sparade värdet
+        står kvar vad `settings` än bär, så att en kunds sparning av något den
+        läste innan inte kan återinföra ett gammalt läge. De skrivs bara med
+        `satt_agent_installning`."""
+        ...
+
+    async def las_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str) -> Any:
+        """EN nyckel ur inställningarna, eller None."""
+        ...
+
+    async def satt_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str, varde: Any) -> None:
+        """Skriver EN nyckel i inställningarna i ett steg (jsonb-sammanslagning i
+        databasen), utan att läsa och skriva tillbaka resten. Skapar raden om
+        den saknas."""
+        ...
 
     # -- Instruktionslagret (migration 049) ---------------------------------
     #

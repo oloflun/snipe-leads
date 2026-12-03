@@ -166,7 +166,7 @@ async def test_ja_nej_kanske_och_klick_raknas_per_erbjudande_och_struktur():
     assert await storage.registrera_demolank(t_ja, typ="klick", user_agent="Mozilla/5.0 Chrome") == (
         "https://snajp.test/demo"
     )
-    assert await storage.registrera_demolank(t_ja, typ="besok") == "ok"
+    assert await storage.registrera_demolank(t_ja, typ="besok", user_agent="Mozilla/5.0 Chrome") == "ok"
     t_tyst = await storage.demolanktoken(TENANT, thread_id=tyst, mal_url="https://snajp.test/demo")
     await storage.registrera_demolank(t_tyst, typ="klick", user_agent="Microsoft SafeLinks preview")
     assert await storage.registrera_demolank("okand", typ="klick") is None

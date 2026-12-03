@@ -20,11 +20,14 @@ källan i en kommentar. Ändras gränssnittet ska artikeln ändras i samma
 
 ## Två gränssnitt, en kund har ett av dem
 
-Sedan växlingen (lib/vaxling.ts) finns två gränssnitt: arbetsytan (klassisk,
-adresser under /dashboard och /settings) och Snajp CRM (adresser under /crm).
-En arbetsyta har ETT av dem. Produkthjälpen finns därför i två uppsättningar:
-PRODUKTHJALP nedan för arbetsytan och PRODUKTHJALP_CRM (snajp_hjalp_crm.py)
-för Snajp CRM, märkta med `yta`. Artiklar utan `yta` gäller båda.
+Sedan steg 7 (docs/crm/bestallningar/steg-7-adresser.md, 2026-12-03) är Snajp CRM
+gränssnittet för alla, på adresserna under /dashboard och /admin (före steg 7 under
+/crm, och de adresserna leder dit). Den äldre arbetsytan (klassisk) finns kvar en
+release bakom en nödbroms och nås då på samma adresser; bara /settings hör ensamt
+till den, eftersom adressen annars leder till det nya gränssnittets inställningar.
+Produkthjälpen finns därför i två uppsättningar: PRODUKTHJALP nedan för arbetsytan
+och PRODUKTHJALP_CRM (snajp_hjalp_crm.py) för Snajp CRM, märkta med `yta`. Artiklar
+utan `yta` gäller båda.
 
 Hjälprutan skickar med sidan kunden står på. `plats` översätter den till
 gränssnittet och sidans namn ur en fast tabell, och agenten får då bara se
@@ -71,7 +74,7 @@ def _hjalpens_slug() -> str:
     return get_settings().hjalp_tenant_slug
 
 
-#: De två gränssnitten, med samma ord som lib/vaxling.ts (`Yta`).
+#: De två gränssnitten: den äldre arbetsytan och Snajp CRM.
 KLASSISK = "klassisk"
 CRM = "crm"
 
@@ -428,10 +431,11 @@ def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
     return [a for a in artiklar if YTA_PER_RUBRIK.get(_nyckel(a.get("title")), yta) == yta]
 
 
-#: Sidorna i Snajp CRM: vägen under /crm och namnet som står i menyn
-#: (lib/crm/navigering.ts NAVPOSTER, lib/crm/installningar.ts). Den längsta
-#: vägen som adressen börjar med gäller, så att en körnings egen sida
-#: (iris/korningar/<id>) hör till Körningar.
+#: Sidorna i Snajp CRM: vyns nyckel (vägen under /dashboard, eller under roten för
+#: adminens vyer: `admin/kunder` står på /admin/kunder) och namnet som står i menyn
+#: (lib/crm/navigering.ts NAVPOSTER, lib/crm/installningar.ts, lib/crm/adress.ts).
+#: Den längsta nyckeln som adressen börjar med gäller, så att en körnings egen sida
+#: (leads/korningar/<id>) hör till Körningar.
 CRM_SIDOR: dict[str, str] = {
     "": "Översikt",
     "oversikt": "Översikt",
@@ -439,19 +443,19 @@ CRM_SIDOR: dict[str, str] = {
     "personer": "Kunder › Personer",
     "affarer": "Kunder › Affärer",
     "uppgifter": "Kunder › Uppgifter",
-    "iris": "Leads › Översikt",
-    "iris/leads": "Leads › Leads",
-    "iris/konversationer": "Leads › Konversationer",
-    "iris/samtal": "Leads › Samtal",
-    "iris/utkast": "Leads › Utkast",
-    "iris/uppfoljningar": "Leads › Uppföljningar",
-    "iris/korningar": "Leads › Körningar",
-    "iris/listor": "Leads › Listor",
-    "iris/kampanjer": "Leads › Kampanjer",
-    "kundtjanst": "Support › Översikt",
-    "kundtjanst/arenden": "Support › Ärenden",
-    "kundtjanst/testchatt": "Support › Testchatt",
-    "kundtjanst/overlamnade": "Support › Överlämnade",
+    "leads": "Leads › Översikt",
+    "leads/alla": "Leads › Leads",
+    "leads/konversationer": "Leads › Konversationer",
+    "leads/samtal": "Leads › Samtal",
+    "leads/utkast": "Leads › Utkast",
+    "leads/uppfoljningar": "Leads › Uppföljningar",
+    "leads/korningar": "Leads › Körningar",
+    "leads/listor": "Leads › Listor",
+    "leads/kampanjer": "Leads › Kampanjer",
+    "support": "Support › Översikt",
+    "support/arenden": "Support › Ärenden",
+    "support/testchatt": "Support › Testchatt",
+    "support/overlamnade": "Support › Överlämnade",
     "kvitton": "Kvitton › Översikt",
     "kvitton/underlag": "Kvitton › Kvitton",
     "kvitton/assistenten": "Kvitton › Assistenten",
@@ -476,13 +480,10 @@ CRM_SIDOR: dict[str, str] = {
     "installningar/integrationer": "Inställningar › Support › Integrationer",
 }
 
-#: Arbetsytans sidor (lib/routes.ts appRoutes och settingsSections), hela vägen.
+#: Den äldre arbetsytans inställningar (lib/routes.ts settingsSections), hela vägen. Sedan
+#: steg 7 är /settings den enda adress som bara den äldre arbetsytan har: med nödbromsen
+#: av leder adressen till det nya gränssnittets inställningar, och då frågar ingen därifrån.
 KLASSISKA_SIDOR: dict[str, str] = {
-    "/dashboard": "Översikt",
-    "/dashboard/att-gora": "Att göra",
-    "/dashboard/leads": "Leads",
-    "/dashboard/support": "Kundtjänst",
-    "/dashboard/kvitton": "Kvitton",
     "/settings": "Inställningar",
     "/settings/affarskontext": "Inställningar › Vad ni säljer",
     "/settings/kunskapsbas": "Inställningar › Kunskapsbas",
@@ -504,25 +505,49 @@ def _langsta(vag: str, tabell: dict[str, str]) -> str:
     return ""
 
 
+def _ny_nyckel(gammal: str) -> str:
+    """Nycklarna före steg 7 mot de nya, som lib/crm/adress.ts (`nyNyckel`): `iris` blev
+    `leads`, `iris/leads` blev `leads/alla` och `kundtjanst` blev `support`."""
+    if gammal == "iris/leads" or gammal.startswith("iris/leads/"):
+        return "leads/alla" + gammal[len("iris/leads"):]
+    if gammal == "iris" or gammal.startswith("iris/"):
+        return "leads" + gammal[len("iris"):]
+    if gammal == "kundtjanst" or gammal.startswith("kundtjanst/"):
+        return "support" + gammal[len("kundtjanst"):]
+    return gammal
+
+
+def _under(vag: str, rot: str) -> str | None:
+    """Vägen under roten utan snedstreck i ändarna, eller None när vägen inte hör dit."""
+    if vag == rot or vag.startswith(f"{rot}/"):
+        return vag[len(rot):].strip("/")
+    return None
+
+
 def plats(sida: str | None) -> tuple[str | None, str]:
     """(gränssnitt, sidans namn) för sidan kunden står på. (None, "") för allt okänt.
 
     Sidan kommer ur klienten. Ur den tas bara två saker, båda ur fasta
-    tabeller: vilket gränssnitt adressen hör till, och sidans namn i menyn."""
+    tabeller: vilket gränssnitt adressen hör till, och sidans namn i menyn.
+
+    Allt under /dashboard och /admin är Snajp CRM sedan steg 7 (lib/crm/adress.ts):
+    `/dashboard/<nyckel>` och `/admin/<x>` (nyckeln `admin/<x>`). De gamla adresserna
+    under /crm leder dit och ger samma sida. /settings är den äldre arbetsytans."""
     vag = (sida or "").split("?")[0].split("#")[0].strip()
     if not _SOKVAG.fullmatch(vag):
         return None, ""
     vag = vag.rstrip("/") or "/"
-    if vag == "/crm" or vag.startswith("/crm/"):
-        return CRM, _langsta(vag[len("/crm"):].strip("/"), CRM_SIDOR)
-    for rot in ("/dashboard", "/settings"):
-        if vag == rot or vag.startswith(f"{rot}/"):
-            # /dashboard är startsidan och inget annat. En sida under den som tabellen inte
-            # känner (förhandsvyerna i lib/routes.ts) har inget namn, i stället för att kallas
-            # Översikt: raden i prompten säger att "här" betyder sidan som står där.
-            if vag == "/dashboard":
-                return KLASSISK, KLASSISKA_SIDOR["/dashboard"]
-            return KLASSISK, _langsta(vag, {k: v for k, v in KLASSISKA_SIDOR.items() if k != "/dashboard"})
+    dashboard = _under(vag, "/dashboard")
+    if dashboard is not None:
+        return CRM, _langsta(dashboard, CRM_SIDOR)
+    admin = _under(vag, "/admin")
+    if admin is not None:
+        return CRM, _langsta(f"admin/{admin}".rstrip("/"), CRM_SIDOR)
+    crm = _under(vag, "/crm")
+    if crm is not None:
+        return CRM, _langsta(_ny_nyckel(crm), CRM_SIDOR)
+    if _under(vag, "/settings") is not None:
+        return KLASSISK, _langsta(vag, KLASSISKA_SIDOR)
     return None, ""
 
 
@@ -542,10 +567,10 @@ def ytblock(yta: str | None, sidnamn: str = "") -> str:
             'artiklar som gäller det gränssnittet. Säger kunden "här" eller "den här sidan" menas sidan ovan.'
         )
     return (
-        "VAR KUNDEN STÅR: okänt. Snajp har två gränssnitt, och en kund har ett av dem. En artikel vars rubrik "
-        'börjar med "Snajp CRM:" gäller det nya gränssnittet (adressen börjar med /crm); övrig produkthjälp '
-        "gäller arbetsytan (adressen börjar med /dashboard). Skiljer sig svaret, säg vilket gränssnitt du "
-        "beskriver."
+        "VAR KUNDEN STÅR: okänt. Snajp har två gränssnitt. En artikel vars rubrik börjar med "
+        '"Snajp CRM:" gäller det nya gränssnittet, som alla kunder har; övrig produkthjälp gäller den '
+        "äldre arbetsytan, som bara visas under en övergång. Svara i första hand utifrån Snajp CRM, och "
+        "skiljer sig svaret, säg vilket gränssnitt du beskriver."
     )
 
 

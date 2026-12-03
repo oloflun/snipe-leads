@@ -79,7 +79,10 @@ def verify_webhook(raw: bytes, headers: dict[str,str]) -> bool:
       key=base64.b64decode(secret.removeprefix("whsec_"))
       expected=base64.b64encode(hmac.new(key,msg,hashlib.sha256).digest()).decode()
       return any(hmac.compare_digest(expected,x.split(",",1)[-1]) for x in headers['svix-signature'].split())
-    except KeyError:return False
+    # ValueError: en tidsstämpel som inte är ett tal, en hemlighet som inte är
+    # base64 (binascii.Error) eller en signatur utanför ASCII. Avvisas som en
+    # felaktig signatur (401), aldrig som ett 500 (verifieringen 2026-12-03).
+    except (KeyError, ValueError, TypeError):return False
 
 
 #: Resends händelser för ett skickat mejl som leveransstoppet räknar

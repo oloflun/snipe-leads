@@ -183,6 +183,11 @@ async def skicka(
     if handelse not in HANDELSER:
         raise ValueError(f"Okänd händelse {handelse!r}")  # programmeringsfel, inte driftfel
     try:
+        # Testläget (app/testlage.py): inga anrop ut till kundens integrationer.
+        from .. import testlage
+
+        if await testlage.ar_testlage(storage, tenant_id):
+            return []
         rader = await lagring.lista(storage, tenant_id, bara_aktiva=True)
     except Exception:  # noqa: BLE001
         logger.exception("Kunde inte läsa integrationerna för händelsen %s", handelse)

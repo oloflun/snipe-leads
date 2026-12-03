@@ -230,6 +230,9 @@ class ErbjudandenRequest(BaseModel):
     #: Demolänken i varje utkast (2026-11-15, app/leads/demolank.py): en URL
     #: för alla produkter eller {produktnamn: URL}; "" tar bort den.
     demo: str | dict[str, str] | None = None
+    #: Länken till kundens egen webbplats (2026-12-03, tillägget webblank,
+    #: app/leads/webblank.py): samma form som demo. Kräver tillägget.
+    webbplats: str | dict[str, str] | None = None
 
     @model_validator(mode="after")
     def _villkorslangd(self) -> "ErbjudandenRequest":

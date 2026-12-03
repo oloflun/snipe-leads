@@ -1,10 +1,12 @@
-"""Produkthjälpen för Snajp CRM, det nya gränssnittet (adresser under /crm).
+"""Produkthjälpen för Snajp CRM, det nya gränssnittet (adresser under /dashboard och /admin).
 
-Systern till PRODUKTHJALP i snajp_hjalp.py, som beskriver arbetsytan (det
-klassiska gränssnittet, adresser under /dashboard och /settings). En kund har
-ETT av de två (lib/vaxling.ts: `workspaces.settings.yta`), och agenten får bara
-se artiklarna för det gränssnitt kunden står i (snajp_hjalp.for_ytan). Annars
-beskriver den en knapp som kunden inte har.
+Sedan steg 7 (docs/crm/bestallningar/steg-7-adresser.md, 2026-12-03) är Snajp CRM
+gränssnittet för alla kunder, och allt under /dashboard och /admin är det nya
+gränssnittet. De gamla adresserna under /crm leder dit. Systern är PRODUKTHJALP i
+snajp_hjalp.py, som beskriver den äldre arbetsytan (det klassiska gränssnittet),
+som bara nås en release till bakom en nödbroms. Agenten får bara se artiklarna
+för det gränssnitt kunden står i (snajp_hjalp.for_ytan). Annars beskriver den en
+knapp som kunden inte har.
 
 Ren data utan importer, så att filen går att läsa var som helst.
 
@@ -46,9 +48,10 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser",
                       "Ärenden", "Testchatt", "Överlämnade", "Lärande", "Att göra"),
         "content": (
-            "Snajp CRM är Snajps nya gränssnitt, och adressen börjar med /crm. Menyn står i "
+            "Snajp CRM är Snajps gränssnitt, och adressen börjar med /dashboard. Menyn står i "
             "sidofältet till vänster.\n"
             "• Översikt: startsidan, med det som väntar på dig och läget i varje del.\n"
+            "• Att göra: direkt under Översikt, samlar det som väntar på ditt beslut.\n"
             "• Leads: Iris, leadsagenten. Under Leads står Översikt, Leads, Konversationer, Samtal, "
             "Utkast, Uppföljningar, Körningar, Listor och Kampanjer.\n"
             "• Support: supportagenten. Under Support står Översikt, Ärenden, Testchatt och "
@@ -61,9 +64,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "inställningar, byte av språk, Mörkt läge, Kontakt, Dataskydd och Hjälp och fel. I Hjälp "
             "och fel frågar du om Snajp och rapporterar fel. Sök eller hoppa till tar dig till en sida "
             "utan att du behöver leta i menyn, och Notiser visar det som hänt, till exempel ett nytt "
-            "svar från ett lead. Två sidor står inte i menyn: Att göra, som samlar det som väntar "
-            "på ditt beslut, och Lärande, där du godkänner eller avfärdar agenternas förslag. "
-            "Skriv namnet i Sök eller hoppa till."
+            "svar från ett lead. Lärande, där du godkänner eller avfärdar agenternas förslag, står "
+            "inte i menyn: skriv namnet i Sök eller hoppa till."
         ),
     },
     {

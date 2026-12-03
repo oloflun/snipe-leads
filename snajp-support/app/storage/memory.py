@@ -6,6 +6,7 @@ helt isolerade mellan tenants, precis som RLS-policyerna i Postgres-läget.
 Default-tenanten (Nordlys Handel) seedas med demo-kunskapsbasen.
 """
 
+import copy
 import hashlib
 import json
 import re
@@ -32,6 +33,7 @@ from .base import (
     FEEDBACK_VERDICTS,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
+    RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     bk_belopp,
     bk_datum,
@@ -1341,7 +1343,11 @@ class MemoryStorage:
         moten = {
             r["prospect_id"] for r in self.lead_samtal if r["tenant_id"] == tenant_id and r["utfall"] == "mote"
         }
-        lankar = {d["thread_id"]: d for d in self.demolankar.values() if d["tenant_id"] == tenant_id}
+        lankar = {
+            d["thread_id"]: d
+            for d in self.demolankar.values()
+            if d["tenant_id"] == tenant_id and d.get("slag", "demo") == "demo"
+        }
         rader: dict[str, dict[str, int]] = {}
         for thread in self.outreach_threads.get(tenant_id, {}).values():
             nyckel = grupp(thread)
@@ -1372,8 +1378,8 @@ class MemoryStorage:
             rad["kanske"] += klass == "aterkom"
             rad["fragor"] += klass in ("fraga", "invandning")
             handelser = (lankar.get(thread["id"]) or {}).get("handelser") or []
-            rad["klick"] += any(h["typ"] == "besok" or not h["skanner"] for h in handelser)
-            rad["besok"] += any(h["typ"] == "besok" for h in handelser)
+            rad["klick"] += any(not h["skanner"] for h in handelser)
+            rad["besok"] += any(h["typ"] == "besok" and not h["skanner"] for h in handelser)
         return [{"nyckel": k, **v} for k, v in rader.items()]
 
     async def erbjudande_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
@@ -1411,56 +1417,145 @@ class MemoryStorage:
         if thread is not None and not thread.get("struktur"):
             thread["struktur"] = struktur
 
-    async def demolanktoken(self, tenant_id: str, *, thread_id: str, mal_url: str) -> str:
+    async def demolanktoken(
+        self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
+    ) -> str:
         from ..leads.demolank import ny_token
 
         befintlig = next(
-            (d for d in self.demolankar.values() if d["tenant_id"] == tenant_id and d["thread_id"] == thread_id), None
+            (
+                d for d in self.demolankar.values()
+                if d["tenant_id"] == tenant_id and d["thread_id"] == thread_id and d.get("slag", "demo") == slag
+            ),
+            None,
+        )
+        if befintlig:
+            # Behåller sitt mål, som i Postgres (fynd 9).
+            return befintlig["token"]
+        token = ny_token()
+        self.demolankar[token] = {
+            "token": token, "tenant_id": tenant_id, "thread_id": thread_id, "mal_url": mal_url,
+            "slag": slag, "created_at": _now(), "handelser": [],
+        }
+        return token
+
+    async def webblank_provtoken(self, tenant_id: str, *, mal_url: str) -> str:
+        from ..leads.demolank import ny_token
+
+        befintlig = next(
+            (d for d in self.demolankar.values() if d["tenant_id"] == tenant_id and d.get("slag") == "prov"), None
         )
         if befintlig:
             befintlig["mal_url"] = mal_url
             return befintlig["token"]
         token = ny_token()
         self.demolankar[token] = {
-            "token": token, "tenant_id": tenant_id, "thread_id": thread_id, "mal_url": mal_url,
-            "created_at": _now(), "handelser": [],
+            "token": token, "tenant_id": tenant_id, "thread_id": None, "mal_url": mal_url,
+            "slag": "prov", "created_at": _now(), "handelser": [],
         }
         return token
 
+    async def webblank_skript_hort(self, tenant_id: str) -> Any:
+        tider = [
+            h["created_at"]
+            for d in self.demolankar.values()
+            if d["tenant_id"] == tenant_id and d.get("slag") in ("webbplats", "prov")
+            for h in d["handelser"]
+        ]
+        return max(tider, default=None)
+
+    #: Samma tal som SQL-funktionerna i migration 173.
+    _LANK_TAK_PER_DYGN = 50
+
+    def _nyss_skickat(self, lank: dict[str, Any]) -> bool:
+        """Gick ett utskick i tråden för under två minuter sedan? (skannerregeln)"""
+        if not lank.get("thread_id"):
+            return False
+        grans = datetime.now(timezone.utc) - timedelta(minutes=2)
+        for m in self.outreach_messages.get(lank["tenant_id"], []):
+            if m.get("thread_id") != lank["thread_id"] or m.get("direction") != "outbound" or not m.get("sent_at"):
+                continue
+            skickat = datetime.fromisoformat(str(m["sent_at"]))
+            if (skickat if skickat.tzinfo else skickat.replace(tzinfo=timezone.utc)) > grans:
+                return True
+        return False
+
     async def registrera_demolank(
-        self, token: str, *, typ: str, user_agent: str | None = None
+        self, token: str, *, typ: str, user_agent: str | None = None, origin: str | None = None
     ) -> str | None:
+        """Speglar SQL-funktionerna i migration 173. `typ="klick"` utan `origin`
+        är GET /prova/<token> (demolank_klick); allt annat är POST /prova/<token>
+        (lank_handelse), där slaget avgörs av tokenen: en demotoken tar bara
+        emot besök (demolank_besok), en webbplats- eller provtoken prövas mot
+        tillägget och sidans origin (webblank_handelse). Minneslagret har inga
+        väntepunkter mellan räkning och insättning, så transaktionslåset per
+        token behöver ingen motsvarighet här."""
+        from ..leads.demolank import ser_ut_som_skanner
+        from ..leads.webblank import TILLAGG, samma_webbplats
+
+        if typ not in ("klick", "besok"):
+            return None
         lank = self.demolankar.get(token)
         if lank is None:
             return None
+        slag = lank.get("slag", "demo")
+        get = typ == "klick" and origin is None
+        if get and slag != "demo":
+            return None  # en webbplats- eller provtoken leds aldrig vidare genom Snajp
+        if not get and slag == "demo" and typ != "besok":
+            return None
+        webb = slag in ("webbplats", "prov")
+        if webb:
+            grund = getattr(self, "_crm_tillgang", {}).get(str(lank["tenant_id"])) or {}
+            if TILLAGG not in (grund.get("addons") or []):
+                return None
+            if not samma_webbplats(lank["mal_url"], origin):
+                return None
+        nu = datetime.now(timezone.utc)
+
+        def _inom(h: dict[str, Any], **delta: float) -> bool:
+            t = datetime.fromisoformat(str(h["created_at"]))
+            return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) > nu - timedelta(**delta)
+
+        svar = lank["mal_url"] if get else "ok"
+        if sum(_inom(h, days=1) for h in lank["handelser"]) >= self._LANK_TAK_PER_DYGN:
+            return None if webb else svar
+        if typ == "besok":
+            if not any(h["typ"] == "klick" and _inom(h, hours=12) for h in lank["handelser"]):
+                return None
+            # Ett besök märkt skanner spärrar aldrig mottagarens eget.
+            if any(h["typ"] == "besok" and not h["skanner"] and _inom(h, minutes=30) for h in lank["handelser"]):
+                return None if webb else "ok"
+        elif webb and any(h["typ"] == "klick" and _inom(h, minutes=1) for h in lank["handelser"]):
+            return None
         ua = (user_agent or "")[:300]
-        from ..leads.demolank import ser_ut_som_skanner
+        # User agent (tom är skanner) för alla; tvåminutersregeln bara för klick.
+        skanner = ser_ut_som_skanner(ua) or (typ == "klick" and self._nyss_skickat(lank))
+        lank["handelser"].append({"typ": typ, "skanner": skanner, "user_agent": ua or None, "created_at": _now()})
+        return svar
 
-        lank["handelser"].append({
-            "typ": typ, "skanner": typ == "klick" and ser_ut_som_skanner(ua), "user_agent": ua or None,
-            "created_at": _now(),
-        })
-        return lank["mal_url"] if typ == "klick" else "ok"
-
-    async def demobesok(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+    async def demobesok(
+        self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
+    ) -> list[dict[str, Any]]:
         namn = {o["id"]: o["name"] for o in self.offers if o["tenant_id"] == tenant_id}
         prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
         ut = []
         for d in self.demolankar.values():
-            if d["tenant_id"] != tenant_id or not d["handelser"]:
+            if d["tenant_id"] != tenant_id or not d["handelser"] or d.get("slag", "demo") != slag:
                 continue
             thread = self.outreach_threads.get(tenant_id, {}).get(d["thread_id"]) or {}
             p = prospekt.get(thread.get("prospect_id")) or {}
-            klick = [h for h in d["handelser"] if h["typ"] == "klick"]
-            besok = [h for h in d["handelser"] if h["typ"] == "besok"]
+            klick = [h for h in d["handelser"] if h["typ"] == "klick" and not h["skanner"]]
+            besok = [h for h in d["handelser"] if h["typ"] == "besok" and not h["skanner"]]
             ut.append({
                 "prospect_id": thread.get("prospect_id"),
                 "foretag": p.get("company_name"),
                 "kontakt": p.get("contact_name"),
+                "epost": p.get("contact_email"),
                 "erbjudande": namn.get(thread.get("offer_id")),
                 "struktur": thread.get("struktur"),
-                "klick": sum(not h["skanner"] for h in klick),
-                "skanner_klick": sum(h["skanner"] for h in klick),
+                "klick": len(klick),
+                "skanner_klick": sum(h["skanner"] for h in d["handelser"]),
                 "forsta_klick": min((h["created_at"] for h in klick), default=None),
                 "senaste_klick": max((h["created_at"] for h in klick), default=None),
                 "besok": len(besok),
@@ -1473,13 +1568,22 @@ class MemoryStorage:
             r.pop("_senast")
         return ut[:limit]
 
-    async def demolank_totalt(self, tenant_id: str) -> dict[str, int]:
-        egna = [d for d in self.demolankar.values() if d["tenant_id"] == tenant_id]
+    async def demolank_totalt(self, tenant_id: str, *, slag: str = "demo") -> dict[str, int]:
+        egna = [d for d in self.demolankar.values() if d["tenant_id"] == tenant_id and d.get("slag", "demo") == slag]
         return {
             "lankar": len(egna),
-            "klickade": sum(any(h["typ"] == "besok" or not h["skanner"] for h in d["handelser"]) for d in egna),
-            "besokta": sum(any(h["typ"] == "besok" for h in d["handelser"]) for d in egna),
+            "klickade": sum(any(not h["skanner"] for h in d["handelser"]) for d in egna),
+            "besokta": sum(any(h["typ"] == "besok" and not h["skanner"] for h in d["handelser"]) for d in egna),
         }
+
+    async def lankhandelser(
+        self, tenant_id: str, *, thread_id: str, slag: str
+    ) -> list[dict[str, Any]]:
+        ut = []
+        for d in self.demolankar.values():
+            if d["tenant_id"] == tenant_id and d["thread_id"] == thread_id and d.get("slag", "demo") == slag:
+                ut.extend({"id": f"{d['token']}-{i}", **h} for i, h in enumerate(d["handelser"]))
+        return sorted(ut, key=lambda h: str(h["created_at"]))
 
     async def record_inbound_reply(
         self, tenant_id: str, *, thread_id: str, body: str
@@ -3626,7 +3730,9 @@ class MemoryStorage:
             if not tenant or not tenant["active"]:
                 return None
             record["last_used_at"] = _now()
-            return record
+            # Kundens slug följer med, som i Postgres (`tenant_slug`): testläget
+            # (app/testlage.py) avgör en vanlig kund på den utan uppslag.
+            return {**record, "tenant_slug": tenant.get("slug")}
         return None
 
     async def create_api_key(
@@ -3758,8 +3864,19 @@ class MemoryStorage:
     async def set_agent_settings(
         self, tenant_id: str, *, agent_type: str, settings: dict[str, Any]
     ) -> dict[str, Any]:
-        self.agent_settings[(tenant_id, agent_type)] = dict(settings)
-        return dict(settings)
+        # Riktade nycklar (testläget) skrivs aldrig härifrån, samma som Postgres.
+        sparat = self.agent_settings.get((tenant_id, agent_type), {})
+        nytt = {k: v for k, v in settings.items() if k not in RIKTADE_INSTALLNINGAR}
+        nytt.update({k: sparat[k] for k in RIKTADE_INSTALLNINGAR if k in sparat})
+        self.agent_settings[(tenant_id, agent_type)] = nytt
+        return dict(nytt)
+
+    async def las_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str) -> Any:
+        varde = self.agent_settings.get((tenant_id, agent_type), {}).get(nyckel)
+        return copy.deepcopy(varde)
+
+    async def satt_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str, varde: Any) -> None:
+        self.agent_settings.setdefault((tenant_id, agent_type), {})[nyckel] = copy.deepcopy(varde)
 
     # -- Instruktionslagret (migration 049) ---------------------------------
 

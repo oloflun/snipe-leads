@@ -69,11 +69,13 @@ KB_ARTICLES: list[dict] = [
     {
         "title": "Hitta rätt på arbetsytan",
         "category": "teknisk_support",
-        # Chatten på snajp.se vet inte vilket av Snajps två gränssnitt en
-        # inloggad kund har (lib/vaxling.ts), och den äldre texten här beskrev en
-        # meny som inte finns kvar i något av dem. Vägbeskrivningarna bor hos
-        # hjälpens agent (snajp_hjalp.py och snajp_hjalp_crm.py), som får veta
-        # var kunden står. Här står bara det som gäller båda gränssnitten.
+        # Chatten på snajp.se vet inte var en inloggad kund står. Sedan steg 7
+        # (2026-12-03) är allt under /dashboard och /admin det nya gränssnittet
+        # (Snajp CRM, förut under /crm), och den äldre arbetsytan nås bara bakom
+        # en nödbroms. Den äldre texten här beskrev en meny som inte finns kvar.
+        # Vägbeskrivningarna bor hos hjälpens agent (snajp_hjalp.py och
+        # snajp_hjalp_crm.py), som får veta var kunden står. Här står bara det
+        # som gäller oavsett gränssnitt.
         "content": (
             "Arbetsytan nås efter inloggning på snajp.se. Inloggade kunder får "
             "vägbeskrivningar i Hjälp och fel inne i arbetsytan: där svarar Snajps "

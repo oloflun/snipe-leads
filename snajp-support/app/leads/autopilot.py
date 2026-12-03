@@ -107,6 +107,12 @@ async def svep(app_state: Any, *, nu: datetime | None = None) -> list[str]:
             )
             if not ska_kora(regler, await storage.list_leads_korningar(tid, limit=20), nu):
                 continue
+            # Testläget (app/testlage.py): autopiloten startar inga körningar
+            # hos en kund i testläge. Kunden startar sina tio själv.
+            from .. import testlage
+
+            if await testlage.ar_testlage(storage, tid, slug=tenant.get("slug")):
+                continue
             markor = markor_id(tid, nu)
             if await storage.get_leads_job_status(tid, markor) == "completed":
                 continue  # dagens körning är startad, också om den står i kö
@@ -163,7 +169,9 @@ def _logga_en_gang(skal: str, tid: str, nu: datetime, antal: int, kvar: int) -> 
     )
 
 
-async def lage(storage: Any, tenant_id: str, *, nu: datetime | None = None) -> dict[str, Any]:
+async def lage(
+    storage: Any, tenant_id: str, *, nu: datetime | None = None, slug: str | None = None
+) -> dict[str, Any]:
     """Autopilotens läge i dag, för ytan där körningarna visas (projektregeln
     om förlopp och utfall): vad som startats, eller varför inget startats.
 
@@ -176,6 +184,7 @@ async def lage(storage: Any, tenant_id: str, *, nu: datetime | None = None) -> d
       pagar          en tidigare autopilotkörning arbetar eller vilar fortfarande
       uppfoljningar  dagens uppföljningar har tagit hela antalet
       dagstak        körningen ryms inte under dagens tak (`kvar`)
+      testlage       kunden är i testläge (app/testlage.py): ingen körning startas
       strax          inget hindrar: körningen startar i nästa varv
     """
     nu = nu or datetime.now(timezone.utc)
@@ -196,8 +205,13 @@ async def lage(storage: Any, tenant_id: str, *, nu: datetime | None = None) -> d
         "starttimme": KORTIMME,
     }
     lokal = nu.astimezone(STOCKHOLM)
+    from .. import testlage
+
     if idag["korning"] is not None:
         utfall = "startad"
+    elif await testlage.ar_testlage(storage, tenant_id, slug=slug):
+        # Kunden är i testläge (app/testlage.py): autopiloten startar inget.
+        utfall = "testlage"
     elif not aktiv():
         utfall = "avstangd"
     elif is_blocked_day(lokal):

@@ -63,6 +63,11 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
     till = await _kund(storage, payload.till_tenant)
     if str(fran["id"]) == str(till["id"]):
         raise HTTPException(status_code=422, detail="Listan finns redan hos den kunden.")
+    # Testläget (app/testlage.py): en lista byggd hos en kund i testläge
+    # lämnar inte kunden, inte heller genom adminen. Undanta kunden först.
+    from .. import testlage
+
+    await testlage.kraev_ej_testlage(storage, str(fran["id"]), slug=fran.get("slug"))
     lista = await storage.get_lead_list(str(fran["id"]), list_id)
     if not lista:
         raise HTTPException(status_code=404, detail="Listan finns inte hos kunden.")

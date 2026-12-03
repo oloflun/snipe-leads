@@ -68,6 +68,11 @@ class BegransadMottagare(SandningsFel):
     skickas, och det är ett beslut, inte ett leveransfel."""
 
 
+class TestlageSparr(SandningsFel):
+    """Kunden är i testläge (app/testlage.py): inget skickas. Ett beslut,
+    inte ett leveransfel."""
+
+
 def _svarsheaders(email: dict[str, Any]) -> dict[str, str] | None:
     """In-Reply-To/References för ett svar, eller None när inget original-id finns.
 
@@ -132,6 +137,23 @@ async def skicka_supportsvar(
 
     if (email.get("provider") or "") == "mock":
         return NOT_TESTMEJL
+
+    # Testläget (app/testlage.py): en kund i testläge skickar inga svar per
+    # mejl, varken godkända eller automatiska. Fallet är ett SandningsFel, så
+    # att autosvaret blir ett utkast i granskningskön och ett godkännande
+    # står kvar oskickat.
+    if tenant_id and storage:
+        from .. import testlage
+
+        try:
+            i_testlage = await testlage.ar_testlage(storage, tenant_id)
+        except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas
+            logger.exception("Testläget för %s gick inte att läsa", tenant_id)
+            raise SandningsFel(
+                "Svaret skickades inte: kunduppgifterna gick inte att läsa. Försök igen om en stund."
+            ) from fel
+        if i_testlage:
+            raise TestlageSparr(testlage.detalj()["message"])
 
     if not provider.levererar:
         return NOT_SIMULERAT

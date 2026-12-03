@@ -441,6 +441,18 @@ async def chat(
     anonym = not x_snajp_user and (
         session is not None or request.headers.get("x-snajp-klient-ip") is not None
     )
+    # Testläget (app/testlage.py): chattwidgeten på kundens egen sajt och
+    # kundens chattlänkar (den anonyma chatten) svarar inte. Testchatten inne i
+    # appen bär den inloggades X-Snajp-User och svarar som vanligt, mot
+    # kundens egen kunskapsbas. Prövat på den inloggades rubrik och inte på
+    # `anonym`, så att ett anrop utan både användare och adress (som `anonym`
+    # släpper förbi) inte heller svarar (fail closed).
+    if not x_snajp_user:
+        from .. import testlage
+
+        await testlage.kraev_ej_testlage(
+            request.app.state.storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant)
+        )
     ip_id = (
         rate_limit_db.chatt_ip_id(tenant["tenant_id"], request.headers.get("x-snajp-klient-ip"))
         if anonym
@@ -530,13 +542,60 @@ async def chat(
                 headers={"Retry-After": "30"},
             )
 
+    # Testläget (app/testlage.py, Anton 2026-12-03): högst DAGSTAK supportärenden
+    # per dygn, ett eget tak bredvid körningarnas. Ett nytt samtal (chattens
+    # sessionsadress, `customer_email`) bokar en plats; följdmeddelanden i
+    # samma samtal samma dygn kostar ingen. Efter alla avvisningar ovan, så att
+    # ett stoppat anrop aldrig äter en plats. En vanlig kund rörs inte: sluggen
+    # ur nyckeln avgör utan läsning.
+    from .. import testlage
+
+    # Högst MAX_MEDDELANDEN kundmeddelanden per samtal (Anton 2026-12-03), också
+    # dem: det sjätte svarar 429 `testlage_meddelanden`.
+    arende = (
+        await testlage.boka_supportmeddelande(
+            request.app.state.storage, tenant["tenant_id"], nyckel=payload.customer_email
+        )
+        if await testlage.ar_testlage(request.app.state.storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+        else None
+    )
+    try:
+        return await _ta_emot(
+            request, payload, tenant, attachments, scopes, anonyma, jobs, idem, chattstrom,
+            x_snajp_user=x_snajp_user, is_demo=is_demo, anonym=anonym, ip_id=ip_id, slug=slug,
+            demochatt=demochatt,
+        )
+    except _Dubblett as dubblett:
+        # Samma meddelande togs redan emot: det har redan bokat sin plats.
+        await testlage.slapp_arende(request.app.state.storage, tenant["tenant_id"], arende)
+        return {"job_id": dubblett.job_id, "status": "processing", "dubblett": True}
+    except BaseException:
+        # Frågan togs inte emot: platserna släpps.
+        await testlage.slapp_arende(request.app.state.storage, tenant["tenant_id"], arende)
+        raise
+
+
+class _Dubblett(Exception):
+    """Samma meddelande hann tas emot av ett annat anrop (`jobs.reservera`)."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__(job_id)
+        self.job_id = job_id
+
+
+async def _ta_emot(
+    request: Request, payload: ChatRequest, tenant: dict, attachments, scopes, anonyma, jobs, idem, chattstrom,
+    *, x_snajp_user, is_demo, anonym, ip_id, slug, demochatt,
+) -> dict:
+    """Jobbet skapas och köas (delat ur `chat` för testlägets platssläpp)."""
     # Jobbet skapas som "queued": det väntar på en arbetare. _process märker
     # det "processing" när arbetet börjar.
     if idem:
         job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"], status="queued")
         if not nytt:
             # Samma meddelande hann tas emot av ett annat anrop under tiden.
-            return {"job_id": job_id, "status": "processing", "dubblett": True}
+            # Kastas för testläget (platsen släpps), fångas i `chat`.
+            raise _Dubblett(job_id)
     else:
         job_id = await jobs.create(tenant_id=tenant["tenant_id"], status="queued")
 

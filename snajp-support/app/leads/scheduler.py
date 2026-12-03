@@ -605,6 +605,29 @@ async def _process_due_item(
         except LanguageGateError as fel:
             decision = SendDecision("block", str(fel))
 
+    # Testläget (app/testlage.py, Anton 2026-12-03): en kund i testläge
+    # skickar ingenting, vem eller vad som än köat utkastet (kön,
+    # autopiloten, ett godkännande). Ett utkast som skrevs under testläget går
+    # inte heller ut av sig självt när läget lyfts. Posten går till granskning
+    # och godkännandet följer inte med: efter ett lyft krävs ett nytt ja.
+    if decision.action in ("send", "requeue"):
+        from .. import testlage
+
+        hall = await testlage.halls_vid_sandning(storage, tenant_id, message=message, godkant=godkant)
+        if hall is not None:
+            regel, skal, skal_en = hall
+            await storage.update_send_queue_status(
+                tenant_id, item["id"], status="awaiting_review",
+                gate_checks={
+                    "decision": decision.reason,
+                    "send_guard_regel": regel,
+                    "send_guard_skal": skal,
+                    "send_guard_skal_en": skal_en,
+                },
+            )
+            logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
+            return "awaiting_review"
+
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
     # utkastet skrevs går det inte ut automatiskt. Före autonomin och de sex
     # spärrarna, och också när tidsgrinden bara skjuter upp, så att kunden ser
@@ -910,7 +933,13 @@ async def skicka_godkant(
 
     Utfall: 'sent', 'requeued' (godkänt, väntar på sändfönstret 08–16
     vardagar), 'blocked'/'awaiting_review' (en sändspärr sa nej, skälet
-    följer med), 'saknas' eller 'redan_hanterad'."""
+    följer med), 'saknas' eller 'redan_hanterad'.
+
+    En kund i testläge får 403 `testlage` (app/testlage.py) innan något läses
+    eller skrivs: varje Godkänn och skicka, enskilt eller i mängd, går hit."""
+    from .. import testlage
+
+    await testlage.kraev_ej_testlage(storage, tenant_id)
     # Hela läs-godkänn-skicka under postens sändlås: ett dubbelklick hade
     # annars läst 'awaiting_review', väntat ut det första anropet och sedan
     # skrivit tillbaka 'queued' över 'sent'.

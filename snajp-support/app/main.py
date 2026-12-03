@@ -60,6 +60,7 @@ from .api import (
     sending_domains_api,
     support_config,
     support_oversikt,
+    testlage_api,
     tickets,
     triage,
     usage,
@@ -515,6 +516,10 @@ app.include_router(admin_profil.router)
 # Kundregistret — fliken Kunder & Data. Egen modul av samma skäl som profilen,
 # se docstringen i api/admin_kunddata.py.
 app.include_router(admin_kunddata.router)
+# Testkundens läge (app/testlage.py, docs/crm/TESTLAGE.md): kundens läsning
+# och adminens undantag och provperiodsstart.
+app.include_router(testlage_api.router)
+app.include_router(testlage_api.admin)
 # Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
 app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)

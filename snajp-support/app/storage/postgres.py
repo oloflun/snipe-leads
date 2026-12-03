@@ -31,6 +31,7 @@ from .base import (
     KUNDDATA_FALT,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
+    RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     bk_belopp,
     bk_datum,
@@ -1879,11 +1880,11 @@ class PostgresStorage:
                           and (l.till = 'won' or (l.till = 'meeting' and l.kalla = 'manuell')))
             ) as mote,
             exists (select 1 from ss_demolankar d join ss_demolank_handelser h on h.token = d.token
-                    where d.tenant_id = t.tenant_id and d.thread_id = t.id
-                      and (h.typ = 'besok' or not h.skanner)) as klick,
+                    where d.tenant_id = t.tenant_id and d.thread_id = t.id and d.slag = 'demo'
+                      and not h.skanner) as klick,
             exists (select 1 from ss_demolankar d join ss_demolank_handelser h on h.token = d.token
-                    where d.tenant_id = t.tenant_id and d.thread_id = t.id
-                      and h.typ = 'besok') as besok
+                    where d.tenant_id = t.tenant_id and d.thread_id = t.id and d.slag = 'demo'
+                      and h.typ = 'besok' and not h.skanner) as besok
           from outreach_threads t
           left join offers o on o.id = t.offer_id
           where t.tenant_id = $1
@@ -1965,79 +1966,142 @@ class PostgresStorage:
                 struktur,
             )
 
-    async def demolanktoken(self, tenant_id: str, *, thread_id: str, mal_url: str) -> str:
+    async def demolanktoken(
+        self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
+    ) -> str:
         from ..leads.demolank import ny_token
 
         async with self._scoped(tenant_id) as conn:
             # `do update` av samma skäl som avregistreringstoken: en
-            # `do nothing`-konflikt returnerar ingen rad.
+            # `do nothing`-konflikt returnerar ingen rad. En token per tråd
+            # och slag (migration 173). En befintlig token behåller sitt mål:
+            # länken i ett redan skickat mejl ska fortsätta räknas när kunden
+            # byter adress (granskningen 2026-12-03, fynd 9).
             return await conn.fetchval(
                 """
-                insert into ss_demolankar (token, tenant_id, thread_id, mal_url)
-                values ($1, $2, $3, $4)
-                on conflict (tenant_id, thread_id)
-                do update set mal_url = excluded.mal_url
+                insert into ss_demolankar (token, tenant_id, thread_id, mal_url, slag)
+                values ($1, $2, $3, $4, $5)
+                on conflict (tenant_id, thread_id, slag)
+                do update set token = ss_demolankar.token
                 returning token
                 """,
                 ny_token(),
                 tenant_id,
                 thread_id,
                 mal_url,
+                slag,
+            )
+
+    async def webblank_provtoken(self, tenant_id: str, *, mal_url: str) -> str:
+        from ..leads.demolank import ny_token
+
+        async with self._scoped(tenant_id) as conn:
+            return await conn.fetchval(
+                """
+                insert into ss_demolankar (token, tenant_id, thread_id, mal_url, slag)
+                values ($1, $2, null, $3, 'prov')
+                on conflict (tenant_id) where slag = 'prov'
+                do update set mal_url = excluded.mal_url
+                returning token
+                """,
+                ny_token(),
+                tenant_id,
+                mal_url,
+            )
+
+    async def webblank_skript_hort(self, tenant_id: str) -> Any:
+        async with self._scoped(tenant_id) as conn:
+            return await conn.fetchval(
+                """
+                select max(h.created_at)
+                  from ss_demolankar d
+                  join ss_demolank_handelser h on h.token = d.token
+                 where d.tenant_id = $1 and d.slag in ('webbplats', 'prov')
+                """,
+                tenant_id,
             )
 
     async def registrera_demolank(
-        self, token: str, *, typ: str, user_agent: str | None = None
+        self, token: str, *, typ: str, user_agent: str | None = None, origin: str | None = None
     ) -> str | None:
         async with self.pool.acquire() as conn:
-            if typ == "klick":
+            if typ == "klick" and origin is None:
+                # GET /prova/<token>: bara demolänkar leds vidare.
                 return await conn.fetchval("select public.demolank_klick($1, $2)", token, user_agent or "")
-            return "ok" if await conn.fetchval("select public.demolank_besok($1)", token) else None
+            # POST /prova/<token>: slaget avgörs av tokenen i databasen (lank_handelse).
+            svar = await conn.fetchval(
+                "select public.lank_handelse($1, $2, $3, $4)", token, typ, origin, user_agent or ""
+            )
+            return "ok" if svar == "ok" else None
 
-    async def demobesok(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+    async def demobesok(
+        self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
+    ) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
                 select t.prospect_id, p.company_name as foretag, p.contact_name as kontakt,
+                       p.contact_email as epost,
                        o.name as erbjudande, t.struktur,
                        count(*) filter (where h.typ = 'klick' and not h.skanner) as klick,
-                       count(*) filter (where h.typ = 'klick' and h.skanner) as skanner_klick,
-                       min(h.created_at) filter (where h.typ = 'klick') as forsta_klick,
-                       max(h.created_at) filter (where h.typ = 'klick') as senaste_klick,
-                       count(*) filter (where h.typ = 'besok') as besok,
-                       min(h.created_at) filter (where h.typ = 'besok') as forsta_besok,
-                       max(h.created_at) filter (where h.typ = 'besok') as senaste_besok
+                       count(*) filter (where h.skanner) as skanner_klick,
+                       min(h.created_at) filter (where h.typ = 'klick' and not h.skanner) as forsta_klick,
+                       max(h.created_at) filter (where h.typ = 'klick' and not h.skanner) as senaste_klick,
+                       count(*) filter (where h.typ = 'besok' and not h.skanner) as besok,
+                       min(h.created_at) filter (where h.typ = 'besok' and not h.skanner) as forsta_besok,
+                       max(h.created_at) filter (where h.typ = 'besok' and not h.skanner) as senaste_besok
                   from ss_demolankar d
                   join ss_demolank_handelser h on h.token = d.token
                   join outreach_threads t on t.id = d.thread_id and t.tenant_id = d.tenant_id
                   left join prospects p on p.id = t.prospect_id
                   left join offers o on o.id = t.offer_id
-                 where d.tenant_id = $1
-                 group by t.id, t.prospect_id, p.company_name, p.contact_name, o.name, t.struktur
+                 where d.tenant_id = $1 and d.slag = $3
+                 group by t.id, t.prospect_id, p.company_name, p.contact_name, p.contact_email, o.name, t.struktur
                  order by max(h.created_at) desc
                  limit $2
                 """,
                 tenant_id,
                 limit,
+                slag,
             )
         return [_row(r) for r in records]
 
-    async def demolank_totalt(self, tenant_id: str) -> dict[str, int]:
+    async def demolank_totalt(self, tenant_id: str, *, slag: str = "demo") -> dict[str, int]:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 select count(*) as lankar,
                        count(*) filter (where exists (
                          select 1 from ss_demolank_handelser h where h.token = d.token
-                            and (h.typ = 'besok' or not h.skanner))) as klickade,
+                            and not h.skanner)) as klickade,
                        count(*) filter (where exists (
                          select 1 from ss_demolank_handelser h where h.token = d.token
-                            and h.typ = 'besok')) as besokta
+                            and h.typ = 'besok' and not h.skanner)) as besokta
                   from ss_demolankar d
-                 where d.tenant_id = $1
+                 where d.tenant_id = $1 and d.slag = $2
                 """,
                 tenant_id,
+                slag,
             )
         return {k: int(record[k] or 0) for k in ("lankar", "klickade", "besokta")}
+
+    async def lankhandelser(
+        self, tenant_id: str, *, thread_id: str, slag: str
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select h.id, h.typ, h.skanner, h.created_at
+                  from ss_demolankar d
+                  join ss_demolank_handelser h on h.token = d.token
+                 where d.tenant_id = $1 and d.thread_id = $2 and d.slag = $3
+                 order by h.created_at
+                """,
+                tenant_id,
+                thread_id,
+                slag,
+            )
+        return [_row(r) for r in records]
 
     async def find_outreach_thread(
         self, tenant_id: str, *, prospect_id: str
@@ -4893,7 +4957,7 @@ class PostgresStorage:
         async with self.pool.acquire() as conn:
             record = await conn.fetchrow(
                 """
-                select k.*, t.active as tenant_active from ss_api_keys k
+                select k.*, t.active as tenant_active, t.slug as tenant_slug from ss_api_keys k
                 join ss_tenants t on t.id = k.tenant_id
                 where k.key_hash = $1 and k.active
                 """,
@@ -5048,19 +5112,60 @@ class PostgresStorage:
             # Raden kan saknas helt: agent_configs skapas inte vid onboarding,
             # bara när någon faktiskt konfigurerar agenten. unique(tenant_id,
             # agent_type) finns sedan 010 och gör upserten säker.
+            # De riktade nycklarna (testläget, RIKTADE_INSTALLNINGAR) skrivs
+            # aldrig härifrån: de tas bort ur det nya och det sparade står
+            # kvar, i samma sats, så att en kunds sparning av en gammal kopia
+            # inte kan återinföra ett borttaget undantag.
             value = await conn.fetchval(
                 """
                 insert into agent_configs (tenant_id, agent_type, settings)
-                values ($1, $2, $3::jsonb)
+                values ($1, $2, $3::jsonb - $4::text[])
                 on conflict (tenant_id, agent_type)
-                do update set settings = excluded.settings, updated_at = now()
+                do update set
+                  settings = (excluded.settings - $4::text[])
+                             || coalesce(
+                                  (select jsonb_object_agg(n.key, n.value)
+                                     from jsonb_each(agent_configs.settings) n
+                                    where n.key = any($4::text[])),
+                                  '{}'::jsonb),
+                  updated_at = now()
                 returning settings
                 """,
                 tenant_id,
                 agent_type,
                 json.dumps(settings, ensure_ascii=False),
+                list(RIKTADE_INSTALLNINGAR),
             )
         return json.loads(value) if isinstance(value, str) else dict(value)
+
+    async def las_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str) -> Any:
+        async with self._scoped(tenant_id) as conn:
+            value = await conn.fetchval(
+                "select settings -> $3 from agent_configs where tenant_id = $1 and agent_type = $2",
+                tenant_id,
+                agent_type,
+                nyckel,
+            )
+        return json.loads(value) if isinstance(value, str) else value
+
+    async def satt_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str, varde: Any) -> None:
+        # EN nyckel i ett steg: `||` byter bara den nyckeln, resten av raden
+        # rörs inte och läses inte tillbaka från applikationen.
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                insert into agent_configs (tenant_id, agent_type, settings)
+                values ($1, $2, jsonb_build_object($3::text, $4::jsonb))
+                on conflict (tenant_id, agent_type)
+                do update set settings = coalesce(agent_configs.settings, '{}'::jsonb)
+                                         || jsonb_build_object($3::text, $4::jsonb),
+                              updated_at = now()
+                """,
+                tenant_id,
+                agent_type,
+                nyckel,
+                json.dumps(varde, ensure_ascii=False),
+            )
 
     # -- Instruktionslagret (migration 049) ---------------------------------
 

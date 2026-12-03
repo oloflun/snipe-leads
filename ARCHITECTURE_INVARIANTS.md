@@ -1210,6 +1210,18 @@ gick att granska i efterhand (ISO 27001 A.8.15, A.5.15–A.5.18; GDPR art. 32).
 Test: tests/invariants/test_inv_sec_013.py
 Införd: 2026-11-18 · Upphävs endast genom waiver
 
+### INV-TESTLAGE-001 — Ingen sändväg går förbi testläget
+En kund i testläge (slug `testkund-`, inte lyft; `snajp-support/app/testlage.py`)
+skickar ingenting och gör inga riktiga kopplingar. Varje fil i backenden som
+anropar en utgående väg (en sändares `send(`, `adapter.skicka(`,
+`natvakt.anropa(`, `skicka_supportsvar(`, `crm_synk.synka_prospekt(`) frågar
+testläget eller står i testets undantagslista med skäl, och varje kundroute som
+godkänner eller skickar har `testlage.sparr` i sitt beroendeträd.
+Varför: Antons beställning 2026-12-03, "inget skickas och inga riktiga
+kopplingar av mejl och egna CRM görs" (docs/crm/TESTLAGE.md).
+Test: tests/invariants/test_inv_testlage_001.py
+Införd: 2026-12-03 · Upphävs endast genom waiver
+
 ### INV-SEC-014 — Klienten märker ett identitetsbyte och laddar om
 Identiteten (konto, vy och arbetsyta) räknas av EN funktion,
 `lib/snajp/tenant.ts:snajpIdentitet()`, som en opak hash. Varje svar från

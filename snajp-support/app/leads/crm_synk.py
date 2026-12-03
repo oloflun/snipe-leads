@@ -121,6 +121,11 @@ async def synka_prospekt(
     """Speglar bolaget och händelsen till kundens CRM. Kastar aldrig."""
     leverantor = None
     try:
+        # Testläget (app/testlage.py): inget går ut till kundens eget CRM.
+        from .. import testlage
+
+        if await testlage.ar_testlage(storage, tenant_id):
+            return
         settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
         val = settings.get("crm_synk") or {}
         leverantor = val.get("leverantor")

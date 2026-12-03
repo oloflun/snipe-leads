@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..crm import sparr as crm_sparr
-from ..leads import crm_synk, samtal, upptagna
+from ..leads import crm_synk, samtal, upptagna, webblank
 from .deps import kraev_uuid, require_tenant
 
 router = APIRouter()
@@ -167,6 +167,15 @@ async def tidslinje(request: Request, prospect_id: str, tenant: dict = Depends(r
         handelser.append(_handelse("status", rad["created_at"], rubrik, id=rad["id"]))
 
     trad = await storage.find_outreach_thread(tenant_id, prospect_id=prospect_id)
+    if trad and await webblank.har_tillagg(storage, tenant_id):
+        # Den spårade länken till kundens egen webbplats (tillägget webblank,
+        # app/leads/webblank.py). Rubriken är "besok" eller "klick" och UI:t
+        # översätter; ett klick visas aldrig som ett besök, och händelser som
+        # ser ut som e-postskydd står inte här alls. Demolänkens händelser står
+        # inte här: de visas bara i Admin-översikten (SEC-08).
+        for h in await storage.lankhandelser(tenant_id, thread_id=str(trad["id"]), slag="webbplats"):
+            if not h.get("skanner"):
+                handelser.append(_handelse("webbesok", h["created_at"], str(h["typ"]), id=h.get("id")))
     if trad:
         for m in await storage.list_outreach_messages(tenant_id, str(trad["id"])):
             nar = m.get("sent_at") or m.get("created_at")

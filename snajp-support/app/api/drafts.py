@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..budget import SupportBudgetExceededError, kontrollera_support_budget
 from ..email_pipeline.omformulering import omformulera_utkast
-from ..email_pipeline.sender import BegransadMottagare, SandningsFel, skicka_supportsvar
+from .. import testlage
+from ..email_pipeline.sender import BegransadMottagare, SandningsFel, TestlageSparr, skicka_supportsvar
 from .deps import require_tenant
 from .schemas import ApproveDraftRequest, OmformuleraDraftRequest, RejectDraftRequest
 
@@ -20,7 +21,7 @@ _STATUS_SVENSKA = {
 }
 
 
-@router.post("/api/drafts/{draft_id}/approve")
+@router.post("/api/drafts/{draft_id}/approve", dependencies=[Depends(testlage.sparr)])
 async def approve_draft(
     request: Request,
     draft_id: str,
@@ -68,6 +69,9 @@ async def _godkann_och_skicka(
             sandnotering = await skicka_supportsvar(email, content=content, tenant_id=tenant_id, storage=storage)
         else:
             sandnotering = await skicka_supportsvar(email, content=content)
+    except TestlageSparr as fel:
+        # Testläget (app/testlage.py): samma 403 som ändpunktens spärr.
+        raise testlage.fel() from fel
     except BegransadMottagare as fel:
         # Ett beslut, inte ett leveransfel: utkastet står kvar oskickat.
         raise HTTPException(status_code=409, detail=str(fel)) from fel

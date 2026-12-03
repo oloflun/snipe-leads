@@ -34,6 +34,7 @@ from ..integrationer.hemligheter import IngenNyckelError, OlasbarHemlighetError
 from ..integrationer.lagring import sla_ihop_hemligheter
 from ..kanaler import ADAPTRAR, KANALER, KanalFel, lagring
 from ..kanaler.mottagning import starta_i_bakgrunden, ta_emot
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
 router = APIRouter(prefix="/api/kanaler", tags=["kanaler"])
@@ -119,7 +120,7 @@ async def lista_anslutningar(request: Request, tenant: dict = Depends(require_te
     }
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(testlage.sparr)])
 async def skapa_anslutning(request: Request, payload: NyAnslutning, tenant: dict = Depends(require_tenant)) -> dict:
     if payload.kanal not in ADAPTRAR:
         raise HTTPException(status_code=422, detail=f"Okänd kanal. Tillåtna: {', '.join(KANALER)}.")
@@ -151,7 +152,7 @@ async def _anslutning_eller_404(request: Request, tenant_id: str, anslutning_id:
     return rad
 
 
-@router.patch("/{anslutning_id}")
+@router.patch("/{anslutning_id}", dependencies=[Depends(testlage.sparr)])
 async def andra_anslutning(
     request: Request, anslutning_id: str, payload: AndraAnslutning, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -189,7 +190,7 @@ async def ta_bort_anslutning(request: Request, anslutning_id: str, tenant: dict 
     return {"borttagen": True}
 
 
-@router.post("/{anslutning_id}/prova")
+@router.post("/{anslutning_id}/prova", dependencies=[Depends(testlage.sparr)])
 async def prova_anslutning(request: Request, anslutning_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     rad = await _anslutning_eller_404(request, tenant["tenant_id"], anslutning_id)
     try:
@@ -230,9 +231,24 @@ async def _webhookens_anslutning(
     return adapter, rad, hemligheter
 
 
+async def _kraev_ej_testlage_webhook(request: Request, tenant_id: str) -> None:
+    """Testläget (app/testlage.py) för kanalens webhook: 403 `testlage` för en
+    kund i testläge. Går läget inte att läsa svarar vägen 503, som när
+    anslutningen inte går att verifiera: kanalen försöker igen senare, och ett
+    fel som bara testläget behöver blir aldrig ett 500 för en vanlig kund."""
+    try:
+        i_testlage = await testlage.ar_testlage(request.app.state.storage, tenant_id)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="Tillfälligt fel.") from None
+    if i_testlage:
+        raise testlage.fel()
+
+
 @router.get("/{kanal}/{tenant_id}/{anslutning_id}/webhook")
 async def verifiera_webhook(request: Request, kanal: str, tenant_id: str, anslutning_id: str) -> Response:
     adapter, _, hemligheter = await _webhookens_anslutning(request, kanal, tenant_id, anslutning_id)
+    # Testläget (app/testlage.py): inget tas emot från en riktig kanal.
+    await _kraev_ej_testlage_webhook(request, tenant_id)
     utmaning = adapter.verifiera_prenumeration(dict(request.query_params), hemligheter)
     if utmaning is None:
         raise HTTPException(status_code=403, detail="Verifieringen misslyckades.")
@@ -242,6 +258,8 @@ async def verifiera_webhook(request: Request, kanal: str, tenant_id: str, anslut
 @router.post("/{kanal}/{tenant_id}/{anslutning_id}/webhook")
 async def ta_emot_webhook(request: Request, kanal: str, tenant_id: str, anslutning_id: str) -> Response:
     adapter, rad, hemligheter = await _webhookens_anslutning(request, kanal, tenant_id, anslutning_id)
+    # Testläget (app/testlage.py): inget tas emot från en riktig kanal.
+    await _kraev_ej_testlage_webhook(request, tenant_id)
     raw = await request.body()
     if len(raw) > MAX_WEBHOOK_BYTES:
         raise HTTPException(status_code=413, detail="För stort.")

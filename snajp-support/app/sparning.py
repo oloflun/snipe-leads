@@ -134,10 +134,40 @@ class _JsonFormat(logging.Formatter):
 
 TEXTFORMAT = "%(asctime)s %(name)s %(levelname)s [%(anrop)s] %(message)s"
 
+#: Nycklar som en leverantör tar i adressen (Pipedrives `api_token`, Googles
+#: `key`). httpx loggar varje förfrågans hela adress på INFO-nivå, och
+#: rotloggaren står på INFO, så värdet skrevs annars i driftloggen vid varje
+#: anrop (verifieringen 2026-12-03, tests/leads/test_crm_synk.py).
+_HEMLIG_PARAMETER = re.compile(
+    r"([?&](?:api_token|api_key|apikey|key|access_token|token|client_secret)=)[^&\s\"'#]+",
+    re.IGNORECASE,
+)
+
+
+def dolj_hemliga_parametrar(text: str) -> str:
+    return _HEMLIG_PARAMETER.sub(r"\1[dold]", text)
+
+
+class _HemligaParametrarFilter(logging.Filter):
+    """Döljer nycklar i adresserna som httpx loggar. Rör bara meddelandets text."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and record.args:
+            record.args = tuple(
+                dolj_hemliga_parametrar(str(a)) if not isinstance(a, (int, float)) else a for a in record.args
+            )
+        elif isinstance(record.msg, str):
+            record.msg = dolj_hemliga_parametrar(record.msg)
+        return True
+
 
 def installera_loggning(niva: int = logging.INFO) -> None:
     """Sätter rotloggarens format. Kan anropas flera gånger (testerna importerar
     appen många gånger); filtret och formatet läggs då inte på dubbelt."""
+    for namn in ("httpx", "httpcore"):
+        leverantor = logging.getLogger(namn)
+        if not any(isinstance(f, _HemligaParametrarFilter) for f in leverantor.filters):
+            leverantor.addFilter(_HemligaParametrarFilter())
     rot = logging.getLogger()
     if not rot.handlers:
         logging.basicConfig(level=niva)

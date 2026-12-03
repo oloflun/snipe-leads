@@ -38,6 +38,7 @@ from ..jobs import bakgrund
 from ..leads import konversation
 from ..leads.signatur import dela_utkast
 from ..leads.signatur import normalisera as normalisera_signatur
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
 logger = logging.getLogger("snajp-support.leads")
@@ -323,7 +324,7 @@ async def spara_utkast(
     return {"message_id": str(meddelande["id"]), "handlingar": konversation.handlingspastaenden(payload.brodtext)}
 
 
-@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka")
+@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
 async def skicka(
     request: Request, thread_id: str, payload: SkickaRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:

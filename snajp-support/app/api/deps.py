@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
 
-from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, get_settings
+from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
 def kraev_uuid(varde: str, vad: str) -> str:
@@ -47,7 +47,8 @@ async def require_api_key(
         raise HTTPException(status_code=401, detail="X-API-Key saknas.")
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
-        return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False}
+        return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False,
+                "tenant_slug": DEFAULT_TENANT_SLUG}
     # Konstant tid: en jämförelse med `==` avslöjar genom svarstiden hur långt en gissning stämmer.
     if settings.snajp_master_api_key and hmac.compare_digest(x_api_key.encode(), settings.snajp_master_api_key.encode()):
         return {"tenant_id": None, "tenant_name": "master", "master": True}
@@ -60,6 +61,10 @@ async def require_api_key(
             # Nycklar från före migration 160 saknar kolumnen och når allt.
             "omfang": list(record.get("omfang") or ["*"]),
             "nyckel_id": str(record.get("id") or ""),
+            # Kundens slug ur samma uppslag (validate_api_key). Testläget
+            # (app/testlage.py) avgör en vanlig kund på den utan ny läsning.
+            # None när lagret inte bär den: då slås kunden upp.
+            "tenant_slug": record.get("tenant_slug"),
         }
     raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
 
