@@ -88,6 +88,10 @@ function fran(objekt: Objekt, kategori?: Kategori, extra?: Partial<Navpost>): Na
 }
 
 const OVERSIKT_KORT: Localized = { sv: "Översikt", en: "Overview" };
+/** Admin-översiktens nyckel: plattformsadminens Översikt, först bland de fasta posterna. */
+export const ADMINOVERSIKT = "admin";
+/** Arbetsytans egen översikt i plattformsadminens meny, där Översikt är Admin-översikten (dagens `/admin/arbetsyta`). */
+const ARBETSYTAN_KORT: Localized = { sv: "Arbetsytan", en: "Workspace" };
 
 export const NAVPOSTER: Navpost[] = [
   fran("oversikt"),
@@ -190,11 +194,12 @@ export const NAVPOSTER: Navpost[] = [
   fran("sparrar", "data", { tillagg: "crm" }),
   fran("utvecklare", "data", { tillagg: "crm" }),
   // Steg 5.14: Plattform, bara plattformsadmin och aldrig i demovyn (AD-001, AD-002, AD-017).
-  // Admin-översikten leder kategorin (components/crm/app/admin/AdminOversiktVy.tsx). Grinden
-  // sitter i servern (app/(app)/admin/layout.tsx: getPlatformAdmin); att posten döljs är hövlighet.
+  // Admin-översikten (components/crm/app/admin/AdminOversiktVy.tsx) är en FAST post, inte en post i
+  // kategorin: Antons besked 2026-12-03, "det bör vara den stora Översikten man först kommer in på som
+  // Admin". `fastaPoster` ställer den först och döper arbetsytans egen översikt till Arbetsytan.
+  // Grinden sitter i servern (app/(app)/admin/layout.tsx: getPlatformAdmin); att posten döljs är hövlighet.
   {
-    nyckel: "admin",
-    kategori: "plattform",
+    nyckel: ADMINOVERSIKT,
     namn: { sv: "Admin-översikt", en: "Admin overview" },
     kortnamn: OVERSIKT_KORT,
     ikon: LayoutDashboard,
@@ -247,9 +252,20 @@ export function synligaPoster(lage: Navlage): Navpost[] {
 /** Posterna sidofältet visar: de synliga, utom de som står utanför menyn (`iMenyn: false`). */
 const iMenyn = (p: Navpost) => p.iMenyn !== false;
 
-/** De fasta posterna överst (Översikt). */
+/**
+ * De fasta posterna överst (Översikt, Att göra). För en plattformsadmin utanför demovyn är Översikt
+ * Admin-översikten och står först, och arbetsytans egen översikt heter Arbetsytan (Anton 2026-12-03).
+ */
 export function fastaPoster(lage: Navlage): Navpost[] {
-  return synligaPoster(lage).filter((p) => !p.kategori && iMenyn(p));
+  const poster = synligaPoster(lage).filter((p) => !p.kategori && iMenyn(p));
+  const admin = poster.find((p) => p.nyckel === ADMINOVERSIKT);
+  if (!admin) return poster;
+  return [admin, ...poster.filter((p) => p !== admin).map((p) => (p.nyckel === "oversikt" ? { ...p, kortnamn: ARBETSYTAN_KORT } : p))];
+}
+
+/** Dit loggan leder: den första fasta posten (Admin-översikten för plattformsadmin, annars översikten). */
+export function startpost(lage: Navlage): string {
+  return fastaPoster(lage)[0]?.nyckel ?? "oversikt";
 }
 
 export type SynligKategori = (typeof KATEGORIER)[number] & { poster: Navpost[] };

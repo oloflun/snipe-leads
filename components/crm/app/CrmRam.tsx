@@ -41,7 +41,7 @@ import { PagarKalla } from "@/components/crm/app/pagar/PagarKalla";
 import { MobilPagar, PagarFotrad, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
 import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
 import { TestlageKalla } from "@/components/crm/app/testlage/TestlageKalla";
-import { adress, fastaPoster, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
+import { adress, fastaPoster, startpost, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { saknadAgent } from "@/lib/crm/erbjudande";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
@@ -461,7 +461,7 @@ function Ram({
                   header={
                     <div className="crm-rail-huvud">
                       <NextLink
-                        href={`${bas}/oversikt`}
+                        href={adress(bas, startpost(lage))}
                         className={hopfalld ? "crm-logga crm-logga-mark" : "crm-logga"}
                         aria-label={text({ sv: "Snajp, till översikten", en: "Snajp, to the overview" })}
                       >
