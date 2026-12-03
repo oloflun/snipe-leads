@@ -9,6 +9,32 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-03 — Chattens svar följer frågan i längd, och varje delfråga söks för sig (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Supportsvarets längd följer frågan i stället för "sikta på 40–120
+ord": en till tre meningar för en ja/nej-fråga eller en enskild uppgift, det
+direkta svaret och sedan förklaringen ur källorna (upp till omkring 200 ord)
+för en hur-, varför- eller jämförelsefråga, och ett stycke per fråga när
+kunden ställer flera. Aldrig längre än källorna bär. Chatten hämtar 5 träffar
+per sökfråga i stället för 3 och högst 8 artiklar i stället för 5, triagen
+skriver 2–4 sökord, och flera frågor i samma meddelande söks och besvaras var
+för sig. Modellen byts inte.
+
+**Resonemanget.** Sebbe 2026-12-01 om supportwidgeten: "Support-widgeten ska
+vara smart, stort ordförråd [...] och ska kunna koppla snabbare till vad
+kunden frågar specifikt. Den måste kunna detaljera och förklara väl." Evalsviten
+2026-11-18 gav 48 av 50 godkända men svar på 33 ord i median, eftersom
+grundprompten bad om korta svar och sökningen hämtade lite. Sebbe hoppade över
+frågorna och bad om designen direkt 2026-12-03, och godkände den samma dag
+("Ja, bygg"). En starkare modell valdes bort: Antons beslut, och dygnsbudgeten
+bromsar redan. Uppskattad kostnad omkring 7 % fler token per svar, inte mätt.
+
+**I koden.** Grundprompten §8.2 och `agent-core/overlays/support-conversation.md`
+(längden), `KB_TRAFFAR_PER_FRAGA`, `KB_TAK`, `MAX_DELFRAGOR` och triagens
+`delfragor` i `app/agent/support_agent.py`. Mejlflödet har kvar sitt tak (7,
+`KB_TAK_MEJL`). Evalsvitens formattak är 1 450 tecken, och sviten har åtta nya
+fall (`forklara`, `flera`). Design: `docs/PLAN-CHATT-SVAR-2026-12-03.md`.
+
 ## 2026-12-01 — Chatten ska tåla 100 frågor och många besökare, utan felkoder och utan att låsa sig (Sebbe; talen är Claudes förslag)
 
 **Beslut.** Taken för den anonyma chatten räknas i frågor i stället för
