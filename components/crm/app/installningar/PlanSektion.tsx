@@ -7,6 +7,7 @@ import { Panelkort } from "@/components/crm/app/kit";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { KONTAKT_MEJL, mejlaOss } from "@/components/marketing/copy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { addonCatalog } from "@/lib/addons";
 import { planlage, produktnamn, type Text } from "@/lib/crm/konto";
 import { useLocale } from "@/lib/i18n";
@@ -41,6 +42,8 @@ const PRODUKTNAMN: Record<string, Text> = Object.fromEntries([
 export function PlanSektion() {
   const { text } = useLocale();
   const { products, addons, workspaceName } = useDashboard();
+  // En testkund har varken avtal eller faktura än (genomgången 2026-12-03): rutan säger det i stället.
+  const { last: testlaget } = useTestlage();
   const plan = planlage(products);
   const paket = plan.slag === "paket" ? PAKET.find((p) => p.id === plan.id) : undefined;
   const tillagg = addonCatalog.filter((a) => addons.includes(a.key)).map((a) => text(a.name));
@@ -92,14 +95,23 @@ export function PlanSektion() {
           fot={text({ sv: `Eller skriv till ${KONTAKT_MEJL}.`, en: `Or write to ${KONTAKT_MEJL}.` })}
         >
           <div className="flex flex-col gap-4">
-            <p className="max-w-[62ch] text-[0.875rem] leading-relaxed text-ink2">
-              {text({ sv: "Vi skickar e-faktura till ", en: "We send an e-invoice to " })}
-              {workspaceName ? <strong className="font-semibold text-ink">{workspaceName}</strong> : text({ sv: "er arbetsyta", en: "your workspace" })}
-              {text({
-                sv: ". Priset står i ert avtal, och ingen kortbetalning görs här i appen.",
-                en: ". The price is set out in your agreement, and no card payment is made here in the app."
-              })}
-            </p>
+            {testlaget ? (
+              <p className="max-w-[62ch] text-[0.875rem] leading-relaxed text-ink2">
+                {text({
+                  sv: "I testläget faktureras ingenting. Provperioden startar ni under Starta provperioden: två månader utan kostnad, och priset avtalar vi med er innan perioden tar slut.",
+                  en: "Nothing is invoiced in test mode. You start the trial under Start the trial: two months at no cost, and we agree the price with you before the period ends."
+                })}
+              </p>
+            ) : (
+              <p className="max-w-[62ch] text-[0.875rem] leading-relaxed text-ink2">
+                {text({ sv: "Vi skickar e-faktura till ", en: "We send an e-invoice to " })}
+                {workspaceName ? <strong className="font-semibold text-ink">{workspaceName}</strong> : text({ sv: "er arbetsyta", en: "your workspace" })}
+                {text({
+                  sv: ". Priset står i ert avtal, och ingen kortbetalning görs här i appen.",
+                  en: ". The price is set out in your agreement, and no card payment is made here in the app."
+                })}
+              </p>
+            )}
             <p className="max-w-[62ch] text-[0.875rem] leading-relaxed text-ink2">
               {text({
                 sv: "Vill ni byta paket, ändra fakturauppgifter eller säga upp, hör av er så ordnar vi det.",

@@ -102,7 +102,14 @@ export function Arende({
   const { text } = useLocale();
   // Inkorgens ändpunkter har inget testläge: allt som ändrar ärendet är stängt under ett kundbesök och i läsrollen.
   const skriv = useSkrivratt("stangt");
-  const { lasOm } = useTestlage();
+  // Testläget: backenden svarar 403 `testlage` på Godkänn och skicka (sett i genomgången 2026-12-03).
+  // Knappen säger det i förväg, med samma ord som leadsutkastet (iris/UtkastPanel.tsx).
+  const { lasOm, last: testlaget, agare } = useTestlage();
+  const ejSkickas = !testlaget
+    ? null
+    : agare
+      ? text({ sv: "Testläge: svaren skickas inte. Starta provperioden för att skicka.", en: "Test mode: the replies are not sent. Start the trial to send." })
+      : text({ sv: "Testläge: svaren skickas inte. Arbetsytans ägare kan starta provperioden.", en: "Test mode: the replies are not sent. The owner of the workspace can start the trial." });
   const [m, setM] = useState<Arendedetalj | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [besked, setBesked] = useState<{ text: string; fel: boolean; varning?: boolean } | null>(null);
@@ -523,12 +530,13 @@ export function Arende({
             mottagare={m.from_email}
             redigerbar={h.granska}
             utanAmne
-            textBeskrivning={text({ sv: "Det som står här skickas till kunden när du godkänner.", en: "What is written here is sent to the customer when you approve." })}
+            textBeskrivning={ejSkickas ?? text({ sv: "Det som står här skickas till kunden när du godkänner.", en: "What is written here is sent to the customer when you approve." })}
             skriv={skriv}
             fot={h.granska ? fot : null}
             godkann={
               h.granska
                 ? {
+                    stangt: ejSkickas,
                     gor: async (_bekraftat, falt) => {
                       // Backenden skickar FÖRST: faller sändningen står utkastet kvar och felet sägs (SU-022).
                       await arendeAnrop(`/drafts/${encodeURIComponent(d.id)}/approve`, {
