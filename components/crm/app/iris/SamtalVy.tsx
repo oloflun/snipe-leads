@@ -160,8 +160,11 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  const { isDemo, vy: dashboardvy } = useDashboard();
-  const demo = isDemo || dashboardvy === "demo";
+  const { vy: dashboardvy } = useDashboard();
+  // Exempelrader bara i adminens demovy (den publika demon får sina svar av /demo). En testarbetsyta
+  // (isDemo) är ett konto med egen ringlista, som dagens <Samtalslista demo={demo} /> i LeadsSida
+  // (jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = dashboardvy === "demo";
   // Samtalet har inget testläge i backenden (SamtalRequest avvisar okända fält): stängt under kundbesök och i läsrollen.
   const skriv = useSkrivratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";

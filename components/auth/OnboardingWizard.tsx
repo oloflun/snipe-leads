@@ -248,6 +248,11 @@ const T = {
     sv: "Er kontakt hos oss är en människa, inte en kö. Vi hör av oss när agenterna behöver ett beslut, och innan er gratisperiod tar slut.",
     en: "Your contact with us is a person, not a queue. We get in touch when the agents need a decision, and before your free period ends."
   },
+  // Testa först har ingen gratisperiod än (genomgången 2026-12-03): tre meningar sa annat.
+  intro2Testa: {
+    sv: "Er kontakt hos oss är en människa, inte en kö. Vi hör av oss när agenterna behöver ett beslut.",
+    en: "Your contact with us is a person, not a queue. We get in touch when the agents need a decision."
+  },
   namn: { sv: "Namn", en: "Name" },
   namnHint: { sv: "Den hos er som äger frågan om agenterna.", en: "The person at your company who owns the agents." },
   roll: { sv: "Roll (valfritt)", en: "Role (optional)" },
@@ -294,6 +299,10 @@ const T = {
     sv: "Alla paket börjar med två månader gratis, utan betalningsuppgifter nu. Byta paket går när som helst under Inställningar → Plan.",
     en: "Every plan starts with two months free, and no payment details now. You can change plan at any time under Settings → Plan."
   },
+  intro4Testa: {
+    sv: "Ni testar utan kostnad och utan betalningsuppgifter. Byta paket går när som helst under Inställningar → Plan.",
+    en: "You try it at no cost and with no payment details. You can change plan at any time under Settings → Plan."
+  },
   paket: { sv: "Paket", en: "Plan" },
   popularast: { sv: "Populärast", en: "Most popular" },
   osakra: { sv: "Osäkra?", en: "Not sure?" },
@@ -339,6 +348,10 @@ const T = {
   ingetSkickas: {
     sv: "Inget skickas till någon mottagare av det här. Agenterna läser er sajt och förbereder underlag. Utskick kräver att ni själva slår på det, och de tre första granskas alltid av en människa.",
     en: "Nothing is sent to anyone by this. The agents read your site and prepare material. Sending requires you to switch it on yourselves, and the first three are always reviewed by a human."
+  },
+  ingetSkickasTesta: {
+    sv: "Inget skickas till någon mottagare av det här. Agenterna läser er sajt och förbereder underlag. I testläget skickas inga mejl alls: utskick kräver att ni startar provperioden.",
+    en: "Nothing is sent to anyone by this. The agents read your site and prepare material. In test mode no emails are sent at all: sending requires you to start the trial."
   },
   villkorNav: { sv: "Villkor och juridisk information", en: "Terms and legal information" },
   lankVillkor: { sv: "Användarvillkor", en: "Terms of service" },
@@ -935,7 +948,7 @@ export function OnboardingWizard({
           {steg === 2 ? (
             <form onSubmit={nasta} noValidate>
               <p className="mt-4 max-w-[62ch] text-[15px] leading-[1.65] text-ink-muted">
-                {text(T.intro2)}
+                {text(testkund ? T.intro2Testa : T.intro2)}
               </p>
               <div className="mt-8 grid grid-cols-12 gap-y-6 md:gap-x-8">
                 <Falt
@@ -1118,7 +1131,7 @@ export function OnboardingWizard({
               }}
             >
               <p className="mt-4 max-w-[62ch] text-[15px] leading-[1.65] text-ink-muted">
-                {text(T.intro4)}
+                {text(testkund ? T.intro4Testa : T.intro4)}
               </p>
 
               <div
@@ -1316,7 +1329,7 @@ export function OnboardingWizard({
               )}
 
               <p className="mt-4 max-w-[62ch] text-[13px] leading-[1.55] text-ink-subtle">
-                {text(T.ingetSkickas)}
+                {text(testkund ? T.ingetSkickasTesta : T.ingetSkickas)}
               </p>
             </form>
           ) : null}

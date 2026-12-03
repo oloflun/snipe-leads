@@ -73,10 +73,18 @@ async def triage(
     if await avtal_saknas(storage, tenant_id):
         raise HTTPException(status_code=403, detail=KUNDTEXT_AVTAL)
 
+    is_demo = request.headers.get("x-snajp-demo") == "true"
+    if is_demo:
+        # Som chatten (app/api/chat.py): en testkund har testlägets egna tak
+        # och får användarens vanliga timtak, inte demoarbetsytans sänkta.
+        from .. import testlage as _testlage
+
+        if await _testlage.ar_testlage(storage, tenant_id, slug=_testlage.slug_ur(tenant)):
+            is_demo = False
     scopes = rate_limit_db.scopes_for(
         tenant_id,
         request.headers.get("x-snajp-user"),
-        is_demo=request.headers.get("x-snajp-demo") == "true",
+        is_demo=is_demo,
     )
     try:
         await rate_limit_db.enforce(storage, scopes)

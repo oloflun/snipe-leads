@@ -226,7 +226,11 @@ export function TestchattVy() {
   const arende = useArendegrans();
   const arendetak = useArendetakText();
   const arendetext = useArendeText();
-  const egna = inlagg.filter((i) => i.slag === "egen").length;
+  // En bubbla vars fråga aldrig kom fram (nätfel, ett tak i proxyn eller backenden) räknas inte: backenden
+  // har inte räknat den, och annars stängs fältet så att frågan inte går att skicka om.
+  const [ejFramme, setEjFramme] = useState<ReadonlySet<string>>(() => new Set());
+  const misslyckadBubbla = useRef<string | null>(null);
+  const egna = inlagg.filter((i) => i.slag === "egen" && !ejFramme.has(i.id)).length;
   const egnaRef = useRef(egna);
   egnaRef.current = egna;
   const meddelandenSlut = arende.aktiv && egna >= arende.maxMeddelanden;
@@ -374,7 +378,11 @@ export function TestchattVy() {
       const bilden = bild;
       const { klientId, omforsok } = nastaSandning(misslyckat.current, trimmad, bilden);
       misslyckat.current = null;
+      // Bubblan den här sändningen hör till: en ny, eller den som inte kom fram förra gången.
+      const forsokt = omforsok ? misslyckadBubbla.current : null;
+      misslyckadBubbla.current = null;
       const bubbla = omforsok ? null : nyttId();
+      const denna = bubbla ?? forsokt;
       if (bubbla) lagg({ id: bubbla, slag: "egen", text: trimmad, bild: bilden });
       setVarde("");
       setBild(null);
@@ -390,6 +398,8 @@ export function TestchattVy() {
       setUpptagen(false);
       setVaknar(false);
       setFas(null);
+      // Omförsöket räknas igen tills motsatsen visat sig nedan.
+      if (forsokt) setEjFramme((nu) => { const kvar = new Set(nu); kvar.delete(forsokt); return kvar; });
       // Testläget: ett nytt ärende, eller en spärr (429), ändrar vad som är kvar i dag.
       if (nyttArende || u.slag === "fel") lasOm();
 
@@ -424,6 +434,10 @@ export function TestchattVy() {
       if ((u.slag === "offline" || u.slag === "fel") && !u.mottaget) {
         // Frågan kom aldrig fram: texten och bilden tillbaka, och nästa försök känns igen som samma fråga.
         misslyckat.current = { text: trimmad, bild: bilden, klientId };
+        if (denna) {
+          misslyckadBubbla.current = denna;
+          setEjFramme((nu) => new Set(nu).add(denna));
+        }
         setVarde((nu) => nu || trimmad);
         setBild((nu) => nu ?? bilden);
       }

@@ -107,8 +107,11 @@ const BESKED_NYCKEL = "snajp.crm.arenden.besked";
  */
 export function ArendenVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
-  const { isDemo, vy: lage } = useDashboard();
-  const demo = isDemo || lage === "demo";
+  const { vy: lage } = useDashboard();
+  // Bara adminens demovy döljer Synka, Koppla, Provsortera, Regler och Sortera bort. En testarbetsyta
+  // (isDemo) är ett konto med egen inkorg och får dem, som i dagens snajp/Dashboard (`demo` är där bara
+  // /demo; SupportWorkspaceTabs ger ingen). Hämta testmail beror inte på `demo`. Jfr LeadslistorView.tsx.
+  const demo = lage === "demo";
   const smal = useSmal();
   const medel = useMedel();
   const enspalt = useEnspalt();

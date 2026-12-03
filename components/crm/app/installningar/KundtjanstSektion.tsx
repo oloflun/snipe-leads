@@ -70,13 +70,15 @@ export function KundtjanstSektion({ bas = "/dashboard" }: Readonly<{ bas?: strin
 
 function Innehall({ bas }: Readonly<{ bas: string }>) {
   const { text } = useLocale();
-  const { isDemo, vy } = useDashboard();
+  const { vy } = useDashboard();
   const router = useRouter();
   const vag = usePathname();
   const params = useSearchParams();
   const smal = useSmal();
   const lamna = useLamna();
-  const demo = isDemo || vy === "demo";
+  // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto som ändrar sina egna regler, som i
+  // dagens app (components/settings har ingen isDemo-låsning; jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = vy === "demo";
   const skrivratt = useSkrivratt("stangt");
   const skriv = useMemo<Skrivratt>(
     () => (demo ? { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) } : skrivratt),

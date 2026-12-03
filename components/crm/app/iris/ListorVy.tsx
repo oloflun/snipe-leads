@@ -112,6 +112,10 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
   const visa = useToast();
   const { isDemo, vy: dashboardvy, impersonation, addons, isPlatformAdmin, arLasare } = useDashboard();
   const demo = isDemo || dashboardvy === "demo";
+  // Bara adminens demovy saknar listor. En testarbetsyta (isDemo) är ett konto med egna listor: de hämtas,
+  // som i dagens LeadslistorView (kommentaren vid hamtaListor). `demo` ovan styr som där det andra:
+  // säljlistan, testbeställningen, importen och att Ta bort och Kopiera döljs.
+  const demovy = dashboardvy === "demo";
   const harTillagg = addons.includes("leadlists") || demo;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -143,7 +147,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
   // Varje hämtning (även pollningens) tar ett nummer; bara den senast startade får skriva läget.
   const nr = useRef(0);
   const hamta = useCallback(async (): Promise<Lista[] | null> => {
-    if (demo) {
+    if (demovy) {
       setListor([]);
       return [];
     }
@@ -159,7 +163,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
       if (mitt === nr.current) setFel(e);
       return null;
     }
-  }, [demo]);
+  }, [demovy]);
   useEffect(() => {
     void hamta();
   }, [hamta]);
@@ -693,7 +697,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
 
       {importen}
 
-      <BestallLista oppen={bestall} demo={demo} ratt={bestallRatt} besok={Boolean(impersonation)} bas={bas} stang={() => setBestall(false)} bestalld={(t) => {
+      <BestallLista oppen={bestall} demo={demo} demovy={demovy} ratt={bestallRatt} besok={Boolean(impersonation)} bas={bas} stang={() => setBestall(false)} bestalld={(t) => {
         setBestall(false);
         sag(t);
         void hamta();
@@ -743,12 +747,13 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
 function BestallLista({
   oppen,
   demo,
+  demovy,
   ratt,
   besok,
   bas,
   stang,
   bestalld
-}: Readonly<{ oppen: boolean; demo: boolean; ratt: Skrivratt; besok: boolean; bas: string; stang: () => void; bestalld: (besked: string) => void }>) {
+}: Readonly<{ oppen: boolean; demo: boolean; demovy: boolean; ratt: Skrivratt; besok: boolean; bas: string; stang: () => void; bestalld: (besked: string) => void }>) {
   const { text } = useLocale();
   const { lasOm } = useTestlage();
   const testgrans = useTestlagesgrans("lista");
@@ -785,11 +790,13 @@ function BestallLista({
     setFel(null);
     try {
       // Adminens demovy beställer som test, som dagens app (LeadslistorView: is_test i demovyn); kundbesöket märks av proxyn.
+      // En testarbetsyta (isDemo) beställer också som test, som dagens (`is_test: isDemo || vy === "demo"`),
+      // men ser sina listor: bara demovyns texter säger att listan inte syns.
       await bestallLista(titel.trim(), n, "lista", demo);
       lasOm();
       setTitel("");
       bestalld(
-        demo
+        demovy
           ? text({ sv: "Listan är beställd som test. Demovyn visar inga listor, och den räknas inte som kundvolym.", en: "The list is ordered as a test. The demo view shows no lists, and it does not count as customer volume." })
           : besok
             ? text({ sv: "Listan är beställd som test. Den syns här medan den byggs.", en: "The list is ordered as a test. It shows here while it builds." })
@@ -846,7 +853,7 @@ function BestallLista({
               </div>
               <div className="crm-kallkort flex flex-col gap-1.5 rounded-[16px] p-4 text-[0.875rem] leading-relaxed text-ink2">
                 <span className="block">
-                {demo
+                {demovy
                   ? text({ sv: "Demovyn: listan beställs som test och räknas inte som kundvolym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "Demo view: the list is ordered as a test and does not count as customer volume. The agent builds it in the background, with no drafts and no sending." })
                   : besok
                   ? text({ sv: "Du tittar som kunden: listan beställs som test och räknas inte som kundens volym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "You are viewing as the customer: the list is ordered as a test and does not count as the customer's volume. The agent builds it in the background, with no drafts and no sending." })

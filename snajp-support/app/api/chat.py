@@ -429,6 +429,19 @@ async def chat(
     # ge en snävare kvot åt den som förfalskar den.
     x_snajp_user = request.headers.get("x-snajp-user")
     is_demo = request.headers.get("x-snajp-demo") == "true"
+    if is_demo:
+        # Testläget har egna tak (ärenden per dygn, meddelanden per ärende).
+        # Demoarbetsytans sänkta timtak (DEMO_USER_HOURLY_LLM_CALLS) slog till
+        # efter ungefär fyra svar och gjorde löftet om fem meddelanden per
+        # ärende omöjligt att hålla (genomgången 2026-12-03). En testkund får
+        # därför användarens vanliga timtak. En vanlig kund och en vanlig
+        # demoarbetsyta rörs inte: sluggen ur nyckeln avgör utan läsning.
+        from .. import testlage as _testlage
+
+        if await _testlage.ar_testlage(
+            request.app.state.storage, tenant["tenant_id"], slug=_testlage.slug_ur(tenant)
+        ):
+            is_demo = False
     scopes = rate_limit_db.scopes_for(tenant["tenant_id"], x_snajp_user, is_demo=is_demo)
 
     # Den anonyma chatten (widgeten, kundernas chattlänkar): ingen inloggad

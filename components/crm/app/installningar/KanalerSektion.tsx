@@ -83,8 +83,10 @@ function Innehall() {
   // Testläget (docs/crm/TESTLAGE.md § 1.3): kanalerna går inte att koppla, ändra eller prova. Skalets bas leder till provperioden.
   const { last } = useTestlage();
   const { bas } = useNotiser();
-  const { arLasare, impersonation, isDemo, vy } = useDashboard();
-  const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: isDemo || vy === "demo" });
+  const { arLasare, impersonation, vy } = useDashboard();
+  // Demon är adminens demovy; en testarbetsyta (isDemo) är ett konto med egna kanaler, som i dagens app
+  // (jfr LeadslistorView.tsx vid hamtaListor). Testläget låser den ändå, genom LastITestlage nedan.
+  const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: vy === "demo" });
   const skal = r.skal === "lasare" ? lasratt.skal : r.skal ? text(KANALSKAL[r.skal]) : null;
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
 

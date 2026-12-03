@@ -132,12 +132,14 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt();
   const smal = useSmal();
   const tal = useTal();
-  const { products, isDemo, isPlatformAdmin, vy } = useDashboard();
+  const { products, isPlatformAdmin, vy } = useDashboard();
   const harLeads = products.includes("leads");
   const harSupport = products.includes("support");
-  // Kom igång visas aldrig i demon (OV-043): demoarbetsytan, adminens demovy och den publika demon (/demo).
+  // Kom igång visas aldrig i demon (OV-043): adminens demovy och den publika demon (/demo). En testarbetsyta
+  // (isDemo) är ett konto som börjar tomt och får Kom igång, som i dagens Aktivitet (`nyArbetsyta` utan
+  // isDemo; WorkspaceSection ger StartView ingen demo). Jfr LeadslistorView.tsx vid hamtaListor.
   const vag = usePathname();
-  const demo = isDemo || vy === "demo" || arPublikDemo(vag ?? "");
+  const demo = vy === "demo" || arPublikDemo(vag ?? "");
   // Driften (AD-138) bara för plattformsadmin i vyn admin, som supportöversikten.
   const visaDrift = isPlatformAdmin && vy === "admin";
   // Tillägget Snajp CRM: utan det hämtas och visas ingenting ur CRM:et. Innan backenden svarat är

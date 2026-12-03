@@ -1295,3 +1295,35 @@ async def test_koppla_ur_inkorg_med_felformat_id_ar_404(monkeypatch):
         async with _klient() as klient:
             svar = await klient.delete("/api/inbox/mailboxes/inte-ett-id", headers=DEMO)
     assert svar.status_code == 404 and "finns inte" in svar.json()["detail"], svar.text
+
+
+async def test_testkunden_far_inte_demoarbetsytans_sankta_timtak():
+    """Genomgången 2026-12-03: det femte meddelandet i testchatten stoppades av
+    demoarbetsytans timtak (20 LLM-anrop), långt före testlägets egna tak. En
+    testkund får användarens vanliga timtak; en vanlig demoarbetsyta behåller
+    det sänkta."""
+    from app.api import rate_limit_db
+
+    over_demotaket = rate_limit_db.DEMO_USER_HOURLY_LLM_CALLS + 5
+    assert over_demotaket < rate_limit_db.USER_HOURLY_LLM_CALLS
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        testlage.nollstall()
+        await _testkund(storage)
+        for anvandare in ("testare-1", "demo-1"):
+            await storage.record_rate_events(
+                scope_kind="user", scope_id=anvandare, kind=rate_limit_db.LLM_CALL, count=over_demotaket
+            )
+        async with _klient() as klient:
+            testkund = await klient.post(
+                "/api/chat",
+                headers={"X-API-Key": TESTNYCKEL, "X-Snajp-User": "testare-1", "X-Snajp-Demo": "true"},
+                json={"message": "Hej", "customer_email": "samtal-1@session.snajp.se"},
+            )
+            demo = await klient.post(
+                "/api/chat",
+                headers={**DEMO, "X-Snajp-User": "demo-1", "X-Snajp-Demo": "true"},
+                json={"message": "Hej", "customer_email": "samtal-2@session.snajp.se"},
+            )
+    assert testkund.status_code != 429, testkund.text
+    assert demo.status_code == 429 and demo.json()["detail"]["kod"] == "tak_timme", demo.text

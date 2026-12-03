@@ -26,25 +26,37 @@ import type { Testlage } from "@/lib/snajp/testlage";
  *   villkor som serveråtgärden `startaProvperiod`, så att en medlem aldrig ser en knapp som
  *   bara ger avslag. Ett läge utan fältet (förhandsvisningen) räknas som ägare.
  */
+/** Kortaste tiden mellan två hämtningar som bara beror på att fliken blev synlig. `lasOm()` hämtar alltid. */
+const SYNLIG_PAUS_MS = 15_000;
+
 export function TestlageKalla({ pa, children }: Readonly<{ pa: boolean; children: React.ReactNode }>) {
   const { isDemo, signedIn, arLasare, arAgare, arTestkund, impersonation, vy } = useDashboard();
   const [testlage, setTestlage] = useState<Testlage | null>(null);
   const [laddat, setLaddat] = useState(false);
   const omgang = useRef(0);
+  // Numret på det svar som senast skrevs in. Ett svar gäller om inget NYARE redan skrivits: förut gällde
+  // bara det allra senast startade anropet, så en tät följd av hämtningar lämnade läget oläst.
+  const inskrivet = useRef(0);
+  // När läget senast hämtades: fliken som blir synlig hämtar inte oftare än var femtonde sekund.
+  const senast = useRef(0);
 
   const hamta = useCallback(async () => {
     if (!pa) return;
     const denna = ++omgang.current;
+    senast.current = Date.now();
     try {
       const svar = await fetch("/api/snajp-support/testlage", { cache: "no-store" });
       const kropp = svar.ok ? ((await svar.json().catch(() => null)) as Testlage | null) : null;
-      if (denna !== omgang.current) return;
+      if (denna < inskrivet.current) return;
+      inskrivet.current = denna;
       // Ett svar utan fältet är inget besked: det låser inte upp.
       setTestlage(kropp && typeof kropp.testlage === "boolean" ? kropp : null);
+      setLaddat(true);
     } catch {
-      if (denna === omgang.current) setTestlage(null);
-    } finally {
-      if (denna === omgang.current) setLaddat(true);
+      if (denna < inskrivet.current) return;
+      inskrivet.current = denna;
+      setTestlage(null);
+      setLaddat(true);
     }
   }, [pa]);
 
@@ -55,7 +67,7 @@ export function TestlageKalla({ pa, children }: Readonly<{ pa: boolean; children
   useEffect(() => {
     if (!pa) return;
     const vidSynlig = () => {
-      if (document.visibilityState === "visible") void hamta();
+      if (document.visibilityState === "visible" && Date.now() - senast.current >= SYNLIG_PAUS_MS) void hamta();
     };
     document.addEventListener("visibilitychange", vidSynlig);
     return () => document.removeEventListener("visibilitychange", vidSynlig);

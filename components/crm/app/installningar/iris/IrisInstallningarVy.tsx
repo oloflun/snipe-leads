@@ -65,13 +65,16 @@ export function IrisInstallningarVy({ bas = "/dashboard" }: Readonly<{ bas?: str
 
 function Innehall({ bas }: Readonly<{ bas: string }>) {
   const { text } = useLocale();
-  const { products, isDemo, vy } = useDashboard();
+  const { products, vy } = useDashboard();
   const router = useRouter();
   const vag = usePathname();
   const params = useSearchParams();
   const smal = useSmal();
   const lamna = useLamna();
-  const demo = isDemo || vy === "demo";
+  // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto med alla flikar, som dagens
+  // <IrisInstallningar /> i WorkspaceViews (jfr LeadslistorView.tsx vid hamtaListor). Testläget låser
+  // autopiloten och CRM-synken genom LastITestlage i AutomationSektion.
+  const demo = vy === "demo";
   const harLeads = products.includes("leads");
   const skrivratt = useSkrivratt("stangt");
   const skriv = useMemo(

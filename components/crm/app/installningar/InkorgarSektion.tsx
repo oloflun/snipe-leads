@@ -47,13 +47,15 @@ const LEVERANTORER: Record<string, string> = { gmail: "Gmail", outlook: "Outlook
 
 export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
-  const { userEmail, isDemo, vy } = useDashboard();
+  const { userEmail, vy } = useDashboard();
   const smal = useSmal();
   const medel = useMedel();
   const skrivratt = useSkrivratt("stangt");
   // Testläget (docs/crm/TESTLAGE.md § 1.3): ingen brevlåda kopplas, synkas eller hämtas.
   const { last } = useTestlage();
-  const demo = isDemo || vy === "demo";
+  // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto med egna inställningar, som i dagens
+  // app (components/settings har ingen isDemo-låsning; jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = vy === "demo";
   const skriv = useMemo<Skrivratt>(
     () => (demo ? { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) } : skrivratt),
     [demo, skrivratt.far, skrivratt.skal, text] // eslint-disable-line react-hooks/exhaustive-deps
