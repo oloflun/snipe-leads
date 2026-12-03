@@ -49,7 +49,9 @@ if hasattr(sys.stdout, "reconfigure"):
 
 MILJO = "crm"
 TJANST = "crm-web"
-GREN = "crm"
+#: Grenen miljön bygger. Var `crm` till 2026-12-03: nu `crm-arbete`, så att förhandsvisningen visar
+#: det som ligger i den enda PR:en mot main innan den mergas (Antons ord 2026-12-03).
+GREN = "crm-arbete"
 #: Regionen läses ur api i den här miljön, så att bygget hamnar i EU som resten.
 REGIONKALLA = "development"
 #: Antons miljö (standardanropet). De tre namnen får bara förekomma tillsammans.
