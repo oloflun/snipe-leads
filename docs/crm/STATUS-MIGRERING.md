@@ -265,16 +265,16 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | 5.11 | `/crm/larande` | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `3d43fb62`, `b73cad88`. OV-080, OV-083–OV-086, OV-089–OV-091, SU-061, SU-132. Posten utanför menyn som i dag. Inte byggt: OV-087, OV-088 (testchatten bär dem), OV-081, OV-082 (backend). Saknas i backenden: statusspärr på godkänn, artikeln skapas efter att status satts |
 | 5.12 | `/crm` Översikt utökad med agentavsnitt och Kom igång | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `66c586d0`, `df012f6c`, `3566a000`. OV-032, OV-044, OV-045, OV-047, OV-048, OV-101 (Skickade, Svarsfrekvens, Eskalerade, med länk), SU-190, AD-138. Inget befintligt flyttat (före- och efterbild). Inte byggt: OV-043 (demoläget, Antons beslut), minidiagram i nyckeltalen (OV-023, SU-050, SU-053: inget mönster), SU-126 utöver antalet. Finns inte i det nya: OV-024, OV-027–OV-030, OV-038, OV-039, OV-041 (körningar per vecka, kostnad i kronor, dygnsbudget, per dag), se handoffen. Saknas i backenden: en källa för att målgruppen är granskad och rösten ändrad |
 | 5.12b | Delarnas översikter: det av dagens översikt som saknades | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `1ba2132b`, `4a1a328f`. OV-024, OV-027, OV-028, OV-030, OV-038, OV-039 (budgeten som stapel), OV-041, i `SupportOversiktVy` och `IrisOversiktVy`; `/crm` orörd. **Inte byggt: OV-029, kostnaden i kronor**: `lib/admin/halsa.ts` räknar på listpriset för en annan modell än driftens, och talet kan läsas som ett pris. Antons beslut. ISO-veckan rättad i `lib/crm/isovecka.ts`; `lib/admin/statistik.ts` bär kvar felet (v1 i stället för v53 från 2026-12-28) |
-| 5.13 | `/crm/kvitton` (Översikt, Kvitton, assistenten) | inte påbörjat | KV-01–KV-208. Vilande, bara plattformsadmin |
-| 5.14 | `/crm/admin` Admin-översikt | inte påbörjat | AD-020–AD-027 |
-| 5.15 | `/crm/admin/kunder` och `/crm/admin/kunder/[id]` (fyra flikar) | inte påbörjat | AD-030–AD-077, LK-126, LK-127 |
-| 5.16 | `/crm/admin/paket` | inte påbörjat | AD-100–AD-105, IN-094, IN-095, KV-171 |
-| 5.17 | `/crm/admin/logg` och `/crm/admin/logg/[id]` | inte påbörjat | AD-080–AD-094, AD-130, AD-131, LK-134, KV-172 |
-| 5.18 | Plattformsadmin i skalet: Byt kund, Admin/Demo, driftkort | inte påbörjat | AD-001–AD-018, AD-137–AD-139b |
+| 5.13 | `/crm/kvitton` (Översikt, Kvitton, assistenten) | byggt och rättat 2026-12-03, sett i bild av orkestratören, inte kört inloggat. Ingen oberoende granskare | `cd415f6f`, `a8707178`. Tre sidor. Vilande, bara plattformsadmin. Kvittoproxyn stoppar nu läsrollens och kundbesökets skrivningar (`lib/crm/kvittosparr.ts`). Inte byggt: KV-150–KV-153, KV-200, KV-201 (SIE4, avstämning, äldre chatten: kräver Antons ord), KV-05 och KV-190 (gamla adresser, växlingen) |
+| 5.14 | `/crm/admin` Admin-översikt | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`, `b8ecd676`. AD-020–AD-027, demolänken läser adminvägen (SEC-08). Demoförfrågningar räknas för sig, inte som felrapporter |
+| 5.15 | `/crm/admin/kunder` och `/crm/admin/kunder/[id]` (fyra flikar) | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`, `ac543893` (kortet Gränssnitt). AD-030–AD-077. Flytt till main kräver ett loggat kundbesök hos kunden, som i dag. Saknas i backenden: skrivväg för LK-126 och LK-127 |
+| 5.16 | `/crm/admin/paket` | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. AD-100–AD-105, IN-094, IN-095, KV-171 |
+| 5.17 | `/crm/admin/logg` och `/crm/admin/logg/[id]` | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. AD-080–AD-093, AD-130, AD-131, LK-134, KV-172. Stegspåret avgör stoppet ur grindens eget utfall. Inte byggt: snabbsöket under Testkörningar, AD-094 |
+| 5.18 | Plattformsadmin i skalet: Byt kund, Admin/Demo, driftkort | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. Gruppen Plattform i registret, grinden i `app/crm/admin/layout.tsx` |
 | 5.19 | `/login` och `/auth/reset` i CRM:ets form | byggt som komponenter, granskat och rättat 2026-12-02, sett i bild av orkestratören. **Bara i förhandsvisningen** (`/forhandsvisning/crm-konto`, 404 i produktion): dagens sidor byts vid växlingen | `ca3b4836`, `40e40ceb`. SK-023–SK-031, SK-034–SK-036, SK-130–SK-137. `components/crm/app/konto/`, propparna är `typeof` dagens serveråtgärder. Inte byggt: SK-020–SK-022 (proxyn), SK-032, SK-033 (död kod), SK-175–SK-188 (serverlogik) |
 | 5.20 | `/onboarding` i CRM:ets form | byggt som komponent, granskat och rättat 2026-12-02, sett i bild av orkestratören. Bara i förhandsvisningen | `ca3b4836`, `40e40ceb`. SK-046, SK-110–SK-119, SK-184. Dagens sex steg, inga belopp, två månader. Villkorsrutans etikett är satsen servern sparar som bevis; länkarna står under den (Astryx `CheckboxInput` tar bara text). Öppet för Anton: texten om att kunden själv kan byta paket (dagens ord, men det kan bara Snajp) |
 | 5.21 | Installera som app, offline, kundens domän | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `9ae07f80`, `40e40ceb`. Installera som app i arbetsytemenyn (inte i den publika demon) och offlineraden i banderollen. SK-001–SK-010, SK-150–SK-154, SK-170–SK-174 i övrigt oförändrade (ingen egen vy). Öppet för Anton: den installerade appen öppnar `/dashboard` (manifestet), och dagens installationsruta i rotlayouten syns också under `/crm` |
-| 5.22 | Luckorna: demon, Duo-demon, demobokningen | inte påbörjat | LX-001–LX-015. Väntar på Antons beslut |
+| 5.22 | Luckorna: demon, Duo-demon, demobokningen | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat. Antons beslut 2026-12-03 (`docs/BESLUT.md`) | `ac543893`, `b8ecd676`. `/demo/crm` borttagen, `/duo-demo` leder till demon, demon per produkt (`/demo/bara-leads`, `/demo/bara-support`), demoförfrågan ger plattformsärende och mejl. Öppet: fem fall där en sparad förfrågan inte ger notis, gallring saknas (handoffen 2026-12-03) |
 
 ### Beställningarna (numreringen byggarna går efter)
 
@@ -297,7 +297,21 @@ Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger paralle
 
 ## Fas 6: växlingen
 
-Inte påbörjat.
+**Koden är byggd bakom flaggor som står av (steg 6.1), granskad av en oberoende granskare och rättad
+2026-12-03. Ingen flagga är satt i någon miljö, och inget är kört inloggat.** Commits: `dc16edba`,
+`3fbfde22`, `0d596972`, `1ed1980e` (2026-11-29), `ac543893` (2026-12-03).
+
+| Del | Läge |
+|---|---|
+| `CRM_FOR_KUNDER` och läget per arbetsyta (`workspaces.settings.yta`, migration 169) | byggt. Knappen finns i dagens admin och i `/crm/admin/kunder/<id>` (kortet Gränssnitt) |
+| `CRM_NYA_KUNDER` (migration 170) | byggt |
+| `CRM_FOR_ADMIN` (plattformsadmin, oberoende av kundernas) | byggt 2026-12-03, med egen omdirigeringstabell |
+| Omdirigeringarna från `/dashboard`, `/settings`, `/admin` | byggt, i sidorna (inte i proxyn eller layouterna). Varje rad prövad i tre vyer i `lib/vaxling.test.ts` |
+| Flaggorna av = dagens beteende | belagt rad för rad av granskaren; `proxy.ts`, `app/admin/layout.tsx` och `app/settings/layout.tsx` är oförändrade mot `main` |
+| Inloggningen, återställningen och onboardingen | **inte inbytta**: CRM-formen finns bara i förhandsvisningen. Dagens sidor används |
+| Dagens komponenter borttagna, kopierad logik sammanslagen (UI-27) | inte gjort. Görs först när allt är kört inloggat |
+
+Så växlas en arbetsyta, och så backas den: `docs/crm/HANDOFF-2026-12-03-INFOR-MERGEN.md` § 4.
 
 ## Befintliga filer som ändrats utanför CRM:ets egna mappar
 
