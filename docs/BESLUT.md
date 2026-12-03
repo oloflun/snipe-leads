@@ -9,6 +9,62 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-03 — Det nya gränssnittet tar över /dashboard och /admin, och testkunden får ett eget läge (Anton)
+
+**Antons ord**, efter att ha sett att supporten och adminytan inte gick att se någonstans:
+
+> "Det nya gränssnittet syns nu från CRM-fliken i den befintliga appen , /crm, viktigt här är att
+> befintliga /dashboard och /admin ska ersättas helt av det nya CRM:et utan separat /crm prefix, med ALLA
+> flikar från den befintliga appen, inklusive Admin-översikt, var finns den som byggdes? Gällande:
+> /demo/bara-leads, /demo/bara-support , detta ska skötas automatiskt utan sådant prefix synligt för kund,
+> den öppna /demo med exempeldata ska dock vara öppen med båda agenterna, de separerade vyerna ska endast
+> vara för kunder/testkunder med VALD produkt. Ett viktigt tillägg att bygga: Om en kund väljer Testkund
+> och inte riktig kund under provperioden, så kan den endast testa utfallen av körningar med sina data,
+> men inget skickas och inga riktiga kopplingar av mejl och egna CRM görs, det dagliga taket är på 10
+> körningar. Detta behöver kommuniceras enkelt men tydligt i onboardingen, bannern i demoläget och i
+> körningar, med alternativet för att registrera sig för provperioden och testa alla funktioner i 2 mån.
+> [...] Bygg inte vidare kvitton ytterligare. Se till att allt arbete med chattwidgetens stabilitet
+> inkluderas i den stora PR:en, och lägg ihop de 2 befintliga till en enda när du är klar för att undvika
+> förrvirring och fel."
+
+Agenten ställde femton frågor med förslag. Antons svar: **"Bygg allting enligt dina förslag."**
+
+**Det Anton därmed godkände (agentens förslag):**
+
+1. De inre adresserna följer menyns ord: `/dashboard/leads/...`, `/dashboard/support/...`, `/admin/kunder`.
+   Adresser utan `/dashboard` går inte, eftersom `/leads` och `/support` är marknadssidor.
+2. Gamla `/crm`-adresser leder vidare till de nya.
+3. Alla kunder byter samtidigt, utan flaggor per kund. En enda nödbroms (`GAMLA_GRANSSNITTET=1`) visar
+   dagens gränssnitt en release till. Det ersätter beslutet om växling per arbetsyta (steg 6.1,
+   `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER`, `CRM_FOR_ADMIN` och kortet Gränssnitt), som tas bort.
+4. Grenen läggs på `development` och gås igenom inloggat som testkund före main. Den gamla toppen sparas
+   som en tagg.
+5. En testkörning ger högst 5 leads.
+6. Testkunden ser allt på skärmen, men export och kopiering är låsta.
+7. Kanaler, Integrationer och Synk syns låsta med en förklaring.
+8. Testchatt mot egen kunskapsbas, men ingen widget på egen sajt och ingen inkommande mejl.
+9. Provperioden startas i samma arbetsyta med allt kvar, och de två månaderna räknas från den dagen.
+10. Spärrarna gäller alla testkunder. En plattformsadmin kan undanta en kund (Snajps egna testkunder).
+11. Att göra står i menyn.
+12. PR 131 mot `main` behålls och PR 120 stängs. Förhandsvisningen hos Railway (miljön `crm`, utan
+    databas) följer grenen `crm-arbete`, så att PR:ens innehåll går att se före mergen.
+
+**Där agenten frågade utan att föreslå, och därför valde själv (inte Antons ord, går att ändra):**
+
+- I taket på 10 per dygn räknas Iris-körningar (också provkörningar) och listbyggen. Testchatten räknas inte.
+- Ett listbygge i testläget ger högst 25 rader.
+- Testkontot har ingen tidsgräns. Taken håller kostnaden nere.
+- Provperioden startar direkt, utan att Snajp godkänner. Snajp får en notis (ärende och mejl).
+- Bannern på `/demo` har två vägar: starta provperioden (huvudvägen) och skapa testkonto.
+- `/dashboard/assistant` och `/dashboard/analytics` utgår. De var märkta som förhandsvisning i dagens app.
+- Att göra står i menyn utan räknare, tills backenden har en lätt räkneväg (dagens räknare läser alla
+  köer varje minut, och en av dem skriver vid läsning).
+- Sebbes PR 132 (chatten del 2) mergades till `development` samma dag och följer därför med.
+
+**I koden:** beställningarna `docs/crm/bestallningar/steg-7-adresser.md` och
+`steg-7-testlage-backend.md`, kontraktet `docs/crm/TESTLAGE.md`, och `scripts/railway_crm_miljo.py`
+(grenen `crm-arbete`). Kvitton flyttas med men byggs inte vidare.
+
 ## 2026-12-03 — Demon, och rutan för det som pågår (Anton)
 
 **Demons fyra frågor** (`docs/crm/bestallningar/ui-steg-5-20.md`, öppna sedan 2026-11-28). Antons svar, ordagrant:
