@@ -101,6 +101,38 @@ snabbsöket under Testkörningar i admin, och listorna över felrapporter, demof
 ärenden per kund på Admin-översikten. Ett enskilt eskalerat ärende går inte att öppna från admin, varken
 i dag eller i det nya: backenden lämnar bara antalet per kund, och ärendet läses under ett loggat kundbesök.
 
+**Tillägg 2026-12-03, sent: agentens val efter den inloggade genomgången.** Anton skapade ett testkonto
+("börja från onboardingen, testa som duo och testarbetsyta för enkelhetens skull") och agenten gick
+igenom flödet i `development`. Två val gjordes av agenten och går att ändra:
+
+- **En testkund får användarens vanliga timtak i chatten och triagen** (120 LLM-anrop), inte
+  demoarbetsytans 20. Skälet: 20 anrop räcker till ungefär fyra svar, så Antons fem meddelanden per ärende
+  gick inte att nå, och testlägets egna tak (10 ärenden om dagen, 5 meddelanden per ärende) håller redan
+  volymen. En vanlig demoarbetsyta behåller 20.
+- **En testarbetsyta är ett konto med egna data också i det nya gränssnittet**, som i dagens app: den ser
+  sin egen ringlista och sina listor och ändrar sina inställningar. "I demon ändras ingenting" gäller bara
+  adminens demovy och `/demo`. Det är ingen ny regel utan dagens beteende, som det nya hade tappat.
+
+**Tillägg 2026-12-03, natt: Admin-översikten är plattformsadminens Översikt (Anton).** Efter genomgången i
+adminvyn:
+
+> "Jag gillar inte att Admin-översikten ligger under Plattform, det bör vara den stora Översikten man
+> först kommer in på som Admin"
+
+I koden: Admin-översikten är en fast post och står först i menyn som Översikt för en plattformsadmin
+utanför demovyn (`lib/crm/navigering.ts`: `fastaPoster`, `startpost`), loggan leder dit, och landningen på
+`/dashboard` gick redan dit. Arbetsytans egen översikt står under den som **Arbetsytan**: namnet är
+agentens val, efter dagens `/admin/arbetsyta`. Plattform behåller Kunder, Paket och Logg. En kund får menyn
+som förut.
+
+Samma kväll: "Efter detta, påbörja inget nytt utan förbered för merge byte till det nya gränsnittet på
+main". Inget nytt byggs på grenen före mergen.
+
+Tre frågor från genomgången är Antons och inte avgjorda: ett tak för undersökta bolag per körning i
+testläget (en körning researchade 234 bolag för 2 leads), om webbplatsen ska läsas in av sig själv efter
+onboardingen, och om autopilotfrågan ska ställas till en testkund. De står i
+`docs/crm/STATUSRAPPORT-INFOR-MAIN.md` under Väntar på Anton.
+
 ## 2026-12-03 — Demon, och rutan för det som pågår (Anton)
 
 **Demons fyra frågor** (`docs/crm/bestallningar/ui-steg-5-20.md`, öppna sedan 2026-11-28). Antons svar, ordagrant:

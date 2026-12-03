@@ -143,6 +143,12 @@ kunden, och berörs inte.
 Dagstaket för Iris-leads (`app/leads/dagstak.py`, 50 per dygn) gäller som förut
 ovanpå testlägets tak.
 
+**Timtaket per användare (2026-12-03).** En testkund är en demoarbetsyta (`is_demo`), och webben skickar
+då `X-Snajp-Demo`, som sänker användarens timtak till 20 LLM-anrop (`rate_limit_db.DEMO_USER_HOURLY_LLM_CALLS`).
+Det slog till efter ungefär fyra svar, före testlägets egna tak. I `app/api/chat.py` och `app/api/triage.py`
+får en kund i testläge därför användarens vanliga timtak (120). En vanlig demoarbetsyta behåller 20. Test:
+`test_testkunden_far_inte_demoarbetsytans_sankta_timtak`.
+
 **Supportärenden: ett eget tak (Anton 2026-12-03).** "Pröva agenten med 10
 körningar/supportärenden per dygn, utan utskick eller kopplingar." Högst 10
 supportärenden per svensk kalenderdag, räknade för sig: en kund med båda agenterna

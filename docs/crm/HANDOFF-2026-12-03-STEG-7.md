@@ -19,7 +19,7 @@ verifierat, och vad som biter.
 | Migrationer i releasen | **172** (testkunden startar provperioden) och **173** (spårad webbplatslänk). Körda i `development` 2026-12-03 av jobbet `migrera`, inte i `main` |
 | `development` | Kör grenen sedan 2026-12-03 (`508ba20e`). Gamla toppen: taggen `backup/development-fore-steg7-2026-12-03` |
 | Hela typkontrollen, nodtester, rotens tester, backendens svit | Se statusrapportens tabell: körda på slutläget |
-| Kört inloggat mot riktig backend | **Ingenting** |
+| Kört inloggat mot riktig backend | Som nyskapad testkund (Duo, Testa först) 2026-12-03: sju fel funna och rättade (`d9a9c196`, `feabe8bc`), se statusrapportens avsnitt F. Inte kört: vanlig kund, adminytan, starten av provperioden, adminens undantag |
 | Nödbroms | `GAMLA_GRANSSNITTET=1` på tjänsten `web`: dagens app på `/dashboard`, `/admin` och `/settings`. Prövad utan inloggning |
 | Railway-miljön `crm` | Bygger `crm-arbete` (inte `crm`), utan databas: `/forhandsvisning/crm/...` visar PR:ens innehåll |
 
@@ -55,26 +55,45 @@ vad som bara går att avgöra mot den riktiga tjänsten.
 
 ## 3. Vad som återstår, i ordning
 
-1. **Gå igenom allt inloggat i `development`.** Grenen ligger där och migrationerna är körda. Gå igenom som testkund: skapa konto med Testa först, en körning, ett utkast som
-   stoppas, testchatten till gränsen på 5, Hämta testmail, låsta inställningar, Starta provperioden,
-   adminens undantag, och gamla adresser. Lösenord skriver agenten aldrig: Anton loggar in i webbläsaren,
-   eller så skapas ett nytt testkonto i flödet.
-2. **Rätta det genomgången hittar.** Räkna med fynd: inget av det nya är kört inloggat.
+1. **Genomgångarna som testkund och som plattformsadmin är gjorda** (statusrapportens avsnitt F och G),
+   med tio fel rättade. Antons besked efter dem: "Efter detta, påbörja inget nytt utan förbered för merge
+   byte till det nya gränsnittet på main". Inget arbete väntar hos agenten.
+2. **Inte kört inloggat:** en vanlig betalande kund, kunder med ett paket, läsrollen och starten av
+   provperioden. Räkna med fynd av samma slag som G1 (ett tillstånd som förhandsvisningen inte har) när
+   de körs, och ha nödbromsen till hands efter mergen.
 3. **Anton mergar PR 131.** Migrationerna körs då mot main av `migrera.yml`. Stegen efter mergen från
    handoffen 2026-12-02 § 4 gäller fortfarande (autopiloten, målgruppsskriptet, provperioden i utkasten).
 4. **En release senare:** ta bort `app/gamla/`, nödbromsen och den kod som bara den använder.
 
 ## 4. Inte verifierat
 
-- Inget av det nya är kört inloggat. Grindar, serveråtgärder och omdirigeringar är lästa och testade.
-- Migrationerna 172 och 173 gick igenom i `development`, men funktionerna i dem och den nya SQL:en i
-  lagringslagret är inte anropade mot Postgres än. Testerna kör minneslagret, som speglar SQL:en för hand.
+- Kört inloggat är bara testkundens väg med paketet Duo. En vanlig kund, läsrollen, kundbesöket och
+  adminytan är lästa och testade, inte körda.
+- Funktionen i migration 172 (starten av provperioden) och tabellerna i 173 är inte anropade mot Postgres
+  än. Testlägets räknare och spärrar är det.
 - Dagens app bakom nödbromsen är inte körd inloggad.
 - Inloggning med Google och Microsoft är inte påslagen i någon miljö. Knapparna kunde inte fungera före i dag.
 - Ingen koppling är prövad mot den riktiga tjänsten.
 - `besok.js` är inte prövat på en riktig kundsajt eller mot riktiga e-postskydd.
 
 ## 5. Fällor från den här omgången
+
+- **`isDemo` är inte "demon".** `isDemo` är en testarbetsyta: ett riktigt konto med egna data. Demon är
+  adminens demovy (`vy === "demo"`) eller `/demo`. Byggarna översatte dagens prop `demo` till
+  `isDemo || vy === "demo"` på nio ställen, och förhandsvisningen har inget läge som visar det utan
+  `?demo=yta`. Ta alltid bilder med `?demo=yta&testlage=1` när något rör en testkund.
+- **Webbläsarpanelen skickar `visibilitychange` vid varje verktygsanrop.** En källa som hämtar om på det
+  (testläget, identiteten) hämtar då i skurar. Det ser ut som en pollningsslinga men är verktyget.
+- **En fråga som är snabb i psql kan vara långsam i appen.** asyncpg förbereder frågan, och efter några
+  körningar kan Postgres välja en generisk plan. Med `$1 is null or kolumn = $1` blev den en seq scan, och
+  ett dyrt uttryck i samma select räknades då för varje rad (adminloggen, 35 sekunder). Mät med
+  `prepare` och `set plan_cache_mode = force_generic_plan`, inte bara med `explain` på literaler.
+- **En deploy mitt i en körning** dödar sökrundan. Väckaren driver körningen vidare inom någon minut, men
+  under tiden står sidan still utan att säga varför.
+- **Kör `npm test` och läs utfallet före pushen.** En push gick ut med ett rött test (ett äldre test låste
+  den gamla menyraden) och rättades i nästa commit. Nodtesterna körs inte i CI.
+- **Två tak kan ligga på samma väg.** Testlägets tak fanns, men demoarbetsytans äldre timtak slog till
+  först. Sök efter andra tak på vägen innan ett nytt läggs till.
 
 - **Två användningsgränser nåddes** med upp till åtta agenter samtidigt. Byggare som avbryts mitt i en flytt
   lämnar halva tillstånd: gör en lokal mellancommit före varje stor omgång.
