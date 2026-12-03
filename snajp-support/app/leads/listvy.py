@@ -187,21 +187,49 @@ def kontaktvag(rad: dict[str, Any]) -> str:
     return "bada" if tel and mejl else "telefon" if tel else "mejl" if mejl else "saknas"
 
 
-def fordelning(rader: Iterable[dict[str, Any]], i_research: set[str]) -> dict[str, Any]:
+def fordelning(
+    rader: Iterable[dict[str, Any]], i_research: set[str], godkanda: Iterable[str] = ()
+) -> dict[str, Any]:
     """Antal per status och per kontaktväg för de synliga raderna. Status
     'researching' härleds som i listan: ett Ny-bolag vars researchjobb är köat
-    eller körs."""
+    eller körs.
+
+    `provkorda` och `status_provkorda` säger hur många av raderna som kommer ur
+    en provkörning (origin 'test'). Det nya gränssnittets lista lägger dem i en
+    egen vy, så dess översikt drar av dem; arbetsytan visar dem i samma lista
+    och läser de gamla fälten som förut (2026-12-01).
+
+    `status_godkanda` räknar de övriga raderna vars utkast är godkänt
+    (`godkanda`: deras id, härlett som i listan). Samma lista lägger dem under
+    Skickat, så översikten drar av dem också. En provkörd rad med godkänt
+    utkast står bara bland de provkörda, så att den dras av en gång."""
+    godkanda_id = {str(i) for i in godkanda}
     per_status: dict[str, int] = {}
+    per_status_prov: dict[str, int] = {}
+    per_status_godk: dict[str, int] = {}
     per_vag: dict[str, int] = {"bada": 0, "telefon": 0, "mejl": 0, "saknas": 0}
     antal = 0
+    provkorda = 0
     for p in rader:
         antal += 1
         status = p.get("status") or "new"
         if status == "new" and str(p["id"]) in i_research:
             status = "researching"
         per_status[status] = per_status.get(status, 0) + 1
+        if p.get("origin") == "test":
+            provkorda += 1
+            per_status_prov[status] = per_status_prov.get(status, 0) + 1
+        elif str(p["id"]) in godkanda_id:
+            per_status_godk[status] = per_status_godk.get(status, 0) + 1
         per_vag[kontaktvag(p)] += 1
-    return {"antal": antal, "status": per_status, "kontaktvag": per_vag}
+    return {
+        "antal": antal,
+        "status": per_status,
+        "kontaktvag": per_vag,
+        "provkorda": provkorda,
+        "status_provkorda": per_status_prov,
+        "status_godkanda": per_status_godk,
+    }
 
 
 #: Körningens listor som bara den utfällda raden visar. I listan står de som

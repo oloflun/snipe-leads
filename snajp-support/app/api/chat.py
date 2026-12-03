@@ -55,6 +55,24 @@ def _validate_attachments(request: ChatRequest) -> list[str]:
     return urls
 
 
+#: Så många frågor får vänta på en arbetare innan chatten slutar ta emot nya.
+#: Med tolv arbetare och svar på 12–15 sekunder töms 150 väntande på ungefär
+#: tre minuter, vilket är så länge chattfönstret väntar på ett svar
+#: (lib/snajp/chattfas.ts). En längre kö vore frågor ingen hinner få svar på.
+MAX_VANTANDE = 150
+#: Efter så här många sekunder i kö får besökaren veta att frågan står på tur.
+KO_BESKED_EFTER_S = 5
+KO_FULL_TEXT = "Det är många som frågar just nu. Försök igen om en liten stund."
+#: Beskedet när ett svar inte gick att ta fram och inget särskilt finns att
+#: säga. En fast mening, aldrig undantagets text (se _process).
+ALLMANT_FEL = "Svaret gick inte att ta fram den här gången. Prova gärna igen om en liten stund."
+#: Ett jobb som stått köat så här länge har ingen arbetare tagit, och ingen
+#: lär ta det. Samma fråga får då ett nytt försök i stället för det döda
+#: jobbet. Regeln ligger här och inte i jobblagret: ett köat LEADS-jobb får
+#: aldrig falla för att det väntar (INV-JOB-002).
+KOTID_GRANS_S = 300
+
+
 async def _process(
     app_state,
     job_id: str,
@@ -69,6 +87,12 @@ async def _process(
     # kallar _process utan dem och beteendet är OFÖRÄNDRAT.
     aterta: dict[str, str] | None = None,
     vid_arende: Any = None,
+    # Sant när jobbet redan står som ett fel i felprocentlarmet (det väntade
+    # för länge i kö, se hantera_strom_jobb). Körningens eget utfall loggas
+    # då men räknas inte en gång till: annars späddes varje sådant fel ut av
+    # jobbets eget lyckade svar, och en kö där nästan alla väntade över en
+    # minut gav inget larm.
+    redan_bokford: bool = False,
 ) -> None:
     settings = get_settings()
     storage = app_state.storage
@@ -76,6 +100,9 @@ async def _process(
     # väntar, utan kötiden. Går till chattens utfallslogg (app/chattlarm.py).
     borjade = time.monotonic()
     try:
+        # Jobbet skapades som "queued". Härifrån är det arbete: läget blir
+        # "processing" och jobbets tio minuter börjar räknas (INV-JOB-002).
+        await app_state.jobs.start(job_id)
         if settings.is_simulation():
             from ..simulation.sim_agent import run_sim_agent
 
@@ -105,6 +132,7 @@ async def _process(
                 vid_arende=vid_arende,
                 is_test=request.is_test,
                 arbetsyta=request.arbetsyta,
+                sida=request.sida,
                 forlopp=lambda steg: app_state.jobs.annotate(job_id, steg=steg),
             )
         # Bokför de LLM-anrop körningen FAKTISKT gjorde — ett steg är ett
@@ -128,6 +156,7 @@ async def _process(
             lyckades=True,
             ms=(time.monotonic() - borjade) * 1000,
             is_test=request.is_test,
+            raknas=not redan_bokford,
         )
     except Exception as fel:  # noqa: BLE001 — jobbet får aldrig fastna i processing
         # Loggen får HELA stacken, jobbet får en mening.
@@ -172,7 +201,7 @@ async def _process(
             ms=(time.monotonic() - borjade) * 1000,
             klass="kreditslut" if kreditslut else "kvot" if ar_kvotfel(fel) else type(fel).__name__,
             is_test=request.is_test,
-            raknas=not kreditslut,
+            raknas=not kreditslut and not redan_bokford,
         )
         if kreditslut:
             # Permanent tills en människa fyllt på — "försök igen om en
@@ -188,11 +217,31 @@ async def _process(
             # omslaget kvotfel och kunde slå till på "429 kr" i en feltext.
             kundtext = KUNDTEXT_KVOT
         else:
-            kundtext = (
-                "Svaret gick inte att ta fram den här gången. "
-                "Prova gärna igen om en liten stund."
-            )
+            kundtext = ALLMANT_FEL
         await app_state.jobs.fail(job_id, kundtext)
+
+
+async def uppgivet_strom_jobb(app_state, payload: dict[str, Any]) -> None:
+    """Strömmen har gett upp om en post (för många leveranser). Jobbet märks
+    misslyckat direkt, så att besökaren får sitt besked nu och kan fråga igen.
+    Utan det stod jobbet som pågående tills tidsgränsen löpte ut efter tio
+    minuter. Kopplas in i app/main.py som strömmens `vid_uppgivet`."""
+    job_id = payload.get("job_id")
+    if not job_id:
+        return
+    jobb = await app_state.jobs.get(job_id)
+    if not jobb or jobb.get("status") in ("completed", "failed"):
+        return
+    await app_state.jobs.fail(job_id, ALLMANT_FEL)
+    await chattlarm.bokfor(
+        app_state.storage,
+        tenant_id=payload.get("tenant_id"),
+        job_id=job_id,
+        lyckades=False,
+        ms=0,
+        klass="uppgivet",
+        is_test=bool(payload.get("is_test")),
+    )
 
 
 async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
@@ -226,6 +275,28 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
     # omtaget dubblettsäkert.)
     if befintligt.get("status") == "completed":
         return
+    # Chatten har gett upp om jobbet (det stod för länge i kö, eller
+    # köläggningen föll) och besökaren har fått ett nytt jobb eller ett besked
+    # om att försöka igen. Posten ligger kvar i strömmen och levereras när
+    # arbetarna är tillbaka. Körs den då blir det två ärenden och två svar på
+    # ett meddelande. Ett jobb som bara är "failed" tas däremot om, se ovan.
+    if befintligt.get("overgivet"):
+        return
+    # Frågan har stått länge i kö innan en arbetare tog den. För besökaren är
+    # det ett fel, också om svaret sedan blir bra, och felprocentlarmet ska se
+    # det: annars ser en full kö ut som en frisk chatt.
+    kotid_s = float(befintligt.get("kotid_s") or 0)
+    stod_lange_i_ko = kotid_s > chattlarm.KOTID_LARM_S
+    if stod_lange_i_ko:
+        await chattlarm.bokfor(
+            app_state.storage,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            lyckades=False,
+            ms=kotid_s * 1000,
+            klass="kotid",
+            is_test=bool(payload.get("is_test")),
+        )
     aterta = None
     if befintligt.get("ticket_id") and befintligt.get("conversation_id"):
         aterta = {
@@ -245,6 +316,7 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         customer_name=payload.get("customer_name"),
         is_test=bool(payload.get("is_test")),
         arbetsyta=bool(payload.get("arbetsyta")),
+        sida=str(payload.get("sida") or "")[:300],
     )
     # x-snajp-user/is_demo gick igenom strömmen som RÅA primitiver (aldrig
     # ett Scope-objekt, se chat() nedan) — scopes byggs om här, exakt som de
@@ -255,14 +327,19 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         is_demo=bool(payload.get("rate_limit_is_demo")),
     )
     if payload.get("rate_limit_anonym"):
-        # Samma två primitiver som vid enqueue (se chat() nedan): sessionen
-        # står redan i posten som customer_email, och adressen bara som det
-        # avtryck taket räknar på.
-        scopes += rate_limit_db.anonyma_chattscopes(
+        # Samma primitiver som vid enqueue (se chat() nedan): sessionen står
+        # redan i posten som customer_email, och adressen bara som det avtryck
+        # taket räknar på. Den anonyma chatten har bara sina egna tak.
+        demochatt = bool(payload.get("rate_limit_demochatt"))
+        anonyma = rate_limit_db.anonyma_chattscopes(
             tenant_id,
             session=_sessionsidentitet(payload.get("customer_email")),
             ip_id=payload.get("rate_limit_ip_id"),
+            slug=payload.get("rate_limit_slug"),
+            demo=demochatt,
         )
+        # Demon behåller kundens tak i LLM-anrop ovanpå sina egna (se chat()).
+        scopes = scopes + anonyma if demochatt else anonyma
     await _process(
         app_state,
         job_id,
@@ -272,6 +349,7 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         scopes,
         aterta=aterta,
         vid_arende=vid_arende,
+        redan_bokford=stod_lange_i_ko,
     )
 
 
@@ -280,6 +358,47 @@ def _sessionsidentitet(customer_email: str | None) -> str | None:
     riktig adress eller ingen alls. Se _SESSIONSDOMAN längre ned."""
     varde = (customer_email or "").strip().lower()
     return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
+
+
+async def _dott_i_kon(jobs, job_id: str) -> bool:
+    """Sant för ett jobb som stått köat längre än KOTID_GRANS_S."""
+    jobb = await jobs.get(job_id)
+    return bool(jobb) and jobb.get("status") == "queued" and float(jobb.get("kotid_s") or 0) > KOTID_GRANS_S
+
+
+async def _stang_dott_jobb(jobs, job_id: str, idem: str | None) -> None:
+    """Märker jobbet övergivet och misslyckat, och släpper dess reservation.
+    Kastar aldrig: det anropas när jobblagret redan kan krångla, och det
+    ursprungliga felet är det besökaren ska få besked om.
+
+    "overgivet" är det som hindrar att jobbet körs om dess post ändå ligger i
+    strömmen (se hantera_strom_jobb): en köläggning kan ha gått fram fast
+    klienten såg ett fel."""
+    try:
+        await jobs.annotate(job_id, overgivet=True)
+        await jobs.fail(job_id, ALLMANT_FEL)
+    except Exception:  # noqa: BLE001
+        logger.warning("chatt: jobbet %s gick inte att märka misslyckat", job_id)
+    if not idem:
+        return
+    try:
+        await jobs.slapp_reservation(idem)
+    except Exception:  # noqa: BLE001
+        logger.warning("chatt: reservationen för jobbet %s gick inte att släppa", job_id)
+
+
+async def _slug_for_chattak(storage, tenant_id: str) -> str | None:
+    """Kundens slug, när den behövs för ett eget chattak (SUPPORT_CHATT_TIMTAK_<SLUG>).
+
+    Slås bara upp när någon sådan variabel finns: annars gäller standardvärdet
+    för alla, och uppslaget vore en databasfråga per mottagen fråga i onödan."""
+    if not rate_limit_db.har_egna_chattak():
+        return None
+    try:
+        kund = await storage.get_tenant(tenant_id)
+    except Exception:  # noqa: BLE001 — ett fallet uppslag ger standardtaket, inte ett avbrott
+        return None
+    return (kund or {}).get("slug") or None
 
 
 def _idem_nyckel(tenant_id: str, session: str | None, klient_id: str | None) -> str | None:
@@ -303,13 +422,26 @@ async def chat(
     # får ingen kundtext skickad till modelleverantören. 403 och inte 429 —
     # det här är inte ett tak som rullar vidare, det är en stängd dörr.
     if await avtal_saknas(request.app.state.storage, tenant["tenant_id"]):
-        raise HTTPException(status_code=403, detail=KUNDTEXT_AVTAL)
+        raise HTTPException(status_code=403, detail={"message": KUNDTEXT_AVTAL, "kod": "avtal"})
 
     # X-Snajp-User sätts av Next-proxyn efter sessionen. Den är frivillig:
     # saknas den gäller bara tenant-taket, och en förfalskad rubrik kan bara
     # ge en snävare kvot åt den som förfalskar den.
     x_snajp_user = request.headers.get("x-snajp-user")
     is_demo = request.headers.get("x-snajp-demo") == "true"
+    if is_demo:
+        # Testläget har egna tak (ärenden per dygn, meddelanden per ärende).
+        # Demoarbetsytans sänkta timtak (DEMO_USER_HOURLY_LLM_CALLS) slog till
+        # efter ungefär fyra svar och gjorde löftet om fem meddelanden per
+        # ärende omöjligt att hålla (genomgången 2026-12-03). En testkund får
+        # därför användarens vanliga timtak. En vanlig kund och en vanlig
+        # demoarbetsyta rörs inte: sluggen ur nyckeln avgör utan läsning.
+        from .. import testlage as _testlage
+
+        if await _testlage.ar_testlage(
+            request.app.state.storage, tenant["tenant_id"], slug=_testlage.slug_ur(tenant)
+        ):
+            is_demo = False
     scopes = rate_limit_db.scopes_for(tenant["tenant_id"], x_snajp_user, is_demo=is_demo)
 
     # Den anonyma chatten (widgeten, kundernas chattlänkar): ingen inloggad
@@ -322,17 +454,44 @@ async def chat(
     anonym = not x_snajp_user and (
         session is not None or request.headers.get("x-snajp-klient-ip") is not None
     )
+    # Testläget (app/testlage.py): chattwidgeten på kundens egen sajt och
+    # kundens chattlänkar (den anonyma chatten) svarar inte. Testchatten inne i
+    # appen bär den inloggades X-Snajp-User och svarar som vanligt, mot
+    # kundens egen kunskapsbas. Prövat på den inloggades rubrik och inte på
+    # `anonym`, så att ett anrop utan både användare och adress (som `anonym`
+    # släpper förbi) inte heller svarar (fail closed).
+    if not x_snajp_user:
+        from .. import testlage
+
+        await testlage.kraev_ej_testlage(
+            request.app.state.storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant)
+        )
     ip_id = (
         rate_limit_db.chatt_ip_id(tenant["tenant_id"], request.headers.get("x-snajp-klient-ip"))
         if anonym
         else None
     )
+    # Den publika demon (chatten utan kund) märks av Next-proxyn, som är den
+    # som vet att ingen kund angavs. Demon behåller de tak den hade: sina
+    # lägre tal per besökare, och kundens tak i LLM-anrop, som är demons enda
+    # tak över alla besökare tillsammans. Huvudet kräver kundens nyckel för
+    # att nå hit, och det ger alltid snävare tak än en kunds chatt har.
+    demochatt = request.headers.get("x-snajp-demochatt") == "1"
+    slug = await _slug_for_chattak(request.app.state.storage, tenant["tenant_id"]) if anonym else None
     anonyma = (
-        rate_limit_db.anonyma_chattscopes(tenant["tenant_id"], session=session, ip_id=ip_id)
+        rate_limit_db.anonyma_chattscopes(
+            tenant["tenant_id"], session=session, ip_id=ip_id, slug=slug, demo=demochatt
+        )
         if anonym
         else []
     )
-    scopes = scopes + anonyma
+    if anonym:
+        # En kunds anonyma chatt räknas i frågor på sina egna tak, kundens
+        # inräknat. Kundens vanliga tak i LLM-anrop gäller de inloggade
+        # vägarna (testchatten, skanningen, kanalerna) och rörs inte härifrån.
+        # Demon har inget eget tak per kund i frågor och behåller därför
+        # kundens tak i LLM-anrop ovanpå sina egna.
+        scopes = scopes + anonyma if demochatt else anonyma
 
     # Dubbelsändningsskyddet prövas FÖRE taken: ett omförsök av ett meddelande
     # som redan tagits emot ska få sitt jobb tillbaka, också om just det
@@ -341,15 +500,34 @@ async def chat(
     idem = _idem_nyckel(tenant["tenant_id"], session, payload.klient_id)
     if idem:
         befintligt = await jobs.hitta_reserverat(idem)
+        if befintligt and await _dott_i_kon(jobs, befintligt):
+            # Ingen arbetare har tagit jobbet, och ingen lär göra det. Frågan
+            # får ett nytt försök i stället för att vänta på det döda. Jobbet
+            # märks övergivet, så att dess post i strömmen inte körs om
+            # arbetarna kommer tillbaka (hantera_strom_jobb), och bokförs som
+            # ett fel: en kö som ingen läser syntes annars inte i något larm.
+            await _stang_dott_jobb(jobs, befintligt, idem)
+            await chattlarm.bokfor(
+                request.app.state.storage,
+                tenant_id=tenant["tenant_id"],
+                job_id=befintligt,
+                lyckades=False,
+                ms=KOTID_GRANS_S * 1000,
+                klass="kotid",
+            )
+            befintligt = None
         if befintligt:
             return {"job_id": befintligt, "status": "processing", "dubblett": True}
 
     try:
         await rate_limit_db.enforce(request.app.state.storage, scopes)
     except rate_limit_db.RateLimitDbExceededError as error:
-        # 429 med svenskt besked. En slut kvot är inte ett fel i koden, och
-        # meddelandet ska gå att förstå utan att läsa loggen.
-        raise HTTPException(status_code=429, detail=str(error)) from error
+        # 429 med svenskt besked och en kod. En slut kvot är inte ett fel i
+        # koden, och meddelandet ska gå att förstå utan att läsa loggen.
+        # Chatten översätter koden (lib/snajp/chattbesked.ts); texten är det
+        # en äldre klient visar.
+        await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag=error.kod)
+        raise HTTPException(status_code=429, detail={"message": str(error), "kod": error.kod}) from error
 
     # Supportbudgeten (app/budget.py): dygnstaket i tokens, med 80 %-larm.
     # Prövas EFTER timtaket — timtaket är billigare att räkna och den som
@@ -357,21 +535,87 @@ async def chat(
     try:
         await kontrollera_support_budget(request.app.state.storage, tenant["tenant_id"])
     except SupportBudgetExceededError as error:
-        raise HTTPException(status_code=429, detail=str(error)) from error
+        await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag="budget")
+        raise HTTPException(status_code=429, detail={"message": str(error), "kod": "budget"}) from error
 
+    # Kön prövas sist av avvisningarna: den är gemensam för alla kunder, och
+    # den som redan nått sitt eget tak ska få det beskedet. Är kön längre än
+    # någon hinner vänta tas frågan inte emot, och ingenting bokförs.
+    chattstrom = getattr(request.app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            vantande = await chattstrom.kolangd()
+        except Exception:  # noqa: BLE001 — en kölängd som inte går att läsa stänger inte chatten
+            vantande = None
+        if vantande is not None and vantande > MAX_VANTANDE:
+            await chattlarm.bokfor_stopp(request.app.state.storage, tenant_id=tenant["tenant_id"], slag="ko_full")
+            raise HTTPException(
+                status_code=429,
+                detail={"message": KO_FULL_TEXT, "kod": "ko_full"},
+                headers={"Retry-After": "30"},
+            )
+
+    # Testläget (app/testlage.py, Anton 2026-12-03): högst DAGSTAK supportärenden
+    # per dygn, ett eget tak bredvid körningarnas. Ett nytt samtal (chattens
+    # sessionsadress, `customer_email`) bokar en plats; följdmeddelanden i
+    # samma samtal samma dygn kostar ingen. Efter alla avvisningar ovan, så att
+    # ett stoppat anrop aldrig äter en plats. En vanlig kund rörs inte: sluggen
+    # ur nyckeln avgör utan läsning.
+    from .. import testlage
+
+    # Högst MAX_MEDDELANDEN kundmeddelanden per samtal (Anton 2026-12-03), också
+    # dem: det sjätte svarar 429 `testlage_meddelanden`.
+    arende = (
+        await testlage.boka_supportmeddelande(
+            request.app.state.storage, tenant["tenant_id"], nyckel=payload.customer_email
+        )
+        if await testlage.ar_testlage(request.app.state.storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+        else None
+    )
+    try:
+        return await _ta_emot(
+            request, payload, tenant, attachments, scopes, anonyma, jobs, idem, chattstrom,
+            x_snajp_user=x_snajp_user, is_demo=is_demo, anonym=anonym, ip_id=ip_id, slug=slug,
+            demochatt=demochatt,
+        )
+    except _Dubblett as dubblett:
+        # Samma meddelande togs redan emot: det har redan bokat sin plats.
+        await testlage.slapp_arende(request.app.state.storage, tenant["tenant_id"], arende)
+        return {"job_id": dubblett.job_id, "status": "processing", "dubblett": True}
+    except BaseException:
+        # Frågan togs inte emot: platserna släpps.
+        await testlage.slapp_arende(request.app.state.storage, tenant["tenant_id"], arende)
+        raise
+
+
+class _Dubblett(Exception):
+    """Samma meddelande hann tas emot av ett annat anrop (`jobs.reservera`)."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__(job_id)
+        self.job_id = job_id
+
+
+async def _ta_emot(
+    request: Request, payload: ChatRequest, tenant: dict, attachments, scopes, anonyma, jobs, idem, chattstrom,
+    *, x_snajp_user, is_demo, anonym, ip_id, slug, demochatt,
+) -> dict:
+    """Jobbet skapas och köas (delat ur `chat` för testlägets platssläpp)."""
+    # Jobbet skapas som "queued": det väntar på en arbetare. _process märker
+    # det "processing" när arbetet börjar.
     if idem:
-        job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"])
+        job_id, nytt = await jobs.reservera(idem, tenant_id=tenant["tenant_id"], status="queued")
         if not nytt:
             # Samma meddelande hann tas emot av ett annat anrop under tiden.
-            return {"job_id": job_id, "status": "processing", "dubblett": True}
+            # Kastas för testläget (platsen släpps), fångas i `chat`.
+            raise _Dubblett(job_id)
     else:
-        job_id = await jobs.create(tenant_id=tenant["tenant_id"])
+        job_id = await jobs.create(tenant_id=tenant["tenant_id"], status="queued")
 
     # Ett anrop bokförs redan nu på de anonyma taken, så att en skur av
     # samtidiga frågor räknas innan den första körningen är klar.
     await rate_limit_db.forboka(request.app.state.storage, anonyma)
 
-    chattstrom = getattr(request.app.state, "chattstrom", None)
     if chattstrom is not None:
         # Strömvägen (Fas R1): jobbet körs av en worker-process — kanske en
         # annan än den som svarar på det här anropet — och överlever en
@@ -382,7 +626,7 @@ async def chat(
         # självt, och att pickla/serialisera dataklassen hade bakat in ett
         # internt datakontrakt i Redis-nyttolasten. hantera_strom_jobb
         # rekonstruerar scopes med samma rate_limit_db.scopes_for.
-        await chattstrom.enqueue(
+        post = (
             {
                 "job_id": job_id,
                 "tenant_id": tenant["tenant_id"],
@@ -398,6 +642,8 @@ async def chat(
                 # två och customer_email. Adressen följer bara med som avtryck.
                 "rate_limit_anonym": anonym,
                 "rate_limit_ip_id": ip_id,
+                "rate_limit_slug": slug,
+                "rate_limit_demochatt": demochatt,
                 "is_test": payload.is_test,
                 # Tappades först (2026-10-05): rekonstruktionen i
                 # hantera_strom_jobb byggde ChatRequest utan fältet, så
@@ -405,8 +651,25 @@ async def chat(
                 # aldrig lokalt (paritetsvägen). Varje nytt ChatRequest-fält
                 # måste med både här och i rekonstruktionen.
                 "arbetsyta": payload.arbetsyta,
+                # Samma regel: fältet måste med här OCH i rekonstruktionen.
+                "sida": payload.sida,
             }
         )
+        try:
+            await chattstrom.enqueue(post)
+        except Exception as fel:  # noqa: BLE001 — frågan får inte bli kvar som ett dött jobb
+            # Jobbet finns men kom aldrig in i kön. Det märks misslyckat och
+            # reservationen släpps, så att besökarens nästa försök med samma
+            # fråga får ett nytt jobb. Förut svarade samma fråga med det döda
+            # jobbet i upp till en timme.
+            logger.warning("chatt: köläggningen föll för jobb %s (%s)", job_id, type(fel).__name__)
+            await _stang_dott_jobb(jobs, job_id, idem)
+            await chattlarm.bokfor_stopp(
+                request.app.state.storage, tenant_id=tenant["tenant_id"], slag="kunde_inte_ta_emot"
+            )
+            raise HTTPException(
+                status_code=503, detail={"message": ALLMANT_FEL, "kod": "kunde_inte_ta_emot"}
+            ) from fel
     else:
         # Paritetsvägen — OFÖRÄNDRAD i minsta detalj, det är den hela
         # testsviten redan bevisar (t.ex. tests/test_api.py).
@@ -481,6 +744,9 @@ _FELKODER = {
     KUNDTEXT_KREDITSLUT: "kreditslut",
     KUNDTEXT_KVOT: "kvot",
     TIDSGRANS_FEL: "tidsgrans",
+    # Chattens allmänna besked. Koden gör att chatten kan visa sin egen text
+    # på besökarens språk i stället för den svenska härifrån.
+    ALLMANT_FEL: "allmant",
 }
 
 
@@ -523,7 +789,12 @@ async def get_job(
     kod = _felkod(fel)
     if kod:
         svar["error_kod"] = kod
-    if job.get("steg") and job["status"] not in ("completed", "failed"):
+    if job["status"] == "queued":
+        # Frågan väntar på en arbetare. Efter några sekunder får besökaren
+        # veta det, i stället för en fasrad som står stilla.
+        if float(job.get("kotid_s") or 0) > KO_BESKED_EFTER_S:
+            svar["fas"] = "ko"
+    elif job.get("steg") and job["status"] not in ("completed", "failed"):
         svar["fas"] = _FASER.get(str(job["steg"]), "arbetar")
     # Arbete som räknar sig fram (massutskick: `klara` av `totalt`), se
     # app/jobs/bakgrund.py.

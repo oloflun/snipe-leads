@@ -13,6 +13,9 @@ class Attachment(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    #: Ett nytt fält här ska klassas i lib/snajp/anonymChatt.ts: får en besökare
+    #: i den publika chatten sätta det, eller tar den anonyma vägen bort det?
+    #: tests/invariants/test_inv_sec_010.py fäller ett fält som ingen har klassat.
     message: str = Field(..., min_length=1, max_length=8000)
     # Längdtaken nedan kom 2026-12-01: fälten går vidare till agentens kontext,
     # och utan tak kunde den anonyma chatten fylla dem med vad som helst.
@@ -31,12 +34,32 @@ class ChatRequest(BaseModel):
     #: adminytans Testkörningar-flik LOVADE märkningen i sin egen beskrivning
     #: medan fältet saknades här, så varje admintest räknades som kundvolym.
     #: Samma fält och samma innebörd som LeadsBatchRequest.is_test.
+    #: Sätts bara av inloggade vägar (testchatten, admins kundbesök). Den publika
+    #: chat-routen i Next tar bort fältet (lib/snajp/anonymChatt.ts, 2026-12-01):
+    #: en testmärkt körning räknas inte som kundvolym och får kundens rättningar
+    #: i prompten, och det ska en besökare inte kunna välja.
     is_test: bool = False
     #: 2026-10-05: arbetsytans hjälpchatt får ett sifferblock med tenantens
     #: egna nyckeltal (app/agent/arbetsyta_siffror.py). Flaggan sätts BARA av
     #: den autentiserade testchatt-routen i Next och STRIPPAS av den publika
     #: chat-routen — en slutkund ska aldrig kunna fråga ut företagets siffror.
     arbetsyta: bool = False
+    #: 2026-11-30: sidan kunden står på när hen frågar i Hjälp och fel
+    #: (docs/PLAN-HJALPRUTAN-2026-11-25.md del 2). Bara hjälpens egen kund
+    #: läser den (app/tenants/snajp_hjalp.py: `plats`), och bara för att slå
+    #: upp gränssnittet och sidans namn i en fast tabell. Sökvägen själv når
+    #: aldrig prompten.
+    sida: str = ""
+
+    @field_validator("sida", mode="before")
+    @classmethod
+    def _sidan_faller_aldrig_chatten(cls, varde: object) -> str:
+        """Något annat än en kort sträng blir ingen sida, inte ett 422.
+
+        Fältet är frivilligt och läses av en enda kund. En klient som skickar
+        skräp där ska få sitt svar ändå, som före fältet fanns. Taket är
+        Next-serverns (`renSida`, 300 tecken)."""
+        return varde if isinstance(varde, str) and len(varde) <= 300 else ""
 
 
 class TriageEmail(BaseModel):
@@ -207,6 +230,9 @@ class ErbjudandenRequest(BaseModel):
     #: Demolänken i varje utkast (2026-11-15, app/leads/demolank.py): en URL
     #: för alla produkter eller {produktnamn: URL}; "" tar bort den.
     demo: str | dict[str, str] | None = None
+    #: Länken till kundens egen webbplats (2026-12-03, tillägget webblank,
+    #: app/leads/webblank.py): samma form som demo. Kräver tillägget.
+    webbplats: str | dict[str, str] | None = None
 
     @model_validator(mode="after")
     def _villkorslangd(self) -> "ErbjudandenRequest":

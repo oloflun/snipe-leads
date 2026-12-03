@@ -17,7 +17,8 @@ import { TEMA_COOKIE } from "@/lib/tema";
  * - kakor: lib/tema.ts, lib/routes.ts (SCOPE_COOKIE), lib/vy.ts, Auth.js
  *   (lib/auth.ts, standardnamnen ur @auth/core)
  * - lagring: lib/i18n.tsx, components/InstalleraApp.tsx,
- *   components/snajp/SupportChat.tsx, components/crm/CrmDemo.tsx,
+ *   components/snajp/SupportChat.tsx, lib/crm/pagar.ts,
+ *   app/demo/[[...slug]]/RensaGammalDemo.tsx (tar bort den gamla CRM-demons nyckel),
  *   components/demo/DemoBesok.tsx, lib/leads/struktur.ts,
  *   components/leads/LeadsRunForm.tsx, components/kvitton/KvittoYta.tsx,
  *   lib/leads/utskicksjobb.ts
@@ -95,9 +96,17 @@ const T = {
     sv: "en slumpad identitet för chatten på våra produktsidor, så att samtalet hänger ihop medan fliken är öppen. Själva samtalet sparas hos oss, knutet till den identiteten.",
     en: "a random identity for the chat on our product pages, so that the conversation holds together while the tab is open. The conversation itself is stored with us, linked to that identity."
   },
-  crm: {
-    sv: "CRM-demons inställningar och den kundlista du själv laddar upp i demon. Sparas när demon öppnas. Listan stannar i din webbläsare och skickas inte till oss.",
-    en: "the CRM demo's settings and any customer list you upload to the demo yourself. Stored when the demo is opened. The list stays in your browser and is not sent to us."
+  pagarStangd: {
+    sv: "att du har stängt rutan för det som pågår i sidofältet, sparat som id:n på det som pågick då, utan namn. Sparas när du stänger rutan, också i demon, och gäller tills något nytt börjar pågå.",
+    en: "that you have closed the box for what is in progress in the sidebar, stored as the ids of what was in progress then, without names. Stored when you close the box, also in the demo, and applies until something new starts."
+  },
+  pagarSamtal: {
+    sv: "kundtjänstsamtal som nyss slutade vänta, som id och tidpunkt utan namn, så att utfallet står kvar en stund efter en omladdning. Försvinner när fliken stängs.",
+    en: "customer service conversations that just stopped waiting, as an id and a time without names, so that the outcome stays for a while after a reload. Removed when the tab is closed."
+  },
+  gammalCrmDemo: {
+    sv: "den gamla CRM-demons inställningar och den kundlista du själv laddade upp där. Den demon finns inte längre, och nyckeln tas bort ur din webbläsare nästa gång du öppnar demon. Listan skickades aldrig till oss.",
+    en: "the old CRM demo's settings and any customer list you uploaded there yourself. That demo no longer exists, and the key is removed from your browser the next time you open the demo. The list was never sent to us."
   },
   inloggadLagring: {
     sv: "När du är inloggad sparas dessutom några arbetsval och pågående jobb, så att du ser förloppet igen efter en omladdning:",
@@ -140,8 +149,8 @@ const T = {
     en: "a click: when the link was opened and which browser opened it (user agent). Clicks that appear to come from an email security filter that opens links automatically are marked as such."
   },
   besok: {
-    sv: "ett besök: när du första gången skrollar, klickar eller trycker på en tangent på demosidan. Det registreras bara när länken leder till en demo på snajp.se. En post i sessionslagringen (demobesok: följt av länkens kod) gör att besöket räknas en gång, och den försvinner när du stänger fliken.",
-    en: "a visit: the first time you scroll, click or press a key on the demo page. It is recorded only when the link leads to a demo on snajp.se. An entry in session storage (demobesok: followed by the link's code) makes sure the visit is counted once, and it disappears when you close the tab."
+    sv: "ett besök: när du första gången skrollar, klickar eller trycker på en tangent på demosidan, och vilken webbläsare det var (user agent). Det registreras bara när länken leder till en demo på snajp.se. En post i sessionslagringen (demobesok: följt av länkens kod) gör att besöket räknas en gång, och den försvinner när du stänger fliken.",
+    en: "a visit: the first time you scroll, click or press a key on the demo page, and which browser it was (user agent). It is recorded only when the link leads to a demo on snajp.se. An entry in session storage (demobesok: followed by the link's code) makes sure the visit is counted once, and it disappears when you close the tab."
   },
   demolank2: {
     sv: "Registreringen innehåller ingen IP-adress, och ingen kaka sätts. Syftet är att avsändaren ska se om mottagaren har tittat på demon. Avsändaren är Snajp eller det företag som skickade mejlet med Snajp, och det är avsändaren som ser registreringen. Den sparas tillsammans med mejlkonversationen och raderas när den raderas. Vill du se demon utan att bli registrerad kan du gå direkt till",
@@ -233,7 +242,13 @@ export function CookiesSida() {
           <strong>snajp.demo.session</strong> ({text(T.sessionslagring)}): {text(T.demoSession)}
         </li>
         <li>
-          <strong>snajp-demo-crm</strong> ({text(T.lokal)}): {text(T.crm)}
+          <strong>snajp.crm.pagar-stangd</strong> ({text(T.lokal)}): {text(T.pagarStangd)}
+        </li>
+        <li>
+          <strong>snajp.crm.pagar-samtal</strong> ({text(T.sessionslagring)}): {text(T.pagarSamtal)}
+        </li>
+        <li>
+          <strong>snajp-demo-crm</strong> ({text(T.lokal)}): {text(T.gammalCrmDemo)}
         </li>
       </ul>
       <p>{text(T.inloggadLagring)}</p>

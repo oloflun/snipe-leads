@@ -28,6 +28,14 @@
  * Varje rad visar HTTP-status, vart man HAMNADE (inte vart man bad om — en
  * redirect är ofta hela svaret), sidans h1, och om något 4xx/5xx eller
  * JS-fel utlöstes under laddningen. Sista raden summerar.
+ *
+ * ## Adresserna sedan steg 7 (2026-12-03)
+ *
+ * Det nya gränssnittet står på /dashboard och /admin (docs/crm/bestallningar/steg-7-adresser.md).
+ * Listorna nedan är det nya gränssnittets sidor, plus de gamla adresserna som ska leda vidare.
+ * En kund som öppnar /admin, och en besökare utan session på en skyddad sida, skickas vidare
+ * (till /dashboard respektive /login) i stället för att få en 404: det prövas som "hamnar på".
+ * Uppdaterad utan att köras mot det nya gränssnittet.
  */
 import fs from "node:fs";
 import { chromium } from "playwright";
@@ -51,33 +59,47 @@ const KUND = [process.env.QA_KUND_EPOST ?? "kund@example.com",
 
 const PUBLIKA = ["/", "/leads", "/support", "/login", "/duo-demo", "/auth/reset",
   "/forhandsvisning/exempelbolag",
-  "/demo", "/demo/leads", "/demo/emails", "/demo/support", "/demo/kontroll",
-  "/demo/companies", "/demo/contacts", "/demo/inbox", "/demo/analytics", "/demo/assistant",
-  "/demo/kvitton",
+  // Den publika demon är förhandsvisningens sidor sedan 2026-11-30 (handoffen § 3).
+  "/demo", "/demo/bolag", "/demo/personer", "/demo/affarer", "/demo/uppgifter", "/demo/synk", "/demo/sparrar", "/demo/utvecklare",
+  "/demo/leads", "/demo/leads/alla", "/demo/leads/utkast", "/demo/leads/korningar", "/demo/leads/konversationer",
+  "/demo/leads/uppfoljningar", "/demo/leads/samtal", "/demo/leads/listor", "/demo/leads/kampanjer",
+  "/demo/support", "/demo/support/arenden", "/demo/att-gora", "/demo/larande", "/demo/installningar",
+  // Gamla adresser som leder vidare (lib/crm/forhandsvisning.ts: gammalDemoadress), också
+  // nycklarna före steg 7 (`iris`, `kundtjanst`).
+  "/demo/iris", "/demo/iris/leads", "/demo/kundtjanst", "/demo/kvitton",
   "/chat/livrustning", "/chat/snajp",
   "/design-drafts/editorial-clean", "/design-drafts/editorial-clean/portal"];
 
-// Inställningarna listas KOMPLETT — varje sektion i `settingsSections`
-// (lib/routes.ts) ska stå här. Sex av tolv saknades, och luckan var inte
-// slumpmässig: de som lades till efter att listan skrevs ärvde ingen
-// bevakning. `notiser` och `tema` är de färskaste exemplen, men
-// `affarskontext`, `kunskapsbas`, `leads` och `regler` hade också stått
-// otestade sedan de tillkom.
-//
-// Lägger du till en sektion i settingsSections: lägg till den här samtidigt.
-const ARBETSYTA = ["/dashboard", "/dashboard/att-gora", "/dashboard/leads", "/dashboard/leads/kontroll",
-  "/dashboard/leads/listor",
-  "/dashboard/emails", "/dashboard/support", "/dashboard/kvitton",
-  "/settings", "/settings/affarskontext", "/settings/kunskapsbas", "/settings/soul",
-  "/settings/notiser", "/settings/tema",
-  "/settings/leads", "/settings/regler", "/settings/mailboxes",
-  "/settings/team", "/settings/billing", "/settings/addons"];
+// Inställningarna listas KOMPLETT: varje byggd sektion i `INSTALLNINGSSEKTIONER`
+// (lib/crm/installningar.ts) som en kund når ska stå här. Plattformens sektioner står
+// under ADMINYTA. Lägger du till en sektion i registret: lägg till den här samtidigt.
+// En kund utan en produkt landar på översikten för produktens vyer och får 404 på dess
+// sektioner (steg 7 D): QA-kunden ska därför ha båda produkterna.
+const ARBETSYTA = ["/dashboard/oversikt", "/dashboard/att-gora", "/dashboard/larande",
+  "/dashboard/leads", "/dashboard/leads/alla", "/dashboard/leads/konversationer", "/dashboard/leads/samtal",
+  "/dashboard/leads/utkast", "/dashboard/leads/uppfoljningar", "/dashboard/leads/korningar",
+  "/dashboard/leads/listor", "/dashboard/leads/kampanjer",
+  "/dashboard/support", "/dashboard/support/arenden", "/dashboard/support/testchatt", "/dashboard/support/overlamnade",
+  "/dashboard/bolag", "/dashboard/personer", "/dashboard/affarer", "/dashboard/uppgifter",
+  "/dashboard/synk", "/dashboard/sparrar", "/dashboard/utvecklare",
+  "/dashboard/installningar/foretaget", "/dashboard/installningar/vad-ni-saljer",
+  "/dashboard/installningar/kunskapsbas", "/dashboard/installningar/rost",
+  "/dashboard/installningar/iris", "/dashboard/installningar/kundtjanst",
+  "/dashboard/installningar/inkorgar", "/dashboard/installningar/kanaler",
+  "/dashboard/installningar/integrationer", "/dashboard/installningar/team",
+  "/dashboard/installningar/plan", "/dashboard/installningar/tillagg",
+  "/dashboard/installningar/notiser", "/dashboard/installningar/tema", "/dashboard/installningar/dataskydd"];
 
-const ADMINYTA = ["/admin", "/admin/kunder", "/admin/korningar", "/admin/testkorningar",
-  "/admin/handelser", "/admin/bokforingsanvandning", "/admin/arbetsyta", "/admin/att-gora", "/admin/leads", "/admin/leads/kontroll",
-  "/admin/leads/listor",
-  "/admin/emails", "/admin/support", "/admin/companies", "/admin/contacts",
-  "/admin/inbox", "/admin/analytics", "/admin/assistant", "/admin/kvitton"];
+// Dagens adresser (mejl, notiser, bokmärken) leder till sin vy i det nya (lib/crm/omdirigering.ts).
+const GAMLA_ADRESSER = ["/dashboard", "/dashboard/leads?vy=korningar", "/dashboard/emails",
+  "/dashboard/kvitton", "/settings", "/settings/affarskontext", "/settings/kunskapsbas", "/settings/soul",
+  "/settings/leads", "/settings/regler", "/settings/mailboxes", "/settings/team", "/settings/billing",
+  "/settings/addons", "/settings/notiser", "/settings/tema", "/crm", "/crm/iris/leads"];
+
+const ADMINYTA = ["/admin", "/admin/kunder", "/admin/paket", "/admin/logg",
+  "/dashboard/installningar/plattformen/instruktioner", "/dashboard/installningar/plattformen/tvasteg",
+  // Dagens adminflikar leder till sin motsvarighet (app/(app)/admin/[...gammal]).
+  "/admin/korningar", "/admin/testkorningar", "/admin/handelser", "/admin/arbetsyta", "/admin/leads"];
 
 /**
  * Fel som ÄR det önskade beteendet.
@@ -98,7 +120,7 @@ let avvikelser = 0;
 
 async function loggaIn(page, [epost, losen]) {
   await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
-  const lösenfält = page.getByPlaceholder("•".repeat(8));
+  const lösenfält = page.getByLabel("Lösenord", { exact: true });
   await lösenfält.waitFor({ state: "visible", timeout: 30000 });
   await page.getByPlaceholder("du@bolag.se").fill(epost);
   await lösenfält.fill(losen);
@@ -153,7 +175,10 @@ async function svep(page, rubrik, vagar, forvantat) {
       ? fel.filter((f) => !f.startsWith(`404 ${väg}`))
       : fel
     ).filter((f) => !tillatna.some((m) => m.test(f)));
-    const somFörväntat = forvantat === "404" ? info.saknas : !info.saknas && status === 200;
+    const somFörväntat =
+      forvantat === "404" ? info.saknas
+      : typeof forvantat === "object" ? info.hamnade.startsWith(forvantat.hamnar)
+      : !info.saknas && status === 200;
     if (!somFörväntat || oväntadeFel.length) avvikelser++;
 
     if (BILDER) {
@@ -179,7 +204,9 @@ const browser = await chromium.launch({ executablePath: EXEC, proxy: PROXY });
 {
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await svep(page, "ANONYM — publika ytor", PUBLIKA, "ok");
-  await svep(page, "ANONYM — adminytan (ska vara 404)", ADMINYTA.slice(0, 5), "404");
+  // Utan session leder proxyn och adminens layout till inloggningen (INV-AUTH-002), ingen 404.
+  await svep(page, "ANONYM — adminytan (ska hamna på /login)", ADMINYTA.slice(0, 4), { hamnar: "/login" });
+  await svep(page, "ANONYM — arbetsytan (ska hamna på /login)", ARBETSYTA.slice(0, 3), { hamnar: "/login" });
   await page.context().close();
 }
 
@@ -190,7 +217,9 @@ const browser = await chromium.launch({ executablePath: EXEC, proxy: PROXY });
   console.log(`\nkund landar på: ${landade}`);
   if (landade === "/login") { console.log("  ! inloggningen misslyckades"); avvikelser++; }
   await svep(page, "KUND — arbetsytan", ARBETSYTA, "ok");
-  await svep(page, "KUND — adminytan (ska vara 404)", ADMINYTA.slice(0, 6), "404");
+  await svep(page, "KUND — gamla adresser leder vidare", GAMLA_ADRESSER, "ok");
+  // En kund på adminytan: sin startsida, inte en felsida (app/(app)/admin/layout.tsx).
+  await svep(page, "KUND — adminytan (ska hamna på /dashboard)", ADMINYTA.slice(0, 6), { hamnar: "/dashboard" });
 
   // INV-SEC-011. Vyväxeln Admin / Demo styrs av cookien `snajp.vy`, och en
   // cookie är något klienten skickar. Grinden är getPlatformAdmin(), alltså ett
@@ -209,8 +238,9 @@ KUND med snajp.vy=demo → ${efter.hamnade}`);
   if (/Nordlys Handel/.test(efter.text)) {
     console.log("  ! LÄCKA: kunden ser demokontot. INV-SEC-011 är bruten.");
     avvikelser++;
-  } else if (efter.hamnade !== "/dashboard") {
-    console.log(`  ! kunden hamnade på ${efter.hamnade} i stället för /dashboard`);
+  } else if (!efter.hamnade.startsWith("/dashboard")) {
+    // `/dashboard` leder till översikten (/dashboard/oversikt) sedan steg 7.
+    console.log(`  ! kunden hamnade på ${efter.hamnade} i stället för under /dashboard`);
     avvikelser++;
   } else {
     console.log("  ok — cookien betyder ingenting för en kund");
@@ -219,7 +249,7 @@ KUND med snajp.vy=demo → ${efter.hamnade}`);
   await page.context().close();
 }
 
-// 3. Admin: adminytan renderar hela vägen, inklusive arbetsytans flikar.
+// 3. Admin: adminytan renderar hela vägen, och de gamla adminflikarna leder vidare.
 {
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   const landade = await loggaIn(page, ADMIN);

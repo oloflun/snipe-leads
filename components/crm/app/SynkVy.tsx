@@ -50,13 +50,22 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, bada, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, type Anslutning, type Korning, type Relation } from "@/lib/crm/api";
 import { SYNKPULS, avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
 import { FALTKODER, KORNINGSFEL, ORSAKER, UPPLYSNING, arFel, attRatta, enkelMening, kodtext } from "@/lib/crm/felkoder";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { useNotiser } from "@/components/crm/app/Notiser";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
+import { useTestlageratt } from "@/components/crm/app/testlage/ratt";
 import { useLocale, type Localized } from "@/lib/i18n";
+
+/** Synkens skäl i testläget (steg 7): samma mening över den låsta ytan och på Ny anslutning. */
+const SYNK_TESTLAGE: Localized = {
+  sv: "I testläget kopplas inget eget CRM, och ingen synk körs.",
+  en: "In test mode no CRM of your own is connected, and no sync runs."
+};
 
 // ---------------------------------------------------------------------------
 // Ord och räkning
@@ -135,12 +144,14 @@ function Systemplatta({ system, storlek = 40 }: Readonly<{ system: string; storl
  * kommer ur liggaren i API:t och står kvar efter en omladdning. Körningens panel
  * följer adressen (`?korning=<id>`); `?ny=1` öppnar dialogen Ny anslutning.
  */
-export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utvecklarvag?: string }>) {
+export function SynkVy({ utvecklarvag = "/dashboard/utvecklare" }: Readonly<{ utvecklarvag?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
   // Läsrollen och kundbesöket skapar och ändrar inga anslutningar (SK-039).
-  const skriv = useSkrivratt();
+  // Testläget (docs/crm/TESTLAGE.md § 1.3): inget eget CRM kopplas och ingen synk körs. Ny anslutning stängs med skälet.
+  const skriv = bada(useSkrivratt(), useTestlageratt(SYNK_TESTLAGE));
+  const testlagebas = useNotiser().bas;
   const params = useSearchParams();
   const adressensKorning = params?.get("korning") ?? null;
   // Panelen följer adressen men hålls också i eget läge: replaceState når inte
@@ -373,6 +384,7 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
           <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
         </div>
       ) : (
+        <LastITestlage bas={testlagebas} vad={SYNK_TESTLAGE}>
         <div className="flex flex-col gap-8 pt-4">
           {/* Anslutningarna */}
           <section aria-labelledby="crm-anslutningar" className="flex flex-col gap-3">
@@ -523,6 +535,7 @@ export function SynkVy({ utvecklarvag = "/crm/utvecklare" }: Readonly<{ utveckla
             </div>
           </section>
         </div>
+        </LastITestlage>
       )}
 
       <Korningspanel korning={oppen} laddar={korningId != null && oppen == null} anslutning={oppen ? (perId[oppen.connection_id ?? ""] ?? null) : null} stang={() => sattKorning(null)} />
@@ -724,7 +737,7 @@ function Korningspanel({ korning, laddar, anslutning, stang }: Readonly<{ kornin
   const [somKund, setSomKund] = useState(false);
   const visaRapport = admin && !somKund;
   // Panelen ligger under <bas>/synk; posterna öppnas i <bas>/bolag och <bas>/personer.
-  const bas = (usePathname() ?? "/crm/synk").replace(/\/synk\/?$/, "");
+  const bas = (usePathname() ?? "/dashboard/synk").replace(/\/synk\/?$/, "");
   const postvag = (objekt: string) => (objekt === "person" ? `${bas}/personer?person=` : `${bas}/bolag?bolag=`);
 
   const talruta = (etikett: Localized, varde: number, framhavd = false) => (

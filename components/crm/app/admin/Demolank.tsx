@@ -2,11 +2,13 @@
 
 /**
  * Demolänkens data: vilka som klickat på demolänken i Iris första mejl och vilka som besökt demon
- * (LU-174, `GET /leads/demobesok`).
+ * (LU-174). Datan har ingen kundväg (SEC-08): den läses genom adminproxyn,
+ * `GET /api/admin/tenants/{id}/demolank?limit=` (admin.py:tenant_demolank), för den kund
+ * Admin-översikten valt (`tenantId`).
  *
  * Antons beslut 2026-11-29: "Demolänkdatan är jättebra, men det får ENDAST vara synligt från
  * Admin-översikten." Komponenterna flyttades därför hit ur Leads-översikten och Erbjudanden, i samma
- * form som han såg dem. Admin-översikten (steg 5.14, `/crm/admin`) ska visa `DemolankKort` bland sina
+ * form som han såg dem. Admin-översikten (steg 5.14, `/admin`) ska visa `DemolankKort` bland sina
  * kort och `DemoBesokare` (hela listan) under dem. Importera dem aldrig i en vy som en kund ser.
  */
 
@@ -25,23 +27,76 @@ import { Kolumnrubrik, Panelkort, Postchip, useSmal } from "@/components/crm/app
 import { Kortfel, Kortlank, Kortrad, useSvar } from "@/components/crm/app/oversiktdelar";
 import { Felruta } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
-import { hamtaDemobesok, type Besokssvar } from "@/lib/crm/iris/kampanjer";
+import { demolankVag } from "@/lib/crm/admin";
+import { adminAnrop } from "@/lib/crm/adminanrop";
+import type { Besokssvar } from "@/lib/crm/iris/kampanjer";
 import { useLocale } from "@/lib/i18n";
 
 const SYNLIGA_BESOKARE = 25;
 
-/** Kortet ur Leads-översikten (ringen och de fyra senaste), oförändrat. "Alla besök" leder till listan under. */
-export function DemolankKort({ bas }: Readonly<{ bas: string }>) {
+/** Kundens demolänk genom adminproxyn. `limit` är backendens tak (högst 500). */
+const hamtaDemolank = (tenantId: string, limit = 200) => adminAnrop<Besokssvar>(demolankVag(tenantId, limit));
+
+/**
+ * Kortet och listan står på samma sida och frågade var för sig (4 och 200 rader): frågan är backendens
+ * tyngsta på Admin-översikten (5 till 7 sekunder i development 2026-12-03) och kördes då två gånger.
+ * De delar nu ett anrop per kund: det som redan pågår eller är högst tio sekunder gammalt återanvänds,
+ * och ett misslyckat glöms direkt så att Försök igen frågar på nytt.
+ */
+const DELAD_MS = 10_000;
+const delade = new Map<string, { nar: number; svar: Promise<Besokssvar> }>();
+function hamtaDelad(tenantId: string): Promise<Besokssvar> {
+  const finns = delade.get(tenantId);
+  if (finns && Date.now() - finns.nar < DELAD_MS) return finns.svar;
+  const svar = hamtaDemolank(tenantId);
+  delade.set(tenantId, { nar: Date.now(), svar });
+  svar.catch(() => {
+    if (delade.get(tenantId)?.svar === svar) delade.delete(tenantId);
+  });
+  return svar;
+}
+/** Kortets fyra senaste, ur det delade svaret. */
+const KORTETS_RADER = 4;
+const hamtaSenaste = (tenantId: string) => hamtaDelad(tenantId).then((s) => ({ ...s, besokare: s.besokare.slice(0, KORTETS_RADER) }));
+
+/**
+ * `tenantId`: kunden vars arbetsyta visas. `undefined` medan Admin-översikten slår upp den
+ * (skelettet står kvar), `null` när kunden inte har någon tenant att läsa ur.
+ */
+type Kund = { tenantId: string | null | undefined };
+
+/** Kunden har ingen tenant att läsa demolänken ur (ingen backend-koppling än). */
+function UtanTenant() {
   const { text } = useLocale();
-  const demo = useSvar(() => hamtaDemobesok(4));
+  return (
+    <EmptyState
+      isCompact
+      icon={<Icon icon={MousePointerClick} size="lg" color="secondary" />}
+      title={text({ sv: "Kunden har ingen demolänk att visa.", en: "The customer has no demo link to show." })}
+      description={text({ sv: "Arbetsytan är inte kopplad till agenterna än.", en: "The workspace is not connected to the agents yet." })}
+    />
+  );
+}
+
+/**
+ * Kortet ur Leads-översikten (ringen och de fyra senaste), oförändrat. "Alla besök" leder till listan under.
+ * `kundrad` säger vilken kunds arbetsyta kortet visar (Admin-översikten: den kund som valts i Byt kund)
+ * och står först i foten.
+ */
+export function DemolankKort({ bas, kundrad, tenantId }: Readonly<{ bas: string; kundrad?: string } & Kund>) {
+  const { text } = useLocale();
+  const demo = useSvar(tenantId ? () => hamtaSenaste(tenantId) : null);
+  const skydd = text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." });
   return (
     <Panelkort
       id="iris-demolanken"
       titel={text({ sv: "Demolänken", en: "The demo link" })}
       hoger={<Kortlank label={text({ sv: "Alla besök", en: "All visits" })} href="#demobesok" />}
-      fot={text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." })}
+      fot={kundrad ? `${kundrad} ${skydd}` : skydd}
     >
-      {demo.fel && !demo.data ? (
+      {tenantId === null ? (
+        <UtanTenant />
+      ) : demo.fel && !demo.data ? (
         <Kortfel igen={demo.igen} />
       ) : !demo.data ? (
         <Skeleton width="100%" height={200} radius={3} />
@@ -71,7 +126,7 @@ export function DemolankKort({ bas }: Readonly<{ bas: string }>) {
               {demo.data.besokare.slice(0, 4).map((b, i) => (
                 <Kortrad
                   key={`${b.prospect_id ?? b.foretag}-${i}`}
-                  href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/iris/kampanjer?vy=erbjudanden`}
+                  href={b.prospect_id ? `${bas}/leads/alla?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/leads/kampanjer?vy=erbjudanden`}
                   rubrik={b.foretag}
                   under={
                     b.besok > 0
@@ -93,7 +148,7 @@ export function DemolankKort({ bas }: Readonly<{ bas: string }>) {
 }
 
 /** Vilka som klickat demolänken och vilka som besökt demon (LU-174), hela listan. Översikten visar de senaste. */
-export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string; ovanforKlar?: boolean }>) {
+export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ bas: string; ovanforKlar?: boolean } & Kund>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
@@ -101,9 +156,11 @@ export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string
   const [fel, setFel] = useState<unknown>(null);
   const [alla, setAlla] = useState(false);
   const hamta = useCallback(() => {
+    if (!tenantId) return;
     setFel(null);
-    hamtaDemobesok().then(setSvar, setFel);
-  }, []);
+    setSvar(null);
+    hamtaDelad(tenantId).then(setSvar, setFel);
+  }, [tenantId]);
   useEffect(() => hamta(), [hamta]);
   // Översiktens länk "Alla besök" pekar hit (`#demobesok`). Bladet rullas dit en gång, när både
   // erbjudandena ovanför och besöken laddats, så att avsnittet inte flyttas undan efteråt.
@@ -120,7 +177,7 @@ export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string
   const lage = (b: B) =>
     b.besok > 0 ? (
       <span className="text-[0.875rem] font-semibold text-ink">
-        {text({ sv: "Besökt ", en: "Visited " })}
+        {b.besok > 1 ? text({ sv: `Besökt ${tal(b.besok)} gånger, senast `, en: `Visited ${tal(b.besok)} times, last ` }) : text({ sv: "Besökt ", en: "Visited " })}
         {b.senaste_besok ? <Timestamp timezoneID={TIDSZON} value={b.senaste_besok} format="date_time" /> : null}
       </span>
     ) : (
@@ -137,8 +194,8 @@ export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string
       width: proportional(1, { minWidth: 220 }),
       renderCell: (b) => (
         <span className="flex min-w-0 flex-col items-start">
-          <Postchip namn={b.foretag} href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : undefined} />
-          {b.kontakt ? <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{b.kontakt}</span> : null}
+          <Postchip namn={b.foretag} href={b.prospect_id ? `${bas}/leads/alla?lead=${encodeURIComponent(b.prospect_id)}` : undefined} />
+          {b.kontakt || b.epost ? <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{[b.kontakt, b.epost].filter(Boolean).join(", ")}</span> : null}
         </span>
       )
     },
@@ -167,11 +224,15 @@ export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string
         id="demobesok"
         titel={text({ sv: "Vilka har besökt demon", en: "Who has visited the demo" })}
         om={text({
-          sv: "Besökt betyder att någon skrollat eller klickat i demon. Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.",
-          en: "Visited means someone scrolled or clicked in the demo. A click alone may be the recipient's email security, which opens links before the email is shown."
+          sv: "Besökt betyder att någon klickat, skrivit eller skrollat med mus eller finger i demon. Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas. Den som fått mejlet vidarebefordrat räknas som mottagaren.",
+          en: "Visited means someone clicked, typed or scrolled with a mouse or finger in the demo. A click alone may be the recipient's email security, which opens links before the email is shown. Someone the email was forwarded to counts as the recipient."
         })}
       />
-      {fel && !svar ? (
+      {tenantId === null ? (
+        <div className="py-8">
+          <UtanTenant />
+        </div>
+      ) : fel && !svar ? (
         <div className="px-4 pb-4 sm:px-6">
           <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={hamta} />} />
         </div>
@@ -189,7 +250,7 @@ export function DemoBesokare({ bas, ovanforKlar = true }: Readonly<{ bas: string
             <div className="px-2">
               <List hasDividers density="balanced" edge="padded">
                 {synliga.map((b, i) => (
-                  <ListItem key={`${b.prospect_id ?? b.foretag}-${i}`} label={<span className="font-semibold text-ink">{b.foretag}</span>} description={<span className="flex flex-col gap-0.5">{b.kontakt ? <span>{b.kontakt}</span> : null}{lage(b)}</span>} />
+                  <ListItem key={`${b.prospect_id ?? b.foretag}-${i}`} label={<span className="font-semibold text-ink">{b.foretag}</span>} description={<span className="flex flex-col gap-0.5">{b.kontakt || b.epost ? <span>{[b.kontakt, b.epost].filter(Boolean).join(", ")}</span> : null}{lage(b)}</span>} />
                 ))}
               </List>
             </div>

@@ -105,7 +105,7 @@ function skrivAdress(andra: Record<string, string | null>) {
  * Beteendet följer dagens `components/leads/Uppfoljningar.tsx`; formen är
  * verktygslådans och Twentys, som Utkast.
  */
-export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -544,7 +544,7 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       renderCell: (r) => (
         <span data-uppf-rad={r.id} className="flex min-w-0">
           {r.slag === "koad" ? (
-            <Postchip namn={r.bolag} href={`${bas}/iris/utkast?vy=snart`} label={text({ sv: `${r.bolag}: godkänd, skickas snart. Öppna Utkast`, en: `${r.bolag}: approved, sending soon. Open Drafts` })} />
+            <Postchip namn={r.bolag} href={`${bas}/leads/utkast?vy=snart`} label={text({ sv: `${r.bolag}: godkänd, skickas snart. Öppna Utkast`, en: `${r.bolag}: approved, sending soon. Open Drafts` })} />
           ) : (
             <Postchip
               namn={r.bolag}
@@ -690,7 +690,7 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={CalendarClock} size="lg" color="secondary" />}
       title={text({ sv: "Inga leads väntar på en uppföljning", en: "No leads are waiting for a follow-up" })}
       description={text({ sv: "När Iris mejl gått ut utan svar står bolagen här, med datumet för nästa.", en: "When Iris emails go unanswered, the companies show here with the date of the next one." })}
-      actions={<Button label={text({ sv: "Till utkasten", en: "To the drafts" })} variant="secondary" href={`${bas}/iris/utkast`} />}
+      actions={<Button label={text({ sv: "Till utkasten", en: "To the drafts" })} variant="secondary" href={`${bas}/leads/utkast`} />}
     />
   ) : (
     <EmptyState
@@ -893,7 +893,7 @@ export function UppfoljningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                                 <Timestamp value={r.tid} format="relative" color="secondary" timezoneID={TIDSZON} />
                               ) : undefined
                             }
-                            href={r.slag === "koad" && !(valjer && markerbar) ? `${bas}/iris/utkast?vy=snart` : undefined}
+                            href={r.slag === "koad" && !(valjer && markerbar) ? `${bas}/leads/utkast?vy=snart` : undefined}
                             onClick={r.slag === "koad" && !(valjer && markerbar) ? undefined : () => (valjer && markerbar ? vaxla(!vald) : oppna(r))}
                             isSelected={valjer ? false : (r.qid != null && utkastId === r.qid) || leadId === r.prospektId}
                           />

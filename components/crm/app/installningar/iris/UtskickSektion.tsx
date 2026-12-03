@@ -5,10 +5,12 @@ import { AtSign, Ban, CalendarClock, Shapes } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Krocklank, Panelkort, useSmal } from "@/components/crm/app/kit";
+import { mejlaOss } from "@/components/marketing/copy";
 import { Mejlsvans } from "@/components/crm/app/iris/Utkastredigerare";
 import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
@@ -219,10 +221,12 @@ function AvsandareKort() {
     <Panelkort id="iris-avsandare" titel={text({ sv: "Avsändare, schema och spärrar", en: "Sender, schedule and blocks" })}>
       <MetadataList label={etikett}>
         <MetadataListItem label={text({ sv: "Avsändare", en: "Sender" })} icon={ikon(AtSign)}>
+          {/* Ingen sida i appen ställer in domänen (KOPPLINGAR-VERIFIERING-2026-12-03): Snajp gör det med kunden. Samma väg som Plan och Tillägg. */}
           {text({
-            sv: "Avsändardomänen ställs inte in här. Utan den skickas inga mejl automatiskt, oavsett vad Hur långt agenterna får gå säger.",
-            en: "The sender domain is not set here. Without it no emails are sent automatically, whatever How far the agents may go says."
+            sv: "Snajp ställer in avsändardomänen tillsammans med er. Utan den skickas inga mejl automatiskt, oavsett vad Hur långt agenterna får gå säger. ",
+            en: "Snajp sets up the sender domain together with you. Without it no emails are sent automatically, whatever How far the agents may go says. "
           })}
+          <Link href={mejlaOss(text({ sv: "Avsändardomän", en: "Sender domain" }))}>{text({ sv: "Hör av er så ordnar vi det", en: "Get in touch and we will set it up" })}</Link>
         </MetadataListItem>
         <MetadataListItem label={text({ sv: "Schema", en: "Schedule" })} icon={ikon(CalendarClock)}>
           {text({

@@ -6,6 +6,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { Krocklank, Panelkort } from "@/components/crm/app/kit";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { Utfallsrad, Vaxelrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import {
@@ -20,7 +21,9 @@ import {
   type LeadTyp,
   type PerTyp
 } from "@/lib/crm/iris/installningar";
-import { useLocale } from "@/lib/i18n";
+import { irisAnrop } from "@/lib/crm/iris/anrop";
+import type { Autopilotforslag } from "@/lib/crm/iris/autopilotforslag";
+import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
  * Automationen (LK-069 till LK-073, LK-138, LU-159): autopiloten med antal och
@@ -59,6 +62,12 @@ function med(a: Automation, andring: Partial<Omit<Automation, "per_typ" | "autop
 // Autopiloten (LK-069, LK-070, LK-138, LU-159)
 // ---------------------------------------------------------------------------
 
+/** Testläget (steg 7, TESTLAGE.md § 1.3 och 1.4): backenden startar ingen autopilot och synkar inget till kundens CRM. */
+const AUTOMATION_TESTLAGE: Localized = {
+  sv: "I testläget startar autopiloten inga körningar, och inget skickas till ert CRM.",
+  en: "In test mode the autopilot starts no runs, and nothing is sent to your CRM."
+};
+
 function AutopilotKort() {
   const { text } = useLocale();
   const { konfig, spara, skriv, bas } = useIrisKonfig();
@@ -74,6 +83,7 @@ function AutopilotKort() {
         en: "The autopilot run always includes research and drafts, and shows in Runs like any Iris run. Run Iris has its own choices for number and structure."
       })}
     >
+      <LastITestlage bas={bas} vad={AUTOMATION_TESTLAGE}>
       <div className="flex flex-col gap-4">
         <Vaxelrad
           etikett={text({ sv: "En körning varje vardag", en: "One run every weekday" })}
@@ -88,7 +98,7 @@ function AutopilotKort() {
         />
         <NumberInput
           label={text({ sv: "Leads per vardag", en: "Leads per weekday" })}
-          description={text({ sv: `${LEADS_PER_DAG.min} till ${LEADS_PER_DAG.max}. Sparas när du lämnar fältet.`, en: `${LEADS_PER_DAG.min} to ${LEADS_PER_DAG.max}. Saved when you leave the field.` })}
+          description={text({ sv: `${LEADS_PER_DAG.min} till ${LEADS_PER_DAG.max}. Uppföljningar räknas in: de skrivs först, och resten blir nya leads. Sparas när du lämnar fältet.`, en: `${LEADS_PER_DAG.min} to ${LEADS_PER_DAG.max}. Follow-ups count: they are written first, and the rest become new leads. Saved when you leave the field.` })}
           value={a.autopilot.leads_per_dag}
           onChange={(v) => {
             if (v === a.autopilot.leads_per_dag) return;
@@ -121,10 +131,70 @@ function AutopilotKort() {
           </Text>
         </div>
         <Utfallsrad utfall={utfall}>
-          <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/iris/korningar`} />
+          <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/leads/korningar`} />
         </Utfallsrad>
+        <Paminnelserad />
       </div>
+      </LastITestlage>
     </Panelkort>
+  );
+}
+
+/**
+ * Påminnelsen om autopiloten (Antons specifikation 2026-11-30, handoffen § 4.2):
+ * frågan som kommer efter tre godkända utkast och sedan igen tills kunden valt
+ * mer än utkast. Här stängs den av och slås på. En lågmäld rad sist i kortet,
+ * med flit: inställningen ska finnas, inte synas. Raden visas först när läget
+ * är läst, och inte alls om det inte gick att läsa.
+ */
+function Paminnelserad() {
+  const { text } = useLocale();
+  const { skriv } = useIrisKonfig();
+  const [av, setAv] = useState<boolean | null>(null);
+  const [arbetar, setArbetar] = useState(false);
+  const [fel, setFel] = useState(false);
+
+  useEffect(() => {
+    let avbruten = false;
+    void irisAnrop<Autopilotforslag>("/leads/autopilot/forslag")
+      .then((s) => {
+        if (!avbruten && s) setAv(s.paminnelse.av);
+      })
+      .catch(() => undefined);
+    return () => {
+      avbruten = true;
+    };
+  }, []);
+
+  if (av == null) return null;
+  const byt = async () => {
+    setArbetar(true);
+    setFel(false);
+    try {
+      const s = await irisAnrop<Autopilotforslag>("/leads/autopilot/forslag", { method: "POST", body: JSON.stringify({ val: av ? "pa" : "av" }) });
+      setAv(s.paminnelse.av);
+    } catch {
+      setFel(true);
+    } finally {
+      setArbetar(false);
+    }
+  };
+  return (
+    <p className="text-[0.8125rem] leading-relaxed text-ink-muted" role="status">
+      {av
+        ? text({ sv: "Påminnelsen om autopiloten är avstängd.", en: "The reminder about the autopilot is switched off." })
+        : text({ sv: "Så länge Iris bara skriver utkast påminner vi ibland om autopiloten.", en: "As long as Iris only writes drafts, we occasionally remind you about the autopilot." })}{" "}
+      <button
+        type="button"
+        className="underline underline-offset-2 hover:text-ink disabled:opacity-60"
+        onClick={() => void byt()}
+        disabled={arbetar || !skriv.far}
+        title={skriv.skal ?? undefined}
+      >
+        {av ? text({ sv: "Slå på den", en: "Switch it on" }) : text({ sv: "Stäng av påminnelsen", en: "Switch off the reminder" })}
+      </button>
+      {fel ? <span className="text-danger"> {text({ sv: "Det gick inte att spara. Försök igen.", en: "Could not save. Try again." })}</span> : null}
+    </p>
   );
 }
 
@@ -226,7 +296,7 @@ function ForbedomningKort() {
 
 function CrmSynkKort() {
   const { text } = useLocale();
-  const { konfig, spara, skriv } = useIrisKonfig();
+  const { konfig, spara, skriv, bas } = useIrisKonfig();
   const crm = konfig.crm_synk ?? { leverantor: null, integration_id: null };
   const [integrationer, setIntegrationer] = useState<Integration[] | null>(null);
   const { sparar, utfall, kor } = useKortsparning();
@@ -248,6 +318,7 @@ function CrmSynkKort() {
 
   return (
     <Panelkort id="iris-crm-synk" titel={text({ sv: "Synk till ert CRM", en: "Sync to your CRM" })}>
+      <LastITestlage bas={bas} vad={AUTOMATION_TESTLAGE}>
       <div className="flex flex-col gap-4">
         <Text type="supporting" color="secondary">
           {text({
@@ -296,6 +367,7 @@ function CrmSynkKort() {
         </div>
         <Utfallsrad utfall={utfall} />
       </div>
+      </LastITestlage>
     </Panelkort>
   );
 }

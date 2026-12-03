@@ -42,7 +42,7 @@ const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : { sv:
  * chip öppnar bolagets panel där (`<bas>/bolag?bolag=<id>`). `?ny=1` öppnar
  * dialogen Ny person.
  */
-export function PersonerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function PersonerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();

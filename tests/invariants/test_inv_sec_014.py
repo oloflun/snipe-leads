@@ -140,6 +140,8 @@ def test_vycookien_rensas_vid_in_och_utloggning():
     "fil",
     [
         "components/auth/LoginForm.tsx",
+        # Inloggningen, återställningen och onboardingen i det nya gränssnittets form (steg 7).
+        "components/crm/app/konto/Kontosidor.tsx",
         "components/auth/SignOutButton.tsx",
         "components/admin/AdminShell.tsx",
         "components/VyVaxel.tsx",

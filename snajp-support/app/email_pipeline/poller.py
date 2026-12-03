@@ -332,7 +332,18 @@ async def sync_all_mailboxes(storage: Storage) -> list[dict]:
     """Ett varv över samtliga aktiva inkorgar, en tenant i taget."""
     results: list[dict] = []
 
+    from .. import testlage
+
     for tenant in await storage.list_tenants():
+        # Testläget (app/testlage.py): inget inkommande mejl tas emot. Bara en
+        # `testkund-` slås upp; för en vanlig kund avgör sluggen ensam.
+        if testlage.ar_testkund_slug(tenant.get("slug")):
+            try:
+                if await testlage.ar_testlage(storage, tenant["id"], slug=tenant.get("slug")):
+                    continue
+            except Exception:  # noqa: BLE001 — läget går inte att avgöra: ingen hämtning
+                logger.exception("Testläget för %s gick inte att läsa; inkorgen hämtas inte.", tenant.get("slug"))
+                continue
         for mailbox in await storage.list_mailboxes(tenant["id"]):
             if mailbox.get("status") != "active" or mailbox.get("provider") == "mock":
                 continue

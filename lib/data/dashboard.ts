@@ -71,6 +71,21 @@ export type DashboardState = {
    */
   arLasare: boolean;
   /**
+   * Ägaren av arbetsytan (`profiles.role = 'owner'`), läst ur samma profilrad som
+   * läsrollen, utan något eget anrop. Testläget (steg 7) visar knappen Starta
+   * provperioden bara för ägaren, eftersom `startaProvperiod` (lib/actions/testlage.ts)
+   * avvisar alla andra. Valfri: ett läge som inte sätter den (förhandsvisningen) räknas
+   * som okänt. Spärren sitter i serveråtgärden, inte här.
+   */
+  arAgare?: boolean;
+  /**
+   * Arbetsytan skapades som testkund (sluggen `testkund-…`, eller den delade `testkund`),
+   * läst ur samma arbetsyterad, utan något eget anrop. Testläget (steg 7) låser bara en
+   * testkunds ytor innan backendens besked kommit; en vanlig demoarbetsyta låses aldrig.
+   * Valfri: ett läge som inte sätter den (förhandsvisningen) räknas som okänt.
+   */
+  arTestkund?: boolean;
+  /**
    * Läget vid första renderingen — Duo, bara Leads eller bara Support.
    *
    * Avgörs på servern ur cookien så att `/settings/*` kan grinda på det, och
@@ -114,6 +129,8 @@ const ANONYMOUS: DashboardState = {
   vy: "admin",
   impersonation: null,
   arLasare: false,
+  arAgare: false,
+  arTestkund: false,
   initialScope: "both"
 };
 
@@ -292,6 +309,8 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     vy,
     impersonation: null,
     arLasare: (context.profile.role ?? "") === "viewer",
+    arAgare: context.profile.role === "owner",
+    arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };
 }

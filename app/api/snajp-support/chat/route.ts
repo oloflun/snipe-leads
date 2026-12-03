@@ -1,11 +1,14 @@
 import { NextRequest } from "next/server";
+import { rensaAnonymChatt } from "@/lib/snajp/anonymChatt";
 import {
   MAX_CHATTKROPP_TECKEN,
   SKURTAK,
   SKURTEXT,
   franEgetUrsprung,
-  klientIp
+  klientIp,
+  loggaStopp
 } from "@/lib/snajp/anonymtak";
+import { getTenant } from "@/lib/tenants";
 import { proxyToBackend } from "../_lib";
 
 export const runtime = "nodejs";
@@ -44,22 +47,29 @@ function arSessionsidentitet(varde: unknown): boolean {
   return typeof varde === "string" && varde.trim().toLowerCase().endsWith(SESSIONSDOMAN);
 }
 
+// Varje avvisning härifrån bär en kod. Chatten översätter koden till sin egen
+// text på besökarens språk (lib/snajp/chattbesked.ts); texten i `error` är
+// svensk och går bara till en äldre klient. Förut stod svenska och engelska i
+// samma rad här, eftersom routen inte vet vilket språk besökaren läser.
 const KUNDE_INTE_STARTA =
-  "Chatten kunde inte starta. Ladda om sidan och försök igen. / The chat could not start. Reload the page and try again.";
+  "Chatten kunde inte starta. Ladda om sidan och försök igen.";
+const FOR_STOR = "Meddelandet är för stort. Skicka en mindre bild.";
 
 export async function POST(request: NextRequest) {
   // En främmande sida ska inte kunna låta sina besökares webbläsare ställa
   // frågor till en kunds agent. Chatten anropar alltid sin egen origin.
   if (!franEgetUrsprung(request.headers)) {
-    return Response.json({ error: KUNDE_INTE_STARTA }, { status: 403 });
+    loggaStopp("framande_ursprung");
+    return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 403 });
   }
 
   const ip = klientIp(request.headers);
   if (ip) {
     const tak = SKURTAK.chatt.prova(ip);
     if (!tak.tillaten) {
+      loggaStopp("skursparr_fragor");
       return Response.json(
-        { error: SKURTEXT },
+        { error: SKURTEXT, kod: "tak_timme" },
         { status: 429, headers: { "Retry-After": String(tak.vantaS) } }
       );
     }
@@ -69,11 +79,13 @@ export async function POST(request: NextRequest) {
   // inte ens tas emot, och på den lästa texten efteråt för den som ljuger om längden.
   const angiven = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(angiven) && angiven > MAX_CHATTKROPP_TECKEN) {
-    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+    loggaStopp("for_stor");
+    return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
   const body = await request.text();
   if (body.length > MAX_CHATTKROPP_TECKEN) {
-    return Response.json({ error: "Meddelandet är för stort. Skicka en mindre bild." }, { status: 413 });
+    loggaStopp("for_stor");
+    return Response.json({ error: FOR_STOR, kod: "for_stor" }, { status: 413 });
   }
 
   // Tenanten kommer från klientens payload och avgör vilken API-nyckel som
@@ -99,25 +111,18 @@ export async function POST(request: NextRequest) {
     // som integrerar /api/chat med riktiga adresser gör det med sin egen
     // nyckel mot backenden, inte genom den här anonyma vägen.
     if (!arSessionsidentitet(parsed.customer_email)) {
-      return Response.json({ error: KUNDE_INTE_STARTA }, { status: 422 });
+      loggaStopp("inte_en_chattsession", tenant);
+      return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
     }
-    // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA
-    // sättas av den autentiserade testchatt-routen. Här är vem som helst —
-    // fältet strippas, oavsett värde (2026-10-05).
-    //
-    // `is_test` märker körningen som test, så att den inte räknas som
-    // kundvolym. Också det får bara testchatten sätta: härifrån hade vem som
-    // helst kunnat gömma riktig trafik bland testerna (2026-12-01).
-    const rensad = parsed as Record<string, unknown>;
-    let andrad = false;
-    for (const falt of ["arbetsyta", "is_test"]) {
-      if (falt in rensad) {
-        delete rensad[falt];
-        andrad = true;
-      }
-    }
-    if (andrad) {
-      payload = JSON.stringify(rensad);
+    // Fält som bara en inloggad väg får sätta tas bort, oavsett värde: här är
+    // vem som helst. `arbetsyta` ger agenten tenantens interna nyckeltal
+    // (2026-10-05). `is_test` tar chatten ur kundens volym och ärenden, så att
+    // vem som helst hade kunnat gömma riktig trafik bland testerna, och ger
+    // agenten kundens rättningar från testchatten (2026-12-01). Listan och
+    // skälen står i lib/snajp/anonymChatt.ts, och INV-SEC-010 fäller ett nytt
+    // fält i backendens ChatRequest som ingen har klassat där.
+    if (rensaAnonymChatt(parsed as Record<string, unknown>)) {
+      payload = JSON.stringify(parsed);
     }
   } catch {
     // Ogiltig JSON får backenden avvisa med sitt eget felmeddelande.
@@ -125,6 +130,17 @@ export async function POST(request: NextRequest) {
 
   // Backendens tak per adress (rate_limit_db.chatt_ip_id). Huvudet sätts här
   // på servern ur kantproxyns huvuden, aldrig ur något klienten skickat i kroppen.
-  const init: RequestInit = { method: "POST", body: payload, headers: ip ? { "X-Snajp-Klient-Ip": ip } : undefined };
+  // Chatten utan kund (eller med en okänd slug) är den publika demon: den går
+  // med demonyckeln och behåller sina lägre tak i backenden
+  // (rate_limit_db.anonyma_chattscopes). En registrerad kund får aldrig huvudet.
+  const demochatt = !tenant || !getTenant(tenant);
+  const init: RequestInit = {
+    method: "POST",
+    body: payload,
+    headers: {
+      ...(ip ? { "X-Snajp-Klient-Ip": ip } : {}),
+      ...(demochatt ? { "X-Snajp-Demochatt": "1" } : {})
+    }
+  };
   return proxyToBackend("/api/chat", init, tenant);
 }

@@ -76,7 +76,8 @@ export function Radskelett({ antal = 5 }: Readonly<{ antal?: number }>) {
 
 /**
  * En rad i ett kort: prick eller ikon, rubrik, en dämpad rad under och tiden
- * till höger. Hela raden är en länk dit raden kommer ifrån.
+ * till höger. Hela raden är en länk dit raden kommer ifrån. Utan `href` står
+ * raden som text: den publika demon (/demo) länkar inte till den riktiga arbetsytan.
  */
 export function Kortrad({
   href,
@@ -88,7 +89,7 @@ export function Kortrad({
   start,
   slut
 }: Readonly<{
-  href: string;
+  href?: string;
   rubrik: string;
   under?: React.ReactNode;
   tid?: string | null;
@@ -97,9 +98,8 @@ export function Kortrad({
   start?: React.ReactNode;
   slut?: React.ReactNode;
 }>) {
-  return (
-    <li>
-      <NextLink href={href} className="crm-synkrad flex min-h-11 items-center gap-3 rounded-[10px] px-2 py-2 no-underline">
+  const innehall = (
+    <>
         {start ?? (ton !== undefined ? <Prick ton={ton} pulserar={pulserar} /> : null)}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.875rem] font-semibold text-ink">{rubrik}</span>
@@ -117,7 +117,17 @@ export function Kortrad({
               <Timestamp value={tid} format="relative" />
             </span>
           ) : null)}
-      </NextLink>
+    </>
+  );
+  return (
+    <li>
+      {href ? (
+        <NextLink href={href} className="crm-synkrad flex min-h-11 items-center gap-3 rounded-[10px] px-2 py-2 no-underline">
+          {innehall}
+        </NextLink>
+      ) : (
+        <div className="flex min-h-11 items-center gap-3 px-2 py-2">{innehall}</div>
+      )}
     </li>
   );
 }

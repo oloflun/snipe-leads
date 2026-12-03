@@ -10,7 +10,7 @@
  * pydantic-lista, och proxyn `{ error, kod }` (`lasroll`, `ej_aktiverad`).
  */
 import { CrmFel } from "@/lib/crm/api";
-import { PROXYKODER } from "@/lib/crm/felkoder";
+import { PROXYKODER, testlagekod, testlagetext } from "@/lib/crm/felkoder";
 import type { Localized } from "@/lib/i18n";
 
 /** Ett fel från leads-API:t. `saknas` bär fälten befordran saknar (LR-104). */
@@ -59,17 +59,36 @@ export async function irisAnrop<T>(vag: string, init?: RequestInit): Promise<T> 
   const kropp = (await svar.json().catch(() => null)) as (T & Felkropp) | null;
   if (!svar.ok) {
     const okant: Localized = { sv: `Anropet gick inte igenom (HTTP ${svar.status}).`, en: `The request failed (HTTP ${svar.status}).` };
-    const kod = typeof kropp?.kod === "string" ? kropp.kod : null;
+    // Proxyns kundbesöksstopp (`impersonation_no_send` i _auth.ts) svarar `{ detail: { code, message, meddelande } }`:
+    // koden följer med och meningen står på sitt språk, i stället för den engelska på båda.
+    const objekt = kropp?.detail && typeof kropp.detail === "object" && !Array.isArray(kropp.detail) ? (kropp.detail as { code?: unknown; message?: unknown; meddelande?: unknown }) : null;
+    // Testläget (docs/crm/TESTLAGE.md § 2.4): `kod` står i `detail`, och texten är felkoder.ts egen på båda språken.
+    const kod = testlagekod(kropp?.detail) ?? (typeof kropp?.kod === "string" ? kropp.kod : typeof objekt?.code === "string" ? objekt.code : null);
+    const testlage = testlagetext(kropp?.detail);
     const detalj = detaljtext(kropp?.detail);
     const saknas =
       kropp?.detail && typeof kropp.detail === "object" && !Array.isArray(kropp.detail) && Array.isArray((kropp.detail as { saknas?: unknown }).saknas)
         ? ((kropp.detail as { saknas: unknown[] }).saknas.map(String))
         : [];
-    const text: Localized = detalj ? { sv: detalj, en: detalj } : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
+    const text: Localized = testlage
+      ? testlage
+      : typeof objekt?.meddelande === "string" && typeof objekt.message === "string"
+        ? { sv: objekt.meddelande, en: objekt.message }
+        : detalj
+          ? { sv: detalj, en: detalj }
+          : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
     throw new IrisFel(text, svar.status, kod, saknas);
+  }
+  // Ett godkänt utkast: frågan om autopiloten (components/crm/app/iris/AutopilotForslag.tsx) prövas
+  // igen, så att den kommer direkt efter det tredje. Alla ställen som godkänner går genom den här vägen.
+  if (typeof window !== "undefined" && (init?.method ?? "GET").toUpperCase() === "POST" && GODKANNANDE.test(vag)) {
+    window.dispatchEvent(new CustomEvent("snipra:utkast-godkant"));
   }
   return kropp as T;
 }
+
+/** `POST /leads/queue/{id}/approve` och Skicka nu, som också godkänner. */
+const GODKANNANDE = /^\/leads\/queue\/[^/?]+\/(approve|skicka-nu)(\?|$)/;
 
 /**
  * Alla rader i Iris-listans läge (`lista=1`, upp till 5 000 per anrop) tills

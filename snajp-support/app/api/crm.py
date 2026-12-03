@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ..crm import lagring, nycklar, tillgang
 from .crm_v1 import korning_ut, tillagg_saknas
+from .. import testlage
 from .deps import kraev_uuid, require_tenant as _require_tenant
 
 
@@ -42,7 +43,7 @@ async def lista_nycklar(request: Request, tenant: dict = Depends(require_tenant)
     return {"nycklar": await nycklar.lista(request.app.state.storage, tenant["tenant_id"])}
 
 
-@router.post("/nycklar", status_code=201)
+@router.post("/nycklar", status_code=201, dependencies=[Depends(testlage.sparr)])
 async def skapa_nyckel(request: Request, kropp: NyNyckel, tenant: dict = Depends(require_tenant)) -> dict:
     """Svaret bär nyckeln i klartext, en enda gång."""
     return await nycklar.skapa(request.app.state.storage, tenant["tenant_id"], tenant_namn=tenant["tenant_name"],

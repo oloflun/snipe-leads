@@ -22,9 +22,12 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida } from "@/components/leads/sidindelning";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Cellfalt } from "@/components/crm/app/Cellfalt";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { Testlagesrad, useTaketText, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Prick, Tabellskelett, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { EXPORT_SKAL, useTestlageratt } from "@/components/crm/app/testlage/ratt";
 import { mejlaOss } from "@/components/marketing/copy";
 import { CrmFel } from "@/lib/crm/api";
 import { bestallLista, type Lista } from "@/lib/crm/iris/listor";
@@ -160,6 +163,8 @@ function Saljtabell({
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   // Säljlistan är kundens egen: läsrollen läser. (Kundbesöket når aldrig hit, LR-120.)
   const skriv: Skrivratt = useSkrivratt();
+  // Testläget (TESTLAGE.md § 1.5): CSV:n byggs i webbläsaren, så knappen är det enda låset.
+  const exportratt = useTestlageratt(EXPORT_SKAL);
   const lasSkal = skriv.skal ?? undefined;
   const lasning = las || !skriv.far;
 
@@ -264,7 +269,7 @@ function Saljtabell({
 
   // ---- Export (LK-150) ------------------------------------------------------------------
   function exportera() {
-    if (!synliga.length) return;
+    if (!synliga.length || !exportratt.far) return;
     const rubriker = [...SALJLISTA_FALT.map((n) => text(FALTNAMN[n])), text({ sv: "Status", en: "Status" })];
     const csv = byggSaljCsv(synliga, rubriker, (r) => {
       const s = statusInfo(r.status);
@@ -543,7 +548,7 @@ function Saljtabell({
         antal={rader ? tal(rader.length) : undefined}
         atgarder={
           <>
-            {<Button label={text({ sv: "Exportera CSV", en: "Export CSV" })} isIconOnly={medel} variant="ghost" icon={<Icon icon={Download} size="sm" />} isDisabled={!synliga.length} onClick={exportera} />}
+            {<Button label={text({ sv: "Exportera CSV", en: "Export CSV" })} isIconOnly={medel} variant="ghost" icon={<Icon icon={Download} size="sm" />} isDisabled={!synliga.length || !exportratt.far} tooltip={exportratt.skal ?? undefined} onClick={exportera} />}
             {demo ? null : <Button label={text({ sv: "Beställ leads-lista", en: "Order a lead list" })} isIconOnly={medel} variant="secondary" icon={<Icon icon={Radar} size="sm" />} isDisabled={lasning || bestallningPagar} tooltip={lasning ? lasSkal : bestallningPagar ? text({ sv: "En beställning pågår redan", en: "An order is already running" }) : undefined} onClick={() => setBestall(true)} />}
             <Button label={text({ sv: "Lägg till företag", en: "Add company" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={lasning} tooltip={lasning ? lasSkal : undefined} onClick={() => setNy(true)} />
           </>
@@ -883,8 +888,13 @@ function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; 
  * alla fält ifyllda läggs direkt i säljlistan. Läget följs i vyn ur
  * `/leads/listor` (listan med `kalla=saljlista`), även efter en omladdning.
  */
+// Testläget (steg 7 C): samma gräns, rad och tak som Beställ en lista (ListorVy), eftersom det är samma listbygge.
 function BestallSaljlista({ oppen, bas, stang, bestalld }: Readonly<{ oppen: boolean; bas: string; stang: () => void; bestalld: (listId: string) => void }>) {
   const { text } = useLocale();
+  const { lasOm } = useTestlage();
+  const testgrans = useTestlagesgrans("lista");
+  const taket = useTaketText();
+  const maxAntal = testgrans.grans != null ? Math.min(testgrans.grans, 50) : 50;
   const [fraga, setFraga] = useState("");
   const [antal, setAntal] = useState("10");
   const [faltfel, setFaltfel] = useState<{ fraga?: string; antal?: string }>({});
@@ -901,20 +911,26 @@ function BestallSaljlista({ oppen, bas, stang, bestalld }: Readonly<{ oppen: boo
   };
   async function skicka(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar) return;
+    if (sparar || testgrans.slut) return;
     const n = Number(antal);
     const f: { fraga?: string; antal?: string } = {};
     if (!fraga.trim()) f.fraga = text({ sv: "Beskriv vilka bolag vi letar efter.", en: "Describe which companies we are looking for." });
-    if (!Number.isInteger(n) || n < 1 || n > 50) f.antal = text({ sv: "Antal bolag: minst 1, högst 50.", en: "Number of companies: at least 1, at most 50." });
+    if (!Number.isInteger(n) || n < 1 || n > maxAntal) {
+      f.antal = testgrans.aktiv
+        ? text({ sv: `Antal bolag: minst 1, högst ${maxAntal} i testläget.`, en: `Number of companies: at least 1, at most ${maxAntal} in test mode.` })
+        : text({ sv: "Antal bolag: minst 1, högst 50.", en: "Number of companies: at least 1, at most 50." });
+    }
     setFaltfel(f);
     if (Object.keys(f).length) return;
     setSparar(true);
     setFel(null);
     try {
       const svar = await bestallLista(fraga.trim(), n, "saljlista");
+      lasOm();
       setFraga("");
       bestalld(svar.list_id);
     } catch (orsak) {
+      if (orsak instanceof CrmFel && orsak.kod?.startsWith("testlage")) lasOm();
       setFel(orsak instanceof CrmFel ? text(orsak.text) : text({ sv: "Beställningen gick inte att starta.", en: "The order could not be started." }));
     } finally {
       setSparar(false);
@@ -950,7 +966,9 @@ function BestallSaljlista({ oppen, bas, stang, bestalld }: Readonly<{ oppen: boo
                   label={text({ sv: "Antal bolag", en: "Number of companies" })}
                   value={antal}
                   onChange={(v) => {
-                    setAntal(v.replace(/[^\d]/g, "").slice(0, 2));
+                    const siffror = v.replace(/[^\d]/g, "").slice(0, 2);
+                    // I testläget går fältet inte över gränsen per lista.
+                    setAntal(testgrans.aktiv && Number(siffror) > maxAntal ? String(maxAntal) : siffror);
                     setFaltfel((x) => ({ ...x, antal: undefined }));
                   }}
                   isDisabled={sparar}
@@ -960,9 +978,15 @@ function BestallSaljlista({ oppen, bas, stang, bestalld }: Readonly<{ oppen: boo
               </div>
               <Text type="supporting" color="secondary">
                 {text({ sv: "Körningen syns också under Körningar, där den går att följa steg för steg.", en: "The run also shows under Runs, where it can be followed step by step." })}{" "}
-                <a className="crm-krocklank" href={`${bas}/iris/korningar`}>
+                <a className="crm-krocklank" href={`${bas}/leads/korningar`}>
                   {text({ sv: "Till körningarna", en: "To the runs" })}
                 </a>
+                {/* Testlägets rad, som en andra rad i samma sammanfattning (steg 7 C). */}
+                {testgrans.aktiv ? (
+                  <span className="mt-1.5 block">
+                    <Testlagesrad slag="lista" bas={bas} />
+                  </span>
+                ) : null}
               </Text>
               <div role="status">{fel ? <Banner status="error" container="card" title={fel} /> : null}</div>
             </form>
@@ -972,7 +996,15 @@ function BestallSaljlista({ oppen, bas, stang, bestalld }: Readonly<{ oppen: boo
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-bestall-salj" variant="primary" label={text({ sv: "Beställ körningen", en: "Order the run" })} isLoading={sparar} />
+              <Button
+                type="submit"
+                form="crm-bestall-salj"
+                variant="primary"
+                label={text({ sv: "Beställ körningen", en: "Order the run" })}
+                isLoading={sparar}
+                isDisabled={testgrans.slut}
+                tooltip={testgrans.slut ? taket(testgrans) : undefined}
+              />
             </HStack>
           </LayoutFooter>
         }

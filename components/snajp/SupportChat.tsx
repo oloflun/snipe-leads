@@ -8,7 +8,16 @@ import { LÄSBARA, läsbar } from "@/components/settings/Kunskapsbas";
 import { HttpJsonError, felmeddelande, kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 import { harSessionsId, sessionsId } from "@/lib/sessionslagring";
-import { POLL_FORSOK, fastext, pollpaus } from "@/lib/snajp/chattfas";
+import { chattbesked, kodUrSvar } from "@/lib/snajp/chattbesked";
+import {
+  EFTERPOLL_FORSOK,
+  EFTERPOLL_PAUS_MS,
+  POLL_FORSOK,
+  efterpollUtfall,
+  fastext,
+  pollpaus
+} from "@/lib/snajp/chattfas";
+import { laggInSvar } from "@/lib/snajp/samtalslista";
 import { getTenant } from "@/lib/tenants";
 import { cn } from "@/lib/utils";
 
@@ -372,6 +381,8 @@ type JobbSvar = {
   httpStatus?: number;
   offline?: boolean;
   error?: string;
+  /** Felets kod (GET /api/jobs). Den anonyma chatten visar kodens text, aldrig `error`. */
+  error_kod?: string;
   status?: string;
   /** Vad agenten gör just nu, medan jobbet går (lib/snajp/chattfas.ts). */
   fas?: string;
@@ -461,7 +472,7 @@ export function SupportChat({
   // Meddelandet som senast INTE kom fram, med sitt klient-id. Skickas samma
   // text igen går den med samma id, så att backenden känner igen den om det
   // första försöket trots allt hann tas emot.
-  const misslyckatRef = useRef<{ text: string; klientId: string; bild: string | null } | null>(null);
+  const misslyckatRef = useRef<{ text: string; klientId: string; bild: string | null; frageId: string } | null>(null);
   // Testchatt-läget bara nedanför:
   const kbFileRef = useRef<HTMLInputElement>(null);
   const [feedbackByMsg, setFeedbackByMsg] = useState<Record<string, FeedbackLage>>({});
@@ -599,6 +610,55 @@ export function SupportChat({
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, busy]);
 
+  // Chatten har slutat vänta aktivt, men jobbet får ta upp till tio minuter.
+  // Svaret hämtas vidare i bakgrunden medan fältet är upplåst, och läggs in
+  // efter sin fråga när det kommer. Förut visades ett sent svar aldrig, bara
+  // efter en omladdning (2026-12-01).
+  const hamtaSentSvar = useCallback(
+    async (jobbadress: string, frageId: string, vanteId: string, kontakt: string) => {
+      for (let forsok = 0; forsok < EFTERPOLL_FORSOK; forsok += 1) {
+        await new Promise((resolve) => setTimeout(resolve, EFTERPOLL_PAUS_MS));
+        if (!alive.current) return;
+        let jobb: JobbSvar;
+        try {
+          jobb = await hamtaJobbstatusMedRetry(jobbadress);
+        } catch {
+          // Nätet eller backenden krånglar just nu. Nästa försök om fem sekunder.
+          continue;
+        }
+        if (!alive.current) return;
+        const utfall = efterpollUtfall(jobb);
+        if (utfall === "vantar") continue;
+        if (utfall === "klart" && jobb.result) {
+          const resultat = jobb.result;
+          setMessages((nu) =>
+            resultat.reply
+              ? laggInSvar(
+                  nu,
+                  frageId,
+                  { id: crypto.randomUUID(), role: "agent", content: resultat.reply, meta: resultat },
+                  vanteId
+                )
+              : nu.filter((m) => m.id !== vanteId)
+          );
+          if (resultat.overlamnad) {
+            startaPollning();
+          }
+          return;
+        }
+        break;
+      }
+      // Jobbet föll, finns inte längre, eller blev aldrig klart: väntebeskedet
+      // byts mot det allmänna, så att besökaren vet att frågan får ställas om.
+      setMessages((nu) =>
+        nu.map((m) =>
+          m.id === vanteId ? { ...m, content: chattbesked("allmant", localeRef.current) + kontakt } : m
+        )
+      );
+    },
+    [startaPollning]
+  );
+
   const send = useCallback(
     async (messageText: string) => {
       const trimmed = messageText.trim();
@@ -611,10 +671,12 @@ export function SupportChat({
         misslyckatRef.current && misslyckatRef.current.text === trimmed ? misslyckatRef.current : null;
       const klientId = omforsok?.klientId ?? crypto.randomUUID();
       const bild = omforsok ? omforsok.bild : attachment;
+      // Frågans id i samtalet: ett sent svar läggs in efter just den bubblan.
+      const frageId = omforsok?.frageId ?? crypto.randomUUID();
       misslyckatRef.current = null;
       if (!omforsok) {
         const userMessage: ChatMessage = {
-          id: crypto.randomUUID(),
+          id: frageId,
           role: "user",
           content: trimmed,
           imagePreview: bild ?? undefined
@@ -642,6 +704,17 @@ export function SupportChat({
         }[localeRef.current];
       };
 
+      // Den anonyma chatten (widgeten, kundernas chattlänkar och demon) visar
+      // bara besked ur chattens egen tabell (lib/snajp/chattbesked.ts), på
+      // besökarens språk. Serverns text, statuskoder och webbläsarens
+      // felmeddelanden når aldrig en kunds kund. Testchatten och hjälprutan
+      // har inloggade användare och behåller sina texter.
+      const anonym = !hjalpMode && !testMode;
+      const besked = (kod: unknown, annars: () => string): string =>
+        anonym ? chattbesked(kod, localeRef.current) : annars();
+      // Adressen jobbet hämtas från, sparad för hämtningen i bakgrunden.
+      let jobbadress = "";
+
       try {
         const posta = async () => {
           // Testchatt går via en EGEN, autentiserad proxy: tenanten kommer
@@ -650,13 +723,15 @@ export function SupportChat({
           // (INV-SEC-010) och löser bara kända, konfigurerade tenants.
           //
           // Hjälprutan har sin egen väg med samma resonemang, och servern
-          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten och bilden
-          // följer med härifrån.
+          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten, bilden och
+          // sidans sökväg följer med härifrån. Sökvägen säger vilket av Snajps
+          // två gränssnitt kunden står i, så att svaret beskriver rätt knappar.
+          // Söksträngen kan bära ett id eller en token och skickas aldrig.
           if (hjalpMode) {
             const response = await fetch("/api/snajp-support/hjalp", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ message: trimmed, attachments })
+              body: JSON.stringify({ message: trimmed, attachments, sida: window.location.pathname.slice(0, 300) })
             });
             const payload =
               (await readJsonBody<{
@@ -759,11 +834,15 @@ export function SupportChat({
               id: crypto.randomUUID(),
               role: "system",
               content:
-                (payload.error ??
-                  {
-                    sv: "Assistenten är inte tillgänglig just nu. Försök gärna igen om en liten stund.",
-                    en: "The assistant is not available right now. Please try again in a little while."
-                  }[localeRef.current]) + kontaktrad()
+                besked(
+                  "offline",
+                  () =>
+                    payload.error ??
+                    {
+                      sv: "Assistenten är inte tillgänglig just nu. Försök gärna igen om en liten stund.",
+                      en: "The assistant is not available right now. Please try again in a little while."
+                    }[localeRef.current]
+                ) + kontaktrad()
             }
           ]);
           return;
@@ -783,9 +862,11 @@ export function SupportChat({
           // dess detail är en kundvänd mening, och "försök igen om en stund"
           // hade varit fel besked för en stängd dörr.
           throw new VisbartFel(
-            (response.status === 429 || response.status === 403) && kvottext
-              ? kvottext
-              : slumpad(FELTEXTER, localeRef.current)
+            besked(kodUrSvar(response.status, payload), () =>
+              (response.status === 429 || response.status === 403) && kvottext
+                ? kvottext
+                : slumpad(FELTEXTER, localeRef.current)
+            )
           );
         }
 
@@ -809,12 +890,13 @@ export function SupportChat({
           // R1.5: retry med backoff INUTI varje pollningsförsök — en enstaka
           // transient 5xx/nätfel under en deploy ska inte avsluta hela
           // väntan, bara den här kontrollen.
+          jobbadress = jobUrl;
           const job = await hamtaJobbstatusMedRetry(jobUrl);
           if (job.httpStatus === 404) {
             // Jobbet finns inte längre (städat, eller backenden startade om
             // utan sitt jobblager). Det kommer inte tillbaka: säg det nu, i
             // stället för att fråga efter det i tre minuter till.
-            throw new VisbartFel(slumpad(FELTEXTER, localeRef.current));
+            throw new VisbartFel(besked("allmant", () => slumpad(FELTEXTER, localeRef.current)));
           }
           if (job.httpStatus === 429) {
             // Proxyns skurspärr. Vänta ut den i stället för att fråga tätare.
@@ -830,17 +912,27 @@ export function SupportChat({
                 id: crypto.randomUUID(),
                 role: "system",
                 content:
-                  (job.error ??
-                    {
-                      sv: "Supporten är inte tillgänglig just nu. Försök igen om en stund.",
-                      en: "Support is not available right now. Try again in a moment."
-                    }[localeRef.current]) + kontaktrad()
+                  besked(
+                    "offline",
+                    () =>
+                      job.error ??
+                      {
+                        sv: "Supporten är inte tillgänglig just nu. Försök igen om en stund.",
+                        en: "Support is not available right now. Try again in a moment."
+                      }[localeRef.current]
+                  ) + kontaktrad()
               }
             ]);
             return;
           }
           if (!alive.current) return;
-          if (job.fas) setFas(job.fas);
+          if (job.fas) {
+            setFas(job.fas);
+          } else if (job.status === "processing") {
+            // Frågan har lämnat kön men agenten har inte börjat sitt första
+            // steg: "står på tur" ska inte stå kvar.
+            setFas((nu) => (nu === "ko" ? null : nu));
+          }
           if (job.status === "completed" && job.result) {
             // Lokal bindning: inuti setMessages-callbacken kan TS inte behålla
             // avsmalningen av job.result.
@@ -883,8 +975,21 @@ export function SupportChat({
             // (kvotfel.oversatt_felstext). Backendens text vinner alltså när
             // den finns; poolen är reserven för ett jobb utan feltext.
             const backendtext = typeof job.error === "string" ? job.error.trim() : "";
-            throw new VisbartFel(backendtext || slumpad(FELTEXTER, localeRef.current));
+            throw new VisbartFel(
+              besked(job.error_kod ?? "allmant", () => backendtext || slumpad(FELTEXTER, localeRef.current))
+            );
           }
+        }
+        if (anonym && jobbadress) {
+          // Svaret dröjer, men jobbet lever. Besökaren får veta det, fältet
+          // låses upp, och svaret hämtas vidare i bakgrunden.
+          const vanteId = crypto.randomUUID();
+          setMessages((current) => [
+            ...current,
+            { id: vanteId, role: "system", content: chattbesked("vantar_lange", localeRef.current) }
+          ]);
+          void hamtaSentSvar(jobbadress, frageId, vanteId, kontaktrad());
+          return;
         }
         throw new VisbartFel(slumpad(TIMEOUT_TEXTER, localeRef.current));
       } catch (error) {
@@ -898,9 +1003,11 @@ export function SupportChat({
         const content =
           error instanceof VisbartFel
             ? error.message
-            : error instanceof HttpJsonError || (error instanceof DOMException && error.name === "AbortError") || error instanceof TypeError
-              ? felmeddelande(error, slumpad(FELTEXTER, localeRef.current))
-              : slumpad(FELTEXTER, localeRef.current);
+            : besked("allmant", () =>
+                error instanceof HttpJsonError || (error instanceof DOMException && error.name === "AbortError") || error instanceof TypeError
+                  ? felmeddelande(error, slumpad(FELTEXTER, localeRef.current))
+                  : slumpad(FELTEXTER, localeRef.current)
+              );
         setMessages((current) => [
           ...current,
           { id: crypto.randomUUID(), role: "system", content: content + kontaktrad() }
@@ -911,7 +1018,7 @@ export function SupportChat({
           // Frågan kom aldrig fram. Texten läggs tillbaka i fältet (om
           // besökaren inte redan börjat skriva något nytt), så att den inte
           // behöver skrivas om, och nästa försök känns igen som samma fråga.
-          misslyckatRef.current = { text: trimmed, klientId, bild };
+          misslyckatRef.current = { text: trimmed, klientId, bild, frageId };
           setInput((nu) => nu || trimmed);
         }
       }
@@ -922,7 +1029,7 @@ export function SupportChat({
     // varje rendering, inte bara en saknad lint-rad. send() anropar den
     // ändå korrekt, eftersom anropet sker långt efter att hela komponenten
     // (och därmed uppdateraForslag) har initierats klart.
-    [attachment, busy, testMode, hjalpMode, startaPollning]
+    [attachment, busy, testMode, hjalpMode, startaPollning, hamtaSentSvar]
   );
 
   // Förhandsvisningen öppnar rutan mitt i en fråga. En gång per montering.
@@ -1407,7 +1514,11 @@ export function SupportChat({
                     {text({ sv: "Medarbetare", en: "Team member" })}
                   </p>
                 ) : null}
-                <p dir="auto" className="whitespace-pre-wrap break-words">{message.content}</p>
+                {/* text-inherit: i Snajp CRM ger designsystemets återställning varje <p> en egen
+                    textfärg (:where(p) i lagret reset). Utan den ärver stycket inte bubblans färg,
+                    och kundens egen fråga stod mörk på mörk bubbla i Hjälp och fel (sett i bild
+                    2026-11-30). */}
+                <p dir="auto" className="whitespace-pre-wrap break-words text-inherit">{message.content}</p>
               </div>
               {/* Feedback (6.3) — BARA i testMode och BARA på ett svar som bär
                   ett run_id. Den publika widgeten ska aldrig få tummar. */}

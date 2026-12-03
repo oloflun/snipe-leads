@@ -94,6 +94,12 @@ export type TenantRow = {
    * ointressant — kunden betalar redan.
    */
   trial_slut?: string | null;
+  /**
+   * Testläget (steg 7, docs/crm/TESTLAGE.md § 1.6 och 2.3): sant för en testkund som
+   * varken startat provperioden eller undantagits. Saknas i äldre backendsvar; då
+   * avgör sluggens prefix `testkund-` (lib/admin/statistik.ts: `arTestyta`).
+   */
+  testlage?: boolean;
 };
 
 export type RunRow = {

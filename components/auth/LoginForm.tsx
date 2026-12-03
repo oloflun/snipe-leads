@@ -14,6 +14,7 @@ import {
   signUpWithPassword
 } from "@/lib/actions/auth";
 import { SPARRKOD, TVAFAKTOR_FEL, TVAFAKTOR_KRAVS } from "@/lib/auth/sparrkod";
+import { VAG_PARAM, lasVag, medVag } from "@/lib/crm/registrering";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -121,6 +122,12 @@ const T = {
     sv: "Två månader gratis. Inget kort och ingen bindningstid.",
     en: "Two months free. No card and no minimum term."
   },
+  // Den som kommer från demons knapp Skapa testkonto (`?vag=testa`) startar ingen gratisperiod:
+  // raden om två månader vore då osann. Valet går att byta i onboardingen.
+  panelSkapaTesta: {
+    sv: "Skapa ett testkonto. Inget skickas och inget kopplas, och provperioden startar ni när ni vill.",
+    en: "Create a test account. Nothing is sent and nothing is connected, and you start the trial when you like."
+  },
   google: { sv: "Fortsätt med Google", en: "Continue with Google" },
   microsoft: { sv: "Fortsätt med Microsoft", en: "Continue with Microsoft" },
   eller: { sv: "eller", en: "or" },
@@ -173,6 +180,9 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
   // äger Support ska inte mötas av en annan agents grind, och plattformsadmin
   // dirigeras vidare till /admin från roten (app/dashboard/layout.tsx).
   const nextPath = searchParams.get("next") ?? "/dashboard";
+  // Valet från demons banderoll (`?vag=testa|provperiod`, lib/crm/registrering.ts): följer
+  // med till onboardingen när ett konto skapas (steg 7 C).
+  const vag = lasVag(searchParams.get(VAG_PARAM));
   const [mode, setMode] = useState<AuthMode>(
     searchParams.get("mode") === "signup" ? "signup" : "login"
   );
@@ -266,7 +276,7 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
         // Lyckas det svarar servern med /onboarding, som öppnas hårt
         // (INV-SEC-014: ingen mjuk navigering vid ett identitetsbyte).
         const result = await signUpWithPassword(email.trim(), password, fullName.trim());
-        if (result.success && result.url) oppnaEfterIdentitetsbyte(result.url);
+        if (result.success && result.url) oppnaEfterIdentitetsbyte(medVag(result.url, vag));
         else if (!result.success) setError(besked(result.error, T.nagotFel));
         return;
       }
@@ -289,7 +299,9 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
     setMessage(null);
     setError(null);
     startTransition(async () => {
-      const result = await signInWithOAuth(provider, nextPath);
+      // Skapa konto med ett val: leverantören leder tillbaka till onboardingen med valet. Ett
+      // konto som redan är klart skickas därifrån till startsidan (redirectIfOnboarded).
+      const result = await signInWithOAuth(provider, mode === "signup" && vag ? medVag("/onboarding", vag) : nextPath);
       if (result.success && result.url) {
         // Navigeringen sker här, inte på servern: en server-side redirect till
         // providern hade hamnat i en fetch utan webbläsare att samtycka i.
@@ -304,7 +316,9 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
   const panelText = tvaSteg
     ? T.tvaPanel
     : mode === "signup"
-      ? T.panelSkapa
+      ? vag === "testa"
+        ? T.panelSkapaTesta
+        : T.panelSkapa
       : mode === "reset"
         ? T.panelAterstall
         : T.panelLoggaIn;

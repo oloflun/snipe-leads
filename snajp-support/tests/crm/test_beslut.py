@@ -126,7 +126,8 @@ async def test_kontakta_inte_pa_bolaget_galler_ocksa_dess_personer(buddy, annan,
 
 def test_regeln_for_tillgang():
     idag = date(2026, 11, 26)
-    assert tillgang.avgor(None, idag)                                    # ingen arbetsyta
+    assert not tillgang.avgor(None, idag)                                # ingen arbetsyta: stängt (2026-11-30)
+    assert tillgang.avgor(None, idag, undantagen=True)                   # uttryckligt undantagen
     assert tillgang.avgor({"addons": ["crm"], "trial_slut": None}, idag)  # tillägget
     # Provperioden ensam öppnar bara när CRM:et är öppnat för kunderna (SEC-15).
     assert not tillgang.avgor({"addons": [], "trial_slut": idag}, idag)
@@ -137,7 +138,7 @@ def test_regeln_for_tillgang():
 
 
 async def test_utan_tillagg_och_efter_provperioden_ar_crm_stangt(buddy, annan, storage):
-    storage._crm_tillgang = {buddy.id: {"addons": [], "trial_slut": date(2020, 1, 1)}}
+    storage._crm_tillgang[buddy.id] = {"addons": [], "trial_slut": date(2020, 1, 1)}
     async with buddy.klient() as k:
         for metod, vag in [("get", f"{V1}/me"), ("get", f"{V1}/companies"), ("post", f"{V1}/companies")]:
             svar = await getattr(k, metod)(vag, **({"json": {"name": "X AB"}} if metod == "post" else {}))

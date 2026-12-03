@@ -275,6 +275,10 @@ async def kor(
     except natvakt.NatvaktError as fel:
         return resultat(ok=False, fel=f"Adressen är inte tillåten: {fel}")
 
+    # `simulera` är sann för testchatten (`is_test`) och för en kund i testläge
+    # (app/testlage.py; katalog.bygg_katalog sätter den, och handelser.skicka
+    # anropar inte alls i testläge):
+    # inget skrivande anrop når kundens riktiga system.
     if simulera and skrivande:
         return resultat(ok=True, simulerad=True, data=f"{metod} {tvatta(url, hemligheter)}")
 

@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { komprimera } from "@/lib/http/komprimera";
+import { nekasIGenerellaProxyn } from "@/lib/crm/kvittosparr";
 import { proxyAsTenant } from "../_auth";
 
 // Catch-all-proxy för inkorg/utkast/regler/kunskapsbas/leads — specifika routes
@@ -20,15 +21,23 @@ function backendPath(path: string[], search: string): string {
   return `/api/${path.map(encodeURIComponent).join("/")}${search}`;
 }
 
+// Kvittomotorn och bokföringen nås bara genom sina egna proxyer (kvitton/[[...path]],
+// bookkeeping/[...path]), som har produktgrinden, vilande-grinden och skrivspärren. En väg
+// hit som ändå leder dit (annan skiftläge, procentkodning, `..`) nekas med 404, så att ytan
+// inte bekräftas. Logiken och dess test: lib/crm/kvittosparr.ts.
+const HITTADES_INTE = () => NextResponse.json({ error: "Hittades inte." }, { status: 404 });
+
 type Params = { params: Promise<{ path: string[] }> };
 
 export async function GET(request: NextRequest, { params }: Params) {
   const { path } = await params;
+  if (nekasIGenerellaProxyn(path)) return HITTADES_INTE();
   return komprimera(request, await proxyAsTenant(backendPath(path, request.nextUrl.search), { method: "GET" }));
 }
 
 export async function POST(request: NextRequest, { params }: Params) {
   const { path } = await params;
+  if (nekasIGenerellaProxyn(path)) return HITTADES_INTE();
   const body = await request.text();
   return komprimera(request, await proxyAsTenant(backendPath(path, request.nextUrl.search), {
     method: "POST",
@@ -38,6 +47,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
 export async function PUT(request: NextRequest, { params }: Params) {
   const { path } = await params;
+  if (nekasIGenerellaProxyn(path)) return HITTADES_INTE();
   const body = await request.text();
   return komprimera(request, await proxyAsTenant(backendPath(path, request.nextUrl.search), {
     method: "PUT",
@@ -48,6 +58,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
 // PATCH för delvisa uppdateringar (prospektets bedömning).
 export async function PATCH(request: NextRequest, { params }: Params) {
   const { path } = await params;
+  if (nekasIGenerellaProxyn(path)) return HITTADES_INTE();
   const body = await request.text();
   return komprimera(request, await proxyAsTenant(backendPath(path, request.nextUrl.search), {
     method: "PATCH",
@@ -60,5 +71,6 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 // inte — en metod utan mottagare är bara en yta att hålla stängd.
 export async function DELETE(request: NextRequest, { params }: Params) {
   const { path } = await params;
+  if (nekasIGenerellaProxyn(path)) return HITTADES_INTE();
   return komprimera(request, await proxyAsTenant(backendPath(path, request.nextUrl.search), { method: "DELETE" }));
 }

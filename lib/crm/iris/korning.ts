@@ -50,6 +50,8 @@ export type Korning = {
   slut_orsak?: string | null;
   flaskhals?: string | null;
   sammanfattning?: string | null;
+  /** Samma mening på engelska (korning.sammanfatta_en). Saknas hos en äldre backend: då visas den svenska. */
+  sammanfattning_en?: string | null;
   scope?: string;
   struktur?: Struktur;
   overrides?: Overskrivningar | null;
@@ -64,6 +66,8 @@ export type Korning = {
   tratt_antal?: number;
   jobs_antal?: number;
   styrning?: "paus" | "avbruten" | null;
+  /** Startad av autopiloten (app/leads/autopilot.py): en per vardag. Sätts när motorn tar körningen. */
+  autopilot?: boolean;
   /** Under målet med alla påfyllnadssteg tömda: körningen vilar och prövas igen en gång per dygn (CLAUDE.md regel 23). */
   vilande?: { sedan: string; skal: string } | null;
 };
@@ -159,6 +163,29 @@ export function lage(rad: KorningsRad): Lage {
   return ton === "stannade" ? "stannade" : ton === "under" ? "under" : "klar";
 }
 
+/** De lägen en körning som inte är klar kan stå i utom Pågår, i den ordning de skrivs. */
+export type Vantelage = "vilar" | "koad" | "pausad" | "avbryts";
+const VANTELAGEN: Vantelage[] = ["vilar", "koad", "pausad", "avbryts"];
+
+/**
+ * Pågår nu (OV-027, Leads-översikten): bara körningar i läget Pågår, samma läge
+ * som ringen Hur körningarna slutade kallar Pågår. De som väntar (letar vidare,
+ * köad, pausad, avbryts) räknas för sig, bara de som finns, så att foten kan
+ * säga "1 pågår, 1 letar vidare" utan att säga emot ringen.
+ */
+export function pagarNu(rader: readonly KorningsRad[]): { pagar: number; vantar: { lage: Vantelage; antal: number }[] } {
+  const antal: Partial<Record<Lage, number>> = {};
+  for (const r of rader) {
+    if (!pagar(r)) continue;
+    const l = lage(r);
+    antal[l] = (antal[l] ?? 0) + 1;
+  }
+  return {
+    pagar: antal.pagar ?? 0,
+    vantar: VANTELAGEN.filter((l) => (antal[l] ?? 0) > 0).map((l) => ({ lage: l, antal: antal[l] ?? 0 }))
+  };
+}
+
 /**
  * Lägena i kundens ord (LK-022). "Klar, under målet" finns kvar för äldre körningar:
  * sedan regel 23 (2026-11-24) blir en körning under målet vilande i stället.
@@ -220,13 +247,20 @@ export function vilaText(k: Korning | null | undefined, text: (l: Localized) => 
   return text({ sv: `${k.levererade} av ${k.mal}, letar vidare: ${skal}`, en: `${k.levererade} of ${k.mal}, still looking: ${skal}` });
 }
 
+/** Körningens sammanfattning på läsarens språk. Backenden bygger båda; utan den engelska visas den svenska. */
+export function sammanfattningText(k: { sammanfattning?: string | null; sammanfattning_en?: string | null }, text: (l: Localized) => string): string {
+  const sv = k.sammanfattning ?? "";
+  return text({ sv, en: k.sammanfattning_en || sv });
+}
+
 /** Utfallet i en mening (LK-023): felet, vilan, sammanfattningen eller vad den gör nu. */
 export function utfallText(rad: KorningsRad, text: (l: Localized) => string): string {
   const k = rad.korning;
   if (rad.error) return rad.error;
   const vila = vilaText(k, text);
   if (vila) return vila;
-  if (k?.klar) return k.sammanfattning ?? (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text({ sv: "Klar", en: "Done" }));
+  if (k?.klar && k.sammanfattning) return sammanfattningText(k, text);
+  if (k?.klar) return (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text({ sv: "Klar", en: "Done" }));
   if (k) {
     if (k.styrning === "paus") return text({ sv: "Pausad. De som redan researchas blir klara.", en: "Paused. Those already in research finish." });
     if (k.styrning === "avbruten") return text({ sv: "Avbryts när bolagen som researchas är klara.", en: "Cancels once the companies in research are done." });

@@ -41,7 +41,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * När agenten får svara själv (steg 5.3, `/crm/installningar/kundtjanst`):
+ * När agenten får svara själv (steg 5.3, `/dashboard/installningar/kundtjanst`):
  * supportagentens regler, i inställningsskalet under gruppen Support. Facit för
  * beteendet: components/settings/SupportRegler.tsx, SupportEskalering.tsx och
  * AgentOnskemal.tsx med `agent="support"` (IN-050 till IN-063, SU-141 till SU-151, SU-216).
@@ -60,7 +60,7 @@ import "@/components/crm/app/crm-vyer.css";
 
 type Flik = "regler" | "onskemal";
 
-export function KundtjanstSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KundtjanstSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   return (
     <OsparatSkydd>
       <Innehall bas={bas} />
@@ -70,13 +70,15 @@ export function KundtjanstSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) 
 
 function Innehall({ bas }: Readonly<{ bas: string }>) {
   const { text } = useLocale();
-  const { isDemo, vy } = useDashboard();
+  const { vy } = useDashboard();
   const router = useRouter();
   const vag = usePathname();
   const params = useSearchParams();
   const smal = useSmal();
   const lamna = useLamna();
-  const demo = isDemo || vy === "demo";
+  // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto som ändrar sina egna regler, som i
+  // dagens app (components/settings har ingen isDemo-låsning; jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = vy === "demo";
   const skrivratt = useSkrivratt("stangt");
   const skriv = useMemo<Skrivratt>(
     () => (demo ? { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) } : skrivratt),

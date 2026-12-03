@@ -28,6 +28,7 @@ registrerat avtal (INV-AVTAL-001).
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import sys
@@ -42,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 from ..avtalsgrind import avtal_saknas
 from ..crm import adaptrar, falt, handelser, lagring, nycklar, supportrapport, synk, tillgang, webhooks
 from ..integrationer import hemligheter
+from .. import testlage as testlaget
 from .deps import kraev_uuid, require_crm_nyckel
 from .rate_limit import RateLimitExceededError, RateLimitRule, SlidingWindowRateLimiter
 
@@ -69,8 +71,13 @@ def tillagg_saknas() -> HTTPException:
                "Snajp CRM är ett tillägg som inte är påslaget för arbetsytan. Kontakta Snajp.")
 
 
-def kraev(omfang: str):
-    """Dependency: giltig nyckel med omfånget, tillägget påslaget, inom taket."""
+def kraev(omfang: str, *, testlage: bool = False):
+    """Dependency: giltig nyckel med omfånget, tillägget påslaget, inom taket.
+
+    `testlage=True` (webhooks, anslutningar, synk): en kund i testläge får
+    403 `testlage` (app/testlage.py), prövat SIST, efter omfånget, tillägget
+    och taket, så att en vanlig kund får samma svar i samma ordning som förut.
+    Med nyckelns slug rör prövningen inte databasen för en vanlig kund."""
 
     async def _beroende(request: Request, response: Response, tenant: dict = Depends(require_crm_nyckel)) -> dict:
         if not nycklar.tillater(tenant.get("omfang"), omfang):
@@ -92,6 +99,8 @@ def kraev(omfang: str):
         kvar = _TAK.max_requests - len(_begransare._hits[f"crm:{tenant['tenant_id']}"])
         response.headers["X-RateLimit-Limit"] = str(_TAK.max_requests)
         response.headers["X-RateLimit-Remaining"] = str(max(kvar, 0))
+        if testlage:
+            await testlaget.crm_sparr_for(request.app.state.storage, tenant)
         return tenant
 
     return _beroende
@@ -405,6 +414,15 @@ def _sats_ut(svar: dict[str, Any], korning: dict[str, Any] | None) -> dict[str, 
                    **({"kept_fields": p["behallna_falt"]} if p.get("behallna_falt") else {}),
                    **({"field_errors": p["faltfel"]} if p.get("faltfel") else {})}
                   for p in svar["poster"]],
+        # Källans fält som ingen mappningsregel läste, med antal poster. En
+        # kolumn faller aldrig bort utan besked: lägg den i anslutningens
+        # mappning, eller under `extra` om den ska följa med som eget fält.
+        "unmapped_fields": [{"field": o["falt"], "count": o["antal"]} for o in svar.get("omappade") or []],
+        # Värden som fältets uppslag inte kände (en status, en kundtyp). Fältet fick
+        # då inget värde ur källan; relationen blev anslutningens standardrelation.
+        # Inget fel: lägg värdet i anslutningens uppslag om det ska betyda något.
+        "unrecognized_values": [{"field": _FALT_UT.get(o["falt"], o["falt"]), "value": o["varde"], "count": o["antal"]}
+                                for o in svar.get("okanda") or []],
     }
 
 
@@ -811,7 +829,7 @@ async def lista_webhooks(request: Request, tenant: dict = Depends(kraev("crm:adm
 
 
 @router.post("/webhooks", status_code=201, summary="Create a webhook")
-async def skapa_webhook(request: Request, kropp: WebhookIn, tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+async def skapa_webhook(request: Request, kropp: WebhookIn, tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     """The response carries `secret`, once. Every delivery is signed with it:
     `X-Snajp-Signature: t=<unix time>,v1=<hex>` where `v1` is HMAC-SHA256 over
     `"{t}.{body}"`. Reject deliveries older than five minutes."""
@@ -836,7 +854,7 @@ async def hamta_webhook(request: Request, webhook_id: str, tenant: dict = Depend
 
 @router.patch("/webhooks/{webhook_id}", summary="Change a webhook")
 async def andra_webhook(request: Request, webhook_id: str, kropp: WebhookIn,
-                        tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+                        tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     await _avtal(request, tenant)
     rad = await _webhook(request, tenant, webhook_id)
     data = kropp.model_dump(exclude_unset=True)
@@ -857,7 +875,7 @@ async def radera_webhook(request: Request, webhook_id: str, tenant: dict = Depen
 
 
 @router.post("/webhooks/{webhook_id}/test", status_code=202, summary="Send a ping to the webhook")
-async def prova_webhook(request: Request, webhook_id: str, tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+async def prova_webhook(request: Request, webhook_id: str, tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     """Queues a `ping` delivery. Read the outcome under the webhook's deliveries."""
     rad = await _webhook(request, tenant, webhook_id)
     return leverans_ut(await webhooks.prova(request.app.state.storage, tenant["tenant_id"], rad["id"]))
@@ -876,7 +894,7 @@ async def lista_leveranser(request: Request, webhook_id: str, limit: int = Query
 @router.post("/webhooks/{webhook_id}/deliveries/{delivery_id}/retry", status_code=202,
              summary="Send a delivery again")
 async def skicka_om_leverans(request: Request, webhook_id: str, delivery_id: str,
-                             tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+                             tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     rad = await _webhook(request, tenant, webhook_id)
     ny = await webhooks.skicka_om(request.app.state.storage, tenant["tenant_id"], rad["id"],
                                   kraev_uuid(delivery_id, "Leveransen"))
@@ -932,7 +950,7 @@ def _anslutningsfalt(kropp: ConnectionIn) -> dict[str, Any]:
 
 
 @router.post("/connections", status_code=201, summary="Create a connection")
-async def skapa_anslutning(request: Request, kropp: ConnectionIn, tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+async def skapa_anslutning(request: Request, kropp: ConnectionIn, tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     falten = _anslutningsfalt(kropp)
     if not falten.get("namn"):
         raise fel(422, "invalid_fields", "name is required.", "name krävs.")
@@ -960,7 +978,7 @@ async def hamta_anslutning(request: Request, connection: str, tenant: dict = Dep
 
 @router.patch("/connections/{connection}", summary="Change a connection or its mapping")
 async def andra_anslutning(request: Request, connection: str, kropp: ConnectionIn,
-                           tenant: dict = Depends(kraev("crm:admin"))) -> dict:
+                           tenant: dict = Depends(kraev("crm:admin", testlage=True))) -> dict:
     rad = await _anslutning(request, tenant, connection)
     try:
         ny = await lagring.uppdatera_anslutning(request.app.state.storage, tenant["tenant_id"], rad["id"],
@@ -995,7 +1013,7 @@ async def forhandsgranska(request: Request, connection: str, kropp: Preview,
     objekt = _OBJEKT[kropp.object]
     svar = await synk.synka_sats(request.app.state.storage, tenant["tenant_id"], rad, {"id": None}, objekt,
                                  kropp.items, mappning=regler, torrkorning=True)
-    tolkade = [adaptrar.mappa(p, objekt, regler) for p in kropp.items]
+    tolkade = adaptrar.mappa_sats(list(kropp.items), objekt, regler)
     ut = _sats_ut(svar, None)
     for post, m in zip(ut["items"], tolkade):
         post["interpreted"] = {**m.falt, **({"extra": m.extra} if m.extra else {})}
@@ -1005,6 +1023,10 @@ async def forhandsgranska(request: Request, connection: str, kropp: Preview,
 # -- Synken ------------------------------------------------------------------
 
 
+#: Innehållstyper som läses som en tabell med rubrikrad.
+_CSV_TYPER = ("text/csv", "text/plain", "application/csv", "text/tab-separated-values", "text/tsv")
+
+
 async def _las_sats(request: Request) -> tuple[str | None, list[Any]]:
     """(anslutning, poster) ur kroppen: JSON `{"items": [...]}` eller en lista,
     eller text/csv med rubrikrad."""
@@ -1012,20 +1034,36 @@ async def _las_sats(request: Request) -> tuple[str | None, list[Any]]:
     if len(ra) > MAX_KROPP:
         raise fel(413, "body_too_large", "The body is larger than 8 MB. Send smaller batches.",
                   "Kroppen är större än 8 MB. Skicka mindre satser.")
-    typ = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    huvud = request.headers.get("content-type") or ""
+    typ = huvud.split(";")[0].strip().lower()
     anslutning = request.query_params.get("connection")
-    if typ in ("text/csv", "text/plain", "application/csv"):
+    if ra[:4] == b"PK\x03\x04" or ra[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        # En Excel-fil (.xlsx eller .xls) är inte text. Förut svarade vi
+        # "inte giltig JSON", vilket inte säger vad som ska göras. Filens första
+        # byte avgör, inte innehållstypen: Windows med Excel installerat skickar
+        # en vanlig CSV-fil som application/vnd.ms-excel.
+        raise fel(415, "unsupported_format",
+                  "Excel files are not accepted here. Save the sheet as CSV (any encoding) and send it as "
+                  "text/csv, or import the file under Leads, Lists in Snajp.",
+                  "Excel-filer tas inte emot här. Spara bladet som CSV (vilken teckenkodning som helst) och "
+                  "skicka det som text/csv, eller importera filen under Leads, Listor i Snajp.")
+    if typ in _CSV_TYPER or "ms-excel" in typ or "spreadsheet" in typ:
+        kodning = next((d.split("=", 1)[1].strip().strip('"') for d in huvud.split(";")[1:]
+                        if d.strip().lower().startswith("charset=")), None)
         try:
-            poster: list[Any] = adaptrar.tolka_csv(ra.decode("utf-8-sig"), max_rader=MAX_SATS)
-        except UnicodeDecodeError:
-            raise fel(422, "invalid_encoding", "CSV must be UTF-8.", "CSV-filen ska vara UTF-8.") from None
+            poster: list[Any] = adaptrar.tolka_csv(adaptrar.avkoda(ra, kodning), max_rader=MAX_SATS)
+        except csv.Error:
+            raise fel(422, "invalid_csv", "The CSV could not be read. Check the quotes and the separator.",
+                      "CSV-filen gick inte att läsa. Kontrollera citattecknen och avgränsaren.") from None
         except adaptrar.MappningsFel as orsak:
             raise fel(422, "too_many_items", str(orsak), str(orsak)) from None
     else:
         try:
             data = json.loads(ra or b"null")
         except ValueError:
-            raise fel(422, "invalid_json", "The body is not valid JSON.", "Kroppen är inte giltig JSON.") from None
+            raise fel(422, "invalid_json",
+                      "The body is not valid JSON. Send CSV with Content-Type: text/csv.",
+                      "Kroppen är inte giltig JSON. Skicka CSV med Content-Type: text/csv.") from None
         if isinstance(data, dict):
             anslutning = data.get("connection") or anslutning
             data = data.get("items")
@@ -1045,14 +1083,16 @@ _SATSKROPP = {
     "requestBody": {"required": True, "content": {
         "application/json": {"schema": Batch.model_json_schema()},
         "text/csv": {"schema": {"type": "string", "description":
-                                "UTF-8 with a header row. Semicolon, comma or tab separated. "
+                                "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, "
+                                "Windows-1252, Mac Roman and the DOS code page CP850 are all read: save "
+                                "the sheet as CSV as it is. "
                                 "Pass the connection as the query parameter `connection`."}},
     }},
 }
 
 
 @router.post("/sync/runs", status_code=201, summary="Start a sync run")
-async def starta_korning(request: Request, kropp: RunIn, tenant: dict = Depends(kraev("crm:synk"))) -> Response:
+async def starta_korning(request: Request, kropp: RunIn, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> Response:
     """Start a run, send batches to it and complete it. Use `mode: full` when
     the batches together are everything the source has: only then can records
     that have disappeared from the source be handled."""
@@ -1106,19 +1146,19 @@ async def _sats_i_korning(request: Request, tenant: dict, run_id: str, objekt: s
 
 
 @router.post("/sync/runs/{run_id}/companies", summary="Send a batch of companies to a run", openapi_extra=_SATSKROPP)
-async def sats_bolag(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk"))) -> Response:
+async def sats_bolag(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> Response:
     return await _sats_i_korning(request, tenant, run_id, "bolag")
 
 
 @router.post("/sync/runs/{run_id}/people", summary="Send a batch of people to a run", openapi_extra=_SATSKROPP)
-async def sats_personer(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk"))) -> Response:
+async def sats_personer(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> Response:
     """Send the companies first: a person is linked to its company through the
     company's id in the source system."""
     return await _sats_i_korning(request, tenant, run_id, "person")
 
 
 @router.post("/sync/runs/{run_id}/complete", summary="Complete a run")
-async def slutfor_korning(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk"))) -> dict:
+async def slutfor_korning(request: Request, run_id: str, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> dict:
     """Closes the run. A full run then applies the connection's
     `missing_records` rule to what the source no longer has. A full run
     without a single item fails instead of emptying the register."""
@@ -1152,7 +1192,7 @@ async def _enstaka_sats(request: Request, tenant: dict, objekt: str) -> Response
 
 
 @router.post("/sync/companies", summary="Sync a batch of companies in one call", openapi_extra=_SATSKROPP)
-async def synka_bolag(request: Request, tenant: dict = Depends(kraev("crm:synk"))) -> Response:
+async def synka_bolag(request: Request, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> Response:
     """The short way in: one batch, in the source system's own format, is one
     completed run. Records are matched on the source's id, then on organisation
     number, so sending the same batch again changes nothing."""
@@ -1160,7 +1200,7 @@ async def synka_bolag(request: Request, tenant: dict = Depends(kraev("crm:synk")
 
 
 @router.post("/sync/people", summary="Sync a batch of people in one call", openapi_extra=_SATSKROPP)
-async def synka_personer(request: Request, tenant: dict = Depends(kraev("crm:synk"))) -> Response:
+async def synka_personer(request: Request, tenant: dict = Depends(kraev("crm:synk", testlage=True))) -> Response:
     return await _enstaka_sats(request, tenant, "person")
 
 

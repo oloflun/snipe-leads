@@ -9,6 +9,616 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-03 — Det nya gränssnittet tar över /dashboard och /admin, och testkunden får ett eget läge (Anton)
+
+**Antons ord**, efter att ha sett att supporten och adminytan inte gick att se någonstans:
+
+> "Det nya gränssnittet syns nu från CRM-fliken i den befintliga appen , /crm, viktigt här är att
+> befintliga /dashboard och /admin ska ersättas helt av det nya CRM:et utan separat /crm prefix, med ALLA
+> flikar från den befintliga appen, inklusive Admin-översikt, var finns den som byggdes? Gällande:
+> /demo/bara-leads, /demo/bara-support , detta ska skötas automatiskt utan sådant prefix synligt för kund,
+> den öppna /demo med exempeldata ska dock vara öppen med båda agenterna, de separerade vyerna ska endast
+> vara för kunder/testkunder med VALD produkt. Ett viktigt tillägg att bygga: Om en kund väljer Testkund
+> och inte riktig kund under provperioden, så kan den endast testa utfallen av körningar med sina data,
+> men inget skickas och inga riktiga kopplingar av mejl och egna CRM görs, det dagliga taket är på 10
+> körningar. Detta behöver kommuniceras enkelt men tydligt i onboardingen, bannern i demoläget och i
+> körningar, med alternativet för att registrera sig för provperioden och testa alla funktioner i 2 mån.
+> [...] Bygg inte vidare kvitton ytterligare. Se till att allt arbete med chattwidgetens stabilitet
+> inkluderas i den stora PR:en, och lägg ihop de 2 befintliga till en enda när du är klar för att undvika
+> förrvirring och fel."
+
+Agenten ställde femton frågor med förslag. Antons svar: **"Bygg allting enligt dina förslag."**
+
+**Det Anton därmed godkände (agentens förslag):**
+
+1. De inre adresserna följer menyns ord: `/dashboard/leads/...`, `/dashboard/support/...`, `/admin/kunder`.
+   Adresser utan `/dashboard` går inte, eftersom `/leads` och `/support` är marknadssidor.
+2. Gamla `/crm`-adresser leder vidare till de nya.
+3. Alla kunder byter samtidigt, utan flaggor per kund. En enda nödbroms (`GAMLA_GRANSSNITTET=1`) visar
+   dagens gränssnitt en release till. Det ersätter beslutet om växling per arbetsyta (steg 6.1,
+   `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER`, `CRM_FOR_ADMIN` och kortet Gränssnitt), som tas bort.
+4. Grenen läggs på `development` och gås igenom inloggat som testkund före main. Den gamla toppen sparas
+   som en tagg.
+5. En testkörning ger högst 5 leads.
+6. Testkunden ser allt på skärmen, men export och kopiering är låsta.
+7. Kanaler, Integrationer och Synk syns låsta med en förklaring.
+8. Testchatt mot egen kunskapsbas, men ingen widget på egen sajt och ingen inkommande mejl.
+9. Provperioden startas i samma arbetsyta med allt kvar, och de två månaderna räknas från den dagen.
+10. Spärrarna gäller alla testkunder. En plattformsadmin kan undanta en kund (Snajps egna testkunder).
+11. Att göra står i menyn.
+12. PR 131 mot `main` behålls och PR 120 stängs. Förhandsvisningen hos Railway (miljön `crm`, utan
+    databas) följer grenen `crm-arbete`, så att PR:ens innehåll går att se före mergen.
+
+**Där agenten frågade utan att föreslå, och därför valde själv (inte Antons ord, går att ändra):**
+
+- I taket på 10 per dygn räknas Iris-körningar (också provkörningar) och listbyggen. Testchatten räknas inte.
+- Ett listbygge i testläget ger högst 25 rader.
+- Testkontot har ingen tidsgräns. Taken håller kostnaden nere.
+- Provperioden startar direkt, utan att Snajp godkänner. Snajp får en notis (ärende och mejl).
+- Bannern på `/demo` har två vägar: starta provperioden (huvudvägen) och skapa testkonto.
+- `/dashboard/assistant` och `/dashboard/analytics` utgår. De var märkta som förhandsvisning i dagens app.
+- Att göra står i menyn utan räknare, tills backenden har en lätt räkneväg (dagens räknare läser alla
+  köer varje minut, och en av dem skriver vid läsning).
+- Sebbes PR 132 (chatten del 2) mergades till `development` samma dag och följer därför med.
+
+**I koden:** beställningarna `docs/crm/bestallningar/steg-7-adresser.md` och
+`steg-7-testlage-backend.md`, kontraktet `docs/crm/TESTLAGE.md`, och `scripts/railway_crm_miljo.py`
+(grenen `crm-arbete`). Kvitton flyttas med men byggs inte vidare.
+
+**Tillägg samma dag, Antons besked under bygget:**
+
+- Om agenter kunden inte har: "Det ska fortfarande se ut såhär för kunder och testkunder, att det är
+  mörklagt och låst, så att de ser tjänsten och blir mer intresserade." En säljbar agent arbetsytan saknar
+  står därför kvar i menyn, mörklagd med lås, och leder till en sida med agentens erbjudande
+  (`components/crm/app/AgentErbjudande.tsx`, `lib/crm/erbjudande.ts`). Den vilande agenten Kvitton säger
+  "Kommer snart" och går inte att öppna, som i dagens app.
+- Om onboardingen, efter att ha sett den i ny form: "Behåll det befintliga, rena onboardingflödets
+  utseende och lägg ändringarna om testkontot där istället för att göra om det helt". `/onboarding` visar
+  därför dagens onboarding (`components/auth/OnboardingWizard.tsx`), med valet mellan Starta provperioden
+  och Testa först i stället för kryssrutan Testarbetsyta. Onboardingen i ny form
+  (`components/crm/app/konto/Onboarding.tsx`) är inte inkopplad. Inloggningen och återställningen i ny
+  form står kvar: Anton har inte sagt något om dem.
+
+- Om valets texter i onboardingen: "istället för 'med mejl och eget CRM kopplat och riktiga utskick', skriv
+  'med mejl, egna kopplingar och riktiga utskick från er adress.' och istället för 'inget skickas, inget
+  kopplas och högst 10 körningar', ändra till: 'Pröva agenten med 10 körningar/supportärenden per dygn,
+  utan utskick eller kopplingar'". Texterna står ordagrant. Eftersom taket nu också nämner supportärenden
+  räknas de: 10 nya supportärenden per dygn i testläge, för sig och inte ur körningarnas pott (agentens
+  val, går att ändra till en gemensam pott).
+- Om långa samtal: "Se till att begränsa varje ärende till 5 meddelanden också för att kunder inte ska
+  kunna utnyttja en enda lång konversation." Ett supportärende i testläge har högst 5 meddelanden från
+  kunden; agentens svar räknas inte.
+- Om priset: "Lägg till en rad i dessa vyer om att pris avtalas efter provperiodens slut [...] Eftersom
+  att inget pris är satt kommer det inte ske någon automatisk dragning eller fakturering innan priset
+  satts. [...] Eller lägg det inte i varje ruta, utan i texten nedanför." Texten under paketen i
+  onboardingen och på sidan Starta provperioden säger nu att Snajp hör av sig innan perioden tar slut och
+  avtalar pris, och att inget dras och ingen faktura skickas förrän kunden har godkänt ett pris. Agenten
+  är inte jurist: villkorssidan och hjälptexten under Faktureringsadress är inte ändrade och bör läsas av
+  juristen som skriver ansvarsbegränsningen.
+
+**Det jämförelsen flik för flik fann och som byggdes** (`docs/crm/FLIKJAMFORELSE-2026-12-03.md`):
+snabbsöket under Testkörningar i admin, och listorna över felrapporter, demoförfrågningar och eskalerade
+ärenden per kund på Admin-översikten. Ett enskilt eskalerat ärende går inte att öppna från admin, varken
+i dag eller i det nya: backenden lämnar bara antalet per kund, och ärendet läses under ett loggat kundbesök.
+
+**Tillägg 2026-12-03, sent: agentens val efter den inloggade genomgången.** Anton skapade ett testkonto
+("börja från onboardingen, testa som duo och testarbetsyta för enkelhetens skull") och agenten gick
+igenom flödet i `development`. Två val gjordes av agenten och går att ändra:
+
+- **En testkund får användarens vanliga timtak i chatten och triagen** (120 LLM-anrop), inte
+  demoarbetsytans 20. Skälet: 20 anrop räcker till ungefär fyra svar, så Antons fem meddelanden per ärende
+  gick inte att nå, och testlägets egna tak (10 ärenden om dagen, 5 meddelanden per ärende) håller redan
+  volymen. En vanlig demoarbetsyta behåller 20.
+- **En testarbetsyta är ett konto med egna data också i det nya gränssnittet**, som i dagens app: den ser
+  sin egen ringlista och sina listor och ändrar sina inställningar. "I demon ändras ingenting" gäller bara
+  adminens demovy och `/demo`. Det är ingen ny regel utan dagens beteende, som det nya hade tappat.
+
+**Tillägg 2026-12-03, natt: Admin-översikten är plattformsadminens Översikt (Anton).** Efter genomgången i
+adminvyn:
+
+> "Jag gillar inte att Admin-översikten ligger under Plattform, det bör vara den stora Översikten man
+> först kommer in på som Admin"
+
+I koden: Admin-översikten är en fast post och står först i menyn som Översikt för en plattformsadmin
+utanför demovyn (`lib/crm/navigering.ts`: `fastaPoster`, `startpost`), loggan leder dit, och landningen på
+`/dashboard` gick redan dit. Arbetsytans egen översikt står under den som **Arbetsytan**: namnet är
+agentens val, efter dagens `/admin/arbetsyta`. Plattform behåller Kunder, Paket och Logg. En kund får menyn
+som förut.
+
+Samma kväll: "Efter detta, påbörja inget nytt utan förbered för merge byte till det nya gränsnittet på
+main". Inget nytt byggs på grenen före mergen.
+
+Tre frågor från genomgången är Antons och inte avgjorda: ett tak för undersökta bolag per körning i
+testläget (en körning researchade 234 bolag för 2 leads), om webbplatsen ska läsas in av sig själv efter
+onboardingen, och om autopilotfrågan ska ställas till en testkund. De står i
+`docs/crm/STATUSRAPPORT-INFOR-MAIN.md` under Väntar på Anton.
+
+## 2026-12-03 — Demon, och rutan för det som pågår (Anton)
+
+**Demons fyra frågor** (`docs/crm/bestallningar/ui-steg-5-20.md`, öppna sedan 2026-11-28). Antons svar, ordagrant:
+
+> 1. CRM:et med med exempeldatan därirfrån. 2. Skippa den sidan helt, innehållet där täcks av Listor i
+> CRM:et 3. Notis i Snajp och mejl till oss 4. CRM:ets totala översikt, testkund får egen/separat vy
+> utifrån vald produkt.
+
+Vad det betyder i koden:
+
+1. **Den öppna demon `/demo`** visar CRM:et med förhandsvisningens exempeldata. Det är redan så sedan
+   2026-11-30 (`app/demo/[[...slug]]/page.tsx`); demoläget i Iris-vyerna och översikten behöver därför
+   ingen egen exempeldata utöver den.
+2. **`/demo/crm` tas bort.** Listor i CRM:et (`/demo/iris/listor`) täcker innehållet. Adressen leder dit.
+3. **Demoförfrågningarna** från `/boka-demo` ger en notis i Snajp till plattformsadmin och ett mejl till
+   Snajp. Ingen lista i CRM:et och inget Cal.com. Det löser också att personuppgifter samlades in utan att
+   någon såg dem.
+4. **`/duo-demo`** visar CRM:ets totala översikt i demoläge. En testkund får en egen vy utifrån den
+   produkt den valt (bara Leads, bara Support eller båda), inte alltid Duo.
+
+**Rutan i sidofältet.** Antons ord, med bild på Leads-listan där rutan "HubSpot, synkar nu" täcker menyn:
+
+> Exempelrutan för synkstatus blockerar fortfarande en betydande del av listan och behöver gå att klicka
+> bort, men det är också att det syns där, gör även så att det mest aktuella, tex en pågående supportchatt
+> eller körning syns på det sättet för kunden, och även tydligare och mer interaktivt i översikten, som en
+> mobilwidget.
+
+Vad det betyder i koden: rutan nere i sidofältet får aldrig skymma menyn och går att stänga. Den visar det
+mest aktuella som pågår för kunden (synken, en pågående körning, ett supportsamtal som väntar), inte bara
+synken. Översikten visar samma sak tydligare och går att trycka på, i form av en widget. Det byggs in i det
+som redan står där ("Pågår nu" och "Väntar på dig"), inte som en ny ruta ovanpå (regeln 2026-11-24).
+
+**Växlingen för hela appen.** Anton 2026-12-02: "fortsätt tills allt är den befintliga appen är helt
+ersatt i det nya gränssnittet och klar för att köras skarpt". Beställningen `ui-steg-6-1.md` skrevs
+2026-11-29 med "Bara Leads". Orkestratören har därför låtit växlingens kod täcka varje gammal adress som
+har en byggd motsvarighet i `/crm`, bakom flaggor som står av. Ingen flagga sätts utan Antons ord.
+
+---
+
+## 2026-12-03 — Chattens svar följer frågan i längd, och varje delfråga söks för sig (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Supportsvarets längd följer frågan i stället för "sikta på 40–120
+ord": en till tre meningar för en ja/nej-fråga eller en enskild uppgift, det
+direkta svaret och sedan förklaringen ur källorna (upp till omkring 200 ord)
+för en hur-, varför- eller jämförelsefråga, och ett stycke per fråga när
+kunden ställer flera. Aldrig längre än källorna bär. Chatten hämtar 5 träffar
+per sökfråga i stället för 3 och högst 8 artiklar i stället för 5, triagen
+skriver 2–4 sökord, och flera frågor i samma meddelande söks och besvaras var
+för sig. Modellen byts inte.
+
+**Resonemanget.** Sebbe 2026-12-01 om supportwidgeten: "Support-widgeten ska
+vara smart, stort ordförråd [...] och ska kunna koppla snabbare till vad
+kunden frågar specifikt. Den måste kunna detaljera och förklara väl." Evalsviten
+2026-11-18 gav 48 av 50 godkända men svar på 33 ord i median, eftersom
+grundprompten bad om korta svar och sökningen hämtade lite. Sebbe hoppade över
+frågorna och bad om designen direkt 2026-12-03, och godkände den samma dag
+("Ja, bygg"). En starkare modell valdes bort: Antons beslut, och dygnsbudgeten
+bromsar redan. Uppskattad kostnad omkring 7 % fler token per svar, inte mätt.
+
+**I koden.** Grundprompten §8.2 och `agent-core/overlays/support-conversation.md`
+(längden), `KB_TRAFFAR_PER_FRAGA`, `KB_TAK`, `MAX_DELFRAGOR` och triagens
+`delfragor` i `app/agent/support_agent.py`. Mejlflödet har kvar sitt tak (7,
+`KB_TAK_MEJL`). Evalsvitens formattak är 1 450 tecken, och sviten har åtta nya
+fall (`forklara`, `flera`). Design: `docs/PLAN-CHATT-SVAR-2026-12-03.md`.
+
+## 2026-12-02 — Anton tar över bygget, och en PR mot main (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-02).** "när du är klar med detta så comiita, pusha och gör en pr till main och
+notera anton att han tar över arbetet framåt. gör en handoff till han". Före det, samma kväll: "Du ska
+fortsätta arbetet framåt", vilket gav tre steg till: delarnas översikter, inloggning och onboarding i
+CRM:ets form, och appinstallationen med offlineraden.
+
+**Val som gjordes, med skälen (Sebbes agent).**
+
+- **Kostnaden i kronor byggdes inte in för kunden.** Dagens översikt visar den, men talet räknas på
+  listpriset för en annan modell än den som kör, räknar in testkörningar och kan läsas som ett pris. Ett tal
+  som är känt fel flyttas inte till ett nytt gränssnitt. Anton avgör om kunden ska se ett kostnadstal.
+- **Förhandsinloggningen svarar 404 i produktion och är märkt.** De nya sidorna visas bara i
+  förhandsvisningen tills växlingen, men en publik sida som ser ut som Snajps inloggning och tar emot ett
+  lösenord går att förväxla med den riktiga. Därför: en fast rad överst med länk till `/login`, ingen
+  inbjudan till lösenordshanterare, samma spärr mot riktiga anrop som resten av förhandsvisningen, och 404
+  i produktion utan flaggan.
+- **Offlineraden laddar aldrig om sidan.** Första versionen gjorde det och lovade samtidigt att inget gått
+  förlorat. Utan nät byts sidan då mot offlinesidan och det osparade försvinner. Knappen prövar nätet och
+  säger utfallet.
+- **Commits med beads-kroken avstängd.** Windows programkontroll blockerar `bd.exe` på Sebbes dator, så
+  krokarna fäller varje commit. Sebbe: "ja, committa med kroken avstängd och kör vidare". Krokarna bär bara
+  beads-integrationen, ingen kontroll.
+- **PR:en mot `main` läggs från `crm-arbete`,** som bär hela `main` och allt i PR 120. Mergen är Antons,
+  som grenskyddet kräver, och driftstegen efter den står i handoffen.
+
+**I koden.** `lib/crm/isovecka.ts`, `kundtjanstkorningar.ts`, `components/crm/app/konto/`, `Appen.tsx`,
+`app/forhandsvisning/crm-konto/`. Handoffen: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md` § 7.
+
+---
+
+## 2026-12-02 — Resten av migreringen byggs nu (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-02).** "Du ska köra genom allt som är kvar", och på frågan om ordningen:
+"kör vidare sen och gör allt klart som återstår, du behöver ej stanna upp och vänta innan du kan hoppa på
+nästa steg".
+
+**Det betyder.** De obyggda stegen i fas 5 byggs i tur och ordning (`docs/crm/STATUS-MIGRERING.md`):
+kontots och plattformens inställningar, Kom igång, Att göra, inloggning och onboarding i CRM:ets form,
+adminytan och kvitton. Varje steg byggs, granskas och rättas som förut.
+
+**Val som gjordes under bygget, med skälen (Sebbes agent).**
+
+- **Demons luckor (statusens 5.22) byggs inte.** Beställningen har ett uttryckligt STOPP tills Anton
+  beslutat om `/demo/crm`, demoförfrågningarna och Duo-demon, och en av frågorna gäller personuppgifter
+  som samlas in utan att någon läser dem. Det är inget en byggare ska avgöra.
+- **Att göra byggs utanför menyn.** Beställningen säger att Anton avgör var kön står. Sidan byggs, men
+  posten får `iMenyn: false` som Lärande, så att placeringen fortfarande är hans: en rad i
+  `lib/crm/navigering.ts` lägger den i menyn.
+- **En ny sektion lovar aldrig mer än dagens sida.** Notiser sparar ett val som ingen kod läser. Den nya
+  sektionen säger det dagens sida säger och inget mer, och saken ligger hos Anton.
+- **Dataskyddstexten säger bara det som går att belägga.** Texten möter kunder som fått en begäran från en
+  registrerad. Varje mening pekar på en rad i `scripts/gdpr_radera.py` eller integritetspolicyn, och det
+  som inte går att belägga hänvisas dit. Anton bör läsa den innan den når kunder.
+- **Plattformens sektioner svarar 404 också för en admin i kundbesök och demovy.** Dagens sidor släppte
+  igenom adminen där. Instruktionerna gäller alla kunder och hör inte hemma i en vy där man tittar som en
+  av dem.
+- **Översiktens veckotal visar bara det diagrammen inte visar.** Regeln "två tal som säger nästan samma
+  sak" (2026-11-24) fällde Inkomna, Besvarade och Svar, som redan är diagrammens sista stapel.
+
+- **Kön i Att göra får aldrig vara en svagare väg till ett utskick än vyn.** Granskningen fann att
+  Godkänn i raden kunde skicka ett tomt utkast och visade två rader av texten. Nu ställer kön samma krav
+  som utkastredigeraren, visar hela mejlet och läser om posten före sändningen. Hellre ett klick till än
+  ett mejl ingen läst.
+- **Det som är avbockat väntar inte.** Backenden lägger mejl som redan besvarats från brevlådan i Att
+  hantera som hanterade, "så att det syns men inte väntar på någon". Kön räknar därför bara det som inte
+  är avbockat, annars kan "Inget väntar på dig" aldrig visas för den som svarar i sin brevlåda.
+
+**Bygget stannar efter Att göra (Sebbes ord 2026-12-02).** "när du är klar med dethär steget, gör en
+handoff till anton på det som är gjort och vad som är kvar så han kan fortsätta arbetet." Adminytan,
+kvitton, inloggningen och onboardingen i CRM:ets form och det av dagens översikt som saknas i det nya är
+inte byggda: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md` § 3.
+**I koden.** `components/crm/app/installningar/*Sektion.tsx`, `lib/crm/konto.ts`, `plattformen.ts`,
+`komigang.ts`, `attgora.ts`, `components/crm/app/KomIgangKort.tsx`, `OversiktVy.tsx`, `AttGoraVy.tsx`, `Ko.tsx`.
+
+---
+
+## 2026-12-02 — Hjälpens artiklar om supportens sidor, och vad Vilande betyder (Sebbe, Sebbes agent)
+
+**Beslutet (Sebbes ord 2026-12-02).** "Ja, skriv dem", på frågan om hjälpagentens artiklar om de nya
+supportvyerna skulle skrivas.
+
+**Val som gjordes, med skälen (Sebbes agent).**
+
+- **En miss i sökningen rättas i artikeln, aldrig i frågan** (regeln i `tests/sokfragor.py`). De nya
+  artiklarna trängde undan ringlistans artikel för en gammal fråga, eftersom rangen räknar hur ofta orden
+  står. Ringlistans artikel fick därför orden i frågan, och de nya texterna skrevs om där ett allmänt ord
+  (gör, samtal) stod oftare än det behövde.
+- **Överlämnade säger vad backenden gör med ett vilande samtal.** Portalens rad säger att agenten inte
+  svarar förrän en människa har svarat. Koden säger tvärtom: efter 24 timmar utan rörelse svarar agenten
+  igen. En kund som litar på raden lämnar ett samtal i tron att ingen svarar i det. Vyn i CRM:et följer
+  koden. Portalen är orörd, som allt i den, och felet står i handoffen.
+- **Sökningens dubbla ordstamning ändras inte här.** Den gör att ordet Testchatt aldrig träffar, men
+  rättningen ändrar rangordningen för varje kunds kunskapsbas. Det är Antons beslut och står i handoffen.
+
+**I koden.** `snajp-support/app/tenants/snajp_hjalp_crm.py`, `snajp-support/tests/sokfragor.py`,
+`snajp-support/tests/test_snajp_hjalp_kb.py`, `components/crm/app/kundtjanst/OverlamnadeVy.tsx`, och det
+lokala sökprovet `scripts/hjalp_sokprov.py` med `tests/test_hjalp_sokprov.py`.
+
+---
+
+## 2026-12-02 — Hela supportagenten byggs i den nya miljön (Sebbe)
+
+**Beslutet (Sebbes ord 2026-12-01).** "Just nu syns bara Översikten för Supporten, bygg ut resten av
+Supportagenten helt komplett i den nya miljön, de tidigare instruktionerna om att vänta med det gäller
+inte längre eftersom resten är byggt, fortsätt tills ALLA delar från den befintliga appen är byggt i det
+nya gränssnittet."
+
+**Det som byggdes.** Ärenden med Testmail och Dolda (steg 5.7), Testchatten (5.8), Överlämnade (5.9),
+Kanaler och Integrationer i inställningarna (5.4) och Lärande (5.11), vart och ett byggt, granskat mot
+funktionslistans rader och rättat. Läget rad för rad står i `docs/crm/STATUS-MIGRERING.md` och i
+handoffens § 10.
+
+**Val som gjordes under bygget, med skälen (Sebbes agent).**
+
+- **Det supportportalen gjorde bor nu i CRM:et.** Överlämnade, Kanaler och Integrationer fanns bara i
+  portalen `support-webb`, bakom knappen "Kör agent". Alla ändpunkterna kräver kundens nyckel och nås
+  genom den inloggade proxyn, så knappen byggs inte i det nya. Portalen är orörd och lever kvar.
+- **Vyn lovar aldrig mer än backenden gör.** "Agenten läser" visas bara medan något faktiskt bearbetas.
+  Ett mejl som flyttas tillbaka från Dolda sägs ligga i Ärenden som Ny, inte att agenten läser det: inget
+  i backenden läser om det. Ett svar i ett överlämnat e-postsamtal sägs vara sparat men inte skickat.
+  Historiken i Lärande säger att artikeln ska finnas, inte att den skapades. Skälet är detsamma varje
+  gång: granskningen fann text som beskrev ett arbete som inte utförs.
+- **Två knappar som backenden hade men dagens app saknade** lades till i Ärenden: Dölj (beställningen
+  räknar upp den) och Försök igen på ett ärende i Fel, som annars inte har någon väg vidare.
+- **Driften på supportöversikten** visas bara för plattformsadmin i vyn admin, som beställningen säger.
+  Dagens översikt visar den också under kundbesök.
+- **Översikten kompletterades bredvid det godkända.** Det dagens översikt har och den nya saknade (utkast
+  som väntar, hur ärendena besvarades, svarstider, träffbilden, eskaleringar per fack) lades som nya kort
+  efter de godkända eller som rader i befintliga kort. Inget godkänt togs bort. Minidiagrammen i
+  nyckeltalen byggdes inte: nyckeltalskortets form är godkänd utan dem.
+- **Nycklar visas aldrig, och en nyckel i klartext sparas inte tyst.** En inklistrad konfiguration med
+  ett värde i en Authorization-rubrik varnar vid fältet, erbjuder att flytta värdet till nycklarna och
+  kräver ett uttryckligt ja för att spara ändå. Ett provsvar ur kundens system sparas aldrig i
+  webbläsaren, bara att provet lyckades eller föll.
+- **Supportens köfunktioner står i Ärenden.** Sortera bort utskick och grupperade larm hör i dagens app
+  till Att göra. Var Att göra ska stå i det nya är Antons beslut (beställningen för steg 5.10), så
+  funktionerna lades under statusfiltret i Ärenden i stället för att vänta.
+- **Lärande står utanför menyn, som i dag,** och nås från supportöversikten och kommandopaletten.
+- **Gamla adresser leder till det nya:** `/dashboard/support` och `/dashboard/larande` i `lib/vaxling.ts`.
+
+**Det som väntar på Anton.** Om posten Testchatt ska döljas för läsrollen (beställningen säger det,
+DESIGN-CRM säger att en post inte göms); om kunden själv ska få provköra skrivande anrop mot sitt system
+(i dag: ja, efter bekräftelse); om proxyn ska stoppa inställningsskrivningar under kundbesök (i dag
+stoppar bara vyn); och backendluckorna i handoffens § 10 (ett återflyttat mejl läses inte om,
+leveransutfallet sparas inte, godkänn saknar statusspärr och sätter status före artikeln).
+
+---
+
+## 2026-12-02 — Inget svar till en slutkund under kundbesök (Sebbes agent)
+
+**Det som hittades.** När Överlämnade byggdes i CRM:et (Sebbes beställning 2026-12-01: hela
+supportagenten i den nya miljön) blev medarbetarens svar i ett överlämnat samtal nåbart genom
+kundproxyn för första gången. Förut fanns det bara i supportportalen, som har egen inloggning. Proxyn
+märker varje skrivning under kundbesök som test, men `MedarbetarsvarRequest` läser inte `is_test`: ett
+svar som plattformsadmin skriver medan hen tittar som kunden hade sparats i kundens riktiga samtal och
+nått den riktiga slutkunden, i chattfönstret eller i WhatsApp, Messenger, Slack eller Teams.
+Återlämningen hade på samma sätt ändrat vem som svarar slutkunden.
+
+**Beslutet.** Samma regel som för mejlen (SEC-10, INV-SEC-015): under kundbesök skickas ingenting.
+`chattar/<kund>/svar` och `chattar/<kund>/aterlamna` står i `UTSKICK_VAGAR`, så proxyn svarar 403
+`impersonation_no_send` före grenen som lägger `is_test`. Vyn stänger dessutom fältet och knappen med
+skälet utskrivet, men spärren ska hålla också för ett anrop förbi gränssnittet.
+
+**Det som valdes bort.** Att lära backenden läsa `is_test` på medarbetarsvaret hade krävt ett testläge
+för ett samtal som är riktigt: det finns ingen testkopia av slutkundens chatt att skriva i. Att bara
+stänga knappen i vyn skyddar inte ett direkt anrop, vilket var just skälet till SEC-10.
+
+**Tillägg samma dag: provningarna.** När Kanaler och Integrationer byggdes i inställningarna gällde samma
+sak provknapparna. `kanaler/<id>/prova` anropar Meta, Slack eller Microsoft med kundens nycklar, och
+`integrationer/<id>/prova` gör ett riktigt anrop mot kundens eget system och kan skriva där. Ingen av dem
+läser `is_test`. Båda står nu i samma spärr. Att skapa, ändra och ta bort en kanal eller en integration
+under kundbesök ändrar kundens riktiga konfiguration, precis som övriga inställningar gör i dag (regler,
+kunskapsbas, inkorgar): vyn stänger av det med skälet, men proxyn stoppar det inte. Om proxyn ska stoppa
+inställningsskrivningar under kundbesök gäller alla inställningar och är Antons beslut.
+
+**I koden.** `app/api/snajp-support/_auth.ts` (mönstret och beskedet, som nu säger "inga mejl, inga svar
+och inga anrop till kundens system"), `tests/invariants/test_inv_sec_015.py` (`NAR_SLUTKUND`,
+`ANROPAR_UTAT`, och tester att läsningarna och kanalernas egna webhookar inte fastnar),
+`ARCHITECTURE_INVARIANTS.md`.
+
+---
+
+## 2026-12-01 — Körningens utfall finns på engelska (Sebbes agent)
+
+**Det som var fel.** Körningens sammanfattning ("79 undersökta, 63 bortvalda: …") stod på svenska också
+för den som valt engelska. Regeln är att varje användarvänd text är tvåspråkig, utan undantag, men den
+här meningen byggs av backenden och webben fick bara den färdiga texten. Kommentaren i koden sa "därför
+bara svenska". Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Backenden bygger meningen på båda språken och lämnar den engelska bredvid den svenska
+(`sammanfattning_en`, `korning.sammanfatta_en`). Webben väljer efter läsarens språk, i båda gränssnitten,
+och faller tillbaka på den svenska om fältet saknas. Skälens rubriker översätts ur en lista. Det som inte
+står där, till exempel kundens egna kriterier, står kvar som det är: det är kundens ord.
+
+**Det som valdes bort.** Att låta webben bygga meningen ur körningens tal hade gett en mening till som
+ska hållas i takt med backendens, i ett annat språk. Nu står de två bredvid varandra i samma fil, gren
+för gren, och ett test håller att talen är desamma i båda.
+
+**Det som inte är löst.** Felmeddelandet på en körning som föll ("Körningen avbröts innan den blev klar")
+är också backendens text och står kvar på svenska, liksom skälen i körningens tratt och bortvalda bolag.
+De är många och kommer från flera ställen; det är ett eget arbete.
+
+**I koden.** `snajp-support/app/leads/korning.py` (`sammanfatta_en`, `_SKAL_EN`), tre rader i
+`app/api/leads.py`, sju tester i `tests/leads/test_korning_sammanfattning_en.py`. Webben:
+`lib/crm/iris/korning.ts` (`sammanfattningText`), `KorningVy.tsx`, arbetsytans `IrisKorningar.tsx`, och
+förhandsvisningens exempelkörningar. Sedd i förhandsvisningen i 1440 och 390 på engelska och 1440 på
+svenska.
+
+---
+
+## 2026-12-01 — Tydlig engelska får engelskt svar, också när triagen är osäker (Sebbes agent; gäller alla kunders agenter, så Anton bör läsa)
+
+**Det som var fel.** Provfrågan "How do I add a product for Iris?" till hjälpens agent i main 2026-11-30
+fick ett rätt svar, på svenska. Triagen ska svara `sv` när den är osäker på språket, och bedömde en kort
+fråga som osäker. Ett längre engelskt meddelande fick engelskt svar. Regeln "svenska vinner varje
+tveksamhet" är avsedd (Sebbe 2026-10-06), men den här frågan var inte tveksam för en läsare.
+
+**Beslutet.** En ordkontroll i kod avgör de tydliga fallen, före svarsspråket väljs
+(`support_regler.signal_med_ordkontroll`). Den slår bara om FRÅN svenska, eller från en saknad signal, och
+bara när texten bär minst två ord som bara finns i engelskan, inget vanligt svenskt ord och inget å, ä
+eller ö. Allt annat är som förut: kundens val "svenska" går före allt, ett annat språk än svenska och
+engelska ger svenska, och ett ensamt "Thanks" lämnas åt förra turens språk.
+
+**Varför i kod och inte i prompten.** Triagens instruktion säger redan rätt sak. Felet är modellens
+bedömning av en kort text, och en skärpt mening i prompten flyttar gränsen utan att göra den förutsägbar.
+En ordlista är trubbigare men säger samma sak varje gång, och går att läsa och pröva.
+
+**Risken.** Regeln gäller varje kunds supportagent. Den kan ge ett engelskt svar på ett blandat
+meddelande utan svenska småord ("Skicka the report please"). Den kan inte göra ett svenskt meddelande
+engelskt: ett enda av de vanliga svenska orden, eller ett å, ä eller ö, stänger den. Ordlistorna står i
+`support_regler.py` och är lätta att ändra.
+
+**I koden.** `snajp-support/app/agent/support_regler.py` (`tydlig_engelska`, `signal_med_ordkontroll`),
+ett anrop i `support_agent.py`, och tester i `tests/agent/test_support_sprak.py`: fem engelska och tolv
+andra texter, regeln om att bara slå om från svenska, och tre genom hela agenten med en låtsasmodell
+(engelsk fråga med triagens `sv` ger engelskt svar, svensk fråga ger svenskt, kundens val "svenska"
+håller). Inte prövat med en riktig modell: provet görs med en testmärkt fråga i main efter releasen.
+
+---
+
+## 2026-12-01 — Skalets fråga om tillägget ger ett besked, inte ett fel (Sebbes agent)
+
+**Det som var fel.** Det nya gränssnittets skal frågar en gång om arbetsytan når tillägget Snajp CRM. Det
+frågade `/api/snajp-support/crm/v1/me`, och en Leads-kund utan tillägget fick 403 `addon_missing`. Svaret
+var väntat och skalet läste det rätt, men webbläsaren skriver varje 403 som ett rött fel i konsolen: en rad
+på varje sida, för varje Leads-kund. Testplanens rad 6 säger "inga anrop till `/api/crm`", och din regel
+är att inget oförklarat 4xx ska stå där. Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Webben får en egen väg, `GET /api/snajp-support/crm/tillgang`, som frågar backenden åt
+skalet och svarar 200 med beskedet: `ja`, `saknas` eller `aktiveras`. Tre väntade besked är inte två fel.
+Ett annat svar (utloggad, backenden nere) skickas vidare som det är. Backendens `/v1/me` är orörd: den
+är en del av kundens API, och en extern integration ska fortfarande få 403 när tillägget saknas.
+
+**Det som valdes bort.** Att låta webben avgöra ur arbetsytans `addons` utan att fråga: provperioden
+räknas bara i backenden, så en kund i provperiod hade fått nej. Att dölja felet i konsolen går inte från
+en sida.
+
+**I koden.** `lib/crm/tillgang.ts` (vad backendens svar betyder, fyra nodtester),
+`app/api/snajp-support/crm/tillgang/route.ts` (bakom `proxyAsTenant`, så INV-SEC-010 ser grinden),
+`components/crm/app/Tillagg.tsx`, och förhandsvisningens svar. Sedd i förhandsvisningen och den publika
+demon: vägen svarar 200, inget anrop går till `/v1/me`, sidan om tillägget visas som förut i 1440 och 390,
+och konsolen är tom. Inte sedd inloggad mot en riktig backend: det kräver en databas, och prövas i
+kundbesöket hos testkunden när PR 120 är släppt.
+
+---
+
+## 2026-12-01 — Översikten räknar Att bearbeta som listan visar (Sebbes agent; Anton avgör resten)
+
+**Det som var fel.** I det nya gränssnittet sa Leads-översikten "Att bearbeta 2 av 2 leads i listan", och
+listan under den visade 0. Listan lägger provkörda leads (`origin` `test`) i vyn Testyta, och översikten
+räknade med dem. Sett i kundbesöket hos testkunden i main 2026-12-01.
+
+**Beslutet.** Översikten räknar som listan visar. Backendens fördelning (`listvy.fordelning`) bär två nya
+fält, `provkorda` och `status_provkorda`, och det nya gränssnittets översikt drar av dem
+(`lib/crm/iris/fordelning.ts`). De gamla fälten är orörda, så arbetsytans översikt räknar som förut: där
+står provkörda leads i samma lista som de andra, märkta Provkörning. Alternativet, att ändra vad de gamla
+fälten räknar, hade flyttat arbetsytans tal utan att någon bett om det.
+
+**Godkända utkast, samma dag.** Listan tar också bort leads vars utkast är godkänt (de bor under Skickat,
+LR-031), och det gjorde inte översikten. Fördelningen bär nu också `status_godkanda`, härlett med samma
+funktion som listan använder (`utkaststatus.harled`), ur en fråga till (`storage.utkast_lagen`, som listan
+redan ställer). En provkörd rad med godkänt utkast står bara bland de provkörda, så att den dras av en
+gång. Kostnaden är en fråga per översiktsladdning; alternativet, att låta översikten hämta hela listan och
+räkna i webbläsaren, är det fördelningen byggdes för att slippa (9,6 MB i sex anrop, 2026-11-15).
+
+**Att avgöra av Anton.** "Av N leads i listan" räknar alla synliga rader utom de provkörda, alltså också
+kontaktade och vunna. Det är som förut, men säg till om raden ska betyda något annat.
+
+**I koden.** `snajp-support/app/leads/listvy.py` och `app/api/leads.py` (`prospekt_fordelning`), fem tester i
+`tests/leads/test_listvy_fordelning.py` och ett i `tests/api/test_massatgarder_api.py` som jämför
+fördelningen med listans rader genom HTTP-lagret. `lib/crm/iris/fordelning.ts` med fem nodtester,
+`IrisOversiktVy.tsx`, och förhandsvisningens svar, som nu räknar på samma rader som dess lista
+(`app/forhandsvisning/crm/svar/oversikt.ts`, `iris.ts:aktivaRader`). Sedd i förhandsvisningen i 1440 och
+390: översikten säger 17, och listans vy Att bearbeta bär 17 rader. Förut stod det 29.
+
+---
+
+## 2026-12-01 — En besökare kan inte märka sin chatt som test (Sebbes agent, funnet under driftprovet i main)
+
+**Det som var fel.** Den publika chattvägen (`app/api/snajp-support/chat/route.ts`, anonym med flit enligt
+INV-SEC-010) tog bort `arbetsyta` ur besökarens begäran men skickade `is_test` vidare orörd. Chattfönstret
+märker aldrig en besökares fråga som test, och kommentaren där säger att ingen annan anropare ska kunna
+sätta fältet. Servern höll inte det löftet: den som postade direkt till vägen kunde sätta fältet själv. Jag såg det
+2026-12-01, när jag läste vägen för att pröva prisfrågan på snajp.se som en besökare (handoffen § 2.1
+steg 2).
+
+**Vad fältet styr i backenden.** En testmärkt körning räknas inte som kundvolym, ärendet visas inte bland
+kundens ärenden om kunden inte valt att visa testärenden, och agenten får kundens rättningar från
+testchatten i sin prompt (kalibreringsblocket i `snajp-support/app/agent/support_agent.py`). Det sista är
+avsett för kunden själv, som tränar agenten i testchatten, inte för kundens besökare.
+
+**Beslutet.** Den anonyma vägen tar bort `is_test`, oavsett värde, på samma sätt som `arbetsyta` sedan
+2026-10-05. Backenden ändras inte: en kund som integrerar `/api/chat` med sin egen nyckel får fortfarande
+märka sina egna prov, och det är så driftproven i main görs (`scripts/snajps_egna_kunder.py fraga`).
+
+**Varför det hände, och vad som hindrar nästa.** Ingen tog bort en kontroll. Fältet lades till i
+backendens schema (Fas 2.5), och den anonyma vägen rördes inte. En rättning som bara stryker `is_test`
+lämnar samma fälla gillrad för nästa fält. Därför står nu varje fält i `ChatRequest` i en av två listor i
+`lib/snajp/anonymChatt.ts`: det en besökare får sätta (`message`, `subject`, `channel`, `customer_email`,
+`customer_name`, `attachments`) och det den anonyma vägen tar bort (`arbetsyta`, `is_test`, `sida`). Ett
+test i INV-SEC-010 läser schemat och fäller ett fält som inte står i någon av dem, så att den som lägger
+till ett fält måste ta ställning. `sida` hamnade i den andra listan av samma skäl som den finns: servern
+sätter den för en inloggad kund i Hjälp och fel, och en besökare har ingen sådan sida.
+
+**Varför vägen inte bygger om begäran av bara de tillåtna fälten.** Det hade varit strängare. Men
+begäran bär också sådant som inte står i schemat (`tenant`, som Next-vägen läser för att välja nyckel, och
+`session_key`), och i dag går den vidare som den kom, minus det som tas bort. Klassningen ger skyddet mot
+felet som faktiskt inträffade utan att ändra vad som skickas för en vanlig besökare. Vill du ha den
+strängare formen är det ett eget, litet arbete ovanpå samma listor.
+
+**Bedömning.** Låg risk: ingen annans data nås, och takten gäller som förut eftersom den inte läser
+fältet. Luckan står kvar i main tills PR 120 släpps. Jag har inte använt den.
+
+**I koden.** `lib/snajp/anonymChatt.ts` (`BESOKARENS_FALT`, `BARA_INLOGGADE_FALT`, `rensaAnonymChatt`), sju
+nodtester i `lib/snajp/anonymChatt.test.ts`, anropet i `app/api/snajp-support/chat/route.ts` före
+`proxyToBackend`, och två tester i `tests/invariants/test_inv_sec_010.py` som Verify kör:
+`test_anonym_chatt_tar_bort_falt_som_bara_inloggade_far_satta` (anropet och listan) och
+`test_varje_falt_i_chattens_begaran_ar_klassat` (schemat mot listorna). Båda är prövade mot inlagda fel:
+ett struket fält, ett nytt oklassat fält, ett fält i båda listorna och ett bytt fältnamn fäller dem.
+
+**Prövat i drift lokalt 2026-12-01.** `lib/snajp/anonymChattVag.test.ts` kör själva vägen i nod och läser
+vad den skickar vidare (fem tester; två av dem faller om `is_test` stryks ur listan). Dessutom i den
+riktiga Next-processen mot backenden i minnet med fejkmodell (`snajp-support/lokal_support.py`): samma
+begäran med `is_test`, `arbetsyta` och `sida` satta gav ett testmärkt ärende när den gick direkt till
+backenden med kundens nyckel, och ett omärkt när den gick genom webbens anonyma väg. Chatten på
+`/support` är sedd i bild med fråga och svar genom den ändrade vägen, 1440 och 390, utan konsolfel.
+Bilderna visar inget nytt: ändringen har ingen yta, och det var det som skulle ses.
+## 2026-12-01 — Chatten ska tåla 100 frågor och många besökare, utan felkoder och utan att låsa sig (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Taken för den anonyma chatten räknas i frågor i stället för
+LLM-anrop och höjs: 150 frågor per chattsession och timme, 500 per dygn, 600
+per adress och timme, och 400 per kund och timme på en egen räknare
+(`SUPPORT_CHATT_TIMTAK_<SLUG>` per kund). Den publika demon behåller sina tal
+(20, 60 och 40). Tolv svar tas fram åt gången i stället för fyra, och den som
+väntar i kö får veta det. Chatten visar bara egna besked på besökarens språk,
+aldrig serverns text eller en statuskod. En fråga som fallit går att skicka
+igen direkt, och ett svar som dröjer läggs in i samtalet när det kommer.
+
+**Resonemanget.** Sebbe 2026-12-01 om supportwidgeten: "Den får inte ge
+felkoder eller bli slö efter 100 frågor. Säkerställ att den inte låser sig.",
+och "Den ska kunna hantera många olika frågor samtidigt." Genomgången samma dag
+visade att en besökare stoppades efter ungefär 20 frågor per timme (taken
+räknade LLM-anrop, och ett svar är runt fem), att fyra svar togs fram åt
+gången, att "Oväntat svar från servern (status N)." och "Tidsgräns överskriden
+(10 min)." kunde hamna i chattbubblan, och att samma frågetext kunde svara med
+ett dött jobb i upp till en timme. Sebbe godkände designen med talen
+2026-12-01 ("Ja, godkänn"). Talen är Claudes förslag och har inte mätts mot
+riktig trafik.
+
+Samma beställning ber också om smartare och fylligare svar och om snabbare
+lärande. Det är egna delar som inte är påbörjade: de ändrar vad agenten läser
+och skriver och kräver mätning före och efter.
+
+**Ersätter.** Talen i beslutet 2026-12-01 "Den anonyma chatten får tak per
+besökare och ett dubbelsändningsskydd". Skyddet i övrigt står kvar.
+
+**Inte beslutat.**
+- **Dygnsbudgetens storlek.** Budgeten är det tak som nås först: produktionens
+  2 miljoner tokens per kund och dygn räcker till ungefär 75 svar, räknat ur
+  `docs/KOSTNADER-SPRAKMODELL.md`. Hundra frågor i ett samtal går alltså inte
+  att nå i produktionen förrän budgeten höjs för kunden. Förslaget är 20
+  miljoner tokens per dygn för kunder med widgeten (omkring 120 kr per kund och
+  dygn som mest). Kostnadstaken är Antons (2026-11-21).
+- **Vart grenen ska.** Arbetet ligger på `widget/chatt-stabilitet`, skapad från
+  `development`. Antons handoff 2026-11-30 säger att `development` ska ligga
+  orörd. Grenen är inte pushad.
+- **Provet mot development med riktig modell.** Se "Inte visat" nedan.
+
+**Visat och inte visat.** Lokalt, genom Next-proxyn som widgeten, mot
+fejkmodell med en sekunds paus per steg, tolv arbetare, minneslagring och en
+Redis-ersättare (`scripts/chattprov.py`, `snajp-support/lokal_chattprov.py`):
+100 frågor i ett samtal gav 100 svar utan att någon nekades, med medianen 4,36
+sekunder för de tio första och 4,15 för de tio sista. Trettio besökare med tre
+frågor var gav 90 svar utan att någon nekades, också med alla bakom samma
+adress; längsta väntan var 16 sekunder. Inte visat: Postgres (testerna i
+`tests/db` är skrivna men körs först i CI), en riktig modell, en riktig Redis
+(gränsen för kölängden och återhämtningen efter ett Redis-avbrott), och att
+Railways kant ger två besökare olika adress.
+
+Avbrottsprovet hittade ett fel som fanns sedan förut och som är rättat här:
+startade Redis om utan sina data letade köns läsare efter en grupp som inte
+fanns, för alltid, och nya frågor lades i en ström som ingen läste.
+
+**I koden.** `snajp-support/app/api/rate_limit_db.py` (`anonyma_chattscopes`,
+`chatt_kundtak`, `Scope.per_fraga`), `app/api/chat.py` (kön, koderna,
+`uppgivet_strom_jobb`, `KOTID_GRANS_S`), `app/jobs/store.py`
+(`hitta_reserverat`, `slapp_reservation`, `kotid_s`), `app/jobs/stream.py`
+(`kolangd`, `_aterskapa_grupp`), `app/chattlarm.py` (`bokfor_stopp`),
+`app/minne/arbetsminne.py` och `app/storage/*` (historiken i en fråga),
+`lib/snajp/chattbesked.ts`, `lib/snajp/chattfas.ts`, `lib/snajp/samtalslista.ts`,
+`lib/snajp/anonymtak.ts`, `components/snajp/SupportChat.tsx`,
+`scripts/overvakning.py` (`WIDGET_NYCKEL`). Design:
+`docs/PLAN-CHATT-STABILITET-2026-12-01.md`. Guide: `docs/WIDGET.md`.
+
+En sak att känna till för den som anropar api:t direkt: felsvaren från
+`POST /api/chat` (403, 429, 503) har nu formen
+`{"detail": {"message": ..., "kod": ...}}`, förut en sträng.
+
+---
+
 ## 2026-12-01 — Kunskaps-API:t följer kodbasens regler, inte beställningens form (Sebbe)
 
 **Beslut.** Det versionerade API:t mot kunskapsbasen (`/api/knowledge/v1`) byggs
@@ -65,6 +675,9 @@ utanför Railway, `LOG_FORMAT=json` i main, gallring och reservmodell
 
 ## 2026-12-01 — Den anonyma chatten får tak per besökare och ett dubbelsändningsskydd (Sebbe; talen är Claudes förslag)
 
+*Talen nedan ersattes samma dag av beslutet "Chatten ska tåla 100 frågor och
+många besökare": taken räknas i frågor och är högre. Skyddet i övrigt gäller.*
+
 **Beslut.** Widgeten och kundernas chattlänkar får egna tak per chattsession
 (100 LLM-anrop per timme, 300 per dygn) och per adress (200 per timme), ovanpå
 kundens timtak. Ett anrop bokförs redan när frågan tas emot. Ett meddelande som
@@ -95,6 +708,477 @@ bara som avtryck. Ingen captcha, och hur Railways kant skriver adresshuvudena
 
 ---
 
+## 2026-11-30 — Hjälpens agent svarar för det gränssnitt kunden står i (handoffen § 6; Sebbes agent, Anton avgör det som står sist)
+
+> När § 2 till § 5 är klara och verifierade: få Snajps egen supportagent fullt fungerande (kunden
+> `snajp-hjalp`, Hjälprutan, `docs/PLAN-HJALPRUTAN-2026-11-25.md`, och chatten på snajp.se med
+> kunskapsbasen i `snajp-support/app/tenants/snajp_kb.py`).
+
+**Det som var fel.** Hjälprutan, dess vägar och spärrarna mellan kunder var byggda och testade. Kunskapen
+bakom var det inte. Hjälpens 16 artiklar beskrev bara arbetsytan, det klassiska gränssnittet. En kund i
+Snajp CRM hade fått höra om "Meny längst ned i sidomenyn" och åtta flikar som inte finns där. Agenten fick
+heller inte veta var kunden stod: planen (del 2) säger att sidans sökväg ska följa med frågan, men bara
+felrapporten bar den.
+
+**Besluten, med skälen.**
+
+- **Två uppsättningar produkthjälp, och agenten ser bara den ena.** En arbetsyta har ETT gränssnitt
+  (`lib/vaxling.ts`), så en artikel om det andra är aldrig ett rätt svar. De 17 nya artiklarna om Snajp CRM
+  ligger i `snajp_hjalp_crm.py`, de 14 om arbetsytan står kvar, och båda är märkta med `yta`. Sökträffarna
+  går genom `snajp_hjalp.for_ytan`, som tar bort det andra gränssnittets artiklar. Alternativet, en artikel
+  per ämne med två avsnitt, hade lämnat valet åt modellen. Ett urval i kod kan inte välja fel.
+- **Sidan följer med frågan, men sökvägen når aldrig prompten.** Klienten skickar sökvägen utan söksträng
+  (`renSida`). Backenden slår upp den i en fast tabell (`snajp_hjalp.plats`) och skriver bara gränssnittets
+  och sidans namn i ärendekontexten. En sökväg är text ur klienten, och text ur klienten i Snajps egen
+  agents prompt är en väg in för den som vill styra agenten. Bara hjälpens kund läser fältet: en annan
+  kunds chatt får aldrig raden. Sidans namn läggs också till korta frågor, så att "Hur godkänner jag det
+  här?" på sidan Utkast hittar artikeln om utkast.
+- **Artiklarna om Snajp CRM är bundna till källan.** Varje artikel räknar upp knapparna den nämner och
+  filerna de står i, och ett test kräver att varje knapp finns ordagrant i källan. Byter någon namn på en
+  knapp faller testet och pekar på artikeln. Skälet står i filens egen regel sedan förut: "annars beskriver
+  agenten en knapp som inte finns". Den regeln hade ingen vakt.
+- **Snajps egna kunskapsbaser följer sina filer vid uppstart** (`app/tenants/egen_kb.py`). Förut nådde en
+  ändrad artikel databasen bara när någon körde ett skript i varje miljö. Det glömdes två gånger: en
+  rättelse om kvitton nådde aldrig development (2026-10-05), och 2026-11-30 bar development åtta artiklar
+  med gammal text. En artikel om gränssnittet måste dessutom byta text i samma deploy som gränssnittet.
+  Uppstarten skapar aldrig en kund: att skapa `snajp-hjalp` i en miljö är fortfarande ett driftsteg. Två
+  processer som synkar samtidigt lämnar en rad per rubrik; det läks efter skrivningarna i stället för att
+  låsas bort, eftersom lagringslagret saknar ett lås som båda lagren (Postgres och minnet) delar.
+- **Sökningen prövas mot riktig svensk fulltext.** 63 frågor som kunder ställer, med artikeln som ska
+  hittas (`tests/sokfragor.py`), körs mot Postgres i CI (`tests/db/test_hjalp_kb_sok.py`). Provet fann
+  fem missar innan något var ute: ordstamningen gör inte "priset" till "pris", så frågan "Vad är priset?"
+  hittade INGEN artikel på snajp.se, och ordet "hittar" i "Var hittar jag …?" står i så många artiklar att
+  den rätta drunknade. Artiklarna har fått orden kunderna använder. Regeln i frågefilen: en miss är ett
+  fynd om artikeln, så artikeln rättas, inte frågan.
+
+- **Hjälpens frågor går aldrig genom svarscachen.** Cachens nyckel är kund, versioner och frågans vektor.
+  Gränssnittet står inte i den, så en kund i arbetsytan hade fått svaret som skrevs för Snajp CRM på samma
+  fråga. Cachen står i skuggläge i båda miljöerna i dag, så ingen har fått ett sådant svar, men
+  skuggmätningen hade räknat träffarna som riktiga. Hellre ingen cache för hjälpen än gränssnittet i
+  nyckeln: hjälpens volym är liten, och nyckeln delas av alla kunder.
+
+**En oberoende granskning** (en egen agent med ändringen men inte mina slutsatser) hittade elva saker innan
+något pushades. Ingen var allvarlig i dag, alla är rättade och låsta av tester: cachen ovan; en ny
+kontotoken som skuggades av en död projekttoken på raden före; filens rättigheter som tappades när
+`.env.deploy` byttes in (Linux och macOS); arbetsytans okända sidor som fick heta Översikt; Snajps
+omdöpta artiklar som hade legat kvar hos hjälpens kund; synken som bara jämförde texten (en ändrad
+kategori nådde aldrig basen) och som tog bort den gamla raden innan den nya fanns; sidans namn som
+försvann för en fråga på engelska och kunde tränga undan svaret på en fråga om något annat; och ett
+för långt `sida` som gav 422 för hela chatten.
+
+**Den publika basen (snajp.se), det som rättades.** Nivån "Till bokat möte" beskrevs som att agenten för
+dialogen fram till ett möte. Koden köar uppföljningarna också på den nivån (`MEETING_REQUIRES_HANDOFF`),
+och texten säger nu det. "Hitta rätt på arbetsytan" beskrev en meny som inte finns i något av gränssnitten
+och hänvisar nu till Hjälp och fel. Demon står med sin adress (snajp.se/demo). Inga priser är tillagda.
+
+**Sett i bild** (1440 och 390, ljust och mörkt): Hjälp och fel i Snajp CRM. Bilderna visade att kundens
+egen fråga stod mörk på mörk bubbla där: designsystemets återställning ger varje stycke en egen textfärg,
+så stycket ärvde inte bubblans. Rättat i `SupportChat.tsx` och sett igen.
+
+**Att avgöra av Anton.**
+
+1. Erbjudandet i Snajps egna mejl säger två månaders provperiod (ditt beslut 2026-11-30). Webbplatsens FAQ
+   och chatten på snajp.se nämner ingen provperiod och lämnar frågan till en människa (`lib/faq.ts` bär en
+   kommentar om att inget ska lovas förrän det är bestämt). Den som fått mejlet och frågar chatten får
+   alltså inget ja. Ska FAQ och kunskapsbasen säga två månader?
+2. Den publika basen säger "inga köpta listor". Kedjan använder ett bolagsregister som filter (merinfo,
+   senare allabolag). Stämmer formuleringen med hur du vill beskriva det?
+3. Menyn under företagsnamnet i Snajp CRM står kvar öppen när man valt Hjälp och fel, och på en telefon
+   ligger den då över rutans överkant tills man trycker någon annanstans. Det är designsystemets beteende i
+   ett utfällt sidhuvud, inte ett fel i rutan. Bild: `docs/crm/bilder/fas6/60-hjalp-crm-oppen-390.png`.
+4. Uppstartens synk skriver i databasen vid varje start där filen ändrats, och en filartikel som någon
+   ändrat för hand i basen skrivs då över (rubrikerna loggas). Vill du hellre att det sker i
+   migrationsjobbet än i api-tjänstens uppstart?
+5. Att känna till innan svarscachen slås på: frågor med arbetsytans siffror (`arbetsyta`) går genom samma
+   cache, och nyckeln bär inte dem heller. Inte ändrat här.
+
+## 2026-11-30 — Railway-tokenen läggs på rätt rad av ett skript som frågar Railway först (Sebbe)
+
+> Jag har skapat en access token idag som heter Sebbe_Token, anton har döpt den till det. Använd
+> API-skillen för att hjälpa mig lägga nyckeln på rätt ställe.
+
+Railway har projekttoken, kontotoken och teamtoken, och de ser likadana ut. På fel rad avvisas en gällande
+token på varje fråga, och det ser ut som en död token. `scripts/railway_token.py --satt` läser tokenen dolt
+i terminalen, frågar Railway vad den är och skriver den på raden som hör till slaget
+(`RAILWAY_PROJECT_TOKEN` eller `RAILWAY_TOKEN`). Den skrivs aldrig ut, går aldrig som argument och aldrig
+genom en chatt. Utan flagga mäter skriptet det som står i filen och visar längd och en kort sha256.
+
+Två fel i det gamla upptäcktes på vägen. `set_railway_token.py` skrev tokenen också när Railway sagt nej:
+svaret var ett par, och ett par är alltid sant. Och i en git-worktree skrev skripten nycklar till en
+`.env.deploy` i worktreens egen katalog, som försvinner när den städas. `railway.env_deploy()` pekar nu på
+huvudkatalogens fil för det som går genom `railway.py` och `railway_provision.py` (tokenen, `env_read`,
+`env_set`). Skript som själva skriver sökvägen läser fortfarande worktreens.
+
+Railways nej till en projekttoken som inte finns är "Project Token not found", inte "Not Authorized"
+(uppmätt 2026-11-30 med ett påhittat värde). `railway.gql` räknar nu båda som ett nej till tokenen.
+
+Utfallet 2026-11-30: tokenen ligger på `RAILWAY_PROJECT_TOKEN`, och Railway svarar projekttoken, projektet
+brave-passion, miljön main. Den ser bara miljön main. Ingenting är skrivet i main.
+
+**Driftstegen går genom API:erna, inte genom ett skal eller en egen databasanslutning.** Handoffens § 2.1
+steg 1 och 2 är skrivna för `railway ssh`. Railways CLI går inte att köra på Sebbes dator, och en
+skrivskyddad läsning av mains databas stoppades av agentens behörighetsspärr, som inte kringgås.
+`scripts/snajps_egna_kunder.py` gör samma sak genom `/api/keys` och `/api/kb` (masternyckeln och kundens
+egen nyckel, som `railway_tenantnyckel.py`) och genom Railways API (projekttokenen). Basen fylls av samma
+kod som backenden kör vid uppstart, med en lagring som talar med API:t. Tre val med skäl:
+
+- Kunden skapas med `kraver_avtal: false` i samma anrop som utfärdar nyckeln. Hjälpen är Snajps egen
+  kund, och med avtalsgrinden på svarar agenten 403 på varje fråga. Fanns kunden redan med grinden på
+  stoppar skriptet, eftersom en upsert aldrig rör en befintlig kunds flagga.
+- Nyckeln sätts på web i ett eget steg, sist. Sätts den före basen är fylld möter kunderna en agent med
+  tom bas.
+- `--fran-gren origin/main` fyller chatten på snajp.se ur den grenens fil. En text som inte är granskad
+  och mergad ska inte nå produktionen genom ett driftsteg; den kommer med releasen.
+
+## 2026-11-30 — En kund utan arbetsyta når inte CRM:et, och demonyckeln aldrig (Anton)
+
+> Varning: `tillgang.py:13-15, 52-53` släpper igenom en kund utan arbetsyta. Pröva att det inte går att
+> utnyttja.
+
+Prövat (handoffen 2026-11-30 § 5): det gick. Demonyckeln står som standardvärde i `config.py` och hör till
+demokunden, som saknar arbetsyta. Med den svarade `GET /api/crm/v1/me` 200 med alla omfång, och det gick att
+skapa CRM-nycklar, skriva bolag och personer och registrera webhooks. En kund upplagd med skript, eller vars
+arbetsyta tagits bort, hade hela CRM:et utan tillägget.
+
+**Regeln nu:** utan arbetsyta är svaret nej (`tillgang.avgor`). Skälet till den gamla regeln var att en kund
+från före arbetsytorna inte skulle fällas, men CRM:et är nytt och ingen sådan kund har haft det. Ett undantag
+är uttryckligt: `CRM_UTAN_ARBETSYTA` räknar upp kunder på id eller slug. Demokunden går inte att undanta, och
+demonyckeln avvisas dessutom i `require_crm_nyckel`.
+
+Agentens val, att pröva av Anton:
+
+- **Stängt som standard i stället för en lista över spärrade.** Mätt i development-spegeln (bara läsning):
+  27 av 63 kunder saknar arbetsyta, ingen av dem har en rad i en CRM-tabell eller en CRM-nyckel, och ingen
+  arbetsyta har tillägget `crm`. Ingen tappar något.
+- **Plattformsadminens demovy** kör med demonyckeln och får nu "tillägget saknas" på CRM-sidorna, som en
+  Leads-kund utan CRM. Den publika demon är påhittad i webbläsaren och påverkas inte.
+
+Tester: `snajp-support/tests/crm/test_tillgang_utan_arbetsyta.py`.
+
+---
+
+## 2026-11-30 — Kundens data tas som den är, och inget faller bort utan besked (Anton)
+
+> kontrollera att en kund verkligen kan använda vårt API för att lägga in sina kundlistor och data från
+> egna system (även egengjorda), att datan dyker upp rätt hos oss, med så lite bortfall och så hög
+> anpassning som möjligt. Hårdtesta.
+
+Mätningen står i `docs/crm/HARDTEST-KUNDDATA-2026-11-30.md`: 120 påhittade bolag med känt facit, skrivna i
+tolv former som kunder har, 25 920 värden. Före rättningarna sparades 10 910 rätt (42,1 %), fem former gick
+inte in alls och 1 432 värden föll bort utan att svaret sa något. Efter: 25 920 rätt.
+
+**Regeln som testerna håller:** ett värde som går att tolka sparas rätt, ett som inte går att tolka står som
+fältfel på sin rad och resten av raden sparas, en kolumn som ingen regel läste står i svarets
+`unmapped_fields`, och ett fel värde sparas aldrig tyst.
+
+Vad det betyder i koden (`snajp-support/app/crm/adaptrar.py`, `falt.py`, `synk.py`, `app/api/crm_v1.py`):
+
+- CSV läses i UTF-8, UTF-16, Windows-1252, Mac Roman och DOS-kodningen CP850, i samma ordning som webbens
+  listimport (`lib/leads/importfil.ts`, som fick CP850 i samma ändring), så att samma fil läses lika på båda
+  ställena. En Excel-fil ger 415 med besked.
+- Det en riktig databas inte tar emot fäller inte längre hela satsen: NUL och halva tecken tas bort
+  (`falt.rensa`), och ett tal som kolumnen inte rymmer är ett fältfel på sin rad.
+- Rubriker jämförs utan skiftläge, skiljetecken och å, ä, ö, efter den exakta jämförelsen. Kundens egen
+  mappning går alltid före.
+- Flyttal ur kalkylblad och pandas läses som koden de var. Excels löpnummer är ett datum; ett litet tal i
+  ett datumfält är ett fel, inte 1970-01-01. Platshållare (`-`, `N/A`, `nan`) är tomma celler.
+- Mappningen fick `faktor`, för omsättning i tusental kronor. Rubriken `Omsättning (tkr)` räknas om.
+- Ett värde som ett uppslag inte känner räknas upp i svaret (`unrecognized_values`). Förut blev en okänd
+  status tyst en kund. Det är inget fältfel: leverantörernas standardmappningar räknar med okända
+  kategorier (Lime, Dynamics, Salesforce), och ett fel på varje rad hade gett en supportrapport per synk.
+- Rimlighetsgränser: högst 9 999 999 anställda, och ett tal i ett datumfält måste bli ett år mellan 1900
+  och 2100. Ett telefonnummer i kolumnen för antal anställda sparades annars som 701 miljoner.
+- **Samma fil, samma utfall.** Korpusens filer går också genom webbens listimport
+  (`lib/leads/importkunddata.test.ts`): varje fält rätt på varje rad i alla sju filformer. API:t läser nu
+  datum som webben gör (månadens namn, en månad utan dag, tvåsiffriga år, amerikansk ordning avgjord av
+  kolumnen), och de två delar en lista av datum (`lib/leads/fixtures/kunddata/datum.json`) och samma
+  tomma celler. Webben fick tre rättningar: ett telefonnummer som flyttal (`701740605.0`) sparades som
+  ett annat nummer, utan anmärkning.
+- `upptagna.orgnr_nyckel` läser momsformen och tal rätt. Förut gav `SE556036079301` en nyckel av fel
+  siffror, så att en befintlig kund i kundlistan inte kändes igen och kunde importeras som ett nytt lead.
+
+Agentens val, att pröva av Anton (står med skäl i mätrapportens avsnitt "Att avgöra av Anton"):
+
+- **En tidpunkt i UTC blir dagen i Sverige.** Rätt för svensk midnatt skriven som UTC (`23:00Z`, vad
+  JavaScript ger), fel för dagens sista sekund i UTC. Rena datum, midnatt i UTC och tidpunkter med egen
+  tidszon påverkas inte.
+- **Av flera mejladresser i ett fält gäller den första**, som redan gällde för telefon.
+- **Leads-kundens väg är inte byggd.** Det är Antons beslut (handoffen § 5): tillägget, eller ett eget
+  omfång för import utan CRM. Förslaget står i mätrapporten.
+- **DOS-kodningen gissas på byten**, och kan i teorin ta fel på en Windows-fil helt utan å, ä och ö.
+- **`24-01-31` är inget datum i API:t** (bindestreck och tvåsiffrigt år kan vara två dagar). Webbens
+  listimport läser det som den 24 januari 2031, vilket ett befintligt test låser. Att avgöra av Anton.
+- **`mappa` fångar varje oväntat undantag i en tolk** och gör det till fältfelet `varde_ogiltigt` på sin rad
+  (loggat). Ett värde får aldrig fälla hela satsen; en webbadress med hakparentes gjorde det.
+- **En rubrik med frågetecken (`Kund?`) träffar aldrig den lösa jämförelsen.** Den är en ja/nej-kolumn.
+
+**Den oberoende granskningen** (en egen agent utan min bild av koden) hittade nio saker efter att mätningen
+var grön, bland dem en regression som var min: SNI-koden `36.000` kortades till `36`. Alla är rättade och
+låsta av tester; listan står i mätrapporten. Lärdomen: en mätning mot en korpus jag själv skrivit hittar
+det jag tänkt på. Det jag inte tänkt på hittade en läsare som inte delade min bild.
+
+**Ett fel i bygget, hittat av Verify och inte av § 5:** `httpx2` 2.17.0 kom 2026-11-30, och från den tar
+OpenAI-SDK:ns klient inte emot en tidsgräns ur paketet `httpx`. Varje LLM-klient kastade då `TypeError` i
+bygget, och ett nytt bygge av api får felet i drift (Dockerfilen installerar utan låsfil; inte prövat i en
+miljö). `app/agent/llm.py` bygger nu tidsgränsen med SDK:ns egen typ. Underberoendet är inte låst i
+`requirements.txt`; rättningen gör låsningen onödig för det här felet, men nästa version kan bryta något
+annat. Om underberoendena ska låsas (en låsfil) är Antons att avgöra.
+
+**En rättelse om § 4:** databastestet för autopilotens liggare (`tests/db/test_autopilot_liggare_db.py`)
+stod inte i Verifys lista över databastester och hade aldrig körts mot Postgres, tvärtemot vad handoffen sa.
+Det står i listan från och med den här ändringen, och gick igenom första gången det kördes (2026-11-30).
+
+---
+
+## 2026-11-30 — Frågan om autopiloten efter tre godkända utkast, och potten (Anton)
+
+> Efter de 3 första godkända utkasten får kunden en dialogruta som frågar om den vill sätta igång Iris
+> på autopilot [...] reglage för hur långt Iris får gå [...] reglage för antalet 1 till 50 per dag
+> [...] alla leads som inte används av autopiloten samlas i en pott [...] "Påminn mig senare":
+> påminnelsen kommer först om 1 dag, sedan om 2 dagar, sedan varje vecka, tills kunden valt något högre
+> än första utkast
+
+I koden (handoffen 2026-11-30 § 4.2): reglerna i `snajp-support/app/leads/autopilotforslag.py`, API:t i
+`app/api/leads_autopilot.py`, dialogen i `components/crm/app/iris/AutopilotForslag.tsx`. Ramen bär
+dialogen, så den kommer på vilken CRM-sida kunden än står och direkt efter det tredje godkännandet.
+Spara slår på autopiloten med nivån och antalet. Tillståndet (antal "senare", nästa påminnelse,
+avstängd) ligger i kundens leadsinställningar under `autopilotforslag`.
+
+Agentens val, att pröva av Anton:
+
+- **"Möte" förklaras, den får inget eget beteende** (handoffens § 7 punkt 3 väntar på Anton). Nivån går
+  att välja och sparas som `meeting`, och texten säger att Iris tills vidare gör som vid Första
+  kontakten (`autonomy.py: MEETING_REQUIRES_HANDOFF`).
+- **Den som sparar men stannar på utkast får frågan igen om en vecka.** Specifikationen säger att
+  påminnelsen kommer tills kunden valt något högre än första utkast, och "Fråga inte igen" finns för
+  den som inte vill.
+- **Att stänga dialogen med krysset räknas som "Påminn mig senare".**
+- **Avstängningen finns på två ställen:** en lågmäld länk i dialogen ("Fråga inte igen") och en rad sist
+  i Autopilot-kortet under Inställningar, Målgrupp och automation, där den också slås på igen.
+- **Frågan ställs bara till den som får ändra kundens inställningar:** inte läsrollen, inte
+  plattformsadmin i ett kundbesök eller i demovyn, inte demoytor och inte den publika demon.
+- **Dialogen lovar ingen körning som inte kommer:** är miljöns lås (`LEADS_AUTOPILOT`) av säger den
+  det, och valet sparas ändå. Så är det i main i dag.
+- **Potten är byggd men avstängd (`LEADS_POTT`, av som standard).** Med låset på räknas taket per vecka:
+  varje dag från måndag lägger dagstaket (50) i potten, allt som bokats sedan måndag dras av, och på
+  måndag börjar den om. Det låter en kund beställa mer än 50 på en dag ur det den sparat (som mest sju
+  dagars tak på en söndag), vilket är en ändring av dagstaket från 2026-11-29. Därför står den bakom ett
+  lås tills Anton sagt att det är så potten ska fungera. Dialogen nämner potten bara när låset är på.
+- **Godkända utkast räknas som köposter med ett mänskligt godkännande eller som redan gått ut.** Ingen
+  ny tabell.
+
+---
+
+## 2026-11-30 — Autopilotens uppföljningar dras av kvoten, och autopiloten dubblar inte (Anton)
+
+> Det ska gå att generera uppföljningar själv, och då görs de inte automatiskt av autopiloten. Men
+> autopiloten måste kunna följa upp själv, och då dras uppföljningarna av kvoten.
+
+**Hur det faktiskt har fungerat (handoffens § 4.3 steg 1, utrett i git-historiken 2026-11-30):** ingen
+version av körningskoden har skrivit, schemalagt eller räknat uppföljningar. De har alltid skrivits av
+ett eget svep: `follow_up_generator.py` kom med `71fb992e` (2026-08-27) med svepet en gång i timmen, men
+svepet startade bara med `SEND_QUEUE_POLL_SECONDS` satt, och den var osatt i båda miljöerna, så ingen
+uppföljning skrevs före `29c03dbf` (2026-10-08), då svepet började gå var tionde minut. `01d59a59`
+(2026-10-31) stänger uttryckligen ute körningar från uppföljningsgrenen (`not batch_id`). Det som kan ha
+sett ut som att uppföljningarna ingick i körningarna: kampanjattrappen från maj hade en sekvens (dag 0, 4
+och 11), inställningen "uppföljning efter N dagar" står bredvid "utkast automatiskt" per leadtyp sedan
+2026-10-02, och uppföljningarna står i samma granskningskö som körningarnas första mejl. Dagstaket
+räknade inte uppföljningarna alls.
+
+**Vad som ändras (handoffen § 4.3):**
+
+- **Svepets uppföljningar är autopilotens, och var och en bokas som en mot dagens tak**, i samma liggare
+  och under samma lås som körningarna (`dagstak.boka_uppfoljning`, liggarens scope `uppfoljning`). Ryms
+  den inte skrivs den inte nu, ingen modell körs, och tråden prövas i nästa svep. En uppföljning som
+  aldrig blev ett utkast (stoppad av en grind) släpper sin bokning.
+- **En uppföljning kunden själv skapar** (Skapa uppföljning, Skapa om utkast) bokas inte, och tråden
+  lämnar autopiloten sedan i fred (`dagstak.markera_manuell`).
+- **Kundens antal per dag gäller uppföljningar och nya leads tillsammans när autopiloten är på.**
+  Uppföljningarna går först, och dagens körning beställer det som är kvar. Har uppföljningarna tagit
+  hela antalet startar ingen körning den dagen, och det står under Körningar.
+
+Agentens val, att pröva av Anton:
+
+- **Automatiska uppföljningar finns kvar för kunder utan autopilot**, som i dag, men räknas nu mot
+  dagstaket. Att knyta dem till autopilotens reglage hade tagit bort uppföljningar som kunder har i dag.
+- **Uppföljningarna går före nya leads.** En kund med ett lågt antal per dag och många trådar att följa
+  upp får alltså dagar utan nya leads; raden under Körningar säger det och föreslår ett högre antal.
+- **Varje uppföljning är fortfarande ett utkast som en människa godkänner** (regel 17, Anton 2026-10-07).
+  "Autopiloten följer upp själv" betyder att den skriver utkastet, inte att den skickar det.
+
+**Dubbleringen (handoffen § 4.1, "att den inte dubblar"):** en köad autopilotkörning bar ingen
+autopilotmärkning förrän motorn tagit den (`korning` är null i kön), så nästa minutsvep såg den inte och
+startade en till. I ett prov med motorn upptagen startade fem körningar på trettio minuter, och bara
+dagstaket stoppade fler. Dagens start skrivs nu som en egen markör i liggaren (scope `autopilot`), i ett
+steg som bara en kan vinna, också över flera processer. Markörerna är liggarrader, så ingen migration
+behövs. Autopilotens läge i dag står under körningslistan (`autopilot.lage`), också när ingen körning
+startade: helg, före 06:00, dagens tak, uppföljningarna tog allt, eller avstängd hos Snajp.
+
+---
+
+## 2026-11-30 — Sebbes agent gör driftstegen i main och får en testkund där (Anton)
+
+> Se till att allt inkluderas och löses av Sebbes agent [Hjälprutans nyckel, kunskapsbasen utan priser,
+> LEADS_AUTOPILOT och CRM-flaggorna]. Hans agent får även skapa eller använda en testkunds inloggning i main.
+
+Driftstegen i main låg hos Anton (handoffen 2026-11-30 § 2.1) och blev därför liggande: `LEADS_AUTOPILOT`
+saknades helt i main, så autopiloten körde inte för någon, och Hjälprutan svarade 503. De ligger nu i Sebbes
+arbete, med samma krav som resten: verifierat och redovisat i handoffens § 10.
+
+Agentens avgränsning: åtkomsten är en Railway-projekttoken för projektet och miljön `main`, inget konto och
+ingen annan miljö, så development förblir orörd. Testkunden får inte skicka till riktiga bolag, kör små
+körningar och är ingen källa till webbpoolen. `CRM_FOR_KUNDER` och `CRM_NYA_KUNDER` sätts först när
+Leads-kundens väg (§ 2.2) är grön, och `LEADS_AUTOPILOT` först efter en lista över vilka riktiga kunder som
+har autopiloten på. Vilka arbetsytor som slipper dagstaket avgör Anton som förut.
+
+---
+
+## 2026-11-30 — Den publika demon är förhandsvisningens sidor, utan adminens delar (Anton)
+
+> den nya publika demovyn ska vara den nuvarande CRM-deployens exakta sidor, deployad på main under
+> /demo, med allt innehåll utom adminens delar, med alla exempeldata och alla sidor tydliga
+
+I koden (handoffen 2026-11-30 § 3): `/demo` visar samma komponent som `/forhandsvisning/crm`
+(`CrmForhandsvisning`, nu med roten som prop), med samma påhittade bolag och samma navigering. Den som
+tittar är en kund hos Exempelbolaget AB (`PUBLIK_DEMOLAGE` i `lib/crm/forhandsvisning.ts`): aldrig
+plattformsadmin, aldrig inloggad. Inget anrop lämnar demon; appens API och server actions som inget
+påhittat svar fångar får 404, som i förhandsvisningen. `lib/crm/publikdemo.test.ts` håller det.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Webbplatsbedömningen finns inte i demon** (hemlig, CLAUDE.md): bedömningen saknas i varje svar,
+  vad adressen än säger, och webbpoolens veckolista finns inte alls. Förhandsvisningen visar den som förut.
+- **Adminens delar är borta på tre sätt:** läget är en kund (Plattform, Byt kund, vyväxeln, Till
+  arbetsytan och adminens inställningar ritas inte), `/api/admin/…` har inga svar i demon, inte ens
+  påhittade, och adminens inställningssektioner svarar 404.
+- **Inget läge läses ur adressen.** Förhandsvisningens `?besok`, `?roll`, `?demo`, `?vy`, `?produkter`
+  och `?tillagg`, och svarsfilernas testlägen (tomma listor, framkallade fel), gäller inte i demon.
+- **Ingen länk leder till den riktiga appen.** Support-översiktens ärenden och luckor står utan länk
+  (ärendevyn finns bara i arbetsytan än), API-specifikationen under Utvecklare står som text, och
+  inställningarnas sektioner som bara finns i arbetsytan visas inte. Den enda vägen ut är banderollens
+  knapp till kontoskapandet.
+- **Banderollen säger vad ytan är:** "Det här är en demo med påhittade bolag. Prova fritt. Inget sparas
+  och inget skickas.", på svenska och engelska.
+- **De gamla demoadresserna leder vidare** (`gammalDemoadress`): `/demo/leads` till `/demo/iris/leads`,
+  `/demo/support` till `/demo/kundtjanst` och så vidare, med besökstoken från en spårad demolänk kvar.
+  Utskicken och marknadssidorna bär de länkarna. En okänd adress svarar 404.
+- **Bara startsidan får indexeras.** Undersidorna bär samma påhittade bolag och pekar på `/demo` som
+  kanonisk adress.
+- **Den gamla demons komponenter är inte borttagna** (arbetsytans vyer mot `lib/mock-data` och
+  `lib/demo/*`, `CrmDemo`, `DemoSupportYta`, AppShells demoläge). Ingen adress visar dem längre. De tas
+  bort i ett eget steg när Anton sett den nya demon, så att bytet går att backa.
+
+---
+
+## 2026-11-30 — Demons utkast är handskrivna per bolag (Anton)
+
+> skriv utkast som skiljer sig på riktigt per bolag (olika ingång, olika signal, olika längd)
+
+Förr fick alla bolag i förhandsvisningen samma mall där bara namn, ort och förnamn byttes (handoffen
+2026-11-30 § 2.5). Nu har vart och ett av de 33 bolagen en egen signal, en egen ämnesrad och ett eget
+utkast (`app/forhandsvisning/crm/svar/iris-utkast.ts`), på nivån i
+`docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`: ämnesraden utan bolagsnamn och produkt, förnamn och du-form
+till en namngiven, annars "Hej," och ni. Signalen är också bedömningens motivering, så att det leadets
+panel säger om bolaget är det utkastet bygger på. `lib/crm/iris/exempelutkast.test.ts` håller det.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Den publika demon (`/demo/crm`) läser besökarens egen lista**, så där går utkasten inte att skriva
+  för hand per bolag. Exempellistans åtta bolag har handskrivna utkast; en egen lista eller en ändrad
+  affärsidé får i stället en egen ingång per slags signal (annons, expansion, nytt uppdrag, notering).
+- **Email Studios förskrivna svar i förhandsvisningen påstår inget om bolaget längre.** Kortare,
+  A/B-varianten och uppföljningen byggs ur utkastets egna stycken; Förbättra och Personalisera lämnar
+  texten och säger varför. Skriv om och Översätt är fortfarande allmänna meningar.
+- Uppföljningarnas brödtext i förhandsvisningen är fortfarande tre mallar per nummer; bara ämnesraden är
+  rättad (den bar bolagets namn).
+
+---
+
+## 2026-11-30 — Utkasten i kön skrivs om utan modell, och godkännandet står kvar (Anton, steg 2 och 3)
+
+> det ska stå 2 månaders provperiod i stället för 3 i alla erbjudanden och mejl, även i utkast som redan
+> är skrivna, och inga utkast i kön får skickas utan att ha ändrats
+
+Steg 2 och 3 av tre (handoffen 2026-11-30 § 2.4), efter spärren i steg 1 (beslutet nedan).
+
+- **Omskrivningen** (`scripts/provperiod_i_utkast.py`, torrkörning som standard) byter bara talet: "tre"
+  mot "två", "3" mot "2", "three" mot "two". Allt annat står tecken för tecken som förut
+  (`app/leads/provperiod.py:med_tva_manader`). Ingen modell, så inget annat i texten kan ändras.
+- **Erbjudandet och exemplen** säger två månader: `_PILOT` i `scripts/snajp_malgrupp.py`, exemplen i
+  `components/leads/IrisErbjudanden.tsx` och `lib/crm/iris/kampanjer.ts`, och förhandsvisningens data.
+  Den gällande texten ligger i Snajp-kundens inställningar i databasen och ändras först när
+  `snajp_malgrupp.py --apply` körs (Anton).
+
+Agentens val, att pröva av Anton:
+
+- **Hellre ett utkast kvar till en människa än en ändrad uppgift om något annat.** Ett ställe byts bara
+  när ordet om provet (pilot, provperiod, kostnadsfri, gratis) står i samma mening och meningen inte
+  talar om tre månader bakåt i tiden. Ett utkast med ett oklart ställe rörs inte alls; spärren håller
+  det, och skriptet skriver ut meddelandets id.
+- **Godkännandet står kvar som standard.** Ett utkast som en människa godkänt och som sändaren inte
+  hunnit till går ut med två månader. Skälet: ändringen är Antons eget beslut om erbjudandet, och allt
+  annat i texten är det granskaren sa ja till. `--till-granskning` lägger i stället de godkända i
+  granskningskön utan godkännande. Ett utkast som spärren redan hållit står kvar i granskningen (spärren
+  tog godkännandet), nu utan spärrens skäl.
+- **Samma avgränsning som spärren:** bara Snajps egna avsändare, om inte `--kund` eller `--alla-kunder`
+  anges.
+
+Torrkörningen mot development 2026-11-30 (Snajps avsändare): 5 012 utkast som inte gått ut, 3 356 nämner
+tre månaders provperiod, 3 355 skrivs om och 1 lämnas till en människa. Av de 3 355 står 1 104 i
+granskningskön och 2 244 är godkända och köade. De 199 olika meningar som ändras är alla pilotens längd.
+Torrkörningen visade också en formulering som spärren från steg 1 inte såg ("tremånaders pilot", ett
+utkast); mönstret tar den nu, och ingen annan formulering av tre månader, ett kvartal eller 90 dagar
+står i något av de 5 012 utkasten utan att spärren ser den.
+Mot main körs skriptet först på Antons ord (`--env main --apply --main-godkand`).
+
+---
+
+## 2026-11-30 — Provperioden är två månader, och inget gammalt utkast går ut oändrat (Anton)
+
+> det ska stå 2 månaders provperiod i stället för 3 i alla erbjudanden och mejl, även i utkast som redan
+> är skrivna, och inga utkast i kön får skickas utan att ha ändrats
+
+Steg 1 av tre (handoffen 2026-11-30 § 2.4): en spärr i sändvägen, så att inget gammalt utkast kan gå ut
+medan utkasten och erbjudandet skrivs om. `scheduler._process_due_item` håller varje utkast som nämner
+tre månader nära ett ord om prov, pilot eller kostnadsfritt (`namner_tre_manaders_provperiod`), också ett
+godkänt utkast, med skälet `provperiod_tre_manader` på svenska och engelska. Godkännandet följer inte med:
+den som ändrat texten säger ja till den nya lydelsen.
+
+**Agentens avgränsning, att pröva av Anton:** spärren gäller Snajps egna avsändare
+(`PROVPERIOD_SPARR_KUNDER`, standard `snajp,kund-d2ae900d`; `*` = alla kunder). Skälet: erbjudandet är
+Snajps, och en annan kund kan ha en egen provperiod på tre månader för sin egen produkt som inte ska
+hållas. Kvar: omskrivningen av utkasten i kön (torrkörning först) och erbjudandet i main och exemplen.
+
+---
+
+## 2026-11-30 — Varje fel når Snajp direkt, och användaren får ett enkelt besked (Anton)
+
+> alla felkoder ska nå Snajp direkt när de uppstår, och användaren ska få ett mycket enkelt meddelande
+> om att något verkar vara fel och att det skickas till supporten som åtgärdar det snarast
+
+I koden (handoffen 2026-11-30 § 2.3):
+
+- **Backenden:** ett ohanterat fel (500) blir ett plattformsärende och ett prioriterat mejl
+  (`snajp-support/app/felrapport.py`, anropat ur `api/events.py`). Webbens fel kommer in på
+  `POST /api/felrapporter` under master-nyckeln.
+- **Webben:** felgränserna, oväntade svar på anrop från webbläsaren (`components/Felrapportor.tsx`, alla
+  5xx och varje 4xx utom 401, 403, 404, 409, 422 och 429) och fel när servern ritar sidan
+  (`instrumentation.ts`) skickas dit genom `/api/felrapport`.
+- **Användaren** ser "Något verkar ha gått fel. Vi har skickat det till vår support, som åtgärdar det så
+  snart som möjligt." på svenska och engelska, utan felkod.
+
+Agentens val, som följer av beställningen men inte står i den:
+
+- **Ett fel är ett ärende, vilken kund det än drabbar.** Samma källa, kod, metod och väg (med id:n
+  utbytta mot `:id`) ger ett ärende och ett mejl; ett avbrott hos trettio kunder ska inte ge trettio mejl.
+  Ett öppet ärende får en intern händelse i stället, högst en per tio minuter. Ett stängt ger ett nytt.
+- **Ärendet bär aldrig kunddata:** ingen frågesträng, ingen kropp, inget felmeddelande, ingen användare.
+  Kundens slug och backendens referens (samma id som i loggen) räcker för att hitta felet.
+- **Bara inloggade användares webbläsare får skapa ärenden**, och högst 30 nya ärenden per timme: vägen
+  bär en sökväg som användaren styr. Fel hos en utloggad besökare fångas när servern ritar sidan.
+- **Beroendefel (503, databasen eller Redis svarar inte) rapporteras inte från backenden:** ärendet skrivs
+  i samma databas. De syns i loggen och i hälsokontrollen som förut.
+- Av med `FELRAPPORTER=0` på api.
 ## 2026-11-30 — Livrustnings widget får raden "Behöver du hjälp?" ovanför knappen (Sebbe)
 
 **Beslut.** Ovanför chattknappen på Livrustnings sajt står en liten rad,

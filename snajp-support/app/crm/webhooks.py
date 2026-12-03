@@ -231,7 +231,8 @@ async def skicka_om(storage: Any, tenant_id: str, webhook_id: str, leverans_id: 
 async def _ta(storage: Any, tenant_id: str, antal: int) -> list[dict[str, Any]]:
     """Reserverar de leveranser som är dags. I Postgres med `skip locked`, så
     att två processer aldrig tar samma."""
-    nu = datetime.now(timezone.utc)
+    # Köade leveranser stämplas med lagring.nu(): jämför mot samma klocka.
+    nu = lagring.klockan()
     reserverad_till = (nu + timedelta(seconds=_RESERVATION)).isoformat()
     if lagring._ar_postgres(storage):
         try:
@@ -278,9 +279,22 @@ async def _skicka(webhook: dict[str, Any], leverans: dict[str, Any]) -> tuple[in
 async def leverera_for_kund(storage: Any, tenant_id: str, *, max_antal: int = 50) -> dict[str, int]:
     """Skickar kundens leveranser som är dags. Returnerar utfallet i antal."""
     utfall = {"levererade": 0, "omforsok": 0, "misslyckade": 0}
+    # Testläget (app/testlage.py): inga anrop ut till kundens system, och inget
+    # som skapades under testläget går ut av sig självt efter lyftet.
+    # Leveransen stoppas (misslyckad, med skälet i loggen); Skicka om
+    # (`skicka_om`, en människas nya ja) köar den igen med en ny tid och då
+    # går den ut. Avgörs per leverans efter att den tagits.
+    from .. import testlage
+
+    lage = await testlage.lage(storage, tenant_id)
     tagna = await _ta(storage, tenant_id, max_antal)
     hakar = {w["id"]: w for w in await lista(storage, tenant_id)} if tagna else {}
     for leverans in tagna:
+        if testlage.leverans_halls(lage, leverans):
+            await lagring._upp(storage, tenant_id, "crm_webhook_leveranser", leverans["id"], {
+                "status": "misslyckad", "fel": testlage.WEBHOOK_SKAL})
+            utfall["misslyckade"] += 1
+            continue
         webhook = hakar.get(leverans["webhook_id"])
         if webhook is None or not webhook["aktiv"]:
             await lagring._upp(storage, tenant_id, "crm_webhook_leveranser", leverans["id"], {
@@ -310,6 +324,17 @@ async def leverera_for_kund(storage: Any, tenant_id: str, *, max_antal: int = 50
             utfall["misslyckade" if slut else "omforsok"] += 1
         hakar[webhook["id"]] = webhook
     return utfall
+
+
+async def stoppa_vantande(storage: Any, tenant_id: str, *, fel: str) -> int:
+    """Stoppar kundens väntande leveranser (status 'misslyckad', med skälet).
+    Testläget (app/testlage.py) gör det när läget lyfts, så att inget som köades
+    under testläget går ut av sig självt. Skicka om köar en leverans igen."""
+    antal = 0
+    for rad in await lagring._valj(storage, tenant_id, "crm_webhook_leveranser", lika={"status": "vantar"}):
+        await lagring._upp(storage, tenant_id, "crm_webhook_leveranser", rad["id"], {"status": "misslyckad", "fel": fel})
+        antal += 1
+    return antal
 
 
 async def _har_ko(storage: Any, tenant_id: str) -> bool:

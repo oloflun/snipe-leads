@@ -24,6 +24,7 @@
  * Inget lösenord sparas: kopplingen minns bara adressen. Skrivningar ändrar datan tills sidan
  * laddas om, så att flödet går att följa.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 
 const nu = Date.now();
 const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
@@ -33,7 +34,9 @@ function json(kropp: unknown, status = 200) {
 }
 
 const vanta = (svar: () => Response, ms = 240) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
-const lage = (nyckel: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(nyckel));
+/** Testlägena i adressen (tomma listor, fel som går att se). Aldrig i den publika demon (/demo): där visas bara exempeldatan. */
+const lage = (nyckel: string) =>
+  typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
 const pydantisk = (loc: (string | number)[], type: string, msg: string) => json({ detail: [{ loc: ["body", ...loc], type, msg }] }, 422);
 
 // ---------------------------------------------------------------------------

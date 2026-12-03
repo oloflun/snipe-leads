@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field, model_validator
 from ..jobs import bakgrund
 from ..leads import utkaststatus
 from . import dubbelstart
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
 logger = logging.getLogger("snajp-support.api.kampanjer")
@@ -188,9 +189,13 @@ async def lista_kampanjer(request: Request, tenant: dict = Depends(require_tenan
             logger.exception("Kampanjens utfall kunde inte läsas")
             utfall = None
         kampanjer.append({**_med_lage(k, now), "utfall": utfall})
+    from ..leads import webbpool
+
+    # En webbpoolslistas källa röjer poolen för en kund utan bedömningen.
+    far_se_webb = await webbpool.far_se(storage, tenant_id)
     listor = [
         {"id": str(l["id"]), "titel": l.get("titel"), "kalla": l.get("kalla"), "antal": l.get("item_count") or 0}
-        for l in await storage.list_lead_lists(tenant_id)
+        for l in (r if far_se_webb else webbpool.dolj_lista(r) for r in await storage.list_lead_lists(tenant_id))
         if l.get("kalla") != "saljlista"
     ]
     korningar = [
@@ -250,7 +255,7 @@ async def _skapa_kampanj(request: Request, payload: KampanjRequest, tenant: dict
 _uppgifter: set[asyncio.Task] = set()
 
 
-@router.post("/api/leads/kampanjer/{kampanj_id}/skicka")
+@router.post("/api/leads/kampanjer/{kampanj_id}/skicka", dependencies=[Depends(testlage.sparr)])
 async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Godkänn och skicka kampanjens väntande utkast, genom samma väg som ett
     enskilt klick (scheduler.skicka_godkant): tidsgrinden, språkgrinden och de
@@ -262,7 +267,7 @@ async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depen
     )
 
 
-@router.post("/api/leads/kampanjer/{kampanj_id}/skicka-jobb", status_code=202)
+@router.post("/api/leads/kampanjer/{kampanj_id}/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr)])
 async def starta_kampanjutskick(request: Request, kampanj_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Samma utskick som `/skicka`, som ett jobb med förlopp (2026-11-10): en
     kampanj till en hel lista tar längre än en begäran får ta. Förloppet och

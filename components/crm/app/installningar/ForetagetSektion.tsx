@@ -36,7 +36,7 @@ const PRODUKTNAMN: Record<ProductKey, Localized> = {
  *   läsrollen och under ett kundbesök (`useSkrivratt`). I dagens app är den
  *   öppen för alla.
  */
-export function ForetagetSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function ForetagetSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const { workspaceName, products, isDemo } = useDashboard();
   const skriv = useSkrivratt();

@@ -1,0 +1,143 @@
+/* ---------------------------------------------------------------------------
+ * Det som pågår (Antons beställning 2026-12-03): rutan i sidofältet och widgeten
+ * på översikterna. Bara Snajps tokens. Rutan bär synkkortets form (crm.css:
+ * .crm-synkkort); det här är det den lägger till.
+ * ------------------------------------------------------------------------- */
+
+/* Sidofältet blir aldrig högre än fönstret: då rullar menyn i sitt eget utrymme
+ * och sidofältets fot kan inte hamna ovanpå en menypost. */
+.astryx-app-shell-sidenav .crm-rail {
+  max-height: 100dvh;
+}
+
+/* Menyn och rutan i samma flöde: rutan står under menyn, nere vid foten när det
+ * finns plats, och rullar med menyn när det inte gör det. Aldrig ovanpå. */
+.crm-navflode {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.crm-navflode > .crm-pagar-plats {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.crm-navflode > .crm-pagar-plats:empty {
+  display: none;
+}
+
+.crm-pagar-lank:focus-visible,
+.crm-pagar-rad:focus-visible,
+.crm-pagar-flerknapp:focus-visible,
+.crm-pagar-stangd:focus-visible {
+  outline: 2px solid oklch(var(--rail-ochre));
+  outline-offset: 2px;
+}
+
+/* Den stängda rutan: en rad i sökradens form, som öppnar rutan igen. */
+.crm-pagar-stangd {
+  background-color: oklch(var(--rail-text) / 0.06);
+  color: oklch(var(--rail-text));
+  transition: background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-pagar-stangd:hover {
+    background-color: oklch(var(--rail-text) / 0.1);
+  }
+  .crm-pagar-rad:hover {
+    background-color: oklch(var(--rail-text) / 0.06);
+  }
+  .crm-pagar-flerknapp:hover {
+    background-color: oklch(var(--rail-text) / 0.16);
+  }
+}
+
+/* "+2 till": ett litet piller, och listan det öppnar. */
+.crm-pagar-flerknapp {
+  background-color: oklch(var(--rail-text) / 0.1);
+  color: oklch(var(--rail-text));
+  transition: background-color 100ms var(--ease-out);
+}
+.crm-pagar-rad {
+  transition: background-color 100ms var(--ease-out);
+}
+
+/* Pricken på ikonen i det hopfällda sidofältet och i mobilens toppfält. */
+.crm-pagar-railprick {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: inline-flex;
+  pointer-events: none;
+}
+
+/* Ett tal eller ett namn kapas aldrig i rutan: texten radbryts, också ett långt namn utan mellanslag. */
+.crm-pagar-text {
+  overflow-wrap: anywhere;
+}
+
+/* Rutan ryms inte under menyn: platsen står tom, utan luft (raden står i foten). */
+.crm-navflode > .crm-pagar-plats:not(:has(.crm-pagar)):not(:has(.astryx-side-nav-item)) {
+  display: none;
+}
+
+/* Mobilens toppfält: Snajps logga krymper aldrig. Arbetsytans namn kortas i stället
+ * (det kapas redan med pil), och knappen för det som pågår står bredvid sökningen. */
+.crm-rail[data-mode="topbar"] .crm-logga {
+  flex-shrink: 0;
+}
+.crm-rail[data-mode="topbar"] .crm-logga img {
+  max-width: none;
+}
+.crm-rail[data-mode="topbar"] .crm-rail-huvud {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.crm-rail[data-mode="topbar"] .crm-rail-huvud > :not(.crm-logga) {
+  min-width: 0;
+}
+
+/* Widgetens plats i ett kort: utan något att visa står ingen ensam hårlinje kvar. */
+.crm-pagar-ram:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Widgeten: en tvättad ruta med 16 px radie. Medan något pågår tonas den svagt
+ * i ockra, som den framhävda rutan; klar och lugn står den neutral.
+ * ------------------------------------------------------------------------- */
+.crm-widget {
+  background-color: oklch(var(--ink) / 0.03);
+  box-shadow: inset 0 0 0 1px oklch(var(--ink) / 0.07);
+  transition:
+    background-color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+.crm-widget-pagar {
+  background-color: color-mix(in oklch, oklch(var(--ochre)) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, oklch(var(--ochre)) 32%, transparent);
+}
+
+/* Förloppsringen: spåret i bläck med låg alfa, bågen i lägets färg. */
+.crm-ring-spar {
+  stroke: oklch(var(--ink) / 0.08);
+}
+.crm-ring-bage {
+  transition:
+    stroke-dashoffset 600ms var(--ease-out),
+    stroke 200ms var(--ease-out);
+}
+.crm-ring-pagar .crm-ring-bage {
+  stroke: oklch(var(--ochre));
+}
+.crm-ring-klart .crm-ring-bage {
+  stroke: oklch(var(--moss));
+}
+.crm-ring-fel .crm-ring-bage {
+  stroke: oklch(var(--danger));
+}
+@media (prefers-reduced-motion: reduce) {
+  .crm-ring-bage,
+  .crm-widget {
+    transition: none;
+  }
+}

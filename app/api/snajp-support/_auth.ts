@@ -10,11 +10,16 @@ export const IDENTITET_HUVUD = "X-Snajp-Identitet";
  * Backendvägar som skickar, schemalägger eller köar ett riktigt mejl (SEC-10).
  * Under kundbesök stoppas de här: backenden läser inte `is_test` på dem, så ett
  * klick eller ett anrop förbi gränssnittet hade skickat i kundens namn.
+ * Sedan 2026-12-02 också medarbetarens svar i ett överlämnat samtal och
+ * återlämningen (`chattar/<kund>/svar|aterlamna`): svaret står i slutkundens
+ * chattfönster eller går ut i WhatsApp, Messenger, Slack eller Teams.
+ * Och provningarna av en kanal och en integration (`kanaler|integrationer/<id>/prova`):
+ * de anropar Meta, Slack, Microsoft eller kundens eget system med kundens nycklar.
  * tests/invariants/test_inv_sec_015.py (INV-SEC-015) kräver att varje
  * backendrutt som når en sändning matchar.
  */
 export const UTSKICK_VAGAR =
-  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve)(\?|$)/;
+  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
 
 /**
  * Varje svar bär identiteten, även felsvaren: en utgången session svarar 401,
@@ -78,7 +83,7 @@ async function vidarebefordra(path: string, init: RequestInit) {
       );
     }
 
-    // Inget riktigt mejl under kundbesök (SEC-10). Före is_test-grenen: de här
+    // Inget riktigt mejl och inget svar till en slutkund under kundbesök (SEC-10). Före is_test-grenen: de här
     // vägarna har inget testläge, och raden nedan hade bara lagt till ett fält
     // som backenden inte läser.
     if (tenant.impersonerar && arSkrivning && UTSKICK_VAGAR.test(backendPath)) {
@@ -86,8 +91,8 @@ async function vidarebefordra(path: string, init: RequestInit) {
         {
           detail: {
             code: "impersonation_no_send",
-            message: "You are viewing as the customer. No email is sent in that mode.",
-            meddelande: "Du tittar som kunden. I det läget skickas inga mejl."
+            message: "You are viewing as the customer. Nothing goes out in that mode: no emails, no replies and no calls to the customer's systems.",
+            meddelande: "Du tittar som kunden. I det läget går ingenting ut: inga mejl, inga svar och inga anrop till kundens system."
           }
         },
         { status: 403 }

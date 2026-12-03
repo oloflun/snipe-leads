@@ -112,6 +112,10 @@ LISTRAD_UPPDATERBARA = (
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
 LISTRAD_JSONB = ("webbrevision", "kallor")
 
+#: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
+#: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
+RIKTADE_INSTALLNINGAR = ("testlage",)
+
 
 class Storage(Protocol):
     name: str
@@ -317,6 +321,15 @@ class Storage(Protocol):
     async def get_messages(
         self, tenant_id: str, conversation_id: str
     ) -> list[dict[str, Any]]: ...
+
+    async def get_messages_for_conversations(
+        self, tenant_id: str, conversation_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Meddelandena för flera samtal med EN fråga, per samtal och i samma
+        ordning som get_messages. Ett samtal utan meddelanden, ett okänt
+        samtal och en annan kunds samtal saknas i svaret. Tom lista in ger {}
+        utan databasanrop."""
+        ...
 
     # -- Trial (migration 074) ----------------------------------------------
 
@@ -1076,9 +1089,87 @@ class Storage(Protocol):
 
     async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
         """Dagstakets förbrukning (app/leads/dagstak.py, migration 171): summan
-        av `bestallt` i kundens körningar med scope 'batch', inte test, inte
-        'failed', skapade från och med `sedan`. Rader utan `bestallt` räknas
-        inte."""
+        av `bestallt` i kundens körningar (scope 'batch') och autopilotens
+        uppföljningar (scope 'uppfoljning', en per rad, Anton 2026-11-30), inte
+        test, inte 'failed', skapade från och med `sedan`. Rader utan
+        `bestallt` räknas inte."""
+        ...
+
+    async def ledger_reservera(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        scope: str,
+        prospect_id: str | None = None,
+        bestallt: int | None = None,
+    ) -> bool:
+        """Skriver EN färdig liggarrad om ingen finns med det `job_id`, i ett
+        steg (insert … on conflict), så att två som försöker samtidigt inte
+        båda får den. En rad som står som 'failed' (släppt med `ledger_slapp`)
+        tas över och får ny tidpunkt. Sant = anroparen fick raden.
+
+        Bär markörer som inte är jobb men ska överleva en omstart och gälla
+        över flera processer: dagens autopilotkörning (scope 'autopilot',
+        app/leads/autopilot.py) och leads som kunden följer upp själv (scope
+        'uppfoljning_manuell'). Raderna syns inte bland körningarna (som läser
+        scope 'batch' och 'lista') och räknas inte mot dagstaket."""
+        ...
+
+    async def ledger_slapp(self, tenant_id: str, job_id: str) -> None:
+        """Släpper en reserverad rad (status 'failed'): den räknas inte längre,
+        och nästa `ledger_reservera` med samma id får den."""
+        ...
+
+    async def boka_uppfoljning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        prospect_id: str | None,
+        tak: int | None,
+        dagsmal: int | None,
+        sedan: datetime,
+        dagsmal_sedan: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Reserverar EN av autopilotens uppföljningar (scope 'uppfoljning',
+        `bestallt` 1) under samma lås per kund som `boka_iris_korning`.
+
+        Två gränser. Taket räknas från `sedan` och dagsmålet från
+        `dagsmal_sedan` (svensk midnatt; samma som `sedan` om den inte ges, och
+        skild från den när taket räknas per vecka, dagstak.ram):
+          * `tak`: dagstaket. Körningarnas beställda leads och uppföljningarna
+            får tillsammans inte gå över det. None = kunden har inget tak.
+          * `dagsmal`: autopilotens antal per dag när den är på. Dagens
+            autopilotkörning (markörens `bestallt`) och uppföljningarna får
+            tillsammans inte gå över det. None = autopiloten är av.
+
+        Returnerar {"bokad": bool, "skal": None | "dagstak" | "dagsmal"}. En
+        uppföljning som redan är bokad (samma `job_id`, inte släppt) räknas
+        inte en gång till och svarar bokad."""
+        ...
+
+    async def autopilot_idag(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens förbrukning från `sedan`: {"korning": det beställda
+        antalet i dagens autopilotkörning eller None om ingen startats,
+        "uppfoljningar": antalet bokade uppföljningar}."""
+        ...
+
+    async def autopilot_period(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens bokningar från `sedan`, summerade: {"korningar": beställda
+        leads i autopilotens körningar, "uppfoljningar": bokade uppföljningar}.
+        Underlaget för hur stor andel av antalet som går till uppföljningar."""
+        ...
+
+    async def manuellt_uppfoljda(self, tenant_id: str) -> set[str]:
+        """Trådarna (thread_id) där kunden själv skapat en uppföljning (scope
+        'uppfoljning_manuell'). Autopiloten följer inte upp dem."""
+        ...
+
+    async def antal_godkanda_utkast(self, tenant_id: str) -> int:
+        """Hur många utkast en människa hos kunden har godkänt: köposter som
+        bär ett mänskligt godkännande eller redan har gått ut. Underlaget för
+        frågan om autopiloten efter de tre första (Anton 2026-11-30)."""
         ...
 
     async def boka_iris_korning(
@@ -1514,29 +1605,55 @@ class Storage(Protocol):
         tomt värde: ett omskrivet första mejl ska inte byta arm."""
         ...
 
-    async def demolanktoken(self, tenant_id: str, *, thread_id: str, mal_url: str) -> str:
-        """Demolänkens ogenomskinliga token för tråden (app/leads/demolank.py).
-        Idempotent per tråd, så att uppföljningar och omskrivna utkast bär
-        samma länk; `mal_url` uppdateras om kunden bytt demolänk."""
+    async def demolanktoken(
+        self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
+    ) -> str:
+        """Den spårade länkens ogenomskinliga token för tråden och slaget
+        ('demo': app/leads/demolank.py, 'webbplats': app/leads/webblank.py).
+        Idempotent per tråd och slag, så att uppföljningar och omskrivna utkast
+        bär samma länk. En befintlig token behåller sitt mål (`mal_url`), också
+        när kunden bytt adress: länken i ett skickat mejl ska fortsätta räknas."""
+        ...
+
+    async def webblank_provtoken(self, tenant_id: str, *, mal_url: str) -> str:
+        """Kundens provtoken för skriptet på sajten (slag 'prov', ingen tråd).
+        En per kund; `mal_url` uppdateras."""
+        ...
+
+    async def webblank_skript_hort(self, tenant_id: str) -> Any:
+        """När skriptet på kundens sajt senast rapporterade något (en händelse
+        på en webbplats- eller provtoken), eller None."""
         ...
 
     async def registrera_demolank(
-        self, token: str, *, typ: str, user_agent: str | None = None
+        self, token: str, *, typ: str, user_agent: str | None = None, origin: str | None = None
     ) -> str | None:
-        """Loggar ett klick ('klick') eller besök ('besok') på en demolänk, som
-        Next-routen app/prova/[token] gör via SQL-funktionerna i migration 116.
-        Returnerar mål-URL:en (klick) eller "ok" (besök), None för okänd token."""
+        """Loggar ett klick ('klick') eller besök ('besok'), som Next-routen
+        app/prova/[token] gör via SQL-funktionerna (migration 116 och 173).
+        Med `origin` är det skriptet på kundens sajt (webblank_handelse).
+        Returnerar mål-URL:en (demoklick) eller "ok", None när händelsen
+        inte togs emot."""
         ...
 
-    async def demobesok(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
-        """Trådar vars demolänk klickats eller besökts, senast aktiva först:
-        prospect_id, foretag, kontakt, erbjudande (nyckel), struktur, klick,
-        forsta_klick, senaste_klick, besok, forsta_besok, senaste_besok,
-        skanner_klick (klick märkta som skanner)."""
+    async def demobesok(
+        self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
+    ) -> list[dict[str, Any]]:
+        """Trådar vars länk av slaget klickats eller besökts, senast aktiva
+        först: prospect_id, foretag, kontakt, epost (mottagarens adress),
+        erbjudande (nyckel), struktur, klick, forsta_klick, senaste_klick,
+        besok, forsta_besok, senaste_besok (besök märkta skanner räknas inte),
+        skanner_klick (händelser märkta som skanner)."""
         ...
 
-    async def demolank_totalt(self, tenant_id: str) -> dict[str, int]:
-        """{lankar, klickade, besokta}: trådar med demolänk, med klick, med besök."""
+    async def demolank_totalt(self, tenant_id: str, *, slag: str = "demo") -> dict[str, int]:
+        """{lankar, klickade, besokta}: trådar med länk av slaget, med klick,
+        med besök. Skannerhändelser räknas inte."""
+        ...
+
+    async def lankhandelser(
+        self, tenant_id: str, *, thread_id: str, slag: str
+    ) -> list[dict[str, Any]]:
+        """Trådens händelser på länken av slaget, äldst först: id, typ, skanner, created_at."""
         ...
 
     # -- Leads: proveniensregister (Fas B, INV-DATA-001, research-verktygets allowlist) --
@@ -1911,7 +2028,23 @@ class Storage(Protocol):
 
     async def set_agent_settings(
         self, tenant_id: str, *, agent_type: str, settings: dict[str, Any]
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Skriver inställningarna. Nycklarna i `RIKTADE_INSTALLNINGAR`
+        (testläget, app/testlage.py) skrivs ALDRIG härifrån: det sparade värdet
+        står kvar vad `settings` än bär, så att en kunds sparning av något den
+        läste innan inte kan återinföra ett gammalt läge. De skrivs bara med
+        `satt_agent_installning`."""
+        ...
+
+    async def las_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str) -> Any:
+        """EN nyckel ur inställningarna, eller None."""
+        ...
+
+    async def satt_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str, varde: Any) -> None:
+        """Skriver EN nyckel i inställningarna i ett steg (jsonb-sammanslagning i
+        databasen), utan att läsa och skriva tillbaka resten. Skapar raden om
+        den saknas."""
+        ...
 
     # -- Instruktionslagret (migration 049) ---------------------------------
     #
@@ -2334,7 +2467,12 @@ class Storage(Protocol):
         self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så)."""
+        alla (bara adminvägen gör så).
+
+        SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
+        plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.
+        Demoförfrågningarna bär en besökares namn, adress och fritext och når aldrig
+        en agent (CLAUDE.md, Hjälprutan regel 2)."""
         ...
 
     async def andra_plattformsarende(

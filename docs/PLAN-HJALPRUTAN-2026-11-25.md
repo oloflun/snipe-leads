@@ -234,6 +234,13 @@ Varje fas går att bygga, testa och visa för sig.
 | 4 | Testversionen och kundens svar | Miljön byggs från rättningens gren med bara testkundens arbetsyta; testkunden kommer in via länken, en annan kund nekas; ett utkast går inte att skicka där; kundens ja syns i ärendet och miljön töms | Ja: kostnaden hos Railway, läsrollen i produktionen |
 | 5 | Automatiken | Tio riktiga felrapporter har gått hela kedjan med människan som enbart godkännare, byggtid och kostnad är uppmätta, och Anton har skriftligt släppt det manuella steget | Ja |
 
+**Läget 2026-11-30 (handoffen § 6).** Fas 0 till 2 är byggda. Sedan planen skrevs har Snajp fått två
+gränssnitt (arbetsytan och Snajp CRM), och hjälpens kunskapsbas har en uppsättning artiklar för vart och
+ett. Del 2:s "från klienten tas bara texten och sidans sökväg" gäller nu också frågan, inte bara
+felrapporten: sökvägen blir gränssnitt och sidnamn ur en fast tabell, och agenten ser bara artiklarna för
+kundens gränssnitt (`snajp-support/app/tenants/snajp_hjalp.py`). Kunden `snajp-hjalp` och dess nyckel
+finns ännu inte i någon miljö.
+
 Fas 0 till 2 byggs direkt. Fram till att fas 3 och 4 är klara sköts rättningen
 och testversionen av en människa bakom samma lägen, så kundens vy behöver inte
 byggas om.

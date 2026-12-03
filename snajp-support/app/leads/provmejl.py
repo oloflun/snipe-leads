@@ -124,6 +124,17 @@ async def skicka_provmejl(
     message_id: str | None = None,
 ) -> dict:
     """Skickar provet. Returnerar {till, saknar_fot}; kastar ProvmejlFel."""
+    # Testläget (app/testlage.py): provmejlet går till en adress kunden själv
+    # anger (signaturens e-post bland annat), och den kan vara någon annans.
+    # I testläge skickas därför inte heller det.
+    from .. import testlage
+
+    try:
+        i_testlage = await testlage.ar_testlage(storage, tenant_id)
+    except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas, och inget 500
+        raise ProvmejlFel(503, "Provmejlet gick inte att skicka just nu. Försök igen om en stund.") from fel
+    if i_testlage:
+        raise ProvmejlFel(403, testlage.detalj())
     if bool(queue_item_id) == bool(message_id):
         raise ProvmejlFel(422, "Ange antingen ett utkast eller ett skickat mejl.")
     adress = _adress(till)

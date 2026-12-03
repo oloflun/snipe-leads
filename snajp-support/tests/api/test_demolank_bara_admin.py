@@ -40,7 +40,7 @@ async def _besokt_trad(storage) -> None:
     await storage.mark_outreach_message_sent(T, koat["message"]["id"], "2026-11-15T09:00:00+00:00")
     token = await storage.demolanktoken(T, thread_id=trad["id"], mal_url="https://snajp.test/demo")
     await storage.registrera_demolank(token, typ="klick", user_agent="Mozilla/5.0 Chrome")
-    await storage.registrera_demolank(token, typ="besok")
+    await storage.registrera_demolank(token, typ="besok", user_agent="Mozilla/5.0 Chrome")
 
 
 async def test_kundnyckeln_far_ingen_demolanksdata_men_master_far_den():

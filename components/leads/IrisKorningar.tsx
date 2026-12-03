@@ -45,6 +45,8 @@ export type Korning = {
   slut_orsak?: string | null;
   flaskhals?: string | null;
   sammanfattning?: string | null;
+  /** Samma mening på engelska (korning.sammanfatta_en); saknas hos en äldre backend. */
+  sammanfattning_en?: string | null;
   scope?: string;
   /** Utkastens struktur (A/B, Sebbe 2026-11-05); saknas i äldre körningar = A. */
   struktur?: "a" | "b";
@@ -514,7 +516,9 @@ export function IrisKorningar({
                   : vila
                     ? vila
                     : k?.klar
-                    ? (k.sammanfattning ?? (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text(T.klar)))
+                    ? (k.sammanfattning
+                        ? text({ sv: k.sammanfattning, en: k.sammanfattning_en || k.sammanfattning })
+                        : SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text(T.klar))
                     : k
                       ? k.pagaende
                         ? text(T.researcharNasta)

@@ -12,12 +12,14 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Panelkort } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { CrmFel } from "@/lib/crm/api";
 import type { Andring, Bakning, Dokumentlage, Forhandsgranskningsanrop, Version } from "@/lib/crm/onskemal";
+import { andradForHand, sparbarGranskning } from "@/lib/crm/plattformen";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -42,6 +44,15 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * spärras över det), förhandsgranskningen visar hela före och efter, och
  * blocket med det agenten läser nu står inte (det står redan i fältet). Utan
  * `lage` är allt som förut.
+ *
+ * `granskning` (steg 5.6, plattformens agentinstruktioner IN-136, AD-113, AD-114):
+ * dokumentet efter är redigerbart i dialogen med räknaren mot taket ("redigerad för
+ * hand"), ändringar som inte gick att tillämpa står med felet, en varning om stora
+ * borttagningar låser Spara tills kryssrutan är ikryssad, och `bekraftelse` lägger
+ * ett andra steg i samma dialog som säger vad sparningen slår mot innan den görs.
+ * Spara sparar exakt det visade dokumentet. `nuMeta` står under det agenten läser
+ * nu (källa, tid, hash), och versionerna kan bära `aktiv` och en `etikett`.
+ * Utan propparna är allt som förut.
  */
 
 const TYP: Record<Andring["typ"], { namn: Localized; variant: "green" | "yellow" | "red" }> = {
@@ -69,6 +80,51 @@ const Etikett = ({ children, id }: Readonly<{ children: React.ReactNode; id?: st
   </span>
 );
 
+/**
+ * Ändringarna i förhandsgranskningens form: varje ändring med sin etikett (Läggs
+ * till, Ersätts, Tas bort) och sitt skäl, före och efter sida vid sida på bred
+ * skärm. Lärande (steg 5.11) visar med den vad ett godkänt förslag lägger till.
+ */
+export function Andringslista({
+  andringar,
+  efterEtikett,
+  enSpalt = false
+}: Readonly<{
+  andringar: Andring[];
+  /** Etiketten över det nya ("Efter"). */
+  efterEtikett?: string;
+  /** Före och efter under varandra också på bred skärm: i en panel, där två spalter blir för smala. */
+  enSpalt?: boolean;
+}>) {
+  const { text } = useLocale();
+  return (
+    <ol className="flex flex-col" aria-label={text({ sv: "Ändringar", en: "Changes" })}>
+      {andringar.map((a, i) => (
+        <li key={i} className="flex flex-col gap-2.5 border-b border-ink/[0.07] py-3.5 first:pt-0 last:border-b-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge variant={TYP[a.typ].variant} label={text(TYP[a.typ].namn)} />
+            {a.skal ? <span className="min-w-0 text-[0.875rem] text-ink2">{a.skal}</span> : null}
+          </span>
+          <div className={enSpalt ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+            {a.typ !== "lagg_till" && a.befintlig ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Etikett>{text({ sv: "Före", en: "Before" })}</Etikett>
+                <Textblock struken>{a.befintlig}</Textblock>
+              </div>
+            ) : null}
+            {a.typ !== "ta_bort" && a.ny ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Etikett>{efterEtikett ?? text({ sv: "Efter", en: "After" })}</Etikett>
+                <Textblock>{a.ny}</Textblock>
+              </div>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Forhandsgranskning({
   anrop,
   id,
@@ -80,7 +136,10 @@ export function Forhandsgranskning({
   aterstalldText = { sv: "Återställd. Gäller från nästa svar.", en: "Restored. Applies from the next reply." },
   skrivratt,
   lage: slag = "onskemal",
-  falt
+  falt,
+  nuMeta,
+  feedbackMax,
+  granskning
 }: Readonly<{
   anrop: Forhandsgranskningsanrop;
   /** Prefix för elementens id, unikt på sidan. */
@@ -96,8 +155,20 @@ export function Forhandsgranskning({
   skrivratt: { far: boolean; skal: string | null };
   /** `onskemal` (standard): fältet är det man vill ändra. `dokument`: fältet är hela dokumentet. */
   lage?: "onskemal" | "dokument";
-  /** Fältets etikett, förklaring och platshållare i läget `dokument`. */
+  /** Fältets etikett, förklaring och platshållare (i läget `onskemal` bara när det ges). */
   falt?: { etikett: string; beskrivning?: string; platshallare?: string };
+  /** En rad under "det agenten läser nu": källa, tid och hash (steg 5.6). Den långa texten rullar då i sin ruta. */
+  nuMeta?: React.ReactNode;
+  /** Fältets tak i läget `onskemal` när det skiljer sig från dokumentets (steg 5.6: feedback 20 000, dokumentet backendens tak). */
+  feedbackMax?: number;
+  /** Plattformens granskning (steg 5.6): se kommentaren ovan. */
+  granskning?: {
+    redigerbar?: boolean;
+    /** Etiketten på knappen som sparar ("Spara och aktivera"). */
+    handling?: string;
+    /** Andra steget innan sparningen: vad den slår mot. */
+    bekraftelse?: { titel: string; text: string; handling: string };
+  };
 }>) {
   const dokumentlage = slag === "dokument";
   const { locale, text } = useLocale();
@@ -110,6 +181,10 @@ export function Forhandsgranskning({
   const [dialogfel, setDialogfel] = useState<Localized | null>(null);
   const [kvitto, setKvitto] = useState<Localized | null>(null);
   const [visadVersion, setVisadVersion] = useState<Version | null>(null);
+  // Plattformens granskning (steg 5.6): dokumentet som det står i dialogen, kryssrutan och bekräftelsesteget.
+  const [utkast, setUtkast] = useState("");
+  const [lastBort, setLastBort] = useState(false);
+  const [bekraftar, setBekraftar] = useState(false);
   const anropRef = useRef(anrop);
   anropRef.current = anrop;
 
@@ -137,6 +212,7 @@ export function Forhandsgranskning({
   }, [hamta, dokumentlage]);
 
   const max = lage?.max_tecken ?? 4000;
+  const faltMax = !dokumentlage && feedbackMax ? feedbackMax : max;
   const forLangt = dokumentlage && feedback.length > max;
   const tom = dokumentlage ? !andrat || forLangt : !feedback.trim();
 
@@ -147,7 +223,11 @@ export function Forhandsgranskning({
     setKvitto(null);
     setDialogfel(null);
     try {
-      setBakning(await anropRef.current.forhandsgranska(feedback));
+      const ny = await anropRef.current.forhandsgranska(feedback);
+      setBakning(ny);
+      setUtkast(ny.dokument);
+      setLastBort(false);
+      setBekraftar(false);
       setKvitto({ sv: "Förhandsgranskningen är klar. Inget är sparat än.", en: "The preview is ready. Nothing is saved yet." });
     } catch (orsak) {
       setFel(feltext(orsak));
@@ -162,22 +242,28 @@ export function Forhandsgranskning({
     setBakning(null);
     setKvitto(null);
     setDialogfel(null);
+    setBekraftar(false);
   }
 
   async function godkann() {
     if (!bakning || arbetar) return;
     setArbetar("sparar");
     setDialogfel(null);
-    const sparas = bakning.dokument;
+    // Med `granskning.redigerbar` sparas exakt det som står i dialogen, handredigerat eller inte.
+    const sparas = granskning?.redigerbar ? utkast : bakning.dokument;
     try {
-      await anropRef.current.spara(feedback, sparas);
+      const svar = await anropRef.current.spara(feedback, sparas);
       setBakning(null);
+      setBekraftar(false);
       if (dokumentlage) {
         // Fältet ÄR dokumentet: det står kvar med det som sparades, också om hämtningen efteråt faller.
         setFeedback(sparas);
         setLage((l) => (l ? { ...l, dokument: sparas } : l));
       } else setFeedback("");
-      setKvitto(sparatText);
+      // Modellens anmärkning när den inte kom i mål går före kvittot, ordagrant som i dag. Bara med
+      // `granskning`: kundens önskemål får svenska anmärkningar också i det engelska gränssnittet.
+      const anmarkning = granskning && svar && typeof svar === "object" && "anmarkning" in svar && typeof svar.anmarkning === "string" ? svar.anmarkning : "";
+      setKvitto(anmarkning ? { sv: anmarkning, en: anmarkning } : sparatText);
       await hamta(dokumentlage);
     } catch (orsak) {
       setDialogfel(feltext(orsak));
@@ -211,6 +297,14 @@ export function Forhandsgranskning({
   }
 
   const historik = lage?.historik ?? [];
+  // Versionen som gäller: backendens markering när den finns, annars den senaste.
+  const aktivId = historik.some((v) => v.aktiv !== undefined) ? (historik.find((v) => v.aktiv)?.id ?? null) : (historik[0]?.id ?? null);
+  const redigerbar = granskning?.redigerbar === true;
+  // Talen i dialogens fot i samma form som räknaren intill: "12 000" på svenska, "12,000" på engelska.
+  const talform = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
+  const efterTal = bakning ? talform((redigerbar ? utkast : bakning.dokument).length) : "";
+  const maxTal = talform(max);
+  const sparbar = bakning && redigerbar ? sparbarGranskning({ dokument: utkast, tak: max, varning: bakning.varning, lastBorttagning: lastBort }) : { far: true, skal: null };
 
   return (
     <>
@@ -223,8 +317,16 @@ export function Forhandsgranskning({
             {dokumentlage ? null : (
               <div className="flex flex-col gap-2">
                 <Etikett>{nuEtikett}</Etikett>
+                {nuMeta && lage ? <div className="text-[0.8125rem] leading-5 text-ink-muted">{nuMeta}</div> : null}
                 {lage ? (
-                  <Textblock>{lage.dokument || <span className="text-ink-muted">{text({ sv: "Inga önskemål sparade.", en: "No instructions saved." })}</span>}</Textblock>
+                  nuMeta ? (
+                    // En hel grundprompt är tiotusentals tecken: den rullar i sin ruta (IN-135).
+                    <div className="max-h-80 overflow-y-auto rounded-[12px]" tabIndex={0} role="region" aria-label={nuEtikett}>
+                      <Textblock>{lage.dokument || <span className="text-ink-muted">{text({ sv: "Tomt.", en: "Empty." })}</span>}</Textblock>
+                    </div>
+                  ) : (
+                    <Textblock>{lage.dokument || <span className="text-ink-muted">{text({ sv: "Inga önskemål sparade.", en: "No instructions saved." })}</span>}</Textblock>
+                  )
                 ) : (
                   <Skeleton width="100%" height={72} radius={2} />
                 )}
@@ -234,16 +336,16 @@ export function Forhandsgranskning({
               <Skeleton width="100%" height={224} radius={2} />
             ) : (
               <TextArea
-                label={dokumentlage && falt ? falt.etikett : text({ sv: "Det ni vill ändra", en: "What you want to change" })}
+                label={falt ? falt.etikett : text({ sv: "Det ni vill ändra", en: "What you want to change" })}
                 description={
-                  dokumentlage
+                  dokumentlage || falt
                     ? falt?.beskrivning
                     : text({
                         sv: "Skriv med egna ord. Ni ser ändringarna innan något sparas.",
                         en: "Write in your own words. You see the changes before anything is saved."
                       })
                 }
-                placeholder={dokumentlage ? falt?.platshallare : undefined}
+                placeholder={falt?.platshallare}
                 value={feedback}
                 onChange={(v) => {
                   setFeedback(v);
@@ -254,9 +356,9 @@ export function Forhandsgranskning({
                   if (dokumentlage && kvitto) setKvitto(null);
                 }}
                 rows={dokumentlage ? 10 : 5}
-                maxLength={max}
+                maxLength={faltMax}
                 // I dokumentläget går det att skriva förbi taket: räknaren blir röd och Förhandsgranska spärras, som i dagens röstdokument.
-                htmlMaxLength={dokumentlage ? undefined : max}
+                htmlMaxLength={dokumentlage ? undefined : faltMax}
                 status={
                   forLangt
                     ? { type: "error", message: text({ sv: `Texten är för lång. Korta den till högst ${max} tecken.`, en: `The text is too long. Shorten it to at most ${max} characters.` }) }
@@ -322,18 +424,21 @@ export function Forhandsgranskning({
             </Text>
           ) : (
             <ol className="flex flex-col" aria-labelledby={`${id}-historik`}>
-              {historik.map((v, i) => (
+              {historik.map((v) => (
                 <li key={v.id} className="flex min-w-0 items-center gap-3 border-b border-ink/[0.07] py-2.5 last:border-b-0">
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[0.875rem] font-semibold text-ink">{v.feedback || text({ sv: "Utan beskrivning", en: "No description" })}</span>
-                    <span className="text-[0.8125rem] text-ink-muted">{v.created_at ? <Timestamp value={v.created_at} format="auto" /> : text({ sv: "Okänd tid", en: "Unknown time" })}</span>
+                    <span className="text-[0.8125rem] text-ink-muted">
+                      {v.created_at ? <Timestamp value={v.created_at} format="auto" /> : text({ sv: "Okänd tid", en: "Unknown time" })}
+                      {v.etikett ? ` · ${text(v.etikett)}` : null}
+                    </span>
                   </span>
-                  {i === 0 ? <Badge variant="green" label={text({ sv: "Aktiv", en: "Active" })} /> : null}
+                  {v.id === aktivId ? <Badge variant="green" label={text({ sv: "Aktiv", en: "Active" })} /> : null}
                   <Button
                     size="sm"
                     variant="secondary"
                     label={text({ sv: "Visa", en: "Show" })}
-                    tooltip={i === 0 ? text({ sv: "Visa versionen som gäller nu", en: "Show the version that applies now" }) : text({ sv: "Visa versionen och återställ den", en: "Show the version and restore it" })}
+                    tooltip={v.id === aktivId ? text({ sv: "Visa versionen som gäller nu", en: "Show the version that applies now" }) : text({ sv: "Visa versionen och återställ den", en: "Show the version and restore it" })}
                     onClick={() => {
                       setDialogfel(null);
                       setVisadVersion(v);
@@ -360,36 +465,63 @@ export function Forhandsgranskning({
             <LayoutContent>
               {bakning ? (
                 <div className="flex flex-col gap-4">
+                  {bekraftar && granskning?.bekraftelse ? (
+                    <Banner status="warning" container="card" title={granskning.bekraftelse.titel} description={granskning.bekraftelse.text} />
+                  ) : null}
                   {bakning.sammanfattning ? <Text>{bakning.sammanfattning}</Text> : null}
+                  {/* Anmärkningen och Ej tillämpade bara med `granskning` (plattformens instruktioner): för kundens
+                      önskemål svarar servern på svenska också i det engelska gränssnittet, och där ritas de inte, som före steg 5.6. */}
+                  {granskning && bakning.anmarkning ? <Banner status="info" container="card" title={text({ sv: "Anmärkning", en: "Note" })} description={bakning.anmarkning} /> : null}
                   {bakning.varning ? <Banner status="warning" container="card" title={text({ sv: "Tänk på", en: "Note" })} description={bakning.varning} /> : null}
+                  {/* Kryssrutan står vid varningen, så att den syns utan att rulla: Spara är låst tills den är ikryssad. */}
+                  {redigerbar && bakning.varning ? (
+                    <CheckboxInput
+                      label={text({ sv: "Jag har läst borttagningarna", en: "I have read the removals" })}
+                      value={lastBort}
+                      onChange={(v) => setLastBort(v)}
+                      isDisabled={bekraftar || arbetar === "sparar"}
+                    />
+                  ) : null}
                   {bakning.andringar.length === 0 ? (
                     <Text color="secondary">{text({ sv: "Förhandsgranskningen ändrar ingenting i dokumentet.", en: "The preview changes nothing in the document." })}</Text>
                   ) : (
-                    <ol className="flex flex-col" aria-label={text({ sv: "Ändringar", en: "Changes" })}>
-                      {bakning.andringar.map((a, i) => (
-                        <li key={i} className="flex flex-col gap-2.5 border-b border-ink/[0.07] py-3.5 first:pt-0 last:border-b-0">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <Badge variant={TYP[a.typ].variant} label={text(TYP[a.typ].namn)} />
-                            {a.skal ? <span className="min-w-0 text-[0.875rem] text-ink2">{a.skal}</span> : null}
-                          </span>
-                          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            {a.typ !== "lagg_till" && a.befintlig ? (
-                              <div className="flex min-w-0 flex-col gap-1.5">
-                                <Etikett>{text({ sv: "Före", en: "Before" })}</Etikett>
-                                <Textblock struken>{a.befintlig}</Textblock>
-                              </div>
-                            ) : null}
-                            {a.typ !== "ta_bort" && a.ny ? (
-                              <div className="flex min-w-0 flex-col gap-1.5">
-                                <Etikett>{text({ sv: "Efter", en: "After" })}</Etikett>
-                                <Textblock>{a.ny}</Textblock>
-                              </div>
-                            ) : null}
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
+                    <Andringslista andringar={bakning.andringar} />
                   )}
+                  {granskning && bakning.ej_tillampade?.length ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Etikett>{text({ sv: "Ej tillämpade", en: "Not applied" })}</Etikett>
+                      <ul className="flex flex-col gap-1 text-[0.875rem] leading-6 text-ink-muted">
+                        {bakning.ej_tillampade.map((a, i) => (
+                          <li key={i} className="break-words">
+                            {a.fel}
+                            {a.skal ? ` (${a.skal})` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {redigerbar ? (
+                    <div className="flex flex-col gap-1.5">
+                      <TextArea
+                        label={text({ sv: "Dokumentet efter", en: "The document after" })}
+                        description={text({ sv: "Det här sparas, ordagrant. Du kan ändra det för hand.", en: "This is what is saved, word for word. You can edit it by hand." })}
+                        value={utkast}
+                        onChange={(v) => {
+                          setUtkast(v);
+                          setDialogfel(null);
+                        }}
+                        rows={12}
+                        maxLength={max}
+                        status={utkast.length > max ? { type: "error", message: text(sparbar.skal ?? { sv: "För långt.", en: "Too long." }) } : undefined}
+                        width="100%"
+                        isDisabled={bekraftar || arbetar === "sparar"}
+                      />
+                      {andradForHand(bakning.dokument, utkast) ? (
+                        <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Redigerad för hand.", en: "Edited by hand." })}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   {dialogfel ? <Banner status="error" container="card" title={text({ sv: "Det gick inte att spara", en: "Could not save" })} description={text(dialogfel)} /> : null}
                 </div>
               ) : null}
@@ -400,12 +532,23 @@ export function Forhandsgranskning({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-[0.8125rem] tabular-nums text-ink-muted">
                   {bakning
-                    ? text({ sv: `Dokumentet blir ${bakning.dokument.length} av ${max} tecken`, en: `The document becomes ${bakning.dokument.length} of ${max} characters` })
+                    ? text({ sv: `Dokumentet blir ${efterTal} av ${maxTal} tecken`, en: `The document becomes ${efterTal} of ${maxTal} characters` })
                     : ""}
                 </span>
                 <HStack gap={2}>
-                  <Button variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} isDisabled={arbetar === "sparar"} onClick={avbryt} />
-                  <Button variant="primary" label={text({ sv: "Godkänn och spara", en: "Approve and save" })} isLoading={arbetar === "sparar"} onClick={() => void godkann()} />
+                  {bekraftar ? (
+                    <Button variant="ghost" label={text({ sv: "Tillbaka", en: "Back" })} isDisabled={arbetar === "sparar"} onClick={() => setBekraftar(false)} />
+                  ) : (
+                    <Button variant="ghost" label={text({ sv: "Avbryt", en: "Cancel" })} isDisabled={arbetar === "sparar"} onClick={avbryt} />
+                  )}
+                  <Button
+                    variant="primary"
+                    label={bekraftar && granskning?.bekraftelse ? granskning.bekraftelse.handling : (granskning?.handling ?? text({ sv: "Godkänn och spara", en: "Approve and save" }))}
+                    isLoading={arbetar === "sparar"}
+                    isDisabled={!sparbar.far}
+                    tooltip={sparbar.skal ? text(sparbar.skal) : undefined}
+                    onClick={() => (granskning?.bekraftelse && !bekraftar ? setBekraftar(true) : void godkann())}
+                  />
                 </HStack>
               </div>
             </LayoutFooter>
@@ -418,7 +561,7 @@ export function Forhandsgranskning({
         <Layout
           header={
             <DialogHeader
-              title={visadVersion && historik[0]?.id === visadVersion.id ? text({ sv: "Versionen som gäller", en: "The version that applies" }) : text({ sv: "Tidigare version", en: "Earlier version" })}
+              title={visadVersion && aktivId === visadVersion.id ? text({ sv: "Versionen som gäller", en: "The version that applies" }) : text({ sv: "Tidigare version", en: "Earlier version" })}
               subtitle={visadVersion?.created_at ? new Date(visadVersion.created_at).toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { dateStyle: "long", timeStyle: "short" }) : undefined}
               onOpenChange={(o) => !o && arbetar !== "aterstaller" && setVisadVersion(null)}
             />
@@ -439,7 +582,7 @@ export function Forhandsgranskning({
                     <Textblock>{visadVersion.content || <span className="text-ink-muted">{text({ sv: "Tomt", en: "Empty" })}</span>}</Textblock>
                   </div>
                   {/* I dokumentläget ersätter återställningen fältet: osparad text där försvinner. */}
-                  {dokumentlage && andrat && historik[0]?.id !== visadVersion.id ? (
+                  {dokumentlage && andrat && aktivId !== visadVersion.id ? (
                     <Banner
                       status="warning"
                       container="card"
@@ -459,7 +602,7 @@ export function Forhandsgranskning({
             <LayoutFooter>
               <HStack justify="end" gap={2}>
                 <Button variant="ghost" label={text({ sv: "Stäng", en: "Close" })} isDisabled={arbetar === "aterstaller"} onClick={() => setVisadVersion(null)} />
-                {visadVersion && historik[0]?.id !== visadVersion.id ? (
+                {visadVersion && aktivId !== visadVersion.id ? (
                   <Button
                     variant="primary"
                     label={text({ sv: "Återställ den här versionen", en: "Restore this version" })}

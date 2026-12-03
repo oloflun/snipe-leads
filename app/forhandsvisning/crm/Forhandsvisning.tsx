@@ -1,10 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { AffarerVy } from "@/components/crm/app/AffarerVy";
 import { BolagVy } from "@/components/crm/app/BolagVy";
 import { CrmRam } from "@/components/crm/app/CrmRam";
 import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
+import { AgentErbjudande } from "@/components/crm/app/AgentErbjudande";
+import { saknadAgent } from "@/lib/crm/erbjudande";
+import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
+import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
+import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
+import { LarandeVy } from "@/components/crm/app/LarandeVy";
+import { AttGoraVy } from "@/components/crm/app/AttGoraVy";
 import { LeadsVy } from "@/components/crm/app/iris/LeadsVy";
 import { UtkastVy } from "@/components/crm/app/iris/UtkastVy";
 import { KonversationerVy } from "@/components/crm/app/iris/KonversationerVy";
@@ -19,20 +27,43 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
-import { stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
+import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
+import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
+import { svaraKomIgang } from "./svar/komigang";
+import { svaraKundtjanstkorningar } from "./svar/kundtjanstkorningar";
 import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
+import { svaraAdmin } from "./svar/admin";
+import { svaraAdminFelrapporter } from "./svar/admin-felrapporter";
+import { FORHANDS_PAKETKALLA, svaraAdminPaket } from "./svar/admin-paket";
+import { FORHANDS_LOGGKALLA, svaraAdminLogg } from "./svar/admin-logg";
+import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
+import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
+import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
+import { FORHANDS_INSTRUKTIONSKALLA, FORHANDS_TVASTEGSKALLA } from "./svar/plattformen";
+import { FORHANDS_PROVPERIOD } from "./provperiod";
 import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
+import { svaraWebblank } from "./svar/webblank";
 import { svaraSupport } from "./svar/support";
+import { svaraArenden } from "./svar/arenden";
+import { svaraTestchatt } from "./svar/testchatt";
+import { svaraLarande } from "./svar/larande";
+import { svaraAttGora } from "./svar/attgora";
+import { svaraKvitton } from "./svar/kvitton";
+import { svaraOverlamnade } from "./svar/overlamnade";
+import { svaraKanaler } from "./svar/kanaler";
+import { svaraIntegrationer } from "./svar/integrationer";
+import { justeraPagar } from "./svar/pagar";
+import { medTestlage } from "./svar/testlage";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -48,6 +79,21 @@ import type { Personpost } from "@/lib/crm/person";
 import { SLAG_I_KANAL, gissaSlag, type Sparr, type Sparrkanal, type Sparrorsak, type Sparrslag } from "@/lib/crm/sparr";
 import type { Tema } from "@/lib/tema";
 import type { Uppgift } from "@/lib/crm/uppgift";
+
+/** Admin-översikten (steg 5.14) bara för plattformsadmin: egen kodbit, som aldrig hämtas i den publika demon. */
+const AdminOversiktVy = dynamic(() => import("@/components/crm/app/admin/AdminOversiktVy").then((m) => m.AdminOversiktVy));
+/** Paket och avtal och Loggen (steg 5.16), likadant: bara plattformsadmin, egna kodbitar. */
+const AdminPaketVy = dynamic(() => import("@/components/crm/app/admin/paket/AdminPaketVy").then((m) => m.AdminPaketVy));
+const AdminLoggVy = dynamic(() => import("@/components/crm/app/admin/logg/AdminLoggVy").then((m) => m.AdminLoggVy));
+const KorningsparVy = dynamic(() => import("@/components/crm/app/admin/logg/KorningsparVy").then((m) => m.KorningsparVy));
+/** Kunder och kundens sida (steg 5.15), likadant: bara plattformsadmin, egna kodbitar. */
+const KunderVy = dynamic(() => import("@/components/crm/app/admin/kunder/KunderVy").then((m) => m.KunderVy));
+const KundVy = dynamic(() => import("@/components/crm/app/admin/kunder/KundVy").then((m) => m.KundVy));
+/** Kvitton (steg 5.13): vilande, bara plattformsadmin, egna kodbitar som aldrig hämtas i den publika demon. */
+const KvittoOversiktVy = dynamic(() => import("@/components/crm/app/kvitton/KvittoOversiktVy").then((m) => m.KvittoOversiktVy));
+const KvittonVy = dynamic(() => import("@/components/crm/app/kvitton/KvittonVy").then((m) => m.KvittonVy));
+const KvittoAssistentVy = dynamic(() => import("@/components/crm/app/kvitton/AssistentVy").then((m) => m.AssistentVy));
+const KvittoGrindad = dynamic(() => import("@/components/crm/app/kvitton/KvittoGrindad").then((m) => m.KvittoGrindad));
 
 /**
  * Förhandsvisning av Snajp CRM utan databas och utan inloggning. Anropen mot
@@ -741,6 +787,15 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   const vag = url.pathname.replace("/api/snajp-support/crm", "");
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+
+  // Skalets fråga om tillägget (app/api/snajp-support/crm/tillgang/route.ts): 200 med beskedet.
+  // `?tillagg=utanbesked`: backenden svarar inte (vägen skickar då 5xx vidare), och inget besked kommer.
+  if (vag === "/tillgang") {
+    if (!arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("tillagg") === "utanbesked") {
+      return json({ error: "Backenden svarade inte." }, 503);
+    }
+    return json({ tillgang: tillaggSaknas ? "saknas" : "ja" });
+  }
 
   // ?tillagg=saknas: arbetsytan har varken tillägget eller en provperiod (crm_v1.tillagg_saknas).
   if (tillaggSaknas) {
@@ -1437,7 +1492,7 @@ async function svaraHjalp(url: URL, init?: RequestInit): Promise<Response> {
     return json({
       arenden: [
         {
-          id: "00000000-0000-4000-8000-000000000046", nummer: "F-0046", status: "redo_att_testa", sida: "/crm/synk",
+          id: "00000000-0000-4000-8000-000000000046", nummer: "F-0046", status: "redo_att_testa", sida: "/dashboard/synk",
           gjorde: "Exempel: startade en full synk från HubSpot.", created_at: iso(72), updated_at: iso(1), vantar_pa_kund: true, testversion_url: null,
           handelser: [
             { tid: iso(72), typ: "skapad", status: "mottagen", meddelande: null },
@@ -1463,20 +1518,66 @@ let fangar = false;
  * före vyernas första hämtning. Den återställs aldrig: en effekt som städade
  * hade i utvecklingsläge (där React kör effekter två gånger) lämnat vyerna att
  * hämta mot det riktiga API:t. Fångsten gäller bara medan adressen är en
- * förhandsvisning, så en riktig CRM-sida kan aldrig få låtsassvar.
+ * förhandsvisning eller den publika demon, så en riktig CRM-sida kan aldrig få låtsassvar.
  */
 function fangaAnrop() {
   if (fangar || typeof window === "undefined") return;
   fangar = true;
+  // Webbplatsbedömningen (hemlig) och dess veckolista: en egen kodbit, hämtad bara när sidan
+  // INTE är den publika demon, så att demons kod aldrig bär den (svar/webbforhand.ts).
+  if (!arPublikDemo(window.location.pathname)) void import("./svar/webbforhand").then((m) => m.installera());
   const riktig = window.fetch.bind(window);
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);
-    const iForhandsvisning = window.location.pathname.startsWith("/forhandsvisning/");
+    // Förhandsvisningen och den publika demon (/demo): samma påhittade svar, och inget anrop lämnar ytan.
+    const iForhandsvisning = arPahittadYta(window.location.pathname);
+    // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
+    if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
+    // Kundtjänstens körningar i Support-översikten (steg 5.13): bara med `?usage=`, annars svarar Kom igång på `/usage`.
+    const kundtjanstkorningar = iForhandsvisning ? svaraKundtjanstkorningar(url, init) : null;
+    if (kundtjanstkorningar) return kundtjanstkorningar;
+    // Kom igång på översikten (steg 5.12): `/usage`, och med `?komigang=` en arbetsyta utan aktivitet. Först, så att skalets räknare följer med.
+    const komIgang = iForhandsvisning ? svaraKomIgang(url, init) : null;
+    if (komIgang) return komIgang;
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
     if (skalet) return skalet;
+    // Admin-översikten (steg 5.14): `/api/admin/tenants`, `/events` och `/plattformsarenden`. Aldrig i den publika demon (stoppad ovan).
+    // Paket och avtal och Loggen (steg 5.16): före Admin-översikten, och bara på sina egna sidor.
+    // Kunder och kundens sida (steg 5.15): profilen, registret, insynen och körningarna, bara på kundernas sidor.
+    // Felrapporterna och demoförfrågningarna på Admin-översikten: listan, bilden och lägesbytet (svar/admin-felrapporter.ts).
+    const felrapporter = iForhandsvisning ? svaraAdminFelrapporter(url, init) : null;
+    if (felrapporter) return felrapporter;
+    const adminKunder = iForhandsvisning ? svaraAdminKunder(url, init) : null;
+    if (adminKunder) return adminKunder;
+    const adminPaket = iForhandsvisning ? (svaraAdminPaket(url, init) ?? svaraAdminLogg(url, init) ?? svaraAdminSnabbsok(url, init)) : null;
+    if (adminPaket) return adminPaket;
+    const admin = iForhandsvisning ? svaraAdmin(url, init) : null;
+    if (admin) return admin;
+    // Agenternas förslag och domarna (steg 5.11, Lärande): samma förslag som testchatten visar i sitt flöde.
+    // Att göra (steg 5.10): bara lägena tom kö, ett fel i utkastkön och kvittona; köerna läser annars samma svar som sina vyer.
+    const attgora = iForhandsvisning ? svaraAttGora(url, init) : null;
+    if (attgora) return attgora;
+    // Kvitton (steg 5.13): `/kvitton…` har inga andra svar (Att göras kö ovan läser sina egna exempelkvitton).
+    const kvitton = iForhandsvisning ? svaraKvitton(url, init) : null;
+    if (kvitton) return kvitton;
+    const larande = iForhandsvisning ? svaraLarande(url, init) : null;
+    if (larande) return larande;
+    // Testchatten (steg 5.8): före Företaget, som annars tar `/kb/extrahera`.
+    const testchatt = iForhandsvisning ? svaraTestchatt(url, init) : null;
+    if (testchatt) return testchatt;
+    // De överlämnade samtalen (steg 5.9): `/chattar` har inga andra svar.
+    const overlamnade = iForhandsvisning ? svaraOverlamnade(url, init) : null;
+    // Rutan Pågår (svar/pagar.ts): `?pagar=<läge>` justerar samtalen, körningarna och synken nedan.
+    if (overlamnade) return justeraPagar(url, init, overlamnade);
+    // Kanalerna och integrationerna i inställningarna (steg 5.4): `/kanaler` och `/integrationer` har inga andra svar.
+    const kopplingar = iForhandsvisning ? (svaraKanaler(url, init) ?? svaraIntegrationer(url, init)) : null;
+    if (kopplingar) return kopplingar;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
+    // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.
+    const arenden = iForhandsvisning ? svaraArenden(url, init) : null;
+    if (arenden) return arenden;
     // Före inställningarna: supportagentens regler, önskemål och inkorgar (steg 5.3).
     const support = iForhandsvisning ? svaraSupport(url, init) : null;
     if (support) return support;
@@ -1485,6 +1586,9 @@ function fangaAnrop() {
     // Före Iris: listorna och importen (steg 4.9) har egna vägar under /leads.
     const listor = iForhandsvisning ? svaraListor(url, init) : null;
     if (listor) return listor;
+    // Tillägget Spårad webbplatslänk (svar/webblank.ts): före kampanjerna, under samma `/leads`.
+    const webblank = iForhandsvisning ? svaraWebblank(url, init) : null;
+    if (webblank) return webblank;
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
@@ -1497,19 +1601,22 @@ function fangaAnrop() {
     const uppfoljningar = iForhandsvisning ? (svaraUppfoljningar(url, init) ?? svaraSamtal(url, init)) : null;
     if (uppfoljningar) return uppfoljningar;
     const korningar = iForhandsvisning ? svaraKorningar(url, init) : null;
-    if (korningar) return korningar;
+    if (korningar) return justeraPagar(url, init, korningar);
     const utkast = iForhandsvisning ? svaraUtkast(url, init) : null;
     if (utkast) return utkast;
     const iris = iForhandsvisning ? svaraIris(url, init) : null;
     if (iris) return iris;
     const galler = iForhandsvisning && url.pathname.startsWith("/api/snajp-support/crm");
-    if (galler) return svara(url, init);
+    if (galler) return justeraPagar(url, init, svara(url, init));
     // Inget anrop lämnar förhandsvisningen (steg 6.1, UI-29): appens API och server
     // actions som inget svar ovan fångat får 404 med en tydlig kod (lib/crm/forhandsvisning.ts).
     const rubriker = init?.headers ?? (in_ instanceof Request ? in_.headers : undefined);
     if (stoppasIForhandsvisning(window.location, url, { headers: rubriker })) return Promise.resolve(stoppatSvar(url));
     return riktig(in_, init);
   };
+  // Testkundens läge (svar/testlage.ts): `?testlage=1` och `?testlage=slut` svarar på lägets väg och lägger
+  // testlägets spärrar framför svaren ovan. Utan parametern svarar lägets väg som för en vanlig kund.
+  window.fetch = medTestlage(window.fetch);
 }
 
 /** Lägena förhandsvisningen kan visa, ur adressen (se `[[...vy]]/page.tsx`). */
@@ -1526,6 +1633,8 @@ export type Forhandslage = {
   produkter: string[] | null;
   /** `?listtillagg=saknas`: arbetsytan saknar tillägget Leadslistor (steg 4.9). Standard: tillägget finns. */
   utanListtillagg?: boolean;
+  /** Den publika demon (/demo): kundens nivå, alla lägen ovan avstängda utom `produkter`, som sidan sätter ur produktledet. */
+  publik?: boolean;
 };
 
 /**
@@ -1534,6 +1643,8 @@ export type Forhandslage = {
  * Ett påhittat läge, aldrig en riktig session: ingen identitet att jämföra mot.
  */
 function lage(l: Forhandslage): DashboardState {
+  // Den publika demon: dess konstant, och i en produkts demo (`/demo/bara-leads`) bara de produkterna (lib/demo/produkt.ts).
+  if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
   const admin = !l.kund && !l.lasare && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
@@ -1568,65 +1679,101 @@ const FORHANDSATGARDER: Partial<Skalatgarder> = {
   async loggaUt() {}
 };
 
-/** Vyerna förhandsvisningen kan visa. En ny vy läggs till här och i renderingen nedan. */
-const KANDA_VYER = ["oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare", "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer", "kundtjanst"];
-
 export function CrmForhandsvisning({
   tema,
   vy,
   lagen,
-  utanTillagg
-}: Readonly<{ tema: Tema; vy: string; lagen: Forhandslage; utanTillagg: boolean }>) {
+  utanTillagg,
+  bas = FORHANDS_BAS
+}: Readonly<{
+  tema: Tema;
+  vy: string;
+  lagen: Forhandslage;
+  utanTillagg: boolean;
+  /** Roten vyerna ligger under: förhandsvisningens, eller den publika demons (`/demo`). */
+  bas?: string;
+}>) {
   tillaggSaknas = utanTillagg;
   fangaAnrop();
   const state = lage(lagen);
   // En väg som ingen vy här visar än faller tillbaka på översikten, som förut.
-  // `iris/korningar/<id>`: körningens egen sida (steg 4.4).
-  const korning = vy.startsWith("iris/korningar/") ? vy.slice("iris/korningar/".length) : null;
-  // `iris/listor/<id>`: listans egen sida (steg 4.9).
-  const listaId = vy.startsWith("iris/listor/") ? vy.slice("iris/listor/".length) : null;
+  // `leads/korningar/<id>`: körningens egen sida (steg 4.4).
+  const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
+  // `leads/listor/<id>`: listans egen sida (steg 4.9).
+  const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
-  const visad = korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : KANDA_VYER.includes(vy) ? vy : "oversikt";
+  // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
+  const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
+  // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
+  const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
+  const visad = saknad ? "erbjudande" : vald;
 
   return (
     <DashboardProvider state={state}>
       <CrmRam
         tema={tema}
-        bas="/forhandsvisning/crm"
+        bas={bas}
         arbetsyta={state.workspaceName ?? undefined}
-        hjalp={!state.isDemo && state.vy !== "demo"}
+        // Hjälprutan tar emot frågor och felrapporter från en inloggad: inte i den publika demon.
+        hjalp={!lagen.publik && !state.isDemo && state.vy !== "demo"}
         notiser={!state.isDemo}
         atgarder={FORHANDSATGARDER}
+        publikDemo={lagen.publik === true}
       >
-        {visad === "oversikt" ? <OversiktVy bas="/forhandsvisning/crm" /> : null}
+        {visad === "oversikt" ? <OversiktVy bas={bas} /> : null}
         {/* Kunder och Data kräver tillägget (steg 6.1, UI-16): `?tillagg=saknas` visar helsidan där, och bara där. */}
-        {visad === "bolag" ? <KraverTillagg bas="/forhandsvisning/crm"><BolagVy /></KraverTillagg> : null}
-        {visad === "personer" ? <KraverTillagg bas="/forhandsvisning/crm"><PersonerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "affarer" ? <KraverTillagg bas="/forhandsvisning/crm"><AffarerVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "uppgifter" ? <KraverTillagg bas="/forhandsvisning/crm"><UppgifterVy bas="/forhandsvisning/crm" /></KraverTillagg> : null}
-        {visad === "synk" ? <KraverTillagg bas="/forhandsvisning/crm"><SynkVy utvecklarvag="/forhandsvisning/crm/utvecklare" /></KraverTillagg> : null}
-        {visad === "sparrar" ? <KraverTillagg bas="/forhandsvisning/crm"><SparrarVy /></KraverTillagg> : null}
-        {visad === "utvecklare" ? <KraverTillagg bas="/forhandsvisning/crm"><UtvecklareVy /></KraverTillagg> : null}
-        {visad === "iris" ? <IrisOversiktVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "kundtjanst" ? <SupportOversiktVy /> : null}
-        {visad === "iris/leads" ? <LeadsVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/utkast" ? <UtkastVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/korningar" ? <KorningarVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/konversationer" ? <KonversationerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/samtal" ? <SamtalVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/listor" ? <ListorVy bas="/forhandsvisning/crm" saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
-        {visad === "iris/kampanjer" ? <KampanjerVy bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas="/forhandsvisning/crm" /> : null}
-        {visad === "iris/korning" && korning ? <KorningVy id={korning} bas="/forhandsvisning/crm" /> : null}
-        {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
+        {visad === "bolag" ? <KraverTillagg bas={bas}><BolagVy /></KraverTillagg> : null}
+        {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
+        {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
+        {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}
+        {visad === "synk" ? <KraverTillagg bas={bas}><SynkVy utvecklarvag={`${bas}/utvecklare`} /></KraverTillagg> : null}
+        {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
+        {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
+        {visad === "erbjudande" && saknad ? <AgentErbjudande agent={saknad} bas={bas} /> : null}
+        {visad === "leads" ? <IrisOversiktVy bas={bas} /> : null}
+        {visad === "support" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}
+        {visad === "support/arenden" ? <ArendenVy bas={bas} /> : null}
+        {visad === "support/testchatt" ? <TestchattVy /> : null}
+        {visad === "support/overlamnade" ? <OverlamnadeVy /> : null}
+        {visad === "larande" ? <LarandeVy bas={bas} /> : null}
+        {visad === "att-gora" ? <AttGoraVy bas={bas} /> : null}
+        {/* Kvitton (steg 5.13): bara plattformsadmin; utan `bookkeeping` i `?produkter=` visar vyn förklaringen (KV-03). */}
+        {visad === "kvitton" ? <KvittoGrindad vy="oversikt" bas={bas}><KvittoOversiktVy bas={bas} /></KvittoGrindad> : null}
+        {visad === "kvitton/underlag" ? <KvittoGrindad vy="underlag" bas={bas}><KvittonVy bas={bas} /></KvittoGrindad> : null}
+        {visad === "kvitton/assistenten" ? <KvittoGrindad vy="assistenten" bas={bas}><KvittoAssistentVy bas={bas} /></KvittoGrindad> : null}
+        {/* Plattformsadmin (steg 5.14): laddas först när den visas, så att den publika demon aldrig får koden. */}
+        {/* Adminens egen arbetsyta är Exempelbolaget AB (svar/admin.ts), som i kundbesöket. */}
+        {visad === "admin" ? <AdminOversiktVy bas={bas} egen={{ slug: "exempelbolaget" }} /> : null}
+        {visad === "admin/paket" ? <AdminPaketVy bas={bas} kalla={FORHANDS_PAKETKALLA} /> : null}
+        {visad === "admin/logg" ? <AdminLoggVy bas={bas} /> : null}
+        {visad === "admin/logg/korning" && loggKorning ? <KorningsparVy id={loggKorning} bas={bas} kalla={FORHANDS_LOGGKALLA} /> : null}
+        {/* Kunder och kundens sida (steg 5.15): `admin/kunder` och `admin/kunder/<id>`, med fliken i adressen (`?flik=`). */}
+        {visad === "admin/kunder" ? <KunderVy bas={bas} /> : null}
+        {visad.startsWith("admin/kunder/") ? <KundVy key={visad} id={decodeURIComponent(visad.slice("admin/kunder/".length))} bas={bas} kalla={FORHANDS_ADMINKUNDKALLA} /> : null}
+        {visad === "leads/alla" ? <LeadsVy bas={bas} /> : null}
+        {visad === "leads/utkast" ? <UtkastVy bas={bas} /> : null}
+        {visad === "leads/korningar" ? <KorningarVy bas={bas} /> : null}
+        {visad === "leads/konversationer" ? <KonversationerVy bas={bas} /> : null}
+        {visad === "leads/uppfoljningar" ? <UppfoljningarVy bas={bas} /> : null}
+        {visad === "leads/samtal" ? <SamtalVy bas={bas} /> : null}
+        {visad === "leads/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
+        {visad === "leads/kampanjer" ? <KampanjerVy bas={bas} /> : null}
+        {visad === "leads/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
+        {visad === "leads/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
+        {/* I appen ritar app/(app)/dashboard/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
         {visad === "installningar" && sektion ? (
-          <Installningsskal bas="/forhandsvisning/crm" aktiv={sektion.nyckel}>
-            <InstallningarVy bas="/forhandsvisning/crm" sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} />
+          <Installningsskal bas={bas} aktiv={sektion.nyckel}>
+            <InstallningarVy bas={bas} sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} teamkalla={FORHANDS_TEAMKALLA} notiskalla={FORHANDS_NOTISKALLA}
+              instruktionskalla={FORHANDS_INSTRUKTIONSKALLA}
+              tvastegskalla={FORHANDS_TVASTEGSKALLA}
+              provperiodatgard={FORHANDS_PROVPERIOD}
+            />
           </Installningsskal>
         ) : null}
       </CrmRam>

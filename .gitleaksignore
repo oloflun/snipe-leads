@@ -13,3 +13,8 @@ cf7b8e571d90d91a2a4c5a81ab877ab4e22f9b87:scripts/satt_pagespeed_nyckel.py:generi
 # (app/forhandsvisning/crm/Forhandsvisning.tsx). Ingen riktig nyckel; den nås
 # aldrig av något riktigt API.
 bd1b5b81dd75df9a347d14d0572122b6ab42b02c:app/forhandsvisning/crm/Forhandsvisning.tsx:generic-api-key:644
+#
+# 2026-12-02 (Antons ja): påhittat chattsessions-id (ett UUID) som stod som
+# session_key i nodtestet lib/snajp/anonymChatt.test.ts. Ingen nyckel och ingen
+# riktig session. Värdet är flyttat till en konstant i commiten efter.
+9b2728faab55111c5c38dcde3c6cfcf6b6054ae9:lib/snajp/anonymChatt.test.ts:generic-api-key:50

@@ -373,7 +373,7 @@ class Settings(BaseSettings):
     # 2026-10-06): varje arbetsyta har flera användare som kör agenter
     # samtidigt, och med 2 workers stod tredje samtidiga chatten bakom en
     # agentkörning på uppåt en minut.
-    chat_workers: int = 4
+    chat_workers: int = 12
     # Fas R4 (bd snipe-2xj): antal worker-tasks som läser crm:jobb:leads
     # (samma ChattStrom-klass som chatten, andra stream_key/group — se
     # app/jobs/stream.py) PER PROCESS. 1 -> 3 (Sebbes krav 2026-10-06:
@@ -537,6 +537,11 @@ class Settings(BaseSettings):
     # workspaces.addons API:t, så att ingen kund i provperiod skapar nycklar
     # eller webhooks i ett ej lanserat CRM.
     crm_oppen: bool = False
+    # Kunder (id eller slug, kommaseparerat) som når CRM:et utan en kopplad
+    # arbetsyta. Tom som standard: utan arbetsyta finns inget tillägg, och då
+    # är CRM:et stängt (app/crm/tillgang.py, 2026-11-30). Demokunden går
+    # aldrig att undanta.
+    crm_utan_arbetsyta: str = ""
     # SCB:s företagsregister (app/crm/scb.py), bara bolagsnivå. Nyckeln är
     # personlig, hämtas i SCB:s Registreringsportal och skickas i X-API-Key
     # (det nya API:t, apiafr.scb.se; de gamla certifikaten gäller inte).

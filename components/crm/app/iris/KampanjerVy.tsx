@@ -154,7 +154,7 @@ const hoppadeText = (hoppade: Record<string, number> | undefined, tal: (n: numbe
  * testläge (KampanjRequest vägrar okända fält, så proxyns `is_test` ger 422),
  * och utskicket skickar på riktigt. Båda är stängda under ett kundbesök och i läsrollen.
  */
-export function KampanjerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const params = useSearchParams();
@@ -883,7 +883,7 @@ function KampanjPanel({
                           <li key={p.queue_item_id ?? `${p.email}-${i}`} className="flex min-w-0 items-center justify-between gap-3 border-b border-ink/[0.07] py-2 last:border-b-0">
                             <span className="flex min-w-0 flex-col">
                               {p.prospect_id ? (
-                                <Postchip namn={p.company_name ?? p.email ?? "?"} storlek="sm" vikt="lugn" href={`${bas}/iris/leads?lead=${encodeURIComponent(p.prospect_id)}`} />
+                                <Postchip namn={p.company_name ?? p.email ?? "?"} storlek="sm" vikt="lugn" href={`${bas}/leads/alla?lead=${encodeURIComponent(p.prospect_id)}`} />
                               ) : (
                                 <Postchip namn={p.company_name ?? p.email ?? "?"} storlek="sm" vikt="lugn" />
                               )}
@@ -913,7 +913,7 @@ function KampanjPanel({
                   </div>
                 ) : null}
                 <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
-                  <Button label={text({ sv: "Öppna utkasten", en: "Open the drafts" })} variant="ghost" icon={<Icon icon={FilePen} size="sm" />} href={`${bas}/iris/utkast`} />
+                  <Button label={text({ sv: "Öppna utkasten", en: "Open the drafts" })} variant="ghost" icon={<Icon icon={FilePen} size="sm" />} href={`${bas}/leads/utkast`} />
                   {n > 0 ? (
                     <Button
                       label={text({ sv: `Godkänn och skicka ${tal(n)}`, en: `Approve and send ${tal(n)}` })}

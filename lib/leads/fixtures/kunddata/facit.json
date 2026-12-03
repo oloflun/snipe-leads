@@ -1,0 +1,575 @@
+{
+ "antal": 60,
+ "former": [
+  {
+   "fil": "csv_excel_utf8_bom.csv",
+   "beskrivning": "svensk Excel, CSV UTF-8: semikolon, BOM, svenska rubriker"
+  },
+  {
+   "fil": "csv_excel_windows1252.csv",
+   "beskrivning": "svensk Excel, CSV (avgränsad): semikolon, Windows-1252"
+  },
+  {
+   "fil": "csv_engelsk_citerad.csv",
+   "beskrivning": "engelsk export: komma, allt inom citat, radslut LF"
+  },
+  {
+   "fil": "tsv_excel_utf16.csv",
+   "beskrivning": "Excels Unicode-text: tabb, UTF-16 med BOM"
+  },
+  {
+   "fil": "csv_sep_rad_tomma.csv",
+   "beskrivning": "CSV med sep=; på första raden, tomma kolumner sist och tomma rader"
+  },
+  {
+   "fil": "csv_mac_roman.csv",
+   "beskrivning": "Excel för Mac, CSV: semikolon, Mac Roman, radslut CR"
+  },
+  {
+   "fil": "csv_excel_msdos.csv",
+   "beskrivning": "Excel, CSV (MS-DOS): semikolon, DOS-kodningen CP850"
+  }
+ ],
+ "bolag": [
+  {
+   "name": "Åkessons Bygg 0 AB",
+   "org_number": "569900-0005",
+   "domain": "bolag0.example.se",
+   "email": "info@bolag0.example.se",
+   "phone": "+46701740605",
+   "address.city": "Göteborg",
+   "contract_end": "2026-01-01"
+  },
+  {
+   "name": "Öhrlings Rör 1 HB",
+   "org_number": "569900-0013",
+   "domain": "bolag1.example.se",
+   "email": "info@bolag1.example.se",
+   "phone": "+46846500400",
+   "address.city": "Malmö",
+   "contract_end": "2026-01-30"
+  },
+  {
+   "name": "Björk & Söner 2 i Umeå AB",
+   "org_number": "569900-0021",
+   "domain": "bolag2.example.se",
+   "email": "info@bolag2.example.se",
+   "phone": "+46313900600",
+   "address.city": "Umeå",
+   "contract_end": "2026-02-28"
+  },
+  {
+   "name": "Café Lyckan 3 Sverige AB",
+   "org_number": "569900-0039",
+   "domain": "bolag3.example.se",
+   "email": "info@bolag3.example.se",
+   "phone": "+46406280400",
+   "address.city": "Örebro",
+   "contract_end": "2026-03-29"
+  },
+  {
+   "name": "Larsson, Berg & Co 4 KB",
+   "org_number": "569900-0047",
+   "domain": "bolag4.example.se",
+   "email": "info@bolag4.example.se",
+   "phone": "+46701740606",
+   "address.city": "Västerås",
+   "contract_end": "2026-04-27"
+  },
+  {
+   "name": "Bygg \"Kalle\" 5 AB",
+   "org_number": "569900-0054",
+   "domain": "bolag5.example.se",
+   "email": "info@bolag5.example.se",
+   "phone": "+46846500401",
+   "address.city": "Åre",
+   "contract_end": "2026-05-26"
+  },
+  {
+   "name": "Nordström; Ek 6 HB",
+   "org_number": "569900-0062",
+   "domain": "bolag6.example.se",
+   "email": "info@bolag6.example.se",
+   "phone": "+46313900601",
+   "address.city": "Stockholm",
+   "contract_end": "2026-06-24"
+  },
+  {
+   "name": "Sjöbergs El 7 i Umeå AB",
+   "org_number": "569900-0070",
+   "domain": "bolag7.example.se",
+   "email": "info@bolag7.example.se",
+   "phone": "+46406280401",
+   "address.city": "Härnösand",
+   "contract_end": "2026-07-23"
+  },
+  {
+   "name": "Älvdalens Trä 8 Sverige AB",
+   "org_number": "569900-0088",
+   "domain": "bolag8.example.se",
+   "email": "info@bolag8.example.se",
+   "phone": "+46701740607",
+   "address.city": "Östersund",
+   "contract_end": "2026-08-21"
+  },
+  {
+   "name": "Müller & Östlund 9 KB",
+   "org_number": "569900-0096",
+   "domain": "bolag9.example.se",
+   "email": "info@bolag9.example.se",
+   "phone": "+46846500402",
+   "address.city": "Skellefteå",
+   "contract_end": "2026-09-19"
+  },
+  {
+   "name": "D'Angelo Pizza 10 AB",
+   "org_number": "569900-0104",
+   "domain": "bolag10.example.se",
+   "email": "info@bolag10.example.se",
+   "phone": "+46313900602",
+   "address.city": "Göteborg",
+   "contract_end": "2026-10-18"
+  },
+  {
+   "name": "3:ans Däck 11 HB",
+   "org_number": "569900-0112",
+   "domain": "bolag11.example.se",
+   "email": "info@bolag11.example.se",
+   "phone": "+46406280402",
+   "address.city": "Malmö",
+   "contract_end": "2026-11-16"
+  },
+  {
+   "name": "Hägglunds VVS 12 i Umeå AB",
+   "org_number": "569900-0120",
+   "domain": "bolag12.example.se",
+   "email": "info@bolag12.example.se",
+   "phone": "+46701740608",
+   "address.city": "Umeå",
+   "contract_end": "2026-12-15"
+  },
+  {
+   "name": "Lindqvist Redovisning 13 Sverige AB",
+   "org_number": "569900-0138",
+   "domain": "bolag13.example.se",
+   "email": "info@bolag13.example.se",
+   "phone": "+46846500403",
+   "address.city": "Örebro",
+   "contract_end": "2027-01-13"
+  },
+  {
+   "name": "Norrlands Åkeri 14 KB",
+   "org_number": "569900-0146",
+   "domain": "bolag14.example.se",
+   "email": "info@bolag14.example.se",
+   "phone": "+46313900603",
+   "address.city": "Västerås",
+   "contract_end": "2027-02-11"
+  },
+  {
+   "name": "Åkessons Bygg 15 AB",
+   "org_number": "569900-0153",
+   "domain": "bolag15.example.se",
+   "email": "info@bolag15.example.se",
+   "phone": "+46406280403",
+   "address.city": "Åre",
+   "contract_end": "2027-03-12"
+  },
+  {
+   "name": "Öhrlings Rör 16 HB",
+   "org_number": "569900-0161",
+   "domain": "bolag16.example.se",
+   "email": "info@bolag16.example.se",
+   "phone": "+46701740609",
+   "address.city": "Stockholm",
+   "contract_end": "2027-04-10"
+  },
+  {
+   "name": "Björk & Söner 17 i Umeå AB",
+   "org_number": "569900-0179",
+   "domain": "bolag17.example.se",
+   "email": "info@bolag17.example.se",
+   "phone": "+46846500404",
+   "address.city": "Härnösand",
+   "contract_end": "2027-05-09"
+  },
+  {
+   "name": "Café Lyckan 18 Sverige AB",
+   "org_number": "569900-0187",
+   "domain": "bolag18.example.se",
+   "email": "info@bolag18.example.se",
+   "phone": "+46313900604",
+   "address.city": "Östersund",
+   "contract_end": "2027-06-07"
+  },
+  {
+   "name": "Larsson, Berg & Co 19 KB",
+   "org_number": "569900-0195",
+   "domain": "bolag19.example.se",
+   "email": "info@bolag19.example.se",
+   "phone": "+46406280404",
+   "address.city": "Skellefteå",
+   "contract_end": "2027-07-06"
+  },
+  {
+   "name": "Bygg \"Kalle\" 20 AB",
+   "org_number": "569900-0203",
+   "domain": "bolag20.example.se",
+   "email": "info@bolag20.example.se",
+   "phone": "+46701740610",
+   "address.city": "Göteborg",
+   "contract_end": "2027-08-04"
+  },
+  {
+   "name": "Nordström; Ek 21 HB",
+   "org_number": "569900-0211",
+   "domain": "bolag21.example.se",
+   "email": "info@bolag21.example.se",
+   "phone": "+46846500405",
+   "address.city": "Malmö",
+   "contract_end": "2027-09-02"
+  },
+  {
+   "name": "Sjöbergs El 22 i Umeå AB",
+   "org_number": "569900-0229",
+   "domain": "bolag22.example.se",
+   "email": "info@bolag22.example.se",
+   "phone": "+46313900605",
+   "address.city": "Umeå",
+   "contract_end": "2027-10-01"
+  },
+  {
+   "name": "Älvdalens Trä 23 Sverige AB",
+   "org_number": "569900-0237",
+   "domain": "bolag23.example.se",
+   "email": "info@bolag23.example.se",
+   "phone": "+46406280405",
+   "address.city": "Örebro",
+   "contract_end": "2027-10-30"
+  },
+  {
+   "name": "Müller & Östlund 24 KB",
+   "org_number": "569900-0245",
+   "domain": "bolag24.example.se",
+   "email": "info@bolag24.example.se",
+   "phone": "+46701740611",
+   "address.city": "Västerås",
+   "contract_end": "2027-11-28"
+  },
+  {
+   "name": "D'Angelo Pizza 25 AB",
+   "org_number": "569900-0252",
+   "domain": "bolag25.example.se",
+   "email": "info@bolag25.example.se",
+   "phone": "+46846500406",
+   "address.city": "Åre",
+   "contract_end": "2027-12-27"
+  },
+  {
+   "name": "3:ans Däck 26 HB",
+   "org_number": "569900-0260",
+   "domain": "bolag26.example.se",
+   "email": "info@bolag26.example.se",
+   "phone": "+46313900606",
+   "address.city": "Stockholm",
+   "contract_end": "2028-01-25"
+  },
+  {
+   "name": "Hägglunds VVS 27 i Umeå AB",
+   "org_number": "569900-0278",
+   "domain": "bolag27.example.se",
+   "email": "info@bolag27.example.se",
+   "phone": "+46406280406",
+   "address.city": "Härnösand",
+   "contract_end": "2028-02-23"
+  },
+  {
+   "name": "Lindqvist Redovisning 28 Sverige AB",
+   "org_number": "569900-0286",
+   "domain": "bolag28.example.se",
+   "email": "info@bolag28.example.se",
+   "phone": "+46701740612",
+   "address.city": "Östersund",
+   "contract_end": "2028-03-23"
+  },
+  {
+   "name": "Norrlands Åkeri 29 KB",
+   "org_number": "569900-0294",
+   "domain": "bolag29.example.se",
+   "email": "info@bolag29.example.se",
+   "phone": "+46846500407",
+   "address.city": "Skellefteå",
+   "contract_end": "2028-04-21"
+  },
+  {
+   "name": "Åkessons Bygg 30 AB",
+   "org_number": "569900-0302",
+   "domain": "bolag30.example.se",
+   "email": "info@bolag30.example.se",
+   "phone": "+46313900607",
+   "address.city": "Göteborg",
+   "contract_end": "2028-05-20"
+  },
+  {
+   "name": "Öhrlings Rör 31 HB",
+   "org_number": "569900-0310",
+   "domain": "bolag31.example.se",
+   "email": "info@bolag31.example.se",
+   "phone": "+46406280407",
+   "address.city": "Malmö",
+   "contract_end": "2028-06-18"
+  },
+  {
+   "name": "Björk & Söner 32 i Umeå AB",
+   "org_number": "569900-0328",
+   "domain": "bolag32.example.se",
+   "email": "info@bolag32.example.se",
+   "phone": "+46701740613",
+   "address.city": "Umeå",
+   "contract_end": "2028-07-17"
+  },
+  {
+   "name": "Café Lyckan 33 Sverige AB",
+   "org_number": "569900-0336",
+   "domain": "bolag33.example.se",
+   "email": "info@bolag33.example.se",
+   "phone": "+46846500408",
+   "address.city": "Örebro",
+   "contract_end": "2028-08-15"
+  },
+  {
+   "name": "Larsson, Berg & Co 34 KB",
+   "org_number": "569900-0344",
+   "domain": "bolag34.example.se",
+   "email": "info@bolag34.example.se",
+   "phone": "+46313900608",
+   "address.city": "Västerås",
+   "contract_end": "2028-09-13"
+  },
+  {
+   "name": "Bygg \"Kalle\" 35 AB",
+   "org_number": "569900-0351",
+   "domain": "bolag35.example.se",
+   "email": "info@bolag35.example.se",
+   "phone": "+46406280408",
+   "address.city": "Åre",
+   "contract_end": "2028-10-12"
+  },
+  {
+   "name": "Nordström; Ek 36 HB",
+   "org_number": "569900-0369",
+   "domain": "bolag36.example.se",
+   "email": "info@bolag36.example.se",
+   "phone": "+46701740614",
+   "address.city": "Stockholm",
+   "contract_end": "2028-11-10"
+  },
+  {
+   "name": "Sjöbergs El 37 i Umeå AB",
+   "org_number": "569900-0377",
+   "domain": "bolag37.example.se",
+   "email": "info@bolag37.example.se",
+   "phone": "+46846500409",
+   "address.city": "Härnösand",
+   "contract_end": "2028-12-09"
+  },
+  {
+   "name": "Älvdalens Trä 38 Sverige AB",
+   "org_number": "569900-0385",
+   "domain": "bolag38.example.se",
+   "email": "info@bolag38.example.se",
+   "phone": "+46313900609",
+   "address.city": "Östersund",
+   "contract_end": "2029-01-07"
+  },
+  {
+   "name": "Müller & Östlund 39 KB",
+   "org_number": "569900-0393",
+   "domain": "bolag39.example.se",
+   "email": "info@bolag39.example.se",
+   "phone": "+46406280409",
+   "address.city": "Skellefteå",
+   "contract_end": "2029-02-05"
+  },
+  {
+   "name": "D'Angelo Pizza 40 AB",
+   "org_number": "569900-0401",
+   "domain": "bolag40.example.se",
+   "email": "info@bolag40.example.se",
+   "phone": "+46701740615",
+   "address.city": "Göteborg",
+   "contract_end": "2029-03-06"
+  },
+  {
+   "name": "3:ans Däck 41 HB",
+   "org_number": "569900-0419",
+   "domain": "bolag41.example.se",
+   "email": "info@bolag41.example.se",
+   "phone": "+46846500410",
+   "address.city": "Malmö",
+   "contract_end": "2029-04-04"
+  },
+  {
+   "name": "Hägglunds VVS 42 i Umeå AB",
+   "org_number": "569900-0427",
+   "domain": "bolag42.example.se",
+   "email": "info@bolag42.example.se",
+   "phone": "+46313900610",
+   "address.city": "Umeå",
+   "contract_end": "2029-05-03"
+  },
+  {
+   "name": "Lindqvist Redovisning 43 Sverige AB",
+   "org_number": "569900-0435",
+   "domain": "bolag43.example.se",
+   "email": "info@bolag43.example.se",
+   "phone": "+46406280410",
+   "address.city": "Örebro",
+   "contract_end": "2029-06-01"
+  },
+  {
+   "name": "Norrlands Åkeri 44 KB",
+   "org_number": "569900-0443",
+   "domain": "bolag44.example.se",
+   "email": "info@bolag44.example.se",
+   "phone": "+46701740616",
+   "address.city": "Västerås",
+   "contract_end": "2029-06-30"
+  },
+  {
+   "name": "Åkessons Bygg 45 AB",
+   "org_number": "569900-0450",
+   "domain": "bolag45.example.se",
+   "email": "info@bolag45.example.se",
+   "phone": "+46846500411",
+   "address.city": "Åre",
+   "contract_end": "2029-07-29"
+  },
+  {
+   "name": "Öhrlings Rör 46 HB",
+   "org_number": "569900-0468",
+   "domain": "bolag46.example.se",
+   "email": "info@bolag46.example.se",
+   "phone": "+46313900611",
+   "address.city": "Stockholm",
+   "contract_end": "2029-08-27"
+  },
+  {
+   "name": "Björk & Söner 47 i Umeå AB",
+   "org_number": "569900-0476",
+   "domain": "bolag47.example.se",
+   "email": "info@bolag47.example.se",
+   "phone": "+46406280411",
+   "address.city": "Härnösand",
+   "contract_end": "2029-09-25"
+  },
+  {
+   "name": "Café Lyckan 48 Sverige AB",
+   "org_number": "569900-0484",
+   "domain": "bolag48.example.se",
+   "email": "info@bolag48.example.se",
+   "phone": "+46701740617",
+   "address.city": "Östersund",
+   "contract_end": "2029-10-24"
+  },
+  {
+   "name": "Larsson, Berg & Co 49 KB",
+   "org_number": "569900-0492",
+   "domain": "bolag49.example.se",
+   "email": "info@bolag49.example.se",
+   "phone": "+46846500412",
+   "address.city": "Skellefteå",
+   "contract_end": "2026-01-22"
+  },
+  {
+   "name": "Bygg \"Kalle\" 50 AB",
+   "org_number": "569900-0500",
+   "domain": "bolag50.example.se",
+   "email": "info@bolag50.example.se",
+   "phone": "+46313900612",
+   "address.city": "Göteborg",
+   "contract_end": "2026-02-20"
+  },
+  {
+   "name": "Nordström; Ek 51 HB",
+   "org_number": "569900-0518",
+   "domain": "bolag51.example.se",
+   "email": "info@bolag51.example.se",
+   "phone": "+46406280412",
+   "address.city": "Malmö",
+   "contract_end": "2026-03-21"
+  },
+  {
+   "name": "Sjöbergs El 52 i Umeå AB",
+   "org_number": "569900-0526",
+   "domain": "bolag52.example.se",
+   "email": "info@bolag52.example.se",
+   "phone": "+46701740618",
+   "address.city": "Umeå",
+   "contract_end": "2026-04-19"
+  },
+  {
+   "name": "Älvdalens Trä 53 Sverige AB",
+   "org_number": "569900-0534",
+   "domain": "bolag53.example.se",
+   "email": "info@bolag53.example.se",
+   "phone": "+46846500413",
+   "address.city": "Örebro",
+   "contract_end": "2026-05-18"
+  },
+  {
+   "name": "Müller & Östlund 54 KB",
+   "org_number": "569900-0542",
+   "domain": "bolag54.example.se",
+   "email": "info@bolag54.example.se",
+   "phone": "+46313900613",
+   "address.city": "Västerås",
+   "contract_end": "2026-06-16"
+  },
+  {
+   "name": "D'Angelo Pizza 55 AB",
+   "org_number": "569900-0559",
+   "domain": "bolag55.example.se",
+   "email": "info@bolag55.example.se",
+   "phone": "+46406280413",
+   "address.city": "Åre",
+   "contract_end": "2026-07-15"
+  },
+  {
+   "name": "3:ans Däck 56 HB",
+   "org_number": "569900-0567",
+   "domain": "bolag56.example.se",
+   "email": "info@bolag56.example.se",
+   "phone": "+46701740619",
+   "address.city": "Stockholm",
+   "contract_end": "2026-08-13"
+  },
+  {
+   "name": "Hägglunds VVS 57 i Umeå AB",
+   "org_number": "569900-0575",
+   "domain": "bolag57.example.se",
+   "email": "info@bolag57.example.se",
+   "phone": "+46846500414",
+   "address.city": "Härnösand",
+   "contract_end": "2026-09-11"
+  },
+  {
+   "name": "Lindqvist Redovisning 58 Sverige AB",
+   "org_number": "569900-0583",
+   "domain": "bolag58.example.se",
+   "email": "info@bolag58.example.se",
+   "phone": "+46313900614",
+   "address.city": "Östersund",
+   "contract_end": "2026-10-10"
+  },
+  {
+   "name": "Norrlands Åkeri 59 KB",
+   "org_number": "569900-0591",
+   "domain": "bolag59.example.se",
+   "email": "info@bolag59.example.se",
+   "phone": "+46406280414",
+   "address.city": "Skellefteå",
+   "contract_end": "2026-11-08"
+  }
+ ]
+}

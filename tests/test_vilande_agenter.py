@@ -68,6 +68,11 @@ def test_serverspärren_skickar_kunden_till_oversikten():
 def test_demon_visar_kvitton_morklagt():
     sektioner = _las("lib/demo/sektioner.ts")
     assert re.search(r'slug: "kvitton".*vilande: true', sektioner)
+    # Demon är sedan 2026-11-30 förhandsvisningens sidor (handoffen § 3): läget är en
+    # konstant i lib, utan Kvittohanteraren, och den gamla adressen leder till översikten.
     sida = _las("app/demo/[[...slug]]/page.tsx")
-    assert 'products: ["leads", "support"] as const' in sida
+    lage = _las("lib/crm/forhandsvisning.ts")
+    assert "PUBLIK_DEMOLAGE" in sida
+    assert re.search(r'export const PUBLIK_DEMOLAGE: DashboardState = \{\s*products: \["leads", "support"\],', lage)
+    assert 'kvitton: "oversikt"' in lage
     assert "<KvittoDemoYta" not in sida

@@ -77,6 +77,7 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
       is_test: true,
       tenant: "nordlys-handel",
       subject: "x",
+      sida: "https://app.snajp.se/dashboard/leads/utkast?utkast=7&token=hemligt#topp",
       attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }, { data_url: "data:image/png;base64,AAAA" }]
     },
     ID
@@ -87,7 +88,9 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
     customer_email: `${ID.userId}@kund.snajp.se`,
     customer_name: "Ada Andersson",
     attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }],
-    is_test: false
+    is_test: false,
+    // Bara sökvägen: den säger vilket av de två gränssnitten kunden står i. Söksträngen stannar.
+    sida: "/dashboard/leads/utkast"
   });
   assert.equal("arbetsyta" in (kropp ?? {}), false);
   assert.equal("tenant" in (kropp ?? {}), false);
@@ -101,6 +104,9 @@ test("chattkroppen utan text, eller med en bilaga som inte är en bild, avvisas 
     ID
   );
   assert.deepEqual(kropp?.attachments, []);
+  // Utan sida, eller med något som inte är en sökväg, blir det roten: agenten vet då inte var kunden står.
+  assert.equal(kropp?.sida, "/");
+  assert.equal(hjalp.hjalpChattkropp({ message: "Hej", sida: 42 }, ID)?.sida, "/");
 });
 
 test("samtalet läses alltid under den inloggades egen adress", () => {

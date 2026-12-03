@@ -80,7 +80,7 @@ function veckoetikett(vecka: number, locale: "sv" | "en"): string {
 }
 
 function kontolage(k: BerikadTenant): "aktiv" | "pausad" | "avstangd" | "testyta" {
-  if (arTestyta(k.slug)) return "testyta";
+  if (arTestyta(k.slug, k.testlage)) return "testyta";
   return k.status ?? (k.active === false ? "avstangd" : "aktiv");
 }
 
@@ -99,7 +99,7 @@ export function KunderOversikt({
 }>) {
   const { locale, text } = useLocale();
 
-  const riktiga = kunder.filter((k) => !arTestyta(k.slug));
+  const riktiga = kunder.filter((k) => !arTestyta(k.slug, k.testlage));
   const medAvtal = riktiga.filter((k) => k.avtal_signerat).length;
   const iTrial = riktiga.filter((k) => !k.avtal_signerat && k.trial_slut && trialDagar(k.trial_slut) >= 0);
   const trialSnart = iTrial.filter((k) => trialDagar(k.trial_slut as string) <= 7);

@@ -30,6 +30,17 @@ JOB_TTL_SECONDS = 3600
 _BASFALT = {"status", "result", "error", "tenant_id", "created", "started"}
 
 
+def _kotid(job: dict[str, Any]) -> dict[str, float]:
+    """Hur länge ett KÖAT jobb har väntat, som fältet `kotid_s`. Tomt för alla
+    andra lägen. Härleds vid läsning ur den interna klockan "created", som
+    själv aldrig lämnar lagret. Chatten visar "din fråga står på tur" efter
+    några sekunder i kö och släpper ett jobb som ingen arbetare tar
+    (app/api/chat.py)."""
+    if job.get("status") != "queued":
+        return {}
+    return {"kotid_s": max(0.0, time.time() - float(job.get("created") or time.time()))}
+
+
 class MemoryJobStore:
     name = "memory"
 
@@ -70,14 +81,30 @@ class MemoryJobStore:
         return job_id
 
     async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
-        """Jobbet som redan skapats för idempotensnyckeln, eller None."""
+        """Jobbet som redan skapats för idempotensnyckeln, eller None.
+
+        Bara ett jobb som FINNS och inte har MISSLYCKATS lämnas ut. Ett dött
+        jobb släpper sin nyckel här: förut svarade samma frågetext med det
+        döda jobbet tills nyckeln löpte ut efter en timme, och besökaren kunde
+        inte ställa just den frågan igen (2026-12-01)."""
         self._sweep()
         job_id = self.reserverade.get(idem_nyckel)
-        return job_id if job_id in self.jobs else None
+        job = self.jobs.get(job_id) if job_id else None
+        if job is None or job["status"] == "failed":
+            self.reserverade.pop(idem_nyckel, None)
+            return None
+        return job_id
 
-    async def reservera(self, idem_nyckel: str, *, tenant_id: str | None = None) -> tuple[str, bool]:
+    async def slapp_reservation(self, idem_nyckel: str) -> None:
+        """Tar bort idempotensnyckeln, så att nästa försök får ett nytt jobb."""
+        self.reserverade.pop(idem_nyckel, None)
+
+    async def reservera(
+        self, idem_nyckel: str, *, tenant_id: str | None = None, status: str = "processing"
+    ) -> tuple[str, bool]:
         """Skapar ett jobb för idempotensnyckeln, eller lämnar tillbaka det som
-        redan finns. Andra värdet är True när jobbet skapades nu.
+        redan finns. Andra värdet är True när jobbet skapades nu. `status` är
+        det nya jobbets läge: chatten skapar sina som "queued" (se create).
 
         Det är chattens dubbelsändningsskydd: klienten gör om ett anrop som
         den inte fick svar på, och får då samma jobb i stället för ett andra
@@ -85,7 +112,7 @@ class MemoryJobStore:
         befintligt = await self.hitta_reserverat(idem_nyckel)
         if befintligt:
             return befintligt, False
-        job_id = await self.create(tenant_id=tenant_id)
+        job_id = await self.create(tenant_id=tenant_id, status=status)
         self.reserverade[idem_nyckel] = job_id
         return job_id, True
 
@@ -128,6 +155,7 @@ class MemoryJobStore:
             # följer med rakt av — se INV-JOB-001. "created" är internt
             # (timeout-klockan) och läcker medvetet inte ut här.
             **{k: v for k, v in job.items() if k not in _BASFALT},
+            **_kotid(job),
         }
 
 
@@ -163,11 +191,24 @@ class RedisJobStore:
         return job_id
 
     async def hitta_reserverat(self, idem_nyckel: str) -> str | None:
-        """Se MemoryJobStore.hitta_reserverat."""
+        """Se MemoryJobStore.hitta_reserverat. Jobbet läses genom get(), så att
+        ett jobb som passerat tidsgränsen räknas som misslyckat också här."""
         job_id = await self.client.get(self._idem_key(idem_nyckel))
-        return job_id or None
+        if not job_id:
+            return None
+        job = await self.get(job_id)
+        if job is None or job["status"] == "failed":
+            await self.client.delete(self._idem_key(idem_nyckel))
+            return None
+        return job_id
 
-    async def reservera(self, idem_nyckel: str, *, tenant_id: str | None = None) -> tuple[str, bool]:
+    async def slapp_reservation(self, idem_nyckel: str) -> None:
+        """Se MemoryJobStore.slapp_reservation."""
+        await self.client.delete(self._idem_key(idem_nyckel))
+
+    async def reservera(
+        self, idem_nyckel: str, *, tenant_id: str | None = None, status: str = "processing"
+    ) -> tuple[str, bool]:
         """Se MemoryJobStore.reservera — samma kontrakt, och säkert också när
         två processer tar emot samma meddelande samtidigt: SET NX låter exakt
         en av dem vinna nyckeln.
@@ -175,13 +216,14 @@ class RedisJobStore:
         Jobbposten skrivs FÖRE nyckeln. I omvänd ordning hade den som förlorar
         kunnat få ett jobb-id vars post inte hunnit skrivas, och klientens
         första pollning hade svarat "jobbet finns inte"."""
-        job_id = await self.create(tenant_id=tenant_id)
+        job_id = await self.create(tenant_id=tenant_id, status=status)
         vann = await self.client.set(self._idem_key(idem_nyckel), job_id, nx=True, ex=JOB_TTL_SECONDS)
         if vann:
             return job_id, True
-        befintligt = await self.client.get(self._idem_key(idem_nyckel))
+        befintligt = await self.hitta_reserverat(idem_nyckel)
         if not befintligt:
-            # Nyckeln löpte ut mellan de två anropen: det nya jobbet gäller.
+            # Nyckeln löpte ut mellan de två anropen, eller pekade på ett dött
+            # jobb (hitta_reserverat tog då bort den): det nya jobbet gäller.
             await self.client.set(self._idem_key(idem_nyckel), job_id, ex=JOB_TTL_SECONDS)
             return job_id, True
         await self.client.delete(self._key(job_id))
@@ -231,4 +273,5 @@ class RedisJobStore:
             # Se MemoryJobStore.get — extra fält (ticket_id, conversation_id,
             # ...) följer med, "created" görs det uttryckligen inte.
             **{k: v for k, v in job.items() if k not in _BASFALT},
+            **_kotid(job),
         }

@@ -2,7 +2,7 @@
  * Inställningarnas sektioner som ett register (steg 5.1), i samma anda som
  * navigeringsregistret (lib/crm/navigering.ts). Skalet
  * (components/crm/app/installningar/Installningsskal.tsx), sektionsgrinden på
- * servern (app/crm/installningar/[[...sektion]]/page.tsx), kommandopaletten och
+ * servern (app/(app)/dashboard/installningar/[[...sektion]]/page.tsx), kommandopaletten och
  * förhandsvisningen läser alla härifrån, så att en ny sektion läggs till på ETT
  * ställe: steget som bygger den slår om `byggd` till sant och kopplar in sin
  * komponent i `InstallningarVy`.
@@ -37,6 +37,7 @@ import {
   Radar,
   Receipt,
   Reply,
+  Rocket,
   ScrollText,
   SunMoon,
   Users,
@@ -45,6 +46,7 @@ import {
 import type { AddonKey } from "@/lib/addons";
 import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
+import { plattformsvy } from "./plattformen.ts";
 
 /** Undermenyns grupper, i den ordning de står (funktionslistans tabell). */
 export type Installningsgrupp = "foretaget" | "iris" | "support" | "kontot" | "plattformen";
@@ -60,7 +62,7 @@ export const INSTALLNINGSGRUPPER: { nyckel: Installningsgrupp; namn: Localized }
 ];
 
 export type Installningssektion = {
-  /** Sektionens väg under `/crm/installningar`: `foretaget`, `iris`, `plattformen/tvasteg`. */
+  /** Sektionens väg under `/dashboard/installningar`: `foretaget`, `iris`, `plattformen/tvasteg`. */
   nyckel: string;
   grupp: Installningsgrupp;
   /** Namnet i undermenyn, i sektionens rubrik och i kommandopaletten. */
@@ -77,23 +79,29 @@ export type Installningssektion = {
   /**
    * Tvåstegsverifieringen: sidan grindas på `platform_admins` utan tvåfaktorkravet
    * (IN-008, `getPlatformAdminUtanTvafaktorkrav`), och klienten får serverns svar som
-   * `adminUtanTvafaktorkrav` i läget. OBS för steget som slår på `byggd`: det räcker
-   * inte för att inrullningen ska gå att nå när tvånget är påslaget. app/crm/layout.tsx
-   * ger 404 för hela CRM:et när `isPlatformAdmin` (räknat MED tvåfaktorkravet) är falskt,
-   * och menyn (`sektionSynlig`) visar sektionen bara för `isPlatformAdmin`. Layouten
-   * måste först släppa fram en admin utan tvåfaktor till just den här sektionen.
+   * `adminUtanTvafaktorkrav` i läget. Sedan steg 7 släpper app/(app)/layout.tsx in varje
+   * inloggad, så adressen nås också av en admin som stoppas av tvåfaktorkravet (adminytans
+   * grind och inloggningen leder dit genom `/settings/tvafaktor`). Menyn (`sektionSynlig`)
+   * visar sektionen bara för `isPlatformAdmin`, räknat MED tvåfaktorkravet.
    */
   utanTvafaktorkrav?: boolean;
   /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
   doldIDemo?: boolean;
+  /**
+   * Står i menyn bara för en arbetsyta som skapades som testkund (`testlage.testkund`,
+   * docs/crm/TESTLAGE.md § 2.1), också efter lyftet, då sektionen visar kvittot.
+   * Adressen går att öppna för alla: sektionen säger själv vad som gäller, och
+   * serveråtgärden prövar testkunden igen (lib/actions/testlage.ts).
+   */
+  barTestkund?: boolean;
   /** Falskt tills steget som bygger sektionen slår på den. En sektion som inte är byggd nås inte. */
   byggd: boolean;
   /**
    * Dagens sida för samma sak (steg 6.1, punkt 6). En sektion som inte är byggd men
    * har en sida i dag står i menyn med en länk dit, märkt att den öppnas i
-   * arbetsytan, i stället för att saknas. Samma adress som lib/vaxling.ts:
-   * `gammalInstallningsvag` (lib/vaxling.test.ts håller dem lika). Tas bort när
-   * sektionen byggs.
+   * arbetsytan, i stället för att saknas. Ingen sektion använder den sedan steg 7:
+   * dagens inställningar nås bara med nödbromsen (app/gamla), och `/settings/...`
+   * leder annars hit (lib/crm/omdirigering.ts). Tas bort när sektionen byggs.
    */
   idag?: string;
 };
@@ -151,20 +159,51 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
     byggd: true
   },
-  { nyckel: "kanaler", grupp: "support", namn: { sv: "Kanaler", en: "Channels" }, ikon: MessagesSquare, produkt: "support", byggd: false },
-  { nyckel: "integrationer", grupp: "support", namn: { sv: "Integrationer", en: "Integrations" }, ikon: Plug, produkt: "support", byggd: false },
+  {
+    nyckel: "kanaler",
+    grupp: "support",
+    namn: { sv: "Kanaler", en: "Channels" },
+    beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
+    ikon: MessagesSquare,
+    produkt: "support",
+    // Steg 5.4: KanalerSektion.tsx (SU-105, SU-212). SU-106 (ta emot meddelandena) är backend, inte byggd här.
+    byggd: true
+  },
+  {
+    nyckel: "integrationer",
+    grupp: "support",
+    namn: { sv: "Integrationer", en: "Integrations" },
+    beskrivning: { sv: "Era egna system som supportagenten får som verktyg.", en: "Your own systems the support agent gets as tools." },
+    ikon: Plug,
+    produkt: "support",
+    // Steg 5.4: IntegrationerSektion.tsx (SU-107, SU-213, IN-160 till IN-165). IN-166 (agenten använder dem) är backend, inte byggd här.
+    byggd: true
+  },
   // Kontot: bolaget, pengarna och det personliga.
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false, idag: "/settings/team" },
-  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false, idag: "/settings/billing" },
-  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: false, idag: "/settings/addons" },
+  // Steg 5.5: TeamSektion.tsx (IN-080 till IN-082; IN-083 saknar skrivväg och byggs inte).
+  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: true },
+  // Steg 5.5: PlanSektion.tsx (IN-090 till IN-092).
+  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: true },
+  // Steg 5.5: TillaggSektion.tsx (IN-093), med Snajp CRM i samma lista.
+  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: true },
+  {
+    // Steg 7 C: ProvperiodSektion.tsx. Nyckeln är PROVPERIOD_NYCKEL (components/crm/app/testlage/kalla.tsx)
+    // utan `installningar/`: banderollen och de låsta ytorna leder hit.
+    nyckel: "provperiod",
+    grupp: "kontot",
+    namn: { sv: "Starta provperioden", en: "Start the trial" },
+    ikon: Rocket,
+    barTestkund: true,
+    byggd: true
+  },
   {
     nyckel: "notiser",
     grupp: "kontot",
     namn: { sv: "Notiser", en: "Notifications" },
     beskrivning: { sv: "Gäller bara dig.", en: "Applies only to you." },
     ikon: Bell,
-    byggd: false,
-    idag: "/settings/notiser"
+    // Steg 5.5: NotiserSektion.tsx (IN-120 till IN-122).
+    byggd: true
   },
   {
     nyckel: "tema",
@@ -172,10 +211,19 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     namn: { sv: "Tema", en: "Theme" },
     beskrivning: { sv: "Gäller den här webbläsaren.", en: "Applies to this browser." },
     ikon: SunMoon,
-    byggd: false,
-    idag: "/settings/tema"
+    // Steg 5.5: TemaSektion.tsx (IN-123, IN-124), samma val som arbetsytemenyns Mörkt läge.
+    byggd: true
   },
-  { nyckel: "dataskydd", grupp: "kontot", namn: { sv: "Dataskydd", en: "Data protection" }, ikon: Lock, byggd: false },
+  {
+    nyckel: "dataskydd",
+    grupp: "kontot",
+    namn: { sv: "Dataskydd", en: "Data protection" },
+    beskrivning: { sv: "Vägen för en begäran om en persons uppgifter.", en: "How to send a request about a person's data." },
+    ikon: Lock,
+    // Steg 5.5: DataskyddSektion.tsx (IN-143). Ingen ändpunkt: vägen är ett mejl till Snajp.
+    byggd: true
+  },
+  // IN-145: Kvittohanteraren är vilande och har ingen inställning i dag. Inte byggd.
   { nyckel: "kvitton", grupp: "kontot", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, produkt: "bookkeeping", byggd: false },
   // Plattformen: bara plattformsadmin.
   {
@@ -188,8 +236,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     },
     ikon: ScrollText,
     adminOnly: true,
-    byggd: false,
-    idag: "/admin/installningar/agentinstruktioner"
+    // Steg 5.6: InstruktionerSektion.tsx (IN-135 till IN-137, AD-110 till AD-115).
+    byggd: true
   },
   {
     nyckel: "plattformen/tvasteg",
@@ -199,8 +247,8 @@ export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
     ikon: KeyRound,
     adminOnly: true,
     utanTvafaktorkrav: true,
-    byggd: false,
-    idag: "/admin/installningar/tvafaktor"
+    // Steg 5.6: TvastegSektion.tsx (IN-130 till IN-134, AD-116, SK-048).
+    byggd: true
   }
 ];
 
@@ -215,6 +263,12 @@ export type Installningslage = {
    * `utanTvafaktorkrav`. Saknas det räknas sektionen som de andra, ur `isPlatformAdmin`.
    */
   adminUtanTvafaktorkrav?: boolean;
+  /** Kundbesöket (`impersonation`): plattformens sektioner gäller aldrig då (steg 5.6). */
+  impersonation?: unknown;
+  /** Läsrollen: plattformens sektioner gäller aldrig då (steg 5.6). */
+  arLasare?: boolean;
+  /** Arbetsytan skapades som testkund (`useTestlage().testlage?.testkund`). Saknas: ingen testkund. */
+  testkund?: boolean;
 };
 
 /**
@@ -229,10 +283,11 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   // som `kund`. Team (`doldIDemo`) syns alltså bara för plattformsadmin i adminvyn,
   // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
-  if (sektion.adminOnly && vy !== "admin") return false;
+  if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
   if (sektion.doldIDemo && vy !== "admin") return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
+  if (sektion.barTestkund && lage.testkund !== true) return false;
   return true;
 }
 
@@ -246,7 +301,9 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
 export function sektionTillaten(sektion: Installningssektion, lage: Installningslage): boolean {
   if (!sektion.byggd) return false;
   const admin = lage.isPlatformAdmin || (sektion.utanTvafaktorkrav === true && lage.adminUtanTvafaktorkrav === true);
-  if (sektion.adminOnly && !admin) return false;
+  // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
+  // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.
+  if (sektion.adminOnly && !(admin && plattformsvy(lage))) return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;
@@ -276,8 +333,8 @@ export function menyGrupper(lage: Installningslage): SynligGrupp[] {
   return INSTALLNINGSGRUPPER.map((g) => ({ ...g, sektioner: sektioner.filter((s) => s.grupp === g.nyckel) })).filter((g) => g.sektioner.length > 0);
 }
 
-/** Roten för det riktiga CRM:et. Bara därifrån leder menyn ut till dagens sidor. */
-const APPENS_BAS = "/crm";
+/** Roten för det riktiga CRM:et (lib/crm/adress.ts). Bara därifrån leder menyn ut till dagens sidor. */
+const APPENS_BAS = "/dashboard";
 
 /**
  * Adressen en sektion i menyn leder till: sektionen här, eller dagens sida när den
@@ -296,8 +353,8 @@ export function sektionForVag(delar: readonly string[]): Installningssektion | u
   return INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
 }
 
-/** Sektionen som öppnas på `/crm/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
+/** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
 export const FORSTA_SEKTION = "foretaget";
 
-/** Adressen till en sektion under roten (`/crm` eller förhandsvisningens). */
+/** Adressen till en sektion under roten (`/dashboard` eller förhandsvisningens). */
 export const sektionsvag = (bas: string, nyckel: string) => `${bas}/installningar/${nyckel}`;

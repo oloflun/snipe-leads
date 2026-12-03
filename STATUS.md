@@ -1,5 +1,13 @@
 # Snipra Status
 
+## 2026-12-02 — Claude — Snajp CRM: Support, inställningarna, Att göra och kontosidorna byggda; Anton tar över
+
+- Grenen `crm-arbete`, PR 120 mot `crm` och **PR 131 mot `main`** (öppen, mergebar, Verify helt grön på `ca2bfa7c`). 101 commits före `main`, inga migrationer.
+- Byggt, granskat och rättat: hela Support i `/crm` (Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer, Lärande), hjälpagentens 23 artiklar, kontots och plattformens inställningar, Kom igång, Att göra (utanför menyn), delarnas översikter, inloggning och onboarding i CRM:ets form (bara förhandsvisning), Installera som app och offlineraden.
+- Inte byggt: adminytan, kvitton, demons luckor (STOPP), växlingen. Anton bygger vidare.
+- Handoffen: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`, § 7 är slutläget. Väntar på Anton: merge, driftstegen efter releasen, och besluten i § 4 och § 7.
+- Inget av det nya är kört inloggat mot en riktig backend.
+
 ## 2026-11-29 — Claude — Snajp CRM: fas 4 klar, fas 5 till 5.3, växlingens kod för Leads, Leads-kunden direkt i det nya
 
 - Grenen `crm` (pushad, inte i development): fas 4 klar; 5.1–5.3 och beställning 5.19; steg 6.1 växlingens kod bakom flaggan `CRM_FOR_KUNDER` och läget per arbetsyta (migration 169).

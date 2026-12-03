@@ -605,6 +605,59 @@ fungerar inte där. Mer i `docs/crm/HANDOFF-2026-11-28.md`, avsnitt 9.
 Verifierat mot Railways API — grenarna är lästa ur `deploymentTriggers`, inte
 antagna. Senast omkontrollerat 2026-08-27 efter omläggningen av development.
 
+### Nödbromsen `GAMLA_GRANSSNITTET`: dagens app en release till (steg 7, 2026-12-03)
+
+Sedan steg 7 är Snajp CRM gränssnittet på `/dashboard` och `/admin` för alla kunder och
+för plattformsadmin, utan flaggor per kund. Dagens app (arbetsytan, adminytan och
+inställningarna) ligger kvar under `app/gamla/` och nås bara med nödbromsen.
+Inloggningen, återställningen och onboardingen är undantagen: `/login`, `/auth/reset` och
+`/onboarding` visar dagens sidor (`components/auth/LoginForm.tsx`,
+`ResetPasswordForm.tsx`, `OnboardingWizard.tsx`) med och utan bromsen, med valet mellan
+provperioden och testläget inlagt i onboardingen (Antons beslut 2026-12-03: en ny kund
+ska inte möta två formspråk i samma flöde).
+
+**Dra bromsen:** sätt variabeln `GAMLA_GRANSSNITTET=1` på tjänsten `web` i den miljö det
+gäller (`main` eller `development`), i Railways gränssnitt eller med Railways API. Bara
+exakt värdet `1` gäller; allt annat (`true`, `ja`, tomt) är av. Railway startar om
+tjänsten när variabeln ändras, så bromsen gäller efter omstarten, utan ny deploy. Proxyn
+(`proxy.ts`, `lib/crm/omdirigering.ts`) skriver då om (rewrite, inte redirect)
+`/dashboard`, `/admin` och `/settings` till `/gamla/...`: kunderna ser dagens app på
+sina vanliga adresser. `/login`, `/auth/reset` och `/onboarding` skrivs inte om, eftersom
+de redan är dagens sidor.
+
+**Släpp bromsen (backa tillbaka):** ta bort variabeln från `web` i samma miljö (eller sätt
+den till något annat än `1`). Railway startar om tjänsten och det nya gränssnittet gäller
+igen. Utan bromsen svarar `/gamla/...` 404, också om adressen skrivs direkt.
+
+**Det bromsen inte gör, och det den gör utöver omskrivningen:**
+
+- **Testlägets lås i gränssnittet.** Dagens app bakom bromsen har inga av testlägets lås
+  (`components/crm/app/testlage/`): backendens spärrar gäller ändå (inget skickas, inget
+  kopplas, taket), men CSV-exporterna i dagens leadslistor och säljlista byggs i webbläsaren
+  och är öppna för en testkund medan bromsen är dragen (docs/crm/TESTLAGE.md § 1.5).
+
+- **Den omvända vägen.** Med bromsen dragen leder en adress som bara det nya gränssnittet
+  har till närmaste flik i dagens app i stället för 404 (`gammalReserv` i
+  `lib/crm/omdirigering.ts`): Leads-vyerna (`/dashboard/leads/<vy>`) till dagens Leads med
+  `?vy=` och `?lead=` kvar, Support-vyerna till dagens Kundtjänst, inställningarna till
+  dagens `/settings/<slugg>` (eller `/settings`), Kvittons undersidor till `/dashboard/kvitton`,
+  loggen (`/admin/logg[/id]`) till dagens `/admin/korningar[/id]`, och de gamla `/crm/...`
+  likaså. Kunder och Data (`/dashboard/bolag` med flera), som dagens app saknar, leder till
+  översikten `/dashboard`. Den är liten med flit: kunden hamnar på rätt flik, inte alltid
+  på samma post.
+- **Hjälpens agent vet inte om bromsen.** Backenden (`snajp-support/app/tenants/snajp_hjalp.py`,
+  `plats`) avgör gränssnittet ur sökvägen, och allt under `/dashboard` och `/admin` räknas som
+  Snajp CRM. Med bromsen dragen får en kund i dagens app därför hjälpens svar för det nya
+  gränssnittet (vägar och knappar som inte finns där). Bara `/settings/...` känns igen som
+  dagens app. Det byggs ingen koppling för det: bromsen är en nödåtgärd för en kort tid.
+- Miljön `crm` (`CRM_FORHANDSVISNING=1`) leder hela den inloggade ytan till förhandsvisningen
+  oavsett broms.
+
+**Bromsen finns en release till.** När det nya gränssnittet gått en release i produktionen
+utan att bromsen behövts tas den bort i en egen ändring, tillsammans med `app/gamla/`,
+`gammalOmskrivning` och `gammalReserv` i `lib/crm/omdirigering.ts`, grenen i `proxy.ts`,
+`/gamla` i `protectedRoutePrefixes` och matchern, och den här texten.
+
 ### Vercel och Supabase (2026-08-15) — LEGACY
 
 | | Värde |

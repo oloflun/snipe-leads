@@ -65,6 +65,22 @@
   }
   window.__snajpWidget = true;
 
+  // -- Spårad webbplatslänk ---------------------------------------------------
+  // Kommer besökaren från en länk i kundens utskick (?snajp_besok=<token>, tillägget
+  // Spårad webbplatslänk) laddas besöksraden public/besok.js från samma
+  // origin, så att en kund som redan har widgeten inte behöver en rad till.
+  // Utan token i adressen händer ingenting här. Se besok.js för vad den gör.
+  try {
+    if (!window.__snajpBesok && /[?&]snajp_besok=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(window.location.search)) {
+      var besok = document.createElement("script");
+      besok.src = origin + "/besok.js";
+      besok.async = true;
+      (document.head || document.documentElement).appendChild(besok);
+    }
+  } catch (fel) {
+    // Besöksraden är ett tillägg: widgeten fortsätter utan den.
+  }
+
   // -- Texter ---------------------------------------------------------------
   // Svenska som standard. Engelska bara när kundens sida själv säger att den
   // är engelsk (<html lang="en">).

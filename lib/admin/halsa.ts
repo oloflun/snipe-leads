@@ -156,7 +156,11 @@ export function bedomKund(input: {
   testkorningar?: number;
   arenden: number;
   senasteAktivitet: string | null;
-  /** Vår egen testarbetsyta — se `Halsa`. Avgörs av anroparen ur sluggen. */
+  /**
+   * Vår egen testarbetsyta — se `Halsa`. Avgörs av anroparen med `arTestyta(slug, testlage)`
+   * (lib/admin/statistik.ts): backendens fält `testlage` när det finns, annars sluggen. En
+   * testkund som startat provperioden bedöms som en kund (steg 7, TESTLAGE.md § 1.6).
+   */
   arTestyta?: boolean;
   /** Millisekunder sedan epok, läst EN gång på servern. Se `dagarSedan`. */
   nu: number;

@@ -162,6 +162,59 @@ def svarsprak(
     return "sv"
 
 
+#: Ord som bara finns i engelskan bland de två språk Snajp svarar på. Inga ord
+#: som också är svenska ("i", "for", "is", "man", "under", "bra"): de hade
+#: gjort en svensk mening till engelska.
+_ENGELSKA_ORD = frozenset({
+    "how", "what", "where", "when", "why", "which", "who",
+    "do", "does", "did", "can", "could", "would", "should",
+    "the", "you", "your", "my", "this", "that", "there", "with",
+    "have", "has", "are", "was", "want", "need", "like", "help", "please",
+})
+#: Vanliga svenska ord. Ett enda räcker för att texten inte ska räknas som
+#: tydlig engelska: svenska vinner varje tveksamhet.
+_SVENSKA_ORD = frozenset({
+    "hur", "vad", "var", "när", "varför", "vilken", "vilket", "vem",
+    "jag", "du", "ni", "vi", "och", "att", "är", "det", "den", "inte", "kan",
+    "på", "för", "med", "som", "har", "vill", "ska", "en", "ett", "min", "mitt",
+    "er", "ert", "hej", "tack", "funkar", "fungerar",
+})
+_ORD = re.compile(r"[a-zåäöéü]+")
+
+
+def tydlig_engelska(text: Any) -> bool:
+    """Är meddelandet tydligt skrivet på engelska?
+
+    Avgörs i kod, utan modell: minst två olika ord som bara finns i engelskan,
+    inget vanligt svenskt ord och inget å, ä eller ö. Regeln är snäv med
+    flit. Ett "Thanks" eller ett engelskt produktnamn i en svensk fråga
+    räcker inte, och tyska eller franska räknas aldrig hit.
+    """
+    lag = str(text or "").lower()
+    if any(tecken in lag for tecken in "åäö"):
+        return False
+    ord_i_texten = set(_ORD.findall(lag))
+    if ord_i_texten & _SVENSKA_ORD:
+        return False
+    return len(ord_i_texten & _ENGELSKA_ORD) >= 2
+
+
+def signal_med_ordkontroll(signal: Any, text: Any) -> Any:
+    """Triagens språksignal, rättad när texten är tydlig engelska.
+
+    Triagen ska svara "sv" när den är osäker, och bedömer ibland en kort
+    engelsk fråga som osäker ("How do I add a product for Iris?" fick svenskt
+    svar, provet i main 2026-11-30). Kontrollen slår bara om FRÅN svenska
+    (eller från en saknad signal) och bara när `tydlig_engelska` säger ja. En
+    signal om ett annat språk står kvar, och kundens val "svenska" går som
+    förut före allt (`svarsprak`).
+    """
+    kod = str(signal or "").strip().lower()[:2]
+    if kod in ("", "sv") and tydlig_engelska(text):
+        return "en"
+    return signal
+
+
 def utanfor_sprakstodet(signal: Any) -> bool:
     """Skriver kunden på ett språk utanför svenska och engelska?"""
     kod = str(signal or "").strip().lower()[:2]

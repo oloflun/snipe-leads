@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { FilePen, Inbox, List as ListIcon, Play, Radar, Upload } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -11,13 +12,16 @@ import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
 import { Nyckeltalskort, Objektikon, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { isoVecka } from "@/lib/admin/statistik";
+import { isoVecka } from "@/lib/crm/isovecka";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
+import { usePagar } from "@/components/crm/app/pagar/PagarKalla";
+import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
+import type { Pagarslag } from "@/lib/crm/pagar";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lage as korningslage, LAGE, korningsTyp, pagar, utfallText, type KorningsRad, type Lage } from "@/lib/crm/iris/korning";
+import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Lage, type Vantelage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
-import { FORE_UTSKICK, STATUS_ETIKETT } from "@/lib/crm/iris/lead";
+import { STATUS_ETIKETT, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -34,7 +38,6 @@ type Konversation = {
   senast: string | null;
 };
 type Konversationer = { konversationer: Konversation[]; sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
-type Fordelning = { antal: number; status: Record<string, number>; kontaktvag: Record<string, number> };
 type Skickat = { dagar: number; skickat: number; svarat: number };
 type Vecka = { week: string; new_leads?: number; replies?: number };
 
@@ -84,6 +87,8 @@ const DYGN = 864e5;
 const PERIOD = 28 * DYGN;
 /** Körningarna hämtas en gång, så många som ändpunkten lämnar (leads.py: lista_korningar, högst 100). */
 const KORNINGAR_MAX = 100;
+/** Pågår nu-widgetens slag (pagar/PagarWidget.tsx): bara körningarna. */
+const KORNINGSLAG: Pagarslag[] = ["korning"];
 const VECKOR = 12;
 
 /** Körningarna de senaste 28 dygnen, räknade som dagens Aktivitet (irisTal): läge och typ. */
@@ -169,9 +174,15 @@ function bestalltTal(rader: KorningsRad[]) {
  * andra ring i det befintliga kortet med leadsens status, som i dagens
  * LeadsDiagram, utan ett andra mittal: totalen är densamma.
  *
+ * Steg 5.13 lade Pågår nu (OV-027, dagens Aktivitet) som tal i foten på Senaste
+ * körningarna, ur samma hämtning: bara läget Pågår, som ringens Pågår, och de
+ * väntande (letar vidare, köad, pausad) för sig i raden under (granskningen
+ * 2026-12-02). Iris körningar de senaste 28 dygnen (OV-024) står redan som
+ * ringens total i Körningarna, 28 dygn.
+ *
  * Webbplatsbedömningen syns aldrig här: inget av svaren bär den.
  */
-export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   // Körningar och utkast går under ett kundbesök som test (useSkrivratt "test"); läsrollen kör inget.
@@ -182,7 +193,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       variant="primary"
       label={text({ sv: "Kör Iris", en: "Run Iris" })}
       icon={<Icon icon={Play} size="sm" />}
-      href={skriv.far ? `${bas}/iris/korningar?ny=1` : undefined}
+      href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
       isDisabled={!skriv.far}
       tooltip={skriv.skal ?? undefined}
     />
@@ -196,8 +207,31 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // Körningarna hämtas en gång (som dagens Aktivitet, högst 100): de tre senaste, ringarna och veckorna ur samma svar.
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
-  const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  // Körningarna widgeten högst upp visar medan de går (pagar/PagarWidget.tsx): de står inte en gång till i
+  // Senaste körningarna, som då bara visar de avslutade (orkestratorns granskning 2026-12-03).
+  const pagarPoster = usePagar().poster;
+  const iWidgeten = new Set(pagarPoster.filter((p) => p.slag === "korning" && p.lage === "pagar").map((p) => p.id.slice("korning:".length)));
+  const widgetenGar = iWidgeten.size > 0;
+  const senasteKorningar = allaKorningar.data ? allaKorningar.data.filter((r) => !iWidgeten.has(r.job_id)).slice(0, 3) : null;
+  // Pågår nu: bara läget Pågår, som ringen; de väntande (letar vidare, köad, pausad) för sig.
+  const pagande = allaKorningar.data ? pagarNu(allaKorningar.data) : null;
+  /** En väntande körning i Pågår nu-raden, med ental och flertal. */
+  const vanteord = (l: Vantelage, n: number): string => {
+    const t = tal(n);
+    if (l === "vilar") return text({ sv: `${t} letar vidare`, en: `${t} still looking` });
+    if (l === "koad") return n === 1 ? text({ sv: `${t} köad`, en: `${t} queued` }) : text({ sv: `${t} köade`, en: `${t} queued` });
+    if (l === "pausad") return n === 1 ? text({ sv: `${t} pausad`, en: `${t} paused` }) : text({ sv: `${t} pausade`, en: `${t} paused` });
+    return text({ sv: `${t} avbryts`, en: `${t} cancelling` });
+  };
   const listor = useSvar(hamtaListor);
+  // En körning som blir klar (rutan Pågår eller Körningar säger det) läses in igen, så att Pågår nu, ringarna
+  // och Senaste körningarna står i samma läge som widgeten i foten.
+  const lasOmKorningar = allaKorningar.igen;
+  useEffect(() => {
+    const lyssnare = () => lasOmKorningar();
+    window.addEventListener("snipra:leads-korning-klar", lyssnare);
+    return () => window.removeEventListener("snipra:leads-korning-klar", lyssnare);
+  }, [lasOmKorningar]);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
   const decimal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -207,11 +241,13 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const { addons, isDemo, vy: dashboardvy } = useDashboard();
   const harListtillagg = addons.includes("leadlists") || isDemo || dashboardvy === "demo";
 
-  const attBearbeta = fordelning.data ? FORE_UTSKICK.reduce((s, k) => s + (fordelning.data?.status[k] ?? 0), 0) : null;
+  // Räknat som listan visar: provkörda leads bor i vyn Testyta och hör inte hit (lib/crm/iris/lead.ts).
+  const raknat = fordelning.data ? attBearbetaAv(fordelning.data) : null;
+  const attBearbeta = raknat?.attBearbeta ?? null;
   const utkast = ko.data ? ko.data.length : null;
   const vantande = (konversationer.data?.konversationer ?? []).filter((k) => k.att_gora).slice(0, 5);
   // Ett svar som väntar öppnas i sin tråd (steg 4.6), där utkastet till svar står sist.
-  const tradHref = (id: string) => `${bas}/iris/konversationer?trad=${encodeURIComponent(id)}`;
+  const tradHref = (id: string) => `${bas}/leads/konversationer?trad=${encodeURIComponent(id)}`;
 
   return (
     <Sida
@@ -226,8 +262,8 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             <Nyckeltalskort
               etikett={text({ sv: "Att bearbeta", en: "To work on" })}
               varde={attBearbeta}
-              rad={fordelning.data ? text({ sv: `av ${tal(fordelning.data.antal)} leads i listan`, en: `of ${tal(fordelning.data.antal)} leads in the list` }) : undefined}
-              href={`${bas}/iris/leads`}
+              rad={raknat ? text({ sv: `av ${tal(raknat.iListan)} leads i listan`, en: `of ${tal(raknat.iListan)} leads in the list` }) : undefined}
+              href={`${bas}/leads/alla`}
               label={text({ sv: `Att bearbeta: ${attBearbeta ?? 0}. Öppna Leads.`, en: `To work on: ${attBearbeta ?? 0}. Open Leads.` })}
             />
             {/* Sidans enda framhävda ruta: det som väntar på kundens ja. */}
@@ -236,7 +272,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               etikett={text({ sv: "Utkast att granska", en: "Drafts to review" })}
               varde={utkast}
               rad={(utkast ?? 0) > 0 ? text({ sv: "väntar på ditt ja", en: "waiting for your yes" }) : text({ sv: "inget väntar", en: "nothing is waiting" })}
-              href={`${bas}/iris/utkast`}
+              href={`${bas}/leads/utkast`}
               label={text({ sv: `Utkast att granska: ${utkast ?? 0}. Öppna Utkast.`, en: `Drafts to review: ${utkast ?? 0}. Open Drafts.` })}
             />
           </Grid>
@@ -245,7 +281,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               etikett={text({ sv: "Svar, 4 veckor", en: "Replies, 4 weeks" })}
               varde={skickat.data ? skickat.data.svarat : null}
               rad={skickat.data ? text({ sv: `på ${tal(skickat.data.skickat)} skickade mejl`, en: `to ${tal(skickat.data.skickat)} emails sent` }) : undefined}
-              href={`${bas}/iris/konversationer?vy=alla`}
+              href={`${bas}/leads/konversationer?vy=alla`}
               label={text({ sv: `Svar senaste fyra veckorna: ${skickat.data?.svarat ?? 0}. Öppna Konversationer.`, en: `Replies in the last four weeks: ${skickat.data?.svarat ?? 0}. Open Conversations.` })}
             />
             <Nyckeltalskort
@@ -258,17 +294,24 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     : text({ sv: "inget att återkomma till i dag", en: "nothing to get back to today" })
                   : undefined
               }
-              href={`${bas}/iris/konversationer?vy=alla&steg=mote`}
+              href={`${bas}/leads/konversationer?vy=alla&steg=mote`}
               label={text({ sv: `Möten bokade: ${konversationer.data?.sammanfattning.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${konversationer.data?.sammanfattning.moten ?? 0}. Open the conversations with a meeting.` })}
             />
           </Grid>
         </Grid>
 
+        {/* Pågår nu (Antons beställning 2026-12-03, "tydligare och mer interaktivt i översikten"): körningen som
+            går, eller som nyss blev klar, som widget direkt under nyckeltalen, i samma form som i Leads-kortet på
+            Översikten. Syns bara då; annars står sidan som förut. Talet Pågår nu står kvar i Senaste körningarna. */}
+        <div className="crm-pagar-ram">
+          <PagarWidget slag={KORNINGSLAG} alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/leads/korningar` }} />
+        </div>
+
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Panelkort
             id="iris-konversationer"
             titel={text({ sv: "Svar som väntar på dig", en: "Replies waiting for you" })}
-            hoger={<Kortlank label={text({ sv: "Alla konversationer", en: "All conversations" })} href={`${bas}/iris/konversationer`} />}
+            hoger={<Kortlank label={text({ sv: "Alla konversationer", en: "All conversations" })} href={`${bas}/leads/konversationer`} />}
           >
             {konversationer.fel && !konversationer.data ? (
               <Kortfel igen={konversationer.igen} />
@@ -321,7 +364,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-utkasten"
             titel={text({ sv: "Senaste utkasten", en: "Latest drafts" })}
-            hoger={<Kortlank label={text({ sv: "Alla utkast", en: "All drafts" })} href={`${bas}/iris/utkast`} />}
+            hoger={<Kortlank label={text({ sv: "Alla utkast", en: "All drafts" })} href={`${bas}/leads/utkast`} />}
           >
             {ko.fel && !ko.data ? (
               <Kortfel igen={ko.igen} />
@@ -342,7 +385,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                   .map((u) => (
                     <Kortrad
                       key={u.id}
-                      href={`${bas}/iris/utkast?utkast=${encodeURIComponent(u.id)}`}
+                      href={`${bas}/leads/utkast?utkast=${encodeURIComponent(u.id)}`}
                       rubrik={u.subject ?? text({ sv: "Utan ämnesrad", en: "No subject line" })}
                       under={[u.company_name, u.prospect_email].filter(Boolean).join(" · ") || undefined}
                       tid={u.created_at}
@@ -374,7 +417,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-status"
             titel={text({ sv: "Leadsen i listan", en: "The leads in the list" })}
-            hoger={<Kortlank label={text({ sv: "Öppna Leads", en: "Open Leads" })} href={`${bas}/iris/leads`} />}
+            hoger={<Kortlank label={text({ sv: "Öppna Leads", en: "Open Leads" })} href={`${bas}/leads/alla`} />}
           >
             {fordelning.fel && !fordelning.data ? (
               <Kortfel igen={fordelning.igen} />
@@ -414,12 +457,37 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-korningar"
             titel={text({ sv: "Senaste körningarna", en: "Latest runs" })}
-            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/leads/korningar`} />}
+            fot={
+              // OV-027 (steg 5.13): Pågår nu som tal, bara läget Pågår (samma som ringens Pågår); de väntande i raden under.
+              pagande != null ? (
+                <div className="flex flex-col gap-1 border-t border-ink/[0.08] pt-4">
+                  <dl className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
+                    <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande.pagar)}</dd>
+                  </dl>
+                  {pagande.vantar.length === 0 && pagande.pagar > 0 && widgetenGar ? null : (
+                  <Text type="supporting" color="secondary">
+                    {pagande.vantar.length > 0
+                      ? `${[text({ sv: `${tal(pagande.pagar)} pågår`, en: `${tal(pagande.pagar)} running` }), ...pagande.vantar.map((v) => vanteord(v.lage, v.antal))].join(", ")}.${text({ sv: " Följ förloppet i Körningar.", en: " Follow the progress in Runs." })}`
+                      : pagande.pagar > 0
+                        ? text({ sv: "Iris arbetar. Följ förloppet i Körningar.", en: "Iris is working. Follow the progress in Runs." })
+                        : text({ sv: "Ingen körning är igång.", en: "No run is going." })}
+                  </Text>
+                  )}
+                </div>
+              ) : undefined
+            }
           >
             {korningar.fel && !korningar.data ? (
               <Kortfel igen={korningar.igen} />
             ) : !senasteKorningar ? (
               <Radskelett antal={3} />
+            ) : senasteKorningar.length === 0 && widgetenGar ? (
+              // Den enda körningen går och står i widgeten överst: här står bara de avslutade.
+              <Text type="supporting" color="secondary">
+                {text({ sv: "Ingen körning har avslutats än. Den som går står överst på sidan.", en: "No run has finished yet. The one running is at the top of the page." })}
+              </Text>
             ) : senasteKorningar.length === 0 ? (
               <EmptyState
                 isCompact
@@ -437,7 +505,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     <li key={k.job_id} className="flex flex-col">
                       <ul className="flex flex-col">
                         <Kortrad
-                          href={`${bas}/iris/korningar/${encodeURIComponent(k.job_id)}`}
+                          href={`${bas}/leads/korningar/${encodeURIComponent(k.job_id)}`}
                           rubrik={`${text(korningsTyp(k))}${k.is_test ? text({ sv: ", test", en: ", test" }) : ""}`}
                           under={`${text(LAGE[kl].namn)}. ${utfallText(k, text)}`}
                           ton={LAGE[kl].prick}
@@ -465,7 +533,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-bestallt"
             titel={text({ sv: "Beställt och levererat per vecka", en: "Ordered and delivered per week" })}
-            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/leads/korningar`} />}
             fot={
               btal ? (
                 <div className="flex flex-col gap-3 border-t border-ink/[0.08] pt-4">
@@ -526,7 +594,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           <Panelkort
             id="iris-korningsutfall"
             titel={text({ sv: "Körningarna, 28 dygn", en: "The runs, 28 days" })}
-            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/iris/korningar`} />}
+            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/leads/korningar`} />}
           >
             {allaKorningar.fel && !allaKorningar.data ? (
               <Kortfel igen={allaKorningar.igen} />
@@ -554,7 +622,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           </Panelkort>
 
           <div className="min-w-0 lg:col-span-2">
-            <Panelkort id="iris-listor" titel={text({ sv: "Listor", en: "Lists" })} hoger={<Kortlank label={text({ sv: "Alla listor", en: "All lists" })} href={`${bas}/iris/listor`} />}>
+            <Panelkort id="iris-listor" titel={text({ sv: "Listor", en: "Lists" })} hoger={<Kortlank label={text({ sv: "Alla listor", en: "All lists" })} href={`${bas}/leads/listor`} />}>
               {listor.fel && !listor.data ? (
                 <Kortfel igen={listor.igen} />
               ) : !listor.data ? (
@@ -570,12 +638,12 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                       variant="secondary"
                       label={text({ sv: "Importera lista", en: "Import a list" })}
                       icon={<Icon icon={Upload} size="sm" />}
-                      href={importRatt.far ? `${bas}/iris/listor?importera=1` : undefined}
+                      href={importRatt.far ? `${bas}/leads/listor?importera=1` : undefined}
                       isDisabled={!importRatt.far}
                       tooltip={importRatt.skal ?? undefined}
                     />
                   ) : (
-                    <Button size="sm" variant="secondary" label={text({ sv: "Importera lista", en: "Import a list" })} icon={<Icon icon={Upload} size="sm" />} href={`${bas}/iris/listor`} />
+                    <Button size="sm" variant="secondary" label={text({ sv: "Importera lista", en: "Import a list" })} icon={<Icon icon={Upload} size="sm" />} href={`${bas}/leads/listor`} />
                   );
                   return (
                     <div className="flex flex-col gap-3">
@@ -592,7 +660,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                           {egna.map((l) => (
                             <Kortrad
                               key={l.id}
-                              href={l.status === "klar" ? `${bas}/iris/listor/${encodeURIComponent(l.id)}` : `${bas}/iris/listor`}
+                              href={l.status === "klar" ? `${bas}/leads/listor/${encodeURIComponent(l.id)}` : `${bas}/leads/listor`}
                               rubrik={l.titel}
                               under={typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 bolag", en: "1 company" }) : text({ sv: `${tal(l.item_count)} bolag`, en: `${tal(l.item_count)} companies` })) : undefined}
                               start={<Objektikon objekt="listor" storlek={20} />}
@@ -610,7 +678,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                                 : text({ sv: `${tal(kunder)} befintliga kunder utesluts`, en: `${tal(kunder)} existing customers are excluded` })
                               : text({ sv: "Ladda upp befintliga kunder", en: "Upload existing customers" })
                           }
-                          href={`${bas}/iris/listor?vy=kunder`}
+                          href={`${bas}/leads/listor?vy=kunder`}
                         />
                         {egna.length ? importera : null}
                       </div>

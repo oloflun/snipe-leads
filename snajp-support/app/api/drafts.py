@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..budget import SupportBudgetExceededError, kontrollera_support_budget
 from ..email_pipeline.omformulering import omformulera_utkast
-from ..email_pipeline.sender import BegransadMottagare, SandningsFel, skicka_supportsvar
+from .. import testlage
+from ..email_pipeline.sender import BegransadMottagare, SandningsFel, TestlageSparr, skicka_supportsvar
 from .deps import require_tenant
 from .schemas import ApproveDraftRequest, OmformuleraDraftRequest, RejectDraftRequest
 
@@ -20,12 +21,27 @@ _STATUS_SVENSKA = {
 }
 
 
-@router.post("/api/drafts/{draft_id}/approve")
+@router.post("/api/drafts/{draft_id}/approve", dependencies=[Depends(testlage.sparr)])
 async def approve_draft(
     request: Request,
     draft_id: str,
     payload: ApproveDraftRequest,
     tenant: dict = Depends(require_tenant),
+) -> dict:
+    from ..leads.scheduler import sandlas
+
+    # Hela läs-skicka-skriv under utkastets sändlås, samma lås som Iris
+    # Godkänn och skicka (leads/scheduler.sandlas). Utan det läste två samtidiga
+    # godkännanden (dubbelklick, två granskare) båda 'pending' och skickade
+    # båda mejlet. Den som kommer efter läser om utkastet när låset släppts och
+    # får samma 409 som ett senare godkännande. Låset gäller inom processen,
+    # som Iris: api kör EN replika.
+    async with sandlas(f"utkast:{draft_id}"):
+        return await _godkann_och_skicka(request, draft_id, payload, tenant)
+
+
+async def _godkann_och_skicka(
+    request: Request, draft_id: str, payload: ApproveDraftRequest, tenant: dict
 ) -> dict:
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
@@ -53,6 +69,9 @@ async def approve_draft(
             sandnotering = await skicka_supportsvar(email, content=content, tenant_id=tenant_id, storage=storage)
         else:
             sandnotering = await skicka_supportsvar(email, content=content)
+    except TestlageSparr as fel:
+        # Testläget (app/testlage.py): samma 403 som ändpunktens spärr.
+        raise testlage.fel() from fel
     except BegransadMottagare as fel:
         # Ett beslut, inte ett leveransfel: utkastet står kvar oskickat.
         raise HTTPException(status_code=409, detail=str(fel)) from fel
@@ -152,6 +171,15 @@ async def reject_draft(
     payload: RejectDraftRequest,
     tenant: dict = Depends(require_tenant),
 ) -> dict:
+    from ..leads.scheduler import sandlas
+
+    # Samma lås som Godkänn: ett Avvisa mitt i en sändning hade annars skrivit
+    # 'rejected' på ett mejl som går ut, och godkännandet sedan 'approved' över det.
+    async with sandlas(f"utkast:{draft_id}"):
+        return await _avvisa(request, draft_id, payload, tenant)
+
+
+async def _avvisa(request: Request, draft_id: str, payload: RejectDraftRequest, tenant: dict) -> dict:
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
     draft = await storage.get_draft(tenant_id, draft_id)

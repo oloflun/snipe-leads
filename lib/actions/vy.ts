@@ -67,6 +67,7 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
       console.error("log_admin_impersonation:", (error as Error).message);
     }
 
+    // Kundbesöket öppnas på kundens startsida (`/dashboard` leder till översikten, steg 7).
     return { url: "/dashboard" };
   }
 
@@ -78,5 +79,7 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
     maxAge: 60 * 60 * 24 * 30
   });
 
-  return { url: till === "demo" ? "/dashboard" : "/admin" };
+  // Demovyn landar på översikten och adminvyn i Admin-översikten (steg 7).
+  if (till === "demo") return { url: "/dashboard" };
+  return { url: "/admin" };
 }

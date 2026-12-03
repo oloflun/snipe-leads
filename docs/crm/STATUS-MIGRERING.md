@@ -1,7 +1,12 @@
 # Status: hela Snajp i det nya gränssnittet
 
 Uppdateras efter varje arbetspass. Planen: [`PLAN-MIGRERING.md`](PLAN-MIGRERING.md).
-Senast uppdaterad: 2026-11-29.
+Senast uppdaterad: 2026-12-03.
+
+**Läs fas 7 först.** Den 2026-12-03 flyttade det nya gränssnittet från `/crm` till `/dashboard` och `/admin`,
+och växlingen per kund (fas 6) ersattes av att alla byter samtidigt. Adresserna i faserna nedan står kvar som
+de skrevs: `/crm/iris/...` är nu `/dashboard/leads/...`, `/crm/kundtjanst/...` är `/dashboard/support/...` och
+`/crm/admin/...` är `/admin/...`. Läget inför main, sak för sak: [`STATUSRAPPORT-INFOR-MAIN.md`](STATUSRAPPORT-INFOR-MAIN.md).
 
 Lägen: **klart** (byggt och verifierat), **pågår**, **väntar** (på kvot eller på Anton),
 **inte påbörjat**.
@@ -255,25 +260,26 @@ ytan bättre. Inget av det stoppar bygget, och inget är ändrat i `snajp-suppor
 | 5.1 | Inställningsskalet `/crm/installningar` | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `7bbd1b75`, `5aeb1df0`. IN-001–IN-018. Inte byggt: IN-013 (hör till Tema, 5.5), IN-018 (ett skal, frågan försvinner). Serverns 404-grind för sektionerna bara typkontrollerad (kräver inloggning) |
 | 5.2 | Inställningar: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `6c543796`, `e6ee0ba2`. IN-012, IN-020–IN-042, SU-120–SU-133. Inte byggt: IN-146 (ingen ändpunkt), IN-033 och SU-126 (översiktens kort, 5.12), IN-025, SU-131, SU-132. Saknas i backenden: ändra en artikel (`PUT /kb/<built-in function id>`), ändra bolagsuppgifter, röstens egen versionslista. Under kundbesök är sektionerna stängda (avviker från dagens app, Antons beslut) |
 | 5.3 | Inställningar: När agenten får svara själv, Inkorgar | byggt, granskat och rättat, sett i bild av orkestratören, inte kört inloggat | `bfef46f9`, `8f34a97c`. IN-050–IN-076, SU-140–SU-168. Saknas i backenden: prova en enskild inkorg, syftet i `GET /inbox/mailboxes`, antalet ur första hämtningen, vilken inkorg som föll i `/inbox/sync`, lås eller version på `PUT /support/config` |
-| 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | inte påbörjat | SU-105–SU-107, SU-212, SU-213, IN-160–IN-166 |
-| 5.5 | Inställningar: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd, Kvitton | inte påbörjat | IN-080–IN-095, IN-120–IN-125, IN-143, IN-145. IN-083 saknar ändpunkt |
-| 5.6 | Inställningar: Plattformen (instruktioner, tvåstegsverifiering) | inte påbörjat | IN-130–IN-137, AD-110–AD-116, SK-048 |
-| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | Översikten byggd 2026-11-28 (`66c586d0`), resten inte påbörjat | SU-001–SU-064. Driftdatan (E3) grindas i backenden först |
-| 5.8 | `/crm/kundtjanst/testchatt` (chattvyn) | inte påbörjat | SU-007, SU-070–SU-088 |
-| 5.9 | `/crm/kundtjanst/overlamnade` | inte påbörjat | SU-100–SU-110, SU-207–SU-211, SU-218. Beslut om portalen väntar på Anton |
-| 5.10 | `/crm/att-gora` | inte påbörjat | OV-060–OV-079, KV-170 |
-| 5.11 | `/crm/larande` | inte påbörjat | OV-080–OV-091 |
-| 5.12 | `/crm` Översikt utökad med agentavsnitt och Kom igång | agentavsnitten byggda 2026-11-28 (`66c586d0`); Kom igång och veckans utfall inte påbörjat | OV-020–OV-048, OV-101, SU-126, SU-190, AD-138 |
-| 5.13 | `/crm/kvitton` (Översikt, Kvitton, assistenten) | inte påbörjat | KV-01–KV-208. Vilande, bara plattformsadmin |
-| 5.14 | `/crm/admin` Admin-översikt | inte påbörjat | AD-020–AD-027 |
-| 5.15 | `/crm/admin/kunder` och `/crm/admin/kunder/[id]` (fyra flikar) | inte påbörjat | AD-030–AD-077, LK-126, LK-127 |
-| 5.16 | `/crm/admin/paket` | inte påbörjat | AD-100–AD-105, IN-094, IN-095, KV-171 |
-| 5.17 | `/crm/admin/logg` och `/crm/admin/logg/[id]` | inte påbörjat | AD-080–AD-094, AD-130, AD-131, LK-134, KV-172 |
-| 5.18 | Plattformsadmin i skalet: Byt kund, Admin/Demo, driftkort | inte påbörjat | AD-001–AD-018, AD-137–AD-139b |
-| 5.19 | `/login` och `/auth/reset` i CRM:ets form | inte påbörjat | SK-020–SK-037, SK-130–SK-138, SK-175–SK-188 |
-| 5.20 | `/onboarding` i CRM:ets form | inte påbörjat | SK-110–SK-127, SU-190–SU-192 |
-| 5.21 | Installera som app, offline, kundens domän | inte påbörjat | SK-001–SK-010, SK-150–SK-154, SK-170–SK-174 |
-| 5.22 | Luckorna: demon, Duo-demon, demobokningen | inte påbörjat | LX-001–LX-015. Väntar på Antons beslut |
+| 5.4 | Inställningar: Kanaler, Integrationer (nya ytor) | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `c0f8e4f2`, `59eb1af8`, `8662037a`. SU-105, SU-107, SU-212, SU-213, IN-160–IN-165. Inte byggt: SU-106 och IN-166 (backend). Provanrop stoppas i proxyn under kundbesök (INV-SEC-015). Saknas i backenden: sparat provutfall, senaste fel per kanal |
+| 5.5 | Inställningar: Team, Plan och fakturering, Tillägg, Notiser, Tema, Dataskydd, Kvitton | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `31ef8050`, `d1cef445`. IN-080–IN-082, IN-090–IN-093, IN-120–IN-124, IN-143. Samma serveråtgärder som dagens sidor (`lib/actions/team.ts`, `notiser.ts`). Inte byggt: IN-083 (ingen skrivväg för rollbyte eller ta bort medlem), IN-094 och IN-095 (adminytan, 5.16), IN-125 (språket står i arbetsytemenyn), IN-145 (dagens app har ingen kvittoinställning), läget Följer systemet i Tema (cookien bär två lägen). Saknas i backenden: inget läser `notification_preferences`, så inga notismejl skickas |
+| 5.6 | Inställningar: Plattformen (instruktioner, tvåstegsverifiering) | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `e9961091`, `d1cef445`. IN-130–IN-137, AD-110–AD-116, SK-048. Grinden på servern: 404 för kund, läsroll, kundbesök och demovy (`plattformsvy`), och varje serveråtgärd kräver plattformsadmin. Hemligheten och koderna finns bara i minnet. Inte byggt: vem som sparade en version (backenden bär det inte). Öppet: med tvånget på stänger `app/crm/layout.tsx` CRM:et för en admin utan tvåfaktor, så inrullningen nås då bara på dagens sida |
+| 5.7 | `/crm/kundtjanst` med Översikt, Ärenden, Testmail, Dolda | byggt, granskat och rättat 2026-12-01, sett i bild av orkestratören, inte kört inloggat | `66c586d0`, `4b225e6c`, `4552b1d1`. SU-001–SU-064. Lagt till: Dölj och Försök igen. Inte byggt: SU-029 till lead (finns inte i dagens inkorg), Eskalera (ingen ändpunkt), minidiagrammen i nyckeltalen (SU-050, SU-053), SU-032 och SU-042 (kölägen, 5.10), SU-044. Backenden läser inte om ett mejl som flyttats tillbaka från Dolda |
+| 5.8 | `/crm/kundtjanst/testchatt` (chattvyn) | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `5cf6b259`, `408a9e78`. SU-007, SU-070–SU-088. Mönstret `Chattvy.tsx`, logiken i `lib/crm/chatt.ts`. Inte byggt: SU-080 (skalets meny bär det), SU-085, SU-086, SU-088 (backend). Posten syns för läsrollen med läsläge i vyn: Antons beslut om den ska döljas |
+| 5.9 | `/crm/kundtjanst/overlamnade` | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `e0f8df30`, `d6fa75e3`, `ec455ba9`. SU-101–SU-104, SU-211 (bara via adressen). Inte byggt: SU-100, SU-218, SU-002 (Kör agent: portalens delar bor nu i CRM:et), SU-110 (API utan vy). Under kundbesök stoppar proxyn svar och återlämning (INV-SEC-015). Saknas i backenden: sparat leveransutfall, lista över samtal agenten äger |
+| 5.10 | `/crm/att-gora` | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat. **Utanför menyn (`iMenyn: false`): Anton avgör var kön står** | `85abb4d2`, `2afa1192`. OV-060, OV-061, OV-063–OV-075, OV-077 (genom länk till vyn), OV-078, KV-170 (länk till dagens kvittosida). Mönstret `Ko.tsx`, logiken i `lib/crm/attgora.ts`. Godkänn i raden visar hela mejlet, läser om posten före sändningen och tar aldrig ett tomt utkast. Inte byggt: OV-062 (nyckeltal per agent: upprepar översikten), OV-076 (pollning), detaljen i en panel på sidan. OV-079 står i Ärenden. Saknas i backenden: en räkneändpunkt för menyräknaren, total i `GET /inbox`, sändlås i `drafts.approve` |
+| 5.11 | `/crm/larande` | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `3d43fb62`, `b73cad88`. OV-080, OV-083–OV-086, OV-089–OV-091, SU-061, SU-132. Posten utanför menyn som i dag. Inte byggt: OV-087, OV-088 (testchatten bär dem), OV-081, OV-082 (backend). Saknas i backenden: statusspärr på godkänn, artikeln skapas efter att status satts |
+| 5.12 | `/crm` Översikt utökad med agentavsnitt och Kom igång | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `66c586d0`, `df012f6c`, `3566a000`. OV-032, OV-044, OV-045, OV-047, OV-048, OV-101 (Skickade, Svarsfrekvens, Eskalerade, med länk), SU-190, AD-138. Inget befintligt flyttat (före- och efterbild). Inte byggt: OV-043 (demoläget, Antons beslut), minidiagram i nyckeltalen (OV-023, SU-050, SU-053: inget mönster), SU-126 utöver antalet. Finns inte i det nya: OV-024, OV-027–OV-030, OV-038, OV-039, OV-041 (körningar per vecka, kostnad i kronor, dygnsbudget, per dag), se handoffen. Saknas i backenden: en källa för att målgruppen är granskad och rösten ändrad |
+| 5.12b | Delarnas översikter: det av dagens översikt som saknades | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `1ba2132b`, `4a1a328f`. OV-024, OV-027, OV-028, OV-030, OV-038, OV-039 (budgeten som stapel), OV-041, i `SupportOversiktVy` och `IrisOversiktVy`; `/crm` orörd. **Inte byggt: OV-029, kostnaden i kronor**: `lib/admin/halsa.ts` räknar på listpriset för en annan modell än driftens, och talet kan läsas som ett pris. Antons beslut. ISO-veckan rättad i `lib/crm/isovecka.ts`; `lib/admin/statistik.ts` bär kvar felet (v1 i stället för v53 från 2026-12-28) |
+| 5.13 | `/crm/kvitton` (Översikt, Kvitton, assistenten) | byggt och rättat 2026-12-03, sett i bild av orkestratören, inte kört inloggat. Ingen oberoende granskare | `cd415f6f`, `a8707178`. Tre sidor. Vilande, bara plattformsadmin. Kvittoproxyn stoppar nu läsrollens och kundbesökets skrivningar (`lib/crm/kvittosparr.ts`). Inte byggt: KV-150–KV-153, KV-200, KV-201 (SIE4, avstämning, äldre chatten: kräver Antons ord), KV-05 och KV-190 (gamla adresser, växlingen) |
+| 5.14 | `/crm/admin` Admin-översikt | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`, `b8ecd676`. AD-020–AD-027, demolänken läser adminvägen (SEC-08). Demoförfrågningar räknas för sig, inte som felrapporter |
+| 5.15 | `/crm/admin/kunder` och `/crm/admin/kunder/[id]` (fyra flikar) | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`, `ac543893` (kortet Gränssnitt). AD-030–AD-077. Flytt till main kräver ett loggat kundbesök hos kunden, som i dag. Saknas i backenden: skrivväg för LK-126 och LK-127 |
+| 5.16 | `/crm/admin/paket` | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. AD-100–AD-105, IN-094, IN-095, KV-171 |
+| 5.17 | `/crm/admin/logg` och `/crm/admin/logg/[id]` | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. AD-080–AD-093, AD-130, AD-131, LK-134, KV-172. Stegspåret avgör stoppet ur grindens eget utfall. Inte byggt: snabbsöket under Testkörningar, AD-094 |
+| 5.18 | Plattformsadmin i skalet: Byt kund, Admin/Demo, driftkort | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat | `cd415f6f`. Gruppen Plattform i registret, grinden i `app/crm/admin/layout.tsx` |
+| 5.19 | `/login` och `/auth/reset` i CRM:ets form | byggt som komponenter, granskat och rättat 2026-12-02, sett i bild av orkestratören. **Bara i förhandsvisningen** (`/forhandsvisning/crm-konto`, 404 i produktion): dagens sidor byts vid växlingen | `ca3b4836`, `40e40ceb`. SK-023–SK-031, SK-034–SK-036, SK-130–SK-137. `components/crm/app/konto/`, propparna är `typeof` dagens serveråtgärder. Inte byggt: SK-020–SK-022 (proxyn), SK-032, SK-033 (död kod), SK-175–SK-188 (serverlogik) |
+| 5.20 | `/onboarding` i CRM:ets form | byggt som komponent, granskat och rättat 2026-12-02, sett i bild av orkestratören. Bara i förhandsvisningen | `ca3b4836`, `40e40ceb`. SK-046, SK-110–SK-119, SK-184. Dagens sex steg, inga belopp, två månader. Villkorsrutans etikett är satsen servern sparar som bevis; länkarna står under den (Astryx `CheckboxInput` tar bara text). Öppet för Anton: texten om att kunden själv kan byta paket (dagens ord, men det kan bara Snajp) |
+| 5.21 | Installera som app, offline, kundens domän | byggt, granskat och rättat 2026-12-02, sett i bild av orkestratören, inte kört inloggat | `9ae07f80`, `40e40ceb`. Installera som app i arbetsytemenyn (inte i den publika demon) och offlineraden i banderollen. SK-001–SK-010, SK-150–SK-154, SK-170–SK-174 i övrigt oförändrade (ingen egen vy). Öppet för Anton: den installerade appen öppnar `/dashboard` (manifestet), och dagens installationsruta i rotlayouten syns också under `/crm` |
+| 5.22 | Luckorna: demon, Duo-demon, demobokningen | byggt, granskat av en oberoende granskare och rättat 2026-12-03, sett i bild av orkestratören (1440 ljust och mörkt, 390), inte kört inloggat. Antons beslut 2026-12-03 (`docs/BESLUT.md`) | `ac543893`, `b8ecd676`. `/demo/crm` borttagen, `/duo-demo` leder till demon, demon per produkt (`/demo/bara-leads`, `/demo/bara-support`), demoförfrågan ger plattformsärende och mejl. Öppet: fem fall där en sparad förfrågan inte ger notis, gallring saknas (handoffen 2026-12-03) |
 
 ### Beställningarna (numreringen byggarna går efter)
 
@@ -296,7 +302,48 @@ Parallellt arbete: `docs/crm/PAKET-PARALLELLT-ARBETE.md`. Den som bygger paralle
 
 ## Fas 6: växlingen
 
-Inte påbörjat.
+**Ersatt 2026-12-03 (fas 7).** Flaggorna `CRM_FOR_KUNDER`, `CRM_NYA_KUNDER`, `CRM_FOR_ADMIN`, arbetsytans `yta` och
+kortet Gränssnitt är borttagna. Raderna nedan står kvar som historik.
+
+**Koden är byggd bakom flaggor som står av (steg 6.1), granskad av en oberoende granskare och rättad
+2026-12-03. Ingen flagga är satt i någon miljö, och inget är kört inloggat.** Commits: `dc16edba`,
+`3fbfde22`, `0d596972`, `1ed1980e` (2026-11-29), `ac543893` (2026-12-03).
+
+| Del | Läge |
+|---|---|
+| `CRM_FOR_KUNDER` och läget per arbetsyta (`workspaces.settings.yta`, migration 169) | byggt. Knappen finns i dagens admin och i `/crm/admin/kunder/<id>` (kortet Gränssnitt) |
+| `CRM_NYA_KUNDER` (migration 170) | byggt |
+| `CRM_FOR_ADMIN` (plattformsadmin, oberoende av kundernas) | byggt 2026-12-03, med egen omdirigeringstabell |
+| Omdirigeringarna från `/dashboard`, `/settings`, `/admin` | byggt, i sidorna (inte i proxyn eller layouterna). Varje rad prövad i tre vyer i `lib/vaxling.test.ts` |
+| Flaggorna av = dagens beteende | belagt rad för rad av granskaren; `proxy.ts`, `app/admin/layout.tsx` och `app/settings/layout.tsx` är oförändrade mot `main` |
+| Inloggningen, återställningen och onboardingen | **inte inbytta**: CRM-formen finns bara i förhandsvisningen. Dagens sidor används |
+| Dagens komponenter borttagna, kopierad logik sammanslagen (UI-27) | inte gjort. Görs först när allt är kört inloggat |
+
+Så växlas en arbetsyta, och så backas den: `docs/crm/HANDOFF-2026-12-03-INFOR-MERGEN.md` § 4.
+
+## Fas 7: det nya tar över /dashboard och /admin (2026-12-03)
+
+Antons beställning och besked står ordagrant i `docs/BESLUT.md` (posten 2026-12-03 överst). Beställningarna:
+`bestallningar/steg-7-*.md`. Arbetssätt: en Opus-byggare per del, oberoende granskare som bara läser, rättning
+av samma byggare, och orkestratörens bilder (`bilder/steg7/`).
+
+| Steg | Del | Läge | Not |
+|---|---|---|---|
+| 7.1 | Adresserna: `/dashboard/...` och `/admin/...`, nycklarna `leads` och `support`, `lib/crm/adress.ts` | byggt, oberoende granskat, sex fynd rättade, hela typkontrollen ren, inte kört inloggat | Ruttgruppen `app/(app)/`. Test fäller en hårdkodad `/crm/` och en `/dashboard/admin` |
+| 7.2 | Gamla adresser leder vidare (`lib/crm/omdirigering.ts`) | byggt, test per rad och mot slingor | `/crm/...`, `/settings/...`, dagens flikar och länkar i skickade mejl |
+| 7.3 | Dagens app i `app/gamla/` bakom nödbromsen `GAMLA_GRANSSNITTET=1` | byggt, beskrivet i `DEPLOY.md`. **Inte prövat i en webbläsare** | Tas bort en release senare, tillsammans med `app/gamla/` |
+| 7.4 | Inloggningen och återställningen i ny form på `/login` och `/auth/reset` | byggt, sett i bild. Anton har inte sagt ja till utseendet | Knapparna för Google och Microsoft kunde aldrig fungera: rättat i 7.12 |
+| 7.5 | Onboardingen: dagens utseende behålls (Antons besked), valet mellan provperiod och test i stället för kryssrutan | klart, sett i bild | `components/auth/OnboardingWizard.tsx`. Den nya formens `Onboarding.tsx` är inte inkopplad |
+| 7.6 | Demon: `/demo` alltid båda agenterna, produktleden borta, banderollens två vägar | klart | En produkt för den inloggade: servergrind i `leads/layout.tsx` och `support/layout.tsx` |
+| 7.7 | Testläget i backenden (`snajp-support/app/testlage.py`, kontraktet `TESTLAGE.md`, migration 172) | byggt, två oberoende granskningar, fynden rättade | Inget skickas, inga kopplingar, 10 körningar och 10 supportärenden per dygn, 5 leads per körning, 25 rader per lista, 5 meddelanden per ärende. Den delade kunden `testkund` är alltid i testläge |
+| 7.8 | Testlägets ytor: banderollen, körnings- och listdialogerna, utkasten, testchatten, låsta inställningar, export, Starta provperioden, adminens undantag | byggt, oberoende granskat, fynden rättade, sett i bild | `components/crm/app/testlage/`. Förhandsvisningen: `?testlage=1` och `?testlage=slut` |
+| 7.9 | Det jämförelsen fann saknas (`FLIKJAMFORELSE-2026-12-03.md`): snabbsöket under Testkörningar, felrapporter, demoförfrågningar och eskalerade ärenden per kund på Admin-översikten, Att göra i menyn | byggt, sett i bild | Ett enskilt eskalerat ärende går inte att öppna från admin: backenden lämnar bara antalet per kund |
+| 7.10 | Agenter kunden inte har: mörklagda och låsta i menyn, med erbjudandets sida. Kvitton säger Kommer snart | klart, sett i bild | `AgentErbjudande.tsx`, `lib/crm/erbjudande.ts` |
+| 7.11 | Kvitton: oberoende granskad för första gången, tio fel rättade | byggt | Byggs inte vidare (Antons ord). Det allvarligaste: Rensa kunde radera en annan period än den som visades |
+| 7.12 | Kopplingarna verifierade (`KOPPLINGAR-VERIFIERING-2026-12-03.md`) | 19 kopplingar, alla med tester, fyra fel rättade | Ingen är prövad mot den riktiga tjänsten: kräver Antons konton |
+| 7.13 | Demolänken i mejlen och tillägget Spårad webbplatslänk (`SPARAD-LANK.md`, migration 173) | byggt, oberoende granskat, tio fynd rättas | Tillägget är dolt för kunder tills Anton satt pris. Dataskyddet: rad 31 i `docs/JURIDIK_ATGARDER.md` |
+| 7.14 | Chattwidgetens stabilitet (PR 129, 130, 132) sammanslagen från `development` | klart och pushat | Tre konflikter lösta |
+| 7.15 | Kört inloggat i `development` som testkund | **inte gjort** | Antons ja finns. Migrationerna 172 och 173 körs där av sig själva vid pushen |
 
 ## Befintliga filer som ändrats utanför CRM:ets egna mappar
 

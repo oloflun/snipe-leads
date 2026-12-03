@@ -232,6 +232,20 @@ def install_exception_handler(app) -> None:
                     # ett notiscenter är inte rätt ställe att lagra den.
                 },
             )
+            # Felet når Snajp direkt: ett plattformsärende och ett prioriterat
+            # mejl, avdubblat så att samma fel ger ett ärende (app/felrapport.py).
+            # Efter loggningen och i bakgrunden: svaret väntar inte på det.
+            from .. import felrapport
+
+            felrapport.rapportera_i_bakgrunden(
+                storage,
+                kalla="api",
+                kod=500,
+                vag=request.url.path,
+                metod=request.method,
+                referens=anrops_id(),
+                feltyp=type(error).__name__,
+            )
         logger.exception("Ohanterat fel på %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=500,

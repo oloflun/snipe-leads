@@ -1,79 +1,33 @@
-import { DashboardProvider } from "@/components/dashboard/DashboardContext";
-import { StartView } from "@/components/dashboard/StartView";
+import { redirect } from "next/navigation";
+import { DEMO_BAS } from "@/lib/crm/forhandsvisning";
+import { TOKEN } from "@/lib/demo/provalank";
 import { notFoundOnTenant } from "@/lib/tenants/server";
 
 /**
- * Duo-ytan att titta på, utan inloggning.
+ * Duo-ytan: båda agenterna i samma vy, utan inloggning.
  *
- * ## Varför den finns
+ * Till och med 2026-12-03 var sidan dagens översikt (`StartView` med `demo`)
+ * för en påhittad arbetsyta. Antons beslut 2026-12-03 (docs/BESLUT.md, svar 4):
+ * "CRM:ets totala översikt". Den finns redan i den publika demon, med samma
+ * påhittade data och samma regel (ingen session, ingen databas, inget riktigt
+ * anrop, ingen webbplatsbedömning; se app/demo/[[...slug]]/page.tsx), så
+ * adressen leder dit i stället för att bära en egen kopia. Demon har alltid båda
+ * produkterna (steg 7 D): ett val av en enda produkt finns inte längre.
  *
- * Duo-vyn — båda agenterna i samma dashboard — gick tidigare bara att se genom
- * att logga in på en arbetsyta som äger båda produkterna. Det gör den omöjlig
- * att visa i ett säljsamtal, omöjlig att granska när inloggningen krånglar, och
- * omöjlig att peka på i en handoff.
- *
- * ## Varför den är ofarlig
- *
- * Den rör ALDRIG en session och ALDRIG databasen. `state` nedan är en
- * hårdkodad konstant, och `demo`-flaggan på StartView gör att vyerna svarar ur
- * lib/demo i webbläsaren i stället för att hämta något.
- *
- * Flaggan SAKNADES här fram till 2026-08-23, medan docstringen påstod att den
- * fanns — den hette `variant: "demo"` en gång och döptes om utan att den här
- * anropsplatsen följde med. Följden var tio 401-svar per sidladdning: översikten
- * anropade /api/snajp-support/{leads,inbox,kb,rules} utan session, och varje
- * ruta blev ett em-streck. Sidan såg trasig ut och var det.
- *
- * Regeln bröts alltså aldrig — ingen kunddata läckte, eftersom proxyn kräver
- * session — men den efterlevdes inte heller. En kommentar som beskriver ett
- * beteende koden inte har är värre än ingen kommentar.
- *
- * Det är samma regel som `components/marketing/ProductPage.tsx` följer och
- * skriver ut: en publik sida får aldrig sträcka sig efter en session eller en
- * databas. Skulle någon senare koppla in en riktig hämtning här blir det här
- * en läcka av kunddata på en oautentiserad route — därför står regeln kvar.
- *
- * `notFoundOnTenant()` gör att sidan inte finns på en kunds egen domän. På
- * livrustning.se ska Snajps produktdemo inte gå att nå.
+ * Omdirigeringen står i sidan och inte i proxyn, och den läser ingenting ur
+ * adressen utom besökstoken (`?besok=`) från en spårad demolänk, som följer
+ * med så att besöket räknas (app/prova/[token], docs/crm/SPARAD-LANK.md).
+ * `notFoundOnTenant()` gör att sidan inte finns på en kunds egen domän, som förut.
  */
-
 export const metadata = {
-  title: "Snajp Duo — båda agenterna i samma vy",
-  description: "Demo av duo-dashboarden. Exempeldata, ingen inloggning."
+  title: "Snajp Duo · båda agenterna i samma vy",
+  robots: { index: false, follow: true }
 };
 
-const DEMO_STATE = {
-  // Demon är aldrig plattformsadmin: den ytan visar ALLA kunders siffror.
-  isPlatformAdmin: false,
-  vy: "admin" as const,
-  impersonation: null,
-  arLasare: false,
-  initialScope: "both" as const,
-  isDemo: false,
-  // BÅDA produkterna. Det är hela poängen med ytan.
-  products: ["leads", "support"] as const,
-  addons: [],
-  workspaceName: "Duo Demo AB",
-  userEmail: null,
-  // false, och det är inte kosmetik: signedIn styr om vyerna erbjuder
-  // åtgärder som kräver en session. En demo som låtsas vara inloggad hade
-  // visat knappar som inte kan göra något.
-  signedIn: false
-};
-
-export default async function Page() {
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
   await notFoundOnTenant();
-
-  return (
-    <div className="min-h-screen bg-paper text-ink">
-      <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-6">
-        <p className="kicker rounded-input border border-ochre/40 bg-ochre/10 px-3 py-2 text-warning">
-          Demo · exempeldata, ingen inloggning och ingen kunddata
-        </p>
-      </div>
-      <DashboardProvider state={{ ...DEMO_STATE, products: [...DEMO_STATE.products] }}>
-        <StartView demo />
-      </DashboardProvider>
-    </div>
-  );
+  const varde = (await searchParams).besok;
+  const besok = Array.isArray(varde) ? varde[0] : varde;
+  if (besok && TOKEN.test(besok)) redirect(`${DEMO_BAS}?besok=${encodeURIComponent(besok)}`);
+  redirect(DEMO_BAS);
 }

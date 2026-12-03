@@ -24,11 +24,21 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Objektikon, Panelkort, Prick, Tabellskelett, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Objektikon, Panelkort, Prick, Tabellskelett, bada, useBestallning, useSkrivratt, useSmal, Vyval } from "@/components/crm/app/kit";
+import { useNotiser } from "@/components/crm/app/Notiser";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
+import { useTestlageratt } from "@/components/crm/app/testlage/ratt";
 import { Webhooks } from "@/components/crm/app/Webhooks";
 import { CrmFel, crmAnrop, type Nyckel } from "@/lib/crm/api";
+import { mejlaOss } from "@/components/marketing/copy";
 import { useLocale, type Localized } from "@/lib/i18n";
+
+/** Utvecklarsidans skäl i testläget (steg 7): samma mening över den låsta ytan och på Ny nyckel. */
+const UTVECKLARE_TESTLAGE: Localized = {
+  sv: "I testläget skapas inga API-nycklar eller webhooks, och inget skickas ut till era system.",
+  en: "In test mode no API keys or webhooks are created, and nothing is sent out to your systems."
+};
 
 const OMFANG: { id: string; namn: Localized; vad: Localized }[] = [
   { id: "crm:las", namn: { sv: "Läsa", en: "Read" }, vad: { sv: "Hämta bolag, personer och synkens utfall.", en: "Fetch companies, people and sync outcomes." } },
@@ -46,12 +56,17 @@ type Filter = "aktiva" | "aterkallade" | "alla";
  * kommer ur `/nycklar`; Återkalla frågar först och går inte att ångra.
  * `?ny=1` öppnar dialogen Ny nyckel.
  */
-export function UtvecklareVy() {
+/**
+ * `publikDemo` (/demo): specifikationen hämtas genom appens API med en inloggning, så där står den
+ * utan länk. Nycklarna och webhookarna är påhittade i demon (Forhandsvisning.tsx).
+ */
+export function UtvecklareVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
-  // Läsrollen och kundbesöket skapar och återkallar inga nycklar (SK-039).
-  const skriv = useSkrivratt();
+  // Läsrollen och kundbesöket skapar och återkallar inga nycklar (SK-039). Testläget inte heller (TESTLAGE.md § 1.3).
+  const skriv = bada(useSkrivratt(), useTestlageratt(UTVECKLARE_TESTLAGE));
+  const testlagebas = useNotiser().bas;
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
   const [nycklar, setNycklar] = useState<Nyckel[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
@@ -227,6 +242,8 @@ export function UtvecklareVy() {
         </div>
       ) : null}
 
+      {/* Testläget (docs/crm/TESTLAGE.md § 1.3): nycklarna och webhooksen syns låsta; API:ts uppgifter nedan står öppna. */}
+      <LastITestlage bas={testlagebas} vad={UTVECKLARE_TESTLAGE} utfyllnad>
       {fel ? (
         <div className="p-4 sm:p-6">
           <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
@@ -297,6 +314,7 @@ export function UtvecklareVy() {
       <div className="pb-6">
         <Webhooks />
       </div>
+      </LastITestlage>
 
       {/* API:ts uppgifter */}
       <div className="border-t border-ink/[0.08] px-4 pb-8 pt-6 sm:px-6">
@@ -305,15 +323,24 @@ export function UtvecklareVy() {
             <div className="crm-panelinnehall">
               <MetadataList label={{ position: "start", width: smal ? 128 : 168 }}>
                 <MetadataListItem label={text({ sv: "Adress", en: "Address" })} icon={<Icon icon={Link2} size="sm" color="inherit" />}>
-                  <Kopierbar varde="/api/crm/v1" />
+                  {/* Webben känner ingen publik adress till API:t (bara serverns SNAJP_SUPPORT_URL, som inte är bestämd som
+                      kundernas adress, KOPPLINGAR-VERIFIERING-2026-12-03). En halv adress når inte API:t, så sidan säger det som gäller. */}
+                  <span className="crm-varde">
+                    {text({ sv: "Adressen till API:t får ni av Snajp. ", en: "You get the address of the API from Snajp. " })}
+                    <Link href={mejlaOss(text({ sv: "Adressen till CRM-API:t", en: "The address of the CRM API" }))}>{text({ sv: "Hör av er", en: "Get in touch" })}</Link>
+                  </span>
                 </MetadataListItem>
                 <MetadataListItem label={text({ sv: "Nyckeln i huvudet", en: "Key in the header" })} icon={<Icon icon={KeyRound} size="sm" color="inherit" />}>
                   <Kopierbar varde="X-API-Key" />
                 </MetadataListItem>
                 <MetadataListItem label={text({ sv: "Specifikation", en: "Specification" })} icon={<Icon icon={FileJson} size="sm" color="inherit" />}>
-                  <Link href="/api/snajp-support/crm/v1/openapi.json" isExternalLink>
-                    {text({ sv: "OpenAPI som JSON", en: "OpenAPI as JSON" })}
-                  </Link>
+                  {publikDemo ? (
+                    <span className="crm-varde">{text({ sv: "OpenAPI som JSON, hämtas med en inloggning", en: "OpenAPI as JSON, fetched when signed in" })}</span>
+                  ) : (
+                    <Link href="/api/snajp-support/crm/v1/openapi.json" isExternalLink>
+                      {text({ sv: "OpenAPI som JSON", en: "OpenAPI as JSON" })}
+                    </Link>
+                  )}
                 </MetadataListItem>
                 <MetadataListItem label={text({ sv: "Tak", en: "Rate limit" })} icon={<Icon icon={Gauge} size="sm" color="inherit" />}>
                   <span className="crm-varde">{text({ sv: "600 anrop per minut och nyckel", en: "600 requests per minute per key" })}</span>

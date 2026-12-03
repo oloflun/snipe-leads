@@ -15,7 +15,11 @@
  * (domänen .test), märkta som exempel här och bara här. Skrivningar ändrar datan
  * tills sidan laddas om.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
+import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
 import { RADER, framat, type Rad } from "./iris";
+import { nyaKorningsrader } from "./korningsbolag";
 
 type Tratt = { namn: string; steg: string; skal: string; belagg?: string | null };
 type Korning = Record<string, unknown> & { mal: number; levererade: number; undersokta: number; pagaende: number; klar: boolean; tratt: Tratt[]; jobs: { job_id: string; prospect_id: string; company_name: string }[] };
@@ -57,6 +61,65 @@ function korning(k: Partial<Korning> & { mal: number }): Korning {
 
 /** Den pågående körningen rör sig av sig själv: ett lead var åttonde sekund. */
 let paborjad = Date.now();
+/**
+ * Autopilotens läge i dag (leads/autopilot.py:lage), som körningslistan bär det. Standard: dagens
+ * körning (den översta i liggaren) är startad, tio leads och tre uppföljningar av kundens tretton per dag. `?autopilot=<utfall>` i
+ * sidans adress visar de andra lägena (dagstak, uppfoljningar, helg, vantar, avstangd, pagar, strax, av);
+ * i den publika demon (/demo) gäller alltid standardläget.
+ */
+function autopilotlage(): Autopilotlage {
+  const vald = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("autopilot");
+  const utfall = (vald ?? "startad") as Autopilotutfall;
+  if (utfall === "av") return { pa: false, utfall, leads_per_dag: 13 };
+  const startad = utfall === "startad";
+  return {
+    pa: true,
+    utfall,
+    leads_per_dag: 13,
+    korning: startad ? 10 : null,
+    uppfoljningar: startad ? 3 : utfall === "uppfoljningar" ? 13 : 0,
+    kvar: startad ? 37 : utfall === "dagstak" ? 5 : 50,
+    starttimme: 6
+  };
+}
+
+/**
+ * Frågan om autopiloten efter tre godkända utkast (leads_autopilot.py). I förhandsvisningen ställs den
+ * med `?autopilot=fraga` i sidans adress (`fraga-pott` med potten, `fraga-av` när Snajps lås är av,
+ * `fraga-andel` med en uppmätt andel uppföljningar); annars aldrig, och aldrig i den publika demon.
+ * Svaret ändrar läget tills sidan laddas om.
+ */
+const FORSLAG: { niva: Forslagsniva; pa: boolean; antal: number; av: boolean; senare: number; besvarad: boolean } = {
+  niva: "draft", pa: false, antal: 10, av: false, senare: 0, besvarad: false
+};
+
+function forslag(): Autopilotforslag {
+  const vald = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("autopilot");
+  const fraga = vald?.startsWith("fraga") ?? false;
+  return {
+    visa: fraga && !FORSLAG.besvarad && !FORSLAG.av,
+    godkanda: 3,
+    grans: 3,
+    niva: FORSLAG.niva,
+    nivaer: ["draft", "first_contact", "meeting"],
+    autopilot: { pa: FORSLAG.pa, leads_per_dag: FORSLAG.antal, max: 50, aktiv: vald !== "fraga-av", starttimme: 6 },
+    dagstak: 50,
+    uppfoljningar: { andel: vald === "fraga-andel" ? 0.24 : null, dagar: 14 },
+    pott: vald === "fraga-pott" ? { kvar: 135, per_dag: 50 } : null,
+    paminnelse: { av: FORSLAG.av, nasta: null, senare: FORSLAG.senare }
+  };
+}
+
+function svaraForslag(metod: string, kropp: Record<string, unknown>): Response {
+  if (metod === "POST") {
+    if (kropp.val === "spara") Object.assign(FORSLAG, { niva: kropp.niva, antal: kropp.leads_per_dag, pa: true, besvarad: true });
+    else if (kropp.val === "senare") Object.assign(FORSLAG, { senare: FORSLAG.senare + 1, besvarad: true });
+    else if (kropp.val === "av") FORSLAG.av = true;
+    else if (kropp.val === "pa") FORSLAG.av = false;
+  }
+  return json(forslag());
+}
+
 const LIGGAREN: Liggarrad[] = [
   {
     job_id: "00000000-0000-4000-7000-000000000001",
@@ -67,7 +130,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -97,6 +160,7 @@ const LIGGAREN: Liggarrad[] = [
       klar: true,
       slut_orsak: "klar",
       sammanfattning: "18 undersökta, 13 bortvalda: utanför målområdet, fel storlek, ingen kontaktmejl → 5 Iris-leads, 2 till ringlistan, 1 ej kvalificerad. 41 betalda sidhämtningar, 12 ur cachen.",
+      sammanfattning_en: "18 examined, 13 rejected: outside the target area, wrong size, no contact email → 5 Iris leads, 2 to the call list, 1 not qualified. 41 paid page fetches, 12 from the cache.",
       tratt: tratt(13, 1),
       jobs: jobb([2, 5, 13, 14, 15])
     })
@@ -119,6 +183,7 @@ const LIGGAREN: Liggarrad[] = [
       slut_orsak: "slut_pa_kandidater",
       flaskhals: "Utanför målområdet",
       sammanfattning: "40 undersökta, 37 bortvalda: utanför målområdet, fel storlek → 3 Iris-leads, 4 till ringlistan. Det som strypte mest: utanför målområdet. 88 betalda sidhämtningar, 30 ur cachen.",
+      sammanfattning_en: "40 examined, 37 rejected: outside the target area, wrong size → 3 Iris leads, 4 to the call list. What held it back most: outside the target area. 88 paid page fetches, 30 from the cache.",
       overrides: { geography: ["Kiruna"], roles: ["VD"] },
       tratt: tratt(37, 5),
       jobs: jobb([4, 7, 30, 32])
@@ -147,7 +212,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(299),
     completed_at: iso(299),
     error: null,
-    korning: korning({ mal: 2, levererade: 2, undersokta: 6, rundor: 1, klar: true, slut_orsak: "klar", scope: "research", is_test: true, sammanfattning: "6 undersökta, 4 bortvalda: fel storlek → 2 Iris-leads.", tratt: tratt(4, 9), jobs: jobb([29, 31]) })
+    korning: korning({ mal: 2, levererade: 2, undersokta: 6, rundor: 1, klar: true, slut_orsak: "klar", scope: "research", is_test: true, sammanfattning: "6 undersökta, 4 bortvalda: fel storlek → 2 Iris-leads.", sammanfattning_en: "6 examined, 4 rejected: wrong size → 2 Iris leads.", tratt: tratt(4, 9), jobs: jobb([29, 31]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000008",
@@ -158,7 +223,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(319),
     completed_at: iso(319),
     error: null,
-    korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
+    korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", sammanfattning_en: "11 examined, 9 rejected → 2 Iris leads. Cancelled by you.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
   }
 ];
 
@@ -192,7 +257,7 @@ function rora() {
     const steg = Math.floor((Date.now() - paborjad) / 8000);
     if (steg < 1) continue;
     if (k.styrning === "avbruten") {
-      Object.assign(k, { klar: true, slut_orsak: "avbruten", pagaende: 0, sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda → ${k.levererade} Iris-leads. Avbruten av er.` });
+      Object.assign(k, { klar: true, slut_orsak: "avbruten", pagaende: 0, sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda → ${k.levererade} Iris-leads. Avbruten av er.`, sammanfattning_en: `${k.undersokta} examined, ${k.tratt.length} rejected → ${k.levererade} Iris leads. Cancelled by you.` });
       Object.assign(r, { status: "completed", completed_at: new Date().toISOString(), updated_at: new Date().toISOString() });
       continue;
     }
@@ -207,7 +272,8 @@ function rora() {
         klar: true,
         pagaende: 0,
         slut_orsak: "klar",
-        sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda: utanför målområdet, fel storlek → ${k.levererade} Iris-leads, 3 till ringlistan. 64 betalda sidhämtningar, 20 ur cachen.`
+        sammanfattning: `${k.undersokta} undersökta, ${k.tratt.length} bortvalda: utanför målområdet, fel storlek → ${k.levererade} Iris-leads, 3 till ringlistan. 64 betalda sidhämtningar, 20 ur cachen.`,
+        sammanfattning_en: `${k.undersokta} examined, ${k.tratt.length} rejected: outside the target area, wrong size → ${k.levererade} Iris leads, 3 to the call list. 64 paid page fetches, 20 from the cache.`
       });
       Object.assign(r, { status: "completed", completed_at: r.updated_at });
     }
@@ -255,7 +321,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   const vag = url.pathname;
   if (!vag.startsWith("/api/snajp-support/leads/")) return null;
   const v = vag.replace("/api/snajp-support/leads", "");
-  if (!v.startsWith("/korningar") && v !== "/runs/batch" && !v.startsWith("/jobb/")) return null;
+  if (!v.startsWith("/korningar") && v !== "/runs/batch" && !v.startsWith("/jobb/") && v !== "/autopilot/forslag") return null;
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = (() => {
     try {
@@ -268,9 +334,11 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   framat();
   rora();
 
+  if (v === "/autopilot/forslag") return vanta(() => svaraForslag(metod, kropp), metod === "POST" ? 500 : 180);
+
   if (v === "/korningar" && metod === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 20)));
-    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })) }));
+    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })), autopilot: autopilotlage() }));
   }
 
   // Starten: 202 innan sökningen, sökjobbet blir klart efter några sekunder.
@@ -313,7 +381,11 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
           klart: Date.now() + 6000,
           result: () => ({ korning: k, jobs: [] }),
           steg: () => {
-            Object.assign(k, { undersokta: 4, pagaende: 2, rundor: 1, jobs: jobb([16, 23]), tratt: tratt(2, 4) });
+            // Sökningen hittade nya bolag (svar/korningsbolag.ts): de står överst i Iris leads under
+            // Research pågår och får sina utkast en efter en. När exempelbolagen tagit slut: som förut.
+            const nya = nyaKorningsrader(limit);
+            const hittade = nya.length ? nya.map((r) => ({ job_id: nyttId(), prospect_id: r.id, company_name: r.company_name })) : jobb([16, 23]);
+            Object.assign(k, { undersokta: 4 + nya.length, pagaende: Math.max(1, nya.length), rundor: 1, jobs: hittade, tratt: tratt(2, 4) });
             Object.assign(rad, { status: "processing", korning: k, updated_at: new Date().toISOString() });
           }
         });
@@ -420,7 +492,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
     return vanta(() => {
       const kan = rad.scope === "batch" && (rad.status === "completed" || rad.status === "failed") && k && k.mal && k.levererade < k.mal && k.slut_orsak !== "avbruten" && k.kalla !== "lista";
       if (!kan) return json({ detail: "Körningen kan inte fortsätta: den pågår, nådde målet eller avbröts." }, 409);
-      Object.assign(k, { klar: false, slut_orsak: null, flaskhals: null, sammanfattning: null, rundor: 0, pagaende: 1, styrning: null, fortsatt: Number(k.fortsatt ?? 0) + 1 });
+      Object.assign(k, { klar: false, slut_orsak: null, flaskhals: null, sammanfattning: null, sammanfattning_en: null, rundor: 0, pagaende: 1, styrning: null, fortsatt: Number(k.fortsatt ?? 0) + 1 });
       Object.assign(rad, { status: "processing", error: null, completed_at: null, updated_at: new Date().toISOString() });
       paborjad = Date.now();
       return json({ job_id: rad.job_id, fortsatt: k.fortsatt });

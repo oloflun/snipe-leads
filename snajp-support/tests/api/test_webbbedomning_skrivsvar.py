@@ -172,3 +172,141 @@ def test_varje_prospektsvar_gar_genom_grinden():
         + "\n  ".join(ogrindade)
         + "\nSvara med `await _utan_dold_bedomning(request, tenant, rad)`."
     )
+
+
+# -- Webbpoolslistan hos en kund utan bedömningen (handoffen 2026-12-02, § 4) --
+
+POOLFALT_HEMLIGA = ("webbrevision", "webbniva", "lan")
+
+
+async def _poollista(storage, tenant_id: str, *, bolag: str = "Poolbolaget AB", orgnr: str = "5560001234") -> dict:
+    """En webbpoolslista så som webbpool._lagg_i_lista skriver den."""
+    lista = await storage.create_lead_list(
+        tenant_id, titel="Webbleads vecka 48, 2026", icp={}, antal=200, kalla="webbpool"
+    )
+    await storage.add_lead_list_item(
+        tenant_id, list_id=lista["id"], company_name=bolag, website="https://pool.se/",
+        ort="Umeå", orgnr=orgnr, lan="vasterbottens-lan", postnr="903 25", webbniva="akut",
+        webbrevision={"modernitet": 2, "webbniva": "akut", "brister": ["Liten text"]},
+        source_name="webbpool", signal_detalj="Akut · modernitet 2/10 · Liten text",
+    )
+    await storage.set_lead_list_status(tenant_id, lista["id"], status="klar")
+    return lista
+
+
+def _rojer_poolen(rad: dict) -> list[str]:
+    fynd = [f for f in POOLFALT_HEMLIGA if rad.get(f) is not None]
+    if rad.get("source_name") == "webbpool":
+        fynd.append("source_name")
+    if rad.get("signal_detalj"):
+        fynd.append("signal_detalj")
+    return fynd
+
+
+async def test_kund_utan_ratt_ser_inte_att_en_lista_kom_ur_webbpoolen(monkeypatch):
+    """Listhuvudet (`kalla`) röjde poolen i listöversikten, i listan och i
+    kampanjernas källval, fast raderna var grindade."""
+    monkeypatch.delenv("WEBBBEDOMNING_SYNLIG", raising=False)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        lista = await _poollista(storage, T)
+
+        async with _klient() as klient:
+            oversikt = await klient.get("/api/leads/listor", headers=DEMO)
+            en = await klient.get(f"/api/leads/listor/{lista['id']}", headers=DEMO)
+            kampanjer = await klient.get("/api/leads/kampanjer", headers=DEMO)
+
+        for svar in (oversikt, en, kampanjer):
+            assert svar.status_code == 200, svar.text
+        huvuden = [l for l in oversikt.json()["lists"] if str(l["id"]) == str(lista["id"])]
+        huvuden += [en.json()["list"]]
+        huvuden += [l for l in kampanjer.json()["listor"] if l["id"] == str(lista["id"])]
+        assert len(huvuden) == 3, "listan finns i alla tre svaren"
+        assert all(h["kalla"] != "webbpool" for h in huvuden)
+        rader = en.json()["items"]
+        assert [r["company_name"] for r in rader] == ["Poolbolaget AB"]
+        assert all(not _rojer_poolen(r) for r in rader), [_rojer_poolen(r) for r in rader]
+        # Lagringen är orörd: grinden gömmer, den raderar inte.
+        assert (await storage.get_lead_list(T, lista["id"]))["kalla"] == "webbpool"
+
+
+async def test_behorig_kund_ser_webbpoolslistan_som_forut(monkeypatch):
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        monkeypatch.setenv("WEBBBEDOMNING_SYNLIG", T)
+        lista = await _poollista(storage, T)
+
+        async with _klient() as klient:
+            oversikt = await klient.get("/api/leads/listor", headers=DEMO)
+            en = await klient.get(f"/api/leads/listor/{lista['id']}", headers=DEMO)
+            kampanjer = await klient.get("/api/leads/kampanjer", headers=DEMO)
+
+        assert next(l for l in oversikt.json()["lists"] if str(l["id"]) == str(lista["id"]))["kalla"] == "webbpool"
+        assert en.json()["list"]["kalla"] == "webbpool"
+        assert next(l for l in kampanjer.json()["listor"] if l["id"] == str(lista["id"]))["kalla"] == "webbpool"
+        rad = en.json()["items"][0]
+        assert rad["source_name"] == "webbpool" and rad["signal_detalj"].startswith("Akut")
+        assert (rad["webbniva"], rad["lan"]) == ("akut", "vasterbottens-lan")
+        assert rad["webbrevision"]["modernitet"] == 2
+
+
+async def test_admin_kopia_av_poollista_till_kund_utan_ratt_rojer_inte_poolen(monkeypatch):
+    """admin_listor.lista_till_kund förde över source_name="webbpool" och
+    kalla="webbpool" till mottagaren. Till en kund utan rätten blir båda
+    neutrala i lagringen; till en behörig kund följer källan med som förut.
+    Källkundens lista är orörd."""
+    master = {"X-API-Key": get_settings().snajp_master_api_key}
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        annan = await storage.create_tenant(slug="redovisning-x", name="Annan AB")
+        webbyra = await storage.create_tenant(slug="webbyran-x", name="Webbyrån AB")
+        monkeypatch.setenv("WEBBBEDOMNING_SYNLIG", f"{T},webbyran-x")
+        lista = await _poollista(storage, T)
+
+        kopior = {}
+        async with _klient() as klient:
+            for slug in ("redovisning-x", "webbyran-x"):
+                svar = await klient.post(
+                    f"/api/admin/listor/{lista['id']}/till-kund", headers=master,
+                    json={"fran_tenant": T, "till_tenant": slug},
+                )
+                assert svar.status_code == 200, svar.text
+                kopior[slug] = svar.json()["list"]["id"]
+
+        assert (await storage.get_lead_list(annan["id"], kopior["redovisning-x"]))["kalla"] != "webbpool"
+        rader = await storage.list_lead_list_items(annan["id"], kopior["redovisning-x"])
+        assert [r["company_name"] for r in rader] == ["Poolbolaget AB"]
+        assert all(not _rojer_poolen(r) for r in rader), [_rojer_poolen(r) for r in rader]
+
+        assert (await storage.get_lead_list(webbyra["id"], kopior["webbyran-x"]))["kalla"] == "webbpool"
+        rader = await storage.list_lead_list_items(webbyra["id"], kopior["webbyran-x"])
+        assert rader[0]["source_name"] == "webbpool"
+        assert (await storage.list_lead_list_items(T, lista["id"]))[0]["webbniva"] == "akut"
+
+
+async def test_listrad_till_prospekt_bar_inte_bedomningen_hos_kund_utan_ratt(monkeypatch):
+    """Lista → prospekt sparade radens webbrevision i prospektets bedömning
+    oavsett kund. Hos en kund utan rätten sparas den inte; hos en behörig
+    kund följer den med som förut."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        utfall = {}
+        for synlig, bolag, orgnr in ((False, "Doldbolaget AB", "5560001111"), (True, "Synligbolaget AB", "5560002222")):
+            if synlig:
+                monkeypatch.setenv("WEBBBEDOMNING_SYNLIG", T)
+            else:
+                monkeypatch.delenv("WEBBBEDOMNING_SYNLIG", raising=False)
+            lista = await _poollista(storage, T, bolag=bolag, orgnr=orgnr)
+            rad = (await storage.list_lead_list_items(T, lista["id"]))[0]
+            async with _klient() as klient:
+                svar = await klient.post(f"/api/leads/listor/{lista['id']}/items/{rad['id']}/prospekt", headers=DEMO)
+            assert svar.status_code == 200, svar.text
+            assert svar.json()["skapad"] is True
+            utfall[synlig] = (svar.json()["prospect"], await storage.get_prospect(T, svar.json()["prospect"]["id"]))
+
+        svar_dold, lagrad_dold = utfall[False]
+        assert not _rojer_poolen(svar_dold)
+        assert not lagrad_dold.get("webbrevision")
+        svar_synlig, lagrad_synlig = utfall[True]
+        assert svar_synlig["webbrevision"]["webbniva"] == "akut"
+        assert lagrad_synlig["webbrevision"]["webbniva"] == "akut"

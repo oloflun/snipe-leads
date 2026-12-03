@@ -428,15 +428,22 @@ async def test_kort_svar_schemalagger_ingen_uppdatering(monkeypatch):
 
 
 class _HistorikStorage:
-    """Minimal storage-stubbe: alla_samtalsrader rör bara get_messages."""
+    """Minimal storage-stubbe: alla_samtalsrader läser meddelandena för HELA
+    historiken med ett anrop (get_messages_for_conversations). get_messages
+    finns kvar här bara för att visa att den inte längre anropas per ärende."""
 
     def __init__(self, rader: dict[str, list[dict[str, str]]]) -> None:
         self.rader = rader
         self.efterfragade: list[str] = []
+        self.samlade_anrop: list[list[str]] = []
 
     async def get_messages(self, tenant_id: str, conversation_id: str):
         self.efterfragade.append(conversation_id)
         return self.rader.get(conversation_id, [])
+
+    async def get_messages_for_conversations(self, tenant_id: str, conversation_ids: list[str]):
+        self.samlade_anrop.append(list(conversation_ids))
+        return {cid: self.rader[cid] for cid in conversation_ids if self.rader.get(cid)}
 
 
 @pytest.mark.anyio
@@ -471,4 +478,77 @@ async def test_alla_samtalsrader_hoppar_over_arende_utan_samtal():
     rader = await arbetsminne.alla_samtalsrader(storage, TENANT, history)
 
     assert rader == ["Kunden: Var är mitt paket?", "Du: Det kommer på fredag."]
-    assert storage.efterfragade == ["samtal-gammalt", "samtal-nytt"]
+    assert storage.samlade_anrop == [["samtal-gammalt", "samtal-nytt"]]
+    assert storage.efterfragade == []
+
+
+@pytest.mark.anyio
+async def test_alla_samtalsrader_laser_meddelandena_med_ett_anrop():
+    """Varje chattmeddelande öppnar ett eget ärende, och historiken bär upp
+    till tjugo. Förut lästes meddelandena med en databasfråga per ärende, före
+    OCH efter varje svar: upp till ungefär fyrtio frågor i rad i ett långt
+    samtal (2026-12-01). Raderna och deras ordning är desamma som förut."""
+    samtal = {
+        f"samtal-{n:02d}": [
+            {"direction": "inbound", "content": f"Fråga {n}"},
+            {"direction": "outbound", "content": f"Svar {n}"},
+        ]
+        for n in range(20)
+    }
+    samtal["samtal-07"].append({"direction": "outbound", "author": "human", "content": "Jag tar över härifrån."})
+    samtal["samtal-11"].append({"direction": "inbound", "content": "   "})  # tomt innehåll ger ingen rad
+    storage = _HistorikStorage(samtal)
+    # Nyast först, som get_customer_history.
+    history = [{"id": f"t{n}", "conversation_id": f"samtal-{n:02d}"} for n in reversed(range(20))]
+
+    rader = await arbetsminne.alla_samtalsrader(storage, TENANT, history)
+
+    vantat = []
+    for n in range(20):
+        vantat += [f"Kunden: Fråga {n}", f"Du: Svar {n}"]
+        if n == 7:
+            vantat.append("Kollegan: Jag tar över härifrån.")
+    assert rader == vantat
+    assert len(storage.samlade_anrop) == 1
+    assert storage.efterfragade == []
+
+
+@pytest.mark.anyio
+async def test_en_historik_utan_samtal_gor_inget_databasanrop():
+    storage = _HistorikStorage({})
+    historik = [{"id": "t1"}, {"id": "t2", "conversation_id": None}]
+    assert await arbetsminne.alla_samtalsrader(storage, TENANT, historik) == []
+    assert storage.samlade_anrop == []
+
+
+@pytest.mark.anyio
+async def test_minneslagret_ger_meddelandena_per_samtal_och_bara_kundens_egna():
+    from app.storage.memory import MemoryStorage
+
+    lager = MemoryStorage()
+
+    async def samtal(kund_id: str, texter: list[str]) -> str:
+        kund = await lager.find_or_create_customer(
+            kund_id, email=f"{len(lager.conversations)}@session.snajp.se", phone=None, name=None
+        )
+        arende = await lager.create_ticket(
+            kund_id, customer_id=kund["id"], subject="Fråga", category="ovrigt", channel="web"
+        )
+        for text in texter:
+            await lager.save_message(
+                kund_id, conversation_id=arende["conversation_id"], direction="inbound", content=text
+            )
+        return arende["conversation_id"]
+
+    forsta = await samtal(TENANT, ["Ett", "Tre"])
+    andra = await samtal(TENANT, ["Två"])
+    tomt = await samtal(TENANT, [])
+    framling = await samtal("annan-kund", ["Inte ditt"])
+
+    svar = await lager.get_messages_for_conversations(TENANT, [forsta, andra, tomt, framling, "finns-inte"])
+
+    assert set(svar) == {forsta, andra}
+    assert [m["content"] for m in svar[forsta]] == ["Ett", "Tre"]
+    for cid in (forsta, andra):
+        assert svar[cid] == await lager.get_messages(TENANT, cid)
+    assert await lager.get_messages_for_conversations(TENANT, []) == {}

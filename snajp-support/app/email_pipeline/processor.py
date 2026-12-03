@@ -179,6 +179,12 @@ _FRAGA = re.compile(r"[^.!?\n]*\?")
 _LISTRAD = re.compile(r"(?m)^\s*(?:\d{1,2}[.)]|[-•*])\s+(.+)$")
 
 
+#: Högst så många artiklar i mejlets underlag. 7 sedan 2026-10-06 (chattens
+#: dåvarande tak 5 plus två). Eget värde sedan chattens tak höjdes till 8
+#: 2026-12-03: mejlflödet ändrades inte då.
+KB_TAK_MEJL = 7
+
+
 def _fragor_i(text: str, tak: int = 5) -> list[str]:
     """Mejlets frågor, var för sig, i den ordning de står."""
     kandidater = [m.group(1) for m in _LISTRAD.finditer(text or "")]
@@ -199,15 +205,14 @@ async def _bred_sokning(
     storage: Storage, tenant_id: str, artiklar: list[dict[str, Any]], fragor: list[str]
 ) -> list[dict[str, Any]]:
     """`artiklar` plus de bästa NYA träffarna för varje fråga, i frågornas
-    ordning: högst två per fråga och högst KB_TAK + 2 totalt. Varje fråga får
+    ordning: högst två per fråga och högst KB_TAK_MEJL totalt. Varje fråga får
     alltså sin egen plats i underlaget — förut fyllde hela mejlet och
     ämnesraden platserna innan frågorna ens söktes (dev-testet 2026-10-06:
     Gmail-frågan kom aldrig fram). Fulltext utan embedding: varje embedding
     är ett API-anrop, och sökningen på hela mejlet har redan den semantiska
     vägen."""
-    from ..agent.support_agent import KB_TAK
+    from ..agent.support_agent import _rattvis_ihopslagning
 
-    tak = KB_TAK + 2
     per_fraga: list[list[dict[str, Any]]] = []
     for fraga in fragor:
         fraga = (fraga or "").strip()
@@ -218,29 +223,8 @@ async def _bred_sokning(
         except Exception:  # noqa: BLE001 — en extra sökning får aldrig fälla mejlet
             logger.exception("Bredare KB-sökning misslyckades (tenant %s).", tenant_id)
 
-    # Ordningen avgör vad som viker när taket nås — och omkörningen vid miss
-    # ersätter listans SISTA artiklar. Därför: hela mejlets bästa träff,
-    # sedan varje frågas bästa, sedan varje frågas andra, och hela mejlets
-    # övriga sist. Dev-testet 2026-10-06 tappade Gmail-frågans artikel just
-    # för att frågornas träffar låg sist och ersattes.
-    ut: list[dict[str, Any]] = []
-    sedda: set[str] = set()
-
-    def _lagg_till(artikel: dict[str, Any]) -> None:
-        if _nyckel(artikel) not in sedda:
-            sedda.add(_nyckel(artikel))
-            ut.append(artikel)
-
-    for artikel in artiklar[:1]:
-        _lagg_till(artikel)
-    for _ in range(2):  # första varvet: varje frågas bästa; andra: näst bästa
-        for traffar in per_fraga:
-            nya = [a for a in traffar if _nyckel(a) not in sedda]
-            if nya:
-                _lagg_till(nya[0])
-    for artikel in artiklar[1:]:
-        _lagg_till(artikel)
-    return ut[:tak]
+    # Samma ordning som chattens delfrågor (support_agent._rattvis_ihopslagning).
+    return _rattvis_ihopslagning(artiklar, per_fraga, KB_TAK_MEJL)
 
 
 async def _faktakontroll(
@@ -370,8 +354,6 @@ async def _triage_email(
         # De nya träffarna LÄGGS TILL (två platser utöver taket) i stället för
         # att konkurrera om platserna: underlaget är ofta redan fullt, och det
         # är just de obesvarade frågornas artiklar som saknas i det.
-        from ..agent.support_agent import KB_TAK
-
         kanda = {_nyckel(a) for a in articles}
         nya = [
             a for a in await _bred_sokning(storage, tenant_id, [], obesvarade)
@@ -381,7 +363,7 @@ async def _triage_email(
             # De nya träffarna läggs FÖRST och listan kapas bakifrån: där
             # ligger hela mejlets allmänna träffar (se _bred_sokning), inte
             # någon frågas egen artikel.
-            articles = [*nya[:2], *articles][: KB_TAK + 2]
+            articles = [*nya[:2], *articles][:KB_TAK_MEJL]
             result = await _skriv(articles)
             result["reasoning"] = (
                 f"{result.get('reasoning') or ''} (Utkastet skrevs om efter en bredare "

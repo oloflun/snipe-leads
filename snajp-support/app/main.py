@@ -36,8 +36,10 @@ from .api import (
     crm,
     crm_v1,
     demo,
+    demoforfragningar,
     drafts,
     drift,
+    felrapporter,
     hjalp,
     inbox,
     integrationer,
@@ -47,6 +49,7 @@ from .api import (
     keys,
     kvitton,
     leads,
+    leads_autopilot,
     leads_kampanjer,
     leads_konversationer,
     leads_massatgard,
@@ -57,6 +60,7 @@ from .api import (
     sending_domains_api,
     support_config,
     support_oversikt,
+    testlage_api,
     tickets,
     triage,
     usage,
@@ -166,6 +170,17 @@ async def lifespan(app: FastAPI):
             demo_added = await ensure_public_demo_kb(storage)
             if demo_added:
                 logger.info("G8-demons kunskapsbas var tom — seedade %s artiklar.", demo_added)
+            # Snajps EGNA kunder (snajp och hjälpens): basen följer filen, så att
+            # en ändrad artikel går ut med samma deploy som koden. Kunden skapas
+            # aldrig här. Se app/tenants/egen_kb.py.
+            from .tenants.egen_kb import synka_vid_uppstart
+
+            for slug, utfall in (await synka_vid_uppstart(storage)).items():
+                if any(utfall.values()):
+                    logger.info(
+                        "Kunskapsbasen för %s följer filen: %s nya, %s bytta, %s borttagna.",
+                        slug, utfall["tillagda"], utfall["bytta"], utfall["borttagna"],
+                    )
         except Exception as error:  # noqa: BLE001 — seedning får aldrig fälla uppstarten
             logger.warning("Kunde inte seeda kunskapsbasen (%s).", error)
     if storage is None:
@@ -237,12 +252,14 @@ async def lifespan(app: FastAPI):
     chat_worker_tasks: list[asyncio.Task] = []
     if isinstance(jobs, RedisJobStore):
         try:
-            from .api.chat import hantera_strom_jobb
+            from .api.chat import hantera_strom_jobb, uppgivet_strom_jobb
             from .jobs.stream import ChattStrom, consumer_name
 
             # SAMMA klient som RedisJobStore redan öppnat — en anslutning
             # mindre att hantera i drift, se app/jobs/stream.py.
-            chattstrom = ChattStrom(jobs.client)
+            # vid_uppgivet: ett jobb som strömmen ger upp om märks misslyckat
+            # direkt. Utan kroken stod det som pågående i tio minuter.
+            chattstrom = ChattStrom(jobs.client, vid_uppgivet=partial(uppgivet_strom_jobb, app.state))
             hanterare = partial(hantera_strom_jobb, app.state)
             # Engångssvep INNAN några worker-tasks startar: poster som en
             # process som dog FÖRE den här deployen lämnade okvitterade ska
@@ -478,6 +495,8 @@ app.include_router(leads_suite.router)
 app.include_router(leads_konversationer.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
+# Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
+app.include_router(leads_autopilot.router)
 # Massåtgärder i Iris-listan och Ta bort lista; se api/leads_massatgard.py.
 app.include_router(leads_massatgard.router)
 app.include_router(leads_kampanjer.router)
@@ -497,6 +516,10 @@ app.include_router(admin_profil.router)
 # Kundregistret — fliken Kunder & Data. Egen modul av samma skäl som profilen,
 # se docstringen i api/admin_kunddata.py.
 app.include_router(admin_kunddata.router)
+# Testkundens läge (app/testlage.py, docs/crm/TESTLAGE.md): kundens läsning
+# och adminens undantag och provperiodsstart.
+app.include_router(testlage_api.router)
+app.include_router(testlage_api.admin)
 # Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
 app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)
@@ -513,6 +536,10 @@ app.include_router(admin_listor.router)
 # felrapporterna under hjälpens egen nyckel, adminlistan under master-nyckeln.
 app.include_router(hjalp.router)
 app.include_router(plattformsarenden.router)
+app.include_router(felrapporter.router)
+# Demoförfrågningarna från /boka-demo: en notis (plattformsärende) och ett mejl
+# till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
+app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
@@ -682,10 +709,19 @@ async def health_ready(response: Response) -> dict:
         warnings.append(f"Lagringen svarar inte ({type(error).__name__}).")
         response.status_code = 503
 
-    return {
+    svar = {
         "status": "ok" if storage_ok else "unavailable",
         "degraded": bool(warnings),
         "storage": app.state.storage.name,
         "mode": "simulation" if settings.is_simulation() else "live",
         "warnings": warnings,
     }
+    # Chattens kö: hur många frågor som väntar på en arbetare just nu. None
+    # när det inte går att läsa. Finns bara med när strömmen körs (Redis).
+    chattstrom = getattr(app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            svar["chattko"] = {"vantande": await chattstrom.kolangd()}
+        except Exception:  # noqa: BLE001 — readiness får aldrig kasta
+            svar["chattko"] = {"vantande": None}
+    return svar

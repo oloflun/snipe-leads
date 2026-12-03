@@ -2,15 +2,16 @@
 
 // Astryx egen CSS laddas bara här, alltså bara av CRM:et. Lagerordningen står
 // överst i app/globals.css, som rotlayouten laddar före den här filen.
+import { AutopilotForslag } from "@/components/crm/app/iris/AutopilotForslag";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
 import "@/components/crm/app/crm.css";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, Search, Settings } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Search, Settings } from "lucide-react";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -18,12 +19,11 @@ import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { LinkProvider } from "@astryxdesign/core/Link";
 import svSE from "@astryxdesign/core/locales/sv-SE.generated.js";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection, useSideNavRenderMode } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Theme } from "@astryxdesign/core/theme";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Logo } from "@/components/Logo";
 import { HjalpRuta, useHjalpArenden } from "@/components/snajp/HjalpRuta";
 import { Arbetsytemeny, Skaldialoger, type Skaldialog } from "@/components/crm/app/Arbetsytemeny";
@@ -31,22 +31,24 @@ import { Banderoll } from "@/components/crm/app/Banderoll";
 import { Kommandopalett } from "@/components/crm/app/Kommandopalett";
 import { NotisKalla, notistal, useNotiser } from "@/components/crm/app/Notiser";
 import { SkaletsAtgarder, type Skalatgarder } from "@/components/crm/app/Skalet";
-import { Objektikon, Prick } from "@/components/crm/app/kit";
+import { Objektikon } from "@/components/crm/app/kit";
 import { ArbetsytanAktiveras, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { snajpTheme } from "@/lib/crm/astryx/snajp";
 import { ASTRYX_SVENSKA } from "@/lib/crm/astryx/svenska";
-import { SynklageKalla, avslutar, klara, pagar, useSynklage } from "@/components/crm/app/synklage";
+import { SynklageKalla } from "@/components/crm/app/synklage";
+import { PagarKalla } from "@/components/crm/app/pagar/PagarKalla";
+import { MobilPagar, PagarFotrad, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
 import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
-import { SYSTEMNAMN } from "@/lib/crm/api";
-import { attRatta } from "@/lib/crm/felkoder";
-import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, vagUnder, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
+import { TestlageKalla } from "@/components/crm/app/testlage/TestlageKalla";
+import { adress, fastaPoster, startpost, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
+import { saknadAgent } from "@/lib/crm/erbjudande";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
 
 /**
  * De vyer som fanns före navigeringsregistret. Nya vyer står bara i registret
- * (lib/crm/navigering.ts), med vägar i flera led (`iris/leads`).
+ * (lib/crm/navigering.ts), med vägar i flera led (`leads/alla`).
  */
 export type CrmVy = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "synk" | "sparrar" | "utvecklare";
 
@@ -84,62 +86,14 @@ function TemaVakt({ tema, children }: Readonly<{ tema: Tema; children: React.Rea
 }
 
 /**
- * Senaste synkens läge, längst ned i navigeringen. Läser det delade synkläget
- * (synklage.tsx), så att kortet visar samma tal som Synk och Översikten.
+ * Temat skalet bär, och bytet som arbetsytemenyns Mörkt läge gör (steg 5.5): samma
+ * cookie (`snajp.tema`), samma `<html data-theme>`, samma tillstånd. Inställningar ›
+ * Tema läser och byter det härifrån, så att menyn och sektionen aldrig visar två
+ * olika lägen. Null utanför skalet.
  */
-function Synkkort({ bas }: Readonly<{ bas: string }>) {
-  const { text } = useLocale();
-  const { korningar, anslutningar } = useSynklage();
-  const senaste = korningar?.[0];
+const TemaKontext = createContext<{ tema: Tema; valjTema: (tema: Tema) => void } | null>(null);
 
-  if (!senaste) return null;
-  const igang = pagar(senaste);
-  const anslutning = senaste.connection_id ? anslutningar[senaste.connection_id] : undefined;
-  const rubrik = anslutning ? (SYSTEMNAMN[anslutning.system] ?? anslutning.name) : text({ sv: "Synk", en: "Sync" });
-  const lage =
-    senaste.status === "failed"
-      ? { ton: "fara" as const, text: text({ sv: "Misslyckades", en: "Failed" }) }
-      : avslutar(senaste)
-        ? { ton: "ockra" as const, text: text({ sv: "Avslutar", en: "Finishing" }) }
-        : igang
-          ? { ton: "ockra" as const, text: text({ sv: "Synkar nu", en: "Syncing now" }) }
-          : attRatta(senaste) > 0
-            ? { ton: "ockra" as const, text: text({ sv: "Klar, med poster att rätta", en: "Done, with records to fix" }) }
-            : { ton: "mossa" as const, text: text({ sv: "Klar", en: "Done" }) };
-  const tid = senaste.completed_at ?? senaste.created_at;
-
-  return (
-    <NextLink
-      href={`${bas}/synk?korning=${encodeURIComponent(senaste.id)}`}
-      className="crm-synkkort mx-1 mb-1 block rounded-[16px] p-3 no-underline"
-    >
-      <span className="flex items-center gap-2">
-        <Prick ton={lage.ton} pulserar={igang} />
-        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-rail-text">{rubrik}</span>
-        {tid ? <Timestamp value={tid} format="relative" isLive hasTooltip={false} /> : null}
-      </span>
-      <span className="mt-1 block text-[0.8125rem] text-rail-muted">{lage.text}</span>
-      <span className="sr-only">{text({ sv: "Öppna körningen i Synk.", en: "Open the run in Sync." })}</span>
-      {igang ? (
-        <span className="mt-2 block">
-          <ProgressBar
-            label={text({ sv: "Synkens förlopp", en: "Sync progress" })}
-            isLabelHidden
-            isIndeterminate={senaste.status === "queued" || senaste.counts.total === 0 || avslutar(senaste)}
-            value={klara(senaste)}
-            max={Math.max(senaste.counts.total, 1)}
-          />
-          <span className="mt-1 block text-[0.75rem] tabular-nums text-rail-muted">
-            {text({
-              sv: `${klara(senaste).toLocaleString("sv-SE")} av ${senaste.counts.total.toLocaleString("sv-SE")} poster`,
-              en: `${klara(senaste).toLocaleString("en-GB")} of ${senaste.counts.total.toLocaleString("en-GB")} records`
-            })}
-          </span>
-        </span>
-      ) : null}
-    </NextLink>
-  );
-}
+export const useSkaletsTema = () => useContext(TemaKontext);
 
 /** Räknarens tal på en post eller på kategorin Leads: olästa notiser, eller samtal att ringa i dag. */
 function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: Raknare }>) {
@@ -151,6 +105,10 @@ function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: 
       <span className="sr-only">
         {slag === "ringidag"
           ? text({ sv: " att ringa i dag", en: " to call today" })
+          : slag === "overlamnade"
+            ? text({ sv: " väntar på svar", en: " waiting for a reply" })
+          : slag === "attgora"
+            ? text({ sv: " väntar på ett beslut", en: " waiting for a decision" })
           : tal === 1
             ? text({ sv: " oläst", en: " unread" })
             : text({ sv: " olästa", en: " unread" })}
@@ -171,11 +129,13 @@ function Kategoripost({
   oppna
 }: Readonly<{ kategori: SynligKategori; bas: string; aktiv: boolean; oppna: () => void }>) {
   const { text } = useLocale();
-  const { antal } = useNotiser();
-  const tal = kategori.poster.some((p) => p.raknare === "leadsnotiser") ? antal : 0;
+  const { antal, overlamnade } = useNotiser();
+  // Support bär de överlämnade samtalen som väntar (steg 5.9), Leads de olästa notiserna.
+  const slag: Raknare = kategori.poster.some((p) => p.raknare === "overlamnade") ? "overlamnade" : "leadsnotiser";
+  const tal = slag === "overlamnade" ? overlamnade : kategori.poster.some((p) => p.raknare === "leadsnotiser") ? antal : 0;
   const slut = (
     <span className="flex items-center gap-1.5">
-      <Railtal tal={tal} />
+      <Railtal tal={tal} slag={slag} />
       <Icon icon={ChevronRight} size="sm" color="secondary" />
     </span>
   );
@@ -185,7 +145,7 @@ function Kategoripost({
       icon={<Objektikon ikon={kategori.ikon} ton={kategori.ton} storlek={24} />}
       isSelected={aktiv}
       endContent={slut}
-      {...(aktiv ? { onClick: oppna } : { href: `${bas}/${kategori.poster[0].nyckel}`, onClick: oppna })}
+      {...(aktiv ? { onClick: oppna } : { href: adress(bas, kategori.poster[0].nyckel), onClick: oppna })}
     />
   );
 }
@@ -237,10 +197,10 @@ function Innehall({ children }: Readonly<{ children: React.ReactNode }>) {
  * vyn under den. Vyn fyller resten av höjden och rullar själv, så banderollen
  * står kvar när man rullar.
  */
-function Blad({ children }: Readonly<{ children: React.ReactNode }>) {
+function Blad({ children, publikDemo = false, bas }: Readonly<{ children: React.ReactNode; publikDemo?: boolean; bas: string }>) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Banderoll />
+      <Banderoll publikDemo={publikDemo} bas={bas} />
       <div className="min-h-0 flex-1">
         <Innehall>{children}</Innehall>
       </div>
@@ -251,16 +211,68 @@ function Blad({ children }: Readonly<{ children: React.ReactNode }>) {
 /** En post ur registret i sidofältet, med sitt tal (Leads: olästa notiser) när den har ett. */
 function Menypost({ post, bas, vald }: Readonly<{ post: Navpost; bas: string; vald: boolean }>) {
   const { text } = useLocale();
-  const { antal, ringIdag } = useNotiser();
-  const tal = post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : 0;
+  const { antal, ringIdag, overlamnade, attgora } = useNotiser();
+  const tal =
+    post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : post.raknare === "overlamnade" ? overlamnade : post.raknare === "attgora" ? attgora : 0;
   return (
     <SideNavItem
       label={text(post.kortnamn ?? post.namn)}
-      href={`${bas}/${post.nyckel}`}
+      href={adress(bas, post.nyckel)}
       icon={<Objektikon ikon={post.ikon} ton={post.ton} storlek={24} />}
       isSelected={vald}
       endContent={tal > 0 ? <Railtal tal={tal} slag={post.raknare} /> : undefined}
     />
+  );
+}
+
+/**
+ * En låst post för en agent arbetsytan saknar (lib/crm/navigering.ts: `lastaPoster`), mörklagd och
+ * med ett lås, som dagens meny (AppShell: `morkaRoutes`, `vilandeRoutes`). Med erbjudande är den en
+ * länk till agentens erbjudande, läsbar och klickbar (crm.css: `.crm-navlast`). Vilande (Kvitton) går
+ * inte att öppna: dagens kundmeny visar namnet med "Kommer snart" och ingen länk.
+ */
+function LastMenypost({ post, bas, vald, hopfalld }: Readonly<{ post: Navpost; bas: string; vald: boolean; hopfalld: boolean }>) {
+  const { text } = useLocale();
+  const namn = text(post.namn);
+  const ikon = <Objektikon ikon={post.ikon} ton={post.ton} storlek={24} />;
+  if (post.last === "vilande") {
+    // Vilande (Kvitton för en kund): går inte att köpa, så inget lås. Orden "Kommer snart" står synliga på
+    // raden i dämpad text, som dagens meny säger. Hopfällt syns bara ikonen: orden följer då med i namnet,
+    // som sidofältets egen tooltip och skärmläsaren läser.
+    const snart = text({ sv: "Kommer snart", en: "Coming soon" });
+    return (
+      <SideNavItem
+        label={hopfalld ? `${namn}, ${snart}` : namn}
+        icon={ikon}
+        isDisabled
+        endContent={<span className="crm-navsnart">{snart}</span>}
+        className="crm-navlast crm-navvilande"
+      />
+    );
+  }
+  // Köpbar: låset, och förklaringen när man hovrar eller fokuserar raden (dagens tooltip). Hopfällt bär
+  // sidofältets egen tooltip namnet, och förklaringen följer med i det i stället för en andra tooltip.
+  const skal = text({ sv: "Ingår inte i ert paket ännu", en: "Not in your plan yet" });
+  const rad = (
+    <SideNavItem
+      label={hopfalld ? `${namn}, ${skal}` : namn}
+      href={adress(bas, post.nyckel)}
+      icon={ikon}
+      isSelected={vald}
+      endContent={
+        <span className="crm-navlas flex items-center">
+          <Icon icon={Lock} size="sm" color="inherit" />
+          <span className="sr-only">{`, ${skal}`}</span>
+        </span>
+      }
+      className="crm-navlast"
+    />
+  );
+  if (hopfalld) return rad;
+  return (
+    <Tooltip content={skal} placement="end" focusTrigger="always" hasHoverIndication={false}>
+      <div>{rad}</div>
+    </Tooltip>
   );
 }
 
@@ -274,11 +286,12 @@ const HOPFALLD_NYCKEL = "snajp.crm.nav-hopfalld";
  *
  * Navigeringen ritas ur registret (lib/crm/navigering.ts) i två nivåer:
  * huvudkategorierna, och en vald kategoris poster bakom en tillbakaknapp.
- * Översikt, Inställningar och Till arbetsytan står fast (Antons beställning
+ * Översikt och Inställningar står fast (Antons beställning
  * 2026-11-28). Bara poster som gör något, och bara de den som tittar får se.
  *
- * `bas` är roten vyerna ligger under. Appen använder `/crm`, förhandsvisningen
- * `/forhandsvisning/crm`, och ramen är densamma i båda.
+ * `bas` är roten vyerna ligger under. Appen använder `/dashboard` (adminens vyer står på
+ * `/admin`, lib/crm/adress.ts), förhandsvisningen `/forhandsvisning/crm` och den publika
+ * demon `/demo`, och ramen är densamma i alla tre.
  *
  * Tillgången till tillägget (Tillagg.tsx) avgörs ytterst, så att navigeringen kan
  * läsa den: Kunder och Data syns bara när backenden släpper fram tillägget (UI-16).
@@ -293,11 +306,12 @@ export function CrmRam(props: Parameters<typeof Ram>[0]) {
 
 function Ram({
   tema,
-  bas = "/crm",
+  bas = "/dashboard",
   arbetsyta,
   hjalp = false,
   notiser = false,
   atgarder,
+  publikDemo = false,
   children
 }: Readonly<{
   tema: Tema;
@@ -313,20 +327,27 @@ function Ram({
   notiser?: boolean;
   /** Förhandsvisningens egna åtgärder för vyväxeln och utloggningen (Skalet.tsx). */
   atgarder?: Partial<Skalatgarder>;
+  /** Den publika demon (/demo): banderollen säger att bolagen är påhittade och visar vägen till ett eget konto. */
+  publikDemo?: boolean;
   children: React.ReactNode;
 }>) {
   const { locale, text } = useLocale();
   const router = useRouter();
   const vag = usePathname() ?? "";
-  const { products, addons, isPlatformAdmin } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, signedIn } = useDashboard();
   // Tillägget Snajp CRM: backendens besked när det kommit (provperioden räknas där),
   // dessförinnan arbetsytans `addons` (lib/crm/navigering.ts: Navlage.crm).
   const crm = useNarCrm();
-  const lage =useMemo(() => ({ products, addons, isPlatformAdmin, crm }), [products, addons, isPlatformAdmin, crm]);
+  // `vy`: i adminens demovy syns inte gruppen Plattform (steg 5.14, AD-017).
+  const lage =useMemo(() => ({ products, addons, isPlatformAdmin, crm, vy }), [products, addons, isPlatformAdmin, crm, vy]);
   const kategorier = useMemo(() => synligaKategorier(lage), [lage]);
   const fasta = useMemo(() => fastaPoster(lage), [lage]);
   // Stabila värden till paletten: en ny källa medan den är öppen kör om sökningen.
   const palettposter = useMemo(() => synligaPoster(lage), [lage]);
+  // Agenterna arbetsytan saknar: låsta poster i sidofältet, och de med erbjudande i paletten
+  // (lib/crm/erbjudande.ts). Aldrig i den publika demon.
+  const lasta = useMemo(() => lastaPoster(lage, publikDemo), [lage, publikDemo]);
+  const palettMedLasta = useMemo(() => [...palettposter, ...lasta.filter((p) => p.last === "erbjudande")], [palettposter, lasta]);
   const oppnaBytKund = useCallback(() => setDialog("bytkund"), []);
   const aktiv = postForVag(vag, bas);
   // Kategorin vars poster sidofältet visar. Adressen styr den; tillbakaknappen
@@ -376,7 +397,7 @@ function Ram({
     }
   };
 
-  const valjTema = (nytt: Tema) => {
+  const valjTema = useCallback((nytt: Tema) => {
     setTemaNu(nytt);
     const rot = document.documentElement;
     const varde = dataTheme(nytt);
@@ -384,7 +405,8 @@ function Ram({
     else rot.removeAttribute("data-theme");
     rot.style.colorScheme = colorScheme(nytt);
     document.cookie = `${TEMA_COOKIE}=${nytt}; path=/; max-age=31536000; samesite=lax`;
-  };
+  }, []);
+  const temaval = useMemo(() => ({ tema: temaNu, valjTema }), [temaNu, valjTema]);
 
   /**
    * Skydd mot att bli strandad (SK-071): står man på en vy som arbetsytan inte
@@ -392,13 +414,22 @@ function Ram({
    * översikten. En vy som inte är byggd än har ingen sida och svarar 404 som förut.
    */
   // Utan tillägget strandas man inte: vyn under Kunder och Data visar själv vad tillägget är (KraverTillagg).
-  const strandad = aktiv != null && aktiv.byggd && !narbar(aktiv, { ...lage, crm: true });
+  // En agent arbetsytan saknar strandar ingen: dess del visar erbjudandet (AgentErbjudande.tsx, servergrindarna
+  // i app/(app)/dashboard/leads|support/layout.tsx), och en underadress byts mot delens rot, som i dagens app.
+  // Aldrig i den publika demon, som leder till översikten som förut.
+  const under = nyckelUr(vag, bas);
+  const saknad = publikDemo ? null : saknadAgent(under, products);
+  const tillErbjudandet = saknad != null && under !== saknad ? adress(bas, saknad) : null;
+  const strandad = saknad == null && aktiv != null && aktiv.byggd && !narbar(aktiv, { ...lage, crm: true });
   useEffect(() => {
     if (strandad) router.replace(`${bas}/oversikt`);
-  }, [strandad, router, bas]);
+    // Frågedelen följer med: förhandsvisningen bär sitt läge där (`?produkter=leads&vy=kund`).
+    else if (tillErbjudandet) router.replace(`${tillErbjudandet}${window.location.search}`);
+  }, [strandad, tillErbjudandet, router, bas]);
 
   return (
     <TemaVakt tema={temaNu}>
+      <TemaKontext.Provider value={temaval}>
       {/* Aldrig mode="system": då tar Astryx bort <html data-theme>, som Snajps mörka läge läser. */}
       <Theme theme={snajpTheme} mode={morkt ? "dark" : "light"}>
         <InternationalizationProvider
@@ -409,7 +440,15 @@ function Ram({
           <LinkProvider component={NextLink}>
             <SkaletsAtgarder atgarder={atgarder}>
             <SynklageKalla pa={crm}>
-            <NotisKalla pa={notiser && products.includes("leads")} bas={bas}>
+            <NotisKalla pa={notiser && products.includes("leads")} support={notiser && products.includes("support")} bas={bas}>
+            {/* Det som pågår (pagar/PagarKalla.tsx): samtalen och körningarna bara där registret visar deras vyer. */}
+            <PagarKalla
+              bas={bas}
+              samtal={notiser && palettposter.some((p) => p.nyckel === "support/overlamnade")}
+              korningar={palettposter.some((p) => p.nyckel === "leads/korningar")}
+            >
+            {/* Testkundens läge (testlage/TestlageKalla.tsx): läst en gång här, aldrig i den publika demon eller utan arbetsyta. */}
+            <TestlageKalla pa={!publikDemo && signedIn && Boolean(arbetsyta) && vy !== "demo"}>
             <AppShell
               variant="elevated"
               contentPadding={0}
@@ -422,7 +461,7 @@ function Ram({
                   header={
                     <div className="crm-rail-huvud">
                       <NextLink
-                        href={`${bas}/oversikt`}
+                        href={adress(bas, startpost(lage))}
                         className={hopfalld ? "crm-logga crm-logga-mark" : "crm-logga"}
                         aria-label={text({ sv: "Snajp, till översikten", en: "Snajp, to the overview" })}
                       >
@@ -452,6 +491,7 @@ function Ram({
                             oppnaHjalp={hjalp ? () => setHjalpOppen(true) : undefined}
                             hjalpVantar={hjalpVantar}
                             bas={bas}
+                            publikDemo={publikDemo}
                           />
                         }
                       />
@@ -478,21 +518,27 @@ function Ram({
                   }
                   footer={
                     <div className="flex flex-col gap-1">
-                      {hopfalld ? null : <Synkkort bas={bas} />}
+                      {/* Rutan Pågår som rad, när den stängts eller inte ryms under menyn (pagar/Pagarkort.tsx). */}
+                      {hopfalld ? null : <PagarFotrad />}
                       {/* Inställningsskalet (steg 5.1): sektionerna står i sidans egen undermeny, inte i sidofältet. */}
                       <SideNavItem
                         label={text({ sv: "Inställningar", en: "Settings" })}
                         href={`${bas}/installningar`}
                         icon={<Objektikon ikon={Settings} ton="mineral" storlek={24} />}
-                        isSelected={vagUnder(vag, bas) === "installningar" || vagUnder(vag, bas).startsWith("installningar/")}
+                        isSelected={nyckelUr(vag, bas) === "installningar" || nyckelUr(vag, bas).startsWith("installningar/")}
                       />
-                      {/* Bara för plattformsadmin (steg 6.1, UI-26): en kund som växlats till CRM:et
-                          leds från /dashboard tillbaka hit, så länken hade gått i en cirkel. */}
-                      {isPlatformAdmin ? <SideNavItem label={text({ sv: "Till arbetsytan", en: "Back to workspace" })} href="/dashboard" icon={ArrowLeft} /> : null}
                     </div>
                   }
-                  footerIcons={<MobilSok oppna={() => setPalett(true)} />}
+                  footerIcons={
+                    <>
+                      <MobilPagar />
+                      <MobilSok oppna={() => setPalett(true)} />
+                    </>
+                  }
                 >
+                  {/* Menyn och rutan Pågår i samma flöde (pagar.css: crm-navflode): rutan står under menyn och
+                      kan aldrig ligga ovanpå en menypost (Antons beställning 2026-12-03). */}
+                  <div className="crm-navflode">
                   {/* Två nivåer: kategorierna, eller en kategoris poster. Nyckeln startar glidningen vid varje byte. */}
                   <div key={visadKategori?.nyckel ?? "kategorier"} className={`crm-navniva crm-navniva-${riktning}`}>
                     <SideNavSection title={text({ sv: "Navigering", en: "Navigation" })} isHeaderHidden>
@@ -526,27 +572,45 @@ function Ram({
                         ))}
                       </SideNavSection>
                     )}
+                    {/* Agenterna arbetsytan saknar, under kategorierna och skilda från dem: mörklagda och låsta,
+                        en post per agent utan underposter (lib/crm/erbjudande.ts). Bara på kategorinivån. */}
+                    {visadKategori == null && lasta.length > 0 ? (
+                      <div className="crm-navlasta">
+                        <SideNavSection title={text({ sv: "Ingår inte i ert paket", en: "Not in your plan" })} isHeaderHidden>
+                          {lasta.map((p) => (
+                            <LastMenypost key={p.nyckel} post={p} bas={bas} vald={saknad === p.nyckel} hopfalld={hopfalld} />
+                          ))}
+                        </SideNavSection>
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="crm-pagar-plats">{hopfalld ? <PagarRailpost /> : <Pagarkort />}</div>
                   </div>
                 </SideNav>
               }
             >
-              <Blad>{children}</Blad>
+              <Blad publikDemo={publikDemo} bas={bas}>{children}</Blad>
               <Kommandopalett
                 oppen={palett}
                 setOppen={setPalett}
                 bas={bas}
-                poster={palettposter}
+                poster={palettMedLasta}
                 bytKund={isPlatformAdmin ? oppnaBytKund : undefined}
               />
               <Skaldialoger dialog={dialog} stang={() => setDialog(null)} />
+              {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon. */}
+              {publikDemo ? null : <AutopilotForslag bas={bas} />}
               {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
+            </TestlageKalla>
+            </PagarKalla>
             </NotisKalla>
             </SynklageKalla>
             </SkaletsAtgarder>
           </LinkProvider>
         </InternationalizationProvider>
       </Theme>
+      </TemaKontext.Provider>
     </TemaVakt>
   );
 }

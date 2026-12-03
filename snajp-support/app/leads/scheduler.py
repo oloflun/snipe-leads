@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from ..config import get_settings
 from ..crm import lagring as crm_lagring
 from ..storage.base import Storage
 from .autonomy import allowed_action, normalize
+from .provperiod import KUNDER_STANDARD as PROVPERIOD_KUNDER_STANDARD
+from .provperiod import namner_tre_manaders_provperiod
 from .send_decision import decide_send_action
 from .send_guard import BLOCKERA as SG_BLOCKERA
 from .send_guard import GRANSKA as SG_GRANSKA
@@ -309,6 +312,14 @@ def _ar_personlig(epost) -> bool:
 #: repliker kräver ett delat lås (se _korningslas och Redis).
 _sandlas: dict[str, asyncio.Lock] = {}
 
+
+def sandlas(nyckel: str) -> asyncio.Lock:
+    """Postens sändlås i den här processen. Delas med supportens Godkänn
+    (api/drafts.py, nyckeln "utkast:<id>"), så att båda sändvägarna skyddas på
+    samma sätt. Låsen städas inte, se process_due_item."""
+    return _sandlas.setdefault(nyckel, asyncio.Lock())
+
+
 #: Statusar en post kan skickas från. Allt annat är redan hanterat.
 _SANDBARA = ("queued", "awaiting_review")
 
@@ -444,6 +455,38 @@ def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict
     return not (godkant_at is not None and godkant_at > svarat)
 
 
+#: Provperioden är två månader (Anton 2026-11-30). Ett utkast som nämner en
+#: provperiod på tre månader skickas inte förrän texten ändrats, inte heller
+#: med ett godkännande: utkasten i kön skrevs medan erbjudandet löd tre
+#: månader, och inget av dem får gå ut som det står.
+PROVPERIOD_REGEL = "provperiod_tre_manader"
+PROVPERIOD_SKAL = (
+    "Utkastet nämner en provperiod på tre månader. Provperioden är två månader: "
+    "ändra texten, så går utkastet att skicka."
+)
+PROVPERIOD_SKAL_EN = (
+    "The draft mentions a three-month trial. The trial is two months: "
+    "change the text and the draft can be sent."
+)
+
+
+def provperiodens_kunder() -> frozenset[str]:
+    ra = os.environ.get("PROVPERIOD_SPARR_KUNDER", PROVPERIOD_KUNDER_STANDARD)
+    return frozenset(del_.strip() for del_ in ra.split(",") if del_.strip())
+
+
+async def haller_gammal_provperiod(storage: Storage, tenant_id: str, message: dict | None) -> bool:
+    """Ska utkastet hållas för att det nämner tre månaders provperiod?
+    Texten prövas först, så att kunden bara slås upp när det behövs."""
+    if not message or not namner_tre_manaders_provperiod(message.get("subject"), message.get("body")):
+        return False
+    kunder = provperiodens_kunder()
+    if "*" in kunder:
+        return True
+    tenant = await storage.get_tenant(tenant_id) or {}
+    return bool(tenant.get("slug")) and tenant["slug"] in kunder
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -489,7 +532,7 @@ async def process_due_item(
     nyckel = str(item.get("id"))
     # Låsen städas inte: ett lås per skickad post och process är bytes, och
     # en städning mellan släpp och nästa väntares tag hade öppnat luckan igen.
-    async with _sandlas.setdefault(nyckel, asyncio.Lock()):
+    async with sandlas(nyckel):
         farsk = await storage.get_send_queue_item(tenant_id, nyckel) if item.get("id") else None
         if farsk is not None and farsk.get("status") not in _SANDBARA:
             return "redan_hanterad"
@@ -562,6 +605,29 @@ async def _process_due_item(
         except LanguageGateError as fel:
             decision = SendDecision("block", str(fel))
 
+    # Testläget (app/testlage.py, Anton 2026-12-03): en kund i testläge
+    # skickar ingenting, vem eller vad som än köat utkastet (kön,
+    # autopiloten, ett godkännande). Ett utkast som skrevs under testläget går
+    # inte heller ut av sig självt när läget lyfts. Posten går till granskning
+    # och godkännandet följer inte med: efter ett lyft krävs ett nytt ja.
+    if decision.action in ("send", "requeue"):
+        from .. import testlage
+
+        hall = await testlage.halls_vid_sandning(storage, tenant_id, message=message, godkant=godkant)
+        if hall is not None:
+            regel, skal, skal_en = hall
+            await storage.update_send_queue_status(
+                tenant_id, item["id"], status="awaiting_review",
+                gate_checks={
+                    "decision": decision.reason,
+                    "send_guard_regel": regel,
+                    "send_guard_skal": skal,
+                    "send_guard_skal_en": skal_en,
+                },
+            )
+            logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
+            return "awaiting_review"
+
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
     # utkastet skrevs går det inte ut automatiskt. Före autonomin och de sex
     # spärrarna, och också när tidsgrinden bara skjuter upp, så att kunden ser
@@ -578,6 +644,23 @@ async def _process_due_item(
             },
         )
         logger.info("Utkast %s skrevs före leadets svar; till granskning.", item.get("id"))
+        return "awaiting_review"
+
+    # Provperioden är två månader (Anton 2026-11-30): ett utkast som nämner tre
+    # går inte ut, vare sig det är godkänt eller inte, förrän texten ändrats.
+    # Godkännandet följer inte med, så att den som ändrat texten säger ja till
+    # den nya lydelsen.
+    if decision.action in ("send", "requeue") and await haller_gammal_provperiod(storage, tenant_id, message):
+        await storage.update_send_queue_status(
+            tenant_id, item["id"], status="awaiting_review",
+            gate_checks={
+                "decision": decision.reason,
+                "send_guard_regel": PROVPERIOD_REGEL,
+                "send_guard_skal": PROVPERIOD_SKAL,
+                "send_guard_skal_en": PROVPERIOD_SKAL_EN,
+            },
+        )
+        logger.info("Utkast %s nämner tre månaders provperiod; till granskning.", item.get("id"))
         return "awaiting_review"
 
     # Andra anropsplatsen för autonomiregeln. Grinden vid köningen räcker inte:
@@ -850,11 +933,17 @@ async def skicka_godkant(
 
     Utfall: 'sent', 'requeued' (godkänt, väntar på sändfönstret 08–16
     vardagar), 'blocked'/'awaiting_review' (en sändspärr sa nej, skälet
-    följer med), 'saknas' eller 'redan_hanterad'."""
+    följer med), 'saknas' eller 'redan_hanterad'.
+
+    En kund i testläge får 403 `testlage` (app/testlage.py) innan något läses
+    eller skrivs: varje Godkänn och skicka, enskilt eller i mängd, går hit."""
+    from .. import testlage
+
+    await testlage.kraev_ej_testlage(storage, tenant_id)
     # Hela läs-godkänn-skicka under postens sändlås: ett dubbelklick hade
     # annars läst 'awaiting_review', väntat ut det första anropet och sedan
     # skrivit tillbaka 'queued' över 'sent'.
-    async with _sandlas.setdefault(str(item_id), asyncio.Lock()):
+    async with sandlas(str(item_id)):
         item = await storage.get_send_queue_item(tenant_id, item_id)
         if item is None:
             return "saknas", None

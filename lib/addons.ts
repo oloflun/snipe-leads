@@ -26,7 +26,11 @@ export const addonKeys = [
   // Snajp CRM (migration 161, Antons svar 2026-11-26): ett tillägg, med fri
   // tillgång under provperioden. Regeln står i lib/crm/tillgang.ts och i
   // backendens app/crm/tillgang.py, som är grinden som räknas.
-  "crm"
+  "crm",
+  // Spårad webbplatslänk (migration 173, Antons beställning 2026-12-03): kundens
+  // egen sajt i utskicken med besöken synliga. Grinden som räknas sitter i
+  // backenden (app/leads/webblank.py: har_tillagg). docs/crm/SPARAD-LANK.md.
+  "webblank"
 ] as const;
 
 export type AddonKey = (typeof addonKeys)[number];
@@ -98,6 +102,21 @@ export const addonCatalog: readonly AddonSpec[] = [
     what: { sv: "Era kunder, kontaktpersoner och affärer på ett ställe, synkade från ert eget CRM eller affärssystem. Iris hämtar aldrig ett bolag som redan är er kund.", en: "Your customers, contacts and deals in one place, synced from your own CRM or business system. Iris never picks up a company that is already your customer." },
     why: { sv: "Ett eget register med synk, API och lagring per kund. Det ingår fritt under provperioden.", en: "A register of its own with sync, API and storage per customer. It is included free during the trial." },
     // Antons svar 2026-11-26: bara plattformsadmin ser CRM:et tills han säger annat.
+    dold: true
+  },
+  {
+    key: "webblank",
+    name: { sv: "Spårad webbplatslänk", en: "Tracked website link" },
+    what: {
+      sv: "Varje utskick får en länk till er egen webbplats, och ni ser vilka mottagare som faktiskt besökt den: i leadets historik och i en lista under Erbjudanden.",
+      en: "Every email gets a link to your own website, and you see which recipients actually visited it: in the lead's history and in a list under Offers."
+    },
+    why: {
+      sv: "En rad kod på er sajt och en egen mätning per mottagare, som vi håller i drift och följer upp.",
+      en: "A line of code on your site and a measurement per recipient, which we keep running and follow up."
+    },
+    // Inte lanserat för kunderna förrän Anton prissatt det och juristfrågorna i
+    // docs/JURIDIK_ATGARDER.md är avgjorda. Adminen kan slå på det per kund.
     dold: true
   }
 ];

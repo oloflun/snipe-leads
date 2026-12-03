@@ -153,7 +153,7 @@ function prospekt(b: Bolag) {
 function tidslinje(b: Bolag) {
   const handelser = [
     ...SAMTAL.filter((s) => s.prospect_id === b.id).map((s) => ({ typ: "samtal", nar: s.created_at, rubrik: s.utfall, text: s.anteckning, id: s.id, klar: null })),
-    ...(b.kontaktad != null ? [{ typ: "mejl_ut", nar: sedan(b.kontaktad).toISOString(), rubrik: `Telefonin hos ${b.company_name.replace(/ AB$/, "")}`, text: "Hej, jag såg att ni växer och undrar hur ni hanterar telefonin i dag.", id: `m-${b.id}`, klar: null }] : []),
+    ...(b.kontaktad != null ? [{ typ: "mejl_ut", nar: sedan(b.kontaktad).toISOString(), rubrik: "Samtalen efter kontorstid", text: "Hej, vart går samtalen till er när kontoret har stängt för dagen?", id: `m-${b.id}`, klar: null }] : []),
     { typ: "skapad", nar: sedan(b.skapad).toISOString(), rubrik: b.company_name, text: null, id: null, klar: null }
   ];
   return handelser.sort((a, b2) => (a.nar < b2.nar ? 1 : -1));
