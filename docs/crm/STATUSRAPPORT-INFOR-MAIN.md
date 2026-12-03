@@ -165,6 +165,20 @@ som körs varje minut, drev då körningen vidare. Varför körningen föll den 
 ingen feltext sparades och händelseloggen har ingen rad om den. Det mönstret (misslyckad utan text) är det
 städaren lämnar när en körning stått still i en timme efter att processen dött, till exempel vid en deploy.
 
+### H. Tomrummet under listan, och planen för resten (2026-12-03 till 12-04)
+
+Anton fann i sitt eget Chrome att en vy gick att rulla förbi listans slut ner i ett tomt blad, och bad om
+att bara det skulle rättas före mergen. Orsaken: dolda skärmläsartexter i en lång lista räknades in i
+bladets höjd (3 085 px i ett fönster på 783 med 56 konversationer, mätt i `development`). Rättat i
+`640f1cae`: en rullande behållare i skalet är alltid positionerad. Prövat lokalt med riktigt mushjul och
+en förlängd lista (före: bladet rullade 2 076 px ner i tomrum; efter: bara listan rullar), och regeln
+ligger i den utlagda stilmallen i `development`. **Inte mätt live i en webbläsare**: panelen var dold.
+
+Allt annat Anton tog upp samma gång är **planerat, inte byggt**: `docs/crm/plan-2026-12-04/PLAN.md`
+(kanban-tavlan som inte är borttagen utan ligger bakom tillägget Snajp CRM, Twenty-luckorna, en samlad
+CRM-svit med möten och kalender, fem fel varav fyra också finns i `main`, och hjälpagentens insyn med en
+graf över kodbasen). Planen har fjorton beslut som väntar på Anton.
+
 ## Det som återstår före merge
 
 Inget arbete är påbörjat eller väntar hos agenten. Kvar är Antons egna steg:
