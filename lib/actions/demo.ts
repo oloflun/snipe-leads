@@ -2,7 +2,9 @@
 
 import { after } from "next/server";
 import { backendBas } from "@/app/api/snajp-support/_lib";
-import { meddelaSnajp } from "@/lib/demo/forfragan";
+import { BOKNINGSTAK, kandKalla, meddelaSnajp, putsaFalt } from "@/lib/demo/forfragan";
+import { headers } from "next/headers";
+import { klientIp } from "@/lib/snajp/anonymtak";
 import { skickaTillBackenden } from "@/lib/felrapport-server";
 import { hasDatabase, sql } from "@/lib/db";
 
@@ -43,8 +45,9 @@ export type Bokningsresultat = { ok: boolean; fel?: string };
  *  finns för att en klistrad roman inte ska bli en rad på en megabyte. */
 const TAK = { namn: 120, foretag: 160, epost: 254, onskad_tid: 200, meddelande: 2000 };
 
+/** Trimmad och klippt på hela tecken (lib/demo/forfragan.ts: `putsaFalt`). */
 function putsa(varde: FormDataEntryValue | null, tak: number): string {
-  return typeof varde === "string" ? varde.trim().slice(0, tak) : "";
+  return putsaFalt(typeof varde === "string" ? varde : null, tak);
 }
 
 /**
@@ -65,7 +68,8 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
   const epost = putsa(form.get("epost"), TAK.epost);
   const onskadTid = putsa(form.get("onskad_tid"), TAK.onskad_tid);
   const meddelande = putsa(form.get("meddelande"), TAK.meddelande);
-  const kalla = putsa(form.get("kalla"), 120) || "/boka-demo";
+  // Det dolda fältet styrs av besökaren: bara kända sidor behålls, annat blir tomt.
+  const kalla = kandKalla(putsa(form.get("kalla"), 120));
 
   // Honungsfällan: ett fält som är dolt för människor. Fylls det i är det en
   // robot, och vi svarar med ok utan att spara. Att svara med ett fel hade
@@ -76,6 +80,14 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
   if (!epost) return { ok: false, fel: "Fyll i din e-postadress." };
   if (!seUtSomEpost(epost)) {
     return { ok: false, fel: "E-postadressen ser inte ut att stämma. Kontrollera den gärna." };
+  }
+
+  // Hastighetsgränsen per besökare, samma skurspärr som den anonyma chattens
+  // (lib/snajp/anonymtak.ts). Utan läsbar adress släpps förfrågan igenom: ett
+  // tak på fel nyckel hade stängt formuläret för alla.
+  const ip = klientIp(await headers());
+  if (ip && !BOKNINGSTAK.prova(ip).tillaten) {
+    return { ok: false, fel: "Det har kommit många förfrågningar på kort tid. Vänta en stund, eller mejla oss direkt." };
   }
 
   if (!hasDatabase()) {
@@ -93,7 +105,7 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
     await sql(
       `insert into public.demo_requests (namn, foretag, epost, onskad_tid, meddelande, kalla)
        values ($1, $2, $3, $4, $5, $6)`,
-      [namn, foretag || null, epost, onskadTid || null, meddelande || null, kalla]
+      [namn, foretag || null, epost, onskadTid || null, meddelande || null, kalla || null]
     );
   } catch (orsak) {
     // Orsaken loggas serverside; besökaren får inte se ett SQL-fel. Men de får

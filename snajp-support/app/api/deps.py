@@ -7,6 +7,7 @@ Varje nyckel mappar till exakt en tenant:
   den kan därför inte användas mot kunddata-endpoints.
 """
 
+import hmac
 from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
@@ -47,7 +48,8 @@ async def require_api_key(
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
         return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False}
-    if x_api_key == settings.snajp_master_api_key:
+    # Konstant tid: en jämförelse med `==` avslöjar genom svarstiden hur långt en gissning stämmer.
+    if settings.snajp_master_api_key and hmac.compare_digest(x_api_key.encode(), settings.snajp_master_api_key.encode()):
         return {"tenant_id": None, "tenant_name": "master", "master": True}
     record = await request.app.state.storage.validate_api_key(x_api_key)
     if record:

@@ -2412,7 +2412,12 @@ class Storage(Protocol):
         self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så)."""
+        alla (bara adminvägen gör så).
+
+        SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
+        plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.
+        Demoförfrågningarna bär en besökares namn, adress och fritext och når aldrig
+        en agent (CLAUDE.md, Hjälprutan regel 2)."""
         ...
 
     async def andra_plattformsarende(

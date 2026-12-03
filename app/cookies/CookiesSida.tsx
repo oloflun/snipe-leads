@@ -17,7 +17,8 @@ import { TEMA_COOKIE } from "@/lib/tema";
  * - kakor: lib/tema.ts, lib/routes.ts (SCOPE_COOKIE), lib/vy.ts, Auth.js
  *   (lib/auth.ts, standardnamnen ur @auth/core)
  * - lagring: lib/i18n.tsx, components/InstalleraApp.tsx,
- *   components/snajp/SupportChat.tsx,
+ *   components/snajp/SupportChat.tsx, lib/crm/pagar.ts,
+ *   app/demo/[[...slug]]/RensaGammalDemo.tsx (tar bort den gamla CRM-demons nyckel),
  *   components/demo/DemoBesok.tsx, lib/leads/struktur.ts,
  *   components/leads/LeadsRunForm.tsx, components/kvitton/KvittoYta.tsx,
  *   lib/leads/utskicksjobb.ts
@@ -94,6 +95,18 @@ const T = {
   demoSession: {
     sv: "en slumpad identitet för chatten på våra produktsidor, så att samtalet hänger ihop medan fliken är öppen. Själva samtalet sparas hos oss, knutet till den identiteten.",
     en: "a random identity for the chat on our product pages, so that the conversation holds together while the tab is open. The conversation itself is stored with us, linked to that identity."
+  },
+  pagarStangd: {
+    sv: "att du har stängt rutan för det som pågår i sidofältet, sparat som id:n på det som pågick då, utan namn. Sparas när du stänger rutan, också i demon, och gäller tills något nytt börjar pågå.",
+    en: "that you have closed the box for what is in progress in the sidebar, stored as the ids of what was in progress then, without names. Stored when you close the box, also in the demo, and applies until something new starts."
+  },
+  pagarSamtal: {
+    sv: "kundtjänstsamtal som nyss slutade vänta, som id och tidpunkt utan namn, så att utfallet står kvar en stund efter en omladdning. Försvinner när fliken stängs.",
+    en: "customer service conversations that just stopped waiting, as an id and a time without names, so that the outcome stays for a while after a reload. Removed when the tab is closed."
+  },
+  gammalCrmDemo: {
+    sv: "den gamla CRM-demons inställningar och den kundlista du själv laddade upp där. Den demon finns inte längre, och nyckeln tas bort ur din webbläsare nästa gång du öppnar demon. Listan skickades aldrig till oss.",
+    en: "the old CRM demo's settings and any customer list you uploaded there yourself. That demo no longer exists, and the key is removed from your browser the next time you open the demo. The list was never sent to us."
   },
   inloggadLagring: {
     sv: "När du är inloggad sparas dessutom några arbetsval och pågående jobb, så att du ser förloppet igen efter en omladdning:",
@@ -227,6 +240,15 @@ export function CookiesSida() {
         </li>
         <li>
           <strong>snajp.demo.session</strong> ({text(T.sessionslagring)}): {text(T.demoSession)}
+        </li>
+        <li>
+          <strong>snajp.crm.pagar-stangd</strong> ({text(T.lokal)}): {text(T.pagarStangd)}
+        </li>
+        <li>
+          <strong>snajp.crm.pagar-samtal</strong> ({text(T.sessionslagring)}): {text(T.pagarSamtal)}
+        </li>
+        <li>
+          <strong>snajp-demo-crm</strong> ({text(T.lokal)}): {text(T.gammalCrmDemo)}
         </li>
       </ul>
       <p>{text(T.inloggadLagring)}</p>

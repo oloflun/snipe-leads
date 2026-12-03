@@ -16,6 +16,14 @@ import {
   lasStangd,
   ordna,
   procent,
+  pollasKorningar,
+  nastaPuls,
+  efterFel,
+  vantaTill,
+  lagringsnyckel,
+  EGEN_VY_MS,
+  STANGD_NYCKEL,
+  AVSLUTADE_NYCKEL,
   rymsRutan,
   RUTANS_LUFT,
   senast,
@@ -121,4 +129,42 @@ test("rutan står under menyn bara när den ryms, annars som rad i foten", () =>
   assert.equal(rymsRutan(400, 100, 400 + 100 + RUTANS_LUFT), true);
   // Ingen uppmätt yta än (första ritningen): rutan visas.
   assert.equal(rymsRutan(440, 104, 0), true);
+});
+
+test("bara en körning rutan visar väcker pollningen, inte en pausad eller vilande", () => {
+  assert.equal(pollasKorningar(["pagar"]), true);
+  assert.equal(pollasKorningar(["klar", "koad"]), true);
+  assert.equal(pollasKorningar(["pausad"]), false);
+  assert.equal(pollasKorningar(["vilar", "avbryts", "klar", "fel"]), false);
+  assert.equal(pollasKorningar([]), false);
+});
+
+test("fel i rad ger allt längre väntan, med tak, och nollställs vid svar", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(nastaPuls), [3000, 6000, 12000, 24000, 48000, 60000, 60000]);
+  assert.equal(efterFel(500), "vanta");
+  assert.equal(efterFel(undefined), "vanta");
+  assert.equal(efterFel(401), "stopp");
+  assert.equal(efterFel(403), "stopp");
+  assert.equal(efterFel(404), "stopp");
+});
+
+test("på Körningar läser rutan om högst var femtonde sekund", () => {
+  assert.equal(vantaTill(null, NU), 0);
+  assert.equal(vantaTill(NU - 5000, NU), EGEN_VY_MS - 5000);
+  assert.equal(vantaTill(NU - 20_000, NU), 0);
+});
+
+test("lagringen skiljs per arbetsyta, med cookiesidans namn som prefix", () => {
+  assert.equal(lagringsnyckel(STANGD_NYCKEL, "abc"), "snajp.crm.pagar-stangd:abc");
+  assert.equal(lagringsnyckel(AVSLUTADE_NYCKEL, null), "snajp.crm.pagar-samtal:demo");
+  assert.notEqual(lagringsnyckel(AVSLUTADE_NYCKEL, "a"), lagringsnyckel(AVSLUTADE_NYCKEL, "b"));
+});
+
+test("ett misslyckande går före ett lyckat utfall", () => {
+  const { aktuell } = ordna([post("synk:1", "synk", "klart", 1), post("korning:1", "korning", "fel", 10)], NU);
+  assert.equal(aktuell?.id, "korning:1");
+});
+
+test("en tid i framtiden visas som nyss klar", () => {
+  assert.equal(ordna([post("korning:1", "korning", "klart", -120)], NU).aktuell?.id, "korning:1");
 });

@@ -5,7 +5,11 @@
  */
 import type { Exempelutkast } from "./iris-utkast";
 
-export type Korningsbolag = { namn: string; ort: string; kontakt: string | null; roll: string | null; anstallda: number; utkast: Exempelutkast };
+/**
+ * `orgnr`: påhittat i 5599-serien och med FEL kontrollsiffra (Luhn), så att det aldrig
+ * kan vara ett riktigt bolags nummer (testat i lib/demo/demoflode.test.ts).
+ */
+export type Korningsbolag = { namn: string; ort: string; kontakt: string | null; roll: string | null; anstallda: number; orgnr: string; utkast: Exempelutkast };
 
 export const KORNINGSBOLAG: readonly Korningsbolag[] = [
   {
@@ -14,6 +18,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: "Tove Exempelsdotter",
     roll: "VD",
     anstallda: 14,
+    orgnr: "5599120000",
     utkast: {
       signal: "Bageriet har öppnat ett andra café i centrum och tar beställningar på tårtor per telefon.",
       amne: "Tårtbeställningarna i höst",
@@ -29,6 +34,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: "Nils Provberg",
     roll: "Ägare",
     anstallda: 22,
+    orgnr: "5599120311",
     utkast: {
       signal: "Ventilationsfirma som tecknat serviceavtal med tre bostadsrättsföreningar i år och söker en servicetekniker.",
       amne: "Felanmälningarna från föreningarna",
@@ -45,6 +51,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: null,
     roll: null,
     anstallda: 9,
+    orgnr: "5599120623",
     utkast: {
       signal: "Båtvarv som tar emot vinterförvaring och bokar upptagning per telefon under hösten.",
       amne: "Upptagningen i oktober",
@@ -61,6 +68,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: "Hedda Låtsasson",
     roll: "Kontorschef",
     anstallda: 31,
+    orgnr: "5599120933",
     utkast: {
       signal: "Glasmästeri som har flyttat kontoret till nya lokaler och samtidigt bytt till ett nytt ärendesystem.",
       amne: "Efter flytten",
@@ -76,6 +84,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: "Omar Exempelsson",
     roll: "VD",
     anstallda: 47,
+    orgnr: "5599121244",
     utkast: {
       signal: "Bemanningsföretag som annonserar efter fyra rekryterare och öppnat ett kontor i Linköping.",
       amne: "Kandidaterna som ringer",
@@ -92,6 +101,7 @@ export const KORNINGSBOLAG: readonly Korningsbolag[] = [
     kontakt: "Lisa Påhittsberg",
     roll: "Ägare",
     anstallda: 6,
+    orgnr: "5599121555",
     utkast: {
       signal: "Trädgårdsföretag som börjat sälja skötselavtal till företagsparker och söker säsongsanställda.",
       amne: "Skötselavtalen till våren",

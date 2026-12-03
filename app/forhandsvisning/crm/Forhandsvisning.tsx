@@ -1516,6 +1516,9 @@ let fangar = false;
 function fangaAnrop() {
   if (fangar || typeof window === "undefined") return;
   fangar = true;
+  // Webbplatsbedömningen (hemlig) och dess veckolista: en egen kodbit, hämtad bara när sidan
+  // INTE är den publika demon, så att demons kod aldrig bär den (svar/webbforhand.ts).
+  if (!arPublikDemo(window.location.pathname)) void import("./svar/webbforhand").then((m) => m.installera());
   const riktig = window.fetch.bind(window);
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);

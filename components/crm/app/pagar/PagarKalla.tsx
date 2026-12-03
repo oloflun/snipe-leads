@@ -7,15 +7,17 @@
  * två olika saker.
  *
  * Källorna, i prioritetsordning (lib/crm/pagar.ts):
- * 1. Överlämnade samtal där kunden väntar på en människa. Listan är den räknaren på
- *    menyposten Överlämnade redan hämtar (`GET /chattar`, kundtjanst/overlamnadeRaknare.ts):
- *    vid start och varje minut när fliken syns, och vyns egen läsning var 10:e sekund
- *    medan Överlämnade är öppen. Inget eget anrop.
+ * 1. Överlämnade samtal där kunden väntar på en människa. Listan är den som redan
+ *    hämtas (`GET /chattar`, kundtjanst/overlamnadeRaknare.ts): räknarens läsning vid start
+ *    och varje minut när fliken syns, och medan Överlämnade är öppen vyns egen läsning var
+ *    10:e sekund, som vyn lämnar in hel (`meddelaOverlamnadeLista`). Inget eget anrop.
  * 2. Iris-körningar: `GET /leads/korningar?limit=5`, samma ändpunkt som Körningar.
  *    En gång vid start och vid varje vybyte (som synkens läge), och var tredje sekund
- *    (Körningars takt) bara medan en körning arbetar och fliken syns. På Körningar och
- *    körningens sida hämtar vyn själv: där läses listan om bara när vyn säger att
- *    något rört sig.
+ *    (Körningars takt) bara medan en körning pågår eller är köad och fliken syns. Efter
+ *    serverfel eller nätfel i rad väntar den 6, 12, 24, 48 och sedan högst 60 sekunder;
+ *    vid 401, 403 och 404 slutar den. På Körningar och körningens sida hämtar vyn själv:
+ *    där läser rutan om högst var femtonde sekund när vyn säger att något rört sig, och
+ *    direkt när vyn säger att en körning blivit klar.
  * 3. Synken: det delade synkläget (synklage.tsx), som ramen redan hämtar.
  *
  * Grindarna är navigeringens (lib/crm/navigering.ts: `narbar`): utan produkten
@@ -26,6 +28,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useNotiser } from "@/components/crm/app/Notiser";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { foljOverlamnadeLista, overlamnadeLista } from "@/components/crm/app/kundtjanst/overlamnadeRaknare";
 import { useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { avslutar, klara, pagar as synkPagar, useSynklage } from "@/components/crm/app/synklage";
@@ -34,7 +37,24 @@ import { attRatta } from "@/lib/crm/felkoder";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { arbetar, korningsTyp, lage as korningslage, pagar as korningPagar, type KorningsRad } from "@/lib/crm/iris/korning";
 import { kanalnamn, kundnamn, sorterade, vantar, type Chatt } from "@/lib/crm/overlamnade";
-import { AVSLUTADE_NYCKEL, STANGD_NYCKEL, arStangd, avslutade, lasAvslutade, lasStangd, ordna, senast as senastKlart, stangda, type Avslutat, type Pagande } from "@/lib/crm/pagar";
+import {
+  AVSLUTADE_NYCKEL,
+  STANGD_NYCKEL,
+  arStangd,
+  avslutade,
+  efterFel,
+  lagringsnyckel,
+  lasAvslutade,
+  lasStangd,
+  nastaPuls,
+  ordna,
+  pollasKorningar,
+  senast as senastKlart,
+  stangda,
+  vantaTill,
+  type Avslutat,
+  type Pagande
+} from "@/lib/crm/pagar";
 import { useLocale } from "@/lib/i18n";
 
 /** En post i rutan: läget ur lib/crm/pagar.ts och orden att visa det med. */
@@ -84,8 +104,6 @@ const Kontext = createContext<Pagarlage>(TOMT);
 /** Läget. Utanför ramen (tester, vyer utan skal): inget pågår. */
 export const usePagar = () => useContext(Kontext);
 
-/** Körningarnas takt medan något arbetar: samma som Körningar (KorningarVy.tsx: PULS). */
-const PULS = 3000;
 /** Rutan behöver bara de senaste: det som pågår står alltid överst i liggaren. */
 const GRANS = 5;
 /** Avsändaren på körningshändelserna, så att rutan inte läser om på sin egen signal. */
@@ -103,75 +121,116 @@ function useKorningar(pa: boolean, bas: string): KorningsRad[] | null {
   const [rader, setRader] = useState<KorningsRad[] | null>(null);
   const nr = useRef(0);
   const stoppad = useRef(false);
+  const felIRad = useRef(0);
+  const senast = useRef<number | null>(null);
+  const vantande = useRef(0);
   const sett = useRef<Map<string, boolean>>(new Map());
+  // På Körningar och körningens sida hämtar vyn själv och säger till när en körning blivit klar.
+  const egenVy = vag === `${bas}/iris/korningar` || vag.startsWith(`${bas}/iris/korningar/`);
+  const egenVyRef = useRef(egenVy);
+  egenVyRef.current = egenVy;
 
   const hamta = useCallback(async () => {
     if (!pa || stoppad.current) return;
     const mitt = ++nr.current;
+    senast.current = Date.now();
     try {
       const s = await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${GRANS}`);
       if (mitt !== nr.current) return;
+      felIRad.current = 0;
       const nya = s?.korningar ?? [];
       // En körning som arbetade förra gången och inte gör det nu är klar: översikterna och listorna läser om.
+      // På Körningar-sidorna säger vyn det själv, så att signalen bara går en gång.
       const blevKlar = nya.some((r) => sett.current.get(r.job_id) === true && !arbetar(r));
       sett.current = new Map(nya.map((r) => [r.job_id, arbetar(r)]));
-      if (blevKlar) window.dispatchEvent(new CustomEvent("snipra:leads-korning-klar", { detail: KALLA }));
+      if (blevKlar && !egenVyRef.current) window.dispatchEvent(new CustomEvent("snipra:leads-korning-klar", { detail: KALLA }));
       setRader(nya);
     } catch (e) {
       if (mitt !== nr.current) return;
-      const status = (e as { status?: number })?.status;
-      // Arbetsytan når inte körningarna (ingen Leads, inte aktiverad): sluta fråga.
-      if (status === 401 || status === 403 || status === 404) stoppad.current = true;
+      // 401, 403 och 404: arbetsytan når inte körningarna, sluta fråga. Serverfel och nätfel: vänta allt längre.
+      if (efterFel((e as { status?: number })?.status) === "stopp") stoppad.current = true;
+      else felIRad.current += 1;
       setRader((forr) => forr ?? []);
     }
   }, [pa]);
 
+  /** En hämtning nu, utom på Körningar-sidorna: där högst var femtonde sekund. */
+  const begar = useCallback(() => {
+    if (!egenVyRef.current) {
+      void hamta();
+      return;
+    }
+    if (vantande.current) return;
+    const d = vantaTill(senast.current, Date.now());
+    if (d === 0) {
+      void hamta();
+      return;
+    }
+    vantande.current = window.setTimeout(() => {
+      vantande.current = 0;
+      void hamta();
+    }, d);
+  }, [hamta]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(vantande.current);
+      vantande.current = 0;
+    },
+    []
+  );
+
   // Vid start och vid varje vybyte, som synkens läge: en körning som startats någon annanstans syns direkt.
   useEffect(() => {
-    void hamta();
-  }, [hamta, vag]);
+    begar();
+  }, [begar, vag]);
 
-  // Medan en körning arbetar: nästa hämtning först när förra svarat, och inte när fliken är dold.
-  // På Körningar och körningens sida hämtar vyn själv; där räcker vyns signaler nedan.
-  const egenVy = vag === `${bas}/iris/korningar` || vag.startsWith(`${bas}/iris/korningar/`);
-  const nagotArbetar = pa && (rader ?? []).some(arbetar);
+  // Medan en körning står i ett läge rutan visar (pågår eller köad; inte pausad eller vilande): nästa
+  // hämtning först när förra svarat, och inte när fliken är dold. Efter fel i rad väntar den allt längre
+  // (nastaPuls: 3, 6, 12, 24, 48, sedan 60 s). Inte på Körningar-sidorna, där vyn hämtar själv.
+  const visas = pa && pollasKorningar((rader ?? []).map(korningslage));
   useEffect(() => {
-    if (!nagotArbetar || egenVy) return;
+    if (!visas || egenVy) return;
     let aktiv = true;
     let timer = 0;
     const varv = async () => {
+      if (stoppad.current) return;
       if (document.visibilityState === "visible") await hamta();
-      if (aktiv) timer = window.setTimeout(() => void varv(), PULS);
+      if (aktiv && !stoppad.current) timer = window.setTimeout(() => void varv(), nastaPuls(felIRad.current));
     };
-    timer = window.setTimeout(() => void varv(), PULS);
+    timer = window.setTimeout(() => void varv(), nastaPuls(felIRad.current));
     return () => {
       aktiv = false;
       window.clearTimeout(timer);
     };
-  }, [nagotArbetar, egenVy, hamta]);
+  }, [visas, egenVy, hamta]);
 
-  // Körningar och körningens sida säger när något rört sig eller blivit klart.
+  // Körningar och körningens sida säger när något rört sig (läses om högst var femtonde sekund) eller
+  // blivit klart (läses om direkt: det händer en gång per körning).
   useEffect(() => {
     if (!pa) return;
-    const lyssnare = (e: Event) => {
+    const steg = (e: Event) => {
+      if ((e as CustomEvent).detail !== KALLA) begar();
+    };
+    const klar = (e: Event) => {
       if ((e as CustomEvent).detail !== KALLA) void hamta();
     };
-    window.addEventListener("snipra:leads-korning-steg", lyssnare);
-    window.addEventListener("snipra:leads-korning-klar", lyssnare);
+    window.addEventListener("snipra:leads-korning-steg", steg);
+    window.addEventListener("snipra:leads-korning-klar", klar);
     return () => {
-      window.removeEventListener("snipra:leads-korning-steg", lyssnare);
-      window.removeEventListener("snipra:leads-korning-klar", lyssnare);
+      window.removeEventListener("snipra:leads-korning-steg", steg);
+      window.removeEventListener("snipra:leads-korning-klar", klar);
     };
-  }, [pa, hamta]);
+  }, [pa, hamta, begar]);
 
   return pa ? rader : null;
 }
 
 /**
  * De överlämnade samtalen där kunden väntar, ur räknarens lista, och de som nyss
- * slutat vänta. Bara id och tid sparas (i flikens lagring), aldrig ett namn.
+ * slutat vänta. Bara id och tid sparas (i flikens lagring, under en nyckel per arbetsyta
+ * och vy), aldrig ett namn. Minnen från en annan arbetsyta i samma flik tas bort.
  */
-function useSamtal(pa: boolean): { vantande: Chatt[]; slutade: (Avslutat & { namn: string | null })[] } {
+function useSamtal(pa: boolean, nyckel: string): { vantande: Chatt[]; slutade: (Avslutat & { namn: string | null })[] } {
   const { overlamnade: antal } = useNotiser();
   const [lista, setLista] = useState<Chatt[] | null>(null);
   const [minne, setMinne] = useState<Avslutat[]>([]);
@@ -180,11 +239,16 @@ function useSamtal(pa: boolean): { vantande: Chatt[]; slutade: (Avslutat & { nam
 
   useEffect(() => {
     try {
-      setMinne(lasAvslutade(window.sessionStorage.getItem(AVSLUTADE_NYCKEL)));
+      const lagring = window.sessionStorage;
+      for (let i = lagring.length - 1; i >= 0; i--) {
+        const k = lagring.key(i);
+        if (k && k !== nyckel && (k === AVSLUTADE_NYCKEL || k.startsWith(`${AVSLUTADE_NYCKEL}:`))) lagring.removeItem(k);
+      }
+      setMinne(lasAvslutade(lagring.getItem(nyckel)));
     } catch {
       /* utan lagring står utfallet kvar tills sidan laddas om */
     }
-  }, []);
+  }, [nyckel]);
 
   useEffect(() => {
     if (!pa) return;
@@ -192,7 +256,8 @@ function useSamtal(pa: boolean): { vantande: Chatt[]; slutade: (Avslutat & { nam
     return foljOverlamnadeLista(() => setLista(overlamnadeLista()));
   }, [pa]);
 
-  // Räknarens tal är färskast (vyn Överlämnade lämnar in det var 10:e sekund): listan kapas vid det.
+  // Listan och talet kommer ur samma läsning (räknarens, eller vyns medan Överlämnade är öppen). Talet är en
+  // sista spärr: faller en läsning nollar räknaren talet, och då står inget gammalt samtal som väntande.
   const vantande = useMemo(() => (pa && lista ? sorterade(lista).filter(vantar).slice(0, antal) : []), [pa, lista, antal]);
 
   // Bara när listan själv lästs om: ett samtal som väntade och inte gör det nu har slutat vänta.
@@ -206,7 +271,7 @@ function useSamtal(pa: boolean): { vantande: Chatt[]; slutade: (Avslutat & { nam
       setMinne((m) => {
         const nytt = avslutade(tidigare, ids, m, Date.now());
         try {
-          window.sessionStorage.setItem(AVSLUTADE_NYCKEL, JSON.stringify(nytt));
+          window.sessionStorage.setItem(nyckel, JSON.stringify(nytt));
         } catch {
           /* inget att spara i */
         }
@@ -214,7 +279,7 @@ function useSamtal(pa: boolean): { vantande: Chatt[]; slutade: (Avslutat & { nam
       });
     }
     forr.current = ids;
-  }, [pa, lista]);
+  }, [pa, lista, nyckel]);
 
   const slutade = useMemo(() => (pa ? minne.map((m) => ({ ...m, namn: namn.current.get(m.id) || null })) : []), [pa, minne]);
   return { vantande, slutade };
@@ -239,7 +304,11 @@ export function PagarKalla({
   const skriv = useSkrivratt();
   const { korningar: synkar, anslutningar } = useSynklage();
   const irisrader = useKorningar(korningarPa, bas);
-  const { vantande, slutade } = useSamtal(samtal);
+  // Lagringen per arbetsyta och vy (INV-SEC-014:s identitet): Byt kund och en annan inloggning ser aldrig den förras.
+  const { identitet } = useDashboard();
+  const samtalsnyckel = lagringsnyckel(AVSLUTADE_NYCKEL, identitet);
+  const stangdnyckel = lagringsnyckel(STANGD_NYCKEL, identitet);
+  const { vantande, slutade } = useSamtal(samtal, samtalsnyckel);
 
   // Ett utfall står kvar en stund: klockan går så att det försvinner av sig självt, utan någon hämtning.
   const [nu, setNu] = useState(() => Date.now());
@@ -406,39 +475,39 @@ export function PagarKalla({
   const [sparat, setSparat] = useState<string[] | null>(null);
   useEffect(() => {
     try {
-      setSparat(lasStangd(window.localStorage.getItem(STANGD_NYCKEL)));
+      setSparat(lasStangd(window.localStorage.getItem(stangdnyckel)));
     } catch {
       /* privat fönster: rutan är öppen */
     }
-  }, []);
+  }, [stangdnyckel]);
   const stangd = arStangd(sparat, alla);
   // Något nytt har börjat pågå sedan rutan stängdes: den visas igen, och valet glöms.
   useEffect(() => {
     if (sparat == null || stangd) return;
     setSparat(null);
     try {
-      window.localStorage.removeItem(STANGD_NYCKEL);
+      window.localStorage.removeItem(stangdnyckel);
     } catch {
       /* inget att glömma i */
     }
-  }, [sparat, stangd]);
+  }, [sparat, stangd, stangdnyckel]);
   const stang = useCallback(() => {
     const ids = stangda(alla);
     setSparat(ids);
     try {
-      window.localStorage.setItem(STANGD_NYCKEL, JSON.stringify(ids));
+      window.localStorage.setItem(stangdnyckel, JSON.stringify(ids));
     } catch {
       /* utan lagring är rutan stängd tills sidan laddas om */
     }
-  }, [alla]);
+  }, [alla, stangdnyckel]);
   const oppna = useCallback(() => {
     setSparat(null);
     try {
-      window.localStorage.removeItem(STANGD_NYCKEL);
+      window.localStorage.removeItem(stangdnyckel);
     } catch {
       /* inget att glömma i */
     }
-  }, []);
+  }, [stangdnyckel]);
 
   const varde = useMemo<Pagarlage>(() => {
     const { aktuell, ovriga, pagar } = ordna(alla, nu);

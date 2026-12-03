@@ -123,8 +123,14 @@ export function sammanfattaFel(events: readonly EventRow[], tenants: readonly Pi
 }
 
 /** Öppna felrapporter ur Hjälprutan: allt som inte är i main eller stängt (lib/admin/plattformsarenden.ts). */
-export function oppnaFelrapporter(arenden: readonly { status: string }[]): number {
-  return arenden.filter((a) => !arAvslutat(a.status as Arendestatus)).length;
+export function oppnaFelrapporter(arenden: readonly { status: string; demoforfragan?: boolean }[]): number {
+  // Demoförfrågningarna från /boka-demo ligger i samma lista men är inga felrapporter (`demoforfragan`).
+  return arenden.filter((a) => !a.demoforfragan && !arAvslutat(a.status as Arendestatus)).length;
+}
+
+/** Nya demoförfrågningar (snajp-support/app/demoforfragan.py): mottagna och ännu inte tagna om hand. */
+export function nyaDemoforfragningar(arenden: readonly { status: string; demoforfragan?: boolean }[]): number {
+  return arenden.filter((a) => a.demoforfragan === true && a.status === "mottagen").length;
 }
 
 // ---------------------------------------------------------------------------

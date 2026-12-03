@@ -53,6 +53,7 @@ import {
   halsofordelning,
   intaktPerPaket,
   kraverAtgard,
+  nyaDemoforfragningar,
   oppnaFelrapporter,
   ordnaPortfolj,
   sammanfattaFel,
@@ -122,7 +123,7 @@ export function AdminOversiktVy({
   const [nu] = useState(() => Date.now());
   const portfolj = useSvar(() => adminAnrop<TenantRow[]>("/tenants", "tenants"));
   const handelser = useSvar(() => adminAnrop<EventRow[]>(`/events?limit=${HANDELSETAK}`, "events"));
-  const rapporter = useSvar(() => adminAnrop<{ status: string }[]>("/plattformsarenden", "arenden"));
+  const rapporter = useSvar(() => adminAnrop<{ status: string; demoforfragan?: boolean }[]>("/plattformsarenden", "arenden"));
 
   const rader = useMemo<Rad[] | null>(() => {
     if (!portfolj.data) return null;
@@ -152,6 +153,8 @@ export function AdminOversiktVy({
   const procent = (andel: number | null) => (andel == null ? "–" : text({ sv: `${Math.round(andel * 100)} %`, en: `${Math.round(andel * 100)}%` }));
   const fel = rader ? sammanfattaFel(handelser.data ?? [], portfolj.data ?? [], nu, (handelser.data?.length ?? 0) >= HANDELSETAK) : null;
   const oppna = rapporter.data ? oppnaFelrapporter(rapporter.data) : null;
+  // Demoförfrågningarna från /boka-demo ligger i samma lista men räknas för sig, inte som felrapporter.
+  const nyaDemo = rapporter.data ? nyaDemoforfragningar(rapporter.data) : null;
   const tom = rader != null && rader.length === 0;
 
   // Demolänken läser kundens arbetsyta: den kund admin valt i Byt kund, annars adminens egen.
@@ -484,6 +487,14 @@ export function AdminOversiktVy({
                   </div>
                 ))}
               </dl>
+              {/* Demoförfrågningarna (snajp-support/app/demoforfragan.py): i samma kort, men inte bland felrapporterna. */}
+              {nyaDemo != null ? (
+                <p className="text-[0.875rem] text-ink-muted">
+                  {nyaDemo === 1
+                    ? text({ sv: "Demoförfrågningar, 1 ny", en: "Demo requests, 1 new" })
+                    : text({ sv: `Demoförfrågningar, ${tal(nyaDemo)} nya`, en: `Demo requests, ${tal(nyaDemo)} new` })}
+                </p>
+              ) : null}
               <div className="border-t border-ink/[0.08] pt-3">
                 {handelser.fel && !handelser.data ? (
                   <Kortfel igen={handelser.igen} />

@@ -51,7 +51,7 @@ export function nyaKorningsrader(antal: number): Rad[] {
       senaste_handelse_at: new Date(nu + ut.length).toISOString(),
       website: `https://${doman}`,
       ort: b.ort,
-      orgnr: `55991${String(20000 + nasta * 311).slice(-5)}`,
+      orgnr: b.orgnr,
       sni: nasta % 2 ? "43221" : "56101",
       anstallda: b.anstallda,
       motivering: null,
@@ -59,8 +59,6 @@ export function nyaKorningsrader(antal: number): Rad[] {
       arkiverad_at: null,
       pafylld: false,
       pafylld_skal: null,
-      // Webbplatsbedömningen är hemlig och finns aldrig i demon (svar/iris.ts: webbSynlig); här finns ingen alls.
-      webbrevision: null,
       utkast_status: "saknas",
       utkast_skal: null,
       queue_item_id: null,

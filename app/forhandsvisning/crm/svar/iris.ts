@@ -10,16 +10,16 @@
  * - `PUT    /leads/queue/{id}`, `POST /leads/queue/{id}/approve`, `/reject`
  * - `POST   /leads/uppfoljningar/skapa`, `PUT /leads/config`
  *
- * Webbgrinden: utan `?webb=1` i sidans adress saknas `webbrevision` i varje svar,
- * som när backenden (webbpool.dolj) döljer bedömningen för en kund. Med `?webb=1`
- * bär raderna den, som hos en webbyrå. I den publika demon (/demo) bär de den aldrig.
+ * Den hemliga bedömningen finns inte här: fälten läggs till av svar/webbforhand.ts
+ * genom registret i svar/forhandstillagg.ts, som bara förhandsvisningen hämtar och
+ * aldrig den publika demon (/demo). I demon finns varken datan eller fälten.
  *
  * Påhittade bolag, personer och adresser (domänen .test, numren 070-174 06 xx),
  * märkta som exempel här och bara här. Skrivningar ändrar datan tills sidan
  * laddas om, så att flödet går att följa.
  */
 
-import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import { FORHANDSTILLAGG } from "./forhandstillagg";
 import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
 
 export type Rad = {
@@ -47,7 +47,6 @@ export type Rad = {
   arkiverad_at: string | null;
   pafylld: boolean;
   pafylld_skal: string | null;
-  webbrevision: { modernitet: number; brister: string[]; layout_era: string; pagespeed: { mobil: { prestanda: number; lcp_s: number } } } | null;
   // Utkastets härledda läge (utkaststatus.harled) och det förhandsvisningen behöver för texten.
   utkast_status: string;
   utkast_skal: string | null;
@@ -64,7 +63,6 @@ export type Rad = {
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
 
-const BRISTER = ["Liten text i menyn", "Ingen mobilanpassning", "Bilderna laddar långsamt", "Kontaktuppgifter syns inte på startsidan", "Föråldrad layout med tabeller"];
 
 const ascii = (s: string) => s.toLowerCase().replace(/[åä]/g, "a").replace(/ö/g, "o").replace(/é/g, "e").replace(/[^a-z]+/g, "");
 
@@ -104,7 +102,6 @@ function rad(i: number): Rad {
     arkiverad_at: null,
     pafylld: i === 14,
     pafylld_skal: i === 14 ? "c" : null,
-    webbrevision: utanSajt ? null : { modernitet: 1 + ((i * 3) % 10), brister: [BRISTER[i % BRISTER.length]], layout_era: i % 2 ? "tabeller" : "tidig responsiv", pagespeed: { mobil: { prestanda: 30 + ((i * 13) % 60), lcp_s: 2 + ((i * 7) % 60) / 10 } } },
     utkast_status: utkast,
     utkast_skal: utkast === "stoppat" ? "Mottagarens domän saknar MX-post." : utkast === "avvisat" ? null : null,
     queue_item_id: utkast === "vantar" || utkast === "stoppat" ? `00000000-0000-4000-9000-${String(100000000000 + i).slice(-12)}` : null,
@@ -181,14 +178,7 @@ export function framat() {
   }
 }
 
-/**
- * Webbplatsbedömningen är hemlig (CLAUDE.md, Antons beslut 2026-10-08): den syns bara med `?webb=1`,
- * och ALDRIG i den publika demon (/demo), vad adressen än säger. Där finns fälten inte i något svar.
- */
-const webbSynlig = () =>
-  typeof window !== "undefined" && !arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("webb") === "1";
-
-/** Det listläget bär per rad (listvy.listrad): tomma fält utelämnas, bedömningen bara när den får synas. */
+/** Det listläget bär per rad (listvy.listrad): tomma fält utelämnas; förhandsvisningens extra fält bara via registret. */
 function listrad(r: Rad): Record<string, unknown> {
   const ut: Record<string, unknown> = {};
   const status = r.jobb === "research" ? "researching" : r.status;
@@ -219,13 +209,13 @@ function listrad(r: Rad): Record<string, unknown> {
   for (const [k, v] of Object.entries(fullt)) if (v != null) ut[k] = v;
   if (r.motivering) ut.motivering = r.motivering.split(/(?<=[.!?])\s/)[0];
   if (r.disqualifiers?.length) ut.disqualifiers = [r.disqualifiers[0]];
-  if (webbSynlig() && r.webbrevision) ut.webbrevision = { modernitet: r.webbrevision.modernitet, brister: r.webbrevision.brister.slice(0, 1) };
+  Object.assign(ut, FORHANDSTILLAGG.listrad?.(r.id) ?? {});
   return ut;
 }
 
-/** Hela prospektet (get_prospect): webbfälten bara när de får synas. */
+/** Hela prospektet (get_prospect): förhandsvisningens extra fält bara via registret. */
 function heltProspekt(r: Rad): Record<string, unknown> {
-  const { amne: _a, brodtext: _b, klart_vid: _k, jobb, webbrevision, ...resten } = r;
+  const { amne: _a, brodtext: _b, klart_vid: _k, jobb, ...resten } = r;
   return {
     ...resten,
     status: jobb === "research" ? "researching" : r.status,
@@ -238,7 +228,7 @@ function heltProspekt(r: Rad): Record<string, unknown> {
         ]
       : [],
     jev: r.niva ? { triage: { fit: r.niva === "A" ? 2.6 : 1.8, skulle_falla: r.niva === "C", fall_skal: r.niva === "C" ? ["för litet"] : [], stodrad: "Vi växer och söker fler kollegor." }, klassning: { sannolikhet: r.niva === "A" ? 0.71 : 0.44, trafikniva: r.niva === "A" ? "hog" : "medel" } } : null,
-    ...(webbSynlig() && webbrevision ? { webbrevision, webbniva: webbrevision.modernitet <= 2 ? "akut" : webbrevision.modernitet <= 5 ? "dalig" : webbrevision.modernitet <= 8 ? "bra" : "mycket_bra" } : {})
+    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {})
   };
 }
 

@@ -37,15 +37,19 @@ export const PRIORITET: Record<Pagarslag, number> = { samtal: 0, korning: 1, syn
 /** Så länge ett utfall står kvar efter att något blivit klart. */
 export const KLART_FONSTER_MS = 15 * 60_000;
 
-/** Pågår det, eller blev det klart nyss? */
+/**
+ * Pågår det, eller blev det klart nyss? En tid i framtiden (webbläsarens klocka går
+ * fel) räknas som nyss: skillnaden kläms till noll, så att utfallet visas direkt.
+ */
 export function farsk(p: Pagande, nu: number): boolean {
   if (p.lage === "pagar") return true;
-  return p.tid != null && nu - p.tid >= -60_000 && nu - p.tid <= KLART_FONSTER_MS;
+  return p.tid != null && Math.max(0, nu - p.tid) <= KLART_FONSTER_MS;
 }
 
 /**
  * Ordningen: det som pågår först, efter prioritet och sedan det senast startade;
- * därefter det som just blev klart, senast först. `aktuell` är det rutan visar,
+ * därefter det som slutade i fel, och sist det som just blev klart, senast först
+ * inom varje grupp (ett misslyckande hamnar aldrig bakom en lyckad synk). `aktuell` är det rutan visar,
  * `ovriga` det som står bakom "+N". Det som blev klart för länge sedan räknas inte.
  */
 export function ordna<T extends Pagande>(poster: readonly T[], nu: number): { aktuell: T | null; ovriga: T[]; pagar: number } {
@@ -53,7 +57,9 @@ export function ordna<T extends Pagande>(poster: readonly T[], nu: number): { ak
   const pagande = farska
     .filter((p) => p.lage === "pagar")
     .sort((a, b) => PRIORITET[a.slag] - PRIORITET[b.slag] || (b.tid ?? 0) - (a.tid ?? 0));
-  const klara = farska.filter((p) => p.lage !== "pagar").sort((a, b) => (b.tid ?? 0) - (a.tid ?? 0));
+  const klara = farska
+    .filter((p) => p.lage !== "pagar")
+    .sort((a, b) => (a.lage === "fel" ? 0 : 1) - (b.lage === "fel" ? 0 : 1) || (b.tid ?? 0) - (a.tid ?? 0));
   const alla = [...pagande, ...klara];
   return { aktuell: alla[0] ?? null, ovriga: alla.slice(1), pagar: pagande.length };
 }
@@ -164,4 +170,52 @@ export const RUTANS_LUFT = 20;
 export function rymsRutan(meny: number, ruta: number, yta: number): boolean {
   if (!(yta > 0)) return true;
   return meny + ruta + RUTANS_LUFT <= yta;
+}
+
+// ---------------------------------------------------------------------------
+// Körningarnas hämtning: när, hur ofta och när den slutar
+// ---------------------------------------------------------------------------
+
+/** Takten medan en körning går: samma som Körningar (KorningarVy.tsx: PULS). */
+export const PULS_MS = 3000;
+/** Taket för väntan mellan två försök efter fel i rad. */
+export const PULS_TAK_MS = 60_000;
+/** På Körningar och körningens sida hämtar vyn själv: rutan läser om högst så här ofta. */
+export const EGEN_VY_MS = 15_000;
+
+/**
+ * Ska rutan läsa om körningarna i takt? Bara när någon körning står i ett läge rutan
+ * visar (`pagar` eller `koad`, korning.ts: `lage`). En pausad, vilande eller avbruten
+ * körning visas inte och väcker ingen pollning.
+ */
+export function pollasKorningar(lagen: readonly string[]): boolean {
+  return lagen.some((l) => l === "pagar" || l === "koad");
+}
+
+/** Väntan före nästa hämtning: 3 s, efter fel i rad 6, 12, 24, 48 och sedan 60 s. */
+export function nastaPuls(felIRad: number): number {
+  return Math.min(PULS_TAK_MS, PULS_MS * 2 ** Math.max(0, felIRad));
+}
+
+/**
+ * Vad ett fel betyder för hämtningen: 401, 403 och 404 (ingen inloggning, ingen
+ * behörighet, ingen Leads) stoppar den helt; serverfel och nätfel väntar allt längre.
+ */
+export function efterFel(status: number | undefined): "stopp" | "vanta" {
+  return status === 401 || status === 403 || status === 404 ? "stopp" : "vanta";
+}
+
+/** Hur länge till nästa tillåtna hämtning, när rutan högst får läsa om var `minst` ms. */
+export function vantaTill(senast: number | null, nu: number, minst: number = EGEN_VY_MS): number {
+  if (senast == null) return 0;
+  return Math.max(0, senast + minst - nu);
+}
+
+/**
+ * Lagringsnyckeln per arbetsyta och vy: prefixet (cookiesidans namn) och den som
+ * tittar (`identitet`, INV-SEC-014), så att Byt kund och en annan inloggning i samma
+ * flik aldrig ser den förras utfall. Utan identitet (den publika demon): `demo`.
+ */
+export function lagringsnyckel(prefix: string, identitet: string | null | undefined): string {
+  return `${prefix}:${identitet || "demo"}`;
 }

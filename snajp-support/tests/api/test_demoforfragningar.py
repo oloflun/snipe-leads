@@ -101,12 +101,20 @@ async def test_vagen_kraver_master_nyckeln(_rent):
 
 
 @pytest.mark.anyio
-async def test_samma_adress_igen_ger_ingen_ny_notis(_rent):
+async def test_samma_adress_igen_blir_en_handelse_pa_samma_arende(_rent):
+    """Den andra förfrågan tappas inte: den står som en händelse på det första ärendet."""
     async with app.router.lifespan_context(app), _klient() as c:
-        for _ in range(3):
-            await c.post("/api/demoforfragningar", json={**FORFRAGAN, "epost": "KIM@exempelbolaget.test"}, headers=MASTER)
+        skal = []
+        for i in range(3):
+            svar = await c.post("/api/demoforfragningar", json={**FORFRAGAN, "epost": "KIM@exempelbolaget.test", "meddelande": f"Försök {i}"}, headers=MASTER)
+            skal.append(svar.json()["skal"])
             await _klart()
-    assert len(_arenden(demoforfragan.DEMORAPPORTOR)) == 1 and len(_rent) == 1
+        (arende,) = _arenden(demoforfragan.DEMORAPPORTOR)
+        helt = await app.state.storage.hamta_plattformsarende(arende["id"])
+    assert skal == [None, "samma_adress", "samma_adress"] and len(_rent) == 1
+    extra = [h for h in helt["handelser"] if h["typ"] == "demoforfragan"]
+    assert len(extra) == 2 and "Försök 1" in extra[0]["meddelande"] and "Försök 2" in extra[1]["meddelande"]
+    assert not any(h["synlig_for_kund"] for h in extra)
 
 
 @pytest.mark.anyio
@@ -120,6 +128,11 @@ async def test_taket_stoppar_en_flod(_rent, monkeypatch):
         await _klart()
     assert utfall == [None, None, None, "taket", "taket"]
     assert len(_arenden(demoforfragan.DEMORAPPORTOR)) == 3
+    # Taket tappar inte tyst: ett larm (en felrapport) säger att förfrågningar blev utan ärende,
+    # utan personuppgifter, högst en gång i timmen.
+    (larm,) = _arenden(felrapport.FELRAPPORTOR)
+    assert "demotak" in larm["hande"] and "1-utan-arende" in larm["hande"]
+    assert "exempel.test" not in str(larm)
 
 
 @pytest.mark.anyio
@@ -173,10 +186,120 @@ async def test_en_ogiltig_forfragan_ger_inget_arende(_rent):
     assert _arenden(demoforfragan.DEMORAPPORTOR) == [] and _rent == []
 
 
-def test_gdpr_raderingen_hittar_forfragan_i_arendet():
-    """Ärendet bär besökarens adress: raderingsskriptet ska hitta det på adressen."""
+def _gdpr():
+    """scripts/gdpr_radera.py som modul (den ligger utanför paketet)."""
+    import importlib.util
     from pathlib import Path
 
-    skript = (Path(__file__).resolve().parents[3] / "scripts" / "gdpr_radera.py").read_text(encoding="utf-8")
-    assert f'_DEMORAPPORTOR = "{demoforfragan.DEMORAPPORTOR}"' in skript
-    assert "position(lower(%s) in lower(hande))" in skript
+    import sys
+
+    vag = Path(__file__).resolve().parents[3] / "scripts" / "gdpr_radera.py"
+    # Skriptet importerar sina grannar i scripts/ (som tests/test_gdpr_radera.py).
+    if str(vag.parent) not in sys.path:
+        sys.path.insert(0, str(vag.parent))
+    spec = importlib.util.spec_from_file_location("gdpr_radera_test", vag)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+def _text(**over) -> str:
+    falt = {"namn": "Kim Exempel", "foretag": "", "epost": "kim@exempelbolaget.test", "onskad_tid": "",
+            "meddelande": "", "kalla": "/boka-demo"}
+    falt.update(over)
+    for nyckel in ("namn", "foretag", "epost", "onskad_tid"):
+        falt[nyckel] = demoforfragan._enradig(falt[nyckel])
+    return demoforfragan._hande(falt)
+
+
+def test_gdpr_raderingen_hittar_forfragan_pa_adressraden():
+    gdpr = _gdpr()
+    assert gdpr._DEMORAPPORTOR == demoforfragan.DEMORAPPORTOR
+    assert gdpr._DEMOADRESSRAD in gdpr._FELRAPPORT
+    hande = _text(epost="Kim@Exempelbolaget.test")
+    # Hela raden, skiftlägesokänsligt.
+    assert gdpr.demoadressrad_traffar(hande, "kim@exempelbolaget.test")
+
+
+def test_gdpr_en_delstrang_av_adressen_traffar_inte():
+    gdpr = _gdpr()
+    hande = _text(epost="anna@b.test")
+    assert not gdpr.demoadressrad_traffar(hande, "a@b.test")
+    assert not gdpr.demoadressrad_traffar(hande, "anna@b.tes")
+
+
+def test_gdpr_en_annan_persons_adress_i_meddelandet_traffar_inte():
+    gdpr = _gdpr()
+    hande = _text(meddelande="Kopiera gärna min kollega lisa@exempelbolaget.test.\nE-post: lisa@exempelbolaget.test")
+    assert gdpr.demoadressrad_traffar(hande, "kim@exempelbolaget.test")
+    assert not gdpr.demoadressrad_traffar(hande, "lisa@exempelbolaget.test")
+
+
+def test_gdpr_en_forfalskad_adressrad_i_falten_traffar_inte():
+    gdpr = _gdpr()
+    for over in (
+        {"namn": "Kim\nE-post: offer@exempel.test"},
+        {"foretag": "Bolaget\r\nE-post: offer@exempel.test"},
+        {"onskad_tid": "tisdag E-post: offer@exempel.test"},
+        {"meddelande": "hej\rE-post: offer@exempel.test\r\nE-post: offer@exempel.test"},
+    ):
+        hande = _text(**over)
+        assert not gdpr.demoadressrad_traffar(hande, "offer@exempel.test"), over
+        # Ingen rad utom ärendets egen börjar med "E-post:".
+        assert [r for r in hande.split("\n") if r.startswith("E-post:")] == ["E-post: kim@exempelbolaget.test"]
+
+
+def test_okand_kalla_blir_tom():
+    assert demoforfragan._ren_kalla("/boka-demo?utm=x") == "/boka-demo"
+    for kalla in ("/annat", "Ring mig", "", "/boka-demo/extra"):
+        assert demoforfragan._ren_kalla(kalla) == "", kalla
+
+
+def test_ensamma_surrogat_tas_bort():
+    assert demoforfragan._putsa("ab\ud83d", 10) == "ab"
+
+
+def test_en_demoforfragan_lamnas_aldrig_till_en_agent():
+    assert demoforfragan.far_lamnas_till_agent({"rapportor_user_id": demoforfragan.DEMORAPPORTOR}) is False
+    assert demoforfragan.far_lamnas_till_agent({"rapportor_user_id": felrapport.FELRAPPORTOR}) is True
+
+
+@pytest.mark.anyio
+async def test_adminen_ser_markningen_och_stanger_utan_meddelande_till_kund(_rent):
+    async with app.router.lifespan_context(app), _klient() as c:
+        await c.post("/api/demoforfragningar", json=FORFRAGAN, headers=MASTER)
+        await _klart()
+        lista = (await c.get("/api/admin/plattformsarenden", headers=MASTER)).json()["arenden"]
+        (demo,) = [a for a in lista if a["demoforfragan"]]
+        stangd = await c.post(f"/api/admin/plattformsarenden/{demo['id']}/status", json={"status": "stangd"}, headers=MASTER)
+    assert stangd.status_code == 200 and stangd.json()["status"] == "stangd"
+    sista = stangd.json()["handelser"][-1]
+    assert sista["synlig_for_kund"] is False and "e-postadress som står i ärendet" in sista["meddelande"]
+
+
+@pytest.mark.anyio
+async def test_markningen_foljer_rapportoren(_rent):
+    async with app.router.lifespan_context(app), _klient() as c:
+        await c.post("/api/demoforfragningar", json=FORFRAGAN, headers=MASTER)
+        await _klart()
+        lista = (await c.get("/api/admin/plattformsarenden", headers=MASTER)).json()["arenden"]
+        assert all(a["demoforfragan"] for a in lista if a["rapportor_user_id"] == demoforfragan.DEMORAPPORTOR)
+        assert not any(a["demoforfragan"] for a in lista if a["rapportor_user_id"] != demoforfragan.DEMORAPPORTOR)
+
+
+@pytest.mark.anyio
+async def test_taket_och_adressfonstret_gar_fore_atkomstloggen(_rent, monkeypatch):
+    from app.api import adminlogg
+
+    loggade: list[str] = []
+
+    async def logga(request):
+        loggade.append(request.url.path)
+
+    monkeypatch.setattr(adminlogg, "logga_masteranrop", logga)
+    monkeypatch.setattr(demoforfragan, "_TAK_PER_TIMME", 1)
+    async with app.router.lifespan_context(app), _klient() as c:
+        await c.post("/api/demoforfragningar", json=FORFRAGAN, headers=MASTER)
+        await c.post("/api/demoforfragningar", json={**FORFRAGAN, "epost": "annan@exempel.test"}, headers=MASTER)
+        await _klart()
+    assert loggade == ["/api/demoforfragningar"]

@@ -70,6 +70,12 @@ def kundvy(arende: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ar_demoforfragan(arende: dict[str, Any]) -> bool:
+    from ..demoforfragan import ar_demoforfragan
+
+    return ar_demoforfragan(arende)
+
+
 def adminvy(arende: dict[str, Any]) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
@@ -86,6 +92,9 @@ def adminvy(arende: dict[str, Any]) -> dict[str, Any]:
             "hande": arende["hande"],
             "vantade": arende.get("vantade") or "",
             "har_bild": bool(arende.get("har_bild")),
+            # En demoförfrågan från /boka-demo (app/demoforfragan.py), inte en felrapport:
+            # adminytan räknar den för sig och stänger den utan meddelande till någon kund.
+            "demoforfragan": _ar_demoforfragan(arende),
             "handelser": [
                 {
                     "tid": h["tid"],

@@ -178,23 +178,49 @@ test("vyn ger demon kundens läge, ingen hjälpruta och banderollen", () => {
   assert.ok(!vyn.slice(vyn.indexOf("export function CrmForhandsvisning")).includes('"/forhandsvisning/crm'));
 });
 
-test("webbplatsbedömningen finns inte i demons data, vad adressen än säger", () => {
-  const iris = las("app/forhandsvisning/crm/svar/iris.ts");
-  assert.match(iris, /const webbSynlig = \(\) =>\s+typeof window !== "undefined" && !arPublikDemo\(window\.location\.pathname\) && /);
-  // Varje ställe som lägger bedömningen i ett svar går genom grinden.
-  for (const m of iris.matchAll(/^.*(?:ut\.webbrevision =|\{ webbrevision, webbniva:).*$/gm)) assert.match(m[0], /webbSynlig\(\)/);
+test("webbplatsbedömningen finns inte i demons kod eller data, vad adressen än säger", () => {
+  // Varje fil förhandsvisningen (och därmed demon) importerar STATISKT ur app/forhandsvisning/crm,
+  // följd i flera led: ingen bär orden. Bedömningen bor i svar/webbforhand.ts, som bara hämtas dynamiskt.
+  const forbjudna = /webbrevision|webbniva|webbpool|BRISTER/;
+  const sedda = new Set<string>();
+  const kö = ["app/forhandsvisning/crm/Forhandsvisning.tsx"];
+  while (kö.length) {
+    const fil = kö.pop()!;
+    if (sedda.has(fil)) continue;
+    sedda.add(fil);
+    const text = las(fil);
+    assert.ok(!forbjudna.test(text), `${fil} bär webbplatsbedömningen men importeras statiskt av demon`);
+    const mapp = fil.slice(0, fil.lastIndexOf("/"));
+    for (const m of text.matchAll(/^import [^;]*? from "(\.{1,2}\/[^"]+)";/gm)) {
+      const delar = `${mapp}/${m[1]}`.split("/");
+      const ut: string[] = [];
+      for (const d of delar) {
+        if (d === "..") ut.pop();
+        else if (d !== ".") ut.push(d);
+      }
+      kö.push(`${ut.join("/")}.ts`);
+    }
+  }
+  assert.ok(sedda.has("app/forhandsvisning/crm/svar/iris.ts") && sedda.has("app/forhandsvisning/crm/svar/listor.ts") && sedda.size > 20, `bara ${sedda.size} filer lästa`);
+  assert.ok(!sedda.has("app/forhandsvisning/crm/svar/webbforhand.ts"));
 
-  const listor = las("app/forhandsvisning/crm/svar/listor.ts");
-  assert.match(listor, /const doljBedomning = \(\) => publikDemo\(\) \|\| /);
-  assert.match(listor, /const synliga = \(\) => \(publikDemo\(\) \? LISTOR\.filter\(\(l\) => l\.kalla !== "webbpool"\) : LISTOR\);/);
+  // Modulen hämtas bara utanför den publika demon, och prövar det själv i varje svar.
+  const vyn = las("app/forhandsvisning/crm/Forhandsvisning.tsx");
+  assert.match(vyn, /if \(!arPublikDemo\(window\.location\.pathname\)\) void import\("\.\/svar\/webbforhand"\)/);
+  const webb = las("app/forhandsvisning/crm/svar/webbforhand.ts");
+  assert.match(webb, /if \(installerad \|\| iDemon\(\)\) return;/);
+  assert.match(webb, /const webbSynlig = \(\) => !iDemon\(\) && fraga\("webb"\) === "1";/);
+  assert.match(webb, /FORHANDSTILLAGG\.dold = \(\) => iDemon\(\) \|\| /);
+  assert.match(webb, /FORHANDSTILLAGG\.listaSyns = \(lista: Lista\) => !iDemon\(\) \|\| lista\.kalla !== "webbpool";/);
+
   // Listorna läses bara genom `synliga()` där ett svar byggs: listningen, en lista, kombinera och import till en lista.
+  const listor = las("app/forhandsvisning/crm/svar/listor.ts");
   const svar = listor.slice(listor.indexOf("export function svaraListor"));
   assert.match(svar, /lists: synliga\(\)\.map/);
   assert.match(svar, /const l = synliga\(\)\.find\(\(x\) => x\.id === m\[1\]\);/);
   assert.match(svar, /filter\(\(id\) => synliga\(\)\.some\(\(l\) => l\.id === id\)\)/);
   assert.ok(!/LISTOR\.(find|map|filter)\(/.test(svar), "ett svar läser listorna förbi synliga()");
-  // Raderna med bedömningen lämnar bara filen genom `dolj` när den ska vara dold.
-  assert.match(svar, /items: doljBedomning\(\) \? items\.map\(dolj\) : items/);
+  assert.match(svar, /items: FORHANDSTILLAGG\.dold\?\.\(\) \? items\.map\(rensa\) : items/);
 });
 
 test("svarsfilernas testlägen i adressen gäller inte i demon", () => {

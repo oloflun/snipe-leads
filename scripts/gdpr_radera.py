@@ -105,13 +105,23 @@ _CRM_ANTECKNING = f"select id from crm_anteckningar where person_id in ({_CRM_PE
 #: användar-id. Vägen från adressen går därför genom auth.users.
 #: Demoförfrågningarna från /boka-demo (snajp-support/app/demoforfragan.py,
 #: Antons beslut 2026-12-03) är också plattformsärenden, med den fasta
-#: rapportören DEMORAPPORTOR och besökarens adress i texten `hande`.
+#: rapportören DEMORAPPORTOR och besökarens adress på EN rad i `hande`:
+#: `E-post: <adress>`. Bara den raden, hel och exakt (skiftlägesokänsligt), räknas:
+#: en delsträng (`a@b.se` i `anna@b.se`) eller en adress som någon annan skrivit
+#: i sitt meddelande träffar inte. Ärendets text byggs så att ingen annan rad kan
+#: se ut så (demoforfragan.py: `_enradig`, `_indraget`).
 _DEMORAPPORTOR = "ee0374f1-32ce-5f2b-b818-00075599199f"
+_DEMOADRESSRAD = "position(lower(E'\\nE-post: ' || %s || E'\\n') in lower(E'\\n' || hande || E'\\n')) > 0"
 _FELRAPPORT = (
     "select id from plattformsarenden where rapportor_user_id in "
     "(select id from auth.users where lower(email) = lower(%s)) "
-    f"or (rapportor_user_id = '{_DEMORAPPORTOR}' and position(lower(%s) in lower(hande)) > 0)"
+    f"or (rapportor_user_id = '{_DEMORAPPORTOR}' and {_DEMOADRESSRAD})"
 )
+
+
+def demoadressrad_traffar(hande: str, epost: str) -> bool:
+    """`_DEMOADRESSRAD` i Python, för testerna: samma jämförelse som Postgres gör."""
+    return f"\nE-post: {epost}\n".lower() in f"\n{hande}\n".lower()
 
 #: Var en e-postadress kan förekomma. Kolumnnamnet är inte samma överallt,
 #: därför en explicit karta i stället för en gissning. Andra fältet är en

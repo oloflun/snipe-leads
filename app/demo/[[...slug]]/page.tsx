@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { CrmForhandsvisning } from "@/app/forhandsvisning/crm/Forhandsvisning";
 import { DemoBesok } from "@/components/demo/DemoBesok";
+import { RensaGammalDemo } from "./RensaGammalDemo";
 import { DEMO_BAS, gammalDemoadress, kandVy } from "@/lib/crm/forhandsvisning";
 import { adressForProdukt, delaDemovag, demobas, demolage, vynFinnsFor } from "@/lib/demo/produkt";
 import { sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
@@ -123,6 +124,8 @@ export default async function Page({ params, searchParams }: Egenskaper) {
       />
       {/* Besöket från en spårad demolänk i ett utskick (app/prova/[token]). */}
       <DemoBesok />
+      {/* Den gamla CRM-listdemons lagring (snajp-demo-crm) tas bort ur besökarens webbläsare. */}
+      <RensaGammalDemo />
     </>
   );
 }

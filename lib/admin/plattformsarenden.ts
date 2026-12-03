@@ -56,6 +56,8 @@ export type AdminArende = {
   hande: string;
   vantade: string;
   har_bild: boolean;
+  /** En demoförfrågan från /boka-demo, inte en felrapport (backendens `adminvy`). */
+  demoforfragan?: boolean;
   handelser: AdminHandelse[];
 };
 
@@ -138,8 +140,9 @@ export function aktorNyckel(aktor: string): string {
 }
 
 /** Antalet öppna ärenden: talet i panelens rad nyckeltal. */
-export function antalOppna(arenden: readonly Pick<AdminArende, "status">[]): number {
-  return arenden.filter((a) => !arAvslutat(a.status)).length;
+export function antalOppna(arenden: readonly (Pick<AdminArende, "status"> & { demoforfragan?: boolean })[]): number {
+  // Demoförfrågningarna (snajp-support/app/demoforfragan.py) är inga felrapporter och räknas inte här.
+  return arenden.filter((a) => !a.demoforfragan && !arAvslutat(a.status)).length;
 }
 
 /* ------------------------------------------------------------ Åtgärderna */
@@ -183,8 +186,16 @@ export function atgard(id: AtgardId): Atgard {
   return hittad;
 }
 
-/** Bytena på en öppnad rad: alla utom det läge ärendet redan står i. */
-export function atgarderFor(status: Arendestatus): Atgard[] {
+/**
+ * Bytena på en öppnad rad: alla utom det läge ärendet redan står i. En demoförfrågan
+ * (`demoforfragan`, snajp-support/app/demoforfragan.py) har ingen kund som läser ett
+ * meddelande och ingen rättning: bara Undersöks och Stäng, utan krav på meddelande.
+ * Besökaren kontaktas på adressen i ärendet, från Snajps inkorg.
+ */
+export function atgarderFor(status: Arendestatus, demoforfragan = false): Atgard[] {
+  if (demoforfragan) {
+    return ATGARDER.filter((x) => (x.id === "undersok" || x.id === "stang") && x.status !== status).map((x) => ({ ...x, kraverMeddelande: false }));
+  }
   return ATGARDER.filter((x) => x.status !== status);
 }
 
