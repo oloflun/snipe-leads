@@ -1,5 +1,12 @@
 # Snipra Status
 
+## 2026-12-03 — Claude — chattwidgeten: del 1 (stabilitet) och del 2 (fylligare svar) i development
+
+- Mergat till `development`: PR #129, #130 och #132. Inget av det finns i `main`.
+- Ej visat: del 2:s svar med riktig modell. Evalsviten (omkring 17 kr) körs före släpp till `main`, med Sebbes ok.
+- Väntar på beslut: högre dygnsbudget för chatten (2 M token räckte till 30–49 svar per kund och dygn) och släppet till `main`.
+- Logg: `session-logs/2026-12-03-session-log.md`.
+
 ## 2026-11-29 — Claude — Snajp CRM: fas 4 klar, fas 5 till 5.3, växlingens kod för Leads, Leads-kunden direkt i det nya
 
 - Grenen `crm` (pushad, inte i development): fas 4 klar; 5.1–5.3 och beställning 5.19; steg 6.1 växlingens kod bakom flaggan `CRM_FOR_KUNDER` och läget per arbetsyta (migration 169).
