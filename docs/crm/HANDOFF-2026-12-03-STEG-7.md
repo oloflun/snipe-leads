@@ -16,7 +16,8 @@ verifierat, och vad som biter.
 |---|---|
 | Gren | `crm-arbete`, PR 131 mot `main`. PR 120 mot `crm` stängs: en PR, enligt Anton |
 | `development` | Sammanslagen i grenen (chattwidgetens stabilitet, PR 129, 130 och 132) |
-| Migrationer i releasen | **172** (testkunden startar provperioden) och **173** (spårad webbplatslänk). Ingen av dem är körd mot någon databas |
+| Migrationer i releasen | **172** (testkunden startar provperioden) och **173** (spårad webbplatslänk). Körda i `development` 2026-12-03 av jobbet `migrera`, inte i `main` |
+| `development` | Kör grenen sedan 2026-12-03 (`508ba20e`). Gamla toppen: taggen `backup/development-fore-steg7-2026-12-03` |
 | Hela typkontrollen, nodtester, rotens tester, backendens svit | Se statusrapportens tabell: körda på slutläget |
 | Kört inloggat mot riktig backend | **Ingenting** |
 | Nödbroms | `GAMLA_GRANSSNITTET=1` på tjänsten `web`: dagens app på `/dashboard`, `/admin` och `/settings`. Prövad utan inloggning |
@@ -54,9 +55,7 @@ vad som bara går att avgöra mot den riktiga tjänsten.
 
 ## 3. Vad som återstår, i ordning
 
-1. **Lägg grenen på `development` och gå igenom allt inloggat** (Antons ja finns, 2026-12-03). Tagga den
-   gamla toppen först. Pushen kör migrationerna 172 och 173 mot development: kontrollera att jobbet
-   `migrera` blev grönt. Gå igenom som testkund: skapa konto med Testa först, en körning, ett utkast som
+1. **Gå igenom allt inloggat i `development`.** Grenen ligger där och migrationerna är körda. Gå igenom som testkund: skapa konto med Testa först, en körning, ett utkast som
    stoppas, testchatten till gränsen på 5, Hämta testmail, låsta inställningar, Starta provperioden,
    adminens undantag, och gamla adresser. Lösenord skriver agenten aldrig: Anton loggar in i webbläsaren,
    eller så skapas ett nytt testkonto i flödet.
@@ -68,8 +67,8 @@ vad som bara går att avgöra mot den riktiga tjänsten.
 ## 4. Inte verifierat
 
 - Inget av det nya är kört inloggat. Grindar, serveråtgärder och omdirigeringar är lästa och testade.
-- Migrationerna 172 och 173 och den nya SQL:en i lagringslagret är inte körda mot Postgres. Testerna kör
-  minneslagret, som speglar SQL:en för hand.
+- Migrationerna 172 och 173 gick igenom i `development`, men funktionerna i dem och den nya SQL:en i
+  lagringslagret är inte anropade mot Postgres än. Testerna kör minneslagret, som speglar SQL:en för hand.
 - Dagens app bakom nödbromsen är inte körd inloggad.
 - Inloggning med Google och Microsoft är inte påslagen i någon miljö. Knapparna kunde inte fungera före i dag.
 - Ingen koppling är prövad mot den riktiga tjänsten.

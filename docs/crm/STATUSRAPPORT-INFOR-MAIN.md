@@ -18,7 +18,9 @@ backend i `development`, rätta det den genomgången hittar, och Antons merge.
 | Tester i roten | 1 579 gröna, 122 överhoppade | samma |
 | Backendens hela svit | 5 709 gröna, 112 överhoppade | samma |
 | Verify på GitHub | Grön på senaste pushen (sammanslagningen med development) | 2026-12-03 |
-| Kört inloggat mot riktig backend | **Ingenting** | |
+| Migrationerna 172 och 173 mot Postgres | Körda i `development` av jobbet `migrera`, gröna | 2026-12-03 |
+| `development` kör grenen | Ja, webben och api är ute. Adresserna prövade utan inloggning: gamla adresser leder vidare, `/gamla/...` nås inte | 2026-12-03 |
+| Kört inloggat mot riktig backend | **Ingenting än**: kräver en inloggning i `development` | |
 
 
 ## Varje sak Anton bett om i sessionen
@@ -60,7 +62,7 @@ se eller granska) · **Pågår** · **Återstår** · **Väntar på Anton**.
 | C5 | Tydligt i onboardingen, banderollen och körningarna, med vägen till provperioden | Klart, sett i bild (bred och telefon) | |
 | C6 | Antons ordalydelse för de två valen | Klart, ordagrant | |
 | C7 | Låsta ytor: Kanaler, Integrationer, Inkorgar, Synk, Utvecklare, Automation. Export och kopiering låsta | Byggt, oberoende granskat, sett i bild (Kanaler, Inkorgar, Utvecklare) | |
-| C8 | Starta provperioden i samma arbetsyta, allt kvar, två månader från den dagen | Byggt, sett i bild | **Migration 172 är inte körd någonstans** |
+| C8 | Starta provperioden i samma arbetsyta, allt kvar, två månader från den dagen | Byggt, sett i bild. Migration 172 körd i `development` | Starten är inte körd inloggad |
 | C9 | Adminens undantag för egna testkunder | Byggt, sett i bild | |
 | C10 | "Pris avtalas innan provperioden tar slut", i texten under paketen | Klart | Villkorssidan och hjälptexten under Faktureringsadress är inte ändrade: till jurist |
 
@@ -78,14 +80,14 @@ se eller granska) · **Pågår** · **Återstår** · **Väntar på Anton**.
 | # | Beställning | Läge | Kvar |
 |---|---|---|---|
 | E1 | Verifiera alla listade kopplingar så långt det går utan Anton | Klart så långt det går: 19 kopplingar, alla har nu tester, fyra fel rättade (`docs/crm/KOPPLINGAR-VERIFIERING-2026-12-03.md`). Värst: knapparna Fortsätt med Google och Microsoft kunde aldrig fungera, och Pipedrives nyckel skrevs i driftloggen | Ingen koppling är prövad mot den riktiga tjänsten: det kräver Antons konton (se nedan). Tre texter som lovar fel rättas nu |
-| E2 | Demolänken i mejlen ska fungera och matcha mottagaren | Byggt: kedjan följd steg för steg, sex fel rättade (`docs/crm/SPARAD-LANK.md`). `/duo-demo` tappade besökstoken, en skanner som bara laddade sidan kunde räknas som besök, och ett besök godtogs utan föregående klick | Oberoende granskat, tio fynd rättade. Migration 173 är inte körd |
+| E2 | Demolänken i mejlen ska fungera och matcha mottagaren | Byggt: kedjan följd steg för steg, sex fel rättade (`docs/crm/SPARAD-LANK.md`). `/duo-demo` tappade besökstoken, en skanner som bara laddade sidan kunde räknas som besök, och ett besök godtogs utan föregående klick | Oberoende granskat, tio fynd rättade. Migration 173 körd i `development` |
 | E3 | Samma spårning som tillägg för kundernas egna webbplatser | Byggt, sett i bild: tillägget Spårad webbplatslänk, inställningen i dialogen Länk i mejlen under Erbjudanden, listan över besök och leadets historik | Tillägget är dolt för kunder tills Anton satt pris (admin kan slå på det per kund). Dataskyddet till jurist |
 | E4 | Den här statusrapporten | Klart, uppdateras löpande | |
 
 ## Det som återstår före merge, i ordning
 
-1. Grenen läggs på `development` (gamla toppen taggas, migrationerna 172 och 173 körs där av sig själva) och
-   allt gås igenom inloggat som testkund: konto med Testa först, en körning, ett utkast som stoppas,
+1. Grenen ligger på `development` sedan 2026-12-03 (gamla toppen: taggen `backup/development-fore-steg7-2026-12-03`).
+   Allt gås igenom inloggat som testkund: konto med Testa först, en körning, ett utkast som stoppas,
    testchatten till gränsen, Hämta testmail, låsta inställningar, start av provperioden, adminens undantag,
    och gamla länkar.
 2. Det genomgången hittar rättas.
@@ -136,7 +138,7 @@ Att göra står i menyn utan räknare.
 ## Inte verifierat, sagt rakt
 
 - Inget av det nya är kört inloggat. Grindar, serveråtgärder och omdirigeringar är lästa och testade, inte körda.
-- Migration 172 och den nya SQL:en i lagringslagret är skrivna men inte körda mot Postgres.
+- Migrationerna 172 och 173 är körda i `development`, men funktionerna i dem och den nya SQL:en i lagringslagret är inte anropade där än.
 - Nödbromsen är inte prövad i en webbläsare.
 - Inloggning med Google och Microsoft genom det nya flödet är inte prövad.
 - Kopplingarna är inte prövade mot de riktiga tjänsterna (se E1).
