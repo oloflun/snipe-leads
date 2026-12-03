@@ -277,18 +277,22 @@ async def alla_samtalsrader(storage: Storage, tenant_id: str, history: list[dict
     ärende än de tre senaste (varje meddelande öppnar ett eget ärende i den
     här kodbasen, se support_agent.py).
     """
+    # history är nyast-först (get_customer_history); vi vill äldst-först.
+    #
+    # .get, inte []: ett ärende utan samtal ger conversation_id = NULL ur
+    # LEFT-joinen i PostgresStorage.get_customer_history. Att kasta här är
+    # oproportionerligt — funktionen anropas EFTER att svaret tagits fram
+    # (support_agent.run_support_agent), så ett KeyError slänger ett redan
+    # betalt LLM-svar och ger kunden ett fel. Ett ärende utan samtal har
+    # inga rader att bidra med; hoppa över det och rendera resten.
+    samtal = [str(t["conversation_id"]) for t in reversed(history) if t.get("conversation_id")]
+    # EN fråga för hela historiken. Förut en per ärende, och funktionen
+    # anropas före och efter varje svar: upp till ungefär fyrtio frågor i rad
+    # i ett samtal med tjugo meddelanden (2026-12-01).
+    meddelanden = await storage.get_messages_for_conversations(tenant_id, samtal) if samtal else {}
     rader: list[str] = []
-    for ticket in reversed(history):  # history är nyast-först (get_customer_history); vi vill äldst-först
-        # .get, inte []: ett ärende utan samtal ger conversation_id = NULL ur
-        # LEFT-joinen i PostgresStorage.get_customer_history. Att kasta här är
-        # oproportionerligt — funktionen anropas EFTER att svaret tagits fram
-        # (support_agent.run_support_agent), så ett KeyError slänger ett redan
-        # betalt LLM-svar och ger kunden ett fel. Ett ärende utan samtal har
-        # inga rader att bidra med; hoppa över det och rendera resten.
-        conversation_id = ticket.get("conversation_id")
-        if not conversation_id:
-            continue
-        for msg in await storage.get_messages(tenant_id, conversation_id):
+    for conversation_id in samtal:
+        for msg in meddelanden.get(conversation_id, []):
             # Migration 066: medarbetarens repliker är inte agentens — samma
             # märkning som support_agent._render_conversation.
             who = (

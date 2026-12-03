@@ -68,6 +68,29 @@ LANGSAMT_MS = 30_000
 #: Fönstret håller högst så här många körningar (skydd mot obegränsat minne).
 _MAX_UTFALL = 2_000
 
+#: Stopp: en besökare som nekas innan något jobb finns (tak, slut budget, full
+#: kö). Så många stopp av SAMMA slag för SAMMA kund inom fönstret ger ett larm.
+#: En enstaka besökare som når sitt tak är taket som gör sitt jobb; tio stopp
+#: på en timme är besökare som inte får hjälp.
+STOPP_FONSTER_SEKUNDER = 60 * 60
+STOPP_MINST = 10
+#: En fråga som väntat i kö längre än så räknas som ett fel i felprocentlarmet,
+#: också om svaret sedan blir bra: besökaren har väntat i över en minut på att
+#: någon ens ska börja.
+KOTID_LARM_S = 60
+#: Högst så här många par av kund och slag hålls i minnet.
+_MAX_STOPPNYCKLAR = 2_000
+
+#: Vad varje slag betyder, för den som läser larmet.
+_STOPPSLAG = {
+    "tak_timme": "en besökares eller en adress tak per timme är nått",
+    "tak_dygn": "en besökares tak per dygn är nått",
+    "tak_kund": "kundens tak per timme för chatten är nått, och alla kundens besökare stoppas",
+    "budget": "kundens dygnsbudget är slut, och alla kundens besökare stoppas till i morgon",
+    "ko_full": "kön är full, och nya frågor tas inte emot",
+    "kunde_inte_ta_emot": "frågor går inte att lägga i kön (Redis)",
+}
+
 
 @dataclass(frozen=True)
 class Utfall:
@@ -127,11 +150,18 @@ _fonster = Felfonster()
 _senaste_larmblock: str | None = None
 
 
+#: Stoppens tidpunkter per (kund, slag), och timblocket för det senaste larmet.
+_stopp: dict[tuple[str, str], deque[float]] = {}
+_stopplarm: dict[tuple[str, str], str] = {}
+
+
 def nollstall() -> None:
-    """Tömmer fönstret och larmminnet. För testerna."""
+    """Tömmer fönstren och larmminnet. För testerna."""
     global _senaste_larmblock
     _fonster.nollstall()
     _senaste_larmblock = None
+    _stopp.clear()
+    _stopplarm.clear()
 
 
 def _timblock(nu: datetime) -> str:
@@ -252,3 +282,80 @@ async def _larma(storage, lage: Lage) -> None:
         )
     except Exception:  # noqa: BLE001
         logger.warning("chattlarm: kunde inte skicka larmet")
+
+
+async def bokfor_stopp(storage, *, tenant_id: str | None, slag: str) -> None:
+    """Bokför att en besökare stoppades innan något jobb fanns. Kastar aldrig.
+
+    `slag` är beskedets kod (tak_timme, tak_dygn, tak_kund, budget, ko_full,
+    kunde_inte_ta_emot), aldrig frågans text. Felprocentlarmet ovan ser bara
+    körningar, så utan den här raden syntes en stoppad besökare ingenstans.
+    """
+    try:
+        logger.warning(
+            "chattstopp slag=%s tenant=%s",
+            slag,
+            tenant_id or "-",
+            extra={"falt": {"handelse": "chattstopp", "slag": slag, "tenant": tenant_id}},
+        )
+        nu = time.monotonic()
+        nyckel = (tenant_id or "-", slag)
+        if nyckel not in _stopp and len(_stopp) >= _MAX_STOPPNYCKLAR:
+            # Hellre ett tappat fönster än ett minne som växer utan gräns.
+            _stopp.pop(next(iter(_stopp)))
+        tider = _stopp.setdefault(nyckel, deque(maxlen=_MAX_UTFALL))
+        tider.append(nu)
+        while tider and tider[0] < nu - STOPP_FONSTER_SEKUNDER:
+            tider.popleft()
+        if len(tider) >= STOPP_MINST:
+            await _larma_stopp(storage, tenant_id, slag, len(tider))
+    except Exception:  # noqa: BLE001 — bokföringen får aldrig fälla ett svar
+        logger.warning("chattlarm: stoppet gick inte att bokföra", exc_info=True)
+
+
+async def _larma_stopp(storage, tenant_id: str | None, slag: str, antal: int) -> None:
+    block = _timblock(datetime.now(timezone.utc))
+    nyckel = (tenant_id or "-", slag)
+    if _stopplarm.get(nyckel) == block:
+        return
+    _stopplarm[nyckel] = block
+
+    minuter = STOPP_FONSTER_SEKUNDER // 60
+    betyder = _STOPPSLAG.get(slag, "okänt slag")
+    mening = (
+        f"Besökare stoppas i chatten: {antal} frågor har nekats de senaste "
+        f"{minuter} minuterna (slag {slag}: {betyder})"
+    )
+    try:
+        from .api.events import log_event
+
+        await log_event(
+            storage,
+            level="warning",
+            source="chat",
+            message=mening,
+            tenant_id=tenant_id,
+            detail={"klass": "chattstopp", "slag": slag, "antal": antal, "fonster_minuter": minuter},
+        )
+    except Exception:  # noqa: BLE001 — larmet får aldrig skugga det som hände
+        logger.warning("chattlarm: kunde inte skriva stopplarmet till platform_events")
+
+    try:
+        from .notifications.prioriterat_mejl import skicka_prioriterat
+
+        await skicka_prioriterat(
+            "Besökare stoppas i chatten",
+            tenant_id=tenant_id or "okänd kund",
+            vad=f"{mening}. Besökarna får ett vänligt besked i stället för ett svar.",
+            varfor=(
+                "Chatten visar aldrig serverns text för besökaren, så det här larmet är "
+                "stället där stoppen syns. Taken står i app/api/rate_limit_db.py och "
+                "budgeten i app/budget.py (SUPPORT_BUDGET_<SLUG>). Är det missbruk gör "
+                "taken sitt jobb; är det riktiga besökare är talen för låga. Sök i api:ts "
+                "logg på handelse=chattstopp."
+            ),
+            lank="/admin/handelser",
+            nyckel=f"chattstopp:{tenant_id or '-'}:{slag}:{block}",
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("chattlarm: kunde inte skicka stopplarmet")

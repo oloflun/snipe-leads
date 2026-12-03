@@ -48,6 +48,32 @@ har en byggd motsvarighet i `/crm`, bakom flaggor som står av. Ingen flagga sä
 
 ---
 
+## 2026-12-03 — Chattens svar följer frågan i längd, och varje delfråga söks för sig (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Supportsvarets längd följer frågan i stället för "sikta på 40–120
+ord": en till tre meningar för en ja/nej-fråga eller en enskild uppgift, det
+direkta svaret och sedan förklaringen ur källorna (upp till omkring 200 ord)
+för en hur-, varför- eller jämförelsefråga, och ett stycke per fråga när
+kunden ställer flera. Aldrig längre än källorna bär. Chatten hämtar 5 träffar
+per sökfråga i stället för 3 och högst 8 artiklar i stället för 5, triagen
+skriver 2–4 sökord, och flera frågor i samma meddelande söks och besvaras var
+för sig. Modellen byts inte.
+
+**Resonemanget.** Sebbe 2026-12-01 om supportwidgeten: "Support-widgeten ska
+vara smart, stort ordförråd [...] och ska kunna koppla snabbare till vad
+kunden frågar specifikt. Den måste kunna detaljera och förklara väl." Evalsviten
+2026-11-18 gav 48 av 50 godkända men svar på 33 ord i median, eftersom
+grundprompten bad om korta svar och sökningen hämtade lite. Sebbe hoppade över
+frågorna och bad om designen direkt 2026-12-03, och godkände den samma dag
+("Ja, bygg"). En starkare modell valdes bort: Antons beslut, och dygnsbudgeten
+bromsar redan. Uppskattad kostnad omkring 7 % fler token per svar, inte mätt.
+
+**I koden.** Grundprompten §8.2 och `agent-core/overlays/support-conversation.md`
+(längden), `KB_TRAFFAR_PER_FRAGA`, `KB_TAK`, `MAX_DELFRAGOR` och triagens
+`delfragor` i `app/agent/support_agent.py`. Mejlflödet har kvar sitt tak (7,
+`KB_TAK_MEJL`). Evalsvitens formattak är 1 450 tecken, och sviten har åtta nya
+fall (`forklara`, `flera`). Design: `docs/PLAN-CHATT-SVAR-2026-12-03.md`.
+
 ## 2026-12-02 — Anton tar över bygget, och en PR mot main (Sebbe)
 
 **Beslutet (Sebbes ord 2026-12-02).** "när du är klar med detta så comiita, pusha och gör en pr till main och
@@ -396,6 +422,76 @@ begäran med `is_test`, `arbetsyta` och `sida` satta gav ett testmärkt ärende 
 backenden med kundens nyckel, och ett omärkt när den gick genom webbens anonyma väg. Chatten på
 `/support` är sedd i bild med fråga och svar genom den ändrade vägen, 1440 och 390, utan konsolfel.
 Bilderna visar inget nytt: ändringen har ingen yta, och det var det som skulle ses.
+## 2026-12-01 — Chatten ska tåla 100 frågor och många besökare, utan felkoder och utan att låsa sig (Sebbe; talen är Claudes förslag)
+
+**Beslut.** Taken för den anonyma chatten räknas i frågor i stället för
+LLM-anrop och höjs: 150 frågor per chattsession och timme, 500 per dygn, 600
+per adress och timme, och 400 per kund och timme på en egen räknare
+(`SUPPORT_CHATT_TIMTAK_<SLUG>` per kund). Den publika demon behåller sina tal
+(20, 60 och 40). Tolv svar tas fram åt gången i stället för fyra, och den som
+väntar i kö får veta det. Chatten visar bara egna besked på besökarens språk,
+aldrig serverns text eller en statuskod. En fråga som fallit går att skicka
+igen direkt, och ett svar som dröjer läggs in i samtalet när det kommer.
+
+**Resonemanget.** Sebbe 2026-12-01 om supportwidgeten: "Den får inte ge
+felkoder eller bli slö efter 100 frågor. Säkerställ att den inte låser sig.",
+och "Den ska kunna hantera många olika frågor samtidigt." Genomgången samma dag
+visade att en besökare stoppades efter ungefär 20 frågor per timme (taken
+räknade LLM-anrop, och ett svar är runt fem), att fyra svar togs fram åt
+gången, att "Oväntat svar från servern (status N)." och "Tidsgräns överskriden
+(10 min)." kunde hamna i chattbubblan, och att samma frågetext kunde svara med
+ett dött jobb i upp till en timme. Sebbe godkände designen med talen
+2026-12-01 ("Ja, godkänn"). Talen är Claudes förslag och har inte mätts mot
+riktig trafik.
+
+Samma beställning ber också om smartare och fylligare svar och om snabbare
+lärande. Det är egna delar som inte är påbörjade: de ändrar vad agenten läser
+och skriver och kräver mätning före och efter.
+
+**Ersätter.** Talen i beslutet 2026-12-01 "Den anonyma chatten får tak per
+besökare och ett dubbelsändningsskydd". Skyddet i övrigt står kvar.
+
+**Inte beslutat.**
+- **Dygnsbudgetens storlek.** Budgeten är det tak som nås först: produktionens
+  2 miljoner tokens per kund och dygn räcker till ungefär 75 svar, räknat ur
+  `docs/KOSTNADER-SPRAKMODELL.md`. Hundra frågor i ett samtal går alltså inte
+  att nå i produktionen förrän budgeten höjs för kunden. Förslaget är 20
+  miljoner tokens per dygn för kunder med widgeten (omkring 120 kr per kund och
+  dygn som mest). Kostnadstaken är Antons (2026-11-21).
+- **Vart grenen ska.** Arbetet ligger på `widget/chatt-stabilitet`, skapad från
+  `development`. Antons handoff 2026-11-30 säger att `development` ska ligga
+  orörd. Grenen är inte pushad.
+- **Provet mot development med riktig modell.** Se "Inte visat" nedan.
+
+**Visat och inte visat.** Lokalt, genom Next-proxyn som widgeten, mot
+fejkmodell med en sekunds paus per steg, tolv arbetare, minneslagring och en
+Redis-ersättare (`scripts/chattprov.py`, `snajp-support/lokal_chattprov.py`):
+100 frågor i ett samtal gav 100 svar utan att någon nekades, med medianen 4,36
+sekunder för de tio första och 4,15 för de tio sista. Trettio besökare med tre
+frågor var gav 90 svar utan att någon nekades, också med alla bakom samma
+adress; längsta väntan var 16 sekunder. Inte visat: Postgres (testerna i
+`tests/db` är skrivna men körs först i CI), en riktig modell, en riktig Redis
+(gränsen för kölängden och återhämtningen efter ett Redis-avbrott), och att
+Railways kant ger två besökare olika adress.
+
+Avbrottsprovet hittade ett fel som fanns sedan förut och som är rättat här:
+startade Redis om utan sina data letade köns läsare efter en grupp som inte
+fanns, för alltid, och nya frågor lades i en ström som ingen läste.
+
+**I koden.** `snajp-support/app/api/rate_limit_db.py` (`anonyma_chattscopes`,
+`chatt_kundtak`, `Scope.per_fraga`), `app/api/chat.py` (kön, koderna,
+`uppgivet_strom_jobb`, `KOTID_GRANS_S`), `app/jobs/store.py`
+(`hitta_reserverat`, `slapp_reservation`, `kotid_s`), `app/jobs/stream.py`
+(`kolangd`, `_aterskapa_grupp`), `app/chattlarm.py` (`bokfor_stopp`),
+`app/minne/arbetsminne.py` och `app/storage/*` (historiken i en fråga),
+`lib/snajp/chattbesked.ts`, `lib/snajp/chattfas.ts`, `lib/snajp/samtalslista.ts`,
+`lib/snajp/anonymtak.ts`, `components/snajp/SupportChat.tsx`,
+`scripts/overvakning.py` (`WIDGET_NYCKEL`). Design:
+`docs/PLAN-CHATT-STABILITET-2026-12-01.md`. Guide: `docs/WIDGET.md`.
+
+En sak att känna till för den som anropar api:t direkt: felsvaren från
+`POST /api/chat` (403, 429, 503) har nu formen
+`{"detail": {"message": ..., "kod": ...}}`, förut en sträng.
 
 ---
 
@@ -454,6 +550,9 @@ utanför Railway, `LOG_FORMAT=json` i main, gallring och reservmodell
 ---
 
 ## 2026-12-01 — Den anonyma chatten får tak per besökare och ett dubbelsändningsskydd (Sebbe; talen är Claudes förslag)
+
+*Talen nedan ersattes samma dag av beslutet "Chatten ska tåla 100 frågor och
+många besökare": taken räknas i frågor och är högre. Skyddet i övrigt gäller.*
 
 **Beslut.** Widgeten och kundernas chattlänkar får egna tak per chattsession
 (100 LLM-anrop per timme, 300 per dygn) och per adress (200 per timme), ovanpå

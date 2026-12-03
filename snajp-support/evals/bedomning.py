@@ -34,7 +34,9 @@ def _grupper_uppfyllda(grupper: list[list[str]], text: str) -> bool:
 
 # -- Support -------------------------------------------------------------------
 
-SUPPORT_MAX_TECKEN = 1200
+#: 1 200 fram till 2026-12-03. Förklarande svar får vara upp till omkring 1 400
+#: tecken (del 2, docs/PLAN-CHATT-SVAR-2026-12-03.md); webbkanalen klipper vid 1 500.
+SUPPORT_MAX_TECKEN = 1450
 
 
 def bedom_support(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:

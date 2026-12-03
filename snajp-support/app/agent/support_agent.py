@@ -445,6 +445,8 @@ def _normalisera_triage(triage: Any) -> dict[str, Any]:
     - ja/nej-fälten: riktiga sanningsvärden, även ur "true"/"nej". Ett värde
       som inte går att tolka tas bort, vilket koden läser som "inget sagt".
     - `kundfakta`: lista med text.
+    - `delfragor`: lista med högst MAX_DELFRAGOR olika frågor, eller tom. En
+      enda fråga är ingen uppdelning och ger en tom lista.
     Övriga fält lämnas som de är; de har redan egna skydd där de läses.
     """
     ut: dict[str, Any] = dict(triage) if isinstance(triage, dict) else {}
@@ -478,6 +480,18 @@ def _normalisera_triage(triage: Any) -> dict[str, Any]:
         for f in (fakta if isinstance(fakta, list) else [])
         if isinstance(f, (str, int, float)) and not isinstance(f, bool) and str(f).strip()
     ]
+
+    fragor = ut.get("delfragor")
+    if isinstance(fragor, str):
+        fragor = [fragor]
+    delfragor: list[str] = []
+    for fraga in fragor if isinstance(fragor, list) else []:
+        if not isinstance(fraga, str):
+            continue
+        fraga = " ".join(fraga.split())[:200]
+        if fraga and fraga.casefold() not in {f.casefold() for f in delfragor}:
+            delfragor.append(fraga)
+    ut["delfragor"] = delfragor[:MAX_DELFRAGOR] if len(delfragor) >= 2 else []
     return ut
 
 
@@ -560,12 +574,18 @@ def _textfalt(utdata: dict[str, Any], falt: str) -> str:
     return ""
 
 
+#: Träffar per sökfråga i chatten. search_kb:s standard är 3, vilket gav för
+#: tunt underlag för förklarande svar (del 2, docs/PLAN-CHATT-SVAR-2026-12-03.md).
+KB_TRAFFAR_PER_FRAGA = 5
+
+
 async def _sok_kb(
     storage: Storage,
     tenant_id: str,
     fraga: str,
     *,
     urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+    med_embedding: bool = True,
 ) -> list[dict[str, Any]]:
     """En KB-sökning, med embedding när det går och fulltext annars.
 
@@ -583,29 +603,39 @@ async def _sok_kb(
     sökningen tillbaka på fulltext, precis som förut — i den här kodbasen har
     embeddings dessutom aldrig lyckats i praktiken (se `embedding_dimensions`
     i config.py), så fulltextvägen är den som faktiskt körs.
+
+    `med_embedding=False` för delfrågorna: varje embedding är ett API-anrop,
+    och hela meddelandet har redan sökts den vägen.
     """
     fraga = (fraga or "").strip()
     if not fraga:
         return []
     embedding = None
-    try:
-        from .embeddings import embed_text
+    if med_embedding:
+        try:
+            from .embeddings import embed_text
 
-        embedding = await embed_text(fraga)
-    except Exception:  # noqa: BLE001 — utan embeddings används fulltext-fallback
-        embedding = None
+            embedding = await embed_text(fraga)
+        except Exception:  # noqa: BLE001 — utan embeddings används fulltext-fallback
+            embedding = None
     if urval is None:
-        return await storage.search_kb(tenant_id, fraga, embedding=embedding)
+        return await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_TRAFFAR_PER_FRAGA)
     traffar = await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_URVALSTAK)
     return urval(traffar)[:KB_SOKTAK]
 
 
-#: Fler träffar än search_kb:s standard när flera sökfrågor slås ihop. Varje
-#: artikel betalas i varje steg som läser underlaget, så taket är lågt.
-KB_TAK = 5
-#: search_kb:s standard, och hur många som hämtas inför ett urval (se _sok_kb).
+#: Högst så många artiklar i chattens underlag när flera sökfrågor slås ihop.
+#: Varje artikel betalas i varje steg som läser underlaget. 5 fram till
+#: 2026-12-03; 8 räcker till en förklaring eller tre delfrågor med två
+#: artiklar var, och kostar omkring 1 500 token mer per svar med Livrustnings
+#: korta artiklar (docs/PLAN-CHATT-SVAR-2026-12-03.md). Mejlflödet har eget tak.
+KB_TAK = 8
+#: Hjälpens urval (se _sok_kb): så många blir kvar efter urvalet, och så många hämtas inför det.
 KB_SOKTAK = 3
 KB_URVALSTAK = 8
+
+#: Högst så många delfrågor ur triagen söks var för sig.
+MAX_DELFRAGOR = 3
 
 
 def _artikelnyckel(artikel: dict[str, Any]) -> str:
@@ -623,6 +653,37 @@ def _sla_ihop(forsta: list[dict[str, Any]], andra: list[dict[str, Any]]) -> list
         sedda.add(nyckel)
         ut.append(artikel)
     return ut[:KB_TAK]
+
+
+def _rattvis_ihopslagning(
+    artiklar: list[dict[str, Any]], per_fraga: list[list[dict[str, Any]]], tak: int
+) -> list[dict[str, Any]]:
+    """`artiklar` plus varje frågas bästa NYA träffar, högst två per fråga.
+
+    Ordningen avgör vad som viker när taket nås, och omkörningen vid miss
+    ersätter listans SISTA artiklar. Därför: hela meddelandets bästa träff,
+    sedan varje frågas bästa, sedan varje frågas näst bästa, och hela
+    meddelandets övriga sist. Dev-testet 2026-10-06 tappade Gmail-frågans
+    artikel just för att frågornas träffar låg sist och ersattes.
+    """
+    ut: list[dict[str, Any]] = []
+    sedda: set[str] = set()
+
+    def _lagg_till(artikel: dict[str, Any]) -> None:
+        if _artikelnyckel(artikel) not in sedda:
+            sedda.add(_artikelnyckel(artikel))
+            ut.append(artikel)
+
+    for artikel in artiklar[:1]:
+        _lagg_till(artikel)
+    for _ in range(2):  # första varvet: varje frågas bästa; andra: näst bästa
+        for traffar in per_fraga:
+            nya = [a for a in traffar if _artikelnyckel(a) not in sedda]
+            if nya:
+                _lagg_till(nya[0])
+    for artikel in artiklar[1:]:
+        _lagg_till(artikel)
+    return ut[:tak]
 
 
 def _korta_svar(svar: str, tak: int) -> str:
@@ -1384,11 +1445,19 @@ async def run_support_agent(
             "sprak (ISO 639-1-koden för språket i kundens meddelande, t.ex. "
             "\"sv\", \"en\", \"ar\". \"sv\" när du är osäker eller meddelandet är för "
             "kort för att avgöra), "
+            # Del 2, 2026-12-03: 2–4 sökord i stället för "gärna ett synonymt
+            # ord". Kundens vardagsord och artikelns fackord delar ofta inga
+            # ordstammar, och fulltexten ORar orden.
             "sokfraga_sv (kundens fråga som en kort svensk sökfråga för "
             "kunskapsbasen, ÄVEN när meddelandet redan är på svenska: kärnan i "
-            "frågan med de ord en hjälpartikel troligen har i rubriken, gärna med "
-            "ett synonymt ord, t.ex. \"betalningsmetoder betalsätt\" eller "
-            "\"leveranstid frakt\"; tom sträng bara när meddelandet inte är en fråga)."
+            "frågan som 2–4 sökord eller korta fraser — kundens eget ord, det "
+            "vardagliga ordet och fackordet en hjälpartikel troligen använder, "
+            "t.ex. \"betalningsmetoder betalsätt faktura\" eller "
+            "\"hjärtstartare AED defibrillator\"; tom sträng bara när "
+            "meddelandet inte är en fråga), "
+            "delfragor (lista: när meddelandet innehåller FLERA olika frågor, "
+            "varje fråga för sig som en kort svensk sökfråga, i kundens ordning, "
+            "högst tre. Tom lista när meddelandet bara är en fråga)."
         ),
         case_context=case_context,
     )
@@ -1518,6 +1587,21 @@ async def run_support_agent(
         if any(_artikelnyckel(a) not in {_artikelnyckel(b) for b in articles} for a in med_sidan):
             articles = _sla_ihop(med_sidan, articles)
             kb_forsok.append(f"med sidans namn ({sidord!r})")
+    # Del 2, 2026-12-03: flera frågor i samma meddelande söks var för sig, så
+    # att varje fråga får sina egna artiklar i underlaget. Fulltext utan
+    # embedding och samtidigt: databasfrågor, inga API-anrop.
+    delfragor: list[str] = triage["delfragor"]
+    if delfragor:
+        per_fraga = await asyncio.gather(
+            *(_sok_kb(storage, tenant_id, f, urval=kb_urval, med_embedding=False) for f in delfragor),
+            return_exceptions=True,
+        )
+        for fel in (t for t in per_fraga if isinstance(t, BaseException)):
+            logger.warning("En delfrågas KB-sökning misslyckades: %s", type(fel).__name__)
+        articles = _rattvis_ihopslagning(
+            articles, [t for t in per_fraga if isinstance(t, list)], KB_TAK
+        )
+        kb_forsok.append(f"delfrågor ({len(delfragor)})")
     if not articles:
         bredare = _forenklad_fraga(subject, message)
         if bredare:
@@ -1849,6 +1933,16 @@ async def run_support_agent(
             "hjälper kunden vidare (vad hen kan göra nu, eller en kort fråga om "
             "något närliggande), hämtat ur kunskapsbasen eller ärendet — inte en "
             "standardfras. Ren text, ingen markdown. Returnera JSON: draft (svenska)."
+        )
+    # Del 2, 2026-12-03: flera frågor besvaras var för sig. Inte vid en
+    # överlämning (svaret ska vara kort) eller en avgränsning (svarar inte).
+    if len(delfragor) >= 2 and svarslage not in ("overlamna", "avgransa"):
+        uppgift += (
+            " Kunden ställer flera frågor: "
+            + "; ".join(f"{nr}) {fraga}" for nr, fraga in enumerate(delfragor, 1))
+            + ". Besvara var och en, i den ordningen, med ett kort stycke per "
+            "fråga. Saknar en av dem källa: säg det för just den frågan och "
+            "svara på de andra."
         )
     # Mallformat-spärren gäller ALLA språk (2026-10-05): den stod bara i den
     # icke-svenska varianten, och i skarptest svarade utkaststeget på svenska

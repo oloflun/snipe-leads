@@ -31,8 +31,15 @@ och testade. Det som stoppar skarp drift är inte widgeten utan det runt den:
 4. **Dataskyddet är inte klart.** Personuppgiftsbiträdesavtalet är enligt
    `docs/pilot_onboarding.md` ett ogranskat utkast, gallringsperioden är inte
    beslutad, och ingen gallring körs (`docs/dpia_supportagenten.md`).
-5. **Dygnsbudgeten är inte satt** (`SUPPORT_BUDGET_LIVRUSTNING`). Utan den är
-   kundens timtak den enda spärren mot den som byter både session och adress.
+5. **Dygnsbudgeten räcker bara till ungefär 75 svar per dygn.** *Rättat
+   2026-12-01:* den första versionen av rapporten sa att budgeten inte var
+   satt. `SUPPORT_BUDGET_LIVRUSTNING` är mycket riktigt inte satt i `main`, men
+   det globala taket `SUPPORT_DAILY_TOKEN_BUDGET` på 2 miljoner tokens gäller
+   för kunden (läst ur Railway 2026-12-01; uppgiften byggde på en
+   ögonblicksbild från 2026-11-19, före taket sattes). Ett svar kostar ungefär
+   27 000 tokens, räknat ur `docs/KOSTNADER-SPRAKMODELL.md`. Budgeten skyddar
+   alltså, men den stoppar också alla Livrustnings besökare efter ungefär 75
+   svar på ett dygn.
 
 Villkoren för GO står i avsnitt 8.
 
@@ -72,7 +79,7 @@ Besluten står i `docs/BESLUT.md` (2026-11-30 och 2026-12-01).
 | Redis nere: chatten fortsätter | **Delvis.** Vid uppstart faller api:t tillbaka på minnet. Faller Redis under drift svarar api:t 503 tills det är tillbaka; besökaren får då omförsök och ett vänligt besked |
 | Modellen ger 429/5xx/tidsgräns: omförsök och reservväg | **Delvis.** Omförsök finns (`step_runner.py`). **Ingen reservmodell** |
 | Aldrig tom ruta eller evig laddare | Uppfyllt, prövat med api:t respektive hela webben avstängd |
-| Tak per IP och session, meddelandelängd, botskydd, tak per session och dygn | Uppfyllt, utom att botskyddet är enkelt (ingen captcha) och att dygnsbudgeten per kund inte är satt |
+| Tak per IP och session, meddelandelängd, botskydd, tak per session och dygn | Uppfyllt, utom att botskyddet är enkelt (ingen captcha). Dygnsbudgeten gäller genom det globala taket (rättat 2026-12-01, se avsnitt 1 punkt 5) |
 | Strukturerad logg och larm på felprocent | Uppfyllt i kod. `LOG_FORMAT=json` är inte satt i `main` |
 | Strikt kundisolering, IDOR | Uppfyllt enligt kod och test. Samma `klient_id` från en annan session ger aldrig någon annans jobb |
 | CORS och CSP | Uppfyllt. Sajten har ingen CSP att ta hänsyn till |
@@ -151,7 +158,9 @@ I den här ordningen:
    de fem startfrågorna.
 4. Personuppgiftsbiträdesavtalet är granskat och registrerat, och en
    gallringsperiod är beslutad och påslagen för Livrustning.
-5. `SUPPORT_BUDGET_LIVRUSTNING` och `LOG_FORMAT=json` sätts i `main`.
+5. `SUPPORT_BUDGET_LIVRUSTNING` sätts i `main` till ett tal som räcker för
+   den trafik kunden ska tåla (det globala taket ger ungefär 75 svar per dygn),
+   och `LOG_FORMAT=json` sätts.
 6. Adresstaket provas från två nät.
 7. `NEXT_PUBLIC_SNAJP_WIDGET_URL` i Livrustnings Vercel-projekt byts till
    `https://www.snajp.se`, och sajten driftsätts om.
@@ -162,3 +171,100 @@ under drift. De två sista ändrar hur agenten körs och ska mätas före och ef
 
 Vill man stänga av widgeten: ta bort `NEXT_PUBLIC_SNAJP_WIDGET_NYCKEL` i
 Livrustnings Vercel-projekt och driftsätt om.
+
+## 9. Tillägg 2026-12-01: chatten ska tåla 100 frågor och många besökare
+
+Efter rapporten beställde Sebbe att widgeten "får inte ge felkoder eller bli
+slö efter 100 frågor", ska "kunna hantera många olika frågor samtidigt", och
+att vi ska "säkerställa att den inte låser sig". Arbetet ligger på grenen
+`widget/chatt-stabilitet` och är inte släppt till någon miljö. Design:
+`docs/PLAN-CHATT-STABILITET-2026-12-01.md`. Beslut: `docs/BESLUT.md` 2026-12-01.
+
+**Det som ändrats** står i `docs/WIDGET.md` (Skyddet mot missbruk, Drift och
+larm): taken räknas i frågor och är högre, tolv svar tas fram åt gången, kön
+ger ett besked, chatten visar bara egna besked på besökarens språk, en fallen
+fråga går att skicka igen, och ett sent svar läggs in när det kommer.
+
+**Prov, lokalt** (`scripts/chattprov.py` genom Next-proxyn, fejkmodell med en
+sekunds paus per steg, tolv arbetare, minneslagring, Redis-ersättare):
+
+| Prov | Utfall | Fil |
+|---|---|---|
+| 100 frågor i ett samtal | 100 svar, ingen nekad. Median 4,36 s för de tio första, 4,15 s för de tio sista | `prov-100-fragor-lokalt.json` |
+| 30 besökare, tre frågor var, olika adresser | 90 svar, ingen nekad. Median 11,7 s, längsta 16,4 s. 45 såg "din fråga står på tur" | `prov-30-besokare-lokalt.json` |
+| Samma, alla bakom en adress | 90 svar, ingen nekad. Median 11,4 s, längsta 15,6 s | `prov-30-besokare-samma-adress-lokalt.json` |
+| Redis stoppad mitt i ett prov | Under avbrottet: 503 med vänlig text, chatten visar det allmänna beskedet. Pågående frågor föll inom sekunder, ingen hängde | inte sparad |
+
+**Ett fel hittades i avbrottsprovet och är rättat.** Startade Redis om utan
+sina data letade köns läsare efter en grupp som inte fanns, för alltid: nya
+frågor togs emot men ingen läste dem förrän api:t startades om. Felet fanns
+sedan förut och gällde också leadsens kö. Test:
+`tests/test_chatt_strom.py::test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data`.
+
+**Inte visat:**
+
+- **100 frågor i ett samtal med riktig modell.** Provet i development
+  2026-12-02 (se sist i avsnittet) stoppades av dygnsbudgeten efter 49 svar.
+  Svarstiden i ett långt samtal är alltså mätt över 49 frågor, inte 100.
+- **Tolv arbetare under ihållande last.** 30 samtidiga frågor gick igenom mot
+  riktig modell. Flera vågor i följd (30 besökare med tre frågor var) är inte
+  körda, eftersom budgeten tog slut.
+- **Hela provet mot Postgres.** De lokala proven med 100 frågor och 30 besökare
+  är körda mot minneslagring. Proven i development gick mot Postgres, men nådde
+  bara 49 frågor i ett samtal och 30 samtidiga.
+- **En verklig omstart av Redis i driften.** Se nedan vad CI visar och inte visar.
+- **100 frågor på ett dygn, i development eller produktionen.** Dygnsbudgeten
+  på 2 M token räckte till 49 korta svar hos `testkund` och 30 fylligare hos
+  `livrustning`, inte de ungefär 75 som designen räknade med. Det är ett värde
+  i Railway och ett beslut om kostnad, inte kod.
+- **Besökarens adress bakom Railways kant**, som förut (avsnitt 7).
+
+**Visat i CI 2026-12-02** (PR #129, efter att grenen pushats):
+
+| Vad | Utfall |
+|---|---|
+| Taken och historikens fråga mot Postgres 17 (`tests/db/test_chattak_db.py`, `test_samtalsrader_db.py`) | Tre tester gröna. De stod först inte i databasstegets lista i `verify.yml` och hoppades över också i CI; det är rättat, och ett överhoppat test fäller steget |
+| Kölängden mot Redis 7 (`tests/redisprov`) | Gruppens `lag` är antalet poster som ingen arbetare fått: 5 efter fem frågor, 3 när två lämnats ut |
+| Gränsen på 150 väntande, hela vägen genom `POST /api/chat` mot Redis 7 | Med 151 väntande: 429 med koden `ko_full`, inget läggs i kön. Med 150: frågan tas emot |
+| Läsaren när Redis tappat sina data mitt i en blockerande läsning | Nästa fråga kördes efter 0,10 s |
+| Samma, med varje anslutning bruten samtidigt | Nästa fråga kördes efter 0,05 s, och kön fungerade som vanligt efteråt |
+
+Redis-proven körs i varje CI-körning från och med nu (tjänstcontainer `redis:7`).
+Docker gick inte att köra på utvecklingsdatorn (WSL saknas), därför görs provet där.
+
+Det CI **inte** visar om Redis: en verklig omstart, där Redis är borta i flera
+sekunder och anslutningarna vägras under tiden (provet bryter anslutningarna och
+tömmer databasen, men tjänsten står kvar), och vilken version Railway kör.
+Kölängden kräver Redis 7 eller nyare. På en äldre saknas fältet `lag`, gränsen
+gäller då aldrig, och `chattko.vantande` i `/health/ready` visar `null` i
+stället för ett tal. Det ska läsas av i development när grenen är driftsatt där.
+
+Ett test föll i den första CI-körningen utan att något var fel i koden:
+`test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data` väntade tre sekunder,
+och CI:s fakeredis (2.41) blockerar läsningen i fem. Testet kortar nu läsningens
+väntan i stället.
+
+**Prov i development med riktig modell 2026-12-02** (commit `eb2c91e`,
+`gemini-3.5-flash-lite`, Postgres, Redis, tolv arbetare, `scripts/chattprov.py
+--utan-adress` genom webbens proxy):
+
+| Prov | Utfall |
+|---|---|
+| 100 frågor i ett samtal, `testkund` | 49 svar, sedan 51 nekade med koden `budget` (429 inom 0,3 s). Inget jobb föll, ingen fråga blev hängande. Median 5,8 s, längst 7,2 s. De tio första 5,8 s, de tio sista 6,9 s: kvot 1,19 mot gränsen 1,2 |
+| 30 besökare samtidigt, en fråga var, `livrustning` | 30 svar, ingen nekad, inget fel. Median 10,8 s, längst 15,9 s. Svaren kom i tre omgångar (omkring 7, 11 och 15 s), sex besökare fick köbeskedet |
+| 100 frågor i ett samtal, `livrustning`, direkt efteråt | Inget svar: budgeten var slut efter de 30. 90 nekade med `budget`, de tio sista med `tak_timme` från proxyns skurspärr, eftersom nekade frågor skickas om utan väntan |
+| `chattko.vantande` i `/health/ready` | Ett tal (0) före och efter proven. Railways Redis har alltså fältet `lag`, och gränsen på 150 gäller där |
+
+Att läsa utfallen med:
+
+- Kravet "100 frågor i ett samtal" är **inte** visat med riktig modell. Det som
+  stoppade var budgeten, och chatten gav då ett eget besked och ingen felkod.
+- Svarstiden steg mot slutet av de 49 frågorna (5,8 till 6,9 s). Kvoten håller
+  sig under gränsen, men marginalen är liten och mätningen kort.
+- 45 av `testkund`s 49 svar var korta överlämningar (130 tecken i median),
+  eftersom kunden nästan saknar kunskapsbas. `livrustning`s 30 svar var
+  fylligare (334 tecken i median, ingen överlämning) och drog budgeten fortare.
+- Leverantören avvisade inget anrop vid tolv samtidiga. Det är prövat med en
+  våg om 30 frågor, inte med ihållande last.
+- Proven lade 49 testärenden hos `testkund` och 30 hos `livrustning` i
+  development.

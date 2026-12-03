@@ -318,6 +318,15 @@ class Storage(Protocol):
         self, tenant_id: str, conversation_id: str
     ) -> list[dict[str, Any]]: ...
 
+    async def get_messages_for_conversations(
+        self, tenant_id: str, conversation_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Meddelandena för flera samtal med EN fråga, per samtal och i samma
+        ordning som get_messages. Ett samtal utan meddelanden, ett okänt
+        samtal och en annan kunds samtal saknas i svaret. Tom lista in ger {}
+        utan databasanrop."""
+        ...
+
     # -- Trial (migration 074) ----------------------------------------------
 
     async def list_trial_paminnelse_kandidater(self, *, idag: date) -> list[dict[str, Any]]:
