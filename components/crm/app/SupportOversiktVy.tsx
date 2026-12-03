@@ -97,7 +97,7 @@ function Underrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
  * 409 ej aktiverad visas som Din arbetsyta aktiveras, aldrig som ett fel.
  */
 export function SupportOversiktVy({
-  bas = "/crm"
+  bas = "/dashboard"
 }: Readonly<{
   /** Den publika demon (/demo). Sedan steg 5.11 skiljer inget: Lärande finns där med exempeldata. */
   publikDemo?: boolean;
@@ -107,7 +107,7 @@ export function SupportOversiktVy({
   const tal = useTal();
   const { isPlatformAdmin, vy } = useDashboard();
   /** Ärenden (steg 5.7) och Lärande (steg 5.11), under samma rot som vyn. */
-  const arenden = `${bas}/kundtjanst/arenden`;
+  const arenden = `${bas}/support/arenden`;
   const larande = (id: string) => `${bas}/larande?forslag=${encodeURIComponent(id)}`;
   const svar = useSvar<Svar>(() => irisAnrop<Svar>("/support/oversikt"));
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
@@ -518,7 +518,7 @@ export function SupportOversiktVy({
                     </div>
                     {/* Länken kapas aldrig i 390: rubriken får radbrytas i stället. */}
                     <span className="shrink-0">
-                      <Kortlank label={text({ sv: "Överlämnade", en: "Handed over" })} href={`${bas}/kundtjanst/overlamnade`} />
+                      <Kortlank label={text({ sv: "Överlämnade", en: "Handed over" })} href={`${bas}/support/overlamnade`} />
                     </span>
                   </div>
                   <Text type="supporting" color="secondary">

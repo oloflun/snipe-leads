@@ -20,7 +20,7 @@ import { useInstallation } from "@/lib/pwa";
  *
  * Manifestet (app/manifest.ts), service workern (public/sw.js), offlinesidan
  * (public/offline.html) och rutan i sidfoten (components/InstalleraApp.tsx, monterad
- * i rotlayouten och därför också under /crm) är oförändrade. Det här lägger bara
+ * i rotlayouten och därför också under /dashboard) är oförändrade. Det här lägger bara
  * till samma val i CRM:ets meny och ett besked i CRM:ets form.
  */
 

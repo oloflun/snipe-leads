@@ -21,6 +21,7 @@
 
 import { FORHANDSTILLAGG } from "./forhandstillagg";
 import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
+import { webbesokFor } from "./webblank";
 
 export type Rad = {
   id: string;
@@ -146,7 +147,8 @@ function tidslinje(r: Rad) {
     ...UPPGIFTER.filter((u) => u.prospect_id === r.id).map((u) => ({ typ: "uppgift", nar: iso(5), rubrik: u.titel, text: u.forfaller, id: u.id, klar: u.klar })),
     { typ: "skapad", nar: r.created_at, rubrik: r.company_name, text: null, id: null, klar: null }
   ];
-  return [...egna, ...bas].sort((a, b) => (a.nar < b.nar ? 1 : -1));
+  // Besöken på kundens webbplats (tillägget Spårad webbplatslänk, svar/webblank.ts); tomt utan tillägget och i demon.
+  return [...egna, ...webbesokFor(r.id), ...bas].sort((a, b) => (a.nar < b.nar ? 1 : -1));
 }
 
 /**

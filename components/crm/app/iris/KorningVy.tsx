@@ -25,6 +25,8 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { KORNINGARNAS_KALLA, Korningsstatus, korningstid } from "@/components/crm/app/iris/KorningarVy";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { UtkastPanel } from "@/components/crm/app/iris/UtkastPanel";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { EjSkickasITestlaget } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
@@ -106,7 +108,7 @@ function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
 }
 
 /**
- * Körningens sida (steg 4.4), `/crm/iris/korningar/<id>`: en sida och inte en
+ * Körningens sida (steg 4.4), `/dashboard/leads/korningar/<id>`: en sida och inte en
  * panel, för att den själv öppnar två paneler (leadet `?lead=` och utkastet
  * `?utkast=`), och för att körningens leads och bortvalda bolag kan vara hundratals
  * rader som behöver hela bredden. En panel i en panel finns inte i mönstren.
@@ -123,7 +125,7 @@ function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
  *
  * Arbetsminnet (kandidater, webbpoolen med län, listspår) lämnar aldrig API:t (LK-033).
  */
-export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: string }>) {
+export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -134,9 +136,11 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   // inte. Godkänn och skicka alla skickar på riktigt och är alltid stängd.
   const besok = useSkrivratt("stangt");
   const skicka = useSkrivratt("skicka");
+  // Testläget (steg 7 C): inget skickas, så Godkänn och skicka alla ersätts av meningen om det.
+  const testlaget = useTestlage().last;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
-  const listvag = `${bas}/iris/korningar`;
+  const listvag = `${bas}/leads/korningar`;
 
   // ---- Adressen: fliken (`?vy=`), leadets panel (`?lead=`) och utkastets (`?utkast=`) ----------
   const skrivAdress = useCallback((andra: Record<string, string | null>) => {
@@ -680,7 +684,7 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const av = { isDisabled: !korningsratt.far, tooltip: korningsratt.skal ?? undefined };
   const skickratt = bada(skriv, skicka);
   const tillbaka = <Button variant="ghost" label={text({ sv: "Alla körningar", en: "All runs" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={listvag} />;
-  const leadsvag = `${bas}/iris/leads`;
+  const leadsvag = `${bas}/leads/alla`;
   const levererat = (lev: number, mal: number) =>
     mal === 1 ? text({ sv: `${tal(lev)} av ${tal(mal)} lead`, en: `${tal(lev)} of ${tal(mal)} lead` }) : text({ sv: `${tal(lev)} av ${tal(mal)} leads`, en: `${tal(lev)} of ${tal(mal)} leads` });
   const vyer: { v: Flik; namn: Localized; antal?: number }[] = [
@@ -951,7 +955,9 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
           {besketsRuta}
           {vantar.length > 0 || kanSkrivas > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
-              {vantar.length > 0 ? (
+              {/* Testläget (steg 7 C): utkasten skapas men skickas inte. Meningen står där knappen annars står. */}
+              {vantar.length > 0 && testlaget ? <EjSkickasITestlaget bas={bas} /> : null}
+              {vantar.length > 0 && !testlaget ? (
                 <Button
                   variant="primary"
                   size="md"

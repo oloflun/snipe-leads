@@ -11,7 +11,8 @@
  * omladdning, eftersom det är backendens liggare. Raden öppnar körningens egen sida.
  *
  * Facit för beteendet: app/admin/testkorningar/page.tsx och components/admin/Testkorningar.tsx.
- * Snabbsöket (LeadsSnabbsok isTest) finns inte i CRM:et än och står inte här.
+ * Snabbsöket (LeadsSnabbsok isTest) står som kortet Sök bolag bredvid Iris (Snabbsok.tsx),
+ * i två kolumner på bred skärm som i dagens app.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,9 +25,11 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { Snabbsok } from "@/components/crm/app/admin/logg/Snabbsok";
 import { KorIris } from "@/components/crm/app/iris/KorIris";
 import { Panelkort, Prick, useSkrivratt } from "@/components/crm/app/kit";
 import { Kortfel, Radskelett, useTal } from "@/components/crm/app/oversiktdelar";
+import { adress } from "@/lib/crm/adress";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { LAGE, arbetar, korningsTyp, lage, utfallText, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
 import { useLocale } from "@/lib/i18n";
@@ -123,6 +126,8 @@ export function TestkorningarFlik({ bas }: Readonly<{ bas: string }>) {
         })}
       </p>
 
+      {/* Två kolumner på bred skärm (Iris till vänster, Sök bolag till höger), staplade under xl, som i dagens app. */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
       <Panelkort
         id="testkorningar-iris"
         titel={text({ sv: "Iris, leadsagenten", en: "Iris, the leads agent" })}
@@ -160,7 +165,7 @@ export function TestkorningarFlik({ bas }: Readonly<{ bas: string }>) {
               const k = r.korning;
               return (
                 <li key={r.job_id}>
-                  <NextLink href={`${bas}/iris/korningar/${encodeURIComponent(r.job_id)}`} className="crm-synkrad flex min-h-11 items-start gap-3 rounded-[10px] px-2 py-2.5 no-underline">
+                  <NextLink href={adress(bas, `leads/korningar/${encodeURIComponent(r.job_id)}`)} className="crm-synkrad flex min-h-11 items-start gap-3 rounded-[10px] px-2 py-2.5 no-underline">
                     <span className="mt-1.5">
                       <Prick ton={l.prick} pulserar={arbetar(r)} />
                     </span>
@@ -194,8 +199,10 @@ export function TestkorningarFlik({ bas }: Readonly<{ bas: string }>) {
         )}
         {nagotArbetar ? <p className="mt-3 text-[0.8125rem] text-ink-muted">{text({ sv: "Följer förloppet, uppdateras var tredje sekund.", en: "Following the progress, updated every three seconds." })}</p> : null}
       </Panelkort>
+      <Snabbsok yta={yta} />
+      </div>
 
-      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} test />
+      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} test bas={bas} />
     </>
   );
 }

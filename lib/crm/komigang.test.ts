@@ -30,24 +30,24 @@ test("stegen följer produkterna: Support först, sedan Leads, rösten alltid si
   assert.deepEqual(komIgangSteg({ leads: false, support: false }), []);
 });
 
-test("varje steg leder till CRM:ets egen vy, aldrig till /dashboard eller /settings", () => {
-  const installning = (n: string) => `/crm/installningar/${n}`;
-  const vag = (s: Parameters<typeof stegHref>[0], skriv = true, forslag = false) => stegHref(s, { bas: "/crm", installning, skriv, forslagVantar: forslag });
-  assert.equal(vag("kunskapsbas"), "/crm/installningar/kunskapsbas");
-  assert.equal(vag("kunskapsbas", true, true), "/crm/installningar/kunskapsbas?flik=forslag");
-  assert.equal(vag("testchatt"), "/crm/kundtjanst/testchatt");
-  assert.equal(vag("malgrupp"), "/crm/installningar/iris");
-  assert.equal(vag("korning"), "/crm/iris/korningar?ny=1");
+test("varje steg leder till CRM:ets egen vy under /dashboard, aldrig till dagens /settings", () => {
+  const installning = (n: string) => `/dashboard/installningar/${n}`;
+  const vag = (s: Parameters<typeof stegHref>[0], skriv = true, forslag = false) => stegHref(s, { bas: "/dashboard", installning, skriv, forslagVantar: forslag });
+  assert.equal(vag("kunskapsbas"), "/dashboard/installningar/kunskapsbas");
+  assert.equal(vag("kunskapsbas", true, true), "/dashboard/installningar/kunskapsbas?flik=forslag");
+  assert.equal(vag("testchatt"), "/dashboard/support/testchatt");
+  assert.equal(vag("malgrupp"), "/dashboard/installningar/iris");
+  assert.equal(vag("korning"), "/dashboard/leads/korningar?ny=1");
   // Den som inte får skriva öppnar körningarna, inte dialogen som startar en.
-  assert.equal(vag("korning", false), "/crm/iris/korningar");
-  assert.equal(vag("rost"), "/crm/installningar/rost");
+  assert.equal(vag("korning", false), "/dashboard/leads/korningar");
+  assert.equal(vag("rost"), "/dashboard/installningar/rost");
   for (const s of komIgangSteg({ leads: true, support: true })) {
     const h = vag(s);
-    assert.ok(h.startsWith("/crm/"), h);
-    assert.ok(!h.includes("/dashboard") && !h.includes("/settings"), h);
+    assert.ok(h.startsWith("/dashboard/"), h);
+    assert.ok(!h.includes("/settings"), h);
   }
   // Förhandsvisningens rot följer med.
-  assert.equal(stegHref("testchatt", { bas: "/forhandsvisning/crm", installning: (n) => `/forhandsvisning/crm/installningar/${n}`, skriv: true, forslagVantar: false }), "/forhandsvisning/crm/kundtjanst/testchatt");
+  assert.equal(stegHref("testchatt", { bas: "/forhandsvisning/crm", installning: (n) => `/forhandsvisning/crm/installningar/${n}`, skriv: true, forslagVantar: false }), "/forhandsvisning/crm/support/testchatt");
 });
 
 test("kortet visas för en arbetsyta utan aktivitet när allt laddats felfritt", () => {
@@ -152,8 +152,8 @@ test("ingressens läge: alla steg, bara provstegen (kundbesöket) eller inga (l�
 });
 
 test("kundbesöket öppnar dialogen för en testkörning, läsrollen körningarna", () => {
-  const installning = (n: string) => `/crm/installningar/${n}`;
+  const installning = (n: string) => `/dashboard/installningar/${n}`;
   const besok = { andra: false, prova: true };
-  assert.equal(stegHref("korning", { bas: "/crm", installning, skriv: stegetFar("korning", besok), forslagVantar: false }), "/crm/iris/korningar?ny=1");
-  assert.equal(stegHref("korning", { bas: "/crm", installning, skriv: stegetFar("korning", { andra: false, prova: false }), forslagVantar: false }), "/crm/iris/korningar");
+  assert.equal(stegHref("korning", { bas: "/dashboard", installning, skriv: stegetFar("korning", besok), forslagVantar: false }), "/dashboard/leads/korningar?ny=1");
+  assert.equal(stegHref("korning", { bas: "/dashboard", installning, skriv: stegetFar("korning", { andra: false, prova: false }), forslagVantar: false }), "/dashboard/leads/korningar");
 });

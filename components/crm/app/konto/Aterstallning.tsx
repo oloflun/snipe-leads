@@ -27,8 +27,7 @@ import type { Tema } from "@/lib/tema";
  * `requestPasswordReset`, `updatePassword`), så att växlingen är ett byte av
  * komponent. Komponenterna importerar ingen serveråtgärd och navigerar inte själva.
  * Efter ett lyckat byte står beskedet kvar med en knapp: Till arbetsytan anropar
- * `oppna("/dashboard")`, dagens mål, och växlingen (lib/vaxling.ts) leder en kund i
- * Snajp CRM vidare därifrån; säger servern att man ska logga in med det nya
+ * `oppna("/dashboard")`, som leder till översikten (steg 7); säger servern att man ska logga in med det nya
  * lösenordet anropar knappen `oppna(inloggning)`. Dagens formulär går vidare direkt,
  * innan beskedet hunnit läsas.
  *

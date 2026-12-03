@@ -1,5 +1,5 @@
 /**
- * Kundtjänstens översikt (`/crm/kundtjanst`, SU-050 till SU-064): logiken utan
+ * Kundtjänstens översikt (`/dashboard/support`, SU-050 till SU-064): logiken utan
  * gränssnitt, prövad i supportoversikt.test.ts. Ren fil utan beroenden.
  *
  * Svarets form är backendens (`snajp-support/app/support_oversikt.py`), och talen

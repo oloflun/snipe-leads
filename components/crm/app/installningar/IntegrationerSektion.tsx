@@ -18,6 +18,9 @@ import { Provrad, useProvnyckel, useSenasteProv } from "@/components/crm/app/ins
 import { IntegrationGuide } from "@/components/crm/app/installningar/integrationer/IntegrationGuide";
 import { IntegrationPanel } from "@/components/crm/app/installningar/integrationer/IntegrationPanel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { useNotiser } from "@/components/crm/app/Notiser";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
 import { KONTEXTNAMN, integrationsfel, ratt, type Integration, type Integrationssvar, type Skal } from "@/lib/crm/integrationer";
 import { felText, integrationsanrop } from "@/lib/crm/kopplingar";
@@ -26,7 +29,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Integrationer (steg 5.4, `/crm/installningar/integrationer`, SU-107, SU-213,
+ * Integrationer (steg 5.4, `/dashboard/installningar/integrationer`, SU-107, SU-213,
  * IN-160 till IN-165): kundens egna system som supportagenten får som verktyg,
  * HTTP-anrop och MCP-servrar. IN-166 (agenten använder integrationerna under ett
  * ärende) är backend och byggs inte här. Facit för beteendet: supportportalens
@@ -71,6 +74,9 @@ function Innehall() {
   const smal = useSmal();
   const medel = useMedel();
   const lasratt = useSkrivratt("stangt");
+  // Testläget (docs/crm/TESTLAGE.md § 1.3): integrationerna går inte att skapa, ändra eller prova. Skalets bas leder till provperioden.
+  const { last } = useTestlage();
+  const { bas } = useNotiser();
   const { arLasare, impersonation, isDemo, vy } = useDashboard();
   const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: isDemo || vy === "demo" });
   const skal = r.skal === "lasare" ? lasratt.skal : r.skal ? text(SKAL[r.skal]) : null;
@@ -328,7 +334,9 @@ function Innehall() {
 
   return (
     <Sektion
+      // I testläget står inga knappar i sektionens huvud: allt under är låst med skälet.
       atgarder={
+        last ? null : (
         <>
           <Button
             variant="ghost"
@@ -340,8 +348,16 @@ function Innehall() {
           />
           {lista && lista.length > 0 ? <span id="integrationer-ny">{nyKnapp}</span> : null}
         </>
+        )
       }
     >
+      <LastITestlage
+        bas={bas}
+        vad={{
+          sv: "I testläget kopplas inga integrationer mot era system, och agenten anropar dem inte.",
+          en: "In test mode no integrations are connected to your systems, and the agent does not call them."
+        }}
+      >
       <p role="status" className={besked ? `pb-1 pt-2 text-[0.8125rem] leading-5 ${besked.fel ? "text-danger" : "text-ink-muted"}` : "sr-only"}>
         {besked ? text(besked.text) : ""}
       </p>
@@ -405,6 +421,7 @@ function Innehall() {
         bekrafta={() => void taBort()}
         stang={() => setTasBort(null)}
       />
+      </LastITestlage>
     </Sektion>
   );
 }

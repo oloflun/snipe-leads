@@ -1,5 +1,5 @@
 /**
- * Lärande i CRM:et (steg 5.11, `/crm/larande`, OV-080 till OV-091, SU-061 och
+ * Lärande i CRM:et (steg 5.11, `/dashboard/larande`, OV-080 till OV-091, SU-061 och
  * SU-132): logiken utan gränssnitt, prövad i larande.test.ts. Ren fil utan
  * beroenden, så att nodens testkörare läser den som den är.
  *

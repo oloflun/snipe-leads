@@ -7,8 +7,9 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { kvittoAnrop, mindSkanning, minnsSkanning } from "@/lib/crm/kvittoanrop";
+import { kvittoAnrop, kvittoArbetsyta, mindSkanning, minnsSkanning } from "@/lib/crm/kvittoanrop";
 import { handelseUtfall, kronor, skanningstext, type Handelse, type Kvitto, type Skanningsjobb } from "@/lib/crm/kvitton";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
@@ -34,6 +35,8 @@ export type Skanningslage =
  */
 export function useSkanning(period: { fran: string; till: string }, klar: (kvitton: Kvitto[] | null) => void) {
   const [lage, setLage] = useState<Skanningslage>({ fas: "vilar" });
+  // Jobbets id sparas per arbetsyta: ett kundbesök följer inte en annan arbetsytas skanning.
+  const arbetsyta = kvittoArbetsyta(useDashboard());
   const levande = useRef(true);
   const klarRef = useRef(klar);
   klarRef.current = klar;
@@ -54,13 +57,13 @@ export function useSkanning(period: { fran: string; till: string }, klar: (kvitt
         const jobb = await hamta();
         if (!levande.current) return;
         if (jobb?.status === "completed") {
-          minnsSkanning(null);
+          minnsSkanning(arbetsyta, null);
           setLage({ fas: "klar", handelser: jobb.result?.handelser ?? [] });
           klarRef.current(jobb.result?.kvitton ?? null);
           return;
         }
         if (jobb?.status === "failed") {
-          minnsSkanning(null);
+          minnsSkanning(arbetsyta, null);
           setLage({ fas: "fel", fel: jobb.error ? { sv: jobb.error, en: jobb.error } : { sv: "Skanningen gick inte att slutföra. Försök igen om en stund.", en: "The scan could not be completed. Try again shortly." } });
           return;
         }
@@ -68,20 +71,20 @@ export function useSkanning(period: { fran: string; till: string }, klar: (kvitt
         await new Promise((r) => window.setTimeout(r, PULS_MS));
         if (!levande.current) return;
       }
-      minnsSkanning(null);
+      minnsSkanning(arbetsyta, null);
       setLage({ fas: "vilar" });
     } catch (e) {
-      minnsSkanning(null);
+      minnsSkanning(arbetsyta, null);
       if (!levande.current) return;
       // Ett städat jobb (en gammal flik, jobb lever en timme): inget att visa, inget fel.
       if (e instanceof CrmFel && e.status === 404) setLage({ fas: "vilar" });
       else setLage({ fas: "fel", fel: e instanceof CrmFel ? e.text : { sv: "Förloppet gick inte att hämta.", en: "The progress could not be loaded." } });
     }
-  }, []);
+  }, [arbetsyta]);
 
   // En skanning som pågick när sidan laddades om följs vidare.
   useEffect(() => {
-    const id = mindSkanning();
+    const id = mindSkanning(arbetsyta);
     if (id) void folj(id);
   }, [folj]);
 
@@ -90,7 +93,7 @@ export function useSkanning(period: { fran: string; till: string }, klar: (kvitt
     try {
       const start = await kvittoAnrop<{ job_id?: string }>(`/skanning?fran=${period.fran}&till=${period.till}`, { method: "POST" });
       if (!start?.job_id) throw new CrmFel({ sv: "Skanningen kunde inte starta.", en: "The scan could not start." }, 500, null);
-      minnsSkanning(start.job_id);
+      minnsSkanning(arbetsyta, start.job_id);
       await folj(start.job_id);
     } catch (e) {
       setLage({ fas: "fel", fel: e instanceof CrmFel ? e.text : { sv: "Skanningen kunde inte starta.", en: "The scan could not start." } });

@@ -153,7 +153,7 @@ const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : { sv:
  *
  * Webbplatsbedömningen syns bara när svaret bär den (lib/crm/iris/webb.ts).
  */
-export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -1138,7 +1138,7 @@ export function LeadsVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         <Button
           label={text({ sv: "Kör Iris", en: "Run Iris" })}
           variant="secondary"
-          href={skriv.far ? `${bas}/iris/korningar?ny=1` : undefined}
+          href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
           isDisabled={!skriv.far}
           tooltip={skriv.skal ?? undefined}
         />

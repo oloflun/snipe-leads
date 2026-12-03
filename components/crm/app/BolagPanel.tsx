@@ -112,7 +112,7 @@ export function BolagPanel({
   // Läsrollen och kundbesöket ändrar inte bolaget (SK-039).
   const skriv = useSkrivratt();
   // Panelen ligger under <bas>/bolag; personerna öppnas i <bas>/personer.
-  const vag = usePathname() ?? "/crm/bolag";
+  const vag = usePathname() ?? "/dashboard/bolag";
   const personerVag = vag.replace(/\/bolag\/?$/, "/personer");
   const affarerVag = vag.replace(/\/bolag\/?$/, "/affarer");
   const sparrVag = vag.replace(/\/bolag\/?$/, "/sparrar");

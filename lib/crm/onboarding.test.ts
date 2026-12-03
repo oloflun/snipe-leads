@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 import { orgnrFel } from "../orgnr.ts";
 
 import {
+  BOLAGSFALT,
   EXEMPEL_ORGNR,
+  bolagsfel,
   ONBOARDINGSTEG,
   VILLKORSSATS,
   STEG,
@@ -69,7 +71,8 @@ test("förifyllningen: kontots namn och adress, målgruppens standard och röste
 
 test("steg 1: alla fel på en gång, i fältens ordning", () => {
   const { falt } = valideraSteg(0, tomtUtkast({ namn: null, epost: null, roller: [], anstallda: [1, 50], rost: "" }));
-  assert.deepEqual(Object.keys(falt), ["foretag", "webbplats", "orgnr", "produkt", "faktGata", "faktPostnr", "faktOrt"]);
+  // Vad ni säljer står före valet, och bolagsuppgifterna under valet (steg 7 C).
+  assert.deepEqual(Object.keys(falt), ["foretag", "webbplats", "produkt", "orgnr", "faktGata", "faktPostnr", "faktOrt"]);
 });
 
 test("steg 1: webbplats utan protokoll godtas, en adress utan punkt inte", () => {
@@ -91,6 +94,21 @@ test("steg 1: organisationsnumret prövas med kontrollsiffra, på båda språken
 test("steg 1: testarbetsytan hoppar över orgnr och faktureringsadress", () => {
   const { falt } = valideraSteg(0, ifyllt({ testkund: true, orgnr: "", faktGata: "", faktPostnr: "", faktOrt: "" }));
   assert.deepEqual(falt, {});
+});
+
+test("valet ur adressen: Testa först ger testarbetsytan, annars är provperioden förvald", () => {
+  const start = { namn: null, epost: null, roller: [], anstallda: [1, 50] as const, rost: "" };
+  assert.equal(tomtUtkast({ ...start, vag: "testa" }).testkund, true);
+  assert.equal(tomtUtkast({ ...start, vag: "provperiod" }).testkund, false);
+  assert.equal(tomtUtkast({ ...start, vag: null }).testkund, false);
+  assert.equal(tomtUtkast(start).testkund, false);
+});
+
+test("bolagsfälten prövas på samma sätt i onboardingen och i Starta provperioden", () => {
+  assert.deepEqual(bolagsfel({ orgnr: EXEMPEL_ORGNR, faktGata: "Exempelgatan 1", faktPostnr: "111 22", faktOrt: "Exempelby" }), {});
+  assert.deepEqual(Object.keys(bolagsfel({ orgnr: "", faktGata: "", faktPostnr: "", faktOrt: "" })), ["orgnr", "faktGata", "faktPostnr", "faktOrt"]);
+  assert.equal(bolagsfel({ orgnr: EXEMPEL_ORGNR, faktGata: "Exempelgatan 1", faktPostnr: "1112", faktOrt: "Exempelby" }).faktPostnr?.sv, "Postnumret ska ha fem siffror.");
+  assert.equal(BOLAGSFALT.orgnr.etikett.sv, "Organisationsnummer");
 });
 
 test("steg 1: postnumret ska ha fem siffror och formateras som 411 01", () => {

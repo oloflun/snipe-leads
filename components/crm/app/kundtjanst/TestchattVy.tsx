@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileText, Lightbulb, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Check, FileText, Lightbulb, MessageSquarePlus, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -54,7 +54,9 @@ import {
   type Text
 } from "@/lib/crm/chatt";
 import { useLocale } from "@/lib/i18n";
-import { harSessionsId, sessionsId } from "@/lib/sessionslagring";
+import { glomSessionsId, harSessionsId, sessionsId } from "@/lib/sessionslagring";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { useArendegrans, useArendeText, useArendetakText } from "@/components/crm/app/testlage/TestlageKalla";
 
 /** Startfrågorna i testchatten: de passar vilket bolag som helst (SU-075). */
 const STARTFRAGOR: Text[] = [
@@ -169,7 +171,7 @@ function hindertext(hinder: KbHinder, delar: number): Text {
 const LASROLL_TEXT: Text = { sv: "Du har läsbehörighet. Du kan följa allt, men inte ändra något.", en: "You have read access. You can follow everything, but not change anything." };
 
 /**
- * Testchatten (steg 5.8, `/crm/kundtjanst/testchatt`, SU-007 och SU-070 till SU-088):
+ * Testchatten (steg 5.8, `/dashboard/support/testchatt`, SU-007 och SU-070 till SU-088):
  * supportagenten på riktigt, mot arbetsytans egen kunskapsbas, i chattvyn (Chattvy.tsx).
  *
  * Anropen går till de INLOGGADE rutterna under `/api/snajp-support/testchatt`, där
@@ -216,6 +218,22 @@ export function TestchattVy() {
   const [aterhamtar, setAterhamtar] = useState(false);
   // Arbetsytan är inte kopplad till agenterna (SU-008): ett läge i stället för det tomma läget, och fältet stängt.
   const [ejAktiverad, setEjAktiverad] = useState(false);
+
+  // Testläget (steg 7 C, TESTLAGE.md § 1.4): högst 10 supportärenden per dygn och 5 meddelanden från kunden per
+  // ärende. Ett nytt samtal är ett nytt ärende. Meddelandena räknas ur samtalets egna (kundens) meddelanden,
+  // inte ur ett anrop; backenden räknar ändå själv och svarar 429 om gränsen nåtts.
+  const { lasOm } = useTestlage();
+  const arende = useArendegrans();
+  const arendetak = useArendetakText();
+  const arendetext = useArendeText();
+  const egna = inlagg.filter((i) => i.slag === "egen").length;
+  const egnaRef = useRef(egna);
+  egnaRef.current = egna;
+  const meddelandenSlut = arende.aktiv && egna >= arende.maxMeddelanden;
+  // Ett nytt ärende går inte att starta när dygnets är gjorda; ett pågående samtal går att fortsätta.
+  const nyttArendeStangt = arende.aktiv && arende.slut;
+  const testlageStopp = useRef(false);
+  testlageStopp.current = meddelandenSlut || (egna === 0 && nyttArendeStangt);
 
   const misslyckat = useRef<Misslyckad | null>(null);
   const oppnad = useRef(Date.now());
@@ -347,6 +365,9 @@ export function TestchattVy() {
   const skicka = useCallback(
     async (fraga: string) => {
       if (!kanSkicka(fraga, upptagen) || !verktyg.fraga || lasrollSvar || ejAktiverad) return;
+      if (testlageStopp.current) return;
+      // Samtalets första meddelande i vyn är (oftast) ett nytt ärende: läget läses om efteråt.
+      const nyttArende = egnaRef.current === 0;
       const trimmad = fraga.trim();
       // Samma text och samma bild som nyss inte kom fram är ett omförsök: samma klient-id, ingen andra bubbla.
       // Bytt eller borttagen bild är en ny fråga, med den bild som står i förhandsvisningen nu (SU-074).
@@ -369,6 +390,8 @@ export function TestchattVy() {
       setUpptagen(false);
       setVaknar(false);
       setFas(null);
+      // Testläget: ett nytt ärende, eller en spärr (429), ändrar vad som är kvar i dag.
+      if (nyttArende || u.slag === "fel") lasOm();
 
       if (u.slag === "svar") {
         setOffline(false);
@@ -405,7 +428,7 @@ export function TestchattVy() {
         setBild((nu) => nu ?? bilden);
       }
     },
-    [bild, ejAktiverad, lagg, lasrollSvar, miljo, startaPollning, system, upptagen, uppdateraForslag, verktyg.fraga]
+    [bild, ejAktiverad, lagg, lasOm, lasrollSvar, miljo, startaPollning, system, upptagen, uppdateraForslag, verktyg.fraga]
   );
 
   // ---- Bilden (SU-074) -------------------------------------------------------------------------
@@ -538,8 +561,33 @@ export function TestchattVy() {
       ? lasratt.skal
       : ejAktiverad
         ? text({ sv: "Du kan skriva här när arbetsytan är aktiverad.", en: "You can write here once the workspace is activated." })
-        : null;
+        : meddelandenSlut
+          ? text({
+              sv: `Det här ärendet har ${arende.maxMeddelanden} meddelanden, som är gränsen i testläget. Starta ett nytt samtal för att fortsätta.`,
+              en: `This case has ${arende.maxMeddelanden} messages, which is the limit in test mode. Start a new conversation to continue.`
+            })
+          : egna === 0 && nyttArendeStangt
+            ? arendetak(arende)
+            : null;
   const kundskal = kundratt.skal ?? text(LASROLL_TEXT);
+
+  // Testlägets rad under fältet: ärenden kvar i dag och gränsen per ärende, och i ett pågående samtal
+  // hur många meddelanden som är kvar i det.
+  const testlagestips = arende.aktiv
+    ? egna > 0
+      ? `${arendetext(arende)} ${text({ sv: `${arende.maxMeddelanden - egna} av ${arende.maxMeddelanden} meddelanden kvar i det här ärendet.`, en: `${arende.maxMeddelanden - egna} of ${arende.maxMeddelanden} messages left in this case.` })}`
+      : arendetext(arende)
+    : undefined;
+
+  /** Nytt samtal: en ny sessionsidentitet, alltså ett nytt ärende hos backenden. Det gamla samtalet finns kvar där. */
+  const nyttSamtal = () => {
+    glomSessionsId(SESSIONSNYCKEL);
+    misslyckat.current = null;
+    setInlagg([]);
+    setFeedback({});
+    setVarde("");
+    setBild(null);
+  };
 
   const flode: Chattinlagg[] = useMemo(
     () =>
@@ -637,6 +685,7 @@ export function TestchattVy() {
         onSkicka={(t) => void skicka(t)}
         upptagen={upptagen}
         avstangd={avstangd}
+        tips={testlagestips}
         maxLangd={MAX_FRAGA}
         bild={bild}
         onValjBild={(f) => void valjBild(f)}
@@ -663,6 +712,18 @@ export function TestchattVy() {
               isDisabled={Boolean(avstangd) || !verktyg.dokument}
               onClick={() => kbFilRef.current?.click()}
             />
+            {/* Testläget: vägen till ett nytt samtal (ett nytt ärende), bredvid fältet. Stängd med skäl och tid när dygnets ärenden är gjorda. */}
+            {arende.aktiv && egna > 0 ? (
+              <Button
+                variant={meddelandenSlut ? "primary" : "secondary"}
+                isIconOnly={!meddelandenSlut}
+                label={text({ sv: "Nytt samtal", en: "New conversation" })}
+                tooltip={nyttArendeStangt ? arendetak(arende) : text({ sv: "Ett nytt samtal är ett nytt ärende", en: "A new conversation is a new case" })}
+                icon={<Icon icon={MessageSquarePlus} size="sm" />}
+                isDisabled={upptagen || nyttArendeStangt || !verktyg.fraga}
+                onClick={nyttSamtal}
+              />
+            ) : null}
           </>
         }
       />

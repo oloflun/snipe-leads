@@ -1,5 +1,5 @@
 /**
- * Kunder i Snajp CRM (steg 5.15, `/crm/admin/kunder` och `/crm/admin/kunder/[id]`,
+ * Kunder i Snajp CRM (steg 5.15, `/admin/kunder` och `/admin/kunder/[id]`,
  * AD-030 till AD-077): det vyerna räknar ut ur adminens svar, utan gränssnitt, så att
  * `node --test` kan pröva det.
  *
@@ -10,11 +10,26 @@
  * skickas och samma urval av körningar att lägga över flödeskartan.
  *
  * SEKRETESS: bara plattformsadmin. Grinden sitter i servern
- * (`app/crm/admin/layout.tsx`: getPlatformAdmin), i adminproxyn och i varje server
+ * (`app/(app)/admin/layout.tsx`: getPlatformAdmin), i adminproxyn och i varje server
  * action. Inget här visar eller räknar webbplatsbedömningen.
  */
 import type { TenantRow } from "../data/admin.ts";
 import { arTestyta } from "../admin/statistik.ts";
+
+/**
+ * Står kunden i testläge (steg 7, docs/crm/TESTLAGE.md § 1.6 och 2.3)? `GET /api/admin/tenants`
+ * bär fältet `testlage` per kund, och det avgör: en testkund som startat provperioden eller
+ * undantagits är en riktig kund i listorna, trots att sluggen fortfarande börjar med
+ * `testkund-`. Ett äldre svar utan fältet faller tillbaka på prefixet, som förut. Den gamla
+ * delade testytan med sluggen exakt `testkund` har aldrig testläge i backenden men är
+ * ingen kund: den räknas alltid som test.
+ */
+export function iTestlage(rad: { slug?: string | null; testlage?: boolean | null }): boolean {
+  return arTestyta(rad.slug, rad.testlage);
+}
+
+/** En rad ur `GET /api/admin/tenants`, med fältet `testlage` som backenden lagt till (TESTLAGE.md § 2.3). */
+type MedTestlage = { testlage?: boolean | null };
 
 // ---------------------------------------------------------------------------
 // Adressen
@@ -86,9 +101,9 @@ export function provperiodston(dagar: number): "red" | "yellow" | "green" | "neu
  * för högst 28 dagar sedan. Löpande först, den som slutar först överst; sedan de
  * slutade, den senast slutade först. Testarbetsytor räknas inte.
  */
-export function provperioder<R extends Pick<TenantRow, "slug" | "avtal_signerat" | "trial_slut">>(rader: readonly R[], idag: string): R[] {
+export function provperioder<R extends Pick<TenantRow, "slug" | "avtal_signerat" | "trial_slut"> & MedTestlage>(rader: readonly R[], idag: string): R[] {
   return rader
-    .filter((k) => !arTestyta(k.slug) && !k.avtal_signerat && k.trial_slut && trialDagar(k.trial_slut, idag) >= -28)
+    .filter((k) => !iTestlage(k) && !k.avtal_signerat && k.trial_slut && trialDagar(k.trial_slut, idag) >= -28)
     .sort((x, y) => {
       const dx = trialDagar(x.trial_slut as string, idag);
       const dy = trialDagar(y.trial_slut as string, idag);
@@ -104,8 +119,8 @@ export function provperioder<R extends Pick<TenantRow, "slug" | "avtal_signerat"
 export type Kundtal = { kunder: number; medAvtal: number; iTrial: number; trialSnart: number; trialSlut: number };
 
 /** Kundbasens tal. Testarbetsytor räknas aldrig (AD-031). */
-export function kundtal(rader: readonly Pick<TenantRow, "slug" | "avtal_signerat" | "trial_slut">[], idag: string): Kundtal {
-  const riktiga = rader.filter((k) => !arTestyta(k.slug));
+export function kundtal(rader: readonly (Pick<TenantRow, "slug" | "avtal_signerat" | "trial_slut"> & MedTestlage)[], idag: string): Kundtal {
+  const riktiga = rader.filter((k) => !iTestlage(k));
   const utanAvtal = riktiga.filter((k) => !k.avtal_signerat && k.trial_slut);
   const iTrial = utanAvtal.filter((k) => trialDagar(k.trial_slut as string, idag) >= 0);
   return {
@@ -120,13 +135,13 @@ export function kundtal(rader: readonly Pick<TenantRow, "slug" | "avtal_signerat
 export type Kontolage = "aktiv" | "pausad" | "avstangd" | "testyta";
 
 /** Kontoläget (AD-033): testarbetsytan för sig, annars `status`, och utan status härlett ur `active`. */
-export function kontolage(rad: Pick<TenantRow, "slug" | "status" | "active">): Kontolage {
-  if (arTestyta(rad.slug)) return "testyta";
+export function kontolage(rad: Pick<TenantRow, "slug" | "status" | "active"> & MedTestlage): Kontolage {
+  if (iTestlage(rad)) return "testyta";
   return rad.status ?? (rad.active === false ? "avstangd" : "aktiv");
 }
 
 /** Antal kunder per kontoläge, i ringens ordning. */
-export function kontolagen(rader: readonly Pick<TenantRow, "slug" | "status" | "active">[]): Record<Kontolage, number> {
+export function kontolagen(rader: readonly (Pick<TenantRow, "slug" | "status" | "active"> & MedTestlage)[]): Record<Kontolage, number> {
   const ut: Record<Kontolage, number> = { aktiv: 0, pausad: 0, avstangd: 0, testyta: 0 };
   for (const r of rader) ut[kontolage(r)] += 1;
   return ut;

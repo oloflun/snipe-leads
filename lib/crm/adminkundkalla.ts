@@ -19,7 +19,6 @@ import { provaKb } from "@/lib/actions/insyn";
 import { konverteraTestkund } from "@/lib/actions/konvertera";
 import { skapaKontakt, sparaKunddata, taBortKontakt, uppdateraKontakt } from "@/lib/actions/kunddata";
 import { hamtaTillagg, sattTillagg } from "@/lib/actions/tillagg";
-import { hamtaYta, sattYta } from "@/lib/actions/yta";
 
 export type Adminkundkalla = {
   /** AD-043 till AD-047: ett fält i taget (lib/actions/agentinstruktioner.ts). */
@@ -27,9 +26,6 @@ export type Adminkundkalla = {
   /** AD-049: läses ur databasen (`admin_workspace_addons`), inte ur backenden. */
   hamtaTillagg: typeof hamtaTillagg;
   sattTillagg: typeof sattTillagg;
-  /** X-13 (steg 6.1): kundens gränssnitt, `avstangd` med CRM_FOR_KUNDER av. */
-  hamtaYta: typeof hamtaYta;
-  sattYta: typeof sattYta;
   /** AD-051. */
   sattAktiv: typeof sattKundAktiv;
   /** AD-050: torrkörning och skrivning. */
@@ -50,8 +46,6 @@ export const ADMINKUNDKALLA: Adminkundkalla = {
   sparaProfil: sparaKundprofil,
   hamtaTillagg,
   sattTillagg,
-  hamtaYta,
-  sattYta,
   sattAktiv: sattKundAktiv,
   konvertera: konverteraTestkund,
   sparaKunddata,

@@ -75,7 +75,7 @@ function Underrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
  * i Att granska eller Senaste underlagen öppnar underlagets panel här (`?kvitto=<id>`),
  * där det godkänns. Avläsningen visas bara för plattformsadmin.
  */
-export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KvittoOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const { isPlatformAdmin } = useDashboard();
@@ -374,7 +374,7 @@ export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             fot={text({ sv: "Utgående moms på fakturorna och ingående på kvittona, senaste fyra veckorna. Underlag till momsdeklarationen, stäm av med din redovisningskonsult.", en: "Output VAT on invoices and input VAT on receipts, last four weeks. A basis for your VAT return; check it with your accountant." })}
           >
             {!s ? (
-              <Radskelett antal={4} />
+              fel ? <Kortfel igen={() => void ladda()} /> : <Radskelett antal={4} />
             ) : (
               <div className="flex flex-col gap-4">
                 <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem] text-ink2" aria-hidden>
@@ -423,7 +423,7 @@ export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           {/* KV-53: tre fördelningar för de senaste fyra veckorna. Överskottet står under veckografen, inte en gång till här. */}
           <Panelkort id="kvitto-inut" titel={text({ sv: "Pengar in och ut", en: "Money in and out" })} fot={text({ sv: "Klara underlag, senaste fyra veckorna, kronor.", en: "Approved documents, last four weeks, SEK." })}>
             {!s ? (
-              <Skeleton width="100%" height={180} radius={3} />
+              fel ? <Kortfel igen={() => void ladda()} /> : <Skeleton width="100%" height={180} radius={3} />
             ) : s.nu.in + s.nu.ut === 0 ? (
               <EmptyState isCompact icon={<Icon icon={Receipt} size="lg" color="secondary" />} title={text({ sv: "Inga klara underlag de senaste fyra veckorna", en: "No approved documents in the last four weeks" })} />
             ) : (
@@ -433,7 +433,7 @@ export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
           <Panelkort id="kvitto-kategori" titel={text({ sv: "Utlägg per kategori", en: "Expenses by category" })} fot={text({ sv: "De fem största kategorierna, senaste fyra veckorna, kronor.", en: "The five largest categories, last four weeks, SEK." })}>
             {!s ? (
-              <Skeleton width="100%" height={180} radius={3} />
+              fel ? <Kortfel igen={() => void ladda()} /> : <Skeleton width="100%" height={180} radius={3} />
             ) : kategoridelar.length === 0 ? (
               <EmptyState isCompact icon={<Icon icon={Receipt} size="lg" color="secondary" />} title={text({ sv: "Inga klara utlägg de senaste fyra veckorna", en: "No approved expenses in the last four weeks" })} />
             ) : (
@@ -443,7 +443,7 @@ export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
           <Panelkort id="kvitto-granskning" titel={text({ sv: "Granskning", en: "Review" })} fot={text({ sv: "Underlagen de senaste fyra veckorna, efter status.", en: "The documents in the last four weeks, by status." })}>
             {!s ? (
-              <Skeleton width="100%" height={180} radius={3} />
+              fel ? <Kortfel igen={() => void ladda()} /> : <Skeleton width="100%" height={180} radius={3} />
             ) : s.period.length === 0 ? (
               <EmptyState isCompact icon={<Icon icon={Receipt} size="lg" color="secondary" />} title={text({ sv: "Inga underlag de senaste fyra veckorna", en: "No documents in the last four weeks" })} />
             ) : (
@@ -465,7 +465,7 @@ export function KvittoOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           {/* KV-57: vart pengarna gick och varifrån de kom, med en kort text byggd i kod. */}
           <Panelkort id="kvitto-motparter" titel={text({ sv: "Kunder och leverantörer", en: "Customers and suppliers" })} fot={text({ sv: "Klara underlag, senaste tolv veckorna.", en: "Approved documents, last twelve weeks." })}>
             {!s ? (
-              <Radskelett />
+              fel ? <Kortfel igen={() => void ladda()} /> : <Radskelett />
             ) : (
               <div className="flex flex-col gap-5">
                 {kort ? (

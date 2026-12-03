@@ -44,17 +44,18 @@ import { leadsAnrop } from "@/lib/leads/suite";
  */
 type Notislage = { pa: boolean; antal: number; ringIdag: number; overlamnade: number; attgora: number; bas: string };
 
-const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, overlamnade: 0, attgora: 0, bas: "/crm" });
+const Kontext = createContext<Notislage>({ pa: false, antal: 0, ringIdag: 0, overlamnade: 0, attgora: 0, bas: "/dashboard" });
 
 export function NotisKalla({ pa, support = false, bas, children }: Readonly<{ pa: boolean; support?: boolean; bas: string; children: React.ReactNode }>) {
   const antal = useNotisantal(pa);
   // Bara när registret visar posten Samtal; samma grind som notiserna (inloggad, inte demo, produkten Leads).
-  const ringIdag = useRingIdag(pa && navpost("iris/samtal")?.byggd === true);
+  const ringIdag = useRingIdag(pa && navpost("leads/samtal")?.byggd === true);
   // Samma grind för supporten: inloggad, inte demo, produkten Support (steg 5.9).
-  const overlamnade = useOverlamnade(support && navpost("kundtjanst/overlamnade")?.byggd === true);
-  // Att göra (steg 5.10): hämtar bara när posten står i menyn. I dag står den utanför (Antons val), så inget hämtas och inget ritas.
+  const overlamnade = useOverlamnade(support && navpost("support/overlamnade")?.byggd === true);
+  // Att göra (steg 5.10): hämtar bara när posten står i menyn OCH bär räknaren. Sedan steg 7 D står den i menyn
+  // utan räknare (lib/crm/navigering.ts säger varför), så inget hämtas och inget tal ritas.
   const attgoraPost = navpost("att-gora");
-  const attgora = useAttGoraRaknare((pa || support) && attgoraPost?.byggd === true && attgoraPost.iMenyn !== false);
+  const attgora = useAttGoraRaknare((pa || support) && attgoraPost?.byggd === true && attgoraPost.iMenyn !== false && attgoraPost.raknare === "attgora");
   return <Kontext.Provider value={{ pa, antal, ringIdag, overlamnade, attgora, bas }}>{children}</Kontext.Provider>;
 }
 
@@ -70,7 +71,7 @@ export const notistal = (antal: number) => (antal > 99 ? "99+" : String(antal));
  */
 function notisMal(n: Notis, bas: string): string {
   const trad = n.thread_id ? `?trad=${encodeURIComponent(n.thread_id)}` : "";
-  return `${bas}/iris/konversationer${trad}`;
+  return `${bas}/leads/konversationer${trad}`;
 }
 
 /** Klockan i sidhuvudet med antalet olästa, och listan den öppnar. */

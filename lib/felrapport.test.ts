@@ -9,10 +9,10 @@ test("alla 5xx rapporteras, och varje 4xx som inte hör till det vanliga flödet
 
 test("vägen tvättas: ingen värd, ingen frågesträng, id:n blir :id", () => {
   assert.equal(renVag("https://snajp.se/api/snajp-support/leads/prospects/3f0a1b2c-4d5e-6f70-8a9b-c0d1e2f30456?q=anna@example.com"), "/api/snajp-support/leads/prospects/:id");
-  assert.equal(renVag("/crm/iris/korningar/1234567/steg#topp"), "/crm/iris/korningar/:id/steg");
-  assert.equal(renVag("/crm/iris/leads?lead=3f0a1b2c"), "/crm/iris/leads");
-  assert.equal(renVag("/crm/oversikt"), "/crm/oversikt");
-  for (const ogiltig of ["", "crm/oversikt", "//ond.example/x", "/crm/med blank", null, undefined]) assert.equal(renVag(ogiltig), "/", String(ogiltig));
+  assert.equal(renVag("/dashboard/leads/korningar/1234567/steg#topp"), "/dashboard/leads/korningar/:id/steg");
+  assert.equal(renVag("/dashboard/leads/alla?lead=3f0a1b2c"), "/dashboard/leads/alla");
+  assert.equal(renVag("/dashboard/oversikt"), "/dashboard/oversikt");
+  for (const ogiltig of ["", "dashboard/oversikt", "//ond.example/x", "/dashboard/med blank", null, undefined]) assert.equal(renVag(ogiltig), "/", String(ogiltig));
 });
 
 test("rapportens kropp bär bara felets yttre form", () => {
@@ -21,12 +21,12 @@ test("rapportens kropp bär bara felets yttre form", () => {
     { vag: "/api/snajp-support/leads/korningar", feltyp: "fetch", kod: 502, metod: "POST", referens: "a1b2c3d4e5f60718" }
   );
   // En felgräns har ingen kod och ingen metod, och en referens med annat än id-tecken tvättas.
-  assert.deepEqual(rapportkropp({ kod: null, vag: "/crm/iris/leads", referens: "anna@example.com <script>", feltyp: "felgrans" }), {
-    vag: "/crm/iris/leads",
+  assert.deepEqual(rapportkropp({ kod: null, vag: "/dashboard/leads/alla", referens: "anna@example.com <script>", feltyp: "felgrans" }), {
+    vag: "/dashboard/leads/alla",
     feltyp: "felgrans",
     referens: "annaexample.comscript"
   });
-  assert.deepEqual(rapportkropp({ kod: 200, vag: "/crm/oversikt", metod: "TRACE", feltyp: "fetch" }), { vag: "/crm/oversikt", feltyp: "fetch" });
+  assert.deepEqual(rapportkropp({ kod: 200, vag: "/dashboard/oversikt", metod: "TRACE", feltyp: "fetch" }), { vag: "/dashboard/oversikt", feltyp: "fetch" });
 });
 
 test("rapportvägens egna fel rapporteras aldrig", () => {

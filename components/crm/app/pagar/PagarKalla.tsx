@@ -126,7 +126,7 @@ function useKorningar(pa: boolean, bas: string): KorningsRad[] | null {
   const vantande = useRef(0);
   const sett = useRef<Map<string, boolean>>(new Map());
   // På Körningar och körningens sida hämtar vyn själv och säger till när en körning blivit klar.
-  const egenVy = vag === `${bas}/iris/korningar` || vag.startsWith(`${bas}/iris/korningar/`);
+  const egenVy = vag === `${bas}/leads/korningar` || vag.startsWith(`${bas}/leads/korningar/`);
   const egenVyRef = useRef(egenVy);
   egenVyRef.current = egenVy;
 
@@ -334,7 +334,7 @@ export function PagarKalla({
         vem: text(kundnamn(c.customer_name)),
         hur: kanal ? text(kanal) : text({ sv: "Webbchatten", en: "Web chat" }),
         tidpunkt: c.overlamnad_at ?? c.updated_at ?? null,
-        href: `${bas}/kundtjanst/overlamnade?samtal=${encodeURIComponent(c.customer_id)}`,
+        href: `${bas}/support/overlamnade?samtal=${encodeURIComponent(c.customer_id)}`,
         handling: skriv.far ? text({ sv: "Svara", en: "Reply" }) : text({ sv: "Öppna samtalet", en: "Open the conversation" }),
         ton: "ockra"
       });
@@ -350,7 +350,7 @@ export function PagarKalla({
         vem: s.namn ? text(kundnamn(s.namn)) : "",
         hur: "",
         tidpunkt: new Date(s.tid).toISOString(),
-        href: `${bas}/kundtjanst/overlamnade`,
+        href: `${bas}/support/overlamnade`,
         handling: text({ sv: "Öppna Överlämnade", en: "Open Handed over" }),
         ton: "mossa"
       });
@@ -361,7 +361,7 @@ export function PagarKalla({
       const l = korningslage(r);
       const k = r.korning;
       const typ = `${text(korningsTyp(r))}${r.is_test ? text({ sv: ", test", en: ", test" }) : ""}`;
-      const href = `${bas}/iris/korningar/${encodeURIComponent(r.job_id)}`;
+      const href = `${bas}/leads/korningar/${encodeURIComponent(r.job_id)}`;
       const leads = k?.mal ? text({ sv: `${tal(k.levererade)} av ${tal(k.mal)} leads`, en: `${tal(k.levererade)} of ${tal(k.mal)} leads` }) : "";
       if (korningPagar(r)) {
         // En pausad, vilande eller avbruten körning arbetar inte: den hör hemma i Körningar, inte här.

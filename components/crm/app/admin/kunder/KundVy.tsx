@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * En kunds sida i Snajp CRM (steg 5.15, `/crm/admin/kunder/[id]`, AD-040 och AD-060):
+ * En kunds sida i Snajp CRM (steg 5.15, `/admin/kunder/[id]`, AD-040 och AD-060):
  * sidhuvudet med kundens namn, Öppna (kundbesöket, AD-011) och vägen tillbaka, och fyra
  * flikar i vyraden (`?flik=`): Agentprofil och tillägg, Uppgifter och kontakter,
  * Underlag och flöde, och Flytt till main. Bläddringen mellan kunder i kundlistans
@@ -14,7 +14,7 @@
  * Adressen bär tenantens UUID, inte sluggen, som i dag: profilen och kundregistret
  * nycklas på tenant_id, och ett uppslag slug till id i en yta som skriver kan peka fel.
  *
- * SEKRETESS: bara plattformsadmin (grinden i `app/crm/admin/layout.tsx`, adminproxyn och
+ * SEKRETESS: bara plattformsadmin (grinden i `app/(app)/admin/layout.tsx`, adminproxyn och
  * varje server action). Kopiering av listor mellan kunder finns inte här (den står i
  * Listor och bär aldrig webbplatsbedömningen, `LISTRADSFALT`).
  */
@@ -38,6 +38,7 @@ import { FLIKAR, agentUr, bladdring, flikUr, type Agent, type Kundflik } from "@
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import type { TenantRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 const FLIKNAMN: Record<Kundflik, Localized> = {
   agentprofil: { sv: "Agentprofil och tillägg", en: "Agent profile and add-ons" },
@@ -46,7 +47,7 @@ const FLIKNAMN: Record<Kundflik, Localized> = {
   flytt: { sv: "Flytt till main", en: "Move to main" }
 };
 
-export function KundVy({ id, bas = "/crm", kalla = ADMINKUNDKALLA }: Readonly<{ id: string; bas?: string; kalla?: Adminkundkalla }>) {
+export function KundVy({ id, bas = "/dashboard", kalla = ADMINKUNDKALLA }: Readonly<{ id: string; bas?: string; kalla?: Adminkundkalla }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const smal = useSmal();
@@ -128,9 +129,9 @@ export function KundVy({ id, bas = "/crm", kalla = ADMINKUNDKALLA }: Readonly<{ 
       atgarder={
         <>
           {smal ? (
-            <Button size="md" variant="ghost" href={`${bas}/admin/kunder`} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly label={text({ sv: "Tillbaka till kundlistan", en: "Back to the customer list" })} />
+            <Button size="md" variant="ghost" href={adress(bas, `admin/kunder`)} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly label={text({ sv: "Tillbaka till kundlistan", en: "Back to the customer list" })} />
           ) : (
-            <Button size="md" variant="ghost" href={`${bas}/admin/kunder`} icon={<Icon icon={ArrowLeft} size="sm" />} label={text({ sv: "Tillbaka till kundlistan", en: "Back to the customer list" })}>
+            <Button size="md" variant="ghost" href={adress(bas, `admin/kunder`)} icon={<Icon icon={ArrowLeft} size="sm" />} label={text({ sv: "Tillbaka till kundlistan", en: "Back to the customer list" })}>
               {text({ sv: "Kunder", en: "Customers" })}
             </Button>
           )}

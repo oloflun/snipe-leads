@@ -108,7 +108,7 @@ function Lageetikett({ chatt }: Readonly<{ chatt: Pick<Chatt, "aktiv"> }>) {
 }
 
 /**
- * Kundtjänstens överlämnade samtal (steg 5.9, `/crm/kundtjanst/overlamnade`, SU-101
+ * Kundtjänstens överlämnade samtal (steg 5.9, `/dashboard/support/overlamnade`, SU-101
  * till SU-104 och SU-211): samtalen supportagenten lämnat över till en människa,
  * i tråd- och inkorgsvyn (Tradvy.tsx). Listan till vänster, det öppna samtalet
  * till höger och i adressen (`?samtal=<kundens id>`), med hela samtalet i

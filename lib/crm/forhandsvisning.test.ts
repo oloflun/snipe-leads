@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FORHANDSVISNING_FANGAR_INTE, stoppasIForhandsvisning, stoppatSvar } from "./forhandsvisning.ts";
+import { FORHANDSVISNING_FANGAR_INTE, forhandsTestlage, stoppasIForhandsvisning, stoppatSvar } from "./forhandsvisning.ts";
 
 const ROT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ORIGIN = "https://snajp.test";
@@ -18,8 +18,8 @@ test("i förhandsvisningen stoppas varje anrop till appens API", () => {
 
 test("i förhandsvisningen stoppas varje server action, oavsett adress", () => {
   const init = { headers: { "Next-Action": "abc123" } };
-  assert.equal(stoppasIForhandsvisning(sida("/forhandsvisning/crm/iris/leads"), url("/forhandsvisning/crm/iris/leads"), init), true);
-  assert.equal(stoppasIForhandsvisning(sida("/forhandsvisning/crm/iris/leads"), url("/"), { headers: new Headers({ "next-action": "x" }) }), true);
+  assert.equal(stoppasIForhandsvisning(sida("/forhandsvisning/crm/leads/alla"), url("/forhandsvisning/crm/leads/alla"), init), true);
+  assert.equal(stoppasIForhandsvisning(sida("/forhandsvisning/crm/leads/alla"), url("/"), { headers: new Headers({ "next-action": "x" }) }), true);
 });
 
 test("sidbyten, typsnitt och andra värdar går som förut", () => {
@@ -31,7 +31,7 @@ test("sidbyten, typsnitt och andra värdar går som förut", () => {
 });
 
 test("utanför förhandsvisningen stoppas ingenting", () => {
-  for (const s of ["/crm/oversikt", "/dashboard", "/forhandsvisningar", "/"]) {
+  for (const s of ["/dashboard/oversikt", "/dashboard", "/admin", "/forhandsvisningar", "/"]) {
     assert.equal(stoppasIForhandsvisning(sida(s), url("/api/snajp-support/crm/v1/me")), false, s);
     assert.equal(stoppasIForhandsvisning(sida(s), url("/"), { headers: { "Next-Action": "x" } }), false, s);
   }
@@ -53,4 +53,14 @@ test("förhandsvisningen använder grinden i stället för den riktiga fetch", (
   assert.match(fanga, /stoppatSvar\(/);
   // Den riktiga fetch nås bara efter grinden.
   assert.ok(fanga.indexOf("stoppasIForhandsvisning(") < fanga.lastIndexOf("riktig(in_, init)"));
+});
+
+test("testläget i förhandsvisningen kommer ur adressen, och aldrig i den publika demon", () => {
+  assert.equal(forhandsTestlage("/forhandsvisning/crm/leads/korningar", "?testlage=1"), "kvar");
+  assert.equal(forhandsTestlage("/forhandsvisning/crm/oversikt", "?vy=kund&testlage=slut"), "slut");
+  assert.equal(forhandsTestlage("/forhandsvisning/crm/oversikt", ""), "av");
+  assert.equal(forhandsTestlage("/forhandsvisning/crm/oversikt", "?testlage=ja"), "av");
+  assert.equal(forhandsTestlage("/demo/oversikt", "?testlage=1"), "av");
+  assert.equal(forhandsTestlage("/demo", "?testlage=slut"), "av");
+  assert.equal(forhandsTestlage("/dashboard/oversikt", "?testlage=1"), "av");
 });

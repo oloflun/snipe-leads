@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Loggen i Snajp CRM (steg 5.16, `/crm/admin/logg`, AD-080): ett objekt med fyra vyer i
+ * Loggen i Snajp CRM (steg 5.16, `/admin/logg`, AD-080): ett objekt med fyra vyer i
  * vyraden, Körningar, Händelser, Testkörningar och Kostnad, i stället för dagens fyra
  * sidor under samma railpost. Vyn står i adressen (`?flik=`), och filtren likaså
  * (`?agent_type=`, som AD-081 och dagens app, `?niva=`, `?tenant_id=`, `?alla=1`), så att en länk till loggen öppnar
  * exakt samma urval. En körning öppnas på sin egen sida med stegspåret
- * (`/crm/admin/logg/<id>`, KorningsparVy).
+ * (`/admin/logg/<id>`, KorningsparVy).
  *
- * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/crm/admin/layout.tsx`)
+ * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/(app)/admin/layout.tsx`)
  * och i adminproxyn. Importera aldrig vyn i en vy en kund ser.
  */
 
@@ -26,6 +26,7 @@ import { KORNINGSTYPER } from "@/lib/admin/korningstyper";
 import { ADMIN } from "@/lib/admin/sprak";
 import { agenttypUrAdress, arLoggvy, nivaUrAdress, type Loggvy } from "@/lib/crm/adminlogg";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 const VYNAMN: Record<Loggvy, Localized> = {
   korningar: { sv: "Körningar", en: "Runs" },
@@ -43,11 +44,11 @@ const NIVAVAL: { v: string; namn: Localized }[] = [
   { v: "info", namn: ADMIN.filterInfo }
 ];
 
-export function AdminLoggVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function AdminLoggVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text } = useLocale();
   const smal = useSmal();
   const router = useRouter();
-  const vag = usePathname() ?? `${bas}/admin/logg`;
+  const vag = usePathname() ?? adress(bas, `admin/logg`);
   const params = useSearchParams();
   const fliken = params?.get("flik");
   const flik: Loggvy = arLoggvy(fliken) ? fliken : "korningar";

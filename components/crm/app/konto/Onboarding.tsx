@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { unstable_rethrow } from "next/navigation";
+import { unstable_rethrow, useSearchParams } from "next/navigation";
 import { Check, LogOut } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -22,7 +22,9 @@ import { Kontoram } from "@/components/crm/app/konto/Kontoram";
 import { BRANSCHER, type Bransch } from "@/lib/bransch";
 import { ATGARDSFEL } from "@/lib/crm/inloggning";
 import {
+  BOLAGSFALT,
   EXEMPEL_ORGNR,
+  EXEMPEL_POSTNUMMER,
   ONBOARDINGSTEG,
   STEG,
   VILLKORSSATS,
@@ -39,6 +41,7 @@ import {
   type Text as Tvasprakig,
   type Utkast
 } from "@/lib/crm/onboarding";
+import { VAG_PARAM, lasVag } from "@/lib/crm/registrering";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { formateraOrgnr } from "@/lib/orgnr";
 import { PAKET } from "@/lib/pricing";
@@ -47,6 +50,14 @@ import type { saveBusinessContext } from "@/lib/actions/onboarding";
 import type { Tema } from "@/lib/tema";
 
 /**
+ * INTE INKOPPLAD (2026-12-03). Ingen riktig sida använder den här komponenten; den
+ * visas bara i förhandsvisningen (app/forhandsvisning/crm-konto/onboarding). Anton
+ * sade nej till onboardingen i ny form, med orden: "Behåll det befintliga, rena
+ * onboardingflödets utseende och lägg ändringarna om testkontot där istället för att
+ * göra om det helt". `/onboarding` visar därför dagens guide
+ * (components/auth/OnboardingWizard.tsx), där valet mellan provperioden och
+ * testläget nu ligger.
+ *
  * Onboardingen i CRM:ets form (steg 5.17, SK-046, SK-110 till SK-127, SK-184,
  * SU-191, SU-192). Facit för beteendet: components/auth/OnboardingWizard.tsx och
  * app/onboarding/page.tsx; formen är ny (Kontoram och `Stegguide` som sida) och
@@ -67,13 +78,17 @@ import type { Tema } from "@/lib/tema";
  * `skickaIn` = `saveBusinessContext` (lib/actions/onboarding.ts), som i ett anrop
  * sparar affärskontexten, sätter paketet, kopplar arbetsytan till sin backend
  * (SU-192), startar webbplatsskanningen (SU-191) och skickar vidare
- * (`redirect`, genom lib/vaxling.ts till rätt yta). `loggaUt` = `signOut`, och
+ * (`redirect` till `/dashboard`). `loggaUt` = `signOut`, och
  * `oppna(url)` öppnar adressen den svarar med (i appen `oppnaEfterIdentitetsbyte`).
  * Komponenten importerar ingen serveråtgärd. Kastar `skickaIn` (nätet, en felsida)
  * står `ATGARDSFEL` vid knappen och allt ifyllt står kvar; serverns omdirigering
  * efter en lyckad sparning kastas vidare till routern (`medAtgardsfel`).
  *
  * `forhandsvisning` sätts BARA av förhandsvisningen: ramen märks som förhandsvisning.
+ *
+ * Första steget har valet Starta provperioden eller Testa först (steg 7 C), som
+ * ersatte kryssrutan Testarbetsyta och styr samma fält (`testkund`). Valet kan
+ * förifyllas med `?vag=testa` eller `?vag=provperiod` (lib/crm/registrering.ts).
  */
 
 /** Exakt dagens signaturer (`saveBusinessContext`, `signOut`). */
@@ -124,6 +139,29 @@ const INTRO: Record<(typeof STEG)[number], Localized> = {
   }
 };
 
+/**
+ * Valet i första steget (steg 7 C, Antons beställning 2026-12-03): två jämbördiga vägar
+ * som styr fältet `testkund`. Provperioden är förvald.
+ */
+const VAGVAL: { varde: "provperiod" | "testa"; namn: Localized; rad: Localized }[] = [
+  {
+    varde: "provperiod",
+    namn: { sv: "Starta provperioden", en: "Start the trial" },
+    rad: {
+      sv: "Alla funktioner i två månader utan kostnad, med mejl, egna kopplingar och riktiga utskick från er adress. Kräver organisationsnummer och faktureringsadress.",
+      en: "All features for two months at no cost, with email, your own connections and real send-outs from your address. Requires an organisation number and a billing address."
+    }
+  },
+  {
+    varde: "testa",
+    namn: { sv: "Testa först", en: "Try first" },
+    rad: {
+      sv: "Pröva agenten med 10 körningar/supportärenden per dygn, utan utskick eller kopplingar. Provperioden går att starta senare utan att något går förlorat.",
+      en: "Try the agent with 10 runs/support cases per day, without send-outs or connections. You can start the trial later without losing anything."
+    }
+  }
+];
+
 /** Villkorsraden under bladet på varje steg (SK-119), i ny flik så att det ifyllda står kvar. */
 const VILLKORSLANKAR: { href: string; text: Localized }[] = [
   { href: "/villkor", text: { sv: "Användarvillkor", en: "Terms of service" } },
@@ -160,8 +198,10 @@ export function Onboarding({
   forhandsvisning?: boolean;
 }>) {
   const { text } = useLocale();
+  // Valet ur registreringen (`?vag=testa`, lib/crm/registrering.ts). Utan val är provperioden förvald.
+  const vag = lasVag(useSearchParams()?.get(VAG_PARAM));
   const [steg, setSteg] = useState(0);
-  const [u, setU] = useState<Utkast>(() => tomtUtkast({ namn: namn ?? null, epost: epost ?? null, roller: standardMalgrupp.roller, anstallda: standardMalgrupp.anstallda, rost: standardRost }));
+  const [u, setU] = useState<Utkast>(() => tomtUtkast({ namn: namn ?? null, epost: epost ?? null, roller: standardMalgrupp.roller, anstallda: standardMalgrupp.anstallda, rost: standardRost, vag }));
   const [faltfel, setFaltfel] = useState<Partial<Record<Faltnamn, Tvasprakig>>>({});
   const [allmant, setAllmant] = useState<Tvasprakig | null>(null);
   const [serverfel, setServerfel] = useState<Tvasprakig | null>(null);
@@ -323,7 +363,8 @@ export function Onboarding({
                   })}
                   {/* Text och inte type="url": webbläsarens kontroll nekar "exempel.se", som servern godtar. */}
                   {falt("webbplats", { sv: "Webbplats", en: "Website" }, {
-                    description: text({ sv: "Den här läser agenterna. Utan den vet de bara ert nummer.", en: "This is what the agents read. Without it they only know your number." }),
+                    hel: true,
+                    description: text({ sv: "Den här läser agenterna. Utan den vet de bara ert namn.", en: "This is what the agents read. Without it they only know your name." }),
                     placeholder: text({ sv: "exempel.se", en: "example.se" }),
                     inputMode: "url",
                     autoComplete: "url",
@@ -334,32 +375,6 @@ export function Onboarding({
                       else satFaltfel("webbplats", { sv: "Adressen går inte att läsa. Skriv den som exempel.se.", en: "The address cannot be read. Write it as example.se." });
                     }
                   })}
-                  {falt("orgnr", { sv: "Organisationsnummer", en: "Company registration number" }, {
-                    description: text({ sv: "Identifierar er, och krävs enligt lag i sidfoten på varje utskick.", en: "Identifies you, and is required by law in the footer of every email sent." }),
-                    placeholder: EXEMPEL_ORGNR,
-                    inputMode: "numeric",
-                    autoComplete: "off",
-                    isDisabled: pagar || u.testkund,
-                    status: u.testkund ? undefined : fel("orgnr"),
-                    onLamna: () => {
-                      const f = orgnrFaltfel(u.orgnr);
-                      satFaltfel("orgnr", f);
-                      if (u.orgnr.trim() && !f) satt("orgnr", formateraOrgnr(u.orgnr));
-                    }
-                  })}
-                  {/* Testarbetsytan finns för alla, som i dag (SK-112). */}
-                  <div className="sm:col-span-2">
-                    <CheckboxInput
-                      label={text({ sv: "Testarbetsyta", en: "Test workspace" })}
-                      description={text({ sv: "Hoppa över organisationsnumret. Bara för test, arbetsytan märks som testkund.", en: "Skip the registration number. For testing only; the workspace is marked as a test customer." })}
-                      value={u.testkund}
-                      onChange={(v) => {
-                        satt("testkund", v);
-                        if (v) for (const k of ["orgnr", "faktGata", "faktPostnr", "faktOrt"] as const) satFaltfel(k, null);
-                      }}
-                      isDisabled={pagar}
-                    />
-                  </div>
                   <div data-falt="produkt" className="sm:col-span-2">
                     <TextArea
                       label={text({ sv: "Vad ni säljer", en: "What you sell" })}
@@ -374,22 +389,59 @@ export function Onboarding({
                       size="lg"
                     />
                   </div>
-                  {/* Faktureringsadressen döljs för en testarbetsyta: inget bolag, ingen faktura. */}
+                  {/*
+                   * Valet mellan provperioden och testläget (steg 7 C), i formulärets egen form:
+                   * två jämbördiga alternativ som styr `testkund`, som kryssrutan gjorde (SK-112).
+                   */}
+                  <div data-falt="testkund" className="crm-konto-val sm:col-span-2">
+                    <RadioList
+                      label={text({ sv: "Hur vill ni börja?", en: "How do you want to start?" })}
+                      value={u.testkund ? "testa" : "provperiod"}
+                      onChange={(v) => {
+                        const testa = v === "testa";
+                        satt("testkund", testa);
+                        if (testa) for (const k of ["orgnr", "faktGata", "faktPostnr", "faktOrt"] as const) satFaltfel(k, null);
+                      }}
+                      isDisabled={pagar}
+                    >
+                      {VAGVAL.map((v) => (
+                        <RadioListItem
+                          key={v.varde}
+                          value={v.varde}
+                          align="first-line"
+                          label={<span className="font-semibold">{text(v.namn)}</span>}
+                          aria-label={text(v.namn)}
+                          description={text(v.rad)}
+                        />
+                      ))}
+                    </RadioList>
+                  </div>
+                  {/* Bolagsuppgifterna hör till provperioden: Testa först kräver inga (inget bolag, ingen faktura). */}
                   {u.testkund ? null : (
                     <>
-                      {falt("faktGata", { sv: "Faktureringsadress", en: "Billing address" }, {
-                        hel: true,
-                        description: text({ sv: "Hit går fakturan. Först efter gratisperioden, alltid i efterhand.", en: "Where the invoice goes. Only after the free period, always in arrears." }),
-                        placeholder: text({ sv: "Exempelgatan 1", en: "Exempelgatan 1" }),
+                      {falt("orgnr", BOLAGSFALT.orgnr.etikett, {
+                        description: text(BOLAGSFALT.orgnr.beskrivning),
+                        placeholder: EXEMPEL_ORGNR,
+                        inputMode: "numeric",
+                        autoComplete: "off",
+                        onLamna: () => {
+                          const f = orgnrFaltfel(u.orgnr);
+                          satFaltfel("orgnr", f);
+                          if (u.orgnr.trim() && !f) satt("orgnr", formateraOrgnr(u.orgnr));
+                        }
+                      })}
+                      {falt("faktGata", BOLAGSFALT.faktGata.etikett, {
+                        description: text(BOLAGSFALT.faktGata.beskrivning),
+                        placeholder: text(BOLAGSFALT.faktGata.exempel),
                         autoComplete: "street-address"
                       })}
-                      {falt("faktPostnr", { sv: "Postnummer", en: "Postcode" }, {
-                        placeholder: "111 22",
+                      {falt("faktPostnr", BOLAGSFALT.faktPostnr.etikett, {
+                        placeholder: EXEMPEL_POSTNUMMER,
                         inputMode: "numeric",
                         autoComplete: "postal-code",
                         onLamna: () => satt("faktPostnr", formateraPostnummer(u.faktPostnr))
                       })}
-                      {falt("faktOrt", { sv: "Ort", en: "City" }, { placeholder: text({ sv: "Exempelby", en: "Exempelby" }), autoComplete: "address-level2" })}
+                      {falt("faktOrt", BOLAGSFALT.faktOrt.etikett, { placeholder: text(BOLAGSFALT.faktOrt.exempel), autoComplete: "address-level2" })}
                     </>
                   )}
                 </>
@@ -549,14 +601,22 @@ export function Onboarding({
               {/* Provperioden och villkoren. Rutan kryssas av användaren själv: ett förkryssat samtycke är inget samtycke. */}
               <Card padding={4} variant="yellow" className="crm-kort-framhavd">
                 <div data-falt="villkor" className="flex flex-col gap-3">
+                  {/* Testa först startar ingen gratisperiod: den börjar när kunden startar provperioden (steg 7 C). */}
                   <Text type="large" weight="semibold">
-                    {text({ sv: "Testa gratis i två månader", en: "Try free for two months" })}
+                    {u.testkund
+                      ? text({ sv: "Testa först, starta provperioden när ni vill", en: "Try first, start the trial when you like" })
+                      : text({ sv: "Testa gratis i två månader", en: "Try free for two months" })}
                   </Text>
                   <Text type="body" color="secondary">
-                    {text({
-                      sv: "Gratisperioden börjar direkt och löper i två kalendermånader. Ingen bindningstid, inget kort. Vi hör av oss i god tid innan perioden tar slut, och att sluta kostar ingenting.",
-                      en: "The free period starts right away and runs for two calendar months. No minimum term and no card. We get in touch well before the period ends, and stopping costs nothing."
-                    })}
+                    {u.testkund
+                      ? text({
+                          sv: "I testläget skickas inget och inget kopplas. När ni startar provperioden under Inställningar löper den i två kalendermånader, utan bindningstid och utan kort.",
+                          en: "In test mode nothing is sent and nothing is connected. When you start the trial under Settings it runs for two calendar months, with no minimum term and no card."
+                        })
+                      : text({
+                          sv: "Gratisperioden börjar direkt och löper i två kalendermånader. Ingen bindningstid, inget kort. Vi hör av oss i god tid innan perioden tar slut och avtalar pris med er. Inget dras och ingen faktura skickas förrän ni har godkänt ett pris, och att sluta kostar ingenting.",
+                          en: "The free period starts right away and runs for two calendar months. No minimum term and no card. We get in touch well before the period ends and agree a price with you. Nothing is charged and no invoice is sent until you have approved a price, and stopping costs nothing."
+                        })}
                   </Text>
                   {/*
                    * Etiketten är hela satsen, ordagrant den servern skriver in i beviskedjan

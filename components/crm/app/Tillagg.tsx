@@ -13,7 +13,7 @@ import type { Tillgangsbesked } from "@/lib/crm/tillgang";
 import { useLocale } from "@/lib/i18n";
 
 /**
- * Arbetsytans tillgång till CRM:et: okänd tills webbens väg `/crm/tillgang` svarat, sedan ja eller
+ * Arbetsytans tillgång till CRM:et: okänd tills webbens väg `/api/snajp-support/crm/tillgang` svarat, sedan ja eller
  * saknas, eller `aktiveras` när arbetsytan inte är kopplad till en backend-kund än
  * (proxyns 409 `ej_aktiverad`, SK-157). `utanbesked`: svaret kom men var inget besked
  * (5xx, nätfel). Skalet beter sig då som vid ja (CRM:et stängs inte för att svaret
@@ -61,7 +61,7 @@ export function useNarCrm(): boolean {
 /**
  * Avgör på ETT ställe om arbetsytan når CRM:et (snajp-support/app/crm/tillgang.py:
  * tillägget, eller en provperiod som inte gått ut). Skalet frågar webbens väg
- * `/crm/tillgang` en gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
+ * `/api/snajp-support/crm/tillgang` en gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
  * upphör mitt i ett besök (provperioden tar slut), och `crmAnrop` säger då till
  * här. Utfallet delas genom en kontext.
  */
@@ -102,7 +102,7 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
  * En ny vy under Kunder eller Data läggs i den här, i appens sida och i
  * förhandsvisningen, och får `tillagg: "crm"` i lib/crm/navigering.ts.
  */
-export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
+export function KraverTillagg({ bas = "/dashboard", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
   return useTillgang() === "saknas" ? <TillaggSaknas bas={bas} /> : children;
 }
 
@@ -114,7 +114,7 @@ export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: strin
  * visar helsidan utan den knappen (`tillOversikten={false}`) när arbetsytan
  * varken har tillägget, Leads eller Support: då finns inget annat att visa där.
  */
-export function TillaggSaknas({ bas = "/crm", tillOversikten = true }: Readonly<{ bas?: string; tillOversikten?: boolean }>) {
+export function TillaggSaknas({ bas = "/dashboard", tillOversikten = true }: Readonly<{ bas?: string; tillOversikten?: boolean }>) {
   const { text } = useLocale();
   const admin = useDashboard().isPlatformAdmin;
 

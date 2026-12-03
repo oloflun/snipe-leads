@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Kunder i Snajp CRM (steg 5.15, `/crm/admin/kunder`, AD-030 till AD-036): alla
+ * Kunder i Snajp CRM (steg 5.15, `/admin/kunder`, AD-030 till AD-036): alla
  * registrerade kunder som en listvy, med kundbasens nyckeltal, fördelning, provperioder
  * och kurvan över nya kunder och avtal, i samma form som Admin-översikten.
  *
@@ -14,7 +14,7 @@
  * Fel och eskaleringar (AD-037) står på Admin-översikten (steg 5.14), som byggdes ur
  * dagens kort härifrån; de står inte två gånger.
  *
- * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/crm/admin/layout.tsx`)
+ * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/(app)/admin/layout.tsx`)
  * och i adminproxyn. Importera aldrig vyn i en vy en kund ser.
  */
 import { useMemo, useState } from "react";
@@ -36,13 +36,14 @@ import { Kortrad, Radskelett, forandring, useSvar, useTal } from "@/components/c
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { berikaAlla, type BerikadTenant } from "@/lib/admin/exempeldata";
 import { ADMIN, a } from "@/lib/admin/sprak";
-import { arTestyta, beraknaKundstatistik } from "@/lib/admin/statistik";
-import { idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
+import { beraknaKundstatistik } from "@/lib/admin/statistik";
+import { iTestlage, idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { navpost } from "@/lib/crm/navigering";
 import type { TenantRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { paketForProdukter } from "@/lib/paket";
+import { adress } from "@/lib/crm/adress";
 
 type Rad = BerikadTenant & Record<string, unknown>;
 
@@ -63,9 +64,9 @@ const PAKETFARG: { farg: string; ton: Ringdel["ton"] }[] = [
 type Fordelning = "kontolage" | "avtal" | "paket";
 
 /** Kundsidans adress. */
-export const kundvag = (bas: string, id: string, flik?: string) => `${bas}/admin/kunder/${encodeURIComponent(id)}${flik ? `?flik=${flik}` : ""}`;
+export const kundvag = (bas: string, id: string, flik?: string) => adress(bas, `admin/kunder/${encodeURIComponent(id)}${flik ? `?flik=${flik}` : ""}`);
 
-export function KunderVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const smal = useSmal();
@@ -105,7 +106,8 @@ export function KunderVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   const markningar = (r: BerikadTenant) => (
     <>
-      {arTestyta(r.slug) ? <Badge variant="neutral" label={text({ sv: "Testarbetsyta", en: "Test workspace" })} /> : null}
+      {/* Steg 7: backendens fält `testlage` avgör (TESTLAGE.md § 1.6); en testkund som startat provperioden märks inte. */}
+      {iTestlage(r) ? <Badge variant="neutral" label={text({ sv: "Testläge", en: "Test mode" })} /> : null}
       {r.active === false ? <Badge variant="neutral" label={text({ sv: "Inaktiv", en: "Inactive" })} /> : null}
       {r.ar_exempel ? (
         <span title={a("exempeldataMarkning", locale)} className="shrink-0">
@@ -182,7 +184,7 @@ export function KunderVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   ];
 
   // Fördelningen (AD-033): kontoläge över alla rader, avtal och paket bara över de riktiga kunderna.
-  const riktiga = kunder ? kunder.filter((r) => !arTestyta(r.slug)) : [];
+  const riktiga = kunder ? kunder.filter((r) => !iTestlage(r)) : [];
   const ringdelar = (): Ringdel[] => {
     if (!kunder || !k) return [];
     if (fordelning === "kontolage") {
@@ -255,7 +257,7 @@ export function KunderVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       vyrad={
         <Vyval<"alla" | "paket">
           value="alla"
-          onChange={(v) => v === "paket" && router.push(`${bas}/admin/paket`)}
+          onChange={(v) => v === "paket" && router.push(adress(bas, `admin/paket`))}
           label={text({ sv: "Visa", en: "Show" })}
           val={[
             { v: "alla", namn: text({ sv: "Alla kunder", en: "All customers" }), antal: kunder ? tal(kunder.length) : undefined },

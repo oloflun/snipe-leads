@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useArbetsvag } from "@/components/AppShell";
 import { Rad, Radlista, Tomt, btnPrimary, btnSecondary, etikett, meta, rubrikPanel } from "@/components/ui";
+import { webbhandelse } from "@/lib/crm/iris/webblank";
 import { felmeddelande } from "@/lib/http/json";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { UTFALL_ETIKETT, datumFormat, leadsAnrop, type Handelse, type Utfall } from "@/lib/leads/suite";
@@ -47,7 +48,8 @@ const TYP_ETIKETT: Record<Handelse["typ"], Localized> = {
   mejl_in: { sv: "Mejl in", en: "Email in" },
   anteckning: { sv: "Anteckning", en: "Note" },
   uppgift: { sv: "Uppgift", en: "Task" },
-  samtal: { sv: "Samtal", en: "Call" }
+  samtal: { sv: "Samtal", en: "Call" },
+  webbesok: { sv: "Er webbplats", en: "Your website" }
 };
 
 const faltKlass = "focus-ring min-h-11 w-full rounded-input border border-ink/15 bg-paper px-3 text-[16px] text-ink";
@@ -111,6 +113,8 @@ export function Tidslinje({
   function rubrik(h: Handelse): string {
     // Samtalets rubrik är utfallets nyckel (app/api/leads_suite.py).
     if (h.typ === "samtal") return h.rubrik in UTFALL_ETIKETT ? text(UTFALL_ETIKETT[h.rubrik as Utfall]) : h.rubrik;
+    // Den spårade webbplatslänken: ett klick visas aldrig som ett besök (lib/crm/iris/webblank.ts).
+    if (h.typ === "webbesok") return text(webbhandelse(h.rubrik));
     if (h.typ !== "status") return h.rubrik;
     // Backenden skickar råa statusnycklar, "fran → till".
     return h.rubrik

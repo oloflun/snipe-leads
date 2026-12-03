@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Admin-översikten i Snajp CRM (steg 5.14, `/crm/admin`, AD-020 till AD-027): hela
+ * Admin-översikten i Snajp CRM (steg 5.14, `/admin`, AD-020 till AD-027): hela
  * kundportföljen på en sida, i ordningen "vad admin ska göra", byggd som de andra
  * översikterna (OversiktVy, SupportOversiktVy): en rad om fyra nyckeltal och kort två
  * i bredd.
@@ -16,10 +16,10 @@
  * Demolänken (Antons beslut 2026-11-29: bara här) är kundens arbetsyta: den kund admin
  * valt i Byt kund, annars adminens egen. Kortets fot säger vilken.
  *
- * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/crm/admin/layout.tsx`,
+ * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/(app)/admin/layout.tsx`,
  * getPlatformAdmin) och i adminproxyn. Importera aldrig den här vyn i en vy en kund ser.
  *
- * Kundraderna leder till kundens sida under Kunder (steg 5.15, `/crm/admin/kunder/<id>`).
+ * Kundraderna leder till kundens sida under Kunder (steg 5.15, `/admin/kunder/<id>`).
  */
 
 import { useMemo, useState } from "react";
@@ -32,6 +32,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { DemoBesokare, DemolankKort } from "@/components/crm/app/admin/Demolank";
+import { Felrapportlistor, useFelrapportlista } from "@/components/crm/app/admin/Felrapportlistor";
 import { Fragaruta } from "@/components/crm/app/admin/Fragaruta";
 import { Ringdiagram, type Ringdel } from "@/components/crm/app/diagram";
 import { Kolumnrubrik, Nyckeltalskort, Panelkort, Postchip, useSmal, type Ton } from "@/components/crm/app/kit";
@@ -64,9 +65,11 @@ import { adminAnrop } from "@/lib/crm/adminanrop";
 import type { EventRow, TenantRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { formateraPris } from "@/lib/pricing";
+import { adress } from "@/lib/crm/adress";
+import { ANKARE } from "@/lib/crm/adminfelrapporter";
 
 /** Kundens sida under Kunder (steg 5.15). */
-const KUNDPROFIL = (bas: string, id: string) => `${bas}/admin/kunder/${encodeURIComponent(id)}`;
+const KUNDPROFIL = (bas: string, id: string) => adress(bas, `admin/kunder/${encodeURIComponent(id)}`);
 
 const HALSONAMN: Record<Halsolage, Localized> = {
   bra: ADMIN.halsaBra,
@@ -108,7 +111,7 @@ function Markning({ children, title }: Readonly<{ children: string; title?: stri
 }
 
 export function AdminOversiktVy({
-  bas = "/crm",
+  bas = "/dashboard",
   egen
 }: Readonly<{
   bas?: string;
@@ -123,7 +126,8 @@ export function AdminOversiktVy({
   const [nu] = useState(() => Date.now());
   const portfolj = useSvar(() => adminAnrop<TenantRow[]>("/tenants", "tenants"));
   const handelser = useSvar(() => adminAnrop<EventRow[]>(`/events?limit=${HANDELSETAK}`, "events"));
-  const rapporter = useSvar(() => adminAnrop<{ status: string; demoforfragan?: boolean }[]>("/plattformsarenden", "arenden"));
+  // Felrapporterna och demoförfrågningarna: talen nedan och listorna i samma kort läser samma svar (Felrapportlistor.tsx).
+  const rapporter = useFelrapportlista();
 
   const rader = useMemo<Rad[] | null>(() => {
     if (!portfolj.data) return null;
@@ -139,7 +143,7 @@ export function AdminOversiktVy({
           testkorningar: rad.test_runs ?? 0,
           arenden: rad.tickets ?? 0,
           senasteAktivitet: rad.last_activity,
-          arTestyta: arTestyta(rad.slug),
+          arTestyta: arTestyta(rad.slug, rad.testlage),
           nu
         })
       }))
@@ -386,7 +390,7 @@ export function AdminOversiktVy({
                   hoger={
                     <span className="flex items-center gap-2">
                       {rader ? <Badge variant="neutral" label={<span className="tabular-nums">{tal(kraver.length)}</span>} /> : null}
-                      <Kortlank label={text({ sv: "Alla kunder", en: "All customers" })} href={`${bas}/admin/kunder`} />
+                      <Kortlank label={text({ sv: "Alla kunder", en: "All customers" })} href={adress(bas, `admin/kunder`)} />
                     </span>
                   }
                   fot={text({ sv: "Låg marginal eller ingen aktivitet, sämst först. Namnet leder till kundens profil.", en: "Low margin or no activity, worst first. The name leads to the customer's profile." })}
@@ -470,7 +474,7 @@ export function AdminOversiktVy({
           <Panelkort
             id="admin-fel"
             titel={text({ sv: "Fel och eskaleringar", en: "Errors and escalations" })}
-            hoger={<Kortlank label={text({ sv: "Alla händelser", en: "All events" })} href={`${bas}/admin/logg?flik=handelser`} />}
+            hoger={<Kortlank label={text({ sv: "Alla händelser", en: "All events" })} href={adress(bas, `admin/logg?flik=handelser`)} />}
             fot={text({ sv: `Felen de senaste ${FELFONSTER_DAGAR} dagarna, grupperade på källa och meddelande.`, en: `The errors of the last ${FELFONSTER_DAGAR} days, grouped by source and message.` })}
           >
             <div className="flex flex-col gap-4">
@@ -478,21 +482,33 @@ export function AdminOversiktVy({
                 {[
                   { id: "fel", namn: text({ sv: `Fel, ${FELFONSTER_DAGAR} dagar`, en: `Errors, ${FELFONSTER_DAGAR} days` }), varde: handelser.data && fel ? `${fel.minst ? a("minst", locale) : ""}${tal(fel.fel)}` : "–", varning: (fel?.fel ?? 0) > 0 },
                   { id: "varningar", namn: text({ sv: `Varningar, ${FELFONSTER_DAGAR} dagar`, en: `Warnings, ${FELFONSTER_DAGAR} days` }), varde: handelser.data && fel ? `${fel.minst ? a("minst", locale) : ""}${tal(fel.varningar)}` : "–", varning: false },
-                  { id: "eskalerade", namn: a("eskaleradeArenden", locale), varde: fel ? tal(fel.eskalerade) : "–", varning: false },
-                  { id: "rapporter", namn: a("frOppna", locale), varde: oppna == null ? "–" : tal(oppna), varning: (oppna ?? 0) > 0 }
-                ].map((x) => (
-                  <div key={x.id} className="min-w-0">
+                  // De två talen leder till sin lista längre ned i samma kort (Felrapportlistor.tsx).
+                  { id: "eskalerade", namn: a("eskaleradeArenden", locale), varde: fel ? tal(fel.eskalerade) : "–", varning: false, lank: ANKARE.eskalerade },
+                  { id: "rapporter", namn: a("frOppna", locale), varde: oppna == null ? "–" : tal(oppna), varning: (oppna ?? 0) > 0, lank: ANKARE.felrapporter }
+                ].map((x: { id: string; namn: string; varde: string; varning: boolean; lank?: string }) => (
+                  <div key={x.id} className="relative min-w-0">
                     <dt className="line-clamp-2 text-[0.8125rem] text-ink-muted">{x.namn}</dt>
                     <dd className={x.varning ? "crm-tal mt-1 text-[1.5rem] font-semibold leading-none tabular-nums text-warning" : "crm-tal mt-1 text-[1.5rem] font-semibold leading-none tabular-nums text-ink"}>{x.varde}</dd>
+                    {/* Hela rutan är länken, utan att bryta listan av termer: en länk över, med talet i namnet. */}
+                    {x.lank ? (
+                      <a
+                        href={`#${x.lank}`}
+                        aria-label={text({ sv: `${x.namn}: ${x.varde}. Gå till listan.`, en: `${x.namn}: ${x.varde}. Go to the list.` })}
+                        className="crm-synkrad absolute -inset-2 rounded-[10px]"
+                      />
+                    ) : null}
                   </div>
                 ))}
               </dl>
               {/* Demoförfrågningarna (snajp-support/app/demoforfragan.py): i samma kort, men inte bland felrapporterna. */}
               {nyaDemo != null ? (
                 <p className="text-[0.875rem] text-ink-muted">
-                  {nyaDemo === 1
-                    ? text({ sv: "Demoförfrågningar, 1 ny", en: "Demo requests, 1 new" })
-                    : text({ sv: `Demoförfrågningar, ${tal(nyaDemo)} nya`, en: `Demo requests, ${tal(nyaDemo)} new` })}
+                  {/* Raden leder till demolistan längre ned i kortet. */}
+                  <a href={`#${ANKARE.demo}`} className="text-ink-muted underline decoration-ink/30 underline-offset-4 hover:text-ink">
+                    {nyaDemo === 1
+                      ? text({ sv: "Demoförfrågningar, 1 ny", en: "Demo requests, 1 new" })
+                      : text({ sv: `Demoförfrågningar, ${tal(nyaDemo)} nya`, en: `Demo requests, ${tal(nyaDemo)} new` })}
+                  </a>
                 </p>
               ) : null}
               <div className="border-t border-ink/[0.08] pt-3">
@@ -512,7 +528,7 @@ export function AdminOversiktVy({
                       return (
                         <Kortrad
                           key={senaste.id}
-                          href={senaste.run_id ? `${bas}/admin/logg/${encodeURIComponent(senaste.run_id)}` : `${bas}/admin/logg?flik=handelser&niva=error`}
+                          href={senaste.run_id ? adress(bas, `admin/logg/${encodeURIComponent(senaste.run_id)}`) : adress(bas, `admin/logg?flik=handelser&niva=error`)}
                           rubrik={text(tolkaHandelse(senaste.message).rubrik)}
                           under={`${kallaText} · ${var_}${ganger}`}
                           ton="fara"
@@ -523,6 +539,8 @@ export function AdminOversiktVy({
                   </ul>
                 )}
               </div>
+              {/* Listorna bakom talen ovan: eskalerade ärenden per kund, felrapporterna och demoförfrågningarna. */}
+              <Felrapportlistor bas={bas} tenants={Array.isArray(portfolj.data) ? portfolj.data : null} tenantsFel={portfolj.fel} tenantsIgen={portfolj.igen} rapporter={rapporter} />
             </div>
           </Panelkort>
 

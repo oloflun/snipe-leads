@@ -12,6 +12,7 @@ import { KundtjanstSektion } from "@/components/crm/app/installningar/Kundtjanst
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
 import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektion";
 import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
+import { ProvperiodSektion, type Provperiodatgard } from "@/components/crm/app/installningar/ProvperiodSektion";
 import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
 import { TeamSektion } from "@/components/crm/app/installningar/TeamSektion";
 import { TemaSektion } from "@/components/crm/app/installningar/TemaSektion";
@@ -26,9 +27,9 @@ import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
 import type { Instruktionskalla, Tvastegskalla } from "@/lib/crm/plattformen";
 
 /**
- * Inställningarna (steg 5.1, `/crm/installningar/<sektion>`): den öppna
+ * Inställningarna (steg 5.1, `/dashboard/installningar/<sektion>`): den öppna
  * sektionens innehåll. Skalet med undermenyn ritas runt den av
- * app/crm/installningar/layout.tsx (i förhandsvisningen av Forhandsvisning.tsx),
+ * app/(app)/dashboard/installningar/layout.tsx (i förhandsvisningen av Forhandsvisning.tsx),
  * så att menyn står kvar när sektionen laddar eller faller. En byggd sektion
  * kopplas in här med en rad, och slås på i registret (lib/crm/installningar.ts: `byggd`).
  *
@@ -47,14 +48,15 @@ import type { Instruktionskalla, Tvastegskalla } from "@/lib/crm/plattformen";
  * Plattformen (steg 5.6, lib/crm/plattformkalla.ts).
  */
 export function InstallningarVy({
-  bas = "/crm",
+  bas = "/dashboard",
   sektion,
   adminUtanTvafaktorkrav = false,
   affarskalla,
   teamkalla,
   notiskalla,
   instruktionskalla,
-  tvastegskalla
+  tvastegskalla,
+  provperiodatgard
 }: Readonly<{
   bas?: string;
   sektion: string;
@@ -64,6 +66,8 @@ export function InstallningarVy({
   notiskalla?: Notiskalla;
   instruktionskalla?: Instruktionskalla;
   tvastegskalla?: Tvastegskalla;
+  /** Starta provperioden (steg 7 C). Standard är serveråtgärden; förhandsvisningen ger en påhittad. */
+  provperiodatgard?: Provperiodatgard;
 }>) {
   const router = useRouter();
   const { products, addons, isPlatformAdmin, vy, impersonation, arLasare } = useDashboard();
@@ -92,6 +96,7 @@ export function InstallningarVy({
       {post.nyckel === "integrationer" ? <IntegrationerSektion /> : null}
       {post.nyckel === "team" ? <TeamSektion kalla={teamkalla} /> : null}
       {post.nyckel === "plan" ? <PlanSektion /> : null}
+      {post.nyckel === "provperiod" ? <ProvperiodSektion starta={provperiodatgard} /> : null}
       {post.nyckel === "tillagg" ? <TillaggSektion /> : null}
       {post.nyckel === "notiser" ? <NotiserSektion kalla={notiskalla} /> : null}
       {post.nyckel === "tema" ? <TemaSektion /> : null}

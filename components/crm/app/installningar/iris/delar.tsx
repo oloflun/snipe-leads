@@ -23,7 +23,7 @@ export type IrisKonfigLage = {
    */
   spara: (andring: Konfigandring, optimistiskt?: Partial<Konfig>) => Promise<void>;
   skriv: Skrivratt;
-  /** Roten vyerna ligger under: `/crm`, eller förhandsvisningens. */
+  /** Roten vyerna ligger under: `/dashboard`, eller förhandsvisningens. */
   bas: string;
 };
 

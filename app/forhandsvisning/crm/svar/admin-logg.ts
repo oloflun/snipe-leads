@@ -107,7 +107,7 @@ const steg = (skill: string, extra: Record<string, unknown> = {}) => ({
 const ANVANDARE_1 =
   "## Kundens fråga\nHej! Jag beställde ett exempelpaket förra veckan och har inte fått något besked om leveransen. Ordernummer EX-1042.\n\n## Tidigare i samtalet\nInget.\n\n## Kunskapsbasen\nLeveranstid: 3 till 5 arbetsdagar. Spårning skickas per mejl när paketet lämnar lagret.";
 const LAGER_1 = [
-  { etikett: "gemensamt", kalla: "plattform/gemensamt.md", position: "system", tecken: 1_840, hash: "a1b2c3d4e5f6a7b8", vem: "Plattformsadmin", redigera: "/crm/installningar/instruktioner" },
+  { etikett: "gemensamt", kalla: "plattform/gemensamt.md", position: "system", tecken: 1_840, hash: "a1b2c3d4e5f6a7b8", vem: "Plattformsadmin", redigera: "/admin/installningar/agentinstruktioner" },
   { etikett: "agent", kalla: "agenter/support/SOUL.md", position: "system", tecken: 2_600, hash: "b2c3d4e5f6a7b8c9", vem: "Kunden" },
   { etikett: "skill", kalla: "skills/svara-pa-arende", position: "system", tecken: 5_200, hash: "c3d4e5f6a7b8c9d0", vem: "Snajp" },
   { etikett: "kund", kalla: "kund/provhandeln/regler", position: "system", tecken: 980, hash: "d4e5f6a7b8c9d0e1", vem: "Kunden" },

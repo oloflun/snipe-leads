@@ -126,7 +126,7 @@ async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
  * vart och ett en länk till raderna bakom det; och Driften (AD-138) i Supports fot,
  * bara för plattformsadmin i vyn admin.
  */
-export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   // Läsrollen och kundbesöket skapar inget: knapparna står kvar avstängda med skälet (SK-039), som i Kommandopaletten.
   const skriv = useSkrivratt();
@@ -283,7 +283,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           titel: u.titel,
           dag: u.forfaller,
           under: null,
-          href: `${bas}/iris/leads?lead=${encodeURIComponent(u.prospect_id)}`,
+          href: `${bas}/leads/alla?lead=${encodeURIComponent(u.prospect_id)}`,
           slag: "iris" as const
         }))
     ];
@@ -347,7 +347,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                 : text({ sv: "inget att återkomma till i dag", en: "nothing to get back to today" })
               : undefined
         }
-        href={`${bas}/iris`}
+        href={`${bas}/leads`}
         label={text({ sv: `Nya svar från leads: ${nyaSvar ?? 0}. Öppna Leads-översikten.`, en: `New replies from leads: ${nyaSvar ?? 0}. Open the Leads overview.` })}
       />
     );
@@ -360,7 +360,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         etikett={text({ sv: "Ärenden som väntar", en: "Cases waiting" })}
         varde={s ? s.vantande.antal : null}
         rad={s ? text({ sv: `${tal(s.nu.inkomna)} inkomna senaste ${s.period_dygn} dygnen`, en: `${tal(s.nu.inkomna)} received in the last ${s.period_dygn} days` }) : undefined}
-        href={`${bas}/kundtjanst`}
+        href={`${bas}/support`}
         label={text({ sv: `Ärenden som väntar: ${s?.vantande.antal ?? 0}. Öppna Support-översikten.`, en: `Cases waiting: ${s?.vantande.antal ?? 0}. Open the Support overview.` })}
       />
     );
@@ -374,7 +374,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         varde={uppgifterKlara ? iDag + forsenade : null}
         rad={forsenade > 0 ? text({ sv: `varav ${tal(forsenade)} försenade`, en: `of which ${tal(forsenade)} overdue` }) : text({ sv: "inget är försenat", en: "nothing is overdue" })}
         // Utan tillägget finns bara uppgifterna hos Iris, och de står på sina leads.
-        href={harCrm ? `${bas}/uppgifter` : `${bas}/iris/leads`}
+        href={harCrm ? `${bas}/uppgifter` : `${bas}/leads/alla`}
         label={
           harCrm
             ? text({ sv: `Uppgifter i dag: ${iDag + forsenade}. Öppna Uppgifter.`, en: `Tasks today: ${iDag + forsenade}. Open Tasks.` })
@@ -393,7 +393,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           etikett={text({ sv: "Utkast att granska", en: "Drafts to review" })}
           varde={ko.data}
           rad={(ko.data ?? 0) > 0 ? text({ sv: "väntar på ditt ja", en: "waiting for your yes" }) : text({ sv: "inget väntar", en: "nothing is waiting" })}
-          href={`${bas}/iris/utkast`}
+          href={`${bas}/leads/utkast`}
           label={text({ sv: `Utkast att granska: ${ko.data ?? 0}. Öppna Utkast.`, en: `Drafts to review: ${ko.data ?? 0}. Open Drafts.` })}
         />,
         <Nyckeltalskort
@@ -401,7 +401,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           etikett={text({ sv: "Möten bokade", en: "Meetings booked" })}
           varde={sammanfattning ? sammanfattning.moten : null}
           rad={text({ sv: "ur konversationerna", en: "from the conversations" })}
-          href={`${bas}/iris/konversationer?vy=alla&steg=mote`}
+          href={`${bas}/leads/konversationer?vy=alla&steg=mote`}
           label={text({ sv: `Möten bokade: ${sammanfattning?.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${sammanfattning?.moten ?? 0}. Open the conversations with a meeting.` })}
         />
       );
@@ -416,7 +416,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           etikett={text({ sv: "Besvarade av agenten", en: "Answered by the agent" })}
           varde={andel != null ? text({ sv: `${andel} %`, en: `${andel}%` }) : s ? "–" : null}
           rad={s ? text({ sv: `${tal(besvarade)} av ${tal(s.nu.inkomna)} ärenden`, en: `${tal(besvarade)} of ${tal(s.nu.inkomna)} cases` }) : undefined}
-          href={`${bas}/kundtjanst`}
+          href={`${bas}/support`}
           label={text({ sv: "Besvarade av agenten. Öppna Support-översikten.", en: "Answered by the agent. Open the Support overview." })}
         />
       );
@@ -489,7 +489,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           ) : harCrm ? (
             <Kortlank label={text({ sv: "Alla uppgifter", en: "All tasks" })} href={`${bas}/uppgifter`} />
           ) : (
-            <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/iris/leads`} />
+            <Kortlank label={text({ sv: "Alla leads", en: "All leads" })} href={`${bas}/leads/alla`} />
           )}
         </span>
       }
@@ -550,7 +550,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             namn: { sv: "Skickade", en: "Sent" },
             varde: matt("sent") ? tal(lv.nu.sent ?? 0) : null,
             forra: lv.forra && matt("sent") ? tal(lv.forra.sent ?? 0) : null,
-            href: `${bas}/iris/utkast?vy=skickat`,
+            href: `${bas}/leads/utkast?vy=skickat`,
             oppna: text({ sv: "Öppna de skickade mejlen.", en: "Open the sent emails." })
           },
           {
@@ -558,14 +558,14 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             namn: { sv: "Svarsfrekvens", en: "Reply rate" },
             varde: matt("sent") && matt("replies") ? procent(svarsfrekvens(lv.nu.replies ?? 0, lv.nu.sent ?? 0)) : null,
             forra: lv.forra && matt("sent") && matt("replies") ? procent(svarsfrekvens(lv.forra.replies ?? 0, lv.forra.sent ?? 0)) : null,
-            href: `${bas}/iris`,
+            href: `${bas}/leads`,
             oppna: text({ sv: "Öppna Leads-översikten.", en: "Open the Leads overview." })
           }
         ]}
       />
     ) : undefined;
     paneler.push(
-      <Panelkort key="leads" id="crm-leads" titel={text({ sv: "Leads", en: "Leads" })} hoger={<Kortlank label={text({ sv: "Leads-översikt", en: "Leads overview" })} href={`${bas}/iris`} />} fot={leadsFot}>
+      <Panelkort key="leads" id="crm-leads" titel={text({ sv: "Leads", en: "Leads" })} hoger={<Kortlank label={text({ sv: "Leads-översikt", en: "Leads overview" })} href={`${bas}/leads`} />} fot={leadsFot}>
         <div className="flex flex-col gap-4">
           {veckor.fel && !veckor.data ? (
             <Kortfel igen={veckor.igen} />
@@ -589,12 +589,12 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             <PagarWidget
               slag={KORNINGSLAG}
               senast
-              alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/iris/korningar` }}
+              alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/leads/korningar` }}
               reserv={
                 k && kl ? (
                   <ul className="-mx-2 flex flex-col">
                     <Kortrad
-                      href={`${bas}/iris/korningar/${encodeURIComponent(k.job_id)}`}
+                      href={`${bas}/leads/korningar/${encodeURIComponent(k.job_id)}`}
                       rubrik={text({ sv: "Senaste körningen", en: "Latest run" })}
                       under={utfallText(k, text)}
                       ton={LAGE[kl].prick}
@@ -663,7 +663,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                   namn: { sv: "Eskalerade", en: "Escalated" },
                   varde: tal(sveckan.nu.eskalerade),
                   forra: sveckan.forra ? tal(sveckan.forra.eskalerade) : null,
-                  href: `${bas}/kundtjanst/arenden?status=escalated`,
+                  href: `${bas}/support/arenden?status=escalated`,
                   oppna: text({ sv: "Öppna de eskalerade ärendena.", en: "Open the escalated cases." })
                 }
               ]}
@@ -688,7 +688,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         key="support"
         id="crm-support"
         titel={text({ sv: "Support", en: "Support" })}
-        hoger={<Kortlank label={text({ sv: "Support-översikt", en: "Support overview" })} href={`${bas}/kundtjanst`} />}
+        hoger={<Kortlank label={text({ sv: "Support-översikt", en: "Support overview" })} href={`${bas}/support`} />}
         fot={supportFot}
       >
         {/* Utan Leads och tillägget finns inget Väntar på dig: då står samtalet som väntar här, överst i Support. */}

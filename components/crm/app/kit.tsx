@@ -71,12 +71,12 @@ import { useLocale, type Localized } from "@/lib/i18n";
 /** Objektfärgerna, bara ur paletten (DESIGN-CRM.md § Tema). */
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
-/** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
+/** CRM:ets vyer. Samma nycklar som adressen: `/dashboard/<vy>`. */
 export type Objekt = "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "kvitton" | "synk" | "sparrar" | "utvecklare" | "installningar" | "paket" | "logg";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
-  // Att göra (/crm/att-gora, steg 5.10): kön över det som väntar på ett beslut. Mineral, med bocklistan; den står utanför menyn tills Anton valt plats.
+  // Att göra (/dashboard/att-gora, steg 5.10): kön över det som väntar på ett beslut. Mineral, med bocklistan; i menyn direkt under Översikt sedan steg 7 D.
   attgora: { ton: "mineral", ikon: ListChecks, namn: { sv: "Att göra", en: "To do" } },
   bolag: { ton: "bla", ikon: Building2, namn: { sv: "Bolag", en: "Companies" } },
   personer: { ton: "mossa", ikon: Users, namn: { sv: "Personer", en: "People" } },
@@ -84,39 +84,39 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   affarer: { ton: "sigill", ikon: Handshake, namn: { sv: "Affärer", en: "Deals" } },
   // Mineral, som Utvecklare: också de står i var sin sektion.
   uppgifter: { ton: "mineral", ikon: ListTodo, namn: { sv: "Uppgifter", en: "Tasks" } },
-  // Iris leads (/crm/iris/leads): ockra, som Översikt och Spärrar, i en egen sektion av navigeringen.
+  // Iris leads (/dashboard/leads/alla): ockra, som Översikt och Spärrar, i en egen sektion av navigeringen.
   leads: { ton: "ockra", ikon: Target, namn: { sv: "Leads", en: "Leads" } },
-  // Iris utkast (/crm/iris/utkast, steg 4.3): blått, som Bolag, i Iris-sektionen bredvid leadsens ockra.
+  // Iris utkast (/dashboard/leads/utkast, steg 4.3): blått, som Bolag, i Iris-sektionen bredvid leadsens ockra.
   utkast: { ton: "bla", ikon: FilePen, namn: { sv: "Utkast", en: "Drafts" } },
-  // Iris körningar (/crm/iris/korningar, steg 4.4): mossa, den tredje färgen i Iris-sektionen bredvid ockra och blått.
+  // Iris körningar (/dashboard/leads/korningar, steg 4.4): mossa, den tredje färgen i Iris-sektionen bredvid ockra och blått.
   korningar: { ton: "mossa", ikon: Radar, namn: { sv: "Körningar", en: "Runs" } },
-  // Iris konversationer (/crm/iris/konversationer, steg 4.6): sigill, den fjärde färgen i Iris-sektionen.
+  // Iris konversationer (/dashboard/leads/konversationer, steg 4.6): sigill, den fjärde färgen i Iris-sektionen.
   konversationer: { ton: "sigill", ikon: MessagesSquare, namn: { sv: "Konversationer", en: "Conversations" } },
-  // Iris uppföljningar (/crm/iris/uppfoljningar, steg 4.7): mineral, den femte färgen i Iris-sektionen.
+  // Iris uppföljningar (/dashboard/leads/uppfoljningar, steg 4.7): mineral, den femte färgen i Iris-sektionen.
   uppfoljningar: { ton: "mineral", ikon: CalendarClock, namn: { sv: "Uppföljningar", en: "Follow-ups" } },
-  // Iris samtal (/crm/iris/samtal, steg 4.8): mossa, som Körningar, med luren.
+  // Iris samtal (/dashboard/leads/samtal, steg 4.8): mossa, som Körningar, med luren.
   samtal: { ton: "mossa", ikon: PhoneCall, namn: { sv: "Samtal", en: "Calls" } },
-  // Iris listor (/crm/iris/listor, steg 4.9): blått, som Utkast, med listan. Importen, säljlistan och kundlistan bor här.
+  // Iris listor (/dashboard/leads/listor, steg 4.9): blått, som Utkast, med listan. Importen, säljlistan och kundlistan bor här.
   listor: { ton: "bla", ikon: List, namn: { sv: "Listor", en: "Lists" } },
-  // Iris kampanjer och erbjudanden (/crm/iris/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
+  // Iris kampanjer och erbjudanden (/dashboard/leads/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
   kampanjer: { ton: "sigill", ikon: Megaphone, namn: { sv: "Kampanjer", en: "Campaigns" } },
-  // Kundtjänstens ärenden (/crm/kundtjanst/arenden, steg 5.7): mossa, som kategorin Support, med inkorgen.
+  // Kundtjänstens ärenden (/dashboard/support/arenden, steg 5.7): mossa, som kategorin Support, med inkorgen.
   arenden: { ton: "mossa", ikon: Inbox, namn: { sv: "Ärenden", en: "Cases" } },
-  // Kundtjänstens testchatt (/crm/kundtjanst/testchatt, steg 5.8): blått, bredvid ärendenas mossa, med pratbubblan.
+  // Kundtjänstens testchatt (/dashboard/support/testchatt, steg 5.8): blått, bredvid ärendenas mossa, med pratbubblan.
   testchatt: { ton: "bla", ikon: MessageCircle, namn: { sv: "Testchatt", en: "Test chat" } },
-  // Kundtjänstens överlämnade samtal (/crm/kundtjanst/overlamnade, steg 5.9): ockra, som ett samtal som väntar på en människa, med handen.
+  // Kundtjänstens överlämnade samtal (/dashboard/support/overlamnade, steg 5.9): ockra, som ett samtal som väntar på en människa, med handen.
   overlamnade: { ton: "ockra", ikon: HandHelping, namn: { sv: "Överlämnade", en: "Handed over" } },
-  // Lärande (/crm/larande, steg 5.11): agenternas förslag. Sigill, med glödlampan; den står utanför menyn och möter inget annat sigill.
+  // Lärande (/dashboard/larande, steg 5.11): agenternas förslag. Sigill, med glödlampan; den står utanför menyn och möter inget annat sigill.
   larande: { ton: "sigill", ikon: Lightbulb, namn: { sv: "Lärande", en: "Learning" } },
-  // Kvitton (/crm/kvitton, steg 5.13): mineral med kvittot, som kategorin Kvitton i sidofältet. Vilande, bara plattformsadmin.
+  // Kvitton (/dashboard/kvitton, steg 5.13): mineral med kvittot, som kategorin Kvitton i sidofältet. Vilande, bara plattformsadmin.
   kvitton: { ton: "mineral", ikon: Receipt, namn: { sv: "Kvitton", en: "Receipts" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
   utvecklare: { ton: "mineral", ikon: Code2, namn: { sv: "Utvecklare", en: "Developers" } },
-  // Inställningar (steg 4.5, /crm/installningar/iris): mineral, som Inställningar i sidofältets fot.
+  // Inställningar (steg 4.5, /dashboard/installningar/iris): mineral, som Inställningar i sidofältets fot.
   installningar: { ton: "mineral", ikon: SlidersHorizontal, namn: { sv: "Inställningar", en: "Settings" } },
-  // Plattformens Paket och avtal och Logg (steg 5.16, /crm/admin/paket och /crm/admin/logg): som posterna i sidofältet.
+  // Plattformens Paket och avtal och Logg (steg 5.16, /admin/paket och /admin/logg): som posterna i sidofältet.
   paket: { ton: "ockra", ikon: Package, namn: { sv: "Paket och avtal", en: "Plans and contracts" } },
   logg: { ton: "sigill", ikon: ScrollText, namn: { sv: "Logg", en: "Log" } }
 };

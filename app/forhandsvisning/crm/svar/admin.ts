@@ -55,7 +55,7 @@ const arende = (nr: number, status: string, timmar: number) => ({
   id: `00000000-0000-4000-c000-${String(nr).padStart(12, "0")}`,
   nummer: `F-00${nr}`,
   status,
-  sida: "/crm/iris/leads",
+  sida: "/dashboard/leads/alla",
   gjorde: "Exempel: öppnade ett lead.",
   created_at: iso(timmar),
   updated_at: iso(timmar / 2),

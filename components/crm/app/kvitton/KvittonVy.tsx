@@ -1,7 +1,7 @@
 "use client";
 
 import "@/components/crm/app/crm-vyer.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Banknote, CalendarDays, CalendarRange, Check, CircleDot, Download, Inbox, Mail, Percent, Receipt, ScanLine, Tag, Trash2, Upload } from "lucide-react";
@@ -21,14 +21,18 @@ import { KvittoPanel } from "@/components/crm/app/kvitton/KvittoPanel";
 import { Skanningsrad, useSkanning } from "@/components/crm/app/kvitton/Skanning";
 import { Uppladdning } from "@/components/crm/app/kvitton/Uppladdning";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { kvittoAnrop, lasUppladdning, laddaNerExport, sparaUppladdning } from "@/lib/crm/kvittoanrop";
+import { kvittoAnrop, kvittoArbetsyta, lasUppladdning, laddaNerExport } from "@/lib/crm/kvittoanrop";
 import {
   arIntakt,
+  hamtningar,
   kallaText,
+  kanRensa,
   kategoriAv,
   kronor,
   namnAv,
+  omvandPeriod,
   PERIODVAL,
   periodFor,
   periodUrAdress,
@@ -68,7 +72,7 @@ const iso = (v: string): ISODateString => v as ISODateString;
  * Varje skrivning går till kundens riktiga underlag: läsrollen och kundbesöket stängs av
  * med skälet (`useSkrivratt`). Exporten och skanningens läsning är öppna för alla.
  */
-export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KvittonVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const medel = useMedel();
@@ -109,22 +113,34 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const [fel, setFel] = useState<unknown>(null);
   const [besked, setBesked] = useState("");
 
+  // Bara det senaste anropet för perioden som visas skriver till vyn (KV-30: Rensa raderar
+  // den visade perioden och listar dess underlag, så listan får aldrig vara en annan periods).
+  const periodnyckel = `${period.fran}|${period.till}`;
+  const lopnr = useRef(hamtningar());
+  lopnr.current.visa(periodnyckel);
+
   const hamta = useCallback(async () => {
+    const nyckel = `${period.fran}|${period.till}`;
+    const nr = lopnr.current.starta(nyckel);
+    if (nr == null) return;
     try {
       const [k, lista, s] = await Promise.all([
         kvittoAnrop<Mejlkonto>("/mejlkonto"),
         kvittoAnrop<{ kvitton?: Kvitto[] }>(`?fran=${period.fran}&till=${period.till}`),
         kvittoAnrop<Sammanfattning>(`/sammanfattning?fran=${period.fran}&till=${period.till}`)
       ]);
+      if (!lopnr.current.galler(nr, nyckel)) return;
       setKonto(k ?? { kopplad: false });
       setKvitton(lista?.kvitton ?? []);
       setSamman(s);
       setFel(null);
     } catch (e) {
-      // KV-21: faller ett av de tre faller alla, och listan står tom med felet.
+      if (!lopnr.current.galler(nr, nyckel)) return;
+      // KV-21: faller ett av de tre faller alla, och listan står tom med felet, som i dagens
+      // kvittoyta. Mejlkontot lämnas som det var: okänt är inte detsamma som ej kopplat.
       setFel(e);
-      setKvitton((nu) => nu ?? []);
-      setKonto((nu) => nu ?? { kopplad: false });
+      setKvitton([]);
+      setSamman(null);
     }
   }, [period.fran, period.till]);
 
@@ -141,7 +157,9 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   const [uppladdning, setUppladdning] = useState<{ visa: Uppladdningsutfall | null } | null>(null);
   const [senast, setSenast] = useState<Uppladdningsutfall | null>(null);
-  useEffect(() => setSenast(lasUppladdning<Uppladdningsutfall>()), []);
+  // Utfallet sparas per arbetsyta, så att ett kundbesök inte visar en annan arbetsytas uppladdning.
+  const arbetsyta = kvittoArbetsyta(useDashboard());
+  useEffect(() => setSenast(lasUppladdning<Uppladdningsutfall>(arbetsyta)), [arbetsyta]);
 
   const [exporterar, setExporterar] = useState(false);
   const [exportfel, setExportfel] = useState<Localized | null>(null);
@@ -161,7 +179,27 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const [rensa, setRensa] = useState(false);
   const [rensar, setRensar] = useState(false);
   const [rensfel, setRensfel] = useState<Localized | null>(null);
+  const [datumfel, setDatumfel] = useState(false);
+
+  // Perioden byts: listan, summorna och felet hör till den gamla perioden och töms direkt,
+  // och en öppen bekräftelse stängs (React: justera state när en prop ändras, under renderingen).
+  const [visadPeriod, setVisadPeriod] = useState(periodnyckel);
+  if (visadPeriod !== periodnyckel) {
+    setVisadPeriod(periodnyckel);
+    setKvitton(null);
+    setSamman(null);
+    setFel(null);
+    setRensa(false);
+    setRensfel(null);
+    setDatumfel(false);
+  }
+
+  const laddar = kvitton == null;
+  const omvand = omvandPeriod(period);
+  // Utan `rensar`: bekräftelsen står kvar medan rensningen pågår, men stängs om listan slutar vara periodens.
+  const rensaOk = kanRensa({ far: skriv.far, laddar, fel: Boolean(fel), antal: (kvitton ?? []).length, rensar: false, period });
   async function rensaPerioden() {
+    if (!rensaOk || rensar) return;
     setRensar(true);
     setRensfel(null);
     try {
@@ -239,7 +277,8 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // ---- Delarna ----------------------------------------------------------------------
   const ingenInkorg = text({ sv: "Ingen inkorg kopplad.", en: "No mailbox connected." });
-  const skannaSkal = !skriv.far ? skriv.skal : konto && !konto.kopplad ? ingenInkorg : null;
+  const kontofel = text({ sv: "Mejlkontot gick inte att hämta.", en: "The email account could not be loaded." });
+  const skannaSkal = !skriv.far ? skriv.skal : konto == null && fel ? kontofel : konto && !konto.kopplad ? ingenInkorg : null;
   const atgarder = (
     <>
       <Button
@@ -248,8 +287,22 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         label={text({ sv: "Rensa", en: "Clear" })}
         icon={<Icon icon={Trash2} size="sm" />}
         isIconOnly={medel}
-        isDisabled={!skriv.far || !harKvitton || rensar}
-        tooltip={!skriv.far ? (skriv.skal ?? undefined) : !harKvitton ? text({ sv: "Det finns inget att rensa i perioden.", en: "There is nothing to clear in the period." }) : medel ? text({ sv: "Rensa", en: "Clear" }) : undefined}
+        isDisabled={!rensaOk || rensar}
+        tooltip={
+          !skriv.far
+            ? (skriv.skal ?? undefined)
+            : laddar
+              ? text({ sv: "Periodens underlag hämtas.", en: "The period's documents are loading." })
+              : fel
+                ? text({ sv: "Listan gick inte att hämta. Försök igen innan du rensar.", en: "The list could not be loaded. Try again before you clear." })
+                : omvand
+                  ? text({ sv: "Från-datumet ligger efter till-datumet.", en: "The from date is after the to date." })
+                  : !harKvitton
+                    ? text({ sv: "Det finns inget att rensa i perioden.", en: "There is nothing to clear in the period." })
+                    : medel
+                      ? text({ sv: "Rensa", en: "Clear" })
+                      : undefined
+        }
         onClick={() => {
           setRensfel(null);
           setRensa(true);
@@ -320,12 +373,31 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     />
   );
 
+  // KV-20, KV-30: en period där från ligger efter till avvisas i fälten (adressen ändras inte),
+  // och en sådan period ur adressen får en rad och håller Rensa avstängd.
+  const valjDatum = (andring: { fran: string } | { till: string }) => {
+    const ny = { ...period, ...andring };
+    if (omvandPeriod(ny)) return setDatumfel(true);
+    setDatumfel(false);
+    andraAdress({ ...andring, kvitto: null });
+  };
   const periodfalt = visaEgen ? (
-    <div className="grid max-w-[24rem] grid-cols-1 items-center gap-2 px-4 pt-3 min-[430px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:px-6">
-      <DateInput label={text({ sv: "Från", en: "From" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.fran)} onChange={(v) => v && andraAdress({ fran: v, kvitto: null })} />
-      <span className="hidden min-[430px]:inline text-[0.8125rem] text-ink-muted">{text({ sv: "till", en: "to" })}</span>
-      <DateInput label={text({ sv: "Till", en: "To" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.till)} onChange={(v) => v && andraAdress({ till: v, kvitto: null })} />
+    <div className="px-4 pt-3 sm:px-6">
+      <div className="grid max-w-[24rem] grid-cols-1 items-center gap-2 min-[430px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <DateInput label={text({ sv: "Från", en: "From" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.fran)} onChange={(v) => v && valjDatum({ fran: v })} />
+        <span className="hidden min-[430px]:inline text-[0.8125rem] text-ink-muted">{text({ sv: "till", en: "to" })}</span>
+        <DateInput label={text({ sv: "Till", en: "To" })} isLabelHidden size="md" format="date" weekStartsOn="mon" width="100%" value={iso(period.till)} onChange={(v) => v && valjDatum({ till: v })} />
+      </div>
+      {datumfel || omvand ? (
+        <p role="alert" className="pt-2 text-[0.8125rem] text-danger">
+          {text({ sv: "Från-datumet kan inte ligga efter till-datumet.", en: "The from date cannot be after the to date." })}
+        </p>
+      ) : null}
     </div>
+  ) : omvand ? (
+    <p role="alert" className="px-4 pt-3 text-[0.8125rem] text-danger sm:px-6">
+      {text({ sv: "Från-datumet ligger efter till-datumet. Välj en annan period.", en: "The from date is after the to date. Choose another period." })}
+    </p>
   ) : null;
 
   const inkorg = (
@@ -333,7 +405,8 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3 text-[0.8125rem] text-ink-muted sm:px-6">
       <Icon icon={Mail} size="xsm" color="inherit" />
       {konto == null ? (
-        text({ sv: "Hämtar mejlkontot", en: "Loading the email account" })
+        // KV-21: ett fel är okänt, inte "ingen inkorg kopplad". Felet med Försök igen står under.
+        fel ? kontofel : text({ sv: "Hämtar mejlkontot", en: "Loading the email account" })
       ) : konto.kopplad ? (
         <>
           {text({ sv: "Kopplad inkorg:", en: "Connected mailbox:" })} <span className="font-semibold text-ink">{konto.adress}</span>
@@ -351,7 +424,6 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     </p>
   );
 
-  const laddar = kvitton == null;
   const tomt = (
     <EmptyState
       icon={<Icon icon={Receipt} size="lg" color="secondary" />}
@@ -477,14 +549,14 @@ export function KvittonVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         visa={uppladdning?.visa ?? null}
         stang={() => setUppladdning(null)}
         klar={(u) => {
+          // Uppladdningen sparar utfallet själv, efter varje fil (Uppladdning.tsx).
           setSenast(u);
-          sparaUppladdning(u);
           setBesked(text(uppladdningstext(u)));
           void hamta();
         }}
       />
       <Bekraftelse
-        oppen={rensa}
+        oppen={rensa && (rensaOk || rensar)}
         titel={text({ sv: `Rensa ${period.fran} till ${period.till}?`, en: `Clear ${period.fran} to ${period.till}?` })}
         poster={alla.map((k) => ({ id: k.id, namn: text(namnAv(k)), under: [k.datum ?? text({ sv: "utan datum", en: "no date" }), radbelopp(k, locale)].join(" · ") }))}
         tillagg={rensfel ? <p className="text-[0.875rem] text-danger">{text(rensfel)}</p> : undefined}

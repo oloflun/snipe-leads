@@ -33,6 +33,14 @@
  * Varje körning skapar ETT nytt konto med egen adress (STAMP), så att körningar
  * efter varandra inte krockar. Kontona städas i development med
  * scripts/qa_radera_konto.py --epost <adressen> --radera.
+ *
+ * ## Adresserna sedan steg 7 (2026-12-03)
+ *
+ * Det nya gränssnittet står på /dashboard och /admin (docs/crm/bestallningar/steg-7-adresser.md):
+ * `/dashboard` leder till `/dashboard/oversikt`, Inställningarna står under
+ * `/dashboard/installningar/<sektion>` och de gamla `/settings/...` och `?vy=`-adresserna leder dit.
+ * Adresserna och landningarna nedan är uppdaterade efter det, men testet är INTE kört mot det nya
+ * gränssnittet: väljarna i vyerna (etiketter, knappar) kan behöva rättas första gången det körs.
  */
 import { expect, test, type BrowserContext, type Page, type Response } from "@playwright/test";
 import { kund } from "./testkund";
@@ -151,7 +159,7 @@ test("registreringen landar i onboardingen", async () => {
   await page.goto("/login?mode=signup", { waitUntil: "networkidle" });
   await page.locator('input[autocomplete="name"], input[name="name"]').first().fill(kund.kontakt);
   await page.getByPlaceholder("du@bolag.se").fill(kund.epost);
-  await page.getByPlaceholder("•".repeat(8)).fill(kund.losen);
+  await page.getByLabel("Lösenord", { exact: true }).fill(kund.losen);
   await page.getByRole("button", { name: /Skapa konto/ }).last().click();
   await page.waitForURL((u) => u.pathname === "/onboarding", { timeout: 45_000 });
   await expect(page.getByLabel("Företagets namn")).toBeVisible();
@@ -219,7 +227,7 @@ test("onboardingen: sex steg till arbetsytan", async () => {
   // Dubbelklick: två klick i rad får inte ge två arbetsytor eller ett fel.
   const oppna = page.getByRole("button", { name: /Öppna arbetsytan/ });
   await oppna.dblclick();
-  await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 90_000 });
+  await page.waitForURL((u) => u.pathname.startsWith("/dashboard"), { timeout: 90_000 });
   await expect(page.locator("main").first()).toBeVisible();
   await kravRenText(page, "översikten efter onboarding");
 });
@@ -249,28 +257,42 @@ test("arbetsytan är kundens egen och bär det kunden skrev", async () => {
 });
 
 test("varje vy i arbetsytan öppnas utan fel", async () => {
+  // Det nya gränssnittets sidor (lib/crm/navigering.ts, lib/crm/installningar.ts). Kunden har
+  // Duo (förvalt i onboardingen), så både Leads och Support finns.
   const vyer = [
-    "/dashboard",
+    "/dashboard/oversikt",
     "/dashboard/att-gora",
     "/dashboard/leads",
-    "/dashboard/leads?vy=korningar",
-    "/dashboard/leads?vy=konversationer",
-    "/dashboard/leads?vy=uppfoljningar",
-    "/dashboard/leads?vy=samtal",
-    "/dashboard/leads?vy=erbjudanden",
+    "/dashboard/leads/alla",
+    "/dashboard/leads/korningar",
+    "/dashboard/leads/konversationer",
+    "/dashboard/leads/uppfoljningar",
+    "/dashboard/leads/samtal",
+    "/dashboard/leads/utkast",
+    "/dashboard/leads/listor",
+    "/dashboard/leads/kampanjer",
     "/dashboard/support",
+    "/dashboard/support/arenden",
+    "/dashboard/support/testchatt",
+    "/dashboard/support/overlamnade",
+    "/dashboard/larande",
+    "/dashboard/installningar/foretaget",
+    "/dashboard/installningar/vad-ni-saljer",
+    "/dashboard/installningar/kunskapsbas",
+    "/dashboard/installningar/rost",
+    "/dashboard/installningar/iris",
+    "/dashboard/installningar/kundtjanst",
+    "/dashboard/installningar/inkorgar",
+    "/dashboard/installningar/plan",
+    "/dashboard/installningar/tillagg",
+    "/dashboard/installningar/notiser",
+    "/dashboard/installningar/tema",
+    "/dashboard/installningar/dataskydd",
+    // Gamla adresser (mejl, bokmärken) leder till sin vy (lib/crm/omdirigering.ts).
+    "/dashboard",
+    "/dashboard/leads?vy=korningar",
     "/settings",
-    "/settings/affarskontext",
-    "/settings/kunskapsbas",
-    "/settings/soul",
-    "/settings/leads",
-    "/settings/regler",
-    "/settings/mailboxes",
-    "/settings/team",
-    "/settings/billing",
-    "/settings/addons",
-    "/settings/notiser",
-    "/settings/tema"
+    "/settings/kunskapsbas"
   ];
   for (const vag of vyer) {
     const svar = await page.goto(vag, { waitUntil: "networkidle" });
@@ -314,21 +336,24 @@ test("isolering: en annan kunds id ger 404 och adminytan skickar kunden hem", as
   expect([303, 307, 308], `/admin svarade ${admin.status()}`).toContain(admin.status());
   expect(new URL(admin.headers()["location"] ?? "", "http://x").pathname).toBe("/dashboard");
   await page.goto("/admin/arbetsyta", { waitUntil: "networkidle" });
-  expect(new URL(page.url()).pathname).toBe("/dashboard");
+  expect(new URL(page.url()).pathname.startsWith("/dashboard")).toBe(true);
   await expect(page.getByText("Sidan finns inte")).toHaveCount(0);
 });
 
 test("kunskapsbasen: spara, och för lång text ger en begriplig mening", async () => {
-  await page.goto("/settings/kunskapsbas", { waitUntil: "networkidle" });
-  await page.getByPlaceholder(/Rubrik/).fill(kund.kunskap.rubrik);
+  await page.goto("/dashboard/installningar/kunskapsbas", { waitUntil: "networkidle" });
+  // En ny artikel skrivs i dialogen Ny artikel (kunskapsbas/NyArtikel.tsx).
+  await page.getByRole("button", { name: "Ny artikel" }).first().click();
+  await page.getByLabel("Rubrik", { exact: true }).fill(kund.kunskap.rubrik);
   await page.getByPlaceholder("Texten agenterna ska svara ur").fill(kund.kunskap.text);
   await page.getByRole("button", { name: "Spara i kunskapsbasen" }).click();
-  await expect(page.getByText("Sparat.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/är sparad/).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(kund.kunskap.rubrik).first()).toBeVisible();
 
   // Över 8000 tecken fäller backendens validering. Kunden ska få en mening,
   // aldrig "[object Object]". Det avsiktliga 422-svaret räknas inte som fel.
-  await page.getByPlaceholder(/Rubrik/).fill("För lång text");
+  await page.getByRole("button", { name: "Ny artikel" }).first().click();
+  await page.getByLabel("Rubrik", { exact: true }).fill("För lång text");
   await page.getByPlaceholder("Texten agenterna ska svara ur").fill("a ".repeat(4100));
   // Svaret väntas in uttryckligen: en feltext som redan står på sidan får inte
   // se ut som utfallet av det här klicket.
@@ -345,8 +370,7 @@ test("kunskapsbasen: spara, och för lång text ger en begriplig mening", async 
 });
 
 test("supportagenten: testchatten öppnas och tar emot en fråga", async () => {
-  await page.goto("/dashboard/support", { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Testchatt" }).click();
+  await page.goto("/dashboard/support/testchatt", { waitUntil: "networkidle" });
   const ruta = page.getByPlaceholder("Skriv här…");
   await expect(ruta).toBeVisible();
 
@@ -367,12 +391,12 @@ test("supportagenten: testchatten öppnas och tar emot en fråga", async () => {
 });
 
 test("Iris: körformuläret öppnas, och en körning ger leads med utkast", async () => {
-  await page.goto("/dashboard/leads", { waitUntil: "networkidle" });
+  await page.goto("/dashboard/leads/korningar", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Kör Iris" }).click();
   const antal = page.getByLabel("Antal leads");
   await expect(antal).toBeVisible();
   await antal.fill("1");
-  const starta = page.getByRole("button", { name: /Starta körning/ });
+  const starta = page.getByRole("button", { name: /Starta körning(en)?/ });
   await expect(starta).toBeEnabled();
 
   test.skip(!LIVE, "körningen kräver en riktig modell och kostar pengar (KUNDRESA_LIVE=1)");
@@ -415,15 +439,15 @@ test("Iris: körformuläret öppnas, och en körning ger leads med utkast", asyn
   console.log(`    leadet: ${lead.company_name} · ${String(lead.motivering ?? "").replace(/\s+/g, " ").slice(0, 220)}`);
 
   // Förloppet överlever en omladdning.
-  await page.goto("/dashboard/leads?vy=korningar", { waitUntil: "networkidle" });
+  await page.goto("/dashboard/leads/korningar", { waitUntil: "networkidle" });
   await kravRenText(page, "körningarna efter en körning");
 });
 
 async function loggaUt(flik: Page) {
   const knapp = flik.getByRole("button", { name: "Logga ut" }).first();
   if (!(await knapp.isVisible().catch(() => false))) {
-    // Smala skärmar har utloggningen i kontomenyn.
-    await flik.getByRole("button", { name: /Konto|Meny|Menu/ }).first().click();
+    // Utloggningen står i arbetsytemenyn (Arbetsytemeny.tsx), som öppnas med företagsnamnet.
+    await flik.getByRole("button", { name: /Konto|Meny|Menu/ }).or(flik.getByRole("button", { name: kund.foretag })).first().click();
   }
   await flik.getByRole("button", { name: "Logga ut" }).first().click();
   await flik.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
@@ -431,7 +455,7 @@ async function loggaUt(flik: Page) {
 
 async function loggaIn(flik: Page, epost: string, losen: string) {
   await flik.getByPlaceholder("du@bolag.se").fill(epost);
-  await flik.getByPlaceholder("•".repeat(8)).fill(losen);
+  await flik.getByLabel("Lösenord", { exact: true }).fill(losen);
   await flik.getByRole("button", { name: /Logga in/ }).last().click();
 }
 
@@ -523,9 +547,9 @@ test("identitetsbyte i en annan flik: mjuk navigering laddar om den gamla fliken
   await laddning;
   await page.waitForLoadState("networkidle");
 
-  // Efter omladdningen hör hela sidan till adminen: layouten skickar den till
-  // /admin, och kundens namn står varken i skalet eller i raderna.
-  expect(new URL(page.url()).pathname.startsWith("/admin")).toBe(true);
+  // Efter omladdningen hör hela sidan till adminen: kundens namn står varken i skalet
+  // eller i raderna. Sedan steg 7 skickas adminen inte till /admin (app/(app)/layout.tsx:
+  // ett skal för både kunden och adminen), så adressen säger inget här.
   await expect(page.getByText(kund.foretag)).toHaveCount(0);
   await kravRenText(page, "flik A efter identitetsbytet");
 });
@@ -557,7 +581,7 @@ test("identitetsbyte via inloggning i flik B: flik A laddar om utan egen naviger
   await laddning;
   await page.waitForLoadState("networkidle");
 
-  expect(new URL(page.url()).pathname.startsWith("/admin")).toBe(true);
+  // Adressen säger inget sedan steg 7 (se förra testet): kundens namn får inte stå kvar.
   await expect(page.getByText(kund.foretag)).toHaveCount(0);
   await kravRenText(page, "flik A efter inloggningen i flik B");
   await flikB.close();

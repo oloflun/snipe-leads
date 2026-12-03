@@ -5,6 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { OsparatSkydd, useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { SPARAT, Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
@@ -55,6 +56,7 @@ export function VadNiSaljerSektion({ kalla = SERVERKALLA }: Readonly<{ kalla?: A
 
 function Formular({ kalla }: Readonly<{ kalla: Affarskalla }>) {
   const { text } = useLocale();
+  const { products } = useDashboard();
   const skriv = useSkrivratt("stangt");
   const [sparat, setSparat] = useState<Affarskontextfalt | null>(null);
   const [falt, setFalt] = useState<Affarskontextfalt>(TOMT);
@@ -116,10 +118,13 @@ function Formular({ kalla }: Readonly<{ kalla: Affarskalla }>) {
     }
   }
 
-  const fot = text({
-    sv: "Tonen ställs in under Så ska agenten låta, och målgruppens branscher och orter under Iris.",
-    en: "The tone is set under How the agent should sound, and the target group's industries and places under Iris."
-  });
+  // Iris inställningar finns bara med produkten Leads (steg 7 D): utan den nämns de inte.
+  const fot = products.includes("leads")
+    ? text({
+        sv: "Tonen ställs in under Så ska agenten låta, och målgruppens branscher och orter under Iris.",
+        en: "The tone is set under How the agent should sound, and the target group's industries and places under Iris."
+      })
+    : text({ sv: "Tonen ställs in under Så ska agenten låta.", en: "The tone is set under How the agent should sound." });
 
   if (sparat == null) {
     return (

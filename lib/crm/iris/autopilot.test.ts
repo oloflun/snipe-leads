@@ -22,7 +22,7 @@ test("av eller utan läge: ingen rad", () => {
 test("varje utfall backenden kan ge har en mening på båda språken", () => {
   const backend = readFileSync(join(ROT, "snajp-support/app/leads/autopilot.py"), "utf8");
   const utfall = [...backend.slice(backend.indexOf("async def lage")).matchAll(/utfall = "([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(utfall)].sort(), ["avstangd", "dagstak", "helg", "pagar", "startad", "strax", "uppfoljningar", "vantar"]);
+  assert.deepEqual([...new Set(utfall)].sort(), ["avstangd", "dagstak", "helg", "pagar", "startad", "strax", "testlage", "uppfoljningar", "vantar"]);
   for (const u of utfall as Autopilotutfall[]) {
     const besked = autopilotbesked(lage(u, { korning: 7, uppfoljningar: 3, kvar: 5 }));
     assert.ok(besked, u);

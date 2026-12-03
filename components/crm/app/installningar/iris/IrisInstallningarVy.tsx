@@ -26,7 +26,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Iris inställningar (steg 4.5, `/crm/installningar/iris`): allt som styr Iris på
+ * Iris inställningar (steg 4.5, `/dashboard/installningar/iris`): allt som styr Iris på
  * en sida (IN-100), i sex avsnitt som var och en är en egen komponent. Sedan steg
  * 5.1 står sidan i inställningsskalet som sektionen Målgrupp och automation under
  * gruppen Iris (`Sektion` i Installningsskal.tsx ger rubriken), med avsnitten som
@@ -55,7 +55,7 @@ const FLIKAR: { v: Flik; namn: Localized }[] = [
   { v: "onskemal", namn: { sv: "Önskemål", en: "Instructions" } }
 ];
 
-export function IrisInstallningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function IrisInstallningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   return (
     <OsparatSkydd>
       <Innehall bas={bas} />
@@ -167,7 +167,7 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
 
   return (
     <Sektion
-      atgarder={<Button variant="secondary" label={text({ sv: "Körningar", en: "Runs" })} icon={<Icon icon={Radar} size="sm" />} href={`${bas}/iris/korningar`} />}
+      atgarder={<Button variant="secondary" label={text({ sv: "Körningar", en: "Runs" })} icon={<Icon icon={Radar} size="sm" />} href={`${bas}/leads/korningar`} />}
       vyrad={vyval}
     >
       {fel && !konfig ? (

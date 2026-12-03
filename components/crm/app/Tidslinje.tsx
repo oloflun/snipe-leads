@@ -300,7 +300,7 @@ export function Tidslinje({
   // Läsrollen och kundbesöket skriver inget på tidslinjen och bockar inte av (SK-039).
   const skriv = useSkrivratt();
   // Panelen ligger under <bas>/<vy>; en affär på tidslinjen öppnas i <bas>/affarer.
-  const bas = (usePathname() ?? "/crm/bolag").replace(/\/[^/]+\/?$/, "");
+  const bas = (usePathname() ?? "/dashboard/bolag").replace(/\/[^/]+\/?$/, "");
   const visa = useToast();
   const [poster, setPoster] = useState<Tidslinjepost[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
@@ -735,9 +735,9 @@ export function Tidslinje({
             p.link?.kind === "deal"
               ? `${bas}/affarer?affar=${encodeURIComponent(p.link.id)}`
               : p.link?.kind === "lead"
-                ? `${bas}/iris/leads?lead=${encodeURIComponent(p.link.id)}`
+                ? `${bas}/leads/alla?lead=${encodeURIComponent(p.link.id)}`
                 : p.link?.kind === "conversation"
-                  ? `${bas}/iris/konversationer?trad=${encodeURIComponent(p.link.id)}`
+                  ? `${bas}/leads/konversationer?trad=${encodeURIComponent(p.link.id)}`
                   : null;
           return (
             <li key={p.key} className="crm-tidslinje-rad">

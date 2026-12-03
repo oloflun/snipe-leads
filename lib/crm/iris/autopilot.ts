@@ -21,7 +21,9 @@ export type Autopilotutfall =
   | "pagar"
   | "uppfoljningar"
   | "dagstak"
-  | "strax";
+  | "strax"
+  /** Kunden är i testläge: autopiloten startar inget (docs/crm/TESTLAGE.md § 2.5). */
+  | "testlage";
 
 export type Autopilotlage = {
   pa: boolean;
@@ -99,6 +101,14 @@ export function autopilotbesked(lage: Autopilotlage | null | undefined): { ton: 
         }
       };
     }
+    case "testlage":
+      return {
+        ton: "hinder",
+        text: {
+          sv: "Autopiloten startar inga körningar i testläget. Starta provperioden för att låta den arbeta.",
+          en: "The autopilot starts no runs in test mode. Start the trial to let it work."
+        }
+      };
     case "avstangd":
       return {
         ton: "hinder",

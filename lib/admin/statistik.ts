@@ -44,14 +44,20 @@ export function arDemoyta(slug: string | null): boolean {
  * Sluggen och inte namnet: namnet är fritext som går att byta, sluggen sätts
  * av `link_test_tenant` och är det som resten av adminytan redan filtrerar på.
  */
-export function arTestyta(slug: string | null | undefined): boolean {
-  return Boolean(slug) && (slug === "testkund" || (slug as string).startsWith("testkund-"));
+export function arTestyta(slug: string | null | undefined, testlage?: boolean | null): boolean {
+  // Den gamla delade testytan (sluggen exakt `testkund`) har aldrig testläge i backenden men är ingen kund.
+  if (slug === "testkund") return true;
+  // Steg 7 (docs/crm/TESTLAGE.md § 1.6): `GET /api/admin/tenants` bär `testlage` per kund, och det
+  // avgör när det finns. En testkund som startat provperioden eller undantagits är då en riktig
+  // kund, trots att sluggen fortfarande börjar med `testkund-`. Utan fältet gäller prefixet.
+  if (typeof testlage === "boolean") return testlage;
+  return Boolean(slug) && (slug as string).startsWith("testkund-");
 }
 
-export function arRiktigKund(slug: string | null): boolean {
+export function arRiktigKund(slug: string | null, testlage?: boolean | null): boolean {
   if (!slug) return true;
   if (DEMO_SLUGS.has(slug)) return false;
-  return !arTestyta(slug);
+  return !arTestyta(slug, testlage);
 }
 
 function tillDag(varde: string | null | undefined): Date | null {
@@ -157,7 +163,7 @@ export type Statistikrad = TenantRow & { ar_exempel?: boolean };
  */
 export function raknasSomKund(rad: Statistikrad): boolean {
   if (arDemoyta(rad.slug)) return false;
-  return arRiktigKund(rad.slug) || rad.ar_exempel === true;
+  return arRiktigKund(rad.slug, rad.testlage) || rad.ar_exempel === true;
 }
 
 export function beraknaKundstatistik(

@@ -6,6 +6,8 @@ import { BolagVy } from "@/components/crm/app/BolagVy";
 import { CrmRam } from "@/components/crm/app/CrmRam";
 import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
+import { AgentErbjudande } from "@/components/crm/app/AgentErbjudande";
+import { saknadAgent } from "@/lib/crm/erbjudande";
 import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
 import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
@@ -35,18 +37,22 @@ import { svaraKorningar } from "./svar/korningar";
 import { svaraUtkast } from "./svar/utkast";
 import { svaraSkalet } from "./svar/skalet";
 import { svaraAdmin } from "./svar/admin";
+import { svaraAdminFelrapporter } from "./svar/admin-felrapporter";
 import { FORHANDS_PAKETKALLA, svaraAdminPaket } from "./svar/admin-paket";
 import { FORHANDS_LOGGKALLA, svaraAdminLogg } from "./svar/admin-logg";
+import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
 import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
 import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
 import { FORHANDS_INSTRUKTIONSKALLA, FORHANDS_TVASTEGSKALLA } from "./svar/plattformen";
+import { FORHANDS_PROVPERIOD } from "./provperiod";
 import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
+import { svaraWebblank } from "./svar/webblank";
 import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
 import { svaraTestchatt } from "./svar/testchatt";
@@ -57,6 +63,7 @@ import { svaraOverlamnade } from "./svar/overlamnade";
 import { svaraKanaler } from "./svar/kanaler";
 import { svaraIntegrationer } from "./svar/integrationer";
 import { justeraPagar } from "./svar/pagar";
+import { medTestlage } from "./svar/testlage";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1485,7 +1492,7 @@ async function svaraHjalp(url: URL, init?: RequestInit): Promise<Response> {
     return json({
       arenden: [
         {
-          id: "00000000-0000-4000-8000-000000000046", nummer: "F-0046", status: "redo_att_testa", sida: "/crm/synk",
+          id: "00000000-0000-4000-8000-000000000046", nummer: "F-0046", status: "redo_att_testa", sida: "/dashboard/synk",
           gjorde: "Exempel: startade en full synk från HubSpot.", created_at: iso(72), updated_at: iso(1), vantar_pa_kund: true, testversion_url: null,
           handelser: [
             { tid: iso(72), typ: "skapad", status: "mottagen", meddelande: null },
@@ -1538,9 +1545,12 @@ function fangaAnrop() {
     // Admin-översikten (steg 5.14): `/api/admin/tenants`, `/events` och `/plattformsarenden`. Aldrig i den publika demon (stoppad ovan).
     // Paket och avtal och Loggen (steg 5.16): före Admin-översikten, och bara på sina egna sidor.
     // Kunder och kundens sida (steg 5.15): profilen, registret, insynen och körningarna, bara på kundernas sidor.
+    // Felrapporterna och demoförfrågningarna på Admin-översikten: listan, bilden och lägesbytet (svar/admin-felrapporter.ts).
+    const felrapporter = iForhandsvisning ? svaraAdminFelrapporter(url, init) : null;
+    if (felrapporter) return felrapporter;
     const adminKunder = iForhandsvisning ? svaraAdminKunder(url, init) : null;
     if (adminKunder) return adminKunder;
-    const adminPaket = iForhandsvisning ? (svaraAdminPaket(url, init) ?? svaraAdminLogg(url, init)) : null;
+    const adminPaket = iForhandsvisning ? (svaraAdminPaket(url, init) ?? svaraAdminLogg(url, init) ?? svaraAdminSnabbsok(url, init)) : null;
     if (adminPaket) return adminPaket;
     const admin = iForhandsvisning ? svaraAdmin(url, init) : null;
     if (admin) return admin;
@@ -1576,6 +1586,9 @@ function fangaAnrop() {
     // Före Iris: listorna och importen (steg 4.9) har egna vägar under /leads.
     const listor = iForhandsvisning ? svaraListor(url, init) : null;
     if (listor) return listor;
+    // Tillägget Spårad webbplatslänk (svar/webblank.ts): före kampanjerna, under samma `/leads`.
+    const webblank = iForhandsvisning ? svaraWebblank(url, init) : null;
+    if (webblank) return webblank;
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
@@ -1601,6 +1614,9 @@ function fangaAnrop() {
     if (stoppasIForhandsvisning(window.location, url, { headers: rubriker })) return Promise.resolve(stoppatSvar(url));
     return riktig(in_, init);
   };
+  // Testkundens läge (svar/testlage.ts): `?testlage=1` och `?testlage=slut` svarar på lägets väg och lägger
+  // testlägets spärrar framför svaren ovan. Utan parametern svarar lägets väg som för en vanlig kund.
+  window.fetch = medTestlage(window.fetch);
 }
 
 /** Lägena förhandsvisningen kan visa, ur adressen (se `[[...vy]]/page.tsx`). */
@@ -1681,10 +1697,10 @@ export function CrmForhandsvisning({
   fangaAnrop();
   const state = lage(lagen);
   // En väg som ingen vy här visar än faller tillbaka på översikten, som förut.
-  // `iris/korningar/<id>`: körningens egen sida (steg 4.4).
-  const korning = vy.startsWith("iris/korningar/") ? vy.slice("iris/korningar/".length) : null;
-  // `iris/listor/<id>`: listans egen sida (steg 4.9).
-  const listaId = vy.startsWith("iris/listor/") ? vy.slice("iris/listor/".length) : null;
+  // `leads/korningar/<id>`: körningens egen sida (steg 4.4).
+  const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
+  // `leads/listor/<id>`: listans egen sida (steg 4.9).
+  const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
@@ -1692,7 +1708,11 @@ export function CrmForhandsvisning({
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
   const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
-  const visad = loggKorning ? "admin/logg/korning" : korning ? "iris/korning" : listaId ? "iris/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
+  // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
+  const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
+  const visad = saknad ? "erbjudande" : vald;
 
   return (
     <DashboardProvider state={state}>
@@ -1715,11 +1735,12 @@ export function CrmForhandsvisning({
         {visad === "synk" ? <KraverTillagg bas={bas}><SynkVy utvecklarvag={`${bas}/utvecklare`} /></KraverTillagg> : null}
         {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
         {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
-        {visad === "iris" ? <IrisOversiktVy bas={bas} /> : null}
-        {visad === "kundtjanst" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}
-        {visad === "kundtjanst/arenden" ? <ArendenVy bas={bas} /> : null}
-        {visad === "kundtjanst/testchatt" ? <TestchattVy /> : null}
-        {visad === "kundtjanst/overlamnade" ? <OverlamnadeVy /> : null}
+        {visad === "erbjudande" && saknad ? <AgentErbjudande agent={saknad} bas={bas} /> : null}
+        {visad === "leads" ? <IrisOversiktVy bas={bas} /> : null}
+        {visad === "support" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}
+        {visad === "support/arenden" ? <ArendenVy bas={bas} /> : null}
+        {visad === "support/testchatt" ? <TestchattVy /> : null}
+        {visad === "support/overlamnade" ? <OverlamnadeVy /> : null}
         {visad === "larande" ? <LarandeVy bas={bas} /> : null}
         {visad === "att-gora" ? <AttGoraVy bas={bas} /> : null}
         {/* Kvitton (steg 5.13): bara plattformsadmin; utan `bookkeeping` i `?produkter=` visar vyn förklaringen (KV-03). */}
@@ -1735,22 +1756,23 @@ export function CrmForhandsvisning({
         {/* Kunder och kundens sida (steg 5.15): `admin/kunder` och `admin/kunder/<id>`, med fliken i adressen (`?flik=`). */}
         {visad === "admin/kunder" ? <KunderVy bas={bas} /> : null}
         {visad.startsWith("admin/kunder/") ? <KundVy key={visad} id={decodeURIComponent(visad.slice("admin/kunder/".length))} bas={bas} kalla={FORHANDS_ADMINKUNDKALLA} /> : null}
-        {visad === "iris/leads" ? <LeadsVy bas={bas} /> : null}
-        {visad === "iris/utkast" ? <UtkastVy bas={bas} /> : null}
-        {visad === "iris/korningar" ? <KorningarVy bas={bas} /> : null}
-        {visad === "iris/konversationer" ? <KonversationerVy bas={bas} /> : null}
-        {visad === "iris/uppfoljningar" ? <UppfoljningarVy bas={bas} /> : null}
-        {visad === "iris/samtal" ? <SamtalVy bas={bas} /> : null}
-        {visad === "iris/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
-        {visad === "iris/kampanjer" ? <KampanjerVy bas={bas} /> : null}
-        {visad === "iris/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
-        {visad === "iris/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
-        {/* I appen ritar app/crm/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
+        {visad === "leads/alla" ? <LeadsVy bas={bas} /> : null}
+        {visad === "leads/utkast" ? <UtkastVy bas={bas} /> : null}
+        {visad === "leads/korningar" ? <KorningarVy bas={bas} /> : null}
+        {visad === "leads/konversationer" ? <KonversationerVy bas={bas} /> : null}
+        {visad === "leads/uppfoljningar" ? <UppfoljningarVy bas={bas} /> : null}
+        {visad === "leads/samtal" ? <SamtalVy bas={bas} /> : null}
+        {visad === "leads/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
+        {visad === "leads/kampanjer" ? <KampanjerVy bas={bas} /> : null}
+        {visad === "leads/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
+        {visad === "leads/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
+        {/* I appen ritar app/(app)/dashboard/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}
         {visad === "installningar" && sektion ? (
           <Installningsskal bas={bas} aktiv={sektion.nyckel}>
             <InstallningarVy bas={bas} sektion={sektion.nyckel} affarskalla={FORHANDS_AFFARSKALLA} teamkalla={FORHANDS_TEAMKALLA} notiskalla={FORHANDS_NOTISKALLA}
               instruktionskalla={FORHANDS_INSTRUKTIONSKALLA}
               tvastegskalla={FORHANDS_TVASTEGSKALLA}
+              provperiodatgard={FORHANDS_PROVPERIOD}
             />
           </Installningsskal>
         ) : null}

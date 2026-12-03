@@ -43,6 +43,7 @@ import {
 } from "@/lib/crm/adminlogg";
 import type { RunRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 const DELFARG: { farg: string; ton: Ton | null }[] = [
   { farg: "oklch(var(--chart-blue))", ton: "bla" },
@@ -82,7 +83,7 @@ export function KorningarFlik({
   const svar = useSvar(() => adminAnrop<RunRow[]>(`/runs${korningsfraga(tenantId, agent)}`, "runs"));
   const runs = useMemo(() => (Array.isArray(svar.data) ? svar.data : null), [svar.data]);
   const s = runs ? sammanfattaKorningar(runs) : null;
-  const spar = (id: string) => `${bas}/admin/logg/${encodeURIComponent(id)}`;
+  const spar = (id: string) => adress(bas, `admin/logg/${encodeURIComponent(id)}`);
   const okand = a("okand", locale);
   const kund = (r: RunRow) => kundnamn(r) || okand;
   const usd = (n: number) => `$${n.toFixed(2)}`;

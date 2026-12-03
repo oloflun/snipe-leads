@@ -1,5 +1,5 @@
 /**
- * Kundtjänstens körningar i Support-översikten (`/crm/kundtjanst`, steg 5.13):
+ * Kundtjänstens körningar i Support-översikten (`/dashboard/support`, steg 5.13):
  * körningar per vecka, dygnsbudgeten, de överlämnade chattsamtalen och listan
  * Per dag (OV-024, OV-028 till OV-030, OV-038, OV-039, OV-041).
  * Ren fil utan `@/`-importer, prövad i kundtjanstkorningar.test.ts.

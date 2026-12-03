@@ -61,7 +61,7 @@ function Bilagor({ antal }: Readonly<{ antal: number }>) {
 }
 
 /**
- * Iris konversationer (steg 4.6, `/crm/iris/konversationer`): bolagen som svarat,
+ * Iris konversationer (steg 4.6, `/dashboard/leads/konversationer`): bolagen som svarat,
  * i tråd- och inkorgsvyn (Tradvy.tsx). Listan till vänster, den öppna tråden till
  * höger och i adressen (`?trad=<id>`), så att notiserna, översikten och bolagets
  * historik kan länka hit och en omladdning landar rätt (LU-005).
@@ -78,7 +78,7 @@ function Bilagor({ antal }: Readonly<{ antal: number }>) {
  * och inkorgen i `components/snajp/Dashboard.tsx` (leadsläget); formen är
  * verktygslådans och Twentys.
  */
-export function KonversationerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KonversationerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   // Under lg står listan och tråden var för sig: tillbakaknappen och vyraden följer det.
@@ -696,7 +696,7 @@ function Inkorgsmejlet({
       {konversation === null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-[0.8125rem] text-ink-muted">{text({ sv: "Ingen konversation på just den adressen.", en: "No conversation at that exact address." })}</p>
-          <Button size="sm" variant="ghost" label={text({ sv: "Öppna Leads", en: "Open Leads" })} icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads`} />
+          <Button size="sm" variant="ghost" label={text({ sv: "Öppna Leads", en: "Open Leads" })} icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/leads/alla`} />
         </div>
       ) : null}
     </Tradpanel>

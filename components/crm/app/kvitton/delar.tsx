@@ -11,6 +11,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KONTAKT_MEJL } from "@/components/marketing/copy";
 import { FLAGGOR, STATUS, kandaFlaggor, statusAv, type Kvitto } from "@/lib/crm/kvitton";
 import { useLocale } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 /**
  * Kvittons delar (steg 5.13), delade av översikten, listan, panelen och assistenten:
@@ -121,7 +122,7 @@ export function Integritetsnotis() {
 /**
  * Grinden för en arbetsyta utan produkten (KV-03): en förklaring i stället för en 404, med
  * vägen till Paket där admin slår på tillägget. Behörigheten (bara plattformsadmin, KV-01,
- * KV-02) sitter i servern (app/crm/kvitton/layout.tsx) och i kvittoproxyn (KV-04).
+ * KV-02) sitter i servern (app/(app)/dashboard/kvitton/layout.tsx) och i kvittoproxyn (KV-04).
  */
 export function KvittoGrind({ bas, rubrik, children }: Readonly<{ bas: string; rubrik: string; children: React.ReactNode }>) {
   const { text } = useLocale();
@@ -137,7 +138,7 @@ export function KvittoGrind({ bas, rubrik, children }: Readonly<{ bas: string; r
             sv: "Kvittohanteraren är ett tillägg till Support och är inte påslaget för den här kunden. Slå på det under Paket i adminytan.",
             en: "Receipts is an add-on to Support and is not switched on for this customer. Switch it on under Plans in the admin area."
           })}
-          actions={<Button variant="secondary" label={text({ sv: "Till Paket", en: "To Plans" })} href={`${bas}/admin/paket`} />}
+          actions={<Button variant="secondary" label={text({ sv: "Till Paket", en: "To Plans" })} href={adress(bas, `admin/paket`)} />}
         />
       </div>
     </Sida>

@@ -244,6 +244,57 @@
   background-color: oklch(var(--rail-ochre));
 }
 
+/* Låsta poster (CrmRam.tsx: LastMenypost): agenter arbetsytan saknar, mörklagda och med ett lås, som i
+ * dagens meny. Skilda från kategorierna ovanför med luft och en hårlinje. Med erbjudande läsbar och
+ * klickbar: texten i --rail-muted (7,29:1), ikonplattan nedtonad, hovring lyfter till vanlig nivå.
+ * Vilande (Kvitton) i --rail-subtle (4,97:1, den mörkaste nivå som klarar AA), utan hovring. */
+.crm-navlasta {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid oklch(var(--rail-text) / 0.1);
+}
+.crm-rail .crm-navlast.astryx-side-nav-item,
+.crm-rail .crm-navlast {
+  color: oklch(var(--rail-muted));
+  --color-text-primary: oklch(var(--rail-muted));
+  --color-text-secondary: oklch(var(--rail-muted));
+}
+.crm-rail .crm-navlast .crm-platta {
+  opacity: 0.6;
+}
+.crm-rail .crm-navlast .crm-navlas {
+  color: oklch(var(--rail-subtle));
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-rail .crm-navlast:not(.crm-navvilande):hover {
+    color: oklch(var(--rail-text));
+    --color-text-primary: oklch(var(--rail-text));
+    --color-text-secondary: oklch(var(--rail-text));
+  }
+  .crm-rail .crm-navlast:not(.crm-navvilande):hover .crm-platta {
+    opacity: 1;
+  }
+  .crm-rail .crm-navvilande:hover {
+    background-color: transparent;
+  }
+}
+/* "Kommer snart" på den vilande raden: menyns egen storlek och vikt, i den dämpade tonen. */
+.crm-rail .crm-navsnart {
+  font-size: inherit;
+  font-weight: 400;
+  white-space: nowrap;
+  color: oklch(var(--rail-subtle));
+}
+.crm-rail .crm-navvilande {
+  opacity: 1;
+  cursor: not-allowed;
+  color: oklch(var(--rail-subtle));
+  --color-text-primary: oklch(var(--rail-subtle));
+  --color-text-secondary: oklch(var(--rail-subtle));
+  --color-text-disabled: oklch(var(--rail-subtle));
+  --color-icon-disabled: oklch(var(--rail-subtle));
+}
+
 /* Objektikonernas plattor på marinblått: tonen ljusad mot papper (ikonen), och
  * plattan samma ljusa ton med låg alfa. Ockra har en egen fast ton. */
 .crm-rail .crm-ton-ockra {

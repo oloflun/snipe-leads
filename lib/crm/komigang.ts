@@ -1,5 +1,5 @@
 /**
- * Översiktens Kom igång och veckans utfall (`/crm`, steg 5.12): logiken utan
+ * Översiktens Kom igång och veckans utfall (`/dashboard`, steg 5.12): logiken utan
  * gränssnitt, prövad i komigang.test.ts. Ren fil utan beroenden.
  *
  * Facit för beteendet är dagens `components/dashboard/KomIgang.tsx` och villkoret
@@ -75,11 +75,11 @@ export function stegHref(steg: Komigangssteg, l: { bas: string; installning: (ny
     case "kunskapsbas":
       return l.forslagVantar ? `${l.installning("kunskapsbas")}?flik=forslag` : l.installning("kunskapsbas");
     case "testchatt":
-      return `${l.bas}/kundtjanst/testchatt`;
+      return `${l.bas}/support/testchatt`;
     case "malgrupp":
       return l.installning("iris");
     case "korning":
-      return l.skriv ? `${l.bas}/iris/korningar?ny=1` : `${l.bas}/iris/korningar`;
+      return l.skriv ? `${l.bas}/leads/korningar?ny=1` : `${l.bas}/leads/korningar`;
     case "rost":
       return l.installning("rost");
   }

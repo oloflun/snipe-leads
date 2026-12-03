@@ -13,7 +13,7 @@ import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, 
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
- * Kom igång på översikten `/crm` (steg 5.12, OV-044, OV-045, OV-047, SU-190, SU-126).
+ * Kom igång på översikten `/dashboard` (steg 5.12, OV-044, OV-045, OV-047, SU-190, SU-126).
  * Facit för beteendet: components/dashboard/KomIgang.tsx. Översikten avgör när
  * kortet visas (lib/crm/komigang.ts: `visaKomIgang`); kortet visar stegen för
  * arbetsytans produkter, i facits ordning, och leder till CRM:ets egna vyer.

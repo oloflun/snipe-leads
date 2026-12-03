@@ -16,6 +16,8 @@ import { registerHooks } from "node:module";
 
 const STUBBAR: Record<string, string> = {
   "next/server": "export class NextRequest {}",
+  // Kundregistret: en känd slug är en registrerad kund, allt annat är demochatten.
+  "@/lib/tenants": "export function getTenant(slug) { return slug === 'livrustning' || slug === 'snajp' ? { slug } : undefined; }",
   "../_lib":
     "export async function proxyToBackend(path, init, tenant) { globalThis.__vidare = { path, init, tenant };" +
     " return new Response(JSON.stringify({ job_id: 'jobb-1' }), { status: 200 }); }"
@@ -69,7 +71,7 @@ const BESOKARE = {
 
 test("det en besökare inte får sätta når aldrig backenden", async () => {
   const { svar, vidare } = await posta(
-    JSON.stringify({ ...BESOKARE, is_test: true, arbetsyta: true, sida: "/crm/leads" })
+    JSON.stringify({ ...BESOKARE, is_test: true, arbetsyta: true, sida: "/dashboard/leads/alla" })
   );
   assert.equal(svar.status, 200);
   assert.ok(vidare, "begäran ska gå vidare till backenden");

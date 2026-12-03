@@ -143,17 +143,18 @@ test("kallstarten görs om en gång efter 5 s, inga fler försök (SU-072)", () 
 
 // ---- Jobbet ----------------------------------------------------------------------------
 
-test("pollningens schema: 0,7 s × 20, 1,5 s till försök 50, sedan 2,5 s, 110 försök (SU-071)", () => {
+test("pollningens schema: 1 s × 20, 1,5 s till försök 50, sedan 2,5 s, 110 försök (SU-071)", () => {
   assert.equal(POLL_FORSOK, 110);
-  assert.equal(pollpaus(0), 700);
-  assert.equal(pollpaus(19), 700);
+  // 1 s sedan 2026-12-01 (0,7 förut): se lib/snajp/chattfas.ts, skurspärren.
+  assert.equal(pollpaus(0), 1000);
+  assert.equal(pollpaus(19), 1000);
   assert.equal(pollpaus(20), 1500);
   assert.equal(pollpaus(49), 1500);
   assert.equal(pollpaus(50), 2500);
   let summa = 0;
   for (let i = 0; i < POLL_FORSOK; i++) summa += pollpaus(i);
-  // Omkring tre och en halv minut (14 s + 45 s + 150 s) innan tidsgränstexten.
-  assert.equal(summa, 209_000);
+  // Omkring tre och en halv minut (20 s + 45 s + 150 s) innan tidsgränstexten.
+  assert.equal(summa, 215_000);
 });
 
 test("skedena: fyra texter och en allmän, aldrig stegens interna namn (SU-071)", () => {
@@ -734,4 +735,12 @@ test("pollningen: inga varv medan fliken är dold, och de tas upp när den syns 
   k2.korNasta();
   await nastaVarv();
   assert.equal(h2, 1);
+});
+
+test("testlägets spärrar i testchatten ger felkoder.ts egna texter", () => {
+  const m = tolkaSandsvar(429, { detail: { kod: "testlage_meddelanden", code: "testlage_meddelanden", max_meddelanden: 5, message: "I testläge …" } });
+  assert.equal(m.slag, "fel");
+  assert.match((m as { text: { sv: string } }).text.sv, /högst 5 meddelanden/);
+  const d = tolkaSandsvar(429, { detail: { kod: "testlage_dagstak", tak: "arenden", per_dygn: 10, kvar: 0 } });
+  assert.match((d as { text: { sv: string } }).text.sv, /10 supportärenden per dygn/);
 });

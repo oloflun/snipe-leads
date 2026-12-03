@@ -30,8 +30,8 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Ytakort } from "@/components/crm/app/admin/kunder/Ytakort";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
+import { Testlagesrad } from "@/components/crm/app/admin/kunder/Testlagesrad";
 import { Panelkort, Vyval } from "@/components/crm/app/kit";
 import { Radskelett, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta } from "@/components/crm/app/Sida";
@@ -238,9 +238,6 @@ export function AgentprofilFlik({
 
         {/* Tilläggen läses ur databasen, inte ur backenden: de står kvar när profilen inte gick att hämta (AD-041). */}
         <Tillagg id={id} kalla={kalla} />
-
-        {/* Kundens gränssnitt (steg 6.1, X-13): bara när växlingen är påslagen i miljön. */}
-        <Ytakort id={id} kalla={kalla} />
 
         {rad ? (
           <Konto id={id} namn={namn} rad={rad} kalla={kalla} />
@@ -522,6 +519,8 @@ function Konto({ id, namn, rad, kalla }: Readonly<{ id: string; namn: string; ra
         <p role="status" className="text-[0.8125rem] text-ink-muted">
           {besked ?? ""}
         </p>
+        {/* Steg 7: testkundens läge och undantaget hör till kontot (docs/crm/TESTLAGE.md § 2.3). */}
+        <Testlagesrad id={id} namn={namn} />
       </div>
       <Bekraftelse
         oppen={dialog !== null}

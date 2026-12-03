@@ -83,7 +83,8 @@ export type Utkastsvar = {
 
 /** En händelse på leadets tidslinje (`GET /leads/prospects/{id}/tidslinje`). */
 export type Leadhandelse = {
-  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal";
+  /** `webbesok`: den spårade länken till kundens webbplats (tillägget webblank); rubriken är "besok" eller "klick". */
+  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal" | "webbesok";
   nar: string;
   rubrik: string;
   text: string | null;

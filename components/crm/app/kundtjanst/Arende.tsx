@@ -16,6 +16,7 @@ import { Meddelande, TIDSZON, Tradhuvud, Tradpanel, Tradtom } from "@/components
 import { Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
 import { Statusetikett, arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
 import { CrmFel } from "@/lib/crm/api";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import {
   RIKTNINGAR,
   beslutsdetalj,
@@ -101,6 +102,7 @@ export function Arende({
   const { text } = useLocale();
   // Inkorgens ändpunkter har inget testläge: allt som ändrar ärendet är stängt under ett kundbesök och i läsrollen.
   const skriv = useSkrivratt("stangt");
+  const { lasOm } = useTestlage();
   const [m, setM] = useState<Arendedetalj | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [besked, setBesked] = useState<{ text: string; fel: boolean; varning?: boolean } | null>(null);
@@ -241,7 +243,10 @@ export function Arende({
   // SU-043: ett mejl i Fel körs igen. Backenden kör hela kedjan medan anropet väntar och svarar med utfallet.
   const forsokIgen = () =>
     gor("omkor", async () => {
-      const s = await arendeAnrop<{ action?: string; error?: string | null }>(`/inbox/${encodeURIComponent(id)}/processa-om`, { method: "POST" });
+      // Testläget (TESTLAGE.md § 1.4): en körning av supportagenten kan vara ett nytt ärende och räknas mot
+      // meddelandena i ärendet (429 `testlage_dagstak`/`testlage_meddelanden` med felkoder.ts egna texter).
+      // Läget läses om efteråt, lyckat eller inte; utanför testläget gör det inget.
+      const s = await arendeAnrop<{ action?: string; error?: string | null }>(`/inbox/${encodeURIComponent(id)}/processa-om`, { method: "POST" }).finally(lasOm);
       const u = omkorningsutfall(s);
       if (u.lamnar) {
         lamnat(u.text, "varning");

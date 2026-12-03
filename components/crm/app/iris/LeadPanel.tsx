@@ -119,7 +119,7 @@ const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : { sv:
 export function LeadPanel({
   id,
   listrad,
-  bas = "/crm",
+  bas = "/dashboard",
   stang,
   andrat
 }: Readonly<{

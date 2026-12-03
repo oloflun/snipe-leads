@@ -4,8 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { CrmForhandsvisning } from "@/app/forhandsvisning/crm/Forhandsvisning";
 import { DemoBesok } from "@/components/demo/DemoBesok";
 import { RensaGammalDemo } from "./RensaGammalDemo";
-import { DEMO_BAS, gammalDemoadress, kandVy } from "@/lib/crm/forhandsvisning";
-import { adressForProdukt, delaDemovag, demobas, demolage, vynFinnsFor } from "@/lib/demo/produkt";
+import { DEMO_BAS, PUBLIK_DEMOLAGE, gammalDemoadress, kandVy } from "@/lib/crm/forhandsvisning";
+import { gammalProduktadress, utanProduktled } from "@/lib/demo/produkt";
 import { sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
 import { TEMA_COOKIE, parseTema } from "@/lib/tema";
 import { notFoundOnTenant } from "@/lib/tenants/server";
@@ -25,15 +25,15 @@ import "@/lib/fonts-rubrik";
  * INGENTING här får sträcka sig efter en session eller databasen.
  *
  *  * Läget är en konstant (`PUBLIK_DEMOLAGE`): en kund, aldrig plattformsadmin,
- *    aldrig inloggad. `resolveDashboardState()` anropas inte. Det enda adressen
- *    får välja är produkterna (nedan), aldrig något annat i läget.
+ *    aldrig inloggad. `resolveDashboardState()` anropas inte. Adressen väljer
+ *    ingenting i läget.
  *  * Vyerna hämtar genom `fetch`, och komponenten svarar på anropen i
  *    webbläsaren med påhittad data. Ett anrop till appens API som inget svar
  *    fångar får 404 (`stoppasIForhandsvisning`), och går aldrig vidare till
  *    backenden med besökarens cookies.
  *  * Inget läge läses ur adressen: förhandsvisningens `?vy`, `?besok`, `?roll`,
  *    `?demo`, `?produkter` och `?tillagg` gäller inte här, och inte heller
- *    svarsfilernas testlägen. Undantaget är produkterna (lib/demo/produkt.ts).
+ *    svarsfilernas testlägen. Inte heller produkterna: demon har alltid båda.
  *  * Webbplatsbedömningen (hemlig, CLAUDE.md) finns inte i något svar här,
  *    och webbpoolens lista finns inte alls (svar/iris.ts, svar/listor.ts).
  *
@@ -48,15 +48,17 @@ import "@/lib/fonts-rubrik";
  * besökstoken (`?besok=`) kvar. En adress som ingen känner till svarar 404.
  *
  * `/demo/crm` (CRM-listdemon) är borttagen sedan Antons beslut 2026-12-03 och
- * leder till Listor (`/demo/iris/listor`) som de andra gamla adresserna.
+ * leder till Listor (`/demo/leads/listor`) som de andra gamla adresserna. Nycklarna före
+ * steg 7 (`/demo/iris/...`, `/demo/kundtjanst/...`) leder till samma vy med de nya nycklarna.
  *
- * ## En produkt eller båda (Antons beslut 2026-12-03)
+ * ## Alltid båda produkterna (Antons beslut 2026-12-03, steg 7 D)
  *
- * `/demo?produkt=leads`, `?produkt=support` och `?produkt=duo` leder till
- * `/demo/bara-leads`, `/demo/bara-support` och `/demo`. Ledet blir demons rot,
- * så att valet följer med i varje länk, och en vy för den andra produkten
- * svarar 404. Läget är `PUBLIK_DEMOLAGE` med de valda produkterna och
- * ingenting annat ändrat (`demolage`). `/duo-demo` leder hit med båda.
+ * Demon visar alltid båda agenterna. Produktens demo (`/demo/bara-leads`,
+ * `/demo/bara-support`) och valet `?produkt=` är borttagna: en sådan länk leder till
+ * samma vy i `/demo`, eller till `/demo` när vyn inte finns (lib/demo/produkt.ts:
+ * `gammalProduktadress`). Ledet och parametern läses bara för att tas bort. En vy för en
+ * enda produkt finns bara för inloggade kunder och testkunder med den produkten.
+ * `/duo-demo` leder hit.
  *
  * `notFoundOnTenant()` gör att sidan inte finns på en kunds egen domän.
  */
@@ -94,22 +96,23 @@ export default async function Page({ params, searchParams }: Egenskaper) {
   const besok = ett("besok");
   const medBesok = (mal: string) => (besok ? `${mal}?besok=${encodeURIComponent(besok)}` : mal);
 
-  // Produktvalet (`?produkt=`) blir ett led i adressen. Ett led som redan finns ersätts.
-  const { led, produkter, vag } = delaDemovag(slug);
-  const tillProdukt = adressForProdukt(ett("produkt"), vag, besok);
-  if (tillProdukt) redirect(tillProdukt);
-
-  const bas = demobas(led);
+  // Ett gammalt produktled (`/demo/bara-leads/...`) räknas bort innan vägen tolkas.
+  const { vag } = utanProduktled(slug);
   const gammal = gammalDemoadress(vag, ett("vy"));
-  if (gammal) redirect(medBesok(`${bas}${gammal.slice(DEMO_BAS.length)}`));
+  if (gammal) redirect(medBesok(gammal));
 
-  const lage = demolage(produkter);
-  const vy = vag.join("/") || "oversikt";
+  // Läget är den publika demons konstant, alltid med båda produkterna.
   const sektionFinns = (delar: string[]) => {
     const sektion = sektionForVag(delar);
-    return sektion != null && sektionTillaten(sektion, lage);
+    return sektion != null && sektionTillaten(sektion, PUBLIK_DEMOLAGE);
   };
-  if (!kandVy(vy, sektionFinns) || !vynFinnsFor(vy, produkter)) notFound();
+  const finns = (v: readonly string[]) => kandVy(v.join("/") || "oversikt", sektionFinns);
+  // En gammal produktlänk (ledet eller `?produkt=`) leder till samma vy i `/demo`, annars till `/demo`.
+  const utanProdukt = gammalProduktadress(slug, ett("produkt"), finns);
+  if (utanProdukt) redirect(medBesok(utanProdukt));
+
+  const vy = vag.join("/") || "oversikt";
+  if (!finns(vag)) notFound();
 
   const tema = parseTema((await cookies()).get(TEMA_COOKIE)?.value);
   return (
@@ -117,10 +120,10 @@ export default async function Page({ params, searchParams }: Egenskaper) {
       <CrmForhandsvisning
         tema={tema}
         vy={vy}
-        bas={bas}
+        bas={DEMO_BAS}
         utanTillagg={false}
-        // Bara produkterna kommer ur adressen; resten av läget är den publika demons konstant.
-        lagen={{ kund: true, besok: false, lasare: false, demo: null, produkter: led ? [...produkter] : null, publik: true }}
+        // Inget läge kommer ur adressen: den publika demons konstant, med båda produkterna.
+        lagen={{ kund: true, besok: false, lasare: false, demo: null, produkter: null, publik: true }}
       />
       {/* Besöket från en spårad demolänk i ett utskick (app/prova/[token]). */}
       <DemoBesok />

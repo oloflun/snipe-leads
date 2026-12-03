@@ -1,5 +1,5 @@
 /**
- * Paket och avtal i Snajp CRM (steg 5.16, `/crm/admin/paket`, AD-100 till AD-105,
+ * Paket och avtal i Snajp CRM (steg 5.16, `/admin/paket`, AD-100 till AD-105,
  * IN-094, IN-095, KV-171): det vyn räknar ut ur adminens kundlista, utan
  * gränssnitt, så att `node --test` kan pröva det.
  *
@@ -11,7 +11,7 @@
  * Skrivningarna är SAMMA server actions som dagens paketflik (lib/crm/adminpaketkalla.ts),
  * och vyn tar dem som en källa, så att förhandsvisningen kan svara ur minnet.
  *
- * Bara plattformsadmin. Grinden sitter i servern: `app/crm/admin/layout.tsx`
+ * Bara plattformsadmin. Grinden sitter i servern: `app/(app)/admin/layout.tsx`
  * (getPlatformAdmin), i varje action och i databasfunktionerna (migration 063, 080).
  */
 import type { AddonKey } from "../addons.ts";
@@ -49,10 +49,15 @@ export type Paketkalla = {
  * Testkunderna står inte med: de har inget paket att fakturera och inget konto att
  * pausa (AD-100). Filtret är prefixet `testkund-`, som i dag: en kund med slugen
  * exakt `testkund` räknas här, men är test i hälsobedömningen (AD-022).
+ *
+ * Steg 7 (docs/crm/TESTLAGE.md § 1.6): backendens fält `testlage` avgör när svaret bär det,
+ * så att en testkund som startat provperioden eller undantagits står med och får ett paket.
+ * Ett äldre svar utan fältet faller tillbaka på prefixet.
  */
-export const arTestkund = (rad: Pick<TenantRow, "slug">) => Boolean(rad.slug?.startsWith("testkund-"));
+export const arTestkund = (rad: Pick<TenantRow, "slug"> & { testlage?: boolean | null }) =>
+  typeof rad.testlage === "boolean" ? rad.testlage : Boolean(rad.slug?.startsWith("testkund-"));
 
-export function utanTestkunder<R extends Pick<TenantRow, "slug">>(rader: readonly R[]): R[] {
+export function utanTestkunder<R extends Pick<TenantRow, "slug"> & { testlage?: boolean | null }>(rader: readonly R[]): R[] {
   return rader.filter((r) => !arTestkund(r));
 }
 

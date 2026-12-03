@@ -188,7 +188,7 @@ export function svaraUppfoljningar(url: URL, init?: RequestInit): Promise<Respon
 
   if (v === "/queue" && metod === "GET") {
     // Kön svarar svar/utkast.ts; här får klara uppföljningar sin text först.
-    if (window.location.pathname.includes("/iris/uppfoljningar")) forbered();
+    if (window.location.pathname.includes("/leads/uppfoljningar")) forbered();
     tillampa();
     return null;
   }

@@ -34,7 +34,7 @@ test("arbetsytans siffror kan inte begäras av en besökare", () => {
 });
 
 test("en besökare har ingen sida i Hjälp och fel", () => {
-  const kropp: Record<string, unknown> = { message: "Var hittar jag ringlistan?", sida: "/crm/samtal" };
+  const kropp: Record<string, unknown> = { message: "Var hittar jag ringlistan?", sida: "/dashboard/leads/samtal" };
   assert.equal(rensaAnonymChatt(kropp), true);
   assert.equal("sida" in kropp, false);
 });

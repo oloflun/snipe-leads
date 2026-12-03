@@ -8,7 +8,7 @@
  *
  * Antons beslut 2026-11-29: "Demolänkdatan är jättebra, men det får ENDAST vara synligt från
  * Admin-översikten." Komponenterna flyttades därför hit ur Leads-översikten och Erbjudanden, i samma
- * form som han såg dem. Admin-översikten (steg 5.14, `/crm/admin`) ska visa `DemolankKort` bland sina
+ * form som han såg dem. Admin-översikten (steg 5.14, `/admin`) ska visa `DemolankKort` bland sina
  * kort och `DemoBesokare` (hela listan) under dem. Importera dem aldrig i en vy som en kund ser.
  */
 
@@ -104,7 +104,7 @@ export function DemolankKort({ bas, kundrad, tenantId }: Readonly<{ bas: string;
               {demo.data.besokare.slice(0, 4).map((b, i) => (
                 <Kortrad
                   key={`${b.prospect_id ?? b.foretag}-${i}`}
-                  href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/iris/kampanjer?vy=erbjudanden`}
+                  href={b.prospect_id ? `${bas}/leads/alla?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/leads/kampanjer?vy=erbjudanden`}
                   rubrik={b.foretag}
                   under={
                     b.besok > 0
@@ -155,7 +155,7 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
   const lage = (b: B) =>
     b.besok > 0 ? (
       <span className="text-[0.875rem] font-semibold text-ink">
-        {text({ sv: "Besökt ", en: "Visited " })}
+        {b.besok > 1 ? text({ sv: `Besökt ${tal(b.besok)} gånger, senast `, en: `Visited ${tal(b.besok)} times, last ` }) : text({ sv: "Besökt ", en: "Visited " })}
         {b.senaste_besok ? <Timestamp timezoneID={TIDSZON} value={b.senaste_besok} format="date_time" /> : null}
       </span>
     ) : (
@@ -172,8 +172,8 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
       width: proportional(1, { minWidth: 220 }),
       renderCell: (b) => (
         <span className="flex min-w-0 flex-col items-start">
-          <Postchip namn={b.foretag} href={b.prospect_id ? `${bas}/iris/leads?lead=${encodeURIComponent(b.prospect_id)}` : undefined} />
-          {b.kontakt ? <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{b.kontakt}</span> : null}
+          <Postchip namn={b.foretag} href={b.prospect_id ? `${bas}/leads/alla?lead=${encodeURIComponent(b.prospect_id)}` : undefined} />
+          {b.kontakt || b.epost ? <span className="max-w-full truncate pl-8 text-[0.8125rem] text-ink-muted">{[b.kontakt, b.epost].filter(Boolean).join(", ")}</span> : null}
         </span>
       )
     },
@@ -202,8 +202,8 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
         id="demobesok"
         titel={text({ sv: "Vilka har besökt demon", en: "Who has visited the demo" })}
         om={text({
-          sv: "Besökt betyder att någon skrollat eller klickat i demon. Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.",
-          en: "Visited means someone scrolled or clicked in the demo. A click alone may be the recipient's email security, which opens links before the email is shown."
+          sv: "Besökt betyder att någon klickat, skrivit eller skrollat med mus eller finger i demon. Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas. Den som fått mejlet vidarebefordrat räknas som mottagaren.",
+          en: "Visited means someone clicked, typed or scrolled with a mouse or finger in the demo. A click alone may be the recipient's email security, which opens links before the email is shown. Someone the email was forwarded to counts as the recipient."
         })}
       />
       {tenantId === null ? (
@@ -228,7 +228,7 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
             <div className="px-2">
               <List hasDividers density="balanced" edge="padded">
                 {synliga.map((b, i) => (
-                  <ListItem key={`${b.prospect_id ?? b.foretag}-${i}`} label={<span className="font-semibold text-ink">{b.foretag}</span>} description={<span className="flex flex-col gap-0.5">{b.kontakt ? <span>{b.kontakt}</span> : null}{lage(b)}</span>} />
+                  <ListItem key={`${b.prospect_id ?? b.foretag}-${i}`} label={<span className="font-semibold text-ink">{b.foretag}</span>} description={<span className="flex flex-col gap-0.5">{b.kontakt || b.epost ? <span>{[b.kontakt, b.epost].filter(Boolean).join(", ")}</span> : null}{lage(b)}</span>} />
                 ))}
               </List>
             </div>

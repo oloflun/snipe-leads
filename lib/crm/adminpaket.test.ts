@@ -116,3 +116,13 @@ test("en växling rör bara sitt tillägg", () => {
   assert.deepEqual(vaxlaTillagg(["inbox", "crm"], "inbox", false), ["crm"]);
   assert.deepEqual(vaxlaTillagg(["inbox"], "inbox", true), ["inbox"]);
 });
+
+test("steg 7: fältet testlage avgör när svaret bär det, annars prefixet", () => {
+  const rader = [
+    { slug: "testkund-a", testlage: true },
+    { slug: "testkund-b", testlage: false },
+    { slug: "testkund-c" },
+    { slug: "kund", testlage: false }
+  ];
+  assert.deepEqual(utanTestkunder(rader).map((r) => r.slug), ["testkund-b", "kund"]);
+});

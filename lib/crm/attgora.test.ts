@@ -235,20 +235,20 @@ test("åldershinkarna: fyra i fast ordning, gränserna vid en timme, ett dygn oc
 
 test("raden leder till den befintliga vyn under samma rot", () => {
   const [esk] = inkorgsrader("eskalerade", [mejl("a")]);
-  assert.equal(detaljvag(esk, "/crm"), "/crm/kundtjanst/arenden?status=escalated&arende=a");
+  assert.equal(detaljvag(esk, "/dashboard"), "/dashboard/support/arenden?status=escalated&arende=a");
   const [larm] = inkorgsrader("larm", [mejl("b", { status: "att_hantera" })]);
-  assert.equal(detaljvag(larm, "/demo"), "/demo/kundtjanst/arenden?status=att_hantera&arende=b");
+  assert.equal(detaljvag(larm, "/demo"), "/demo/support/arenden?status=att_hantera&arende=b");
   const [svar] = inkorgsrader("leadsvar", [mejl("c", { status: "lead" })]);
-  assert.equal(detaljvag(svar, "/crm"), "/crm/iris/konversationer?mejl=c");
+  assert.equal(detaljvag(svar, "/dashboard"), "/dashboard/leads/konversationer?mejl=c");
   const [utk] = utkastrader([{ id: "q1" }]);
-  assert.equal(detaljvag(utk, "/forhandsvisning/crm"), "/forhandsvisning/crm/iris/utkast?utkast=q1");
+  assert.equal(detaljvag(utk, "/forhandsvisning/crm"), "/forhandsvisning/crm/leads/utkast?utkast=q1");
   const [kv] = kvittorader([{ id: "k1", status: "ny" }]);
-  assert.equal(detaljvag(kv, "/crm"), null);
+  assert.equal(detaljvag(kv, "/dashboard"), null);
   // Kvittona leder till CRM:ets kvittolista (steg 5.13), urvalet Att granska och samma år som kön läser; demon har inga kvitton.
-  assert.equal(kolank("kvitton", "/crm", new Date(2026, 11, 2)), "/crm/kvitton/underlag?urval=granska&fran=2025-12-02&till=2026-12-02");
+  assert.equal(kolank("kvitton", "/dashboard", new Date(2026, 11, 2)), "/dashboard/kvitton/underlag?urval=granska&fran=2025-12-02&till=2026-12-02");
   assert.equal(kolank("kvitton", "/forhandsvisning/crm", new Date(2026, 11, 2)), "/forhandsvisning/crm/kvitton/underlag?urval=granska&fran=2025-12-02&till=2026-12-02");
   assert.equal(kolank("kvitton", "/demo"), null);
-  assert.equal(kolank("vantar", "/crm"), "/crm/kundtjanst/arenden?status=awaiting_approval");
+  assert.equal(kolank("vantar", "/dashboard"), "/dashboard/support/arenden?status=awaiting_approval");
 });
 
 // ---------------------------------------------------------------------------

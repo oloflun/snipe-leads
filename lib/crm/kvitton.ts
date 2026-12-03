@@ -1,5 +1,5 @@
 /**
- * Kvitton i CRM:et (steg 5.13, `/crm/kvitton`, KV-01 till KV-208): logiken utan
+ * Kvitton i CRM:et (steg 5.13, `/dashboard/kvitton`, KV-01 till KV-208): logiken utan
  * gränssnitt, prövad i kvitton.test.ts. Ren fil utan beroenden, så att nodens
  * testkörare läser den som den är.
  *
@@ -640,14 +640,58 @@ export function ejGodkant(brister: readonly string[] | undefined): Text {
 /** Speglar `LASBARA_MIMETYPER` i app/bookkeeping/underlag.py (KV-26). */
 export const LASBARA = ".pdf,image/jpeg,image/png,image/webp,image/heic";
 
-export type Uppladdningsutfall = { riktning: Riktning; in: number; fel: { filnamn: string; skal: Text }[]; nar: string };
+/**
+ * Uppladdningens utfall (KV-28). Sparas efter varje fil med `kvar` (filerna som ännu inte
+ * fått ett svar), så att en avbruten uppladdning visar vad som hann in och vad som inte gjorde
+ * det. Utan `kvar`, eller med en tom lista, är uppladdningen klar.
+ */
+export type Uppladdningsutfall = { riktning: Riktning; in: number; fel: { filnamn: string; skal: Text }[]; nar: string; kvar?: string[] };
 
-/** Utfallet i en mening (KV-28). */
-export function uppladdningstext(u: Pick<Uppladdningsutfall, "in" | "fel">): Text {
+/** Utfallet i en mening (KV-28), med de filer som aldrig fick ett svar när uppladdningen avbröts. */
+export function uppladdningstext(u: Pick<Uppladdningsutfall, "in" | "fel" | "kvar">): Text {
   const inne = u.in === 1 ? { sv: "1 fil kom in", en: "1 file got in" } : { sv: `${u.in} filer kom in`, en: `${u.in} files got in` };
-  if (!u.fel.length) return { sv: `${inne.sv}.`, en: `${inne.en}.` };
-  const ute = u.fel.length === 1 ? { sv: "1 fil kom inte in", en: "1 file did not get in" } : { sv: `${u.fel.length} filer kom inte in`, en: `${u.fel.length} files did not get in` };
-  return { sv: `${inne.sv}, ${ute.sv}.`, en: `${inne.en}, ${ute.en}.` };
+  const delar = [inne];
+  if (u.fel.length) delar.push(u.fel.length === 1 ? { sv: "1 fil kom inte in", en: "1 file did not get in" } : { sv: `${u.fel.length} filer kom inte in`, en: `${u.fel.length} files did not get in` });
+  const kvar = u.kvar?.length ?? 0;
+  if (kvar) delar.push(kvar === 1 ? { sv: "1 fil hann inte bekräftas", en: "1 file was not confirmed" } : { sv: `${kvar} filer hann inte bekräftas`, en: `${kvar} files were not confirmed` });
+  return { sv: `${delar.map((d) => d.sv).join(", ")}.`, en: `${delar.map((d) => d.en).join(", ")}.` };
+}
+
+/** En period där från-datumet ligger efter till-datumet: avvisas i fälten, och rensas aldrig (KV-20, KV-30). */
+export const omvandPeriod = (p: { fran: string; till: string }) => p.fran > p.till;
+
+/**
+ * Om Rensa får användas (KV-30). Bekräftelsen listar det som raderas, så listan måste vara
+ * den visade periodens: inte medan den laddas, inte efter ett hämtfel (då är listan inte
+ * periodens), inte för en omvänd period och inte när det inte finns något att rensa.
+ */
+export function kanRensa(l: { far: boolean; laddar: boolean; fel: boolean; antal: number; rensar: boolean; period: { fran: string; till: string } }): boolean {
+  return l.far && !l.laddar && !l.fel && !l.rensar && l.antal > 0 && !omvandPeriod(l.period);
+}
+
+/**
+ * Löpnummer för hämtningar: bara det senaste anropet för den period som visas får skriva
+ * till vyn. Ett äldre svar, eller ett svar för en period som inte längre visas, kastas.
+ */
+export function hamtningar() {
+  let senaste = 0;
+  let visad = "";
+  return {
+    /** Ett nytt anrop för perioden; null när perioden inte är den som visas (ett gammalt anrop). */
+    starta(period: string): number | null {
+      if (period !== visad) return null;
+      senaste += 1;
+      return senaste;
+    },
+    /** Om svaret på anrop `nr` för perioden får skrivas till vyn. */
+    galler: (nr: number, period: string) => nr === senaste && period === visad,
+    /** Perioden byts: allt som är på väg blir ogiltigt. */
+    visa(period: string) {
+      if (period === visad) return;
+      visad = period;
+      senaste += 1;
+    }
+  };
 }
 
 /** Skanningsknappens text medan den går (KV-24). */

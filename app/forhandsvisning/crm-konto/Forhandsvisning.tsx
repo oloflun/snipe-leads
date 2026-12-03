@@ -33,7 +33,12 @@ type Svar = AuthActionResult;
  *
  * Onboardingen: ett företagsnamn med ordet Felbolaget ger serverns sparfel, ordet
  * Kastbolaget att åtgärden kastar; annars läggs arbetsytan upp (några sekunder) och
- * förhandsvisningen av CRM:et öppnas.
+ * förhandsvisningen av CRM:et öppnas. Valet i första steget följer adressen
+ * (steg 7 C): `onboarding?vag=testa` förväljer Testa först, `?vag=provperiod` eller
+ * inget val Starta provperioden. `inloggning?mode=signup&vag=testa` bär valet vidare
+ * till onboardingen när kontot skapas. Onboardingen här är den nya formen, som inte
+ * är inkopplad (Anton 2026-12-03); dagens onboarding med valet visas på
+ * /forhandsvisning/onboarding.
  *
  * Varje komponent får `forhandsvisning`: sidan märks överst som förhandsvisning med
  * länken till den riktiga inloggningen, och fälten bjuder inte in lösenordshanteraren.

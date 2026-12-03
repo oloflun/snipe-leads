@@ -16,14 +16,19 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 PROXY = ROOT / "proxy.ts"
 ROUTES = ROOT / "lib" / "routes.ts"
-ADMIN_LAYOUT = ROOT / "app" / "admin" / "layout.tsx"
+#: Adminytans layouter: det nya gränssnittets (steg 7, ruttgruppen `(app)`) och dagens
+#: bakom nödbromsen (app/gamla). Båda frågar om sessionen först.
+ADMIN_LAYOUTER = [ROOT / "app" / "(app)" / "admin" / "layout.tsx", ROOT / "app" / "gamla" / "admin" / "layout.tsx"]
 AUTH_ACTIONS = ROOT / "lib" / "actions" / "auth.ts"
 
-#: Matcherposter som är publika med flit: inloggningssidan och inbäddningen.
-PUBLIKA = {"/login", "/embed"}
+#: Matcherposter som är publika med flit: inloggningssidan, återställningen (länken ur
+#: mejlet bär sin engångstoken; proxyn står där för nödbromsens omskrivning) och inbäddningen.
+PUBLIKA = {"/login", "/auth/reset", "/embed"}
 
 
 def _kod(path: Path) -> str:
@@ -70,13 +75,14 @@ def test_proxyn_behaller_sokstrangen_i_next():
         assert "request.nextUrl.search" in uttryck, f"next tappar söksträngen: {uttryck}"
 
 
-def test_adminlayouten_fragar_om_sessionen_forst():
+@pytest.mark.parametrize("layout", ADMIN_LAYOUTER, ids=lambda p: p.parent.parent.name)
+def test_adminlayouten_fragar_om_sessionen_forst(layout: Path):
     """Ingen session → /login. Avgörs med auth(), inte med admin-uppslaget.
 
     getPlatformAdmin() och getWorkspaceContext() svarar null både för den som
     saknar session och för den som inte är admin; då blandas fallen ihop igen.
     """
-    kod = _kod(ADMIN_LAYOUT)
+    kod = _kod(layout)
     kropp = kod[kod.index("export default async function AdminLayout") :]
     sessionsfraga = kropp.find("await auth()")
     till_login = kropp.find('redirect("/login')
@@ -91,9 +97,10 @@ def test_adminlayouten_fragar_om_sessionen_forst():
     )
 
 
-def test_adminlayouten_svarar_inte_404_for_inloggad_kund():
+@pytest.mark.parametrize("layout", ADMIN_LAYOUTER, ids=lambda p: p.parent.parent.name)
+def test_adminlayouten_svarar_inte_404_for_inloggad_kund(layout: Path):
     """Antons krav 2026-11-24: en felsida får inte dyka upp vid bakåt efter kontobyte."""
-    kod = _kod(ADMIN_LAYOUT)
+    kod = _kod(layout)
     kropp = kod[kod.index("export default async function AdminLayout") :]
     assert "notFound(" not in kropp
     assert 'redirect("/dashboard")' in kropp

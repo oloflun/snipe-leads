@@ -24,9 +24,12 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { ListImport } from "@/components/crm/app/iris/ListImport";
 import { SaljlistaSida } from "@/components/crm/app/iris/Saljlista";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { Testlagesrad, useTaketText, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { EXPORT_SKAL, useTestlageratt } from "@/components/crm/app/testlage/ratt";
 import { mejlaOss } from "@/components/marketing/copy";
 import { addonSpec } from "@/lib/addons";
 import { CrmFel } from "@/lib/crm/api";
@@ -91,7 +94,7 @@ function skrivAdress(andra: Record<string, string | null>) {
  * `components/leads/LeadslistorView.tsx`; formen är verktygslådans.
  *
  * - **Listor:** en rad per lista med källa, rader, status och datum. En klar
- *   lista öppnas på sin egen sida (`/crm/iris/listor/<id>`). Markerade klara
+ *   lista öppnas på sin egen sida (`/dashboard/leads/listor/<id>`). Markerade klara
  *   listor kombineras (LR-123). Listor som byggs hämtas om var 5:e sekund och
  *   tål tillfälliga fel (LR-135).
  * - **Säljlista:** `Saljlista.tsx`, bara i kundens egen arbetsyta med tillägget.
@@ -101,7 +104,7 @@ function skrivAdress(andra: Record<string, string | null>) {
  * Importen (`ListImport`) står monterad utanför vyerna, så att en pågående
  * import överlever ett vybyte.
  */
-export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?: string; saljkalla?: Saljkalla; tillKund?: TillKund }>) {
+export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{ bas?: string; saljkalla?: Saljkalla; tillKund?: TillKund }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const router = useRouter();
@@ -117,6 +120,8 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   const skriv = useSkrivratt();
   // Beställ en lista tar `is_test` (LeadsListaRequest): under kundbesök beställs den som test, som Kör Iris.
   const bestallRatt = useSkrivratt("test");
+  // Export och kopiering är stängda i testläget (steg 7): bara gränssnittet kan låsa CSV:n.
+  const exportratt = useTestlageratt(EXPORT_SKAL);
 
   // ---- Vyn i adressen -----------------------------------------------------------------
   // Säljlistan finns i demon och i kundens egen arbetsyta, aldrig under ett kundbesök (LR-120, LK-151).
@@ -274,6 +279,7 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
   }, [listor, text, tal]);
 
   async function laddaNerLista(l: Lista) {
+    if (!exportratt.far) return;
     try {
       const svar = await hamtaLista(l.id);
       laddaNer(l.titel, text({ sv: "leadslista", en: "lead-list" }), byggListCsv(svar.list ?? l, svar.items ?? [], locale, bedomningSynlig(svar.items ?? [])));
@@ -304,7 +310,7 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
     }
   }
 
-  const listvag = (l: Lista) => `${bas}/iris/listor/${encodeURIComponent(l.id)}`;
+  const listvag = (l: Lista) => `${bas}/leads/listor/${encodeURIComponent(l.id)}`;
   const oppnaLista = (l: Lista) => {
     if (l.status === "klar") router.push(listvag(l));
   };
@@ -326,11 +332,14 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
 
   const radmeny = (l: Lista): DropdownMenuOption[] => [
     ...(l.status === "klar" ? [{ label: text({ sv: "Öppna listan", en: "Open the list" }), icon: <Icon icon={ExternalLink} size="sm" />, onClick: () => oppnaLista(l) }] : []),
-    ...(l.status === "klar" ? [{ label: text({ sv: "Ladda ner CSV", en: "Download CSV" }), icon: <Icon icon={Download} size="sm" />, onClick: () => void laddaNerLista(l) }] : []),
+    // Testläget (TESTLAGE.md § 1.5): CSV:n byggs i webbläsaren och kopian går till en annan kund, så valen stängs här med skälet.
+    ...(l.status === "klar"
+      ? [{ label: text({ sv: "Ladda ner CSV", en: "Download CSV" }), icon: <Icon icon={Download} size="sm" />, isDisabled: !exportratt.far, description: exportratt.skal ?? undefined, onClick: () => void laddaNerLista(l) }]
+      : []),
     // Kundens befintliga kundbas (`crm`) och en webbpoollista (`webbpool`, själva bedömningen) förs aldrig
     // över till en annan kund: orkestratorns beslut 2026-11-29 tills Anton säger annat.
     ...(isPlatformAdmin && l.status === "klar" && !demo && l.kalla !== "crm" && l.kalla !== "webbpool"
-      ? [{ label: text({ sv: "Kopiera eller flytta till kund", en: "Copy or move to customer" }), icon: <Icon icon={Send} size="sm" />, onClick: () => setTillKundFor(l) }]
+      ? [{ label: text({ sv: "Kopiera eller flytta till kund", en: "Copy or move to customer" }), icon: <Icon icon={Send} size="sm" />, isDisabled: !exportratt.far, description: exportratt.skal ?? undefined, onClick: () => setTillKundFor(l) }]
       : []),
     ...(!demo
       ? [
@@ -684,7 +693,7 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
 
       {importen}
 
-      <BestallLista oppen={bestall} demo={demo} ratt={bestallRatt} besok={Boolean(impersonation)} stang={() => setBestall(false)} bestalld={(t) => {
+      <BestallLista oppen={bestall} demo={demo} ratt={bestallRatt} besok={Boolean(impersonation)} bas={bas} stang={() => setBestall(false)} bestalld={(t) => {
         setBestall(false);
         sag(t);
         void hamta();
@@ -728,15 +737,23 @@ export function ListorVy({ bas = "/crm", saljkalla, tillKund }: Readonly<{ bas?:
 // Beställ en lista (LR-122, LK-110)
 // ---------------------------------------------------------------------------------------------
 
+// Testläget (steg 7 C, docs/crm/TESTLAGE.md § 2.6): antalet går inte över `max_rader_per_lista`, en rad
+// säger gränsen och körningar kvar i dag, och när taket är nått är beställningen stängd med skälet och tiden.
+// Ett listbygge räknas mot taket: läget läses om efter varje beställning och varje testlägesfel.
 function BestallLista({
   oppen,
   demo,
   ratt,
   besok,
+  bas,
   stang,
   bestalld
-}: Readonly<{ oppen: boolean; demo: boolean; ratt: Skrivratt; besok: boolean; stang: () => void; bestalld: (besked: string) => void }>) {
+}: Readonly<{ oppen: boolean; demo: boolean; ratt: Skrivratt; besok: boolean; bas: string; stang: () => void; bestalld: (besked: string) => void }>) {
   const { text } = useLocale();
+  const { lasOm } = useTestlage();
+  const testgrans = useTestlagesgrans("lista");
+  const taket = useTaketText();
+  const maxAntal = testgrans.grans ?? 200;
   const [titel, setTitel] = useState("");
   const [antal, setAntal] = useState("25");
   const [faltfel, setFaltfel] = useState<{ titel?: string; antal?: string }>({});
@@ -753,11 +770,15 @@ function BestallLista({
 
   async function skicka(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar || !ratt.far) return;
+    if (sparar || !ratt.far || testgrans.slut) return;
     const n = Number(antal);
     const f: { titel?: string; antal?: string } = {};
     if (!titel.trim()) f.titel = text({ sv: "Beskriv vilka bolag listan ska hitta.", en: "Describe which companies the list should find." });
-    if (!Number.isInteger(n) || n < 1 || n > 200) f.antal = text({ sv: "Antal bolag: minst 1, högst 200.", en: "Number of companies: at least 1, at most 200." });
+    if (!Number.isInteger(n) || n < 1 || n > maxAntal) {
+      f.antal = testgrans.aktiv
+        ? text({ sv: `Antal bolag: minst 1, högst ${maxAntal} i testläget.`, en: `Number of companies: at least 1, at most ${maxAntal} in test mode.` })
+        : text({ sv: "Antal bolag: minst 1, högst 200.", en: "Number of companies: at least 1, at most 200." });
+    }
     setFaltfel(f);
     if (Object.keys(f).length) return;
     setSparar(true);
@@ -765,6 +786,7 @@ function BestallLista({
     try {
       // Adminens demovy beställer som test, som dagens app (LeadslistorView: is_test i demovyn); kundbesöket märks av proxyn.
       await bestallLista(titel.trim(), n, "lista", demo);
+      lasOm();
       setTitel("");
       bestalld(
         demo
@@ -774,6 +796,8 @@ function BestallLista({
             : text({ sv: "Listan är beställd. Den syns här medan den byggs.", en: "The list is ordered. It shows here while it builds." })
       );
     } catch (orsak) {
+      // Testlägets spärrar (taket, gränsen per lista): läget läses om, så att raden nedan visar det backenden säger.
+      if (orsak instanceof CrmFel && orsak.kod?.startsWith("testlage")) lasOm();
       setFel(felText(orsak, text));
     } finally {
       setSparar(false);
@@ -810,7 +834,9 @@ function BestallLista({
                   label={text({ sv: "Antal bolag", en: "Number of companies" })}
                   value={antal}
                   onChange={(v) => {
-                    setAntal(v.replace(/[^\d]/g, "").slice(0, 3));
+                    const siffror = v.replace(/[^\d]/g, "").slice(0, 3);
+                    // I testläget går fältet inte över gränsen per lista.
+                    setAntal(testgrans.aktiv && Number(siffror) > maxAntal ? String(maxAntal) : siffror);
                     setFaltfel((f) => ({ ...f, antal: undefined }));
                   }}
                   isDisabled={sparar || !ratt.far}
@@ -818,12 +844,16 @@ function BestallLista({
                   width="100%"
                 />
               </div>
-              <div className="crm-kallkort rounded-[16px] p-4 text-[0.875rem] leading-relaxed text-ink2">
+              <div className="crm-kallkort flex flex-col gap-1.5 rounded-[16px] p-4 text-[0.875rem] leading-relaxed text-ink2">
+                <span className="block">
                 {demo
                   ? text({ sv: "Demovyn: listan beställs som test och räknas inte som kundvolym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "Demo view: the list is ordered as a test and does not count as customer volume. The agent builds it in the background, with no drafts and no sending." })
                   : besok
                   ? text({ sv: "Du tittar som kunden: listan beställs som test och räknas inte som kundens volym. Agenten bygger den i bakgrunden, utan utkast och utan utskick.", en: "You are viewing as the customer: the list is ordered as a test and does not count as the customer's volume. The agent builds it in the background, with no drafts and no sending." })
                   : text({ sv: "Agenten bygger listan i bakgrunden, utan utkast och utan utskick. Den syns här medan den byggs och räknas mot er dagliga budget.", en: "The agent builds the list in the background, with no drafts and no sending. It shows here while it builds and counts against your daily budget." })}
+                </span>
+                {/* Testlägets rad, i samma sammanfattning (steg 7 C). */}
+                <Testlagesrad slag="lista" bas={bas} />
               </div>
               <div role="status">{fel ? <Banner status="error" container="card" title={fel} /> : null}</div>
             </form>
@@ -833,7 +863,15 @@ function BestallLista({
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
-              <Button type="submit" form="crm-bestall-lista" variant="primary" label={text({ sv: "Beställ listan", en: "Order the list" })} isLoading={sparar} isDisabled={!ratt.far} tooltip={ratt.skal ?? undefined} />
+              <Button
+                type="submit"
+                form="crm-bestall-lista"
+                variant="primary"
+                label={text({ sv: "Beställ listan", en: "Order the list" })}
+                isLoading={sparar}
+                isDisabled={!ratt.far || testgrans.slut}
+                tooltip={ratt.skal ?? (testgrans.slut ? taket(testgrans) : undefined)}
+              />
             </HStack>
           </LayoutFooter>
         }

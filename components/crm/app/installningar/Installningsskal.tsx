@@ -10,6 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Sida } from "@/components/crm/app/Sida";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { lamnaSidan } from "@/components/crm/app/installningar/Osparat";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, menyGrupper, menyvag, type Installningssektion } from "@/lib/crm/installningar";
 import { useLocale } from "@/lib/i18n";
@@ -27,7 +28,7 @@ import "@/components/crm/app/crm-vyer.css";
  *   sektion, vald sektion markerad) med Logga ut nederst (IN-011), och sektionen
  *   till höger. Under 768 px står ett val överst i stället för menyn, och Logga ut
  *   under sektionen. Menyn och sektionen rullar var för sig.
- *   I appen ritas skalet av app/crm/installningar/layout.tsx och läser den öppna
+ *   I appen ritas skalet av app/(app)/dashboard/installningar/layout.tsx och läser den öppna
  *   sektionen ur adressen, så att menyn står kvar när sektionen laddar eller faller
  *   (loading.tsx och error.tsx under [[...sektion]] byter bara sektionens yta).
  *   Förhandsvisningen, som saknar layout, anger sektionen med `aktiv`.
@@ -36,7 +37,7 @@ import "@/components/crm/app/crm-vyer.css";
  *   en valfri vyrad (flikar inom sektionen) och innehållet.
  *
  * Vilka sektioner som syns avgörs av registret, och vilka som går att öppna av
- * servern (app/crm/installningar/[[...sektion]]/page.tsx). Menyn är en artighet.
+ * servern (app/(app)/dashboard/installningar/[[...sektion]]/page.tsx). Menyn är en artighet.
  * Undermenyn är sidans egen meny, inte en kategori i sidofältet: sidofältet har
  * bara posten Inställningar i foten.
  */
@@ -47,19 +48,21 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   const { text } = useLocale();
   const router = useRouter();
   const vag = usePathname() ?? "";
-  // `/crm/installningar/plattformen/tvasteg` ger `plattformen/tvasteg`; utan sektion öppnar sidan Företaget.
+  // `/dashboard/installningar/plattformen/tvasteg` ger `plattformen/tvasteg`; utan sektion öppnar sidan Företaget.
   const prefix = `${bas}/installningar`;
   const aktiv = angiven ?? ((vag.startsWith(`${prefix}/`) ? vag.slice(prefix.length + 1).replace(/\/+$/, "") : "") || FORSTA_SEKTION);
   const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
   const { loggaUt } = useSkaletsAtgarder();
+  // Starta provperioden står bara i menyn för en testkund (steg 7 C), ur skalets enda läsning av läget.
+  const testkund = useTestlage().testlage?.testkund === true;
   // Byggda sektioner, och de som ännu bara finns i arbetsytan som länk dit (steg 6.1).
   const grupper = useMemo(() => {
-    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy });
+    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund });
     // Den publika demon (/demo) visar bara det som går att öppna där: en sektion som ännu bara finns i
     // arbetsytan leder till den riktiga appen, och i demon hade posten stått som en död knapp.
     if (!arPublikDemo(bas)) return alla;
     return alla.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
-  }, [products, addons, isPlatformAdmin, vy, bas]);
+  }, [products, addons, isPlatformAdmin, vy, testkund, bas]);
   const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
   const menynamn = text({ sv: "Inställningar", en: "Settings" });

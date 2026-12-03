@@ -14,6 +14,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Mejlsvans, Mejlvisning, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
 import { Prick, bada, tonFor, tonklass, useSkrivratt, utanBolagsform } from "@/components/crm/app/kit";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { hallskal } from "@/components/crm/app/testlage/TestlageKalla";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { SKICKATLAGE, signalUr, skickatlage, skickatton, type Besked, type Kopost, type Signatur, type SkickatRad } from "@/lib/crm/iris/utkast";
 import { sandtid } from "@/lib/crm/iris/lead";
@@ -141,7 +143,19 @@ export function UtkastPanel({
   // Skicka nu, Ändra tid, Tillbaka till Iris och Skapa uppföljning ändrar kundens riktiga kö och har
   // inget testläge i backenden: stängda under ett kundbesök, vad ytan än skickar som `skriv`.
   const koratt = bada(skriv, useSkrivratt("skicka"));
+  // Testläget (steg 7 C, TESTLAGE.md § 2.5): ett utkast som hålls av testläget säger varför, och i testläget
+  // är Godkänn och skicka stängd med meningen om att inget skickas. `gate_checks` följer med köposten (`q.*`).
+  const { last: testlaget, agare } = useTestlage();
+  const hall = ko ? hallskal((ko as Kopost & { gate_checks?: unknown }).gate_checks) : null;
+  // Bara ägaren kan starta provperioden (lib/actions/testlage.ts); övriga får veta vem som kan.
+  const ejSkickas = !testlaget
+    ? null
+    : agare
+      ? text({ sv: "Testläge: utkasten skickas inte. Starta provperioden för att skicka.", en: "Test mode: the drafts are not sent. Start the trial to send." })
+      : text({ sv: "Testläge: utkasten skickas inte. Arbetsytans ägare kan starta provperioden.", en: "Test mode: the drafts are not sent. The owner of the workspace can start the trial." });
   const av = { isDisabled: !koratt.far, tooltip: koratt.skal ?? undefined };
+  // Skicka nu och Ändra tid är utskick: i testläget håller backenden dem, så knapparna stängs med samma skäl som Godkänn.
+  const skickaAv = ejSkickas ? { isDisabled: true, tooltip: koratt.skal ?? ejSkickas } : av;
 
   const huvudrad = post ? (
     <span className="mt-1 inline-flex flex-wrap items-center gap-2">
@@ -150,7 +164,13 @@ export function UtkastPanel({
         <Badge
           variant="neutral"
           icon={<Icon icon={Clock} size="xsm" color="inherit" />}
-          label={rad.skickas_tidigast ? text({ sv: `Skickas ${sandtid(rad.skickas_tidigast, locale)}`, en: `Sends ${sandtid(rad.skickas_tidigast, locale)}` }) : text({ sv: "Skickas snart", en: "Sending soon" })}
+          label={
+            testlaget
+              ? text({ sv: "Hålls i testläget", en: "Held in test mode" })
+              : rad.skickas_tidigast
+                ? text({ sv: `Skickas ${sandtid(rad.skickas_tidigast, locale)}`, en: `Sends ${sandtid(rad.skickas_tidigast, locale)}` })
+                : text({ sv: "Skickas snart", en: "Sending soon" })
+          }
         />
       ) : null}
       {post.slag === "skickat" && rad ? <Badge variant="neutral" icon={<Prick ton={skickatton(rad)} />} label={text(SKICKATLAGE[skickatlage(rad)])} /> : null}
@@ -179,8 +199,15 @@ export function UtkastPanel({
                   <Skeleton width="100%" height={180} radius={3} />
                 </div>
               ) : ko ? (
-                // key: listan bakom går att klicka i medan panelen är öppen. Ett nytt utkast får en ny redigerare,
-                // så att ett AI-svar eller en handling som pågår aldrig hamnar i fel utkast.
+                <div className="flex flex-col gap-4">
+                {/* Varför utkastet hålls (§ 2.5), eller i testläget att det inte skickas. */}
+                {hall || ejSkickas ? (
+                  <p className="crm-kallkort crm-ton-ockra rounded-[12px] px-4 py-3 text-[0.875rem] leading-relaxed text-ink2" role="note">
+                    {hall ? text(hall.text) : ejSkickas}
+                  </p>
+                ) : null}
+                {/* key: listan bakom går att klicka i medan panelen är öppen. Ett nytt utkast får en ny redigerare,
+                    så att ett AI-svar eller en handling som pågår aldrig hamnar i fel utkast. */}
                 <Utkastredigerare
                   key={ko.id}
                   nyckel={ko.id}
@@ -192,12 +219,13 @@ export function UtkastPanel({
                   redigerbar
                   kontext={{ companyName: ko.company_name, contactName: ko.contact_name, signal: signalUr(ko.lagesbeskrivning, ko.signaler), offer }}
                   spara={(a, b) => spara(ko, a, b)}
-                  godkann={{ gor: () => godkann(ko) }}
+                  godkann={{ gor: () => godkann(ko), stangt: ejSkickas }}
                   avvisa={{ gor: () => avvisa(ko) }}
                   provmejl={{ queueItemId: ko.id }}
                   skriv={skriv}
                   fot={fot}
                 />
+                </div>
               ) : rad ? (
                 <div className="flex flex-col gap-4">
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.8125rem]">
@@ -251,10 +279,10 @@ export function UtkastPanel({
                 {ko ? <div ref={setFot} className="min-w-0 flex-1 basis-full sm:basis-0" /> : null}
                 {prospekt ? (
                   <HStack gap={1} vAlign="center" wrap="wrap">
-                    <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads?lead=${encodeURIComponent(prospekt)}`} />
+                    <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/leads/alla?lead=${encodeURIComponent(prospekt)}`} />
                     {/* Ett utskick som fått svar: vägen till hela tråden, där svaret besvaras (steg 4.6). */}
                     {rad?.thread_id && rad.konversation?.some((m) => m.direction === "inbound") ? (
-                      <Button label={text({ sv: "Hela konversationen", en: "The whole conversation" })} variant="ghost" icon={<Icon icon={MessagesSquare} size="sm" />} href={`${bas}/iris/konversationer?trad=${encodeURIComponent(rad.thread_id)}`} />
+                      <Button label={text({ sv: "Hela konversationen", en: "The whole conversation" })} variant="ghost" icon={<Icon icon={MessagesSquare} size="sm" />} href={`${bas}/leads/konversationer?trad=${encodeURIComponent(rad.thread_id)}`} />
                     ) : null}
                   </HStack>
                 ) : (
@@ -270,8 +298,8 @@ export function UtkastPanel({
                 {rad && post.slag === "snart" ? (
                   <HStack gap={1} vAlign="center" wrap="wrap">
                     <Button label={text({ sv: "Tillbaka till Iris", en: "Back to Iris" })} variant="ghost" icon={<Icon icon={Undo2} size="sm" />} {...av} onClick={() => tillbaka(rad)} />
-                    <Button label={text({ sv: "Ändra tid", en: "Change time" })} variant="ghost" icon={<Icon icon={CalendarClock} size="sm" />} {...av} onClick={() => andraTid(rad)} />
-                    <Button label={text({ sv: "Skicka nu", en: "Send now" })} variant="primary" icon={<Icon icon={Send} size="sm" />} {...av} onClick={() => skickaNu(rad)} />
+                    <Button label={text({ sv: "Ändra tid", en: "Change time" })} variant="ghost" icon={<Icon icon={CalendarClock} size="sm" />} {...skickaAv} onClick={() => andraTid(rad)} />
+                    <Button label={text({ sv: "Skicka nu", en: "Send now" })} variant="primary" icon={<Icon icon={Send} size="sm" />} {...skickaAv} onClick={() => skickaNu(rad)} />
                   </HStack>
                 ) : null}
                 {rad && post.slag === "skickat" && skickatlage(rad) === "vantar" && rad.prospect_id ? (

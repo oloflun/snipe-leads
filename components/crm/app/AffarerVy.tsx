@@ -68,7 +68,7 @@ const MAX_NAMNSIDOR = 10;
  * `?affar=<id>` öppnar panelen och `?ny=1` dialogen, som i Bolag och Personer.
  * `?nybolag=<id>` öppnar dialogen med bolaget valt (från bolagets panel).
  */
-export function AffarerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function AffarerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();

@@ -6,6 +6,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { Krocklank, Panelkort } from "@/components/crm/app/kit";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { Utfallsrad, Vaxelrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import {
@@ -22,7 +23,7 @@ import {
 } from "@/lib/crm/iris/installningar";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Autopilotforslag } from "@/lib/crm/iris/autopilotforslag";
-import { useLocale } from "@/lib/i18n";
+import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
  * Automationen (LK-069 till LK-073, LK-138, LU-159): autopiloten med antal och
@@ -61,6 +62,12 @@ function med(a: Automation, andring: Partial<Omit<Automation, "per_typ" | "autop
 // Autopiloten (LK-069, LK-070, LK-138, LU-159)
 // ---------------------------------------------------------------------------
 
+/** Testläget (steg 7, TESTLAGE.md § 1.3 och 1.4): backenden startar ingen autopilot och synkar inget till kundens CRM. */
+const AUTOMATION_TESTLAGE: Localized = {
+  sv: "I testläget startar autopiloten inga körningar, och inget skickas till ert CRM.",
+  en: "In test mode the autopilot starts no runs, and nothing is sent to your CRM."
+};
+
 function AutopilotKort() {
   const { text } = useLocale();
   const { konfig, spara, skriv, bas } = useIrisKonfig();
@@ -76,6 +83,7 @@ function AutopilotKort() {
         en: "The autopilot run always includes research and drafts, and shows in Runs like any Iris run. Run Iris has its own choices for number and structure."
       })}
     >
+      <LastITestlage bas={bas} vad={AUTOMATION_TESTLAGE}>
       <div className="flex flex-col gap-4">
         <Vaxelrad
           etikett={text({ sv: "En körning varje vardag", en: "One run every weekday" })}
@@ -123,10 +131,11 @@ function AutopilotKort() {
           </Text>
         </div>
         <Utfallsrad utfall={utfall}>
-          <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/iris/korningar`} />
+          <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/leads/korningar`} />
         </Utfallsrad>
         <Paminnelserad />
       </div>
+      </LastITestlage>
     </Panelkort>
   );
 }
@@ -287,7 +296,7 @@ function ForbedomningKort() {
 
 function CrmSynkKort() {
   const { text } = useLocale();
-  const { konfig, spara, skriv } = useIrisKonfig();
+  const { konfig, spara, skriv, bas } = useIrisKonfig();
   const crm = konfig.crm_synk ?? { leverantor: null, integration_id: null };
   const [integrationer, setIntegrationer] = useState<Integration[] | null>(null);
   const { sparar, utfall, kor } = useKortsparning();
@@ -309,6 +318,7 @@ function CrmSynkKort() {
 
   return (
     <Panelkort id="iris-crm-synk" titel={text({ sv: "Synk till ert CRM", en: "Sync to your CRM" })}>
+      <LastITestlage bas={bas} vad={AUTOMATION_TESTLAGE}>
       <div className="flex flex-col gap-4">
         <Text type="supporting" color="secondary">
           {text({
@@ -357,6 +367,7 @@ function CrmSynkKort() {
         </div>
         <Utfallsrad utfall={utfall} />
       </div>
+      </LastITestlage>
     </Panelkort>
   );
 }

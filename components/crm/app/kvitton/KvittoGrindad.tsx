@@ -11,10 +11,10 @@ const RUBRIK: Record<"oversikt" | "underlag" | "assistenten", Localized> = {
 
 /**
  * Kvittovyerna bakom produktgrinden (KV-03), med vyns rubrik på läsarens språk, så att
- * serversidorna (app/crm/kvitton) och förhandsvisningen ritar samma förklaring när
+ * serversidorna (app/(app)/dashboard/kvitton) och förhandsvisningen ritar samma förklaring när
  * arbetsytan saknar `bookkeeping`.
  */
-export function KvittoGrindad({ vy, bas = "/crm", children }: Readonly<{ vy: keyof typeof RUBRIK; bas?: string; children: React.ReactNode }>) {
+export function KvittoGrindad({ vy, bas = "/dashboard", children }: Readonly<{ vy: keyof typeof RUBRIK; bas?: string; children: React.ReactNode }>) {
   const { text } = useLocale();
   return (
     <KvittoGrind bas={bas} rubrik={text(RUBRIK[vy])}>

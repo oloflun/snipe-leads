@@ -89,12 +89,22 @@ export type Faltnamn =
  * Startvärdena (SK-046): kontots namn och adress i kontaktsteget, målgruppens
  * standard och röstens utkast. Duo är förvalt, notiserna på, villkoren
  * OKRYSSADE: ett förkryssat samtycke är inget samtycke.
+ *
+ * `vag` är valet ur adressen (lib/crm/registrering.ts): Testa först ger en
+ * testarbetsyta (`testkund`). Utan val är Starta provperioden förvald (steg 7 C).
  */
-export function tomtUtkast(start: { namn: string | null; epost: string | null; roller: readonly string[]; anstallda: readonly [number, number]; rost: string }): Utkast {
+export function tomtUtkast(start: {
+  namn: string | null;
+  epost: string | null;
+  roller: readonly string[];
+  anstallda: readonly [number, number];
+  rost: string;
+  vag?: "provperiod" | "testa" | null;
+}): Utkast {
   return {
     foretag: "",
     orgnr: "",
-    testkund: false,
+    testkund: start.vag === "testa",
     webbplats: "",
     produkt: "",
     faktGata: "",
@@ -218,10 +228,53 @@ export function orgnrFaltfel(orgnr: string): Text | null {
   return fel ? orgnrBesked(fel) : null;
 }
 
+/** Bolagsuppgifterna provperioden kräver: organisationsnummer och faktureringsadress. */
+export type Bolagsfalt = "orgnr" | "faktGata" | "faktPostnr" | "faktOrt";
+
+/**
+ * Bolagsfältens etiketter, förklaringar och exempel. Delas av onboardingen och
+ * sektionen Starta provperioden (components/crm/app/installningar/ProvperiodSektion.tsx),
+ * så att samma fält har samma ord på båda ställena.
+ */
+export const BOLAGSFALT = {
+  orgnr: {
+    etikett: { sv: "Organisationsnummer", en: "Company registration number" },
+    beskrivning: { sv: "Identifierar er, och krävs enligt lag i sidfoten på varje utskick.", en: "Identifies you, and is required by law in the footer of every email sent." }
+  },
+  faktGata: {
+    etikett: { sv: "Faktureringsadress", en: "Billing address" },
+    beskrivning: { sv: "Hit går fakturan. Först efter gratisperioden, alltid i efterhand.", en: "Where the invoice goes. Only after the free period, always in arrears." },
+    exempel: { sv: "Exempelgatan 1", en: "Exempelgatan 1" }
+  },
+  faktPostnr: { etikett: { sv: "Postnummer", en: "Postcode" } },
+  faktOrt: { etikett: { sv: "Ort", en: "City" }, exempel: { sv: "Exempelby", en: "Exempelby" } }
+} satisfies Record<Bolagsfalt, { etikett: Text; beskrivning?: Text; exempel?: Text }>;
+
+/** Exemplet i postnummerfältet. */
+export const EXEMPEL_POSTNUMMER = "111 22";
+
+/**
+ * Bolagsfältens fel, i fältens ordning: samma regler som servern
+ * (lib/actions/onboarding.ts och lib/snajp/testlage.ts: valideraProvperiod).
+ */
+export function bolagsfel(u: Pick<Utkast, Bolagsfalt>): Partial<Record<Bolagsfalt, Text>> {
+  const falt: Partial<Record<Bolagsfalt, Text>> = {};
+  const orgFel = orgnrFel(u.orgnr);
+  if (orgFel) falt.orgnr = orgnrBesked(orgFel);
+  if (!u.faktGata.trim()) falt.faktGata = T.felGata;
+  if (!/^\d{5}$/.test(u.faktPostnr.replace(/\s/g, ""))) falt.faktPostnr = T.felPostnummer;
+  if (!u.faktOrt.trim()) falt.faktOrt = T.felOrt;
+  return falt;
+}
+
 /**
  * Alla fel i ett steg, i fältens ordning (det första får fokus). `allmant` är
  * ett fel som inte hör till ett fält (branschvalet). Steget går vidare när
  * båda är tomma.
+ *
+ * Första steget: namn, webbplats och vad ni säljer gäller båda vägarna. Valet
+ * Starta provperioden kräver dessutom bolagsuppgifterna, som står under valet;
+ * Testa först kräver inga (steg 7 C).
  */
 export function valideraSteg(index: number, u: Utkast): { falt: Partial<Record<Faltnamn, Text>>; allmant: Text | null } {
   const falt: Partial<Record<Faltnamn, Text>> = {};
@@ -231,14 +284,8 @@ export function valideraSteg(index: number, u: Utkast): { falt: Partial<Record<F
     if (u.foretag.trim().length < 2) falt.foretag = T.felForetag;
     if (!u.webbplats.trim()) falt.webbplats = T.felWebbplats;
     else if (!arWebbadress(u.webbplats)) falt.webbplats = T.felWebbadress;
-    const orgFel = u.testkund ? null : orgnrFel(u.orgnr);
-    if (orgFel) falt.orgnr = orgnrBesked(orgFel);
     if (!u.produkt.trim()) falt.produkt = T.felProdukt;
-    if (!u.testkund) {
-      if (!u.faktGata.trim()) falt.faktGata = T.felGata;
-      if (!/^\d{5}$/.test(u.faktPostnr.replace(/\s/g, ""))) falt.faktPostnr = T.felPostnummer;
-      if (!u.faktOrt.trim()) falt.faktOrt = T.felOrt;
-    }
+    if (!u.testkund) Object.assign(falt, bolagsfel(u));
   }
   if (steg === "bransch" && !(u.bransch && (BRANSCHER as readonly string[]).includes(u.bransch))) allmant = T.felBransch;
   if (steg === "kontakt") {

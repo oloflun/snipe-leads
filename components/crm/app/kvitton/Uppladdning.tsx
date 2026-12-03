@@ -9,8 +9,9 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text";
 import { Filval, Importforlopp, Importguide, Stegrubrik } from "@/components/crm/app/Importguide";
 import { useSkrivratt } from "@/components/crm/app/kit";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { laddaUppFil } from "@/lib/crm/kvittoanrop";
+import { kvittoArbetsyta, laddaUppFil, sparaUppladdning } from "@/lib/crm/kvittoanrop";
 import { uppladdningstext, type Riktning, type Uppladdningsutfall } from "@/lib/crm/kvitton";
 import { useLocale } from "@/lib/i18n";
 
@@ -40,6 +41,7 @@ export function Uppladdning({
 }>) {
   const { text } = useLocale();
   const skriv = useSkrivratt();
+  const arbetsyta = kvittoArbetsyta(useDashboard());
   const [riktning, setRiktning] = useState<Riktning>("kostnad");
   const [filer, setFiler] = useState<File[]>([]);
   const [steg, setSteg] = useState(0);
@@ -66,16 +68,25 @@ export function Uppladdning({
     setKlara(0);
     const fel: Uppladdningsutfall["fel"] = [];
     let inne = 0;
-    for (const fil of filer) {
+    const nar = new Date().toISOString();
+    // Utfallet sparas före första filen och efter varje fil, med filerna som ännu inte fått
+    // svar i `kvar`: avbryts uppladdningen (omladdning, stängd flik) visar räknefoten vad som
+    // hann in och vad som inte gjorde det (CLAUDE.md, förlopp och utfall).
+    const delutfall = (kvar: string[]): Uppladdningsutfall => ({ riktning, in: inne, fel: [...fel], nar, kvar });
+    sparaUppladdning(arbetsyta, delutfall(filer.map((f) => f.name)));
+    for (let i = 0; i < filer.length; i += 1) {
+      const fil = filer[i];
       try {
         await laddaUppFil(fil, riktning);
         inne += 1;
       } catch (e) {
         fel.push({ filnamn: fil.name, skal: e instanceof CrmFel ? e.text : { sv: "Filen kom inte fram. Försök igen.", en: "The file did not arrive. Try again." } });
       }
+      sparaUppladdning(arbetsyta, delutfall(filer.slice(i + 1).map((f) => f.name)));
       setKlara((n) => n + 1);
     }
-    const u: Uppladdningsutfall = { riktning, in: inne, fel, nar: new Date().toISOString() };
+    const u: Uppladdningsutfall = { riktning, in: inne, fel, nar };
+    sparaUppladdning(arbetsyta, u);
     setUtfall(u);
     setSteg(2);
     klar(u);
@@ -189,8 +200,8 @@ export function Uppladdning({
         <div className="flex flex-col gap-4">
           <Stegrubrik rubrik={text(uppladdningstext(utfall))} rad={utfall.in ? text({ sv: "Underlagen står i listan. De som väntar på dig är märkta Granska.", en: "The documents are in the list. Those waiting for you are marked Review." }) : null} />
           <div role="status" className="crm-kallkort flex items-center gap-3 rounded-[16px] p-4">
-            <span className={`inline-flex shrink-0 ${utfall.fel.length ? "text-warning" : "text-moss"}`}>
-              <Icon icon={utfall.fel.length ? AlertTriangle : CheckCircle2} size="md" color="inherit" />
+            <span className={`inline-flex shrink-0 ${utfall.fel.length || utfall.kvar?.length ? "text-warning" : "text-moss"}`}>
+              <Icon icon={utfall.fel.length || utfall.kvar?.length ? AlertTriangle : CheckCircle2} size="md" color="inherit" />
             </span>
             <Text>{text(uppladdningstext(utfall))}</Text>
           </div>
@@ -204,6 +215,18 @@ export function Uppladdning({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {utfall.kvar?.length ? (
+            <div className="flex flex-col gap-2">
+              <Text>{text({ sv: "Uppladdningen avbröts innan de här filerna fick svar. Kontrollera listan och ladda upp dem igen om de saknas.", en: "The upload was interrupted before these files got a reply. Check the list and upload them again if they are missing." })}</Text>
+              <ul className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]" aria-label={text({ sv: "Filer utan svar", en: "Files without a reply" })}>
+                {utfall.kvar.map((namn, i) => (
+                  <li key={`${namn}-${i}`} className="py-2.5">
+                    <code className="crm-kod">{namn}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </div>
       ) : null}

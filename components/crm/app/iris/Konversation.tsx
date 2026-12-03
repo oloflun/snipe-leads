@@ -288,7 +288,7 @@ export function Konversation({
         <HStack gap={2} vAlign="end" justify="between" wrap="wrap">
           {/* Besluten och utfallet för utkastet: redigeraren ritar dem här (prop fot), som i utkastets panel. */}
           {utkast && !pagar ? <div ref={setFot} className="min-w-0 flex-1 basis-full sm:basis-0" /> : null}
-          <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads?lead=${encodeURIComponent(t.prospect_id)}`} />
+          <Button label={text({ sv: "Öppna leadet", en: "Open the lead" })} variant="ghost" icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/leads/alla?lead=${encodeURIComponent(t.prospect_id)}`} />
         </HStack>
         </div>
       }

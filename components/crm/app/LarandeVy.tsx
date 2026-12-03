@@ -87,7 +87,7 @@ function laddningsfel(e: unknown): unknown {
 const hamtaForslag = async (status: string) => (await arendeAnrop<{ suggestions?: Forslag[] }>(`/agent/forslag?status=${status}&limit=${TAK}`))?.suggestions ?? [];
 
 /**
- * Lärande (steg 5.11, `/crm/larande`, OV-080 till OV-091, SU-132): det agenterna
+ * Lärande (steg 5.11, `/dashboard/larande`, OV-080 till OV-091, SU-132): det agenterna
  * lärt sig, som förslag för en människa att godkänna eller avfärda. Agenten
  * skriver aldrig själv i underlaget (INV-LEARN-001); vyn är människan i loopen.
  *
@@ -109,7 +109,7 @@ const hamtaForslag = async (status: string) => (await arendeAnrop<{ suggestions?
  * Beteendet följer dagens `components/leads/AgentLarande.tsx`; formen är
  * verktygslådans och Twentys, som Uppgifter med sin panel.
  */
-export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const { products } = useDashboard();
   const smal = useSmal();
@@ -341,7 +341,7 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         icon={<Icon icon={Gavel} size="lg" color="secondary" />}
         title={text({ sv: "Inga domar ännu.", en: "No verdicts yet." })}
         description={text({ sv: "Domarna lämnas i testchatten, på agentens svar. De samlas här.", en: "Verdicts are given in the test chat, on the agent's replies. They are collected here." })}
-        actions={harSupport ? <Button variant="secondary" label={text({ sv: "Till testchatten", en: "To the test chat" })} icon={<Icon icon={MessageCircle} size="sm" />} href={`${bas}/kundtjanst/testchatt`} /> : undefined}
+        actions={harSupport ? <Button variant="secondary" label={text({ sv: "Till testchatten", en: "To the test chat" })} icon={<Icon icon={MessageCircle} size="sm" />} href={`${bas}/support/testchatt`} /> : undefined}
       />
     ) : agent !== "alla" && totalt > 0 ? (
       <EmptyState
@@ -494,7 +494,7 @@ export function LarandeVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // tillbaka står i sidhuvudet, som körningens "Alla körningar": till supportöversikten, där
   // luckorna länkar hit, och utan Support till översikten.
   const tillbaka = harSupport ? (
-    <Button variant="ghost" label={text({ sv: "Support-översikt", en: "Support overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Support-översikt", en: "Support overview" }) : undefined} href={`${bas}/kundtjanst`} />
+    <Button variant="ghost" label={text({ sv: "Support-översikt", en: "Support overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Support-översikt", en: "Support overview" }) : undefined} href={`${bas}/support`} />
   ) : (
     <Button variant="ghost" label={text({ sv: "Översikt", en: "Overview" })} icon={<Icon icon={ArrowLeft} size="sm" />} isIconOnly={smal} tooltip={smal ? text({ sv: "Översikt", en: "Overview" }) : undefined} href={`${bas}/oversikt`} />
   );

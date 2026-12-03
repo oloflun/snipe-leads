@@ -149,8 +149,8 @@ const T = {
     en: "a click: when the link was opened and which browser opened it (user agent). Clicks that appear to come from an email security filter that opens links automatically are marked as such."
   },
   besok: {
-    sv: "ett besök: när du första gången skrollar, klickar eller trycker på en tangent på demosidan. Det registreras bara när länken leder till en demo på snajp.se. En post i sessionslagringen (demobesok: följt av länkens kod) gör att besöket räknas en gång, och den försvinner när du stänger fliken.",
-    en: "a visit: the first time you scroll, click or press a key on the demo page. It is recorded only when the link leads to a demo on snajp.se. An entry in session storage (demobesok: followed by the link's code) makes sure the visit is counted once, and it disappears when you close the tab."
+    sv: "ett besök: när du första gången skrollar, klickar eller trycker på en tangent på demosidan, och vilken webbläsare det var (user agent). Det registreras bara när länken leder till en demo på snajp.se. En post i sessionslagringen (demobesok: följt av länkens kod) gör att besöket räknas en gång, och den försvinner när du stänger fliken.",
+    en: "a visit: the first time you scroll, click or press a key on the demo page, and which browser it was (user agent). It is recorded only when the link leads to a demo on snajp.se. An entry in session storage (demobesok: followed by the link's code) makes sure the visit is counted once, and it disappears when you close the tab."
   },
   demolank2: {
     sv: "Registreringen innehåller ingen IP-adress, och ingen kaka sätts. Syftet är att avsändaren ska se om mottagaren har tittat på demon. Avsändaren är Snajp eller det företag som skickade mejlet med Snajp, och det är avsändaren som ser registreringen. Den sparas tillsammans med mejlkonversationen och raderas när den raderas. Vill du se demon utan att bli registrerad kan du gå direkt till",

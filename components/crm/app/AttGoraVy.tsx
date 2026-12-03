@@ -133,7 +133,7 @@ type Bekraftas = {
 };
 
 /**
- * Att göra (steg 5.10, `/crm/att-gora`, OV-060 till OV-079, KV-170): kön över det som
+ * Att göra (steg 5.10, `/dashboard/att-gora`, OV-060 till OV-079, KV-170): kön över det som
  * väntar på ett beslut från en människa, från alla agenter arbetsytan har.
  *
  * - Ovanför köerna: vad som väntar per kö (ringen) och hur länge det väntat
@@ -157,7 +157,7 @@ type Bekraftas = {
  *
  * Beteendet följer dagens `components/leads/AttGora.tsx`; formen är översikternas.
  */
-export function AttGoraVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function AttGoraVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const { products, arLasare, impersonation } = useDashboard();
   const smal = useSmal();
@@ -601,7 +601,7 @@ export function AttGoraVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             <Korad
               id="samtal-idag"
               rubrik={d.lage.antal === 1 ? text({ sv: "1 samtal att ringa i dag", en: "1 call to make today" }) : text({ sv: `${n} samtal att ringa i dag`, en: `${n} calls to make today` })}
-              href={`${bas}/iris/samtal`}
+              href={`${bas}/leads/samtal`}
               start={<Objektikon objekt="samtal" storlek={24} />}
               under={<span>{text({ sv: "Utfallet registreras under Samtal.", en: "The outcome is recorded under Calls." })}</span>}
             />

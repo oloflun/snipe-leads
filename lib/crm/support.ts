@@ -202,8 +202,8 @@ export const LOSENORDSGUIDE: Record<Guide, { lank?: { href: string; text: Locali
       { sv: "Skapa ett applösenord och kopiera det.", en: "Create an app password and copy it." }
     ],
     not: {
-      sv: "Microsoft har stängt lösenordsinloggning för många konton, och företagskonton i Microsoft 365 tillåter den oftast inte. Nekas inloggningen i nästa steg hjälper vi er att koppla på ett annat sätt.",
-      en: "Microsoft has turned off password sign-in for many accounts, and Microsoft 365 work accounts usually do not allow it. If sign-in is refused in the next step, we will help you connect another way."
+      sv: "Outlook och Microsoft 365 går oftast inte att koppla på det här sättet än: Microsoft har stängt inloggning med app-lösenord för de flesta konton. Hör av er till Snajp, så hjälper vi er.",
+      en: "Outlook and Microsoft 365 usually cannot be connected this way yet: Microsoft has turned off sign-in with app passwords for most accounts. Get in touch with Snajp and we will help you."
     }
   },
   annan: {

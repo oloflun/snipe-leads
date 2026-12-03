@@ -1,5 +1,5 @@
 /**
- * Att göra (steg 5.10, `/crm/att-gora`, OV-060 till OV-079, KV-170): kön över det
+ * Att göra (steg 5.10, `/dashboard/att-gora`, OV-060 till OV-079, KV-170): kön över det
  * som väntar på ett beslut från en människa, från alla agenter arbetsytan har.
  * Logiken utan gränssnitt, prövad i attgora.test.ts. Ren fil utan beroenden, så att
  * nodens testkörare läser den som den är.
@@ -621,15 +621,15 @@ export const arUtskick = (h: Handling) => h === "godkann";
  * Vart raden leder: den befintliga vyn med posten öppen, under samma rot (`bas`),
  * så att förhandsvisningen och demon fungerar. Kundtjänstens ärenden öppnas med
  * köns status vald, så att ärendet står i listan bredvid. Kvitton har ingen vy i
- * CRM:et; deras länk är dagens sida och finns bara i appen (`bas` är `/crm`).
+ * CRM:et; deras länk är dagens sida och finns bara i appen (`bas` är `/dashboard`).
  */
 export function detaljvag(r: Korad, bas: string): string | null {
   const id = encodeURIComponent(r.id);
   const status = INKORGSSTATUS[r.ko];
-  if (status) return `${bas}/kundtjanst/arenden?status=${status}&arende=${id}`;
-  if (r.ko === "leadsvar") return `${bas}/iris/konversationer?mejl=${id}`;
-  if (r.ko === "utkast") return `${bas}/iris/utkast?utkast=${id}`;
-  if (r.ko === "samtal") return `${bas}/iris/samtal`;
+  if (status) return `${bas}/support/arenden?status=${status}&arende=${id}`;
+  if (r.ko === "leadsvar") return `${bas}/leads/konversationer?mejl=${id}`;
+  if (r.ko === "utkast") return `${bas}/leads/utkast?utkast=${id}`;
+  if (r.ko === "samtal") return `${bas}/leads/samtal`;
   return null;
 }
 
@@ -640,11 +640,11 @@ export function detaljvag(r: Korad, bas: string): string | null {
  */
 export function kolank(ko: Ko, bas: string, idag: Date = new Date()): string | null {
   const status = INKORGSSTATUS[ko];
-  if (status) return `${bas}/kundtjanst/arenden?status=${status}`;
-  if (ko === "leadsvar") return `${bas}/iris/konversationer?vy=inkommande`;
-  if (ko === "utkast") return `${bas}/iris/utkast`;
-  if (ko === "samtal") return `${bas}/iris/samtal`;
-  // Också en produkts demo (`/demo/bara-leads`, lib/demo/produkt.ts).
+  if (status) return `${bas}/support/arenden?status=${status}`;
+  if (ko === "leadsvar") return `${bas}/leads/konversationer?vy=inkommande`;
+  if (ko === "utkast") return `${bas}/leads/utkast`;
+  if (ko === "samtal") return `${bas}/leads/samtal`;
+  // Demon (`/demo`), och allt under den.
   if (bas === "/demo" || bas.startsWith("/demo/")) return null;
   return `${bas}/kvitton/underlag?urval=granska&fran=${lokaltDatum(new Date(idag.getTime() - 365 * DYGN))}&till=${lokaltDatum(idag)}`;
 }

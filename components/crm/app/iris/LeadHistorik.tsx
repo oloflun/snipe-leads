@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
-import { ArrowLeftRight, ArrowUpRight, CalendarClock, History, ListTodo, Mail, MailOpen, Phone, Plus, StickyNote, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, CalendarClock, Globe, History, ListTodo, Mail, MailOpen, Phone, Plus, StickyNote, type LucideIcon } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import type { ISODateString } from "@astryxdesign/core/Calendar";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -18,6 +18,7 @@ import { Objektikon, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { CrmFel, dagtext } from "@/lib/crm/api";
 import { PANELENS_KALLA, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { SAMTALSUTFALL, STATUS_ETIKETT, type Leadhandelse } from "@/lib/crm/iris/lead";
+import { webbhandelse } from "@/lib/crm/iris/webblank";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Händelsens ikon, ton och namn. */
@@ -28,7 +29,9 @@ const SLAG: Record<Leadhandelse["typ"], { ikon: LucideIcon; ton: Ton; namn: Loca
   mejl_in: { ikon: MailOpen, ton: "mossa", namn: { sv: "Svar", en: "Reply" } },
   anteckning: { ikon: StickyNote, ton: "ockra", namn: { sv: "Anteckning", en: "Note" } },
   uppgift: { ikon: ListTodo, ton: "mineral", namn: { sv: "Uppgift", en: "Task" } },
-  samtal: { ikon: Phone, ton: "sigill", namn: { sv: "Samtal", en: "Call" } }
+  samtal: { ikon: Phone, ton: "sigill", namn: { sv: "Samtal", en: "Call" } },
+  // Den spårade länken till kundens webbplats (tillägget webblank, docs/crm/SPARAD-LANK.md).
+  webbesok: { ikon: Globe, ton: "mossa", namn: { sv: "Er webbplats", en: "Your website" } }
 };
 
 const iso = (v: string): ISODateString | undefined => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? (v as ISODateString) : undefined);
@@ -43,7 +46,7 @@ const iso = (v: string): ISODateString | undefined => (/^\d{4}-\d{2}-\d{2}$/.tes
  * En öppen uppgift bockas av i raden; avbockningen är optimistisk och återställs
  * vid fel.
  */
-export function LeadHistorik({ id, omgang = 0, test = false, bas = "/crm" }: Readonly<{ id: string; omgang?: number; test?: boolean; bas?: string }>) {
+export function LeadHistorik({ id, omgang = 0, test = false, bas = "/dashboard" }: Readonly<{ id: string; omgang?: number; test?: boolean; bas?: string }>) {
   const { text, locale } = useLocale();
   // Anteckningar och uppgifter tar inget is_test: under ett kundbesök stängda för kundens riktiga lead,
   // öppna för ett testlead (från en provkörning).
@@ -139,6 +142,8 @@ export function LeadHistorik({ id, omgang = 0, test = false, bas = "/crm" }: Rea
         .join(" → ");
     }
     if (h.typ === "samtal") return SAMTALSUTFALL[h.rubrik] ? text(SAMTALSUTFALL[h.rubrik]) : h.rubrik;
+    // Rubriken är "besok" eller "klick": ett klick visas aldrig som ett besök.
+    if (h.typ === "webbesok") return text(webbhandelse(h.rubrik));
     if (h.typ === "anteckning") return text(SLAG.anteckning.namn);
     return h.rubrik ? `${text(SLAG[h.typ].namn)}: ${h.rubrik}` : text(SLAG[h.typ].namn);
   };
@@ -303,7 +308,7 @@ export function LeadHistorik({ id, omgang = 0, test = false, bas = "/crm" }: Rea
       ) : null}
       {innehall}
       {(handelser ?? []).some((h) => h.typ === "mejl_in") ? (
-        <NextLink href={`${bas}/iris/konversationer`} className="crm-tidslinje-lank inline-flex items-center gap-1 text-[0.875rem] text-ink">
+        <NextLink href={`${bas}/leads/konversationer`} className="crm-tidslinje-lank inline-flex items-center gap-1 text-[0.875rem] text-ink">
           <span>{text({ sv: "Svara under Konversationer", en: "Reply under Conversations" })}</span>
           <Icon icon={ArrowUpRight} size="xsm" color="secondary" />
         </NextLink>

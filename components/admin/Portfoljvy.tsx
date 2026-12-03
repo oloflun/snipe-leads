@@ -144,7 +144,7 @@ export function Portfoljvy({
       testkorningar: rad.test_runs ?? 0,
       arenden: rad.tickets ?? 0,
       senasteAktivitet: rad.last_activity,
-      arTestyta: arTestyta(rad.slug),
+      arTestyta: arTestyta(rad.slug, rad.testlage),
       // Serverns klocka, inte besökarens — se `dagarSedan` i halsa.ts.
       nu
     })

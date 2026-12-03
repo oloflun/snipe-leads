@@ -146,11 +146,6 @@ export const appRoutes: AppRoute[] = [
   // (migration 047), och en nyckel i databasen byter man inte namn på för att
   // produkten gjorde det. Grindas på entitlement som leads och support.
   { href: "/dashboard/kvitton", labelKey: "nav.kvitton", product: "bookkeeping" },
-  // Snajp CRM är en egen app (app/crm), inte en flik: posten är länken dit.
-  // Bara plattformsadmin ser den tills Anton avgjort pris och när kunderna
-  // ska få den (docs/BESLUT.md 2026-11-25). Ta bort `adminOnly` för att visa
-  // den för alla.
-  { href: "/crm", labelKey: "nav.crm", product: "shared", adminOnly: true },
   { href: "/settings", labelKey: "nav.settings", product: "shared" }
 ];
 
@@ -498,8 +493,10 @@ export const publicProductRoutes = ["/", "/leads", "/support"] as const;
 // /admin sedan kunddemon 2026-11-24: den stod i proxyns matcher men inte här,
 // så en utgången session på /admin/** fick layoutens 404 i stället för
 // inloggningen (INV-AUTH-002, tests/invariants/test_inv_auth_002.py).
-// /crm är Snajp CRM: egen app bredvid arbetsytan, samma inloggning.
-export const protectedRoutePrefixes = ["/dashboard", "/settings", "/onboarding", "/admin", "/crm"] as const;
+// Prefixet crm bar Snajp CRM:s adresser före steg 7: utan nödbromsen leder proxyn dem till
+// /dashboard och /admin innan inloggningen prövas. /gamla är dagens app bakom
+// nödbromsen (app/gamla, lib/crm/omdirigering.ts), skyddad som /dashboard.
+export const protectedRoutePrefixes = ["/dashboard", "/settings", "/onboarding", "/admin", "/gamla", "/crm"] as const;
 
 // /auth/callback är BORTA sedan Auth.js ersatte Supabase Auth (e376e71).
 // Routen raderades men stod kvar här och i proxyns matcher — en matcher som

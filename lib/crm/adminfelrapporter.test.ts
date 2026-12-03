@@ -1,0 +1,117 @@
+/**
+ * Felrapporterna, demoförfrågningarna och de eskalerade ärendena på Admin-översikten.
+ * Kör: node --test "lib/**\/*.test.ts"
+ *
+ * Det som avgör att mejlets länk når rätt post och att listorna säger samma sak som
+ * talen: uppdelningen, filtret som visar ett öppnat ärende, de första raderna med det
+ * valda kvar, demofälten och summan per kund.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { oppnaFelrapporter, nyaDemoforfragningar } from "./admin.ts";
+import {
+  VISA_FORST,
+  arendeUrAdress,
+  delaArenden,
+  demofalt,
+  eskaleradePerKund,
+  filterSomVisar,
+  forstaRader,
+  lageston,
+  ordnaDemo,
+  summaEskalerade
+} from "./adminfelrapporter.ts";
+import type { Arendestatus } from "../admin/plattformsarenden.ts";
+
+const rad = (id: string, status: Arendestatus, timmar: number, demoforfragan = false) => {
+  const tid = new Date(Date.UTC(2026, 11, 3, 12) - timmar * 36e5).toISOString();
+  return { id, status, created_at: tid, updated_at: tid, demoforfragan };
+};
+
+test("felrapporterna och demoförfrågningarna delas, och talen i kortet räknar samma rader", () => {
+  const alla = [rad("a", "mottagen", 1), rad("b", "stangd", 2), rad("c", "mottagen", 3, true), rad("d", "stangd", 4, true), rad("e", "undersoks", 5)];
+  const { felrapporter, demo } = delaArenden(alla);
+  assert.deepEqual(felrapporter.map((x) => x.id), ["a", "b", "e"]);
+  assert.deepEqual(demo.map((x) => x.id), ["c", "d"]);
+  // Talet Felrapporter, öppna är de öppna i felrapportlistan, och talet för demo de mottagna i demolistan.
+  assert.equal(oppnaFelrapporter(alla), felrapporter.filter((x) => x.status !== "stangd" && x.status !== "i_main").length);
+  assert.equal(nyaDemoforfragningar(alla), demo.filter((x) => x.status === "mottagen").length);
+});
+
+test("ett ärende ur adressen som filtret döljer visas under Alla", () => {
+  assert.equal(filterSomVisar("mottagen", "oppna"), "oppna");
+  assert.equal(filterSomVisar("stangd", "oppna"), "alla");
+  assert.equal(filterSomVisar("redo_att_testa", "hos_oss"), "alla");
+  assert.equal(filterSomVisar("redo_att_testa", "hos_kunden"), "hos_kunden");
+  assert.equal(filterSomVisar("i_main", "klara"), "klara");
+});
+
+test("listan visar de första raderna, och det valda ärendet står alltid med", () => {
+  const rader = Array.from({ length: VISA_FORST + 3 }, (_, i) => ({ id: `r${i}` }));
+  assert.equal(forstaRader(rader, false, null).length, VISA_FORST);
+  assert.equal(forstaRader(rader, true, null).length, rader.length);
+  const sista = rader[rader.length - 1].id;
+  const med = forstaRader(rader, false, sista);
+  assert.equal(med.length, VISA_FORST + 1);
+  assert.equal(med[med.length - 1].id, sista);
+  // Ett valt ärende som redan står bland de första läggs inte till en gång till.
+  assert.equal(forstaRader(rader, false, "r0").length, VISA_FORST);
+  // Ett id som inte finns i listan ändrar ingenting.
+  assert.equal(forstaRader(rader, false, "finns-inte").length, VISA_FORST);
+  assert.equal(forstaRader([{ id: "x" }], false, "x").length, 1);
+});
+
+test("demoförfrågningarna står öppna först, senast ändrad överst", () => {
+  const ordnade = ordnaDemo([rad("gammal", "mottagen", 30, true), rad("stangd", "stangd", 1, true), rad("ny", "mottagen", 2, true), rad("pagar", "undersoks", 5, true)]);
+  assert.deepEqual(ordnade.map((x) => x.id), ["ny", "pagar", "gammal", "stangd"]);
+});
+
+test("demofälten läses ur förfrågans första rader, aldrig ur meddelandet", () => {
+  const hande = [
+    "Namn: Kim Exempel",
+    "Företag: Exempelbolaget AB",
+    "E-post: kim@exempelbolaget.test",
+    "Tid som passar: (inte angivet)",
+    "Från sidan: /boka-demo",
+    "",
+    "Vad de vill titta på:",
+    "  Namn: Någon annan",
+    "  E-post: annan@exempel.test"
+  ].join("\n");
+  assert.deepEqual(demofalt(hande), { namn: "Kim Exempel", foretag: "Exempelbolaget AB", epost: "kim@exempelbolaget.test", tid: null });
+  assert.deepEqual(demofalt(""), { namn: null, foretag: null, epost: null, tid: null });
+  assert.equal(demofalt("Företag: (inte angivet)").foretag, null);
+});
+
+test("prickens ton följer vem som har nästa drag", () => {
+  assert.equal(lageston("mottagen"), "ockra");
+  assert.equal(lageston("rattning_pagar"), "ockra");
+  assert.equal(lageston("kund_godkand"), "ockra");
+  assert.equal(lageston("behover_mer"), "bla");
+  assert.equal(lageston("redo_att_testa"), "bla");
+  assert.equal(lageston("i_main"), "mossa");
+  assert.equal(lageston("stangd"), "mineral");
+});
+
+test("eskalerade ärenden per kund: flest först, och summan är talet i kortet", () => {
+  const tenants = [
+    { id: "1", name: "Östra Exempel AB", slug: "ostra", escalated: 2 },
+    { id: "2", name: "Exempelbolaget AB", slug: "exempel", escalated: 6 },
+    { id: "3", name: "Tyst AB", slug: "tyst", escalated: 0 },
+    { id: "4", name: "Ängens Exempel AB", slug: null, escalated: 2 },
+    { id: "5", name: "Utan fält AB", slug: "utan" }
+  ];
+  const kunder = eskaleradePerKund(tenants);
+  assert.deepEqual(kunder.map((k) => k.id), ["2", "4", "1"]);
+  assert.equal(summaEskalerade(kunder), tenants.reduce((s, t) => s + (t.escalated ?? 0), 0));
+  assert.deepEqual(eskaleradePerKund([]), []);
+});
+
+test("ärendets id ur mejlets länk", () => {
+  assert.equal(arendeUrAdress("00000000-0000-4000-a000-000000000001"), "00000000-0000-4000-a000-000000000001");
+  assert.equal(arendeUrAdress("  a-1 "), "a-1");
+  assert.equal(arendeUrAdress(""), null);
+  assert.equal(arendeUrAdress(null), null);
+  assert.equal(arendeUrAdress("<script>"), null);
+  assert.equal(arendeUrAdress("x".repeat(65)), null);
+});

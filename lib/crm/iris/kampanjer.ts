@@ -178,6 +178,8 @@ export type Erbjudandesvar = {
   villkor: Record<string, string | Record<string, string>>;
   egna: Record<string, { namn: string; form: Form }>;
   demo?: Demo;
+  /** Länken till kundens egen sajt (tillägget webblank), samma form som demo. */
+  webbplats?: Demo;
   resultat: { armar: Arm[]; ledare: string | null; min_skickade: number; strukturer?: Arm[]; struktur_ledare?: string | null; struktur_p_varde?: number | null };
 };
 export type Erbjudanderad = { nyckel: string; namn: string; form: Form; egen: boolean; pa: boolean; vikt: number; villkor: Record<string, string> };
@@ -227,7 +229,9 @@ export function sparkropp(s: Erbjudandesvar, rader: Erbjudanderad[], demofalt: R
 }
 
 export const hamtaErbjudanden = () => irisAnrop<Erbjudandesvar>("/leads/erbjudanden");
-export const sparaErbjudanden = (kropp: ReturnType<typeof sparkropp>) => irisAnrop<Erbjudandesvar>("/leads/erbjudanden", { method: "PUT", body: JSON.stringify(kropp) });
+/** `webbplats`: länken till kundens egen sajt (tillägget webblank, lib/crm/iris/webblank.ts). Utelämnad behåller backenden den sparade. */
+export const sparaErbjudanden = (kropp: ReturnType<typeof sparkropp> & { webbplats?: string | Record<string, string> }) =>
+  irisAnrop<Erbjudandesvar>("/leads/erbjudanden", { method: "PUT", body: JSON.stringify(kropp) });
 
 /** Katalogens tre erbjudanden med namn och förklaring. Egna erbjudanden bär kundens namn. */
 export const KATALOG: Record<string, { namn: Localized; om: Localized; exempel: Localized }> = {
@@ -279,6 +283,8 @@ export type Besokare = {
   prospect_id: string | null;
   foretag: string;
   kontakt: string | null;
+  /** Mottagarens adress: prospektets, som tråden och därmed tokenen går till (2026-12-03). */
+  epost?: string | null;
   erbjudande: string | null;
   struktur: "a" | "b" | null;
   klick: number;

@@ -77,7 +77,7 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
       is_test: true,
       tenant: "nordlys-handel",
       subject: "x",
-      sida: "https://app.snajp.se/crm/iris/utkast?utkast=7&token=hemligt#topp",
+      sida: "https://app.snajp.se/dashboard/leads/utkast?utkast=7&token=hemligt#topp",
       attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }, { data_url: "data:image/png;base64,AAAA" }]
     },
     ID
@@ -90,7 +90,7 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
     attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }],
     is_test: false,
     // Bara sökvägen: den säger vilket av de två gränssnitten kunden står i. Söksträngen stannar.
-    sida: "/crm/iris/utkast"
+    sida: "/dashboard/leads/utkast"
   });
   assert.equal("arbetsyta" in (kropp ?? {}), false);
   assert.equal("tenant" in (kropp ?? {}), false);

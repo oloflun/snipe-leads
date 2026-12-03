@@ -17,6 +17,7 @@
  * den gamla demons adresser leder.
  */
 import type { DashboardState } from "../data/dashboard.ts";
+import { nyNyckel } from "./adress.ts";
 
 /** Roten förhandsvisningens vyer ligger under. */
 export const FORHANDS_BAS = "/forhandsvisning/crm";
@@ -56,8 +57,8 @@ export const PUBLIK_DEMOLAGE: DashboardState = {
 /** Vyerna ytan kan visa. En ny vy läggs till här och i renderingen (Forhandsvisning.tsx). */
 export const KANDA_VYER = [
   "oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare",
-  "iris", "iris/leads", "iris/utkast", "iris/korningar", "iris/konversationer", "iris/uppfoljningar", "iris/samtal", "iris/listor", "iris/kampanjer",
-  "kundtjanst", "kundtjanst/arenden", "kundtjanst/testchatt", "kundtjanst/overlamnade",
+  "leads", "leads/alla", "leads/utkast", "leads/korningar", "leads/konversationer", "leads/uppfoljningar", "leads/samtal", "leads/listor", "leads/kampanjer",
+  "support", "support/arenden", "support/testchatt", "support/overlamnade",
   "larande", "att-gora"
 ] as const;
 
@@ -96,7 +97,7 @@ export function kvittovyVisas(vy: string, lage: Pick<DashboardState, "isPlatform
  */
 export function kandVy(vy: string, sektionFinns: (delar: string[]) => boolean): boolean {
   if ((KANDA_VYER as readonly string[]).includes(vy)) return true;
-  if (/^iris\/(korningar|listor)\/[^/]+$/.test(vy)) return true;
+  if (/^leads\/(korningar|listor)\/[^/]+$/.test(vy)) return true;
   if (vy === "installningar") return true;
   if (vy.startsWith("installningar/")) return sektionFinns(vy.slice("installningar/".length).split("/"));
   return false;
@@ -110,22 +111,28 @@ export function kandVy(vy: string, sektionFinns: (delar: string[]) => boolean): 
  */
 export function gammalDemoadress(slug: readonly string[], vy?: string | null): string | null {
   const [sektion, under] = slug;
-  if (!sektion || slug.length > 2) return null;
-  // Gamla Iris-adresser i två led. `iris` ensam är i dag Iris översikt och står kvar.
-  if (sektion === "iris" && under) {
-    const mal: Record<string, string> = { pipeline: "iris/leads", granskning: "iris/utkast", installningar: "installningar/iris" };
-    return mal[under] ? `${DEMO_BAS}/${mal[under]}` : null;
+  if (!sektion) return null;
+  // Nycklarna före steg 7 (lib/crm/adress.ts: `nyNyckel`): `iris/...` och `kundtjanst/...`
+  // är samma vy under `leads/...` och `support/...`. Iris äldsta undersidor i två led först.
+  if (sektion === "iris" || sektion === "kundtjanst") {
+    const aldre: Record<string, string> = { pipeline: "leads/alla", granskning: "leads/utkast", installningar: "installningar/iris" };
+    if (sektion === "iris" && under && slug.length === 2 && aldre[under]) return `${DEMO_BAS}/${aldre[under]}`;
+    return `${DEMO_BAS}/${nyNyckel(slug.join("/"))}`;
   }
   if (under) return null;
+  // `leads` och `support` är sedan steg 7 vyer i sig (Leads- och Support-översikten). Bara
+  // den gamla demons flikval (`?vy=`) leds vidare.
+  if (sektion === "leads") {
+    if (!vy) return null;
+    return `${DEMO_BAS}/${vy === "listor" ? "leads/listor" : vy === "korningar" ? "leads/korningar" : "leads/alla"}`;
+  }
   const mal: Record<string, string> = {
-    leads: vy === "listor" ? "iris/listor" : vy === "korningar" ? "iris/korningar" : "iris/leads",
     aktivitet: "oversikt",
-    emails: "iris/utkast",
-    crm: "iris/listor",
+    emails: "leads/utkast",
+    crm: "leads/listor",
     companies: "bolag",
     contacts: "personer",
-    inbox: "kundtjanst",
-    support: "kundtjanst",
+    inbox: "support",
     regler: "installningar/kundtjanst",
     kontroll: "installningar/iris",
     analytics: "oversikt",
@@ -135,6 +142,19 @@ export function gammalDemoadress(slug: readonly string[], vy?: string | null): s
     bokforing: "oversikt"
   };
   return mal[sektion] ? `${DEMO_BAS}/${mal[sektion]}` : null;
+}
+
+/**
+ * Testkundens läge i förhandsvisningen (steg 7 C), ur adressen: `?testlage=1` är testläge med
+ * körningar kvar i dag, `?testlage=slut` är testläge med taket nått. Utan parametern svarar
+ * förhandsvisningen som för en vanlig kund. Den publika demon får aldrig testläge ur adressen.
+ */
+export type Forhandstestlage = "av" | "kvar" | "slut";
+
+export function forhandsTestlage(pathname: string, search: string): Forhandstestlage {
+  if (arPublikDemo(pathname) || !arPahittadYta(pathname)) return "av";
+  const varde = new URLSearchParams(search).get("testlage");
+  return varde === "1" ? "kvar" : varde === "slut" ? "slut" : "av";
 }
 
 /** Koden i 404-svaret, så att en vy som saknar sitt påhittade svar syns som just det. */

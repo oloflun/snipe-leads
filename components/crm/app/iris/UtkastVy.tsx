@@ -25,6 +25,8 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida, useSidaFor } from "@/components/leads/sidindelning";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { UtkastPanel, type Utkastpost } from "@/components/crm/app/iris/UtkastPanel";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { EjSkickasITestlaget } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
@@ -118,7 +120,7 @@ function namnlista(bolag: string[], text: (v: Localized) => string): string {
  * Varför ett mejl inte gick ut säger backenden (sändspärrarna, LU-050 till LU-066):
  * skälet visas som det står, grupperat per skäl med bolagen.
  */
-export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -127,6 +129,7 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // Iris, skapa uppföljning), och ingen av ändpunkterna har ett testläge: stängda under ett kundbesök.
   // Provmejlet i panelen är äkta test och följer redigerarens egen rätt.
   const skriv = useSkrivratt("skicka");
+  const testlaget = useTestlage().last;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -711,7 +714,7 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={FilePen} size="lg" color="secondary" />}
       title={text({ sv: "Inga utkast väntar på dig", en: "No drafts are waiting for you" })}
       description={text({ sv: "När Iris skrivit ett mejl står det här tills du godkänt eller avvisat det.", en: "When Iris has written an email it waits here until you approve or reject it." })}
-      actions={<Button label={text({ sv: "Till leads", en: "To leads" })} variant="secondary" href={`${bas}/iris/leads`} />}
+      actions={<Button label={text({ sv: "Till leads", en: "To leads" })} variant="secondary" href={`${bas}/leads/alla`} />}
     />
   ) : vy === "snart" ? (
     <EmptyState
@@ -789,7 +792,12 @@ export function UtkastVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               startContent={
                 vy === "granska" ? (
                   <>
-                    <Button label={text({ sv: "Godkänn och skicka", en: "Approve and send" })} variant="primary" size="md" icon={<Icon icon={Send} size="sm" />} isLoading={atgard === "godkann"} {...av} onClick={() => setBekraftas({ typ: "godkann", ids: valt.map((r) => r.id) })} />
+                    {/* Testläget (steg 7 C): utkasten skickas inte, och meningen står där Godkänn och skicka annars står. */}
+                    {testlaget ? (
+                      <EjSkickasITestlaget bas={bas} />
+                    ) : (
+                      <Button label={text({ sv: "Godkänn och skicka", en: "Approve and send" })} variant="primary" size="md" icon={<Icon icon={Send} size="sm" />} isLoading={atgard === "godkann"} {...av} onClick={() => setBekraftas({ typ: "godkann", ids: valt.map((r) => r.id) })} />
+                    )}
                     <Button label={text({ sv: "Avvisa", en: "Reject" })} variant="ghost" size="md" icon={<Icon icon={X} size="sm" />} className="crm-farlig" isLoading={atgard === "avvisa"} {...av} onClick={() => setBekraftas({ typ: "avvisa", ids: valt.map((r) => r.id) })} />
                   </>
                 ) : vy === "snart" ? (

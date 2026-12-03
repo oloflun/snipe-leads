@@ -31,19 +31,19 @@ const url = (vag: string) => new URL(vag, ORIGIN);
 const allaSektioner = () => true;
 
 test("demon är /demo och det som ligger under, inget annat", () => {
-  for (const vag of ["/demo", "/demo/oversikt", "/demo/iris/leads", "/demo/installningar/iris"]) assert.equal(arPublikDemo(vag), true, vag);
-  for (const vag of ["/", "/demonstration", "/boka-demo", "/demo-film", "/crm/oversikt", "/forhandsvisning/crm"]) assert.equal(arPublikDemo(vag), false, vag);
+  for (const vag of ["/demo", "/demo/oversikt", "/demo/leads/alla", "/demo/installningar/iris"]) assert.equal(arPublikDemo(vag), true, vag);
+  for (const vag of ["/", "/demonstration", "/boka-demo", "/demo-film", "/dashboard/oversikt", "/admin", "/forhandsvisning/crm"]) assert.equal(arPublikDemo(vag), false, vag);
   assert.equal(arPahittadYta("/forhandsvisning/crm/oversikt"), true);
   assert.equal(arPahittadYta("/demo/bolag"), true);
-  assert.equal(arPahittadYta("/crm/bolag"), false);
+  assert.equal(arPahittadYta("/dashboard/bolag"), false);
 });
 
 test("inget anrop till appens API och ingen server action lämnar demon", () => {
-  const i = sida("/demo/iris/leads");
+  const i = sida("/demo/leads/alla");
   for (const vag of ["/api/snajp-support/leads/queue", "/api/snajp-support/crm/v1/me", "/api/admin/kunder", "/api/auth/session", "/api/felrapport"]) {
     assert.equal(stoppasIForhandsvisning(i, url(vag)), true, vag);
   }
-  assert.equal(stoppasIForhandsvisning(i, url("/demo/iris/leads"), { headers: { "Next-Action": "abc" } }), true);
+  assert.equal(stoppasIForhandsvisning(i, url("/demo/leads/alla"), { headers: { "Next-Action": "abc" } }), true);
   // Sidbyten och besöksräkningen från en spårad demolänk (app/prova/[token]) går som vanligt.
   assert.equal(stoppasIForhandsvisning(i, url("/demo/bolag?_rsc=1")), false);
   assert.equal(stoppasIForhandsvisning(i, url("/prova/abc123def")), false);
@@ -73,31 +73,34 @@ test("den som tittar i demon är en kund: aldrig admin, aldrig inloggad, aldrig 
 
 test("demons vyer är förhandsvisningens, och en okänd adress finns inte", () => {
   for (const vy of KANDA_VYER) assert.equal(kandVy(vy, allaSektioner), true, vy);
-  for (const vy of ["iris/korningar/abc", "iris/listor/00000000-0000-4000-c000-000000000001", "installningar", "installningar/iris"]) {
+  for (const vy of ["leads/korningar/abc", "leads/listor/00000000-0000-4000-c000-000000000001", "installningar", "installningar/iris"]) {
     assert.equal(kandVy(vy, allaSektioner), true, vy);
   }
-  for (const vy of ["plattform", "admin", "iris/okand", "iris/korningar/a/b", "oversikt/x", "leads", "support"]) assert.equal(kandVy(vy, allaSektioner), false, vy);
+  // Nycklarna före steg 7 (`iris`, `kundtjanst`) är inga vyer: gammalDemoadress leder dem vidare.
+  for (const vy of ["plattform", "admin", "leads/okand", "leads/korningar/a/b", "oversikt/x", "iris", "iris/leads", "kundtjanst"]) assert.equal(kandVy(vy, allaSektioner), false, vy);
   // En sektion registret inte släpper fram (adminens) finns inte heller.
   assert.equal(kandVy("installningar/plattformen/instruktioner", () => false), false);
 });
 
 test("sidan frågar registret med demons läge, så adminens sektioner svarar 404", () => {
   const sidan = las("app/demo/[[...slug]]/page.tsx");
-  // Läget är den publika demons konstant med de valda produkterna (lib/demo/produkt.ts: demolage).
-  assert.match(sidan, /const lage = demolage\(produkter\);/);
-  assert.match(sidan, /sektionTillaten\(sektion, lage\)/);
-  assert.match(sidan, /if \(!kandVy\(vy, sektionFinns\) \|\| !vynFinnsFor\(vy, produkter\)\) notFound\(\);/);
+  // Läget är den publika demons konstant, alltid med båda produkterna (steg 7 D, lib/demo/produkt.ts).
+  assert.match(sidan, /sektionTillaten\(sektion, PUBLIK_DEMOLAGE\)/);
+  assert.match(sidan, /const finns = \(v: readonly string\[\]\) => kandVy\(v\.join\("\/"\) \|\| "oversikt", sektionFinns\);/);
+  assert.match(sidan, /if \(!finns\(vag\)\) notFound\(\);/);
 });
 
 test("den gamla demons adresser leder till samma sak i den nya", () => {
   const vantat: [string[], string | undefined, string][] = [
-    [["leads"], undefined, "/demo/iris/leads"],
-    [["leads"], "listor", "/demo/iris/listor"],
-    [["leads"], "pipeline", "/demo/iris/leads"],
+    // `leads` är Leads-översikten sedan steg 7: bara den gamla demons flikval leds vidare.
+    [["leads"], undefined, ""],
+    [["leads"], "listor", "/demo/leads/listor"],
+    [["leads"], "pipeline", "/demo/leads/alla"],
     // Att göra finns i den nya sedan steg 5.10: samma adress, ingen omdirigering.
     [["att-gora"], undefined, ""],
-    [["support"], undefined, "/demo/kundtjanst"],
-    [["inbox"], undefined, "/demo/kundtjanst"],
+    // `support` är Support-översikten sedan steg 7: samma adress, ingen omdirigering.
+    [["support"], undefined, ""],
+    [["inbox"], undefined, "/demo/support"],
     [["installningar"], undefined, ""],
     [["regler"], undefined, "/demo/installningar/kundtjanst"],
     [["kontroll"], undefined, "/demo/installningar/iris"],
@@ -105,14 +108,20 @@ test("den gamla demons adresser leder till samma sak i den nya", () => {
     [["contacts"], undefined, "/demo/personer"],
     [["analytics"], undefined, "/demo/oversikt"],
     [["assistant"], undefined, "/demo/oversikt"],
-    [["emails"], undefined, "/demo/iris/utkast"],
-    [["crm"], undefined, "/demo/iris/listor"],
+    [["emails"], undefined, "/demo/leads/utkast"],
+    [["crm"], undefined, "/demo/leads/listor"],
     [["kvitton"], undefined, "/demo/oversikt"],
     [["bokforing"], undefined, "/demo/oversikt"],
     [["aktivitet"], undefined, "/demo/oversikt"],
-    [["iris", "pipeline"], undefined, "/demo/iris/leads"],
-    [["iris", "granskning"], undefined, "/demo/iris/utkast"],
-    [["iris", "installningar"], undefined, "/demo/installningar/iris"]
+    [["iris", "pipeline"], undefined, "/demo/leads/alla"],
+    [["iris", "granskning"], undefined, "/demo/leads/utkast"],
+    [["iris", "installningar"], undefined, "/demo/installningar/iris"],
+    // Nycklarna före steg 7: samma vy med de nya nycklarna (lib/crm/adress.ts: nyNyckel).
+    [["iris"], undefined, "/demo/leads"],
+    [["iris", "leads"], undefined, "/demo/leads/alla"],
+    [["iris", "korningar", "abc"], undefined, "/demo/leads/korningar/abc"],
+    [["kundtjanst"], undefined, "/demo/support"],
+    [["kundtjanst", "arenden"], undefined, "/demo/support/arenden"]
   ];
   for (const [slug, vy, mal] of vantat) {
     // `installningar` heter likadant i den nya demon: ingen omdirigering.
@@ -123,7 +132,7 @@ test("den gamla demons adresser leder till samma sak i den nya", () => {
 
 test("den nya demons egna adresser dirigeras inte om", () => {
   assert.equal(gammalDemoadress([]), null);
-  for (const vy of [...KANDA_VYER, "iris/korningar/abc", "installningar/iris"]) assert.equal(gammalDemoadress(vy.split("/")), null, vy);
+  for (const vy of [...KANDA_VYER, "leads/korningar/abc", "installningar/iris"]) assert.equal(gammalDemoadress(vy.split("/")), null, vy);
 });
 
 test("varje länk till demon i koden leder till en sida som finns", () => {
@@ -156,15 +165,14 @@ test("sidan rör varken session eller databas, och läser inget läge ur adresse
   for (const forbjudet of ["resolveDashboardState", "getWorkspaceContext", "getServerSession", "auth()", "sql(", "requirePlatformAdmin"]) {
     assert.ok(!kod.includes(forbjudet), forbjudet);
   }
-  // Roten är `/demo`, eller en produkts demo under den (lib/demo/produkt.ts).
-  assert.match(kod, /const bas = demobas\(led\);/);
-  assert.match(kod, /bas=\{bas\}/);
+  // Roten är alltid `/demo`: produktens demo under den är borttagen (steg 7 D, lib/demo/produkt.ts).
+  assert.match(kod, /bas=\{DEMO_BAS\}/);
   assert.match(kod, /publik: true/);
   assert.match(kod, /notFoundOnTenant\(\)/);
   // Förhandsvisningens lägen i adressen (kundbesök, läsroll, adminens demovy, tillägget) gäller inte här.
   for (const lage of ['ett("besok") === "1"', 'ett("roll")', 'ett("demo")', 'ett("tillagg")', 'ett("produkter")']) assert.ok(!kod.includes(lage), lage);
-  // Bara produkterna kommer ur adressen, och bara ur produktledet (lib/demo/produkt.ts).
-  assert.match(kod, /lagen=\{\{ kund: true, besok: false, lasare: false, demo: null, produkter: led \? \[\.\.\.produkter\] : null, publik: true \}\}/);
+  // Inte heller produkterna kommer ur adressen: demon har alltid båda (steg 7 D).
+  assert.match(kod, /lagen=\{\{ kund: true, besok: false, lasare: false, demo: null, produkter: null, publik: true \}\}/);
 });
 
 test("vyn ger demon kundens läge, ingen hjälpruta och banderollen", () => {

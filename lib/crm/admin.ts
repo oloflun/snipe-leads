@@ -1,5 +1,5 @@
 /**
- * Admin-översikten i Snajp CRM (steg 5.14, `/crm/admin`, AD-020 till AD-027): det
+ * Admin-översikten i Snajp CRM (steg 5.14, `/admin`, AD-020 till AD-027): det
  * vyn räknar ut ur adminens svar, utan gränssnitt, så att `node --test` kan pröva det.
  *
  * Beteendet är dagens (components/admin/Portfoljvy.tsx och FelOchEskaleringar.tsx):
@@ -9,7 +9,7 @@
  * vyn anropar; här står bara det som läser dess utfall.
  *
  * Bara plattformsadmin ser något av det här. Grinden sitter i servern:
- * `app/crm/admin/layout.tsx` (getPlatformAdmin) och adminproxyn
+ * `app/(app)/admin/layout.tsx` (getPlatformAdmin) och adminproxyn
  * `/api/admin/[...path]` (getPlatformAdmin och master-nyckeln).
  */
 import type { EventRow, TenantRow } from "../data/admin.ts";

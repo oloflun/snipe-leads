@@ -20,6 +20,9 @@ import { AnslutKanal } from "@/components/crm/app/installningar/kanaler/AnslutKa
 import { AndraKanal } from "@/components/crm/app/installningar/kanaler/AndraKanal";
 import { KanalPanel } from "@/components/crm/app/installningar/kanaler/KanalPanel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { useNotiser } from "@/components/crm/app/Notiser";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
 import { kanalfel, kanalnamn, lage as lageFor, provbesked, ratt, type Anslutning, type Kanallage, type Kanalsvar, type Skal } from "@/lib/crm/kanaler";
 import { felText, kanalanrop } from "@/lib/crm/kopplingar";
@@ -28,7 +31,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Kanaler (steg 5.4, `/crm/installningar/kanaler`, SU-105, SU-212):
+ * Kanaler (steg 5.4, `/dashboard/installningar/kanaler`, SU-105, SU-212):
  * supportagenten svarar kunder i WhatsApp, Messenger, Slack och Teams. Facit för
  * beteendet: supportportalens support-webb/components/integrationer/Kanaler.tsx.
  * SU-106 (ta emot meddelanden från kanalerna, webhookändpunkten) är backend och
@@ -77,6 +80,9 @@ function Innehall() {
   const smal = useSmal();
   const medel = useMedel();
   const lasratt = useSkrivratt("stangt");
+  // Testläget (docs/crm/TESTLAGE.md § 1.3): kanalerna går inte att koppla, ändra eller prova. Skalets bas leder till provperioden.
+  const { last } = useTestlage();
+  const { bas } = useNotiser();
   const { arLasare, impersonation, isDemo, vy } = useDashboard();
   const r = ratt({ lasare: arLasare, besok: Boolean(impersonation), demo: isDemo || vy === "demo" });
   const skal = r.skal === "lasare" ? lasratt.skal : r.skal ? text(KANALSKAL[r.skal]) : null;
@@ -377,7 +383,9 @@ function Innehall() {
 
   return (
     <Sektion
+      // I testläget står inga knappar i sektionens huvud: allt under är låst med skälet.
       atgarder={
+        last ? null : (
         <>
           <Button
             variant="ghost"
@@ -389,8 +397,16 @@ function Innehall() {
           />
           {lista && lista.length > 0 ? <span id="kanaler-anslut">{anslutKnapp}</span> : null}
         </>
+        )
       }
     >
+      <LastITestlage
+        bas={bas}
+        vad={{
+          sv: "I testläget kopplas inga kanaler, och agenten svarar inte i Slack, Teams, Messenger eller WhatsApp. Testchatten fungerar som vanligt.",
+          en: "In test mode no channels are connected, and the agent does not answer in Slack, Teams, Messenger or WhatsApp. The test chat works as usual."
+        }}
+      >
       <p role="status" className={besked ? `pb-1 pt-2 text-[0.8125rem] leading-5 ${besked.fel ? "text-danger" : "text-ink-muted"}` : "sr-only"}>
         {besked ? text(besked.text) : ""}
       </p>
@@ -469,6 +485,7 @@ function Innehall() {
         bekrafta={() => void taBort()}
         stang={() => setTasBort(null)}
       />
+      </LastITestlage>
     </Sektion>
   );
 }

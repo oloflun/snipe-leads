@@ -2,7 +2,7 @@
  * Skalets fråga om tillägget Snajp CRM. Kör: node --test lib/crm/tillgang.test.ts
  *
  * Skalet frågade förut `/v1/me` direkt, och en Leads-kund utan tillägget fick 403: ett rött fel
- * i konsolen på varje sida (sett i main 2026-12-01). Webbens väg `/crm/tillgang` frågar nu
+ * i konsolen på varje sida (sett i main 2026-12-01). Webbens väg `/api/snajp-support/crm/tillgang` frågar nu
  * backenden åt skalet och svarar 200 med beskedet. Testet låser vad backendens svar betyder.
  */
 import { test } from "node:test";

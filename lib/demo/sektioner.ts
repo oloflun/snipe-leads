@@ -25,7 +25,7 @@
  * Inställningar visar bara Iris del, den enda som är demobar (arbetsytans
  * /settings kräver inloggning).
  * CRM-listan (/demo/crm) finns inte längre (Antons beslut 2026-12-03): adressen
- * leder till Listor i den nya demon (/demo/iris/listor, `gammalDemoadress`).
+ * leder till Listor i den nya demon (/demo/leads/listor, `gammalDemoadress`).
  */
 
 import type { Localized } from "@/lib/i18n";

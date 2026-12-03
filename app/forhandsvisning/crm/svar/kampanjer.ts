@@ -17,6 +17,7 @@
  * tills sidan laddas om.
  */
 import { RADER, nyttId } from "./iris";
+import { sparaWebbplats, webbplatsen } from "./webblank";
 import { nyttUtskicksjobb } from "./korningar";
 
 type Utfall = { koade: number; vantar: number; skickade: number; svar: number; stoppade: number };
@@ -237,7 +238,7 @@ export function svaraKampanjer(url: URL, init?: RequestInit): Promise<Response> 
   if (v === "/erbjudanden") {
     if (metod === "PUT") {
       return vanta(() => {
-        const tillatna = new Set(["aktiva", "villkor", "egna", "demo", "amnesrader"]);
+        const tillatna = new Set(["aktiva", "villkor", "egna", "demo", "webbplats", "amnesrader"]);
         if (Object.keys(kropp).some((k) => !tillatna.has(k))) return json({ detail: [{ msg: "Extra inputs are not permitted" }] }, 422);
         const aktiva = (kropp.aktiva as { nyckel: string; vikt: number }[] | undefined) ?? ERBJUDANDEN.aktiva;
         const villkor = (kropp.villkor as Record<string, string | Record<string, string>> | undefined) ?? ERBJUDANDEN.villkor;
@@ -251,14 +252,21 @@ export function svaraKampanjer(url: URL, init?: RequestInit): Promise<Response> 
         ERBJUDANDEN.villkor = villkor;
         ERBJUDANDEN.egna = egna;
         if (kropp.demo !== undefined) ERBJUDANDEN.demo = kropp.demo as string | Record<string, string>;
+        // Tillägget Spårad webbplatslänk (svar/webblank.ts): utan tillägget svarar backenden 403.
+        if (kropp.webbplats !== undefined) {
+          if (webbplatsen() === undefined) {
+            return json({ detail: { code: "addon_missing", meddelande: "Spårad webbplatslänk är ett tillägg. Hör av er till oss så slår vi på det.", message: "Tracked website link is an add-on. Get in touch and we will switch it on." } }, 403);
+          }
+          sparaWebbplats(kropp.webbplats);
+        }
         ERBJUDANDEN.katalog = [
           ...ERBJUDANDEN.katalog.filter((k) => !k.egen),
           ...Object.entries(egna).map(([nyckel, e]) => ({ nyckel, namn: e.namn, form: e.form, egen: true }))
         ];
-        return json(ERBJUDANDEN);
+        return json({ ...ERBJUDANDEN, webbplats: webbplatsen() ?? undefined });
       }, 300);
     }
-    return vanta(() => json(ERBJUDANDEN));
+    return vanta(() => json({ ...ERBJUDANDEN, webbplats: webbplatsen() ?? undefined }));
   }
 
   // ---- Kampanjerna ------------------------------------------------------------------------------

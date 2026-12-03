@@ -1,5 +1,5 @@
 /**
- * Loggen i Snajp CRM (steg 5.16, `/crm/admin/logg`, AD-080 till AD-094, AD-130, AD-131,
+ * Loggen i Snajp CRM (steg 5.16, `/admin/logg`, AD-080 till AD-094, AD-130, AD-131,
  * KV-172, LK-134): det vyerna räknar ut ur adminens körningar och händelser, utan
  * gränssnitt, så att `node --test` kan pröva det.
  *
@@ -12,7 +12,7 @@
  * Nytt här är stegspåret (AD-084, NYTT MÖNSTER): körningens steg i ordning med utfall,
  * grindar och var den stannade, i stället för en lista utan sammanfattning.
  *
- * Bara plattformsadmin. Grinden sitter i servern (`app/crm/admin/layout.tsx`) och i
+ * Bara plattformsadmin. Grinden sitter i servern (`app/(app)/admin/layout.tsx`) och i
  * adminproxyn `/api/admin/[...path]` (getPlatformAdmin och master-nyckeln).
  */
 import type { Localized } from "../i18n.tsx";

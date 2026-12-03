@@ -42,6 +42,7 @@ import { CrmFel } from "@/lib/crm/api";
 import { navpost } from "@/lib/crm/navigering";
 import type { Insyn, InsynGrind, InsynSteg, RunRow, StepLogEntry } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 const AGENTNAMN: Record<Agent, Localized> = {
   leads: { sv: "Iris", en: "Iris" },
@@ -183,7 +184,7 @@ function Insynsvy({
     (korning && valdNod?.typ === "steg" && valdNod.agent_type === korning.agent_type ? (korning.step_log.find((p) => p.skill === valdNod.skill) ?? null) : null);
   const korningstexter = kedja?.texter ?? korning?.lagertexter ?? {};
   // Körningens spår: Logg i CRM:et när den sidan finns (steg 5.16), annars dagens adminyta.
-  const sparvag = (rid: string) => (navpost("admin/logg")?.byggd ? `${bas}/admin/logg/${encodeURIComponent(rid)}` : `/admin/korningar/${encodeURIComponent(rid)}`);
+  const sparvag = (rid: string) => (navpost("admin/logg")?.byggd ? adress(bas, `admin/logg/${encodeURIComponent(rid)}`) : `/admin/korningar/${encodeURIComponent(rid)}`);
 
   const skalText = (skal: KedjeNod["skal"]): string | null => {
     if (!skal) return null;

@@ -32,6 +32,7 @@ import { adminAnrop } from "@/lib/crm/adminanrop";
 import { ADMINKALLOR, dagarBakat, grupperaHandelser, handelsefraga, handelserPerDag, rakna, sammanfattaHandelser, type Niva } from "@/lib/crm/adminlogg";
 import type { EventRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
 const NIVATON: Record<string, { badge: "red" | "yellow" | "neutral"; prick: Ton | "fara" | null }> = {
   error: { badge: "red", prick: "fara" },
@@ -217,7 +218,7 @@ export function HandelserFlik({ bas, niva, vag, allaNivaer }: Readonly<{ bas: st
                       {senaste.run_id ? (
                         <>
                           <span aria-hidden>·</span>
-                          <NextLink href={`${bas}/admin/logg/${encodeURIComponent(senaste.run_id)}`} className="crm-tidslinje-lank inline-flex items-center gap-0.5 font-semibold text-ink2">
+                          <NextLink href={adress(bas, `admin/logg/${encodeURIComponent(senaste.run_id)}`)} className="crm-tidslinje-lank inline-flex items-center gap-0.5 font-semibold text-ink2">
                             {text({ sv: "Till körningen", en: "To the run" })}
                             <Icon icon={ChevronRight} size="xsm" color="inherit" />
                           </NextLink>

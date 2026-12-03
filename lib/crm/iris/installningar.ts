@@ -1,5 +1,5 @@
 /**
- * Iris inställningar i CRM:et (steg 4.5, `/crm/installningar/iris`): typerna för
+ * Iris inställningar i CRM:et (steg 4.5, `/dashboard/installningar/iris`): typerna för
  * `GET/PUT /leads/config`, `GET /leads/profil`, `GET /leads/jev/statistik` och
  * `GET /integrationer`, och anropet som behåller backendens fältfel.
  *
@@ -8,7 +8,7 @@
  * (snajp-support/app/api/leads.py:get_leads_config, put_leads_config).
  */
 import { CrmFel, type Faltfel } from "@/lib/crm/api";
-import { PROXYKODER } from "@/lib/crm/felkoder";
+import { PROXYKODER, testlagekod, testlagetext } from "@/lib/crm/felkoder";
 import type { Localized } from "@/lib/i18n";
 import type { IcpNyckel } from "@/lib/leads/icpLabels";
 
@@ -231,6 +231,9 @@ export async function installningsAnrop<T>(vag: string, init?: RequestInit): Pro
   if (svar.status === 204) return null as T;
   const kropp = (await svar.json().catch(() => null)) as (T & Felkropp) | null;
   if (svar.ok) return kropp as T;
+  // Testläget (docs/crm/TESTLAGE.md § 2.4): koppla, synka och prova svarar 403 `testlage` med en egen text (felkoder.ts).
+  const testlage = testlagetext(kropp?.detail);
+  if (testlage) throw new CrmFel(testlage, svar.status, testlagekod(kropp?.detail));
   const kod = typeof kropp?.kod === "string" ? kropp.kod : null;
   const detalj = kropp?.detail;
   const falt: Faltfel[] = [];

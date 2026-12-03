@@ -12,7 +12,7 @@ import { Forbehall, Integritetsnotis } from "@/components/crm/app/kvitton/delar"
 import { Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { kvittoAnrop } from "@/lib/crm/kvittoanrop";
-import { FORSLAG, NATFEL, SVARSFEL, chattkropp, innevarandeManad, kronor, type Chattrad, type Sammanfattning } from "@/lib/crm/kvitton";
+import { FORSLAG, NATFEL, SVARSFEL, chattkropp, innevarandeManad, kategoriAv, kronor, type Chattrad, type Sammanfattning } from "@/lib/crm/kvitton";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Frågans längd: backenden sätter ingen gräns, men fältet behöver en. */
@@ -24,17 +24,27 @@ const slumpad = (texter: readonly Localized[]) => texter[Math.floor(Math.random(
  * Sammanfattningen av innevarande månad (KV-40 till KV-45): totalt, antal och ingående
  * moms, fakturerat när det finns, summor per kategori och backendens text. Följer inte
  * listans period (samma som dag), och hämtas om var 15:e sekund så att en skanning eller
- * uppladdning syns utan koppling mellan vyerna. Fel sväljs: rutan står kvar som den var.
+ * uppladdning syns utan koppling mellan vyerna. Ett fel låter en redan visad ruta stå kvar;
+ * har inget hämtats än står felet i rutan i stället för att månaden ser tom ut.
  */
-function useManadens(): Sammanfattning | null | undefined {
+function useManadens(): { samman: Sammanfattning | null | undefined; fel: boolean } {
   const [samman, setSamman] = useState<Sammanfattning | null | undefined>(undefined);
+  const [fel, setFel] = useState(false);
   useEffect(() => {
     const { fran, till } = innevarandeManad();
     let aktiv = true;
     const hamta = () =>
       kvittoAnrop<Sammanfattning>(`/sammanfattning?fran=${fran}&till=${till}`)
-        .then((s) => aktiv && setSamman(s))
-        .catch(() => aktiv && setSamman((nu) => (nu === undefined ? null : nu)));
+        .then((s) => {
+          if (!aktiv) return;
+          setSamman(s);
+          setFel(false);
+        })
+        .catch(() => {
+          if (!aktiv) return;
+          setSamman((nu) => (nu === undefined ? null : nu));
+          setFel(true);
+        });
     void hamta();
     const t = window.setInterval(() => void hamta(), 15_000);
     return () => {
@@ -42,10 +52,10 @@ function useManadens(): Sammanfattning | null | undefined {
       window.clearInterval(t);
     };
   }, []);
-  return samman;
+  return { samman, fel };
 }
 
-function Manadsruta({ samman }: Readonly<{ samman: Sammanfattning | null | undefined }>) {
+function Manadsruta({ samman, fel }: Readonly<{ samman: Sammanfattning | null | undefined; fel: boolean }>) {
   const { text, locale } = useLocale();
   const intakter = samman?.intakter;
   return (
@@ -58,6 +68,10 @@ function Manadsruta({ samman }: Readonly<{ samman: Sammanfattning | null | undef
           <Skeleton width={160} height={32} radius={2} />
           <Skeleton width="70%" height={10} radius="rounded" />
         </div>
+      ) : !samman && fel ? (
+        <p role="status" className="text-[0.875rem] text-danger">
+          {text({ sv: "Månadens summor gick inte att hämta. Sidan försöker igen om en stund.", en: "This month's totals could not be loaded. The page tries again in a moment." })}
+        </p>
       ) : !samman || (samman.antal === 0 && !intakter?.antal) ? (
         <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Inga inlästa kvitton.", en: "No receipts read." })}</p>
       ) : (
@@ -83,9 +97,9 @@ function Manadsruta({ samman }: Readonly<{ samman: Sammanfattning | null | undef
             <dl className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]">
               {samman.per_kategori.map((r) => (
                 <div key={r.kategori || "okategoriserat"} className="flex items-baseline justify-between gap-3 py-2 text-[0.875rem]">
-                  {/* Kategorins etikett kommer från backenden (svensk). */}
+                  {/* Backendens etikett är svensk: kategorins namn på båda språken (KATEGORI), backendens etikett bara för en okänd kategori. */}
                   <dt className="min-w-0 truncate text-ink2">
-                    {r.etikett}
+                    {text(kategoriAv({ kategori: r.kategori || null, kategorietikett: r.etikett, riktning: "kostnad" }))}
                     <span className="ml-1.5 text-[0.75rem] text-ink-muted">×{r.antal}</span>
                   </dt>
                   <dd className="shrink-0 tabular-nums text-ink">{kronor(r.summa, locale)}</dd>
@@ -93,7 +107,8 @@ function Manadsruta({ samman }: Readonly<{ samman: Sammanfattning | null | undef
               ))}
             </dl>
           ) : null}
-          {samman.text ? <p className="text-[0.875rem] leading-6 text-ink2">{samman.text}</p> : null}
+          {/* Backendens text (summeringstext) är bara svensk och säger samma tal som rutan ovan: den visas bara på svenska. */}
+          {samman.text && locale === "sv" ? <p className="text-[0.875rem] leading-6 text-ink2">{samman.text}</p> : null}
         </>
       )}
     </section>
@@ -113,9 +128,9 @@ function Manadsruta({ samman }: Readonly<{ samman: Sammanfattning | null | undef
  * Bredvid samtalet, som dagens högerkolumn (KV-11): månadens sammanfattning och
  * integritetsnotisen. På smal skärm står summan i en rad ovanför samtalet.
  */
-export function AssistentVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function AssistentVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
-  const samman = useManadens();
+  const { samman, fel: manadsfel } = useManadens();
   const [rader, setRader] = useState<(Chattrad & { id: string })[]>([]);
   const [varde, setVarde] = useState("");
   const [upptagen, setUpptagen] = useState(false);
@@ -235,7 +250,7 @@ export function AssistentVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           </div>
         </div>
         <aside className="hidden w-[340px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-ink/[0.08] px-5 py-6 lg:flex" aria-label={text({ sv: "Sammanfattning", en: "Summary" })}>
-          <Manadsruta samman={samman} />
+          <Manadsruta samman={samman} fel={manadsfel} />
           <Integritetsnotis />
           <Forbehall />
           <Button variant="ghost" size="sm" label={text({ sv: "Till kvittona", en: "To the receipts" })} href={`${bas}/kvitton/underlag`} />

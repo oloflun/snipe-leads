@@ -18,6 +18,9 @@ import { Arende } from "@/components/crm/app/kundtjanst/Arende";
 import { Statusetikett, arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
+import { testlagetext } from "@/lib/crm/felkoder";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { useArendegrans, useArendeText, useArendetakText } from "@/components/crm/app/testlage/TestlageKalla";
 import {
   PROVSORTERA_TAK,
   SOK_MS,
@@ -81,7 +84,7 @@ type Besked = Listbesked;
 const BESKED_NYCKEL = "snajp.crm.arenden.besked";
 
 /**
- * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`, SU-003 till SU-041):
+ * Kundtjänstens ärenden (steg 5.7, `/dashboard/support/arenden`, SU-003 till SU-041):
  * inkorgen för supportmejlen i tråd- och inkorgsvyn (Tradvy.tsx). Listan till
  * vänster, det öppna ärendet till höger och i adressen (`?arende=<id>`), så att
  * översikten kan länka hit och en omladdning landar rätt.
@@ -102,7 +105,7 @@ const BESKED_NYCKEL = "snajp.crm.arenden.besked";
  * Beteendet följer dagens `components/snajp/Dashboard.tsx`; formen är
  * verktygslådans och Twentys, som Iris konversationer.
  */
-export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function ArendenVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const { isDemo, vy: lage } = useDashboard();
   const demo = isDemo || lage === "demo";
@@ -247,15 +250,38 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const [busy, setBusy] = useState<"seed" | "sync" | "sortera" | "tillampa" | "bortsortera" | null>(null);
   const v = verktyg({ vy, inkorgKopplad, visarTest, demo, antal: rader.length });
 
+  // Testläget (steg 7 C, TESTLAGE.md § 1.4): varje inläst testmejl är ett supportärende, högst 10 per dygn.
+  // Knappen säger hur många som är kvar och stängs med skäl och tid när dygnets är gjorda; läget läses om efteråt.
+  const { lasOm } = useTestlage();
+  const testarende = useArendegrans();
+  const arendetak = useArendetakText();
+  const arendetext = useArendeText();
+  // I testläge hämtar ett tryck högst 3 testmejl, aldrig fler än dygnets kvarvarande ärenden (backendens standard är 8,
+  // och varje inläst mejl tar en av dygnets 10 platser). Utanför testläget skickas inget antal: samma beteende som förut.
+  const testmailAntal = testarende.aktiv ? Math.max(1, Math.min(3, testarende.kvar ?? 3)) : null;
+  const testmailForklaring =
+    testmailAntal == null
+      ? null
+      : testmailAntal === 1
+        ? text({ sv: "Hämtar 1 testmejl. Varje testmejl räknas som ett supportärende i dag.", en: "Fetches 1 test email. Each test email counts as one support case today." })
+        : text({ sv: `Hämtar ${testmailAntal} testmejl. Varje testmejl räknas som ett supportärende i dag.`, en: `Fetches ${testmailAntal} test emails. Each test email counts as one support case today.` });
+  const testmailSkal = skriv.skal ?? (testarende.aktiv ? (testarende.slut ? arendetak(testarende) : `${testmailForklaring} ${arendetext(testarende)}`) : undefined);
+  // I testläge läser Uppdatera bara om listan: att hämta testmejl tar av dygnets tak och ersätter de som redan bearbetats.
+  const uppdateraHamtar = v.uppdateraHamtar && !testarende.aktiv;
+
   /** Hämta testmail (SU-033). Står man i ett fack fylls det facket på. */
   async function hamtaTestmail(kategori: string | null) {
     if (!skriv.far || busy) return;
+    if (testarende.slut) {
+      setBesked({ text: testlagetext({ kod: "testlage_dagstak", tak: "arenden", per_dygn: testarende.perDygn }) ?? { sv: "", en: "" }, ton: "varning" });
+      return;
+    }
     setBusy("seed");
     setBesked({ text: { sv: "Hämtar testmail …", en: "Fetching test email …" }, ton: "ok", pagar: true });
     try {
       const s = await arendeAnrop<{ ingested?: number; kb_tom?: boolean; processing?: boolean }>("/inbox/mock", {
         method: "POST",
-        body: JSON.stringify(kategori ? { category: kategori } : {})
+        body: JSON.stringify({ ...(kategori ? { category: kategori } : {}), ...(testmailAntal != null ? { antal: testmailAntal } : {}) })
       });
       const u = testmailutfall(s);
       setBesked({ text: u.text, ton: u.varning ? "varning" : "ok" });
@@ -265,6 +291,8 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       setBesked({ text: e instanceof CrmFel ? e.text : { sv: "Något gick fel.", en: "Something went wrong." }, ton: "fel" });
     } finally {
       setBusy(null);
+      // Nya ärenden (eller testlägets 429) ändrar vad som är kvar i dag. Gör inget utanför testläget.
+      lasOm();
     }
   }
 
@@ -453,15 +481,15 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         title={text({ sv: "Inkorgen är tom", en: "The inbox is empty" })}
         description={
           v.hamtaTestmail
-            ? text({
+            ? `${text({
                 sv: "Tryck på Hämta testmail för att skicka testärenden mot er kunskapsbas och se hur agenten svarar.",
                 en: "Press Fetch test email to send test cases against your knowledge base and see how the agent replies."
-              })
+              })}${testarende.aktiv ? ` ${testarende.slut ? arendetak(testarende) : arendetext(testarende)}` : ""}`
             : text({ sv: "Inga ärenden ännu. När en inkorg är kopplad hamnar kundmejlen här.", en: "No cases yet. When a mailbox is connected, customer email lands here." })
         }
         actions={
           v.hamtaTestmail ? (
-            <Button size="sm" variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isLoading={busy === "seed"} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => void hamtaTestmail(null)} />
+            <Button size="sm" variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isLoading={busy === "seed"} isDisabled={!skriv.far || testarende.slut} tooltip={testmailSkal} onClick={() => void hamtaTestmail(null)} />
           ) : v.koppla ? (
             <Button size="sm" variant="secondary" label={text({ sv: "Inställningar, Inkorgar", en: "Settings, Mailboxes" })} icon={<Icon icon={Link2} size="sm" />} href={inkorgarVag} />
           ) : undefined
@@ -634,12 +662,12 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   // ---- Sidhuvudets verktyg ---------------------------------------------------------------------
   const ikon = smal || medel;
-  const uppdateraTips = v.uppdateraHamtar
+  const uppdateraTips = uppdateraHamtar
     ? fack
       ? text({ sv: "Hämtar nya testmail till det här facket", en: "Fetches new test email for this category" })
       : text({ sv: "Hämtar nya testmail till alla fack", en: "Fetches new test email for all categories" })
     : text({ sv: "Läser om listan", en: "Reloads the list" });
-  const uppdateraRatt: Skrivratt = v.uppdateraHamtar ? skriv : { far: true, skal: null };
+  const uppdateraRatt: Skrivratt = uppdateraHamtar ? skriv : { far: true, skal: null };
   const atgarder = (
     <>
       {v.provsortera ? (
@@ -660,13 +688,13 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         label={text({ sv: "Uppdatera", en: "Refresh" })}
         icon={<Icon icon={RefreshCw} size="sm" />}
         isIconOnly={ikon}
-        isLoading={v.uppdateraHamtar && busy === "seed"}
+        isLoading={uppdateraHamtar && busy === "seed"}
         isDisabled={!uppdateraRatt.far || (busy != null && busy !== "seed")}
         tooltip={uppdateraRatt.skal ?? uppdateraTips}
-        onClick={() => (v.uppdateraHamtar ? void hamtaTestmail(fack) : void hamta())}
+        onClick={() => (uppdateraHamtar ? void hamtaTestmail(fack) : void hamta())}
       />
       {v.hamtaTestmail ? (
-        <Button variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isIconOnly={smal} isLoading={busy === "seed"} isDisabled={!skriv.far || (busy != null && busy !== "seed")} tooltip={skriv.skal ?? undefined} onClick={() => void hamtaTestmail(null)} />
+        <Button variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isIconOnly={smal} isLoading={busy === "seed"} isDisabled={!skriv.far || testarende.slut || (busy != null && busy !== "seed")} tooltip={testmailSkal} onClick={() => void hamtaTestmail(null)} />
       ) : null}
       {v.synka ? (
         <Button
@@ -675,8 +703,14 @@ export function ArendenVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           icon={<Icon icon={Mail} size="sm" />}
           isIconOnly={smal}
           isLoading={busy === "sync"}
-          isDisabled={!skriv.far || (busy != null && busy !== "sync")}
-          tooltip={skriv.skal ?? text({ sv: "Hämtar olästa mejl från er kopplade inkorg", en: "Fetches unread email from your connected mailbox" })}
+          // Testläget: backenden svarar 403 `testlage` på synken, så knappen säger det i förväg.
+          isDisabled={!skriv.far || testarende.aktiv || (busy != null && busy !== "sync")}
+          tooltip={
+            skriv.skal ??
+            (testarende.aktiv
+              ? text({ sv: "I testläget kopplas ingen inkorg, och inga mejl hämtas eller skickas.", en: "In test mode no mailbox is connected, and no email is fetched or sent." })
+              : text({ sv: "Hämtar olästa mejl från er kopplade inkorg", en: "Fetches unread email from your connected mailbox" }))
+          }
           onClick={() => void synka()}
         />
       ) : v.koppla ? (

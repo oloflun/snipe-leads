@@ -1,5 +1,5 @@
 /**
- * Överlämnade samtal i Kundtjänst (`/crm/kundtjanst/overlamnade`, steg 5.9,
+ * Överlämnade samtal i Kundtjänst (`/dashboard/support/overlamnade`, steg 5.9,
  * SU-101 till SU-104 och SU-211): logiken utan gränssnitt, prövad i
  * overlamnade.test.ts. Inga `@/`-importer, så att rotens testkörare kan läsa filen.
  *

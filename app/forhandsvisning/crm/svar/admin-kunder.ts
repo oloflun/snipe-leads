@@ -15,8 +15,9 @@
  *
  * Lägen i adressen (`?kund=`): `fel` (proxyn svarar 503 på profilen, registret och insynen),
  * `tom` (inga kontakter, inga körningar, tomt register), `main` (flytten svarar som utanför
- * development), `flyttfel` (flyttvägen svarar med fel), `migration` (tilläggens och lägets migrationer
- * saknas), `ytaav` (växlingen avstängd i miljön: kortet Gränssnitt ritas inte). Ett fält vars text innehåller `[fel]` får ett fel när det sparas.
+ * development), `flyttfel` (flyttvägen svarar med fel), `migration` (tilläggens migration
+ * saknas), och för testkunden (steg 7) `undantagen` och `provperiod`. Ett fält vars text
+ * innehåller `[fel]` får ett fel när det sparas.
  *
  * Exempel: allt är påhittat och märkt som exempel här och bara här. Domänen är `.test`,
  * telefonserien 070-174 06 xx och personerna heter Kim Exempel och liknande.
@@ -44,6 +45,63 @@ const REGISTER: Record<string, Record<string, unknown>> = {
   "00000000-0000-4000-a000-000000000009": { kund_sedan: dag(400), avtal_signerat: null, trial_slut: dag(100), status: "avstangd" }
 };
 for (const t of TENANTS) Object.assign(t, REGISTER[t.id] ?? {});
+
+// ---------------------------------------------------------------------------
+// Testläget (steg 7, docs/crm/TESTLAGE.md § 2.3)
+// ---------------------------------------------------------------------------
+//
+// `GET /api/admin/tenants/{id}/testlage` svarar med fälten i § 2.1, och `PUT /api/admin/testlage/{id}`
+// (webbens väg till backendens PUT) med samma fält och `andrat`. Testarbetsytan Exempel (…08) är
+// testkunden. Dess läge i adressen (`?kund=`): utan värde i testläge med 7 körningar kvar i dag,
+// `undantagen` undantagen av en plattformsadmin, `provperiod` med startad provperiod.
+// `GET /api/admin/tenants` bär fältet `testlage` per kund (§ 1.6), och följer med när läget ändras.
+
+const TESTKUND = "00000000-0000-4000-a000-000000000008";
+const testlagen = new Map<string, { undantag: boolean; provperiod: boolean }>();
+
+function testlageFor(id: string) {
+  const t = tenant(id);
+  if (!t) return null;
+  const testkund = String(t.slug ?? "").startsWith("testkund-");
+  if (testkund && !testlagen.has(id)) testlagen.set(id, { undantag: lage() === "undantagen", provperiod: lage() === "provperiod" });
+  const s = testlagen.get(id) ?? { undantag: false, provperiod: false };
+  const i = testkund && !s.undantag && !s.provperiod;
+  t.testlage = i;
+  const midnatt = new Date();
+  midnatt.setHours(24, 0, 0, 0);
+  return {
+    testlage: i,
+    testkund,
+    lyft: !testkund ? null : s.provperiod ? "provperiod" : s.undantag ? "undantag" : null,
+    provperiod_start: s.provperiod ? iso(30) : null,
+    provperiod_slut: s.provperiod ? dag(-60) : null,
+    undantag: s.undantag,
+    korningar_per_dygn: 10,
+    korningar_kvar_idag: i ? 7 : null,
+    arenden_per_dygn: 10,
+    arenden_kvar_idag: i ? 8 : null,
+    max_meddelanden_per_arende: 5,
+    nollstalls: i ? midnatt.toISOString() : null,
+    max_leads_per_korning: 5,
+    max_rader_per_lista: 25
+  };
+}
+for (const t of TENANTS) t.testlage = t.id === TESTKUND;
+
+function testlagesvar(id: string, init?: RequestInit) {
+  const fore = testlageFor(id);
+  if (!fore) return json({ detail: "Kunden finns inte." }, 404);
+  if ((init?.method ?? "GET").toUpperCase() !== "PUT") return json(fore);
+  if (!fore.testkund) {
+    return json({ detail: { kod: "inte_testkund", code: "inte_testkund", message: "Kunden är inte en testkund.", message_en: "The customer is not a test customer.", meddelande: "Kunden är inte en testkund." } }, 409);
+  }
+  const kropp = JSON.parse(String(init?.body ?? "{}")) as { undantag?: unknown };
+  if (typeof kropp.undantag !== "boolean") return json({ error: "Kroppen ska vara { undantag: true | false }." }, 422);
+  const s = testlagen.get(id) ?? { undantag: false, provperiod: false };
+  const andrat = s.undantag !== kropp.undantag;
+  testlagen.set(id, { ...s, undantag: kropp.undantag });
+  return json({ ...testlageFor(id), andrat });
+}
 
 const tenant = (id: string) => TENANTS.find((t) => t.id === id);
 
@@ -330,6 +388,13 @@ function kedjesvar(pid: string) {
 /** Svarar på kundsidans läsningar, och `null` för allt annat. Kundlistan svarar `svaraAdmin`. */
 export function svaraAdminKunder(url: URL, init?: RequestInit): Promise<Response> | null {
   const metod = (init?.method ?? "GET").toUpperCase();
+  // Testläget (steg 7): läsningen genom adminproxyn och undantaget genom webbens egen väg.
+  const testlagevag = /^\/api\/admin\/(?:tenants\/([^/]+)\/testlage|testlage\/([^/]+))$/.exec(url.pathname);
+  if (testlagevag && (typeof window === "undefined" || window.location.pathname.includes("/admin/kunder"))) {
+    const id = decodeURIComponent(testlagevag[1] ?? testlagevag[2]);
+    if (testlagevag[1] && metod === "GET") return vanta(() => testlagesvar(id));
+    if (testlagevag[2] && metod === "PUT") return vanta(() => testlagesvar(id, init), 700);
+  }
   if (metod !== "GET") return null;
   // Bara på kundernas sidor: Loggen (steg 5.16) svarar själv på `/runs` på sina.
   if (typeof window !== "undefined" && !window.location.pathname.includes("/admin/kunder")) return null;
@@ -361,9 +426,6 @@ export function svaraAdminKunder(url: URL, init?: RequestInit): Promise<Response
 // ---------------------------------------------------------------------------
 
 const TILLAGG = new Map<string, string[]>();
-/** Kundens gränssnitt (steg 6.1, X-13). Kunden som slutar på 1 är redan flyttad. */
-const YTOR = new Map<string, "crm" | "klassisk">();
-const ytaFor = (id: string) => YTOR.get(id) ?? (id.endsWith("1") ? "crm" : "klassisk");
 const tillaggFor = (id: string) => TILLAGG.get(id) ?? (id.endsWith("1") ? ["leadlists", "crm", "inbox"] : id.endsWith("2") ? ["vision"] : []);
 const felIText = (falt: Record<string, unknown>) => Object.values(falt).some((v) => typeof v === "string" && v.includes("[fel]"));
 
@@ -397,20 +459,6 @@ export const FORHANDS_ADMINKUNDKALLA: Adminkundkalla = {
     await vanta(() => null, 500);
     TILLAGG.set(tenantId, addons);
     return { success: true, addons: addons as never };
-  },
-  // `?kund=ytaav`: växlingen är avstängd i miljön (CRM_FOR_KUNDER av), och kortet ritas inte.
-  // `?kund=migration` gäller också läget (migration 169 saknas).
-  async hamtaYta(tenantId) {
-    await vanta(() => null, 250);
-    if (lage() === "ytaav") return { fel: "avstangd" };
-    if (lage() === "migration") return { fel: "migrationSaknas" };
-    return { yta: ytaFor(tenantId) };
-  },
-  async sattYta(tenantId, yta) {
-    await vanta(() => null, 500);
-    if (yta !== "crm" && yta !== "klassisk") return { fel: "okantLage" };
-    YTOR.set(tenantId, yta);
-    return { yta };
   },
   async sattAktiv(tenantId, active, orsak) {
     await vanta(() => null, 700);

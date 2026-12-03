@@ -15,7 +15,7 @@
  * kvittot per rad står kvar i kortet där flytten startades. Rader som redan flyttats bär
  * märket Flyttad också efter en omladdning (`kandidater.flyttade`).
  *
- * Markerade leads flyttas ur leadslistan (`/crm/iris/leads`, AD-054), som i dag.
+ * Markerade leads flyttas ur leadslistan (`/dashboard/leads/alla`, AD-054), som i dag.
  */
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Eye, Inbox, List, Radar, RefreshCw, ServerOff } from "lucide-react";

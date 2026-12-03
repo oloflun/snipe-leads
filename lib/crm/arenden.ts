@@ -1,5 +1,5 @@
 /**
- * Kundtjänstens ärenden (steg 5.7, `/crm/kundtjanst/arenden`): logiken utan
+ * Kundtjänstens ärenden (steg 5.7, `/dashboard/support/arenden`): logiken utan
  * gränssnitt, prövad i arenden.test.ts. Ren fil utan beroenden, så att nodens
  * testkörare läser den som den är.
  *

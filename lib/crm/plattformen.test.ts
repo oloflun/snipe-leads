@@ -83,14 +83,14 @@ test("den publika demon når aldrig plattformen, varken i menyn eller på adress
   assert.equal(PUBLIK_DEMOLAGE.isPlatformAdmin, false);
   assert.ok(!menyGrupper(PUBLIK_DEMOLAGE).some((g) => g.nyckel === "plattformen"));
   // Demosidan frågar registret med demons läge: en okänd eller otillåten sektion svarar 404.
-  // Läget är PUBLIK_DEMOLAGE med bara produkterna valda (lib/demo/produkt.ts: demolage, aldrig admin).
-  assert.match(las("app/demo/[[...slug]]/page.tsx"), /const lage = demolage\(produkter\);[\s\S]*sektionTillaten\(sektion, lage\)/);
+  // Läget är PUBLIK_DEMOLAGE, alltid med båda produkterna (steg 7 D, aldrig admin).
+  assert.match(las("app/demo/[[...slug]]/page.tsx"), /sektionTillaten\(sektion, PUBLIK_DEMOLAGE\)/);
   // Svarsfilen läser inga testlägen i demon.
   assert.match(las("app/forhandsvisning/crm/svar/plattformen.ts"), /typeof window === "undefined" \|\| arPublikDemo\(window\.location\.pathname\) \? null : new URLSearchParams/);
 });
 
 test("sidan på servern kräver plattformsadmin OCH adminvyn för plattformens sektioner", () => {
-  const sidan = las("app/crm/installningar/[[...sektion]]/page.tsx");
+  const sidan = las("app/(app)/dashboard/installningar/[[...sektion]]/page.tsx");
   assert.match(sidan, /if \(!admin \|\| !plattformsvy\(state\)\) notFound\(\);/);
 });
 

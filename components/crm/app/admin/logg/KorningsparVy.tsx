@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * En körning med stegspåret (steg 5.16, `/crm/admin/logg/<id>`, AD-084): den enda platsen
+ * En körning med stegspåret (steg 5.16, `/admin/logg/<id>`, AD-084): den enda platsen
  * som svarar på "varför skrev den så här?". Överst vad körningen var (agent, kund, tid,
  * pack) och fyra tal, sedan var den stannade i en mening, och sist stegen i ordning
  * (Stegspar.tsx, NYTT MÖNSTER) med prompten lager för lager bakom en utfällning.
@@ -33,15 +33,16 @@ import { kundnamn, normaliseraSteg, sekunder, stegspar, utcTid } from "@/lib/crm
 import { LOGGKALLA, type Loggkalla } from "@/lib/crm/adminloggkalla";
 import type { RunRow } from "@/lib/data/admin";
 import { useLocale } from "@/lib/i18n";
+import { adress } from "@/lib/crm/adress";
 
-export function KorningsparVy({ id, bas = "/crm", kalla = LOGGKALLA }: Readonly<{ id: string; bas?: string; kalla?: Loggkalla }>) {
+export function KorningsparVy({ id, bas = "/dashboard", kalla = LOGGKALLA }: Readonly<{ id: string; bas?: string; kalla?: Loggkalla }>) {
   const { text, locale } = useLocale();
   const tal = useTal();
   const svar = useSvar(() => adminAnrop<RunRow>(`/runs/${encodeURIComponent(id)}`, "run"));
   const run = svar.data && typeof svar.data === "object" ? svar.data : null;
   const spar = useMemo(() => (run ? stegspar(normaliseraSteg(run.step_log)) : null), [run]);
   const saknas = svar.fel instanceof CrmFel && svar.fel.status === 404;
-  const tillbaka = <Button variant="ghost" size="md" icon={<Icon icon={ArrowLeft} size="sm" />} label={text({ sv: "Till loggen", en: "To the log" })} href={`${bas}/admin/logg`} />;
+  const tillbaka = <Button variant="ghost" size="md" icon={<Icon icon={ArrowLeft} size="sm" />} label={text({ sv: "Till loggen", en: "To the log" })} href={adress(bas, `admin/logg`)} />;
 
   const talruta = (etikett: string, varde: string, under?: string, framhavd = false) => (
     <div className="crm-talruta" style={framhavd ? { backgroundColor: "oklch(var(--ochre) / 0.16)" } : undefined}>
@@ -59,7 +60,7 @@ export function KorningsparVy({ id, bas = "/crm", kalla = LOGGKALLA }: Readonly<
             icon={<Icon icon={Route} size="lg" color="secondary" />}
             title={a("korningSaknas", locale)}
             description={text({ sv: "Den kan vara borttagen, eller så är länken fel.", en: "It may have been removed, or the link is wrong." })}
-            actions={<Button size="sm" label={text({ sv: "Till körningarna", en: "To the runs" })} href={`${bas}/admin/logg`} />}
+            actions={<Button size="sm" label={text({ sv: "Till körningarna", en: "To the runs" })} href={adress(bas, `admin/logg`)} />}
           />
         ) : svar.fel && !run ? (
           <Felruta fel={svar.fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={svar.igen} />} />

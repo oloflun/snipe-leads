@@ -1,20 +1,22 @@
 /**
- * Demon för en produkt: bara Leads, bara Support eller båda (Antons beslut
- * 2026-12-03, docs/BESLUT.md, svar 4: "CRM:ets totala översikt, testkund får
- * egen/separat vy utifrån vald produkt").
+ * Den publika demon har alltid båda produkterna (Antons beslut 2026-12-03, steg 7 D,
+ * docs/crm/bestallningar/steg-7-demo-och-flikar.md § 1): "den öppna /demo med exempeldata ska
+ * dock vara öppen med båda agenterna, de separerade vyerna ska endast vara för
+ * kunder/testkunder med VALD produkt."
  *
- * ## Valet står i adressen, och bara valet
+ * ## Det som togs bort, och vart gamla länkar leder
  *
- * Marknadssidan och demolänkar länkar till `/demo?produkt=leads`,
- * `/demo?produkt=support` eller `/demo?produkt=duo`. Sidan leder vidare till
- * en väg där valet är ett led i adressen (`/demo/bara-leads`,
- * `/demo/bara-support`, eller `/demo` för båda), och det ledet blir demons rot.
- * Så följer valet med i varje länk i menyn och vyerna, som alla bygger på
- * roten, utan att någon vy behöver känna till det.
+ * Mellan steg 5.22 och steg 7 D fanns produktens demo som ett led i adressen
+ * (`/demo/bara-leads`, `/demo/bara-support`) och valet `/demo?produkt=leads|support|duo`.
+ * Båda är borta. En sådan länk leder till samma vy i `/demo` (`gammalProduktadress`),
+ * eller till `/demo` när vyn inte finns, med besökstoken kvar. Ledet och parametern
+ * läses bara för att tas bort: de väljer ingenting längre.
  *
- * Ur adressen läses ALDRIG något annat än produkterna. Admin, kundbesök,
- * läsroll, demovy och tillägg finns inte i den publika demon
- * (`PUBLIK_DEMOLAGE`), vad adressen än säger.
+ * Ur adressen läses ALDRIG något läge. Admin, kundbesök, läsroll, demovy, tillägg och
+ * produkter finns inte i den publika demon (`PUBLIK_DEMOLAGE`), vad adressen än säger.
+ *
+ * `demolage` står kvar för förhandsvisningens komponent (app/forhandsvisning/crm/Forhandsvisning.tsx),
+ * som fortfarande kan ge en delmängd av produkterna. Demosidan ger den aldrig någon.
  *
  * Ren logik utan React, så att `node --test` kan pröva den.
  */
@@ -23,41 +25,13 @@ import { DEMO_BAS, PUBLIK_DEMOLAGE } from "../crm/forhandsvisning.ts";
 
 export type Demoprodukt = "leads" | "support";
 
-/** Ledet i adressen och produkterna det ger. Båda produkterna har inget led: det är `/demo`. */
-export const PRODUKTLED: Readonly<Record<string, readonly Demoprodukt[]>> = {
-  "bara-leads": ["leads"],
-  "bara-support": ["support"]
-};
-
 /** Båda produkterna, som `PUBLIK_DEMOLAGE`. */
 export const BADA: readonly Demoprodukt[] = ["leads", "support"];
 
-/**
- * `?produkt=` till ledet: `leads` och `support` ger sitt led, `duo` (eller
- * `bada`, `alla`) ger `""` (båda, roten `/demo`). Allt annat ger `null`: inget
- * val, adressen lämnas som den är.
- */
-export function ledForProdukt(varde: string | null | undefined): string | null {
-  const v = (varde ?? "").trim().toLowerCase();
-  if (v === "leads" || v === "iris") return "bara-leads";
-  if (v === "support" || v === "kundtjanst") return "bara-support";
-  if (v === "duo" || v === "bada" || v === "alla") return "";
-  return null;
-}
+/** Leden som fanns till och med 2026-12-03. De leder vidare till samma vy utan ledet. */
+export const GAMLA_PRODUKTLED: readonly string[] = ["bara-leads", "bara-support"];
 
-/** Demons rot för ledet. */
-export function demobas(led: string | null | undefined): string {
-  return led ? `${DEMO_BAS}/${led}` : DEMO_BAS;
-}
-
-/** Delar demons väg i produktledet (om det finns) och vyns väg. */
-export function delaDemovag(slug: readonly string[]): { led: string | null; produkter: readonly Demoprodukt[]; vag: string[] } {
-  const [forsta, ...resten] = slug;
-  if (forsta && PRODUKTLED[forsta]) return { led: forsta, produkter: PRODUKTLED[forsta], vag: resten };
-  return { led: null, produkter: BADA, vag: [...slug] };
-}
-
-/** Den som tittar i demon, med produkterna ur adressen. Allt annat är `PUBLIK_DEMOLAGE`. */
+/** Ett läge med bara de givna produkterna. Allt annat är `PUBLIK_DEMOLAGE`. */
 export function demolage(produkter: readonly Demoprodukt[]): DashboardState {
   const bada = BADA.every((p) => produkter.includes(p));
   if (bada) return PUBLIK_DEMOLAGE;
@@ -70,26 +44,29 @@ export function demolage(produkter: readonly Demoprodukt[]): DashboardState {
   };
 }
 
-/** Produkten en vy hör till, eller null när den hör till båda (översikten, CRM:et, Att göra, Lärande). */
-export function vynsProdukt(vy: string): Demoprodukt | null {
-  if (vy === "iris" || vy.startsWith("iris/") || vy === "installningar/iris" || vy.startsWith("installningar/iris/")) return "leads";
-  if (vy === "kundtjanst" || vy.startsWith("kundtjanst/") || vy === "installningar/kundtjanst" || vy.startsWith("installningar/kundtjanst/")) return "support";
-  return null;
+/** Demons väg utan ett gammalt produktled först, och om ledet fanns. */
+export function utanProduktled(slug: readonly string[]): { vag: string[]; hadeLed: boolean } {
+  const [forsta, ...resten] = slug;
+  if (forsta && GAMLA_PRODUKTLED.includes(forsta)) return { vag: resten, hadeLed: true };
+  return { vag: [...slug], hadeLed: false };
 }
 
-/** Finns vyn i demon för de valda produkterna? En vy för den andra produkten finns inte (404). */
-export function vynFinnsFor(vy: string, produkter: readonly Demoprodukt[]): boolean {
-  const produkt = vynsProdukt(vy);
-  return produkt == null || produkter.includes(produkt);
+/** Adressen till en väg i demon. */
+export function demoadress(vag: readonly string[]): string {
+  return vag.length ? `${DEMO_BAS}/${vag.map(encodeURIComponent).join("/")}` : DEMO_BAS;
 }
 
 /**
- * Vart `?produkt=` leder: samma vy under produktens rot, med besökstoken kvar.
- * `null` när adressen inte bär något giltigt val (då lämnas den som den är).
+ * Vart en gammal produktlänk leder: samma vy i `/demo` om den finns, annars `/demo`.
+ * `null` när adressen inte är en gammal produktlänk (inget led och ingen `?produkt=`).
+ * `finns` är sidans egen fråga om vyn (`kandVy`), så att regeln står på ett ställe.
  */
-export function adressForProdukt(varde: string | null | undefined, vag: readonly string[], besok?: string | null): string | null {
-  const led = ledForProdukt(varde);
-  if (led == null) return null;
-  const mal = `${demobas(led)}${vag.length ? `/${vag.map(encodeURIComponent).join("/")}` : ""}`;
-  return besok ? `${mal}?besok=${encodeURIComponent(besok)}` : mal;
+export function gammalProduktadress(
+  slug: readonly string[],
+  produktparam: string | null | undefined,
+  finns: (vag: readonly string[]) => boolean
+): string | null {
+  const { vag, hadeLed } = utanProduktled(slug);
+  if (!hadeLed && produktparam == null) return null;
+  return finns(vag) ? demoadress(vag) : DEMO_BAS;
 }

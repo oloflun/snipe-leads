@@ -78,7 +78,7 @@ const vanta = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
  * som går. Listan läser liggaren (`GET /leads/korningar`), så förlopp och utfall
  * står kvar efter en omladdning. Medan något arbetar hämtas listan var tredje
  * sekund, bara när fliken syns. En körning öppnas på sin egen sida
- * (`/crm/iris/korningar/<id>`), där den styrs.
+ * (`/dashboard/leads/korningar/<id>`), där den styrs.
  *
  * Kör Iris (sidhuvudet, och `?ny=1` från kommandopaletten) öppnar dialogen. När
  * körningen är överlämnad följs sökningen här, där den startades: en rad överst
@@ -86,7 +86,7 @@ const vanta = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
  * startade. Sökjobbets id minns i webbläsaren, så att beskedet kommer även efter
  * en omladdning (LK-012).
  */
-export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -96,7 +96,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt("test");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
-  const vag = (id: string) => `${bas}/iris/korningar/${encodeURIComponent(id)}`;
+  const vag = (id: string) => `${bas}/leads/korningar/${encodeURIComponent(id)}`;
 
   const [rader, setRader] = useState<KorningsRad[] | null>(null);
   // Autopilotens läge i dag kommer med listan: vad den startat, eller varför den inte startat något.
@@ -476,7 +476,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           }
           endContent={
             <span className="flex items-center gap-1">
-              {start.fas === "igang" ? <Button size="sm" variant="secondary" label={text({ sv: "Följ körningen", en: "Follow the run" })} href={vag(start.s.jobbId)} /> : <Button size="sm" variant="secondary" label={text({ sv: "Till Leads", en: "To Leads" })} href={`${bas}/iris/leads`} />}
+              {start.fas === "igang" ? <Button size="sm" variant="secondary" label={text({ sv: "Följ körningen", en: "Follow the run" })} href={vag(start.s.jobbId)} /> : <Button size="sm" variant="secondary" label={text({ sv: "Till Leads", en: "To Leads" })} href={`${bas}/leads/alla`} />}
               <Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={stangStart} />
             </span>
           }
@@ -604,7 +604,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </div>
       )}
 
-      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} />
+      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} bas={bas} />
     </Sida>
   );
 }

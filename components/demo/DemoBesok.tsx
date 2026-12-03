@@ -8,11 +8,18 @@ import { useEffect } from "react";
  * Länken i utskicket skickar hit med `?besok=<token>`. Parametern tas bort ur
  * adressen direkt, så att den inte följer med när adressen kopieras eller
  * delas. Besöket skickas först vid första riktiga interaktionen: e-postskydd
- * öppnar länkar men skrollar och klickar inte, så ett besök betyder en
+ * öppnar länkar men klickar och skriver inte, så ett besök betyder en
  * människa. Ingen synlig UI, och inget fel får nå besökaren.
+ *
+ * Bara händelser som kräver en hand (klick, tangent, hjul, touch), och bara
+ * betrodda (`isTrusted`). `scroll` räknas inte: den avfyras också när sidan
+ * själv skrollar (ett #ankare, en återställd position, en vy som rullar fram
+ * ett avsnitt), och då hade en skanner som bara laddar sidan räknats som ett
+ * besök (rättat 2026-12-03, docs/crm/SPARAD-LANK.md). Skriptet på kundernas
+ * sajter (public/besok.js) följer samma regel.
  */
 
-const HANDELSER = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as const;
+export const HANDELSER = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 const TOKEN = /^[A-Za-z0-9_-]{6,64}$/;
 
 function skicka(token: string): void {
@@ -55,8 +62,8 @@ export function DemoBesok() {
     function taBort() {
       for (const h of HANDELSER) window.removeEventListener(h, vidInteraktion, true);
     }
-    function vidInteraktion() {
-      if (skickat) return;
+    function vidInteraktion(handelse: Event) {
+      if (skickat || !handelse.isTrusted) return;
       skickat = true;
       taBort();
       try {

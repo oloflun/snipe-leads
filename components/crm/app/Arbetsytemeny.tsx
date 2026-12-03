@@ -58,7 +58,7 @@ export function Arbetsytemeny({
   oppna,
   oppnaHjalp,
   hjalpVantar = 0,
-  bas = "/crm",
+  bas = "/dashboard",
   publikDemo = false
 }: Readonly<{
   tema: Tema;
@@ -68,7 +68,7 @@ export function Arbetsytemeny({
   oppnaHjalp?: () => void;
   /** Ärenden i hjälprutan som väntar på kunden (ett svar, eller att prova en rättning). */
   hjalpVantar?: number;
-  /** Roten vyerna ligger under: `/crm`, eller förhandsvisningens. */
+  /** Roten vyerna ligger under: `/dashboard`, eller förhandsvisningens. */
   bas?: string;
   /** Den publika demon (/demo): inget Installera som app (appen öppnar inloggningen, inte demon). */
   publikDemo?: boolean;

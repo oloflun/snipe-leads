@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Paket och avtal i Snajp CRM (steg 5.16, `/crm/admin/paket`, AD-100 till AD-105, IN-094,
+ * Paket och avtal i Snajp CRM (steg 5.16, `/admin/paket`, AD-100 till AD-105, IN-094,
  * IN-095, KV-171): alla kunders paket, tillägg och kontoläge på en sida, byggd som de
  * andra adminsidorna: en rad om fyra nyckeltal, två kort i bredd och tabellen i ett kort.
  * Kunden öppnas i en panel från höger (`?kund=<id>`), där paketet, Kvittohanteraren,
@@ -12,7 +12,7 @@
  * testkunderna, samma tal och samma skrivningar (lib/crm/adminpaketkalla.ts). Efter en
  * skrivning läses listan om, så att raden visar det som står i databasen.
  *
- * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/crm/admin/layout.tsx`),
+ * SEKRETESS: bara plattformsadmin. Grinden sitter i servern (`app/(app)/admin/layout.tsx`),
  * i adminproxyn och i varje action. Importera aldrig vyn i en vy en kund ser.
  */
 

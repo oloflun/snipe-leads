@@ -1,5 +1,5 @@
 /**
- * Testchatten i Kundtjänst (`/crm/kundtjanst/testchatt`, steg 5.8, SU-070 till
+ * Testchatten i Kundtjänst (`/dashboard/support/testchatt`, steg 5.8, SU-070 till
  * SU-088): logiken utan gränssnitt, prövad i chatt.test.ts. Inga `@/`-importer,
  * så att rotens testkörare kan läsa filen.
  *
@@ -17,6 +17,7 @@
  */
 import { POLL_FORSOK, fastext, pollpaus } from "../snajp/chattfas.ts";
 import { KUNDFELKODER } from "../leads/felkoder.ts";
+import { testlagetext } from "./felkoder.ts";
 
 export { POLL_FORSOK, fastext, pollpaus };
 
@@ -268,6 +269,10 @@ export function tolkaSandsvar(status: number, kropp: Kropp): Sandutfall {
   if (tenant) return { slag: "fel", text: tenant };
   const jobId = strang(k.job_id);
   if (status >= 200 && status < 300 && jobId) return { slag: "jobb", jobId };
+  // Testlägets spärrar (TESTLAGE.md § 2.4): dagens ärenden (429 `testlage_dagstak`, `tak: "arenden"`),
+  // meddelandena i ärendet (429 `testlage_meddelanden`) och widgetens 403 `testlage`: felkoder.ts egna texter.
+  const testlage = testlagetext(k.detail);
+  if (testlage) return { slag: "fel", text: testlage };
   // 429 (taken, budgeten) och 403 (avtalsgrinden) bär backendens kundvända mening:
   // FastAPI lägger den i `detail`, LLM-kvoten i `error`. Allt annat kan vara tekniskt.
   if (status === 429 || status === 403) {

@@ -1,5 +1,5 @@
 /**
- * Integrationerna i inställningarna (`/crm/installningar/integrationer`, steg 5.4,
+ * Integrationerna i inställningarna (`/dashboard/installningar/integrationer`, steg 5.4,
  * SU-107, SU-213, IN-160 till IN-165): kundens egna system som supportagenten får
  * som verktyg, HTTP-förfrågningar och MCP-servrar. IN-166 (agenten använder
  * integrationerna under ett ärende) är backend och byggs inte här: ytan ställer

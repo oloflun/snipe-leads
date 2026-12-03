@@ -8,7 +8,7 @@ import { arbetsytenyckel, lasBesked, sparaBesked, type Beskedslagring } from "@/
  * Nyckeln för det en vy sparar åt arbetsytan (lib/crm/sparatbesked.ts): sidans
  * identitet ur DashboardContext, med kundbesökets slug och sist namnet som
  * reserv. Med `bas` bär nyckeln också roten, så att förhandsvisningen, demon och
- * `/crm` aldrig läser varandras besked. Provutfallen (steg 5.4) använder den utan rot.
+ * `/dashboard` aldrig läser varandras besked. Provutfallen (steg 5.4) använder den utan rot.
  */
 export function useArbetsytenyckel(prefix: string, bas?: string): string {
   const { identitet, impersonation, workspaceName } = useDashboard();

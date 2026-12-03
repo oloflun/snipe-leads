@@ -35,11 +35,13 @@ def test_en_andrad_sokning_falls_i_stallet_for_att_ge_ett_falskt_gront(monkeypat
 
 
 def test_sokfragan_far_sidans_namn_nar_det_pekar_ut_ett_amne():
-    assert hjalp_sokprov.sokfraga("/crm/iris/utkast", "Hur godkänner jag det här?") == (CRM, "Hur godkänner jag det här? Utkast")
+    assert hjalp_sokprov.sokfraga("/dashboard/leads/utkast", "Hur godkänner jag det här?") == (CRM, "Hur godkänner jag det här? Utkast")
     # Namnet läggs inte till två gånger, och en översikt pekar inte ut något ämne.
+    assert hjalp_sokprov.sokfraga("/dashboard/leads/utkast", "Var är mina utkast?") == (CRM, "Var är mina utkast?")
+    assert hjalp_sokprov.sokfraga("/dashboard/leads", "Hur kör jag Iris?") == (CRM, "Hur kör jag Iris?")
+    # De gamla /crm-adresserna ger samma sida; den äldre arbetsytan känns bara igen på /settings (steg 7).
     assert hjalp_sokprov.sokfraga("/crm/iris/utkast", "Var är mina utkast?") == (CRM, "Var är mina utkast?")
-    assert hjalp_sokprov.sokfraga("/crm/iris", "Hur kör jag Iris?") == (CRM, "Hur kör jag Iris?")
-    assert hjalp_sokprov.sokfraga("/dashboard/leads", "Hur kör jag Iris?")[0] == KLASSISK
+    assert hjalp_sokprov.sokfraga("/settings/leads", "Hur kör jag Iris?")[0] == KLASSISK
 
 
 def test_domen_over_en_fraga():

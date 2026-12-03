@@ -14,7 +14,10 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
-import { PROXYKODER } from "@/lib/crm/felkoder";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { Testlagesrad, useTaketText, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
+import { PROXYKODER, TESTLAGE_TEXT, testlagetext } from "@/lib/crm/felkoder";
+import { testlageKod } from "@/lib/snajp/testlage";
 import { kundfelkod } from "@/lib/leads/felkoder";
 import { lista, rader, type Overskrivningar, type Startad, type Startsvar } from "@/lib/crm/iris/korning";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -77,9 +80,22 @@ function serverfel(detail: unknown): { falt: Partial<Record<Falt, string>>; ovri
  */
 // `test` (steg 5.16, LK-134, AD-092): adminens Testkörningar startar samma körning märkt `is_test`, som dagens
 // LeadsRunForm isTest. Den räknas aldrig som kundvolym, och arbetsytans sparade målgrupp rörs inte.
-export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void; test?: boolean }>) {
+// Testläget (steg 7 C, docs/crm/TESTLAGE.md § 2.6): antalet går inte över `max_leads_per_korning`, en rad i
+// dialogen säger gränsen, körningar kvar i dag och att utkasten inte skickas, och när taket är nått är
+// starten stängd med skälet och tiden. Efter varje start läses läget om (`lasOm`), så att talet följer med.
+export function KorIris({
+  oppen,
+  stang,
+  startad,
+  test = false,
+  bas = "/dashboard"
+}: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void; test?: boolean; bas?: string }>) {
   const { text, locale } = useLocale();
   const { impersonation } = useDashboard();
+  const { lasOm } = useTestlage();
+  const testgrans = useTestlagesgrans("iris");
+  const taket = useTaketText();
+  const maxAntal = testgrans.grans ?? 200;
   const etik = icpEtiketter(locale);
   const [antal, setAntal] = useState("3");
   // Utkast är standard: Iris levererar leads med utkast (Alunix 2026-09-29). Bara research är ett val.
@@ -109,7 +125,7 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
   const tal = (v: string) => (v.trim() && Number.isFinite(Number(v.trim())) ? Number(v.trim()) : undefined);
   const aktivaFilter = LISTFALT.filter((k) => lista(listor[k])).length + (tal(min) != null ? 1 : 0) + (tal(max) != null ? 1 : 0) + (egnaBolag.length ? 1 : 0);
   const n = Number(antal);
-  const antalOk = Number.isInteger(n) && n >= 1 && n <= 200;
+  const antalOk = Number.isInteger(n) && n >= 1 && n <= maxAntal;
 
   function overskrivningar(): Overskrivningar | null {
     // Tomma fält skickas inte: null betyder "använd den sparade målgruppen", inte "inga branscher".
@@ -125,7 +141,11 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
 
   function kontrollera(): Partial<Record<Falt, string>> {
     const f: Partial<Record<Falt, string>> = {};
-    if (!antalOk) f.antal = text({ sv: "Ange ett helt antal från 1 till 200.", en: "Enter a whole number from 1 to 200." });
+    if (!antalOk) {
+      f.antal = testgrans.aktiv
+        ? text({ sv: `Ange ett helt antal från 1 till ${maxAntal}. Det är gränsen i testläget.`, en: `Enter a whole number from 1 to ${maxAntal}. That is the limit in test mode.` })
+        : text({ sv: "Ange ett helt antal från 1 till 200.", en: "Enter a whole number from 1 to 200." });
+    }
     for (const [k, v] of [["min", min], ["max", max]] as const) {
       const x = tal(v);
       if (v.trim() && (x == null || !Number.isInteger(x) || x < 0)) f[k] = text({ sv: "Ange ett helt tal, 0 eller mer.", en: "Enter a whole number, 0 or more." });
@@ -151,7 +171,7 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
 
   async function starta(e: React.FormEvent) {
     e.preventDefault();
-    if (skickar) return;
+    if (skickar || testgrans.slut) return;
     setAllmant(null);
     const lokala = kontrollera();
     if (Object.keys(lokala).length) {
@@ -178,6 +198,20 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
       });
       const kropp = (await svar.json().catch(() => null)) as (Startsvar & { detail?: unknown; error?: string; kod?: string }) | null;
       if (!svar.ok) {
+        // Testlägets spärrar (§ 2.4): gränsen per körning vid fältet, dagens tak överst. Läget läses om
+        // i båda fallen, så att raden i dialogen och banderollen visar det backenden nu säger.
+        const testkod = testlageKod(kropp?.detail);
+        if (testkod) {
+          lasOm();
+          if (testkod === "testlage_max") {
+            const grans = Number((kropp?.detail as { grans?: unknown } | undefined)?.grans) || maxAntal;
+            visaFel({ antal: text({ sv: `I testläget ger en körning högst ${grans} leads. Beställ ${grans} eller färre.`, en: `In test mode a run gives at most ${grans} leads. Order ${grans} or fewer.` }) });
+          } else {
+            // Dagstaket (`tak` är namnet, talet står i `per_dygn`) och övriga koder: felkoder.ts egna texter.
+            setAllmant(text(testlagetext(kropp?.detail) ?? TESTLAGE_TEXT));
+          }
+          return;
+        }
         // En känd felkod (saknar_produkt, saknar_beskrivning) på kundens språk; serverns text är svensk.
         const kod = kundfelkod(kropp);
         if (kod) {
@@ -196,6 +230,8 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
         return;
       }
       if (omfattning === "research_and_draft") sparaStruktur(struktur);
+      // En startad körning räknas mot testlägets tak: läs om läget (gör inget utanför testläget).
+      lasOm();
       // `fase: soker`: ett sökjobb som vyn följer. Annars barnjobben direkt (äldre väg).
       startad(
         kropp?.fase === "soker"
@@ -282,7 +318,9 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
                       inputMode="numeric"
                       value={antal}
                       onChange={(v) => {
-                        setAntal(v.replace(/[^\d]/g, "").slice(0, 3));
+                        const siffror = v.replace(/[^\d]/g, "").slice(0, 3);
+                        // I testläget går fältet inte över gränsen per körning.
+                        setAntal(testgrans.aktiv && Number(siffror) > maxAntal ? String(maxAntal) : siffror);
                         if (fel.antal) setFel((f) => ({ ...f, antal: undefined }));
                       }}
                       width="100%"
@@ -292,7 +330,9 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
                   </div>
                   {/* Förklaringen står under raden, så att de två fälten hamnar på samma höjd. */}
                   <p className="-mt-2 text-[0.8125rem] text-ink-muted sm:col-span-2 sm:row-start-2">
-                    {text({ sv: "1 till 200. Räknar leverbara leads, inte bolag som prövas.", en: "1 to 200. Counts deliverable leads, not companies tried." })}
+                    {testgrans.aktiv
+                      ? text({ sv: `1 till ${maxAntal} i testläget. Räknar leverbara leads, inte bolag som prövas.`, en: `1 to ${maxAntal} in test mode. Counts deliverable leads, not companies tried.` })
+                      : text({ sv: "1 till 200. Räknar leverbara leads, inte bolag som prövas.", en: "1 to 200. Counts deliverable leads, not companies tried." })}
                   </p>
                   <div data-falt="omfattning" className="sm:col-start-2 sm:row-start-1">
                     <Selector
@@ -384,10 +424,12 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
                 ) : null}
               </div>
 
-              {besked ? (
-                <p className="crm-kallkort rounded-[12px] px-4 py-3 text-[0.875rem] leading-relaxed text-ink2" role="note">
-                  {besked}
-                </p>
+              {/* Testlägets rad står i samma sammanfattning, som en andra rad (taket nått: i stället för beskedet). */}
+              {(besked && !testgrans.slut) || testgrans.aktiv ? (
+                <div className="crm-kallkort flex flex-col gap-1.5 rounded-[12px] px-4 py-3 text-[0.875rem] leading-relaxed text-ink2" role="note">
+                  {besked && !testgrans.slut ? <span className="block">{besked}</span> : null}
+                  <Testlagesrad slag="iris" bas={bas} />
+                </div>
               ) : null}
             </form>
           </LayoutContent>
@@ -396,7 +438,15 @@ export function KorIris({ oppen, stang, startad, test = false }: Readonly<{ oppe
           <LayoutFooter>
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} isDisabled={skickar} />
-              <Button type="submit" form="crm-kor-iris" variant="primary" label={test ? text({ sv: "Starta testkörning", en: "Start test run" }) : text({ sv: "Starta körningen", en: "Start the run" })} isLoading={skickar} />
+              <Button
+                type="submit"
+                form="crm-kor-iris"
+                variant="primary"
+                label={test ? text({ sv: "Starta testkörning", en: "Start test run" }) : text({ sv: "Starta körningen", en: "Start the run" })}
+                isLoading={skickar}
+                isDisabled={testgrans.slut}
+                tooltip={testgrans.slut ? taket(testgrans) : undefined}
+              />
             </HStack>
           </LayoutFooter>
         }

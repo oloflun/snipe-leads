@@ -15,10 +15,12 @@ import {
   faltForFel,
   godkannKropp,
   granskningsordning,
+  hamtningar,
   handelseUtfall,
   helaKronor,
   innevarandeManad,
   isoVecka,
+  kanRensa,
   kategoriAv,
   kronor,
   mandagar,
@@ -26,6 +28,7 @@ import {
   momsPerSats,
   namnAv,
   obetalda,
+  omvandPeriod,
   ore,
   over,
   periodFor,
@@ -227,6 +230,54 @@ test("utfallen i klartext, ental och flertal", () => {
   assert.equal(exportfilnamn(null, "2026-11-01", "2026-11-30"), "kvitton-2026-11-01-2026-11-30.csv");
   assert.match(rensatext(3, 1).sv, /3 underlag raderas.*1 underlag utan datum.*inte att ångra/);
   assert.match(rensatext(1, 0).en, /^1 document will be deleted/);
+});
+
+test("en avbruten uppladdning säger vad som inte hann bekräftas", () => {
+  assert.equal(uppladdningstext({ in: 2, fel: [], kvar: ["c.pdf"] }).sv, "2 filer kom in, 1 fil hann inte bekräftas.");
+  assert.equal(
+    uppladdningstext({ in: 0, fel: [{ filnamn: "a.pdf", skal: { sv: "x", en: "x" } }], kvar: ["b.pdf", "c.pdf"] }).en,
+    "0 files got in, 1 file did not get in, 2 files were not confirmed."
+  );
+  assert.equal(uppladdningstext({ in: 1, fel: [], kvar: [] }).sv, "1 fil kom in.");
+});
+
+test("Rensa bara när listan är den visade periodens (KV-30)", () => {
+  const p = { fran: "2026-11-01", till: "2026-11-30" };
+  const bas = { far: true, laddar: false, fel: false, antal: 12, rensar: false, period: p };
+  assert.equal(kanRensa(bas), true);
+  assert.equal(kanRensa({ ...bas, laddar: true }), false, "medan listan laddas efter ett periodbyte");
+  assert.equal(kanRensa({ ...bas, fel: true }), false, "efter ett hämtfel");
+  assert.equal(kanRensa({ ...bas, antal: 0 }), false);
+  assert.equal(kanRensa({ ...bas, far: false }), false);
+  assert.equal(kanRensa({ ...bas, rensar: true }), false);
+  assert.equal(kanRensa({ ...bas, period: { fran: "2026-12-01", till: "2026-11-30" } }), false, "omvänd period");
+  assert.equal(omvandPeriod({ fran: "2026-12-01", till: "2026-11-30" }), true);
+  assert.equal(omvandPeriod(p), false);
+  assert.equal(omvandPeriod({ fran: "2026-11-30", till: "2026-11-30" }), false);
+});
+
+test("bara senaste hämtningen för den visade perioden får skriva", () => {
+  const h = hamtningar();
+  const nov = "2026-11-01|2026-11-30";
+  const okt = "2026-10-01|2026-10-31";
+  h.visa(nov);
+  const a = h.starta(nov);
+  assert.ok(a != null);
+  // Perioden byts till oktober medan novembers svar är på väg: novembers svar kastas.
+  h.visa(okt);
+  assert.equal(h.galler(a, nov), false);
+  // Ett anrop från en gammal closure (novembers period) startar inte och stör inte oktobers.
+  const b = h.starta(okt);
+  assert.equal(h.starta(nov), null);
+  assert.ok(b != null && h.galler(b, okt));
+  // Två anrop för samma period: det äldre kastas, det nyare gäller.
+  const c = h.starta(okt);
+  assert.ok(c != null);
+  assert.equal(h.galler(b, okt), false);
+  assert.equal(h.galler(c, okt), true);
+  // Samma period igen (en ny rendering) gör inget ogiltigt.
+  h.visa(okt);
+  assert.equal(h.galler(c, okt), true);
 });
 
 test("förhandsvisningen visar kvittovyerna bara för plattformsadmin, aldrig i demon", () => {

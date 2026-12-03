@@ -155,7 +155,7 @@ function skrivAdress(andra: Record<string, string | null>) {
  * Bolaget öppnar leadets panel (`?lead=`), där samtalen står i historiken (LU-171).
  * Beteendet följer dagens `components/leads/Samtalslista.tsx`; formen är verktygslådans.
  */
-export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -442,7 +442,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={PhoneOff} size="lg" color="secondary" />}
       title={text({ sv: "Ringlistan är tom", en: "The call list is empty" })}
       description={text({ sv: "Bolag utan mejladress men med telefon och namngiven VD hamnar här efter en körning.", en: "Companies with no email address but a phone number and a named CEO land here after a run." })}
-      actions={<Button label={text({ sv: "Till körningarna", en: "To the runs" })} variant="secondary" href={`${bas}/iris/korningar`} />}
+      actions={<Button label={text({ sv: "Till körningarna", en: "To the runs" })} variant="secondary" href={`${bas}/leads/korningar`} />}
     />
   );
 

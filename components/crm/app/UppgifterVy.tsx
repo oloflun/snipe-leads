@@ -100,7 +100,7 @@ function useNamn(rader: Uppgift[]) {
  * öppnar uppgiftens panel med affären och kunden (Antons punkt 8, 2026-11-28),
  * också från översikten.
  */
-export function UppgifterVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function UppgifterVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();

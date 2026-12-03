@@ -2,7 +2,7 @@
  * Det som en vy sparar i webbläsaren åt arbetsytan: nyckeln och det senaste
  * beskedet (Lärande, Ärenden) som står kvar en kvart efter en omladdning.
  *
- * Nyckeln bär arbetsytans identitet OCH roten (`bas`): `/crm`, förhandsvisningen
+ * Nyckeln bär arbetsytans identitet OCH roten (`bas`): `/dashboard`, förhandsvisningen
  * och demon har samma påhittade arbetsyta (ingen identitet, samma namn), och ett
  * besked med en artikelrubrik ur förhandsvisningen får aldrig stå över en riktig
  * arbetsytas lista, inte heller vid ett kundbesök inom en kvart. Steg 5.4 gjorde

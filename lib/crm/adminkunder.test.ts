@@ -14,6 +14,7 @@ import {
   bladdring,
   flikUr,
   hamtarKedja,
+  iTestlage,
   kontolage,
   kontolagen,
   korningsetikett,
@@ -183,4 +184,20 @@ test("kundsidan visas bara för plattformsadmin, aldrig i demovyn eller den publ
   assert.equal(adminvyVisas("admin/kunder/x", admin, true), false);
   assert.equal(adminvyVisas("admin/kunder/x", { isPlatformAdmin: false, vy: "admin" }, false), false);
   assert.equal(adminvyVisas("admin/kunder/x", { isPlatformAdmin: true, vy: "demo" }, false), false);
+});
+
+test("steg 7: testläget läses ur fältet testlage, och en lyft testkund är en riktig kund", () => {
+  assert.equal(iTestlage({ slug: "testkund-a", testlage: true }), true);
+  assert.equal(iTestlage({ slug: "testkund-a", testlage: false }), false);
+  assert.equal(iTestlage({ slug: "testkund-a" }), true);
+  assert.equal(iTestlage({ slug: "kund" }), false);
+  // Den gamla delade testytan har aldrig testläge i backenden, men är ingen kund.
+  assert.equal(iTestlage({ slug: "testkund", testlage: false }), true);
+  const lyft = { id: "l", slug: "testkund-lyft", avtal_signerat: null, trial_slut: "2027-02-02", testlage: false };
+  const kvar = { id: "k", slug: "testkund-kvar", avtal_signerat: null, trial_slut: null, testlage: true };
+  assert.deepEqual(provperioder([lyft, kvar], IDAG).map((r) => r.id), ["l"]);
+  assert.equal(kundtal([lyft, kvar], IDAG).kunder, 1);
+  assert.equal(kundtal([lyft, kvar], IDAG).iTrial, 1);
+  assert.equal(kontolage({ slug: "testkund-lyft", status: "aktiv", testlage: false }), "aktiv");
+  assert.equal(kontolage({ slug: "testkund-kvar", status: "aktiv", testlage: true }), "testyta");
 });

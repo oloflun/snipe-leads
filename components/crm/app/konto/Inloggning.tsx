@@ -12,6 +12,7 @@ import { BegarLank, type BegarAtgard } from "@/components/crm/app/konto/Aterstal
 import { Beskedsregion, Kontorubrik, Losenordsfalt, UTAN_HANTERARE, fokuseraForsta, medAtgardsfel } from "@/components/crm/app/konto/delar";
 import { Kontoram } from "@/components/crm/app/konto/Kontoram";
 import { ATGARDSFEL, TVAFAKTOR_KRAVS, adressbesked, inloggningsfel, svarsbesked, type Falt, type Text as Tvasprakig } from "@/lib/crm/inloggning";
+import { VAG_PARAM, lasVag, medVag } from "@/lib/crm/registrering";
 import { useLocale } from "@/lib/i18n";
 import type { signInWithOAuth, signInWithPassword, signUpWithPassword } from "@/lib/actions/auth";
 import type { Tema } from "@/lib/tema";
@@ -31,8 +32,7 @@ import type { Tema } from "@/lib/tema";
  * `begarAterstallning` = `requestPasswordReset`, `oauthInloggning` =
  * `signInWithOAuth`. Komponenten importerar ingen serveråtgärd. Den navigerar inte
  * heller själv: ett lyckat svar bär `url` (servern har räknat ut målet: `?next=`
- * genom `sakerNasta`, plattformsadmin till /admin, växlade kunder till Snajp CRM
- * genom lib/vaxling.ts), och komponenten anropar `oppna(url, slag)`. I appen är
+ * genom `sakerNasta`, plattformsadmin till /admin, kunden till /dashboard), och komponenten anropar `oppna(url, slag)`. I appen är
  * det `oppnaEfterIdentitetsbyte` för en inloggning (INV-SEC-014: en hård
  * navigering, inget kvar av förra kontot) och `window.location.assign` för en
  * OAuth-leverantör.
@@ -89,6 +89,8 @@ export function Inloggning({
   const fraga = useSearchParams();
   // `/dashboard` och inte en av dess flikar, som i dag. Servern prövar värdet (sakerNasta).
   const nasta = fraga.get("next") ?? "/dashboard";
+  // Valet från demons banderoll (`?vag=testa`, lib/crm/registrering.ts): följer med till onboardingen.
+  const vag = lasVag(fraga.get(VAG_PARAM));
   const [lage, setLage] = useState<Lage>(fraga.get("mode") === "signup" ? "signup" : "login");
   const [namn, setNamn] = useState("");
   const [epost, setEpost] = useState("");
@@ -142,7 +144,7 @@ export function Inloggning({
         if (lage === "signup") {
           // Lyckas det svarar servern med /onboarding, som öppnas hårt.
           const svar = await skapaKonto(epost.trim(), losenord, namn.trim());
-          if (svar.success && svar.url) oppna(svar.url, "identitet");
+          if (svar.success && svar.url) oppna(medVag(svar.url, vag), "identitet");
           else if (!svar.success) setFel(svarsbesked(svar, { sv: "Något gick fel. Försök igen.", en: "Something went wrong. Try again." }));
           return;
         }
@@ -163,7 +165,9 @@ export function Inloggning({
     setFel(null);
     starta(() =>
       medAtgardsfel(async () => {
-        const svar = await oauthInloggning(provider, nasta);
+        // Skapa konto med ett val: leverantören leder tillbaka till onboardingen med valet. Ett konto
+        // som redan är klart skickas därifrån till startsidan (redirectIfOnboarded).
+        const svar = await oauthInloggning(provider, lage === "signup" && vag ? medVag("/onboarding", vag) : nasta);
         if (svar.success && svar.url) return oppna(svar.url, "leverantor");
         setFel(svarsbesked(svar, { sv: "Inloggningen kunde inte startas.", en: "Sign-in could not be started." }));
       }, () => setFel(ATGARDSFEL))
