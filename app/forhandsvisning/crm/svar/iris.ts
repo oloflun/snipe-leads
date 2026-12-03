@@ -20,7 +20,7 @@
  */
 
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
-import { BOLAG, exempelutkast } from "./iris-utkast";
+import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
 
 export type Rad = {
   id: string;
@@ -152,15 +152,22 @@ function tidslinje(r: Rad) {
   return [...egna, ...bas].sort((a, b) => (a.nar < b.nar ? 1 : -1));
 }
 
+/**
+ * Utkasten för bolag utanför BOLAG: de som en körning startad i förhandsvisningen
+ * eller demon hittar (svar/korningsbolag.ts lägger dem här när de skapas).
+ */
+export const EGNA_UTKAST = new Map<string, Exempelutkast>();
+const utkastFor = (namn: string): Exempelutkast => exempelutkast(namn) ?? EGNA_UTKAST.get(namn)!;
+
 /** Gör färdigt ett jobb som hunnit bli klart (research eller utkast), som jobbkön hade gjort. */
 export function framat() {
   for (const r of RADER) {
     if (!r.klart_vid || r.klart_vid > Date.now()) continue;
     if (r.jobb === "research") {
-      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: exempelutkast(r.company_name).signal, senaste_handelse_at: new Date().toISOString() });
+      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: utkastFor(r.company_name).signal, senaste_handelse_at: new Date().toISOString() });
     }
     if (r.jobb === "research" || r.jobb === "utkast") {
-      const eget = exempelutkast(r.company_name);
+      const eget = utkastFor(r.company_name);
       Object.assign(r, {
         utkast_status: "vantar",
         utkast_skal: null,

@@ -6,6 +6,7 @@ import { berikaAlla } from "@/lib/admin/exempeldata";
 import { beraknaKundstatistik } from "@/lib/admin/statistik";
 import { listEvents, listTenants, unwrap } from "@/lib/data/admin";
 import { AdminVyhuvud } from "@/components/admin/AdminVyhuvud";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,10 @@ export const maxDuration = 60;
 /** Händelsetaket. Fullt svar => talen i felsektionen prefixas "minst". */
 const HANDELSETAK = 300;
 
-export default async function Page() {
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Sokparametrar> }>) {
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin/kunder", await searchParams);
   // Parallellt: två oberoende backendanrop, och sidan är redan den
   // långsammaste i adminytan när backenden vaknar.
   const [tenantsSvar, eventsSvar] = await Promise.all([

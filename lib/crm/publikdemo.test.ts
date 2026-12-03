@@ -83,8 +83,10 @@ test("demons vyer är förhandsvisningens, och en okänd adress finns inte", () 
 
 test("sidan frågar registret med demons läge, så adminens sektioner svarar 404", () => {
   const sidan = las("app/demo/[[...slug]]/page.tsx");
-  assert.match(sidan, /sektionTillaten\(sektion, PUBLIK_DEMOLAGE\)/);
-  assert.match(sidan, /if \(!kandVy\(vy, sektionFinns\)\) notFound\(\);/);
+  // Läget är den publika demons konstant med de valda produkterna (lib/demo/produkt.ts: demolage).
+  assert.match(sidan, /const lage = demolage\(produkter\);/);
+  assert.match(sidan, /sektionTillaten\(sektion, lage\)/);
+  assert.match(sidan, /if \(!kandVy\(vy, sektionFinns\) \|\| !vynFinnsFor\(vy, produkter\)\) notFound\(\);/);
 });
 
 test("den gamla demons adresser leder till samma sak i den nya", () => {
@@ -154,17 +156,21 @@ test("sidan rör varken session eller databas, och läser inget läge ur adresse
   for (const forbjudet of ["resolveDashboardState", "getWorkspaceContext", "getServerSession", "auth()", "sql(", "requirePlatformAdmin"]) {
     assert.ok(!kod.includes(forbjudet), forbjudet);
   }
-  assert.match(kod, /bas=\{DEMO_BAS\}/);
+  // Roten är `/demo`, eller en produkts demo under den (lib/demo/produkt.ts).
+  assert.match(kod, /const bas = demobas\(led\);/);
+  assert.match(kod, /bas=\{bas\}/);
   assert.match(kod, /publik: true/);
   assert.match(kod, /notFoundOnTenant\(\)/);
   // Förhandsvisningens lägen i adressen (kundbesök, läsroll, adminens demovy, tillägget) gäller inte här.
   for (const lage of ['ett("besok") === "1"', 'ett("roll")', 'ett("demo")', 'ett("tillagg")', 'ett("produkter")']) assert.ok(!kod.includes(lage), lage);
-  assert.match(kod, /lagen=\{\{ kund: true, besok: false, lasare: false, demo: null, produkter: null, publik: true \}\}/);
+  // Bara produkterna kommer ur adressen, och bara ur produktledet (lib/demo/produkt.ts).
+  assert.match(kod, /lagen=\{\{ kund: true, besok: false, lasare: false, demo: null, produkter: led \? \[\.\.\.produkter\] : null, publik: true \}\}/);
 });
 
 test("vyn ger demon kundens läge, ingen hjälpruta och banderollen", () => {
   const vyn = las("app/forhandsvisning/crm/Forhandsvisning.tsx");
-  assert.match(vyn, /if \(l\.publik\) return PUBLIK_DEMOLAGE;/);
+  // Den publika demons konstant, i en produkts demo med bara produkterna utbytta (demolage).
+  assert.match(vyn, /if \(l\.publik\) return l\.produkter \? demolage\(l\.produkter\.filter\(.*\)\) : PUBLIK_DEMOLAGE;/);
   assert.match(vyn, /hjalp=\{!lagen\.publik && /);
   assert.match(vyn, /publikDemo=\{lagen\.publik === true\}/);
   assert.match(vyn, /const iForhandsvisning = arPahittadYta\(window\.location\.pathname\);/);

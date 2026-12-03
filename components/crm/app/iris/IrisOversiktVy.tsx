@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { FilePen, Inbox, List as ListIcon, Play, Radar, Upload } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -14,6 +15,9 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { isoVecka } from "@/lib/crm/isovecka";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
+import { usePagar } from "@/components/crm/app/pagar/PagarKalla";
+import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
+import type { Pagarslag } from "@/lib/crm/pagar";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Lage, type Vantelage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
@@ -83,6 +87,8 @@ const DYGN = 864e5;
 const PERIOD = 28 * DYGN;
 /** Körningarna hämtas en gång, så många som ändpunkten lämnar (leads.py: lista_korningar, högst 100). */
 const KORNINGAR_MAX = 100;
+/** Pågår nu-widgetens slag (pagar/PagarWidget.tsx): bara körningarna. */
+const KORNINGSLAG: Pagarslag[] = ["korning"];
 const VECKOR = 12;
 
 /** Körningarna de senaste 28 dygnen, räknade som dagens Aktivitet (irisTal): läge och typ. */
@@ -204,6 +210,8 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
   // Pågår nu: bara läget Pågår, som ringen; de väntande (letar vidare, köad, pausad) för sig.
   const pagande = allaKorningar.data ? pagarNu(allaKorningar.data) : null;
+  // Widgeten i foten visar en körning som går: då säger meningen "Iris arbetar" inget den inte redan säger.
+  const widgetenGar = usePagar().poster.some((p) => p.slag === "korning" && p.lage === "pagar");
   /** En väntande körning i Pågår nu-raden, med ental och flertal. */
   const vanteord = (l: Vantelage, n: number): string => {
     const t = tal(n);
@@ -213,6 +221,14 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     return text({ sv: `${t} avbryts`, en: `${t} cancelling` });
   };
   const listor = useSvar(hamtaListor);
+  // En körning som blir klar (rutan Pågår eller Körningar säger det) läses in igen, så att Pågår nu, ringarna
+  // och Senaste körningarna står i samma läge som widgeten i foten.
+  const lasOmKorningar = allaKorningar.igen;
+  useEffect(() => {
+    const lyssnare = () => lasOmKorningar();
+    window.addEventListener("snipra:leads-korning-klar", lyssnare);
+    return () => window.removeEventListener("snipra:leads-korning-klar", lyssnare);
+  }, [lasOmKorningar]);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
   const decimal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -440,6 +456,12 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
                     <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande.pagar)}</dd>
                   </dl>
+                  {/* Körningen som går, som widget (Antons beställning 2026-12-03): förloppet och Se körningen direkt
+                      här. Bara medan något pågår eller nyss blev klart; annars står raden under som förut. */}
+                  <div className="crm-pagar-ram pb-1 pt-1">
+                    <PagarWidget slag={KORNINGSLAG} />
+                  </div>
+                  {pagande.vantar.length === 0 && pagande.pagar > 0 && widgetenGar ? null : (
                   <Text type="supporting" color="secondary">
                     {pagande.vantar.length > 0
                       ? `${[text({ sv: `${tal(pagande.pagar)} pågår`, en: `${tal(pagande.pagar)} running` }), ...pagande.vantar.map((v) => vanteord(v.lage, v.antal))].join(", ")}.${text({ sv: " Följ förloppet i Körningar.", en: " Follow the progress in Runs." })}`
@@ -447,6 +469,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                         ? text({ sv: "Iris arbetar. Följ förloppet i Körningar.", en: "Iris is working. Follow the progress in Runs." })
                         : text({ sv: "Ingen körning är igång.", en: "No run is going." })}
                   </Text>
+                  )}
                 </div>
               ) : undefined
             }

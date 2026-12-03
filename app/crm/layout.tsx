@@ -6,6 +6,7 @@ import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { requireOnboarded } from "@/lib/auth/onboarding-gate";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 import { TEMA_COOKIE, parseTema } from "@/lib/tema";
+import { crmForAdmin } from "@/lib/vaxling";
 import { narCrmForInloggad } from "@/lib/vaxling-server";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
@@ -65,6 +66,7 @@ export default async function CrmLayout({ children }: Readonly<{ children: React
         arbetsyta={state.workspaceName ?? undefined}
         hjalp={state.signedIn && !state.isDemo && state.vy !== "demo"}
         notiser={state.signedIn && !state.isDemo}
+        tillArbetsytan={!crmForAdmin()}
       >
         {children}
       </CrmRam>

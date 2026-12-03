@@ -19,6 +19,8 @@ import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
 import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
+import type { Pagarslag } from "@/lib/crm/pagar";
 import { avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
 import { TillaggSaknas, useCrmlage } from "@/components/crm/app/Tillagg";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -54,6 +56,10 @@ const ORTSURVAL = 500;
 
 /** Så långt fram Väntar på dig ser: en vecka, och allt som redan passerat. */
 const FRAMAT_DAGAR = 7;
+
+/** Widgetens slag per kort (pagar/PagarWidget.tsx): samtalen i Väntar på dig, körningarna i Leads. */
+const SAMTALSLAG: Pagarslag[] = ["samtal"];
+const KORNINGSLAG: Pagarslag[] = ["korning"];
 
 type Crmdata = { oversikt: Oversikt; anslutningar: Record<string, Anslutning> };
 type Irisuppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
@@ -488,6 +494,10 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </span>
       }
     >
+      {/* Ett samtal där kunden väntar på en människa står överst (Antons beställning 2026-12-03): det väntar
+          på dig mer än något annat här. Widgeten ritas bara medan ett samtal väntar eller nyss slutat vänta. */}
+      <div className="flex flex-col gap-4">
+      <PagarWidget slag={SAMTALSLAG} />
       {okant ? (
         <Radskelett />
       ) : harCrm && uppgifter.fel && !uppgifter.data ? (
@@ -517,6 +527,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           ))}
         </ul>
       )}
+      </div>
     </Panelkort>
   );
 
@@ -571,18 +582,30 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           ) : (
             <Skeleton width="100%" height={200} radius={3} />
           )}
-          {k && kl ? (
-            <ul className="-mx-2 flex flex-col border-t border-ink/[0.07] pt-2">
-              <Kortrad
-                href={`${bas}/iris/korningar/${encodeURIComponent(k.job_id)}`}
-                rubrik={text({ sv: "Senaste körningen", en: "Latest run" })}
-                under={utfallText(k, text)}
-                ton={LAGE[kl].prick}
-                pulserar={kl === "pagar"}
-                tid={k.completed_at ?? k.created_at}
-              />
-            </ul>
-          ) : null}
+          {/* Senaste körningen som widget (Antons beställning 2026-12-03): levande med förloppet medan Iris
+              arbetar, utfallet en stund när hon blivit klar, och annars det senaste lugnt. Samma läge som rutan
+              i sidofältet (pagar/PagarKalla.tsx). Raden som stod här är reserven innan läget hämtats. */}
+          <div className="crm-pagar-ram border-t border-ink/[0.07] pt-3">
+            <PagarWidget
+              slag={KORNINGSLAG}
+              senast
+              alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/iris/korningar` }}
+              reserv={
+                k && kl ? (
+                  <ul className="-mx-2 flex flex-col">
+                    <Kortrad
+                      href={`${bas}/iris/korningar/${encodeURIComponent(k.job_id)}`}
+                      rubrik={text({ sv: "Senaste körningen", en: "Latest run" })}
+                      under={utfallText(k, text)}
+                      ton={LAGE[kl].prick}
+                      pulserar={kl === "pagar"}
+                      tid={k.completed_at ?? k.created_at}
+                    />
+                  </ul>
+                ) : null
+              }
+            />
+          </div>
         </div>
       </Panelkort>
     );
@@ -668,6 +691,9 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         hoger={<Kortlank label={text({ sv: "Support-översikt", en: "Support overview" })} href={`${bas}/kundtjanst`} />}
         fot={supportFot}
       >
+        {/* Utan Leads och tillägget finns inget Väntar på dig: då står samtalet som väntar här, överst i Support. */}
+        <div className="flex flex-col gap-4">
+        {harVantar ? null : <PagarWidget slag={SAMTALSLAG} />}
         {support.fel && !s ? (
           <Kortfel igen={support.igen} />
         ) : s ? (
@@ -683,6 +709,7 @@ export function OversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         ) : (
           <Skeleton width="100%" height={200} radius={3} />
         )}
+        </div>
       </Panelkort>
     );
   }

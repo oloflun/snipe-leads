@@ -25,6 +25,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
+import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
@@ -55,6 +56,7 @@ import { svaraKvitton } from "./svar/kvitton";
 import { svaraOverlamnade } from "./svar/overlamnade";
 import { svaraKanaler } from "./svar/kanaler";
 import { svaraIntegrationer } from "./svar/integrationer";
+import { justeraPagar } from "./svar/pagar";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1553,7 +1555,8 @@ function fangaAnrop() {
     if (testchatt) return testchatt;
     // De överlämnade samtalen (steg 5.9): `/chattar` har inga andra svar.
     const overlamnade = iForhandsvisning ? svaraOverlamnade(url, init) : null;
-    if (overlamnade) return overlamnade;
+    // Rutan Pågår (svar/pagar.ts): `?pagar=<läge>` justerar samtalen, körningarna och synken nedan.
+    if (overlamnade) return justeraPagar(url, init, overlamnade);
     // Kanalerna och integrationerna i inställningarna (steg 5.4): `/kanaler` och `/integrationer` har inga andra svar.
     const kopplingar = iForhandsvisning ? (svaraKanaler(url, init) ?? svaraIntegrationer(url, init)) : null;
     if (kopplingar) return kopplingar;
@@ -1582,13 +1585,13 @@ function fangaAnrop() {
     const uppfoljningar = iForhandsvisning ? (svaraUppfoljningar(url, init) ?? svaraSamtal(url, init)) : null;
     if (uppfoljningar) return uppfoljningar;
     const korningar = iForhandsvisning ? svaraKorningar(url, init) : null;
-    if (korningar) return korningar;
+    if (korningar) return justeraPagar(url, init, korningar);
     const utkast = iForhandsvisning ? svaraUtkast(url, init) : null;
     if (utkast) return utkast;
     const iris = iForhandsvisning ? svaraIris(url, init) : null;
     if (iris) return iris;
     const galler = iForhandsvisning && url.pathname.startsWith("/api/snajp-support/crm");
-    if (galler) return svara(url, init);
+    if (galler) return justeraPagar(url, init, svara(url, init));
     // Inget anrop lämnar förhandsvisningen (steg 6.1, UI-29): appens API och server
     // actions som inget svar ovan fångat får 404 med en tydlig kod (lib/crm/forhandsvisning.ts).
     const rubriker = init?.headers ?? (in_ instanceof Request ? in_.headers : undefined);
@@ -1611,7 +1614,7 @@ export type Forhandslage = {
   produkter: string[] | null;
   /** `?listtillagg=saknas`: arbetsytan saknar tillägget Leadslistor (steg 4.9). Standard: tillägget finns. */
   utanListtillagg?: boolean;
-  /** Den publika demon (/demo): kundens nivå, alla lägen ovan avstängda. Sätts av sidan, aldrig ur adressen. */
+  /** Den publika demon (/demo): kundens nivå, alla lägen ovan avstängda utom `produkter`, som sidan sätter ur produktledet. */
   publik?: boolean;
 };
 
@@ -1621,7 +1624,8 @@ export type Forhandslage = {
  * Ett påhittat läge, aldrig en riktig session: ingen identitet att jämföra mot.
  */
 function lage(l: Forhandslage): DashboardState {
-  if (l.publik) return PUBLIK_DEMOLAGE;
+  // Den publika demon: dess konstant, och i en produkts demo (`/demo/bara-leads`) bara de produkterna (lib/demo/produkt.ts).
+  if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
   const admin = !l.kund && !l.lasare && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {

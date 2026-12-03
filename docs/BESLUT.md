@@ -9,6 +9,45 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-03 — Demon, och rutan för det som pågår (Anton)
+
+**Demons fyra frågor** (`docs/crm/bestallningar/ui-steg-5-20.md`, öppna sedan 2026-11-28). Antons svar, ordagrant:
+
+> 1. CRM:et med med exempeldatan därirfrån. 2. Skippa den sidan helt, innehållet där täcks av Listor i
+> CRM:et 3. Notis i Snajp och mejl till oss 4. CRM:ets totala översikt, testkund får egen/separat vy
+> utifrån vald produkt.
+
+Vad det betyder i koden:
+
+1. **Den öppna demon `/demo`** visar CRM:et med förhandsvisningens exempeldata. Det är redan så sedan
+   2026-11-30 (`app/demo/[[...slug]]/page.tsx`); demoläget i Iris-vyerna och översikten behöver därför
+   ingen egen exempeldata utöver den.
+2. **`/demo/crm` tas bort.** Listor i CRM:et (`/demo/iris/listor`) täcker innehållet. Adressen leder dit.
+3. **Demoförfrågningarna** från `/boka-demo` ger en notis i Snajp till plattformsadmin och ett mejl till
+   Snajp. Ingen lista i CRM:et och inget Cal.com. Det löser också att personuppgifter samlades in utan att
+   någon såg dem.
+4. **`/duo-demo`** visar CRM:ets totala översikt i demoläge. En testkund får en egen vy utifrån den
+   produkt den valt (bara Leads, bara Support eller båda), inte alltid Duo.
+
+**Rutan i sidofältet.** Antons ord, med bild på Leads-listan där rutan "HubSpot, synkar nu" täcker menyn:
+
+> Exempelrutan för synkstatus blockerar fortfarande en betydande del av listan och behöver gå att klicka
+> bort, men det är också att det syns där, gör även så att det mest aktuella, tex en pågående supportchatt
+> eller körning syns på det sättet för kunden, och även tydligare och mer interaktivt i översikten, som en
+> mobilwidget.
+
+Vad det betyder i koden: rutan nere i sidofältet får aldrig skymma menyn och går att stänga. Den visar det
+mest aktuella som pågår för kunden (synken, en pågående körning, ett supportsamtal som väntar), inte bara
+synken. Översikten visar samma sak tydligare och går att trycka på, i form av en widget. Det byggs in i det
+som redan står där ("Pågår nu" och "Väntar på dig"), inte som en ny ruta ovanpå (regeln 2026-11-24).
+
+**Växlingen för hela appen.** Anton 2026-12-02: "fortsätt tills allt är den befintliga appen är helt
+ersatt i det nya gränssnittet och klar för att köras skarpt". Beställningen `ui-steg-6-1.md` skrevs
+2026-11-29 med "Bara Leads". Orkestratören har därför låtit växlingens kod täcka varje gammal adress som
+har en byggd motsvarighet i `/crm`, bakom flaggor som står av. Ingen flagga sätts utan Antons ord.
+
+---
+
 ## 2026-12-02 — Anton tar över bygget, och en PR mot main (Sebbe)
 
 **Beslutet (Sebbes ord 2026-12-02).** "när du är klar med detta så comiita, pusha och gör en pr till main och

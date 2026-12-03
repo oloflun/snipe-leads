@@ -201,7 +201,11 @@ async function startsidaFor(userId: string | null, nextPath: string): Promise<st
   if (await saknarKravdTvafaktor(userId)) {
     return "/settings/tvafaktor";
   }
-  return tillAdmin ? nextPath : "/admin";
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 är adminens startsida
+  // Admin-översikten i Snajp CRM. Ett uttryckligt `next` under /admin leds dit av
+  // adminytans layout. Med flaggan av /admin, som förut.
+  const { adminStartsida } = await import("@/lib/vaxling");
+  return tillAdmin ? nextPath : adminStartsida();
 }
 
 export async function signUpWithPassword(

@@ -17,7 +17,7 @@ import { TEMA_COOKIE } from "@/lib/tema";
  * - kakor: lib/tema.ts, lib/routes.ts (SCOPE_COOKIE), lib/vy.ts, Auth.js
  *   (lib/auth.ts, standardnamnen ur @auth/core)
  * - lagring: lib/i18n.tsx, components/InstalleraApp.tsx,
- *   components/snajp/SupportChat.tsx, components/crm/CrmDemo.tsx,
+ *   components/snajp/SupportChat.tsx,
  *   components/demo/DemoBesok.tsx, lib/leads/struktur.ts,
  *   components/leads/LeadsRunForm.tsx, components/kvitton/KvittoYta.tsx,
  *   lib/leads/utskicksjobb.ts
@@ -94,10 +94,6 @@ const T = {
   demoSession: {
     sv: "en slumpad identitet för chatten på våra produktsidor, så att samtalet hänger ihop medan fliken är öppen. Själva samtalet sparas hos oss, knutet till den identiteten.",
     en: "a random identity for the chat on our product pages, so that the conversation holds together while the tab is open. The conversation itself is stored with us, linked to that identity."
-  },
-  crm: {
-    sv: "CRM-demons inställningar och den kundlista du själv laddar upp i demon. Sparas när demon öppnas. Listan stannar i din webbläsare och skickas inte till oss.",
-    en: "the CRM demo's settings and any customer list you upload to the demo yourself. Stored when the demo is opened. The list stays in your browser and is not sent to us."
   },
   inloggadLagring: {
     sv: "När du är inloggad sparas dessutom några arbetsval och pågående jobb, så att du ser förloppet igen efter en omladdning:",
@@ -231,9 +227,6 @@ export function CookiesSida() {
         </li>
         <li>
           <strong>snajp.demo.session</strong> ({text(T.sessionslagring)}): {text(T.demoSession)}
-        </li>
-        <li>
-          <strong>snajp-demo-crm</strong> ({text(T.lokal)}): {text(T.crm)}
         </li>
       </ul>
       <p>{text(T.inloggadLagring)}</p>

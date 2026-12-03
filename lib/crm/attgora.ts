@@ -644,6 +644,7 @@ export function kolank(ko: Ko, bas: string, idag: Date = new Date()): string | n
   if (ko === "leadsvar") return `${bas}/iris/konversationer?vy=inkommande`;
   if (ko === "utkast") return `${bas}/iris/utkast`;
   if (ko === "samtal") return `${bas}/iris/samtal`;
-  if (bas === "/demo") return null;
+  // Också en produkts demo (`/demo/bara-leads`, lib/demo/produkt.ts).
+  if (bas === "/demo" || bas.startsWith("/demo/")) return null;
   return `${bas}/kvitton/underlag?urval=granska&fran=${lokaltDatum(new Date(idag.getTime() - 365 * DYGN))}&till=${lokaltDatum(idag)}`;
 }

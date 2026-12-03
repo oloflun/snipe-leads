@@ -6,6 +6,7 @@ import { KostnadOversikt } from "@/components/admin/KostnadOversikt";
 import { cn } from "@/lib/utils";
 import { listRuns, unwrap, type RunRow } from "@/lib/data/admin";
 import { AdminVyhuvud } from "@/components/admin/AdminVyhuvud";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -35,7 +36,10 @@ const TAK = 200;
 // serialiserades in i sidan (uppmätt 2026-10-09) för tabeller som bara läser
 // tokens, kund och tid.
 
-export default async function Page() {
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Sokparametrar> }>) {
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin/agentanvandning", await searchParams);
   const [bokforing, support, ...leadsDelar] = await Promise.all([
     listRuns(`?agent_type=bookkeeping&limit=${TAK}&sammandrag=true`),
     listRuns(`?agent_type=support&limit=${TAK}&sammandrag=true`),

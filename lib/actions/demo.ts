@@ -1,9 +1,22 @@
 "use server";
 
+import { after } from "next/server";
+import { backendBas } from "@/app/api/snajp-support/_lib";
+import { meddelaSnajp } from "@/lib/demo/forfragan";
+import { skickaTillBackenden } from "@/lib/felrapport-server";
 import { hasDatabase, sql } from "@/lib/db";
 
 /**
  * Demobokningen — skrivvägen.
+ *
+ * ## Notisen och mejlet till Snajp (Antons beslut 2026-12-03)
+ *
+ * "Notis i Snajp och mejl till oss": en sparad förfrågan går efter svaret till
+ * besökaren (`after`) vidare till backenden (lib/demo/forfragan.ts), som gör
+ * den till ett plattformsärende i adminytan och mejlar Snajp. Faller det når
+ * felet oss genom felrapporten, och förfrågan finns ändå kvar i tabellen.
+ * Mejlet går till Snajp, aldrig till besökaren: det finns fortfarande inget
+ * bekräftelsemejl, och texten nedan lovar inget.
  *
  * ## `sql()` och inte `sqlAsUser()`
  *
@@ -21,9 +34,7 @@ import { hasDatabase, sql } from "@/lib/db";
  * inte av sig igen.
  *
  * Bekräftelsen säger därför vad som FAKTISKT händer — förfrågan är sparad och
- * vi svarar från en människa. Vill man ha automatisk bekräftelse och
- * kalendersynk är Cal.com vägen dit; sätt NEXT_PUBLIC_CAL_LANK, så tar
- * bokningssidan den vägen i stället och det här formuläret visas inte alls.
+ * vi svarar från en människa. Cal.com är bortvalt (Antons beslut 2026-12-03).
  */
 
 export type Bokningsresultat = { ok: boolean; fel?: string };
@@ -84,14 +95,27 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
        values ($1, $2, $3, $4, $5, $6)`,
       [namn, foretag || null, epost, onskadTid || null, meddelande || null, kalla]
     );
-    return { ok: true };
   } catch (orsak) {
     // Orsaken loggas serverside; besökaren får inte se ett SQL-fel. Men de får
-    // en väg vidare, för deras ärende är fortfarande giltigt.
+    // en väg vidare, för deras ärende är fortfarande giltigt. Felet når Snajp
+    // genom felrapporten, utan besökarens uppgifter.
     console.error("bokaDemo: kunde inte spara förfrågan", orsak);
+    after(() =>
+      skickaTillBackenden({ kalla: "webbserver", kod: 500, vag: "/boka-demo", metod: "POST", feltyp: "demoforfragan_sparad" }).catch(() => undefined)
+    );
     return {
       ok: false,
       fel: "Något gick fel när vi skulle spara förfrågan. Mejla oss så tar vi det den vägen."
     };
   }
+
+  // Sparad. Notisen och mejlet till Snajp går efter svaret, så att besökaren
+  // inte väntar på dem, och de kan inte längre ta förfrågan ifrån besökaren.
+  after(() =>
+    meddelaSnajp(
+      { namn, foretag, epost, onskad_tid: onskadTid, meddelande, kalla },
+      { fetch, bas: backendBas(), nyckel: process.env.SNAJP_MASTER_API_KEY, rapportera: skickaTillBackenden }
+    )
+  );
+  return { ok: true };
 }

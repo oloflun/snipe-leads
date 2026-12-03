@@ -18,6 +18,19 @@ const RAKNARE_MS = 60_000;
 const HANDELSE = "snajp:overlamnade";
 let monteradeVyer = 0;
 
+/**
+ * Listan räknaren senast läste, för rutan Pågår (components/crm/app/pagar/): samma
+ * hämtning, inget eget anrop. Null innan första läsningen. `LISTHANDELSE` sänds
+ * varje gång den byts.
+ */
+const LISTHANDELSE = "snajp:overlamnade-lista";
+let senasteLista: Chatt[] | null = null;
+export const overlamnadeLista = () => senasteLista;
+export function foljOverlamnadeLista(lyssnare: () => void): () => void {
+  window.addEventListener(LISTHANDELSE, lyssnare);
+  return () => window.removeEventListener(LISTHANDELSE, lyssnare);
+}
+
 /** Vyn säger hur många som väntar, varje gång listan lästs. */
 export function meddelaOverlamnade(antal: number) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<number>(HANDELSE, { detail: antal }));
@@ -36,7 +49,10 @@ export function useOverlamnade(aktiv: boolean): number {
   const hamta = useCallback(async () => {
     try {
       const s = await arendeAnrop<{ chattar?: Chatt[] }>("/chattar");
-      setAntal(antalVantar(Array.isArray(s?.chattar) ? s.chattar : []));
+      const lista = Array.isArray(s?.chattar) ? s.chattar : [];
+      setAntal(antalVantar(lista));
+      senasteLista = lista;
+      window.dispatchEvent(new Event(LISTHANDELSE));
     } catch {
       // En räknare som inte går att läsa visar ingenting, inte ett gammalt tal.
       setAntal(0);

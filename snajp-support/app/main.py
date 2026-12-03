@@ -36,6 +36,7 @@ from .api import (
     crm,
     crm_v1,
     demo,
+    demoforfragningar,
     drafts,
     drift,
     felrapporter,
@@ -529,6 +530,9 @@ app.include_router(admin_listor.router)
 app.include_router(hjalp.router)
 app.include_router(plattformsarenden.router)
 app.include_router(felrapporter.router)
+# Demoförfrågningarna från /boka-demo: en notis (plattformsärende) och ett mejl
+# till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
+app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)

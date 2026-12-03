@@ -6,6 +6,7 @@ import { Insynsvy, type KorningVal } from "@/components/admin/insyn/Insynsvy";
 import { KundHuvud } from "@/components/admin/KundHuvud";
 import { Sidhuvud, chip, chipAktiv, chipInaktiv, chiplista, meta } from "@/components/ui";
 import { getInsyn, listRuns, listTenants, unwrap } from "@/lib/data/admin";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -45,6 +46,9 @@ export default async function Page({
   searchParams
 }: Readonly<{ params: Promise<{ id: string }>; searchParams: Promise<{ agent?: string }> }>) {
   const { id } = await params;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm(`/admin/kunder/${encodeURIComponent(id)}/insyn`, await searchParams);
   const { agent: valdAgent } = await searchParams;
   const agent = valdAgent === "support" ? "support" : "leads";
 

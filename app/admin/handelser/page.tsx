@@ -9,6 +9,7 @@ import { Panelrubrik } from "@/components/dashboard/OversiktPaneler";
 import { panelKort } from "@/components/ui";
 import { ADMIN } from "@/lib/admin/sprak";
 import { cn } from "@/lib/utils";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,9 @@ export default async function Page({
   searchParams
 }: Readonly<{ searchParams: Promise<Record<string, string | undefined>> }>) {
   const params = await searchParams;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin/handelser", params);
   // Vitlista och inte rå genomsläppning: `level` går rakt in i en query mot
   // backenden, och en parameter som kommer ur URL:en ska inte kunna vara vad
   // som helst bara för att den råkar tolkas snällt i andra änden.

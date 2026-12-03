@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { getPlatformAdmin } from "@/lib/auth/admin";
 import { sqlAsUser } from "@/lib/db";
+import { STARTSIDA_CRM, adminStartsida, crmForAdmin } from "@/lib/vaxling";
 import { VY_COOKIE, kundVyVarde } from "@/lib/vy";
 
 /**
@@ -67,7 +68,8 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
       console.error("log_admin_impersonation:", (error as Error).message);
     }
 
-    return { url: "/dashboard" };
+    // Växlingen (steg 6.1, UI-19): med CRM_FOR_ADMIN=1 öppnas kundbesöket i Snajp CRM.
+    return { url: crmForAdmin() ? STARTSIDA_CRM : "/dashboard" };
   }
 
   const till = val === "demo" ? "demo" : "admin";
@@ -78,5 +80,8 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
     maxAge: 60 * 60 * 24 * 30
   });
 
-  return { url: till === "demo" ? "/dashboard" : "/admin" };
+  // Växlingen (steg 6.1, UI-19): med CRM_FOR_ADMIN=1 landar vybytet i Snajp CRM, demovyn
+  // på översikten och adminvyn i Admin-översikten. Med flaggan av som förut.
+  if (till === "demo") return { url: crmForAdmin() ? STARTSIDA_CRM : "/dashboard" };
+  return { url: adminStartsida() };
 }

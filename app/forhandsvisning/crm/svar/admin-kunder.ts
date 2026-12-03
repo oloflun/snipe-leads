@@ -15,8 +15,8 @@
  *
  * Lägen i adressen (`?kund=`): `fel` (proxyn svarar 503 på profilen, registret och insynen),
  * `tom` (inga kontakter, inga körningar, tomt register), `main` (flytten svarar som utanför
- * development), `flyttfel` (flyttvägen svarar med fel), `migration` (tilläggens migration
- * saknas). Ett fält vars text innehåller `[fel]` får ett fel när det sparas.
+ * development), `flyttfel` (flyttvägen svarar med fel), `migration` (tilläggens och lägets migrationer
+ * saknas), `ytaav` (växlingen avstängd i miljön: kortet Gränssnitt ritas inte). Ett fält vars text innehåller `[fel]` får ett fel när det sparas.
  *
  * Exempel: allt är påhittat och märkt som exempel här och bara här. Domänen är `.test`,
  * telefonserien 070-174 06 xx och personerna heter Kim Exempel och liknande.
@@ -361,6 +361,9 @@ export function svaraAdminKunder(url: URL, init?: RequestInit): Promise<Response
 // ---------------------------------------------------------------------------
 
 const TILLAGG = new Map<string, string[]>();
+/** Kundens gränssnitt (steg 6.1, X-13). Kunden som slutar på 1 är redan flyttad. */
+const YTOR = new Map<string, "crm" | "klassisk">();
+const ytaFor = (id: string) => YTOR.get(id) ?? (id.endsWith("1") ? "crm" : "klassisk");
 const tillaggFor = (id: string) => TILLAGG.get(id) ?? (id.endsWith("1") ? ["leadlists", "crm", "inbox"] : id.endsWith("2") ? ["vision"] : []);
 const felIText = (falt: Record<string, unknown>) => Object.values(falt).some((v) => typeof v === "string" && v.includes("[fel]"));
 
@@ -394,6 +397,20 @@ export const FORHANDS_ADMINKUNDKALLA: Adminkundkalla = {
     await vanta(() => null, 500);
     TILLAGG.set(tenantId, addons);
     return { success: true, addons: addons as never };
+  },
+  // `?kund=ytaav`: växlingen är avstängd i miljön (CRM_FOR_KUNDER av), och kortet ritas inte.
+  // `?kund=migration` gäller också läget (migration 169 saknas).
+  async hamtaYta(tenantId) {
+    await vanta(() => null, 250);
+    if (lage() === "ytaav") return { fel: "avstangd" };
+    if (lage() === "migration") return { fel: "migrationSaknas" };
+    return { yta: ytaFor(tenantId) };
+  },
+  async sattYta(tenantId, yta) {
+    await vanta(() => null, 500);
+    if (yta !== "crm" && yta !== "klassisk") return { fel: "okantLage" };
+    YTOR.set(tenantId, yta);
+    return { yta };
   },
   async sattAktiv(tenantId, active, orsak) {
     await vanta(() => null, 700);
