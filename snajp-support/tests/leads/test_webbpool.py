@@ -314,3 +314,38 @@ async def test_pagespeed_dator_ar_gratisreserven_for_skarmbilden(monkeypatch):
     monkeypatch.setattr(webbrevision, "_psi_nyckel", lambda: False)
     rev = await webbrevision.revidera("https://exempel.se", {})
     assert strategier == ["mobile"] and rev["bildkalla"] == "pagespeed_mobil"
+
+
+def test_dolj_lista_gommer_bara_webbpoolens_kalla():
+    """INV-SEC-008: en kund utan bedömningen ser aldrig att en lista kom ur
+    webbpoolen. Andra listor är orörda."""
+    pool = {"id": "1", "titel": "T", "kalla": "webbpool"}
+    assert webbpool.dolj_lista(pool) == {"id": "1", "titel": "T", "kalla": webbpool.NEUTRAL_KALLA}
+    assert pool["kalla"] == "webbpool", "originalet ändras inte"
+    for kalla in ("sok", "kombinerad", "import", "crm", "saljlista"):
+        assert webbpool.dolj_lista({"kalla": kalla}) == {"kalla": kalla}
+    rad = {"company_name": "X", "lan": "hallands-lan", "webbniva": "akut", "webbrevision": {},
+           "source_name": "webbpool", "signal_detalj": "Akut"}
+    assert webbpool.dolj_listrad(rad) == {"company_name": "X", "source_name": None, "signal_detalj": None}
+
+
+def test_varje_kundvag_med_listhuvuden_gar_genom_grinden():
+    """INV-SEC-008, vakten: en kundväg (inte admin_*) som läser listhuvuden
+    ur lagringen ska gömma webbpoolens källa med webbpool.dolj_lista, och en
+    som läser listrader ska gömma bedömningen med dolj_listrad. En ny väg som
+    glömmer grinden fäller testet. Undantag står här med skälet."""
+    api = Path(__file__).resolve().parents[2] / "app" / "api"
+    #: Läser listrader utan att svara med dem: importens dubblettkontroll
+    #: (leads_suite) och kampanjens mottagare, som går genom den grindade
+    #: _befordra_listrad (leads_kampanjer).
+    bara_internt = {"leads_suite.py", "leads_kampanjer.py"}
+    fel = []
+    for fil in sorted(api.glob("*.py")):
+        if fil.name.startswith("admin_"):
+            continue
+        kod = fil.read_text(encoding="utf-8")
+        if "list_lead_lists(" in kod and "dolj_lista(" not in kod:
+            fel.append(f"{fil.name}: list_lead_lists utan webbpool.dolj_lista")
+        if "list_lead_list_items(" in kod and fil.name not in bara_internt and "dolj_listrad(" not in kod:
+            fel.append(f"{fil.name}: list_lead_list_items utan webbpool.dolj_listrad")
+    assert not fel, "; ".join(fel)

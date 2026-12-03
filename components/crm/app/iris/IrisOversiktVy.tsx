@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { FilePen, Inbox, List as ListIcon, Play, Radar, Upload } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -14,6 +15,9 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { isoVecka } from "@/lib/crm/isovecka";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
+import { usePagar } from "@/components/crm/app/pagar/PagarKalla";
+import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
+import type { Pagarslag } from "@/lib/crm/pagar";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Lage, type Vantelage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
@@ -83,6 +87,8 @@ const DYGN = 864e5;
 const PERIOD = 28 * DYGN;
 /** Körningarna hämtas en gång, så många som ändpunkten lämnar (leads.py: lista_korningar, högst 100). */
 const KORNINGAR_MAX = 100;
+/** Pågår nu-widgetens slag (pagar/PagarWidget.tsx): bara körningarna. */
+const KORNINGSLAG: Pagarslag[] = ["korning"];
 const VECKOR = 12;
 
 /** Körningarna de senaste 28 dygnen, räknade som dagens Aktivitet (irisTal): läge och typ. */
@@ -201,7 +207,12 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // Körningarna hämtas en gång (som dagens Aktivitet, högst 100): de tre senaste, ringarna och veckorna ur samma svar.
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
-  const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  // Körningarna widgeten högst upp visar medan de går (pagar/PagarWidget.tsx): de står inte en gång till i
+  // Senaste körningarna, som då bara visar de avslutade (orkestratorns granskning 2026-12-03).
+  const pagarPoster = usePagar().poster;
+  const iWidgeten = new Set(pagarPoster.filter((p) => p.slag === "korning" && p.lage === "pagar").map((p) => p.id.slice("korning:".length)));
+  const widgetenGar = iWidgeten.size > 0;
+  const senasteKorningar = allaKorningar.data ? allaKorningar.data.filter((r) => !iWidgeten.has(r.job_id)).slice(0, 3) : null;
   // Pågår nu: bara läget Pågår, som ringen; de väntande (letar vidare, köad, pausad) för sig.
   const pagande = allaKorningar.data ? pagarNu(allaKorningar.data) : null;
   /** En väntande körning i Pågår nu-raden, med ental och flertal. */
@@ -213,6 +224,14 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     return text({ sv: `${t} avbryts`, en: `${t} cancelling` });
   };
   const listor = useSvar(hamtaListor);
+  // En körning som blir klar (rutan Pågår eller Körningar säger det) läses in igen, så att Pågår nu, ringarna
+  // och Senaste körningarna står i samma läge som widgeten i foten.
+  const lasOmKorningar = allaKorningar.igen;
+  useEffect(() => {
+    const lyssnare = () => lasOmKorningar();
+    window.addEventListener("snipra:leads-korning-klar", lyssnare);
+    return () => window.removeEventListener("snipra:leads-korning-klar", lyssnare);
+  }, [lasOmKorningar]);
   const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
   const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
   const decimal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -280,6 +299,13 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             />
           </Grid>
         </Grid>
+
+        {/* Pågår nu (Antons beställning 2026-12-03, "tydligare och mer interaktivt i översikten"): körningen som
+            går, eller som nyss blev klar, som widget direkt under nyckeltalen, i samma form som i Leads-kortet på
+            Översikten. Syns bara då; annars står sidan som förut. Talet Pågår nu står kvar i Senaste körningarna. */}
+        <div className="crm-pagar-ram">
+          <PagarWidget slag={KORNINGSLAG} alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/iris/korningar` }} />
+        </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Panelkort
@@ -440,6 +466,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
                     <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande.pagar)}</dd>
                   </dl>
+                  {pagande.vantar.length === 0 && pagande.pagar > 0 && widgetenGar ? null : (
                   <Text type="supporting" color="secondary">
                     {pagande.vantar.length > 0
                       ? `${[text({ sv: `${tal(pagande.pagar)} pågår`, en: `${tal(pagande.pagar)} running` }), ...pagande.vantar.map((v) => vanteord(v.lage, v.antal))].join(", ")}.${text({ sv: " Följ förloppet i Körningar.", en: " Follow the progress in Runs." })}`
@@ -447,6 +474,7 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                         ? text({ sv: "Iris arbetar. Följ förloppet i Körningar.", en: "Iris is working. Follow the progress in Runs." })
                         : text({ sv: "Ingen körning är igång.", en: "No run is going." })}
                   </Text>
+                  )}
                 </div>
               ) : undefined
             }
@@ -455,6 +483,11 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               <Kortfel igen={korningar.igen} />
             ) : !senasteKorningar ? (
               <Radskelett antal={3} />
+            ) : senasteKorningar.length === 0 && widgetenGar ? (
+              // Den enda körningen går och står i widgeten överst: här står bara de avslutade.
+              <Text type="supporting" color="secondary">
+                {text({ sv: "Ingen körning har avslutats än. Den som går står överst på sidan.", en: "No run has finished yet. The one running is at the top of the page." })}
+              </Text>
             ) : senasteKorningar.length === 0 ? (
               <EmptyState
                 isCompact

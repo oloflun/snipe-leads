@@ -138,13 +138,23 @@ export type Veckoserie = { nyckel: string; namn: Localized; farg: string; ton: T
 /**
  * Veckografen: två serier som staplar bredvid varandra per vecka, en axel.
  * Förklaringen står överst med periodens summa per serie.
+ *
+ * `axel` (steg 5.13) ger y-axeln en egen bredd och ett eget format, för tal som inte
+ * ryms på 36 px (kronor: "10 tkr"). Tipset och förklaringen visar alltid hela talet.
  */
 export function Veckograf({
   veckor,
   serier,
   etikett,
-  hojd = 220
-}: Readonly<{ veckor: ({ week: string } & Record<string, number | string | null | undefined>)[]; serier: Veckoserie[]; etikett: Localized; hojd?: number }>) {
+  hojd = 220,
+  axel
+}: Readonly<{
+  veckor: ({ week: string } & Record<string, number | string | null | undefined>)[];
+  serier: Veckoserie[];
+  etikett: Localized;
+  hojd?: number;
+  axel?: { bredd?: number; format?: (n: number) => string };
+}>) {
   const { text, locale } = useLocale();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const varde = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -167,7 +177,7 @@ export function Veckograf({
           <BarChart data={veckor} barGap={2} barCategoryGap="22%" margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="oklch(var(--ink) / 0.08)" />
             <XAxis dataKey="week" tickLine={false} axisLine={false} tick={{ fill: "oklch(var(--ink-muted))", fontSize: 12 }} interval="preserveStartEnd" minTickGap={12} />
-            <YAxis tickLine={false} axisLine={false} allowDecimals={false} tick={{ fill: "oklch(var(--ink-muted))", fontSize: 12 }} width={36} />
+            <YAxis tickLine={false} axisLine={false} allowDecimals={false} tick={{ fill: "oklch(var(--ink-muted))", fontSize: 12 }} width={axel?.bredd ?? 36} tickFormatter={axel?.format} />
             <DiagramTips
               cursor={{ fill: "oklch(var(--ink) / 0.05)", radius: 6 }}
               wrapperStyle={TIPSLAGER}

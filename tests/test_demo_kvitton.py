@@ -152,7 +152,8 @@ def test_demon_ar_nabar():
     # översikt i stället för en 404, så att en gammal länk landar rätt.
     demosida = (ROT / "app" / "demo" / "[[...slug]]" / "page.tsx").read_text(encoding="utf-8")
     gamla = (ROT / "lib" / "crm" / "forhandsvisning.ts").read_text(encoding="utf-8")
-    assert "gammalDemoadress(slug" in demosida and 'kvitton: "oversikt"' in gamla, (
+    # Vägen efter produktledet (lib/demo/produkt.ts, steg 5.22) är den som tolkas som en gammal adress.
+    assert "gammalDemoadress(vag" in demosida and 'kvitton: "oversikt"' in gamla, (
         "/demo/kvitton leder ingenstans."
     )
     komponent = (ROT / "components" / "kvitton" / "KvittoDemo.tsx").read_text(encoding="utf-8")

@@ -35,11 +35,14 @@ import {
   Megaphone,
   MessageCircle,
   MessagesSquare,
+  Package,
   Phone,
   PhoneCall,
   Plug,
   Radar,
+  Receipt,
   RefreshCw,
+  ScrollText,
   SlidersHorizontal,
   Target,
   Users,
@@ -69,7 +72,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
 /** CRM:ets vyer. Samma nycklar som adressen: `/crm/<vy>`. */
-export type Objekt = "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "synk" | "sparrar" | "utvecklare" | "installningar";
+export type Objekt = "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "kvitton" | "synk" | "sparrar" | "utvecklare" | "installningar" | "paket" | "logg";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
   oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
@@ -105,12 +108,17 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   overlamnade: { ton: "ockra", ikon: HandHelping, namn: { sv: "Överlämnade", en: "Handed over" } },
   // Lärande (/crm/larande, steg 5.11): agenternas förslag. Sigill, med glödlampan; den står utanför menyn och möter inget annat sigill.
   larande: { ton: "sigill", ikon: Lightbulb, namn: { sv: "Lärande", en: "Learning" } },
+  // Kvitton (/crm/kvitton, steg 5.13): mineral med kvittot, som kategorin Kvitton i sidofältet. Vilande, bara plattformsadmin.
+  kvitton: { ton: "mineral", ikon: Receipt, namn: { sv: "Kvitton", en: "Receipts" } },
   synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
   // Ockra, som Översikt: också de står i var sin sektion.
   sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
   utvecklare: { ton: "mineral", ikon: Code2, namn: { sv: "Utvecklare", en: "Developers" } },
   // Inställningar (steg 4.5, /crm/installningar/iris): mineral, som Inställningar i sidofältets fot.
-  installningar: { ton: "mineral", ikon: SlidersHorizontal, namn: { sv: "Inställningar", en: "Settings" } }
+  installningar: { ton: "mineral", ikon: SlidersHorizontal, namn: { sv: "Inställningar", en: "Settings" } },
+  // Plattformens Paket och avtal och Logg (steg 5.16, /crm/admin/paket och /crm/admin/logg): som posterna i sidofältet.
+  paket: { ton: "ockra", ikon: Package, namn: { sv: "Paket och avtal", en: "Plans and contracts" } },
+  logg: { ton: "sigill", ikon: ScrollText, namn: { sv: "Logg", en: "Log" } }
 };
 
 /** Klassen som bär en tons tre värden (färg, platta, textsäker ton). */

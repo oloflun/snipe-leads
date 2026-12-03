@@ -1,4 +1,5 @@
 import { SettingsSection } from "@/components/settings/SettingsSection";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,12 @@ export const dynamic = "force-dynamic";
  * SettingsSection, precis som på kundens yta.
  */
 export default async function Page({
-  params
-}: Readonly<{ params: Promise<{ slug?: string[] }> }>) {
+  params,
+  searchParams
+}: Readonly<{ params: Promise<{ slug?: string[] }>; searchParams: Promise<Sokparametrar> }>) {
   const { slug = [] } = await params;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm(`/admin/installningar/${slug.join("/")}`, await searchParams);
   return <SettingsSection slug={slug} />;
 }

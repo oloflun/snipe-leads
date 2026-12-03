@@ -19,6 +19,7 @@ import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
 import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
 import { RADER, framat, type Rad } from "./iris";
+import { nyaKorningsrader } from "./korningsbolag";
 
 type Tratt = { namn: string; steg: string; skal: string; belagg?: string | null };
 type Korning = Record<string, unknown> & { mal: number; levererade: number; undersokta: number; pagaende: number; klar: boolean; tratt: Tratt[]; jobs: { job_id: string; prospect_id: string; company_name: string }[] };
@@ -380,7 +381,11 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
           klart: Date.now() + 6000,
           result: () => ({ korning: k, jobs: [] }),
           steg: () => {
-            Object.assign(k, { undersokta: 4, pagaende: 2, rundor: 1, jobs: jobb([16, 23]), tratt: tratt(2, 4) });
+            // Sökningen hittade nya bolag (svar/korningsbolag.ts): de står överst i Iris leads under
+            // Research pågår och får sina utkast en efter en. När exempelbolagen tagit slut: som förut.
+            const nya = nyaKorningsrader(limit);
+            const hittade = nya.length ? nya.map((r) => ({ job_id: nyttId(), prospect_id: r.id, company_name: r.company_name })) : jobb([16, 23]);
+            Object.assign(k, { undersokta: 4 + nya.length, pagaende: Math.max(1, nya.length), rundor: 1, jobs: hittade, tratt: tratt(2, 4) });
             Object.assign(rad, { status: "processing", korning: k, updated_at: new Date().toISOString() });
           }
         });

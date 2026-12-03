@@ -62,6 +62,32 @@ export const KANDA_VYER = [
 ] as const;
 
 /**
+ * Plattformsadminens vyer (steg 5.14): bara i förhandsvisningen, bara när den som tittar
+ * är plattformsadmin och inte i demovyn. De står INTE i `KANDA_VYER`, så att den publika
+ * demon aldrig känner dem (`kandVy` svarar falskt och sidan 404).
+ */
+export const ADMINVYER = ["admin", "admin/kunder", "admin/paket", "admin/logg"] as const;
+
+/** En kunds sida under Kunder (steg 5.15): `admin/kunder/<id>`. */
+export const ADMINKUND = /^admin\/kunder\/[^/]+$/;
+
+/** Visar förhandsvisningen adminvyn: en adminvy, ett adminläge, och aldrig den publika demon. */
+export function adminvyVisas(vy: string, lage: Pick<DashboardState, "isPlatformAdmin" | "vy">, publik: boolean): boolean {
+  return !publik && ((ADMINVYER as readonly string[]).includes(vy) || ADMINKUND.test(vy)) && lage.isPlatformAdmin && lage.vy !== "demo";
+}
+
+/**
+ * Kvittons vyer (steg 5.13): produkten är vilande och når bara plattformsadmin (KV-01, AD-139),
+ * aldrig i demovyn och aldrig i den publika demon. Som adminvyerna står de inte i `KANDA_VYER`.
+ * Saknar arbetsytan produkten visar vyn själv förklaringen (KV-03, `?produkter=` styr den).
+ */
+export const KVITTOVYER = ["kvitton", "kvitton/underlag", "kvitton/assistenten"] as const;
+
+export function kvittovyVisas(vy: string, lage: Pick<DashboardState, "isPlatformAdmin" | "vy">, publik: boolean): boolean {
+  return !publik && (KVITTOVYER as readonly string[]).includes(vy) && lage.isPlatformAdmin && lage.vy !== "demo";
+}
+
+/**
  * Finns vyn: en känd vy, en körnings eller en listas egen sida, eller en
  * inställningssektion. Förhandsvisningen visar översikten för en okänd väg; den
  * publika demon svarar 404, eftersom den är öppen och får länkas till.

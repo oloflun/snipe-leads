@@ -3,6 +3,7 @@ import { Portfoljvy } from "@/components/admin/Portfoljvy";
 import { Sidhuvud } from "@/components/ui";
 import { berikaAlla } from "@/lib/admin/exempeldata";
 import { listTenants, unwrap } from "@/lib/data/admin";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,10 @@ export const maxDuration = 60;
  * Sidan hämtar och felhanterar; Portfoljvy räknar och renderar. Delningen gör
  * att hälsologiken i lib/admin/halsa.ts går att testa utan att rendera något.
  */
-export default async function Page() {
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Sokparametrar> }>) {
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin", await searchParams);
   const { data, error } = unwrap(await listTenants());
 
   if (error) {

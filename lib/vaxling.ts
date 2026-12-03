@@ -40,6 +40,19 @@ export function nyaKunderTillCrm(miljo: Miljo = process.env): boolean {
   return crmForKunder(miljo) && miljo[CRM_NYA_KUNDER] === "1";
 }
 
+/**
+ * Miljövariabeln som flyttar plattformsadmin till det nya gränssnittet (steg 6.1,
+ * Antons beställning 2026-12-02: hela appen ersatt, adminytan med). Oberoende av
+ * `CRM_FOR_KUNDER`: adminen är en person, inte en arbetsyta, och har inget läge per
+ * arbetsyta. Utan exakt `1` når adminen `/admin` och dagens arbetsyta som i dag.
+ */
+export const CRM_FOR_ADMIN = "CRM_FOR_ADMIN";
+
+/** Är plattformsadminens växling påslagen i den här miljön. Bara exakt `1` räknas. */
+export function crmForAdmin(miljo: Miljo = process.env): boolean {
+  return miljo[CRM_FOR_ADMIN] === "1";
+}
+
 /** Vilket gränssnitt arbetsytan använder. */
 export type Yta = "crm" | "klassisk";
 
@@ -81,19 +94,32 @@ export const STARTSIDA_KLASSISK = "/dashboard";
 /** Det nya gränssnittets startsida. `/crm` leder hit, så att `/dashboard` inte blir två omdirigeringar (UI-23). */
 export const STARTSIDA_CRM = "/crm/oversikt";
 
+/** Plattformsadminens startsida i dag: adminytan (SK-029). */
+export const ADMINSTART_KLASSISK = "/admin";
+/** Plattformsadminens startsida i det nya gränssnittet: Admin-översikten (steg 5.14). */
+export const ADMINSTART_CRM = "/crm/admin";
+
+/** Plattformsadminens startsida efter inloggning och vybyte (UI-18, UI-19). */
+export function adminStartsida(miljo: Miljo = process.env): string {
+  return crmForAdmin(miljo) ? ADMINSTART_CRM : ADMINSTART_KLASSISK;
+}
+
 /** Startsidan efter inloggning, onboarding, en 404 och adminytans grind (UI-17, UI-18, UI-36). */
 export function startsida(vem: Vem | null | undefined, miljo: Miljo = process.env): string {
+  // En plattformsadmin med sin växling påslagen landar i Admin-översikten. Med
+  // CRM_FOR_ADMIN av går adminen till /dashboard som i dag, som leder vidare till /admin.
+  if (vem?.plattformsadmin && crmForAdmin(miljo)) return ADMINSTART_CRM;
   return anvanderCrm(vem, miljo) ? STARTSIDA_CRM : STARTSIDA_KLASSISK;
 }
 
 /**
- * Startsidan, med den inloggade hämtad först när flaggan är på
+ * Startsidan, med den inloggade hämtad först när en flagga är på
  * (lib/vaxling-server.ts: 404-sidan, inloggningen, onboardingen, adminytans grind).
- * Med flaggan av svarar den dagens startsida utan att anropa `hamta`, så att ingen
- * databasfråga ställs och ingenting kan ändras med flaggan av (lib/vaxling.test.ts).
+ * Med flaggorna av svarar den dagens startsida utan att anropa `hamta`, så att ingen
+ * databasfråga ställs och ingenting kan ändras med flaggorna av (lib/vaxling.test.ts).
  */
 export async function startsidaFor(hamta: () => Promise<Vem | null>, miljo: Miljo = process.env): Promise<string> {
-  if (!crmForKunder(miljo)) return STARTSIDA_KLASSISK;
+  if (!crmForKunder(miljo) && !crmForAdmin(miljo)) return STARTSIDA_KLASSISK;
   return startsida(await hamta(), miljo);
 }
 
@@ -107,6 +133,19 @@ export type Malval = {
   crmTillagg: boolean;
   /** Är inställningssektionen byggd i det nya (lib/crm/installningar.ts: `byggd`). */
   sektionByggd: (nyckel: string) => boolean;
+  /**
+   * Den som leds om är plattformsadmin (`crmAdminAdress`). Avgör bara Kvitton: produkten
+   * är vilande och når bara adminen (app/crm/kvitton/layout.tsx), så en kund leds till
+   * översikten, dit dagens app också skickar den (WorkspaceSection: `arVilande`).
+   */
+  admin?: boolean;
+  /**
+   * Adminens läge (lib/vy.ts: `admin`, `demo` eller `kund` i ett kundbesök). Avgör mål som
+   * bara ett läge får öppna: Admin-översikten för `/dashboard` i adminvyn, och adminytan och
+   * Kvitton, som demovyn inte når (app/crm/admin/layout.tsx, app/crm/kvitton/layout.tsx).
+   * Inställningarnas villkor per läge bär `sektionByggd` (lib/crm/installningar.ts: `sektionTillaten`).
+   */
+  vy?: "admin" | "demo" | "kund";
 };
 
 /** Parametrar som dagens Leads-sida styr flikarna med. De översätts och följer inte med. */
@@ -206,7 +245,8 @@ function installningsMal(slug: readonly string[], sok: URLSearchParams, val: Mal
 function dashboardMal(slug: readonly string[], sok: URLSearchParams, val: Malval): string | null {
   if (slug.length > 2) return null;
   const [sektion, id] = slug;
-  if (sektion === undefined) return med(STARTSIDA_CRM, sok, {}, []);
+  // Adminens arbetsyta i adminvyn är Admin-översikten (UI-18), som dagens /dashboard leder till /admin.
+  if (sektion === undefined) return med(val.admin && val.vy === "admin" ? ADMINSTART_CRM : STARTSIDA_CRM, sok, {}, []);
   switch (sektion) {
     // Aktivitet är översikten sedan 2026-10-07, och veckans utfall står i översikten.
     case "aktivitet":
@@ -251,17 +291,108 @@ function dashboardMal(slug: readonly string[], sok: URLSearchParams, val: Malval
     // Att göra finns i det nya sedan steg 5.10 (`/crm/att-gora`). Dagens sida bär inga parametrar som kön läser.
     case "att-gora":
       return id ? null : med("/crm/att-gora", sok, {}, []);
+    // Kvitton finns i det nya sedan steg 5.13 (`/crm/kvitton`), bara för plattformsadmin.
+    // `bokforing` är den äldre adressen (KV-190), i ett steg.
+    case "kvitton":
+    case "bokforing":
+      return id ? null : med(val.admin ? "/crm/kvitton" : STARTSIDA_CRM, sok, {}, []);
     default:
-      // Kvitton och exempelvyn Assistent har inget mål än (UI-24).
+      // Exempelvyn Assistent har inget mål (Anton avgör, UI-24).
       return null;
   }
 }
 
 /**
+ * Adminytans adresser (funktionslistans tabell, rättad mot vyerna som byggdes i
+ * stegen 5.14 till 5.17). Loggens vyer heter `?flik=` i det nya (lib/crm/adminlogg.ts),
+ * och händelsernas nivå `?niva=` i stället för dagens `?level=`.
+ */
+const LOGGFLIK: Readonly<Record<string, string>> = {
+  korningar: "korningar",
+  handelser: "handelser",
+  testkorningar: "testkorningar",
+  agentanvandning: "kostnad",
+  bokforingsanvandning: "kostnad"
+};
+
+/** Kundens sida: dagens undersidor är flikar i det nya (lib/crm/adminkunder.ts: FLIKAR). */
+const KUNDFLIK: Readonly<Record<string, string>> = { data: "uppgifter", insyn: "underlag" };
+
+function adminMal(slug: readonly string[], sok: URLSearchParams, val: Malval): string | null {
+  const [sektion, id, under] = slug;
+  if (sektion === undefined) return med(ADMINSTART_CRM, sok, {}, []);
+  switch (sektion) {
+    // Adminens egen arbetsyta är CRM:ets översikt (funktionslistan: `/admin/arbetsyta` → `/crm`).
+    case "arbetsyta":
+      return id ? null : med(STARTSIDA_CRM, sok, {}, []);
+    case "kunder": {
+      if (!id) return med("/crm/admin/kunder", sok, {}, []);
+      if (slug.length > 3) return null;
+      const vag = `/crm/admin/kunder/${id}`;
+      if (under === undefined) return med(vag, sok, {}, []);
+      const flik = KUNDFLIK[under];
+      return flik ? med(vag, sok, { flik }, []) : null;
+    }
+    case "paket":
+      return id ? null : med("/crm/admin/paket", sok, {}, []);
+    case "korningar":
+      if (slug.length > 2) return null;
+      if (id) return med(`/crm/admin/logg/${id}`, sok, {}, []);
+      return med("/crm/admin/logg", sok, {}, []);
+    case "handelser": {
+      if (id) return null;
+      // `?level=` heter `?niva=` i loggen; vyn själv avgör om värdet är giltigt.
+      const level = sok.get("level");
+      return med("/crm/admin/logg", sok, level ? { flik: "handelser", niva: level } : { flik: "handelser" }, ["level"]);
+    }
+    case "testkorningar":
+    case "agentanvandning":
+    case "bokforingsanvandning":
+      return id ? null : med("/crm/admin/logg", sok, { flik: LOGGFLIK[sektion] }, []);
+    case "installningar":
+      return installningsMal(slug.slice(1), sok, val);
+    default:
+      // Adminprefixet för kundens vyer (`/admin/leads`, `/admin/support` …): samma mål
+      // som under `/dashboard`, i adminens arbetsyta eller kundbesöket (skalet avgör).
+      return dashboardMal(slug, sok, val);
+  }
+}
+
+/**
+ * Plattformsadminens nya adress för en gammal, eller null när den gamla ska stå kvar.
+ * Täcker `/admin`, `/dashboard` och `/settings` (UI-23, UI-25). Backendens länkar
+ * (`/admin/kunder?arende=`, `/admin?felrapport=`, `/admin/handelser`) bär sina
+ * parametrar vidare.
+ */
+export function crmAdminAdress(pathname: string, sok: string | URLSearchParams, val: Malval): string | null {
+  const fraga = typeof sok === "string" ? new URLSearchParams(sok) : sok;
+  const delar = pathname.split("/").filter(Boolean);
+  const adminval: Malval = { ...val, admin: true };
+  const mal =
+    delar[0] === "admin"
+      ? adminMal(delar.slice(1), fraga, adminval)
+      : delar[0] === "dashboard"
+        ? dashboardMal(delar.slice(1), fraga, adminval)
+        : delar[0] === "settings"
+          ? installningsMal(delar.slice(1), fraga, adminval)
+          : null;
+  // Demovyn når varken adminytan eller Kvitton i det nya: adressen står kvar, och dagens
+  // adminyta leder demovyn till arbetsytan som förut.
+  if (mal && val.vy === "demo" && /^\/crm\/(admin|kvitton)(?=[/?]|$)/.test(mal)) return null;
+  return mal;
+}
+
+/** Omdirigeringen för plattformsadmin, eller null. Med `CRM_FOR_ADMIN` av alltid null. */
+export function omdirigeringAdmin(plattformsadmin: boolean, pathname: string, sok: string | URLSearchParams, val: Malval, miljo: Miljo = process.env): string | null {
+  return plattformsadmin && crmForAdmin(miljo) ? crmAdminAdress(pathname, sok, val) : null;
+}
+
+/**
  * Den nya adressen för en gammal, eller null när den gamla ska stå kvar (målet
- * finns inte än, eller adressen hör inte till tabellen). Bara `/dashboard` och
- * `/settings`: adminytan växlas inte här, och backendens länkar till `/admin`
- * fungerar därför som i dag (UI-25).
+ * finns inte än, eller adressen hör inte till tabellen), för en kund. Bara `/dashboard`
+ * och `/settings`: `/admin` är plattformsadminens och växlas med `crmAdminAdress`
+ * (CRM_FOR_ADMIN). En kund som öppnar `/admin` leds av adminytans grind till sin
+ * startsida, som förut.
  */
 export function crmAdress(pathname: string, sok: string | URLSearchParams, val: Malval): string | null {
   const fraga = typeof sok === "string" ? new URLSearchParams(sok) : sok;
@@ -332,8 +463,9 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/dashboard/assistant", till: null },
   { fran: "/dashboard/support", till: "/crm/kundtjanst" },
   { fran: "/dashboard/support?utm_source=mejl", till: "/crm/kundtjanst?utm_source=mejl" },
-  { fran: "/dashboard/kvitton", till: null },
-  { fran: "/dashboard/bokforing", till: null },
+  // Kvitton är vilande och bara adminens: en kund landar på översikten, som i dagens app.
+  { fran: "/dashboard/kvitton", till: "/crm/oversikt" },
+  { fran: "/dashboard/bokforing", till: "/crm/oversikt" },
   { fran: "/settings", till: "/crm/installningar/foretaget" },
   { fran: "/settings/affarskontext", till: "/crm/installningar/vad-ni-saljer" },
   { fran: "/settings/general", till: "/crm/installningar/vad-ni-saljer" },
@@ -352,4 +484,55 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/settings/tvafaktor", till: "/crm/installningar/plattformen/tvasteg" },
   { fran: "/admin", till: null },
   { fran: "/admin/kunder?arende=a-1", till: null }
+];
+
+/**
+ * Plattformsadminens tabell (CRM_FOR_ADMIN): adminytan, adminprefixet för kundens vyer,
+ * och `/dashboard` och `/settings` som adminen också når. Samma regler som kundens:
+ * `till: null` står kvar i dagens app, och lib/vaxling.test.ts kontrollerar att varje mål
+ * finns. Kundens rader gäller adminen också (testet går igenom dem), med Kvitton som enda
+ * skillnad.
+ */
+export const OMDIRIGERINGAR_ADMIN: readonly { fran: string; till: string | null; crmTillagg?: boolean }[] = [
+  { fran: "/admin", till: "/crm/admin" },
+  { fran: "/admin?felrapport=r-1", till: "/crm/admin?felrapport=r-1" },
+  { fran: "/admin/arbetsyta", till: "/crm/oversikt" },
+  { fran: "/admin/kunder", till: "/crm/admin/kunder" },
+  { fran: "/admin/kunder?arende=a-1", till: "/crm/admin/kunder?arende=a-1" },
+  { fran: "/admin/kunder/t-1", till: "/crm/admin/kunder/t-1" },
+  { fran: "/admin/kunder/t-1?agent=leads", till: "/crm/admin/kunder/t-1?agent=leads" },
+  { fran: "/admin/kunder/t-1/data", till: "/crm/admin/kunder/t-1?flik=uppgifter" },
+  { fran: "/admin/kunder/t-1/insyn", till: "/crm/admin/kunder/t-1?flik=underlag" },
+  { fran: "/admin/kunder/t-1/insyn?agent=support", till: "/crm/admin/kunder/t-1?agent=support&flik=underlag" },
+  { fran: "/admin/paket", till: "/crm/admin/paket" },
+  { fran: "/admin/korningar", till: "/crm/admin/logg" },
+  { fran: "/admin/korningar?tenant_id=t-1&agent_type=leads", till: "/crm/admin/logg?tenant_id=t-1&agent_type=leads" },
+  { fran: "/admin/korningar/k-1", till: "/crm/admin/logg/k-1" },
+  { fran: "/admin/handelser", till: "/crm/admin/logg?flik=handelser" },
+  { fran: "/admin/handelser?level=error", till: "/crm/admin/logg?flik=handelser&niva=error" },
+  { fran: "/admin/testkorningar", till: "/crm/admin/logg?flik=testkorningar" },
+  { fran: "/admin/agentanvandning", till: "/crm/admin/logg?flik=kostnad" },
+  { fran: "/admin/bokforingsanvandning", till: "/crm/admin/logg?flik=kostnad" },
+  { fran: "/admin/installningar", till: "/crm/installningar/foretaget" },
+  { fran: "/admin/installningar/leads", till: "/crm/installningar/iris" },
+  { fran: "/admin/installningar/agentinstruktioner", till: "/crm/installningar/plattformen/instruktioner" },
+  { fran: "/admin/installningar/tvafaktor", till: "/crm/installningar/plattformen/tvasteg" },
+  { fran: "/admin/installningar/team", till: "/crm/installningar/team" },
+  { fran: "/admin/leads", till: "/crm/iris" },
+  { fran: "/admin/leads?vy=korningar", till: "/crm/iris/korningar" },
+  { fran: "/admin/leads?lead=p-1", till: "/crm/iris/leads?lead=p-1" },
+  { fran: "/admin/support", till: "/crm/kundtjanst" },
+  { fran: "/admin/att-gora", till: "/crm/att-gora" },
+  { fran: "/admin/larande", till: "/crm/larande" },
+  { fran: "/admin/aktivitet", till: "/crm/oversikt" },
+  { fran: "/admin/kvitton", till: "/crm/kvitton" },
+  { fran: "/admin/bokforing", till: "/crm/kvitton" },
+  { fran: "/admin/companies", till: "/crm/iris/leads" },
+  { fran: "/admin/companies", till: "/crm/bolag?segment=iris", crmTillagg: true },
+  { fran: "/dashboard/kvitton", till: "/crm/kvitton" },
+  { fran: "/dashboard/bokforing", till: "/crm/kvitton" },
+  { fran: "/admin/assistant", till: null },
+  { fran: "/admin/kunder/t-1/okand", till: null },
+  { fran: "/admin/korningar/k-1/mer", till: null },
+  { fran: "/admin/finnsinte", till: null }
 ];

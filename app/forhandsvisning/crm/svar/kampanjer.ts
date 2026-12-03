@@ -8,7 +8,8 @@
  *   som proxyn lägger på under ett kundbesök) ger 422, som KampanjRequest (`extra: forbid`).
  * - `POST /leads/kampanjer/{id}/skicka-jobb` → 202 `{ job_id, pagar }`, förloppet i
  *   `GET /leads/jobb/{id}` (korningar.ts)
- * - `GET|PUT /leads/erbjudanden`, `GET /leads/demobesok?limit=`
+ * - `GET|PUT /leads/erbjudanden`. Demolänkens klick och besök har ingen kundväg (SEC-08): de svarar
+ *   svar/admin.ts under `/api/admin/tenants/{id}/demolank`, som i backenden.
  * - `GET  /leads/sok?q=` → `{ traffar }` (leads_uppfoljningar.py:sok), utan webbplatsbedömningen
  *
  * En kampanj köar sina utkast medan man tittar: varje hämtning köar några till. Påhittade bolag
@@ -183,21 +184,6 @@ const ERBJUDANDEN = {
   }
 };
 
-const BESOKARE = [0, 2, 5, 7, 9, 13].map((i, n) => ({
-  prospect_id: RADER[i].id,
-  foretag: RADER[i].company_name,
-  kontakt: RADER[i].contact_name,
-  struktur: n % 2 ? "b" : "a",
-  erbjudande: n % 3 ? "Testa gratis" : "Höstpris på växeln",
-  klick: 1 + (n % 3),
-  forsta_klick: iso(30 + n * 20),
-  senaste_klick: iso(2 + n * 15),
-  besok: n < 3 ? 1 + n : 0,
-  forsta_besok: n < 3 ? iso(28 + n * 20) : null,
-  senaste_besok: n < 3 ? iso(1.5 + n * 15) : null,
-  skanner_misstankt: n === 5
-}));
-
 // ---- Svaren ------------------------------------------------------------------------------------
 
 /** Svarar på kampanjernas, erbjudandenas och sökets vägar, och `null` för allt annat. */
@@ -205,7 +191,7 @@ export function svaraKampanjer(url: URL, init?: RequestInit): Promise<Response> 
   const vag = url.pathname;
   if (!vag.startsWith("/api/snajp-support/leads/")) return null;
   const v = vag.replace("/api/snajp-support/leads", "");
-  if (!v.startsWith("/kampanjer") && v !== "/erbjudanden" && v !== "/demobesok" && v !== "/sok") return null;
+  if (!v.startsWith("/kampanjer") && v !== "/erbjudanden" && v !== "/sok") return null;
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = (() => {
     try {
@@ -246,10 +232,6 @@ export function svaraKampanjer(url: URL, init?: RequestInit): Promise<Response> 
         svarat: r.status === "replied"
       }));
     return vanta(() => json({ traffar }), 160);
-  }
-
-  if (v === "/demobesok" && metod === "GET") {
-    return vanta(() => json({ besokare: BESOKARE, totalt: { lankar: 86, klickade: BESOKARE.length, besokta: BESOKARE.filter((b) => b.besok > 0).length } }));
   }
 
   if (v === "/erbjudanden") {

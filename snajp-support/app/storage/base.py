@@ -318,6 +318,15 @@ class Storage(Protocol):
         self, tenant_id: str, conversation_id: str
     ) -> list[dict[str, Any]]: ...
 
+    async def get_messages_for_conversations(
+        self, tenant_id: str, conversation_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Meddelandena för flera samtal med EN fråga, per samtal och i samma
+        ordning som get_messages. Ett samtal utan meddelanden, ett okänt
+        samtal och en annan kunds samtal saknas i svaret. Tom lista in ger {}
+        utan databasanrop."""
+        ...
+
     # -- Trial (migration 074) ----------------------------------------------
 
     async def list_trial_paminnelse_kandidater(self, *, idag: date) -> list[dict[str, Any]]:
@@ -2412,7 +2421,12 @@ class Storage(Protocol):
         self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så)."""
+        alla (bara adminvägen gör så).
+
+        SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
+        plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.
+        Demoförfrågningarna bär en besökares namn, adress och fritext och når aldrig
+        en agent (CLAUDE.md, Hjälprutan regel 2)."""
         ...
 
     async def andra_plattformsarende(

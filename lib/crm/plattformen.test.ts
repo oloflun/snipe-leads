@@ -83,7 +83,8 @@ test("den publika demon når aldrig plattformen, varken i menyn eller på adress
   assert.equal(PUBLIK_DEMOLAGE.isPlatformAdmin, false);
   assert.ok(!menyGrupper(PUBLIK_DEMOLAGE).some((g) => g.nyckel === "plattformen"));
   // Demosidan frågar registret med demons läge: en okänd eller otillåten sektion svarar 404.
-  assert.match(las("app/demo/[[...slug]]/page.tsx"), /sektionTillaten\(sektion, PUBLIK_DEMOLAGE\)/);
+  // Läget är PUBLIK_DEMOLAGE med bara produkterna valda (lib/demo/produkt.ts: demolage, aldrig admin).
+  assert.match(las("app/demo/[[...slug]]/page.tsx"), /const lage = demolage\(produkter\);[\s\S]*sektionTillaten\(sektion, lage\)/);
   // Svarsfilen läser inga testlägen i demon.
   assert.match(las("app/forhandsvisning/crm/svar/plattformen.ts"), /typeof window === "undefined" \|\| arPublikDemo\(window\.location\.pathname\) \? null : new URLSearchParams/);
 });

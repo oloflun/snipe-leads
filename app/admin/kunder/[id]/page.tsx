@@ -13,6 +13,7 @@ import { hamtaTillagg } from "@/lib/actions/tillagg";
 import { hamtaYta } from "@/lib/actions/yta";
 import { crmForKunder } from "@/lib/vaxling";
 import { listTenants, unwrap } from "@/lib/data/admin";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -38,6 +39,9 @@ export default async function Page({
   searchParams: Promise<{ agent?: string }>;
 }>) {
   const { id } = await params;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm(`/admin/kunder/${encodeURIComponent(id)}`, await searchParams);
   const { agent } = await searchParams;
   const agentType = agent === "leads" ? "leads" : "support";
   // Parallellt, inte i följd: profilen är ett master-nyckelanrop över HTTP

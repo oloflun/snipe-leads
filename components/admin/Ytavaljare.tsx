@@ -74,8 +74,11 @@ export function Ytavaljare({
     setYta(svar.yta);
     setKvitto(
       svar.yta === "crm"
-        ? text({ sv: "Kunden möter Snajp CRM vid nästa sidladdning.", en: "The customer meets Snajp CRM on the next page load." })
-        : text({ sv: "Kunden är tillbaka i dagens arbetsyta vid nästa sidladdning.", en: "The customer is back in today's workspace on the next page load." })
+        ? text({ sv: "Kunden möter Snajp CRM nästa gång kunden öppnar en sida i arbetsytan.", en: "The customer meets Snajp CRM the next time they open a page in the workspace." })
+        : text({
+            sv: "Kunden är tillbaka i dagens arbetsyta när kunden laddar om sidan eller loggar in igen. Till dess kan kunden fortsätta klicka i Snajp CRM.",
+            en: "The customer is back in today's workspace when they reload the page or sign in again. Until then they can keep clicking in Snajp CRM."
+          })
     );
   }
 

@@ -7,6 +7,7 @@ import { PaketHantering } from "@/components/admin/PaketHantering";
 import { Tomt, panelKort } from "@/components/ui";
 import { listTenants, unwrap } from "@/lib/data/admin";
 import { AdminVyhuvud } from "@/components/admin/AdminVyhuvud";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -24,7 +25,10 @@ export const maxDuration = 60;
  * att fakturera och inget konto att pausa, och varje rad här är ett löfte om
  * att knapparna betyder något.
  */
-export default async function Page() {
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Sokparametrar> }>) {
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin/paket", await searchParams);
   const { data, error } = unwrap(await listTenants());
   const kunder = (data ?? []).filter((rad) => !rad.slug?.startsWith("testkund-"));
 

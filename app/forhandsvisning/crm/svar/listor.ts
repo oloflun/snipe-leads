@@ -10,18 +10,16 @@
  * - `POST   /leads/listor/{id}/items/{item}/prospekt` → `{ prospect, skapad }`
  * - `POST   /leads/import/granska` → `{ flaggor }`, `POST /leads/import` → 201 `{ list, antal, hoppade_over, hoppade }`
  *
- * Webbgrinden: i den publika demon (/demo) finns varken bedömningen eller webbpoolens lista.
- * I förhandsvisningen: med `?bedomning=dold` i sidans adress tas `webbniva` och
- * `webbrevision` bort ur raderna, som när backenden (webbpool.dolj) döljer
- * bedömningen för en kund. `lan` och webbpoolsradens `signal_detalj` står kvar,
- * precis som i backenden: det är gränssnittet som inte får visa dem då.
+ * Den hemliga bedömningen och dess veckolista finns inte här: de läggs till av
+ * svar/webbforhand.ts genom registret i svar/forhandstillagg.ts, som bara
+ * förhandsvisningen hämtar och aldrig den publika demon (/demo).
  *
  * Påhittade bolag och personer (domänen .test, numren 070-174 06 xx), märkta som
  * exempel här och bara här. Skrivningar ändrar datan tills sidan laddas om.
  */
-import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Lista, Listrad, Processering } from "@/lib/crm/iris/listor";
 import { SALJ_EXEMPEL, minneskalla } from "@/lib/crm/iris/saljlista";
+import { FORHANDSTILLAGG } from "./forhandstillagg";
 import { RADER, nyttId } from "./iris";
 
 const nu = Date.now();
@@ -38,7 +36,7 @@ const PERSONER = [["Kim Exempel", "VD"], ["Alex Prov", "Ägare"], ["Sam Testsson
 const NIVAER = ["named_role_match", "named_other", "role_address", "contact_form"];
 
 let nr = 0;
-function rad(i: number, extra: Partial<Listrad> = {}): Listrad {
+export function forhandsrad(i: number, extra: Partial<Listrad> = {}): Listrad {
   nr += 1;
   const namn = NAMN[i % NAMN.length];
   const [person, roll] = PERSONER[i % PERSONER.length];
@@ -69,15 +67,16 @@ const LISTOR: Lista[] = [];
 const BYGGS_KLAR_VID: Record<string, number> = {};
 const KORNINGAR: Record<string, number> = {};
 
-function lagg(l: Lista, items: Listrad[]) {
+/** Lägger en lista med rader i förhandsdatan (också svar/webbforhand.ts). */
+export function laggForhandslista(l: Lista, items: Listrad[]) {
   LISTOR.push({ ...l, item_count: items.length });
   ITEMS[l.id] = items;
 }
 
-const lid = (n: number) => `00000000-0000-4000-c000-${String(n).padStart(12, "0")}`;
+export const lid = (n: number) => `00000000-0000-4000-c000-${String(n).padStart(12, "0")}`;
 
-lagg({ id: lid(1), titel: "Bygg i Halland", antal: 25, status: "klar", kalla: "sok", created_at: iso(70), completed_at: iso(69) }, Array.from({ length: 12 }, (_, i) => rad(i)));
-lagg(
+laggForhandslista({ id: lid(1), titel: "Bygg i Halland", antal: 25, status: "klar", kalla: "sok", created_at: iso(70), completed_at: iso(69) }, Array.from({ length: 12 }, (_, i) => forhandsrad(i)));
+laggForhandslista(
   {
     id: lid(2),
     titel: "Gamla prospekt 2025",
@@ -89,48 +88,22 @@ lagg(
     importinfo: { fil: "prospekt-2025.xlsx", format: "xlsx", rader_i_fil: 14, importerade: 10, hoppade: { utan_bolag: 1, dubbletter: 2, redan_kund: 1, redan_lead: 0, sparrade: 0 }, anmarkningar: 2, kolumner: {}, importerad_at: iso(30) }
   },
   Array.from({ length: 10 }, (_, i) =>
-    rad(i + 3, { source_name: "import", source_url: null, signal: null, signal_detalj: null, avtalsslut: ["2026-10-31", "2027-01-15", "2027-04-30", "2027-09-01", null, "2028-02-01"][i % 6], extra: { Bransch: i % 2 ? "Bygg" : "Fastighet", Leverantör: "Konkurrenten AB" } })
+    forhandsrad(i + 3, { source_name: "import", source_url: null, signal: null, signal_detalj: null, avtalsslut: ["2026-10-31", "2027-01-15", "2027-04-30", "2027-09-01", null, "2028-02-01"][i % 6], extra: { Bransch: i % 2 ? "Bygg" : "Fastighet", Leverantör: "Konkurrenten AB" } })
   )
 );
-lagg(
+laggForhandslista(
   { id: lid(3), titel: "Ej kvalificerade, Iris 2026-11-25", antal: 6, status: "klar", kalla: "sok", created_at: iso(96), completed_at: iso(96) },
-  Array.from({ length: 6 }, (_, i) => rad(i + 6, { website: null, contact_email: null, signal: "ring", signal_detalj: "VD namngiven i registret", extra: { anstallda: i % 3 === 0 ? 1 : 4 + i, omsattning: 2_400_000 + i * 300_000 } }))
+  Array.from({ length: 6 }, (_, i) => forhandsrad(i + 6, { website: null, contact_email: null, signal: "ring", signal_detalj: "VD namngiven i registret", extra: { anstallda: i % 3 === 0 ? 1 : 4 + i, omsattning: 2_400_000 + i * 300_000 } }))
 );
-// Webbpoolens veckolista: bara den här bär bedömningen. De två sista har nivåerna utan etikett som
-// backenden också skriver (webbpool.py): `okand` (gick inte att bedöma) och `avvecklad` (skälet i platshallare).
-lagg(
-  { id: lid(4), titel: "Webbleads vecka 47, 2026", antal: 200, status: "klar", kalla: "webbpool", created_at: iso(50), completed_at: iso(50) },
-  Array.from({ length: 10 }, (_, i) => {
-    const niva = (["akut", "dalig", "akut", "dalig", "mycket_bra", "akut", "dalig", "dalig", "okand", "avvecklad"] as const)[i];
-    const m = [2, 4, 1, 5, 9, 2, 3, 4, null, null][i];
-    const brist = ["Parkerad domän", "Ingen mobilanpassning", "Sidan svarar inte", "Föråldrad layout", "Tydlig och snabb", "Under konstruktion", "Långsam laddning, 7,8 s", "Saknar kontaktsida", null, null][i];
-    const platshallare = i === 0 ? "Parkerad domän" : niva === "avvecklad" ? "Under avveckling" : null;
-    const etikett = ({ akut: "Akut", dalig: "Dålig", mycket_bra: "Inspiration", bra: "Bra" } as Record<string, string>)[niva];
-    return rad(i + 9, {
-      source_name: "webbpool",
-      source_url: null,
-      contact_name: null,
-      contact_role: null,
-      contact_email: null,
-      contact_phone: null,
-      contact_level: null,
-      signal: null,
-      signal_detalj: [etikett, m != null ? `modernitet ${m}/10` : null, platshallare ?? brist].filter(Boolean).join(" · ") || null,
-      webbniva: niva,
-      webbrevision: { modernitet: m, brister: brist ? [brist] : [], platshallare },
-      lan: i % 3 === 0 ? "hallands-lan" : "vastra-gotalands-lan"
-    });
-  })
-);
-lagg({ id: lid(5), titel: "Restaurang i Göteborg", antal: 40, status: "byggs", kalla: "sok", created_at: iso(0.05) }, []);
+laggForhandslista({ id: lid(5), titel: "Restaurang i Göteborg", antal: 40, status: "byggs", kalla: "sok", created_at: iso(0.05) }, []);
 BYGGS_KLAR_VID[lid(5)] = nu + 25_000;
-lagg({ id: lid(6), titel: "Städ i Umeå", antal: 30, status: "fel", kalla: "sok", created_at: iso(120), felorsak: "Listan behöver något att söka efter. Ange en titel, en bransch eller en region och beställ igen." }, []);
-lagg({ id: lid(7), titel: "Provlista Kungsbacka", antal: 10, status: "klar", kalla: "sok", is_test: true, created_at: iso(140), completed_at: iso(140) }, Array.from({ length: 4 }, (_, i) => rad(i + 1)));
-lagg(
+laggForhandslista({ id: lid(6), titel: "Städ i Umeå", antal: 30, status: "fel", kalla: "sok", created_at: iso(120), felorsak: "Listan behöver något att söka efter. Ange en titel, en bransch eller en region och beställ igen." }, []);
+laggForhandslista({ id: lid(7), titel: "Provlista Kungsbacka", antal: 10, status: "klar", kalla: "sok", is_test: true, created_at: iso(140), completed_at: iso(140) }, Array.from({ length: 4 }, (_, i) => forhandsrad(i + 1)));
+laggForhandslista(
   { id: lid(8), titel: "Befintliga kunder (CRM)", antal: 0, status: "klar", kalla: "crm", created_at: iso(300), completed_at: iso(300), importinfo: { fil: "kunder-hubspot.csv", format: "csv", rader_i_fil: 5, importerade: 5, hoppade: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0 }, anmarkningar: 0, kolumner: {}, importerad_at: iso(300) } },
-  Array.from({ length: 5 }, (_, i) => rad(i + 12, { source_name: "import", source_url: null, signal: null, signal_detalj: null }))
+  Array.from({ length: 5 }, (_, i) => forhandsrad(i + 12, { source_name: "import", source_url: null, signal: null, signal_detalj: null }))
 );
-lagg({ id: lid(9), titel: "Byggbolag i Kungsbacka", antal: 10, status: "klar", kalla: "saljlista", created_at: iso(48), completed_at: iso(47) }, []);// Ett pågående Skapa utkast på den första listan, så att förloppet syns.
+laggForhandslista({ id: lid(9), titel: "Byggbolag i Kungsbacka", antal: 10, status: "klar", kalla: "saljlista", created_at: iso(48), completed_at: iso(47) }, []);// Ett pågående Skapa utkast på den första listan, så att förloppet syns.
 const forsta = ITEMS[lid(1)];
 for (const r of forsta.slice(0, 3)) {
   const p = nyttProspekt(r);
@@ -156,7 +129,6 @@ function nyttProspekt(r: Listrad): string {
     status: "new",
     origin: "lista",
     utkast_status: "saknas",
-    webbrevision: null,
     arkiverad_at: null,
     klart_vid: null,
     jobb: null
@@ -171,7 +143,7 @@ function framat(l: Lista) {
     if (Date.now() > klar) {
       l.status = "klar";
       l.completed_at = new Date().toISOString();
-      if (l.kalla !== "saljlista" && !ITEMS[l.id]?.length) ITEMS[l.id] = Array.from({ length: 9 }, (_, i) => rad(i + 2));
+      if (l.kalla !== "saljlista" && !ITEMS[l.id]?.length) ITEMS[l.id] = Array.from({ length: 9 }, (_, i) => forhandsrad(i + 2));
       l.item_count = ITEMS[l.id]?.length ?? 0;
     } else if (Date.now() > klar - 20_000) l.status = "byggs";
   }
@@ -202,21 +174,10 @@ function framat(l: Lista) {
   }
 }
 
-const dolj = (r: Listrad): Listrad => {
-  const { webbniva: _n, webbrevision: _r, ...kvar } = r;
-  void _n;
-  void _r;
-  return kvar;
-};
-/**
- * Webbplatsbedömningen är hemlig (CLAUDE.md, Antons beslut 2026-10-08). I den publika demon (/demo)
- * finns därför varken bedömningen i raderna eller webbpoolens veckolista, vars rader också bär den i
- * `signal_detalj` och `lan`. Förhandsvisningen visar den som förut, och döljer den med `?bedomning=dold`.
- */
-const publikDemo = () => typeof window !== "undefined" && arPublikDemo(window.location.pathname);
-const doljBedomning = () => publikDemo() || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("bedomning") === "dold");
-/** Listorna den som tittar får se. */
-const synliga = () => (publikDemo() ? LISTOR.filter((l) => l.kalla !== "webbpool") : LISTOR);
+/** Listorna den som tittar får se: förhandsvisningens extra listor bara där registret släpper dem. */
+const synliga = () => LISTOR.filter((l) => FORHANDSTILLAGG.listaSyns?.(l) ?? true);
+/** Listraden utan förhandsvisningens extra fält, när registret har några. */
+const rensa = (r: Listrad): Listrad => (FORHANDSTILLAGG.rensa ? FORHANDSTILLAGG.rensa(r) : r);
 const bolagsnyckel = (n: string) => n.toLowerCase().replace(/\b(ab|aktiebolag)\b/g, "").replace(/[^a-zåäö0-9]+/g, "");
 
 /** Säljlistans källa i förhandsvisningen: samma regler som server actions, i minnet. */
@@ -283,16 +244,14 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
             continue;
           }
           sedda.add(k);
-          const { webbniva: _a, webbrevision: _b, lan: _c, ...kopia } = r;
-          void _a;
-          void _b;
+          const { lan: _c, ...kopia } = rensa(r);
           void _c;
           rader.push({ ...kopia, id: nyttId("d100"), prospect_id: null, utkast_status: null });
         }
       }
       if (!rader.length) return json({ detail: "Inga rader matchade filtret i de valda listorna." }, 422);
       const ny: Lista = { id: nyttId("c200"), titel: String(kropp.titel), antal: rader.length, status: "klar", kalla: "kombinerad", kallistor: ids, kontaktfilter: filter, created_at: new Date().toISOString(), completed_at: new Date().toISOString() };
-      lagg(ny, rader);
+      laggForhandslista(ny, rader);
       LISTOR.unshift(LISTOR.pop()!);
       return json({ list: ny, items: rader, dubbletter_bort: dubbletter }, 201);
     }, 600);
@@ -316,14 +275,14 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
         const titel = String(kropp.titel ?? "").trim();
         if (!titel) return json({ detail: "Listan saknar titel." }, 422);
         const ny: Lista = { id: nyttId("c300"), titel, antal: 0, status: "klar", kalla: String(kropp.kalla ?? "import"), created_at: new Date().toISOString(), completed_at: new Date().toISOString(), importinfo: (kropp.importinfo as Lista["importinfo"]) ?? null };
-        lagg(ny, []);
+        laggForhandslista(ny, []);
         LISTOR.unshift(LISTOR.pop()!);
         l = LISTOR[0];
       } else if (kropp.importinfo) {
         // Som leads_suite.importera: med list_id ersätter kvittot det sparade.
         l.importinfo = kropp.importinfo as Lista["importinfo"];
       }
-      const nya = rader.map((r) => ({ ...rad(0), ...r, id: nyttId("d200"), source_name: "import", source_url: null, signal: null, signal_detalj: null, prospect_id: null, utkast_status: null }));
+      const nya = rader.map((r) => ({ ...forhandsrad(0), ...r, id: nyttId("d200"), source_name: "import", source_url: null, signal: null, signal_detalj: null, prospect_id: null, utkast_status: null }));
       ITEMS[l.id] = [...(ITEMS[l.id] ?? []), ...nya];
       l.item_count = ITEMS[l.id].length;
       return json({ list: l, antal: nya.length, hoppade_over: 0, hoppade: {} }, 201);
@@ -339,7 +298,7 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
   if (!rest && metod === "GET") {
     return vanta(() => {
       const items = ITEMS[l.id] ?? [];
-      return json({ list: { ...l, item_count: items.length }, items: doljBedomning() ? items.map(dolj) : items });
+      return json({ list: { ...l, item_count: items.length }, items: FORHANDSTILLAGG.dold?.() ? items.map(rensa) : items });
     });
   }
   if (!rest && metod === "DELETE") {

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 import { requireOnboarded } from "@/lib/auth/onboarding-gate";
+import { crmForAdmin } from "@/lib/vaxling";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
 
@@ -29,7 +30,12 @@ export default async function DashboardLayout({
   // adminen ska stå kvar här, i kundens skal, utan adminflikar — se lib/vy.ts.
   // Ingen loop: /admin skickar tillbaka hit i exakt det motsatta fallet, och
   // `vy` har bara två värden.
-  if (state.isPlatformAdmin && state.vy === "admin") {
+  //
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leder sidan i stället
+  // adminen till samma sak i Snajp CRM, eller till Admin-översikten när adressen saknar
+  // ett mål (vaxlaTillCrm). Sidan och inte layouten, som inte renderas om vid navigering;
+  // raden här står då åt sidan, så att bara en omdirigering avgör. Med flaggan av som förut.
+  if (state.isPlatformAdmin && state.vy === "admin" && !crmForAdmin()) {
     redirect("/admin");
   }
 

@@ -4,7 +4,7 @@ Genererad av `scripts/crm_vaxling_dokument.py` ur `docs/crm/vaxling/punkter.json
 den här filen: ändra datafilen och kör skriptet. Ordningen och besluten står i
 `docs/crm/VAXLINGEN-TILL-MAIN.md`.
 
-Kartlagd 2026-11-29. 231 punkter: klart 43, delvis 52, saknas 62, väntar på Anton 56, okänt 18.
+Kartlagd 2026-11-29. 231 punkter: klart 46, delvis 49, saknas 62, väntar på Anton 56, okänt 18.
 
 **Prioritering:** Antons beslut 2026-11-29: bara Leads görs klart för skarp drift på main. Support behöver bara vara klart i demovyn och kommer sist. Kunden som onboardas 2026-11-30 använder och ser bara Leads. Inga andra riktiga kunder påverkas: Livrustning testas internt, Umeå Webbdesign och Alunix är Snajps egna bolag (Duo, men använder bara Leads; Support bara för utvärdering).
 
@@ -99,9 +99,6 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [UI-13](#ui-13) | STATUS-MIGRERING.md säger fel om 5.2 och 5.18 | saknas | agent |
 | [UI-14](#ui-14) | /crm släpper bara in plattformsadmin | väntar på Anton | Anton |
 | [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | väntar på Anton | Anton |
-| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | delvis | agent |
-| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | delvis | agent |
-| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | delvis | agent |
 | [UI-25](#ui-25) | Backendens länkar till /admin måste fortsätta fungera | delvis | agent |
 | [UI-26](#ui-26) | Länkar ut från CRM:et till dagens app | delvis | agent |
 | [UI-27](#ui-27) | Kopierad mejllogik ska slås ihop vid växlingen | saknas | agent |
@@ -145,7 +142,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | Grenar, sammanslagning och release | 38 | 6 | 10 | 11 | 7 | 4 |
 | Verifiering, öppna beslut och kunderna | 54 | 3 | 7 | 16 | 27 | 1 |
 | Backend och databas | 37 | 10 | 14 | 3 | 7 | 3 |
-| Gränssnittet och adresserna | 41 | 9 | 13 | 13 | 5 | 1 |
+| Gränssnittet och adresserna | 41 | 12 | 10 | 13 | 5 | 1 |
 | Säkerhet, sekretess och dataskydd | 38 | 14 | 6 | 6 | 9 | 3 |
 | fullständighet | 23 | 1 | 2 | 13 | 1 | 6 |
 
@@ -1567,12 +1564,12 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 | [UI-15](#ui-15) | Menyposten /crm i dagens skal är bara för admin | Leads skarpt | väntar på Anton | Anton | - |
 | [UI-16](#ui-16) | Tilläggsgrinden stänger hela CRM-skalet, också Leads och Support | Leads skarpt | klart | agent | - |
 | [UI-17](#ui-17) | Onboardingen skickar till /dashboard | Leads skarpt | klart | agent | UI-14 |
-| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | Leads skarpt | delvis | agent | UI-05, UI-10, UI-14 |
-| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | Leads skarpt | delvis | agent | UI-10 |
+| [UI-18](#ui-18) | Inloggningens startsida är /dashboard och /admin | Leads skarpt | klart | agent | UI-05, UI-10, UI-14 |
+| [UI-19](#ui-19) | Vybytet och adminlayouten leder till /dashboard och /admin | Leads skarpt | klart | agent | UI-10 |
 | [UI-20](#ui-20) | Inga omdirigeringar till /crm finns | Leads skarpt | klart | agent | UI-21, UI-22, UI-23, UI-24 |
 | [UI-21](#ui-21) | Leads-adresserna kräver omdirigering på frågeparametrar | Leads skarpt | klart | agent | UI-20 |
 | [UI-22](#ui-22) | Inställningarnas gamla och nya sluggar är inte desamma | Leads skarpt | klart | agent | UI-05 |
-| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | Leads skarpt | delvis | agent | UI-20 |
+| [UI-23](#ui-23) | Adresser som saknas i omdirigeringstabellen | Leads skarpt | klart | agent | UI-20 |
 | [UI-24](#ui-24) | Flera mål i tabellen finns inte än | Leads skarpt | klart | agent | UI-05, UI-06, UI-07, UI-09, UI-10 |
 | [UI-25](#ui-25) | Backendens länkar till /admin måste fortsätta fungera | Leads skarpt | delvis | agent | UI-10, UI-20 |
 | [UI-26](#ui-26) | Länkar ut från CRM:et till dagens app | Leads skarpt | delvis | agent | UI-06, UI-07, UI-10 |
@@ -1760,7 +1757,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### UI-18
 
-**Inloggningens startsida är /dashboard och /admin** (delvis, agent, prioritet: Leads skarpt)
+**Inloggningens startsida är /dashboard och /admin** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Efter inloggning landar kunden i /crm och admin i /crm (eller /crm/admin). Den som redan är inloggad och öppnar /login skickas också till /crm.
 - **Bevis för läget:** lib/auth/nasta.ts:10: const STANDARD = '/dashboard'. lib/actions/auth.ts:95 och 496: nextPath = '/dashboard'. auth.ts:189-194 och 201: kund till /dashboard, admin till /admin. auth.ts:199: admin utan tvåfaktor till /settings/tvafaktor. proxy.ts:79-84: inloggad på /login -> /dashboard. lib/auth/nasta.test.ts:22-29 låser '/dashboard' som standard.
@@ -1768,10 +1765,12 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Varje inloggning landar i den gamla appen eller går genom två omdirigeringar. Admin utan tvåfaktor hamnar på en sida som inte finns i CRM:et.
 - **Beror på:** UI-05, UI-10, UI-14
 - **2026-11-29, agent:** dc16edba: en kund som loggar in landar på /crm/oversikt när arbetsytan växlats (lib/actions/auth.ts: startsidaFor, lib/vaxling-server.ts: startsidaForKund). Den inloggade på /login går via /dashboard, som leder vidare (proxyn kan inte läsa läget). Admin landar på /admin som förut, och tvåfaktorvägen är oförändrad tills /crm/admin och plattformen/tvasteg finns (UI-10, UI-05).
+- **2026-12-03, agent:** ocommittat, orkestratören committar: med CRM_FOR_ADMIN=1 landar plattformsadmin i /crm/admin efter inloggningen (lib/actions/auth.ts: adminStartsida) och efter onboardingen och på 404 (lib/vaxling.ts: startsida). Den inloggade på /login går via /dashboard, vars layout leder adminen vidare (adminMalICrm) och kunden genom sidan (vaxlaTillCrm). Testat i lib/vaxling.test.ts, inte kört inloggat.
+- **2026-12-03, agent:** ocommittat, orkestratören committar, efter granskningen: en admin i adminvyn som öppnar /login eller /dashboard landar på /crm/admin, i demovyn och kundbesöket på /crm/oversikt. En admin som stoppas av tvåfaktorkravet får /settings/tvafaktor i stället för /crm/admin (startsidaForInloggad), som 404-sidans länk också följer. Testat i lib/vaxling.test.ts.
 
 ### UI-19
 
-**Vybytet och adminlayouten leder till /dashboard och /admin** (delvis, agent, prioritet: Leads skarpt)
+**Vybytet och adminlayouten leder till /dashboard och /admin** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Vybyte (Admin/Demo, Byt kund) och adminens grindar landar i /crm.
 - **Bevis för läget:** lib/actions/vy.ts:70 och 81 returnerar '/dashboard' eller '/admin'. CRM:et ignorerar adressen och laddar om samma sida (components/crm/app/Skalet.tsx:40-45), men dagens bytVyOchOppna (components/dashboard/DashboardContext.tsx:50-53) följer den. app/admin/layout.tsx:63 och 72 skickar till /settings/tvafaktor och /dashboard.
@@ -1779,6 +1778,8 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Admin som byter kund eller vy från en gammal sida hamnar i den gamla appen.
 - **Beror på:** UI-10
 - **2026-11-29, agent:** dc16edba: adminytans grind skickar en kund till startsidaForInloggad. Vybytet (lib/actions/vy.ts) är adminens och oförändrat tills adminytan finns i det nya (UI-10).
+- **2026-12-03, agent:** ocommittat, orkestratören committar: vybytet (lib/actions/vy.ts) svarar /crm/oversikt för demovyn och kundbesöket och /crm/admin för adminvyn när CRM_FOR_ADMIN=1, annars /dashboard och /admin som förut. Adminens grindar (app/admin/layout.tsx, app/crm/admin/layout.tsx) leder till startsidaForInloggad, som för adminen är /crm/admin med flaggan. CrmRam döljer Till arbetsytan med flaggan på. Inte kört inloggat.
+- **2026-12-03, agent:** ocommittat, orkestratören committar, efter granskningen: adminens omdirigering sitter i varje sida under /admin, /dashboard och /settings (vaxlaTillCrm), inte i layouterna, som inte renderas om vid navigering i webbläsaren. Proxyn och adminytans och inställningarnas layouter är tillbaka som i HEAD. Målen väljs efter adminens läge: plattformens inställningar bara i adminvyn, Team, adminytan och Kvitton inte i demovyn.
 
 ### UI-20
 
@@ -1790,6 +1791,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Bokmärken, mejllänkar, installerade appar och notiser leder till den gamla appen eller till 404. En 308 till fel mål sitter kvar i kundernas webbläsare.
 - **Beror på:** UI-21, UI-22, UI-23, UI-24
 - **2026-11-29, agent:** dc16edba: tabellen i lib/vaxling.ts (OMDIRIGERINGAR, crmAdress), 307 genom redirect() i app/dashboard och app/settings (vaxlaTillCrm), frågeparametrarna bevarade, bara med CRM_FOR_KUNDER=1 och läget crm. lib/vaxling.test.ts går igenom hela tabellen och kontrollerar att målet finns. Byte till 308 när växlingen står fast.
+- **2026-12-03, agent:** ocommittat, orkestratören committar: tabellen utökad efter Antons beställning 2026-12-02 (hela appen): Kvitton för kunden till översikten, och en egen tabell för plattformsadmin (OMDIRIGERINGAR_ADMIN, crmAdminAdress) bakom CRM_FOR_ADMIN. Testet går igenom båda tabellerna, frågeparametrarna och att varje mål finns som sida och som byggd post i lib/crm/navigering.ts.
 
 ### UI-21
 
@@ -1815,7 +1817,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 
 ### UI-23
 
-**Adresser som saknas i omdirigeringstabellen** (delvis, agent, prioritet: Leads skarpt)
+**Adresser som saknas i omdirigeringstabellen** (klart, agent, prioritet: Leads skarpt)
 
 - **Vad som ska vara sant:** Tabellen täcker varje rutt i dagens app.
 - **Bevis för läget:** next.config.ts:12-20: workspaceSlugs innehåller campaigns och emails, som tabellen inte nämner (emails bara via OV-007). Detaljadresser som /dashboard/companies/<id> och /dashboard/contacts/<id> (workspaceSlugs/:path*) saknas. git ls-files: app/admin/[...slug]/page.tsx, app/admin/kunder/[id]/data och /insyn (tabellen säger /data och /insyn), app/admin/arbetsyta och app/admin/installningar/[[...slug]]. /crm leder till /crm/oversikt (app/crm/page.tsx:5), så /dashboard -> /crm blir två omdirigeringar.
@@ -1823,6 +1825,8 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Sparade länkar till enskilda bolag och kampanjer ger 404 efter växlingen.
 - **Beror på:** UI-20
 - **2026-11-29, agent:** dc16edba: campaigns, emails, inbox, analytics, aktivitet, companies/<id> och contacts/<id> (till leadets panel) och /dashboard direkt till /crm/oversikt är med. Adminens adresser (/admin/kunder/[id]/data, /insyn) väntar på adminytan (UI-10).
+- **2026-12-03, agent:** ocommittat, orkestratören committar: adminens adresser är med: /admin, /admin/arbetsyta, /admin/kunder[/id[/data|/insyn]], /admin/paket, /admin/korningar[/id], /admin/handelser (?level= blir ?niva=), /admin/testkorningar, /admin/agentanvandning, /admin/bokforingsanvandning, /admin/installningar/<slug> och adminprefixet för kundens vyer, plus /dashboard/kvitton och /dashboard/bokforing. Utan mål med flit: /dashboard/assistant och /admin/assistant (exempelvyn, Antons beslut).
+- **2026-12-03, agent:** ocommittat, orkestratören committar, efter granskningen: adminens tabell prövas i alla tre lägena (adminvy, kundbesök, demovy), och testet kontrollerar att läget får öppna varje mål (inställningarnas sektionTillaten och navigeringens roll).
 
 ### UI-24
 
@@ -1834,6 +1838,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Kunderna leds från en fungerande gammal sida till 404.
 - **Beror på:** UI-05, UI-06, UI-07, UI-09, UI-10
 - **2026-11-29, agent:** dc16edba: en adress leds bara om när målet finns (sektionen byggd, sidan under app/crm). Att göra, Lärande, Support, Kvitton och obyggda inställningar står kvar i dagens app, i tabellen med till null.
+- **2026-12-03, agent:** ocommittat, orkestratören committar: Att göra, Lärande, Support och Kvitton har mål nu. Testet kontrollerar att varje mål i båda tabellerna har en sida under app/crm (också dynamiska [id]) och en byggd post i navigeringsregistret, och att varje inställningsmål är en byggd sektion.
 
 ### UI-25
 
@@ -1845,6 +1850,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Prioriterade ärendemejl till Snajp och kostnadsvarningar leder till en sida som inte finns, eller tappar ärendet.
 - **Beror på:** UI-10, UI-20
 - **2026-11-29, agent:** dc16edba: /admin växlas inte, så backendens länkar till /admin fungerar som i dag. När adminytan flyttar (UI-10) ska ?arende= och ?felrapport= följa med.
+- **2026-12-03, agent:** ocommittat, orkestratören committar, rättat efter granskningen: parametrarna följer med till det nya (/crm/admin/kunder?arende=, /crm/admin?felrapport=, /crm/admin/logg?flik=handelser), men ingen vy läser ?arende= eller ?felrapport=, varken i dag eller i det nya. Länkarna landar alltså på rätt sida men öppnar inte ärendet eller felrapporten. Ingen proxy är inblandad längre: sidorna under /admin anropar växlingen själva.
 
 ### UI-26
 
@@ -1856,6 +1862,7 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** Kunden skickas tillbaka till den gamla appen, eller via en omdirigering i en cirkel, och texterna talar om en app som inte finns.
 - **Beror på:** UI-06, UI-07, UI-10
 - **2026-11-29, agent:** dc16edba: notisernas reservväg till /dashboard borttagen. Byggt men inte committat (bild saknas): Till arbetsytan bara för plattformsadmin, Kör Iris i Leads tomläge till iris/korningar?ny=1, texten om Skickat, tilläggssidans andra knapp till översikten. Kvar: Support-översiktens länkar (Support, sist), Att göra i LeadHistorik.tsx och /onboarding i ForetagetSektion.tsx tills målen finns.
+- **2026-12-03, agent:** ocommittat, orkestratören committar: Till arbetsytan i CrmRam döljs när adminen växlats (CRM_FOR_ADMIN). Kvar, och leds vidare av växlingen i stället för att gå fel: Till kunderna i Admin i components/crm/app/Tillagg.tsx (/admin/kunder) och återställningens oppna("/dashboard") i components/crm/app/konto/Aterstallning.tsx.
 
 ### UI-27
 
@@ -2572,6 +2579,8 @@ Bara punkter med prioriteten Leads skarpt, per område. Ordningen (L1 till L8) s
 - **Risk om det missas:** En kund som fastnar i det nya gränssnittet kan bara hjälpas genom att backa alla.
 - **Beror på:** UI-20
 - **2026-11-29, agent:** dc16edba: migration 169 (workspaces.settings, yta crm eller klassisk, set_workspace_yta och admin_workspace_yta grindade på platform_admins), läst i lib/vaxling-server.ts, och växeln Snajp CRM som arbetsyta i dagens Admin, kunden (components/admin/Ytavaljare.tsx), bara med CRM_FOR_KUNDER=1. Migrationen är inte körd mot någon databas.
+- **2026-12-03, agent:** ocommittat, orkestratören committar: växeln för läget finns också på kundens sida i det nya gränssnittet (Admin › Kunder › kunden, fliken Agentprofil och tillägg, kortet Gränssnitt: components/crm/app/admin/kunder/Ytakort.tsx), genom samma server actions (lib/actions/yta.ts) via lib/crm/adminkundkalla.ts. Kortet ritas inte när CRM_FOR_KUNDER är av. Ingen ny migration: 169 bär läget.
+- **2026-12-03, agent:** ocommittat, orkestratören committar, efter granskningen: kortets kvitto säger det som är sant. Till CRM: nästa gång kunden öppnar en sida i arbetsytan. Tillbaka: när kunden laddar om sidan eller loggar in igen, eftersom CRM:ets grind sitter i layouten och inte prövas vid klick inne i /crm. Samma text i dagens components/admin/Ytavaljare.tsx (renderas bara med CRM_FOR_KUNDER=1).
 
 ### X-14
 

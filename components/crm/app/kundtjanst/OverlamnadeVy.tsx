@@ -17,7 +17,7 @@ import { Prick, Vyval, grannfokus, useSkrivratt, useSmal } from "@/components/cr
 import { ArbetsytanAktiveras, Felruta, Sida, arEjAktiverad } from "@/components/crm/app/Sida";
 import { TIDSZON, Tradhuvud, Tradlista, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
 import { arendeAnrop } from "@/components/crm/app/kundtjanst/delar";
-import { meddelaOverlamnade, vynMonterad } from "@/components/crm/app/kundtjanst/overlamnadeRaknare";
+import { meddelaOverlamnade, meddelaOverlamnadeLista, vynMonterad } from "@/components/crm/app/kundtjanst/overlamnadeRaknare";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
 import { samtalspollning } from "@/lib/crm/chatt";
@@ -180,6 +180,8 @@ export function OverlamnadeVy() {
       setFel(null);
       setPuls((n) => n + 1);
       meddelaOverlamnade(antalVantar(lista));
+      // Rutan Pågår läser samma lista: räknaren hämtar inte själv medan vyn är öppen.
+      meddelaOverlamnadeLista(lista);
     } catch (e) {
       if (mitt === nr.current) setFel(e);
     }

@@ -2,13 +2,17 @@
  * Iris kampanjer och erbjudanden i CRM:et (steg 4.10): typerna och anropen mot
  * samma ändpunkter som dagens Leads › Erbjudanden (components/leads/Kampanjer.tsx,
  * IrisErbjudanden.tsx). Backend: snajp-support/app/api/leads_kampanjer.py och
- * leads.py (`/leads/erbjudanden`, `/leads/demobesok`).
+ * leads.py (`/leads/erbjudanden`).
  *
  * - `GET  /leads/kampanjer` → `{ kampanjer, listor, korningar }`
  * - `GET  /leads/kampanjer/{id}` → kampanjen med `utfall` och `poster` (en rad per mottagare)
  * - `POST /leads/kampanjer` `{ namn, amne, text, list_id | job_id }` → 202, köningen går i bakgrunden
  * - `POST /leads/kampanjer/{id}/skicka-jobb` → 202 `{ job_id }`, förloppet med `GET /leads/jobb/{id}`
- * - `GET|PUT /leads/erbjudanden`, `GET /leads/demobesok?limit=`
+ * - `GET|PUT /leads/erbjudanden`
+ *
+ * Demolänkens klick och besök har ingen kundväg (SEC-08, Antons beslut 2026-11-29): de läses
+ * bara av Admin-översikten, genom adminproxyn (`GET /api/admin/tenants/{id}/demolank`,
+ * components/crm/app/admin/Demolank.tsx). Typerna står här för att formen är densamma.
  *
  * Ingen affärslogik här: talen räknas av servern, klienten visar dem.
  */
@@ -278,10 +282,21 @@ export type Besokare = {
   erbjudande: string | null;
   struktur: "a" | "b" | null;
   klick: number;
+  forsta_klick?: string | null;
   senaste_klick: string | null;
   besok: number;
+  forsta_besok?: string | null;
   senaste_besok: string | null;
   skanner_misstankt: boolean;
 };
-export type Besokssvar = { besokare: Besokare[]; totalt: { lankar: number; klickade: number; besokta: number } };
-export const hamtaDemobesok = (limit = 200) => irisAnrop<Besokssvar>(`/leads/demobesok?limit=${limit}`);
+/** Demolänkens mått per erbjudande (`armar`) och utkaststruktur (`strukturer`), leads.py:demolankslage. */
+export type Demolanksarm = { nyckel: string; namn: string; skickade: number; klick: number; besok: number; klick_andel: number | null; besok_andel: number | null };
+/**
+ * Svaret från `GET /api/admin/tenants/{id}/demolank?limit=` (admin.py:tenant_demolank → leads.py:demolankslage).
+ * Kundens väg `GET /leads/demobesok` är borttagen (SEC-08): anropet görs i components/crm/app/admin/Demolank.tsx.
+ */
+export type Besokssvar = {
+  besokare: Besokare[];
+  totalt: { lankar: number; klickade: number; besokta: number };
+  resultat?: { armar: Demolanksarm[]; strukturer: Demolanksarm[] };
+};

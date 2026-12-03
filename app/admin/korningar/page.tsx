@@ -8,6 +8,7 @@ import { KorningsOversikt } from "@/components/admin/KorningsOversikt";
 import { Panelrubrik } from "@/components/dashboard/OversiktPaneler";
 import { KORNINGSTYPER, KORNINGSTYPNAMN } from "@/lib/admin/korningstyper";
 import { ADMIN } from "@/lib/admin/sprak";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,9 @@ export default async function Page({
   searchParams
 }: Readonly<{ searchParams: Promise<Record<string, string | undefined>> }>) {
   const params = await searchParams;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm("/admin/korningar", params);
   const query = new URLSearchParams();
   if (params.tenant_id) query.set("tenant_id", params.tenant_id);
   if (params.agent_type) query.set("agent_type", params.agent_type);

@@ -4,6 +4,7 @@ import { Lagerstapel } from "@/components/admin/insyn/Lagerstapel";
 import { Badge, Rad, Sidhuvud, Tomt, etikett, meta, rubrikPanel } from "@/components/ui";
 import { getRun, unwrap, type StepLogEntry } from "@/lib/data/admin";
 import { cn } from "@/lib/utils";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 
@@ -142,8 +143,11 @@ function Post({ post }: Readonly<{ post: StepLogEntry }>) {
   );
 }
 
-export default async function Page({ params }: Readonly<{ params: Promise<{ id: string }> }>) {
+export default async function Page({ params, searchParams }: Readonly<{ params: Promise<{ id: string }>; searchParams: Promise<Sokparametrar> }>) {
   const { id } = await params;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm(`/admin/korningar/${encodeURIComponent(id)}`, await searchParams);
   const { data: run, error } = unwrap(await getRun(id));
 
   if (error || !run) {

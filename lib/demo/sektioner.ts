@@ -24,8 +24,8 @@
  * finns sedan 2026-10-07 med exempelkörningar (lib/demo/aktivitet.ts), och
  * Inställningar visar bara Iris del, den enda som är demobar (arbetsytans
  * /settings kräver inloggning).
- * CRM-listan (/demo/crm) står inte längre i menyn: kundens egen lista in är
- * i dag Leads › Listor › Importera CSV. Routen svarar fortfarande.
+ * CRM-listan (/demo/crm) finns inte längre (Antons beslut 2026-12-03): adressen
+ * leder till Listor i den nya demon (/demo/iris/listor, `gammalDemoadress`).
  */
 
 import type { Localized } from "@/lib/i18n";

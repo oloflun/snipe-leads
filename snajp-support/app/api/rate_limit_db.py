@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -56,20 +57,37 @@ DEMO_USER_HOURLY_LLM_CALLS = 20
 
 #: Den ANONYMA chatten: widgeten på kundens sajt och kundernas chattlänkar.
 #: Besökaren loggar aldrig in, så före 2026-12-01 gällde bara tenant-taket: en
-#: enda besökare, eller ett skript, kunde bränna hela kundens timkvot. Tre tak
-#: per besökare, räknade i LLM-anrop som de andra (ett supportsvar är runt fem):
+#: enda besökare, eller ett skript, kunde bränna hela kundens timkvot.
 #:
-#: - per chattsession och timme: ungefär 20 frågor, mer än ett samtal behöver
-#: - per chattsession och dygn: ungefär 60 frågor, taket för en och samma flik
-#: - per IP-adress och timme: ungefär 40 frågor. Högre än sessionstaket,
-#:   eftersom ett kontor eller en skola delar adress, men det är det här taket
-#:   som stoppar den som byter session för varje fråga.
+#: Taken här räknas i FRÅGOR, inte i LLM-anrop som de andra: en händelse per
+#: mottaget meddelande, bokförd när frågan tas emot. Den första versionen
+#: räknade LLM-anrop (100 per session och timme), och ett svar är mellan fyra
+#: och sexton anrop. En besökare stoppades då efter ungefär tjugo frågor, och
+#: olika tidigt beroende på hur svaren råkade gå. Sebbes krav 2026-12-01 är att
+#: chatten ska tåla 100 frågor i ett samtal och trettio besökare samtidigt
+#: (docs/PLAN-CHATT-STABILITET-2026-12-01.md).
 #:
-#: Tenant-taket och supportens dygnsbudget (app/budget.py) ligger kvar ovanpå
-#: och är det som håller mot den som byter både session och adress.
-CHATT_SESSION_HOURLY_LLM_CALLS = 100
-CHATT_SESSION_DAILY_LLM_CALLS = 300
-CHATT_IP_HOURLY_LLM_CALLS = 200
+#: - per chattsession och timme: mer än en människa hinner skriva
+#: - per chattsession och dygn: taket för en och samma flik
+#: - per adress och timme: högre än sessionens, eftersom ett kontor eller ett
+#:   klassrum delar adress, men det här taket stoppar den som byter session
+#:   för varje fråga
+#: - per kund och timme: alla besökare tillsammans, på en EGEN räknare.
+#:   Kundens vanliga tak (TENANT_HOURLY_LLM_CALLS) delas av testchatten,
+#:   skanningen och kanalerna och räknar LLM-anrop som förut.
+#:
+#: Kostnaden hålls av supportens dygnsbudget i tokens (app/budget.py), som är
+#: det tak som nås först i praktiken.
+CHATT_SESSION_TIMME = 150
+CHATT_SESSION_DYGN = 500
+CHATT_ADRESS_TIMME = 600
+CHATT_KUND_TIMME = 400
+#: Den publika demon (chatten utan kund) är den mest utsatta ytan och behåller
+#: de tal den hade, omräknade till frågor. Den har inget tak per kund: demons
+#: kund är alla besökare.
+DEMOCHATT_SESSION_TIMME = 20
+DEMOCHATT_SESSION_DYGN = 60
+DEMOCHATT_ADRESS_TIMME = 40
 
 #: Demons IP-tak. Räknas i SVAR, inte i LLM-anrop — det är ett rent
 #: kostnadstak och värdet (30/h) är oförändrat från den processlokala
@@ -99,6 +117,9 @@ class RateLimitDbExceededError(RuntimeError):
         self.scope_kind = scope_kind
         self.used = used
         self.cap = cap
+        # Koden är det chatten översätter (lib/snajp/chattbesked.ts). Texten
+        # nedan är svensk och går bara till en äldre klient.
+        self.kod = "tak_dygn" if text == "session_dygn" else "tak_kund" if scope_kind == "tenant" else "tak_timme"
         # Texten går ut som 429-besked i chatten. Förut stod "Timtaket för
         # tenant är nått (400/400 LLM-anrop senaste timmen)", våra egna ord
         # för saken. Talen finns kvar på felet för loggen.
@@ -113,9 +134,10 @@ class Scope:
     event_kind: str = LLM_CALL
     #: Hur långt bakåt taket räknar. En timme som standard.
     window: timedelta = WINDOW
-    #: Anrop som bokförs redan när frågan TAS EMOT (forboka nedan), och som
-    #: record() därför drar av när körningen är klar. Se anonyma_chattscopes.
-    forbokat: int = 0
+    #: Sant för ett tak som räknar FRÅGOR: en händelse bokförs när frågan tas
+    #: emot (forboka nedan), och record() lägger ingenting till när körningen
+    #: är klar. Se anonyma_chattscopes.
+    per_fraga: bool = False
     #: False för ett tak som bara LÄSER en räknare ett annat scope redan
     #: skriver (dygnstaket läser samma händelser som timtaket).
     bokfor: bool = True
@@ -171,42 +193,84 @@ def chatt_ip_id(tenant_id: str | None, ip: str | None) -> str | None:
     return "chatt:" + _avtryck(tenant_id or "", normaliserad)
 
 
+def _chattak_miljonamn(slug: str) -> str:
+    return "SUPPORT_CHATT_TIMTAK_" + slug.upper().replace("-", "_")
+
+
+def har_egna_chattak() -> bool:
+    """Sant när någon kund har ett eget chattak i miljön."""
+    return any(namn.startswith("SUPPORT_CHATT_TIMTAK_") for namn in os.environ)
+
+
+def chatt_kundtak(slug: str | None) -> int:
+    """Kundens tak för den anonyma chatten, i frågor per timme.
+
+    `SUPPORT_CHATT_TIMTAK_<SLUG>` gäller före standardvärdet, med samma
+    namnregel som supportbudgeten (app/budget.py). Ett värde som inte är ett
+    tal ger standardvärdet och en varning, hellre än en chatt utan tak."""
+    if slug:
+        varde = (os.environ.get(_chattak_miljonamn(slug)) or "").strip()
+        if varde:
+            try:
+                return max(0, int(varde))
+            except ValueError:
+                logger.warning(
+                    "rate_limit_db: %s=%r är inte ett tal, standardvärdet gäller",
+                    _chattak_miljonamn(slug),
+                    varde,
+                )
+    return CHATT_KUND_TIMME
+
+
 def anonyma_chattscopes(
-    tenant_id: str | None, *, session: str | None, ip_id: str | None
+    tenant_id: str | None,
+    *,
+    session: str | None,
+    ip_id: str | None,
+    slug: str | None = None,
+    demo: bool = False,
 ) -> list[Scope]:
-    """Taken per besökare i den anonyma chatten (se konstanterna överst).
+    """Taken för en fråga i den anonyma chatten (se konstanterna överst).
 
     `session` är chattsessionens identitet (`<uuid>@session.snajp.se`) och
     `ip_id` värdet från chatt_ip_id. Båda är frivilliga: saknas en av dem
-    gäller de tak som går att räkna.
+    gäller de tak som går att räkna. `demo` ger den publika demons tal.
 
-    Varför förbokning: de vanliga taken kontrolleras före körningen och
-    bokförs efter den. För en inloggad kund är glappet en körning. För en
-    anonym väg är det ett hål: hundra samtidiga anrop passerar alla kontrollen
-    innan det första har bokförts. Här bokförs därför ETT anrop redan när
-    frågan tas emot, och resten när körningen är klar.
+    Alla räknar frågor (`per_fraga`): en händelse bokförs när frågan tas emot
+    och ingenting när körningen är klar. Kontrollera-först, bokför-efter hade
+    varit ett hål på en anonym väg, där hundra samtidiga anrop passerar
+    kontrollen innan det första har bokförts.
 
-    Räknarna bor i samma tabell som de andra taken. Sessionen bokförs som
-    scope_kind 'user' (en chattsession är den anonyma vägens användare), med
-    ett eget prefix så att den aldrig kan sammanfalla med ett riktigt
-    användar-id.
+    Räknarna bor i samma tabell som de andra taken, som bara tillåter
+    scope_kind 'tenant', 'user' och 'ip' (migration 019). Sessionen bokförs
+    därför som 'user' och kundens chattak som 'tenant', båda med prefixet
+    `chatt:` så att de aldrig sammanfaller med ett riktigt användar-id eller
+    med kundens vanliga räknare.
     """
+    session_timme, session_dygn, adress_timme = (
+        (DEMOCHATT_SESSION_TIMME, DEMOCHATT_SESSION_DYGN, DEMOCHATT_ADRESS_TIMME)
+        if demo
+        else (CHATT_SESSION_TIMME, CHATT_SESSION_DYGN, CHATT_ADRESS_TIMME)
+    )
     scopes: list[Scope] = []
     if session and session.strip():
         sid = "chatt:" + _avtryck(tenant_id or "", session.strip().lower())
-        scopes.append(Scope("user", sid, CHATT_SESSION_HOURLY_LLM_CALLS, forbokat=1))
+        scopes.append(Scope("user", sid, session_timme, per_fraga=True))
         scopes.append(
             Scope(
                 "user",
                 sid,
-                CHATT_SESSION_DAILY_LLM_CALLS,
+                session_dygn,
                 window=DAY,
+                per_fraga=True,
                 bokfor=False,
                 text="session_dygn",
             )
         )
     if ip_id:
-        scopes.append(Scope("ip", ip_id, CHATT_IP_HOURLY_LLM_CALLS, forbokat=1))
+        scopes.append(Scope("ip", ip_id, adress_timme, per_fraga=True))
+    if tenant_id and not demo:
+        scopes.append(Scope("tenant", "chatt:" + tenant_id, chatt_kundtak(slug), per_fraga=True))
     return scopes
 
 
@@ -233,23 +297,25 @@ async def enforce(storage, scopes: list[Scope], *, now: datetime | None = None) 
                 scope.id,
                 error,
             )
-            return
+            # Fail-open gäller DET HÄR taket. De andra prövas ändå: förut
+            # släppte ett enda fallet uppslag igenom frågan förbi alla tak.
+            continue
         if used >= scope.cap:
             raise RateLimitDbExceededError(scope.scope_kind, used, scope.cap, text=scope.text)
 
 
 async def forboka(storage, scopes: list[Scope]) -> None:
-    """Bokför det förbokade anropet för de scopes som har ett, när frågan tas
-    emot. Tyst vid fel, som record(): en trasig räknare stoppar inte chatten."""
+    """Bokför frågan på de tak som räknar frågor, när den tas emot. Tyst vid
+    fel, som record(): en trasig räknare stoppar inte chatten."""
     for scope in scopes:
-        if scope.forbokat <= 0 or not scope.bokfor:
+        if not scope.per_fraga or not scope.bokfor:
             continue
         try:
             await storage.record_rate_events(
                 scope_kind=scope.scope_kind,
                 scope_id=scope.id,
                 kind=scope.event_kind,
-                count=scope.forbokat,
+                count=1,
             )
         except Exception as error:  # noqa: BLE001
             logger.warning(
@@ -269,9 +335,10 @@ async def record(storage, scopes: list[Scope], llm_calls: int) -> None:
     if llm_calls <= 0 or not scopes:
         return
     for scope in scopes:
-        # Det som förbokades när frågan togs emot är redan räknat.
-        antal = llm_calls - scope.forbokat
-        if antal <= 0 or not scope.bokfor:
+        # Ett tak i frågor är redan bokfört (forboka), och ska inte växa
+        # med antalet steg svaret råkade ta.
+        antal = llm_calls
+        if scope.per_fraga or not scope.bokfor:
             continue
         try:
             await storage.record_rate_events(

@@ -7,6 +7,7 @@ import { KundHuvud } from "@/components/admin/KundHuvud";
 import { Sidhuvud, meta, radLank } from "@/components/ui";
 import { hamtaKunddata } from "@/lib/actions/kunddata";
 import { listTenants, unwrap } from "@/lib/data/admin";
+import { vaxlaTillCrm, type Sokparametrar } from "@/lib/vaxling-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,9 +27,13 @@ export const metadata: Metadata = { title: "Snajp - Kunder&Data" };
  * rubriken upprepade railens aktiva post.
  */
 export default async function Page({
-  params
-}: Readonly<{ params: Promise<{ id: string }> }>) {
+  params,
+  searchParams
+}: Readonly<{ params: Promise<{ id: string }>; searchParams: Promise<Sokparametrar> }>) {
   const { id } = await params;
+  // Växlingen (steg 6.1, lib/vaxling.ts): med CRM_FOR_ADMIN=1 leds adminen till samma sak i
+  // Snajp CRM. I sidan och inte i layouten, som inte renderas om vid navigering. Med flaggan av ingenting.
+  await vaxlaTillCrm(`/admin/kunder/${encodeURIComponent(id)}/data`, await searchParams);
   // Kundlistan hämtas parallellt för bläddringen föregående/nästa — samma
   // sortering som listsidan (namn, sv), så ordningen man bläddrar i är
   // ordningen man kom ifrån.

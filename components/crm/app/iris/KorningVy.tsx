@@ -174,11 +174,16 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const [rad, setRad] = useState<KorningsRad | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const nr = useRef(0);
+  const arbetadeForr = useRef(false);
   const hamta = useCallback(async () => {
     const mitt = ++nr.current;
     try {
       const r = await irisAnrop<KorningsRad>(`/leads/korningar/${encodeURIComponent(id)}`);
       if (mitt !== nr.current) return;
+      // Körningen arbetade förra gången och är klar nu: säg det en gång, som Körningar gör, så att rutan
+      // Pågår och listorna läser om (rutan hämtar inte själv på den här sidan).
+      if (arbetadeForr.current && !arbetar(r)) window.dispatchEvent(new CustomEvent("snipra:leads-korning-klar", { detail: KORNINGENS_KALLA }));
+      arbetadeForr.current = arbetar(r);
       setRad(r);
       setFel(null);
     } catch (e) {
@@ -187,6 +192,8 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
     }
   }, [id]);
   useEffect(() => {
+    // En annan körning: dess läge följs från början, så att bytet inte läses som att något blev klart.
+    arbetadeForr.current = false;
     void hamta();
   }, [hamta]);
 

@@ -188,9 +188,13 @@ async def lista_kampanjer(request: Request, tenant: dict = Depends(require_tenan
             logger.exception("Kampanjens utfall kunde inte läsas")
             utfall = None
         kampanjer.append({**_med_lage(k, now), "utfall": utfall})
+    from ..leads import webbpool
+
+    # En webbpoolslistas källa röjer poolen för en kund utan bedömningen.
+    far_se_webb = await webbpool.far_se(storage, tenant_id)
     listor = [
         {"id": str(l["id"]), "titel": l.get("titel"), "kalla": l.get("kalla"), "antal": l.get("item_count") or 0}
-        for l in await storage.list_lead_lists(tenant_id)
+        for l in (r if far_se_webb else webbpool.dolj_lista(r) for r in await storage.list_lead_lists(tenant_id))
         if l.get("kalla") != "saljlista"
     ]
     korningar = [

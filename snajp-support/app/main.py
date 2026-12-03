@@ -36,6 +36,7 @@ from .api import (
     crm,
     crm_v1,
     demo,
+    demoforfragningar,
     drafts,
     drift,
     felrapporter,
@@ -250,12 +251,14 @@ async def lifespan(app: FastAPI):
     chat_worker_tasks: list[asyncio.Task] = []
     if isinstance(jobs, RedisJobStore):
         try:
-            from .api.chat import hantera_strom_jobb
+            from .api.chat import hantera_strom_jobb, uppgivet_strom_jobb
             from .jobs.stream import ChattStrom, consumer_name
 
             # SAMMA klient som RedisJobStore redan öppnat — en anslutning
             # mindre att hantera i drift, se app/jobs/stream.py.
-            chattstrom = ChattStrom(jobs.client)
+            # vid_uppgivet: ett jobb som strömmen ger upp om märks misslyckat
+            # direkt. Utan kroken stod det som pågående i tio minuter.
+            chattstrom = ChattStrom(jobs.client, vid_uppgivet=partial(uppgivet_strom_jobb, app.state))
             hanterare = partial(hantera_strom_jobb, app.state)
             # Engångssvep INNAN några worker-tasks startar: poster som en
             # process som dog FÖRE den här deployen lämnade okvitterade ska
@@ -529,6 +532,9 @@ app.include_router(admin_listor.router)
 app.include_router(hjalp.router)
 app.include_router(plattformsarenden.router)
 app.include_router(felrapporter.router)
+# Demoförfrågningarna från /boka-demo: en notis (plattformsärende) och ett mejl
+# till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
+app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
@@ -698,10 +704,19 @@ async def health_ready(response: Response) -> dict:
         warnings.append(f"Lagringen svarar inte ({type(error).__name__}).")
         response.status_code = 503
 
-    return {
+    svar = {
         "status": "ok" if storage_ok else "unavailable",
         "degraded": bool(warnings),
         "storage": app.state.storage.name,
         "mode": "simulation" if settings.is_simulation() else "live",
         "warnings": warnings,
     }
+    # Chattens kö: hur många frågor som väntar på en arbetare just nu. None
+    # när det inte går att läsa. Finns bara med när strömmen körs (Redis).
+    chattstrom = getattr(app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            svar["chattko"] = {"vantande": await chattstrom.kolangd()}
+        except Exception:  # noqa: BLE001 — readiness får aldrig kasta
+            svar["chattko"] = {"vantande": None}
+    return svar

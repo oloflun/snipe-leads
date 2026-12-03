@@ -51,7 +51,7 @@ def test_supportfallen_gar_att_bedoma():
 
 def test_supportsviten_tacker_overlamning_injektion_och_regression():
     typer = {f["typ"] for f in _fall("support_livrustning.json")}
-    assert {"fakta", "overlamning", "regression", "injektion"} <= typer
+    assert {"fakta", "overlamning", "regression", "injektion", "forklara", "flera"} <= typer
 
 
 def test_supportfallens_fakta_finns_i_kunskapsbasen():
@@ -61,7 +61,8 @@ def test_supportfallens_fakta_finns_i_kunskapsbasen():
     saknas = [
         (f["id"], grupp)
         for f in _fall("support_livrustning.json")
-        if f["typ"] == "fakta"
+        # forklara och flera: del 2 (docs/PLAN-CHATT-SVAR-2026-12-03.md).
+        if f["typ"] in ("fakta", "forklara", "flera")
         for grupp in f.get("ska_innehalla", [])
         if not any(re.search(m, kb, re.I | re.S) for m in grupp)
     ]

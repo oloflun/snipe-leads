@@ -312,6 +312,14 @@ def _ar_personlig(epost) -> bool:
 #: repliker kräver ett delat lås (se _korningslas och Redis).
 _sandlas: dict[str, asyncio.Lock] = {}
 
+
+def sandlas(nyckel: str) -> asyncio.Lock:
+    """Postens sändlås i den här processen. Delas med supportens Godkänn
+    (api/drafts.py, nyckeln "utkast:<id>"), så att båda sändvägarna skyddas på
+    samma sätt. Låsen städas inte, se process_due_item."""
+    return _sandlas.setdefault(nyckel, asyncio.Lock())
+
+
 #: Statusar en post kan skickas från. Allt annat är redan hanterat.
 _SANDBARA = ("queued", "awaiting_review")
 
@@ -524,7 +532,7 @@ async def process_due_item(
     nyckel = str(item.get("id"))
     # Låsen städas inte: ett lås per skickad post och process är bytes, och
     # en städning mellan släpp och nästa väntares tag hade öppnat luckan igen.
-    async with _sandlas.setdefault(nyckel, asyncio.Lock()):
+    async with sandlas(nyckel):
         farsk = await storage.get_send_queue_item(tenant_id, nyckel) if item.get("id") else None
         if farsk is not None and farsk.get("status") not in _SANDBARA:
             return "redan_hanterad"
@@ -906,7 +914,7 @@ async def skicka_godkant(
     # Hela läs-godkänn-skicka under postens sändlås: ett dubbelklick hade
     # annars läst 'awaiting_review', väntat ut det första anropet och sedan
     # skrivit tillbaka 'queued' över 'sent'.
-    async with _sandlas.setdefault(str(item_id), asyncio.Lock()):
+    async with sandlas(str(item_id)):
         item = await storage.get_send_queue_item(tenant_id, item_id)
         if item is None:
             return "saknas", None
