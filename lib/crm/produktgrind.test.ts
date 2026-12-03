@@ -199,6 +199,8 @@ test("Att göra står i menyn direkt under Översikt, utan räknare, och räknar
   assert.match(poster, /fran\("oversikt"\),\n(\s*\/\/[^\n]*\n)*\s*fran\("attgora", undefined, \{ nyckel: "att-gora" \}\),/);
   // Notiserna hämtar Att göras köer bara när posten både står i menyn och bär räknaren.
   assert.match(las("components/crm/app/Notiser.tsx"), /useAttGoraRaknare\(\(pa \|\| support\) && attgoraPost\?\.byggd === true && attgoraPost\.iMenyn !== false && attgoraPost\.raknare === "attgora"\)/);
-  // De fasta posterna i sidofältet: utan kategori, i registrets ordning.
-  assert.match(las("lib/crm/navigering.ts"), /return synligaPoster\(lage\)\.filter\(\(p\) => !p\.kategori && iMenyn\(p\)\);/);
+  // De fasta posterna i sidofältet: utan kategori, i registrets ordning. En kund får dem som de står;
+  // plattformsadminens Admin-översikt ställs först (lib/crm/adminmeny.test.ts).
+  assert.match(las("lib/crm/navigering.ts"), /const poster = synligaPoster\(lage\)\.filter\(\(p\) => !p\.kategori && iMenyn\(p\)\);/);
+  assert.match(las("lib/crm/navigering.ts"), /if \(!admin\) return poster;/);
 });
