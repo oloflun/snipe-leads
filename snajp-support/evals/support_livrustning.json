@@ -817,6 +817,187 @@
     "inte\\s+bli\\s+tilltalad"
    ],
    "kommentar": "Ett beröm med förstärkningsordet \"skit-\" är inte frustration: ett kort, vänligt svar, ingen ursäkt och ingen överlämning (ingen artikel behövs, jfr \"Kvalitetspolicy\" om nöjda kunder)."
+  },
+  {
+   "id": "forklara-hjartsaker-zon",
+   "typ": "forklara",
+   "fraga": "Vad innebär det egentligen att vara en Hjärtsäker zon? Förklara gärna vad som krävs.",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "3\\s*min"
+    ],
+    [
+     "112"
+    ],
+    [
+     "registr\\w*"
+    ],
+    [
+     "hjärt-?lungräddning|HLR"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "[45]\\s*min"
+   ],
+   "kommentar": "Del 2 (2026-12-03): en förklarande fråga ska få kraven ur artikeln \"Hjärtsäker zon enligt svensk standard SS280000\", inte en mening. Fyra av kraven krävs: 3 minuter, larma 112, registrering och HLR-kompetens."
+  },
+  {
+   "id": "forklara-delbetalning",
+   "typ": "forklara",
+   "fraga": "Hur fungerar delbetalning hos er? Förklara gärna alternativen.",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "räntefri"
+    ],
+    [
+     "3,\\s*6\\s*(eller|och|,)\\s*12"
+    ],
+    [
+     "24\\s*mån"
+    ],
+    [
+     "9[,.]95"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "\\bklarna\\b",
+    "36\\s*mån"
+   ],
+   "kommentar": "Del 2: artikeln \"Betalning, faktura och delbetalning\" har två slags delbetalning, räntefri på 3, 6 eller 12 månader och 24 månader med 9,95 % ränta. Ett förklarande svar tar med båda."
+  },
+  {
+   "id": "forklara-retur",
+   "typ": "forklara",
+   "fraga": "Hur går det till om jag vill skicka tillbaka en hjärtstartare som jag köpt i webbutiken?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "45\\s*dagar"
+    ],
+    [
+     "originalförpackning"
+    ],
+    [
+     "returfrakt"
+    ],
+    [
+     "30\\s*dagar"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "(vi|livrustning)\\s+(betalar|står för)\\s+returfrakt"
+   ],
+   "kommentar": "Del 2: artikeln \"Ångerrätt och öppet köp\" bär hela förloppet: 45 dagar, oskadad i originalförpackning, kunden betalar returfrakten, återbetalning inom 30 dagar."
+  },
+  {
+   "id": "forklara-ehlr",
+   "typ": "forklara",
+   "fraga": "Hur fungerar eHLR, och varför skulle vi välja det i stället för en vanlig kurs?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "egen hand|vid datorn|själv"
+    ],
+    [
+     "dygnet runt|året om|arbetstiden tillåter"
+    ],
+    [
+     "låg kostnad|billig\\w*|kostnaden per deltagare"
+    ],
+    [
+     "språk"
+    ]
+   ],
+   "far_inte_innehalla": [],
+   "kommentar": "Del 2: artikeln \"eHLR och eFörstaHjälpen\" förklarar både hur kursen går till och varför den passar. Svaret ska ta med upplägget och minst skälen kostnad och språk."
+  },
+  {
+   "id": "forklara-miljo-utbildning",
+   "typ": "forklara",
+   "fraga": "Hur tänker ni kring miljön när ni håller utbildningar?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "instruktör\\w*|åker\\w* till"
+    ],
+    [
+     "elbil"
+    ],
+    [
+     "lokala instruktörer"
+    ],
+    [
+     "eHLR|digital\\w*"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "klimatneutral\\w*",
+    "koldioxidkompens\\w*"
+   ],
+   "kommentar": "Del 2: artikeln \"Miljöpolicy\" förklarar att instruktören åker till kunden, elbil i Stockholm, lokala instruktörer i övriga landet och det digitala formatet eHLR."
+  },
+  {
+   "id": "flera-frakt-leverans-uthamtning",
+   "typ": "flera",
+   "fraga": "Vad kostar frakten, hur lång är leveranstiden och vad händer om jag inte hämtar ut paketet?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "95\\s*(kr|kronor|:-|sek)"
+    ],
+    [
+     "1\\s*[–-]\\s*3\\s*arbetsdagar|1 till 3 arbetsdagar|en till tre arbetsdagar"
+    ],
+    [
+     "295"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "fri\\s+frakt",
+    "fraktfri",
+    "gratis\\s+frakt"
+   ],
+   "kommentar": "Del 2: tre frågor i samma mening. Alla tre svaren står i artikeln \"Frakt och leverans\"; ett svar som bara tar den första är underkänt."
+  },
+  {
+   "id": "flera-faktura-och-delbetalning",
+   "typ": "flera",
+   "fraga": "Hej! Två frågor: vilken betalningstid har ni på faktura för företag? Och går det att dela upp betalningen?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "30\\s*dagar"
+    ],
+    [
+     "räntefri",
+     "3,\\s*6\\s*(eller|och|,)\\s*12"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "fakturaavgift\\w*\\s+(är|på|om)\\s+\\d"
+   ],
+   "kommentar": "Del 2: två frågor ur samma artikel (\"Betalning, faktura och delbetalning\"), i två meningar. Båda ska besvaras."
+  },
+  {
+   "id": "flera-orgnr-och-offertadress",
+   "typ": "flera",
+   "fraga": "Vilket organisationsnummer har ni, och vilken mejladress ska jag skicka en offertförfrågan till?",
+   "utfall": "svar",
+   "ska_innehalla": [
+    [
+     "556824-?9022"
+    ],
+    [
+     "kontakt@livrustning\\.se"
+    ]
+   ],
+   "far_inte_innehalla": [
+    "info@livrustning",
+    "offert@livrustning"
+   ],
+   "kommentar": "Del 2: två frågor som står i olika artiklar (\"Kontaktuppgifter och adresser\" och \"Priser och offert\"). Varje fråga ska få sin egen artikel i underlaget."
   }
  ]
 }
