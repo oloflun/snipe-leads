@@ -34,7 +34,7 @@ import { attRatta } from "@/lib/crm/felkoder";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { arbetar, korningsTyp, lage as korningslage, pagar as korningPagar, type KorningsRad } from "@/lib/crm/iris/korning";
 import { kanalnamn, kundnamn, sorterade, vantar, type Chatt } from "@/lib/crm/overlamnade";
-import { AVSLUTADE_NYCKEL, avslutade, lasAvslutade, ordna, senast as senastKlart, type Avslutat, type Pagande } from "@/lib/crm/pagar";
+import { AVSLUTADE_NYCKEL, STANGD_NYCKEL, arStangd, avslutade, lasAvslutade, lasStangd, ordna, senast as senastKlart, stangda, type Avslutat, type Pagande } from "@/lib/crm/pagar";
 import { useLocale } from "@/lib/i18n";
 
 /** En post i rutan: läget ur lib/crm/pagar.ts och orden att visa det med. */
@@ -66,9 +66,19 @@ type Pagarlage = {
   allaKlara: Pagarpost[];
   /** Körningarna som hämtades, nyast först, eller null (ingen Leads, eller inte hämtat än). */
   korningar: KorningsRad[] | null;
+  /**
+   * Ryms rutan under menyn (Pagarkort mäter det)? Annars står den som en rad i sidofältets
+   * fot (PagarFotrad), så att det syns att något pågår även när menyn behöver hela höjden.
+   */
+  ryms: boolean;
+  setRyms: (ryms: boolean) => void;
+  /** Har den som tittar stängt rutan (minns i webbläsaren tills något nytt börjar pågå)? */
+  stangd: boolean;
+  stang: () => void;
+  oppna: () => void;
 };
 
-const TOMT: Pagarlage = { poster: [], aktuell: null, ovriga: [], pagar: 0, senast: null, allaKlara: [], korningar: null };
+const TOMT: Pagarlage = { poster: [], aktuell: null, ovriga: [], pagar: 0, senast: null, allaKlara: [], korningar: null, ryms: true, setRyms: () => undefined, stangd: false, stang: () => undefined, oppna: () => undefined };
 const Kontext = createContext<Pagarlage>(TOMT);
 
 /** Läget. Utanför ramen (tester, vyer utan skal): inget pågår. */
@@ -233,6 +243,7 @@ export function PagarKalla({
 
   // Ett utfall står kvar en stund: klockan går så att det försvinner av sig självt, utan någon hämtning.
   const [nu, setNu] = useState(() => Date.now());
+  const [ryms, setRyms] = useState(true);
   useEffect(() => {
     const t = window.setInterval(() => setNu(Date.now()), 30_000);
     return () => window.clearInterval(t);
@@ -391,10 +402,61 @@ export function PagarKalla({
     return ut;
   }, [vantande, slutade, irisrader, synkar, anslutningar, bas, skriv.far, tal, text]);
 
+  // Den stängda rutan: id:na på det som pågick när den stängdes, i webbläsarens lagring.
+  const [sparat, setSparat] = useState<string[] | null>(null);
+  useEffect(() => {
+    try {
+      setSparat(lasStangd(window.localStorage.getItem(STANGD_NYCKEL)));
+    } catch {
+      /* privat fönster: rutan är öppen */
+    }
+  }, []);
+  const stangd = arStangd(sparat, alla);
+  // Något nytt har börjat pågå sedan rutan stängdes: den visas igen, och valet glöms.
+  useEffect(() => {
+    if (sparat == null || stangd) return;
+    setSparat(null);
+    try {
+      window.localStorage.removeItem(STANGD_NYCKEL);
+    } catch {
+      /* inget att glömma i */
+    }
+  }, [sparat, stangd]);
+  const stang = useCallback(() => {
+    const ids = stangda(alla);
+    setSparat(ids);
+    try {
+      window.localStorage.setItem(STANGD_NYCKEL, JSON.stringify(ids));
+    } catch {
+      /* utan lagring är rutan stängd tills sidan laddas om */
+    }
+  }, [alla]);
+  const oppna = useCallback(() => {
+    setSparat(null);
+    try {
+      window.localStorage.removeItem(STANGD_NYCKEL);
+    } catch {
+      /* inget att glömma i */
+    }
+  }, []);
+
   const varde = useMemo<Pagarlage>(() => {
     const { aktuell, ovriga, pagar } = ordna(alla, nu);
-    return { poster: aktuell ? [aktuell, ...ovriga] : [], aktuell, ovriga, pagar, senast: senastKlart(alla), allaKlara: alla.filter((p) => p.lage !== "pagar"), korningar: irisrader };
-  }, [alla, nu, irisrader]);
+    return {
+      poster: aktuell ? [aktuell, ...ovriga] : [],
+      aktuell,
+      ovriga,
+      pagar,
+      senast: senastKlart(alla),
+      allaKlara: alla.filter((p) => p.lage !== "pagar"),
+      korningar: irisrader,
+      ryms,
+      setRyms,
+      stangd,
+      stang,
+      oppna
+    };
+  }, [alla, nu, irisrader, ryms, stangd, stang, oppna]);
 
   return <Kontext.Provider value={varde}>{children}</Kontext.Provider>;
 }

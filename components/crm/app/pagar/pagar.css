@@ -70,11 +70,30 @@
   pointer-events: none;
 }
 
-/* Låg skärm: rutan krymper till rubrik och stapel, så att menyn får platsen. */
-@media (max-height: 760px) {
-  .crm-pagar .crm-pagar-detalj {
-    display: none;
-  }
+/* Ett tal eller ett namn kapas aldrig i rutan: texten radbryts, också ett långt namn utan mellanslag. */
+.crm-pagar-text {
+  overflow-wrap: anywhere;
+}
+
+/* Rutan ryms inte under menyn: platsen står tom, utan luft (raden står i foten). */
+.crm-navflode > .crm-pagar-plats:not(:has(.crm-pagar)):not(:has(.astryx-side-nav-item)) {
+  display: none;
+}
+
+/* Mobilens toppfält: Snajps logga krymper aldrig. Arbetsytans namn kortas i stället
+ * (det kapas redan med pil), och knappen för det som pågår står bredvid sökningen. */
+.crm-rail[data-mode="topbar"] .crm-logga {
+  flex-shrink: 0;
+}
+.crm-rail[data-mode="topbar"] .crm-logga img {
+  max-width: none;
+}
+.crm-rail[data-mode="topbar"] .crm-rail-huvud {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.crm-rail[data-mode="topbar"] .crm-rail-huvud > :not(.crm-logga) {
+  min-width: 0;
 }
 
 /* Widgetens plats i ett kort: utan något att visa står ingen ensam hårlinje kvar. */

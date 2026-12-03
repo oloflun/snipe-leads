@@ -37,7 +37,7 @@ import { snajpTheme } from "@/lib/crm/astryx/snajp";
 import { ASTRYX_SVENSKA } from "@/lib/crm/astryx/svenska";
 import { SynklageKalla } from "@/components/crm/app/synklage";
 import { PagarKalla } from "@/components/crm/app/pagar/PagarKalla";
-import { MobilPagar, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
+import { MobilPagar, PagarFotrad, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
 import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
 import { fastaPoster, narbar, postForVag, synligaKategorier, synligaPoster, vagUnder, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
@@ -455,6 +455,8 @@ function Ram({
                   }
                   footer={
                     <div className="flex flex-col gap-1">
+                      {/* Rutan Pågår som rad, när den stängts eller inte ryms under menyn (pagar/Pagarkort.tsx). */}
+                      {hopfalld ? null : <PagarFotrad />}
                       {/* Inställningsskalet (steg 5.1): sektionerna står i sidans egen undermeny, inte i sidofältet. */}
                       <SideNavItem
                         label={text({ sv: "Inställningar", en: "Settings" })}

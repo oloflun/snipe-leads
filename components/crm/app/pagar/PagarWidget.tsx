@@ -6,12 +6,14 @@ import { MessagesSquare, Radar, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Prick } from "@/components/crm/app/kit";
+import { Objektikon, Prick, type Objekt } from "@/components/crm/app/kit";
 import { usePagar, type Pagarpost } from "@/components/crm/app/pagar/PagarKalla";
 import { procent, type Pagarslag } from "@/lib/crm/pagar";
 import { useLocale } from "@/lib/i18n";
 
 const IKON = { samtal: MessagesSquare, korning: Radar, synk: RefreshCw } as const;
+/** Slagets ikonplatta när det inte finns något förlopp att visa: samma som vyns i menyn. */
+const OBJEKT: Record<Pagarslag, Objekt> = { samtal: "overlamnade", korning: "korningar", synk: "synk" };
 
 /**
  * Förloppsringen i widgeten (NYTT MÖNSTER): andelen klart som en båge i ockra medan
@@ -111,50 +113,69 @@ export function PagarWidget({
   if (!post) return <>{reserv}</>;
 
   const igang = post.lage === "pagar";
+  const samtal = post.slag === "samtal";
+  // Säg vad som är sant: ett samtal pågår inte, det väntar på svar från er.
   const lageord = !farsk
     ? text({ sv: "Senast", en: "Latest" })
     : igang
-      ? text({ sv: "Pågår nu", en: "In progress" })
+      ? samtal
+        ? text({ sv: "Väntar på svar", en: "Waiting for a reply" })
+        : text({ sv: "Pågår nu", en: "In progress" })
       : post.lage === "fel"
         ? text({ sv: "Slutade nyss", en: "Just ended" })
         : text({ sv: "Klart nyss", en: "Just done" });
-  const under = [post.vem, post.hur].filter(Boolean).join(" · ");
+  // Ett samtal: kundens namn som rubrik, kanalen och hur länge under. Annars vad, och vem och hur långt under.
+  const rubrik = samtal && igang && post.vem ? post.vem : post.vad;
+  const under = samtal && igang ? post.hur : [post.vem, post.hur].filter(Boolean).join(" · ");
+  const tidUnder = samtal && igang;
+  const tid = post.tidpunkt ? <Timestamp value={post.tidpunkt} format="relative" isLive /> : null;
   const fler = poster.length - 1;
 
   return (
     <div className={`crm-widget crm-widget-${farsk ? post.lage : "lugn"} rounded-[16px] p-4`}>
       <div className="flex items-center gap-4">
-        <Forloppsring post={post} />
+        {/* Ringen bara när det finns ett förlopp att visa; annars slagets ikonplatta, som posternas i listorna. */}
+        {post.forlopp ? <Forloppsring post={post} /> : <Objektikon objekt={OBJEKT[post.slag]} storlek={32} />}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-2 text-[0.8125rem] text-ink-muted">
-            <Prick ton={farsk ? post.ton : post.ton === "fara" ? "fara" : null} pulserar={igang} />
-            <span className="shrink-0">{lageord}</span>
-            {post.tidpunkt ? (
+          {/* Raden bryts i stället för att kapa tiden (telefon). */}
+          <span className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted">
+            <span className="inline-flex items-center gap-2">
+              <Prick ton={farsk ? post.ton : post.ton === "fara" ? "fara" : null} pulserar={igang} />
+              <span>{lageord}</span>
+            </span>
+            {tid && !tidUnder ? (
               <>
                 <span aria-hidden>·</span>
-                <span className="min-w-0 truncate">
-                  <Timestamp value={post.tidpunkt} format="relative" isLive />
-                </span>
+                <span>{tid}</span>
               </>
             ) : null}
           </span>
-          <span className="truncate text-[0.9375rem] font-semibold text-ink">{post.vad}</span>
-          {under ? <span className="line-clamp-2 text-[0.8125rem] text-ink-muted">{under}</span> : null}
+          <span className="crm-pagar-text text-[0.9375rem] font-semibold text-ink">{rubrik}</span>
+          {under || (tid && tidUnder) ? (
+            <span className="crm-pagar-text text-[0.8125rem] tabular-nums text-ink-muted">
+              {under}
+              {tid && tidUnder ? (
+                <>
+                  {under ? " · " : null}
+                  {tid}
+                </>
+              ) : null}
+            </span>
+          ) : null}
         </div>
       </div>
+      {/* Handlingarna sitter ihop till vänster: huvudhandlingen, listan, och "+N till" bredvid dem. */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" variant={igang ? "primary" : "secondary"} label={post.handling} href={post.href} />
         {alla ? <Button size="sm" variant="ghost" label={alla.label} href={alla.href} /> : null}
         {fler > 0 ? (
-          <span className="ml-auto">
-            <Button
-              size="sm"
-              variant="ghost"
-              label={fler === 1 ? text({ sv: "+1 till", en: "+1 more" }) : text({ sv: `+${fler} till`, en: `+${fler} more` })}
-              tooltip={text({ sv: "Visa nästa", en: "Show the next one" })}
-              onClick={() => setIndex(i + 1)}
-            />
-          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            label={fler === 1 ? text({ sv: "+1 till", en: "+1 more" }) : text({ sv: `+${fler} till`, en: `+${fler} more` })}
+            tooltip={text({ sv: "Visa nästa", en: "Show the next one" })}
+            onClick={() => setIndex(i + 1)}
+          />
         ) : null}
       </div>
       <span role="status" className="sr-only">

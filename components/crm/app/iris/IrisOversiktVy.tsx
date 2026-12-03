@@ -207,11 +207,14 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   // Körningarna hämtas en gång (som dagens Aktivitet, högst 100): de tre senaste, ringarna och veckorna ur samma svar.
   const allaKorningar = useSvar<KorningsRad[]>(async () => (await irisAnrop<{ korningar?: KorningsRad[] }>(`/leads/korningar?limit=${KORNINGAR_MAX}`)).korningar ?? []);
   const korningar = allaKorningar;
-  const senasteKorningar = allaKorningar.data ? allaKorningar.data.slice(0, 3) : null;
+  // Körningarna widgeten högst upp visar medan de går (pagar/PagarWidget.tsx): de står inte en gång till i
+  // Senaste körningarna, som då bara visar de avslutade (orkestratorns granskning 2026-12-03).
+  const pagarPoster = usePagar().poster;
+  const iWidgeten = new Set(pagarPoster.filter((p) => p.slag === "korning" && p.lage === "pagar").map((p) => p.id.slice("korning:".length)));
+  const widgetenGar = iWidgeten.size > 0;
+  const senasteKorningar = allaKorningar.data ? allaKorningar.data.filter((r) => !iWidgeten.has(r.job_id)).slice(0, 3) : null;
   // Pågår nu: bara läget Pågår, som ringen; de väntande (letar vidare, köad, pausad) för sig.
   const pagande = allaKorningar.data ? pagarNu(allaKorningar.data) : null;
-  // Widgeten i foten visar en körning som går: då säger meningen "Iris arbetar" inget den inte redan säger.
-  const widgetenGar = usePagar().poster.some((p) => p.slag === "korning" && p.lage === "pagar");
   /** En väntande körning i Pågår nu-raden, med ental och flertal. */
   const vanteord = (l: Vantelage, n: number): string => {
     const t = tal(n);
@@ -296,6 +299,13 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             />
           </Grid>
         </Grid>
+
+        {/* Pågår nu (Antons beställning 2026-12-03, "tydligare och mer interaktivt i översikten"): körningen som
+            går, eller som nyss blev klar, som widget direkt under nyckeltalen, i samma form som i Leads-kortet på
+            Översikten. Syns bara då; annars står sidan som förut. Talet Pågår nu står kvar i Senaste körningarna. */}
+        <div className="crm-pagar-ram">
+          <PagarWidget slag={KORNINGSLAG} alla={{ label: text({ sv: "Alla körningar", en: "All runs" }), href: `${bas}/iris/korningar` }} />
+        </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Panelkort
@@ -456,11 +466,6 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                     <dt className="text-[0.8125rem] text-ink-muted">{text({ sv: "Pågår nu", en: "Running now" })}</dt>
                     <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink">{tal(pagande.pagar)}</dd>
                   </dl>
-                  {/* Körningen som går, som widget (Antons beställning 2026-12-03): förloppet och Se körningen direkt
-                      här. Bara medan något pågår eller nyss blev klart; annars står raden under som förut. */}
-                  <div className="crm-pagar-ram pb-1 pt-1">
-                    <PagarWidget slag={KORNINGSLAG} />
-                  </div>
                   {pagande.vantar.length === 0 && pagande.pagar > 0 && widgetenGar ? null : (
                   <Text type="supporting" color="secondary">
                     {pagande.vantar.length > 0
@@ -478,6 +483,11 @@ export function IrisOversiktVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
               <Kortfel igen={korningar.igen} />
             ) : !senasteKorningar ? (
               <Radskelett antal={3} />
+            ) : senasteKorningar.length === 0 && widgetenGar ? (
+              // Den enda körningen går och står i widgeten överst: här står bara de avslutade.
+              <Text type="supporting" color="secondary">
+                {text({ sv: "Ingen körning har avslutats än. Den som går står överst på sidan.", en: "No run has finished yet. The one running is at the top of the page." })}
+              </Text>
             ) : senasteKorningar.length === 0 ? (
               <EmptyState
                 isCompact

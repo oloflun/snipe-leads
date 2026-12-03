@@ -16,6 +16,8 @@ import {
   lasStangd,
   ordna,
   procent,
+  rymsRutan,
+  RUTANS_LUFT,
   senast,
   stangda,
   type Pagande
@@ -108,4 +110,15 @@ test("ett samtal som slutar vänta står kvar en stund", () => {
   assert.deepEqual(avslutade(["k-2"], ["k-2", "k-1"], minne, NU + 2000), []);
   // För gammalt: ur minnet.
   assert.deepEqual(avslutade([], [], minne, NU + KLART_FONSTER_MS + 1), []);
+});
+
+test("rutan står under menyn bara när den ryms, annars som rad i foten", () => {
+  // 1440x900: menyn med Leads öppen och rutan ryms.
+  assert.equal(rymsRutan(440, 104, 600), true);
+  // 1280x720: menyn tar nästan allt.
+  assert.equal(rymsRutan(440, 104, 520), false);
+  // Exakt på gränsen ryms den.
+  assert.equal(rymsRutan(400, 100, 400 + 100 + RUTANS_LUFT), true);
+  // Ingen uppmätt yta än (första ritningen): rutan visas.
+  assert.equal(rymsRutan(440, 104, 0), true);
 });

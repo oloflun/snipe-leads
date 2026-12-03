@@ -148,3 +148,20 @@ export function lasAvslutade(varde: string | null): Avslutat[] {
     return [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Ryms rutan under menyn?
+// ---------------------------------------------------------------------------
+
+/** Luften mellan menyn och rutan (pagar.css: `.crm-pagar-plats`) och navigeringens egen marginal. */
+export const RUTANS_LUFT = 20;
+
+/**
+ * Ryms hela rutan under menyn utan att menyn måste rulla? Annars står rutan som en
+ * rad i sidofältets fot, som går att öppna, och menyn rullar i sitt eget utrymme.
+ * Alla mått i pixlar: menyns höjd, rutans höjd och navigeringens synliga höjd.
+ */
+export function rymsRutan(meny: number, ruta: number, yta: number): boolean {
+  if (!(yta > 0)) return true;
+  return meny + ruta + RUTANS_LUFT <= yta;
+}
