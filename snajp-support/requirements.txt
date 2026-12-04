@@ -1,4 +1,8 @@
 fastapi>=0.115
+# TAK: FastAPI drar in opentelemetry-api utan övre gräns. 1.46.0 (2026-12-04)
+# ändrade `get_logger`, och FastAPI 0.165.1 svarar då 500 på VARJE anrop.
+# Höj taket när en FastAPI-version som klarar 1.46 är ute och sviten är grön.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.30
 # TAK, inte bara golv. `>=0.2.0` utan tak lät utvecklarmaskinen köra 0.18.3
 # medan CI och Docker-bygget drog senaste 0.22.0 — och 0.22 skärpte
