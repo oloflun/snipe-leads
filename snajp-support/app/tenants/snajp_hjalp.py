@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import re
 
-from . import egen_kb
+from . import egen_kb, hjalp_funktionsgraf
 from .snajp_hjalp_crm import PRODUKTHJALP_CRM
 from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
@@ -386,9 +386,17 @@ PRODUKTHJALP: list[dict] = [
 ]
 
 
+def _med_skelett(artikel: dict) -> dict:
+    """En artikel utan egen text får skelettet ur funktionsgrafen: var saken står, vad den kräver
+    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven."""
+    if artikel.get("noder") and not artikel["content"].strip():
+        return {**artikel, "content": hjalp_funktionsgraf.skelett(artikel["noder"])}
+    return artikel
+
+
 def _artiklar() -> list[dict]:
     snajp = [a for a in SNAJP_KB if a["title"] not in UTESLUTNA_SNAJP_RUBRIKER]
-    return snajp + PRODUKTHJALP + PRODUKTHJALP_CRM
+    return snajp + PRODUKTHJALP + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
 
 
 #: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen för båda gränssnitten.
@@ -421,6 +429,24 @@ def forlegade() -> tuple[str, ...]:
 YTA_PER_RUBRIK: dict[str, str] = {_nyckel(a["title"]): a["yta"] for a in KB_ARTICLES if a.get("yta")}
 
 
+#: Plattformsadminens artiklar (planen 2026-12-04, del J2 steg 10), per rubrik. De lämnas bara
+#: ut när lägesbilden säger plattformsadmin (urval nedan).
+PLATTFORMSADMINS_RUBRIKER: frozenset[str] = frozenset(
+    _nyckel(a["title"]) for a in KB_ARTICLES if a.get("bara_plattformsadmin")
+)
+
+
+def urval(artiklar: list[dict], yta: str | None = None, lage: dict | None = None) -> list[dict]:
+    """Hjälpens urval bland träffarna: det andra gränssnittets artiklar bort (for_ytan), och
+    plattformsadminens artiklar bort utom när lägesbilden säger plattformsadmin. Utan lägesbild
+    räknas frågan som en kunds."""
+    ar_admin = bool(lage) and lage.get("roll") == "plattformsadmin"
+    kvar = for_ytan(artiklar, yta)
+    if ar_admin:
+        return kvar
+    return [a for a in kvar if _nyckel(a.get("title")) not in PLATTFORMSADMINS_RUBRIKER]
+
+
 def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
     """Träffarna utan det ANDRA gränssnittets artiklar.
 
@@ -433,54 +459,12 @@ def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
 
 
 #: Sidorna i Snajp CRM: vyns nyckel (vägen under /dashboard, eller under roten för
-#: adminens vyer: `admin/kunder` står på /admin/kunder) och namnet som står i menyn
-#: (lib/crm/navigering.ts NAVPOSTER, lib/crm/installningar.ts, lib/crm/adress.ts).
-#: Den längsta nyckeln som adressen börjar med gäller, så att en körnings egen sida
+#: adminens vyer: `admin/kunder` står på /admin/kunder) och namnet som står i menyn.
+#: Sedan 2026-12-04 (planen del J2 steg 9) skrivs tabellen ur funktionsgrafen, som byggs
+#: ur samma register som menyn (lib/crm/vyregister.ts), i stället för för hand. Den
+#: längsta nyckeln som adressen börjar med gäller, så att en körnings egen sida
 #: (leads/korningar/<id>) hör till Körningar.
-CRM_SIDOR: dict[str, str] = {
-    "": "Översikt",
-    "oversikt": "Översikt",
-    "bolag": "Kunder › Bolag",
-    "personer": "Kunder › Personer",
-    "affarer": "Kunder › Affärer",
-    "uppgifter": "Kunder › Uppgifter",
-    "kalender": "Kunder › Kalender",
-    "leads": "Leads › Översikt",
-    "leads/alla": "Leads › Leads",
-    "leads/konversationer": "Leads › Konversationer",
-    "leads/samtal": "Leads › Samtal",
-    "leads/utkast": "Leads › Utkast",
-    "leads/uppfoljningar": "Leads › Uppföljningar",
-    "leads/korningar": "Leads › Körningar",
-    "leads/listor": "Leads › Listor",
-    "leads/kampanjer": "Leads › Kampanjer",
-    "support": "Support › Översikt",
-    "support/arenden": "Support › Ärenden",
-    "support/testchatt": "Support › Testchatt",
-    "support/overlamnade": "Support › Överlämnade",
-    "kvitton": "Kvitton › Översikt",
-    "kvitton/underlag": "Kvitton › Kvitton",
-    "kvitton/assistenten": "Kvitton › Assistenten",
-    "larande": "Lärande",
-    "att-gora": "Att göra",
-    "synk": "Data › Synk",
-    "sparrar": "Data › Spärrar",
-    "utvecklare": "Data › Utvecklare",
-    "admin": "Plattform › Admin-översikt",
-    "admin/kunder": "Plattform › Kunder",
-    "admin/paket": "Plattform › Paket och avtal",
-    "admin/logg": "Plattform › Logg",
-    "installningar": "Inställningar",
-    "installningar/foretaget": "Inställningar › Företaget",
-    "installningar/vad-ni-saljer": "Inställningar › Vad ni säljer",
-    "installningar/kunskapsbas": "Inställningar › Kunskapsbas",
-    "installningar/rost": "Inställningar › Så ska agenten låta",
-    "installningar/iris": "Inställningar › Iris › Målgrupp och automation",
-    "installningar/kundtjanst": "Inställningar › Support › När agenten får svara själv",
-    "installningar/inkorgar": "Inställningar › Support › Inkorgar",
-    "installningar/kanaler": "Inställningar › Support › Kanaler",
-    "installningar/integrationer": "Inställningar › Support › Integrationer",
-}
+CRM_SIDOR: dict[str, str] = hjalp_funktionsgraf.crm_sidor()
 
 #: Den äldre arbetsytans inställningar (lib/routes.ts settingsSections), hela vägen. Sedan
 #: steg 7 är /settings den enda adress som bara den äldre arbetsytan har: med nödbromsen

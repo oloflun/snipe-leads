@@ -853,7 +853,8 @@
       },
       "adress": "/dashboard/installningar/foretaget",
       "vem": "alla",
-      "byggd": true
+      "byggd": true,
+      "grupp": "foretaget"
     },
     {
       "id": "installning:vad-ni-saljer",
@@ -869,6 +870,7 @@
       "adress": "/dashboard/installningar/vad-ni-saljer",
       "vem": "alla",
       "byggd": true,
+      "grupp": "foretaget",
       "text": {
         "sv": "Och till vem. Båda agenterna läser det här.",
         "en": "And to whom. Both agents read this."
@@ -887,7 +889,8 @@
       },
       "adress": "/dashboard/installningar/kunskapsbas",
       "vem": "alla",
-      "byggd": true
+      "byggd": true,
+      "grupp": "foretaget"
     },
     {
       "id": "installning:rost",
@@ -903,6 +906,7 @@
       "adress": "/dashboard/installningar/rost",
       "vem": "alla",
       "byggd": true,
+      "grupp": "foretaget",
       "text": {
         "sv": "Tonen i utskick och svar.",
         "en": "The tone of outreach and replies."
@@ -922,6 +926,7 @@
       "adress": "/dashboard/installningar/iris",
       "vem": "alla",
       "byggd": true,
+      "grupp": "iris",
       "kraver": {
         "produkt": "leads"
       }
@@ -940,6 +945,7 @@
       "adress": "/dashboard/installningar/kundtjanst",
       "vem": "alla",
       "byggd": true,
+      "grupp": "support",
       "kraver": {
         "produkt": "support"
       }
@@ -958,6 +964,7 @@
       "adress": "/dashboard/installningar/inkorgar",
       "vem": "alla",
       "byggd": true,
+      "grupp": "support",
       "kraver": {
         "produkt": "support"
       },
@@ -983,6 +990,7 @@
       "adress": "/dashboard/installningar/kanaler",
       "vem": "alla",
       "byggd": true,
+      "grupp": "support",
       "kraver": {
         "produkt": "support"
       },
@@ -1008,6 +1016,7 @@
       "adress": "/dashboard/installningar/integrationer",
       "vem": "alla",
       "byggd": true,
+      "grupp": "support",
       "kraver": {
         "produkt": "support"
       },
@@ -1032,7 +1041,8 @@
       },
       "adress": "/dashboard/installningar/team",
       "vem": "alla",
-      "byggd": true
+      "byggd": true,
+      "grupp": "kontot"
     },
     {
       "id": "installning:plan",
@@ -1047,7 +1057,8 @@
       },
       "adress": "/dashboard/installningar/plan",
       "vem": "alla",
-      "byggd": true
+      "byggd": true,
+      "grupp": "kontot"
     },
     {
       "id": "installning:tillagg",
@@ -1062,7 +1073,8 @@
       },
       "adress": "/dashboard/installningar/tillagg",
       "vem": "alla",
-      "byggd": true
+      "byggd": true,
+      "grupp": "kontot"
     },
     {
       "id": "installning:provperiod",
@@ -1077,7 +1089,8 @@
       },
       "adress": "/dashboard/installningar/provperiod",
       "vem": "testkonto",
-      "byggd": true
+      "byggd": true,
+      "grupp": "kontot"
     },
     {
       "id": "installning:notiser",
@@ -1093,6 +1106,7 @@
       "adress": "/dashboard/installningar/notiser",
       "vem": "alla",
       "byggd": true,
+      "grupp": "kontot",
       "text": {
         "sv": "Gäller bara dig.",
         "en": "Applies only to you."
@@ -1112,6 +1126,7 @@
       "adress": "/dashboard/installningar/tema",
       "vem": "alla",
       "byggd": true,
+      "grupp": "kontot",
       "text": {
         "sv": "Gäller den här webbläsaren.",
         "en": "Applies to this browser."
@@ -1131,6 +1146,7 @@
       "adress": "/dashboard/installningar/dataskydd",
       "vem": "alla",
       "byggd": true,
+      "grupp": "kontot",
       "text": {
         "sv": "Vägen för en begäran om en persons uppgifter.",
         "en": "How to send a request about a person's data."
@@ -1150,6 +1166,7 @@
       "adress": "/dashboard/installningar/kvitton",
       "vem": "alla",
       "byggd": false,
+      "grupp": "kontot",
       "kraver": {
         "produkt": "bookkeeping"
       }
@@ -1168,6 +1185,7 @@
       "adress": "/dashboard/installningar/plattformen/instruktioner",
       "vem": "plattformsadmin",
       "byggd": true,
+      "grupp": "plattformen",
       "text": {
         "sv": "Reglerna varje agent läser först, för varje kund. Policy och säkerhet. Ton och röst hör hemma hos kunden.",
         "en": "The rules every agent reads first, for every customer. Policy and security. Tone and voice belong to the customer."
@@ -1187,6 +1205,7 @@
       "adress": "/dashboard/installningar/plattformen/tvasteg",
       "vem": "plattformsadmin",
       "byggd": true,
+      "grupp": "plattformen",
       "text": {
         "sv": "Gäller bara ditt konto.",
         "en": "Applies only to your account."

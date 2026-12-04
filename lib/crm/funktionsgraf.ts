@@ -65,7 +65,7 @@ export type Nod = {
   ingar?: Localized[];
   /** Agenterna paketet ger. */
   produkter?: string[];
-  /** Kodens grupp: synk, testlage eller atkomst. */
+  /** Kodens grupp (synk, testlage eller atkomst), eller sektionens grupp i inställningarna (foretaget, iris ...). */
   grupp?: string;
   /** Tillägg som inte är lanserat för kunderna. */
   dold?: boolean;
@@ -173,7 +173,8 @@ function sektionsnod(s: Sektionsdata): Nod {
     meny,
     adress: `${APPENS_BAS}/installningar/${s.nyckel}`,
     vem: s.adminOnly ? "plattformsadmin" : s.barTestkund ? "testkonto" : "alla",
-    byggd: s.byggd
+    byggd: s.byggd,
+    grupp: s.grupp
   };
   const k = krav(s);
   if (k) nod.kraver = k;

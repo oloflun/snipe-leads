@@ -1360,8 +1360,11 @@ async def run_support_agent(
         lageblock = snajp_hjalp.lageblock(lage)
         if lageblock:
             case_context = f"{case_context}\n\n{lageblock}"
+        # Urvalet gäller alltid hjälpens frågor: det andra gränssnittets artiklar bort när
+        # gränssnittet är känt, och plattformsadminens artiklar bort utom för plattformsadmin
+        # (planen 2026-12-04, del J2 steg 10).
+        kb_urval = functools.partial(snajp_hjalp.urval, yta=hjalpyta, lage=lage)
         if hjalpyta:
-            kb_urval = functools.partial(snajp_hjalp.for_ytan, yta=hjalpyta)
             sidord = snajp_hjalp.sokord(sidnamn)
 
     async def sok_kb(fraga: str) -> list[dict[str, Any]]:
