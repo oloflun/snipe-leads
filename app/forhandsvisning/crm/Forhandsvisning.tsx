@@ -47,6 +47,7 @@ import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraKalender } from "./svar/kalender";
 import { svaraKalenderkoppling } from "./svar/kalenderkoppling";
+import { svaraBeredskap } from "./svar/beredskap";
 import { svaraBolagsida } from "./svar/bolagsida";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
@@ -1605,6 +1606,9 @@ function fangaAnrop() {
     const kundtjanstkorningar = iForhandsvisning ? svaraKundtjanstkorningar(url, init) : null;
     if (kundtjanstkorningar) return kundtjanstkorningar;
     // Kom igång på översikten (steg 5.12): `/usage`, och med `?komigang=` en arbetsyta utan aktivitet. Först, så att skalets räknare följer med.
+    // Redo att skicka (P1): `/leads/beredskap` och `/kunduppgifter`, med `?beredskap=saknas|namn`.
+    const beredskap = iForhandsvisning ? svaraBeredskap(url, init) : null;
+    if (beredskap) return beredskap;
     const komIgang = iForhandsvisning ? svaraKomIgang(url, init) : null;
     if (komIgang) return komIgang;
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
