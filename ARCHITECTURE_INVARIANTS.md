@@ -1346,6 +1346,23 @@ eller hjälpens agent för varje nyckel.
 Test: snajp-support/tests/invariants/test_inv_hjalp_002.py
 Införd: 2026-11-25 · Upphävs endast genom waiver
 
+### INV-HJALP-003 — Hjälpens artiklar bär ingen kod, inga hemligheter och inga kunder
+Varje artikel i hjälpens tre källor (`snajp-support/app/tenants/snajp_kb.py`,
+`snajp_hjalp.py` och `snajp_hjalp_crm.py`, med skelettet ur funktionsgrafen som
+agenten får det) är fri från källsökvägar och filändelser, interna ändpunkter
+(allt under `/api/` utom det publika `/api/crm/v1`), namn på miljövariabler,
+tabellnamn och migrationsnummer, invarianternas id, ord ur
+webbplatsbedömningen, belopp och kundnamn ur testets lista. En träff rättas i
+artikeln; ett undantag läggs aldrig in för att komma förbi. Testet visar också
+att varje spärr fäller en planterad rad.
+Varför: allt i hjälpens kunskapsbas ska räknas som läsbart för en utomstående.
+Registreringen är öppen, varje inloggad når hjälpen, en kund kan få en artikel
+återgiven ordagrant, och Snajps marknadsartiklar läses av den anonyma chatten
+(planen 2026-12-04 del J2 steg 11, underlag 4 § 4). Koden ska aldrig finnas
+där, i stället för att stå bakom en grind.
+Test: snajp-support/tests/invariants/test_inv_hjalp_003.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

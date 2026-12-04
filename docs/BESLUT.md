@@ -9,6 +9,42 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Hjälpagenten: lägesbilden och funktionsgrafen (del J1 och J2, steg 1 till 13)
+
+**Beställningen:** planens del J (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Antons ord där:
+hjälpagenten "ska kunna se allt som kunden ser, vilken sida den befinner sig på, se och förstå exakt vad
+allting gör", och uppdelningen "låter rimligt". Upplägget är underlag 4:s upplägg A: lägesbild ur sessionen
+utan persondata, och en funktionsgraf på användarens språk utan kod. Steg 14 (hjälpens kund och nyckel i
+main) är en avstämning med Anton och är inte gjord.
+
+**Vad som byggts:**
+
+- **Lägesbilden (J1).** Rutan och felkortet skickar söksträngen bredvid sökvägen. Next-servern
+  (`lib/snajp/hjalp.ts: hjalpLage`, `lib/snajp/hjalplage.ts`) behåller bara parametrar med värden ur fasta
+  listor och gör ett id till att en panel av den sorten är öppen; paket, tillägg, roll, testkonto och vy
+  kommer ur sessionen. Backenden prövar fältet mot samma listor (`schemas.HjalpLage`, okända fält
+  förbjudna), och `snajp_hjalp.lageblock` gör det till rader ur fasta tabeller som också är källa för
+  faktagrinden. Den anonyma vägen tar bort fältet. Felrapporten sparar samma lägesbild (migration 180).
+  Testläget kan bara anges som "testkonto" ur sluggen: om provperioden lyft läget kräver kundens nyckel
+  och hör till del K.
+- **Funktionsgrafen (J2).** Registren delades: `lib/crm/vyregister.ts` bär vyerna och sektionerna utan
+  ikoner, och `navigering.ts` och `installningar.ts` klär på dem. `scripts/funktionsgraf.mjs` skriver
+  `snajp-support/app/tenants/funktionsgraf.json` ur en vitlista av källor (vyer, sektioner, felkoder,
+  omdirigeringar, tillägg, paket utan belopp), och `lib/crm/funktionsgraf.test.ts` fäller när filen avviker.
+  `CRM_SIDOR` genereras ur grafen. Varje artikel om Snajp CRM bär sina noder och ett kontrolltal; testet
+  kräver en artikel för varje plats en kund kan stå på och fäller när en nod ändrats utan att artikeln
+  lästs om. Två nya artiklar (Att göra, Starta provperioden). Plattformsadminens sidor har en märkt
+  artikel med bara skelettet, som bara lämnas ut när lägesbilden säger plattformsadmin.
+- **Spärren INV-HJALP-003.** Ingen artikel i hjälpens tre källor får bära källsökvägar, interna
+  ändpunkter, miljövariabler, tabellnamn, migrationsnummer, invarianternas id, webbplatsbedömningen,
+  belopp eller kundnamn. Dagens artiklar gav inga träffar.
+
+**Agentens val, inte prövade av Anton:** skelettet ur grafen skrivs bara in i en artikel utan egen text,
+så att dagens fulltextrang inte flyttas utan prov mot en Postgres. Kontots och plattformens sektioner har
+som förut inget eget sidnamn i hjälpen. Plattformsadminens artikel saknar en beskrivning av vad sidorna gör.
+
+---
+
 ## 2026-12-04 — Sviten: lead blir bolag, bolaget som helsida, mejl och möten på bolaget (del I; antagandena 11 och 12 är agentens förslag, inte prövade av Anton)
 
 **Beställningen:** planens del I (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen citerar inga egna
