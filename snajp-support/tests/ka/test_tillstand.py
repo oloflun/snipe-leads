@@ -131,3 +131,20 @@ def test_aktuellt_varv_och_stoppat():
     varven = [varv("nytt_varv", varv=1), varv("kodar", varv=2)]
     assert t.aktuellt(varven)["varv"] == 2 and t.aktuellt([]) is None
     assert not t.ar_stoppat(varven) and t.ar_stoppat([*varven, varv("stoppad", varv=3)])
+
+
+def test_webbens_listor_ar_desamma():
+    """lib/admin/plattformsarenden.ts bär samma lägen och eskaleringskoder som maskinen."""
+    import re
+    from pathlib import Path
+
+    ts = (Path(__file__).resolve().parents[3] / "lib" / "admin" / "plattformsarenden.ts").read_text(encoding="utf-8")
+
+    def lista(namn: str) -> set[str]:
+        traff = re.search(namn + r"\s*=\s*\[(.*?)\]", ts, re.DOTALL)
+        assert traff, namn
+        return set(re.findall(r'"([a-z_]+)"', traff.group(1)))
+
+    assert lista("KA_LAGEN") == set(t.LAGEN)
+    assert lista("KA_ESKALERINGAR") == set(t.ESKALERINGSSKAL)
+    assert lista(r"KA_SLUTLAGEN: readonly KaLage\[\]") == set(t.SLUTLAGEN)

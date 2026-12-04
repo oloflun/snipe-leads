@@ -100,7 +100,10 @@ async def test_skapa_ger_nummer_och_mottaget(_inget_mejl):
         assert set(arende) == {
             "id", "nummer", "status", "sida", "gjorde", "created_at", "updated_at",
             "vantar_pa_kund", "testversion_url", "handelser",
+            # Den kodande agentens förlopp (planen 2026-12-04 del L4): inget varv ännu.
+            "ka",
         }
+        assert arende["ka"] is None
         assert arende["vantar_pa_kund"] is False
         assert arende["handelser"] == [
             {"tid": arende["handelser"][0]["tid"], "typ": "skapad", "status": "mottagen", "meddelande": None}

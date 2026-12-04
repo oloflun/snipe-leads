@@ -6,12 +6,18 @@
  * - `GET /api/admin/plattformsarenden` → `{ arenden }`
  * - `GET /api/admin/plattformsarenden/{id}/bild` → `{ bild }`, 404 utan bild
  * - `POST /api/admin/plattformsarenden/{id}/status` → hela ärendet med den nya händelsen.
+ * - `POST /api/admin/plattformsarenden/{id}/ka/stoppa` → hela ärendet med varven, det
+ *   aktuella stoppat (den kodande agenten, planen 2026-12-04 del L4).
  *   Samma regler som backenden: 422 utan meddelande för Stäng och Fråga kunden (utom för en
  *   demoförfrågan, som får en intern händelse), och testversionen töms vid Ute och Stängd.
  *
  * Lägen i adressen: `?felrapporter=tom` (inga ärenden), `?felrapporter=fel` (listan svarar
  * 503, som när master-nyckeln saknas), `?felrapporter=sparfel` (lägesbytet svarar 503).
  * `?admin=tom` tömmer också listan, som resten av översikten.
+ *
+ * Den kodande agentens spår (`ka_varv`): F-057 granskas, F-056 är i sitt andra varv hos
+ * kunden med en förhandsvisning, F-055 eskalerades av grinden, F-053 är löst och F-058 är
+ * inte tagen. Stoppa-knappen syns i panelen för varje kundärende som inte är stängt.
  *
  * Exempel: alla namn, bolag och adresser är påhittade, märkta som exempel här och bara här.
  * Ändringarna lever i minnet tills sidan laddas om.
@@ -66,9 +72,35 @@ function rapport(
     vantade: falt.vantade,
     har_bild: falt.bild ?? false,
     demoforfragan: false,
+    kalla: "kund",
+    ka_varv: [],
     handelser
   };
 }
+
+/** Ett varv i backendens form (plattformsarenden.py: kavy_admin). Exempel. */
+function varv(n: number, lage: string, timmar: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    varv: n,
+    slag: "rattning",
+    lage,
+    granskarvarv: 0,
+    gren: `ka/f-0xx-v${n}`,
+    andringsbegaran: null,
+    version: null,
+    grind: null,
+    granskare: null,
+    bilder: 0,
+    har_underlag: true,
+    forhandsvisning_url: null,
+    eskalering: null,
+    created_at: iso(timmar + 1),
+    updated_at: iso(timmar),
+    ...extra
+  };
+}
+
+const GRIND_OK = { godkand: true, brister: [] };
 
 /** En demoförfrågan i backendens form (demoforfragan.py: `hande` med fälten överst). */
 function demo(nr: number, status: string, timmar: number, f: { namn: string; foretag: string; epost: string; tid: string; vad: string }, handelser?: Handelse[]): Arende {
@@ -96,6 +128,7 @@ function demo(nr: number, status: string, timmar: number, f: { namn: string; for
       roll: "system"
     }),
     demoforfragan: true,
+    kalla: "system",
     handelser: handelser ?? [{ tid: iso(timmar), typ: "demoforfragan", status: "mottagen", meddelande: null, synlig_for_kund: false, aktor: "system" }]
   };
 }
@@ -201,8 +234,29 @@ function startlista(): Arende[] {
   ];
 }
 
+/** Den kodande agentens spår på exemplen (se rubriken). */
+function medVarv(arenden: Arende[]): Arende[] {
+  const spar: Record<string, Record<string, unknown>[]> = {
+    [uuid(57)]: [varv(1, "granskas", 18, { andringsbegaran: 412, version: "a1b2c3d", grind: GRIND_OK })],
+    [uuid(56)]: [
+      varv(1, "nytt_varv", 40, { andringsbegaran: 398, version: "9f8e7d6", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-1.exempel.test" }),
+      varv(2, "hos_kunden", 6, { andringsbegaran: 405, version: "5c4b3a2", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-2.exempel.test", granskarvarv: 1 })
+    ],
+    [uuid(55)]: [
+      varv(1, "eskalerad", 80, {
+        andringsbegaran: 377,
+        version: "1a2b3c4",
+        eskalering: "grinden_fallde",
+        grind: { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }, { regel: "nytt beroende", var: "components/crm/app/kvitton/Lista.tsx:4" }] }
+      })
+    ],
+    [uuid(53)]: [varv(1, "lost", 130, { andringsbegaran: 350, version: "0f0e0d0", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 2 })]
+  };
+  return arenden.map((x) => (spar[x.id] ? { ...x, ka_varv: spar[x.id] } : x));
+}
+
 let ARENDEN: Arende[] | null = null;
-const lista = () => (ARENDEN ??= startlista());
+const lista = () => (ARENDEN ??= medVarv(startlista()));
 
 function json(kropp: unknown, status = 200) {
   return new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
@@ -266,6 +320,22 @@ export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Re
       x.vantar_pa_kund = ny === "behover_mer" || ny === "redo_att_testa";
       return json(x);
     }, 700);
+  }
+  const stopp = vag.match(/^\/api\/admin\/plattformsarenden\/([^/]+)\/ka\/stoppa$/);
+  if (stopp && metod === "POST") {
+    return vanta(() => {
+      if (lage === "sparfel") return json(NYCKEL_SAKNAS, 503);
+      const x = lista().find((a) => a.id === decodeURIComponent(stopp[1]));
+      if (!x) return json({ detail: "Ärendet finns inte." }, 404);
+      const varven = [...((x.ka_varv as Record<string, unknown>[] | undefined) ?? [])];
+      const sista = varven[varven.length - 1];
+      const slut = ["lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen"];
+      if (sista && !slut.includes(String(sista.lage))) varven[varven.length - 1] = { ...sista, lage: "stoppad", updated_at: new Date().toISOString() };
+      else varven.push(varv((Number(sista?.varv) || 0) + 1, "stoppad", 0, { gren: null, har_underlag: false }));
+      x.ka_varv = varven;
+      x.handelser = [...x.handelser, { tid: new Date().toISOString(), typ: "status", status: x.status, meddelande: "Den kodande agenten stoppades.", synlig_for_kund: false, aktor: "plattformsadmin" }];
+      return json(x);
+    }, 500);
   }
   return vanta(() => json({ error: "Hittades inte." }, 404));
 }

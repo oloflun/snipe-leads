@@ -57,6 +57,12 @@ export type Arende = {
   vantar_pa_kund: boolean;
   testversion_url: string | null;
   handelser: ArendeHandelse[];
+  /**
+   * Den kodande agentens förlopp (planen 2026-12-04 del L4), som backenden lämnar det till
+   * kunden: vilket försök det är och om rättningen ligger i en förhandsvisning. Inga lägen,
+   * koder eller grenar. Saknas eller är null när agenten inte rör ärendet.
+   */
+  ka?: { forsok: number; av: number; i_forhandsvisning: boolean; aterstalls: boolean } | null;
 };
 
 /** Kundens ord för lägena. De interna stegen syns bara för plattformsadmin. */
@@ -372,6 +378,14 @@ const T = {
   ditSvar: { sv: "Ditt svar", en: "Your answer" },
   skickaSvar: { sv: "Skicka svar", en: "Send answer" },
   oppnaTest: { sv: "Öppna testversionen", en: "Open the test version" },
+  kaForhandsvisning: {
+    sv: "Rättningen syns i förhandsvisningen nu, bara för dig. I den vanliga appen syns den efter nästa uppdatering.",
+    en: "The fix is visible in the preview now, only to you. In the regular app it appears after the next update."
+  },
+  kaAterstalls: {
+    sv: "Vi tar bort ändringen igen, och en person hos Snajp tittar på felet.",
+    en: "We are removing the change again, and a person at Snajp is looking at the issue."
+  },
   nyFlik: { sv: "öppnas i en ny flik", en: "opens in a new tab" },
   fungerade: { sv: "Fungerade det?", en: "Did it work?" },
   ja: { sv: "Ja", en: "Yes" },
@@ -382,6 +396,14 @@ const T = {
   andradesTill: { sv: "Läget blev", en: "Status changed to" },
   handelser: { sv: "Förlopp", en: "Progress" }
 } satisfies Record<string, Localized>;
+
+/** Försöket i den kodande agentens flöde (planen 2026-12-04 del L4). */
+function kaForsok(n: number, av: number): Localized {
+  return {
+    sv: `Snajps agent rättar felet. Försök ${n} av ${av}.`,
+    en: `Snajp's agent is fixing the issue. Attempt ${n} of ${av}.`
+  };
+}
 
 function tidText(iso: string, locale: Locale): string {
   const tid = new Date(iso);
@@ -795,6 +817,10 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
         <span className="font-mono text-[0.75rem]">{arende.sida}</span> · {tidText(arende.created_at, locale)}
       </p>
       {arende.gjorde ? <p className="mt-2 line-clamp-2 text-[0.9375rem] text-ink-muted">{arende.gjorde}</p> : null}
+      {arende.ka && !arende.ka.aterstalls && !["i_development", "i_main", "stangd", "kund_godkand"].includes(arende.status) ? (
+        <p className={cn(meta, "mt-1.5")}>{text(kaForsok(arende.ka.forsok, arende.ka.av))}</p>
+      ) : null}
+      {arende.ka?.aterstalls ? <p className={cn(meta, "mt-1.5")}>{text(T.kaAterstalls)}</p> : null}
 
       {handelser.length ? (
         <div className="mt-3">
@@ -838,6 +864,7 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
 
       {arende.status === "redo_att_testa" ? (
         <div className="mt-3 border-t border-ink/10 pt-3">
+          {arende.ka?.i_forhandsvisning ? <p className="mb-2 text-[0.875rem] text-ink">{text(T.kaForhandsvisning)}</p> : null}
           {testadress ? (
             <a
               href={testadress}

@@ -609,6 +609,63 @@ export const ADMIN: Record<string, Localized> = {
   frAktor_system: { sv: "Systemet", en: "The system" },
   frAktor_admin: { sv: "Plattformsadmin", en: "Platform admin" },
   frAktor_plattformsadmin: { sv: "Plattformsadmin", en: "Platform admin" },
+  /* Den kodande agenten (planen 2026-12-04 del L4). */
+  frKa: { sv: "Kodande agenten", en: "Coding agent" },
+  frKaIngen: {
+    sv: "Agenten har inte tagit ärendet. Den är avstängd tills flödet slås på.",
+    en: "The agent has not taken the report. It is switched off until the flow is turned on."
+  },
+  frKaSystem: {
+    sv: "Systemets egna ärenden tas aldrig av agenten.",
+    en: "The system's own reports are never taken by the agent."
+  },
+  frKaVarv: { sv: "Varv", en: "Round" },
+  frKaAterstallning: { sv: "Återställning", en: "Revert" },
+  frKaGranskarvarv: { sv: "Underkänd av granskaren", en: "Rejected by the reviewer" },
+  frKaAndring: { sv: "Ändringsbegäran", en: "Pull request" },
+  frKaGrindOk: { sv: "Grinden godkände", en: "The gate passed it" },
+  frKaGrindNej: { sv: "Grinden fällde", en: "The gate failed it" },
+  frKaGranskare: { sv: "Granskaren", en: "The reviewer" },
+  frKaBilder: { sv: "Bilder", en: "Screenshots" },
+  frKaForhandsvisning: { sv: "Förhandsvisningen", en: "The preview" },
+  frKaEskalering: { sv: "Eskalerad", en: "Escalated" },
+  frKaStoppa: { sv: "Stoppa agenten", en: "Stop the agent" },
+  frKaStoppar: { sv: "Stoppar…", en: "Stopping…" },
+  frKaStoppaForklaring: {
+    sv: "Agenten tar aldrig ärendet igen. Kundens läge står kvar tills du byter det.",
+    en: "The agent never takes the report again. The customer's status stays until you change it."
+  },
+  frKaStoppFel: { sv: "Agenten stoppades inte. Försök igen.", en: "The agent was not stopped. Try again." },
+  frKaLage_underlag: { sv: "Underlaget skrivs", en: "Writing the brief" },
+  frKaLage_kodar: { sv: "Agenten kodar", en: "The agent is coding" },
+  frKaLage_grind: { sv: "Grinden prövar", en: "The gate is checking" },
+  frKaLage_granskas: { sv: "Granskas", en: "In review" },
+  frKaLage_forhandsvisning: { sv: "Förhandsvisningen byggs", en: "Building the preview" },
+  frKaLage_merge: { sv: "Slås ihop", en: "Merging" },
+  frKaLage_hos_kunden: { sv: "Hos kunden", en: "With the customer" },
+  frKaLage_lost: { sv: "Löst", en: "Solved" },
+  frKaLage_nytt_varv: { sv: "Nytt varv", en: "New round" },
+  frKaLage_aterstalls: { sv: "Återställs", en: "Being reverted" },
+  frKaLage_aterstalld: { sv: "Återställd", en: "Reverted" },
+  frKaLage_eskalerad: { sv: "Eskalerad", en: "Escalated" },
+  frKaLage_stoppad: { sv: "Stoppad", en: "Stopped" },
+  frKaLage_utgangen: { sv: "Inget svar på sju dagar", en: "No answer in seven days" },
+  frKaEsk_underlaget_bar_personuppgifter: {
+    sv: "Underlaget bar personuppgifter eller ett styrförsök",
+    en: "The brief carried personal data or an attempt to steer the agent"
+  },
+  frKaEsk_kodningen_foll: { sv: "Kodningen föll", en: "The coding failed" },
+  frKaEsk_grinden_fallde: { sv: "Grinden fällde ändringen", en: "The gate failed the change" },
+  frKaEsk_granskartaket: { sv: "Granskaren underkände två gånger", en: "The reviewer rejected it twice" },
+  frKaEsk_forhandsvisningen_foll: { sv: "Förhandsvisningen gick inte att bygga", en: "The preview could not be built" },
+  frKaEsk_mergen_foll: { sv: "Ändringen gick inte att slå ihop", en: "The change could not be merged" },
+  frKaEsk_kundtaket: { sv: "Tre försök hos kunden", en: "Three attempts with the customer" },
+  frKaEsk_aterstalld: { sv: "Ändringen återställdes", en: "The change was reverted" },
+  frKaEsk_alltid_eskaleras: {
+    sv: "Säkerhet, betalning, data, en annan kund eller oklart",
+    en: "Security, payment, data, another customer or unclear"
+  },
+  frKaEsk_kraver_backenden: { sv: "Kräver en ändring i backenden", en: "Needs a backend change" },
   frAndradDoljs: {
     sv: "Ändrad nyss. Raden står kvar tills du byter filter eller laddar om sidan.",
     en: "Changed just now. The row stays until you change the filter or reload the page."
