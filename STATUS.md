@@ -1,5 +1,14 @@
 # Snipra Status
 
+## 2026-12-04 — Claude — det nya gränssnittet är live i main, och planen för nästa steg är skriven
+
+- **PR 131 är mergad till `main` av Anton** (`cb6f3d2b`, 2026-12-04 00:39). Det nya gränssnittet ligger på `/dashboard` och `/admin`. Migrationerna 172 och 173 kördes gröna mot main, Verify på main är grön.
+- Före mergen: två inloggade genomgångar i `development` (som nyskapad testkund och som plattformsadmin) fann elva fel, alla rättade. Störst: testarbetsytan behandlades som demon, adminloggen gav 503, och en vy gick att rulla ner i tomrum.
+- Efter mergen, bara dokument och regler i `development` (toppen `e07a33a8` plus avslutets commit): planen `docs/crm/plan-2026-12-04/PLAN.md` med fyra underlag, och Antons beslut 2026-12-04 i `CLAUDE.md` och `docs/BESLUT.md` (uppföljningar skickas automatiskt; den kodande agenten arbetar utan människa).
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md` (pekare i roten: `HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md`).
+- Nästa: de snabba punkterna (automatiska uppföljningar med översikt per körning, laddningsskeletten, beskrivningarna på Skriv om). Inget av planen är byggt.
+- Inte kört inloggat: en vanlig betalande kund, kunder med ett paket, läsrollen, starten av provperioden.
+
 ## 2026-12-02 — Claude — Snajp CRM: Support, inställningarna, Att göra och kontosidorna byggda; Anton tar över
 
 - Grenen `crm-arbete`, PR 120 mot `crm` och **PR 131 mot `main`** (öppen, mergebar, Verify helt grön på `ca2bfa7c`). 101 commits före `main`, inga migrationer.

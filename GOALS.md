@@ -268,6 +268,7 @@ rebase. Ändringar behöver samordnas, inte bara pushas.
 
 ## Ändringslogg
 
+- 2026-12-04 — claude — det nya gränssnittet (Snajp CRM-skalet) är live i main på `/dashboard` och `/admin` (PR 131). Föreslaget, ej byggt: möten och kalender, samlad CRM-svit, hjälpagentens insyn och den kodande agenten (`docs/crm/plan-2026-12-04/PLAN.md`). Beslutat av Anton 2026-12-04: uppföljningar skickas automatiskt, och Iris bokar själv möten på nivån Till bokat möte.
 - 2026-10-10 — claude — delmål 2: hitta.se som kontaktkälla, listverktyg med förlopp, autopilot (avstängd) för dagliga körningar.
 - 2026-10-08 — claude — delmål 2 (leads-agenten): kontaktsökningen hittar det som finns på sajten och
   fördelar till Iris, ringlista, ej kvalificerade eller prövas om (leadsregel 12–17); Leads › Samtal med
