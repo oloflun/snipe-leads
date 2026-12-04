@@ -3504,6 +3504,11 @@ async def _sla_in_sokrunda(app_state, tenant: dict, batch_id: str, rond: dict) -
             k["dubblettrundor"] = int(k.get("dubblettrundor") or 0) + 1
             tmp["rundor"] = int(k.get("rundor") or 0)
     k["rundor"] = max(int(k.get("rundor") or 0), int(tmp["rundor"]))
+    # Efterkontrollen före placeringen räknas här, medan rundans kandidater
+    # finns: motorn tar dem till researchen innan svepet läser körningen.
+    from ..leads import efterkontroll
+
+    efterkontroll.rakna_fore(k, tmp["kandidater"], [*tagna, *tmp["listspar"]])
     # Rundor i rad utan en ny kandidat (korning.TOMMA_RUNDOR): det verkliga
     # slutet på målgruppen, i stället för ett fast antal rundor.
     # En runda där en parallell körning tog alla bolag säger inget om

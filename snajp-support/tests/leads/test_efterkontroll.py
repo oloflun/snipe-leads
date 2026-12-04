@@ -337,7 +337,8 @@ async def test_svepet_tar_inte_rader_som_redan_kontrollerats(monkeypatch):
     monkeypatch.setattr(efterkontroll, "standardnat", nat)
     forlopp = await efterkontroll.svep_efter_korning(SimpleNamespace(storage=storage, jobs=jobs), tid, batch)
     assert (forlopp["totalt"], forlopp["klara"]) == (1, 1)
-    assert forlopp["fore_placering"]["provade"] == 3 and forlopp["fore_placering"]["sokningar"] == 3
+    # Räkningen före placeringen görs när rundan slås in (rakna_fore), inte
+    # här: test_efterkontroll_granskning::test_kontrollen_fore_placeringen_raknas_nar_rundan_slas_in.
 
 
 async def test_svepet_startas_en_gang_per_korning(monkeypatch):

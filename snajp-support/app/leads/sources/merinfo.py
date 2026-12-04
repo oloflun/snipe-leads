@@ -1049,6 +1049,9 @@ async def _webbplats(
             return gissad
     if not betald:
         return None
+    # Efterkontrollen (efterkontroll._kontrollera, steg 3) söker inte om ett
+    # bolag som körningen redan sökt: samma fråga två gånger kostar två gånger.
+    k["_sokt"] = True
     try:
         webb = await discovery.sla_upp_webbplats(namn, geografi=k.get("ort"))
     except Exception:  # noqa: BLE001 — ett uppslag får inte fälla körningen

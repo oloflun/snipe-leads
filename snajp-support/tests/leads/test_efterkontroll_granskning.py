@@ -436,3 +436,151 @@ async def test_ett_fel_nar_listsparet_sparas_loggas_och_star_i_rapporten(monkeyp
     tillstand = {"undersokta": 1, "tratt": [], "levererade": 0, "mal": 1, **k}
     assert "gick inte att spara" in korning.sammanfatta(tillstand)
     assert "could not be saved" in korning.sammanfatta_en(tillstand)
+
+
+# -- Övrigt ------------------------------------------------------------------------------
+
+SPAR_FORE = {"v": 1, "nar": "fore_placering", "utfall": "mejl", "steg": [], "stangt": [],
+             "kostnad": {"sokningar": 1, "js_sidor": 2}, "ofullstandig": False, "omprova": False}
+
+
+async def test_kontrollen_fore_placeringen_raknas_nar_rundan_slas_in():
+    """_forlopp_fore läste k["kandidater"], som motorn redan tömt när svepet
+    startar: till_iris blev 0. Nu räknas det när rundan slås in i körningen."""
+    from types import SimpleNamespace
+
+    from app.api.leads import _sla_in_sokrunda, _spara_korning
+    from app.jobs.store import MemoryJobStore
+    from app.storage.memory import MemoryStorage
+
+    storage, jobs = MemoryStorage(), MemoryJobStore()
+    tid = (await storage.create_tenant(slug="ek-fore", name="Fore"))["id"]
+    state = SimpleNamespace(storage=storage, jobs=jobs)
+    batch = await jobs.create(tenant_id=tid, status="processing")
+    k = {"listspar": [], "is_test": False, "jobs": [], "kandidater": [], "tratt": [], "rundor": 0,
+         "mal": 1, "levererade": 0}
+    await jobs.complete(batch, {"fase": "research", "jobs": [], "count": 0, "korning": k})
+    await _spara_korning(state, tid, batch, k)
+    tmp = {
+        "kandidater": [{"company_name": "Svea Elresurser AB", "kontaktspar": SPAR_FORE}],
+        "listspar": [{"company_name": "Hagens Åkeri AB", "spar": "ring",
+                      "kontaktspar": {**SPAR_FORE, "utfall": "ingen_sajt", "kostnad": {"sokningar": 1, "js_sidor": 0}}}],
+        "tratt": [], "webbpool": {}, "utslag": [], "rundor": 1,
+    }
+    await _sla_in_sokrunda(state, {"tenant_id": tid}, batch, {"tmp": tmp, "skrap": {}, "slut": False, "fel": None})
+    _resultat, k = await __import__("app.api.leads", fromlist=["_las_korning"])._las_korning(state, tid, batch)
+    k["kandidater"] = []  # motorn tar kandidaterna till researchen
+    assert efterkontroll._forlopp_fore(k) == {"provade": 2, "till_iris": 1, "sokningar": 2, "js_sidor": 2}
+
+
+async def test_gissningen_provar_ocksa_www_varianten():
+    f = {
+        "kandidat": {"company_name": "Kustens Golv AB", "orgnr": "559900-0202", "ort": "Varberg"},
+        "sidor": {"https://www.kustensgolv.se": _sida(
+            "<h1>Kustens Golv AB</h1><p>Golvläggning i Varberg. info@kustensgolv.se</p>")},
+    }
+    utfall, _nat = await _kontrollera(f)
+    assert utfall.webbplats == "https://www.kustensgolv.se"
+
+
+async def test_huvudanropen_gors_samtidigt_med_tak(monkeypatch):
+    import asyncio
+
+    pagar = [0]
+    hogst = [0]
+
+    class TrogtNat(PahittatNat):
+        async def head(self, url: str) -> bool:
+            pagar[0] += 1
+            hogst[0] = max(hogst[0], pagar[0])
+            await asyncio.sleep(0.01)
+            pagar[0] -= 1
+            return await super().head(url)
+
+    f = fall("ingenting")
+    await efterkontroll.kontrollera(f["kandidat"], nat=TrogtNat(f), budget=efterkontroll.Budget())
+    assert 1 < hogst[0] <= efterkontroll.HEAD_SAMTIDIGA
+
+
+async def test_tidsgransen_per_bolag_lamnar_resten_till_svepet(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(efterkontroll, "MAX_S_BOLAG", 0.05)
+
+    class SegtNat(PahittatNat):
+        async def register(self, k):
+            await asyncio.sleep(1)
+            return await super().register(k)
+
+    f = fall("svea_elresurser")
+    utfall = await efterkontroll.kontrollera(f["kandidat"], nat=SegtNat(f), budget=efterkontroll.Budget())
+    assert utfall.webbplats is None
+    assert {"steg": "kontroll", "skal": "tid"} in utfall.spar["stangt"]
+    assert utfall.spar["ofullstandig"] and utfall.spar["omprova"]
+
+
+async def test_tidsgransen_per_runda_lamnar_resten_till_svepet(monkeypatch):
+    import contextvars
+
+    from app.leads import sidhamtning
+
+    monkeypatch.setattr(efterkontroll, "MAX_S_RUNDA", 0)
+    monkeypatch.setattr(efterkontroll, "standardnat", PahittatNat(fall("svea_elresurser")))
+
+    async def i_rundan():
+        sidhamtning.starta(None, "t")
+        return await efterkontroll.fore_placering(fall("svea_elresurser")["kandidat"], None)
+
+    k, kontakt, avvecklat = await asyncio_run_i_kontext(contextvars, i_rundan)
+    assert kontakt is None and not avvecklat
+    assert k["kontaktspar"]["stangt"] == [{"steg": "kontroll", "skal": "tid"}]
+    assert k["kontaktspar"]["omprova"] is True
+
+
+async def asyncio_run_i_kontext(contextvars, fn):
+    import asyncio
+
+    return await asyncio.get_running_loop().create_task(fn(), context=contextvars.copy_context())
+
+
+def test_sparet_ar_kompakt():
+    """Granskaren mätte 1 576 tecken per bolag i körningens tillstånd för ett
+    spår med femton tysta gissningar. Gissningar som inte svarar räknas, de
+    listas inte."""
+    import asyncio
+    import json
+
+    f = {"kandidat": {"company_name": "Stora Norrlands Byggservice AB", "orgnr": "559900-5151",
+                      "ort": "Sundsvall"}}
+    utfall = asyncio.run(efterkontroll.kontrollera(f["kandidat"], nat=PahittatNat(f), budget=efterkontroll.Budget()))
+    [gissning] = [s for s in utfall.spar["steg"] if s["steg"] == "gissning"]
+    assert gissning["provat"] == [] and gissning["tysta"] >= 10
+    assert len(json.dumps(utfall.spar, ensure_ascii=False)) < 700
+
+
+async def test_korningens_sokning_gors_inte_om():
+    """Har körningen redan sökt bolaget (merinfo._webbplats via
+    sla_upp_webbplats) söker efterkontrollen inte igen."""
+    f = fall("ingenting")
+    nat = PahittatNat(f)
+    utfall = await efterkontroll.kontrollera({**f["kandidat"], "_sokt": True}, nat=nat, budget=efterkontroll.Budget())
+    assert nat.anrop["sok"] == [] and utfall.spar["kostnad"]["sokningar"] == 0
+    [sok] = [s for s in utfall.spar["steg"] if s["steg"] == "sokning"]
+    assert sok.get("redan_sokt") is True and not utfall.spar["ofullstandig"]
+
+
+async def test_merinfo_markerar_att_korningen_sokt(monkeypatch):
+    from app.leads import discovery, sidhamtning
+    from app.leads.sources import merinfo as m
+
+    async def uppslag(namn, *, geografi=None):
+        return None
+
+    monkeypatch.setattr(discovery, "sla_upp_webbplats", uppslag)
+    monkeypatch.setattr(sidhamtning, "_direkt_forst", lambda: False)
+    k = {"company_name": "Svea Elresurser AB", "website": None}
+    assert await m._webbplats(k) is None
+    assert k.get("_sokt") is True
+    k2 = {"company_name": "Svea Elresurser AB", "website": None}
+    await m._webbplats(k2, betald=False)
+    assert "_sokt" not in k2

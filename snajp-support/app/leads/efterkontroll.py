@@ -76,8 +76,20 @@ MAX_GISSNINGAR = 15
 TOPPDOMANER = (".se", ".com", ".nu")
 #: Sökvägarna som alltid prövas på en hittad sajt.
 GISSADE_SIDOR = ("/kontakt", "/kontakta-oss", "/om-oss", "/om", "/contact", "/about")
-#: Längsta listan prövade adresser per steg i spåret.
-MAX_PROVAT = 20
+#: Längsta listan prövade adresser per steg i spåret (adresser som inte
+#: svarar räknas i `tysta` och listas inte).
+MAX_PROVAT = 10
+#: Gissningarnas HEAD-anrop samtidigt per bolag (körningen kör
+#: merinfo.SAMTIDIGA bolag åt gången, så högst 6 x 6 öppna anrop).
+HEAD_SAMTIDIGA = 6
+#: Tidsgränserna (granskningen 2026-12-05): kontrollen före placeringen körs
+#: inne i sökrundan (api/leads.SOKRUNDA_MAX_S, 15 minuter, utan puls för
+#: Iris-körningar). Ett bolag får högst MAX_S_BOLAG sekunder, och rundans
+#: kontroller sammanlagt högst MAX_S_RUNDA räknat från rundans första
+#: kontroll. Det som inte hinns blir `ofullstandig` med skälet `tid`, och
+#: svepet efter körningen tar det.
+MAX_S_BOLAG = float(os.environ.get("EFTERKONTROLL_MAX_S_BOLAG", "45") or 45)
+MAX_S_RUNDA = float(os.environ.get("EFTERKONTROLL_MAX_S_RUNDA", "300") or 300)
 #: Efter ett kvot- eller kreditfel från sökningen stängs den så länge.
 SOKPAUS_S = 600
 _SOK_STANGD_TILL = [0.0]
@@ -104,6 +116,11 @@ EJ_ANROPAD = "ej_anropad: "
 
 def _starkast(*niva: str) -> str:
     return max(niva, key=_BEVISORDNING.index)
+
+
+def _www(url: str) -> str:
+    """Adressens www-variant (https://x.se -> https://www.x.se)."""
+    return url if "://www." in url else url.replace("://", "://www.", 1)
 
 
 def _vard(url: str | None) -> str:
@@ -482,13 +499,31 @@ async def kontrollera(
         "steg": [], "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": [], "ofullstandig": False,
     }
     try:
-        utfall = await _kontrollera(k, nat, budget, spar, betalt_pa() if betalt is None else betalt)
+        utfall = await asyncio.wait_for(
+            _kontrollera(k, nat, budget, spar, betalt_pa() if betalt is None else betalt), timeout=MAX_S_BOLAG
+        )
+    except asyncio.TimeoutError:
+        # Det som hanns står i spåret; bolaget står som förut, och svepet
+        # efter körningen (eller det dagliga) tar det.
+        logger.info("Efterkontrollen hann inte klart för %s (%s s).", k.get("company_name"), MAX_S_BOLAG)
+        spar["stangt"].append({"steg": "kontroll", "skal": "tid"})
+        spar["ofullstandig"] = True
+        utfall = Utfall(None, None, False, spar)
     except Exception:  # noqa: BLE001 — kontrollen får aldrig fälla körningen eller svepet
         logger.exception("Efterkontrollen föll för %s", k.get("company_name"))
         spar["ofullstandig"] = True
         utfall = Utfall(None, None, False, spar)
     spar["omprova"] = any(p.get("skal") in OMPROVA_SKAL for p in spar["stangt"])
     return utfall
+
+
+def _tidsspar(nar: str) -> dict[str, Any]:
+    """Spåret för ett bolag rundan inte hann kontrollera (MAX_S_RUNDA)."""
+    return {
+        "v": 1, "tid": _nu(), "nar": nar, "utfall": "ingen_sajt", "webbplats": None, "kontakt": None,
+        "steg": [], "kostnad": {"sokningar": 0, "js_sidor": 0},
+        "stangt": [{"steg": "kontroll", "skal": "tid"}], "ofullstandig": True, "omprova": True,
+    }
 
 
 async def _kontrollera(
@@ -633,29 +668,44 @@ async def _kontrollera(
                 steg1["traff"] = webb
                 break
 
-    # Steg 2: gissningarna.
+    # Steg 2: gissningarna. HEAD-anropen (gratis) görs samtidigt, högst
+    # HEAD_SAMTIDIGA åt gången, på adressen och dess www-variant; sedan
+    # prövas de som svarade i ordning. En gissning som inte svarar räknas
+    # (`tysta`) men listas inte: spåret ska vara litet.
     if not webb and not avvecklat[0] and namn:
-        steg2: dict[str, Any] = {"steg": "gissning", "provat": [], "traff": None}
+        steg2: dict[str, Any] = {"steg": "gissning", "provat": [], "tysta": 0, "traff": None}
         spar["steg"].append(steg2)
-        for url, bevis in gissade_adresser(namn, eposter):
+        gissningar = [
+            (url, bevis) for url, bevis in gissade_adresser(namn, eposter)
+            if discovery.normalisera_webbplats(url) not in provade
+        ]
+        varianter = [v for url, _b in gissningar for v in (url, _www(url))]
+        grind = asyncio.Semaphore(HEAD_SAMTIDIGA)
+
+        async def svarar(url: str) -> bool:
+            async with grind:
+                return await nat.head(url)
+
+        levande = {v for v, ok in zip(varianter, await asyncio.gather(*(svarar(v) for v in varianter))) if ok}
+        for url, bevis in gissningar:
             if avvecklat[0]:
                 break
-            norm = discovery.normalisera_webbplats(url)
-            if norm in provade:
+            traffad = url if url in levande else _www(url) if _www(url) in levande else None
+            if traffad is None:
+                provade.add(discovery.normalisera_webbplats(url))
+                steg2["tysta"] += 1
                 continue
-            if not await nat.head(url):
-                provade.add(norm)
-                if len(steg2["provat"]) < MAX_PROVAT:
-                    steg2["provat"].append({"url": norm, "utfall": "svarar_inte"})
-                continue
-            webb = await prova(url, steg2["provat"], kant_levande=True, bevis=bevis, gissning=True)
+            webb = await prova(traffad, steg2["provat"], kant_levande=True, bevis=bevis, gissning=True)
             if webb:
                 steg2["traff"] = webb
                 break
 
-    # Steg 3: sökningen (betald).
+    # Steg 3: sökningen (betald). Har körningen redan sökt bolaget
+    # (merinfo._webbplats, `_sokt`) söks det inte igen.
     fran_sokningen = False
-    if not webb and not avvecklat[0] and namn:
+    if not webb and not avvecklat[0] and namn and k.get("_sokt"):
+        spar["steg"].append({"steg": "sokning", "redan_sokt": True, "provat": [], "traff": None})
+    elif not webb and not avvecklat[0] and namn:
         steg3: dict[str, Any] = {"steg": "sokning", "provat": [], "traff": None}
         spar["steg"].append(steg3)
         skal = (
@@ -801,11 +851,24 @@ async def fore_placering(
     """Körningens väg (merinfo._komplettera_iris): kandidaten och kontakten
     efter kontrollen, och om bolaget avvecklas. Fördelningen gör anroparen.
     En hittad sajt ersätter kandidatens; utan sajt står allt som förut, med
-    spåret på kandidaten."""
-    from . import discovery
+    spåret på kandidaten.
 
+    Rundans tidsgräns (MAX_S_RUNDA): när rundans kontroller tagit så lång
+    tid kontrolleras resten inte här; de märks `tid` och svepet efter
+    körningen tar dem."""
+    from . import discovery, sidhamtning
+
+    kontext = sidhamtning.aktuell()
+    if kontext is not None:
+        start = getattr(kontext, "efterkontroll_start", None)
+        if start is None:
+            start = time.monotonic()
+            kontext.efterkontroll_start = start
+        if time.monotonic() - start >= MAX_S_RUNDA:
+            return {**k, "kontaktspar": _tidsspar("fore_placering")}, kontakt, False
     utfall = await kontrollera({**k, "_fallda": sorted(fallda)}, budget=korningsbudget(), nar="fore_placering")
     k = {**k, "kontaktspar": utfall.spar}
+    k.pop("_sokt", None)  # bara för kontrollen; följer inte med kandidaten
     if utfall.avvecklat:
         return k, kontakt, True
     if utfall.webbplats:
@@ -826,19 +889,34 @@ async def fore_placering(
 # -- Svepet efter körningen ----------------------------------------------------------
 
 
+_FORE_NOLL = {"provade": 0, "till_iris": 0, "sokningar": 0, "js_sidor": 0}
+
+
+def rakna_fore(k: dict[str, Any], kandidater: list[dict[str, Any]], ovriga: list[dict[str, Any]]) -> None:
+    """Lägger en sökrundas kontroller före placeringen till körningens
+    räkning (`efterkontroll_fore`). Anropas när rundan slås in i körningen
+    (api/leads._sla_in_sokrunda), medan kandidaterna finns kvar: motorn tar
+    dem till researchen innan svepet efter körningen läser körningen, så en
+    räkning ur k["kandidater"] i efterhand gav alltid till_iris 0.
+    Kandidaterna är de som gick till Iris; övriga (listspåret och bolag en
+    annan körning tog) räknas som prövade och för kostnaden."""
+    ut = dict(k.get("efterkontroll_fore") or _FORE_NOLL)
+    for till_iris, rader in ((True, kandidater), (False, ovriga)):
+        for rad in rader or []:
+            spar = rad.get("kontaktspar") if isinstance(rad, dict) else None
+            if not isinstance(spar, dict) or spar.get("nar") != "fore_placering":
+                continue
+            ut["provade"] += 1
+            ut["sokningar"] += int((spar.get("kostnad") or {}).get("sokningar") or 0)
+            ut["js_sidor"] += int((spar.get("kostnad") or {}).get("js_sidor") or 0)
+            if till_iris:
+                ut["till_iris"] += 1
+    k["efterkontroll_fore"] = ut
+
+
 def _forlopp_fore(k: dict[str, Any]) -> dict[str, int]:
-    """Kontrollen före placeringen i siffror, ur körningens rader."""
-    ut = {"provade": 0, "till_iris": 0, "sokningar": 0, "js_sidor": 0}
-    for rad in [*(k.get("listspar") or []), *(k.get("kandidater") or [])]:
-        spar = rad.get("kontaktspar") if isinstance(rad, dict) else None
-        if not isinstance(spar, dict) or spar.get("nar") != "fore_placering":
-            continue
-        ut["provade"] += 1
-        ut["sokningar"] += int((spar.get("kostnad") or {}).get("sokningar") or 0)
-        ut["js_sidor"] += int((spar.get("kostnad") or {}).get("js_sidor") or 0)
-        if rad.get("kontakt_kalla") and rad.get("spar") is None and spar.get("utfall") == "mejl":
-            ut["till_iris"] += 1
-    return ut
+    """Kontrollen före placeringen i siffror (rakna_fore)."""
+    return {**_FORE_NOLL, **(k.get("efterkontroll_fore") or {})}
 
 
 def _som_kandidat(rad: dict[str, Any]) -> dict[str, Any]:
