@@ -9,7 +9,8 @@ import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { skanningsfel, vard } from "@/components/settings/WebbplatsForslag";
 import { SKANNING_POLL_MS, kb, type Forslagslage } from "@/lib/crm/foretaget";
 import { sektionsvag } from "@/lib/crm/installningar";
-import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, stegetFar, type Komigangssteg } from "@/lib/crm/komigang";
+import { komIgangKrav, type Beredskap } from "@/lib/crm/beredskap";
+import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, stegetFar, type Komigangssteg, type Kravsteg } from "@/lib/crm/komigang";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -19,9 +20,13 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * arbetsytans produkter, i facits ordning, och leder till CRM:ets egna vyer.
  *
  * Utöver facit står kunskapsbasens läge på sitt steg (SU-126: "Tom." eller
- * "N dokument"), och steget bockas av när kundens egna artiklar finns. De övriga
- * stegen har ingen källa som säger att de är gjorda: kortet försvinner i stället
- * vid första körningen, som i dag.
+ * "N dokument"), och steget bockas av när kundens egna artiklar finns.
+ *
+ * P1 Redo att skicka (planen 2026-12-04): med Leads står företagsnamnet och
+ * policylänken som steg efter första körningen, ur utskicksberedskapen, och bockas
+ * av när de är ifyllda (läget står under steget: "Foten länkar till …").
+ * Kortet står kvar efter första körningen så länge någon av dem saknas
+ * (lib/crm/komigang.ts: `visaKomIgang`); då är målgruppen och körningen avbockade.
  *
  * Varje steg följer sin mottagares skrivrätt (lib/crm/komigang.ts: `stegetFar`):
  * testkörningen och testchatten släpper igenom kundbesöket som test, som
@@ -66,6 +71,22 @@ const STEG: Record<Komigangssteg, Steg> = {
       en: "Iris looks for companies in the target group and writes drafts. Nothing is sent until you switch sending on yourselves."
     },
     knapp: { sv: "Kör Iris", en: "Run Iris" }
+  },
+  foretagsnamn: {
+    rubrik: { sv: "Fyll i företagsnamnet", en: "Fill in the company name" },
+    text: {
+      sv: "Foten under varje mejl visar vem som skriver. Utan namnet stoppas varje utskick.",
+      en: "The footer below every email shows who is writing. Without the name every email is stopped."
+    },
+    knapp: { sv: "Företaget", en: "Company" }
+  },
+  policylank: {
+    rubrik: { sv: "Länka till er integritetspolicy", en: "Link to your privacy policy" },
+    text: {
+      sv: "Mejl till en namngiven person går bara ut med länken i foten. Mejl till adresser som info@ går ut ändå.",
+      en: "Emails to a named person only go out with the link in the footer. Emails to addresses like info@ go out anyway."
+    },
+    knapp: { sv: "Policylänken", en: "Policy link" }
   },
   rost: {
     rubrik: { sv: "Bestäm hur agenterna ska låta", en: "Decide how the agents should sound" },
@@ -175,7 +196,13 @@ function useKunskapsbas(aktiv: boolean) {
   return { lage, artiklar };
 }
 
-export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; leads: boolean; support: boolean }>) {
+export function KomIgangKort({
+  bas,
+  leads,
+  support,
+  beredskap = null,
+  korningar = 0
+}: Readonly<{ bas: string; leads: boolean; support: boolean; beredskap?: Beredskap | null; korningar?: number }>) {
   const { text, locale } = useLocale();
   // Inställningarna: stängda under ett kundbesök. Testkörningen och testchatten: som mottagarna, som test.
   const andra = useSkrivratt("stangt");
@@ -184,12 +211,18 @@ export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; le
   const ingress = komIgangIngress({ leads, support }, ratt);
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const { lage, artiklar } = useKunskapsbas(support);
-  const steg = komIgangSteg({ leads, support });
+  // Beredskapens steg: bara de krav backenden svarat med, i dess ordning.
+  const kravlista = leads ? komIgangKrav(beredskap) : [];
+  const kravFor = (s: Komigangssteg) => kravlista.find((k) => k.nyckel === s) ?? null;
+  const steg = komIgangSteg({ leads, support }, kravlista.map((k) => k.nyckel as Kravsteg));
   const skanning = lage?.skanning ?? null;
   const vantande = lage?.forslag.length ?? 0;
   const sajt = skanning ? vard(skanning.webbplats) : "";
   const kbKlar = (artiklar ?? 0) > 0;
-  const klara = kbKlar && support ? 1 : 0;
+  // Ett steg är klart när en källa säger det: kundens egna artiklar, en körning, ett ifyllt krav.
+  const arKlar = (s: Komigangssteg) =>
+    s === "kunskapsbas" ? kbKlar : s === "malgrupp" || s === "korning" ? korningar > 0 : kravFor(s)?.uppfyllt === true;
+  const klara = steg.filter(arKlar).length;
 
   return (
     <Panelkort
@@ -212,7 +245,8 @@ export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; le
         <ol className="flex flex-col">
           {steg.map((s, i) => {
             const d = STEG[s];
-            const klar = s === "kunskapsbas" && kbKlar;
+            const klar = arKlar(s);
+            const kravet = kravFor(s);
             const granska = s === "kunskapsbas" && vantande > 0;
             const far = stegetFar(s, ratt);
             const href = stegHref(s, { bas, installning: (n) => sektionsvag(bas, n), skriv: far, forslagVantar: granska });
@@ -249,6 +283,11 @@ export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; le
                     <Text type="supporting" color="secondary">
                       {text(d.text)}
                     </Text>
+                    {kravet?.uppfyllt ? (
+                      <span data-komigang-lage={s} className="mt-1 text-[0.875rem] font-medium text-ink [overflow-wrap:anywhere]">
+                        {text(kravet.lage)}
+                      </span>
+                    ) : null}
                     {s === "kunskapsbas" && artiklar != null ? (
                       <Text type="supporting" color="secondary">
                         {artiklar === 0

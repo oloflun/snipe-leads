@@ -157,3 +157,28 @@ test("kundbesöket öppnar dialogen för en testkörning, läsrollen körningarn
   assert.equal(stegHref("korning", { bas: "/dashboard", installning, skriv: stegetFar("korning", besok), forslagVantar: false }), "/dashboard/leads/korningar?ny=1");
   assert.equal(stegHref("korning", { bas: "/dashboard", installning, skriv: stegetFar("korning", { andra: false, prova: false }), forslagVantar: false }), "/dashboard/leads/korningar");
 });
+
+
+// -- P1 Redo att skicka: beredskapens steg ------------------------------------------------
+
+test("med Leads står uppgifterna i utskicken efter första körningen, aldrig utan Leads", () => {
+  assert.deepEqual(komIgangSteg({ leads: true, support: false }, ["foretagsnamn", "policylank"]), ["malgrupp", "korning", "foretagsnamn", "policylank", "rost"]);
+  assert.deepEqual(komIgangSteg({ leads: false, support: true }, ["policylank"]), ["kunskapsbas", "testchatt", "rost"]);
+});
+
+test("stegen leder till fältet under Företaget", () => {
+  const installning = (n: string) => `/dashboard/installningar/${n}`;
+  assert.equal(stegHref("policylank", { bas: "/dashboard", installning, skriv: true, forslagVantar: false }), "/dashboard/installningar/foretaget#kund-policy");
+  assert.equal(stegHref("foretagsnamn", { bas: "/dashboard", installning, skriv: true, forslagVantar: false }), "/dashboard/installningar/foretaget#kund-foretagsnamn");
+  assert.equal(stegetFar("policylank", { andra: false, prova: true }), false);
+});
+
+test("kortet står kvar efter första körningen så länge en uppgift saknas", () => {
+  const korts = { iris: { laddad: true, fel: false, korningar: 1 } };
+  assert.equal(visaKomIgang(underlag({ ...korts, beredskap: { laddad: true, kravKvar: true } })), true);
+  assert.equal(visaKomIgang(underlag({ ...korts, beredskap: { laddad: true, kravKvar: false } })), false);
+  assert.equal(visaKomIgang(underlag({ ...korts, beredskap: { laddad: false, kravKvar: true } })), false);
+  // Aldrig i demon, och aldrig utan Leads.
+  assert.equal(visaKomIgang(underlag({ ...korts, demo: true, beredskap: { laddad: true, kravKvar: true } })), false);
+  assert.equal(visaKomIgang(underlag({ leads: false, ...korts, usage: { laddad: true, fel: false, ejAktiverad: false, dagar: [dag("2026-11-30", 1)] }, beredskap: { laddad: true, kravKvar: true } })), false);
+});

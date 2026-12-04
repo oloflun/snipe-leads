@@ -13,9 +13,18 @@
  *   åtta senaste kalenderveckorna. Det försvinner av sig självt vid första körningen,
  *   och visas aldrig i demon. Det finns ingen egen skrivning (inget "dölj kortet").
  * - Varje steg leder till CRM:ets egen vy, aldrig till `/dashboard` eller `/settings`.
+ *
+ * P1 Redo att skicka (planen 2026-12-04): med Leads står också uppgifterna i
+ * utskicken som steg (företagsnamnet och policylänken, ur beredskapen,
+ * lib/crm/beredskap.ts), efter Starta första körningen. Kortet står kvar efter
+ * första körningen så länge någon av dem saknas: annars försvann det just när
+ * det första utkastet fastnade i sändspärren.
  */
 
-export type Komigangssteg = "kunskapsbas" | "testchatt" | "malgrupp" | "korning" | "rost";
+export type Komigangssteg = "kunskapsbas" | "testchatt" | "malgrupp" | "korning" | "foretagsnamn" | "policylank" | "rost";
+
+/** Beredskapens krav som blir steg i Kom igång (lib/crm/beredskap.ts: KOM_IGANG_KRAV). */
+export type Kravsteg = Extract<Komigangssteg, "foretagsnamn" | "policylank">;
 
 /** En dag ur `GET /usage` (snajp-support/app/api/usage.py, `daily_support_usage`). Dagar utan körningar saknas. */
 export type Usagedag = { datum: string; korningar: number; korningar_test: number; tokens_in: number; tokens_out: number };
@@ -29,13 +38,23 @@ export type Komigangsunderlag = {
   iris: { laddad: boolean; fel: boolean; korningar: number };
   /** Kundtjänstens förbrukning per dag (`GET /usage?days=60`). 409 ej aktiverad räknas som laddad utan aktivitet. */
   usage: { laddad: boolean; fel: boolean; ejAktiverad: boolean; dagar: Usagedag[] | null };
+  /** Utskicksberedskapen (bara med Leads): saknas en uppgift kunden själv fyller i står kortet kvar. */
+  beredskap?: { laddad: boolean; kravKvar: boolean };
   nu: number;
 };
 
-/** Stegen i ordning för arbetsytans produkter. Rösten står alltid sist, men bara när någon agent finns. */
-export function komIgangSteg(p: { leads: boolean; support: boolean }): Komigangssteg[] {
+/**
+ * Stegen i ordning för arbetsytans produkter. Rösten står alltid sist, men bara när någon agent finns.
+ * `krav`: beredskapens steg (företagsnamnet, policylänken), efter Starta första körningen och bara med Leads.
+ */
+export function komIgangSteg(p: { leads: boolean; support: boolean }, krav: readonly Kravsteg[] = []): Komigangssteg[] {
   if (!p.leads && !p.support) return [];
-  return [...(p.support ? (["kunskapsbas", "testchatt"] as const) : []), ...(p.leads ? (["malgrupp", "korning"] as const) : []), "rost"];
+  return [
+    ...(p.support ? (["kunskapsbas", "testchatt"] as const) : []),
+    ...(p.leads ? (["malgrupp", "korning"] as const) : []),
+    ...(p.leads ? krav : []),
+    "rost"
+  ];
 }
 
 /**
@@ -80,6 +99,10 @@ export function stegHref(steg: Komigangssteg, l: { bas: string; installning: (ny
       return l.installning("iris");
     case "korning":
       return l.skriv ? `${l.bas}/leads/korningar?ny=1` : `${l.bas}/leads/korningar`;
+    case "foretagsnamn":
+      return `${l.installning("foretaget")}#kund-foretagsnamn`;
+    case "policylank":
+      return `${l.installning("foretaget")}#kund-policy`;
     case "rost":
       return l.installning("rost");
   }
@@ -102,6 +125,8 @@ export function harSupportaktivitet(dagar: readonly Usagedag[], nu: number): boo
 /** Ska Kom igång visas? Villkoret `nyArbetsyta` i facit. */
 export function visaKomIgang(u: Komigangsunderlag): boolean {
   if (u.demo || (!u.leads && !u.support)) return false;
+  // P1: en uppgift i utskicken saknas. Kortet står kvar, också efter körningar och supportaktivitet.
+  if (u.leads && u.beredskap?.laddad && u.beredskap.kravKvar) return true;
   if (u.leads && (!u.iris.laddad || u.iris.fel || u.iris.korningar > 0)) return false;
   if (u.support) {
     if (!u.usage.laddad) return false;

@@ -89,7 +89,9 @@ test("översikten: varje hämtning, kort och genväg för en produkt grindas på
   // Nyckeltalen och korten för produkten.
   assert.match(kod, /if \(harLeads\) \{\n\s+kort\.push\(/);
   assert.match(kod, /if \(harSupport\) \{\n\s+const s = support\.data;\n\s+kort\.push\(/);
-  assert.match(kod, /<KomIgangKort bas=\{bas\} leads=\{harLeads\} support=\{harSupport\} \/>/);
+  assert.match(kod, /<KomIgangKort bas=\{bas\} leads=\{harLeads\} support=\{harSupport\}[^>]*\/>/);
+  // Utskicksberedskapen (P1) är Leads: den hämtas bara med Leads, och aldrig i demon.
+  assert.match(kod, /useBeredskap\(null, harLeads && !demo\)/);
   // Väntar på dig visar bara köerna för produkterna.
   assert.match(kod, /koerFor\(products\)/);
   for (const ko of koerFor(["leads"])) assert.equal(INKORGSSTATUS[ko], undefined, `${ko} är en supportkö`);
