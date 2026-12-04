@@ -76,3 +76,29 @@ async def test_ett_annat_bolag_och_en_annan_kund_ser_ingenting(buddy, annan, sto
         assert (await k.get(f"{V1}/companies/{tomt['id']}/meetings")).json()["data"] == []
     async with annan.klient() as k:
         assert (await k.get(f"{V1}/companies/{tomt['id']}/threads")).status_code == 404
+
+
+async def test_senast_hos_kunderna_pa_oversikten(buddy, storage):
+    """Del I steg 5: Översiktens panel säger vad som senast hänt hos bolagen, ur tidslinjen. Ett svar till
+    Iris ändrar inte bolagets post, men står först när det är det senaste."""
+    await storage.create_api_key(buddy.id, tenant_name="Buddy", raw_key=APPNYCKEL)
+    async with buddy.klient() as k:
+        bygg = (await k.post(f"{V1}/companies", json={"name": "Bygg AB", "org_number": ORGNR_A})).json()
+        annat = (await k.post(f"{V1}/companies", json={"name": "Annat AB", "org_number": ORGNR_B})).json()
+    p, trad = await _lead_med_trad(storage, buddy.id, "Byggarna AB", ORGNR_A, svar=False)
+    # Bolaget knyts till leadet som när ett möte bekräftas (del I steg 1).
+    from app.crm import lagring
+
+    await lagring.uppdatera_post(storage, buddy.id, "bolag", bygg["id"], {"prospect_id": p["id"]})
+    await storage.record_inbound_reply(buddy.id, thread_id=trad["id"], body="Gärna ett möte.")
+
+    async with buddy.klient(APPNYCKEL) as k:
+        oversikt = (await k.get("/api/crm/oversikt")).json()
+    rader = oversikt["senast_hos_kunderna"]
+    assert {r["company"]["id"] for r in rader} == {bygg["id"], annat["id"]}
+    forsta = rader[0]
+    assert forsta["company"] == {"id": bygg["id"], "name": "Bygg AB", "relation": forsta["company"]["relation"]}
+    assert forsta["entry"]["type"] == "reply_received" and forsta["entry"]["origin"] == "iris"
+    assert rader[1]["entry"]["type"] == "record_created"
+    # Webbplatsbedömningen följer aldrig med.
+    assert "webbrevision" not in json.dumps(oversikt) and "webbniva" not in json.dumps(oversikt)

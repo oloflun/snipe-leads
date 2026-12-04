@@ -815,7 +815,26 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   if (vag === "/oversikt") {
     const antal: Record<string, number> = { alla: levande().length };
     for (const b of levande()) antal[DBNAMN[b.relation]] = (antal[DBNAMN[b.relation]] ?? 0) + 1;
-    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR });
+    // Senast hos kunderna (del I steg 5): det senaste som hänt hos fem bolag, i tidslinjens form och med
+    // tidslinjens typer, så att panelen visar ett svar till Iris, ett bokat möte, ett ärende och ändringar.
+    const handelser: { type: string; origin: "crm" | "iris" | "support"; title: string | null; timmar: number }[] = [
+      { type: "reply_received", origin: "iris", title: "Exempel Kontakt", timmar: 0.4 },
+      { type: "meeting_booked", origin: "iris", title: null, timmar: 3 },
+      { type: "support_ticket", origin: "support", title: "Fakturan för november", timmar: 20 },
+      { type: "email_sent", origin: "iris", title: "Förslag om växeln", timmar: 30 },
+      { type: "record_updated", origin: "crm", title: null, timmar: 52 }
+    ];
+    const senast = [...levande()]
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
+      .slice(0, handelser.length)
+      .map((b, i) => ({
+        company: { id: b.id, name: b.name, relation: b.relation },
+        entry: {
+          key: `forhandsvisning:${b.id}`, type: handelser[i].type, at: new Date(Date.now() - handelser[i].timmar * 36e5).toISOString(),
+          origin: handelser[i].origin, title: handelser[i].title, text: null, data: handelser[i].type === "record_updated" ? { source: "app" } : {}, link: null
+        }
+      }));
+    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR, senast_hos_kunderna: senast });
   }
   if (vag === "/v1/companies" && metod === "GET") {
     // Samma parametrar som API:t (crm_v1.py): limit 1 till 500 (50 utan), sort
