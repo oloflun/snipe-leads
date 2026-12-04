@@ -428,6 +428,23 @@ mot den döda kedjan; en riktig onboarding just nu kräver manuella steg mot
 Railway tills skriptet är omskrivet. Se `TENANTS.md` för den nuvarande
 processen och flagga skriptet innan du litar på det.
 
+## Current status (2026-12-04)
+
+Det nya gränssnittet (Snajp CRM, `/dashboard` och `/admin`) är i `main` sedan PR 131, och städningen av
+ytorna sedan PR 135 (`0e041d38`): poängen visas inte längre, leadslistan har vyerna Ny, Att bearbeta och
+Bearbetade (`lib/crm/iris/fordelning.ts: arBearbetat`), och översikterna har färre rutor. Migrationerna
+180 till 185 är körda mot main. Nuläget och det som väntar på Anton står i `STATUS.md`; avsnitten nedan
+och blockerarna i filens huvud är äldre och inte genomgångna i den här sessionen.
+
+Två saker som biter om de bryts:
+- **Webbens databasroll `snajp_web` får inget nytt i `auth.users`.** En ny skrivning dit görs som en
+  security definer-funktion som kan en sak (mönstret i migration 127 och 185,
+  `admin_byt_inloggningsmejl`), inte som en kolumnrätt. Kontrollprovet står i
+  `snajp-support/tests/db/test_snajp_web_rattigheter.py`.
+- **En ny tabell som försvinner med ett prospekt genom kaskad ska in i `gallring_kaskad`** (senast
+  migration 184), annars faller `tests/db/test_gallring.py::test_varje_kaskad_fran_gallringen_raknas`.
+  Verify hoppar över testerna när en push bara rör dokument, så felet syns först på nästa kodpush.
+
 ## Current status (2026-10-12)
 
 Utkastkedjan skriver referensutkastet på första försöket (Antons genomgång 2026-10-12): ingång ur bolagets
