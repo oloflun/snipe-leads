@@ -53,3 +53,32 @@ export function annanAvsandare(
   if (!epost || epost.toLowerCase() === (kontaktEpost ?? "").trim().toLowerCase()) return null;
   return (svar.avsandare_namn ?? "").trim() || epost;
 }
+
+/** Adressen ett av våra mejl i tråden gick till (fel 4, migration 175), utan en kolumn per mejl.
+ *  Svarshanteringen loggar en händelse `svar` med `svarsadress: true` och `avsandare_epost` när
+ *  ett svar gör avsändaren till trådens svarsadress, och utskicket går sedan dit. Ett mejl skickat
+ *  efter den senaste sådana händelsen gick alltså till den adressen; ett mejl före alla sådana
+ *  gick till kontakten. */
+export function mottagareVid(
+  tid: string | null | undefined,
+  handelser: readonly Readonly<{ typ: string; tid: string; detalj?: Record<string, unknown> | null }>[],
+  kontaktEpost: string | null | undefined
+): string | null {
+  const nar = tid ? Date.parse(tid) : Number.NaN;
+  const ordnade = [...handelser].sort((a, b) => Date.parse(a.tid) - Date.parse(b.tid));
+  let adress: string | null = null;
+  let senast = -Infinity;
+  for (const [i, h] of ordnade.entries()) {
+    const d = h.detalj ?? {};
+    const epost = typeof d.avsandare_epost === "string" ? d.avsandare_epost.trim() : "";
+    const t = Date.parse(h.tid);
+    if (h.typ !== "svar" || d.svarsadress !== true || !epost || !(t <= nar) || t < senast) continue;
+    // Modellen klassade svaret som autosvar: adressen byttes tillbaka (svar.py), mejlet gick inte dit.
+    // Bara klassningen av just det svaret: den som kommer före nästa svar.
+    const klassad = ordnade.slice(i + 1).find((x) => x.typ === "klassad" || x.typ === "svar");
+    if (klassad?.detalj?.klass === "autosvar") continue;
+    senast = t;
+    adress = epost;
+  }
+  return adress ?? (kontaktEpost?.trim() || null);
+}

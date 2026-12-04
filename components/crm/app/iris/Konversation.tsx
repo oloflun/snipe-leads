@@ -42,7 +42,7 @@ import {
 import { SAMTALSUTFALL } from "@/lib/crm/iris/lead";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import type { Besked } from "@/lib/crm/iris/utkast";
-import { annanAvsandare, delaCitat } from "@/lib/leads/konversation";
+import { annanAvsandare, delaCitat, mottagareVid } from "@/lib/leads/konversation";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Avsändaren när tråden ändrat något: listan hämtar om, tråden har redan läst om. */
@@ -302,7 +302,7 @@ export function Konversation({
               ) : p.m.typ === "svar" ? (
                 <Svar body={p.m.body} tid={p.m.tid} bolag={bolag} person={annanAvsandare(p.m, t.contact_email)} epost={p.m.avsandare_epost ?? null} />
               ) : (
-                <Skickat m={p.m} till={t.contact_email} signatur={trad.signatur ?? null} />
+                <Skickat m={p.m} till={mottagareVid(p.m.tid, trad.handelser, t.contact_email)} signatur={trad.signatur ?? null} />
               )
             ) : p.slag === "extern" ? (
               <Meddelande

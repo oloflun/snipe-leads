@@ -143,6 +143,28 @@ const KONVERSATIONER: Konv[] = [
     // Hon blir trådens svarsadress; kontakten står kvar på leadet (svar/iris.ts, svarade_senast).
     k.svarsadress = r.svarade_senast?.epost ?? null;
     k.svarsnamn = r.svarade_senast?.namn ?? null;
+    // Saras första svar gjorde henne till svarsadress, och vårt svar gick till henne:
+    // "Vårt mejl till" visar hennes adress (lib/leads/konversation.ts: mottagareVid).
+    k.meddelanden.push(
+      {
+        id: nyttId("e300"),
+        typ: "svar",
+        subject: `Sv: ${amne(r)}`,
+        body: `Hej,\n\nJag tar det här åt oss på Låtsas Logistik. Vad kostar det ungefär?\n\nHälsningar\nSara Prov`,
+        tid: iso(60 * 30),
+        kasserad_at: null,
+        avsandare_epost: k.svarsadress,
+        avsandare_namn: k.svarsnamn
+      },
+      {
+        id: nyttId("e500"),
+        typ: "skickat",
+        subject: `Sv: ${amne(r)}`,
+        body: `Hej Sara,\n\nTack för frågan. Priset beror på hur många ni är. Hur många användare gäller det?\n\nVänliga hälsningar\n\n${SVANS}`,
+        tid: iso(60 * 26),
+        kasserad_at: null
+      }
+    );
     k.meddelanden.push({
       id: nyttId("e300"),
       typ: "svar",
@@ -172,7 +194,11 @@ const KONVERSATIONER: Konv[] = [
       kasserad_at: null
     });
     k.handelser.push(
-      handelse("svar", 60 * 3, { last_i_brevladan: true }, true, false),
+      // Svarshanteringen loggar att svaret gjorde Sara till trådens svarsadress (svar.py, migration 175).
+      handelse("svar", 60 * 30, { svarsadress: true, avsandare_epost: k.svarsadress, avsandare_namn: k.svarsnamn }, true, true),
+      handelse("klassad", 60 * 30 - 1, { klass: "fraga" }),
+      handelse("skickat", 60 * 26, { utfall: "sent" }, false, true, "manuell"),
+      handelse("svar", 60 * 3, { last_i_brevladan: true, svarsadress: true, avsandare_epost: k.svarsadress, avsandare_namn: k.svarsnamn }, true, false),
       handelse("klassad", 60 * 3 - 1, { klass: "invandning" }),
       handelse("utkast", 60 * 2 + 50, { oppnat: true }, true, false)
     );
@@ -257,7 +283,8 @@ const INKORG = [
     // Kollegan som svarade (fel 4), inte kontaktens info-adress.
     from_name: RADER[2].svarade_senast?.namn ?? RADER[2].contact_name,
     from_email: RADER[2].svarade_senast?.epost ?? RADER[2].contact_email ?? "info@exempel.test",
-    body_text: KONVERSATIONER[1].meddelanden[1].body,
+    // Det senaste svaret (index 3: Saras första svar och vårt svar ligger före).
+    body_text: KONVERSATIONER[1].meddelanden[3].body,
     received_at: iso(60 * 3),
     status: "lead",
     klass: "lead",
