@@ -63,6 +63,11 @@ export type Navpost = {
   produkt?: ProductKey;
   /** Syns bara när arbetsytan har tillägget (`addons`). */
   tillagg?: AddonKey;
+  /**
+   * Syns när arbetsytan har produkten ELLER tillägget (planen 2026-12-04, del H: Kalender, för den som har
+   * Leads eller Snajp CRM). Används i stället för `produkt` och `tillagg`, aldrig tillsammans med dem.
+   */
+  produktEllerTillagg?: { produkt: ProductKey; tillagg: AddonKey };
   /** Syns bara för plattformsadmin. */
   roll?: "plattformsadmin";
   /** Falskt tills steget som bygger vyn slår på den. En post som inte gör något visas aldrig. */
@@ -112,6 +117,10 @@ export const NAVPOSTER: Navpost[] = [
   fran("personer", "kunder", { tillagg: "crm" }),
   fran("affarer", "kunder", { tillagg: "crm" }),
   fran("uppgifter", "kunder", { tillagg: "crm" }),
+  // Del H (planen 2026-12-04): Kalender, möten, uppgifter och återkomdatum på en tidslinje
+  // (components/crm/app/KalenderVy.tsx). Mötena kommer ur Leads, så en Leads-kund utan tillägget ser
+  // den också (antagande 10, agentens förslag). Utan tillägget är det den enda posten under Kunder.
+  fran("kalender", "kunder", { produktEllerTillagg: { produkt: "leads", tillagg: "crm" } }),
   // Leads (produkten Leads). Översikten (steg 4.11) leder kategorin.
   {
     nyckel: "leads",
@@ -234,12 +243,17 @@ export type Navlage = {
   vy?: string;
 };
 
+/** Har arbetsytan tillägget? Snajp CRM enligt backendens besked när det finns, annars `addons`. */
+function harTillagg(tillagg: AddonKey, lage: Navlage): boolean {
+  if (tillagg === "crm" && lage.crm !== undefined) return lage.crm;
+  return lage.addons.includes(tillagg);
+}
+
 /** Får den som tittar se posten, bortsett från om den är byggd. */
 export function narbar(post: Navpost, lage: Navlage): boolean {
   if (post.produkt && !lage.products.includes(post.produkt)) return false;
-  if (post.tillagg === "crm" && lage.crm !== undefined) {
-    if (!lage.crm) return false;
-  } else if (post.tillagg && !lage.addons.includes(post.tillagg)) return false;
+  if (post.tillagg && !harTillagg(post.tillagg, lage)) return false;
+  if (post.produktEllerTillagg && !lage.products.includes(post.produktEllerTillagg.produkt) && !harTillagg(post.produktEllerTillagg.tillagg, lage)) return false;
   if (post.roll === "plattformsadmin" && (!lage.isPlatformAdmin || lage.vy === "demo")) return false;
   return true;
 }

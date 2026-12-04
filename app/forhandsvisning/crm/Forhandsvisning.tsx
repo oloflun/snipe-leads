@@ -43,6 +43,7 @@ import { FORHANDS_LOGGKALLA, svaraAdminLogg } from "./svar/admin-logg";
 import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
 import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
+import { svaraKalender } from "./svar/kalender";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
 import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
@@ -69,8 +70,9 @@ import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
 import { SynkVy } from "@/components/crm/app/SynkVy";
 import { UppgifterVy } from "@/components/crm/app/UppgifterVy";
+import { KalenderVy } from "@/components/crm/app/KalenderVy";
 import { UtvecklareVy } from "@/components/crm/app/UtvecklareVy";
-import { KraverTillagg } from "@/components/crm/app/Tillagg";
+import { KraverLeadsEllerTillagg, KraverTillagg } from "@/components/crm/app/Tillagg";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { BILAGA_MAX, BILAGETYPER, orgnrVisning, type Anslutning, type Bilaga, type Bolag, type Handelse, type Korning, type Leverans, type Nyckel, type Relation, type Webhook } from "@/lib/crm/api";
 import type { Affar, Affarssteg } from "@/lib/crm/affar";
@@ -1592,6 +1594,9 @@ function fangaAnrop() {
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
+    // Kalendern (planen 2026-12-04, del H): `/kalender` har inga andra svar (svar/kalender.ts, `?kalender=tom` ger det tomma läget).
+    const kalender = iForhandsvisning ? svaraKalender(url, init) : null;
+    if (kalender) return kalender;
     // Före översikten: konversationerna och leadsinkorgen (`/inbox?klass=lead`) svarar härifrån.
     const konversationer = iForhandsvisning ? svaraKonversationer(url, init) : null;
     if (konversationer) return konversationer;
@@ -1732,6 +1737,8 @@ export function CrmForhandsvisning({
         {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
         {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
         {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}
+        {/* Kalender (del H): med Leads eller tillägget, så `?tillagg=saknas` visar den ändå när arbetsytan har Leads. */}
+        {visad === "kalender" ? <KraverLeadsEllerTillagg bas={bas}><KalenderVy bas={bas} /></KraverLeadsEllerTillagg> : null}
         {visad === "synk" ? <KraverTillagg bas={bas}><SynkVy utvecklarvag={`${bas}/utvecklare`} /></KraverTillagg> : null}
         {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
         {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}

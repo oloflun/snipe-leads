@@ -107,6 +107,17 @@ export function KraverTillagg({ bas = "/dashboard", children }: Readonly<{ bas?:
 }
 
 /**
+ * Vyerna som syns med Leads ELLER tillägget (planen 2026-12-04, del H: Kalender). Helsidan om
+ * tillägget står bara när arbetsytan varken har produkten Leads eller tillägget. Menyposten bär
+ * samma regel (lib/crm/navigering.ts: `produktEllerTillagg`), och servern grindar likadant.
+ */
+export function KraverLeadsEllerTillagg({ bas = "/dashboard", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
+  const { products } = useDashboard();
+  const tillgang = useTillgang();
+  return tillgang === "saknas" && !products.includes("leads") ? <TillaggSaknas bas={bas} /> : children;
+}
+
+/**
  * Helsidan i skalets form när tillägget saknas: vad Snajp CRM är, att det är ett
  * tillägg som ingår fritt under provperioden, och vägen vidare. Plattformsadmin
  * får veta var tillägget slås på; en kund att höra av sig till Snajp. Den andra

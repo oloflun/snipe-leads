@@ -56,7 +56,7 @@ export const PUBLIK_DEMOLAGE: DashboardState = {
 
 /** Vyerna ytan kan visa. En ny vy läggs till här och i renderingen (Forhandsvisning.tsx). */
 export const KANDA_VYER = [
-  "oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare",
+  "oversikt", "bolag", "personer", "affarer", "uppgifter", "kalender", "synk", "sparrar", "utvecklare",
   "leads", "leads/alla", "leads/utkast", "leads/korningar", "leads/konversationer", "leads/uppfoljningar", "leads/samtal", "leads/listor", "leads/kampanjer",
   "support", "support/arenden", "support/testchatt", "support/overlamnade",
   "larande", "att-gora"

@@ -632,7 +632,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Anpassa stegen", "Ny uppgift", "Papperskorg", "Prospekt", "Tidigare kund", "Partner"),
         "content": (
             "Kunder hör till tillägget Snajp CRM och är ert kundregister. Utan tillägget syns "
-            "inte Kunder i menyn.\n"
+            "inte Kunder i menyn, utom Kalender för den som har Leads.\n"
             "• Bolag: registret, där varje bolag har en relation: Kund, Prospekt, Tidigare kund "
             "eller Partner. Nytt bolag lägger till ett. Ett raderat bolag ligger i Papperskorg. "
             "En privatperson i registret kontaktas aldrig.\n"
@@ -643,6 +643,29 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Uppgifter: det som ska göras, det som är försenat och det som är klart. Ny uppgift "
             "lägger till en.\n"
             "Iris hämtar aldrig ett bolag som redan är er kund."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Kalender, möten, uppgifter och återkomster på en tidslinje",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/KalenderVy.tsx", "lib/crm/kalender.ts", "lib/crm/navigering.ts"),
+        "etiketter": ("Kalender", "Lista", "Månad", "I dag", "Hela dagen", "Möte", "Uppgift hos Iris", "Återkom",
+                      "Ring tillbaka"),
+        "content": (
+            "Kalender står under Kunder och syns för den som har Leads eller tillägget Snajp CRM. "
+            "Den visar det som har en dag eller en tid på samma tidslinje:\n"
+            "• Möte: de bokade mötena med bolagen Iris kontaktat, med tid och form.\n"
+            "• Uppgifter: uppgifterna i Kunder med en förfallotid (med tillägget), och Uppgift hos "
+            "Iris, uppgifterna på leadsen med en dag.\n"
+            "• Återkom: dagen ett lead bett er höra av er igen i en konversation.\n"
+            "• Ring tillbaka: dagen någon bett er ringa igen, i Samtal.\n"
+            "Lista visar två veckor dag för dag, och är förvalet på telefon. Månad visar hela "
+            "månaden. Pilarna bläddrar bakåt och framåt, och I dag går tillbaka till i dag. En post "
+            "utan klockslag står som Hela dagen. Ett tryck på en post öppnar den där den bor: "
+            "mötet och återkomsten i konversationen, uppgiften i sin panel och samtalet i Samtal. "
+            "Kalendern ändrar ingenting själv. Ett möte som ännu saknar tid står inte i kalendern; "
+            "det står i Väntar på dig på Översikt."
         ),
     },
     {

@@ -443,6 +443,7 @@ CRM_SIDOR: dict[str, str] = {
     "personer": "Kunder › Personer",
     "affarer": "Kunder › Affärer",
     "uppgifter": "Kunder › Uppgifter",
+    "kalender": "Kunder › Kalender",
     "leads": "Leads › Översikt",
     "leads/alla": "Leads › Leads",
     "leads/konversationer": "Leads › Konversationer",
