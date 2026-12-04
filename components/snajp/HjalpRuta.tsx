@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { createPortal } from "react-dom";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { HJALP_AV_TEXT, SupportChat, downscaleImage } from "@/components/snajp/SupportChat";
+import { KaForhandsram, visarForhandsram } from "@/components/snajp/KaForhandsram";
 import { Badge, btnLiten, btnPrimary, btnSecondary, chip, chipInaktiv, etikett, flik, flikAktiv, flikInaktiv, fliklista, meta, rubrikPanel } from "@/components/ui";
 import { readJsonBody } from "@/lib/http/json";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
@@ -378,6 +379,8 @@ const T = {
   ditSvar: { sv: "Ditt svar", en: "Your answer" },
   skickaSvar: { sv: "Skicka svar", en: "Send answer" },
   oppnaTest: { sv: "Öppna testversionen", en: "Open the test version" },
+  // Del L8: förhandsvisningen i en ram i den här ytan, bara med brytaren på (KaForhandsram.tsx).
+  visaRattningen: { sv: "Visa rättningen", en: "Show the fix" },
   kaForhandsvisning: {
     sv: "Rättningen syns i förhandsvisningen nu, bara för dig. I den vanliga appen syns den efter nästa uppdatering.",
     en: "The fix is visible in the preview now, only to you. In the regular app it appears after the next update."
@@ -769,6 +772,8 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
   const [kommentar, setKommentar] = useState("");
   const [skickar, setSkickar] = useState(false);
   const [fel, setFel] = useState(false);
+  const [ramOppen, setRamOppen] = useState(false);
+  const stangRam = useCallback(() => setRamOppen(false), []);
 
   const posta = async (slut: "svar" | "utslag", kropp: unknown) => {
     setSkickar(true);
@@ -867,7 +872,14 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
       {arende.status === "redo_att_testa" ? (
         <div className="mt-3 border-t border-ink/10 pt-3">
           {arende.ka?.i_forhandsvisning ? <p className="mb-2 text-[0.875rem] text-ink">{text(T.kaForhandsvisning)}</p> : null}
-          {testadress ? (
+          {testadress && arende.ka?.i_forhandsvisning && visarForhandsram(testadress) ? (
+            <>
+              <button type="button" onClick={() => setRamOppen(true)} className={cn(btnSecondary, btnLiten)}>
+                {text(T.visaRattningen)}
+              </button>
+              {ramOppen ? <KaForhandsram adress={testadress} stang={stangRam} /> : null}
+            </>
+          ) : testadress ? (
             <a
               href={testadress}
               target="_blank"

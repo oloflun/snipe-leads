@@ -9,6 +9,7 @@ import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { AgentErbjudande } from "@/components/crm/app/AgentErbjudande";
 import { saknadAgent } from "@/lib/crm/erbjudande";
+import { kaPa, skapaRamklient } from "@/lib/crm/forhandsram";
 import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
 import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
@@ -1533,6 +1534,29 @@ async function svaraHjalp(url: URL, init?: RequestInit): Promise<Response> {
   return json({ kod: "hjalp_av", error: "Hjälpen är inte påslagen i förhandsvisningen." }, 503);
 }
 
+/**
+ * Förhandsvisningen för kunden (planen 2026-12-04, del L steg L8): när sidan visas i en ram från den
+ * vanliga appen frågar den ramen runt sig i stället för att svara med påhittade data. Bara med
+ * brytaren på (`NEXT_PUBLIC_KA_PA`), bara när sidan faktiskt är inramad, och bara när ramen kommer
+ * från appens ursprung (`NEXT_PUBLIC_KA_APPENS_URSPRUNG`, prövat mot `ancestorOrigins` där webbläsaren
+ * har det). Annars null, och förhandsvisningen svarar med påhittade data som förut.
+ */
+function ramklientForSidan() {
+  const app = process.env.NEXT_PUBLIC_KA_APPENS_URSPRUNG;
+  if (!kaPa(process.env.NEXT_PUBLIC_KA_PA) || !app || typeof window === "undefined" || window.parent === window) return null;
+  const forfader = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+  if (forfader && forfader.length > 0 && forfader[0] !== app) return null;
+  return skapaRamklient({
+    appensUrsprung: app,
+    foralder: window.parent,
+    lyssna: (fn) => {
+      const h = (e: MessageEvent) => fn({ origin: e.origin, source: e.source, data: e.data });
+      window.addEventListener("message", h);
+      return () => window.removeEventListener("message", h);
+    }
+  });
+}
+
 /** Satt av `?tillagg=saknas`: varje anrop svarar då 403 addon_missing. */
 let tillaggSaknas = false;
 
@@ -1552,10 +1576,15 @@ function fangaAnrop() {
   // INTE är den publika demon, så att demons kod aldrig bär den (svar/webbforhand.ts).
   if (!arPublikDemo(window.location.pathname)) void import("./svar/webbforhand").then((m) => m.installera());
   const riktig = window.fetch.bind(window);
+  const ramklient = ramklientForSidan();
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);
     // Förhandsvisningen och den publika demon (/demo): samma påhittade svar, och inget anrop lämnar ytan.
     const iForhandsvisning = arPahittadYta(window.location.pathname);
+    // Inramad av appen (del L8): appens API läses genom ramen, med kundens riktiga data. Bara läsningar.
+    if (ramklient && iForhandsvisning && url.origin === window.location.origin && url.pathname.startsWith("/api/")) {
+      return ramklient.fraga(url, init);
+    }
     // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
     if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
