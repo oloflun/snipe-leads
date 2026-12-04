@@ -205,6 +205,23 @@ export type Oversikt = {
   personer: number;
   anslutningar: number;
   korningar: Korning[];
+  /**
+   * Det som senast hänt hos bolagen, nyast först (planen 2026-12-04, del I steg 5): bolaget och
+   * tidslinjens senaste post i tidslinjens form. Saknas hos en äldre backend.
+   */
+  senast_hos_kunderna?: {
+    company: { id: string; name: string | null; relation: Bolag["relation"] | null };
+    entry: {
+      key: string;
+      type: string;
+      at: string;
+      origin: "crm" | "iris" | "support";
+      title: string | null;
+      text: string | null;
+      data: Record<string, unknown>;
+      link: { kind: string; id: string } | null;
+    };
+  }[];
 };
 
 /**

@@ -9,6 +9,46 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Resterna av planens delar: inbjudan, veckoläget, Senast hos kunderna, bokade möten, Det blev sämre, ramen och de riktiga motparterna (agentens bygge, inga nya beslut av Anton)
+
+Byggt på grenen `stora-delar` efter planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`. Inget av det
+nedan är ett nytt beslut av Anton: det är planens steg, byggda så som planen och tidigare beslut säger.
+Det som är ett val gjort av agenten står som det.
+
+- **Del E steg 11, prospektets kalenderinbjudan.** Inkorgen behåller kalenderdelen i ett mejl, och en egen
+  tolk utan nytt beroende läser tiden (`app/leads/kalenderinbjudan.py`). Inbjudan blir en exakt tid från
+  prospektet; mötet bekräftas först när vårt ja gått ut (regel c), och mejlet bär ett svar på inbjudan
+  (METHOD:REPLY). Agentens val: arrangören måste vara den som skickade mejlet, och en inbjudan som koden
+  inte godtar går till en människa utan egna tidsförslag. Bekräftelsen går alltid till granskning.
+- **Del H, Vecka** med tidsaxel bredvid Lista och Månad; på telefon en dag i taget.
+- **Del I steg 5, Senast hos kunderna:** panelen Senast ändrade på Översikten är utökad, inte ersatt av en
+  ny ruta. Agentens val: kandidaterna är de senast ändrade bolagen och bolagen bakom de senast aktiva
+  trådarna hos Iris, högst tjugo, så att översikten inte läser hela registret.
+- **Del G punkt 8:** bokade möten på körningens rad bredvid Kontaktade och Uppföljningar.
+- **Del L, Det blev sämre** bredvid Ja och Nej i hjälprutans ärende; dirigenten hanterade svaret redan.
+- **Del L8, förhandsvisningen för kunden:** mekanismen i koden bakom `NEXT_PUBLIC_KA_PA` (av). Bara läsningar
+  mot en vitlista går genom ramen, ursprunget prövas åt båda hållen, och ramen saknar rätt att navigera
+  bort. Mellanserverns innehållsregler står som en inställningsfil, inte som en driftsatt tjänst.
+- **Del L6, L7 och L9, de riktiga motparterna** (`snajp-support/app/ka/motparter.py`) är **skrivna mot
+  leverantörernas dokumentation och inte prövade mot GitHub, Claude eller Railway**. De prövas bara med
+  ersatta http-anrop. Formen på anropet som startar en rutin är skriven efter dokumentationens
+  sammanfattning som planen redan nämner (funktionen är i förhandsläge), och beta-rubriken går att byta med
+  `KA_CLAUDE_BETA` utan kodändring. Agentens val: sessionernas läge läses hos GitHub och inte hos Claude
+  (den kodande sessionens resultat är en ändringsbegäran på dess gren, granskarens utslag en kommentar i
+  fast form från en namngiven inloggning), och en fil utanför en fast tabell från fil till vy gör att
+  ändringen aldrig kan släppas utan en människa. Dirigenten är inte inkopplad i uppstarten och `KA_PA` är av.
+- **Del F0 steg 8, startsidan:** ingenting är inlagt på marknadssidan, eftersom kalenderkopplingen inte är
+  granskad av Google eller verifierad hos Microsoft. Kontrollerat: sidfoten på startsidan länkar till
+  integritetspolicyn. Den färdiga texten, svenska och engelska, står i
+  `docs/kalender/verifiering/startsidans-text.md` att lägga in den dag kopplingen är godkänd.
+
+**Det som fortfarande kräver Antons konton och beslut:** rutinerna och molnmiljön hos Claude Code, appen hos
+GitHub och grenskyddet (L0 till L2), projektnyckeln hos Railway, var granskarens bilder ska lagras, och
+granskningen hos Google och verifieringen hos Microsoft innan startsidan får säga att kalenderkopplingen
+finns. Variablerna står i `DEPLOY.md` under Den kodande agenten.
+
+---
+
 ## 2026-12-04 — Den kodande agenten: grinden, varven, underlaget, dirigenten och ytorna, avstängt och byggt mot påhittade motparter (del L; beslut 14 till 17c är agentens förslag, inte prövade av Anton)
 
 **Antons ord**, citerade i planens del L (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): "en egen branch

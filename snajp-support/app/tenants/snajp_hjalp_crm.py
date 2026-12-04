@@ -150,7 +150,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                    f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/StrukturVal.tsx"),
         "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Mejlens struktur",
                       "Filtrera", "Egna bolag", "Starta körningen", "Pausa", "Fortsätt körningen", "Avbryt körningen",
-                      "Tratten"),
+                      "Tratten", "Kontaktade", "Bokade möten"),
         "content": (
             "Nya leads får ni genom att köra Iris: en körning där Iris letar bolag i er "
             "målgrupp, researchar dem och skriver utkast.\n"
@@ -167,7 +167,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "trycka Pausa, Fortsätt körningen eller Avbryt körningen. Vid paus eller avbrott blir "
             "bolag som redan researchas klara, men inga nya startas. Ett avbrott går inte att "
             "ångra. Körningens sida visar också Tratten: hur många bolag som undersöktes och i "
-            "vilket steg de föll bort.\n"
+            "vilket steg de föll bort. När utskicken gått står också körningens leads efteråt på "
+            "samma rad: Kontaktade (och hur många som svarat), Uppföljningar och Bokade möten, "
+            "leadsen med ett bokat möte.\n"
             "Hittar körningen färre leads än du beställt står skälet i körningens utfall, till "
             "exempel att det inte fanns fler bolag i målgruppen. Pröva då en bredare målgrupp."
         ),
@@ -745,8 +747,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("components/crm/app/KalenderVy.tsx", "lib/crm/kalender.ts", "lib/crm/navigering.ts"),
-        "etiketter": ("Kalender", "Lista", "Månad", "I dag", "Hela dagen", "Möte", "Uppgift hos Iris", "Återkom",
-                      "Ring tillbaka"),
+        "etiketter": ("Kalender", "Lista", "Vecka", "Månad", "I dag", "Hela dagen", "Möte", "Uppgift hos Iris",
+                      "Återkom", "Ring tillbaka"),
         "content": (
             "Kalender står under Kunder och syns för den som har Leads eller tillägget Snajp CRM. "
             "Den visar det som har en dag eller en tid på samma tidslinje:\n"
@@ -755,8 +757,10 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Iris, uppgifterna på leadsen med en dag.\n"
             "• Återkom: dagen ett lead bett er höra av er igen i en konversation.\n"
             "• Ring tillbaka: dagen någon bett er ringa igen, i Samtal.\n"
-            "Lista visar två veckor dag för dag, och är förvalet på telefon. Månad visar hela "
-            "månaden. Pilarna bläddrar bakåt och framåt, och I dag går tillbaka till i dag. En post "
+            "Lista visar två veckor dag för dag, och är förvalet på telefon. Vecka visar veckans "
+            "dagar bredvid varandra på en tidsaxel, där poster som krockar delar bredden; på telefon "
+            "visar Vecka en dag i taget. Månad visar hela månaden. Pilarna bläddrar bakåt och framåt, "
+            "och I dag går tillbaka till i dag. En post "
             "utan klockslag står som Hela dagen. Ett tryck på en post öppnar den där den bor: "
             "mötet och återkomsten i konversationen, uppgiften i sin panel och samtalet i Samtal. "
             "Kalendern ändrar ingenting själv. Ett möte som ännu saknar tid står inte i kalendern; "

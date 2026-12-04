@@ -16,6 +16,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { kostnadUsd } from "@/components/admin/AgentAnvandning";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
 import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
+import { rad as tidslinjerad } from "@/components/crm/app/Tidslinje";
 import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
@@ -909,9 +910,12 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
             {register.fel && !register.data ? <Kortfel igen={register.igen} /> : register.data ? <Orter bolag={register.data.urval} /> : <Radskelett />}
           </Panelkort>
 
+          {/* Senast hos kunderna (del I steg 5): panelen Senast ändrade, utökad med det som hänt hos bolagen,
+              ur samma tidslinje som bolagets historik och med samma ord. En äldre backend utan fältet ger
+              listan över senast ändrade bolag som förut. */}
           <Panelkort
             id="crm-senast"
-            titel={text({ sv: "Senast ändrade", en: "Recently changed" })}
+            titel={text({ sv: "Senast hos kunderna", en: "Latest with customers" })}
             hoger={
               <Button
                 variant="ghost"
@@ -922,7 +926,30 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               />
             }
           >
-            {register.fel && !register.data ? (
+            {o?.senast_hos_kunderna && o.senast_hos_kunderna.length > 0 ? (
+              <ul className="-mx-2 flex flex-col">
+                {o.senast_hos_kunderna.map(({ company: b, entry }) => {
+                  const r = tidslinjerad(entry, text, locale);
+                  return (
+                    <li key={`${b.id}:${entry.key}`} className="flex min-h-11 items-center gap-3 rounded-[10px] px-2 py-1">
+                      <Objektikon ikon={r.ikon} ton={r.ton} storlek={24} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <Postchip namn={b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" })} href={`${bas}/bolag?bolag=${encodeURIComponent(b.id)}`} />
+                        <span className="truncate text-[0.8125rem] text-ink-muted">{r.vad}</span>
+                      </span>
+                      {b.relation ? (
+                        <span className="hidden sm:inline-flex">
+                          <Relationsetikett relation={b.relation} />
+                        </span>
+                      ) : null}
+                      <span className="shrink-0 whitespace-nowrap text-right sm:w-[9.5rem]">
+                        <Timestamp value={entry.at} format="relative" />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : register.fel && !register.data ? (
               <Kortfel igen={register.igen} />
             ) : !register.data ? (
               <Radskelett />

@@ -285,6 +285,19 @@ test("svar och utslag bär alltid rapportören ur sessionen", () => {
     kommentar: null
   });
   assert.equal(hjalp.utslagskropp({ fungerar: "ja" }, ID), null);
+  // Det blev sämre (del L): ett nej som bär flaggan, aldrig ett ja med den, och bara sant följer med.
+  assert.deepEqual(hjalp.utslagskropp({ fungerar: false, blev_samre: true, kommentar: null }, ID), {
+    rapportor_user_id: ID.userId,
+    fungerar: false,
+    kommentar: null,
+    blev_samre: true
+  });
+  assert.equal(hjalp.utslagskropp({ fungerar: true, blev_samre: true }, ID), null);
+  assert.deepEqual(hjalp.utslagskropp({ fungerar: false, blev_samre: "ja" }, ID), {
+    rapportor_user_id: ID.userId,
+    fungerar: false,
+    kommentar: null
+  });
 });
 
 test("ett ärende-id i sökvägen måste vara ett uuid", () => {

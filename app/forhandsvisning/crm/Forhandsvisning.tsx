@@ -9,6 +9,7 @@ import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { AgentErbjudande } from "@/components/crm/app/AgentErbjudande";
 import { saknadAgent } from "@/lib/crm/erbjudande";
+import { kaPa, skapaRamklient } from "@/lib/crm/forhandsram";
 import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
 import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
@@ -814,7 +815,26 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   if (vag === "/oversikt") {
     const antal: Record<string, number> = { alla: levande().length };
     for (const b of levande()) antal[DBNAMN[b.relation]] = (antal[DBNAMN[b.relation]] ?? 0) + 1;
-    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR });
+    // Senast hos kunderna (del I steg 5): det senaste som hänt hos fem bolag, i tidslinjens form och med
+    // tidslinjens typer, så att panelen visar ett svar till Iris, ett bokat möte, ett ärende och ändringar.
+    const handelser: { type: string; origin: "crm" | "iris" | "support"; title: string | null; timmar: number }[] = [
+      { type: "reply_received", origin: "iris", title: "Exempel Kontakt", timmar: 0.4 },
+      { type: "meeting_booked", origin: "iris", title: null, timmar: 3 },
+      { type: "support_ticket", origin: "support", title: "Fakturan för november", timmar: 20 },
+      { type: "email_sent", origin: "iris", title: "Förslag om växeln", timmar: 30 },
+      { type: "record_updated", origin: "crm", title: null, timmar: 52 }
+    ];
+    const senast = [...levande()]
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
+      .slice(0, handelser.length)
+      .map((b, i) => ({
+        company: { id: b.id, name: b.name, relation: b.relation },
+        entry: {
+          key: `forhandsvisning:${b.id}`, type: handelser[i].type, at: new Date(Date.now() - handelser[i].timmar * 36e5).toISOString(),
+          origin: handelser[i].origin, title: handelser[i].title, text: null, data: handelser[i].type === "record_updated" ? { source: "app" } : {}, link: null
+        }
+      }));
+    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR, senast_hos_kunderna: senast });
   }
   if (vag === "/v1/companies" && metod === "GET") {
     // Samma parametrar som API:t (crm_v1.py): limit 1 till 500 (50 utan), sort
@@ -1529,6 +1549,29 @@ async function svaraHjalp(url: URL, init?: RequestInit): Promise<Response> {
   return json({ kod: "hjalp_av", error: "Hjälpen är inte påslagen i förhandsvisningen." }, 503);
 }
 
+/**
+ * Förhandsvisningen för kunden (planen 2026-12-04, del L steg L8): när sidan visas i en ram från den
+ * vanliga appen frågar den ramen runt sig i stället för att svara med påhittade data. Bara med
+ * brytaren på (`NEXT_PUBLIC_KA_PA`), bara när sidan faktiskt är inramad, och bara när ramen kommer
+ * från appens ursprung (`NEXT_PUBLIC_KA_APPENS_URSPRUNG`, prövat mot `ancestorOrigins` där webbläsaren
+ * har det). Annars null, och förhandsvisningen svarar med påhittade data som förut.
+ */
+function ramklientForSidan() {
+  const app = process.env.NEXT_PUBLIC_KA_APPENS_URSPRUNG;
+  if (!kaPa(process.env.NEXT_PUBLIC_KA_PA) || !app || typeof window === "undefined" || window.parent === window) return null;
+  const forfader = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+  if (forfader && forfader.length > 0 && forfader[0] !== app) return null;
+  return skapaRamklient({
+    appensUrsprung: app,
+    foralder: window.parent,
+    lyssna: (fn) => {
+      const h = (e: MessageEvent) => fn({ origin: e.origin, source: e.source, data: e.data });
+      window.addEventListener("message", h);
+      return () => window.removeEventListener("message", h);
+    }
+  });
+}
+
 /** Satt av `?tillagg=saknas`: varje anrop svarar då 403 addon_missing. */
 let tillaggSaknas = false;
 
@@ -1548,10 +1591,15 @@ function fangaAnrop() {
   // INTE är den publika demon, så att demons kod aldrig bär den (svar/webbforhand.ts).
   if (!arPublikDemo(window.location.pathname)) void import("./svar/webbforhand").then((m) => m.installera());
   const riktig = window.fetch.bind(window);
+  const ramklient = ramklientForSidan();
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);
     // Förhandsvisningen och den publika demon (/demo): samma påhittade svar, och inget anrop lämnar ytan.
     const iForhandsvisning = arPahittadYta(window.location.pathname);
+    // Inramad av appen (del L8): appens API läses genom ramen, med kundens riktiga data. Bara läsningar.
+    if (ramklient && iForhandsvisning && url.origin === window.location.origin && url.pathname.startsWith("/api/")) {
+      return ramklient.fraga(url, init);
+    }
     // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
     if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);

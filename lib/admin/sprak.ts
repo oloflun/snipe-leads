@@ -603,6 +603,7 @@ export const ADMIN: Record<string, Localized> = {
   frTyp_status: { sv: "Läget ändrades", en: "Status changed" },
   frTyp_kundsvar: { sv: "Kunden svarade", en: "Customer replied" },
   frTyp_utslag: { sv: "Kunden testade", en: "Customer tested" },
+  frTyp_utslag_samre: { sv: "Kunden: det blev sämre", en: "Customer: it got worse" },
   frTyp_anteckning: { sv: "Intern anteckning", en: "Internal note" },
   frTyp_synk: { sv: "Synken föll igen", en: "The sync failed again" },
   frAktor_kund: { sv: "Kunden", en: "The customer" },

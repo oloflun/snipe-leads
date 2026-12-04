@@ -544,6 +544,44 @@ påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
 backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
 planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
 
+**Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
+`snajp-support/app/ka/motparter.py` (`ClaudeRutiner`, `GitHubHttp`, `RailwayHttp`,
+`riktiga_motparter`) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
+De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
+fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
+är av eller ett värde nedan saknas. Inget är satt i någon miljö.
+
+Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
+
+| Variabel | Vad | Var den kommer ifrån |
+|---|---|---|
+| `KA_CLAUDE_KODARE_URL` | Adressen som startar rutinen "Snajp, kodande agent" | Rutinens API-utlösare hos Claude Code i molnet |
+| `KA_CLAUDE_KODARE_NYCKEL` | Rutinens nyckel för utlösaren (hemlig) | Samma ställe, visas en gång |
+| `KA_CLAUDE_GRANSKARE_URL` | Adressen som startar rutinen "Snajp, granskare" | Som ovan |
+| `KA_CLAUDE_GRANSKARE_NYCKEL` | Granskarrutinens nyckel (hemlig) | Som ovan |
+| `KA_CLAUDE_BETA` | Rutinanropets beta-rubrik. Tom = `experimental-cc-routine-2026-04-01` | Dokumentationen för anropet; funktionen är i förhandsläge |
+| `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
+| `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
+| `KA_GRANSKARE_GITHUB_LOGIN` | Granskarens inloggning hos GitHub; bara dess kommentarer i fast form läses som utslag | Granskarrutinens GitHub-identitet |
+| `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
+| `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
+| `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
+
+Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
+vid bygget, så en ändring kräver en ny deploy:
+
+| Variabel | Vad |
+|---|---|
+| `NEXT_PUBLIC_KA_PA` | `1` slår på ramen i hjälprutans ärende. Av som standard |
+| `NEXT_PUBLIC_KA_FORHANDS_MONSTER` | Reguljärt uttryck över förhandsmiljöernas hela ursprung, t.ex. `https://ka-[0-9a-f]{12}-web-[a-z0-9-]+\.up\.railway\.app`; kontrollera mot Railways faktiska adressform först |
+
+Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`), och
+mellanservern framför den står som färdig inställning i
+`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Rutinernas fasta
+uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
+`scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
+(ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

@@ -344,6 +344,30 @@ async def test_utslag_ja_och_nej():
 
 
 @pytest.mark.anyio
+async def test_utslag_det_blev_samre():
+    """Del L: Det blev sämre är ett nej med händelsen utslag_samre, som dirigenten gör till en
+    återställning (`kund_samre`). Ett ja med flaggan går inte igenom."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        arende_id = (await c.post("/api/plattformsarenden", headers=h, json=rapport())).json()["id"]
+        await _admin_status(c, arende_id, "redo_att_testa", testversion_url="https://forhand.example.test/x")
+
+        ogiltigt = await c.post(
+            f"/api/plattformsarenden/{arende_id}/utslag", headers=h,
+            json={"rapportor_user_id": ANNA, "fungerar": True, "blev_samre": True},
+        )
+        assert ogiltigt.status_code == 422
+
+        samre = await c.post(
+            f"/api/plattformsarenden/{arende_id}/utslag", headers=h,
+            json={"rapportor_user_id": ANNA, "fungerar": False, "blev_samre": True, "kommentar": None},
+        )
+        assert samre.status_code == 200, samre.text
+        assert samre.json()["status"] == "rattning_pagar"
+        assert samre.json()["handelser"][-1]["typ"] == "utslag_samre"
+
+
+@pytest.mark.anyio
 async def test_adminvyn_ser_allt_kunden_bara_det_synliga():
     async with app.router.lifespan_context(app), _klient() as c:
         h = await hjalpnyckel(c)
