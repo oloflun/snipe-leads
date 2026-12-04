@@ -1666,19 +1666,28 @@ class Storage(Protocol):
     ) -> None:
         """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
         av id:na), `efterkontroll_at = now()`, och de kontaktfält kontrollen
-        hittat (`website`, `contact_email`, `contact_phone`; bara satta
-        värden, ett befintligt skrivs aldrig över med tomt). Ett id i fel
-        form är en rad som inte finns: ingenting skrivs."""
+        hittat. `website` skrivs när ett värde finns (kontrollen prövar
+        radens sajt först och ersätter bara en som fallit); `contact_email`
+        och `contact_phone` fyller bara ett tomt fält, ett befintligt skrivs
+        aldrig över (granskningen 2026-12-05). Ett id i fel form är en rad
+        som inte finns: ingenting skrivs."""
         ...
 
     async def efterkontroll_urval(
-        self, tenant_id: str, *, aldre_an: datetime, limit: int
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
     ) -> list[dict[str, Any]]:
         """Det dagliga svepets rader: skarpa ringprospekt (inte arkiverade,
         inte avslutade) och listspårets rader (`signal` listspar eller ring,
-        i en lista som inte är en provkörning) som aldrig kontrollerats eller
-        kontrollerades före `aldre_an`. Aldrig kontrollerade först. Varje rad
-        bär `typ` ('prospekt' eller 'listrad') och `id`."""
+        i en lista som inte är en provkörning), skapade efter `skapad_efter`,
+        aldrig en enskild firma, och kontrollerade före `aldre_an` eller
+        aldrig. Av dem bara (a) rader som aldrig kontrollerats och (b) rader
+        vars spår bär `omprova` (ett betalt steg stängdes av kredit, kvot,
+        tak eller tid) och som det dagliga svepet skrivit färre än
+        `max_dagliga` gånger (`kontaktspar.dagliga`). Ingen periodisk
+        omkontroll: INV-DATA-005, en återkommande teknisk skrivning på gamla
+        rader håller dem vid liv i gallringen. Aldrig kontrollerade först.
+        Varje rad bär `typ` ('prospekt' eller 'listrad') och `id`."""
         ...
 
     async def byt_prospekt_ursprung(

@@ -115,15 +115,46 @@ async def test_sparet_urvalet_och_dagstaket_mot_postgres():
         assert forsta["kontaktspar"]["utfall"] == "telefon"
 
         nu = datetime.now(timezone.utc)
-        urval = await lager.efterkontroll_urval(tid, aldre_an=nu - timedelta(days=14), limit=10)
+        fonster = nu - timedelta(days=90)
+        # Ingen periodisk omkontroll (INV-DATA-005): bara aldrig kontrollerade
+        # rader, och rader vars spår ber om ett nytt försök.
+        urval = await lager.efterkontroll_urval(tid, aldre_an=nu - timedelta(days=1), skapad_efter=fonster, limit=10)
         assert {(r["typ"], r["id"]) for r in urval} == {("prospekt", aldrig["id"]), ("listrad", utan["id"])}
-        alla = await lager.efterkontroll_urval(tid, aldre_an=nu + timedelta(minutes=1), limit=10)
-        assert [r["efterkontroll_at"] is None for r in alla][:2] == [True, True]
-        assert {r["id"] for r in alla} == {ring["id"], aldrig["id"], item["id"], utan["id"]}
-        assert await lager.efterkontroll_urval(tid, aldre_an=nu, limit=0) == []
-
+        alla = await lager.efterkontroll_urval(tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=fonster, limit=10)
+        assert {r["id"] for r in alla} == {aldrig["id"], utan["id"]}
+        assert await lager.efterkontroll_urval(tid, aldre_an=nu, skapad_efter=fonster, limit=0) == []
         assert await lager.efterkontroll_antal_sedan(tid, nu - timedelta(hours=1)) == 1
         assert await lager.efterkontroll_antal_sedan(annan, nu - timedelta(hours=1)) == 0
+
+        # Ett nytt försök tas, men inte en tredje daglig skrivning.
+        await lager.spara_kontaktspar(tid, prospect_id=ring["id"], spar={**SPAR, "omprova": True, "dagliga": 1})
+        omprova = await lager.efterkontroll_urval(
+            tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=fonster, limit=10
+        )
+        assert ring["id"] in {r["id"] for r in omprova}
+        await lager.spara_kontaktspar(tid, prospect_id=ring["id"], spar={**SPAR, "omprova": True, "dagliga": 2})
+        tredje = await lager.efterkontroll_urval(
+            tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=fonster, limit=10
+        )
+        assert ring["id"] not in {r["id"] for r in tredje}
+        # Utanför fönstret tas ingenting, och aldrig en enskild firma.
+        assert await lager.efterkontroll_urval(
+            tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=nu + timedelta(minutes=1), limit=10
+        ) == []
+        enskild = await lager.create_prospect(
+            tid, company_name="Annas Måleri", origin="ring", profil={"orgnr": "800312-1234"}
+        )
+        enskild_rad = await lager.add_lead_list_item(
+            tid, list_id=lista["id"], company_name="Bertils Måleri", signal="listspar", signal_detalj="Enskild firma"
+        )
+        efter = await lager.efterkontroll_urval(tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=fonster, limit=10)
+        assert not {enskild["id"], enskild_rad["id"]} & {r["id"] for r in efter}
+
+        # Svepet fyller bara tomma kontaktfält: numret står kvar.
+        await lager.spara_kontaktspar(
+            tid, prospect_id=ring["id"], spar=SPAR, falt={"contact_phone": "070-999 99 99"}
+        )
+        assert (await lager.get_prospect(tid, ring["id"]))["contact_phone"] == "031-12 34 56"
     finally:
         await pool.close()
         await _stada(agare, tid)

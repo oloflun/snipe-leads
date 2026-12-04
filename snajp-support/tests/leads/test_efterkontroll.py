@@ -323,17 +323,21 @@ async def test_svepet_tar_inte_rader_som_redan_kontrollerats(monkeypatch):
     tid = (await storage.create_tenant(slug="ek-svep2", name="Svep2 AB"))["id"]
     hel = {"v": 1, "nar": "fore_placering", "utfall": "ingen_sajt", "steg": [], "stangt": [],
            "kostnad": {"sokningar": 1, "js_sidor": 0}, "ofullstandig": False}
-    ofullstandig = {**hel, "stangt": [{"steg": "sokning", "skal": "tak"}], "ofullstandig": True}
+    ofullstandig = {**hel, "stangt": [{"steg": "sokning", "skal": "tak"}], "ofullstandig": True, "omprova": True}
+    # Betalt avstängt i inställningarna: ofullständig, men ett nytt försök ger
+    # samma svar och tas inte (granskningen 2026-12-05, standardlägena).
+    avstangt = {**hel, "stangt": [{"steg": "sokning", "skal": "avstangt"}], "ofullstandig": True, "omprova": False}
     listspar = [
         m.ringrad(_svea_kandidat(kontaktspar=hel), None),
         m.ringrad(_svea_kandidat(company_name="Hagens Åkeri AB", orgnr="559900-1919", kontaktspar=ofullstandig), None),
+        m.ringrad(_svea_kandidat(company_name="Byns Städ AB", orgnr="559900-2020", kontaktspar=avstangt), None),
     ]
     batch, _k = await _korning_med_listspar(storage, jobs, tid, listspar)
     nat = PahittatNat(fall("ingenting"))
     monkeypatch.setattr(efterkontroll, "standardnat", nat)
     forlopp = await efterkontroll.svep_efter_korning(SimpleNamespace(storage=storage, jobs=jobs), tid, batch)
     assert (forlopp["totalt"], forlopp["klara"]) == (1, 1)
-    assert forlopp["fore_placering"]["provade"] == 2 and forlopp["fore_placering"]["sokningar"] == 2
+    assert forlopp["fore_placering"]["provade"] == 3 and forlopp["fore_placering"]["sokningar"] == 3
 
 
 async def test_svepet_startas_en_gang_per_korning(monkeypatch):

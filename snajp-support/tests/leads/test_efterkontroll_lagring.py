@@ -91,14 +91,44 @@ async def test_urvalet_tar_ringprospekt_och_listspar_aldrig_kontrollerade_forst(
     await lager.add_lead_list_item(TENANT, list_id=prov["id"], company_name="Prov AB", signal="ring")
     await _ring(lager, tenant=ANNAN, namn="Annan kund AB")
 
-    urval = await lager.efterkontroll_urval(TENANT, aldre_an=nu - timedelta(days=14), limit=10)
+    fonster = nu - timedelta(days=90)
+    urval = await lager.efterkontroll_urval(TENANT, aldre_an=nu - timedelta(days=1), skapad_efter=fonster, limit=10)
     namn = [(r["typ"], r["company_name"]) for r in urval]
-    assert set(namn) == {("prospekt", "Aldrig AB"), ("listrad", "Lista AB"), ("prospekt", "Gammal AB")}
-    assert namn[-1] == ("prospekt", "Gammal AB")
-    assert {r["id"] for r in urval} >= {aldrig["id"], rad["id"]}
+    # Ingen periodisk omkontroll (INV-DATA-005): Gammal AB:s kontroll var hel
+    # och tas aldrig om, hur gammal den än är.
+    assert set(namn) == {("prospekt", "Aldrig AB"), ("listrad", "Lista AB")}
+    assert {r["id"] for r in urval} == {aldrig["id"], rad["id"]}
     assert iris["id"] not in {r["id"] for r in urval}
-    assert len(await lager.efterkontroll_urval(TENANT, aldre_an=nu, limit=1)) == 1
-    assert await lager.efterkontroll_urval(TENANT, aldre_an=nu, limit=0) == []
+    # Ett spår som ber om ett nytt försök tas, och det äldst kontrollerade sist.
+    await lager.spara_kontaktspar(TENANT, prospect_id=gammal["id"], spar={**SPAR, "omprova": True, "dagliga": 1})
+    for p in lager.prospects[TENANT]:
+        if p["id"] == gammal["id"]:
+            p["efterkontroll_at"] = (nu - timedelta(days=20)).isoformat()
+    urval = await lager.efterkontroll_urval(TENANT, aldre_an=nu - timedelta(days=1), skapad_efter=fonster, limit=10)
+    assert [r["company_name"] for r in urval][-1] == "Gammal AB"
+    # ... men inte en tredje gång.
+    await lager.spara_kontaktspar(TENANT, prospect_id=gammal["id"], spar={**SPAR, "omprova": True, "dagliga": 2})
+    urval = await lager.efterkontroll_urval(TENANT, aldre_an=nu + timedelta(minutes=1), skapad_efter=fonster, limit=10)
+    assert "Gammal AB" not in [r["company_name"] for r in urval]
+    # Utanför fönstret tas ingenting.
+    assert await lager.efterkontroll_urval(TENANT, aldre_an=nu, skapad_efter=nu + timedelta(minutes=1), limit=10) == []
+    assert len(await lager.efterkontroll_urval(TENANT, aldre_an=nu, skapad_efter=fonster, limit=1)) == 1
+    assert await lager.efterkontroll_urval(TENANT, aldre_an=nu, skapad_efter=fonster, limit=0) == []
+
+
+async def test_svepet_fyller_bara_tomma_kontaktfalt():
+    """Ringprospektets nummer skrivs aldrig över av svepet (granskningen
+    2026-12-05); en tom adress fylls."""
+    lager = MemoryStorage()
+    p = await _ring(lager)
+    await lager.spara_kontaktspar(
+        TENANT, prospect_id=p["id"], spar=SPAR,
+        falt={"contact_phone": "070-999 99 99", "contact_email": "info@alfabygg.se"},
+    )
+    rad = await lager.get_prospect(TENANT, p["id"])
+    assert (rad["contact_phone"], rad["contact_email"]) == ("031-12 34 56", "info@alfabygg.se")
+    await lager.spara_kontaktspar(TENANT, prospect_id=p["id"], spar=SPAR, falt={"contact_email": "ny@alfabygg.se"})
+    assert (await lager.get_prospect(TENANT, p["id"]))["contact_email"] == "info@alfabygg.se"
 
 
 async def test_dagstaket_raknar_bara_dagliga_kontroller():

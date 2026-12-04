@@ -127,6 +127,20 @@ def betalt_pa() -> bool:
     return os.environ.get("EFTERKONTROLL_BETALT", "1").strip() not in ("", "0")
 
 
+def betalt_dagligt_pa() -> bool:
+    """EFTERKONTROLL_BETALT_DAGLIGT: de betalda stegen i det dagliga svepet.
+    AV som standard ("1" slår på) tills Anton sagt ja; och aldrig när
+    EFTERKONTROLL_BETALT stänger dem överallt."""
+    return betalt_pa() and os.environ.get("EFTERKONTROLL_BETALT_DAGLIGT", "").strip() == "1"
+
+
+#: Skälen som gör att en ofullständig kontroll prövas igen: ett betalt steg
+#: stängdes av kredit eller kvot (`kredit_slut`), av ett tak eller av
+#: tidsgränsen. `avstangt` (betalt av i inställningarna), `nyckel_saknas`
+#: och `ej_tillganglig` tas inte om: ett nytt försök ger samma svar.
+OMPROVA_SKAL = frozenset({"kredit_slut", "tak", "tid"})
+
+
 def _heltal(namn: str, standard: int) -> int:
     try:
         return max(0, int(os.environ.get(namn, str(standard))))
@@ -452,10 +466,15 @@ async def kontrollera(
     nat: Nat | None = None,
     budget: Budget | None = None,
     nar: str = "fore_placering",
+    betalt: bool | None = None,
 ) -> Utfall:
     """Efterkontrollen för ett bolag. `k` är kandidaten i körningens form
     (company_name, orgnr, ort, postnr, website, _epost, _telefon, vd_namn;
-    `_fallda` är adresser körningen redan fällt). Kastar aldrig."""
+    `_fallda` är adresser körningen redan fällt; `_sokt` att körningen redan
+    sökt bolaget). `betalt` None = EFTERKONTROLL_BETALT. Kastar aldrig.
+
+    Spåret bär `omprova` när ett betalt steg stängdes av kredit, kvot, tak
+    eller tid (OMPROVA_SKAL): bara då tar ett senare svep raden igen."""
     nat = nat or standardnat
     budget = budget or Budget()
     spar: dict[str, Any] = {
@@ -463,14 +482,18 @@ async def kontrollera(
         "steg": [], "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": [], "ofullstandig": False,
     }
     try:
-        return await _kontrollera(k, nat, budget, spar)
+        utfall = await _kontrollera(k, nat, budget, spar, betalt_pa() if betalt is None else betalt)
     except Exception:  # noqa: BLE001 — kontrollen får aldrig fälla körningen eller svepet
         logger.exception("Efterkontrollen föll för %s", k.get("company_name"))
         spar["ofullstandig"] = True
-        return Utfall(None, None, False, spar)
+        utfall = Utfall(None, None, False, spar)
+    spar["omprova"] = any(p.get("skal") in OMPROVA_SKAL for p in spar["stangt"])
+    return utfall
 
 
-async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[str, Any]) -> Utfall:
+async def _kontrollera(
+    k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[str, Any], betalt: bool
+) -> Utfall:
     from . import discovery
     from .platshallare import AVVECKLAT, platshallarskal
     from .sources.merinfo import adress_motsager_registret, registrets_epost
@@ -490,9 +513,12 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
         spar["ofullstandig"] = True
 
     def js_tillatet() -> str | None:
-        if not betalt_pa():
+        if not betalt:
             return "avstangt"
-        if js_kvar[0] <= 0 or not budget.rymmer("js_sidor"):
+        if js_kvar[0] <= 0:
+            # Taket per bolag: ett nytt försök ger samma svar.
+            return "tak_bolag"
+        if not budget.rymmer("js_sidor"):
             return "tak"
         return nat.js_stangt()
 
@@ -633,7 +659,7 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
         steg3: dict[str, Any] = {"steg": "sokning", "provat": [], "traff": None}
         spar["steg"].append(steg3)
         skal = (
-            "avstangt" if not betalt_pa()
+            "avstangt" if not betalt
             else "kredit_slut" if time.monotonic() < _SOK_STANGD_TILL[0]
             else "tak" if not budget.rymmer("sokningar")
             else None
@@ -842,11 +868,33 @@ def _falt_ur(utfall: Utfall) -> dict[str, Any]:
     }
 
 
+def ar_enskild_rad(rad: dict[str, Any]) -> bool:
+    """En enskild firma (org.nr är ägarens personnummer, eller skälet säger
+    det): personuppgifter och NIX-spärren (regel 15). Efterkontrollen rör
+    dem aldrig, i inget svep (granskningen 2026-12-05, fall C)."""
+    from .forfilter import ar_enskild_firma
+
+    return ar_enskild_firma(rad.get("orgnr")) or "enskild" in str(rad.get("signal_detalj") or "").casefold()
+
+
+#: Det dagliga svepet skriver en rad högst så många gånger under radens
+#: livstid: första passet och ett enda nytt försök (INV-DATA-005).
+MAX_DAGLIGA = 2
+
+
 async def kontrollera_rad(
-    storage: Any, tenant_id: str, rad: dict[str, Any], *, typ: str, nar: str, budget: Budget, nat: Nat | None = None
-) -> Utfall:
-    """Kontrollen för en sparad rad, med spåret och fynden skrivna på den."""
-    utfall = await kontrollera(_som_kandidat(rad), nat=nat, budget=budget, nar=nar)
+    storage: Any, tenant_id: str, rad: dict[str, Any], *, typ: str, nar: str, budget: Budget,
+    nat: Nat | None = None, betalt: bool | None = None,
+) -> Utfall | None:
+    """Kontrollen för en sparad rad, med spåret och fynden skrivna på den.
+    En enskild firma kontrolleras aldrig: None, ingenting skrivs, inget
+    betalt steg körs. Det dagliga svepets skrivningar räknas i spåret
+    (`dagliga`), och räkningen följer med när ett annat svep skriver."""
+    if ar_enskild_rad(rad):
+        return None
+    utfall = await kontrollera(_som_kandidat(rad), nat=nat, budget=budget, nar=nar, betalt=betalt)
+    tidigare = rad.get("kontaktspar") if isinstance(rad.get("kontaktspar"), dict) else {}
+    utfall.spar["dagliga"] = int(tidigare.get("dagliga") or 0) + (1 if nar == "dagligt" else 0)
     nyckel = {"prospect_id": str(rad["id"])} if typ == "prospekt" else {"item_id": str(rad["id"])}
     await storage.spara_kontaktspar(tenant_id, **nyckel, spar=utfall.spar, falt=_falt_ur(utfall))
     return utfall
@@ -870,11 +918,14 @@ def _rakna(forlopp: dict[str, Any], utfall: Utfall) -> None:
 
 async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Körningens sparade ring- och ej kvalificerade-rader som saknar spår
-    eller vars kontroll inte blev hel (Agentens val 3 i docs/plan-buddy/p8.md:
-    kontrollen före placeringen har redan kört alla stegen på resten)."""
+    eller vars kontroll ska tas om (`omprova`: ett betalt steg stängdes av
+    kredit, kvot, tak eller tid; Agentens val 3 i docs/plan-buddy/p8.md:
+    kontrollen före placeringen har redan kört alla stegen på resten).
+    Aldrig en enskild firma (granskningen 2026-12-05, fall C)."""
     namn = {
         str(r.get("company_name") or "").casefold()
-        for r in k.get("listspar") or [] if r.get("spar") in ("ring", "ej_kvalificerad")
+        for r in k.get("listspar") or []
+        if r.get("spar") in ("ring", "ej_kvalificerad") and not ar_enskild_rad(r)
     }
     rader: list[tuple[str, dict[str, Any]]] = []
     if not namn:
@@ -882,13 +933,13 @@ async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> 
 
     def behover(rad: dict[str, Any]) -> bool:
         spar = rad.get("kontaktspar")
-        return not isinstance(spar, dict) or bool(spar.get("ofullstandig"))
+        return not ar_enskild_rad(rad) and (not isinstance(spar, dict) or bool(spar.get("omprova")))
 
     if not k.get("is_test"):
         # Körningens ringprospekt är bland de nyaste; bara de lätta kolumnerna
         # läses för urvalet, hela raden sedan för de som ska kontrolleras.
         latta = await storage.list_prospects(
-            tenant_id, limit=MAX_SVEP_PROSPEKT, kolumner=("company_name", "origin", "kontaktspar")
+            tenant_id, limit=MAX_SVEP_PROSPEKT, kolumner=("company_name", "origin", "orgnr", "kontaktspar")
         )
         for p in latta:
             if p.get("origin") == "ring" and str(p.get("company_name") or "").casefold() in namn and behover(p):
@@ -951,7 +1002,8 @@ async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> d
         for typ, rad in rader:
             utfall = await kontrollera_rad(storage, tenant_id, rad, typ=typ, nar="efter_korning", budget=budget)
             forlopp["klara"] += 1
-            _rakna(forlopp, utfall)
+            if utfall is not None:
+                _rakna(forlopp, utfall)
             await spara()
         forlopp.update(status="klar", klar_at=_nu())
         await spara()
@@ -991,8 +1043,12 @@ _SVEP: set[asyncio.Task] = set()
 _SENAST_DAG: list[str | None] = [None]
 #: Betalda steg per kund och dygn i den här processen (som webbpoolens dygnstak).
 _DYGNETS_BUDGET: dict[tuple[str, str], Budget] = {}
-#: En rad kontrolleras dagligen igen först efter så många dygn.
-OMPROVA_DAGAR = 14
+#: Ett nytt försök (`omprova`) görs tidigast så många dygn efter förra.
+OMPROVA_DAGAR = 1
+#: Det dagliga svepet tar bara rader skapade de senaste så många dygnen
+#: (INV-DATA-005: ingen återkommande teknisk skrivning på gamla rader, för då
+#: gallras de aldrig). Anton kan vidga det; se Agentens val i p8.md.
+FONSTER_DAGAR = 90
 
 
 def _dygnsbudget(tenant_id: str, dag: str) -> Budget:
@@ -1010,7 +1066,12 @@ def _dygnsbudget(tenant_id: str, dag: str) -> Budget:
 async def svep_kund(
     storage: Any, tenant_id: str, *, nu: datetime | None = None, nat: Nat | None = None
 ) -> dict[str, Any]:
-    """Det dagliga svepet för en kund. Returnerar utfallet i siffror."""
+    """Det dagliga svepet för en kund. Returnerar utfallet i siffror.
+
+    Urvalet (storage.efterkontroll_urval): rader skapade de senaste
+    FONSTER_DAGAR dygnen som aldrig kontrollerats, eller vars kontroll ska tas
+    om (`omprova`), och som svepet skrivit färre än MAX_DAGLIGA gånger. De
+    betalda stegen är av som standard (EFTERKONTROLL_BETALT_DAGLIGT)."""
     nu = nu or datetime.now(timezone.utc)
     tak = _heltal("EFTERKONTROLL_DAGSTAK", 20)
     midnatt = nu.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1019,10 +1080,18 @@ async def svep_kund(
                           "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": []}
     if kvar <= 0:
         return ut
-    rader = await storage.efterkontroll_urval(tenant_id, aldre_an=nu - timedelta(days=OMPROVA_DAGAR), limit=kvar)
+    rader = await storage.efterkontroll_urval(
+        tenant_id, aldre_an=nu - timedelta(days=OMPROVA_DAGAR), skapad_efter=nu - timedelta(days=FONSTER_DAGAR),
+        limit=kvar, max_dagliga=MAX_DAGLIGA,
+    )
     budget = _dygnsbudget(tenant_id, midnatt.date().isoformat())
+    betalt = betalt_dagligt_pa()
     for rad in rader:
-        utfall = await kontrollera_rad(storage, tenant_id, rad, typ=rad["typ"], nar="dagligt", budget=budget, nat=nat)
+        utfall = await kontrollera_rad(
+            storage, tenant_id, rad, typ=rad["typ"], nar="dagligt", budget=budget, nat=nat, betalt=betalt
+        )
+        if utfall is None:
+            continue
         ut["klara"] += 1
         _rakna(ut, utfall)
     return ut
@@ -1032,6 +1101,14 @@ def _dagligt_ska_kora(dag: str) -> bool:
     return aktiv() and _heltal("EFTERKONTROLL_DAGSTAK", 20) > 0 and _SENAST_DAG[0] != dag
 
 
+def _ar_demo(tenant_id: str) -> bool:
+    """Demokunderna (Nordlys Handel bakom demonyckeln och den publika demon)
+    får inget dagligt svep: inga riktiga leads, bara kostnad."""
+    from ..config import DEFAULT_TENANT_ID, PUBLIC_DEMO_TENANT_ID
+
+    return str(tenant_id) in (DEFAULT_TENANT_ID, PUBLIC_DEMO_TENANT_ID)
+
+
 async def dagligt_svep(app_state: Any, *, nu: datetime | None = None, nat: Nat | None = None) -> dict[str, Any] | None:
     """Det dagliga svepet över alla kunder, högst en gång per dygn och
     process; dagstaket per kund räknas i databasen och överlever därför en
@@ -1039,8 +1116,8 @@ async def dagligt_svep(app_state: Any, *, nu: datetime | None = None, nat: Nat |
 
     Körs bara i main: development är en spegel som skrivs över av synken, och
     svepet hade kostat där utan att något stod kvar (samma grind som
-    autopiloten). Kunder som är pausade eller avstängda och kunder i
-    testläge hoppas över. En kund som fallerar loggas, och nästa tas.
+    autopiloten). Kunder som är pausade eller avstängda, kunder i testläge
+    och demokunderna hoppas över. En kund som fallerar loggas, och nästa tas.
     Kastar aldrig."""
     from .. import testlage
 
@@ -1061,7 +1138,10 @@ async def dagligt_svep(app_state: Any, *, nu: datetime | None = None, nat: Nat |
     for tenant in kunder:
         tid = tenant["id"]
         try:
-            if tenant.get("active") is False or await testlage.ar_testlage(storage, tid, slug=tenant.get("slug")):
+            if (
+                tenant.get("active") is False or _ar_demo(tid)
+                or await testlage.ar_testlage(storage, tid, slug=tenant.get("slug"))
+            ):
                 continue
             ut = await svep_kund(storage, tid, nu=nu, nat=nat)
         except Exception:  # noqa: BLE001 — en kund stoppar inte de andra

@@ -4604,7 +4604,12 @@ class PostgresStorage:
             for f, v in (falt or {}).items()
             if f in _EFTERKONTROLL_FALT and v not in (None, "") and _utan_nul(str(v)).strip()
         }
-        satt = "".join(f", {f} = ${i}" for i, f in enumerate(valda, start=4))
+        # Kontaktfälten fyller bara ett tomt fält (granskningen 2026-12-05):
+        # ringprospektets nummer skrivs aldrig över av svepet.
+        satt = "".join(
+            f", {f} = ${i}" if f == "website" else f", {f} = coalesce(nullif(btrim({f}), ''), ${i})"
+            for i, f in enumerate(valda, start=4)
+        )
         async with self._scoped(tenant_id) as conn:
             await conn.execute(
                 f"""update {tabell} set kontaktspar = $3::jsonb, efterkontroll_at = now(){satt}
@@ -4616,13 +4621,27 @@ class PostgresStorage:
             )
 
     async def efterkontroll_urval(
-        self, tenant_id: str, *, aldre_an: datetime, limit: int
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
     ) -> list[dict[str, Any]]:
         if limit <= 0:
             return []
+        # Rader som är aldrig kontrollerade, eller vars spår ber om ett nytt
+        # försök och som det dagliga svepet skrivit färre än max_dagliga
+        # gånger; skapade inom fönstret (INV-DATA-005); aldrig en enskild
+        # firma (orgnr med månadssiffrorna 01-12, som forfilter.ar_enskild_firma).
+        villkor = """
+                     and {t}.created_at >= $5
+                     and ({t}.kontaktspar is null
+                          or (({t}.kontaktspar ->> 'omprova') = 'true'
+                              and coalesce(({t}.kontaktspar ->> 'dagliga')::int, 0) < $6))
+                     and not coalesce(
+                           length(regexp_replace(coalesce({t}.orgnr, ''), '[^0-9]', '', 'g')) >= 10
+                           and substr(right(regexp_replace({t}.orgnr, '[^0-9]', '', 'g'), 10), 3, 2)
+                               between '01' and '12', false)"""
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                """
+                f"""
                 select * from (
                   select 'prospekt'::text as typ, p.id, p.company_name, p.orgnr, p.ort, p.postnr,
                          p.website, p.contact_email, p.contact_phone, p.contact_name, p.contact_role,
@@ -4630,7 +4649,7 @@ class PostgresStorage:
                     from prospects p
                    where p.tenant_id = $1 and p.origin = 'ring' and p.arkiverad_at is null
                      and coalesce(p.status, 'new') <> all($4::text[])
-                     and (p.efterkontroll_at is null or p.efterkontroll_at < $2)
+                     and (p.efterkontroll_at is null or p.efterkontroll_at < $2){villkor.format(t="p")}
                   union all
                   select 'listrad'::text, i.id, i.company_name, i.orgnr, i.ort, i.postnr,
                          i.website, i.contact_email, i.contact_phone, i.contact_name, i.contact_role,
@@ -4639,7 +4658,8 @@ class PostgresStorage:
                     join lead_lists l on l.id = i.list_id and l.tenant_id = i.tenant_id
                    where i.tenant_id = $1 and i.signal in ('listspar', 'ring')
                      and not coalesce(l.is_test, false)
-                     and (i.efterkontroll_at is null or i.efterkontroll_at < $2)
+                     and coalesce(i.signal_detalj, '') not ilike '%enskild%'
+                     and (i.efterkontroll_at is null or i.efterkontroll_at < $2){villkor.format(t="i")}
                 ) urval
                 order by efterkontroll_at nulls first, created_at, id
                 limit $3
@@ -4648,6 +4668,8 @@ class PostgresStorage:
                 aldre_an,
                 limit,
                 list(_KLARA_STATUSAR),
+                skapad_efter,
+                max_dagliga,
             )
         return [{**_avkoda_jsonb(_row(r), "kontaktspar"), "id": str(r["id"])} for r in records]
 

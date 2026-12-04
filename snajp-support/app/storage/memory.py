@@ -3431,18 +3431,35 @@ class MemoryStorage:
             rad["efterkontroll_at"] = _now()
             for f, v in (falt or {}).items():
                 if f in ("website", "contact_email", "contact_phone") and v not in (None, "") and str(v).strip():
+                    if f != "website" and str(rad.get(f) or "").strip():
+                        continue  # fyller bara ett tomt fält
                     rad[f] = str(v).strip()
 
     async def efterkontroll_urval(
-        self, tenant_id: str, *, aldre_an: datetime, limit: int
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
     ) -> list[dict[str, Any]]:
         if limit <= 0:
             return []
+        from ..leads.forfilter import ar_enskild_firma
+
+        def tid_ur(varde: Any) -> datetime | None:
+            if isinstance(varde, str):
+                return datetime.fromisoformat(varde.replace("Z", "+00:00"))
+            return varde
 
         def due(rad: dict[str, Any]) -> bool:
-            tid = rad.get("efterkontroll_at")
-            if isinstance(tid, str):
-                tid = datetime.fromisoformat(tid.replace("Z", "+00:00"))
+            tid = tid_ur(rad.get("efterkontroll_at"))
+            skapad = tid_ur(rad.get("created_at"))
+            if skapad is None or skapad < skapad_efter:
+                return False
+            if ar_enskild_firma(rad.get("orgnr")) or "enskild" in str(rad.get("signal_detalj") or "").casefold():
+                return False
+            spar = rad.get("kontaktspar")
+            if isinstance(spar, dict) and not (
+                spar.get("omprova") and int(spar.get("dagliga") or 0) < max_dagliga
+            ):
+                return False
             return tid is None or tid < aldre_an
 
         falt = ("company_name", "orgnr", "ort", "postnr", "website", "contact_email", "contact_phone",

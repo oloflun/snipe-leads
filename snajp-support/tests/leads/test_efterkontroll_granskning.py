@@ -221,3 +221,186 @@ async def test_riktiga_natet_skiljer_ett_anrop_som_aldrig_gick_ivag(monkeypatch)
     monkeypatch.setattr(discovery, "_gemini_med_sokning", kvot_slut)
     url, fel = await efterkontroll.RiktigtNat().sok("Svea Elresurser AB", "Sundsvall")
     assert url is None and "429" in fel and not fel.startswith(efterkontroll.EJ_ANROPAD)
+
+
+# -- Fynd 5: enskilda firmor ------------------------------------------------------------
+
+ANNAS_NAT = {"kandidat": {}, "sidor": {"https://annasmaleri.se": _sida(
+    "<h1>Annas Måleri</h1><p>Målare i Sundsvall.</p>",
+    "<p>Telefon: 070-111 22 33 E-post: anna@annasmaleri.se</p>",
+)}}
+ENSKILD = {"company_name": "Annas Måleri", "orgnr": "800312-1234", "ort": "Sundsvall", "vd_namn": None,
+           "_telefon": "070-111 22 33", "_epost": None, "website": None}
+
+
+async def test_c_svepet_efter_korningen_ror_aldrig_en_enskild_firma(monkeypatch):
+    """Fall C: en enskild firmas rad bland ej kvalificerade fick telefon och
+    mejl i svepet. Enskilda firmor är personuppgifter (NIX, regel 15)."""
+    from types import SimpleNamespace
+
+    from app.api.leads import _spara_korning, _spara_listspar
+    from app.jobs.store import MemoryJobStore
+    from app.leads.sources import merinfo as m
+    from app.storage.memory import MemoryStorage
+
+    storage, jobs = MemoryStorage(), MemoryJobStore()
+    tid = (await storage.create_tenant(slug="ek-enskild", name="Enskild"))["id"]
+    assert m.ar_enskild(ENSKILD)
+    spar, skal = m.fordela(ENSKILD, None)
+    assert spar == "ej_kvalificerad"
+    k = {"listspar": [m._listrad({**ENSKILD, "_ensam_vd_telefon": None}, skal)], "is_test": False,
+         "jobs": [], "klar": True}
+    state = SimpleNamespace(storage=storage, jobs=jobs)
+    batch = await jobs.create(tenant_id=tid, status="processing")
+    await _spara_listspar(storage, tid, k)
+    await jobs.complete(batch, {"fase": "research", "jobs": [], "count": 0, "korning": k})
+    await _spara_korning(state, tid, batch, k)
+    nat = PahittatNat(ANNAS_NAT)
+    monkeypatch.setattr(efterkontroll, "standardnat", nat)
+    forlopp = await efterkontroll.svep_efter_korning(state, tid, batch)
+    [item] = await storage.list_lead_list_items(tid, k["listspar_lista"])
+    assert forlopp["totalt"] == 0
+    assert item["contact_phone"] is None and item["contact_email"] is None and item.get("kontaktspar") is None
+    assert nat.anrop == {"head": [], "las": [], "las_js": [], "sok": [], "stannar": []}
+
+
+async def test_kontrollen_av_en_sparad_enskild_firma_skriver_ingenting():
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = (await storage.create_tenant(slug="ek-enskild2", name="Enskild"))["id"]
+    p = await storage.create_prospect(tid, company_name="Annas Måleri", origin="ring",
+                                      profil={"orgnr": "800312-1234", "ort": "Sundsvall"})
+    nat = PahittatNat(ANNAS_NAT)
+    utfall = await efterkontroll.kontrollera_rad(
+        storage, tid, await storage.get_prospect(tid, p["id"]), typ="prospekt", nar="dagligt",
+        budget=efterkontroll.Budget(), nat=nat,
+    )
+    assert utfall is None
+    rad = await storage.get_prospect(tid, p["id"])
+    assert rad.get("kontaktspar") is None and rad.get("contact_email") is None
+    assert nat.anrop["las"] == [] and nat.anrop["sok"] == []
+
+
+async def test_dagliga_urvalet_tar_aldrig_en_enskild_firma():
+    from datetime import datetime, timedelta, timezone
+
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = (await storage.create_tenant(slug="ek-enskild3", name="Enskild"))["id"]
+    await storage.create_prospect(tid, company_name="Annas Måleri", origin="ring", profil={"orgnr": "800312-1234"})
+    bolag = await storage.create_prospect(tid, company_name="Alfa AB", origin="ring", profil={"orgnr": "556000-0001"})
+    lista = await storage.create_lead_list(tid, titel="Ej kvalificerade, Iris", icp={}, antal=2)
+    await storage.add_lead_list_item(tid, list_id=lista["id"], company_name="Annas Måleri", orgnr="800312-1234",
+                                     signal="listspar", signal_detalj="Enskild firma")
+    nu = datetime.now(timezone.utc)
+    urval = await storage.efterkontroll_urval(
+        tid, aldre_an=nu + timedelta(minutes=1), skapad_efter=nu - timedelta(days=90), limit=10
+    )
+    assert [r["id"] for r in urval] == [bolag["id"]]
+
+
+# -- Fynd 2: INV-DATA-005, det dagliga svepet håller inte gamla rader vid liv ----------
+
+
+async def _ringkund(slug: str, *namn: str):
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = (await storage.create_tenant(slug=slug, name=slug))["id"]
+    ider = []
+    for i, n in enumerate(namn):
+        p = await storage.create_prospect(
+            tid, company_name=n, origin="ring", profil={"orgnr": f"559900-40{i:02d}", "ort": "Sundsvall"}
+        )
+        ider.append(p["id"])
+    return storage, tid, ider
+
+
+async def test_en_rad_aldre_an_fonstret_ror_det_dagliga_svepet_aldrig():
+    from datetime import datetime, timedelta, timezone
+
+    storage, tid, (gammal, ny) = await _ringkund("ek-fonster", "Gammal AB", "Ny AB")
+    nu = datetime.now(timezone.utc)
+    for p in storage.prospects[tid]:
+        if p["id"] == gammal:
+            p["created_at"] = (nu - timedelta(days=efterkontroll.FONSTER_DAGAR + 1)).isoformat()
+    nat = PahittatNat(fall("ingenting"))
+    ut = await efterkontroll.svep_kund(storage, tid, nu=nu, nat=nat)
+    assert ut["klara"] == 1
+    rader = {p["id"]: p for p in storage.prospects[tid]}
+    assert rader[gammal].get("kontaktspar") is None and rader[gammal].get("efterkontroll_at") is None
+    assert rader[ny]["kontaktspar"]["nar"] == "dagligt"
+
+
+async def test_det_dagliga_svepet_skriver_en_rad_hogst_tva_ganger(monkeypatch):
+    """Första passet och ett enda nytt försök när kvoten stängde sökningen;
+    aldrig en tredje skrivning, och aldrig en periodisk omkontroll."""
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("EFTERKONTROLL_BETALT_DAGLIGT", "1")
+    storage, tid, (rad_id,) = await _ringkund("ek-tva", "Kvot AB")
+    nu = datetime.now(timezone.utc)
+    skrivningar = []
+    for dag in range(4):
+        nat = PahittatNat(fall("ingenting"), sok_fel="429 RESOURCE_EXHAUSTED")
+        efterkontroll._SOK_STANGD_TILL[0] = 0.0
+        ut = await efterkontroll.svep_kund(storage, tid, nu=nu + timedelta(days=2 * dag), nat=nat)
+        skrivningar.append(ut["klara"])
+    rad = await storage.get_prospect(tid, rad_id)
+    assert skrivningar == [1, 1, 0, 0]
+    assert rad["kontaktspar"]["dagliga"] == 2 and rad["kontaktspar"]["omprova"] is True
+
+
+async def test_en_hel_kontroll_tas_aldrig_om_av_det_dagliga_svepet():
+    from datetime import datetime, timedelta, timezone
+
+    storage, tid, (rad_id,) = await _ringkund("ek-hel", "Hel AB")
+    nu = datetime.now(timezone.utc)
+    forsta = await efterkontroll.svep_kund(storage, tid, nu=nu, nat=PahittatNat(fall("ingenting")))
+    senare = await efterkontroll.svep_kund(
+        storage, tid, nu=nu + timedelta(days=30), nat=PahittatNat(fall("ingenting"))
+    )
+    assert (forsta["klara"], senare["klara"]) == (1, 0)
+
+
+# -- Standardlägen ------------------------------------------------------------------------
+
+
+async def test_det_dagliga_svepet_kor_inga_betalda_steg_som_standard(monkeypatch):
+    """EFTERKONTROLL_BETALT_DAGLIGT är av tills Anton sagt ja: ingen sökning,
+    ingen sida med JavaScript. En rad som bara blev ofullständig av det tas
+    inte om."""
+    from datetime import datetime, timezone
+
+    monkeypatch.delenv("EFTERKONTROLL_BETALT_DAGLIGT", raising=False)
+    storage, tid, (rad_id,) = await _ringkund("ek-gratis", "Gratis AB")
+    nat = PahittatNat(fall("ingenting"))
+    await efterkontroll.svep_kund(storage, tid, nu=datetime.now(timezone.utc), nat=nat)
+    spar = (await storage.get_prospect(tid, rad_id))["kontaktspar"]
+    assert nat.anrop["sok"] == [] and nat.anrop["las_js"] == []
+    assert {"steg": "sokning", "skal": "avstangt"} in spar["stangt"]
+    assert spar["omprova"] is False
+
+
+async def test_demokunderna_far_inget_dagligt_svep(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from app.config import DEFAULT_TENANT_ID
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    riktig = (await storage.create_tenant(slug="ek-riktig", name="Riktig"))["id"]
+    await storage.create_prospect(DEFAULT_TENANT_ID, company_name="Demo AB", origin="ring",
+                                  profil={"orgnr": "559900-4100"})
+    sedda: list[str] = []
+
+    async def svep_kund(_storage, tid, **_k):
+        sedda.append(tid)
+        return {"klara": 0}
+
+    monkeypatch.setattr(efterkontroll, "svep_kund", svep_kund)
+    await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=datetime.now(timezone.utc))
+    assert riktig in sedda and DEFAULT_TENANT_ID not in sedda
