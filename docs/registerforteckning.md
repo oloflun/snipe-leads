@@ -82,6 +82,7 @@ Det vi behandlar för vår egen räkning.
 | **Kategorier av uppgifter** | Namn, e-postadress, ärendeinnehåll |
 | **Rättslig grund** | Fullgörande av avtal / berättigat intresse |
 | **Lagringstid** | **[fylls i]** |
+| **Var i systemet** | Hjälprutan går under hjälpens egen gemensamma kund (`snajp-hjalp`): samtalen som ärenden och körningsspår under den kunden, felrapporterna i `plattformsarenden`. Sedan 2026-12-04 (planen del K) kan en fråga bära kundens signerade tal om den egna arbetsytan: kvar av dagens körningar, senaste körningens läge, antal och stoppkod, antal väntande utkast, kopplingarnas antal, läge och felkod, och antalet artiklar i kunskapsbasen. Bara uppräkningar, heltal och tider, inga namn, adresser eller fri text (INV-HJALP-004, `snajp-support/app/hjalp_lagesbild.py`). Talen hamnar i agentens ärendekontext och därmed i hjälpkundens körningsspår (`agent_runs`), som gallras som övriga körningar. Att hjälpkunden lagrar talen är agentens förslag (planen beslut 13), inte prövat av Anton |
 
 ---
 

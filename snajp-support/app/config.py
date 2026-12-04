@@ -565,6 +565,10 @@ class Settings(BaseSettings):
     # Hjälpsamtalet och plattformsärendena svarar 404 för varje nyckel vars
     # tenant inte har den här sluggen (app/api/hjalp.py).
     hjalp_tenant_slug: str = "snajp-hjalp"
+    # Hjälpens tal ur kundens egna data (planen 2026-12-04 del K, app/hjalp_lagesbild.py):
+    # nyckeln som signerar och prövar lägesbilden. Tom = ingen lägesbild skickas och
+    # ingen godtas; hjälpen svarar då som förut, utan tal. Env: HJALP_LAGESBILD_NYCKEL.
+    hjalp_lagesbild_nyckel: str = ""
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)

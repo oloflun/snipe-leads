@@ -161,6 +161,26 @@ test("chattkroppen med lägesbild: hela kroppen, och inget id och ingen sökväg
   }
 });
 
+test("kundens signerade kuvert med tal går vidare orört, och skräp eller ett för stort kuvert följer inte med", () => {
+  const kuvert = {
+    v: 1,
+    anvandare: ID.userId,
+    utfardad: "2026-12-04T10:00:00+00:00",
+    bild: { testlage: "pa", korningar_kvar_idag: 9, utkast_vantar: 2, kopplingar: [], kb_artiklar: 14 },
+    signatur: "ab".repeat(32)
+  };
+  const kropp = hjalp.hjalpChattkropp({ message: "Hur många körningar har jag kvar?", lagesbild: kuvert }, ID);
+  // Samma objekt, orört: signaturen gäller exakt det som skickades.
+  assert.deepEqual(kropp?.lagesbild, kuvert);
+  for (const skrap of ["text", 7, ["a"], null, { stor: "x".repeat(hjalp.LAGESBILD_MAX_TECKEN) }]) {
+    const utan = hjalp.hjalpChattkropp({ message: "hej", lagesbild: skrap }, ID);
+    assert.equal(utan && "lagesbild" in utan, false);
+  }
+  // Felrapporten tar aldrig emot kuvertet.
+  const rapport = hjalp.rapportkropp({ gjorde: "x", lagesbild: kuvert }, ID);
+  assert.equal(rapport && "lagesbild" in rapport, false);
+});
+
 test("lägesbilden: plattformsadmin, adminbesök, demo och testkonto ur sessionen", async () => {
   const g = globalThis as { __dashboard?: unknown; __dashboardFel?: boolean };
   g.__dashboard = { products: ["support"], addons: [], isPlatformAdmin: true };

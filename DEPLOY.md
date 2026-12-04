@@ -517,6 +517,23 @@ lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
 Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
 utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
 
+## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del K, `snajp-support/app/hjalp_lagesbild.py`).
+Hjälprutan hämtar en lägesbild på kundens egen väg (`GET /api/lagesbild`, kundens
+nyckel), med bara tal, lägen och koder, och skickar den med frågan till hjälpen.
+Backenden signerar den med tid och användare och prövar den på hjälpens sida
+(signatur, högst fem minuter gammal, samma användare). Båda sidorna är samma
+tjänst, så nyckeln behövs bara där.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
+
+Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
+som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
+variabeln i någon miljö.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

@@ -140,10 +140,32 @@ class ChatRequest(BaseModel):
     #: (app/tenants/snajp_hjalp.py: lageblock).
     lage: HjalpLage | None = None
 
+    #: 2026-12-04: kundens signerade tal (app/hjalp_lagesbild.py, planen del K). Hämtas av
+    #: rutan på kundens egen väg och lämnas orört vidare av hjälpens väg. Prövas först i
+    #: agenten (signatur, ålder, användare); här bara att det är ett objekt av rimlig
+    #: storlek, eftersom signaturen gäller exakt det som skickades. Den anonyma vägen tar
+    #: bort fältet (lib/snajp/anonymChatt.ts).
+    lagesbild: dict | None = None
+
     @field_validator("lage", mode="wrap")
     @classmethod
     def _lagesbilden_faller_aldrig_chatten(cls, varde: object, handler) -> HjalpLage | None:
         return _lage_eller_inget(varde, handler)
+
+    @field_validator("lagesbild", mode="before")
+    @classmethod
+    def _talen_faller_aldrig_chatten(cls, varde: object) -> dict | None:
+        """Ett kuvert som inte är ett objekt eller är för stort blir inget, aldrig ett 422."""
+        import json
+
+        from ..hjalp_lagesbild import KUVERT_MAX_TECKEN
+
+        if not isinstance(varde, dict):
+            return None
+        try:
+            return varde if len(json.dumps(varde, ensure_ascii=False)) <= KUVERT_MAX_TECKEN else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("sida", mode="before")
     @classmethod

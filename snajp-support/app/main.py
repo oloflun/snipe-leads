@@ -50,6 +50,7 @@ from .api import (
     kunskap_v1,
     keys,
     kvitton,
+    lagesbild,
     leads,
     leads_autopilot,
     leads_kampanjer,
@@ -526,6 +527,9 @@ app.include_router(admin_kunddata.router)
 # och adminens undantag och provperiodsstart.
 app.include_router(testlage_api.router)
 app.include_router(testlage_api.admin)
+# Hjälpens tal ur kundens egna data (planen 2026-12-04 del K): den signerade
+# lägesbilden, under kundens nyckel och utanför hjälpens vägar.
+app.include_router(lagesbild.router)
 # Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
 app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)

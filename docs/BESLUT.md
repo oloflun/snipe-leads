@@ -9,6 +9,40 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Hjälpagenten: tal ur kundens egna data, den signerade lägesbilden (del K; beslut 13 är agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del K (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`), som bygger vidare på del J.
+Antons ord om hjälpagenten, citerade i planens del J: den "ska kunna se allt som kunden ser, vilken sida
+den befinner sig på, se och förstå exakt vad allting gör". Planen säger att K byggs "när J gått en tid och
+en fråga visar att talen behövs"; den byggdes nu på huvudagentens uppdrag, före det provet.
+
+**Vad som byggts, enligt planens fyra steg:**
+
+1. `GET /api/lagesbild` (`snajp-support/app/api/lagesbild.py`) ligger utanför hjälpens vägar och nås under
+   kundens nyckel genom webbens allmänna proxy (`/api/snajp-support/lagesbild`). Den lämnar bara tal, lägen
+   och koder (`app/hjalp_lagesbild.py: Lagesbild`): testläget och kvar av dagens körningar, senaste
+   körningens läge, x av y och stoppkod, antal utkast som väntar, kopplingarna (inkorg och kalender) med
+   läge och felkod, och antalet artiklar i kunskapsbasen. Kopplingens fria feltext lämnar aldrig kundens
+   sida, bara koden. Backenden signerar med HMAC-SHA256 över tid, användare och bild.
+2. Hjälprutan hämtar kuvertet (`lib/snajp/lagesbildKlient.ts`, sparat i fyra minuter) och skickar det med
+   frågan. Hjälpens väg lämnar det vidare orört (`lib/snajp/hjalp.ts: renLagesbild`, bara en storleksgräns).
+   Fältet klassas som bara-inloggat i `lib/snajp/anonymChatt.ts` och går genom alla tre ställena i `chat.py`.
+3. På hjälpens sida prövas signaturen, åldern (fem minuter), att användaren är den som frågar och formen.
+   Ett kuvert som inte håller kastas tyst. Raderna ur fasta tabeller läggs i ärendekontexten och i
+   faktagrindens källa `LAGE`, bara för hjälpens kund.
+4. INV-HJALP-004: formen bär bara uppräkningar, heltal och tider; ett planterat textfält fäller testet.
+
+INV-HJALP-001 och 002 är oförändrade och gröna: hjälpens vägar nämner varken kundens nyckel eller
+`arbetsyta`.
+
+**Inställningen:** `HJALP_LAGESBILD_NYCKEL` på tjänsten `api` (`DEPLOY.md`). Saknas den skickas ingen
+lägesbild och ingen godtas, och hjälpen svarar som förut. Den är inte satt i någon miljö.
+
+**Agentens förslag, inte prövat av Anton:** att hjälpens gemensamma kund lagrar talen i sina körningsspår
+(planens beslut 13). Raden står i `docs/registerforteckning.md` A3.
+
+---
+
 ## 2026-12-04 — Iris bokar själv på nivån Till bokat möte, etapp G1 (logistiken), avstängd som standard
 
 **Antons ord** (posten "Uppföljningar skickas automatiskt …" nedan): "om eskaleringen är satt till bokat

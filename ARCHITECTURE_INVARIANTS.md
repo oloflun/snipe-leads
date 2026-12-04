@@ -1381,6 +1381,21 @@ där, i stället för att stå bakom en grind.
 Test: snajp-support/tests/invariants/test_inv_hjalp_003.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
+### INV-HJALP-004 — Kundens tal till hjälpen bär bara uppräkningar, heltal och tider
+Lägesbilden som korsar gränsen mellan kundens nyckel och hjälpens
+(`snajp-support/app/hjalp_lagesbild.py: Lagesbild`, planen 2026-12-04 del K)
+består bara av uppräkningar av text, heltal och tider, också i inbäddade
+modeller och listor, och okända fält är förbjudna. Ett textfält, ett sant eller
+falskt, ett fritt objekt eller `Any` fäller testet, och testet visar att ett
+planterat fält fälls.
+Varför: bilden signeras på kundens sida och läses av hjälpens gemensamma kund,
+som alla kunder delar. Ett textfält vore en väg för namn, adresser, kundmejl
+eller en instruktion till agenten. Hjälpens vägar rör fortfarande aldrig
+kundens nyckel (INV-HJALP-001 och 002): talen hämtas på kundens egen väg och
+lämnas vidare orörda.
+Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

@@ -46,8 +46,11 @@ export const BESOKARENS_FALT = [
  *   val ur fasta listor, planen 2026-12-04 del J1). Servern bygger den ur
  *   sessionen i hjälpens egen väg (lib/snajp/hjalp.ts: hjalpLage), och agenten
  *   får säga det den bär. En besökare som satte den kunde ge sig själv en roll.
+ * - `lagesbild` är kundens signerade tal (planen 2026-12-04 del K). Rutan hämtar
+ *   den på kundens egen väg och hjälpens väg lämnar den vidare; backenden prövar
+ *   signaturen och användaren. En besökare har ingen användare att binda den till.
  */
-export const BARA_INLOGGADE_FALT = ["arbetsyta", "is_test", "sida", "lage"] as const;
+export const BARA_INLOGGADE_FALT = ["arbetsyta", "is_test", "sida", "lage", "lagesbild"] as const;
 
 /**
  * Tar bort fälten ur en tolkad begäran, på plats. Sant om något togs bort,

@@ -48,9 +48,15 @@ test("en besökare kan inte sätta hjälpens lägesbild och ge sig själv en rol
   assert.equal("lage" in kropp, false);
 });
 
+test("en besökare kan inte skicka med ett kuvert med tal", () => {
+  const kropp: Record<string, unknown> = { message: "Hur många körningar har jag kvar?", lagesbild: { v: 1, bild: {} } };
+  assert.equal(rensaAnonymChatt(kropp), true);
+  assert.equal("lagesbild" in kropp, false);
+});
+
 test("fälten tas bort oavsett värde, också falskt och skräp", () => {
   for (const varde of [false, 0, "", null, "true", { a: 1 }]) {
-    const kropp: Record<string, unknown> = { message: "hej", is_test: varde, arbetsyta: varde, sida: varde, lage: varde };
+    const kropp: Record<string, unknown> = { message: "hej", is_test: varde, arbetsyta: varde, sida: varde, lage: varde, lagesbild: varde };
     assert.equal(rensaAnonymChatt(kropp), true);
     assert.deepEqual(Object.keys(kropp), ["message"]);
   }

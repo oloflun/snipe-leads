@@ -33,6 +33,7 @@ from ..cache import svarscache, versioner
 from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
+from .. import hjalp_lagesbild
 from ..tenants import snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
@@ -1056,6 +1057,10 @@ async def run_support_agent(
     # läser den, och bara genom fasta tabeller (snajp_hjalp.lageblock). None =
     # oförändrat beteende.
     lage: dict[str, Any] | None = None,
+    # 2026-12-04 (planen del K): kundens signerade tal (app/hjalp_lagesbild.py), som
+    # rutan hämtat på kundens egen väg. Prövas här (signatur, ålder, användaren som
+    # frågar); ett kuvert som inte håller kastas tyst. None = oförändrat beteende.
+    lagesbild: dict[str, Any] | None = None,
     # 2026-11-10: anropas med stegets namn före varje modellanrop, så att
     # chatten kan visa vad agenten gör (step_runner.RunTrace.vid_steg).
     forlopp: Callable[[str], Awaitable[None]] | None = None,
@@ -1360,6 +1365,15 @@ async def run_support_agent(
         lageblock = snajp_hjalp.lageblock(lage)
         if lageblock:
             case_context = f"{case_context}\n\n{lageblock}"
+        # Talen ur kundens arbetsyta (planen del K): signerade av oss på kundens egen
+        # väg, prövade här mot användaren som frågar. Raderna kommer ur fasta tabeller
+        # och läggs till lägesblocket, så att faktagrinden har dem som källa.
+        talblock = hjalp_lagesbild.talblock(
+            lagesbild, customer_email=customer_email, nyckel=settings.hjalp_lagesbild_nyckel
+        )
+        if talblock:
+            case_context = f"{case_context}\n\n{talblock}"
+            lageblock = f"{lageblock}\n\n{talblock}" if lageblock else talblock
         # Urvalet gäller alltid hjälpens frågor: det andra gränssnittets artiklar bort när
         # gränssnittet är känt, och plattformsadminens artiklar bort utom för plattformsadmin
         # (planen 2026-12-04, del J2 steg 10).

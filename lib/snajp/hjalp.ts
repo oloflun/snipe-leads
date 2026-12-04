@@ -135,10 +135,32 @@ export type HjalpChattkropp = {
   sida: string;
   /** Lägesbilden (hjalpLage). Backenden gör den till rader ur fasta tabeller (snajp_hjalp.lageblock). */
   lage?: HjalpLage;
+  /**
+   * Kundens signerade tal (planen 2026-12-04 del K): kuvertet som rutan hämtat på
+   * kundens egen väg (GET /api/snajp-support/lagesbild). Lämnas vidare ORÖRT, eftersom
+   * signaturen gäller exakt det som skickades; backenden prövar signaturen, åldern och
+   * att användaren är den som frågar (snajp-support/app/hjalp_lagesbild.py) och kastar
+   * ett kuvert som inte håller.
+   */
+  lagesbild?: Record<string, unknown>;
 };
 
+/** Kuvertet som JSON, högst så långt (samma tak som backendens KUVERT_MAX_TECKEN). */
+export const LAGESBILD_MAX_TECKEN = 4000;
+
+/** Kundens signerade kuvert, orört, om det är ett objekt av rimlig storlek. Annars inget. */
+export function renLagesbild(varde: unknown): Record<string, unknown> | null {
+  if (!varde || typeof varde !== "object" || Array.isArray(varde)) return null;
+  try {
+    return JSON.stringify(varde).length <= LAGESBILD_MAX_TECKEN ? (varde as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Chattanropet till hjälpens agent. Ur klienten: texten, sidans sökväg och högst en bild.
+ * Chattanropet till hjälpens agent. Ur klienten: texten, sidans sökväg, högst en bild och
+ * kundens signerade kuvert med tal (orört, prövas i backenden).
  * Allt annat (customer_email, tenant, arbetsyta, is_test, subject) kastas. Lägesbilden
  * byggs av servern (hjalpLage) och läggs till här, aldrig ur klientens kropp.
  */
@@ -148,6 +170,7 @@ export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet, lage?: Hjal
   if (!message) return null;
   const forsta = Array.isArray(k.attachments) ? falt(k.attachments[0]).data_url : undefined;
   const bild = renBild(forsta);
+  const lagesbild = renLagesbild(k.lagesbild);
   return {
     message,
     channel: "web",
@@ -156,7 +179,8 @@ export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet, lage?: Hjal
     attachments: bild ? [{ data_url: bild }] : [],
     is_test: false,
     sida: renSida(k.sida),
-    ...(lage ? { lage } : {})
+    ...(lage ? { lage } : {}),
+    ...(lagesbild ? { lagesbild } : {})
   };
 }
 
