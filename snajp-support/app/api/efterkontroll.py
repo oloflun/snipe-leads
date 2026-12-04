@@ -86,8 +86,7 @@ async def gor_till_lead(
         raise _fel("finns_inte")
     if prospekt.get("origin") == "iris":
         # Ett andra klick: redan ett lead, inget nytt köas.
-        response.status_code = 200
-        return {"andrad": False, "prospect": prospekt, "jobs": [], "fase": "research"}
+        return await _redan_lead(request, response, tenant, prospekt)
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     hinder = efterkontroll.lead_hinder(
         prospekt, webbplats_kravs=(installningar or {}).get("webbplats_kravs") is not False
@@ -99,9 +98,51 @@ async def gor_till_lead(
     leads_api._require_live_llm()
     await leads_api._kraev_leads_budget(storage, tenant_id)
 
-    andrat = await storage.update_prospect(tenant_id, prospect_id, origin="iris")
+    # Villkorat byte i en sats: av två samtidiga klick byter bara det ena,
+    # och bara det köar research (granskningen 2026-12-05, fall F).
+    andrat = await storage.byt_prospekt_ursprung(tenant_id, prospect_id, fran="ring", till="iris")
     if andrat is None:
-        raise _fel("finns_inte")
+        nu = await storage.get_prospect(tenant_id, prospect_id)
+        if nu and nu.get("origin") == "iris":
+            return await _redan_lead(request, response, tenant, nu)
+        raise _fel("finns_inte" if not nu else "inte_ringbolag")
+    try:
+        jobs = await _registrera_och_koa(request, tenant, prospekt, andrat, payload.struktur or "a")
+    except Exception:
+        # Ett Iris-prospekt utan research får inte bli kvar: bytet backas, och
+        # kunden kan klicka igen.
+        await storage.byt_prospekt_ursprung(tenant_id, prospect_id, fran="iris", till="ring")
+        logger.exception("Gör till lead föll för %s; bolaget står kvar på ringlistan.", prospect_id)
+        raise
+    logger.info("Ringbolaget %s blev ett lead på kundens klick (%s).", prospect_id, tenant_id)
+    return {
+        "andrad": True,
+        "prospect": await leads_api._utan_dold_bedomning(request, tenant, andrat),
+        "jobs": jobs,
+        "fase": "research",
+    }
+
+
+async def _redan_lead(request: Request, response: Response, tenant: dict, prospekt: dict) -> dict:
+    from . import leads as leads_api
+
+    response.status_code = 200
+    return {
+        "andrad": False,
+        "prospect": await leads_api._utan_dold_bedomning(request, tenant, prospekt),
+        "jobs": [],
+        "fase": "research",
+    }
+
+
+async def _registrera_och_koa(
+    request: Request, tenant: dict, prospekt: dict, andrat: dict, struktur: str
+) -> list[dict]:
+    from . import leads as leads_api
+
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    prospect_id = str(andrat["id"])
     if prospekt.get("website") and prospekt["website"] not in await storage.list_prospect_source_urls(
         tenant_id, prospect_id
     ):
@@ -117,7 +158,7 @@ async def gor_till_lead(
             )
         except Exception:  # noqa: BLE001 — redan registrerad, eller en grind; researchen avgör
             logger.info("Webbplatsen var redan registrerad för %s", prospect_id)
-    jobs = await leads_api._lagg_prospektjobb(
+    return await leads_api._lagg_prospektjobb(
         request.app.state,
         tenant,
         [andrat],
@@ -125,7 +166,5 @@ async def gor_till_lead(
         overrides=None,
         is_test=False,
         limit=1,
-        struktur=payload.struktur or "a",
+        struktur=struktur,
     )
-    logger.info("Ringbolaget %s blev ett lead på kundens klick (%s).", prospect_id, tenant_id)
-    return {"andrad": True, "prospect": andrat, "jobs": jobs, "fase": "research"}

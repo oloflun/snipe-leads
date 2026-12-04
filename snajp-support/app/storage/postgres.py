@@ -4651,6 +4651,25 @@ class PostgresStorage:
             )
         return [{**_avkoda_jsonb(_row(r), "kontaktspar"), "id": str(r["id"])} for r in records]
 
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(prospect_id))
+        except ValueError:
+            return None
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """update prospects set origin = $4
+                    where tenant_id = $1 and id = $2::uuid and origin = $3
+                returning *""",
+                tenant_id,
+                str(prospect_id),
+                fran,
+                till,
+            )
+        return _avkoda_prospekt(_row(record)) if record is not None else None
+
     async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
         async with self._scoped(tenant_id) as conn:
             antal = await conn.fetchval(

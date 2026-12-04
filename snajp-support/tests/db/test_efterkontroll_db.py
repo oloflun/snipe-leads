@@ -129,3 +129,33 @@ async def test_sparet_urvalet_och_dagstaket_mot_postgres():
         await _stada(agare, tid)
         await _stada(agare, annan)
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_bytet_av_ursprung_ar_villkorat_mot_postgres():
+    """Två samtidiga klick på Gör till lead (granskningen 2026-12-05, fall F):
+    den villkorade satsen byter en gång, och en annan kunds rad nås inte."""
+    import asyncio
+
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    tid, annan = await _ny_kund(agare), await _ny_kund(agare)
+    pool = await asyncpg.create_pool(APP_DSN, min_size=2, max_size=4)
+    try:
+        lager = PostgresStorage(pool)
+        p = await lager.create_prospect(tid, company_name="Dubbel AB", origin="ring", profil={"orgnr": "556000-0009"})
+        a, b = await asyncio.gather(
+            lager.byt_prospekt_ursprung(tid, p["id"], fran="ring", till="iris"),
+            lager.byt_prospekt_ursprung(tid, p["id"], fran="ring", till="iris"),
+        )
+        assert sorted([a is None, b is None]) == [False, True]
+        assert (a or b)["origin"] == "iris"
+        assert await lager.byt_prospekt_ursprung(annan, p["id"], fran="iris", till="ring") is None
+        assert await lager.byt_prospekt_ursprung(tid, "inte-ett-uuid", fran="ring", till="iris") is None
+        assert (await lager.byt_prospekt_ursprung(tid, p["id"], fran="iris", till="ring"))["origin"] == "ring"
+    finally:
+        await pool.close()
+        await _stada(agare, tid)
+        await _stada(agare, annan)
+        await agare.close()

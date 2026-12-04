@@ -167,3 +167,93 @@ def test_ringlistans_rader_bar_sparet_och_knappens_lage():
         lista="aterkoppling", idag=date(2026, 12, 5),
     )
     assert all("kan_bli_lead" not in r for r in aterkoppling)
+
+
+# -- Granskningen av P8 2026-12-05 (fall F, G och H) ------------------------------
+
+
+async def test_en_annan_kunds_prospekt_ger_404(live):
+    """Kundisoleringen: kontot kan inte göra en annan kunds ringbolag till
+    lead, och raden står orörd (fall G)."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        annan = (await storage.create_tenant(slug="ek-annan", name="Annan"))["id"]
+        p = await storage.create_prospect(
+            annan, company_name="Annans AB", contact_email="info@annans.se", origin="ring",
+            profil={"website": "https://annans.se"},
+        )
+        async with _client() as client:
+            svar = await client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={})
+        assert svar.status_code == 404
+        assert (await storage.get_prospect(annan, p["id"]))["origin"] == "ring"
+        assert live == []
+
+
+async def test_svaret_bar_aldrig_webbplatsbedomningen(live, monkeypatch):
+    """Webbplatsbedömningen är hemlig (CLAUDE.md 2026-10-08). Båda svaren,
+    klicket som gör leadet (202) och klicket på ett redan gjort lead (200),
+    går genom samma grind som api/leads.py:s skrivsvar (fall H)."""
+    monkeypatch.delenv("WEBBBEDOMNING_SYNLIG", raising=False)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        svar = {}
+        for origin in ("iris", "ring"):
+            p = await storage.create_prospect(
+                DEFAULT_TENANT_ID, company_name=f"Tyst {origin} AB", contact_email=f"info@tyst{origin}.se",
+                origin=origin, profil={"website": f"https://tyst{origin}.se"},
+            )
+            await storage.spara_bedomning(
+                DEFAULT_TENANT_ID, p["id"],
+                bedomning={"webbrevision": {"modernitet": 2, "webbniva": "akut", "brister": ["Liten text"]}},
+            )
+            async with _client() as client:
+                svar[origin] = await client.post(
+                    f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={}
+                )
+        assert (svar["iris"].status_code, svar["ring"].status_code) == (200, 202)
+        for s in svar.values():
+            assert not {"webbrevision", "webbniva", "lan"} & set(s.json()["prospect"]), s.json()["prospect"]
+
+
+async def test_dubbelklick_ger_ett_enda_researchjobb(live, monkeypatch):
+    """Två samtidiga klick (fall F): bytet ring -> iris är villkorat, så bara
+    det ena klicket köar research; det andra svarar som ett andra klick.
+    Lagringen får vänta mellan läsningen och skrivningen, som Postgres."""
+    import asyncio
+
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        riktig_get = storage.get_prospect
+
+        async def trog_get(*a, **k):
+            await asyncio.sleep(0.01)
+            return await riktig_get(*a, **k)
+
+        monkeypatch.setattr(storage, "get_prospect", trog_get)
+        p = await _ringbolag(storage, namn="Dubbel AB", contact_email="info@dubbel.se", website="https://dubbel.se")
+        async with _client() as client:
+            a, b = await asyncio.gather(
+                client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={}),
+                client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={}),
+            )
+        assert sorted((a.status_code, b.status_code)) == [200, 202]
+        assert sum(len(x.json()["jobs"]) for x in (a, b)) == 1
+
+
+async def test_fallen_koning_lamnar_bolaget_pa_ringlistan(live, monkeypatch):
+    """Faller köningen av researchen backas bytet: inget Iris-prospekt utan
+    research står kvar, och kunden kan klicka igen."""
+
+    async def _faller(*_a, **_k):
+        raise RuntimeError("kön svarar inte")
+
+    monkeypatch.setattr("app.api.leads._lagg_prospektjobb", _faller)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        p = await _ringbolag(storage, namn="Kofel AB", contact_email="info@kofel.se", website="https://kofel.se")
+        async with AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+        ) as client:
+            svar = await client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={})
+        assert svar.status_code == 500
+        assert (await storage.get_prospect(DEFAULT_TENANT_ID, p["id"]))["origin"] == "ring"

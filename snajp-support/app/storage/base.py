@@ -1681,6 +1681,16 @@ class Storage(Protocol):
         bär `typ` ('prospekt' eller 'listrad') och `id`."""
         ...
 
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        """Villkorat byte av `origin`: bara om raden fortfarande har `fran`,
+        i en enda sats (Postgres: update ... where origin = fran returning).
+        Raden efter bytet, eller None när den inte finns eller redan bytts.
+        Två samtidiga klick på Gör till lead får därför ett byte, inte två
+        (granskningen av P8, 2026-12-05)."""
+        ...
+
     async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
         """Rader det dagliga svepet (`kontaktspar.nar = 'dagligt'`)
         kontrollerat sedan `sedan`: dagstaket överlever en omstart."""

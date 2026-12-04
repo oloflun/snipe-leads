@@ -3468,6 +3468,19 @@ class MemoryStorage:
 
         return sorted(rader, key=ordning)[:limit]
 
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        # Kontroll och byte utan await emellan: atomärt i händelseloopen,
+        # som den villkorade satsen i Postgres.
+        for p in self.prospects.get(tenant_id, []):
+            if str(p["id"]) == str(prospect_id):
+                if p.get("origin") != fran:
+                    return None
+                p["origin"] = till
+                return p
+        return None
+
     async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
         def raknas(rad: dict[str, Any]) -> bool:
             tid = rad.get("efterkontroll_at")
