@@ -13,8 +13,10 @@ import { test } from "node:test";
 import {
   dagForPost,
   flytta,
+  axelnsTimmar,
   intervall,
   intervallnamn,
+  laggPaAxeln,
   klockslag,
   lageUr,
   manadsrutnat,
@@ -91,7 +93,46 @@ test("Lista är förval på telefon, Månad annars, och adressen går före", ()
   assert.equal(lageUr(null, true), "lista");
   assert.equal(lageUr(null, false), "manad");
   assert.equal(lageUr("lista", false), "lista");
-  assert.equal(lageUr("vecka", true), "lista");
+  assert.equal(lageUr("vecka", true), "vecka");
+  assert.equal(lageUr("dag", true), "lista");
+});
+
+test("Vecka går från måndag till söndag, och på telefon en dag i taget", () => {
+  // Torsdag 10 december 2026.
+  assert.deepEqual(intervall("vecka", "2026-12-10"), { fran: "2026-12-07", till: "2026-12-13" });
+  assert.deepEqual(intervall("vecka", "2026-12-10", true), { fran: "2026-12-10", till: "2026-12-10" });
+  assert.equal(flytta("vecka", "2026-12-10", 1), "2026-12-14");
+  assert.equal(flytta("vecka", "2026-12-10", -1), "2026-11-30");
+  assert.equal(flytta("vecka", "2026-12-10", 1, true), "2026-12-11");
+  // Över årsskiftet.
+  assert.deepEqual(intervall("vecka", "2027-01-01"), { fran: "2026-12-28", till: "2027-01-03" });
+});
+
+test("tidsaxeln lägger posterna i zonen och delar bredden när de krockar", () => {
+  const poster = [
+    post({ id: "a", start: "2026-12-08T09:00:00+00:00", slut: "2026-12-08T10:00:00+00:00" }),
+    post({ id: "b", start: "2026-12-08T09:30:00+00:00", slut: null }),
+    post({ id: "c", start: "2026-12-08T12:00:00+00:00", slut: "2026-12-08T12:30:00+00:00" }),
+    post({ id: "h", start: "2026-12-08", heldag: true })
+  ];
+  const lagda = laggPaAxeln(poster, "Europe/Stockholm");
+  assert.deepEqual(
+    lagda.map((l) => [l.post.id, l.start, l.slut, l.spalt, l.spalter]),
+    [
+      ["a", 600, 660, 0, 2],
+      ["b", 630, 660, 1, 2],
+      ["c", 780, 810, 0, 1]
+    ],
+    "Heldagsposten står inte på axeln; en post utan slut får en halvtimme."
+  );
+  assert.deepEqual(axelnsTimmar(lagda), { fran: 8, till: 18 });
+  // Sommartid: 06.30 UTC i juni är 08.30 svensk tid, och en sen post vidgar axeln.
+  const juni = laggPaAxeln([post({ start: "2026-06-10T06:30:00+00:00" }), post({ id: "s", start: "2026-06-10T18:00:00+00:00", slut: "2026-06-10T19:15:00+00:00" })]);
+  assert.equal(juni[0].start, 510);
+  assert.deepEqual(axelnsTimmar(juni), { fran: 8, till: 22 });
+  // En post som går över midnatt slutar vid dagens slut.
+  const sen = laggPaAxeln([post({ start: "2026-12-08T21:30:00+00:00", slut: "2026-12-09T01:00:00+00:00" })]);
+  assert.equal(sen[0].slut, 24 * 60);
 });
 
 test("listans intervall som rubrik", () => {

@@ -35,7 +35,7 @@ export type Kalendersvar = {
   poster: Kalenderpost[];
 };
 
-export type Kalenderlage = "lista" | "manad";
+export type Kalenderlage = "lista" | "vecka" | "manad";
 
 /** Typens namn, som det står under raden. */
 export const TYPNAMN: Record<Kalendertyp, Localized> = {
@@ -93,18 +93,33 @@ export function manadsrutnat(dag: string): string[][] {
   return veckor;
 }
 
-/** Dagarna läget läser: rutnätets första och sista dag, eller listans fjorton dagar. */
-export function intervall(lage: Kalenderlage, dag: string): { fran: string; till: string } {
+/** Veckans måndag. */
+export const veckansMandag = (dag: string): string => plusDagar(dag, -veckodag(dag));
+
+/**
+ * Dagarna läget läser: rutnätets första och sista dag, listans fjorton dagar, eller veckan från måndag
+ * till söndag. Vecka på telefon (`smal`) visar en dag i taget.
+ */
+export function intervall(lage: Kalenderlage, dag: string, smal = false): { fran: string; till: string } {
   if (lage === "manad") {
     const veckor = manadsrutnat(dag);
     return { fran: veckor[0][0], till: veckor[veckor.length - 1][6] };
   }
+  if (lage === "vecka") {
+    if (smal) return { fran: dag, till: dag };
+    const mandag = veckansMandag(dag);
+    return { fran: mandag, till: plusDagar(mandag, 6) };
+  }
   return { fran: dag, till: plusDagar(dag, LISTDAGAR - 1) };
 }
 
-/** Bakåt (-1) eller framåt (1): en månad (till dess första dag) eller fjorton dagar. */
-export function flytta(lage: Kalenderlage, dag: string, steg: -1 | 1): string {
+/**
+ * Bakåt (-1) eller framåt (1): en månad (till dess första dag), fjorton dagar, en vecka (till dess
+ * måndag), eller på telefon i Vecka en dag.
+ */
+export function flytta(lage: Kalenderlage, dag: string, steg: -1 | 1, smal = false): string {
   if (lage === "lista") return plusDagar(dag, steg * LISTDAGAR);
+  if (lage === "vecka") return smal ? plusDagar(dag, steg) : plusDagar(veckansMandag(dag), steg * 7);
   const d = utc(`${dag.slice(0, 7)}-01`);
   d.setUTCMonth(d.getUTCMonth() + steg);
   return dagUr(d);
@@ -155,7 +170,7 @@ export function postHref(post: Pick<Kalenderpost, "lank">, bas: string): string 
 
 /** Läget ur adressen. Utan val: Lista på telefon, Månad annars. */
 export function lageUr(varde: string | null | undefined, smal: boolean): Kalenderlage {
-  if (varde === "lista" || varde === "manad") return varde;
+  if (varde === "lista" || varde === "vecka" || varde === "manad") return varde;
   return smal ? "lista" : "manad";
 }
 
@@ -178,4 +193,73 @@ export function intervallnamn(fran: string, till: string, locale: "sv" | "en"): 
   const kort = (d: string, ar: boolean) =>
     new Intl.DateTimeFormat(sprak, { day: "numeric", month: "short", ...(ar ? { year: "numeric" } : {}), timeZone: "UTC" }).format(utc(d)).replace(/\./g, "");
   return `${kort(fran, fran.slice(0, 4) !== till.slice(0, 4))}–${kort(till, true)}`;
+}
+
+/* -- Vecka med tidsaxel ------------------------------------------------------------------------- */
+
+/** Minuter efter midnatt i arbetsytans zon. */
+export function minutPaDagen(iso: string, zon = STANDARDZON): number | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const delar = new Intl.DateTimeFormat("sv-SE", { timeZone: zon, hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d);
+  const del = (t: string) => Number(delar.find((p) => p.type === t)?.value ?? "0");
+  return (del("hour") % 24) * 60 + del("minute");
+}
+
+/** En post utan sluttid får så här mycket plats på axeln. */
+export const MINSTA_LANGD = 30;
+
+export type Axelpost = {
+  post: Kalenderpost;
+  /** Minuter efter midnatt, i zonen. */
+  start: number;
+  slut: number;
+  /** Spalten posten står i när den krockar med andra, och hur många spalter gruppen har. */
+  spalt: number;
+  spalter: number;
+};
+
+/**
+ * En dags poster med klockslag lagda på tidsaxeln. Poster som går om varandra delar bredden i spalter,
+ * en grupp i taget, så att ingen post döljer en annan. En post som fortsätter efter midnatt slutar vid
+ * dagens slut. Heldagsposterna lämnas utanför: de står i raden ovanför axeln.
+ */
+export function laggPaAxeln(poster: readonly Kalenderpost[], zon = STANDARDZON): Axelpost[] {
+  const lagda = poster
+    .filter((p) => !p.heldag)
+    .map((post) => {
+      const start = minutPaDagen(post.start, zon);
+      if (start === null) return null;
+      const slutMin = post.slut ? minutPaDagen(post.slut, zon) : null;
+      const slutISamma = post.slut && dagForPost({ start: post.slut, heldag: false }, zon) === dagForPost(post, zon);
+      const slut = slutMin !== null && slutISamma && slutMin > start ? slutMin : post.slut && !slutISamma ? 24 * 60 : start + MINSTA_LANGD;
+      return { post, start, slut: Math.min(Math.max(slut, start + 15), 24 * 60), spalt: 0, spalter: 1 };
+    })
+    .filter((p): p is Axelpost => p !== null)
+    .sort((a, b) => a.start - b.start || b.slut - a.slut);
+  let grupp: Axelpost[] = [];
+  let gruppensSlut = -1;
+  const stang = () => {
+    const antal = Math.max(1, ...grupp.map((g) => g.spalt + 1));
+    for (const g of grupp) g.spalter = antal;
+    grupp = [];
+  };
+  for (const p of lagda) {
+    if (p.start >= gruppensSlut && grupp.length) stang();
+    const upptagna = new Set(grupp.filter((g) => g.slut > p.start).map((g) => g.spalt));
+    let spalt = 0;
+    while (upptagna.has(spalt)) spalt++;
+    p.spalt = spalt;
+    grupp.push(p);
+    gruppensSlut = Math.max(gruppensSlut, p.slut);
+  }
+  if (grupp.length) stang();
+  return lagda;
+}
+
+/** Timmarna axeln visar: arbetsdagen 8 till 18, utökad så att varje post ryms. */
+export function axelnsTimmar(lagda: readonly Axelpost[]): { fran: number; till: number } {
+  const fran = Math.min(8, ...lagda.map((p) => Math.floor(p.start / 60)));
+  const till = Math.max(18, ...lagda.map((p) => Math.ceil(p.slut / 60)));
+  return { fran: Math.max(0, fran), till: Math.min(24, till) };
 }

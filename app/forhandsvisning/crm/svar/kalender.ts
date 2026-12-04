@@ -9,9 +9,10 @@
  * - uppgiften hos Iris: "Ring och fråga om växeln" på Låtsasbolag 3 (svar/iris.ts);
  * - återkomdatumet: tråden i steget Återkom (Låtsasbolag 23);
  * - samtalets återkomst: Skissad Städ AB i svar/samtal.ts;
- * - CRM:ets uppgifter u3 och u6 (Forhandsvisning.tsx), bara med tillägget.
+ * - CRM:ets uppgifter u3 och u6 (Forhandsvisning.tsx), bara med tillägget; u6 krockar med mötet.
  *
- * Lägen i adressen: `?kalender=tom` ger en kalender utan poster (det tomma läget),
+ * Lägen i adressen: `?lage=vecka` (eller `lista`, `manad`) väljer vyns läge, och
+ * `?kalender=tom` ger en kalender utan poster (det tomma läget),
  * `?tillagg=saknas` tar bort CRM:ets uppgifter och `?produkter=` utan leads tar bort Leads poster,
  * som servern gör.
  */
@@ -70,9 +71,13 @@ function poster(): Kalenderpost[] {
     rubrik: "Skissad Städ AB", under: "Alex Exempelsson", lank: { slag: "samtal", id: "00000000-0000-4000-8100-100000000002" }, detalj: { lista: "aterkoppling" }
   });
   if (adressens("tillagg") !== "saknas") {
+    const motetsStart = bokat?.mote?.start ? new Date(bokat.mote.start) : null;
+    const krock = motetsStart && !Number.isNaN(motetsStart.getTime()) ? new Date(motetsStart.getTime() + 15 * 6e4) : new Date(Date.now() + 4 * DAG);
     ut.push(
       { id: "uppgift:u3", typ: "uppgift", start: new Date(Date.now() + 3 * 36e5).toISOString(), slut: null, heldag: false, rubrik: "Boka uppföljning efter demon", under: "Exempel Säljare", lank: { slag: "uppgift", id: "u3" }, detalj: { status: "att_gora" } },
-      { id: "uppgift:u6", typ: "uppgift", start: new Date(Date.now() + 4 * DAG).toISOString(), slut: null, heldag: false, rubrik: "Förbered kvartalsgenomgång", under: "Exempel Kollega", lank: { slag: "uppgift", id: "u6" }, detalj: { status: "att_gora" } }
+      // Uppgiften ligger en kvart in i mötet med Låtsasbolag 13, så att Vecka visar två poster som krockar
+      // och delar bredden på tidsaxeln.
+      { id: "uppgift:u6", typ: "uppgift", start: krock.toISOString(), slut: new Date(krock.getTime() + 45 * 6e4).toISOString(), heldag: false, rubrik: "Förbered kvartalsgenomgång", under: "Exempel Kollega", lank: { slag: "uppgift", id: "u6" }, detalj: { status: "att_gora" } }
     );
   }
   return ut;
