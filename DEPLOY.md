@@ -534,6 +534,16 @@ Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen
 som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
 variabeln i någon miljö.
 
+## Den kodande agenten: `KA_PA` (av) ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje
+miljö**. `KA_PA` på tjänsten `api` styr dirigenten; utan värdet (förvalt falskt)
+gör den ingenting. Även påslagen gör den ingenting förrän riktiga motparter mot
+GitHub, Claude och Railway finns, och de är inte byggda: allt är prövat mot
+påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
+backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
+planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

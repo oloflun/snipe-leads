@@ -157,7 +157,12 @@ def prompt(arende: dict[str, Any]) -> list[dict[str, str]]:
 
     rapport = "\n".join(
         f"{rubrik}: {maskera_personnummer(str(arende.get(falt) or ''))[:4000]}"
-        for rubrik, falt in (("Vad kunden gjorde", "gjorde"), ("Vad som hände", "hande"), ("Vad kunden väntade sig", "vantade"))
+        for rubrik, falt in (
+            ("Vad kunden gjorde", "gjorde"), ("Vad som hände", "hande"), ("Vad kunden väntade sig", "vantade"),
+            # Ett nytt varv: kundens återkoppling på förra försöket, lika opålitlig.
+            ("Kundens återkoppling på förra försöket", "aterkoppling"),
+        )
+        if falt != "aterkoppling" or arende.get(falt)
     )
     return [
         {"role": "system", "content": _SYSTEM},

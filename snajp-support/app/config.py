@@ -569,6 +569,10 @@ class Settings(BaseSettings):
     # nyckeln som signerar och prövar lägesbilden. Tom = ingen lägesbild skickas och
     # ingen godtas; hjälpen svarar då som förut, utan tal. Env: HJALP_LAGESBILD_NYCKEL.
     hjalp_lagesbild_nyckel: str = ""
+    # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
+    # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
+    # GitHub, Claude och Railway finns, och sådana är inte byggda. Env: KA_PA.
+    ka_pa: bool = False
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)
