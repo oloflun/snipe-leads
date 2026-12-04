@@ -43,6 +43,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from .. import kunskapsluckor
 from ..config import KB_CATEGORIES
 from .deps import kraev_uuid, require_tenant
 from .rate_limit import RateLimitExceededError, RateLimitRule, SlidingWindowRateLimiter
@@ -156,6 +157,7 @@ def lucka_ut(rad: dict[str, Any]) -> dict[str, Any]:
         "title": innehall.get("title") or rad.get("title"),
         "suggested_answer": innehall.get("content"),
         "category": innehall.get("category") or "ovrigt",
+        "times_asked": kunskapsluckor.antal(rad),
         "status": {"ny": "open", "godkand": "answered", "avfard": "dismissed"}.get(rad.get("status") or "", "open"),
         "created_at": _iso(rad.get("created_at")),
     }
@@ -466,10 +468,11 @@ async def spara_profil(request: Request, kropp: ProfileIn, tenant: dict = Depend
 @router.get("/gaps", summary="Questions the knowledge base could not answer")
 async def luckor(request: Request, limit: int = Query(50, ge=1, le=200), tenant: dict = Depends(kund)) -> dict:
     """Topics the agent met in a conversation and found no article for, each with the
-    answer it would suggest. Newest first. One entry per topic: how OFTEN a topic
-    comes up is not counted yet."""
+    answer it would suggest. One entry per topic, the most asked first
+    (`times_asked`), then the newest."""
     rader = await request.app.state.storage.list_agent_suggestions(tenant["tenant_id"], status="ny", limit=200)
     ut = [lucka_ut(r) for r in rader if r.get("kind") == "kb_article"]
+    ut.sort(key=lambda r: r["times_asked"], reverse=True)
     return {"gaps": ut[:limit]}
 
 
@@ -535,7 +538,7 @@ English, `meddelande` is Swedish.
 for a day.
 
 **Not in this version.** Registered sources with scheduled re-reading, change detection per
-page, webhooks, and counting how often a gap comes up.
+page, and webhooks.
 """
 
 

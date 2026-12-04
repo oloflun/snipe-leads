@@ -19,6 +19,7 @@ beslutsloggen — inte ur `ss_tickets`, som `weekly_analytics` använder. Det
   källa i kunskapsbasen.
 * **Kunskapsbasens luckor** är agentens öppna KB-förslag (`agent_suggestions`,
   kind `kb_article`, status `ny`), de som Lärande-vyn låter kunden godkänna.
+  Flest frågor står först.
 
 Perioden är rullande: de senaste 28 dygnen mot de 28 före. Veckoserien är
 kalenderveckor (måndag, UTC), samma som `weekly_analytics`.
@@ -32,6 +33,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Any
+
+from . import kunskapsluckor
 
 PERIOD_DYGN = 28
 VECKOR = 12
@@ -150,11 +153,7 @@ def bygg_oversikt(
     vantande = [m for m in mejl if m["status"] == "awaiting_approval"]
     aldsta = min((m["_mottaget"] for m in vantande), default=None)
 
-    luckor = [
-        r
-        for r in kb_forslag
-        if r.get("agent_type") == "support" and r.get("kind") == "kb_article" and r.get("status") == "ny"
-    ]
+    luckor = kunskapsluckor.oppna_luckor(kb_forslag)
 
     korningar = underlag.get("korningar") or {}
     return {
@@ -174,6 +173,7 @@ def bygg_oversikt(
                     or (r["content"].get("title") if isinstance(r.get("content"), dict) else None)
                     or "",
                     "created_at": str(r.get("created_at") or ""),
+                    "antal": kunskapsluckor.antal(r),
                 }
                 for r in luckor[:5]
             ],

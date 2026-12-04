@@ -596,11 +596,20 @@ class Storage(Protocol):
         self, tenant_id: str, *, status: str | None = None, limit: int = 50
     ) -> list[dict[str, Any]]: ...
 
+    async def rakna_agent_suggestion(
+        self, tenant_id: str, suggestion_id: str, *, nyckel: str = ""
+    ) -> dict[str, Any] | None:
+        """En fråga till på en öppen kunskapslucka (app/kunskapsluckor.py).
+        Nyckeln läggs till bland luckans ordval. None när förslaget inte
+        längre är öppet."""
+        ...
+
     async def update_agent_suggestion_status(
-        self, tenant_id: str, suggestion_id: str, *, status: str
+        self, tenant_id: str, suggestion_id: str, *, status: str, fran: str | None = None
     ) -> dict[str, Any] | None:
         """Sätter 'godkand'/'avfard'. Returnerar raden, eller None om den inte
-        finns — anroparen ska kunna svara 404 i stället för att låtsas."""
+        finns — anroparen ska kunna svara 404 i stället för att låtsas. Med
+        `fran` bara när raden har den statusen, så att två klick ger ett beslut."""
         ...
 
     async def save_agent_feedback(

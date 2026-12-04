@@ -780,6 +780,12 @@ class AgentFeedbackRequest(BaseModel):
     corrected_output: str | None = Field(default=None, max_length=20_000)
 
 
+class GodkannForslagRequest(BaseModel):
+    """Människans egen text till artikeln, i stället för agentens förslag."""
+
+    content: str | None = Field(default=None, max_length=8000)
+
+
 class ProspektsvarRequest(BaseModel):
     """Ett inkommande prospektsvar. Endera tråden eller prospektet pekas ut —
     prospekt utan tråd får en (svar på ett mejl skickat utanför systemet ska
