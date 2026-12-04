@@ -9,6 +9,7 @@ import {
   Check,
   CircleDot,
   Clock,
+  FileUp,
   Info,
   Layers,
   LifeBuoy,
@@ -52,7 +53,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
-import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, type Anslutning, type Korning, type Relation } from "@/lib/crm/api";
+import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, crmSynkaFil, type Anslutning, type Satssvar, type Korning, type Relation } from "@/lib/crm/api";
 import { SYNKPULS, avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
 import { FALTKODER, KORNINGSFEL, ORSAKER, UPPLYSNING, arFel, attRatta, enkelMening, kodtext } from "@/lib/crm/felkoder";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -169,6 +170,8 @@ export function SynkVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }
   const [filter, setFilter] = useState<Filter>("alla");
   const [ensam, setEnsam] = useState<Korning | null>(null);
   const [taBort, setTaBort] = useState<Anslutning | null>(null);
+  // Anslutningen en CSV-export laddas upp till (Ladda upp fil), eller null.
+  const [uppladdning, setUppladdning] = useState<Anslutning | null>(null);
   const [andrar, setAndrar] = useState<string | null>(null);
 
   // Läsrollen och kundbesöket får ingen skapa-dialog via adressen (SK-039): parametern tas bort, inget öppnas.
@@ -430,6 +433,7 @@ export function SynkVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }
                     arbetar={andrar === a.id}
                     andra={(falt, klart) => void andra(a, falt, klart)}
                     taBort={() => setTaBort(a)}
+                    laddaUpp={() => setUppladdning(a)}
                     oppnaKorning={(id) => sattKorning(id)}
                   />
                 ))}
@@ -545,6 +549,16 @@ export function SynkVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }
         }}
       />
 
+      <FilUppladdning
+        anslutning={uppladdning}
+        stang={() => setUppladdning(null)}
+        klar={(svar) => {
+          setUppladdning(null);
+          void hamta();
+          if (svar.run?.id) sattKorning(svar.run.id);
+        }}
+      />
+
       <AlertDialog
         isOpen={taBort != null}
         onOpenChange={(o) => !o && setTaBort(null)}
@@ -576,6 +590,7 @@ function Anslutningskort({
   arbetar,
   andra,
   taBort,
+  laddaUpp,
   oppnaKorning
 }: Readonly<{
   a: Anslutning;
@@ -583,6 +598,8 @@ function Anslutningskort({
   arbetar: boolean;
   andra: (falt: Partial<Pick<Anslutning, "active" | "conflict_rule" | "missing_records" | "include_private_persons">>, klart: Localized) => void;
   taBort: () => void;
+  /** Öppnar Ladda upp fil för anslutningen: en CSV-export in i CRM:et utan utvecklare. */
+  laddaUpp: () => void;
   oppnaKorning: (id: string) => void;
 }>) {
   const { text, locale } = useLocale();
@@ -706,9 +723,19 @@ function Anslutningskort({
           </button>
         ) : (
           <p className="mt-auto rounded-[10px] bg-ink/[0.04] px-3 py-2.5 text-[0.8125rem] text-ink-muted">
-            {text({ sv: "Ingen körning än. Källan startar den över API:t.", en: "No run yet. The source starts it over the API." })}
+            {text({ sv: "Ingen körning än. Källan startar den över API:t, eller ladda upp en CSV-export nedan.", en: "No run yet. The source starts it over the API, or upload a CSV export below." })}
           </p>
         )}
+        {/* Utan utvecklare (Anton 2026-12-04): en export ur kundens eget system går in här, som en körning. */}
+        <Button
+          size="sm"
+          variant="secondary"
+          label={text({ sv: "Ladda upp fil", en: "Upload a file" })}
+          icon={<Icon icon={FileUp} size="sm" />}
+          isDisabled={!skriv.far || !a.active}
+          tooltip={!skriv.far ? (skriv.skal ?? undefined) : !a.active ? text({ sv: "Anslutningen är pausad.", en: "The connection is paused." }) : undefined}
+          onClick={laddaUpp}
+        />
       </article>
     </Card>
   );
@@ -1214,6 +1241,124 @@ function NyAnslutning({ oppen, stang, skapad }: Readonly<{ oppen: boolean; stang
             <HStack justify="end" gap={2}>
               <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" onClick={stang} />
               <Button type="submit" form="crm-ny-anslutning" variant="primary" label={text({ sv: "Skapa anslutningen", en: "Create connection" })} isLoading={sparar} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ladda upp fil
+// ---------------------------------------------------------------------------
+
+/**
+ * En CSV-export in i CRM:et genom anslutningen (Anton 2026-12-04: en kund utan utvecklare ska kunna
+ * koppla sitt eget CRM). Bolag eller personer, en fil i taget; filen blir en körning, som öppnas i
+ * panelen efteråt med utfallet och det som behöver rättas. Samma fil två gånger ändrar ingenting.
+ */
+function FilUppladdning({ anslutning, stang, klar }: Readonly<{ anslutning: Anslutning | null; stang: () => void; klar: (svar: Satssvar) => void }>) {
+  const { text, locale } = useLocale();
+  const visa = useToast();
+  const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
+  const [objekt, setObjekt] = useState<"companies" | "people">("companies");
+  const [fil, setFil] = useState<File | null>(null);
+  const [skickar, setSkickar] = useState(false);
+  const [fel, setFel] = useState<Localized | null>(null);
+  const oppen = anslutning != null;
+
+  useEffect(() => {
+    if (oppen) {
+      setObjekt("companies");
+      setFil(null);
+      setFel(null);
+    }
+  }, [oppen]);
+
+  async function skicka(e: React.FormEvent) {
+    e.preventDefault();
+    if (!anslutning || !fil || skickar) return;
+    if (/\.(xlsx?|numbers)$/i.test(fil.name)) {
+      setFel({ sv: "Excel-filer tas inte emot. Spara bladet som CSV (Arkiv › Spara som › CSV) och ladda upp den.", en: "Excel files are not accepted. Save the sheet as CSV (File › Save as › CSV) and upload that." });
+      return;
+    }
+    setSkickar(true);
+    setFel(null);
+    try {
+      const svar = await crmSynkaFil(objekt, anslutning.name, fil);
+      const c = svar.counts;
+      visa({
+        body: text({
+          sv: `${tal(c.total)} rader: ${tal(c.created)} nya, ${tal(c.updated)} ändrade, ${tal(c.unchanged)} oförändrade, ${tal(c.skipped)} hoppade över.`,
+          en: `${tal(c.total)} rows: ${tal(c.created)} new, ${tal(c.updated)} changed, ${tal(c.unchanged)} unchanged, ${tal(c.skipped)} skipped.`
+        }),
+        uniqueID: "crm-fil-synkad"
+      });
+      klar(svar);
+    } catch (orsak) {
+      setFel(orsak instanceof CrmFel ? orsak.text : { sv: "Filen gick inte att ladda upp.", en: "The file could not be uploaded." });
+    } finally {
+      setSkickar(false);
+    }
+  }
+
+  const namn = anslutning ? systemnamnFor(anslutning) : "";
+  return (
+    <Dialog isOpen={oppen} onOpenChange={(o) => !o && !skickar && stang()} purpose="form" width={520}>
+      <Layout
+        header={<DialogHeader title={text({ sv: `Ladda upp fil till ${namn}`, en: `Upload a file to ${namn}` })} onOpenChange={(o) => !o && !skickar && stang()} />}
+        content={
+          <LayoutContent>
+            <form id="crm-ladda-upp-fil" onSubmit={skicka} noValidate className="flex flex-col gap-5">
+              <p className="text-[0.875rem] text-ink2">
+                {text({
+                  sv: "Exportera bolagen eller personerna ur ert system som CSV, med en rubrikrad. Snajp känner igen de vanliga kolumnnamnen, till exempel namn, organisationsnummer, e-post, telefon och adress, på svenska och engelska.",
+                  en: "Export the companies or people from your system as CSV, with a header row. Snajp recognises the usual column names, for example name, organisation number, email, phone and address, in Swedish and English."
+                })}
+              </p>
+              <Selector
+                label={text({ sv: "Filen innehåller", en: "The file contains" })}
+                value={objekt}
+                onChange={(v) => v && setObjekt(v as "companies" | "people")}
+                options={[
+                  { value: "companies", label: text({ sv: "Bolag", en: "Companies" }) },
+                  { value: "people", label: text({ sv: "Personer", en: "People" }) }
+                ]}
+              />
+              {objekt === "people" ? (
+                <p className="text-[0.8125rem] text-ink-muted">
+                  {text({
+                    sv: "Ladda upp bolagen först. En person kopplas till sitt bolag genom bolagets id eller kundnummer i en egen kolumn.",
+                    en: "Upload the companies first. A person is linked to their company through the company's id or customer number in its own column."
+                  })}
+                </p>
+              ) : null}
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[0.8125rem] font-semibold text-ink">{text({ sv: "Fil (CSV)", en: "File (CSV)" })}</span>
+                <input
+                  type="file"
+                  accept=".csv,.txt,text/csv"
+                  className="text-[0.875rem] text-ink2 file:mr-3 file:rounded-full file:border-0 file:bg-ink/[0.06] file:px-3 file:py-1.5 file:text-[0.8125rem] file:font-medium file:text-ink"
+                  onChange={(e) => {
+                    setFil(e.target.files?.[0] ?? null);
+                    setFel(null);
+                  }}
+                />
+              </label>
+              {fel ? (
+                <p role="alert" className="text-[0.8125rem] text-danger">
+                  {text(fel)}
+                </p>
+              ) : null}
+            </form>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter>
+            <HStack justify="end" gap={2}>
+              <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={skickar} onClick={stang} />
+              <Button type="submit" form="crm-ladda-upp-fil" variant="primary" label={text({ sv: "Ladda upp", en: "Upload" })} icon={<Icon icon={FileUp} size="sm" />} isLoading={skickar} isDisabled={!fil} />
             </HStack>
           </LayoutFooter>
         }

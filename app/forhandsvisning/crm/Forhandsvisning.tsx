@@ -1262,10 +1262,26 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
     ANSLUTNINGAR.push(ny);
     return json(ny, 201);
   }
+  // Ladda upp fil (Synk › anslutningen): CSV:ns rader räknas, och filen blir en avslutad körning, som i API:t.
+  const filsynk = vag.match(/^\/v1\/sync\/(companies|people)$/);
+  if (filsynk && metod === "POST") {
+    const anslutning = ANSLUTNINGAR.find((a) => a.name === url.searchParams.get("connection"));
+    if (!anslutning) return json({ detail: { code: "connection_not_found", message: "The connection does not exist.", meddelande: "Anslutningen finns inte." } }, 404);
+    const innehall = init?.body instanceof Blob ? await init.body.text() : String(init?.body ?? "");
+    const rader = Math.max(innehall.split(/\r?\n/).filter((r) => r.trim()).length - 1, 0);
+    if (rader === 0) return json({ detail: { code: "no_items", message: "The file has no rows below the header.", meddelande: "Filen har inga rader under rubrikraden." } }, 422);
+    const nya = Math.ceil(rader * 0.6);
+    const hoppade = rader > 3 ? 1 : 0;
+    const nu = new Date().toISOString();
+    const k: Korning = { id: `k${KORNINGAR.length + 10}`, connection_id: anslutning.id, mode: "delta", status: "completed", started_by: "api", counts: rakning({ total: rader, created: nya, updated: rader - nya - hoppade, unchanged: 0, skipped: hoppade }), errors: [], error: null, issues: [], support: null, created_at: nu, completed_at: nu };
+    KORNINGAR.unshift(k);
+    anslutning.last_sync_at = nu;
+    return json({ run: k, counts: k.counts });
+  }
   if (vag === "/v1/sync/runs") {
     // Den pågående körningen rör sig mellan hämtningarna, så att förloppet syns.
-    const pagar = KORNINGAR[0];
-    if (pagar.status === "processing") {
+    const pagar = KORNINGAR.find((x) => x.status === "processing");
+    if (pagar) {
       pagar.counts.unchanged += 37;
       pagar.counts.total = Math.max(pagar.counts.total, 900);
       const klart = pagar.counts.created + pagar.counts.updated + pagar.counts.unchanged + pagar.counts.skipped;

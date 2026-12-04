@@ -115,7 +115,11 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
             "externt_id": ["external_id", "externt_id", "id", "kundnummer", "customer_number", "kundnr", "kund_id",
                            "customer_id", "customer_no", "account_id", "account_number"],
             "uppdaterad": ["updated_at", "uppdaterad", "modified", "andrad"],
-            "raderad": ["deleted", "raderad", "archived"],
+            # En kolumn som säger att kunden INTE är aktiv ("Aktiv: Nej", Excels FALSKT) gör posten
+            # raderad, som hos Fortnox och Visma. Förut skapades inaktiva kunder ur en egen export.
+            "raderad": ["deleted", "raderad", "archived",
+                        {"fran": "active", "uppslag": _INTE_AKTIV}, {"fran": "aktiv", "uppslag": _INTE_AKTIV},
+                        {"fran": "is_active", "uppslag": _INTE_AKTIV}],
             "namn": ["name", "namn", "company_name", "company", "foretag", "företag",
                      "foretagsnamn", "företagsnamn", "bolagsnamn", "kundnamn", "kund",
                      "firma", "firmanamn", "bolag", "account_name", "organisation", "organization"],
@@ -162,7 +166,11 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
         "person": {
             "externt_id": ["external_id", "externt_id", "id", "kontakt_id", "contact_id", "person_id"],
             "uppdaterad": ["updated_at", "uppdaterad", "modified"],
-            "raderad": ["deleted", "raderad", "archived"],
+            # En kolumn som säger att kunden INTE är aktiv ("Aktiv: Nej", Excels FALSKT) gör posten
+            # raderad, som hos Fortnox och Visma. Förut skapades inaktiva kunder ur en egen export.
+            "raderad": ["deleted", "raderad", "archived",
+                        {"fran": "active", "uppslag": _INTE_AKTIV}, {"fran": "aktiv", "uppslag": _INTE_AKTIV},
+                        {"fran": "is_active", "uppslag": _INTE_AKTIV}],
             "fornamn": ["first_name", "fornamn", "förnamn", "given_name", "tilltalsnamn"],
             "efternamn": ["last_name", "efternamn", "surname", "family_name"],
             "namn": ["name", "namn", "full_name", "kontaktperson", "kontakt", "kontaktnamn", "contact",

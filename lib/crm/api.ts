@@ -284,6 +284,28 @@ export async function crmLaddaUpp(fil: File, koppling: Partial<Record<"company_i
   return tolka<Bilaga>(svar);
 }
 
+/** Svaret på en sats till synken (`_sats_ut` i snajp-support/app/api/crm_v1.py). */
+export type Satssvar = {
+  run: Korning | null;
+  counts: { total: number; created: number; updated: number; unchanged: number; skipped: number; conflicts: number; removed: number };
+};
+
+/**
+ * En CSV-export in i CRM:et genom en anslutning (`POST /v1/sync/companies|people?connection=`), en
+ * avslutad körning per fil. Filen skickas som den är, så att backenden läser dess teckenkodning
+ * (app/api/snajp-support/crm/v1/sync). Samma fil två gånger ändrar ingenting (källans id, annars orgnr).
+ */
+export async function crmSynkaFil(objekt: "companies" | "people", anslutning: string, fil: File): Promise<Satssvar> {
+  const typ = fil.type && !/excel|spreadsheet/i.test(fil.type) ? fil.type : "text/csv";
+  const svar = await fetch(`/api/snajp-support/crm/v1/sync/${objekt}?connection=${encodeURIComponent(anslutning)}`, {
+    method: "POST",
+    body: fil,
+    headers: { "Content-Type": typ },
+    cache: "no-store"
+  });
+  return tolka<Satssvar>(svar);
+}
+
 /** Svaret som värde, eller ett `CrmFel` med API:ts text på båda språken. */
 async function tolka<T>(svar: Response): Promise<T> {
   if (svar.status === 204) return null as T;
