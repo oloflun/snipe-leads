@@ -92,6 +92,9 @@ def adminvy(arende: dict[str, Any]) -> dict[str, Any]:
             "hande": arende["hande"],
             "vantade": arende.get("vantade") or "",
             "har_bild": bool(arende.get("har_bild")),
+            # Lägesbilden (migration 180): paket, tillägg, roll och sidans val när
+            # felet rapporterades. Bara uppräkningar; kunden ser den inte i sin vy.
+            "lage": arende.get("lage"),
             # En demoförfrågan från /boka-demo (app/demoforfragan.py), inte en felrapport:
             # adminytan räknar den för sig och stänger den utan meddelande till någon kund.
             "demoforfragan": _ar_demoforfragan(arende),

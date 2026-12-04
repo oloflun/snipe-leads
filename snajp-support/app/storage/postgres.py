@@ -6564,7 +6564,7 @@ class PostgresStorage:
         a.id, a.nummer, a.status, a.rapportor_user_id, a.rapportor_namn,
         a.kund_workspace_id, a.kund_tenant_slug, a.vy, a.roll, a.besok_av_admin,
         a.sida, a.gjorde, a.hande, a.vantade, (a.bild is not null) as har_bild,
-        a.testversion_url, a.created_at, a.updated_at
+        a.testversion_url, a.created_at, a.updated_at, a.lage
     """
 
     async def _plattformsarenden_med_handelser(
@@ -6587,7 +6587,8 @@ class PostgresStorage:
             per_arende.setdefault(str(h["arende_id"]), []).append(_row(h))
         ut = []
         for r in arenden:
-            rad = _row(r)
+            # Lägesbilden (migration 180) är jsonb och kommer som text.
+            rad = _avkoda_jsonb(_row(r), "lage")
             rad["handelser"] = per_arende.get(rad["id"], [])
             ut.append(rad)
         return ut
@@ -6606,8 +6607,9 @@ class PostgresStorage:
                             insert into plattformsarenden
                               (nummer, rapportor_user_id, rapportor_namn, kund_workspace_id,
                                kund_tenant_slug, vy, roll, besok_av_admin, sida, gjorde, hande,
-                               vantade, bild)
-                            values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                               vantade, bild, lage)
+                            values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                                    $14::jsonb)
                             returning id
                             """,
                             nytt_arendenummer(),
@@ -6623,6 +6625,7 @@ class PostgresStorage:
                             falt["hande"],
                             falt.get("vantade") or "",
                             falt.get("bild"),
+                            json.dumps(falt["lage"]) if falt.get("lage") else None,
                         )
                         await conn.execute(
                             """

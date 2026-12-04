@@ -4835,6 +4835,8 @@ class MemoryStorage:
             "vantade": falt.get("vantade") or "",
             "bild": falt.get("bild"),
             "testversion_url": None,
+            # Lägesbilden (migration 180): ett objekt med bara uppräkningar, eller None.
+            "lage": dict(falt["lage"]) if falt.get("lage") else None,
             "created_at": nu,
             "updated_at": nu,
             "_ordning": len(lager),

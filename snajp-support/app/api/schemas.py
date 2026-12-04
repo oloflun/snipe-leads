@@ -12,6 +12,90 @@ class Attachment(BaseModel):
     data_url: str = Field(..., description="Bild som data-URL (data:image/...;base64,...)")
 
 
+#: Hjälpens lägesbild (planen docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md, del J1).
+#: Samma listor som lib/snajp/hjalplage.ts; tests/test_hjalp_lage.py fäller när de
+#: glider isär. Bara värden ur listorna och sant eller falskt: inget namn, ingen
+#: adress, inget id. Raderna agenten läser byggs ur fasta tabeller i
+#: app/tenants/snajp_hjalp.py (lageblock).
+LAGE_SIDVAL: dict[str, tuple[str, ...]] = {
+    "flik": (
+        "profil", "saljer", "automation", "overlamning", "utskick", "onskemal", "regler", "artiklar", "forslag",
+        "oversikt", "personer", "affarer", "moten", "mejl", "historik", "filer", "kalla", "leads", "bortvalda",
+        "agentprofil", "uppgifter", "underlag", "flytt", "korningar", "handelser", "testkorningar", "kostnad",
+    ),
+    "vy": (
+        "kampanjer", "erbjudanden", "alla", "inkommande", "att_gora", "listor", "saljlista", "kunder", "vantar",
+        "nasta", "skickade", "granska", "snart", "skickat", "historik", "domar", "oversikt", "leads", "bortvalda",
+    ),
+    "steg": ("alla", "utkast", "svarat", "mote", "aterkom", "ej_intresserad", "kontakta_inte"),
+    "lager": ("alla", "support", "leads"),
+    "lista": ("aterkoppling", "ring"),
+    "niva": ("error", "warning", "info"),
+    "urval": ("alla", "granska", "klara"),
+}
+LAGE_PANELER: tuple[str, ...] = (
+    "lead", "bolag", "person", "affar", "uppgift", "trad", "mejl", "utkast", "korning", "samtal", "arende",
+    "kampanj", "erbjudande", "artikel", "forslag", "kanal", "integration", "webhook", "kvitto", "kund", "felrapport",
+)
+LAGE_PRODUKTER: tuple[str, ...] = ("leads", "support", "bookkeeping")
+#: lib/addons.ts: addonKeys.
+LAGE_TILLAGG: tuple[str, ...] = (
+    "inbox", "vision", "kb_autoingest", "multilang", "own_domain", "reports", "leadlists", "crm", "webblank",
+)
+LAGE_ROLLER: tuple[str, ...] = ("agare", "medlem", "lasare", "plattformsadmin")
+LAGE_VYER: tuple[str, ...] = ("kund", "demo", "besok")
+LAGE_SPRAK: tuple[str, ...] = ("sv", "en")
+
+
+class HjalpSidval(BaseModel):
+    """Det som är valt på sidan: en parameter, ett värde ur listan. Okända fält förbjudna."""
+
+    model_config = {"extra": "forbid"}
+
+    flik: Literal[LAGE_SIDVAL["flik"]] | None = None  # type: ignore[valid-type]
+    vy: Literal[LAGE_SIDVAL["vy"]] | None = None  # type: ignore[valid-type]
+    steg: Literal[LAGE_SIDVAL["steg"]] | None = None  # type: ignore[valid-type]
+    lager: Literal[LAGE_SIDVAL["lager"]] | None = None  # type: ignore[valid-type]
+    lista: Literal[LAGE_SIDVAL["lista"]] | None = None  # type: ignore[valid-type]
+    niva: Literal[LAGE_SIDVAL["niva"]] | None = None  # type: ignore[valid-type]
+    urval: Literal[LAGE_SIDVAL["urval"]] | None = None  # type: ignore[valid-type]
+
+
+class HjalpLage(BaseModel):
+    """Hjälpens lägesbild, byggd av Next-servern ur sessionen (lib/snajp/hjalp.ts: hjalpLage).
+
+    Bara uppräkningar och sant eller falskt, och okända fält förbjudna: ett fält
+    som någon lägger till i Next utan att lägga det här fäller modellen i stället
+    för att tyst nå agenten. Längdtaken håller listorna till det listorna rymmer."""
+
+    model_config = {"extra": "forbid"}
+
+    produkter: list[Literal[LAGE_PRODUKTER]] = Field(default_factory=list, max_length=len(LAGE_PRODUKTER))  # type: ignore[valid-type]
+    tillagg: list[Literal[LAGE_TILLAGG]] = Field(default_factory=list, max_length=len(LAGE_TILLAGG))  # type: ignore[valid-type]
+    roll: Literal[LAGE_ROLLER] = "medlem"  # type: ignore[valid-type]
+    testkonto: bool = False
+    vy: Literal[LAGE_VYER] = "kund"  # type: ignore[valid-type]
+    sprak: Literal[LAGE_SPRAK] = "sv"  # type: ignore[valid-type]
+    sidan: HjalpSidval = Field(default_factory=HjalpSidval)
+    paneler: list[Literal[LAGE_PANELER]] = Field(default_factory=list, max_length=len(LAGE_PANELER))  # type: ignore[valid-type]
+
+
+def _lage_eller_inget(varde: object, handler) -> HjalpLage | None:
+    """En lägesbild som inte håller blir ingen lägesbild, aldrig ett 422.
+
+    Fältet är frivilligt, och frågan eller felrapporten ska gå fram också när
+    Next skickar något modellen inte känner (en ny flik före backenden). Då
+    vet agenten mindre, men ingenting ur ett okänt fält når den."""
+    from pydantic import ValidationError
+
+    if varde is None:
+        return None
+    try:
+        return handler(varde)
+    except ValidationError:
+        return None
+
+
 class ChatRequest(BaseModel):
     #: Ett nytt fält här ska klassas i lib/snajp/anonymChatt.ts: får en besökare
     #: i den publika chatten sätta det, eller tar den anonyma vägen bort det?
@@ -50,6 +134,16 @@ class ChatRequest(BaseModel):
     #: upp gränssnittet och sidans namn i en fast tabell. Sökvägen själv når
     #: aldrig prompten.
     sida: str = ""
+    #: 2026-12-04: hjälpens lägesbild (HjalpLage ovan, planen del J1). Sätts bara
+    #: av hjälpens egen väg i Next, och den anonyma vägen tar bort den
+    #: (lib/snajp/anonymChatt.ts). Bara hjälpens kund läser den
+    #: (app/tenants/snajp_hjalp.py: lageblock).
+    lage: HjalpLage | None = None
+
+    @field_validator("lage", mode="wrap")
+    @classmethod
+    def _lagesbilden_faller_aldrig_chatten(cls, varde: object, handler) -> HjalpLage | None:
+        return _lage_eller_inget(varde, handler)
 
     @field_validator("sida", mode="before")
     @classmethod
@@ -969,6 +1063,14 @@ class PlattformsarendeRequest(BaseModel):
     vantade: str = Field(default="", max_length=4000)
     #: Data-URL, samma tak och samma kontroll som chattens bilagor (chat.py).
     bild: str | None = None
+    #: Samma lägesbild som chatten (migration 180), så att den som rättar felet
+    #: ser paket, tillägg, roll och vad som var valt på sidan.
+    lage: HjalpLage | None = None
+
+    @field_validator("lage", mode="wrap")
+    @classmethod
+    def _lagesbilden_faller_aldrig_rapporten(cls, varde: object, handler) -> HjalpLage | None:
+        return _lage_eller_inget(varde, handler)
 
     @field_validator("sida")
     @classmethod

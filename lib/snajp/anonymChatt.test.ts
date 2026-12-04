@@ -39,9 +39,18 @@ test("en besökare har ingen sida i Hjälp och fel", () => {
   assert.equal("sida" in kropp, false);
 });
 
+test("en besökare kan inte sätta hjälpens lägesbild och ge sig själv en roll", () => {
+  const kropp: Record<string, unknown> = {
+    message: "Varför är knappen grå?",
+    lage: { produkter: ["leads"], tillagg: ["crm"], roll: "plattformsadmin", testkonto: false, vy: "kund", sprak: "sv" }
+  };
+  assert.equal(rensaAnonymChatt(kropp), true);
+  assert.equal("lage" in kropp, false);
+});
+
 test("fälten tas bort oavsett värde, också falskt och skräp", () => {
   for (const varde of [false, 0, "", null, "true", { a: 1 }]) {
-    const kropp: Record<string, unknown> = { message: "hej", is_test: varde, arbetsyta: varde, sida: varde };
+    const kropp: Record<string, unknown> = { message: "hej", is_test: varde, arbetsyta: varde, sida: varde, lage: varde };
     assert.equal(rensaAnonymChatt(kropp), true);
     assert.deepEqual(Object.keys(kropp), ["message"]);
   }

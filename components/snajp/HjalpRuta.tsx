@@ -344,6 +344,11 @@ const T = {
   rollen: { sv: "Din roll i arbetsytan", en: "Your role in the workspace" },
   rollLasare: { sv: "Läsbehörighet", en: "Read access" },
   rollMedlem: { sv: "Ägare eller medlem", en: "Owner or member" },
+  laget: { sv: "Läget", en: "Context" },
+  lagetVad: {
+    sv: "Paket, tillägg, vald flik och om kontot är ett testkonto",
+    en: "Plan, add-ons, selected tab and whether the account is a test account"
+  },
   skicka: { sv: "Skicka", en: "Send" },
   skickar: { sv: "Skickar…", en: "Sending…" },
   fyllNagot: { sv: "Fyll i minst ett av fälten.", en: "Fill in at least one of the fields." },
@@ -566,9 +571,12 @@ function FelKort({
   const { text, locale } = useLocale();
   const id = useId();
   const filRef = useRef<HTMLInputElement>(null);
-  // Sidan och tiden som skickas med, så som kunden ser dem. Bara sökvägen:
-  // söksträngen kan bära ett id eller en token och lämnar aldrig webbläsaren.
+  // Sidan och tiden som skickas med, så som kunden ser dem. Sökvägen visas och
+  // sparas. Söksträngen följer med till servern, som bara behåller värden ur
+  // fasta listor (fliken, vyn) och gör ett id till att en panel är öppen
+  // (lib/snajp/hjalplage.ts); den visas inte och sparas aldrig som den är.
   const [sida] = useState(() => (typeof window === "undefined" ? "/" : window.location.pathname.slice(0, 300)));
+  const [sok] = useState(() => (typeof window === "undefined" ? "" : window.location.search.slice(0, 1000)));
   const [nu, setNu] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNu(new Date()), 30_000);
@@ -606,6 +614,8 @@ function FelKort({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sida,
+          sok,
+          sprak: locale,
           gjorde: kort.gjorde,
           hande: kort.hande,
           vantade: kort.vantade,
@@ -695,6 +705,8 @@ function FelKort({
           <dd>{tidText(nu.toISOString(), locale)}</dd>
           <dt>{text(T.rollen)}</dt>
           <dd>{arLasare ? text(T.rollLasare) : text(T.rollMedlem)}</dd>
+          <dt>{text(T.laget)}</dt>
+          <dd>{text(T.lagetVad)}</dd>
         </dl>
       </div>
 

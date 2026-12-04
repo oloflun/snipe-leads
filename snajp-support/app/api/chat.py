@@ -133,6 +133,7 @@ async def _process(
                 is_test=request.is_test,
                 arbetsyta=request.arbetsyta,
                 sida=request.sida,
+                lage=request.lage.model_dump() if request.lage else None,
                 forlopp=lambda steg: app_state.jobs.annotate(job_id, steg=steg),
             )
         # Bokför de LLM-anrop körningen FAKTISKT gjorde — ett steg är ett
@@ -317,6 +318,9 @@ async def hantera_strom_jobb(app_state, payload: dict[str, Any]) -> None:
         is_test=bool(payload.get("is_test")),
         arbetsyta=bool(payload.get("arbetsyta")),
         sida=str(payload.get("sida") or "")[:300],
+        # Hjälpens lägesbild (2026-12-04): valideras igen här, och en som inte
+        # håller blir ingen (schemas.HjalpLage).
+        lage=payload.get("lage"),
     )
     # x-snajp-user/is_demo gick igenom strömmen som RÅA primitiver (aldrig
     # ett Scope-objekt, se chat() nedan) — scopes byggs om här, exakt som de
@@ -653,6 +657,8 @@ async def _ta_emot(
                 "arbetsyta": payload.arbetsyta,
                 # Samma regel: fältet måste med här OCH i rekonstruktionen.
                 "sida": payload.sida,
+                # Hjälpens lägesbild (2026-12-04), samma regel. Bara uppräkningar.
+                "lage": payload.lage.model_dump() if payload.lage else None,
             }
         )
         try:

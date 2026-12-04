@@ -1051,6 +1051,11 @@ async def run_support_agent(
     # gränssnittet avgör vilka artiklar agenten får se, och sidans namn går
     # med i ärendekontexten och i sökfrågan. Tom = oförändrat beteende.
     sida: str = "",
+    # 2026-12-04: hjälpens lägesbild (paket, tillägg, roll, testkonto och sidans
+    # val), redan prövad mot listorna i schemas.HjalpLage. Bara hjälpens egen kund
+    # läser den, och bara genom fasta tabeller (snajp_hjalp.lageblock). None =
+    # oförändrat beteende.
+    lage: dict[str, Any] | None = None,
     # 2026-11-10: anropas med stegets namn före varje modellanrop, så att
     # chatten kan visa vad agenten gör (step_runner.RunTrace.vid_steg).
     forlopp: Callable[[str], Awaitable[None]] | None = None,
@@ -1345,9 +1350,16 @@ async def run_support_agent(
     # från klienten skrivs aldrig in i prompten.
     kb_urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
     sidord = ""
+    lageblock = ""
     if hjalpfraga:
         hjalpyta, sidnamn = snajp_hjalp.plats(sida)
         case_context = f"{case_context}\n\n{snajp_hjalp.ytblock(hjalpyta, sidnamn)}"
+        # Lägesbilden (2026-12-04, planen del J1): vår egen text ur fasta tabeller,
+        # byggd ur inloggningen och inte ur kundens meddelande. Läggs i faktagrindens
+        # källor nedan, som arbetsytans siffror.
+        lageblock = snajp_hjalp.lageblock(lage)
+        if lageblock:
+            case_context = f"{case_context}\n\n{lageblock}"
         if hjalpyta:
             kb_urval = functools.partial(snajp_hjalp.for_ytan, yta=hjalpyta)
             sidord = snajp_hjalp.sokord(sidnamn)
@@ -2358,6 +2370,10 @@ async def run_support_agent(
         # nyckeltal ska inte strykas som ostött.
         if sifferblock:
             kallor.append(Kalla("ARBETSYTA", sifferblock, "kordata"))
+        # Hjälpens lägesbild är också vår egen text: "du har läsbehörighet" ska
+        # inte strykas som ostött.
+        if lageblock:
+            kallor.append(Kalla("LAGE", lageblock, "lage"))
         # Hela nivån i ett anrop (support_faktagrind.grinda): i citatläget
         # (INV-GROUND-003) bygger grinden svaret av källans meningar och
         # dömer sedan exakt den texten.
