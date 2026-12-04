@@ -37,6 +37,10 @@ Det som är ett val gjort av agenten står som det.
   (den kodande sessionens resultat är en ändringsbegäran på dess gren, granskarens utslag en kommentar i
   fast form från en namngiven inloggning), och en fil utanför en fast tabell från fil till vy gör att
   ändringen aldrig kan släppas utan en människa. Dirigenten är inte inkopplad i uppstarten och `KA_PA` är av.
+- **Del F0 steg 8, startsidan:** ingenting är inlagt på marknadssidan, eftersom kalenderkopplingen inte är
+  granskad av Google eller verifierad hos Microsoft. Kontrollerat: sidfoten på startsidan länkar till
+  integritetspolicyn. Den färdiga texten, svenska och engelska, står i
+  `docs/kalender/verifiering/startsidans-text.md` att lägga in den dag kopplingen är godkänd.
 
 **Det som fortfarande kräver Antons konton och beslut:** rutinerna och molnmiljön hos Claude Code, appen hos
 GitHub och grenskyddet (L0 till L2), projektnyckeln hos Railway, var granskarens bilder ska lagras, och
