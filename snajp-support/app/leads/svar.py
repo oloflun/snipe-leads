@@ -413,8 +413,10 @@ async def hantera_prospektsvar(
                 "mote (objekt, alltid med, inga andra fält): tider (lista, högst fem, bara tider "
                 "prospektet själv nämner för ett möte: varje tid är {uttryck: orden ur svaret exakt "
                 "som de står, start: din tolkning som lokal tid ÅÅÅÅ-MM-DDTHH:MM, slut: samma form "
-                "eller null, slag: exakt|fonster|dag}; ett frånvaromeddelandes datum är ingen "
-                "mötestid), accepterar_forslag (numret på vårt förslag nedan som prospektet tackar "
+                "eller null, slag: exakt|fonster|dag}; en dag med en dagdel (\"torsdag eftermiddag\", "
+                "\"Friday afternoon\") eller ett klockintervall är en tid med slag fonster och både "
+                "start och slut; ta med dagen i uttrycket när den står i samma mening; ett "
+                "frånvaromeddelandes datum är ingen mötestid), accepterar_forslag (numret på vårt förslag nedan som prospektet tackar "
                 "ja till, eller null), form (teams|meet|telefon|besok|lank eller null), "
                 "avbokning (bool: prospektet ställer in ett möte), ombokning (bool: prospektet "
                 "vill flytta ett möte), extra_deltagare (lista med namn eller adresser som "
@@ -463,6 +465,25 @@ async def hantera_prospektsvar(
     # Mötesblocket (del E steg 5), validerat i kod. Ett block som inte håller
     # formen ger inget möte, och en människa avgör som förut.
     utlasning, blockfel = moten.las_utlasning(klassificering.get("mote"))
+    # Ombokningen avgörs i kod (rättelsen efter mätningen 2026-12-04): modellens
+    # flagga gäller bara när svaret ber om en annan tid med ord, och med ett
+    # bokat möte i tråden räcker en ny utläst tid. Kallade modellen svaret
+    # "återkom" men det ber om en ny tid som koden godtar, är det ett ja till
+    # ett möte på en annan tid: grenen positivt, där mötet förhandlas. Inget
+    # bekräftas lättare av det: mötet blir bekräftat bara genom moten.py.
+    try:
+        aktivt_fore = await storage.aktivt_mote(tenant_id, thread_id)
+    except Exception:  # noqa: BLE001 — utan mötet gäller bara texten och flaggan
+        aktivt_fore = None
+    ombokning = moten.ar_ombokning(utlasning, body, aktivt=aktivt_fore)
+    if ombokning != utlasning.ombokning:
+        utlasning = utlasning.model_copy(update={"ombokning": ombokning})
+    if klass == "aterkom" and ombokning and moten.godtagen_tid(
+        utlasning, body=body, mottaget=mottaget, installningar=motesinst
+    ) is not None:
+        klass = "positivt"
+        utfall["klass"] = klass
+        utfall["klass_av_kod"] = "ombokning"
     # Prospektets kalenderinbjudan (del E steg 11). En inställd händelse ur
     # prospektets egen inbjudan i tråden är en avbokning, oavsett vad texten säger.
     inbjudan, inbjudan_fel = moten.valj_inbjudan(inbjudningar)

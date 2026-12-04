@@ -476,3 +476,137 @@ def test_forslagen_foljer_motestiderna():
     # Fredag kväll: nästa förslag är på måndag.
     fredag = datetime(2026, 12, 11, 18, 0, tzinfo=STHLM)
     assert moten.foresla_tider(INST, fran=fredag)[0][0].astimezone(STHLM).weekday() == 0
+
+
+# -- Rättelsen efter mätningen 2026-12-04 (svarsklass: fönster 2 av 5, ombokning 0 av 2) --
+#
+# Svaren står ordagrant ur evals/svarsklass.json. Ankaret är mätningens: fredag
+# 4 december 2026 kl 15.16 svensk tid. Modellens utläsning är de former den
+# kan ge; koden ska ge samma tid utan modell.
+
+MATNING = datetime(2026, 12, 4, 15, 16, tzinfo=STHLM)
+FONSTER_IMORGON = "Hej! Imorgon förmiddag funkar mellan 09:30 - 12:00. Ring gärna då."
+FONSTER_TORSDAG = "Låter intressant. Torsdag eftermiddag passar mig bra."
+FONSTER_FREDAG = "Happy to talk. Friday afternoon is best for me."
+NASTA_VECKA = "Nästa vecka passar bättre, tisdag kl 10 till exempel."
+OMBOKNING_SV = "Vi behöver tyvärr flytta mötet. Går det på fredag kl 13 i stället?"
+OMBOKNING_EN = "Something came up. Can we move it to Thursday at 3pm instead?"
+
+
+@pytest.mark.parametrize("body,vantat", [
+    (FONSTER_IMORGON, ("2026-12-05T09:30", "2026-12-05T12:00", "fonster")),
+    (FONSTER_TORSDAG, ("2026-12-10T13:00", "2026-12-10T17:00", "fonster")),
+    (FONSTER_FREDAG, ("2026-12-11T13:00", "2026-12-11T17:00", "fonster")),
+    (NASTA_VECKA, ("2026-12-08T10:00", "2026-12-08T10:30", "exakt")),
+    (OMBOKNING_SV, ("2026-12-11T13:00", "2026-12-11T13:30", "exakt")),
+    (OMBOKNING_EN, ("2026-12-10T15:00", "2026-12-10T15:30", "exakt")),
+])
+def test_tolken_klarar_svitens_svar(body, vantat):
+    from app.leads.tidsuttryck import tolka
+
+    [t] = [x for x in tolka(body, mottaget=MATNING) if x.slag != "dag"]
+    lokal = lambda d: d.astimezone(STHLM).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
+    assert (lokal(t.start), lokal(t.slut), t.slag) == vantat
+
+
+@pytest.mark.parametrize("uttryck,start,slut", [
+    # Hela meningen, som facit.
+    ("Imorgon förmiddag funkar mellan 09:30 - 12:00", "2026-12-05T09:30", "2026-12-05T12:00"),
+    # Intervallet utan dag: dagen står tidigare i samma mening (felet i mätningen).
+    ("mellan 09:30 - 12:00", "2026-12-05T09:30", "2026-12-05T12:00"),
+    # Dagdelen med intervallets tider: det uttryckliga intervallet går före förmiddagens 9–12.
+    ("Imorgon förmiddag", "2026-12-05T09:30", "2026-12-05T12:00"),
+    # Dagdelens standard från modellen: snittet med textens intervall, det snävare.
+    ("Imorgon förmiddag", "2026-12-05T09:00", "2026-12-05T12:00"),
+])
+def test_fonstret_i_antons_exempel_godtas_i_alla_modellens_former(uttryck, start, slut):
+    tolkning, fel = moten.prova_utlast_tid(
+        moten.UtlastTid(uttryck=uttryck, start=start, slut=slut, slag="fonster"),
+        body=FONSTER_IMORGON, mottaget=MATNING, installningar=INST,
+    )
+    assert fel is None
+    assert (tolkning.start, tolkning.slut) == (
+        datetime(2026, 12, 5, 9, 30, tzinfo=STHLM), datetime(2026, 12, 5, 12, 0, tzinfo=STHLM)
+    )
+
+
+@pytest.mark.parametrize("body,uttryck,start,slut", [
+    (FONSTER_TORSDAG, "Torsdag eftermiddag", "2026-12-10T13:00", "2026-12-10T17:00"),
+    (FONSTER_FREDAG, "Friday afternoon", "2026-12-11T13:00", "2026-12-11T17:00"),
+    # Modellen ger ett snävare fönster inom eftermiddagen: snittet gäller.
+    (FONSTER_FREDAG, "Friday afternoon", "2026-12-11T14:00", "2026-12-11T16:00"),
+])
+def test_dagdelens_fonster_godtas(body, uttryck, start, slut):
+    tolkning, fel = moten.prova_utlast_tid(
+        moten.UtlastTid(uttryck=uttryck, start=start, slut=slut, slag="fonster"),
+        body=body, mottaget=MATNING, installningar=INST,
+    )
+    assert fel is None
+    assert tolkning.start == datetime.fromisoformat(start).replace(tzinfo=STHLM)
+    assert tolkning.slut == datetime.fromisoformat(slut).replace(tzinfo=STHLM)
+
+
+@pytest.mark.parametrize("body,tid,skal", [
+    # Fel dag: fönstren överlappar inte, ingen tid.
+    (FONSTER_IMORGON, {"uttryck": "mellan 09:30 - 12:00", "start": "2026-12-07T09:30", "slut": "2026-12-07T12:00", "slag": "fonster"}, "koden_tolkar_inte_uttrycket"),
+    # Rätt dag, men fönstret ligger utanför textens: ingen tid.
+    (FONSTER_IMORGON, {"uttryck": "Imorgon förmiddag", "start": "2026-12-05T13:00", "slut": "2026-12-05T15:00", "slag": "fonster"}, "tolkningarna_gar_isar"),
+    # En exakt tid får aldrig ett snitt: starten ska vara densamma.
+    (NASTA_VECKA, {"uttryck": "tisdag kl 10", "start": "2026-12-08T10:30", "slag": "exakt"}, "tolkningarna_gar_isar"),
+    # Nekande ord i meningen står kvar.
+    ("Imorgon förmiddag funkar inte, mellan 09:30 - 12:00 är fullt.",
+     {"uttryck": "mellan 09:30 - 12:00", "start": "2026-12-05T09:30", "slut": "2026-12-05T12:00", "slag": "fonster"}, "nekande_i_meningen"),
+])
+def test_fonsterregeln_godtar_inte_mer_an_texten_medger(body, tid, skal):
+    tolkning, fel = moten.prova_utlast_tid(moten.UtlastTid(**tid), body=body, mottaget=MATNING, installningar=INST)
+    assert tolkning is None and fel == skal
+
+
+def test_nasta_vecka_tisdag_ar_ingen_ombokning_men_tiden_godtas():
+    utlasning = moten.MotesUtlasning(
+        tider=[moten.UtlastTid(uttryck="Nästa vecka passar bättre, tisdag kl 10", start="2026-12-08T10:00")],
+        ombokning=True,
+    )
+    assert moten.ar_ombokning(utlasning, NASTA_VECKA, aktivt=None) is False
+    assert moten.godtagen_tid(utlasning, body=NASTA_VECKA, mottaget=MATNING, installningar=INST) is not None
+
+
+def test_ombokningen_avgors_av_texten_och_motet():
+    flagga = moten.MotesUtlasning(ombokning=True)
+    assert moten.ar_ombokning(flagga, OMBOKNING_SV, aktivt=None)
+    assert moten.ar_ombokning(flagga, OMBOKNING_EN, aktivt=None)
+    # Utan modellens flagga: en ny tid och ett bokat möte i tråden räcker.
+    ny_tid = moten.MotesUtlasning(tider=[moten.UtlastTid(uttryck="Thursday at 3pm", start="2026-12-10T15:00")])
+    assert moten.ar_ombokning(ny_tid, OMBOKNING_EN, aktivt={"lage": "bekraftad"})
+    assert not moten.ar_ombokning(ny_tid, OMBOKNING_EN, aktivt=None)
+    assert not moten.ar_ombokning(ny_tid, OMBOKNING_EN, aktivt={"lage": "avbokad"})
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("body,uttryck,start", [
+    (OMBOKNING_EN, "Thursday at 3pm", "2026-12-10T15:00"),
+    (OMBOKNING_SV, "fredag kl 13", "2026-12-11T13:00"),
+])
+async def test_ombokning_som_modellen_kallade_aterkom_blir_ett_mote_som_forhandlas(body, uttryck, start):
+    """en-reschedule föll i båda körningarna: klassen aterkom, och tiden
+    lästes aldrig. Koden avgör nu: en ombokning med en tid koden godtar går
+    grenen positivt, där mötet förhandlas. Det blir aldrig bekräftat av det."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, body, _klass(
+        {"tider": [{"uttryck": uttryck, "start": start}], "ombokning": True}, klass="aterkom",
+    ), mottaget=MATNING)
+    assert resultat["klass"] == "positivt" and resultat["klass_av_kod"] == "ombokning"
+    assert resultat["mote"]["godkand"] is True and resultat["mote"]["ombokning"] is True
+    assert resultat["mote"]["lage"] == "forhandlas"
+    assert all(m["lage"] != "bekraftad" for m in storage.lead_moten)
+
+
+@pytest.mark.anyio
+async def test_aterkom_utan_ord_om_flytt_star_kvar_som_aterkom():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, "Vi har inte tid just nu, hör av er i vår. Kanske torsdag kl 15.", _klass(
+        {"tider": [{"uttryck": "torsdag kl 15", "start": "2026-12-10T15:00"}], "ombokning": True}, klass="aterkom",
+    ), mottaget=MATNING)
+    assert resultat["klass"] == "aterkom" and "klass_av_kod" not in resultat

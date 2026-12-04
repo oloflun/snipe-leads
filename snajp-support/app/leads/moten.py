@@ -231,6 +231,114 @@ def _lokal(text: str | None, zonen: ZoneInfo) -> datetime | None:
     return t.replace(tzinfo=zonen) if t.tzinfo is None else t.astimezone(zonen)
 
 
+#: Ord som ber om en annan tid för ett möte. Kodens prövning av modellens
+#: ombokningsflagga (rättelsen efter mätningen 2026-12-04).
+_FLYTTA = re.compile(
+    r"\b(?:flytta\w*|boka\s+om|omboka\w*|byta\s+tid|ändra\s+tid\w*|ny\s+tid|annan\s+tid|i\s+stället|istället|"
+    r"move|moving|reschedul\w*|instead|another\s+time|different\s+time|push\s+(?:it|the\s+meeting))\b",
+    re.IGNORECASE,
+)
+
+
+def ar_ombokning(utlasning: MotesUtlasning, body: str, *, aktivt: dict[str, Any] | None) -> bool:
+    """Ber svaret om en annan tid för ett möte? Koden avgör, modellen läser.
+
+    Svaret måste säga det med ord (flytta, boka om, i stället, move,
+    reschedule, instead …). Då räcker modellens flagga, eller, när tråden har
+    ett bokat möte, att modellen läst ut en ny tid. Modellens flagga utan
+    sådana ord gäller inte: "nästa vecka passar bättre" är ett förslag, ingen
+    ombokning."""
+    if not _FLYTTA.search(body or ""):
+        return False
+    if utlasning.ombokning:
+        return True
+    return bool(aktivt) and aktivt.get("lage") in BOKADE + ("ombokas",) and bool(utlasning.tider)
+
+
+def godtagen_tid(
+    utlasning: MotesUtlasning, *, body: str, mottaget: datetime, installningar: dict[str, Any]
+) -> Tolkning | None:
+    """Den enda tid i utläsningen som koden godtar (prova_utlast_tid), eller None."""
+    godtagna = [
+        t for t in (
+            prova_utlast_tid(x, body=body, mottaget=mottaget, installningar=installningar)[0] for x in utlasning.tider
+        ) if t is not None
+    ]
+    return godtagna[0] if len(godtagna) == 1 else None
+
+
+def _kodens_tid(
+    tid: UtlastTid,
+    *,
+    body: str,
+    mottaget: datetime,
+    installningar: dict[str, Any],
+    modellens_start: datetime | None,
+    modellens_slut: datetime | None,
+) -> tuple[Tolkning | None, str | None]:
+    """Kodens tolkning som modellens tid jämförs med (rättelsen efter
+    mätningen 2026-12-04, svarsklass 2 av 5 fönster).
+
+    Kandidaterna är kodens tolkning av modellens uttryck och kodens tolkning
+    av hela svaret samma dag. Det senare behövs när modellen ger ett uttryck
+    utan dag ("mellan 09:30 - 12:00") som står efter dagen i svaret
+    ("Imorgon förmiddag funkar mellan 09:30 - 12:00"). Ett uttryckligt
+    klockintervall i svaret går före dagdelens standard (förmiddag 9–12).
+
+    En exakt tid godtas bara när koden ger samma start. Ett fönster godtas när
+    koden och modellen är överens om dagen och fönstren överlappar; då gäller
+    snittet, det snävare. Snittet ligger alltid inom kodens fönster, så inget
+    mer än texten medger blir godtaget. Flera möjliga tider ger ingen."""
+    if modellens_start is None:
+        return None, "tolkningarna_gar_isar"
+    zonen = zon_ur(installningar)
+    dag = modellens_start.astimezone(zonen).date()
+    lang = installningar["langd_minuter"]
+    egen = tolka_ett(tid.uttryck, mottaget=mottaget, tidszon=installningar["tidszon"], langd_minuter=lang)
+    i_svaret = [
+        t for t in tolka(body, mottaget=mottaget, tidszon=installningar["tidszon"], langd_minuter=lang)
+        if t.slag != "dag" and t.start.astimezone(zonen).date() == dag
+    ]
+    kandidater = ([egen] if egen is not None and egen.slag != "dag" else []) + i_svaret
+    if not kandidater:
+        if egen is not None and egen.slag == "dag":
+            return None, "bara_en_dag"
+        return None, "koden_tolkar_inte_uttrycket"
+    # Ett uttryckligt intervall går före en dagdel som omsluter det.
+    intervall = [k for k in kandidater if k.slag == "fonster" and (k.start, k.slut) not in _dagdelsfonster(k, zonen)]
+    kandidater = [
+        k for k in kandidater
+        if not (
+            k.slag == "fonster" and (k.start, k.slut) in _dagdelsfonster(k, zonen)
+            and any(i.start >= k.start and i.slut <= k.slut and (i.start, i.slut) != (k.start, k.slut) for i in intervall)
+        )
+    ]
+    unika = {(k.start, k.slut, k.slag): k for k in kandidater}
+    traffar: dict[tuple, Tolkning] = {}
+    for k in unika.values():
+        if k.slag == "exakt":
+            if k.start == modellens_start:
+                traffar[(k.start, k.slut, k.slag)] = k
+            continue
+        m_slut = modellens_slut or k.slut
+        a, b = max(k.start, modellens_start), min(k.slut, m_slut)
+        if b > a:
+            traffar[(a, b, "fonster")] = Tolkning(a, b, "fonster", k.uttryck)
+    if len(traffar) == 1:
+        return next(iter(traffar.values())), None
+    if len(traffar) > 1:
+        return None, "flera_tider"
+    return None, "tolkningarna_gar_isar"
+
+
+def _dagdelsfonster(k: Tolkning, zonen: ZoneInfo) -> set[tuple[datetime, datetime]]:
+    """Dagdelarnas standardfönster (tidsuttryck.DELAR) samma dag som `k`."""
+    from .tidsuttryck import DELAR
+
+    d = k.start.astimezone(zonen).date()
+    return {(datetime.combine(d, a, zonen), datetime.combine(d, b, zonen)) for a, b in DELAR.values()}
+
+
 def prova_utlast_tid(
     tid: UtlastTid, *, body: str, mottaget: datetime, installningar: dict[str, Any]
 ) -> tuple[Tolkning | None, str | None]:
@@ -246,20 +354,14 @@ def prova_utlast_tid(
     mening = _mening_med(body, tid.uttryck)
     if mening is None:
         return None, "uttrycket_star_inte_i_svaret"
-    kodens = tolka_ett(
-        tid.uttryck, mottaget=mottaget, tidszon=installningar["tidszon"], langd_minuter=installningar["langd_minuter"]
+    modellens_start = _lokal(tid.start, zonen)
+    modellens_slut = _lokal(tid.slut, zonen) if tid.slut else None
+    kodens, skal = _kodens_tid(
+        tid, body=body, mottaget=mottaget, installningar=installningar,
+        modellens_start=modellens_start, modellens_slut=modellens_slut,
     )
     if kodens is None:
-        return None, "koden_tolkar_inte_uttrycket"
-    if kodens.slag == "dag":
-        return None, "bara_en_dag"
-    modellens_start = _lokal(tid.start, zonen)
-    if modellens_start is None or modellens_start != kodens.start:
-        return None, "tolkningarna_gar_isar"
-    if tid.slut and kodens.slag == "fonster":
-        modellens_slut = _lokal(tid.slut, zonen)
-        if modellens_slut is None or modellens_slut != kodens.slut:
-            return None, "tolkningarna_gar_isar"
+        return None, skal
     if kodens.start <= mottaget or kodens.start - mottaget > LANGST_FRAM:
         return None, "utanfor_tidsramen"
     lokal_start, lokal_slut = kodens.start.astimezone(zonen), kodens.slut.astimezone(zonen)
