@@ -154,6 +154,20 @@ Hjälpens artiklar (`snajp-support/app/tenants/snajp_hjalp_crm.py`) är rättade
 
 ---
 
+## 2026-12-04 — Chattens lärande: luckorna räknas och godkänns med ett klick, utan dyrare svar (Sebbes beställning; valen är Claudes)
+
+**Sebbes ord:** "den måste fortsätta vara snål. Kör på del 3". Del 3 är det sista i beställningen från
+2026-12-01, där supportwidgeten ska "lära sig direkt mer utav det man frågar". Designen står i
+`docs/PLAN-CHATT-LARANDE-2026-12-04.md`.
+
+- **Snålt:** inga nya AI-anrop och samma dygnsbudget. En fråga vars lucka redan väntar räknas upp utan anrop.
+- **Människan godkänner.** INV-LEARN-001 gäller som förut: agenten föreslår, ett klick skapar artikeln.
+- **Agentens val:** luckan känns igen på triagens sökord (minst två ord). Det som saknas i underlaget står
+  som `[fyll i: …]`, och ett sådant förslag går inte att godkänna förrän en människa fyllt i det.
+- **Inte prövat med riktig modell.** Det kräver Sebbes ok, eftersom det kostar.
+
+---
+
 ## 2026-12-04 — Resterna av planens delar: inbjudan, veckoläget, Senast hos kunderna, bokade möten, Det blev sämre, ramen och de riktiga motparterna (agentens bygge, inga nya beslut av Anton)
 
 Byggt på grenen `stora-delar` efter planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`. Inget av det

@@ -7,9 +7,9 @@
  *   title, content, dedupe_key, status, created_at }] }`, nyast först, högst `limit` (1 till 200,
  *   standard 50). Utan `status`: alla.
  * - `POST /agent/forslag/{id}/godkann` → `{ suggestion, created_article }` (artikeln bara för
- *   `kb_article`, annars `null`); `/avfard` → `{ suggestion }`; `/arende` → 201 `{ ticket,
- *   suggestion }`. 404 `{ detail: "Förslaget finns inte." }`. Som backenden prövas inte statusen:
- *   ett avgjort förslag kan avgöras igen (OV-084).
+ *   `kb_article`, annars `null`), med medarbetarens text i `{ content }`. Bara ett väntande förslag
+ *   godkänns, och aldrig med `[fyll i` kvar (422). `/avfard` → `{ suggestion }`; `/arende` → 201
+ *   `{ ticket, suggestion }`. 404 `{ detail: "Förslaget finns inte." }`.
  * - `GET /agent/feedback` → `{ feedback: [{ id, tenant_id, run_id, verdict, comment,
  *   corrected_output, created_at }] }`, högst 50.
  *
@@ -29,7 +29,7 @@
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { demoSupportOversikt } from "@/lib/demo/support-oversikt";
 
-type Innehall = { title?: string; content?: string; category?: string; gap?: string; icp_adjustment?: string; evidence?: string[] };
+type Innehall = { title?: string; content?: string; category?: string; antal?: number; gap?: string; icp_adjustment?: string; evidence?: string[] };
 type Forslag = {
   id: string;
   tenant_id: string;
@@ -64,7 +64,7 @@ function startdata(): Forslag[] {
     agent_type: "support",
     kind: "kb_article",
     title: r.titel,
-    content: { title: r.titel, content: (r as { forslag?: string }).forslag ?? "", category: fack[i] ?? "ovrigt" },
+    content: { title: r.titel, content: (r as { forslag?: string }).forslag ?? "", category: fack[i] ?? "ovrigt", antal: [2, 7, 1][i] ?? 1 },
     dedupe_key: `d-${r.id}`,
     status: "ny",
     created_at: r.created_at
@@ -270,10 +270,16 @@ export function svaraLarande(url: URL, init?: RequestInit): Promise<Response> | 
       const f = alla().find((x) => x.id === decodeURIComponent(beslut[1]));
       if (!f) return json({ detail: "Förslaget finns inte." }, 404);
       if (beslut[2] === "godkann") {
+        if (f.status !== "ny") return json({ detail: "Förslaget finns inte eller är redan avgjort." }, 404);
+        const egen = typeof init?.body === "string" ? (JSON.parse(init.body) as { content?: string }).content : undefined;
+        const artikeltext = egen || f.content.content || "";
+        if (f.kind === "kb_article" && artikeltext.toLowerCase().includes("[fyll i")) {
+          return json({ detail: "Förslaget har uppgifter kvar att fylla i. Öppna det i Lärande och skriv in dem först." }, 422);
+        }
         sattStatus(f, "godkand");
         const artikel =
           f.kind === "kb_article"
-            ? { id: `artikel-${f.id}`, title: f.content.title ?? f.title, content: f.content.content ?? "", category: f.content.category ?? "ovrigt" }
+            ? { id: `artikel-${f.id}`, title: f.content.title ?? f.title, content: artikeltext, category: f.content.category ?? "ovrigt" }
             : null;
         return json({ suggestion: f, created_article: artikel });
       }
