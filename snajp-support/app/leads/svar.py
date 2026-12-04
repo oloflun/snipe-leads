@@ -160,6 +160,7 @@ async def hantera_prospektsvar(
     utan_utkast: bool = False,
     avsandare_epost: str | None = None,
     avsandare_namn: str | None = None,
+    rfc_message_id: str | None = None,
 ) -> dict[str, Any]:
     """Tar emot ETT inkommande prospektsvar och agerar på det.
 
@@ -173,6 +174,11 @@ async def hantera_prospektsvar(
                        adress och utfallet säger att svaret kom från en annan
                        adress. En avregistrering spärrar alltid avsändarens
                        adress, och trådens ursprungliga (INV-SVAR-001).
+
+    `rfc_message_id`   mejlets Message-ID ur inkorgen (migration 178). Iris
+                       svar och mötets bekräftelse får In-Reply-To och
+                       References ur det, så att de hamnar i samma tråd hos
+                       mottagaren.
 
     Sidoeffekterna (spara svaret, ställa in kön, suppressa, köa utkast,
     notifiera) görs i KOD — modellen klassificerar och formulerar, inget
@@ -210,6 +216,7 @@ async def hantera_prospektsvar(
     inkommet = await storage.record_inbound_reply(
         tenant_id, thread_id=thread_id, body=body,
         avsandare_epost=avsandare or None, avsandare_namn=avsandarnamn,
+        rfc_message_id=rfc_message_id,
     )
     # Autosvar i kod (Anton 2026-12-04, app/leads/autosvar.py): en helpdesks
     # kvittens eller ett frånvaromeddelande sparas men märks direkt, så att det
@@ -695,6 +702,7 @@ async def stall_in_efter_svar(storage, tenant_id: str, thread_id: str, *, stall_
 async def sakra_ohanterat_svar(
     storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any,
     avsandare_epost: str | None = None, avsandare_namn: str | None = None,
+    rfc_message_id: str | None = None,
 ) -> int:
     """Inkorgens sista utväg när svarshanteringen föll (processor._hantera_lead).
 
@@ -716,6 +724,7 @@ async def sakra_ohanterat_svar(
         await storage.record_inbound_reply(
             tenant_id, thread_id=thread_id, body=body,
             avsandare_epost=avsandare_epost, avsandare_namn=avsandare_namn,
+            rfc_message_id=rfc_message_id,
         )
         await konversation.logga(
             storage, tenant_id, prospect_id=trad.get("prospect_id"), thread_id=thread_id, typ="svar",

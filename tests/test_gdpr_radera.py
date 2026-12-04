@@ -262,6 +262,8 @@ def test_den_som_svarade_i_stallet_for_kontakten_nas_och_nollas():
         for kolumn in gdpr._nollade_kolumner(satt):
             assert kolumn in TABELLER[tabell], f"{tabell}.{kolumn} nollas men finns inte i schemat"
     assert "avsandare_namn" in gdpr._nollade_kolumner(nollas[("outreach_messages", "avsandare_epost")])
+    # Migration 178: svarets Message-ID följer avsändaren.
+    assert "rfc_message_id" in gdpr._nollade_kolumner(nollas[("outreach_messages", "avsandare_epost")])
     assert "svarsnamn" in gdpr._nollade_kolumner(nollas[("outreach_threads", "svarsadress")])
     # Raderingen tar aldrig hela tråden på svarsadressen: den hör till leadet.
     assert ("outreach_threads", "svarsadress") not in {(t, k) for t, k, _ in gdpr.TABELLER}

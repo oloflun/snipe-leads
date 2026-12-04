@@ -206,8 +206,10 @@ KASKAD = [
 #: (outreach_messages i FRITEXT). Nollas FÖRE raderingsslingan, med samma
 #: villkor som sökningen.
 NOLLAS = [
-    ("outreach_messages", "avsandare_epost", "avsandare_epost = null, avsandare_namn = null",
-     "Avsändaren på ett svar på ett utskick, när någon annan än kontakten svarade."),
+    ("outreach_messages", "avsandare_epost",
+     "avsandare_epost = null, avsandare_namn = null, rfc_message_id = null",
+     "Avsändaren på ett svar på ett utskick, när någon annan än kontakten svarade, och svarets "
+     "Message-ID (migration 178)."),
     ("outreach_threads", "svarsadress", "svarsadress = null, svarsnamn = null",
      "Trådens svarsadress: dit svaren gick när personen svarat i stället för kontakten."),
 ]

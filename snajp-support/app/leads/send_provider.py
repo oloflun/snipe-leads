@@ -24,10 +24,12 @@ som t.ex. supportens godkännandeväg läser för att veta om "skickat" är sant
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import re
 import smtplib
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -45,11 +47,30 @@ logger = logging.getLogger("snajp-support.send-provider")
 SMTP_TIDSTAK_SEKUNDER = 20.0
 
 
+@dataclass(frozen=True)
+class Bilaga:
+    """En fil som följer med mejlet (planen 2026-12-04, del E steg 1).
+
+    Första användningen är kalenderfilen (ICS) i ett mötes bekräftelse:
+    `mimetyp` "text/calendar" och `metod` "REQUEST" eller "CANCEL", som
+    hamnar som parameter på delens Content-Type så att Outlook och Google
+    Kalender visar den som en inbjudan och inte som en okänd fil."""
+
+    filnamn: str
+    innehall: bytes
+    mimetyp: str = "application/octet-stream"
+    metod: str | None = None
+
+    def huvudtyp(self) -> tuple[str, str]:
+        huvud, _, under = self.mimetyp.partition("/")
+        return huvud or "application", under or "octet-stream"
+
+
 class SendProvider(Protocol):
     #: True bara för providers som faktiskt når internet.
     levererar: bool
 
-    async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None) -> str | None: ...
+    async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, bilagor: list[Bilaga] | None = None) -> str | None: ...
 
 
 class LoggingSendProvider:
@@ -57,8 +78,20 @@ class LoggingSendProvider:
 
     levererar = False
 
-    async def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
-        logger.info("SIMULERAT UTSKICK till %s: %r (%d tecken)", to, subject, len(body))
+    async def send(
+        self,
+        *,
+        to: str,
+        subject: str,
+        body: str,
+        html: str | None = None,
+        headers: dict[str, str] | None = None,
+        bilagor: list[Bilaga] | None = None,
+    ) -> None:
+        logger.info(
+            "SIMULERAT UTSKICK till %s: %r (%d tecken, %d bilagor)",
+            to, subject, len(body), len(bilagor or []),
+        )
 
 
 class SmtpMailer:
@@ -102,6 +135,7 @@ class SmtpMailer:
         body: str,
         html: str | None = None,
         headers: dict[str, str] | None = None,
+        bilagor: list[Bilaga] | None = None,
     ) -> None:
         meddelande = EmailMessage()
         meddelande["Subject"] = subject
@@ -118,6 +152,15 @@ class SmtpMailer:
             # multipart/alternative: textdelen är den granskade texten, HTML-
             # delen samma text renderad med signaturens logotyp (signatur.py).
             meddelande.add_alternative(html, subtype="html")
+        for bilaga in bilagor or ():
+            # add_attachment gör meddelandet till multipart/mixed med text-
+            # (och HTML-)delen först. Kalenderfilens metod följer med som
+            # parameter på Content-Type.
+            huvud, under = bilaga.huvudtyp()
+            parametrar = {"method": bilaga.metod} if bilaga.metod else {}
+            meddelande.add_attachment(
+                bilaga.innehall, maintype=huvud, subtype=under, filename=bilaga.filnamn, params=parametrar
+            )
 
         # 465 är implicit TLS från första byte (SMTPS); allt annat är klartext
         # som uppgraderas med STARTTLS. Att alltid köra starttls() mot 465
@@ -142,6 +185,7 @@ class SmtpMailer:
         body: str,
         html: str | None = None,
         headers: dict[str, str] | None = None,
+        bilagor: list[Bilaga] | None = None,
     ) -> None:
         adress = (to or "").strip()
         if not adress or "@" not in adress:
@@ -159,6 +203,7 @@ class SmtpMailer:
                     body=body,
                     html=html,
                     headers=headers,
+                    bilagor=bilagor,
                 ),
                 timeout=SMTP_TIDSTAK_SEKUNDER + 5,
             )
@@ -197,7 +242,16 @@ class DryRunMailer:
     def __init__(self, outbox: str | Path) -> None:
         self.outbox = Path(outbox)
 
-    async def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
+    async def send(
+        self,
+        *,
+        to: str,
+        subject: str,
+        body: str,
+        html: str | None = None,
+        headers: dict[str, str] | None = None,
+        bilagor: list[Bilaga] | None = None,
+    ) -> None:
         self.outbox.mkdir(parents=True, exist_ok=True)
         nu = datetime.now(timezone.utc)
         filnamn = f"{nu:%Y%m%dT%H%M%S%f}-{_filnamnssaker(to)}.eml"
@@ -212,6 +266,8 @@ class DryRunMailer:
                     f"Date: {nu:%a, %d %b %Y %H:%M:%S +0000}",
                     f"To: {to}",
                     f"Subject: {subject}",
+                    # Trådningen (In-Reply-To/References) granskas här som allt annat.
+                    *(f"{namn}: {varde}" for namn, varde in (headers or {}).items()),
                     "X-Snajp-Provider: DryRunMailer (INGET SKICKAT)",
                     "",
                     body,
@@ -219,6 +275,20 @@ class DryRunMailer:
                 # HTML-delen bevaras av samma skäl som brödtexten: en logga
                 # som pekar på fel URL syns bara i det som faktiskt renderas.
                 + (["", "--- HTML-DEL (multipart/alternative) ---", html] if html else [])
+                # Bilagorna i klartext när de är text (kalenderfilen), annars
+                # bara namn och storlek: filen ska gå att läsa, inte öppna.
+                + [
+                    rad
+                    for bilaga in bilagor or ()
+                    for rad in (
+                        "",
+                        f"--- BILAGA {bilaga.filnamn} ({bilaga.mimetyp}"
+                        + (f"; method={bilaga.metod}" if bilaga.metod else "")
+                        + f", {len(bilaga.innehall)} byte) ---",
+                        bilaga.innehall.decode("utf-8", errors="replace")
+                        if bilaga.mimetyp.startswith("text/") else "(binär fil)",
+                    )
+                ]
             ),
             encoding="utf-8",
         )
@@ -275,7 +345,7 @@ class ResendMailer:
     def _from(self) -> str:
         return f"{self.avsandarnamn} <{self.avsandare}>" if self.avsandarnamn else self.avsandare
 
-    async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, idempotensnyckel: str | None = None) -> str | None:
+    async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, idempotensnyckel: str | None = None, bilagor: list[Bilaga] | None = None) -> str | None:
         adress = (to or "").strip()
         if not adress or "@" not in adress:
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
@@ -296,6 +366,17 @@ class ResendMailer:
         # Resend tar egna headrar rakt av — trådningen (In-Reply-To/References)
         # går samma väg som i SMTP-fallet.
         if headers: payload["headers"] = headers
+        if bilagor:
+            # Resends bilagor: innehållet base64-kodat, och typen uttryckligen
+            # så att kalenderfilen bär sin metod (text/calendar; method=REQUEST).
+            payload["attachments"] = [
+                {
+                    "filename": b.filnamn,
+                    "content": base64.b64encode(b.innehall).decode("ascii"),
+                    "content_type": b.mimetyp + (f"; method={b.metod}" if b.metod else ""),
+                }
+                for b in bilagor
+            ]
         anropshuvud = {"Authorization": f"Bearer {self.api_key}"}
         if idempotensnyckel:
             # Anroparen sätter 'sent' EFTER ett lyckat anrop. Bryts processen

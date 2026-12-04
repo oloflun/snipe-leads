@@ -15,6 +15,7 @@ import pytest
 from app.config import Settings
 from app.leads import send_provider as modul
 from app.leads.send_provider import (
+    Bilaga,
     BlockeradSmtpPort,
     DryRunMailer,
     LoggingSendProvider,
@@ -249,3 +250,78 @@ async def test_resend_avvisar_ogiltig_mottagare():
         await ResendMailer(api_key="re_x", avsandare="hej@snajp.se").send(
             to="okänd", subject="x", body="y"
         )
+
+
+# -- Bilagor och trådning (planen 2026-12-04, del E steg 1) -------------------
+
+ICS = Bilaga(
+    filnamn="mote.ics",
+    innehall=b"BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n",
+    mimetyp="text/calendar",
+    metod="REQUEST",
+)
+TRADNING = {"In-Reply-To": "<b@prospekt.se>", "References": "<a@prospekt.se> <b@prospekt.se>"}
+
+
+async def test_smtp_bar_bilaga_och_tradning():
+    await _mailer().send(
+        to="kund@example.com", subject="Re: Hej", body="Välkommen.", headers=TRADNING, bilagor=[ICS]
+    )
+    [meddelande] = _FejkServer.instanser[0].skickade
+    assert meddelande["In-Reply-To"] == "<b@prospekt.se>"
+    assert meddelande["References"] == "<a@prospekt.se> <b@prospekt.se>"
+    assert meddelande.get_content_type() == "multipart/mixed"
+    [bilaga] = list(meddelande.iter_attachments())
+    assert bilaga.get_filename() == "mote.ics"
+    assert bilaga.get_content_type() == "text/calendar"
+    assert bilaga.get_param("method") == "REQUEST"
+    assert b"METHOD:REQUEST" in bilaga.get_payload(decode=True)
+    # Textdelen är fortfarande den granskade texten.
+    assert meddelande.get_body(("plain",)).get_content().strip() == "Välkommen."
+
+
+async def test_resend_bar_bilaga_och_tradning(monkeypatch):
+    skickat = {}
+
+    class _Svar:
+        status_code, text = 200, "{}"
+
+        def json(self):
+            return {"id": "re-1"}
+
+    class _Klient:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, headers=None, json=None):
+            skickat.update(json)
+            return _Svar()
+
+    import base64
+    import httpx
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Klient)
+    await ResendMailer(api_key="re_x", avsandare="hej@snajp.se").send(
+        to="kund@example.com", subject="Re: Hej", body="Text", headers=TRADNING, bilagor=[ICS]
+    )
+    assert skickat["headers"] == TRADNING
+    [bilaga] = skickat["attachments"]
+    assert bilaga["filename"] == "mote.ics"
+    assert bilaga["content_type"] == "text/calendar; method=REQUEST"
+    assert base64.b64decode(bilaga["content"]) == ICS.innehall
+
+
+async def test_torrkorningen_skriver_bilaga_och_tradning(tmp_path):
+    await DryRunMailer(tmp_path).send(
+        to="kund@example.com", subject="Re: Hej", body="Text", headers=TRADNING, bilagor=[ICS]
+    )
+    [fil] = list(tmp_path.iterdir())
+    innehall = fil.read_text(encoding="utf-8")
+    assert "In-Reply-To: <b@prospekt.se>" in innehall
+    assert "BILAGA mote.ics (text/calendar; method=REQUEST" in innehall
+    assert "METHOD:REQUEST" in innehall
+
+
+async def test_loggningen_tar_bilagor_och_tradning():
+    # Default-vägen får inte fälla ett utskick för att den fick fler parametrar.
+    await LoggingSendProvider().send(to="kund@example.com", subject="x", body="y", headers=TRADNING, bilagor=[ICS])

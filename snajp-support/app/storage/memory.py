@@ -37,6 +37,7 @@ from .base import (
     SUPPORT_BUDGET_AGENT_TYPES,
     bk_belopp,
     bk_datum,
+    giltigt_message_id,
     kontrollera_bk_balans,
     normalisera_kunddata,
     kontrollera_bk_betalstatus,
@@ -1640,6 +1641,7 @@ class MemoryStorage:
         body: str,
         avsandare_epost: str | None = None,
         avsandare_namn: str | None = None,
+        rfc_message_id: str | None = None,
     ) -> dict[str, Any]:
         thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
         if thread is None:
@@ -1655,6 +1657,8 @@ class MemoryStorage:
             # Migration 175: avsändaren, gemen som i SQL-varianten.
             "avsandare_epost": (avsandare_epost or "").strip().casefold() or None,
             "avsandare_namn": (avsandare_namn or "").strip()[:200] or None,
+            # Migration 178: mejlets Message-ID, bara i giltig form.
+            "rfc_message_id": giltigt_message_id(rfc_message_id),
             # Speglar SQL-varianten: inbound-radens sent_at är mottagandetiden.
             # list_replies sorterar på den, och en NULL hade sorterat svaret sist.
             "sent_at": _now(),

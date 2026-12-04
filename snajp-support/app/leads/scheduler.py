@@ -764,6 +764,14 @@ async def _process_due_item(
         # sändaren får meddelandets id att känna igen ett omtag på.
         if "idempotensnyckel" in params or har_kwargs:
             extra["idempotensnyckel"] = f"utskick-{message['id']}"
+        # Trådningen (planen 2026-12-04, del E steg 1): ett mejl som svarar på
+        # prospektet bär In-Reply-To och References ur svarets Message-ID, så
+        # att det hamnar i samma tråd hos mottagaren. Ett första mejl eller en
+        # uppföljning utan svar i tråden bär inga.
+        if "headers" in params or har_kwargs:
+            tradning = tradningsheaders(await storage.list_outreach_messages(tenant_id, item["thread_id"]))
+            if tradning:
+                extra["headers"] = tradning
 
         try:
             await provider.send(
@@ -849,6 +857,33 @@ async def avbryt_utskick_for_prospekt(storage: Storage, tenant_id: str, prospect
     ut efter det. Returnerar antalet inställda köposter."""
     trad = await storage.find_outreach_thread(tenant_id, prospect_id=prospect_id)
     return await storage.cancel_pending_sends(tenant_id, trad["id"]) if trad else 0
+
+
+#: Högst så många id:n i References. RFC 5322 sätter ingen gräns, men en
+#: header som växer med varje svar i en lång tråd hjälper ingen mejlklient.
+TRADNING_MAX_REFERENSER = 10
+
+
+def tradningsheaders(meddelanden: list[dict]) -> dict[str, str] | None:
+    """In-Reply-To och References för ett utgående mejl i tråden, eller None.
+
+    In-Reply-To är det senaste inkomna svarets Message-ID (migration 178),
+    References alla inkomna svars id:n i ordning (de senaste tio). Bara id:n i
+    giltig form räknas; ett svar som registrerats utan Message-ID hoppas över.
+    Finns inget svar med id är mejlet inte ett svar i en tråd hos mottagaren,
+    och inga headers sätts."""
+    from ..storage.base import giltigt_message_id
+
+    idn = [
+        mid
+        for m in meddelanden
+        if m.get("direction") == "inbound" and not m.get("autosvar")
+        and (mid := giltigt_message_id(m.get("rfc_message_id")))
+    ]
+    if not idn:
+        return None
+    unika = list(dict.fromkeys(idn))[-TRADNING_MAX_REFERENSER:]
+    return {"In-Reply-To": unika[-1], "References": " ".join(unika)}
 
 
 def godkannande(item: dict) -> dict | None:

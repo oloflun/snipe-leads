@@ -36,6 +36,7 @@ from .base import (
     SUPPORT_BUDGET_AGENT_TYPES,
     bk_belopp,
     bk_datum,
+    giltigt_message_id,
     kontrollera_bk_balans,
     kontrollera_bk_betalstatus,
     kontrollera_bk_granskningsstatus,
@@ -2232,6 +2233,7 @@ class PostgresStorage:
         body: str,
         avsandare_epost: str | None = None,
         avsandare_namn: str | None = None,
+        rfc_message_id: str | None = None,
     ) -> dict[str, Any]:
         epost = (avsandare_epost or "").strip().casefold() or None
         namn = (avsandare_namn or "").strip()[:200] or None
@@ -2239,8 +2241,9 @@ class PostgresStorage:
             message = await conn.fetchrow(
                 """
                 insert into outreach_messages
-                  (tenant_id, thread_id, direction, body, sent_at, avsandare_epost, avsandare_namn)
-                values ($1, $2, 'inbound', $3, now(), $4, $5)
+                  (tenant_id, thread_id, direction, body, sent_at, avsandare_epost, avsandare_namn,
+                   rfc_message_id)
+                values ($1, $2, 'inbound', $3, now(), $4, $5, $6)
                 returning *
                 """,
                 tenant_id,
@@ -2248,6 +2251,7 @@ class PostgresStorage:
                 body,
                 epost,
                 namn,
+                giltigt_message_id(rfc_message_id),
             )
             await conn.execute(
                 "update outreach_threads set last_inbound_at = now() where tenant_id = $1 and id = $2",

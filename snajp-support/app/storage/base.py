@@ -809,6 +809,7 @@ class Storage(Protocol):
         body: str,
         avsandare_epost: str | None = None,
         avsandare_namn: str | None = None,
+        rfc_message_id: str | None = None,
     ) -> dict[str, Any]:
         """Ett inkommande prospektsvar: raden i outreach_messages plus
         last_inbound_at på tråden. De två skrivs ihop — ett svar som syns i
@@ -817,7 +818,12 @@ class Storage(Protocol):
 
         `avsandare_epost` och `avsandare_namn` (migration 175) är mejlets
         avsändarrad: den som faktiskt svarade, som inte alltid är kontakten.
-        Adressen sparas gemen."""
+        Adressen sparas gemen.
+
+        `rfc_message_id` (migration 178) är mejlets Message-ID ur inkorgen.
+        Sparas bara i formen <...@...> (`giltigt_message_id`); ett syntetiskt id
+        ("imap-3", "mock-1") sparas aldrig. Iris svar i tråden får
+        In-Reply-To och References ur det."""
         ...
 
     async def satt_svarsadress(
@@ -2881,3 +2887,16 @@ def status_transition_allowed(current: str, new: str) -> bool:
         return STATUS_ORDER.index(new) >= STATUS_ORDER.index(current)
     except ValueError:
         return False
+
+
+def giltigt_message_id(varde: object) -> str | None:
+    """Ett mejls Message-ID i formen <...@...>, eller None (migration 178).
+
+    Mock, API-ingest och IMAP utan header bär syntetiska id:n ("mock-1",
+    "imap-3"). De får aldrig bli en trådningsheader: en ogiltig References är
+    värre för trådningen än ingen alls (samma regel som
+    email_pipeline/sender.py:_svarsheaders)."""
+    text = str(varde or "").strip()
+    if text.startswith("<") and text.endswith(">") and "@" in text and len(text) <= 998 and " " not in text:
+        return text
+    return None
