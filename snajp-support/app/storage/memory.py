@@ -39,6 +39,7 @@ from .base import (
     KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
     kontrollera_kalenderkoppling,
+    kontrollera_kalenderutskick,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
@@ -2027,6 +2028,56 @@ class MemoryStorage:
         ]
         return len(self.kalenderkopplingar) < fore
 
+    async def koa_kalenderutskick(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        atgard: str,
+        start_at: Any = None,
+        slut_at: Any = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        kontrollera_kalenderutskick({"atgard": atgard})
+        if await self.get_mote(tenant_id, mote_id) is None:
+            raise ValueError(f"Mötet {mote_id} finns inte hos tenanten (182, främmande nyckel).")
+        if start_at is not None and slut_at is not None and slut_at <= start_at:
+            raise ValueError("Slutet ligger före starten (182).")
+        befintlig = next(
+            (p for p in self.kalender_utskick
+             if p["tenant_id"] == tenant_id and p["mote_id"] == mote_id and p["atgard"] == atgard
+             and p["status"] == "koad"),
+            None,
+        )
+        if befintlig is not None:
+            return dict(befintlig)
+        nu = _now()
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "mote_id": mote_id, "atgard": atgard, "status": "koad",
+            "start_at": start_at, "slut_at": slut_at, "meddelande_id": meddelande_id, "leverantor": None,
+            "extern_id": None, "lank": None, "regel": None, "skal": None, "forsok": 0, "nasta_forsok": None,
+            "created_at": nu, "updated_at": nu,
+        }
+        self.kalender_utskick.append(rad)
+        return dict(rad)
+
+    async def list_kalenderutskick(
+        self, tenant_id: str, *, mote_id: str | None = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        return [
+            dict(p) for p in sorted(self.kalender_utskick, key=lambda p: p["created_at"])
+            if p["tenant_id"] == tenant_id
+            and (mote_id is None or p["mote_id"] == mote_id)
+            and (status is None or p["status"] == status)
+        ]
+
+    async def satt_kalenderutskick(self, tenant_id: str, utskick_id: str, *, falt: dict[str, Any]) -> None:
+        varden = kontrollera_kalenderutskick(dict(falt))
+        varden.pop("atgard", None)
+        for p in self.kalender_utskick:
+            if p["tenant_id"] == tenant_id and p["id"] == utskick_id:
+                p.update({**varden, "updated_at": _now()})
+
     # -- Iris-konversationer (migration 149) --------------------------------
 
     #: Speglar check-villkoret på lead_handelser.typ.
@@ -2503,6 +2554,7 @@ class MemoryStorage:
         bort_moten = {m["id"] for m in self.lead_moten if m.get("prospect_id") in bort}
         self.lead_moten = [m for m in self.lead_moten if m["id"] not in bort_moten]
         self.lead_mote_tider = [r for r in self.lead_mote_tider if r["mote_id"] not in bort_moten]
+        self.kalender_utskick = [p for p in self.kalender_utskick if p["mote_id"] not in bort_moten]
         return {"raderade": raderade, "kontaktade": sorted(kontaktade & valda)}
 
     async def update_prospect(

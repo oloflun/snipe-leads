@@ -147,6 +147,32 @@ async def aterkomst(
     return {"koppling": sparad}
 
 
+@router.get("/api/kalender/vardar")
+async def vardar(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
+    """Vem som kan hålla mötena (Iris inställningar › Överlämning): arbetsytans
+    medlemmar, vem som har en kopplad kalender, och vem som håller dem nu
+    (den valda, annars ägaren). Aldrig nycklarna."""
+    from ..kalender import utskick
+
+    storage = request.app.state.storage
+    try:
+        medlemmar = await storage.list_notismottagare(tenant["tenant_id"])
+    except Exception:  # noqa: BLE001
+        medlemmar = []
+    kopplade = {
+        str(k["user_id"]): k["leverantor"]
+        for k in await storage.list_kalenderkopplingar(tenant["tenant_id"], lage="aktiv")
+    }
+    return {
+        "vardar": [
+            {"user_id": str(m["user_id"]), "email": m.get("email"), "roll": m.get("roll"),
+             "kalender": kopplade.get(str(m["user_id"]))}
+            for m in medlemmar if m.get("user_id")
+        ],
+        "vard_user_id": await utskick.vard_for(storage, tenant["tenant_id"]),
+    }
+
+
 @router.delete("/api/kalender/kopplingar/{koppling_id}")
 async def koppla_fran(koppling_id: str, request: Request, tenant: dict = Depends(require_tenant)) -> dict:
     kraev_uuid(koppling_id, "Kopplingen")

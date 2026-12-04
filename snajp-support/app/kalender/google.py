@@ -201,7 +201,7 @@ class Google:
             lank=varde.get("hangoutLink") or None,
         )
 
-    async def skapa_mote(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
+    async def skapa_handelse(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
         id_ = handelse_id(mote.nyckel)
         kropp: dict[str, Any] = {
             "id": id_,
@@ -221,14 +221,14 @@ class Google:
         )
         if svar.status_code == 409:
             # Händelsen finns redan (ett omtag): läs den i stället för att skapa en till.
-            befintlig = await self.las_mote(atkomst, id_)
+            befintlig = await self.las_handelse(atkomst, id_)
             if befintlig is not None:
                 return befintlig
         if svar.status_code >= 400:
             raise Leverantorsfel(f"events {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json(), mote.deltagare_epost)
 
-    async def las_mote(self, atkomst: str, extern_id: str) -> Handelse | None:
+    async def las_handelse(self, atkomst: str, extern_id: str) -> Handelse | None:
         svar = await self._anrop(atkomst, "GET", f"/calendars/primary/events/{extern_id}", params={"fields": _FALT})
         if svar.status_code in (404, 410):
             return Handelse(extern_id=extern_id, borttagen=True)
@@ -236,7 +236,7 @@ class Google:
             raise Leverantorsfel(f"event {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json())
 
-    async def flytta_mote(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
+    async def flytta_handelse(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
         svar = await self._anrop(
             atkomst, "PATCH", f"/calendars/primary/events/{extern_id}",
             params={"sendUpdates": "all", "fields": _FALT},
@@ -246,7 +246,7 @@ class Google:
             raise Leverantorsfel(f"flytta {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json())
 
-    async def stall_in_mote(self, atkomst: str, extern_id: str) -> None:
+    async def stall_in_handelse(self, atkomst: str, extern_id: str) -> None:
         svar = await self._anrop(
             atkomst, "DELETE", f"/calendars/primary/events/{extern_id}", params={"sendUpdates": "all"}
         )

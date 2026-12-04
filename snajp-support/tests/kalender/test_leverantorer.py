@@ -105,7 +105,7 @@ async def test_microsoft_skapar_teamsmote_med_deltagaren_och_ett_stabilt_id():
 
     ms = Microsoft()
     ms.transport, _ = _transport(svar)
-    h = await ms.skapa_mote("a-1", Motesbeskrivning(
+    h = await ms.skapa_handelse("a-1", Motesbeskrivning(
         nyckel="mote-1", rubrik="Möte", start=NU, slut=NU + timedelta(minutes=30), tidszon="Europe/Stockholm",
         deltagare_epost="vd@lead.se", deltagare_namn="Vera", beskrivning="", form="teams"))
     assert h.extern_id == "e1" and h.lank == "https://teams.example/j" and h.deltagarsvar == "vantar"
@@ -139,7 +139,7 @@ async def test_google_skapar_meetmote_och_meddelar_deltagaren():
 
     g = Google()
     g.transport, _ = _transport(svar)
-    h = await g.skapa_mote("a-1", Motesbeskrivning(
+    h = await g.skapa_handelse("a-1", Motesbeskrivning(
         nyckel="0f8fad5b-d9cb-469f-a165-70867728950e", rubrik="Möte", start=NU, slut=NU + timedelta(minutes=30),
         tidszon="Europe/Stockholm", deltagare_epost="vd@lead.se", deltagare_namn=None, beskrivning="", form="meet"))
     assert h.deltagarsvar == "vantar" and not h.borttagen

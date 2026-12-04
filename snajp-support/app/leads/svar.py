@@ -893,11 +893,17 @@ async def _skriv_motesutkast(
     bekräftelse utan kalenderfil."""
     sprak = "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
     zonnamn = motesinst["tidszon"]
+    # Värdens kopplade kalender (del F): inbjudan går då därifrån i ett eget
+    # mejl i stället för som fil, och förslagen undviker värdens upptagna tider.
+    from ..kalender import utskick as kalenderutskick
+
+    vardens = await kalenderutskick.vardens_koppling(storage, tenant_id)
+    inbjudan = "kalender" if vardens else "fil"
     if mote.get("bekraftad") and mote.get("start") and mote.get("slut"):
         # Prospektet tackade ja till vår tid: mötet är bekräftat, och
         # bekräftelsen bär kalenderfilen med mötets tid.
         start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
-        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn)
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan=inbjudan)
         data = {"mote_id": mote["mote_id"], "kalender": True}
         uppdrag = (
             "Prospektet har tackat ja till en av våra tider. Skriv två korta meningar som tackar och säger "
@@ -912,7 +918,7 @@ async def _skriv_motesutkast(
             start, slut = moten.tid_i_fonster(Tolkning(start, slut, "fonster", ""), motesinst)
         else:
             slut = start + timedelta(minutes=motesinst["langd_minuter"])
-        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn)
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan=inbjudan)
         data = {
             "mote_id": mote["mote_id"],
             "bekrafta": {"tid_id": mote["tid_id"], "start": start.isoformat(), "slut": slut.isoformat()},
@@ -924,7 +930,9 @@ async def _skriv_motesutkast(
         )
     else:
         dag = moten._som_tid(mote["dag"]) if mote.get("dag") else None
-        tider = moten.foresla_tider(motesinst, fran=mottaget, dag=dag) or moten.foresla_tider(motesinst, fran=mottaget)
+        upptaget = await kalenderutskick.vardens_upptagna(storage, tenant_id, vardens, fran=mottaget)
+        tider = (moten.foresla_tider(motesinst, fran=mottaget, dag=dag, upptaget=upptaget)
+                 or moten.foresla_tider(motesinst, fran=mottaget, upptaget=upptaget))
         if not tider:
             return None
         kodstycke = moten.kodstycke_forslag(tider, sprak=sprak, tidszon=zonnamn)
@@ -937,6 +945,9 @@ async def _skriv_motesutkast(
             "och säger att vi gärna bokar ett möte. Skriv inget datum, ingen veckodag och inget "
             "klockslag: koden lägger till våra förslag på tider efter din text."
         )
+    if inbjudan == "kalender" and ("kalender" in data or "bekrafta" in data):
+        # Schemaläggaren skapar då händelsen i värdens kalender före mejlet (kalender/utskick.py).
+        data["inbjudan"] = "kalender"
     return await _skriv_svarsutkast(
         storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace, lager=lager,
         context_pack=context_pack, tenant_name=tenant_name, karna=uppdrag,

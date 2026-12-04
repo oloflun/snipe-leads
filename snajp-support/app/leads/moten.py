@@ -44,7 +44,12 @@ STANDARD_INSTALLNINGAR: dict[str, Any] = {
     "fran": "09:00",
     "till": "16:00",
     "form": "teams",
+    # Den som håller mötena (planen 2026-12-04, del F, antagande 7): mötet skapas
+    # i den personens kopplade kalender. None = arbetsytans ägare.
+    "vard_user_id": None,
 }
+
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 LANGDER = (15, 20, 30, 45, 60, 90)
 FORMER_ATT_VALJA = ("teams", "meet", "telefon", "besok", "lank")
@@ -89,6 +94,8 @@ def normalisera(varde: Any) -> dict[str, Any]:
         ut["fran"], ut["till"] = STANDARD_INSTALLNINGAR["fran"], STANDARD_INSTALLNINGAR["till"]
     form = str(val.get("form") or "").strip()
     ut["form"] = form if form in FORMER_ATT_VALJA else STANDARD_INSTALLNINGAR["form"]
+    vard = str(val.get("vard_user_id") or "").strip().lower()
+    ut["vard_user_id"] = vard if _UUID.match(vard) else None
     return ut
 
 
@@ -228,12 +235,25 @@ def prova_utlast_tid(
 # -- Våra förslag och vår bekräftelse -------------------------------------------
 
 
+def _krockar(start: datetime, slut: datetime, upptaget: list[tuple[datetime, datetime]] | None) -> bool:
+    return any(a < slut and start < b for a, b in (upptaget or []))
+
+
 def foresla_tider(
-    installningar: dict[str, Any], *, fran: datetime, antal: int = 3, dag: datetime | None = None
+    installningar: dict[str, Any],
+    *,
+    fran: datetime,
+    antal: int = 3,
+    dag: datetime | None = None,
+    upptaget: list[tuple[datetime, datetime]] | None = None,
 ) -> list[tuple[datetime, datetime]]:
     """Två till tre tider ur arbetsytans mötestider, från dagen efter `fran`
     (eller den dag prospektet nämnt). Omväxlande förmiddag och eftermiddag,
-    högst en per dag."""
+    högst en per dag.
+
+    `upptaget`: när värden är upptagen, ur den kopplade kalendern (del F,
+    kalender/koppling.py:upptagen_tid). En tid som krockar hoppas över, och
+    dagens andra kandidat prövas. Bara intervall: koden väljer tiderna."""
     zonen = zon_ur(installningar)
     langd = timedelta(minutes=installningar["langd_minuter"])
     borjan, slut = klockslag(installningar["fran"]), klockslag(installningar["till"])
@@ -243,7 +263,7 @@ def foresla_tider(
         d = dag.astimezone(zonen).date()
         for k in kandidater:
             start = datetime.combine(d, max(k, borjan), zonen)
-            if start + langd <= datetime.combine(d, slut, zonen) and start > fran:
+            if start + langd <= datetime.combine(d, slut, zonen) and start > fran and not _krockar(start, start + langd, upptaget):
                 ut.append((start, start + langd))
         return ut[:antal]
     d = fran.astimezone(zonen).date() + timedelta(days=1)
@@ -251,12 +271,16 @@ def foresla_tider(
         if len(ut) >= antal:
             break
         if d.weekday() in installningar["dagar"]:
-            k = kandidater[len(ut) % len(kandidater)]
-            senast_start = (datetime.combine(d, slut) - langd).time()
-            k = min(max(k, borjan), senast_start)
-            start = datetime.combine(d, k, zonen)
-            if start + langd <= datetime.combine(d, slut, zonen):
-                ut.append((start, start + langd))
+            forst = len(ut) % len(kandidater)
+            for k in (kandidater[forst], kandidater[1 - forst]):
+                senast_start = (datetime.combine(d, slut) - langd).time()
+                k = min(max(k, borjan), senast_start)
+                start = datetime.combine(d, k, zonen)
+                if start + langd <= datetime.combine(d, slut, zonen) and not _krockar(start, start + langd, upptaget):
+                    ut.append((start, start + langd))
+                    break
+                if not upptaget:
+                    break
         d += timedelta(days=1)
     return ut
 
@@ -313,8 +337,17 @@ def kodstycke_forslag(tider: list[tuple[datetime, datetime]], *, sprak: str, tid
             "Svara med den tid som passar er, så skickar jag en kalenderinbjudan.")
 
 
-def kodstycke_bekraftelse(start: datetime, slut: datetime, *, sprak: str, tidszon: str) -> str:
+def kodstycke_bekraftelse(
+    start: datetime, slut: datetime, *, sprak: str, tidszon: str, inbjudan: str = "fil"
+) -> str:
+    """Bekräftelsens kodstycke. `inbjudan`: "fil" (kalenderfilen bifogas, del E)
+    eller "kalender" (inbjudan går från värdens kopplade kalender i ett eget
+    mejl, del F; schemaläggaren skickar bekräftelsen först när den gått)."""
     tid = formatera_tid(start, slut, sprak=sprak, tidszon=tidszon)
+    if inbjudan == "kalender":
+        if sprak == "en":
+            return f"Then let's meet {tid}. The calendar invitation comes in a separate email from my calendar."
+        return f"Då ses vi {tid}. Kalenderinbjudan kommer i ett eget mejl från min kalender."
     if sprak == "en":
         return f"Then let's meet {tid}. The calendar invitation is attached to this email."
     return f"Då ses vi {tid}. Kalenderinbjudan finns bifogad i det här mejlet."
@@ -595,6 +628,7 @@ async def registrera_svar(
     if utlasning.avbokning:
         if befintligt:
             mote = await storage.uppdatera_mote(tenant_id, str(befintligt["id"]), falt={"lage": "avbokad"}) or befintligt
+            await _avbokning_i_kalendern(storage, tenant_id, mote)
             await konversation.logga(
                 storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_andrat",
                 detalj={"mote_id": str(befintligt["id"]), "lage": "avbokad"},
@@ -829,6 +863,115 @@ async def kalenderfil_for_utskick(
         nu=nu,
     )
     return Bilaga(filnamn="mote.ics", innehall=innehall, mimetyp="text/calendar", metod="REQUEST")
+
+
+# -- Händelsen i värdens kalender (del F) ------------------------------------------
+#
+# Händelsen skapas, flyttas och ställs in av kalender/utskick.py (INV-MOTE-001).
+# Mötet skrivs fortfarande bara här (INV-MOTE-002): utskick.py och avläsningen
+# lämnar sitt utfall hit.
+
+
+async def tid_for_utskick(
+    storage, tenant_id: str, *, message: dict[str, Any], nu: datetime
+) -> tuple[dict[str, Any], datetime, datetime] | None:
+    """Mötet och tiden ett mejl med mötesdata bekräftar, prövat som för
+    kalenderfilen: ett redan bekräftat möte (`kalender`) eller prospektets tid
+    som bekräftelsen godtar (`bekrafta`). None när bekräftelsen inte håller."""
+    data = message.get("mote_data") or {}
+    if data.get("kalender"):
+        mote = await storage.get_mote(tenant_id, str(data.get("mote_id") or ""))
+        start, slut = _som_tid((mote or {}).get("start_at")), _som_tid((mote or {}).get("slut_at"))
+        if mote is None or mote["lage"] not in BOKADE or start is None or slut is None or start <= nu:
+            return None
+        return mote, start, slut
+    if data.get("bekrafta"):
+        provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
+        if provat is None:
+            return None
+        mote, _tid, start, slut, _satt = provat
+        return mote, start, slut
+    return None
+
+
+async def registrera_kalenderhandelse(
+    storage,
+    tenant_id: str,
+    mote_id: str,
+    *,
+    leverantor: str,
+    extern_id: str,
+    vard_user_id: str,
+    lank: str | None,
+) -> dict[str, Any] | None:
+    """Händelsen i värdens kalender på mötet: leverantören, händelsens id,
+    värden och länken (i `plats`). Ett bekräftat möte blir `inbjuden`."""
+    mote = await storage.get_mote(tenant_id, mote_id)
+    if mote is None:
+        return None
+    falt: dict[str, Any] = {"extern_leverantor": leverantor, "extern_id": extern_id, "vard_user_id": vard_user_id}
+    if lank:
+        falt["plats"] = lank
+    if mote["lage"] == "bekraftad":
+        falt["lage"] = "inbjuden"
+    return await storage.uppdatera_mote(tenant_id, mote_id, falt=falt)
+
+
+async def vid_kalenderandring(storage, tenant_id: str, mote: dict[str, Any], handelse: Any) -> list[str]:
+    """Det avläsningen sett i värdens kalender (del F steg 8): en borttagen
+    händelse avbokar mötet, en flyttad ger mötet den nya tiden, prospektets ja
+    gör det `accepterad` och ett nej gör att tiden behöver bokas om. Returnerar
+    det som ändrades. Läser bara Snajps egen händelse, aldrig något annat i
+    kalendern."""
+    andrat: list[str] = []
+    if mote["lage"] in ("avbokad", "genomford", "uteblev"):
+        return andrat
+    tradid = str(mote.get("thread_id") or "") or None
+
+    async def logga(detalj: dict[str, Any]) -> None:
+        await konversation.logga(
+            storage, tenant_id, prospect_id=str(mote["prospect_id"]), thread_id=tradid, typ="mote_andrat",
+            detalj={"mote_id": str(mote["id"]), "kalla": "kalender", **detalj},
+        )
+
+    if handelse.borttagen:
+        await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt={"lage": "avbokad"})
+        await logga({"lage": "avbokad"})
+        return ["avbokad"]
+    falt: dict[str, Any] = {}
+    start, slut = handelse.start, handelse.slut
+    if start and slut and (start != _som_tid(mote.get("start_at")) or slut != _som_tid(mote.get("slut_at"))):
+        falt.update(start_at=start, slut_at=slut, ical_sekvens=int(mote.get("ical_sekvens") or 0) + 1)
+        andrat.append("flyttad")
+    if handelse.deltagarsvar == "accepterad" and mote["lage"] == "inbjuden":
+        falt["lage"] = "accepterad"
+        andrat.append("accepterad")
+    elif handelse.deltagarsvar == "avbojd" and mote["lage"] in ("inbjuden", "accepterad"):
+        falt["lage"] = "ombokas"
+        andrat.append("avbojd")
+    if handelse.lank and handelse.lank != mote.get("plats") and mote.get("form") in ("teams", "meet", "oklar"):
+        falt["plats"] = handelse.lank
+    if falt:
+        await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt=falt)
+    if andrat:
+        await logga({
+            "lage": falt.get("lage", mote["lage"]), "andrat": andrat,
+            **({"ny_start": start.isoformat()} if "flyttad" in andrat else {}),
+        })
+    return andrat
+
+
+async def _avbokning_i_kalendern(storage, tenant_id: str, mote: dict[str, Any]) -> None:
+    """Ett avbokat möte med en händelse i värdens kalender: ställ in den, genom
+    sändkön och dess spärrar (kalender/utskick.py). Kastar aldrig."""
+    if not mote.get("extern_id"):
+        return
+    try:
+        from ..kalender import utskick as kalenderutskick
+
+        await kalenderutskick.koa_installning(storage, tenant_id, mote)
+    except Exception:  # noqa: BLE001 — avbokningen i Snajp står ändå
+        logger.exception("Avbokningen i kalendern kunde inte köas för möte %s", mote.get("id"))
 
 
 async def i_arbetsytans_zon(storage, tenant_id: str, tid: datetime | None) -> datetime | None:

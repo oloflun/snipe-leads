@@ -301,6 +301,10 @@ class MotesInstallningarRequest(BaseModel):
     fran: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     till: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     form: str | None = Field(default=None, pattern=r"^(teams|meet|telefon|besok|lank)$")
+    #: Den som håller mötena (del F). Tom sträng = arbetsytans ägare.
+    vard_user_id: str | None = Field(
+        default=None, pattern=r"^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    )
 
 
 class ErbjudandeArmRequest(BaseModel):

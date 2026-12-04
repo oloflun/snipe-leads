@@ -38,6 +38,7 @@ from .base import (
     KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
     kontrollera_kalenderkoppling,
+    kontrollera_kalenderutskick,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
@@ -838,6 +839,7 @@ class PostgresStorage:
                 select distinct on (p.id)
                        p.id::text as user_id,
                        u.email,
+                       p.role as roll,
                        w.locale,
                        np.email_enabled,
                        np.events
@@ -2693,6 +2695,63 @@ class PostgresStorage:
                 "delete from kalenderkopplingar where tenant_id = $1 and id = $2::uuid", tenant_id, koppling_id
             )
         return resultat.split()[-1] != "0"
+
+    async def koa_kalenderutskick(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        atgard: str,
+        start_at: Any = None,
+        slut_at: Any = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        kontrollera_kalenderutskick({"atgard": atgard})
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                insert into kalender_utskick (tenant_id, mote_id, atgard, start_at, slut_at, meddelande_id)
+                values ($1, $2::uuid, $3, $4, $5, $6::uuid)
+                on conflict (tenant_id, mote_id, atgard) where status = 'koad' do nothing
+                returning *
+                """,
+                tenant_id, mote_id, atgard, start_at, slut_at, meddelande_id,
+            )
+            if record is None:
+                record = await conn.fetchrow(
+                    "select * from kalender_utskick where tenant_id = $1 and mote_id = $2::uuid "
+                    "and atgard = $3 and status = 'koad'",
+                    tenant_id, mote_id, atgard,
+                )
+        return _row(record)
+
+    async def list_kalenderutskick(
+        self, tenant_id: str, *, mote_id: str | None = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select * from kalender_utskick
+                 where tenant_id = $1
+                   and ($2::uuid is null or mote_id = $2::uuid)
+                   and ($3::text is null or status = $3::text)
+                 order by created_at, id
+                """,
+                tenant_id, mote_id, status,
+            )
+        return [_row(r) for r in records]
+
+    async def satt_kalenderutskick(self, tenant_id: str, utskick_id: str, *, falt: dict[str, Any]) -> None:
+        varden = kontrollera_kalenderutskick(dict(falt))
+        varden.pop("atgard", None)
+        if not varden:
+            return
+        satt = ", ".join(f"{k} = ${i}" for i, k in enumerate(varden, start=3))
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                f"update kalender_utskick set {satt}, updated_at = now() where tenant_id = $1 and id = $2::uuid",
+                tenant_id, utskick_id, *varden.values(),
+            )
 
     async def logga_handelse(
         self,

@@ -173,7 +173,7 @@ class Microsoft:
             lank=((varde.get("onlineMeeting") or {}).get("joinUrl")) or None,
         )
 
-    async def skapa_mote(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
+    async def skapa_handelse(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
         kropp: dict[str, Any] = {
             "subject": mote.rubrik,
             "body": {"contentType": "text", "content": mote.beskrivning},
@@ -195,7 +195,7 @@ class Microsoft:
             raise Leverantorsfel(f"events {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json(), mote.deltagare_epost)
 
-    async def las_mote(self, atkomst: str, extern_id: str) -> Handelse | None:
+    async def las_handelse(self, atkomst: str, extern_id: str) -> Handelse | None:
         svar = await self._anrop(
             atkomst, "GET", f"/me/events/{extern_id}",
             params={"$select": "start,end,isCancelled,attendees,onlineMeeting"},
@@ -206,7 +206,7 @@ class Microsoft:
             raise Leverantorsfel(f"event {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json())
 
-    async def flytta_mote(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
+    async def flytta_handelse(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
         svar = await self._anrop(
             atkomst, "PATCH", f"/me/events/{extern_id}", json={"start": _graph_tid(start), "end": _graph_tid(slut)}
         )
@@ -214,7 +214,7 @@ class Microsoft:
             raise Leverantorsfel(f"flytta {svar.status_code} {_felkod(svar)}")
         return self._handelse(svar.json())
 
-    async def stall_in_mote(self, atkomst: str, extern_id: str) -> None:
+    async def stall_in_handelse(self, atkomst: str, extern_id: str) -> None:
         svar = await self._anrop(atkomst, "POST", f"/me/events/{extern_id}/cancel", json={"comment": ""})
         if svar.status_code >= 400 and svar.status_code != 404:
             raise Leverantorsfel(f"cancel {svar.status_code} {_felkod(svar)}")

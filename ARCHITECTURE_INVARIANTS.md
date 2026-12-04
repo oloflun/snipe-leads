@@ -1053,6 +1053,24 @@ värre än ingen tid. INV-MOTE-001 är reserverad för kalenderutskicken (del F)
 Test: snajp-support/tests/invariants/test_inv_mote_002.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
+### INV-MOTE-001 — Bara kalender/utskick.py skapar, flyttar eller ställer in en händelse med deltagare
+En händelse i en användares kalender som når en deltagare (inbjudan, flytt,
+avbokning) skapas, ändras och tas bort bara av `app/kalender/utskick.py`, och
+bara efter samma spärrar som ett mejlutskick: testläget, spegelmarkören,
+mottagarens spärrar (`scheduler.mottagarens_sparrar`: begränsad behandling,
+spärrad domän och organisationsnummer, exempelbolag, arkiverade och avslutade
+leads) och avregistreringen och Kontakta inte. Ingen annan modul anropar
+leverantörens `skapa_handelse`, `flytta_handelse` eller `stall_in_handelse`. Hos Google står
+`sendUpdates` (det som når deltagaren) bara i de tre anropen, och hos Microsoft
+står deltagarna bara i anropet som skapar mötet. Händelsen skapas när en
+människa godkänt bekräftelsen och före att den går ut, så att mejlets löfte om
+en inbjudan är sant.
+Varför: inbjudan går från användarens egen kalender, utanför Snajps sändväg,
+och skulle annars nå också den som bett att inte bli kontaktad (planen
+2026-12-04, del F steg 7).
+Test: snajp-support/tests/invariants/test_inv_mote_001.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
 ### INV-AI-001 — Ett supportsvar som skickas utan mänsklig granskning bär en kodskriven AI-upplysning
 `app/email_pipeline/processor.process_email` lägger `AI_UPPLYSNING` sist i varje
 autosvar (`med_ai_upplysning`, efter signaturen, aldrig dubblerad) innan

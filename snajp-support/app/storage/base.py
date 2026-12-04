@@ -359,8 +359,9 @@ class Storage(Protocol):
 
     async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
         """Arbetsytans användare (alla medlemmar, inte bara ägaren) med sin
-        notisinställning: `user_id`, `email`, `locale` (arbetsytans),
-        `email_enabled` och `events`. De två sista är None när användaren
+        notisinställning: `user_id`, `email`, `roll` (profiles.role: owner,
+        member eller viewer; kalenderns mötesvärd faller tillbaka på ägaren),
+        `locale` (arbetsytans), `email_enabled` och `events`. De två sista är None när användaren
         aldrig svarat på frågan; då gäller standarden i
         notifications/kundnotis.py. Läses OSKOPAT, som provperiodens svepare:
         profiles och auth.users går bara att läsa utan tenant-kontext."""
@@ -1039,6 +1040,32 @@ class Storage(Protocol):
         ...
 
     async def radera_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> bool: ...
+
+    # Sändkön för kalenderinbjudningar (migration 182). Bara app/kalender/utskick.py.
+
+    async def koa_kalenderutskick(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        atgard: str,
+        start_at: Any = None,
+        slut_at: Any = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        """En post i kön, läget koad. Finns redan en koad post för samma möte
+        och åtgärd returneras den (det delvis unika indexet)."""
+        ...
+
+    async def list_kalenderutskick(
+        self, tenant_id: str, *, mote_id: str | None = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Kundens poster, äldst först."""
+        ...
+
+    async def satt_kalenderutskick(self, tenant_id: str, utskick_id: str, *, falt: dict[str, Any]) -> None:
+        """Skriver fälten i KALENDERUTSKICKSFALT och updated_at."""
+        ...
 
     # -- Iris-konversationer (migration 149) --------------------------------
 
@@ -3099,6 +3126,29 @@ KALENDERKOPPLINGSLAGEN = ("aktiv", "behover_kopplas_om", "frankopplad")
 KALENDERKOPPLINGSFALT = (
     "konto_epost", "behorigheter", "nycklar", "atkomst_giltig_till", "lage", "senaste_fel", "fornyas_till",
 )
+
+
+KALENDERUTSKICK_ATGARDER = ("skapa", "flytta", "stall_in")
+KALENDERUTSKICK_STATUSAR = ("koad", "skickad", "stoppad", "misslyckad")
+#: Kolumnerna i kalender_utskick som går att skriva efter köandet (migration 182).
+KALENDERUTSKICKSFALT = ("status", "leverantor", "extern_id", "lank", "regel", "skal", "forsok", "nasta_forsok")
+
+
+def kontrollera_kalenderutskick(falt: dict[str, Any]) -> dict[str, Any]:
+    okanda = set(falt) - set(KALENDERUTSKICKSFALT) - {"atgard"}
+    if okanda:
+        raise ValueError(f"Okända fält på kalenderutskicket: {sorted(okanda)}")
+    if "atgard" in falt and falt["atgard"] not in KALENDERUTSKICK_ATGARDER:
+        raise ValueError(f"atgard={falt['atgard']!r} bryter mot checken (182).")
+    if "status" in falt and falt["status"] not in KALENDERUTSKICK_STATUSAR:
+        raise ValueError(f"status={falt['status']!r} bryter mot checken (182).")
+    if falt.get("leverantor") is not None and falt["leverantor"] not in KALENDERLEVERANTORER:
+        raise ValueError(f"leverantor={falt['leverantor']!r} bryter mot checken (182).")
+    ut = dict(falt)
+    for nyckel, tak in (("regel", 60), ("skal", 300), ("lank", 500), ("extern_id", 1024)):
+        if ut.get(nyckel) is not None:
+            ut[nyckel] = str(ut[nyckel])[:tak]
+    return ut
 
 
 def kontrollera_kalenderkoppling(falt: dict[str, Any]) -> dict[str, Any]:

@@ -125,7 +125,7 @@ class Pahittad:
         return Handelse(extern_id=h.extern_id, start=h.start, slut=h.slut, borttagen=h.borttagen,
                         deltagarsvar=h.svar, lank=h.lank)
 
-    async def skapa_mote(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
+    async def skapa_handelse(self, atkomst: str, mote: Motesbeskrivning) -> Handelse:
         self._krav(atkomst)
         befintlig = next((h for h in self.handelser.values() if h.nyckel == mote.nyckel), None)
         if befintlig is not None:
@@ -137,12 +137,12 @@ class Pahittad:
         self.handelser[extern_id] = h
         return self._ut(h)
 
-    async def las_mote(self, atkomst: str, extern_id: str) -> Handelse | None:
+    async def las_handelse(self, atkomst: str, extern_id: str) -> Handelse | None:
         self._krav(atkomst)
         h = self.handelser.get(extern_id)
         return self._ut(h) if h else Handelse(extern_id=extern_id, borttagen=True)
 
-    async def flytta_mote(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
+    async def flytta_handelse(self, atkomst: str, extern_id: str, start: datetime, slut: datetime, tidszon: str) -> Handelse:
         self._krav(atkomst)
         h = self.handelser.get(extern_id)
         if h is None:
@@ -151,7 +151,7 @@ class Pahittad:
         h.utskick.append("flytt")
         return self._ut(h)
 
-    async def stall_in_mote(self, atkomst: str, extern_id: str) -> None:
+    async def stall_in_handelse(self, atkomst: str, extern_id: str) -> None:
         self._krav(atkomst)
         h = self.handelser.get(extern_id)
         if h is not None:
