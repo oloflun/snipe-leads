@@ -602,6 +602,18 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     await startaWebbplatsskanning(tenantNyckel, webbplats);
   }
 
+  /**
+   * Policylänken (P1 Redo att skicka, planen 2026-12-04). Sändspärren kräver
+   * länken till kundens integritetspolicy i varje mejl till en namngiven
+   * person; backenden letar upp den på webbplatsen och fyller fältet om det
+   * är tomt. För alla kunder med egen nyckel, också med bara Leads. Inte för
+   * testarbetsytor: där skickas inget. Fäller aldrig onboardingen.
+   */
+  if (tenantNyckel && !testkund) {
+    const { hittaPolicylank } = await import("@/lib/snajp/policylank");
+    await hittaPolicylank(tenantNyckel, webbplats);
+  }
+
   // Routerns cache töms före omdirigeringen. En kund som avbröt onboardingen
   // och loggade in igen har /dashboard i cachen som "skicka till /onboarding"
   // (från inloggningen), och webbläsaren följde den utan att fråga servern:

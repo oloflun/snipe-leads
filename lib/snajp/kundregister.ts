@@ -2,6 +2,7 @@ import "server-only";
 
 import { proxyWithApiKey } from "@/app/api/snajp-support/_lib";
 import { readJsonBody } from "@/lib/http/json";
+import { kunddataRad } from "@/lib/snajp/kunddatarad";
 
 /**
  * Onboardingens skrivning till kundregistret (ss_customer_details +
@@ -55,11 +56,10 @@ export async function registreraKunduppgifter(
       throw new Error(`tenanten "${slug}" fanns inte i adminlistan ännu`);
     }
 
-    // Ett PUT för båda fälten: utelämnat fält rörs inte (samma semantik som
-    // sparaKunddata), så orgnr och faktureringsadress kan skickas ihop.
-    const kunddata: Record<string, string> = {};
-    if (uppgifter.orgnr) kunddata.orgnr = uppgifter.orgnr;
-    if (uppgifter.faktureringsadress) kunddata.faktureringsadress = uppgifter.faktureringsadress;
+    // Ett PUT för alla fälten: utelämnat fält rörs inte (samma semantik som
+    // sparaKunddata). Företagsadressen tas ur faktureringsadressen (P1, se
+    // kunddatarad.ts): foten i utskicken visar den.
+    const kunddata = kunddataRad(uppgifter);
     if (Object.keys(kunddata).length > 0) {
       const svar = await proxyWithApiKey(
         `/api/admin/tenants/${tenant.id}/kunddata`,
