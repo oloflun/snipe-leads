@@ -766,7 +766,7 @@ PRODUKTHJALP_CRM: list[dict] = [
     {
         "title": "Snajp CRM: Data, synk, spärrar och utvecklare",
         "noder": ("vy:synk", "vy:sparrar", "vy:utvecklare"),
-        "kontrolltal": "5b4497f5ab1a",
+        "kontrolltal": "f52998409b6c",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("components/crm/app", "lib/crm"),
@@ -781,7 +781,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "mejl, i något utskick. Ny spärr lägger till en, Ladda upp lista laddar upp flera på en "
             "gång, Kontrollera prövar om en adress eller ett nummer är spärrat och Häv tar bort en "
             "spärr.\n"
-            "• Utvecklare: API-nycklar och webhooks. Ny nyckel skapar en nyckel, och Ny webhook "
+            "• Utvecklare står inte längre som egen post i menyn: API-nycklar och webhooks ligger "
+            "längst ned i Synk. Ny nyckel skapar en nyckel, och Ny webhook "
             "lägger till en adress dit Snajp skickar en signerad händelse när en post skapas, "
             "ändras eller raderas, och när en synk blir klar. API:t ligger under /api/crm/v1, och "
             "nyckeln skickas i huvudet X-API-Key."

@@ -486,6 +486,50 @@ ställning till dem.** De är byggda så att de går att ändra utan migration:
 **Inte byggt:** svarsutkastets prompt säger inte vem som svarade (en promptändring kräver mätning före och
 efter). Ett utskick efter svaret märks inte med sin faktiska mottagare i konversationen ("Vårt mejl till"
 visar kontaktadressen).
+## 2026-12-04 — Kvitton dolt för kunder, CRM i provperioden, Data för admin, riktiga API-nycklar och Utvecklare i Synk (Anton)
+
+**Antons ord:** "Ta reda på varför och se till att Kvitton inte syns alls för kunder, ta även reda på varför
+Data-fliken inte syns för Admin och varför det inte går att interagera med Datavyerna från testkontot, som
+dessutom inte hade CRM-inkopplat från början, vilket ska ingå under provperiod. Gå även igenom och se till
+att integrationerna är helt redo att kopplas in mot externa system med tolkning av data och allt vad det
+innebär. Se även till att vi kan tillhandahålla faktiska API-nycklar för varje kund som de hittar bland sina
+inställningar, istället för 'X-api key' och att det faktiskt fungerar att använda dem. Lägg även innehållet
+från Utvecklare under Synk och gör allt mer intuitivt och användarvänligt."
+
+**Varför det såg ut så, och vad som ändrats:**
+
+1. **Kvitton.** Kunderna såg en mörklagd "vilande" Kvitton-post i menyn (`lib/crm/erbjudande.ts`), och
+   plattformsadmin såg hela Kvitton under kundbesök och i demon, eftersom posten bara krävde rollen. Nu syns
+   Kvitton bara i adminens egen arbetsyta: varken som post, i kundbesök eller i demon
+   (`lib/data/dashboard.ts`, `app/(app)/dashboard/kvitton/layout.tsx`).
+2. **CRM i provperioden.** Provperioden gav CRM bara med `CRM_OPPEN=1`, som var av i väntan på Antons ja.
+   Beskedet ovan är det ja:et: `crm_oppen` är på som standard (`snajp-support/app/config.py`).
+   `CRM_OPPEN=0` stänger provperiodens väg igen.
+3. **Data för admin.** Admins arbetsyta hör till kunden `snajp`, som saknade tillägget och hade en utgången
+   provperiod. Snajps egen kund når nu alltid CRM:et (`app/crm/tillgang.py`): vi använder vår egen produkt.
+4. **Datavyerna i testkontot.** Testläget spärrade nycklar, anslutningar, synk och webhooks i backenden och
+   låste ytorna i webben. Spärren är borta för CRM:et; webhookleveranser som går ut av sig själva hålls
+   fortfarande i testläget. Kundbesöket skriver däremot fortfarande inte i en kunds CRM: det är kundens
+   riktiga register, och CRM:et har inget testläge.
+5. **Riktiga API-nycklar som fungerar.** Nycklarna fanns, men adressen saknades ("Adressen får ni av
+   Snajp"). API:t nås nu på webbens egen domän, `https://<domän>/api/crm/v1` (`app/api/crm/v1`), som
+   släpper igenom bara CRM-nycklar och bara CRM-API:t. Den nya nyckeln visas med ett färdigt provanrop.
+6. **Utvecklare i Synk.** Nycklarna, adressen och webhooks är delen "API och nycklar" på Synk. Utvecklare
+   är borta ur menyn och adressen leder dit. Inställningar › Integrationer pekar dit.
+
+**Agentens val, att pröva av Anton:** API:ts adress är webbens domän i stället för en egen API-domän
+(ingen DNS-post behövs). Kundbesöket låser fortfarande CRM-skrivningar.
+
+**Hur integrationerna är prövade.** (1) Elva tolkningsfel rättade i `adaptrar.py` och `falt.py`, med tester
+(`tests/crm/test_adaptrar_tolkning.py`). (2) Leverantörernas egna dokumenterade former (HubSpots
+kontaktsvar ordagrant, Pipedrive API v2) genom tolkningen (`tests/crm/test_leverantorsformat.py`); det gav
+ett fel till: ett utländskt nummer utan landskod fälldes fast bolagets land var känt, nu får det landets kod.
+(3) Hela kedjan lokalt, riktig backend på minneslagring, genom webbens publika `/api/crm/v1` med en riktig
+CRM-nyckel: anslutning, synk av HubSpot- och Fortnox-poster, läsning av det tolkade. **Inte prövat:** mot
+ett riktigt konto hos HubSpot, Fortnox eller de andra. Projektet har inga sådana konton, och ett prov där
+kräver kundens eller Snajps egna inloggningsuppgifter. Fortnox, Salesforce och Visma publicerar sina
+exempel bakom JavaScript eller spärr, så deras former bygger på fältlistorna.
+`CRM_OPPEN` är inte satt på api i development eller main (läst 2026-12-04), så standardvärdet på gäller.
 
 ---
 

@@ -49,9 +49,9 @@ export function lastaAgenter(lage: Lastlage): Lastagent[] {
   if (lage.publikDemo) return [];
   const ut: Lastagent[] = [];
   for (const produkt of productKeys) {
-    if (arVilande(produkt)) {
-      if (!lage.isPlatformAdmin) ut.push({ produkt, slag: "vilande" });
-    } else if (!lage.products.includes(produkt)) {
+    // En vilande agent (Kvitton) syns inte alls för en kund, inte ens mörklagd (Anton 2026-12-04).
+    if (arVilande(produkt)) continue;
+    if (!lage.products.includes(produkt)) {
       ut.push({ produkt, slag: "erbjudande" });
     }
   }

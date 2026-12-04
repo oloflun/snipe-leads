@@ -377,10 +377,26 @@ export function sentimentTon(s: number): "mossa" | "ockra" | "fara" {
 }
 
 /** Omskrivningens riktningar (SU-025, `POST /drafts/{id}/omformulera`). */
-export const RIKTNINGAR: { v: "forbattra" | "kortare" | "personligare"; namn: Text }[] = [
-  { v: "forbattra", namn: { sv: "Förbättra", en: "Improve" } },
-  { v: "kortare", namn: { sv: "Kortare", en: "Shorter" } },
-  { v: "personligare", namn: { sv: "Mer personlig", en: "More personal" } }
+/**
+ * Skriv om-valen i ett ärende. `beskrivning` är knappens tips och får inte lova mer än
+ * `LAGEN` i snajp-support/app/email_pipeline/omformulering.py.
+ */
+export const RIKTNINGAR: { v: "forbattra" | "kortare" | "personligare"; namn: Text; beskrivning: Text }[] = [
+  {
+    v: "forbattra",
+    namn: { sv: "Förbättra", en: "Improve" },
+    beskrivning: { sv: "Gör svaret tydligare och mer konkret, utan att lägga till nya uppgifter.", en: "Makes the reply clearer and more concrete, without adding new facts." }
+  },
+  {
+    v: "kortare",
+    namn: { sv: "Kortare", en: "Shorter" },
+    beskrivning: { sv: "Kortar svaret till ungefär hälften men behåller varje uppgift som besvarar kundens fråga.", en: "Cuts the reply to about half but keeps every fact that answers the customer's question." }
+  },
+  {
+    v: "personligare",
+    namn: { sv: "Mer personlig", en: "More personal" },
+    beskrivning: { sv: "Gör tonen varmare, tilltalar kunden med förnamn och knyter an till kundens egna ord.", en: "Makes the tone warmer, addresses the customer by first name and ties in the customer's own words." }
+  }
 ];
 
 // ---------------------------------------------------------------------------

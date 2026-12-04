@@ -431,7 +431,34 @@ const felIText = (falt: Record<string, unknown>) => Object.values(falt).some((v)
 
 const FLYTTADE: { typ: string; ref_id: string; resultat: string; flyttad_at: string | null }[] = [{ typ: "korning", ref_id: "job-exempel-3", resultat: "ok", flyttad_at: iso(72) }];
 
+/** Inloggningarna i förhandsvisningen: ett konto utan lösenord och med en påhittad adress, som Buddy-fallet. */
+const KONTON: Record<string, { id: string; email: string | null; namn: string | null; roll: string | null; harLosenord: boolean; bekraftad: boolean; plattformsadmin: boolean; skapad: string | null }[]> = {};
+const kontonFor = (tenantId: string) =>
+  (KONTON[tenantId] ??= [
+    { id: "00000000-0000-4000-b000-000000000001", email: "demo-3ad4a3e2@demo.snajp.local", namn: "Testkonto", roll: "owner", harLosenord: false, bekraftad: true, plattformsadmin: false, skapad: iso(240) },
+    { id: "00000000-0000-4000-b000-000000000002", email: "kim@exempelbolaget.test", namn: "Kim Exempel", roll: "viewer", harLosenord: true, bekraftad: true, plattformsadmin: false, skapad: iso(96) }
+  ]);
+
 export const FORHANDS_ADMINKUNDKALLA: Adminkundkalla = {
+  async hamtaKonton(tenantId) {
+    return vanta(() => ({ konton: kontonFor(tenantId).map((k) => ({ ...k })) }), 400);
+  },
+  async andraInloggningsmejl(tenantId, userId, epost) {
+    return vanta(() => {
+      const k = kontonFor(tenantId).find((x) => x.id === userId);
+      if (!k) return { success: false, error: "Kontot hör inte till den här kundens arbetsyta." };
+      const ny = epost.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ny)) return { success: false, error: "Det är ingen giltig e-postadress." };
+      k.email = ny;
+      return { success: true, konto: { ...k } };
+    }, 500);
+  },
+  async skapaLosenordslank(tenantId, userId) {
+    return vanta(() => {
+      if (!kontonFor(tenantId).some((x) => x.id === userId)) return { success: false, error: "Kontot hör inte till den här kundens arbetsyta." };
+      return { success: true, lank: `${window.location.origin}/auth/reset?token=exempeltokenfranforhandsvisningen0000000000`, giltigMinuter: 60 };
+    }, 500);
+  },
   async sparaProfil(tenantId, falt) {
     await vanta(() => null, 600);
     if (felIText(falt)) return { success: false, error: "Backenden svarade 503." };

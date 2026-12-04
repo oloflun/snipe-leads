@@ -320,12 +320,13 @@ export function Kallpiller({ kalla }: Readonly<{ kalla: string }>) {
 }
 
 /** Ett värde i kodstil med en kopieringsknapp bredvid (id, adresser, rubriknamn). */
-export function Kopierbar({ varde, label }: Readonly<{ varde: string; label?: string }>) {
+export function Kopierbar({ varde, label, bryt = false }: Readonly<{ varde: string; label?: string; bryt?: boolean }>) {
   const { text } = useLocale();
   const [kopierad, setKopierad] = useState(false);
   return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <code className="crm-kod min-w-0 truncate">{varde}</code>
+    <span className={bryt ? "inline-flex min-w-0 items-start gap-1" : "inline-flex min-w-0 items-center gap-1"}>
+      {/* `bryt`: hela värdet syns, radbrutet (en adress eller ett anrop kunden ska kunna läsa före kopieringen). */}
+      <code className={bryt ? "crm-kod min-w-0 whitespace-normal break-all" : "crm-kod min-w-0 truncate"}>{varde}</code>
       <IconButton
         label={kopierad ? text({ sv: "Kopierad", en: "Copied" }) : (label ?? text({ sv: `Kopiera ${varde}`, en: `Copy ${varde}` }))}
         icon={<Icon icon={kopierad ? Check : Copy} size="sm" />}

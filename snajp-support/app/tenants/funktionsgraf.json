@@ -751,7 +751,7 @@
       },
       "adress": "/dashboard/utvecklare",
       "vem": "alla",
-      "iMenyn": true,
+      "iMenyn": false,
       "byggd": true,
       "kraver": {
         "tillagg": "crm"

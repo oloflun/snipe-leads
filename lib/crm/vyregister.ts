@@ -214,7 +214,9 @@ export const NAVDATA: Navdata[] = [
   },
   fran("synk", "data", { tillagg: "crm" }),
   fran("sparrar", "data", { tillagg: "crm" }),
-  fran("utvecklare", "data", { tillagg: "crm" }),
+  // Utvecklare står i Synk sedan 2026-12-04 (Anton: "Lägg även innehållet från Utvecklare under Synk").
+  // Posten finns kvar för adressen, som leder till Synk › API och nycklar, men står inte i menyn.
+  fran("utvecklare", "data", { tillagg: "crm", iMenyn: false }),
   // Steg 5.14: Plattform, bara plattformsadmin och aldrig i demovyn (AD-001, AD-002, AD-017).
   // Admin-översikten (components/crm/app/admin/AdminOversiktVy.tsx) är en FAST post, inte en post i
   // kategorin: Antons besked 2026-12-03, "det bör vara den stora Översikten man först kommer in på som

@@ -128,9 +128,11 @@ def test_varje_sandande_route_har_sparren():
 CRM_KOPPLANDE = re.compile(r"^/api/crm/v1/(webhooks|connections(?!/systems)|sync)")
 
 
-def test_crm_apits_kopplande_vagar_provar_testlaget():
-    """Spärren sitter sist i `crm_v1.kraev(..., testlage=True)`, efter
-    omfånget och taket, så den syns i vägens signatur och inte i trädet."""
+def test_crm_apits_kopplande_vagar_ar_oppna_i_testlaget():
+    """Antons besked 2026-12-04: CRM:ets datavyer (anslutningar, synk, webhooks) ska gå att använda i
+    testkontot. De gäller kundens egna system och inget går till prospekt. Förut bar vägarna
+    `kraev(..., testlage=True)`; nu får ingen av dem det. Webhookleveranser som går ut av sig själva
+    hålls ändå i testläget (nästa test)."""
     import inspect
 
     vagar = [
@@ -139,5 +141,15 @@ def test_crm_apits_kopplande_vagar_provar_testlaget():
         and not r.path.endswith("/preview")
     ]
     assert len(vagar) >= 10, [r.path for r in vagar]
-    saknar = [r.path for r in vagar if "testlage=True" not in inspect.getsource(r.endpoint)]
-    assert not saknar, "CRM-vägar utan testlägets spärr (INV-TESTLAGE-001): " + ", ".join(sorted(saknar))
+    sparrade = [r.path for r in vagar if "testlage=True" in inspect.getsource(r.endpoint)]
+    assert not sparrade, "CRM-vägar som fortfarande spärras i testläget: " + ", ".join(sorted(sparrade))
+
+
+def test_webhookleveranser_halls_fortfarande_i_testlaget():
+    from app.testlage import Lage, leverans_halls
+
+    falt = {f: None for f in Lage.__dataclass_fields__}
+    aktiv = Lage(**{**falt, "testkund": True, "aktiv": True})
+    lyft = Lage(**{**falt, "testkund": True, "aktiv": False})
+    assert leverans_halls(aktiv, {}) is True
+    assert leverans_halls(lyft, {}) is False

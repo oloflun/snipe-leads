@@ -249,7 +249,9 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     const namn = rader[0]?.name ?? kund.namn;
 
     return {
-      products: (rader[0]?.products ?? kund.products ?? ALL_PRODUCTS).filter(isProductKey),
+      // Kundbesöket visar kundens yta som kunden ser den: en vilande agent (Kvitton) syns inte
+      // där heller (Anton 2026-12-04: "Kvitton inte syns alls för kunder").
+      products: (rader[0]?.products ?? kund.products ?? ALL_PRODUCTS).filter(isProductKey).filter((p) => !arVilande(p)),
       // Kundens RIKTIGA tillägg. Här stod `[]`, så en admin som slog på
       // Leadslistor åt en kund och sedan öppnade kundens arbetsyta för att
       // kontrollera såg ingen Leadslistor-vy — och drog slutsatsen att
@@ -273,7 +275,7 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
   // om arbetsytan bara hade en produkt, fel meny.
   if (lage.vy === "demo") {
     return {
-      products: ALL_PRODUCTS,
+      products: ALL_PRODUCTS.filter((p) => !arVilande(p)),
       addons: [],
       workspaceName: DEMO_ARBETSYTA,
       userEmail: null,
@@ -294,7 +296,8 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
   // Vilande agenter (lib/routes.ts: VILANDE_PRODUKTER) försvinner ur kundens
   // produkter HÄR, en gång, så att varje entitlement-grind nedströms (menyn,
   // WorkspaceSection, Att göra, kvittoproxyn) säger samma sak. Admin behåller
-  // dem — både i sin egen arbetsyta och i kundbesöket ovan.
+  // dem bara i sin egen arbetsyta: kundbesöket och demon ovan visar kundens yta
+  // (Anton 2026-12-04: "Kvitton inte syns alls för kunder").
   const arAdmin = Boolean(await getPlatformAdmin());
   const synliga = arAdmin ? products : products.filter((p) => !arVilande(p));
 

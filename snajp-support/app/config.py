@@ -531,12 +531,11 @@ class Settings(BaseSettings):
     # CRM_SUPPORTARENDEN=0 stänger av det, och rapporten väntar då på ett nummer
     # för hand (POST /api/admin/crm/supportrapporter/.../arende).
     crm_supportarenden: bool = True
-    # Provperioden ger tillgång till CRM-API:t bara när CRM_OPPEN=1
-    # (app/crm/tillgang.py, SEC-15/REL-23 2026-11-29). AV som standard: tills
-    # CRM:et öppnas för kunderna (fas 6) når bara den med tillägget `crm` i
-    # workspaces.addons API:t, så att ingen kund i provperiod skapar nycklar
-    # eller webhooks i ett ej lanserat CRM.
-    crm_oppen: bool = False
+    # Provperioden ger tillgång till CRM:et (app/crm/tillgang.py). PÅ som
+    # standard sedan Antons besked 2026-12-04: CRM:et "ska ingå under
+    # provperiod". Förut av (SEC-15/REL-23 2026-11-29) tills CRM:et lanserats.
+    # CRM_OPPEN=0 stänger provperiodens väg igen; tillägget `crm` öppnar alltid.
+    crm_oppen: bool = True
     # Kunder (id eller slug, kommaseparerat) som når CRM:et utan en kopplad
     # arbetsyta. Tom som standard: utan arbetsyta finns inget tillägg, och då
     # är CRM:et stängt (app/crm/tillgang.py, 2026-11-30). Demokunden går

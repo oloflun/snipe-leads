@@ -112,10 +112,7 @@ och `send_guard_skal_en`) och syns i granskningskön.
 | Integrationer (HTTP mot kundens system): skapa, ändra, prova | `app/api/integrationer.py:134`, `:158`, `:262` |
 | Integrationernas händelser ut | `app/integrationer/handelser.py:189` |
 | Leads-synken till kundens CRM (HubSpot, Pipedrive) | `app/leads/crm_synk.py:127` |
-| API-nyckel till det publika CRM-API:t | `app/api/crm.py:46` |
-| CRM-API:ts webhooks: skapa, ändra, ping, skicka om | `app/api/crm_v1.py:832`, `:857`, `:878`, `:897` |
-| CRM-API:ts anslutningar (eget CRM som källa): skapa, ändra | `app/api/crm_v1.py:953`, `:981` |
-| CRM-API:ts synk: starta körning, satser, slutför, en-anrops-synk | `app/api/crm_v1.py:1095`, `:1149`, `:1154`, `:1161`, `:1195`, `:1203` |
+| ~~API-nyckel till det publika CRM-API:t, CRM-API:ts webhooks, anslutningar och synk~~ | **Öppna i testläget sedan 2026-12-04** (Anton: datavyerna ska gå att använda i testkontot). De gäller kundens egna system och inget går till prospekt. Låst av `tests/invariants/test_inv_testlage_001.py::test_crm_apits_kopplande_vagar_ar_oppna_i_testlaget` |
 | CRM-API:ts webhookleveranser (utgående anrop) | `app/crm/webhooks.py:289` (`leverera_for_kund`): i testläge stoppas varje leverans som tas (status `misslyckad`, skälet `testlage.WEBHOOK_SKAL` i leveransloggen). När läget lyfts stoppas de som väntar (`webhooks.stoppa_vantande`, anropad FÖRE lyftet sparas; går det inte lyfts inte läget). Inget från testläget går alltså ut av sig självt; Skicka om är det nya ja:et. |
 | Egen sändningsdomän (Resend): registrera, verifiera | `app/api/sending_domains_api.py:12`, `:19` |
 | Chattwidgeten på kundens sajt och kundens chattlänkar | `app/api/chat.py:453` |
