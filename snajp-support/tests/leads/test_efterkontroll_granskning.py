@@ -404,3 +404,35 @@ async def test_demokunderna_far_inget_dagligt_svep(monkeypatch):
     monkeypatch.setattr(efterkontroll, "svep_kund", svep_kund)
     await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=datetime.now(timezone.utc))
     assert riktig in sedda and DEFAULT_TENANT_ID not in sedda
+
+
+# -- Fynd 8: ett fel när listspåret sparas hörs ----------------------------------------
+
+
+async def test_ett_fel_nar_listsparet_sparas_loggas_och_star_i_rapporten(monkeypatch, caplog):
+    """Deployordningen (koden före migration 190) eller ett annat fel i
+    add_lead_list_item fick inte försvinna tyst: det loggas som fel och står
+    i körningens rapport, på svenska och engelska. Beteendet i övrigt är
+    som förut (körningen fälls inte)."""
+    import logging
+
+    from app.api.leads import _spara_listspar
+    from app.leads import korning
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = (await storage.create_tenant(slug="ek-listfel", name="Listfel"))["id"]
+
+    async def faller(*_a, **_k):
+        raise RuntimeError('column "kontaktspar" does not exist')
+
+    monkeypatch.setattr(storage, "add_lead_list_item", faller)
+    k = {"listspar": [{"company_name": "Ett AB", "spar": "ej_kvalificerad", "signal_detalj": "Utan webbplats"}],
+         "is_test": False}
+    with caplog.at_level(logging.ERROR):
+        await _spara_listspar(storage, tid, k)
+    assert k["listspar_fel"] == "RuntimeError"
+    assert any(r.levelno >= logging.ERROR and "Listspåret" in r.getMessage() for r in caplog.records)
+    tillstand = {"undersokta": 1, "tratt": [], "levererade": 0, "mal": 1, **k}
+    assert "gick inte att spara" in korning.sammanfatta(tillstand)
+    assert "could not be saved" in korning.sammanfatta_en(tillstand)

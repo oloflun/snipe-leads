@@ -4122,8 +4122,14 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
                 storage, tenant_id, titel="Ej kvalificerade", rader=rader, is_test=is_test
             )
         k["listspar_sparad"] = True
-    except Exception:  # noqa: BLE001
+        k.pop("listspar_fel", None)
+    except Exception as fel:  # noqa: BLE001
+        # Hörs (granskningen av P8, 2026-12-05): loggat som fel och i
+        # körningens rapport (korning.sammanfatta), inte bara i loggen. Ett
+        # fel i add_lead_list_item hamnar här, också en kolumn som saknas
+        # när koden deployats före sin migration.
         logger.exception("Listspåret för körningen gick inte att spara.")
+        k["listspar_fel"] = type(fel).__name__
     k["fordelning"] = fordelning
 
 
