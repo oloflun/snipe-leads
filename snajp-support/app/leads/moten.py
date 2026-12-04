@@ -20,6 +20,7 @@ skriver mötet direkt i lagringen.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from datetime import datetime, time, timedelta, timezone
@@ -508,7 +509,23 @@ async def _bekrafta(
     prospect_id = str(mote["prospect_id"])
     prospekt = await storage.get_prospect(tenant_id, prospect_id) or {}
     if prospekt.get("status") != "won":
-        await storage.update_prospect(tenant_id, prospect_id, status="meeting")
+        bytt = prospekt.get("status") != "meeting"
+        uppdaterat_lead = await storage.update_prospect(tenant_id, prospect_id, status="meeting")
+        if bytt and uppdaterat_lead:
+            # Bytet till Möte når kundens HubSpot eller Pipedrive också när systemet gör det (planens fynd 5,
+            # del I steg 2). Som vid en människas byte: i bakgrunden, och synken fäller aldrig bekräftelsen.
+            from . import crm_synk
+
+            asyncio.create_task(
+                crm_synk.synka_prospekt(storage, tenant_id, uppdaterat_lead, handelse="status", text="meeting")
+            )
+    # Lead blir bolag i CRM:et, med tillägget (del I steg 1, antagande 11). Bolagets och affärens id
+    # skrivs på mötet här, eftersom mötet bara skrivs i den här modulen (INV-MOTE-002).
+    from ..crm import fran_lead
+
+    koppling = await fran_lead.vid_bekraftat_mote(storage, tenant_id, mote=uppdaterat, ombokat=ombokat)
+    if koppling and (koppling["crm_bolag_id"] != uppdaterat.get("crm_bolag_id") or koppling["crm_affar_id"] != uppdaterat.get("crm_affar_id")):
+        uppdaterat = await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt=koppling) or uppdaterat
     if thread_id:
         await stall_in_saljutskick(storage, tenant_id, thread_id)
         try:
