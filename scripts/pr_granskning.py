@@ -13,8 +13,13 @@ prövas. Före 2026-11-18 fanns ingen fast fråga; säkerhetsinvarianterna skrev
 när någon kom ihåg det.
 
 Undantag, med skäl:
-  * Botar (Dependabot): beskrivningen skrivs av GitHub, och beroendets risk
-    prövas av larmen och CI.
+  * Dependabot, och bara den (`UNDANTAGNA_BOTAR`): beskrivningen skrivs av
+    GitHub, och beroendets risk prövas av larmen och CI. Före 2026-12-04
+    undantogs varje inloggning som slutar på `[bot]`. Den kodande agenten
+    (planen 2026-12-04 del L3) får en egen app-identitet som också slutar så,
+    och dess ändringar ska svara på frågan som alla andras: en app undantas
+    aldrig för att den är en app. En gren med agentens prefix (`ka/`)
+    undantas aldrig, oavsett vem som öppnat den.
   * PR:er mot en annan gren än development (release-PR:er mot main): de samlar
     PR:er som redan besvarat frågan.
 
@@ -32,6 +37,10 @@ from pathlib import Path
 
 AVSNITT = ("Säkerhet och dataskydd", "AI-påverkan")
 BASGREN = "development"
+#: Botarna som undantas, med namn. Inte "allt som slutar på [bot]".
+UNDANTAGNA_BOTAR = frozenset({"dependabot[bot]"})
+#: Den kodande agentens grenar (app/ka/dirigent.py: gren_for). Undantas aldrig.
+AGENTPREFIX = "ka/"
 
 _RUBRIK = re.compile(r"^#{2,3}\s+(.+?)\s*$", re.MULTILINE)
 _IKRYSSAD = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+\S", re.MULTILINE)
@@ -62,7 +71,10 @@ def brister(beskrivning: str) -> list[str]:
 def undantag(handelse: dict) -> str | None:
     pr = handelse.get("pull_request") or {}
     login = ((pr.get("user") or {}).get("login") or "").lower()
-    if login.endswith("[bot]"):
+    gren = ((pr.get("head") or {}).get("ref")) or ""
+    if gren.startswith(AGENTPREFIX):
+        return None
+    if login in UNDANTAGNA_BOTAR:
         return f"PR:en är skapad av {login}."
     bas = ((pr.get("base") or {}).get("ref")) or ""
     if bas != BASGREN:

@@ -9,6 +9,61 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Den kodande agenten: grinden, varven, underlaget, dirigenten och ytorna, avstängt och byggt mot påhittade motparter (del L; beslut 14 till 17c är agentens förslag, inte prövade av Anton)
+
+**Antons ord**, citerade i planens del L (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): "en egen branch
+och deploy med ändringen byggs enbart mot kundens inlogg och mergas automatiskt UTAN människa, efter
+review av en agent som sett verifierat ändringen med sina ögon". Och tidigare: "en egen deploy av detta
+som blir synligt för endast den inloggade kunden för feedback, som antingen eskaleras eller går vidare i
+ett nytt försök."
+
+**Allt i del L är AVSTÄNGT och byggt mot påhittade motparter.** Brytaren `KA_PA` är av i varje miljö, och
+även påslagen gör dirigenten ingenting utan riktiga motparter mot GitHub, Claude och Railway, som inte är
+skrivna. Jobbet är inte inkopplat i backendens uppstart. Ingen modell har anropats; ingen app, rutin,
+miljö eller regel har skapats hos någon tjänst.
+
+**Vad som byggts:**
+
+- **L3, grinden** (`scripts/ka_grind.py`): tillåtna filer (`components/`, `app/` utom `app/api/`,
+  `lib/crm/` utom serverdelar), alltid spärrade filer (bland dem inloggningen, `.github/`, `db/`,
+  `scripts/`, `snajp-support/`, beroendefilerna), förbjudna konstruktioner (miljövariabler,
+  serveråtgärder, server- och databasmoduler, absoluta adresser och nya värdar, `eval`, dynamisk import,
+  ett nytt paket), tak på storlek, och att inget av ärendets ord står i ändringen, commitraderna eller
+  texten. Planens fyra elaka försök är tester.
+- **L4, varven** (migration 183): `plattformsarenden.kalla` (kund eller system) och tabellen `ka_varv`;
+  tillståndsmaskinen `app/ka/tillstand.py` med ett test per övergång. Varvtaken: två underkännanden hos
+  granskaren, tre varv hos kunden, sju dagar utan svar. "Det blev sämre" ger ett återställningsvarv som
+  slutar hos en människa.
+- **L5, underlaget** (`app/ka/underlag.py`): ett modellsteg utan verktyg på samma modellväg som övriga
+  steg, kundens text kapslad som opålitlig och personnummer maskerade, aldrig bilden; kodens kontroll
+  efteråt eskalerar vid adresser, nummer, namn och styrförsök. Femtio påhittade rapporter: noll läckor.
+- **L9, dirigenten** (`app/ka/dirigent.py`, `motparter.py`, `pahittade.py`): bara kundens egna ärenden,
+  högst tre per kund och dygn, grinden med ärendets text (som bara backenden har), merge först efter
+  grindens ja, gröna kontroller, granskarens ja för exakt den version som ligger och bilder som täcker
+  vyerna. Eskalering till plattformsadmin med ett prioriterat mejl utan kundtext.
+- **L4, ytorna**: kunden ser försöket och beskedet att rättningen syns i förhandsvisningen nu och i den
+  vanliga appen efter nästa uppdatering; plattformsadmin ser spåret och har knappen Stoppa agenten.
+- **L1 till L3 som förslag**: `docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`. Genomgången fann
+  två vägar till hemligheterna utöver planens fynd 5: `verify.yml` ger ändringens kod en token med
+  `actions: write` (som kan starta `synk.yml` på en egen gren med produktionens lösenord), och
+  repohemligheterna är inte bundna till en gren. `scripts/pr_granskning.py` undantar inte längre
+  agentens identitet (ändrat i koden, med test).
+
+**Agentens val, inte Antons beslut:** ordningen granskare, merge, kundens svar (beslut 14), mergen till
+`development` (15), underlaget av ett modellsteg utan människa (16), taken två och tre och larmet till
+plattformsadmin (17), bara gränssnittet i första versionen och backend eskaleras (17b), och ändringarna i
+CI och grenskydd (17c). Kunden har ingen knapp för "det blev sämre" ännu; dirigenten tar emot svaret som
+händelse när knappen finns.
+
+**Vad som återstår och kräver Antons konton:** L0 (beslut och konton, publikt eller privat repo, Anthropic
+som underbiträde eller bara det tvättade underlaget), L1 och L2 (avsnitt 3 till 8 i förslaget, i
+`.github/` och hos GitHub), L6 (rutinen och molnmiljön för den kodande agenten hos Claude), L7 (granskaren
+som egen rutin med läsrätt och egna bilder), L8 (förhandsvisningen för kunden: miljön utan hemligheter hos
+Railway, mellanservern och ramen i den vanliga appen), riktiga genomföranden av de tre motparterna, och L10
+(provet för hand, skuggläge, därefter på).
+
+---
+
 ## 2026-12-04 — Hjälpagenten: tal ur kundens egna data, den signerade lägesbilden (del K; beslut 13 är agentens förslag, inte prövat av Anton)
 
 **Beställningen:** planens del K (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`), som bygger vidare på del J.
