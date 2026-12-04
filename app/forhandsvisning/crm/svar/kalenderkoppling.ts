@@ -2,11 +2,11 @@
  * Förhandsvisningens svar för kalenderkopplingen (planen 2026-12-04, del F), i backendens
  * form (snajp-support/app/api/kalenderkoppling.py):
  *
- * - `GET    /kalender/kopplingar` → `{ kopplingar, leverantorer, testlage }`, aldrig nycklar
- * - `POST   /kalender/kopplingar/{leverantör}/start` → `{ adress }`. Här leder adressen
+ * - `GET /kalender/kopplingar` → `{ kopplingar, leverantorer, testlage }`, aldrig nycklar
+ * - `POST /kalender/kopplingar/{leverantör}/start` → `{ adress }`. Här leder adressen
  *   tillbaka till samma sida med `?kalender=kopplad`, som återanropet gör efter samtycket.
  * - `DELETE /kalender/kopplingar/{id}` → frånkopplingen; Microsoft med var åtkomsten tas bort
- * - `GET    /kalender/vardar` → vem som kan hålla mötena, och vem som gör det nu
+ * - `GET /kalender/vardar` → vem som kan hålla mötena, och vem som gör det nu
  *
  * Lägen i adressen, för bilderna: `?kalenderkoppling=kopplad` (Microsoft 365 kopplad),
  * `?kalenderkoppling=omkoppling` (behöver kopplas om). Utan parametern: inte kopplad. Aldrig i
