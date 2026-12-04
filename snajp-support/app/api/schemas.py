@@ -1131,6 +1131,16 @@ class PlattformsarendeUtslagRequest(BaseModel):
     rapportor_user_id: str = Field(..., min_length=32, max_length=40)
     fungerar: bool
     kommentar: str | None = Field(default=None, max_length=4000)
+    # "Det blev sämre" (planen 2026-12-04, del L): ett nej som säger att
+    # ändringen gjorde det värre. Dirigenten läser händelsen `utslag_samre` och
+    # öppnar en återställning (app/ka/dirigent.py, `kund_samre`).
+    blev_samre: bool = False
+
+    @model_validator(mode="after")
+    def _samre_ar_ett_nej(self) -> "PlattformsarendeUtslagRequest":
+        if self.blev_samre and self.fungerar:
+            raise ValueError("Det blev sämre är ett nej: fungerar måste vara false.")
+        return self
 
 
 class PlattformsarendeStatusRequest(BaseModel):

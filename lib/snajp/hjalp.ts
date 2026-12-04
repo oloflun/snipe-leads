@@ -238,10 +238,18 @@ export function svarkropp(klient: unknown, id: HjalpIdentitet): { rapportor_user
 export function utslagskropp(
   klient: unknown,
   id: HjalpIdentitet
-): { rapportor_user_id: string; fungerar: boolean; kommentar: string | null } | null {
+): { rapportor_user_id: string; fungerar: boolean; kommentar: string | null; blev_samre?: true } | null {
   const k = falt(klient);
   if (typeof k.fungerar !== "boolean") return null;
-  return { rapportor_user_id: id.userId, fungerar: k.fungerar, kommentar: text(k.kommentar, FALT_MAX) || null };
+  // "Det blev sämre" (del L) är ett nej: bara `true` följer med, och aldrig tillsammans med ett ja.
+  const samre = k.blev_samre === true;
+  if (samre && k.fungerar) return null;
+  return {
+    rapportor_user_id: id.userId,
+    fungerar: k.fungerar,
+    kommentar: text(k.kommentar, FALT_MAX) || null,
+    ...(samre ? { blev_samre: true as const } : {})
+  };
 }
 
 /**

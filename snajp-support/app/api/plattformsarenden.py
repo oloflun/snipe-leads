@@ -291,7 +291,9 @@ async def utslag_pa_arende(
 ) -> dict:
     """Kundens svar på "Fungerade det?". Bara i läget redo_att_testa. Ja ger
     kund_godkand (information, aldrig ett godkännande som släpper något), nej
-    ger rattning_pagar med kommentaren som händelse och samma nummer."""
+    ger rattning_pagar med kommentaren som händelse och samma nummer. "Det
+    blev sämre" (`blev_samre`) är ett nej med händelsen `utslag_samre`, som
+    dirigenten gör till en återställning (del L)."""
     kraev_uuid(arende_id, "Ärendet")
     rapportor = _rapportor(payload.rapportor_user_id)
     kommentar = (payload.kommentar or "").strip() or None
@@ -301,7 +303,10 @@ async def utslag_pa_arende(
         status="kund_godkand" if payload.fungerar else "rattning_pagar",
         kraver_status=("redo_att_testa",),
         rapportor_user_id=rapportor,
-        handelse={"typ": "utslag", "meddelande": kommentar, "synlig_for_kund": True, "aktor": "kund"},
+        handelse={
+            "typ": "utslag_samre" if payload.blev_samre else "utslag", "meddelande": kommentar,
+            "synlig_for_kund": True, "aktor": "kund",
+        },
     )
     if arende is None:
         raise await _forklara_nej(storage, arende_id, rapportor)

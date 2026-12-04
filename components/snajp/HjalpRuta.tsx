@@ -390,6 +390,8 @@ const T = {
   fungerade: { sv: "Fungerade det?", en: "Did it work?" },
   ja: { sv: "Ja", en: "Yes" },
   nej: { sv: "Nej", en: "No" },
+  // Del L: ett nej som säger att ändringen gjorde det värre. Dirigenten återställer då ändringen.
+  blevSamre: { sv: "Det blev sämre", en: "It got worse" },
   vadFelade: { sv: "Vad fungerar fortfarande inte?", en: "What still does not work?" },
   skickaNej: { sv: "Skicka", en: "Send" },
   atgardFel: { sv: "Det gick inte att skicka. Försök igen.", en: "It could not be sent. Try again." },
@@ -895,6 +897,14 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
               className={cn(btnSecondary, btnLiten)}
             >
               {text(T.nej)}
+            </button>
+            <button
+              type="button"
+              disabled={skickar}
+              onClick={() => void posta("utslag", { fungerar: false, blev_samre: true, kommentar: null })}
+              className={cn(btnSecondary, btnLiten)}
+            >
+              {text(T.blevSamre)}
             </button>
           </div>
           {nejOppen ? (
