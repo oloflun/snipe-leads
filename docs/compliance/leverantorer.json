@@ -478,5 +478,51 @@
       "https://aws.amazon.com/service-terms/",
       "https://www.dataprivacyframework.gov/list"
     ]
+  },
+  {
+    "namn": "Microsoft Graph (kalenderkopplingen)",
+    "juridisk_person": "Microsoft Corporation",
+    "sate": "Redmond, WA, USA",
+    "roll": "Underbiträde, bara när en användare själv kopplar sin Microsoft 365-kalender (planen 2026-12-04, del F)",
+    "tjanst_for_snajp": "Läsa när användaren är upptagen (calendarView med bara start, slut och showAs) och skapa, flytta, ställa in och läsa av de möten Snajp skapar (Calendars.ReadWrite, offline_access)",
+    "data_som_behandlas": "Kalenderkontots adress, upptagna tider (lagras inte hos Snajp), mötets tid, Teams-länk och deltagare (kontaktpersonens namn och adress), deltagarens svar",
+    "region": "Där användarens Microsoft 365 lagras; ej belagt",
+    "dpa_url": "ej belagt (ej kontrollerad i granskningen)",
+    "dpa_ingas": "Ej belagt. Appregistreringen finns inte än (del F0, Antons steg)",
+    "underbitraden_url": "ej belagt (ej kontrollerad i granskningen)",
+    "overforingsmekanism": "Ej belagt",
+    "traning_pa_data": "Ej belagt",
+    "lagringstid": "Hos Snajp: nycklar och kontots adress tills användaren kopplar från, lämnar arbetsytan eller kontot raderas",
+    "certifieringar": "Ej kontrollerat",
+    "trust_url": "ej belagt (ej kontrollerad i granskningen)",
+    "bedomning": "ej bedömd",
+    "atgard": "Granska avtal och överföringsmekanism innan kopplingen slås på för kunder; byggd 2026-12-05 mot en påhittad leverantör, inte i drift",
+    "kallor": [
+      "https://learn.microsoft.com/en-us/graph/api/resources/event",
+      "https://learn.microsoft.com/en-us/graph/permissions-reference"
+    ]
+  },
+  {
+    "namn": "Google Calendar API (kalenderkopplingen)",
+    "juridisk_person": "Google LLC",
+    "sate": "Mountain View, CA, USA",
+    "roll": "Underbiträde, bara när en användare själv kopplar sin Google Kalender (planen 2026-12-04, del F)",
+    "tjanst_for_snajp": "Läsa när användaren är upptagen (freeBusy) och skapa, flytta, ställa in och läsa av de möten Snajp skapar (calendar.freebusy, calendar.events.owned)",
+    "data_som_behandlas": "Kalenderkontots adress, upptagna tider (lagras inte hos Snajp), mötets tid, Meet-länk och deltagare (kontaktpersonens namn och adress), deltagarens svar",
+    "region": "Där användarens Google-konto lagras; ej belagt",
+    "dpa_url": "ej belagt (ej kontrollerad i granskningen)",
+    "dpa_ingas": "Ej belagt. Projektet och Googles granskning av behörigheterna finns inte än (del F0, Antons steg)",
+    "underbitraden_url": "ej belagt (ej kontrollerad i granskningen)",
+    "overforingsmekanism": "Ej belagt",
+    "traning_pa_data": "Ej belagt",
+    "lagringstid": "Hos Snajp: nycklar och kontots adress tills användaren kopplar från (då återkallas de hos Google), lämnar arbetsytan eller kontot raderas",
+    "certifieringar": "Ej kontrollerat",
+    "trust_url": "ej belagt (ej kontrollerad i granskningen)",
+    "bedomning": "ej bedömd",
+    "atgard": "Granska avtal, Google API Services User Data Policy (Limited Use) och överföringsmekanism innan kopplingen slås på för kunder; byggd 2026-12-05 mot en påhittad leverantör, inte i drift",
+    "kallor": [
+      "https://developers.google.com/calendar/api/v3/reference",
+      "https://developers.google.com/terms/api-services-user-data-policy"
+    ]
   }
 ]

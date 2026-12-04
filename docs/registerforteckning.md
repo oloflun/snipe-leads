@@ -24,6 +24,8 @@ leverantörsgranskningen samma dag och Railways regionlista. Kortformerna nedan:
 | ScrapeGraphAI, Inc. | USA | Ingen publicerad DPA | Ingen angiven; ej i DPF |
 | GitHub (Actions-synken) | Region anges inte (Azure, vissa AWS) | DPA gäller inte Free-planen, som kontot har | Ingen avtalad |
 | Supabase (avvecklas) | Irland (eu-west-1). Historiska uppgifter tills projektet raderats | DPA automatiskt | SCC |
+| Microsoft (Microsoft Graph), kalenderkopplingen | Där användarens Microsoft 365 lagras. Byggd 2026-12-05, inte i drift (B4) | **[fylls i]** | **[fylls i]** |
+| Google (Google Calendar API), kalenderkopplingen | Där användarens Google-konto lagras. Byggd 2026-12-05, inte i drift (B4) | **[fylls i]** | **[fylls i]** |
 
 ---
 

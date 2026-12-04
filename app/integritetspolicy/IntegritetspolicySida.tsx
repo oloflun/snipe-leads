@@ -154,6 +154,43 @@ const T = {
     sv: "Du har också rätt att klaga hos Integritetsskyddsmyndigheten (IMY):",
     en: "You also have the right to lodge a complaint with the Swedish Authority for Privacy Protection (Integritetsskyddsmyndigheten, IMY):"
   },
+  // Kalenderkopplingen (planen 2026-12-04, del F0 steg 7). Varje mening ska stämma med koden i
+  // snajp-support/app/kalender/ och med upplysningen före samtycket (lib/crm/kalenderkoppling.ts:
+  // UPPLYSNING). Inte juristgranskad. tests/test_kalender_dataskydd.py fäller om avsnittet saknas.
+  kalender: { sv: "Kalenderkopplingen", en: "The calendar connection" },
+  kalenderIntro: {
+    sv: "En användare hos ett företag som använder Snajp kan själv koppla sin kalender hos Microsoft 365 eller Google till Snajp, under Inställningar › Kalender. Kopplingen gäller bara den användarens egen kalender, och ingenting kopplas utan att användaren har godkänt det hos Microsoft eller Google.",
+    en: "A user at a company that uses Snajp can connect their own Microsoft 365 or Google calendar to Snajp, under Settings › Calendar. The connection applies only to that user's own calendar, and nothing is connected unless the user has approved it at Microsoft or Google."
+  },
+  kalenderLaser: { sv: "Vad Snajp läser.", en: "What Snajp reads." },
+  kalenderLaserText: {
+    sv: " När användaren är upptagen, som start- och sluttider, så att föreslagna mötestider inte krockar. Snajp läser aldrig ämnen, deltagare, platser eller text i användarens andra möten. Snajp läser också adressen till det kopplade kontot, och för de möten Snajp själv har skapat: tiden, länken och om deltagaren har tackat ja eller nej.",
+    en: " When the user is busy, as start and end times, so that suggested meeting times do not clash. Snajp never reads subjects, attendees, locations or text in the user's other meetings. Snajp also reads the address of the connected account, and for the meetings Snajp itself has created: the time, the link and whether the attendee has accepted or declined."
+  },
+  kalenderSkapar: { sv: "Vad Snajp skapar.", en: "What Snajp creates." },
+  kalenderSkaparText: {
+    sv: " När ett möte med en kontakt är bekräftat och en människa har godkänt bekräftelsen skapar Snajp mötet i värdens kalender, med tid, möteslänk eller plats och kontakten som deltagare. Inbjudan skickas då från användarens kalender. Snajp kan också flytta eller ställa in ett möte som Snajp själv har skapat. Den som har avregistrerat sig eller bett att inte bli kontaktad får ingen inbjudan.",
+    en: " When a meeting with a contact is confirmed and a person has approved the confirmation, Snajp creates the meeting in the host's calendar, with the time, a meeting link or location and the contact as attendee. The invitation is then sent from the user's calendar. Snajp can also move or cancel a meeting that Snajp itself has created. Anyone who has unsubscribed or asked not to be contacted receives no invitation."
+  },
+  kalenderLagras: { sv: "Vad som sparas.", en: "What is stored." },
+  kalenderLagrasText: {
+    sv: " Nycklarna som ger Snajp åtkomst, krypterade, och adressen till det kopplade kontot. På mötet i Snajp sparas vilken händelse i kalendern det är och länken till mötet. Upptagna tider sparas inte; de läses när tider ska föreslås.",
+    en: " The keys that give Snajp access, encrypted, and the address of the connected account. On the meeting in Snajp, we store which event in the calendar it is and the link to the meeting. Busy times are not stored; they are read when times are to be suggested."
+  },
+  kalenderDelas: { sv: "Vad som inte görs.", en: "What is not done." },
+  kalenderDelasText: {
+    sv: " Uppgifter ur kalendern delas inte med någon annan än Microsoft eller Google, säljs inte, används inte för annonser, skickas inte till en språkmodell och används inte för att träna modeller. Tiderna väljs av programkod.",
+    en: " Data from the calendar is not shared with anyone other than Microsoft or Google, is not sold, is not used for advertising, is not sent to a language model and is not used to train models. The times are chosen by program code."
+  },
+  kalenderGoogle: {
+    sv: "Snajps användning och överföring av information som tas emot från Googles API:er följer Google API Services User Data Policy, inklusive kraven på begränsad användning (Limited Use).",
+    en: "Snajp's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements."
+  },
+  kalenderTid: { sv: "Hur länge och hur du kopplar från.", en: "How long, and how to disconnect." },
+  kalenderTidText: {
+    sv: " Nycklarna och kontots adress sparas tills användaren kopplar från, lämnar arbetsytan eller kontot raderas. Under Inställningar › Kalender › Koppla från raderas nycklarna. Hos Google återkallas åtkomsten samtidigt. Microsoft har ingen sådan återkallelse för en enskild koppling, så där tar användaren också bort Snajps åtkomst under Mina appar hos Microsoft. Mötena som Snajp skapat står kvar i kalendern tills användaren tar bort dem. Rättslig grund: fullgörande av avtal, för den funktion användaren själv har valt att slå på. Mötena med kontakter bokas för företagets räkning, och för dem är företaget personuppgiftsansvarigt och Snajp personuppgiftsbiträde.",
+    en: " The keys and the account address are kept until the user disconnects, leaves the workspace or the account is deleted. Under Settings › Calendar › Disconnect, the keys are deleted. At Google, access is revoked at the same time. Microsoft has no such revocation for an individual connection, so there the user also removes Snajp's access under My Apps at Microsoft. The meetings Snajp created stay in the calendar until the user removes them. Legal basis: performance of a contract, for the function the user has chosen to switch on. Meetings with contacts are booked on the company's behalf, and for them the company is the data controller and Snajp the data processor."
+  },
   uppdaterad: { sv: "Senast uppdaterad:", en: "Last updated:" },
   cookieText: {
     sv: "Vilka kakor och vilken lagring i webbläsaren snajp.se använder, och varför, står på",
@@ -185,6 +222,7 @@ export function IntegritetspolicySida() {
           <li><a href="#uppgifter">{text(T.uppgifter)}</a></li>
           <li><a href="#kallor">{text(T.kallor)}</a></li>
           <li><a href="#sprakmodell">{text(T.sprakmodell)}</a></li>
+          <li><a href="#kalender">{text(T.kalender)}</a></li>
           <li><a href="#underleverantorer">{text(T.underleverantorer)}</a></li>
           <li><a href="#lagring">{text(T.lagring)}</a></li>
           <li><a href="#rattigheter">{text(T.rattigheter)}</a></li>
@@ -246,6 +284,30 @@ export function IntegritetspolicySida() {
       <p>{text(T.assistent)}</p>
       <p>
         {text(T.manniska)} <a href={`mailto:${kontakt}`}>{kontakt}</a>.
+      </p>
+
+      <h2 id="kalender">{text(T.kalender)}</h2>
+      <p>{text(T.kalenderIntro)}</p>
+      <p>
+        <strong>{text(T.kalenderLaser)}</strong>
+        {text(T.kalenderLaserText)}
+      </p>
+      <p>
+        <strong>{text(T.kalenderSkapar)}</strong>
+        {text(T.kalenderSkaparText)}
+      </p>
+      <p>
+        <strong>{text(T.kalenderLagras)}</strong>
+        {text(T.kalenderLagrasText)}
+      </p>
+      <p>
+        <strong>{text(T.kalenderDelas)}</strong>
+        {text(T.kalenderDelasText)}
+      </p>
+      <p>{text(T.kalenderGoogle)}</p>
+      <p>
+        <strong>{text(T.kalenderTid)}</strong>
+        {text(T.kalenderTidText)}
       </p>
 
       <h2 id="underleverantorer">{text(T.underleverantorer)}</h2>

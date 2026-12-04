@@ -491,8 +491,11 @@ databasen.
 
 Byggd 2026-12-05 (planen 2026-12-04, del F) och prövad mot en påhittad
 leverantör, **inte mot Microsoft eller Google**. Ingen leverantör erbjuds förrän
-dess klient är satt på **backendens** tjänst (`api`) i miljön. Webben behöver
-inga av dem: klienthemligheten finns bara i backenden.
+dess klient är satt på **backendens** tjänst (`api`) i miljön. Klienthemligheten
+finns bara i backenden. Webben (`web`) får bara klientens id, som inte är hemligt,
+för sidan för IT-administratören (`/kalender-for-it`): `KALENDER_MICROSOFT_KLIENT_ID`
+och `KALENDER_GOOGLE_KLIENT_ID`, samma värden som i backenden. Utan dem visar sidan
+vart man skriver i stället för länken.
 
 | Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
 |---|---|---|

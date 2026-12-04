@@ -63,6 +63,61 @@ begin
   end if;
 end $$;
 
+-- Spegeln (134): lead_moten synkas, och synken raderar i replica-läge där
+-- kaskaden inte körs. En post vars möte raderats i main blir då föräldralös i
+-- development och raderas av gallra_spegelns_foraldralosa, som här får raden.
+-- Samma funktion som i 134 i övrigt (tests/test_gallring_spegel.py).
+create or replace function public.gallra_spegelns_foraldralosa()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_chatt    bigint;
+  v_kanal    bigint;
+  v_feedback bigint;
+  v_demo     bigint;
+  v_kalender bigint;
+begin
+  if to_regclass('public.mirror_meta') is null then
+    return jsonb_build_object('spegel', false);
+  end if;
+
+  delete from public.ss_chat_state s
+   where not exists (select 1 from public.ss_customers c where c.id = s.customer_id);
+  get diagnostics v_chatt = row_count;
+
+  delete from public.ss_channel_contacts k
+   where not exists (select 1 from public.ss_customers c where c.id = k.customer_id);
+  get diagnostics v_kanal = row_count;
+
+  delete from public.agent_feedback f
+   where not exists (select 1 from public.agent_runs r where r.id = f.run_id);
+  get diagnostics v_feedback = row_count;
+
+  -- ss_demolank_handelser kaskaderar från ss_demolankar som vanligt här.
+  delete from public.ss_demolankar d
+   where not exists (select 1 from public.outreach_threads t where t.id = d.thread_id);
+  get diagnostics v_demo = row_count;
+
+  delete from public.kalender_utskick u
+   where not exists (select 1 from public.lead_moten m where m.id = u.mote_id);
+  get diagnostics v_kalender = row_count;
+
+  return jsonb_build_object(
+    'spegel', true,
+    'ss_chat_state', v_chatt,
+    'ss_channel_contacts', v_kanal,
+    'agent_feedback', v_feedback,
+    'ss_demolankar', v_demo,
+    'kalender_utskick', v_kalender
+  );
+end;
+$$;
+
+revoke all on function public.gallra_spegelns_foraldralosa() from public;
+
 comment on table public.kalender_utskick is
   'Sändkön för kalenderinbjudningar (migration 182): skapa, flytta och ställ in en händelse med '
   'deltagare i värdens kalender. Behandlas bara av app/kalender/utskick.py (INV-MOTE-001).';

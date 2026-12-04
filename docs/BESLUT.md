@@ -9,6 +9,44 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Kalenderkopplingen mot Microsoft 365 och Google, byggd mot en påhittad leverantör (del F och F0)
+
+**Beställningen:** planens del F (M3) och del F0 (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen
+beskriver beställningen så här: en användare kopplar sin kalender, Iris ser när användaren är upptagen,
+och ett bokat möte skapas i kalendern med Teams- eller Meet-länk och en inbjudan till prospektet.
+Byggaren har inte fått något nytt besked från Anton om delen; inga citat finns att återge här.
+
+**Antaganden som inte är Antons beslut.** Antagande 7 i planen (varje användares egen kalender; mötesvärden
+är den som valts under Iris inställningar, annars ägaren; snävaste behörigheterna, Google
+`calendar.events.owned` och `calendar.freebusy`, Microsoft `Calendars.ReadWrite` och `offline_access`) är
+**agentens förslag, som Anton inte har tagit ställning till**. Byggt efter det. Tre val till gjordes av
+byggaren och står här så att de går att pröva:
+
+- En kalender per användare åt gången (en andra leverantör nekas tills den första kopplats från), så att
+  det aldrig är oklart vilken kalender mötet hamnar i.
+- Med kopplad kalender går inbjudan från värdens kalender **i stället för** kalenderfilen, och
+  bekräftelsens text säger då att inbjudan kommer i ett eget mejl. Händelsen skapas före mejlet, så att
+  påståendet är sant när mejlet går ut; stoppas inbjudan väntar mejlet på en människa. Att skicka båda
+  hade gett prospektet två inbjudningar.
+- Inbjudningarnas kö är en egen tabell (`kalender_utskick`, migration 182) och inte en ny sort i
+  `send_queue`, eftersom granskningskön, väntande utkast och räknarna läser `send_queue` och en inbjudan
+  där kunde ha visats som ett mejlutkast eller räknats som ett skickat mejl. Spärrarna är desamma
+  (testläget, spegelmarkören, mottagarens spärrar ur samma funktion som mejlet, avregistreringen och
+  Kontakta inte).
+
+**Vad som byggts:** kopplingen med PKCE och ett signerat, tidsbundet engångstillstånd bundet till kund och
+användare, krypterade nycklar, förnyelse under lås med byte av förnyelsenyckel, läget behöver kopplas om
+med notis till användaren, frånkoppling med återkallelse hos Google (migration 181, `snajp-support/app/kalender/`);
+inbjudan, avbokning och avläsning var femtonde minut (INV-MOTE-001); Inställningar › Kalender och mötena
+under Iris överlämning; integritetspolicyns avsnitt, leverantörerna på de fem ställena, sidan för
+IT-administratören och underlaget i `docs/kalender/verifiering/`.
+
+**Vad som INTE är gjort eller prövat:** inget är prövat mot Microsoft eller Google. Apparna, projekten,
+klienterna, Search Console, domänen och partnerregistreringen är Antons steg (checklistorna i
+`docs/kalender/verifiering/`). Policyns avsnitt är inte juristgranskat. Iris bokar inte själv (del G).
+
+---
+
 ## 2026-12-04 — Hjälpagenten: lägesbilden och funktionsgrafen (del J1 och J2, steg 1 till 13)
 
 **Beställningen:** planens del J (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Antons ord där:

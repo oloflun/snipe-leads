@@ -1,0 +1,92 @@
+{
+  "sv": {
+    "rubrik": "Snajps kalenderkoppling, för IT-administratören",
+    "ingress": "Den här sidan är till för er som administrerar Microsoft 365 eller Google Workspace i en organisation som använder Snajp. Den säger vad Snajp begär när en anställd kopplar sin kalender, varför, och hur ni godkänner Snajp om er organisation inte låter anställda godkänna nya appar själva.",
+    "lage": "Kalenderkopplingen är byggd men ännu inte granskad av Google eller verifierad hos Microsoft. Fråga Snajp innan ni räknar med den.",
+    "avsnitt": [
+      {
+        "id": "vad",
+        "rubrik": "Vad kopplingen gör",
+        "stycken": [
+          "En anställd kopplar sin egen kalender under Inställningar › Kalender i Snajp. Snajp ser sedan när personen är upptagen, så att föreslagna mötestider inte krockar, och skapar ett bekräftat möte med en kontakt i personens kalender, med tid, länk och kontakten som deltagare. Inbjudan går från personens kalender.",
+          "Snajp läser aldrig ämnen, deltagare, platser eller text i personens andra möten, och ingenting ur kalendern skickas till en språkmodell. Nycklarna sparas krypterade och raderas när personen kopplar från."
+        ]
+      },
+      {
+        "id": "microsoft",
+        "rubrik": "Microsoft 365",
+        "stycken": [
+          "Snajp begär två delegerade behörigheter i Microsoft Graph: Calendars.ReadWrite, för att läsa när personen är upptagen och skapa, flytta och ställa in Snajps möten i personens egen kalender, och offline_access, för att behålla åtkomsten utan att personen loggar in varje gång. Snajp begär ingen behörighet till andras kalendrar, till e-post eller till filer.",
+          "Har er organisation stängt av att användare själva godkänner appar kan en administratör med rollen Cloud Application Administrator eller Global Administrator godkänna Snajp för hela organisationen med länken nedan. Efter godkännandet kan varje anställd koppla sin kalender utan att fråga.",
+          "Vill ni hellre styra vilka som får använda Snajp kan ni efter godkännandet kräva tilldelning av appen under Enterprise applications i Microsoft Entra och lägga till de användare som ska få koppla.",
+          "En anställd tar bort Snajps åtkomst under Mina appar. Microsoft har ingen återkallelse för en enskild koppling som Snajp kan göra åt personen."
+        ]
+      },
+      {
+        "id": "google",
+        "rubrik": "Google Workspace",
+        "stycken": [
+          "Snajp begär två behörigheter i Google Calendar API: calendar.freebusy, för att se när personen är upptagen utan ämnen eller deltagare, och calendar.events.owned, för att skapa, flytta och ställa in Snajps möten i personens egna kalendrar.",
+          "Spärrar er organisation okända appar lägger en administratör till Snajp som betrodd app i administratörskonsolen: Säkerhet › Åtkomst och datakontroll › API-kontroller › Hantera åtkomst för tredjepartsappar › Lägg till app › OAuth-app-namn eller klient-id. Ange klient-id nedan och välj Betrodd.",
+          "När en anställd kopplar från återkallar Snajp åtkomsten hos Google samtidigt."
+        ]
+      },
+      {
+        "id": "fragor",
+        "rubrik": "Frågor",
+        "stycken": [
+          "Integritetspolicyns avsnitt om kalenderkopplingen beskriver vad som sparas och hur länge. Skriv till Snajp om något är oklart."
+        ]
+      }
+    ],
+    "lankMicrosoft": "Godkänn Snajp för hela organisationen hos Microsoft",
+    "klientId": "Klient-id",
+    "saknas": "Länken och klient-id lämnas av Snajp när kopplingen är påslagen. Skriv till",
+    "policy": "Integritetspolicyn om kalenderkopplingen"
+  },
+  "en": {
+    "rubrik": "Snajp's calendar connection, for the IT administrator",
+    "ingress": "This page is for those of you who administer Microsoft 365 or Google Workspace in an organisation that uses Snajp. It says what Snajp requests when an employee connects their calendar, why, and how you approve Snajp if your organisation does not let employees approve new apps themselves.",
+    "lage": "The calendar connection is built but not yet reviewed by Google or verified at Microsoft. Ask Snajp before you rely on it.",
+    "avsnitt": [
+      {
+        "id": "vad",
+        "rubrik": "What the connection does",
+        "stycken": [
+          "An employee connects their own calendar under Settings › Calendar in Snajp. Snajp then sees when the person is busy, so that suggested meeting times do not clash, and creates a confirmed meeting with a contact in the person's calendar, with the time, a link and the contact as attendee. The invitation is sent from the person's calendar.",
+          "Snajp never reads subjects, attendees, locations or text in the person's other meetings, and nothing from the calendar is sent to a language model. The keys are stored encrypted and deleted when the person disconnects."
+        ]
+      },
+      {
+        "id": "microsoft",
+        "rubrik": "Microsoft 365",
+        "stycken": [
+          "Snajp requests two delegated permissions in Microsoft Graph: Calendars.ReadWrite, to read when the person is busy and to create, move and cancel Snajp's meetings in the person's own calendar, and offline_access, to keep access without the person signing in every time. Snajp requests no permission to other people's calendars, to email or to files.",
+          "If your organisation has turned off user consent to apps, an administrator with the Cloud Application Administrator or Global Administrator role can approve Snajp for the whole organisation with the link below. After that, every employee can connect their calendar without asking.",
+          "If you would rather control who may use Snajp, you can, after the approval, require assignment of the app under Enterprise applications in Microsoft Entra and add the users who may connect.",
+          "An employee removes Snajp's access under My Apps. Microsoft has no revocation of an individual connection that Snajp can perform for the person."
+        ]
+      },
+      {
+        "id": "google",
+        "rubrik": "Google Workspace",
+        "stycken": [
+          "Snajp requests two permissions in the Google Calendar API: calendar.freebusy, to see when the person is busy without subjects or attendees, and calendar.events.owned, to create, move and cancel Snajp's meetings in the person's own calendars.",
+          "If your organisation blocks unknown apps, an administrator adds Snajp as a trusted app in the Admin console: Security › Access and data control › API controls › Manage Third-Party App Access › Add app › OAuth App Name Or Client ID. Enter the client ID below and choose Trusted.",
+          "When an employee disconnects, Snajp revokes the access at Google at the same time."
+        ]
+      },
+      {
+        "id": "fragor",
+        "rubrik": "Questions",
+        "stycken": [
+          "The privacy policy's section on the calendar connection describes what is stored and for how long. Write to Snajp if anything is unclear."
+        ]
+      }
+    ],
+    "lankMicrosoft": "Approve Snajp for the whole organisation at Microsoft",
+    "klientId": "Client ID",
+    "saknas": "The link and the client ID are provided by Snajp once the connection is switched on. Write to",
+    "policy": "The privacy policy on the calendar connection"
+  }
+}

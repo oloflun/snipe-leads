@@ -47,7 +47,7 @@ export const BOLAG = {
    * Uppdatera datumet i samma ändring som sidans text.
    */
   uppdaterad: {
-    integritetspolicy: "2026-11-17",
+    integritetspolicy: "2026-12-04",
     cookies: "2026-11-17",
     villkor: "[DATUM]",
     angerratt: "[DATUM]"
@@ -245,6 +245,36 @@ export const UNDERLEVERANTORER: readonly Underleverantor[] = [
     region: {
       sv: "USA och andra länder. GitHub anger inte i vilken region körmaskinerna står.",
       en: "United States and other countries. GitHub does not state which region the runners are in."
+    }
+  },
+  {
+    // Kalenderkopplingen (planen 2026-12-04, del F, migration 181). Byggd 2026-12-05 mot en
+    // påhittad leverantör; ingen kund kan koppla förrän appen finns hos Microsoft och
+    // klienten satts i backendens miljö (DEPLOY.md). Avtal: Microsofts villkor för
+    // appregistreringen och Microsoft Products and Services DPA; överföringsmekanismen är
+    // inte kontrollerad och skrivs därför inte ut. Se docs/registerforteckning.md B4.
+    namn: "Microsoft (Microsoft Graph, kalender)",
+    andamal: {
+      sv: "Kalenderkopplingen, bara när en användare själv kopplar sin Microsoft 365-kalender: när användaren är upptagen, och de möten Snajp skapar, flyttar eller ställer in i kalendern.",
+      en: "The calendar connection, only when a user connects their own Microsoft 365 calendar: when the user is busy, and the meetings Snajp creates, moves or cancels in the calendar."
+    },
+    region: {
+      sv: "Där användarens Microsoft 365 lagras. Microsoft Corporation är ett amerikanskt bolag.",
+      en: "Wherever the user's Microsoft 365 is stored. Microsoft Corporation is a US company."
+    }
+  },
+  {
+    // Samma som posten ovan, för Google Calendar API. Googles granskning av behörigheterna
+    // är inte gjord (del F0). Avtal och överföringsmekanism för kalendern är inte
+    // kontrollerade och skrivs därför inte ut.
+    namn: "Google (Google Calendar API)",
+    andamal: {
+      sv: "Kalenderkopplingen, bara när en användare själv kopplar sin Google Kalender: när användaren är upptagen, och de möten Snajp skapar, flyttar eller ställer in i kalendern.",
+      en: "The calendar connection, only when a user connects their own Google Calendar: when the user is busy, and the meetings Snajp creates, moves or cancels in the calendar."
+    },
+    region: {
+      sv: "Där användarens Google-konto lagras. Google LLC är ett amerikanskt bolag.",
+      en: "Wherever the user's Google account is stored. Google LLC is a US company."
     }
   },
   {

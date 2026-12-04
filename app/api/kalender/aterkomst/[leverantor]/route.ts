@@ -61,12 +61,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     tenant.isDemo
   );
   if (svar.ok) return tillbaka("kopplad");
-  let kodUt = "ogiltigt_tillstand";
-  try {
-    const kropp = (await svar.json()) as { detail?: { kod?: string } };
-    if (typeof kropp?.detail?.kod === "string") kodUt = kropp.detail.kod;
-  } catch {
-    // Ingen JSON: det allmänna beskedet.
-  }
-  return tillbaka(kodUt);
+  // Ingen JSON (tom kropp, en HTML-sida): det allmänna beskedet.
+  const kropp = (await svar.json().catch(() => null)) as { detail?: { kod?: string } } | null;
+  return tillbaka(typeof kropp?.detail?.kod === "string" ? kropp.detail.kod : "ogiltigt_tillstand");
 }
