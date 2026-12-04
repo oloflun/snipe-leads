@@ -615,6 +615,34 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     return Utfall(webb, kontakt, False, spar, register_epost, register_telefon)
 
 
+# -- Gör till lead (regel 24) --------------------------------------------------------
+
+#: Avslutande lägen: ett sådant ringbolag blir aldrig ett lead (samtal._KLARA).
+AVSLUTADE = frozenset({"lost", "suppressed", "meeting", "won"})
+
+
+def lead_hinder(p: dict[str, Any], *, webbplats_kravs: bool = True) -> str | None:
+    """Varför ett ringprospekt inte kan bli ett Iris-lead, eller None.
+
+    Samma krav som ett Iris-prospekt i körningen: en adress som duger som
+    mottagare (discovery.mottagare, regel 13: bolagets egen eller registrets
+    bolags-e-post, aldrig HR, ekonomi eller robot) och en webbplats när kunden
+    kräver det (regel 22). Koderna översätts i gränssnittet."""
+    from . import discovery
+
+    if p.get("origin") != "ring":
+        return "inte_ringbolag"
+    if p.get("status") in AVSLUTADE or p.get("arkiverad_at"):
+        return "avslutat"
+    if not str(p.get("contact_email") or "").strip():
+        return "saknar_mejl"
+    if not discovery.mottagare({**p, "origin": "iris"}):
+        return "ogiltig_adress"
+    if webbplats_kravs and not p.get("website"):
+        return "saknar_webbplats"
+    return None
+
+
 # -- Före placeringen ---------------------------------------------------------------
 
 
