@@ -270,3 +270,17 @@ def test_den_som_svarade_i_stallet_for_kontakten_nas_och_nollas():
     kalla = (SCRIPTS / "gdpr_radera.py").read_text(encoding="utf-8")
     assert kalla.index("for tabell, kolumn, satt, _ in NOLLAS:\n            if fynd") < kalla.index(
         "for tabell, kolumn, _ in TABELLER:\n            if fynd"), "Nollningen ska ske före raderingen."
+
+
+def test_efterkontrollens_spar_soks_i_fritexten():
+    """Migration 190: kontaktspar (jsonb) bär webbplatser och kontaktadresser
+    som efterkontrollen prövat, också adresser som inte blev radens kontakt.
+    Ett registerutdrag på en adress ska hitta dem (granskningen av P8,
+    2026-12-05)."""
+    fritext = dict(gdpr.FRITEXT)
+    for tabell, kolumner in TABELLER.items():
+        if "kontaktspar" in kolumner:
+            assert tabell in fritext and "kontaktspar::text" in fritext[tabell], (
+                f"{tabell}.kontaktspar söks inte med --fritext"
+            )
+    assert {"prospects", "lead_list_items"} <= {t for t, k in TABELLER.items() if "kontaktspar" in k}
