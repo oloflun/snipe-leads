@@ -34,22 +34,32 @@ def _norm(url: str) -> str:
 
 
 class PahittatNat:
-    """Nätet ur ett facitbolag. Räknar anropen så att taken kan prövas."""
+    """Nätet ur ett facitbolag. Räknar anropen så att taken kan prövas.
+
+    Vanlig läsning och läsning med JavaScript är skilda (granskningen
+    2026-12-05): `las` ger bara `sidor`, `las_js` bara `js_sidor`, så att
+    facit ser vilken väg en sida kom och vad den kostade. `omdirigerade` är
+    adresser som svarar på HEAD med en omdirigering till en annan domän."""
 
     def __init__(self, fall: dict[str, Any], *, js_stangt: str | None = None, sok_fel: str | None = None):
         self.sidor = {_norm(u): h for u, h in (fall.get("sidor") or {}).items()}
         self.js_sidor = {_norm(u): h for u, h in (fall.get("js_sidor") or {}).items()}
         self.levande = {_norm(u) for u in fall.get("levande") or []}
+        self.omdirigerade = {_norm(u): m for u, m in (fall.get("omdirigerade") or {}).items()}
         self.sokträff = fall.get("sok")
         self.reg = fall.get("register") or {}
         self._js_stangt = js_stangt
         self.sok_fel = sok_fel
-        self.anrop: dict[str, list[str]] = {"head": [], "las": [], "las_js": [], "sok": []}
+        self.anrop: dict[str, list[str]] = {"head": [], "las": [], "las_js": [], "sok": [], "stannar": []}
 
     async def head(self, url: str) -> bool:
         self.anrop["head"].append(url)
         n = _norm(url)
-        return n in self.sidor or n in self.js_sidor or n in self.levande
+        return n in self.sidor or n in self.js_sidor or n in self.levande or n in self.omdirigerade
+
+    async def stannar(self, url: str) -> bool:
+        self.anrop["stannar"].append(url)
+        return _norm(url) not in self.omdirigerade
 
     async def las(self, url: str) -> str | None:
         self.anrop["las"].append(url)
@@ -61,7 +71,7 @@ class PahittatNat:
 
     async def las_js(self, url: str) -> tuple[str | None, str | None]:
         self.anrop["las_js"].append(url)
-        html = self.js_sidor.get(_norm(url)) or self.sidor.get(_norm(url))
+        html = self.js_sidor.get(_norm(url))
         return (html_till_text(html) if html else None), None
 
     async def sok(self, namn: str, ort: str | None) -> tuple[str | None, str | None]:
@@ -104,8 +114,10 @@ async def test_facit_grind_90_procent(capsys):
             f["kandidat"], nat=PahittatNat(f), budget=efterkontroll.Budget(), nar="efter_korning"
         )
         facit = f["facit"]
-        if facit.get("avvecklat"):
-            assert utfall.avvecklat, f["id"]
+        # Ett annat bolags avvecklingssida kastar aldrig vårt bolag.
+        assert utfall.avvecklat == bool(facit.get("avvecklat")), f["id"]
+        # Sidor med JavaScript kostar: bara så många som facit räknat med.
+        assert utfall.spar["kostnad"]["js_sidor"] <= int(facit.get("js_sidor", 0)), (f["id"], utfall.spar)
         if facit["webbplats"] is None:
             if utfall.webbplats:
                 falska.append(f"{f['id']}: {utfall.webbplats}")
@@ -154,10 +166,10 @@ async def test_sveas_spar_visar_vagen():
 @pytest.mark.anyio
 async def test_sparet_bar_aldrig_webbplatsbedomningens_skal():
     """Webbplatsbedömningen är hemlig (CLAUDE.md 2026-10-08): en parkerad sajt
-    står som koden ej_anvandbar, aldrig med skälet."""
+    står som den neutrala koden ej_vald, aldrig med skälet."""
     f = fall("parkerad")
     utfall = await efterkontroll.kontrollera(f["kandidat"], nat=PahittatNat(f), budget=efterkontroll.Budget())
     text = json.dumps(utfall.spar, ensure_ascii=False).casefold()
-    assert "ej_anvandbar" in text
+    assert "ej_vald" in text
     for ord_ in ("parkerad", "platshåll", "betyg", "webbniva", "akut"):
         assert ord_ not in text

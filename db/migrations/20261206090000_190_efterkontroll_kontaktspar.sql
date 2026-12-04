@@ -11,7 +11,7 @@
 --   lead_list_items.efterkontroll_at
 --
 -- Spåret bär aldrig webbplatsbedömningen (platshållarskäl, betyg, nivå): en
--- oanvändbar sajt står som koden 'ej_anvandbar' utan skäl.
+-- oanvändbar sajt står som den neutrala koden 'ej_vald' utan skäl.
 --
 -- Inga nya tabeller: radnivåskyddet, rättigheterna, gallringen och speglingen
 -- följer tabellerna. Additiv och idempotent; null på gamla rader.

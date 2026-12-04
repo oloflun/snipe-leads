@@ -21,9 +21,14 @@ Fyra steg, billigast först, stopp vid första godkända sajt:
    sökvägarna alltid, förbi 14-dagarscachen. Ger menyn inga länkar och sidorna
    ingen adress hämtas sidorna med JavaScript (betalt).
 
-En sajt godtas när den svarar, är bolagets, inte är oanvändbar, inte har en
-adress på annan ort och org.nr eller bolagsnamnet står på sidan, eller domänen
-bär namnet (existens.styrk).
+En sajt godtas när den svarar, är bolagets (aldrig en katalog, aldrig en adress
+med sökväg), inte är oanvändbar, inte har en adress på annan ort och bär det
+bevis vägen dit kräver (granskningen 2026-12-05): registrets hemsida, e-postens
+domän och hela namnet på .se räcker med namnet i domänen (existens.styrk); ett
+delnamn kräver namnet på sidan; .com, .nu, bindestreck och varje gissning läst
+med JavaScript kräver namnet och orten; sökningens träff måste bära namnet i
+domänen, och dess kontaktadress måste ligga på sajtens domän. Org.nr på sidan
+räcker alltid. Avvecklat räknas bara på en sida som visats vara bolagets.
 
 ## Tak och stängt läge
 
@@ -37,7 +42,7 @@ tar det.
 
 `kontaktspar` på prospektet eller listraden (migration 190): vad som prövades
 och vad som gav träff, som koder utan fritext. Webbplatsbedömningen är hemlig
-(CLAUDE.md 2026-10-08): en oanvändbar sajt står som `ej_anvandbar`, aldrig med
+(CLAUDE.md 2026-10-08): en oanvändbar sajt står som `ej_vald`, aldrig med
 skälet.
 
 ## När den körs
@@ -59,7 +64,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger("snajp-support.leads.efterkontroll")
 
@@ -84,6 +89,30 @@ _ORGNR_PA_SIDA = re.compile(r"(?<!\d)(\d{6})\s?-?\s?(\d{4})(?!\d)")
 #: Spårets koder (gränssnittet översätter dem).
 UTFALL = ("mejl", "telefon", "sajt_utan_kontakt", "ingen_sajt", "avvecklat")
 NAR = ("fore_placering", "efter_korning", "dagligt")
+
+#: Vad en sida måste bära för att godtas som bolagets (granskningen
+#: 2026-12-05), svagast först:
+#: DOMAN: org.nr, namnet på sidan eller namnet i domänen (existens.styrk);
+#: NAMN: org.nr eller namnet på sidan;
+#: NAMN_ORT: org.nr, eller namnet och orten (eller postnumret) på sidan.
+DOMAN, NAMN, NAMN_ORT = "doman", "namn", "namn_ort"
+_BEVISORDNING = (DOMAN, NAMN, NAMN_ORT)
+
+#: Sökningens fel när anropet aldrig gick iväg: inget kostade.
+EJ_ANROPAD = "ej_anropad: "
+
+
+def _starkast(*niva: str) -> str:
+    return max(niva, key=_BEVISORDNING.index)
+
+
+def _vard(url: str | None) -> str:
+    """Värdnamnet utan www., gemener."""
+    from urllib.parse import urlsplit
+
+    text = str(url or "").strip()
+    host = (urlsplit(text if "://" in text else f"https://{text}").hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
 
 
 def aktiv() -> bool:
@@ -168,6 +197,10 @@ class Nat(Protocol):
 
     async def head(self, url: str) -> bool: ...
 
+    async def stannar(self, url: str) -> bool:
+        """Stannar adressen på sin domän (ingen omdirigering till en annan)?"""
+        ...
+
     async def las(self, url: str) -> str | None: ...
 
     async def las_js(self, url: str) -> tuple[str | None, str | None]: ...
@@ -193,6 +226,27 @@ class RiktigtNat:
             return await discovery._head_ok(url)
         except Exception:  # noqa: BLE001
             return False
+
+    async def stannar(self, url: str) -> bool:
+        """Följer omdirigeringarna med HEAD (gratis) och jämför domänen. En
+        gissning som leder bort är någon annans sajt och får ingen betald
+        sida (granskningen 2026-12-05, fall E)."""
+        import httpx
+
+        from ..tls import ssl_kontext
+        from . import hamtvakt, sidhamtning
+
+        if not sidhamtning._direkt_forst():
+            return False
+        try:
+            async with httpx.AsyncClient(
+                verify=ssl_kontext(), timeout=httpx.Timeout(5.0), follow_redirects=True,
+                event_hooks=hamtvakt.krokar(),
+            ) as client:
+                svar = await client.head(url)
+        except Exception:  # noqa: BLE001
+            return False
+        return _vard(str(svar.url)) == _vard(url)
 
     async def las(self, url: str) -> str | None:
         from . import sidhamtning
@@ -225,12 +279,17 @@ class RiktigtNat:
         return text, None
 
     async def sok(self, namn: str, ort: str | None) -> tuple[str | None, str | None]:
+        """(url, fel). Gick anropet aldrig iväg (nyckel saknas, regionen
+        vägras) börjar felet med EJ_ANROPAD: då kostade det ingenting."""
         from . import discovery
 
         try:
-            return await discovery.sok_webbplats(namn, geografi=ort)
+            url, fel, anropad = await discovery.sok_webbplats(namn, geografi=ort)
         except Exception as fel:  # noqa: BLE001 — ett uppslag får inte fälla kontrollen
             return None, type(fel).__name__
+        if fel and not anropad:
+            return None, f"{EJ_ANROPAD}{fel}"
+        return url, fel
 
     async def register(self, k: dict[str, Any]) -> dict[str, Any]:
         from . import katalog
@@ -289,22 +348,25 @@ def namnled(namn: str) -> list[str]:
     return led
 
 
-def gissade_adresser(namn: str, eposter: list[str | None]) -> list[tuple[str, bool]]:
+def gissade_adresser(namn: str, eposter: list[str | None]) -> list[tuple[str, str]]:
     """Adresserna steg 2 prövar, i ordning: e-postens domän, hela namnet,
     namnet med bindestreck och varje särskiljande delnamn (minst fem tecken,
     inte generiskt), på .se, .com och .nu. Högst MAX_GISSNINGAR.
 
-    Det andra värdet är `strikt`: ett delnamn bevisar ingenting ensamt
-    (elresurser.se kan vara vems som helst), så där måste bolagsnamnet eller
-    org.nr stå på sidan."""
+    Det andra värdet är beviset sidan måste bära (granskningen 2026-12-05):
+    e-postens domän och hela namnet på .se räcker med namnet i domänen
+    (DOMAN); ett delnamn bevisar ingenting ensamt (elresurser.se kan vara
+    vems som helst), så där måste namnet stå på sidan (NAMN); på .com och .nu
+    och med bindestreck finns namnar utomlands och hos andra, så där krävs
+    namnet och orten (NAMN_ORT). Org.nr på sidan räcker alltid."""
     from . import discovery
     from .sources.merinfo import _LEVERANTORSDOMANER
 
-    ut: list[tuple[str, bool]] = []
+    ut: list[tuple[str, str]] = []
 
-    def lagg(url: str, strikt: bool) -> None:
-        if all(u != url for u, _s in ut):
-            ut.append((url, strikt))
+    def lagg(url: str, bevis: str) -> None:
+        if all(u != url for u, _b in ut):
+            ut.append((url, bevis))
 
     for epost in eposter:
         epost = str(epost or "").strip().lower()
@@ -312,21 +374,21 @@ def gissade_adresser(namn: str, eposter: list[str | None]) -> list[tuple[str, bo
             continue
         doman = discovery._epostdoman(epost)
         if doman and doman not in _LEVERANTORSDOMANER and discovery.webbplats_ar_bolagets(f"https://{doman}"):
-            lagg(f"https://{doman}", False)
+            lagg(f"https://{doman}", DOMAN)
     led = namnled(namn)
-    stammar: list[tuple[str, bool]] = []
+    stammar: list[tuple[str, str]] = []
     if led:
-        stammar.append(("".join(led), False))
+        stammar.append(("".join(led), DOMAN))
         if len(led) >= 2:
-            stammar.append(("-".join(led), False))
+            stammar.append(("-".join(led), NAMN_ORT))
             for d in led:
                 if len(d) >= 5 and d not in discovery._GENERISKA_NAMNLED and all(d != s for s, _ in stammar):
-                    stammar.append((d, True))
-    for stam, strikt in stammar:
+                    stammar.append((d, NAMN))
+    for stam, bevis in stammar:
         if len(stam.replace("-", "")) < 3:
             continue
         for tld in TOPPDOMANER:
-            lagg(f"https://{stam}{tld}", strikt)
+            lagg(f"https://{stam}{tld}", bevis if tld == ".se" else _starkast(bevis, NAMN_ORT))
     return ut[:MAX_GISSNINGAR]
 
 
@@ -344,18 +406,29 @@ def namnet_pa_sidan(text: str, namn: str) -> bool:
     return len(slug) >= 4 and slug in _slugga_text(text or "")
 
 
-def godkand(text: str, url: str, k: dict[str, Any], *, strikt: bool = False) -> bool:
-    """Står org.nr eller bolagsnamnet på sidan, eller bär domänen namnet?
-    `strikt` (ett delnamn): bara org.nr eller namnet på sidan räknas."""
+def orten_pa_sidan(text: str, k: dict[str, Any]) -> bool:
+    """Står bolagets ort eller postnummer på sidan?"""
+    sida = _ascii(text or "")
+    ort = _ascii(str(k.get("ort") or "")).strip()
+    if len(ort) >= 3 and re.search(rf"(?<![a-z0-9]){re.escape(ort)}(?![a-z0-9])", sida):
+        return True
+    postnr = re.sub(r"\D", "", str(k.get("postnr") or ""))
+    return len(postnr) == 5 and re.search(rf"(?<!\d){postnr[:3]}\s?{postnr[3:]}(?!\d)", sida) is not None
+
+
+def godkand(text: str, url: str, k: dict[str, Any], *, bevis: str = DOMAN) -> bool:
+    """Bär sidan beviset (DOMAN, NAMN eller NAMN_ORT, se ovan)? Org.nr på
+    sidan räcker alltid."""
     from .existens import styrk
 
     if orgnr_pa_sidan(text, k.get("orgnr")):
         return True
-    if strikt:
-        return namnet_pa_sidan(text, str(k.get("company_name") or ""))
-    return styrk(
-        {"company_name": k.get("company_name") or "", "website": url}, {"matt": True, "sidtext": text}
-    ) is None
+    namn = str(k.get("company_name") or "")
+    if bevis == NAMN:
+        return namnet_pa_sidan(text, namn)
+    if bevis == NAMN_ORT:
+        return namnet_pa_sidan(text, namn) and orten_pa_sidan(text, k)
+    return styrk({"company_name": namn, "website": url}, {"matt": True, "sidtext": text}) is None
 
 
 @dataclass
@@ -437,9 +510,20 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
         return text
 
     async def prova(
-        url: str, post: list[dict[str, Any]], *, kant_levande: bool = False, strikt: bool = False
+        url: str, post: list[dict[str, Any]], *, kant_levande: bool = False, bevis: str = DOMAN,
+        gissning: bool = False, namn_i_doman: bool = False,
     ) -> str | None:
-        """Läser adressen och godtar den eller inte; skriver utfallet i post."""
+        """Läser adressen och godtar den eller inte; skriver utfallet i post.
+
+        Spärrar (granskningen 2026-12-05): en katalog eller ett register är
+        aldrig bolagets sajt, och en adress med sökväg godtas aldrig som
+        sajtens rot. Sökningens träff måste bära namnet i domänen
+        (`namn_i_doman`, som merinfo._webbplats). En gissning som omdirigerar
+        till en annan domän får ingen betald sida, och en gissning läst med
+        JavaScript kräver namnet och orten. Avvecklat räknas bara på en sida
+        som visats vara bolagets."""
+        from .webbrevision import ar_katalog
+
         try:
             norm = discovery.normalisera_webbplats(url)
         except Exception:  # noqa: BLE001
@@ -450,21 +534,34 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
         rad: dict[str, Any] = {"url": norm}
         if len(post) < MAX_PROVAT:
             post.append(rad)
-        if not discovery.webbplats_ar_bolagets(norm):
+        if not discovery.webbplats_ar_bolagets(norm) or ar_katalog(norm):
             rad["utfall"] = "inte_bolagets"
             return None
+        if urlparse(norm).path not in ("", "/"):
+            rad["utfall"] = "inte_startsida"
+            return None
+        if namn_i_doman and not discovery.webbplats_matchar_namn(namn, norm):
+            # Ett varumärke med annat namn får researchen hitta.
+            rad["utfall"] = "doman_utan_namn"
+            return None
         text = await nat.las(norm)
-        if not text and strikt:
-            # Ett delnamn (någon annans domän, eller en omdirigering bort) är
-            # inte värt en betald sida: det krävde ändå namnet på sidan.
+        if not text and gissning and bevis != DOMAN:
+            # Ett delnamn, .com, .nu eller bindestreck (någon annans domän,
+            # eller en omdirigering bort) är inte värt en betald sida.
             rad["utfall"] = "svarar_inte"
             return None
         if not text and (kant_levande or await nat.head(norm)):
-            # Sajten svarar men ger ingen text: ett JavaScript-skal.
+            # Sajten svarar men ger ingen text: ett JavaScript-skal. En
+            # gissning som leder till en annan domän är någon annans sajt.
+            if gissning and not await nat.stannar(norm):
+                rad["utfall"] = "omdirigerar"
+                return None
             text = await las_js(norm)
             if text:
                 rad["via"] = "js"
                 js_lasta.add(norm)
+                if gissning:
+                    bevis = _starkast(bevis, NAMN_ORT)
             elif js_tillatet():
                 rad["utfall"] = "kraver_js"
                 return None
@@ -473,17 +570,22 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
             return None
         skal = platshallarskal(text)
         if skal == AVVECKLAT:
-            rad["utfall"] = "avvecklat"
-            avvecklat[0] = True
+            if godkand(text, norm, k, bevis=_starkast(bevis, NAMN)):
+                rad["utfall"] = "avvecklat"
+                avvecklat[0] = True
+            else:
+                # En annan parts avvecklingssida (delnamnets domän, e-postens
+                # byrå) säger ingenting om vårt bolag.
+                rad["utfall"] = "fel_bolag"
             return None
         if skal:
             # Skälet är webbplatsbedömning och hemligt: bara koden.
-            rad["utfall"] = "ej_anvandbar"
+            rad["utfall"] = "ej_vald"
             return None
         if adress_motsager_registret(text, k):
             rad["utfall"] = "annan_ort"
             return None
-        if not godkand(text, norm, k, strikt=strikt):
+        if not godkand(text, norm, k, bevis=bevis):
             rad["utfall"] = "fel_bolag"
             return None
         rad["utfall"] = "godkand"
@@ -509,7 +611,7 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     if not webb and not avvecklat[0] and namn:
         steg2: dict[str, Any] = {"steg": "gissning", "provat": [], "traff": None}
         spar["steg"].append(steg2)
-        for url, strikt in gissade_adresser(namn, eposter):
+        for url, bevis in gissade_adresser(namn, eposter):
             if avvecklat[0]:
                 break
             norm = discovery.normalisera_webbplats(url)
@@ -520,12 +622,13 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
                 if len(steg2["provat"]) < MAX_PROVAT:
                     steg2["provat"].append({"url": norm, "utfall": "svarar_inte"})
                 continue
-            webb = await prova(url, steg2["provat"], kant_levande=True, strikt=strikt)
+            webb = await prova(url, steg2["provat"], kant_levande=True, bevis=bevis, gissning=True)
             if webb:
                 steg2["traff"] = webb
                 break
 
     # Steg 3: sökningen (betald).
+    fran_sokningen = False
     if not webb and not avvecklat[0] and namn:
         steg3: dict[str, Any] = {"steg": "sokning", "provat": [], "traff": None}
         spar["steg"].append(steg3)
@@ -538,18 +641,24 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
         if skal:
             stang("sokning", skal)
         else:
-            budget.dra("sokningar")
-            spar["kostnad"]["sokningar"] += TAK_SOKNINGAR
             url, fel = await nat.sok(namn, k.get("ort"))
-            if fel and _KREDITFEL.search(fel):
-                _SOK_STANGD_TILL[0] = time.monotonic() + SOKPAUS_S
-                logger.warning("Efterkontrollens sökning stängs %d s: %s", SOKPAUS_S, fel[:200])
-                stang("sokning", "kredit_slut")
-            elif fel and not url:
-                stang("sokning", "ej_tillganglig")
+            if fel and fel.startswith(EJ_ANROPAD):
+                # Anropet gick aldrig iväg (nyckel saknas, regionen vägras):
+                # ingenting kostade.
+                stang("sokning", "nyckel_saknas")
+            else:
+                budget.dra("sokningar")
+                spar["kostnad"]["sokningar"] += TAK_SOKNINGAR
+                if fel and _KREDITFEL.search(fel):
+                    _SOK_STANGD_TILL[0] = time.monotonic() + SOKPAUS_S
+                    logger.warning("Efterkontrollens sökning stängs %d s: %s", SOKPAUS_S, fel[:200])
+                    stang("sokning", "kredit_slut")
+                elif fel and not url:
+                    stang("sokning", "ej_tillganglig")
             if url:
-                webb = await prova(url, steg3["provat"])
+                webb = await prova(url, steg3["provat"], namn_i_doman=True)
                 steg3["traff"] = webb
+                fran_sokningen = bool(webb)
 
     if avvecklat[0]:
         spar["utfall"] = "avvecklat"
@@ -569,9 +678,18 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     steg4["provat"].append({"url": webb, "via": "js" if webb in js_lasta else "direkt"})
 
     def kontakt_nu() -> dict[str, Any] | None:
-        return discovery.kontakt_ur_sidor(
+        kontakt = discovery.kontakt_ur_sidor(
             sidor, webb, k.get("vd_namn"), bolagsadress_racker=True, bolagsnamn=namn
         )
+        epost = str((kontakt or {}).get("contact_email") or "")
+        if fran_sokningen and epost and _vard("https://" + epost.rsplit("@", 1)[-1]) != _vard(webb):
+            # En sajt ur sökningen: adressen måste ligga på sajtens egen domän
+            # (webbyråns eller katalogens adress är någon annans; granskningen
+            # 2026-12-05). Regel 13:s gmail-undantag gäller sajter registret
+            # eller domänen styrkt.
+            kontakt = {f: v for f, v in kontakt.items() if not f.startswith("contact_email")}
+            kontakt = kontakt if kontakt.get("contact_phone") else None
+        return kontakt
 
     async def las_sida(url: str, *, js: bool = False) -> None:
         norm = discovery.normalisera_webbplats(url)

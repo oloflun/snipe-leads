@@ -7,7 +7,8 @@
   "js_sidor": "url -> HTML som hämtningen med JavaScript ger",
   "levande": "adresser som svarar på HEAD utan att ge text",
   "sok": "vad sökningen ger, eller saknas",
-  "facit": "webbplats (null = ingen), kontakt (e-post) eller telefon: true, avvecklat"
+  "facit": "webbplats (null = ingen), kontakt (e-post) eller telefon: true, avvecklat, js_sidor (högsta antal sidor med JavaScript, utelämnat = 0)",
+  "omdirigerade": "adresser som svarar på HEAD med en omdirigering till en annan domän"
  },
  "bolag": [
   {
@@ -123,7 +124,7 @@
     "telefon": null
    },
    "sidor": {
-    "https://fjallvindkonsult.com": "<html><head><title>Fjällvind Konsult</title></head><body><nav></nav><main><h1>Fjällvind Konsult</h1><p>Projektledning inom energi. Kontakt: anna@fjallvindkonsult.com</p></main><footer></footer></body></html>"
+    "https://fjallvindkonsult.com": "<html><head><title>Fjällvind Konsult</title></head><body><nav></nav><main><h1>Fjällvind Konsult</h1><p>Projektledning inom energi från Östersund. Kontakt: anna@fjallvindkonsult.com</p></main><footer></footer></body></html>"
    },
    "facit": {
     "webbplats": "https://fjallvindkonsult.com",
@@ -145,7 +146,7 @@
     "telefon": null
    },
    "sidor": {
-    "https://ekdalenstradgard.nu": "<html><head><title>Ekdalens Trädgård</title></head><body><nav></nav><main><h1>Ekdalens Trädgård</h1><p>Trädgårdsskötsel i Skaraborg. info@ekdalenstradgard.nu</p></main><footer></footer></body></html>"
+    "https://ekdalenstradgard.nu": "<html><head><title>Ekdalens Trädgård</title></head><body><nav></nav><main><h1>Ekdalens Trädgård</h1><p>Trädgårdsskötsel i Skövde och Skaraborg. info@ekdalenstradgard.nu</p></main><footer></footer></body></html>"
    },
    "facit": {
     "webbplats": "https://ekdalenstradgard.nu",
@@ -166,13 +167,13 @@
     "eposter": [],
     "telefon": null
    },
-   "sok": "https://lasexperten.se",
+   "sok": "https://hammarbylas.se",
    "sidor": {
-    "https://lasexperten.se": "<html><head><title>Låsexperten</title></head><body><nav></nav><main><h1>Låsexperten</h1><p>Låsöppning dygnet runt i södra Stockholm. order@lasexperten.se</p></main><footer>Org.nr 559900-0707</footer></body></html>"
+    "https://hammarbylas.se": "<html><head><title>Hammarby Lås</title></head><body><nav></nav><main><h1>Hammarby Lås</h1><p>Låsöppning dygnet runt i södra Stockholm. order@hammarbylas.se</p></main><footer>Hammarby Låsservice AB · Org.nr 559900-0707</footer></body></html>"
    },
    "facit": {
-    "webbplats": "https://lasexperten.se",
-    "kontakt": "order@lasexperten.se"
+    "webbplats": "https://hammarbylas.se",
+    "kontakt": "order@hammarbylas.se"
    }
   },
   {
@@ -193,11 +194,12 @@
     "https://ljusgardenelektriska.se"
    ],
    "js_sidor": {
-    "https://ljusgardenelektriska.se": "<html><head><title>Ljusgården Elektriska AB</title></head><body><nav></nav><main><h1>Ljusgården Elektriska AB</h1><p>Elinstallationer i Kronoberg. Mejla el@ljusgardenelektriska.se</p></main><footer></footer></body></html>"
+    "https://ljusgardenelektriska.se": "<html><head><title>Ljusgården Elektriska AB</title></head><body><nav></nav><main><h1>Ljusgården Elektriska AB</h1><p>Elinstallationer i Växjö och Kronoberg. Mejla el@ljusgardenelektriska.se</p></main><footer></footer></body></html>"
    },
    "facit": {
     "webbplats": "https://ljusgardenelektriska.se",
-    "kontakt": "el@ljusgardenelektriska.se"
+    "kontakt": "el@ljusgardenelektriska.se",
+    "js_sidor": 1
    }
   },
   {
@@ -267,7 +269,8 @@
    },
    "facit": {
     "webbplats": "https://norrbysmide.se",
-    "telefon": true
+    "telefon": true,
+    "js_sidor": 1
    }
   },
   {
@@ -317,7 +320,8 @@
    },
    "facit": {
     "webbplats": "https://kronansdata.se",
-    "kontakt": "support@kronansdata.se"
+    "kontakt": "support@kronansdata.se",
+    "js_sidor": 2
    }
   },
   {
@@ -508,11 +512,123 @@
     "telefon": null
    },
    "sidor": {
-    "https://gamlaverkstan.se": "<html><body><p>Verksamheten är avvecklad. Tack alla kunder!</p></body></html>"
+    "https://gamlaverkstan.se": "<html><body><h1>Gamla Verkstan i Mora AB</h1><p>Verksamheten är avvecklad. Tack alla kunder!</p></body></html>"
    },
    "facit": {
     "webbplats": null,
     "avvecklat": true
+   }
+  },
+  {
+   "id": "sokningen_ger_annat_varumarke",
+   "monster": "sökningen ger ett varumärke utan namnet i domänen: fälls, som i merinfo._webbplats",
+   "kandidat": {
+    "company_name": "Hammarby Låsjour AB",
+    "orgnr": "559900-2323",
+    "ort": "Stockholm",
+    "postnr": "120 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sok": "https://lasexperten.se",
+   "sidor": {
+    "https://lasexperten.se": "<html><head><title>Låsexperten</title></head><body><nav></nav><main><h1>Låsexperten</h1><p>Låsöppning i södra Stockholm. order@lasexperten.se</p></main><footer>Hammarby Låsjour AB · Org.nr 559900-2323</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "katalog_via_sokningen",
+   "monster": "sökningen ger en katalogsida med sökväg; katalogens egen adress är aldrig bolagets",
+   "kandidat": {
+    "company_name": "Svea Elteknik AB",
+    "orgnr": "559900-2424",
+    "ort": "Sundsvall",
+    "postnr": "852 30",
+    "_telefon": "060-12 34 57"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": "060-12 34 57"
+   },
+   "sok": "https://www.foretagsfakta.se/svea-elteknik-ab/5599002424",
+   "sidor": {
+    "https://www.foretagsfakta.se/svea-elteknik-ab/5599002424": "<html><head><title>Svea Elteknik AB</title></head><body><nav></nav><main><h1>Svea Elteknik AB</h1><p>Org.nr 559900-2424, Sundsvall</p><a href=\"/kontakt\">Kontakta oss</a><p>Fel uppgifter? Mejla kundservice@foretagsfakta.se</p></main><footer></footer></body></html>",
+    "https://www.foretagsfakta.se/kontakt": "<html><head><title>Kontakta Företagsfakta</title></head><body><nav></nav><main><h1>Kontakta Företagsfakta</h1><p>E-post: kundservice@foretagsfakta.se Telefon: 08-123 45 67</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "namne_com",
+   "monster": "hela namnet på .com är en utländsk namne utan org.nr och utan orten",
+   "kandidat": {
+    "company_name": "Nordkap Moduler AB",
+    "orgnr": "559900-2525",
+    "ort": "Luleå",
+    "postnr": "972 31"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://nordkapmoduler.com": "<html><head><title>Nordkap Moduler AS</title></head><body><nav></nav><main><h1>Nordkap Moduler AS</h1><p>Vi bygger moduler i Tromsø og Alta. Ring oss i dag.</p><p>E-post: post@nordkapmoduler.com</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "tredje_parts_konkurs",
+   "monster": "delnamnets domän är ett annat bolags konkurssida: vårt bolag kastas inte",
+   "kandidat": {
+    "company_name": "Norrlands Elresurser AB",
+    "orgnr": "559900-2626",
+    "ort": "Sundsvall",
+    "postnr": "852 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://elresurser.se": "<html><head><title>Elresurser i Norden AB</title></head><body><nav></nav><main><h1>Elresurser i Norden AB</h1><p>Bolaget är försatt i konkurs. Kontakta konkursförvaltaren.</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "omdirigerad_gissning",
+   "monster": "gissningen omdirigerar till en koncern; ingen betald sida och ingen koncernadress",
+   "kandidat": {
+    "company_name": "Svea Bygg AB",
+    "orgnr": "559900-2727",
+    "ort": "Umeå",
+    "postnr": "903 25"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "omdirigerade": {
+    "https://sveabygg.se": "https://storkoncernen.se"
+   },
+   "js_sidor": {
+    "https://sveabygg.se": "<html><head><title>Storkoncernen</title></head><body><nav></nav><main><h1>Storkoncernen</h1><p>Vi finns i hela landet. Umeå, Luleå, Malmö.</p><p>E-post: info@storkoncernen.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
    }
   }
  ]

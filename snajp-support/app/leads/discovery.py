@@ -548,6 +548,8 @@ async def _gemini_med_sokning(prompt: str) -> str:
         "generationConfig": {"temperature": 0.2, "thinkingConfig": _sokningens_tankande(modell)},
     }
     svar: httpx.Response | None = None
+    # Härifrån går anropet iväg och kostar (efterkontrollen räknar det bara då).
+    _SOKNING_ANROPAD.set(True)
     for forsok in range(1, _SOKNING_FORSOK + 1):
         sista_forsoket = forsok == _SOKNING_FORSOK
         try:
@@ -1881,6 +1883,9 @@ async def hitta_bolag(
 
 #: Uppslagets senaste fel i den här await-kedjan (sok_webbplats läser det).
 _SENASTE_UPPSLAGSFEL: ContextVar[str | None] = ContextVar("leads_uppslagsfel", default=None)
+#: Gick den grounded sökningen iväg i den här await-kedjan? Sätts av
+#: _gemini_med_sokning precis före HTTP-anropet; sok_webbplats läser den.
+_SOKNING_ANROPAD: ContextVar[bool] = ContextVar("leads_sokning_anropad", default=False)
 
 
 async def sla_upp_webbplats(company_name: str, *, geografi: str | None = None) -> str | None:
@@ -1905,11 +1910,15 @@ async def sla_upp_webbplats(company_name: str, *, geografi: str | None = None) -
     return rena[0]["website"] if rena else None
 
 
-async def sok_webbplats(company_name: str, *, geografi: str | None = None) -> tuple[str | None, str | None]:
-    """(webbplats, fel): sla_upp_webbplats med felet, så att efterkontrollen
-    (P8) kan skilja "ingen sajt hittad" från "kvoten eller krediten är slut"
-    och stänga det betalda steget. Sökningen anropas fortfarande bara från
+async def sok_webbplats(
+    company_name: str, *, geografi: str | None = None
+) -> tuple[str | None, str | None, bool]:
+    """(webbplats, fel, anropad): sla_upp_webbplats med felet, så att
+    efterkontrollen (P8) kan skilja "ingen sajt hittad" från "kvoten eller
+    krediten är slut" och stänga det betalda steget, och om anropet faktiskt
+    gick iväg (bara då kostar det). Sökningen anropas fortfarande bara från
     sla_upp_webbplats (INV-DATA-007)."""
     _SENASTE_UPPSLAGSFEL.set(None)
+    _SOKNING_ANROPAD.set(False)
     url = await sla_upp_webbplats(company_name, geografi=geografi)
-    return url, _SENASTE_UPPSLAGSFEL.get()
+    return url, _SENASTE_UPPSLAGSFEL.get(), _SOKNING_ANROPAD.get()

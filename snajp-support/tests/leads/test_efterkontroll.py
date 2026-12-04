@@ -147,7 +147,7 @@ async def test_sokningens_fel_foljer_med_till_efterkontrollen(monkeypatch):
             raise discovery.DiscoveryError("Sökningen misslyckades.") from orsak
 
     monkeypatch.setattr(discovery, "_gemini_med_sokning", kvot_slut)
-    url, fel = await discovery.sok_webbplats("Svea Elresurser AB", geografi="Sundsvall")
+    url, fel, _anropad = await discovery.sok_webbplats("Svea Elresurser AB", geografi="Sundsvall")
     assert url is None and "429" in fel and efterkontroll._KREDITFEL.search(fel)
     assert await discovery.sla_upp_webbplats("Svea Elresurser AB") is None
 
@@ -155,7 +155,7 @@ async def test_sokningens_fel_foljer_med_till_efterkontrollen(monkeypatch):
         return '[{"company_name": "Svea Elresurser AB", "website": "https://elresurser.se"}]'
 
     monkeypatch.setattr(discovery, "_gemini_med_sokning", svar)
-    url, fel = await discovery.sok_webbplats("Svea Elresurser AB")
+    url, fel, _anropad = await discovery.sok_webbplats("Svea Elresurser AB")
     assert fel is None and url and "elresurser.se" in url
 
 
@@ -468,9 +468,13 @@ async def test_dagliga_svepet_startas_i_egen_uppgift_en_gang(monkeypatch):
 
 def test_gissningarna():
     gissat = efterkontroll.gissade_adresser("Svea Elresurser AB", ["info@sveahus.se", "x@gmail.com"])
-    assert gissat[0] == ("https://sveahus.se", False)
-    assert ("https://elresurser.se", True) in gissat
-    assert ("https://svea-elresurser.se", False) in gissat
+    assert gissat[0] == ("https://sveahus.se", efterkontroll.DOMAN)
+    assert ("https://sveaelresurser.se", efterkontroll.DOMAN) in gissat
+    assert ("https://elresurser.se", efterkontroll.NAMN) in gissat
+    # .com, .nu och bindestreck: namnet och orten (granskningen 2026-12-05).
+    assert ("https://elresurser.com", efterkontroll.NAMN_ORT) in gissat
+    assert ("https://sveaelresurser.nu", efterkontroll.NAMN_ORT) in gissat
+    assert ("https://svea-elresurser.se", efterkontroll.NAMN_ORT) in gissat
     assert not any("gmail" in u for u, _ in gissat)
     assert len(efterkontroll.gissade_adresser("Stora Norrlands Bygg och Fastighetsförvaltning AB", [])) <= 15
     assert efterkontroll.namnled("AB Ståltornet") == ["staltornet"]
