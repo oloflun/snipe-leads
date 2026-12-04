@@ -9,6 +9,43 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Mejlsvaret följer kundens språk som chatten (fel 1, del D; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 1 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 1) och planens del D. Felet: ett engelskt mejl fick ett svenskt utkast. Mejlvägen räknade aldrig ut
+något svarsspråk, och tio ställen var hårdkodat svenska.
+
+**Antagandet är agentens förslag och står som beslut 3 i planens avsnitt 5. Anton har inte tagit ställning
+till det:** mejl följer kundens språk som chatten (svenska eller engelska), kundens val "alltid svenska" går
+före, och tillägget Engelsk agent styr ingenting, som i chatten i dag. Om tillägget ska betyda något är en
+prisfråga för Anton.
+
+**Vad som byggts:**
+
+- `email_pipeline/processor.py`: `_svarsprak` räknar ut språket med chattens funktioner
+  (`support_regler.normalisera`, `signal_med_ordkontroll`, `svarsprak`) på ämne och text, och språket bärs
+  genom hela vägen: hälsning och avslutning (`_wrap_reply`), de fasta texterna vid eskalering och utan
+  träff, bildnoteringarna, simuleringens utkasttext, `sakra_utgaende_text(..., sprak=)`,
+  `med_ai_upplysning(..., sprak)` och sändningen. Språket står i beslutsloggens `classified`.
+- `agent/triage.py`: uppgiften säger svarsspråket uttryckligen, språkkraven väljs per språk
+  (`textkvalitet.sprakregler`, nya `SPRAKREGLER_EN`), och grundprompten renderas med kundens inställningar.
+  De interna fälten skrivs på svenska.
+- `agent/support_systemprompt.py`: signaturens platshållare ger "Kind regards," på engelska.
+- `email_pipeline/sender.py`: reservämnet "Re: your enquiry" på engelska. Ett godkänt utkast avgörs på
+  svarstexten med `tydlig_engelska`.
+- `agent/support_regler.py`: `ber_om_manniska` känner igen en engelsk begäran om en människa, med
+  engelska nekande ord. Det gäller också chatten. Facit är chattens evalfall `human-request-english`.
+- Kunskapsbasen söks med en svensk sökfråga när svaret ska vara engelskt (`triage.svenska_sokfragor`, ett
+  litet extra anrop bara för de mejlen), som chatten gör med triagens `sokfraga_sv`.
+- Evalsviten `support_mejl.json` har fem nya språkfall, och bedömningen prövar nu också språket och
+  avslutningen i ett eskalerat utkast.
+
+**Begränsning:** mejlvägen har ingen triage före utkastet, så språket avgörs av ordkontrollen ensam. Ett
+engelskt mejl med ett svenskt ord eller å, ä, ö (till exempel en svensk adress i signaturen) får svenska.
+Svenska vinner varje tveksamhet, som i chatten. Mätningen före och efter mot development är inte gjord.
+
+---
+
 ## 2026-12-04 — Mejl om kundens eget konto går till en människa med notis (fel 3, del C; agentens förslag, inte prövat av Anton)
 
 **Beställningen:** fel 3 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`

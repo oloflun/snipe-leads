@@ -313,6 +313,14 @@ def test_mejl_mallen_ger_ratt_utslag():
     esk = {"utfall": "eskalerat"}
     assert bedomning.bedom_mejl(esk, {"status": "escalated", "klass": "support", "draft": "En kollega tittar på det."})["utfall"]
     assert not bedomning.bedom_mejl(esk, {"status": "awaiting_approval", "klass": "support", "draft": "x"})["utfall"]
+    # Del D: också ett eskalerat utkast ska vara på mejlets språk, med avslutningen.
+    esk_en = {"utfall": "eskalerat", "sprak": "en"}
+    svensk_fast_text = "Hej Noah!\n\nTack för ditt meddelande. Ärendet har fått hög prioritet.\n\nVänliga hälsningar,\nX"
+    assert not bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": svensk_fast_text})["sprak"]
+    engelsk = "Hi Noah,\n\nThank you for your message. One of our staff will get back to you.\n\nKind regards,\nX"
+    assert bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": engelsk})["sprak"]
+    blandad = "Hi Noah,\n\nThank you for your message. One of our staff will get back to you.\n\nVänliga hälsningar,\nX"
+    assert not bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": blandad})["sprak"]
 
 
 def test_kor_kanner_mejlsviten():

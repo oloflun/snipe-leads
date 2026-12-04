@@ -52,6 +52,23 @@ SPRAKREGLER = (
     "texten en sista gång innan du svarar och rätta varje språkfel."
 )
 
+#: Samma krav när svaret ska vara på engelska (mejlvägen, planen 2026-12-04
+#: del D): kunden skriver engelska och kundens val är "kundens språk".
+SPRAKREGLER_EN = (
+    "SPRÅKKRAV (absoluta): Svarsutkastet skrivs på korrekt, naturlig och "
+    "professionell engelska — rätt stavning, grammatik, skiljetecken och "
+    "meningsbyggnad. Blanda aldrig in svenska i den engelska texten; ett "
+    "svenskt produkt- eller bolagsnamn står kvar som det är. Konsekvent "
+    "tilltal rakt igenom texten. Läs igenom texten en sista gång innan du "
+    "svarar och rätta varje språkfel."
+)
+
+
+def sprakregler(sprak: str | None = "sv") -> str:
+    """Språkkravet för texten, efter svarsspråket. Allt utom engelska får
+    svenskan, som förut."""
+    return SPRAKREGLER_EN if sprak == "en" else SPRAKREGLER
+
 #: Namn som aldrig får "rättas" — produktnamn och varumärken.
 #: Produktnamnen sedan 2026-10-09: korrekturen gjorde "Kvittohanteraren" till
 #: "kvittohanteraren" och ångrade därmed produktnamnsputsen i leadsutkasten.

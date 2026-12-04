@@ -251,7 +251,7 @@ async def test_faktagrinden_stoppar_autosvar_med_ostodd_uppgift():
     aldrig skickas automatiskt — det går till granskningskön."""
     from unittest.mock import patch
 
-    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn=""):
+    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn="", **_):
         artiklar = [{"title": "Frakt", "content": "Standardfrakt tar 2-4 vardagar.", "similarity": 0.9}]
         return (
             {
@@ -287,7 +287,7 @@ async def test_eskalerat_mejl_ger_notis_till_kunden_och_snajp():
     (Snajps prioriterade mejl) och ger kundens användare sin notis."""
     from unittest.mock import AsyncMock, patch
 
-    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn=""):
+    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn="", **_):
         return (
             {
                 "category": "garanti", "category_label": "Garanti", "priority": "high",
@@ -359,3 +359,156 @@ async def test_kontomejl_hamnar_i_att_hantera_utan_utkast_och_ger_notis():
     assert kundnotis.await_args.kwargs["handelse"] == "account_mail"
     snajp.assert_awaited_once()
     assert "990" not in str(snajp.await_args) and "provperiod går ut" not in str(snajp.await_args)
+
+
+# -- Svarsspråket (planen 2026-12-04, del D) ---------------------------------
+
+
+def _sprakfake(fangat: dict, *, utkast: str, artiklar=True, eskalera=False):
+    """Triagen utan modell: fångar svarsspråket processorn skickar, och ger
+    ett utkast med en hälsning och en avslutning som koden ska byta ut."""
+
+    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn="", *, sprak="sv"):
+        fangat["sprak"] = sprak
+        underlag = [{"title": "Frakt", "content": "Standard delivery takes 2-4 working days. "
+                     "Standardfrakt tar 2-4 vardagar.", "similarity": 0.9}] if artiklar else []
+        return (
+            {
+                "category": "leverans", "category_label": "Leverans", "priority": "normal",
+                "sentiment": 0.7, "confidence": 0.99, "escalate": eskalera,
+                "escalation_reason": "test" if eskalera else None, "reasoning": "test",
+                "draft_body": utkast, "model": "test", "beslut": "ESKALERA" if eskalera else "SVARA",
+            },
+            underlag,
+        )
+
+    return fake_triage
+
+
+async def _ingest_med_sprak(client, fake, mejl: dict, *, sprakval: str | None = None, regel: str = "draft"):
+    from unittest.mock import patch
+
+    from app.config import DEFAULT_TENANT_ID
+
+    storage = app.state.storage
+    await client.put("/api/rules", headers=DEMO, json={"category": "leverans", "mode": regel})
+    if sprakval:
+        await storage.set_agent_settings(DEFAULT_TENANT_ID, agent_type="support", settings={"sprak": sprakval})
+    try:
+        with patch("app.email_pipeline.processor._triage_email", new=fake):
+            skapad = await client.post("/api/inbox/ingest", headers=DEMO, json=mejl)
+    finally:
+        if sprakval:
+            await storage.set_agent_settings(DEFAULT_TENANT_ID, agent_type="support", settings={})
+        await client.put("/api/rules", headers=DEMO, json={"category": "leverans", "mode": "draft"})
+    assert skapad.status_code == 201
+    return (await client.get(f"/api/inbox/{skapad.json()['email_id']}", headers=DEMO)).json()
+
+
+_ENGELSKT_MEJL = {
+    "from": "john@customer.example", "from_name": "John Smith", "subject": "Delivery time",
+    "body": "Hi, how long does delivery take? I would like to know when my order will arrive.",
+}
+
+
+@pytest.mark.anyio
+async def test_engelskt_mejl_ger_engelskt_utkast_med_engelsk_halsning_och_avslutning():
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="Hello John,\n\nStandard delivery takes 2-4 working days.\n\nKind regards,\nSnajp Support")
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, _ENGELSKT_MEJL)
+    assert fangat["sprak"] == "en"
+    utkast = mejl["draft"]["content"]
+    assert utkast.startswith("Hi John,\n\n")
+    assert "\n\nKind regards,\n" in utkast
+    assert "Hej" not in utkast and "Vänliga hälsningar" not in utkast
+    # Exakt en hälsning och en avslutning: modellens egna är bortplockade.
+    assert utkast.count("Kind regards,") == 1 and "Hello John" not in utkast
+    klassad = next(d for d in mejl["decisions"] if d["event"] == "classified")
+    assert klassad["detail"]["svarsprak"] == "en"
+
+
+@pytest.mark.anyio
+async def test_alltid_svenska_ger_svenskt_utkast_aven_pa_engelskt_mejl():
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="Standardfrakt tar 2-4 vardagar.")
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, _ENGELSKT_MEJL, sprakval="svenska")
+    assert fangat["sprak"] == "sv"
+    utkast = mejl["draft"]["content"]
+    assert utkast.startswith("Hej John!") and "Vänliga hälsningar," in utkast
+
+
+@pytest.mark.anyio
+async def test_svenskt_mejl_med_nagra_engelska_ord_ger_svenskt_utkast():
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="Standardfrakt tar 2-4 vardagar.")
+    mejl_in = {
+        "from": "eva@kund.example", "from_name": "Eva Ek", "subject": "Leveranstid",
+        "body": "Hej! How long tar leveransen? Jag vill ha min order before helgen, thanks.",
+    }
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, mejl_in)
+    assert fangat["sprak"] == "sv"
+    assert mejl["draft"]["content"].startswith("Hej Eva!")
+
+
+@pytest.mark.anyio
+async def test_engelsk_begaran_om_en_manniska_eskalerar_pa_mejlvagen():
+    """Punkt 10: den engelska AI-upplysningen lovar en människa på begäran.
+    Regeln är 'auto' och triagen ser ingen eskalering: koden ska ändå ta det."""
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="Standard delivery takes 2-4 working days.")
+    mejl_in = {
+        "from": "kate@customer.example", "from_name": "Kate Brown", "subject": "Delivery",
+        "body": "I'd rather talk to a real person about my delivery. Can you connect me to someone?",
+    }
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, mejl_in, regel="auto")
+    assert mejl["status"] == "escalated"
+    assert mejl["draft"]["auto"] is False
+    eskalerad = next(d for d in mejl["decisions"] if d["event"] == "escalated")
+    assert "människa" in eskalerad["detail"]["reason"]
+    utkast = mejl["draft"]["content"]
+    assert utkast.startswith("Hi Kate,") and "Kind regards," in utkast
+    assert "one of our staff" in utkast
+
+
+@pytest.mark.anyio
+async def test_engelskt_autosvar_bar_engelsk_ai_upplysning():
+    """INV-AI-001 håller på engelska: autosvaret bär upplysningen på svarets språk."""
+    from app.email_pipeline.processor import AI_UPPLYSNING
+
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="Standard delivery takes 2-4 working days.")
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, _ENGELSKT_MEJL, regel="auto")
+    assert mejl["status"] == "auto_sent"
+    utkast = mejl["draft"]["content"]
+    assert utkast.rstrip().endswith(AI_UPPLYSNING["en"])
+    assert AI_UPPLYSNING["sv"] not in utkast
+
+
+@pytest.mark.anyio
+async def test_engelskt_mejl_utan_traff_far_den_fasta_texten_pa_engelska():
+    fangat: dict = {}
+    fake = _sprakfake(fangat, utkast="", artiklar=False)
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            mejl = await _ingest_med_sprak(client, fake, _ENGELSKT_MEJL)
+    assert mejl["status"] == "escalated"
+    assert "I never guess" in mejl["draft"]["content"]
+    assert "Tack" not in mejl["draft"]["content"]
+
+
+def test_reservamnet_foljer_svarets_sprak():
+    from app.email_pipeline.sender import _svarsamne
+
+    assert _svarsamne("", "en") == "Re: your enquiry"
+    assert _svarsamne(None, "sv") == "Re: ert ärende"
+    assert _svarsamne("Delivery", "en") == "Re: Delivery"

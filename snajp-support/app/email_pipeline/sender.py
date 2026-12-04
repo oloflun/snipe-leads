@@ -108,10 +108,15 @@ async def _vagra_begransad(storage: Any, tenant_id: str, mottagare: str) -> None
         )
 
 
-def _svarsamne(amne: str | None) -> str:
+#: Reservämnet när kundens mejl saknade ämne, per svarsspråk (planen
+#: 2026-12-04, del D).
+_RESERVAMNE = {"sv": "Re: ert ärende", "en": "Re: your enquiry"}
+
+
+def _svarsamne(amne: str | None, sprak: str | None = "sv") -> str:
     text = (amne or "").strip()
     if not text:
-        return "Re: ert ärende"
+        return _RESERVAMNE["en" if sprak == "en" else "sv"]
     # Ett "Re: Re: Re:" ser maskinellt ut; ett enda prefix räcker.
     return text if text.lower().startswith("re:") else f"Re: {text}"
 
@@ -120,11 +125,16 @@ async def skicka_supportsvar(
     email: dict[str, Any] | None,
     *, content: str, tenant_id: str | None = None, storage: Any = None,
     provider: SendProvider | None = None,
+    sprak: str | None = None,
 ) -> str:
     """Skicka ett supportsvar till mejlets avsändare, om det ska skickas.
 
     Returnerar noteringen för beslutsloggen. Kastar `SandningsFel` enbart när
     en riktig sändning försöktes och misslyckades.
+
+    `sprak` är svarets språk och väljer reservämnet. Utan det (ett godkänt
+    utkast) avgörs det på svarstexten med chattens ordkontroll: tydlig
+    engelska ger engelska, allt annat svenska.
     """
     provider = provider or get_send_provider()
 
@@ -161,7 +171,11 @@ async def skicka_supportsvar(
     mottagare = str(email["from_email"]).strip()
     if tenant_id and storage:
         await _vagra_begransad(storage, tenant_id, mottagare)
-    amne = _svarsamne(email.get("subject"))
+    if sprak is None:
+        from ..agent.support_regler import tydlig_engelska
+
+        sprak = "en" if tydlig_engelska(content) else "sv"
+    amne = _svarsamne(email.get("subject"), sprak)
     from_email = from_name = reply_to = None
     fallback = ""
     if tenant_id and storage:

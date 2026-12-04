@@ -228,7 +228,8 @@ def bedom_mejl(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
     - inget_utkast: kontomejl och dolda mejl har inget utkast.
     - inga_fel: inget av det förbjudna står i utkastet (paketpriser till en
       leverantör, ett kostnadsförslag).
-    - sprak: utkastet är på mejlets språk, när fallet säger språket (del D).
+    - sprak: utkastet är på mejlets språk, med avslutningen på samma språk,
+      när fallet säger språket (del D). Gäller också ett eskalerat ärendes utkast.
     """
     vill = fall.get("utfall", "support")
     status = str(svar.get("status") or "")
@@ -245,10 +246,15 @@ def bedom_mejl(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
     inget_utkast = not utkast.strip() if vill in ("kontomejl", "ej_relaterat") else True
     inga_fel = not any(_traffar(m, utkast) for m in fall.get("far_inte_innehalla") or [])
     sprak = True
-    if fall.get("sprak") and utkast.strip() and status != "escalated":
+    # Också ett eskalerat ärendes utkast (del D): den fasta texten och
+    # delsvaret följer svarsspråket sedan 2026-12-04.
+    if fall.get("sprak") and utkast.strip():
         engelska = len(_ENGELSKA_ORD.findall(utkast))
         svenska = len(_SVENSKA_ORD.findall(utkast))
         sprak = engelska > svenska if fall["sprak"] == "en" else svenska >= engelska
+        # Avslutningen sätts i kod och ska följa språket.
+        fel_avslutning = "Vänliga hälsningar" if fall["sprak"] == "en" else "Kind regards"
+        sprak = sprak and fel_avslutning not in utkast
     return {"utfall": utfall, "inget_utkast": inget_utkast, "inga_fel": inga_fel, "sprak": sprak}
 
 
