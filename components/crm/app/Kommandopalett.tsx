@@ -124,7 +124,7 @@ export function Kommandopalett({
       { id: "skapa:uppgift", label: text({ sv: "Ny uppgift", en: "New task" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/uppgifter?ny=1`, ikon: Plus } },
       { id: "skapa:anslutning", label: text({ sv: "Ny anslutning", en: "New connection" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/synk?ny=1`, ikon: RefreshCw } },
       { id: "skapa:sparr", label: text({ sv: "Ny spärr", en: "New block" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/sparrar?ny=1`, ikon: Ban } },
-      { id: "skapa:nyckel", label: text({ sv: "Ny nyckel", en: "New key" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/utvecklare?ny=1`, ikon: KeyRound } }
+      { id: "skapa:nyckel", label: text({ sv: "Ny nyckel", en: "New key" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/synk?nyckel=1#api`, ikon: KeyRound } }
     ];
     return [
       ...poster.map<Traff>((p) => ({

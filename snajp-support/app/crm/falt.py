@@ -115,7 +115,8 @@ def orgnr(varde: object) -> tuple[str | None, str | None, bool]:
         return None, None, False
     kompakt = re.sub(rf"[\s.\-{_STRECK}]", "", _nummer(ra)).upper()
     moms = _MOMS_SE.match(kompakt)
-    siffror = moms.group(1) if moms else kompakt
+    # "SE5560360793": landet framför numret, utan momsnumrets 01 (fakturasystem skriver så).
+    siffror = moms.group(1) if moms else (kompakt[2:] if re.fullmatch(r"SE\d{10}", kompakt) else kompakt)
     if not siffror.isdigit():
         raise FaltFel("orgnr_ogiltigt", ra)
     if len(siffror) == 12 and siffror[:2] in _SEKEL:
@@ -251,7 +252,8 @@ def telefon(varde: object, *, land: str = "SE") -> str | None:
     # Anknytningen hör inte till numret: "08-678 55 00 ankn. 123" är 08-678 55 00.
     # Utan det här blev den ett längre nummer av giltig längd, alltså fel nummer.
     forsta = re.split(r"(?i)\b(?:ankn\w*|anknytning|ext\w*|x)\b\.?\s*\d+", forsta)[0]
-    plus = forsta.strip().startswith("+")
+    # Plustecknet före första siffran: "(+47) 22 …", "Tel: +47 …" och "tel:+47…" har landskoden.
+    plus = re.match(r"^\D*\+", forsta) is not None
     siffror = re.sub(r"\D", "", forsta)
     if not siffror:
         raise FaltFel("telefon_ogiltig", ra)
@@ -617,4 +619,8 @@ def tidpunkt(varde: object) -> str | None:
         tid = datetime.fromisoformat(str(varde).strip().replace("Z", "+00:00"))
     except (ValueError, OverflowError, OSError):
         raise FaltFel("tidpunkt_ogiltig", varde) from None
+    if tid.year <= _INGET_DATUM_AR:
+        # `0001-01-01T00:00:00` är .NET-systemens (SuperOffice, Visma, Dynamics) sätt att
+        # säga aldrig, som i `datum`. Förut sparades år 1 som källans ändringstid.
+        return None
     return (tid if tid.tzinfo else tid.replace(tzinfo=timezone.utc)).isoformat()

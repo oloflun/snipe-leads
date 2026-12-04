@@ -69,7 +69,6 @@ import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
 import { SynkVy } from "@/components/crm/app/SynkVy";
 import { UppgifterVy } from "@/components/crm/app/UppgifterVy";
-import { UtvecklareVy } from "@/components/crm/app/UtvecklareVy";
 import { KraverTillagg } from "@/components/crm/app/Tillagg";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { BILAGA_MAX, BILAGETYPER, orgnrVisning, type Anslutning, type Bilaga, type Bolag, type Handelse, type Korning, type Leverans, type Nyckel, type Relation, type Webhook } from "@/lib/crm/api";
@@ -1732,9 +1731,9 @@ export function CrmForhandsvisning({
         {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
         {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
         {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}
-        {visad === "synk" ? <KraverTillagg bas={bas}><SynkVy utvecklarvag={`${bas}/utvecklare`} /></KraverTillagg> : null}
+        {/* Utvecklare står i Synk sedan 2026-12-04: båda adresserna visar Synk med API och nycklar. */}
+        {visad === "synk" || visad === "utvecklare" ? <KraverTillagg bas={bas}><SynkVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
         {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}
-        {visad === "utvecklare" ? <KraverTillagg bas={bas}><UtvecklareVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
         {visad === "erbjudande" && saknad ? <AgentErbjudande agent={saknad} bas={bas} /> : null}
         {visad === "leads" ? <IrisOversiktVy bas={bas} /> : null}
         {visad === "support" ? <SupportOversiktVy publikDemo={lagen.publik === true} bas={bas} /> : null}

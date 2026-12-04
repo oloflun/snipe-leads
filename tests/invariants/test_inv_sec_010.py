@@ -59,6 +59,12 @@ ANON_ALLOWLIST: dict[str, str] = {
         "Triagering av ett inkommande meddelande innan avsändaren är känd — "
         "samma anonyma yta som chatten, samma tak."
     ),
+    "crm/v1/[[...path]]/route.ts": (
+        "Snajp CRM:s publika API på webbens domän (Anton 2026-12-04). Ingen session: "
+        "anropet bär kundens CRM-nyckel (snajp_crm_…), som backendens require_crm_nyckel "
+        "prövar med omfång, tillägg och tak. Routen släpper bara igenom CRM-nycklar och "
+        "bara /api/crm/v1, aldrig plattformens egna nycklar eller andra vägar."
+    ),
     "widget/[nyckel]/route.ts": (
         "Chattwidgetens inställningar (docs/WIDGET.md): färger, visningsnamn, "
         "inbjudans text och kundens offentliga kontaktvägar, hämtade av "
