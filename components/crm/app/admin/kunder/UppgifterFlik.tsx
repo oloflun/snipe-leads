@@ -20,7 +20,7 @@
  * (BolagFormular är förebilden), i stället för dagens redigerbara rader.
  */
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Plus, Trash2, Users } from "lucide-react";
+import { KeyRound, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -34,7 +34,8 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { HStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Lankpiller, Panelkort, Personchip, grannfokus } from "@/components/crm/app/kit";
+import { Kopierbar, Lankpiller, Panelkort, Personchip, grannfokus } from "@/components/crm/app/kit";
+import type { Konto } from "@/lib/actions/adminkonton";
 import { Radskelett } from "@/components/crm/app/oversiktdelar";
 import { Felruta } from "@/components/crm/app/Sida";
 import type { Kontakt, Kunddata } from "@/lib/actions/kunddata";
@@ -105,7 +106,198 @@ export function UppgifterFlik({ id, kalla }: Readonly<{ id: string; kalla: Admin
           <Radskelett antal={6} />
         </Panelkort>
       )}
+      <div className="lg:col-span-2">
+        <Inloggningar id={id} kalla={kalla} />
+      </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Inloggningarna (Anton 2026-12-04: admin ska kunna hjälpa en kund som inte kommer in)
+// ---------------------------------------------------------------------------
+
+const ROLLNAMN: Record<string, Localized> = {
+  owner: { sv: "Ägare", en: "Owner" },
+  admin: { sv: "Admin", en: "Admin" },
+  member: { sv: "Medlem", en: "Member" },
+  viewer: { sv: "Läsare", en: "Viewer" }
+};
+
+/**
+ * Arbetsytans konton: inloggningsmejl, roll och om lösenord finns. Admin kan byta ett kontos
+ * inloggningsmejl (en riktig adress i stället för en påhittad) och skapa en engångslänk för att sätta
+ * lösenord (`/auth/reset`, 60 minuter), som öppnas i ett privat fönster eller skickas till kunden.
+ * Inget lösenord passerar adminpanelen, och en plattformsadmins konto ändras aldrig härifrån
+ * (lib/actions/adminkonton.ts).
+ */
+function Inloggningar({ id, kalla }: Readonly<{ id: string; kalla: Adminkundkalla }>) {
+  const { text } = useLocale();
+  const [konton, setKonton] = useState<Konto[] | null>(null);
+  const [fel, setFel] = useState<string | null>(null);
+  const [andrar, setAndrar] = useState<Konto | null>(null);
+  const [lank, setLank] = useState<{ kontoId: string; lank: string; minuter: number } | null>(null);
+  const [arbetar, setArbetar] = useState<string | null>(null);
+  const [besked, setBesked] = useState<{ fel: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let avbruten = false;
+    kalla
+      .hamtaKonton(id)
+      .then((s) => {
+        if (avbruten) return;
+        if (s.error) setFel(s.error);
+        else setKonton(s.konton ?? []);
+      })
+      .catch(() => !avbruten && setFel(text({ sv: "Inloggningarna gick inte att läsa.", en: "The sign-ins could not be loaded." })));
+    return () => {
+      avbruten = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `text` byter identitet med språket, inte med kunden.
+  }, [id, kalla]);
+
+  async function skapaLank(k: Konto) {
+    setArbetar(k.id);
+    setBesked(null);
+    const s = await kalla.skapaLosenordslank(id, k.id).catch(() => ({ success: false, error: text({ sv: "Länken gick inte att skapa.", en: "The link could not be created." }), lank: undefined, giltigMinuter: undefined }));
+    setArbetar(null);
+    if (s.success && s.lank) setLank({ kontoId: k.id, lank: s.lank, minuter: s.giltigMinuter ?? 60 });
+    else setBesked({ fel: true, text: s.error ? ordagrant(s.error).sv : text({ sv: "Länken gick inte att skapa.", en: "The link could not be created." }) });
+  }
+
+  return (
+    <Panelkort id="kund-inloggningar" titel={text({ sv: "Inloggning", en: "Sign-in" })}>
+      <div className="crm-panelinnehall flex flex-col gap-3">
+        <p className="text-[0.8125rem] text-ink-muted">
+          {text({
+            sv: "Arbetsytans konton. Byt inloggningsmejl till kundens riktiga adress, eller skapa en länk där lösenordet sätts. Öppna länken i ett privat fönster, annars loggas du ut som admin, eller skicka den till kunden.",
+            en: "The workspace's accounts. Change the sign-in email to the customer's real address, or create a link where the password is set. Open the link in a private window, or you will be signed out as admin, or send it to the customer."
+          })}
+        </p>
+        {fel ? (
+          <p role="alert" className="text-[0.875rem] text-danger">{fel}</p>
+        ) : !konton ? (
+          <Radskelett antal={2} />
+        ) : konton.length === 0 ? (
+          <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Arbetsytan har inga konton.", en: "The workspace has no accounts." })}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-ink/[0.08]">
+            {konton.map((k) => (
+              <li key={k.id} className="flex flex-col gap-2 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-[0.9375rem] font-semibold text-ink">{k.email ?? text({ sv: "Ingen e-post", en: "No email" })}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-ink-muted">
+                      {k.namn ? <span>{k.namn}</span> : null}
+                      {k.roll ? <Badge variant="neutral" label={text(ROLLNAMN[k.roll] ?? { sv: k.roll, en: k.roll })} /> : null}
+                      <Badge variant={k.harLosenord ? "green" : "yellow"} label={k.harLosenord ? text({ sv: "Har lösenord", en: "Has a password" }) : text({ sv: "Inget lösenord", en: "No password" })} />
+                      {k.plattformsadmin ? <Badge variant="neutral" label={text({ sv: "Plattformsadmin", en: "Platform admin" })} /> : null}
+                    </span>
+                  </div>
+                  {k.plattformsadmin ? null : (
+                    <HStack gap={2}>
+                      <Button size="sm" variant="secondary" label={text({ sv: "Ändra e-post", en: "Change email" })} icon={<Icon icon={Pencil} size="sm" />} onClick={() => setAndrar(k)} />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label={k.harLosenord ? text({ sv: "Länk för nytt lösenord", en: "Link for a new password" }) : text({ sv: "Länk för att sätta lösenord", en: "Link to set a password" })}
+                        icon={<Icon icon={KeyRound} size="sm" />}
+                        isLoading={arbetar === k.id}
+                        onClick={() => void skapaLank(k)}
+                      />
+                    </HStack>
+                  )}
+                </div>
+                {lank?.kontoId === k.id ? (
+                  <div className="flex flex-col gap-1 rounded-[10px] bg-ink/[0.04] px-3 py-2.5">
+                    <span className="text-[0.8125rem] text-ink2">
+                      {text({ sv: `Gäller en gång i ${lank.minuter} minuter. Öppna den i ett privat fönster eller skicka den till kunden.`, en: `Valid once for ${lank.minuter} minutes. Open it in a private window or send it to the customer.` })}
+                    </span>
+                    <Kopierbar varde={lank.lank} bryt label={text({ sv: "Kopiera länken", en: "Copy the link" })} />
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {besked ? (
+          <p role="status" className={besked.fel ? "text-[0.8125rem] text-danger" : "text-[0.8125rem] text-ink-muted"}>{besked.text}</p>
+        ) : null}
+      </div>
+      <AndraEpost
+        konto={andrar}
+        stang={() => setAndrar(null)}
+        spara={async (epost) => {
+          if (!andrar) return null;
+          const s = await kalla.andraInloggningsmejl(id, andrar.id, epost).catch(() => ({ success: false, error: text({ sv: "Adressen gick inte att spara.", en: "The address could not be saved." }), konto: undefined }));
+          if (!s.success || !s.konto) return s.error ?? text({ sv: "Adressen gick inte att spara.", en: "The address could not be saved." });
+          const ny = s.konto;
+          setKonton((alla) => (alla ?? []).map((x) => (x.id === ny.id ? ny : x)));
+          if (lank?.kontoId === ny.id) setLank(null);
+          setBesked({ fel: false, text: text({ sv: `Inloggningsmejlet är nu ${ny.email}.`, en: `The sign-in email is now ${ny.email}.` }) });
+          setAndrar(null);
+          return null;
+        }}
+      />
+    </Panelkort>
+  );
+}
+
+function AndraEpost({ konto, stang, spara }: Readonly<{ konto: Konto | null; stang: () => void; spara: (epost: string) => Promise<string | null> }>) {
+  const { text } = useLocale();
+  const [epost, setEpost] = useState("");
+  const [fel, setFel] = useState<string | null>(null);
+  const [sparar, setSparar] = useState(false);
+  useEffect(() => {
+    if (konto) {
+      setEpost("");
+      setFel(null);
+    }
+  }, [konto]);
+  async function skicka(e: React.FormEvent) {
+    e.preventDefault();
+    if (sparar) return;
+    setSparar(true);
+    const svar = await spara(epost);
+    setSparar(false);
+    if (svar) setFel(svar);
+  }
+  return (
+    <Dialog isOpen={konto != null} onOpenChange={(o) => !o && !sparar && stang()} purpose="form" width={480}>
+      <Layout
+        header={<DialogHeader title={text({ sv: "Ändra inloggningsmejl", en: "Change sign-in email" })} onOpenChange={(o) => !o && !sparar && stang()} />}
+        content={
+          <LayoutContent>
+            <form id="kund-andra-epost" onSubmit={skicka} noValidate className="flex flex-col gap-4">
+              <p className="text-[0.875rem] text-ink2">
+                {text({ sv: `Nu: ${konto?.email ?? "ingen e-post"}. Kontot loggar in med den nya adressen, och en tidigare lösenordslänk slutar gälla.`, en: `Now: ${konto?.email ?? "no email"}. The account signs in with the new address, and an earlier password link stops working.` })}
+              </p>
+              <TextInput
+                label={text({ sv: "Ny e-postadress", en: "New email address" })}
+                type="email"
+                value={epost}
+                onChange={(v) => {
+                  setEpost(v);
+                  setFel(null);
+                }}
+                isRequired
+                hasAutoFocus
+                width="100%"
+                status={fel ? { type: "error", message: fel } : undefined}
+              />
+            </form>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter>
+            <HStack justify="end" gap={2}>
+              <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparar} onClick={stang} />
+              <Button type="submit" form="kund-andra-epost" variant="primary" label={text({ sv: "Spara", en: "Save" })} isLoading={sparar} isDisabled={!epost.trim()} />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
+    </Dialog>
   );
 }
 
