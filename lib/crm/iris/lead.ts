@@ -69,6 +69,8 @@ export type LeadPost = Lead & {
   lagesbeskrivning?: string | null;
   signaler?: unknown;
   rollkoppling_oklar?: boolean | null;
+  /** Den som svarade senast när det inte är kontakten: trådens svarsadress (migration 175). */
+  svarade_senast?: { namn: string | null; epost: string } | null;
 };
 
 export type LeadSvar = { prospect: LeadPost; sources: string[] };

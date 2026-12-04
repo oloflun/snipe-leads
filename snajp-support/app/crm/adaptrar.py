@@ -67,7 +67,9 @@ RATTSLIGA_GRUNDER = ("avtal", "berattigat_intresse", "samtycke")
 #: Varifrån uppgiften om en person först kom (GDPR art. 14.2 f, migration 165),
 #: med API:ts namn. `kunden` är att kunden själv lämnat uppgiften.
 KALLTYPER = {"bolagets_webbplats": "company_website", "register": "registry", "kunden": "customer_provided",
-             "synk": "sync", "manuell": "manual", "annan": "other"}
+             "synk": "sync", "manuell": "manual", "annan": "other",
+             # Migration 175: personen svarade på ett mejl från Iris (app/leads/svarsadress.py).
+             "svar_pa_mejl": "email_reply"}
 
 #: Styrfält som inte lagras på posten.
 _STYRFALT = ("externt_id", "uppdaterad", "raderad", "hoppa_over")

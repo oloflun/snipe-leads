@@ -654,6 +654,9 @@ class ProspektsvarRequest(BaseModel):
     thread_id: str | None = None
     prospect_id: str | None = None
     body: str = Field(..., min_length=1, max_length=20_000)
+    # Den som svarade, när det inte är kontakten (fel 4, migration 175). Frivilliga.
+    avsandare_epost: str | None = Field(None, max_length=320)
+    avsandare_namn: str | None = Field(None, max_length=200)
 
 
 class SoulRequest(BaseModel):

@@ -668,7 +668,12 @@ class Storage(Protocol):
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None: ...
 
-    async def get_outreach_thread(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None: ...
+    async def get_outreach_thread(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        """Tråden med prospektets `prospect_email` och `company_name`, och
+        `mottagare` (migration 175): trådens svarsadress om en finns, annars
+        prospektets kontaktadress. Svarsutkastet, utskicket, send_guard och
+        avregistreringslänken läser mottagaren härifrån."""
+        ...
 
     async def get_send_queue_item(self, tenant_id: str, item_id: str) -> dict[str, Any] | None:
         """En send_queue-post, eller None om den inte finns hos tenanten."""
@@ -763,12 +768,31 @@ class Storage(Protocol):
         ...
 
     async def record_inbound_reply(
-        self, tenant_id: str, *, thread_id: str, body: str
+        self,
+        tenant_id: str,
+        *,
+        thread_id: str,
+        body: str,
+        avsandare_epost: str | None = None,
+        avsandare_namn: str | None = None,
     ) -> dict[str, Any]:
         """Ett inkommande prospektsvar: raden i outreach_messages plus
         last_inbound_at på tråden. De två skrivs ihop — ett svar som syns i
         listan men inte stoppar uppföljningsgeneratorn (som läser
-        last_inbound_at) hade gett en uppföljning till någon som redan svarat."""
+        last_inbound_at) hade gett en uppföljning till någon som redan svarat.
+
+        `avsandare_epost` och `avsandare_namn` (migration 175) är mejlets
+        avsändarrad: den som faktiskt svarade, som inte alltid är kontakten.
+        Adressen sparas gemen."""
+        ...
+
+    async def satt_svarsadress(
+        self, tenant_id: str, thread_id: str, *, epost: str | None, namn: str | None
+    ) -> None:
+        """Adressen Iris svar i tråden går till (migration 175). None tömmer
+        den, och då gäller prospektets kontaktadress igen. Prövningen av om en
+        avsändare får bli svarsadress görs före anropet
+        (app/leads/svarsadress.py), aldrig här."""
         ...
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:

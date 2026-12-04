@@ -246,3 +246,25 @@ def test_gamla_stacken_vagras_mot_fjarrdatabas(monkeypatch, dsn):
 def test_gamla_stacken_godtas_mot_lokal_stack(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:localdev@127.0.0.1:5432/railway")
     assert gdpr_verktyg.dsn_for("production").endswith("@127.0.0.1:5432/railway")
+
+
+def test_den_som_svarade_i_stallet_for_kontakten_nas_och_nollas():
+    """Migration 175 (fel 4): avsändaren på ett svar och trådens svarsadress är
+    personuppgifter om någon annan än leadets kontakt. Raderingen på personens
+    adress ska hitta dem (prospektets adress gör det inte) och nolla dem, utan
+    att radera tråden eller svaret som hör till leadet."""
+    for tabell, kolumn in (("outreach_messages", "avsandare_epost"), ("outreach_messages", "avsandare_namn"),
+                           ("outreach_threads", "svarsadress"), ("outreach_threads", "svarsnamn")):
+        assert kolumn in TABELLER[tabell], f"{tabell}.{kolumn} saknas i migrationerna"
+    nollas = {(t, k): satt for t, k, satt, _ in gdpr.NOLLAS}
+    assert ("outreach_messages", "avsandare_epost") in nollas and ("outreach_threads", "svarsadress") in nollas
+    for (tabell, _), satt in nollas.items():
+        for kolumn in gdpr._nollade_kolumner(satt):
+            assert kolumn in TABELLER[tabell], f"{tabell}.{kolumn} nollas men finns inte i schemat"
+    assert "avsandare_namn" in gdpr._nollade_kolumner(nollas[("outreach_messages", "avsandare_epost")])
+    assert "svarsnamn" in gdpr._nollade_kolumner(nollas[("outreach_threads", "svarsadress")])
+    # Raderingen tar aldrig hela tråden på svarsadressen: den hör till leadet.
+    assert ("outreach_threads", "svarsadress") not in {(t, k) for t, k, _ in gdpr.TABELLER}
+    kalla = (SCRIPTS / "gdpr_radera.py").read_text(encoding="utf-8")
+    assert kalla.index("for tabell, kolumn, satt, _ in NOLLAS:\n            if fynd") < kalla.index(
+        "for tabell, kolumn, _ in TABELLER:\n            if fynd"), "Nollningen ska ske före raderingen."

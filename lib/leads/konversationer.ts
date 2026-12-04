@@ -64,6 +64,9 @@ export type TradMeddelande = {
   body: string;
   tid: string | null;
   kasserad_at: string | null;
+  /** Den som svarade, ur mejlets avsändarrad (migration 175). Bara på svar; tomt på äldre svar. */
+  avsandare_epost?: string | null;
+  avsandare_namn?: string | null;
 };
 
 export type ExterntMejl = {
@@ -100,6 +103,9 @@ export type Trad = {
     steg: Steg;
     svarsklass: string | null;
     aterkom_datum: string | null;
+    /** Adressen Iris svar går till när någon annan än kontakten svarat (migration 175). Tom: kontaktadressen. */
+    svarsadress?: string | null;
+    svarsnamn?: string | null;
   };
   meddelanden: TradMeddelande[];
   externa: ExterntMejl[];

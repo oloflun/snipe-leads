@@ -1491,7 +1491,8 @@ class PostgresStorage:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
-                select t.*, p.contact_email as prospect_email, p.company_name
+                select t.*, p.contact_email as prospect_email, p.company_name,
+                       coalesce(nullif(t.svarsadress, ''), p.contact_email) as mottagare
                 from outreach_threads t
                 left join prospects p on p.id = t.prospect_id
                 where t.tenant_id = $1 and t.id = $2
@@ -2147,19 +2148,29 @@ class PostgresStorage:
         return _row(record)
 
     async def record_inbound_reply(
-        self, tenant_id: str, *, thread_id: str, body: str
+        self,
+        tenant_id: str,
+        *,
+        thread_id: str,
+        body: str,
+        avsandare_epost: str | None = None,
+        avsandare_namn: str | None = None,
     ) -> dict[str, Any]:
+        epost = (avsandare_epost or "").strip().casefold() or None
+        namn = (avsandare_namn or "").strip()[:200] or None
         async with self._scoped(tenant_id) as conn:
             message = await conn.fetchrow(
                 """
                 insert into outreach_messages
-                  (tenant_id, thread_id, direction, body, sent_at)
-                values ($1, $2, 'inbound', $3, now())
+                  (tenant_id, thread_id, direction, body, sent_at, avsandare_epost, avsandare_namn)
+                values ($1, $2, 'inbound', $3, now(), $4, $5)
                 returning *
                 """,
                 tenant_id,
                 thread_id,
                 body,
+                epost,
+                namn,
             )
             await conn.execute(
                 "update outreach_threads set last_inbound_at = now() where tenant_id = $1 and id = $2",
@@ -2167,6 +2178,19 @@ class PostgresStorage:
                 thread_id,
             )
         return _row(message)
+
+    async def satt_svarsadress(
+        self, tenant_id: str, thread_id: str, *, epost: str | None, namn: str | None
+    ) -> None:
+        adress = (epost or "").strip().casefold() or None
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set svarsadress = $3, svarsnamn = $4 where tenant_id = $1 and id = $2",
+                tenant_id,
+                thread_id,
+                adress,
+                ((namn or "").strip()[:200] or None) if adress else None,
+            )
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         if not prospect_ids:

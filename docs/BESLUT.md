@@ -9,6 +9,50 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Den som svarar på ett utskick blir en andra person i tråden (fel 4, del A; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 4 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 4) och planens del A (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Felet: när en annan person
+än kontakten svarade gick Iris svar till kontaktens adress, en avregistrering spärrade kontaktens adress i
+stället för avsändarens, och konversationen kunde inte visa vem som skrev.
+
+**Antagandena är agentens förslag och står som beslut 1 i planens avsnitt 5. Anton har inte tagit
+ställning till dem.** De är byggda så att de går att ändra utan migration:
+
+1. Den som svarar blir en andra person. Leadets kontakt ändras aldrig automatiskt.
+2. Iris svar går till den som svarade (trådens svarsadress), när adressen klarar prövningen.
+3. En avregistrering, och ett andra nej, spärrar både avsändaren och trådens ursprungliga adress. Skälet i
+   planen: "sluta mejla oss" från ett bolag gäller sällan en enda brevlåda.
+4. Namnet tas ur mejlets avsändarrad. Roll och telefon ur signaturen tolkas inte, och ett nummer ur en
+   signatur går inte till ringlistan.
+
+**Vad som byggts:**
+
+- Migration 175: `outreach_messages.avsandare_epost`/`avsandare_namn`, `outreach_threads.svarsadress`/
+  `svarsnamn`, och `crm_personer.kalla_typ` får värdet `svar_pa_mejl` (API:t `email_reply`).
+- Prövningen (`app/leads/svarsadress.py:prova`): samma domän som bolagets webbplats eller kontaktadress,
+  aldrig en gratisdomän, inte en HR-, ekonomi-, jobb- eller robotadress, inte spärrad. Går den inte igenom
+  sparas avsändaren ändå, tråden behåller sin adress och svarshanteringen säger att svaret kom från en
+  annan adress (`annan_avsandare` i utfallet och konversationens händelse).
+- Ett ställe för mottagaren (`get_outreach_thread` → `mottagare`): svarsutkastet, utskicket, send_guard,
+  begränsad behandling, avregistreringslänken och kopian till Skickat.
+- Inkorgen matchar ett svar i två varv: exakt adress (kontaktadress eller en tråds svarsadress) före domän.
+- Konversationen visar namnet på den som svarade, och leadets panel raden Svarade senast.
+- Med Snajp CRM blir personen en person på bolaget (källa svar på mejl, berättigat intresse) när bolaget
+  finns i CRM:et, och personens tidslinje visar tråden. Webbplatsbedömningen följer aldrig med.
+- Ny invariant INV-SVAR-001: en avregistrering spärrar alltid avsändarens adress.
+- Äldre svar: `scripts/rakna_svarsavsandare.py` räknar i torrkörning hur många som går att para entydigt
+  med sitt mejl (beslutsloggen pekar ut tråden, och texten är densamma). Inget fylls i bakåt: det är ett
+  eget beslut när siffrorna finns.
+- Raderingen (`scripts/gdpr_radera.py`, `NOLLAS`) hittar personen på avsändaradressen och svarsadressen
+  och nollar kolumnerna; tråden och svaret står kvar hos leadet. Gallringen tar dem med tråden.
+
+**Inte byggt:** svarsutkastets prompt säger inte vem som svarade (en promptändring kräver mätning före och
+efter). Ett utskick efter svaret märks inte med sin faktiska mottagare i konversationen ("Vårt mejl till"
+visar kontaktadressen).
+
+---
+
 ## 2026-12-04 — De snabba punkterna: uppföljningarna, autosvaren, admins egen arbetsyta (Anton; nivåfördelningen är agentens val)
 
 **Antons ord:** "Hämta senaste handoffen och genomför de snabba implementeringarna som underlaget

@@ -451,6 +451,9 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 publik_bas_url=get_settings().publik_bas_url,
                 oppnat=oppnat,
                 utan_utkast=besvarat,
+                # Den som svarade, som inte alltid är kontakten (fel 4, migration 175).
+                avsandare_epost=str(email.get("from_email") or "").strip() or None,
+                avsandare_namn=str(email.get("from_name") or "").strip() or None,
             )
         except Exception:  # noqa: BLE001 — svarshanteringen får inte fälla inkorgen
             logger.exception("Prospektsvaret %s gick inte att hantera", email_id)
@@ -463,6 +466,8 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 await sakra_ohanterat_svar(
                     storage, tenant_id, thread_id, body=str(email.get("body_text") or ""),
                     inkommet_fore=inkommet_fore,
+                    avsandare_epost=str(email.get("from_email") or "").strip() or None,
+                    avsandare_namn=str(email.get("from_name") or "").strip() or None,
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("Kön kunde inte ställas in efter prospektsvaret %s", email_id)

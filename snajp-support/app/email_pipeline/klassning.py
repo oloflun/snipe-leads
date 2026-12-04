@@ -77,20 +77,50 @@ def _webbdoman(website: str | None) -> str:
     return w.split("/")[0]
 
 
+async def _svarsadresser(storage, tenant_id: str) -> dict[str, str]:
+    """Trådarnas svarsadresser (migration 175) → prospektets id. Tom om
+    trådarna inte går att läsa: då gäller kontaktadressen och domänen som förut."""
+    try:
+        tradar = await storage.list_outreach_threads(tenant_id)
+    except Exception:  # noqa: BLE001 — en trasig läsning fäller inte klassningen
+        logger.exception("Kunde inte läsa trådarnas svarsadresser för %s", tenant_id)
+        return {}
+    return {
+        str(t["svarsadress"]).casefold(): str(t.get("prospect_id"))
+        for t in tradar
+        if t.get("svarsadress") and t.get("prospect_id")
+    }
+
+
 async def _prospektmatch(storage, tenant_id: str, fran: str) -> dict[str, Any] | None:
-    """Prospektet avsändaren hör till: samma adress, eller samma domän som
-    bolagets sajt (ett svar från en annan adress på samma domän)."""
+    """Prospektet avsändaren hör till, i två varv (fel 4, 2026-12-04):
+
+    1. exakt adress: leadets kontaktadress, eller en tråds svarsadress (en
+       kollega som svarat förut);
+    2. domän: samma domän som bolagets sajt (ett svar från en annan adress på
+       samma domän), aldrig en gratisdomän.
+
+    Förut togs första träffen i listan, så en domänträff på ett annat prospekt
+    kunde vinna över en exakt adressträff när två prospekt delar domän."""
     if not fran:
         return None
     doman = _doman(fran)
     # Alla prospekt, inte de 500 senaste (2026-10-09): ett lead som kontaktats
     # för länge sedan svarar ofta sist, och dess svar ska nå Inkorgen och
     # flytta leadet till Svarat precis som ett nytt.
-    for p in await storage.list_prospects(tenant_id, limit=20_000):
+    prospekt = await storage.list_prospects(tenant_id, limit=20_000)
+    for p in prospekt:
         if str(p.get("contact_email") or "").casefold() == fran:
             return p
-        if doman and _webbdoman(p.get("website")) == doman and doman not in _ALLMANNA_DOMANER:
-            return p
+    svarad = (await _svarsadresser(storage, tenant_id)).get(fran)
+    if svarad:
+        for p in prospekt:
+            if str(p.get("id")) == svarad:
+                return {**p, "_svarsadress": True}
+    if doman and doman not in _ALLMANNA_DOMANER:
+        for p in prospekt:
+            if _webbdoman(p.get("website")) == doman:
+                return p
     return None
 
 
@@ -134,7 +164,10 @@ async def klassa(
     # Kontaktpersonen själv som svarar är aldrig ett utskick, även om
     # mejlklienten sätter en listheader. Bara domänen räcker inte: bolagets
     # eget nyhetsbrev från samma domän är fortfarande ett utskick.
-    sjalv = bool(prospekt) and str(prospekt.get("contact_email") or "").casefold() == fran
+    # Trådens svarsadress (migration 175) räknas som kontakten själv.
+    sjalv = bool(prospekt) and (
+        str(prospekt.get("contact_email") or "").casefold() == fran or bool(prospekt.get("_svarsadress"))
+    )
     if not sjalv:
         if email.get("automatutskick"):
             return _utfall("ej_relaterat", "regel", "Automatiskt utskick enligt mejlets headers.")

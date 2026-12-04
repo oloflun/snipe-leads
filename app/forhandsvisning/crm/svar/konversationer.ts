@@ -30,7 +30,18 @@ const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
 const dag = (dagar: number) => new Date(nu + dagar * 864e5).toISOString().slice(0, 10);
 
 type Typ = "svar" | "skickat" | "kasserat" | "utkast";
-type Medd = { id: string; typ: Typ; subject: string | null; body: string; tid: string; kasserad_at: string | null; ko?: "awaiting_review" | "queued" };
+type Medd = {
+  id: string;
+  typ: Typ;
+  subject: string | null;
+  body: string;
+  tid: string;
+  kasserad_at: string | null;
+  ko?: "awaiting_review" | "queued";
+  /** Den som svarade (migration 175), bara på svar. */
+  avsandare_epost?: string | null;
+  avsandare_namn?: string | null;
+};
 type Extern = { nyckel: string; kalla: "citat" | "manuell"; riktning: "outbound" | "inbound"; avsandare: string | null; text: string; amne: string | null; tid: string; tid_ur_citat: boolean };
 type Handelse = { id: string; typ: string; kalla: "kod" | "manuell"; detalj: Record<string, unknown>; tid: string; notis: boolean; last: boolean };
 type Steg = "svarat" | "mote" | "aterkom" | "ej_intresserad" | "kontakta_inte";
@@ -45,6 +56,9 @@ type Konv = {
   samtal: { id: string; utfall: string; anteckning: string | null; aterkom_datum: string | null; tid: string }[];
   handelser: Handelse[];
   generering: { startad: number | null; fel: string | null; startad_at: string | null };
+  /** Trådens svarsadress (migration 175): den som svarat när det inte är kontakten. */
+  svarsadress?: string | null;
+  svarsnamn?: string | null;
 };
 
 let lopnr = 1;
@@ -125,13 +139,19 @@ const KONVERSATIONER: Konv[] = [
   }, "replied"),
   konv(2, "svarat", (r, k) => {
     k.svarsklass = "invandning";
+    // Två personer i tråden (fel 4): mejlet gick till bolagets info-adress, och en kollega svarade.
+    // Hon blir trådens svarsadress; kontakten står kvar på leadet (svar/iris.ts, svarade_senast).
+    k.svarsadress = r.svarade_senast?.epost ?? null;
+    k.svarsnamn = r.svarade_senast?.namn ?? null;
     k.meddelanden.push({
       id: nyttId("e300"),
       typ: "svar",
       subject: `Sv: ${amne(r)}`,
-      body: `Hej,\n\nVi har redan en leverantör, men skicka gärna en prislista så jämför vi.\n\nHälsningar\n\nOn 18 nov. 2026 Kim Exempel wrote:\n> Hej, jag såg att ni har vuxit.`,
+      body: `Hej,\n\nVi har redan en leverantör, men skicka gärna en prislista så jämför vi.\n\nHälsningar\nSara Prov\n\nOn 18 nov. 2026 Kim Exempel wrote:\n> Hej, jag såg att ni har vuxit.`,
       tid: iso(60 * 3),
-      kasserad_at: null
+      kasserad_at: null,
+      avsandare_epost: k.svarsadress,
+      avsandare_namn: k.svarsnamn
     });
     k.externa.push({
       nyckel: nyttId("f000"),
@@ -147,7 +167,7 @@ const KONVERSATIONER: Konv[] = [
       id: nyttId("e400"),
       typ: "utkast",
       subject: `Sv: ${amne(r)}`,
-      body: `${hej(r)}\n\nTack för svaret. Jag har bifogat prislistan, så kan ni jämföra i lugn och ro.\n\nSäg till om något är oklart, så ringer jag upp.`,
+      body: `Hej Sara,\n\nTack för svaret. Jag har bifogat prislistan, så kan ni jämföra i lugn och ro.\n\nSäg till om något är oklart, så ringer jag upp.`,
       tid: iso(60 * 2 + 50),
       kasserad_at: null
     });
@@ -234,8 +254,9 @@ const INKORG = [
   {
     id: "00000000-0000-4000-e900-000000000003",
     subject: `Sv: ${amne(RADER[2])}`,
-    from_name: RADER[2].contact_name,
-    from_email: RADER[2].contact_email ?? "info@exempel.test",
+    // Kollegan som svarade (fel 4), inte kontaktens info-adress.
+    from_name: RADER[2].svarade_senast?.namn ?? RADER[2].contact_name,
+    from_email: RADER[2].svarade_senast?.epost ?? RADER[2].contact_email ?? "info@exempel.test",
     body_text: KONVERSATIONER[1].meddelanden[1].body,
     received_at: iso(60 * 3),
     status: "lead",
@@ -348,9 +369,20 @@ function trad(k: Konv) {
       status: r.status,
       steg: k.steg,
       svarsklass: k.svarsklass,
-      aterkom_datum: k.aterkom_datum
+      aterkom_datum: k.aterkom_datum,
+      svarsadress: k.svarsadress ?? null,
+      svarsnamn: k.svarsnamn ?? null
     },
-    meddelanden: k.meddelanden.map((m) => ({ id: m.id, typ: m.typ, subject: m.subject, body: m.body, tid: m.tid, kasserad_at: m.kasserad_at })),
+    meddelanden: k.meddelanden.map((m) => ({
+      id: m.id,
+      typ: m.typ,
+      subject: m.subject,
+      body: m.body,
+      tid: m.tid,
+      kasserad_at: m.kasserad_at,
+      avsandare_epost: m.typ === "svar" ? (m.avsandare_epost ?? null) : null,
+      avsandare_namn: m.typ === "svar" ? (m.avsandare_namn ?? null) : null
+    })),
     externa: [...k.externa].sort((a, b) => a.tid.localeCompare(b.tid)),
     samtal: k.samtal,
     handelser: k.handelser.map((h) => ({ id: h.id, typ: h.typ, kalla: h.kalla, detalj: h.detalj, tid: h.tid, olast: h.notis && !h.last })).sort((a, b) => a.tid.localeCompare(b.tid)),

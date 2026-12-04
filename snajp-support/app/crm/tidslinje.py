@@ -15,7 +15,8 @@ Ett bolag i CRM:et är samma bolag som ett lead när de delar nyckel: prospektet
 `foretagsnyckel` (organisationsnumrets tio siffror, annars e-postdomänen) mot
 bolagets organisationsnummer, eller mot bolagets domän när bolaget saknar
 nummer. gmail.com, telia.com och liknande är aldrig en bolagsdomän. En person
-hittar sina leads på exakt e-postadress.
+hittar sina leads på exakt e-postadress: leadets kontaktadress, eller trådens
+svarsadress när personen är den som svarat på ett utskick (migration 175).
 
 Supportärenden knyts på exakt e-postadress: personens egen på personens
 tidslinje, och bolagets personers adresser på bolagets. Aldrig på domän. Det
@@ -104,11 +105,35 @@ async def prospekt_for_bolag(storage: Any, tenant_id: str, bolag: dict[str, Any]
     return await _prospekt(storage, tenant_id, nycklar=nycklar_for_bolag(bolag), adresser=[])
 
 
+async def _svarade(storage: Any, tenant_id: str, adresser: list[str]) -> list[str]:
+    """Prospekten vars tråd har en av adresserna som svarsadress: personen är den
+    som svarat på ett utskick, inte leadets kontakt (fel 4, migration 175)."""
+    if not adresser:
+        return []
+    if lagring._ar_postgres(storage):
+        try:
+            async with storage._scoped(tenant_id) as conn:
+                rader = await conn.fetch(
+                    "select distinct prospect_id from outreach_threads where tenant_id = $1::text::uuid "
+                    "and prospect_id is not null and lower(svarsadress) = any($2::text[])", tenant_id, adresser)
+        except Exception as fel:
+            if lagring._saknar_tabell(fel):
+                return []
+            raise
+        return [str(r["prospect_id"]) for r in rader]
+    return sorted({
+        str(t.get("prospect_id"))
+        for t in getattr(storage, "outreach_threads", {}).get(tenant_id, {}).values()
+        if t.get("svarsadress") and t.get("prospect_id") and str(t["svarsadress"]).lower() in adresser
+    })
+
+
 async def _prospekt(storage: Any, tenant_id: str, *, nycklar: list[str], adresser: list[str]) -> list[dict[str, Any]]:
     nycklar = sorted({n for n in nycklar if n})
     adresser = sorted({a.lower() for a in adresser if a})
     if not nycklar and not adresser:
         return []
+    svarade = await _svarade(storage, tenant_id, adresser)
     if lagring._ar_postgres(storage):
         try:
             async with storage._scoped(tenant_id) as conn:
@@ -116,8 +141,9 @@ async def _prospekt(storage: Any, tenant_id: str, *, nycklar: list[str], adresse
                     # Uttrycklig kolumnlista: bedömningen av bolagets sajt ska aldrig kunna följa med.
 f"select {', '.join(PROSPEKTFALT)} from prospects "
                     "where tenant_id = $1::text::uuid and coalesce(origin, '') not in ('example', 'test') "
-                    "and (foretagsnyckel = any($2::text[]) or lower(contact_email) = any($3::text[])) "
-                    f"order by created_at limit {MAX_PROSPEKT}", tenant_id, nycklar, adresser)
+                    "and (foretagsnyckel = any($2::text[]) or lower(contact_email) = any($3::text[]) "
+                    "or id = any($4::uuid[])) "
+                    f"order by created_at limit {MAX_PROSPEKT}", tenant_id, nycklar, adresser, svarade)
         except Exception as fel:
             if lagring._saknar_tabell(fel):
                 return []
@@ -127,7 +153,8 @@ f"select {', '.join(PROSPEKTFALT)} from prospects "
     for p in getattr(storage, "prospects", {}).get(tenant_id, []):
         if p.get("origin") in ("example", "test"):
             continue
-        if _minnesnyckel(p) in nycklar or str(p.get("contact_email") or "").lower() in adresser:
+        if (_minnesnyckel(p) in nycklar or str(p.get("contact_email") or "").lower() in adresser
+                or str(p.get("id")) in svarade):
             ut.append({k: p.get(k) for k in PROSPEKTFALT})
     return sorted(ut, key=lambda p: str(p.get("created_at") or ""))[:MAX_PROSPEKT]
 
@@ -146,7 +173,7 @@ async def _leads(storage: Any, tenant_id: str, prospekt: dict[str, Any]) -> list
         for m in await storage.list_outreach_messages(tenant_id, str(trad["id"])):
             if m.get("direction") == "inbound":
                 ut.append(_post(f"msg:{m['id']}", "svar", m.get("sent_at") or m.get("created_at"), "iris",
-                                rubrik=prospekt.get("contact_name"), text=m.get("body"),
+                                rubrik=m.get("avsandare_namn") or prospekt.get("contact_name"), text=m.get("body"),
                                 lank=("konversation", trad["id"]), klass=m.get("svarsklass")))
             elif m.get("sent_at") and not m.get("kasserad_at"):
                 # Bara det som faktiskt gått ut: ett väntande utkast har created_at men ingen sändtid.

@@ -23,6 +23,7 @@ import {
   Phone,
   PhoneCall,
   Plug,
+  Reply,
   Scale,
   Tag,
   Target,
@@ -522,6 +523,17 @@ export function LeadPanel({
                             )}
                             {rad({ sv: "E-post", en: "Email" }, Mail, visad.contact_email ? <Lankpiller slag="epost" varde={visad.contact_email} passiv={kontaktasInte} /> : varde(null))}
                             {rad({ sv: "Telefon", en: "Phone" }, Phone, visad.contact_phone ? <Lankpiller slag="telefon" varde={visad.contact_phone} passiv={kontaktasInte} /> : varde(null))}
+                            {/* Någon annan än kontakten har svarat (fel 4, migration 175): Iris svar går dit. Kontakten ovan står kvar. */}
+                            {post?.svarade_senast
+                              ? rad(
+                                  { sv: "Svarade senast", en: "Last replied" },
+                                  Reply,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    {post.svarade_senast.namn ? <Personchip namn={post.svarade_senast.namn} vikt="lugn" /> : null}
+                                    <Lankpiller slag="epost" varde={post.svarade_senast.epost} passiv={kontaktasInte} />
+                                  </span>
+                                )
+                              : null}
                             {rad({ sv: "Kontaktväg", en: "Contact route" }, PhoneCall, varde(text(KONTAKTVAG[kontaktvag(visad)])))}
                           </MetadataList>
 

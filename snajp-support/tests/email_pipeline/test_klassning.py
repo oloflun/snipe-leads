@@ -150,3 +150,44 @@ async def test_kontaktpersonens_svar_med_listheader_ar_lead_men_bolagets_utskick
     assert (await klassning.klassa(storage, TENANT, svar))["klass"] == "lead"
     nyhetsbrev = {**_mejl("nyheter@alfabygg.se"), "automatutskick": True}
     assert (await klassning.klassa(storage, TENANT, nyhetsbrev))["klass"] == "ej_relaterat"
+
+
+async def test_exakt_adress_gar_fore_doman_nar_tva_prospekt_delar_doman():
+    """Fel 4 (2026-12-04): förut vann första prospektet i listan på domän, fast
+    ett annat prospekt hade avsändarens exakta adress."""
+    storage = MemoryStorage()
+    forsta = await storage.create_prospect(
+        TENANT, company_name="Alfa Bygg AB", contact_email="vd@alfabygg.se", origin="import",
+        profil={"website": "https://www.alfabygg.se"},
+    )
+    andra = await storage.create_prospect(
+        TENANT, company_name="Alfa Bygg Service AB", contact_email="service@alfabygg.se", origin="import",
+        profil={"website": "https://www.alfabygg.se"},
+    )
+    assert forsta["id"] != andra["id"]
+    # Båda håll: vilket prospekt listan än lämnar först ska den exakta träffen vinna.
+    ut = await klassning.klassa(storage, TENANT, _mejl("service@alfabygg.se"))
+    assert ut["klass"] == "lead" and ut["prospect_id"] == andra["id"]
+    ut = await klassning.klassa(storage, TENANT, _mejl("vd@alfabygg.se"))
+    assert ut["klass"] == "lead" and ut["prospect_id"] == forsta["id"]
+
+
+async def test_tradens_svarsadress_ar_en_exakt_traff_och_raknas_som_kontakten():
+    """En kollega som svarat förut (trådens svarsadress, migration 175) hittar sin
+    tråd på exakt adress, före ett annat prospekt på samma domän, och hens svar
+    räknas inte som ett utskick bara för att mejlklienten satt en listheader."""
+    storage = MemoryStorage()
+    forsta = await storage.create_prospect(
+        TENANT, company_name="Alfa Bygg AB", contact_email="vd@alfabygg.se", origin="import",
+        profil={"website": "https://www.alfabygg.se"},
+    )
+    # Det senare prospektet listas först: en domänträff hade landat här.
+    await storage.create_prospect(
+        TENANT, company_name="Alfa Bygg Service AB", contact_email="service@alfabygg.se", origin="import",
+        profil={"website": "https://www.alfabygg.se"},
+    )
+    trad = await storage.ensure_outreach_thread(TENANT, prospect_id=forsta["id"])
+    await storage.satt_svarsadress(TENANT, trad["id"], epost="Sara.Lind@alfabygg.se", namn="Sara Lind")
+    svar = {**_mejl("sara.lind@alfabygg.se"), "automatutskick": True}
+    ut = await klassning.klassa(storage, TENANT, svar)
+    assert ut["klass"] == "lead" and ut["prospect_id"] == forsta["id"] and ut["thread_id"] == str(trad["id"])

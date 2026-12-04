@@ -760,7 +760,13 @@ async def get_prospect(
 
     if not await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
         prospect = webbpool.dolj(prospect)
-    return {"prospect": med_rollflagga(prospect), "sources": sorted(urls)}
+    # Den som svarade senast när det inte är kontakten (fel 4, migration 175):
+    # panelens rad "Svarade senast". Bara namn och adress, ur tråden.
+    trad = await request.app.state.storage.find_outreach_thread(tenant["tenant_id"], prospect_id=prospect_id)
+    svarade_senast = (
+        {"namn": trad.get("svarsnamn"), "epost": trad["svarsadress"]} if trad and trad.get("svarsadress") else None
+    )
+    return {"prospect": {**med_rollflagga(prospect), "svarade_senast": svarade_senast}, "sources": sorted(urls)}
 
 
 async def _utan_dold_bedomning(request: Request, tenant: dict, prospect: Any) -> Any:
@@ -1323,6 +1329,8 @@ async def ta_emot_prospektsvar(
         tenant_name=tenant["tenant_name"],
         context_pack=context_pack,
         publik_bas_url=get_settings().publik_bas_url,
+        avsandare_epost=payload.avsandare_epost,
+        avsandare_namn=payload.avsandare_namn,
     ))
 
 

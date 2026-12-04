@@ -1056,6 +1056,8 @@ class MemoryStorage:
         else:
             berikad.setdefault("prospect_email", None)
             berikad.setdefault("company_name", None)
+        # Speglar SQL:s coalesce(nullif(t.svarsadress, ''), p.contact_email).
+        berikad["mottagare"] = berikad.get("svarsadress") or berikad.get("prospect_email")
         return berikad
 
     # -- Underlaget send_guard dömer på (DEL 2.3) ---------------------------
@@ -1312,6 +1314,9 @@ class MemoryStorage:
             "offer_id": None,
             "language_state": "sv",
             "last_inbound_at": None,
+            # Migration 175: tom betyder prospektets kontaktadress.
+            "svarsadress": None,
+            "svarsnamn": None,
             "created_at": _now(),
         }
         trådar[thread["id"]] = thread
@@ -1586,7 +1591,13 @@ class MemoryStorage:
         return sorted(ut, key=lambda h: str(h["created_at"]))
 
     async def record_inbound_reply(
-        self, tenant_id: str, *, thread_id: str, body: str
+        self,
+        tenant_id: str,
+        *,
+        thread_id: str,
+        body: str,
+        avsandare_epost: str | None = None,
+        avsandare_namn: str | None = None,
     ) -> dict[str, Any]:
         thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
         if thread is None:
@@ -1599,6 +1610,9 @@ class MemoryStorage:
             "body": body,
             "subject": None,
             "humanizer_variant": None,
+            # Migration 175: avsändaren, gemen som i SQL-varianten.
+            "avsandare_epost": (avsandare_epost or "").strip().casefold() or None,
+            "avsandare_namn": (avsandare_namn or "").strip()[:200] or None,
             # Speglar SQL-varianten: inbound-radens sent_at är mottagandetiden.
             # list_replies sorterar på den, och en NULL hade sorterat svaret sist.
             "sent_at": _now(),
@@ -1606,6 +1620,16 @@ class MemoryStorage:
         self.outreach_messages.setdefault(tenant_id, []).append(message)
         thread["last_inbound_at"] = message["sent_at"]
         return message
+
+    async def satt_svarsadress(
+        self, tenant_id: str, thread_id: str, *, epost: str | None, namn: str | None
+    ) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is None:
+            return
+        adress = (epost or "").strip().casefold() or None
+        thread["svarsadress"] = adress
+        thread["svarsnamn"] = ((namn or "").strip()[:200] or None) if adress else None
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         valda = {str(p) for p in prospect_ids}

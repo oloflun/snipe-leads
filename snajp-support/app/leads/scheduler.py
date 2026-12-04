@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from ..config import get_settings
 from ..crm import lagring as crm_lagring
 from ..storage.base import Storage
+from . import svarsadress
 from .autonomy import allowed_action, normalize
 from .provperiod import KUNDER_STANDARD as PROVPERIOD_KUNDER_STANDARD
 from .provperiod import namner_tre_manaders_provperiod
@@ -126,7 +127,9 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
     # registrerade har begärt att uppgifterna bara får lagras, och det gäller
     # hos varje kund. Går listan inte att läsa köas mejlet om i stället för
     # att skickas: en spärr som inte går att pröva får inte släppa igenom.
-    mottagare = str(thread.get("prospect_email") or "").strip().casefold()
+    # Mottagaren är trådens svarsadress när någon annan än kontakten svarat
+    # (fel 4, migration 175), annars kontaktadressen: svarsadress.mottagare.
+    mottagare = svarsadress.mottagare(thread).casefold()
     if mottagare:
         try:
             begransade = await storage.list_begransade(tenant_id)
@@ -258,11 +261,11 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
             postadress=str(tenant.get("postal_address") or ""),
         ),
         utskick=Utskick(
-            mottagare=thread.get("prospect_email") or "",
+            mottagare=svarsadress.mottagare(thread),
             amne=message.get("subject") or "",
             brodtext=message.get("body") or "",
             foretagsnyckel=nyckel,
-            personlig_adress=_ar_personlig(thread.get("prospect_email")),
+            personlig_adress=_ar_personlig(svarsadress.mottagare(thread)),
             direkt=direkt,
             kampanj=bool(message.get("kampanj_id")),
         ),
@@ -380,7 +383,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # Alltid, inte bara när foten saknas: lagstadgad_fot byter en föråldrad
     # fot (byggd innan kundregistret fylldes, utan policyrad) mot den
     # aktuella. Idempotent — samma underlag ger samma text.
-    ny = await lagstadgad_fot(storage, tenant_id, thread.get("prospect_email"), ny)
+    ny = await lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny)
     if ny != message["body"]:
         await storage.update_outreach_message_text(
             tenant_id, message["id"], subject=message.get("subject") or "", body=ny
@@ -764,7 +767,7 @@ async def _process_due_item(
 
         try:
             await provider.send(
-                to=thread.get("prospect_email", "okänd"),
+                to=svarsadress.mottagare(thread) or "okänd",
                 subject=message.get("subject", ""),
                 body=message["body"],
                 **extra,
@@ -815,7 +818,7 @@ async def _process_due_item(
             await skickatkopia.kopiera_till_skickat(
                 storage,
                 tenant_id,
-                till=thread.get("prospect_email", ""),
+                till=svarsadress.mottagare(thread),
                 amne=message.get("subject", ""),
                 brodtext=message["body"],
                 fran=extra.get("from_email") or getattr(provider, "avsandare", ""),

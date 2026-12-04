@@ -59,6 +59,8 @@ export type Rad = {
   /** När ett pågående jobb (research eller utkast) blir klart, i ms sedan epoken. */
   klart_vid: number | null;
   jobb: "research" | "utkast" | null;
+  /** Den som svarade senast när det inte är kontakten (fel 4, migration 175): trådens svarsadress. */
+  svarade_senast?: { namn: string | null; epost: string } | null;
 };
 
 const nu = Date.now();
@@ -118,6 +120,9 @@ function rad(i: number): Rad {
 export const RADER: Rad[] = Array.from({ length: BOLAG.length }, (_, i) => rad(i));
 // Kontaktade: står inte i Att bearbeta (de bor under Skickat), men syns i bolagets panel och sök.
 for (const i of [8, 16]) Object.assign(RADER[i], { status: "contacted", utkast_status: "skickat", skickat_at: iso(30 + i), queue_item_id: null });
+// Två personer i en tråd (fel 4): kontakten är bolagets info-adress, och en kollega har svarat.
+// Konversationen (svar/konversationer.ts) visar hennes namn, och leadets panel raden Svarade senast.
+Object.assign(RADER[2], { svarade_senast: { namn: "Sara Prov", epost: `sara.prov@${(RADER[2].contact_email ?? "@latsaslogistik.test").split("@")[1]}` } });
 // Ett godkänt utkast väntar på sändfönstret: det räknas som skickat för kunden och står inte i listan.
 Object.assign(RADER[10], { utkast_status: "godkant", skickas_tidigast: new Date(nu + 15 * 36e5).toISOString() });
 // Bortvalda (nivå C, LR-050).

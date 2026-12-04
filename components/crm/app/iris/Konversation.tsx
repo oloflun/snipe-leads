@@ -42,7 +42,7 @@ import {
 import { SAMTALSUTFALL } from "@/lib/crm/iris/lead";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import type { Besked } from "@/lib/crm/iris/utkast";
-import { delaCitat } from "@/lib/leads/konversation";
+import { annanAvsandare, delaCitat } from "@/lib/leads/konversation";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Avsändaren när tråden ändrat något: listan hämtar om, tråden har redan läst om. */
@@ -300,7 +300,7 @@ export function Konversation({
               p.m.typ === "kasserat" ? (
                 <Kasserat m={p.m} id={id} skriv={skriv} efter={efter} />
               ) : p.m.typ === "svar" ? (
-                <Svar body={p.m.body} tid={p.m.tid} bolag={bolag} />
+                <Svar body={p.m.body} tid={p.m.tid} bolag={bolag} person={annanAvsandare(p.m, t.contact_email)} epost={p.m.avsandare_epost ?? null} />
               ) : (
                 <Skickat m={p.m} till={t.contact_email} signatur={trad.signatur ?? null} />
               )
@@ -474,7 +474,7 @@ export function Konversation({
             brodtext={utkast.brodtext}
             svans={utkast.svans}
             signatur={trad.signatur ?? null}
-            mottagare={t.contact_email}
+            mottagare={t.svarsadress || t.contact_email}
             redigerbar
             skrivs={pagar}
             handlingar={utkast.handlingar}
@@ -519,13 +519,19 @@ export function Konversation({
   );
 }
 
-/** Deras svar: det de skrev, och citatet hopfällt (LU-008). */
-function Svar({ body, tid, bolag }: Readonly<{ body: string; tid: string | null; bolag: string }>) {
+/** Deras svar: det de skrev, och citatet hopfällt (LU-008). Har någon annan än kontakten svarat
+ *  står personens namn först och adressen under (fel 4, migration 175). */
+function Svar({ body, tid, bolag, person, epost }: Readonly<{ body: string; tid: string | null; bolag: string; person: string | null; epost: string | null }>) {
   const { text } = useLocale();
   const [visa, setVisa] = useState(false);
   const [svar, citat] = delaCitat(body);
   return (
-    <Meddelande slag="in" avsandare={text({ sv: `Svar från ${bolag}`, en: `Reply from ${bolag}` })} tid={tid}>
+    <Meddelande
+      slag="in"
+      avsandare={person ? text({ sv: `Svar från ${person}, ${bolag}`, en: `Reply from ${person}, ${bolag}` }) : text({ sv: `Svar från ${bolag}`, en: `Reply from ${bolag}` })}
+      tid={tid}
+      under={person && epost && person !== epost ? <span>{epost}</span> : undefined}
+    >
       <p className="whitespace-pre-wrap break-words text-[0.9375rem] leading-7 text-ink">{svar || text({ sv: "Svaret har ingen text.", en: "The reply has no text." })}</p>
       {citat ? (
         <>

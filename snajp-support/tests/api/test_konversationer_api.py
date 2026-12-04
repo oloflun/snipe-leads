@@ -165,3 +165,26 @@ async def test_kassera_och_okand_trad():
             assert (await klient.post(f"/api/leads/konversationer/{tid}/utkast/kassera", headers=DEMO)).status_code == 409
             okand = "00000000-0000-4000-a000-0000000000ff"
             assert (await klient.get(f"/api/leads/konversationer/{okand}", headers=DEMO)).status_code == 404
+
+
+async def test_tradden_och_leadet_visar_den_som_svarade():
+    """Fel 4: Henrik svarade i stället för Tomas. Tråden bär hans adress som
+    svarsadress, svaret hans namn, och leadets panel raden Svarade senast;
+    kontakten står kvar."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        prospekt = await storage.create_prospect(T, company_name="Buddy Två AB", contact_email="tomas@buddytva.se")
+        trad = await storage.ensure_outreach_thread(T, prospect_id=prospekt["id"])
+        await storage.record_inbound_reply(
+            T, thread_id=trad["id"], body=HENRIKS_SVAR, avsandare_epost="Henrik@buddytva.se", avsandare_namn="Henrik",
+        )
+        await storage.satt_svarsadress(T, trad["id"], epost="henrik@buddytva.se", namn="Henrik")
+        async with _klient() as klient:
+            svar = (await klient.get(f"/api/leads/konversationer/{trad['id']}", headers=DEMO)).json()
+            assert svar["trad"]["contact_email"] == "tomas@buddytva.se"
+            assert svar["trad"]["svarsadress"] == "henrik@buddytva.se" and svar["trad"]["svarsnamn"] == "Henrik"
+            inkommet = next(m for m in svar["meddelanden"] if m["typ"] == "svar")
+            assert inkommet["avsandare_epost"] == "henrik@buddytva.se" and inkommet["avsandare_namn"] == "Henrik"
+            lead = (await klient.get(f"/api/leads/prospects/{prospekt['id']}", headers=DEMO)).json()
+            assert lead["prospect"]["svarade_senast"] == {"namn": "Henrik", "epost": "henrik@buddytva.se"}
+            assert lead["prospect"]["contact_email"] == "tomas@buddytva.se"

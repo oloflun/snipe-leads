@@ -714,7 +714,8 @@
                     "customer_provided",
                     "sync",
                     "manual",
-                    "other"
+                    "other",
+                    "email_reply"
                   ],
                   "type": "string"
                 },
@@ -8151,7 +8152,8 @@
                   "customer_provided",
                   "sync",
                   "manual",
-                  "other"
+                  "other",
+                  "email_reply"
                 ]
               },
               {
@@ -8159,7 +8161,7 @@
               }
             ],
             "title": "Source Type",
-            "description": "Where the information about the person first came from (GDPR article 14): `company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual` or `other`. Any other value is refused with `invalid_fields` (code `kalltyp_okand`). Optional: leave it out when it is not known. Not the same as `source`, which says how the record came into Snajp."
+            "description": "Where the information about the person first came from (GDPR article 14): `company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual`, `other` or `email_reply` (the person replied to an email from Iris). Any other value is refused with `invalid_fields` (code `kalltyp_okand`). Optional: leave it out when it is not known. Not the same as `source`, which says how the record came into Snajp."
           },
           "source_name": {
             "anyOf": [

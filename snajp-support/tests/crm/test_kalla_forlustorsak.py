@@ -240,7 +240,9 @@ def test_specifikationen_raknar_upp_kalltyp_och_forlustorsak():
         return next(d["enum"] for d in schema["anyOf"] if d.get("type") == "string")
 
     assert uppraknat(scheman["PersonIn"]["properties"]["source_type"]) == [
-        "company_website", "registry", "customer_provided", "sync", "manual", "other"]
+        "company_website", "registry", "customer_provided", "sync", "manual", "other",
+        # Migration 175: personen svarade på ett mejl från Iris (app/leads/svarsadress.py).
+        "email_reply"]
     assert uppraknat(scheman["DealIn"]["properties"]["lost_reason_code"]) == [
         "price", "competitor", "timing", "no_need", "no_budget", "no_response", "other"]
 

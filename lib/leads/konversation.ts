@@ -41,3 +41,15 @@ export function senasteSvar(konversation: readonly KonversationsMejl[] | undefin
   const svar = (konversation ?? []).filter((m) => m.direction === "inbound");
   return svar.length ? svar[svar.length - 1] : null;
 }
+
+/** Den som svarade, när det är någon annan än kontakten (fel 4, migration 175): namnet ur
+ *  avsändarraden, annars adressen. Null när svaret kom från kontakten själv eller när
+ *  avsändaren inte är känd (svar från före migrationen). */
+export function annanAvsandare(
+  svar: Readonly<{ avsandare_epost?: string | null; avsandare_namn?: string | null }>,
+  kontaktEpost: string | null | undefined
+): string | null {
+  const epost = (svar.avsandare_epost ?? "").trim();
+  if (!epost || epost.toLowerCase() === (kontaktEpost ?? "").trim().toLowerCase()) return null;
+  return (svar.avsandare_namn ?? "").trim() || epost;
+}

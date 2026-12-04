@@ -199,6 +199,10 @@ def _meddelande(m: dict[str, Any]) -> dict[str, Any]:
         "body": m.get("body") or "",
         "tid": _iso(m.get("sent_at") or m.get("created_at")),
         "kasserad_at": _iso(m.get("kasserad_at")),
+        # Den som svarade (fel 4, migration 175). Tomma på våra mejl och på
+        # svar från före migrationen.
+        "avsandare_epost": m.get("avsandare_epost") if typ == "svar" else None,
+        "avsandare_namn": m.get("avsandare_namn") if typ == "svar" else None,
     }
 
 
@@ -263,6 +267,10 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
             "steg": konversation.steg(rad),
             "svarsklass": trad_rad.get("svarsklass"),
             "aterkom_datum": _iso(trad_rad.get("aterkom_datum")),
+            # Adressen Iris svar går till när någon annan än kontakten svarat
+            # (fel 4, migration 175). Tom: kontaktadressen gäller.
+            "svarsadress": trad_rad.get("svarsadress"),
+            "svarsnamn": trad_rad.get("svarsnamn"),
         },
         "meddelanden": [_meddelande(m) for m in meddelanden],
         "externa": [{**e, "tid": _iso(e["tid"])} for e in externa],

@@ -3,7 +3,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { delaCitat, senasteSvar, type KonversationsMejl } from "./konversation.ts";
+import { annanAvsandare, delaCitat, senasteSvar, type KonversationsMejl } from "./konversation.ts";
 
 test("svar utan citat är hela texten", () => {
   assert.deepEqual(delaCitat("Hej!\n\nLåter bra, ring mig.\n"), ["Hej!\n\nLåter bra, ring mig.", ""]);
@@ -40,4 +40,11 @@ test("senaste svaret är det sista inkomna", () => {
   assert.equal(senasteSvar(k)?.id, "3");
   assert.equal(senasteSvar(undefined), null);
   assert.equal(senasteSvar([k[0]]), null);
+});
+
+test("ett svar från en annan person än kontakten visar avsändarens namn, annars adressen", () => {
+  assert.equal(annanAvsandare({ avsandare_epost: "sara.prov@bolag.test", avsandare_namn: "Sara Prov" }, "info@bolag.test"), "Sara Prov");
+  assert.equal(annanAvsandare({ avsandare_epost: "sara.prov@bolag.test", avsandare_namn: null }, "info@bolag.test"), "sara.prov@bolag.test");
+  assert.equal(annanAvsandare({ avsandare_epost: "INFO@bolag.test", avsandare_namn: "Info" }, "info@bolag.test"), null);
+  assert.equal(annanAvsandare({}, "info@bolag.test"), null);
 });

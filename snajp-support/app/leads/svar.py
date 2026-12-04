@@ -73,7 +73,7 @@ from ..config import get_settings
 from ..moderation.abuse_gate import check_abuse
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from . import autosvar as autosvarsgrind
-from . import eskalering, konversation
+from . import eskalering, konversation, svarsadress
 from .gissnings_gate import check_gissningar
 from .grounding_gate import build_permitted_facts, check_grounding
 from .handoff import route_handoff
@@ -157,8 +157,21 @@ async def hantera_prospektsvar(
     publik_bas_url: str = "",
     oppnat: bool = False,
     utan_utkast: bool = False,
+    avsandare_epost: str | None = None,
+    avsandare_namn: str | None = None,
 ) -> dict[str, Any]:
     """Tar emot ETT inkommande prospektsvar och agerar på det.
+
+    Avsändaren (fel 4, migration 175, app/leads/svarsadress.py):
+
+    `avsandare_epost`  mejlets avsändare, som inte alltid är kontakten. Den
+    `avsandare_namn`   sparas på meddelandet. En kollega på bolagets domän blir
+                       trådens svarsadress, så att Iris svar går till den som
+                       svarade; leadets kontakt ändras aldrig. En avsändare som
+                       inte klarar prövningen sparas ändå, tråden behåller sin
+                       adress och utfallet säger att svaret kom från en annan
+                       adress. En avregistrering spärrar alltid avsändarens
+                       adress, och trådens ursprungliga (INV-SVAR-001).
 
     Sidoeffekterna (spara svaret, ställa in kön, suppressa, köa utkast,
     notifiera) görs i KOD — modellen klassificerar och formulerar, inget
@@ -191,12 +204,47 @@ async def hantera_prospektsvar(
     # Svaret sparas FÖRST, ovillkorligt. Vad som än går fel efteråt ska
     # "vad har kommit in?" gå att svara på ur databasen — och raden är det
     # som stoppar uppföljningsgeneratorn från att jaga någon som svarat.
-    inkommet = await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+    avsandare = str(avsandare_epost or "").strip().casefold()
+    avsandarnamn = str(avsandare_namn or "").strip()[:200] or None
+    inkommet = await storage.record_inbound_reply(
+        tenant_id, thread_id=thread_id, body=body,
+        avsandare_epost=avsandare or None, avsandare_namn=avsandarnamn,
+    )
     # Autosvar i kod (Anton 2026-12-04, app/leads/autosvar.py): en helpdesks
     # kvittens eller ett frånvaromeddelande sparas men märks direkt, så att det
     # inte blir en konversation, inte en oläst notis och inte stoppar
     # uppföljningarna.
     kod_autosvar = autosvarsgrind.skal_for_autosvar(body)
+    # Den som svarade (fel 4): en annan person än kontakten blir trådens
+    # svarsadress om adressen klarar prövningen. Görs före klassningen, så att
+    # utkastet och spärren nedan gäller rätt adress från första svaret. Ett
+    # autosvar byter aldrig adress: en frånvaroavisering är ingen som svarat.
+    annan_avsandare: dict[str, Any] = {}
+    fore_svarsadress = (thread.get("svarsadress"), thread.get("svarsnamn"))
+    ny_svarsadress = False
+    prospekt_rad: dict[str, Any] = {}
+    if avsandare and avsandare != prospect_email.strip().casefold():
+        try:
+            sparrade = set(await storage.list_suppressions(tenant_id))
+        except Exception:  # noqa: BLE001 — en spärr som inte går att läsa släpper inte igenom
+            sparrade = {avsandare}
+        prospekt_rad = (
+            await storage.get_prospect(tenant_id, str(thread.get("prospect_id"))) if thread.get("prospect_id") else None
+        ) or {}
+        skal = "autosvar" if kod_autosvar else svarsadress.prova(
+            avsandare, kontaktadress=prospect_email, webbplats=prospekt_rad.get("website"), sparrade=sparrade
+        )
+        annan_avsandare = {"avsandare_epost": avsandare, "avsandare_namn": avsandarnamn}
+        if skal is None:
+            if avsandare != str(thread.get("svarsadress") or "").casefold():
+                await storage.satt_svarsadress(tenant_id, thread_id, epost=avsandare, namn=avsandarnamn)
+                ny_svarsadress = True
+            thread = await storage.get_outreach_thread(tenant_id, thread_id) or thread
+            annan_avsandare["svarsadress"] = True
+        else:
+            # Tråden behåller sin adress. Utkastet och konversationen säger att
+            # svaret kom från en annan adress, så att en människa ser det.
+            annan_avsandare["annan_adress"] = skal
     if kod_autosvar and inkommet:
         await storage.markera_autosvar(tenant_id, thread_id=thread_id, message_id=str(inkommet["id"]))
     # Konversationerna (migration 149): notisen om svaret direkt, innan något
@@ -208,6 +256,7 @@ async def hantera_prospektsvar(
             **({"last_i_brevladan": True} if oppnat or utan_utkast else {}),
             **({"besvarat_i_brevladan": True} if utan_utkast else {}),
             **({"autosvar": kod_autosvar} if kod_autosvar else {}),
+            **annan_avsandare,
         },
         last=bool(kod_autosvar),
     )
@@ -257,6 +306,10 @@ async def hantera_prospektsvar(
         "eskalerat": [],
         # Svaret var öppnat men obesvarat i brevlådan: utkastets notis säger det.
         "oppnat_i_brevladan": bool(oppnat and not utan_utkast),
+        # Den som svarade (fel 4): adressen utkastet går till, och skälet när
+        # en annan avsändare inte blev svarsadress (flaggan på utkastet).
+        "mottagare": svarsadress.mottagare(thread) or None,
+        "annan_avsandare": annan_avsandare.get("annan_adress"),
         # Konversationens underlag för _avsluta, tas bort före svaret.
         "_konversation": (str(thread.get("prospect_id") or ""), vantande_fore),
     }
@@ -382,18 +435,36 @@ async def hantera_prospektsvar(
 
     prospect_id = str(thread.get("prospect_id") or "")
 
+    if ny_svarsadress and klass == "autosvar":
+        # Modellen såg ett autosvar som koden missade: adressen byts tillbaka.
+        await storage.satt_svarsadress(tenant_id, thread_id, epost=fore_svarsadress[0], namn=fore_svarsadress[1])
+        thread = await storage.get_outreach_thread(tenant_id, thread_id) or thread
+        utfall["mottagare"] = svarsadress.mottagare(thread) or None
+    elif ny_svarsadress and klass != "avregistrering":
+        # Med Snajp CRM blir den som svarade en person på bolaget (steg 9). Inte
+        # den som bett om att slippa: den adressen är spärrad, inte en kontakt.
+        await svarsadress.lagg_till_i_crm(
+            storage, tenant_id, prospekt=prospekt_rad, epost=avsandare, namn=avsandarnamn
+        )
+
     if klass in ("negativt", "avregistrering"):
         utfall["cancelled_sends"] = await storage.cancel_pending_sends(tenant_id, thread_id)
         sparra = klass == "avregistrering" or andra_nej
-        if sparra and prospect_email:
+        # Avsändarens adress och trådens ursprungliga (fel 4, INV-SVAR-001):
+        # "sluta mejla oss" från ett bolag gäller sällan en enda brevlåda, och
+        # den som bad om det spärras alltid, vilken adress tråden än bär.
+        att_sparra = list(dict.fromkeys(a for a in (avsandare, prospect_email.strip().casefold()) if a))
+        if sparra and att_sparra:
             # Samma spärr som avregistreringslänken sätter. send_guard regel 3
             # läser den före varje framtida utskick — även i ANDRA trådar.
-            await storage.add_suppression(
-                tenant_id,
-                email=prospect_email,
-                reason="svarade nej en andra gång" if andra_nej else "svarade: vill inte bli kontaktad",
-            )
+            for adress in att_sparra:
+                await storage.add_suppression(
+                    tenant_id,
+                    email=adress,
+                    reason="svarade nej en andra gång" if andra_nej else "svarade: vill inte bli kontaktad",
+                )
             utfall["suppressed"] = True
+            utfall["sparrade"] = att_sparra
         if prospect_id:
             await storage.update_prospect(
                 tenant_id,
@@ -613,7 +684,10 @@ async def stall_in_efter_svar(storage, tenant_id: str, thread_id: str, *, stall_
     return antal
 
 
-async def sakra_ohanterat_svar(storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any) -> int:
+async def sakra_ohanterat_svar(
+    storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any,
+    avsandare_epost: str | None = None, avsandare_namn: str | None = None,
+) -> int:
     """Inkorgens sista utväg när svarshanteringen föll (processor._hantera_lead).
 
     Föll den innan svaret sparades (kontextpaketet, tenanten) hade tråden
@@ -631,7 +705,10 @@ async def sakra_ohanterat_svar(storage, tenant_id: str, thread_id: str, *, body:
         return 0
     osparat = _tid(trad.get("last_inbound_at")) == _tid(inkommet_fore)
     if osparat:
-        await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+        await storage.record_inbound_reply(
+            tenant_id, thread_id=thread_id, body=body,
+            avsandare_epost=avsandare_epost, avsandare_namn=avsandare_namn,
+        )
         await konversation.logga(
             storage, tenant_id, prospect_id=trad.get("prospect_id"), thread_id=thread_id, typ="svar",
             detalj={},
@@ -778,7 +855,9 @@ async def _skriv_svarsutkast(
         storage=storage,
         tenant_id=tenant_id,
         thread_id=thread_id,
-        prospect_email=thread.get("prospect_email") or "",
+        # Den som svarade när tråden har en svarsadress (fel 4), annars
+        # kontakten. Avregistreringslänken i foten gäller samma adress.
+        prospect_email=svarsadress.mottagare(thread),
     )
     resultat = json.loads(
         await _queue_outreach_draft_impl(

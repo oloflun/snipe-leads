@@ -265,7 +265,7 @@ En person bär varifrån uppgiften om personen först kom, och när:
 
 | Fält | Värde |
 |---|---|
-| `source_type` | `company_website` (bolagets webbplats), `registry` (ett register), `customer_provided` (ni har själva fått uppgiften av personen), `sync` (synken), `manual`, `other`, eller `null` när den inte är känd |
+| `source_type` | `company_website` (bolagets webbplats), `registry` (ett register), `customer_provided` (ni har själva fått uppgiften av personen), `sync` (synken), `manual`, `other`, `email_reply` (personen svarade på ett mejl från Iris och lades till på bolaget), eller `null` när den inte är känd |
 | `source_name` | källan med namn: webbadressen, registret eller anslutningen. Högst 300 tecken |
 | `collected_at` | när uppgiften samlades in (ISO 8601) |
 

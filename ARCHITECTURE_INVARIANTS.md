@@ -1023,6 +1023,20 @@ Referens: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
 Test: snajp-support/tests/leads/test_utkastfacit_2026_10_16.py
 Införd: 2026-10-16 · Upphävs endast genom waiver
 
+### INV-SVAR-001 — En avregistrering spärrar alltid avsändarens adress
+När ett svar på ett utskick klassas som avregistrering, eller som ett andra nej,
+spärrar `app/leads/svar.py:hantera_prospektsvar` mejlets avsändare
+(`avsandare_epost`, migration 175) och trådens ursprungliga adress
+(prospektets kontaktadress), vilken adress avsändaren än har: en kollega på
+bolagets domän, en gratisadress, en funktionsadress eller en främmande domän.
+Prövningen i `app/leads/svarsadress.py:prova` avgör bara om avsändaren blir
+trådens svarsadress (vart Iris svar går), aldrig om den som bad om att slippa
+spärras. Varför: fel 4 i Antons genomgång 2026-12-03. En annan person än
+kontakten svarade, och en avregistrering hade spärrat kontaktens adress i
+stället för den som bad om det.
+Test: snajp-support/tests/invariants/test_inv_svar_001.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
 ### INV-AI-001 — Ett supportsvar som skickas utan mänsklig granskning bär en kodskriven AI-upplysning
 `app/email_pipeline/processor.process_email` lägger `AI_UPPLYSNING` sist i varje
 autosvar (`med_ai_upplysning`, efter signaturen, aldrig dubblerad) innan
