@@ -24,6 +24,7 @@ import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
 import { STATUS_ETIKETT, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { motenRad } from "@/lib/leads/mote";
 
 type Konversation = {
   thread_id: string;
@@ -37,7 +38,10 @@ type Konversation = {
   att_gora: boolean;
   senast: string | null;
 };
-type Konversationer = { konversationer: Konversation[]; sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
+type Konversationer = {
+  konversationer: Konversation[];
+  sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; moten_utan_tid?: number; aterkom_idag: number };
+};
 type Skickat = { dagar: number; skickat: number; svarat: number };
 type Vecka = { week: string; new_leads?: number; replies?: number };
 
@@ -289,9 +293,15 @@ export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }
               varde={konversationer.data ? konversationer.data.sammanfattning.moten : null}
               rad={
                 konversationer.data
-                  ? konversationer.data.sammanfattning.aterkom_idag > 0
-                    ? text({ sv: `${tal(konversationer.data.sammanfattning.aterkom_idag)} att återkomma till i dag`, en: `${tal(konversationer.data.sammanfattning.aterkom_idag)} to get back to today` })
-                    : text({ sv: "inget att återkomma till i dag", en: "nothing to get back to today" })
+                  ? text(
+                      motenRad(
+                        konversationer.data.sammanfattning.moten_utan_tid,
+                        konversationer.data.sammanfattning.aterkom_idag > 0
+                          ? { sv: `${tal(konversationer.data.sammanfattning.aterkom_idag)} att återkomma till i dag`, en: `${tal(konversationer.data.sammanfattning.aterkom_idag)} to get back to today` }
+                          : { sv: "inget att återkomma till i dag", en: "nothing to get back to today" },
+                        tal
+                      )
+                    )
                   : undefined
               }
               href={`${bas}/leads/konversationer?vy=alla&steg=mote`}

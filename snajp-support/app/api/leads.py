@@ -768,7 +768,20 @@ async def get_prospect(
     svarade_senast = (
         {"namn": trad.get("svarsnamn"), "epost": trad["svarsadress"]} if trad and trad.get("svarsadress") else None
     )
-    return {"prospect": {**med_rollflagga(prospect), "svarade_senast": svarade_senast}, "sources": sorted(urls)}
+    # Mötet under status i leadets panel (planen 2026-12-04, del E steg 13):
+    # det aktiva, annars det senaste. Tid, form och läge, ingen adress.
+    from ..leads import moten as motesmodul
+    from .leads_konversationer import mote_ut
+
+    leadets_moten = await request.app.state.storage.list_moten(tenant["tenant_id"], prospect_id=prospect_id)
+    mote = next(
+        (m for m in leadets_moten if m.get("lage") in motesmodul.BOKADE + ("forhandlas", "ombokas", "utan_tid")),
+        leadets_moten[-1] if leadets_moten else None,
+    )
+    return {
+        "prospect": {**med_rollflagga(prospect), "svarade_senast": svarade_senast, "mote": mote_ut(mote)},
+        "sources": sorted(urls),
+    }
 
 
 async def _utan_dold_bedomning(request: Request, tenant: dict, prospect: Any) -> Any:

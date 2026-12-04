@@ -190,8 +190,13 @@ async def registrera(
     utfall: Utfall,
     aterkom_datum: date | None,
     anteckning: str | None,
+    mote_start: datetime | None = None,
 ) -> dict[str, Any]:
-    """Sparar samtalet och verkställer utfallet. Returnerar samtalsraden."""
+    """Sparar samtalet och verkställer utfallet. Returnerar samtalsraden.
+
+    `mote_start` (planen 2026-12-04, del E steg 12) är den frivilliga tiden
+    för Möte bokat: med den blir mötet bekräftat av en människa, utan den får
+    mötesposten läget utan_tid."""
     pid = str(prospect["id"])
     rad = await storage.add_lead_samtal(
         tenant_id, prospect_id=pid, utfall=utfall,
@@ -199,7 +204,14 @@ async def registrera(
         anteckning=anteckning,
     )
     ny_status = AVSLUTANDE.get(utfall)
-    if ny_status:
+    if ny_status and utfall == "mote":
+        # Möte bokat stoppar säljutskick men inte mötets logistik (del E).
+        from . import moten
+
+        trad = await storage.find_outreach_thread(tenant_id, prospect_id=pid)
+        if trad:
+            await moten.stall_in_saljutskick(storage, tenant_id, str(trad["id"]))
+    elif ny_status:
         await avbryt_utskick_for_prospekt(storage, tenant_id, pid)
         if utfall == "kontakta_inte" and prospect.get("contact_email"):
             await storage.add_suppression(tenant_id, email=prospect["contact_email"], reason="kontakta inte (samtal)")
@@ -208,12 +220,34 @@ async def registrera(
         ny_status = "contacted"
     if ny_status and ny_status != prospect.get("status"):
         await storage.update_prospect(tenant_id, pid, status=ny_status, status_kalla="manuell")
-    await _i_konversationen(storage, tenant_id, prospect, utfall=utfall, aterkom_datum=aterkom_datum)
+    await _i_konversationen(
+        storage, tenant_id, prospect, utfall=utfall, aterkom_datum=aterkom_datum, har_tid=mote_start is not None
+    )
+    if utfall == "mote":
+        await _motespost(storage, tenant_id, pid, mote_start)
     return rad
 
 
+async def _motespost(storage: Any, tenant_id: str, prospect_id: str, start: datetime | None) -> None:
+    """Mötesposten för Möte bokat i Samtal (del E steg 12), genom
+    leads/moten.py (INV-MOTE-002). En tråd skapas om leadet saknar en: mötet
+    hör till konversationen. Kastar aldrig: samtalet är sparat."""
+    from . import moten
+
+    try:
+        trad = await storage.ensure_outreach_thread(tenant_id, prospect_id=prospect_id)
+        trad = await storage.get_outreach_thread(tenant_id, str(trad["id"])) or trad
+        start = await moten.i_arbetsytans_zon(storage, tenant_id, start)
+        await moten.bekrafta_manuellt(storage, tenant_id, thread=trad, start=start)
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger("snajp-support.leads").exception("Mötesposten för %s gick inte att skapa", prospect_id)
+
+
 async def _i_konversationen(
-    storage: Any, tenant_id: str, prospect: dict[str, Any], *, utfall: str, aterkom_datum: date | None
+    storage: Any, tenant_id: str, prospect: dict[str, Any], *, utfall: str, aterkom_datum: date | None,
+    har_tid: bool = False,
 ) -> None:
     """Samtalet i konversationen (migration 149, Antons beställning
     2026-11-22: "allt hänger ihop"). Återkom med datum blir konversationens
@@ -229,7 +263,8 @@ async def _i_konversationen(
             return
         if utfall == "aterkom" and aterkom_datum:
             await storage.satt_trad_steg(tenant_id, str(trad["id"]), steg="aterkom", aterkom_datum=aterkom_datum)
-        elif utfall == "mote" and prospect.get("status") not in ("meeting", "won"):
+        elif utfall == "mote" and not har_tid and prospect.get("status") not in ("meeting", "won"):
+            # Med en tid loggar leads/moten.py händelsen när mötet bekräftas.
             await konversation.logga(
                 storage, tenant_id, prospect_id=str(prospect["id"]), thread_id=str(trad["id"]), typ="mote",
                 kalla="manuell", detalj={"via": "samtal"}, last=True,

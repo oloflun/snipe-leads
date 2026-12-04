@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Localized } from "@/lib/i18n";
 import { leadsAnrop } from "@/lib/leads/suite";
 import { LEADS_UPPDATERADE } from "@/lib/leads/utkast";
+import { moteTid, type Mote } from "@/lib/leads/mote";
 
 /**
  * Leads › Konversationer (Antons beställning 2026-11-22). Kontraktet står i
@@ -47,6 +48,8 @@ export type Konversationsrad = {
   utkast: { message_id: string; subject: string | null; tid: string | null; flaggat: boolean } | null;
   olasta: number;
   antal_meddelanden: number;
+  /** Trådens möte (del E): tiden på trådar i steget Möte bokat, etiketten Tid förhandlas på de andra. */
+  mote?: Mote | null;
   att_gora: boolean;
   senast: string | null;
 };
@@ -54,7 +57,14 @@ export type Konversationsrad = {
 export type Konversationslista = {
   konversationer: Konversationsrad[];
   antal: Record<string, number>;
-  sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number };
+  sammanfattning: {
+    nya_svar: number;
+    utkast_vantar: number;
+    moten: number;
+    /** De äldre i Möte bokat utan bekräftad tid (del E, beslut 5): en delsiffra till Möten bokade. */
+    moten_utan_tid?: number;
+    aterkom_idag: number;
+  };
 };
 
 export type TradMeddelande = {
@@ -124,12 +134,22 @@ export type Trad = {
   /** Datumet för att höra av sig igen har infallit (Återkom, eller återkontakten efter ett nej). */
   aterkom_forfallet?: boolean;
   forslag_mote: boolean;
+  /** Mötet som post (del E): kortet i händelseloggen och etiketten Tid förhandlas. */
+  mote?: Mote | null;
   signatur?: import("@/components/leads/IrisGranskning").Signatur;
 };
 
 /** Händelseloggens rader i klartext. Typerna speglar check-villkoret i 149. */
-export function handelseText(h: TradHandelse, text: (v: Localized) => string): string {
+export function handelseText(
+  h: TradHandelse,
+  text: (v: Localized) => string,
+  locale: "sv" | "en" = "sv"
+): string {
   const d = h.detalj ?? {};
+  const tid = moteTid(
+    { start: typeof d.start === "string" ? d.start : null, slut: typeof d.slut === "string" ? d.slut : null, tidszon: "Europe/Stockholm" },
+    locale
+  );
   switch (h.typ) {
     case "svar":
       return d.besvarat_i_brevladan
@@ -174,7 +194,23 @@ export function handelseText(h: TradHandelse, text: (v: Localized) => string): s
         en: `Stage changed to ${STEG_ETIKETT[d.till as Steg] ? text(STEG_ETIKETT[d.till as Steg]) : String(d.till ?? "")}`
       });
     case "mote":
-      return text({ sv: "Möte bokat", en: "Meeting booked" });
+      return tid
+        ? text({ sv: `Möte bokat: ${tid}`, en: `Meeting booked: ${tid}` })
+        : text({ sv: "Möte bokat", en: "Meeting booked" });
+    case "mote_forslag":
+      return d.riktning === "vi"
+        ? text({ sv: "Iris tidsförslag skickades", en: "Iris's suggested times were sent" })
+        : tid
+          ? text({ sv: `Prospektet föreslog en tid: ${tid}`, en: `The prospect suggested a time: ${tid}` })
+          : text({ sv: "Prospektet föreslog en tid", en: "The prospect suggested a time" });
+    case "mote_andrat":
+      return d.lage === "avbokad"
+        ? text({ sv: "Mötet avbokades", en: "The meeting was cancelled" })
+        : d.lage === "ombokas"
+          ? text({ sv: "Prospektet vill boka om mötet", en: "The prospect wants to reschedule" })
+          : tid
+            ? text({ sv: `Mötet bokades om: ${tid}`, en: `The meeting was rescheduled: ${tid}` })
+            : text({ sv: "Mötet ändrades", en: "The meeting changed" });
     case "overlamnat":
       return Array.isArray(d.eskalerat) && d.eskalerat.includes("besvarat_i_brevladan")
         ? text({
@@ -206,7 +242,7 @@ export function klassText(klass: string, text: (v: Localized) => string): string
 
 export type Notis = {
   id: string;
-  typ: "svar" | "utkast" | "mote" | "overlamnat";
+  typ: "svar" | "utkast" | "mote" | "mote_andrat" | "overlamnat";
   tid: string;
   last: boolean;
   thread_id: string | null;
@@ -221,6 +257,7 @@ export const NOTIS_ETIKETT: Record<Notis["typ"], Localized> = {
   svar: { sv: "Nytt svar", en: "New reply" },
   utkast: { sv: "Nytt svarsutkast", en: "New reply draft" },
   mote: { sv: "Möte bokat", en: "Meeting booked" },
+  mote_andrat: { sv: "Mötet ändrat", en: "Meeting changed" },
   overlamnat: { sv: "Iris lämnar över", en: "Iris hands over" }
 };
 

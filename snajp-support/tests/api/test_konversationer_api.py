@@ -188,3 +188,42 @@ async def test_tradden_och_leadet_visar_den_som_svarade():
             lead = (await klient.get(f"/api/leads/prospects/{prospekt['id']}", headers=DEMO)).json()
             assert lead["prospect"]["svarade_senast"] == {"namn": "Henrik", "epost": "henrik@buddytva.se"}
             assert lead["prospect"]["contact_email"] == "tomas@buddytva.se"
+
+
+async def test_mote_bokat_for_hand_med_och_utan_tid_och_talet_med_delsiffran():
+    """Planen 2026-12-04, del E steg 12 och 13: Möte bokat med en frivillig
+    tid (svensk tid utan zon) blir bekräftat av en människa; utan tid får
+    mötet läget utan_tid och räknas som delsiffran i Möten bokade. Tråden
+    och listan visar mötet, och bannern om ett bokat möte försvinner."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        pid, tid, _ = await _buddy(storage)
+        andra = await storage.create_prospect(T, company_name="Äldre AB", contact_email="info@aldre.se")
+        trad2 = await storage.ensure_outreach_thread(T, prospect_id=andra["id"])
+        await storage.record_inbound_reply(T, thread_id=trad2["id"], body="Ja, vi ses.")
+        async with _klient() as klient:
+            with patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)):
+                svar = await klient.post(
+                    f"/api/leads/konversationer/{tid}/steg", headers=DEMO,
+                    json={"steg": "mote", "mote_start": "2026-12-09T14:00"},
+                )
+                assert svar.status_code == 200, svar.text
+                assert svar.json()["mote"]["lage"] == "bekraftad"
+                assert svar.json()["mote"]["start"].startswith("2026-12-09T13:00") or "+01:00" in svar.json()["mote"]["start"]
+                utan = await klient.post(f"/api/leads/konversationer/{trad2['id']}/steg", headers=DEMO, json={"steg": "mote"})
+                assert utan.json()["mote"]["lage"] == "utan_tid"
+            fel = await klient.post(
+                f"/api/leads/konversationer/{tid}/steg", headers=DEMO, json={"steg": "svarat", "mote_start": "2026-12-09T14:00"}
+            )
+            assert fel.status_code == 422
+            trad = (await klient.get(f"/api/leads/konversationer/{tid}", headers=DEMO)).json()
+            assert trad["mote"]["lage"] == "bekraftad" and trad["mote"]["tid_forhandlas"] is False
+            assert trad["forslag_mote"] is False
+            lista = (await klient.get("/api/leads/konversationer", headers=DEMO)).json()
+            assert lista["sammanfattning"]["moten"] >= 2
+            assert lista["sammanfattning"]["moten_utan_tid"] >= 1
+            rad = next(r for r in lista["konversationer"] if r["thread_id"] == tid)
+            assert rad["mote"]["lage"] == "bekraftad"
+            lead = (await klient.get(f"/api/leads/prospects/{pid}", headers=DEMO)).json()
+            assert lead["prospect"]["mote"]["lage"] == "bekraftad"
+            assert "deltagare_epost" not in lead["prospect"]["mote"]

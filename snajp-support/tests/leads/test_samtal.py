@@ -181,3 +181,29 @@ async def test_antalet_ar_samma_som_listornas_ring_idag():
                 assert antal[lista] == fullt["ring_idag"], lista
             assert antal["ring"] >= 1
 
+
+@pytest.mark.anyio
+async def test_mote_bokat_i_samtal_ger_en_motespost_med_eller_utan_tid():
+    """Planen 2026-12-04, del E steg 12: utfallet Möte bokat har en frivillig
+    tid. Med tid blir mötet bekräftat av en människa (svensk tid utan zon),
+    utan tid får det läget utan_tid. En tråd skapas om leadet saknar en."""
+    from unittest.mock import AsyncMock, patch
+    from zoneinfo import ZoneInfo
+
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    med = await storage.create_prospect(TENANT, company_name="Ringbolaget AB", contact_email="info@ring.se")
+    utan = await storage.create_prospect(TENANT, company_name="Andra AB", contact_email="info@andra.se")
+    with patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)):
+        await samtal.registrera(
+            storage, TENANT, med, utfall="mote", aterkom_datum=None, anteckning=None,
+            mote_start=datetime(2026, 12, 9, 14, 0),
+        )
+    await samtal.registrera(storage, TENANT, utan, utfall="mote", aterkom_datum=None, anteckning=None)
+    [mote_med] = await storage.list_moten(TENANT, prospect_id=med["id"])
+    [mote_utan] = await storage.list_moten(TENANT, prospect_id=utan["id"])
+    assert mote_med["lage"] == "bekraftad" and mote_med["bekraftat_genom"] == "manuell"
+    assert mote_med["start_at"] == datetime(2026, 12, 9, 14, 0, tzinfo=ZoneInfo("Europe/Stockholm"))
+    assert mote_utan["lage"] == "utan_tid"
+    assert (await storage.get_prospect(TENANT, med["id"]))["status"] == "meeting"

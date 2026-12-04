@@ -52,7 +52,8 @@ STATUS_FOR_STEG = {
 AVSLUTANDE = frozenset({"mote", "ej_intresserad", "kontakta_inte"})
 
 #: Händelser som också är notiser i Snajp.
-NOTISTYPER = frozenset({"svar", "utkast", "mote", "overlamnat"})
+#: `mote_andrat` (en om- eller avbokning, migration 179) är en notis; `mote_forslag` är det inte.
+NOTISTYPER = frozenset({"svar", "utkast", "mote", "mote_andrat", "overlamnat"})
 
 #: En generering som inte rapporterat på så här länge räknas som avbruten.
 GENERERING_TIDSGRANS = timedelta(minutes=10)

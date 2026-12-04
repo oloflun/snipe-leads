@@ -36,6 +36,7 @@ import { svarsfrekvens, veckansUtfall, visaKomIgang, type Usagedag } from "@/lib
 import { driftnyckeltal, type Supportoversikt } from "@/lib/crm/supportoversikt";
 import { lokalDag, type Uppgift } from "@/lib/crm/uppgift";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { motenRad } from "@/lib/leads/mote";
 
 /**
  * Ringens sektorer: översiktens svenska nycklar, i kontraktets relationsfärger.
@@ -63,7 +64,7 @@ const KORNINGSLAG: Pagarslag[] = ["korning"];
 
 type Crmdata = { oversikt: Oversikt; anslutningar: Record<string, Anslutning> };
 type Irisuppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
-type Konversationer = { sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
+type Konversationer = { sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; moten_utan_tid?: number; aterkom_idag: number } };
 /** En vecka ur `GET /analytics/weekly` (analytics.py, storage.weekly_analytics). `coverage` säger vilka tal som mäts. */
 type Vecka = { week: string; start?: string; new_leads?: number; replies?: number; sent?: number };
 /** Som facit (components/dashboard/Analys.tsx): ett tal mäts bara när `coverage` säger `true`; en saknad nyckel är omätt. */
@@ -402,7 +403,7 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           key="moten"
           etikett={text({ sv: "Möten bokade", en: "Meetings booked" })}
           varde={sammanfattning ? sammanfattning.moten : null}
-          rad={text({ sv: "ur konversationerna", en: "from the conversations" })}
+          rad={text(motenRad(sammanfattning?.moten_utan_tid, { sv: "ur konversationerna", en: "from the conversations" }, tal))}
           href={`${bas}/leads/konversationer?vy=alla&steg=mote`}
           label={text({ sv: `Möten bokade: ${sammanfattning?.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${sammanfattning?.moten ?? 0}. Open the conversations with a meeting.` })}
         />

@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   Ban,
   Building2,
+  CalendarCheck,
   CalendarPlus,
   Clock,
   Factory,
@@ -58,6 +59,8 @@ import { LeadHistorik } from "@/components/crm/app/iris/LeadHistorik";
 import { LeadUtkast } from "@/components/crm/app/iris/LeadUtkast";
 import { Kallpiller, Lankpiller, Personchip, Prick, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
+import { TidForhandlas } from "@/components/crm/app/iris/Konversation";
+import { MOTES_FORM, MOTES_LAGE, moteTid } from "@/lib/leads/mote";
 import { CrmFel, orgnrVisning } from "@/lib/crm/api";
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, irisAnrop } from "@/lib/crm/iris/anrop";
@@ -487,6 +490,24 @@ export function LeadPanel({
                                 </div>
                               )
                             )}
+                            {/* Mötet under status (del E): tid, form och läge, eller etiketten Tid förhandlas. */}
+                            {post?.mote
+                              ? rad(
+                                  { sv: "Möte", en: "Meeting" },
+                                  CalendarCheck,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    {post.mote.tid_forhandlas ? (
+                                      <TidForhandlas />
+                                    ) : (
+                                      <span>{moteTid(post.mote, locale === "en" ? "en" : "sv") ?? text(MOTES_LAGE[post.mote.lage] ?? { sv: post.mote.lage, en: post.mote.lage })}</span>
+                                    )}
+                                    {post.mote.form !== "oklar" ? <span className="text-[0.8125rem] text-ink-muted">{text(MOTES_FORM[post.mote.form])}</span> : null}
+                                    {!post.mote.tid_forhandlas && post.mote.start ? (
+                                      <span className="text-[0.8125rem] text-ink-muted">{text(MOTES_LAGE[post.mote.lage] ?? { sv: post.mote.lage, en: post.mote.lage })}</span>
+                                    ) : null}
+                                  </span>
+                                )
+                              : null}
                             {rad(
                               { sv: "Bedömning", en: "Assessment" },
                               Target,

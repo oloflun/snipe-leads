@@ -893,9 +893,18 @@ async def _skriv_motesutkast(
     bekräftelse utan kalenderfil."""
     sprak = "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
     zonnamn = motesinst["tidszon"]
-    if mote.get("bekraftad"):
-        return None
-    if mote.get("godkand") and mote.get("start") and mote.get("tid_id"):
+    if mote.get("bekraftad") and mote.get("start") and mote.get("slut"):
+        # Prospektet tackade ja till vår tid: mötet är bekräftat, och
+        # bekräftelsen bär kalenderfilen med mötets tid.
+        start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn)
+        data = {"mote_id": mote["mote_id"], "kalender": True}
+        uppdrag = (
+            "Prospektet har tackat ja till en av våra tider. Skriv två korta meningar som tackar och säger "
+            "att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget klockslag: koden "
+            "lägger till tiden och kalenderinbjudan efter din text."
+        )
+    elif mote.get("godkand") and mote.get("start") and mote.get("tid_id"):
         start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
         if mote.get("slag") == "fonster":
             from .tidsuttryck import Tolkning

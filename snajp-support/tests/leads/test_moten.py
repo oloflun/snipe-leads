@@ -217,6 +217,13 @@ async def test_utan_tid_foreslar_iris_tider_som_sparas_forst_vid_utskicket_och_e
     assert mote["lage"] == "bekraftad" and mote["bekraftat_genom"] == "exakt_tid"
     assert moten._som_tid(mote["start_at"]) == moten._som_tid(forslag[1]["start"])
     assert (await storage.list_prospects(TENANT))[0]["status"] == "meeting"
+    # Bekräftelsen till prospektet bär kalenderfilen med mötets tid.
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert utkast["mote_data"] == {"mote_id": mote["id"], "kalender": True}
+    provider2 = _Provider()
+    assert (await _skicka_utkastet(storage, thread_id, provider2, nu=UTSKICK + timedelta(hours=2)))[0] == "sent"
+    [ics] = provider2.sent[0]["bilagor"]
+    assert "SEQUENCE:0" in ics.innehall.decode("utf-8")
 
 
 @pytest.mark.anyio

@@ -782,12 +782,21 @@ async def kalenderfil_for_utskick(
     from .send_provider import Bilaga
 
     data = message.get("mote_data") or {}
-    if not data.get("bekrafta"):
+    if data.get("kalender"):
+        # Ett möte som redan är bekräftat (prospektet tackade ja till vår tid):
+        # bekräftelsen bär kalenderfilen med mötets egen tid.
+        mote = await storage.get_mote(tenant_id, str(data.get("mote_id") or ""))
+        start = _som_tid((mote or {}).get("start_at"))
+        slut = _som_tid((mote or {}).get("slut_at"))
+        if mote is None or mote["lage"] not in BOKADE or start is None or slut is None or start <= nu:
+            return False
+    elif data.get("bekrafta"):
+        provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
+        if provat is None:
+            return False
+        mote, _tid, start, slut, _satt = provat
+    else:
         return None
-    provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
-    if provat is None:
-        return False
-    mote, _tid, start, slut, _satt = provat
     if not mote.get("deltagare_epost") or not arrangor_epost:
         return False
     prospekt = await storage.get_prospect(tenant_id, str(mote["prospect_id"])) or {}
@@ -800,10 +809,21 @@ async def kalenderfil_for_utskick(
         arrangor_epost=arrangor_epost, arrangor_namn=arrangor_namn,
         deltagare_epost=mote["deltagare_epost"], deltagare_namn=mote.get("deltagare_namn"),
         plats=mote.get("plats"),
-        sekvens=int(mote.get("ical_sekvens") or 0) + (1 if mote["lage"] in ("ombokas", "bekraftad") else 0),
+        # Samma räkning som _bekrafta: en ny tid för ett bokat möte räknar upp.
+        sekvens=int(mote.get("ical_sekvens") or 0)
+        + (1 if not data.get("kalender") and (mote["lage"] in BOKADE or mote["lage"] == "ombokas") else 0),
         nu=nu,
     )
     return Bilaga(filnamn="mote.ics", innehall=innehall, mimetyp="text/calendar", metod="REQUEST")
+
+
+async def i_arbetsytans_zon(storage, tenant_id: str, tid: datetime | None) -> datetime | None:
+    """En tid utan zon från ett formulär läses i arbetsytans tidszon, som
+    fältet säger ("Tiden är svensk tid"). Att räkna om i webbläsaren skulle ge
+    fel tid för den som sitter i en annan zon."""
+    if tid is None or tid.tzinfo is not None:
+        return tid
+    return tid.replace(tzinfo=zon(installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))))
 
 
 async def bekrafta_manuellt(

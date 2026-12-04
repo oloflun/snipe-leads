@@ -53,6 +53,8 @@ class SamtalRequest(BaseModel):
     utfall: samtal.Utfall
     aterkom_datum: date | None = None
     anteckning: str | None = Field(default=None, max_length=4000)
+    #: Frivillig tid för Möte bokat (planen 2026-12-04, del E steg 12).
+    mote_start: datetime | None = None
 
 
 class VyRequest(BaseModel):
@@ -226,6 +228,7 @@ async def nytt_samtal(
         utfall=payload.utfall,
         aterkom_datum=payload.aterkom_datum if payload.utfall == "aterkom" else None,
         anteckning=(payload.anteckning or "").strip() or None,
+        mote_start=payload.mote_start if payload.utfall == "mote" else None,
     )
     return {"samtal": rad}
 

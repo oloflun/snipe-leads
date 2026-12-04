@@ -71,6 +71,8 @@ export type LeadPost = Lead & {
   rollkoppling_oklar?: boolean | null;
   /** Den som svarade senast när det inte är kontakten: trådens svarsadress (migration 175). */
   svarade_senast?: { namn: string | null; epost: string } | null;
+  /** Leadets möte (planen 2026-12-04, del E): visas under status i panelen. */
+  mote?: import("@/lib/leads/mote").Mote | null;
 };
 
 export type LeadSvar = { prospect: LeadPost; sources: string[] };

@@ -100,7 +100,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
             "utkast till mejl. I Snajp CRM har Leads nio sidor:\n"
             "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
-            "senaste fyra veckorna och Möten bokade. Därunder står Svar som väntar på dig, Senaste "
+            "senaste fyra veckorna och Möten bokade, där äldre möten som saknar en bekräftad tid står "
+            "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
             "utkasten, nya leads och svar per vecka, leadsen i listan per status och Senaste "
             "körningarna. Knappen Kör Iris står här.\n"
             "• Leads: alla leads i en lista. Flikarna Att bearbeta, Research pågår, Ny och Redo "
@@ -174,9 +175,11 @@ PRODUKTHJALP_CRM: list[dict] = [
         "title": "Snajp CRM: Konversationer, svar från leads",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_IRIS}/KonversationerVy.tsx", f"{_IRIS}/Konversation.tsx", f"{_IRIS}/Utkastredigerare.tsx"),
+        "kallor": (f"{_IRIS}/KonversationerVy.tsx", f"{_IRIS}/Konversation.tsx", f"{_IRIS}/Utkastredigerare.tsx",
+                   "lib/leads/mote.ts", "lib/leads/konversationer.ts"),
         "etiketter": ("Att göra", "Inkommande", "Svarsutkast", "Skriv om", "Godkänn och skicka", "Kassera",
-                      "Lägg in ett mejl skickat utanför Snajp", "Händelselogg"),
+                      "Lägg in ett mejl skickat utanför Snajp", "Händelselogg", "Tid förhandlas", "Möte bokat",
+                      "Mötestid"),
         "content": (
             "När ett bolag svarar på ett mejl från Iris hamnar svaret under Leads › Konversationer. "
             "Flikarna är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
@@ -185,6 +188,10 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Kassera om utkastet inte ska användas. Lägg in ett mejl skickat utanför Snajp lägger "
             "till ett mejl ni skickat från en annan brevlåda, så att tråden blir hel. Händelselogg "
             "visar vad som hänt i konversationen.\n"
+            "Säger bolaget ja utan en bestämd tid står konversationen kvar i Svarat med etiketten Tid "
+            "förhandlas, och Iris svarsutkast bekräftar deras tid eller föreslår tider. Möte bokat "
+            "blir den först när tiden är bekräftad och bekräftelsen med kalenderinbjudan har gått ut; "
+            "sätter du steget själv kan du ange en Mötestid.\n"
             "Ett svar om pris och budget, eller om avtal, juridik och personuppgifter, kan lämnas "
             "över till dig utan utkast. Det styrs under Iris inställningar, fliken Överlämning."
         ),

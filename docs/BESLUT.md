@@ -9,6 +9,51 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Mötet som post, läst ur konversationen (M1, del E; antagandena 4 till 6 är agentens förslag, inte prövade av Anton)
+
+**Antons ord** (planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`, del E): "systemet ska automatiskt
+identifiera och registrera ett bekräftat bokat möte från konversationen ... utan något ytterligare steg från
+användaren". Han har sagt nej till ett eget steg "Vill boka möte".
+
+**Antagandena är agentens förslag och står som beslut 4 till 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:** (4) ett positivt svar utan bestämd tid står kvar i steget Svarat, med etiketten "Tid
+förhandlas" i tråden och på leadet: ett läge systemet visar, inte ett steg att välja. (5) Leads som i dag står
+som Möte utan tid behåller sin status och får en mötespost i läget `utan_tid`, eftersom en flytt skulle ändra
+kundernas tal och mötet kan vara bokat utanför Snajp. (6) Kodens prövningar avgör, inte modellens egen
+säkerhet: när de inte går igenom går frågan till en människa.
+
+**Vad som byggts:**
+
+- Sändvägen bär bilagor i alla fyra vägar, och leadsutskick i en tråd där prospektet svarat bär
+  `In-Reply-To` och `References` ur svarets Message-ID (migration 178).
+- Migration 179: `lead_moten` (ett aktivt möte per tråd), `lead_mote_tider` (förhandlingen),
+  `outreach_messages.mote_data` och händelserna `mote_forslag` och `mote_andrat`. Mötesinställningarna
+  (tidszon, längd, mötestider, form) under `moten` i leads-inställningarna, Europe/Stockholm, 30 minuter och
+  vardagar 9 till 16 som standard.
+- `leads/tidsuttryck.py`: kodens egen tolk av svenska och engelska tidsuttryck, räknade från när svaret kom
+  in, i arbetsytans zon.
+- Klassningen läser ut mötet som ett strängt objekt, och `leads/moten.py` godtar en tid bara när uttrycket
+  står ordagrant i svaret, kodens tolk och modellen ger samma tid, tiden ligger i framtiden inom 60 dagar
+  mellan 7 och 19, och inget nekande ord står i meningen. Mötet blir bekräftat bara där (INV-MOTE-002): när
+  prospektet tackar ja till en tid vi skickat, när vår bekräftelse av prospektets exakta tid eller en tid i
+  deras fönster har gått ut, eller av en människa.
+- Ett positivt svar sätter inte längre status Möte. Iris köar ett svarsutkast till granskning
+  (`force_review` står kvar): bekräftelse av prospektets tid eller två till tre förslag. Modellen skriver
+  inga tider; koden lägger in dem efter korrekturen. Bekräftelsen bär en kalenderfil med rätt tidszon, och
+  när den gått ut blir leadet Möte bokat och notisen Bokat möte går till kundens användare (del B).
+- Möte bokat stoppar säljutskick men inte mötets logistik. Kontakta inte, avregistrering, begränsad
+  behandling, testläget och spegeln stoppar logistiken som annat. Mottagaren är alltid trådens (del A);
+  extra deltagare lämnas till en människa.
+- Ytorna: mötet som kort i tråden, etiketten Tid förhandlas, mötet under status i leadets panel, tiden på
+  trådar i Möte bokat, en frivillig Mötestid när en människa sätter Möte bokat (tråden och Samtal), och
+  talet Möten bokade med de äldre utan tid som delsiffra. Bannern "Är mötet bokat?" visas inte när en
+  mötespost finns.
+- Evalsviten `svarsklass.json` (37 fall) och `scripts/rakna_moten_utan_tid.py`, som bara räknar.
+
+**Inte gjort:** prospektets egen kalenderinbjudan i inkorgen (steg 11, regel c), mötesinställningarnas yta,
+raden "Ange tid" i Väntar på dig, och att skapa posterna för de äldre leadsen (skriptet räknar bara).
+Klassningsprompten är ändrad men inte mätt: dagens klassning (steg 3) och före/efter återstår.
+
 ## 2026-12-04 — Mejlsvaret följer kundens språk som chatten (fel 1, del D; agentens förslag, inte prövat av Anton)
 
 **Beställningen:** fel 1 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
