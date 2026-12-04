@@ -9,6 +9,45 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — De snabba punkterna: uppföljningarna, autosvaren, admins egen arbetsyta (Anton; nivåfördelningen är agentens val)
+
+**Antons ord:** "Hämta senaste handoffen och genomför de snabba implementeringarna som underlaget
+beskriver", och under arbetet: "Se även till att autosvar som dessa slutar klassas som riktiga
+konversationer" och "Admin måste kunna ändra dessa inställningar för sig själv."
+
+**Vad som byggts:**
+
+1. **Uppföljningarna följer arbetsytans nivå igen.** `force_review` på uppföljningarna är borta
+   (`follow_up_generator.py`). Till bokat möte (`meeting`) och `auto_send` skickar uppföljningar utan
+   godkännande; Bara utkast och Första kontakten väntar på ett ja som förut (`autonomy.py`,
+   `test_autonomy.py`). Svar i ett samtal granskas fortfarande alltid (`svar.py`, `force_review`).
+   Testläget, kvalitets- och stilfynd tvingar fortfarande granskning.
+2. **Översikten per körning:** körningens förloppskort visar Kontaktade (med hur många som svarat) och
+   Uppföljningar bredvid Leads klara (`GET /leads/korningar/{id}` → `korning.utskick`).
+3. **Autosvar är inga konversationer.** En helpdeskkvittens eller ett frånvaromeddelande känns igen i kod
+   (`app/leads/autosvar.py`), märks på meddelandet (migration 174) och räknas inte som svar: tråden
+   blir ingen konversation, notisen är läst, och uppföljningarna går vidare efter en vecka. Modellens
+   klass `autosvar` märks på samma sätt. Äldre rader: `scripts/markera_autosvar.py`.
+4. **Admins arbetsyta:** raden "Snajp Admin workspace" (`kund-d2ae900d`) under Paket är en föräldralös
+   kopia som läkningen skapade 2026-09-14; arbetsytan ligger under kunden Snajp. Paket-sidan säger det,
+   och panelen har en knapp till rätt kund (`app/tenants/arbetsytekoppling.py`). Ingen data är ändrad.
+5. **Laddningsskeletten syns** (`--color-skeleton` 22 % bläck) och **Skriv om-knapparna har en egen
+   beskrivning** (`STUDIOVAL`, `RIKTNINGAR`).
+
+**Agentens val, att pröva av Anton:**
+
+- **Första kontakten skickar inte uppföljningar själv.** Nivåns text har lovat kunderna att
+  uppföljningar väntar på dem; att ändra det tyst hade skickat mejl kunden inte sagt ja till. Ska
+  Första kontakten också följa upp automatiskt är det en ändring på en rad i `autonomy.py`.
+- **I main går fortfarande inget ut utan godkännande** så länge `SEND_QUEUE_POLL_SECONDS` inte är satt
+  (`leads_tools.py`). Att sätta den är Antons handgrepp, och då ska intresseavvägningen
+  (`docs/intresseavvagning_kallmejl.md`, "Att ompröva") göras om.
+- **Headergrinden används inte för leads:** `X-Auto-Response-Suppress` sätts av Outlook också på
+  mänskliga mejl, och ett riktigt svar som döljs som autosvar är värre än ett autosvar som syns.
+- **Kopian `kund-d2ae900d` ligger kvar.** Att ta bort den i main är Antons beslut.
+
+---
+
 ## 2026-12-04 — Uppföljningar skickas automatiskt, och den kodande agenten arbetar utan människa (Anton)
 
 **Antons ord**, efter planen `docs/crm/plan-2026-12-04/PLAN.md`:

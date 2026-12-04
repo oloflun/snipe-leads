@@ -80,6 +80,7 @@ export function AdminPaketVy({ kalla = PAKETKALLA }: Readonly<{ bas?: string; ka
     const c = paketcell(rad, paketForProdukter);
     if (c.typ === "paket") return `${c.paket.namn}${c.kvitto ? text({ sv: " + Kvitto", en: " + Receipts" }) : ""}`;
     if (c.typ === "eget") return `${a("egetUrval", locale)} ${c.produkter.join(", ")}`;
+    if (rad.arbetsytans_kund) return text({ sv: `Kopia, arbetsytan ligger under ${rad.arbetsytans_kund.namn}`, en: `Copy, the workspace is under ${rad.arbetsytans_kund.namn}` });
     return a("ingenArbetsyta", locale);
   };
   const avtalText = (rad: TenantRow) => {
@@ -101,7 +102,11 @@ export function AdminPaketVy({ kalla = PAKETKALLA }: Readonly<{ bas?: string; ka
       renderCell: (rad) => (
         <span className="flex min-w-0 flex-col items-start gap-0.5 py-1">
           <Postchip namn={rad.name} onClick={() => oppna(rad.id)} label={text({ sv: `Hantera ${rad.name}`, en: `Manage ${rad.name}` })} />
-          {rad.slug ? <span className="truncate pl-8 text-[0.8125rem] text-ink-muted">{rad.slug}</span> : null}
+          {rad.slug ? (
+            <span className="truncate pl-8 text-[0.8125rem] text-ink-muted">
+              {rad.arbetsyta && rad.arbetsyta !== rad.name ? text({ sv: `${rad.slug} · arbetsytan ${rad.arbetsyta}`, en: `${rad.slug} · workspace ${rad.arbetsyta}` }) : rad.slug}
+            </span>
+          ) : null}
         </span>
       )
     },
@@ -235,7 +240,7 @@ export function AdminPaketVy({ kalla = PAKETKALLA }: Readonly<{ bas?: string; ka
         )}
       </div>
 
-      <PaketPanel kund={vald} oppen={kundId != null} stang={() => oppna(null)} kalla={kalla} andrad={lista.igen} laddar={!kunder && !lista.fel} />
+      <PaketPanel kund={vald} oppen={kundId != null} stang={() => oppna(null)} oppnaKund={oppna} kalla={kalla} andrad={lista.igen} laddar={!kunder && !lista.fel} />
     </Sida>
   );
 }

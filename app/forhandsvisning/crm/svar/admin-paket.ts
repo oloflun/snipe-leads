@@ -32,12 +32,18 @@ type Kund = {
   addons: AddonKey[];
   avtal_signerat: string | null;
   trial_slut: string | null;
+  /** Arbetsytans namn när det skiljer sig från kundens (app/tenants/arbetsytekoppling.py). */
+  arbetsyta?: string;
+  /** En föräldralös kopia: arbetsytan ligger under den här kunden. */
+  kopiaAv?: number;
 };
 
 const id = (n: number) => `00000000-0000-4000-a000-0000000000${String(n).padStart(2, "0")}`;
 
 const KUNDER: Kund[] = [
-  { id: id(1), slug: "exempelbolaget", name: "Exempelbolaget AB", status: "aktiv", products: ["leads", "support"], addons: ["crm", "leadlists"], avtal_signerat: dagar(-210), trial_slut: null },
+  { id: id(1), slug: "exempelbolaget", name: "Exempelbolaget AB", status: "aktiv", products: ["leads", "support"], addons: ["crm", "leadlists"], avtal_signerat: dagar(-210), trial_slut: null, arbetsyta: "Exempelbolagets arbetsyta" },
+  // Som Antons fall 2026-12-04: en kopia med arbetsytans namn men utan arbetsyta.
+  { id: id(10), slug: "kund-0a1b2c3d", name: "Exempelbolagets arbetsyta", status: "aktiv", products: null, addons: [], avtal_signerat: null, trial_slut: null, kopiaAv: 1 },
   { id: id(2), slug: "provhandeln", name: "Provhandeln i Norr AB", status: "aktiv", products: ["support", "bookkeeping"], addons: ["inbox", "kb_autoingest"], avtal_signerat: dagar(-120), trial_slut: null },
   { id: id(3), slug: "latsasbygg", name: "Låtsasbygg AB", status: "aktiv", products: ["leads"], addons: [], avtal_signerat: null, trial_slut: dagar(24) },
   { id: id(4), slug: "fiktiva-fastigheter", name: "Fiktiva Fastigheter AB", status: "pausad", products: ["leads"], addons: ["leadlists"], avtal_signerat: dagar(-300), trial_slut: null },
@@ -75,7 +81,11 @@ const rad = (k: Kund) => ({
   errors: 0,
   last_activity: null,
   avtal_signerat: k.avtal_signerat,
-  trial_slut: k.trial_slut
+  trial_slut: k.trial_slut,
+  arbetsyta: k.products ? (k.arbetsyta ?? k.name) : null,
+  arbetsytans_kund: k.kopiaAv
+    ? { id: id(k.kopiaAv), namn: KUNDER.find((x) => x.id === id(k.kopiaAv!))?.name ?? "", arbetsyta: k.name }
+    : null
 });
 
 /** Svarar på kundlistan på sidan Paket och avtal, och `null` för allt annat. */
@@ -114,7 +124,8 @@ export const FORHANDS_PAKETKALLA: Paketkalla = {
     return vanta(() => {
       if (lage() === "migration") return { error: MIGRATION_063, migrationSaknas: true };
       const k = kund(tenantId);
-      if (!k) return { error: "Kunden har ingen arbetsyta kopplad till sig, eller så saknas behörighet." };
+      // Som databasfunktionen: en kund utan arbetsyta har inga tillägg att läsa.
+      if (!k || !k.products) return { error: "Kunden har ingen arbetsyta kopplad till sig, eller så saknas behörighet." };
       return { addons: [...k.addons] };
     }, 500);
   },

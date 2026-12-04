@@ -2138,10 +2138,23 @@ async def hamta_korning(
 ) -> dict:
     """EN körning. 404 när raden inte finns — inte ett tomt svar, så UI:t
     kan skilja "borta" från "inte startad än"."""
-    rad = await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id, arbetsminne=False)
+    storage = request.app.state.storage
+    rad = await storage.get_leads_korning(tenant["tenant_id"], job_id, arbetsminne=False)
     if rad is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
-    return _utan_kandidater(rad)
+    svar = _utan_kandidater(rad)
+    # Översikten per körning (Anton 2026-12-04): hur många av körningens leads
+    # som kontaktats, följts upp och svarat. Ett fel här får inte fälla vyn.
+    korning = svar.get("korning") if isinstance(svar.get("korning"), dict) else None
+    if korning is not None:
+        prospekt = sorted({str(j["prospect_id"]) for j in (korning.get("jobs") or []) if j.get("prospect_id")})
+        try:
+            utskick = await storage.utskick_for_prospekt(tenant["tenant_id"], prospekt)
+            # En kopia: raden kan vara lagringens eget objekt (MemoryStorage).
+            svar = {**svar, "korning": {**korning, "utskick": utskick}}
+        except Exception:  # noqa: BLE001
+            logger.warning("Körningens utskick kunde inte räknas (%s)", job_id, exc_info=True)
+    return svar
 
 
 # -- En körnings utkast: se, skriv och skicka för alla leads på en gång -----

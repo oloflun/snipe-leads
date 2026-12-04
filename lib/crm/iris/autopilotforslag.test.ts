@@ -24,11 +24,12 @@ test("reglagets steg är backendens nivåer, i samma ordning", () => {
 });
 
 test("möte lovar inget som inte finns", () => {
-  // snajp-support/app/leads/autonomy.py: MEETING_REQUIRES_HANDOFF. Nivån beter sig som första kontakten i dag.
+  // snajp-support/app/leads/autonomy.py: uppföljningarna går självt (Anton 2026-12-04), men svaren
+  // väntar så länge MEETING_REQUIRES_HANDOFF är satt. Texten får inte lova att Iris bokar mötet.
   assert.match(las("snajp-support/app/leads/autonomy.py"), /MEETING_REQUIRES_HANDOFF = True/);
-  assert.match(NIVATEXT.meeting.sv, /inte klart än/);
-  assert.match(NIVATEXT.meeting.sv, /Första kontakten/);
-  assert.match(NIVATEXT.meeting.en, /not ready yet/);
+  assert.match(NIVATEXT.meeting.sv, /uppföljningarna själv/);
+  assert.match(NIVATEXT.meeting.sv, /väntar på ditt ja/);
+  assert.match(NIVATEXT.meeting.en, /wait for your approval/);
 });
 
 test("fullt reglage är dagsbudgeten, och beskedet säger att inga fler leads kan tas fram", () => {

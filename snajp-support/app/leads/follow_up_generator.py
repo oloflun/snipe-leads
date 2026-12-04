@@ -17,8 +17,8 @@ Två halvor, medvetet isärhållna:
   * `generate_due_follow_ups` — I/O och LLM: skriver utkast för de förfallna
     och köar dem genom SAMMA väg som första mejlet (`_queue_outreach_draft_impl`
     -> finalize, lagstadgad fot, språkgrind, autonomi). Autonominivån avgör
-    status: `draft`/`first_contact` ger awaiting_review — en uppföljning går
-    ALDRIG ut utan människa på de nivåerna (allowed_action, sequence > 0).
+    status: `draft`/`first_contact` ger awaiting_review, `meeting`/`auto_send`
+    skickar självt (allowed_action, sequence > 0; Anton 2026-12-04).
 
 ## Spakordningen (ponytail: fast ordning, se nedan)
 
@@ -694,8 +694,12 @@ async def _en_uppfoljning(
         if ersatt:
             # Den gamla uppföljningen ställs in först nu, när den nya ska köas.
             await storage.cancel_pending_sends(tenant_id, thread_id)
-        # sequence_index avgör autonomifrågan: uppföljningar (index > 0)
-        # kräver `meeting`-nivå för att gå utan granskning (allowed_action).
+        # sequence_index avgör autonomifrågan: uppföljningar (index > 0) går
+        # utan granskning på `meeting` och `auto_send` (allowed_action).
+        # Antons regel 2026-10-07 (alltid utkast) är struken 2026-12-04:
+        # uppföljningarna följer arbetsytans nivå igen. Testläget, saknad
+        # schemaläggare och kvalitets-/stilfynd tvingar fortfarande granskning
+        # i _queue_outreach_draft_impl.
         context = OutreachContext(
             storage=storage,
             tenant_id=tenant_id,
@@ -710,10 +714,6 @@ async def _en_uppfoljning(
                 body=body,
                 language_state=str(thread.get("language_state") or "sv"),
                 humanizer_variant=last_humanizer_variant(trace.skills_used),
-                # Antons regel 2026-10-07: en uppföljning är alltid ett
-                # utkast som kräver godkännande, aldrig ett autonomt utskick,
-                # oavsett autonominivå.
-                force_review=True,
                 # Kvarvarande stilfynd syns för granskaren som "Stil: …".
                 stilkontroll=True,
             )

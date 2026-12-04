@@ -53,13 +53,12 @@ def test_meeting_skickar_forsta():
     assert allowed_action("meeting", 0) == "send"
 
 
-def test_meeting_koar_uppfoljningar_tills_handoff_ar_pakopplad():
-    """handoff.py saknar produktionsanropare. Att låta agenten driva tråden
-    vidare utan den betyder att den skriver mot ett svar den inte kan tolka."""
-    if MEETING_REQUIRES_HANDOFF:
-        assert allowed_action("meeting", 1) == "queue"
-    else:
-        assert allowed_action("meeting", 1) == "send"
+def test_meeting_skickar_uppfoljningar_sjalvt():
+    """Anton 2026-12-04: uppföljningarna går automatiskt. Svaren i ett samtal
+    granskas ändå (force_review i svar.py), så handoffen gäller bara dem."""
+    assert MEETING_REQUIRES_HANDOFF  # svaren väntar fortfarande på en människa
+    assert allowed_action("meeting", 1) == "send"
+    assert allowed_action("meeting", 5) == "send"
 
 
 def test_negativt_sekvensindex_ar_ett_fel_inte_ett_tyst_utskick():
@@ -86,9 +85,9 @@ def test_nivaerna_ar_stigande_i_befogenhet():
     assert sends_first == [False, True, True, True]
 
 
-def test_bara_auto_send_skickar_uppfoljningar_sjalvt():
-    """Det är HELA skillnaden mellan auto_send och nivåerna under den. Utan
-    det här testet kan `meeting` glida till att bete sig som auto_send utan
-    att någon märker det förrän en uppföljning gått ut."""
+def test_uppfoljningar_gar_sjalva_fran_till_bokat_mote():
+    """Låser fördelningen (Anton 2026-12-04): draft och första kontakten
+    väntar på en människa, Till bokat möte och auto_send skickar själva.
+    Utan testet kan första kontakten glida till att skicka uppföljningar."""
     uppfoljning = [allowed_action(level, 1) == "send" for level in LEVELS]
-    assert uppfoljning == [False, False, False, True]
+    assert uppfoljning == [False, False, True, True]

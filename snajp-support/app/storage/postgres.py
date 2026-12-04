@@ -23,6 +23,7 @@ from typing import Any, Sequence
 import asyncpg
 
 from ..leads import upptagna
+from ..tenants import arbetsytekoppling as kopplingar
 
 from .base import (
     AGENT_RUN_SAMMANDRAG,
@@ -2167,6 +2168,56 @@ class PostgresStorage:
             )
         return _row(message)
 
+    async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
+        if not prospect_ids:
+            return {"kontaktade": 0, "uppfoljningar": 0, "svar": 0}
+        async with self._scoped(tenant_id) as conn:
+            rad = await conn.fetchrow(
+                """
+                with per_trad as (
+                  select t.id,
+                         count(*) filter (where m.direction = 'outbound' and m.sent_at is not null) as skickade,
+                         bool_or(m.direction = 'inbound' and not m.autosvar) as svarat
+                    from outreach_threads t
+                    join outreach_messages m on m.thread_id = t.id and m.tenant_id = t.tenant_id
+                   where t.tenant_id = $1 and t.prospect_id = any($2::uuid[])
+                   group by t.id
+                )
+                select count(*) filter (where skickade > 0)::int as kontaktade,
+                       coalesce(sum(greatest(skickade - 1, 0)), 0)::int as uppfoljningar,
+                       count(*) filter (where svarat)::int as svar
+                  from per_trad
+                """,
+                tenant_id,
+                [str(p) for p in prospect_ids],
+            )
+        return {"kontaktade": rad["kontaktade"], "uppfoljningar": rad["uppfoljningar"], "svar": rad["svar"]}
+
+    async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update outreach_messages set autosvar = true
+                 where tenant_id = $1 and thread_id = $2 and id = $3 and direction = 'inbound'
+                """,
+                tenant_id,
+                thread_id,
+                message_id,
+            )
+            await conn.execute(
+                """
+                update outreach_threads t
+                   set last_inbound_at = (
+                     select max(m.sent_at) from outreach_messages m
+                      where m.tenant_id = t.tenant_id and m.thread_id = t.id
+                        and m.direction = 'inbound' and not m.autosvar
+                   )
+                 where t.tenant_id = $1 and t.id = $2
+                """,
+                tenant_id,
+                thread_id,
+            )
+
     async def list_outreach_threads(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
@@ -2370,7 +2421,7 @@ class PostgresStorage:
                   ) h on true
                   left join lateral (
                     select m.id, m.body, m.sent_at from outreach_messages m
-                     where m.thread_id = t.id and m.direction = 'inbound'
+                     where m.thread_id = t.id and m.direction = 'inbound' and not m.autosvar
                      order by m.sent_at desc nulls last, m.created_at desc, m.id desc limit 1
                   ) sv on true
                   left join lateral (
@@ -5517,17 +5568,25 @@ class PostgresStorage:
             # gamla delade `testkund`-tenanten, migration 038).
             produkter: dict[str, list[str]] = {}
             trial: dict[str, Any] = {}
+            arbetsytor: list[dict[str, Any]] = []
             try:
-                for rad in await conn.fetch(
-                    """
-                    select distinct on (ss_tenant_id) ss_tenant_id, products, trial_slut
-                    from workspaces
-                    where ss_tenant_id is not null
-                    order by ss_tenant_id, created_at
-                    """
-                ):
-                    produkter[str(rad["ss_tenant_id"])] = list(rad["products"] or [])
-                    trial[str(rad["ss_tenant_id"])] = rad["trial_slut"]
+                arbetsytor = [
+                    dict(r)
+                    for r in await conn.fetch(
+                        """
+                        select id, name, ss_tenant_id, products, trial_slut
+                        from workspaces
+                        where ss_tenant_id is not null
+                        order by created_at
+                        """
+                    )
+                ]
+                for rad in arbetsytor:
+                    nyckel = str(rad["ss_tenant_id"])
+                    if nyckel in produkter:
+                        continue
+                    produkter[nyckel] = list(rad["products"] or [])
+                    trial[nyckel] = rad["trial_slut"]
             except Exception:  # noqa: BLE001 — ett extra fält får inte fälla adminlistan
                 logger.warning(
                     "list_tenants_with_stats: kunde inte läsa workspaces.products", exc_info=True
@@ -5539,6 +5598,7 @@ class PostgresStorage:
             # Trial (074): datumet per kopplad arbetsyta. None = ingen
             # arbetsyta (configfil-kund) eller kolumnen kunde inte läsas.
             rad["trial_slut"] = trial.get(str(rad["id"]))
+        kopplingar.satt_arbetsytor(rader, arbetsytor)
         return rader
 
     async def list_agent_runs_all(

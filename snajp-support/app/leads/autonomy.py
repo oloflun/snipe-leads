@@ -34,9 +34,10 @@ Action = Literal["queue", "send", "hold"]
 DEFAULT_AUTONOMY: Autonomy = "draft"
 LEVELS: tuple[Autonomy, ...] = ("draft", "first_contact", "meeting", "auto_send")
 
-#: `meeting` förutsätter att handoff.py har en produktionsanropare. Den har
-#: ingen i dag. Tills dess beter sig meeting som first_contact — dokumenterat
-#: här i stället för att tyst göra något annat än vad kunden valt.
+#: Mötesbokningen (svar och logistik) förutsätter att handoff.py har en
+#: produktionsanropare. Den har ingen i dag, så svaren i ett samtal granskas
+#: alltid av en människa. Uppföljningarna (trådar utan svar) går däremot ut
+#: självt på `meeting` sedan 2026-12-04.
 MEETING_REQUIRES_HANDOFF = True
 
 
@@ -85,13 +86,14 @@ def allowed_action(autonomy: object, sequence_index: int) -> Action:
         # en rad som redan ligger i databasen har inte passerat någon grind.
         return "send"
 
-    # meeting
-    if MEETING_REQUIRES_HANDOFF and sequence_index > 0:
-        # handoff.py saknar produktionsanropare. Att låta agenten driva tråden
-        # vidare utan den betyder att den skriver mot ett svar den inte kan
-        # tolka — köa i stället, så ser människan vad som hänt.
-        return "queue"
-
+    # meeting: Iris driver tråden mot ett bokat möte, och uppföljningarna går
+    # ut självt (Anton 2026-12-04: "uppföljningarna sker automatisk som
+    # tidigare"). Uppföljningar skrivs bara för trådar UTAN svar
+    # (follow_up_generator), och ett utkast skrivet före ett svar stoppas i
+    # scheduler (skrivet_fore_svaret). Svar i ett levande samtal köas alltid
+    # med force_review (app/leads/svar.py) och når aldrig den här regeln som
+    # ett ogranskat utskick: det är där MEETING_REQUIRES_HANDOFF fortfarande
+    # gäller.
     return "send"
 
 
@@ -155,8 +157,9 @@ def describe(autonomy: object) -> str:
         "draft": "Agenten researchar och skriver. Ingenting skickas förrän du tryckt skicka.",
         "first_contact": "Agenten skickar första mejlet självt. Uppföljningar väntar på dig.",
         "meeting": (
-            "Agenten får driva samtalet till ett bokat möte."
-            + (" Uppföljningar köas fortfarande — överlämningen är inte påkopplad än."
+            "Agenten får driva samtalet till ett bokat möte och skickar "
+            "uppföljningar självt."
+            + (" Svar i ett samtal väntar fortfarande på dig."
                if MEETING_REQUIRES_HANDOFF else "")
         ),
         "auto_send": (

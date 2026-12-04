@@ -29,7 +29,7 @@ type Autonomi = "draft" | "first_contact" | "meeting" | "auto_send";
 const BESKRIVNING: Record<Autonomi, string> = {
   draft: "Agenten researchar och skriver. Ingenting skickas förrän du tryckt skicka.",
   first_contact: "Agenten skickar första mejlet självt. Uppföljningar väntar på dig.",
-  meeting: "Agenten får driva samtalet till ett bokat möte. Uppföljningar köas fortfarande, överlämningen är inte påkopplad än.",
+  meeting: "Agenten får driva samtalet till ett bokat möte och skickar uppföljningar självt. Svar i ett samtal väntar fortfarande på dig.",
   auto_send: "Agenten skickar självt, även uppföljningar. Kräver ifylld målgrupp, produktbeskrivning och egen avsändardomän, och de tre första utskicken granskas ändå manuellt."
 };
 

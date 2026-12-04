@@ -1607,6 +1607,41 @@ class MemoryStorage:
         thread["last_inbound_at"] = message["sent_at"]
         return message
 
+    async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
+        valda = {str(p) for p in prospect_ids}
+        tradar = {
+            t["id"]: t for t in self.outreach_threads.get(tenant_id, {}).values()
+            if str(t.get("prospect_id")) in valda
+        }
+        skickade: dict[str, int] = {}
+        svarat: set[str] = set()
+        for m in self.outreach_messages.get(tenant_id, []):
+            if m["thread_id"] not in tradar:
+                continue
+            if m["direction"] == "outbound" and m.get("sent_at"):
+                skickade[m["thread_id"]] = skickade.get(m["thread_id"], 0) + 1
+            elif m["direction"] == "inbound" and not m.get("autosvar"):
+                svarat.add(m["thread_id"])
+        return {
+            "kontaktade": sum(1 for n in skickade.values() if n > 0),
+            "uppfoljningar": sum(max(n - 1, 0) for n in skickade.values()),
+            "svar": len(svarat),
+        }
+
+    async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is None:
+            return
+        riktiga = []
+        for m in self.outreach_messages.get(tenant_id, []):
+            if m["thread_id"] != thread_id or m["direction"] != "inbound":
+                continue
+            if str(m["id"]) == str(message_id):
+                m["autosvar"] = True
+            if not m.get("autosvar"):
+                riktiga.append(m["sent_at"])
+        thread["last_inbound_at"] = max(riktiga, default=None)
+
     async def list_outreach_threads(self, tenant_id: str) -> list[dict[str, Any]]:
         prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
         meddelanden = self.outreach_messages.get(tenant_id, [])
@@ -1757,7 +1792,7 @@ class MemoryStorage:
             ):
                 continue
             tradens = [m for m in meddelanden if m["thread_id"] == t["id"]]
-            svar = [m for m in tradens if m["direction"] == "inbound"]
+            svar = [m for m in tradens if m["direction"] == "inbound" and not m.get("autosvar")]
             utkast = [
                 m for m in tradens
                 if m["direction"] == "outbound" and not m.get("sent_at") and not m.get("kasserad_at")

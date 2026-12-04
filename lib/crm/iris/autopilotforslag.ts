@@ -41,11 +41,11 @@ export const NIVATEXT: Record<Forslagsniva, Tvasprakig> = {
     sv: "Iris skickar det första mejlet själv. Uppföljningar och svar väntar på ditt ja.",
     en: "Iris sends the first email on its own. Follow-ups and replies wait for your approval."
   },
-  // Ärligt läge (snajp-support/app/leads/autonomy.py: MEETING_REQUIRES_HANDOFF): nivån går att
-  // välja, men beter sig som första kontakten tills mötesbokningen är inkopplad.
+  // snajp-support/app/leads/autonomy.py: uppföljningarna går självt (Anton 2026-12-04), svaren i ett
+  // samtal väntar tills mötesbokningen är inkopplad (MEETING_REQUIRES_HANDOFF).
   meeting: {
-    sv: "Iris ska kunna driva tråden hela vägen till ett bokat möte. Det är inte klart än: tills vidare gör Iris som vid Första kontakten, och du får besked när det ändras.",
-    en: "Iris is meant to carry the thread all the way to a booked meeting. That is not ready yet: for now Iris does the same as at First contact, and you will be told when it changes."
+    sv: "Iris skickar det första mejlet och uppföljningarna själv. Svar i ett samtal väntar på ditt ja tills mötesbokningen är klar.",
+    en: "Iris sends the first email and the follow-ups on its own. Replies in a conversation wait for your approval until meeting booking is ready."
   }
 };
 
