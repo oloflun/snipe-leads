@@ -2284,7 +2284,7 @@ class PostgresStorage:
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         if not prospect_ids:
-            return {"kontaktade": 0, "uppfoljningar": 0, "svar": 0}
+            return {"kontaktade": 0, "uppfoljningar": 0, "svar": 0, "moten": 0}
         async with self._scoped(tenant_id) as conn:
             rad = await conn.fetchrow(
                 """
@@ -2305,7 +2305,19 @@ class PostgresStorage:
                 tenant_id,
                 [str(p) for p in prospect_ids],
             )
-        return {"kontaktade": rad["kontaktade"], "uppfoljningar": rad["uppfoljningar"], "svar": rad["svar"]}
+            # Bokade möten (del G punkt 8): leads med ett möte som räknas som bokat (moten.BOKADE).
+            moten = await conn.fetchval(
+                """
+                select count(distinct prospect_id)::int
+                  from lead_moten
+                 where tenant_id = $1 and prospect_id = any($2::uuid[])
+                   and lage in ('bekraftad', 'inbjuden', 'accepterad', 'genomford')
+                """,
+                tenant_id,
+                [str(p) for p in prospect_ids],
+            )
+        return {"kontaktade": rad["kontaktade"], "uppfoljningar": rad["uppfoljningar"], "svar": rad["svar"],
+                "moten": int(moten or 0)}
 
     async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:
         async with self._scoped(tenant_id) as conn:

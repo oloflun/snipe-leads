@@ -72,10 +72,11 @@ export type Korning = {
   vilande?: { sedan: string; skal: string } | null;
   /**
    * Körningens leads efter utskicken (Anton 2026-12-04, `GET /leads/korningar/{id}`):
-   * fått ett första mejl, uppföljningar som gått ut, och riktiga svar (autosvar räknas inte).
-   * Saknas i listan och hos en äldre backend.
+   * fått ett första mejl, uppföljningar som gått ut, riktiga svar (autosvar räknas inte) och bokade
+   * möten (`moten`, planen 2026-12-04 del G punkt 8: leads med ett bekräftat, inbjudet, accepterat eller
+   * genomfört möte). Saknas i listan och hos en äldre backend; `moten` saknas hos en backend före del G8.
    */
-  utskick?: { kontaktade: number; uppfoljningar: number; svar: number } | null;
+  utskick?: { kontaktade: number; uppfoljningar: number; svar: number; moten?: number } | null;
 };
 
 /** En rad i liggaren (`leads_job_ledger`): Iris-körningar och listjobb. */

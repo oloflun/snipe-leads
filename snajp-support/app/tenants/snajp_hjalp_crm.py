@@ -150,7 +150,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                    f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/StrukturVal.tsx"),
         "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Mejlens struktur",
                       "Filtrera", "Egna bolag", "Starta körningen", "Pausa", "Fortsätt körningen", "Avbryt körningen",
-                      "Tratten"),
+                      "Tratten", "Kontaktade", "Bokade möten"),
         "content": (
             "Nya leads får ni genom att köra Iris: en körning där Iris letar bolag i er "
             "målgrupp, researchar dem och skriver utkast.\n"
@@ -167,7 +167,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "trycka Pausa, Fortsätt körningen eller Avbryt körningen. Vid paus eller avbrott blir "
             "bolag som redan researchas klara, men inga nya startas. Ett avbrott går inte att "
             "ångra. Körningens sida visar också Tratten: hur många bolag som undersöktes och i "
-            "vilket steg de föll bort.\n"
+            "vilket steg de föll bort. När utskicken gått står också körningens leads efteråt på "
+            "samma rad: Kontaktade (och hur många som svarat), Uppföljningar och Bokade möten, "
+            "leadsen med ett bokat möte.\n"
             "Hittar körningen färre leads än du beställt står skälet i körningens utfall, till "
             "exempel att det inte fanns fler bolag i målgruppen. Pröva då en bredare målgrupp."
         ),

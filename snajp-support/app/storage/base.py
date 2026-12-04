@@ -839,8 +839,11 @@ class Storage(Protocol):
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         """Körningens översikt (Anton 2026-12-04): för de här leadsen, hur många
         som fått ett första mejl (`kontaktade`), hur många uppföljningar som
-        gått ut (`uppfoljningar`, skickade utgående efter det första) och hur
-        många som svarat på riktigt (`svar`, autosvar räknas inte)."""
+        gått ut (`uppfoljningar`, skickade utgående efter det första), hur
+        många som svarat på riktigt (`svar`, autosvar räknas inte) och hur
+        många som har ett bokat möte (`moten`: ett möte i läget bekräftat,
+        inbjudet, accepterat eller genomfört, planen 2026-12-04 del G punkt 8;
+        ett lead räknas en gång)."""
         ...
 
     async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:

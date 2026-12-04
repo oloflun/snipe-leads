@@ -36,6 +36,7 @@ from .base import (
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
+    BOKADE_MOTESLAGEN,
     KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
     kontrollera_kalenderkoppling,
@@ -1707,10 +1708,16 @@ class MemoryStorage:
                 skickade[m["thread_id"]] = skickade.get(m["thread_id"], 0) + 1
             elif m["direction"] == "inbound" and not m.get("autosvar"):
                 svarat.add(m["thread_id"])
+        moten = {
+            str(m["prospect_id"]) for m in self.lead_moten
+            if m["tenant_id"] == tenant_id and str(m["prospect_id"]) in valda
+            and m["lage"] in BOKADE_MOTESLAGEN
+        }
         return {
             "kontaktade": sum(1 for n in skickade.values() if n > 0),
             "uppfoljningar": sum(max(n - 1, 0) for n in skickade.values()),
             "svar": len(svarat),
+            "moten": len(moten),
         }
 
     async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:

@@ -130,7 +130,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -163,7 +163,8 @@ const LIGGAREN: Liggarrad[] = [
       sammanfattning_en: "18 examined, 13 rejected: outside the target area, wrong size, no contact email → 5 Iris leads, 2 to the call list, 1 not qualified. 41 paid page fetches, 12 from the cache.",
       tratt: tratt(13, 1),
       jobs: jobb([2, 5, 13, 14, 15]),
-      utskick: { kontaktade: 5, uppfoljningar: 7, svar: 2 }
+      // Bokade möten (del G punkt 8) på samma rad som utskicken.
+      utskick: { kontaktade: 5, uppfoljningar: 7, svar: 2, moten: 1 }
     })
   },
   {
