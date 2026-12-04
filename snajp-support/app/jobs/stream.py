@@ -5,7 +5,7 @@
 POST /api/chat körde agentkedjan som `asyncio.create_task` i SAMMA process
 (se app/api/chat.py). En deploy dödar den processen mitt i körningen —
 jobbposten i Redis (app/jobs/store.py) blir kvar som "processing" och
-auto-failas efter JOB_TIMEOUT_SECONDS (300 s). Kunden får ett felmeddelande
+auto-failas efter JOB_TIMEOUT_SECONDS (600 s). Kunden får ett felmeddelande
 i stället för sitt svar, trots att arbetet ofta redan var klart eller nästan
 klart.
 
@@ -142,7 +142,7 @@ class ChattStrom:
         # MAX_LEVERANSER, FÖRE kvitteringen. Utan den kvitterades posten tyst
         # och jobbet stod kvar i processing i alla lager som inte har en egen
         # tidsgräns (leads_job_ledger, lead_lists) — för evigt. None = gamla
-        # beteendet (chattens jobbpost auto-failar ändå efter 300 s).
+        # beteendet (chattens jobbpost auto-failar ändå efter JOB_TIMEOUT_SECONDS).
         self.vid_uppgivet = vid_uppgivet
         # Namnrymd per driftsättning. UTAN den stod produktionens och
         # spegelns containrar i SAMMA consumer group, och en grupp delar ut
@@ -169,6 +169,32 @@ class ChattStrom:
                 raise
         self._grupp_klar = True
 
+    async def _aterskapa_grupp(self, fel: BaseException) -> bool:
+        """Skapar om consumer-gruppen när Redis säger att den inte finns
+        (NOGROUP). True när den skapades om och läsaren kan fortsätta direkt.
+
+        Gruppen skapas en gång per process (`_grupp_klar`). Startar Redis om
+        utan sina data är både strömmen och gruppen borta, och läsaren fick då
+        NOGROUP på varje varv, för alltid: nya frågor togs emot och lades i en
+        ström som ingen läste, tills api:t startades om (hittat i avbrottsprovet
+        2026-12-01). Gruppen skapas från strömmens början (id "0"), så poster
+        som hann läggas in före den nya gruppen läses också.
+        """
+        if "NOGROUP" not in str(fel):
+            return False
+        self._grupp_klar = False
+        try:
+            await self._sakerstall_grupp()
+        except Exception:  # noqa: BLE001 — Redis krånglar fortfarande: den vanliga vägen tar det
+            return False
+        logger.warning(
+            "Ström %s: consumer-gruppen saknades (Redis har tappat sina data?) och skapades om.",
+            self.stream_key,
+        )
+        # En kort paus, så att ett fel som kommer tillbaka direkt inte snurrar slingan.
+        await asyncio.sleep(0.05)
+        return True
+
     async def enqueue(self, payload: dict[str, Any]) -> str:
         """Lägger ETT jobb i strömmen (chatt- eller leadsjobb — se `stream_key`
         i __init__). Returnerar stream-ID:t."""
@@ -179,6 +205,26 @@ class ChattStrom:
             maxlen=MAXLEN_APPROX,
             approximate=True,
         )
+
+    async def kolangd(self) -> int | None:
+        """Antalet poster som ännu inte lämnats till någon arbetare, eller None
+        när det inte går att säga.
+
+        Läses ur gruppens `lag` (XINFO GROUPS, Redis 7). Redis kan inte alltid
+        räkna ut den, en äldre Redis har inte fältet, och anropet kan falla:
+        allt det ger None, och anroparen ska då ta emot frågan som vanligt. En
+        kölängd som inte går att läsa får aldrig stänga chatten.
+
+        Posterna läses inte (XRANGE): en post kan bära tre bilder à sex megabyte.
+        """
+        try:
+            for grupp in await self.client.xinfo_groups(self.stream_key):
+                if grupp.get("name") == self.group:
+                    lag = grupp.get("lag")
+                    return int(lag) if lag is not None else None
+        except Exception as fel:  # noqa: BLE001 — se docstringen
+            logger.warning("Ström %s: kölängden gick inte att läsa (%s).", self.stream_key, type(fel).__name__)
+        return None
 
     @staticmethod
     def _packa_upp(falt: dict[str, Any]) -> dict[str, Any]:
@@ -366,8 +412,10 @@ class ChattStrom:
                 except asyncio.CancelledError:
                     platser.release()
                     raise
-                except Exception:  # noqa: BLE001 — läsaren får aldrig dö av en Redis-hicka
+                except Exception as fel:  # noqa: BLE001 — läsaren får aldrig dö av en Redis-hicka
                     platser.release()
+                    if await self._aterskapa_grupp(fel):
+                        continue
                     logger.exception("Ström %s: fel i läsaren (%s) — försöker igen om en sekund.", self.stream_key, namn)
                     await asyncio.sleep(1)
                     continue

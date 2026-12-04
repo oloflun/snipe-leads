@@ -12,7 +12,7 @@ import { PRODUKTYTOR, ProduktBilder, type Yta } from "@/components/marketing/Pro
 import { LOFTET } from "@/components/marketing/UspSection";
 import { RESULTAT, RESULTAT_NOT, StatRad } from "@/components/marketing/AgentResultat";
 import { leadsCopy, productCopy, shared, supportCopy } from "@/components/marketing/copy";
-import { imagery, photo } from "@/components/marketing/copy-sections";
+import { imagery, photo, photoSet, photoSizes } from "@/components/marketing/copy-sections";
 
 /**
  * Startsidan, delarna som bara finns på `/` (Anton 2026-11-07).
@@ -93,18 +93,27 @@ const AGENTER: Record<
 const ORDNING: Agent[] = ["leads", "support"];
 
 /** `*ord*` blir det markerade ordet i textsäker ockra, som `Display` i LandingPhoto. */
-function Markerad({ text: varde }: Readonly<{ text: string }>) {
+function Markerad({ text: varde, klass = "italic-disp text-warning" }: Readonly<{ text: string; klass?: string }>) {
+  // Det markerade ordet och skiljetecknet direkt efter hålls ihop och bryts aldrig inuti
+  // (whitespace-nowrap). Annars kan webbläsaren bryta mitt i ordet; SplitText lägger då hela
+  // ordet på raden där det börjar och punkten ensam på nästa, och raden (nowrap) blir bredare
+  // än sin mask och klipps: "hela vä" på startsidan, uppmätt 427 mot 363 px (2026-11-30).
+  const delar = varde.split(/\*([^*]+)\*/g);
   return (
     <>
-      {varde.split(/\*([^*]+)\*/g).map((del, i) =>
-        i % 2 === 1 ? (
-          <span key={i} className="italic-disp text-warning">
-            {del}
-          </span>
-        ) : (
-          <span key={i}>{del}</span>
-        )
-      )}
+      {delar.map((del, i) => {
+        if (i % 2 === 1) {
+          const tecken = (delar[i + 1] ?? "").match(/^[.,!?:;…]+/)?.[0] ?? "";
+          return (
+            <span key={i} className="whitespace-nowrap">
+              <span className={klass}>{del}</span>
+              {tecken}
+            </span>
+          );
+        }
+        const fore = i > 0 ? (del.match(/^[.,!?:;…]+/)?.[0] ?? "") : "";
+        return <span key={i}>{del.slice(fore.length)}</span>;
+      })}
     </>
   );
 }
@@ -113,8 +122,9 @@ function Markerad({ text: varde }: Readonly<{ text: string }>) {
 
 /**
  * En agents yta i hjälten. Tre lager, ett per rörelse (F-030): figuren glider in,
- * `.svav-flyt` svävar i vila och `.svav-lut` lutar sig mot pekaren. Texten under
- * står still, så att ytan läses som den som svävar.
+ * `.svav-flyt` svävar i vila och `.svav-lut` lyfts under pekaren, båda bara i höjdled
+ * och på hela bildpunkter så att ytans text står skarp. Texten under står still, så att
+ * ytan läses som den som svävar.
  */
 function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
   const { text, locale } = useLocale();
@@ -150,7 +160,7 @@ function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
           <a
             href={`#${a.ankare}`}
             aria-label={text(a.lasMerOm)}
-            className="focus-ring inline-flex min-h-11 items-center rounded-input text-[0.9375rem] font-medium text-paper-muted underline underline-offset-4 transition-colors hover:text-paper"
+            className="focus-ring inline-flex min-h-11 items-center rounded-input text-[0.9375rem] font-medium text-paper underline decoration-paper/50 underline-offset-4 transition-colors hover:decoration-paper"
           >
             {text(COPY.lasMer)}
           </a>
@@ -171,6 +181,8 @@ export function HemHjalte() {
       <img
         data-mo="hero-img"
         src={photo(imagery.hero.src)}
+        srcSet={photoSet(imagery.hero.src)}
+        sizes={photoSizes.hjalte}
         alt={text(imagery.hero.alt)}
         className="absolute inset-x-0 top-0 h-[420px] w-full bg-ink object-cover object-center md:h-full"
         fetchPriority="high"
@@ -390,7 +402,8 @@ export function HemGranser() {
           data-mo="lines"
           className="max-w-[22ch] font-display text-[clamp(1.875rem,3.6vw,2.875rem)] font-semibold leading-[1.06] tracking-[-0.028em]"
         >
-          {text(leadsCopy.limitsHeading)}
+          {/* Mörkt band: ochra är accenten här (DESIGN.md, 7,56:1 mot --ink); --warning är för ljus grund. */}
+          <Markerad text={text(leadsCopy.limitsHeading)} klass="italic-disp text-ochre" />
         </h2>
         <div className="mt-10 grid grid-cols-1 gap-x-14 gap-y-10 md:grid-cols-2">
           {ORDNING.map((agent) => (

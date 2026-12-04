@@ -1,0 +1,518 @@
+/*
+ * Snajp CRM: det Personer, Synk och Utvecklare behöver utöver crm.css.
+ * Bara Snajps tokens: oklch(var(--token)), aldrig en färg skriven för hand.
+ */
+
+/* Rund avatar 48 i personens panel: samma initialstorlek som bolagets. */
+.crm-avatar-rund .astryx-avatar-fallback {
+  font-size: 17px;
+}
+
+/* Panelens fokusmål vid öppning: tar fokus utan att rita en ring runt innehållet. */
+.crm-autofokus:focus,
+.crm-autofokus:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Systemets platta på anslutningskortet och i körningens panel. */
+.crm-avatar-system .astryx-avatar-fallback {
+  font-size: 14px;
+  border-radius: 12px;
+}
+
+/*
+ * En tabell som står i en yta på sidan (Synk, Utvecklare): samma anatomi som
+ * Bolags tabell, i en rundad ram med hårlinje i stället för kant i kant med bladet.
+ */
+.crm-tabellram {
+  overflow: hidden;
+  border-radius: 16px;
+  background-color: oklch(var(--paper));
+  box-shadow: inset 0 0 0 1px oklch(var(--ink) / 0.09);
+}
+.crm-tabellram .crm-tabell thead th {
+  background-color: oklch(var(--paper));
+}
+
+/* En tabell utan kryssrutor: foten börjar i första kolumnens textlinje. */
+.crm-tabell.crm-tabell-utan-val .crm-raknefot {
+  padding-inline: var(--crm-kant);
+}
+
+/* Rubriken över en del av sidan: Geist halvfet, som översiktens kort. */
+.crm-delrubrik {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: oklch(var(--ink));
+}
+
+/* Ett tal i körningens panel: etikett dämpad, talet i Fraunces. */
+.crm-talruta {
+  border-radius: 12px;
+  background-color: oklch(var(--ink) / 0.04);
+  padding: 10px 12px;
+}
+
+/* En rad att rätta: ikonen på en ockraplatta, texten, och var posten låg. */
+.crm-rattarad + .crm-rattarad {
+  border-top: 1px solid oklch(var(--ink) / 0.07);
+}
+
+/* Adminens växel mellan hela rapporten och kundens nivå, överst i körningens panel. */
+.crm-nivavaxel {
+  background-color: oklch(var(--ink) / 0.04);
+}
+
+/* Den nya nyckeln: en kodruta som bryter raden var som helst. */
+.crm-nyckelruta {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  word-break: break-all;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background-color: oklch(var(--paper));
+  box-shadow: inset 0 0 0 1px oklch(var(--ochre) / 0.35);
+  color: oklch(var(--ink));
+}
+
+/* Anslutningskortet: hela kortet lugnt, menyn i hörnet. */
+.crm-anslutning.astryx-card {
+  border-color: oklch(var(--ink) / 0.09);
+}
+/* Kortet "Ny anslutning" sist i rutnätet: streckad ram, platta vid hovring. */
+.crm-nytt-kort {
+  display: flex;
+  min-height: 180px;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1.5px dashed oklch(var(--ink) / 0.16);
+  color: oklch(var(--ink-muted));
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: background-color 100ms var(--ease-out), color 100ms var(--ease-out), border-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-nytt-kort:not([aria-disabled="true"]):hover {
+    background-color: oklch(var(--ink) / 0.03);
+    border-color: oklch(var(--ink) / 0.26);
+    color: oklch(var(--ink));
+  }
+}
+.crm-nytt-kort:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+/* Läsrollen och kundbesöket (useSkrivratt, Skrivknapp i kit): kortet står kvar och går att fokusera, men inte att trycka. */
+.crm-nytt-kort[aria-disabled="true"],
+.crm-tavla-lagg-till[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.crm-anslutning-pausad {
+  background-color: oklch(var(--ink) / 0.02);
+}
+
+/*
+ * Affärstavlan: stegen som kolumner, affärerna som kort. Kolumnen är en tvättad
+ * yta (som bladets bakgrund), kortet ett blad med hårlinje. Tavlan fyller
+ * bladets höjd och rullar i sidled inuti det, med rullningslisten längst ned i
+ * bladet; varje kolumn rullar sina kort själv (Antons punkt 6, 2026-11-28).
+ * Sidan själv rullar aldrig i sidled.
+ */
+.crm-tavla {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  align-items: flex-start;
+  gap: 12px;
+  overflow: auto hidden;
+  padding: 16px 24px 16px;
+  scroll-padding-inline: 24px;
+  overscroll-behavior-x: contain;
+}
+/* Tom yta går att dra i: tavlan följer musen (tavlarullning.ts). */
+@media (hover: hover) and (pointer: fine) {
+  .crm-tavla {
+    cursor: grab;
+  }
+}
+.crm-tavla[data-panorerar] {
+  cursor: grabbing;
+  user-select: none;
+}
+.crm-tavla-kolumn {
+  display: flex;
+  width: 288px;
+  max-height: 100%;
+  min-height: 0;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 16px;
+  background-color: oklch(var(--ink) / 0.035);
+  padding: 8px;
+  transition: background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+}
+/* Korten i ett steg. En tom lista har höjd nog att släppa ett kort i. */
+.crm-tavla-kortlista {
+  display: flex;
+  min-height: 8px;
+  flex-direction: column;
+  gap: 8px;
+  /* Kolumnens kort rullar inuti kolumnen; huvudet och Lägg till står kvar. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin: -2px -4px;
+  padding: 2px 4px;
+}
+.crm-tavla-kolumn[data-mal="true"] {
+  background-color: oklch(var(--ochre) / 0.1);
+  box-shadow: inset 0 0 0 1.5px oklch(var(--ochre) / 0.5);
+}
+.crm-tavla-huvud {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 2px 8px;
+}
+.crm-tavla-kort {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 12px;
+  background-color: oklch(var(--paper));
+  box-shadow: inset 0 0 0 1px oklch(var(--ink) / 0.09), 0 1px 2px oklch(var(--seal) / 0.05);
+  padding: 12px;
+  text-align: left;
+  color: oklch(var(--ink));
+  cursor: pointer;
+  transition: box-shadow 120ms var(--ease-out), transform 120ms var(--ease-out), opacity 120ms var(--ease-out);
+}
+.crm-tavla-kort[draggable="true"] {
+  cursor: grab;
+}
+.crm-tavla-kort[data-dras="true"] {
+  opacity: 0.45;
+}
+.crm-tavla-kort[data-vald="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--focus-outline-color), 0 6px 16px oklch(var(--seal) / 0.08);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-tavla-kort:hover {
+    box-shadow: inset 0 0 0 1px oklch(var(--ink) / 0.16), 0 6px 16px oklch(var(--seal) / 0.08);
+  }
+}
+.crm-tavla-kort:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+/* Var kortet hamnar när det släpps: en ockralinje mellan korten. */
+.crm-tavla-slapp {
+  height: 3px;
+  flex: none;
+  border-radius: 999px;
+  background-color: oklch(var(--ochre));
+}
+.crm-tavla-lagg-till {
+  display: flex;
+  min-height: 36px;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: oklch(var(--ink-muted));
+  transition: background-color 100ms var(--ease-out), color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-tavla-lagg-till:not([aria-disabled="true"]):hover {
+    background-color: oklch(var(--ink) / 0.06);
+    color: oklch(var(--ink));
+  }
+}
+.crm-tavla-lagg-till:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+/* Telefon: stegen under varandra över hela bredden, och 44 px att trycka på. */
+@media (max-width: 639.98px) {
+  .crm-tavla {
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: visible;
+    padding: 12px 16px 24px;
+  }
+  .crm-tavla-kolumn {
+    max-height: none;
+  }
+  .crm-tavla-kortlista {
+    overflow: visible;
+  }
+  .crm-tavla-kolumn {
+    width: 100%;
+  }
+  .crm-tavla-lagg-till {
+    min-height: 44px;
+  }
+}
+
+/* Stegen på tavlan (Stegdialog): en rad per steg med hårlinje emellan. Flyttknapparna, namnet,
+   sannolikheten, typen och papperskorgen står på en rad; på telefon står sannolikheten och typen på en egen rad under namnet. */
+.crm-stegrad {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 88px 148px auto;
+  grid-template-areas: "flytt namn tal typ bort";
+  align-items: start;
+  gap: 8px;
+  padding-block: 10px;
+}
+.crm-stegrad + .crm-stegrad {
+  border-top: 1px solid oklch(var(--ink) / 0.07);
+}
+.crm-stegrad-flytt {
+  grid-area: flytt;
+  display: inline-flex;
+  padding-top: 2px;
+}
+.crm-stegrad-namn {
+  grid-area: namn;
+  min-width: 0;
+}
+.crm-stegrad-tal {
+  grid-area: tal;
+  position: relative;
+}
+/* Procenttecknet står i fältets högerkant: fältets etikett är dold, så enheten måste synas. */
+.crm-stegrad-tal::after {
+  content: "%";
+  position: absolute;
+  inset-block: 0;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  color: oklch(var(--ink-muted));
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+/* Med ett fel står felets ikon i fältets högerkant: tecknet viker undan, och felraden säger intervallet. */
+.crm-stegrad-tal[data-fel]::after {
+  display: none;
+}
+.crm-stegrad-typ {
+  grid-area: typ;
+}
+.crm-stegrad-bort {
+  grid-area: bort;
+  padding-top: 2px;
+}
+@media (max-width: 639.98px) {
+  /* Flyttknapparna, namnet och papperskorgen på en rad, sannolikheten och typen under: typens ord ryms då hela. */
+  .crm-stegrad {
+    grid-template-columns: 88px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "flytt namn bort"
+      "tal typ typ";
+  }
+}
+
+/* Uppgiftens titel öppnar Ändra. En tunn, prickad linje säger det också på pekskärm, där inget hovras. */
+.crm-uppgiftstitel {
+  text-decoration: underline dotted oklch(var(--ink) / 0.35);
+  text-underline-offset: 4px;
+  border-radius: 4px;
+}
+.crm-uppgiftstitel.line-through {
+  text-decoration: line-through;
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-uppgiftstitel:hover {
+    text-decoration-style: solid;
+    text-decoration-color: oklch(var(--ink));
+  }
+}
+.crm-uppgiftstitel:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+@media (max-width: 639.98px) {
+  .crm-uppgiftstitel {
+    padding-block: 6px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Iris inställningar (steg 4.5): val som gäller direkt står under varandra med
+ * en hårlinje emellan (installningar/iris/delar.tsx: Vaxelrad).
+ * ------------------------------------------------------------------------- */
+.crm-vaxelrad + .crm-vaxelrad {
+  border-top: 1px solid oklch(var(--ink) / 0.07);
+}
+
+/* ---------------------------------------------------------------------------
+ * Tråd- och inkorgsvyn (steg 4.6, Tradvy.tsx): listan till vänster med en
+ * hårlinje mot tråden, raderna med samma platta som sidofältets valda post.
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1024px) {
+  .crm-tradlista {
+    border-right: 1px solid oklch(var(--ink) / 0.08);
+  }
+}
+.crm-tradrad {
+  color: inherit;
+  transition: background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-tradrad:hover {
+    background-color: oklch(var(--ink) / 0.04);
+  }
+}
+.crm-tradrad.crm-tradrad-vald {
+  background-color: oklch(var(--ink) / 0.07);
+}
+.crm-tradrad:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Redigerbara celler (steg 4.9, Cellfalt.tsx): Astryx fält utan ram tills
+ * pekaren eller fokus når dem, så att raden läses som en tabell. Fokus och fel
+ * behåller fältets egen ring och färg.
+ * ------------------------------------------------------------------------- */
+.crm-cellfalt {
+  padding-inline: 6px;
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  transition: border-color 100ms var(--ease-out), background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-cellfalt:hover {
+    border-color: oklch(var(--ink) / 0.16);
+    background-color: oklch(var(--paper));
+  }
+}
+.crm-cellfalt:focus-within {
+  border-color: oklch(var(--ink) / 0.28);
+  background-color: oklch(var(--paper));
+}
+.crm-cellfalt[aria-invalid="true"],
+.crm-cellfalt:has([aria-invalid="true"]) {
+  border-color: oklch(var(--danger));
+}
+.crm-cellfalt input,
+.crm-cellfalt textarea {
+  min-width: 0;
+  width: 100%;
+}
+/* Ett värde som inte ryms slutar med en ellips tills fältet får fokus. */
+.crm-cellfalt input:not(:focus) {
+  text-overflow: ellipsis;
+}
+.crm-cellfalt-fritext textarea {
+  field-sizing: content;
+  max-height: 8rem;
+}
+
+/* Cellens andra rad: org.nr under namnet, mejlet under personen. */
+.crm-cellfalt-dampad input {
+  font-size: 0.8125rem;
+  color: oklch(var(--ink-muted));
+}
+.crm-cellfalt-dampad:focus-within input {
+  color: oklch(var(--ink));
+}
+
+/* Säljlistans status som platta på raden (LK-117): objektfärgens 6 procent, på kortet och i tabellen. */
+.crm-saljrad-salt,
+.crm-tabell tbody tr[data-saljstatus="salt"] { background-color: oklch(var(--moss) / 0.06); }
+.crm-saljrad-signering,
+.crm-tabell tbody tr[data-saljstatus="signering"] { background-color: oklch(var(--chart-blue) / 0.06); }
+.crm-saljrad-nej,
+.crm-tabell tbody tr[data-saljstatus="nej"] { background-color: oklch(var(--danger) / 0.05); }
+.crm-saljrad-ej_svar,
+.crm-tabell tbody tr[data-saljstatus="ej_svar"] { background-color: oklch(var(--ochre) / 0.09); }
+
+/* ---------------------------------------------------------------------------
+ * Inställningsskalet (steg 5.1, installningar/Installningsskal.tsx): undermenyn
+ * till vänster i bladet med en hårlinje mot sektionen, och gruppernas namn i
+ * kolumnrubrikens form (13 px halvfet, dämpad, ingen versal).
+ * ------------------------------------------------------------------------- */
+@media (min-width: 768px) {
+  .crm-installningsmeny {
+    border-right: 1px solid oklch(var(--ink) / 0.08);
+  }
+}
+.crm-installningsgrupp {
+  display: block;
+  padding-inline: 12px;
+  padding-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: oklch(var(--ink-muted));
+}
+
+/* ---------------------------------------------------------------------------
+ * Chattvyn (steg 5.8, Chattvy.tsx): bubblorna i flödet. Den egna frågan i bläck
+ * till höger, agentens svar på den tvättade ytan med hårlinje (som crm-kallkort),
+ * en medarbetares svar i mossa och ett besked från systemet tonat i varningsfärg.
+ * Hörnet mot avsändaren är mindre, så att man ser vem som talar.
+ * ------------------------------------------------------------------------- */
+.crm-bubbla {
+  max-width: min(85%, 40rem);
+  border-radius: 16px;
+  padding: 10px 14px;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  color: oklch(var(--ink));
+}
+.crm-bubbla-egen {
+  background-color: oklch(var(--ink));
+  color: oklch(var(--paper));
+  border-bottom-right-radius: 6px;
+}
+.crm-bubbla-agent {
+  background-color: oklch(var(--ink) / 0.04);
+  box-shadow: inset 0 0 0 1px oklch(var(--ink) / 0.07);
+  border-bottom-left-radius: 6px;
+}
+.crm-bubbla-medarbetare {
+  background-color: oklch(var(--moss) / 0.08);
+  box-shadow: inset 0 0 0 1px oklch(var(--moss) / 0.22);
+  border-bottom-left-radius: 6px;
+}
+.crm-bubbla-system {
+  background-color: oklch(var(--danger) / 0.07);
+  box-shadow: inset 0 0 0 1px oklch(var(--danger) / 0.18);
+  color: oklch(var(--ink2));
+}
+/* Fältet växer med texten upp till omkring sex rader, sedan rullar det. */
+.crm-chattfalt textarea {
+  field-sizing: content;
+  min-height: 1.5rem;
+  max-height: 9.5rem;
+  resize: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Kön (steg 5.10, Ko.tsx): ockrans linje överst på en kö som väntar på en
+ * människa och inte är tom (det eskalerade), som i dagens Att göra.
+ * ------------------------------------------------------------------------- */
+.crm-kokort-larm.astryx-card {
+  box-shadow: inset 0 2px 0 0 oklch(var(--ochre));
+}

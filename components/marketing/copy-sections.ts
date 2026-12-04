@@ -85,24 +85,24 @@ const leads: SectionCopy = {
   },
   objections: [
     {
-      q: { sv: "Blir det inte bara mer AI-spam?", en: "Is this not just more AI spam?" },
+      q: { sv: "Hur skiljer sig det här från massutskick?", en: "How is this different from mass emailing?" },
       a: {
-        sv: "Agenterna skickar personliga och professionella mail till noggrant utvalda kunder. Du är alltid den som trycker godkänn och skicka.",
-        en: "The agents write personal, professional emails to carefully chosen companies. You are always the one who presses approve and send."
+        sv: "Iris väljer bolag utifrån er målgrupp, och varje mejl är skräddarsytt för varje bolag. Ni bestämmer hur mycket som skickas automatiskt, och de tre första utskicken granskar ni alltid.",
+        en: "Iris selects companies from your target audience, and every email is tailored to each company. You decide how much is sent automatically, and you always review the first three sends."
       }
     },
     {
       q: { sv: "Var kommer uppgifterna ifrån?", en: "Where does the data come from?" },
       a: {
-        sv: "Öppna källor: bolagets egen webbplats, platsannonser, pressmeddelanden.",
-        en: "Public sources: the company's own site, job ads, press releases."
+        sv: "Urvalet görs ur bolagsregistret, efter bransch, ort och storlek. Kontaktuppgifter och det mejlet bygger på hämtas från bolagets egen webbplats. Uppgifter om privatpersoner används inte.",
+        en: "The selection is made from the company register, by industry, location and size. Contact details and what the email builds on come from the company's own website. Information about private individuals is not used."
       }
     },
     {
-      q: { sv: "Vad händer med kunduppgifterna?", en: "What happens to customer data?" },
+      q: { sv: "Hur hanteras kunduppgifterna?", en: "How is customer data handled?" },
       a: {
-        sv: "Det är aldrig publikt utan det är bara ni och vi som samlar in kunddata för att förbättra och träna agenterna utifrån ert bolag.",
-        en: "It is never public. Only you and we collect customer data, and it is used to improve and train the agents around your business."
+        sv: "Uppgifterna lagras inom EU och används bara för att agenterna ska arbeta för er räkning. Mer om hur vi hanterar data står i integritetspolicyn.",
+        en: "The data is stored in the EU and used only for the agents to work on your behalf. More on how we handle data is in the privacy policy."
       }
     }
   ]
@@ -152,10 +152,10 @@ const support: SectionCopy = {
   },
   objections: [
     {
-      q: { sv: "Hittar den på svar?", en: "Does it invent answers?" },
+      q: { sv: "Kan supportagenten svara fel?", en: "Can the support agent answer wrongly?" },
       a: {
-        sv: "Nej. Den söker i er kunskapsbas och svarar bara på det den hittar täckning för. Finns inte underlaget lämnas ärendet vidare till en människa i stället.",
-        en: "No. It searches your knowledge base and answers only where it finds cover. Without the material, the case goes to a person instead."
+        sv: "Agenten svarar bara på det som har stöd i er kunskapsbas. När underlaget inte räcker lämnas ärendet till en handläggare hos er i stället för att agenten gissar.",
+        en: "The agent answers only what your knowledge base supports. When the material is not enough, the case goes to someone on your team instead of the agent guessing."
       }
     },
     {
@@ -168,8 +168,8 @@ const support: SectionCopy = {
     {
       q: { sv: "Märker kunden att det är en agent?", en: "Can the customer tell it is an agent?" },
       a: {
-        sv: "Ja, och det är meningen. Svaret är märkt. Att dölja det skulle spara en sekund och kosta förtroendet.",
-        en: "Yes, and that is deliberate. The reply is labelled. Hiding it would save a second and cost the trust."
+        sv: "Ja. Varje svar är märkt som skrivet av en AI-agent, så att kunden vet vem som svarar.",
+        en: "Yes. Every reply is labelled as written by an AI agent, so the customer knows who is answering."
       }
     }
   ]
@@ -331,3 +331,35 @@ export const imagery = {
 export function photo(src: string): string {
   return src;
 }
+
+/**
+ * Smalare varianter av fotona, så att en telefon inte hämtar ett 2000 px brett
+ * original för en bild som visas 600 px bred. Skapade med ImageMagick ur
+ * originalen (`-resize <w>x -quality 78`), se public/photos/ATTRIBUTION.md.
+ * `full` är originalets bredd; `w`-talen är det webbläsaren väljer efter.
+ */
+const SMALA: Record<string, { fil: string; w: number; full: number }> = {
+  "/photos/goteborg-golden.webp": { fil: "/photos/goteborg-golden-1280.webp", w: 1280, full: 2200 },
+  "/photos/haga.webp": { fil: "/photos/haga-1100.webp", w: 1100, full: 2000 },
+  "/photos/facade.webp": { fil: "/photos/facade-1200.webp", w: 1200, full: 2000 },
+  "/photos/desk.webp": { fil: "/photos/desk-900.webp", w: 900, full: 1762 }
+};
+
+/** `srcSet` för ett foto, eller undefined för en bild utan smal variant. */
+export function photoSet(src: string): string | undefined {
+  const smal = SMALA[src];
+  return smal ? `${smal.fil} ${smal.w}w, ${src} ${smal.full}w` : undefined;
+}
+
+/**
+ * `sizes` per plats på sidan: hur bred bilden faktiskt RITAS, inte hur bred
+ * rutan är. Alla fyra är beskurna med object-cover, så ett högt och smalt
+ * utsnitt ritar bilden bredare än skärmen (hjälten på mobil är 420 px hög och
+ * därmed 630 px bred). Fotona med parallax ritas dessutom 12 % större.
+ */
+export const photoSizes = {
+  hjalte: "(max-width: 767px) 630px, (max-aspect-ratio: 3/2) 150vh, 100vw",
+  gata: "(max-width: 767px) 640px, 1010px",
+  band: "(max-width: 767px) 620px, 100vw",
+  bord: "112vw"
+} as const;

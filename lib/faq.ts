@@ -180,15 +180,16 @@ export const FAQ: FaqPost[] = [
     svar: [
       {
         sv:
-          "Priserna per plan står på prissidan. Vilket paket som passar beror på hur många " +
-          "agenter ni vill använda och hur stor volym ni har, och det är den frågan en demo " +
-          "är till för.",
+          "Vi avtalar paket och pris utifrån ert behov och er verksamhet: vilka agenter ni " +
+          "använder och vilken volym ni har. Vi går igenom det på en demo, och därefter får ni " +
+          "ett prisförslag.",
         en:
-          "The price per plan is listed on the pricing page. Which package fits depends on how " +
-          "many agents you want and what volume you have, and that is what a demo is for."
+          "We agree on package and price based on your needs and your business: which agents " +
+          "you use and what volume you have. We go through it in a demo, and afterwards you " +
+          "receive a price proposal."
       }
     ],
-    lank: { etikett: { sv: "Se priser och planer", en: "See pricing and plans" }, href: "/#priser" }
+    lank: { etikett: { sv: "Boka en demo", en: "Book a demo" }, href: "/boka-demo" }
   },
   {
     id: "gratis-period",

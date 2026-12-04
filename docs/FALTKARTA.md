@@ -1,7 +1,8 @@
 # Fältkartan: vilket fält ändrar vad
 
 Varje ifyllbart fält i produkten, var det lagras, vem som läser det, och **var i
-prompten det hamnar**. Läget per 2026-08-24, efter migration 049.
+prompten det hamnar**. Läget per 2026-08-24, efter migration 049. Kunskapsbasens
+säljfakta och Hjälprutans tabeller är tillagda 2026-11-25 (migration 153, 156 och 157).
 
 Kartan finns för att frågan "jag ändrade X, varför hände ingenting?" hade fyra
 olika svar och inget ställe att slå upp dem på. Tre av svaren var buggar.
@@ -54,8 +55,18 @@ ett svar som inte är modellens omskrivning.
 | Röstdokument (SOUL) | `/settings/soul` · `/admin/kunder/<id>` | `agent_context_docs` kind=`soul` | `leads/soul.py:load_soul` | user, wrappad |
 | Affärskontext | `/settings/affarskontext` · `/admin/kunder/<id>` | `agent_context_docs` kind=`product_marketing` | `leads/context_pack.py` (leads), `agent/support_agent.py` (support) | user, wrappad |
 | Kunskapsbas | `/settings/kunskapsbas` | `ss_knowledge_base` | `storage.search_kb` | user, **enda faktakällan** |
+| Kunskapsbas, säljfakta | `/settings/kunskapsbas`, kategorin Erbjudande och säljfakta | `ss_knowledge_base` category=`salj` (migration 153) | `leads/context_pack.py:_kb_salj` (leads), dessutom `storage.search_kb` som alla artiklar | user, i kontextpaketet under "Kundens egna fakta ur kunskapsbasen", **inte** inramad |
+| Förslag till kunskapsbasen | `/settings/kunskapsbas` (skanningen) · Hjälprutan (ur samtalet) | `ss_kb_forslag`, med `kalla` (`skanning`/`chatt`/`agent`), `kalla_ref` och `skapad_av` (migration 157) | ingen agent: bara kundens beslut lägger till en artikel (INV-LEARN-001) | når **aldrig** prompten |
 | Tonläge | `/admin/kunder/<id>` | `agent_configs.tone` | `agent/support_agent.py` | user (ärendekontext) |
 | Kanalton (default) | — (seed) | `ss_channel_configs.tone` | samma | user (ärendekontext) |
+
+**Säljfakta når leadskedjan bara när kunden lagt till dem.** `_kb_salj` läser
+`list_kb`, alltså kundens tillagda artiklar i kategorin `salj`, och hoppar över
+en artikel vars `giltig_till` passerat. Ett förslag i `ss_kb_forslag` som
+kunden inte lagt till läses aldrig. Texten ramas inte in, med flit: kunden har
+granskat den, och ramens slumpade id hade annars blivit siffror i
+grundningsgrindens tillåtna mängd. Ärendenas fack rörs inte: triagen får
+aldrig välja `salj` (`config.CATEGORIES` mot `config.KB_CATEGORIES`).
 
 Tonen har två källor med en tydlig ordning: kundens egen `agent_configs.tone`
 vinner, kanalens `ss_channel_configs.tone` gäller när den är tom.
@@ -81,10 +92,18 @@ missförstånd — man ändrar dem och letar sedan efter en skillnad i texten.
 | Fackregler | `/settings/regler` | `ss_category_rules` | `auto` / `draft` / `escalate` per fack (`api/rules.py`) |
 | Ärendetaxonomi | — | `agent_configs.taxonomy` | vilka fack som är giltiga; hamnar även i ärendekontexten |
 | Inkorgar | `/settings/mailboxes` | `ss_inboxes` | vilka adresser som läses |
-| Notiser | `/settings/notiser` | `notification_preferences` | per **användare**, inte per arbetsyta |
+| Notiser | `/settings/notiser`, Inställningar › Notiser | `notification_preferences` (händelserna `lead`, `escalation`, `meeting`, `account_mail`, migration 176); utskicken i `notis_utskick` | per **användare**, inte per arbetsyta. Läses av `snajp-support/app/notifications/kundnotis.py`: varje användare i arbetsytan får mejl om ett positivt svar (Nytt lead), en eskalering i mejl eller chatt, ett bokat möte (del E) och ett kontomejl från en leverantör, efter sin egen rad; saknad rad ger standarden (alla på). Ett mejl per användare, händelse och objekt, högst fem i timmen, inget från en spegel. Mejlet bär aldrig kundens kunders text |
 | Tema | `/settings/tema` | cookie | bara den här webbläsaren |
 | Plan och tillägg | `/settings/billing`, `/settings/addons` | `workspaces.products`, `.addons` | vilka vyer och produkter som finns |
 | Spårningsnivå | — | `agent_configs.settings.trace_verbose` | om `agent_runs.step_log` bär hela prompttexten |
+| Avsändaren på ett svar och trådens svarsadress | ingen yta: sätts ur mejlets avsändarrad (inkorgen) eller `POST /api/leads/svar` (`avsandare_epost`, `avsandare_namn`) | `outreach_messages.avsandare_epost`/`avsandare_namn`, `outreach_threads.svarsadress`/`svarsnamn` (migration 175) | vart Iris svar och nästa utskick i tråden går (`get_outreach_thread` → `mottagare`, `leads/svarsadress.py`), vilken adress send_guard och avregistreringslänken gäller, och att en avregistrering spärrar avsändaren (INV-SVAR-001). Visas i konversationen och som Svarade senast i leadets panel. Leadets kontakt ändras aldrig. Når ingen prompt |
+| Svarets Message-ID | ingen yta: sätts ur inkorgens mejl (`provider_message_id`, bara formen `<...@...>`) | `outreach_messages.rfc_message_id` (migration 178) | In-Reply-To och References på Iris svar och mötets bekräftelse i samma tråd (`scheduler.tradningsheaders`), så att de hamnar i prospektets tråd. Nollas med avsändaren vid radering. Når ingen prompt |
+| Mötet som post och förhandlingen om tid | tråden i Konversationer (mötet som kort, etiketten Tid förhandlas), leadets panel under status, Samtal och stegbytet Möte bokat (frivillig tid) | `lead_moten`, `lead_mote_tider` och `outreach_messages.mote_data` (migration 179) | att Möte bokat betyder en bekräftad tid (`leads/moten.py`, INV-MOTE-002), talet Möten bokade, mötets bekräftelse med kalenderfil och notisen Bokat möte. Deltagaren är trådens svarsadress eller kontakt (del A), aldrig en adress modellen läst ut. Kaskaderar med prospektet. Tiderna och prospektets ordagranna uttryck når klassningens prompt som en del av svaret, inget annat |
+| Kalenderkopplingen | Inställningar › Kalender (gäller bara den inloggade) | `kalenderkopplingar` (migration 181): kund, användare, leverantör, kontots adress (`konto_epost`), behörigheter, nycklarna krypterade med INTEGRATION_NYCKEL (`nycklar`), läge och felkod; `kalender_tillstand` (engångs, tio minuter, PKCE-verifieraren krypterad) | om Snajp får läsa användarens upptagna tider och skapa, flytta och ställa in Snajps egna möten i kalendern (`snajp-support/app/kalender/`). Per **användare**. Upptagen tid läses som intervall, aldrig ämnen, deltagare eller text; inget ur kalendern når en prompt eller en språkmodell. Raderas vid Koppla från (Google återkallas först), med användaren (`on delete cascade` från `auth.users`) och när användaren inte längre hör till kunden. Synkas aldrig till development |
+| Mötets händelse i kalendern | ingen egen yta: mötet i tråden och i Kalender | `lead_moten.extern_leverantor`, `extern_id`, `vard_user_id`, `plats` (länken till Teams eller Meet) och `kalender_utskick` (migration 182) | vilken händelse i värdens kalender mötet är, och sändkön för inbjudan, flytt och avbokning (`kalender/utskick.py`, INV-MOTE-001). Kaskaderar med mötet och prospektet |
+| Mötesinställningar | Inställningar › Målgrupp och automation › Överlämning: `PUT /api/leads/config` (`moten`) | `agent_configs.settings.moten` (leads) | vem som håller mötena (`vard_user_id`, del F: annars ägaren; mötet skapas i den personens kalender), tidszon, mötets längd, mötestider (dagar, från, till) och förvald form för Iris tidsförslag och kodens tolk av tidsuttryck (`leads/moten.py:normalisera`). Standard Europe/Stockholm, 30 minuter, vardagar 9–16. Når ingen prompt utom som datum och tidszon i klassningen |
+| Felrapport (plattformsärende) | Hjälprutan · `/admin`, Kunder › Fel & eskaleringar › Felrapporter (Snajps svar och läge) | `plattformsarenden` och `plattformsarende_handelser` (migration 156), utan `tenant_id` | ett ärende med nummer och förlopp som finns kvar efter omladdning. Rapportör, arbetsyta, vy och roll sätts av Next-servern ur sessionen, aldrig ur kroppen. Lägesbilden `lage` (migration 180) bär bara uppräkningar och sant eller falskt: paket, tillägg, roll, testkonto, vy, språk, sidans val och sorten på en öppen panel, aldrig ett id eller namn. Samma lägesbild går i hjälpens chatt till hjälpagentens prompt som rader ur fasta tabeller (`snajp_hjalp.lageblock`) och lagras inte där utöver körningens steglogg. Nås bara utan tenantkontext, under hjälpens nyckel eller master-nyckeln (INV-HJALP-001, INV-HJALP-002); `synlig_for_kund` skiljer kundens förlopp från Snajps anteckningar. Når ingen kunds prompt |
+| Kodande agentens varv | `/admin`, Kunder › Fel & eskaleringar › Felrapporter (spåret och Stoppa); kunden ser bara stegen i Hjälp och fel › Mina ärenden | `ka_varv` (migration 183) och `plattformsarenden.kalla` | ett varv per försök: läge, gren, ändringsbegäran, version, grindens och granskarens utslag, nycklar till bilder i Snajps lagring, förhandsvisningens adress, kostnad och eskaleringskod. `underlag` är modellstegets tvättade underlag (steg, väntat, faktiskt, kategori, sidans namn ur den fasta tabellen och lägesbilden) efter kodens kontroll av adresser, nummer och namn; det kan ändå bära rester av kundens text och raderas med ärendet (`on delete cascade`, `scripts/gdpr_radera.py` KASKAD). `kalla` är kund eller system; dirigenten tar bara kund. Samma radskydd som plattformsärendena. Når ingen kunds prompt; underlaget når den kodande agenten först när dirigenten är påslagen (`KA_PA`, av) |
 
 ---
 

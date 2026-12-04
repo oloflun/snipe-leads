@@ -19,32 +19,51 @@ import asyncio
 from .api import (
     admin,
     admin_flytt,
+    admin_gallring,
     admin_konvertera,
     admin_ombedom,
     admin_utkastsvep,
+    admin_webbpool,
     admin_kunddata,
+    admin_crm,
     admin_listor,
+    admin_plattformsarenden,
     admin_profil,
     analytics,
     bookkeeping,
     chat,
     chattar,
+    crm,
+    crm_v1,
     demo,
+    demoforfragningar,
     drafts,
+    drift,
+    felrapporter,
+    hjalp,
     inbox,
     integrationer,
+    kalender,
+    kalenderkoppling,
     kanaler,
     kb,
+    kunskap_v1,
     keys,
     kvitton,
+    lagesbild,
     leads,
+    leads_autopilot,
     leads_kampanjer,
+    leads_konversationer,
     leads_massatgard,
     leads_suite,
+    leads_uppfoljningar,
+    plattformsarenden,
     rules,
     sending_domains_api,
     support_config,
     support_oversikt,
+    testlage_api,
     tickets,
     triage,
     usage,
@@ -154,6 +173,17 @@ async def lifespan(app: FastAPI):
             demo_added = await ensure_public_demo_kb(storage)
             if demo_added:
                 logger.info("G8-demons kunskapsbas var tom — seedade %s artiklar.", demo_added)
+            # Snajps EGNA kunder (snajp och hjälpens): basen följer filen, så att
+            # en ändrad artikel går ut med samma deploy som koden. Kunden skapas
+            # aldrig här. Se app/tenants/egen_kb.py.
+            from .tenants.egen_kb import synka_vid_uppstart
+
+            for slug, utfall in (await synka_vid_uppstart(storage)).items():
+                if any(utfall.values()):
+                    logger.info(
+                        "Kunskapsbasen för %s följer filen: %s nya, %s bytta, %s borttagna.",
+                        slug, utfall["tillagda"], utfall["bytta"], utfall["borttagna"],
+                    )
         except Exception as error:  # noqa: BLE001 — seedning får aldrig fälla uppstarten
             logger.warning("Kunde inte seeda kunskapsbasen (%s).", error)
     if storage is None:
@@ -225,12 +255,14 @@ async def lifespan(app: FastAPI):
     chat_worker_tasks: list[asyncio.Task] = []
     if isinstance(jobs, RedisJobStore):
         try:
-            from .api.chat import hantera_strom_jobb
+            from .api.chat import hantera_strom_jobb, uppgivet_strom_jobb
             from .jobs.stream import ChattStrom, consumer_name
 
             # SAMMA klient som RedisJobStore redan öppnat — en anslutning
             # mindre att hantera i drift, se app/jobs/stream.py.
-            chattstrom = ChattStrom(jobs.client)
+            # vid_uppgivet: ett jobb som strömmen ger upp om märks misslyckat
+            # direkt. Utan kroken stod det som pågående i tio minuter.
+            chattstrom = ChattStrom(jobs.client, vid_uppgivet=partial(uppgivet_strom_jobb, app.state))
             hanterare = partial(hantera_strom_jobb, app.state)
             # Engångssvep INNAN några worker-tasks startar: poster som en
             # process som dog FÖRE den här deployen lämnade okvitterade ska
@@ -366,6 +398,30 @@ async def lifespan(app: FastAPI):
 
         trial_task = asyncio.create_task(run_trial_paminnare(app.state))
 
+    # CRM:ets webhooks ut (migration 162): skickar köade leveranser med
+    # omförsök. Se app/crm/webhooks.py. Körs alltid: utan webhooks är varvet
+    # en läsning ur minnet.
+    from .crm.webhooks import run_webhookjobb
+
+    webhook_task = asyncio.create_task(run_webhookjobb(app.state))
+
+    # CRM:ets papperskorgar töms efter 30 dagar av ett jobb, en gång per dygn,
+    # också hos en kund som aldrig skriver igen. Se app/crm/stadning.py.
+    stadjobb_task = None
+    if settings.crm_stadjobb:
+        from .crm.stadning import run_stadjobb
+
+        stadjobb_task = asyncio.create_task(run_stadjobb(app.state))
+
+    # Gallringen: raderar kunddata äldre än kundens beslutade period, högst en
+    # gång per dygn; i en spegel bara det synken inte för över. AV som
+    # standard (GALLRING_AKTIV). Se app/jobs/gallring.py och migration 119, 133.
+    gallring_task = None
+    if settings.gallring_aktiv:
+        from .jobs.gallring import run_gallring
+
+        gallring_task = asyncio.create_task(run_gallring(app.state))
+
     # Vertex-tokenen hämtas och hålls färsk utanför händelseloopen (H7): utan
     # det blockerade det första kundanropet efter varje deploy, och sedan ett
     # i timmen, hela api:t medan tokenen förnyades. Se agent/llm.py.
@@ -382,8 +438,8 @@ async def lifespan(app: FastAPI):
     # ett pågående steg ska hinna ta emot avbrottet; Railway ger processen 30.
     uppgifter = [
         t
-        for t in (poller_task, send_scheduler_task, stadare_task, trial_task, vertex_task,
-                  *chat_worker_tasks, *leads_worker_tasks)
+        for t in (poller_task, send_scheduler_task, stadare_task, trial_task, gallring_task, vertex_task,
+                  webhook_task, stadjobb_task, *chat_worker_tasks, *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:
@@ -434,8 +490,20 @@ app.include_router(triage.router)
 app.include_router(tickets.router)
 app.include_router(keys.router)
 app.include_router(kb.router)
+# Det versionerade API:t ovanpå kunskapsbasen (docs/PLAN-KUNSKAPS-API-2026-12-01.md).
+app.include_router(kunskap_v1.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
+# Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
+app.include_router(leads_konversationer.router)
+# Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
+app.include_router(kalender.router)
+# Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F).
+app.include_router(kalenderkoppling.router)
+# Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
+app.include_router(leads_uppfoljningar.router)
+# Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
+app.include_router(leads_autopilot.router)
 # Massåtgärder i Iris-listan och Ta bort lista; se api/leads_massatgard.py.
 app.include_router(leads_massatgard.router)
 app.include_router(leads_kampanjer.router)
@@ -447,20 +515,42 @@ app.include_router(sending_domains_api.router)
 app.include_router(admin.router)
 app.include_router(admin_flytt.router)
 app.include_router(admin_flytt.mottag)
+# Synkflytten steg 9: liggarens versioner för PR-kontrollen, egen smal nyckel.
+app.include_router(drift.router)
 # Skrivytan mot agentprofilen. Egen modul, samma prefix och samma master-nyckel —
 # se docstringen i api/admin_profil.py för varför läsning och skrivning är skilda åt.
 app.include_router(admin_profil.router)
 # Kundregistret — fliken Kunder & Data. Egen modul av samma skäl som profilen,
 # se docstringen i api/admin_kunddata.py.
 app.include_router(admin_kunddata.router)
+# Testkundens läge (app/testlage.py, docs/crm/TESTLAGE.md): kundens läsning
+# och adminens undantag och provperiodsstart.
+app.include_router(testlage_api.router)
+app.include_router(testlage_api.admin)
+# Hjälpens tal ur kundens egna data (planen 2026-12-04 del K): den signerade
+# lägesbilden, under kundens nyckel och utanför hjälpens vägar.
+app.include_router(lagesbild.router)
+# Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
+app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)
 # Ombedömning av sparade Iris-leads efter regelskärpningen 2026-10-06; se
 # docstringen i api/admin_ombedom.py.
 app.include_router(admin_ombedom.router)
+# Webbpoolens bakåtfyllnad, bara för hand (2026-11-22) — se admin_webbpool.py.
+app.include_router(admin_webbpool.router)
 # Utkastsvepet (skrivande, master-grindat) — se docstringen i admin_utkastsvep.py.
 app.include_router(admin_utkastsvep.router)
 # Kopiera eller flytta en leadslista till en annan kund; se api/admin_listor.py.
 app.include_router(admin_listor.router)
+# Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md): hjälpsamtalet och
+# felrapporterna under hjälpens egen nyckel, adminlistan under master-nyckeln.
+app.include_router(hjalp.router)
+app.include_router(plattformsarenden.router)
+app.include_router(felrapporter.router)
+# Demoförfrågningarna från /boka-demo: en notis (plattformsärende) och ett mejl
+# till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
+app.include_router(demoforfragningar.router)
+app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
 # Journalens tenant-scopade förbrukning (Livrustning-piloten) — samma fråga
@@ -470,6 +560,12 @@ app.include_router(bookkeeping.router)
 # Kvittohanteraren — produktytan som ersatte bokföringsagenten (2026-09-16).
 # Bokföringsroutern ovan står kvar som maskineri (SIE-exporten m.m.).
 app.include_router(kvitton.router)
+# Snajp CRM (migration 160): det publika, versionerade API:t och appens
+# egen yta för nycklar och översikt. Se api/crm_v1.py och api/crm.py.
+app.include_router(crm_v1.router)
+app.include_router(crm.router)
+# Supportens sida av synkens felrapporter (migration 163); se api/admin_crm.py.
+app.include_router(admin_crm.router)
 
 # Ohanterade fel hamnar i platform_events i stället för att rulla förbi i
 # Renders stdout och försvinna vid nästa spin-down (migration 026).
@@ -617,13 +713,25 @@ async def health_ready(response: Response) -> dict:
         await app.state.storage.get_channel_config(DEFAULT_TENANT_ID, "web")
     except Exception as error:  # noqa: BLE001 — readiness får aldrig kasta
         storage_ok = False
-        warnings.append(f"Lagringen svarar inte: {error}")
+        # Feltexten kan bära värdnamn och användarnamn, och den här vägen är
+        # öppen utan nyckel: texten till loggen, bara typen i svaret.
+        logger.warning("/health/ready: lagringen svarar inte: %s", error)
+        warnings.append(f"Lagringen svarar inte ({type(error).__name__}).")
         response.status_code = 503
 
-    return {
+    svar = {
         "status": "ok" if storage_ok else "unavailable",
         "degraded": bool(warnings),
         "storage": app.state.storage.name,
         "mode": "simulation" if settings.is_simulation() else "live",
         "warnings": warnings,
     }
+    # Chattens kö: hur många frågor som väntar på en arbetare just nu. None
+    # när det inte går att läsa. Finns bara med när strömmen körs (Redis).
+    chattstrom = getattr(app.state, "chattstrom", None)
+    if chattstrom is not None:
+        try:
+            svar["chattko"] = {"vantande": await chattstrom.kolangd()}
+        except Exception:  # noqa: BLE001 — readiness får aldrig kasta
+            svar["chattko"] = {"vantande": None}
+    return svar

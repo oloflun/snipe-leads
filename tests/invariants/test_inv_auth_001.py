@@ -89,7 +89,8 @@ def test_onboardinggrinden_finns_och_laser_databasen():
 
 @pytest.mark.parametrize(
     "layout",
-    ["app/dashboard/layout.tsx", "app/settings/layout.tsx"],
+    # Det nya gränssnittets layout (steg 7) och dagens app bakom nödbromsen (app/gamla).
+    ["app/(app)/layout.tsx", "app/gamla/dashboard/layout.tsx", "app/gamla/settings/layout.tsx"],
 )
 def test_grinden_ar_anropad_fran_varje_skyddad_yta(layout: str):
     path = ROOT / layout

@@ -247,7 +247,7 @@ och kastar `SkillIntegrityError` vid avvikelse — ingen fallback till
 filsystemet. Verifieringen sker per fil INNE i `registry._read_skill_file`,
 alltså före varje `parts.append` i `load_full_skill`, aldrig efter
 konkateneringen. `settings.skill_source` defaultar till `"filesystem"` i all
-miljö och `render.yaml` sätter aldrig `SKILL_SOURCE` (INV-DEPLOY-001).
+miljö och ingen driftkonfiguration sätter `SKILL_SOURCE` (INV-DEPLOY-001).
 Varför: spegeln finns för att kunna svara på "vilken text producerade den här
 `agent_runs`-raden?". En spegel som tyst kan leverera annan text än manifestet
 säger besvarar inte frågan — den ljuger om den, vilket är sämre än att inte
@@ -279,6 +279,11 @@ kontroll före skrivningen. `lib/snajp/tenant.requireSnajpTenant()` frågar
 `aktivVy()` och läser aldrig cookien själv. Modulen är `import "server-only"`,
 så villkoret kan inte hamna i klientbundeln. Demogrenen når exakt EN tenant,
 `DEMO_TENANT_SLUG`, hårdkodad i `lib/vy.ts`.
+Tillägg 2026-11-24, efter kunddemon där en flik visade fel arbetsytas data:
+`requireSnajpTenant` (`lib/snajp/tenant.ts`) läser aldrig tenanten ur ett
+huvud, en query-parameter eller en egen cookie, bara ur sessionen
+(`getWorkspaceContext()`) och `aktivVy()`. Svarshuvudet `X-Snajp-Identitet`
+(INV-SEC-014) sätts av proxyn och läses aldrig där.
 Varför: en cookie är något klienten skickar, och tenanten härleds annars ur
 sessionen med flit (INV-SEC-002). Utan grinden vore raden `snajp.vy=demo` ett
 tenant-byte via devtools — vilket är exakt det fel `requireSnajpTenant`
@@ -333,6 +338,64 @@ uppfunnen för att den lät bra, och mejlet var på väg ut i Snajps namn.
 Test: snajp-support/tests/agent/test_grounding_cycle.py
 Införd: 2026-08-14 · Upphävs endast genom waiver
 
+### INV-GROUND-002 — Varje uppgift i ett supportsvar står i EN namngiven källa av rätt slag
+`app/agent/support_faktagrind.kontrollera` tar namngivna källor (`Kalla`: ID,
+text, slag) och prövar varje kontaktuppgift och varje tal källa för källa,
+aldrig mot en hopslagen textmassa. Kundens egen text (`KUNDTEXT`) bär ekon
+(ordernummer, kundens egen adress) men aldrig ett pris, en procentsats, en
+frist eller en webbadress. En frist binds till sin tidsenhet. På `strikt` måste
+företagsuppgifterna i en mening stå i en och samma källa. Domen bär belägget
+per uppgift (`Faktadom.belagg`), och det sparas i körningens `faktagrind`.
+`support_agent.tolka_beslut` räknar en fråga som obesvarad när modellen
+hänvisar till ett käll-ID den aldrig fick: beslutet blir DELVIS.
+Varför: underlaget var en enda sträng där kundens fråga ingick. "Ni har väl
+90 dagars öppet köp?" gjorde 90 dagar till ett tillåtet tal, tvärt emot
+grundprompten avsnitt 3, och källistan modellen lämnade lästes aldrig.
+Mönstret är NVIDIA/auto-ontologys (`retrieval/interactive/kb_coverage.py`):
+modellen pekar ut, koden slår upp, och bara det som finns räknas.
+Test: snajp-support/tests/agent/test_kallbunden_faktagrind.py
+Införd: 2026-11-16 · Upphävs endast genom waiver
+
+### INV-GROUND-003 — I citatläget går ingen av modellens egna sakmeningar ut
+Med `faktakontroll: ordagrant` bygger KOD svaret
+(`app/agent/support_faktagrind.grinda`, som anropar `citatsvar` och sedan
+dömer exakt den byggda texten): kvar blir hälsningen (bara
+hälsningsord och ett känt namn), agentens frågor och de meningar som står
+ordagrant i en källa, skrivna som de står i källan. Kundens egen text citeras
+aldrig, och språkputsen körs inte. `kontrollera(niva="ordagrant")` dömer sedan
+den exakta text som ska ut: en mening som varken är en hälsning, en fråga
+eller ett citat fäller svaret. Finns inget citat och ingen fråga kvar efter en
+reparationsrunda går den fasta osäkerhetstexten ut och en kollega erbjuds. På
+ett annat språk än svenska finns inget att citera: en kollega tar ärendet.
+Mejlvägen dömer bara (`kontrollera`): på den här nivån går varje utkast som
+inte redan är rena citat till granskning. Grindens detaljer (belägg, det som
+fälldes) sparas i körningens steglogg under `detalj`, som `utan_stegtexter`
+tar bort när stegloggen lämnas ut till chattbubblan.
+Varför: de lägre nivåerna prövar det som går att känna igen i en text (nummer,
+adresser, tal, löftesord). "Du kan returnera utan kvitto" bär inget av det, och
+en omskrivning kan alltid ändra innebörden: ett struket "inte", ett struket
+villkor. Det enda som går att lova är att meningen är kundens egen.
+Taket är känt: att RÄTT mening valdes går inte att bevisa i kod.
+Test: snajp-support/tests/agent/test_citatlage.py
+Införd: 2026-11-16 · Upphävs endast genom waiver
+
+### INV-GROUND-004 — Det modellen själv skrev är aldrig ett belägg, och det som köas är det som grindats
+Iris `research_evidence`, alltså det `build_permitted_facts` gör till tillåtna
+tal och namn, bär bara det som bevisligen står i hämtat material: citat som
+`bedomning.verifierade_belagg` funnit ordagrant, och de uppmätta
+webbsignalerna (`leads_research_v2`, `leads_agent`, `sparad_research.las`).
+Modellens `likely_pains`, `trigger_events` och overifierade `evidence` når
+utkaststeget som underlag för hur mejlet skrivs, men gör inget tillåtet.
+`run_outreach_draft_v2` kör `check_grounding` och `check_gissningar` på den
+exakta ämnesraden och brödtexten som köas, efter att tilltal, bolagsnamn och
+ämnesrad satts; uppföljningarna sätter dem före grinden. En språkkorrektur
+(`textkvalitet._verifiera_korrektur`) som lägger till ett tal, en länk, ett
+kundnamn eller ett superlativ förkastas, och originalet behålls.
+Varför: grinden godkände varje tal researchmodellen själv hade skrivit, och
+texten ändrades efter grinden på tre ställen utan ny kontroll.
+Test: snajp-support/tests/agent/test_iris_grindhal.py
+Införd: 2026-11-16 · Upphävs endast genom waiver
+
 ### INV-AUDIT-001 — Varje körning identifierar alla tre instruktionslagren
 `app/agentcore/overlays.pack_version()` bygger
 `<manifest_hash[:12]>+<overlay_hash[:8]>+<global_hash[:8]>:<playbook>` och är
@@ -365,11 +428,17 @@ Test: tests/invariants/test_inv_skill_006.py
 Införd: 2026-08-14 · Upphävs endast genom waiver
 
 ### INV-DEPLOY-001 — Skill-registret finns i den byggda containern
-`render.yaml` sätter `rootDir: .` (repo-roten) och `Dockerfile` COPY:ar både
-`snajp-support/app` och `agent-core` med bevarat katalogdjup under `/srv`.
-`.dockerignore` är en allowlist som uttryckligen släpper igenom `agent-core`.
-`render.yaml` sätter aldrig `SKILL_SOURCE` — produktionen läser skills från
+`scripts/railway_provision.py` sätter api-tjänstens `rootDirectory="/"`
+(repo-roten) och `dockerfilePath="snajp-support/Dockerfile"`, och `Dockerfile`
+COPY:ar både `snajp-support/app` och `agent-core` med bevarat katalogdjup under
+`/srv`. `snajp-support/Dockerfile.dockerignore` är en allowlist som uttryckligen
+släpper igenom `agent-core`. Inget skript i `scripts/` och inget arbetsflöde i
+`.github/workflows/` sätter `SKILL_SOURCE` — produktionen läser skills från
 filsystemet, aldrig från DB-spegeln.
+Anpassad 2026-11-18: regeln stod tidigare mot Render-blueprinten `render.yaml`,
+som togs bort när Render avvecklades (docs/BESLUT.md). Skyddet är detsamma och
+gäller nu filen som styr Railway; att varje miljö har en utskriven gren vaktas
+av INV-DEPLOY-002.
 Varför: med `rootDir: snajp-support` låg `agent-core/` utanför Dockers
 byggkontext och kunde inte COPY:as ens avsiktligt. Felet var osynligt tills
 det inte var det: agentimporterna är uppskjutna in i request-handlers, så
@@ -378,7 +447,7 @@ på det första riktiga agentanropet, som `UnknownSkillError`. Dessutom
 maskerad av att `is_simulation()` kortsluter före playbook-importen, vilket
 betyder att felet utlöstes av att man satte `DEEPSEEK_API_KEY` för att gå live.
 Test: tests/invariants/test_inv_deploy_001.py
-Införd: 2026-08-14 · Upphävs endast genom waiver
+Införd: 2026-08-14 · Anpassad: 2026-11-18 · Upphävs endast genom waiver
 
 ### INV-API-001 — Svar tolkas aldrig som JSON utan kontroll; långsam route sätter `maxDuration`
 Varje `await <svar>.json()` under `app/`, `lib/` och `components/` går via
@@ -637,6 +706,11 @@ körning (`svarscache.svara_fran_cache`). Läge `shadow` loggar bara en
 `PUT /api/admin/instruktioner`) som bumpas från KB-skrivvägen
 (`app/api/kb.py`) och tenantprofilens instruktioner/ton/SOUL-skrivväg
 (`app/api/admin_profil.py`) — en bump gör varenda äldre post omatchbar.
+KB-versionen bär dessutom basens egen version ur databasen (`ss_kb_version`, som en
+trigger höjer i samma transaktion som varje artikeländring, migration 137) och den
+närmaste artikelutgången (`versioner.kb_version_med_giltighet`), så att varken ett
+Redis-fel efter commit eller en artikel som går ut lämnar gamla svar giltiga; går
+den inte att läsa hoppas cachen över.
 `scripts/kor_evals.py` sätter `SEMANTIC_CACHE=off` explicit.
 Varför: en cache som kunde återanvända ett svar format kring EN kunds
 historik, minnesfakta eller personnummer på en ANNAN kund vore en läcka, inte
@@ -824,30 +898,70 @@ värdelöst). Sändspärren
 blockerar ett Iris-lead utan godkänd bedömning (`app/leads/scheduler.py`).
 Det sista undantaget från INV-LEADS-PROFIL-001: "inget källmaterial" fäller i
 kod, inte modellen.
+Undantag 2026-11-24, ett påfyllt lead (Antons regel samma dag: "Iris får
+aldrig, under inga omständigheter leverera under beställt antal, i värsta fall
+får man ta ett av de (mest kvalificerade) bortsorterade bolagen för att fylla
+ut kvoten, om inga fullt kvalificerade hittas"): när en Iris-körning inte når
+målet får den fylla på med sina EGNA researchade bortval, i rangordning
+(`korning.py` § Påfyllnaden, `korning.rangordna_bortval`). Ett sådant lead är
+ett uttryckligt, märkt undantag: det behåller sin riktiga bedömning (nivå,
+poäng, skäl), bär `pafylld` och `pafylld_skal` (migration 158), och bara den
+flaggan släpper det förbi leadslistan (`listvy.synliga`), `_leverbarhet` och
+sändspärren. Kunden ser märkningen ("Påfyllt: …" / "Filled in: …") i nivå- och
+motiveringscellen, på sitt språk (`pafylld_skal` är en kod som
+`components/leads/pafyllnad.ts` översätter), aldrig webbrevisionens fält. Ett bolag hittas aldrig på:
+påfyllnaden tar bara bolag som styrkts av samma grind och researchats i
+körningen (även de nya kandidaterna efter storleksvidgningen), och
+spärren `korning.far_fyllas_pa` fäller avvecklade bolag, enskilda firmor,
+Kontakta inte (status, suppressionslistan och samtalens utfall), redan
+kontaktade (status och Skickat; hämtade av `leads._pafyllnadens_sparrar`),
+bolag utan mottagaradress, uteslutna,
+offentlig sektor som profilen inte pekar ut, listspårets ring och ej
+kvalificerade, och bolag utanför området. Ett vanligt nivå C-lead är dolt och
+spärrat som förut.
 Varför: provkörningen 2026-10-05 gav tre bolag som inte finns ("Exempel
 E-handel AB", "Detaljhandel Design AB", "Byggmästarna i Göteborg AB") med
 påhittade domäner, poäng 100, status Redo och färdiga utkast. De kom ur den
 grounded sökningen, och ingenting mellan sökningen och utkastet kontrollerade
 att bolaget fanns.
 Test: snajp-support/tests/invariants/test_inv_leads_exist_001.py
-Införd: 2026-10-06 · Upphävs endast genom waiver
+Införd: 2026-10-06 · Undantaget för påfyllda leads 2026-11-24 · Upphävs endast genom waiver
 
-### INV-LEADS-N-001 — En körning levererar N leverbara leads eller säger ärligt varför inte
+### INV-LEADS-N-001 — En körning levererar N leverbara leads, eller vilar och letar vidare
 En Iris-körning utan egna bolagsnamn räknar LEVERBARA leads (kvalificerade,
 över kundens tröskel, med mejlväg) — inte kandidater. `_fyll_pa`
 (`app/api/leads.py`, motorn i `app/leads/korning.py`) fyller på med nya
-kandidater och nya sökrundor i nästa geo-ring tills målet är nått, eller tills
-poolen, taket (4×N undersökta) eller dygnsbudgeten tar slut — och avslutar
-då med en tratt som namnger det strypande kriteriet.
+kandidater och nya sökrundor i nästa geo-ring tills målet är nått. Omskriven
+2026-11-24 efter Antons regel samma dag ("Iris får aldrig, under inga
+omständigheter leverera under beställt antal, i värsta fall får man ta ett av
+de (mest kvalificerade) bortsorterade bolagen för att fylla ut kvoten, om inga
+fullt kvalificerade hittas"): en Iris-körning blir aldrig klar under målet.
+Taket (TAK_FAKTOR×N undersökta) och rundtaket förlängs under målet och loggas
+som platform_event. När målgruppen är tom (TOMMA_RUNDOR efter breddningen),
+kredittaket är nått eller sökningen föll körs påfyllnadsstegen i bestämd
+ordning (`korning.nasta_pafyllnad`, tillståndet i `korning["pafyllnad"]`):
+1 researcha om tjänstefelen och kör om fallna sökrundor, 2 pröva om sajterna
+utan hittad kontakt, 3 researchens bortval i rangordning, 4 storleken vidgad
+stegvis (+25/+50/+100 %), 5 belagt nej (bakom `PAFYLL_BELAGT_NEJ`). Geografin
+vidgas aldrig. Är alla steg tömda VILAR körningen (`korning.vila`): status kvar
+i 'processing', undantagen från städaren, väckt en gång per dygn, och
+Körningar visar "8 av 10, letar vidare" med skälet. Gäller även provkörningar,
+men inte listjobb (`kalla='lista'`). Ett påfyllt lead följer
+INV-LEADS-EXIST-001:s undantag: ett bolag hittas aldrig på.
 Varför: uppmätt 2026-09-29 — 3 beställda leads blev 3 kandidater som Iris
 själv underkände, inga utkast, och körningen stannade vid "1/3 jobb".
-Leverbart är skärpt 2026-10-02 (Antons krav, plan del C): kvalificerat, över
-tröskeln, NAMNGIVEN kontaktperson (rollen föredras men krävs inte sedan
-Sebbes revidering 2026-10-07 — en namngiven anställd duger i sista hand),
-telefon ELLER arbetsmejl, och en
-lägesbeskrivning (migration 083) — `_leverbarhet` i `app/api/leads.py`.
+Leverbart (`_leverbarhet` i `app/api/leads.py`) är kvalificerat, över
+kundens tröskel, en kontaktmejl till bolaget som utkastet kan nå
+(`discovery.mottagare`; Sebbes beslut 2026-10-07 ersatte kravet på namngiven
+kontaktperson och telefon, och en telefon ensam räcker inte) och en
+lägesbeskrivning (migration 083). Ett påfyllt lead släpps förbi
+kvalificeringen och tröskeln men inte mottagaren eller lägesbeskrivningen.
+Demon 2026-11-24: 8 av 10 med "Klar, under målet" fast registret hade 1 169
+bolag kvar. Påfyllnaden, vilan och väckningen prövas också i
+snajp-support/tests/invariants/test_inv_leads_n_002.py och
+snajp-support/tests/leads/test_pafyllnad.py.
 Test: snajp-support/tests/invariants/test_inv_leads_n_001.py
-Införd: 2026-09-30 · Upphävs endast genom waiver
+Införd: 2026-09-30 · Omskriven 2026-11-24 · Upphävs endast genom waiver
 
 ### INV-JOB-003 — En körnings tillstånd finns i liggaren efter varje steg; Redis-TTL är aldrig enda platsen
 Iris-motorn (`_fyll_pa`, `_rapportera_till_korning` i `app/api/leads.py`)
@@ -857,6 +971,17 @@ motorn säger `klar`, och varje fel skriver `error` i klartext. Kunden läser
 `GET /api/leads/korningar` (vyn Iris › Körningar) och kan följa, lämna och
 återvända till en körning; körformuläret återupptar en pågående körning ur
 liggaren efter omladdning.
+Städaren (`app/jobs/stadare.py`, `stada_hangande_leadsjobb` i båda
+lagringarna) skriver sin feltext `HANGFEL_JOBB` i liggarens `error`, inte bara
+i Redis-posten, eftersom listvyn läser liggaren. En väckbar körning (status
+'processing', batchjobb, inte klar, inget listjobb, inget bolag i research)
+fälls inte förrän den varit tyst längre än `VACKNING_RESERV_MINUTER` (ett
+dygn): `vack_stillastaende_korningar` väcker den i stället, och läser varje
+körning i 'processing', inte bara kundens tio senaste rader. En vilande
+körning (INV-LEADS-N-001) fälls aldrig. En köad rad undantas inte. Tillägg
+2026-11-24 efter kunddemon och fallet 2026-11-15, då en stillastående körning
+bakom tio nyare listbyggen aldrig väcktes och visades som "Misslyckades"
+utan orsak i liggaren.
 Varför: Anton startade en körning 2026-09-30 som inte hann bli klar; när han
 kom tillbaka fanns inget spår — tillståndet bodde bara i Redis (TTL 3 600 s)
 och i körformulärets React-state, och liggarens batchrad sattes till
@@ -897,6 +1022,379 @@ facit i kod glider nästa justering tillbaka utan att någon märker det.
 Referens: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
 Test: snajp-support/tests/leads/test_utkastfacit_2026_10_16.py
 Införd: 2026-10-16 · Upphävs endast genom waiver
+
+### INV-SVAR-001 — En avregistrering spärrar alltid avsändarens adress
+När ett svar på ett utskick klassas som avregistrering, eller som ett andra nej,
+spärrar `app/leads/svar.py:hantera_prospektsvar` mejlets avsändare
+(`avsandare_epost`, migration 175) och trådens ursprungliga adress
+(prospektets kontaktadress), vilken adress avsändaren än har: en kollega på
+bolagets domän, en gratisadress, en funktionsadress eller en främmande domän.
+Prövningen i `app/leads/svarsadress.py:prova` avgör bara om avsändaren blir
+trådens svarsadress (vart Iris svar går), aldrig om den som bad om att slippa
+spärras. Varför: fel 4 i Antons genomgång 2026-12-03. En annan person än
+kontakten svarade, och en avregistrering hade spärrat kontaktens adress i
+stället för den som bad om det.
+Test: snajp-support/tests/invariants/test_inv_svar_001.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-MOTE-002 — Ett möte blir bekräftat bara genom leads/moten.py, av koden eller av en människa
+Läget `bekraftad` på ett möte (`lead_moten`, migration 179) sätts bara av
+`app/leads/moten.py:_bekrafta`, i tre fall som koden själv prövar (prospektet
+tackar ja till en tid vi skickat, vi bekräftar i ett skickat mejl prospektets
+exakta tid, eller en tid inom prospektets fönster) eller av en människa
+(`bekrafta_manuellt`, sättet `manuell`). Ingen annan modul skriver mötet i
+lagringen (`skapa_mote`, `uppdatera_mote`), och modellens egen uppskattning av
+hur säker den är används aldrig som grind: en utläst tid godtas bara när
+kodens tolk (`leads/tidsuttryck.py`) och modellen ger samma tid
+(`moten.prova_utlast_tid`). Ett utkast som inte skickats bekräftar ingenting.
+Varför: Antons beställning 2026-12-04 ("systemet ska automatiskt identifiera
+och registrera ett bekräftat bokat möte från konversationen"), och fel tid är
+värre än ingen tid. INV-MOTE-001 är reserverad för kalenderutskicken (del F).
+Test: snajp-support/tests/invariants/test_inv_mote_002.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-MOTE-001 — Bara kalender/utskick.py skapar, flyttar eller ställer in en händelse med deltagare
+En händelse i en användares kalender som når en deltagare (inbjudan, flytt,
+avbokning) skapas, ändras och tas bort bara av `app/kalender/utskick.py`, och
+bara efter samma spärrar som ett mejlutskick: testläget, spegelmarkören,
+mottagarens spärrar (`scheduler.mottagarens_sparrar`: begränsad behandling,
+spärrad domän och organisationsnummer, exempelbolag, arkiverade och avslutade
+leads) och avregistreringen och Kontakta inte. Ingen annan modul anropar
+leverantörens `skapa_handelse`, `flytta_handelse` eller `stall_in_handelse`. Hos Google står
+`sendUpdates` (det som når deltagaren) bara i de tre anropen, och hos Microsoft
+står deltagarna bara i anropet som skapar mötet. Händelsen skapas när en
+människa godkänt bekräftelsen och före att den går ut, så att mejlets löfte om
+en inbjudan är sant.
+Varför: inbjudan går från användarens egen kalender, utanför Snajps sändväg,
+och skulle annars nå också den som bett att inte bli kontaktad (planen
+2026-12-04, del F steg 7).
+Test: snajp-support/tests/invariants/test_inv_mote_001.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-AI-001 — Ett supportsvar som skickas utan mänsklig granskning bär en kodskriven AI-upplysning
+`app/email_pipeline/processor.process_email` lägger `AI_UPPLYSNING` sist i varje
+autosvar (`med_ai_upplysning`, efter signaturen, aldrig dubblerad) innan
+`skicka_supportsvar` anropas, och det sparade utkastet bär samma text. Ett
+utkast som en människa godkänner, och ett autosvar vars sändning föll och
+därför blev ett granskat utkast, får ingen rad. Upplysningen lovar att den
+som svarar och ber om en människa får en: `ber_om_manniska` på kundens text
+(utan citerade upplysningar) eskalerar i kod. Chatten visar "AI-assistent" i
+huvudet i `components/snajp/SupportChat.tsx`, också i den inbäddade widgeten.
+Varför: AI-förordningen (EU 2024/1689) art. 50.1, tillämplig från 2026-08-02.
+Systemprompten förbjuder agenten att utge sig för att vara människa, men en
+upplysning som hänger på modellens goda vilja är ingen upplysning.
+Test: snajp-support/tests/invariants/test_inv_ai_001.py
+Införd: 2026-11-17 · Upphävs endast genom waiver
+
+### INV-AVTAL-001 — En ny tenant kräver signerat avtal om inget annat sägs
+`ss_tenants.kraver_avtal` har standardvärdet true (migration 118), och migrationen
+som vände standarden rör inga befintliga rader. En tenant som skapas utan värde
+(`create_tenant`, `POST /api/keys`) får grinden på, och `app/avtalsgrind.py`
+vägrar dess publika ytor tills `ss_customer_details.avtal_signerat` bär ett datum.
+false anges uttryckligen bara för test-, demo- och interna tenants. Undantag tills
+Anton beslutat annat (BESLUT 2026-11-17): självregistrerade kunder och
+testarbetsytor (`lib/snajp/testtenant.ts`, `scripts/koppla_testytor.py`) skapas med
+false, så att provflödet fungerar som före 118. Plattformsadmin
+sätter flaggan i Kunder & Data (`PUT /api/admin/tenants/{id}/kunddata`).
+Varför: Snajp är personuppgiftsbiträde och får enligt GDPR art. 28 inte behandla en
+kunds personuppgifter utan biträdesavtal. Som opt-in (070) fick en ny kund trafik
+om ingen kom ihåg att slå på flaggan med SQL.
+Test: snajp-support/tests/invariants/test_inv_avtal_001.py
+Införd: 2026-11-17 · Upphävs endast genom waiver
+
+### INV-DATA-004 — Google AI Studio bär aldrig kunddata
+Där `Settings.har_riktig_kunddata()` är sann (känt kunddatamiljönamn eller en
+databas utanför loopback, samma gräns som DeepSeek-spärren) fäller
+`Settings.llm_provider_fault()` uppstarten i `app/main.py` när `LLM_PROVIDER=gemini`
+och `GOOGLE_SERVICE_ACCOUNT_JSON` saknas eller inte går att läsa. Varje gren som
+annars ringer AI Studio (`generativelanguage.googleapis.com`, `GEMINI_API_KEY`)
+vägrar dessutom själv via `agent/llm.ai_studio_vagras`: chattklienten kastar
+`ForbjudenProviderIMiljon`, bild- och embeddingsklienten blir None (befintlig
+"ingen klient"-väg), den grundade sökningen kastar `DiscoveryError`. Email Studio
+(`lib/llm/modellval.ts`) väljer aldrig AI Studio där `harRiktigKunddata` är sann.
+Lokalt och i testsviten fungerar AI Studio som förut.
+Varför: AI Studio ger ingen EU-bunden behandling, och på gratisnivån får Google
+använda innehållet med mänsklig granskning. GEMINI_API_KEY är satt i main och
+development, så ett servicekonto som saknas eller är trasigt hade tyst skickat
+kundmejl dit i stället för till Vertex AI i EU.
+Test: snajp-support/tests/invariants/test_inv_data_004.py
+Införd: 2026-11-17 · Upphävs endast genom waiver
+
+### INV-DATA-005 — Gallringen tar bara det beslutade, aldrig spärrlistan eller bokföringen
+Gallringen är databasfunktionerna `gallra_tenant` och `gallra_alla` (migration 119);
+appens kod raderar aldrig själv. En kund utan rad i `ss_gallringspolicy` gallras
+aldrig, och ingen migration skriver en policy: perioden sätts av ägaren med
+`scripts/gallra.py --policyns-period`. `suppressions` raderas aldrig (kopplingen till
+en kontakt nollas före kontaktens radering, annars tar kaskaden spärren med sig),
+och `bk_underlag`/`bk_verifikat`/`kvitto_mejl_lasta` rörs aldrig. Agentloggarnas
+promptar och svar nollas, raderna står kvar. Den schemalagda körningen
+(`app/jobs/gallring.py`) är AV som standard (`GALLRING_AKTIV`), görs högst en gång
+per svenskt dygn (dygnsspärren `ss_gallringskorning` i samma transaktion), i en
+spegel bara för det synken inte för över (migration 133 och 139: när `mirror_meta`
+finns väljer `gallra_tenant` i tabellerna i `scripts/railway_synk.py:SYNK`, som får
+main:s raderingar genom synken, bara de lokala provraderna synkens eget villkor
+undantar, och migration 134 raderar de barn utanför
+synken som synkens replica-raderingar lämnat föräldralösa; `tests/test_gallring_spegel.py`
+håller listorna ihop), väljer två gånger med radlås på kandidaterna och raderna deras
+aktivitet räknas ur mellan varven och raderar bara snittet (migration 138, så att inget
+som skrivs under körningen raderas och ingen skrivning utanför kandidaterna väntar), räknar
+varje faktisk ändring av en rad som en behandling (migration 141 och 142: triggern
+`gallring_behandlad` sätter `behandlad_at` i varje tabell urvalet läser aktivitet ur, och
+varje urval räknar den; en listrad med prospekt väljs bara när prospektet väljs, och
+prospektets urval räknar listraderna som pekar på det, migration 143; en adress med
+aktiv begränsning av behandlingen (124) gallras inte förrän begränsningen hävts,
+migration 144, och en agentkörnings feedback följer körningens skydd, migration 145; i
+development-spegeln gallras ingenting skarpt utan att synken fört över main:s
+begränsningar de senaste två timmarna, migration 147; ingen
+återkommande teknisk skrivning får röra gamla rader i de tabellerna, för då gallras de
+aldrig), och gör
+ingenting hos en kund vars urval överstiger taket (`GALLRING_TAK`) utan larmar; taket
+räknar också varje rad som ON DELETE CASCADE tar med sig (`gallring_kaskad`, migration 146,
+och databastestet som fäller en ny kaskad som inte räknas). Varje
+körning loggas per kund i `ss_gallringslogg`, läsbar via `GET /api/admin/gallring`.
+Varför: integritetspolicyn lovar 24 månader från senaste behandlingen i alla
+kategorier, automatiserat och loggat (GDPR art. 5.1 e), men 048 gallrade bara
+supportmejl och ingen körning var schemalagd. Raderingslogik som går fel tömmer en
+kund eller tar bort skyddet för den som avregistrerat sig; därför prövas den mot en
+riktig Postgres med hela migrationskedjan: snajp-support/tests/db/test_gallring.py
+i CI-jobbet `databastester` (.github/workflows/verify.yml).
+Test: snajp-support/tests/invariants/test_inv_data_005.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-DATA-006 — Där data är riktig går modellanropen bara till Vertex AI i en EU-region
+Där `Settings.har_riktig_kunddata()` är sann fäller `Settings.llm_provider_fault()`
+uppstarten i `app/main.py` när (a) `LLM_PROVIDER=openai`, också som standardvärde
+när variabeln saknas, (b) `GOOGLE_CLOUD_REGION`, `VERTEX_INBADDNING_REGION`,
+`VERTEX_BILD_REGION` (bildklienten, sedan 2026-11-18), `VERTEX_UTKAST_REGION`
+(Iris utkast och humanizer, sedan 2026-11-18), `VERTEX_KVITTO_REGION`
+(kvittohanterarens agent och kontrolläsning, `agent/llm.get_kvitto_client`,
+sedan 2026-11-18; modellen väljs med `KVITTO_MODEL`, och båda tomma ger MODEL i
+huvudregionen) eller
+någon post i `VERTEX_RESERVREGIONER` inte står på `config.VERTEX_EU_REGIONER`
+(EU-regionerna och, sedan 2026-11-18, EU-multiregionen `eu` med värden
+`aiplatform.eu.rep.googleapis.com` via `config.vertex_vard`; aldrig `us` eller
+`global`), eller (c)
+`LLM_BASE_URL` är satt och inte går över https till en värd i
+`config.VERTEX_EU_VARDAR`. Klientbygget vägrar själv: `agent/llm.vertex_region`
+kastar `ForbjudenProviderIMiljon` för en region utanför listan (chattklienten,
+reservregionklienterna vid 429, bild- och inbäddningsklienten), inbäddningen
+(`embeddings._vertex_predict`) går samma väg, den grundade sökningen kastar
+`DiscoveryError`, och `_resolve_base_url` vägrar en bas-URL utanför listan. Email
+Studio (`lib/llm/modellval.ts`) väljer aldrig OpenAI och aldrig Vertex utanför
+`EU_REGIONER` där `harRiktigKunddata` är sann, och routen loggar varför. Lokalt
+och i testsviten fungerar allt som förut. Att släppa in OpenAI i drift är ett
+avtalsbeslut, inte ett kodbeslut.
+Varför: regionerna och bas-URL:en lästes ur miljön utan kontroll, så en felaktig
+variabel (`global`, `us-central1`) hade tyst flyttat behandlingen av kundmejl ur
+EU. OpenAI var tillåtet med riktig kunddata och är standardvärdet för
+`LLM_PROVIDER`, men står inte i underbiträdesförteckningen (dataskyddsbedömningen
+av Gemini 2026-11-18, A3 till A5).
+Test: snajp-support/tests/invariants/test_inv_data_006.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-DATA-007 — Kundtext lämnar huset maskerad, och sökgrundningen stannar i leadssökningen
+Personnummer maskeras med `moderation/maskering.maskera_personnummer` där texten
+lämnar systemet: i uppsägningsklassaren (`agent/retention_classifier.
+classify_cancellation_risk`) och i `agent/embeddings.embed_text`, före cachen och
+före anropet, så att varje inbäddning (kundtext och kunskapsbas, skrivning och
+läsning) går genom samma maskering. Text utan personnummer går ut oförändrad.
+Googles sökverktyg (`google_search` och dess alias) konfigureras bara i
+`leads/discovery._gemini_med_sokning`, som bara anropas från `hitta_bolag` och
+`sla_upp_webbplats`; deras indata står uppräknade i testet, discovery importerar
+inga moduler som bär kundmejl, och webbdelen använder inte verktyget alls.
+Varför: klassaren och inbäddningarna skickade personnummer omaskerade till
+Google trots att DPIA:n och policyn säger att de maskeras. Sökgrundningens
+frågor sparas hos Google i upp till tre dygn och det går inte att stänga av, så
+ingen kundmejltext får nå dit (dataskyddsbedömningen 2026-11-18, A1, A2, A6).
+Test: snajp-support/tests/invariants/test_inv_data_007.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-DATA-008 — Synken skriver bara till development, och hos Railway kan den inte skriva till main
+Efter första synken skriver `scripts/railway_synk.py` bara till development: main
+öppnas skrivskyddat, och replica-läget sätts på main bara i första synken
+(`replikamal`). Inne hos Railway (anslutningarna ur `SYNK_MAIN_PG_URL` och
+`SYNK_DEVELOPMENT_PG_URL`) avbryter `kontrollera_anslutningar` före första frågan
+när miljön inte är main, när båda sidor är samma databas, när developments värd
+ligger på `railway.internal`, när sträckan saknar `sslmode=require` och vid
+`--forsta`; `main_kan_skriva` avbryter om main-anslutningen får ändra någon tabell.
+Main läses då som `synk_las` (migration 122: utan inloggning och lösenord tills
+ägaren slår på dem i main, bara `select`, `default_transaction_read_only`). Med
+`--apply` tar synken ett rådgivande lås på development (`ta_las`), och utfallet
+skrivs bara till en databas vars markör säger development (`skriv_utfall`).
+Startkommandot `scripts/railway_drift.py` kör synken bara i Railway-miljön main.
+Varför: synken flyttar från GitHub Actions till Railway-miljön main
+(docs/compliance/synkflytt-plan.md). Där är `postgres.railway.internal`
+produktionen, och en tjänst kan kopieras mellan miljöer med ett klick: en
+felkopplad variabel ska stoppa synken, inte vända den. Under flytten körs två
+synkar samtidigt, och låset gör att bara en skriver.
+Test: snajp-support/tests/invariants/test_inv_data_008.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-PROC-001 — Varje PR mot development besvarar säkerhets- och AI-frågan
+`.github/pull_request_template.md` har avsnitten "Säkerhet och dataskydd" och
+"AI-påverkan". Arbetsflödet `.github/workflows/pr-granskning.yml` kör
+`scripts/pr_granskning.py` när en PR öppnas, uppdateras eller redigeras, och
+fäller den om något av avsnitten saknas eller saknar ett ikryssat svar. Botar
+och PR:er mot andra grenar än development (release-PR:er mot main) är undantagna.
+Varför: säkerhet och AI-påverkan prövades bara när någon kom ihåg det. ISO 27001
+A.5.8 kräver att informationssäkerhet ingår i varje arbete, och ISO 42001
+A.6.1.3 att ändringar av modell och prompt prövas
+(docs/compliance/score-plan-2026-11-18.md).
+Test: tests/invariants/test_inv_proc_001.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-SEC-013 — Varje admin- och master-endpoint skriver i åtkomstloggen
+Varje route under `/api/admin` och `/api/keys` har `deps.require_master_key` i
+sitt beroendeträd, och `require_master_key` anropar
+`app/api/adminlogg.logga_masteranrop`, som skriver en rad i `audit_logs` genom
+databasfunktionen `logga_adminatkomst` (migration 123): vem (plattformsadmin ur
+`X-Snajp-Admin`, prövad mot `platform_admins`, annars "master-nyckel"), när,
+åtgärd, kund och ruttens mall. Aldrig frågesträng, kropp, svar eller nyckel.
+Kundbesöket (`log_admin_impersonation`) skriver i samma logg. Approllerna får
+inte ändra eller radera i tabellen, och raderna gallras efter 365 dagar.
+Enda undantaget är flyttmottagningen (HMAC mellan miljöerna).
+Varför: ingen kod skrev i `audit_logs`, så ingen admins åtkomst till kunddata
+gick att granska i efterhand (ISO 27001 A.8.15, A.5.15–A.5.18; GDPR art. 32).
+Test: tests/invariants/test_inv_sec_013.py
+Införd: 2026-11-18 · Upphävs endast genom waiver
+
+### INV-TESTLAGE-001 — Ingen sändväg går förbi testläget
+En kund i testläge (slug `testkund-`, inte lyft; `snajp-support/app/testlage.py`)
+skickar ingenting och gör inga riktiga kopplingar. Varje fil i backenden som
+anropar en utgående väg (en sändares `send(`, `adapter.skicka(`,
+`natvakt.anropa(`, `skicka_supportsvar(`, `crm_synk.synka_prospekt(`) frågar
+testläget eller står i testets undantagslista med skäl, och varje kundroute som
+godkänner eller skickar har `testlage.sparr` i sitt beroendeträd.
+Varför: Antons beställning 2026-12-03, "inget skickas och inga riktiga
+kopplingar av mejl och egna CRM görs" (docs/crm/TESTLAGE.md).
+Test: tests/invariants/test_inv_testlage_001.py
+Införd: 2026-12-03 · Upphävs endast genom waiver
+
+### INV-SEC-014 — Klienten märker ett identitetsbyte och laddar om
+Identiteten (konto, vy och arbetsyta) räknas av EN funktion,
+`lib/snajp/tenant.ts:snajpIdentitet()`, som en opak hash. Varje svar från
+`proxyAsTenant` (`app/api/snajp-support/_auth.ts`) bär den i huvudet
+`X-Snajp-Identitet`, även felsvaren, och proxyns svar är `private, no-store`
+med `Vary: Cookie`. Layoutens `DashboardState.identitet` bär samma värde, och
+`GET /api/snajp-support/identitet` svarar med det. `DashboardProvider`
+(`components/dashboard/DashboardContext.tsx`) jämför vid varje navigering,
+vid fokus och när fliken blir synlig, lyssnar på
+`BroadcastChannel("snajp-identitet")` och laddar om vid skillnad, högst en
+gång per byte. Inloggning, utloggning och vybyte gör ingen `redirect()` på
+servern: de returnerar en adress som klienten öppnar hårt
+(`window.location.replace`) efter att ha sagt till de andra flikarna. Ett
+pågående körnings-id i webbläsaren är nycklat på identiteten
+(`snipra:korning:<identitet>`).
+Varför: kunddemon 2026-11-24. En flik hade renderat /dashboard som kunden,
+sedan blev plattformsadminens session den aktiva i webbläsaren, och varje mjuk
+navigering i den gamla fliken hämtade paneldata med adminens cookie under
+kundens skal. Servern svarade rätt för den aktiva sessionen (INV-SEC-011);
+felet var att klienten aldrig märkte bytet.
+Test: tests/invariants/test_inv_sec_014.py
+Införd: 2026-11-24 · Upphävs endast genom waiver
+
+### INV-SEC-015 — Inget riktigt mejl under kundbesök
+När plattformsadmin tittar som kund (`tenant.impersonerar`) stoppar proxyn
+(`app/api/snajp-support/_auth.ts`) varje skrivning mot en väg i
+`UTSKICK_VAGAR` med 403 `impersonation_no_send`, före grenen som lägger
+`is_test` på skrivningarna. Varje skrivande backendrutt utanför
+`api/admin*.py` vars handler, själv eller genom en hjälpfunktion i samma modul,
+når `skicka_godkant`, `get_send_provider` eller `skicka_supportsvar` ska matcha
+mönstret, liksom vägarna som bara schemalägger eller köar ett utskick.
+Sedan 2026-12-02 också vägarna som når kundens egen kund utan att vara ett mejl:
+medarbetarens svar i ett överlämnat samtal och återlämningen
+(`chattar/<kund>/svar|aterlamna`, `NAR_SLUTKUND` i testet).
+Och provningarna som anropar något utanför Snajp med kundens nycklar
+(`kanaler|integrationer/<id>/prova`, `ANROPAR_UTAT`).
+Varför: SEC-10 (2026-11-29). Vägarna som skickar läser inte `is_test`, så ett
+klick i dagens app eller ett anrop förbi gränssnittet under ett kundbesök hade
+skickat ett riktigt kallmejl i kundens namn. Det nya gränssnittet stänger
+knapparna, men det skyddar inte ett direkt anrop.
+Test: tests/invariants/test_inv_sec_015.py
+Införd: 2026-11-29 · Upphävs endast genom waiver
+
+### INV-AUTH-002 — En inloggad yta utan session går till inloggningen, aldrig till en felsida
+Varje autentiserat prefix i proxyns matcher (`proxy.ts`, exporten `config`)
+finns bland `protectedRoutePrefixes` i `lib/routes.ts`; bara `/login` och
+`/embed` är publika med flit. Proxyn skickar en besökare utan session till
+`/login` med sökväg och söksträng i `next`. Admin-layouten
+(`app/admin/layout.tsx`) frågar `auth()` FÖRE behörighetsgrenen: ingen session
+→ `/login?next=/admin`, en admin som stoppas av tvåfaktorn →
+`/settings/tvafaktor`, en inloggad icke-admin → `/dashboard` (inte längre en
+404). Inloggningen skickar aldrig en icke-admin till ett `next` under
+`/admin`. `/api/admin` svarar fortfarande 404.
+Varför: kunddemon 2026-11-24. Efter utloggningen tog bakåtknappen tillbaka till
+/admin/arbetsyta och sidan svarade "Sidan finns inte": matchern tog med
+/admin men prefixlistan gjorde det inte, så proxyn släppte besökaren vidare
+till layoutens `notFound()`.
+Test: tests/invariants/test_inv_auth_002.py
+Införd: 2026-11-24 · Upphävs endast genom waiver
+
+### INV-HJALP-001 — Hjälprutans Next-vägar går under hjälpens egen nyckel
+Varje väg under `app/api/snajp-support/hjalp/` anropar backenden med hjälpens
+nyckel `SNAJP_KEY_SNAJP_HJALP`, aldrig med kundens nyckel: ingen av dem går
+genom `proxyAsTenant`, `proxyToBackend`, `apiKeyForTenant` eller
+`requireSnajpTenant`. Fältet `arbetsyta` sätts aldrig (under hjälpens nyckel
+hade agenten fått Snajps egna nyckeltal). Vägarna grindar på sessionen och
+lämnar kroppen till `lib/snajp/hjalp.ts`, som bygger identiteten på servern
+(avsändare, rapportör, arbetsyta, roll, kundbesök); klientens kropp kan inte
+sätta den. Ett ärende-id valideras innan det hamnar i sökvägen.
+Varför: Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md, del 2 och 5) är
+kundens väg in till Snajps EGEN supportagent och plattformsärendena.
+Tenantgränsen är hela poängen: hjälpens nyckel får aldrig nå en kunds data, och
+kundens nyckel får aldrig nå plattformsärendena.
+Test: tests/invariants/test_inv_hjalp_001.py
+Införd: 2026-11-25 · Upphävs endast genom waiver
+
+### INV-HJALP-002 — Backendens hjälpvägar når bara hjälpens kund
+Varje route under `/api/hjalp` och `/api/plattformsarenden` har
+`require_hjalp_tenant` (`app/api/hjalp.py`) i sitt beroendeträd och svarar 404
+för varje nyckel vars kund inte är hjälpens; master-nyckeln, som saknar
+tenant, får 403 och kommer inte heller in. Varje route under
+`/api/admin/plattformsarenden` kräver `require_master_key`. En rapportör ser
+bara sina egna ärenden (prövat i
+snajp-support/tests/api/test_plattformsarenden.py). `/api/hjalp/samtal`
+godtar bara avsändare på `@kund.snajp.se`, och den anonyma
+`/api/chat/samtal` avvisar dem. Tabellerna `plattformsarenden` och
+`plattformsarende_handelser` (migration 156) nås bara utan tenantkontext
+(snajp-support/tests/db/test_plattformsarenden_db.py).
+Varför: samma tenantgräns som INV-HJALP-001, sedd från backenden: en ny väg
+med en egen grind, eller ingen, hade öppnat plattformsärendena för varje kund
+eller hjälpens agent för varje nyckel.
+Test: snajp-support/tests/invariants/test_inv_hjalp_002.py
+Införd: 2026-11-25 · Upphävs endast genom waiver
+
+### INV-HJALP-003 — Hjälpens artiklar bär ingen kod, inga hemligheter och inga kunder
+Varje artikel i hjälpens tre källor (`snajp-support/app/tenants/snajp_kb.py`,
+`snajp_hjalp.py` och `snajp_hjalp_crm.py`, med skelettet ur funktionsgrafen som
+agenten får det) är fri från källsökvägar och filändelser, interna ändpunkter
+(allt under `/api/` utom det publika `/api/crm/v1`), namn på miljövariabler,
+tabellnamn och migrationsnummer, invarianternas id, ord ur
+webbplatsbedömningen, belopp och kundnamn ur testets lista. En träff rättas i
+artikeln; ett undantag läggs aldrig in för att komma förbi. Testet visar också
+att varje spärr fäller en planterad rad.
+Varför: allt i hjälpens kunskapsbas ska räknas som läsbart för en utomstående.
+Registreringen är öppen, varje inloggad når hjälpen, en kund kan få en artikel
+återgiven ordagrant, och Snajps marknadsartiklar läses av den anonyma chatten
+(planen 2026-12-04 del J2 steg 11, underlag 4 § 4). Koden ska aldrig finnas
+där, i stället för att stå bakom en grind.
+Test: snajp-support/tests/invariants/test_inv_hjalp_003.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-HJALP-004 — Kundens tal till hjälpen bär bara uppräkningar, heltal och tider
+Lägesbilden som korsar gränsen mellan kundens nyckel och hjälpens
+(`snajp-support/app/hjalp_lagesbild.py: Lagesbild`, planen 2026-12-04 del K)
+består bara av uppräkningar av text, heltal och tider, också i inbäddade
+modeller och listor, och okända fält är förbjudna. Ett textfält, ett sant eller
+falskt, ett fritt objekt eller `Any` fäller testet, och testet visar att ett
+planterat fält fälls.
+Varför: bilden signeras på kundens sida och läses av hjälpens gemensamma kund,
+som alla kunder delar. Ett textfält vore en väg för namn, adresser, kundmejl
+eller en instruktion till agenten. Hjälpens vägar rör fortfarande aldrig
+kundens nyckel (INV-HJALP-001 och 002): talen hämtas på kundens egen väg och
+lämnas vidare orörda.
+Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
 
 ## Roadmap
 

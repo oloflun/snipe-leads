@@ -124,6 +124,17 @@ async def skicka_provmejl(
     message_id: str | None = None,
 ) -> dict:
     """Skickar provet. Returnerar {till, saknar_fot}; kastar ProvmejlFel."""
+    # Testläget (app/testlage.py): provmejlet går till en adress kunden själv
+    # anger (signaturens e-post bland annat), och den kan vara någon annans.
+    # I testläge skickas därför inte heller det.
+    from .. import testlage
+
+    try:
+        i_testlage = await testlage.ar_testlage(storage, tenant_id)
+    except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas, och inget 500
+        raise ProvmejlFel(503, "Provmejlet gick inte att skicka just nu. Försök igen om en stund.") from fel
+    if i_testlage:
+        raise ProvmejlFel(403, testlage.detalj())
     if bool(queue_item_id) == bool(message_id):
         raise ProvmejlFel(422, "Ange antingen ett utkast eller ett skickat mejl.")
     adress = _adress(till)
@@ -156,20 +167,10 @@ async def skicka_provmejl(
     extra: dict = {}
     from .scheduler import _avsandaridentitet
 
-    # Samma regel som utskicket: det första mejlet i tråden går som ren text,
-    # utan logotyp (scheduler._process_due_item, Sebbe 2026-10-24). Första =
-    # inget annat utgående i tråden skickades före det här.
-    forsta = True
-    if thread:
-        egen = message.get("sent_at")
-        forsta = not any(
-            m.get("direction") == "outbound"
-            and m.get("sent_at")
-            and m.get("id") != message.get("id")
-            and (egen is None or str(m["sent_at"]) < str(egen))
-            for m in await storage.list_outreach_messages(tenant_id, thread["id"])
-        )
-    if sig and not forsta and ("html" in params or har_kwargs):
+    # Samma regel som utskicket (scheduler._process_due_item): varje mejl bär
+    # HTML-delen med signaturen och logotypen, också trådens första
+    # (Anton 2026-11-23).
+    if sig and ("html" in params or har_kwargs):
         extra["html"] = bygg_html(body, sig)
     if "reply_to" in params or har_kwargs:
         extra.update(await _avsandaridentitet(storage, tenant_id))
@@ -178,8 +179,12 @@ async def skicka_provmejl(
 
     try:
         await provider.send(to=adress, subject=message.get("subject") or "", body=body, **extra)
-    except Exception as error:  # noqa: BLE001 — leverantörens fel är kundens besked
+    except Exception as error:  # noqa: BLE001 — loggas, kunden får en fast mening
         logger.exception("Provmejl misslyckades för %s", tenant_id)
-        raise ProvmejlFel(502, f"Provmejlet kunde inte skickas: {error}") from error
+        # Leverantörens råa svar (Resends JSON) hör hemma i loggen ovan, inte i
+        # kundens ruta.
+        raise ProvmejlFel(
+            502, "Provmejlet kunde inte skickas just nu. Försök igen om en stund."
+        ) from error
     logger.info("Provmejl skickat för %s (%s)", tenant_id, "utkast" if queue_item_id else "skickat mejl")
     return {"till": adress, "saknar_fot": not har_fot(body)}

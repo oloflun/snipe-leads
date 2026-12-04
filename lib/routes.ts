@@ -303,6 +303,12 @@ export const settingsGroups: SettingsGroup[] = [
         href: "/admin/installningar/agentinstruktioner",
         label: { sv: "Globala agentinstruktioner", en: "Global agent instructions" },
         adminOnly: true
+      },
+      {
+        // Personlig för den inloggade plattformsadminen (migration 128).
+        href: "/admin/installningar/tvafaktor",
+        label: { sv: "Tvåstegsverifiering", en: "Two-step verification" },
+        adminOnly: true
       }
     ]
   },
@@ -372,7 +378,7 @@ const demoDoldaSektioner = new Set(["team"]);
  * tyst blir oskyddad. Två rader att hålla i synk är billigare än en grind
  * som kan misslyckas tyst.
  */
-const adminSektioner = new Set<string>(["agentinstruktioner"]);
+const adminSektioner = new Set<string>(["agentinstruktioner", "tvafaktor"]);
 
 export function sektionKraverAdmin(section: string): boolean {
   return adminSektioner.has(section);
@@ -407,7 +413,8 @@ export type SettingsSectionKey =
   | "mailboxes"
   | "notiser"
   | "tema"
-  | "agentinstruktioner";
+  | "agentinstruktioner"
+  | "tvafaktor";
 
 const settingsSections: Record<string, SettingsSectionKey> = {
   "": "foretaget",
@@ -422,7 +429,8 @@ const settingsSections: Record<string, SettingsSectionKey> = {
   mailboxes: "mailboxes",
   notiser: "notiser",
   tema: "tema",
-  agentinstruktioner: "agentinstruktioner"
+  agentinstruktioner: "agentinstruktioner",
+  tvafaktor: "tvafaktor"
 };
 
 /**
@@ -482,7 +490,13 @@ export const publicProductRoutes = ["/", "/leads", "/support"] as const;
 // Auth route guards (pure, no server dependencies — safe for middleware).
 // /leads, /support och /bokforing är INTE listade: de är publika produktsidor,
 // och en grind där hade studsat varje besökare till /login.
-export const protectedRoutePrefixes = ["/dashboard", "/settings", "/onboarding"] as const;
+// /admin sedan kunddemon 2026-11-24: den stod i proxyns matcher men inte här,
+// så en utgången session på /admin/** fick layoutens 404 i stället för
+// inloggningen (INV-AUTH-002, tests/invariants/test_inv_auth_002.py).
+// Prefixet crm bar Snajp CRM:s adresser före steg 7: utan nödbromsen leder proxyn dem till
+// /dashboard och /admin innan inloggningen prövas. /gamla är dagens app bakom
+// nödbromsen (app/gamla, lib/crm/omdirigering.ts), skyddad som /dashboard.
+export const protectedRoutePrefixes = ["/dashboard", "/settings", "/onboarding", "/admin", "/gamla", "/crm"] as const;
 
 // /auth/callback är BORTA sedan Auth.js ersatte Supabase Auth (e376e71).
 // Routen raderades men stod kvar här och i proxyns matcher — en matcher som

@@ -94,9 +94,11 @@ agentens startfrågor.
 Startfrågorna måste handla om kundens egen verksamhet. Demons frågor om felkoder
 i kassan såg trovärdiga ut i koden och blev pinsamma först när sidan renderades.
 
-Paletten behöver inte matcha kundens grafiska profil — chatten bär Snajps
-formspråk med kundens logotyp. Accenten ska däremot inte kunna förväxlas med
-`--danger` (fel) eller `--moss` (bekräftelse).
+Paletten följer kundens egen sajt (beslut 2026-11-30, `docs/BESLUT.md`):
+widgeten ska läsas som en del av kundens sajt. Före det bar chatten Snajps
+formspråk med kundens logotyp. Accenten ska fortfarande inte kunna förväxlas
+med `--danger` (fel) eller `--moss` (bekräftelse): ligger kundens accent nära
+rött eller grönt flyttas de två i stället, så som i `livrustning.ts`.
 
 ### 5. Databas
 
@@ -105,15 +107,17 @@ insert into ss_tenants (slug, name) values ('<slug>', '<Namn AB>');
 insert into workspaces (name, slug, ss_tenant_id, products) values (...);
 ```
 
-Se [007_workspace_tenants.sql](supabase/migrations/007_workspace_tenants.sql).
+Se [007_workspace_tenants.sql](db/migrations/007_workspace_tenants.sql).
 Fyll även `business_contexts` för workspacet — det är leads-agentens produktdata.
 
 ### 5b. Chattwidget på kundens egen sajt (valfritt)
 
 Vill kunden ha chatten INBÄDDAD på sin sajt i stället för (eller utöver) den
 länkade `/chat/<slug>`-sidan: sätt `publicKey` och `embedOrigins` i
-configfilen och skicka snippet-raden. Hela flödet, säkerhetsmodellen och
-verifieringen står i [docs/WIDGET.md](docs/WIDGET.md).
+configfilen, kundens utseende (`palette`, `typsnitt`, `visningsnamn`) och
+länkarna (`integritetspolicy`, `kontaktsida`), och skicka snippet-raden. Hela
+flödet, säkerhetsmodellen och verifieringen står i
+[docs/WIDGET.md](docs/WIDGET.md).
 
 ### 6. Nycklar och drift
 

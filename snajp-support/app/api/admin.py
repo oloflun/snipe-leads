@@ -20,7 +20,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import get_settings
-from .deps import require_master_key
+from .deps import kraev_uuid, require_master_key
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key)])
 
@@ -31,8 +31,25 @@ async def list_tenants(request: Request) -> dict:
     `products` (workspaces.products, None om ingen arbetsyta kunde läsas) och
     `test_runs` bär adminvyns paket- och hälsobedömning. Plocka inte ut fält
     här — en vy som inte får `test_runs` visar en testyta i full användning
-    som tyst."""
-    return {"tenants": await request.app.state.storage.list_tenants_with_stats()}
+    som tyst.
+
+    `testlage` (app/testlage.py): sant för en kund i testläge. En `testkund-`
+    vars läge lyfts (provperiod eller undantag) har falskt, fast sluggen står
+    kvar; adminytan ska läsa fältet och inte prefixet. Bara `testkund-`-rader
+    slås upp."""
+    from .. import testlage
+
+    storage = request.app.state.storage
+    rader = await storage.list_tenants_with_stats()
+    for rad in rader:
+        if testlage.ar_testkund_slug(rad.get("slug")):
+            try:
+                rad["testlage"] = await testlage.ar_testlage(storage, str(rad.get("id")), slug=rad.get("slug"))
+            except Exception:  # noqa: BLE001 — läget går inte att avgöra: testläge
+                rad["testlage"] = True
+        else:
+            rad["testlage"] = False
+    return {"tenants": rader}
 
 
 @router.get("/tenants/{tenant_id}/runs")
@@ -41,6 +58,16 @@ async def list_tenant_runs(request: Request, tenant_id: str, limit: int = 50) ->
         tenant_id=tenant_id, limit=min(limit, 200)
     )
     return {"runs": runs}
+
+
+@router.get("/tenants/{tenant_id}/demolank")
+async def tenant_demolank(request: Request, tenant_id: str, limit: int = 200) -> dict:
+    """Demolänkens klick och besök för en kund. Antons beslut 2026-11-29: syns
+    ENDAST i Admin-översikten, så datan har ingen kundväg (SEC-08)."""
+    from .leads import demolankslage
+
+    kraev_uuid(tenant_id, "Kunden")
+    return await demolankslage(request.app.state.storage, tenant_id, limit)
 
 
 @router.get("/runs")

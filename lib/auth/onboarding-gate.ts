@@ -58,6 +58,7 @@ export async function redirectIfOnboarded(): Promise<void> {
   // "Fyll i affärskontext" i deras egen arbetsyta (/admin/arbetsyta), som är en
   // länk rakt hit. Undantaget gäller kravet, inte sidan.
   if (userId && (await hasCompletedOnboarding(userId))) {
+    // `/dashboard` leder till översikten (steg 7), eller till dagens arbetsyta med nödbromsen.
     redirect("/dashboard");
   }
 }

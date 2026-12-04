@@ -26,7 +26,6 @@ new_auth_err.txt
 new_auth_out.txt
 *.zip
 *.zip.lnk
-supabase/.db-password.txt
 .vercel/
 # Vercel-länkning under eget namn (t.ex. `.vercel-snipra/` från en andra
 # projektlänk i samma repo). `.vercel` matchar inte de varianterna, så de låg
@@ -81,3 +80,9 @@ scripts/.kalla.env
 .beads/proxieddb/
 .beads/interactions.jsonl
 .marketing/
+
+# Playwright-utdata från tests/e2e (spår, skärmbilder, rapport). Körningsbevis, inte källkod.
+.playwright-utfall/
+.playwright-rapport/
+.playwright-live.log
+.playwright-mcp/

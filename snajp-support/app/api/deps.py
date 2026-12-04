@@ -7,11 +7,12 @@ Varje nyckel mappar till exakt en tenant:
   den kan därför inte användas mot kunddata-endpoints.
 """
 
+import hmac
 from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
 
-from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, get_settings
+from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
 def kraev_uuid(varde: str, vad: str) -> str:
@@ -46,8 +47,10 @@ async def require_api_key(
         raise HTTPException(status_code=401, detail="X-API-Key saknas.")
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
-        return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False}
-    if x_api_key == settings.snajp_master_api_key:
+        return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False,
+                "tenant_slug": DEFAULT_TENANT_SLUG}
+    # Konstant tid: en jämförelse med `==` avslöjar genom svarstiden hur långt en gissning stämmer.
+    if settings.snajp_master_api_key and hmac.compare_digest(x_api_key.encode(), settings.snajp_master_api_key.encode()):
         return {"tenant_id": None, "tenant_name": "master", "master": True}
     record = await request.app.state.storage.validate_api_key(x_api_key)
     if record:
@@ -55,6 +58,13 @@ async def require_api_key(
             "tenant_id": record["tenant_id"],
             "tenant_name": record["tenant_name"],
             "master": False,
+            # Nycklar från före migration 160 saknar kolumnen och når allt.
+            "omfang": list(record.get("omfang") or ["*"]),
+            "nyckel_id": str(record.get("id") or ""),
+            # Kundens slug ur samma uppslag (validate_api_key). Testläget
+            # (app/testlage.py) avgör en vanlig kund på den utan ny läsning.
+            # None när lagret inte bär den: då slås kunden upp.
+            "tenant_slug": record.get("tenant_slug"),
         }
     raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
 
@@ -62,7 +72,43 @@ async def require_api_key(
 async def require_tenant(
     request: Request, x_api_key: str | None = Header(default=None)
 ) -> dict:
-    """Nyckel med tenant-koppling — krävs för alla kunddata-endpoints."""
+    """Nyckel med tenant-koppling — krävs för alla kunddata-endpoints.
+
+    En nyckel med omfång (app/crm/nycklar.py) når bara CRM-API:t. Den avvisas
+    HÄR, i den dependency varje kunddata-endpoint redan har, så att en ny
+    endpoint inte kan glömma kontrollen: nyckeln Buddy lägger i sitt CRM ska
+    inte kunna läsa inkorgen eller skicka utkast.
+    """
+    tenant = await require_api_key(request, x_api_key)
+    if not tenant["tenant_id"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Master-nyckeln är administrativ och kan inte användas mot kunddata.",
+        )
+    if "*" not in tenant.get("omfang", ["*"]):
+        raise HTTPException(
+            status_code=403,
+            detail="Nyckeln gäller bara CRM-API:t under /api/crm/v1.",
+        )
+    return tenant
+
+
+async def require_crm_nyckel(
+    request: Request, x_api_key: str | None = Header(default=None)
+) -> dict:
+    """Nyckel med tenant-koppling, med eller utan omfång. Bara för CRM-API:t,
+    där varje endpoint själv kräver sitt omfång (app/api/crm_v1.py).
+
+    Demonyckeln avvisas: den står som standardvärde i källkoden och är därmed
+    känd, och demokunden har ingen arbetsyta som kan bära tillägget (2026-11-30,
+    handoffen § 5; se app/crm/tillgang.py)."""
+    if x_api_key and x_api_key == get_settings().snajp_demo_api_key:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "addon_missing",
+                    "message": "The demo key cannot be used with Snajp CRM.",
+                    "meddelande": "Demonyckeln går inte att använda mot Snajp CRM."},
+        )
     tenant = await require_api_key(request, x_api_key)
     if not tenant["tenant_id"]:
         raise HTTPException(
@@ -78,6 +124,12 @@ async def require_master_key(
     tenant = await require_api_key(request, x_api_key)
     if not tenant["master"]:
         raise HTTPException(status_code=403, detail="Kräver master-nyckel.")
+    # Åtkomstloggen (migration 123): varje godkänt master-anrop ger en rad i
+    # audit_logs. Här och bara här, så att ingen admin-endpoint kan glömmas
+    # (INV-SEC-013). Kastar aldrig.
+    from .adminlogg import logga_masteranrop
+
+    await logga_masteranrop(request)
     return tenant
 
 

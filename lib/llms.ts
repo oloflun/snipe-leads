@@ -1,17 +1,7 @@
 import { kanoniskUrl } from "@/lib/kanonisk";
 import { LANDNINGAR } from "@/lib/landningar";
-import {
-  BINDNING,
-  EXTRA_MEJL_PRIS,
-  EXTRA_PROSPEKT_PRIS,
-  PAKET,
-  PER_MANAD,
-  PRIS_PREFIX,
-  PRIS_SAKNAS,
-  UPPSTARTSAVGIFT,
-  formateraPris
-} from "@/lib/pricing";
-import { PRODUKTER, versal } from "@/lib/seo";
+import { PAKET } from "@/lib/pricing";
+import { PRODUKTER } from "@/lib/seo";
 import { TEAM } from "@/lib/team";
 
 /**
@@ -19,15 +9,13 @@ import { TEAM } from "@/lib/team";
  *
  * ChatGPT, Perplexity och Claude som söker åt en användare läser hellre en
  * kort textfil än en sida som ritas av JavaScript. Filen säger vad Snajp är,
- * för vem, vad det kostar och var resten står. Byggd ur samma källor som
- * sajten (lib/pricing.ts, lib/landningar.ts), så att den inte kan säga något
- * annat än sidorna. Inga påståenden som inte står på sajten.
+ * för vem, vilka paket som finns och var resten står. Byggd ur samma källor
+ * som sajten (lib/pricing.ts, lib/landningar.ts), så att den inte kan säga
+ * något annat än sidorna. Inga påståenden som inte står på sajten, och inga
+ * priser: Snajp visar inga priser i någon vy (Antons beslut 2026-11-29).
  */
 export function llmsText(kontaktMejl: string): string {
-  const paket = PAKET.map((p) => {
-    const pris = p.prisPerManad === null ? PRIS_SAKNAS.sv.toLowerCase() : `${PRIS_PREFIX.sv} ${formateraPris(p.prisPerManad)}${PER_MANAD.sv}`;
-    return `- ${p.namn}: ${pris}. ${p.beskrivning.sv} Ingår: ${p.ingar.map((r) => r.sv).join(", ")}.`;
-  });
+  const paket = PAKET.map((p) => `- ${p.namn}: ${p.beskrivning.sv} Ingår: ${p.ingar.map((r) => r.sv).join(", ")}.`);
   const sida = (vag: string, namn: string, kort: string) => `- [${namn}](${kanoniskUrl(vag)}): ${kort}`;
   const grundare = new Intl.ListFormat("sv", { type: "conjunction" }).format(TEAM.map((m) => m.namn));
 
@@ -48,11 +36,11 @@ export function llmsText(kontaktMejl: string): string {
     "- Data lagras inom EU, och varje kunds data är avskild på databasnivå.",
     `- Snajp grundades av ${grundare}.`,
     "",
-    "## Priser (exklusive moms)",
+    "## Paket",
+    "",
+    `Snajp har inga fasta priser på sajten. Paketet sätts per kund efter volym och vilka delar kunden använder; kontakta oss på ${kontaktMejl} för ett förslag.`,
     "",
     ...paket,
-    `- Uppstart: ${formateraPris(UPPSTARTSAVGIFT)} engångs. ${versal(BINDNING.sv)}.`,
-    `- Utöver paketets volym: ${formateraPris(EXTRA_PROSPEKT_PRIS)} per extra prospekt, ${formateraPris(EXTRA_MEJL_PRIS)} per extra mejl.`,
     "",
     "## Produkter",
     "",

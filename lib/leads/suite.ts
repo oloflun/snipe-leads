@@ -32,6 +32,11 @@ export type SuiteProspekt = {
   webbrevision?: { modernitet?: number | null; brister?: string[] | null } | null;
   /** Arkiverad (migration 107): dold i Iris-listan, nåbar under Arkiverade. */
   arkiverad_at?: string | null;
+  /** Påfyllt lead (migration 158, BEDOMNINGSFALT): levererat under målet ur
+   *  körningens bortval. Skälet är en kod som components/leads/pafyllnad.ts
+   *  översätter. */
+  pafylld?: boolean | null;
+  pafylld_skal?: string | null;
 } & Utkastfalt;
 
 export type Uppgift = {
@@ -49,7 +54,8 @@ export type VyFilter = { status?: string; niva?: string; typ?: string; sok?: str
 export type Vy = { id: string; namn: string; filter: VyFilter; created_at?: string | null };
 
 export type Handelse = {
-  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal";
+  // `webbesok`: den spårade länken till kundens webbplats (tillägget webblank), rubriken "besok" eller "klick".
+  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal" | "webbesok";
   nar: string;
   rubrik: string;
   text: string | null;
@@ -88,6 +94,11 @@ export type Samtalsrad = {
   nasta: string | null;
   ring_idag: boolean;
 };
+
+/** Backendens felkoder (`detail.kod`, `draft_note_kod`, `error_kod`) på
+ *  kundens språk. Tabellen och hjälpfunktionerna bor i `./felkoder` (utan
+ *  körtidsimporter, så att node --test kan läsa dem). */
+export { JOBBFEL_ALLMANT, JobbFel, KUNDFELKODER, jobbfel, kundfelkod } from "@/lib/leads/felkoder";
 
 /** Ett fel från backenden: meddelandet ur `detail` när det finns, och läget
  *  "arbetsytan aktiveras" (409 `ej_aktiverad`) som egen flagga. */
@@ -147,17 +158,36 @@ export async function leadsAnrop<T>(vag: string, init?: RequestInit): Promise<T>
 export async function allaProspekt<T>(
   hamtaSida: (vag: string) => Promise<{ prospects?: T[]; fler?: boolean; nasta?: number } | null>,
   fraga = "",
-  start = 0
+  start = 0,
+  sidstorlek = 1000
 ): Promise<T[]> {
   const alla: T[] = [];
   let offset = start;
   for (;;) {
-    const sida = await hamtaSida(`/leads/prospects?limit=1000&offset=${offset}${fraga ? `&${fraga}` : ""}`);
+    const sida = await hamtaSida(`/leads/prospects?limit=${sidstorlek}&offset=${offset}${fraga ? `&${fraga}` : ""}`);
     alla.push(...(sida?.prospects ?? []));
     if (!sida?.fler || typeof sida.nasta !== "number" || sida.nasta <= offset) return alla;
     offset = sida.nasta;
   }
 }
+
+/** Iris-listans läge (Sebbe 2026-11-15): bara det tabellen visar per rad och
+ *  upp till 5 000 rader per anrop (snajp-support/app/leads/listvy.py). Den
+ *  fulla raden — researchen, källorna — hämtar lådan för sig. Förut hämtade
+ *  listan 9,6 MB i sex anrop efter varandra hos den största kunden. */
+export function listansProspekt<T>(
+  hamtaSida: (vag: string) => Promise<{ prospects?: T[]; fler?: boolean; nasta?: number } | null>,
+  fraga = ""
+): Promise<T[]> {
+  return allaProspekt(hamtaSida, fraga ? `lista=1&${fraga}` : "lista=1", 0, 5000);
+}
+
+/** Antal leads per status och kontaktväg (GET /leads/prospects/fordelning). */
+export type Fordelning = {
+  antal: number;
+  status: Record<string, number>;
+  kontaktvag: Record<Kontaktvag, number>;
+};
 
 export function datumFormat(locale: Locale): string {
   return locale === "en" ? "en-GB" : "sv-SE";

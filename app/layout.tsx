@@ -9,6 +9,7 @@ import { arProduktion } from "@/lib/miljo";
 import { getCurrentTenant } from "@/lib/tenants/server";
 import { KANONISK_ORIGIN } from "@/lib/kanonisk";
 import { DELNING } from "@/lib/seo";
+import { Felfangare } from "@/components/Felrapportor";
 import { InstalleraApp } from "@/components/InstalleraApp";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -144,6 +145,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body>
         <LocaleProvider>{children}</LocaleProvider>
+        {/* Oväntade svar på anrop från webbläsaren når Snajp direkt (lib/felrapport.ts). */}
+        <Felfangare />
         {/* Inte på kundens domän. Där är vi supportchatten på deras sajt, och
             en ruta som ber besökaren installera VÅR app hör inte hemma. */}
         {tenant ? null : <InstalleraApp />}

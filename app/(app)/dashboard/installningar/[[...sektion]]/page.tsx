@@ -1,0 +1,58 @@
+import { notFound, redirect } from "next/navigation";
+import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
+import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
+import { APPENS_BAS } from "@/lib/crm/adress";
+import { FORSTA_SEKTION, sektionForVag, sektionsvag } from "@/lib/crm/installningar";
+import { plattformsvy } from "@/lib/crm/plattformen";
+import { resolveDashboardState } from "@/lib/data/dashboard";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Inställningarna (steg 5.1): EN sida för alla sektioner, `/dashboard/installningar/<sektion>`,
+ * som dagens `/settings/[[...slug]]` (IN-001). Grinden sitter här, på servern,
+ * som i dagens `SettingsSection`: att en sektion inte står i menyn hindrar ingen
+ * från att skriva adressen. En sektion man inte får öppna ger samma svar som en
+ * som inte finns, 404, och det gäller också en sektion som inte är byggd än.
+ *
+ * Inloggningen, onboardingen och plattformsadminens grind för hela CRM:et sitter
+ * i app/(app)/layout.tsx (IN-003). Skalet med undermenyn ritas av
+ * app/(app)/dashboard/installningar/layout.tsx, så att loading.tsx och error.tsx här bredvid
+ * bara byter sektionens yta och menyn står kvar. `resolveDashboardState()` är cachad per request,
+ * så layouten och sidan läser samma läge.
+ */
+export default async function Page({ params }: Readonly<{ params: Promise<{ sektion?: string[] }> }>) {
+  const { sektion: delar = [] } = await params;
+  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde.
+  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, FORSTA_SEKTION));
+
+  // Nycklarna är rena ASCII-ord: en adress med något annat matchar ingen och ger 404.
+  const sektion = sektionForVag(delar);
+  if (!sektion || !sektion.byggd) notFound();
+
+  const state = await resolveDashboardState();
+
+  // Plattformens sektioner (IN-008) före produkten: de har ingen produkt, och en
+  // kund som gissar adressen ska mötas av 404. Tvåstegsverifieringen grindas på
+  // `platform_admins` utan tvåfaktorkravet, så att inrullningen går att nå.
+  // Klienten får svaret för Tvåstegsverifieringen som prop: dess `isPlatformAdmin` räknas
+  // med tvåfaktorkravet och skulle annars stänga sektionen igen (lib/crm/installningar.ts).
+  //
+  // Steg 5.6: dessutom bara i adminens egen vy. Ett kundbesök (`impersonation`), adminens
+  // demovy och en läsroll möter samma 404 som en kund, fast `getPlatformAdmin()` svarar
+  // för adminen även då (lib/crm/plattformen.ts: `plattformsvy`). Menyn döljer posten
+  // med samma villkor, men det är hövlighet: grinden är den här raden.
+  let adminUtanTvafaktorkrav = false;
+  if (sektion.adminOnly) {
+    const admin = sektion.utanTvafaktorkrav ? await getPlatformAdminUtanTvafaktorkrav() : await getPlatformAdmin();
+    if (!admin || !plattformsvy(state)) notFound();
+    adminUtanTvafaktorkrav = sektion.utanTvafaktorkrav === true;
+  }
+  // Produkten och tillägget (IN-007): en sektion arbetsytan inte har finns inte.
+  if (sektion.produkt && !state.products.includes(sektion.produkt)) notFound();
+  if (sektion.tillagg && !state.addons.includes(sektion.tillagg)) notFound();
+  // Team listar arbetsytans riktiga medlemsadresser och visas aldrig i demovyn (IN-009).
+  if (sektion.doldIDemo && state.vy === "demo") notFound();
+
+  return <InstallningarVy sektion={sektion.nyckel} adminUtanTvafaktorkrav={adminUtanTvafaktorkrav} />;
+}

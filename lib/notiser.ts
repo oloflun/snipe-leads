@@ -10,9 +10,14 @@
  * Här bor alltså formen. Skrivningarna bor i lib/actions/notiser.ts.
  */
 
-export type Notishandelse = "lead" | "escalation";
+export type Notishandelse = "lead" | "escalation" | "meeting" | "account_mail";
 
-export const NOTISHANDELSER: readonly Notishandelse[] = ["lead", "escalation"] as const;
+/**
+ * `meeting` och `account_mail` sedan migration 176 (planen 2026-12-04, del B och
+ * C). Backenden läser listan i snajp-support/app/notifications/kundnotis.py
+ * (HANDELSER, STANDARD_HANDELSER), och ett test där jämför med den här filen.
+ */
+export const NOTISHANDELSER: readonly Notishandelse[] = ["lead", "escalation", "meeting", "account_mail"] as const;
 
 export type Notisinstallningar = {
   /** Huvudströmbrytaren. Av = inga notismejl alls. */
@@ -21,7 +26,7 @@ export type Notisinstallningar = {
 };
 
 /**
- * Speglar kolumndefaultarna i migration 043. Ändra båda eller ingen.
+ * Speglar kolumndefaultarna i migration 043 och 176. Ändra båda eller ingen.
  *
  * Dubbleringen är avsiktlig: den som aldrig svarat på frågan har ingen rad,
  * och utan ett värde i koden hade formuläret ritat "av" för någon som i
@@ -29,7 +34,7 @@ export type Notisinstallningar = {
  */
 export const STANDARD: Notisinstallningar = {
   epost: true,
-  handelser: ["lead", "escalation"]
+  handelser: ["lead", "escalation", "meeting", "account_mail"]
 };
 
 /**

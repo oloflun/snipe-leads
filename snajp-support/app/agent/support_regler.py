@@ -97,7 +97,7 @@ TONLAGEN: dict[str, str] = {
 #: Faktakontrollens nivåer (se support_faktagrind.py för vad varje nivå
 #: kontrollerar). Ebbots tre nivåer, men verkställda i kod mot kunskapsbasen
 #: i stället för av en andra modell.
-FAKTAKONTROLL = ("tillatande", "forsiktig", "strikt")
+FAKTAKONTROLL = ("tillatande", "forsiktig", "strikt", "ordagrant")
 
 #: Svarsspråket. "kundens" = samma språk som kundens meddelande (Ebbots
 #: "same as user"); "svenska" = alltid svenska, oavsett vad kunden skriver.
@@ -160,6 +160,59 @@ def svarsprak(
             # engelska.
             return kod if kod in TILLATNA_SPRAK else "sv"
     return "sv"
+
+
+#: Ord som bara finns i engelskan bland de två språk Snajp svarar på. Inga ord
+#: som också är svenska ("i", "for", "is", "man", "under", "bra"): de hade
+#: gjort en svensk mening till engelska.
+_ENGELSKA_ORD = frozenset({
+    "how", "what", "where", "when", "why", "which", "who",
+    "do", "does", "did", "can", "could", "would", "should",
+    "the", "you", "your", "my", "this", "that", "there", "with",
+    "have", "has", "are", "was", "want", "need", "like", "help", "please",
+})
+#: Vanliga svenska ord. Ett enda räcker för att texten inte ska räknas som
+#: tydlig engelska: svenska vinner varje tveksamhet.
+_SVENSKA_ORD = frozenset({
+    "hur", "vad", "var", "när", "varför", "vilken", "vilket", "vem",
+    "jag", "du", "ni", "vi", "och", "att", "är", "det", "den", "inte", "kan",
+    "på", "för", "med", "som", "har", "vill", "ska", "en", "ett", "min", "mitt",
+    "er", "ert", "hej", "tack", "funkar", "fungerar",
+})
+_ORD = re.compile(r"[a-zåäöéü]+")
+
+
+def tydlig_engelska(text: Any) -> bool:
+    """Är meddelandet tydligt skrivet på engelska?
+
+    Avgörs i kod, utan modell: minst två olika ord som bara finns i engelskan,
+    inget vanligt svenskt ord och inget å, ä eller ö. Regeln är snäv med
+    flit. Ett "Thanks" eller ett engelskt produktnamn i en svensk fråga
+    räcker inte, och tyska eller franska räknas aldrig hit.
+    """
+    lag = str(text or "").lower()
+    if any(tecken in lag for tecken in "åäö"):
+        return False
+    ord_i_texten = set(_ORD.findall(lag))
+    if ord_i_texten & _SVENSKA_ORD:
+        return False
+    return len(ord_i_texten & _ENGELSKA_ORD) >= 2
+
+
+def signal_med_ordkontroll(signal: Any, text: Any) -> Any:
+    """Triagens språksignal, rättad när texten är tydlig engelska.
+
+    Triagen ska svara "sv" när den är osäker, och bedömer ibland en kort
+    engelsk fråga som osäker ("How do I add a product for Iris?" fick svenskt
+    svar, provet i main 2026-11-30). Kontrollen slår bara om FRÅN svenska
+    (eller från en saknad signal) och bara när `tydlig_engelska` säger ja. En
+    signal om ett annat språk står kvar, och kundens val "svenska" går som
+    förut före allt (`svarsprak`).
+    """
+    kod = str(signal or "").strip().lower()[:2]
+    if kod in ("", "sv") and tydlig_engelska(text):
+        return "en"
+    return signal
 
 
 def utanfor_sprakstodet(signal: Any) -> bool:
@@ -239,12 +292,28 @@ _BER_OM_MANNISKA = re.compile(
     r"\b(riktig|levande|verklig)\s+(människa|person)\b|"
     r"\bmänsklig\s+(hjälp|kontakt|support|handläggare)\b|"
     r"\bkoppla\s+(mig|vidare|in\s+en)\b|"
-    r"\bringa?\s+(upp\s+)?mig\b",
+    r"\bringa?\s+(upp\s+)?mig\b|"
+    # Engelska (planen 2026-12-04, del D punkt 10). Den engelska
+    # AI-upplysningen lovar en människa på begäran, och mejlvägen har ingen
+    # modell som läser begäran: regexen är det enda som håller löftet där.
+    # Facit: chattens evalfall human-request-english.
+    r"\b(talk|speak|chat)\s+(to|with)\s+(a\s+|an\s+|some\s+|your\s+|one\s+of\s+your\s+)?"
+    r"(real\s+|live\s+|actual\s+)?(human|person|people|someone|somebody|agent|representative|"
+    r"staff|colleague|member\s+of\s+(your\s+|the\s+)?(staff|team)|customer\s+service)\b|"
+    r"\b(real|live|actual)\s+(human|person)\b|"
+    r"\bhuman\s+(help|contact|support|agent|being)\b|"
+    r"\bconnect\s+me\s+(to|with)\b|\btransfer\s+me\b|"
+    r"\bask\s+for\s+a\s+member\s+of\s+(your|the)\s+(team|staff)\b|"
+    r"\bcall\s+me\s+back\b|\bgive\s+me\s+a\s+call\b",
     re.IGNORECASE,
 )
 
-#: Nekande ord strax före en träff ("jag behöver INTE prata med någon").
-_NEKANDE_FORE = re.compile(r"\b(inte|ej|ingen|inga|slippa|slipper|utan\s+att)\b", re.IGNORECASE)
+#: Nekande ord strax före en träff ("jag behöver INTE prata med någon",
+#: "I don't need to talk to anyone").
+_NEKANDE_FORE = re.compile(
+    r"\b(inte|ej|ingen|inga|slippa|slipper|utan\s+att|not|don't|dont|do\s+not|no\s+need|without)\b",
+    re.IGNORECASE,
+)
 
 
 def ber_om_manniska(text: str) -> bool:

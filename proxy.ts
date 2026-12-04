@@ -1,7 +1,9 @@
 import { getToken } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
+import { forhandsvisningsvag, gamlaGranssnittet, gammalOmskrivning, gammalReserv, proxyOmdirigering } from "@/lib/crm/omdirigering";
 import { isAuthRoute, isProtectedRoute } from "@/lib/routes";
 import { frameAncestors, getTenantByPublicKey } from "@/lib/tenants";
+import { tolkaExtraOrigins } from "@/lib/tenants/widget";
 
 /**
  * Proxyn läser Auth.js sessions-JWT i stället för Supabases cookie.
@@ -14,6 +16,49 @@ import { frameAncestors, getTenantByPublicKey } from "@/lib/tenants";
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Miljön `crm` hos Railway (scripts/railway_crm_miljo.py) har ingen databas
+  // och ingen inloggning: den finns för att se layout och struktur. Där leder
+  // den inloggade ytan (`/dashboard`, `/admin` och de gamla `/crm`-adresserna)
+  // till förhandsvisningen i stället för till /login, som bara kan svara att
+  // databasen saknas. Påslaget med en variabel som bara den miljön bär; utan
+  // den händer ingenting här.
+  if (process.env.CRM_FORHANDSVISNING === "1" && !pathname.startsWith("/embed/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = forhandsvisningsvag(pathname);
+    return NextResponse.redirect(url);
+  }
+
+  // Nödbromsen (steg 7, lib/crm/omdirigering.ts): med GAMLA_GRANSSNITTET=1 visas
+  // dagens app (app/gamla) på sina vanliga adresser. Omskrivning, inte omdirigering:
+  // adressen i webbläsaren står kvar, så att länkar, serveråtgärder och
+  // `usePathname` i dagens app ser sina egna vägar. Inloggningsgrinden nedan körs
+  // på den synliga adressen som förut.
+  const broms = gamlaGranssnittet();
+  const omskrivning = broms ? gammalOmskrivning(pathname) : null;
+  const vidare = () => {
+    if (!omskrivning) return NextResponse.next({ request });
+    const url = request.nextUrl.clone();
+    url.pathname = omskrivning;
+    return NextResponse.rewrite(url, { request });
+  };
+
+  // Utan bromsen leder de gamla adresserna vidare (steg 7): `/crm/...` till sin
+  // nya adress och `/settings/...` till rätt inställningssektion. De gamla
+  // adresserna under `/dashboard` och `/admin` leder sidorna själva, där den
+  // inloggades tillägg och roll är kända (app/(app)/dashboard/[...gammal]).
+  if (!broms) {
+    const mal = proxyOmdirigering(pathname, request.nextUrl.search);
+    if (mal) return NextResponse.redirect(new URL(mal, request.nextUrl));
+  }
+
+  // Med bromsen dragen gäller det omvända: en adress som bara det nya gränssnittet har
+  // (`/dashboard/leads/alla?lead=…`, `/dashboard/installningar/…`, `/admin/logg`, `/crm/…`)
+  // leder till närmaste flik i dagens app i stället för att svara 404 (gammalReserv).
+  if (broms) {
+    const tillbaka = gammalReserv(pathname, request.nextUrl.search);
+    if (tillbaka) return NextResponse.redirect(new URL(tillbaka, request.nextUrl));
+  }
+
   // Widgetens inbäddningssida: domän-allowlisten per tenant sätts som CSP
   // frame-ancestors HÄR, eftersom en app-router-sida inte kan sätta sina
   // egna svarshuvuden. Det är webbläsaren som upprätthåller listan — läcker
@@ -24,7 +69,14 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith("/embed/")) {
     const nyckel = pathname.split("/")[2] ?? "";
     const response = NextResponse.next({ request });
-    response.headers.set("Content-Security-Policy", frameAncestors(getTenantByPublicKey(nyckel)));
+    // WIDGET_DEV_ORIGINS: förhandsvisningar och lokal utveckling av kundens
+    // sajt (t.ex. http://localhost:3002). Aldrig i produktion — där är
+    // kundens egen lista hela sanningen. Samma grind som lib/miljo.ts
+    // (arProduktion), utskriven här eftersom den modulen är server-only.
+    const produktion =
+      (process.env.RAILWAY_ENVIRONMENT_NAME || process.env.ENVIRONMENT || "").trim().toLowerCase() === "main";
+    const extra = produktion ? [] : tolkaExtraOrigins(process.env.WIDGET_DEV_ORIGINS);
+    response.headers.set("Content-Security-Policy", frameAncestors(getTenantByPublicKey(nyckel), extra));
     // En inbäddningsadress ska aldrig hamna i ett sökindex — samma beslut
     // som sessionssidorna i /chat.
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -41,10 +93,11 @@ export async function proxy(request: NextRequest) {
     if (isProtectedRoute(pathname)) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/login";
-      loginUrl.searchParams.set("next", pathname);
+      loginUrl.search = "";
+      loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
-    return NextResponse.next({ request });
+    return vidare();
   }
 
   const token = await getToken({
@@ -56,7 +109,10 @@ export async function proxy(request: NextRequest) {
   if (isProtectedRoute(pathname) && !token) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
+    // Söksträngen följer med (?vy=korningar), men nollställs först i klonen:
+    // annars bar /login också sidans egna parametrar.
+    loginUrl.search = "";
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -74,10 +130,10 @@ export async function proxy(request: NextRequest) {
   // Se lib/auth/onboarding-gate.ts.
 
   if (token && isAuthRoute(pathname) && pathname !== "/login") {
-    return NextResponse.next({ request });
+    return vidare();
   }
 
-  return NextResponse.next({ request });
+  return vidare();
 }
 
 // Namnet är inte valfritt: Next läser matchern från en export som heter `config`
@@ -92,12 +148,21 @@ export const config = {
     "/dashboard/:path*",
     "/settings/:path*",
     "/onboarding/:path*",
-    // /admin är tredje lagret, inte det bärande. Grinden som räknas är
-    // getPlatformAdmin() i app/admin/layout.tsx, som svarar 404 — och
-    // /api/admin, som proxyn medvetet INTE täcker (en redirect till /login
-    // är fel svarsform för ett API-anrop och skulle dölja 404:an).
+    // Snajp CRM:s adresser före steg 7: leds vidare till `/dashboard` och `/admin`.
+    "/crm/:path*",
+    // Dagens app bakom nödbromsen (steg 7, app/gamla). Skyddad som `/dashboard`.
+    "/gamla/:path*",
+    // /admin: proxyn skickar en besökare utan session till /login?next=…,
+    // som för /dashboard (protectedRoutePrefixes, INV-AUTH-002). Den gjorde
+    // förut ingenting här, och en utgången session fick layoutens 404.
+    // Behörigheten avgörs i app/admin/layout.tsx; /api/admin täcks medvetet
+    // INTE (en redirect till /login är fel svarsform för ett API-anrop och
+    // skulle dölja 404:an där).
     "/admin/:path*",
     "/login",
+    // Återställningen är publik (länken ur mejlet bär sin engångstoken), men
+    // nödbromsen skriver om den till dagens sida, och det sker här.
+    "/auth/reset",
     // Publik, men behöver per-tenant CSP frame-ancestors (se embed-grenen
     // överst i proxy()) — en statisk headers()-post i next.config kan inte
     // variera per nyckel.

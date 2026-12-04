@@ -1,4 +1,5 @@
 import type { OversiktSvar } from "@/components/snajp/SupportOversikt";
+import { isoVecka } from "@/lib/admin/statistik";
 
 /**
  * Kundtjänst › Översikt på /demo (Sebbes beställning 2026-10-07).
@@ -21,7 +22,8 @@ export function demoSupportOversikt(): OversiktSvar {
   return {
     period_dygn: 28,
     veckor: inkomna.map((n, i) => ({
-      week: `v${30 + i}`,
+      // Etiketten följer datumet (ISO-vecka), som lib/demo/oversikt.ts: serien slutar med veckan som går.
+      week: `v${isoVecka(new Date(veckostart(i)))}`,
       start: veckostart(i),
       inkomna: n,
       besvarade: besvarade[i],

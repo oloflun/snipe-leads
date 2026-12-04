@@ -2,19 +2,9 @@ import type { ProduktYta } from "@/components/marketing/ProduktBilder";
 import type { Localized } from "@/lib/i18n";
 import { KANONISK_ORIGIN, kanoniskUrl } from "@/lib/kanonisk";
 import { landningsPost, smulspar, type LandningsVag } from "@/lib/landningar";
-import {
-  BINDNING,
-  BINDNINGSTID_MANADER,
-  EXTRA_PROSPEKT_PRIS,
-  PAKET,
-  PRODUKTER_FOR_PAKET,
-  UPPSTARTSAVGIFT,
-  besparingPerManad,
-  formateraPris,
-  type Paket
-} from "@/lib/pricing";
+import { PAKET, PRODUKTER_FOR_PAKET, type Paket } from "@/lib/pricing";
 import { AI_SDR_VERKTYG, KONTROLLERAD, SUPPORTVERKTYG } from "@/lib/jamforelser";
-import { brodsmulor, faqSida, graf, paketpris, produkt } from "@/lib/seo";
+import { brodsmulor, faqSida, graf, produkt } from "@/lib/seo";
 import { TEAM } from "@/lib/team";
 
 /**
@@ -26,7 +16,9 @@ import { TEAM } from "@/lib/team";
  * och inga andra: Snajps egen kunskapsbas (snajp-support/app/tenants/snajp_kb.py,
  * som vår supportchatt svarar ur), lib/faq.ts och Antons regler för leads i
  * CLAUDE.md. Inga påhittade siffror eller kundcitat (DESIGN.md, Honest-proof
- * rule). Priser och volymer räknas ur lib/pricing.ts och skrivs aldrig in för hand.
+ * rule). Volymer räknas ur lib/pricing.ts och skrivs aldrig in för hand. Priser
+ * står inte här alls (Antons beslut 2026-11-29): frågan om pris besvaras med
+ * att paketet sätts per kund.
  *
  * Andra leverantörer nämns bara på jämförelsesidorna och bara ur
  * lib/jamforelser.ts, där varje uppgift har en källa på leverantörens egen sajt
@@ -78,14 +70,6 @@ export type Landning = {
   relaterade: LandningsVag[];
 };
 
-function kr(id: Paket["id"]): string {
-  const pris = paketpris(id);
-  // Sidornas prismeningar påstår ett pris. Finns inget ska bygget falla här,
-  // inte publicera "från null kr".
-  if (!pris) throw new Error(`Package ${id} has no price, update lib/landningssidor.ts`);
-  return pris;
-}
-
 /** En rad ur paketets "Ingår", så att volymerna bara står i lib/pricing.ts. */
 function ingar(id: Paket["id"], ord: string): Localized {
   const rad = PAKET.find((p) => p.id === id)?.ingar.find((r) => r.sv.includes(ord));
@@ -93,19 +77,22 @@ function ingar(id: Paket["id"], ord: string): Localized {
   return rad;
 }
 
-const LEADS = kr("leads");
-const SUPPORT = kr("support");
-const DUO = kr("duo");
-const UPPSTART = formateraPris(UPPSTARTSAVGIFT);
-const EXTRA_PROSPEKT = formateraPris(EXTRA_PROSPEKT_PRIS);
-const DUO_SPAR = formateraPris(besparingPerManad("duo"));
 const PROSPEKT = ingar("leads", "prospekt");
-const MEJL = ingar("leads", "mejl");
-/** Bindningstiden som slutet på en mening: "och det finns ingen bindningstid". */
-const BINDNING_GALLER: Localized =
-  BINDNINGSTID_MANADER === 0
-    ? { sv: `det finns ${BINDNING.sv}`, en: `there is ${BINDNING.en}` }
-    : { sv: `${BINDNING.sv} gäller`, en: `${BINDNING.en} applies` };
+/** "Upp till 50 nya leads per dag", med liten bokstav för att stå mitt i en mening. */
+const LEADS_PER_DAG_RAD = ingar("leads", "per dag");
+const LEADS_PER_DAG: Localized = {
+  sv: LEADS_PER_DAG_RAD.sv.charAt(0).toLowerCase() + LEADS_PER_DAG_RAD.sv.slice(1),
+  en: LEADS_PER_DAG_RAD.en.charAt(0).toLowerCase() + LEADS_PER_DAG_RAD.en.slice(1)
+};
+/**
+ * Svaret på "vad kostar det?". Inga belopp i någon vy (Antons beslut
+ * 2026-11-29): paketet sätts per kund, och vägen dit är att höra av sig.
+ * Samma lydelse som lib/faq.ts och sektionen #paket på startsidan.
+ */
+const PAKETSVAR: Localized = {
+  sv: "Vi avtalar paket och pris utifrån ert behov och er verksamhet: vilka agenter ni använder och vilken volym ni har. Vi går igenom det på en demo, och därefter får ni ett prisförslag.",
+  en: "We agree on package and price based on your needs and your business: which agents you use and what volume you have. We go through it in a demo, and afterwards you receive a price proposal."
+};
 const GRUNDARE: Localized = {
   sv: new Intl.ListFormat("sv", { type: "conjunction" }).format(TEAM.map((m) => m.namn)),
   en: new Intl.ListFormat("en", { type: "conjunction" }).format(TEAM.map((m) => m.namn))
@@ -199,7 +186,7 @@ const SVENSK_AI_SDR: Landning = {
       [
         { sv: "Iris", en: "Iris" },
         { sv: "Utvalda svenska bolag med research och ett färdigt mejl", en: "Selected Swedish companies with research and a finished email" },
-        { sv: `Att ni läser och godkänner. Från ${LEADS} i månaden, ${BINDNING.sv}.`, en: `Reading and approving. From ${LEADS} a month, ${BINDNING.en}.` }
+        { sv: "Att ni läser och godkänner", en: "Reading and approving" }
       ]
     ]
   },
@@ -220,10 +207,7 @@ const SVENSK_AI_SDR: Landning = {
     },
     {
       fraga: { sv: "Vad kostar en AI-SDR från Snajp?", en: "What does an AI SDR from Snajp cost?" },
-      svar: {
-        sv: `Snajp Leads kostar från ${LEADS} i månaden och innehåller ${PROSPEKT.sv} och ${MEJL.sv}. Uppstarten är en engångsavgift från ${UPPSTART}, och ${BINDNING_GALLER.sv}.`,
-        en: `Snajp Leads costs from ${LEADS} a month and includes ${PROSPEKT.en} and ${MEJL.en}. Onboarding is a one-off fee from ${UPPSTART}, and ${BINDNING_GALLER.en}.`
-      }
+      svar: PAKETSVAR
     },
     {
       fraga: { sv: "Får Iris skicka mejl själv?", en: "Can Iris send emails on her own?" },
@@ -358,8 +342,8 @@ const B2B_LEADS: Landning = {
     {
       fraga: { sv: "Hur många leads får vi?", en: "How many leads do we get?" },
       svar: {
-        sv: `Snajp Leads innehåller ${PROSPEKT.sv} och ${MEJL.sv}. Behöver ni fler kostar varje extra prospekt ${EXTRA_PROSPEKT}.`,
-        en: `Snajp Leads includes ${PROSPEKT.en} and ${MEJL.en}. If you need more, each extra prospect costs ${EXTRA_PROSPEKT}.`
+        sv: `Snajp Leads innehåller ${PROSPEKT.sv} och ${LEADS_PER_DAG.sv}. Behöver ni fler sätter vi paketet efter er volym.`,
+        en: `Snajp Leads includes ${PROSPEKT.en} and ${LEADS_PER_DAG.en}. If you need more, we set the package by your volume.`
       }
     },
     {
@@ -680,8 +664,8 @@ const SUPPORT_PA_SVENSKA: Landning = {
     {
       fraga: { sv: "Vad kostar AI-support från Snajp?", en: "What does AI support from Snajp cost?" },
       svar: {
-        sv: `Snajp Support kostar från ${SUPPORT} i månaden med obegränsade chattar och e-posttriage. Uppstarten kostar från ${UPPSTART}, och ${BINDNING_GALLER.sv}.`,
-        en: `Snajp Support costs from ${SUPPORT} a month with unlimited chats and email triage. Onboarding costs from ${UPPSTART}, and ${BINDNING_GALLER.en}.`
+        sv: `Snajp Support har obegränsade chattar och e-posttriage. ${PAKETSVAR.sv}`,
+        en: `Snajp Support has unlimited chats and email triage. ${PAKETSVAR.en}`
       }
     },
     {
@@ -782,8 +766,8 @@ const SUPPORTCHATT: Landning = {
     {
       fraga: { sv: "Kostar varje chatt extra?", en: "Does each chat cost extra?" },
       svar: {
-        sv: `Nej. Snajp Support har obegränsade chattar och kostar från ${SUPPORT} i månaden.`,
-        en: `No. Snajp Support has unlimited chats and costs from ${SUPPORT} a month.`
+        sv: "Nej. Snajp Support har obegränsade chattar i paketet.",
+        en: "No. Snajp Support has unlimited chats in the package."
       }
     },
     {
@@ -1003,11 +987,6 @@ const AI_AGENTER: Landning = {
         { sv: "Arbetar i", en: "Works in" },
         { sv: "Granskningskön och utskicken", en: "The review queue and the sends" },
         { sv: "Mejlinkorgen och chatten på hemsidan", en: "The email inbox and the chat on your website" }
-      ],
-      [
-        { sv: "Pris", en: "Price" },
-        { sv: `Från ${LEADS} i månaden`, en: `From ${LEADS} a month` },
-        { sv: `Från ${SUPPORT} i månaden`, en: `From ${SUPPORT} a month` }
       ]
     ]
   },
@@ -1022,8 +1001,8 @@ const AI_AGENTER: Landning = {
     {
       fraga: { sv: "Kan vi använda båda agenterna?", en: "Can we use both agents?" },
       svar: {
-        sv: `Ja. Snajp Duo ger er båda agenterna i samma arbetsyta med delad kunddata. Duo kostar från ${DUO} i månaden, ${DUO_SPAR} mindre än att köpa dem var för sig.`,
-        en: `Yes. Snajp Duo gives you both agents in one workspace with shared customer data. Duo costs from ${DUO} a month, ${DUO_SPAR} less than buying them separately.`
+        sv: "Ja. Snajp Duo ger er båda agenterna i samma arbetsyta med delad kunddata.",
+        en: "Yes. Snajp Duo gives you both agents in one workspace with shared customer data."
       }
     },
     {
@@ -1055,7 +1034,6 @@ const SA_HAR_VI_JAMFORT = (saljer: Localized): Landning["granser"] => ({
   punkter: [
     { sv: `Bara leverantörernas egna sidor, kontrollerade ${KONTROLL_DAG.sv}.`, en: `Only the vendors' own pages, checked on ${KONTROLL_DAG.en}.` },
     { sv: "Det en leverantör inte själv skriver står som Ej angivet.", en: "What a vendor does not state itself is marked Not stated." },
-    { sv: "Priserna är leverantörernas egna, i den valuta de anger.", en: "Prices are the vendors' own, in the currency they give." },
     saljer
   ]
 });
@@ -1072,14 +1050,14 @@ const JAMFOR_AI_SDR: Landning = {
   vag: "/jamfor-ai-sdr",
   rubrik: { sv: "AI-SDR i Sverige, *jämförda*.", en: "AI SDRs in Sweden, *compared*." },
   ingress: {
-    sv: "Vi har läst varje leverantörs egna sidor och ställt upp det de själva säger om språk, godkännande, data och pris. Snajp säljer Iris, som står först. Det en leverantör inte skriver står som Ej angivet.",
-    en: "We read each vendor's own pages and set out what they say themselves about language, approval, data and price. Snajp sells Iris, listed first. What a vendor does not state is marked Not stated."
+    sv: "Vi har läst varje leverantörs egna sidor och ställt upp det de själva säger om språk, godkännande och data. Snajp säljer Iris, som står först. Det en leverantör inte skriver står som Ej angivet.",
+    en: "We read each vendor's own pages and set out what they say themselves about language, approval and data. Snajp sells Iris, listed first. What a vendor does not state is marked Not stated."
   },
   kortSvar: {
     fraga: { sv: "Vilken AI-SDR passar ett svenskt företag?", en: "Which AI SDR suits a Swedish company?" },
     svar: {
-      sv: `Den som skriver på svenska från början, låter en människa godkänna utskicken tills texterna håller, lagrar datan inom EU och har ett pris ni kan räkna hem. Tabellen nedan jämför ${AI_SDR_VERKTYG.length + 1} verktyg på de punkterna, hämtat ur varje leverantörs egna sidor. Snajp säljer ett av dem, Iris.`,
-      en: `One that writes in Swedish from the start, lets a person approve the sends until the texts hold up, stores data in the EU and has a price you can earn back. The table below compares ${AI_SDR_VERKTYG.length + 1} tools on those points, taken from each vendor's own pages. Snajp sells one of them, Iris.`
+      sv: `Den som skriver på svenska från början, låter en människa godkänna utskicken tills texterna håller och lagrar datan inom EU. Tabellen nedan jämför ${AI_SDR_VERKTYG.length + 1} verktyg på de punkterna, hämtat ur varje leverantörs egna sidor. Snajp säljer ett av dem, Iris.`,
+      en: `One that writes in Swedish from the start, lets a person approve the sends until the texts hold up and stores data in the EU. The table below compares ${AI_SDR_VERKTYG.length + 1} tools on those points, taken from each vendor's own pages. Snajp sells one of them, Iris.`
     }
   },
   stegRubrik: { sv: "Fyra frågor att ställa", en: "Four questions to ask" },
@@ -1129,8 +1107,7 @@ const JAMFOR_AI_SDR: Landning = {
       { sv: "Vad det är", en: "What it is" },
       { sv: "Svenska", en: "Swedish" },
       { sv: "Godkännande", en: "Approval" },
-      { sv: "Data", en: "Data" },
-      { sv: "Pris", en: "Price" }
+      { sv: "Data", en: "Data" }
     ],
     rader: [
       [
@@ -1138,10 +1115,9 @@ const JAMFOR_AI_SDR: Landning = {
         { sv: "Svensk AI-SDR: urval ur bolagsregistret, research på bolagets egen sajt, mejl på svenska", en: "Swedish AI SDR: selection from the company register, research on the company's own site, email in Swedish" },
         { sv: "Ja, skriver på svenska från början", en: "Yes, writes in Swedish from the start" },
         { sv: "Ni väljer: utkast, första mejlet eller fram till möte; de tre första granskas alltid", en: "You choose: drafts, the first email or up to a meeting; the first three are always reviewed" },
-        { sv: "Inom EU", en: "In the EU" },
-        { sv: `Från ${LEADS}/mån, ${BINDNING.sv}`, en: `From ${LEADS} a month, ${BINDNING.en}` }
+        { sv: "Inom EU", en: "In the EU" }
       ],
-      ...AI_SDR_VERKTYG.map((v) => [{ sv: v.namn, en: v.namn }, v.vad, v.svenska, v.godkannande, v.data, v.pris])
+      ...AI_SDR_VERKTYG.map((v) => [{ sv: v.namn, en: v.namn }, v.vad, v.svenska, v.godkannande, v.data])
     ],
     kallor: AI_SDR_VERKTYG.map((v) => ({ namn: v.namn, url: v.kalla })),
     kontrollerad: {
@@ -1174,8 +1150,8 @@ const JAMFOR_AI_SDR: Landning = {
     {
       fraga: { sv: "Vad kostar en AI-SDR?", en: "What does an AI SDR cost?" },
       svar: {
-        sv: `Prismodellerna skiljer sig: fast pris per månad, pris per kontakt eller ett projekt. I tabellen går spannet från under tusen kronor till flera tusen dollar i månaden. Iris kostar från ${LEADS} i månaden, och ${BINDNING_GALLER.sv}.`,
-        en: `The pricing models differ: a fixed monthly price, a price per contact or a project. In the table the range runs from under a thousand kronor to several thousand dollars a month. Iris costs from ${LEADS} a month, and ${BINDNING_GALLER.en}.`
+        sv: "Prismodellerna skiljer sig: fast pris per månad, pris per kontakt eller ett projekt. För Iris sätts paketet efter er volym och vilka delar ni använder. Hör av er, så sätter vi ihop ett förslag.",
+        en: "The pricing models differ: a fixed monthly price, a price per contact or a project. For Iris, the package is set by your volume and the parts you use. Get in touch and we'll put together a proposal."
       }
     },
     KONTROLL_FRAGA
@@ -1187,14 +1163,14 @@ const JAMFOR_SUPPORTAGENTER: Landning = {
   vag: "/jamfor-supportagenter",
   rubrik: { sv: "Supportagenter i Sverige, *jämförda*.", en: "Support agents in Sweden, *compared*." },
   ingress: {
-    sv: "Vi har läst varje leverantörs egna sidor och ställt upp det de själva säger om svenska svar, överlämning, data och pris. Snajp säljer Snajp Support, som står först. Det en leverantör inte skriver står som Ej angivet.",
-    en: "We read each vendor's own pages and set out what they say themselves about Swedish answers, handover, data and price. Snajp sells Snajp Support, listed first. What a vendor does not state is marked Not stated."
+    sv: "Vi har läst varje leverantörs egna sidor och ställt upp det de själva säger om svenska svar, överlämning och data. Snajp säljer Snajp Support, som står först. Det en leverantör inte skriver står som Ej angivet.",
+    en: "We read each vendor's own pages and set out what they say themselves about Swedish answers, handover and data. Snajp sells Snajp Support, listed first. What a vendor does not state is marked Not stated."
   },
   kortSvar: {
     fraga: { sv: "Vilken supportagent passar ett svenskt företag?", en: "Which support agent suits a Swedish company?" },
     svar: {
-      sv: `Den som svarar på svenska ur ert eget material, lämnar över till en människa när underlaget tar slut och lagrar kundernas meddelanden inom EU. Tabellen nedan jämför ${SUPPORTVERKTYG.length + 1} supportagenter och chattbotar på de punkterna och på pris, hämtat ur varje leverantörs egna sidor. Snajp säljer en av dem.`,
-      en: `One that answers in Swedish from your own material, hands over to a person when the material runs out and stores your customers' messages in the EU. The table below compares ${SUPPORTVERKTYG.length + 1} support agents and chatbots on those points and on price, taken from each vendor's own pages. Snajp sells one of them.`
+      sv: `Den som svarar på svenska ur ert eget material, lämnar över till en människa när underlaget tar slut och lagrar kundernas meddelanden inom EU. Tabellen nedan jämför ${SUPPORTVERKTYG.length + 1} supportagenter och chattbotar på de punkterna, hämtat ur varje leverantörs egna sidor. Snajp säljer en av dem.`,
+      en: `One that answers in Swedish from your own material, hands over to a person when the material runs out and stores your customers' messages in the EU. The table below compares ${SUPPORTVERKTYG.length + 1} support agents and chatbots on those points, taken from each vendor's own pages. Snajp sells one of them.`
     }
   },
   stegRubrik: { sv: "Fyra frågor att ställa", en: "Four questions to ask" },
@@ -1221,10 +1197,10 @@ const JAMFOR_SUPPORTAGENTER: Landning = {
       }
     },
     {
-      rubrik: { sv: "Datan och priset", en: "Data and price" },
+      rubrik: { sv: "Datan", en: "The data" },
       text: {
-        sv: "Var lagras kundernas meddelanden, och betalar ni per agent, per löst ärende eller ett fast pris?",
-        en: "Where are your customers' messages stored, and do you pay per agent, per resolution or a fixed price?"
+        sv: "Var lagras kundernas meddelanden, och skriver leverantören ett personuppgiftsbiträdesavtal?",
+        en: "Where are your customers' messages stored, and does the vendor sign a data processing agreement?"
       }
     }
   ],
@@ -1244,8 +1220,7 @@ const JAMFOR_SUPPORTAGENTER: Landning = {
       { sv: "Vad det är", en: "What it is" },
       { sv: "Svenska", en: "Swedish" },
       { sv: "Överlämning", en: "Handover" },
-      { sv: "Data", en: "Data" },
-      { sv: "Pris", en: "Price" }
+      { sv: "Data", en: "Data" }
     ],
     rader: [
       [
@@ -1253,10 +1228,9 @@ const JAMFOR_SUPPORTAGENTER: Landning = {
         { sv: "Supportagent i mejlinkorgen och i chatten på hemsidan, ur er kunskapsbas", en: "Support agent in the email inbox and the website chat, from your knowledge base" },
         { sv: "Ja, svenska och engelska", en: "Yes, Swedish and English" },
         { sv: "Ja; återbetalningar, fakturafel, juridik och arga kunder går alltid till en människa", en: "Yes; refunds, invoice errors, legal matters and angry customers always go to a person" },
-        { sv: "Inom EU", en: "In the EU" },
-        { sv: `Från ${SUPPORT}/mån, obegränsade chattar`, en: `From ${SUPPORT} a month, unlimited chats` }
+        { sv: "Inom EU", en: "In the EU" }
       ],
-      ...SUPPORTVERKTYG.map((v) => [{ sv: v.namn, en: v.namn }, v.vad, v.svenska, v.overlamning, v.data, v.pris])
+      ...SUPPORTVERKTYG.map((v) => [{ sv: v.namn, en: v.namn }, v.vad, v.svenska, v.overlamning, v.data])
     ],
     kallor: SUPPORTVERKTYG.map((v) => ({ namn: v.namn, url: v.kalla })),
     kontrollerad: {
@@ -1289,8 +1263,8 @@ const JAMFOR_SUPPORTAGENTER: Landning = {
     {
       fraga: { sv: "Vad kostar en supportagent?", en: "What does a support agent cost?" },
       svar: {
-        sv: `Tre modeller är vanligast: pris per agent och månad, pris per löst ärende eller ett fast månadspris. Snajp Support kostar från ${SUPPORT} i månaden med obegränsade chattar.`,
-        en: `Three models are most common: a price per agent per month, a price per resolution or a fixed monthly price. Snajp Support costs from ${SUPPORT} a month with unlimited chats.`
+        sv: "Tre modeller är vanligast: pris per agent och månad, pris per löst ärende eller ett fast månadspris. Snajp Support har obegränsade chattar, och paketet sätts efter er volym och vilka delar ni använder. Hör av er, så sätter vi ihop ett förslag.",
+        en: "Three models are most common: a price per agent per month, a price per resolution or a fixed monthly price. Snajp Support has unlimited chats, and the package is set by your volume and the parts you use. Get in touch and we'll put together a proposal."
       }
     },
     KONTROLL_FRAGA

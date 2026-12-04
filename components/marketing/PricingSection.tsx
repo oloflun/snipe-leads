@@ -1,33 +1,29 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n";
 import type { Localized } from "@/lib/i18n";
-import {
-  BINDNINGSTID_MANADER,
-  EXTRA_MEJL_PRIS,
-  EXTRA_PROSPEKT_PRIS,
-  PAKET,
-  PER_MANAD,
-  PRISER_AR_PRELIMINARA,
-  PRIS_PREFIX,
-  PRIS_SAKNAS,
-  UPPSTARTSAVGIFT,
-  besparingPerManad,
-  formateraPris
-} from "@/lib/pricing";
-import { mejlaOss } from "@/components/marketing/copy";
-import { cn } from "@/lib/utils";
+import "@astryxdesign/core/astryx.css";
+import "@/lib/crm/astryx/snajp.css";
+import { Check } from "lucide-react";
+import { Card } from "@astryxdesign/core/Card";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { Token } from "@astryxdesign/core/Token";
+import { Theme } from "@astryxdesign/core/theme";
+import { snajpTheme } from "@/lib/crm/astryx/snajp";
+import { PAKET } from "@/lib/pricing";
+import { PaketKontakt } from "@/components/marketing/PaketKontakt";
 
 /**
- * Prissektionen.
+ * Paketen, utan priser (Antons beslut 2026-11-30: rubriken och de tre paketen
+ * tillbaka, beloppen bort; paket och pris avtalas per kund). Under korten
+ * står texten om demon och prisförslaget, utan egen rubrik (PaketKontakt.tsx).
  *
- * ALL data kommer från `lib/pricing.ts`. Den här filen innehåller ingen enda
- * prissiffra, och ska inte göra det — se resonemanget i pricing.ts.
- *
- * Ingen köpknapp. Kunderna faktureras av oss personligen och tar kontakt för
- * att komma igång (beslut 2026-09-21, då en Stripe-port också återkallades),
- * och en knapp som ser ut att gå att trycka på men leder till ett mejlformulär
- * är sämre än en tydlig kontaktuppmaning.
+ * Innehållet kommer ur `lib/pricing.ts` (namn, beskrivning, vad som ingår).
+ * Inga belopp läses här: INV-SEO-001 fäller ett pris i en publik vy.
  */
 
 /**
@@ -51,67 +47,104 @@ const antalPaket = RAKNEORD[PAKET.length] ?? {
 };
 
 const copy = {
-  kicker: { sv: "Priser", en: "Pricing" },
-  //: Antalet räknas ur PAKET och skrivs inte. Rubriken sade "Tre paket."
-  //: medan listan renderade fyra kort — bokföringen kom till utan att
-  //: rubriken följde med, och ingen såg det. Nu kan de inte gå isär.
+  //: Antalet räknas ur PAKET och skrivs inte, så rubriken och korten aldrig går isär.
   rubrik: {
     sv: `${antalPaket.sv} paket.`,
     en: `${antalPaket.en} packages.`
   },
   lede: {
-    sv: "Månadsavgift per arbetsyta. Uppstarten är engångs och täcker kunskapsbas och konfiguration.",
-    en: "Monthly fee per workspace. Onboarding is a one-off covering knowledge base and configuration."
+    sv: "Välj en agent eller båda. Paketet anpassas efter er volym och verksamhet.",
+    en: "Choose one agent or both. The package is tailored to your volume and business."
   },
-  perManad: PER_MANAD,
-  ingar: { sv: "Ingår", en: "Included" },
-  populärast: { sv: "Populärast", en: "Most popular" },
-  uppstart: {
-    sv: "Uppstart, engångs — kunskapsbas och konfiguration",
-    en: "Onboarding, one-off — knowledge base and configuration"
-  },
-  extraProspekt: { sv: "per extra prospekt", en: "per extra prospect" },
-  extraMejl: { sv: "per extra mejl", en: "per extra email" },
-  //: Noll har en egen lydelse. "0 månaders bindningstid" är formellt rätt och
-  //: läses ändå som ett fel; mallen gäller från en månad och uppåt.
-  bindning:
-    BINDNINGSTID_MANADER === 0
-      ? { sv: "0 månader bindningstid", en: "No minimum term" }
-      : {
-          sv: `${BINDNINGSTID_MANADER} månaders bindningstid`,
-          en: `${BINDNINGSTID_MANADER} months minimum term`
-        },
-  //: Antons lydelse 2026-11-07: tillfälliga priser under pilotperioden, som kan
-  //: komma att höjas. Momsen står här eftersom korten visar beloppet utan den.
-  preliminart: {
-    sv: "Priserna är exklusive moms och tillfälliga under pilotperioden. De kan komma att höjas, men vi hör av oss innan något ändras för dig som redan är kund.",
-    en: "Prices exclude VAT and are temporary during the pilot period. They may be raised, but we will contact you before anything changes for existing customers."
-  },
-  ctaRubrik: {
-    sv: "Osäker på vilket paket som passar?",
-    en: "Not sure which package fits?"
-  },
-  ctaBody: {
-    sv: "Beskriv er verksamhet så hjälper vi er med ett skräddarsytt paket.",
-    en: "Tell us about your business and we will put together a package that fits."
-  },
-  ctaKnapp: { sv: "Hör av dig", en: "Get in touch" }
+  populärast: { sv: "Populärast", en: "Most popular" }
 } satisfies Record<string, Localized>;
+
+type Rot = { theme: string | null; astryx: string | null; scheme: string };
+
+function lasRot(): Rot | null {
+  if (typeof document === "undefined") return null;
+  const r = document.documentElement;
+  return { theme: r.getAttribute("data-theme"), astryx: r.getAttribute("data-astryx-theme"), scheme: r.style.colorScheme };
+}
+
+function skrivRot(rot: Rot) {
+  const r = document.documentElement;
+  if (rot.theme == null) r.removeAttribute("data-theme");
+  else r.setAttribute("data-theme", rot.theme);
+  if (rot.astryx == null) r.removeAttribute("data-astryx-theme");
+  else r.setAttribute("data-astryx-theme", rot.astryx);
+  r.style.colorScheme = rot.scheme;
+}
+
+/**
+ * Astryx tema runt korten utan att röra resten av sidan. Ett Theme utan förälder
+ * är ett rot-tema: det skriver data-theme och data-astryx-theme på <html> och tar
+ * bort dem när det avmonteras (Theme.js: useRootThemeSync). På <html> hade
+ * data-astryx-theme="snajp" lagt Snajps CRM-tema över hela marknadssidan, och
+ * borttaget data-theme hade släckt sidans mörka läge. Vakten läser <html> innan
+ * temat monterats och skriver tillbaka det i en layout-effekt (efter temats egen,
+ * före ritning), och igen när temat avmonteras. Samma princip som TemaVakt i
+ * components/crm/app/CrmRam.tsx.
+ */
+function AstryxYta({ children }: Readonly<{ children: React.ReactNode }>) {
+  const fore = useRef<Rot | null>(lasRot());
+  const mode = fore.current?.theme === "dark" ? "dark" : "light";
+  useLayoutEffect(() => {
+    const rot = fore.current;
+    if (rot) skrivRot(rot);
+  });
+  useLayoutEffect(
+    () => () => {
+      const rot = fore.current;
+      if (rot) window.setTimeout(() => skrivRot(rot), 0);
+    },
+    []
+  );
+  return (
+    <Theme theme={snajpTheme} mode={mode}>
+      {children}
+    </Theme>
+  );
+}
+
+/**
+ * Kortens skugga och hover (Sebbe 2026-11-30, förslag A "Lyft" av två).
+ *
+ * Skuggan är tonad i --ochre (Snajps orange) i stället för bläck, och under
+ * pekaren stiger kortet, växer 4 %, skuggan djupnar, ramen tar färg och bockarna
+ * fylls. Transformen sitter på kortet och `data-mo="row"` på omslaget runt det:
+ * rörelsen (useLandingMotion) skriver en inline-transform på row-elementet, som
+ * annars hade slagit ut hover-klassen.
+ *
+ * Bara för pekare som kan hovra (`@media (hover:hover)`): på en telefon räknas ett
+ * tryck som hover och fastnar. Zoomen gäller även med "minska rörelse", eftersom
+ * den bara sker när pekaren läggs på kortet; den globala regeln (globals.css)
+ * hade annars gjort övergången till ett hack, därav `!duration-500`.
+ */
+const KORT = {
+  yta: "!bg-[color-mix(in_oklch,oklch(var(--paper)),white_55%)]",
+  vila: "ring-1 ring-ochre/20 !shadow-[0_18px_48px_-14px_oklch(var(--ochre)/0.30),0_2px_6px_-1px_oklch(var(--ochre)/0.12)]",
+  popular: "ring-1 ring-ochre/45 !shadow-[0_22px_56px_-14px_oklch(var(--ochre)/0.42),0_2px_8px_-1px_oklch(var(--ochre)/0.16)]",
+  hover: cn(
+    "transition-[transform,box-shadow] !duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
+    "[@media(hover:hover)]:hover:ring-ochre/70 [@media(hover:hover)]:hover:!shadow-[0_40px_90px_-18px_oklch(var(--ochre)/0.50),0_6px_16px_-4px_oklch(var(--ochre)/0.20)]",
+    "[@media(hover:hover)]:hover:-translate-y-2 [@media(hover:hover)]:hover:scale-[1.04]"
+  )
+};
 
 export function PricingSection() {
   const { text } = useLocale();
 
   return (
-    <section id="priser" className="relative" aria-labelledby="priser-rubrik">
+    <section id="paket" className="relative scroll-mt-24" aria-labelledby="paket-rubrik">
       {/* Ingen egen grund: på startsidan äger dygnsljuset marken (varmvit här
           nere), och på /kvitton är sidan redan paper. Linjen ritas av rörelsen. */}
       <i aria-hidden="true" data-mo="rule" className="mo-rule" />
       <div className="mx-auto max-w-[1480px] px-6 py-24 md:px-10 md:py-32">
-        <p data-mo="up" className="kicker text-mineral">{text(copy.kicker)}</p>
         <h2
-          id="priser-rubrik"
+          id="paket-rubrik"
           data-mo="lines"
-          className="mt-4 max-w-[24ch] font-display text-[clamp(2rem,4.2vw,3.25rem)] font-semibold leading-[1.04] tracking-[-0.03em]"
+          className="max-w-[24ch] font-display text-[clamp(2rem,4.2vw,3.25rem)] font-semibold leading-[1.04] tracking-[-0.03em]"
         >
           {text(copy.rubrik)}
         </h2>
@@ -119,137 +152,60 @@ export function PricingSection() {
           {text(copy.lede)}
         </p>
 
-        <div className="mt-14 grid gap-6 lg:grid-cols-3">
-          {PAKET.map((paket) => (
-            <article
-              key={paket.id}
-              data-mo="row"
-              className={cn(
-                "flex flex-col rounded-input border p-7",
-                paket.populärast
-                  ? "border-ochre/50 bg-paper2 shadow-[0_1px_0_oklch(var(--ochre)/0.25)]"
-                  : "border-ink/12 bg-paper"
-              )}
-            >
-              <div className="flex min-h-7 items-start justify-between gap-3">
-                <h3 className="font-display text-[1.375rem] font-semibold tracking-[-0.015em]">
-                  {paket.namn}
-                </h3>
-                {paket.populärast ? (
-                  <span className="kicker shrink-0 rounded-input bg-ochre/12 px-2.5 py-1 text-warning">
-                    {text(copy.populärast)}
-                  </span>
-                ) : null}
+        {/* Korten i Astryx med Snajps tema, samma kort som i CRM:et: solid yta,
+            ikonplatta, rubrik, etikett och en lista med bockar. */}
+        <AstryxYta>
+          <div className="mt-14 grid gap-6 lg:grid-cols-3 lg:gap-7">
+            {PAKET.map((paket) => (
+              <div key={paket.id} data-mo="row" className="h-full">
+              <Card
+                padding={6}
+                elevation={paket.populärast ? "med" : "low"}
+                height="100%"
+                // Ljusare än sidans papper (Anton 2026-11-30), blandat ur --paper så att
+                // mörkt läge får en ljusare mörk yta. Skuggan är orange, se KORT.
+                className={cn("group/kort", KORT.yta, paket.populärast ? KORT.popular : KORT.vila, KORT.hover)}
+              >
+                <VStack gap={5}>
+                  <HStack gap={3} vAlign="center">
+                    <StackItem size="fill">
+                      <Text
+                        as="h3"
+                        weight="semibold"
+                        className="font-display text-[clamp(1.75rem,2.3vw,2.125rem)] leading-[1.1] tracking-[-0.025em]"
+                      >
+                        {/* Bara Support, Leads och Duo på korten (Anton 2026-11-30); namnet i övriga vyer är orört. */}
+                        {paket.namn.replace(/^Snajp /, "")}
+                      </Text>
+                    </StackItem>
+                    {paket.populärast ? (
+                      <Token label={text(copy.populärast)} size="sm" className="!bg-ochre/15 !text-warning font-medium" />
+                    ) : null}
+                  </HStack>
+                  <Text color="secondary" className="min-h-[3.4rem] max-w-[36ch] text-[1.0625rem] leading-[1.6]">
+                    {text(paket.beskrivning)}
+                  </Text>
+                  <VStack gap={3} className="border-t border-ochre/20 pt-5">
+                    {paket.ingar.map((rad, index) => (
+                      <HStack key={index} gap={3} vAlign="center">
+                        <span
+                          aria-hidden
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ochre/15 text-warning transition-colors duration-300 [@media(hover:hover)]:group-hover/kort:bg-ochre [@media(hover:hover)]:group-hover/kort:text-ink"
+                        >
+                          <Icon icon={Check} size="xsm" color="inherit" />
+                        </span>
+                        <Text className="text-[1rem]">{text(rad)}</Text>
+                      </HStack>
+                    ))}
+                  </VStack>
+                </VStack>
+              </Card>
               </div>
-
-              <p className="mt-3 min-h-[3.25rem] max-w-[38ch] text-[0.9375rem] leading-[1.6] text-ink-muted">
-                {text(paket.beskrivning)}
-              </p>
-
-              {/* "från" före beloppet: paketpriserna är ingångspriser och
-                  sätts efter volym. Ordet kommer ur pricing.ts, så prislistans
-                  tre kort och raden under dem säger samma sak. */}
-              {/* Ett paket utan pris säger det, i stället för att visa "0 kr".
-                  Se `prisPerManad: number | null` i lib/pricing.ts — noll är
-                  ett pris, och det står då bredvid tre riktiga. */}
-              {/* Priset till vänster, kampanjen litet till höger om det.
-                  `items-end` och inte `items-baseline`: kampanjtexten går på
-                  två rader i kortets bredd, och en baslinjejustering hade
-                  hängt upp dess FÖRSTA rad i höjd med prisets baslinje — alltså
-                  en rad text som sticker upp ovanför siffran. */}
-              <div className="mt-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-              {paket.prisPerManad === null ? (
-                <p>
-                  <span className="font-display text-[2rem] font-semibold leading-none tracking-[-0.03em]">
-                    {text(PRIS_SAKNAS)}
-                  </span>
-                </p>
-              ) : (
-                <p className="flex items-baseline gap-1.5">
-                  <span className="text-[0.9375rem] text-mineral">{text(PRIS_PREFIX)}</span>
-                  <span className="font-display text-[2.5rem] font-semibold leading-none tracking-[-0.03em]">
-                    {formateraPris(paket.prisPerManad)}
-                  </span>
-                  <span className="text-[0.9375rem] text-mineral">{text(copy.perManad)}</span>
-                </p>
-              )}
-              {/* Fast bredd, uppmätt. Kortets innehållsbredd är 374px och
-                  priset 208; med gapet på 16 blir 144 det bredaste som ryms
-                  bredvid utan att raden bryts. Måttet är inte hämtat ur
-                  luften och tål inte att priset blir mycket bredare.
-                  `max-w-[24ch]` stod här först och gav 175px — 399 totalt, och
-                  texten föll ned under priset. `flex-1 basis-[7rem]` gav i sin
-                  tur `flex: 0 1 0%` och en ruta på noll pixlar med texten
-                  staplad på höjden. Den här varianten är trist och mätbar. */}
-              </div>
-
-              {paket.notisMall ? (
-                <p className="mt-2 text-[0.875rem] font-medium text-moss">
-                  {text(paket.notisMall).replace("{belopp}", formateraPris(besparingPerManad(paket.id)))}
-                </p>
-              ) : (
-                <p className="mt-2 text-[0.875rem] text-transparent" aria-hidden="true">
-                  &nbsp;
-                </p>
-              )}
-
-              <p className="kicker mt-7 text-mineral">{text(copy.ingar)}</p>
-              <ul className="mt-3 flex flex-col gap-2.5">
-                {paket.ingar.map((rad, index) => (
-                  <li
-                    key={index}
-                    className="flex gap-2.5 text-[0.9375rem] leading-[1.5] text-ink-muted"
-                  >
-                    <span aria-hidden="true" className="mt-[0.55em] h-1 w-1 shrink-0 rounded-full bg-ochre" />
-                    {text(rad)}
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
-
-        {/* Rörliga priser och engångsavgift. Egen rad, inte i korten: de gäller
-            samtliga paket, och en kopia per kort är lika många ställen att
-            glömma uppdatera. */}
-        <dl data-mo="up" className="mt-8 grid gap-px overflow-hidden rounded-input border border-ink/12 bg-ink/12 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { term: `${text(PRIS_PREFIX)} ${formateraPris(UPPSTARTSAVGIFT)}`, desc: text(copy.uppstart) },
-            { term: `${text(PRIS_PREFIX)} ${formateraPris(EXTRA_PROSPEKT_PRIS)}`, desc: text(copy.extraProspekt) },
-            { term: `${text(PRIS_PREFIX)} ${formateraPris(EXTRA_MEJL_PRIS)}`, desc: text(copy.extraMejl) },
-            { term: text({ sv: `${BINDNINGSTID_MANADER} mån`, en: `${BINDNINGSTID_MANADER} months` }), desc: text(copy.bindning) }
-          ].map((rad) => (
-            <div key={rad.desc} className="bg-paper px-5 py-4">
-              <dt className="font-display text-[1.25rem] font-semibold tracking-[-0.02em]">
-                {rad.term}
-              </dt>
-              <dd className="mt-1 text-[0.875rem] leading-[1.5] text-ink-muted">{rad.desc}</dd>
-            </div>
-          ))}
-        </dl>
-
-        {PRISER_AR_PRELIMINARA ? (
-          <p className="mt-6 max-w-[62ch] text-[0.875rem] leading-[1.6] text-mineral">
-            {text(copy.preliminart)}
-          </p>
-        ) : null}
-
-        <div data-mo="up" className="mt-12 flex flex-col gap-5 rounded-input border border-ink/12 bg-paper2 px-7 py-8 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-display text-[1.25rem] font-semibold tracking-[-0.02em]">
-              {text(copy.ctaRubrik)}
-            </p>
-            <p className="mt-2 max-w-[52ch] text-[0.9375rem] leading-[1.6] text-ink-muted">
-              {text(copy.ctaBody)}
-            </p>
+            ))}
           </div>
-          <a
-            href={mejlaOss(text({ sv: "Fråga om priser", en: "Question about pricing" }))}
-            className="focus-ring inline-flex min-h-12 shrink-0 items-center justify-center rounded-input bg-ink px-7 text-[0.9375rem] font-semibold text-paper transition-colors hover:bg-ink2"
-          >
-            {text(copy.ctaKnapp)}
-          </a>
-        </div>
+        </AstryxYta>
+
+        <PaketKontakt />
       </div>
     </section>
   );

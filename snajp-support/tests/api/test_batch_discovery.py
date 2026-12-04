@@ -80,7 +80,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
     9 s och Safari visade 'Kunde inte nå servern'."""
 
     async def _langsam(icp, antal, *, uteslut_namn=None, profil=None, ring=0):
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(3.0)
         return [
             {
                 "company_name": "Långsamt Hittat AB",
@@ -112,7 +112,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
             )
             elapsed = time.monotonic() - t0
             assert svar.status_code == 202, svar.text
-            assert elapsed < 0.25, f"POST väntade på sökningen ({elapsed:.2f}s)"
+            assert elapsed < 1.5, f"POST väntade på sökningen ({elapsed:.2f}s)"
             kropp = svar.json()
             assert kropp["fase"] == "soker"
             assert len(kropp["jobs"]) == 1
@@ -298,6 +298,16 @@ async def test_strukturvalet_vid_kor_iris_nar_varje_barnjobb(live_llm, monkeypat
     monkeypatch.setattr(leads_api, "_run_batch_prospect", _spion)
 
     async with app.router.lifespan_context(app):
+        # Körstarten kräver kundens egen produkt (require_egen_produkt, 2026-11-24).
+        storage = app.state.storage
+        await storage.set_agent_settings(
+            DEFAULT_TENANT_ID,
+            agent_type="leads",
+            settings={
+                **(await storage.get_agent_settings(DEFAULT_TENANT_ID, agent_type="leads") or {}),
+                "produkter": [{"namn": "Supportagent", "nytta": "svarar på kundfrågor"}],
+            },
+        )
         async with _client() as client:
             for struktur in ("b", None):
                 svar = await client.post(

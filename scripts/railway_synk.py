@@ -23,6 +23,16 @@ dem) synkas aldrig.
 * Provkörningar och rader hos en kund som bara finns i en av miljöerna rörs
   aldrig.
 
+## Development före main (Anton 2026-11-16)
+
+En migration körs i development vid pushen och i main först vid releasen
+(.github/workflows/migrera.yml). Synken körs ändå: development får ligga
+före main. Raderna jämförs då på de kolumner båda miljöerna har, en rad som
+skrivs över behåller sina värden i developments egna kolumner, och en ny rad
+får kolumnernas standardvärden. Main före development, en kolumn som bara
+finns i main eller en gemensam kolumn med olika typ stoppar synken som förut.
+Första synken (som skriver till main) kräver fortfarande samma schema.
+
 ## Utskicken
 
 Development skickar inget i det här läget (`mirror_meta.lage = 'envags'`,
@@ -46,23 +56,54 @@ Replica-läge på målet: främmande nycklar och triggrar är av, så den kopier
 raderingar. Varje rad skrivs som radera + infoga ur radens JSON
 (jsonb_populate_record), med en savepoint per rad: en rad som krockar med ett
 unikt villkor rapporteras och hoppas över, resten går igenom.
+
+## Var den körs (docs/compliance/synkflytt-plan.md, 2026-11-18)
+
+Från GitHub Actions (synk.yml) eller en utvecklardator läses anslutningarna som
+förut: .env.deploy, och för värden som saknas där miljövariablerna
+RAILWAY_<MILJÖ>_PG_* (Actions smala hemligheter).
+
+Inne hos Railway (tjänsten `synk` i miljön main, upplägg A) läses de ur
+SYNK_MAIN_PG_URL (läsrollen synk_las över mains privata nät, migration 122)
+och SYNK_DEVELOPMENT_PG_URL (developments publika port, med TLS). Då gäller
+spärrarna i kontrollera_anslutningar och main_kan_skriva före första
+frågan: fel miljö, samma databas på båda sidor, developments värd på mains
+privata nät (där pekar postgres.railway.internal på produktionen), sträcka
+utan TLS, --forsta, eller en main-anslutning som kan skriva.
+
+Med --apply tar synken ett rådgivande lås på development (LAS): två synkar
+skriver aldrig samtidigt, och den som inte får låset avslutar utan att göra
+något. Försök och utfall skrivs i developments mirror_meta (senaste_forsok_at,
+senaste_utfall, senaste_antal: bara tid, utfall och antal per tabell), även när
+körningen avbryts, så att flödet går att följa.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import psycopg2  # noqa: E402
 import psycopg2.extras  # noqa: E402
 
+import begransning_spegel  # noqa: E402
 from railway_migrate import dsn  # noqa: E402
 from railway_provision import env_read  # noqa: E402
 
 DEV, MAIN = "development", "main"
+
+#: Anslutningarna inne hos Railway (tjänsten synk i miljön main). Inget
+#: RAILWAY_-prefix: Railway sätter egna variabler med det prefixet.
+URL_MAIN, URL_DEV = "SYNK_MAIN_PG_URL", "SYNK_DEVELOPMENT_PG_URL"
+
+#: Rådgivande lås på development: en synk åt gången, oavsett var den körs.
+LAS = "snajp:railway_synk"
 
 _TEST_PROSPEKT = "select id from public.prospects where origin in ('test', 'example')"
 _TEST_TRADAR = (
@@ -100,6 +141,11 @@ SYNK: dict[str, str] = {
     "lead_samtal": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "lead_anteckningar": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "lead_uppgifter": f"x.prospect_id in ({_TEST_PROSPEKT})",
+    # Konversationernas händelser och notiser (migration 149).
+    "lead_handelser": f"x.prospect_id in ({_TEST_PROSPEKT})",
+    # Mötet som post och förhandlingen om tid (migration 179).
+    "lead_moten": f"x.prospect_id in ({_TEST_PROSPEKT})",
+    "lead_mote_tider": f"x.mote_id in (select m.id from public.lead_moten m where m.prospect_id in ({_TEST_PROSPEKT}))",
     "suppressions": "false",
     "leads_job_ledger": "x.is_test",
     "agent_runs": "x.is_test",
@@ -142,26 +188,86 @@ def nyckelvillkor(cur, tabell: str, kolumner: list[str]) -> tuple[str, str]:
     return f"{kolumn} = %s::{typ}", f"{kolumn} = any(%s::{typ}[])"
 
 
-def rader(cur, tabell: str, kolumner: list[str], tenants: list[str]) -> dict[str, dict]:
+def schemalage(dev: set[str], main: set[str]) -> tuple[list[str], list[str]]:
+    """Ren funktion: (migrationer bara i development, migrationer bara i main).
+
+    Development får ligga FÖRE main (Anton 2026-11-16, docs/BESLUT.md): en
+    migration körs i development vid pushen och i main först vid releasen, och
+    kravet på exakt samma version stoppade synken hela den tiden (sex dagar
+    2026-11-10 till 16). Main före development går inte: då finns kolumner i
+    main som spegeln inte kan ta emot.
+
+    Jämförelsen görs mot den högsta versionen i varje miljö, som den gamla
+    spärren (max(version)), och inte som mängder: developments liggare bär
+    äldre poster under namn som sedan bytts (056, 066, 092), och de är inget
+    schema som skiljer. Den verkliga säkerheten är kolumnkontrollen per
+    tabell (jamfor_kolumner)."""
+    if not dev or not main:
+        return sorted(dev), sorted(main)
+    hogst_dev, hogst_main = max(dev), max(main)
+    return sorted(v for v in dev if v > hogst_main), sorted(v for v in main if v > hogst_dev)
+
+
+def tabellkolumner(cur, tabell: str) -> dict[str, tuple[str, bool]]:
+    """Kolumn → (typ, genererad), i tabellens ordning. Tom när tabellen saknas."""
+    cur.execute("select to_regclass('public.' || %s) is not null", (tabell,))
+    if not cur.fetchone()[0]:
+        return {}
+    cur.execute(
+        "select attname, format_type(atttypid, atttypmod), attgenerated <> '' from pg_attribute "
+        "where attrelid = ('public.' || %s)::regclass and attnum > 0 and not attisdropped order by attnum",
+        (tabell,),
+    )
+    return {namn: (typ, bool(genererad)) for namn, typ, genererad in cur.fetchall()}
+
+
+def jamfor_kolumner(
+    dev: dict[str, tuple[str, bool]], main: dict[str, tuple[str, bool]]
+) -> tuple[list[str], list[str], list[str]]:
+    """Ren funktion: (kolumner bara i development, bara i main, gemensamma
+    med olika typ). Development före main ger bara den första listan."""
+    bara_dev = [k for k in dev if k not in main]
+    bara_main = [k for k in main if k not in dev]
+    olika = [k for k in dev if k in main and dev[k][0] != main[k][0]]
+    return bara_dev, bara_main, olika
+
+
+def rader(
+    cur, tabell: str, kolumner: list[str], tenants: list[str], utan: list[str] | None = None
+) -> dict[str, dict]:
     """Nyckel → {andrad, hash, pmid} för de rader som får synkas. Själva raden
     hämtas först när den skrivs (skriv): alla körningar med spår på en gång
     tog slut på minnet 2026-10-17. Saknas synk_andrad_at (migration 111 inte
-    körd, bara i torrkörning) blir tiden null."""
+    körd, bara i torrkörning) blir tiden null.
+
+    `utan` är kolumner som bara finns i den här miljön (development före
+    main): de hålls utanför jämförelsen, annars hade varje rad sett ändrad ut
+    och skrivits om vid varje synk."""
     cur.execute("select to_regclass('public.' || %s) is not null", (tabell,))
     if not cur.fetchone()[0]:
-        return {}  # bara i torrkörning: skrivning kräver samma schema (kontrollera)
+        return {}  # tabellen finns bara i den andra miljön: inget att jämföra
     cur.execute(
         "select exists (select 1 from information_schema.columns where table_schema = 'public' "
         "and table_name = %s and column_name = 'synk_andrad_at')", (tabell,),
     )
     andrad = "x.synk_andrad_at" if cur.fetchone()[0] else "null::timestamptz"
-    cur.execute(
-        f"""select {nyckeluttryck(kolumner)}, {andrad},
-                   md5((to_jsonb(x) - 'synk_andrad_at')::text), to_jsonb(x)->>'provider_message_id'
-              from public.{tabell} x
-             where x.tenant_id = any(%s::uuid[]) and not coalesce(({SYNK[tabell]}), false)""",
-        (tenants,),
-    )
+    if utan:
+        cur.execute(
+            f"""select {nyckeluttryck(kolumner)}, {andrad},
+                       md5(((to_jsonb(x) - 'synk_andrad_at') - %s::text[])::text),
+                       to_jsonb(x)->>'provider_message_id'
+                  from public.{tabell} x
+                 where x.tenant_id = any(%s::uuid[]) and not coalesce(({SYNK[tabell]}), false)""",
+            (list(utan), tenants),
+        )
+    else:
+        cur.execute(
+            f"""select {nyckeluttryck(kolumner)}, {andrad},
+                       md5((to_jsonb(x) - 'synk_andrad_at')::text), to_jsonb(x)->>'provider_message_id'
+                  from public.{tabell} x
+                 where x.tenant_id = any(%s::uuid[]) and not coalesce(({SYNK[tabell]}), false)""",
+            (tenants,),
+        )
     return {k: {"andrad": a, "hash": h, "pmid": pm} for k, a, h, pm in cur.fetchall()}
 
 
@@ -200,22 +306,31 @@ PARTI = 100
 
 
 def skriv(
-    kalla, cur, tabell: str, kolumner: list[str], nycklar: list[str], radera: list[str], *, ersatt_krockar: bool = False,
+    kalla, cur, tabell: str, kolumner: list[str], nycklar: list[str], radera: list[str], *,
+    ersatt_krockar: bool = False, egna: list[str] | None = None,
 ) -> list[str]:
     """Raderar och skriver i replica-läge, ett parti om PARTI rader åt gången
     (en savepoint per parti, per rad bara när partiet faller). Returnerar
-    felen."""
+    felen.
+
+    `egna` är målets egna kolumner, de som källan saknar (development före
+    main, 2026-11-16). En rad som redan finns i målet behåller sina värden i
+    dem, och en ny rad får kolumnernas standardvärden. Utan `egna` är
+    skrivningen exakt den gamla: hela raden, alla kolumner."""
     fel: list[str] = []
     nyckel = nyckeluttryck(kolumner)
     en, flera = nyckelvillkor(cur, tabell, kolumner)
     # Genererade kolumner (prospects.foretagsnyckel) räknas fram av målet och
     # får inte skrivas; 855 prospekt föll på det 2026-10-17.
     cur.execute(
-        "select string_agg(quote_ident(attname), ', ' order by attnum) from pg_attribute "
+        "select array_agg(attname::text order by attnum) from pg_attribute "
         "where attrelid = ('public.' || %s)::regclass and attnum > 0 and not attisdropped and attgenerated = ''",
         (tabell,),
     )
-    kol = cur.fetchone()[0]
+    skrivbara = list(cur.fetchone()[0] or [])
+    kol = ", ".join(_citera(k) for k in skrivbara)
+    egna = [k for k in (egna or []) if k in skrivbara]
+    gemensamma = ", ".join(_citera(k) for k in skrivbara if k not in egna)
     for i in range(0, len(radera), PARTI):
         cur.execute(f"delete from public.{tabell} x where {flera}", (radera[i:i + PARTI],))
     for i in range(0, len(nycklar), PARTI):
@@ -226,40 +341,83 @@ def skriv(
         parti = kalla.fetchall()
         if not parti:
             continue
-        # Hela partiet i två anrop (2026-10-30): synken körs från GitHub mot
-        # Railway, och fyra rundresor per rad var det mesta av tiden. Faller
-        # partiet (en trasig rad) görs det om rad för rad nedan, så att felet
-        # pekar ut raden och resten skrivs som förut.
-        cur.execute("savepoint parti")
-        try:
-            cur.execute(f"delete from public.{tabell} x where {flera}", ([k for k, _ in parti],))
-            cur.execute(
-                f"insert into public.{tabell} ({kol}) select {kol} "
-                f"from jsonb_populate_recordset(null::public.{tabell}, %s::jsonb)",
-                ("[" + ",".join(rad for _, rad in parti) + "]",),
-            )
-            cur.execute("release savepoint parti")
+        if not egna:
+            _skriv_parti(cur, tabell, kolumner, kol, en, flera, parti, fel, ersatt_krockar)
             continue
-        except psycopg2.Error:
-            cur.execute("rollback to savepoint parti")
-        for k, rad in parti:
-            cur.execute("savepoint rad")
-            try:
-                cur.execute(f"delete from public.{tabell} x where {en}", (k,))
-                cur.execute(
-                    f"insert into public.{tabell} ({kol}) select {kol} from jsonb_populate_record(null::public.{tabell}, %s::jsonb)",
-                    (rad,),
-                )
-                cur.execute("release savepoint rad")
-            except psycopg2.Error as e:
-                cur.execute("rollback to savepoint rad")
-                # 23505 = unique_violation. Felkoden och inte psycopg2.errors:
-                # INV-DATA-003 laddar skriptet med en psycopg2-stubbe utan
-                # undermoduler.
-                krock = getattr(e, "pgcode", None) == "23505"
-                if not (krock and ersatt_krockar and _ersatt_krock(cur, tabell, kolumner, kol, en, k, rad, e)):
-                    fel.append(f"{tabell} {k}: {str(e).splitlines()[0]}")
+        # Målets egna värden läses innan raden tas bort, och läggs ovanpå
+        # källans rad i databasen (jsonb, så att tal och tider inte tolkas om
+        # på vägen genom Python).
+        par = ", ".join(f"{_sqltext(k)}, x.{_citera(k)}" for k in egna)
+        cur.execute(
+            f"select {nyckel}, ((%s::jsonb -> ({nyckel})) || jsonb_build_object({par}))::text "
+            f"from public.{tabell} x where {flera}",
+            ("{" + ",".join(f"{_jsontext(k)}:{rad}" for k, rad in parti) + "}", [k for k, _ in parti]),
+        )
+        sammanslagna = dict(cur.fetchall())
+        befintliga = [(k, sammanslagna[k]) for k, _ in parti if k in sammanslagna]
+        nya = [(k, rad) for k, rad in parti if k not in sammanslagna]
+        if befintliga:
+            _skriv_parti(cur, tabell, kolumner, kol, en, flera, befintliga, fel, ersatt_krockar)
+        if nya:
+            # Bara de gemensamma kolumnerna: målets egna får sina standardvärden.
+            _skriv_parti(cur, tabell, kolumner, gemensamma, en, flera, nya, fel, ersatt_krockar)
     return fel
+
+
+def _citera(namn: str) -> str:
+    """Kolumnnamnet som SQL-identifierare (samma som quote_ident för namn
+    med specialtecken; alltid citerat här)."""
+    return '"' + namn.replace('"', '""') + '"'
+
+
+def _sqltext(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _jsontext(text: str) -> str:
+    import json
+
+    return json.dumps(text)
+
+
+def _skriv_parti(
+    cur, tabell: str, kolumner: list[str], kol: str, en: str, flera: str,
+    parti: list[tuple[str, str]], fel: list[str], ersatt_krockar: bool,
+) -> None:
+    """Ett parti (nyckel, radens JSON) in i målet med kolumnlistan `kol`."""
+    # Hela partiet i två anrop (2026-10-30): synken körs från GitHub mot
+    # Railway, och fyra rundresor per rad var det mesta av tiden. Faller
+    # partiet (en trasig rad) görs det om rad för rad nedan, så att felet
+    # pekar ut raden och resten skrivs som förut.
+    cur.execute("savepoint parti")
+    try:
+        cur.execute(f"delete from public.{tabell} x where {flera}", ([k for k, _ in parti],))
+        cur.execute(
+            f"insert into public.{tabell} ({kol}) select {kol} "
+            f"from jsonb_populate_recordset(null::public.{tabell}, %s::jsonb)",
+            ("[" + ",".join(rad for _, rad in parti) + "]",),
+        )
+        cur.execute("release savepoint parti")
+        return
+    except psycopg2.Error:
+        cur.execute("rollback to savepoint parti")
+    for k, rad in parti:
+        cur.execute("savepoint rad")
+        try:
+            cur.execute(f"delete from public.{tabell} x where {en}", (k,))
+            cur.execute(
+                f"insert into public.{tabell} ({kol}) select {kol} from jsonb_populate_record(null::public.{tabell}, %s::jsonb)",
+                (rad,),
+            )
+            cur.execute("release savepoint rad")
+        except psycopg2.Error as e:
+            cur.execute("rollback to savepoint rad")
+            # 23505 = unique_violation. Felkoden och inte psycopg2.errors:
+            # INV-DATA-003 laddar skriptet med en psycopg2-stubbe utan
+            # undermoduler.
+            krock = getattr(e, "pgcode", None) == "23505"
+            if not (krock and ersatt_krockar and _ersatt_krock(cur, tabell, kolumner, kol, en, k, rad, e)):
+                fel.append(f"{tabell} {k}: {str(e).splitlines()[0]}")
 
 
 def _ersatt_krock(cur, tabell: str, kolumner: list[str], kol: str, en: str, k: str, rad: str, e) -> bool:
@@ -314,9 +472,11 @@ def kopiera_tabeller(cur, schema: str) -> None:
         cur.execute(f"create table {schema}.{t} as table public.{t}")
 
 
-def kontrollera(dc, mc, *, skriver: bool) -> None:
-    """Spärrarna: rätt databaser, samma schema, synkens infrastruktur på plats.
-    En torrkörning varnar för schema och infrastruktur i stället för att avbryta."""
+def kontrollera(dc, mc, *, skriver: bool, forsta: bool = False) -> list[str]:
+    """Spärrarna: rätt databaser, ett schema som går att spegla, synkens
+    infrastruktur på plats. En torrkörning varnar för schema och infrastruktur
+    i stället för att avbryta. Returnerar migrationerna development ligger
+    före main med (tom lista = samma schema)."""
     dc.execute("select to_regclass('public.mirror_meta') is not null")
     if not dc.fetchone()[0]:
         sys.exit("AVBRYT: development saknar mirror_meta. Fel databas?")
@@ -330,16 +490,158 @@ def kontrollera(dc, mc, *, skriver: bool) -> None:
             sys.exit("AVBRYT: main-databasen har en spegelmarkör. Det är inte main.")
     versioner = []
     for c in (dc, mc):
-        c.execute("select max(version) from supabase_migrations.schema_migrations")
-        versioner.append(c.fetchone()[0])
+        c.execute("select version from supabase_migrations.schema_migrations")
+        versioner.append({r[0] for r in c.fetchall()})
+    fore, efter = schemalage(versioner[0], versioner[1])
     stopp = sys.exit if skriver else (lambda text: print("VARNING:", text.removeprefix("AVBRYT: ")))
-    if versioner[0] != versioner[1]:
-        stopp(f"AVBRYT: schemaversionerna skiljer sig (development={versioner[0]}, main={versioner[1]}). "
-                 "Kör railway_migrate.py mot den som ligger efter.")
+    if efter:
+        stopp(f"AVBRYT: main har migrationer som development saknar ({', '.join(efter)}). "
+              "Kör railway_migrate.py mot development.")
+    if fore and forsta:
+        stopp(f"AVBRYT: första synken skriver till main och kräver samma schema, men development ligger "
+              f"före med {', '.join(fore)}. Kör railway_migrate.py mot main.")
+    elif fore:
+        print(f"development ligger {len(fore)} migration(er) före main ({', '.join(fore)}): "
+              "de gemensamma kolumnerna synkas, developments egna står kvar.")
     for c, namn in ((dc, DEV), (mc, MAIN)):
         c.execute("select to_regclass('public.synk_raderingar') is not null")
         if not c.fetchone()[0]:
             stopp(f"AVBRYT: {namn} saknar synk_raderingar (migration 111).")
+    return fore
+
+
+# -- Var synken körs, låset och utfallet (2026-11-18) ------------------------------
+
+
+def anslutningar() -> tuple[str, str, bool]:
+    """(main, development, hos Railway). Hos Railway ur SYNK_*_PG_URL, annars
+    som förut ur .env.deploy med miljövariablerna som reserv (dsn)."""
+    main_url = os.environ.get(URL_MAIN, "").strip()
+    dev_url = os.environ.get(URL_DEV, "").strip()
+    if main_url or dev_url:
+        if not (main_url and dev_url):
+            sys.exit(f"AVBRYT: bara en av {URL_MAIN} och {URL_DEV} är satt. Sätt båda eller ingen.")
+        return main_url, dev_url, True
+    env = env_read()
+    return dsn(env, MAIN), dsn(env, DEV), False
+
+
+def kontrollera_anslutningar(main_url: str, dev_url: str, *, railway: bool, forsta: bool, miljo: str | None) -> None:
+    """Ren funktion: spärrarna före första frågan. `miljo` är
+    RAILWAY_ENVIRONMENT_NAME (None utanför Railway)."""
+    m, d = urlsplit(main_url), urlsplit(dev_url)
+    if (m.hostname, m.port or 5432, m.path) == (d.hostname, d.port or 5432, d.path):
+        sys.exit("AVBRYT: main och development pekar på samma databas.")
+    if miljo is not None and miljo != MAIN:
+        # Tjänsten kopierad till en annan miljö: där betyder anslutningarna
+        # något annat än de gör i main.
+        sys.exit(f"AVBRYT: synken hos Railway körs bara i miljön main, inte i {miljo or '(tom)'}.")
+    if not railway:
+        return
+    if forsta:
+        sys.exit("AVBRYT: --forsta skriver till main och körs aldrig från tjänsten hos Railway.")
+    if (d.hostname or "").endswith(".railway.internal"):
+        sys.exit("AVBRYT: developments värd ligger på railway.internal. Inom miljön main är det mains "
+                 "egna nät (postgres.railway.internal är produktionen). Använd developments publika port.")
+    if parse_qs(d.query).get("sslmode", [""])[0] not in ("require", "verify-ca", "verify-full"):
+        sys.exit(f"AVBRYT: {URL_DEV} går över en publik port och ska kräva TLS (sslmode=require).")
+
+
+def main_kan_skriva(mc) -> bool:
+    """True om main-anslutningen är superanvändare eller får ändra någon
+    tabell i public. Hos Railway ska den vara läsrollen synk_las (migration
+    122), så att riktningen gäller även om koden ändras."""
+    mc.execute(
+        """select (select rolsuper from pg_roles where rolname = current_user)
+                  or coalesce(bool_or(has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')), false)
+             from pg_class c join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'public' and c.relkind in ('r', 'p')"""
+    )
+    return bool(mc.fetchone()[0])
+
+
+def ta_las(dc) -> bool:
+    """Rådgivande sessionslås på development. False = en annan synk pågår.
+    Låset släpps när anslutningen stängs (processens slut)."""
+    dc.execute("select pg_try_advisory_lock(hashtext(%s))", (LAS,))
+    return bool(dc.fetchone()[0])
+
+
+def replikamal(dc, mc, *, forsta: bool) -> tuple:
+    """Anslutningarna som får replica-läge. Main bara i första synken: annars
+    skrivs main inte, och läsrollen får inte sätta parametern."""
+    return (dc, mc) if forsta else (dc,)
+
+
+def antal_per_tabell(planer: dict[str, tuple[list[str], dict]]) -> dict[str, dict[str, int]]:
+    """Ren funktion: antal per tabell och åtgärd, bara det som inte är noll.
+    Inga nycklar, inga värden."""
+    return {
+        t: {k: len(v) for k, v in plan.items() if v}
+        for t, (_, plan) in planer.items() if any(plan.values())
+    }
+
+
+def skriv_utfall(dev, utfall: str, antal: dict | None = None) -> None:
+    """Senaste försök och utfall i developments mirror_meta, i en egen
+    transaktion. Skriver bara där markören säger development (en felkopplad
+    databas rörs inte), och ett fel här fäller aldrig synken."""
+    try:
+        dev.rollback()
+        cur = dev.cursor()
+        cur.execute("select to_regclass('public.mirror_meta') is not null")
+        if not cur.fetchone()[0]:
+            return
+        cur.execute("select count(*) from public.mirror_meta where environment = %s", (DEV,))
+        if cur.fetchone()[0] != 1:
+            return
+        cur.execute("alter table public.mirror_meta add column if not exists senaste_forsok_at timestamptz")
+        cur.execute("alter table public.mirror_meta add column if not exists senaste_utfall text")
+        cur.execute("alter table public.mirror_meta add column if not exists senaste_antal jsonb")
+        cur.execute(
+            "update public.mirror_meta set senaste_forsok_at = now(), senaste_utfall = %s, "
+            "senaste_antal = %s::jsonb where environment = %s",
+            (utfall[:500], json.dumps(antal or {}, ensure_ascii=False), DEV),
+        )
+        dev.commit()
+    except psycopg2.Error as e:
+        print("VARNING: synkens utfall kunde inte skrivas:", str(e).splitlines()[0] if str(e) else type(e).__name__)
+        try:
+            dev.rollback()
+        except psycopg2.Error:
+            pass
+
+
+def las_begransningar(mc) -> list[dict] | None:
+    """Alla rader i main:s behandlingsbegransningar (art. 18), eller None om
+    tabellen inte går att läsa (migration 124 eller läsrättigheten i 147 inte
+    körd i main). Läses i en savepoint: ett fel här fäller inte synken, men
+    spegeln får då ingen ny stämpel och dess gallring står still."""
+    mc.execute("savepoint begransningar")
+    try:
+        mc.execute(begransning_spegel.LAS_SQL)
+        rader_ = [r[0] for r in mc.fetchall()]
+    except psycopg2.Error:
+        mc.execute("rollback to savepoint begransningar")
+        return None
+    mc.execute("release savepoint begransningar")
+    return rader_
+
+
+def skriv_begransningar(dc, rader_: list[dict] | None) -> list[str]:
+    """För över main:s begränsningar till development och stämpla, i synkens
+    transaktion (Codex runda 15). Utan läsbara rader ingen stämpel: då står
+    spegelns gallring still (migration 147) i stället för att gallra bort det
+    en begränsning i main skyddar. En krock (en annan aktiv rad för adressen
+    finns redan i spegeln) är inget fel: den raden skyddar adressen lika mycket."""
+    if rader_ is None:
+        print("VARNING: behandlingsbegransningar gick inte att läsa i main; spegelns gallring väntar.")
+        return []
+    krockar = sum(1 for r in rader_ if begransning_spegel.spegla_rad(dc, r) == "krock")
+    begransning_spegel.stampla(dc)
+    print(f"skrivet: behandlingsbegransningar ({len(rader_)} rader, {krockar} redan skyddade "
+          "av en egen aktiv rad i development)", flush=True)
+    return []
 
 
 def main() -> int:
@@ -348,11 +650,34 @@ def main() -> int:
     ap.add_argument("--forsta", action="store_true", help="första synken: development vinner varje konflikt")
     args = ap.parse_args()
 
-    env = env_read()
-    dev = psycopg2.connect(dsn(env, DEV), connect_timeout=20)
-    mn = psycopg2.connect(dsn(env, MAIN), connect_timeout=20)
+    main_url, dev_url, railway = anslutningar()
+    kontrollera_anslutningar(main_url, dev_url, railway=railway, forsta=args.forsta,
+                             miljo=os.environ.get("RAILWAY_ENVIRONMENT_NAME"))
+    print(f"anslutningar: {'miljövariabler (Railway)' if railway else '.env.deploy / Actions-hemligheter'}")
+    dev = psycopg2.connect(dev_url, connect_timeout=20)
+    mn = psycopg2.connect(main_url, connect_timeout=20)
     dc, mc = dev.cursor(), mn.cursor()
-    kontrollera(dc, mc, skriver=args.apply)
+    if railway and main_kan_skriva(mc):
+        sys.exit("AVBRYT: main-anslutningen kan skriva. Hos Railway läser synken main som synk_las (migration 122).")
+    if args.apply and not ta_las(dc):
+        print("En annan synk pågår (låset är taget). Den här körningen gör ingenting.")
+        return 0
+    if not args.apply:
+        return synka(args, dev, mn, dc, mc)
+    try:
+        return synka(args, dev, mn, dc, mc)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            skriv_utfall(dev, "avbruten: " + e.code.removeprefix("AVBRYT: "))
+        raise
+    except Exception as e:
+        # Bara felets typ och kod: felets text kan bära radvärden.
+        skriv_utfall(dev, f"fel: {type(e).__name__} {getattr(e, 'pgcode', '') or ''}".strip())
+        raise
+
+
+def synka(args, dev, mn, dc, mc) -> int:
+    kontrollera(dc, mc, skriver=args.apply, forsta=args.forsta)
 
     if args.apply:
         dc.execute("alter table public.mirror_meta add column if not exists lage text")
@@ -383,11 +708,34 @@ def main() -> int:
     dc.execute("select provider_message_id from public.ss_emails where provider_message_id is not null")
     mejl_dev = {r[0] for r in dc.fetchall()}
 
+    # Kolumnerna per tabell i båda miljöerna (2026-11-16): development får ha
+    # egna kolumner (en migration som inte nått main än). Main får inte ha
+    # kolumner som development saknar, och en gemensam kolumn ska ha samma typ:
+    # annars går raden inte att spegla, och det sägs före första skrivningen.
+    stopp = sys.exit if args.apply else (lambda text: print("VARNING:", text.removeprefix("AVBRYT: ")))
+    egna: dict[str, list[str]] = {}
+    for t in SYNK:
+        dk, mk = tabellkolumner(dc, t), tabellkolumner(mc, t)
+        if not dk or not mk:
+            continue
+        bara_dev, bara_main, olika = jamfor_kolumner(dk, mk)
+        if bara_main:
+            stopp(f"AVBRYT: {t} har kolumner i main som development saknar ({', '.join(bara_main)}). "
+                  "Kör railway_migrate.py mot development.")
+        if olika:
+            stopp(f"AVBRYT: {t} har kolumner med olika typ i development och main ({', '.join(olika)}).")
+        if bara_dev and forsta:
+            stopp(f"AVBRYT: första synken kräver samma kolumner, men {t} har egna i development "
+                  f"({', '.join(bara_dev)}).")
+        if bara_dev:
+            egna[t] = bara_dev
+            print(f"{t}: developments egna kolumner hålls utanför synken ({', '.join(bara_dev)})")
+
     planer: dict[str, tuple[list[str], dict]] = {}
     print(f"{'tabell':26} {'→ main':>7} {'→ dev':>7} {'rad main':>9} {'rad dev':>8}")
     for t in SYNK:
         kol = pk(dc, t)
-        d, m = rader(dc, t, kol, gemensamma), rader(mc, t, kol, gemensamma)
+        d, m = rader(dc, t, kol, gemensamma, utan=egna.get(t)), rader(mc, t, kol, gemensamma)
         plan = planera(d, m, raderingar(mc, t), forsta=forsta)
         if t == "ss_emails":
             plan["till_dev"] = [k for k in plan["till_dev"] if not (m[k]["pmid"] in mejl_dev and k not in d)]
@@ -395,6 +743,10 @@ def main() -> int:
         if any(plan.values()):
             print(f"{t:26} {len(plan['till_main']):>7} {len(plan['till_dev']):>7} "
                   f"{len(plan['radera_main']):>9} {len(plan['radera_dev']):>8}")
+
+    begransningar = las_begransningar(mc)
+    print(f"behandlingsbegransningar: {'kan inte läsas i main' if begransningar is None else len(begransningar)}"
+          " rader från main (förs över utan provfilter, se begransning_spegel.py)")
 
     if not args.apply:
         print("\nTorrkörning: inget skrivet. Kör med --apply (första gången --apply --forsta).")
@@ -407,12 +759,12 @@ def main() -> int:
         print(f"kopia sparad i schemat synk_kopia_{stampel} i båda databaserna")
 
     fel: list[str] = []
-    for c in (dc, mc):
+    for c in replikamal(dc, mc, forsta=forsta):
         c.execute("set session_replication_role = replica")
     for t, (kol, plan) in planer.items():
         fel += skriv(dc, mc, t, kol, plan["till_main"], plan["radera_main"])
         # Main är sanningen: en krock i development på ett unikt index ger vika.
-        fel += skriv(mc, dc, t, kol, plan["till_dev"], plan["radera_dev"], ersatt_krockar=True)
+        fel += skriv(mc, dc, t, kol, plan["till_dev"], plan["radera_dev"], ersatt_krockar=True, egna=egna.get(t))
         print(f"skrivet: {t}", flush=True)
     if forsta:
         # Köade utkast godkända i development skickas av main från och med nu
@@ -426,13 +778,15 @@ def main() -> int:
                 (gemensamma,),
             )
             print(f"godkand_i → main på {c.rowcount} köade utkast i {'development' if c is dc else 'main'}")
-    for c in (dc, mc):
+    for c in replikamal(dc, mc, forsta=forsta):
         c.execute("set session_replication_role = origin")
+    fel += skriv_begransningar(dc, begransningar)
     dc.execute("update public.mirror_meta set lage = 'envags', synkad_at = now()")
     mn.commit()
     dev.commit()
     for f in fel:
         print("HOPPAD:", f)
+    skriv_utfall(dev, f"hoppade:{len(fel)}" if fel else "ok", antal_per_tabell(planer))
     print(f"\nSynk klar. {len(fel)} rader hoppades över.")
     return 1 if fel else 0
 

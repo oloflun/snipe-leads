@@ -1,7 +1,32 @@
+import { createHash } from "node:crypto";
 import { sqlAsUser } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { getTenant } from "@/lib/tenants";
 import { DEMO_TENANT_SLUG, aktivVy } from "@/lib/vy";
+
+/**
+ * Vem svaret gäller: en opak hash av användaren, vyn och tenantens slug.
+ *
+ * Kunddemon 2026-11-24 visade kundens skal med adminens data i en gammal flik:
+ * sessionen i webbläsaren hade bytts i en annan flik, och klienten märkte det
+ * aldrig (INV-SEC-014). Proxyn sätter värdet som X-Snajp-Identitet på varje
+ * svar och layouten lägger det i DashboardState. Båda räknar HÄR, så att de
+ * aldrig kan räkna olika; skiljer de sig laddar fliken om.
+ *
+ * Samma källor som `requireSnajpTenant` nedan (sessionen och `aktivVy()`),
+ * aldrig något klienten skickar. Utan session blir det en fast identitet för
+ * "utloggad", så att en flik vars session gått ut också märker bytet.
+ */
+export async function snajpIdentitet(): Promise<string> {
+  const context = await getWorkspaceContext();
+  let delar = ["utloggad"];
+  if (context) {
+    const lage = await aktivVy();
+    const slug = lage.vy === "admin" ? (context.workspace.slug ?? context.workspace.id) : lage.slug;
+    delar = [context.user.id, lage.vy, slug];
+  }
+  return createHash("sha256").update(delar.join("\n")).digest("base64url").slice(0, 32);
+}
 
 /**
  * Arbetsytans egen backend-nyckel, för tenants utan configfil.
@@ -96,6 +121,28 @@ export class SnajpTenantError extends Error {
     super(message);
     this.name = "SnajpTenantError";
   }
+
+  /**
+   * Det KUNDEN får läsa. `message` är skriven för den som felsöker driften
+   * ("Kör scripts/railway_tenantnyckel.py ...", "SNAJP_MASTER_API_KEY är inte
+   * satt") och gick förut rakt ut i en röd rad hos kunden. Den loggas av den
+   * som svarar (svarForTenantfel) och stannar på servern.
+   */
+  get kundbesked(): string {
+    if (this.kod === "ej_inloggad") return this.message;
+    if (this.kod === "ej_aktiverad") {
+      return "Arbetsytan håller på att läggas upp. Det brukar ta någon minut. Ladda om sidan om en stund.";
+    }
+    return "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.";
+  }
+}
+
+/** Felkroppen för ett tenantfel: kundens text ut, driftens text i loggen. */
+export function svarForTenantfel(error: SnajpTenantError): { error: string; kod: SnajpTenantKod } {
+  if (error.kod !== "ej_inloggad") {
+    console.error(`snajp-tenant (${error.status}, ${error.kod}): ${error.message}`);
+  }
+  return { error: error.kundbesked, kod: error.kod };
 }
 
 export type SnajpTenant = {
@@ -282,7 +329,20 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
    * Arbetsytan får därför sin tenant här, en gång, och kundens uppgifter ur
    * uppstartsformuläret blir samtidigt standardinställningar (se
    * lib/snajp/provisionering.ts). Går det inte står felet kvar som förut.
+   *
+   * Bara när onboardingen är gjord. Onboardingen äger kopplingen, eftersom
+   * bara den vet om arbetsytan är en testarbetsyta och bara den bär målgruppen,
+   * erbjudandena och röstdokumentet. Produktion 2026-11-23: en annan öppen
+   * flik anropade proxyn innan onboardingen skickats in, arbetsytan kopplades
+   * här utan underlag, och onboardingens egen koppling nekades sedan.
    */
+  if (!workspace.slug && !context.businessContext) {
+    throw new SnajpTenantError(
+      409,
+      "Arbetsytan är inte klar ännu. Gör färdigt uppstarten först.",
+      "ej_aktiverad"
+    );
+  }
   if (!workspace.slug) {
     const { sakerstallKundtenant } = await import("@/lib/snajp/provisionering");
     const nykopplad = await sakerstallKundtenant(user.id, workspace, context.businessContext);

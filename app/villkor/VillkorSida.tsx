@@ -40,8 +40,8 @@ const T = {
     en: "Snajp's support agent is delivered with human review switched on for all case categories. The Customer can switch individual categories to automatic replies. If the Customer does so, human involvement ends for those categories, and the Customer is responsible for assessing what that means under Article 22 of the General Data Protection Regulation."
   },
   utskick: {
-    sv: "Utgående mejl från leadsagenten skickas i Kundens namn. Snajp kontrollerar i kod att varje utskick bär Kundens fullständiga företagsnamn, organisationsnummer, postadress och en fungerande avregistreringslänk, och blockerar utskick som saknar något av det. Kunden ansvarar för att de uppgifter vi identifierar Kunden med är korrekta.",
-    en: "Outbound emails from the leads agent are sent in the Customer's name. Snajp checks in code that every email carries the Customer's full company name, company registration number, postal address and a working unsubscribe link, and blocks any email that lacks one of these. The Customer is responsible for the details we identify the Customer by being correct."
+    sv: "Utgående mejl från leadsagenten skickas i Kundens namn. Snajp kontrollerar i kod att varje utskick bär Kundens företagsnamn och en klickbar avregistreringslänk, och att ett utskick till en personlig adress dessutom bär information enligt artikel 14 i dataskyddsförordningen och en länk till Kundens integritetspolicy. Utskick som saknar något av det blockeras. Kundens organisationsnummer och postadress tas med i sidfoten när Kunden har angett dem. E-handelslagen ställer kravet på avsändaren, och Kunden ansvarar för att ange uppgifterna och för att de uppgifter vi identifierar Kunden med är korrekta.",
+    en: "Outbound emails from the leads agent are sent in the Customer's name. Snajp checks in code that every email carries the Customer's company name and a clickable unsubscribe link, and that an email to a personal address also carries the information required by Article 14 of the General Data Protection Regulation and a link to the Customer's privacy policy. Emails that lack any of these are blocked. The Customer's company registration number and postal address are included in the footer when the Customer has provided them. The Swedish E-Commerce Act places that requirement on the sender, and the Customer is responsible for providing these details and for the details we identify the Customer by being correct."
   },
   // Preliminär lydelse 2026-10-08 (Antons godkännande), ej juridiskt granskad:
   // webbpoolen, app/leads/webbpool.py och INV-SEC-008.
@@ -56,14 +56,14 @@ const T = {
   },
   policyLank: { sv: "integritetspolicyn", en: "privacy policy" },
   pris: { sv: "Pris och betalning", en: "Price and payment" },
+  // Antons lydelse 2026-11-30: tydligt och direkt, inte "inte fastställt".
   pris1: {
-    sv: "Det här avsnittet är inte fastställt. Priserna framgår av",
-    en: "This section has not been settled. Prices are shown in the"
+    sv: "Vi avtalar paket och pris utifrån ert behov och er verksamhet. Pris, betalningsvillkor och fakturering står i det avtal vi tecknar med er.",
+    en: "We agree on package and price based on your needs and your business. Price, payment terms and invoicing are set out in the agreement we sign with you."
   },
-  prislistan: { sv: "prislistan", en: "price list" },
   pris2: {
-    sv: ", men betalningsvillkor, indexering och vad som gäller vid utebliven betalning är inte reglerat här. Skriv till oss på",
-    en: ", but payment terms, indexation and what applies in case of non-payment are not governed here. Write to us at"
+    sv: "Vill ni veta mer, skriv till oss på",
+    en: "If you want to know more, write to us at"
   },
   innanAvtal: { sv: "innan avtal tecknas.", en: "before entering into a contract." },
   // Antons beslut 2026-10-10: garantiernas och pilotens siffror i utskicken är
@@ -132,8 +132,7 @@ export function VillkorSida() {
 
       <h2>{text(T.pris)}</h2>
       <p>
-        {text(T.pris1)} <Link href="/#priser">{text(T.prislistan)}</Link>
-        {text(T.pris2)} {mejl} {text(T.innanAvtal)}
+        {text(T.pris1)} {text(T.pris2)} {mejl}.
       </p>
       <p>
         <small>{text(T.erbjudandenFinstilt)}</small>

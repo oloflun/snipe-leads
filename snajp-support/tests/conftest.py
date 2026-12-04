@@ -81,6 +81,14 @@ def _force_simulation_mode(monkeypatch):
         # är tom, och ett omockat test hade gjort ett riktigt sökanrop. Tionde
         # gången.
         "GOOGLE_SERVICE_ACCOUNT_JSON",
+        # Kalenderkopplingen (planen 2026-12-04, del F): med klienterna i .env
+        # hade ett test kunnat nå Microsoft eller Google. Testerna använder den
+        # påhittade leverantören (KALENDER_PAHITTAD sätts av dem själva).
+        "KALENDER_MICROSOFT_KLIENT_ID",
+        "KALENDER_MICROSOFT_KLIENTHEMLIGHET",
+        "KALENDER_GOOGLE_KLIENT_ID",
+        "KALENDER_GOOGLE_KLIENTHEMLIGHET",
+        "KALENDER_PAHITTAD",
     ):
         monkeypatch.setenv(name, "")
     get_settings.cache_clear()

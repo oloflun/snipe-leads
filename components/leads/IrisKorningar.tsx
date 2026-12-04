@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Cell, Nyckeltal, Tabell, Tomt, btnLiten, btnSecondary, meta, tabellRad } from "@/components/ui";
-import { felmeddelande, readJsonBody } from "@/lib/http/json";
+import { felmeddelande, kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { KorningensUtkast } from "./KorningensUtkast";
@@ -45,13 +45,23 @@ export type Korning = {
   slut_orsak?: string | null;
   flaskhals?: string | null;
   sammanfattning?: string | null;
+  /** Samma mening på engelska (korning.sammanfatta_en); saknas hos en äldre backend. */
+  sammanfattning_en?: string | null;
   scope?: string;
   /** Utkastens struktur (A/B, Sebbe 2026-11-05); saknas i äldre körningar = A. */
   struktur?: "a" | "b";
   tratt?: Tratt[];
   jobs?: Jobb[];
+  /** Körningslistan bär antalen i stället för listorna (2026-11-15,
+   *  snajp-support/app/leads/listvy.py:korning_sammandrag); listorna ger
+   *  GET /leads/korningar/{id}, som den utfällda raden hämtar. */
+  tratt_antal?: number;
+  jobs_antal?: number;
   /** Kundens styrning: satt av pausa/avbryt, borta när körningen går. */
   styrning?: "paus" | "avbruten" | null;
+  /** Under målet och alla påfyllnadssteg tömda (Antons regel 2026-11-24,
+   *  korning.vila): körningen vilar och prövas igen en gång per dygn. */
+  vilande?: { sedan: string; skal: string } | null;
 };
 
 export type KorningsRad = {
@@ -128,6 +138,10 @@ const T = {
   styrFel: { sv: "Körningen gick inte att styra.", en: "The run could not be controlled." },
   stannade: { sv: "Stannade utan leads", en: "Stalled without leads" },
   underMalet: { sv: "Klar, under målet", en: "Done, under target" },
+  letarVidare: { sv: "letar vidare", en: "still searching" },
+  // Statuscellen för en vilande körning (korning.vila): den väntar på nästa
+  // dygnsväckning, den arbetar inte just nu. Skälet står i utfallscellen.
+  vilar: { sv: "Letar vidare", en: "Still looking" },
   fortsatt: { sv: "Fortsätt körningen", en: "Continue the run" },
   fortsattFel: { sv: "Körningen gick inte att fortsätta.", en: "The run could not be continued." }
 } satisfies Record<string, Localized>;
@@ -191,9 +205,12 @@ export const KORNINGSSTATUS: Record<KorningsRad["status"], Localized> = {
 /** Motorns slutorsaker (app/leads/korning.py) i kundens ord. */
 const SLUT_ETIKETT: Record<string, Localized> = {
   klar: { sv: "Målet nått", en: "Target reached" },
+  // Gamla rader: taket på antalet undersökta bolag. Sedan 2026-11-24 förlängs
+  // det under målet och är inget slut längre, och talet har ändrats; därför
+  // inget tal här.
   tak: {
-    sv: "Taket nått: fyra gånger så många bolag undersökta som beställda",
-    en: "Cap reached: four times as many companies researched as ordered"
+    sv: "Taket för antalet undersökta bolag nåddes",
+    en: "The cap on the number of companies researched was reached"
   },
   slut_pa_kandidater: { sv: "Inga fler bolag att pröva i målgruppen", en: "No more companies to try in the target group" },
   sokningen_foll: { sv: "Sökningen gick inte att genomföra", en: "The search could not be completed" },
@@ -212,6 +229,37 @@ const SLUT_ETIKETT: Record<string, Localized> = {
   },
   avbruten: { sv: "Avbruten", en: "Cancelled" }
 };
+
+/** Vad som håller en vilande körning (app/leads/korning.py:vilans_skal). */
+const VILA_SKAL: Record<string, Localized> = {
+  registret: {
+    sv: "inga fler bolag i målgruppen just nu, Iris prövar igen i morgon",
+    en: "no more companies in the target group right now, Iris tries again tomorrow"
+  },
+  kredittak: {
+    sv: "körningens tak för sidhämtningar är nått, Iris fortsätter i morgon",
+    en: "the run's cap on page fetches was reached, Iris continues tomorrow"
+  },
+  sokningen_foll: {
+    sv: "sökningen gick inte att genomföra, Iris försöker igen i morgon",
+    en: "the search could not be completed, Iris tries again tomorrow"
+  },
+  ingen_malgrupp: {
+    sv: "ingen målgrupp att söka i. Fyll i målgrupp under Inställningar",
+    en: "no target group to search in. Fill in your target group under Settings"
+  },
+  inga_traffar: {
+    sv: "sökningen hittade inga bolag. Kontrollera orterna eller bredda bransch eller område",
+    en: "the search found no companies. Check the locations or widen the industry or area"
+  }
+};
+
+/** "8 av 10, letar vidare: <skäl>" för en vilande körning, annars null. */
+export function vilaText(k: Korning | null | undefined, text: (l: Localized) => string): string | null {
+  if (!k?.vilande) return null;
+  const skal = VILA_SKAL[k.vilande.skal] ?? VILA_SKAL.registret;
+  return `${k.levererade} ${text(T.av)} ${k.mal}, ${text(T.letarVidare)}: ${text(skal)}`;
+}
 
 /**
  * Hur gick det? En avslutad körning utan ett enda lead är ett MISSLYCKANDE
@@ -241,6 +289,7 @@ export function statusText(rad: KorningsRad): Localized {
   }
   if (rad.korning?.styrning === "paus") return T.pausad;
   if (rad.korning?.styrning === "avbruten") return T.avbryter;
+  if (rad.korning?.vilande) return T.vilar;
   return T.pagar;
 }
 
@@ -298,7 +347,7 @@ export function IrisKorningar({
       const kropp = await readJsonBody<{ korningar?: KorningsRad[]; detail?: string }>(response);
       if (!response.ok || !kropp?.korningar) {
         if ([401, 403, 404].includes(response.status)) setStoppad(true);
-        setFel(kropp?.detail ?? text(T.hamtaFel));
+        setFel(kroppsbesked(kropp) ?? text(T.hamtaFel));
         return;
       }
       setFel(null);
@@ -319,7 +368,8 @@ export function IrisKorningar({
   // Poll bara när något pågår, och nästa hämtning schemaläggs först när den
   // förra svarat: ett intervall överlappade sig självt vid kallstart (proxyn
   // tillåter 60 s) och kunde skriva ett äldre svar över ett nyare.
-  const nagotPagar = !demo && !stoppad && (rader ?? []).some(pagar);
+  // En vilande körning väcks en gång per dygn: den pollas inte var tredje sekund.
+  const nagotPagar = !demo && !stoppad && (rader ?? []).some((r) => pagar(r) && !r.korning?.vilande);
   useEffect(() => {
     if (!nagotPagar) return;
     let timer = 0;
@@ -405,6 +455,10 @@ export function IrisKorningar({
         {(tak && !visaAlla ? rader.slice(0, tak) : rader).map((rad) => {
           const k = rad.korning;
           const arOppen = oppen === rad.job_id;
+          const vila = vilaText(k, text);
+          // En vilande körning arbetar inte just nu: dämpad text och en tom
+          // ring i stället för Pågårs fyllda ochre.
+          const vilar = Boolean(vila) && pagar(rad) && !rad.error;
           return (
             <RadMedDetalj
               key={rad.job_id}
@@ -433,9 +487,11 @@ export function IrisKorningar({
                     "inline-flex items-center gap-1.5",
                     rad.status === "failed" || utfallston(rad) === "stannade"
                       ? "text-danger"
-                      : pagar(rad) || utfallston(rad) === "under"
-                        ? "text-warning"
-                        : "text-ink"
+                      : vilar
+                        ? "text-ink-muted"
+                        : pagar(rad) || utfallston(rad) === "under"
+                          ? "text-warning"
+                          : "text-ink"
                   )}
                 >
                   <span
@@ -444,9 +500,11 @@ export function IrisKorningar({
                       "h-1.5 w-1.5 rounded-full",
                       rad.status === "failed" || utfallston(rad) === "stannade"
                         ? "bg-danger"
-                        : pagar(rad) || utfallston(rad) === "under"
-                          ? "bg-ochre"
-                          : "bg-moss"
+                        : vilar
+                          ? "border border-ochre"
+                          : pagar(rad) || utfallston(rad) === "under"
+                            ? "bg-ochre"
+                            : "bg-moss"
                     )}
                   />
                   {text(statusText(rad))}
@@ -455,8 +513,12 @@ export function IrisKorningar({
               <Cell className="text-ink-muted">
                 {rad.error
                   ? rad.error
-                  : k?.klar
-                    ? (k.sammanfattning ?? (SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text(T.klar)))
+                  : vila
+                    ? vila
+                    : k?.klar
+                    ? (k.sammanfattning
+                        ? text({ sv: k.sammanfattning, en: k.sammanfattning_en || k.sammanfattning })
+                        : SLUT_ETIKETT[k.slut_orsak ?? ""] ? text(SLUT_ETIKETT[k.slut_orsak ?? ""]) : text(T.klar))
                     : k
                       ? k.pagaende
                         ? text(T.researcharNasta)
@@ -488,6 +550,47 @@ export function IrisKorningar({
 
 type Atgard = "pausa" | "aterupta" | "avbryt";
 
+/** Bortvalda bolag i körningen: listan när den finns (demon, detaljen), annars antalet. */
+function antalTratt(k: Korning | null | undefined): number {
+  return k?.tratt?.length ?? k?.tratt_antal ?? 0;
+}
+
+function antalJobb(k: Korning | null | undefined): number {
+  return k?.jobs?.length ?? k?.jobs_antal ?? 0;
+}
+
+/**
+ * Körningens tratt för den utfällda raden. Listan bär bara antalet (2,8 MB
+ * för 100 körningar blev några kB), så raden hämtar körningen när den
+ * öppnas — och igen när körningen rört sig, så att en pågående körnings
+ * bortvalda fylls på medan man tittar.
+ */
+function useTratt(rad: KorningsRad, oppen: boolean, styrbar: boolean): Tratt[] | null {
+  const k = rad.korning;
+  const [hamtad, setHamtad] = useState<Tratt[] | null>(null);
+  const behovs = oppen && styrbar && !k?.tratt && antalTratt(k) > 0;
+  useEffect(() => {
+    if (!behovs) return;
+    let aktiv = true;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/snajp-support/leads/korningar/${encodeURIComponent(rad.job_id)}`, {
+          cache: "no-store"
+        });
+        if (!response.ok) return;
+        const kropp = await readJsonBody<KorningsRad>(response);
+        if (aktiv) setHamtad(kropp?.korning?.tratt ?? []);
+      } catch {
+        // Raden visar antalet; nästa öppning försöker igen.
+      }
+    })();
+    return () => {
+      aktiv = false;
+    };
+  }, [behovs, rad.job_id, rad.updated_at]);
+  return k?.tratt ?? hamtad;
+}
+
 function Pagaende({
   rad,
   onStyrd,
@@ -517,7 +620,7 @@ function Pagaende({
       );
       if (!response.ok) {
         const kropp = await readJsonBody<{ detail?: string }>(response);
-        setStyrFel(kropp?.detail ?? text(T.styrFel));
+        setStyrFel(kroppsbesked(kropp) ?? text(T.styrFel));
       }
       await onStyrd();
     } catch (cause) {
@@ -543,7 +646,7 @@ function Pagaende({
         poster={[
           { etikett: text(T.leadsKlara), varde: `${k.levererade} ${text(T.av)} ${k.mal}` },
           { etikett: text(T.bolagUndersokta), varde: k.undersokta, notis: k.tak ? `${text(T.tak)} ${k.tak}` : undefined },
-          { etikett: text(T.bortvalda), varde: (k.tratt ?? []).length },
+          { etikett: text(T.bortvalda), varde: antalTratt(k) },
           {
             etikett: text(T.justNu),
             varde:
@@ -650,7 +753,7 @@ function Fortsatt({ rad, onStyrd }: Readonly<{ rad: KorningsRad; onStyrd: () => 
       );
       if (!response.ok) {
         const kropp = await readJsonBody<{ detail?: string }>(response);
-        setFel(kropp?.detail ?? text(T.fortsattFel));
+        setFel(kroppsbesked(kropp) ?? text(T.fortsattFel));
       }
       await onStyrd();
     } catch (cause) {
@@ -751,6 +854,7 @@ function RadMedDetalj({
   const { locale, text } = useLocale();
   const k = rad.korning;
   const kolumner = 6;
+  const tratt = useTratt(rad, oppen, styrbar);
   return (
     <>
       <tr className={cn(tabellRad, "cursor-pointer")} onClick={onToggle}>
@@ -793,7 +897,7 @@ function RadMedDetalj({
                 {/* Utkastpanelen ersätter namnlistan i den riktiga vyn: varje
                     lead med utkaststatus, och skriv/skicka för alla på en gång.
                     Demon (styrbar=false) har ingen backend och behåller listan. */}
-                {styrbar && rad.scope === "batch" && k?.jobs?.length ? (
+                {styrbar && rad.scope === "batch" && antalJobb(k) > 0 ? (
                   <KorningensUtkast jobId={rad.job_id} />
                 ) : (
                 <>
@@ -836,11 +940,11 @@ function RadMedDetalj({
               </div>
               <div>
                 <h3 className="text-[1.0625rem] font-semibold">
-                  {text(T.bortvalda)} <span className={cn(meta, "font-normal")}>{(k?.tratt ?? []).length}</span>
+                  {text(T.bortvalda)} <span className={cn(meta, "font-normal")}>{antalTratt(k)}</span>
                 </h3>
-                {k?.tratt?.length ? (
-                  <ul className={cn("mt-3 divide-y divide-ink/12", rullbarLista(k.tratt.length))}>
-                    {k.tratt.map((t, i) => (
+                {tratt?.length ? (
+                  <ul className={cn("mt-3 divide-y divide-ink/12", rullbarLista(tratt.length))}>
+                    {tratt.map((t, i) => (
                       <li key={`${t.namn}-${i}`} className="py-2.5">
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="min-w-0 truncate font-medium">{t.namn}</span>
@@ -851,6 +955,8 @@ function RadMedDetalj({
                       </li>
                     ))}
                   </ul>
+                ) : tratt === null && antalTratt(k) > 0 ? (
+                  <p className={cn(meta, "mt-3")} aria-busy="true">…</p>
                 ) : (
                   <p className={cn(meta, "mt-3")}>{text(T.ingetBortvalt)}</p>
                 )}

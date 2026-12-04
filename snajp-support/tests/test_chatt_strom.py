@@ -14,6 +14,7 @@ omständliga XPENDING+XCLAIM-tvåstegsvägen. test_atertag_plockar_upp_* nedan
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 
 import fakeredis.aioredis as fakeredis_aio
@@ -257,3 +258,53 @@ async def test_med_redis_url_skapas_chattstrom_och_workers_startar(monkeypatch):
     finally:
         get_settings.cache_clear()
         await fake_client.aclose()
+
+
+# --- Redis som tappat sina data (2026-12-01) --------------------------------
+
+
+async def test_strommen_aterhamtar_sig_nar_redis_tappat_sina_data(strom, redis_client, monkeypatch):
+    """Redis startar om utan sina data: strömmen och gruppen är borta.
+
+    Läsaren fick då NOGROUP på varje varv, för alltid, eftersom gruppen bara
+    skapades en gång per process. Nya frågor togs emot och lades i en ström
+    som ingen läste: chatten stod stilla tills api:t startades om. Hittat i
+    avbrottsprovet 2026-12-01 (docs/PLAN-CHATT-STABILITET-2026-12-01.md, mål 4).
+    """
+    import asyncio
+
+    # Läsaren väntar en sekund efter ett fel i drift. Här räcker ett ögonblick.
+    riktig_somn = asyncio.sleep
+    monkeypatch.setattr(stream_mod.asyncio, "sleep", lambda s: riktig_somn(min(s, 0.01)))
+    # Läsaren står i en blockerande läsning när datat försvinner. En nyare
+    # fakeredis (2.41) blockerar på riktigt och väcks varken av FLUSHALL eller
+    # av nästa XADD, så läsaren märker felet först när BLOCK_MS gått ut. Med
+    # fem sekunder föll testet i CI fast återhämtningen fungerade. Testet
+    # prövar att läsaren återhämtar sig, inte hur länge läsningen blockerar.
+    monkeypatch.setattr(stream_mod, "BLOCK_MS", 50)
+
+    korda: list[str] = []
+
+    async def hanterare(post: dict) -> None:
+        korda.append(post["job_id"])
+
+    async def vanta_pa(job_id: str) -> bool:
+        for _ in range(300):
+            if job_id in korda:
+                return True
+            await riktig_somn(0.01)
+        return False
+
+    pool = asyncio.create_task(strom.worker_pool("prov", hanterare, 2))
+    try:
+        await strom.enqueue({"job_id": "fore"})
+        assert await vanta_pa("fore")
+
+        await redis_client.flushall()
+
+        await strom.enqueue({"job_id": "efter"})
+        assert await vanta_pa("efter"), "jobbet efter dataförlusten kördes aldrig: läsaren har fastnat"
+    finally:
+        pool.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pool

@@ -63,6 +63,16 @@ class SandningsFel(RuntimeError):
     skickat — det är hela skillnaden mot noteringarna ovan."""
 
 
+class BegransadMottagare(SandningsFel):
+    """Mottagaren har begärt begränsning av behandlingen (art. 18): inget
+    skickas, och det är ett beslut, inte ett leveransfel."""
+
+
+class TestlageSparr(SandningsFel):
+    """Kunden är i testläge (app/testlage.py): inget skickas. Ett beslut,
+    inte ett leveransfel."""
+
+
 def _svarsheaders(email: dict[str, Any]) -> dict[str, str] | None:
     """In-Reply-To/References för ett svar, eller None när inget original-id finns.
 
@@ -78,10 +88,35 @@ def _svarsheaders(email: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
-def _svarsamne(amne: str | None) -> str:
+async def _vagra_begransad(storage: Any, tenant_id: str, mottagare: str) -> None:
+    """Begränsad behandling (GDPR art. 18, migration 124) i sändningsögonblicket.
+
+    Processorn stoppar AI:n när mejlet kommer in, men ett utkast eller autosvar
+    som skapats före spärren gick förut ut när det godkändes (Codex-granskningen
+    2026-11-19). Här prövas spärren igen, precis före sändningen, för varje
+    supportsvar. Går listan inte att läsa skickas inget (fail closed)."""
+    try:
+        begransad = mottagare.casefold() in await storage.list_begransade(tenant_id)
+    except Exception as fel:  # noqa: BLE001
+        logger.exception("Kunde inte läsa behandlingsbegränsningarna för %s", tenant_id)
+        raise SandningsFel(
+            "Svaret skickades inte: listan över begränsad behandling gick inte att läsa. Försök igen om en stund."
+        ) from fel
+    if begransad:
+        raise BegransadMottagare(
+            "Svaret skickades inte: mottagaren har begärt begränsning av behandlingen (GDPR art. 18)."
+        )
+
+
+#: Reservämnet när kundens mejl saknade ämne, per svarsspråk (planen
+#: 2026-12-04, del D).
+_RESERVAMNE = {"sv": "Re: ert ärende", "en": "Re: your enquiry"}
+
+
+def _svarsamne(amne: str | None, sprak: str | None = "sv") -> str:
     text = (amne or "").strip()
     if not text:
-        return "Re: ert ärende"
+        return _RESERVAMNE["en" if sprak == "en" else "sv"]
     # Ett "Re: Re: Re:" ser maskinellt ut; ett enda prefix räcker.
     return text if text.lower().startswith("re:") else f"Re: {text}"
 
@@ -90,11 +125,16 @@ async def skicka_supportsvar(
     email: dict[str, Any] | None,
     *, content: str, tenant_id: str | None = None, storage: Any = None,
     provider: SendProvider | None = None,
+    sprak: str | None = None,
 ) -> str:
     """Skicka ett supportsvar till mejlets avsändare, om det ska skickas.
 
     Returnerar noteringen för beslutsloggen. Kastar `SandningsFel` enbart när
     en riktig sändning försöktes och misslyckades.
+
+    `sprak` är svarets språk och väljer reservämnet. Utan det (ett godkänt
+    utkast) avgörs det på svarstexten med chattens ordkontroll: tydlig
+    engelska ger engelska, allt annat svenska.
     """
     provider = provider or get_send_provider()
 
@@ -108,11 +148,34 @@ async def skicka_supportsvar(
     if (email.get("provider") or "") == "mock":
         return NOT_TESTMEJL
 
+    # Testläget (app/testlage.py): en kund i testläge skickar inga svar per
+    # mejl, varken godkända eller automatiska. Fallet är ett SandningsFel, så
+    # att autosvaret blir ett utkast i granskningskön och ett godkännande
+    # står kvar oskickat.
+    if tenant_id and storage:
+        from .. import testlage
+
+        try:
+            i_testlage = await testlage.ar_testlage(storage, tenant_id)
+        except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas
+            logger.exception("Testläget för %s gick inte att läsa", tenant_id)
+            raise SandningsFel(
+                "Svaret skickades inte: kunduppgifterna gick inte att läsa. Försök igen om en stund."
+            ) from fel
+        if i_testlage:
+            raise TestlageSparr(testlage.detalj()["message"])
+
     if not provider.levererar:
         return NOT_SIMULERAT
 
     mottagare = str(email["from_email"]).strip()
-    amne = _svarsamne(email.get("subject"))
+    if tenant_id and storage:
+        await _vagra_begransad(storage, tenant_id, mottagare)
+    if sprak is None:
+        from ..agent.support_regler import tydlig_engelska
+
+        sprak = "en" if tydlig_engelska(content) else "sv"
+    amne = _svarsamne(email.get("subject"), sprak)
     from_email = from_name = reply_to = None
     fallback = ""
     if tenant_id and storage:
@@ -167,6 +230,7 @@ async def skicka_supportsvar(
         await skickatkopia.kopiera_till_skickat(
             storage, tenant_id, till=mottagare, amne=amne, brodtext=content,
             fran=from_email or "",
+            fran_namn=from_name or getattr(provider, "avsandarnamn", "") or "",
         )
 
     kanal = "Resend" if provider.__class__.__name__ == "ResendMailer" else "SMTP"

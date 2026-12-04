@@ -94,6 +94,19 @@ export type TenantRow = {
    * ointressant — kunden betalar redan.
    */
   trial_slut?: string | null;
+  /**
+   * Testläget (steg 7, docs/crm/TESTLAGE.md § 1.6 och 2.3): sant för en testkund som
+   * varken startat provperioden eller undantagits. Saknas i äldre backendsvar; då
+   * avgör sluggens prefix `testkund-` (lib/admin/statistik.ts: `arTestyta`).
+   */
+  testlage?: boolean;
+  /** Namnet på arbetsytan som är kopplad till kunden (app/tenants/arbetsytekoppling.py). */
+  arbetsyta?: string | null;
+  /**
+   * En föräldralös kopia (Anton 2026-12-04): kunden saknar arbetsyta, men arbetsytan den
+   * skapades åt är kopplad till en annan kund. Där ändras paketet och tilläggen.
+   */
+  arbetsytans_kund?: { id: string; namn: string; arbetsyta: string } | null;
 };
 
 export type RunRow = {

@@ -55,8 +55,9 @@ omlagda via `deploymentTriggerUpdate` till grenen `main` direkt**.
 **Releaseflödet är nu:** allt arbete på `development` (deployar sig själv),
 release till produktion = PR `development` → `main` som Anton (`oloflun`)
 godkänner och mergar — mergen deployar `web` + `api` i main-miljön utan
-mellansteg. Kör migrationer mot main (torrkörning först) INNAN mergen när
-releasen bär nya.
+mellansteg. Migrationerna mot main körs av `.github/workflows/migrera.yml`
+när PR:en mergas (se "Migrationer körs mot Railway" nedan); de går
+fortfarande att köra för hand före mergen, torrkörning först.
 
 > ## ⛔ `railway-main` är pensionerad
 >
@@ -86,7 +87,66 @@ python scripts/railway.py q \
 `environmentId`/`serviceId` för respektive miljö och tjänst står i "Faktiska
 identiteter" längst ned i den här filen.
 
+### Driftjobben körs hos Railway (2026-11-23)
+
+Synken, migrationerna och övervakningen går som egna tjänster hos Railway och
+är inte längre beroende av GitHub Actions. 2026-11-23 slutade GitHub starta
+jobb för repot, och alla tre stod still tills de flyttades.
+
+| Tjänst | Miljö | Gren | Körs | Vad |
+|---|---|---|---|---|
+| `migrera` | development | `development` | vid deploy som rör `db/migrations/` | migrationskedjan mot development |
+| `migrera-main` | main | `main` | vid deploy som rör `db/migrations/` | migrationskedjan mot main |
+| `synk` | main | `main` | var tionde minut | speglar main till development |
+| `overvakning` | development | `development` | var femtonde minut | kontrollerar produktionens publika adresser, mejlar larm |
+
+- Alla bygger `railway/Dockerfile.drift` och startar `scripts/railway_drift.py <jobb>`.
+- Uppsättningen är ett kommando som går att köra om:
+  `python scripts/railway_driftjobb.py` (visar läget), `--apply` (skapar det som
+  saknas), `--skarp` (slår på skrivningen: `MIGRERA_APPLY`, `SYNK_APPLY`).
+  Synkens anslutningar: `python scripts/railway_synk_anslut.py --apply`.
+- Utfallet läses med `railway logs --service <tjänst> --environment <miljö>`
+  eller i Railway under tjänsten (Deployments, Cron Runs).
+- Larmet från `overvakning` går som mejl till `snajpsupport@gmail.com`, högst
+  en gång per sex timmar för samma avvikelse. Prov utan att något är nere:
+  sätt `SIMULERA_FEL=1` på tjänsten, vänta en körning och ta bort den igen.
+- `overvakning` ser sedan 2026-12-01 också webbens `/api/health` och
+  `/widget.js`, filen kundernas sajter laddar chattknappen från. Den ser om
+  tjänsterna SVARAR, inte om chattsvaren går att ta fram: det larmet går
+  inifrån api:t (`snajp-support/app/chattlarm.py`, "Chatten misslyckas ofta",
+  högst ett mejl i timmen). Sätt `LOG_FORMAT=json` på `api` för att kunna söka
+  på chattens utfall som fält (`handelse=chattsvar`, `utfall`, `ms`, `klass`).
+- GitHub-flödena `migrera.yml` och `overvakning.yml` står kvar som en andra
+  väg när GitHub går. Migrationerna håller samma rådgivande lås, så de två
+  vägarna väntar på varandra. `synk.yml` har inget schema längre.
+- Kvar på GitHub: testerna (`verify.yml`, `pr-granskning.yml`) och
+  säkerhetsbevakningen, som skriver ärenden och behöver en GitHub-token.
+
+Bakgrund och stegen i detalj: `docs/compliance/synkflytt-plan.md` och
+`synkflytt-runbook.md`. Beslutet: `docs/BESLUT.md` 2026-11-23.
+
 ### Migrationer körs mot Railway
+
+**Av sig själva sedan 2026-11-16** (`.github/workflows/migrera.yml`), och
+sedan 2026-11-23 också av tjänsterna `migrera` och `migrera-main` ovan:
+
+- En push till `development` eller `main` som rör `db/migrations/`
+  kör kedjan mot den miljön. Jobbet tar under en minut och Railways bygge
+  flera, så schemat ligger före koden. Det är en ordning och ingen grind:
+  Railway väntar inte på GitHub Actions. Kontrollera att jobbet `migrera`
+  blev grönt.
+- En PR mot `main` får kontrollen `releasens migrationer`, som visar vad
+  releasen bär och fäller PR:en om development har okörda migrationer.
+- För hand under Actions › migrera › Run workflow (torrkörning eller körning).
+
+Skälet: 2026-11-10 kördes migration 115 i development men inte i main, och
+synken mellan miljöerna (`synk.yml`) stod röd i sex dagar, eftersom den vägrar
+när schemaversionerna skiljer sig. Sedan samma dag får development ligga
+före main i synken (`scripts/railway_synk.py`, "Development före main"): en
+migration som väntar på nästa release stoppar den inte längre. Main före
+development stoppar den fortfarande.
+
+Samma skript för hand:
 
 ```bash
 python scripts/railway_migrate.py --env development --apply
@@ -109,6 +169,10 @@ Supabase-grenar. **Den driver ingenting längre.** Avsnitten står kvar för att
 förklarar varför saker ser ut som de gör, inte för att de beskriver hur något
 deployas i dag.
 
+**Render är avvecklat och bortplockat ur repot 2026-11-18** (blueprinten,
+driftkontrollen och skrivvägen i `scripts/keys.py`, se `docs/BESLUT.md`). Använd
+inte Render till något.
+
 Två konkreta konsekvenser som annars ser ut som buggar:
 
 * `.github/workflows/deploy-production.yml` deployade en Vercel-förhandsvisning
@@ -126,8 +190,9 @@ Två konkreta konsekvenser som annars ser ut som buggar:
   `CallbackRouteError` — `authorize` i `lib/auth.ts` kastar mot en databas som
   saknar halva schemat. Det är inte ett kodfel och ska inte felsökas som ett.
 
-Städa inte bort kedjan utan att först flytta det som fortfarande används:
-Vercel-scopet håller variabler som `scripts/onboard_tenant.py` skriver till.
+Skrivvägarna från repot till den döda kedjan är borttagna: `onboard_tenant.py`
+skriver inte längre till Vercel, och `keys.py` har sedan 2026-11-18 varken
+Render-push eller Vercels push och pull.
 
 ---
 
@@ -159,7 +224,7 @@ har riktningen vänts.
 
 ## Migrationskedjan är självbärande sedan `000_base_schema.sql`
 
-`supabase/migrations/000_base_schema.sql` innehåller dashboardens grundtabeller
+`db/migrations/000_base_schema.sql` innehåller dashboardens grundtabeller
 (`workspaces`, `profiles`, `business_contexts` …). Den finns för att kedjan inte
 var självbärande: `001` och framåt förutsätter att `workspaces` finns, men den
 skapades bara av `supabase/schema.sql` — som ingen migrationsmekanism kör.
@@ -177,33 +242,13 @@ tabellerna.
 
 ## Render
 
-> **LEGACY — driver ingenting i dag.** Produkten deployas från Railway; se
-> "Den levande kedjan" högst upp. Avsnittet står kvar för att det förklarar
-> varför saker ser ut som de gör, inte för att beskriva hur något deployas nu.
-
-Blueprinten är `snajp-support/render.yaml` och innehåller **båda** tjänsterna.
-
-`branch:` står i git på båda. Det är inte kosmetik: grenvalet var ett osynligt
-dashboardfält, och två produktionsincidenter kom ur att det pekade fel utan att
-synas i någon diff. `INV-DEPLOY-001` kräver numera att varje tjänst anger sin
-gren, och kontrollerar `rootDir`/`dockerfilePath` **per tjänst** — den var
-tidigare blind för allt utom den första.
-
-**Root Directory-fältet i dashboarden ska vara TOMT.** Det har återgått till
-`snajp-support` av sig självt och fällt ett Docker-bygge med
-`"/agent-core": not found`. `agent-core/` ligger utanför `snajp-support/` och
-kan inte kopieras in om byggkontexten är undermappen.
-
-### Kvoten — läs innan du slår på keep-alive för previewen
-
-Renders gratisnivå ger **750 instanstimmar per månad delat på ALLA
-gratistjänster** i workspacet. `keep-backend-awake.yml` pingar därför bara
-**produktionen** (~250 h/mån). Två varma tjänster hade landat på ~500 h, och när
-taket spricker stänger Render av allt till nästa månad.
-
-Previewen får alltså en minuts kallstart vid första anropet efter inaktivitet.
-Det är rätt avvägning för en testmiljö. Behövs dygnet-runt-drift: uppgradera en
-tjänst till Starter (~7 USD/mån), vilket också tar bort SMTP-blockeringen.
+> **AVVECKLAT 2026-11-18.** Render fyller ingen funktion. Blueprinten
+> (`snajp-support/render.yaml`), driftkontrollen (`scripts/verify_render.py`)
+> och skrivvägen i `scripts/keys.py` är borttagna ur repot, och pingen som höll
+> tjänsten vaken togs bort 2026-11-17. Tjänsterna hos Render stängs och raderas
+> av ägaren (`docs/BESLUT.md`). Återskapa inget av det: driften ligger på
+> Railway, se "Den levande kedjan" högst upp. Lärdomen om byggkontexten lever
+> kvar i `INV-DEPLOY-001` och `INV-DEPLOY-002`.
 
 ---
 
@@ -442,6 +487,101 @@ glömmer. Följden är i värsta fall ett extra mejl, aldrig ett uteblivet — o
 två ställen där dubbletter annars skulle bli många dedupliceras dessutom mot
 databasen.
 
+## Kalenderkopplingen (Microsoft 365 och Google) ▸ Anton
+
+Byggd 2026-12-05 (planen 2026-12-04, del F) och prövad mot en påhittad
+leverantör, **inte mot Microsoft eller Google**. Ingen leverantör erbjuds förrän
+dess klient är satt på **backendens** tjänst (`api`) i miljön. Klienthemligheten
+finns bara i backenden. Webben (`web`) får bara klientens id, som inte är hemligt,
+för sidan för IT-administratören (`/kalender-for-it`): `KALENDER_MICROSOFT_KLIENT_ID`
+och `KALENDER_GOOGLE_KLIENT_ID`, samma värden som i backenden. Utan dem visar sidan
+vart man skriver i stället för länken.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `KALENDER_MICROSOFT_KLIENT_ID` | Appregistreringens Application (client) ID | Entra, appregistreringen för flera organisationer (`docs/kalender/verifiering/checklista-microsoft.md`) |
+| `KALENDER_MICROSOFT_KLIENTHEMLIGHET` | En klienthemlighet för backenden | Samma appregistrering, Certificates & secrets |
+| `KALENDER_GOOGLE_KLIENT_ID` | OAuth-klientens id (typ Web application, backenden) | Google Cloud, Credentials (`docs/kalender/verifiering/checklista-google.md`) |
+| `KALENDER_GOOGLE_KLIENTHEMLIGHET` | Klientens hemlighet | Samma klient |
+| `KALENDER_PAHITTAD` | `1` lokalt för den påhittade leverantören | Gäller aldrig där riktig kunddata finns (`har_riktig_kunddata`), vad som än står |
+
+Förutsättningar som redan ska finnas: `INTEGRATION_NYCKEL` (krypterar nycklarna;
+utan den svarar kopplingen 503 i en miljö med riktig data) och `PUBLIK_BAS_URL`
+(återanropet byggs av den: `PUBLIK_BAS_URL` + `/api/kalender/aterkomst/microsoft`
+respektive `/google`; samma adress registreras hos leverantören).
+
+Development speglar produktionen: där kopplas aldrig en riktig kalender, och
+spegelmarkören stoppar varje inbjudan (`kalender/utskick.py`). Prova flödet
+lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
+
+Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
+utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
+
+## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del K, `snajp-support/app/hjalp_lagesbild.py`).
+Hjälprutan hämtar en lägesbild på kundens egen väg (`GET /api/lagesbild`, kundens
+nyckel), med bara tal, lägen och koder, och skickar den med frågan till hjälpen.
+Backenden signerar den med tid och användare och prövar den på hjälpens sida
+(signatur, högst fem minuter gammal, samma användare). Båda sidorna är samma
+tjänst, så nyckeln behövs bara där.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
+
+Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
+som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
+variabeln i någon miljö.
+
+## Den kodande agenten: `KA_PA` (av) ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje
+miljö**. `KA_PA` på tjänsten `api` styr dirigenten; utan värdet (förvalt falskt)
+gör den ingenting. Även påslagen gör den ingenting förrän riktiga motparter mot
+GitHub, Claude och Railway finns, och de är inte byggda: allt är prövat mot
+påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
+backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
+planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
+
+**Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
+`snajp-support/app/ka/motparter.py` (`ClaudeRutiner`, `GitHubHttp`, `RailwayHttp`,
+`riktiga_motparter`) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
+De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
+fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
+är av eller ett värde nedan saknas. Inget är satt i någon miljö.
+
+Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
+
+| Variabel | Vad | Var den kommer ifrån |
+|---|---|---|
+| `KA_CLAUDE_KODARE_URL` | Adressen som startar rutinen "Snajp, kodande agent" | Rutinens API-utlösare hos Claude Code i molnet |
+| `KA_CLAUDE_KODARE_NYCKEL` | Rutinens nyckel för utlösaren (hemlig) | Samma ställe, visas en gång |
+| `KA_CLAUDE_GRANSKARE_URL` | Adressen som startar rutinen "Snajp, granskare" | Som ovan |
+| `KA_CLAUDE_GRANSKARE_NYCKEL` | Granskarrutinens nyckel (hemlig) | Som ovan |
+| `KA_CLAUDE_BETA` | Rutinanropets beta-rubrik. Tom = `experimental-cc-routine-2026-04-01` | Dokumentationen för anropet; funktionen är i förhandsläge |
+| `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
+| `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
+| `KA_GRANSKARE_GITHUB_LOGIN` | Granskarens inloggning hos GitHub; bara dess kommentarer i fast form läses som utslag | Granskarrutinens GitHub-identitet |
+| `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
+| `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
+| `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
+
+Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
+vid bygget, så en ändring kräver en ny deploy:
+
+| Variabel | Vad |
+|---|---|
+| `NEXT_PUBLIC_KA_PA` | `1` slår på ramen i hjälprutans ärende. Av som standard |
+| `NEXT_PUBLIC_KA_FORHANDS_MONSTER` | Reguljärt uttryck över förhandsmiljöernas hela ursprung, t.ex. `https://ka-[0-9a-f]{12}-web-[a-z0-9-]+\.up\.railway\.app`; kontrollera mot Railways faktiska adressform först |
+
+Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`), och
+mellanservern framför den står som färdig inställning i
+`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Rutinernas fasta
+uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
+`scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
+(ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med
@@ -539,48 +679,93 @@ logotyp och besiktning kräver ögon och skrivs ut som checklista. Se `TENANTS.m
 | Deploy-gren, main | **`main`** (omlagd 2026-09-15, var `railway-main`; verifierat mot `deploymentTriggers` 2026-09-28) |
 | Deploy-gren, development | **`development`** (omlagd 2026-08-27, var `railway-development`) |
 
+### Miljön `crm`: Snajp CRM för sig (2026-11-28)
+
+En egen, TOM miljö för grenen `crm`, så att CRM:et går att se utan att
+`development` rörs. Skapad med `python scripts/railway_crm_miljo.py --apply`
+(körbart igen; utan `--apply` visas bara läget).
+
+| | Värde |
+|---|---|
+| Miljö | `crm` (`da3dc201-2bd2-4665-b5ac-a69d7265c811`) |
+| Tjänst | `crm-web` (`609d904a-62bc-4514-b687-f9ebb6acf47d`), bygger grenen `crm`, region Amsterdam |
+| Adress | `https://crm-web-crm-f9e3c48e.up.railway.app/forhandsvisning/crm` |
+| Variabler | `AUTH_SECRET` (slumpad), `AUTH_TRUST_HOST`, `NEXT_PUBLIC_SITE_URL`, `SITE_URL`. Ingen databas, inga nycklar |
+
+Miljön är inte en kopia av `development`, med flit: en kopia tar med sig
+adressen till development-databasen, som är en spegel av produktionen. Det som
+går att se är förhandsvisningen med påhittad data. Inloggning och `/api/health`
+fungerar inte där. Mer i `docs/crm/HANDOFF-2026-11-28.md`, avsnitt 9.
+
 Verifierat mot Railways API — grenarna är lästa ur `deploymentTriggers`, inte
 antagna. Senast omkontrollerat 2026-08-27 efter omläggningen av development.
 
-### Vercel, Render och Supabase (2026-08-15) — LEGACY
+### Nödbromsen `GAMLA_GRANSSNITTET`: dagens app en release till (steg 7, 2026-12-03)
+
+Sedan steg 7 är Snajp CRM gränssnittet på `/dashboard` och `/admin` för alla kunder och
+för plattformsadmin, utan flaggor per kund. Dagens app (arbetsytan, adminytan och
+inställningarna) ligger kvar under `app/gamla/` och nås bara med nödbromsen.
+Inloggningen, återställningen och onboardingen är undantagen: `/login`, `/auth/reset` och
+`/onboarding` visar dagens sidor (`components/auth/LoginForm.tsx`,
+`ResetPasswordForm.tsx`, `OnboardingWizard.tsx`) med och utan bromsen, med valet mellan
+provperioden och testläget inlagt i onboardingen (Antons beslut 2026-12-03: en ny kund
+ska inte möta två formspråk i samma flöde).
+
+**Dra bromsen:** sätt variabeln `GAMLA_GRANSSNITTET=1` på tjänsten `web` i den miljö det
+gäller (`main` eller `development`), i Railways gränssnitt eller med Railways API. Bara
+exakt värdet `1` gäller; allt annat (`true`, `ja`, tomt) är av. Railway startar om
+tjänsten när variabeln ändras, så bromsen gäller efter omstarten, utan ny deploy. Proxyn
+(`proxy.ts`, `lib/crm/omdirigering.ts`) skriver då om (rewrite, inte redirect)
+`/dashboard`, `/admin` och `/settings` till `/gamla/...`: kunderna ser dagens app på
+sina vanliga adresser. `/login`, `/auth/reset` och `/onboarding` skrivs inte om, eftersom
+de redan är dagens sidor.
+
+**Släpp bromsen (backa tillbaka):** ta bort variabeln från `web` i samma miljö (eller sätt
+den till något annat än `1`). Railway startar om tjänsten och det nya gränssnittet gäller
+igen. Utan bromsen svarar `/gamla/...` 404, också om adressen skrivs direkt.
+
+**Det bromsen inte gör, och det den gör utöver omskrivningen:**
+
+- **Testlägets lås i gränssnittet.** Dagens app bakom bromsen har inga av testlägets lås
+  (`components/crm/app/testlage/`): backendens spärrar gäller ändå (inget skickas, inget
+  kopplas, taket), men CSV-exporterna i dagens leadslistor och säljlista byggs i webbläsaren
+  och är öppna för en testkund medan bromsen är dragen (docs/crm/TESTLAGE.md § 1.5).
+
+- **Den omvända vägen.** Med bromsen dragen leder en adress som bara det nya gränssnittet
+  har till närmaste flik i dagens app i stället för 404 (`gammalReserv` i
+  `lib/crm/omdirigering.ts`): Leads-vyerna (`/dashboard/leads/<vy>`) till dagens Leads med
+  `?vy=` och `?lead=` kvar, Support-vyerna till dagens Kundtjänst, inställningarna till
+  dagens `/settings/<slugg>` (eller `/settings`), Kvittons undersidor till `/dashboard/kvitton`,
+  loggen (`/admin/logg[/id]`) till dagens `/admin/korningar[/id]`, och de gamla `/crm/...`
+  likaså. Kunder och Data (`/dashboard/bolag` med flera), som dagens app saknar, leder till
+  översikten `/dashboard`. Den är liten med flit: kunden hamnar på rätt flik, inte alltid
+  på samma post.
+- **Hjälpens agent vet inte om bromsen.** Backenden (`snajp-support/app/tenants/snajp_hjalp.py`,
+  `plats`) avgör gränssnittet ur sökvägen, och allt under `/dashboard` och `/admin` räknas som
+  Snajp CRM. Med bromsen dragen får en kund i dagens app därför hjälpens svar för det nya
+  gränssnittet (vägar och knappar som inte finns där). Bara `/settings/...` känns igen som
+  dagens app. Det byggs ingen koppling för det: bromsen är en nödåtgärd för en kort tid.
+- Miljön `crm` (`CRM_FORHANDSVISNING=1`) leder hela den inloggade ytan till förhandsvisningen
+  oavsett broms.
+
+**Bromsen finns en release till.** När det nya gränssnittet gått en release i produktionen
+utan att bromsen behövts tas den bort i en egen ändring, tillsammans med `app/gamla/`,
+`gammalOmskrivning` och `gammalReserv` i `lib/crm/omdirigering.ts`, grenen i `proxy.ts`,
+`/gamla` i `protectedRoutePrefixes` och matchern, och den här texten.
+
+### Vercel och Supabase (2026-08-15) — LEGACY
 
 | | Värde |
 |---|---|
 | Vercel-projekt | `snajp` — `prj_ZXXMG8Jlz0zHeLdg5NTMhN0tHpw9` |
 | Preview-alias | `https://snajp-git-development-olofluns-projects.vercel.app` |
-| Render produktion | `srv-d9k99ktg1s2s73fl0v6g` — https://snajp-support.onrender.com |
-| Render preview | `srv-da0dopojo6nc73ea3b6g` — https://snajp-support-dev.onrender.com |
 | Supabase produktion | `spsmblyvasagpekjmgmf` (org Snipe, eu-west-1) |
 | Supabase preview-gren | `eppgmjswfnrfwnqvtrge`, persistent, `with_data: true` |
 
 Hemligheter och anslutningssträngar ligger i `.env.deploy` (gitignorerad).
 
-### Det finns ingen Render Blueprint
-
-`GET /v1/blueprints` returnerar en **tom lista**. Båda tjänsterna är
-fristående — produktionen skapad i dashboarden, previewen via API:t.
-`render.yaml` läses alltså inte av någonting.
-
-Det betyder att `INV-DEPLOY-001` vaktar en fil som inte styr driften, och att
-sanningen ligger i Renders databas där ingen diff visar den. Det är precis den
-luckan som orsakade två incidenter: Root Directory som svängde tillbaka till
-`snajp-support`, och grenvalet som pekade mot `development` medan frontenden
-deployade från `main`.
-
-**Fixen är en driftkontroll, inte en blueprint:**
-
-```bash
-python scripts/verify_render.py
-```
-
-Den jämför Renders faktiska tjänster mot `render.yaml` — gren, rootDir,
-dockerfilePath, healthCheckPath och plan — och returnerar 1 vid avvikelse.
-Kör den efter varje ändring i dashboarden och som del av driftsättningsrutinen.
-Filen beskriver avsikten; skriptet bevisar att verkligheten stämmer.
-
-Att i stället registrera en riktig Blueprint hade krävt att `render.yaml` fanns
-på den gren blueprinten läser (`main`), alltså en push till produktion innan
-något verifierats i preview. Fel ordning.
+Render-raderna och avsnittet om Render-driftkontrollen är struket 2026-11-18:
+Render är avvecklat, se avsnittet "Render" ovan.
 
 ## Migrationer 028 och 029 — kör BÅDA före rollbytet
 
@@ -607,8 +792,8 @@ och `SNAJP_INTERNAL_API_KEY` gällde "Production, Preview" — att sätta ett
 preview-värde tog bort dem ur **produktionen**. Upptäckt genom att lista
 scopet efteråt, inte av något felmeddelande.
 
-`scripts/keys.py:vercel_env_set()` vägrar numera skriva till en delad post och
-säger vad man ska göra i stället. Varje variabel bör vara en post per miljö.
+`scripts/keys.py:vercel_env_set()` vägrade efter det att skriva till en delad
+post. Funktionen togs bort 2026-11-18 med resten av Vercel-skrivvägen.
 
 **2. Preview-deployen är SSO-skyddad, och ska förbli det.**
 `ssoProtection` är på för allt utom egna domäner, så `*.vercel.app` kräver
@@ -680,7 +865,7 @@ Uppmätt i produktionen före fixen:
 
     totalt: 30    tidsstämplade: 30    repo-numrerade: 0
 
-Branching-workflowen läser `supabase/migrations/` från git-grenen, ser
+Branching-workflowen läser `db/migrations/` från git-grenen, ser
 versionerna `000`–`029`, hittar ingen av dem i `schema_migrations` och försöker
 applicera **alla trettio**. De faller direkt, eftersom tabellerna och policyerna
 redan finns.
@@ -697,7 +882,7 @@ kontrollera efteråt:
 
 ```sql
 select count(*) from supabase_migrations.schema_migrations where version ~ '^[0-9]{1,3}$';
--- ska vara lika många som antalet filer i supabase/migrations/
+-- ska vara lika många som antalet filer i db/migrations/
 ```
 
 ## Spegling main → development och Flytta till main (plan del E, 2026-10-02)

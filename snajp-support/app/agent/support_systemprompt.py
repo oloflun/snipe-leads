@@ -111,9 +111,13 @@ def _varden(
     avsandare: str,
     kategorier: Sequence[str] | None,
     nu: datetime | None,
+    sprak: str | None = None,
 ) -> dict[str, str]:
     namn = (foretagsnamn or "").strip() or "företaget"
     brev = ar_brevkanal(kanal)
+    # Avslutningen följer svarsspråket (planen 2026-12-04, del D): ett
+    # engelskt mejlsvar ska inte sluta med "Vänliga hälsningar,".
+    avslutning = "Kind regards," if sprak == "en" else "Vänliga hälsningar,"
     tonlage = support_regler.TONLAGEN.get(installningar["tonlage"], "")
     return {
         "FÖRETAGSNAMN": namn,
@@ -127,7 +131,7 @@ def _varden(
         ),
         "EMOJIS": "Inga emojis.",
         "SIGNATUR": (
-            f"\"Vänliga hälsningar,\" och på raden under \"{avsandare or namn}\"."
+            f"\"{avslutning}\" och på raden under \"{avsandare or namn}\"."
             if brev
             else "Ingen. Det här är en chatt: utelämna mallarnas [Signatur]-rad och "
             "skriv ingen avslutningsfras."
@@ -308,6 +312,7 @@ def rendera(
     nu: datetime | None = None,
     karna: bool = False,
     mall: str | None = None,
+    sprak: str | None = None,
 ) -> str:
     """Grundprompten med varje `{{PLATSHÅLLARE}}` ifylld, plus lägesavsnittet.
 
@@ -317,6 +322,8 @@ def rendera(
     `kategorier` skickas bara när listan är VÅR (mejlinkorgens fasta fack);
     chattens taxonomi kan vara kundsatt och står därför i användarmeddelandet.
     `karna=True` ger bara avsnitten i KARNAN, för kedjans billigare steg.
+    `sprak` är svarsspråket när det redan är avgjort (mejlvägen): "en" ger
+    en engelsk avslutning i signaturen.
     """
     varden = _varden(
         foretagsnamn=foretagsnamn,
@@ -325,6 +332,7 @@ def rendera(
         avsandare=avsandare,
         kategorier=kategorier,
         nu=nu,
+        sprak=sprak,
     )
 
     def _byt(traff: re.Match[str]) -> str:

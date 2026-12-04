@@ -1,7 +1,37 @@
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
-import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
+import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
 import { proxyWithApiKey } from "./_lib";
+
+/** Svarshuvudet som säger vilken identitet svaret gäller (INV-SEC-014). */
+export const IDENTITET_HUVUD = "X-Snajp-Identitet";
+
+/**
+ * Backendvägar som skickar, schemalägger eller köar ett riktigt mejl (SEC-10).
+ * Under kundbesök stoppas de här: backenden läser inte `is_test` på dem, så ett
+ * klick eller ett anrop förbi gränssnittet hade skickat i kundens namn.
+ * Sedan 2026-12-02 också medarbetarens svar i ett överlämnat samtal och
+ * återlämningen (`chattar/<kund>/svar|aterlamna`): svaret står i slutkundens
+ * chattfönster eller går ut i WhatsApp, Messenger, Slack eller Teams.
+ * Och provningarna av en kanal och en integration (`kanaler|integrationer/<id>/prova`):
+ * de anropar Meta, Slack, Microsoft eller kundens eget system med kundens nycklar.
+ * tests/invariants/test_inv_sec_015.py (INV-SEC-015) kräver att varje
+ * backendrutt som når en sändning matchar.
+ */
+export const UTSKICK_VAGAR =
+  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
+
+/**
+ * Varje svar bär identiteten, även felsvaren: en utgången session svarar 401,
+ * och det är just då en gammal flik ska märka bytet och ladda om
+ * (components/dashboard/DashboardContext.tsx). Ett fel i uppslaget ger ett
+ * tomt värde, som klienten läser som "okänt" och inte laddar om för.
+ */
+export async function proxyAsTenant(path: string, init: RequestInit) {
+  const svar = await vidarebefordra(path, init);
+  svar.headers.set(IDENTITET_HUVUD, await snajpIdentitet().catch(() => ""));
+  return svar;
+}
 
 /**
  * Vidarebefordran för INLOGGAD trafik: inkorg, utkast, regler, kunskapsbas,
@@ -17,7 +47,7 @@ import { proxyWithApiKey } from "./_lib";
  * omdirigering till /login, vilket är fel form för ett API-anrop och skulle
  * dölja 401:an nedan. Grinden hör hemma i routen.
  */
-export async function proxyAsTenant(path: string, init: RequestInit) {
+async function vidarebefordra(path: string, init: RequestInit) {
   try {
     const tenant = await requireSnajpTenant();
 
@@ -34,6 +64,39 @@ export async function proxyAsTenant(path: string, init: RequestInit) {
     // är hövlighet, det här är skyddet.
     if (arSkrivning && tenant.roll === LASROLL) {
       return NextResponse.json({ error: LASROLL_FEL, kod: "lasroll" }, { status: 403 });
+    }
+
+    // CRM:et har inget testläge: en skrivning där hade ändrat kundens riktiga
+    // register. Den som tittar som kund läser därför bara. Utan den här grinden
+    // lade raderna nedan `is_test` i kroppen, och CRM-API:t (som vägrar okända
+    // fält) svarade 422 utan att säga varför.
+    if (tenant.impersonerar && arSkrivning && backendPath.startsWith("/api/crm/")) {
+      return NextResponse.json(
+        {
+          detail: {
+            code: "impersonation_read_only",
+            message: "You are viewing as the customer. Nothing is written to the CRM in that mode.",
+            meddelande: "Du tittar som kunden. I det läget skrivs ingenting till CRM:et."
+          }
+        },
+        { status: 403 }
+      );
+    }
+
+    // Inget riktigt mejl och inget svar till en slutkund under kundbesök (SEC-10). Före is_test-grenen: de här
+    // vägarna har inget testläge, och raden nedan hade bara lagt till ett fält
+    // som backenden inte läser.
+    if (tenant.impersonerar && arSkrivning && UTSKICK_VAGAR.test(backendPath)) {
+      return NextResponse.json(
+        {
+          detail: {
+            code: "impersonation_no_send",
+            message: "You are viewing as the customer. Nothing goes out in that mode: no emails, no replies and no calls to the customer's systems.",
+            meddelande: "Du tittar som kunden. I det läget går ingenting ut: inga mejl, inga svar och inga anrop till kundens system."
+          }
+        },
+        { status: 403 }
+      );
     }
 
     if (tenant.impersonerar && arSkrivning) {
@@ -62,7 +125,7 @@ export async function proxyAsTenant(path: string, init: RequestInit) {
       // `kod` går med, så att gränssnittet kan skilja "inte aktiverad ännu"
       // från "något gick sönder" utan att tolka svensk text.
       return NextResponse.json(
-        { error: error.message, kod: error.kod },
+        svarForTenantfel(error),
         { status: error.status }
       );
     }

@@ -73,7 +73,10 @@ def _seed(storage: MemoryStorage, *, scheduled_at, language_state="sv", humanize
         "id": thread_id,
         "language_state": language_state,
         "last_inbound_at": last_inbound_at,
-        "prospect_email": "prospect@example.se",
+        # En funktionsadress: GODKAND_BRODTEXT har den korta foten, och
+        # sedan 2026-11-17 är varje lokaldel utanför funktionslistan personlig
+        # (prospect@ hade krävt art. 14-foten i regel 4).
+        "prospect_email": "info@example.se",
     }
     storage.outreach_messages.setdefault(TENANT, []).append(
         {
@@ -115,7 +118,7 @@ async def test_sends_and_marks_message_and_queue_item_when_gates_pass(monkeypatc
     assert outcome == "sent"
     assert provider.sent == [
         {
-            "to": "prospect@example.se",
+            "to": "info@example.se",
             "subject": "En idé till er",
             "body": GODKAND_BRODTEXT,
         }
@@ -139,7 +142,7 @@ async def test_levererande_provider_lagger_kopia_i_skickat(monkeypatch):
 
     anrop: list[dict] = []
 
-    async def fejk_kopia(storage_, tenant_id, *, till, amne, brodtext, fran="", syfte="support"):
+    async def fejk_kopia(storage_, tenant_id, *, till, amne, brodtext, fran="", syfte="support", **_):
         assert syfte == "leads"  # leadsutskick hör hemma i leadsinkorgen (084)
         anrop.append({"tenant_id": tenant_id, "till": till, "amne": amne, "fran": fran})
         return None
@@ -154,8 +157,52 @@ async def test_levererande_provider_lagger_kopia_i_skickat(monkeypatch):
 
     assert outcome == "sent"
     assert anrop == [
-        {"tenant_id": TENANT, "till": "prospect@example.se", "amne": "En idé till er", "fran": "hej@snajp.se"}
+        {"tenant_id": TENANT, "till": "info@example.se", "amne": "En idé till er", "fran": "hej@snajp.se"}
     ]
+
+
+@pytest.mark.anyio
+async def test_skickatkopian_bar_samma_html_och_namn_som_utskicket(monkeypatch):
+    """Anton 2026-11-23: mottagaren fick signaturen med logotypen, men kopian
+    i Skickat var ren text från adressen utan namn, så det såg ut som att
+    loggan saknades i utskicket. Kopian får nu samma HTML-del och samma
+    avsändarnamn som gick till mottagaren."""
+    from app.email_pipeline import skickatkopia
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    storage.agent_settings[(TENANT, "leads")]["signatur"] = {
+        "namn": "Sebastian Bergman", "titel": "Grundare & VD",
+        "logotyp_url": "https://www.snajp.se/epost/snajp-logga.png",
+    }
+
+    kopior: list[dict] = []
+
+    async def fejk_kopia(storage_, tenant_id, **kwargs):
+        kopior.append(kwargs)
+        return None
+
+    monkeypatch.setattr(skickatkopia, "kopiera_till_skickat", fejk_kopia)
+
+    class _HtmlProvider:
+        levererar = True
+        avsandare = "kontakt@snajp.se"
+        avsandarnamn = "Snajp"
+
+        def __init__(self):
+            self.sent: list[dict] = []
+
+        async def send(self, *, to, subject, body, html=None):
+            self.sent.append({"to": to, "html": html})
+
+    provider = _HtmlProvider()
+    outcome = await process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC)
+
+    assert outcome == "sent"
+    utskickets_html = provider.sent[0]["html"]
+    assert utskickets_html and "snajp-logga.png" in utskickets_html
+    assert kopior[0]["html"] == utskickets_html
+    assert kopior[0]["fran_namn"] == "Snajp"
 
 
 @pytest.mark.anyio
@@ -319,7 +366,7 @@ async def test_send_guard_blockerar_avregistrerad_mottagare():
     skälet till att kontrollen sker i sändningsögonblicket."""
     storage = MemoryStorage()
     item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
-    await storage.add_suppression(TENANT, email="Prospect@Example.se", reason="klickade avregistrera")
+    await storage.add_suppression(TENANT, email="Info@Example.se", reason="klickade avregistrera")
     provider = _FakeSendProvider()
 
     outcome = await process_due_item(
@@ -340,7 +387,7 @@ async def test_send_guard_blockerar_kundens_egen_kund():
     storage = MemoryStorage()
     item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
     await storage.find_or_create_customer(
-        TENANT, email="prospect@example.se", phone=None, name=None
+        TENANT, email="info@example.se", phone=None, name=None
     )
     provider = _FakeSendProvider()
 
@@ -546,3 +593,383 @@ async def test_storsta_dagsvolym_raknar_per_svensk_dag_utan_idag():
     assert await storage.storsta_dagsvolym(TENANT, dagar=7) == 2
     assert await storage.storsta_dagsvolym(TENANT, dagar=60) == 2
     assert await storage.storsta_dagsvolym("tom-tenant", dagar=7) == 0
+
+
+# -- Spärren före svaret (Antons regel 2026-11-29) ----------------------------
+#
+# "Om man fått ett positivt svar och en påbörjad konversation gör vi inga
+# ytterligare utskick eller uppföljningar." Den sista spärren sitter i
+# sändvägen: ett utkast skrivet före leadets senaste svar går inte ut
+# automatiskt, hur det än hann bli godkänt. Fixturerna har en GODKÄND köpost,
+# precis som uppföljningen som gick ut i stället för svaret (granskningen
+# 2026-11-29, lucka A, B och D).
+
+SVARET = WITHIN_WINDOW_UTC - timedelta(hours=3)
+
+
+def _godkand_post(storage: MemoryStorage, item_id: str, *, godkand_at) -> dict:
+    post = next(p for p in storage.send_queue[TENANT] if p["id"] == item_id)
+    post["gate_checks"] = {
+        "approved_by": "human", "via": "granskningskön", "godkand_i": "main",
+        "godkand_at": godkand_at.isoformat(),
+    }
+    return post
+
+
+def _meddelande(storage: MemoryStorage, message_id: str) -> dict:
+    return next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)
+
+
+@pytest.mark.anyio
+async def test_godkand_uppfoljning_skriven_fore_svaret_gar_inte_ut():
+    """Lucka A/B: uppföljningen godkändes dagen före, leadet svarade (frågan
+    fick inget svarsutkast, eller klassningen föll) och sändaren hade skickat
+    uppföljningen i stället för ett svar. Nu: till granskning med skälet."""
+    from app.leads.scheduler import FORE_SVARET_SKAL, godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+    assert post["status"] == "awaiting_review"
+    assert post["gate_checks"]["send_guard_regel"] == "fore_svaret"
+    assert post["gate_checks"]["send_guard_skal"] == FORE_SVARET_SKAL
+    assert post["gate_checks"]["send_guard_skal_en"]
+    # Godkännandet från före svaret följer inte med: ett nytt ja krävs.
+    assert godkannande(post) is None
+
+
+@pytest.mark.anyio
+async def test_autonomt_koad_post_fore_svaret_gar_inte_ut():
+    """Samma spärr utan godkännande (autonominivån): ett svar är ett svar."""
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat(), autonomy="auto_send"
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=2)).isoformat()
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+    post = next(p for p in storage.send_queue[TENANT] if p["id"] == item_id)
+    assert post["gate_checks"]["send_guard_regel"] == "fore_svaret"
+
+
+@pytest.mark.anyio
+async def test_utkast_utan_skapandetid_i_besvarad_trad_haller_sparren():
+    """Fail-closed: går det inte att se när utkastet skrevs är det inte visat
+    att det skrevs efter svaret."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET)
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=1))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "awaiting_review"
+    assert provider.sent == []
+
+
+@pytest.mark.anyio
+async def test_godkant_svarsutkast_skrivet_efter_svaret_gar_ut():
+    """Spärren får inte stoppa svaret självt: utkastet skrevs efter leadets
+    svar och en människa har godkänt det."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET + timedelta(minutes=5)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET + timedelta(minutes=30))
+    provider = _FakeSendProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "sent"
+    assert len(provider.sent) == 1
+
+
+@pytest.mark.anyio
+async def test_nytt_godkannande_efter_svaret_slapper_det_stoppade_utkastet():
+    """Efter ett autosvar (frånvaro) får uppföljningen gå, men bara genom ett
+    nytt ja från en människa som sett svaret: Godkänn och skicka."""
+    from app.leads.scheduler import godkannande, skicka_godkant
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    provider = _FakeSendProvider()
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    ) == "awaiting_review"
+
+    utfall, skal = await skicka_godkant(storage, TENANT, item_id, provider, now=WITHIN_WINDOW_UTC)
+
+    assert (utfall, skal) == ("sent", None)
+    assert len(provider.sent) == 1
+
+
+@pytest.mark.anyio
+async def test_sandaren_for_godkanda_skickar_inte_uppfoljningen_efter_svaret(monkeypatch):
+    """Hela sändarvarvet (process_godkanda), som i main: den godkända
+    uppföljningen står kvar som väntande, med skälet, och inget gick ut."""
+    from app.leads import scheduler
+    from app.leads.scheduler import process_godkanda
+
+    class _Klocka:
+        @staticmethod
+        def now(tz=None):
+            return WITHIN_WINDOW_UTC
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC - timedelta(days=1), last_inbound_at=SVARET.isoformat()
+    )
+    _meddelande(storage, message_id)["created_at"] = (SVARET - timedelta(days=1)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET - timedelta(hours=20))
+    monkeypatch.setattr(scheduler, "datetime", _Klocka)
+    provider = _FakeSendProvider()
+
+    resultat = await process_godkanda(storage, provider)
+
+    assert [r["outcome"] for r in resultat] == ["awaiting_review"]
+    assert provider.sent == []
+    assert post["status"] == "awaiting_review"
+
+
+# -- Provperioden är två månader (Anton 2026-11-30, handoffen § 2.4) ------------
+
+TRE_MANADER = (
+    "Hej Anna,\n\nJust nu tar vi in 20 företag i en kostnadsfri pilot av Iris i tre månader. "
+    "Den som stannar efteråt får upp till 50 % rabatt.\n\n" + GODKAND_BRODTEXT
+)
+
+
+def _snajps(storage: MemoryStorage) -> None:
+    storage.tenants[TENANT]["slug"] = "snajp"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "en kostnadsfri pilot av Iris i tre månader",
+        "tre månaders kostnadsfri pilot",
+        "Prova gratis i 3 månader.",
+        "3-månaders provperiod",
+        "Testa Supportagenten. De första tre månaderna är kostnadsfria.",
+        "a free three-month trial",
+        "Try it free for 3 months",
+    ],
+)
+def test_varje_formulering_av_tre_manaders_prov_kanns_igen(text):
+    from app.leads.scheduler import namner_tre_manaders_provperiod
+
+    assert namner_tre_manaders_provperiod(text)
+    assert namner_tre_manaders_provperiod(None, "", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "en kostnadsfri pilot av Iris i två månader",
+        "Ni lanserade butiken för tre månader sedan.",
+        "Leveranstiden är tre månader.",
+        "23 månader in i avtalet",
+        "",
+    ],
+)
+def test_tva_manader_och_tre_manader_utan_prov_halls_inte(text):
+    from app.leads.scheduler import namner_tre_manaders_provperiod
+
+    assert not namner_tre_manaders_provperiod(text)
+
+
+@pytest.mark.anyio
+async def test_godkant_utkast_med_tre_manaders_provperiod_gar_inte_ut():
+    """Inga utkast i kön får skickas utan att ha ändrats: också ett godkänt
+    utkast hålls, med skälet, och godkännandet följer inte med."""
+    from app.leads.scheduler import PROVPERIOD_SKAL, godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, body=TRE_MANADER)
+    _snajps(storage)
+    post = _godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC - timedelta(hours=1))
+    provider = _FakeSendProvider()
+
+    for _ in range(2):  # ett nytt ja utan ändrad text ger samma besked
+        utfall = await process_due_item(
+            storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+            now=WITHIN_WINDOW_UTC, godkant=godkannande(_godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC)),
+        )
+        assert utfall == "awaiting_review"
+    assert provider.sent == []
+    assert post["status"] == "awaiting_review"
+    assert post["gate_checks"]["send_guard_regel"] == "provperiod_tre_manader"
+    assert post["gate_checks"]["send_guard_skal"] == PROVPERIOD_SKAL
+    assert "two months" in post["gate_checks"]["send_guard_skal_en"]
+    assert godkannande(post) is None
+
+
+@pytest.mark.anyio
+async def test_autonomt_koat_utkast_med_tre_manader_gar_inte_ut_utanfor_fonstret_heller():
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, autonomy="auto_send", body=TRE_MANADER)
+    _snajps(storage)
+    provider = _FakeSendProvider()
+    for nu in (WITHIN_WINDOW_UTC, WITHIN_WINDOW_UTC.replace(hour=1)):
+        utfall = await process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=nu)
+        assert utfall == "awaiting_review"
+    assert provider.sent == []
+
+
+@pytest.mark.anyio
+async def test_andrat_till_tva_manader_gar_utkastet_ut():
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, body=TRE_MANADER)
+    _snajps(storage)
+    provider = _FakeSendProvider()
+    post = _godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC)
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC, godkant=godkannande(post)
+    ) == "awaiting_review"
+
+    _meddelande(storage, message_id)["body"] = TRE_MANADER.replace("tre månader", "två månader")
+    post = _godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC)
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC, godkant=godkannande(post)
+    ) == "sent"
+    assert len(provider.sent) == 1
+
+
+@pytest.mark.anyio
+async def test_en_annan_kunds_egen_provperiod_halls_inte(monkeypatch):
+    """Spärren gäller Snajps erbjudande. En kund som själv ger tre månaders
+    prov av sin egen produkt ska inte hållas, om inte spärren slås på för alla."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, body=TRE_MANADER)
+    storage.tenants[TENANT]["slug"] = "kund-annan"
+    provider = _FakeSendProvider()
+    post = _godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC)
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC, godkant=godkannande(post)
+    ) == "sent"
+
+    monkeypatch.setenv("PROVPERIOD_SPARR_KUNDER", "*")
+    storage2 = MemoryStorage()
+    item2, trad2, _ = _seed(storage2, scheduled_at=WITHIN_WINDOW_UTC, body=TRE_MANADER)
+    storage2.tenants[TENANT]["slug"] = "kund-annan"
+    post2 = _godkand_post(storage2, item2, godkand_at=WITHIN_WINDOW_UTC)
+    assert await process_due_item(
+        storage2, TENANT, {"id": item2, "thread_id": trad2}, _FakeSendProvider(), now=WITHIN_WINDOW_UTC, godkant=godkannande(post2)
+    ) == "awaiting_review"
+
+
+
+class _TradandeProvider:
+    """En provider som tar headers, som Resend och SMTP."""
+
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send(self, *, to: str, subject: str, body: str, headers: dict | None = None) -> None:
+        self.sent.append({"to": to, "headers": headers})
+
+
+@pytest.mark.anyio
+async def test_svar_i_traden_bar_in_reply_to_och_references():
+    """Planen 2026-12-04, del E steg 1: Iris svar på prospektets mejl trådas
+    mot svarets Message-ID ur inkorgen, så att det hamnar i samma tråd hos
+    mottagaren. Ett svar utan giltigt id hoppas över."""
+    from app.leads.scheduler import godkannande
+
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(
+        storage, scheduled_at=WITHIN_WINDOW_UTC, last_inbound_at=SVARET.isoformat()
+    )
+    for mid in ("<forsta@prospekt.se>", "imap-7", "<andra@prospekt.se>"):
+        storage.outreach_messages[TENANT].append(
+            {"id": str(uuid.uuid4()), "thread_id": thread_id, "direction": "inbound", "body": "Svar",
+             "sent_at": SVARET, "rfc_message_id": mid}
+        )
+    _meddelande(storage, message_id)["created_at"] = (SVARET + timedelta(minutes=5)).isoformat()
+    post = _godkand_post(storage, item_id, godkand_at=SVARET + timedelta(minutes=30))
+    provider = _TradandeProvider()
+
+    utfall = await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider,
+        now=WITHIN_WINDOW_UTC, godkant=godkannande(post),
+    )
+
+    assert utfall == "sent"
+    assert provider.sent[0]["headers"] == {
+        "In-Reply-To": "<andra@prospekt.se>",
+        "References": "<forsta@prospekt.se> <andra@prospekt.se>",
+    }
+
+
+@pytest.mark.anyio
+async def test_forsta_mejlet_bar_ingen_tradning():
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    provider = _TradandeProvider()
+
+    assert await process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC
+    ) == "sent"
+    assert provider.sent[0]["headers"] is None
+
+
+def test_tradningsheaders_hoppar_over_autosvar_och_tar_de_senaste():
+    from app.leads.scheduler import TRADNING_MAX_REFERENSER, tradningsheaders
+
+    meddelanden = [
+        {"direction": "inbound", "rfc_message_id": f"<{i}@p.se>"} for i in range(TRADNING_MAX_REFERENSER + 3)
+    ] + [{"direction": "inbound", "rfc_message_id": "<franvaro@p.se>", "autosvar": "franvaro"},
+         {"direction": "outbound", "rfc_message_id": "<vart@snajp.se>"}]
+    ut = tradningsheaders(meddelanden)
+    assert ut["In-Reply-To"] == f"<{TRADNING_MAX_REFERENSER + 2}@p.se>"
+    assert len(ut["References"].split()) == TRADNING_MAX_REFERENSER
+    assert "<franvaro@p.se>" not in ut["References"]
+    assert tradningsheaders([{"direction": "inbound", "rfc_message_id": "mock-1"}]) is None
+
+
+@pytest.mark.anyio
+async def test_lagringen_sparar_bara_giltigt_message_id():
+    storage = MemoryStorage()
+    _, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    giltigt = await storage.record_inbound_reply(TENANT, thread_id=thread_id, body="a", rfc_message_id=" <x@p.se> ")
+    syntetiskt = await storage.record_inbound_reply(TENANT, thread_id=thread_id, body="b", rfc_message_id="imap-3")
+    assert giltigt["rfc_message_id"] == "<x@p.se>"
+    assert syntetiskt["rfc_message_id"] is None

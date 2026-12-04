@@ -38,10 +38,11 @@
   ],
   "exclude": [
     "node_modules",
-    "supabase/functions",
     "email-studio/kopior",
     "snajp-support/frontend",
     "support-webb",
-    "marknad/video"
+    "marknad/video",
+    "marknad/demofilm",
+    "tests/e2e"
   ]
 }

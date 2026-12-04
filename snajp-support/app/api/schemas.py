@@ -2,32 +2,180 @@
 
 from typing import Literal
 
-from datetime import datetime
+from datetime import date, datetime
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Attachment(BaseModel):
     data_url: str = Field(..., description="Bild som data-URL (data:image/...;base64,...)")
 
 
+#: Hjälpens lägesbild (planen docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md, del J1).
+#: Samma listor som lib/snajp/hjalplage.ts; tests/test_hjalp_lage.py fäller när de
+#: glider isär. Bara värden ur listorna och sant eller falskt: inget namn, ingen
+#: adress, inget id. Raderna agenten läser byggs ur fasta tabeller i
+#: app/tenants/snajp_hjalp.py (lageblock).
+LAGE_SIDVAL: dict[str, tuple[str, ...]] = {
+    "flik": (
+        "profil", "saljer", "automation", "overlamning", "utskick", "onskemal", "regler", "artiklar", "forslag",
+        "oversikt", "personer", "affarer", "moten", "mejl", "historik", "filer", "kalla", "leads", "bortvalda",
+        "agentprofil", "uppgifter", "underlag", "flytt", "korningar", "handelser", "testkorningar", "kostnad",
+    ),
+    "vy": (
+        "kampanjer", "erbjudanden", "alla", "inkommande", "att_gora", "listor", "saljlista", "kunder", "vantar",
+        "nasta", "skickade", "granska", "snart", "skickat", "historik", "domar", "oversikt", "leads", "bortvalda",
+    ),
+    "steg": ("alla", "utkast", "svarat", "mote", "aterkom", "ej_intresserad", "kontakta_inte"),
+    "lager": ("alla", "support", "leads"),
+    "lista": ("aterkoppling", "ring"),
+    "niva": ("error", "warning", "info"),
+    "urval": ("alla", "granska", "klara"),
+}
+LAGE_PANELER: tuple[str, ...] = (
+    "lead", "bolag", "person", "affar", "uppgift", "trad", "mejl", "utkast", "korning", "samtal", "arende",
+    "kampanj", "erbjudande", "artikel", "forslag", "kanal", "integration", "webhook", "kvitto", "kund", "felrapport",
+)
+LAGE_PRODUKTER: tuple[str, ...] = ("leads", "support", "bookkeeping")
+#: lib/addons.ts: addonKeys.
+LAGE_TILLAGG: tuple[str, ...] = (
+    "inbox", "vision", "kb_autoingest", "multilang", "own_domain", "reports", "leadlists", "crm", "webblank",
+)
+LAGE_ROLLER: tuple[str, ...] = ("agare", "medlem", "lasare", "plattformsadmin")
+LAGE_VYER: tuple[str, ...] = ("kund", "demo", "besok")
+LAGE_SPRAK: tuple[str, ...] = ("sv", "en")
+
+
+class HjalpSidval(BaseModel):
+    """Det som är valt på sidan: en parameter, ett värde ur listan. Okända fält förbjudna."""
+
+    model_config = {"extra": "forbid"}
+
+    flik: Literal[LAGE_SIDVAL["flik"]] | None = None  # type: ignore[valid-type]
+    vy: Literal[LAGE_SIDVAL["vy"]] | None = None  # type: ignore[valid-type]
+    steg: Literal[LAGE_SIDVAL["steg"]] | None = None  # type: ignore[valid-type]
+    lager: Literal[LAGE_SIDVAL["lager"]] | None = None  # type: ignore[valid-type]
+    lista: Literal[LAGE_SIDVAL["lista"]] | None = None  # type: ignore[valid-type]
+    niva: Literal[LAGE_SIDVAL["niva"]] | None = None  # type: ignore[valid-type]
+    urval: Literal[LAGE_SIDVAL["urval"]] | None = None  # type: ignore[valid-type]
+
+
+class HjalpLage(BaseModel):
+    """Hjälpens lägesbild, byggd av Next-servern ur sessionen (lib/snajp/hjalp.ts: hjalpLage).
+
+    Bara uppräkningar och sant eller falskt, och okända fält förbjudna: ett fält
+    som någon lägger till i Next utan att lägga det här fäller modellen i stället
+    för att tyst nå agenten. Längdtaken håller listorna till det listorna rymmer."""
+
+    model_config = {"extra": "forbid"}
+
+    produkter: list[Literal[LAGE_PRODUKTER]] = Field(default_factory=list, max_length=len(LAGE_PRODUKTER))  # type: ignore[valid-type]
+    tillagg: list[Literal[LAGE_TILLAGG]] = Field(default_factory=list, max_length=len(LAGE_TILLAGG))  # type: ignore[valid-type]
+    roll: Literal[LAGE_ROLLER] = "medlem"  # type: ignore[valid-type]
+    testkonto: bool = False
+    vy: Literal[LAGE_VYER] = "kund"  # type: ignore[valid-type]
+    sprak: Literal[LAGE_SPRAK] = "sv"  # type: ignore[valid-type]
+    sidan: HjalpSidval = Field(default_factory=HjalpSidval)
+    paneler: list[Literal[LAGE_PANELER]] = Field(default_factory=list, max_length=len(LAGE_PANELER))  # type: ignore[valid-type]
+
+
+def _lage_eller_inget(varde: object, handler) -> HjalpLage | None:
+    """En lägesbild som inte håller blir ingen lägesbild, aldrig ett 422.
+
+    Fältet är frivilligt, och frågan eller felrapporten ska gå fram också när
+    Next skickar något modellen inte känner (en ny flik före backenden). Då
+    vet agenten mindre, men ingenting ur ett okänt fält når den."""
+    from pydantic import ValidationError
+
+    if varde is None:
+        return None
+    try:
+        return handler(varde)
+    except ValidationError:
+        return None
+
+
 class ChatRequest(BaseModel):
+    #: Ett nytt fält här ska klassas i lib/snajp/anonymChatt.ts: får en besökare
+    #: i den publika chatten sätta det, eller tar den anonyma vägen bort det?
+    #: tests/invariants/test_inv_sec_010.py fäller ett fält som ingen har klassat.
     message: str = Field(..., min_length=1, max_length=8000)
-    subject: str = ""
-    channel: str = "web"
-    customer_email: str | None = None
-    customer_name: str | None = None
+    # Längdtaken nedan kom 2026-12-01: fälten går vidare till agentens kontext,
+    # och utan tak kunde den anonyma chatten fylla dem med vad som helst.
+    subject: str = Field(default="", max_length=500)
+    channel: str = Field(default="web", max_length=40)
+    customer_email: str | None = Field(default=None, max_length=320)
+    customer_name: str | None = Field(default=None, max_length=200)
     attachments: list[Attachment] = []
+    #: Klientens eget id för JUST DET HÄR meddelandet (ett UUID per skickat
+    #: meddelande, samma vid omförsök). Samma id från samma chattsession ger
+    #: samma jobb tillbaka i stället för ett nytt: ett omförsök efter ett
+    #: nätverksfel får därmed aldrig agenten att svara två gånger eller skapa
+    #: två ärenden. Frivilligt; utan det är varje anrop ett nytt jobb, som förut.
+    klient_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
     #: Fas 2.5 (snipe-vxq): supportkörningar kunde inte märkas som test alls —
     #: adminytans Testkörningar-flik LOVADE märkningen i sin egen beskrivning
     #: medan fältet saknades här, så varje admintest räknades som kundvolym.
     #: Samma fält och samma innebörd som LeadsBatchRequest.is_test.
+    #: Sätts bara av inloggade vägar (testchatten, admins kundbesök). Den publika
+    #: chat-routen i Next tar bort fältet (lib/snajp/anonymChatt.ts, 2026-12-01):
+    #: en testmärkt körning räknas inte som kundvolym och får kundens rättningar
+    #: i prompten, och det ska en besökare inte kunna välja.
     is_test: bool = False
     #: 2026-10-05: arbetsytans hjälpchatt får ett sifferblock med tenantens
     #: egna nyckeltal (app/agent/arbetsyta_siffror.py). Flaggan sätts BARA av
     #: den autentiserade testchatt-routen i Next och STRIPPAS av den publika
     #: chat-routen — en slutkund ska aldrig kunna fråga ut företagets siffror.
     arbetsyta: bool = False
+    #: 2026-11-30: sidan kunden står på när hen frågar i Hjälp och fel
+    #: (docs/PLAN-HJALPRUTAN-2026-11-25.md del 2). Bara hjälpens egen kund
+    #: läser den (app/tenants/snajp_hjalp.py: `plats`), och bara för att slå
+    #: upp gränssnittet och sidans namn i en fast tabell. Sökvägen själv når
+    #: aldrig prompten.
+    sida: str = ""
+    #: 2026-12-04: hjälpens lägesbild (HjalpLage ovan, planen del J1). Sätts bara
+    #: av hjälpens egen väg i Next, och den anonyma vägen tar bort den
+    #: (lib/snajp/anonymChatt.ts). Bara hjälpens kund läser den
+    #: (app/tenants/snajp_hjalp.py: lageblock).
+    lage: HjalpLage | None = None
+
+    #: 2026-12-04: kundens signerade tal (app/hjalp_lagesbild.py, planen del K). Hämtas av
+    #: rutan på kundens egen väg och lämnas orört vidare av hjälpens väg. Prövas först i
+    #: agenten (signatur, ålder, användare); här bara att det är ett objekt av rimlig
+    #: storlek, eftersom signaturen gäller exakt det som skickades. Den anonyma vägen tar
+    #: bort fältet (lib/snajp/anonymChatt.ts).
+    lagesbild: dict | None = None
+
+    @field_validator("lage", mode="wrap")
+    @classmethod
+    def _lagesbilden_faller_aldrig_chatten(cls, varde: object, handler) -> HjalpLage | None:
+        return _lage_eller_inget(varde, handler)
+
+    @field_validator("lagesbild", mode="before")
+    @classmethod
+    def _talen_faller_aldrig_chatten(cls, varde: object) -> dict | None:
+        """Ett kuvert som inte är ett objekt eller är för stort blir inget, aldrig ett 422."""
+        import json
+
+        from ..hjalp_lagesbild import KUVERT_MAX_TECKEN
+
+        if not isinstance(varde, dict):
+            return None
+        try:
+            return varde if len(json.dumps(varde, ensure_ascii=False)) <= KUVERT_MAX_TECKEN else None
+        except (TypeError, ValueError):
+            return None
+
+    @field_validator("sida", mode="before")
+    @classmethod
+    def _sidan_faller_aldrig_chatten(cls, varde: object) -> str:
+        """Något annat än en kort sträng blir ingen sida, inte ett 422.
+
+        Fältet är frivilligt och läses av en enda kund. En klient som skickar
+        skräp där ska få sitt svar ändå, som före fältet fanns. Taket är
+        Next-serverns (`renSida`, 300 tecken)."""
+        return varde if isinstance(varde, str) and len(varde) <= 300 else ""
 
 
 class TriageEmail(BaseModel):
@@ -45,12 +193,57 @@ class TriageRequest(BaseModel):
 class CreateKeyRequest(BaseModel):
     tenant_name: str = Field(..., min_length=2, max_length=80)
     slug: str | None = Field(default=None, min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
+    #: Avtalsgrinden för en NY tenant. Utelämnad = databasens standard (true
+    #: sedan migration 118, INV-AVTAL-001). false bara för test-, demo- och
+    #: interna tenants vars data inte är en kunds personuppgifter. Påverkar
+    #: aldrig en tenant som redan finns.
+    kraver_avtal: bool | None = None
+    #: Nordlys Handels exempelbas i en testarbetsyta (`testkund-*`). Bara när
+    #: anroparen ber om det: en kund med egen webbplats får sin bas ur
+    #: skanningen, inte ett annat bolags artiklar (kunddemon 2026-11-24).
+    exempel_kb: bool = False
 
 
 class KbArticle(BaseModel):
     title: str = Field(..., min_length=3, max_length=200)
     content: str = Field(..., min_length=10, max_length=8000)
     category: str = "ovrigt"
+    #: Migration 117: var artikeln kommer ifrån (webbskanningens `source_url`
+    #: tappades förut vid sparandet) och hur länge den gäller. Efter
+    #: `giltig_till` lämnar sökningen inte längre ut artikeln till agenten,
+    #: men portalens lista visar den så att kunden kan byta ut den.
+    source_url: str | None = Field(default=None, max_length=2048)
+    giltig_till: date | None = None
+
+    @field_validator("category")
+    @classmethod
+    def _kand_kategori(cls, varde: str) -> str:
+        # Databasen har ett CHECK-villkor på kategorin
+        # (ss_knowledge_base_category_check). Utan kontrollen här blev en okänd
+        # kategori ett serverfel i stället för ett besked till anroparen, och
+        # minneslagret i testerna släppte igenom den (funnet 2026-11-25, när
+        # databastesterna kördes mot en riktig Postgres).
+        from ..config import KB_CATEGORIES
+
+        varde = (varde or "").strip() or "ovrigt"
+        if varde not in KB_CATEGORIES:
+            raise ValueError("okänd kategori för kunskapsbasen")
+        return varde
+
+    @field_validator("source_url")
+    @classmethod
+    def _bara_http(cls, varde: str | None) -> str | None:
+        if varde is None:
+            return None
+        varde = varde.strip()
+        if not varde:
+            return None
+        delar = urlparse(varde)
+        if delar.scheme.lower() not in ("http", "https") or not delar.netloc or any(
+            tecken.isspace() for tecken in varde
+        ):
+            raise ValueError("source_url måste vara en http- eller https-adress")
+        return varde
 
 
 class ContextDocRequest(BaseModel):
@@ -116,6 +309,24 @@ class LeadsConfigRequest(BaseModel):
     webbplats_kravs: bool | None = None
     #: Behovskravet som avgör produktmatchningen (kp); "" tar bort det.
     behov: str | None = Field(default=None, max_length=240)
+    #: Mötesinställningarna (planen 2026-12-04, del E): tidszon, längd,
+    #: mötestider och förvald form. Normaliseras i app/leads/moten.py.
+    moten: "MotesInstallningarRequest | None" = None
+
+
+class MotesInstallningarRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    tidszon: str | None = Field(default=None, max_length=64)
+    langd_minuter: int | None = Field(default=None, ge=15, le=90)
+    dagar: list[int] | None = Field(default=None, max_length=7)
+    fran: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    till: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    form: str | None = Field(default=None, pattern=r"^(teams|meet|telefon|besok|lank)$")
+    #: Den som håller mötena (del F). Tom sträng = arbetsytans ägare.
+    vard_user_id: str | None = Field(
+        default=None, pattern=r"^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    )
 
 
 class ErbjudandeArmRequest(BaseModel):
@@ -150,6 +361,12 @@ class ErbjudandenRequest(BaseModel):
     #: Struktur B:s korta utfall per produkt (2026-11-05): {produktnamn: text}.
     #: Frågan i B bygger på det; utan text på produktens nytta.
     kort_utfall: dict[str, str] | None = Field(default=None, max_length=8)
+    #: Demolänken i varje utkast (2026-11-15, app/leads/demolank.py): en URL
+    #: för alla produkter eller {produktnamn: URL}; "" tar bort den.
+    demo: str | dict[str, str] | None = None
+    #: Länken till kundens egen webbplats (2026-12-03, tillägget webblank,
+    #: app/leads/webblank.py): samma form som demo. Kräver tillägget.
+    webbplats: str | dict[str, str] | None = None
 
     @model_validator(mode="after")
     def _villkorslangd(self) -> "ErbjudandenRequest":
@@ -186,6 +403,8 @@ class SignaturRequest(BaseModel):
     aktiv: bool = True
     namn: str = Field(..., min_length=1, max_length=200)
     titel: str | None = Field(default=None, max_length=200)
+    #: Raden under titeln, t.ex. "Snajp | AI för leads och kundtjänst".
+    verksamhet: str | None = Field(default=None, max_length=200)
     telefon: str | None = Field(default=None, max_length=200)
     epost: str | None = Field(default=None, max_length=200)
     ort: str | None = Field(default=None, max_length=200)
@@ -286,7 +505,7 @@ class SupportConfigRequest(BaseModel):
 
     eskalering: SupportEskaleringRequest | None = None
     tonlage: Literal["standard", "formell", "personlig", "kortfattad"] | None = None
-    faktakontroll: Literal["tillatande", "forsiktig", "strikt"] | None = None
+    faktakontroll: Literal["tillatande", "forsiktig", "strikt", "ordagrant"] | None = None
     #: Kundskriven text. Taket verkställs här OCH i support_regler.normalisera.
     amnesomrade: str | None = Field(default=None, max_length=600)
     #: Svarsspråk (bd snipe-xtr): kundens språk eller alltid svenska.
@@ -569,6 +788,9 @@ class ProspektsvarRequest(BaseModel):
     thread_id: str | None = None
     prospect_id: str | None = None
     body: str = Field(..., min_length=1, max_length=20_000)
+    # Den som svarade, när det inte är kontakten (fel 4, migration 175). Frivilliga.
+    avsandare_epost: str | None = Field(None, max_length=320)
+    avsandare_namn: str | None = Field(None, max_length=200)
 
 
 class SoulRequest(BaseModel):
@@ -681,6 +903,9 @@ class KunddataRequest(BaseModel):
     policy_url: str | None = Field(default=None, max_length=500)
     kund_sedan: str | None = Field(default=None, max_length=10)
     avtal_signerat: str | None = Field(default=None, max_length=10)
+    #: Avtalsgrinden (ss_tenants.kraver_avtal, migration 070/118). Hör till
+    #: tenanten, inte registerraden: API-vägen skriver den separat.
+    kraver_avtal: bool | None = None
 
 
 class KontaktRequest(BaseModel):
@@ -699,9 +924,21 @@ class KbArticleRequest(BaseModel):
 
 class KbSkannaRequest(BaseModel):
     """Kundens egen webbplats, som skannas till artikelutkast (app/kb_skanning.py).
-    Ingenting sparas av skanningen — utkasten godkänns och går via POST /api/kb."""
+    Skanningen skriver aldrig i kunskapsbasen. Med `spara` sparas utkasten som
+    förslag (migration 121) som kunden lägger till eller avvisar; utan den
+    finns de bara i jobbsvaret."""
 
     webbplats: str = Field(..., min_length=4, max_length=300)
+    spara: bool = False
+    #: Vem som startade skanningen. Onboardingen startar den åt kunden.
+    startad_av: Literal["onboarding", "kund"] = "kund"
+
+
+class KbForslagBeslutRequest(BaseModel):
+    """Kundens beslut om ett eller flera utkast ur webbplatsskanningen."""
+
+    ids: list[str] = Field(..., min_length=1, max_length=50)
+    beslut: Literal["lagg_till", "avvisa"]
 
 
 class KbExtraheraRequest(BaseModel):
@@ -752,6 +989,9 @@ class IngestEmailRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=16000)
     provider_message_id: str | None = None
     attachments: list[IngestAttachment] = []
+    #: Mejlets headers säger att en maskin skickat det (Auto-Submitted,
+    #: listheaders, Precedence), som connectors/imap.py:ar_automatutskick.
+    automatutskick: bool = False
 
     model_config = {"populate_by_name": True}
 
@@ -817,3 +1057,115 @@ class OmformuleraDraftRequest(BaseModel):
 class CategoryRuleRequest(BaseModel):
     category: str
     mode: str = Field(..., pattern="^(auto|draft|escalate)$")
+
+
+# -- Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md) --------------------------
+#
+# Plattformsärendena: kundens felrapporter till Snajp. Rapportör, arbetsyta,
+# kund, vy, roll och besöket sätts av Next-servern ur sessionen; från klienten
+# kommer bara sökvägen, de tre fälten och bilden (app/api/plattformsarenden.py).
+
+#: Statusvärdena, spegel av check-villkoret i migration 156 (och av
+#: app/storage/base.PLATTFORMSARENDE_STATUSAR).
+PlattformsarendeStatus = Literal[
+    "mottagen", "undersoks", "rattning_pagar", "redo_att_testa", "kund_godkand",
+    "i_development", "i_main", "behover_mer", "stangd",
+]
+
+
+class PlattformsarendeRequest(BaseModel):
+    rapportor_user_id: str = Field(..., min_length=32, max_length=40)
+    rapportor_namn: str | None = Field(default=None, max_length=200)
+    kund_workspace_id: str = Field(..., min_length=32, max_length=40)
+    kund_tenant_slug: str = Field(..., min_length=1, max_length=100)
+    vy: str = Field(..., min_length=1, max_length=40)
+    roll: str = Field(..., min_length=1, max_length=40)
+    besok_av_admin: bool = False
+    #: Bara sökvägen, aldrig adressen med frågesträng: en frågesträng kan bära
+    #: ett lead-id, en sökterm eller en mejladress.
+    sida: str = Field(..., min_length=1, max_length=300)
+    gjorde: str = Field(..., min_length=1, max_length=4000)
+    hande: str = Field(..., min_length=1, max_length=4000)
+    vantade: str = Field(default="", max_length=4000)
+    #: Data-URL, samma tak och samma kontroll som chattens bilagor (chat.py).
+    bild: str | None = None
+    #: Samma lägesbild som chatten (migration 180), så att den som rättar felet
+    #: ser paket, tillägg, roll och vad som var valt på sidan.
+    lage: HjalpLage | None = None
+
+    @field_validator("lage", mode="wrap")
+    @classmethod
+    def _lagesbilden_faller_aldrig_rapporten(cls, varde: object, handler) -> HjalpLage | None:
+        return _lage_eller_inget(varde, handler)
+
+    @field_validator("sida")
+    @classmethod
+    def _bara_sokvag(cls, varde: str) -> str:
+        varde = varde.strip()
+        if (
+            not varde.startswith("/")
+            or varde.startswith("//")
+            or any(tecken in varde for tecken in "?#")
+            or any(tecken.isspace() for tecken in varde)
+        ):
+            raise ValueError("sida ska vara en sökväg som börjar med /, utan frågesträng")
+        return varde
+
+    @field_validator("rapportor_user_id", "kund_workspace_id")
+    @classmethod
+    def _uuid(cls, varde: str) -> str:
+        from uuid import UUID
+
+        try:
+            return str(UUID(varde))
+        except ValueError as fel:
+            raise ValueError("måste vara ett uuid") from fel
+
+
+class PlattformsarendeSvarRequest(BaseModel):
+    rapportor_user_id: str = Field(..., min_length=32, max_length=40)
+    text: str = Field(..., min_length=1, max_length=4000)
+
+
+class PlattformsarendeUtslagRequest(BaseModel):
+    rapportor_user_id: str = Field(..., min_length=32, max_length=40)
+    fungerar: bool
+    kommentar: str | None = Field(default=None, max_length=4000)
+    # "Det blev sämre" (planen 2026-12-04, del L): ett nej som säger att
+    # ändringen gjorde det värre. Dirigenten läser händelsen `utslag_samre` och
+    # öppnar en återställning (app/ka/dirigent.py, `kund_samre`).
+    blev_samre: bool = False
+
+    @model_validator(mode="after")
+    def _samre_ar_ett_nej(self) -> "PlattformsarendeUtslagRequest":
+        if self.blev_samre and self.fungerar:
+            raise ValueError("Det blev sämre är ett nej: fungerar måste vara false.")
+        return self
+
+
+class PlattformsarendeStatusRequest(BaseModel):
+    status: PlattformsarendeStatus
+    meddelande_till_kund: str | None = Field(default=None, max_length=4000)
+    testversion_url: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("testversion_url")
+    @classmethod
+    def _bara_https(cls, varde: str | None) -> str | None:
+        if varde is None or not varde.strip():
+            return None
+        varde = varde.strip()
+        delar = urlparse(varde)
+        if delar.scheme.lower() != "https" or not delar.netloc or any(t.isspace() for t in varde):
+            raise ValueError("testversion_url måste vara en https-adress")
+        return varde
+
+
+class KbForslagChattRequest(BaseModel):
+    """POST /api/kb/forslag — text ur Hjälprutans samtal som ett väntande
+    förslag i kundens egen kunskapsbas. Samma längder som KbArticle; förslaget
+    blir en artikel först när kunden lägger till det (INV-LEARN-001)."""
+
+    title: str = Field(..., min_length=3, max_length=200)
+    content: str = Field(..., min_length=10, max_length=8000)
+    category: str | None = None
+    kalla: Literal["chatt"]

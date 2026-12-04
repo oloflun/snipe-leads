@@ -17,8 +17,8 @@ Två halvor, medvetet isärhållna:
   * `generate_due_follow_ups` — I/O och LLM: skriver utkast för de förfallna
     och köar dem genom SAMMA väg som första mejlet (`_queue_outreach_draft_impl`
     -> finalize, lagstadgad fot, språkgrind, autonomi). Autonominivån avgör
-    status: `draft`/`first_contact` ger awaiting_review — en uppföljning går
-    ALDRIG ut utan människa på de nivåerna (allowed_action, sequence > 0).
+    status: `draft`/`first_contact` ger awaiting_review, `meeting`/`auto_send`
+    skickar självt (allowed_action, sequence > 0; Anton 2026-12-04).
 
 ## Spakordningen (ponytail: fast ordning, se nedan)
 
@@ -32,7 +32,11 @@ kodvägarna), så v1 följer LEVERS kanoniska ordning och avslutar med breakup.
 
 En genererad uppföljning ligger som osänt utkast/köpost i tråden, och
 `has_pending_item` gör då tråden icke-förfallen — generatorn kan inte spamma
-samma tråd hur ofta den än körs. Ett inkommet svar sätter `last_inbound_at`
+samma tråd hur ofta den än körs. En uppföljning som INTE köas (en grind
+stoppade den, eller kedjan föll) lämnar ingen sådan post, så tråden minns
+stoppet i stället (migration 160): nästa försök väntar STOPP_PAUS, och efter
+MAX_STOPP stopp på samma steg ger svepet upp (serverloggen säger det). Utan det skrevs samma uppföljning om var tionde minut (2026-11-29).
+Ett inkommet svar sätter `last_inbound_at`
 (app/leads/svar.py) och tar tråden ur svepet permanent: svarade trådar ägs
 av svarshanteringen, inte av sekvensen.
 
@@ -68,6 +72,7 @@ from ..agentcore.overlays import pack_version
 from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from . import automation as automationsregler
+from . import dagstak
 from . import erbjudanden, sparad_research
 from . import stilkontroll as stil
 from .follow_up import LEVERS
@@ -95,6 +100,14 @@ FOLLOW_UP_DELAYS: dict[int, timedelta] = {
 
 #: Max antal utgående per tråd: initialt + tre spak-uppföljningar + breakup.
 MAX_OUTBOUND = len(LEVERS) + 1
+
+#: En uppföljning som inte blev köad (stoppad av en grind, eller fel i
+#: kedjan) prövas igen först efter STOPP_PAUS, och efter MAX_STOPP stopp på
+#: samma steg inte alls: då är det en människas sak (Skapa om utkast).
+#: Förut prövades den om i varje svep, var tionde minut, och drog omkring
+#: 50 M inputtokens per dygn i main (Anton 2026-11-29, migration 160).
+STOPP_PAUS = timedelta(hours=24)
+MAX_STOPP = 3
 
 #: Vinkeln per sekvensnummer. Texten går in i stegets task — modellen får
 #: veta VAD uppföljningen ska trycka på, koden bestämmer VILKEN.
@@ -210,9 +223,28 @@ def trad_som_ar_forfallna(
         if senast.tzinfo is None:
             senast = senast.replace(tzinfo=now.tzinfo)
         vanta = timedelta(days=dagar) if sent == 1 else FOLLOW_UP_DELAYS[sent]
-        if now - senast >= vanta:
-            forfallna.append((thread, sent))
+        if now - senast < vanta:
+            continue
+        if _vilar_efter_stopp(thread, sent, now=now):
+            continue  # stegets uppföljning stoppades nyss, eller för många gånger
+        forfallna.append((thread, sent))
     return forfallna
+
+
+def _vilar_efter_stopp(thread: dict[str, Any], sekvens: int, *, now: datetime) -> bool:
+    """Sant när steget `sekvens` stoppats MAX_STOPP gånger, eller senast för
+    mindre än STOPP_PAUS sedan (migration 160). Ett stopp i ett tidigare steg
+    räknas inte."""
+    if thread.get("uppfoljning_stopp_sekvens") != sekvens:
+        return False
+    if int(thread.get("uppfoljning_stopp_antal") or 0) >= MAX_STOPP:
+        return True
+    stoppad = _tidpunkt(thread.get("uppfoljning_stoppad_at"))
+    if stoppad is None:
+        return False
+    if stoppad.tzinfo is None:
+        stoppad = stoppad.replace(tzinfo=now.tzinfo)
+    return now - stoppad < STOPP_PAUS
 
 
 async def generate_due_follow_ups(
@@ -239,34 +271,92 @@ async def generate_due_follow_ups(
         pid for pid, jobb in (await storage.utkastjobb_lage(tenant_id)).items()
         if jobb.get("status") in ("queued", "processing")
     }
+    # Trådar där kunden själv skapat en uppföljning lämnar autopiloten i fred
+    # (Antons beslut 2026-11-30, leads/dagstak.py).
+    manuella = await storage.manuellt_uppfoljda(tenant_id)
     threads = [
         t for t in await storage.list_outreach_threads(tenant_id)
         if skickad_efter_spegling(t, forst_skickad_efter) and str(t.get("prospect_id")) not in skrivs
+        and str(t.get("id")) not in manuella
     ]
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     forfallna = trad_som_ar_forfallna(threads, now=now, automation=settings.get("automation"))
     if not forfallna:
         return []
 
+    # Autopilotens uppföljningar dras av kvoten: var och en bokas mot dagens
+    # tak, och mot kundens antal per dag när autopiloten är på. Ryms den inte
+    # skrivs den inte nu, och tråden prövas igen i nästa svep.
+    regler = automationsregler.normalisera(settings.get("automation"))
+    dagsmal = regler["autopilot"]["leads_per_dag"] if regler["autopilot"]["pa"] else None
+
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
     resultat: list[dict[str, Any]] = []
     for thread, sekvens in forfallna:
+        thread_id = str(thread.get("id") or "")
+        bokning = await dagstak.boka_uppfoljning(
+            storage, tenant_id, thread_id=thread_id, sekvens=sekvens,
+            prospect_id=str(thread["prospect_id"]) if thread.get("prospect_id") else None,
+            dagsmal=dagsmal, nu=now,
+        )
+        if not bokning["bokad"]:
+            # Inget stopp bokförs: tråden är inte trasig, dagens kvot är slut.
+            resultat.append({
+                "thread_id": thread_id, "sekvens": sekvens, "queued": False,
+                "hoppad": "kvoten_slut", "kvot": bokning["skal"],
+            })
+            continue
         try:
-            resultat.append(
-                await _en_uppfoljning(
-                    storage,
-                    tenant_id,
-                    thread=thread,
-                    sekvens=sekvens,
-                    tenant_name=tenant_name,
-                    context_pack=context_pack,
-                    lager=lager,
-                )
+            rad = await _en_uppfoljning(
+                storage,
+                tenant_id,
+                thread=thread,
+                sekvens=sekvens,
+                tenant_name=tenant_name,
+                context_pack=context_pack,
+                lager=lager,
             )
         except Exception as error:  # noqa: BLE001 — en tråd fäller inte svepet
             logger.exception("Uppföljning för tråd %s misslyckades.", thread.get("id"))
-            resultat.append({"thread_id": thread.get("id"), "queued": False, "fel": str(error)})
+            rad = {"thread_id": thread.get("id"), "sekvens": sekvens, "queued": False, "fel": str(error)}
+        if not rad.get("queued"):
+            # Inget utkast blev skrivet: uppföljningen ska inte äta av kvoten.
+            try:
+                await dagstak.slapp_uppfoljning(storage, tenant_id, thread_id=thread_id, sekvens=sekvens)
+            except Exception:  # noqa: BLE001
+                logger.exception("Kunde inte släppa uppföljningens bokning för tråd %s.", thread_id)
+        await _bokfor_utfall(storage, tenant_id, thread, sekvens, rad, now=now)
+        resultat.append(rad)
     return resultat
+
+
+async def _bokfor_utfall(
+    storage, tenant_id: str, thread: dict[str, Any], sekvens: int, rad: dict[str, Any], *, now: datetime
+) -> None:
+    """Svepets minne per tråd (migration 160). En köad uppföljning nollställer
+    stoppen; allt annat räknas som ett stopp, så att nästa försök väntar
+    STOPP_PAUS. Det sista tillåtna stoppet skrivs i serverloggen.
+    Kastar aldrig: står kolumnerna inte där än är svepet som förut."""
+    thread_id = str(thread.get("id") or "")
+    if not thread_id or rad.get("hoppad"):
+        return
+    try:
+        if rad.get("queued"):
+            if thread.get("uppfoljning_stopp_antal"):
+                await storage.nollstall_uppfoljningsstopp(tenant_id, thread_id)
+            return
+        antal = await storage.markera_uppfoljningsstopp(tenant_id, thread_id, sekvens, nar=now)
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte bokföra uppföljningens utfall för tråd %s.", thread_id)
+        return
+    rad["stopp_antal"] = antal
+    if antal >= MAX_STOPP:
+        # ponytail: bara serverloggen; att visa uppgivandet i konversationen
+        # kräver en egen tvåspråkig händelsetext i lib/leads/konversationer.ts.
+        logger.warning(
+            "Uppföljning %s i tråd %s stoppades %s gånger; svepet skriver den inte igen.",
+            sekvens, thread_id, antal,
+        )
 
 
 async def uppfoljningstrad(storage, tenant_id: str, prospect_id: str) -> dict[str, Any] | None:
@@ -310,7 +400,7 @@ async def skriv_om_uppfoljning(
     if not 1 <= sekvens < MAX_OUTBOUND:
         return {"thread_id": str(thread["id"]), "sekvens": sekvens, "queued": False, "hoppad": "sekvensen_klar"}
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
-    return await _en_uppfoljning(
+    rad = await _en_uppfoljning(
         storage,
         tenant_id,
         thread=thread,
@@ -320,6 +410,13 @@ async def skriv_om_uppfoljning(
         lager=lager,
         ersatt=True,
     )
+    if rad.get("queued") and thread.get("uppfoljning_stopp_antal"):
+        # En människa fick fram uppföljningen: svepets stopp gäller inte längre.
+        try:
+            await storage.nollstall_uppfoljningsstopp(tenant_id, str(thread["id"]))
+        except Exception:  # noqa: BLE001
+            logger.exception("Kunde inte nollställa uppföljningens stopp för tråd %s.", thread.get("id"))
+    return rad
 
 
 #: Stilfynd som inte prövas i en uppföljning: villkoren dikterar
@@ -548,13 +645,27 @@ async def _en_uppfoljning(
         # nätet i kod, samma igenkänning som fyndet iris_hon.
         body = _HON_FORST.sub(lambda m: f"{m.group(1)}Den", body)
 
+    if erbjudande:
+        # En rad ur kundens lista som tråden inte redan burit, i mejlets
+        # tilltal; och villkorens "upp till" står kvar. FÖRE faktagrinden
+        # (Antons beställning 2026-11-16): det som köas ska vara exakt det som
+        # grindats. Ämnesraderna är kundens egen text och står därför i
+        # faktaunderlaget nedan ("Support 24/7 för dina kunder" fälldes förut
+        # på 24 och 7, och valdes därför efter grinden utan kontroll).
+        anvanda = {str(m.get("subject") or "").strip().casefold() for m in meddelanden}
+        rader = [r for r in erbjudande.amnen if r.casefold() not in anvanda and erbjudanden.till_ni(r).casefold() not in anvanda]
+        subject = erbjudanden.valj_amne(
+            rader, f"{tenant_id}:{prospect_id or thread_id}:uppf{sekvens}", du=stil.namngiven(body)
+        ) or subject
+        body = erbjudanden.behall_upp_till(body, erbjudande.villkor)
+
     # INV-GROUND-001 gäller uppföljningar precis som första mejlet. Villkorens
     # siffror är kundens egna och får stå i mejlet, liksom lägesbeskrivningen
     # och researchens belägg om bolaget.
     facts = build_permitted_facts(
         context_pack=context_pack,
         research_evidence=tuple(sparad.get("research_evidence") or ()),
-        offer_summary=f"{produkttext}\n{villkor}" if erbjudande else produkttext,
+        offer_summary="\n".join([produkttext, str(villkor or ""), *erbjudande.amnen]) if erbjudande else produkttext,
         brief=str(prospekt.get("lagesbeskrivning") or ""),
         tenant_name=tenant_name,
         company_name=company_name,
@@ -562,17 +673,6 @@ async def _en_uppfoljning(
     verdict = check_grounding(f"{subject}\n\n{body}", facts)
     gissningar = check_gissningar(f"{subject}\n\n{body}")
     eskalerade = [s.skill for s in trace.steps if s.escalated]
-    if erbjudande:
-        # Efter faktagrinden, som i första mejlet: ämnesraden är kundens egen
-        # text ("Support 24/7 för dina kunder" fälldes på 24 och 7). En rad ur
-        # listan som tråden inte redan burit, i mejlets tilltal; och villkorens
-        # "upp till" står kvar.
-        anvanda = {str(m.get("subject") or "").strip().casefold() for m in meddelanden}
-        rader = [r for r in erbjudande.amnen if r.casefold() not in anvanda and erbjudanden.till_ni(r).casefold() not in anvanda]
-        subject = erbjudanden.valj_amne(
-            rader, f"{tenant_id}:{prospect_id or thread_id}:uppf{sekvens}", du=stil.namngiven(body)
-        ) or subject
-        body = erbjudanden.behall_upp_till(body, erbjudande.villkor)
 
     utfall: dict[str, Any] = {
         "thread_id": thread_id,
@@ -594,8 +694,12 @@ async def _en_uppfoljning(
         if ersatt:
             # Den gamla uppföljningen ställs in först nu, när den nya ska köas.
             await storage.cancel_pending_sends(tenant_id, thread_id)
-        # sequence_index avgör autonomifrågan: uppföljningar (index > 0)
-        # kräver `meeting`-nivå för att gå utan granskning (allowed_action).
+        # sequence_index avgör autonomifrågan: uppföljningar (index > 0) går
+        # utan granskning på `meeting` och `auto_send` (allowed_action).
+        # Antons regel 2026-10-07 (alltid utkast) är struken 2026-12-04:
+        # uppföljningarna följer arbetsytans nivå igen. Testläget, saknad
+        # schemaläggare och kvalitets-/stilfynd tvingar fortfarande granskning
+        # i _queue_outreach_draft_impl.
         context = OutreachContext(
             storage=storage,
             tenant_id=tenant_id,
@@ -610,10 +714,6 @@ async def _en_uppfoljning(
                 body=body,
                 language_state=str(thread.get("language_state") or "sv"),
                 humanizer_variant=last_humanizer_variant(trace.skills_used),
-                # Antons regel 2026-10-07: en uppföljning är alltid ett
-                # utkast som kräver godkännande, aldrig ett autonomt utskick,
-                # oavsett autonominivå.
-                force_review=True,
                 # Kvarvarande stilfynd syns för granskaren som "Stil: …".
                 stilkontroll=True,
             )

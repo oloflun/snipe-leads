@@ -52,6 +52,23 @@ SPRAKREGLER = (
     "texten en sista gång innan du svarar och rätta varje språkfel."
 )
 
+#: Samma krav när svaret ska vara på engelska (mejlvägen, planen 2026-12-04
+#: del D): kunden skriver engelska och kundens val är "kundens språk".
+SPRAKREGLER_EN = (
+    "SPRÅKKRAV (absoluta): Svarsutkastet skrivs på korrekt, naturlig och "
+    "professionell engelska — rätt stavning, grammatik, skiljetecken och "
+    "meningsbyggnad. Blanda aldrig in svenska i den engelska texten; ett "
+    "svenskt produkt- eller bolagsnamn står kvar som det är. Konsekvent "
+    "tilltal rakt igenom texten. Läs igenom texten en sista gång innan du "
+    "svarar och rätta varje språkfel."
+)
+
+
+def sprakregler(sprak: str | None = "sv") -> str:
+    """Språkkravet för texten, efter svarsspråket. Allt utom engelska får
+    svenskan, som förut."""
+    return SPRAKREGLER_EN if sprak == "en" else SPRAKREGLER
+
 #: Namn som aldrig får "rättas" — produktnamn och varumärken.
 #: Produktnamnen sedan 2026-10-09: korrekturen gjorde "Kvittohanteraren" till
 #: "kvittohanteraren" och ångrade därmed produktnamnsputsen i leadsutkasten.
@@ -216,7 +233,11 @@ def putsa(text: str) -> tuple[str, list[Anmarkning]]:
     # Blankstegsstädning. Mellanslag före skiljetecken är aldrig korrekt
     # svenska — vanligaste resterna efter platshållarstädningen ("Hej ,").
     text = text.replace(" ", " ")
-    text = re.sub(r"[ \t]+([,.!?;:])", r"\1", text)
+    # Varje blankstegsrad matchas hel, med ett skiljetecken efter om det
+    # finns, och stryks bara då. Förut krävde uttrycket skiljetecknet, och en
+    # lång blankstegsrad utan det prövades på nytt från varje position:
+    # kvadratisk tid (kodskanningen 2026-11-17).
+    text = re.sub(r"[ \t]+([,.!?;:]?)", lambda m: m.group(1) or m.group(0), text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     # "Hej ,"-fallet när namnet försvunnit: "Hej," är en korrekt hälsning.
@@ -341,7 +362,18 @@ def _verifiera_korrektur(original: str, korrigerad: str) -> bool:
     for namn in SKYDDADE_NAMN:
         if original.count(namn) != korrigerad.count(namn):
             return False
-    return True
+    # Och ingenting får TILLKOMMA (2026-11-16). Korrekturen körs efter
+    # faktagrindarna, så ett tal, en frist, en länk, ett nummer eller ett
+    # superlativ som den lägger till har ingen grind sett. Samma grind som
+    # supportsvaren på strikt nivå, med originalet som enda källa. Det
+    # originalet självt inte håller (ett oifyllt mallfält) räknas inte mot
+    # korrekturen.
+    from .agent.support_faktagrind import Kalla, kontrollera
+
+    kalla = [Kalla("ORIGINAL", original)]
+    return set(kontrollera(korrigerad, niva="strikt", kallor=kalla).ostodda) <= set(
+        kontrollera(original, niva="strikt", kallor=kalla).ostodda
+    )
 
 
 _KORREKTUR_PROMPT = """Du är korrekturläsare. Rätta ENBART språket i texten nedan:
@@ -418,7 +450,11 @@ async def korrekturlas_llm(
 
 
 async def sakra_utgaende_text(
-    text: str, *, sprak: str = "sv", alltid_korrektur: bool = False
+    text: str,
+    *,
+    sprak: str = "sv",
+    alltid_korrektur: bool = False,
+    bara_svensk_korrektur: bool = False,
 ) -> Kontrollresultat:
     """Hela kedjan för text som KAN skickas utan människa: kontrollera,
     LLM-korrektur vid behov, kontrollera igen. Kvarstår allvarliga
@@ -430,8 +466,17 @@ async def sakra_utgaende_text(
     Markera alla, och en körning gav "Jag såg att ni, som ni drivit sedan
     2006, har …" och "scannar", inget av det fångat här). En korrektur som
     verifieringen fäller lämnar texten orörd och tvingar ingen granskning.
+
+    `bara_svensk_korrektur` (mejlvägen, planen 2026-12-04 del D): korrekturens
+    instruktion är svensk och kan översätta en text på ett annat språk till
+    svenska. Med flaggan körs modellkorrekturen bara på svensk text; en text
+    på ett annat språk kontrolleras som vanligt, och har den allvarliga
+    anmärkningar går den till granskning i stället. Leadsvägen sätter inte
+    flaggan och beter sig som förut.
     """
     resultat = kontrollera(text, sprak=sprak)
+    if bara_svensk_korrektur and sprak != "sv":
+        return resultat
     if not resultat.kraver_granskning:
         if not alltid_korrektur:
             return resultat

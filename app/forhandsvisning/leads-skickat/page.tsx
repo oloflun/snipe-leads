@@ -17,6 +17,9 @@ import { LeadsTabell } from "@/components/leads/LeadsTabell";
  *
  * 2026-11-02: de svarade utskicken bär konversationen (utskicket och svaret,
  * ett med citerat originalmejl), så att Svarat visar svaren.
+ *
+ * 2026-11-25: två påfyllda leads (nivå C, "Påfyllt: <skäl>" under namnet)
+ * bredvid ett vanligt.
  */
 
 /** Regel 1:s besked, så som send_guard skriver det. */
@@ -28,6 +31,10 @@ const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
 const imorgon = new Date(nu + 864e5);
 imorgon.setUTCHours(6, 0, 0, 0);
 
+/** Köns plan (2026-11-16): ett godkänt utkast långt bak i kön visar datumet. */
+const omFemVeckor = new Date(nu + 35 * 864e5);
+omFemVeckor.setUTCHours(7, 12, 0, 0);
+
 const PROSPEKT = [
   { id: "p1", company_name: "Provbygget AB", status: "contacted", niva: "A", score_total: 82, ort: "Umeå", origin: "iris", created_at: iso(30), utkast_status: "skickat" },
   { id: "p2", company_name: "Exempelrör Norr AB", status: "replied", niva: "B", score_total: 71, ort: "Luleå", origin: "iris", created_at: iso(28), utkast_status: "skickat" },
@@ -38,7 +45,12 @@ const PROSPEKT = [
   { id: "p8", company_name: "Provkörda Bygg AB", status: "new", niva: "B", score_total: 69, ort: "Göteborg", origin: "test", created_at: iso(9), contact_email: "info@provkorda.example", utkast_status: "stoppat", queue_item_id: "q8", utkast_regel: "testkorning", utkast_skal: "Prospektet kommer från en egen provkörning och kan aldrig kontaktas." },
   { id: "p9", company_name: "Testade Tak AB", status: "new", niva: "B", score_total: 66, ort: "Göteborg", origin: "test", created_at: iso(9), contact_email: "info@testadetak.example", utkast_status: "vantar", queue_item_id: "q9" },
   { id: "p10", company_name: "Fotlösa Fasader AB", status: "new", niva: "A", score_total: 72, ort: "Mölndal", origin: "iris", created_at: iso(10), contact_email: "info@fotlosa.example", utkast_status: "stoppat", queue_item_id: "q10", utkast_regel: "1_avsandaridentifikation", utkast_skal: SIDFOT },
-  { id: "p11", company_name: "Saknad Sidfot AB", status: "new", niva: "B", score_total: 61, ort: "Kungälv", origin: "iris", created_at: iso(11), contact_email: "info@sidfot.example", utkast_status: "vantar", queue_item_id: "q11" }
+  { id: "p11", company_name: "Saknad Sidfot AB", status: "new", niva: "B", score_total: 61, ort: "Kungälv", origin: "iris", created_at: iso(11), contact_email: "info@sidfot.example", utkast_status: "vantar", queue_item_id: "q11" },
+  // Påfyllda leads (Antons regel 2026-11-24): nivå C, märkta med skälets kod
+  // (components/leads/pafyllnad.ts). Fasta tider. Bredvid ett vanligt lead.
+  { id: "p13", company_name: "Påfyllda Plattor AB", status: "new", niva: "C", score_total: 44, ort: "Umeå", origin: "iris", created_at: "2026-11-24T09:00:00Z", contact_email: "info@plattor.example", utkast_status: "vantar", queue_item_id: "q13", motivering: "Bolaget lägger plattor åt privatpersoner och mindre bostadsrättsföreningar.", pafylld: true, pafylld_skal: "b" },
+  { id: "p14", company_name: "Vidgade Verkstan AB", status: "new", niva: "C", score_total: 41, ort: "Skellefteå", origin: "iris", created_at: "2026-11-24T09:05:00Z", contact_email: "info@verkstan.example", utkast_status: "vantar", queue_item_id: "q14", motivering: "Mekanisk verkstad med egen lackering.", pafylld: true, pafylld_skal: "storlek:anstallda:max:55:49" },
+  { id: "p15", company_name: "Vanliga Verktyg AB", status: "new", niva: "B", score_total: 64, ort: "Umeå", origin: "iris", created_at: "2026-11-24T09:10:00Z", contact_email: "info@verktyg.example", utkast_status: "vantar", queue_item_id: "q15", motivering: "Verktygshandel som just öppnat en andra butik i Umeå." }
 ];
 
 const SIGNATUR = "Vänliga hälsningar,\nSebastian Bergman\nSnajp Support | AI för leads och kundtjänst\n\nUmeå & Göteborg\nwww.snajp.se\n\nSnajp AB";
@@ -57,6 +69,7 @@ const SIGNATURINSTALLNING = {
 const M2 = `Hej Anna,\n\nTvå nya montörer på kort tid. Då brukar frågan snart bli var nästa uppdrag kommer ifrån.\n\nHör av dig om du vill se ett exempel.\n\n${SIGNATUR}`;
 const M3 = `Hej,\n\nEn kort fråga om er nya verkstad.\n\n${SIGNATUR}`;
 
+/** Ordnade som API:t ger dem: de schemalagda efter sändtid, närmast först. */
 const SKICKAT = [
   {
     id: "ko-q4",
@@ -69,6 +82,24 @@ const SKICKAT = [
     company_name: "Fiktiva Fönster AB",
     contact_name: null,
     prospect_email: "info@fonster.example",
+    svarat: false,
+    status: "ready"
+  },
+  {
+    id: "ko-q12",
+    subject: "Kakel i nya lokalen",
+    body: `Hej,
+
+Ett godkänt utkast långt bak i kön.
+
+${SIGNATUR}`,
+    sent_at: null,
+    schemalagt: true,
+    skickas_tidigast: omFemVeckor.toISOString(),
+    prospect_id: "p12",
+    company_name: "Kölagda Kakel AB",
+    contact_name: null,
+    prospect_email: "info@kolagda.example",
     svarat: false,
     status: "ready"
   },
@@ -135,6 +166,8 @@ function installeraFetch() {
   window.fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes("/api/snajp-support/")) return riktig(input, init);
+    // Nyckeltalen räknas av servern sedan 2026-11-15 (GET /leads/skickat/antal).
+    if (url.includes("/leads/skickat/antal")) return svar({ dagar: 28, skickat: 3, svarat: 2 });
     if (url.includes("/leads/skickat")) return svar({ skickat: SKICKAT, signatur: SIGNATURINSTALLNING });
     if (url.includes("/leads/provmejl/mottagare")) return svar({ mottagare: ["support@snajp.example", "faktura@snajp.example"] });
     if (url.includes("/leads/provmejl")) return svar({ till: "support@snajp.example", saknar_fot: true });

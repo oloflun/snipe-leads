@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { SidMeny } from "@/components/marketing/SidMeny";
 import { Sidfot } from "@/components/marketing/Sidfot";
+// Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
+import "@/lib/fonts-rubrik";
 
 /**
  * Skalet runt menyns innehållssidor: FAQ, Vårt team, Boka demo.
@@ -44,7 +46,9 @@ export function InnehallsSida({
             <Link href="/" className="focus-ring rounded-input px-3 py-2 text-sm text-ink-muted hover:text-ink">
               Till startsidan
             </Link>
-            <SidMeny />
+            {/* tone="ink": huvudet står på papper. Förvalet är ljus text för fotot,
+                och "Meny" syntes inte här (Sebbe 2026-11-17). */}
+            <SidMeny tone="ink" />
           </div>
         </div>
       </header>

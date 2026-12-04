@@ -9,13 +9,15 @@
  * på just den sida som ska svara på frågan "vem köper vi av", är sämre än en
  * tom ruta. Uppgifterna nedan är därför inhämtade och inte uträknade.
  *
- * ## Titeln är "Grundare" på båda, med flit
+ * ## Titeln är en rad: "Grundare" och befattningen
  *
- * Ingen funktionsuppdelning i vd, teknikchef eller säljansvarig. Det finns
- * inget i kodbasen som belägger en sådan uppdelning, och en titel som ser
- * proffsig ut men inte stämmer är precis den sortens detalj en köpare
- * kontrollerar. Två grundare i ett litet bolag som gör allting tillsammans
- * är dessutom sant, vilket är den bättre egenskapen hos en titel.
+ * Fram till 2026-11-17 fanns ingen funktionsuppdelning, med flit: inget i
+ * kodbasen belade en, och en titel som ser proffsig ut men inte stämmer är
+ * precis den sortens detalj en köpare kontrollerar. 2026-11-17 bestämdes
+ * uppdelningen (Sebastian marknadsansvarig, Anton tekniskt ansvarig) och stod
+ * på en egen rad under "Grundare". Sedan 2026-11-19 (Sebbe, docs/BESLUT.md)
+ * är titeln en enda rad: "Grundare & VD" och "Grundare & Teknikchef". Båda
+ * har ordet grundare, så att ingen av dem läses som anställd hos den andra.
  *
  * ## Bioraderna beskriver ARBETE, inte bakgrund
  *
@@ -24,17 +26,14 @@
  * De säger vad var och en faktiskt har byggt, och det går att kontrollera i
  * git-loggen: Anton står för 423 av 424 filändringar i `agent-core`, alltså
  * färdighetsregistret som styr vad agenterna kan; Sebastian har tyngdpunkten
- * i `snajp-support/app`, `components`, `lib` och `supabase`, alltså backend,
+ * i `snajp-support/app`, `components`, `lib` och `db` (förut `supabase`), alltså backend,
  * gränssnitt och schema.
- *
- * FORMULERINGEN UNDVIKER "ansvarar för" med flit. Titlarna är neutrala just
- * för att ingen funktionsuppdelning är bestämd, och en biorad som delar upp
- * ansvaret hade återinfört uppdelningen genom bakdörren. "Har byggt" är ett
- * påstående om vad som gjorts; "ansvarar för" är ett påstående om en
- * organisation som inte finns.
  *
  * Tom sträng är fortfarande giltig och betyder "utelämnas" — kortet renderar
  * då utan biorad, och utkastnotisen bryr sig inte om fältet.
+ *
+ * BÅDA BIORADERNA ÄR TOMMA sedan 2026-11-17 (Sebbe): korten på /vart-team
+ * står med namn och titel. Resonemanget ovan gäller om de skrivs tillbaka.
  *
  * ## Mejladresserna står INTE här
  *
@@ -44,7 +43,10 @@
  * (KONTAKT_MEJL i components/marketing/copy.ts).
  *
  * Foton: lägg dem i public/images/team/ och peka `foto` dit. Saknas fotot
- * ritas en initialbubbla i stället — aldrig en trasig bildikon.
+ * ritas en initialbubbla i stället — aldrig en trasig bildikon. Sedan
+ * 2026-11-19 har båda foto: kvadratiska, 800 px, beskurna så att huvudena
+ * blir lika stora, och med bakgrunden ljusmatchad till samma neutrala grå så
+ * att korten ser tagna i samma ljus ut.
  */
 
 export type Teammedlem = {
@@ -62,20 +64,16 @@ export const TEAM: Teammedlem[] = [
   {
     id: "sebastian-bergman",
     namn: "Sebastian Bergman",
-    roll: "Grundare",
-    bio:
-      "Har byggt det mesta av plattformen: agenternas backend, databasen och " +
-      "gränssnittet kunderna arbetar i.",
-    foto: null
+    roll: "Grundare & VD",
+    bio: "",
+    foto: "/images/team/sebastian-bergman.webp"
   },
   {
     id: "anton-lundin",
     namn: "Anton Lundin",
-    roll: "Grundare",
-    bio:
-      "Har byggt agenternas färdighetsregister — spelböckerna som avgör vad de " +
-      "kan och hur de resonerar.",
-    foto: null
+    roll: "Grundare & Teknikchef",
+    bio: "",
+    foto: "/images/team/anton-lundin.webp"
   }
 ];
 

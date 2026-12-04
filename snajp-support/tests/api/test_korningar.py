@@ -71,14 +71,30 @@ async def test_motorns_arbetsminne_och_webbpoolen_lamnar_aldrig_api_t():
                 "listspar": [{"company_name": "B", "contact_phone": "070"}],
                 "utslag": [{"namn": "C", "utslag": "miss"}],
                 "rapporterade": ["x"],
+                # SEC-04: flaggan avslöjar att poolen finns.
+                "webbpool_startad": True,
             },
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             lista = (await client.get("/api/leads/korningar", headers=DEMO)).json()["korningar"]
             en = (await client.get("/api/leads/korningar/k-wp", headers=DEMO)).json()
 
+        # Jobbets resultat bär samma tillstånd (leads.py: jobs.complete med korning=k).
+        job_id = await app.state.jobs.create(tenant_id=DEFAULT_TENANT_ID)
+        await app.state.jobs.complete(job_id, {"korning": {
+            "mal": 2, "webbpool": {"a.se": {"lan": "hallands-lan"}}, "webbpool_startad": True,
+            "kandidater": [{"company_name": "A"}],
+        }, "count": 0})
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            jobb = (await client.get(f"/api/jobs/{job_id}", headers=DEMO)).json()
+    assert jobb["result"]["korning"] == {"mal": 2} and jobb["result"]["count"] == 0
+
     rad = next(r for r in lista if r["job_id"] == "k-wp")
     for korning in (rad["korning"], en["korning"]):
-        for falt in ("kandidater", "webbpool", "listspar", "utslag", "rapporterade"):
+        for falt in ("kandidater", "webbpool", "listspar", "utslag", "rapporterade", "webbpool_startad"):
             assert falt not in korning, falt
-        assert korning["mal"] == 2 and korning["tratt"] == [] and korning["jobs"] == []
+        assert korning["mal"] == 2
+    # Listan är ett sammandrag (2026-11-15): antal i stället för listorna,
+    # som bara detaljen bär (tests/leads/test_listvy.py).
+    assert rad["korning"]["tratt_antal"] == 0 and rad["korning"]["jobs_antal"] == 0
+    assert en["korning"]["tratt"] == [] and en["korning"]["jobs"] == []

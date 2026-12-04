@@ -115,8 +115,11 @@ IRIS, SUPPORT = (p["namn"] for p in PRODUKTER)
 #: handlingen i en, så att A ryms i 80 ord; "med alla funktioner" är borta.
 #: Första meningen är den struktur B bär (utkaststruktur.kort_villkor), och
 #: dess siffror (20, tre månader) är desamma som förut.
+#: Anton 2026-11-30: provperioden är två månader, inte tre, i alla erbjudanden
+#: och mejl. Utkast som redan skrivits med tre hålls av sändvägens spärr och
+#: skrivs om med scripts/provperiod_i_utkast.py.
 _PILOT = (
-    "Just nu tar vi in 20 företag i en kostnadsfri pilot av {agent} i tre månader. "
+    "Just nu tar vi in 20 företag i en kostnadsfri pilot av {agent} i två månader. "
     "Den som stannar efteråt får upp till 50 % rabatt. Handling: titta gärna på demon på snajp.se/demo, "
     "eller svara på mejlet för en kostnadsfri genomgång."
 )
@@ -202,6 +205,10 @@ ERBJUDANDEN = {
     },
     "amnen": AMNEN,
     "kort_utfall": KORT_UTFALL,
+    # Demolänken sist i varje utkast (Anton 2026-11-15, app/leads/demolank.py):
+    # en spårad länk per mottagare till produktens demo. Vägar på den egna
+    # webbplatsen, så att samma värde gäller i development och main.
+    "demo": {IRIS: "/demo/leads", SUPPORT: "/demo/support"},
     "villkor": {
         "pilot_a": _PILOTER,
         "pilot_b": _PILOTER,

@@ -267,12 +267,22 @@ _SUPERLATIV = re.compile(
 _KOLONLISTA = re.compile(r"(?<!\d):\s(?!\d)[^.?!\n]*(?:,|\soch\s|\ssamt\s)")
 
 
+#: Demoraden (app/leads/demolank.py): kodens rad med den spårade länken, och
+#: webbplatsraden (app/leads/webblank.py) med `snajp_besok=<token>` sist i adressen.
+_DEMORAD = re.compile(
+    r"^[^\n]*(?:/prova/[A-Za-z0-9_-]{6,}|[?&]snajp_besok=[A-Za-z0-9_-]{6,}(?:#\S*)?)[ \t]*$\n?", re.MULTILINE
+)
+
+
 def _brodtext(text: str) -> str:
     """Mejlet utan kodens tillägg: allt från foten och från signaturens
-    hälsning och nedåt bort. Används när en köad text ska jämföras."""
+    hälsning och nedåt bort, och demoraden. Används när en köad text ska
+    jämföras. Utan det sista hade demoraden varit "sista meningen" i varje
+    köat utkast (2026-11-15), och kontrollen mot samma uppmaning tystnat."""
     text = _FOT.split(text or "", maxsplit=1)[0]
     traff = re.search(r"^\s*Vänliga hälsningar,\s*$", text, re.MULTILINE)
-    return text[: traff.start()] if traff else text
+    text = text[: traff.start()] if traff else text
+    return _DEMORAD.sub("", text)
 
 
 def _meningar(text: str) -> list[str]:
@@ -584,6 +594,35 @@ _IRIS_FEL_SAK = re.compile(
     r"(?:nya\s+|fler\s+)?(?:sådana\s+)?(hyresgäst\w*|privatperson\w*|konsument\w*|tomt\w*|"
     r"investerare|leverantör\w*|personal|medarbetare|studenter|elever|patienter)\b"
 )
+
+
+#: Snajps egna namn, per stam (produktstam): agenterna, tillägget och bolaget.
+_SNAJPS_NAMN = (
+    ("supportagent", re.compile(r"\bsupportagent\w*", re.IGNORECASE)),
+    ("iris", re.compile(r"\biris\b", re.IGNORECASE)),
+    ("kvittohanterare", re.compile(r"\bkvittohanterar\w*", re.IGNORECASE)),
+    ("snajp", re.compile(r"\bsnajp\w*", re.IGNORECASE)),
+)
+
+
+def snajp_produkt_hos_kund(text: str, *, slug: str | None, produkter: Sequence[dict]) -> list[Anmarkning]:
+    """Snajps produktnamn i en annan kunds utkast (kunddemon 2026-11-24: en ny
+    kund utan produktlista fick "Vår Supportagent svarar på de frågorna …",
+    skrivstilens exempel). Fyndet stoppar köningen. Hos Snajp ("snajp") och
+    när namnet är kundens egen produkt är det inget fynd. Hälsningsraden räknas
+    inte: Iris är också ett förnamn."""
+    if slug == "snajp":
+        return []
+    egna = " ".join(str(p.get("namn") or "") for p in produkter if isinstance(p, dict)).casefold()
+    brod = " ".join(_meningar(_brodtext(text or "")))
+    namn = [stam for stam, monster in _SNAJPS_NAMN if monster.search(brod) and stam not in egna]
+    if not namn:
+        return []
+    return [Anmarkning(
+        "snajp_produkt_hos_kund",
+        f"Stil: mejlet nämner Snajps egna namn ({', '.join(namn)}), inte kundens produkt; utkastet köas inte",
+        allvarlig=True,
+    )]
 
 
 def produktslag(produkt: str | None) -> str | None:

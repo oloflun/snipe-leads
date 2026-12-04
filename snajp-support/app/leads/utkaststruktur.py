@@ -79,7 +79,7 @@ _HANDLING = re.compile(r"\s*Handling:.*$", re.IGNORECASE | re.DOTALL)
 
 def kort_villkor(villkor: str | None) -> str:
     """Erbjudandet i B: villkorens första mening, utan dess "Handling".
-    B:s handling är frågan, och villkorens övriga siffror (tre månader, upp
+    B:s handling är frågan, och villkorens övriga siffror (provperiodens längd, upp
     till 50 %) gjorde B-mejlet i provet 2026-11-05 lika långt som A. Det som
     står här är också det stilgrinden kräver ska stå kvar i mejlet."""
     text = _HANDLING.sub("", (villkor or "").strip())

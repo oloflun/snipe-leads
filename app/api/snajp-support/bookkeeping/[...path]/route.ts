@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDashboardState } from "@/lib/data/dashboard";
-import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
+import { requireSnajpTenant, SnajpTenantError, svarForTenantfel } from "@/lib/snajp/tenant";
+import { LASROLL } from "@/lib/auth/lasroll";
+import { kvittosparr } from "@/lib/crm/kvittosparr";
 import { SNAJP_SUPPORT_URL } from "../../_lib";
 
 /**
@@ -69,11 +71,20 @@ async function vidarebefordra(
   } catch (error) {
     if (error instanceof SnajpTenantError) {
       return NextResponse.json(
-        { error: error.message, kod: error.kod },
+        svarForTenantfel(error),
         { status: error.status }
       );
     }
     throw error;
+  }
+
+  // Läsrollen skriver inget och kundbesöket läser bara, som i kvittoproxyn (../kvitton/
+  // [[...path]]/route.ts) och kundproxyn (_auth.ts). Ingen vy anropar den här proxyn längre,
+  // men den står kvar och delar lagring med kvittona. Här är också `POST /chat` en skrivning:
+  // bokföringschatten sparar en bifogad fil som underlag (lib/crm/kvittosparr.ts).
+  const sparr = kvittosparr(metod, path.join("/"), { arLasare: tenant.roll === LASROLL, impersonerar: tenant.impersonerar }, null);
+  if (sparr) {
+    return NextResponse.json(sparr.kropp, { status: sparr.status });
   }
 
   const inkommandeTyp = request.headers.get("content-type");

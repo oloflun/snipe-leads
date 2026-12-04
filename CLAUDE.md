@@ -41,6 +41,25 @@ användaren startade det, i den befintliga miljön och utan ny flik om det inte
 meddelande om att något "pågår i bakgrunden" räcker inte. Är det tveksamt om
 förloppet ska synas för kunden eller bara för plattformsadmin: fråga Anton.
 
+**En ny funktion byggs in i den befintliga ytan, aldrig ovanpå den (Antons
+regel 2026-11-24).** Lägg ALDRIG till en ruta, en rad tal eller en panel bara
+för att funktionen är ny. Börja i det som redan står på sidan: hör talet till
+en befintlig rad nyckeltal står det där, hör listan till de befintliga
+panelerna får den samma huvud, samma plats i rutnätet och samma röst som de.
+Resultatet ska vara logiskt och gå att förstå utan förklaring för den som
+använder sidan. Två rader tal i två stilar, eller två tal som säger nästan
+samma sak på samma sida, är tecknet på att funktionen lagts ovanpå. Fallet:
+konversationernas fyra tal låg i en egen ruta över Leads-översiktens fyra.
+Se `DESIGN.md` § App surfaces.
+
+**Titta ALLTID med egna ögon innan du committar en ändring som syns.** Rendera
+ytan, ta en bild och läs den: desktop och mobil. Typkontroll, tester och
+beräknade mått ersätter inte det. Kräver ytan inloggning eller backend, rendera
+den i en förhandsvisning under `app/forhandsvisning/` (anropen besvaras i
+webbläsaren, ingen databas) och lägg till en om den saknas. Går det inte att
+se ytan alls: committa inte, och säg varför. Under ~4 GB ledigt virtuellt minne
+startas en enda lokal server, och den stängs direkt efter bilderna.
+
 **Varje nytt beslut skrivs i [`docs/BESLUT.md`](docs/BESLUT.md) med
 beslutsfattarens resonemang** (Antons regel 2026-10-10), så att skälet går att
 följa efteråt. Nyaste överst; ett ersatt beslut stryks inte.
@@ -80,8 +99,11 @@ development men rörs inte — inget läser den längre.
 `main` direkt (se `DEPLOY.md`s main-avsnitt). Release = PR `development` →
 `main`; grenskyddet kräver code owner-review från `oloflun` (Anton), så
 mergen är alltid hans handgrepp — det ERSÄTTER inte §8.1a: varje release
-mot produktion kräver fortfarande Antons uttryckliga ord. Kör migrationer
-mot main (torrkörning först) INNAN mergen när releasen bär nya.
+mot produktion kräver fortfarande Antons uttryckliga ord. Migrationerna mot
+main körs av `.github/workflows/migrera.yml` när release-PR:en mergas
+(PR:ens kontroll `releasens migrationer` visar vilka releasen bär och
+fäller PR:en om development har okörda). De går fortfarande att köra för
+hand före mergen, torrkörning först.
 **⛔ `railway-main` är pensionerad** — pusha aldrig till den; den gamla
 tvåstegskedjan i äldre dokument/handoffs ska inte följas. De döda GitHub
 Actions-kedjorna (`deploy-production.yml`, `deploy-development.yml`) är
@@ -89,18 +111,20 @@ borttagna 2026-08-29 — de gav bara falska gröna signaler mot den gamla
 stacken.
 
 Levande dev-miljö: `https://web-development-6c85.up.railway.app`
-Migrationer: `python scripts/railway_migrate.py --env development --apply`
+Migrationer körs av sig själva sedan 2026-11-16: en push till `development`
+som rör `db/migrations/` kör kedjan mot development
+(`.github/workflows/migrera.yml`). Kontrollera att jobbet `migrera` blev
+grönt. Migrationer ska vara additiva och idempotenta, så att schemat får
+ligga före koden. För hand: `python scripts/railway_migrate.py --env development --apply`
 
-**Skriv ALDRIG till Supabase.** Grenen `development` i Supabase är död —
-`MIGRATIONS_FAILED` sedan 15 augusti, ett fel på Supabases sida, och beslutet
-i `MIGRATIONS-PENDING.md` är att lämna den som den är. Använd inte
-`mcp__supabase-snipra__apply_migration`, `rebase_branch`, `reset_branch`,
-`create_branch` eller något annat skrivande Supabase-MCP-anrop — de
-skrivläsande verktygen (`list_tables`, `get_advisors`, `execute_sql` för
-läsning) är okej, men varje mutation ska gå till Railway via
-`scripts/railway_migrate.py`, aldrig till Supabase. En SQL-fil i
-`supabase/migrations/` är källkod som konsumeras av det Railway-skriptet —
-katalognamnet är historiskt, inte en instruktion att köra den mot Supabase.
+**Supabase är borttaget ur repot (Antons beslut 2026-11-18).** Migrationerna
+ligger i `db/migrations/` och körs bara mot Railway via
+`scripts/railway_migrate.py`. Edge functions, `supabase/config.toml`,
+GoTrue-adaptern (`lib/supabase-auth.ts`), `@supabase/supabase-js`, Supabase-MCP:n
+och skripten mot Supabase är raderade. Bygg inte in något av det igen och skriv
+aldrig till Supabase. Två namn lever kvar med flit, för att de är namn i
+databasen och inte i Supabase: liggaren `supabase_migrations.schema_migrations`
+och `auth`-schemat från `railway/000_auth_compat.sql`.
 
 **Development-databasen är en SPEGEL av produktionen** — Railway-miljön
 `development` bär en spegelmarkör, så att en ändring går att utvärdera med allt
@@ -210,7 +234,19 @@ regel 1, 4, 5, 7, 8 och 10 där de krockar:**
     (datum), Ej intresserad, Kontakta inte och Möte bokat. Systemet bevakar:
     ej svar kommer tillbaka efter två arbetsdagar, återkom på datumet, ett
     mejlsvar tar bort leadet ur listan och avslutande utfall stoppar alla
-    utskick. Uppföljningsmejl är alltid utkast som en människa godkänner.
+    utskick. ~~Uppföljningsmejl är alltid utkast som en människa godkänner.~~
+    **Struken 2026-12-04 (Anton):** uppföljningarna ska skickas automatiskt som tidigare. Antons ord:
+    "ta bort den projektregeln och se till att uppföljningarna sker automatisk som tidigare, men med en
+    tydligare översikt och inblick från uppdelningen av körningar, tex när autopiloten kör, så ser man hur
+    många nya prospekt den letat fram och kontaktat och hur många återkopplingar." Avslutande utfall, svar
+    från mottagaren, Kontakta inte, avregistrering och testläget stoppar fortfarande alla utskick. Koden
+    är **inte ändrad än**: se `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 11.
+    **Tillägg 2026-12-04 (del G1):** nivån Till bokat möte får, bakom arbetsytans brytare
+    (`moten.iris_bokar_sjalv`, av som standard, slås på av plattformsadmin) och med kopplad kalender
+    hos mötesvärden, skicka möteslogistiken utan granskning: lediga tider, bekräftelsen med inbjudan,
+    ombokning och avbokning. Antons ord i `docs/BESLUT.md` 2026-12-04: "om eskaleringen är satt till
+    bokat möte är det dit agenten ska driva det och även lösa det logistiska". Allt annat i ett samtal
+    granskas (`app/leads/autonomy.py:motesutskick_action`, hindren i `app/leads/motesautomatik.py`).
 
 Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
 `discovery.py:hamta_person_kontakt`/`kontakt_ur_sidor` (kontaktsökningen),
@@ -254,9 +290,80 @@ Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
     Snajps värden och storleken 1–200 står i `scripts/snajp_malgrupp.py`.
     Skäl: `docs/BESLUT.md` 2026-10-30.
 
+**Ändring 2026-11-24 (Anton) — beställt antal och obeställda leads. Går före
+regel 8, 10 och 12 och före kravet att bara ett belagt ja blir ett lead, där de
+krockar:**
+
+23. **Iris levererar aldrig under beställt antal.** Antons ord: "Iris får
+    aldrig, under inga omständigheter leverera under beställt antal, i värsta
+    fall får man ta ett av de (mest kvalificerade) bortsorterade bolagen för
+    att fylla ut kvoten." Räknetaken (`TAK_FAKTOR`, rundtaket) avslutar inte en
+    körning under målet: de förlängs och loggas. Hittas inte nog fullt
+    kvalificerade bolag fylls kvoten i bestämd ordning
+    (`korning.PAFYLLNADSSTEG`): bolag vars hämtning föll researchas om, sajter
+    utan hittad kontakt prövas om, researchens bortval tas i rangordning,
+    storleksgränsen vidgas stegvis och sist tas bolag med belagt nej
+    (`PAFYLL_BELAGT_NEJ`). Ett påfyllt lead går hela kedjan (kontaktmejl,
+    research, utkast), behåller sin riktiga bedömning och märks "Påfyllt" med
+    skälet. **Fylls aldrig på** (`korning.far_fyllas_pa`): avvecklade bolag,
+    enskilda firmor, Kontakta inte, redan kontaktade, bolag utan mottagaradress,
+    bolag kundens profil utesluter, och listspårets ring- och ej
+    kvalificerade-bolag. **Geografin vidgas aldrig** (beslutet 2026-10-23 står
+    kvar). Är allt uttömt, eller stoppar kredittaket, blir körningen vilande
+    och letar vidare en gång per dygn (`korning.vila`): utfallet "Klar, under
+    målet" finns inte längre för en Iris-körning. Gäller även provkörningar,
+    inte listjobb.
+24. **Inga obeställda och inga obedömda leads i leadslistan.** Antons ord: "det
+    är också strängt förbjudet, både att lägga oprocessade leads i listan, samt
+    lägga till fler leads än det som beställts, det är ingen bonus utan äter
+    ofta på kundens budget." En körning skapar bara de Iris-leads som räknas mot
+    beställningen. Ringlistans bolag (regel 15) är inte leads i listan: i en
+    provkörning skrivs de till listan "Ringlista, Iris <datum>" under Listor, i
+    en skarp körning ligger de i Samtal › Ringlista som förut (om även de ska
+    till Listor är Antons beslut, inte fattat). `listvy.synliga` visar aldrig
+    ett prospekt utan bedömning och utan mejl ur ring- eller provspåret, och
+    veckoanalysen räknar inte ringbolag som nya leads.
+
 Koden: `snajp-support/app/leads/sources/merinfo.py` (filtret, `lage="iris"`
 och `lage="lista"`), `app/leads/discovery.py:hamta_person_kontakt`
 (kontaktkontrollen; `hamta_vd_kontakt` är listspårets strängare VD-variant).
+För 23–24: `app/leads/korning.py` (påfyllnaden, spärren, vilan),
+`app/api/leads.py:_fyll_pa_last` och `_spara_listspar`, `app/leads/listvy.py`.
+
+## Hjälprutan och felrapporter (Antons beställning 2026-11-25)
+
+Planen står i [`docs/PLAN-HJALPRUTAN-2026-11-25.md`](docs/PLAN-HJALPRUTAN-2026-11-25.md).
+Tre regler som varje ändring där ska hålla:
+
+1. **Hjälpen går under sin egen nyckel** (`SNAJP_KEY_SNAJP_HJALP`, kunden
+   `snajp-hjalp`). Aldrig kundens nyckel, aldrig `proxyAsTenant`, aldrig
+   `arbetsyta` i anropet (INV-HJALP-001 och 002). Kundens kunskapsbas skrivs
+   bara genom kundens egen väg, efter kundens klick.
+2. **Kundens text når aldrig en kodande agent direkt.** En människa hos Snajp
+   godkänner först ett underlag utan namn, adresser och kunddata. Agenten får
+   bara öppna en ändringsbegäran mot `development`, och inget av kundens ord
+   skrivs till GitHub.
+3. **Kundens ja är information.** Det släpper ingenting: `development` och
+   `main` går som alltid.
+
+**Ändring 2026-12-04 (Anton) — går före regel 2 och 3 ovan.** Antons ord: "jag vill ha flödet precis
+som jag beskrev det, anpassa reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart
+mot kundens inlogg och mergas automatiskt UTAN människa, efter review av en agent som sett verifierat
+ändringen med sina ögon, anpassa reglerna för att göra det möjligt."
+
+4. **Den kodande agenten arbetar utan en människa emellan.** Kundens anmälan i hjälprutan går till en
+   kodande agent (molnsession eller liknande) som gör ett första arbete på en egen gren. Ingen människa hos
+   Snajp godkänner underlaget först. Regel 2 gäller alltså inte längre för det här flödet.
+5. **En granskande agent släpper ändringen.** En egen agent granskar, och den ska ha sett ändringen med
+   egna ögon (renderad, i bild) innan den godkänner. Därefter läggs ändringen ut så att **bara den
+   inloggade kunden som anmälde** ser den, och mergas automatiskt utan människa. Regel 3 gäller alltså inte
+   längre för det här flödet.
+6. **Kundens återkoppling styr nästa steg:** ett nytt försök, eller en eskalering till en människa.
+7. **Det som står kvar:** regel 1 (hjälpen går under sin egen nyckel), kundisoleringen, dataskyddet,
+   webbplatsbedömningens sekretess och att hemligheter aldrig skrivs ut. Flödet är **inte byggt**.
+   Arkitekturen och de öppna punkterna (vilken gren den automatiska mergen går till, grenskyddet på `main`
+   som kräver Antons granskning, och vad agenten aldrig får röra) står i
+   `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 10 och 11. Bygg inte förbi de punkterna: fråga Anton.
 
 ## Dataskydd: DeepSeek får inte se kunddata
 
@@ -292,10 +399,10 @@ ställer är arbete du lämpar över. Innan du ber om något:
    ett API eller en MCP som gör samma sak. Att ett moment står beskrivet som
    "gör detta i dashboarden" betyder inte att det måste göras där.
 2. **Installera verktyget själv** om tjänsten redan används i projektet.
-   Supabase CLI (`npx supabase`), Vercel CLI, Render REST API, `gh` — alla
+   Railways API och CLI, `gh` — alla
    används här och får installeras och konfigureras utan att fråga.
 3. **Bygg ett skript i stället för en instruktion.** `scripts/keys.py`,
-   `scripts/onboard_tenant.py` och `scripts/verify_render.py` är mönstret: det
+   `scripts/onboard_tenant.py` och `scripts/verify_railway.py` är mönstret: det
    som annars blivit en punktlista i ett dokument blir ett kommando som går att
    köra om, verifiera och falsifiera.
 4. **Fråga bara om du inte kan lösa det själv** — och säg då exakt varför, inte

@@ -32,6 +32,7 @@ from ..integrationer.modell import (
     las_konfig,
     saknade_hemligheter,
 )
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
 router = APIRouter(prefix="/api/integrationer", tags=["integrationer"])
@@ -130,7 +131,7 @@ async def lista_integrationer(request: Request, tenant: dict = Depends(require_t
     }
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(testlage.sparr)])
 async def skapa_integration(
     request: Request, payload: NyIntegration, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -154,7 +155,7 @@ async def skapa_integration(
     return lagring.offentlig(rad)
 
 
-@router.patch("/{integration_id}")
+@router.patch("/{integration_id}", dependencies=[Depends(testlage.sparr)])
 async def andra_integration(
     request: Request,
     integration_id: str,
@@ -258,7 +259,7 @@ async def lista_verktyg(
     }
 
 
-@router.post("/{integration_id}/prova")
+@router.post("/{integration_id}/prova", dependencies=[Depends(testlage.sparr)])
 async def prova_integration(
     request: Request,
     integration_id: str,

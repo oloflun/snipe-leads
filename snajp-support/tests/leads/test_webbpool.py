@@ -11,7 +11,7 @@ import pytest
 from app.leads import korning, webbpool
 from app.storage.memory import MemoryStorage
 
-MIGRATION = Path(__file__).resolve().parents[3] / "supabase/migrations/20261008150000_108_webbpool.sql"
+MIGRATION = Path(__file__).resolve().parents[3] / "db/migrations/20261008150000_108_webbpool.sql"
 
 
 @pytest.fixture
@@ -97,6 +97,25 @@ async def test_hela_kedjan_fordelar_efter_lan_en_gang(pool_pa, monkeypatch):
     # En andra körning med samma bolag fördelar ingenting nytt.
     await webbpool.efter_korning(storage, k, kalla["id"])
     assert len(rader(alunix)) == 2 and len(rader(umea)) == 1
+
+
+@pytest.mark.anyio
+async def test_okand_bedomning_provas_igen(pool_pa):
+    """En bedömning utan skärmbild (okand) räknas inte som färsk: domänen
+    bedöms om när nästa körning passerar den, inte först efter 30 dagar."""
+    from datetime import UTC, datetime
+
+    storage = MemoryStorage()
+    kalla = await storage.create_tenant(slug="redovisning", name="Redovisning")
+    k: dict = {}
+    korning.pool_in(k, {"company_name": "Gbg Bygg AB", "website": "https://gbgbygg.se", "ort": "Göteborg"})
+    assert await webbpool.mata_in(storage, k, kalla["id"]) == ["gbgbygg.se"]
+    await storage.webbpool_spara({"doman": "gbgbygg.se", "webbniva": "okand", "webbrevision": {"pagespeed": {}},
+                                  "bedomd_at": datetime.now(UTC)})
+    assert await webbpool.mata_in(storage, k, kalla["id"]) == ["gbgbygg.se"]
+    await storage.webbpool_spara({"doman": "gbgbygg.se", "webbniva": "akut", "webbrevision": {"platshallare": "x"},
+                                  "bedomd_at": datetime.now(UTC)})
+    assert await webbpool.mata_in(storage, k, kalla["id"]) == []
 
 
 @pytest.mark.anyio
@@ -209,3 +228,124 @@ async def test_korningens_slut_startar_webbpoolen_en_gang(monkeypatch):
         await asyncio.sleep(0)
     assert len(anrop) == 1
     assert list(anrop[0]["webbpool"]) == ["gbgbygg.se"]
+
+
+@pytest.mark.anyio
+async def test_bakatfyllnaden_startar_bara_for_hand_och_med_kredit(pool_pa, monkeypatch):
+    """Antons beställning 2026-11-22: gamla leads bedöms och fördelas bara när
+    bakåtfyllnaden startas för hand, och inte när ScrapeGraphs saldo är för
+    lågt. En okänd bedömning tas med, en riktig gör det inte."""
+    import asyncio
+    from datetime import UTC, datetime
+
+    storage = MemoryStorage()
+    kalla = await storage.create_tenant(slug="redovisning", name="Källa")
+    alunix = await storage.create_tenant(slug="alunix", name="Alunix")
+    await storage.create_tenant(slug="umea-webbdesign", name="Umeå Webbdesign")
+    for namn, webb in (("Gbg Bygg AB", "https://gbgbygg.se"), ("Klar AB", "https://klar.se"),
+                       ("Okand AB", "https://okand.se")):
+        p = await storage.create_prospect(kalla["id"], company_name=namn, origin="iris")
+        rad = next(x for x in storage.prospects[kalla["id"]] if x["id"] == p["id"])
+        rad.update(website=webb, ort="Göteborg")
+    await storage.webbpool_spara({"doman": "klar.se", "website": "https://klar.se/", "webbniva": "bra",
+                                  "bedomd_at": datetime.now(UTC)})
+    await storage.webbpool_spara({"doman": "okand.se", "website": "https://okand.se/", "webbniva": "okand",
+                                  "bedomd_at": datetime.now(UTC)})
+
+    anrop: list[str] = []
+
+    async def bedom_en(rad, befintlig=None):
+        anrop.append(rad["doman"])
+        return {"webbniva": "akut", "platshallare": "parkerad"}
+
+    monkeypatch.setattr(webbpool, "bedom_en", bedom_en)
+
+    torr = await webbpool.bakatfyll(storage, apply=False)
+    assert torr["kvar_att_bedoma"] == 2 and not torr["startad"] and anrop == []
+
+    monkeypatch.setattr(webbpool, "scrapegraph_krediter", lambda: 1)
+    for_lite = await webbpool.bakatfyll(storage, apply=True)
+    assert not for_lite["startad"] and "krediter" in for_lite["fel"] and anrop == []
+
+    monkeypatch.setattr(webbpool, "scrapegraph_krediter", lambda: 100)
+    start = await webbpool.bakatfyll(storage, apply=True)
+    assert start["startad"]
+    for _ in range(50):
+        if not webbpool._bakatfyll.get("pagar"):
+            break
+        await asyncio.sleep(0.01)
+    assert sorted(anrop) == ["gbgbygg.se", "okand.se"]
+    assert (await webbpool.bakatfyll_lage(storage))["kvar_att_bedoma"] == 0
+    assert {i["company_name"] for i in storage.lead_list_items if i["tenant_id"] == alunix["id"]} == {
+        "Gbg Bygg AB", "Okand AB"}
+
+
+@pytest.mark.anyio
+async def test_pagespeed_dator_ar_gratisreserven_for_skarmbilden(monkeypatch):
+    """Utan ScrapeGraph-bild tas PageSpeeds datorbild (med nyckel), och
+    bildkällan sparas. Antons beställning 2026-11-22."""
+    from app.leads import webbrevision
+
+    strategier: list[str] = []
+
+    async def pagespeed(url, strategi):
+        strategier.append(strategi)
+        return {"prestanda": 40, "skarmbild": f"data:image/png;base64,{strategi}"}
+
+    async def ingen_bild(url, bara_stealth=False):
+        return None
+
+    sedda: list[str] = []
+
+    async def visuell(url, bild, fakta):
+        sedda.append(bild)
+        return {"modernitet": 4, "top_3_brister": ["Liten text"]}
+
+    monkeypatch.setenv("LEADS_WEBBREVISION", "1")
+    monkeypatch.setattr(webbrevision, "pagespeed", pagespeed)
+    monkeypatch.setattr(webbrevision, "skarmbild_via_scrapegraph", ingen_bild)
+    monkeypatch.setattr(webbrevision, "visuell", visuell)
+    monkeypatch.setattr(webbrevision, "_psi_nyckel", lambda: True)
+    rev = await webbrevision.revidera("https://exempel.se", {})
+    assert strategier == ["mobile", "desktop"] and sedda == ["data:image/png;base64,desktop"]
+    assert rev["bildkalla"] == "pagespeed_dator" and rev["webbniva"] == "dalig"
+
+    strategier.clear()
+    monkeypatch.setattr(webbrevision, "_psi_nyckel", lambda: False)
+    rev = await webbrevision.revidera("https://exempel.se", {})
+    assert strategier == ["mobile"] and rev["bildkalla"] == "pagespeed_mobil"
+
+
+def test_dolj_lista_gommer_bara_webbpoolens_kalla():
+    """INV-SEC-008: en kund utan bedömningen ser aldrig att en lista kom ur
+    webbpoolen. Andra listor är orörda."""
+    pool = {"id": "1", "titel": "T", "kalla": "webbpool"}
+    assert webbpool.dolj_lista(pool) == {"id": "1", "titel": "T", "kalla": webbpool.NEUTRAL_KALLA}
+    assert pool["kalla"] == "webbpool", "originalet ändras inte"
+    for kalla in ("sok", "kombinerad", "import", "crm", "saljlista"):
+        assert webbpool.dolj_lista({"kalla": kalla}) == {"kalla": kalla}
+    rad = {"company_name": "X", "lan": "hallands-lan", "webbniva": "akut", "webbrevision": {},
+           "source_name": "webbpool", "signal_detalj": "Akut"}
+    assert webbpool.dolj_listrad(rad) == {"company_name": "X", "source_name": None, "signal_detalj": None}
+
+
+def test_varje_kundvag_med_listhuvuden_gar_genom_grinden():
+    """INV-SEC-008, vakten: en kundväg (inte admin_*) som läser listhuvuden
+    ur lagringen ska gömma webbpoolens källa med webbpool.dolj_lista, och en
+    som läser listrader ska gömma bedömningen med dolj_listrad. En ny väg som
+    glömmer grinden fäller testet. Undantag står här med skälet."""
+    api = Path(__file__).resolve().parents[2] / "app" / "api"
+    #: Läser listrader utan att svara med dem: importens dubblettkontroll
+    #: (leads_suite) och kampanjens mottagare, som går genom den grindade
+    #: _befordra_listrad (leads_kampanjer).
+    bara_internt = {"leads_suite.py", "leads_kampanjer.py"}
+    fel = []
+    for fil in sorted(api.glob("*.py")):
+        if fil.name.startswith("admin_"):
+            continue
+        kod = fil.read_text(encoding="utf-8")
+        if "list_lead_lists(" in kod and "dolj_lista(" not in kod:
+            fel.append(f"{fil.name}: list_lead_lists utan webbpool.dolj_lista")
+        if "list_lead_list_items(" in kod and fil.name not in bara_internt and "dolj_listrad(" not in kod:
+            fel.append(f"{fil.name}: list_lead_list_items utan webbpool.dolj_listrad")
+    assert not fel, "; ".join(fel)

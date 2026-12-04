@@ -28,6 +28,15 @@ async def leverera(storage: Any, tenant_id: str, *, customer_id: str, kanal: str
     adapter = ADAPTRAR.get(kanal or "")
     if adapter is None:
         return False
+    # Testläget (app/testlage.py): inget meddelande går ut i en riktig kanal.
+    from .. import testlage
+
+    try:
+        i_testlage = await testlage.ar_testlage(storage, tenant_id)
+    except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas, och inget 500
+        raise KanalFel("Kunduppgifterna gick inte att läsa just nu. Försök igen om en stund.") from fel
+    if i_testlage:
+        raise KanalFel(testlage.detalj()["message"])
     traff = await lagring.senaste_kontakt(storage, tenant_id, customer_id, kanal=adapter.kanal)
     if traff is None:
         raise KanalFel(

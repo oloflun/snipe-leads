@@ -38,6 +38,18 @@ const nextConfig: NextConfig = {
     return [
       {
         /**
+         * HSTS (P23, ISO 27001 A.8.21 och A.8.24): webbläsaren ska aldrig gå
+         * över okrypterad http till appen, inte heller efter en nedgraderad
+         * länk. Railways kant sätter inte rubriken (mätt 2026-11-18,
+         * docs/compliance/bevis/tls-2026-11-18.txt). Två år, utan
+         * includeSubDomains och preload: underdomänerna under up.railway.app
+         * är inte våra, och för snajp.se är det ett eget beslut.
+         */
+        source: "/:path*",
+        headers: [{ key: "Strict-Transport-Security", value: "max-age=63072000" }]
+      },
+      {
+        /**
          * Service workern får ALDRIG cachas länge.
          *
          * Webbläsaren hämtar `/sw.js` för att upptäcka en ny version. Ligger
@@ -62,6 +74,33 @@ const nextConfig: NextConfig = {
          */
         source: "/widget.js",
         headers: [{ key: "Cache-Control", value: "public, max-age=300" }]
+      },
+      {
+        /**
+         * Besöksraden för tillägget Spårad webbplatslänk (docs/crm/SPARAD-LANK.md),
+         * också den i kundernas HTML. Samma korta cache som widgeten.
+         */
+        source: "/besok.js",
+        headers: [{ key: "Cache-Control", value: "public, max-age=300" }]
+      },
+      {
+        /**
+         * Foton, produktbilder, ikoner och delningskort ur public/.
+         *
+         * Next serverar dem med `max-age=0` (uppmätt 2026-11-23 mot
+         * produktionsbygget): varje besök, också ett återbesök en minut senare,
+         * frågade servern om alla fyra foton på startsidan innan de fick visas.
+         * Filerna har inget innehållshash i namnet, så `immutable` vore fel: en
+         * utbytt bild skulle sitta kvar hos besökaren. En vecka, och därefter
+         * visas den gamla medan en ny hämtas i bakgrunden.
+         */
+        source: "/:mapp(photos|produkt|images|icons|og|tenants)/:fil*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }]
+      },
+      {
+        /** Logotyperna i roten, samma skäl som ovan. */
+        source: "/:fil(snajp-[a-z0-9-]+\\.svg)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }]
       }
     ];
   },

@@ -8,7 +8,7 @@ import { useLocale } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
 import { saljbaraProdukter } from "@/lib/routes";
 import { KONTAKT_MEJL, mejlaOss, productCopy, shared, varforSnajp, varforSupport } from "@/components/marketing/copy";
-import { hemFragor, imagery, photo, sectionCopy } from "@/components/marketing/copy-sections";
+import { hemFragor, imagery, photo, photoSet, photoSizes, sectionCopy } from "@/components/marketing/copy-sections";
 import { AgentResultat } from "@/components/marketing/AgentResultat";
 import { AgentFlode, HemGranser, HemHjalte } from "@/components/marketing/Startsida";
 import { HeroText } from "@/components/marketing/LiveText";
@@ -51,17 +51,26 @@ const pathForProduct: Record<ProductKey, string> = {
 };
 
 function Display({ text: value, accentClass = "italic-disp text-warning" }: Readonly<{ text: string; accentClass?: string }>) {
+  // Det markerade ordet och skiljetecknet direkt efter hålls ihop och bryts aldrig inuti
+  // (whitespace-nowrap). Annars kan webbläsaren bryta mitt i ordet; SplitText lägger då hela
+  // ordet på raden där det börjar och punkten ensam på nästa, och raden (nowrap) blir bredare
+  // än sin mask och klipps: "hela vä" på startsidan, uppmätt 427 mot 363 px (2026-11-30).
+  const delar = value.split(/\*([^*]+)\*/g);
   return (
     <>
-      {value.split(/\*([^*]+)\*/g).map((part, i) =>
-        i % 2 === 1 ? (
-          <span key={i} className={accentClass}>
-            {part}
-          </span>
-        ) : (
-          <span key={i}>{part}</span>
-        )
-      )}
+      {delar.map((del, i) => {
+        if (i % 2 === 1) {
+          const tecken = (delar[i + 1] ?? "").match(/^[.,!?:;…]+/)?.[0] ?? "";
+          return (
+            <span key={i} className="whitespace-nowrap">
+              <span className={accentClass}>{del}</span>
+              {tecken}
+            </span>
+          );
+        }
+        const fore = i > 0 ? (del.match(/^[.,!?:;…]+/)?.[0] ?? "") : "";
+        return <span key={i}>{del.slice(fore.length)}</span>;
+      })}
     </>
   );
 }
@@ -157,6 +166,9 @@ export function LandingPhoto({
 
       {/* Header sits over the photograph, so it carries no ground of its own. */}
       <header data-mo="header" className="absolute inset-x-0 top-0 z-30">
+        {/* Kontrollerna står i helt papper med ingressens tunna skugga (Sebbe
+            2026-11-17): i paper-muted försvann "EN", "Logga in" och "Meny" mot
+            en himmel med samma ljushet. */}
         {/* `items-start`, inte `items-center`. Märket är nu flera gånger högre
             än kontrollerna, och centrerat hade raden hamnat mitt på logotypen i
             stället för i överkant — se utkastet: båda börjar på samma höjd och
@@ -175,13 +187,13 @@ export function LandingPhoto({
             <button
               type="button"
               onClick={toggleLocale}
-              className="focus-ring min-h-11 rounded-input px-3 text-sm font-medium text-paper-muted transition-colors hover:text-paper"
+              className="focus-ring min-h-11 rounded-input px-3 text-sm font-medium text-paper [text-shadow:0_1px_2px_oklch(var(--ink)/0.45)] transition-colors hover:text-paper/75"
             >
               {locale === "sv" ? "EN" : "SV"}
             </button>
             <Link
               href="/login"
-              className="focus-ring inline-flex min-h-11 items-center rounded-input px-3 text-sm font-medium text-paper-muted transition-colors hover:text-paper"
+              className="focus-ring inline-flex min-h-11 items-center rounded-input px-3 text-sm font-medium text-paper [text-shadow:0_1px_2px_oklch(var(--ink)/0.45)] transition-colors hover:text-paper/75"
             >
               {text(shared.navLogin)}
             </Link>
@@ -208,6 +220,8 @@ export function LandingPhoto({
           <img
             data-mo="hero-img"
             src={photo(imagery.hero.src)}
+            srcSet={photoSet(imagery.hero.src)}
+            sizes="(max-aspect-ratio: 3/2) 150vh, 100vw"
             alt={text(imagery.hero.alt)}
             className="absolute inset-0 h-full w-full bg-ink object-cover object-center"
             fetchPriority="high"
@@ -366,12 +380,20 @@ export function LandingPhoto({
         {/* data-mo="band": bandet skrubbas fram ur marken, fotot glider sakta
             bakom orden, och orden fylls av sin egen position i vyn. */}
         <section data-mo="band" className="relative overflow-hidden">
-          <div
-            data-parallax
-            className="parallax absolute -inset-y-[8%] inset-x-0 bg-ink"
-            aria-hidden="true"
-            style={{ backgroundImage: `url(${photo(imagery.street.src)})` }}
-          />
+          {/* Som fasadbandet längre ned: en latladdad <img> i rätt bredd i stället för
+              en CSS-bakgrund som hämtade hela originalet (524 kB) med sidan. */}
+          <div data-parallax className="parallax absolute -inset-y-[8%] inset-x-0 bg-ink" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo(imagery.street.src)}
+              srcSet={photoSet(imagery.street.src)}
+              sizes="(max-width: 767px) 200vw, 100vw"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
           <div
             className="absolute inset-0"
             aria-hidden="true"
@@ -475,8 +497,11 @@ export function LandingPhoto({
               <img
                 data-parallax
                 src={photo(imagery.street.src)}
+                srcSet={photoSet(imagery.street.src)}
+                sizes={photoSizes.gata}
                 alt={text(imagery.street.alt)}
                 loading="lazy"
+                decoding="async"
                 className="h-[380px] w-full object-cover md:h-[600px]"
               />
             </figure>
@@ -523,12 +548,21 @@ export function LandingPhoto({
             run of text sections needed one more break, and the image rhymes with
             "the same email to a hundred companies". */}
         <section data-mo="band" className="relative h-[220px] overflow-hidden md:h-[300px]">
-          <div
-            data-parallax
-            className="parallax absolute -inset-y-[10%] inset-x-0 bg-seal"
-            aria-hidden="true"
-            style={{ backgroundImage: `url(${photo(imagery.grid.src)})` }}
-          />
+          {/* Fotot var en CSS-bakgrund och hämtades därför med sidan, i full
+              bredd, fast bandet ligger långt ned. Som <img> med object-cover
+              ritas samma utsnitt, men latladdat och i den bredd skärmen behöver. */}
+          <div data-parallax className="parallax absolute -inset-y-[10%] inset-x-0 bg-seal" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo(imagery.grid.src)}
+              srcSet={photoSet(imagery.grid.src)}
+              sizes={photoSizes.band}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
           <div
             className="absolute inset-0"
             aria-hidden="true"
@@ -590,7 +624,7 @@ export function LandingPhoto({
               data-mo="lines"
               className="max-w-[22ch] font-display text-[clamp(1.875rem,3.6vw,2.875rem)] font-semibold leading-[1.06] tracking-[-0.028em]"
             >
-              {text(copy.limitsHeading)}
+              <Display text={text(copy.limitsHeading)} accentClass="italic-disp text-ochre" />
             </h2>
             <ul className="mt-10 grid grid-cols-1 gap-x-14 md:grid-cols-2">
               {copy.limits.map((limit) => (
@@ -607,8 +641,8 @@ export function LandingPhoto({
         </section>
         )}
 
-        {/* Priset är den sista frågan läsaren har innan kontaktuppmaningen,
-            alltså före avslutningssektionen och inte efter den. */}
+        {/* Paketen är den sista frågan läsaren har innan kontaktuppmaningen,
+            alltså före avslutningssektionen. Inga priser (Anton 2026-11-29). */}
         <PricingSection />
 
         <section data-mo="plate" className="relative overflow-hidden">
@@ -616,8 +650,11 @@ export function LandingPhoto({
           <img
             data-parallax
             src={photo(imagery.desk.src)}
+            srcSet={photoSet(imagery.desk.src)}
+            sizes={photoSizes.bord}
             alt={text(imagery.desk.alt)}
             loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full bg-paper2 object-cover"
           />
           <div

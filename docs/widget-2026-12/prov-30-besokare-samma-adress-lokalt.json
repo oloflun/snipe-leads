@@ -1,0 +1,838 @@
+{
+  "korning": {
+    "bas": "http://localhost:3005",
+    "kund": "livrustning",
+    "besokare": 30,
+    "fragor": 3,
+    "samma_adress": true,
+    "utan_adress": false,
+    "vanta_s": 215.0,
+    "nar": "2026-12-01T23:04:44+0100"
+  },
+  "sammanfattning": {
+    "antal": 90,
+    "svar": 90,
+    "nekade": [],
+    "fel": 0,
+    "sag_ko": 42,
+    "median_s": 11.37,
+    "langsta_s": 15.61,
+    "median_forsta_10_s": null,
+    "median_sista_10_s": null,
+    "kvot_sista_mot_forsta": null,
+    "godkant": true,
+    "provet_tog_s": 41.0
+  },
+  "matningar": [
+    {
+      "besokare": 0,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.11,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 0,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.31,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 0,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.81,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 1,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.09,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 1,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.48,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 1,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 15.56,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 2,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.06,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 2,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.48,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 2,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.36,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 3,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.81,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 3,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 10.02,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 3,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.05,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 4,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 14.5,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 4,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 11.38,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 4,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 13.19,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 5,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.0,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 5,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.42,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 5,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 15.61,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 6,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.72,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 6,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.95,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 6,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 12.83,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 7,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.0,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 7,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 14.67,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 7,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 10.89,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 8,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 4.92,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 8,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.64,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 8,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 15.48,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 9,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.97,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 9,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 15.06,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 9,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 15.5,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 10,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.0,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 10,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.28,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 10,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 12.41,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 11,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.69,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 11,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 10.98,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 11,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.62,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 12,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.56,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 12,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 12.8,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 12,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.75,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 13,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.67,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 13,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 11.14,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 13,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 13.17,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 14,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 14.42,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 14,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 11.38,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 14,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.0,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 15,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 5.98,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 15,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 15.03,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 15,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 12.99,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 16,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 4.94,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 16,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.5,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 16,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 10.23,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 17,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.67,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 17,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 11.47,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 17,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.19,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 18,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.7,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 18,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 10.0,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 18,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.31,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 19,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 10.88,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 19,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.76,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 19,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.89,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 20,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.7,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 20,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.95,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 20,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 10.59,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 21,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.72,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 21,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.97,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 21,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 13.03,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 22,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 9.72,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 22,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.84,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 22,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.75,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 23,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 10.7,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 23,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 12.64,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 23,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 11.95,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 24,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 14.53,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 24,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 15.52,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 24,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 10.77,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 25,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 15.42,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 25,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 14.61,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 25,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 9.78,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 26,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 4.94,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 26,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 9.45,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 26,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.28,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 27,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 10.84,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 27,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 13.78,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 27,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 10.67,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 28,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 14.34,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 28,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 11.3,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 28,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.19,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 29,
+      "nr": 1,
+      "utfall": "svar",
+      "sekunder": 14.38,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 29,
+      "nr": 2,
+      "utfall": "svar",
+      "sekunder": 10.25,
+      "sag_ko": false,
+      "tecken": 94,
+      "overlamnad": false
+    },
+    {
+      "besokare": 29,
+      "nr": 3,
+      "utfall": "svar",
+      "sekunder": 14.12,
+      "sag_ko": true,
+      "tecken": 94,
+      "overlamnad": false
+    }
+  ]
+}

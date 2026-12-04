@@ -35,8 +35,10 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         // Den inloggade ytan hör inte hemma i ett index ens i produktion.
         // Grinden som RÄKNAS är proxyn och layouternas kontroller — det här
-        // är städning, inte skydd.
-        disallow: ["/dashboard", "/settings", "/admin", "/onboarding", "/avregistrera", "/api"]
+        // är städning, inte skydd. /gamla är dagens app bakom nödbromsen (steg 7),
+        // de gamla /crm-adresserna leder till /dashboard, och /forhandsvisning
+        // visar hela produkten med påhittad data (steg 6.1, SEC-34, UI-35).
+        disallow: ["/dashboard", "/settings", "/admin", "/onboarding", "/avregistrera", "/api", "/gamla", "/forhandsvisning"]
       }
     ],
     // Raden tillkom 2026-08-25, när app/sitemap.ts faktiskt skapades. Här

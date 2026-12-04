@@ -121,6 +121,11 @@ async def synka_prospekt(
     """Speglar bolaget och händelsen till kundens CRM. Kastar aldrig."""
     leverantor = None
     try:
+        # Testläget (app/testlage.py): inget går ut till kundens eget CRM.
+        from .. import testlage
+
+        if await testlage.ar_testlage(storage, tenant_id):
+            return
         settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
         val = settings.get("crm_synk") or {}
         leverantor = val.get("leverantor")
@@ -149,3 +154,14 @@ async def synka_prospekt(
             prospect.get("id"),
             type(fel).__name__,
         )
+
+
+def synka_i_bakgrunden(storage, tenant_id: str, prospect: dict, *, handelse: str, text: str | None = None) -> None:
+    """Startar `synka_prospekt` i bakgrunden, för en ändring som redan sparats.
+    Testläget frågas i `synka_prospekt`, i den här filen: den som anropar härifrån
+    behöver inget eget undantag i INV-TESTLAGE-001 (planen 2026-12-04, del I steg 2:
+    mötet som bekräftas i leads/moten.py). Beläggs av
+    tests/crm/test_mote_testlage.py."""
+    import asyncio
+
+    asyncio.create_task(synka_prospekt(storage, tenant_id, prospect, handelse=handelse, text=text))

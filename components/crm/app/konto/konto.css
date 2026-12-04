@@ -1,0 +1,198 @@
+/*
+ * Kontots sidor utanför skalet (steg 5.17): inloggningen, återställningen och
+ * onboardingen i CRM:ets form. Samma ytor som skalet (DESIGN-CRM.md § Tema och
+ * § Ändringar 2026-11-26): den marinblå tvätten i fasta --rail-tokens i båda
+ * lägena, och innehållet som ett upphöjt blad i --paper med radie 24, hårlinje
+ * och den mjuka skuggan. Bara tokens; inga egna färger.
+ *
+ * crm.css bär skalets regler under `.astryx-app-shell`, som de här sidorna inte
+ * har. Det som behövs utan skalet (fokusringen, bladet) står här, under
+ * `.crm-konto`, så att inget i skalet ändras.
+ */
+
+/* Hela sidan är marinblå bakom bladet, också under det när sidan är längre än fönstret. */
+html:has(.crm-konto),
+body:has(.crm-konto) {
+  background-color: oklch(var(--rail));
+}
+
+.crm-konto {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background-color: oklch(var(--rail));
+  color: oklch(var(--ink));
+  padding: max(12px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .crm-konto {
+    padding: 20px 24px 40px;
+  }
+}
+
+/* Raden ovanför bladet: loggan och språkvalet, på det marinblå. */
+.crm-konto-topp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0 auto 16px;
+  width: 100%;
+  --color-text-primary: oklch(var(--rail-text));
+  --color-text-secondary: oklch(var(--rail-muted));
+  --color-icon-primary: oklch(var(--rail-text));
+  --color-icon-secondary: oklch(var(--rail-muted));
+  --color-overlay-hover: oklch(var(--rail-text) / 0.08);
+  --color-overlay-pressed: oklch(var(--rail-text) / 0.14);
+  --color-border: oklch(var(--rail-text) / 0.18);
+  --focus-outline-color: oklch(var(--rail-ochre));
+  color: oklch(var(--rail-text));
+}
+
+.crm-konto-topp .crm-logga {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.crm-konto-topp .crm-logga:focus-visible {
+  outline: 2px solid oklch(var(--rail-ochre));
+  outline-offset: 2px;
+}
+
+/* Bladet: papper på marinblått, som skalets innehållsyta. */
+.crm-konto-blad {
+  width: 100%;
+  margin: 0 auto;
+  background-color: oklch(var(--paper));
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px light-dark(oklch(var(--ink) / 0.07), oklch(var(--rail-text) / 0.12)),
+    0 1px 2px oklch(var(--seal) / 0.06),
+    0 12px 32px oklch(var(--seal) / 0.06);
+  padding: 24px 16px;
+}
+
+@media (min-width: 640px) {
+  .crm-konto-blad {
+    border-radius: 24px;
+    padding: 32px;
+  }
+}
+
+/* Samma fokusring som i skalet (crm.css), här utan skalet runt. */
+.crm-konto :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: var(--focus-outline-color);
+}
+
+/* Raden under bladet: dämpade länkar på det marinblå. */
+.crm-konto-fot {
+  margin: 20px auto 0;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 0.8125rem;
+  color: oklch(var(--rail-muted));
+}
+
+.crm-konto-fot p,
+.crm-konto-fot span {
+  color: inherit;
+}
+
+.crm-konto-fot a {
+  color: oklch(var(--rail-text));
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  border-radius: 6px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.crm-konto-fot a:focus-visible {
+  outline: 2px solid oklch(var(--rail-ochre));
+  outline-offset: 2px;
+}
+
+/* Lösenordsfältet: knappen Visa eller Dölj i etikettraden, till höger. */
+.crm-konto-losenord {
+  position: relative;
+}
+
+.crm-konto-visa {
+  position: absolute;
+  top: -6px;
+  right: 0;
+}
+
+/* Branschvalet: två spalter från 640 px, en på telefon. */
+.crm-konto-val .astryx-radio-list-items,
+.crm-konto-val [role="radiogroup"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 16px;
+}
+
+@media (min-width: 640px) {
+  .crm-konto-val .astryx-radio-list-items,
+  .crm-konto-val [role="radiogroup"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/*
+ * Förhandsvisningens märkning (Kontoram med `forhandsvisning`): en rad över hela
+ * bredden, överst och fast när sidan rullar, så att den aldrig går att missa.
+ * Bara på /forhandsvisning/crm-konto; utan propen finns varken raden eller klassen.
+ */
+.crm-konto-med-forhand {
+  padding-top: 0;
+}
+
+.crm-konto-forhand {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -16px 12px;
+  /* Bannerns ton är genomskinlig: under den ligger papper, inte det marinblå, så att texten och länken läses i båda lägena. */
+  background-color: oklch(var(--paper));
+  color: oklch(var(--ink));
+}
+
+.crm-konto-forhand .astryx-banner {
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  .crm-konto-forhand {
+    margin: 0 -24px 20px;
+  }
+}
+
+/* Villkorsrutan bär hela satsen som etikett: etikettraden får brytas här (crm.css ger fält en fast höjd),
+ * och rutan står vid första raden, inte mitt för hela satsen. */
+.crm-konto-villkor .astryx-checkbox-input > div:first-child {
+  align-items: flex-start;
+}
+
+/* Länkarna under satsen bryts som text, med pilen efter sista ordet. */
+.crm-konto-villkorslankar .astryx-link {
+  display: inline;
+}
+
+.crm-konto-villkor .astryx-field-label {
+  height: auto;
+  line-height: 1.5;
+}
+
+.crm-konto-villkor .astryx-field-label * {
+  line-height: 1.5;
+}

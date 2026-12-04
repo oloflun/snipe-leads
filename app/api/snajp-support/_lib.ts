@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getTenant } from "@/lib/tenants";
 
-// Tunn proxy mot den headless Snajp-Support-backenden (FastAPI, hostas på Render).
+// Tunn proxy mot den headless Snajp-Support-backenden (FastAPI, Railway-tjänsten `api`).
 // Webbläsaren träffar bara Next-appen; den interna API-nyckeln sätts server-side.
-// SNAJP_SUPPORT_URL sätts på Vercel till Render-URL:en; lokalt defaultar den till 8000.
+// SNAJP_SUPPORT_URL sätts på Railway-tjänsten `web` (scripts/railway_provision.py);
+// lokalt defaultar den till 8000.
 
 export const SNAJP_SUPPORT_URL = process.env.SNAJP_SUPPORT_URL ?? "http://127.0.0.1:8000";
 export const SNAJP_INTERNAL_API_KEY =
@@ -175,8 +176,26 @@ function paus(attempt: number): Promise<void> {
  * Vidarebefordran med en REDAN upplöst nyckel. Inloggade routes går hit via
  * proxyAsTenant i _auth.ts; anonyma går via proxyToBackend nedan, som slår upp
  * nyckeln ur en slug först.
+ *
+ * Svaret är privat för den som frågade: `Cache-Control: private, no-store` och
+ * `Vary: Cookie` på varje utgång, så att ingen webbläsare och ingen
+ * mellanlagring återanvänder det åt en annan session (kunddemon 2026-11-24,
+ * INV-SEC-014). Ett extra skydd: klienterna hämtar redan med no-store.
  */
 export async function proxyWithApiKey(
+  path: string,
+  init: RequestInit,
+  apiKey: string,
+  userId?: string,
+  isDemo?: boolean
+) {
+  const svar = await vidarebefordraMedNyckel(path, init, apiKey, userId, isDemo);
+  svar.headers.set("Cache-Control", "private, no-store");
+  svar.headers.set("Vary", "Cookie");
+  return svar;
+}
+
+async function vidarebefordraMedNyckel(
   path: string,
   init: RequestInit,
   apiKey: string,
@@ -192,6 +211,22 @@ export async function proxyWithApiKey(
   const budgetMs = budgetFor(path, metod);
   let lastCause: unknown;
 
+  // Åtkomstloggen (migration 123): ett master-anrop bär plattformsadminens
+  // användar-id, så att backendens rad i audit_logs säger VEM. Id:t kommer ur
+  // sessionen här på servern, aldrig från klienten, och backenden godtar det
+  // bara om det står i platform_admins. Utan admin (provisioneringen av en ny
+  // kund) skickas ingen rubrik och raden blir "master-nyckel".
+  const adminHuvud: Record<string, string> = {};
+  if (process.env.SNAJP_MASTER_API_KEY && apiKey === process.env.SNAJP_MASTER_API_KEY) {
+    try {
+      const { getPlatformAdmin } = await import("@/lib/auth/admin");
+      const admin = await getPlatformAdmin();
+      if (admin) adminHuvud["X-Snajp-Admin"] = admin.userId;
+    } catch {
+      // Utanför en begäran (ingen session att läsa): raden blir utan admin.
+    }
+  }
+
   for (let attempt = 0; attempt < forsok; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), budgetMs);
@@ -206,6 +241,7 @@ export async function proxyWithApiKey(
           // från klienten — och backenden kan bara BEGRÄNSA på den, inte höja.
           ...(userId ? { "X-Snajp-User": userId } : {}),
           ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
+          ...adminHuvud,
           ...(init.headers ?? {})
         },
         cache: "no-store",

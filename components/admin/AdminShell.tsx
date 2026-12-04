@@ -9,10 +9,10 @@ import { BytKund } from "@/components/admin/BytKund";
 import { VyVaxel } from "@/components/VyVaxel";
 import { Rail } from "@/components/shell/Rail";
 import type { RailNavGroup } from "@/components/shell/Rail";
-import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { loggaUtOchOppna, useDashboard } from "@/components/dashboard/DashboardContext";
 import { AgentMenu } from "@/components/snajp/AgentMenu";
-import { signOut } from "@/lib/actions/auth";
 import { useLocale } from "@/lib/i18n";
+import { useNotisantal } from "@/lib/leads/konversationer";
 import { arVilande, routesForProducts, tillAdminvag } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -119,6 +119,7 @@ export function AdminShell({
   const pathname = usePathname();
   const { t, text, locale, toggleLocale } = useLocale();
   const { products, workspaceName, availableScopes, setScope } = useDashboard();
+  const leadsNotiser = useNotisantal(products.includes("leads"));
 
   // Samma entitlement- och scope-filter som kundens nav. Adminytan är en
   // superset av arbetsytan, inte en genväg förbi dess regler.
@@ -172,6 +173,10 @@ export function AdminShell({
       Icon: RUTT_IKONER[flik.origHref] ?? LayoutDashboard,
       active: aktiv === flik.href,
       onClick: () => aterstallLage(availableScopes, setScope),
+      // Olästa notiser i Leads (migration 149), för den kund admin står i.
+      ...(flik.origHref === "/dashboard/leads"
+        ? { antal: leadsNotiser, antalEtikett: text({ sv: `${leadsNotiser} olästa`, en: `${leadsNotiser} unread` }) }
+        : {}),
       // Vilande agent (Kvitton sedan 2026-10-17): mörklagd som i kundens
       // meny, men admin kan öppna den (Sebbe 2026-10-18).
       vilande: flik.vilande,
@@ -222,14 +227,14 @@ export function AdminShell({
               {/* Utloggning fanns inte alls i adminytan från början. signOut()
                   var skriven och fungerande, men ingen komponent i skalet
                   anropade den — samma lucka som en gång saknade länken TILL
-                  /admin. Formulär och inte onClick: signOut är en server
-                  action och fungerar utan JS. */}
+                  /admin. Sedan 2026-11-24 öppnas /login hårt efter
+                  utloggningen och de andra flikarna får veta (INV-SEC-014). */}
               {/* Utloggning och språkval på EN rad. Som två rader åt de en hel
                   radhöjd ur railen, och navigationen ovanför klipptes: Iris
                   undersidor och Kundtjänst hamnade under kanten på en 1080-skärm.
                   Under lg (ikonrail) staplas de, bredden räcker inte till två. */}
               <div className="flex flex-col items-center gap-1 lg:flex-row lg:justify-between">
-                <form action={signOut} className="w-full lg:w-auto lg:flex-1">
+                <form action={loggaUtOchOppna} className="w-full lg:w-auto lg:flex-1">
                   <button
                     type="submit"
                     title={text({ sv: "Logga ut", en: "Sign out" })}

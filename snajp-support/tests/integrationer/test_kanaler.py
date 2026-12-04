@@ -221,6 +221,47 @@ async def test_teams_jwt_valideras_mot_microsofts_nycklar(svara):
     teams.tom_cache()
 
 
+@pytest.mark.anyio
+async def test_teams_okand_nyckel_framkallar_hogst_en_hamtning_per_intervall(svara):
+    """En påhittad kid fick förut Microsofts nycklar hämtade på nytt för varje
+    token. Nu högst en gång per TVINGAD_HAMTNING_MIN_SEKUNDER, och token med
+    en okänd nyckel avvisas fortfarande."""
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app.kanaler import teams
+
+    teams.tom_cache()
+    privat = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(privat.public_key()))
+    jwk.update({"kid": "nyckel1", "endorsements": ["msteams"]})
+
+    def microsoft(request):
+        if request.url.path.endswith("openidconfiguration"):
+            return httpx.Response(200, json={"jwks_uri": "https://login.botframework.com/v1/.well-known/keys"})
+        return httpx.Response(200, json={"keys": [jwk]})
+
+    mottagna = svara(microsoft)
+    service_url = "https://smba.trafficmanager.net/emea/"
+    ansprak = {"iss": "https://api.botframework.com", "aud": "APP-ID", "exp": int(time.time()) + 600,
+               "serviceurl": service_url}
+    falsk = jwt.encode(ansprak, privat, algorithm="RS256", headers={"kid": "pahittad"})
+    for _ in range(20):
+        with pytest.raises(teams.KanalFel):
+            await teams.validera_token(f"Bearer {falsk}", app_id="APP-ID", service_url=service_url, kanal_id="msteams")
+    # En första hämtning (två anrop: konfigurationen och nycklarna), inga fler.
+    assert len(mottagna) == 2
+    # Intervallet har gått (den senaste hämtningen flyttas bakåt i stället för klockan).
+    teams._nycklar["hamtad"] -= teams.TVINGAD_HAMTNING_MIN_SEKUNDER
+    with pytest.raises(teams.KanalFel):
+        await teams.validera_token(f"Bearer {falsk}", app_id="APP-ID", service_url=service_url, kanal_id="msteams")
+    assert len(mottagna) == 4
+    # En riktig token går igenom som förut.
+    riktig = jwt.encode(ansprak, privat, algorithm="RS256", headers={"kid": "nyckel1"})
+    await teams.validera_token(f"Bearer {riktig}", app_id="APP-ID", service_url=service_url, kanal_id="msteams")
+    teams.tom_cache()
+
+
 def test_dela_text_vid_meningsgrans():
     text = "Första meningen är här. " * 100
     delar = dela_text(text, 200)
@@ -473,3 +514,49 @@ async def test_whatsapps_24_timmarsfonster_blir_ett_begripligt_fel(svara):
     svara(lambda r: httpx.Response(400, json={"error": {"code": 131047, "message": "Re-engagement message"}}))
     with pytest.raises(KanalFel, match="24 timmar"):
         await leverans.leverera(storage, TENANT, customer_id="k1", kanal="whatsapp", text="Hej")
+
+
+# -- Teams: nätfel mot Microsoft Entra (verifieringen 2026-12-03) ----------------
+# `_token` fångade bara nätvaktens fel. En tidsgräns eller ett avbrutet anrop
+# mot login.microsoftonline.com nådde då Prova som ett 500, och leveransen som
+# ett okänt undantag i stället för KanalFel. Slack och Meta gör det redan rätt.
+
+
+@pytest.mark.anyio
+async def test_teams_natfel_mot_entra_blir_kanalfel(svara):
+    from app.kanaler import teams
+
+    teams.tom_cache()
+
+    def tidsgrans(request):
+        raise httpx.ConnectTimeout("tidsgräns", request=request)
+
+    svara(tidsgrans)
+    anslutning = {"extern_id": "APP-ID", "konfig": {"app_tenant_id": "contoso.onmicrosoft.com"}}
+    with pytest.raises(KanalFel, match="Teams gick inte att nå"):
+        await ADAPTRAR["teams"].kontrollera(anslutning, {"app_password": "hemligt-losen-123"})
+    teams.tom_cache()
+
+
+@pytest.mark.anyio
+async def test_prova_teams_vid_natfel_svarar_ok_false_inte_500(app, svara):
+    from app.kanaler import teams
+
+    teams.tom_cache()
+
+    def tidsgrans(request):
+        raise httpx.ReadTimeout("tidsgräns", request=request)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as klient:
+        skapad = await klient.post(
+            "/api/kanaler",
+            json={"kanal": "teams", "extern_id": "APP-ID", "hemligheter": {"app_password": "hemligt-losen-123"}},
+            headers=NYCKEL,
+        )
+        assert skapad.status_code == 201, skapad.text
+        svara(tidsgrans)
+        prov = await klient.post(f"/api/kanaler/{skapad.json()['id']}/prova", headers=NYCKEL)
+    assert prov.status_code == 200
+    assert prov.json()["ok"] is False and "Teams gick inte att nå" in prov.json()["besked"]
+    assert "hemligt-losen-123" not in prov.text
+    teams.tom_cache()

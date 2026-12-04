@@ -2,6 +2,8 @@
 
     python -m evals.kor forbered --env development          # egna evalkunder + kunskapsbas
     python -m evals.kor kor --env development --agent alla --etikett fore
+    python -m evals.kor kor --env development --agent mejl --etikett fore   # mejlvägen
+    python -m evals.kor kor --env development --agent svarsklass --etikett fore   # prospektsvaren och mötestiden
     python -m evals.kor jamfor fore efter                   # före mot efter
 
 Sviterna körs mot api:t som en kund gör: supporten genom chatten (is_test),
@@ -31,7 +33,19 @@ from . import bedomning
 
 HAR = Path(__file__).resolve().parent
 UT = HAR.parents[1] / "docs" / "stabilitet-2026-11" / "eval"
-SVITER = {"support": "support_livrustning.json", "iris": "iris_utkast.json", "kvitto": "kvitto.json"}
+SVITER = {
+    "support": "support_livrustning.json",
+    "iris": "iris_utkast.json",
+    "kvitto": "kvitto.json",
+    # Mejlvägen (planen 2026-12-04, del C steg 5): påhittade mejl genom
+    # API-ingesten, så att klassningen, triagen och utkastet prövas som i
+    # kundens inkorg. Supportens evalkund (den första nyckeln) tar emot dem.
+    "mejl": "support_mejl.json",
+    # Svarsklassningen och mötestiden (planen 2026-12-04, del E steg 3 och 14):
+    # påhittade prospektsvar genom POST /api/leads/svar hos en Iris-evalkund.
+    # Fall som kräver ett skickat förslag i tråden körs inte live.
+    "svarsklass": "svarsklass.json",
+}
 
 
 # -- Miljö och nycklar -----------------------------------------------------------
@@ -112,7 +126,13 @@ def forbered(miljo: Miljo, antal: int, kb_fil: Path, behall: bool = False) -> No
             svar = klient.post(
                 miljo.api + "/api/keys",
                 headers={"X-API-Key": miljo.master},
-                json={"tenant_name": f"Evalkund {stampel}-{nr}", "slug": f"eval-{stampel}-{nr}"},
+                # kraver_avtal false: evalkundernas data är syntetisk, ingen
+                # kunds personuppgifter, och grinden hade stoppat sviten.
+                json={
+                    "tenant_name": f"Evalkund {stampel}-{nr}",
+                    "slug": f"eval-{stampel}-{nr}",
+                    "kraver_avtal": False,
+                },
             )
             svar.raise_for_status()
             kropp = svar.json()
@@ -145,7 +165,11 @@ def forbered_kvitto(miljo: Miljo) -> None:
         sys.exit("Masternyckeln för miljön saknas i .env.deploy.")
     stampel = datetime.now(timezone.utc).strftime("%m%d%H%M")
     with httpx.Client(timeout=120, headers={"X-API-Key": miljo.master}) as klient:
-        svar = klient.post(miljo.api + "/api/keys", json={"tenant_name": KVITTOBOLAG, "slug": f"eval-{stampel}-kvitto"})
+        # kraver_avtal false: syntetisk evaldata, ingen kunds personuppgifter.
+        svar = klient.post(
+            miljo.api + "/api/keys",
+            json={"tenant_name": KVITTOBOLAG, "slug": f"eval-{stampel}-kvitto", "kraver_avtal": False},
+        )
         svar.raise_for_status()
         kropp = svar.json()
         orgnr = klient.put(
@@ -237,6 +261,9 @@ def _kor_support(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, Any]:
             "reply": res.get("reply"), "escalated": res.get("escalated"), "overlamnad": res.get("overlamnad"),
             "escalation_code": res.get("escalation_code"), "category": res.get("category"),
             "svarslage": res.get("svarslage"), "steg": _steg(res),
+            # Åt sökträffen: vad sökningen hämtade, och om faktagrinden höll.
+            # None om miljön inte lämnar ut fälten.
+            "kb_sources": res.get("kb_sources"), "faktagrind": res.get("faktagrind"),
         },
     }
 
@@ -281,6 +308,71 @@ def _kor_iris(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, Any]:
     }
 
 
+def _kor_mejl(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, Any]:
+    """Ett påhittat mejl genom `POST /api/inbox/ingest`, som bearbetas i samma
+    anrop, och sedan mejlet som Ärenden visar det. Ett unikt meddelande-id per
+    körning, så att dubblettspärren inte stoppar en omkörning."""
+    huvud = {"X-API-Key": miljo.nycklar[0]}
+    with httpx.Client(timeout=240) as klient:
+        start = time.perf_counter()
+        svar = klient.post(
+            miljo.api + "/api/inbox/ingest",
+            headers=huvud,
+            json={
+                "from": fall["fran"], "from_name": fall.get("namn"), "subject": fall.get("amne", ""),
+                "body": fall["text"], "automatutskick": bool(fall.get("automatutskick")),
+                "provider_message_id": f"eval-{fall['id']}-{uuid.uuid4().hex[:8]}",
+            },
+        )
+        latens = time.perf_counter() - start
+        if svar.status_code != 201:
+            return {"fel": f"ingest {svar.status_code}: {svar.text[:200]}", "latens_s": round(latens, 2), "svar": {}}
+        email_id = svar.json()["email_id"]
+        mejl = klient.get(f"{miljo.api}/api/inbox/{email_id}", headers=huvud).json()
+    utkast = mejl.get("draft") or {}
+    return {
+        "fel": None,
+        "latens_s": round(latens, 2),
+        "svar": {
+            "action": svar.json().get("action"), "status": mejl.get("status"), "klass": mejl.get("klass"),
+            "draft": utkast.get("content"), "category": (mejl.get("classification") or {}).get("category"),
+        },
+    }
+
+
+def _kor_svarsklass(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, Any]:
+    """Ett påhittat prospektsvar genom `POST /api/leads/svar` på ett nytt
+    prospekt hos en Iris-evalkund. Utfallet bär klassen och mötet (läget, den
+    tid koden godtog och om det är en om- eller avbokning). `mottaget` är
+    tiden före anropet: den förväntade tiden räknas därifrån."""
+    iriskunder = miljo.irisnycklar or miljo.nycklar[1:] or miljo.nycklar
+    huvud = {"X-API-Key": iriskunder[nr % len(iriskunder)]}
+    with httpx.Client(timeout=240) as klient:
+        ny = klient.post(
+            miljo.api + "/api/leads/prospects",
+            headers=huvud,
+            json={"company_name": f"Evalbolag {fall['id']} AB", "contact_email": f"info@eval-{nr}.example.se"},
+        )
+        if ny.status_code >= 400:
+            return {"fel": f"prospekt {ny.status_code}: {ny.text[:200]}", "latens_s": 0.0, "svar": {}}
+        kropp = ny.json()
+        prospekt_id = (kropp.get("prospect") or kropp).get("id")
+        mottaget = datetime.now(timezone.utc).isoformat()
+        start = time.perf_counter()
+        svar = klient.post(
+            miljo.api + "/api/leads/svar", headers=huvud, json={"prospect_id": prospekt_id, "body": fall["svar"]}
+        )
+        latens = time.perf_counter() - start
+    if svar.status_code >= 400:
+        return {"fel": f"svar {svar.status_code}: {svar.text[:200]}", "latens_s": round(latens, 2), "svar": {}}
+    utfall = svar.json()
+    return {
+        "fel": None,
+        "latens_s": round(latens, 2),
+        "svar": {"klass": utfall.get("klass"), "mottaget": mottaget, "mote": utfall.get("mote") or {}},
+    }
+
+
 def _kor_kvitto(miljo: Miljo, fall: dict[str, Any], nr: int, etikett: str = "") -> dict[str, Any]:
     huvud = {"X-API-Key": miljo.kvittonyckel or miljo.nycklar[nr % len(miljo.nycklar)]}
     pdf = bedomning.enkel_pdf(fall["text"], titel=f"{etikett}-{fall['id']}-{uuid.uuid4().hex[:8]}")
@@ -320,10 +412,16 @@ def kor(miljo: Miljo, agent: str, etikett: str, urval: int | None, samtidiga: in
         forbered_kvitto(miljo)
         miljo.kvittonyckel = _las_env(miljo.envfil).get(f"EVAL_{miljo.namn.upper()}_KVITTONYCKEL", "")
     fall = _las_svit(agent)
+    if agent == "svarsklass":
+        fall = [f for f in fall if f.get("kor_live", True)]
     if urval:
         fall = [f for f in fall if f.get("kor_live", True)][:urval]
     rubrik = json.loads((HAR / "iris_rubrik.json").read_text(encoding="utf-8")) if agent == "iris" else {}
-    korare = {"support": _kor_support, "iris": _kor_iris, "kvitto": _kor_kvitto}[agent]
+    korare = {
+        "support": _kor_support, "iris": _kor_iris, "kvitto": _kor_kvitto, "mejl": _kor_mejl,
+        "svarsklass": _kor_svarsklass,
+    }[agent]
+    kb = json.loads((HAR / "kb" / "livrustning.json").read_text(encoding="utf-8")) if agent == "support" else []
 
     def ett(arg: tuple[int, dict[str, Any]]) -> dict[str, Any]:
         nr, f = arg
@@ -335,12 +433,18 @@ def kor(miljo: Miljo, agent: str, etikett: str, urval: int | None, samtidiga: in
             kriterier = bedomning.bedom_support(f, utfall["svar"])
         elif agent == "iris":
             kriterier = bedomning.bedom_iris(f, utfall["svar"], rubrik)
+        elif agent == "mejl":
+            kriterier = bedomning.bedom_mejl(f, utfall["svar"])
+        elif agent == "svarsklass":
+            kriterier = bedomning.bedom_svarsklass(f, utfall["svar"])
         else:
             kriterier = bedomning.bedom_kvitto(f, utfall["svar"])
         if utfall["fel"]:
             kriterier = {k: False for k in kriterier}
         if agent == "iris":
             utfall["upplysning"] = {"signal": bedomning.iris_signal(f, utfall["svar"])}
+        if agent == "support":
+            utfall["upplysning"] = {"soktraff": bedomning.soktraff(f, utfall["svar"], kb)}
         print(f"  {'ok ' if all(kriterier.values()) else 'NEJ'} {f['id']:<34} {utfall['latens_s']:>6.1f} s"
               + (f"  ({utfall['fel'][:60]})" if utfall["fel"] else ""), flush=True)
         return {"id": f["id"], "typ": f.get("typ"), "kriterier": kriterier, **utfall}
@@ -365,10 +469,15 @@ def kor(miljo: Miljo, agent: str, etikett: str, urval: int | None, samtidiga: in
         },
         "fall": rader,
     }
+    if agent == "svarsklass":
+        rapport["grind"] = bedomning.svarsklass_grind(rader, {f["id"]: f for f in fall})
+        print("   grinden till del G:", rapport["grind"])
     if agent == "iris":
         rapport["signal_andel"] = round(sum(bool((r.get("upplysning") or {}).get("signal")) for r in rader) / len(rader), 3)
     if agent == "support":
-        forsok = [s["forsok"] for r in rader for s in r["svar"].get("steg") or [] if s["skill"] == "cs:ticket-triage"]
+        sokta = [u for r in rader if (u := (r.get("upplysning") or {}).get("soktraff")) is not None]
+        rapport["soktraff_andel"] = round(sum(sokta) / len(sokta), 3) if sokta else None
+        forsok =[s["forsok"] for r in rader for s in r["svar"].get("steg") or [] if s["skill"] == "cs:ticket-triage"]
         rapport["triage_omforsok_andel"] = round(sum(1 for f in forsok if (f or 1) > 1) / len(forsok), 3) if forsok else None
     UT.mkdir(parents=True, exist_ok=True)
     (UT / f"{etikett}-{agent}.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -400,6 +509,10 @@ def ombedom(etikett: str) -> None:
             elif agent == "iris":
                 kriterier = bedomning.bedom_iris(f, rad["svar"], rubrik)
                 rad["upplysning"] = {"signal": bedomning.iris_signal(f, rad["svar"])}
+            elif agent == "mejl":
+                kriterier = bedomning.bedom_mejl(f, rad["svar"])
+            elif agent == "svarsklass":
+                kriterier = bedomning.bedom_svarsklass(f, rad["svar"])
             else:
                 kriterier = bedomning.bedom_kvitto(f, rad["svar"])
             rad["kriterier"] = {k: False for k in kriterier} if rad.get("fel") else kriterier

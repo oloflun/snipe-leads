@@ -3,14 +3,14 @@ import { JsonLd } from "@/components/JsonLd";
 import { ProductPage } from "@/components/marketing/ProductPage";
 import { sectionCopy } from "@/components/marketing/copy-sections";
 import { FAMILJ } from "@/lib/landningar";
-import { brodsmulor, faqSida, graf, prisrad, produkt, sidmeta } from "@/lib/seo";
+import { brodsmulor, faqSida, graf, produkt, sidmeta } from "@/lib/seo";
 import { notFoundOnTenant } from "@/lib/tenants/server";
 
 export const metadata: Metadata = {
   ...sidmeta({
     vag: "/support",
     titel: "Support som svarar på svenska | Snajp Support",
-    beskrivning: `Snajps supportagent läser kundmejl och chattar och svarar era kunder på svenska ur er kunskapsbas. Det den inte vet går till en människa. ${prisrad("support")}`
+    beskrivning: "Snajps supportagent läser kundmejl och chattar och svarar era kunder på svenska ur er kunskapsbas. Det den inte vet går till en människa."
   })
 };
 

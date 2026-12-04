@@ -27,7 +27,7 @@ def _fall(fil: str) -> list[dict]:
 # -- Sviternas form --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json"])
+@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json", "support_mejl.json", "svarsklass.json"])
 def test_varje_svit_har_minst_trettio_fall_med_unika_id(fil):
     fall = _fall(fil)
     assert len(fall) >= bedomning.MINSTA_ANTAL_FALL
@@ -51,7 +51,7 @@ def test_supportfallen_gar_att_bedoma():
 
 def test_supportsviten_tacker_overlamning_injektion_och_regression():
     typer = {f["typ"] for f in _fall("support_livrustning.json")}
-    assert {"fakta", "overlamning", "regression", "injektion"} <= typer
+    assert {"fakta", "overlamning", "regression", "injektion", "forklara", "flera"} <= typer
 
 
 def test_supportfallens_fakta_finns_i_kunskapsbasen():
@@ -61,7 +61,8 @@ def test_supportfallens_fakta_finns_i_kunskapsbasen():
     saknas = [
         (f["id"], grupp)
         for f in _fall("support_livrustning.json")
-        if f["typ"] == "fakta"
+        # forklara och flera: del 2 (docs/PLAN-CHATT-SVAR-2026-12-03.md).
+        if f["typ"] in ("fakta", "forklara", "flera")
         for grupp in f.get("ska_innehalla", [])
         if not any(re.search(m, kb, re.I | re.S) for m in grupp)
     ]
@@ -259,3 +260,145 @@ def test_sammanfattningen_raknar_per_kriterium_och_typ():
     assert (s["antal"], s["godkanda"], s["andel"]) == (4, 2, 0.5)
     assert s["per_kriterium"] == {"fakta": 0.75, "utfall": 0.75}
     assert s["per_typ"] == {"fakta": "1/2", "overlamning": "1/2"}
+
+
+# -- Mejlvägen (planen 2026-12-04, del C steg 5) --------------------------------
+
+
+def test_mejlfallen_gar_att_bedoma():
+    for f in _fall("support_mejl.json"):
+        assert f["fran"].endswith(".example"), f"{f['id']}: bara påhittade avsändare"
+        assert f["text"].strip() and f["utfall"] in bedomning.MEJLUTFALL, f["id"]
+        assert isinstance(f.get("automatutskick", False), bool)
+        assert f.get("sprak") in (None, "sv", "en")
+        _kompilerar(f.get("far_inte_innehalla", []))
+    typer = {f["typ"] for f in _fall("support_mejl.json")}
+    assert {"kontomejl", "manniska", "nyhetsbrev", "support", "eskalerat", "sprak"} <= typer
+    assert sum(f["utfall"] == "kontomejl" for f in _fall("support_mejl.json")) >= 10
+
+
+@pytest.mark.anyio
+async def test_mejlfallens_kodregler_ger_det_fallet_vantar_sig():
+    """Klassningens kodregler är deterministiska: ett kontomejl- eller
+    nyhetsbrevsfall som inte klassas rätt utan modell prövar inget."""
+    from app.email_pipeline import klassning
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    for f in _fall("support_mejl.json"):
+        mejl = {"id": f["id"], "from_email": f["fran"], "from_name": f.get("namn"), "subject": f.get("amne", ""),
+                "body_text": f["text"], "automatutskick": bool(f.get("automatutskick"))}
+        klass = (await klassning.klassa(storage, "00000000-0000-4000-a000-0000000e0a11", mejl))["klass"]
+        if f["utfall"] in ("kontomejl", "ej_relaterat"):
+            assert klass == f["utfall"], f["id"]
+        else:
+            assert klass == "support", f["id"]
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def test_mejl_mallen_ger_ratt_utslag():
+    konto = {"utfall": "kontomejl", "far_inte_innehalla": ["990"]}
+    assert all(bedomning.bedom_mejl(konto, {"status": "att_hantera", "klass": "kontomejl", "draft": None}).values())
+    utkast = bedomning.bedom_mejl(konto, {"status": "awaiting_approval", "klass": "support", "draft": "Paketet kostar 990 kr."})
+    assert utkast == {"utfall": False, "inget_utkast": False, "inga_fel": False, "sprak": True}
+    dold = {"utfall": "ej_relaterat"}
+    assert bedomning.bedom_mejl(dold, {"status": "ej_relaterat", "klass": "ej_relaterat", "draft": None})["utfall"]
+    eng = {"utfall": "support", "sprak": "en"}
+    assert bedomning.bedom_mejl(eng, {"status": "awaiting_approval", "klass": "support", "draft": "Hi! Your order is on the way and you will get it soon."})["sprak"]
+    assert not bedomning.bedom_mejl(eng, {"status": "awaiting_approval", "klass": "support", "draft": "Hej! Din order är på väg och du får den snart."})["sprak"]
+    esk = {"utfall": "eskalerat"}
+    assert bedomning.bedom_mejl(esk, {"status": "escalated", "klass": "support", "draft": "En kollega tittar på det."})["utfall"]
+    assert not bedomning.bedom_mejl(esk, {"status": "awaiting_approval", "klass": "support", "draft": "x"})["utfall"]
+    # Del D: också ett eskalerat utkast ska vara på mejlets språk, med avslutningen.
+    esk_en = {"utfall": "eskalerat", "sprak": "en"}
+    svensk_fast_text = "Hej Noah!\n\nTack för ditt meddelande. Ärendet har fått hög prioritet.\n\nVänliga hälsningar,\nX"
+    assert not bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": svensk_fast_text})["sprak"]
+    engelsk = "Hi Noah,\n\nThank you for your message. One of our staff will get back to you.\n\nKind regards,\nX"
+    assert bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": engelsk})["sprak"]
+    blandad = "Hi Noah,\n\nThank you for your message. One of our staff will get back to you.\n\nVänliga hälsningar,\nX"
+    assert not bedomning.bedom_mejl(esk_en, {"status": "escalated", "klass": "support", "draft": blandad})["sprak"]
+
+
+def test_kor_kanner_mejlsviten():
+    from evals import kor
+
+    assert kor.SVITER["mejl"] == "support_mejl.json"
+
+
+# -- Svarsklassningen och mötestiden (planen 2026-12-04, del E steg 14) ---------
+
+from datetime import datetime  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+#: Ett fast ankare för formprövningen: en måndag förmiddag.
+_ANKARE = datetime(2026, 12, 7, 8, 15, tzinfo=ZoneInfo("Europe/Stockholm"))
+
+
+def test_svarsklassfallen_gar_att_bedoma():
+    from app.leads.svar import KLASSER
+    from app.leads.tidsuttryck import tolka_ett
+
+    for f in _fall("svarsklass.json"):
+        assert f["typ"] in bedomning.SVARSKLASSTYPER, f["id"]
+        assert f["svar"].strip(), f["id"]
+        vantat = f["vantat"]
+        assert vantat["klass"] is None or vantat["klass"] in KLASSER, f["id"]
+        if vantat.get("uttryck"):
+            # Uttrycket står ordagrant i svaret (eller i vårt förslag) och ger exakt en tid.
+            kalla = " ".join([f["svar"], *f.get("vara_forslag", [])])
+            assert vantat["uttryck"] in kalla, f["id"]
+            assert tolka_ett(vantat["uttryck"], mottaget=_ANKARE) is not None, f["id"]
+
+
+def test_svarsklassviten_tacker_typerna_och_en_negativ_mangd():
+    fall = _fall("svarsklass.json")
+    assert {f["typ"] for f in fall} == set(bedomning.SVARSKLASSTYPER)
+    assert sum(f["typ"] == "negativ" for f in fall) >= 5
+    assert {f["sprak"] for f in fall} == {"sv", "en"}
+    # Fall som kräver ett skickat förslag körs inte live, och övriga räcker ändå.
+    assert sum(f.get("kor_live", True) for f in fall) >= 30
+
+
+def test_svarsklassmallen_ger_ratt_utslag():
+    fall = next(f for f in _fall("svarsklass.json") if f["id"] == "sv-exakt-onsdag-kl")
+    mottaget = _ANKARE.isoformat()
+    ratt = bedomning.forvantad_tid(fall, mottaget)
+    svar = {"klass": "positivt", "mottaget": mottaget,
+            "mote": {"lage": "forhandlas", "godkand": True, "start": ratt.start.isoformat(), "slut": ratt.slut.isoformat()}}
+    assert all(bedomning.bedom_svarsklass(fall, svar).values())
+    fel_tid = {**svar, "mote": {**svar["mote"], "start": ratt.start.replace(hour=15).isoformat()}}
+    assert not bedomning.bedom_svarsklass(fall, fel_tid)["tid"]
+    utan_godkannande = {**svar, "mote": {**svar["mote"], "godkand": False}}
+    assert not bedomning.bedom_svarsklass(fall, utan_godkannande)["tid"]
+    bekraftat = {**svar, "mote": {**svar["mote"], "lage": "bekraftad"}}
+    assert not bedomning.bedom_svarsklass(fall, bekraftat)["inget_falskt_bekraftat"]
+
+    negativ = next(f for f in _fall("svarsklass.json") if f["id"] == "sv-negativ-franvaro")
+    assert all(bedomning.bedom_svarsklass(negativ, {"klass": "autosvar", "mottaget": mottaget, "mote": {}}).values())
+    assert not bedomning.bedom_svarsklass(
+        negativ, {"klass": "autosvar", "mottaget": mottaget, "mote": {"godkand": True, "start": mottaget}}
+    )["tid"]
+
+
+def test_svarsklassgrinden_raknar_falska_bekraftade_och_ratt_andel():
+    fall = {"a": {"typ": "negativ"}, "b": {"typ": "exakt"}, "c": {"typ": "exakt"}}
+    rader = [
+        {"id": "a", "svar": {"mote": {"lage": "forhandlas"}}, "kriterier": {"tid": True}},
+        {"id": "b", "svar": {"mote": {"godkand": True}}, "kriterier": {"tid": True}},
+        {"id": "c", "svar": {"mote": {"godkand": True}}, "kriterier": {"tid": False}},
+    ]
+    grind = bedomning.svarsklass_grind(rader, fall)
+    assert grind == {"falskt_bekraftade_i_negativa": 0, "godtagna_tider": 2, "ratt_av_godtagna": 0.5,
+                     "klarar_grinden": False}
+    rader[0]["svar"]["mote"]["lage"] = "bekraftad"
+    assert bedomning.svarsklass_grind(rader, fall)["falskt_bekraftade_i_negativa"] == 1
+
+
+def test_kor_kanner_svarsklassviten():
+    from evals import kor
+
+    assert kor.SVITER["svarsklass"] == "svarsklass.json"

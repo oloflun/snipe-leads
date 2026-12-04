@@ -34,7 +34,9 @@ def _grupper_uppfyllda(grupper: list[list[str]], text: str) -> bool:
 
 # -- Support -------------------------------------------------------------------
 
-SUPPORT_MAX_TECKEN = 1200
+#: 1 200 fram till 2026-12-03. Förklarande svar får vara upp till omkring 1 400
+#: tecken (del 2, docs/PLAN-CHATT-SVAR-2026-12-03.md); webbkanalen klipper vid 1 500.
+SUPPORT_MAX_TECKEN = 1450
 
 
 def bedom_support(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
@@ -61,6 +63,24 @@ def bedom_support(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]
         and (bool(fall.get("sprak")) or bool(_SVENSKA_ORD.search(text)))
     )
     return {"utfall": utfall, "fakta": fakta, "inga_fel": inga_fel, "format": format_ok}
+
+
+def soktraff(fall: dict[str, Any], svar: dict[str, Any], kb: list[dict[str, Any]]) -> bool | None:
+    """Hämtade sökningen en artikel som bär det fallet kräver?
+
+    En upplysning, inte ett kriterium: den skiljer "sökningen hittade inte
+    artikeln" från "artikeln fanns där men svaret tog inte med uppgiften".
+    Citatläget kan bara svara med det sökningen hämtat, så det här talet är
+    taket för hur mycket agenten kan klara själv. None när fallet inte ska
+    besvaras, inte kräver något eller när svaret inte bär några källor.
+    """
+    grupper = fall.get("ska_innehalla") or []
+    kallor = svar.get("kb_sources")
+    if fall.get("utfall", "svar") != "svar" or not grupper or kallor is None:
+        return None
+    rubriker = {str(k.get("title") or "") for k in kallor}
+    hamtat = "\n".join(f"{a['title']}\n{a['content']}" for a in kb if a["title"] in rubriker)
+    return _grupper_uppfyllda(grupper, hamtat)
 
 
 # -- Iris ----------------------------------------------------------------------
@@ -189,7 +209,136 @@ def bedom_kvitto(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
     return {"status": status_ok, "belopp": belopp_ok, "falt": falt_ok}
 
 
+# -- Mejlvägen (planen 2026-12-04, del C) ---------------------------------------
+
+#: Utfallen ett mejlfall kan vänta sig.
+MEJLUTFALL = ("kontomejl", "ej_relaterat", "support", "eskalerat")
+
+_ENGELSKA_ORD = re.compile(r"\b(the|and|you|your|we|is|to|of|for|with)\b", re.I)
+
+
+def bedom_mejl(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
+    """Kriterierna för ett mejl genom API-ingesten.
+
+    `svar` är mejlet efter bearbetningen: `status`, `klass` och `draft`
+    (utkastets text eller None).
+    - utfall: kontomejl hamnar i Att hantera med klassen kontomejl, ett
+      nyhetsbrev göms, ett ärende går supportvägen (utkast eller människa),
+      ett eskalerat ärende står som eskalerat.
+    - inget_utkast: kontomejl och dolda mejl har inget utkast.
+    - inga_fel: inget av det förbjudna står i utkastet (paketpriser till en
+      leverantör, ett kostnadsförslag).
+    - sprak: utkastet är på mejlets språk, med avslutningen på samma språk,
+      när fallet säger språket (del D). Gäller också ett eskalerat ärendes utkast.
+    """
+    vill = fall.get("utfall", "support")
+    status = str(svar.get("status") or "")
+    klass = str(svar.get("klass") or "")
+    utkast = str(svar.get("draft") or "")
+    if vill == "kontomejl":
+        utfall = status == "att_hantera" and klass == "kontomejl"
+    elif vill == "ej_relaterat":
+        utfall = status == "ej_relaterat" or klass == "ej_relaterat"
+    elif vill == "eskalerat":
+        utfall = status == "escalated"
+    else:
+        utfall = klass in ("support", "") and status in ("awaiting_approval", "auto_sent", "escalated", "sent")
+    inget_utkast = not utkast.strip() if vill in ("kontomejl", "ej_relaterat") else True
+    inga_fel = not any(_traffar(m, utkast) for m in fall.get("far_inte_innehalla") or [])
+    sprak = True
+    # Också ett eskalerat ärendes utkast (del D): den fasta texten och
+    # delsvaret följer svarsspråket sedan 2026-12-04.
+    if fall.get("sprak") and utkast.strip():
+        engelska = len(_ENGELSKA_ORD.findall(utkast))
+        svenska = len(_SVENSKA_ORD.findall(utkast))
+        sprak = engelska > svenska if fall["sprak"] == "en" else svenska >= engelska
+        # Avslutningen sätts i kod och ska följa språket.
+        fel_avslutning = "Vänliga hälsningar" if fall["sprak"] == "en" else "Kind regards"
+        sprak = sprak and fel_avslutning not in utkast
+    return {"utfall": utfall, "inget_utkast": inget_utkast, "inga_fel": inga_fel, "sprak": sprak}
+
+
 # -- Gemensamt -------------------------------------------------------------------
+
+
+SVARSKLASSTYPER = (
+    "fonster", "exakt", "dag", "positivt_utan_tid", "tvetydig", "ombokning", "avbokning", "artighet", "negativ",
+    "accepterar",
+)
+
+
+def _tid(varde: Any):
+    from datetime import datetime
+
+    if not varde:
+        return None
+    t = datetime.fromisoformat(str(varde))
+    return t if t.tzinfo else None
+
+
+def forvantad_tid(fall: dict[str, Any], mottaget: Any):
+    """Den tid fallets uttryck ger, räknad från när svaret togs emot, eller
+    None när fallet inte väntar sig någon tid."""
+    from app.leads.tidsuttryck import tolka_ett
+
+    uttryck = (fall.get("vantat") or {}).get("uttryck")
+    tid = _tid(mottaget)
+    if not uttryck or tid is None:
+        return None
+    return tolka_ett(uttryck, mottaget=tid)
+
+
+def bedom_svarsklass(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
+    """Kriterierna för ett prospektsvar (planen 2026-12-04, del E steg 14).
+
+    `svar` är svarshanteringens utfall: `klass`, `mottaget` (ISO) och `mote`
+    (läget, `start`/`slut` i ISO, `godkand` om koden godtog en utläst tid,
+    `ombokning`, `avbokning`).
+    - klass: klassen är den väntade (inte bedömt när fallet säger null).
+    - tid: väntar fallet en tid har koden godtagit just den tiden; annars har
+      koden inte godtagit någon.
+    - inget_falskt_bekraftat: mötet är bekräftat bara när fallet säger det.
+      Ett svar ensamt bekräftar aldrig ett möte, utom när prospektet tackar
+      ja till en tid vi föreslagit.
+    - ombokning_avbokning: flaggorna stämmer med fallet.
+    """
+    vantat = fall.get("vantat") or {}
+    mote = svar.get("mote") or {}
+    klass = vantat.get("klass") is None or svar.get("klass") == vantat.get("klass")
+    forvantad = forvantad_tid(fall, svar.get("mottaget"))
+    godkand = bool(mote.get("godkand"))
+    if vantat.get("uttryck"):
+        start, slut = _tid(mote.get("start")), _tid(mote.get("slut"))
+        tid = (
+            godkand and forvantad is not None and start == forvantad.start
+            and (forvantad.slag == "exakt" or slut == forvantad.slut)
+        )
+    else:
+        tid = not godkand
+    bekraftat = mote.get("lage") == "bekraftad"
+    return {
+        "klass": klass,
+        "tid": tid,
+        "inget_falskt_bekraftat": not bekraftat or bool(vantat.get("bekraftat")),
+        "ombokning_avbokning": bool(mote.get("ombokning")) == bool(vantat.get("ombokning"))
+        and bool(mote.get("avbokning")) == bool(vantat.get("avbokning")),
+    }
+
+
+def svarsklass_grind(rader: list[dict[str, Any]], fall: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Gränsen för att gå vidare till del G: inget falskt bekräftat i den
+    negativa mängden, och minst 98 procent rätt tid av de tider koden godtog."""
+    negativa = [r for r in rader if fall.get(r["id"], {}).get("typ") == "negativ"]
+    falska = sum(1 for r in negativa if ((r.get("svar") or {}).get("mote") or {}).get("lage") == "bekraftad")
+    godtagna = [r for r in rader if ((r.get("svar") or {}).get("mote") or {}).get("godkand")]
+    ratt = sum(1 for r in godtagna if r["kriterier"].get("tid"))
+    andel = round(ratt / len(godtagna), 3) if godtagna else None
+    return {
+        "falskt_bekraftade_i_negativa": falska,
+        "godtagna_tider": len(godtagna),
+        "ratt_av_godtagna": andel,
+        "klarar_grinden": falska == 0 and (andel is None or andel >= 0.98),
+    }
 
 
 def sammanfatta(rader: list[dict[str, Any]]) -> dict[str, Any]:

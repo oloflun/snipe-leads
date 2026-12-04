@@ -22,13 +22,14 @@ import { AgentMenu } from "@/components/snajp/AgentMenu";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Rail, RailRad } from "@/components/shell/Rail";
 import type { RailNavItem } from "@/components/shell/Rail";
-import { signOut } from "@/lib/actions/auth";
+import { loggaUtOchOppna } from "@/components/dashboard/DashboardContext";
 import { DEMO_NAV, demoSektionsVag } from "@/lib/demo/sektioner";
 import { BytKund } from "@/components/admin/BytKund";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { LasrollBanner } from "@/components/LasrollBanner";
 import { VyVaxel } from "@/components/VyVaxel";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { useNotisantal } from "@/lib/leads/konversationer";
 import { appRoutes, arVilande, produktForInstallningsvag, routesForProducts, tillAdminvag } from "@/lib/routes";
 import type { Scope } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -180,6 +181,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
     isPlatformAdmin
   } = useDashboard();
 
+  // Olästa notiser i Leads (migration 149). Före skalets tidiga retur under
+  // /admin: en hook får inte hoppas över. Där räknar AdminShell själv.
+  const leadsNotiser = useNotisantal(
+    signedIn && !isDemo && !iDemolage(pathname) && !pathname.startsWith("/admin") && products.includes("leads")
+  );
+
   // Entitlement styr menyn, inget annat (Snajp Suite 2026-10-03, se
   // aterstallLage ovan). En meny som döljer poster efter läget gömmer den
   // kontroll man skulle ha tryckt på.
@@ -313,6 +320,10 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             label: t(route.labelKey),
             Icon: RUTT_IKONER[route.href] ?? LayoutDashboard,
             active: aktiv,
+            // Olästa notiser i Leads (migration 149): nya svar, utkast, möten.
+            ...(route.href === "/dashboard/leads"
+              ? { antal: leadsNotiser, antalEtikett: text({ sv: `${leadsNotiser} olästa`, en: `${leadsNotiser} unread` }) }
+              : {}),
             // Läget sätts vid klicket, inte i en effekt på den nya sidan: en
             // effekt hade hunnit rendera målsidan i det gamla läget först, och
             // bytet hade synts som ett hopp.
@@ -422,14 +433,19 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                     <VyVaxel ton="rail" />
                   </div>
                 ) : null}
-                <AgentMenu yta="leads" kontext={`dashboard${pathname ? `:${pathname}` : ""}`} ton="rail" />
+                <AgentMenu
+                  yta="leads"
+                  kontext={`dashboard${pathname ? `:${pathname}` : ""}`}
+                  ton="rail"
+                  hjalp={signedIn && !demolage}
+                />
                 {userEmail && !demolage ? (
                   <p title={userEmail} className="truncate px-1 pt-0.5 text-[0.75rem] text-paper-subtle">{userEmail}</p>
                 ) : null}
               </div>
               <div className="hidden flex-col items-center gap-1 lg:flex lg:flex-row lg:justify-between">
                 {signedIn ? (
-                  <form action={signOut} className="w-full lg:w-auto lg:flex-1">
+                  <form action={loggaUtOchOppna} className="w-full lg:w-auto lg:flex-1">
                     <button
                       type="submit"
                       className="focus-ring flex min-h-11 w-full items-center gap-1.5 rounded-input px-3 text-sm font-medium text-paper-muted transition-colors hover:bg-paper/5 hover:text-paper lg:justify-start"
@@ -482,7 +498,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 {workspaceName}
               </span>
 
-              <AgentMenu yta="leads" kontext={`dashboard${pathname ? `:${pathname}` : ""}`} />
+              <AgentMenu
+                yta="leads"
+                kontext={`dashboard${pathname ? `:${pathname}` : ""}`}
+                hjalp={signedIn && !demolage}
+              />
               <button
                 type="button"
                 onClick={toggleLocale}
@@ -491,11 +511,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 {locale === "sv" ? "EN" : "SV"}
               </button>
 
-              {/* Utloggning. Formulär och inte onClick: signOut är en server
-                  action, och ett formulär gör att den fungerar även innan
-                  JavaScript laddat. */}
+              {/* Utloggning. Sedan kunddemon 2026-11-24 öppnas /login hårt och
+                  de andra flikarna får veta (INV-SEC-014): förra kontots state
+                  får inte följa med till nästa inloggning. */}
               {signedIn ? (
-                <form action={signOut}>
+                <form action={loggaUtOchOppna}>
                   <button
                     type="submit"
                     aria-label={text({ sv: "Logga ut", en: "Sign out" })}
@@ -529,7 +549,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       mot paper och duger aldrig som 13px text — se DESIGN.md
                       om uppmätt kontrast. */}
                   <Link
-                    href="/login"
+                    href="/login?mode=signup"
                     className="focus-ring ml-auto inline-flex min-h-8 items-center rounded-input bg-ink px-3 py-1 text-[13px] font-semibold text-paper transition-colors hover:bg-ink2"
                   >
                     {text({
@@ -566,7 +586,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       href={mejlaOss()}
                       className="ml-auto text-[0.8125rem] font-medium text-warning underline underline-offset-4 hover:text-ink"
                     >
-                      Kontakta oss
+                      {text({ sv: "Kontakta oss", en: "Contact us" })}
                     </a>
                   )}
                 </div>
@@ -615,7 +635,14 @@ export function PageShell({
           <h1 className={cn(rubrikSida, "min-w-0 break-words")}>
             {typeof title === "string" ? title : text(title)}
           </h1>
-          {action ? <div className="shrink-0">{action}</div> : null}
+          {/* En rad med luft emellan, som Sidhuvud (ui.tsx). Rutan var
+              `shrink-0` utan radlayout: Leads fick sökfält, notisknapp och två
+              knappar staplade på höjden, knapparna kant i kant, och rubriken
+              centrerades mot stapeln och hamnade lägre än på andra sidor
+              (uppmätt 2026-11-23). min-w-0 så att raden bryter på smal skärm. */}
+          {action ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">{action}</div>
+          ) : null}
         </div>
         <div className="mt-6">{children}</div>
       </section>

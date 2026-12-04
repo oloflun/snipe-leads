@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDashboardState } from "@/lib/data/dashboard";
-import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
+import { requireSnajpTenant, SnajpTenantError, svarForTenantfel } from "@/lib/snajp/tenant";
 import { SNAJP_SUPPORT_URL } from "../../_lib";
 import { komprimera } from "@/lib/http/komprimera";
+import { LASROLL } from "@/lib/auth/lasroll";
+import { kvittosparr } from "@/lib/crm/kvittosparr";
 
 /**
  * Kvittohanterarens proxy â€” samma skÃ¤l och samma form som bokfÃ¶ringens
@@ -38,11 +40,18 @@ async function vidarebefordra(
   } catch (error) {
     if (error instanceof SnajpTenantError) {
       return NextResponse.json(
-        { error: error.message, kod: error.kod },
+        svarForTenantfel(error),
         { status: error.status }
       );
     }
     throw error;
+  }
+
+  // Läsrollen skriver inget och kundbesöket läser bara, som i kundproxyn (_auth.ts):
+  // kvittomotorn har inget testläge. Assistentens frågor är läsningar (lib/crm/kvittosparr.ts).
+  const sparr = kvittosparr(metod, path.join("/"), { arLasare: tenant.roll === LASROLL, impersonerar: tenant.impersonerar });
+  if (sparr) {
+    return NextResponse.json(sparr.kropp, { status: sparr.status });
   }
 
   const inkommandeTyp = request.headers.get("content-type");

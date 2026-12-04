@@ -1,6 +1,7 @@
 "use server";
 
 import type { BusinessContextInsert } from "@/lib/database.types";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formateraOrgnr, orgnrFel } from "@/lib/orgnr";
 
@@ -8,10 +9,17 @@ import { formateraOrgnr, orgnrFel } from "@/lib/orgnr";
  * Bolagsfälten är fyra, inte åtta — de gamla åtta var förifyllda med påhittade
  * värden som gick att skicka in rakt av (se OnboardingWizard, som ärvde
  * lärdomen). Sedan 2026-09-20 bär flödet dessutom bransch, kontaktperson och
- * paketval, och sedan 2026-09-30 leadsagentens målgrupp — i fem steg, se
- * components/auth/OnboardingWizard.tsx.
+ * paketval, sedan 2026-09-30 leadsagentens målgrupp och sedan 2026-11-23
+ * röstdokumentet — i sex steg, se components/auth/OnboardingWizard.tsx.
  */
 export type OnboardingInput = {
+  /**
+   * Företagets namn. Blir arbetsytans namn och därmed kundens namn i
+   * backenden, som står i sidfoten på varje utskick. Utan fältet hette
+   * arbetsytan "<kontots namn> workspace" (signup-triggern), och det var det
+   * namnet mottagarna fick se (uppmätt 2026-11-18).
+   */
+  foretag: string;
   orgnr: string;
   webbplats: string;
   produkt: string;
@@ -26,6 +34,12 @@ export type OnboardingInput = {
    * erbjudande per stycke. Valfritt.
    */
   erbjudanden?: string;
+  /**
+   * Röstdokumentet ur steget Röst och ton: hur agenterna ska låta. Förifyllt med
+   * utkastet i lib/snajp/standard.ts och ändrat av kunden (Anton 2026-11-23).
+   * Tomt betyder att utkastet gäller.
+   */
+  rost?: string;
   /**
    * Målgruppssteget — leads-agentens grundfilter, som råa fältvärden
    * (kommaseparerade listor, tal som text). Tolkas här, på serversidan, och
@@ -120,6 +134,27 @@ function normaliseraWebbplats(rå: string): string {
   return /^https?:\/\//i.test(text) ? text : `https://${text}`;
 }
 
+/**
+ * En adress som går att slå upp: en punkt i värdnamnet och inga mellanslag.
+ * Mer än så prövas inte här. Att sajten svarar visar sig när agenten läser den.
+ */
+function arWebbadress(adress: string): boolean {
+  try {
+    const { hostname } = new URL(adress);
+    return hostname.includes(".") && !hostname.endsWith(".");
+  } catch {
+    return false;
+  }
+}
+
+/** "41101" och "411 01" → "411 01". Allt annat → null. */
+function postnummer(rå: string): string | null {
+  const siffror = (rå ?? "").replace(/\s/g, "");
+  return /^\d{5}$/.test(siffror) ? `${siffror.slice(0, 3)} ${siffror.slice(3)}` : null;
+}
+
+const EPOST = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** "Göteborg, Mölndal" → ["Göteborg", "Mölndal"]. Taket är backendens (25). */
 function kommalista(rå: string | undefined): string[] {
   return (rå ?? "")
@@ -164,9 +199,12 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     try {
       await sqlAsUser(user.id, "select public.ensure_workspace_for_current_user()");
     } catch (repairError) {
+      // Databasens feltext hör hemma i loggen, inte under formuläret.
+      console.error("onboarding: arbetsytan kunde inte lagas:", repairError);
       return {
         success: false,
-        error: `Ditt konto saknar en arbetsyta och kunde inte repareras: ${(repairError as Error).message}`
+        error:
+          "Ditt konto saknar en arbetsyta, och vi kunde inte lägga upp den automatiskt. Logga ut och in igen. Hjälper inte det, hör av dig till oss så löser vi det."
       };
     }
     profile = await getProfileForUser(user.id);
@@ -186,11 +224,22 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     return { success: false, error: orgnrProblem };
   }
 
+  const foretag = (input.foretag ?? "").replace(/\s+/g, " ").trim();
+  if (foretag.length < 2 || foretag.length > 80) {
+    return { success: false, error: "Fyll i företagets namn." };
+  }
+
   const webbplats = normaliseraWebbplats(input.webbplats);
   if (!webbplats) {
     return {
       success: false,
       error: "Fyll i webbplatsen. Det är den agenterna läser för att förstå er."
+    };
+  }
+  if (!arWebbadress(webbplats)) {
+    return {
+      success: false,
+      error: "Webbadressen går inte att läsa. Skriv den som exempel.se."
     };
   }
 
@@ -203,6 +252,8 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   }
 
   const fokus = input.fokus.trim();
+  // Samma tak som röstdokumentet har i backenden (SoulRequest, 4000 tecken).
+  const rost = (input.rost ?? "").trim().slice(0, 4000);
   // Ett erbjudande per stycke (tom rad emellan), högst fem, som i Leads › Erbjudanden.
   const erbjudanden = (input.erbjudanden ?? "")
     .split(/\n\s*\n/)
@@ -241,7 +292,7 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   if (!kontaktNamn) {
     return { success: false, error: "Fyll i vem som är kontaktperson hos er." };
   }
-  if (!kontaktMejl.includes("@")) {
+  if (!EPOST.test(kontaktMejl)) {
     return { success: false, error: "Fyll i kontaktpersonens e-postadress." };
   }
   const kontaktRoll = (input.kontaktRoll ?? "").trim();
@@ -261,13 +312,18 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   // testarbetsytor av samma skäl som organisationsnumret — ett obligatoriskt
   // fält utan riktigt bolag bakom fylls med påhitt.
   const faktGata = (input.faktureringsadress?.gata ?? "").trim();
-  const faktPostnr = (input.faktureringsadress?.postnummer ?? "").trim();
+  const faktPostnrRa = (input.faktureringsadress?.postnummer ?? "").trim();
+  const faktPostnr = postnummer(faktPostnrRa);
   const faktOrt = (input.faktureringsadress?.ort ?? "").trim();
-  if (!input.testkund && (!faktGata || !faktPostnr || !faktOrt)) {
+  if (!input.testkund && (!faktGata || !faktPostnrRa || !faktOrt)) {
     return {
       success: false,
-      error: "Fyll i faktureringsadressen — dit går fakturan efter gratisperioden."
+      error: "Fyll i faktureringsadressen. Dit går fakturan efter gratisperioden."
     };
+  }
+  // "abc" gick igenom som postnummer till 2026-11-18 och hamnade på fakturan.
+  if (!input.testkund && !faktPostnr) {
+    return { success: false, error: "Postnumret ska ha fem siffror." };
   }
   const faktureringsadress =
     faktGata && faktPostnr && faktOrt ? `${faktGata}, ${faktPostnr} ${faktOrt}` : null;
@@ -288,6 +344,8 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   const payload: BusinessContextInsert = {
     workspace_id: profile.workspace_id,
     product: [
+      // "Vårt", som branschraden nedan: säljarens namn, inte ett målfilter.
+      `Vårt företag: ${foretag}`,
       input.testkund
         ? "Organisationsnummer: — (TESTARBETSYTA, inget riktigt bolag)"
         : `Organisationsnummer: ${formateraOrgnr(input.orgnr)}`,
@@ -298,7 +356,7 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
       `Vad vi säljer: ${produkt}`,
       fokus ? `Särskilt fokus: ${fokus}` : null,
       // Står här också: affärskontexten tappas aldrig, även om erbjudande-
-      // inställningarna inte hann skrivas (testarbetsytor får dem inte alls).
+      // inställningarna inte hann skrivas.
       ...erbjudanden.map((e, i) => `Vårt erbjudande i utskicken${erbjudanden.length > 1 ? ` ${i + 1}` : ""}: ${e}`),
       // Kontaktpersonen står i texten OCKSÅ när CRM-skrivningen lyckas:
       // affärskontexten är det lager som aldrig tappas bort, och admin-
@@ -333,7 +391,27 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     const { sparaBusinessContext } = await import("@/lib/data/business-context");
     await sparaBusinessContext(user.id, payload);
   } catch (error) {
-    return { success: false, error: (error as Error).message };
+    console.error("onboarding: företagsuppgifterna kunde inte sparas:", error);
+    return {
+      success: false,
+      error: "Uppgifterna gick inte att spara just nu. Försök igen om en stund. Det du fyllt i ligger kvar."
+    };
+  }
+
+  /**
+   * Arbetsytan får företagets namn, FÖRE tenanten skapas nedan: backendens
+   * kundnamn tas ur arbetsytans namn (lib/snajp/provisionering.ts) och står i
+   * sidfoten på varje utskick.
+   *
+   * Genom en RPC (migration 120), som paketbytet nedan: `workspaces` har
+   * radskydd utan uppdateringsregel, så en vanlig UPDATE träffar noll rader
+   * utan att fela. Fäller inte onboardingen: saknas funktionen i en miljö där
+   * migrationen inte hunnit köras står signup-namnet kvar, och felet loggas.
+   */
+  try {
+    await sqlAsUser(user.id, "select public.set_workspace_name($1)", [foretag]);
+  } catch (error) {
+    console.error("[onboarding] kunde inte sätta arbetsytans namn:", error);
   }
 
   /**
@@ -380,132 +458,158 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   }
 
   /**
-   * Testarbetsytan får en EGEN backend-tenant (migration 040).
+   * Arbetsytan får sin backend-kund här, och det kunden just skrev blir
+   * STANDARDINSTÄLLNINGAR i backenden (lib/snajp/standard.ts):
+   * produktbeskrivningen agenten faktiskt läser (`context_docs` med kind
+   * `product_marketing`, inte `business_contexts`), röstdokumentet, målgruppen
+   * och erbjudandena.
    *
-   * Den delade `testkund`-tenanten finns kvar som fallback och beskrivs nedan.
-   * Skälet att den inte längre är förstahandsvalet: delad tenant = delad
-   * kunskapsbas, och en testkunds villkor kunde grunda ett svar till en annan
-   * testkunds kund.
+   * Tre vägar, valda i lib/snajp/kopplingsvag.ts:
    *
-   * Utan det här är bypassen halvfärdig. Uppmätt mot dev-deployen 2026-08-19:
-   * den nyskapade testkunden mötte 409 på Kontroll, Kundtjänst och Röst,
-   * eftersom `requireSnajpTenant()` härleder kunden ur `workspaces.slug` och
-   * den var null. En testkund som inte kan använda produkten testar ingenting.
+   *  - Testarbetsytan får en EGEN tenant (`testkund-<8>`, migration 040). Den
+   *    delade `testkund`-tenanten (migration 038) betydde delad inkorg, delad
+   *    kunskapsbas och delat röstdokument: ett svar till en testkunds kund
+   *    kunde grundas i en annan testkunds villkor, och grundningsgrinden ser
+   *    en träff utan att se att artikeln kom från fel företag. Den delade
+   *    tenanten finns kvar som reserv när backenden inte svarar.
+   *  - En riktig kund får sin (`kund-<8>`, migration 061). Före den lämnade en
+   *    vanlig registrering `workspaces.slug` som null, och
+   *    `requireSnajpTenant()` svarade 409 på varje inloggad yta tills någon
+   *    körde `scripts/onboard_tenant.py` för hand.
+   *  - En arbetsyta som REDAN har en kund behåller den, vad testrutan än
+   *    säger. Ett anrop genom proxyn från en annan flik kan ha kopplat den
+   *    (`requireSnajpTenant()`). Uppmätt för riktiga kunder i development
+   *    2026-11-18, och för en testarbetsyta i produktion 2026-11-23: testvägen
+   *    togs ändå, `link_test_tenant` nekade, felet svaldes, och
+   *    webbplatsskanningen, målgruppen och erbjudandena skrevs aldrig.
    *
-   * Bara för testarbetsytor. En RIKTIG kund kopplas av
-   * `scripts/onboard_tenant.py` till en EGEN tenant — en delad tenant betyder
-   * delad inkorg och delad kunskapsbas, vilket är rätt för ett test och
-   * oacceptabelt för en kund.
-   *
-   * Villkorad på att slug är tom: en workspace som redan pekar på en kund rörs
-   * aldrig härifrån, hur rutan än kryssas.
+   * Fäller inte onboardingen. Affärskontexten är sparad, och
+   * `requireSnajpTenant()` gör om kopplingen vid första sidladdningen om
+   * backenden sov just nu.
    */
-  if (input.testkund) {
-    try {
-      // EGEN tenant per testarbetsyta, skapad i drift.
-      //
-      // Den delade `testkund`-tenanten (migration 038) betydde delad inkorg,
-      // delad kunskapsbas och delat röstdokument. Med flera testkunder växte
-      // basen med policys från olika bolag, och ett svar till kund A kunde
-      // grundas i kund B:s villkor — grundningsgrinden ser en träff, den kan
-      // inte se att artikeln kom från fel företag.
-      //
-      // Backenden skapar tenanten (`POST /api/keys`), och nyckeln sparas i
-      // `workspace_tenant_keys` genom en security definer-funktion. Migration
-      // 040 förklarar varför den inte får ligga i `workspaces`.
-      const tenant = await skapaTesttenant(payload.workspace_id, `Testarbetsyta ${webbplats}`);
-      const kopplad = await sqlAsUser<{ ok: boolean }>(
+  /** Arbetsytans nyckel. Webbplatsskanningen startas med den. */
+  let tenantNyckel: string | null = null;
+  const testkund = Boolean(input.testkund);
+  try {
+    const { getWorkspaceForUser } = await import("@/lib/workspace");
+    const { kopplingsvag } = await import("@/lib/snajp/kopplingsvag");
+    const { fyllStandardinstallningar, sakerstallKundtenant } = await import("@/lib/snajp/provisionering");
+    // Samma fyra fält som `Kundunderlag`. Payloaden ovan är redan den text
+    // kunden skrev, så en omläsning ur databasen hade bara varit en extra tur
+    // och retur för samma sak.
+    const underlag = {
+      product: payload.product,
+      target_audience: payload.target_audience,
+      offer: payload.offer,
+      cta: payload.cta
+    };
+    const workspace = await getWorkspaceForUser(user.id);
+    const vag = kopplingsvag(workspace?.slug, testkund);
+    let slug = workspace?.slug ?? null;
+
+    if (workspace && vag === "kundtenant") {
+      // Tålmodigt (`true`): uppstarten får vänta ut en kallstartande backend.
+      // Det är enda tillfället kunden faktiskt väntar på att bli upplagd.
+      const kopplad = await sakerstallKundtenant(
         user.id,
-        "select public.link_test_tenant($1, $2, $3) as ok",
-        [tenant.slug, tenant.tenantId, tenant.apiKey]
+        workspace,
+        underlag,
+        true,
+        malgrupp,
+        erbjudanden,
+        rost
       );
-      if (!kopplad[0]?.ok) {
-        throw new Error("link_test_tenant nekade kopplingen (arbetsytan hade redan en kund?).");
+      tenantNyckel = kopplad?.apiKey ?? null;
+      slug = kopplad?.slug ?? null;
+    } else if (workspace) {
+      if (vag === "testtenant") {
+        // Backenden skapar tenanten (`POST /api/keys`), och nyckeln sparas i
+        // `workspace_tenant_keys` genom en security definer-funktion.
+        // Migration 040 förklarar varför den inte får ligga i `workspaces`.
+        // Företagets namn, inte "Testarbetsyta <webbadress>": namnet står i
+        // Iris prompt och signatur (kunddemon 2026-11-24). Testmärket bärs av
+        // sluggen och is_demo. Ingen exempelbas (exempel_kb): webbplatsen är
+        // obligatorisk, och kundens bas kommer ur skanningen nedan.
+        const tenant = await skapaTesttenant(payload.workspace_id, foretag);
+        // Nekas kopplingen hann en parallell begäran före. Nyckeln som då står
+        // i tabellen är den rätta, och den läses strax nedan.
+        await sqlAsUser(user.id, "select public.link_test_tenant($1, $2, $3)", [
+          tenant.slug,
+          tenant.tenantId,
+          tenant.apiKey
+        ]);
       }
-    } catch (error) {
-      // Kopplingen får inte fälla onboardingen. Affärskontexten är sparad, och
-      // en okopplad testyta ger ett ärligt 409 med instruktion — att slänga
-      // bort ett lyckat sparande för det vore sämre.
-      //
-      // Fallbacken är den GAMLA delade tenanten. Den är sämre (delad
-      // kunskapsbas) men fungerande, och alternativet — en arbetsyta som inte
-      // kan användas alls — är sämre än så. Att den användes syns på att
-      // workspacets slug är `testkund` utan suffix.
-      console.error("[onboarding] kunde inte skapa egen testtenant:", error);
+      // Nyckeln hämtas direkt och inte via requireSnajpTenant(): den läser
+      // arbetsytans kontext genom React-cachen, som delas med renderingen av
+      // omdirigeringen nedan. Med den vägen visade sidan ett tomt steg 1
+      // efter inskickningen i stället för översikten (uppmätt 2026-11-18).
+      const nycklar = await sqlAsUser<{ nyckel: string | null }>(
+        user.id,
+        "select public.tenant_api_key_for_current_workspace() as nyckel"
+      );
+      tenantNyckel = nycklar[0]?.nyckel ?? null;
+      if (!tenantNyckel) {
+        throw new Error(`arbetsytan ${slug ?? workspace.id} saknar sparad nyckel efter kopplingen`);
+      }
+      // Skriver bara tomma fält och förvalen, så inget kunden redan ändrat
+      // skrivs över.
+      await fyllStandardinstallningar(tenantNyckel, workspace, underlag, malgrupp, erbjudanden, rost);
+    }
+
+    // Kundregistret (Admin → Kunder → Data) fylls direkt vid onboarding —
+    // lanseringshandoffens beställning 2026-09-20. Fail-soft: se
+    // lib/snajp/kundregister.ts. Sluggen kommer ur kopplingen, aldrig ur
+    // klienten. Inte för testarbetsytor: där finns inget bolag att registrera.
+    if (slug && !testkund) {
+      const { registreraKunduppgifter } = await import("@/lib/snajp/kundregister");
+      await registreraKunduppgifter(slug, {
+        orgnr: formateraOrgnr(input.orgnr),
+        faktureringsadress,
+        kontakt: {
+          namn: kontaktNamn,
+          roll: kontaktRoll || null,
+          mejl: kontaktMejl,
+          telefon: kontaktTelefon || null
+        }
+      });
+    }
+  } catch (error) {
+    console.error("[onboarding] kunde inte koppla arbetsytans tenant:", error);
+    if (testkund && !tenantNyckel) {
+      // Reserven är den GAMLA delade tenanten. Den är sämre (delad
+      // kunskapsbas) men fungerande, och alternativet, en arbetsyta som inte
+      // kan användas alls, är sämre än så. Att den användes syns på att
+      // arbetsytans slug är `testkund` utan suffix.
       try {
         await sqlAsUser(user.id, "select public.link_testkund_workspace()");
       } catch (fallbackError) {
         console.error("[onboarding] kunde inte koppla testarbetsytan:", fallbackError);
       }
     }
-  } else {
-    /**
-     * RIKTIGA kunder får också sin tenant här, sedan migration 061.
-     *
-     * Tidigare gjorde de inte det: en vanlig registrering lämnade
-     * `workspaces.slug` som null, och `requireSnajpTenant()` svarade 409 på
-     * varje inloggad yta tills någon av oss körde `scripts/onboard_tenant.py`
-     * för hand. Produkten var alltså oanvändbar för varje ny kund fram till
-     * nästa gång vi tittade — översikten visade streck, röstdokumentet
-     * "Kunde inte hämta", och målgruppssidan ett meddelande om databaskolumner.
-     *
-     * Samtidigt blir det kunden just skrev till STANDARDINSTÄLLNINGAR i
-     * backenden: produktbeskrivningen är den agenten faktiskt läser
-     * (`context_docs` med kind `product_marketing`, inte `business_contexts`),
-     * och röstdokument och målgrupp får ett utkast att ändra i stället för ett
-     * tomt fält. Se lib/snajp/standard.ts för vad som fylls i och vad som med
-     * flit lämnas tomt.
-     *
-     * Fäller inte onboardingen. Affärskontexten är sparad, och
-     * `requireSnajpTenant()` gör om samma koppling vid första sidladdningen om
-     * backenden sov just nu.
-     */
-    try {
-      const { sakerstallKundtenant } = await import("@/lib/snajp/provisionering");
-      const { getWorkspaceForUser } = await import("@/lib/workspace");
-      const workspace = await getWorkspaceForUser(user.id);
-      if (workspace && !workspace.slug) {
-        // Samma fyra fält som `Kundunderlag` — payloaden ovan är redan den
-        // text kunden skrev, så en omläsning ur databasen hade bara varit en
-        // extra tur och retur för samma sak.
-        const kopplad = await sakerstallKundtenant(
-          user.id,
-          workspace,
-          {
-            product: payload.product,
-            target_audience: payload.target_audience,
-            offer: payload.offer,
-            cta: payload.cta
-          },
-          // Tålmodigt: uppstarten får vänta ut en kallstartande backend. Det är
-          // enda tillfället kunden faktiskt väntar på att bli upplagd.
-          true,
-          malgrupp,
-          erbjudanden
-        );
-
-        // Kundregistret (Admin → Kunder → Data) fylls direkt vid onboarding —
-        // lanseringshandoffens beställning 2026-09-20. Fail-soft: se
-        // lib/snajp/kundregister.ts. Sluggen kommer ur provisioneringen,
-        // aldrig ur klienten.
-        if (kopplad?.slug) {
-          const { registreraKunduppgifter } = await import("@/lib/snajp/kundregister");
-          await registreraKunduppgifter(kopplad.slug, {
-            orgnr: formateraOrgnr(input.orgnr),
-            faktureringsadress,
-            kontakt: {
-              namn: kontaktNamn,
-              roll: kontaktRoll || null,
-              mejl: kontaktMejl,
-              telefon: kontaktTelefon || null
-            }
-          });
-        }
-      }
-    } catch (error) {
-      console.error("[onboarding] kunde inte koppla arbetsytans tenant:", error);
-    }
   }
 
+  /**
+   * Webbplatsskanningen startas åt kunden (Antons beställning 2026-11-18), så
+   * att kunskapsbasen inte är tom när arbetsytan öppnas. Den skriver förslag,
+   * aldrig artiklar: kunden lägger till dem, och en rubrik kunden redan har
+   * föreslås inte. Bara med supportagenten i paketet, som är den som svarar
+   * ur kunskapsbasen, och bara när arbetsytan har en egen nyckel.
+   */
+  const { PRODUKTER_FOR_PAKET } = await import("@/lib/pricing");
+  const medSupport = paket ? PRODUKTER_FOR_PAKET[paket].includes("support") : true;
+  if (tenantNyckel && medSupport) {
+    const { startaWebbplatsskanning } = await import("@/lib/snajp/webbplatsskanning");
+    await startaWebbplatsskanning(tenantNyckel, webbplats);
+  }
+
+  // Routerns cache töms före omdirigeringen. En kund som avbröt onboardingen
+  // och loggade in igen har /dashboard i cachen som "skicka till /onboarding"
+  // (från inloggningen), och webbläsaren följde den utan att fråga servern:
+  // efter inskickningen visades ett tomt steg 1 i stället för översikten.
+  // Uppmätt i development 2026-11-18: POST svarade redirect /dashboard, och
+  // navigeringen gick /dashboard → /onboarding utan någon serverförfrågan.
+  revalidatePath("/", "layout");
+  // `/dashboard` leder till översikten i det nya gränssnittet (steg 7), och till dagens
+  // arbetsyta med nödbromsen dragen (lib/crm/omdirigering.ts).
   redirect("/dashboard");
 }

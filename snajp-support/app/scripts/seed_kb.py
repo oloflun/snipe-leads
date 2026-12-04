@@ -51,8 +51,10 @@ async def ensure_default_kb(storage, *, embeddings: list[list[float] | None] | N
 async def ensure_public_demo_kb(storage, *, embeddings: list[list[float] | None] | None = None) -> int:
     """G8: seedar den publika demons EGEN, isolerade tenant + KB (om tom).
     Ingen relation till DEFAULT_TENANT_ID/Nordlys Handel."""
+    # kraver_avtal false: demons data är påhittad, ingen kunds
+    # personuppgifter. Gäller bara om tenanten saknas (migration 011 skapar den).
     tenant = await storage.create_tenant(
-        slug=PUBLIC_DEMO_TENANT_SLUG, name=PUBLIC_DEMO_TENANT_NAME
+        slug=PUBLIC_DEMO_TENANT_SLUG, name=PUBLIC_DEMO_TENANT_NAME, kraver_avtal=False
     )
     if await storage.list_kb(tenant["id"]):
         return 0
@@ -77,8 +79,9 @@ async def ensure_tenant_kb(storage, tenant_id: str) -> int:
     första fallet, och tills vidare det enda.
 
     **Anropas bara för testarbetsytor**, från `POST /api/keys` när sluggen
-    börjar på `testkund-` och från `POST /api/inbox/mock` bakom
-    `X-Snajp-Demo`. Artiklarna är Nordlys Handels, alltså ett annat bolags
+    börjar på `testkund-` och anroparen ber om `exempel_kb`, och från
+    `POST /api/inbox/mock` bakom `X-Snajp-Demo` när basen är helt tom och ingen
+    webbplatsskanning har körts (kunddemon 2026-11-24). Artiklarna är Nordlys Handels, alltså ett annat bolags
     villkor; i en riktig kunds bas är de fel svar presenterade som kundens egna.
     Riktiga kunder seedas ur sin egen modul i `app/tenants/` via `seed_tenant`.
 
@@ -103,8 +106,17 @@ async def ensure_tenant_kb(storage, tenant_id: str) -> int:
     För en riktig kund körs den här funktionen aldrig (se ovan), så en kund som
     medvetet raderat en artikel får den inte tillbaka av oss.
 
+    Artiklarna märks `is_placeholder` (Anton 2026-11-25). Det är den ENDA
+    vägen som märker något: lagringslagret raderar märkta rader i samma
+    transaktion som kundens eget innehåll kommer in (en artikel kunden lägger
+    till, ett förslag kunden godkänner). Därför fylls en bas där kunden har
+    eller har haft eget innehåll aldrig på igen; annars kom exemplen tillbaka
+    efter att kunden raderat sin sista artikel.
+
     Returnerar antalet nya artiklar.
     """
+    if await har_haft_eget_innehall(storage, tenant_id):
+        return 0
     befintliga = {
         (artikel.get("title") or "").strip().lower()
         for artikel in await storage.list_kb(tenant_id)
@@ -120,9 +132,21 @@ async def ensure_tenant_kb(storage, tenant_id: str) -> int:
             content=article["content"],
             category=article["category"],
             embedding=None,
+            is_placeholder=True,
         )
         tillagda += 1
     return tillagda
+
+
+async def har_haft_eget_innehall(storage, tenant_id: str) -> bool:
+    """Sant när basen har en artikel som inte är exempel, eller när kunden
+    någon gång lagt till ett förslag (även om artikeln sedan raderats).
+
+    En handskriven artikel som raderats lämnar inget spår: en bas som tömts
+    helt på det sättet räknas som tom."""
+    if any(not artikel.get("is_placeholder") for artikel in await storage.list_kb(tenant_id)):
+        return True
+    return bool(await storage.list_kb_forslag(tenant_id, status="tillagd"))
 
 
 async def seed_tenant(storage, tenant_slug: str, *, embeddings=None) -> int:
@@ -158,35 +182,14 @@ async def seed_tenant(storage, tenant_slug: str, *, embeddings=None) -> int:
         # nådde aldrig dev). Ändrat innehåll byts genom delete + add — det
         # finns ingen update-metod, och artiklar kunden själv lagt till
         # (rubriker som inte finns i filen) rörs aldrig.
+        from ..tenants import egen_kb
         from ..tenants.snajp_kb import FORLEGADE_RUBRIKER
 
-        befintliga = {
-            (artikel.get("title") or "").strip().lower(): artikel
-            for artikel in await storage.list_kb(tenant["id"])
-        }
-        # Omdöpta filartiklar: den gamla rubrikens rad raderas, annars svarar
-        # chatten ur två versioner av samma artikel.
-        for rubrik in FORLEGADE_RUBRIKER:
-            gammal = befintliga.pop(rubrik.strip().lower(), None)
-            if gammal is not None:
-                await storage.delete_kb_article(tenant["id"], gammal["id"])
-        tillagda = 0
-        for article in articles:
-            rubrik = article["title"].strip().lower()
-            gammal = befintliga.get(rubrik)
-            if gammal is not None:
-                if (gammal.get("content") or "").strip() == article["content"].strip():
-                    continue
-                await storage.delete_kb_article(tenant["id"], gammal["id"])
-            await storage.add_kb_article(
-                tenant["id"],
-                title=article["title"],
-                content=article["content"],
-                category=article["category"],
-                embedding=None,
-            )
-            tillagda += 1
-        return tillagda
+        # Samma synk som uppstarten kör (egen_kb.synka_vid_uppstart): en ändrad
+        # artikel byts, en förlegad rubrik raderas, och två processer som
+        # synkar samtidigt lämnar en rad per rubrik.
+        utfall = await egen_kb.synka(storage, tenant["id"], articles, forlegade=tuple(FORLEGADE_RUBRIKER))
+        return utfall["tillagda"] + utfall["bytta"]
 
     vectors = embeddings or [None] * len(articles)
     for article, embedding in zip(articles, vectors):

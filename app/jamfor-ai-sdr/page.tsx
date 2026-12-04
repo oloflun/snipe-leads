@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     vag: "/jamfor-ai-sdr",
     titel: "Jämför AI-SDR och leadsagenter i Sverige | Snajp",
     beskrivning:
-      "AI-SDR och leadsagenter för svenska företag jämförda: språk, godkännande, var datan bor och pris, kontrollerat mot leverantörernas egna sidor."
+      "AI-SDR och leadsagenter för svenska företag jämförda: språk, godkännande och var datan bor, kontrollerat mot leverantörernas egna sidor."
   })
 };
 

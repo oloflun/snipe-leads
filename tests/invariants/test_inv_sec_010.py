@@ -40,7 +40,9 @@ ANON_ALLOWLIST: dict[str, str] = {
     "snajp-support/chat/route.ts": (
         "Den publika demon och kundernas egna chattlänkar. Kunden publicerar "
         "länken själv; att kräva inloggning här hade varit att kräva inloggning "
-        "av kundens kunder. Skyddas av rate limit (migration 019), inte session."
+        "av kundens kunder. Skyddas av tak, inte session: ursprungskontroll och "
+        "skurspärr i routen, tak per chattsession och adress i backenden "
+        "(docs/WIDGET.md, Skyddet mot missbruk)."
     ),
     "snajp-support/chat/samtal/route.ts": (
         "Chattfönstrets hämtning av sitt EGET samtal: medarbetarens svar efter "
@@ -56,6 +58,20 @@ ANON_ALLOWLIST: dict[str, str] = {
     "snajp-support/triage/route.ts": (
         "Triagering av ett inkommande meddelande innan avsändaren är känd — "
         "samma anonyma yta som chatten, samma tak."
+    ),
+    "crm/v1/[[...path]]/route.ts": (
+        "Snajp CRM:s publika API på webbens domän (Anton 2026-12-04). Ingen session: "
+        "anropet bär kundens CRM-nyckel (snajp_crm_…), som backendens require_crm_nyckel "
+        "prövar med omfång, tillägg och tak. Routen släpper bara igenom CRM-nycklar och "
+        "bara /api/crm/v1, aldrig plattformens egna nycklar eller andra vägar."
+    ),
+    "widget/[nyckel]/route.ts": (
+        "Chattwidgetens inställningar (docs/WIDGET.md): färger, visningsnamn, "
+        "inbjudans text och kundens offentliga kontaktvägar, hämtade av "
+        "public/widget.js på kundens sajt innan någon chatt finns. Besökaren "
+        "loggar aldrig in. Ren kod ur lib/tenants: ingen nyckel, ingen slug, "
+        "ingen databas, inget anrop till backenden. CORS bara för kundens "
+        "egna domäner (lib/tenants/widget.test.ts)."
     ),
     "health/route.ts": (
         "Hälsokontroll. Railways healthcheck skickar ingen cookie, så en "
@@ -189,3 +205,92 @@ def test_anonym_chatt_tar_bara_sessionsidentiteter():
     kontroll = source.index("arSessionsidentitet(parsed.customer_email)")
     vidare = source.index('proxyToBackend("/api/chat"')
     assert kontroll < vidare, "Identitetskontrollen måste stå före anropet till backenden."
+
+
+ANONYM_CHATT = ROOT / "lib" / "snajp" / "anonymChatt.ts"
+CHATTSCHEMA = ROOT / "snajp-support" / "app" / "api" / "schemas.py"
+
+
+def _lista(namn: str) -> set[str]:
+    """Fältnamnen i en av listorna i lib/snajp/anonymChatt.ts."""
+    kalla = ANONYM_CHATT.read_text(encoding="utf-8")
+    traff = re.search(namn + r"\s*=\s*\[(.*?)\]", kalla, re.DOTALL)
+    assert traff, f"Hittade inte {namn} i lib/snajp/anonymChatt.ts — testet mäter ingenting."
+    falt = set(re.findall(r'"([a-z_]+)"', traff.group(1)))
+    assert falt, f"{namn} är tom — testet mäter ingenting."
+    return falt
+
+
+def _chattens_falt() -> set[str]:
+    """Fälten i backendens ChatRequest, lästa ur källkoden."""
+    import ast
+
+    trad = ast.parse(CHATTSCHEMA.read_text(encoding="utf-8"))
+    for nod in trad.body:
+        if isinstance(nod, ast.ClassDef) and nod.name == "ChatRequest":
+            return {
+                rad.target.id
+                for rad in nod.body
+                if isinstance(rad, ast.AnnAssign) and isinstance(rad.target, ast.Name)
+            }
+    raise AssertionError("Hittade inte ChatRequest i snajp-support/app/api/schemas.py — testet mäter ingenting.")
+
+
+def test_anonym_chatt_tar_bort_falt_som_bara_inloggade_far_satta():
+    """Funnet 2026-12-01 under driftprovet av chatten på snajp.se: den anonyma
+    vägen tog bort `arbetsyta` men skickade `is_test` vidare orörd. Backenden
+    märker då ärendet som test (utanför kundens volym och ärendelista) och ger
+    agenten kundens rättningar från testchatten i prompten. En besökare ska
+    inte kunna välja det.
+
+    Beteendet prövas i lib/snajp/anonymChatt.test.ts. Det här testet fäller
+    den som tar bort anropet ur vägen eller ett fält ur listan.
+    """
+    source = (API_DIR / "snajp-support/chat/route.ts").read_text(encoding="utf-8")
+    assert "rensaAnonymChatt(parsed" in source, (
+        "Den anonyma chattvägen måste ta bort fälten i lib/snajp/anonymChatt.ts "
+        "(BARA_INLOGGADE_FALT) innan anropet går till backenden."
+    )
+    rensning = source.index("rensaAnonymChatt(parsed")
+    vidare = source.index('proxyToBackend("/api/chat"')
+    assert rensning < vidare, "Fälten måste tas bort före anropet till backenden."
+
+    borttagna = _lista("BARA_INLOGGADE_FALT")
+    assert {"arbetsyta", "is_test"} <= borttagna, (
+        f"BARA_INLOGGADE_FALT bär {sorted(borttagna)}. Både arbetsyta och is_test ska "
+        f"tas bort i den anonyma chattvägen."
+    )
+
+
+def test_varje_falt_i_chattens_begaran_ar_klassat():
+    """Luckan ovan uppstod inte genom att någon tog bort en kontroll, utan genom
+    att ett fält lades till i backendens schema och den anonyma vägen inte
+    rördes. Samma sak som resten av filen: det som ska fällas är den som lägger
+    till utan att ta ställning.
+
+    Varje fält i ChatRequest ska därför stå i en av de två listorna i
+    lib/snajp/anonymChatt.ts: något en besökare får sätta, eller något den
+    anonyma vägen tar bort.
+    """
+    schemat = _chattens_falt()
+    besokarens = _lista("BESOKARENS_FALT")
+    borttagna = _lista("BARA_INLOGGADE_FALT")
+
+    assert {"message", "is_test", "arbetsyta"} <= schemat, (
+        f"ChatRequest lästes som {sorted(schemat)} — fälten som ska finnas saknas, så testet mäter fel sak."
+    )
+    dubbla = besokarens & borttagna
+    assert not dubbla, f"{sorted(dubbla)} står i båda listorna i lib/snajp/anonymChatt.ts."
+
+    oklassade = schemat - besokarens - borttagna
+    assert not oklassade, (
+        f"ChatRequest har fält som ingen har klassat: {sorted(oklassade)}.\n"
+        f"Avgör om en besökare i den publika chatten får sätta dem. Lägg dem i "
+        f"BESOKARENS_FALT (går orörda till backenden) eller BARA_INLOGGADE_FALT "
+        f"(tas bort i den anonyma vägen) i lib/snajp/anonymChatt.ts, och skriv skälet där."
+    )
+    okanda = (besokarens | borttagna) - schemat
+    assert not okanda, (
+        f"Listorna i lib/snajp/anonymChatt.ts bär fält som inte finns i ChatRequest: {sorted(okanda)}. "
+        f"Ett bytt fältnamn i schemat lämnar annars det nya namnet oklassat utan att någon märker det."
+    )

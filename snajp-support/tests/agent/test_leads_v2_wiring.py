@@ -280,9 +280,12 @@ async def test_research_v2_ar_exakt_ett_anrop_med_v1_kontraktet():
     assert result["company_summary"] == "Svensk e-handel inom kläder."
     assert result["likely_pains"] == ["Många returfrågor"]
 
-    # Beläggen = citat + pains + triggers, som V1.
+    # Beläggen = bara det som ordagrant står i materialet (2026-11-16):
+    # triggern är modellens egen slutsats och gör inget tillåtet i grinden,
+    # men når fortfarande utkastet via toppnivåfältet.
     assert "Fri retur inom 30 dagar" in result["research_evidence"]
-    assert "Rekryterar kundtjänst" in result["research_evidence"]
+    assert "Rekryterar kundtjänst" not in result["research_evidence"]
+    assert result["trigger_events"] == ["Rekryterar kundtjänst"]
 
     # agent_runs-raden skrevs med V2:s pack_version.
     runs = await storage.list_agent_runs(TENANT, agent_type="leads_research")
@@ -361,6 +364,21 @@ async def _prepare_outreach(storage) -> str:
             "att aldrig gissa. Erbjudande: pilot på returfrågor utan bindningstid."
         ),
         source="test",
+    )
+    # Utkaststeget kräver kundens egen produkt (require_egen_produkt, 2026-11-24).
+    # Två produkter som varken research eller erbjudande nämner: då väljer
+    # erbjudanden.produkt_nu ingen (en ensam produkt väljs alltid), och
+    # utkastkedjan går exakt som innan spärren fanns.
+    await storage.set_agent_settings(
+        TENANT,
+        agent_type="leads",
+        settings={
+            **(await storage.get_agent_settings(TENANT, agent_type="leads") or {}),
+            "produkter": [
+                {"namn": "Konsulttimmar", "nytta": "hjälp när det behövs"},
+                {"namn": "Utbildningsdag", "nytta": "kunnigare personal"},
+            ]
+        },
     )
     prospect = await storage.create_prospect(TENANT, company_name="Exempelbolaget")
     thread = await storage.ensure_outreach_thread(TENANT, prospect_id=prospect["id"])
@@ -636,7 +654,10 @@ async def _med_erbjudande(storage, villkor: dict) -> None:
     await storage.set_agent_settings(
         TENANT,
         agent_type="leads",
-        settings={"erbjudanden": {"aktiva": [{"nyckel": "gratis_prov", "vikt": 1}], "villkor": villkor}},
+        settings={
+            **(await storage.get_agent_settings(TENANT, agent_type="leads") or {}),
+            "erbjudanden": {"aktiva": [{"nyckel": "gratis_prov", "vikt": 1}], "villkor": villkor},
+        },
     )
 
 

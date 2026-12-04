@@ -66,6 +66,47 @@ async def test_kampanjen_koar_ett_utkast_per_mottagare_och_raknar_utfallet():
                 "namn": "x", "amne": "x", "text": "x"})).status_code == 422
 
 
+
+@pytest.mark.anyio
+async def test_kampanjen_hoppar_over_leads_som_svarat_men_inte_autosvar():
+    """Antons regel 2026-11-29: ett lead som svarat och är i en konversation
+    får ingen kampanj. Ett autosvar (frånvaro) är inget svar: det leadet får
+    kampanjen som förut. Kunden ser hur många som hoppades över och varför."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        t = DEFAULT_TENANT_ID
+        svarat = await storage.create_prospect(t, company_name="Svarat AB", contact_email="info@svarat.se")
+        await storage.update_prospect(t, svarat["id"], status="replied")
+        fragat = await storage.create_prospect(t, company_name="Fragat AB", contact_email="info@fragat.se")
+        await storage.update_prospect(t, fragat["id"], status="contacted")
+        trad = await storage.ensure_outreach_thread(t, prospect_id=fragat["id"])
+        await storage.record_inbound_reply(t, thread_id=trad["id"], body="Hur snabbt svarar ni?")
+        await storage.satt_svarsklass(t, trad["id"], "fraga")
+        borta = await storage.create_prospect(t, company_name="Semester AB", contact_email="info@semester.se")
+        await storage.update_prospect(t, borta["id"], status="contacted")
+        trad_borta = await storage.ensure_outreach_thread(t, prospect_id=borta["id"])
+        await storage.record_inbound_reply(t, thread_id=trad_borta["id"], body="Jag är på semester.")
+        await storage.set_leads_job_status(
+            t, job_id="korning-svar", status="completed", scope="batch",
+            korning={"jobs": [{"job_id": f"j{i}", "prospect_id": p["id"]} for i, p in enumerate((svarat, fragat, borta))]},
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            svar = await client.post("/api/leads/kampanjer", headers=DEMO, json={
+                "namn": "Vinter", "amne": "Nytt i vinter", "text": "Vi har öppnat för bokningar.",
+                "job_id": "korning-svar",
+            })
+            assert svar.status_code == 202, svar.text
+            kampanj_id = svar.json()["id"]
+            for _ in range(50):
+                lage = (await client.get(f"/api/leads/kampanjer/{kampanj_id}", headers=DEMO)).json()
+                if lage["status"] != "pagar":
+                    break
+                await asyncio.sleep(0.05)
+        assert lage["status"] == "klar", lage
+        assert lage["hoppade"] == {"har svarat": 2}
+        assert [p["company_name"] for p in lage["poster"]] == ["Semester AB"]
+        assert await storage.get_pending_outreach_message(t, trad["id"]) is None
+
 def _historik(**kw):
     return TenantHistorik(
         skickade_totalt=500, skickade_idag=0, tenant_alder_dagar=400, storsta_dagsvolym=50,

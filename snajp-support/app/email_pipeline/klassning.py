@@ -40,7 +40,7 @@ from ..leads import jev
 
 logger = logging.getLogger("snajp-support.klassning")
 
-KLASSER = ("support", "lead", "ej_relaterat")
+KLASSER = ("support", "lead", "ej_relaterat", "kontomejl")
 JEV_TROSKEL = 0.9
 
 _NYHETSBREV = re.compile(
@@ -63,6 +63,38 @@ _SIDFOT = re.compile(
 _MASKINADRESS = re.compile(r"(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster|bounces?)")
 
 
+#: Kontomejl (planen 2026-12-04, del C, fel 3): en leverantör skriver om
+#: kundens EGET konto. Faktura räknas bara i ämnet: ett nyhetsbrev kan erbjuda
+#: "betala mot faktura" i texten. Resten är fraser som inte står i ett utskick
+#: som bara marknadsför något.
+_KONTO_AMNE = re.compile(r"\b(faktura\w*|invoice\w*|kvitto på betalning)\b", re.IGNORECASE)
+_KONTO_FRAS = re.compile(
+    r"(betalningspåminnelse|påminnelse om (betalning|faktura)|payment reminder|"
+    r"förfallodag\w*|förfallodatum|förfaller (den|i dag|idag|imorgon|om)|förfallen faktura|"
+    r"\bdue date\b|\bis (now )?overdue\b|\bpast due\b|"
+    r"provperiod\w*.{0,40}?(går ut|löper ut|slutar|upphör|tar slut|avslutas)|"
+    r"\btrial\b.{0,40}?\b(ends|ending|expires?|expiring|is over|will end)\b|"
+    r"uppsägning\w*|(abonnemang\w*|prenumeration\w*|avtal\w*) (är|har) (sagts upp|avslutats|upphört)|"
+    r"(subscription|plan|account) (has been|was|will be) (cancell?ed|terminated|ended)|cancell?ation of your|"
+    r"(betalningen|dragningen|debiteringen|kortbetalningen) (misslyckades|gick inte igenom|nekades)|"
+    r"misslyckad (dragning|betalning|debitering)|"
+    r"payment (has )?(failed|was declined|was unsuccessful|could not be processed)|card (was )?declined|"
+    r"could not (charge|process) your|"
+    r"\binkasso\w*|debt collection|collection agency|"
+    r"(kontot|ert konto|ditt konto) (stängs|kommer att stängas|har stängts|spärras|har spärrats)|"
+    r"account (will be|has been|is being) (closed|suspended|deactivated|terminated))",
+    re.IGNORECASE | re.S,
+)
+
+
+def ar_kontomejl(amne: str, text: str) -> bool:
+    """Bär mejlet ett ämnesord om kundens eget konto? Prövar bara orden;
+    att mejlet är maskinskickat avgör `klassa`. Nyhetsbrev i ämnet går aldrig hit."""
+    if _NYHETSBREV.search(amne or ""):
+        return False
+    return bool(_KONTO_AMNE.search(amne or "") or _KONTO_FRAS.search(amne or "") or _KONTO_FRAS.search((text or "")[:4000]))
+
+
 def ar_maskinavsandare(fran: str) -> bool:
     lokal = fran.rsplit("@", 1)[0] if "@" in fran else ""
     return bool(lokal and _MASKINADRESS.search(lokal))
@@ -77,20 +109,50 @@ def _webbdoman(website: str | None) -> str:
     return w.split("/")[0]
 
 
+async def _svarsadresser(storage, tenant_id: str) -> dict[str, str]:
+    """Trådarnas svarsadresser (migration 175) → prospektets id. Tom om
+    trådarna inte går att läsa: då gäller kontaktadressen och domänen som förut."""
+    try:
+        tradar = await storage.list_outreach_threads(tenant_id)
+    except Exception:  # noqa: BLE001 — en trasig läsning fäller inte klassningen
+        logger.exception("Kunde inte läsa trådarnas svarsadresser för %s", tenant_id)
+        return {}
+    return {
+        str(t["svarsadress"]).casefold(): str(t.get("prospect_id"))
+        for t in tradar
+        if t.get("svarsadress") and t.get("prospect_id")
+    }
+
+
 async def _prospektmatch(storage, tenant_id: str, fran: str) -> dict[str, Any] | None:
-    """Prospektet avsändaren hör till: samma adress, eller samma domän som
-    bolagets sajt (ett svar från en annan adress på samma domän)."""
+    """Prospektet avsändaren hör till, i två varv (fel 4, 2026-12-04):
+
+    1. exakt adress: leadets kontaktadress, eller en tråds svarsadress (en
+       kollega som svarat förut);
+    2. domän: samma domän som bolagets sajt (ett svar från en annan adress på
+       samma domän), aldrig en gratisdomän.
+
+    Förut togs första träffen i listan, så en domänträff på ett annat prospekt
+    kunde vinna över en exakt adressträff när två prospekt delar domän."""
     if not fran:
         return None
     doman = _doman(fran)
     # Alla prospekt, inte de 500 senaste (2026-10-09): ett lead som kontaktats
     # för länge sedan svarar ofta sist, och dess svar ska nå Inkorgen och
     # flytta leadet till Svarat precis som ett nytt.
-    for p in await storage.list_prospects(tenant_id, limit=20_000):
+    prospekt = await storage.list_prospects(tenant_id, limit=20_000)
+    for p in prospekt:
         if str(p.get("contact_email") or "").casefold() == fran:
             return p
-        if doman and _webbdoman(p.get("website")) == doman and doman not in _ALLMANNA_DOMANER:
-            return p
+    svarad = (await _svarsadresser(storage, tenant_id)).get(fran)
+    if svarad:
+        for p in prospekt:
+            if str(p.get("id")) == svarad:
+                return {**p, "_svarsadress": True}
+    if doman and doman not in _ALLMANNA_DOMANER:
+        for p in prospekt:
+            if _webbdoman(p.get("website")) == doman:
+                return p
     return None
 
 
@@ -111,9 +173,8 @@ def jev_lage() -> str:
 def _jev_nyckel() -> bool:
     """Inkorgen styrs av INKORG_JEV ensam, inte av IRIS_JEV: en kund kan vilja
     ha Jev i inkorgen utan Jev i Iris och tvärtom. Nyckeln är det enda delade."""
-    from ..config import get_settings
-
-    return bool(get_settings().typesafe_api_key)
+    # Sedan 2026-11-22 svarar Gemini på Vertex i EU som standard (jev.motor).
+    return jev.redo()
 
 
 async def klassa(
@@ -135,8 +196,18 @@ async def klassa(
     # Kontaktpersonen själv som svarar är aldrig ett utskick, även om
     # mejlklienten sätter en listheader. Bara domänen räcker inte: bolagets
     # eget nyhetsbrev från samma domän är fortfarande ett utskick.
-    sjalv = bool(prospekt) and str(prospekt.get("contact_email") or "").casefold() == fran
+    # Trådens svarsadress (migration 175) räknas som kontakten själv.
+    sjalv = bool(prospekt) and (
+        str(prospekt.get("contact_email") or "").casefold() == fran or bool(prospekt.get("_svarsadress"))
+    )
     if not sjalv:
+        # Kontomejl FÖRE regeln som gömmer automatutskick (del C): samma tecken
+        # på att en maskin skickat mejlet, plus ett ämnesord om kundens eget
+        # konto. Ett mejl från en människa om en faktura är fortfarande ett
+        # supportärende, där grundpromptens regel om betalningsproblem gäller.
+        maskin = bool(email.get("automatutskick")) or ar_maskinavsandare(fran) or bool(_SIDFOT.search(text[-1500:]))
+        if maskin and ar_kontomejl(amne, text):
+            return _utfall("kontomejl", "regel", "Rör ert konto hos en leverantör.")
         if email.get("automatutskick"):
             return _utfall("ej_relaterat", "regel", "Automatiskt utskick enligt mejlets headers.")
         if _NYHETSBREV.search(amne) or ar_maskinavsandare(fran) or _SIDFOT.search(text[-1500:]):
@@ -206,6 +277,8 @@ def demo() -> None:
     assert ar_maskinavsandare("notifications@github.com")
     assert not ar_maskinavsandare("anna@alfa.se")
     assert _SIDFOT.search("Hälsningar. Klicka här för att avregistrera dig")
+    assert ar_kontomejl("Er provperiod hos Snajp går ut imorgon", "")
+    assert not ar_kontomejl("Vårt nyhetsbrev", "Betala mot faktura")
 
 
 if __name__ == "__main__":

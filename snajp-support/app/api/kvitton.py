@@ -59,6 +59,7 @@ from ..kvitton.skanning import skanna_inkorg
 from ..jobs import bakgrund
 from . import dubbelstart
 from .bookkeeping import _kvotsvar
+from .. import testlage
 from .deps import require_bookkeeping_tenant, require_tenant
 
 # Produktgrinden på router-nivå: varje endpoint här är bookkeeping-paketets
@@ -649,7 +650,7 @@ async def byt_riktning(
 # -- Exporten ---------------------------------------------------------------
 
 
-@router.get("/api/kvitton/export.csv")
+@router.get("/api/kvitton/export.csv", dependencies=[Depends(testlage.sparr)])
 async def exportera_csv(
     request: Request,
     fran: date,

@@ -13,6 +13,7 @@ en vanlig Context-instans i stället för att gå via verktygsprotokollet.
 """
 
 import json
+import logging
 from datetime import datetime, timezone
 
 from agents import RunContextWrapper, function_tool
@@ -124,6 +125,16 @@ async def _queue_outreach_draft_impl(
     #: A-formens ordtak (erbjudanden.ORDTAK, Anton 2026-11-06), samma tak som
     #: kedjans stilgrind prövade; None = stilkontrollens eget.
     ordtak: int | None = None,
+    #: Demolänken (app/leads/demolank.py) i utkastet. False bara för svar i
+    #: ett levande samtal (app/leads/svar.py).
+    demolank: bool = True,
+    #: Kodens eget stycke (mötets tider, planen 2026-12-04 del E): läggs till
+    #: EFTER korrekturen, så att varken korrekturen eller humaniseraren kan
+    #: ändra ett datum eller ett klockslag.
+    kodstycke: str | None = None,
+    #: Mötesdata bredvid texten (outreach_messages.mote_data, migration 179):
+    #: våra förslag eller vår bekräftelse, som sparas och prövas vid utskicket.
+    mote_data: dict | None = None,
 ) -> str:
     # Textkvalitetslagret (app/textkvalitet.py): sista efterkontrollen innan
     # texten kan nå en kund. Platshållare ("[förnamn]") kontrolleras på
@@ -181,6 +192,8 @@ async def _queue_outreach_draft_impl(
             [kvalitet.sammanfattning()] if kvalitet.kraver_granskning else []
         )
         granskningsskal = "; ".join(delar)
+    if kodstycke:
+        finalized_body = f"{finalized_body.rstrip()}\n\n{kodstycke.strip()}"
 
     # Stilkontrollen (app/leads/stilkontroll.py) för kalla första mejl: AI-
     # och robotmarkörer, och samma ingång eller uppmaning som ett annat utkast
@@ -217,6 +230,29 @@ async def _queue_outreach_draft_impl(
     if signatur:
         finalized_body = med_signatur(finalized_body, signatur, halsning=HALSNING[sprak])
 
+    # Demolänken (Anton 2026-11-15, app/leads/demolank.py): kodens rad efter
+    # brödtexten och före hälsningsfrasen, efter kvalitets- och stilkontrollen
+    # (den är kodens text) och före foten. Aldrig i ett svar i ett levande
+    # samtal (svar.py skickar demolank=False).
+    if demolank:
+        from ..leads import demolank as demo
+
+        finalized_body = await demo.lagg_till(
+            outreach.storage,
+            outreach.tenant_id,
+            outreach.thread_id,
+            finalized_body,
+            sprak=sprak,
+            installningar=agent_settings,
+        )
+    # Utkastets struktur A/B på tråden (migration 116), satt av första mejlet:
+    # mätningen per struktur läser den. Uppföljningar har sequence_index > 0.
+    if stilkontroll and outreach.sequence_index == 0 and not kampanj_id:
+        try:
+            await outreach.storage.satt_trad_struktur(outreach.tenant_id, outreach.thread_id, struktur)
+        except Exception:  # noqa: BLE001 — mätningen får inte fälla köningen
+            logging.getLogger("snajp-support.leads").exception("Kunde inte spara strukturen för tråd %s", outreach.thread_id)
+
     finalized_body = await _med_lagstadgad_fot(outreach, finalized_body)
 
     try:
@@ -239,8 +275,20 @@ async def _queue_outreach_draft_impl(
             {"queued": False, "error": "Ett godkänt utkast väntar redan på att skickas i den här tråden."},
             ensure_ascii=False,
         )
-    if vantande:
+    # Ett osänt utkast utan aktiv köpost räknas också (Telecom Buddy
+    # 2026-11-18: utkastet låg kvar utan post och hade annars blivit ett andra
+    # väntande utkast i tråden). Det ersatta syns i konversationen och går att
+    # återställa där (migration 149).
+    ersatt = await outreach.storage.get_pending_outreach_message(outreach.tenant_id, outreach.thread_id)
+    if vantande or ersatt:
         await outreach.storage.cancel_pending_sends(outreach.tenant_id, outreach.thread_id)
+    if ersatt:
+        from ..leads import konversation
+
+        await konversation.logga(
+            outreach.storage, outreach.tenant_id, prospect_id=trad.get("prospect_id"),
+            thread_id=outreach.thread_id, typ="utkast_ersatt", detalj={"message_id": str(ersatt["id"])},
+        )
 
     now = datetime.now(timezone.utc)
     timing = check_cold_outreach_gate(now)
@@ -259,9 +307,11 @@ async def _queue_outreach_draft_impl(
     # och anropas från exakt två ställen — här och i scheduler.process_due_item.
     #
     # `force_review` åsidosätter autonomin ÅT DET FÖRSIKTIGA HÅLLET, aldrig
-    # tvärtom: ett svar i ett levande samtal (app/leads/svar.py) granskas
-    # alltid av en människa, oavsett vilken nivå kunden valt för den utgående
-    # sekvensen.
+    # tvärtom: ett svar i ett levande samtal (app/leads/svar.py) granskas av
+    # en människa, oavsett vilken nivå kunden valt för den utgående
+    # sekvensen. Enda undantaget är möteslogistiken på `meeting` bakom
+    # arbetsytans brytare (del G1, autonomy.motesutskick_action): där skickar
+    # svar.py force_review=False, och nivån avgörs här som för en uppföljning.
     # Två skäl till granskning oavsett nivå (2026-10-07): en testkörning
     # skickar aldrig till riktiga bolag, och utan schemaläggare
     # (SEND_QUEUE_POLL_SECONDS osatt, i dag i båda miljöerna) blev ett
@@ -286,6 +336,8 @@ async def _queue_outreach_draft_impl(
         **({"kampanj_id": kampanj_id} if kampanj_id else {}),
     )
     outreach.queued = True
+    if mote_data:
+        await outreach.storage.satt_mote_data(outreach.tenant_id, result["message"]["id"], data=mote_data)
     svar = {
         "queued": True,
         "queue_item_id": result["queue_item"]["id"],

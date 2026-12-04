@@ -1,5 +1,133 @@
 # Snipra Status
 
+## 2026-12-04 (2) — Claude — planens tolv delar byggda och pushade till development
+
+- **Planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`** (del A till L, 21 beslut) är byggd av en Opus-byggare per del och ligger i `development` och i PR 135 mot `main`. Migrationerna 175 till 183 blev gröna i `development`. `main` är orörd.
+- **Byggt och synligt:** vem som svarade på ett utskick, notismejl till kundens användare, kontomejl till Att hantera, mejlsvar på kundens språk, mötet som post med "Tid förhandlas", Kalender (Lista och Månad), bolaget som helsida, hjälpagentens lägesbild och funktionsgraf.
+- **Byggt men avstängt eller väntande:** kalenderkopplingen (påhittad leverantör, kräver Antons appar hos Google och Microsoft), Iris bokar själv (brytare, av), talen ur kundens data i hjälpen (nyckel saknas), den kodande agenten (`KA_PA` av).
+- **Kontroller på det pushade:** backenden 6 661 gröna, rotens tester 1 685, `npm test` 1 132. Varje synlig yta sedd i förhandsvisningen, bred och telefon. Ingenting sett inloggat.
+- **Opushat i `D:\snajp-stora`:** veckoläget, Senast hos kunderna, bokade möten på körningens rad, knappen Det blev sämre, och ett pågående bygge av förhandsvisningen i en ram.
+- **Inte gjort:** evalsviterna för mejlvägen och svarsklassningen är inte körda, så promptändringarna är inte mätta.
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-STORA-DELAR.md` (pekare i roten), med vad Anton kan pröva själv i avsnitt 8.
+- Väntar på Anton: de 21 besluten, CI och grenskydd (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`), att repot är publikt, bolagsformen, kontona hos Google och Microsoft.
+
+## 2026-12-04 — Claude — det nya gränssnittet är live i main, och planen för nästa steg är skriven
+
+- **PR 131 är mergad till `main` av Anton** (`cb6f3d2b`, 2026-12-04 00:39). Det nya gränssnittet ligger på `/dashboard` och `/admin`. Migrationerna 172 och 173 kördes gröna mot main, Verify på main är grön.
+- Före mergen: två inloggade genomgångar i `development` (som nyskapad testkund och som plattformsadmin) fann elva fel, alla rättade. Störst: testarbetsytan behandlades som demon, adminloggen gav 503, och en vy gick att rulla ner i tomrum.
+- Efter mergen, bara dokument och regler i `development` (toppen `e07a33a8` plus avslutets commit): planen `docs/crm/plan-2026-12-04/PLAN.md` med fyra underlag, och Antons beslut 2026-12-04 i `CLAUDE.md` och `docs/BESLUT.md` (uppföljningar skickas automatiskt; den kodande agenten arbetar utan människa).
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md` (pekare i roten: `HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md`).
+- Nästa: de snabba punkterna (automatiska uppföljningar med översikt per körning, laddningsskeletten, beskrivningarna på Skriv om). Inget av planen är byggt.
+- Inte kört inloggat: en vanlig betalande kund, kunder med ett paket, läsrollen, starten av provperioden.
+
+## 2026-12-02 — Claude — Snajp CRM: Support, inställningarna, Att göra och kontosidorna byggda; Anton tar över
+
+- Grenen `crm-arbete`, PR 120 mot `crm` och **PR 131 mot `main`** (öppen, mergebar, Verify helt grön på `ca2bfa7c`). 101 commits före `main`, inga migrationer.
+- Byggt, granskat och rättat: hela Support i `/crm` (Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer, Lärande), hjälpagentens 23 artiklar, kontots och plattformens inställningar, Kom igång, Att göra (utanför menyn), delarnas översikter, inloggning och onboarding i CRM:ets form (bara förhandsvisning), Installera som app och offlineraden.
+- Inte byggt: adminytan, kvitton, demons luckor (STOPP), växlingen. Anton bygger vidare.
+- Handoffen: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`, § 7 är slutläget. Väntar på Anton: merge, driftstegen efter releasen, och besluten i § 4 och § 7.
+- Inget av det nya är kört inloggat mot en riktig backend.
+
+## 2026-11-29 — Claude — Snajp CRM: fas 4 klar, fas 5 till 5.3, växlingens kod för Leads, Leads-kunden direkt i det nya
+
+- Grenen `crm` (pushad, inte i development): fas 4 klar; 5.1–5.3 och beställning 5.19; steg 6.1 växlingens kod bakom flaggan `CRM_FOR_KUNDER` och läget per arbetsyta (migration 169).
+- Antons beslut: bara Leads skarpt på main, Support i demo sist; kunden som onboardas 2026-11-30 startar direkt i det nya.
+- Kritiska vägen K1–K8: `docs/crm/VAXLINGEN-TILL-MAIN.md` § 0. Sebbe bär den (`docs/crm/PAKET-PARALLELLT-ARBETE.md` § 0). Handoff: `docs/crm/HANDOFF-2026-11-29.md` § 6.
+- Väntar på Anton: utkast-PR för CI, testmiljön, fyra backendgrindar, merge till development och release till main.
+- Senaste commit: `1083c451`. Inget kört inloggat.
+
+## 2026-11-26 — Claude — felen från Buddy-demon rättade, Hjälprutan fas 1–2, CRM-sessionen självständig
+
+Hela underlaget står i [`HANDOFF-2026-11-26-BUDDY-DEMO.md`](HANDOFF-2026-11-26-BUDDY-DEMO.md): Antons första
+meddelande ordagrant, tolkningen av hans 19 bilder, grundorsakerna, planerna och sessionens rapporter. Planer,
+utredningar och byggrapporter ligger i [`handoffs/2026-11-26-buddy-demo/`](handoffs/2026-11-26-buddy-demo/).
+Reglerna står i `CLAUDE.md` (§ Leads 23–24, § Hjälprutan) och valen i `docs/BESLUT.md` (2026-11-24 och 2026-11-25).
+
+**Byggt och pushat till development**
+
+- **Iris levererar aldrig under beställt antal.** Räknetaken avslutar inte en körning under målet. Kvoten fylls på
+  i bestämd ordning, och en uttömd körning vilar och letar vidare en gång per dygn.
+- **Inga obeställda eller obedömda leads i leadslistan.** En provkörnings ringbolag går till Listor.
+- **Identitetsbytet laddar om sidan.** Admindata kan inte ligga kvar i ett kundkonto.
+- **Bakåt från inloggat läge** leder till inloggningen, inte till felsidan.
+- **Inga utkast utan kundens egen produkt.** Snajps produktnamn spärras i andra kunders utkast.
+- **Kunskapsbasen får säljfakta,** och exempelartiklarna försvinner av sig själva när kundens eget innehåll kommer in.
+- **Hjälprutan under Meny:** frågor till Snajps egen agent, kontext till kundens kunskapsbas och felrapporter som
+  ärenden, med Mina ärenden och adminlistan Felrapporter.
+- **Rester:** felkoderna översätts, felrapportens bild går att öppna för admin, hjälpens jobb är låsta till den som
+  startade dem, och vilande körningar läses smalt.
+
+**Verifierat:**
+
+| Kontroll | Utfall |
+|---|---|
+| Backend | 4 738 gröna |
+| Roten | 1 009 gröna |
+| Nodetester | 421 gröna |
+| Databastester mot riktig Postgres | gröna |
+| Migrationerna 153 och 156–159 | går igenom från noll och ovanpå en äldre databas |
+| Typkontroll | ren för hela projektet |
+| Bilder på desktop och mobil | varje synlig ändring sedd |
+
+**Kvar**
+
+- **Migrationerna 153 och 156–159 är körda mot development:** jobbet `migrera` blev grönt 2026-11-26.
+- **Hjälprutan svarar "inte påslagen"** tills hjälpens kund och nyckel är skapade per miljö (kommandona står i handoffen).
+- **e2e** är inte körda.
+- **Mindre rester:**
+  - rå feltext i snabbsöket, körningsformuläret och utskicksjobben
+  - ett stoppat utkasts skäl på svenska i den engelska ytan
+  - adminloggen saknar kunden vid en bildläsning
+- **Väntar på Anton:**
+  - repot är publikt, med `docs/compliance/` incheckad
+  - ringlistan i skarpa körningar
+  - Hjälprutan fas 3–5: dataskyddet, kostnaden hos Railway och en GitHub-identitet för agenten
+  - exempelartiklarna i en föräldralös testarbetsyta
+
+**CRM-sessionen** ("Snajp CRM: komplett svit efter Twenty, med API", grenen `claude/snajp-crm-dd0d83`, eget
+worktree) är självständig sedan 2026-11-26. Den har fått besked att fortsätta och att själv schemalägga en
+återupptagning när användningsgränsen återställs.
+
+- Senaste commit: `d438ff84`, gränssnittet ombyggt.
+- Inget är pushat, och vyerna väntar på Antons dom.
+- Licensvalet för Twenty (AGPLv3 med MIT-delar) är Antons.
+
+## 2026-11-23 — Claude — Iris-konversationer, signaturen i första mejlet, återkontakt, inkorgen hämtar öppnade mejl
+
+Leads har fått flikarna Konversationer och Uppföljningar, notiser i railen och bolagssök (migration 149). Varje
+utskick bär signaturen med logotypen, GDPR-foten är två meningar, och länkarna bär `www.snajp.se`. Ett nej följs upp
+en gång efter sex månader, "återkom" efter två. Inkorgen hämtar på UID i stället för på olästa (migration 150):
+öppnat men obesvarat kvalificeras och får utkast, redan besvarat lämnas utan. Besluten står i `docs/BESLUT.md`
+2026-11-22 och 2026-11-23. I release-PR 103.
+
+**Nästa att bygga (Antons beställning 2026-11-23): efterkontroll av svar från brevlådan.** Om någon har svarat läses
+bara i det ögonblick Snajp hämtar mejlet. Svarar någon från Gmail efter hämtningen ligger Snajps utkast kvar tills en
+människa kasserar det; det gäller också oöppnade mejl. Bygg:
+1. Spara mejlets IMAP-UID på `ss_emails` (ny kolumn, additiv migration).
+2. Låt varje synk fråga brevlådan vilka av de senaste dagarnas hämtade mejl som nu bär `\Answered`
+   (en sökning per brevlåda, `connectors/imap.py`), och sätt `besvarat_i_brevladan` på dem.
+3. Leads: kassera det väntande svarsutkastet synligt och återställbart (samma väg som Kassera i konversationen),
+   logga en händelse "besvarat från brevlådan" och ställ in köade uppföljningar. Kundtjänst: avvisa det väntande
+   utkastet och bocka av mejlet.
+4. Hämta gärna själva svaret ur Skickat-mappen in i konversationen, så att tråden visar vad som sades. I dag läggs
+   sådana mejl in för hand eller ur citat.
+5. Tester mot en efterbildad IMAP-klient, beslut i `docs/BESLUT.md`.
+
+**Driftjobben hos Railway (2026-11-23).** GitHub slutade starta jobb för repot 06:47 (betalningen), och synken,
+migrationerna och övervakningen stod still. De körs nu som tjänster hos Railway: `migrera-main` och `synk` i main,
+`overvakning` i development (`scripts/railway_driftjobb.py`, DEPLOY.md "Driftjobben körs hos Railway"). Synken skriver
+igen, provlarmet från övervakningen kom fram till snajpsupport@gmail.com, och `migrera-main` kör migration 151 när
+PR 105 mergas. Kvar för Anton: betalningen hos GitHub (testerna och säkerhetsbevakningen går bara där), och att
+försegla `SYNK_MAIN_PG_URL`, `SYNK_DEVELOPMENT_PG_URL` och `MIGRERA_PG_URL` i Railways gränssnitt. Textkopiorna i
+Snajps Skickat är utbytta mot originalen (`scripts/skickat_original.py`).
+
+**Efter releasen (2026-11-23 förmiddag).** Snajps signatur i main byttes först 10:10, efter att 75 mejl gått ut
+med den gamla 08:00–09:37 (dagens tak). Bytet är gjort med `scripts/satt_mejlsignatur.py --direkt` och verifierat mot
+en ny läsning; alla 4 891 osända utkast i kön ger rätt signatur och logga med koden i den här grenen. Kopian i
+Skickat bär nu samma HTML-del som mottagaren får (förut ren text, vilket såg ut som att loggan saknades). Beslutet
+och regeln om tydligare larm: `docs/BESLUT.md` 2026-11-23. Ej verifierat: en ny kopia i Gmails Skickat efter
+releasen, och märkningen av öppnade mejl i webbläsaren.
+
 ## 2026-10-23 — Claude — körningarna når beställt antal
 
 Körningen på 200 i main stannade på 18: taket 40 listsidor gav 2 007 av 8 400 bolag, och fällda bolag prövades om

@@ -132,6 +132,18 @@ def test_verifiering_faller_andrad_siffra():
     assert not _verifiera_korrektur("Priset är 1 495 kr.", "Priset är 1 595 kr.")
 
 
+def test_verifiering_faller_det_som_tillkommer():
+    """Korrekturen körs efter faktagrindarna: det den lägger till har ingen
+    grind sett. Ett tal, en länk eller ett superlativ som inte stod i
+    originalet fäller den, en ren språkrättning gör det inte."""
+    original = "Vi hjälper byggföretag att svra snabbare på kundfrågor. Har du 15 minuter nästa vecka?"
+    rattad = original.replace("svra", "svara")
+    assert _verifiera_korrektur(original, rattad)
+    assert not _verifiera_korrektur(original, rattad.replace("snabbare", "40 procent snabbare"))
+    assert not _verifiera_korrektur(original, rattad.replace("snabbare", "snabbast"))
+    assert not _verifiera_korrektur(original, rattad.replace("kundfrågor.", "kundfrågor, se www.exempel.se."))
+
+
 def test_verifiering_faller_andrat_produktnamn():
     assert not _verifiera_korrektur("Iris hittar era leads.", "Irris hittar era leads.")
 
@@ -194,6 +206,53 @@ async def test_fallen_korrektur_lamnar_ren_text_orord(monkeypatch):
     monkeypatch.setattr(tk, "korrekturlas_llm", korrektur)
     r = await sakra_utgaende_text("Hej! Vi hörs snart.", alltid_korrektur=True)
     assert r.text == "Hej! Vi hörs snart." and not r.kraver_granskning
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("alltid", [False, True])
+async def test_engelsk_mejltext_kommer_aldrig_tillbaka_pa_svenska(monkeypatch, alltid):
+    """Planen 2026-12-04, del D: korrekturens instruktion är svensk. Modellen
+    ersätts här med en som översätter till svenska. På mejlvägen
+    (bara_svensk_korrektur) får den aldrig köras på en engelsk text: en text
+    med allvarliga anmärkningar går till granskning i stället."""
+    import app.textkvalitet as tk
+
+    anrop: list[str] = []
+
+    async def oversatter(text, *, anmarkningar=None):
+        anrop.append(text)
+        return "Hej Anna,\n\nStandardfrakt tar 2-4 vardagar.\n\nVänliga hälsningar,\nX", True
+
+    monkeypatch.setattr(tk, "korrekturlas_llm", oversatter)
+    ren = "Hi Anna,\n\nStandard delivery takes 2-4 working days.\n\nKind regards,\nX"
+    trasig = "Hi Anna,\n\nStandard delivery takes [antal] working days.\n\nKind regards,\nX"
+    for text in (ren, trasig):
+        r = await sakra_utgaende_text(text, sprak="en", alltid_korrektur=alltid, bara_svensk_korrektur=True)
+        assert r.text == text
+        assert "Vänliga hälsningar" not in r.text and "Hej" not in r.text
+    assert anrop == []
+    # Den trasiga texten går till granskning i stället för att rättas.
+    assert (await sakra_utgaende_text(trasig, sprak="en", bara_svensk_korrektur=True)).kraver_granskning
+
+
+@pytest.mark.anyio
+async def test_svensk_mejltext_och_leadsvagen_korrekturlases_som_forut(monkeypatch):
+    import app.textkvalitet as tk
+
+    anrop: list[str] = []
+
+    async def korrektur(text, *, anmarkningar=None):
+        anrop.append(text)
+        return text.replace("[antal]", "2-4"), True
+
+    monkeypatch.setattr(tk, "korrekturlas_llm", korrektur)
+    svensk = "Hej Anna,\n\nStandardfrakt tar [antal] vardagar.\n\nVänliga hälsningar,\nX"
+    r = await sakra_utgaende_text(svensk, bara_svensk_korrektur=True)
+    assert "2-4 vardagar" in r.text and len(anrop) == 1
+    # Leadsvägen sätter inte flaggan: en engelsk text korrekturläses som förut.
+    engelsk = "Hi Anna,\n\nStandard delivery takes [antal] working days.\n\nKind regards,\nX"
+    await sakra_utgaende_text(engelsk, sprak="en")
+    assert len(anrop) == 2
 
 
 def test_scannar_stavas_skannar():

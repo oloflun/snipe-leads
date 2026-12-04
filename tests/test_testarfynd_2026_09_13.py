@@ -20,7 +20,8 @@ TILLAGG = ROOT / "lib" / "actions" / "tillagg.ts"
 DASHBOARD = ROOT / "lib" / "data" / "dashboard.ts"
 HALSA = ROOT / "lib" / "admin" / "halsa.ts"
 PORTFOLJ = ROOT / "components" / "admin" / "Portfoljvy.tsx"
-KUNDSIDA = ROOT / "app" / "admin" / "kunder" / "[id]" / "page.tsx"
+# Dagens adminyta ligger bakom nödbromsen sedan steg 7 (app/gamla).
+KUNDSIDA = ROOT / "app" / "gamla" / "admin" / "kunder" / "[id]" / "page.tsx"
 
 
 def _las(fil: Path) -> str:
@@ -106,4 +107,5 @@ def test_testarbetsytan_har_ett_eget_halsolage():
 def test_portfoljen_foredrar_lagrade_produkter():
     text = _las(PORTFOLJ)
     assert "rad.products" in text, "Paketet härleds fortfarande bara ur aktivitet."
-    assert "arTestyta(rad.slug)" in text
+    # Steg 7: anropet bär också backendens fält `testlage` (`arTestyta(rad.slug, rad.testlage)`).
+    assert "arTestyta(rad.slug" in text

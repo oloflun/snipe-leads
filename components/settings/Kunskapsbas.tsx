@@ -6,9 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useArbetsvag } from "@/components/AppShell";
 import { hamtaAffarskontext } from "@/lib/actions/affarskontext";
 import { Rad, Radlista, btnPrimary, btnSecondary } from "@/components/ui";
-import { felmeddelande, readJsonBody } from "@/lib/http/json";
+import { felmeddelande, kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { cn } from "@/lib/utils";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { KATEGORI, WebbplatsForslag } from "@/components/settings/WebbplatsForslag";
 
 const ord = (s: string): Localized => ({ sv: s, en: s });
 
@@ -38,7 +39,18 @@ type Artikel = {
   content: string;
   category?: string | null;
   created_at?: string;
+  /** Exempelbasen i en testarbetsyta. Försvinner när eget innehåll läggs till. */
+  is_placeholder?: boolean;
 };
+
+const EXEMPEL: Localized = { sv: "Exempel", en: "Example" };
+
+/**
+ * Kategorin som etikett i artikellistan och förslagslistan. Definitionen bor i
+ * WebbplatsForslag.tsx, som den här filen redan importerar: åt andra hållet
+ * hade importen blivit cirkulär. Exporten här står kvar för befintliga anrop.
+ */
+export { KATEGORI };
 
 /**
  * Exporterade: Testchatt-fliken (components/snajp/SupportChat.tsx, Fas 5.4)
@@ -131,9 +143,11 @@ export function KunskapsbasKort() {
         const kropp = await readJsonBody<{ error?: string; detail?: string }>(response);
         if (!response.ok) {
           throw new Error(
-            kropp?.detail ??
-              kropp?.error ??
-              loc.text({ sv: `Kunde inte spara (${response.status}).`, en: `Could not save (${response.status}).` })
+            kroppsbesked(kropp) ??
+              loc.text({
+                sv: "Texten gick inte att spara. Försök igen om en stund.",
+                en: "The text could not be saved. Try again in a moment."
+              })
           );
         }
         setAntal((tidigare) => (tidigare ?? 0) + nya.length);
@@ -238,10 +252,10 @@ export function KunskapsbasPanel() {
       const kropp = await readJsonBody<{ articles?: Artikel[]; error?: string }>(response);
       if (!response.ok) {
         throw new Error(
-          kropp?.error ??
+          kroppsbesked(kropp) ??
             loc.text({
-              sv: `Kunde inte hämta kunskapsbasen (${response.status}).`,
-              en: `Could not load the knowledge base (${response.status}).`
+              sv: "Kunskapsbasen gick inte att hämta just nu. Ladda om sidan om en stund.",
+              en: "The knowledge base could not be loaded right now. Reload the page in a moment."
             })
         );
       }
@@ -271,9 +285,11 @@ export function KunskapsbasPanel() {
         const kropp = await readJsonBody<{ error?: string; detail?: string }>(response);
         if (!response.ok) {
           throw new Error(
-            kropp?.detail ??
-              kropp?.error ??
-              loc.text({ sv: `Kunde inte spara (${response.status}).`, en: `Could not save (${response.status}).` })
+            kroppsbesked(kropp) ??
+              loc.text({
+                sv: "Texten gick inte att spara. Försök igen om en stund.",
+                en: "The text could not be saved. Try again in a moment."
+              })
           );
         }
         setMeddelande(
@@ -321,6 +337,9 @@ export function KunskapsbasPanel() {
 
   return (
     <div className="grid gap-8">
+      {/* Förslagen ur webbplatsskanningen som onboardingen startade. */}
+      <WebbplatsForslag onAndrat={() => void ladda()} />
+
       <section>
         <div className="rounded-card border border-dashed border-ink/25 bg-paper2/40 p-6 text-center">
           <FileText className="mx-auto h-6 w-6 text-ink-subtle" aria-hidden />
@@ -357,7 +376,7 @@ export function KunskapsbasPanel() {
           <input
             value={rubrik}
             onChange={(e) => setRubrik(e.target.value)}
-            placeholder={loc.text({ sv: "Rubrik — t.ex. Ångerrätt och returer", en: "Title, e.g. Returns and cancellations" })}
+            placeholder={loc.text({ sv: "Rubrik, t.ex. Ångerrätt och returer", en: "Title, e.g. Returns and cancellations" })}
             className="w-full rounded-input border border-ink/15 bg-paper px-3 py-2 text-[15px] focus-ring"
           />
           <textarea
@@ -399,7 +418,19 @@ export function KunskapsbasPanel() {
           <Radlista ariaLabel={loc.text({ sv: "Dokument i kunskapsbasen", en: "Documents in the knowledge base" })} className="mt-4">
             {artiklar.map((artikel, index) => (
               <Rad key={artikel.id ?? `${artikel.title}-${index}`}>
-                <p className="text-[15px] font-medium">{artikel.title}</p>
+                <p className="text-[15px] font-medium">
+                  {artikel.title}
+                  {(artikel.category && KATEGORI[artikel.category]) || artikel.is_placeholder ? (
+                    <span className="ml-2 text-[13px] font-normal text-ink-subtle">
+                      {[
+                        artikel.category && KATEGORI[artikel.category] ? loc.text(KATEGORI[artikel.category]) : null,
+                        artikel.is_placeholder ? loc.text(EXEMPEL) : null
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : null}
+                </p>
                 <p className="mt-1 line-clamp-2 max-w-[80ch] text-[14px] leading-6 text-ink-muted">
                   {artikel.content}
                 </p>
