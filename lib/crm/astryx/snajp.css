@@ -236,7 +236,10 @@
     --color-warning-muted: oklch(var(--ochre) / 0.12);
     --color-border: oklch(var(--ink) / 0.1);
     --color-border-emphasized: oklch(var(--ink) / 0.52);
-    --color-skeleton: oklch(var(--ink) / 0.08);
+    /* Verktygslådans Skeleton vilar på opacitet 0,25 och pulserar först efter en sekund.
+       8 % bläck gav ~2 % synligt, och Konversationer såg tom ut medan den laddade (fel 5,
+       docs/crm/plan-2026-12-04/underlag-3-fem-fel.md). 22 % ger dagens apps 5,5 % i vila. */
+    --color-skeleton: oklch(var(--ink) / 0.22);
     --color-shadow: oklch(var(--seal) / 0.1);
     --color-tint-hover: oklch(var(--ink) / 0.04);
     --color-background-red: oklch(var(--danger) / 0.07);

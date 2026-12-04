@@ -235,7 +235,7 @@ export function Utkastredigerare({
    * personlig). `gor` svarar med den nya texten, som ersätter rutans; inget sparas och
    * inget skickas. `skribent` är den som skriver, i förloppet ("Agenten").
    */
-  riktningar?: { val: { v: string; namn: Localized }[]; skribent: Localized; gor: (riktning: string, text: string) => Promise<string> };
+  riktningar?: { val: { v: string; namn: Localized; beskrivning?: Localized }[]; skribent: Localized; gor: (riktning: string, text: string) => Promise<string> };
 }>) {
   const { text, locale } = useLocale();
   const skicka = useSkrivratt("skicka");
@@ -677,6 +677,7 @@ export function Utkastredigerare({
                     label={text(s.namn)}
                     icon={DIREKTA.has(s.v) ? <Icon icon={Sparkles} size="sm" /> : undefined}
                     {...lasning}
+                    tooltip={skriv.skal ?? text(s.beskrivning)}
                     onClick={() => {
                       setOmskrivning(null);
                       void korStudio(s.v);
@@ -755,7 +756,7 @@ export function Utkastredigerare({
                   icon={<Icon icon={Sparkles} size="sm" />}
                   isLoading={riktning === r.v}
                   {...lasning}
-                  tooltip={skriv.skal ?? text({ sv: "Skriver om texten i rutan. Inget skickas förrän du godkänner.", en: "Rewrites the text in the box. Nothing is sent until you approve." })}
+                  tooltip={skriv.skal ?? (r.beskrivning ? `${text(r.beskrivning)} ${text({ sv: "Inget skickas förrän du godkänner.", en: "Nothing is sent until you approve." })}` : text({ sv: "Skriver om texten i rutan. Inget skickas förrän du godkänner.", en: "Rewrites the text in the box. Nothing is sent until you approve." }))}
                   onClick={() => skrivIRiktning(r.v)}
                 />
               ))
