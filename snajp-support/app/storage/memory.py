@@ -132,6 +132,22 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _meddelandetid() -> str:
+    """Tiden på ett meddelande i en tråd: aldrig samma två gånger, och aldrig
+    före en stämpel ur CRM-lagret (`app.crm.lagring.nu`, samma klocka).
+
+    I Postgres skrivs ett inkommet svar och utkastet som följer i var sin
+    transaktion och får var sin tid. Här gav Windows klocka dem samma tid, och
+    då höll sändvägen utkastet som "skrivet före svaret" (strikt jämförelse i
+    `scheduler.skrivet_fore_svaret`), ett andra nej räknades inte, och ett
+    svar som kom efter att bolaget lagts upp i CRM hamnade före det på
+    tidslinjen: CRM-lagrets klocka går en mikrosekund före när klockan står
+    still. Tre tester föll av det (2026-12-05)."""
+    from ..crm.lagring import nu
+
+    return nu()
+
+
 #: Statusarna app/leads/svar.py sätter (källa 'kod') när ett svar kommit in;
 #: autosvar ändrar ingen status. Samma lista som i PostgresStorage.erbjudande_utfall.
 SVARSSTATUS = ("replied", "meeting", "lost", "suppressed")
@@ -1312,7 +1328,7 @@ class MemoryStorage:
             "subject": subject,
             "humanizer_variant": humanizer_variant,
             "sent_at": None,
-            "created_at": _now(),
+            "created_at": _meddelandetid(),
             "kasserad_at": None,
             "kampanj_id": kampanj_id,
         }
@@ -1696,7 +1712,7 @@ class MemoryStorage:
             "rfc_message_id": giltigt_message_id(rfc_message_id),
             # Speglar SQL-varianten: inbound-radens sent_at är mottagandetiden.
             # list_replies sorterar på den, och en NULL hade sorterat svaret sist.
-            "sent_at": _now(),
+            "sent_at": _meddelandetid(),
         }
         self.outreach_messages.setdefault(tenant_id, []).append(message)
         thread["last_inbound_at"] = message["sent_at"]
