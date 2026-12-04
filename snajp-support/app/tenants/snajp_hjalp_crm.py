@@ -371,7 +371,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Automation", "Överlämning", "Utskick", "Önskemål", "Spara målgruppen",
                       "Hur långt agenterna får gå", "Bara utkast", "Första kontakten", "Till bokat möte",
                       "Produkter och målsegment", "Lägg till produkt", "Spara produkter och målsegment",
-                      "Förhandsgranska"),
+                      "Förhandsgranska", "Mötena", "Vem håller mötena", "Mötets längd", "Mötesdagar", "Förvald form"),
         "content": (
             "Iris inställningar nås på tre sätt: i menyn under ert företagsnamn överst i "
             "sidofältet, med knappen Iris inställningar under Leads › Körningar, och under "
@@ -387,7 +387,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Automation: autopiloten, förbedömningen, och om utkast och uppföljningar ska skrivas "
             "automatiskt för varje typ av lead.\n"
             "• Överlämning: när Iris lämnar över till dig, till exempel vid ett svar om pris och "
-            "budget.\n"
+            "budget. Här står också Mötena: Vem håller mötena (den valda, annars arbetsytans ägare), "
+            "Mötets längd, Mötesdagar, de tidigaste och senaste tiderna och Förvald form. Iris "
+            "föreslår tider ur dem. Har den som håller mötena kopplat sin kalender skapas mötet där "
+            "och Iris föreslår bara tider då personen är ledig; annars bär bekräftelsen en "
+            "kalenderfil.\n"
             "• Utskick: signaturen under varje mejl, avsändaren, schemat och spärrlistan.\n"
             "• Önskemål: skriv med egna ord vad Iris ska göra annorlunda. Önskemålen styr ton och "
             "fokus, inte reglerna för vad Iris får påstå. Tryck Förhandsgranska, så ser ni "
@@ -409,11 +413,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
             "• Iris: Målgrupp och automation.\n"
             "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
-            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Tema och Dataskydd. "
+            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema och Dataskydd. "
             "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
             "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
             "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
-            "Notiser och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
+            "Notiser, Kalender och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
             "begäran om en persons uppgifter.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
@@ -830,6 +834,66 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Starta provperioden. Därefter står det Provperioden är startad, och perioden gäller i "
             "två kalendermånader. Utkast från testläget skickas inte av sig själva: läs dem och "
             "godkänn de som ska gå ut."
+        ),
+    },
+    {
+        # Kalenderkopplingen (planen 2026-12-04, del F). Bara det koden gör: upptagen tid som
+        # intervall, Snajps egna möten, ingenting till en språkmodell.
+        "title": "Snajp CRM: Koppla din kalender",
+        "noder": ("installning:kalender",),
+        "kontrolltal": "0a869801b85d",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KalenderSektion.tsx", "lib/crm/kalenderkoppling.ts", "lib/crm/vyregister.ts"),
+        "etiketter": ("Kalender", "Koppla Microsoft 365", "Koppla Google Kalender", "Fortsätt till inloggningen",
+                      "Koppla från", "Koppla om", "Kalendern behöver kopplas om"),
+        "content": (
+            "Under Inställningar › Kontot › Kalender kopplar du din egen kalender till Snajp. Kopplingen "
+            "gäller bara dig: varje användare kopplar sin egen.\n"
+            "Tryck Koppla Microsoft 365 eller Koppla Google Kalender. Innan du skickas vidare står det i "
+            "klartext vad Snajp får göra: se när du är upptagen, skapa ett bekräftat möte med ett lead i "
+            "din kalender med tid, länk och leadet som deltagare, och läsa av, flytta eller ställa in de "
+            "möten Snajp själv skapat. Snajp läser aldrig ämnen, deltagare eller text i dina andra möten, "
+            "och ingenting ur kalendern skickas till en språkmodell. Tryck Fortsätt till inloggningen och "
+            "godkänn hos Microsoft eller Google. Sedan kommer du tillbaka till sidan, där det står vilket "
+            "konto som är kopplat.\n"
+            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under Iris "
+            "inställningar › Överlämning, annars arbetsytans ägare) skapas mötet i din kalender, och "
+            "inbjudan går därifrån till leadet. Bekräftelsemejlet går ut först när inbjudan har gått. "
+            "Den som avregistrerat sig eller är märkt Kontakta inte får ingen inbjudan. Utan kopplad "
+            "kalender bär bekräftelsen en kalenderfil, som förut.\n"
+            "Tackar leadet ja eller nej, eller flyttas eller tas mötet bort i kalendern, syns det på "
+            "mötet i Snajp inom en kvart.\n"
+            "Står det Kalendern behöver kopplas om har åtkomsten tagits bort hos leverantören eller gått "
+            "ut. Du får då också ett mejl. Tryck Koppla om. Koppla från raderar Snajps nycklar; hos Google "
+            "återkallas åtkomsten samtidigt, hos Microsoft tar du bort appens åtkomst själv under Mina "
+            "appar.\n"
+            "I testläget kopplas ingen kalender."
+        ),
+    },
+    {
+        "title": "Snajp CRM: kalendern och er IT-administratör",
+        "noder": ("installning:kalender",),
+        "kontrolltal": "0a869801b85d",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KalenderSektion.tsx",),
+        "etiketter": ("För er IT-administratör",),
+        "content": (
+            "Vissa organisationer tillåter inte att en anställd själv godkänner en ny app. Då stannar "
+            "kopplingen hos Microsoft eller Google med ett besked om att en administratör måste godkänna. "
+            "Under Inställningar › Kontot › Kalender finns knappen För er IT-administratör, som leder till "
+            "en sida att skicka vidare.\n"
+            "Sidan säger vad Snajp begär och varför. Hos Microsoft begär Snajp att läsa och skriva i "
+            "användarens egen kalender och att behålla åtkomsten, och inget annat. Hos Google begär Snajp "
+            "att se när användaren är upptagen och att skapa och ändra händelser i användarens egna "
+            "kalendrar.\n"
+            "En administratör hos Microsoft kan godkänna Snajp för hela organisationen med länken på "
+            "sidan. En administratör i Google Workspace som spärrar okända appar lägger till Snajp som "
+            "betrodd app i administratörskonsolen, under säkerhet och API-kontroller, med appens "
+            "klient-id som står på sidan.\n"
+            "Kalenderkopplingen är byggd men ännu inte granskad av Google eller verifierad hos Microsoft. "
+            "Fråga Snajp innan ni räknar med den."
         ),
     },
     {

@@ -105,7 +105,17 @@ const KONFIG = {
   ],
   offentlig_sektor: false,
   webbplats_kravs: true,
-  behov: ""
+  behov: "",
+  // Mötesinställningarna (planen 2026-12-04, del E och F), i moten.normalisera:s form. Ingen vald värd: ägaren.
+  moten: {
+    tidszon: "Europe/Stockholm",
+    langd_minuter: 30,
+    dagar: [0, 1, 2, 3, 4],
+    fran: "09:00",
+    till: "16:00",
+    form: "teams",
+    vard_user_id: null as string | null
+  }
 };
 
 /** Signaturen som backenden lämnar ut den: `null` när den är avstängd eller saknar namn (signatur.normalisera). */
@@ -123,7 +133,8 @@ function svarskonfig() {
     eskalering: KONFIG.eskalering,
     automation: KONFIG.automation,
     crm_synk: KONFIG.crm_synk,
-    signatur: signatur()
+    signatur: signatur(),
+    moten: KONFIG.moten
   };
 }
 
@@ -187,6 +198,10 @@ function sparaKonfig(k: Record<string, unknown>): Response {
   if (typeof k.offentlig_sektor === "boolean") KONFIG.offentlig_sektor = k.offentlig_sektor;
   if (typeof k.webbplats_kravs === "boolean") KONFIG.webbplats_kravs = k.webbplats_kravs;
   if (typeof k.behov === "string") KONFIG.behov = k.behov.trim();
+  if (k.moten && typeof k.moten === "object") {
+    const m = k.moten as Partial<typeof KONFIG.moten> & { vard_user_id?: string | null };
+    KONFIG.moten = { ...KONFIG.moten, ...m, vard_user_id: m.vard_user_id === undefined ? KONFIG.moten.vard_user_id : m.vard_user_id || null };
+  }
   return json(svarskonfig());
 }
 

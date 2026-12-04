@@ -45,6 +45,7 @@ import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
 import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraKalender } from "./svar/kalender";
+import { svaraKalenderkoppling } from "./svar/kalenderkoppling";
 import { svaraBolagsida } from "./svar/bolagsida";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
@@ -1597,6 +1598,10 @@ function fangaAnrop() {
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
+    // Kalenderkopplingen (del F): `/kalender/kopplingar` och `/kalender/vardar` (svar/kalenderkoppling.ts,
+    // `?kalenderkoppling=kopplad|omkoppling`).
+    const kalenderkoppling = iForhandsvisning ? svaraKalenderkoppling(url, init) : null;
+    if (kalenderkoppling) return kalenderkoppling;
     // Kalendern (planen 2026-12-04, del H): `/kalender` har inga andra svar (svar/kalender.ts, `?kalender=tom` ger det tomma läget).
     const kalender = iForhandsvisning ? svaraKalender(url, init) : null;
     if (kalender) return kalender;

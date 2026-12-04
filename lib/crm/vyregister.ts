@@ -389,6 +389,14 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     byggd: true
   },
   {
+    nyckel: "kalender",
+    grupp: "kontot",
+    namn: { sv: "Kalender", en: "Calendar" },
+    beskrivning: { sv: "Gäller bara dig.", en: "Applies only to you." },
+    // Planen 2026-12-04, del F: KalenderSektion.tsx, användarens egen kalenderkoppling.
+    byggd: true
+  },
+  {
     nyckel: "tema",
     grupp: "kontot",
     namn: { sv: "Tema", en: "Theme" },

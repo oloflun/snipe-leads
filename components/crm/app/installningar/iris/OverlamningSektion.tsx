@@ -4,6 +4,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
 import { Panelkort } from "@/components/crm/app/kit";
 import { Utfallsrad, Vaxelrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
+import { MotesSektion } from "@/components/crm/app/installningar/iris/MotesSektion";
 import type { Eskalering } from "@/lib/crm/iris/installningar";
 import { useLocale } from "@/lib/i18n";
 
@@ -103,6 +104,7 @@ export function OverlamningSektion() {
           <Utfallsrad utfall={utfall} />
         </div>
       </Panelkort>
+      <MotesSektion />
     </div>
   );
 }

@@ -1113,6 +1113,26 @@
       }
     },
     {
+      "id": "installning:kalender",
+      "slag": "installning",
+      "namn": {
+        "sv": "Kalender",
+        "en": "Calendar"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Kalender",
+        "en": "Settings › Account › Calendar"
+      },
+      "adress": "/dashboard/installningar/kalender",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Gäller bara dig.",
+        "en": "Applies only to you."
+      }
+    },
+    {
       "id": "installning:tema",
       "slag": "installning",
       "namn": {
