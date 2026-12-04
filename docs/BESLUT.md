@@ -7,6 +7,41 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
+
+Buddys onboarding 2026-12-04 föll på krav kunden inte kunde uppfylla själv. Planen står i
+`docs/PLAN-BUDDY-2026-12-04.md` och instruktionen till den byggande agenten i
+`docs/plan-buddy/00-INSTRUKTION.md`. Inget är byggt än.
+
+**Antons beslut, i hans ord där de finns:**
+- **Mejlvalet:** "Se till att de promptas med att lägga in detta vid nästa inloggning och
+  att utskicken inte kan skapas innan det, annars används ett alias med avsändardomänen."
+  Alla mejlsystem ska ha en väg: "vi får ha anpassning för allt".
+- **Kaspr** används för att berika leads med kontaktpersoner. "Bygg ut infrastrukturen
+  och förbered raderna i integritetspolicyn, men vänta med att lägga till Kaspr som källa
+  tills det är driftsatt och provat i development."
+- **Apify** för bolagssidors inlägg på LinkedIn ska undersökas och få "ett bra
+  kostnadseffektivt flöde". Byggs avstängt och mäts först.
+- **Skyddad uteslutningslista är standard**, läsbar kundlista bara när kunden vill
+  arbeta kunderna i Snajp CRM ("Exakt").
+- **Roller:** "Flera inloggningar/användare med olika rättigheter och insyn."
+- **Autopiloten slås på i main** ("JA"). Variabeln `LEADS_AUTOPILOT` skapas av Anton.
+- **Ingen informationssida hos Snajp** för kunder utan integritetspolicy ("Det måste ju
+  finnas något lättare"). Länken hittas i stället på kundens sajt och fylls i.
+- **Allt klart till måndag 2026-12-07**, byggt av Sebbes agent.
+
+**Agentens val, som Anton kan ändra:** separat avsändardomän för kunder utan egen
+(förslag `snajpmail.se`), svarsadress per tråd som Snajp tar emot och skickar vidare,
+produkten som projekt, egna mejlupplägg som styrda fält, efterkontroll i fyra steg där
+ett bolag som får mejladress i efterhand blir kandidat och aldrig ett obeställt lead
+(regel 24), avregistreringsraden "Vill du inte få fler mejl från oss? Klicka här",
+kundstyrd supportåtkomst med synlig logg, och att ScrapeGraph aldrig används direkt mot
+LinkedIn.
+
+**Rättat under planeringen:** en kund med Gmail kan redan koppla sin inkorg med
+app-lösenord. Det som saknas är Microsoft 365, och att inkorgskopplingen bara visas för
+kunder med Support.
+
 ## 2026-12-04 — CI röd på releasen: tak på opentelemetry-api, möten i gallringens tak, mejlbytet genom en dörr (agentens rättningar, Sebbes uppdrag)
 
 **Sebbes ord:** "CI is failing on the PR. Find out why, fix it, and push." PR 135 (development till main)
