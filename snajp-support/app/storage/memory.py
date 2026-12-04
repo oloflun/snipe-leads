@@ -3635,8 +3635,8 @@ class MemoryStorage:
         if status:
             email["status"] = status
         if klass is not None:
-            if klass not in ("support", "lead", "ej_relaterat"):
-                raise ValueError(f"klass={klass!r} bryter mot ss_emails-checken (084).")
+            if klass not in ("support", "lead", "ej_relaterat", "kontomejl"):
+                raise ValueError(f"klass={klass!r} bryter mot ss_emails-checken (084, 177).")
             email["klass"] = klass
         if klass_kalla is not None:
             email["klass_kalla"] = klass_kalla

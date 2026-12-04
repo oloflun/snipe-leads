@@ -40,7 +40,7 @@ from ..leads import jev
 
 logger = logging.getLogger("snajp-support.klassning")
 
-KLASSER = ("support", "lead", "ej_relaterat")
+KLASSER = ("support", "lead", "ej_relaterat", "kontomejl")
 JEV_TROSKEL = 0.9
 
 _NYHETSBREV = re.compile(
@@ -61,6 +61,38 @@ _SIDFOT = re.compile(
 #: Maskinadresser, var som helst i lokaldelen: CloudPlatform-noreply@,
 #: notifications@, mailer-daemon@ (Alunix 2026-10-04 — prefixkollen missade dem).
 _MASKINADRESS = re.compile(r"(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster|bounces?)")
+
+
+#: Kontomejl (planen 2026-12-04, del C, fel 3): en leverantör skriver om
+#: kundens EGET konto. Faktura räknas bara i ämnet: ett nyhetsbrev kan erbjuda
+#: "betala mot faktura" i texten. Resten är fraser som inte står i ett utskick
+#: som bara marknadsför något.
+_KONTO_AMNE = re.compile(r"\b(faktura\w*|invoice\w*|kvitto på betalning)\b", re.IGNORECASE)
+_KONTO_FRAS = re.compile(
+    r"(betalningspåminnelse|påminnelse om (betalning|faktura)|payment reminder|"
+    r"förfallodag\w*|förfallodatum|förfaller (den|i dag|idag|imorgon|om)|förfallen faktura|"
+    r"\bdue date\b|\bis (now )?overdue\b|\bpast due\b|"
+    r"provperiod\w*.{0,40}?(går ut|löper ut|slutar|upphör|tar slut|avslutas)|"
+    r"\btrial\b.{0,40}?\b(ends|ending|expires?|expiring|is over|will end)\b|"
+    r"uppsägning\w*|(abonnemang\w*|prenumeration\w*|avtal\w*) (är|har) (sagts upp|avslutats|upphört)|"
+    r"(subscription|plan|account) (has been|was|will be) (cancell?ed|terminated|ended)|cancell?ation of your|"
+    r"(betalningen|dragningen|debiteringen|kortbetalningen) (misslyckades|gick inte igenom|nekades)|"
+    r"misslyckad (dragning|betalning|debitering)|"
+    r"payment (has )?(failed|was declined|was unsuccessful|could not be processed)|card (was )?declined|"
+    r"could not (charge|process) your|"
+    r"\binkasso\w*|debt collection|collection agency|"
+    r"(kontot|ert konto|ditt konto) (stängs|kommer att stängas|har stängts|spärras|har spärrats)|"
+    r"account (will be|has been|is being) (closed|suspended|deactivated|terminated))",
+    re.IGNORECASE | re.S,
+)
+
+
+def ar_kontomejl(amne: str, text: str) -> bool:
+    """Bär mejlet ett ämnesord om kundens eget konto? Prövar bara orden;
+    att mejlet är maskinskickat avgör `klassa`. Nyhetsbrev i ämnet går aldrig hit."""
+    if _NYHETSBREV.search(amne or ""):
+        return False
+    return bool(_KONTO_AMNE.search(amne or "") or _KONTO_FRAS.search(amne or "") or _KONTO_FRAS.search((text or "")[:4000]))
 
 
 def ar_maskinavsandare(fran: str) -> bool:
@@ -169,6 +201,13 @@ async def klassa(
         str(prospekt.get("contact_email") or "").casefold() == fran or bool(prospekt.get("_svarsadress"))
     )
     if not sjalv:
+        # Kontomejl FÖRE regeln som gömmer automatutskick (del C): samma tecken
+        # på att en maskin skickat mejlet, plus ett ämnesord om kundens eget
+        # konto. Ett mejl från en människa om en faktura är fortfarande ett
+        # supportärende, där grundpromptens regel om betalningsproblem gäller.
+        maskin = bool(email.get("automatutskick")) or ar_maskinavsandare(fran) or bool(_SIDFOT.search(text[-1500:]))
+        if maskin and ar_kontomejl(amne, text):
+            return _utfall("kontomejl", "regel", "Rör ert konto hos en leverantör.")
         if email.get("automatutskick"):
             return _utfall("ej_relaterat", "regel", "Automatiskt utskick enligt mejlets headers.")
         if _NYHETSBREV.search(amne) or ar_maskinavsandare(fran) or _SIDFOT.search(text[-1500:]):
@@ -238,6 +277,8 @@ def demo() -> None:
     assert ar_maskinavsandare("notifications@github.com")
     assert not ar_maskinavsandare("anna@alfa.se")
     assert _SIDFOT.search("Hälsningar. Klicka här för att avregistrera dig")
+    assert ar_kontomejl("Er provperiod hos Snajp går ut imorgon", "")
+    assert not ar_kontomejl("Vårt nyhetsbrev", "Betala mot faktura")
 
 
 if __name__ == "__main__":

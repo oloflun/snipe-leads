@@ -321,3 +321,41 @@ async def test_eskalerat_mejl_ger_notis_till_kunden_och_snajp():
     snajp.assert_awaited_once()
     # Snajps mejl bär aldrig kundens text.
     assert "pengarna" not in str(snajp.await_args)
+
+
+@pytest.mark.anyio
+async def test_kontomejl_hamnar_i_att_hantera_utan_utkast_och_ger_notis():
+    """Planen 2026-12-04, del C: påminnelsen om provperioden fick ett utkast
+    med paketpriser. Nu går den till Att hantera, utan utkast och utan modell,
+    och kundens användare (account_mail) och Snajp får notis."""
+    from unittest.mock import AsyncMock, patch
+
+    triage = AsyncMock(side_effect=AssertionError("kontomejlet ska aldrig nå triagen"))
+    kundnotis = AsyncMock(return_value=1)
+    snajp = AsyncMock(return_value=True)
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            with (
+                patch("app.email_pipeline.processor._triage_email", new=triage),
+                patch("app.notifications.kundnotis.skicka_kundnotis", new=kundnotis),
+                patch("app.notifications.prioriterat_mejl.skicka_prioriterat", new=snajp),
+            ):
+                skapad = await client.post(
+                    "/api/inbox/ingest",
+                    headers=DEMO,
+                    json={
+                        "from": "support@leverantor.example", "subject": "Er provperiod hos Snajp går ut imorgon",
+                        "body": "Hej! Er provperiod går ut imorgon. Paketen kostar 990 kr i månaden.",
+                        "automatutskick": True,
+                    },
+                )
+            assert skapad.status_code == 201 and skapad.json()["action"] == "att_hantera"
+            mejl = (await client.get(f"/api/inbox/{skapad.json()['email_id']}", headers=DEMO)).json()
+    assert mejl["status"] == "att_hantera" and mejl["klass"] == "kontomejl"
+    assert mejl["draft"] is None
+    assert mejl["classification"]["priority"] == "high"
+    assert "kontomejl" in [d["event"] for d in mejl["decisions"]]
+    triage.assert_not_awaited()
+    assert kundnotis.await_args.kwargs["handelse"] == "account_mail"
+    snajp.assert_awaited_once()
+    assert "990" not in str(snajp.await_args) and "provperiod går ut" not in str(snajp.await_args)

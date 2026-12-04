@@ -48,6 +48,10 @@ giltighetstid om de framgår, och ett tydligt nästa steg. Använd företagets
 uppgifter ur avsändarprofilen (organisationsnummer, hemsida) där de hör hemma
 i ett kostnadsförslag. Saknar kunskapsbasen prisuppgifterna: ställ en motfråga
 om det som behövs för en offert, eller eskalera (grundprompten 6.2–6.3).
+Skriver en leverantör om FÖRETAGETS eget konto, abonnemang, faktura,
+provperiod eller uppsägning är det ingen prisfråga, även när mejlet nämner
+priser: beslutet är ESKALERA och svarsutkastet tomt (grundprompten 6.3).
+Skriv aldrig ett kostnadsförslag till en leverantör.
 
 Saknas källa för en del av mejlet och den delen INTE rör ett ämne i 6.3
 (pengar tillbaka, fakturafel, juridik, GDPR, säkerhet, kris, arg kund):

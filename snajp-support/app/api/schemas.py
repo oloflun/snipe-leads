@@ -855,6 +855,9 @@ class IngestEmailRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=16000)
     provider_message_id: str | None = None
     attachments: list[IngestAttachment] = []
+    #: Mejlets headers säger att en maskin skickat det (Auto-Submitted,
+    #: listheaders, Precedence), som connectors/imap.py:ar_automatutskick.
+    automatutskick: bool = False
 
     model_config = {"populate_by_name": True}
 

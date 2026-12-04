@@ -1970,7 +1970,7 @@ class Storage(Protocol):
     ) -> list[dict[str, Any]]:
         """Utan statusfilter utesluts 'att_hantera' (migration 078) — utom
         när `inkludera_larm` är satt, vilket get_email-uppslag behöver.
-        `klass` (migration 084): support | lead | ej_relaterat; None = alla.
+        `klass` (migration 084, 177): support | lead | ej_relaterat | kontomejl; None = alla.
         Utan klassfilter och utan statusfilter visas inte heller 'lead' och
         'ej_relaterat' — de bor i leads-inkorgen respektive Dolda."""
         ...

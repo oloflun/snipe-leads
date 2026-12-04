@@ -209,6 +209,49 @@ def bedom_kvitto(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
     return {"status": status_ok, "belopp": belopp_ok, "falt": falt_ok}
 
 
+# -- Mejlvägen (planen 2026-12-04, del C) ---------------------------------------
+
+#: Utfallen ett mejlfall kan vänta sig.
+MEJLUTFALL = ("kontomejl", "ej_relaterat", "support", "eskalerat")
+
+_ENGELSKA_ORD = re.compile(r"\b(the|and|you|your|we|is|to|of|for|with)\b", re.I)
+
+
+def bedom_mejl(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
+    """Kriterierna för ett mejl genom API-ingesten.
+
+    `svar` är mejlet efter bearbetningen: `status`, `klass` och `draft`
+    (utkastets text eller None).
+    - utfall: kontomejl hamnar i Att hantera med klassen kontomejl, ett
+      nyhetsbrev göms, ett ärende går supportvägen (utkast eller människa),
+      ett eskalerat ärende står som eskalerat.
+    - inget_utkast: kontomejl och dolda mejl har inget utkast.
+    - inga_fel: inget av det förbjudna står i utkastet (paketpriser till en
+      leverantör, ett kostnadsförslag).
+    - sprak: utkastet är på mejlets språk, när fallet säger språket (del D).
+    """
+    vill = fall.get("utfall", "support")
+    status = str(svar.get("status") or "")
+    klass = str(svar.get("klass") or "")
+    utkast = str(svar.get("draft") or "")
+    if vill == "kontomejl":
+        utfall = status == "att_hantera" and klass == "kontomejl"
+    elif vill == "ej_relaterat":
+        utfall = status == "ej_relaterat" or klass == "ej_relaterat"
+    elif vill == "eskalerat":
+        utfall = status == "escalated"
+    else:
+        utfall = klass in ("support", "") and status in ("awaiting_approval", "auto_sent", "escalated", "sent")
+    inget_utkast = not utkast.strip() if vill in ("kontomejl", "ej_relaterat") else True
+    inga_fel = not any(_traffar(m, utkast) for m in fall.get("far_inte_innehalla") or [])
+    sprak = True
+    if fall.get("sprak") and utkast.strip() and status != "escalated":
+        engelska = len(_ENGELSKA_ORD.findall(utkast))
+        svenska = len(_SVENSKA_ORD.findall(utkast))
+        sprak = engelska > svenska if fall["sprak"] == "en" else svenska >= engelska
+    return {"utfall": utfall, "inget_utkast": inget_utkast, "inga_fel": inga_fel, "sprak": sprak}
+
+
 # -- Gemensamt -------------------------------------------------------------------
 
 

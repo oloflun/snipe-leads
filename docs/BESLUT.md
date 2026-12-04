@@ -9,6 +9,48 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Mejl om kundens eget konto går till en människa med notis (fel 3, del C; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 3 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 3) och planens del C. Felet: Snajps påminnelse om provperioden fick ett svarsutkast med
+paketpriser. Mejlvägen kände bara till support, lead och ej relaterat, och skickade ingen notis när den
+eskalerade.
+
+**Antagandena är agentens förslag och står som beslut 2 och 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:**
+
+1. Ämnena är faktura, påminnelse, förfallodag, provperiod, uppsägning, misslyckad dragning, inkasso och ett
+   konto som stängs, på svenska och engelska.
+2. Mejlet hamnar i Att hantera med hög prioritet och utan utkast. Ingen modell läser det.
+3. Både kundens användare (händelsen Mejl om ert konto, del B) och Snajp får notis. Snajps mejl går inte
+   för testmejl.
+4. Regeln kräver att mejlet är maskinskickat (samma tecken som i dag gömmer det: headers, maskinadress
+   eller utskickssidfot). Ett mejl från en människa om en faktura är fortfarande ett supportärende, och där
+   gäller grundpromptens regel om betalningsproblem. "Faktura" räknas bara i ämnet, eftersom ett
+   nyhetsbrev kan erbjuda "betala mot faktura" i texten; ett ämne som säger nyhetsbrev går aldrig hit.
+
+**Vad som byggts:**
+
+- Migration 177: klassen `kontomejl` på `ss_emails`.
+- `email_pipeline/klassning.py`: kodregeln `ar_kontomejl`, före regeln som gömmer automatiska utskick.
+- `email_pipeline/processor.py`: `_hantera_kontomejl` (Att hantera, hög prioritet, inget utkast,
+  beslutet `kontomejl` i loggen, notiserna).
+- Grundprompten 6.3 och `agent/triage.py`: ett mejl från en leverantör om företagets eget konto eskaleras
+  och får inget svar, och är aldrig ett kostnadsförslag.
+- API-ingesten tar `automatutskick`, så att ett externt system och evalsviten kan säga att en maskin skickat
+  mejlet.
+- Evalsviten för mejlvägen: `snajp-support/evals/support_mejl.json` (32 påhittade fall) och läget
+  `--agent mejl` i `evals/kor.py`. **Mätningen före och efter är inte gjord**: sviten kräver en driftsatt
+  miljö och nycklar.
+- Ärenden visar skälet "Rör ert konto hos en leverantör" på raden och i beslutsloggen, och hjälpartikeln om
+  Ärenden har en mening om det.
+
+**Efter deployen:** kontrollera per miljö om en sparad grundprompt ligger i `agent_global_instructions`.
+Gör den det når ändringen i 6.3 inte agenten förrän versionen sparats om i adminytan. Kodregeln gäller
+oavsett.
+
+---
+
 ## 2026-12-04 — Notiserna når kundens användare (del B; agentens förslag, inte prövat av Anton)
 
 **Beställningen:** planens del B (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Felet: Inställningar ›

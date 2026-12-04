@@ -431,7 +431,8 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Agentens bedömning", "Beslutslogg", "Förbättra", "Kortare", "Mer personlig",
                       "Godkänn och skicka", "Avvisa", "Ta över ärendet", "Markera som hanterat", "Försök igen",
                       "Dölj", "Flytta till kundtjänst", "Flytta till ärenden", "Synka inkorg", "Koppla inkorg",
-                      "Hämta testmail", "Provsortera", "Sortera bort utskick"),
+                      "Hämta testmail", "Provsortera", "Sortera bort utskick", "Att hantera",
+                      "Rör ert konto hos en leverantör"),
         "content": (
             "Under Support › Ärenden står kundmejlen supportagenten har läst, nyast först. Sidan "
             "har vyerna Ärenden, Testmail och Dolda. Testmail finns på riktiga konton, så att "
@@ -462,7 +463,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "ur er kunskapsbas. Provsortera "
             "visar hur mejlen hade sorterats i support, lead och ej relaterat, och inget flyttas "
             "förrän du tillämpar. Med statusfiltret på Eskalerat flyttar Sortera bort utskick "
-            "nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar."
+            "nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar.\n"
+            "Ett automatiskt mejl från en leverantör om ert eget konto, till exempel en faktura, en "
+            "påminnelse eller en provperiod som går ut, får inget svarsutkast: det står i Att hantera "
+            "med skälet Rör ert konto hos en leverantör, och ni får en notis om ni har Mejl om ert "
+            "konto på under Notiser."
         ),
     },
     {

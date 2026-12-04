@@ -401,7 +401,57 @@ async def _klassa_och_styr(storage: Storage, tenant_id: str, email: dict[str, An
         return {"action": "ej_relaterat"}
     if utfall["klass"] == "lead":
         return await _hantera_lead(storage, tenant_id, email, utfall)
+    if utfall["klass"] == "kontomejl":
+        return await _hantera_kontomejl(storage, tenant_id, email, utfall)
     return None
+
+
+#: Skälet på mejlet i Att hantera. Webben visar det som "Rör ert konto hos en
+#: leverantör" (lib/crm/arenden.ts, KLASSER).
+KONTOMEJL_SKAL = "Rör ert konto hos en leverantör."
+
+
+async def _hantera_kontomejl(storage: Storage, tenant_id: str, email: dict[str, Any], utfall: dict[str, Any]) -> dict[str, Any]:
+    """En leverantör skriver om kundens eget konto (planen 2026-12-04, del C,
+    beslut 2): faktura, påminnelse, förfallodag, provperiod, uppsägning,
+    misslyckad dragning, inkasso, ett konto som stängs. Ingen modell läser
+    det och inget utkast skrivs: mejlet går till Att hantera med hög
+    prioritet, och både kundens användare (händelsen account_mail) och Snajp
+    får notis. Kastar aldrig efter att statusen satts."""
+    from ..notifications.kundnotis import skicka_kundnotis
+    from ..notifications.prioriterat_mejl import skicka_prioriterat
+
+    email_id = str(email["id"])
+    await storage.update_email(tenant_id, email_id, status="att_hantera")
+    try:
+        await storage.save_classification(
+            tenant_id, email_id=email_id, category="betalning", priority="high", sentiment=None,
+            confidence=1.0, escalate=True, escalation_reason=KONTOMEJL_SKAL,
+            reasoning=str(utfall.get("stodrad") or KONTOMEJL_SKAL), kb_sources=[], model="regel",
+        )
+    except Exception:  # noqa: BLE001 — prioriteten är en upplysning, statusen är det som räknas
+        logger.exception("Kontomejlet %s fick ingen klassning", email_id)
+    await storage.log_decision(
+        tenant_id, email_id=email_id, event="kontomejl",
+        detail={"reason": KONTOMEJL_SKAL, "note": "Till Att hantera med hög prioritet, inget utkast."},
+    )
+    if not email.get("is_test"):
+        try:
+            await skicka_prioriterat(
+                "Mejl om kundens konto hos en leverantör",
+                tenant_id=tenant_id,
+                vad=f"Mejl {email_id} rör kundens eget konto och ligger i Att hantera.",
+                varfor="Kodregeln för kontomejl (faktura, påminnelse, provperiod, uppsägning med mera).",
+                lank="",
+                nyckel=f"kontomejl:{tenant_id}:{email_id}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Snajps mejl om kontomejlet %s gick inte att skicka", email_id)
+    await skicka_kundnotis(
+        storage, tenant_id, handelse="account_mail", objekt=email_id,
+        vag=f"/dashboard/support/arenden?status=att_hantera&arende={email_id}",
+    )
+    return {"action": "att_hantera", "klass": "kontomejl"}
 
 
 async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any], utfall: dict[str, Any]) -> dict[str, Any]:

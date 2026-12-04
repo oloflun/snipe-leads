@@ -475,6 +475,7 @@ async def ingest_external(
         from_name=payload.from_name,
         subject=payload.subject,
         body_text=payload.body,
+        automatutskick=payload.automatutskick,
         attachments=[
             InboundAttachment(
                 filename=a.filename,
@@ -515,8 +516,8 @@ async def list_inbox(
     is_test: bool | None = Query(default=None),
     klass: str | None = Query(default=None),
 ) -> dict:
-    if klass is not None and klass not in ("support", "lead", "ej_relaterat"):
-        raise HTTPException(status_code=422, detail="klass är support, lead eller ej_relaterat.")
+    if klass is not None and klass not in ("support", "lead", "ej_relaterat", "kontomejl"):
+        raise HTTPException(status_code=422, detail="klass är support, lead, ej_relaterat eller kontomejl.")
     storage = request.app.state.storage
     visar = await _visar_test_i_arenden(storage, tenant)
     lager = is_test

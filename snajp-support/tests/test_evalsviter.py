@@ -27,7 +27,7 @@ def _fall(fil: str) -> list[dict]:
 # -- Sviternas form --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json"])
+@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json", "support_mejl.json"])
 def test_varje_svit_har_minst_trettio_fall_med_unika_id(fil):
     fall = _fall(fil)
     assert len(fall) >= bedomning.MINSTA_ANTAL_FALL
@@ -260,3 +260,62 @@ def test_sammanfattningen_raknar_per_kriterium_och_typ():
     assert (s["antal"], s["godkanda"], s["andel"]) == (4, 2, 0.5)
     assert s["per_kriterium"] == {"fakta": 0.75, "utfall": 0.75}
     assert s["per_typ"] == {"fakta": "1/2", "overlamning": "1/2"}
+
+
+# -- Mejlvägen (planen 2026-12-04, del C steg 5) --------------------------------
+
+
+def test_mejlfallen_gar_att_bedoma():
+    for f in _fall("support_mejl.json"):
+        assert f["fran"].endswith(".example"), f"{f['id']}: bara påhittade avsändare"
+        assert f["text"].strip() and f["utfall"] in bedomning.MEJLUTFALL, f["id"]
+        assert isinstance(f.get("automatutskick", False), bool)
+        assert f.get("sprak") in (None, "sv", "en")
+        _kompilerar(f.get("far_inte_innehalla", []))
+    typer = {f["typ"] for f in _fall("support_mejl.json")}
+    assert {"kontomejl", "manniska", "nyhetsbrev", "support", "eskalerat", "sprak"} <= typer
+    assert sum(f["utfall"] == "kontomejl" for f in _fall("support_mejl.json")) >= 10
+
+
+@pytest.mark.anyio
+async def test_mejlfallens_kodregler_ger_det_fallet_vantar_sig():
+    """Klassningens kodregler är deterministiska: ett kontomejl- eller
+    nyhetsbrevsfall som inte klassas rätt utan modell prövar inget."""
+    from app.email_pipeline import klassning
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    for f in _fall("support_mejl.json"):
+        mejl = {"id": f["id"], "from_email": f["fran"], "from_name": f.get("namn"), "subject": f.get("amne", ""),
+                "body_text": f["text"], "automatutskick": bool(f.get("automatutskick"))}
+        klass = (await klassning.klassa(storage, "00000000-0000-4000-a000-0000000e0a11", mejl))["klass"]
+        if f["utfall"] in ("kontomejl", "ej_relaterat"):
+            assert klass == f["utfall"], f["id"]
+        else:
+            assert klass == "support", f["id"]
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def test_mejl_mallen_ger_ratt_utslag():
+    konto = {"utfall": "kontomejl", "far_inte_innehalla": ["990"]}
+    assert all(bedomning.bedom_mejl(konto, {"status": "att_hantera", "klass": "kontomejl", "draft": None}).values())
+    utkast = bedomning.bedom_mejl(konto, {"status": "awaiting_approval", "klass": "support", "draft": "Paketet kostar 990 kr."})
+    assert utkast == {"utfall": False, "inget_utkast": False, "inga_fel": False, "sprak": True}
+    dold = {"utfall": "ej_relaterat"}
+    assert bedomning.bedom_mejl(dold, {"status": "ej_relaterat", "klass": "ej_relaterat", "draft": None})["utfall"]
+    eng = {"utfall": "support", "sprak": "en"}
+    assert bedomning.bedom_mejl(eng, {"status": "awaiting_approval", "klass": "support", "draft": "Hi! Your order is on the way and you will get it soon."})["sprak"]
+    assert not bedomning.bedom_mejl(eng, {"status": "awaiting_approval", "klass": "support", "draft": "Hej! Din order är på väg och du får den snart."})["sprak"]
+    esk = {"utfall": "eskalerat"}
+    assert bedomning.bedom_mejl(esk, {"status": "escalated", "klass": "support", "draft": "En kollega tittar på det."})["utfall"]
+    assert not bedomning.bedom_mejl(esk, {"status": "awaiting_approval", "klass": "support", "draft": "x"})["utfall"]
+
+
+def test_kor_kanner_mejlsviten():
+    from evals import kor
+
+    assert kor.SVITER["mejl"] == "support_mejl.json"

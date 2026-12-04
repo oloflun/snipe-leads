@@ -191,3 +191,35 @@ async def test_tradens_svarsadress_ar_en_exakt_traff_och_raknas_som_kontakten():
     svar = {**_mejl("sara.lind@alfabygg.se"), "automatutskick": True}
     ut = await klassning.klassa(storage, TENANT, svar)
     assert ut["klass"] == "lead" and ut["prospect_id"] == forsta["id"] and ut["thread_id"] == str(trad["id"])
+
+
+# -- Kontomejl (planen 2026-12-04, del C, fel 3) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fran", "amne", "text", "automat"),
+    [
+        ("noreply@leverantor.se", "Faktura 10442 från Leverantören", "Fakturan förfaller den 15 december.", False),
+        ("support@snajp.se", "Er provperiod hos Snajp går ut imorgon", "Hej! Provperioden går ut imorgon.", True),
+        ("billing@saas.example", "Action required", "Your payment failed. We could not charge your card.", True),
+        ("notifications@host.example", "Ditt konto", "Ditt konto stängs om sju dagar om fakturan inte betalas.", False),
+        ("info@inkasso.example", "Ärende 77", "Skulden har lämnats till inkasso.", True),
+    ],
+)
+async def test_maskinskickat_mejl_om_kundens_konto_ar_kontomejl(fran, amne, text, automat):
+    ut = await klassning.klassa(MemoryStorage(), TENANT, {**_mejl(fran, amne, text), "automatutskick": automat})
+    assert ut["klass"] == "kontomejl" and ut["kalla"] == "regel"
+
+
+async def test_faktura_fran_en_manniska_ar_support():
+    """Grundpromptens regel om betalningsproblem gäller där, inte kodregeln."""
+    ut = await klassning.klassa(MemoryStorage(), TENANT, _mejl("anna@kund.se", "Fakturan är fel", "Ni har dubbeldebiterat mig."))
+    assert ut["klass"] == "support"
+
+
+async def test_nyhetsbrev_ar_fortfarande_ej_relaterat():
+    storage = MemoryStorage()
+    brev = {**_mejl("nyheter@butik.se", "Vårt nyhetsbrev: betala mot faktura", "Nu kan du betala mot faktura. Avregistrera dig här."), "automatutskick": True}
+    assert (await klassning.klassa(storage, TENANT, brev))["klass"] == "ej_relaterat"
+    reklam = {**_mejl("kampanj@butik.se", "Veckans erbjudanden", "Spara 20 % på allt. Klicka här för att avregistrera dig"), "automatutskick": True}
+    assert (await klassning.klassa(storage, TENANT, reklam))["klass"] == "ej_relaterat"

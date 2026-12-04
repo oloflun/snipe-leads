@@ -403,6 +403,36 @@ const RADER: Rad[] = [
     attachments: [],
     decisions: [beslut("received", 40), beslut("notis", 40, { note: "Eskaleringslarm från Snajp, till Att hantera, inget utkast." })]
   },
+  // Att hantera: ett kontomejl (planen 2026-12-04, del C). En leverantör skriver om
+  // kundens eget konto: hög prioritet, inget utkast, skälet på raden.
+  {
+    id: "h5",
+    from_email: "noreply@molnleverantor.test",
+    from_name: "Molnleverantören",
+    subject: "Er provperiod går ut imorgon",
+    body_text:
+      "Hej!\n\nEr provperiod hos Molnleverantören går ut imorgon. Välj ett paket för att behålla era data.\n\nVänliga hälsningar\nMolnleverantören (exempel)",
+    received_at: iso(25),
+    status: "att_hantera",
+    classification: klass("betalning", 1, {
+      priority: "high",
+      sentiment: null,
+      escalate: true,
+      escalation_reason: "Rör ert konto hos en leverantör.",
+      reasoning: "Rör ert konto hos en leverantör."
+    }),
+    draft: null,
+    is_test: false,
+    hanterad_at: null,
+    klass: "kontomejl",
+    klass_kalla: "regel",
+    attachments: [],
+    decisions: [
+      beslut("received", 25),
+      beslut("klassning", 25, { klass: "kontomejl", kalla: "regel" }),
+      beslut("kontomejl", 25, { reason: "Rör ert konto hos en leverantör.", note: "Till Att hantera med hög prioritet, inget utkast." })
+    ]
+  },
   // Dolda: det klassningen sorterade bort.
   {
     id: "d1",
