@@ -4,7 +4,7 @@ Uppdateras när ett paket är klart. Nyaste raderna sist.
 
 | Paket | Läge |
 |---|---|
-| P1 Redo att skicka | pågår |
+| P1 Redo att skicka | byggt i buddy/spar-a 2026-12-05, åtta steg; väntar på granskning och merge till development |
 | P2 Avsändare, svar, mejlval | väntar |
 | P3 Avregistrering | väntar |
 | P4 Hinder når Snajp | väntar |

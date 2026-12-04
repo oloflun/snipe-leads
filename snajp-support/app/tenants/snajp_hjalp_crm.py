@@ -95,7 +95,7 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("components/crm/app/OversiktVy.tsx", "components/crm/app/KomIgangKort.tsx", "lib/crm/navigering.ts"),
         "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt",
-                      "Kom igång", "Ange tid"),
+                      "Kom igång", "Ange tid", "Fyll i företagsnamnet", "Länka till er integritetspolicy"),
         "content": (
             "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
             "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
@@ -106,7 +106,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "de senaste synkarna. Bolagen själva står under Kunder › Bolag. "
             "Vilka rutor som syns beror på vilka agenter och tillägg ni har. En ny arbetsyta ser "
             "också Kom igång överst: stegen fram till den första körningen, med en knapp till "
-            "rätt sida för varje steg. Rutan försvinner efter den första körningen."
+            "rätt sida för varje steg. Med Leads står också Fyll i företagsnamnet och Länka till "
+            "er integritetspolicy som steg, eftersom utskicken stoppas utan dem: utan namnet "
+            "stoppas varje mejl, utan länken mejl till en namngiven person. Ett ifyllt steg bockas "
+            "av. Rutan försvinner efter den första körningen, men står kvar tills namnet och "
+            "länken finns."
         ),
     },
     {
@@ -412,7 +416,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kallor": ("lib/crm/installningar.ts", "lib/crm/vyregister.ts", _INST),
         "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
                       "När agenten får svara själv", "Inkorgar", "Kanaler", "Integrationer", "Plan och fakturering",
-                      "Tillägg", "Notiser", "Tema", "Team", "Dataskydd", "Bjud in", "Spara affärskontexten"),
+                      "Tillägg", "Notiser", "Tema", "Team", "Dataskydd", "Bjud in", "Spara affärskontexten",
+                      "Uppgifter i utskicken", "Spara uppgifterna", "Integritetspolicy"),
         "content": (
             "Inställningar i Snajp CRM är uppdelade i delar:\n"
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
@@ -424,6 +429,13 @@ PRODUKTHJALP_CRM: list[dict] = [
             "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
             "Notiser, Kalender och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
             "begäran om en persons uppgifter.\n"
+            "Under Företaget står kortet Uppgifter i utskicken: Företagsnamn, Org.nr, Postadress och "
+            "Integritetspolicy, som foten under varje leadsmejl visar. Ändra och tryck Spara "
+            "uppgifterna. Utan företagsnamnet stoppas varje utskick, och utan länken till er "
+            "integritetspolicy stoppas mejl till en namngiven person; mejl till adresser som info@ "
+            "går ut. Org.nr och postadress stoppar aldrig något och visas när de finns. Länken letas "
+            "upp på er webbplats när arbetsytan skapas, och ni kan ändra den här. Företagsnamnet är "
+            "det mottagaren ser; arbetsytans namn i kortet Arbetsytan syns bara för er.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
             "läser den. Så ska agenten låta är röstdokumentet, som styr tonen och orden i utskick "
