@@ -47,8 +47,6 @@ UNDANTAG = {
     "(api/kanaler.py:ta_emot_webhook).",
     "email_pipeline/processor.py": "Autosvaret går genom skicka_supportsvar, som frågar testläget.",
     "api/leads_suite.py": "Anropar crm_synk, som frågar testläget.",
-    "leads/moten.py": "Anropar crm_synk när ett möte bekräftas (planen 2026-12-04, del I steg 2); crm_synk frågar "
-    "testläget.",
     "leads/exempelbolag.py": "Nämner bara provider.send() i modulens docstring.",
 }
 

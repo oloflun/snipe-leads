@@ -162,29 +162,29 @@ export function BolagSida({ id, bas: basProp }: Readonly<{ id: string; bas?: str
           />
         </>
       }
-      vyrad={
-        <div className="crm-sidflikar -mx-1 min-w-0 max-w-full overflow-x-auto px-1">
-          <TabList value={flik} onChange={(v) => satt({ flik: v === "oversikt" ? null : String(v), trad: null })} role="tablist">
-            {FLIKAR.map((f) => (
-              <Tab
-                key={f}
-                value={f}
-                panelId="crm-bolagsflik"
-                label={text(FLIKNAMN[f].namn)}
-                icon={smal ? undefined : <Icon icon={FLIKNAMN[f].ikon} size="sm" />}
-                endContent={
-                  f === "personer" && delar.personer ? (
-                    <span className="crm-flikantal tabular-nums">{delar.personer.length}</span>
-                  ) : f === "filer" && delar.antalFiler ? (
-                    <span className="crm-flikantal tabular-nums">{delar.antalFiler}</span>
-                  ) : undefined
-                }
-              />
-            ))}
-          </TabList>
-        </div>
-      }
     >
+      {/* Flikraden tar bladets bredd och rullar bara när flikarna inte får plats (telefon): TabList sköter
+          det själv när den har bredden. I vyraden fick den bara sitt innehålls bredd och rullade redan på 1440. */}
+      <div className="crm-panelflikar w-full pt-1">
+        <TabList value={flik} onChange={(v) => satt({ flik: v === "oversikt" ? null : String(v), trad: null })} hasDivider role="tablist">
+          {FLIKAR.map((f) => (
+            <Tab
+              key={f}
+              value={f}
+              panelId="crm-bolagsflik"
+              label={text(FLIKNAMN[f].namn)}
+              icon={smal ? undefined : <Icon icon={FLIKNAMN[f].ikon} size="sm" />}
+              endContent={
+                f === "personer" && delar.personer ? (
+                  <span className="crm-flikantal tabular-nums">{delar.personer.length}</span>
+                ) : f === "filer" && delar.antalFiler ? (
+                  <span className="crm-flikantal tabular-nums">{delar.antalFiler}</span>
+                ) : undefined
+              }
+            />
+          ))}
+        </TabList>
+      </div>
       <div className="flex flex-col gap-4 pt-4">
         {bolag ? (
           <div className="flex flex-wrap items-center justify-between gap-3">

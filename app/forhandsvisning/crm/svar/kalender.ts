@@ -66,8 +66,8 @@ function poster(): Kalenderpost[] {
     rubrik: RADER[23].company_name, under: RADER[23].contact_name, lank: { slag: "konversation", id: tradId(23) }, detalj: { lead: RADER[23].id }
   });
   ut.push({
-    id: "samtal:aterkoppling:00000000-0000-4000-8100-000000000002", typ: "samtal", start: lokalDag(new Date(Date.now() + 4 * DAG)), slut: null, heldag: true,
-    rubrik: "Skissad Städ AB", under: "Alex Exempelsson", lank: { slag: "samtal", id: "00000000-0000-4000-8100-000000000002" }, detalj: { lista: "aterkoppling" }
+    id: "samtal:aterkoppling:00000000-0000-4000-8100-100000000002", typ: "samtal", start: lokalDag(new Date(Date.now() + 4 * DAG)), slut: null, heldag: true,
+    rubrik: "Skissad Städ AB", under: "Alex Exempelsson", lank: { slag: "samtal", id: "00000000-0000-4000-8100-100000000002" }, detalj: { lista: "aterkoppling" }
   });
   if (adressens("tillagg") !== "saknas") {
     ut.push(

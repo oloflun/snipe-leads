@@ -154,3 +154,14 @@ async def synka_prospekt(
             prospect.get("id"),
             type(fel).__name__,
         )
+
+
+def synka_i_bakgrunden(storage, tenant_id: str, prospect: dict, *, handelse: str, text: str | None = None) -> None:
+    """Startar `synka_prospekt` i bakgrunden, för en ändring som redan sparats.
+    Testläget frågas i `synka_prospekt`, i den här filen: den som anropar härifrån
+    behöver inget eget undantag i INV-TESTLAGE-001 (planen 2026-12-04, del I steg 2:
+    mötet som bekräftas i leads/moten.py). Beläggs av
+    tests/crm/test_mote_testlage.py."""
+    import asyncio
+
+    asyncio.create_task(synka_prospekt(storage, tenant_id, prospect, handelse=handelse, text=text))

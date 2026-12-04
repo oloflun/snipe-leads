@@ -20,7 +20,6 @@ skriver mötet direkt i lagringen.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from datetime import datetime, time, timedelta, timezone
@@ -516,9 +515,7 @@ async def _bekrafta(
             # del I steg 2). Som vid en människas byte: i bakgrunden, och synken fäller aldrig bekräftelsen.
             from . import crm_synk
 
-            asyncio.create_task(
-                crm_synk.synka_prospekt(storage, tenant_id, uppdaterat_lead, handelse="status", text="meeting")
-            )
+            crm_synk.synka_i_bakgrunden(storage, tenant_id, uppdaterat_lead, handelse="status", text="meeting")
     # Lead blir bolag i CRM:et, med tillägget (del I steg 1, antagande 11). Bolagets och affärens id
     # skrivs på mötet här, eftersom mötet bara skrivs i den här modulen (INV-MOTE-002).
     from ..crm import fran_lead

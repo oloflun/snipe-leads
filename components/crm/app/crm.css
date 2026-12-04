@@ -92,7 +92,7 @@
  * ------------------------------------------------------------------------- */
 @layer reset {
   .astryx-app-shell
-    :is(.overflow-y-auto, .overflow-x-auto, .overflow-auto, .overflow-y-scroll, .overflow-scroll, .crm-tavla, .crm-tavla-kortlista, .crm-installningsmeny, .crm-installningsinnehall, .crm-sidflikar) {
+    :is(.overflow-y-auto, .overflow-x-auto, .overflow-auto, .overflow-y-scroll, .overflow-scroll, .crm-tavla, .crm-tavla-kortlista, .crm-installningsmeny, .crm-installningsinnehall) {
     position: relative;
   }
 }
