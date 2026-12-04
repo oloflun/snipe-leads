@@ -28,10 +28,13 @@ const las = (vag: string) => readFileSync(join(ROT, vag), "utf8");
 const BARA_LEADS: Installningslage = { products: ["leads"], addons: [], isPlatformAdmin: false, vy: "kund" };
 const BARA_SUPPORT: Installningslage = { products: ["support"], addons: [], isPlatformAdmin: false, vy: "kund" };
 
-/** Registrets poster som text: från `NAVPOSTER` till arrayens slut. */
+/**
+ * Registrets poster som text: från `NAVDATA` till arrayens slut. Uppgifterna står sedan 2026-12-04
+ * i lib/crm/vyregister.ts utan ikoner (planen del J2); navigering.ts klär på dem (`NAVPOSTER`).
+ */
 function navposter(): string {
-  const kod = las("lib/crm/navigering.ts");
-  const start = kod.indexOf("export const NAVPOSTER");
+  const kod = las("lib/crm/vyregister.ts");
+  const start = kod.indexOf("export const NAVDATA");
   return kod.slice(start, kod.indexOf("\n];", start));
 }
 

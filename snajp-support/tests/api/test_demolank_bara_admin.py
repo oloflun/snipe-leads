@@ -29,7 +29,9 @@ def anyio_backend():
 
 
 async def _besokt_trad(storage) -> None:
-    prospekt = await storage.create_prospect(T, company_name="Besökarbolaget AB", contact_name="Anna")
+    prospekt = await storage.create_prospect(
+        T, company_name="Besökarbolaget AB", contact_name="Anna", contact_email="Anna@besokarbolaget.test"
+    )
     trad = await storage.ensure_outreach_thread(T, prospect_id=prospekt["id"])
     await storage.tilldela_erbjudande(T, trad["id"], nyckel="pilot")
     await storage.satt_trad_struktur(T, trad["id"], "a")
@@ -64,10 +66,36 @@ async def test_kundnyckeln_far_ingen_demolanksdata_men_master_far_den():
 
     assert admin.status_code == 200, admin.text
     svar = admin.json()
-    assert svar["totalt"] == {"lankar": 1, "klickade": 1, "besokta": 1}
-    assert [b["foretag"] for b in svar["besokare"]] == ["Besökarbolaget AB"]
+    # Inget konto än: talet är noll, inte okänt.
+    assert svar["totalt"] == {"lankar": 1, "klickade": 1, "besokta": 1, "konton": 0}
+    assert [(b["foretag"], b["konto"]) for b in svar["besokare"]] == [("Besökarbolaget AB", False)]
     pilot = next(a for a in svar["resultat"]["armar"] if a["nyckel"] == "pilot")
     assert (pilot["klick"], pilot["besok"], pilot["klick_andel"]) == (1, 1, 1.0)
+
+
+async def test_skapat_konto_raknas_nar_mottagarens_adress_har_ett_konto_efter_lanken(monkeypatch):
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        await _besokt_trad(storage)
+        # Ett konto som fanns före länken räknas inte (våra egna testadresser), ett som kom efter räknas.
+        storage.konton["anna@besokarbolaget.test"] = "2020-01-01T00:00:00+00:00"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as klient:
+            fore = (await klient.get(f"/api/admin/tenants/{T}/demolank", headers=MASTER)).json()
+            storage.konton["anna@besokarbolaget.test"] = "2999-01-01T00:00:00+00:00"
+            efter = (await klient.get(f"/api/admin/tenants/{T}/demolank", headers=MASTER)).json()
+
+            # Går frågan om konton inte att ställa visas klicken och besöken ändå, och talet är okänt.
+            async def faller(_tenant_id):
+                raise RuntimeError("auth.users går inte att läsa")
+
+            monkeypatch.setattr(storage, "demolank_konton", faller)
+            utan = await klient.get(f"/api/admin/tenants/{T}/demolank", headers=MASTER)
+
+    assert fore["totalt"]["konton"] == 0 and fore["besokare"][0]["konto"] is False
+    assert efter["totalt"]["konton"] == 1 and efter["besokare"][0]["konto"] is True
+    assert utan.status_code == 200, utan.text
+    assert utan.json()["totalt"] == {"lankar": 1, "klickade": 1, "besokta": 1, "konton": None}
+    assert utan.json()["besokare"][0]["konto"] is None
 
 
 async def test_adminvagen_svarar_404_pa_ett_felformat_id():

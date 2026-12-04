@@ -611,6 +611,21 @@ button.crm-chip:active {
   outline-offset: 0;
 }
 
+/* Kalenderns poster i Månad (KalenderVy.tsx): typens tonade platta, ikonen i typens ton och texten i bläck.
+ * Hovring gör plattan något mörkare, i stället för synkradens grå botten som skulle ta bort tonen. */
+.crm-kalenderpost {
+  transition: background-color 100ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  a.crm-kalenderpost:hover {
+    background-color: color-mix(in oklch, var(--crm-ton-platta), oklch(var(--ink)) 6%);
+  }
+}
+.crm-kalenderpost:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 0;
+}
+
 /* Länkpillret: helt rundat, en hårlinje och ingen egen botten, så att det ser
  * likadant ut på bladet i ljust och mörkt läge. Länkar som lämnar appen. */
 .crm-lankpiller.astryx-token {

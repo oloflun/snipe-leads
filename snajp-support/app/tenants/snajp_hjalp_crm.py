@@ -19,6 +19,23 @@ källan och i artikelns text. Byter någon namn på en knapp faller testet och
 pekar på artikeln. Ändras ett flöde utan att en etikett byter namn fångas det
 inte: läs artikeln när vyn ändras.
 
+## Bundna till funktionsgrafen (planen 2026-12-04, del J2)
+
+Varje artikel bär `noder`: noderna i funktionsgrafen (funktionsgraf.json bredvid
+filen, skriven ur webbens register) som den beskriver, och `kontrolltal`: ett tal
+över de noderna (hjalp_funktionsgraf.kontrolltal). tests/test_hjalp_funktionsgraf.py
+kräver att varje plats en kund kan stå på har en artikel och att varje artikels nod
+finns, och fäller när en nod ändrats (ett nytt krav, en ny kod, en flytt i menyn)
+utan att artikeln lästs om och talet förts in. `python -m app.tenants.hjalp_funktionsgraf`
+skriver de nya talen. En artikel utan text (`content` tom) får bara skelettet ur
+grafen: var saken står, vad den kräver och vem som ser den. `bara_plattformsadmin`
+märker plattformsadminens artiklar, som bara lämnas ut när lägesbilden säger
+plattformsadmin (snajp_hjalp.urval).
+
+Inget i en artikel får vara källsökvägar, interna ändpunkter, miljövariabler,
+tabellnamn, invarianternas id, webbplatsbedömningen, belopp eller kundnamn: allt här
+räknas som läsbart för den som skaffar ett konto (INV-HJALP-003).
+
 Texterna är skrivna efter det kunden ser, läst ur förhandsvisningen
 (/forhandsvisning/crm, 2026-11-30) och sedan kontrollerat mot källan för allt
 som beror på produkt, tillägg eller roll. Förhandsvisningen är en demo och
@@ -40,9 +57,11 @@ _KT = f"{_APP}/kundtjanst"
 PRODUKTHJALP_CRM: list[dict] = [
     {
         "title": "Snajp CRM: menyn och var du hittar saker",
+        "noder": ("kategori:kunder", "kategori:leads", "kategori:kundtjanst", "kategori:data"),
+        "kontrolltal": "6c6c9d72a918",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", "components/crm/app/CrmRam.tsx",
+        "kallor": ("lib/crm/navigering.ts", "lib/crm/vyregister.ts", "components/crm/app/kit.tsx", "components/crm/app/CrmRam.tsx",
                    "components/crm/app/Arbetsytemeny.tsx", "components/crm/app/Notiser.tsx"),
         "etiketter": ("Översikt", "Leads", "Support", "Kunder", "Data", "Inställningar", "Sök eller hoppa till",
                       "Iris inställningar", "Mörkt läge", "Kontakt", "Dataskydd", "Hjälp och fel", "Notiser",
@@ -70,18 +89,21 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Översikt, startsidan",
+        "noder": ("vy:oversikt",),
+        "kontrolltal": "7c776102a498",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("components/crm/app/OversiktVy.tsx", "components/crm/app/KomIgangKort.tsx", "lib/crm/navigering.ts"),
         "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt",
-                      "Kom igång"),
+                      "Kom igång", "Ange tid"),
         "content": (
             "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
             "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
-            "dig och en ruta per del: Leads med nya leads och svar per vecka och den senaste "
+            "dig, med uppgifterna den närmaste veckan, de närmaste bokade mötena och Ange tid för "
+            "ett möte som är bokat men saknar tid; ett tryck öppnar konversationen. Sedan en ruta per del: Leads med nya leads och svar per vecka och den senaste "
             "körningen, och Support med inkomna och besvarade ärenden. Varje ruta har en länk till "
             "sin del, Leads-översikt och Support-översikt. Med tillägget Snajp CRM visas också "
-            "kundregistret: bolag per relation, de senaste synkarna och de senast ändrade bolagen. "
+            "de senaste synkarna. Bolagen själva står under Kunder › Bolag. "
             "Vilka rutor som syns beror på vilka agenter och tillägg ni har. En ny arbetsyta ser "
             "också Kom igång överst: stegen fram till den första körningen, med en knapp till "
             "rätt sida för varje steg. Rutan försvinner efter den första körningen."
@@ -89,23 +111,28 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Leads, sidorna och vad de visar",
+        "noder": ("vy:leads", "vy:leads/alla"),
+        "kontrolltal": "1c4a02d24170",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", _IRIS, "lib/crm/iris/lead.ts", "lib/prospekt.ts"),
         "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade",
-                      "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Redo",
+                      "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Bearbetade", "Signal",
                       "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Samtal",
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
         "content": (
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
             "utkast till mejl. I Snajp CRM har Leads nio sidor:\n"
             "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
-            "senaste fyra veckorna och Möten bokade. Därunder står Svar som väntar på dig, Senaste "
+            "senaste fyra veckorna och Möten bokade, där äldre möten som saknar en bekräftad tid står "
+            "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
             "utkasten, nya leads och svar per vecka, leadsen i listan per status och Senaste "
             "körningarna. Knappen Kör Iris står här.\n"
-            "• Leads: alla leads i en lista. Flikarna Att bearbeta, Research pågår, Ny och Redo "
-            "snävar in listan, och under Fler står Bortvalda och Arkiverade. Ett lead öppnas i en "
-            "panel till höger med Bedömning, Historik och Källa.\n"
+            "• Leads: alla leads i en lista. Flikarna Ny, Att bearbeta och Bearbetade snävar in "
+            "listan, och under Fler står Research pågår, Bortvalda och Arkiverade. Ett lead "
+            "flyttas till Bearbetade så fort utkastet är godkänt eller skickat, utan att sidan "
+            "behöver laddas om. Ett tryck på texten under Signal visar hela texten i en ruta. "
+            "Ett lead öppnas i en panel till höger med Bedömning, Historik och Källa.\n"
             "• Konversationer: svar från leads, med Iris utkast till svar.\n"
             "• Samtal: återkopplingen och ringlistan.\n"
             "• Utkast: det som väntar på ditt ja, det som skickas snart och det som är skickat.\n"
@@ -117,13 +144,15 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: så kör du Iris",
+        "noder": ("vy:leads/korningar",),
+        "kontrolltal": "24389c9f7313",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/KorIris.tsx", f"{_IRIS}/KorningVy.tsx", f"{_IRIS}/KorningarVy.tsx",
                    f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/StrukturVal.tsx"),
         "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Mejlens struktur",
                       "Filtrera", "Egna bolag", "Starta körningen", "Pausa", "Fortsätt körningen", "Avbryt körningen",
-                      "Tratten"),
+                      "Tratten", "Kontaktade", "Bokade möten"),
         "content": (
             "Nya leads får ni genom att köra Iris: en körning där Iris letar bolag i er "
             "målgrupp, researchar dem och skriver utkast.\n"
@@ -140,13 +169,17 @@ PRODUKTHJALP_CRM: list[dict] = [
             "trycka Pausa, Fortsätt körningen eller Avbryt körningen. Vid paus eller avbrott blir "
             "bolag som redan researchas klara, men inga nya startas. Ett avbrott går inte att "
             "ångra. Körningens sida visar också Tratten: hur många bolag som undersöktes och i "
-            "vilket steg de föll bort.\n"
+            "vilket steg de föll bort. När utskicken gått står också körningens leads efteråt på "
+            "samma rad: Kontaktade (och hur många som svarat), Uppföljningar och Bokade möten, "
+            "leadsen med ett bokat möte.\n"
             "Hittar körningen färre leads än du beställt står skälet i körningens utfall, till "
             "exempel att det inte fanns fler bolag i målgruppen. Pröva då en bredare målgrupp."
         ),
     },
     {
         "title": "Snajp CRM: så godkänner du ett utkast",
+        "noder": ("vy:leads/utkast",),
+        "kontrolltal": "2d54ae253bea",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UtkastVy.tsx", f"{_IRIS}/Utkastredigerare.tsx", f"{_IRIS}/UtkastPanel.tsx",
@@ -172,11 +205,15 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Konversationer, svar från leads",
+        "noder": ("vy:leads/konversationer",),
+        "kontrolltal": "c4b04360a473",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_IRIS}/KonversationerVy.tsx", f"{_IRIS}/Konversation.tsx", f"{_IRIS}/Utkastredigerare.tsx"),
+        "kallor": (f"{_IRIS}/KonversationerVy.tsx", f"{_IRIS}/Konversation.tsx", f"{_IRIS}/Utkastredigerare.tsx",
+                   "lib/leads/mote.ts", "lib/leads/konversationer.ts"),
         "etiketter": ("Att göra", "Inkommande", "Svarsutkast", "Skriv om", "Godkänn och skicka", "Kassera",
-                      "Lägg in ett mejl skickat utanför Snajp", "Händelselogg"),
+                      "Lägg in ett mejl skickat utanför Snajp", "Händelselogg", "Tid förhandlas", "Möte bokat",
+                      "Mötestid"),
         "content": (
             "När ett bolag svarar på ett mejl från Iris hamnar svaret under Leads › Konversationer. "
             "Flikarna är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
@@ -185,12 +222,18 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Kassera om utkastet inte ska användas. Lägg in ett mejl skickat utanför Snajp lägger "
             "till ett mejl ni skickat från en annan brevlåda, så att tråden blir hel. Händelselogg "
             "visar vad som hänt i konversationen.\n"
+            "Säger bolaget ja utan en bestämd tid står konversationen kvar i Svarat med etiketten Tid "
+            "förhandlas, och Iris svarsutkast bekräftar deras tid eller föreslår tider. Möte bokat "
+            "blir den först när tiden är bekräftad och bekräftelsen med kalenderinbjudan har gått ut; "
+            "sätter du steget själv kan du ange en Mötestid.\n"
             "Ett svar om pris och budget, eller om avtal, juridik och personuppgifter, kan lämnas "
             "över till dig utan utkast. Det styrs under Iris inställningar, fliken Överlämning."
         ),
     },
     {
         "title": "Snajp CRM: Uppföljningar",
+        "noder": ("vy:leads/uppfoljningar",),
+        "kontrolltal": "852f0521c9be",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UppfoljningarVy.tsx", f"{_INST}/iris"),
@@ -209,6 +252,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Samtal, återkopplingen och ringlistan",
+        "noder": ("vy:leads/samtal",),
+        "kontrolltal": "d4f3ee660352",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/SamtalVy.tsx", "lib/crm/iris/samtal.ts", "lib/crm/iris/lead.ts", "lib/leads/suite.ts",
@@ -221,7 +266,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "ringas i dag står överst.\n"
             "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
             "bolagets och antas gå till VD.\n"
-            "Antalet anställda står vid numret, så att du vet om samtalet kan gå till någon annan.\n"
+            "Numret kan gå till någon annan än VD när bolaget har flera anställda; antalet "
+            "anställda står i leadets panel.\n"
             "Efter ett samtal trycker du Ringd, väljer Utfall och trycker Spara samtalet. Vad som "
             "händer sedan beror på utfallet du väljer:\n"
             "• Ej svar: bolaget kommer tillbaka i listan efter två arbetsdagar.\n"
@@ -238,6 +284,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Listor, beställ, importera och er kundlista",
+        "noder": ("vy:leads/listor",),
+        "kontrolltal": "a89613a64701",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx", "lib/addons.ts"),
@@ -266,6 +314,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Kampanjer och erbjudanden",
+        "noder": ("vy:leads/kampanjer",),
+        "kontrolltal": "60900fd60932",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/KampanjerVy.tsx", f"{_IRIS}/Erbjudanden.tsx"),
@@ -293,6 +343,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Körningar och autopiloten",
+        "noder": ("vy:leads/korningar",),
+        "kontrolltal": "24389c9f7313",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/KorningarVy.tsx", f"{_IRIS}/KorningVy.tsx", f"{_INST}/iris", "lib/crm/iris/installningar.ts"),
@@ -314,15 +366,17 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Iris inställningar, målgrupp, produkter och automation",
+        "noder": ("installning:iris",),
+        "kontrolltal": "a1eb7da61ce4",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_INST}/iris", "lib/crm/iris/installningar.ts", "components/crm/app/Arbetsytemeny.tsx",
-                   "lib/crm/installningar.ts", "components/settings/AgentOnskemal.tsx"),
+                   "lib/crm/installningar.ts", "lib/crm/vyregister.ts", "components/settings/AgentOnskemal.tsx"),
         "etiketter": ("Iris inställningar", "Målgrupp och automation", "Profil och målgrupp", "Vad ni säljer",
                       "Automation", "Överlämning", "Utskick", "Önskemål", "Spara målgruppen",
                       "Hur långt agenterna får gå", "Bara utkast", "Första kontakten", "Till bokat möte",
                       "Produkter och målsegment", "Lägg till produkt", "Spara produkter och målsegment",
-                      "Förhandsgranska"),
+                      "Förhandsgranska", "Mötena", "Vem håller mötena", "Mötets längd", "Mötesdagar", "Förvald form"),
         "content": (
             "Iris inställningar nås på tre sätt: i menyn under ert företagsnamn överst i "
             "sidofältet, med knappen Iris inställningar under Leads › Körningar, och under "
@@ -338,7 +392,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Automation: autopiloten, förbedömningen, och om utkast och uppföljningar ska skrivas "
             "automatiskt för varje typ av lead.\n"
             "• Överlämning: när Iris lämnar över till dig, till exempel vid ett svar om pris och "
-            "budget.\n"
+            "budget. Här står också Mötena: Vem håller mötena (den valda, annars arbetsytans ägare), "
+            "Mötets längd, Mötesdagar, de tidigaste och senaste tiderna och Förvald form. Iris "
+            "föreslår tider ur dem. Har den som håller mötena kopplat sin kalender skapas mötet där "
+            "och Iris föreslår bara tider då personen är ledig; annars bär bekräftelsen en "
+            "kalenderfil.\n"
             "• Utskick: signaturen under varje mejl, avsändaren, schemat och spärrlistan.\n"
             "• Önskemål: skriv med egna ord vad Iris ska göra annorlunda. Önskemålen styr ton och "
             "fokus, inte reglerna för vad Iris får påstå. Tryck Förhandsgranska, så ser ni "
@@ -347,9 +405,11 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Inställningar",
+        "noder": ("installning:foretaget", "installning:vad-ni-saljer", "installning:rost", "installning:team", "installning:plan", "installning:tillagg", "installning:notiser", "installning:tema", "installning:dataskydd"),
+        "kontrolltal": "de71e6405e8c",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": ("lib/crm/installningar.ts", _INST),
+        "kallor": ("lib/crm/installningar.ts", "lib/crm/vyregister.ts", _INST),
         "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
                       "När agenten får svara själv", "Inkorgar", "Kanaler", "Integrationer", "Plan och fakturering",
                       "Tillägg", "Notiser", "Tema", "Team", "Dataskydd", "Bjud in", "Spara affärskontexten"),
@@ -358,11 +418,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
             "• Iris: Målgrupp och automation.\n"
             "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
-            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Tema och Dataskydd. "
+            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema och Dataskydd. "
             "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
             "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
             "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
-            "Notiser och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
+            "Notiser, Kalender och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
             "begäran om en persons uppgifter.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
@@ -372,10 +432,12 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: så lägger du till kunskap i kunskapsbasen",
+        "noder": ("installning:kunskapsbas",),
+        "kontrolltal": "f5812fc1ee3d",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_INST}/KunskapsbasSektion.tsx", f"{_INST}/kunskapsbas", "components/settings/WebbplatsForslag.tsx",
-                   "lib/crm/installningar.ts"),
+                   "lib/crm/installningar.ts", "lib/crm/vyregister.ts"),
         "etiketter": ("Kunskapsbas", "Ny artikel", "Spara i kunskapsbasen", "Ladda upp filer", "Förslag", "Läs in igen",
                       "Erbjudande och säljfakta"),
         "content": (
@@ -393,13 +455,16 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Support",
+        "noder": ("vy:support", "installning:kundtjanst", "installning:inkorgar"),
+        "kontrolltal": "def9bbd02319",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_APP}/SupportOversiktVy.tsx", f"{_APP}/kit.tsx", "lib/crm/installningar.ts", "lib/crm/navigering.ts",
+                   "lib/crm/vyregister.ts",
                    f"{_INST}/KundtjanstSektion.tsx", f"{_INST}/InkorgarSektion.tsx", f"{_INST}/inkorgar"),
         "etiketter": ("Support-översikt", "Inkomna ärenden", "Besvarade av agenten", "Väntar på dig",
                       "Utkast som väntar", "Senaste ärendena", "Alla ärenden", "Hur ärendena besvarades",
-                      "Svarstider", "Vad kunderna frågar om", "Luckor i kunskapsbasen", "Ärenden", "Testchatt",
+                      "Svarstider", "Vad kunderna frågar om", "Ärenden", "Testchatt",
                       "Överlämnade", "När agenten får svara själv", "Inkorgar", "Koppla inkorg", "Kanaler",
                       "Integrationer"),
         "content": (
@@ -407,8 +472,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Testchatt och Överlämnade.\n"
             "• Översikt (Support-översikt): Inkomna ärenden, Besvarade av agenten, svarstiden och "
             "Väntar på dig, följt av inkomna och besvarade per vecka, Utkast som väntar, Senaste "
-            "ärendena, Hur ärendena besvarades, Svarstider, Vad kunderna frågar om och Luckor i "
-            "kunskapsbasen. En rad under Senaste ärendena eller Utkast som väntar öppnar ärendet, "
+            "ärendena, Hur ärendena besvarades, Svarstider och Vad kunderna frågar om. "
+            "En rad under Senaste ärendena eller Utkast som väntar öppnar ärendet, "
             "och länken Alla ärenden visar resten.\n"
             "• Ärenden: här ser du ärendena, alltså kundmejlen med agentens svar. Där godkänner du "
             "svar och tar över ärenden.\n"
@@ -424,6 +489,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Ärenden, kundmejlen och agentens svar",
+        "noder": ("vy:support/arenden",),
+        "kontrolltal": "209cffe3e00e",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_KT}/ArendenVy.tsx", f"{_KT}/Arende.tsx", "lib/crm/arenden.ts", f"{_IRIS}/Utkastredigerare.tsx"),
@@ -431,7 +498,8 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Agentens bedömning", "Beslutslogg", "Förbättra", "Kortare", "Mer personlig",
                       "Godkänn och skicka", "Avvisa", "Ta över ärendet", "Markera som hanterat", "Försök igen",
                       "Dölj", "Flytta till kundtjänst", "Flytta till ärenden", "Synka inkorg", "Koppla inkorg",
-                      "Hämta testmail", "Provsortera", "Sortera bort utskick"),
+                      "Hämta testmail", "Provsortera", "Sortera bort utskick", "Att hantera",
+                      "Rör ert konto hos en leverantör"),
         "content": (
             "Under Support › Ärenden står kundmejlen supportagenten har läst, nyast först. Sidan "
             "har vyerna Ärenden, Testmail och Dolda. Testmail finns på riktiga konton, så att "
@@ -462,11 +530,17 @@ PRODUKTHJALP_CRM: list[dict] = [
             "ur er kunskapsbas. Provsortera "
             "visar hur mejlen hade sorterats i support, lead och ej relaterat, och inget flyttas "
             "förrän du tillämpar. Med statusfiltret på Eskalerat flyttar Sortera bort utskick "
-            "nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar."
+            "nyhetsbrev, notiser och automatiska utskick till Dolda. Riktiga ärenden står kvar.\n"
+            "Ett automatiskt mejl från en leverantör om ert eget konto, till exempel en faktura, en "
+            "påminnelse eller en provperiod som går ut, får inget svarsutkast: det står i Att hantera "
+            "med skälet Rör ert konto hos en leverantör, och ni får en notis om ni har Mejl om ert "
+            "konto på under Notiser."
         ),
     },
     {
         "title": "Snajp CRM: Testchatt, prova supportagenten",
+        "noder": ("vy:support/testchatt",),
+        "kontrolltal": "9a7f30897601",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_KT}/TestchattVy.tsx", f"{_APP}/Chattvy.tsx", f"{_APP}/kit.tsx"),
@@ -495,6 +569,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Överlämnade, svara kunden när agenten lämnat över",
+        "noder": ("vy:support/overlamnade",),
+        "kontrolltal": "8d6704e44508",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_KT}/OverlamnadeVy.tsx", "lib/crm/overlamnade.ts", f"{_APP}/Chattvy.tsx", f"{_APP}/kit.tsx"),
@@ -523,9 +599,12 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Kanaler, WhatsApp, Messenger, Slack och Teams",
+        "noder": ("installning:kanaler",),
+        "kontrolltal": "6569082a4532",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_INST}/KanalerSektion.tsx", f"{_INST}/kanaler", "lib/crm/kanaler.ts", "lib/crm/installningar.ts"),
+        "kallor": (f"{_INST}/KanalerSektion.tsx", f"{_INST}/kanaler", "lib/crm/kanaler.ts", "lib/crm/installningar.ts",
+                   "lib/crm/vyregister.ts"),
         "etiketter": ("Kanaler", "Microsoft Teams", "Anslut kanal", "Webhookadressen", "Prova anslutningen",
                       "Aktiv", "Saknar nycklar", "Avstängd", "Senaste provet", "Ändra", "Stäng av", "Koppla bort"),
         "content": (
@@ -551,10 +630,12 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Integrationer, era egna system som verktyg",
+        "noder": ("installning:integrationer",),
+        "kontrolltal": "3f2ea255b385",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_INST}/IntegrationerSektion.tsx", f"{_INST}/integrationer", f"{_INST}/Nycklar.tsx",
-                   "lib/crm/installningar.ts"),
+                   "lib/crm/installningar.ts", "lib/crm/vyregister.ts"),
         "etiketter": ("Integrationer", "Lägg till system", "HTTP-anrop", "MCP-server", "Lägg till förfrågan",
                       "Klistra in JSON", "Nycklar", "Lägg till nyckel", "Lägg till systemet", "Det agenten ser",
                       "Prova på riktigt", "Kör provet", "Ändra", "Stäng av", "Ta bort"),
@@ -585,15 +666,16 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Lärande, agenternas förslag",
+        "noder": ("vy:larande",),
+        "kontrolltal": "fa8643401002",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_APP}/LarandeVy.tsx", "lib/crm/larande.ts", f"{_APP}/kit.tsx", f"{_APP}/SupportOversiktVy.tsx"),
-        "etiketter": ("Lärande", "Luckor i kunskapsbasen", "Kunskapsartikel", "Marknadsinsikt", "Väntar på beslut",
+        "etiketter": ("Lärande", "Kunskapsartikel", "Marknadsinsikt", "Väntar på beslut",
                       "Historik", "Domar från teamet", "Godkänn och skapa artikeln", "Godkänn", "Avfärda"),
         "content": (
             "Lärande samlar agenternas förslag, som du godkänner eller avfärdar. Sidan står "
-            "inte i menyn. Du når den från Luckor i kunskapsbasen på supportens översikt, eller "
-            "genom att skriva Lärande i Sök eller hoppa till.\n"
+            "inte i menyn. Du når den genom att skriva Lärande i Sök eller hoppa till.\n"
             "När supportagenten inte hittar svaret i kunskapsbasen föreslår den en "
             "Kunskapsartikel. När Iris ser något nytt om målgruppen föreslår den en "
             "Marknadsinsikt.\n"
@@ -613,6 +695,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Kunder, registret med bolag, personer, affärer och uppgifter",
+        "noder": ("vy:bolag", "vy:personer", "vy:affarer", "vy:uppgifter"),
+        "kontrolltal": "db6a9c2e5fb2",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("components/crm/app", "lib/crm"),
@@ -620,9 +704,10 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Anpassa stegen", "Ny uppgift", "Papperskorg", "Prospekt", "Tidigare kund", "Partner"),
         "content": (
             "Kunder hör till tillägget Snajp CRM och är ert kundregister. Utan tillägget syns "
-            "inte Kunder i menyn.\n"
+            "inte Kunder i menyn, utom Kalender för den som har Leads.\n"
             "• Bolag: registret, där varje bolag har en relation: Kund, Prospekt, Tidigare kund "
-            "eller Partner. Nytt bolag lägger till ett. Ett raderat bolag ligger i Papperskorg. "
+            "eller Partner. Relationen står i bolagets panel, och där ändrar du den. Nytt bolag "
+            "lägger till ett. Ett raderat bolag ligger i Papperskorg. "
             "En privatperson i registret kontaktas aldrig.\n"
             "• Personer: kontaktpersonerna, med titel, e-post, telefon och källa. Ny person lägger "
             "till en.\n"
@@ -634,7 +719,61 @@ PRODUKTHJALP_CRM: list[dict] = [
         ),
     },
     {
+        "title": "Snajp CRM: bolaget som helsida, med affärer, möten och mejl",
+        "noder": ("vy:bolag",),
+        "kontrolltal": "7ece63835358",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/BolagSida.tsx", "components/crm/app/BolagPanel.tsx"),
+        "etiketter": ("Öppna som sida", "Alla bolag", "Redigera", "Affärer", "Möten", "Mejl", "Svara i Konversationer",
+                      "Öppna i Ärenden"),
+        "content": (
+            "Ett bolag öppnas i en panel till höger i Bolag. Öppna som sida, ikonen överst i panelen, "
+            "öppnar bolaget som en egen sida med fler flikar: Översikt, Personer, Affärer, Möten, Mejl, "
+            "Historik, Filer och Källa. Alla bolag leder tillbaka till listan, och Redigera ändrar "
+            "bolagets uppgifter.\n"
+            "• Affärer: bolagets affärer med steg och belopp. En affär öppnas på tavlan.\n"
+            "• Möten: de bokade mötena med bolagets leads hos Iris, de kommande först. Ett möte öppnar "
+            "konversationen där det bokades.\n"
+            "• Mejl: konversationerna med bolagets leads hos Iris och supportärenden från bolagets "
+            "personer. Här läser du tråden; svaret skrivs där tråden bor, med Svara i Konversationer "
+            "eller Öppna i Ärenden.\n"
+            "När ett möte med ett lead bekräftas och ni har tillägget Snajp CRM blir leadet ett bolag "
+            "här, med kontaktpersonen och den som svarade som personer och en affär i steget Möte "
+            "bokat. Det händer en gång per bolag: ett bolag som redan finns får inga dubbletter."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Kalender, möten, uppgifter och återkomster på en tidslinje",
+        "noder": ("vy:kalender",),
+        "kontrolltal": "c5eed78e35f1",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/KalenderVy.tsx", "lib/crm/kalender.ts", "lib/crm/navigering.ts"),
+        "etiketter": ("Kalender", "Lista", "Vecka", "Månad", "I dag", "Hela dagen", "Möte", "Uppgift hos Iris",
+                      "Återkom", "Ring tillbaka"),
+        "content": (
+            "Kalender står under Kunder och syns för den som har Leads eller tillägget Snajp CRM. "
+            "Den visar det som har en dag eller en tid på samma tidslinje:\n"
+            "• Möte: de bokade mötena med bolagen Iris kontaktat, med tid och form.\n"
+            "• Uppgifter: uppgifterna i Kunder med en förfallotid (med tillägget), och Uppgift hos "
+            "Iris, uppgifterna på leadsen med en dag.\n"
+            "• Återkom: dagen ett lead bett er höra av er igen i en konversation.\n"
+            "• Ring tillbaka: dagen någon bett er ringa igen, i Samtal.\n"
+            "Lista visar två veckor dag för dag, och är förvalet på telefon. Vecka visar veckans "
+            "dagar bredvid varandra på en tidsaxel, där poster som krockar delar bredden; på telefon "
+            "visar Vecka en dag i taget. Månad visar hela månaden. Pilarna bläddrar bakåt och framåt, "
+            "och I dag går tillbaka till i dag. En post "
+            "utan klockslag står som Hela dagen. Ett tryck på en post öppnar den där den bor: "
+            "mötet och återkomsten i konversationen, uppgiften i sin panel och samtalet i Samtal. "
+            "Kalendern ändrar ingenting själv. Ett möte som ännu saknar tid står inte i kalendern; "
+            "det står i Väntar på dig på Översikt."
+        ),
+    },
+    {
         "title": "Snajp CRM: Data, synk, spärrar och utvecklare",
+        "noder": ("vy:synk", "vy:sparrar", "vy:utvecklare"),
+        "kontrolltal": "f52998409b6c",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": ("components/crm/app", "lib/crm"),
@@ -649,10 +788,136 @@ PRODUKTHJALP_CRM: list[dict] = [
             "mejl, i något utskick. Ny spärr lägger till en, Ladda upp lista laddar upp flera på en "
             "gång, Kontrollera prövar om en adress eller ett nummer är spärrat och Häv tar bort en "
             "spärr.\n"
-            "• Utvecklare: API-nycklar och webhooks. Ny nyckel skapar en nyckel, och Ny webhook "
+            "• Utvecklare står inte längre som egen post i menyn: API-nycklar och webhooks ligger "
+            "längst ned i Synk. Ny nyckel skapar en nyckel, och Ny webhook "
             "lägger till en adress dit Snajp skickar en signerad händelse när en post skapas, "
             "ändras eller raderas, och när en synk blir klar. API:t ligger under /api/crm/v1, och "
             "nyckeln skickas i huvudet X-API-Key."
         ),
+    },
+    {
+        "title": "Snajp CRM: Att göra, det som väntar på ditt beslut",
+        "noder": ("vy:att-gora",),
+        "kontrolltal": "17420e2d757e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/AttGoraVy.tsx", "lib/crm/attgora.ts", "lib/crm/vyregister.ts"),
+        "etiketter": ("Att göra", "Eskalerat till dig", "Svar att godkänna", "Larm", "Svar från leads",
+                      "Leadsutkast att godkänna", "Samtal att ringa i dag", "Vad som väntar", "Hur länge det väntat",
+                      "Godkänn och skicka", "Ta över", "Bocka av", "Uppdatera", "Inget väntar på dig"),
+        "content": (
+            "Att göra samlar det som väntar på ett beslut från dig, från alla agenter ni har. Sidan "
+            "står i menyn direkt under Översikt. Köerna står i viktordning, det som brådskar mest "
+            "först, och du ser bara köerna för de agenter ni har:\n"
+            "• Eskalerat till dig: ärenden supportagenten lämnat över till en människa.\n"
+            "• Svar att godkänna: supportagentens svar som väntar på ditt ja innan de skickas.\n"
+            "• Larm: avvisade utskick och systemfel. Likadana larm står som en rad.\n"
+            "• Svar från leads: mejl från leads som ingen bockat av än.\n"
+            "• Leadsutkast att godkänna: mejl Iris skrivit som väntar på ditt ja.\n"
+            "• Samtal att ringa i dag: återkopplingar och ringlistan, de som ska ringas i dag.\n"
+            "Vad som väntar visar hur mycket som väntar i varje kö, och Hur länge det väntat visar hur "
+            "länge ärenden, svar och utkast har väntat. I raderna kan du, beroende på kön, trycka "
+            "Godkänn och skicka, Ta över eller Bocka av. Uppdatera läser om alla köer. När inget "
+            "väntar står det Inget väntar på dig."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Starta provperioden, från testkonto till alla funktioner",
+        "noder": ("installning:provperiod",),
+        "kontrolltal": "931f1daf7e5f",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/ProvperiodSektion.tsx", "lib/crm/vyregister.ts"),
+        "etiketter": ("Starta provperioden", "Två månader med alla funktioner", "Provperioden är startad"),
+        "content": (
+            "Ett konto som skapades som testkonto är i testläge: inget skickas, inga riktiga "
+            "kopplingar görs och antalet körningar per dygn är begränsat. Du kommer ur testläget "
+            "genom att starta provperioden, under Inställningar › Kontot › Starta provperioden.\n"
+            "Rutan Två månader med alla funktioner säger vad som gäller: under provperioden får ni "
+            "alla funktioner utan kostnad, med mejl, egna kopplingar och riktiga utskick från er "
+            "adress, och allt ni gjort i testläget finns kvar. Snajp hör av sig i god tid innan "
+            "perioden tar slut och avtalar pris med er. Inget dras och ingen faktura skickas förrän "
+            "ni har godkänt ett pris.\n"
+            "Bara arbetsytans ägare kan starta provperioden. Fyll i bolagets uppgifter och tryck "
+            "Starta provperioden. Därefter står det Provperioden är startad, och perioden gäller i "
+            "två kalendermånader. Utkast från testläget skickas inte av sig själva: läs dem och "
+            "godkänn de som ska gå ut."
+        ),
+    },
+    {
+        # Kalenderkopplingen (planen 2026-12-04, del F). Bara det koden gör: upptagen tid som
+        # intervall, Snajps egna möten, ingenting till en språkmodell.
+        "title": "Snajp CRM: Koppla din kalender",
+        "noder": ("installning:kalender",),
+        "kontrolltal": "0a869801b85d",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KalenderSektion.tsx", "lib/crm/kalenderkoppling.ts", "lib/crm/vyregister.ts"),
+        "etiketter": ("Kalender", "Koppla Microsoft 365", "Koppla Google Kalender", "Fortsätt till inloggningen",
+                      "Koppla från", "Koppla om", "Kalendern behöver kopplas om"),
+        "content": (
+            "Under Inställningar › Kontot › Kalender kopplar du din egen kalender till Snajp. Kopplingen "
+            "gäller bara dig: varje användare kopplar sin egen.\n"
+            "Tryck Koppla Microsoft 365 eller Koppla Google Kalender. Innan du skickas vidare står det i "
+            "klartext vad Snajp får göra: se när du är upptagen, skapa ett bekräftat möte med ett lead i "
+            "din kalender med tid, länk och leadet som deltagare, och läsa av, flytta eller ställa in de "
+            "möten Snajp själv skapat. Snajp läser aldrig ämnen, deltagare eller text i dina andra möten, "
+            "och ingenting ur kalendern skickas till en språkmodell. Tryck Fortsätt till inloggningen och "
+            "godkänn hos Microsoft eller Google. Sedan kommer du tillbaka till sidan, där det står vilket "
+            "konto som är kopplat.\n"
+            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under Iris "
+            "inställningar › Överlämning, annars arbetsytans ägare) skapas mötet i din kalender, och "
+            "inbjudan går därifrån till leadet. Bekräftelsemejlet går ut först när inbjudan har gått. "
+            "Den som avregistrerat sig eller är märkt Kontakta inte får ingen inbjudan. Utan kopplad "
+            "kalender bär bekräftelsen en kalenderfil, som förut.\n"
+            "Tackar leadet ja eller nej, eller flyttas eller tas mötet bort i kalendern, syns det på "
+            "mötet i Snajp inom en kvart.\n"
+            "Står det Kalendern behöver kopplas om har åtkomsten tagits bort hos leverantören eller gått "
+            "ut. Du får då också ett mejl. Tryck Koppla om. Koppla från raderar Snajps nycklar; hos Google "
+            "återkallas åtkomsten samtidigt, hos Microsoft tar du bort appens åtkomst själv under Mina "
+            "appar.\n"
+            "I testläget kopplas ingen kalender."
+        ),
+    },
+    {
+        "title": "Snajp CRM: kalendern och er IT-administratör",
+        "noder": ("installning:kalender",),
+        "kontrolltal": "0a869801b85d",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/KalenderSektion.tsx",),
+        "etiketter": ("För er IT-administratör",),
+        "content": (
+            "Vissa organisationer tillåter inte att en anställd själv godkänner en ny app. Då stannar "
+            "kopplingen hos Microsoft eller Google med ett besked om att en administratör måste godkänna. "
+            "Under Inställningar › Kontot › Kalender finns knappen För er IT-administratör, som leder till "
+            "en sida att skicka vidare.\n"
+            "Sidan säger vad Snajp begär och varför. Hos Microsoft begär Snajp att läsa och skriva i "
+            "användarens egen kalender och att behålla åtkomsten, och inget annat. Hos Google begär Snajp "
+            "att se när användaren är upptagen och att skapa och ändra händelser i användarens egna "
+            "kalendrar.\n"
+            "En administratör hos Microsoft kan godkänna Snajp för hela organisationen med länken på "
+            "sidan. En administratör i Google Workspace som spärrar okända appar lägger till Snajp som "
+            "betrodd app i administratörskonsolen, under säkerhet och API-kontroller, med appens "
+            "klient-id som står på sidan.\n"
+            "Kalenderkopplingen är byggd men ännu inte granskad av Google eller verifierad hos Microsoft. "
+            "Fråga Snajp innan ni räknar med den."
+        ),
+    },
+    {
+        # Plattformsadminens sidor (planen 2026-12-04, del J2 steg 10). Artikeln lämnas bara
+        # ut när lägesbilden säger plattformsadmin (snajp_hjalp.urval). Bara skelettet ur
+        # grafen: vad sidorna gör är inte beskrivet här ännu.
+        "title": "Snajp CRM: Plattformens sidor, för Snajps plattformsadmin",
+        "noder": ("kategori:plattform", "vy:admin", "vy:admin/kunder", "vy:admin/paket", "vy:admin/logg",
+                  "installning:plattformen/instruktioner", "installning:plattformen/tvasteg", "kategori:kvitton",
+                  "vy:kvitton", "vy:kvitton/underlag", "vy:kvitton/assistenten"),
+        "kontrolltal": "6e2e42d62142",
+        "bara_plattformsadmin": True,
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/vyregister.ts",),
+        "etiketter": ("Admin-översikt", "Paket och avtal", "Logg", "Globala agentinstruktioner", "Tvåstegsverifiering"),
+        "content": "",
     },
 ]

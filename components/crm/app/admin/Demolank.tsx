@@ -7,13 +7,18 @@
  * Admin-översikten valt (`tenantId`).
  *
  * Antons beslut 2026-11-29: "Demolänkdatan är jättebra, men det får ENDAST vara synligt från
- * Admin-översikten." Komponenterna flyttades därför hit ur Leads-översikten och Erbjudanden, i samma
- * form som han såg dem. Admin-översikten (steg 5.14, `/admin`) ska visa `DemolankKort` bland sina
- * kort och `DemoBesokare` (hela listan) under dem. Importera dem aldrig i en vy som en kund ser.
+ * Admin-översikten." Komponenterna flyttades därför hit ur Leads-översikten och Erbjudanden.
+ * Admin-översikten (steg 5.14, `/admin`) visar `DemolankKort` bland sina kort och `DemoBesokare`
+ * (hela listan) under dem. Importera dem aldrig i en vy som en kund ser.
+ *
+ * Sebbes beställning 2026-12-04: kortet är en låg ruta med tre tal (länkklick, besökt sidan och
+ * skapat konto) i stället för ringen och de fyra senaste, och både kortet och listan uppdaterar
+ * sig själva medan sidan är öppen.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { MousePointerClick, Sparkles, Tag, Users } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -21,10 +26,9 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Ringdiagram } from "@/components/crm/app/diagram";
 import { Avsnittsrubrik } from "@/components/crm/app/iris/Erbjudanden";
-import { Kolumnrubrik, Panelkort, Postchip, useSmal } from "@/components/crm/app/kit";
-import { Kortfel, Kortlank, Kortrad, useSvar } from "@/components/crm/app/oversiktdelar";
+import { Kolumnrubrik, Panelkort, Postchip, Prick, useSmal } from "@/components/crm/app/kit";
+import { Kortfel, Kortlank } from "@/components/crm/app/oversiktdelar";
 import { Felruta } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { demolankVag } from "@/lib/crm/admin";
@@ -38,26 +42,74 @@ const SYNLIGA_BESOKARE = 25;
 const hamtaDemolank = (tenantId: string, limit = 200) => adminAnrop<Besokssvar>(demolankVag(tenantId, limit));
 
 /**
- * Kortet och listan står på samma sida och frågade var för sig (4 och 200 rader): frågan är backendens
- * tyngsta på Admin-översikten (5 till 7 sekunder i development 2026-12-03) och kördes då två gånger.
- * De delar nu ett anrop per kund: det som redan pågår eller är högst tio sekunder gammalt återanvänds,
- * och ett misslyckat glöms direkt så att Försök igen frågar på nytt.
+ * Kortet och listan står på samma sida och läser SAMMA svar: frågan är backendens tyngsta på
+ * Admin-översikten (5 till 7 sekunder i development 2026-12-03). Ett lager per kund håller det
+ * senaste svaret och den fråga som pågår, och säger till sina lyssnare när ett nytt svar kommit.
+ *
+ * Uppdateringen sker av sig själv (Sebbes beställning 2026-12-04): en gång i minuten medan fliken
+ * syns, och direkt när man kommer tillbaka till fliken. En fråga i taget, och ett svar som är
+ * yngre än tio sekunder återanvänds. Faller en uppdatering står de förra talen kvar: felet visas
+ * bara när det inte finns något svar alls.
  */
 const DELAD_MS = 10_000;
-const delade = new Map<string, { nar: number; svar: Promise<Besokssvar> }>();
-function hamtaDelad(tenantId: string): Promise<Besokssvar> {
-  const finns = delade.get(tenantId);
-  if (finns && Date.now() - finns.nar < DELAD_MS) return finns.svar;
-  const svar = hamtaDemolank(tenantId);
-  delade.set(tenantId, { nar: Date.now(), svar });
-  svar.catch(() => {
-    if (delade.get(tenantId)?.svar === svar) delade.delete(tenantId);
-  });
-  return svar;
+const UPPDATERA_MS = 60_000;
+type Lager = { svar: Besokssvar | null; fel: unknown; nar: number; pagar: Promise<void> | null; lyssnare: Set<() => void> };
+const lager = new Map<string, Lager>();
+function lagerFor(tenantId: string): Lager {
+  let l = lager.get(tenantId);
+  if (!l) {
+    l = { svar: null, fel: null, nar: 0, pagar: null, lyssnare: new Set() };
+    lager.set(tenantId, l);
+  }
+  return l;
 }
-/** Kortets fyra senaste, ur det delade svaret. */
-const KORTETS_RADER = 4;
-const hamtaSenaste = (tenantId: string) => hamtaDelad(tenantId).then((s) => ({ ...s, besokare: s.besokare.slice(0, KORTETS_RADER) }));
+function uppdatera(tenantId: string, tvinga = false): Promise<void> {
+  const l = lagerFor(tenantId);
+  if (l.pagar) return l.pagar;
+  if (!tvinga && l.svar && Date.now() - l.nar < DELAD_MS) return Promise.resolve();
+  l.pagar = hamtaDemolank(tenantId)
+    .then(
+      (svar) => {
+        l.svar = svar;
+        l.fel = null;
+        l.nar = Date.now();
+      },
+      (fel) => {
+        l.fel = fel;
+      }
+    )
+    .finally(() => {
+      l.pagar = null;
+      l.lyssnare.forEach((f) => f());
+    });
+  return l.pagar;
+}
+
+/** Kundens demolänk, hållen aktuell. `data` är null tills det första svaret kommit. */
+function useDemolank(tenantId: string | null | undefined): { data: Besokssvar | null; fel: unknown; igen: () => void } {
+  const [, rita] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!tenantId) return;
+    const l = lagerFor(tenantId);
+    l.lyssnare.add(rita);
+    const varv = () => {
+      if (document.visibilityState === "visible") void uppdatera(tenantId);
+    };
+    varv();
+    const id = window.setInterval(varv, UPPDATERA_MS);
+    document.addEventListener("visibilitychange", varv);
+    return () => {
+      l.lyssnare.delete(rita);
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", varv);
+    };
+  }, [tenantId]);
+  const l = tenantId ? lager.get(tenantId) : undefined;
+  const igen = useCallback(() => {
+    if (tenantId) void uppdatera(tenantId, true);
+  }, [tenantId]);
+  return { data: l?.svar ?? null, fel: l?.fel ?? null, igen };
+}
 
 /**
  * `tenantId`: kunden vars arbetsyta visas. `undefined` medan Admin-översikten slår upp den
@@ -79,69 +131,69 @@ function UtanTenant() {
 }
 
 /**
- * Kortet ur Leads-översikten (ringen och de fyra senaste), oförändrat. "Alla besök" leder till listan under.
- * `kundrad` säger vilken kunds arbetsyta kortet visar (Admin-översikten: den kund som valts i Byt kund)
- * och står först i foten.
+ * Demolänkens tre tal i en låg ruta: hur många länkar som klickats, hur många mottagare som varit
+ * inne på sidan och hur många som skapat konto. "Alla besök" leder till listan under.
+ * `kundrad` säger vilken kunds arbetsyta rutan visar (den kund som valts i Byt kund) och står i foten.
+ *
+ * Skapat konto räknas utan ny spårning: mottagarens adress jämförs med de registrerade kontona, och
+ * kontot ska vara skapat efter länken (leads.py:demolankslage). Går det inte att räkna står ett streck.
  */
-export function DemolankKort({ bas, kundrad, tenantId }: Readonly<{ bas: string; kundrad?: string } & Kund>) {
-  const { text } = useLocale();
-  const demo = useSvar(tenantId ? () => hamtaSenaste(tenantId) : null);
-  const skydd = text({ sv: "Bara klick kan vara mottagarens e-postskydd, som öppnar länkar innan mejlet visas.", en: "A click alone may be the recipient's email security, which opens links before the email is shown." });
+export function DemolankKort({ kundrad, tenantId }: Readonly<{ kundrad?: string } & Kund>) {
+  const { text, locale } = useLocale();
+  const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
+  const demo = useDemolank(tenantId);
+  const t = demo.data?.totalt;
+  const rutor = t
+    ? [
+        {
+          id: "klick",
+          namn: text({ sv: "Länkklick", en: "Link clicks" }),
+          varde: tal(t.klickade),
+          under: t.lankar === 1 ? text({ sv: "av 1 skickad länk", en: "of 1 link sent" }) : text({ sv: `av ${tal(t.lankar)} skickade länkar`, en: `of ${tal(t.lankar)} links sent` })
+        },
+        { id: "besok", namn: text({ sv: "Besökt sidan", en: "Visited the page" }), varde: tal(t.besokta), under: text({ sv: "har klickat eller skrivit i demon", en: "clicked or typed in the demo" }) },
+        {
+          id: "konto",
+          namn: text({ sv: "Skapat konto", en: "Created an account" }),
+          varde: t.konton == null ? "–" : tal(t.konton),
+          under: t.konton == null ? text({ sv: "går inte att räkna just nu", en: "cannot be counted right now" }) : text({ sv: "med adressen som fick länken", en: "with the address that got the link" })
+        }
+      ]
+    : [];
+  const live = (
+    <span className="inline-flex items-center gap-1.5">
+      <Prick ton="mossa" pulserar />
+      {text({ sv: "Uppdateras automatiskt.", en: "Updates automatically." })}
+    </span>
+  );
   return (
     <Panelkort
       id="iris-demolanken"
       titel={text({ sv: "Demolänken", en: "The demo link" })}
       hoger={<Kortlank label={text({ sv: "Alla besök", en: "All visits" })} href="#demobesok" />}
-      fot={kundrad ? `${kundrad} ${skydd}` : skydd}
+      fot={
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted">
+          {tenantId ? live : null}
+          {kundrad ? <span>{kundrad}</span> : null}
+        </p>
+      }
     >
       {tenantId === null ? (
         <UtanTenant />
       ) : demo.fel && !demo.data ? (
         <Kortfel igen={demo.igen} />
       ) : !demo.data ? (
-        <Skeleton width="100%" height={200} radius={3} />
-      ) : demo.data.totalt.lankar === 0 && demo.data.besokare.length === 0 ? (
-        <EmptyState
-          isCompact
-          icon={<Icon icon={MousePointerClick} size="lg" color="secondary" />}
-          title={text({ sv: "Ingen har klickat på en demolänk än.", en: "Nobody has clicked a demo link yet." })}
-          description={text({ sv: "Demolänken läggs i varje första mejl när ni angett en demo under Erbjudanden.", en: "The demo link goes into every first email once you have set a demo under Offers." })}
-        />
+        <Skeleton width="100%" height={56} radius={3} />
       ) : (
-        <div className="flex flex-col gap-4">
-          {/* Länkarna delas i tre som inte överlappar: besökta, bara klick och inte klickade. */}
-          <Ringdiagram
-            delar={[
-              { nyckel: "besokt", namn: { sv: "Besökte demon", en: "Visited the demo" }, antal: demo.data.totalt.besokta, farg: "oklch(var(--moss))", ton: "mossa" },
-              { nyckel: "klick", namn: { sv: "Bara klick", en: "Click only" }, antal: Math.max(0, demo.data.totalt.klickade - demo.data.totalt.besokta), farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-              { nyckel: "inget", namn: { sv: "Inte klickad än", en: "Not clicked yet" }, antal: Math.max(0, demo.data.totalt.lankar - demo.data.totalt.klickade), farg: "oklch(var(--ink) / 0.3)", ton: null }
-            ]}
-            enhet={{ sv: "länkar", en: "links" }}
-            enhetEtt={{ sv: "länk", en: "link" }}
-            etikett={{ sv: "Spårade demolänkar", en: "Tracked demo links" }}
-            storlek={140}
-          />
-          {demo.data.besokare.length ? (
-            <ul className="-mx-2 flex flex-col border-t border-ink/[0.08] pt-2">
-              {demo.data.besokare.slice(0, 4).map((b, i) => (
-                <Kortrad
-                  key={`${b.prospect_id ?? b.foretag}-${i}`}
-                  href={b.prospect_id ? `${bas}/leads/alla?lead=${encodeURIComponent(b.prospect_id)}` : `${bas}/leads/kampanjer?vy=erbjudanden`}
-                  rubrik={b.foretag}
-                  under={
-                    b.besok > 0
-                      ? text({ sv: "Besökte demon", en: "Visited the demo" })
-                      : b.skanner_misstankt
-                        ? text({ sv: "Bara klick, troligen e-postskydd", en: "Click only, likely email security" })
-                        : text({ sv: "Bara klick", en: "Click only" })
-                  }
-                  ton={b.besok > 0 ? "mossa" : "ockra"}
-                  tid={b.senaste_besok ?? b.senaste_klick}
-                />
-              ))}
-            </ul>
-          ) : null}
-        </div>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-3" aria-live="polite">
+          {rutor.map((r) => (
+            <div key={r.id} className="min-w-0">
+              <dt className="text-[0.8125rem] text-ink-muted">{r.namn}</dt>
+              <dd className="crm-tal mt-1 text-[1.5rem] font-semibold leading-none tabular-nums text-ink">{r.varde}</dd>
+              <dd className="mt-1.5 text-[0.8125rem] text-ink-muted">{r.under}</dd>
+            </div>
+          ))}
+        </dl>
       )}
     </Panelkort>
   );
@@ -152,16 +204,9 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
   const { text, locale } = useLocale();
   const smal = useSmal();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
-  const [svar, setSvar] = useState<Besokssvar | null>(null);
-  const [fel, setFel] = useState<unknown>(null);
+  // Samma svar som kortet ovanför, och samma uppdatering av sig själv (useDemolank).
+  const { data: svar, fel, igen: hamta } = useDemolank(tenantId);
   const [alla, setAlla] = useState(false);
-  const hamta = useCallback(() => {
-    if (!tenantId) return;
-    setFel(null);
-    setSvar(null);
-    hamtaDelad(tenantId).then(setSvar, setFel);
-  }, [tenantId]);
-  useEffect(() => hamta(), [hamta]);
   // Översiktens länk "Alla besök" pekar hit (`#demobesok`). Bladet rullas dit en gång, när både
   // erbjudandena ovanför och besöken laddats, så att avsnittet inte flyttas undan efteråt.
   const rullat = useRef(false);
@@ -175,10 +220,15 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
   const synliga = alla ? besokare : besokare.slice(0, SYNLIGA_BESOKARE);
   type B = (typeof besokare)[number];
   const lage = (b: B) =>
-    b.besok > 0 ? (
-      <span className="text-[0.875rem] font-semibold text-ink">
-        {b.besok > 1 ? text({ sv: `Besökt ${tal(b.besok)} gånger, senast `, en: `Visited ${tal(b.besok)} times, last ` }) : text({ sv: "Besökt ", en: "Visited " })}
-        {b.senaste_besok ? <Timestamp timezoneID={TIDSZON} value={b.senaste_besok} format="date_time" /> : null}
+    b.besok > 0 || b.konto ? (
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.875rem] font-semibold text-ink">
+        {b.besok > 0 ? (
+          <span>
+            {b.besok > 1 ? text({ sv: `Besökt ${tal(b.besok)} gånger, senast `, en: `Visited ${tal(b.besok)} times, last ` }) : text({ sv: "Besökt ", en: "Visited " })}
+            {b.senaste_besok ? <Timestamp timezoneID={TIDSZON} value={b.senaste_besok} format="date_time" /> : null}
+          </span>
+        ) : null}
+        {b.konto ? <Badge variant="green" label={text({ sv: "Skapat konto", en: "Created an account" })} /> : null}
       </span>
     ) : (
       <span className="text-[0.8125rem] text-ink-muted">
@@ -269,6 +319,11 @@ export function DemoBesokare({ bas, ovanforKlar = true, tenantId }: Readonly<{ b
             <span>
               <span className="crm-raknefot-etikett">{text({ sv: "Besökta", en: "Visited" })}</span> <span className="crm-raknefot-tal">{tal(svar.totalt.besokta)}</span>
             </span>
+            {svar.totalt.konton != null ? (
+              <span>
+                <span className="crm-raknefot-etikett">{text({ sv: "Skapat konto", en: "Created an account" })}</span> <span className="crm-raknefot-tal">{tal(svar.totalt.konton)}</span>
+              </span>
+            ) : null}
             {!alla && besokare.length > SYNLIGA_BESOKARE ? <Button size="sm" variant="ghost" label={text({ sv: `Visa alla ${tal(besokare.length)}`, en: `Show all ${tal(besokare.length)}` })} onClick={() => setAlla(true)} /> : null}
           </div>
         </>

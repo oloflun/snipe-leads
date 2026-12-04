@@ -142,7 +142,10 @@ export function fackNamn(id: string): Text {
 export const KLASSER: Record<string, Text> = {
   support: { sv: "Support", en: "Support" },
   lead: { sv: "Lead", en: "Lead" },
-  ej_relaterat: { sv: "Ej relaterat", en: "Unrelated" }
+  ej_relaterat: { sv: "Ej relaterat", en: "Unrelated" },
+  // Migration 177 (planen 2026-12-04, del C): en leverantör skriver om kundens eget konto.
+  // Mejlet står i Att hantera utan utkast, och skälet syns på raden.
+  kontomejl: { sv: "Rör ert konto hos en leverantör", en: "About your account with a supplier" }
 };
 
 /** Vem som avgjorde klassen. `jev` är klassningsmodellen, som heter Förbedömning för kunden. */
@@ -403,6 +406,10 @@ export const RIKTNINGAR: { v: "forbattra" | "kortare" | "personligare"; namn: Te
 const HANDELSER: Record<string, Text> = {
   received: { sv: "Mejl mottaget", en: "Email received" },
   notis: { sv: "Larm från Snajp, flyttat till Att hantera", en: "Alert from Snajp, moved to To handle" },
+  kontomejl: {
+    sv: "Rör ert konto hos en leverantör: till Att hantera med hög prioritet, inget utkast",
+    en: "About your account with a supplier: moved to To handle with high priority, no draft"
+  },
   last_i_brevladan: {
     sv: "Öppnat i brevlådan men obesvarat: behandlas som vanligt, skickas aldrig automatiskt",
     en: "Opened in the mailbox but unanswered: handled as usual, never sent automatically"

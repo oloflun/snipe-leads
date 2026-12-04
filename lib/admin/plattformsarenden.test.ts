@@ -149,3 +149,31 @@ test("bilden hämtas per ärende och bara i de fyra formaten inlämningen tillå
   assert.equal(lasBild({}), null);
   assert.equal(lasBild(null), null);
 });
+
+// --- Den kodande agenten (planen 2026-12-04 del L4) ---------------------------
+
+test("agenten kan stoppas för kundens egna, öppna ärenden som inte redan är stoppade", async () => {
+  const { kaKanStoppas, kaRad } = await import("./plattformsarenden.ts");
+  const varv = (n: number, lage: string) => ({ varv: n, lage }) as never;
+  assert.equal(kaKanStoppas({ kalla: "kund", status: "mottagen", ka_varv: [] }), true);
+  assert.equal(kaKanStoppas({ kalla: "kund", status: "rattning_pagar", ka_varv: [varv(1, "granskas")] }), true);
+  assert.equal(kaKanStoppas({ kalla: "system", status: "mottagen", ka_varv: [] }), false);
+  assert.equal(kaKanStoppas({ kalla: undefined, status: "mottagen" }), false);
+  assert.equal(kaKanStoppas({ kalla: "kund", demoforfragan: true, status: "mottagen" }), false);
+  assert.equal(kaKanStoppas({ kalla: "kund", status: "stangd", ka_varv: [] }), false);
+  assert.equal(kaKanStoppas({ kalla: "kund", status: "undersoks", ka_varv: [varv(1, "stoppad")] }), false);
+  assert.deepEqual(kaRad([varv(1, "nytt_varv"), varv(2, "hos_kunden")]), { varv: 2, lage: "hos_kunden" });
+  assert.equal(kaRad([]), null);
+  assert.equal(kaRad(undefined), null);
+});
+
+test("varje varvläge och eskaleringskod har en text på båda språken", async () => {
+  const { KA_LAGEN, KA_ESKALERINGAR } = await import("./plattformsarenden.ts");
+  const { ADMIN } = await import("./sprak.ts");
+  for (const lage of KA_LAGEN) {
+    assert.ok(ADMIN[`frKaLage_${lage}`]?.sv && ADMIN[`frKaLage_${lage}`]?.en, lage);
+  }
+  for (const kod of KA_ESKALERINGAR) {
+    assert.ok(ADMIN[`frKaEsk_${kod}`]?.sv && ADMIN[`frKaEsk_${kod}`]?.en, kod);
+  }
+});

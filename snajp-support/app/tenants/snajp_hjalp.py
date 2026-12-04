@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import re
 
-from . import egen_kb
+from . import egen_kb, hjalp_funktionsgraf
 from .snajp_hjalp_crm import PRODUKTHJALP_CRM
 from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
@@ -367,14 +367,17 @@ PRODUKTHJALP: list[dict] = [
         "content": (
             "I Hjälp och fel väljer du Något är fel och fyller i vad du gjorde, vad som hände och "
             "vad du väntade dig. Du kan lägga till en bild. Under "
-            "fälten står vad som skickas med: sidan, tiden och din roll. Rapporten kvitteras direkt "
+            "fälten står vad som skickas med: sidan, tiden, din roll och läget, alltså ert paket, "
+            "era tillägg, vald flik och om kontot är ett testkonto. Rapporten kvitteras direkt "
             "med ett ärendenummer som börjar på F-.\n"
             "Under Mina ärenden i samma ruta ser du var rapporten står:\n"
             "• Mottaget: rapporten är sparad hos Snajp.\n"
             "• Vi undersöker: en människa hos Snajp har läst den.\n"
             "• Rättning på gång: rättningen tas fram.\n"
             "• Redo att testa: en testversion är klar. Öppna den och svara på Fungerade det? Svarar "
-            "du nej går ärendet tillbaka till Rättning på gång med din kommentar och samma nummer.\n"
+            "du nej går ärendet tillbaka till Rättning på gång med din kommentar och samma nummer. "
+            "Svarar du Det blev sämre går det också tillbaka till Rättning på gång, och ändringen "
+            "tas bort i stället för att rättas vidare.\n"
             "• Godkänd, granskas av oss: du svarade ja, och Snajp granskar innan något går ut.\n"
             "• Ute i Snajp: rättningen finns i Snajp.\n"
             "• Behöver mer från dig: Snajp har en fråga, och du svarar i kortet.\n"
@@ -385,9 +388,17 @@ PRODUKTHJALP: list[dict] = [
 ]
 
 
+def _med_skelett(artikel: dict) -> dict:
+    """En artikel utan egen text får skelettet ur funktionsgrafen: var saken står, vad den kräver
+    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven."""
+    if artikel.get("noder") and not artikel["content"].strip():
+        return {**artikel, "content": hjalp_funktionsgraf.skelett(artikel["noder"])}
+    return artikel
+
+
 def _artiklar() -> list[dict]:
     snajp = [a for a in SNAJP_KB if a["title"] not in UTESLUTNA_SNAJP_RUBRIKER]
-    return snajp + PRODUKTHJALP + PRODUKTHJALP_CRM
+    return snajp + PRODUKTHJALP + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
 
 
 #: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen för båda gränssnitten.
@@ -420,6 +431,24 @@ def forlegade() -> tuple[str, ...]:
 YTA_PER_RUBRIK: dict[str, str] = {_nyckel(a["title"]): a["yta"] for a in KB_ARTICLES if a.get("yta")}
 
 
+#: Plattformsadminens artiklar (planen 2026-12-04, del J2 steg 10), per rubrik. De lämnas bara
+#: ut när lägesbilden säger plattformsadmin (urval nedan).
+PLATTFORMSADMINS_RUBRIKER: frozenset[str] = frozenset(
+    _nyckel(a["title"]) for a in KB_ARTICLES if a.get("bara_plattformsadmin")
+)
+
+
+def urval(artiklar: list[dict], yta: str | None = None, lage: dict | None = None) -> list[dict]:
+    """Hjälpens urval bland träffarna: det andra gränssnittets artiklar bort (for_ytan), och
+    plattformsadminens artiklar bort utom när lägesbilden säger plattformsadmin. Utan lägesbild
+    räknas frågan som en kunds."""
+    ar_admin = bool(lage) and lage.get("roll") == "plattformsadmin"
+    kvar = for_ytan(artiklar, yta)
+    if ar_admin:
+        return kvar
+    return [a for a in kvar if _nyckel(a.get("title")) not in PLATTFORMSADMINS_RUBRIKER]
+
+
 def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
     """Träffarna utan det ANDRA gränssnittets artiklar.
 
@@ -432,53 +461,12 @@ def for_ytan(artiklar: list[dict], yta: str | None) -> list[dict]:
 
 
 #: Sidorna i Snajp CRM: vyns nyckel (vägen under /dashboard, eller under roten för
-#: adminens vyer: `admin/kunder` står på /admin/kunder) och namnet som står i menyn
-#: (lib/crm/navigering.ts NAVPOSTER, lib/crm/installningar.ts, lib/crm/adress.ts).
-#: Den längsta nyckeln som adressen börjar med gäller, så att en körnings egen sida
+#: adminens vyer: `admin/kunder` står på /admin/kunder) och namnet som står i menyn.
+#: Sedan 2026-12-04 (planen del J2 steg 9) skrivs tabellen ur funktionsgrafen, som byggs
+#: ur samma register som menyn (lib/crm/vyregister.ts), i stället för för hand. Den
+#: längsta nyckeln som adressen börjar med gäller, så att en körnings egen sida
 #: (leads/korningar/<id>) hör till Körningar.
-CRM_SIDOR: dict[str, str] = {
-    "": "Översikt",
-    "oversikt": "Översikt",
-    "bolag": "Kunder › Bolag",
-    "personer": "Kunder › Personer",
-    "affarer": "Kunder › Affärer",
-    "uppgifter": "Kunder › Uppgifter",
-    "leads": "Leads › Översikt",
-    "leads/alla": "Leads › Leads",
-    "leads/konversationer": "Leads › Konversationer",
-    "leads/samtal": "Leads › Samtal",
-    "leads/utkast": "Leads › Utkast",
-    "leads/uppfoljningar": "Leads › Uppföljningar",
-    "leads/korningar": "Leads › Körningar",
-    "leads/listor": "Leads › Listor",
-    "leads/kampanjer": "Leads › Kampanjer",
-    "support": "Support › Översikt",
-    "support/arenden": "Support › Ärenden",
-    "support/testchatt": "Support › Testchatt",
-    "support/overlamnade": "Support › Överlämnade",
-    "kvitton": "Kvitton › Översikt",
-    "kvitton/underlag": "Kvitton › Kvitton",
-    "kvitton/assistenten": "Kvitton › Assistenten",
-    "larande": "Lärande",
-    "att-gora": "Att göra",
-    "synk": "Data › Synk",
-    "sparrar": "Data › Spärrar",
-    "utvecklare": "Data › Utvecklare",
-    "admin": "Plattform › Admin-översikt",
-    "admin/kunder": "Plattform › Kunder",
-    "admin/paket": "Plattform › Paket och avtal",
-    "admin/logg": "Plattform › Logg",
-    "installningar": "Inställningar",
-    "installningar/foretaget": "Inställningar › Företaget",
-    "installningar/vad-ni-saljer": "Inställningar › Vad ni säljer",
-    "installningar/kunskapsbas": "Inställningar › Kunskapsbas",
-    "installningar/rost": "Inställningar › Så ska agenten låta",
-    "installningar/iris": "Inställningar › Iris › Målgrupp och automation",
-    "installningar/kundtjanst": "Inställningar › Support › När agenten får svara själv",
-    "installningar/inkorgar": "Inställningar › Support › Inkorgar",
-    "installningar/kanaler": "Inställningar › Support › Kanaler",
-    "installningar/integrationer": "Inställningar › Support › Integrationer",
-}
+CRM_SIDOR: dict[str, str] = hjalp_funktionsgraf.crm_sidor()
 
 #: Den äldre arbetsytans inställningar (lib/routes.ts settingsSections), hela vägen. Sedan
 #: steg 7 är /settings den enda adress som bara den äldre arbetsytan har: med nödbromsen
@@ -571,6 +559,203 @@ def ytblock(yta: str | None, sidnamn: str = "") -> str:
         '"Snajp CRM:" gäller det nya gränssnittet, som alla kunder har; övrig produkthjälp gäller den '
         "äldre arbetsytan, som bara visas under en övergång. Svara i första hand utifrån Snajp CRM, och "
         "skiljer sig svaret, säg vilket gränssnitt du beskriver."
+    )
+
+
+# --- Lägesbilden (planen 2026-12-04, del J1) ---------------------------------
+#
+# Next-servern bygger lägesbilden ur sessionen (lib/snajp/hjalp.ts: hjalpLage), och
+# backenden har redan prövat den mot listorna i schemas.HjalpLage. Här blir den rader
+# ur fasta tabeller: varje ord i blocket står i en tabell nedan, aldrig något som
+# kommit ur klienten. Blocket blir också källa för faktagrinden (support_agent.py),
+# så att agenten får säga "du har läsbehörighet" utan att grinden stryker det.
+
+#: lib/routes.ts: productKeys, med namnen kunden ser i menyn.
+LAGE_PRODUKTNAMN: dict[str, str] = {
+    "leads": "Leads (Iris, leadsagenten)",
+    "support": "Support (supportagenten)",
+    "bookkeeping": "Kvitton (kvittohanteraren)",
+}
+
+#: lib/addons.ts: addonCatalog, namnen på svenska.
+LAGE_TILLAGGSNAMN: dict[str, str] = {
+    "inbox": "Kopplad inkorg",
+    "vision": "Bildanalys",
+    "kb_autoingest": "Synkad kunskapsbas",
+    "multilang": "Engelsk agent",
+    "own_domain": "Egen domän",
+    "reports": "Månadsrapport",
+    "leadlists": "Leadslistor",
+    "crm": "Snajp CRM",
+    "webblank": "Spårad webbplatslänk",
+}
+
+#: Rollen och vad den betyder (lib/crm/felkoder.ts: PROXYKODER.lasroll, lib/data/dashboard.ts: arAgare).
+LAGE_ROLLTEXT: dict[str, str] = {
+    "agare": "ägare av arbetsytan. Bara ägaren kan starta provperioden",
+    "medlem": "medlem, kan se och ändra",
+    "lasare": (
+        "läsbehörighet. Kunden kan följa allt men inte ändra något, så knappar som ändrar "
+        "något är avstängda eller dolda för kunden"
+    ),
+    "plattformsadmin": "plattformsadmin hos Snajp, som också ser plattformens sidor",
+}
+
+#: Vyn (lib/vy.ts): kundens egen, adminens demovy eller ett besök hos en kund.
+LAGE_VYTEXT: dict[str, str] = {
+    "kund": "den egna arbetsytan",
+    "demo": "demovyn, som visar demokontot",
+    "besok": "ett besök hos en kunds arbetsyta, som plattformsadmin",
+}
+
+LAGE_SPRAKTEXT: dict[str, str] = {"sv": "svenska", "en": "engelska"}
+
+#: Parametrarna i sidans adress och vad de heter för kunden.
+LAGE_PARAMETERNAMN: dict[str, str] = {
+    "flik": "Fliken",
+    "vy": "Vyn",
+    "steg": "Steget i filtret",
+    "lager": "Lagret",
+    "lista": "Listan",
+    "niva": "Nivån",
+    "urval": "Urvalet",
+}
+
+#: Värdena med namnen som står i vyerna (components/crm/app). Samma värde kan finnas på
+#: flera sidor; namnet är då det de har gemensamt, och sidans namn står på raden ovan.
+LAGE_VARDENAMN: dict[str, str] = {
+    "profil": "Profil och målgrupp",
+    "saljer": "Vad ni säljer",
+    "automation": "Automation",
+    "overlamning": "Överlämning",
+    "utskick": "Utskick",
+    "onskemal": "Önskemål",
+    "regler": "Regler",
+    "artiklar": "Artiklar",
+    "forslag": "Förslag",
+    "oversikt": "Översikt",
+    "personer": "Personer",
+    "affarer": "Affärer",
+    "moten": "Möten",
+    "mejl": "Mejl",
+    "historik": "Historik",
+    "filer": "Filer",
+    "kalla": "Källa",
+    "leads": "Leads",
+    "bortvalda": "Bortvalda",
+    "agentprofil": "Agentprofil och tillägg",
+    "uppgifter": "Uppgifter och kontakter",
+    "underlag": "Underlag och flöde",
+    "flytt": "Flytt till main",
+    "korningar": "Körningar",
+    "handelser": "Händelser",
+    "testkorningar": "Testkörningar",
+    "kostnad": "Kostnad per agent",
+    "kampanjer": "Kampanjer",
+    "erbjudanden": "Erbjudanden",
+    "alla": "Alla",
+    "inkommande": "Inkommande",
+    "att_gora": "Att göra",
+    "listor": "Listor",
+    "saljlista": "Säljlista",
+    "kunder": "Befintliga kunder",
+    "vantar": "Väntar",
+    "nasta": "Nästa uppföljning",
+    "skickade": "Skickade",
+    "granska": "Att granska",
+    "snart": "Skickas snart",
+    "skickat": "Skickat",
+    "domar": "Domar från teamet",
+    "utkast": "Utkast väntar",
+    "svarat": "Svarat",
+    "mote": "Möte bokat",
+    "aterkom": "Återkom",
+    "ej_intresserad": "Ej intresserad",
+    "kontakta_inte": "Kontakta inte",
+    "support": "Support",
+    "aterkoppling": "Återkoppling",
+    "ring": "Ringlista",
+    "error": "Fel",
+    "warning": "Varning",
+    "info": "Info",
+    "klara": "Klara",
+}
+
+#: Panelernas sorter: en parameter som bär ett id blir bara det här ordet.
+LAGE_PANELNAMN: dict[str, str] = {
+    "lead": "ett lead",
+    "bolag": "ett bolag",
+    "person": "en person",
+    "affar": "en affär",
+    "uppgift": "en uppgift",
+    "trad": "en konversation",
+    "mejl": "ett mejl",
+    "utkast": "ett utkast",
+    "korning": "en körning",
+    "samtal": "ett samtal",
+    "arende": "ett ärende",
+    "kampanj": "en kampanj",
+    "erbjudande": "ett erbjudande",
+    "artikel": "en kunskapsartikel",
+    "forslag": "ett förslag",
+    "kanal": "en kanal",
+    "integration": "en integration",
+    "webhook": "en webhook",
+    "kvitto": "ett kvitto",
+    "kund": "en kund",
+    "felrapport": "en felrapport",
+}
+
+
+def _upprakning(ord: list[str]) -> str:
+    if not ord:
+        return ""
+    return ord[0] if len(ord) == 1 else f"{', '.join(ord[:-1])} och {ord[-1]}"
+
+
+def lagerader(lage: dict | None) -> list[str]:
+    """Lägesbilden som rader ur tabellerna ovan. Ett värde som inte står i en tabell
+    hoppas över: schemat har redan stoppat det, och här skrivs bara vår egen text."""
+    if not lage:
+        return []
+    rader: list[str] = []
+    produkter = [LAGE_PRODUKTNAMN[p] for p in lage.get("produkter") or [] if p in LAGE_PRODUKTNAMN]
+    rader.append(f"Paket: {_upprakning(produkter) or 'ingen agent'}.")
+    tillagg = [LAGE_TILLAGGSNAMN[t] for t in lage.get("tillagg") or [] if t in LAGE_TILLAGGSNAMN]
+    rader.append(f"Tillägg: {_upprakning(tillagg) or 'inga'}.")
+    if lage.get("roll") in LAGE_ROLLTEXT:
+        rader.append(f"Roll: {LAGE_ROLLTEXT[lage['roll']]}.")
+    if lage.get("testkonto") is True:
+        rader.append(
+            "Testkonto: ja. Kontot skapades som testkonto. Har provperioden inte startats är det i testläge: "
+            "inget skickas, inga riktiga kopplingar görs och antalet körningar per dygn är begränsat."
+        )
+    else:
+        rader.append("Testkonto: nej.")
+    if lage.get("vy") in LAGE_VYTEXT:
+        rader.append(f"Vy: {LAGE_VYTEXT[lage['vy']]}.")
+    if lage.get("sprak") in LAGE_SPRAKTEXT:
+        rader.append(f"Gränssnittets språk: {LAGE_SPRAKTEXT[lage['sprak']]}.")
+    sidan = lage.get("sidan") or {}
+    for param, namn in LAGE_PARAMETERNAMN.items():
+        varde = sidan.get(param)
+        if varde in LAGE_VARDENAMN:
+            rader.append(f"{namn} som är vald på sidan: {LAGE_VARDENAMN[varde]}.")
+    paneler = [LAGE_PANELNAMN[p] for p in lage.get("paneler") or [] if p in LAGE_PANELNAMN]
+    if paneler:
+        rader.append(f"Öppet på sidan: {_upprakning(paneler)}.")
+    return rader
+
+
+def lageblock(lage: dict | None) -> str:
+    """Blocket i ärendekontexten. Tomt utan lägesbild, så att en äldre klient frågar som förut."""
+    rader = lagerader(lage)
+    if not rader:
+        return ""
+    return (
+        "LÄGET FÖR KUNDEN (ur inloggningen, inte ur kundens text; du får säga det rakt ut, "
+        "till exempel att en knapp är grå för att kunden har läsbehörighet):\n"
+        + "\n".join(f"- {rad}" for rad in rader)
     )
 
 

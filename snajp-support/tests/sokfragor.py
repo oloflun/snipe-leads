@@ -41,12 +41,19 @@ _LARANDE = "Snajp CRM: Lärande, agenternas förslag"
 _MENY = "Snajp CRM: menyn och var du hittar saker"
 _KUNDER = "Snajp CRM: Kunder, registret med bolag, personer, affärer och uppgifter"
 _DATA = "Snajp CRM: Data, synk, spärrar och utvecklare"
+_ATTGORA = "Snajp CRM: Att göra, det som väntar på ditt beslut"
+_PROV = "Snajp CRM: Starta provperioden, från testkonto till alla funktioner"
 _FEL = "Rapportera ett fel i Snajp, och vad som händer sedan"
 _LOSEN = "Byta eller återställa lösenordet"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
     # --- Snajp CRM -----------------------------------------------------------
+    # Artiklarna som funktionsgrafen krävde (planen 2026-12-04, del J2 steg 9 och 13).
+    ("/dashboard/att-gora", "Vad väntar på mig?", _ATTGORA),
+    ("/dashboard", "Var ser jag allt som väntar på mitt beslut?", _ATTGORA),
+    ("/dashboard/installningar/provperiod", "Hur startar jag provperioden?", _PROV),
+    ("/dashboard", "Hur kommer jag ur testläget?", _PROV),
     ("/dashboard/leads", "Hur kör jag Iris?", _KOR),
     ("/dashboard/leads", "Hur startar jag en körning?", _KOR),
     ("/dashboard/leads", "Hur får jag nya leads?", _KOR),

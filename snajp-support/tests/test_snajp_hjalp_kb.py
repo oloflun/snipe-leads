@@ -117,7 +117,8 @@ def _katalog(nyckel: str):
 
 def test_sidtabellen_foljer_grassnittets_vagar():
     """Varje sida i tabellen finns: i app/(app), i inställningsregistret eller i arbetsytans rutter."""
-    register = (ROT / "lib/crm/installningar.ts").read_text(encoding="utf-8")
+    # Sektionernas nycklar står sedan 2026-12-04 i registret utan ikoner (lib/crm/vyregister.ts, planen del J2).
+    register = (ROT / "lib/crm/vyregister.ts").read_text(encoding="utf-8")
     for vag in snajp_hjalp.CRM_SIDOR:
         if vag.startswith("installningar/"):
             assert f'nyckel: "{vag.split("/", 1)[1]}"' in register, f"inställningssektionen {vag} finns inte"

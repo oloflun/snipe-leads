@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { createPortal } from "react-dom";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { HJALP_AV_TEXT, SupportChat, downscaleImage } from "@/components/snajp/SupportChat";
+import { KaForhandsram, visarForhandsram } from "@/components/snajp/KaForhandsram";
 import { Badge, btnLiten, btnPrimary, btnSecondary, chip, chipInaktiv, etikett, flik, flikAktiv, flikInaktiv, fliklista, meta, rubrikPanel } from "@/components/ui";
 import { readJsonBody } from "@/lib/http/json";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
@@ -57,6 +58,12 @@ export type Arende = {
   vantar_pa_kund: boolean;
   testversion_url: string | null;
   handelser: ArendeHandelse[];
+  /**
+   * Den kodande agentens förlopp (planen 2026-12-04 del L4), som backenden lämnar det till
+   * kunden: vilket försök det är och om rättningen ligger i en förhandsvisning. Inga lägen,
+   * koder eller grenar. Saknas eller är null när agenten inte rör ärendet.
+   */
+  ka?: { forsok: number; av: number; i_forhandsvisning: boolean; aterstalls: boolean } | null;
 };
 
 /** Kundens ord för lägena. De interna stegen syns bara för plattformsadmin. */
@@ -344,6 +351,11 @@ const T = {
   rollen: { sv: "Din roll i arbetsytan", en: "Your role in the workspace" },
   rollLasare: { sv: "Läsbehörighet", en: "Read access" },
   rollMedlem: { sv: "Ägare eller medlem", en: "Owner or member" },
+  laget: { sv: "Läget", en: "Context" },
+  lagetVad: {
+    sv: "Paket, tillägg, vald flik och om kontot är ett testkonto",
+    en: "Plan, add-ons, selected tab and whether the account is a test account"
+  },
   skicka: { sv: "Skicka", en: "Send" },
   skickar: { sv: "Skickar…", en: "Sending…" },
   fyllNagot: { sv: "Fyll i minst ett av fälten.", en: "Fill in at least one of the fields." },
@@ -367,16 +379,36 @@ const T = {
   ditSvar: { sv: "Ditt svar", en: "Your answer" },
   skickaSvar: { sv: "Skicka svar", en: "Send answer" },
   oppnaTest: { sv: "Öppna testversionen", en: "Open the test version" },
+  // Del L8: förhandsvisningen i en ram i den här ytan, bara med brytaren på (KaForhandsram.tsx).
+  visaRattningen: { sv: "Visa rättningen", en: "Show the fix" },
+  kaForhandsvisning: {
+    sv: "Rättningen syns i förhandsvisningen nu, bara för dig. I den vanliga appen syns den efter nästa uppdatering.",
+    en: "The fix is visible in the preview now, only to you. In the regular app it appears after the next update."
+  },
+  kaAterstalls: {
+    sv: "Vi tar bort ändringen igen, och en person hos Snajp tittar på felet.",
+    en: "We are removing the change again, and a person at Snajp is looking at the issue."
+  },
   nyFlik: { sv: "öppnas i en ny flik", en: "opens in a new tab" },
   fungerade: { sv: "Fungerade det?", en: "Did it work?" },
   ja: { sv: "Ja", en: "Yes" },
   nej: { sv: "Nej", en: "No" },
+  // Del L: ett nej som säger att ändringen gjorde det värre. Dirigenten återställer då ändringen.
+  blevSamre: { sv: "Det blev sämre", en: "It got worse" },
   vadFelade: { sv: "Vad fungerar fortfarande inte?", en: "What still does not work?" },
   skickaNej: { sv: "Skicka", en: "Send" },
   atgardFel: { sv: "Det gick inte att skicka. Försök igen.", en: "It could not be sent. Try again." },
   andradesTill: { sv: "Läget blev", en: "Status changed to" },
   handelser: { sv: "Förlopp", en: "Progress" }
 } satisfies Record<string, Localized>;
+
+/** Försöket i den kodande agentens flöde (planen 2026-12-04 del L4). */
+function kaForsok(n: number, av: number): Localized {
+  return {
+    sv: `Snajps agent rättar felet. Försök ${n} av ${av}.`,
+    en: `Snajp's agent is fixing the issue. Attempt ${n} of ${av}.`
+  };
+}
 
 function tidText(iso: string, locale: Locale): string {
   const tid = new Date(iso);
@@ -566,9 +598,12 @@ function FelKort({
   const { text, locale } = useLocale();
   const id = useId();
   const filRef = useRef<HTMLInputElement>(null);
-  // Sidan och tiden som skickas med, så som kunden ser dem. Bara sökvägen:
-  // söksträngen kan bära ett id eller en token och lämnar aldrig webbläsaren.
+  // Sidan och tiden som skickas med, så som kunden ser dem. Sökvägen visas och
+  // sparas. Söksträngen följer med till servern, som bara behåller värden ur
+  // fasta listor (fliken, vyn) och gör ett id till att en panel är öppen
+  // (lib/snajp/hjalplage.ts); den visas inte och sparas aldrig som den är.
   const [sida] = useState(() => (typeof window === "undefined" ? "/" : window.location.pathname.slice(0, 300)));
+  const [sok] = useState(() => (typeof window === "undefined" ? "" : window.location.search.slice(0, 1000)));
   const [nu, setNu] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNu(new Date()), 30_000);
@@ -606,6 +641,8 @@ function FelKort({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sida,
+          sok,
+          sprak: locale,
           gjorde: kort.gjorde,
           hande: kort.hande,
           vantade: kort.vantade,
@@ -695,6 +732,8 @@ function FelKort({
           <dd>{tidText(nu.toISOString(), locale)}</dd>
           <dt>{text(T.rollen)}</dt>
           <dd>{arLasare ? text(T.rollLasare) : text(T.rollMedlem)}</dd>
+          <dt>{text(T.laget)}</dt>
+          <dd>{text(T.lagetVad)}</dd>
         </dl>
       </div>
 
@@ -733,6 +772,8 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
   const [kommentar, setKommentar] = useState("");
   const [skickar, setSkickar] = useState(false);
   const [fel, setFel] = useState(false);
+  const [ramOppen, setRamOppen] = useState(false);
+  const stangRam = useCallback(() => setRamOppen(false), []);
 
   const posta = async (slut: "svar" | "utslag", kropp: unknown) => {
     setSkickar(true);
@@ -783,6 +824,10 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
         <span className="font-mono text-[0.75rem]">{arende.sida}</span> · {tidText(arende.created_at, locale)}
       </p>
       {arende.gjorde ? <p className="mt-2 line-clamp-2 text-[0.9375rem] text-ink-muted">{arende.gjorde}</p> : null}
+      {arende.ka && !arende.ka.aterstalls && !["i_development", "i_main", "stangd", "kund_godkand"].includes(arende.status) ? (
+        <p className={cn(meta, "mt-1.5")}>{text(kaForsok(arende.ka.forsok, arende.ka.av))}</p>
+      ) : null}
+      {arende.ka?.aterstalls ? <p className={cn(meta, "mt-1.5")}>{text(T.kaAterstalls)}</p> : null}
 
       {handelser.length ? (
         <div className="mt-3">
@@ -826,7 +871,15 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
 
       {arende.status === "redo_att_testa" ? (
         <div className="mt-3 border-t border-ink/10 pt-3">
-          {testadress ? (
+          {arende.ka?.i_forhandsvisning ? <p className="mb-2 text-[0.875rem] text-ink">{text(T.kaForhandsvisning)}</p> : null}
+          {testadress && arende.ka?.i_forhandsvisning && visarForhandsram(testadress) ? (
+            <>
+              <button type="button" onClick={() => setRamOppen(true)} className={cn(btnSecondary, btnLiten)}>
+                {text(T.visaRattningen)}
+              </button>
+              {ramOppen ? <KaForhandsram adress={testadress} stang={stangRam} /> : null}
+            </>
+          ) : testadress ? (
             <a
               href={testadress}
               target="_blank"
@@ -856,6 +909,14 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
               className={cn(btnSecondary, btnLiten)}
             >
               {text(T.nej)}
+            </button>
+            <button
+              type="button"
+              disabled={skickar}
+              onClick={() => void posta("utslag", { fungerar: false, blev_samre: true, kommentar: null })}
+              className={cn(btnSecondary, btnLiten)}
+            >
+              {text(T.blevSamre)}
             </button>
           </div>
           {nejOppen ? (

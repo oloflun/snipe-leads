@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Building2, CalendarClock, CalendarX2, ListChecks, ListTodo, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarClock, CalendarX2, ListChecks, ListTodo, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -12,11 +12,10 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { kostnadUsd } from "@/components/admin/AgentAnvandning";
-import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
+import { Veckograf } from "@/components/crm/app/diagram";
 import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
-import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Postchip, Prick, Relationsetikett, useSkrivratt, useSmal, type Ton } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Prick, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
@@ -36,23 +35,7 @@ import { svarsfrekvens, veckansUtfall, visaKomIgang, type Usagedag } from "@/lib
 import { driftnyckeltal, type Supportoversikt } from "@/lib/crm/supportoversikt";
 import { lokalDag, type Uppgift } from "@/lib/crm/uppgift";
 import { useLocale, type Localized } from "@/lib/i18n";
-
-/**
- * Ringens sektorer: översiktens svenska nycklar, i kontraktets relationsfärger.
- * Partner och leverantör är båda blå i tabellen; i ringen ligger de bredvid
- * varandra och skiljs därför med två steg av samma blå.
- */
-const RING: { nyckel: string; namn: Localized; farg: string; ton: Ton | null }[] = [
-  { nyckel: "kund", namn: { sv: "Kund", en: "Customer" }, farg: "oklch(var(--moss))", ton: "mossa" },
-  { nyckel: "prospekt", namn: { sv: "Prospekt", en: "Prospect" }, farg: "oklch(var(--ochre))", ton: "ockra" },
-  { nyckel: "tidigare_kund", namn: { sv: "Tidigare kund", en: "Former customer" }, farg: "oklch(var(--mineral))", ton: "mineral" },
-  { nyckel: "partner", namn: { sv: "Partner", en: "Partner" }, farg: "oklch(var(--chart-blue))", ton: "bla" },
-  { nyckel: "leverantor", namn: { sv: "Leverantör", en: "Supplier" }, farg: "oklch(var(--chart-ramp-3))", ton: "bla" },
-  { nyckel: "ovrigt", namn: { sv: "Övrigt", en: "Other" }, farg: "oklch(var(--ink) / 0.3)", ton: null }
-];
-
-/** Så många bolag räknas orterna ur. Är registret större står det i kortets fot. */
-const ORTSURVAL = 500;
+import { MOTES_FORM, moteTid, motenRad, vantandeMoten, type Motesrad } from "@/lib/leads/mote";
 
 /** Så långt fram Väntar på dig ser: en vecka, och allt som redan passerat. */
 const FRAMAT_DAGAR = 7;
@@ -63,7 +46,11 @@ const KORNINGSLAG: Pagarslag[] = ["korning"];
 
 type Crmdata = { oversikt: Oversikt; anslutningar: Record<string, Anslutning> };
 type Irisuppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
-type Konversationer = { sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; aterkom_idag: number } };
+type Konversationer = {
+  sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; moten_utan_tid?: number; aterkom_idag: number };
+  /** Trådarna med sina möten (del E): de närmaste mötena och Ange tid i Väntar på dig (del H steg 4). */
+  konversationer?: Motesrad[];
+};
 /** En vecka ur `GET /analytics/weekly` (analytics.py, storage.weekly_analytics). `coverage` säger vilka tal som mäts. */
 type Vecka = { week: string; start?: string; new_leads?: number; replies?: number; sent?: number };
 /** Som facit (components/dashboard/Analys.tsx): ett tal mäts bara när `coverage` säger `true`; en saknad nyckel är omätt. */
@@ -73,51 +60,37 @@ type Supportsvar = Supportoversikt;
 /** `GET /usage?days=60` (usage.py): bara för att avgöra om kundtjänsten kört (Kom igång). */
 type Usage = { dagar: Usagedag[] | null; ejAktiverad: boolean };
 
-type Register = { urval: Bolag[]; helt: boolean; senast: Bolag[] };
-
-/** En rad i Väntar på dig: en uppgift ur CRM:et eller hos Iris. */
-type Vantar = { nyckel: string; titel: string; dag: string | null; under: string | null; href: string; slag: "crm" | "iris" };
-
 /**
- * Senast ändrade bolag. API:t listar ändringsordning äldst först, så de nyaste
- * ligger sist. Ryms hela registret i urvalet räcker det; annars hämtas bara det
- * som ändrats den senaste veckan (sedan månaden, sedan allt), sida för sida.
+ * En rad i Väntar på dig: en uppgift ur CRM:et eller hos Iris, ett bokat möte de närmaste dagarna, eller
+ * ett möte i Möte bokat som saknar tid (`angetid`, del E steg 15). Mötena står också för den som har
+ * tillägget, där talet Möten bokade inte står i raden (del H steg 4).
  */
-async function senastAndrade(urval: Bolag[], helt: boolean): Promise<Bolag[]> {
-  const nyast = (lista: Bolag[]) =>
-    [...lista].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 5);
-  if (helt) return nyast(urval);
-  for (const dagar of [7, 31, null]) {
-    const funna: Bolag[] = [];
-    let markor: string | null = null;
-    for (let sida = 0; sida < 6; sida++) {
-      const q = new URLSearchParams({ limit: "500", sort: "updated" });
-      if (dagar) q.set("updated_since", new Date(Date.now() - dagar * 864e5).toISOString());
-      if (markor) q.set("cursor", markor);
-      const svar: Svarssida<Bolag> = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?${q}`);
-      funna.push(...svar.data);
-      markor = svar.next_cursor;
-      if (!markor) break;
-    }
-    if (funna.length >= 5 || dagar == null) return nyast(funna);
-  }
-  return [];
-}
+type Vantar = {
+  nyckel: string;
+  titel: string;
+  dag: string | null;
+  under: string | null;
+  href: string;
+  slag: "crm" | "iris" | "mote" | "angetid";
+  /** Sorteringen: dagen, och för Ange tid i dag (det väntar redan). */
+  ordning: string;
+};
 
 /**
  * Den totala översikten (Antons punkt 8, 2026-11-28): det viktigaste ur varje
  * del arbetsytan har, på en sida. En rad nyckeltal, där varje tal länkar dit
  * det kommer ifrån; vad som väntar på den som tittar; ett kort per del (Leads,
- * Support) med en länk till delens egen översikt; och kundstockens fyra
- * paneler som de stod förut (ringen, synkarna, orterna, senast ändrade).
+ * Support) med en länk till delens egen översikt; och de senaste synkarna.
+ * Ringen Bolag per relation, Största orterna och Senast hos kunderna togs bort
+ * 2026-12-04 (Sebbes beslut), liksom knappen Nytt bolag: bolag läggs till under Bolag.
  *
  * Leads och Support syns bara med produkten. Varje källa hämtas för sig: en som
  * faller tömmer bara sitt eget kort.
  *
  * Utan tillägget Snajp CRM (en Leads-kund, eller en provperiod som gått ut) bär
  * sidan bara Leads och Support: inget hämtas ur CRM:et, raden fylls med delarnas
- * egna tal, Väntar på dig visar uppgifterna hos Iris, och kundstockens paneler
- * och Nytt bolag finns inte (kritiska vägen K1, 2026-11-29).
+ * egna tal, Väntar på dig visar uppgifterna hos Iris, och synkarna finns inte
+ * (kritiska vägen K1, 2026-11-29).
  *
  * Steg 5.12 byggde in, utan att flytta något: Kom igång (KomIgangKort.tsx) som ett
  * kort i hela bredden ovanför korten, bara medan arbetsytan saknar aktivitet
@@ -155,15 +128,6 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       ? async () => {
           const [oversikt, anslutningar] = await Promise.all([crmAnrop<Oversikt>("/oversikt"), crmAnrop<{ data: Anslutning[] }>("/v1/connections")]);
           return { oversikt, anslutningar: Object.fromEntries(anslutningar.data.map((a) => [a.id, a])) };
-        }
-      : null
-  );
-  const register = useSvar<Register>(
-    harCrm
-      ? async () => {
-          const urval = await crmAnrop<Svarssida<Bolag>>(`/v1/companies?limit=${ORTSURVAL}&sort=name`);
-          const helt = urval.next_cursor == null;
-          return { urval: urval.data, helt, senast: await senastAndrade(urval.data, helt) };
         }
       : null
   );
@@ -266,8 +230,13 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const forsenade = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) < idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller && u.forfaller < idag).length;
   const iDag = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) === idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller === idag).length;
 
+  // Mötena ur konversationerna (del H steg 4): de närmaste bokade, och de i Möte bokat som saknar tid.
+  // Högst tre möten och två Ange tid, så att uppgifterna inte trängs undan.
+  const motesrader = konversationer.data?.konversationer;
   const vantar = useMemo<Vantar[]>(() => {
-    const rader: Vantar[] = [
+    const trad = (r: Motesrad) => `${bas}/leads/konversationer?trad=${encodeURIComponent(r.thread_id)}`;
+    const { moten, utanTid } = harLeads && motesrader ? vantandeMoten(motesrader, Date.now(), FRAMAT_DAGAR) : { moten: [], utanTid: [] };
+    const uppgiftsrader: Vantar[] = [
       ...crmUppgifter
         .filter((u) => u.due_at && lokalDag(u.due_at) <= gransen)
         .map((u) => ({
@@ -276,7 +245,8 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           dag: u.due_at ? lokalDag(u.due_at) : null,
           under: null,
           href: `${bas}/uppgifter?uppgift=${encodeURIComponent(u.id)}`,
-          slag: "crm" as const
+          slag: "crm" as const,
+          ordning: u.due_at ? lokalDag(u.due_at) : "9999"
         })),
       ...(irisuppgifter.data ?? [])
         .filter((u) => u.forfaller && u.forfaller <= gransen)
@@ -286,12 +256,38 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           dag: u.forfaller,
           under: null,
           href: `${bas}/leads/alla?lead=${encodeURIComponent(u.prospect_id)}`,
-          slag: "iris" as const
+          slag: "iris" as const,
+          ordning: u.forfaller ?? "9999"
         }))
+    ].sort((a, b) => a.ordning.localeCompare(b.ordning));
+    const motesrad: Vantar[] = [
+      ...moten.map((r) => {
+        const m = r.mote!;
+        const dag = lokalDag(m.start!);
+        const form = m.form !== "oklar" ? text(MOTES_FORM[m.form]) : null;
+        return {
+          nyckel: `m:${m.id}`,
+          titel: r.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" }),
+          dag,
+          under: [moteTid(m, locale), form, r.contact_name].filter(Boolean).join(" · "),
+          href: trad(r),
+          slag: "mote" as const,
+          ordning: `${dag}${m.start}`
+        };
+      }),
+      ...utanTid.map((r) => ({
+        nyckel: `t:${r.thread_id}`,
+        titel: r.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" }),
+        dag: null,
+        under: text({ sv: "Mötet är bokat men saknar tid", en: "The meeting is booked but has no time" }),
+        href: trad(r),
+        slag: "angetid" as const,
+        ordning: idag
+      }))
     ];
-    return rader.sort((a, b) => (a.dag ?? "9999").localeCompare(b.dag ?? "9999")).slice(0, 6);
+    return [...motesrad, ...uppgiftsrader.slice(0, Math.max(0, 6 - motesrad.length))].sort((a, b) => a.ordning.localeCompare(b.ordning));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crmUppgifter, irisuppgifter.data, gransen, bas, text]);
+  }, [crmUppgifter, irisuppgifter.data, motesrader, harLeads, gransen, idag, bas, text, locale]);
   const vantarNamn = useVantarNamn(vantar, crmUppgifter, irisuppgifter.data ?? []);
 
   const anslutningsnamn = (k: Korning) => {
@@ -402,7 +398,7 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           key="moten"
           etikett={text({ sv: "Möten bokade", en: "Meetings booked" })}
           varde={sammanfattning ? sammanfattning.moten : null}
-          rad={text({ sv: "ur konversationerna", en: "from the conversations" })}
+          rad={text(motenRad(sammanfattning?.moten_utan_tid, { sv: "ur konversationerna", en: "from the conversations" }, tal))}
           href={`${bas}/leads/konversationer?vy=alla&steg=mote`}
           label={text({ sv: `Möten bokade: ${sammanfattning?.moten ?? 0}. Öppna konversationerna med möte.`, en: `Meetings booked: ${sammanfattning?.moten ?? 0}. Open the conversations with a meeting.` })}
         />
@@ -522,9 +518,25 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               key={v.nyckel}
               href={v.href}
               rubrik={v.titel}
-              under={vantarNamn[v.nyckel] ?? (v.slag === "iris" ? text({ sv: "Lead hos Iris", en: "Lead at Iris" }) : undefined)}
-              start={<Objektikon objekt={v.slag === "iris" ? "leads" : "uppgifter"} storlek={24} />}
-              slut={<Dag dag={v.dag} idag={idag} sprak={locale} />}
+              under={
+                v.slag === "mote" || v.slag === "angetid"
+                  ? (v.under ?? undefined)
+                  : (vantarNamn[v.nyckel] ?? (v.slag === "iris" ? text({ sv: "Lead hos Iris", en: "Lead at Iris" }) : undefined))
+              }
+              start={
+                v.slag === "mote" || v.slag === "angetid" ? (
+                  <Objektikon ikon={v.slag === "mote" ? CalendarCheck : CalendarClock} ton="ockra" storlek={24} />
+                ) : (
+                  <Objektikon objekt={v.slag === "iris" ? "leads" : "uppgifter"} storlek={24} />
+                )
+              }
+              slut={
+                v.slag === "angetid" ? (
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap text-[0.8125rem] font-semibold text-ink2">{text({ sv: "Ange tid", en: "Set a time" })}</span>
+                ) : (
+                  <Dag dag={v.dag} idag={idag} sprak={locale} />
+                )
+              }
             />
           ))}
         </ul>
@@ -727,11 +739,6 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     <Sida
       objekt="oversikt"
       rubrik={text({ sv: "Översikt", en: "Overview" })}
-      atgarder={
-        harCrm ? (
-          <Button variant="primary" label={text({ sv: "Nytt bolag", en: "New company" })} icon={<Icon icon={Plus} size="sm" />} href={skriv.far ? `${bas}/bolag?ny=1` : undefined} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} />
-        ) : undefined
-      }
       utfyllnad="sida"
     >
       <div className="flex flex-col gap-4 pt-2">
@@ -765,33 +772,8 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           ))}
         </div>
 
-        {/* Kundstocken, som den stod före 2026-11-28: ringen och synkarna, orterna och de senast ändrade. Bara med tillägget. */}
+        {/* De senaste synkarna, i hela bredden. Bara med tillägget. */}
         {harCrm ? (
-        <>
-        <Grid columns={{ minWidth: 360, max: 2, repeat: "fit" }} gap={4}>
-          <Panelkort id="crm-ring" titel={text({ sv: "Bolag per relation", en: "Companies by relation" })}>
-            {crm.fel && !o ? (
-              <Kortfel igen={crm.igen} />
-            ) : !o ? (
-              <Skeleton width="100%" height={260} radius={3} />
-            ) : alla === 0 ? (
-              <EmptyState
-                isCompact
-                icon={<Icon icon={Building2} size="lg" color="secondary" />}
-                title={text({ sv: "Inga bolag än", en: "No companies yet" })}
-                description={text({ sv: "Ringen fylls när det första bolaget finns.", en: "The ring fills in once the first company exists." })}
-              />
-            ) : (
-              <Ringdiagram
-                delar={RING.map<Ringdel>((r) => ({ ...r, antal: o.bolag[r.nyckel] ?? 0 }))}
-                enhet={{ sv: "bolag", en: "companies" }}
-                enhetEtt={{ sv: "bolag", en: "company" }}
-                etikett={{ sv: "Bolag per relation", en: "Companies by relation" }}
-                totalt={alla}
-              />
-            )}
-          </Panelkort>
-
           <Panelkort
             id="crm-synkar"
             titel={text({ sv: "Senaste synkarna", en: "Latest syncs" })}
@@ -825,73 +807,6 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               </ul>
             )}
           </Panelkort>
-        </Grid>
-
-        <Grid columns={{ minWidth: 360, max: 2, repeat: "fit" }} gap={4}>
-          <Panelkort
-            id="crm-orter"
-            titel={text({ sv: "Största orterna", en: "Largest cities" })}
-            fot={
-              register.data && !register.data.helt
-                ? text({
-                    sv: `Räknat på de första ${tal(register.data.urval.length)} bolagen i bokstavsordning av ${tal(alla)}.`,
-                    en: `Counted from the first ${tal(register.data.urval.length)} companies alphabetically, of ${tal(alla)}.`
-                  })
-                : undefined
-            }
-          >
-            {register.fel && !register.data ? <Kortfel igen={register.igen} /> : register.data ? <Orter bolag={register.data.urval} /> : <Radskelett />}
-          </Panelkort>
-
-          <Panelkort
-            id="crm-senast"
-            titel={text({ sv: "Senast ändrade", en: "Recently changed" })}
-            hoger={
-              <Button
-                variant="ghost"
-                size="sm"
-                label={text({ sv: "Alla bolag", en: "All companies" })}
-                endContent={<Icon icon={ArrowRight} size="sm" />}
-                href={`${bas}/bolag`}
-              />
-            }
-          >
-            {register.fel && !register.data ? (
-              <Kortfel igen={register.igen} />
-            ) : !register.data ? (
-              <Radskelett />
-            ) : register.data.senast.length === 0 ? (
-              <EmptyState
-                isCompact
-                icon={<Icon icon={Building2} size="lg" color="secondary" />}
-                title={text({ sv: "Inga bolag än", en: "No companies yet" })}
-                description={text({ sv: "Lägg till ett bolag eller koppla en synk.", en: "Add a company or connect a sync." })}
-              />
-            ) : (
-              <ul className="-mx-2 flex flex-col">
-                {register.data.senast.map((b) => (
-                  <li key={b.id} className="flex h-11 items-center gap-3 rounded-[10px] px-2">
-                    <span className="min-w-0 flex-1">
-                      <Postchip
-                        namn={b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" })}
-                        href={`${bas}/bolag?bolag=${encodeURIComponent(b.id)}`}
-                      />
-                    </span>
-                    <span className="hidden sm:inline-flex">
-                      <Relationsetikett relation={b.relation} />
-                    </span>
-                    {b.updated_at ? (
-                      <span className="shrink-0 whitespace-nowrap text-right sm:w-[9.5rem]">
-                        <Timestamp value={b.updated_at} format="relative" />
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panelkort>
-        </Grid>
-        </>
         ) : null}
       </div>
     </Sida>
@@ -1082,58 +997,5 @@ function Synkrad({ k, namn, href }: Readonly<{ k: Korning; namn: string; href: s
       ) : null}
       </NextLink>
     </li>
-  );
-}
-
-/** De sex vanligaste orterna som liggande, helt rundade staplar i Bolags blå. */
-function Orter({ bolag }: Readonly<{ bolag: Bolag[] }>) {
-  const { text, locale } = useLocale();
-  const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
-  const orter = useMemo(() => {
-    const rakning = new Map<string, number>();
-    for (const b of bolag) {
-      const ort = b.address.city?.trim();
-      if (ort) rakning.set(ort, (rakning.get(ort) ?? 0) + 1);
-    }
-    return [...rakning.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "sv")).slice(0, 6);
-  }, [bolag]);
-
-  if (orter.length === 0) {
-    return (
-      <Text color="secondary">
-        {text({ sv: "Inget bolag har en ort ifylld än.", en: "No company has a city filled in yet." })}
-      </Text>
-    );
-  }
-  const storst = orter[0][1];
-  const medOrt = bolag.filter((b) => b.address.city?.trim()).length;
-  return (
-    <ul className="flex flex-col gap-3.5">
-      {orter.map(([ort, antal]) => (
-        <li key={ort}>
-          <Tooltip
-            content={text({
-              sv: `${ort}: ${tal(antal)} bolag, ${Math.round((antal / medOrt) * 100)} % av dem med ort`,
-              en: `${ort}: ${tal(antal)} companies, ${Math.round((antal / medOrt) * 100)}% of those with a city`
-            })}
-            hasHoverIndication={false}
-          >
-            <span
-              className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 rounded-[6px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--focus-outline-color)]"
-              tabIndex={0}
-            >
-              <span className="truncate text-[0.875rem] text-ink2">{ort}</span>
-              <span className="h-3 overflow-hidden rounded-full bg-ink/[0.06]">
-                <span
-                  className="block h-full rounded-full"
-                  style={{ width: `${Math.max(4, (antal / storst) * 100)}%`, backgroundColor: "oklch(var(--chart-blue))" }}
-                />
-              </span>
-              <span className="text-right text-[0.875rem] font-semibold tabular-nums text-ink">{tal(antal)}</span>
-            </span>
-          </Tooltip>
-        </li>
-      ))}
-    </ul>
   );
 }

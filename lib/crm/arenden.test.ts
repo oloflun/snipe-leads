@@ -19,6 +19,7 @@ import {
   godkannKropp,
   handelse,
   handlingar,
+  klassrad,
   inkorgsfraga,
   konfidensTon,
   lasesNu,
@@ -438,4 +439,13 @@ test("gruppen för ett öppnat larm: storleken, det senaste, om det öppna är d
   assert.deepEqual(larmgrupp("l3", alla.slice(1), alla), { antal: 3, senaste: "l1", arSenaste: false, rad: "l2" });
   // Ett larm som inte står i listan är sin egen grupp, utan rad.
   assert.deepEqual(larmgrupp("okand", alla, alla), { antal: 1, senaste: "okand", arSenaste: true, rad: null });
+});
+
+test("kontomejlet visar skälet på raden och i beslutsloggen (planen 2026-12-04, del C)", () => {
+  assert.deepEqual(klassrad({ klass: "kontomejl", klass_kalla: "regel" }), {
+    klass: { sv: "Rör ert konto hos en leverantör", en: "About your account with a supplier" },
+    kalla: { sv: "regel", en: "rule" }
+  });
+  assert.equal(handelse("kontomejl").sv, "Rör ert konto hos en leverantör: till Att hantera med hög prioritet, inget utkast");
+  assert.equal(statusFor("att_hantera").namn.sv, "Att hantera");
 });

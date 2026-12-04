@@ -24,6 +24,8 @@ leverantörsgranskningen samma dag och Railways regionlista. Kortformerna nedan:
 | ScrapeGraphAI, Inc. | USA | Ingen publicerad DPA | Ingen angiven; ej i DPF |
 | GitHub (Actions-synken) | Region anges inte (Azure, vissa AWS) | DPA gäller inte Free-planen, som kontot har | Ingen avtalad |
 | Supabase (avvecklas) | Irland (eu-west-1). Historiska uppgifter tills projektet raderats | DPA automatiskt | SCC |
+| Microsoft (Microsoft Graph), kalenderkopplingen | Där användarens Microsoft 365 lagras. Byggd 2026-12-05, inte i drift (B4) | **[fylls i]** | **[fylls i]** |
+| Google (Google Calendar API), kalenderkopplingen | Där användarens Google-konto lagras. Byggd 2026-12-05, inte i drift (B4) | **[fylls i]** | **[fylls i]** |
 
 ---
 
@@ -35,14 +37,14 @@ Det vi behandlar för vår egen räkning.
 
 | | |
 |---|---|
-| **Ändamål** | Ge inloggning och knyta en användare till rätt arbetsyta |
+| **Ändamål** | Ge inloggning och knyta en användare till rätt arbetsyta, och mejla användaren notiser hen valt under Inställningar › Notiser |
 | **Kategorier av registrerade** | Anställda hos våra kunder |
-| **Kategorier av uppgifter** | Namn, e-postadress, lösenordshash, inloggningstidpunkter |
+| **Kategorier av uppgifter** | Namn, e-postadress, lösenordshash, inloggningstidpunkter, notisval och vilka notiser som mejlats (sedan migration 176: händelse och objektets id, ingen text) |
 | **Rättslig grund** | Fullgörande av avtal (art. 6.1 b) |
 | **Mottagare** | Railway (drift och databas, Amsterdam), GitHub (synken från produktion till testmiljö bär produktionens persondata), Supabase (historiska uppgifter tills det gamla projektet raderats) |
 | **Tredjelandsöverföring** | Databasen ligger i EU. Railway och GitHub är amerikanska bolag: Railway enligt DPA (DPF, annars SCC) när den är signerad; GitHub utan avtalad mekanism. Se tabellen överst |
 | **Lagringstid** | **[fylls i — förslag: raderas X månader efter att avtalet upphört]** |
-| **Var i systemet** | `auth.users`, `profiles`, `workspaces` |
+| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4 |
 
 ### A2. Utgående försäljning (våra egna kallmejl)
 
@@ -57,7 +59,7 @@ Det vi behandlar för vår egen räkning.
 | **Mottagare** | Google Cloud Vertex AI (research, textgenerering, grundad sökning med bolagskriterier), TypeSafe (klassning av bolag; e-post och telefon bortfiltrerade), ScrapeGraphAI (hämtning av publika sidor), Resend (utskick), Railway (drift och databas), GitHub (synken), Supabase (historiska uppgifter) |
 | **Tredjelandsöverföring** | Ja: TypeSafe och ScrapeGraphAI i USA, Resends lagring i USA, GitHubs körmaskiner i ospecificerad region. Mekanismer enligt tabellen överst |
 | **Lagringstid** | **[fylls i]**. Undantag: raden i `suppressions` behålls tills vidare — den finns för att personen inte ska kontaktas igen |
-| **Var i systemet** | `contacts`, `prospects`, `companies`, `outreach_threads`, `outreach_messages`, `suppressions`, `workspace_invites`. Adressen kan dessutom stå i löptext i `generated_emails` och `agent_runs` |
+| **Var i systemet** | `contacts`, `prospects`, `companies`, `outreach_threads`, `outreach_messages`, `suppressions`, `workspace_invites`. Adressen kan dessutom stå i löptext i `generated_emails` och `agent_runs`. Sedan migration 175 också den som svarat på ett utskick i stället för kontakten (en kollega på bolaget): namn och adress ur mejlets avsändarrad i `outreach_messages.avsandare_epost`/`avsandare_namn` och `outreach_threads.svarsadress`/`svarsnamn`, och med Snajp CRM en person på bolaget med källan svar på mejl (`crm_personer.kalla_typ = 'svar_pa_mejl'`). Raderas genom nollning (`scripts/gdpr_radera.py`, `NOLLAS`) och gallras med tråden. Sedan migration 179 också mötet som post: deltagarens namn och adress (den som svarade eller kontakten) i `lead_moten.deltagare_epost`/`deltagare_namn`, mötets tid, form och plats, och prospektets ordagranna tidsuttryck i `lead_mote_tider.uttryck`. Raderas med prospektet (`KASKAD`) och gallras med det |
 
 ### A2b. Webbpoolen (bedömning av bolagssajter) — preliminär 2026-10-08
 
@@ -80,6 +82,7 @@ Det vi behandlar för vår egen räkning.
 | **Kategorier av uppgifter** | Namn, e-postadress, ärendeinnehåll |
 | **Rättslig grund** | Fullgörande av avtal / berättigat intresse |
 | **Lagringstid** | **[fylls i]** |
+| **Var i systemet** | Hjälprutan går under hjälpens egen gemensamma kund (`snajp-hjalp`): samtalen som ärenden och körningsspår under den kunden, felrapporterna i `plattformsarenden`. Sedan 2026-12-04 (planen del K) kan en fråga bära kundens signerade tal om den egna arbetsytan: kvar av dagens körningar, senaste körningens läge, antal och stoppkod, antal väntande utkast, kopplingarnas antal, läge och felkod, och antalet artiklar i kunskapsbasen. Bara uppräkningar, heltal och tider, inga namn, adresser eller fri text (INV-HJALP-004, `snajp-support/app/hjalp_lagesbild.py`). Talen hamnar i agentens ärendekontext och därmed i hjälpkundens körningsspår (`agent_runs`), som gallras som övriga körningar. Att hjälpkunden lagrar talen är agentens förslag (planen beslut 13), inte prövat av Anton. Sedan migration 183 (planen del L, byggd men avstängd) bär `ka_varv` den kodande agentens varv per felrapport, med ett underlag som ett modellsteg utan verktyg (Vertex i EU) skrivit ur rapportens tre fält, efter kodens kontroll av adresser, nummer och namn. Underlaget kan ändå bära rester av kundens text, raderas med ärendet (`scripts/gdpr_radera.py` KASKAD) och skulle, när flödet slås på, nå den kodande agenten (Anthropic, Claude Code i molnet). Kundens bild följer aldrig med. Om Anthropic ska tas in som underbiträde eller bara få det tvättade underlaget är Antons beslut (planen L0) |
 
 ---
 
@@ -117,6 +120,24 @@ kundens** — se de sex spärrarna i `snajp-support/app/leads/send_guard.py`.
 | **Kategorier av uppgifter** | Det som står på underlaget: motpart, belopp, datum. Kan innehålla personnamn |
 | **Särskilt** | **Originalfilen lagras inte.** Bara en sha256-summa sparas — se `db/migrations/045_bookkeeping.sql`. En fil vi inte har kan inte läcka och behöver ingen gallring |
 | **Var i systemet** | `bk_underlag` |
+
+### B4. Kalenderkopplingen (byggd 2026-12-05, inte i drift)
+
+Planen 2026-12-04, del F. Byggd och prövad mot en påhittad leverantör, inte mot
+Microsoft eller Google. Ingen kund kan koppla förrän apparna finns hos
+leverantörerna och klienterna satts i backendens miljö (`DEPLOY.md`).
+
+| | |
+|---|---|
+| **Personuppgiftsansvarig** | Kunden (mötena bokas för kundens försäljning). **[fylls i: bekräftas i PUB-avtalet, Bilaga 3]** |
+| **Ändamål** | Låta Iris föreslå tider då användaren är ledig, och skapa ett bekräftat möte med ett lead i användarens egen kalender med inbjudan till leadet |
+| **Kategorier av registrerade** | Kundens användare (kalenderns ägare); leadets kontaktperson (deltagare i mötet Snajp skapar) |
+| **Kategorier av uppgifter** | Användarens kalenderkontos adress; nycklarna till kalendern (krypterade); när användaren är upptagen, som tidsintervall (läses vid användning, lagras inte); de möten Snajp skapat: tid, länk, deltagarens namn och adress, och om deltagaren tackat ja eller nej. **Inte**: ämnen, deltagare eller text i användarens andra möten |
+| **Mottagare (underbiträden)** | Microsoft (Microsoft Graph) eller Google (Google Calendar API), efter användarens val; Railway (databas). Inget ur kalendern skickas till en språkmodell |
+| **Tredjelandsöverföring** | Microsoft och Google är amerikanska bolag. **[fylls i: mekanism ur respektive avtal, och om kundens egen Microsoft- eller Google-avtal täcker kalendern]** |
+| **Lagringstid** | Nycklarna och kontots adress tills användaren kopplar från, lämnar arbetsytan eller kontot raderas. Mötet som post enligt B2 |
+| **Var i systemet** | `kalenderkopplingar`, `kalender_tillstand` (migration 181), `lead_moten.extern_leverantor`/`extern_id`/`plats`, `kalender_utskick` (migration 182). Koden: `snajp-support/app/kalender/` |
+| **Säkerhetsåtgärder** | Nycklarna krypteras med INTEGRATION_NYCKEL och loggas aldrig (testat). Snävaste behörigheterna (Google `calendar.events.owned` och `calendar.freebusy`; Microsoft `Calendars.ReadWrite` och `offline_access`). Ingen synk till development. Inbjudan går genom samma spärrar som ett utskick (testläget, Kontakta inte, begränsad behandling, spegelmarkören) |
 
 ---
 

@@ -90,3 +90,21 @@ def test_okant_land_utan_landskod_falls_fortfarande():
 def test_amerikanskt_nummer_med_fel_langd_ar_ogiltigt():
     with pytest.raises(falt.FaltFel):
         falt.telefon("555-555-555", land="US")
+
+
+def test_svensk_excelexport_i_windows_1252_genom_generisk_mappning():
+    """En export utan utvecklare (Synk › Ladda upp fil, Anton 2026-12-04): Windows-1252, semikolon,
+    svenska kolumnnamn, Excels SANT/FALSKT. En inaktiv kund blir raderad, inte en ny kund."""
+    from app.crm.adaptrar import avkoda, tolka_csv
+
+    ra = ("Kundnummer;Företagsnamn;Organisationsnummer;E-post;Telefon;Ort;Aktiv\r\n"
+          "1001;Åkerbergs Måleri AB;556677-8899;INFO@akerbergs.se;090-12 34 56;Umeå;SANT\r\n"
+          "1003;Gamla Kunden AB;;;;;FALSKT\r\n").encode("cp1252")
+    rader = tolka_csv(avkoda(ra, None))
+    mappning = gallande_mappning("generisk", None)
+    aktiv, inaktiv = (mappa(r, "bolag", mappning) for r in rader)
+    assert aktiv.externt_id == "1001" and not aktiv.raderad
+    assert aktiv.falt["namn"] == "Åkerbergs Måleri AB" and aktiv.falt["orgnr"] == "556677-8899"
+    assert aktiv.falt["epost"] == "info@akerbergs.se" and aktiv.falt["telefon"] == "+4690123456"
+    assert aktiv.falt["postort"] == "Umeå"
+    assert inaktiv.raderad

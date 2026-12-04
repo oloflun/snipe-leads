@@ -247,13 +247,13 @@ export function tillaggsrader<T extends { key: string; dold?: boolean }>(
 // Notiser
 // ---------------------------------------------------------------------------
 
-export type Notishandelse = "lead" | "escalation";
+export type Notishandelse = "lead" | "escalation" | "meeting" | "account_mail";
 export type Notisval = { epost: boolean; handelser: Notishandelse[] };
 
-const HANDELSER: readonly Notishandelse[] = ["lead", "escalation"];
+const HANDELSER: readonly Notishandelse[] = ["lead", "escalation", "meeting", "account_mail"];
 
-/** Standarden när personen aldrig svarat (lib/notiser.ts, migration 043). */
-export const NOTIS_STANDARD: Notisval = { epost: true, handelser: ["lead", "escalation"] };
+/** Standarden när personen aldrig svarat (lib/notiser.ts, migration 043 och 176). */
+export const NOTIS_STANDARD: Notisval = { epost: true, handelser: ["lead", "escalation", "meeting", "account_mail"] };
 
 /** Var notiserna läses och sparas: server actions i appen, minnet i förhandsvisningen. `null` = ingen session. */
 export type Notiskalla = {
@@ -286,7 +286,7 @@ export function vaxlaHandelse(val: Notisval, nyckel: Notishandelse, pa: boolean)
   return { epost: handelser.length > 0 && val.epost, handelser };
 }
 
-/** Mejlen av eller på. På utan vald händelse ger båda tillbaka; av behåller valen. */
+/** Mejlen av eller på. På utan vald händelse ger alla tillbaka; av behåller valen. */
 export function vaxlaEpost(val: Notisval, pa: boolean): Notisval {
   return { epost: pa, handelser: pa && val.handelser.length === 0 ? [...NOTIS_STANDARD.handelser] : [...val.handelser] };
 }

@@ -312,3 +312,145 @@ async def test_alltid_svenska_galler_ocksa_tydlig_engelska():
     llm = _LLM(triage={"sprak": "sv", "sokfraga_sv": "lägga till produkt"})
     svar = await _tur(storage, llm, "How do I add a product for Iris?")
     assert svar["sprak"] == "sv"
+
+
+# -- Mejlvägen (planen 2026-12-04, del D) --------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "I'd rather talk to a real person, can you connect me to someone?",
+    "Can I speak to a human please?",
+    "Please let me talk with a member of your team.",
+    "I want a real human, not a bot.",
+    "Could you call me back tomorrow?",
+])
+def test_engelsk_begaran_om_en_manniska_kanns_igen(text):
+    assert support_regler.ber_om_manniska(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "I don't need to talk to anyone, just tell me the delivery time.",
+    "Are you a real person?",
+    "How do I contact customer service about my order?",
+    "Thanks for the help!",
+])
+def test_engelska_som_inte_ar_en_begaran_eskalerar_inte(text):
+    assert support_regler.ber_om_manniska(text) is False
+
+
+def test_svenska_begaran_kanns_igen_som_forut():
+    assert support_regler.ber_om_manniska("Jag vill prata med en människa.") is True
+    assert support_regler.ber_om_manniska("Jag behöver inte prata med någon.") is False
+
+
+@pytest.mark.anyio
+async def test_mejlets_svarsprak_foljer_chattens_regel():
+    from app.email_pipeline.processor import AI_UPPLYSNING, _svarsprak
+
+    storage = MemoryStorage()
+    engelskt = {"subject": "Delivery", "body_text": "How long does delivery take? I need it this week."}
+    assert await _svarsprak(storage, TENANT, engelskt) == "en"
+    blandat = {"subject": "Leverans", "body_text": "Hej! How long tar leveransen, thanks?"}
+    assert await _svarsprak(storage, TENANT, blandat) == "sv"
+    # Ett svenskt svar som citerar vår engelska upplysning är fortfarande svenskt,
+    # och ett engelskt svar som citerar den svenska är fortfarande engelskt.
+    citerat = {"subject": "Re: Leverans", "body_text": f"Tack, det löste sig.\n\n> {AI_UPPLYSNING['en']}"}
+    assert await _svarsprak(storage, TENANT, citerat) == "sv"
+    citerat_en = {"subject": "Re: Delivery", "body_text": f"Thanks, how do I track it?\n\n> {AI_UPPLYSNING['sv']}"}
+    assert await _svarsprak(storage, TENANT, citerat_en) == "en"
+    await storage.set_agent_settings(TENANT, agent_type="support", settings={"sprak": "svenska"})
+    assert await _svarsprak(storage, TENANT, engelskt) == "sv"
+
+
+@pytest.mark.anyio
+async def test_mejlvagen_soker_kunskapsbasen_pa_svenska_nar_mejlet_ar_engelskt():
+    """Samma steg som chatten (testet ovan om kunskapsbasen): ett engelskt mejl
+    söks med en svensk sökfråga, och utkastet får svarsspråket och kundens
+    inställningar."""
+    from app.email_pipeline import processor
+
+    storage = MemoryStorage()
+    sokningar: list[str] = []
+    riktig = storage.search_kb
+
+    async def spion(tenant_id, query, embedding=None, **kw):
+        sokningar.append(query)
+        return await riktig(tenant_id, query, embedding=embedding, **kw)
+
+    storage.search_kb = spion  # type: ignore[method-assign]
+    fangat: dict = {}
+
+    async def fake_llm(**kwargs):
+        fangat.update(kwargs)
+        return {"draft_reply": "x", "escalate": False}
+
+    svenska = AsyncMock(return_value={"sokfraga_sv": "betalsätt betalningsmetoder", "delfragor": ["faktura"]})
+    with patch("app.agent.embeddings.embed_text", new=AsyncMock(return_value=None)), patch(
+        "app.agent.triage.triage_email_llm", new=fake_llm
+    ), patch("app.agent.triage.svenska_sokfragor", new=svenska):
+        await processor._triage_email(
+            storage, TENANT,
+            {"subject": "Payment", "body_text": "How can I pay? Can I pay by invoice?", "from_email": "a@example.invalid"},
+            [], sprak="en",
+        )
+    assert sokningar[0] == "betalsätt betalningsmetoder"
+    assert "faktura" in sokningar
+    assert not any("How can I pay" in s for s in sokningar)
+    assert fangat["sprak"] == "en"
+    assert fangat["installningar"]["sprak"] == "kundens"
+
+
+@pytest.mark.anyio
+async def test_svenskt_mejl_far_ingen_extra_sokfraga():
+    from app.email_pipeline import processor
+
+    svenska = AsyncMock(side_effect=AssertionError("ett svenskt mejl ska inte översättas"))
+
+    async def fake_llm(**kwargs):
+        return {"draft_reply": "x", "escalate": False}
+
+    with patch("app.agent.embeddings.embed_text", new=AsyncMock(return_value=None)), patch(
+        "app.agent.triage.triage_email_llm", new=fake_llm
+    ), patch("app.agent.triage.svenska_sokfragor", new=svenska):
+        await processor._triage_email(
+            MemoryStorage(), TENANT,
+            {"subject": "Betalning", "body_text": "Hur betalar jag?", "from_email": "a@example.invalid"}, [],
+        )
+    svenska.assert_not_awaited()
+
+
+class _TriageLLM:
+    def __init__(self):
+        self.messages: list = []
+        self.chat = self
+        self.completions = self
+
+    async def create(self, *, messages, **_):
+        self.messages = messages
+        payload = {"beslut": "SVARA", "kategori": "ovrigt", "svarsutkast": "x", "confidence": 0.5}
+        message = type("M", (), {"content": json.dumps(payload)})()
+        return type("R", (), {"choices": [type("C", (), {"message": message})()]})()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("sprak,installning,uppgift,signatur,tillatna", [
+    ("en", "kundens", "SVARSSPRÅK: engelska", "\"Kind regards,\"", "om det finns i `svenska och engelska"),
+    ("sv", "kundens", "SVARSSPRÅK: svenska", "\"Vänliga hälsningar,\"", "om det finns i `svenska och engelska"),
+    ("sv", "svenska", "SVARSSPRÅK: svenska", "\"Vänliga hälsningar,\"", "om det finns i `svenska`"),
+])
+async def test_triagen_sager_svarsspraket_och_far_kundens_installningar(sprak, installning, uppgift, signatur, tillatna):
+    from app import textkvalitet
+    from app.agent import triage
+
+    llm = _TriageLLM()
+    with patch("app.agent.triage.get_llm_client", return_value=llm):
+        await triage.triage_email_llm(
+            sender="a@example.invalid", subject="Payment", body="How can I pay? 19121212-1212",
+            kb_articles=[], sprak=sprak, installningar=_inst(installning),
+        )
+    system, anvandare = llm.messages[0]["content"], llm.messages[1]["content"]
+    assert uppgift in anvandare
+    assert textkvalitet.sprakregler(sprak) in anvandare
+    assert signatur in system
+    assert tillatna in system
+    assert "19121212-1212" not in anvandare  # maskeringen håller

@@ -50,7 +50,7 @@ import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
  * De vyer som fanns före navigeringsregistret. Nya vyer står bara i registret
  * (lib/crm/navigering.ts), med vägar i flera led (`leads/alla`).
  */
-export type CrmVy = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "synk" | "sparrar" | "utvecklare";
+export type CrmVy = "oversikt" | "bolag" | "personer" | "affarer" | "uppgifter" | "kalender" | "synk" | "sparrar" | "utvecklare";
 
 /**
  * Astryx rot-tema skriver `data-theme` på <html> och TAR BORT det när temat

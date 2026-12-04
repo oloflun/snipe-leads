@@ -19,6 +19,7 @@
  * laddas om, så att flödet går att följa.
  */
 
+import type { Mote } from "@/lib/leads/mote";
 import { FORHANDSTILLAGG } from "./forhandstillagg";
 import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
 import { webbesokFor } from "./webblank";
@@ -59,6 +60,10 @@ export type Rad = {
   /** När ett pågående jobb (research eller utkast) blir klart, i ms sedan epoken. */
   klart_vid: number | null;
   jobb: "research" | "utkast" | null;
+  /** Den som svarade senast när det inte är kontakten (fel 4, migration 175): trådens svarsadress. */
+  svarade_senast?: { namn: string | null; epost: string } | null;
+  /** Leadets möte (planen 2026-12-04, del E): under status i panelen, kortet i tråden. */
+  mote?: Mote | null;
 };
 
 const nu = Date.now();
@@ -118,6 +123,9 @@ function rad(i: number): Rad {
 export const RADER: Rad[] = Array.from({ length: BOLAG.length }, (_, i) => rad(i));
 // Kontaktade: står inte i Att bearbeta (de bor under Skickat), men syns i bolagets panel och sök.
 for (const i of [8, 16]) Object.assign(RADER[i], { status: "contacted", utkast_status: "skickat", skickat_at: iso(30 + i), queue_item_id: null });
+// Två personer i en tråd (fel 4): kontakten är bolagets info-adress, och en kollega har svarat.
+// Konversationen (svar/konversationer.ts) visar hennes namn, och leadets panel raden Svarade senast.
+Object.assign(RADER[2], { svarade_senast: { namn: "Sara Prov", epost: `sara.prov@${(RADER[2].contact_email ?? "@latsaslogistik.test").split("@")[1]}` } });
 // Ett godkänt utkast väntar på sändfönstret: det räknas som skickat för kunden och står inte i listan.
 Object.assign(RADER[10], { utkast_status: "godkant", skickas_tidigast: new Date(nu + 15 * 36e5).toISOString() });
 // Bortvalda (nivå C, LR-050).
@@ -126,6 +134,30 @@ for (const i of [19, 22, 25]) {
 }
 // Arkiverade (LR-051).
 for (const i of [12, 27]) Object.assign(RADER[i], { arkiverad_at: iso(20 + i) });
+
+// Mötet som post (planen 2026-12-04, del E). Tiden ligger dagar framåt, i svensk vintertid (+1), och
+// alltid på en vardag inom mötestiderna (9 till 16): en lördag eller söndag flyttas till måndagen.
+const framtid = (dagar: number, timme: number, minut = 0) => {
+  const d = new Date(nu + dagar * 864e5);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() + 864e5);
+  d.setUTCHours(timme - 1, minut, 0, 0);
+  return d.toISOString();
+};
+const motesbas = { tidszon: "Europe/Stockholm", bekraftat_genom: null, tid_forhandlas: false } as const;
+// Bekräftat: prospektets fönster, och vår tid inom det gick ut med kalenderfilen.
+Object.assign(RADER[13], {
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000013", lage: "bekraftad", start: framtid(2, 10), slut: framtid(2, 10, 30), form: "teams", deltagare_namn: RADER[13].contact_name, bekraftat_genom: "fonster" }
+});
+// Tid förhandlas: ett ja utan tid, Iris har föreslagit tider som väntar på ditt ja.
+Object.assign(RADER[8], {
+  status: "replied",
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000008", lage: "forhandlas", start: null, slut: null, form: "oklar", deltagare_namn: RADER[8].contact_name, tid_forhandlas: true }
+});
+// Ett äldre lead i Möte bokat utan tid (beslut 5): delsiffran i talet Möten bokade.
+Object.assign(RADER[11], {
+  status: "meeting",
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000011", lage: "utan_tid", start: null, slut: null, form: "oklar", deltagare_namn: RADER[11].contact_name, bekraftat_genom: "manuell" }
+});
 
 const TIDSLINJE: Record<string, { typ: string; nar: string; rubrik: string; text: string | null; id: string | null; klar: boolean | null }[]> = {};
 const UPPGIFTER: { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean }[] = [

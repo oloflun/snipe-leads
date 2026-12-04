@@ -1,0 +1,2203 @@
+{
+  "version": 1,
+  "noder": [
+    {
+      "id": "kategori:kunder",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Kunder",
+        "en": "Customers"
+      },
+      "meny": {
+        "sv": "Kunder",
+        "en": "Customers"
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kategori:leads",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Leads",
+        "en": "Leads"
+      },
+      "meny": {
+        "sv": "Leads",
+        "en": "Leads"
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kategori:kundtjanst",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Support",
+        "en": "Support"
+      },
+      "meny": {
+        "sv": "Support",
+        "en": "Support"
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kategori:kvitton",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Kvitton",
+        "en": "Receipts"
+      },
+      "meny": {
+        "sv": "Kvitton",
+        "en": "Receipts"
+      },
+      "vem": "plattformsadmin"
+    },
+    {
+      "id": "kategori:data",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Data",
+        "en": "Data"
+      },
+      "meny": {
+        "sv": "Data",
+        "en": "Data"
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kategori:plattform",
+      "slag": "kategori",
+      "namn": {
+        "sv": "Plattform",
+        "en": "Platform"
+      },
+      "meny": {
+        "sv": "Plattform",
+        "en": "Platform"
+      },
+      "vem": "plattformsadmin"
+    },
+    {
+      "id": "vy:oversikt",
+      "slag": "vy",
+      "namn": {
+        "sv": "Översikt",
+        "en": "Overview"
+      },
+      "meny": {
+        "sv": "Översikt",
+        "en": "Overview"
+      },
+      "adress": "/dashboard/oversikt",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/admin/aktivitet",
+        "/admin/analytics",
+        "/admin/arbetsyta",
+        "/admin/assistant",
+        "/crm",
+        "/crm/oversikt",
+        "/dashboard",
+        "/dashboard/aktivitet",
+        "/dashboard/analytics",
+        "/dashboard/assistant",
+        "/dashboard/bokforing"
+      ]
+    },
+    {
+      "id": "vy:att-gora",
+      "slag": "vy",
+      "namn": {
+        "sv": "Att göra",
+        "en": "To do"
+      },
+      "meny": {
+        "sv": "Att göra",
+        "en": "To do"
+      },
+      "adress": "/dashboard/att-gora",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/admin/att-gora",
+        "/crm/att-gora"
+      ]
+    },
+    {
+      "id": "vy:bolag",
+      "slag": "vy",
+      "namn": {
+        "sv": "Bolag",
+        "en": "Companies"
+      },
+      "meny": {
+        "sv": "Kunder › Bolag",
+        "en": "Customers › Companies"
+      },
+      "adress": "/dashboard/bolag",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      }
+    },
+    {
+      "id": "vy:personer",
+      "slag": "vy",
+      "namn": {
+        "sv": "Personer",
+        "en": "People"
+      },
+      "meny": {
+        "sv": "Kunder › Personer",
+        "en": "Customers › People"
+      },
+      "adress": "/dashboard/personer",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "gamlaAdresser": [
+        "/crm/personer"
+      ]
+    },
+    {
+      "id": "vy:affarer",
+      "slag": "vy",
+      "namn": {
+        "sv": "Affärer",
+        "en": "Deals"
+      },
+      "meny": {
+        "sv": "Kunder › Affärer",
+        "en": "Customers › Deals"
+      },
+      "adress": "/dashboard/affarer",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "gamlaAdresser": [
+        "/crm/affarer"
+      ]
+    },
+    {
+      "id": "vy:uppgifter",
+      "slag": "vy",
+      "namn": {
+        "sv": "Uppgifter",
+        "en": "Tasks"
+      },
+      "meny": {
+        "sv": "Kunder › Uppgifter",
+        "en": "Customers › Tasks"
+      },
+      "adress": "/dashboard/uppgifter",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "gamlaAdresser": [
+        "/crm/uppgifter"
+      ]
+    },
+    {
+      "id": "vy:kalender",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kalender",
+        "en": "Calendar"
+      },
+      "meny": {
+        "sv": "Kunder › Kalender",
+        "en": "Customers › Calendar"
+      },
+      "adress": "/dashboard/kalender",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produktEllerTillagg": {
+          "produkt": "leads",
+          "tillagg": "crm"
+        }
+      }
+    },
+    {
+      "id": "vy:leads",
+      "slag": "vy",
+      "namn": {
+        "sv": "Leads-översikt",
+        "en": "Leads overview"
+      },
+      "meny": {
+        "sv": "Leads › Översikt",
+        "en": "Leads › Overview"
+      },
+      "adress": "/dashboard/leads",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "gamlaAdresser": [
+        "/admin/emails",
+        "/admin/leads",
+        "/crm/iris",
+        "/dashboard/emails",
+        "/dashboard/iris"
+      ]
+    },
+    {
+      "id": "vy:leads/alla",
+      "slag": "vy",
+      "namn": {
+        "sv": "Leads",
+        "en": "Leads"
+      },
+      "meny": {
+        "sv": "Leads › Leads",
+        "en": "Leads › Leads"
+      },
+      "adress": "/dashboard/leads/alla",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "gamlaAdresser": [
+        "/admin/companies",
+        "/admin/contacts",
+        "/crm/iris/leads",
+        "/dashboard/companies",
+        "/dashboard/contacts",
+        "/dashboard/iris/pipeline"
+      ]
+    },
+    {
+      "id": "vy:leads/konversationer",
+      "slag": "vy",
+      "namn": {
+        "sv": "Konversationer",
+        "en": "Conversations"
+      },
+      "meny": {
+        "sv": "Leads › Konversationer",
+        "en": "Leads › Conversations"
+      },
+      "adress": "/dashboard/leads/konversationer",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage"
+      ],
+      "gamlaAdresser": [
+        "/admin/inbox",
+        "/dashboard/inbox"
+      ]
+    },
+    {
+      "id": "vy:leads/samtal",
+      "slag": "vy",
+      "namn": {
+        "sv": "Samtal",
+        "en": "Calls"
+      },
+      "meny": {
+        "sv": "Leads › Samtal",
+        "en": "Leads › Calls"
+      },
+      "adress": "/dashboard/leads/samtal",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "gamlaAdresser": [
+        "/crm/iris/samtal"
+      ]
+    },
+    {
+      "id": "vy:leads/utkast",
+      "slag": "vy",
+      "namn": {
+        "sv": "Utkast",
+        "en": "Drafts"
+      },
+      "meny": {
+        "sv": "Leads › Utkast",
+        "en": "Leads › Drafts"
+      },
+      "adress": "/dashboard/leads/utkast",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage"
+      ],
+      "gamlaAdresser": [
+        "/crm/iris/utkast",
+        "/dashboard/iris/granskning"
+      ]
+    },
+    {
+      "id": "vy:leads/uppfoljningar",
+      "slag": "vy",
+      "namn": {
+        "sv": "Uppföljningar",
+        "en": "Follow-ups"
+      },
+      "meny": {
+        "sv": "Leads › Uppföljningar",
+        "en": "Leads › Follow-ups"
+      },
+      "adress": "/dashboard/leads/uppfoljningar",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage"
+      ],
+      "gamlaAdresser": [
+        "/crm/iris/uppfoljningar"
+      ]
+    },
+    {
+      "id": "vy:leads/korningar",
+      "slag": "vy",
+      "namn": {
+        "sv": "Körningar",
+        "en": "Runs"
+      },
+      "meny": {
+        "sv": "Leads › Körningar",
+        "en": "Leads › Runs"
+      },
+      "adress": "/dashboard/leads/korningar",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage_dagstak",
+        "testlage_max"
+      ],
+      "gamlaAdresser": [
+        "/admin/iris/korningar",
+        "/crm/iris/korningar",
+        "/dashboard/iris/korningar"
+      ]
+    },
+    {
+      "id": "vy:leads/listor",
+      "slag": "vy",
+      "namn": {
+        "sv": "Listor",
+        "en": "Lists"
+      },
+      "meny": {
+        "sv": "Leads › Listor",
+        "en": "Leads › Lists"
+      },
+      "adress": "/dashboard/leads/listor",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage_max"
+      ],
+      "gamlaAdresser": [
+        "/admin/leads/listor",
+        "/crm/iris/listor"
+      ]
+    },
+    {
+      "id": "vy:leads/kampanjer",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kampanjer",
+        "en": "Campaigns"
+      },
+      "meny": {
+        "sv": "Leads › Kampanjer",
+        "en": "Leads › Campaigns"
+      },
+      "adress": "/dashboard/leads/kampanjer",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage"
+      ],
+      "gamlaAdresser": [
+        "/crm/iris/kampanjer",
+        "/dashboard/campaigns"
+      ]
+    },
+    {
+      "id": "vy:support",
+      "slag": "vy",
+      "namn": {
+        "sv": "Support-översikt",
+        "en": "Support overview"
+      },
+      "meny": {
+        "sv": "Support › Översikt",
+        "en": "Support › Overview"
+      },
+      "adress": "/dashboard/support",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "support"
+      },
+      "gamlaAdresser": [
+        "/admin/support",
+        "/crm/kundtjanst"
+      ]
+    },
+    {
+      "id": "vy:support/arenden",
+      "slag": "vy",
+      "namn": {
+        "sv": "Ärenden",
+        "en": "Cases"
+      },
+      "meny": {
+        "sv": "Support › Ärenden",
+        "en": "Support › Cases"
+      },
+      "adress": "/dashboard/support/arenden",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "support"
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
+      "id": "vy:support/testchatt",
+      "slag": "vy",
+      "namn": {
+        "sv": "Testchatt",
+        "en": "Test chat"
+      },
+      "meny": {
+        "sv": "Support › Testchatt",
+        "en": "Support › Test chat"
+      },
+      "adress": "/dashboard/support/testchatt",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "support"
+      },
+      "koder": [
+        "testlage_dagstak",
+        "testlage_meddelanden"
+      ],
+      "gamlaAdresser": [
+        "/crm/kundtjanst/testchatt"
+      ]
+    },
+    {
+      "id": "vy:support/overlamnade",
+      "slag": "vy",
+      "namn": {
+        "sv": "Överlämnade",
+        "en": "Handed over"
+      },
+      "meny": {
+        "sv": "Support › Överlämnade",
+        "en": "Support › Handed over"
+      },
+      "adress": "/dashboard/support/overlamnade",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "support"
+      },
+      "gamlaAdresser": [
+        "/crm/kundtjanst/overlamnade"
+      ]
+    },
+    {
+      "id": "vy:larande",
+      "slag": "vy",
+      "namn": {
+        "sv": "Lärande",
+        "en": "Learning"
+      },
+      "meny": {
+        "sv": "Lärande",
+        "en": "Learning"
+      },
+      "adress": "/dashboard/larande",
+      "vem": "alla",
+      "iMenyn": false,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/admin/larande",
+        "/crm/larande"
+      ]
+    },
+    {
+      "id": "vy:kvitton",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kvitto-översikt",
+        "en": "Receipts overview"
+      },
+      "meny": {
+        "sv": "Kvitton › Översikt",
+        "en": "Receipts › Overview"
+      },
+      "adress": "/dashboard/kvitton",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "bookkeeping"
+      },
+      "gamlaAdresser": [
+        "/admin/bokforing",
+        "/admin/kvitton",
+        "/crm/kvitton"
+      ]
+    },
+    {
+      "id": "vy:kvitton/underlag",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kvitton",
+        "en": "Receipts"
+      },
+      "meny": {
+        "sv": "Kvitton › Kvitton",
+        "en": "Receipts › Receipts"
+      },
+      "adress": "/dashboard/kvitton/underlag",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "bookkeeping"
+      },
+      "gamlaAdresser": [
+        "/crm/kvitton/underlag"
+      ]
+    },
+    {
+      "id": "vy:kvitton/assistenten",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kvitto-assistenten",
+        "en": "Receipt assistant"
+      },
+      "meny": {
+        "sv": "Kvitton › Assistenten",
+        "en": "Receipts › Assistant"
+      },
+      "adress": "/dashboard/kvitton/assistenten",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "bookkeeping"
+      },
+      "gamlaAdresser": [
+        "/crm/kvitton/assistenten"
+      ]
+    },
+    {
+      "id": "vy:synk",
+      "slag": "vy",
+      "namn": {
+        "sv": "Synk",
+        "en": "Sync"
+      },
+      "meny": {
+        "sv": "Data › Synk",
+        "en": "Data › Sync"
+      },
+      "adress": "/dashboard/synk",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "koder": [
+        "tom_full_synk",
+        "hoppas_over_enligt_mappningen",
+        "orgnr_tillhor_annat_bolag",
+        "behandlingen_ar_begransad",
+        "saknar_namn",
+        "saknar_namn_och_epost",
+        "finns_redan",
+        "privatperson",
+        "redan_borta",
+        "saknas",
+        "orgnr_ogiltigt",
+        "orgnr_fel_langd",
+        "orgnr_kontrollsiffra",
+        "orgnr_ar_personnummer",
+        "momsnr_ogiltigt",
+        "telefon_ogiltig",
+        "telefon_saknar_riktnummer",
+        "telefon_saknar_landskod",
+        "epost_ogiltig",
+        "webbplats_ogiltig",
+        "postnr_ogiltigt",
+        "sni_ogiltig",
+        "tal_ogiltigt",
+        "datum_ogiltigt",
+        "tidpunkt_ogiltig",
+        "relation_okand",
+        "rattslig_grund_okand",
+        "post_inte_objekt",
+        "utanfor_intervall",
+        "for_lang",
+        "valuta_ogiltig",
+        "id_ogiltigt",
+        "forlustorsak_okand",
+        "kalltyp_okand",
+        "ska_vara_alla_steg",
+        "slag_okant",
+        "varde_saknas",
+        "doman_ogiltig",
+        "kanal_okand",
+        "orsak_okand",
+        "kalla_okand",
+        "slag_passar_inte_kanalen",
+        "anteckning_for_lang",
+        "for_manga"
+      ],
+      "gamlaAdresser": [
+        "/crm/synk"
+      ]
+    },
+    {
+      "id": "vy:sparrar",
+      "slag": "vy",
+      "namn": {
+        "sv": "Spärrar",
+        "en": "Blocks"
+      },
+      "meny": {
+        "sv": "Data › Spärrar",
+        "en": "Data › Blocks"
+      },
+      "adress": "/dashboard/sparrar",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "gamlaAdresser": [
+        "/crm/sparrar"
+      ]
+    },
+    {
+      "id": "vy:utvecklare",
+      "slag": "vy",
+      "namn": {
+        "sv": "Utvecklare",
+        "en": "Developers"
+      },
+      "meny": {
+        "sv": "Data › Utvecklare",
+        "en": "Data › Developers"
+      },
+      "adress": "/dashboard/utvecklare",
+      "vem": "alla",
+      "iMenyn": false,
+      "byggd": true,
+      "kraver": {
+        "tillagg": "crm"
+      },
+      "gamlaAdresser": [
+        "/crm/utvecklare"
+      ]
+    },
+    {
+      "id": "vy:admin",
+      "slag": "vy",
+      "namn": {
+        "sv": "Admin-översikt",
+        "en": "Admin overview"
+      },
+      "meny": {
+        "sv": "Plattform › Admin-översikt",
+        "en": "Platform › Admin overview"
+      },
+      "adress": "/admin",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/crm/admin"
+      ]
+    },
+    {
+      "id": "vy:admin/kunder",
+      "slag": "vy",
+      "namn": {
+        "sv": "Kunder",
+        "en": "Customers"
+      },
+      "meny": {
+        "sv": "Plattform › Kunder",
+        "en": "Platform › Customers"
+      },
+      "adress": "/admin/kunder",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "koder": [
+        "inte_testkund"
+      ],
+      "gamlaAdresser": [
+        "/crm/admin/kunder"
+      ]
+    },
+    {
+      "id": "vy:admin/paket",
+      "slag": "vy",
+      "namn": {
+        "sv": "Paket och avtal",
+        "en": "Plans and contracts"
+      },
+      "meny": {
+        "sv": "Plattform › Paket",
+        "en": "Platform › Plans"
+      },
+      "adress": "/admin/paket",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/crm/admin/paket"
+      ]
+    },
+    {
+      "id": "vy:admin/logg",
+      "slag": "vy",
+      "namn": {
+        "sv": "Logg",
+        "en": "Log"
+      },
+      "meny": {
+        "sv": "Plattform › Logg",
+        "en": "Platform › Log"
+      },
+      "adress": "/admin/logg",
+      "vem": "plattformsadmin",
+      "iMenyn": true,
+      "byggd": true,
+      "gamlaAdresser": [
+        "/admin/korningar",
+        "/crm/admin/logg"
+      ]
+    },
+    {
+      "id": "installning:foretaget",
+      "slag": "installning",
+      "namn": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "meny": {
+        "sv": "Inställningar › Företaget",
+        "en": "Settings › Company"
+      },
+      "adress": "/dashboard/installningar/foretaget",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget"
+    },
+    {
+      "id": "installning:vad-ni-saljer",
+      "slag": "installning",
+      "namn": {
+        "sv": "Vad ni säljer",
+        "en": "What you sell"
+      },
+      "meny": {
+        "sv": "Inställningar › Vad ni säljer",
+        "en": "Settings › What you sell"
+      },
+      "adress": "/dashboard/installningar/vad-ni-saljer",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget",
+      "text": {
+        "sv": "Och till vem. Båda agenterna läser det här.",
+        "en": "And to whom. Both agents read this."
+      }
+    },
+    {
+      "id": "installning:kunskapsbas",
+      "slag": "installning",
+      "namn": {
+        "sv": "Kunskapsbas",
+        "en": "Knowledge base"
+      },
+      "meny": {
+        "sv": "Inställningar › Kunskapsbas",
+        "en": "Settings › Knowledge base"
+      },
+      "adress": "/dashboard/installningar/kunskapsbas",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget"
+    },
+    {
+      "id": "installning:rost",
+      "slag": "installning",
+      "namn": {
+        "sv": "Så ska agenten låta",
+        "en": "How the agent should sound"
+      },
+      "meny": {
+        "sv": "Inställningar › Så ska agenten låta",
+        "en": "Settings › How the agent should sound"
+      },
+      "adress": "/dashboard/installningar/rost",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget",
+      "text": {
+        "sv": "Tonen i utskick och svar.",
+        "en": "The tone of outreach and replies."
+      }
+    },
+    {
+      "id": "installning:iris",
+      "slag": "installning",
+      "namn": {
+        "sv": "Målgrupp och automation",
+        "en": "Audience and automation"
+      },
+      "meny": {
+        "sv": "Inställningar › Iris › Målgrupp och automation",
+        "en": "Settings › Iris › Audience and automation"
+      },
+      "adress": "/dashboard/installningar/iris",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "iris",
+      "kraver": {
+        "produkt": "leads"
+      }
+    },
+    {
+      "id": "installning:kundtjanst",
+      "slag": "installning",
+      "namn": {
+        "sv": "När agenten får svara själv",
+        "en": "When the agent may reply on its own"
+      },
+      "meny": {
+        "sv": "Inställningar › Support › När agenten får svara själv",
+        "en": "Settings › Support › When the agent may reply on its own"
+      },
+      "adress": "/dashboard/installningar/kundtjanst",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "support",
+      "kraver": {
+        "produkt": "support"
+      }
+    },
+    {
+      "id": "installning:inkorgar",
+      "slag": "installning",
+      "namn": {
+        "sv": "Inkorgar",
+        "en": "Mailboxes"
+      },
+      "meny": {
+        "sv": "Inställningar › Support › Inkorgar",
+        "en": "Settings › Support › Mailboxes"
+      },
+      "adress": "/dashboard/installningar/inkorgar",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "support",
+      "kraver": {
+        "produkt": "support"
+      },
+      "text": {
+        "sv": "Brevlådorna supportagenten hämtar kundmejlen ur.",
+        "en": "The mailboxes the support agent fetches customer email from."
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
+      "id": "installning:kanaler",
+      "slag": "installning",
+      "namn": {
+        "sv": "Kanaler",
+        "en": "Channels"
+      },
+      "meny": {
+        "sv": "Inställningar › Support › Kanaler",
+        "en": "Settings › Support › Channels"
+      },
+      "adress": "/dashboard/installningar/kanaler",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "support",
+      "kraver": {
+        "produkt": "support"
+      },
+      "text": {
+        "sv": "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.",
+        "en": "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers."
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
+      "id": "installning:integrationer",
+      "slag": "installning",
+      "namn": {
+        "sv": "Integrationer",
+        "en": "Integrations"
+      },
+      "meny": {
+        "sv": "Inställningar › Support › Integrationer",
+        "en": "Settings › Support › Integrations"
+      },
+      "adress": "/dashboard/installningar/integrationer",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "support",
+      "kraver": {
+        "produkt": "support"
+      },
+      "text": {
+        "sv": "Era egna system som supportagenten får som verktyg.",
+        "en": "Your own systems the support agent gets as tools."
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
+      "id": "installning:team",
+      "slag": "installning",
+      "namn": {
+        "sv": "Team",
+        "en": "Team"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Team",
+        "en": "Settings › Account › Team"
+      },
+      "adress": "/dashboard/installningar/team",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot"
+    },
+    {
+      "id": "installning:plan",
+      "slag": "installning",
+      "namn": {
+        "sv": "Plan och fakturering",
+        "en": "Plan and billing"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Plan och fakturering",
+        "en": "Settings › Account › Plan and billing"
+      },
+      "adress": "/dashboard/installningar/plan",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot"
+    },
+    {
+      "id": "installning:tillagg",
+      "slag": "installning",
+      "namn": {
+        "sv": "Tillägg",
+        "en": "Add-ons"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Tillägg",
+        "en": "Settings › Account › Add-ons"
+      },
+      "adress": "/dashboard/installningar/tillagg",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot"
+    },
+    {
+      "id": "installning:provperiod",
+      "slag": "installning",
+      "namn": {
+        "sv": "Starta provperioden",
+        "en": "Start the trial"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Starta provperioden",
+        "en": "Settings › Account › Start the trial"
+      },
+      "adress": "/dashboard/installningar/provperiod",
+      "vem": "testkonto",
+      "byggd": true,
+      "grupp": "kontot"
+    },
+    {
+      "id": "installning:notiser",
+      "slag": "installning",
+      "namn": {
+        "sv": "Notiser",
+        "en": "Notifications"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Notiser",
+        "en": "Settings › Account › Notifications"
+      },
+      "adress": "/dashboard/installningar/notiser",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Gäller bara dig.",
+        "en": "Applies only to you."
+      }
+    },
+    {
+      "id": "installning:kalender",
+      "slag": "installning",
+      "namn": {
+        "sv": "Kalender",
+        "en": "Calendar"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Kalender",
+        "en": "Settings › Account › Calendar"
+      },
+      "adress": "/dashboard/installningar/kalender",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Gäller bara dig.",
+        "en": "Applies only to you."
+      }
+    },
+    {
+      "id": "installning:tema",
+      "slag": "installning",
+      "namn": {
+        "sv": "Tema",
+        "en": "Theme"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Tema",
+        "en": "Settings › Account › Theme"
+      },
+      "adress": "/dashboard/installningar/tema",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Gäller den här webbläsaren.",
+        "en": "Applies to this browser."
+      }
+    },
+    {
+      "id": "installning:dataskydd",
+      "slag": "installning",
+      "namn": {
+        "sv": "Dataskydd",
+        "en": "Data protection"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Dataskydd",
+        "en": "Settings › Account › Data protection"
+      },
+      "adress": "/dashboard/installningar/dataskydd",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Vägen för en begäran om en persons uppgifter.",
+        "en": "How to send a request about a person's data."
+      }
+    },
+    {
+      "id": "installning:kvitton",
+      "slag": "installning",
+      "namn": {
+        "sv": "Kvitton",
+        "en": "Receipts"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Kvitton",
+        "en": "Settings › Account › Receipts"
+      },
+      "adress": "/dashboard/installningar/kvitton",
+      "vem": "alla",
+      "byggd": false,
+      "grupp": "kontot",
+      "kraver": {
+        "produkt": "bookkeeping"
+      }
+    },
+    {
+      "id": "installning:plattformen/instruktioner",
+      "slag": "installning",
+      "namn": {
+        "sv": "Globala agentinstruktioner",
+        "en": "Global agent instructions"
+      },
+      "meny": {
+        "sv": "Inställningar › Plattformen › Globala agentinstruktioner",
+        "en": "Settings › Platform › Global agent instructions"
+      },
+      "adress": "/dashboard/installningar/plattformen/instruktioner",
+      "vem": "plattformsadmin",
+      "byggd": true,
+      "grupp": "plattformen",
+      "text": {
+        "sv": "Reglerna varje agent läser först, för varje kund. Policy och säkerhet. Ton och röst hör hemma hos kunden.",
+        "en": "The rules every agent reads first, for every customer. Policy and security. Tone and voice belong to the customer."
+      }
+    },
+    {
+      "id": "installning:plattformen/tvasteg",
+      "slag": "installning",
+      "namn": {
+        "sv": "Tvåstegsverifiering",
+        "en": "Two-step verification"
+      },
+      "meny": {
+        "sv": "Inställningar › Plattformen › Tvåstegsverifiering",
+        "en": "Settings › Platform › Two-step verification"
+      },
+      "adress": "/dashboard/installningar/plattformen/tvasteg",
+      "vem": "plattformsadmin",
+      "byggd": true,
+      "grupp": "plattformen",
+      "text": {
+        "sv": "Gäller bara ditt konto.",
+        "en": "Applies only to your account."
+      }
+    },
+    {
+      "id": "tillagg:inbox",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Kopplad inkorg",
+        "en": "Connected inbox"
+      },
+      "text": {
+        "sv": "Din riktiga IMAP-inkorg kopplas in och agenterna svarar på mejl, inte bara i chatten.",
+        "en": "Your real IMAP inbox is connected and the agents answer email, not just chat."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:vision",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Bildanalys",
+        "en": "Image analysis"
+      },
+      "text": {
+        "sv": "Kunder kan bifoga foton, till exempel en skadad vara eller en felkod på en display, och agenterna läser bilden.",
+        "en": "Customers can attach photos, such as a damaged item or an error code on a display, and the agents read the image."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:kb_autoingest",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Synkad kunskapsbas",
+        "en": "Synced knowledge base"
+      },
+      "text": {
+        "sv": "Kunskapsbasen hämtas från er egen sajt och hålls uppdaterad när ni ändrar där.",
+        "en": "The knowledge base is fetched from your own site and kept up to date when you change it there."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:multilang",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Engelsk agent",
+        "en": "English agent"
+      },
+      "text": {
+        "sv": "En engelsk agent vid sidan av den svenska, med samma kunskapsbas och samma röst.",
+        "en": "An English agent alongside the Swedish one, with the same knowledge base and the same voice."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:own_domain",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Egen domän",
+        "en": "Own domain"
+      },
+      "text": {
+        "sv": "Chatten ligger på er egen adress i stället för på snajp.se.",
+        "en": "The chat lives on your own address instead of snajp.se."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:reports",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Månadsrapport",
+        "en": "Monthly report"
+      },
+      "text": {
+        "sv": "Ärendevolym, vad frågorna handlade om, och hur ofta agenterna lämnade över till en människa.",
+        "en": "Case volume, what the questions were about, and how often the agents handed over to a human."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:leadlists",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Leadslistor",
+        "en": "Lead lists"
+      },
+      "text": {
+        "sv": "Agenten bygger färdiga, granskningsbara leadslistor: verifierade svenska B2B-bolag med kontaktväg, källa och signal per rad, exporterbara som CSV. I tillägget ingår också en säljlista där ni håller ordning på bolagen ni ringt.",
+        "en": "The agent builds finished, reviewable lead lists: verified Swedish B2B companies with a contact path, source and signal per row, exportable as CSV. The add-on also includes a sales list where you keep track of the companies you have called."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "tillagg:crm",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Snajp CRM",
+        "en": "Snajp CRM"
+      },
+      "text": {
+        "sv": "Era kunder, kontaktpersoner och affärer på ett ställe, synkade från ert eget CRM eller affärssystem. Iris hämtar aldrig ett bolag som redan är er kund.",
+        "en": "Your customers, contacts and deals in one place, synced from your own CRM or business system. Iris never picks up a company that is already your customer."
+      },
+      "vem": "alla",
+      "dold": true
+    },
+    {
+      "id": "tillagg:webblank",
+      "slag": "tillagg",
+      "namn": {
+        "sv": "Spårad webbplatslänk",
+        "en": "Tracked website link"
+      },
+      "text": {
+        "sv": "Varje utskick får en länk till er egen webbplats, och ni ser vilka mottagare som faktiskt besökt den: i leadets historik och i en lista under Erbjudanden.",
+        "en": "Every email gets a link to your own website, and you see which recipients actually visited it: in the lead's history and in a list under Offers."
+      },
+      "vem": "alla",
+      "dold": true
+    },
+    {
+      "id": "paket:support",
+      "slag": "paket",
+      "namn": {
+        "sv": "Snajp Support",
+        "en": "Snajp Support"
+      },
+      "text": {
+        "sv": "Kundtjänstagenten som svarar utifrån er egen kunskapsbas.",
+        "en": "The customer service agent that answers from your own knowledge base."
+      },
+      "ingar": [
+        {
+          "sv": "Kundtjänstagent",
+          "en": "Customer service agent"
+        },
+        {
+          "sv": "Egen kunskapsbas",
+          "en": "Your own knowledge base"
+        },
+        {
+          "sv": "Obegränsade chattar",
+          "en": "Unlimited chats"
+        },
+        {
+          "sv": "E-posttriage",
+          "en": "Email triage"
+        }
+      ],
+      "produkter": [
+        "support"
+      ],
+      "vem": "alla"
+    },
+    {
+      "id": "paket:leads",
+      "slag": "paket",
+      "namn": {
+        "sv": "Snajp Leads",
+        "en": "Snajp Leads"
+      },
+      "text": {
+        "sv": "Iris, leadsagenten som hittar och skriver till rätt företag.",
+        "en": "Iris, the leads agent that finds and writes to the right companies."
+      },
+      "ingar": [
+        {
+          "sv": "Iris, leadsagenten",
+          "en": "Iris, the leads agent"
+        },
+        {
+          "sv": "ICP-konfiguration",
+          "en": "ICP configuration"
+        },
+        {
+          "sv": "Upp till 50 nya leads per dag",
+          "en": "Up to 50 new leads per day"
+        },
+        {
+          "sv": "1 500 prospekt per månad",
+          "en": "1,500 prospects per month"
+        },
+        {
+          "sv": "Granskningskö",
+          "en": "Review queue"
+        }
+      ],
+      "produkter": [
+        "leads"
+      ],
+      "vem": "alla"
+    },
+    {
+      "id": "paket:duo",
+      "slag": "paket",
+      "namn": {
+        "sv": "Snajp Duo",
+        "en": "Snajp Duo"
+      },
+      "text": {
+        "sv": "Båda agenterna på samma ställe, med överblick över all kundkontakt.",
+        "en": "Both agents in one place, with an overview of all customer contact."
+      },
+      "ingar": [
+        {
+          "sv": "Båda agenterna",
+          "en": "Both agents"
+        },
+        {
+          "sv": "All kundkontakt på ett ställe",
+          "en": "All customer contact in one place"
+        },
+        {
+          "sv": "Agenterna delar kunskap om era kunder",
+          "en": "The agents share what they know about your customers"
+        },
+        {
+          "sv": "Gemensam dashboard",
+          "en": "One shared dashboard"
+        }
+      ],
+      "produkter": [
+        "leads",
+        "support"
+      ],
+      "vem": "alla"
+    },
+    {
+      "id": "kod:testlage",
+      "slag": "kod",
+      "namn": {
+        "sv": "testlage",
+        "en": "testlage"
+      },
+      "grupp": "testlage",
+      "text": {
+        "sv": "Arbetsytan är i testläge. Där skickas inget och inga riktiga kopplingar görs. Starta provperioden för att testa alla funktioner i två månader.",
+        "en": "The workspace is in test mode. Nothing is sent and no real connections are made. Start the trial to try every feature for two months."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:testlage_dagstak",
+      "slag": "kod",
+      "namn": {
+        "sv": "testlage_dagstak",
+        "en": "testlage_dagstak"
+      },
+      "grupp": "testlage",
+      "text": {
+        "sv": "I testläget går det att göra 10 körningar per dygn, och dagens är gjorda. Taket nollställs vid midnatt.",
+        "en": "In test mode you can make 10 runs per day, and today's are used. The limit resets at midnight."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:testlage_max",
+      "slag": "kod",
+      "namn": {
+        "sv": "testlage_max",
+        "en": "testlage_max"
+      },
+      "grupp": "testlage",
+      "text": {
+        "sv": "I testläget kan en körning ge högst 5 leads. Beställ 5 eller färre, eller starta provperioden.",
+        "en": "In test mode a run can give at most 5 leads. Order 5 or fewer, or start the trial."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:testlage_meddelanden",
+      "slag": "kod",
+      "namn": {
+        "sv": "testlage_meddelanden",
+        "en": "testlage_meddelanden"
+      },
+      "grupp": "testlage",
+      "text": {
+        "sv": "I testläget kan ett supportärende ha högst 5 meddelanden. Starta ett nytt ärende, eller starta provperioden för att fortsätta utan gräns.",
+        "en": "In test mode a support case can have at most 5 messages. Start a new case, or start the trial to continue without a limit."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:inte_testkund",
+      "slag": "kod",
+      "namn": {
+        "sv": "inte_testkund",
+        "en": "inte_testkund"
+      },
+      "grupp": "testlage",
+      "text": {
+        "sv": "Kunden är inte en testkund. Testläget gäller inte kunden, så det finns inget att undanta.",
+        "en": "The customer is not a test customer. Test mode does not apply to the customer, so there is nothing to exempt."
+      },
+      "vem": "plattformsadmin"
+    },
+    {
+      "id": "kod:lasroll",
+      "slag": "kod",
+      "namn": {
+        "sv": "lasroll",
+        "en": "lasroll"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Du har läsbehörighet. Du kan följa allt, men inte ändra något.",
+        "en": "You have read access. You can follow everything, but not change anything."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:ej_inloggad",
+      "slag": "kod",
+      "namn": {
+        "sv": "ej_inloggad",
+        "en": "ej_inloggad"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Du är inte inloggad längre. Logga in igen och försök på nytt.",
+        "en": "You are no longer signed in. Sign in again and try once more."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:ej_aktiverad",
+      "slag": "kod",
+      "namn": {
+        "sv": "ej_aktiverad",
+        "en": "ej_aktiverad"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Arbetsytan håller på att läggas upp. Det brukar ta någon minut. Ladda om sidan om en stund.",
+        "en": "The workspace is being set up. It usually takes a minute. Reload the page in a moment."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:nyckel_saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "nyckel_saknas",
+        "en": "nyckel_saknas"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
+        "en": "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:tom_full_synk",
+      "slag": "kod",
+      "namn": {
+        "sv": "tom_full_synk",
+        "en": "tom_full_synk"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Källan skickade inga poster i en full synk. Ingenting ändrades, eftersom ett tomt svar oftare är ett fel än en tömd kundstock.",
+        "en": "The source sent no records in a full sync. Nothing was changed, since an empty reply is more often a fault than an emptied customer base."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:hoppas_over_enligt_mappningen",
+      "slag": "kod",
+      "namn": {
+        "sv": "hoppas_over_enligt_mappningen",
+        "en": "hoppas_over_enligt_mappningen"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Hoppas över enligt mappningen.",
+        "en": "Skipped by the mapping."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orgnr_tillhor_annat_bolag",
+      "slag": "kod",
+      "namn": {
+        "sv": "orgnr_tillhor_annat_bolag",
+        "en": "orgnr_tillhor_annat_bolag"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Organisationsnumret tillhör redan ett annat bolag.",
+        "en": "The organisation number already belongs to another company."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:behandlingen_ar_begransad",
+      "slag": "kod",
+      "namn": {
+        "sv": "behandlingen_ar_begransad",
+        "en": "behandlingen_ar_begransad"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Behandlingen är begränsad för adressen (art. 18). Posten rörs inte.",
+        "en": "Processing is restricted for this address (Art. 18). The record is left alone."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:saknar_namn",
+      "slag": "kod",
+      "namn": {
+        "sv": "saknar_namn",
+        "en": "saknar_namn"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Bolaget saknar namn.",
+        "en": "The company has no name."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:saknar_namn_och_epost",
+      "slag": "kod",
+      "namn": {
+        "sv": "saknar_namn_och_epost",
+        "en": "saknar_namn_och_epost"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Personen saknar både namn och e-post.",
+        "en": "The person has neither a name nor an email."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:finns_redan",
+      "slag": "kod",
+      "namn": {
+        "sv": "finns_redan",
+        "en": "finns_redan"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "En annan post har redan samma nyckel.",
+        "en": "Another record already has the same key."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:privatperson",
+      "slag": "kod",
+      "namn": {
+        "sv": "privatperson",
+        "en": "privatperson"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Källan märker posten som privatperson. Anslutningen synkar inte privatpersoner.",
+        "en": "The source marks the record as a private person. The connection does not sync private persons."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:redan_borta",
+      "slag": "kod",
+      "namn": {
+        "sv": "redan_borta",
+        "en": "redan_borta"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Posten var redan borttagen i Snajp.",
+        "en": "The record was already removed in Snajp."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "saknas",
+        "en": "saknas"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Fältet saknas.",
+        "en": "The field is missing."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orgnr_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "orgnr_ogiltigt",
+        "en": "orgnr_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Organisationsnumret går inte att läsa.",
+        "en": "The organisation number cannot be read."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orgnr_fel_langd",
+      "slag": "kod",
+      "namn": {
+        "sv": "orgnr_fel_langd",
+        "en": "orgnr_fel_langd"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Organisationsnumret ska ha tio siffror.",
+        "en": "The organisation number must have ten digits."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orgnr_kontrollsiffra",
+      "slag": "kod",
+      "namn": {
+        "sv": "orgnr_kontrollsiffra",
+        "en": "orgnr_kontrollsiffra"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Organisationsnumrets kontrollsiffra stämmer inte.",
+        "en": "The check digit of the organisation number is wrong."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orgnr_ar_personnummer",
+      "slag": "kod",
+      "namn": {
+        "sv": "orgnr_ar_personnummer",
+        "en": "orgnr_ar_personnummer"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Numret är ett personnummer och sparas inte.",
+        "en": "The number is a personal identity number and is not stored."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:momsnr_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "momsnr_ogiltigt",
+        "en": "momsnr_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Momsregistreringsnumret är ogiltigt.",
+        "en": "The VAT number is invalid."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:telefon_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "telefon_ogiltig",
+        "en": "telefon_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Telefonnumret går inte att läsa.",
+        "en": "The phone number cannot be read."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:telefon_saknar_riktnummer",
+      "slag": "kod",
+      "namn": {
+        "sv": "telefon_saknar_riktnummer",
+        "en": "telefon_saknar_riktnummer"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Telefonnumret saknar riktnummer.",
+        "en": "The phone number has no area code."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:telefon_saknar_landskod",
+      "slag": "kod",
+      "namn": {
+        "sv": "telefon_saknar_landskod",
+        "en": "telefon_saknar_landskod"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Telefonnumret saknar landskod.",
+        "en": "The phone number has no country code."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:epost_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "epost_ogiltig",
+        "en": "epost_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "E-postadressen är ogiltig.",
+        "en": "The email address is invalid."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:webbplats_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "webbplats_ogiltig",
+        "en": "webbplats_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Webbadressen är ogiltig.",
+        "en": "The web address is invalid."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:postnr_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "postnr_ogiltigt",
+        "en": "postnr_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Postnumret är ogiltigt.",
+        "en": "The postal code is invalid."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:sni_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "sni_ogiltig",
+        "en": "sni_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "SNI-koden ska vara två till fem siffror.",
+        "en": "The SNI code must be two to five digits."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:tal_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "tal_ogiltigt",
+        "en": "tal_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Värdet är inte ett tal.",
+        "en": "The value is not a number."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:datum_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "datum_ogiltigt",
+        "en": "datum_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Datumet går inte att läsa.",
+        "en": "The date cannot be read."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:tidpunkt_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "tidpunkt_ogiltig",
+        "en": "tidpunkt_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Tidpunkten går inte att läsa.",
+        "en": "The timestamp cannot be read."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:relation_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "relation_okand",
+        "en": "relation_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Relationen är okänd.",
+        "en": "The relation is unknown."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:rattslig_grund_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "rattslig_grund_okand",
+        "en": "rattslig_grund_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Den rättsliga grunden är okänd.",
+        "en": "The legal basis is unknown."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:post_inte_objekt",
+      "slag": "kod",
+      "namn": {
+        "sv": "post_inte_objekt",
+        "en": "post_inte_objekt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Posten är inte ett objekt.",
+        "en": "The record is not an object."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:utanfor_intervall",
+      "slag": "kod",
+      "namn": {
+        "sv": "utanfor_intervall",
+        "en": "utanfor_intervall"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Talet är för stort eller för litet.",
+        "en": "The number is too large or too small."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:for_lang",
+      "slag": "kod",
+      "namn": {
+        "sv": "for_lang",
+        "en": "for_lang"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Texten är för lång.",
+        "en": "The text is too long."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:valuta_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "valuta_ogiltig",
+        "en": "valuta_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Valutan är okänd. Skriv den med tre bokstäver, till exempel SEK.",
+        "en": "The currency is unknown. Use three letters, for example SEK."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:id_ogiltigt",
+      "slag": "kod",
+      "namn": {
+        "sv": "id_ogiltigt",
+        "en": "id_ogiltigt"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Posten som valts finns inte längre. Välj en annan.",
+        "en": "The selected record no longer exists. Choose another."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:forlustorsak_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "forlustorsak_okand",
+        "en": "forlustorsak_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Förlustorsaken är okänd. Välj en ur listan.",
+        "en": "The lost reason is unknown. Choose one from the list."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:kalltyp_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "kalltyp_okand",
+        "en": "kalltyp_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Källan är okänd. Välj en ur listan.",
+        "en": "The source is unknown. Choose one from the list."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:ska_vara_alla_steg",
+      "slag": "kod",
+      "namn": {
+        "sv": "ska_vara_alla_steg",
+        "en": "ska_vara_alla_steg"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Ordningen ska innehålla varje steg en gång.",
+        "en": "The order must contain every stage once."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:slag_okant",
+      "slag": "kod",
+      "namn": {
+        "sv": "slag_okant",
+        "en": "slag_okant"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Slaget är okänt. Välj ett ur listan.",
+        "en": "The kind is unknown. Choose one from the list."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:varde_saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "varde_saknas",
+        "en": "varde_saknas"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Skriv det som ska spärras.",
+        "en": "Enter what to block."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:doman_ogiltig",
+      "slag": "kod",
+      "namn": {
+        "sv": "doman_ogiltig",
+        "en": "doman_ogiltig"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Domänen går inte att läsa. Skriv den som exempel.se.",
+        "en": "The domain cannot be read. Write it as example.com."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:kanal_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "kanal_okand",
+        "en": "kanal_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Kanalen är okänd. Välj en ur listan.",
+        "en": "The channel is unknown. Choose one from the list."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:orsak_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "orsak_okand",
+        "en": "orsak_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Orsaken är okänd. Välj en ur listan.",
+        "en": "The reason is unknown. Choose one from the list."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:kalla_okand",
+      "slag": "kod",
+      "namn": {
+        "sv": "kalla_okand",
+        "en": "kalla_okand"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Källan är okänd.",
+        "en": "The source is unknown."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:slag_passar_inte_kanalen",
+      "slag": "kod",
+      "namn": {
+        "sv": "slag_passar_inte_kanalen",
+        "en": "slag_passar_inte_kanalen"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Det slaget går inte att spärra i den kanalen.",
+        "en": "That kind cannot be blocked in that channel."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:anteckning_for_lang",
+      "slag": "kod",
+      "namn": {
+        "sv": "anteckning_for_lang",
+        "en": "anteckning_for_lang"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Anteckningen är för lång.",
+        "en": "The note is too long."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:for_manga",
+      "slag": "kod",
+      "namn": {
+        "sv": "for_manga",
+        "en": "for_manga"
+      },
+      "grupp": "synk",
+      "text": {
+        "sv": "Listan är för lång för ett anrop.",
+        "en": "The list is too long for one request."
+      },
+      "vem": "alla"
+    }
+  ]
+}

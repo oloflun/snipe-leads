@@ -169,8 +169,11 @@ const UTFALLSORD: Record<string, Localized> = {
 };
 const utfallsord = (v: string | null, text: (l: Localized) => string) => (v && UTFALLSORD[v] ? text(UTFALLSORD[v]) : v);
 
-/** Radens ikon, färg och mening. Loggen bär fältnamn, aldrig värden. */
-function rad(p: Tidslinjepost, text: (l: Localized) => string, sprak: "sv" | "en"): { ikon: LucideIcon; ton: Ton; vad: string; under?: string } {
+/**
+ * Radens ikon, färg och mening. Loggen bär fältnamn, aldrig värden. Översiktens panel Senast hos kunderna
+ * använder samma ord (del I steg 5), så att en händelse heter likadant där och i historiken.
+ */
+export function rad(p: Tidslinjepost, text: (l: Localized) => string, sprak: "sv" | "en"): { ikon: LucideIcon; ton: Ton; vad: string; under?: string } {
   const titel = p.title ?? "";
   /** "Mejl skickat: <ämnet>", eller bara etiketten när raden saknar rubrik. */
   const med = (etikett: Localized) => (titel ? `${text(etikett)}: ${titel}` : text(etikett));

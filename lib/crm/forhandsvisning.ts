@@ -56,7 +56,7 @@ export const PUBLIK_DEMOLAGE: DashboardState = {
 
 /** Vyerna ytan kan visa. En ny vy läggs till här och i renderingen (Forhandsvisning.tsx). */
 export const KANDA_VYER = [
-  "oversikt", "bolag", "personer", "affarer", "uppgifter", "synk", "sparrar", "utvecklare",
+  "oversikt", "bolag", "personer", "affarer", "uppgifter", "kalender", "synk", "sparrar", "utvecklare",
   "leads", "leads/alla", "leads/utkast", "leads/korningar", "leads/konversationer", "leads/uppfoljningar", "leads/samtal", "leads/listor", "leads/kampanjer",
   "support", "support/arenden", "support/testchatt", "support/overlamnade",
   "larande", "att-gora"
@@ -98,6 +98,8 @@ export function kvittovyVisas(vy: string, lage: Pick<DashboardState, "isPlatform
 export function kandVy(vy: string, sektionFinns: (delar: string[]) => boolean): boolean {
   if ((KANDA_VYER as readonly string[]).includes(vy)) return true;
   if (/^leads\/(korningar|listor)\/[^/]+$/.test(vy)) return true;
+  // Bolaget som helsida (planen 2026-12-04, del I steg 4).
+  if (/^bolag\/[^/]+$/.test(vy)) return true;
   if (vy === "installningar") return true;
   if (vy.startsWith("installningar/")) return sektionFinns(vy.slice("installningar/".length).split("/"));
   return false;

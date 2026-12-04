@@ -84,9 +84,11 @@ def test_varje_hjalpvag_har_hjalpgrinden():
     admin = [r for r in _alla_routes() if r.path.startswith("/api/admin/plattformsarenden")]
     # Listan, lägesbytet och bildläsningen (2026-11-25). En ny adminväg ska
     # läggas till här med flit, så att den inte tillkommer obemärkt.
+    # 2026-12-04: stoppet av den kodande agentens arbete med ett ärende (planen del L4).
     assert sorted(r.path for r in admin) == [
         "/api/admin/plattformsarenden",
         "/api/admin/plattformsarenden/{arende_id}/bild",
+        "/api/admin/plattformsarenden/{arende_id}/ka/stoppa",
         "/api/admin/plattformsarenden/{arende_id}/status",
     ]
     utan = [r.path for r in admin if require_master_key not in _beroenden(r.dependant)]
@@ -150,6 +152,7 @@ async def test_en_annan_tenants_nyckel_far_404_och_hjalpens_nyckel_kommer_in():
                 assert (await c.post(
                     f"/api/admin/plattformsarenden/{uuid.uuid4()}/status", headers=h, json={"status": "undersoks"}
                 )).status_code == 403
+                assert (await c.post(f"/api/admin/plattformsarenden/{uuid.uuid4()}/ka/stoppa", headers=h)).status_code == 403
             assert (await c.get("/api/admin/plattformsarenden", headers=MASTER)).status_code == 200
 
 

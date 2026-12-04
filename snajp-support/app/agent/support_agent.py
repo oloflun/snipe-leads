@@ -33,11 +33,13 @@ from ..cache import svarscache, versioner
 from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
+from .. import hjalp_lagesbild
 from ..tenants import snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
 from ..moderation.maskering import maskera_personnummer
 from ..leads.soul import load_soul
+from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import arendelank, skicka_prioriterat
 from ..leads.untrusted_content import wrap_untrusted_content
 from ..config import CATEGORY_LABELS, get_settings
@@ -1050,6 +1052,15 @@ async def run_support_agent(
     # gränssnittet avgör vilka artiklar agenten får se, och sidans namn går
     # med i ärendekontexten och i sökfrågan. Tom = oförändrat beteende.
     sida: str = "",
+    # 2026-12-04: hjälpens lägesbild (paket, tillägg, roll, testkonto och sidans
+    # val), redan prövad mot listorna i schemas.HjalpLage. Bara hjälpens egen kund
+    # läser den, och bara genom fasta tabeller (snajp_hjalp.lageblock). None =
+    # oförändrat beteende.
+    lage: dict[str, Any] | None = None,
+    # 2026-12-04 (planen del K): kundens signerade tal (app/hjalp_lagesbild.py), som
+    # rutan hämtat på kundens egen väg. Prövas här (signatur, ålder, användaren som
+    # frågar); ett kuvert som inte håller kastas tyst. None = oförändrat beteende.
+    lagesbild: dict[str, Any] | None = None,
     # 2026-11-10: anropas med stegets namn före varje modellanrop, så att
     # chatten kan visa vad agenten gör (step_runner.RunTrace.vid_steg).
     forlopp: Callable[[str], Awaitable[None]] | None = None,
@@ -1344,11 +1355,30 @@ async def run_support_agent(
     # från klienten skrivs aldrig in i prompten.
     kb_urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
     sidord = ""
+    lageblock = ""
     if hjalpfraga:
         hjalpyta, sidnamn = snajp_hjalp.plats(sida)
         case_context = f"{case_context}\n\n{snajp_hjalp.ytblock(hjalpyta, sidnamn)}"
+        # Lägesbilden (2026-12-04, planen del J1): vår egen text ur fasta tabeller,
+        # byggd ur inloggningen och inte ur kundens meddelande. Läggs i faktagrindens
+        # källor nedan, som arbetsytans siffror.
+        lageblock = snajp_hjalp.lageblock(lage)
+        if lageblock:
+            case_context = f"{case_context}\n\n{lageblock}"
+        # Talen ur kundens arbetsyta (planen del K): signerade av oss på kundens egen
+        # väg, prövade här mot användaren som frågar. Raderna kommer ur fasta tabeller
+        # och läggs till lägesblocket, så att faktagrinden har dem som källa.
+        talblock = hjalp_lagesbild.talblock(
+            lagesbild, customer_email=customer_email, nyckel=settings.hjalp_lagesbild_nyckel
+        )
+        if talblock:
+            case_context = f"{case_context}\n\n{talblock}"
+            lageblock = f"{lageblock}\n\n{talblock}" if lageblock else talblock
+        # Urvalet gäller alltid hjälpens frågor: det andra gränssnittets artiklar bort när
+        # gränssnittet är känt, och plattformsadminens artiklar bort utom för plattformsadmin
+        # (planen 2026-12-04, del J2 steg 10).
+        kb_urval = functools.partial(snajp_hjalp.urval, yta=hjalpyta, lage=lage)
         if hjalpyta:
-            kb_urval = functools.partial(snajp_hjalp.for_ytan, yta=hjalpyta)
             sidord = snajp_hjalp.sokord(sidnamn)
 
     async def sok_kb(fraga: str) -> list[dict[str, Any]]:
@@ -2357,6 +2387,10 @@ async def run_support_agent(
         # nyckeltal ska inte strykas som ostött.
         if sifferblock:
             kallor.append(Kalla("ARBETSYTA", sifferblock, "kordata"))
+        # Hjälpens lägesbild är också vår egen text: "du har läsbehörighet" ska
+        # inte strykas som ostött.
+        if lageblock:
+            kallor.append(Kalla("LAGE", lageblock, "lage"))
         # Hela nivån i ett anrop (support_faktagrind.grinda): i citatläget
         # (INV-GROUND-003) bygger grinden svaret av källans meningar och
         # dömer sedan exakt den texten.
@@ -2544,6 +2578,13 @@ async def run_support_agent(
                 varfor=escalation_reason or "okänd",
                 lank=arendelank(settings.publik_bas_url, ticket["id"]),
                 nyckel=f"support:{tenant_id}:{ticket['id']}",
+            )
+            # Kundens användare efter sin notisinställning (planen
+            # 2026-12-04, del B steg 6). Samma villkor som Snajps mejl: en
+            # fortsättning på ett redan eskalerat samtal ger ingen ny notis.
+            await skicka_kundnotis(
+                storage, tenant_id, handelse="escalation", objekt=str(ticket["id"]),
+                vag="/dashboard/support/overlamnade",
             )
     await storage.save_message(
         tenant_id,

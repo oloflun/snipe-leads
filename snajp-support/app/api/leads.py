@@ -33,6 +33,9 @@ from ..kvotfel import ar_kreditslut, kundtext_for, larma_kreditslut
 from ..leads import existens, sidhamtning, sparad_research, upptagna
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
+from ..leads.moten import installningar_ur as moten_installningar
+from ..leads.moten import for_kunden as moten_for_kunden
+from ..leads.moten import normalisera as moten_normalisera
 from ..leads.autonomy import LEVELS as AUTONOMY_LEVELS
 from ..leads.autonomy import describe as describe_autonomy
 from ..leads.autonomy import kan_aktivera_auto_send
@@ -760,7 +763,26 @@ async def get_prospect(
 
     if not await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
         prospect = webbpool.dolj(prospect)
-    return {"prospect": med_rollflagga(prospect), "sources": sorted(urls)}
+    # Den som svarade senast när det inte är kontakten (fel 4, migration 175):
+    # panelens rad "Svarade senast". Bara namn och adress, ur tråden.
+    trad = await request.app.state.storage.find_outreach_thread(tenant["tenant_id"], prospect_id=prospect_id)
+    svarade_senast = (
+        {"namn": trad.get("svarsnamn"), "epost": trad["svarsadress"]} if trad and trad.get("svarsadress") else None
+    )
+    # Mötet under status i leadets panel (planen 2026-12-04, del E steg 13):
+    # det aktiva, annars det senaste. Tid, form och läge, ingen adress.
+    from ..leads import moten as motesmodul
+    from .leads_konversationer import mote_ut
+
+    leadets_moten = await request.app.state.storage.list_moten(tenant["tenant_id"], prospect_id=prospect_id)
+    mote = next(
+        (m for m in leadets_moten if m.get("lage") in motesmodul.BOKADE + ("forhandlas", "ombokas", "utan_tid")),
+        leadets_moten[-1] if leadets_moten else None,
+    )
+    return {
+        "prospect": {**med_rollflagga(prospect), "svarade_senast": svarade_senast, "mote": mote_ut(mote)},
+        "sources": sorted(urls),
+    }
 
 
 async def _utan_dold_bedomning(request: Request, tenant: dict, prospect: Any) -> Any:
@@ -1323,6 +1345,8 @@ async def ta_emot_prospektsvar(
         tenant_name=tenant["tenant_name"],
         context_pack=context_pack,
         publik_bas_url=get_settings().publik_bas_url,
+        avsandare_epost=payload.avsandare_epost,
+        avsandare_namn=payload.avsandare_namn,
     ))
 
 
@@ -1694,17 +1718,28 @@ async def _schemalagda_utskick(storage, tenant_id: str) -> list[dict]:
     return rader
 
 
+async def _nivatextens_lage(storage, tenant_id: str, settings: dict) -> dict:
+    """Vad nivåtexten för Till bokat möte ska säga (del G1 punkt 7): brytaren
+    och, bara när den är på, om mötesvärdens kalender är kopplad."""
+    from ..kalender import utskick as kalenderutskick
+
+    brytare = moten_installningar(settings).get("iris_bokar_sjalv") is True
+    kopplad = brytare and await kalenderutskick.vardens_koppling(storage, tenant_id) is not None
+    return {"motesbrytare": brytare, "kalender_kopplad": bool(kopplad)}
+
+
 @router.get("/api/leads/config")
 async def get_leads_config(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
     settings = await request.app.state.storage.get_agent_settings(
         tenant["tenant_id"], agent_type="leads"
     )
     autonomy = normalize_autonomy(settings.get("autonomy"))
+    nivatext = await _nivatextens_lage(request.app.state.storage, tenant["tenant_id"], settings)
     return {
         "autonomy": autonomy,
-        "autonomy_description": describe_autonomy(autonomy),
+        "autonomy_description": describe_autonomy(autonomy, **nivatext),
         "autonomy_levels": [
-            {"value": level, "description": describe_autonomy(level)} for level in AUTONOMY_LEVELS
+            {"value": level, "description": describe_autonomy(level, **nivatext)} for level in AUTONOMY_LEVELS
         ],
         "icp": normalize_icp(settings.get("icp")),
         "eskalering": eskalering.normalisera(settings.get("eskalering")),
@@ -1718,6 +1753,8 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "offentlig_sektor": bool(settings.get("offentlig_sektor")),
         "webbplats_kravs": settings.get("webbplats_kravs") is not False,
         "behov": str(settings.get("behov") or ""),
+        # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
+        "moten": moten_for_kunden(moten_installningar(settings)),
         # Valen som finns att välja MELLAN, inte kundens val. UI:t ska kunna
         # rendera en lista utan att ha en egen kopia av geo.py och sni.py —
         # en andra kopia hade drivit isär, och symptomet blivit att ett
@@ -1812,6 +1849,11 @@ async def put_leads_config(
         merged["webbplats_kravs"] = payload.webbplats_kravs
     if payload.behov is not None:
         merged["behov"] = payload.behov.strip()
+    if payload.moten is not None:
+        # Fältvis, som eskaleringen: ett formulär skickar bara sina fält.
+        merged["moten"] = moten_normalisera(
+            {**moten_installningar(current), **payload.moten.model_dump(exclude_none=True)}
+        )
 
     # auto_send-grinden körs EFTER sammanslagningen, mot det ICP som faktiskt
     # kommer att gälla. Hade den körts mot `current` kunde en och samma PUT
@@ -1843,12 +1885,15 @@ async def put_leads_config(
     autonomy = normalize_autonomy(saved.get("autonomy"))
     return {
         "autonomy": autonomy,
-        "autonomy_description": describe_autonomy(autonomy),
+        "autonomy_description": describe_autonomy(
+            autonomy, **await _nivatextens_lage(storage, tenant["tenant_id"], saved)
+        ),
         "icp": normalize_icp(saved.get("icp")),
         "eskalering": eskalering.normalisera(saved.get("eskalering")),
         "automation": automation.normalisera(saved.get("automation")),
         "crm_synk": _crm_synk_val(saved),
         "signatur": normalisera_signatur(saved.get("signatur")),
+        "moten": moten_for_kunden(moten_installningar(saved)),
     }
 
 
@@ -1929,6 +1974,14 @@ async def demolankslage(storage, tenant_id: str, limit: int = 200) -> dict:
     GET /api/leads/demobesok är borttagen; datan lämnar bara master-vägen
     GET /api/admin/tenants/{id}/demolank (api/admin.py, SEC-08)."""
     rader = await storage.demobesok(tenant_id, limit=max(1, min(limit, 500)))
+    # Skapat konto (Sebbes beställning 2026-12-04): mottagare vars adress har ett
+    # konto skapat efter länken. Går frågan inte att ställa ska klicken och
+    # besöken ändå visas: talet blir då None och rutan visar ett streck.
+    try:
+        konton: set[str] | None = await storage.demolank_konton(tenant_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("demolank_konton föll för %s", tenant_id, exc_info=True)
+        konton = None
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     val = erbjudanden.normalisera(settings.get("erbjudanden"))
     namn = {k: e.namn for k, e in erbjudanden.armar(val).items()}
@@ -1947,10 +2000,14 @@ async def demolankslage(storage, tenant_id: str, limit: int = 200) -> dict:
                 },
                 # Bara skannerklick, inget mänskligt klick och inget besök.
                 "skanner_misstankt": bool(r.get("skanner_klick")) and not r.get("klick") and not r.get("besok"),
+                "konto": None if konton is None else str(r.get("epost") or "").strip().lower() in konton,
             }
             for r in rader
         ],
-        "totalt": await storage.demolank_totalt(tenant_id),
+        "totalt": {
+            **await storage.demolank_totalt(tenant_id),
+            "konton": None if konton is None else len(konton),
+        },
         # Klick och besök per erbjudande och struktur, som kundens
         # /api/leads/erbjudanden inte längre bär.
         "resultat": erbjudanden.bara_demolank(

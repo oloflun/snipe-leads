@@ -58,8 +58,86 @@ export type AdminArende = {
   har_bild: boolean;
   /** En demoförfrågan från /boka-demo, inte en felrapport (backendens `adminvy`). */
   demoforfragan?: boolean;
+  /** Vem som skapade ärendet (migration 183): kunden i hjälprutan, eller systemet. */
+  kalla?: "kund" | "system";
+  /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
+  ka_varv?: KaVarv[];
   handelser: AdminHandelse[];
 };
+
+/** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 183. */
+export const KA_LAGEN = [
+  "underlag",
+  "kodar",
+  "grind",
+  "granskas",
+  "forhandsvisning",
+  "merge",
+  "hos_kunden",
+  "lost",
+  "nytt_varv",
+  "aterstalls",
+  "aterstalld",
+  "eskalerad",
+  "stoppad",
+  "utgangen"
+] as const;
+export type KaLage = (typeof KA_LAGEN)[number];
+export const KA_SLUTLAGEN: readonly KaLage[] = ["lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen"];
+
+/** Eskaleringens koder (tillstand.ESKALERINGSSKAL). */
+export const KA_ESKALERINGAR = [
+  "underlaget_bar_personuppgifter",
+  "kodningen_foll",
+  "grinden_fallde",
+  "granskartaket",
+  "forhandsvisningen_foll",
+  "mergen_foll",
+  "kundtaket",
+  "aterstalld",
+  "alltid_eskaleras",
+  "kraver_backenden"
+] as const;
+
+export type KaVarv = {
+  varv: number;
+  slag: "rattning" | "aterstallning" | null;
+  lage: KaLage;
+  granskarvarv: number;
+  gren: string | null;
+  andringsbegaran: number | null;
+  version: string | null;
+  grind: { godkand: boolean; version?: string; brister: { regel: string; var: string }[] } | null;
+  granskare: { beslut: string; version?: string | null; vyer?: string[]; skal?: string[] } | null;
+  bilder: number;
+  har_underlag: boolean;
+  forhandsvisning_url: string | null;
+  eskalering: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Ärendets senaste varv, eller null. */
+export function kaAktuellt(varv: readonly KaVarv[] | undefined): KaVarv | null {
+  if (!varv || varv.length === 0) return null;
+  return varv.reduce((x, y) => (y.varv > x.varv ? y : x));
+}
+
+/**
+ * Får plattformsadmin stoppa den kodande agenten här? Bara ett ärende som kunden skapat,
+ * som inte är en demoförfrågan, inte redan stoppat och inte stängt. Också innan dirigenten
+ * tagit det: då tas det aldrig.
+ */
+export function kaKanStoppas(arende: Pick<AdminArende, "kalla" | "demoforfragan" | "status" | "ka_varv">): boolean {
+  if (arende.kalla !== "kund" || arende.demoforfragan || arende.status === "stangd") return false;
+  return !(arende.ka_varv ?? []).some((v) => v.lage === "stoppad");
+}
+
+/** Den kodande agentens rad i listan: varvet och läget, eller null när agenten inte rört ärendet. */
+export function kaRad(varv: readonly KaVarv[] | undefined): { varv: number; lage: KaLage } | null {
+  const v = kaAktuellt(varv);
+  return v ? { varv: v.varv, lage: v.lage } : null;
+}
 
 export function arStatus(varde: unknown): varde is Arendestatus {
   return typeof varde === "string" && (STATUSAR as readonly string[]).includes(varde);

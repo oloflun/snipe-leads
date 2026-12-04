@@ -36,7 +36,6 @@ import {
   Prick,
   Privatpersonetikett,
   RELATIONSTON,
-  Relationsetikett,
   Skrivknapp,
   Tabellskelett,
   tonFor,
@@ -56,9 +55,13 @@ import { useLocale, type Localized } from "@/lib/i18n";
 
 type Filter = "alla" | Relation | "papperskorg";
 
-/** Vyerna i vyraden. Partner, leverantör och övrigt visas bara när de har bolag; papperskorgen står alltid sist. */
-const ALLTID: Filter[] = ["alla", "customer", "prospect", "former_customer"];
-const IBLAND: Filter[] = ["partner", "supplier", "not_relevant", "other"];
+/**
+ * Vyerna i vyraden. Partner, leverantör och övrigt visas bara när de har bolag; papperskorgen står alltid sist.
+ * Tidigare kund är ingen knapp i raden längre (Sebbes beslut 2026-12-04): har arbetsytan sådana bolag ligger
+ * vyn under Fler, så att de går att nå, men den lyfts aldrig upp i raden.
+ */
+const ALLTID: Filter[] = ["alla", "customer", "prospect"];
+const IBLAND: Filter[] = ["partner", "supplier", "not_relevant", "other", "former_customer"];
 /** Översiktens nycklar är databasens (svenska) relationsnamn. Papperskorgen räknas inte där. */
 const RAKNENYCKEL: Record<Filter, string> = {
   alla: "alla",
@@ -413,16 +416,25 @@ export function BolagVy() {
       {
         key: "name",
         header: <Kolumnrubrik ikon={Building2}>{text({ sv: "Bolag", en: "Company" })}</Kolumnrubrik>,
-        // Kolumnbredderna summerar till 1 094 px plus kryssrutan, så att tabellen
+        // Kolumnbredderna summerar till 966 px plus kryssrutan, så att tabellen
         // ryms i bladet vid 1 440 px utan att någon kolumn trycks ihop.
-        width: proportional(1, { minWidth: 200 }),
+        width: proportional(1, { minWidth: 240 }),
         sortable: true,
+        // Relationen har ingen egen kolumn längre (Sebbes beslut 2026-12-04): den står i bolagets panel.
+        // En privatperson behåller sin märkning, nu bredvid namnet: den bär följden att posten aldrig kontaktas.
         renderCell: (b) => (
-          <Postchip
-            namn={b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" })}
-            onClick={() => oppna(b)}
-            label={text({ sv: `Öppna ${b.name ?? "bolaget"}`, en: `Open ${b.name ?? "the company"}` })}
-          />
+          <span className="flex min-w-0 items-center gap-2">
+            <Postchip
+              namn={b.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" })}
+              onClick={() => oppna(b)}
+              label={text({ sv: `Öppna ${b.name ?? "bolaget"}`, en: `Open ${b.name ?? "the company"}` })}
+            />
+            {b.private_person ? (
+              <span className="shrink-0">
+                <Privatpersonetikett />
+              </span>
+            ) : null}
+          </span>
         )
       },
       {
@@ -430,14 +442,6 @@ export function BolagVy() {
         header: <Kolumnrubrik ikon={Hash}>{text({ sv: "Org.nr", en: "Org. no." })}</Kolumnrubrik>,
         width: pixel(126),
         renderCell: (b) => <span className="tabular-nums text-ink2">{orgnrVisning(b.org_number)}</span>
-      },
-      {
-        key: "relation",
-        header: <Kolumnrubrik ikon={Tag}>{text({ sv: "Relation", en: "Relation" })}</Kolumnrubrik>,
-        width: pixel(138),
-        // En privatperson visar sin märkning i relationens plats (som i mobillistan):
-        // bredvid namnet kapade etiketten namnet. Relationen står kvar i panelen.
-        renderCell: (b) => (b.private_person ? <Privatpersonetikett /> : <Relationsetikett relation={b.relation} />)
       },
       {
         key: "website",
@@ -480,7 +484,7 @@ export function BolagVy() {
   // (partner, leverantör, ej aktuell, övrigt, de som har bolag) ligger under Fler, så att raden
   // inte bryts till två när kunden använder många relationer.
   const ibland = IBLAND.filter((f) => (antal?.[RAKNENYCKEL[f]] ?? 0) > 0);
-  const extra = ibland.includes(filter) ? filter : [...ibland].sort((a, b) => (antal?.[RAKNENYCKEL[b]] ?? 0) - (antal?.[RAKNENYCKEL[a]] ?? 0))[0];
+  const extra = ibland.includes(filter) ? filter : [...ibland].filter((f) => f !== "former_customer").sort((a, b) => (antal?.[RAKNENYCKEL[b]] ?? 0) - (antal?.[RAKNENYCKEL[a]] ?? 0))[0];
   const fler = ibland.filter((f) => f !== extra);
   const vyer: Filter[] = [...ALLTID, ...(extra ? [extra] : []), "papperskorg"];
   /** Telefonens väljare har plats för alla. */
@@ -691,7 +695,7 @@ export function BolagVy() {
             <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta(null)} />} />
           </div>
         ) : laddar && rader.length === 0 ? (
-          <Tabellskelett rader={10} kolumner={smal ? 2 : 7} markering={!smal} label={text({ sv: "Hämtar bolag", en: "Loading companies" })} />
+          <Tabellskelett rader={10} kolumner={smal ? 2 : 6} markering={!smal} label={text({ sv: "Hämtar bolag", en: "Loading companies" })} />
         ) : smal ? (
           rader.length === 0 ? (
             <div className="py-10">{tomt}</div>
@@ -726,8 +730,8 @@ export function BolagVy() {
                           </span>
                         )
                       }
-                      // En privatperson visar sin märkning i relationens plats: den bär följden att posten aldrig kontaktas.
-                      endContent={b.private_person ? <Privatpersonetikett /> : <Relationsetikett relation={b.relation} />}
+                      // En privatperson visar sin märkning: den bär följden att posten aldrig kontaktas.
+                      endContent={b.private_person ? <Privatpersonetikett /> : undefined}
                       onClick={() => (valjer ? vaxla(!vald) : oppna(b))}
                       isSelected={valjer ? false : post?.id === b.id}
                     />

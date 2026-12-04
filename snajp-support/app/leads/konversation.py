@@ -52,7 +52,8 @@ STATUS_FOR_STEG = {
 AVSLUTANDE = frozenset({"mote", "ej_intresserad", "kontakta_inte"})
 
 #: Händelser som också är notiser i Snajp.
-NOTISTYPER = frozenset({"svar", "utkast", "mote", "overlamnat"})
+#: `mote_andrat` (en om- eller avbokning, migration 179) är en notis; `mote_forslag` är det inte.
+NOTISTYPER = frozenset({"svar", "utkast", "mote", "mote_andrat", "overlamnat"})
 
 #: En generering som inte rapporterat på så här länge räknas som avbruten.
 GENERERING_TIDSGRANS = timedelta(minutes=10)
@@ -411,7 +412,13 @@ async def satt_steg(
     kasserat = None
     if nytt in AVSLUTANDE:
         vantande = await storage.get_pending_outreach_message(tenant_id, thread_id)
-        await storage.cancel_pending_sends(tenant_id, thread_id)
+        if nytt == "mote" and (vantande or {}).get("mote_data"):
+            # Mötets logistik (bekräftelse, ombokning, avbokning) undantas: Möte
+            # bokat stoppar säljutskick, inte mejlet om själva mötet (del E
+            # steg 10). Kontakta inte och Ej intresserad stoppar allt.
+            vantande = None
+        else:
+            await storage.cancel_pending_sends(tenant_id, thread_id)
         if vantande:
             kasserat = str(vantande["id"])
             await logga(

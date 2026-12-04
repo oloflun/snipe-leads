@@ -267,7 +267,7 @@ class Address(_Kropp):
 
 
 Relation = Literal["customer", "former_customer", "prospect", "partner", "supplier", "other", "not_relevant"]
-KallTyp = Literal["company_website", "registry", "customer_provided", "sync", "manual", "other"]
+KallTyp = Literal["company_website", "registry", "customer_provided", "sync", "manual", "other", "email_reply"]
 #: Kroppens källtyp: en uppräkning i specifikationen, men prövad i `_in`, så
 #: att ett okänt värde ger `invalid_fields` med koden `kalltyp_okand` och inte
 #: ramverkets eget valideringsfel.
@@ -316,7 +316,8 @@ class PersonIn(_Kropp):
     do_not_contact: bool | None = None
     source_type: KallTypIn | None = Field(
         None, description="Where the information about the person first came from (GDPR article 14): "
-        "`company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual` or `other`. "
+        "`company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual`, `other` "
+        "or `email_reply` (the person replied to an email from Iris). "
         "Any other value is refused with `invalid_fields` (code `kalltyp_okand`). Optional: leave it out when "
         "it is not known. Not the same as `source`, which says how the record came into Snajp.")
     source_name: str | None = Field(None, description="The source by name, e.g. the web address or the register. "

@@ -5,8 +5,18 @@
  * (fordelning.test.ts). lib/crm/iris/lead.ts exporterar den vidare.
  */
 
-/** Leads före utskick: det Att bearbeta visar (LR-033). Kontaktade bor under Skickat. */
+/** Leads före utskick: det Att bearbeta visar (LR-033). Resten är bearbetade. */
 export const FORE_UTSKICK = ["researching", "new", "ready"] as const;
+
+/**
+ * Är leadet bearbetat (Sebbes beslut 2026-12-04)? Ja när statusen lämnat tiden före utskick
+ * (kontaktad, svarat, möte, vunnen, förlorad, spärrad) eller när utkastet är godkänt och står i
+ * sändkön. Listans vy Bearbetade visar dem, Att bearbeta resten: ett lead står alltid i exakt en
+ * av de två. Samma gräns som `attBearbetaAv` räknar med, så att översikten och listan säger samma tal.
+ */
+export function arBearbetat(p: { status: string; utkast_status?: string | null }): boolean {
+  return !(FORE_UTSKICK as readonly string[]).includes(p.status) || p.utkast_status === "godkant";
+}
 
 /** Antal leads per status och kontaktväg (`GET /leads/prospects/fordelning`, listvy.fordelning). */
 export type Fordelning = {

@@ -69,6 +69,10 @@ export type LeadPost = Lead & {
   lagesbeskrivning?: string | null;
   signaler?: unknown;
   rollkoppling_oklar?: boolean | null;
+  /** Den som svarade senast när det inte är kontakten: trådens svarsadress (migration 175). */
+  svarade_senast?: { namn: string | null; epost: string } | null;
+  /** Leadets möte (planen 2026-12-04, del E): visas under status i panelen. */
+  mote?: import("@/lib/leads/mote").Mote | null;
 };
 
 export type LeadSvar = { prospect: LeadPost; sources: string[] };
@@ -95,13 +99,9 @@ export type Leadhandelse = {
 /** En öppen uppgift (`GET /leads/uppgifter?oppna=1`). */
 export type Leaduppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
 
-/** En sparad vy (`GET /leads/vyer`): status, nivå, typ och sök. Per kund. */
-export type Vyfilter = { status?: string; niva?: string; typ?: string; sok?: string };
-export type Sparadvy = { id: string; namn: string; filter: Vyfilter; created_at?: string | null };
-
 // Leads före utskick och översiktens räkning bor i en egen fil utan beroenden, så att nodens
 // testkörare kan läsa den (lib/crm/iris/fordelning.test.ts).
-export { FORE_UTSKICK, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/fordelning";
+export { FORE_UTSKICK, arBearbetat, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/fordelning";
 
 /** Statusar kunden kan välja i raden (LR-039). Research pågår och Spärrad sätter systemet. */
 export const VALBARA = ["new", "ready", "contacted", "replied", "meeting", "won", "lost"] as const;
@@ -143,8 +143,11 @@ export function kontaktvag(p: Lead): Kontaktvag {
   return tel && mejl ? "bada" : tel ? "telefon" : mejl ? "mejl" : "saknas";
 }
 
-/** Poängen: `score_total`, annars `icp_fit` × 100. Null när leadet inte är bedömt. */
-export function poang(p: Lead): number | null {
+/**
+ * Poängen: `score_total`, annars `icp_fit` × 100. Null när leadet inte är bedömt. Den visas inte
+ * längre någonstans (Sebbes beslut 2026-12-04) och är bara kvar som sista utslag i `sortera`.
+ */
+function poang(p: Lead): number | null {
   if (typeof p.score_total === "number") return p.score_total;
   if (typeof p.icp_fit === "number") return Math.round(p.icp_fit * 100);
   return null;
@@ -153,7 +156,7 @@ export function poang(p: Lead): number | null {
 /** Backenden säger att researchen är köad eller pågår (status härledd ur jobbliggaren). */
 export const iResearch = (p: Lead) => p.origin !== "example" && p.status === "researching";
 
-/** Raden finns men är inte bedömd än: poängen visas som ett streck (LR-036). */
+/** Raden finns men är inte bedömd än: researchen pågår eller har aldrig körts. */
 export const obedomd = (p: Lead) => p.origin !== "example" && (p.status === "researching" || (!p.niva && p.score_total == null && p.icp_fit == null));
 
 /**
@@ -185,7 +188,10 @@ export function sortera(rader: Lead[]): Lead[] {
   });
 }
 
-/** Nyast först, för Bortvalda och Arkiverade (LR-050, LR-051). */
+/** Äldst först: de som legat orörda längst överst, så att inget blir liggande. */
+export const aldstForst = (rader: Lead[]) => [...rader].sort((a, b) => (senast(a) < senast(b) ? -1 : senast(a) > senast(b) ? 1 : 0));
+
+/** Nyast först, för Bearbetade, Bortvalda och Arkiverade (LR-050, LR-051). */
 export const nyastForst = (rader: Lead[]) => [...rader].sort((a, b) => (senast(a) < senast(b) ? 1 : senast(a) > senast(b) ? -1 : 0));
 
 /** Fritextsökningen i listan (LR-034): bolag, kontaktnamn och kontaktmejl, skiftlägesokänsligt. */

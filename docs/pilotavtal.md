@@ -159,6 +159,8 @@ Läget 2026-11-17, ur leverantörsgranskningen samma dag.
 | TypeSafe AI, Inc. (Jev) | Klassning av prospekt under leadsresearch: publika bolagsuppgifter och sidutdrag utan e-postadresser, telefonnummer och personnummer. Kundmejl går inte hit sedan 2026-11-17 (ägarens beslut; inkorgsklassningen är avstängd) | USA. DPA inkorporerad i Master Customer Agreement; ej belagt vilka villkor kontot accepterade. Villkoren ger en tidsobegränsad rätt till telemetri ur kunddata. Överföring: SCC; ej i DPF |
 | ScrapeGraphAI, Inc. | Hämtning och skärmbilder av publika webbsidor under leadsresearch | USA. Ingen publicerad DPA (begärs via kontaktvägen i villkoren). Ingen överföringsmekanism angiven; ej i DPF |
 | GitHub, Inc. (Microsoft) | Körmaskiner för synken från produktion till testmiljö var tionde minut och för databasmigreringar | Region anges inte (Azure, vissa AWS). GitHubs DPA gäller inte Free-planen, som kontot har. Ingen avtalad överföringsmekanism. Stryks när synken inte längre bär persondata |
+| Microsoft Corporation (Microsoft Graph), kalenderkopplingen | Bara när en av Kundens användare själv kopplar sin Microsoft 365-kalender: när användaren är upptagen, och mötena med kontaktpersoner som Snajp skapar, flyttar eller ställer in där | Där användarens Microsoft 365 lagras. Byggd 2026-12-05, inte i drift. Avtal och överföringsmekanism: [FYLL] |
+| Google LLC (Google Calendar API), kalenderkopplingen | Samma som raden ovan, för Google Kalender | Där användarens Google-konto lagras. Byggd 2026-12-05, inte i drift; Googles granskning är inte gjord. Avtal och överföringsmekanism: [FYLL] |
 
 *Håll i synk med `UNDERLEVERANTORER` i `lib/bolag.ts`, Bilaga 3 i
 `docs/pub-avtal.md` och `docs/registerforteckning.md`. OpenAI är inte i drift

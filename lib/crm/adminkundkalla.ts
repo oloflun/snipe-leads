@@ -12,6 +12,7 @@
  * master-nyckeln, och backendens `/api/admin/*` kräver själv master-nyckeln.
  * Tilläggens databasfunktioner kontrollerar dessutom `platform_admins` själva.
  */
+import { andraInloggningsmejl, hamtaKonton, skapaLosenordslank } from "@/lib/actions/adminkonton";
 import { sparaKundprofil } from "@/lib/actions/agentinstruktioner";
 import { sattKundAktiv } from "@/lib/actions/avstangning";
 import { flyttaTillMain, hamtaFlyttbart } from "@/lib/actions/flytt";
@@ -40,6 +41,10 @@ export type Adminkundkalla = {
   /** AD-053: `null` utanför development eller när databasen inte är en spegel. */
   flyttbart: typeof hamtaFlyttbart;
   flytta: typeof flyttaTillMain;
+  /** Kundens inloggningar (Anton 2026-12-04): konton, inloggningsmejl och lösenordslänk. */
+  hamtaKonton: typeof hamtaKonton;
+  andraInloggningsmejl: typeof andraInloggningsmejl;
+  skapaLosenordslank: typeof skapaLosenordslank;
 };
 
 export const ADMINKUNDKALLA: Adminkundkalla = {
@@ -54,5 +59,8 @@ export const ADMINKUNDKALLA: Adminkundkalla = {
   taBortKontakt,
   provaKb,
   flyttbart: hamtaFlyttbart,
-  flytta: flyttaTillMain
+  flytta: flyttaTillMain,
+  hamtaKonton,
+  andraInloggningsmejl,
+  skapaLosenordslank
 };

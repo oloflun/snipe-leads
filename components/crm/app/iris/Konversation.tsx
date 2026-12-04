@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, Mail, Phone, Plus, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarCheck, ChevronDown, ChevronUp, Mail, Phone, Plus, RefreshCw, Undo2 } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -42,7 +42,8 @@ import {
 import { SAMTALSUTFALL } from "@/lib/crm/iris/lead";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import type { Besked } from "@/lib/crm/iris/utkast";
-import { delaCitat } from "@/lib/leads/konversation";
+import { annanAvsandare, delaCitat, mottagareVid } from "@/lib/leads/konversation";
+import { MOTES_FORM, MOTES_LAGE, TID_FORHANDLAS, moteTid, type Mote } from "@/lib/leads/mote";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Avsändaren när tråden ändrat något: listan hämtar om, tråden har redan läst om. */
@@ -56,16 +57,49 @@ const datum = (v: string | null | undefined): ISODateString | undefined => (v &&
 type Post =
   | { slag: "mejl"; tid: string; m: Trad["meddelanden"][number] }
   | { slag: "extern"; tid: string; e: Trad["externa"][number] }
-  | { slag: "samtal"; tid: string; s: Trad["samtal"][number] };
+  | { slag: "samtal"; tid: string; s: Trad["samtal"][number] }
+  | { slag: "mote"; tid: string; mote: Mote };
+
+/** Etiketten "Tid förhandlas" (planen 2026-12-04, del E): ett läge systemet visar, inget steg att välja. */
+export function TidForhandlas() {
+  const { text } = useLocale();
+  return <Badge variant="yellow" label={text(TID_FORHANDLAS)} icon={<Prick ton="ockra" />} />;
+}
+
+/** Mötet som kort i tråden (del E steg 13): tid, form och läge. Läget sätts av koden eller en människa, aldrig här. */
+function Motekort({ mote }: Readonly<{ mote: Mote }>) {
+  const { text, locale } = useLocale();
+  const tid = moteTid(mote, locale === "en" ? "en" : "sv");
+  return (
+    <div className="flex items-start gap-3 px-1 py-1">
+      <Objektikon ikon={CalendarCheck} ton="mossa" storlek={24} />
+      <p className="min-w-0 flex-1 text-[0.875rem] text-ink">
+        <span className="font-semibold">{text({ sv: "Möte", en: "Meeting" })}:</span>{" "}
+        {tid ?? text({ sv: "ingen tid än", en: "no time yet" })}
+        <span className="text-ink-muted">
+          {" · "}
+          {text(MOTES_FORM[mote.form] ?? MOTES_FORM.oklar)}
+          {" · "}
+          {text(MOTES_LAGE[mote.lage] ?? { sv: mote.lage, en: mote.lage })}
+          {mote.deltagare_namn ? ` · ${mote.deltagare_namn}` : ""}
+        </span>
+      </p>
+    </div>
+  );
+}
 
 /** Stegets etikett: prick och namn, med datumet för Återkom och återkontakten efter ett nej (LU-001, LU-004). */
-export function Stegetikett({ steg, datum: d }: Readonly<{ steg: Steg; datum?: string | null }>) {
+export function Stegetikett({ steg, datum: d, mote }: Readonly<{ steg: Steg; datum?: string | null; mote?: Mote | null }>) {
   const { text, locale } = useLocale();
   const ton = STEGTON[steg];
   const dag = d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(locale === "sv" ? "sv-SE" : "en-GB", { day: "numeric", month: "short" }) : null;
   const namn = text(STEG_ETIKETT[steg]);
+  // Möte bokat med tid (del E steg 13): tiden står på etiketten i listan.
+  const motestid = steg === "mote" && mote && !mote.tid_forhandlas ? moteTid(mote, locale === "en" ? "en" : "sv") : null;
   const label =
-    dag && steg === "aterkom"
+    motestid
+      ? text({ sv: `${namn} ${motestid}`, en: `${namn} ${motestid}` })
+      : dag && steg === "aterkom"
       ? text({ sv: `${namn} ${dag}`, en: `${namn} ${dag}` })
       : dag && steg === "ej_intresserad"
         ? text({ sv: `${namn}, återkontakt ${dag}`, en: `${namn}, recontact ${dag}` })
@@ -95,7 +129,7 @@ export function Konversation({
   /** Fokus till trådens rubrik när den hämtats: på telefon, och när raden valdes med tangentbordet. */
   fokusera?: boolean;
 }>) {
-  const { text } = useLocale();
+  const { text, locale } = useLocale();
   // Konversationernas ändpunkter har inget testläge (kropparna tar inget is_test, och Kassera,
   // Återställ och Läst saknar kropp): allt skrivande här ändrar kundens riktiga tråd. Under ett
   // kundbesök är det därför stängt, med förklaringen vid knapparna, och läsrollen skriver inget.
@@ -171,6 +205,11 @@ export function Konversation({
       ...trad.externa.map((e) => ({ slag: "extern" as const, tid: e.tid, e })),
       ...trad.samtal.map((s) => ({ slag: "samtal" as const, tid: s.tid, s }))
     ];
+    // Mötet står där det senast ändrades i loggen (förslag, bekräftelse, ombokning), annars sist.
+    if (trad.mote) {
+      const senast = [...trad.handelser].reverse().find((h) => h.typ === "mote" || h.typ === "mote_forslag" || h.typ === "mote_andrat");
+      ut.push({ slag: "mote", tid: senast?.tid ?? new Date().toISOString(), mote: trad.mote });
+    }
     return ut.sort((a, b) => new Date(a.tid).getTime() - new Date(b.tid).getTime());
   }, [trad]);
 
@@ -253,6 +292,7 @@ export function Konversation({
               {t.contact_phone ? <Lankpiller slag="telefon" varde={t.contact_phone} passiv={kontaktasInte} /> : null}
             </span>
           ) : null}
+          {trad.mote?.tid_forhandlas ? <TidForhandlas /> : null}
         </>
       }
       atgarder={<StegVal key={`${t.steg}-${t.aterkom_datum ?? ""}`} trad={trad} skriv={skriv} efter={efter} visa={setBesked} />}
@@ -295,14 +335,16 @@ export function Konversation({
     >
       <ol ref={flode} className="flex flex-col gap-3 [&>li]:scroll-mt-4" aria-label={text({ sv: "Konversationen, äldst först", en: "The conversation, oldest first" })}>
         {poster.map((p) => (
-          <li key={p.slag === "mejl" ? p.m.id : p.slag === "extern" ? p.e.nyckel : p.s.id}>
-            {p.slag === "mejl" ? (
+          <li key={p.slag === "mejl" ? p.m.id : p.slag === "extern" ? p.e.nyckel : p.slag === "mote" ? `mote-${p.mote.id}` : p.s.id}>
+            {p.slag === "mote" ? (
+              <Motekort mote={p.mote} />
+            ) : p.slag === "mejl" ? (
               p.m.typ === "kasserat" ? (
                 <Kasserat m={p.m} id={id} skriv={skriv} efter={efter} />
               ) : p.m.typ === "svar" ? (
-                <Svar body={p.m.body} tid={p.m.tid} bolag={bolag} />
+                <Svar body={p.m.body} tid={p.m.tid} bolag={bolag} person={annanAvsandare(p.m, t.contact_email)} epost={p.m.avsandare_epost ?? null} />
               ) : (
-                <Skickat m={p.m} till={t.contact_email} signatur={trad.signatur ?? null} />
+                <Skickat m={p.m} till={mottagareVid(p.m.tid, trad.handelser, t.contact_email)} signatur={trad.signatur ?? null} />
               )
             ) : p.slag === "extern" ? (
               <Meddelande
@@ -428,7 +470,7 @@ export function Konversation({
                   </>
                 ) : null}
                 <span>
-                  {handelseText(h, text)}
+                  {handelseText(h, text, locale === "en" ? "en" : "sv")}
                   <span className="text-ink-muted"> · {h.kalla === "manuell" ? text({ sv: "människa", en: "person" }) : "Iris"}</span>
                 </span>
               </span>
@@ -474,7 +516,7 @@ export function Konversation({
             brodtext={utkast.brodtext}
             svans={utkast.svans}
             signatur={trad.signatur ?? null}
-            mottagare={t.contact_email}
+            mottagare={t.svarsadress || t.contact_email}
             redigerbar
             skrivs={pagar}
             handlingar={utkast.handlingar}
@@ -519,13 +561,19 @@ export function Konversation({
   );
 }
 
-/** Deras svar: det de skrev, och citatet hopfällt (LU-008). */
-function Svar({ body, tid, bolag }: Readonly<{ body: string; tid: string | null; bolag: string }>) {
+/** Deras svar: det de skrev, och citatet hopfällt (LU-008). Har någon annan än kontakten svarat
+ *  står personens namn först och adressen under (fel 4, migration 175). */
+function Svar({ body, tid, bolag, person, epost }: Readonly<{ body: string; tid: string | null; bolag: string; person: string | null; epost: string | null }>) {
   const { text } = useLocale();
   const [visa, setVisa] = useState(false);
   const [svar, citat] = delaCitat(body);
   return (
-    <Meddelande slag="in" avsandare={text({ sv: `Svar från ${bolag}`, en: `Reply from ${bolag}` })} tid={tid}>
+    <Meddelande
+      slag="in"
+      avsandare={person ? text({ sv: `Svar från ${person}, ${bolag}`, en: `Reply from ${person}, ${bolag}` }) : text({ sv: `Svar från ${bolag}`, en: `Reply from ${bolag}` })}
+      tid={tid}
+      under={person && epost && person !== epost ? <span>{epost}</span> : undefined}
+    >
       <p className="whitespace-pre-wrap break-words text-[0.9375rem] leading-7 text-ink">{svar || text({ sv: "Svaret har ingen text.", en: "The reply has no text." })}</p>
       {citat ? (
         <>
@@ -687,6 +735,8 @@ function StegVal({
   const t = trad.trad;
   const [steg, setSteg] = useState<Steg>(t.steg);
   const [dag, setDag] = useState<string>(t.aterkom_datum?.slice(0, 10) ?? "");
+  // Möte bokat för hand (del E steg 12): tiden är frivillig. Utan tid får mötet läget Utan tid.
+  const [moteTidVal, setMoteTidVal] = useState<ISODateTimeString | undefined>(undefined);
   const [arbetar, setArbetar] = useState(false);
   const [fel, setFel] = useState<string | null>(null);
   const medDatum = MED_DATUM.has(steg);
@@ -697,7 +747,7 @@ function StegVal({
     setArbetar(true);
     setFel(null);
     try {
-      const svar = await konversationsanrop.steg(t.id, steg, medDatum ? dag || null : null);
+      const svar = await konversationsanrop.steg(t.id, steg, medDatum ? dag || null : null, steg === "mote" ? (moteTidVal ?? null) : null);
       await efter();
       const namn = text(STEG_ETIKETT[steg]);
       visa({
@@ -744,6 +794,21 @@ function StegVal({
               isDisabled={!skriv.far || arbetar}
               width="100%"
               status={saknarDatum && andrat ? { type: "error", message: text({ sv: "Återkom kräver ett datum.", en: "Follow up later needs a date." }) } : undefined}
+            />
+          </div>
+        ) : null}
+        {steg === "mote" && andrat ? (
+          <div className="w-[220px]">
+            <DateTimeInput
+              label={text({ sv: "Mötestid", en: "Meeting time" })}
+              description={text({ sv: "Frivillig. Tiden är svensk tid.", en: "Optional. The time is Swedish time." })}
+              value={moteTidVal}
+              onChange={setMoteTidVal}
+              hourFormat="24h"
+              timeIncrement={15}
+              isOptional
+              isDisabled={!skriv.far || arbetar}
+              width="100%"
             />
           </div>
         ) : null}

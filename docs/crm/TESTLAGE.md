@@ -74,6 +74,7 @@ undantag eller ta bort ett lyft.
 | Väg | Lägsta lager, spärr | Ändpunkt, spärr |
 |---|---|---|
 | Iris första mejl, uppföljningar, kampanjer, autopiloten, utskick ur listor (allt i `send_queue`) | `app/leads/scheduler.py:616` (`_process_due_item`): posten går till `awaiting_review` med regel `testlage`, godkännandet följer inte med | — (kön och schemaläggaren har ingen ändpunkt) |
+| Mötets logistik i en lead-tråd (bekräftelse med kalenderfil, Iris tidsförslag; planen 2026-12-04, del E) | Samma kö och samma spärr som raden ovan (`app/leads/scheduler.py`, `_process_due_item`): utkastet köas med `force_review` och mötesdata, och testläget, spegelmarkören, avregistreringen, Kontakta inte och begränsad behandling stoppar det som andra utskick. Mötet blir bekräftat först när mejlet gått ut, så ett stoppat utkast bekräftar ingenting | Samma ändpunkter som raden ovan |
 | Godkänn och skicka, Skicka nu, massgodkännande, kampanjutskick, konversationens Skicka | `app/leads/scheduler.py:942` (`skicka_godkant`): 403 `testlage` innan något läses | `app/api/leads.py:2376` (approve), `:2462` (skicka-nu), `:2189`, `:2207` (körningens utkast), `app/api/leads_kampanjer.py:258`, `:270`, `app/api/leads_konversationer.py:327` |
 | **Provmejl** (utkastet till en adress kunden anger, bland annat signaturens e-post, som kan vara någon annans): **spärrat i testläge** | `app/leads/provmejl.py:133` (`skicka_provmejl`) | `app/api/leads.py:2493` |
 | Supportsvar per mejl, godkända och automatiska | `app/email_pipeline/sender.py:149` (`skicka_supportsvar`): `TestlageSparr` (ett `SandningsFel`), så att autosvaret i `email_pipeline/processor.py:835` blir ett utkast i granskningskön | `app/api/drafts.py:24` (approve), och `:73` översätter `TestlageSparr` till samma 403 |
@@ -84,6 +85,14 @@ undantag eller ta bort ett lyft.
 Mejl till kunden själv går som vanligt: provperiodens påminnelser
 (`app/jobs/trial_paminnare.py:88`), notiser och inloggning (webben). Mejl till
 Snajp (`app/notifications/prioriterat_mejl.py`) går som vanligt.
+
+**Notiserna till arbetsytans egna användare går också i testläge**
+(`app/notifications/kundnotis.py`, migration 176, planen 2026-12-04 del B): de
+går bara till arbetsytans medlemmar efter deras egen inställning under
+Inställningar › Notiser, inte till någon utomstående, och har sitt eget tak (ett
+mejl per händelse och objekt, högst fem i timmen). Spegelmarkören stoppar dem
+däremot: från development går inga notiser, eftersom användarna där är
+produktionens riktiga kunder (`spegel_info`).
 
 **Utkast skapas och visas som vanligt.** Körningar, research, Skapa utkast, Skriv
 om, uppföljningar som kunden skapar, kampanjer och listutkast fungerar. Det som
@@ -107,6 +116,8 @@ och `send_guard_skal_en`) och syns i granskningskön.
 | CRM-API:ts webhookleveranser (utgående anrop) | `app/crm/webhooks.py:289` (`leverera_for_kund`): i testläge stoppas varje leverans som tas (status `misslyckad`, skälet `testlage.WEBHOOK_SKAL` i leveransloggen). När läget lyfts stoppas de som väntar (`webhooks.stoppa_vantande`, anropad FÖRE lyftet sparas; går det inte lyfts inte läget). Inget från testläget går alltså ut av sig självt; Skicka om är det nya ja:et. |
 | Egen sändningsdomän (Resend): registrera, verifiera | `app/api/sending_domains_api.py:12`, `:19` |
 | Chattwidgeten på kundens sajt och kundens chattlänkar | `app/api/chat.py:453` |
+| Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F): starta kopplingen och återanropet | `app/api/kalenderkoppling.py` (`Depends(testlage.sparr)` på `/api/kalender/kopplingar/{leverantör}/start` och `/aterkomst`). Ytan Inställningar › Kalender är låst med förklaring. Frånkopplingen har ingen spärr: den minskar alltid åtkomsten |
+| Kalenderinbjudan, flytt och avbokning i värdens kalender (del F steg 7) | `app/kalender/utskick.py` (`behandla_kon`): posten i `kalender_utskick` stoppas med regeln `testlage` och går inte ut när läget lyfts (en ny bekräftelse krävs). Spegelmarkören stoppar likadant (regeln `spegel`) |
 | Spårad webbplatslänk (tillägget `webblank`): spara adressen, provlänken | `app/api/leads.py` (`webblank_grind`, i `put_leads_erbjudanden` och `post_leads_webblank_prov`; att ta bort adressen går alltid) |
 
 **CRM-API:ts ordning.** Spärren ligger sist i `crm_v1.kraev(omfång, testlage=True)`

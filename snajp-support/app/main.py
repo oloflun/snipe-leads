@@ -43,11 +43,14 @@ from .api import (
     hjalp,
     inbox,
     integrationer,
+    kalender,
+    kalenderkoppling,
     kanaler,
     kb,
     kunskap_v1,
     keys,
     kvitton,
+    lagesbild,
     leads,
     leads_autopilot,
     leads_kampanjer,
@@ -493,6 +496,10 @@ app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
+# Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
+app.include_router(kalender.router)
+# Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F).
+app.include_router(kalenderkoppling.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
 # Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
@@ -520,6 +527,9 @@ app.include_router(admin_kunddata.router)
 # och adminens undantag och provperiodsstart.
 app.include_router(testlage_api.router)
 app.include_router(testlage_api.admin)
+# Hjälpens tal ur kundens egna data (planen 2026-12-04 del K): den signerade
+# lägesbilden, under kundens nyckel och utanför hjälpens vägar.
+app.include_router(lagesbild.router)
 # Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
 app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)

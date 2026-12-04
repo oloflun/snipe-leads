@@ -49,10 +49,65 @@ _pagaende: set[asyncio.Task] = set()
 # -- Formerna ut ---------------------------------------------------------------
 
 
-def kundvy(arende: dict[str, Any]) -> dict[str, Any]:
+def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """Den kodande agentens förlopp som kunden ser det (planen 2026-12-04 del L4): bara
+    vilket försök det är, hur många som finns, och om rättningen ligger i en
+    förhandsvisning. Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
+    ärende som en människa stoppat (då är det hennes besked som gäller)."""
+    from ..ka import tillstand
+
+    if not varv or tillstand.ar_stoppat(varv):
+        return None
+    aktuellt = tillstand.aktuellt(varv) or {}
+    rattningar = [v for v in varv if v.get("slag") != "aterstallning"]
+    return {
+        "forsok": len(rattningar) or 1,
+        "av": tillstand.KUNDTAK,
+        "i_forhandsvisning": aktuellt.get("lage") == "hos_kunden",
+        "aterstalls": aktuellt.get("slag") == "aterstallning" and aktuellt.get("lage") not in tillstand.SLUTLAGEN,
+    }
+
+
+def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Varvens spår för plattformsadmin. Underlaget följer inte med i listan, bara att det
+    finns; bilderna bara som antal (de ligger i Snajps lagring)."""
+    return [
+        {
+            "varv": v["varv"],
+            "slag": v.get("slag"),
+            "lage": v["lage"],
+            "granskarvarv": v.get("granskarvarv") or 0,
+            "gren": v.get("gren"),
+            "andringsbegaran": v.get("andringsbegaran"),
+            "version": v.get("version"),
+            "grind": v.get("grind_utslag"),
+            "granskare": v.get("granskare_utslag"),
+            "bilder": len(v.get("bilder") or []),
+            "har_underlag": v.get("underlag") is not None,
+            "forhandsvisning_url": v.get("forhandsvisning_url"),
+            "eskalering": v.get("eskalering"),
+            "created_at": v.get("created_at"),
+            "updated_at": v.get("updated_at"),
+        }
+        for v in varv or []
+    ]
+
+
+async def varv_per_arende(storage, arenden: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Varven för ärendena i en fråga, per ärende."""
+    if not arenden:
+        return {}
+    ut: dict[str, list[dict[str, Any]]] = {}
+    for v in await storage.list_ka_varv(arende_ids=[a["id"] for a in arenden]):
+        ut.setdefault(v["arende_id"], []).append(v)
+    return ut
+
+
+def kundvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Det rapportören ser: läget, sitt eget första fält och de händelser som
     är märkta för kunden. Inga interna anteckningar, ingen aktör."""
     return {
+        "ka": kavy_kund(varv),
         "id": arende["id"],
         "nummer": arende["nummer"],
         "status": arende["status"],
@@ -76,12 +131,15 @@ def _ar_demoforfragan(arende: dict[str, Any]) -> bool:
     return ar_demoforfragan(arende)
 
 
-def adminvy(arende: dict[str, Any]) -> dict[str, Any]:
+def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
-    vy = kundvy(arende)
+    vy = kundvy(arende, varv)
     vy.update(
         {
+            # Källan (migration 183) och den kodande agentens spår (planen del L4).
+            "kalla": arende.get("kalla") or "system",
+            "ka_varv": kavy_admin(varv),
             "rapportor_user_id": arende["rapportor_user_id"],
             "rapportor_namn": arende.get("rapportor_namn"),
             "kund_workspace_id": arende["kund_workspace_id"],
@@ -92,6 +150,9 @@ def adminvy(arende: dict[str, Any]) -> dict[str, Any]:
             "hande": arende["hande"],
             "vantade": arende.get("vantade") or "",
             "har_bild": bool(arende.get("har_bild")),
+            # Lägesbilden (migration 180): paket, tillägg, roll och sidans val när
+            # felet rapporterades. Bara uppräkningar; kunden ser den inte i sin vy.
+            "lage": arende.get("lage"),
             # En demoförfrågan från /boka-demo (app/demoforfragan.py), inte en felrapport:
             # adminytan räknar den för sig och stänger den utan meddelande till någon kund.
             "demoforfragan": _ar_demoforfragan(arende),
@@ -193,7 +254,8 @@ async def lista_arenden(
     """Rapportörens egna ärenden, nyast först. Filtret sitter här och i
     lagringens fråga; en annan användare i samma arbetsyta ser ingenting."""
     arenden = await request.app.state.storage.list_plattformsarenden(rapportor_user_id=_rapportor(rapportor))
-    return {"arenden": [kundvy(a) for a in arenden]}
+    varv = await varv_per_arende(request.app.state.storage, arenden)
+    return {"arenden": [kundvy(a, varv.get(a["id"])) for a in arenden]}
 
 
 @router.post("/api/plattformsarenden/{arende_id}/svar")
@@ -217,7 +279,7 @@ async def svara_pa_arende(
     )
     if arende is None:
         raise await _forklara_nej(storage, arende_id, rapportor)
-    return kundvy(arende)
+    return kundvy(arende, (await varv_per_arende(storage, [arende])).get(arende["id"]))
 
 
 @router.post("/api/plattformsarenden/{arende_id}/utslag")
@@ -229,7 +291,9 @@ async def utslag_pa_arende(
 ) -> dict:
     """Kundens svar på "Fungerade det?". Bara i läget redo_att_testa. Ja ger
     kund_godkand (information, aldrig ett godkännande som släpper något), nej
-    ger rattning_pagar med kommentaren som händelse och samma nummer."""
+    ger rattning_pagar med kommentaren som händelse och samma nummer. "Det
+    blev sämre" (`blev_samre`) är ett nej med händelsen `utslag_samre`, som
+    dirigenten gör till en återställning (del L)."""
     kraev_uuid(arende_id, "Ärendet")
     rapportor = _rapportor(payload.rapportor_user_id)
     kommentar = (payload.kommentar or "").strip() or None
@@ -239,8 +303,11 @@ async def utslag_pa_arende(
         status="kund_godkand" if payload.fungerar else "rattning_pagar",
         kraver_status=("redo_att_testa",),
         rapportor_user_id=rapportor,
-        handelse={"typ": "utslag", "meddelande": kommentar, "synlig_for_kund": True, "aktor": "kund"},
+        handelse={
+            "typ": "utslag_samre" if payload.blev_samre else "utslag", "meddelande": kommentar,
+            "synlig_for_kund": True, "aktor": "kund",
+        },
     )
     if arende is None:
         raise await _forklara_nej(storage, arende_id, rapportor)
-    return kundvy(arende)
+    return kundvy(arende, (await varv_per_arende(storage, [arende])).get(arende["id"]))

@@ -1023,6 +1023,54 @@ Referens: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
 Test: snajp-support/tests/leads/test_utkastfacit_2026_10_16.py
 Införd: 2026-10-16 · Upphävs endast genom waiver
 
+### INV-SVAR-001 — En avregistrering spärrar alltid avsändarens adress
+När ett svar på ett utskick klassas som avregistrering, eller som ett andra nej,
+spärrar `app/leads/svar.py:hantera_prospektsvar` mejlets avsändare
+(`avsandare_epost`, migration 175) och trådens ursprungliga adress
+(prospektets kontaktadress), vilken adress avsändaren än har: en kollega på
+bolagets domän, en gratisadress, en funktionsadress eller en främmande domän.
+Prövningen i `app/leads/svarsadress.py:prova` avgör bara om avsändaren blir
+trådens svarsadress (vart Iris svar går), aldrig om den som bad om att slippa
+spärras. Varför: fel 4 i Antons genomgång 2026-12-03. En annan person än
+kontakten svarade, och en avregistrering hade spärrat kontaktens adress i
+stället för den som bad om det.
+Test: snajp-support/tests/invariants/test_inv_svar_001.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-MOTE-002 — Ett möte blir bekräftat bara genom leads/moten.py, av koden eller av en människa
+Läget `bekraftad` på ett möte (`lead_moten`, migration 179) sätts bara av
+`app/leads/moten.py:_bekrafta`, i tre fall som koden själv prövar (prospektet
+tackar ja till en tid vi skickat, vi bekräftar i ett skickat mejl prospektets
+exakta tid, eller en tid inom prospektets fönster) eller av en människa
+(`bekrafta_manuellt`, sättet `manuell`). Ingen annan modul skriver mötet i
+lagringen (`skapa_mote`, `uppdatera_mote`), och modellens egen uppskattning av
+hur säker den är används aldrig som grind: en utläst tid godtas bara när
+kodens tolk (`leads/tidsuttryck.py`) och modellen ger samma tid
+(`moten.prova_utlast_tid`). Ett utkast som inte skickats bekräftar ingenting.
+Varför: Antons beställning 2026-12-04 ("systemet ska automatiskt identifiera
+och registrera ett bekräftat bokat möte från konversationen"), och fel tid är
+värre än ingen tid. INV-MOTE-001 är reserverad för kalenderutskicken (del F).
+Test: snajp-support/tests/invariants/test_inv_mote_002.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-MOTE-001 — Bara kalender/utskick.py skapar, flyttar eller ställer in en händelse med deltagare
+En händelse i en användares kalender som når en deltagare (inbjudan, flytt,
+avbokning) skapas, ändras och tas bort bara av `app/kalender/utskick.py`, och
+bara efter samma spärrar som ett mejlutskick: testläget, spegelmarkören,
+mottagarens spärrar (`scheduler.mottagarens_sparrar`: begränsad behandling,
+spärrad domän och organisationsnummer, exempelbolag, arkiverade och avslutade
+leads) och avregistreringen och Kontakta inte. Ingen annan modul anropar
+leverantörens `skapa_handelse`, `flytta_handelse` eller `stall_in_handelse`. Hos Google står
+`sendUpdates` (det som når deltagaren) bara i de tre anropen, och hos Microsoft
+står deltagarna bara i anropet som skapar mötet. Händelsen skapas när en
+människa godkänt bekräftelsen och före att den går ut, så att mejlets löfte om
+en inbjudan är sant.
+Varför: inbjudan går från användarens egen kalender, utanför Snajps sändväg,
+och skulle annars nå också den som bett att inte bli kontaktad (planen
+2026-12-04, del F steg 7).
+Test: snajp-support/tests/invariants/test_inv_mote_001.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
 ### INV-AI-001 — Ett supportsvar som skickas utan mänsklig granskning bär en kodskriven AI-upplysning
 `app/email_pipeline/processor.process_email` lägger `AI_UPPLYSNING` sist i varje
 autosvar (`med_ai_upplysning`, efter signaturen, aldrig dubblerad) innan
@@ -1315,6 +1363,38 @@ med en egen grind, eller ingen, hade öppnat plattformsärendena för varje kund
 eller hjälpens agent för varje nyckel.
 Test: snajp-support/tests/invariants/test_inv_hjalp_002.py
 Införd: 2026-11-25 · Upphävs endast genom waiver
+
+### INV-HJALP-003 — Hjälpens artiklar bär ingen kod, inga hemligheter och inga kunder
+Varje artikel i hjälpens tre källor (`snajp-support/app/tenants/snajp_kb.py`,
+`snajp_hjalp.py` och `snajp_hjalp_crm.py`, med skelettet ur funktionsgrafen som
+agenten får det) är fri från källsökvägar och filändelser, interna ändpunkter
+(allt under `/api/` utom det publika `/api/crm/v1`), namn på miljövariabler,
+tabellnamn och migrationsnummer, invarianternas id, ord ur
+webbplatsbedömningen, belopp och kundnamn ur testets lista. En träff rättas i
+artikeln; ett undantag läggs aldrig in för att komma förbi. Testet visar också
+att varje spärr fäller en planterad rad.
+Varför: allt i hjälpens kunskapsbas ska räknas som läsbart för en utomstående.
+Registreringen är öppen, varje inloggad når hjälpen, en kund kan få en artikel
+återgiven ordagrant, och Snajps marknadsartiklar läses av den anonyma chatten
+(planen 2026-12-04 del J2 steg 11, underlag 4 § 4). Koden ska aldrig finnas
+där, i stället för att stå bakom en grind.
+Test: snajp-support/tests/invariants/test_inv_hjalp_003.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-HJALP-004 — Kundens tal till hjälpen bär bara uppräkningar, heltal och tider
+Lägesbilden som korsar gränsen mellan kundens nyckel och hjälpens
+(`snajp-support/app/hjalp_lagesbild.py: Lagesbild`, planen 2026-12-04 del K)
+består bara av uppräkningar av text, heltal och tider, också i inbäddade
+modeller och listor, och okända fält är förbjudna. Ett textfält, ett sant eller
+falskt, ett fritt objekt eller `Any` fäller testet, och testet visar att ett
+planterat fält fälls.
+Varför: bilden signeras på kundens sida och läses av hjälpens gemensamma kund,
+som alla kunder delar. Ett textfält vore en väg för namn, adresser, kundmejl
+eller en instruktion till agenten. Hjälpens vägar rör fortfarande aldrig
+kundens nyckel (INV-HJALP-001 och 002): talen hämtas på kundens egen väg och
+lämnas vidare orörda.
+Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
 
 ## Roadmap
 

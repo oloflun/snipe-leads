@@ -353,7 +353,7 @@ async def test_adminens_demolista_bar_mottagarens_adress_men_inga_webbplatsbesok
     svar = await demolankslage(storage, TENANT)
     (rad,) = svar["besokare"]
     assert rad["epost"] == "anna@mottagarbolaget.test"
-    assert svar["totalt"] == {"lankar": 1, "klickade": 1, "besokta": 0}
+    assert svar["totalt"] == {"lankar": 1, "klickade": 1, "besokta": 0, "konton": 0}
 
 
 def test_gamla_tider_raknas_inte_in_i_fonstren():

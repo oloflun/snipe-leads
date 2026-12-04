@@ -564,6 +564,30 @@ class Settings(BaseSettings):
     # Hjälpsamtalet och plattformsärendena svarar 404 för varje nyckel vars
     # tenant inte har den här sluggen (app/api/hjalp.py).
     hjalp_tenant_slug: str = "snajp-hjalp"
+    # Hjälpens tal ur kundens egna data (planen 2026-12-04 del K, app/hjalp_lagesbild.py):
+    # nyckeln som signerar och prövar lägesbilden. Tom = ingen lägesbild skickas och
+    # ingen godtas; hjälpen svarar då som förut, utan tal. Env: HJALP_LAGESBILD_NYCKEL.
+    hjalp_lagesbild_nyckel: str = ""
+    # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
+    # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
+    # GitHub, Claude och Railway finns, och sådana är inte byggda. Env: KA_PA.
+    ka_pa: bool = False
+    # De riktiga motparterna (app/ka/motparter.py, riktiga_motparter): tomma i varje miljö.
+    # Skrivna mot dokumentationen, inte prövade. Utan alla värden byggs inga motparter.
+    # Env: KA_CLAUDE_KODARE_URL, KA_CLAUDE_KODARE_NYCKEL, KA_CLAUDE_GRANSKARE_URL,
+    # KA_CLAUDE_GRANSKARE_NYCKEL, KA_CLAUDE_BETA, KA_GITHUB_REPO, KA_GITHUB_NYCKEL,
+    # KA_GRANSKARE_GITHUB_LOGIN, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL, KA_APPENS_URSPRUNG.
+    ka_claude_kodare_url: str = ""
+    ka_claude_kodare_nyckel: str = ""
+    ka_claude_granskare_url: str = ""
+    ka_claude_granskare_nyckel: str = ""
+    ka_claude_beta: str = ""
+    ka_github_repo: str = ""
+    ka_github_nyckel: str = ""
+    ka_granskare_github_login: str = ""
+    ka_railway_projekt: str = ""
+    ka_railway_nyckel: str = ""
+    ka_appens_ursprung: str = ""
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)
@@ -719,6 +743,20 @@ class Settings(BaseSettings):
     # app/integrationer/hemligheter.py) — hellre ett tydligt fel vid
     # konfigureringen än en klartextnyckel i databasen.
     integration_nyckel: str = ""
+    # Kalenderkopplingen (planen 2026-12-04, del F, app/kalender/). Klienterna
+    # hos Microsoft (Entra) och Google (Cloud) för BACKENDENS del av flödet:
+    # bytet av kod mot nycklar och förnyelsen. Hemligheterna finns bara här,
+    # aldrig i webben (DEPLOY.md § Kalenderkopplingen). Tomt id = leverantören
+    # erbjuds inte. Återanropet är PUBLIK_BAS_URL + /api/kalender/aterkomst/<leverantör>.
+    kalender_microsoft_klient_id: str = ""
+    kalender_microsoft_klienthemlighet: str = ""
+    kalender_google_klient_id: str = ""
+    kalender_google_klienthemlighet: str = ""
+    # Den påhittade leverantören (app/kalender/pahittad.py): lokalt och i
+    # testsviten ("1" eller "true"). Gäller aldrig i en miljö med riktig
+    # kunddata, vad som än står här. Text och inte bool, så att ett tomt värde
+    # (testsvitens conftest) betyder av i stället för ett startfel.
+    kalender_pahittad: str = ""
     # Den här tjänstens EGEN publika adress — dit Meta, Slack och Microsoft
     # skickar kanalernas webhooks (app/api/kanaler.py). Railway sätter
     # RAILWAY_PUBLIC_DOMAIN själv; API_PUBLIK_URL vinner om den är satt.

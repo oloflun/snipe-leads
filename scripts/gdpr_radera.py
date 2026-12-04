@@ -189,6 +189,9 @@ KASKAD = [
     ("lead_samtal", f"prospect_id in ({_PROSPEKT})", "prospects"),
     # Konversationens händelser (149): ett mejl utanför Snajp bär sin text i detalj.
     ("lead_handelser", f"prospect_id in ({_PROSPEKT})", "prospects"),
+    # Mötet (179): deltagarens namn och adress, och förhandlingens ordagranna uttryck.
+    ("lead_moten", f"prospect_id in ({_PROSPEKT})", "prospects"),
+    ("lead_mote_tider", f"mote_id in (select id from lead_moten where prospect_id in ({_PROSPEKT}))", "prospects"),
     ("ss_customer_identifiers", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_tickets", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_conversations", f"ticket_id in ({_ARENDE})", "ss_customers"),
@@ -197,6 +200,23 @@ KASKAD = [
     ("ss_chat_state", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_channel_contacts", f"customer_id in ({_KUND})", "ss_customers"),
     ("plattformsarende_handelser", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
+    # Den kodande agentens varv (183): underlaget är tvättat men kan bära rester av kundens text.
+    ("ka_varv", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
+]
+
+#: Adressen står i en rad som hör till någon annan, och bara kolumnerna nollas
+#: (tredje fältet är `set`-delen). Den som svarat på ett utskick i stället för
+#: kontakten (migration 175): tråden och svaret hör till leadet, men avsändaren
+#: och trådens svarsadress är personens. Svarets text söks med --fritext
+#: (outreach_messages i FRITEXT). Nollas FÖRE raderingsslingan, med samma
+#: villkor som sökningen.
+NOLLAS = [
+    ("outreach_messages", "avsandare_epost",
+     "avsandare_epost = null, avsandare_namn = null, rfc_message_id = null",
+     "Avsändaren på ett svar på ett utskick, när någon annan än kontakten svarade, och svarets "
+     "Message-ID (migration 178)."),
+    ("outreach_threads", "svarsadress", "svarsadress = null, svarsnamn = null",
+     "Trådens svarsadress: dit svaren gick när personen svarat i stället för kontakten."),
 ]
 
 #: Hittas och lämnas ut, men raderas INTE av skriptet: kräver manuellt beslut.
@@ -210,6 +230,9 @@ MANUELLT = [
     ("leads_job_ledger", f"prospect_id in ({_PROSPEKT})",
      "Jobbliggaren. prospect_id saknar främmande nyckel och blir hängande; korning kan bära namn."),
     ("trial_paminnelser", "skickad_till", "Provperiodspåminnelse till kontots adress. Hör till kontot (admin_cleanup)."),
+    ("kalenderkopplingar", "konto_epost",
+     "Användarens kopplade kalender (migration 181): kontots adress och krypterade nycklar. Hör till kontot: "
+     "raderas när användaren kopplar från, lämnar arbetsytan eller kontot raderas (kaskad från auth.users)."),
     ("platform_admin_bootstrap", "email", "Plattformsadmin. Hör till kontoflödet."),
     ("ss_customer_details", "faktureringsmejl", "Kundens faktureringsuppgifter. Avtal och fakturering — beslut per kund."),
     ("ss_mailboxes", "address", "Kundens kopplade brevlåda. Kopplas bort i kundens inställningar."),
@@ -316,7 +339,29 @@ def _sok(cur, epost: str) -> dict[str, int]:
             # "okänd tabell", vilket dolde att kartan var fel.
             cur.connection.rollback()
             fynd[tabell] = -2
+    for tabell, kolumn, *_ in NOLLAS:
+        nyckel, villkor = _nollnyckel(tabell, kolumn), _villkor(kolumn)
+        try:
+            cur.execute(f"select count(*) from {tabell} where {villkor}", _param(villkor, epost))
+            fynd[nyckel] = cur.fetchone()[0]
+        except psycopg2.errors.UndefinedTable:
+            cur.connection.rollback()
+            fynd[nyckel] = -1
+        except psycopg2.errors.UndefinedColumn:
+            # Migration 175 inte körd i miljön, eller kartan fel: samma regel som ovan.
+            cur.connection.rollback()
+            fynd[nyckel] = -2
     return fynd
+
+
+def _nollnyckel(tabell: str, kolumn: str) -> str:
+    """NOLLAS-radernas nyckel i fynden: tabellen står redan i KASKAD."""
+    return f"{tabell}.{kolumn}"
+
+
+def _nollade_kolumner(satt: str) -> list[str]:
+    """`a = null, b = null` -> [a, b]: det som lämnas ut ur en rad som nollas."""
+    return [del_.split("=")[0].strip() for del_ in satt.split(",")]
 
 
 def _fritext(cur, epost: str) -> dict[str, list]:
@@ -342,6 +387,15 @@ def _export(cur, epost: str) -> dict:
         try:
             cur.execute(f"select to_jsonb(t) from {tabell} t where {villkor}", _param(villkor, epost))
             ut[tabell] = [rad[0] for rad in cur.fetchall()]
+        except psycopg2.Error:
+            cur.connection.rollback()
+    for tabell, kolumn, satt, _ in NOLLAS:
+        # Bara personens kolumner: resten av raden hör till leadet.
+        villkor = _villkor(kolumn)
+        falt = ", ".join(f"'{k}', t.{k}" for k in ["id", *_nollade_kolumner(satt)])
+        try:
+            cur.execute(f"select jsonb_build_object({falt}) from {tabell} t where {villkor}", _param(villkor, epost))
+            ut[_nollnyckel(tabell, kolumn)] = [rad[0] for rad in cur.fetchall()]
         except psycopg2.Error:
             cur.connection.rollback()
     return ut
@@ -501,6 +555,11 @@ def main() -> int:
                 if lista is KASKAD:
                     beskrivning = f"(från {beskrivning})"
                 print(f"    {tabell:<28} {markering:<16} {beskrivning}")
+        print("  Nollas med --radera (raden står kvar, den hör till leadet):")
+        for tabell, kolumn, _, beskrivning in NOLLAS:
+            antal = fynd.get(_nollnyckel(tabell, kolumn), -1)
+            markering = "FEL: kolumn" if antal == -2 else "okänd tabell" if antal < 0 else f"{antal} rader"
+            print(f"    {_nollnyckel(tabell, kolumn):<28} {markering:<16} {beskrivning}")
 
         if any(v == -2 for v in fynd.values()):
             print(
@@ -579,6 +638,15 @@ def main() -> int:
         )
         if cur.rowcount:
             print(f"  suppressions: kopplade loss {cur.rowcount} rader så de överlever")
+
+        # Den som svarat i stället för kontakten (migration 175): avsändaren och
+        # trådens svarsadress nollas, tråden och svaret står kvar hos leadet.
+        for tabell, kolumn, satt, _ in NOLLAS:
+            if fynd.get(_nollnyckel(tabell, kolumn), -1) <= 0:
+                continue
+            villkor = _villkor(kolumn)
+            cur.execute(f"update {tabell} set {satt} where {villkor}", _param(villkor, args.epost))
+            print(f"  {_nollnyckel(tabell, kolumn)}: nollade {cur.rowcount} rader")
 
         totalt = 0
         for tabell, kolumn, _ in TABELLER:

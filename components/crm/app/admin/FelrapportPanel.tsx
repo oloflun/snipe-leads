@@ -32,9 +32,21 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Prick, useSmal } from "@/components/crm/app/kit";
 import { ADMIN, a } from "@/lib/admin/sprak";
-import { aktorNyckel, atgard, atgarderFor, statuskropp, validera, type AdminArende, type AtgardId, type Valideringsfel } from "@/lib/admin/plattformsarenden";
+import {
+  aktorNyckel,
+  atgard,
+  atgarderFor,
+  kaKanStoppas,
+  statuskropp,
+  validera,
+  KA_SLUTLAGEN,
+  type AdminArende,
+  type AtgardId,
+  type KaVarv,
+  type Valideringsfel
+} from "@/lib/admin/plattformsarenden";
 import { lageston } from "@/lib/crm/adminfelrapporter";
-import { bytLage, hamtaBild } from "@/lib/crm/adminfelrapportanrop";
+import { bytLage, hamtaBild, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
 import { CrmFel } from "@/lib/crm/api";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
@@ -216,6 +228,8 @@ export function FelrapportPanel({
                       </div>
                     ) : null}
 
+                    {demo ? null : <KodandeAgenten key={arende.id} arende={arende} uppdatera={uppdatera} />}
+
                     <Handelser arende={arende} />
 
                     {/* Lägesbytet. Fälten här, knappen i foten. */}
@@ -342,6 +356,114 @@ function Bild({ arendeId }: Readonly<{ arendeId: string }>) {
           <Button size="sm" variant="secondary" label={a("frVisaBild", locale)} isLoading={bild.lage === "hamtar"} onClick={() => void hamta()} />
         </div>
       )}
+    </section>
+  );
+}
+
+/** Ett varvläge eller en eskaleringskod med adminytans ord. En okänd kod visas som den kom. */
+function kaText(prefix: "frKaLage_" | "frKaEsk_", varde: string, locale: Locale): string {
+  const nyckel = `${prefix}${varde}`;
+  return nyckel in ADMIN ? a(nyckel, locale) : varde;
+}
+
+function kaTon(lage: KaVarv["lage"]): Parameters<typeof Prick>[0]["ton"] {
+  if (lage === "eskalerad" || lage === "stoppad" || lage === "aterstalld") return "ockra";
+  if (lage === "lost") return "mossa";
+  if (lage === "hos_kunden") return "bla";
+  return KA_SLUTLAGEN.includes(lage) ? "mineral" : "bla";
+}
+
+/**
+ * Den kodande agentens spår för ärendet (planen 2026-12-04 del L4): ett varv per rad med
+ * läget, grindens och granskarens utslag, bilderna och förhandsvisningen, och knappen som
+ * stoppar agenten. Inga kunders ord: underlaget visas inte, bara att det finns.
+ */
+function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; uppdatera: (nytt: AdminArende) => void }>) {
+  const { locale } = useLocale();
+  const [stoppar, setStoppar] = useState(false);
+  const [fel, setFel] = useState(false);
+  const varv = [...(arende.ka_varv ?? [])].sort((x, y) => x.varv - y.varv);
+  async function stoppa() {
+    setStoppar(true);
+    setFel(false);
+    try {
+      uppdatera(await stoppaAgenten(arende.id));
+    } catch {
+      setFel(true);
+    } finally {
+      setStoppar(false);
+    }
+  }
+  return (
+    <section aria-labelledby={`fr-ka-${arende.id}`} className="flex flex-col gap-2">
+      <h3 id={`fr-ka-${arende.id}`} className="text-[0.875rem] font-semibold text-ink">
+        {a("frKa", locale)}
+      </h3>
+      {arende.kalla !== "kund" ? (
+        <p className="text-[0.8125rem] text-ink-muted">{a("frKaSystem", locale)}</p>
+      ) : varv.length === 0 ? (
+        <p className="text-[0.8125rem] text-ink-muted">{a("frKaIngen", locale)}</p>
+      ) : (
+        <ol className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]">
+          {varv.map((v) => (
+            <li key={v.varv} className="flex min-w-0 flex-col gap-1 py-2.5">
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                <Prick ton={kaTon(v.lage)} />
+                <span className="text-[0.875rem] font-semibold text-ink">
+                  {a("frKaVarv", locale)} {v.varv}
+                  {v.slag === "aterstallning" ? ` · ${a("frKaAterstallning", locale)}` : ""}
+                </span>
+                <Badge variant={kaTon(v.lage) === "ockra" ? "yellow" : kaTon(v.lage) === "mossa" ? "green" : "neutral"} label={kaText("frKaLage_", v.lage, locale)} />
+              </span>
+              <span className="break-words text-[0.8125rem] text-ink2">
+                {[
+                  v.andringsbegaran ? `${a("frKaAndring", locale)} #${v.andringsbegaran}` : null,
+                  v.grind ? a(v.grind.godkand ? "frKaGrindOk" : "frKaGrindNej", locale) : null,
+                  v.granskare ? `${a("frKaGranskare", locale)}: ${v.granskare.beslut}` : null,
+                  v.granskarvarv ? `${a("frKaGranskarvarv", locale)} ${v.granskarvarv}` : null,
+                  v.bilder ? `${a("frKaBilder", locale)}: ${v.bilder}` : null
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {v.grind && !v.grind.godkand && v.grind.brister.length > 0 ? (
+                <span className="break-all font-mono text-[0.75rem] text-ink-muted">
+                  {v.grind.brister
+                    .slice(0, 5)
+                    .map((b) => `${b.regel}: ${b.var}`)
+                    .join(" · ")}
+                </span>
+              ) : null}
+              {v.eskalering ? (
+                <span className="text-[0.8125rem] text-ink">
+                  {a("frKaEskalering", locale)}: {kaText("frKaEsk_", v.eskalering, locale)}
+                </span>
+              ) : null}
+              {v.forhandsvisning_url ? (
+                <span>
+                  <Button size="sm" variant="ghost" label={a("frKaForhandsvisning", locale)} endContent={<Icon icon={ExternalLink} size="sm" />} href={v.forhandsvisning_url} target="_blank" />
+                </span>
+              ) : null}
+              <span className="text-[0.75rem] text-ink-muted">
+                <Timestamp value={v.updated_at} format="relative" />
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {kaKanStoppas(arende) ? (
+        <div className="flex flex-col gap-1.5 pt-1">
+          <span>
+            <Button size="sm" variant="secondary" label={a(stoppar ? "frKaStoppar" : "frKaStoppa", locale)} isLoading={stoppar} onClick={() => void stoppa()} />
+          </span>
+          <p className="text-[0.75rem] text-ink-muted">{a("frKaStoppaForklaring", locale)}</p>
+          {fel ? (
+            <p role="alert" className="text-[0.8125rem] text-ink">
+              {a("frKaStoppFel", locale)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

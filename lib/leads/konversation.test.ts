@@ -3,7 +3,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { delaCitat, senasteSvar, type KonversationsMejl } from "./konversation.ts";
+import { annanAvsandare, delaCitat, mottagareVid, senasteSvar, type KonversationsMejl } from "./konversation.ts";
 
 test("svar utan citat är hela texten", () => {
   assert.deepEqual(delaCitat("Hej!\n\nLåter bra, ring mig.\n"), ["Hej!\n\nLåter bra, ring mig.", ""]);
@@ -40,4 +40,34 @@ test("senaste svaret är det sista inkomna", () => {
   assert.equal(senasteSvar(k)?.id, "3");
   assert.equal(senasteSvar(undefined), null);
   assert.equal(senasteSvar([k[0]]), null);
+});
+
+test("ett svar från en annan person än kontakten visar avsändarens namn, annars adressen", () => {
+  assert.equal(annanAvsandare({ avsandare_epost: "sara.prov@bolag.test", avsandare_namn: "Sara Prov" }, "info@bolag.test"), "Sara Prov");
+  assert.equal(annanAvsandare({ avsandare_epost: "sara.prov@bolag.test", avsandare_namn: null }, "info@bolag.test"), "sara.prov@bolag.test");
+  assert.equal(annanAvsandare({ avsandare_epost: "INFO@bolag.test", avsandare_namn: "Info" }, "info@bolag.test"), null);
+  assert.equal(annanAvsandare({}, "info@bolag.test"), null);
+});
+
+test("vårt mejl visar den adress det gick till: svarsadressen efter att den sattes, annars kontakten", () => {
+  const kontakt = "info@bolag.test";
+  const handelser = [
+    { typ: "svar", tid: "2026-12-01T10:00:00Z", detalj: {} },
+    { typ: "svar", tid: "2026-12-02T10:00:00Z", detalj: { svarsadress: true, avsandare_epost: "sara@bolag.test" } },
+    { typ: "svar", tid: "2026-12-03T10:00:00Z", detalj: { annan_adress: "funktionsadress", avsandare_epost: "ekonomi@bolag.test" } },
+    { typ: "svar", tid: "2026-12-05T10:00:00Z", detalj: { svarsadress: true, avsandare_epost: "per@bolag.test" } }
+  ];
+  assert.equal(mottagareVid("2026-11-30T10:00:00Z", handelser, kontakt), kontakt);
+  assert.equal(mottagareVid("2026-12-02T12:00:00Z", handelser, kontakt), "sara@bolag.test");
+  assert.equal(mottagareVid("2026-12-04T12:00:00Z", handelser, kontakt), "sara@bolag.test");
+  assert.equal(mottagareVid("2026-12-06T12:00:00Z", handelser, kontakt), "per@bolag.test");
+  assert.equal(mottagareVid(null, handelser, kontakt), kontakt);
+  assert.equal(mottagareVid("2026-12-06T12:00:00Z", [], null), null);
+  // Ett svar som modellen sedan klassade som autosvar bytte aldrig adressen.
+  const autosvar = [
+    ...handelser,
+    { typ: "svar", tid: "2026-12-07T10:00:00Z", detalj: { svarsadress: true, avsandare_epost: "borta@bolag.test" } },
+    { typ: "klassad", tid: "2026-12-07T10:00:01Z", detalj: { klass: "autosvar" } }
+  ];
+  assert.equal(mottagareVid("2026-12-08T12:00:00Z", autosvar, kontakt), "per@bolag.test");
 });

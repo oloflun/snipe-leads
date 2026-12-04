@@ -181,7 +181,7 @@ sämre i varningsfärg).
   dag. Korten Väntar på dig (uppgifter ur CRM:et och hos Iris den närmaste veckan), Leads (veckograf
   och senaste körningen) och Support (veckograf och andelen agenten besvarade). Under dem står
   kundstockens fyra paneler som i version 2, oförändrade: Bolag per relation, Senaste synkarna (med
-  förlopp), Största orterna och Senast ändrade. Utan en produkt fyller Att rätta och Personer raden.
+  förlopp), Största orterna och Senast hos kunderna. Utan en produkt fyller Att rätta och Personer raden.
   **Ett nytt kort läggs till bredvid de godkända, det ersätter dem aldrig.**
   Utan tillägget Snajp CRM (K1, 2026-11-29, inte sett av Anton än) hämtas och visas inget ur CRM:et:
   raden bär Svar från leads, Utkast att granska, Möten bokade och Uppgifter i dag (med Support tar
@@ -426,7 +426,9 @@ Allt är riktiga tal ur API:t; förhandsvisningen har påhittade bolag.
    anslutning, utfall i klartext, relativ tid. En pågående körning har förloppsstapel.
 5. **Störst orter:** liggande staplar med rundade ändar för de sex vanligaste orterna.
    Räknas ur högst 500 hämtade bolag; är registret större står det i kortets fot.
-6. **Senast ändrade:** fem bolag som postchips med relation och tid. Öppnar panelen.
+6. **Senast hos kunderna** (förut Senast ändrade, utökad 2026-12-04, del I steg 5): fem bolag där något
+   senast hänt, med tidslinjens ikon och mening (ett svar till Iris, ett bokat möte, ett ärende, en
+   ändring), relation och tid. Postchipet öppnar panelen.
 
 Diagram ritas med `recharts` (finns redan i repot) eller ren SVG, i tokens. Läs
 `Skill(dataviz)` först. Astryx egna diagram är förhandsutgåvor och används inte.

@@ -487,6 +487,101 @@ glömmer. Följden är i värsta fall ett extra mejl, aldrig ett uteblivet — o
 två ställen där dubbletter annars skulle bli många dedupliceras dessutom mot
 databasen.
 
+## Kalenderkopplingen (Microsoft 365 och Google) ▸ Anton
+
+Byggd 2026-12-05 (planen 2026-12-04, del F) och prövad mot en påhittad
+leverantör, **inte mot Microsoft eller Google**. Ingen leverantör erbjuds förrän
+dess klient är satt på **backendens** tjänst (`api`) i miljön. Klienthemligheten
+finns bara i backenden. Webben (`web`) får bara klientens id, som inte är hemligt,
+för sidan för IT-administratören (`/kalender-for-it`): `KALENDER_MICROSOFT_KLIENT_ID`
+och `KALENDER_GOOGLE_KLIENT_ID`, samma värden som i backenden. Utan dem visar sidan
+vart man skriver i stället för länken.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `KALENDER_MICROSOFT_KLIENT_ID` | Appregistreringens Application (client) ID | Entra, appregistreringen för flera organisationer (`docs/kalender/verifiering/checklista-microsoft.md`) |
+| `KALENDER_MICROSOFT_KLIENTHEMLIGHET` | En klienthemlighet för backenden | Samma appregistrering, Certificates & secrets |
+| `KALENDER_GOOGLE_KLIENT_ID` | OAuth-klientens id (typ Web application, backenden) | Google Cloud, Credentials (`docs/kalender/verifiering/checklista-google.md`) |
+| `KALENDER_GOOGLE_KLIENTHEMLIGHET` | Klientens hemlighet | Samma klient |
+| `KALENDER_PAHITTAD` | `1` lokalt för den påhittade leverantören | Gäller aldrig där riktig kunddata finns (`har_riktig_kunddata`), vad som än står |
+
+Förutsättningar som redan ska finnas: `INTEGRATION_NYCKEL` (krypterar nycklarna;
+utan den svarar kopplingen 503 i en miljö med riktig data) och `PUBLIK_BAS_URL`
+(återanropet byggs av den: `PUBLIK_BAS_URL` + `/api/kalender/aterkomst/microsoft`
+respektive `/google`; samma adress registreras hos leverantören).
+
+Development speglar produktionen: där kopplas aldrig en riktig kalender, och
+spegelmarkören stoppar varje inbjudan (`kalender/utskick.py`). Prova flödet
+lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
+
+Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
+utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
+
+## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del K, `snajp-support/app/hjalp_lagesbild.py`).
+Hjälprutan hämtar en lägesbild på kundens egen väg (`GET /api/lagesbild`, kundens
+nyckel), med bara tal, lägen och koder, och skickar den med frågan till hjälpen.
+Backenden signerar den med tid och användare och prövar den på hjälpens sida
+(signatur, högst fem minuter gammal, samma användare). Båda sidorna är samma
+tjänst, så nyckeln behövs bara där.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
+
+Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
+som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
+variabeln i någon miljö.
+
+## Den kodande agenten: `KA_PA` (av) ▸ Anton
+
+Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje
+miljö**. `KA_PA` på tjänsten `api` styr dirigenten; utan värdet (förvalt falskt)
+gör den ingenting. Även påslagen gör den ingenting förrän riktiga motparter mot
+GitHub, Claude och Railway finns, och de är inte byggda: allt är prövat mot
+påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
+backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
+planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
+
+**Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
+`snajp-support/app/ka/motparter.py` (`ClaudeRutiner`, `GitHubHttp`, `RailwayHttp`,
+`riktiga_motparter`) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
+De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
+fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
+är av eller ett värde nedan saknas. Inget är satt i någon miljö.
+
+Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
+
+| Variabel | Vad | Var den kommer ifrån |
+|---|---|---|
+| `KA_CLAUDE_KODARE_URL` | Adressen som startar rutinen "Snajp, kodande agent" | Rutinens API-utlösare hos Claude Code i molnet |
+| `KA_CLAUDE_KODARE_NYCKEL` | Rutinens nyckel för utlösaren (hemlig) | Samma ställe, visas en gång |
+| `KA_CLAUDE_GRANSKARE_URL` | Adressen som startar rutinen "Snajp, granskare" | Som ovan |
+| `KA_CLAUDE_GRANSKARE_NYCKEL` | Granskarrutinens nyckel (hemlig) | Som ovan |
+| `KA_CLAUDE_BETA` | Rutinanropets beta-rubrik. Tom = `experimental-cc-routine-2026-04-01` | Dokumentationen för anropet; funktionen är i förhandsläge |
+| `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
+| `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
+| `KA_GRANSKARE_GITHUB_LOGIN` | Granskarens inloggning hos GitHub; bara dess kommentarer i fast form läses som utslag | Granskarrutinens GitHub-identitet |
+| `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
+| `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
+| `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
+
+Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
+vid bygget, så en ändring kräver en ny deploy:
+
+| Variabel | Vad |
+|---|---|
+| `NEXT_PUBLIC_KA_PA` | `1` slår på ramen i hjälprutans ärende. Av som standard |
+| `NEXT_PUBLIC_KA_FORHANDS_MONSTER` | Reguljärt uttryck över förhandsmiljöernas hela ursprung, t.ex. `https://ka-[0-9a-f]{12}-web-[a-z0-9-]+\.up\.railway\.app`; kontrollera mot Railways faktiska adressform först |
+
+Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`), och
+mellanservern framför den står som färdig inställning i
+`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Rutinernas fasta
+uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
+`scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
+(ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

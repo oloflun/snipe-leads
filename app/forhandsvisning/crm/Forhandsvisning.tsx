@@ -3,11 +3,13 @@
 import dynamic from "next/dynamic";
 import { AffarerVy } from "@/components/crm/app/AffarerVy";
 import { BolagVy } from "@/components/crm/app/BolagVy";
+import { BolagSida } from "@/components/crm/app/BolagSida";
 import { CrmRam } from "@/components/crm/app/CrmRam";
 import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
 import { AgentErbjudande } from "@/components/crm/app/AgentErbjudande";
 import { saknadAgent } from "@/lib/crm/erbjudande";
+import { kaPa, skapaRamklient } from "@/lib/crm/forhandsram";
 import { ArendenVy } from "@/components/crm/app/kundtjanst/ArendenVy";
 import { TestchattVy } from "@/components/crm/app/kundtjanst/TestchattVy";
 import { OverlamnadeVy } from "@/components/crm/app/kundtjanst/OverlamnadeVy";
@@ -43,6 +45,9 @@ import { FORHANDS_LOGGKALLA, svaraAdminLogg } from "./svar/admin-logg";
 import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
 import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
+import { svaraKalender } from "./svar/kalender";
+import { svaraKalenderkoppling } from "./svar/kalenderkoppling";
+import { svaraBolagsida } from "./svar/bolagsida";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
 import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
@@ -69,7 +74,8 @@ import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
 import { SynkVy } from "@/components/crm/app/SynkVy";
 import { UppgifterVy } from "@/components/crm/app/UppgifterVy";
-import { KraverTillagg } from "@/components/crm/app/Tillagg";
+import { KalenderVy } from "@/components/crm/app/KalenderVy";
+import { KraverLeadsEllerTillagg, KraverTillagg } from "@/components/crm/app/Tillagg";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { BILAGA_MAX, BILAGETYPER, orgnrVisning, type Anslutning, type Bilaga, type Bolag, type Handelse, type Korning, type Leverans, type Nyckel, type Relation, type Webhook } from "@/lib/crm/api";
 import type { Affar, Affarssteg } from "@/lib/crm/affar";
@@ -338,7 +344,8 @@ function historik(objekt: "company" | "person" | "deal", id: string, skapad: str
 
 const HANDELSETYPER = [
   ...["company", "person", "deal", "task", "note"].flatMap((o) => ["created", "updated", "deleted", "restored", "purged"].map((t) => `${o}.${t}`)),
-  "sync.completed"
+  "sync.completed",
+  "meeting.booked"
 ];
 
 const WEBHOOKAR: Webhook[] = [
@@ -417,13 +424,11 @@ function sparrvarde(slag: Sparrslag, varde: string): string | null {
 // Affärer och steg (steg_ut, affar_ut i crm_v1_objekt.py)
 // ---------------------------------------------------------------------------
 
-/** Standardstegen en arbetsyta får första gången (objekt.STANDARDSTEG). */
+/** Standardstegen en arbetsyta får första gången (objekt.STANDARDSTEG). Det vunna steget är tomt, och står då inte på tavlan. */
 const STEG: Affarssteg[] = [
   { id: "s1", name: "Ny", position: 1, probability: 10, type: "open", color: null },
-  { id: "s2", name: "Kvalificerad", position: 2, probability: 25, type: "open", color: null },
   { id: "s3", name: "Möte bokat", position: 3, probability: 40, type: "open", color: null },
   { id: "s4", name: "Offert skickad", position: 4, probability: 60, type: "open", color: null },
-  { id: "s5", name: "Förhandling", position: 5, probability: 80, type: "open", color: null },
   { id: "s6", name: "Vunnen", position: 6, probability: 100, type: "won", color: null },
   { id: "s7", name: "Förlorad", position: 7, probability: 0, type: "lost", color: null }
 ];
@@ -433,16 +438,16 @@ const AFFARSRADER: [string, string, number | null, string | null, number][] = [
   ["s1", "Växel för nya kontoret", 48_000, "2027-01-29", 0],
   ["s1", "Mobilabonnemang, 12 anställda", 86_400, null, 3],
   ["s1", "Kundtjänst på kvällstid", null, "2027-02-12", 7],
-  ["s2", "Telefoniavtal 2027", 240_000, "2026-12-18", 1],
-  ["s2", "Svarsgrupp för supporten", 64_000, "2027-01-15", 9],
+  ["s1", "Telefoniavtal 2027", 240_000, "2026-12-18", 1],
+  ["s3", "Svarsgrupp för supporten", 64_000, "2027-01-15", 9],
   ["s3", "Uppgradering till fiber", 132_000, "2026-11-14", 4],
   ["s3", "Supportagent på webben", 96_000, "2026-12-09", 12],
   ["s3", "Samtalsstatistik", 28_000, null, 15],
   ["s4", "Treårsavtal, hela koncernen", 720_000, "2026-12-22", 2],
   ["s4", "Leadslistor, första kvartalet", 54_000, "2026-12-04", 18],
-  ["s5", "Förlängning av avtalet", 310_000, "2026-12-01", 6],
-  ["s6", "Växel och mobiler", 188_000, "2026-11-10", 10],
-  ["s6", "Supportagent, pilot", 36_000, "2026-10-28", 13],
+  ["s4", "Förlängning av avtalet", 310_000, "2026-12-01", 6],
+  ["s4", "Växel och mobiler", 188_000, "2026-12-10", 10],
+  ["s3", "Supportagent, pilot", 36_000, "2026-12-15", 13],
   ["s7", "Callcenterlösning", 420_000, "2026-11-03", 21]
 ];
 
@@ -476,7 +481,7 @@ const AFFARER: Affarspost[] = AFFARSRADER.map(([steg, namn, summa, avslut, plats
 {
   const raderad = nu - 5 * 864e5;
   AFFARER.push({
-    ...AFFARER[0], id: "rd1", name: "Gammalt telefoniavtal", stage_id: "s2", position: 99_000,
+    ...AFFARER[0], id: "rd1", name: "Gammalt telefoniavtal", stage_id: "s1", position: 99_000,
     deleted_at: new Date(raderad).toISOString(), purge_at: new Date(raderad + 30 * 864e5).toISOString()
   });
 }
@@ -808,7 +813,26 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
   if (vag === "/oversikt") {
     const antal: Record<string, number> = { alla: levande().length };
     for (const b of levande()) antal[DBNAMN[b.relation]] = (antal[DBNAMN[b.relation]] ?? 0) + 1;
-    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR });
+    // Senast hos kunderna (del I steg 5): det senaste som hänt hos fem bolag, i tidslinjens form och med
+    // tidslinjens typer, så att panelen visar ett svar till Iris, ett bokat möte, ett ärende och ändringar.
+    const handelser: { type: string; origin: "crm" | "iris" | "support"; title: string | null; timmar: number }[] = [
+      { type: "reply_received", origin: "iris", title: "Exempel Kontakt", timmar: 0.4 },
+      { type: "meeting_booked", origin: "iris", title: null, timmar: 3 },
+      { type: "support_ticket", origin: "support", title: "Fakturan för november", timmar: 20 },
+      { type: "email_sent", origin: "iris", title: "Förslag om växeln", timmar: 30 },
+      { type: "record_updated", origin: "crm", title: null, timmar: 52 }
+    ];
+    const senast = [...levande()]
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
+      .slice(0, handelser.length)
+      .map((b, i) => ({
+        company: { id: b.id, name: b.name, relation: b.relation },
+        entry: {
+          key: `forhandsvisning:${b.id}`, type: handelser[i].type, at: new Date(Date.now() - handelser[i].timmar * 36e5).toISOString(),
+          origin: handelser[i].origin, title: handelser[i].title, text: null, data: handelser[i].type === "record_updated" ? { source: "app" } : {}, link: null
+        }
+      }));
+    return json({ bolag: antal, personer: PERSONER.filter((p) => !p.deleted_at).length, anslutningar: ANSLUTNINGAR.length, korningar: KORNINGAR, senast_hos_kunderna: senast });
   }
   if (vag === "/v1/companies" && metod === "GET") {
     // Samma parametrar som API:t (crm_v1.py): limit 1 till 500 (50 utan), sort
@@ -1262,10 +1286,26 @@ async function svara(url: URL, init?: RequestInit): Promise<Response> {
     ANSLUTNINGAR.push(ny);
     return json(ny, 201);
   }
+  // Ladda upp fil (Synk › anslutningen): CSV:ns rader räknas, och filen blir en avslutad körning, som i API:t.
+  const filsynk = vag.match(/^\/v1\/sync\/(companies|people)$/);
+  if (filsynk && metod === "POST") {
+    const anslutning = ANSLUTNINGAR.find((a) => a.name === url.searchParams.get("connection"));
+    if (!anslutning) return json({ detail: { code: "connection_not_found", message: "The connection does not exist.", meddelande: "Anslutningen finns inte." } }, 404);
+    const innehall = init?.body instanceof Blob ? await init.body.text() : String(init?.body ?? "");
+    const rader = Math.max(innehall.split(/\r?\n/).filter((r) => r.trim()).length - 1, 0);
+    if (rader === 0) return json({ detail: { code: "no_items", message: "The file has no rows below the header.", meddelande: "Filen har inga rader under rubrikraden." } }, 422);
+    const nya = Math.ceil(rader * 0.6);
+    const hoppade = rader > 3 ? 1 : 0;
+    const nu = new Date().toISOString();
+    const k: Korning = { id: `k${KORNINGAR.length + 10}`, connection_id: anslutning.id, mode: "delta", status: "completed", started_by: "api", counts: rakning({ total: rader, created: nya, updated: rader - nya - hoppade, unchanged: 0, skipped: hoppade }), errors: [], error: null, issues: [], support: null, created_at: nu, completed_at: nu };
+    KORNINGAR.unshift(k);
+    anslutning.last_sync_at = nu;
+    return json({ run: k, counts: k.counts });
+  }
   if (vag === "/v1/sync/runs") {
     // Den pågående körningen rör sig mellan hämtningarna, så att förloppet syns.
-    const pagar = KORNINGAR[0];
-    if (pagar.status === "processing") {
+    const pagar = KORNINGAR.find((x) => x.status === "processing");
+    if (pagar) {
       pagar.counts.unchanged += 37;
       pagar.counts.total = Math.max(pagar.counts.total, 900);
       const klart = pagar.counts.created + pagar.counts.updated + pagar.counts.unchanged + pagar.counts.skipped;
@@ -1507,6 +1547,29 @@ async function svaraHjalp(url: URL, init?: RequestInit): Promise<Response> {
   return json({ kod: "hjalp_av", error: "Hjälpen är inte påslagen i förhandsvisningen." }, 503);
 }
 
+/**
+ * Förhandsvisningen för kunden (planen 2026-12-04, del L steg L8): när sidan visas i en ram från den
+ * vanliga appen frågar den ramen runt sig i stället för att svara med påhittade data. Bara med
+ * brytaren på (`NEXT_PUBLIC_KA_PA`), bara när sidan faktiskt är inramad, och bara när ramen kommer
+ * från appens ursprung (`NEXT_PUBLIC_KA_APPENS_URSPRUNG`, prövat mot `ancestorOrigins` där webbläsaren
+ * har det). Annars null, och förhandsvisningen svarar med påhittade data som förut.
+ */
+function ramklientForSidan() {
+  const app = process.env.NEXT_PUBLIC_KA_APPENS_URSPRUNG;
+  if (!kaPa(process.env.NEXT_PUBLIC_KA_PA) || !app || typeof window === "undefined" || window.parent === window) return null;
+  const forfader = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+  if (forfader && forfader.length > 0 && forfader[0] !== app) return null;
+  return skapaRamklient({
+    appensUrsprung: app,
+    foralder: window.parent,
+    lyssna: (fn) => {
+      const h = (e: MessageEvent) => fn({ origin: e.origin, source: e.source, data: e.data });
+      window.addEventListener("message", h);
+      return () => window.removeEventListener("message", h);
+    }
+  });
+}
+
 /** Satt av `?tillagg=saknas`: varje anrop svarar då 403 addon_missing. */
 let tillaggSaknas = false;
 
@@ -1526,10 +1589,15 @@ function fangaAnrop() {
   // INTE är den publika demon, så att demons kod aldrig bär den (svar/webbforhand.ts).
   if (!arPublikDemo(window.location.pathname)) void import("./svar/webbforhand").then((m) => m.installera());
   const riktig = window.fetch.bind(window);
+  const ramklient = ramklientForSidan();
   window.fetch = (in_: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof in_ === "string" ? in_ : in_ instanceof URL ? in_.href : in_.url, window.location.origin);
     // Förhandsvisningen och den publika demon (/demo): samma påhittade svar, och inget anrop lämnar ytan.
     const iForhandsvisning = arPahittadYta(window.location.pathname);
+    // Inramad av appen (del L8): appens API läses genom ramen, med kundens riktiga data. Bara läsningar.
+    if (ramklient && iForhandsvisning && url.origin === window.location.origin && url.pathname.startsWith("/api/")) {
+      return ramklient.fraga(url, init);
+    }
     // Adminens anrop har inga svar i den publika demon, inte ens påhittade.
     if (adminanropIDemon(window.location, url)) return Promise.resolve(stoppatSvar(url));
     if (iForhandsvisning && url.pathname.startsWith("/api/snajp-support/hjalp")) return svaraHjalp(url, init);
@@ -1591,6 +1659,13 @@ function fangaAnrop() {
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
+    // Kalenderkopplingen (del F): `/kalender/kopplingar` och `/kalender/vardar` (svar/kalenderkoppling.ts,
+    // `?kalenderkoppling=kopplad|omkoppling`).
+    const kalenderkoppling = iForhandsvisning ? svaraKalenderkoppling(url, init) : null;
+    if (kalenderkoppling) return kalenderkoppling;
+    // Kalendern (planen 2026-12-04, del H): `/kalender` har inga andra svar (svar/kalender.ts, `?kalender=tom` ger det tomma läget).
+    const kalender = iForhandsvisning ? svaraKalender(url, init) : null;
+    if (kalender) return kalender;
     // Före översikten: konversationerna och leadsinkorgen (`/inbox?klass=lead`) svarar härifrån.
     const konversationer = iForhandsvisning ? svaraKonversationer(url, init) : null;
     if (konversationer) return konversationer;
@@ -1605,6 +1680,9 @@ function fangaAnrop() {
     if (utkast) return utkast;
     const iris = iForhandsvisning ? svaraIris(url, init) : null;
     if (iris) return iris;
+    // Bolaget som helsida (del I): bolagets trådar och möten (svar/bolagsida.ts), före CRM:ets övriga svar.
+    const bolagsida = iForhandsvisning ? svaraBolagsida(url, init) : null;
+    if (bolagsida) return bolagsida;
     const galler = iForhandsvisning && url.pathname.startsWith("/api/snajp-support/crm");
     if (galler) return justeraPagar(url, init, svara(url, init));
     // Inget anrop lämnar förhandsvisningen (steg 6.1, UI-29): appens API och server
@@ -1700,6 +1778,8 @@ export function CrmForhandsvisning({
   const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
   // `leads/listor/<id>`: listans egen sida (steg 4.9).
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
+  // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
+  const bolagId = /^bolag\/[^/]+$/.test(vy) ? decodeURIComponent(vy.slice("bolag/".length)) : null;
   // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
@@ -1707,7 +1787,7 @@ export function CrmForhandsvisning({
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
   const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
-  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
   // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
   // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
   const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
@@ -1728,9 +1808,12 @@ export function CrmForhandsvisning({
         {visad === "oversikt" ? <OversiktVy bas={bas} /> : null}
         {/* Kunder och Data kräver tillägget (steg 6.1, UI-16): `?tillagg=saknas` visar helsidan där, och bara där. */}
         {visad === "bolag" ? <KraverTillagg bas={bas}><BolagVy /></KraverTillagg> : null}
+        {visad === "bolag/sida" && bolagId ? <KraverTillagg bas={bas}><BolagSida key={bolagId} id={bolagId} bas={bas} /></KraverTillagg> : null}
         {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
         {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
         {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}
+        {/* Kalender (del H): med Leads eller tillägget, så `?tillagg=saknas` visar den ändå när arbetsytan har Leads. */}
+        {visad === "kalender" ? <KraverLeadsEllerTillagg bas={bas}><KalenderVy bas={bas} /></KraverLeadsEllerTillagg> : null}
         {/* Utvecklare står i Synk sedan 2026-12-04: båda adresserna visar Synk med API och nycklar. */}
         {visad === "synk" || visad === "utvecklare" ? <KraverTillagg bas={bas}><SynkVy publikDemo={lagen.publik === true} /></KraverTillagg> : null}
         {visad === "sparrar" ? <KraverTillagg bas={bas}><SparrarVy /></KraverTillagg> : null}

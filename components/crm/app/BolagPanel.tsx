@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   Mail,
   MapPin,
+  Maximize2,
   Paperclip,
   Pencil,
   Phone,
@@ -85,40 +86,37 @@ export function bolagetsKalla(b: Bolag): Localized {
 }
 
 /**
- * Postens panel (DESIGN-CRM.md § Postens panel): en Drawer från höger, 520 px,
- * med huvud (avatar, namnet i Fraunces, organisationsnummer, relation),
- * snabbval, flikarna Översikt, Personer och Källa, och en fot med Ta bort.
- * Listan ligger kvar bakom.
+ * Grannvyernas adresser ur den adress panelen eller helsidan står på: listans `<bas>/bolag` eller
+ * helsidans `<bas>/bolag/<id>` (planen 2026-12-04, del I steg 4). Personerna öppnas i `<bas>/personer`.
  */
-export function BolagPanel({
-  bolag,
-  laddar,
-  stang,
-  redigera,
-  taBort,
-  uppdaterat
-}: Readonly<{
-  bolag: Bolag | null;
-  /** Sant medan bolaget hämtas (öppnat från en adress). */
-  laddar: boolean;
-  stang: () => void;
-  redigera: (falt?: Bolagsfalt) => void;
-  taBort: (b: Bolag) => void;
-  /** Ett utfall ändrade bolaget (kund, kontakta inte): listan bakom får den nya posten. */
-  uppdaterat?: (b: Bolag) => void;
-}>) {
-  const { text, locale } = useLocale();
-  const smal = useSmal();
-  // Läsrollen och kundbesöket ändrar inte bolaget (SK-039).
-  const skriv = useSkrivratt();
-  // Panelen ligger under <bas>/bolag; personerna öppnas i <bas>/personer.
-  const vag = usePathname() ?? "/dashboard/bolag";
-  const personerVag = vag.replace(/\/bolag\/?$/, "/personer");
-  const affarerVag = vag.replace(/\/bolag\/?$/, "/affarer");
-  const sparrVag = vag.replace(/\/bolag\/?$/, "/sparrar");
-  const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
-  const flikikon = (i: LucideIcon) => (smal ? undefined : <Icon icon={i} size="sm" />);
-  const [flik, setFlik] = useState<Flik>("oversikt");
+export function grannvagar(vag: string): { bolag: string; personer: string; affarer: string; sparrar: string; bas: string } {
+  const bas = vag.replace(/\/bolag(\/[^/?#]+)?\/?$/, "");
+  return { bas, bolag: `${bas}/bolag`, personer: `${bas}/personer`, affarer: `${bas}/affarer`, sparrar: `${bas}/sparrar` };
+}
+
+/** Det panelen och helsidan hämtar om ett bolag, och det de räknar ut ur det. */
+export type Bolagsdelar = {
+  personer: Person[] | null;
+  iris: Irislage | null;
+  affarer: Affar[] | null;
+  steg: Affarssteg[];
+  antalFiler: number | null;
+  setAntalFiler: (n: number | null) => void;
+  /** Läser läget hos Iris igen (efter ett utfall i Historik). */
+  lasOmIris: () => void;
+  kontaktaInte: boolean;
+  leadetSparrar: boolean;
+  sparrskal: string | undefined;
+  lead: Irislead | undefined;
+  leadlage: Localized | undefined;
+};
+
+/**
+ * Bolagets personer, affärer och läge hos Iris, hämtade när bolaget byts. Panelen (BolagPanel) och
+ * helsidan (BolagSida.tsx) delar dem, så att de två visar samma sak.
+ */
+export function useBolagsdelar(bolag: Bolag | null): Bolagsdelar {
+  const { text } = useLocale();
   const [personer, setPersoner] = useState<Person[] | null>(null);
   // Bolagets leads hos Iris och vad de betyder här (GET /v1/companies/{id}/iris).
   const [iris, setIris] = useState<Irislage | null>(null);
@@ -128,7 +126,6 @@ export function BolagPanel({
   // Antalet filer står på fliken när den öppnats en gång; före det är fliken utan tal.
   const [antalFiler, setAntalFiler] = useState<number | null>(null);
   const id = bolag?.id;
-  const oppen = bolag != null || laddar;
 
   // Personerna hämtas när panelen öppnas, så att fliken kan visa antalet direkt.
   useEffect(() => {
@@ -184,14 +181,11 @@ export function BolagPanel({
     };
   }, [id, andrad, irisOmgang]);
 
-  // Ett nytt bolag börjar alltid på Översikt.
+  // Ett nytt bolag börjar utan det förra bolagets antal filer.
   useEffect(() => {
-    setFlik("oversikt");
     setAntalFiler(null);
   }, [id]);
 
-  const sprak = locale === "sv" ? "sv-SE" : "en-GB";
-  const namn = bolag?.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" });
   // En privatperson kontaktas aldrig, oavsett vad do_not_contact säger. Ett lead hos Iris
   // som bett att slippa kontakt spärrar också bolaget, även om posten inte är märkt.
   const leadetSparrar = iris?.do_not_contact === true && bolag?.do_not_contact !== true && bolag?.private_person !== true;
@@ -208,7 +202,75 @@ export function BolagPanel({
   // API:t pekar ut det senaste leadet. En äldre backend gör det inte: då är det sista i listan det senaste.
   const lead = iris?.latest ?? iris?.leads[iris.leads.length - 1];
   const leadlage = iris?.outcome ? IRISUTFALL[iris.outcome] : lead ? LEADLAGE[lead.status ?? ""] : undefined;
-  const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
+  return {
+    personer,
+    iris,
+    affarer,
+    steg,
+    antalFiler,
+    setAntalFiler,
+    lasOmIris: () => setIrisOmgang((n) => n + 1),
+    kontaktaInte,
+    leadetSparrar,
+    sparrskal,
+    lead,
+    leadlage
+  };
+}
+
+const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
+
+/** Snabbvalen: Mejla, Ring och webbplatsen, avstängda med förklaring när uppgiften saknas eller bolaget inte får kontaktas. */
+export function BolagSnabbval({ bolag, delar }: Readonly<{ bolag: Bolag; delar: Bolagsdelar }>) {
+  const { text } = useLocale();
+  const { kontaktaInte, sparrskal } = delar;
+  return (
+    <div className="flex items-center gap-2">
+      <IconButton
+        label={bolag.email ? text({ sv: `Mejla ${bolag.email}`, en: `Email ${bolag.email}` }) : text({ sv: "Mejla", en: "Email" })}
+        icon={<Icon icon={Mail} size="sm" />}
+        className="crm-snabbval"
+        href={bolag.email && !kontaktaInte ? `mailto:${bolag.email}` : undefined}
+        isDisabled={!bolag.email || kontaktaInte}
+        tooltip={sparrskal ?? (bolag.email ? undefined : text({ sv: "E-post saknas. Lägg till den under Redigera.", en: "No email. Add it under Edit." }))}
+      />
+      <IconButton
+        label={bolag.phone ? text({ sv: `Ring ${bolag.phone}`, en: `Call ${bolag.phone}` }) : text({ sv: "Ring", en: "Call" })}
+        icon={<Icon icon={Phone} size="sm" />}
+        className="crm-snabbval"
+        href={bolag.phone && !kontaktaInte ? `tel:${bolag.phone}` : undefined}
+        isDisabled={!bolag.phone || kontaktaInte}
+        tooltip={sparrskal ?? (bolag.phone ? undefined : text({ sv: "Telefon saknas. Lägg till den under Redigera.", en: "No phone. Add it under Edit." }))}
+      />
+      <IconButton
+        label={text({ sv: "Öppna webbplatsen", en: "Open the website" })}
+        icon={<Icon icon={Globe} size="sm" />}
+        className="crm-snabbval"
+        href={bolag.website ?? undefined}
+        target="_blank"
+        rel="noopener noreferrer"
+        isDisabled={!bolag.website}
+        tooltip={bolag.website ? undefined : text({ sv: "Webbplats saknas. Lägg till den under Redigera.", en: "No website. Add it under Edit." })}
+      />
+    </div>
+  );
+}
+
+/** Fliken Översikt: Allmänt, Affär, Kontakt och System, med "Lägg till" som öppnar redigeringen på fältet. */
+export function BolagOversikt({
+  bolag,
+  delar,
+  redigera,
+  vagar
+}: Readonly<{ bolag: Bolag; delar: Bolagsdelar; redigera: (falt?: Bolagsfalt) => void; vagar: ReturnType<typeof grannvagar> }>) {
+  const { text, locale } = useLocale();
+  const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte bolaget (SK-039).
+  const skriv = useSkrivratt();
+  const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
+  const { affarer, steg, iris, lead, leadlage, kontaktaInte, leadetSparrar } = delar;
+  const affarerVag = vagar.affarer;
+  const sprak = locale === "sv" ? "sv-SE" : "en-GB";
 
   /** Ett tomt värde är en dämpad "Lägg till" som öppnar redigeringen på fältet. */
   const varde = (v: React.ReactNode, falt: Bolagsfalt) =>
@@ -233,6 +295,295 @@ export function BolagPanel({
       {innehall}
     </MetadataListItem>
   );
+
+  return (
+    <div className="flex flex-col gap-6">
+      <MetadataList title={text({ sv: "Allmänt", en: "General" })} label={ETIKETT}>
+        {rad({ sv: "Org.nr", en: "Org. no." }, Hash, varde(bolag.org_number ? <span className="tabular-nums">{orgnrVisning(bolag.org_number)}</span> : null, "org_number"))}
+        {rad(
+          { sv: "Bolagsform", en: "Legal form" },
+          Building2,
+          varde(bolag.sole_proprietor ? text({ sv: "Enskild firma", en: "Sole proprietorship" }) : bolag.legal_form, "legal_form")
+        )}
+        {rad({ sv: "Momsnummer", en: "VAT number" }, Receipt, varde(bolag.vat_number, "vat_number"))}
+        {rad({ sv: "SNI-kod", en: "SNI code" }, Factory, varde(bolag.sni_code, "sni_code"))}
+        {rad(
+          { sv: "Anställda", en: "Employees" },
+          Users,
+          varde(bolag.employees == null ? null : <span className="tabular-nums">{bolag.employees.toLocaleString(sprak)}</span>, "employees")
+        )}
+        {rad({ sv: "Omsättning", en: "Revenue" }, Wallet, varde(kronor(bolag.revenue_sek) ? <span className="tabular-nums">{kronor(bolag.revenue_sek)}</span> : null, "revenue_sek"))}
+      </MetadataList>
+
+      <MetadataList title={text({ sv: "Affär", en: "Business" })} label={ETIKETT}>
+        {rad({ sv: "Relation", en: "Relation" }, Tag, <Relationsetikett relation={bolag.relation} />)}
+        {rad({ sv: "Ansvarig", en: "Owner" }, UserRound, varde(bolag.owner ? <Personchip namn={bolag.owner} vikt="lugn" /> : null, "owner"))}
+        {rad({ sv: "Kund sedan", en: "Customer since" }, CalendarCheck, varde(datum(bolag.customer_since), "customer_since"))}
+        {rad({ sv: "Avtalsslut", en: "Contract end" }, CalendarClock, varde(datum(bolag.contract_end), "contract_end"))}
+        {rad(
+          { sv: "Kontakta inte", en: "Do not contact" },
+          Ban,
+          kontaktaInte ? (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <Badge variant="error" label={text({ sv: "Kontakta inte", en: "Do not contact" })} />
+              {bolag.private_person ? (
+                <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Privatperson", en: "Private person" })}</span>
+              ) : leadetSparrar ? (
+                <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Leadet hos Iris bad om det", en: "The lead with Iris asked for it" })}</span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="crm-varde text-ink-muted">{text({ sv: "Får kontaktas", en: "May be contacted" })}</span>
+          )
+        )}
+        {/* Bolagets affärer: var och en leder till tavlan. En privatperson har inga affärer att lägga till. */}
+        {affarer && (affarer.length > 0 || !bolag.private_person)
+          ? rad(
+              { sv: "Affärer", en: "Deals" },
+              Handshake,
+              <span className="crm-varde flex flex-col items-start gap-1.5">
+                <Affarslista affarer={affarer} steg={steg} affarerVag={affarerVag} />
+                {bolag.private_person ? null : skriv.far ? (
+                  <NextLink href={`${affarerVag}?nybolag=${encodeURIComponent(bolag.id)}`} className="crm-lagg-till no-underline">
+                    {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
+                  </NextLink>
+                ) : (
+                  // Läsrollen och kundbesöket: länken står kvar som avstängd knapp med skälet (SK-039).
+                  <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => undefined}>
+                    {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
+                  </Skrivknapp>
+                )}
+              </span>
+            )
+          : null}
+        {/* Bara när bolaget är ett lead hos Iris: läget där, så att säljaren ser det utan att byta vy. */}
+        {lead
+          ? rad(
+              { sv: "Hos Iris", en: "With Iris" },
+              Target,
+              <span className="crm-varde">
+                {leadlage ? text(leadlage) : text({ sv: "Lead", en: "Lead" })}
+                {iris && iris.leads.length > 1 ? (
+                  <span className="ml-2 text-[0.8125rem] text-ink-muted">{text({ sv: `${iris.leads.length} leads`, en: `${iris.leads.length} leads` })}</span>
+                ) : null}
+              </span>
+            )
+          : null}
+      </MetadataList>
+
+      <MetadataList title={text({ sv: "Kontakt", en: "Contact" })} label={ETIKETT}>
+        {rad({ sv: "Webbplats", en: "Website" }, Globe, varde(bolag.website ? <Lankpiller slag="webb" varde={bolag.domain ?? bolag.website} /> : null, "website"))}
+        {rad({ sv: "E-post", en: "Email" }, Mail, varde(bolag.email ? <Lankpiller slag="epost" varde={bolag.email} /> : null, "email"))}
+        {rad({ sv: "Telefon", en: "Phone" }, Phone, varde(bolag.phone ? <Lankpiller slag="telefon" varde={bolag.phone} /> : null, "phone"))}
+        {rad({ sv: "Adress", en: "Address" }, MapPin, varde(adress || null, "street"))}
+      </MetadataList>
+
+      <MetadataList title={text({ sv: "System", en: "System" })} label={ETIKETT}>
+        {rad({ sv: "Källa", en: "Source" }, Plug, <Kallpiller kalla={text(bolagetsKalla(bolag))} />)}
+        {rad(
+          { sv: "Skapad", en: "Created" },
+          CalendarPlus,
+          bolag.created_at ? <Timestamp value={bolag.created_at} format="date_time" hasTooltip={false} color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
+        )}
+        {rad(
+          { sv: "Ändrad", en: "Updated" },
+          Clock,
+          bolag.updated_at ? <Timestamp value={bolag.updated_at} format="relative" color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
+        )}
+      </MetadataList>
+    </div>
+  );
+}
+
+/** Bolagets affärer, öppna först, var och en en länk till tavlan med steget och beloppet under. */
+export function Affarslista({ affarer, steg, affarerVag }: Readonly<{ affarer: Affar[]; steg: Affarssteg[]; affarerVag: string }>) {
+  const { text, locale } = useLocale();
+  return (
+    <>
+      {affarer.map((a) => {
+        const st = steg.find((s) => s.id === a.stage_id);
+        const pengar = belopp(a.amount, a.currency, locale);
+        return (
+          <span key={a.id} className="flex min-w-0 max-w-full flex-col">
+            <NextLink href={`${affarerVag}?affar=${encodeURIComponent(a.id)}`} className="crm-tidslinje-lank truncate font-semibold text-ink">
+              {a.name ?? text({ sv: "Namnlös affär", en: "Unnamed deal" })}
+            </NextLink>
+            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] text-ink-muted">
+              {st ? (
+                <>
+                  <Prick ton={STEGTON[st.type].ton} />
+                  <span>{st.name}</span>
+                </>
+              ) : null}
+              {st && pengar ? <span aria-hidden>·</span> : null}
+              {pengar ? <span className="tabular-nums">{pengar}</span> : null}
+            </span>
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** Fliken Personer: rund avatar, namnet som leder till personen, titel och piller för e-post och telefon. */
+export function BolagPersonlista({ personer, personerVag }: Readonly<{ personer: Person[] | null; personerVag: string }>) {
+  const { text } = useLocale();
+  if (personer == null) {
+    return (
+      <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label={text({ sv: "Hämtar personer", en: "Loading people" })}>
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3">
+            <Skeleton width={32} height={32} radius="rounded" index={i} />
+            <Skeleton width="40%" height={10} radius="rounded" index={i} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (personer.length === 0) {
+    return (
+      <EmptyState
+        isCompact
+        icon={<Icon icon={Users} size="lg" color="secondary" />}
+        title={text({ sv: "Inga personer här än", en: "No people here yet" })}
+        description={text({
+          sv: "Personer knyts till bolaget när synken tar in dem, eller över API:t med company_id.",
+          en: "People are linked to the company when the sync brings them in, or over the API with company_id."
+        })}
+      />
+    );
+  }
+  return (
+    <ul className="flex flex-col">
+      {personer.map((p) => {
+        const pn = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || text({ sv: "Namnlös person", en: "Unnamed person" });
+        const tel = p.mobile ?? p.phone;
+        return (
+          <li key={p.id} className="crm-personrad flex items-start gap-3 py-3">
+            <span aria-hidden className="inline-flex shrink-0">
+              <Avatar name={pn} size={32} tooltip={false} className={`crm-avatar ${tonklass(tonFor(pn))}`} />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="flex min-w-0 items-center gap-2">
+                {/* Relationen går att följa åt båda hållen: personen öppnas i Personer. */}
+                <NextLink
+                  href={`${personerVag}?person=${encodeURIComponent(p.id)}`}
+                  className="crm-chip -ml-1.5 inline-flex h-7 min-w-0 items-center rounded-[6px] px-1.5 text-[0.875rem] font-semibold text-ink no-underline"
+                >
+                  <span className="truncate">{pn}</span>
+                </NextLink>
+                {p.title ? <span className="truncate text-[0.8125rem] text-ink-muted">{p.title}</span> : null}
+                {p.do_not_contact ? <Badge variant="error" label={text({ sv: "Kontakta inte", en: "Do not contact" })} /> : null}
+              </div>
+              {p.email || tel ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {p.email ? <Lankpiller slag="epost" varde={p.email} passiv={p.do_not_contact} /> : null}
+                  {tel ? <Lankpiller slag="telefon" varde={tel} passiv={p.do_not_contact} /> : null}
+                </div>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Fliken Källa: anslutningarna med externt id och senast sedd, och registret (SCB). */
+export function BolagKallflik({ bolag, sparrVag, uppdaterat }: Readonly<{ bolag: Bolag; sparrVag: string; uppdaterat?: (b: Bolag) => void }>) {
+  const { text } = useLocale();
+  const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
+    <MetadataListItem label={text(etikett)} icon={ikon(i)}>
+      {innehall}
+    </MetadataListItem>
+  );
+  const smal = useSmal();
+  const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
+  return (
+    <div className="flex flex-col gap-4">
+      {bolag.external_ids.length === 0 ? (
+        <MetadataList label={ETIKETT}>
+          {rad({ sv: "Källa", en: "Source" }, Plug, <Kallpiller kalla={text(bolagetsKalla(bolag))} />)}
+          {rad(
+            { sv: "Skapad", en: "Created" },
+            CalendarPlus,
+            <span className="crm-varde">
+              {bolag.source === "api"
+                ? text({ sv: "Över API:t, utan koppling till en anslutning.", en: "Over the API, with no connection." })
+                : text({ sv: "För hand i Snajp, utan koppling till en anslutning.", en: "By hand in Snajp, with no connection." })}
+            </span>
+          )}
+        </MetadataList>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {bolag.external_ids.map((x) => (
+            <div key={`${x.connection}:${x.id}`} className="crm-kallkort rounded-[16px] p-4">
+              <MetadataList label={{ position: "start", width: 144 }}>
+                {rad({ sv: "Anslutning", en: "Connection" }, Plug, <Kallpiller kalla={kallnamn(x.connection)} />)}
+                {rad({ sv: "Externt id", en: "External id" }, Hash, <code className="crm-kod">{x.id}</code>)}
+                {rad(
+                  { sv: "Senast sedd", en: "Last seen" },
+                  Eye,
+                  x.last_seen_at ? <Timestamp value={x.last_seen_at} format="relative" color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
+                )}
+              </MetadataList>
+            </div>
+          ))}
+          <Text type="supporting" color="secondary">
+            {text({
+              sv: "Ändrar du ett fält här räknas det som ändrat för hand när anslutningens konfliktregel tillämpas.",
+              en: "A field you change here counts as edited by hand when the connection's conflict rule is applied."
+            })}
+          </Text>
+        </div>
+      )}
+      <Registret bolag={bolag} etikett={{ position: "start", width: 144 }} sparrvag={sparrVag} uppdaterat={uppdaterat} />
+    </div>
+  );
+}
+
+/**
+ * Postens panel (DESIGN-CRM.md § Postens panel): en Drawer från höger, 520 px,
+ * med huvud (avatar, namnet i Fraunces, organisationsnummer, relation),
+ * snabbval, flikarna Översikt, Personer, Historik, Filer och Källa, och en fot med Ta bort.
+ * Listan ligger kvar bakom. "Öppna som sida" i huvudet leder till bolagets helsida
+ * (BolagSida.tsx, planen 2026-12-04 del I steg 4), som bär samma delar och fler flikar.
+ */
+export function BolagPanel({
+  bolag,
+  laddar,
+  stang,
+  redigera,
+  taBort,
+  uppdaterat
+}: Readonly<{
+  bolag: Bolag | null;
+  /** Sant medan bolaget hämtas (öppnat från en adress). */
+  laddar: boolean;
+  stang: () => void;
+  redigera: (falt?: Bolagsfalt) => void;
+  taBort: (b: Bolag) => void;
+  /** Ett utfall ändrade bolaget (kund, kontakta inte): listan bakom får den nya posten. */
+  uppdaterat?: (b: Bolag) => void;
+}>) {
+  const { text } = useLocale();
+  const smal = useSmal();
+  // Läsrollen och kundbesöket ändrar inte bolaget (SK-039).
+  const skriv = useSkrivratt();
+  const vagar = grannvagar(usePathname() ?? "/dashboard/bolag");
+  const flikikon = (i: LucideIcon) => (smal ? undefined : <Icon icon={i} size="sm" />);
+  const [flik, setFlik] = useState<Flik>("oversikt");
+  const delar = useBolagsdelar(bolag);
+  const { personer, iris, antalFiler, setAntalFiler, kontaktaInte } = delar;
+  const id = bolag?.id;
+  const oppen = bolag != null || laddar;
+
+  // Ett nytt bolag börjar alltid på Översikt.
+  useEffect(() => {
+    setFlik("oversikt");
+  }, [id]);
+
+  const namn = bolag?.name ?? text({ sv: "Namnlöst bolag", en: "Unnamed company" });
 
   return (
     <Drawer isOpen={oppen} onOpenChange={(o) => !o && stang()} label={bolag ? namn : text({ sv: "Bolagets uppgifter", en: "Company details" })} width={520} hasScrim={false}>
@@ -266,7 +617,16 @@ export function BolagPanel({
             }
             endContent={
               bolag ? (
-                <IconButton label={text({ sv: "Redigera bolaget", en: "Edit company" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => redigera()} />
+                <span className="flex items-center gap-1">
+                  <IconButton
+                    label={text({ sv: "Öppna som sida", en: "Open as page" })}
+                    tooltip={text({ sv: "Öppna som sida", en: "Open as page" })}
+                    icon={<Icon icon={Maximize2} size="sm" />}
+                    variant="ghost"
+                    href={`${vagar.bolag}/${encodeURIComponent(bolag.id)}`}
+                  />
+                  <IconButton label={text({ sv: "Redigera bolaget", en: "Edit company" })} icon={<Icon icon={Pencil} size="sm" />} variant="ghost" isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => redigera()} />
+                </span>
               ) : undefined
             }
             onOpenChange={(o) => !o && stang()}
@@ -288,37 +648,8 @@ export function BolagPanel({
             ) : (
               <>
                 {/* Snabbval: avstängda med förklaring när uppgiften saknas eller posten inte får kontaktas. */}
-                <div className="flex items-center gap-2 px-5 pb-4">
-                  <IconButton
-                    label={bolag.email ? text({ sv: `Mejla ${bolag.email}`, en: `Email ${bolag.email}` }) : text({ sv: "Mejla", en: "Email" })}
-                    icon={<Icon icon={Mail} size="sm" />}
-                    className="crm-snabbval"
-                    href={bolag.email && !kontaktaInte ? `mailto:${bolag.email}` : undefined}
-                    isDisabled={!bolag.email || kontaktaInte}
-                    tooltip={
-                      sparrskal ?? (bolag.email ? undefined : text({ sv: "E-post saknas. Lägg till den under Redigera.", en: "No email. Add it under Edit." }))
-                    }
-                  />
-                  <IconButton
-                    label={bolag.phone ? text({ sv: `Ring ${bolag.phone}`, en: `Call ${bolag.phone}` }) : text({ sv: "Ring", en: "Call" })}
-                    icon={<Icon icon={Phone} size="sm" />}
-                    className="crm-snabbval"
-                    href={bolag.phone && !kontaktaInte ? `tel:${bolag.phone}` : undefined}
-                    isDisabled={!bolag.phone || kontaktaInte}
-                    tooltip={
-                      sparrskal ?? (bolag.phone ? undefined : text({ sv: "Telefon saknas. Lägg till den under Redigera.", en: "No phone. Add it under Edit." }))
-                    }
-                  />
-                  <IconButton
-                    label={text({ sv: "Öppna webbplatsen", en: "Open the website" })}
-                    icon={<Icon icon={Globe} size="sm" />}
-                    className="crm-snabbval"
-                    href={bolag.website ?? undefined}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    isDisabled={!bolag.website}
-                    tooltip={bolag.website ? undefined : text({ sv: "Webbplats saknas. Lägg till den under Redigera.", en: "No website. Add it under Edit." })}
-                  />
+                <div className="px-5 pb-4">
+                  <BolagSnabbval bolag={bolag} delar={delar} />
                 </div>
 
                 <div className="crm-panelflikar px-5">
@@ -344,228 +675,18 @@ export function BolagPanel({
                 </div>
 
                 <div id="crm-panelflik" role="tabpanel" className="crm-panelinnehall px-5 pb-6 pt-5">
-                  {flik === "oversikt" ? (
-                    <div className="flex flex-col gap-6">
-                      <MetadataList title={text({ sv: "Allmänt", en: "General" })} label={ETIKETT}>
-                        {rad({ sv: "Org.nr", en: "Org. no." }, Hash, varde(bolag.org_number ? <span className="tabular-nums">{orgnrVisning(bolag.org_number)}</span> : null, "org_number"))}
-                        {rad(
-                          { sv: "Bolagsform", en: "Legal form" },
-                          Building2,
-                          varde(bolag.sole_proprietor ? text({ sv: "Enskild firma", en: "Sole proprietorship" }) : bolag.legal_form, "legal_form")
-                        )}
-                        {rad({ sv: "Momsnummer", en: "VAT number" }, Receipt, varde(bolag.vat_number, "vat_number"))}
-                        {rad({ sv: "SNI-kod", en: "SNI code" }, Factory, varde(bolag.sni_code, "sni_code"))}
-                        {rad(
-                          { sv: "Anställda", en: "Employees" },
-                          Users,
-                          varde(bolag.employees == null ? null : <span className="tabular-nums">{bolag.employees.toLocaleString(sprak)}</span>, "employees")
-                        )}
-                        {rad({ sv: "Omsättning", en: "Revenue" }, Wallet, varde(kronor(bolag.revenue_sek) ? <span className="tabular-nums">{kronor(bolag.revenue_sek)}</span> : null, "revenue_sek"))}
-                      </MetadataList>
+                  {flik === "oversikt" ? <BolagOversikt bolag={bolag} delar={delar} redigera={redigera} vagar={vagar} /> : null}
 
-                      <MetadataList title={text({ sv: "Affär", en: "Business" })} label={ETIKETT}>
-                        {rad({ sv: "Relation", en: "Relation" }, Tag, <Relationsetikett relation={bolag.relation} />)}
-                        {rad({ sv: "Ansvarig", en: "Owner" }, UserRound, varde(bolag.owner ? <Personchip namn={bolag.owner} vikt="lugn" /> : null, "owner"))}
-                        {rad({ sv: "Kund sedan", en: "Customer since" }, CalendarCheck, varde(datum(bolag.customer_since), "customer_since"))}
-                        {rad({ sv: "Avtalsslut", en: "Contract end" }, CalendarClock, varde(datum(bolag.contract_end), "contract_end"))}
-                        {rad(
-                          { sv: "Kontakta inte", en: "Do not contact" },
-                          Ban,
-                          kontaktaInte ? (
-                            <span className="inline-flex flex-wrap items-center gap-2">
-                              <Badge variant="error" label={text({ sv: "Kontakta inte", en: "Do not contact" })} />
-                              {bolag.private_person ? (
-                                <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Privatperson", en: "Private person" })}</span>
-                              ) : leadetSparrar ? (
-                                <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Leadet hos Iris bad om det", en: "The lead with Iris asked for it" })}</span>
-                              ) : null}
-                            </span>
-                          ) : (
-                            <span className="crm-varde text-ink-muted">{text({ sv: "Får kontaktas", en: "May be contacted" })}</span>
-                          )
-                        )}
-                        {/* Bolagets affärer: var och en leder till tavlan. En privatperson har inga affärer att lägga till. */}
-                        {affarer && (affarer.length > 0 || !bolag.private_person)
-                          ? rad(
-                              { sv: "Affärer", en: "Deals" },
-                              Handshake,
-                              <span className="crm-varde flex flex-col items-start gap-1.5">
-                                {affarer.map((a) => {
-                                  const st = steg.find((s) => s.id === a.stage_id);
-                                  const pengar = belopp(a.amount, a.currency, locale);
-                                  return (
-                                    <span key={a.id} className="flex min-w-0 max-w-full flex-col">
-                                      <NextLink href={`${affarerVag}?affar=${encodeURIComponent(a.id)}`} className="crm-tidslinje-lank truncate font-semibold text-ink">
-                                        {a.name ?? text({ sv: "Namnlös affär", en: "Unnamed deal" })}
-                                      </NextLink>
-                                      <span className="inline-flex items-center gap-1.5 text-[0.8125rem] text-ink-muted">
-                                        {st ? (
-                                          <>
-                                            <Prick ton={STEGTON[st.type].ton} />
-                                            <span>{st.name}</span>
-                                          </>
-                                        ) : null}
-                                        {st && pengar ? <span aria-hidden>·</span> : null}
-                                        {pengar ? <span className="tabular-nums">{pengar}</span> : null}
-                                      </span>
-                                    </span>
-                                  );
-                                })}
-                                {bolag.private_person ? null : skriv.far ? (
-                                  <NextLink href={`${affarerVag}?nybolag=${encodeURIComponent(bolag.id)}`} className="crm-lagg-till no-underline">
-                                    {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
-                                  </NextLink>
-                                ) : (
-                                  // Läsrollen och kundbesöket: länken står kvar som avstängd knapp med skälet (SK-039).
-                                  <Skrivknapp skriv={skriv} className="crm-lagg-till" onClick={() => undefined}>
-                                    {affarer.length ? text({ sv: "Ny affär", en: "New deal" }) : text({ sv: "Lägg till", en: "Add" })}
-                                  </Skrivknapp>
-                                )}
-                              </span>
-                            )
-                          : null}
-                        {/* Bara när bolaget är ett lead hos Iris: läget där, så att säljaren ser det utan att byta vy. */}
-                        {lead
-                          ? rad(
-                              { sv: "Hos Iris", en: "With Iris" },
-                              Target,
-                              <span className="crm-varde">
-                                {leadlage ? text(leadlage) : text({ sv: "Lead", en: "Lead" })}
-                                {iris && iris.leads.length > 1 ? (
-                                  <span className="ml-2 text-[0.8125rem] text-ink-muted">{text({ sv: `${iris.leads.length} leads`, en: `${iris.leads.length} leads` })}</span>
-                                ) : null}
-                              </span>
-                            )
-                          : null}
-                      </MetadataList>
+                  {flik === "personer" ? <BolagPersonlista personer={personer} personerVag={vagar.personer} /> : null}
 
-                      <MetadataList title={text({ sv: "Kontakt", en: "Contact" })} label={ETIKETT}>
-                        {rad({ sv: "Webbplats", en: "Website" }, Globe, varde(bolag.website ? <Lankpiller slag="webb" varde={bolag.domain ?? bolag.website} /> : null, "website"))}
-                        {rad({ sv: "E-post", en: "Email" }, Mail, varde(bolag.email ? <Lankpiller slag="epost" varde={bolag.email} /> : null, "email"))}
-                        {rad({ sv: "Telefon", en: "Phone" }, Phone, varde(bolag.phone ? <Lankpiller slag="telefon" varde={bolag.phone} /> : null, "phone"))}
-                        {rad({ sv: "Adress", en: "Address" }, MapPin, varde(adress || null, "street"))}
-                      </MetadataList>
-
-                      <MetadataList title={text({ sv: "System", en: "System" })} label={ETIKETT}>
-                        {rad({ sv: "Källa", en: "Source" }, Plug, <Kallpiller kalla={text(bolagetsKalla(bolag))} />)}
-                        {rad(
-                          { sv: "Skapad", en: "Created" },
-                          CalendarPlus,
-                          bolag.created_at ? <Timestamp value={bolag.created_at} format="date_time" hasTooltip={false} color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
-                        )}
-                        {rad(
-                          { sv: "Ändrad", en: "Updated" },
-                          Clock,
-                          bolag.updated_at ? <Timestamp value={bolag.updated_at} format="relative" color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
-                        )}
-                      </MetadataList>
-                    </div>
-                  ) : null}
-
-                  {flik === "personer" ? (
-                    personer == null ? (
-                      <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label={text({ sv: "Hämtar personer", en: "Loading people" })}>
-                        {Array.from({ length: 3 }, (_, i) => (
-                          <div key={i} className="flex items-center gap-3">
-                            <Skeleton width={32} height={32} radius="rounded" index={i} />
-                            <Skeleton width="40%" height={10} radius="rounded" index={i} />
-                          </div>
-                        ))}
-                      </div>
-                    ) : personer.length === 0 ? (
-                      <EmptyState
-                        isCompact
-                        icon={<Icon icon={Users} size="lg" color="secondary" />}
-                        title={text({ sv: "Inga personer här än", en: "No people here yet" })}
-                        description={text({
-                          sv: "Personer knyts till bolaget när synken tar in dem, eller över API:t med company_id.",
-                          en: "People are linked to the company when the sync brings them in, or over the API with company_id."
-                        })}
-                      />
-                    ) : (
-                      <ul className="flex flex-col">
-                        {personer.map((p) => {
-                          const pn = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || text({ sv: "Namnlös person", en: "Unnamed person" });
-                          const tel = p.mobile ?? p.phone;
-                          return (
-                            <li key={p.id} className="crm-personrad flex items-start gap-3 py-3">
-                              <span aria-hidden className="inline-flex shrink-0">
-                                <Avatar name={pn} size={32} tooltip={false} className={`crm-avatar ${tonklass(tonFor(pn))}`} />
-                              </span>
-                              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  {/* Relationen går att följa åt båda hållen: personen öppnas i Personer. */}
-                                  <NextLink
-                                    href={`${personerVag}?person=${encodeURIComponent(p.id)}`}
-                                    className="crm-chip -ml-1.5 inline-flex h-7 min-w-0 items-center rounded-[6px] px-1.5 text-[0.875rem] font-semibold text-ink no-underline"
-                                  >
-                                    <span className="truncate">{pn}</span>
-                                  </NextLink>
-                                  {p.title ? <span className="truncate text-[0.8125rem] text-ink-muted">{p.title}</span> : null}
-                                  {p.do_not_contact ? <Badge variant="error" label={text({ sv: "Kontakta inte", en: "Do not contact" })} /> : null}
-                                </div>
-                                {p.email || tel ? (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {p.email ? <Lankpiller slag="epost" varde={p.email} passiv={p.do_not_contact} /> : null}
-                                    {tel ? <Lankpiller slag="telefon" varde={tel} passiv={p.do_not_contact} /> : null}
-                                  </div>
-                                ) : null}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )
-                  ) : null}
-
-                  {flik === "kalla" ? (
-                    <div className="flex flex-col gap-4">
-                    {bolag.external_ids.length === 0 ? (
-                      <MetadataList label={ETIKETT}>
-                        {rad({ sv: "Källa", en: "Source" }, Plug, <Kallpiller kalla={text(bolagetsKalla(bolag))} />)}
-                        {rad(
-                          { sv: "Skapad", en: "Created" },
-                          CalendarPlus,
-                          <span className="crm-varde">
-                            {bolag.source === "api"
-                              ? text({ sv: "Över API:t, utan koppling till en anslutning.", en: "Over the API, with no connection." })
-                              : text({ sv: "För hand i Snajp, utan koppling till en anslutning.", en: "By hand in Snajp, with no connection." })}
-                          </span>
-                        )}
-                      </MetadataList>
-                    ) : (
-                      <div className="flex flex-col gap-3">
-                        {bolag.external_ids.map((x) => (
-                          <div key={`${x.connection}:${x.id}`} className="crm-kallkort rounded-[16px] p-4">
-                            <MetadataList label={{ position: "start", width: 144 }}>
-                              {rad({ sv: "Anslutning", en: "Connection" }, Plug, <Kallpiller kalla={kallnamn(x.connection)} />)}
-                              {rad({ sv: "Externt id", en: "External id" }, Hash, <code className="crm-kod">{x.id}</code>)}
-                              {rad(
-                                { sv: "Senast sedd", en: "Last seen" },
-                                Eye,
-                                x.last_seen_at ? <Timestamp value={x.last_seen_at} format="relative" color="primary" /> : <span className="crm-varde text-ink-muted">-</span>
-                              )}
-                            </MetadataList>
-                          </div>
-                        ))}
-                        <Text type="supporting" color="secondary">
-                          {text({
-                            sv: "Ändrar du ett fält här räknas det som ändrat för hand när anslutningens konfliktregel tillämpas.",
-                            en: "A field you change here counts as edited by hand when the connection's conflict rule is applied."
-                          })}
-                        </Text>
-                      </div>
-                    )}
-                    <Registret bolag={bolag} etikett={{ position: "start", width: 144 }} sparrvag={sparrVag} uppdaterat={uppdaterat} />
-                    </div>
-                  ) : null}
+                  {flik === "kalla" ? <BolagKallflik bolag={bolag} sparrVag={vagar.sparrar} uppdaterat={uppdaterat} /> : null}
 
                   {flik === "filer" ? <Bilagor objekt="companies" id={bolag.id} andrat={setAntalFiler} /> : null}
 
                   {flik === "historik" ? <Tidslinje objekt="companies" id={bolag.id} andrad={bolag.updated_at} harLead={(iris?.leads.length ?? 0) > 0}
                       bolagAndrat={(b) => {
                         uppdaterat?.(b);
-                        setIrisOmgang((n) => n + 1);
+                        delar.lasOmIris();
                       }}
                     /> : null}
                 </div>

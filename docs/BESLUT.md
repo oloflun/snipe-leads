@@ -7,8 +7,635 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-04 — CI röd på releasen: tak på opentelemetry-api, möten i gallringens tak, mejlbytet genom en dörr (agentens rättningar, Sebbes uppdrag)
+
+**Sebbes ord:** "CI is failing on the PR. Find out why, fix it, and push." PR 135 (development till main)
+föll på tre saker som inte hör ihop. Ingen av dem kom ur städningen ovan: körningen före den var röd av
+samma skäl, och körningen dessförinnan hoppade över testerna (bara dokument ändrade).
+
+1. **`opentelemetry-api` 1.46.0** släpptes samma dag och ger med FastAPI 0.165.1 fel 500 på varje anrop
+   (928 tester, en invariant och Redis-provet). Taket `opentelemetry-api<1.46` var redan skrivet på grenen
+   `fix/opentelemetry-tak` (PR 136) och är nu inslaget i development. Railway bygger ur samma fil, så ett
+   bygge utan taket borde ha fått samma fel i drift; det är en slutsats, inte sett.
+2. **Gallringens tak räknade inte mötena** (migration 184). `lead_moten`, `lead_mote_tider` (179) och
+   `kalender_utskick` (182) försvinner med prospektet genom kaskad, och katalogtestet fällde dem.
+   `gallring_kaskad` är 151 med tre rader till, på samma sätt som 151 lade till händelserna.
+3. **Adminens mejlbyte gick inte att köra** (migration 185). `andraInloggningsmejl` gjorde en egen UPDATE
+   på `auth.users`, som webbens roll inte får sedan 126. Knappen Ändra e-post hade alltså fått
+   "permission denied" i varje riktig miljö.
+   **Agentens val, som Anton bör se:** inte en kolumnrätt (`grant update (email)`), utan en funktion,
+   `admin_byt_inloggningsmejl`, efter mönstret i 127. Skäl: en kolumnrätt hade låtit webbens roll byta
+   adress på vilket konto som helst, också en plattformsadmins, och kontrollprovet "e-posten får webben
+   inte ändra" i `test_snajp_web_rattigheter.py` hade fått strykas. Funktionen byter bara när den som
+   anropar är plattformsadmin (identiteten ur `app.user_id`), kontot hör till kundens arbetsyta, kontot
+   inte självt är plattformsadmin och adressen är ledig. Skydden som stod i webbens kod står nu också i
+   databasen. Beteendet i adminpanelen är detsamma.
+
+Prövat: båda migrationerna och de två nya testerna i en tillfällig lokal databas med stubbar av schemat.
+Hela kedjan körs först i CI-jobbet `databas`. Migrationerna 184 och 185 ska köras mot main före mergen.
+
 ---
 
+## 2026-12-04 — Städning av CRM:et: poängen bort, Bearbetade, färre rutor på översikterna (Sebbe)
+
+**Sebbes ord** (beställningen 2026-12-04, i urval): "Ta bort hela poäng listan, vi ska inte ha poäng för
+leads längre." "Angående Signal ... man ska alltså kunna trycka på varje text som hör till varje bolag och
+få upp hela infon." "Ta bort knappen Redo inne på leads och ersätt med Bearbetade ... Direkt man har
+skickat ett utkast eller bearbetat ett lead så ska det direkt hamna under bearbetade, utan att man behöver
+uppdatera sidan." "Detta gäller både kundvy och adminvy." "Se till att allt uppdateras och ändras smooth
+på Snajp, för admin och för kunder. Allt ska flyta på."
+
+Skälet, som agenten läser det (Sebbe gav inget eget utöver orden ovan): ytorna visade mer än säljaren
+använder. Poäng, kontaktväg, filter och sparade vyer tog plats i leadslistan utan att styra arbetet, och
+översikterna bar diagram som ingen agerar på. Det som är kvar ska vara det man gör något med.
+
+Kundvyn och adminvyn ritar samma komponenter under `/dashboard`, så varje ändring gäller båda. Den gamla
+ytan under `app/gamla` (nödbromsen) är inte rörd.
+
+**Leads (`components/crm/app/iris/LeadsVy.tsx`)**
+- Poängen syns inte längre någonstans i leadsytan: kolumnen, sorteringen Högst poäng, talet på telefon och
+  talet i leadets panel är borta. Nivån (Stark, Möjlig, Bortvald) står kvar i panelen. Servern räknar fortfarande
+  poängen och använder den i urvalet; det är visningen som är borttagen.
+- Kolumnen Kontakt, knappen Filter och knappen Vyer (sparade vyer) är borta.
+- Sorteringen Äldst först ersätter Högst poäng.
+- Signal: ett tryck på texten öppnar hela motiveringen i en ruta som stängs med krysset, Escape eller ett
+  tryck utanför (`Signalruta.tsx`). Rutan visar motivering och diskvalificerande skäl, aldrig
+  webbplatsbedömningen.
+- Vyraden: Ny, Att bearbeta, Bearbetade. Redo är ingen vy längre.
+- **Bearbetade, agentens gränsdragning:** ett lead är bearbetat när statusen lämnat research, ny och redo,
+  eller när utkastet är godkänt (`lib/crm/iris/fordelning.ts: arBearbetat`). Det är samma gräns som
+  nyckeltalet Att bearbeta på Leads-översikten redan räknar med, så listan och talet säger samma sak.
+  Statusen Redo ligger alltså kvar under Att bearbeta tills något gjorts med leadet.
+- Flytten sker direkt: godkännandet sänder en händelse (`snipra:utkast-godkant`, nu med kö-id och utfall)
+  som listan lyssnar på, och ett statusbyte i panelen flyttar raden utan omladdning.
+
+**Admin-översikten (`admin/AdminOversiktVy.tsx`)**
+- Rutorna Kundernas hälsa, Marginal efter tokenkostnad (ringen) och Intäkt per paket är borta, och det som
+  stod under har flyttat upp. Agentens val: nyckeltalet Marginal efter tokenkostnad i raden överst står
+  kvar, eftersom beställningen gällde "figuren ... hela rutan".
+- **Demolänkens ruta** är mindre och visar tre tal: Länkklick, Besökt sidan och Skapat konto. Den läser om
+  sig själv varje minut medan fliken syns. Rutan står kvar bara på admin-översikten (Antons beslut
+  2026-11-29 att demolänkens data bara syns där), inte på kundens arbetsyta.
+- Skapat konto, agentens val: ingen ny spårning. Mottagarens adress jämförs med konton skapade efter att
+  länken skickades (`demolank_konton`). Den som registrerar sig med en annan adress räknas inte, och går
+  frågan inte att ställa visar rutan ett streck och de andra talen som vanligt.
+
+**Arbetsytan (`OversiktVy.tsx`)**
+- Rutorna Bolag per relation, Största orterna och Senast ändrade (utökad samma dag till Senast hos
+  kunderna, se posten nedan) är borta, liksom knappen Nytt bolag. Nytt bolag finns kvar under Bolag.
+  Ändpunkten bakom Senast hos kunderna finns kvar i API:t men ritas inte längre.
+
+**Bolag (`BolagVy.tsx`)**
+- Knappen Tidigare kund står inte i vyraden, och kolumnen Relation är borta. Agentens val: har arbetsytan
+  bolag med relationen Tidigare kund ligger vyn under Fler, så att de går att nå. Relationen står kvar i
+  bolagets panel, där den också ändras. Privatpersonens märkning står nu bredvid namnet.
+
+**Affärer (`AffarerVy.tsx`, `lib/crm/affar.ts`, `snajp-support/app/crm/objekt.py`)**
+- Kolumnerna Kvalificerad, Förhandling och Vunnen står inte på tavlan. Nya arbetsytor får fem standardsteg
+  (Ny, Möte bokat, Offert skickad, Vunnen, Förlorad).
+- Agentens val, och skälet: befintliga arbetsytor har stegen i sin data, och ett vunnet steg måste finnas
+  (det är så en affär avslutas). Därför döljs de tre kolumnerna medan de är tomma, i stället för att stegen
+  raderas. En kolumn som har affärer visas tills den sista flyttats ur den, annars gick affärerna inte att
+  nå. Att flytta affärer och radera stegen på riktigt är en dataändring som kräver ett eget beslut.
+
+**Leads-översikten (`iris/IrisOversiktVy.tsx`)**
+- Rutorna Beställt och levererat per vecka och Körningarna, 28 dygn (med Typ av körning) är borta. Hur en
+  körning gick står i Senaste körningarna och under Körningar.
+
+**Samtal (`iris/SamtalVy.tsx`), ett avsteg från leadsregel 15**
+- Kolumnen Nästa med märket I dag är borta, i både Ringlista och Återkoppling och på telefon. Ordningen är
+  densamma (det som ska ringas i dag står överst), och vyvalets "N i dag" står kvar.
+- Den lilla texten under telefonnumret ("4 anställda, kan nå någon annan") är borta. **Det går emot
+  leadsregel 15** (Anton 2026-10-07: "Antal anställda visas alltid, så att säljaren vet att numret kan gå
+  till någon annan"). Sebbes beställning är uttrycklig och följs. Upplysningen finns kvar för skärmläsare i
+  numrets namn, och antalet anställda står i leadets panel. **Anton ska informeras.**
+
+**Kampanjer** (`iris/KampanjerVy.tsx`): inledningstexten "Ett utskick till en lista ni redan har …" är borta.
+
+**Support-översikten** (`SupportOversiktVy.tsx`): rutan Luckor i kunskapsbasen är borta. Följd: den var
+den enda synliga länken till Lärande, som inte står i menyn. Lärande nås nu bara genom Sök eller hoppa till.
+
+Hjälpens artiklar (`snajp-support/app/tenants/snajp_hjalp_crm.py`) är rättade efter ytorna.
+
+---
+
+## 2026-12-04 — Resterna av planens delar: inbjudan, veckoläget, Senast hos kunderna, bokade möten, Det blev sämre, ramen och de riktiga motparterna (agentens bygge, inga nya beslut av Anton)
+
+Byggt på grenen `stora-delar` efter planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`. Inget av det
+nedan är ett nytt beslut av Anton: det är planens steg, byggda så som planen och tidigare beslut säger.
+Det som är ett val gjort av agenten står som det.
+
+- **Del E steg 11, prospektets kalenderinbjudan.** Inkorgen behåller kalenderdelen i ett mejl, och en egen
+  tolk utan nytt beroende läser tiden (`app/leads/kalenderinbjudan.py`). Inbjudan blir en exakt tid från
+  prospektet; mötet bekräftas först när vårt ja gått ut (regel c), och mejlet bär ett svar på inbjudan
+  (METHOD:REPLY). Agentens val: arrangören måste vara den som skickade mejlet, och en inbjudan som koden
+  inte godtar går till en människa utan egna tidsförslag. Bekräftelsen går alltid till granskning.
+- **Del H, Vecka** med tidsaxel bredvid Lista och Månad; på telefon en dag i taget.
+- **Del I steg 5, Senast hos kunderna:** panelen Senast ändrade på Översikten är utökad, inte ersatt av en
+  ny ruta. Agentens val: kandidaterna är de senast ändrade bolagen och bolagen bakom de senast aktiva
+  trådarna hos Iris, högst tjugo, så att översikten inte läser hela registret.
+- **Del G punkt 8:** bokade möten på körningens rad bredvid Kontaktade och Uppföljningar.
+- **Del L, Det blev sämre** bredvid Ja och Nej i hjälprutans ärende; dirigenten hanterade svaret redan.
+- **Del L8, förhandsvisningen för kunden:** mekanismen i koden bakom `NEXT_PUBLIC_KA_PA` (av). Bara läsningar
+  mot en vitlista går genom ramen, ursprunget prövas åt båda hållen, och ramen saknar rätt att navigera
+  bort. Mellanserverns innehållsregler står som en inställningsfil, inte som en driftsatt tjänst.
+- **Del L6, L7 och L9, de riktiga motparterna** (`snajp-support/app/ka/motparter.py`) är **skrivna mot
+  leverantörernas dokumentation och inte prövade mot GitHub, Claude eller Railway**. De prövas bara med
+  ersatta http-anrop. Formen på anropet som startar en rutin är skriven efter dokumentationens
+  sammanfattning som planen redan nämner (funktionen är i förhandsläge), och beta-rubriken går att byta med
+  `KA_CLAUDE_BETA` utan kodändring. Agentens val: sessionernas läge läses hos GitHub och inte hos Claude
+  (den kodande sessionens resultat är en ändringsbegäran på dess gren, granskarens utslag en kommentar i
+  fast form från en namngiven inloggning), och en fil utanför en fast tabell från fil till vy gör att
+  ändringen aldrig kan släppas utan en människa. Dirigenten är inte inkopplad i uppstarten och `KA_PA` är av.
+- **Del F0 steg 8, startsidan:** ingenting är inlagt på marknadssidan, eftersom kalenderkopplingen inte är
+  granskad av Google eller verifierad hos Microsoft. Kontrollerat: sidfoten på startsidan länkar till
+  integritetspolicyn. Den färdiga texten, svenska och engelska, står i
+  `docs/kalender/verifiering/startsidans-text.md` att lägga in den dag kopplingen är godkänd.
+
+**Det som fortfarande kräver Antons konton och beslut:** rutinerna och molnmiljön hos Claude Code, appen hos
+GitHub och grenskyddet (L0 till L2), projektnyckeln hos Railway, var granskarens bilder ska lagras, och
+granskningen hos Google och verifieringen hos Microsoft innan startsidan får säga att kalenderkopplingen
+finns. Variablerna står i `DEPLOY.md` under Den kodande agenten.
+
+---
+
+## 2026-12-04 — Den kodande agenten: grinden, varven, underlaget, dirigenten och ytorna, avstängt och byggt mot påhittade motparter (del L; beslut 14 till 17c är agentens förslag, inte prövade av Anton)
+
+**Antons ord**, citerade i planens del L (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): "en egen branch
+och deploy med ändringen byggs enbart mot kundens inlogg och mergas automatiskt UTAN människa, efter
+review av en agent som sett verifierat ändringen med sina ögon". Och tidigare: "en egen deploy av detta
+som blir synligt för endast den inloggade kunden för feedback, som antingen eskaleras eller går vidare i
+ett nytt försök."
+
+**Allt i del L är AVSTÄNGT och byggt mot påhittade motparter.** Brytaren `KA_PA` är av i varje miljö, och
+även påslagen gör dirigenten ingenting utan riktiga motparter mot GitHub, Claude och Railway, som inte är
+skrivna. Jobbet är inte inkopplat i backendens uppstart. Ingen modell har anropats; ingen app, rutin,
+miljö eller regel har skapats hos någon tjänst.
+
+**Vad som byggts:**
+
+- **L3, grinden** (`scripts/ka_grind.py`): tillåtna filer (`components/`, `app/` utom `app/api/`,
+  `lib/crm/` utom serverdelar), alltid spärrade filer (bland dem inloggningen, `.github/`, `db/`,
+  `scripts/`, `snajp-support/`, beroendefilerna), förbjudna konstruktioner (miljövariabler,
+  serveråtgärder, server- och databasmoduler, absoluta adresser och nya värdar, `eval`, dynamisk import,
+  ett nytt paket), tak på storlek, och att inget av ärendets ord står i ändringen, commitraderna eller
+  texten. Planens fyra elaka försök är tester.
+- **L4, varven** (migration 183): `plattformsarenden.kalla` (kund eller system) och tabellen `ka_varv`;
+  tillståndsmaskinen `app/ka/tillstand.py` med ett test per övergång. Varvtaken: två underkännanden hos
+  granskaren, tre varv hos kunden, sju dagar utan svar. "Det blev sämre" ger ett återställningsvarv som
+  slutar hos en människa.
+- **L5, underlaget** (`app/ka/underlag.py`): ett modellsteg utan verktyg på samma modellväg som övriga
+  steg, kundens text kapslad som opålitlig och personnummer maskerade, aldrig bilden; kodens kontroll
+  efteråt eskalerar vid adresser, nummer, namn och styrförsök. Femtio påhittade rapporter: noll läckor.
+- **L9, dirigenten** (`app/ka/dirigent.py`, `motparter.py`, `pahittade.py`): bara kundens egna ärenden,
+  högst tre per kund och dygn, grinden med ärendets text (som bara backenden har), merge först efter
+  grindens ja, gröna kontroller, granskarens ja för exakt den version som ligger och bilder som täcker
+  vyerna. Eskalering till plattformsadmin med ett prioriterat mejl utan kundtext.
+- **L4, ytorna**: kunden ser försöket och beskedet att rättningen syns i förhandsvisningen nu och i den
+  vanliga appen efter nästa uppdatering; plattformsadmin ser spåret och har knappen Stoppa agenten.
+- **L1 till L3 som förslag**: `docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`. Genomgången fann
+  två vägar till hemligheterna utöver planens fynd 5: `verify.yml` ger ändringens kod en token med
+  `actions: write` (som kan starta `synk.yml` på en egen gren med produktionens lösenord), och
+  repohemligheterna är inte bundna till en gren. `scripts/pr_granskning.py` undantar inte längre
+  agentens identitet (ändrat i koden, med test).
+
+**Agentens val, inte Antons beslut:** ordningen granskare, merge, kundens svar (beslut 14), mergen till
+`development` (15), underlaget av ett modellsteg utan människa (16), taken två och tre och larmet till
+plattformsadmin (17), bara gränssnittet i första versionen och backend eskaleras (17b), och ändringarna i
+CI och grenskydd (17c). Kunden har ingen knapp för "det blev sämre" ännu; dirigenten tar emot svaret som
+händelse när knappen finns.
+
+**Vad som återstår och kräver Antons konton:** L0 (beslut och konton, publikt eller privat repo, Anthropic
+som underbiträde eller bara det tvättade underlaget), L1 och L2 (avsnitt 3 till 8 i förslaget, i
+`.github/` och hos GitHub), L6 (rutinen och molnmiljön för den kodande agenten hos Claude), L7 (granskaren
+som egen rutin med läsrätt och egna bilder), L8 (förhandsvisningen för kunden: miljön utan hemligheter hos
+Railway, mellanservern och ramen i den vanliga appen), riktiga genomföranden av de tre motparterna, och L10
+(provet för hand, skuggläge, därefter på).
+
+---
+
+## 2026-12-04 — Hjälpagenten: tal ur kundens egna data, den signerade lägesbilden (del K; beslut 13 är agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del K (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`), som bygger vidare på del J.
+Antons ord om hjälpagenten, citerade i planens del J: den "ska kunna se allt som kunden ser, vilken sida
+den befinner sig på, se och förstå exakt vad allting gör". Planen säger att K byggs "när J gått en tid och
+en fråga visar att talen behövs"; den byggdes nu på huvudagentens uppdrag, före det provet.
+
+**Vad som byggts, enligt planens fyra steg:**
+
+1. `GET /api/lagesbild` (`snajp-support/app/api/lagesbild.py`) ligger utanför hjälpens vägar och nås under
+   kundens nyckel genom webbens allmänna proxy (`/api/snajp-support/lagesbild`). Den lämnar bara tal, lägen
+   och koder (`app/hjalp_lagesbild.py: Lagesbild`): testläget och kvar av dagens körningar, senaste
+   körningens läge, x av y och stoppkod, antal utkast som väntar, kopplingarna (inkorg och kalender) med
+   läge och felkod, och antalet artiklar i kunskapsbasen. Kopplingens fria feltext lämnar aldrig kundens
+   sida, bara koden. Backenden signerar med HMAC-SHA256 över tid, användare och bild.
+2. Hjälprutan hämtar kuvertet (`lib/snajp/lagesbildKlient.ts`, sparat i fyra minuter) och skickar det med
+   frågan. Hjälpens väg lämnar det vidare orört (`lib/snajp/hjalp.ts: renLagesbild`, bara en storleksgräns).
+   Fältet klassas som bara-inloggat i `lib/snajp/anonymChatt.ts` och går genom alla tre ställena i `chat.py`.
+3. På hjälpens sida prövas signaturen, åldern (fem minuter), att användaren är den som frågar och formen.
+   Ett kuvert som inte håller kastas tyst. Raderna ur fasta tabeller läggs i ärendekontexten och i
+   faktagrindens källa `LAGE`, bara för hjälpens kund.
+4. INV-HJALP-004: formen bär bara uppräkningar, heltal och tider; ett planterat textfält fäller testet.
+
+INV-HJALP-001 och 002 är oförändrade och gröna: hjälpens vägar nämner varken kundens nyckel eller
+`arbetsyta`.
+
+**Inställningen:** `HJALP_LAGESBILD_NYCKEL` på tjänsten `api` (`DEPLOY.md`). Saknas den skickas ingen
+lägesbild och ingen godtas, och hjälpen svarar som förut. Den är inte satt i någon miljö.
+
+**Agentens förslag, inte prövat av Anton:** att hjälpens gemensamma kund lagrar talen i sina körningsspår
+(planens beslut 13). Raden står i `docs/registerforteckning.md` A3.
+
+---
+
+## 2026-12-04 — Iris bokar själv på nivån Till bokat möte, etapp G1 (logistiken), avstängd som standard
+
+**Antons ord** (posten "Uppföljningar skickas automatiskt …" nedan): "om eskaleringen är satt till bokat
+möte är det dit agenten ska driva det och även lösa det logistiska", och att systemet ska "automatiskt
+skicka en förfrågan om teamsmöte eller vad som tidigare kommunicerats". Planen:
+`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`, del G, punkterna 1 till 9 i G1. G2 (svar på frågor och
+invändningar skickas själv) är INTE byggt.
+
+**Vad som byggts:**
+
+- En brytare per arbetsyta, `moten.iris_bokar_sjalv` i leads-inställningarna, **av som standard**. Kunden
+  har ingen yta för den: kundens schema förbjuder fältet och API:t visar det inte. Plattformsadmin slår
+  på den i `agent_configs.settings` (`{"moten": {"iris_bokar_sjalv": true}}`). Bara exakt `true` gäller.
+- Regeln på ett ställe, `autonomy.motesutskick_action` bredvid `allowed_action`: nivån `meeting`,
+  brytaren på, kopplad kalender hos mötesvärden och ett av fyra utkastslag (två eller tre lediga tider,
+  bekräftelsen med inbjudan från kalendern, svaret vid en ombokning, bekräftelsen av en avbokning). Allt
+  annat behåller `force_review`. Anropas från `svar._skriv_svarsutkast` och igen i schemaläggaren före
+  utskicket. Utan brytaren är beteendet detsamma som före G1 (test).
+- Hindren (`app/leads/motesautomatik.py`), som gör utkastet till ett utkast för granskning med notis:
+  fråga, invändning, pris, avtal och juridik, överlämningsvalen, extra deltagare, en annan avsändare än
+  trådens, en tid koden inte godtar, utanför mötestiderna eller tidigare än nästa arbetsdag, fel antal
+  förslag, mer än en inledande mening från modellen eller en tid i den, ett påstått gjort som
+  mötesposten inte bär, fler än tre automatiska mejl i tråden sedan en människa såg den, och spärrarna
+  (testläget, spegelmarkören, begränsad behandling, avregistrering, Kontakta inte, spärrad domän; sändtak
+  och takt vid utskicket). Ett test per spärr i `snajp-support/tests/leads/test_motesautomatik.py`.
+- Datum, tider och avbokningens mening skrivs av koden; mottagaren är alltid trådens. Varje automatisk
+  åtgärd loggas i tråden (`utkast` och `skickat` med `utan_granskning`, `overlamnat` när den stoppas).
+- Nivåtexten (`autonomy.describe`) säger vad som gäller med och utan brytaren och kalendern.
+
+**Inte byggt:** talet bokade möten i körningens översikt. Översikten per körning finns
+(`korning.utskick`: kontaktade, svar, uppföljningar) men har inget tal för möten, och det byggdes inte.
+
+**Innan brytaren slås på för någon arbetsyta** (agentens krav, inte Antons ord):
+1. Evalgrinden för svarsklassningen (`snajp-support/evals/svarsklass.json`) ska visa noll falskt
+   bekräftade och minst 98 procent rätt tid: `python -m evals.kor kor --env development --agent
+   svarsklass --etikett g1` i `snajp-support/`, och rapportens `grind.klarar_grinden` ska vara sann.
+2. `SEND_QUEUE_POLL_SECONDS` måste vara satt i miljön; utan schemaläggare går allt till granskning.
+3. Anton tar ställning till landningssidans "Hon bokar aldrig en tid utan bekräftelse"
+   (`lib/landningssidor.ts`), som är sant så länge brytaren är av hos alla kunder.
+4. Planen säger först bara Snajps egen arbetsyta, och en provperiod där varje automatiskt mejl läses.
+
+---
+
+## 2026-12-04 — Kalenderkopplingen mot Microsoft 365 och Google, byggd mot en påhittad leverantör (del F och F0)
+
+**Beställningen:** planens del F (M3) och del F0 (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen
+beskriver beställningen så här: en användare kopplar sin kalender, Iris ser när användaren är upptagen,
+och ett bokat möte skapas i kalendern med Teams- eller Meet-länk och en inbjudan till prospektet.
+Byggaren har inte fått något nytt besked från Anton om delen; inga citat finns att återge här.
+
+**Antaganden som inte är Antons beslut.** Antagande 7 i planen (varje användares egen kalender; mötesvärden
+är den som valts under Iris inställningar, annars ägaren; snävaste behörigheterna, Google
+`calendar.events.owned` och `calendar.freebusy`, Microsoft `Calendars.ReadWrite` och `offline_access`) är
+**agentens förslag, som Anton inte har tagit ställning till**. Byggt efter det. Tre val till gjordes av
+byggaren och står här så att de går att pröva:
+
+- En kalender per användare åt gången (en andra leverantör nekas tills den första kopplats från), så att
+  det aldrig är oklart vilken kalender mötet hamnar i.
+- Med kopplad kalender går inbjudan från värdens kalender **i stället för** kalenderfilen, och
+  bekräftelsens text säger då att inbjudan kommer i ett eget mejl. Händelsen skapas före mejlet, så att
+  påståendet är sant när mejlet går ut; stoppas inbjudan väntar mejlet på en människa. Att skicka båda
+  hade gett prospektet två inbjudningar.
+- Inbjudningarnas kö är en egen tabell (`kalender_utskick`, migration 182) och inte en ny sort i
+  `send_queue`, eftersom granskningskön, väntande utkast och räknarna läser `send_queue` och en inbjudan
+  där kunde ha visats som ett mejlutkast eller räknats som ett skickat mejl. Spärrarna är desamma
+  (testläget, spegelmarkören, mottagarens spärrar ur samma funktion som mejlet, avregistreringen och
+  Kontakta inte).
+
+**Vad som byggts:** kopplingen med PKCE och ett signerat, tidsbundet engångstillstånd bundet till kund och
+användare, krypterade nycklar, förnyelse under lås med byte av förnyelsenyckel, läget behöver kopplas om
+med notis till användaren, frånkoppling med återkallelse hos Google (migration 181, `snajp-support/app/kalender/`);
+inbjudan, avbokning och avläsning var femtonde minut (INV-MOTE-001); Inställningar › Kalender och mötena
+under Iris överlämning; integritetspolicyns avsnitt, leverantörerna på de fem ställena, sidan för
+IT-administratören och underlaget i `docs/kalender/verifiering/`.
+
+**Vad som INTE är gjort eller prövat:** inget är prövat mot Microsoft eller Google. Apparna, projekten,
+klienterna, Search Console, domänen och partnerregistreringen är Antons steg (checklistorna i
+`docs/kalender/verifiering/`). Policyns avsnitt är inte juristgranskat. Iris bokar inte själv (del G).
+
+---
+
+## 2026-12-04 — Hjälpagenten: lägesbilden och funktionsgrafen (del J1 och J2, steg 1 till 13)
+
+**Beställningen:** planens del J (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Antons ord där:
+hjälpagenten "ska kunna se allt som kunden ser, vilken sida den befinner sig på, se och förstå exakt vad
+allting gör", och uppdelningen "låter rimligt". Upplägget är underlag 4:s upplägg A: lägesbild ur sessionen
+utan persondata, och en funktionsgraf på användarens språk utan kod. Steg 14 (hjälpens kund och nyckel i
+main) är en avstämning med Anton och är inte gjord.
+
+**Vad som byggts:**
+
+- **Lägesbilden (J1).** Rutan och felkortet skickar söksträngen bredvid sökvägen. Next-servern
+  (`lib/snajp/hjalp.ts: hjalpLage`, `lib/snajp/hjalplage.ts`) behåller bara parametrar med värden ur fasta
+  listor och gör ett id till att en panel av den sorten är öppen; paket, tillägg, roll, testkonto och vy
+  kommer ur sessionen. Backenden prövar fältet mot samma listor (`schemas.HjalpLage`, okända fält
+  förbjudna), och `snajp_hjalp.lageblock` gör det till rader ur fasta tabeller som också är källa för
+  faktagrinden. Den anonyma vägen tar bort fältet. Felrapporten sparar samma lägesbild (migration 180).
+  Testläget kan bara anges som "testkonto" ur sluggen: om provperioden lyft läget kräver kundens nyckel
+  och hör till del K.
+- **Funktionsgrafen (J2).** Registren delades: `lib/crm/vyregister.ts` bär vyerna och sektionerna utan
+  ikoner, och `navigering.ts` och `installningar.ts` klär på dem. `scripts/funktionsgraf.mjs` skriver
+  `snajp-support/app/tenants/funktionsgraf.json` ur en vitlista av källor (vyer, sektioner, felkoder,
+  omdirigeringar, tillägg, paket utan belopp), och `lib/crm/funktionsgraf.test.ts` fäller när filen avviker.
+  `CRM_SIDOR` genereras ur grafen. Varje artikel om Snajp CRM bär sina noder och ett kontrolltal; testet
+  kräver en artikel för varje plats en kund kan stå på och fäller när en nod ändrats utan att artikeln
+  lästs om. Två nya artiklar (Att göra, Starta provperioden). Plattformsadminens sidor har en märkt
+  artikel med bara skelettet, som bara lämnas ut när lägesbilden säger plattformsadmin.
+- **Spärren INV-HJALP-003.** Ingen artikel i hjälpens tre källor får bära källsökvägar, interna
+  ändpunkter, miljövariabler, tabellnamn, migrationsnummer, invarianternas id, webbplatsbedömningen,
+  belopp eller kundnamn. Dagens artiklar gav inga träffar.
+
+**Agentens val, inte prövade av Anton:** skelettet ur grafen skrivs bara in i en artikel utan egen text,
+så att dagens fulltextrang inte flyttas utan prov mot en Postgres. Kontots och plattformens sektioner har
+som förut inget eget sidnamn i hjälpen. Plattformsadminens artikel saknar en beskrivning av vad sidorna gör.
+
+---
+
+## 2026-12-04 — Sviten: lead blir bolag, bolaget som helsida, mejl och möten på bolaget (del I; antagandena 11 och 12 är agentens förslag, inte prövade av Anton)
+
+**Beställningen:** planens del I (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen citerar inga egna
+ord från Anton om sviten; målet står som planens.
+
+**Antagandena är agentens förslag och står som beslut 11 och 12 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:** (11) ett bekräftat möte gör leadet till ett bolag med en affär i steget Möte bokat,
+för arbetsytor med tillägget Snajp CRM. (12) Av Twenty-delarna tas mejltråden på bolaget och bolaget som
+helsida in nu; arbetsflöden och egna dashboards väntar.
+
+**Vad som byggts:**
+
+- `snajp-support/app/crm/fran_lead.py`, anropad från `leads/moten.py:_bekrafta`: bolaget hittas på leadet,
+  organisationsnumret eller domänen, annars skapas det med källan Iris och relationen prospekt; ett befintligt
+  bolag ändras inte utöver `prospect_id`. Kontakten (inte för ringlistans leads, där registrets VD kan stå
+  som kontakt) och den som svarade blir personer med källa. En affär skapas i steget Möte bokat om bolaget
+  saknar en öppen. Mötet knyts till bolag och affär i `moten.py`, så att INV-MOTE-002 står kvar. Det går
+  att köra om utan dubbletter, och ett fel i CRM:et fäller aldrig bekräftelsen. Registrets nummer och
+  webbplatsbedömningen följer aldrig med.
+- Bytet till Möte når kundens HubSpot eller Pipedrive också när systemet gör det (planens fynd 5), och
+  webhookhändelsen `meeting.booked` bär mötets id, tid, zon och form, bolaget, affären och leadet, aldrig
+  deltagarens namn eller adress.
+- `GET /api/crm/v1/companies/{id}/threads` (Iris konversationer och supportärenden, matchade som
+  tidslinjen) och `/meetings`. En integrations nyckel får varken ämnet eller deltagarens namn.
+- Bolaget som helsida, `app/(app)/dashboard/bolag/[id]/page.tsx`, med flikarna Översikt, Personer,
+  Affärer, Möten, Mejl, Historik, Filer och Källa. Flikarnas innehåll är panelens delar, nu utbrutna ur
+  `BolagPanel.tsx` så att panelen och sidan visar samma sak. Mejl visar tråden läsande med
+  trådkomponenten; svaret skrivs i Konversationer eller Ärenden. Panelen har fått Öppna som sida.
+- Översiktens del (de närmaste mötena i Väntar på dig) står i posten för del H.
+
+**Inte gjort:** "senast hos kunderna" i Översiktens paneler (del I steg 5 nämner det; bara mötesraderna är
+byggda). Ta bort finns i panelen men inte på helsidan. Inget är kört mot en riktig databas.
+
+## 2026-12-04 — Kalendervyn (M2, del H; antagande 10 är agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del H (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): en vy där möten,
+uppgifter med tid, återkomdatum och ringlistans nästa samtal står på samma tidslinje. Planen citerar inga
+egna ord från Anton om kalendern; målet står som planens.
+
+**Antagandet är agentens förslag och står som beslut 10 i planens avsnitt 5. Anton har inte tagit
+ställning till det:** (10) Kalender står under Kunder bredvid Uppgifter och syns för den som har Leads
+eller tillägget Snajp CRM, eftersom mötena kommer ur Leads och en Leads-kund utan tillägget ska kunna se
+sina möten. Utan tillägget är Kalender den enda posten under Kunder.
+
+**Vad som byggts:**
+
+- `GET /api/kalender?fran=&till=` (`snajp-support/app/kalender.py`): komponerar posterna vid läsning och
+  lagrar ingenting. Med Leads: mötena med en tid (avbokade står inte), Iris uppgifter med förfallodag,
+  konversationernas återkomdatum och samtalens återkomster (utfallet Återkom). Med tillägget: CRM:ets
+  uppgifter med förfallotid som inte är klara. Utan Leads och utan tillägget: 404. Prospektet läses bara
+  för bolagets namn, så webbplatsbedömningen följer aldrig med. Högst 62 dagar per läsning.
+- Vyn Kalender (`components/crm/app/KalenderVy.tsx`) med lägena Lista (fjorton dagar, förval på telefon)
+  och Månad. Ett klick öppnar den befintliga panelen med dagens adressparametrar. Läget och dagen står i
+  adressen. Menyposten grindas med `produktEllerTillagg`, sidan med `KraverLeadsEllerTillagg`.
+- Översikten: de närmaste bokade mötena (högst tre, en vecka fram) och raden Ange tid för trådar i Möte
+  bokat utan bekräftad tid (högst två) står i den befintliga panelen Väntar på dig. Det gäller också den
+  som har tillägget, där talet Möten bokade inte står i raden av nyckeltal.
+- Tre rättningar från granskningen i bild av del E: delsiffran under Möten bokade står ensam ("varav 1
+  utan tid") så att den inte klipps på telefon; förhandsvisningens exempelmöte ligger på en vardag; och
+  Översikten med tillägget visar mötena genom raderna ovan.
+
+**Inte gjort:** veckoläget med tidsaxel (planens steg två för vyn). Ingen bild är tagen av byggaren;
+huvudagenten tar dem i förhandsvisningen.
+
+## 2026-12-04 — Mötet som post, läst ur konversationen (M1, del E; antagandena 4 till 6 är agentens förslag, inte prövade av Anton)
+
+**Antons ord** (planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`, del E): "systemet ska automatiskt
+identifiera och registrera ett bekräftat bokat möte från konversationen ... utan något ytterligare steg från
+användaren". Han har sagt nej till ett eget steg "Vill boka möte".
+
+**Antagandena är agentens förslag och står som beslut 4 till 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:** (4) ett positivt svar utan bestämd tid står kvar i steget Svarat, med etiketten "Tid
+förhandlas" i tråden och på leadet: ett läge systemet visar, inte ett steg att välja. (5) Leads som i dag står
+som Möte utan tid behåller sin status och får en mötespost i läget `utan_tid`, eftersom en flytt skulle ändra
+kundernas tal och mötet kan vara bokat utanför Snajp. (6) Kodens prövningar avgör, inte modellens egen
+säkerhet: när de inte går igenom går frågan till en människa.
+
+**Vad som byggts:**
+
+- Sändvägen bär bilagor i alla fyra vägar, och leadsutskick i en tråd där prospektet svarat bär
+  `In-Reply-To` och `References` ur svarets Message-ID (migration 178).
+- Migration 179: `lead_moten` (ett aktivt möte per tråd), `lead_mote_tider` (förhandlingen),
+  `outreach_messages.mote_data` och händelserna `mote_forslag` och `mote_andrat`. Mötesinställningarna
+  (tidszon, längd, mötestider, form) under `moten` i leads-inställningarna, Europe/Stockholm, 30 minuter och
+  vardagar 9 till 16 som standard.
+- `leads/tidsuttryck.py`: kodens egen tolk av svenska och engelska tidsuttryck, räknade från när svaret kom
+  in, i arbetsytans zon.
+- Klassningen läser ut mötet som ett strängt objekt, och `leads/moten.py` godtar en tid bara när uttrycket
+  står ordagrant i svaret, kodens tolk och modellen ger samma tid, tiden ligger i framtiden inom 60 dagar
+  mellan 7 och 19, och inget nekande ord står i meningen. Mötet blir bekräftat bara där (INV-MOTE-002): när
+  prospektet tackar ja till en tid vi skickat, när vår bekräftelse av prospektets exakta tid eller en tid i
+  deras fönster har gått ut, eller av en människa.
+- Ett positivt svar sätter inte längre status Möte. Iris köar ett svarsutkast till granskning
+  (`force_review` står kvar): bekräftelse av prospektets tid eller två till tre förslag. Modellen skriver
+  inga tider; koden lägger in dem efter korrekturen. Bekräftelsen bär en kalenderfil med rätt tidszon, och
+  när den gått ut blir leadet Möte bokat och notisen Bokat möte går till kundens användare (del B).
+- Möte bokat stoppar säljutskick men inte mötets logistik. Kontakta inte, avregistrering, begränsad
+  behandling, testläget och spegeln stoppar logistiken som annat. Mottagaren är alltid trådens (del A);
+  extra deltagare lämnas till en människa.
+- Ytorna: mötet som kort i tråden, etiketten Tid förhandlas, mötet under status i leadets panel, tiden på
+  trådar i Möte bokat, en frivillig Mötestid när en människa sätter Möte bokat (tråden och Samtal), och
+  talet Möten bokade med de äldre utan tid som delsiffra. Bannern "Är mötet bokat?" visas inte när en
+  mötespost finns.
+- Evalsviten `svarsklass.json` (37 fall) och `scripts/rakna_moten_utan_tid.py`, som bara räknar.
+
+**Inte gjort:** prospektets egen kalenderinbjudan i inkorgen (steg 11, regel c), mötesinställningarnas yta,
+raden "Ange tid" i Väntar på dig, och att skapa posterna för de äldre leadsen (skriptet räknar bara).
+Klassningsprompten är ändrad men inte mätt: dagens klassning (steg 3) och före/efter återstår.
+
+## 2026-12-04 — Mejlsvaret följer kundens språk som chatten (fel 1, del D; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 1 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 1) och planens del D. Felet: ett engelskt mejl fick ett svenskt utkast. Mejlvägen räknade aldrig ut
+något svarsspråk, och tio ställen var hårdkodat svenska.
+
+**Antagandet är agentens förslag och står som beslut 3 i planens avsnitt 5. Anton har inte tagit ställning
+till det:** mejl följer kundens språk som chatten (svenska eller engelska), kundens val "alltid svenska" går
+före, och tillägget Engelsk agent styr ingenting, som i chatten i dag. Om tillägget ska betyda något är en
+prisfråga för Anton.
+
+**Vad som byggts:**
+
+- `email_pipeline/processor.py`: `_svarsprak` räknar ut språket med chattens funktioner
+  (`support_regler.normalisera`, `signal_med_ordkontroll`, `svarsprak`) på ämne och text, och språket bärs
+  genom hela vägen: hälsning och avslutning (`_wrap_reply`), de fasta texterna vid eskalering och utan
+  träff, bildnoteringarna, simuleringens utkasttext, `sakra_utgaende_text(..., sprak=)`,
+  `med_ai_upplysning(..., sprak)` och sändningen. Språket står i beslutsloggens `classified`.
+- `agent/triage.py`: uppgiften säger svarsspråket uttryckligen, språkkraven väljs per språk
+  (`textkvalitet.sprakregler`, nya `SPRAKREGLER_EN`), och grundprompten renderas med kundens inställningar.
+  De interna fälten skrivs på svenska.
+- `agent/support_systemprompt.py`: signaturens platshållare ger "Kind regards," på engelska.
+- `email_pipeline/sender.py`: reservämnet "Re: your enquiry" på engelska. Ett godkänt utkast avgörs på
+  svarstexten med `tydlig_engelska`.
+- `agent/support_regler.py`: `ber_om_manniska` känner igen en engelsk begäran om en människa, med
+  engelska nekande ord. Det gäller också chatten. Facit är chattens evalfall `human-request-english`.
+- Kunskapsbasen söks med en svensk sökfråga när svaret ska vara engelskt (`triage.svenska_sokfragor`, ett
+  litet extra anrop bara för de mejlen), som chatten gör med triagens `sokfraga_sv`.
+- Evalsviten `support_mejl.json` har fem nya språkfall, och bedömningen prövar nu också språket och
+  avslutningen i ett eskalerat utkast.
+
+**Begränsning:** mejlvägen har ingen triage före utkastet, så språket avgörs av ordkontrollen ensam. Ett
+engelskt mejl med ett svenskt ord eller å, ä, ö (till exempel en svensk adress i signaturen) får svenska.
+Svenska vinner varje tveksamhet, som i chatten. Mätningen före och efter mot development är inte gjord.
+
+---
+
+## 2026-12-04 — Mejl om kundens eget konto går till en människa med notis (fel 3, del C; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 3 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 3) och planens del C. Felet: Snajps påminnelse om provperioden fick ett svarsutkast med
+paketpriser. Mejlvägen kände bara till support, lead och ej relaterat, och skickade ingen notis när den
+eskalerade.
+
+**Antagandena är agentens förslag och står som beslut 2 och 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:**
+
+1. Ämnena är faktura, påminnelse, förfallodag, provperiod, uppsägning, misslyckad dragning, inkasso och ett
+   konto som stängs, på svenska och engelska.
+2. Mejlet hamnar i Att hantera med hög prioritet och utan utkast. Ingen modell läser det.
+3. Både kundens användare (händelsen Mejl om ert konto, del B) och Snajp får notis. Snajps mejl går inte
+   för testmejl.
+4. Regeln kräver att mejlet är maskinskickat (samma tecken som i dag gömmer det: headers, maskinadress
+   eller utskickssidfot). Ett mejl från en människa om en faktura är fortfarande ett supportärende, och där
+   gäller grundpromptens regel om betalningsproblem. "Faktura" räknas bara i ämnet, eftersom ett
+   nyhetsbrev kan erbjuda "betala mot faktura" i texten; ett ämne som säger nyhetsbrev går aldrig hit.
+
+**Vad som byggts:**
+
+- Migration 177: klassen `kontomejl` på `ss_emails`.
+- `email_pipeline/klassning.py`: kodregeln `ar_kontomejl`, före regeln som gömmer automatiska utskick.
+- `email_pipeline/processor.py`: `_hantera_kontomejl` (Att hantera, hög prioritet, inget utkast,
+  beslutet `kontomejl` i loggen, notiserna).
+- Grundprompten 6.3 och `agent/triage.py`: ett mejl från en leverantör om företagets eget konto eskaleras
+  och får inget svar, och är aldrig ett kostnadsförslag.
+- API-ingesten tar `automatutskick`, så att ett externt system och evalsviten kan säga att en maskin skickat
+  mejlet.
+- Evalsviten för mejlvägen: `snajp-support/evals/support_mejl.json` (32 påhittade fall) och läget
+  `--agent mejl` i `evals/kor.py`. **Mätningen före och efter är inte gjord**: sviten kräver en driftsatt
+  miljö och nycklar.
+- Ärenden visar skälet "Rör ert konto hos en leverantör" på raden och i beslutsloggen, och hjälpartikeln om
+  Ärenden har en mening om det.
+
+**Efter deployen:** kontrollera per miljö om en sparad grundprompt ligger i `agent_global_instructions`.
+Gör den det når ändringen i 6.3 inte agenten förrän versionen sparats om i adminytan. Kodregeln gäller
+oavsett.
+
+---
+
+## 2026-12-04 — Notiserna når kundens användare (del B; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del B (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Felet: Inställningar ›
+Notiser frågade varje användare om mejl, men ingen kod läste svaret (`notification_preferences` skrevs
+bara). Det enda som mejlades var Snajps eget larm, till Snajp.
+
+**Antagandena är agentens förslag och står som beslut 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:**
+
+1. Varje användare i arbetsytan (alla medlemmar, inte bara ägaren) får mejl efter sin egen inställning, och
+   Snajp får sitt prioriterade mejl som i dag.
+2. Ett positivt svar på ett utskick räknas som händelsen Nytt lead. Beskrivningen under Notiser är ändrad
+   till "Ett lead har svarat positivt." eftersom det är vad som mejlas; den gamla texten ("Ett mejl per
+   kvalificerat bolag.") lovade något som ingen kod skickade.
+3. De två nya händelserna (Bokat möte, Mejl om ert konto) är påslagna för den som redan sparat sina val,
+   eftersom de aldrig fått frågan och en ny användare får dem påslagna. Den som slår av dem efter
+   migrationen rörs inte vid en omkörning.
+4. Notiserna går också i testläge (de når bara arbetsytans egna användare) men aldrig från en spegel.
+5. Taket är ett mejl per användare, händelse och objekt och fem i timmen; över taket går ett mejl som
+   samlar resten. Siffran fem är agentens.
+6. Mejlvägens eskalering mejlar nu Snajp som chatten gör, utom för testmejl.
+
+**Vad som byggts:**
+
+- Migration 176: händelserna `meeting` och `account_mail`, kolumnens nya standard, och tabellen
+  `notis_utskick` (dubblettspärren och timtaket, utan adresser och text).
+- `snajp-support/app/notifications/kundnotis.py`: uppslaget av arbetsytans användare
+  (`storage.list_notismottagare`), standarden för den som saknar rad, taket, och mejlet med
+  `Auto-Submitted: auto-generated` och `X-Snajp-Notis`. Mejlet säger vad som väntar och länkar in i appen,
+  aldrig kundens kunders text.
+- Krokarna: mejlvägens eskalering (`email_pipeline/processor.py`), chattens överlämning
+  (`agent/support_agent.py`) och ett positivt svar (`leads/svar.py`). Ett bokat möte kopplas i del E.
+- `processor.py:ar_snajp_notis` känner igen headern och notisens ämne och avsändarrad, så att en notis i en
+  kopplad inkorg går till Att hantera och aldrig blir ett ärende eller en ny notis.
+- Inställningar › Notiser (och den gamla sidan) har de två nya valen. `lib/notiser.ts` och Pythons standard
+  jämförs i `tests/notifications/test_kundnotis.py`.
+- `docs/crm/TESTLAGE.md` 1.2: notiserna går i testläge.
+
+**Inte byggt:** Slack som notiskanal (planens steg 9), klockan i skalet, en notistabell per användare.
+
+---
+
+## 2026-12-04 — Den som svarar på ett utskick blir en andra person i tråden (fel 4, del A; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** fel 4 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`
+avsnitt 4) och planens del A (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Felet: när en annan person
+än kontakten svarade gick Iris svar till kontaktens adress, en avregistrering spärrade kontaktens adress i
+stället för avsändarens, och konversationen kunde inte visa vem som skrev.
+
+**Antagandena är agentens förslag och står som beslut 1 i planens avsnitt 5. Anton har inte tagit
+ställning till dem.** De är byggda så att de går att ändra utan migration:
+
+1. Den som svarar blir en andra person. Leadets kontakt ändras aldrig automatiskt.
+2. Iris svar går till den som svarade (trådens svarsadress), när adressen klarar prövningen.
+3. En avregistrering, och ett andra nej, spärrar både avsändaren och trådens ursprungliga adress. Skälet i
+   planen: "sluta mejla oss" från ett bolag gäller sällan en enda brevlåda.
+4. Namnet tas ur mejlets avsändarrad. Roll och telefon ur signaturen tolkas inte, och ett nummer ur en
+   signatur går inte till ringlistan.
+
+**Vad som byggts:**
+
+- Migration 175: `outreach_messages.avsandare_epost`/`avsandare_namn`, `outreach_threads.svarsadress`/
+  `svarsnamn`, och `crm_personer.kalla_typ` får värdet `svar_pa_mejl` (API:t `email_reply`).
+- Prövningen (`app/leads/svarsadress.py:prova`): samma domän som bolagets webbplats eller kontaktadress,
+  aldrig en gratisdomän, inte en HR-, ekonomi-, jobb- eller robotadress, inte spärrad. Går den inte igenom
+  sparas avsändaren ändå, tråden behåller sin adress och svarshanteringen säger att svaret kom från en
+  annan adress (`annan_avsandare` i utfallet och konversationens händelse).
+- Ett ställe för mottagaren (`get_outreach_thread` → `mottagare`): svarsutkastet, utskicket, send_guard,
+  begränsad behandling, avregistreringslänken och kopian till Skickat.
+- Inkorgen matchar ett svar i två varv: exakt adress (kontaktadress eller en tråds svarsadress) före domän.
+- Konversationen visar namnet på den som svarade, och leadets panel raden Svarade senast.
+- Med Snajp CRM blir personen en person på bolaget (källa svar på mejl, berättigat intresse) när bolaget
+  finns i CRM:et, och personens tidslinje visar tråden. Webbplatsbedömningen följer aldrig med.
+- Ny invariant INV-SVAR-001: en avregistrering spärrar alltid avsändarens adress.
+- Äldre svar: `scripts/rakna_svarsavsandare.py` räknar i torrkörning hur många som går att para entydigt
+  med sitt mejl (beslutsloggen pekar ut tråden, och texten är densamma). Inget fylls i bakåt: det är ett
+  eget beslut när siffrorna finns.
+- Raderingen (`scripts/gdpr_radera.py`, `NOLLAS`) hittar personen på avsändaradressen och svarsadressen
+  och nollar kolumnerna; tråden och svaret står kvar hos leadet. Gallringen tar dem med tråden.
+
+**Inte byggt:** svarsutkastets prompt säger inte vem som svarade (en promptändring kräver mätning före och
+efter). Ett utskick efter svaret märks inte med sin faktiska mottagare i konversationen ("Vårt mejl till"
+visar kontaktadressen).
 ## 2026-12-04 — Kvitton dolt för kunder, CRM i provperioden, Data för admin, riktiga API-nycklar och Utvecklare i Synk (Anton)
 
 **Antons ord:** "Ta reda på varför och se till att Kvitton inte syns alls för kunder, ta även reda på varför
@@ -4759,6 +5386,29 @@ utkasten som redan ligger i kön). Kundens demolänk står i
 kundens egna trådar. Dataskydd: klicket knyts till en namngiven mottagare, så
 integritetspolicyn och utskicksfotens ändamålsrad bör nämna att länkar i
 utskicken mäts (se `docs/JURIDIK_ATGARDER.md`). Anton avgör.
+
+---
+
+## 2026-11-12 (Sebbe) — Två filmer till: Supportagenten och en ren leadsfilm
+
+**Beslut.** Två nya Instagram-filmer i `marknad/video`, 22 sekunder var, i
+9:16 och 4:5: en om Supportagenten (natten då kontoret är stängt) och en
+ljus, typografisk film om Iris i fyra steg. Sebbes beställning: "ännu
+proffsigare", "anpassa storleken så att de ryms perfekt i en instagram
+inlägg/reel", och "attraktiva texter som företagskunder kommer snappa upp".
+
+**Resonemang.** Storleken löses med en gemensam säker yta: 4:5-filen är exakt
+mittbeskärningen av 9:16-filen, så samma bild visas i flödet, i rutnätet och
+som reel. Texterna håller sig till det sajten redan säger om agenterna
+(`lib/llms.ts`): svenska och engelska, chatt och mejl, svar ur kundens egen
+kunskapsbas, återbetalningar till en människa, och en människa som godkänner
+Iris utskick. "Svar på 4 sekunder" och morgonrapportens tal är illustration
+och bär raden "Illustration med påhittade exempel"; ingen text påstår en
+svarsfrekvens eller en garanterad svarstid.
+
+**I koden.** `marknad/video/src/filmer/Support.tsx` och `LeadsRen.tsx`,
+`src/delar/Typ.tsx` (ytan `YTA2`), `ljud/synt.py` med ett skript per film,
+`rendera.mjs`.
 
 ---
 

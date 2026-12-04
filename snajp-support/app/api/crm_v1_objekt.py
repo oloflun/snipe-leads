@@ -369,7 +369,7 @@ async def _aterstall(request: Request, tenant: dict, objekt_: str, rad_id: str) 
 @router.get("/deal-stages", summary="List deal stages in board order")
 async def lista_steg(request: Request, tenant: dict = Depends(kraev("crm:las"))) -> dict:
     """A workspace gets the Swedish default stages the first time they are read:
-    Ny, Kvalificerad, Möte bokat, Offert skickad, Förhandling, Vunnen, Förlorad."""
+    Ny, Möte bokat, Offert skickad, Vunnen, Förlorad."""
     rader = await objekt.lista_steg(request.app.state.storage, tenant["tenant_id"])
     return {"data": [steg_ut(s) for s in rader]}
 

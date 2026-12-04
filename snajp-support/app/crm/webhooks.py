@@ -54,7 +54,9 @@ logger = logging.getLogger("snajp-support.crm.webhooks")
 HANDELSETYPER = tuple(
     f"{objekt}.{typ}" for objekt in ("company", "person", "deal", "task", "note", "activity", "attachment")
     for typ in ("created", "updated", "deleted", "restored", "purged")
-) + ("suppression.created", "suppression.lifted", "sync.completed", "ping")
+) + ("suppression.created", "suppression.lifted", "sync.completed",
+     # Ett möte har bekräftats (planen 2026-12-04, del I; app/crm/fran_lead.py). Bär id, tid och form, aldrig deltagaren.
+     "meeting.booked", "ping")
 
 MAX_PER_KUND = 10
 #: Sekunder före försök 2 till 7. Efter det sista står leveransen som misslyckad.

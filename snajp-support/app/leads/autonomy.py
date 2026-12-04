@@ -21,10 +21,16 @@ skillnaden mellan en intern miss och ett brev till någons vd.
 
 `meeting` kräver att `handoff.py` kopplas in, vilket ännu inte skett i
 produktion. Nivån går att välja, men se `MEETING_REQUIRES_HANDOFF` nedan.
+
+Svaren i ett samtal har en egen regel bredvid `allowed_action`:
+`motesutskick_action` (planen 2026-12-04, del G1). Den anropas från
+`svar._skriv_svarsutkast`, där `force_review` avgörs, och från
+`scheduler.process_due_item` före utskicket.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -34,11 +40,38 @@ Action = Literal["queue", "send", "hold"]
 DEFAULT_AUTONOMY: Autonomy = "draft"
 LEVELS: tuple[Autonomy, ...] = ("draft", "first_contact", "meeting", "auto_send")
 
-#: Mötesbokningen (svar och logistik) förutsätter att handoff.py har en
-#: produktionsanropare. Den har ingen i dag, så svaren i ett samtal granskas
-#: alltid av en människa. Uppföljningarna (trådar utan svar) går däremot ut
-#: självt på `meeting` sedan 2026-12-04.
+#: Vad som gäller för svaren i ett samtal på `meeting` (planen 2026-12-04,
+#: del G1):
+#:
+#: - Uppföljningarna (trådar utan svar) går ut självt på `meeting` sedan
+#:   2026-12-04, med eller utan brytaren.
+#: - Brytaren AV (standard, `MOTESBRYTARE` under `moten` i leads-
+#:   inställningarna): varje svar i ett samtal granskas av en människa
+#:   (`force_review`), som före del G.
+#: - Brytaren PÅ men ingen kopplad kalender hos mötesvärden: samma sak, allt
+#:   granskas. Nivån faller tillbaka på utkast.
+#: - Brytaren PÅ och kopplad kalender: de fyra utkastslagen i `MOTESLOGISTIK`
+#:   (två eller tre lediga tider, bekräftelsen med inbjudan, svaret vid en
+#:   ombokning, bekräftelsen av en avbokning) går ut utan granskning när inget
+#:   hinder finns (`motesutskick_action`, hindren i leads/motesautomatik.py).
+#:   Allt annat granskas.
+#:
+#: Konstanten står kvar som True: svar på frågor och invändningar (del G2)
+#: lämnas alltid till en människa, och route_handoff har fortfarande ingen
+#: produktionsanropare.
 MEETING_REQUIRES_HANDOFF = True
+
+#: Brytaren per arbetsyta, under `moten` i leads-inställningarna. Avstängd som
+#: standard och utan yta för kunden: plattformsadmin slår på den.
+MOTESBRYTARE = "iris_bokar_sjalv"
+
+#: Utkastslagen som får gå utan granskning på `meeting` med brytaren på och
+#: kopplad kalender (del G1 punkt 1). Inget annat.
+MOTESLOGISTIK: tuple[str, ...] = ("forslag", "bekraftelse", "ombokning", "avbokning")
+
+#: Fler automatiska mejl än så i samma tråd, utan att en människa sett den,
+#: går till en människa (del G1 punkt 5).
+TAK_AUTOMATISKA_MEJL = 3
 
 
 class UnknownAutonomyError(ValueError):
@@ -92,9 +125,54 @@ def allowed_action(autonomy: object, sequence_index: int) -> Action:
     # (follow_up_generator), och ett utkast skrivet före ett svar stoppas i
     # scheduler (skrivet_fore_svaret). Svar i ett levande samtal köas alltid
     # med force_review (app/leads/svar.py) och når aldrig den här regeln som
-    # ett ogranskat utskick: det är där MEETING_REQUIRES_HANDOFF fortfarande
-    # gäller.
+    # ett ogranskat utskick, utom möteslogistiken som `motesutskick_action`
+    # släpper (se MEETING_REQUIRES_HANDOFF).
     return "send"
+
+
+# -- Möteslogistiken på `meeting` (del G1) ------------------------------------
+
+
+@dataclass(frozen=True)
+class Motesbeslut:
+    """`send` = utkastet får gå utan granskning, `queue` = en människa
+    granskar. `skal` är alla skäl till granskning, i ordning."""
+
+    action: Action
+    skal: tuple[str, ...]
+
+    @property
+    def skickas(self) -> bool:
+        return self.action == "send"
+
+
+def motesutskick_action(
+    autonomy: object,
+    *,
+    brytare: object,
+    kalender_kopplad: bool,
+    slag: str | None,
+    hinder: Iterable[str] = (),
+) -> Motesbeslut:
+    """Får ett svarsutkast i ett samtal gå utan granskning?
+
+    Bara när ALLT stämmer: nivån är `meeting`, arbetsytans brytare är på
+    (exakt True, fail-closed som `normalize`), mötesvärdens kalender är
+    kopplad, utkastet är ett av de fyra slagen i `MOTESLOGISTIK`, och inget
+    hinder finns (frågor, pris, extra deltagare, spärrarna, taket per tråd:
+    de samlas i leads/motesautomatik.py). Annars granskas det, som före G1."""
+    skal: list[str] = []
+    if normalize(autonomy) != "meeting":
+        skal.append("niva")
+    if brytare is not True:
+        skal.append("brytare_av")
+    if not kalender_kopplad:
+        skal.append("ingen_kalender")
+    if slag not in MOTESLOGISTIK:
+        skal.append("annat_utkast")
+    skal.extend(h for h in hinder if h)
+    unika = tuple(dict.fromkeys(skal))
+    return Motesbeslut("queue" if unika else "send", unika)
 
 
 # -- Grinden framför auto_send ----------------------------------------------
@@ -149,18 +227,35 @@ def kan_aktivera_auto_send(
     return Aktiveringsbeslut(tillaten=not hinder, hinder=tuple(hinder))
 
 
-def describe(autonomy: object) -> str:
+def describe(autonomy: object, *, motesbrytare: object = False, kalender_kopplad: bool = False) -> str:
     """Raden som står bredvid valet i UI:t. Kunden ska kunna välja utan att
-    fråga oss vad orden betyder."""
+    fråga oss vad orden betyder.
+
+    `meeting` säger vad som faktiskt gäller för svaren (del G1 punkt 7): med
+    brytaren av är texten densamma som före G1; med brytaren på säger den
+    rakt ut om mötets logistik går själv eller, utan kopplad kalender, väntar
+    på kunden."""
     level = normalize(autonomy)
+    if motesbrytare is not True:
+        svarstext = " Svar i ett samtal väntar fortfarande på dig." if MEETING_REQUIRES_HANDOFF else ""
+    elif kalender_kopplad:
+        svarstext = (
+            " Mötets logistik skickar agenten också själv från mötesvärdens kalender: lediga tider, "
+            "bekräftelsen med inbjudan, ombokning och avbokning. Andra svar i ett samtal, och allt "
+            "som tar upp frågor, pris, avtal eller fler deltagare, väntar på dig."
+        )
+    else:
+        svarstext = (
+            " Mötesvärdens kalender är inte kopplad, så också mötets logistik väntar på dig som "
+            "utkast, liksom alla andra svar i ett samtal."
+        )
     return {
         "draft": "Agenten researchar och skriver. Ingenting skickas förrän du tryckt skicka.",
         "first_contact": "Agenten skickar första mejlet självt. Uppföljningar väntar på dig.",
         "meeting": (
             "Agenten får driva samtalet till ett bokat möte och skickar "
             "uppföljningar självt."
-            + (" Svar i ett samtal väntar fortfarande på dig."
-               if MEETING_REQUIRES_HANDOFF else "")
+            + svarstext
         ),
         "auto_send": (
             "Agenten skickar självt, även uppföljningar. Kräver ifylld målgrupp, "

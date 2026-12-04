@@ -1,10 +1,15 @@
-# Snajps marknadsvideo: Iris från körning till svar
+# Snajps Instagram-filmer
 
-Fristående Remotion-projekt för Instagram-reelen som visar Iris-flödet:
-Kör Iris → filter (stad, bransch) → 50 leads → utkasten är skrivna → ett
-klick → 30 svar i inkorgen. Ingen del av appen; ingenting här byggs eller
+Fristående Remotion-projekt med tre filmer, var och en i två format: 9:16
+(reel) och 4:5 (inlägg). Ingen del av appen; ingenting här byggs eller
 deployas av Railway (`.dockerignore` och rotens `tsconfig.json` utesluter
 mappen).
+
+| Film | Komposition | Vad den visar |
+|---|---|---|
+| Iris: från körning till svar | `Iris-9x16`, `Iris-4x5` | Kör Iris, filter, 50 leads, utkast, ett klick, 30 svar. Mörk, hög fart. |
+| Supportagenten | `Support-9x16`, `Support-4x5` | Natten då kontoret är stängt: svar på sekunder, två språk, chatt och mejl, överlämning till en människa, morgonrapporten. |
+| Den rena leadsfilmen | `LeadsRen-9x16`, `LeadsRen-4x5` | Ljus och typografisk: hittar, läser på, skriver, du godkänner, svaren kommer. |
 
 Research och principerna bakom tempot: [`docs/marknad/video-research.md`](../../docs/marknad/video-research.md).
 
@@ -13,38 +18,53 @@ Research och principerna bakom tempot: [`docs/marknad/video-research.md`](../../
 ```bash
 cd marknad/video
 npm install
-npm run ljud        # syntetiserar public/ljud.wav (numpy)
-npm run studio      # Remotion Studio, förhandsvisning i webbläsaren
-npm run rendera     # out/snajp-iris-reel-9x16.mp4 och out/snajp-iris-flode-4x5.mp4
+npm run ljud                    # syntetiserar public/ljud*.wav (numpy)
+npm run studio                  # Remotion Studio, förhandsvisning i webbläsaren
+npm run rendera                 # alla tre filmerna i båda formaten, till out/
+node rendera.mjs Support        # bara en film
 ```
 
-Renderade filer ligger i `out/` och är gitignorerade, liksom ljudfilen
-(den byggs om av skriptet, deterministiskt).
+Renderade filer ligger i `out/` och är gitignorerade, liksom ljudfilerna
+(de byggs om av skripten, deterministiskt).
 
-## Hur den är byggd
+## Formaten och den säkra ytan
 
-- `src/Film.tsx`: scenerna i följd, ljudet, scenytans position per format.
-- `src/scener/`: en fil per scen (Krok, Korning, Pang, Utkast, Svar, Slut),
-  varje med sin tidslinje i bildrutor överst.
-- `src/delar/`: pekaren, bildtexten, paneler, leadrader, bakgrund och
-  scenytan (`Yta`: 1080×1330 som ligger innanför Reels knappfält, 250 px
-  ner i 9:16 och nästan i kant i 4:5).
+Film två och tre ritar allt läsbart i en yta på 1080×1240 mitt i bilden
+(`YTA2` i `src/delar/Typ.tsx`): i 9:16 börjar den 330 px ner, i 4:5 45 px ner.
+4:5-filen är därmed exakt mittbeskärningen av 9:16-filen. En reel som
+Instagram beskär till 4:5 i flödet visar samma bild som inlägget, och inget
+hamnar under Reels knappfält (nedersta 350 px) eller rubrikfält (översta 330).
+
+Den första filmen (Iris) ritades före den regeln, i en yta på 1080×1330 som
+börjar 250 px ner i 9:16 (`YTA_HOJD` i `src/tema.ts`).
+
+## Hur de är byggda
+
+- `src/Root.tsx`: de sex kompositionerna.
+- `src/Film.tsx` och `src/scener/`: den första filmen, en fil per scen.
+- `src/filmer/Support.tsx`, `src/filmer/LeadsRen.tsx`: film två och tre, en
+  fil per film med tidslinjen i bildrutor överst.
+- `src/delar/`: pekaren, paneler, leadrader, rubrikrader (`Rader`), märken
+  (`Chip`), slutbilden och scenytan (`Yta`).
 - `src/tema.ts`: Snajps OKLCH-färger ur `app/globals.css`, Fraunces och
-  Geist via `@remotion/google-fonts`, appens easing och kameran.
+  Geist via `@remotion/google-fonts`, appens easing.
 - `src/data.ts`: allt innehåll är påhittat (bolag med .example-domäner,
-  bara förnamn, svar skrivna för filmen).
-- `ljud/gor_ljud.py`: ljudet syntetiseras från grunden, låst till
-  bildrutorna: slag, klick, tick, plingar. Ingen annans musik.
+  bara förnamn, svar skrivna för filmerna).
+- `ljud/synt.py` och ett skript per film: ljudet syntetiseras från grunden,
+  låst till bildrutorna. Ingen annans musik.
 
-Tempot sitter på ett 15-rutors slag (120 bpm vid 30 fps): klick, smällen
-och slutslaget faller på slagen.
+Tempot sitter på ett 15-rutors slag (120 bpm vid 30 fps).
 
-## Regler som gäller filmen
+## Regler som gäller filmerna
 
 - Allt är illustration. Raden "Illustration med påhittade exempel" ligger i
-  bild under kroken och svarssekvensen, och ingen text påstår en
+  bild där siffror, svar eller svarstider visas, och ingen text påstår en
   svarsfrekvens (marknadsföringslagen).
+- Påståendena om agenterna följer det sajten säger (`lib/llms.ts`):
+  supportagenten svarar på svenska och engelska i chatt och mejl ur kundens
+  egen kunskapsbas och lämnar återbetalningar till en människa; Iris väljer
+  bolag, läser deras egen webbplats och skriver mejl som en människa godkänner.
 - Webbplatsbedömningen (webbrevision, webbnivå, betyg) visas aldrig.
 - Inget är inspelat från development eller main.
 - Remotions licens: fri för bolag med upp till tre anställda; större bolag
-  behöver en företagslicens innan filmen används kommersiellt.
+  behöver en företagslicens innan filmerna används kommersiellt.

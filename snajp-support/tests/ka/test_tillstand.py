@@ -1,0 +1,150 @@
+"""Den kodande agentens tillståndsmaskin (app/ka/tillstand.py, planen 2026-12-04 del L4).
+
+Varje övergång har ett test, och varvtaken (två hos granskaren, tre hos kunden,
+sju dagar utan svar) prövas på gränsen.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.ka import tillstand as t
+
+
+def varv(lage: str, **kw):
+    return {"lage": lage, "varv": 1, "granskarvarv": 0, "slag": "rattning", **kw}
+
+
+@pytest.mark.parametrize(
+    ("lage", "handelse", "nytt", "eskalera"),
+    [
+        ("underlag", "underlag_klart", "kodar", None),
+        ("underlag", "underlag_traff", "eskalerad", "underlaget_bar_personuppgifter"),
+        ("kodar", "andring_klar", "grind", None),
+        ("kodar", "kodning_fel", "eskalerad", "kodningen_foll"),
+        ("grind", "grind_godkand", "granskas", None),
+        ("grind", "grind_falld", "eskalerad", "grinden_fallde"),
+        ("granskas", "granskare_ja", "forhandsvisning", None),
+        ("forhandsvisning", "forhandsvisning_klar", "merge", None),
+        ("forhandsvisning", "forhandsvisning_fel", "eskalerad", "forhandsvisningen_foll"),
+        ("merge", "ihopslagen", "hos_kunden", None),
+        ("merge", "merge_fel", "eskalerad", "mergen_foll"),
+        ("hos_kunden", "kund_lost", "lost", None),
+        ("hos_kunden", "tidsgrans", "utgangen", None),
+    ],
+)
+def test_varje_enkel_overgang(lage, handelse, nytt, eskalera):
+    o = t.overgang(varv(lage), handelse)
+    assert o.lage == nytt and o.eskalera == eskalera and o.nytt_varv is None
+    assert o.eskalera is None or o.eskalera in t.ESKALERINGSSKAL
+
+
+def test_granskaren_far_underkanna_en_gang_och_eskalerar_vid_andra():
+    forsta = t.overgang(varv("granskas"), "granskare_nej")
+    assert forsta.lage == "kodar" and forsta.falt == {"granskarvarv": 1} and forsta.eskalera is None
+    andra = t.overgang(varv("granskas", granskarvarv=1), "granskare_nej")
+    assert andra.lage == "eskalerad" and andra.eskalera == "granskartaket" and andra.falt == {"granskarvarv": 2}
+    assert t.GRANSKARTAK == 2
+
+
+def test_kunden_far_tre_varv_och_eskalerar_efter_det():
+    for nummer in (1, 2):
+        o = t.overgang(varv("hos_kunden", varv=nummer), "kund_inte_riktigt")
+        assert o.lage == "nytt_varv" and o.nytt_varv == (nummer + 1, "rattning") and o.eskalera is None
+    o = t.overgang(varv("hos_kunden", varv=3), "kund_inte_riktigt")
+    assert o.lage == "eskalerad" and o.eskalera == "kundtaket" and o.nytt_varv is None
+    assert t.KUNDTAK == 3
+
+
+def test_samre_ger_ett_aterstallningsvarv_som_slutar_hos_en_manniska():
+    o = t.overgang(varv("hos_kunden", varv=2), "kund_samre")
+    assert o.lage == "aterstalls" and o.nytt_varv == (3, "aterstallning")
+    assert t.startlage("aterstallning") == "kodar" and t.startlage("rattning") == "underlag"
+    slut = t.overgang(varv("merge", slag="aterstallning"), "ihopslagen")
+    assert slut.lage == "aterstalld" and slut.eskalera == "aterstalld"
+
+
+@pytest.mark.parametrize("lage", t.AKTIVA)
+def test_varje_aktivt_lage_kan_stoppas(lage):
+    assert t.overgang(varv(lage), "stoppa").lage == "stoppad"
+
+
+@pytest.mark.parametrize("lage", t.SLUTLAGEN)
+def test_ett_slutlage_tar_inga_handelser(lage):
+    for handelse in t.HANDELSER:
+        with pytest.raises(t.OgiltigOvergang):
+            t.overgang(varv(lage), handelse)
+
+
+def test_en_handelse_som_inte_hor_till_laget_avvisas():
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("underlag"), "granskare_ja")  # granskaren kan inte hoppa över grinden
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("grind"), "ihopslagen")  # ingen merge förbi granskaren
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("kodar"), "forhandsvisning_klar")
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("okant"), "stoppa")
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("kodar"), "hitta_pa")
+
+
+def test_vagen_till_merge_gar_alltid_genom_grinden_och_granskaren():
+    """Från varje läge: ingen händelse leder till merge utan att gå via granskas och grind."""
+    for lage in t.AKTIVA:
+        for handelse in t.HANDELSER:
+            try:
+                o = t.overgang(varv(lage), handelse)
+            except t.OgiltigOvergang:
+                continue
+            if o.lage in ("merge", "hos_kunden"):
+                assert lage in ("forhandsvisning", "merge"), (lage, handelse)
+
+
+def test_sju_dagar_utan_svar():
+    nu = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    assert t.har_gatt_ut(varv("hos_kunden", updated_at=(nu - timedelta(days=7)).isoformat()), nu)
+    assert not t.har_gatt_ut(varv("hos_kunden", updated_at=(nu - timedelta(days=6, hours=23)).isoformat()), nu)
+    assert not t.har_gatt_ut(varv("merge", updated_at=(nu - timedelta(days=30)).isoformat()), nu)
+
+
+def test_kundens_steg_finns_for_varje_lage_och_ar_befintliga_statusar():
+    from app.storage.base import PLATTFORMSARENDE_STATUSAR
+
+    assert set(t.KUNDSTATUS) == set(t.LAGEN)
+    for status in t.KUNDSTATUS.values():
+        assert status is None or status in PLATTFORMSARENDE_STATUSAR
+
+
+def test_lagena_ar_desamma_som_migrationens():
+    import re
+    from pathlib import Path
+
+    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_183_*.sql")).read_text(encoding="utf-8")
+    lista = re.search(r"check \(lage in \((.*?)\)\)", sql, re.DOTALL).group(1)
+    assert set(re.findall(r"'([a-z_]+)'", lista)) == set(t.LAGEN)
+
+
+def test_aktuellt_varv_och_stoppat():
+    varven = [varv("nytt_varv", varv=1), varv("kodar", varv=2)]
+    assert t.aktuellt(varven)["varv"] == 2 and t.aktuellt([]) is None
+    assert not t.ar_stoppat(varven) and t.ar_stoppat([*varven, varv("stoppad", varv=3)])
+
+
+def test_webbens_listor_ar_desamma():
+    """lib/admin/plattformsarenden.ts bär samma lägen och eskaleringskoder som maskinen."""
+    import re
+    from pathlib import Path
+
+    ts = (Path(__file__).resolve().parents[3] / "lib" / "admin" / "plattformsarenden.ts").read_text(encoding="utf-8")
+
+    def lista(namn: str) -> set[str]:
+        traff = re.search(namn + r"\s*=\s*\[(.*?)\]", ts, re.DOTALL)
+        assert traff, namn
+        return set(re.findall(r'"([a-z_]+)"', traff.group(1)))
+
+    assert lista("KA_LAGEN") == set(t.LAGEN)
+    assert lista("KA_ESKALERINGAR") == set(t.ESKALERINGSSKAL)
+    assert lista(r"KA_SLUTLAGEN: readonly KaLage\[\]") == set(t.SLUTLAGEN)

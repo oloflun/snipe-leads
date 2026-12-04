@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from ..config import get_settings
 from ..crm import lagring as crm_lagring
 from ..storage.base import Storage
+from . import svarsadress
 from .autonomy import allowed_action, normalize
 from .provperiod import KUNDER_STANDARD as PROVPERIOD_KUNDER_STANDARD
 from .provperiod import namner_tre_manaders_provperiod
@@ -110,6 +111,19 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
     lagstadgad avsändarinformation ska inte gå iväg bara för att vi glömt
     fylla i kunduppgifterna.
     """
+    noll = await mottagarens_sparrar(storage, tenant_id, thread)
+    if noll is not None:
+        return noll
+    return await _sex_reglerna(storage, tenant_id, thread, message, now=now, direkt=direkt)
+
+
+async def mottagarens_sparrar(storage, tenant_id: str, thread: dict) -> GuardBeslut | None:
+    """Spärrarna som gäller mottagaren och leadet, oavsett vad som skickas:
+    begränsad behandling, spärrad domän och organisationsnummer, exempelbolag
+    och provkörningar, ej styrkta, arkiverade och avslutade leads. Delas av
+    mejlutskicket (`_kor_send_guard`) och kalenderinbjudan
+    (kalender/utskick.py), så att en inbjudan aldrig når någon ett mejl inte
+    hade fått nå. None när ingen spärr säger nej."""
     # Spärr noll: exempelbolag och egna provkörningar lämnar aldrig huset.
     #
     # Ett exempelbolag är påhittat (`leads/exempelbolag.py`) och finns för att
@@ -126,7 +140,9 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
     # registrerade har begärt att uppgifterna bara får lagras, och det gäller
     # hos varje kund. Går listan inte att läsa köas mejlet om i stället för
     # att skickas: en spärr som inte går att pröva får inte släppa igenom.
-    mottagare = str(thread.get("prospect_email") or "").strip().casefold()
+    # Mottagaren är trådens svarsadress när någon annan än kontakten svarat
+    # (fel 4, migration 175), annars kontaktadressen: svarsadress.mottagare.
+    mottagare = svarsadress.mottagare(thread).casefold()
     if mottagare:
         try:
             begransade = await storage.list_begransade(tenant_id)
@@ -219,7 +235,11 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
                 "sparrat_orgnr",
                 "Bolagets organisationsnummer står i kundens spärrlista för mejl.",
             )
+    return None
 
+
+async def _sex_reglerna(storage, tenant_id: str, thread: dict, message: dict, *, now, direkt: bool = False):
+    """Historiken och de sex reglerna i `send_guard` (efter spärr noll)."""
     tenant = await storage.get_tenant(tenant_id) or {}
     nyckel = thread.get("foretagsnyckel") or foretagsnyckel(
         orgnr=thread.get("prospect_orgnr"),
@@ -258,11 +278,11 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
             postadress=str(tenant.get("postal_address") or ""),
         ),
         utskick=Utskick(
-            mottagare=thread.get("prospect_email") or "",
+            mottagare=svarsadress.mottagare(thread),
             amne=message.get("subject") or "",
             brodtext=message.get("body") or "",
             foretagsnyckel=nyckel,
-            personlig_adress=_ar_personlig(thread.get("prospect_email")),
+            personlig_adress=_ar_personlig(svarsadress.mottagare(thread)),
             direkt=direkt,
             kampanj=bool(message.get("kampanj_id")),
         ),
@@ -380,7 +400,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # Alltid, inte bara när foten saknas: lagstadgad_fot byter en föråldrad
     # fot (byggd innan kundregistret fylldes, utan policyrad) mot den
     # aktuella. Idempotent — samma underlag ger samma text.
-    ny = await lagstadgad_fot(storage, tenant_id, thread.get("prospect_email"), ny)
+    ny = await lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny)
     if ny != message["body"]:
         await storage.update_outreach_message_text(
             tenant_id, message["id"], subject=message.get("subject") or "", body=ny
@@ -426,6 +446,19 @@ FORE_SVARET_SKAL = (
 FORE_SVARET_SKAL_EN = (
     "The draft was written before the lead replied and is not sent automatically. "
     "Read the reply and choose Approve and send if the draft should still go out."
+)
+
+#: Mötets bekräftelse som inte längre håller (planen 2026-12-04, del E): tiden
+#: har passerat, mötet är avbokat eller deltagaren saknas. Mejlet lovar en
+#: kalenderinbjudan och går därför inte ut utan den.
+MOTE_REGEL = "mote_bekraftelse"
+MOTE_SKAL = (
+    "Mötestiden i utkastet går inte längre att bekräfta, så kalenderinbjudan skickas inte. "
+    "Läs konversationen och skriv om svaret."
+)
+MOTE_SKAL_EN = (
+    "The meeting time in the draft can no longer be confirmed, so no calendar invitation is sent. "
+    "Read the conversation and rewrite the reply."
 )
 
 
@@ -592,6 +625,10 @@ async def _process_due_item(
         await storage.get_pending_outreach_message(tenant_id, item["thread_id"]) if thread else None
     )
     decision = decide_send_action(now=now, thread=thread, message=message)
+    # Möteslogistik som Iris köat utan granskning (del G1): slaget, annars None.
+    from . import motesautomatik
+
+    automatiskt = None if godkant else motesautomatik.slag_for(message)
     if direkt and decision.action == "requeue":
         # Bara tidsgrinden ger requeue; språkgrinden prövas här i stället.
         from .send_decision import LanguageGateError, SendDecision, check_send_gate
@@ -626,6 +663,8 @@ async def _process_due_item(
                 },
             )
             logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
+            if automatiskt:
+                await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=[f"sparr:{regel}"])
             return "awaiting_review"
 
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
@@ -682,6 +721,25 @@ async def _process_due_item(
             )
             return "awaiting_review"
 
+    # Möteslogistik som Iris köat själv (del G1): regeln prövas igen här,
+    # eftersom brytaren, nivån eller värdens kalender kan ha ändrats medan
+    # utkastet låg i kön. Ett nej gör det till ett utkast med en notis.
+    if decision.action == "send" and automatiskt:
+        motesbeslut = await motesautomatik.vid_utskick(storage, tenant_id, thread=thread, message=message)
+        if not motesbeslut.skickas:
+            sv, en = motesautomatik.SKAL["motesautomatik"]
+            await satt_status(status="awaiting_review",
+                gate_checks={
+                    "decision": decision.reason,
+                    "send_guard_regel": "motesautomatik",
+                    "send_guard_skal": sv,
+                    "send_guard_skal_en": en,
+                    "motesautomatik": list(motesbeslut.skal),
+                },
+            )
+            await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=motesbeslut.skal)
+            return "awaiting_review"
+
     if decision.action == "send":
         # DEL 2.3: de sex spärrarna. De körs SIST, direkt före provider.send(),
         # därför att det är den enda punkt där allt är känt samtidigt —
@@ -699,6 +757,14 @@ async def _process_due_item(
                 SG_GRANSKA: "awaiting_review",
                 SG_KOLA_OM: "queued",
             }[guard.atgard]
+            if automatiskt:
+                # Del G1: en spärr (sändtaket, takten, Kontakta inte …) gör
+                # Iris egen möteslogistik till ett utkast för en människa, med
+                # notis. Den väntar aldrig ut ett tak för att gå senare.
+                status = "awaiting_review"
+                await motesautomatik.lamna_over(
+                    storage, tenant_id, thread=thread, skal=[f"sparr:{guard.regel}"]
+                )
             await satt_status(status=status,
                 gate_checks={
                     "decision": decision.reason,
@@ -761,10 +827,77 @@ async def _process_due_item(
         # sändaren får meddelandets id att känna igen ett omtag på.
         if "idempotensnyckel" in params or har_kwargs:
             extra["idempotensnyckel"] = f"utskick-{message['id']}"
+        # Trådningen (planen 2026-12-04, del E steg 1): ett mejl som svarar på
+        # prospektet bär In-Reply-To och References ur svarets Message-ID, så
+        # att det hamnar i samma tråd hos mottagaren. Ett första mejl eller en
+        # uppföljning utan svar i tråden bär inga.
+        if "headers" in params or har_kwargs:
+            tradning = tradningsheaders(await storage.list_outreach_messages(tenant_id, item["thread_id"]))
+            if tradning:
+                extra["headers"] = tradning
+        # Mötets bekräftelse bär kalenderfilen (planen 2026-12-04, del E steg
+        # 10). Bekräftelsen prövas igen precis före utskicket: håller den inte
+        # (tiden har passerat, mötet är avbokat) går mejlet till granskning i
+        # stället för att lova en inbjudan som inte finns.
+        from . import moten
+
+        # Med värdens kalender kopplad (planen 2026-12-04, del F steg 7) går
+        # inbjudan från värdens kalender i stället för som fil: utkastet säger
+        # då att inbjudan kommer i ett eget mejl. Händelsen skapas FÖRE mejlet,
+        # bakom samma spärrar (kalender/utskick.py), så att bekräftelsen bara
+        # går ut när inbjudan faktiskt gått. Går den inte väntar mejlet på en
+        # människa med skälet.
+        kalenderinbjudan = None
+        if moten.ar_motesutskick(message) and (message.get("mote_data") or {}).get("inbjudan") == "kalender":
+            from ..kalender import utskick as kalenderutskick
+
+            kalenderinbjudan = await kalenderutskick.fore_bekraftelse(
+                storage, tenant_id, thread=thread, message=message, nu=now
+            )
+            if not kalenderinbjudan.ok:
+                if automatiskt:
+                    await motesautomatik.lamna_over(
+                        storage, tenant_id, thread=thread, skal=[f"inbjudan:{kalenderinbjudan.regel}"]
+                    )
+                await satt_status(
+                    status="awaiting_review",
+                    gate_checks={
+                        "decision": decision.reason,
+                        "send_guard_regel": kalenderinbjudan.regel,
+                        "send_guard_skal": kalenderinbjudan.skal,
+                        "send_guard_skal_en": kalenderinbjudan.skal_en,
+                    },
+                )
+                return "awaiting_review"
+        elif moten.ar_motesutskick(message):
+            kalenderfil = await moten.kalenderfil_for_utskick(
+                storage, tenant_id, message=message,
+                # Arrangören är avsändaren; en provider utan egen adress
+                # (torrkörning, loggning) faller tillbaka på plattformens.
+                arrangor_epost=str(
+                    extra.get("from_email") or getattr(provider, "avsandare", "")
+                    or get_settings().smtp_from or get_settings().smtp_user or "noreply@snajp.se"
+                ),
+                arrangor_namn=str(extra.get("from_name") or getattr(provider, "avsandarnamn", "") or ""),
+                nu=now,
+            )
+            if kalenderfil is False or (kalenderfil is not None and not ("bilagor" in params or har_kwargs)):
+                await satt_status(
+                    status="awaiting_review",
+                    gate_checks={
+                        "decision": decision.reason,
+                        "send_guard_regel": MOTE_REGEL,
+                        "send_guard_skal": MOTE_SKAL,
+                        "send_guard_skal_en": MOTE_SKAL_EN,
+                    },
+                )
+                return "awaiting_review"
+            if kalenderfil is not None:
+                extra["bilagor"] = [kalenderfil]
 
         try:
             await provider.send(
-                to=thread.get("prospect_email", "okänd"),
+                to=svarsadress.mottagare(thread) or "okänd",
                 subject=message.get("subject", ""),
                 body=message["body"],
                 **extra,
@@ -797,6 +930,18 @@ async def _process_due_item(
             return "sandfel"
         await storage.mark_outreach_message_sent(tenant_id, message["id"], now)
         await satt_status(status="sent", gate_checks={"decision": decision.reason}, behall_sandfel=False)
+        # Våra tidsförslag sparas och en bekräftelse gör mötet bekräftat först
+        # när mejlet gått ut (del E steg 7 och 8). Kastar aldrig.
+        if moten.ar_motesutskick(message):
+            if automatiskt:
+                # Händelsen i tråden: Iris skickade möteslogistiken själv (del G1).
+                await motesautomatik.logga_skickat(storage, tenant_id, thread=thread, message=message, slag=automatiskt)
+            await moten.vid_utskick(storage, tenant_id, thread=thread, message=message, nu=now)
+            if kalenderinbjudan is not None:
+                # Händelsens id och länk på mötet, efter bekräftelsen (moten.py skriver mötet).
+                from ..kalender import utskick as kalenderutskick
+
+                await kalenderutskick.efter_bekraftelse(storage, tenant_id, kalenderinbjudan)
         # Ett skickat första mejl gör bolaget Kontaktat — statusen sattes förut
         # bara för hand, och fliken Kontaktad stod tom fast mejlen gått ut.
         # Bara framåt: ett bolag som redan svarat eller bokat möte flyttas inte
@@ -815,7 +960,7 @@ async def _process_due_item(
             await skickatkopia.kopiera_till_skickat(
                 storage,
                 tenant_id,
-                till=thread.get("prospect_email", ""),
+                till=svarsadress.mottagare(thread),
                 amne=message.get("subject", ""),
                 brodtext=message["body"],
                 fran=extra.get("from_email") or getattr(provider, "avsandare", ""),
@@ -846,6 +991,33 @@ async def avbryt_utskick_for_prospekt(storage: Storage, tenant_id: str, prospect
     ut efter det. Returnerar antalet inställda köposter."""
     trad = await storage.find_outreach_thread(tenant_id, prospect_id=prospect_id)
     return await storage.cancel_pending_sends(tenant_id, trad["id"]) if trad else 0
+
+
+#: Högst så många id:n i References. RFC 5322 sätter ingen gräns, men en
+#: header som växer med varje svar i en lång tråd hjälper ingen mejlklient.
+TRADNING_MAX_REFERENSER = 10
+
+
+def tradningsheaders(meddelanden: list[dict]) -> dict[str, str] | None:
+    """In-Reply-To och References för ett utgående mejl i tråden, eller None.
+
+    In-Reply-To är det senaste inkomna svarets Message-ID (migration 178),
+    References alla inkomna svars id:n i ordning (de senaste tio). Bara id:n i
+    giltig form räknas; ett svar som registrerats utan Message-ID hoppas över.
+    Finns inget svar med id är mejlet inte ett svar i en tråd hos mottagaren,
+    och inga headers sätts."""
+    from ..storage.base import giltigt_message_id
+
+    idn = [
+        mid
+        for m in meddelanden
+        if m.get("direction") == "inbound" and not m.get("autosvar")
+        and (mid := giltigt_message_id(m.get("rfc_message_id")))
+    ]
+    if not idn:
+        return None
+    unika = list(dict.fromkeys(idn))[-TRADNING_MAX_REFERENSER:]
+    return {"In-Reply-To": unika[-1], "References": " ".join(unika)}
 
 
 def godkannande(item: dict) -> dict | None:
@@ -1139,6 +1311,7 @@ async def run_godkand_sandare(app_state) -> None:
     provider = get_send_provider()
     logger.info("Sändare för godkända utkast aktiv: var %s sekund.", interval)
     senaste_svep = 0.0
+    senaste_avlasning = 0.0
     while True:
         try:
             for result in await process_godkanda(app_state.storage, provider):
@@ -1153,6 +1326,20 @@ async def run_godkand_sandare(app_state) -> None:
                     logger.info("uppföljning (%s): %s", rad.get("tenant"), rad)
         except Exception:  # noqa: BLE001 — svepet får inte döda sändaren
             logger.exception("Oväntat fel i bevakningen — fortsätter nästa varv.")
+        # Kalendern (planen 2026-12-04, del F steg 7 och 8): köade avbokningar
+        # varje varv, och avläsningen av Snajps egna händelser var femtonde minut.
+        try:
+            from ..kalender import avlasning
+            from ..kalender import utskick as kalenderutskick
+
+            for rad in await kalenderutskick.behandla_kon(app_state.storage):
+                logger.info("kalenderutskick (%s): %s", rad.get("tenant"), rad.get("utfall"))
+            if _time.monotonic() - senaste_avlasning >= avlasning.INTERVALL_SEKUNDER:
+                senaste_avlasning = _time.monotonic()
+                for rad in await avlasning.las_av(app_state.storage):
+                    logger.info("kalenderavläsning (%s): %s", rad.get("tenant"), rad.get("andrat"))
+        except Exception:  # noqa: BLE001 — kalendern får inte döda sändaren
+            logger.exception("Oväntat fel i kalenderns varv — fortsätter nästa varv.")
         await asyncio.sleep(interval)
 
 

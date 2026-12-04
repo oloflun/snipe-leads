@@ -292,12 +292,28 @@ _BER_OM_MANNISKA = re.compile(
     r"\b(riktig|levande|verklig)\s+(människa|person)\b|"
     r"\bmänsklig\s+(hjälp|kontakt|support|handläggare)\b|"
     r"\bkoppla\s+(mig|vidare|in\s+en)\b|"
-    r"\bringa?\s+(upp\s+)?mig\b",
+    r"\bringa?\s+(upp\s+)?mig\b|"
+    # Engelska (planen 2026-12-04, del D punkt 10). Den engelska
+    # AI-upplysningen lovar en människa på begäran, och mejlvägen har ingen
+    # modell som läser begäran: regexen är det enda som håller löftet där.
+    # Facit: chattens evalfall human-request-english.
+    r"\b(talk|speak|chat)\s+(to|with)\s+(a\s+|an\s+|some\s+|your\s+|one\s+of\s+your\s+)?"
+    r"(real\s+|live\s+|actual\s+)?(human|person|people|someone|somebody|agent|representative|"
+    r"staff|colleague|member\s+of\s+(your\s+|the\s+)?(staff|team)|customer\s+service)\b|"
+    r"\b(real|live|actual)\s+(human|person)\b|"
+    r"\bhuman\s+(help|contact|support|agent|being)\b|"
+    r"\bconnect\s+me\s+(to|with)\b|\btransfer\s+me\b|"
+    r"\bask\s+for\s+a\s+member\s+of\s+(your|the)\s+(team|staff)\b|"
+    r"\bcall\s+me\s+back\b|\bgive\s+me\s+a\s+call\b",
     re.IGNORECASE,
 )
 
-#: Nekande ord strax före en träff ("jag behöver INTE prata med någon").
-_NEKANDE_FORE = re.compile(r"\b(inte|ej|ingen|inga|slippa|slipper|utan\s+att)\b", re.IGNORECASE)
+#: Nekande ord strax före en träff ("jag behöver INTE prata med någon",
+#: "I don't need to talk to anyone").
+_NEKANDE_FORE = re.compile(
+    r"\b(inte|ej|ingen|inga|slippa|slipper|utan\s+att|not|don't|dont|do\s+not|no\s+need|without)\b",
+    re.IGNORECASE,
+)
 
 
 def ber_om_manniska(text: str) -> bool:

@@ -16,10 +16,18 @@ Samma arkitektur som support/research: modellen KLASSIFICERAR och FORMULERAR,
 koden AGERAR. Ett svar ger:
 
   positivt       -> köade utskick ställs in, handoff till människa
-                    (route_handoff får äntligen sin anropare) + sa:call-prep-
-                    underlag + prioriterat mejl till kunden. Agenten bokar
-                    aldrig själv — det är en strukturell begränsning, inte en
-                    regel den "vet om".
+                    (route_handoff) + sa:call-prep-underlag + prioriterat
+                    mejl till kunden. Sedan 2026-12-04 (planen, del E) står
+                    leadet kvar i steget Svarat med en mötespost i läget
+                    förhandlas ("Tid förhandlas"), och ett svarsutkast köas
+                    till granskning: bekräftelse av prospektets tid, eller två
+                    till tre förslag. Mötet blir bekräftat bara genom
+                    leads/moten.py (INV-MOTE-002): när bekräftelsen gått ut,
+                    eller när prospektet tackar ja till en tid vi skickat.
+                    Del G1: på nivån Till bokat möte, bakom arbetsytans
+                    brytare och med kopplad kalender, går möteslogistiken
+                    utan granskning när inget hinder finns
+                    (autonomy.motesutskick_action, leads/motesautomatik.py).
   invandning     -> svarsutkast (mk:sales-enablement § invändningar ->
   / fraga           humanizer -> grundningsgrind) som köas awaiting_review.
                     ALLTID granskning, oavsett autonominivå: autonomin styr
@@ -71,14 +79,16 @@ from ..agentcore.overlays import pack_version
 from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from ..moderation.abuse_gate import check_abuse
+from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from . import autosvar as autosvarsgrind
-from . import eskalering, konversation
+from . import eskalering, konversation, motesautomatik, moten, svarsadress
 from .gissnings_gate import check_gissningar
 from .grounding_gate import build_permitted_facts, check_grounding
 from .handoff import route_handoff
 from .language_gate import last_humanizer_variant
 from .research_playbook import THINKING
+from .tidsuttryck import tolka
 from .untrusted_content import wrap_untrusted_content
 
 logger = logging.getLogger("snajp-support.leads-svar")
@@ -157,8 +167,38 @@ async def hantera_prospektsvar(
     publik_bas_url: str = "",
     oppnat: bool = False,
     utan_utkast: bool = False,
+    avsandare_epost: str | None = None,
+    avsandare_namn: str | None = None,
+    rfc_message_id: str | None = None,
+    mottaget: datetime | None = None,
+    inbjudningar: list[Any] | None = None,
 ) -> dict[str, Any]:
     """Tar emot ETT inkommande prospektsvar och agerar på det.
+
+    `inbjudningar`     händelserna i mejlets kalenderdel (del E steg 11,
+                       leads/kalenderinbjudan.py). Prospektets inbjudan blir
+                       en exakt tid från prospektet, och mötet bekräftas när
+                       vårt ja gått ut (regel c). Filen är opålitliga data:
+                       bara tiden, UID och arrangören läses, och koden prövar
+                       dem i leads/moten.py.
+
+    Avsändaren (fel 4, migration 175, app/leads/svarsadress.py):
+
+    `avsandare_epost`  mejlets avsändare, som inte alltid är kontakten. Den
+    `avsandare_namn`   sparas på meddelandet. En kollega på bolagets domän blir
+                       trådens svarsadress, så att Iris svar går till den som
+                       svarade; leadets kontakt ändras aldrig. En avsändare som
+                       inte klarar prövningen sparas ändå, tråden behåller sin
+                       adress och utfallet säger att svaret kom från en annan
+                       adress. En avregistrering spärrar alltid avsändarens
+                       adress, och trådens ursprungliga (INV-SVAR-001).
+
+    `mottaget`         när svaret kom in (standard nu). Tidsuttrycken i svaret
+                       räknas därifrån, i arbetsytans tidszon (del E).
+    `rfc_message_id`   mejlets Message-ID ur inkorgen (migration 178). Iris
+                       svar och mötets bekräftelse får In-Reply-To och
+                       References ur det, så att de hamnar i samma tråd hos
+                       mottagaren.
 
     Sidoeffekterna (spara svaret, ställa in kön, suppressa, köa utkast,
     notifiera) görs i KOD — modellen klassificerar och formulerar, inget
@@ -177,6 +217,7 @@ async def hantera_prospektsvar(
                    visar att svaret lämnats över och varför.
     """
     started = time.monotonic()
+    mottaget = mottaget or datetime.now(timezone.utc)
 
     thread = await storage.get_outreach_thread(tenant_id, thread_id)
     if thread is None:
@@ -191,12 +232,48 @@ async def hantera_prospektsvar(
     # Svaret sparas FÖRST, ovillkorligt. Vad som än går fel efteråt ska
     # "vad har kommit in?" gå att svara på ur databasen — och raden är det
     # som stoppar uppföljningsgeneratorn från att jaga någon som svarat.
-    inkommet = await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+    avsandare = str(avsandare_epost or "").strip().casefold()
+    avsandarnamn = str(avsandare_namn or "").strip()[:200] or None
+    inkommet = await storage.record_inbound_reply(
+        tenant_id, thread_id=thread_id, body=body,
+        avsandare_epost=avsandare or None, avsandare_namn=avsandarnamn,
+        rfc_message_id=rfc_message_id,
+    )
     # Autosvar i kod (Anton 2026-12-04, app/leads/autosvar.py): en helpdesks
     # kvittens eller ett frånvaromeddelande sparas men märks direkt, så att det
     # inte blir en konversation, inte en oläst notis och inte stoppar
     # uppföljningarna.
     kod_autosvar = autosvarsgrind.skal_for_autosvar(body)
+    # Den som svarade (fel 4): en annan person än kontakten blir trådens
+    # svarsadress om adressen klarar prövningen. Görs före klassningen, så att
+    # utkastet och spärren nedan gäller rätt adress från första svaret. Ett
+    # autosvar byter aldrig adress: en frånvaroavisering är ingen som svarat.
+    annan_avsandare: dict[str, Any] = {}
+    fore_svarsadress = (thread.get("svarsadress"), thread.get("svarsnamn"))
+    ny_svarsadress = False
+    prospekt_rad: dict[str, Any] = {}
+    if avsandare and avsandare != prospect_email.strip().casefold():
+        try:
+            sparrade = set(await storage.list_suppressions(tenant_id))
+        except Exception:  # noqa: BLE001 — en spärr som inte går att läsa släpper inte igenom
+            sparrade = {avsandare}
+        prospekt_rad = (
+            await storage.get_prospect(tenant_id, str(thread.get("prospect_id"))) if thread.get("prospect_id") else None
+        ) or {}
+        skal = "autosvar" if kod_autosvar else svarsadress.prova(
+            avsandare, kontaktadress=prospect_email, webbplats=prospekt_rad.get("website"), sparrade=sparrade
+        )
+        annan_avsandare = {"avsandare_epost": avsandare, "avsandare_namn": avsandarnamn}
+        if skal is None:
+            if avsandare != str(thread.get("svarsadress") or "").casefold():
+                await storage.satt_svarsadress(tenant_id, thread_id, epost=avsandare, namn=avsandarnamn)
+                ny_svarsadress = True
+            thread = await storage.get_outreach_thread(tenant_id, thread_id) or thread
+            annan_avsandare["svarsadress"] = True
+        else:
+            # Tråden behåller sin adress. Utkastet och konversationen säger att
+            # svaret kom från en annan adress, så att en människa ser det.
+            annan_avsandare["annan_adress"] = skal
     if kod_autosvar and inkommet:
         await storage.markera_autosvar(tenant_id, thread_id=thread_id, message_id=str(inkommet["id"]))
     # Konversationerna (migration 149): notisen om svaret direkt, innan något
@@ -208,6 +285,7 @@ async def hantera_prospektsvar(
             **({"last_i_brevladan": True} if oppnat or utan_utkast else {}),
             **({"besvarat_i_brevladan": True} if utan_utkast else {}),
             **({"autosvar": kod_autosvar} if kod_autosvar else {}),
+            **annan_avsandare,
         },
         last=bool(kod_autosvar),
     )
@@ -229,6 +307,20 @@ async def hantera_prospektsvar(
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     regler = eskalering.normalisera(installningar.get("eskalering"))
+    motesinst = moten.installningar_ur(installningar)
+    # Iris bokar själv (del G1): nivån, arbetsytans brytare och värdens
+    # kalender. Med brytaren av görs inget anrop mer än före G1, och varje
+    # svar granskas som förut.
+    forut = await motesautomatik.forutsattningar(storage, tenant_id, installningar)
+    # Meddelandets datum, veckodag och tid i arbetsytans zon (del E steg 5):
+    # förut fick prompten ett UTC-datum, och "imorgon" efter 23 svensk tid
+    # blev fel dag.
+    lokalt = mottaget.astimezone(moten.zon(motesinst))
+    mottaget_text = (
+        f"{moten._VECKODAG['sv'][lokalt.weekday()]} {lokalt.date().isoformat()} kl {lokalt:%H:%M} "
+        f"({motesinst['tidszon']})"
+    )
+    vara_forslag = await _vara_oppna_forslag(storage, tenant_id, thread_id, motesinst)
     ledger = RunLedger(satisfied={"context_pack"})
     trace = RunTrace()
 
@@ -257,6 +349,10 @@ async def hantera_prospektsvar(
         "eskalerat": [],
         # Svaret var öppnat men obesvarat i brevlådan: utkastets notis säger det.
         "oppnat_i_brevladan": bool(oppnat and not utan_utkast),
+        # Den som svarade (fel 4): adressen utkastet går till, och skälet när
+        # en annan avsändare inte blev svarsadress (flaggan på utkastet).
+        "mottagare": svarsadress.mottagare(thread) or None,
+        "annan_avsandare": annan_avsandare.get("annan_adress"),
         # Konversationens underlag för _avsluta, tas bort före svaret.
         "_konversation": (str(thread.get("prospect_id") or ""), vantande_fore),
     }
@@ -312,7 +408,26 @@ async def hantera_prospektsvar(
                 "personuppgifter). "
                 "aterkom_datum (ISO-datum ÅÅÅÅ-MM-DD eller null — bara om prospektet själv "
                 "nämner när ni kan höra av er igen; \"i mars\" blir den första i den månaden, "
-                f"räknat från i dag {datetime.now(timezone.utc).date().isoformat()}). "
+                f"räknat från dagen svaret kom in). "
+                f"Svaret kom in {mottaget_text}; räkna alla tider därifrån, i den tidszonen. "
+                "mote (objekt, alltid med, inga andra fält): tider (lista, högst fem, bara tider "
+                "prospektet själv nämner för ett möte: varje tid är {uttryck: orden ur svaret exakt "
+                "som de står, start: din tolkning som lokal tid ÅÅÅÅ-MM-DDTHH:MM, slut: samma form "
+                "eller null, slag: exakt|fonster|dag}; en dag med en dagdel (\"torsdag eftermiddag\", "
+                "\"Friday afternoon\") eller ett klockintervall är en tid med slag fonster och både "
+                "start och slut; ta med dagen i uttrycket när den står i samma mening; dagens "
+                "veckodag (\"fredag\" en fredag) betyder i dag bara när tiden till största delen "
+                "ligger kvar, annars samma veckodag nästa vecka; ett "
+                "frånvaromeddelandes datum är ingen mötestid), accepterar_forslag (numret på vårt förslag nedan som prospektet tackar "
+                "ja till, eller null), form (teams|meet|telefon|besok|lank eller null), "
+                "avbokning (bool: prospektet ställer in ett möte), ombokning (bool: prospektet "
+                "vill flytta ett möte), extra_deltagare (lista med namn eller adresser som "
+                "prospektet vill ha med, annars tom). "
+                + (
+                    "Våra föreslagna tider i samtalet, numrerade från 0: "
+                    + "; ".join(f"{i}: {text}" for i, text in enumerate(vara_forslag)) + ". "
+                    if vara_forslag else "Vi har inte föreslagit några tider. "
+                ) +
                 "'aterkom' är ett svar som varken är ja eller nej men skjuter frågan framåt: "
                 "\"inte just nu\", \"hör av er i vår\", \"återkom efter sommaren\", \"kanske längre fram\". "
                 "'autosvar' är frånvaromeddelanden och autosvar. 'negativt' är ett nej till "
@@ -349,6 +464,37 @@ async def hantera_prospektsvar(
         return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
     klass = _klass(klassificering.get("klass"))
     utfall["klass"] = klass
+    # Mötesblocket (del E steg 5), validerat i kod. Ett block som inte håller
+    # formen ger inget möte, och en människa avgör som förut.
+    utlasning, blockfel = moten.las_utlasning(klassificering.get("mote"))
+    # Ombokningen avgörs i kod (rättelsen efter mätningen 2026-12-04): modellens
+    # flagga gäller bara när svaret ber om en annan tid med ord, och med ett
+    # bokat möte i tråden räcker en ny utläst tid. Kallade modellen svaret
+    # "återkom" men det ber om en ny tid som koden godtar, är det ett ja till
+    # ett möte på en annan tid: grenen positivt, där mötet förhandlas. Inget
+    # bekräftas lättare av det: mötet blir bekräftat bara genom moten.py.
+    try:
+        aktivt_fore = await storage.aktivt_mote(tenant_id, thread_id)
+    except Exception:  # noqa: BLE001 — utan mötet gäller bara texten och flaggan
+        aktivt_fore = None
+    ombokning = moten.ar_ombokning(utlasning, body, aktivt=aktivt_fore)
+    if ombokning != utlasning.ombokning:
+        utlasning = utlasning.model_copy(update={"ombokning": ombokning})
+    if klass == "aterkom" and ombokning and moten.godtagen_tid(
+        utlasning, body=body, mottaget=mottaget, installningar=motesinst
+    ) is not None:
+        klass = "positivt"
+        utfall["klass"] = klass
+        utfall["klass_av_kod"] = "ombokning"
+    # Prospektets kalenderinbjudan (del E steg 11). En inställd händelse ur
+    # prospektets egen inbjudan i tråden är en avbokning, oavsett vad texten säger.
+    inbjudan, inbjudan_fel = moten.valj_inbjudan(inbjudningar)
+    inbjudans_avsandare = avsandare or prospect_email.strip().casefold() or None
+    if await moten.ar_installd_inbjudan(storage, tenant_id, thread_id, inbjudan, inbjudans_avsandare):
+        utlasning = utlasning.model_copy(update={"avbokning": True})
+    ar_inbjudan = inbjudan is not None and inbjudan.metod == "REQUEST"
+    if inbjudan_fel:
+        utfall["eskalerat"].append("kalenderinbjudan")
     # Ett andra nej (Anton 2026-11-23): den som tackat nej, fått en
     # återkontakt och tackar nej igen ska inte kontaktas mer.
     # Räknas bara när vi faktiskt hört av oss emellan: två nej i rad på samma
@@ -382,18 +528,49 @@ async def hantera_prospektsvar(
 
     prospect_id = str(thread.get("prospect_id") or "")
 
+    if ny_svarsadress and klass == "autosvar":
+        # Modellen såg ett autosvar som koden missade: adressen byts tillbaka.
+        await storage.satt_svarsadress(tenant_id, thread_id, epost=fore_svarsadress[0], namn=fore_svarsadress[1])
+        thread = await storage.get_outreach_thread(tenant_id, thread_id) or thread
+        utfall["mottagare"] = svarsadress.mottagare(thread) or None
+    elif ny_svarsadress and klass != "avregistrering":
+        # Med Snajp CRM blir den som svarade en person på bolaget (steg 9). Inte
+        # den som bett om att slippa: den adressen är spärrad, inte en kontakt.
+        await svarsadress.lagg_till_i_crm(
+            storage, tenant_id, prospekt=prospekt_rad, epost=avsandare, namn=avsandarnamn
+        )
+
+    if klass != "positivt" and klass != "autosvar" and (
+        utlasning.avbokning or utlasning.ombokning
+        or (ar_inbjudan and klass not in ("negativt", "avregistrering"))
+    ):
+        # En inbjudan i ett svar som också bär en fråga eller invändning blir
+        # en tid från prospektet på mötet, men inget utkast om mötet: svaret
+        # på frågan skrivs som vanligt, och en människa ser tiden i tråden.
+        utfall["mote"] = await moten.registrera_svar(
+            storage, tenant_id, thread=thread, klass=klass, body=body, utlasning=utlasning,
+            mottaget=mottaget, meddelande_id=str((inkommet or {}).get("id") or "") or None,
+            inbjudan=inbjudan, avsandare=inbjudans_avsandare,
+        )
+
     if klass in ("negativt", "avregistrering"):
         utfall["cancelled_sends"] = await storage.cancel_pending_sends(tenant_id, thread_id)
         sparra = klass == "avregistrering" or andra_nej
-        if sparra and prospect_email:
+        # Avsändarens adress och trådens ursprungliga (fel 4, INV-SVAR-001):
+        # "sluta mejla oss" från ett bolag gäller sällan en enda brevlåda, och
+        # den som bad om det spärras alltid, vilken adress tråden än bär.
+        att_sparra = list(dict.fromkeys(a for a in (avsandare, prospect_email.strip().casefold()) if a))
+        if sparra and att_sparra:
             # Samma spärr som avregistreringslänken sätter. send_guard regel 3
             # läser den före varje framtida utskick — även i ANDRA trådar.
-            await storage.add_suppression(
-                tenant_id,
-                email=prospect_email,
-                reason="svarade nej en andra gång" if andra_nej else "svarade: vill inte bli kontaktad",
-            )
+            for adress in att_sparra:
+                await storage.add_suppression(
+                    tenant_id,
+                    email=adress,
+                    reason="svarade nej en andra gång" if andra_nej else "svarade: vill inte bli kontaktad",
+                )
             utfall["suppressed"] = True
+            utfall["sparrade"] = att_sparra
         if prospect_id:
             await storage.update_prospect(
                 tenant_id,
@@ -483,15 +660,64 @@ async def hantera_prospektsvar(
         )
         utfall["handoff"] = True
         utfall["prep_notes"] = prep.get("prep_notes")
+        # Mötet som post (planen 2026-12-04, del E steg 9): leadet står kvar i
+        # steget Svarat med ett möte i läget förhandlas ("Tid förhandlas").
+        # Status Möte sätts först när tiden är bekräftad, och bara av
+        # leads/moten.py (INV-MOTE-002).
         if prospect_id:
-            await storage.update_prospect(tenant_id, prospect_id, status="meeting")
+            await storage.update_prospect(tenant_id, prospect_id, status="replied")
+        mote = await moten.registrera_svar(
+            storage, tenant_id, thread=thread, klass=klass, body=body, utlasning=utlasning,
+            mottaget=mottaget, meddelande_id=str((inkommet or {}).get("id") or "") or None,
+            inbjudan=inbjudan, avsandare=inbjudans_avsandare,
+        )
+        if blockfel and not str(mote.get("skal") or "").startswith("inbjudan_"):
+            mote["skal"] = blockfel
+        utfall["mote"] = mote
+        if utlasning.extra_deltagare:
+            # Mottagaren är alltid trådens (del A). Fler deltagare lägger en
+            # människa till själv.
+            utfall["eskalerat"].append("extra_deltagare")
+        # En inbjudan som koden inte godtar (fel arrangör, hel dag, okänd zon
+        # med mera) går till en människa: inga egna förslag ovanpå den.
+        inbjudan_avvisad = str(mote.get("skal") or "").startswith("inbjudan_")
+        if inbjudan_avvisad and "kalenderinbjudan" not in utfall["eskalerat"]:
+            utfall["eskalerat"].append("kalenderinbjudan")
+        if not utan_utkast and mote.get("mote_id") and not inbjudan_avvisad and not inbjudan_fel:
+            skrivet = await _skriv_motesutkast(
+                storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace,
+                lager=lager, context_pack=context_pack, tenant_name=tenant_name, mote=mote,
+                motesinst=motesinst, mottaget=mottaget,
+                automatik=_automatik(
+                    forut, klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+                    annan_avsandare=utfall["annan_avsandare"], oppnat=oppnat,
+                ),
+            )
+            if skrivet:
+                skrivet.pop("stoppat", None)
+                utfall.update(skrivet)
+        sjalv = bool((utfall.get("motesautomatik") or {}).get("skickas"))
+        if sjalv:
+            # Iris skickar möteslogistiken själv (del G1): ingen överlämning,
+            # men kunden får veta det.
+            utfall["handoff"] = False
         await _notifiera(
             tenant_id,
-            rubrik=f"Positivt svar från {company_name} — ta över inom "
-            f"{handoff.speed_to_lead_target_minutes} min",
+            rubrik=(
+                f"Positivt svar från {company_name} — Iris svarar själv om mötet" if sjalv
+                else f"Positivt svar från {company_name} — ta över inom "
+                f"{handoff.speed_to_lead_target_minutes} min"
+            ),
             vad=f"{company_name} svarade positivt. Underlag: {str(prep.get('prep_notes') or '')[:400]}",
             varfor=handoff.reason,
             nyckel=f"leads-svar:{tenant_id}:{thread_id}",
+        )
+        # Kundens användare efter sin notisinställning, händelsen Nytt lead
+        # (planen 2026-12-04, del B steg 6 och beslut 6). Bara tråden och en
+        # länk, aldrig svarets text. Kastar aldrig.
+        await skicka_kundnotis(
+            storage, tenant_id, handelse="lead", objekt=f"positivt:{thread_id}",
+            vag=f"/dashboard/leads/konversationer?trad={thread_id}",
         )
 
     else:  # invandning / fraga
@@ -567,7 +793,45 @@ async def hantera_prospektsvar(
         if prospect_id:
             await storage.update_prospect(tenant_id, prospect_id, status="replied")
 
+    if (
+        forut.mojlig and klass in ("negativt", "aterkom") and not utan_utkast and not utfall["suppressed"]
+        and (utfall.get("mote") or {}).get("lage") == "avbokad"
+    ):
+        # Bekräftelsen av en avbokning (del G1), bara med brytaren på: utan den
+        # skrivs inget utkast, som före G1. Kön är redan inställd ovan.
+        avbokat = await storage.get_mote(tenant_id, str(utfall["mote"]["mote_id"]))
+        if avbokat:
+            skrivet = await _skriv_motesutkast(
+                storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace,
+                lager=lager, context_pack=context_pack, tenant_name=tenant_name,
+                mote={**utfall["mote"], "lage": "avbokad"}, motesinst=motesinst, mottaget=mottaget,
+                automatik=_automatik(
+                    forut, klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+                    annan_avsandare=utfall["annan_avsandare"], oppnat=oppnat, klass=klass,
+                ),
+            )
+            if skrivet:
+                skrivet.pop("stoppat", None)
+                utfall.update(skrivet)
+
     return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
+
+
+def _automatik(
+    forut: motesautomatik.Forutsattningar, *, klassificering: dict[str, Any], body: str, utlasning: Any,
+    regler: Any, annan_avsandare: str | None, oppnat: bool, klass: str | None = None,
+) -> dict[str, Any] | None:
+    """Underlaget för G1 när arbetsytan alls kan låta Iris svara själv; None
+    annars, och då skrivs utkastet exakt som före G1."""
+    if not forut.mojlig:
+        return None
+    return {
+        "forut": forut,
+        "hinder": motesautomatik.hinder_ur_svaret(
+            klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+            annan_avsandare=annan_avsandare, oppnat=oppnat, klass=klass,
+        ),
+    }
 
 
 #: Prospektets lägen före ett svar. Ett svar flyttar dem till 'replied'; ett
@@ -613,7 +877,11 @@ async def stall_in_efter_svar(storage, tenant_id: str, thread_id: str, *, stall_
     return antal
 
 
-async def sakra_ohanterat_svar(storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any) -> int:
+async def sakra_ohanterat_svar(
+    storage, tenant_id: str, thread_id: str, *, body: str, inkommet_fore: Any,
+    avsandare_epost: str | None = None, avsandare_namn: str | None = None,
+    rfc_message_id: str | None = None,
+) -> int:
     """Inkorgens sista utväg när svarshanteringen föll (processor._hantera_lead).
 
     Föll den innan svaret sparades (kontextpaketet, tenanten) hade tråden
@@ -631,7 +899,11 @@ async def sakra_ohanterat_svar(storage, tenant_id: str, thread_id: str, *, body:
         return 0
     osparat = _tid(trad.get("last_inbound_at")) == _tid(inkommet_fore)
     if osparat:
-        await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+        await storage.record_inbound_reply(
+            tenant_id, thread_id=thread_id, body=body,
+            avsandare_epost=avsandare_epost, avsandare_namn=avsandare_namn,
+            rfc_message_id=rfc_message_id,
+        )
         await konversation.logga(
             storage, tenant_id, prospect_id=trad.get("prospect_id"), thread_id=thread_id, typ="svar",
             detalj={},
@@ -687,6 +959,177 @@ async def _satt_aterkontakt(
         pass
 
 
+async def _vara_oppna_forslag(storage, tenant_id: str, thread_id: str, motesinst: dict[str, Any]) -> list[str]:
+    """Våra skickade, öppna tidsförslag i tråden, utskrivna för klassningen
+    (numreringen är den `accepterar_forslag` pekar på)."""
+    try:
+        mote = await storage.aktivt_mote(tenant_id, thread_id)
+        if not mote:
+            return []
+        tider = [
+            t for t in await storage.list_motestider(tenant_id, str(mote["id"]))
+            if t["riktning"] == "vi" and t["lage"] == "oppen" and t.get("meddelande_id")
+        ]
+    except Exception:  # noqa: BLE001 — förslagen får inte fälla svarshanteringen
+        return []
+    return [
+        moten.formatera_tid(
+            moten._som_tid(t["start_at"]), moten._som_tid(t["slut_at"]), sprak="sv", tidszon=motesinst["tidszon"]
+        )
+        for t in tider
+    ]
+
+
+async def _skriv_motesutkast(
+    storage,
+    tenant_id: str,
+    *,
+    thread: dict[str, Any],
+    body: str,
+    base: str,
+    ledger: RunLedger,
+    trace: RunTrace,
+    lager,
+    context_pack: str,
+    tenant_name: str,
+    mote: dict[str, Any],
+    motesinst: dict[str, Any],
+    mottaget: datetime,
+    automatik: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Svarsutkastet på ett positivt svar (del E steg 9): bekräftelse av
+    prospektets tid, eller två till tre förslag ur arbetsytans mötestider.
+    Modellen skriver texten utan datum och klockslag; koden lägger till
+    tiderna och mötesdatan (`kodstycke`, `mote_data`). Utkastet granskas
+    (force_review) utom när del G1 släpper det. Ett möte som redan bekräftats
+    får en kort bekräftelse utan kalenderfil.
+
+    `automatik` (del G1, bara med brytaren på, nivån Till bokat möte och
+    kopplad kalender): utkastets slag och hindren ur svaret. Modellen skriver
+    då EN inledande mening, och utkastet går utan granskning när
+    `autonomy.motesutskick_action` säger det. Ett avbokat möte får då
+    bekräftelsen av avbokningen. None: exakt som före G1."""
+    sprak = "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
+    zonnamn = motesinst["tidszon"]
+    # Värdens kopplade kalender (del F): inbjudan går då därifrån i ett eget
+    # mejl i stället för som fil, och förslagen undviker värdens upptagna tider.
+    from ..kalender import utskick as kalenderutskick
+
+    vardens = await kalenderutskick.vardens_koppling(storage, tenant_id)
+    inbjudan = "kalender" if vardens else "fil"
+    hinder: list[str] = list((automatik or {}).get("hinder") or [])
+    slag: str | None = None
+    # Modellens längd: oförändrad utan G1, en enda mening med.
+    en_mening = "EN kort mening, utan hälsning och utan avslutning,"
+
+    def langd(fore_g1: str) -> str:
+        return en_mening if automatik is not None else fore_g1
+
+    if automatik is not None and mote.get("lage") == "avbokad":
+        avbokat = await storage.get_mote(tenant_id, str(mote["mote_id"])) or {}
+        start, slut = moten._som_tid(avbokat.get("start_at")), moten._som_tid(avbokat.get("slut_at"))
+        kodstycke = moten.kodstycke_avbokning(start, slut, sprak=sprak, tidszon=zonnamn)
+        data = {"mote_id": mote["mote_id"], "avbokning": True}
+        slag = "avbokning"
+        uppdrag = (
+            f"Prospektet har ställt in mötet. Skriv {langd('')} som tackar för beskedet. Skriv inget datum, "
+            "ingen veckodag och inget klockslag: koden lägger till vilket möte som är inställt efter din text."
+        )
+    elif mote.get("bekraftad") and mote.get("start") and mote.get("slut"):
+        # Prospektet tackade ja till vår tid: mötet är bekräftat, och
+        # bekräftelsen bär kalenderfilen med mötets tid.
+        start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan=inbjudan)
+        data = {"mote_id": mote["mote_id"], "kalender": True}
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder += motesautomatik.hinder_for_tid(start, slut, mottaget=mottaget, installningar=motesinst)
+        uppdrag = (
+            f"Prospektet har tackat ja till en av våra tider. Skriv {langd('två korta meningar')} som tackar och säger "
+            "att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget klockslag: koden "
+            "lägger till tiden och kalenderinbjudan efter din text."
+        )
+    elif mote.get("godkand") and mote.get("start") and mote.get("tid_id") and mote.get("inbjudan"):
+        # Prospektets egen kalenderinbjudan (del E steg 11, regel c): vi tackar
+        # ja med inbjudans tid, och mejlet bär vårt svar på inbjudan i stället
+        # för en ny inbjudan från oss eller värdens kalender. Det går alltid
+        # till granskning (hindret nedan).
+        start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan="svar")
+        data = {
+            "mote_id": mote["mote_id"],
+            "bekrafta": {"tid_id": mote["tid_id"], "start": start.isoformat(), "slut": slut.isoformat()},
+            "svar_pa_inbjudan": True,
+        }
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder.append("prospektets_inbjudan")
+        uppdrag = (
+            f"Prospektet har skickat en kalenderinbjudan och vi tackar ja. Skriv {langd('två korta meningar')} som "
+            "tackar och säger att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget "
+            "klockslag: koden lägger till tiden och svaret på inbjudan efter din text."
+        )
+    elif mote.get("godkand") and mote.get("start") and mote.get("tid_id"):
+        start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
+        if mote.get("slag") == "fonster":
+            from .tidsuttryck import Tolkning
+
+            start, slut = moten.tid_i_fonster(Tolkning(start, slut, "fonster", ""), motesinst)
+        else:
+            slut = start + timedelta(minutes=motesinst["langd_minuter"])
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan=inbjudan)
+        data = {
+            "mote_id": mote["mote_id"],
+            "bekrafta": {"tid_id": mote["tid_id"], "start": start.isoformat(), "slut": slut.isoformat()},
+        }
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder += motesautomatik.hinder_for_tid(start, slut, mottaget=mottaget, installningar=motesinst)
+        uppdrag = (
+            f"Prospektet har föreslagit en tid och vi tackar ja. Skriv {langd('två till tre korta meningar')} som "
+            "tackar och säger att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget "
+            "klockslag: koden lägger till tiden och kalenderinbjudan efter din text."
+        )
+    else:
+        dag = moten._som_tid(mote["dag"]) if mote.get("dag") else None
+        upptaget = await kalenderutskick.vardens_upptagna(storage, tenant_id, vardens, fran=mottaget)
+        tider = (moten.foresla_tider(motesinst, fran=mottaget, dag=dag, upptaget=upptaget)
+                 or moten.foresla_tider(motesinst, fran=mottaget, upptaget=upptaget))
+        if not tider:
+            return None
+        kodstycke = moten.kodstycke_forslag(tider, sprak=sprak, tidszon=zonnamn)
+        data = {
+            "mote_id": mote["mote_id"],
+            "forslag": [{"start": a.isoformat(), "slut": b.isoformat()} for a, b in tider],
+        }
+        slag = "ombokning" if mote.get("ombokning") else "forslag"
+        hinder += motesautomatik.hinder_for_mote(mote)
+        if not 2 <= len(tider) <= 3:
+            hinder.append("fel_antal_tider")
+        for a, b in tider:
+            hinder += motesautomatik.hinder_for_tid(a, b, mottaget=mottaget, installningar=motesinst)
+        uppdrag = (
+            f"Prospektet vill ses men ingen tid är bestämd. Skriv {langd('två till tre korta meningar')} som tackar "
+            "och säger att vi gärna bokar ett möte. Skriv inget datum, ingen veckodag och inget "
+            "klockslag: koden lägger till våra förslag på tider efter din text."
+        )
+    if data.get("svar_pa_inbjudan"):
+        pass
+    elif inbjudan == "kalender" and ("kalender" in data or "bekrafta" in data):
+        # Schemaläggaren skapar då händelsen i värdens kalender före mejlet (kalender/utskick.py).
+        data["inbjudan"] = "kalender"
+    elif "kalender" in data or "bekrafta" in data:
+        # Bekräftelsen går utan granskning bara tillsammans med inbjudan från
+        # värdens kalender (del G1 punkt 1).
+        hinder.append("ingen_inbjudan")
+    return await _skriv_svarsutkast(
+        storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace, lager=lager,
+        context_pack=context_pack, tenant_name=tenant_name, karna=uppdrag,
+        kodstycke=kodstycke, mote_data=data, mottaget=mottaget,
+        automatik=(
+            {**automatik, "slag": slag, "hinder": list(dict.fromkeys(hinder)), "motesinst": motesinst}
+            if automatik is not None else None
+        ),
+    )
+
+
 async def _skriv_svarsutkast(
     storage,
     tenant_id: str,
@@ -701,12 +1144,21 @@ async def _skriv_svarsutkast(
     tenant_name: str,
     karna: str,
     instruktion: str | None = None,
+    kodstycke: str | None = None,
+    mote_data: dict[str, Any] | None = None,
+    mottaget: datetime | None = None,
+    automatik: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Svarsutkastet: invändningsmetodiken, humaniseraren, grundningsgrinden
     och köningen till granskning. Delas av svarshanteringen och Skriv om i
     konversationen (generera_svarsutkast). Returnerar grounding, queued,
     queue_item_id, draft_subject, draft_body och `stoppat` (grinden sa nej
-    eller texten blev tom: en människa måste svara)."""
+    eller texten blev tom: en människa måste svara).
+
+    `force_review` avgörs här: alltid, utom när `automatik` (del G1, från
+    _skriv_motesutkast) finns och `autonomy.motesutskick_action` släpper
+    utkastet. Då bär mötesdatan `utan_granskning` med slaget, och
+    `motesautomatik` i svaret säger utfallet och hindren."""
     thread_id = str(thread["id"])
     company_name = thread.get("company_name") or "prospektet"
     svar = await run_step(
@@ -760,25 +1212,52 @@ async def _skriv_svarsutkast(
     )
     verdict = check_grounding(f"{subject}\n\n{text}", facts)
     gissningar = check_gissningar(f"{subject}\n\n{text}")
+    # Mötets tider skrivs av koden (del E steg 9). Har modellen ändå skrivit en
+    # tid i sin text går utkastet till en människa: två tider i samma mejl
+    # vore värre än ingen.
+    egna_tider = (
+        [t.uttryck for t in tolka(text, mottaget=mottaget or datetime.now(timezone.utc))] if kodstycke else []
+    )
     ut: dict[str, Any] = {
         "grounding": {
-            "ok": verdict.ok and not gissningar,
+            "ok": verdict.ok and not gissningar and not egna_tider,
             "unsupported": verdict.as_report(),
             "gissningar": list(gissningar),
+            **({"egna_tider": egna_tider} if egna_tider else {}),
         },
         "queued": False,
-        "stoppat": not text or not verdict.ok or bool(gissningar),
+        "stoppat": not text or not verdict.ok or bool(gissningar) or bool(egna_tider),
     }
     if ut["stoppat"]:
+        if automatik is not None:
+            ut["motesautomatik"] = {"skickas": False, "slag": automatik.get("slag"), "hinder": ["stoppat"]}
         return ut
+    # Del G1: får möteslogistiken gå utan granskning? Regeln bor i
+    # autonomy.motesutskick_action; hindren samlas i motesautomatik.
+    beslut = None
+    if automatik is not None and mote_data is not None:
+        beslut = await motesautomatik.prova(
+            storage, tenant_id, thread=thread, forut=automatik["forut"], slag=automatik.get("slag"),
+            hinder=list(automatik.get("hinder") or []), subject=subject, text=text, mote_data=mote_data,
+        )
+        if beslut.skickas:
+            mote_data = {**mote_data, "utan_granskning": automatik["slag"]}
+            if automatik["slag"] in ("bekraftelse", "ombokning") and automatik.get("motesinst"):
+                # Formen följer tråden, annars arbetsytans förval (punkt 4).
+                mote = await storage.get_mote(tenant_id, str(mote_data["mote_id"]))
+                if mote:
+                    await moten.form_for_automatik(storage, tenant_id, mote, automatik["motesinst"])
     # Genom SAMMA köning som första mejlet — finalize, lagstadgad fot och
     # språkgrind appliceras där, så texten en människa granskar är texten
-    # som skickas. force_review: ALLTID awaiting_review, se modulens docstring.
+    # som skickas. force_review: awaiting_review utom möteslogistiken som
+    # del G1 släpper, se modulens docstring och autonomy.py.
     context = OutreachContext(
         storage=storage,
         tenant_id=tenant_id,
         thread_id=thread_id,
-        prospect_email=thread.get("prospect_email") or "",
+        # Den som svarade när tråden har en svarsadress (fel 4), annars
+        # kontakten. Avregistreringslänken i foten gäller samma adress.
+        prospect_email=svarsadress.mottagare(thread),
     )
     resultat = json.loads(
         await _queue_outreach_draft_impl(
@@ -787,9 +1266,11 @@ async def _skriv_svarsutkast(
             body=text,
             language_state=str(thread.get("language_state") or "sv"),
             humanizer_variant=last_humanizer_variant(trace.skills_used),
-            force_review=True,
+            force_review=not (beslut is not None and beslut.skickas),
             # Ett svar i ett levande samtal bär ingen demolänk.
             demolank=False,
+            kodstycke=kodstycke,
+            mote_data=mote_data,
         )
     )
     ut.update(
@@ -798,6 +1279,14 @@ async def _skriv_svarsutkast(
         draft_subject=subject,
         draft_body=text,
     )
+    if beslut is not None:
+        # Köningen kan ändå ha tvingat granskning (textkvaliteten, testläget,
+        # schemaläggaren avstängd): då är utkastet inte automatiskt.
+        ut["motesautomatik"] = {
+            "skickas": beslut.skickas and resultat.get("status") == "queued",
+            "slag": automatik.get("slag") if automatik else None,
+            "hinder": list(beslut.skal) or ([] if resultat.get("status") == "queued" else ["granskning_vid_koningen"]),
+        }
     if not ut["queued"] and resultat.get("error"):
         ut["fel"] = str(resultat["error"])
     return ut
@@ -934,6 +1423,9 @@ async def _konversationens_handelser(storage, tenant_id: str, utfall: dict[str, 
                 # Notisen blir "obesvarat i brevlådan": någon har öppnat
                 # svaret utan att svara, och utkastet ska inte glömmas.
                 **({"oppnat": True} if utfall.get("oppnat_i_brevladan") else {}),
+                # Del G1: Iris skickar möteslogistiken själv (slaget), eller
+                # varför den väntar på en människa trots brytaren.
+                **_automatikens_detalj(utfall.get("motesautomatik")),
             },
         )
     elif vantande_fore and not await storage.get_pending_outreach_message(tenant_id, thread_id):
@@ -946,11 +1438,16 @@ async def _konversationens_handelser(storage, tenant_id: str, utfall: dict[str, 
             storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="overlamnat",
             detalj={"klass": utfall.get("klass"), "eskalerat": list(utfall.get("eskalerat") or [])},
         )
-    if utfall.get("klass") == "positivt":
-        await konversation.logga(
-            storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="mote",
-            detalj={"klass": "positivt"},
-        )
+    # Händelsen `mote` betyder sedan 2026-12-04 att en tid är bekräftad, och
+    # den loggas av leads/moten.py, inte här (del E).
+
+
+def _automatikens_detalj(automatik: dict[str, Any] | None) -> dict[str, Any]:
+    if not automatik:
+        return {}
+    if automatik.get("skickas"):
+        return {"utan_granskning": automatik.get("slag")}
+    return {"motesautomatik_hinder": list(automatik.get("hinder") or [])}
 
 
 async def _avsluta(storage, tenant_id, trace, lager, body, utfall, started) -> dict[str, Any]:

@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   Ban,
   Building2,
+  CalendarCheck,
   CalendarPlus,
   Clock,
   Factory,
@@ -23,6 +24,7 @@ import {
   Phone,
   PhoneCall,
   Plug,
+  Reply,
   Scale,
   Tag,
   Target,
@@ -57,6 +59,8 @@ import { LeadHistorik } from "@/components/crm/app/iris/LeadHistorik";
 import { LeadUtkast } from "@/components/crm/app/iris/LeadUtkast";
 import { Kallpiller, Lankpiller, Personchip, Prick, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
+import { TidForhandlas } from "@/components/crm/app/iris/Konversation";
+import { MOTES_FORM, MOTES_LAGE, moteTid } from "@/lib/leads/mote";
 import { CrmFel, orgnrVisning } from "@/lib/crm/api";
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, irisAnrop } from "@/lib/crm/iris/anrop";
@@ -73,7 +77,6 @@ import {
   leadTyp,
   nivaEtikett,
   obedomd,
-  poang,
   utfallEtikett,
   type Lead,
   type LeadPost,
@@ -366,7 +369,6 @@ export function LeadPanel({
 
   const flikikon = (i: LucideIcon) => (smal ? undefined : <Icon icon={i} size="sm" />);
   const webb = post && barWebb(post) ? (post.webbrevision as Webbrevision | null) : null;
-  const n = visad ? poang(visad) : null;
   const pafyllt = post?.pafylld ? pafyllnadSkal(post.pafylld_skal) : null;
   const krit = kriterier(post?.score_breakdown);
   const statusval = VALBARA.map((s) => ({ value: s, label: text(STATUS_ETIKETT[s]) }));
@@ -486,6 +488,24 @@ export function LeadPanel({
                                 </div>
                               )
                             )}
+                            {/* Mötet under status (del E): tid, form och läge, eller etiketten Tid förhandlas. */}
+                            {post?.mote
+                              ? rad(
+                                  { sv: "Möte", en: "Meeting" },
+                                  CalendarCheck,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    {post.mote.tid_forhandlas ? (
+                                      <TidForhandlas />
+                                    ) : (
+                                      <span>{moteTid(post.mote, locale === "en" ? "en" : "sv") ?? text(MOTES_LAGE[post.mote.lage] ?? { sv: post.mote.lage, en: post.mote.lage })}</span>
+                                    )}
+                                    {post.mote.form !== "oklar" ? <span className="text-[0.8125rem] text-ink-muted">{text(MOTES_FORM[post.mote.form])}</span> : null}
+                                    {!post.mote.tid_forhandlas && post.mote.start ? (
+                                      <span className="text-[0.8125rem] text-ink-muted">{text(MOTES_LAGE[post.mote.lage] ?? { sv: post.mote.lage, en: post.mote.lage })}</span>
+                                    ) : null}
+                                  </span>
+                                )
+                              : null}
                             {rad(
                               { sv: "Bedömning", en: "Assessment" },
                               Target,
@@ -493,12 +513,13 @@ export function LeadPanel({
                                 varde(text({ sv: "Researchar", en: "Researching" }))
                               ) : (
                                 <span className="crm-varde inline-flex flex-wrap items-baseline gap-2">
-                                  {n != null ? <span className="font-semibold tabular-nums">{text({ sv: `${n} poäng`, en: `${n} points` })}</span> : null}
                                   {visad.pafylld ? (
                                     <Badge variant="yellow" label={text({ sv: "Påfyllt", en: "Filled in" })} />
                                   ) : visad.niva ? (
-                                    <span className={visad.niva === "C" ? "text-danger" : "text-ink-muted"}>{nivaEtikett(visad.niva, locale)}</span>
-                                  ) : null}
+                                    <span className={visad.niva === "C" ? "text-danger" : undefined}>{nivaEtikett(visad.niva, locale)}</span>
+                                  ) : (
+                                    "-"
+                                  )}
                                 </span>
                               )
                             )}
@@ -522,6 +543,17 @@ export function LeadPanel({
                             )}
                             {rad({ sv: "E-post", en: "Email" }, Mail, visad.contact_email ? <Lankpiller slag="epost" varde={visad.contact_email} passiv={kontaktasInte} /> : varde(null))}
                             {rad({ sv: "Telefon", en: "Phone" }, Phone, visad.contact_phone ? <Lankpiller slag="telefon" varde={visad.contact_phone} passiv={kontaktasInte} /> : varde(null))}
+                            {/* Någon annan än kontakten har svarat (fel 4, migration 175): Iris svar går dit. Kontakten ovan står kvar. */}
+                            {post?.svarade_senast
+                              ? rad(
+                                  { sv: "Svarade senast", en: "Last replied" },
+                                  Reply,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    {post.svarade_senast.namn ? <Personchip namn={post.svarade_senast.namn} vikt="lugn" /> : null}
+                                    <Lankpiller slag="epost" varde={post.svarade_senast.epost} passiv={kontaktasInte} />
+                                  </span>
+                                )
+                              : null}
                             {rad({ sv: "Kontaktväg", en: "Contact route" }, PhoneCall, varde(text(KONTAKTVAG[kontaktvag(visad)])))}
                           </MetadataList>
 
@@ -615,8 +647,8 @@ export function LeadPanel({
                               ) : (
                                 <Text color="secondary">
                                   {obedomd(post)
-                                    ? text({ sv: "Iris researchar bolaget. Poäng och motivering visas när researchen är klar.", en: "Iris is researching the company. Score and reasoning appear when the research is done." })
-                                    : text({ sv: "Bedömdes innan Iris-profilen fanns. Kör researchen igen för poäng och motivering.", en: "Assessed before the Iris profile existed. Run the research again to get a score and reasoning." })}
+                                    ? text({ sv: "Iris researchar bolaget. Motiveringen visas när researchen är klar.", en: "Iris is researching the company. The reasoning appears when the research is done." })
+                                    : text({ sv: "Bedömdes innan Iris-profilen fanns. Kör researchen igen för en motivering.", en: "Assessed before the Iris profile existed. Run the research again to get the reasoning." })}
                                 </Text>
                               )}
                             </section>

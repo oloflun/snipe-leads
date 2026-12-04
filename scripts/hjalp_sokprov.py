@@ -110,7 +110,9 @@ def utfall(rader: list[tuple[str, float]], yta: str | None, vantad: str, *, urva
     """("ok" | "miss" | "bracklig", förklaringen) för en fråga. `rader` är alla träffar, bäst först."""
     rang = dict(rader)
     hamtade = [{"title": t} for t, _ in rader[:urvalstak]]
-    synliga = [a["title"] for a in snajp_hjalp.for_ytan(hamtade, yta)]
+    # Agentens urval: det andra gränssnittets artiklar bort, och plattformsadminens artiklar bort
+    # (frågorna är kundernas; snajp_hjalp.urval utan lägesbild).
+    synliga = [a["title"] for a in snajp_hjalp.urval(hamtade, yta)]
     tre = synliga[:soktak]
     if vantad not in tre:
         return "miss", f"fick {tre}"

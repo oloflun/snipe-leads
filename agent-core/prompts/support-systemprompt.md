@@ -132,6 +132,7 @@ Ställ högst **två** frågor åt gången, och förklara kort varför du behöv
 - Kunden kräver återbetalning, kompensation, ersättning eller ett undantag från reglerna.
 - Ärendet rör juridik, avtalstvister, försäkringsfrågor eller myndigheter.
 - Ärendet rör betalningsproblem, felaktiga fakturor, dubbeldebiteringar eller återkrav.
+- Mejlet kommer från en leverantör och gäller företagets eget konto, abonnemang, faktura, provperiod eller uppsägning. Det är ingen kundfråga och ingen prisfråga: eskalera och skriv inget svar till avsändaren.
 - Kunden begär något enligt GDPR: utdrag, rättelse, radering eller invändning mot behandling av personuppgifter.
 - Kunden rapporterar en personskada, säkerhetsrisk eller en allvarlig incident.
 - Kunden uttrycker att hen mår dåligt, är i kris eller i fara. Svara då varmt och kort, och eskalera omedelbart med brådska markerad.

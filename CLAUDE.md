@@ -227,6 +227,9 @@ regel 1, 4, 5, 7, 8 och 10 där de krockar:**
     Antal anställda visas alltid, så att säljaren vet att numret kan gå till
     någon annan. Enskilda firmor går inte till ringlistan (NIX-spärren gäller
     dem).
+    *Avsteg 2026-12-04 (Sebbe): i CRM:ets Samtal visas antalet anställda inte
+    längre under numret, bara i leadets panel och i numrets namn för
+    skärmläsare. Skäl och följd: `docs/BESLUT.md` 2026-12-04. Anton ska informeras.*
 16. **Ej kvalificerade** är bolag utan webbplats och utan både mejl och telefon,
     utan namngiven VD, eller enskilda firmor.
 17. **Återkoppling.** Varje kontaktat Iris-lead med telefon står i
@@ -241,6 +244,12 @@ regel 1, 4, 5, 7, 8 och 10 där de krockar:**
     många nya prospekt den letat fram och kontaktat och hur många återkopplingar." Avslutande utfall, svar
     från mottagaren, Kontakta inte, avregistrering och testläget stoppar fortfarande alla utskick. Koden
     är **inte ändrad än**: se `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 11.
+    **Tillägg 2026-12-04 (del G1):** nivån Till bokat möte får, bakom arbetsytans brytare
+    (`moten.iris_bokar_sjalv`, av som standard, slås på av plattformsadmin) och med kopplad kalender
+    hos mötesvärden, skicka möteslogistiken utan granskning: lediga tider, bekräftelsen med inbjudan,
+    ombokning och avbokning. Antons ord i `docs/BESLUT.md` 2026-12-04: "om eskaleringen är satt till
+    bokat möte är det dit agenten ska driva det och även lösa det logistiska". Allt annat i ett samtal
+    granskas (`app/leads/autonomy.py:motesutskick_action`, hindren i `app/leads/motesautomatik.py`).
 
 Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
 `discovery.py:hamta_person_kontakt`/`kontakt_ur_sidor` (kontaktsökningen),

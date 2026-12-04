@@ -79,8 +79,12 @@ export const konversationsanrop = {
   trad: (id: string) => irisAnrop<Trad>(vag(id)),
   /** Att öppna tråden är att läsa dess notiser (LU-006). */
   last: (id: string) => irisAnrop<{ lasta: number; olasta: number }>(`${vag(id)}/last`, { method: "POST" }),
-  steg: (id: string, steg: Steg, aterkomDatum: string | null) =>
-    irisAnrop<{ steg: Steg; kasserat: string | null }>(`${vag(id)}/steg`, { method: "POST", body: JSON.stringify({ steg, aterkom_datum: aterkomDatum }) }),
+  /** `moteStart` är den frivilliga tiden för Möte bokat (ISO med tidszon, del E steg 12). */
+  steg: (id: string, steg: Steg, aterkomDatum: string | null, moteStart: string | null = null) =>
+    irisAnrop<{ steg: Steg; kasserat: string | null }>(`${vag(id)}/steg`, {
+      method: "POST",
+      body: JSON.stringify({ steg, aterkom_datum: aterkomDatum, ...(moteStart ? { mote_start: moteStart } : {}) })
+    }),
   sparaUtkast: (id: string, subject: string, brodtext: string) =>
     irisAnrop<{ message_id: string; handlingar?: string[] }>(`${vag(id)}/utkast`, { method: "PUT", body: JSON.stringify({ subject, brodtext }) }),
   skicka: (id: string, bekraftat: boolean) =>

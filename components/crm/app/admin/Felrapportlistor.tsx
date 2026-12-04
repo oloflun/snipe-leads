@@ -34,8 +34,8 @@ import { FelrapportPanel, Lagesetikett } from "@/components/crm/app/admin/Felrap
 import { OppnaKund } from "@/components/crm/app/admin/kunder/OppnaKund";
 import { Postchip, Prick } from "@/components/crm/app/kit";
 import { Kortfel, Radskelett, useTal } from "@/components/crm/app/oversiktdelar";
-import { a } from "@/lib/admin/sprak";
-import { FILTER, ersatt, passarFilter, synligaArenden, type AdminArende, type Filter } from "@/lib/admin/plattformsarenden";
+import { ADMIN, a } from "@/lib/admin/sprak";
+import { FILTER, ersatt, kaRad, passarFilter, synligaArenden, type AdminArende, type Filter } from "@/lib/admin/plattformsarenden";
 import {
   ANKARE,
   ARENDE_PARAM,
@@ -124,6 +124,18 @@ function Postrad({
       </button>
     </li>
   );
+}
+
+/**
+ * Den kodande agentens spår på raden: varvet och läget ("Agent v2 · Granskas"). Hela spåret
+ * och knappen som stoppar agenten står i panelen (FelrapportPanel.tsx: KodandeAgenten).
+ */
+function kaRadText(x: AdminArende, locale: Parameters<typeof a>[1]): string | null {
+  const rad = kaRad(x.ka_varv);
+  if (!rad) return null;
+  const nyckel = `frKaLage_${rad.lage}`;
+  const lage = nyckel in ADMIN ? a(nyckel, locale) : rad.lage;
+  return `${a("frKa", locale)} v${rad.varv} · ${lage}`;
 }
 
 /** Första raden i en text, för radens rubrik. Hela texten står i panelen. */
@@ -306,6 +318,7 @@ export function Felrapportlistor({
                     <>
                       <Lagesetikett status={x.status} />
                       {x.besok_av_admin ? <Badge variant="red" label={a("frBesokAvAdmin", locale)} /> : null}
+                      {kaRadText(x, locale) ? <Badge variant="neutral" label={kaRadText(x, locale)} /> : null}
                     </>
                   }
                   oppna={() => sattPanel(x.id)}

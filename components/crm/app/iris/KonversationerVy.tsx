@@ -13,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Lankpiller, Prick, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Meddelande, Tradhuvud, Tradlista, Tradpanel, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
-import { Konversation, Stegetikett } from "@/components/crm/app/iris/Konversation";
+import { Konversation, Stegetikett, TidForhandlas } from "@/components/crm/app/iris/Konversation";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE } from "@/lib/crm/iris/anrop";
 import {
@@ -338,7 +338,8 @@ export function KonversationerVy({ bas = "/dashboard" }: Readonly<{ bas?: string
             onValj={(tangent) => valjTrad(r.thread_id, tangent)}
             etiketter={
               <>
-                <Stegetikett steg={r.steg} datum={r.steg === "aterkom" || r.steg === "ej_intresserad" ? r.aterkom_datum : null} />
+                <Stegetikett steg={r.steg} datum={r.steg === "aterkom" || r.steg === "ej_intresserad" ? r.aterkom_datum : null} mote={r.mote} />
+                {r.mote?.tid_forhandlas && r.steg !== "mote" ? <TidForhandlas /> : null}
                 {r.utkast ? (
                   <span className="text-[0.75rem] font-medium text-warning">
                     {r.utkast.flaggat ? text({ sv: "Utkast väntar, kontrollera", en: "Draft waiting, check it" }) : text({ sv: "Utkast väntar", en: "Draft waiting" })}
