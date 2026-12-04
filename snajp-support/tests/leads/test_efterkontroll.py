@@ -61,6 +61,18 @@ async def test_javascript_stangt_markerar_kraver_js(monkeypatch):
     assert utfall.spar["ofullstandig"] is True
 
 
+async def test_ett_delnamn_far_aldrig_en_betald_sida():
+    """elresurser.se svarar men ger ingen text: för ett delnamn läses den inte
+    med JavaScript (en omdirigering bort eller någon annans skal)."""
+    f = {"kandidat": {"company_name": "Svea Elresurser AB", "orgnr": "559900-0101", "ort": "Sundsvall"},
+         "levande": ["https://elresurser.se"]}
+    nat = PahittatNat(f)
+    utfall = await efterkontroll.kontrollera(f["kandidat"], nat=nat, budget=efterkontroll.Budget())
+    assert nat.anrop["las_js"] == [] and utfall.spar["kostnad"]["js_sidor"] == 0
+    gissning = next(s for s in utfall.spar["steg"] if s["steg"] == "gissning")
+    assert {"url": "https://elresurser.se", "utfall": "svarar_inte"} in gissning["provat"]
+
+
 async def test_tak_per_bolag_tre_javascriptsidor():
     f = {
         "kandidat": {"company_name": "Kronans Data AB", "orgnr": "559900-1313", "ort": "Kalmar"},

@@ -454,6 +454,11 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
             rad["utfall"] = "inte_bolagets"
             return None
         text = await nat.las(norm)
+        if not text and strikt:
+            # Ett delnamn (någon annans domän, eller en omdirigering bort) är
+            # inte värt en betald sida: det krävde ändå namnet på sidan.
+            rad["utfall"] = "svarar_inte"
+            return None
         if not text and (kant_levande or await nat.head(norm)):
             # Sajten svarar men ger ingen text: ett JavaScript-skal.
             text = await las_js(norm)
