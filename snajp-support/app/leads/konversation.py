@@ -411,7 +411,13 @@ async def satt_steg(
     kasserat = None
     if nytt in AVSLUTANDE:
         vantande = await storage.get_pending_outreach_message(tenant_id, thread_id)
-        await storage.cancel_pending_sends(tenant_id, thread_id)
+        if nytt == "mote" and (vantande or {}).get("mote_data"):
+            # Mötets logistik (bekräftelse, ombokning, avbokning) undantas: Möte
+            # bokat stoppar säljutskick, inte mejlet om själva mötet (del E
+            # steg 10). Kontakta inte och Ej intresserad stoppar allt.
+            vantande = None
+        else:
+            await storage.cancel_pending_sends(tenant_id, thread_id)
         if vantande:
             kasserat = str(vantande["id"])
             await logga(

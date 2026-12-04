@@ -20,10 +20,18 @@ skriver mötet direkt i lagringen.
 
 from __future__ import annotations
 
+import logging
 import re
-from datetime import time
-from typing import Any
+from datetime import datetime, time, timedelta, timezone
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from . import konversation, svarsadress
+from .tidsuttryck import Tolkning, tolka, tolka_ett
+
+logger = logging.getLogger("snajp-support.leads-moten")
 
 #: Arbetsytans mötesinställningar under nyckeln `moten` i leads-inställningarna
 #: (agent_configs.settings). Europe/Stockholm, 30 minuter och vardagar 9 till 16
@@ -96,3 +104,729 @@ def zon(installningar: dict[str, Any]) -> ZoneInfo:
 def klockslag(text: str) -> time:
     timme, minut = text.split(":")
     return time(int(timme), int(minut))
+
+
+def zon_ur(installningar: dict[str, Any]) -> ZoneInfo:
+    return zon(installningar)
+
+
+# -- Det modellen läser ut (steg 5) --------------------------------------------
+
+
+class UtlastTid(BaseModel):
+    """En tid som klassningen läst ut: orden ur svaret och modellens tolkning i
+    lokal tid. Okända fält förbjudna."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uttryck: str = Field(min_length=1, max_length=300)
+    start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+    slut: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+    slag: Literal["exakt", "fonster", "dag"] = "exakt"
+
+
+class MotesUtlasning(BaseModel):
+    """Klassningens block om mötet (steg 5), som ett strängt objekt."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tider: list[UtlastTid] = Field(default_factory=list, max_length=5)
+    accepterar_forslag: int | None = Field(default=None, ge=0, le=9)
+    form: Literal["teams", "meet", "telefon", "besok", "lank"] | None = None
+    avbokning: bool = False
+    ombokning: bool = False
+    extra_deltagare: list[str] = Field(default_factory=list, max_length=5)
+
+
+def las_utlasning(ratt: Any) -> tuple[MotesUtlasning, str | None]:
+    """Klassningens mötesblock, validerat. Ett block som inte håller formen
+    ger ett tomt block och skälet: då läses ingen tid ut, och en människa
+    avgör som förut."""
+    if ratt in (None, "", {}):
+        return MotesUtlasning(), None
+    try:
+        return MotesUtlasning.model_validate(ratt), None
+    except ValidationError as fel:
+        logger.info("Klassningens mötesblock höll inte formen: %s fel", fel.error_count())
+        return MotesUtlasning(), "ogiltigt_block"
+
+
+# -- Kodens godkännande av en utläst tid (steg 6) ------------------------------
+
+#: Längst fram en tid får ligga.
+LANGST_FRAM = timedelta(days=60)
+#: Mellan de här lokala klockslagen ligger ett möte.
+TIDIGAST, SENAST = time(7, 0), time(19, 0)
+
+_NEKANDE = re.compile(
+    r"\b(?:inte|ej|icke|aldrig|ingen|inget|inga|not|no|never|cannot|can't|can’t|won't|won’t|don't|don’t|"
+    r"doesn't|doesn’t|isn't|isn’t)\b",
+    re.IGNORECASE,
+)
+
+
+def _rent(text: str) -> str:
+    return " ".join((text or "").replace("\u2013", "-").replace("\xa0", " ").split()).casefold()
+
+
+def _mening_med(body: str, uttryck: str) -> str | None:
+    """Meningen i svaret som innehåller uttrycket, eller None om uttrycket
+    inte står ordagrant i svaret."""
+    for mening in re.split(r"(?<!\bkl)(?<!\d)[.!?]+(?!\d)|\n+", body or "", flags=re.IGNORECASE):
+        if _rent(uttryck) and _rent(uttryck) in _rent(mening):
+            return mening
+    return None
+
+
+def _lokal(text: str | None, zonen: ZoneInfo) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(text))
+    except (TypeError, ValueError):
+        return None
+    return t.replace(tzinfo=zonen) if t.tzinfo is None else t.astimezone(zonen)
+
+
+def prova_utlast_tid(
+    tid: UtlastTid, *, body: str, mottaget: datetime, installningar: dict[str, Any]
+) -> tuple[Tolkning | None, str | None]:
+    """Godtar koden den här tiden? (tolkningen, None) när allt stämmer, annars
+    (None, skälet). Allt ska stämma (planen, steg 6):
+
+    - uttrycket står ordagrant i meddelandet;
+    - kodens tolk och modellen ger samma tid;
+    - tiden ligger i framtiden, inom 60 dagar och mellan 7 och 19 lokal tid;
+    - inget nekande ord står i samma mening.
+    """
+    zonen = zon_ur(installningar)
+    mening = _mening_med(body, tid.uttryck)
+    if mening is None:
+        return None, "uttrycket_star_inte_i_svaret"
+    kodens = tolka_ett(
+        tid.uttryck, mottaget=mottaget, tidszon=installningar["tidszon"], langd_minuter=installningar["langd_minuter"]
+    )
+    if kodens is None:
+        return None, "koden_tolkar_inte_uttrycket"
+    if kodens.slag == "dag":
+        return None, "bara_en_dag"
+    modellens_start = _lokal(tid.start, zonen)
+    if modellens_start is None or modellens_start != kodens.start:
+        return None, "tolkningarna_gar_isar"
+    if tid.slut and kodens.slag == "fonster":
+        modellens_slut = _lokal(tid.slut, zonen)
+        if modellens_slut is None or modellens_slut != kodens.slut:
+            return None, "tolkningarna_gar_isar"
+    if kodens.start <= mottaget or kodens.start - mottaget > LANGST_FRAM:
+        return None, "utanfor_tidsramen"
+    lokal_start, lokal_slut = kodens.start.astimezone(zonen), kodens.slut.astimezone(zonen)
+    if lokal_start.time() < TIDIGAST or lokal_slut.time() > SENAST or lokal_slut.date() != lokal_start.date():
+        return None, "utanfor_dagen"
+    if _NEKANDE.search(mening):
+        return None, "nekande_i_meningen"
+    return kodens, None
+
+
+# -- Våra förslag och vår bekräftelse -------------------------------------------
+
+
+def foresla_tider(
+    installningar: dict[str, Any], *, fran: datetime, antal: int = 3, dag: datetime | None = None
+) -> list[tuple[datetime, datetime]]:
+    """Två till tre tider ur arbetsytans mötestider, från dagen efter `fran`
+    (eller den dag prospektet nämnt). Omväxlande förmiddag och eftermiddag,
+    högst en per dag."""
+    zonen = zon_ur(installningar)
+    langd = timedelta(minutes=installningar["langd_minuter"])
+    borjan, slut = klockslag(installningar["fran"]), klockslag(installningar["till"])
+    kandidater = (time(10, 0), time(14, 0))
+    ut: list[tuple[datetime, datetime]] = []
+    if dag is not None:
+        d = dag.astimezone(zonen).date()
+        for k in kandidater:
+            start = datetime.combine(d, max(k, borjan), zonen)
+            if start + langd <= datetime.combine(d, slut, zonen) and start > fran:
+                ut.append((start, start + langd))
+        return ut[:antal]
+    d = fran.astimezone(zonen).date() + timedelta(days=1)
+    for _ in range(21):
+        if len(ut) >= antal:
+            break
+        if d.weekday() in installningar["dagar"]:
+            k = kandidater[len(ut) % len(kandidater)]
+            senast_start = (datetime.combine(d, slut) - langd).time()
+            k = min(max(k, borjan), senast_start)
+            start = datetime.combine(d, k, zonen)
+            if start + langd <= datetime.combine(d, slut, zonen):
+                ut.append((start, start + langd))
+        d += timedelta(days=1)
+    return ut
+
+
+def tid_i_fonster(fonster: Tolkning, installningar: dict[str, Any]) -> tuple[datetime, datetime]:
+    """Vår tid inom prospektets fönster: fönstrets början, eller arbetsytans
+    första mötestid om fönstret börjar tidigare, med mötets längd. Ryms inte
+    längden slutar mötet med fönstret."""
+    zonen = zon_ur(installningar)
+    langd = timedelta(minutes=installningar["langd_minuter"])
+    start = fonster.start.astimezone(zonen)
+    tidigast = datetime.combine(start.date(), klockslag(installningar["fran"]), zonen)
+    if tidigast > start and tidigast + langd <= fonster.slut:
+        start = tidigast
+    return start, min(start + langd, fonster.slut)
+
+
+_VECKODAG = {
+    "sv": ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"),
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+}
+_MANAD = {
+    "sv": ("januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober",
+           "november", "december"),
+    "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December"),
+}
+
+
+def formatera_tid(start: datetime, slut: datetime, *, sprak: str, tidszon: str) -> str:
+    """Tiden utskriven med zonen: "onsdag 9 december kl. 14.00–14.30 (svensk
+    tid)" eller "Wednesday 9 December, 14:00–14:30 (Swedish time)"."""
+    zonen = ZoneInfo(tidszon)
+    a, b = start.astimezone(zonen), slut.astimezone(zonen)
+    engelska = sprak == "en"
+    if tidszon == "Europe/Stockholm":
+        zonnamn = "Swedish time" if engelska else "svensk tid"
+    else:
+        zonnamn = tidszon
+    if engelska:
+        return (f"{_VECKODAG['en'][a.weekday()]} {a.day} {_MANAD['en'][a.month - 1]}, "
+                f"{a:%H:%M}\u2013{b:%H:%M} ({zonnamn})")
+    return (f"{_VECKODAG['sv'][a.weekday()]} {a.day} {_MANAD['sv'][a.month - 1]} "
+            f"kl. {a:%H.%M}\u2013{b:%H.%M} ({zonnamn})")
+
+
+def kodstycke_forslag(tider: list[tuple[datetime, datetime]], *, sprak: str, tidszon: str) -> str:
+    """Kodens stycke med våra förslag. Datum och tider skrivs aldrig av modellen."""
+    rader = "\n".join(f"- {formatera_tid(a, b, sprak=sprak, tidszon=tidszon)}" for a, b in tider)
+    if sprak == "en":
+        return (f"A few times that work for us:\n{rader}\n\n"
+                "Reply with the time that suits you and I will send a calendar invitation.")
+    return (f"Här är några tider som passar oss:\n{rader}\n\n"
+            "Svara med den tid som passar er, så skickar jag en kalenderinbjudan.")
+
+
+def kodstycke_bekraftelse(start: datetime, slut: datetime, *, sprak: str, tidszon: str) -> str:
+    tid = formatera_tid(start, slut, sprak=sprak, tidszon=tidszon)
+    if sprak == "en":
+        return f"Then let's meet {tid}. The calendar invitation is attached to this email."
+    return f"Då ses vi {tid}. Kalenderinbjudan finns bifogad i det här mejlet."
+
+
+# -- Kalenderfilen (steg 10) -----------------------------------------------------
+
+#: Europe/Stockholm som VTIMEZONE, så att Outlook och Google Kalender visar
+#: tiden rätt också över sommartidsbytet.
+_VTIMEZONE_STOCKHOLM = (
+    "BEGIN:VTIMEZONE",
+    "TZID:Europe/Stockholm",
+    "BEGIN:DAYLIGHT",
+    "TZOFFSETFROM:+0100",
+    "TZOFFSETTO:+0200",
+    "TZNAME:CEST",
+    "DTSTART:19700329T020000",
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+    "END:DAYLIGHT",
+    "BEGIN:STANDARD",
+    "TZOFFSETFROM:+0200",
+    "TZOFFSETTO:+0100",
+    "TZNAME:CET",
+    "DTSTART:19701025T030000",
+    "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+    "END:STANDARD",
+    "END:VTIMEZONE",
+)
+
+
+def _ics_text(varde: str | None) -> str:
+    return (varde or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _vik(rad: str) -> list[str]:
+    """RFC 5545: rader längre än 75 oktetter viks med CRLF och ett blanksteg."""
+    if len(rad.encode("utf-8")) <= 75:
+        return [rad]
+    delar: list[str] = []
+    aktuell = b""
+    for tecken in rad:
+        b = tecken.encode("utf-8")
+        if len(aktuell) + len(b) > (75 if not delar else 74):
+            delar.append(aktuell.decode("utf-8"))
+            aktuell = b""
+        aktuell += b
+    delar.append(aktuell.decode("utf-8"))
+    return [delar[0], *(" " + d for d in delar[1:])]
+
+
+def bygg_ics(
+    *,
+    uid: str,
+    start: datetime,
+    slut: datetime,
+    tidszon: str,
+    sammanfattning: str,
+    arrangor_epost: str,
+    arrangor_namn: str,
+    deltagare_epost: str,
+    deltagare_namn: str | None,
+    plats: str | None = None,
+    sekvens: int = 0,
+    metod: str = "REQUEST",
+    nu: datetime | None = None,
+) -> bytes:
+    """Kalenderfilen till mötets bekräftelse.
+
+    Tiden står i arbetsytans zon med en VTIMEZONE för Europe/Stockholm, och i
+    UTC för andra zoner. `uid` är mötets och ändras aldrig; `sekvens` räknas
+    upp vid en ombokning, så att mottagarens kalender ersätter händelsen."""
+    nu = (nu or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if tidszon == "Europe/Stockholm":
+        zonen = ZoneInfo(tidszon)
+        dtstart = f"DTSTART;TZID={tidszon}:{start.astimezone(zonen):%Y%m%dT%H%M%S}"
+        dtend = f"DTEND;TZID={tidszon}:{slut.astimezone(zonen):%Y%m%dT%H%M%S}"
+        zondel = list(_VTIMEZONE_STOCKHOLM)
+    else:
+        dtstart = f"DTSTART:{start.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+        dtend = f"DTEND:{slut.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+        zondel = []
+    rader = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Snajp//Moten//SV",
+        "VERSION:2.0",
+        "CALSCALE:GREGORIAN",
+        f"METHOD:{metod}",
+        *zondel,
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"SEQUENCE:{int(sekvens)}",
+        f"DTSTAMP:{nu:%Y%m%dT%H%M%SZ}",
+        dtstart,
+        dtend,
+        f"SUMMARY:{_ics_text(sammanfattning)}",
+        *([f"LOCATION:{_ics_text(plats)}"] if plats else []),
+        f"ORGANIZER;CN={_ics_text(arrangor_namn or arrangor_epost)}:mailto:{arrangor_epost}",
+        f"ATTENDEE;CN={_ics_text(deltagare_namn or deltagare_epost)};ROLE=REQ-PARTICIPANT;"
+        f"PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{deltagare_epost}",
+        f"STATUS:{'CANCELLED' if metod == 'CANCEL' else 'CONFIRMED'}",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return ("\r\n".join(v for rad in rader for v in _vik(rad)) + "\r\n").encode("utf-8")
+
+
+# -- Regeln för bekräftat (steg 8) -------------------------------------------------
+#
+# Mötet blir `bekraftad` i tre fall, och bara här:
+#   a) exakt tid: prospektet tackar ja till en tid vi föreslagit i ett skickat
+#      mejl, eller vi bekräftar i ett skickat mejl en exakt tid prospektet
+#      föreslagit;
+#   b) fönster: prospektet anger ett fönster och vi bekräftar en tid inom det,
+#      räknat när bekräftelsen gått ut;
+#   c) prospektets inbjudan: prospektet skickar en kalenderinbjudan och vi
+#      tackar ja (steg 11, inte byggt än);
+# och av en människa (`manuell`). Allt annat ger `forhandlas`.
+
+#: Lägen där tråden har ett möte som räknas som bokat.
+BOKADE = ("bekraftad", "inbjuden", "accepterad", "genomford")
+#: Sätten koden och en människa bekräftar på (migration 179).
+SATT = ("exakt_tid", "fonster", "prospektets_inbjudan", "manuell")
+
+
+def _som_tid(varde: Any) -> datetime | None:
+    if varde in (None, ""):
+        return None
+    return konversation._som_tid(varde)
+
+
+async def _deltagare(storage, tenant_id: str, thread: dict[str, Any]) -> dict[str, Any]:
+    """Deltagaren: trådens svarsadress (den som svarade, del A) eller kontakten.
+    Aldrig en adress modellen läst ut."""
+    epost = svarsadress.mottagare(thread) or None
+    namn = thread.get("svarsnamn") if thread.get("svarsadress") else None
+    if not namn and thread.get("prospect_id"):
+        prospekt = await storage.get_prospect(tenant_id, str(thread["prospect_id"])) or {}
+        namn = prospekt.get("contact_name")
+    return {"deltagare_epost": epost, "deltagare_namn": namn}
+
+
+async def mote_for_trad(
+    storage, tenant_id: str, thread: dict[str, Any], *, inbjuden_av: str | None = None
+) -> dict[str, Any]:
+    """Trådens aktiva möte, eller ett nytt i läget förhandlas."""
+    befintligt = await storage.aktivt_mote(tenant_id, str(thread["id"]))
+    if befintligt:
+        return befintligt
+    installningar = installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+    return await storage.skapa_mote(
+        tenant_id, prospect_id=str(thread["prospect_id"]), thread_id=str(thread["id"]),
+        falt={
+            **await _deltagare(storage, tenant_id, thread),
+            "tidszon": installningar["tidszon"],
+            **({"inbjuden_av": inbjuden_av} if inbjuden_av else {}),
+        },
+    )
+
+
+async def _bekrafta(
+    storage,
+    tenant_id: str,
+    *,
+    mote: dict[str, Any],
+    start: datetime,
+    slut: datetime,
+    satt: str,
+    meddelande_id: str | None,
+    kalla: str = "kod",
+) -> dict[str, Any]:
+    """Det enda stället som sätter läget bekräftat (INV-MOTE-002). Mötet får
+    tiden, leadet status Möte och steget Möte bokat, händelsen `mote` och
+    notisen Bokat möte till kundens användare (del B). Köade säljutskick ställs
+    in; mötets logistik står kvar."""
+    from ..notifications.kundnotis import skicka_kundnotis
+
+    if satt not in SATT:
+        raise ValueError(f"Okänt sätt att bekräfta: {satt}")
+    fore = mote.get("lage")
+    ombokat = (fore in BOKADE and _som_tid(mote.get("start_at")) != start) or fore == "ombokas"
+    uppdaterat = await storage.uppdatera_mote(
+        tenant_id, str(mote["id"]),
+        falt={
+            "lage": "bekraftad", "start_at": start, "slut_at": slut, "bekraftat_genom": satt,
+            "bekraftande_meddelande_id": meddelande_id,
+            "ical_uid": mote.get("ical_uid") or f"mote-{mote['id']}@snajp.se",
+            "ical_sekvens": int(mote.get("ical_sekvens") or 0) + (1 if ombokat else 0),
+        },
+    ) or mote
+    thread_id = str(mote.get("thread_id") or "")
+    prospect_id = str(mote["prospect_id"])
+    prospekt = await storage.get_prospect(tenant_id, prospect_id) or {}
+    if prospekt.get("status") != "won":
+        await storage.update_prospect(tenant_id, prospect_id, status="meeting")
+    if thread_id:
+        await stall_in_saljutskick(storage, tenant_id, thread_id)
+        try:
+            await storage.satt_trad_steg(tenant_id, thread_id, steg="mote", aterkom_datum=None)
+        except Exception:  # noqa: BLE001 — steget får inte fälla bekräftelsen
+            logger.exception("Steget för tråd %s gick inte att sätta", thread_id)
+    await konversation.logga(
+        storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id or None,
+        typ="mote_andrat" if ombokat else "mote", kalla=kalla,
+        detalj={
+            "mote_id": str(mote["id"]), "start": start.isoformat(), "slut": slut.isoformat(), "satt": satt,
+            "form": uppdaterat.get("form"), "lage": "bekraftad",
+        },
+        last=kalla == "manuell",
+    )
+    await skicka_kundnotis(
+        storage, tenant_id, handelse="meeting", objekt=f"mote:{mote['id']}:{start.isoformat()}",
+        vag=f"/dashboard/leads/konversationer?trad={thread_id}" if thread_id else "/dashboard/leads",
+    )
+    return uppdaterat
+
+
+async def stall_in_saljutskick(storage, tenant_id: str, thread_id: str) -> int:
+    """Ställer in trådens köade säljutskick men låter mötets logistik stå
+    (ett utkast med mötesdata: bekräftelse, ombokning, avbokning). Steget Möte
+    bokat stoppar säljutskick, aldrig ett mejl om själva mötet (steg 10). En
+    tråd har högst ett väntande utkast (2026-10-08)."""
+    vantande = await storage.get_pending_outreach_message(tenant_id, thread_id)
+    if ar_motesutskick(vantande):
+        return 0
+    return await storage.cancel_pending_sends(tenant_id, thread_id)
+
+
+def ar_motesutskick(message: dict[str, Any] | None) -> bool:
+    """Är utkastet ett mejl om mötets logistik (det bär mötesdata)?"""
+    return bool((message or {}).get("mote_data"))
+
+
+def _tomt_utfall(utlasning: MotesUtlasning) -> dict[str, Any]:
+    return {
+        "lage": None, "mote_id": None, "start": None, "slut": None, "godkand": False, "skal": None,
+        "slag": None, "tid_id": None, "bekraftad": False, "ombokning": utlasning.ombokning,
+        "avbokning": utlasning.avbokning, "extra_deltagare": list(utlasning.extra_deltagare), "dag": None,
+    }
+
+
+async def registrera_svar(
+    storage,
+    tenant_id: str,
+    *,
+    thread: dict[str, Any],
+    klass: str,
+    body: str,
+    utlasning: MotesUtlasning,
+    mottaget: datetime,
+    meddelande_id: str | None,
+) -> dict[str, Any]:
+    """Prospektets svar i förhandlingen om tid. Returnerar mötets läge för
+    utfallet: `lage`, `mote_id`, `start`/`slut` (den tid koden godtog eller
+    bekräftade), `godkand`, `skal` (varför ingen tid godtogs), `slag`,
+    `tid_id`, `bekraftad`, `ombokning`, `avbokning`, `extra_deltagare` och
+    `dag` (en dag utan klockslag som Iris kan föreslå tider på).
+
+    Skapar ett möte bara för ett positivt svar, eller ändrar ett möte som
+    redan finns vid en om- eller avbokning."""
+    installningar = installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+    ut = _tomt_utfall(utlasning)
+    thread_id = str(thread["id"])
+    befintligt = await storage.aktivt_mote(tenant_id, thread_id)
+    if utlasning.avbokning:
+        if befintligt:
+            mote = await storage.uppdatera_mote(tenant_id, str(befintligt["id"]), falt={"lage": "avbokad"}) or befintligt
+            await konversation.logga(
+                storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_andrat",
+                detalj={"mote_id": str(befintligt["id"]), "lage": "avbokad"},
+            )
+            ut.update(lage="avbokad", mote_id=str(mote["id"]))
+        return ut
+    if klass != "positivt" and not (befintligt and utlasning.ombokning):
+        if befintligt:
+            ut.update(lage=befintligt["lage"], mote_id=str(befintligt["id"]))
+        return ut
+
+    mote = befintligt or await mote_for_trad(storage, tenant_id, thread, inbjuden_av="kunden")
+    if utlasning.form and mote.get("form") == "oklar":
+        mote = await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt={"form": utlasning.form}) or mote
+    ut.update(lage=mote["lage"], mote_id=str(mote["id"]))
+
+    # a) Prospektet tackar ja till en av våra skickade tider.
+    vara = [
+        t for t in await storage.list_motestider(tenant_id, str(mote["id"]))
+        if t["riktning"] == "vi" and t["lage"] == "oppen" and t.get("meddelande_id")
+    ]
+    if utlasning.accepterar_forslag is not None:
+        vald = _prova_accept(vara, utlasning.accepterar_forslag, body=body, mottaget=mottaget, installningar=installningar)
+        if vald is None:
+            ut["skal"] = "accepten_gar_inte_att_styrka"
+        else:
+            start, slut = _som_tid(vald["start_at"]), _som_tid(vald["slut_at"])
+            await storage.satt_motestid_lage(tenant_id, str(vald["id"]), lage="vald")
+            for annan in vara:
+                if annan["id"] != vald["id"]:
+                    await storage.satt_motestid_lage(tenant_id, str(annan["id"]), lage="avbojd")
+            await _bekrafta(
+                storage, tenant_id, mote=mote, start=start, slut=slut, satt="exakt_tid", meddelande_id=meddelande_id
+            )
+            ut.update(lage="bekraftad", start=start.isoformat(), slut=slut.isoformat(), godkand=True,
+                      bekraftad=True, slag="exakt", tid_id=str(vald["id"]), skal=None)
+            return ut
+
+    # Prospektets egen tid: koden godtar högst en.
+    godtagna: list[tuple[UtlastTid, Tolkning]] = []
+    skal = ut["skal"]
+    for tid in utlasning.tider:
+        tolkning, fel = prova_utlast_tid(tid, body=body, mottaget=mottaget, installningar=installningar)
+        if tolkning is not None:
+            godtagna.append((tid, tolkning))
+        else:
+            skal = skal or fel
+    if len(godtagna) > 1:
+        godtagna, skal = [], "flera_tider"
+    if not godtagna:
+        ut["skal"] = skal or "ingen_tid"
+        # En dag utan klockslag: Iris föreslår tider den dagen.
+        dagar = [
+            t for x in utlasning.tider
+            if _mening_med(body, x.uttryck) is not None
+            and (t := tolka_ett(x.uttryck, mottaget=mottaget, tidszon=installningar["tidszon"])) is not None
+            and t.slag == "dag" and t.start.date() > mottaget.astimezone(zon_ur(installningar)).date()
+        ]
+        if len(dagar) == 1 and len(utlasning.tider) == 1:
+            ut["dag"] = dagar[0].start.isoformat()
+        return ut
+    tid, tolkning = godtagna[0]
+    rad = await storage.skapa_motestid(
+        tenant_id, mote_id=str(mote["id"]), riktning="prospektet", start_at=tolkning.start,
+        slut_at=tolkning.slut, slag=tolkning.slag, uttryck=tid.uttryck, meddelande_id=meddelande_id,
+    )
+    if utlasning.ombokning and mote["lage"] in BOKADE:
+        # Den gamla tiden står kvar tills en ny är bekräftad.
+        mote = await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt={"lage": "ombokas"}) or mote
+        await konversation.logga(
+            storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_andrat",
+            detalj={"mote_id": str(mote["id"]), "lage": "ombokas", "ny_start": tolkning.start.isoformat()},
+        )
+    await konversation.logga(
+        storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_forslag",
+        detalj={"mote_id": str(mote["id"]), "riktning": "prospektet", "start": tolkning.start.isoformat(),
+                "slut": tolkning.slut.isoformat(), "slag": tolkning.slag},
+    )
+    ut.update(lage=mote["lage"], start=tolkning.start.isoformat(), slut=tolkning.slut.isoformat(), godkand=True,
+              slag=tolkning.slag, tid_id=str(rad["id"]), skal=None)
+    return ut
+
+
+_ORDNING = {
+    0: re.compile(r"\b(?:första|forsta|first|1st|alternativ 1)\b", re.IGNORECASE),
+    1: re.compile(r"\b(?:andra|second|2nd|alternativ 2)\b", re.IGNORECASE),
+    2: re.compile(r"\b(?:tredje|third|3rd|alternativ 3)\b", re.IGNORECASE),
+}
+
+
+def _prova_accept(
+    vara: list[dict[str, Any]], index: int, *, body: str, mottaget: datetime, installningar: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Kodens prövning av att prospektet tackar ja till vårt förslag nummer
+    `index`: förslaget finns och är skickat, ligger i framtiden, inget nekande
+    ord står i svaret, och svaret pekar ut just det förslaget (dagen och tiden
+    svaret nämner, ordningstalet, eller ett enda förslag)."""
+    if not 0 <= index < len(vara) or _NEKANDE.search(body or ""):
+        return None
+    vald = vara[index]
+    start = _som_tid(vald["start_at"])
+    if start is None or start <= mottaget:
+        return None
+    zonen = zon_ur(installningar)
+    namnda = tolka(body, mottaget=mottaget, tidszon=installningar["tidszon"])
+    if namnda:
+        lokal = start.astimezone(zonen)
+        ratt = [
+            t for t in namnda
+            if t.start.date() == lokal.date() and (t.slag == "dag" or t.start <= start < t.slut)
+        ]
+        # Alla tider svaret nämner pekar på samma förslag, och inget annat förslag.
+        andra = [
+            v for v in vara if v is not vald
+            and any(t.start.date() == _som_tid(v["start_at"]).astimezone(zonen).date() for t in namnda)
+        ]
+        return vald if ratt and len(ratt) == len(namnda) and not andra else None
+    if len(vara) == 1:
+        return vald
+    utpekade = [i for i, m in _ORDNING.items() if m.search(body or "")]
+    return vald if utpekade == [index] else None
+
+
+async def prova_bekraftelse(
+    storage, tenant_id: str, data: dict[str, Any], *, nu: datetime
+) -> tuple[dict[str, Any], dict[str, Any], datetime, datetime, str] | None:
+    """Håller bekräftelsen? Regel a (vi bekräftar prospektets exakta tid) eller
+    b (vår tid ligger inom prospektets fönster). Prövas före utskicket, så att
+    kalenderfilen aldrig går ut för en tid som inte går att bekräfta, och
+    igen efter. None när något inte stämmer."""
+    bekrafta = data.get("bekrafta") or {}
+    mote = await storage.get_mote(tenant_id, str(data.get("mote_id") or ""))
+    if mote is None or mote["lage"] in ("avbokad", "genomford", "uteblev"):
+        return None
+    tid = next(
+        (t for t in await storage.list_motestider(tenant_id, str(mote["id"]))
+         if str(t["id"]) == str(bekrafta.get("tid_id"))),
+        None,
+    )
+    start, slut = _som_tid(bekrafta.get("start")), _som_tid(bekrafta.get("slut"))
+    if tid is None or tid["riktning"] != "prospektet" or tid["lage"] not in ("oppen", "vald") or not start or not slut:
+        return None
+    if start <= nu:
+        return None
+    t_start, t_slut = _som_tid(tid["start_at"]), _som_tid(tid["slut_at"])
+    if tid["slag"] == "exakt" and start == t_start:
+        return mote, tid, start, slut, "exakt_tid"
+    if tid["slag"] == "fonster" and t_start <= start and slut <= t_slut:
+        return mote, tid, start, slut, "fonster"
+    return None
+
+
+async def vid_utskick(
+    storage, tenant_id: str, *, thread: dict[str, Any], message: dict[str, Any], nu: datetime
+) -> dict[str, Any] | None:
+    """Ett mejl med mötesdata har gått ut (steg 7 och 8). Våra förslag sparas
+    först nu, och en bekräftelse av prospektets tid gör mötet bekräftat.
+    Kastar aldrig: utskicket har redan gått."""
+    data = message.get("mote_data") or {}
+    if not data:
+        return None
+    try:
+        mote = await storage.get_mote(tenant_id, str(data.get("mote_id") or ""))
+        if mote is None:
+            return None
+        if data.get("forslag"):
+            for f in data["forslag"]:
+                await storage.skapa_motestid(
+                    tenant_id, mote_id=str(mote["id"]), riktning="vi", start_at=_som_tid(f["start"]),
+                    slut_at=_som_tid(f["slut"]), slag="exakt", meddelande_id=str(message["id"]),
+                )
+            await konversation.logga(
+                storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=str(thread["id"]),
+                typ="mote_forslag",
+                detalj={"mote_id": str(mote["id"]), "riktning": "vi", "antal": len(data["forslag"]),
+                        "tider": [f["start"] for f in data["forslag"]]},
+            )
+            return mote
+        if data.get("bekrafta"):
+            provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
+            if provat is None:
+                return None
+            mote, tid, start, slut, satt = provat
+            await storage.satt_motestid_lage(tenant_id, str(tid["id"]), lage="vald")
+            return await _bekrafta(
+                storage, tenant_id, mote=mote, start=start, slut=slut, satt=satt, meddelande_id=str(message["id"])
+            )
+    except Exception:  # noqa: BLE001
+        logger.exception("Mötet för utskicket %s gick inte att registrera", message.get("id"))
+    return None
+
+
+async def kalenderfil_for_utskick(
+    storage, tenant_id: str, *, message: dict[str, Any], arrangor_epost: str, arrangor_namn: str, nu: datetime
+):
+    """Kalenderfilen till ett mejl med mötesdata. None när mejlet inte är en
+    bekräftelse; False när bekräftelsen inte längre håller (då ska mejlet inte
+    gå ut med sitt löfte om en inbjudan)."""
+    from .send_provider import Bilaga
+
+    data = message.get("mote_data") or {}
+    if not data.get("bekrafta"):
+        return None
+    provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
+    if provat is None:
+        return False
+    mote, _tid, start, slut, _satt = provat
+    if not mote.get("deltagare_epost") or not arrangor_epost:
+        return False
+    prospekt = await storage.get_prospect(tenant_id, str(mote["prospect_id"])) or {}
+    tenant = await storage.get_tenant(tenant_id) or {}
+    kund = tenant.get("company_name") or tenant.get("name") or ""
+    innehall = bygg_ics(
+        uid=mote.get("ical_uid") or f"mote-{mote['id']}@snajp.se",
+        start=start, slut=slut, tidszon=mote.get("tidszon") or "Europe/Stockholm",
+        sammanfattning=" och ".join(x for x in (kund, prospekt.get("company_name") or "") if x) or "Möte",
+        arrangor_epost=arrangor_epost, arrangor_namn=arrangor_namn,
+        deltagare_epost=mote["deltagare_epost"], deltagare_namn=mote.get("deltagare_namn"),
+        plats=mote.get("plats"),
+        sekvens=int(mote.get("ical_sekvens") or 0) + (1 if mote["lage"] in ("ombokas", "bekraftad") else 0),
+        nu=nu,
+    )
+    return Bilaga(filnamn="mote.ics", innehall=innehall, mimetyp="text/calendar", metod="REQUEST")
+
+
+async def bekrafta_manuellt(
+    storage,
+    tenant_id: str,
+    *,
+    thread: dict[str, Any],
+    start: datetime | None,
+    slut: datetime | None = None,
+) -> dict[str, Any]:
+    """En människa sätter Möte bokat (Samtal eller stegbytet). Med tid blir
+    mötet bekräftat på sättet `manuell`; utan tid får det läget `utan_tid`.
+    Tiden prövas inte mot framtiden: en människa kan registrera ett möte som
+    redan hållits."""
+    mote = await mote_for_trad(storage, tenant_id, thread)
+    if start is None:
+        if mote["lage"] in BOKADE:
+            return mote
+        return await storage.uppdatera_mote(
+            tenant_id, str(mote["id"]), falt={"lage": "utan_tid", "bekraftat_genom": "manuell"}
+        ) or mote
+    installningar = installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+    slut = slut or start + timedelta(minutes=installningar["langd_minuter"])
+    return await _bekrafta(
+        storage, tenant_id, mote=mote, start=start, slut=slut, satt="manuell", meddelande_id=None, kalla="manuell"
+    )

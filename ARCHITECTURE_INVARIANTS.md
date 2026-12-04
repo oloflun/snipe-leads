@@ -1037,6 +1037,22 @@ stället för den som bad om det.
 Test: snajp-support/tests/invariants/test_inv_svar_001.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
+### INV-MOTE-002 — Ett möte blir bekräftat bara genom leads/moten.py, av koden eller av en människa
+Läget `bekraftad` på ett möte (`lead_moten`, migration 179) sätts bara av
+`app/leads/moten.py:_bekrafta`, i tre fall som koden själv prövar (prospektet
+tackar ja till en tid vi skickat, vi bekräftar i ett skickat mejl prospektets
+exakta tid, eller en tid inom prospektets fönster) eller av en människa
+(`bekrafta_manuellt`, sättet `manuell`). Ingen annan modul skriver mötet i
+lagringen (`skapa_mote`, `uppdatera_mote`), och modellens egen uppskattning av
+hur säker den är används aldrig som grind: en utläst tid godtas bara när
+kodens tolk (`leads/tidsuttryck.py`) och modellen ger samma tid
+(`moten.prova_utlast_tid`). Ett utkast som inte skickats bekräftar ingenting.
+Varför: Antons beställning 2026-12-04 ("systemet ska automatiskt identifiera
+och registrera ett bekräftat bokat möte från konversationen"), och fel tid är
+värre än ingen tid. INV-MOTE-001 är reserverad för kalenderutskicken (del F).
+Test: snajp-support/tests/invariants/test_inv_mote_002.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
 ### INV-AI-001 — Ett supportsvar som skickas utan mänsklig granskning bär en kodskriven AI-upplysning
 `app/email_pipeline/processor.process_email` lägger `AI_UPPLYSNING` sist i varje
 autosvar (`med_ai_upplysning`, efter signaturen, aldrig dubblerad) innan

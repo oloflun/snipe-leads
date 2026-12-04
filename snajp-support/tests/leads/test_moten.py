@@ -1,0 +1,471 @@
+"""Mötet som post, läst ur konversationen (planen 2026-12-04, del E steg 5–10).
+
+Modellen läser, koden avgör: klassningen (run_step) är ersatt som i
+test_svar.py, allt annat är riktiga kodvägar mot MemoryStorage: kodens
+prövning av en utläst tid, regeln för bekräftat i leads/moten.py, utkastets
+kodstycke och mötesdata, och schemaläggarens utskick med kalenderfilen.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.leads import moten
+from app.leads.scheduler import godkannande, process_due_item
+from app.leads.svar import hantera_prospektsvar
+from app.storage.memory import MemoryStorage
+from tests.leads.test_svar import TENANT, _stegsvar
+from tests.leads.test_svar import _tradd_med_skickat as _svarstrad
+
+STHLM = ZoneInfo("Europe/Stockholm")
+#: Måndag 7 december 2026 kl 10.15 svensk tid.
+MOTTAGET = datetime(2026, 12, 7, 10, 15, tzinfo=STHLM)
+#: När utskicket går, samma dag kl 11.
+UTSKICK = MOTTAGET + timedelta(minutes=45)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def _klass(mote: dict | None = None, klass: str = "positivt") -> dict:
+    return {
+        "sa:call-summary": {"klass": klass, "motivering": "Vill ses.", **({"mote": mote} if mote is not None else {})},
+        "sa:call-prep": {"prep_notes": "Ring och boka.", "suggested_questions": [], "risks": []},
+        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Tack, vad roligt att höra."},
+        "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Tack, vad roligt att höra."},
+    }
+
+
+async def _svar(storage, thread_id, body, steg, *, mottaget=MOTTAGET):
+    korare, _ = _stegsvar(steg)
+    with patch("app.leads.svar.run_step", new=korare), patch(
+        "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)
+    ), patch("app.leads.moten.konversation.logga", wraps=moten.konversation.logga), patch(
+        "app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)
+    ) as notis:
+        resultat = await hantera_prospektsvar(
+            storage, TENANT, thread_id=thread_id, body=body, tenant_name="Snajp",
+            context_pack="## Kontextpaket\nSnajp säljer AI-support till e-handlare.", mottaget=mottaget,
+        )
+    return resultat, notis
+
+
+def _seed_tenant(storage: MemoryStorage) -> None:
+    storage.tenants[TENANT] = {
+        "id": TENANT, "name": "Snajp", "company_name": "Snajp AB", "orgnr": "556000-0000",
+        "postal_address": "Testgatan 1, 111 22 Stockholm", "created_at": MOTTAGET - timedelta(days=365),
+    }
+
+
+class _Provider:
+    levererar = False
+
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send(self, *, to, subject, body, headers=None, bilagor=None):
+        self.sent.append({"to": to, "subject": subject, "body": body, "bilagor": bilagor or []})
+
+
+async def _skicka_utkastet(storage, thread_id, provider, *, nu=UTSKICK):
+    """En människa har godkänt utkastet; schemaläggaren skickar det."""
+    post = next(
+        p for p in storage.send_queue[TENANT] if p["thread_id"] == thread_id and p["status"] == "awaiting_review"
+    )
+    post["gate_checks"] = {
+        "approved_by": "human", "via": "granskningskön", "godkand_i": "main",
+        "godkand_at": (nu - timedelta(minutes=1)).isoformat(),
+    }
+    post["status"] = "queued"
+    # Avsändarens identitet i foten (send_guard regel 1 och 2) mäts i
+    # test_send_guard.py; här mäts mötet, så foten läggs till som i
+    # test_scheduler.py.
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    for m in storage.outreach_messages[TENANT]:
+        if m["id"] == utkast["id"]:
+            m["body"] = m["body"] + "\n\n" + _FOT
+    with patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)) as notis:
+        utfall = await process_due_item(
+            storage, TENANT, {"id": post["id"], "thread_id": thread_id}, provider, now=nu,
+            godkant=godkannande(post),
+        )
+    return utfall, notis
+
+
+_FOT = """Snajp AB · Org.nr 556000-0000 · Testgatan 1, 111 22 Stockholm
+Hur vi behandlar personuppgifter: https://snajp.example/integritetspolicy
+Avregistrera dig: https://snajp.example/avregistrera?t=abc"""
+
+
+async def _tradd_med_skickat(storage) -> str:
+    """Som test_svar.py, men med bolagets funktionsadress: send_guard regel 4
+    (art. 14-foten för en personlig adress) mäts i test_send_guard.py."""
+    thread_id = await _svarstrad(storage)
+    prospekt = (await storage.list_prospects(TENANT))[0]
+    await storage.update_prospect(TENANT, prospekt["id"], contact_email="info@nordiskaverktyg.se")
+    return thread_id
+
+
+def _handelser(storage, thread_id) -> list[str]:
+    return [h["typ"] for h in storage.lead_handelser if h["thread_id"] == thread_id]
+
+
+# -- Steg 9: grenen positivt -------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_fonster_ger_svarat_tid_forhandlas_och_utkast_med_tid_i_fonstret():
+    """Klart när-kriteriet i planen: "Imorgon förmiddag funkar mellan 09:30 -
+    12:00" ger steget Svarat, Tid förhandlas och ett utkast med en tid i
+    fönstret."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    body = "Hej! Imorgon förmiddag funkar mellan 09:30 - 12:00."
+    resultat, _ = await _svar(storage, thread_id, body, _klass({
+        "tider": [{"uttryck": "Imorgon förmiddag funkar mellan 09:30 - 12:00", "start": "2026-12-08T09:30",
+                   "slut": "2026-12-08T12:00", "slag": "fonster"}],
+    }))
+
+    prospekt = (await storage.list_prospects(TENANT))[0]
+    assert prospekt["status"] == "replied", "Ett positivt svar utan bekräftad tid är inte Möte bokat."
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    assert mote["lage"] == "forhandlas"
+    assert mote["deltagare_epost"] == "info@nordiskaverktyg.se", "Deltagaren är trådens mottagare (del A)."
+    assert resultat["mote"]["godkand"] is True and resultat["mote"]["slag"] == "fonster"
+    assert "mote_forslag" in _handelser(storage, thread_id)
+    assert "mote" not in _handelser(storage, thread_id), "Händelsen mote betyder en bekräftad tid."
+
+    assert resultat["queued"] is True
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert "tisdag 8 december kl. 09.30–10.00 (svensk tid)" in utkast["body"]
+    assert utkast["mote_data"]["bekrafta"]["start"] == datetime(2026, 12, 8, 9, 30, tzinfo=STHLM).isoformat()
+    # Utkastet granskas alltid.
+    assert any(q["status"] == "awaiting_review" for q in storage.send_queue[TENANT] if q["thread_id"] == thread_id)
+
+
+@pytest.mark.anyio
+async def test_bekraftelsen_gor_motet_bekraftat_forst_nar_den_gatt_ut_och_bar_kalenderfilen():
+    storage = MemoryStorage()
+    _seed_tenant(storage)
+    thread_id = await _tradd_med_skickat(storage)
+    body = "Hej! Imorgon förmiddag funkar mellan 09:30 - 12:00."
+    await _svar(storage, thread_id, body, _klass({
+        "tider": [{"uttryck": "Imorgon förmiddag funkar mellan 09:30 - 12:00", "start": "2026-12-08T09:30",
+                   "slut": "2026-12-08T12:00", "slag": "fonster"}],
+    }))
+    # Ett utkast som inte skickats räknas inte.
+    assert (await storage.aktivt_mote(TENANT, thread_id))["lage"] == "forhandlas"
+
+    provider = _Provider()
+    utfall, notis = await _skicka_utkastet(storage, thread_id, provider)
+
+    assert utfall == "sent", [q["gate_checks"] for q in storage.send_queue[TENANT]]
+    [ics] = provider.sent[0]["bilagor"]
+    text = ics.innehall.decode("utf-8")
+    assert ics.mimetyp == "text/calendar" and ics.metod == "REQUEST"
+    assert "DTSTART;TZID=Europe/Stockholm:20261208T093000" in text
+    assert "DTEND;TZID=Europe/Stockholm:20261208T100000" in text
+    assert "BEGIN:VTIMEZONE" in text and "mailto:info@nordiskaverktyg.se" in text
+    assert "\r\n" in text
+
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    assert mote["lage"] == "bekraftad" and mote["bekraftat_genom"] == "fonster"
+    assert moten._som_tid(mote["start_at"]) == datetime(2026, 12, 8, 9, 30, tzinfo=STHLM)
+    prospekt = (await storage.list_prospects(TENANT))[0]
+    assert prospekt["status"] == "meeting"
+    assert (await storage.get_outreach_thread(TENANT, thread_id))["steg"] == "mote"
+    assert "mote" in _handelser(storage, thread_id)
+    notis.assert_awaited()
+    assert notis.await_args.kwargs["handelse"] == "meeting"
+
+
+@pytest.mark.anyio
+async def test_utan_tid_foreslar_iris_tider_som_sparas_forst_vid_utskicket_och_ett_ja_bekraftar():
+    storage = MemoryStorage()
+    _seed_tenant(storage)
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, "Ja, det låter intressant.", _klass({"tider": []}))
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    forslag = utkast["mote_data"]["forslag"]
+    assert 2 <= len(forslag) <= 3
+    assert "Här är några tider som passar oss:" in utkast["body"]
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    # Våra förslag sparas när de skickas, inte när de skrivs.
+    assert await storage.list_motestider(TENANT, mote["id"]) == []
+
+    provider = _Provider()
+    assert (await _skicka_utkastet(storage, thread_id, provider))[0] == "sent"
+    assert provider.sent[0]["bilagor"] == [], "Ett förslag bär ingen kalenderfil."
+    vara = await storage.list_motestider(TENANT, mote["id"])
+    assert [t["riktning"] for t in vara] == ["vi"] * len(forslag)
+
+    # Prospektet tackar ja till det andra förslaget: regel a.
+    andra = moten._som_tid(forslag[1]["start"]).astimezone(STHLM)
+    dag = moten._VECKODAG["sv"][andra.weekday()].capitalize()
+    resultat, _ = await _svar(
+        storage, thread_id, f"{dag} passar bra!",
+        _klass({"tider": [], "accepterar_forslag": 1}), mottaget=UTSKICK + timedelta(hours=1),
+    )
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    assert mote["lage"] == "bekraftad" and mote["bekraftat_genom"] == "exakt_tid"
+    assert moten._som_tid(mote["start_at"]) == moten._som_tid(forslag[1]["start"])
+    assert (await storage.list_prospects(TENANT))[0]["status"] == "meeting"
+
+
+@pytest.mark.anyio
+async def test_modellens_och_kodens_tolkning_gar_isar_ger_ingen_tid():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, "Onsdag kl 14 passar.", _klass({
+        "tider": [{"uttryck": "Onsdag kl 14", "start": "2026-12-09T15:00", "slag": "exakt"}],
+    }))
+    assert resultat["mote"]["godkand"] is False
+    assert resultat["mote"]["skal"] == "tolkningarna_gar_isar"
+    assert "forslag" in (await storage.get_pending_outreach_message(TENANT, thread_id))["mote_data"]
+
+
+@pytest.mark.anyio
+async def test_ett_ogiltigt_motesblock_ger_ingen_tid_och_skalet():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, "Onsdag kl 14 passar.", _klass({"tider": [], "hemligt": 1}))
+    assert resultat["mote"]["godkand"] is False and resultat["mote"]["skal"] == "ogiltigt_block"
+
+
+@pytest.mark.anyio
+async def test_modellens_egen_tid_i_texten_stoppar_utkastet():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    steg = _klass({"tider": []})
+    steg["snajp:humanizer-svenska"] = {"final_subject": "Re", "final_body": "Tack! Vi ses på onsdag kl 14."}
+    resultat, _ = await _svar(storage, thread_id, "Ja gärna.", steg)
+    assert resultat["queued"] is False
+    assert resultat["grounding"]["egna_tider"]
+
+
+@pytest.mark.anyio
+async def test_extra_deltagare_gar_till_en_manniska_och_mottagaren_ar_tradens():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _svar(storage, thread_id, "Ja, ta med min kollega kalle@annan.se.", _klass({
+        "tider": [], "extra_deltagare": ["kalle@annan.se"],
+    }))
+    assert "extra_deltagare" in resultat["eskalerat"]
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    assert mote["deltagare_epost"] == "info@nordiskaverktyg.se"
+
+
+@pytest.mark.anyio
+async def test_avbokning_av_bekraftat_mote():
+    storage = MemoryStorage()
+    _seed_tenant(storage)
+    thread_id = await _tradd_med_skickat(storage)
+    thread = await storage.get_outreach_thread(TENANT, thread_id)
+    with patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)):
+        await moten.bekrafta_manuellt(storage, TENANT, thread=thread, start=MOTTAGET + timedelta(days=2))
+    resultat, _ = await _svar(storage, thread_id, "Vi måste tyvärr ställa in mötet.", _klass(
+        {"tider": [], "avbokning": True}, klass="aterkom",
+    ))
+    assert resultat["mote"]["lage"] == "avbokad"
+    assert await storage.aktivt_mote(TENANT, thread_id) is None
+    assert "mote_andrat" in _handelser(storage, thread_id)
+
+
+# -- Steg 6: kodens godkännande ---------------------------------------------------
+
+INST = moten.normalisera(None)
+
+
+@pytest.mark.parametrize("body,tid,skal", [
+    ("Onsdag kl 14 passar.", {"uttryck": "torsdag kl 14", "start": "2026-12-10T14:00"}, "uttrycket_star_inte_i_svaret"),
+    ("Onsdag kl 14 passar.", {"uttryck": "Onsdag kl 14", "start": "2026-12-09T14:30"}, "tolkningarna_gar_isar"),
+    ("Onsdag kl 14 passar inte.", {"uttryck": "Onsdag kl 14", "start": "2026-12-09T14:00"}, "nekande_i_meningen"),
+    ("Onsdag kl 21 passar.", {"uttryck": "Onsdag kl 21", "start": "2026-12-09T21:00"}, "utanfor_dagen"),
+    ("Den 10 mars kl 10 passar.", {"uttryck": "10 mars kl 10", "start": "2027-03-10T10:00"}, "utanfor_tidsramen"),
+    ("Kl 9 idag.", {"uttryck": "Kl 9 idag", "start": "2026-12-07T09:00"}, "utanfor_tidsramen"),
+    ("Onsdag passar.", {"uttryck": "Onsdag", "start": "2026-12-09T00:00", "slag": "dag"}, "bara_en_dag"),
+])
+def test_koden_godtar_bara_nar_allt_stammer(body, tid, skal):
+    tolkning, fel = moten.prova_utlast_tid(moten.UtlastTid(**tid), body=body, mottaget=MOTTAGET, installningar=INST)
+    assert tolkning is None and fel == skal
+
+
+def test_koden_godtar_nar_allt_stammer():
+    tolkning, fel = moten.prova_utlast_tid(
+        moten.UtlastTid(uttryck="onsdag kl 14", start="2026-12-09T14:00"),
+        body="Absolut, onsdag kl 14 passar!", mottaget=MOTTAGET, installningar=INST,
+    )
+    assert fel is None and tolkning.start == datetime(2026, 12, 9, 14, 0, tzinfo=STHLM)
+
+
+def test_utlasningen_ar_ett_strangt_objekt():
+    assert moten.las_utlasning({"tider": [], "okant": True})[1] == "ogiltigt_block"
+    assert moten.las_utlasning({"tider": [{"uttryck": "x", "start": "imorgon"}]})[1] == "ogiltigt_block"
+    assert moten.las_utlasning(None) == (moten.MotesUtlasning(), None)
+
+
+# -- Steg 8: regeln för bekräftat som rena enhetstester ---------------------------
+
+
+async def _mote_med_tid(storage, *, slag="exakt", start=None, slut=None, riktning="prospektet"):
+    thread_id = await _tradd_med_skickat(storage)
+    thread = await storage.get_outreach_thread(TENANT, thread_id)
+    mote = await moten.mote_for_trad(storage, TENANT, thread)
+    start = start or MOTTAGET + timedelta(days=1, hours=4)
+    slut = slut or start + timedelta(minutes=30)
+    tid = await storage.skapa_motestid(
+        TENANT, mote_id=mote["id"], riktning=riktning, start_at=start, slut_at=slut, slag=slag
+    )
+    return mote, tid, start, slut
+
+
+@pytest.mark.anyio
+async def test_regel_a_vi_bekraftar_prospektets_exakta_tid():
+    storage = MemoryStorage()
+    mote, tid, start, slut = await _mote_med_tid(storage)
+    data = {"mote_id": mote["id"], "bekrafta": {"tid_id": tid["id"], "start": start.isoformat(), "slut": slut.isoformat()}}
+    assert (await moten.prova_bekraftelse(storage, TENANT, data, nu=MOTTAGET))[4] == "exakt_tid"
+    annan = {**data, "bekrafta": {**data["bekrafta"], "start": (start + timedelta(hours=1)).isoformat()}}
+    assert await moten.prova_bekraftelse(storage, TENANT, annan, nu=MOTTAGET) is None
+
+
+@pytest.mark.anyio
+async def test_regel_b_var_tid_inom_fonstret_och_inte_utanfor():
+    storage = MemoryStorage()
+    start = MOTTAGET + timedelta(days=1)
+    mote, tid, start, slut = await _mote_med_tid(storage, slag="fonster", start=start, slut=start + timedelta(hours=2))
+    inom = {"mote_id": mote["id"], "bekrafta": {"tid_id": tid["id"], "start": (start + timedelta(minutes=30)).isoformat(),
+                                               "slut": (start + timedelta(minutes=60)).isoformat()}}
+    assert (await moten.prova_bekraftelse(storage, TENANT, inom, nu=MOTTAGET))[4] == "fonster"
+    utanfor = {**inom, "bekrafta": {**inom["bekrafta"], "slut": (slut + timedelta(minutes=30)).isoformat()}}
+    assert await moten.prova_bekraftelse(storage, TENANT, utanfor, nu=MOTTAGET) is None
+
+
+@pytest.mark.anyio
+async def test_var_egen_tid_kan_inte_bekraftas_som_prospektets_och_en_passerad_tid_inte_alls():
+    storage = MemoryStorage()
+    mote, tid, start, slut = await _mote_med_tid(storage, riktning="vi")
+    data = {"mote_id": mote["id"], "bekrafta": {"tid_id": tid["id"], "start": start.isoformat(), "slut": slut.isoformat()}}
+    assert await moten.prova_bekraftelse(storage, TENANT, data, nu=MOTTAGET) is None
+    storage2 = MemoryStorage()
+    mote, tid, start, slut = await _mote_med_tid(storage2)
+    data = {"mote_id": mote["id"], "bekrafta": {"tid_id": tid["id"], "start": start.isoformat(), "slut": slut.isoformat()}}
+    assert await moten.prova_bekraftelse(storage2, TENANT, data, nu=start + timedelta(minutes=1)) is None
+
+
+def test_accept_kraver_att_svaret_pekar_ut_forslaget():
+    vara = [
+        {"id": "a", "start_at": datetime(2026, 12, 8, 10, 0, tzinfo=STHLM), "slut_at": datetime(2026, 12, 8, 10, 30, tzinfo=STHLM)},
+        {"id": "b", "start_at": datetime(2026, 12, 9, 14, 0, tzinfo=STHLM), "slut_at": datetime(2026, 12, 9, 14, 30, tzinfo=STHLM)},
+    ]
+    def accept(body, index):
+        return moten._prova_accept(vara, index, body=body, mottaget=MOTTAGET, installningar=INST)
+
+    assert accept("Onsdag passar bra!", 1)["id"] == "b"
+    assert accept("Onsdag passar bra!", 0) is None, "Modellens nummer och svarets dag går isär."
+    assert accept("Det andra alternativet passar.", 1)["id"] == "b"
+    assert accept("Det passar bra.", 1) is None, "Två förslag och inget som pekar ut ett."
+    assert accept("Onsdag passar inte.", 1) is None
+    assert accept("Tisdag eller onsdag går bra.", 1) is None
+
+
+@pytest.mark.anyio
+async def test_kalenderfilen_haller_inte_nar_motet_ar_avbokat_och_mejlet_gar_till_granskning():
+    storage = MemoryStorage()
+    _seed_tenant(storage)
+    thread_id = await _tradd_med_skickat(storage)
+    await _svar(storage, thread_id, "Onsdag kl 14 passar.", _klass({
+        "tider": [{"uttryck": "Onsdag kl 14", "start": "2026-12-09T14:00"}],
+    }))
+    mote = await storage.aktivt_mote(TENANT, thread_id)
+    await storage.uppdatera_mote(TENANT, mote["id"], falt={"lage": "avbokad"})
+    provider = _Provider()
+    utfall, _ = await _skicka_utkastet(storage, thread_id, provider)
+    assert utfall == "awaiting_review" and provider.sent == []
+
+
+@pytest.mark.anyio
+async def test_avregistrerad_mottagare_stoppar_ocksa_motets_bekraftelse():
+    storage = MemoryStorage()
+    _seed_tenant(storage)
+    thread_id = await _tradd_med_skickat(storage)
+    await _svar(storage, thread_id, "Onsdag kl 14 passar.", _klass({
+        "tider": [{"uttryck": "Onsdag kl 14", "start": "2026-12-09T14:00"}],
+    }))
+    await storage.add_suppression(TENANT, email="info@nordiskaverktyg.se", reason="test")
+    provider = _Provider()
+    utfall, _ = await _skicka_utkastet(storage, thread_id, provider)
+    assert provider.sent == [] and utfall in ("blocked", "awaiting_review")
+    assert (await storage.aktivt_mote(TENANT, thread_id))["lage"] == "forhandlas"
+
+
+@pytest.mark.anyio
+async def test_mote_bokat_staller_in_saljutskick_men_inte_motets_logistik():
+    from app.leads import konversation
+
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    await _svar(storage, thread_id, "Onsdag kl 14 passar.", _klass({
+        "tider": [{"uttryck": "Onsdag kl 14", "start": "2026-12-09T14:00"}],
+    }))
+    thread = await storage.get_outreach_thread(TENANT, thread_id)
+    prospekt = (await storage.list_prospects(TENANT))[0]
+    await konversation.satt_steg(storage, TENANT, thread=thread, prospect=prospekt, nytt="mote")
+    vantande = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert vantande is not None and vantande.get("mote_data"), "Bekräftelsen står kvar i kön."
+
+    # Ett säljutskick ställs in som förut.
+    storage2 = MemoryStorage()
+    thread_id2 = await _tradd_med_skickat(storage2)
+    thread2 = await storage2.get_outreach_thread(TENANT, thread_id2)
+    prospekt2 = (await storage2.list_prospects(TENANT))[0]
+    await konversation.satt_steg(storage2, TENANT, thread=thread2, prospect=prospekt2, nytt="mote")
+    assert await storage2.get_pending_outreach_message(TENANT, thread_id2) is None
+
+
+@pytest.mark.anyio
+async def test_manuellt_utan_tid_ger_utan_tid_och_med_tid_bekraftad():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    thread = await storage.get_outreach_thread(TENANT, thread_id)
+    utan = await moten.bekrafta_manuellt(storage, TENANT, thread=thread, start=None)
+    assert utan["lage"] == "utan_tid" and utan["bekraftat_genom"] == "manuell"
+    with patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)):
+        med = await moten.bekrafta_manuellt(storage, TENANT, thread=thread, start=MOTTAGET + timedelta(days=1))
+    assert med["lage"] == "bekraftad" and med["bekraftat_genom"] == "manuell" and med["id"] == utan["id"]
+
+
+def test_kalenderfilen_viker_langa_rader_och_bar_utc_for_andra_zoner():
+    ics = moten.bygg_ics(
+        uid=f"mote-{uuid.uuid4()}@snajp.se", start=MOTTAGET, slut=MOTTAGET + timedelta(minutes=30),
+        tidszon="Europe/London", sammanfattning="Ett mycket långt mötesnamn " * 5,
+        arrangor_epost="hej@snajp.se", arrangor_namn="Snajp", deltagare_epost="a@b.se", deltagare_namn="Å Ö",
+    ).decode("utf-8")
+    assert "DTSTART:20261207T091500Z" in ics and "VTIMEZONE" not in ics
+    assert all(len(rad.encode("utf-8")) <= 75 for rad in ics.split("\r\n"))
+
+
+def test_tiden_skrivs_ut_med_svensk_tid_pa_bada_spraken():
+    a = datetime(2026, 12, 9, 14, 0, tzinfo=STHLM)
+    b = a + timedelta(minutes=30)
+    assert moten.formatera_tid(a, b, sprak="sv", tidszon="Europe/Stockholm") == "onsdag 9 december kl. 14.00–14.30 (svensk tid)"
+    assert moten.formatera_tid(a, b, sprak="en", tidszon="Europe/Stockholm") == "Wednesday 9 December, 14:00–14:30 (Swedish time)"
+
+
+def test_forslagen_foljer_motestiderna():
+    tider = moten.foresla_tider(INST, fran=MOTTAGET)
+    assert len(tider) == 3
+    for a, b in tider:
+        lokal = a.astimezone(STHLM)
+        assert lokal.weekday() < 5 and 9 <= lokal.hour and b.astimezone(STHLM).hour <= 16
+        assert (b - a) == timedelta(minutes=30)
+    # Fredag kväll: nästa förslag är på måndag.
+    fredag = datetime(2026, 12, 11, 18, 0, tzinfo=STHLM)
+    assert moten.foresla_tider(INST, fran=fredag)[0][0].astimezone(STHLM).weekday() == 0

@@ -128,6 +128,13 @@ async def _queue_outreach_draft_impl(
     #: Demolänken (app/leads/demolank.py) i utkastet. False bara för svar i
     #: ett levande samtal (app/leads/svar.py).
     demolank: bool = True,
+    #: Kodens eget stycke (mötets tider, planen 2026-12-04 del E): läggs till
+    #: EFTER korrekturen, så att varken korrekturen eller humaniseraren kan
+    #: ändra ett datum eller ett klockslag.
+    kodstycke: str | None = None,
+    #: Mötesdata bredvid texten (outreach_messages.mote_data, migration 179):
+    #: våra förslag eller vår bekräftelse, som sparas och prövas vid utskicket.
+    mote_data: dict | None = None,
 ) -> str:
     # Textkvalitetslagret (app/textkvalitet.py): sista efterkontrollen innan
     # texten kan nå en kund. Platshållare ("[förnamn]") kontrolleras på
@@ -185,6 +192,8 @@ async def _queue_outreach_draft_impl(
             [kvalitet.sammanfattning()] if kvalitet.kraver_granskning else []
         )
         granskningsskal = "; ".join(delar)
+    if kodstycke:
+        finalized_body = f"{finalized_body.rstrip()}\n\n{kodstycke.strip()}"
 
     # Stilkontrollen (app/leads/stilkontroll.py) för kalla första mejl: AI-
     # och robotmarkörer, och samma ingång eller uppmaning som ett annat utkast
@@ -325,6 +334,8 @@ async def _queue_outreach_draft_impl(
         **({"kampanj_id": kampanj_id} if kampanj_id else {}),
     )
     outreach.queued = True
+    if mote_data:
+        await outreach.storage.satt_mote_data(outreach.tenant_id, result["message"]["id"], data=mote_data)
     svar = {
         "queued": True,
         "queue_item_id": result["queue_item"]["id"],

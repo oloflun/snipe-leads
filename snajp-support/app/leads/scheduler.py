@@ -431,6 +431,19 @@ FORE_SVARET_SKAL_EN = (
     "Read the reply and choose Approve and send if the draft should still go out."
 )
 
+#: Mötets bekräftelse som inte längre håller (planen 2026-12-04, del E): tiden
+#: har passerat, mötet är avbokat eller deltagaren saknas. Mejlet lovar en
+#: kalenderinbjudan och går därför inte ut utan den.
+MOTE_REGEL = "mote_bekraftelse"
+MOTE_SKAL = (
+    "Mötestiden i utkastet går inte längre att bekräfta, så kalenderinbjudan skickas inte. "
+    "Läs konversationen och skriv om svaret."
+)
+MOTE_SKAL_EN = (
+    "The meeting time in the draft can no longer be confirmed, so no calendar invitation is sent. "
+    "Read the conversation and rewrite the reply."
+)
+
 
 def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict | None) -> bool:
     """Skrevs det väntande utkastet före leadets senaste svar, utan att en
@@ -772,6 +785,37 @@ async def _process_due_item(
             tradning = tradningsheaders(await storage.list_outreach_messages(tenant_id, item["thread_id"]))
             if tradning:
                 extra["headers"] = tradning
+        # Mötets bekräftelse bär kalenderfilen (planen 2026-12-04, del E steg
+        # 10). Bekräftelsen prövas igen precis före utskicket: håller den inte
+        # (tiden har passerat, mötet är avbokat) går mejlet till granskning i
+        # stället för att lova en inbjudan som inte finns.
+        from . import moten
+
+        if moten.ar_motesutskick(message):
+            kalenderfil = await moten.kalenderfil_for_utskick(
+                storage, tenant_id, message=message,
+                # Arrangören är avsändaren; en provider utan egen adress
+                # (torrkörning, loggning) faller tillbaka på plattformens.
+                arrangor_epost=str(
+                    extra.get("from_email") or getattr(provider, "avsandare", "")
+                    or get_settings().smtp_from or get_settings().smtp_user or "noreply@snajp.se"
+                ),
+                arrangor_namn=str(extra.get("from_name") or getattr(provider, "avsandarnamn", "") or ""),
+                nu=now,
+            )
+            if kalenderfil is False or (kalenderfil is not None and not ("bilagor" in params or har_kwargs)):
+                await satt_status(
+                    status="awaiting_review",
+                    gate_checks={
+                        "decision": decision.reason,
+                        "send_guard_regel": MOTE_REGEL,
+                        "send_guard_skal": MOTE_SKAL,
+                        "send_guard_skal_en": MOTE_SKAL_EN,
+                    },
+                )
+                return "awaiting_review"
+            if kalenderfil is not None:
+                extra["bilagor"] = [kalenderfil]
 
         try:
             await provider.send(
@@ -808,6 +852,10 @@ async def _process_due_item(
             return "sandfel"
         await storage.mark_outreach_message_sent(tenant_id, message["id"], now)
         await satt_status(status="sent", gate_checks={"decision": decision.reason}, behall_sandfel=False)
+        # Våra tidsförslag sparas och en bekräftelse gör mötet bekräftat först
+        # när mejlet gått ut (del E steg 7 och 8). Kastar aldrig.
+        if moten.ar_motesutskick(message):
+            await moten.vid_utskick(storage, tenant_id, thread=thread, message=message, nu=now)
         # Ett skickat första mejl gör bolaget Kontaktat — statusen sattes förut
         # bara för hand, och fliken Kontaktad stod tom fast mejlen gått ut.
         # Bara framåt: ett bolag som redan svarat eller bokat möte flyttas inte

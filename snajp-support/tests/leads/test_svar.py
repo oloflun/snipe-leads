@@ -131,10 +131,14 @@ async def test_positivt_svar_ger_handoff_avbruten_ko_och_notis():
     assert resultat["handoff"] is True
     assert resultat["cancelled_sends"] == 1, "Den köade uppföljningen skulle ställas in."
     assert "sa:call-prep" in anrop, "Människan som tar över ska få ett underlag."
-    assert resultat["queued"] is False, "Agenten svarar inte själv på ett positivt svar."
+    # Utkastsstegen svarade tomt här: inget utkast köas, och en människa har svaret.
+    assert resultat["queued"] is False
     mejl.assert_awaited()
     prospekt = (await storage.list_prospects(TENANT))[0]
-    assert prospekt["status"] == "meeting"
+    # Planen 2026-12-04, del E: ett ja utan bekräftad tid står i Svarat, med
+    # ett möte i läget förhandlas ("Tid förhandlas"). Möte bokat kräver en tid.
+    assert prospekt["status"] == "replied"
+    assert resultat["mote"]["lage"] == "forhandlas"
 
 
 @pytest.mark.anyio
