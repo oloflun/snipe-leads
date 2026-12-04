@@ -307,9 +307,11 @@ async def _queue_outreach_draft_impl(
     # och anropas från exakt två ställen — här och i scheduler.process_due_item.
     #
     # `force_review` åsidosätter autonomin ÅT DET FÖRSIKTIGA HÅLLET, aldrig
-    # tvärtom: ett svar i ett levande samtal (app/leads/svar.py) granskas
-    # alltid av en människa, oavsett vilken nivå kunden valt för den utgående
-    # sekvensen.
+    # tvärtom: ett svar i ett levande samtal (app/leads/svar.py) granskas av
+    # en människa, oavsett vilken nivå kunden valt för den utgående
+    # sekvensen. Enda undantaget är möteslogistiken på `meeting` bakom
+    # arbetsytans brytare (del G1, autonomy.motesutskick_action): där skickar
+    # svar.py force_review=False, och nivån avgörs här som för en uppföljning.
     # Två skäl till granskning oavsett nivå (2026-10-07): en testkörning
     # skickar aldrig till riktiga bolag, och utan schemaläggare
     # (SEND_QUEUE_POLL_SECONDS osatt, i dag i båda miljöerna) blev ett

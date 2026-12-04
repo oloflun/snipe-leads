@@ -9,6 +9,49 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Iris bokar själv på nivån Till bokat möte, etapp G1 (logistiken), avstängd som standard
+
+**Antons ord** (posten "Uppföljningar skickas automatiskt …" nedan): "om eskaleringen är satt till bokat
+möte är det dit agenten ska driva det och även lösa det logistiska", och att systemet ska "automatiskt
+skicka en förfrågan om teamsmöte eller vad som tidigare kommunicerats". Planen:
+`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`, del G, punkterna 1 till 9 i G1. G2 (svar på frågor och
+invändningar skickas själv) är INTE byggt.
+
+**Vad som byggts:**
+
+- En brytare per arbetsyta, `moten.iris_bokar_sjalv` i leads-inställningarna, **av som standard**. Kunden
+  har ingen yta för den: kundens schema förbjuder fältet och API:t visar det inte. Plattformsadmin slår
+  på den i `agent_configs.settings` (`{"moten": {"iris_bokar_sjalv": true}}`). Bara exakt `true` gäller.
+- Regeln på ett ställe, `autonomy.motesutskick_action` bredvid `allowed_action`: nivån `meeting`,
+  brytaren på, kopplad kalender hos mötesvärden och ett av fyra utkastslag (två eller tre lediga tider,
+  bekräftelsen med inbjudan från kalendern, svaret vid en ombokning, bekräftelsen av en avbokning). Allt
+  annat behåller `force_review`. Anropas från `svar._skriv_svarsutkast` och igen i schemaläggaren före
+  utskicket. Utan brytaren är beteendet detsamma som före G1 (test).
+- Hindren (`app/leads/motesautomatik.py`), som gör utkastet till ett utkast för granskning med notis:
+  fråga, invändning, pris, avtal och juridik, överlämningsvalen, extra deltagare, en annan avsändare än
+  trådens, en tid koden inte godtar, utanför mötestiderna eller tidigare än nästa arbetsdag, fel antal
+  förslag, mer än en inledande mening från modellen eller en tid i den, ett påstått gjort som
+  mötesposten inte bär, fler än tre automatiska mejl i tråden sedan en människa såg den, och spärrarna
+  (testläget, spegelmarkören, begränsad behandling, avregistrering, Kontakta inte, spärrad domän; sändtak
+  och takt vid utskicket). Ett test per spärr i `snajp-support/tests/leads/test_motesautomatik.py`.
+- Datum, tider och avbokningens mening skrivs av koden; mottagaren är alltid trådens. Varje automatisk
+  åtgärd loggas i tråden (`utkast` och `skickat` med `utan_granskning`, `overlamnat` när den stoppas).
+- Nivåtexten (`autonomy.describe`) säger vad som gäller med och utan brytaren och kalendern.
+
+**Inte byggt:** talet bokade möten i körningens översikt. Översikten per körning finns
+(`korning.utskick`: kontaktade, svar, uppföljningar) men har inget tal för möten, och det byggdes inte.
+
+**Innan brytaren slås på för någon arbetsyta** (agentens krav, inte Antons ord):
+1. Evalgrinden för svarsklassningen (`snajp-support/evals/svarsklass.json`) ska visa noll falskt
+   bekräftade och minst 98 procent rätt tid: `python -m evals.kor kor --env development --agent
+   svarsklass --etikett g1` i `snajp-support/`, och rapportens `grind.klarar_grinden` ska vara sann.
+2. `SEND_QUEUE_POLL_SECONDS` måste vara satt i miljön; utan schemaläggare går allt till granskning.
+3. Anton tar ställning till landningssidans "Hon bokar aldrig en tid utan bekräftelse"
+   (`lib/landningssidor.ts`), som är sant så länge brytaren är av hos alla kunder.
+4. Planen säger först bara Snajps egen arbetsyta, och en provperiod där varje automatiskt mejl läses.
+
+---
+
 ## 2026-12-04 — Kalenderkopplingen mot Microsoft 365 och Google, byggd mot en påhittad leverantör (del F och F0)
 
 **Beställningen:** planens del F (M3) och del F0 (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen

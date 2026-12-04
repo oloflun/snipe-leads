@@ -625,6 +625,10 @@ async def _process_due_item(
         await storage.get_pending_outreach_message(tenant_id, item["thread_id"]) if thread else None
     )
     decision = decide_send_action(now=now, thread=thread, message=message)
+    # Möteslogistik som Iris köat utan granskning (del G1): slaget, annars None.
+    from . import motesautomatik
+
+    automatiskt = None if godkant else motesautomatik.slag_for(message)
     if direkt and decision.action == "requeue":
         # Bara tidsgrinden ger requeue; språkgrinden prövas här i stället.
         from .send_decision import LanguageGateError, SendDecision, check_send_gate
@@ -659,6 +663,8 @@ async def _process_due_item(
                 },
             )
             logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
+            if automatiskt:
+                await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=[f"sparr:{regel}"])
             return "awaiting_review"
 
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
@@ -715,6 +721,25 @@ async def _process_due_item(
             )
             return "awaiting_review"
 
+    # Möteslogistik som Iris köat själv (del G1): regeln prövas igen här,
+    # eftersom brytaren, nivån eller värdens kalender kan ha ändrats medan
+    # utkastet låg i kön. Ett nej gör det till ett utkast med en notis.
+    if decision.action == "send" and automatiskt:
+        motesbeslut = await motesautomatik.vid_utskick(storage, tenant_id, thread=thread, message=message)
+        if not motesbeslut.skickas:
+            sv, en = motesautomatik.SKAL["motesautomatik"]
+            await satt_status(status="awaiting_review",
+                gate_checks={
+                    "decision": decision.reason,
+                    "send_guard_regel": "motesautomatik",
+                    "send_guard_skal": sv,
+                    "send_guard_skal_en": en,
+                    "motesautomatik": list(motesbeslut.skal),
+                },
+            )
+            await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=motesbeslut.skal)
+            return "awaiting_review"
+
     if decision.action == "send":
         # DEL 2.3: de sex spärrarna. De körs SIST, direkt före provider.send(),
         # därför att det är den enda punkt där allt är känt samtidigt —
@@ -732,6 +757,14 @@ async def _process_due_item(
                 SG_GRANSKA: "awaiting_review",
                 SG_KOLA_OM: "queued",
             }[guard.atgard]
+            if automatiskt:
+                # Del G1: en spärr (sändtaket, takten, Kontakta inte …) gör
+                # Iris egen möteslogistik till ett utkast för en människa, med
+                # notis. Den väntar aldrig ut ett tak för att gå senare.
+                status = "awaiting_review"
+                await motesautomatik.lamna_over(
+                    storage, tenant_id, thread=thread, skal=[f"sparr:{guard.regel}"]
+                )
             await satt_status(status=status,
                 gate_checks={
                     "decision": decision.reason,
@@ -822,6 +855,10 @@ async def _process_due_item(
                 storage, tenant_id, thread=thread, message=message, nu=now
             )
             if not kalenderinbjudan.ok:
+                if automatiskt:
+                    await motesautomatik.lamna_over(
+                        storage, tenant_id, thread=thread, skal=[f"inbjudan:{kalenderinbjudan.regel}"]
+                    )
                 await satt_status(
                     status="awaiting_review",
                     gate_checks={
@@ -896,6 +933,9 @@ async def _process_due_item(
         # Våra tidsförslag sparas och en bekräftelse gör mötet bekräftat först
         # när mejlet gått ut (del E steg 7 och 8). Kastar aldrig.
         if moten.ar_motesutskick(message):
+            if automatiskt:
+                # Händelsen i tråden: Iris skickade möteslogistiken själv (del G1).
+                await motesautomatik.logga_skickat(storage, tenant_id, thread=thread, message=message, slag=automatiskt)
             await moten.vid_utskick(storage, tenant_id, thread=thread, message=message, nu=now)
             if kalenderinbjudan is not None:
                 # Händelsens id och länk på mötet, efter bekräftelsen (moten.py skriver mötet).

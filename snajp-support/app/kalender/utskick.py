@@ -29,8 +29,9 @@ En spärrad mottagare får ingen inbjudan.
   människa godkänt bekräftelsen och schemaläggaren ska skicka den
   (`fore_bekraftelse`). Händelsen skapas FÖRE mejlet: bekräftelsen säger att
   inbjudan kommer i ett eget mejl, och det ska vara sant när den går ut. Går
-  det inte väntar mejlet på en människa med skälet. Att Iris skickar
-  bekräftelsen själv är del G, inte byggt.
+  det inte väntar mejlet på en människa med skälet. Har Iris köat
+  bekräftelsen själv (del G1, bakom arbetsytans brytare) skapas händelsen på
+  samma sätt, i samma ordning.
 - **Ställ in**: när prospektet avbokar (moten.registrera_svar). Posten köas
   och behandlas av sändarens varv (`behandla_kon`), med omförsök.
 
@@ -180,6 +181,17 @@ async def _sparrar(storage: Any, tenant_id: str, thread: dict[str, Any] | None) 
     if mottagare in sparrade:
         return "3_suppression"
     return None
+
+
+async def sparrande_regel(storage: Any, tenant_id: str, thread: dict[str, Any] | None) -> str | None:
+    """Samma spärrar som inbjudan, för Iris egen möteslogistik (del G1,
+    leads/motesautomatik.py): ett svar som skulle stoppas här skickas inte
+    själv. En spärr som inte går att pröva stoppar."""
+    try:
+        return await _sparrar(storage, tenant_id, thread)
+    except Exception:  # noqa: BLE001
+        logger.exception("Spärrarna hos %s gick inte att pröva", tenant_id)
+        return "sparr_okand"
 
 
 async def _stoppa(storage: Any, tenant_id: str, post: dict[str, Any], regel: str, *, status: str = "stoppad") -> None:

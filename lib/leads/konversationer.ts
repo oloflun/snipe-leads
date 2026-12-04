@@ -160,6 +160,13 @@ export function handelseText(
     case "klassad":
       return text({ sv: `Iris läste svaret som: ${klassText(String(d.klass ?? ""), text)}`, en: `Iris read the reply as: ${klassText(String(d.klass ?? ""), text)}` });
     case "utkast":
+      // Del G1: Iris skickar möteslogistiken själv på nivån Till bokat möte (brytaren på).
+      if (typeof d.utan_granskning === "string" && d.utan_granskning) {
+        return text({
+          sv: "Iris skrev mötessvaret och skickar det själv, utan granskning",
+          en: "Iris wrote the meeting reply and sends it herself, without review"
+        });
+      }
       return d.omskrivet
         ? text({ sv: "Iris skrev om svarsutkastet", en: "Iris rewrote the reply draft" })
         : d.oppnat
@@ -185,6 +192,9 @@ export function handelseText(
     case "generering_fel":
       return text({ sv: `Omskrivningen gick inte: ${String(d.fel ?? "")}`, en: `The rewrite failed: ${String(d.fel ?? "")}` });
     case "skickat":
+      if (typeof d.utan_granskning === "string" && d.utan_granskning) {
+        return text({ sv: "Iris skickade mötessvaret själv", en: "Iris sent the meeting reply herself" });
+      }
       return d.utfall === "requeued"
         ? text({ sv: "Svaret godkändes och skickas när sändfönstret öppnar", en: "The reply was approved and sends when the window opens" })
         : text({ sv: "Svaret skickades", en: "The reply was sent" });
@@ -212,6 +222,12 @@ export function handelseText(
             ? text({ sv: `Mötet bokades om: ${tid}`, en: `The meeting was rescheduled: ${tid}` })
             : text({ sv: "Mötet ändrades", en: "The meeting changed" });
     case "overlamnat":
+      if (Array.isArray(d.eskalerat) && d.eskalerat.includes("motesautomatik")) {
+        return text({
+          sv: "Iris skickade inte mötessvaret själv: det väntar på dig",
+          en: "Iris did not send the meeting reply herself: it is waiting for you"
+        });
+      }
       return Array.isArray(d.eskalerat) && d.eskalerat.includes("besvarat_i_brevladan")
         ? text({
             sv: "Svaret var redan besvarat från brevlådan: Iris skrev inget utkast",

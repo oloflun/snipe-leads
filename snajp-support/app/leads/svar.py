@@ -24,6 +24,10 @@ koden AGERAR. Ett svar ger:
                     till tre förslag. Mötet blir bekräftat bara genom
                     leads/moten.py (INV-MOTE-002): när bekräftelsen gått ut,
                     eller när prospektet tackar ja till en tid vi skickat.
+                    Del G1: på nivån Till bokat möte, bakom arbetsytans
+                    brytare och med kopplad kalender, går möteslogistiken
+                    utan granskning när inget hinder finns
+                    (autonomy.motesutskick_action, leads/motesautomatik.py).
   invandning     -> svarsutkast (mk:sales-enablement § invändningar ->
   / fraga           humanizer -> grundningsgrind) som köas awaiting_review.
                     ALLTID granskning, oavsett autonominivå: autonomin styr
@@ -78,7 +82,7 @@ from ..moderation.abuse_gate import check_abuse
 from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from . import autosvar as autosvarsgrind
-from . import eskalering, konversation, moten, svarsadress
+from . import eskalering, konversation, motesautomatik, moten, svarsadress
 from .gissnings_gate import check_gissningar
 from .grounding_gate import build_permitted_facts, check_grounding
 from .handoff import route_handoff
@@ -296,6 +300,10 @@ async def hantera_prospektsvar(
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     regler = eskalering.normalisera(installningar.get("eskalering"))
     motesinst = moten.installningar_ur(installningar)
+    # Iris bokar själv (del G1): nivån, arbetsytans brytare och värdens
+    # kalender. Med brytaren av görs inget anrop mer än före G1, och varje
+    # svar granskas som förut.
+    forut = await motesautomatik.forutsattningar(storage, tenant_id, installningar)
     # Meddelandets datum, veckodag och tid i arbetsytans zon (del E steg 5):
     # förut fick prompten ett UTC-datum, och "imorgon" efter 23 svensk tid
     # blev fel dag.
@@ -627,14 +635,26 @@ async def hantera_prospektsvar(
                 storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace,
                 lager=lager, context_pack=context_pack, tenant_name=tenant_name, mote=mote,
                 motesinst=motesinst, mottaget=mottaget,
+                automatik=_automatik(
+                    forut, klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+                    annan_avsandare=utfall["annan_avsandare"], oppnat=oppnat,
+                ),
             )
             if skrivet:
                 skrivet.pop("stoppat", None)
                 utfall.update(skrivet)
+        sjalv = bool((utfall.get("motesautomatik") or {}).get("skickas"))
+        if sjalv:
+            # Iris skickar möteslogistiken själv (del G1): ingen överlämning,
+            # men kunden får veta det.
+            utfall["handoff"] = False
         await _notifiera(
             tenant_id,
-            rubrik=f"Positivt svar från {company_name} — ta över inom "
-            f"{handoff.speed_to_lead_target_minutes} min",
+            rubrik=(
+                f"Positivt svar från {company_name} — Iris svarar själv om mötet" if sjalv
+                else f"Positivt svar från {company_name} — ta över inom "
+                f"{handoff.speed_to_lead_target_minutes} min"
+            ),
             vad=f"{company_name} svarade positivt. Underlag: {str(prep.get('prep_notes') or '')[:400]}",
             varfor=handoff.reason,
             nyckel=f"leads-svar:{tenant_id}:{thread_id}",
@@ -720,7 +740,45 @@ async def hantera_prospektsvar(
         if prospect_id:
             await storage.update_prospect(tenant_id, prospect_id, status="replied")
 
+    if (
+        forut.mojlig and klass in ("negativt", "aterkom") and not utan_utkast and not utfall["suppressed"]
+        and (utfall.get("mote") or {}).get("lage") == "avbokad"
+    ):
+        # Bekräftelsen av en avbokning (del G1), bara med brytaren på: utan den
+        # skrivs inget utkast, som före G1. Kön är redan inställd ovan.
+        avbokat = await storage.get_mote(tenant_id, str(utfall["mote"]["mote_id"]))
+        if avbokat:
+            skrivet = await _skriv_motesutkast(
+                storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace,
+                lager=lager, context_pack=context_pack, tenant_name=tenant_name,
+                mote={**utfall["mote"], "lage": "avbokad"}, motesinst=motesinst, mottaget=mottaget,
+                automatik=_automatik(
+                    forut, klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+                    annan_avsandare=utfall["annan_avsandare"], oppnat=oppnat, klass=klass,
+                ),
+            )
+            if skrivet:
+                skrivet.pop("stoppat", None)
+                utfall.update(skrivet)
+
     return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
+
+
+def _automatik(
+    forut: motesautomatik.Forutsattningar, *, klassificering: dict[str, Any], body: str, utlasning: Any,
+    regler: Any, annan_avsandare: str | None, oppnat: bool, klass: str | None = None,
+) -> dict[str, Any] | None:
+    """Underlaget för G1 när arbetsytan alls kan låta Iris svara själv; None
+    annars, och då skrivs utkastet exakt som före G1."""
+    if not forut.mojlig:
+        return None
+    return {
+        "forut": forut,
+        "hinder": motesautomatik.hinder_ur_svaret(
+            klassificering=klassificering, body=body, utlasning=utlasning, regler=regler,
+            annan_avsandare=annan_avsandare, oppnat=oppnat, klass=klass,
+        ),
+    }
 
 
 #: Prospektets lägen före ett svar. Ett svar flyttar dem till 'replied'; ett
@@ -884,13 +942,20 @@ async def _skriv_motesutkast(
     mote: dict[str, Any],
     motesinst: dict[str, Any],
     mottaget: datetime,
+    automatik: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Svarsutkastet på ett positivt svar (del E steg 9): bekräftelse av
     prospektets tid, eller två till tre förslag ur arbetsytans mötestider.
     Modellen skriver texten utan datum och klockslag; koden lägger till
     tiderna och mötesdatan (`kodstycke`, `mote_data`). Utkastet granskas
-    alltid (force_review). Ett möte som redan bekräftats får en kort
-    bekräftelse utan kalenderfil."""
+    (force_review) utom när del G1 släpper det. Ett möte som redan bekräftats
+    får en kort bekräftelse utan kalenderfil.
+
+    `automatik` (del G1, bara med brytaren på, nivån Till bokat möte och
+    kopplad kalender): utkastets slag och hindren ur svaret. Modellen skriver
+    då EN inledande mening, och utkastet går utan granskning när
+    `autonomy.motesutskick_action` säger det. Ett avbokat möte får då
+    bekräftelsen av avbokningen. None: exakt som före G1."""
     sprak = "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
     zonnamn = motesinst["tidszon"]
     # Värdens kopplade kalender (del F): inbjudan går då därifrån i ett eget
@@ -899,14 +964,34 @@ async def _skriv_motesutkast(
 
     vardens = await kalenderutskick.vardens_koppling(storage, tenant_id)
     inbjudan = "kalender" if vardens else "fil"
-    if mote.get("bekraftad") and mote.get("start") and mote.get("slut"):
+    hinder: list[str] = list((automatik or {}).get("hinder") or [])
+    slag: str | None = None
+    # Modellens längd: oförändrad utan G1, en enda mening med.
+    en_mening = "EN kort mening, utan hälsning och utan avslutning,"
+
+    def langd(fore_g1: str) -> str:
+        return en_mening if automatik is not None else fore_g1
+
+    if automatik is not None and mote.get("lage") == "avbokad":
+        avbokat = await storage.get_mote(tenant_id, str(mote["mote_id"])) or {}
+        start, slut = moten._som_tid(avbokat.get("start_at")), moten._som_tid(avbokat.get("slut_at"))
+        kodstycke = moten.kodstycke_avbokning(start, slut, sprak=sprak, tidszon=zonnamn)
+        data = {"mote_id": mote["mote_id"], "avbokning": True}
+        slag = "avbokning"
+        uppdrag = (
+            f"Prospektet har ställt in mötet. Skriv {langd('')} som tackar för beskedet. Skriv inget datum, "
+            "ingen veckodag och inget klockslag: koden lägger till vilket möte som är inställt efter din text."
+        )
+    elif mote.get("bekraftad") and mote.get("start") and mote.get("slut"):
         # Prospektet tackade ja till vår tid: mötet är bekräftat, och
         # bekräftelsen bär kalenderfilen med mötets tid.
         start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
         kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan=inbjudan)
         data = {"mote_id": mote["mote_id"], "kalender": True}
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder += motesautomatik.hinder_for_tid(start, slut, mottaget=mottaget, installningar=motesinst)
         uppdrag = (
-            "Prospektet har tackat ja till en av våra tider. Skriv två korta meningar som tackar och säger "
+            f"Prospektet har tackat ja till en av våra tider. Skriv {langd('två korta meningar')} som tackar och säger "
             "att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget klockslag: koden "
             "lägger till tiden och kalenderinbjudan efter din text."
         )
@@ -923,8 +1008,10 @@ async def _skriv_motesutkast(
             "mote_id": mote["mote_id"],
             "bekrafta": {"tid_id": mote["tid_id"], "start": start.isoformat(), "slut": slut.isoformat()},
         }
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder += motesautomatik.hinder_for_tid(start, slut, mottaget=mottaget, installningar=motesinst)
         uppdrag = (
-            "Prospektet har föreslagit en tid och vi tackar ja. Skriv två till tre korta meningar som "
+            f"Prospektet har föreslagit en tid och vi tackar ja. Skriv {langd('två till tre korta meningar')} som "
             "tackar och säger att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget "
             "klockslag: koden lägger till tiden och kalenderinbjudan efter din text."
         )
@@ -940,18 +1027,32 @@ async def _skriv_motesutkast(
             "mote_id": mote["mote_id"],
             "forslag": [{"start": a.isoformat(), "slut": b.isoformat()} for a, b in tider],
         }
+        slag = "ombokning" if mote.get("ombokning") else "forslag"
+        hinder += motesautomatik.hinder_for_mote(mote)
+        if not 2 <= len(tider) <= 3:
+            hinder.append("fel_antal_tider")
+        for a, b in tider:
+            hinder += motesautomatik.hinder_for_tid(a, b, mottaget=mottaget, installningar=motesinst)
         uppdrag = (
-            "Prospektet vill ses men ingen tid är bestämd. Skriv två till tre korta meningar som tackar "
+            f"Prospektet vill ses men ingen tid är bestämd. Skriv {langd('två till tre korta meningar')} som tackar "
             "och säger att vi gärna bokar ett möte. Skriv inget datum, ingen veckodag och inget "
             "klockslag: koden lägger till våra förslag på tider efter din text."
         )
     if inbjudan == "kalender" and ("kalender" in data or "bekrafta" in data):
         # Schemaläggaren skapar då händelsen i värdens kalender före mejlet (kalender/utskick.py).
         data["inbjudan"] = "kalender"
+    elif "kalender" in data or "bekrafta" in data:
+        # Bekräftelsen går utan granskning bara tillsammans med inbjudan från
+        # värdens kalender (del G1 punkt 1).
+        hinder.append("ingen_inbjudan")
     return await _skriv_svarsutkast(
         storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace, lager=lager,
         context_pack=context_pack, tenant_name=tenant_name, karna=uppdrag,
         kodstycke=kodstycke, mote_data=data, mottaget=mottaget,
+        automatik=(
+            {**automatik, "slag": slag, "hinder": list(dict.fromkeys(hinder)), "motesinst": motesinst}
+            if automatik is not None else None
+        ),
     )
 
 
@@ -972,12 +1073,18 @@ async def _skriv_svarsutkast(
     kodstycke: str | None = None,
     mote_data: dict[str, Any] | None = None,
     mottaget: datetime | None = None,
+    automatik: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Svarsutkastet: invändningsmetodiken, humaniseraren, grundningsgrinden
     och köningen till granskning. Delas av svarshanteringen och Skriv om i
     konversationen (generera_svarsutkast). Returnerar grounding, queued,
     queue_item_id, draft_subject, draft_body och `stoppat` (grinden sa nej
-    eller texten blev tom: en människa måste svara)."""
+    eller texten blev tom: en människa måste svara).
+
+    `force_review` avgörs här: alltid, utom när `automatik` (del G1, från
+    _skriv_motesutkast) finns och `autonomy.motesutskick_action` släpper
+    utkastet. Då bär mötesdatan `utan_granskning` med slaget, och
+    `motesautomatik` i svaret säger utfallet och hindren."""
     thread_id = str(thread["id"])
     company_name = thread.get("company_name") or "prospektet"
     svar = await run_step(
@@ -1048,10 +1155,28 @@ async def _skriv_svarsutkast(
         "stoppat": not text or not verdict.ok or bool(gissningar) or bool(egna_tider),
     }
     if ut["stoppat"]:
+        if automatik is not None:
+            ut["motesautomatik"] = {"skickas": False, "slag": automatik.get("slag"), "hinder": ["stoppat"]}
         return ut
+    # Del G1: får möteslogistiken gå utan granskning? Regeln bor i
+    # autonomy.motesutskick_action; hindren samlas i motesautomatik.
+    beslut = None
+    if automatik is not None and mote_data is not None:
+        beslut = await motesautomatik.prova(
+            storage, tenant_id, thread=thread, forut=automatik["forut"], slag=automatik.get("slag"),
+            hinder=list(automatik.get("hinder") or []), subject=subject, text=text, mote_data=mote_data,
+        )
+        if beslut.skickas:
+            mote_data = {**mote_data, "utan_granskning": automatik["slag"]}
+            if automatik["slag"] in ("bekraftelse", "ombokning") and automatik.get("motesinst"):
+                # Formen följer tråden, annars arbetsytans förval (punkt 4).
+                mote = await storage.get_mote(tenant_id, str(mote_data["mote_id"]))
+                if mote:
+                    await moten.form_for_automatik(storage, tenant_id, mote, automatik["motesinst"])
     # Genom SAMMA köning som första mejlet — finalize, lagstadgad fot och
     # språkgrind appliceras där, så texten en människa granskar är texten
-    # som skickas. force_review: ALLTID awaiting_review, se modulens docstring.
+    # som skickas. force_review: awaiting_review utom möteslogistiken som
+    # del G1 släpper, se modulens docstring och autonomy.py.
     context = OutreachContext(
         storage=storage,
         tenant_id=tenant_id,
@@ -1067,7 +1192,7 @@ async def _skriv_svarsutkast(
             body=text,
             language_state=str(thread.get("language_state") or "sv"),
             humanizer_variant=last_humanizer_variant(trace.skills_used),
-            force_review=True,
+            force_review=not (beslut is not None and beslut.skickas),
             # Ett svar i ett levande samtal bär ingen demolänk.
             demolank=False,
             kodstycke=kodstycke,
@@ -1080,6 +1205,14 @@ async def _skriv_svarsutkast(
         draft_subject=subject,
         draft_body=text,
     )
+    if beslut is not None:
+        # Köningen kan ändå ha tvingat granskning (textkvaliteten, testläget,
+        # schemaläggaren avstängd): då är utkastet inte automatiskt.
+        ut["motesautomatik"] = {
+            "skickas": beslut.skickas and resultat.get("status") == "queued",
+            "slag": automatik.get("slag") if automatik else None,
+            "hinder": list(beslut.skal) or ([] if resultat.get("status") == "queued" else ["granskning_vid_koningen"]),
+        }
     if not ut["queued"] and resultat.get("error"):
         ut["fel"] = str(resultat["error"])
     return ut
@@ -1216,6 +1349,9 @@ async def _konversationens_handelser(storage, tenant_id: str, utfall: dict[str, 
                 # Notisen blir "obesvarat i brevlådan": någon har öppnat
                 # svaret utan att svara, och utkastet ska inte glömmas.
                 **({"oppnat": True} if utfall.get("oppnat_i_brevladan") else {}),
+                # Del G1: Iris skickar möteslogistiken själv (slaget), eller
+                # varför den väntar på en människa trots brytaren.
+                **_automatikens_detalj(utfall.get("motesautomatik")),
             },
         )
     elif vantande_fore and not await storage.get_pending_outreach_message(tenant_id, thread_id):
@@ -1230,6 +1366,14 @@ async def _konversationens_handelser(storage, tenant_id: str, utfall: dict[str, 
         )
     # Händelsen `mote` betyder sedan 2026-12-04 att en tid är bekräftad, och
     # den loggas av leads/moten.py, inte här (del E).
+
+
+def _automatikens_detalj(automatik: dict[str, Any] | None) -> dict[str, Any]:
+    if not automatik:
+        return {}
+    if automatik.get("skickas"):
+        return {"utan_granskning": automatik.get("slag")}
+    return {"motesautomatik_hinder": list(automatik.get("hinder") or [])}
 
 
 async def _avsluta(storage, tenant_id, trace, lager, body, utfall, started) -> dict[str, Any]:

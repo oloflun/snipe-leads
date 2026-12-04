@@ -47,6 +47,11 @@ STANDARD_INSTALLNINGAR: dict[str, Any] = {
     # Den som håller mötena (planen 2026-12-04, del F, antagande 7): mötet skapas
     # i den personens kopplade kalender. None = arbetsytans ägare.
     "vard_user_id": None,
+    # Brytaren för del G1 (autonomy.MOTESBRYTARE): Iris skickar möteslogistiken
+    # själv på nivån Till bokat möte. Avstängd som standard, utan yta för
+    # kunden (schemat MotesInstallningarRequest förbjuder fältet, och
+    # `for_kunden` tar bort det ur svaren): plattformsadmin slår på den.
+    "iris_bokar_sjalv": False,
 }
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -96,12 +101,45 @@ def normalisera(varde: Any) -> dict[str, Any]:
     ut["form"] = form if form in FORMER_ATT_VALJA else STANDARD_INSTALLNINGAR["form"]
     vard = str(val.get("vard_user_id") or "").strip().lower()
     ut["vard_user_id"] = vard if _UUID.match(vard) else None
+    # Bara exakt True slår på brytaren: ett skrivfel ger färre befogenheter.
+    ut["iris_bokar_sjalv"] = val.get("iris_bokar_sjalv") is True
     return ut
 
 
 def installningar_ur(leadsinstallningar: dict[str, Any] | None) -> dict[str, Any]:
     """Mötesinställningarna ur hela leads-inställningarna."""
     return normalisera((leadsinstallningar or {}).get("moten"))
+
+
+def for_kunden(installningar: dict[str, Any]) -> dict[str, Any]:
+    """Mötesinställningarna som kundens API visar dem: utan brytaren för del
+    G1, som bara plattformsadmin ändrar."""
+    return {k: v for k, v in installningar.items() if k != "iris_bokar_sjalv"}
+
+
+def inom_motestiderna(start: datetime, slut: datetime, installningar: dict[str, Any]) -> bool:
+    """Ligger tiden helt inom arbetsytans mötestider: en mötesdag, från
+    tidigast till senast, samma dag (del G1 punkt 5)?"""
+    zonen = zon_ur(installningar)
+    a, b = start.astimezone(zonen), slut.astimezone(zonen)
+    return (
+        a.date() == b.date()
+        and a.weekday() in installningar["dagar"]
+        and a.time() >= klockslag(installningar["fran"])
+        and b.time() <= klockslag(installningar["till"])
+    )
+
+
+def nasta_arbetsdag(fran: datetime, installningar: dict[str, Any]) -> datetime:
+    """Början av nästa mötesdag efter `fran`, i arbetsytans zon. Ett möte som
+    Iris bokar själv ligger aldrig tidigare (del G1 punkt 3)."""
+    zonen = zon_ur(installningar)
+    d = fran.astimezone(zonen).date() + timedelta(days=1)
+    for _ in range(14):
+        if d.weekday() in installningar["dagar"]:
+            break
+        d += timedelta(days=1)
+    return datetime.combine(d, time(0, 0), zonen)
 
 
 def zon(installningar: dict[str, Any]) -> ZoneInfo:
@@ -351,6 +389,19 @@ def kodstycke_bekraftelse(
     if sprak == "en":
         return f"Then let's meet {tid}. The calendar invitation is attached to this email."
     return f"Då ses vi {tid}. Kalenderinbjudan finns bifogad i det här mejlet."
+
+
+def kodstycke_avbokning(start: datetime | None, slut: datetime | None, *, sprak: str, tidszon: str) -> str:
+    """Bekräftelsen av en avbokning (del G1). Tiden skrivs av koden ur mötet;
+    händelsen i värdens kalender ställs in av kalender/utskick.py."""
+    tid = formatera_tid(start, slut, sprak=sprak, tidszon=tidszon) if start and slut else None
+    if sprak == "en":
+        return (f"The meeting {tid} is cancelled." if tid else "The meeting is cancelled.") + (
+            " Just reply to this email if you would like to find a new time."
+        )
+    return (f"Mötet {tid} är inställt." if tid else "Mötet är inställt.") + (
+        " Svara gärna på det här mejlet om ni vill hitta en ny tid."
+    )
 
 
 # -- Kalenderfilen (steg 10) -----------------------------------------------------
@@ -915,6 +966,17 @@ async def registrera_kalenderhandelse(
     if mote["lage"] == "bekraftad":
         falt["lage"] = "inbjuden"
     return await storage.uppdatera_mote(tenant_id, mote_id, falt=falt)
+
+
+async def form_for_automatik(storage, tenant_id: str, mote: dict[str, Any], installningar: dict[str, Any]) -> dict[str, Any]:
+    """Formen när Iris bokar själv (del G1 punkt 4): den klassningen läst ur
+    tråden, annars arbetsytans förval. Skriver bara ett möte vars form är
+    oklar. Mötet skrivs här, i den här modulen (INV-MOTE-002)."""
+    if mote.get("form") not in (None, "", "oklar"):
+        return mote
+    return await storage.uppdatera_mote(
+        tenant_id, str(mote["id"]), falt={"form": installningar.get("form") or STANDARD_INSTALLNINGAR["form"]}
+    ) or mote
 
 
 async def vid_kalenderandring(storage, tenant_id: str, mote: dict[str, Any], handelse: Any) -> list[str]:

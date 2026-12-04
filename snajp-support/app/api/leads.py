@@ -34,6 +34,7 @@ from ..leads import existens, sidhamtning, sparad_research, upptagna
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
 from ..leads.moten import installningar_ur as moten_installningar
+from ..leads.moten import for_kunden as moten_for_kunden
 from ..leads.moten import normalisera as moten_normalisera
 from ..leads.autonomy import LEVELS as AUTONOMY_LEVELS
 from ..leads.autonomy import describe as describe_autonomy
@@ -1717,17 +1718,28 @@ async def _schemalagda_utskick(storage, tenant_id: str) -> list[dict]:
     return rader
 
 
+async def _nivatextens_lage(storage, tenant_id: str, settings: dict) -> dict:
+    """Vad nivåtexten för Till bokat möte ska säga (del G1 punkt 7): brytaren
+    och, bara när den är på, om mötesvärdens kalender är kopplad."""
+    from ..kalender import utskick as kalenderutskick
+
+    brytare = moten_installningar(settings).get("iris_bokar_sjalv") is True
+    kopplad = brytare and await kalenderutskick.vardens_koppling(storage, tenant_id) is not None
+    return {"motesbrytare": brytare, "kalender_kopplad": bool(kopplad)}
+
+
 @router.get("/api/leads/config")
 async def get_leads_config(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
     settings = await request.app.state.storage.get_agent_settings(
         tenant["tenant_id"], agent_type="leads"
     )
     autonomy = normalize_autonomy(settings.get("autonomy"))
+    nivatext = await _nivatextens_lage(request.app.state.storage, tenant["tenant_id"], settings)
     return {
         "autonomy": autonomy,
-        "autonomy_description": describe_autonomy(autonomy),
+        "autonomy_description": describe_autonomy(autonomy, **nivatext),
         "autonomy_levels": [
-            {"value": level, "description": describe_autonomy(level)} for level in AUTONOMY_LEVELS
+            {"value": level, "description": describe_autonomy(level, **nivatext)} for level in AUTONOMY_LEVELS
         ],
         "icp": normalize_icp(settings.get("icp")),
         "eskalering": eskalering.normalisera(settings.get("eskalering")),
@@ -1742,7 +1754,7 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "webbplats_kravs": settings.get("webbplats_kravs") is not False,
         "behov": str(settings.get("behov") or ""),
         # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
-        "moten": moten_installningar(settings),
+        "moten": moten_for_kunden(moten_installningar(settings)),
         # Valen som finns att välja MELLAN, inte kundens val. UI:t ska kunna
         # rendera en lista utan att ha en egen kopia av geo.py och sni.py —
         # en andra kopia hade drivit isär, och symptomet blivit att ett
@@ -1873,13 +1885,15 @@ async def put_leads_config(
     autonomy = normalize_autonomy(saved.get("autonomy"))
     return {
         "autonomy": autonomy,
-        "autonomy_description": describe_autonomy(autonomy),
+        "autonomy_description": describe_autonomy(
+            autonomy, **await _nivatextens_lage(storage, tenant["tenant_id"], saved)
+        ),
         "icp": normalize_icp(saved.get("icp")),
         "eskalering": eskalering.normalisera(saved.get("eskalering")),
         "automation": automation.normalisera(saved.get("automation")),
         "crm_synk": _crm_synk_val(saved),
         "signatur": normalisera_signatur(saved.get("signatur")),
-        "moten": moten_installningar(saved),
+        "moten": moten_for_kunden(moten_installningar(saved)),
     }
 
 
