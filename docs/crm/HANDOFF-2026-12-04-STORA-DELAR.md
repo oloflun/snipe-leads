@@ -19,7 +19,7 @@
 | `development` | `f04082e9` plus den här filen. Innehåller planens del A till L så långt de byggts (37 commits), sammanslagna med den andra agentens arbete (`192ad101`) |
 | PR | **PR 135** (`development` till `main`) bär allt. Anton mergar själv. Agenten mergar aldrig |
 | Arbetsträd | `D:\snajp-stora` (gren `stora-delar`) är byggträdet. `D:\snajp-push` (gren `stora-push`) är kopian som slogs ihop med `development` och pushades. Båda har en riktig kopia av `node_modules` |
-| Inte pushat | Fyra commits på `stora-delar` efter `f67a5e46`, och en byggare som fortfarande arbetade när sessionen avslutades (se avsnitt 3) |
+| Inte pushat | Ingenting. Resterna pushades senare samma dag (avsnitt 3) |
 | Migrationer | Nio nya, 175 till 183. Jobbet `migrera` blev grönt mot `development` för `f04082e9`. Ingen är körd mot `main` |
 | Kontroller på det pushade | Backenden 6 661 gröna, rotens tester 1 685, `npm test` 1 132, typkontrollen bara de 19 kända felen (typfiler för `next-auth` och `ai` saknas i den lokala beroendemappen, i filer grenen inte rört) |
 | Sett i bild | Varje synlig yta i del A, B, C, E, F, H, I, J och L, bred skärm och telefon, i förhandsvisningen. Ingenting är sett inloggat i `development` |
@@ -35,27 +35,32 @@
 | E | Mötet som post (178, 179), kodens tolk av tidsuttryck, "Tid förhandlas", kalenderfil i bekräftelsen, prospektets kalenderinbjudan (INV-MOTE-002) | Skriptet för äldre leads räknar bara |
 | F0, F | Kalenderkoppling per användare mot en påhittad leverantör (181, 182), inbjudan bakom spärrarna (INV-MOTE-001), mötesinställningar, policyavsnitt, sidan `/kalender-for-it`, underlaget | Inget prövat mot Microsoft eller Google. Kräver Antons konton och appar |
 | G | Iris skickar möteslogistiken själv på nivån Till bokat möte | Bakom brytaren `moten.iris_bokar_sjalv`, av som standard |
-| H | Kalendervyn (Lista och Månad), mötesrader på Översikten | Veckoläget ligger opushat (avsnitt 3) |
-| I | Lead blir bolag vid bekräftat möte, bolaget som helsida med Mejl och Möten, webhooken `meeting.booked`, synken också vid automatiskt Möte | "Senast hos kunderna" ligger opushat |
+| H | Kalendervyn (Lista, Vecka och Månad), mötesrader på Översikten | — |
+| I | Lead blir bolag vid bekräftat möte, bolaget som helsida med Mejl och Möten, webhooken `meeting.booked`, synken också vid automatiskt Möte | — |
 | J | Hjälpagentens lägesbild, funktionsgrafen, spärren INV-HJALP-003, kontrolltal per artikel (180) | Artikeln om plattformsadminens sidor har bara skelettet |
 | K | Signerad lägesbild med tal ur kundens data (INV-HJALP-004) | Skickas inte förrän `HJALP_LAGESBILD_NYCKEL` är satt på tjänsten `api` |
 | L | Grinden `scripts/ka_grind.py`, varven (183), tillståndsmaskinen, underlagssteget, dirigenten mot påhittade motparter, ytorna | `KA_PA` är av, dirigenten är inte inkopplad i uppstarten. Rutinerna hos Claude, granskaren och förhandsvisningen i en ram är inte driftsatta |
 
-## 3. Opushat arbete i `D:\snajp-stora`
+## 3. Resterna, pushade senare samma dag
 
-En byggare arbetade med åtta rester när sessionen avslutades. På grenen `stora-delar`, efter `f67a5e46`:
+Byggaren som arbetade när den första pushen gjordes blev klar. Allt nedan är sett i bild (bred skärm och telefon), sammanslaget med `development` och pushat. `D:\snajp-stora` har inget opushat kvar utom krokens ändring i `next-env.d.ts`.
 
-| Commit | Innehåll | Sett i bild |
-|---|---|---|
-| `612587b1` | Veckoläget i Kalender | Nej |
-| `56a8336a` | Senast hos kunderna på Översikten | Nej |
-| `aabee622` | Bokade möten på körningens rad | Nej |
-| `60e33cd8` | Knappen Det blev sämre i hjälprutans ärende | Nej |
-| ocommittat | Förhandsvisningen för kunden i en ram (`components/snajp/KaForhandsram.tsx`, `lib/crm/forhandsram.ts`) | Nej |
+| Commit | Innehåll |
+|---|---|
+| `f67a5e46` | Prospektets kalenderinbjudan blir en exakt tid, och vårt ja bekräftar mötet |
+| `612587b1` | Veckoläget i Kalender, en dag i taget på telefon |
+| `56a8336a` | Senast hos kunderna i Översiktens panel |
+| `aabee622` | Bokade möten på körningens rad |
+| `60e33cd8` | Knappen Det blev sämre i hjälprutans ärende |
+| `53db7908`, `c7fb617f` | Förhandsvisningen för kunden i en ram som läser genom appen, bakom `KA_PA` |
+| `60f99624` | De riktiga anropen mot Claude, GitHub och Railway, skrivna mot dokumentationen och aldrig körda mot tjänsterna |
+| `5b3808c1` | Texten om kalenderkopplingen för startsidan, som färdig text i `docs/kalender/verifiering/startsidans-text.md`. Inget är inlagt på marknadssidan |
 
-Kvar på byggarens lista: de riktiga anropen mot Claude, GitHub och Railway (skrivna mot dokumentationen, avstängda), och texten om kalenderkopplingen för startsidan som färdig text i `docs/kalender/verifiering/`.
+Nya inställningar, ingen satt i någon miljö: på `api` `KA_CLAUDE_KODARE_URL`, `KA_CLAUDE_KODARE_NYCKEL`, `KA_CLAUDE_GRANSKARE_URL`, `KA_CLAUDE_GRANSKARE_NYCKEL`, `KA_CLAUDE_BETA`, `KA_GITHUB_REPO`, `KA_GITHUB_NYCKEL`, `KA_GRANSKARE_GITHUB_LOGIN`, `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL`, `KA_APPENS_URSPRUNG`; på `web` `NEXT_PUBLIC_KA_PA`, `NEXT_PUBLIC_KA_FORHANDS_MONSTER`.
 
-**Så tar du över:** `git -C D:\snajp-stora status` och `git log --oneline f67a5e46..HEAD`. Slå ihop `origin/development` i `stora-delar` (konflikterna från förra gången är redan lösta i `development`: navigeringsregistret bor i `lib/crm/vyregister.ts`). Kör hela sviterna, se varje ny yta i bild, pusha till `development`.
+Inte verifierat i resterna: svaret på en inbjudan mot riktig Outlook eller Google Kalender, formen på anropet som startar en rutin (skriven ur minnet av dokumentationen), och var granskarens bilder ska lagras (inte byggt). Mellanservern för ramen finns som inställningsfil, inte driftsatt. Byggarens commits i den här omgången bär raden `Co-Authored-By: Claude Opus 5.5`.
+
+**Känd skörhet:** `snajp-support/tests/api/test_batch_discovery.py::test_batch_returnerar_innan_sokningen_ar_klar` föll en gång i en helkörning och gick igenom tre gånger av tre ensamt. Testet är tidsberoende.
 
 ## 4. Öppna punkter
 
