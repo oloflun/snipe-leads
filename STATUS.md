@@ -20,6 +20,13 @@
 - Nästa: de snabba punkterna (automatiska uppföljningar med översikt per körning, laddningsskeletten, beskrivningarna på Skriv om). Inget av planen är byggt.
 - Inte kört inloggat: en vanlig betalande kund, kunder med ett paket, läsrollen, starten av provperioden.
 
+## 2026-12-03 — Claude — chattwidgeten: del 1 (stabilitet) och del 2 (fylligare svar)
+
+- PR #129, #130 och #132 mergades till `development` 2026-12-02 och 2026-12-03 och följde med till `main` i PR 131 (`cb6f3d2b`, 2026-12-04).
+- Ej mätt: del 2:s chattsvar med riktig modell. Evalsviten för chatten (omkring 17 kr) skulle ha körts före släppet och är inte körd. Den kräver Sebbes ok.
+- Väntar på beslut: högre dygnsbudget för chatten (2 M token räckte i provet till 30–49 svar per kund och dygn).
+- Logg: `session-logs/2026-12-03-session-log.md`.
+
 ## 2026-12-02 — Claude — Snajp CRM: Support, inställningarna, Att göra och kontosidorna byggda; Anton tar över
 
 - Grenen `crm-arbete`, PR 120 mot `crm` och **PR 131 mot `main`** (öppen, mergebar, Verify helt grön på `ca2bfa7c`). 101 commits före `main`, inga migrationer.
