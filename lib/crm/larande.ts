@@ -102,9 +102,21 @@ export function andring(f: Forslag): { typ: "lagg_till"; rubrik: string; text: s
   return { typ: "lagg_till", rubrik: text(c.title) ?? f.title, text: typeof c.content === "string" ? c.content : "", kategori: text(c.category) ?? "ovrigt" };
 }
 
+/** Hur många gånger kunderna ställt frågan (del 3). Äldre förslag saknar talet: en gång. */
+export function antalFragor(f: Forslag): number {
+  const n = innehallet(f).antal;
+  return f.kind === "kb_article" && typeof n === "number" && n > 1 ? Math.floor(n) : 1;
+}
+
+/** Det kunderna frågar oftast står överst, annars i backendens ordning (nyast först). */
+export const oftastForst = (rader: readonly Forslag[]): Forslag[] => [...rader].sort((a, b) => antalFragor(b) - antalFragor(a));
+
+/** Agenten skriver `[fyll i: ...]` där underlaget saknar uppgiften. Backenden tar inte emot artikeln med den kvar. */
+export const kvarAttFyllaI = (t: string): boolean => t.toLowerCase().includes("[fyll i");
+
 /**
- * Bara ett väntande förslag går att avgöra. Backenden prövar inte statusen: ett
- * andra godkännande av samma kunskapsartikel skapar en andra artikel (OV-084).
+ * Bara ett väntande förslag går att avgöra. Backenden godkänner bara ur `ny`, så
+ * två klick ger en artikel (del 3; förut OV-084).
  */
 export const kanAvgoras = (f: Pick<Forslag, "status">) => f.status === "ny";
 

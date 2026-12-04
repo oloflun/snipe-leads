@@ -20,6 +20,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 
+from .. import kunskapsluckor
 from ..config import CATEGORY_LABELS, DEFAULT_TENANT_ID, get_settings
 from ..jobs.stadare import (
     UPPGIVET_JOBB,
@@ -91,6 +92,7 @@ from ..leads.profil import validera_segment
 from ..leads.soul import SOUL_KIND, SOUL_MAX_CHARS
 from .schemas import (
     AgentFeedbackRequest,
+    GodkannForslagRequest,
     BefordraRequest,
     ContextDocRequest,
     ExempelbolagRequest,
@@ -1404,39 +1406,60 @@ async def list_forslag(
 
 @router.post("/api/agent/forslag/{suggestion_id}/godkann")
 async def godkann_forslag(
-    request: Request, suggestion_id: str, tenant: dict = Depends(require_tenant)
+    request: Request,
+    suggestion_id: str,
+    payload: GodkannForslagRequest | None = None,
+    tenant: dict = Depends(require_tenant),
 ) -> dict:
     """Godkänn ett förslag. kb_article: artikeln SKAPAS här, i kod, av
-    endpointen — det är människans klick som skriver, aldrig agenten.
+    endpointen — det är människans klick som skriver, aldrig agenten. Med
+    `content` blir artikeln människans text i stället för agentens.
     marknadsinsikt: markeras godkänd; själva ICP-/kontextändringen görs av
     människan i sina egna ytor, med insiktens text som underlag."""
     kraev_uuid(suggestion_id, "suggestion_id")
     storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    # Beslutet tas först och bara ur 'ny': två klick ger en artikel.
     rad = await storage.update_agent_suggestion_status(
-        tenant["tenant_id"], suggestion_id, status="godkand"
+        tenant_id, suggestion_id, status="godkand", fran="ny"
     )
     if rad is None:
-        raise HTTPException(status_code=404, detail="Förslaget finns inte.")
+        raise HTTPException(status_code=404, detail="Förslaget finns inte eller är redan avgjort.")
+    if rad.get("kind") != "kb_article":
+        return {"suggestion": rad, "created_article": None}
 
-    created = None
-    if rad.get("kind") == "kb_article":
-        innehall = rad.get("content") or {}
-        if isinstance(innehall, str):
-            import json as _json
-
-            innehall = _json.loads(innehall)
+    try:
+        innehall = kunskapsluckor.innehall(rad)
+        titel = str(innehall.get("title") or rad["title"])
+        egen = payload.content if payload else None
+        text = str(innehall.get("content") or "" if egen is None else egen).strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="Artikeln saknar text.")
+        if kunskapsluckor.FYLL_I in text.casefold():
+            raise HTTPException(
+                status_code=422,
+                detail="Förslaget har uppgifter kvar att fylla i. Öppna det i Lärande och skriv in dem först.",
+            )
         embedding = None
         if not get_settings().is_simulation():
             from ..agent.embeddings import embed_text
 
-            embedding = await embed_text(f"{innehall.get('title')}\n{innehall.get('content')}")
+            embedding = await embed_text(f"{titel}\n{text}")
         created = await storage.add_kb_article(
-            tenant["tenant_id"],
-            title=str(innehall.get("title") or rad["title"]),
-            content=str(innehall.get("content") or ""),
+            tenant_id,
+            title=titel,
+            content=text,
             category=str(innehall.get("category") or "ovrigt"),
             embedding=embedding,
         )
+    except BaseException:
+        # Ingen artikel: förslaget väntar igen, i stället för att stå godkänt utan artikel.
+        await storage.update_agent_suggestion_status(tenant_id, suggestion_id, status="ny", fran="godkand")
+        raise
+    # Nästa svar ska använda artikeln, inte ett sparat svar från före (INV-CACHE-001).
+    from ..cache import versioner
+
+    await versioner.bumpa_kb(tenant_id)
     return {"suggestion": rad, "created_article": created}
 
 

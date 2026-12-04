@@ -22,6 +22,7 @@ from typing import Any, Sequence
 
 import asyncpg
 
+from .. import kunskapsluckor
 from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
 
@@ -3133,19 +3134,45 @@ class PostgresStorage:
             )
         return [_row(r) for r in records]
 
+    async def rakna_agent_suggestion(
+        self, tenant_id: str, suggestion_id: str, *, nyckel: str = ""
+    ) -> dict[str, Any] | None:
+        # En sats: två samtidiga frågor räknas båda. Samma regel som
+        # kunskapsluckor.rakna_upp, som minneslagret använder.
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                update agent_suggestions set content = content || jsonb_build_object(
+                  'antal', coalesce((content->>'antal')::int, 1) + 1,
+                  'nycklar', coalesce(content->'nycklar', '[]'::jsonb) || case
+                    when $3::text = ''
+                      or coalesce(content->'nycklar', '[]'::jsonb) ? $3::text
+                      or jsonb_array_length(coalesce(content->'nycklar', '[]'::jsonb)) >= $4::int
+                    then '[]'::jsonb else jsonb_build_array($3::text) end)
+                where tenant_id = $1 and id = $2 and status = 'ny'
+                returning *
+                """,
+                tenant_id,
+                suggestion_id,
+                nyckel,
+                kunskapsluckor.MAX_NYCKLAR,
+            )
+        return _row(record)
+
     async def update_agent_suggestion_status(
-        self, tenant_id: str, suggestion_id: str, *, status: str
+        self, tenant_id: str, suggestion_id: str, *, status: str, fran: str | None = None
     ) -> dict[str, Any] | None:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 update agent_suggestions set status = $3
-                where tenant_id = $1 and id = $2
+                where tenant_id = $1 and id = $2 and ($4::text is null or status = $4)
                 returning *
                 """,
                 tenant_id,
                 suggestion_id,
                 status,
+                fran,
             )
         return _row(record)
 

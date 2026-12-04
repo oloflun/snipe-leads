@@ -16,6 +16,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Andringslista } from "@/components/crm/app/Forhandsgranskning";
 import { Kolumnrubrik, Objektikon, Tabellskelett, Vyval, grannfokus, useSkrivratt, useSmal } from "@/components/crm/app/kit";
@@ -31,6 +32,7 @@ import {
   TAK,
   agentNamn,
   andring,
+  antalFragor,
   beslutstext,
   beslutsutfall,
   delar,
@@ -40,7 +42,9 @@ import {
   forslagslage,
   historik,
   kanAvgoras,
+  kvarAttFyllaI,
   laddfel,
+  oftastForst,
   redanAvgjort,
   slagNamn,
   statusNamn,
@@ -58,6 +62,8 @@ const VYNAMN: Record<Vy, Localized> = {
   historik: { sv: "Historik", en: "History" },
   domar: { sv: "Domar från teamet", en: "Verdicts from the team" }
 };
+
+const fragadText = (n: number): Localized => ({ sv: `${n} gånger`, en: `${n} times` });
 
 /** Sätter eller tar bort en parameter i adressen utan att ladda om (samma sätt som Ärenden). */
 function sattParam(nyckel: string, varde: string | null) {
@@ -92,7 +98,8 @@ const hamtaForslag = async (status: string) => (await arendeAnrop<{ suggestions?
  * skriver aldrig själv i underlaget (INV-LEARN-001); vyn är människan i loopen.
  *
  * - **Väntar på beslut**: supportagentens kunskapsartiklar ur frågor den inte kunde
- *   svara på, och Iris marknadsinsikter ur researchvarven (`status=ny`, nyast först).
+ *   svara på, och Iris marknadsinsikter ur researchvarven (`status=ny`). Det kunderna
+ *   frågat oftast står överst, och artikelns text går att ändra före godkännandet.
  * - **Historik**: de godkända och de avfärdade (backenden bär ingen beslutstid, så
  *   ordningen är när förslaget kom).
  * - **Domar från teamet**: domarna på testchattens svar, att läsa (OV-086).
@@ -158,7 +165,7 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     ]);
     if (mitt === nr.current) {
       if (ny.status === "fulfilled") {
-        setVantar(ny.value);
+        setVantar(oftastForst(ny.value));
         setFel(null);
       } else setFel(laddningsfel(ny.reason));
       if (avgj.status === "fulfilled") {
@@ -180,8 +187,7 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   // ---- Beslutet ----------------------------------------------------------------------------
   // Spärren är synkron (ref): två snabba klick, eller ett klick medan ett annat beslut sparas,
-  // når aldrig backenden två gånger. Backenden har ingen statusspärr, och ett andra
-  // godkännande av en kunskapsartikel skapar en andra artikel (OV-084).
+  // når aldrig backenden två gånger. Backenden godkänner dessutom bara ett väntande förslag.
   const [arbetar, setArbetar] = useState<{ id: string; handling: Handling } | null>(null);
   const arbetarRef = useRef(false);
   const valdRef = useRef(valdId);
@@ -193,7 +199,7 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     if (valdRef.current === id) sattPanel(null);
   };
 
-  async function avgor(f: Forslag, handling: Handling) {
+  async function avgor(f: Forslag, handling: Handling, egenText?: string) {
     if (arbetarRef.current || !skriv.far || !kanAvgoras(f)) return;
     arbetarRef.current = true;
     setArbetar({ id: f.id, handling });
@@ -223,9 +229,12 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         return;
       }
       try {
-        await arendeAnrop(`/agent/forslag/${encodeURIComponent(f.id)}/${handling}`, { method: "POST" });
+        await arendeAnrop(`/agent/forslag/${encodeURIComponent(f.id)}/${handling}`, {
+          method: "POST",
+          ...(handling === "godkann" && egenText ? { body: JSON.stringify({ content: egenText }) } : {})
+        });
       } catch (e) {
-        // Läs om efter varje fel: godkännandet kan ha registrerats trots felet (statusen sätts före artikeln).
+        // Läs om efter varje fel: godkännandet kan ha registrerats trots felet (svaret tappades på vägen).
         const efter = await hamta();
         const u = efter.vantar ? efterFel(f, handling, forslagslage(f.id, efter.vantar, efter.avgjorda ?? [])) : null;
         if (u) {
@@ -293,12 +302,14 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const sort = (f: Forslag) => <Badge variant={f.kind === "kb_article" ? "blue" : f.kind === "marknadsinsikt" ? "yellow" : "neutral"} label={text(slagNamn(f.kind))} />;
   const agentcell = (f: Forslag) => <span className="truncate text-[0.875rem] text-ink2">{text(agentNamn(f.agent_type))}</span>;
   const beslut = (f: Forslag) => <Badge variant={f.status === "godkand" ? "green" : "neutral"} label={text(statusNamn(f.status))} />;
+  const fragad = (f: Forslag) => (antalFragor(f) > 1 ? <span className="text-[0.875rem] text-ink2">{text(fragadText(antalFragor(f)))}</span> : null);
   const kom = (f: Forslag) => (f.created_at ? <Timestamp value={f.created_at} format="relative" /> : null);
 
   const kolumner = useMemo<TableColumn<Forslag>[]>(
     () => [
       { key: "title", header: <Kolumnrubrik ikon={Lightbulb}>{text({ sv: "Förslag", en: "Suggestion" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 280 }), renderCell: titel },
       { key: "kind", header: <Kolumnrubrik ikon={Tag}>{text({ sv: "Sort", en: "Kind" })}</Kolumnrubrik>, width: pixel(170), renderCell: sort },
+      ...(vy === "vantar" ? [{ key: "antal", header: <Kolumnrubrik ikon={MessageCircle}>{text({ sv: "Frågad", en: "Asked" })}</Kolumnrubrik>, width: pixel(130), renderCell: fragad }] : []),
       { key: "agent_type", header: <Kolumnrubrik ikon={Bot}>{text({ sv: "Agent", en: "Agent" })}</Kolumnrubrik>, width: pixel(150), renderCell: agentcell },
       ...(vy === "historik" ? [{ key: "status", header: <Kolumnrubrik ikon={Gavel}>{text({ sv: "Beslut", en: "Decision" })}</Kolumnrubrik>, width: pixel(130), renderCell: beslut }] : []),
       { key: "created_at", header: <Kolumnrubrik ikon={Clock}>{text({ sv: "Kom", en: "Arrived" })}</Kolumnrubrik>, width: pixel(170), renderCell: kom }
@@ -454,7 +465,7 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                 {titel(f)}
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-ink-muted">
                   {sort(f)}
-                  {vy === "historik" ? beslut(f) : null}
+                  {vy === "historik" ? beslut(f) : fragad(f)}
                   <span>{text(agentNamn(f.agent_type))}</span>
                   {f.created_at ? (
                     <span>
@@ -550,7 +561,7 @@ export function LarandeVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         </>
       )}
 
-      <ForslagPanel forslag={vald} bas={bas} arbetar={arbetar} besked={panelbesked} stang={() => sattPanel(null)} avgor={(f, h) => void avgor(f, h)} />
+      <ForslagPanel forslag={vald} bas={bas} arbetar={arbetar} besked={panelbesked} stang={() => sattPanel(null)} avgor={(f, h, t) => void avgor(f, h, t)} />
     </Sida>
   );
 }
@@ -574,9 +585,9 @@ function Blockrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
 /**
  * Förslagets panel: samma form som uppgiftens (DESIGN-CRM.md § Postens panel), en
  * Drawer från höger med förslaget, det som ändras när det godkänns och besluten i
- * foten. Ett förslag som redan är avgjort visar vad som hände, och inga knappar:
- * backenden prövar inte statusen, så ett andra godkännande hade skapat en andra
- * artikel (OV-084).
+ * foten. Artikelns text går att ändra före godkännandet: agenten vet inte det
+ * kunskapsbasen saknar. Ett förslag som redan är avgjort visar vad som hände, och
+ * inga knappar.
  */
 function ForslagPanel({
   forslag,
@@ -592,7 +603,7 @@ function ForslagPanel({
   arbetar: { id: string; handling: Handling } | null;
   besked: Panelbesked | null;
   stang: () => void;
-  avgor: (f: Forslag, handling: Handling) => void;
+  avgor: (f: Forslag, handling: Handling, egenText?: string) => void;
 }>) {
   const { text } = useLocale();
   const smal = useSmal();
@@ -602,6 +613,17 @@ function ForslagPanel({
   const a = forslag ? andring(forslag) : null;
   const vantar = forslag ? kanAvgoras(forslag) : false;
   const upptagen = arbetar != null && arbetar.id === forslag?.id;
+  // Medarbetarens text hör till ett förslag: ett annat förslag börjar på sin egen.
+  const [egen, setEgen] = useState<{ id: string; text: string } | null>(null);
+  const artikeltext = egen && egen.id === forslag?.id ? egen.text : (a?.text ?? "");
+  const redigerbar = vantar && a != null && skriv.far;
+  const textfel = !redigerbar
+    ? null
+    : !artikeltext.trim()
+      ? text({ sv: "Skriv svaret först.", en: "Write the answer first." })
+      : kvarAttFyllaI(artikeltext)
+        ? text({ sv: "Fyll i det som står inom hakparentes först.", en: "Fill in the parts in square brackets first." })
+        : null;
   // Medan ett annat förslag sparas är knapparna här avstängda, med skälet: inga knappar som tyst inte gör något.
   const annatSparas = arbetar != null && !upptagen;
   const vantaSkal = annatSparas ? text({ sv: "Ett annat beslut sparas. Vänta tills det är klart.", en: "Another decision is being saved. Wait until it is done." }) : null;
@@ -680,7 +702,27 @@ function ForslagPanel({
                     {vantar && d.kand ? (
                       <section className="flex flex-col gap-2.5">
                         <Blockrubrik>{text({ sv: "Det här ändras när du godkänner", en: "This changes when you approve" })}</Blockrubrik>
-                        {a ? (
+                        {a && redigerbar ? (
+                          <>
+                            <Text color="secondary">
+                              {text({
+                                sv: `En ny artikel i kunskapsbasen, i facket ${fack}. Supportagenten använder den från nästa svar.`,
+                                en: `A new article in the knowledge base, in the category ${fack}. The support agent uses it from the next reply.`
+                              })}
+                            </Text>
+                            <TextArea
+                              label={a.rubrik}
+                              description={text({ sv: "Kontrollera uppgifterna. Du kan ändra texten.", en: "Check the facts. You can edit the text." })}
+                              value={artikeltext}
+                              onChange={(v) => setEgen({ id: forslag.id, text: v })}
+                              rows={8}
+                              maxLength={8000}
+                              width="100%"
+                              isDisabled={upptagen}
+                              status={textfel ? { type: "warning", message: textfel } : undefined}
+                            />
+                          </>
+                        ) : a ? (
                           <Andringslista
                             enSpalt
                             efterEtikett={a.rubrik}
@@ -760,9 +802,9 @@ function ForslagPanel({
                     variant="primary"
                     icon={<Icon icon={Check} size="sm" />}
                     isLoading={upptagen && arbetar?.handling === "godkann"}
-                    isDisabled={!skriv.far || annatSparas || (upptagen && arbetar?.handling !== "godkann")}
-                    tooltip={skriv.skal ?? vantaSkal ?? undefined}
-                    onClick={() => avgor(forslag, "godkann")}
+                    isDisabled={!skriv.far || annatSparas || textfel != null || (upptagen && arbetar?.handling !== "godkann")}
+                    tooltip={skriv.skal ?? vantaSkal ?? textfel ?? undefined}
+                    onClick={() => avgor(forslag, "godkann", redigerbar && artikeltext !== a?.text ? artikeltext.trim() : undefined)}
                   />
                 </HStack>
               </div>

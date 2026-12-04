@@ -11,12 +11,15 @@ import assert from "node:assert/strict";
 import {
   agentNamn,
   andring,
+  antalFragor,
   beslutsutfall,
   delar,
   domNamn,
   filtrera,
   historik,
   kanAvgoras,
+  kvarAttFyllaI,
+  oftastForst,
   beslutstext,
   efterFel,
   forslagslage,
@@ -109,7 +112,20 @@ test("förhandsgranskningen: en artikel läggs till i kunskapsbasen, en insikt �
   assert.equal(andring({ ...kb("j"), kind: "okand_sort" }), null);
 });
 
-test("bara ett förslag som väntar kan avgöras: backenden har ingen statusspärr (OV-084)", () => {
+test("det kunderna frågar oftast står överst, och lika tal behåller ordningen", () => {
+  const antal = (n: unknown) => ({ content: { title: "T", content: "X", antal: n } as Forslag["content"] });
+  const rader = [kb("a"), kb("b", antal(3)), insikt("c"), kb("d", antal(9)), kb("e", { content: JSON.stringify({ antal: 3 }) })];
+  assert.deepEqual(oftastForst(rader).map((f) => f.id), ["d", "b", "e", "a", "c"]);
+  assert.equal(antalFragor(kb("f", antal("7"))), 1);
+  assert.equal(antalFragor(kb("g", antal(-2))), 1);
+});
+
+test("en text med [fyll i kvar är inte klar", () => {
+  assert.equal(kvarAttFyllaI("Vi svarar inom [Fyll i: dagar]."), true);
+  assert.equal(kvarAttFyllaI("Vi svarar inom två dagar."), false);
+});
+
+test("bara ett förslag som väntar kan avgöras", () => {
   assert.equal(kanAvgoras(kb("k")), true);
   assert.equal(kanAvgoras(kb("l", { status: "godkand" })), false);
   assert.equal(kanAvgoras(kb("m", { status: "avfard" })), false);

@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Sequence
 
+from .. import kunskapsluckor
 from ..config import (
     DEFAULT_TENANT_ID,
     DEFAULT_TENANT_NAME,
@@ -2327,11 +2328,20 @@ class MemoryStorage:
         rader.sort(key=lambda r: r["created_at"], reverse=True)
         return rader[:limit]
 
-    async def update_agent_suggestion_status(
-        self, tenant_id: str, suggestion_id: str, *, status: str
+    async def rakna_agent_suggestion(
+        self, tenant_id: str, suggestion_id: str, *, nyckel: str = ""
     ) -> dict[str, Any] | None:
         for rad in self.agent_suggestions.get(tenant_id, []):
-            if rad["id"] == suggestion_id:
+            if rad["id"] == suggestion_id and rad["status"] == "ny":
+                rad["content"] = kunskapsluckor.rakna_upp(rad["content"], nyckel)
+                return rad
+        return None
+
+    async def update_agent_suggestion_status(
+        self, tenant_id: str, suggestion_id: str, *, status: str, fran: str | None = None
+    ) -> dict[str, Any] | None:
+        for rad in self.agent_suggestions.get(tenant_id, []):
+            if rad["id"] == suggestion_id and (fran is None or rad["status"] == fran):
                 rad["status"] = status
                 return rad
         return None
