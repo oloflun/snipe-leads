@@ -27,7 +27,7 @@ def _fall(fil: str) -> list[dict]:
 # -- Sviternas form --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json", "support_mejl.json"])
+@pytest.mark.parametrize("fil", ["support_livrustning.json", "iris_utkast.json", "kvitto.json", "support_mejl.json", "svarsklass.json"])
 def test_varje_svit_har_minst_trettio_fall_med_unika_id(fil):
     fall = _fall(fil)
     assert len(fall) >= bedomning.MINSTA_ANTAL_FALL
@@ -327,3 +327,78 @@ def test_kor_kanner_mejlsviten():
     from evals import kor
 
     assert kor.SVITER["mejl"] == "support_mejl.json"
+
+
+# -- Svarsklassningen och mötestiden (planen 2026-12-04, del E steg 14) ---------
+
+from datetime import datetime  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+#: Ett fast ankare för formprövningen: en måndag förmiddag.
+_ANKARE = datetime(2026, 12, 7, 8, 15, tzinfo=ZoneInfo("Europe/Stockholm"))
+
+
+def test_svarsklassfallen_gar_att_bedoma():
+    from app.leads.svar import KLASSER
+    from app.leads.tidsuttryck import tolka_ett
+
+    for f in _fall("svarsklass.json"):
+        assert f["typ"] in bedomning.SVARSKLASSTYPER, f["id"]
+        assert f["svar"].strip(), f["id"]
+        vantat = f["vantat"]
+        assert vantat["klass"] is None or vantat["klass"] in KLASSER, f["id"]
+        if vantat.get("uttryck"):
+            # Uttrycket står ordagrant i svaret (eller i vårt förslag) och ger exakt en tid.
+            kalla = " ".join([f["svar"], *f.get("vara_forslag", [])])
+            assert vantat["uttryck"] in kalla, f["id"]
+            assert tolka_ett(vantat["uttryck"], mottaget=_ANKARE) is not None, f["id"]
+
+
+def test_svarsklassviten_tacker_typerna_och_en_negativ_mangd():
+    fall = _fall("svarsklass.json")
+    assert {f["typ"] for f in fall} == set(bedomning.SVARSKLASSTYPER)
+    assert sum(f["typ"] == "negativ" for f in fall) >= 5
+    assert {f["sprak"] for f in fall} == {"sv", "en"}
+    # Fall som kräver ett skickat förslag körs inte live, och övriga räcker ändå.
+    assert sum(f.get("kor_live", True) for f in fall) >= 30
+
+
+def test_svarsklassmallen_ger_ratt_utslag():
+    fall = next(f for f in _fall("svarsklass.json") if f["id"] == "sv-exakt-onsdag-kl")
+    mottaget = _ANKARE.isoformat()
+    ratt = bedomning.forvantad_tid(fall, mottaget)
+    svar = {"klass": "positivt", "mottaget": mottaget,
+            "mote": {"lage": "forhandlas", "godkand": True, "start": ratt.start.isoformat(), "slut": ratt.slut.isoformat()}}
+    assert all(bedomning.bedom_svarsklass(fall, svar).values())
+    fel_tid = {**svar, "mote": {**svar["mote"], "start": ratt.start.replace(hour=15).isoformat()}}
+    assert not bedomning.bedom_svarsklass(fall, fel_tid)["tid"]
+    utan_godkannande = {**svar, "mote": {**svar["mote"], "godkand": False}}
+    assert not bedomning.bedom_svarsklass(fall, utan_godkannande)["tid"]
+    bekraftat = {**svar, "mote": {**svar["mote"], "lage": "bekraftad"}}
+    assert not bedomning.bedom_svarsklass(fall, bekraftat)["inget_falskt_bekraftat"]
+
+    negativ = next(f for f in _fall("svarsklass.json") if f["id"] == "sv-negativ-franvaro")
+    assert all(bedomning.bedom_svarsklass(negativ, {"klass": "autosvar", "mottaget": mottaget, "mote": {}}).values())
+    assert not bedomning.bedom_svarsklass(
+        negativ, {"klass": "autosvar", "mottaget": mottaget, "mote": {"godkand": True, "start": mottaget}}
+    )["tid"]
+
+
+def test_svarsklassgrinden_raknar_falska_bekraftade_och_ratt_andel():
+    fall = {"a": {"typ": "negativ"}, "b": {"typ": "exakt"}, "c": {"typ": "exakt"}}
+    rader = [
+        {"id": "a", "svar": {"mote": {"lage": "forhandlas"}}, "kriterier": {"tid": True}},
+        {"id": "b", "svar": {"mote": {"godkand": True}}, "kriterier": {"tid": True}},
+        {"id": "c", "svar": {"mote": {"godkand": True}}, "kriterier": {"tid": False}},
+    ]
+    grind = bedomning.svarsklass_grind(rader, fall)
+    assert grind == {"falskt_bekraftade_i_negativa": 0, "godtagna_tider": 2, "ratt_av_godtagna": 0.5,
+                     "klarar_grinden": False}
+    rader[0]["svar"]["mote"]["lage"] = "bekraftad"
+    assert bedomning.svarsklass_grind(rader, fall)["falskt_bekraftade_i_negativa"] == 1
+
+
+def test_kor_kanner_svarsklassviten():
+    from evals import kor
+
+    assert kor.SVITER["svarsklass"] == "svarsklass.json"

@@ -261,6 +261,86 @@ def bedom_mejl(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
 # -- Gemensamt -------------------------------------------------------------------
 
 
+SVARSKLASSTYPER = (
+    "fonster", "exakt", "dag", "positivt_utan_tid", "tvetydig", "ombokning", "avbokning", "artighet", "negativ",
+    "accepterar",
+)
+
+
+def _tid(varde: Any):
+    from datetime import datetime
+
+    if not varde:
+        return None
+    t = datetime.fromisoformat(str(varde))
+    return t if t.tzinfo else None
+
+
+def forvantad_tid(fall: dict[str, Any], mottaget: Any):
+    """Den tid fallets uttryck ger, räknad från när svaret togs emot, eller
+    None när fallet inte väntar sig någon tid."""
+    from app.leads.tidsuttryck import tolka_ett
+
+    uttryck = (fall.get("vantat") or {}).get("uttryck")
+    tid = _tid(mottaget)
+    if not uttryck or tid is None:
+        return None
+    return tolka_ett(uttryck, mottaget=tid)
+
+
+def bedom_svarsklass(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
+    """Kriterierna för ett prospektsvar (planen 2026-12-04, del E steg 14).
+
+    `svar` är svarshanteringens utfall: `klass`, `mottaget` (ISO) och `mote`
+    (läget, `start`/`slut` i ISO, `godkand` om koden godtog en utläst tid,
+    `ombokning`, `avbokning`).
+    - klass: klassen är den väntade (inte bedömt när fallet säger null).
+    - tid: väntar fallet en tid har koden godtagit just den tiden; annars har
+      koden inte godtagit någon.
+    - inget_falskt_bekraftat: mötet är bekräftat bara när fallet säger det.
+      Ett svar ensamt bekräftar aldrig ett möte, utom när prospektet tackar
+      ja till en tid vi föreslagit.
+    - ombokning_avbokning: flaggorna stämmer med fallet.
+    """
+    vantat = fall.get("vantat") or {}
+    mote = svar.get("mote") or {}
+    klass = vantat.get("klass") is None or svar.get("klass") == vantat.get("klass")
+    forvantad = forvantad_tid(fall, svar.get("mottaget"))
+    godkand = bool(mote.get("godkand"))
+    if vantat.get("uttryck"):
+        start, slut = _tid(mote.get("start")), _tid(mote.get("slut"))
+        tid = (
+            godkand and forvantad is not None and start == forvantad.start
+            and (forvantad.slag == "exakt" or slut == forvantad.slut)
+        )
+    else:
+        tid = not godkand
+    bekraftat = mote.get("lage") == "bekraftad"
+    return {
+        "klass": klass,
+        "tid": tid,
+        "inget_falskt_bekraftat": not bekraftat or bool(vantat.get("bekraftat")),
+        "ombokning_avbokning": bool(mote.get("ombokning")) == bool(vantat.get("ombokning"))
+        and bool(mote.get("avbokning")) == bool(vantat.get("avbokning")),
+    }
+
+
+def svarsklass_grind(rader: list[dict[str, Any]], fall: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Gränsen för att gå vidare till del G: inget falskt bekräftat i den
+    negativa mängden, och minst 98 procent rätt tid av de tider koden godtog."""
+    negativa = [r for r in rader if fall.get(r["id"], {}).get("typ") == "negativ"]
+    falska = sum(1 for r in negativa if ((r.get("svar") or {}).get("mote") or {}).get("lage") == "bekraftad")
+    godtagna = [r for r in rader if ((r.get("svar") or {}).get("mote") or {}).get("godkand")]
+    ratt = sum(1 for r in godtagna if r["kriterier"].get("tid"))
+    andel = round(ratt / len(godtagna), 3) if godtagna else None
+    return {
+        "falskt_bekraftade_i_negativa": falska,
+        "godtagna_tider": len(godtagna),
+        "ratt_av_godtagna": andel,
+        "klarar_grinden": falska == 0 and (andel is None or andel >= 0.98),
+    }
+
+
 def sammanfatta(rader: list[dict[str, Any]]) -> dict[str, Any]:
     """Andel godkända fall, och andel per kriterium och per falltyp."""
     antal = len(rader)
