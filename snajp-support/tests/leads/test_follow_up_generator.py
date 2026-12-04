@@ -95,18 +95,18 @@ def test_delayerna_tacker_hela_sekvensen():
 # -- Svepet, mot lagring --------------------------------------------------
 
 
-def _stegsvar():
+def _stegsvar(halsning: str = "Hej igen!"):
     from app.agent.step_runner import StepResult
 
     async def _run_step(step, ledger, trace, *, task, case_context, **kwargs):
         output = {
             "sa:draft-outreach": {
                 "subject": "Kort uppföljning",
-                "body": "Hej igen! Ville bara höra om du hann fundera.",
+                "body": f"{halsning} Ville bara höra om du hann fundera.",
             },
             "snajp:humanizer-svenska": {
                 "final_subject": "Kort uppföljning",
-                "final_body": "Hej igen! Ville bara höra om du hunnit fundera.",
+                "final_body": f"{halsning} Ville bara höra om du hunnit fundera.",
             },
         }.get(step.skill, {})
         ledger.mark_skill_injected(step.skill)

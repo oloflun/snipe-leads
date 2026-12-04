@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function KvittonLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const state = await resolveDashboardState();
   if (!state.isPlatformAdmin) redirect(STARTSIDA);
-  if (state.vy === "demo") redirect(STARTSIDA);
+  // Bara i adminens egen arbetsyta: kundbesöket och demon är kundens yta (Anton 2026-12-04).
+  if (state.vy !== "admin") redirect(STARTSIDA);
   return children;
 }

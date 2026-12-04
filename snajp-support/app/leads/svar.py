@@ -72,6 +72,7 @@ from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from ..moderation.abuse_gate import check_abuse
 from ..notifications.prioriterat_mejl import skicka_prioriterat
+from . import autosvar as autosvarsgrind
 from . import eskalering, konversation
 from .gissnings_gate import check_gissningar
 from .grounding_gate import build_permitted_facts, check_grounding
@@ -191,6 +192,13 @@ async def hantera_prospektsvar(
     # "vad har kommit in?" gå att svara på ur databasen — och raden är det
     # som stoppar uppföljningsgeneratorn från att jaga någon som svarat.
     inkommet = await storage.record_inbound_reply(tenant_id, thread_id=thread_id, body=body)
+    # Autosvar i kod (Anton 2026-12-04, app/leads/autosvar.py): en helpdesks
+    # kvittens eller ett frånvaromeddelande sparas men märks direkt, så att det
+    # inte blir en konversation, inte en oläst notis och inte stoppar
+    # uppföljningarna.
+    kod_autosvar = autosvarsgrind.skal_for_autosvar(body)
+    if kod_autosvar and inkommet:
+        await storage.markera_autosvar(tenant_id, thread_id=thread_id, message_id=str(inkommet["id"]))
     # Konversationerna (migration 149): notisen om svaret direkt, innan något
     # annat kan fallera, och ett manuellt steg gäller inte efter ett nytt svar.
     await konversation.logga(
@@ -199,12 +207,15 @@ async def hantera_prospektsvar(
             "message_id": str((inkommet or {}).get("id") or ""),
             **({"last_i_brevladan": True} if oppnat or utan_utkast else {}),
             **({"besvarat_i_brevladan": True} if utan_utkast else {}),
+            **({"autosvar": kod_autosvar} if kod_autosvar else {}),
         },
+        last=bool(kod_autosvar),
     )
-    try:
-        await storage.nolla_trad_steg(tenant_id, thread_id)
-    except Exception:  # noqa: BLE001 — steget får inte fälla hanteringen av svaret
-        pass
+    if not kod_autosvar:
+        try:
+            await storage.nolla_trad_steg(tenant_id, thread_id)
+        except Exception:  # noqa: BLE001 — steget får inte fälla hanteringen av svaret
+            pass
 
     # Samtalet hittills, äldst först — klassificeringen ska se VAD prospektet
     # svarar på, inte bara svaret.
@@ -268,6 +279,19 @@ async def hantera_prospektsvar(
             vad=f"Samtalet med {company_name} avbröts ({abuse.niva}).",
             varfor=handoff.reason,
             nyckel=f"leads-svar:{tenant_id}:{thread_id}",
+        )
+        return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
+
+    if kod_autosvar:
+        # Ingen modell behövs: kön skjuts som för modellens autosvar.
+        utfall["klass"] = "autosvar"
+        utfall["autosvar_skal"] = kod_autosvar
+        utfall["rescheduled_sends"] = await storage.reschedule_pending_sends(
+            tenant_id, thread_id, until=datetime.now(timezone.utc) + AUTOSVAR_UPPSKJUTNING
+        )
+        await konversation.logga(
+            storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="klassad",
+            detalj={"klass": "autosvar", "motivering": f"Autosvar i kod: {kod_autosvar}."},
         )
         return await _avsluta(storage, tenant_id, trace, lager, body, utfall, started)
 
@@ -416,6 +440,17 @@ async def hantera_prospektsvar(
         )
 
     elif klass == "autosvar":
+        # Modellens autosvar märks som kodens (Anton 2026-12-04): inte ett svar,
+        # ingen konversation. Har tråden inga riktiga svar kvar är notisen om
+        # det här mejlet inte heller något att läsa.
+        if inkommet:
+            await storage.markera_autosvar(tenant_id, thread_id=thread_id, message_id=str(inkommet["id"]))
+            efter = await storage.get_outreach_thread(tenant_id, thread_id) or {}
+            if not efter.get("last_inbound_at"):
+                try:
+                    await storage.markera_notiser_lasta(tenant_id, thread_id=thread_id)
+                except Exception:  # noqa: BLE001 — notisen får inte fälla hanteringen
+                    pass
         until = datetime.now(timezone.utc) + AUTOSVAR_UPPSKJUTNING
         utfall["rescheduled_sends"] = await storage.reschedule_pending_sends(
             tenant_id, thread_id, until=until

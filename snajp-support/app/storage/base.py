@@ -771,6 +771,21 @@ class Storage(Protocol):
         last_inbound_at) hade gett en uppföljning till någon som redan svarat."""
         ...
 
+    async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
+        """Körningens översikt (Anton 2026-12-04): för de här leadsen, hur många
+        som fått ett första mejl (`kontaktade`), hur många uppföljningar som
+        gått ut (`uppfoljningar`, skickade utgående efter det första) och hur
+        många som svarat på riktigt (`svar`, autosvar räknas inte)."""
+        ...
+
+    async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:
+        """Ett inkommet meddelande är ett autosvar (app/leads/autosvar.py, Anton
+        2026-12-04): märk det och räkna om trådens last_inbound_at ur de
+        inkomna meddelanden som inte är autosvar (null om inga finns). Ett
+        autosvar gör då inte tråden till en konversation och stoppar inte
+        uppföljningarna."""
+        ...
+
     async def list_outreach_threads(self, tenant_id: str) -> list[dict[str, Any]]:
         """Alla trådar med de aggregat uppföljningssvepet dömer på:
         outbound_sent_count, first_outbound_sent_at, last_outbound_sent_at,

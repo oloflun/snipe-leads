@@ -774,8 +774,17 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
           <div className="flex flex-col gap-4">
             <ProgressBar label={text({ sv: "Leads klara av beställt antal", en: "Leads done of the ordered number" })} isLabelHidden value={k.levererade} max={Math.max(k.mal, 1)} />
             {/* Ingen live-region här: talen byter nästan varje varv. Leads klara och läget sägs i sidans statusregion. */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className={k.utskick ? "grid grid-cols-2 gap-2 sm:grid-cols-3" : "grid grid-cols-2 gap-2 sm:grid-cols-4"}>
               {talruta({ sv: "Leads klara", en: "Leads done" }, text({ sv: `${tal(k.levererade)} av ${tal(k.mal)}`, en: `${tal(k.levererade)} of ${tal(k.mal)}` }))}
+              {/* Översikten per körning (Anton 2026-12-04): vad som hänt med körningens leads efteråt. */}
+              {k.utskick
+                ? talruta(
+                    { sv: "Kontaktade", en: "Contacted" },
+                    tal(k.utskick.kontaktade),
+                    k.utskick.svar === 1 ? text({ sv: "1 har svarat", en: "1 has replied" }) : text({ sv: `${tal(k.utskick.svar)} har svarat`, en: `${tal(k.utskick.svar)} have replied` })
+                  )
+                : null}
+              {k.utskick ? talruta({ sv: "Uppföljningar", en: "Follow-ups" }, tal(k.utskick.uppfoljningar), text({ sv: "skickade", en: "sent" })) : null}
               {talruta({ sv: "Bolag undersökta", en: "Companies researched" }, tal(k.undersokta), k.tak ? text({ sv: `tak ${tal(k.tak)}`, en: `cap ${tal(k.tak)}` }) : null)}
               {talruta({ sv: "Bortvalda", en: "Dropped" }, tal(nBortvalda))}
               {gar ? (

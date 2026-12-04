@@ -234,7 +234,13 @@ regel 1, 4, 5, 7, 8 och 10 där de krockar:**
     (datum), Ej intresserad, Kontakta inte och Möte bokat. Systemet bevakar:
     ej svar kommer tillbaka efter två arbetsdagar, återkom på datumet, ett
     mejlsvar tar bort leadet ur listan och avslutande utfall stoppar alla
-    utskick. Uppföljningsmejl är alltid utkast som en människa godkänner.
+    utskick. ~~Uppföljningsmejl är alltid utkast som en människa godkänner.~~
+    **Struken 2026-12-04 (Anton):** uppföljningarna ska skickas automatiskt som tidigare. Antons ord:
+    "ta bort den projektregeln och se till att uppföljningarna sker automatisk som tidigare, men med en
+    tydligare översikt och inblick från uppdelningen av körningar, tex när autopiloten kör, så ser man hur
+    många nya prospekt den letat fram och kontaktat och hur många återkopplingar." Avslutande utfall, svar
+    från mottagaren, Kontakta inte, avregistrering och testläget stoppar fortfarande alla utskick. Koden
+    är **inte ändrad än**: se `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 11.
 
 Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
 `discovery.py:hamta_person_kontakt`/`kontakt_ur_sidor` (kontaktsökningen),
@@ -333,6 +339,25 @@ Tre regler som varje ändring där ska hålla:
    skrivs till GitHub.
 3. **Kundens ja är information.** Det släpper ingenting: `development` och
    `main` går som alltid.
+
+**Ändring 2026-12-04 (Anton) — går före regel 2 och 3 ovan.** Antons ord: "jag vill ha flödet precis
+som jag beskrev det, anpassa reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart
+mot kundens inlogg och mergas automatiskt UTAN människa, efter review av en agent som sett verifierat
+ändringen med sina ögon, anpassa reglerna för att göra det möjligt."
+
+4. **Den kodande agenten arbetar utan en människa emellan.** Kundens anmälan i hjälprutan går till en
+   kodande agent (molnsession eller liknande) som gör ett första arbete på en egen gren. Ingen människa hos
+   Snajp godkänner underlaget först. Regel 2 gäller alltså inte längre för det här flödet.
+5. **En granskande agent släpper ändringen.** En egen agent granskar, och den ska ha sett ändringen med
+   egna ögon (renderad, i bild) innan den godkänner. Därefter läggs ändringen ut så att **bara den
+   inloggade kunden som anmälde** ser den, och mergas automatiskt utan människa. Regel 3 gäller alltså inte
+   längre för det här flödet.
+6. **Kundens återkoppling styr nästa steg:** ett nytt försök, eller en eskalering till en människa.
+7. **Det som står kvar:** regel 1 (hjälpen går under sin egen nyckel), kundisoleringen, dataskyddet,
+   webbplatsbedömningens sekretess och att hemligheter aldrig skrivs ut. Flödet är **inte byggt**.
+   Arkitekturen och de öppna punkterna (vilken gren den automatiska mergen går till, grenskyddet på `main`
+   som kräver Antons granskning, och vad agenten aldrig får röra) står i
+   `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 10 och 11. Bygg inte förbi de punkterna: fråga Anton.
 
 ## Dataskydd: DeepSeek får inte se kunddata
 

@@ -3,8 +3,9 @@
 Antons svar 2026-11-26: CRM:et är ett tillägg, med fri tillgång under
 provperioden. Tillägget är nyckeln `crm` på arbetsytan (workspaces.addons,
 migration 161) och provperioden är workspaces.trial_slut (migration 074).
-Provperioden räknas bara när CRM_OPPEN=1 (SEC-15/REL-23 2026-11-29): tills
-CRM:et öppnas för kunderna når bara den med tillägget API:t.
+Provperioden räknas när CRM_OPPEN är på, vilket den är som standard sedan
+Antons besked 2026-12-04 ("ska ingå under provperiod"). CRM_OPPEN=0 stänger
+provperiodens väg igen (SEC-15/REL-23 2026-11-29).
 
 Grinden sitter i backenden och inte bara i webben, till skillnad från
 tillägget leadslistor: CRM:et har ett publikt API som nås med en nyckel utan
@@ -88,8 +89,14 @@ async def har_tillgang(storage: Any, tenant_id: str) -> bool:
     traff = _sparat.get(nyckel)
     if traff and nu - traff[0] < _SEKUNDER:
         return traff[1]
-    from ..config import DEFAULT_TENANT_ID, get_settings
+    from ..config import DEFAULT_TENANT_ID, SNAJP_TENANT_ID, get_settings
 
+    if nyckel == SNAJP_TENANT_ID:
+        # Snajps egen arbetsyta, där plattformsadmin arbetar: vi använder vår egen
+        # produkt, och Data ska alltid finnas där (Anton 2026-12-04: "varför Data-fliken
+        # inte syns för Admin").
+        _sparat[nyckel] = (nu, True)
+        return True
     installningar = get_settings()
     arbetsyta = await grund(storage, nyckel)
     undantagen = False

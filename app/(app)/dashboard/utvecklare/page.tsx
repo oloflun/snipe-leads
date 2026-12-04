@@ -1,11 +1,10 @@
-import { UtvecklareVy } from "@/components/crm/app/UtvecklareVy";
-import { KraverTillagg } from "@/components/crm/app/Tillagg";
+import { redirect } from "next/navigation";
 
-/** Under Data: kräver tillägget Snajp CRM (steg 6.1, UI-16). */
-export default function Page() {
-  return (
-    <KraverTillagg>
-      <UtvecklareVy />
-    </KraverTillagg>
-  );
+/**
+ * Utvecklare står i Synk sedan 2026-12-04 (Anton: "Lägg även innehållet från Utvecklare under Synk och
+ * gör allt mer intuitivt"). Adressen leder till Synk › API och nycklar; `?ny=1` öppnar Ny nyckel där.
+ */
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
+  const ny = (await searchParams).ny === "1";
+  redirect(`/dashboard/synk${ny ? "?nyckel=1" : ""}#api`);
 }

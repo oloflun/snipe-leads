@@ -9,6 +9,137 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Kvitton dolt för kunder, CRM i provperioden, Data för admin, riktiga API-nycklar och Utvecklare i Synk (Anton)
+
+**Antons ord:** "Ta reda på varför och se till att Kvitton inte syns alls för kunder, ta även reda på varför
+Data-fliken inte syns för Admin och varför det inte går att interagera med Datavyerna från testkontot, som
+dessutom inte hade CRM-inkopplat från början, vilket ska ingå under provperiod. Gå även igenom och se till
+att integrationerna är helt redo att kopplas in mot externa system med tolkning av data och allt vad det
+innebär. Se även till att vi kan tillhandahålla faktiska API-nycklar för varje kund som de hittar bland sina
+inställningar, istället för 'X-api key' och att det faktiskt fungerar att använda dem. Lägg även innehållet
+från Utvecklare under Synk och gör allt mer intuitivt och användarvänligt."
+
+**Varför det såg ut så, och vad som ändrats:**
+
+1. **Kvitton.** Kunderna såg en mörklagd "vilande" Kvitton-post i menyn (`lib/crm/erbjudande.ts`), och
+   plattformsadmin såg hela Kvitton under kundbesök och i demon, eftersom posten bara krävde rollen. Nu syns
+   Kvitton bara i adminens egen arbetsyta: varken som post, i kundbesök eller i demon
+   (`lib/data/dashboard.ts`, `app/(app)/dashboard/kvitton/layout.tsx`).
+2. **CRM i provperioden.** Provperioden gav CRM bara med `CRM_OPPEN=1`, som var av i väntan på Antons ja.
+   Beskedet ovan är det ja:et: `crm_oppen` är på som standard (`snajp-support/app/config.py`).
+   `CRM_OPPEN=0` stänger provperiodens väg igen.
+3. **Data för admin.** Admins arbetsyta hör till kunden `snajp`, som saknade tillägget och hade en utgången
+   provperiod. Snajps egen kund når nu alltid CRM:et (`app/crm/tillgang.py`): vi använder vår egen produkt.
+4. **Datavyerna i testkontot.** Testläget spärrade nycklar, anslutningar, synk och webhooks i backenden och
+   låste ytorna i webben. Spärren är borta för CRM:et; webhookleveranser som går ut av sig själva hålls
+   fortfarande i testläget. Kundbesöket skriver däremot fortfarande inte i en kunds CRM: det är kundens
+   riktiga register, och CRM:et har inget testläge.
+5. **Riktiga API-nycklar som fungerar.** Nycklarna fanns, men adressen saknades ("Adressen får ni av
+   Snajp"). API:t nås nu på webbens egen domän, `https://<domän>/api/crm/v1` (`app/api/crm/v1`), som
+   släpper igenom bara CRM-nycklar och bara CRM-API:t. Den nya nyckeln visas med ett färdigt provanrop.
+6. **Utvecklare i Synk.** Nycklarna, adressen och webhooks är delen "API och nycklar" på Synk. Utvecklare
+   är borta ur menyn och adressen leder dit. Inställningar › Integrationer pekar dit.
+
+**Agentens val, att pröva av Anton:** API:ts adress är webbens domän i stället för en egen API-domän
+(ingen DNS-post behövs). Kundbesöket låser fortfarande CRM-skrivningar.
+
+**Hur integrationerna är prövade.** (1) Elva tolkningsfel rättade i `adaptrar.py` och `falt.py`, med tester
+(`tests/crm/test_adaptrar_tolkning.py`). (2) Leverantörernas egna dokumenterade former (HubSpots
+kontaktsvar ordagrant, Pipedrive API v2) genom tolkningen (`tests/crm/test_leverantorsformat.py`); det gav
+ett fel till: ett utländskt nummer utan landskod fälldes fast bolagets land var känt, nu får det landets kod.
+(3) Hela kedjan lokalt, riktig backend på minneslagring, genom webbens publika `/api/crm/v1` med en riktig
+CRM-nyckel: anslutning, synk av HubSpot- och Fortnox-poster, läsning av det tolkade. **Inte prövat:** mot
+ett riktigt konto hos HubSpot, Fortnox eller de andra. Projektet har inga sådana konton, och ett prov där
+kräver kundens eller Snajps egna inloggningsuppgifter. Fortnox, Salesforce och Visma publicerar sina
+exempel bakom JavaScript eller spärr, så deras former bygger på fältlistorna.
+`CRM_OPPEN` är inte satt på api i development eller main (läst 2026-12-04), så standardvärdet på gäller.
+
+---
+
+## 2026-12-04 — De snabba punkterna: uppföljningarna, autosvaren, admins egen arbetsyta (Anton; nivåfördelningen är agentens val)
+
+**Antons ord:** "Hämta senaste handoffen och genomför de snabba implementeringarna som underlaget
+beskriver", och under arbetet: "Se även till att autosvar som dessa slutar klassas som riktiga
+konversationer" och "Admin måste kunna ändra dessa inställningar för sig själv."
+
+**Vad som byggts:**
+
+1. **Uppföljningarna följer arbetsytans nivå igen.** `force_review` på uppföljningarna är borta
+   (`follow_up_generator.py`). Till bokat möte (`meeting`) och `auto_send` skickar uppföljningar utan
+   godkännande; Bara utkast och Första kontakten väntar på ett ja som förut (`autonomy.py`,
+   `test_autonomy.py`). Svar i ett samtal granskas fortfarande alltid (`svar.py`, `force_review`).
+   Testläget, kvalitets- och stilfynd tvingar fortfarande granskning.
+2. **Översikten per körning:** körningens förloppskort visar Kontaktade (med hur många som svarat) och
+   Uppföljningar bredvid Leads klara (`GET /leads/korningar/{id}` → `korning.utskick`).
+3. **Autosvar är inga konversationer.** En helpdeskkvittens eller ett frånvaromeddelande känns igen i kod
+   (`app/leads/autosvar.py`), märks på meddelandet (migration 174) och räknas inte som svar: tråden
+   blir ingen konversation, notisen är läst, och uppföljningarna går vidare efter en vecka. Modellens
+   klass `autosvar` märks på samma sätt. Äldre rader: `scripts/markera_autosvar.py`.
+4. **Admins arbetsyta:** raden "Snajp Admin workspace" (`kund-d2ae900d`) under Paket är en föräldralös
+   kopia som läkningen skapade 2026-09-14; arbetsytan ligger under kunden Snajp. Paket-sidan säger det,
+   och panelen har en knapp till rätt kund (`app/tenants/arbetsytekoppling.py`). Ingen data är ändrad.
+5. **Laddningsskeletten syns** (`--color-skeleton` 22 % bläck) och **Skriv om-knapparna har en egen
+   beskrivning** (`STUDIOVAL`, `RIKTNINGAR`).
+
+**Agentens val, att pröva av Anton:**
+
+- **Första kontakten skickar inte uppföljningar själv.** Nivåns text har lovat kunderna att
+  uppföljningar väntar på dem; att ändra det tyst hade skickat mejl kunden inte sagt ja till. Ska
+  Första kontakten också följa upp automatiskt är det en ändring på en rad i `autonomy.py`.
+- **I main går fortfarande inget ut utan godkännande** så länge `SEND_QUEUE_POLL_SECONDS` inte är satt
+  (`leads_tools.py`). Att sätta den är Antons handgrepp, och då ska intresseavvägningen
+  (`docs/intresseavvagning_kallmejl.md`, "Att ompröva") göras om.
+- **Headergrinden används inte för leads:** `X-Auto-Response-Suppress` sätts av Outlook också på
+  mänskliga mejl, och ett riktigt svar som döljs som autosvar är värre än ett autosvar som syns.
+- **Kopian `kund-d2ae900d` ligger kvar.** Att ta bort den i main är Antons beslut.
+
+---
+
+## 2026-12-04 — Uppföljningar skickas automatiskt, och den kodande agenten arbetar utan människa (Anton)
+
+**Antons ord**, efter planen `docs/crm/plan-2026-12-04/PLAN.md`:
+
+> "Lägg till en notering om att ta bort den projektregeln och se till att uppföljningarna sker automatisk
+> som tidigare, men med en tydligare översikt och inblick från uppdelningen av körningar, tex när
+> autopiloten kör, så ser man hur många nya prospekt den letat fram och kontaktat och hur många
+> återkopplingar. Se till att detta läggs bland de snabbt implementerade punkterna, så att det kan sättas i
+> drift direkt. Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa
+> reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och
+> mergas automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon,
+> anpassa reglerna för att göra det möjligt. Var NOGA med att inkludera mina explicita instruktioner"
+
+Tidigare samma dag, om mötena och hjälpagenten (hela texten i planens avsnitt 10):
+
+> "Nej, systemet ska automatiskt identifiera och registrera ett bekräftat bokat möte från konversationen
+> och automatiskt skicka en förfrågan om teamsmöte eller vad som tidigare kommunicerats och lösa detta,
+> utan något ytterligare steg från användaren, om eskaleringen är satt till bokat möte är det dit agenten
+> ska driva det och även lösa det logistiska. Ja, våra kunder kräver enkelhet och låg barrier to entry för
+> att undvika churn."
+
+**Vad som beslutats:**
+
+1. **Meningen i Leads-regel 17 om att uppföljningsmejl alltid är utkast stryks.** Uppföljningarna skickas
+   automatiskt som tidigare. I stället för godkännandet ska det finnas en tydligare översikt, uppdelad per
+   körning: hur många nya prospekt som letats fram, hur många som kontaktats och hur många
+   återkopplingar som gjorts, till exempel när autopiloten kör. Det ska ligga bland de snabba punkterna
+   och sättas i drift direkt.
+2. **Agentens två tolkningar var rätt:** inget eget steg "Vill boka möte" (systemet avgör självt när ett
+   möte är bekräftat och sköter logistiken), och den öppna registreringen utan mejlverifiering är avsiktlig.
+3. **Den kodande agentens flöde går utan människa:** egen gren, egen deploy som bara den inloggade kunden
+   ser, granskning av en agent som sett ändringen med egna ögon, och automatisk merge. Reglerna 2 och 3
+   under Hjälprutan i `CLAUDE.md` gäller inte längre för det flödet.
+
+**I koden:** ingenting är ändrat. `CLAUDE.md` bär ändringarna (Leads-regel 17 och Hjälprutan punkt 4 till
+7), och planen avsnitt 11 säger vad som ska byggas och vad som är oklart.
+
+**Agentens reservationer, som Anton inte tagit ställning till:** grenskyddet på `main` kräver i dag Antons
+granskning och går inte att kringgå från koden; kundens text når nu en kodande agent direkt, så ett
+illasinnat meddelande kan försöka styra den (granskaren och en lista över det agenten aldrig får röra är
+skyddet); och utskick utan godkännande ökar risken att fel mejl når fel mottagare, vilket översikten visar
+i efterhand men inte hindrar.
+
+---
+
 ## 2026-12-03 — Det nya gränssnittet tar över /dashboard och /admin, och testkunden får ett eget läge (Anton)
 
 **Antons ord**, efter att ha sett att supporten och adminytan inte gick att se någonstans:

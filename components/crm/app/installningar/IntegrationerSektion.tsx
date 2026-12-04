@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CircleDot, Lock, FlaskConical, Plug, Plus, RefreshCw, Shapes, Wrench } from "lucide-react";
+import { ArrowRight, CircleDot, KeyRound, Lock, FlaskConical, Plug, Plus, RefreshCw, Shapes, Wrench } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -19,6 +19,7 @@ import { IntegrationGuide } from "@/components/crm/app/installningar/integration
 import { IntegrationPanel } from "@/components/crm/app/installningar/integrationer/IntegrationPanel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { useNotiser } from "@/components/crm/app/Notiser";
+import { useNarCrm } from "@/components/crm/app/Tillagg";
 import { LastITestlage } from "@/components/crm/app/testlage/Last";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
@@ -424,6 +425,34 @@ function Innehall() {
         stang={() => setTasBort(null)}
       />
       </LastITestlage>
+      <CrmApiRad bas={bas} />
     </Sektion>
+  );
+}
+
+/**
+ * Snajp CRM:s API bland inställningarna (Anton 2026-12-04: nycklarna ska kunden hitta "bland sina
+ * inställningar"). Nycklarna, adressen och webhooks bor i Synk › API och nycklar; raden här pekar dit
+ * och står bara när arbetsytan når CRM:et.
+ */
+function CrmApiRad({ bas }: Readonly<{ bas: string }>) {
+  const { text } = useLocale();
+  if (!useNarCrm()) return null;
+  return (
+    <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ink/[0.08] pt-5 md:flex-nowrap">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <Objektikon ikon={KeyRound} ton="sigill" storlek={32} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-[0.9375rem] font-semibold text-ink">{text({ sv: "API-nycklar till Snajp CRM", en: "API keys for Snajp CRM" })}</span>
+          <span className="text-[0.875rem] text-ink2">
+            {text({
+              sv: "Låt ert eget CRM eller ett skript skicka och hämta bolag och personer. Nycklarna, adressen och webhooks finns under Synk.",
+              en: "Let your own CRM or a script send and fetch companies and people. The keys, the address and webhooks are under Sync."
+            })}
+          </span>
+        </div>
+      </div>
+      <Button variant="secondary" label={text({ sv: "Till API och nycklar", en: "Go to API and keys" })} icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/synk#api`} />
+    </div>
   );
 }

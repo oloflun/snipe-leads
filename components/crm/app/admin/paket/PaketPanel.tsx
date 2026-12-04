@@ -62,6 +62,7 @@ export function PaketPanel({
   kund,
   oppen,
   stang,
+  oppnaKund,
   kalla,
   andrad,
   laddar
@@ -69,6 +70,8 @@ export function PaketPanel({
   kund: TenantRow | null;
   oppen: boolean;
   stang: () => void;
+  /** Öppnar en annan kund i panelen (en föräldralös kopia pekar på arbetsytans kund). */
+  oppnaKund?: (id: string) => void;
   kalla: Paketkalla;
   /** Läser om kundlistan efter en skrivning. */
   andrad: () => void;
@@ -86,7 +89,7 @@ export function PaketPanel({
   return (
     <Drawer isOpen={oppen} onOpenChange={(o) => !o && stangOmFri()} label={titel} width={520} hasScrim={false}>
       {kund ? (
-        <Innehall key={kund.id} kund={kund} kalla={kalla} andrad={andrad} stang={stangOmFri} satt={setUpptagen} />
+        <Innehall key={kund.id} kund={kund} kalla={kalla} andrad={andrad} stang={stangOmFri} satt={setUpptagen} oppnaKund={oppnaKund} />
       ) : (
         <Layout
           header={<DrawerHeader hasDivider={false} title={laddar ? <Skeleton width={200} height={22} radius="rounded" /> : titel} onOpenChange={(o) => !o && stang()} />}
@@ -114,8 +117,9 @@ function Innehall({
   kalla,
   andrad,
   stang,
-  satt
-}: Readonly<{ kund: TenantRow; kalla: Paketkalla; andrad: () => void; stang: () => void; satt: (b: boolean) => void }>) {
+  satt,
+  oppnaKund
+}: Readonly<{ kund: TenantRow; kalla: Paketkalla; andrad: () => void; stang: () => void; satt: (b: boolean) => void; oppnaKund?: (id: string) => void }>) {
   const { text, locale } = useLocale();
   const pris = usePris();
   const harArbetsyta = kund.products != null;
@@ -311,7 +315,27 @@ function Innehall({
                   <h3 id="paket-val" className="crm-delrubrik">
                     {a("paketEtt", locale)}
                   </h3>
-                  {!harArbetsyta ? (
+                  {!harArbetsyta && kund.arbetsytans_kund ? (
+                    <Banner
+                      status="info"
+                      container="card"
+                      title={text({ sv: `Arbetsytan ligger under ${kund.arbetsytans_kund.namn}`, en: `The workspace is under ${kund.arbetsytans_kund.namn}` })}
+                      description={text({
+                        sv: `Den här kunden är en kopia utan arbetsyta. Paketet och tilläggen ändras under ${kund.arbetsytans_kund.namn}.`,
+                        en: `This customer is a copy without a workspace. The plan and add-ons are changed under ${kund.arbetsytans_kund.namn}.`
+                      })}
+                      endContent={
+                        oppnaKund ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            label={text({ sv: `Öppna ${kund.arbetsytans_kund.namn}`, en: `Open ${kund.arbetsytans_kund.namn}` })}
+                            onClick={() => kund.arbetsytans_kund && oppnaKund(kund.arbetsytans_kund.id)}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  ) : !harArbetsyta ? (
                     <p className="max-w-[62ch] text-[0.875rem] text-ink2">{a("ingenKoppladArbetsyta", locale)}</p>
                   ) : (
                     <>
@@ -375,7 +399,7 @@ function Innehall({
                     </div>
                   ) : (
                     <>
-                      {tillagg.lasfel ? <Banner status={tillagg.saknas ? "warning" : "error"} container="card" title={text({ sv: "Tilläggen går inte att ändra", en: "The add-ons cannot be changed" })} description={text(tillagg.lasfel)} /> : null}
+                      {tillagg.lasfel && !kund.arbetsytans_kund ? <Banner status={tillagg.saknas ? "warning" : "error"} container="card" title={text({ sv: "Tilläggen går inte att ändra", en: "The add-ons cannot be changed" })} description={text(tillagg.lasfel)} /> : null}
                       <ul className="flex flex-col divide-y divide-ink/[0.08]">
                         {addonCatalog.map((spec) => (
                           <li key={spec.key} className="py-3" title={text(spec.why)}>

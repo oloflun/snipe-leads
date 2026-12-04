@@ -104,7 +104,10 @@ _RELATION_ALLMAN = {
     "potentiell kund": "prospekt", "prospects": "prospekt", "leads": "prospekt",
     "samarbetspartner": "partner", "leverantörer": "leverantor",
 }
-_INTE_AKTIV = {"false": True, "0": True, "true": False, "1": False}
+#: Ett aktiv-fält till "raderad". Ord ur exporter och mellanlager räknas också:
+#: förut lästes "Nej" inte alls, och en inaktiv kund synkades som aktiv.
+_INTE_AKTIV = {"false": True, "0": True, "true": False, "1": False,
+               "nej": True, "no": True, "falskt": True, "ja": False, "yes": False, "sant": False}
 
 STANDARD: dict[str, dict[str, dict[str, Any]]] = {
     "generisk": {
@@ -172,7 +175,8 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
             "mobil": ["mobile", "mobil", "mobiltelefon", "mobilnummer", "mobile_phone", "mobilnr", "cell",
                       "cell_phone", "mobiltelefonnummer"],
             "bolag_externt_id": ["company_external_id", "company_id", "bolag_externt_id", "kundnummer", "kundnr",
-                                 "kund_id", "customer_number", "customer_id", "account_id"],
+                                 "kund_id", "customer_number", "customer_id", "account_id",
+                                 "organization_id", "organisation_id"],
             "bolag_orgnr": ["company_org_number", "org_number", "orgnr", "organisationsnummer", "organisationsnr",
                             "organization_number", "company_orgnr", "bolagets_orgnr"],
             "rattslig_grund": ["legal_basis", "rattslig_grund"],
@@ -214,7 +218,10 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
             "epost": "properties.email",
             "telefon": "properties.phone",
             "mobil": "properties.mobilephone",
-            "bolag_externt_id": "properties.associatedcompanyid",
+            # v3 med `associations=companies` bär bolaget där; egenskapen kommer bara när den begärs.
+            "bolag_externt_id": ["properties.associatedcompanyid",
+                                 "associations.companies.results[type=contact_to_company].id",
+                                 "associations.companies.results.0.id"],
             "kontakta_inte": "properties.hs_email_optout",
         },
     },
@@ -227,7 +234,8 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
             "webbplats": "website",
             # v2 har gatan och numret var för sig, v1 har dem som egna fält eller en rad.
             "gatuadress": [{"sammanfoga": ["address.route", "address.street_number"], "skilje": " "},
-                           "address_route", "address.value", "address"],
+                           {"sammanfoga": ["address_route", "address_street_number"], "skilje": " "},
+                           "address.value", "address"],
             "postnr": ["address.postal_code", "address_postal_code"],
             "postort": ["address.locality", "address_locality"],
             "land": ["address.country", "address_country"],
@@ -488,7 +496,8 @@ STANDARD: dict[str, dict[str, dict[str, Any]]] = {
             "orgnr": "OrganisationNumber",
             "momsnr": "VATNumber",
             "epost": "Email",
-            "telefon": ["Phone1", "Phone2"],
+            # Listan (GET /3/customers) har `Phone`, den enskilda kunden Phone1 och Phone2.
+            "telefon": ["Phone1", "Phone", "Phone2"],
             "webbplats": "WWW",
             "gatuadress": "Address1",
             "co": "Address2",
@@ -584,7 +593,9 @@ def _validera_kalla(var: str, kalla: Any, *, djup: int = 0) -> None:
 def gallande_mappning(system: str, egen: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Standardmappningen för systemet med kundens egen ovanpå, fält för fält."""
     grund = STANDARD.get(system) or STANDARD["generisk"]
-    ut = {objekt: dict(grund.get(objekt) or {}) for objekt in OBJEKT}
+    # Ett system utan egen mappning för objektet (personer i Lime Go, Fortnox och
+    # Visma) får den generiska. Förut tolkades ingenting: ingen extern id, inget namn.
+    ut = {objekt: dict(grund.get(objekt) or STANDARD["generisk"][objekt]) for objekt in OBJEKT}
     for objekt, falten in (egen or {}).items():
         if objekt not in ut:
             continue
@@ -799,7 +810,10 @@ def _sann(varde: Any) -> bool:
     """Ett ifyllt värde är sant om det inte uttryckligen säger nej. En
     tidpunkt i `deletedAt` betyder alltså raderad."""
     if isinstance(varde, str):
-        return varde.strip().casefold() not in ("", "false", "0", "nej", "no", "n", "f", "null", "none")
+        # FALSKT och SANT är svensk Excels ja och nej. Förut var FALSKT ett ja: en
+        # rad med `deleted: FALSKT` raderades och `kontakta_inte: FALSKT` spärrades.
+        return varde.strip().casefold() not in ("", "false", "0", "nej", "no", "n", "f", "null", "none",
+                                                "falskt", "falsk", "off", "ej")
     return bool(varde)
 
 
@@ -915,6 +929,7 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
         ut.hoppa_over = True
         return ut
     regler = mappning.get(objekt) or {}
+    post = _packa_upp(post, regler)
     sedda: set[tuple[str, ...]] = set()
 
     eid = _skalar(_los(post, regler.get("externt_id"), sedda))
@@ -1070,6 +1085,39 @@ def mappa(post: Any, objekt: str, mappning: dict[str, dict[str, Any]], *,
     return ut
 
 
+#: Omslag som ett API lägger runt en enskild post: Fortnox svarar GET
+#: /3/customers/{nr} med `{"Customer": {...}}`. Jämförs utan skiftläge.
+_OMSLAG = frozenset({"customer", "company", "account", "organization", "organisation", "contact", "person"})
+
+
+def _sokvagar(kalla: Any):
+    """Sökvägarna en regel (eller en hel mappning) läser."""
+    if isinstance(kalla, str):
+        yield kalla
+    elif isinstance(kalla, list):
+        for del_ in kalla:
+            yield from _sokvagar(del_)
+    elif isinstance(kalla, dict):
+        for k, v in kalla.items():
+            if k not in ("uppslag", "standard", "fast", "skilje", "faktor"):
+                yield from _sokvagar(v)
+
+
+def _packa_upp(post: dict, regler: dict[str, Any]) -> dict:
+    """Posten inuti ett omslag med en enda nyckel, som `{"Customer": {...}}`.
+    Förut blev en sådan post tom. Läser mappningen själv genom omslaget
+    (`Customer.Name`) lämnas posten som den är."""
+    if len(post) != 1:
+        return post
+    ((nyckel, inre),) = post.items()
+    if not (isinstance(nyckel, str) and isinstance(inre, dict) and nyckel.casefold() in _OMSLAG):
+        return post
+    prefix = nyckel.casefold() + "."
+    if any(s.casefold().startswith(prefix) for s in _sokvagar(regler)):
+        return post
+    return inre
+
+
 #: Ord som inleder ett efternamn: "von Essen, Carl" är efternamnet först.
 _NAMNPREFIX = frozenset({"von", "af", "de", "van", "der", "den", "del", "di", "da", "la", "le", "du", "ter", "ten"})
 
@@ -1110,6 +1158,17 @@ _LANDER = {
     "finland": "FI", "suomi": "FI", "tyskland": "DE", "germany": "DE",
     "storbritannien": "GB", "united kingdom": "GB", "uk": "GB",
     "usa": "US", "united states": "US",
+    # ISO 3166 alfa-3 och fler grannländer. Förut sparades "NOR" som land, och
+    # telefon och postnummer tolkades inte som norska utan som okänt land.
+    "nor": "NO", "dnk": "DK", "fin": "FI", "deu": "DE", "gbr": "GB", "isl": "IS", "est": "EE",
+    "lva": "LV", "ltu": "LT", "pol": "PL", "nld": "NL", "bel": "BE", "fra": "FR", "esp": "ES",
+    "ita": "IT", "che": "CH", "aut": "AT", "irl": "IE", "ala": "AX",
+    "island": "IS", "iceland": "IS", "estland": "EE", "estonia": "EE", "lettland": "LV", "latvia": "LV",
+    "litauen": "LT", "lithuania": "LT", "polen": "PL", "poland": "PL", "nederländerna": "NL",
+    "netherlands": "NL", "holland": "NL", "belgien": "BE", "belgium": "BE", "frankrike": "FR",
+    "france": "FR", "spanien": "ES", "spain": "ES", "italien": "IT", "italy": "IT", "schweiz": "CH",
+    "switzerland": "CH", "österrike": "AT", "austria": "AT", "irland": "IE", "ireland": "IE",
+    "åland": "AX", "aland": "AX", "deutschland": "DE",
 }
 
 

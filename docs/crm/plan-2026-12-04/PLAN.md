@@ -246,3 +246,189 @@ Ingen tidsuppskattning står här: jag har inget underlag för en som håller.
 > Sätt igång med planeringsarbetet."
 
 Scrollen (tomrummet under listan) är rättad i commit `640f1cae` och ligger i `development` och i PR 131.
+
+---
+
+## 10. Tillägg 2026-12-04, kväll: Antons svar och den kodande agentens arbetsflöde
+
+### Antons ord
+
+> "Ett tillägg till hjälpagenten: Förslaget om uppdelningen låter rimligt, men jag vill att vi ritar ut
+> arkitekturen för den kodande agenten med ett arbetsflöde som möjliggör ett första arbete, via cloud-
+> session eller liknande, med en egen review-agent och sedan en egen deploy av detta som blir synligt för
+> endast den inloggade kunden för feedback, som antingen eskaleras eller går vidare i ett nytt försök.
+> Svar: Nej, systemet ska automatiskt identifiera och registrera ett bekräftat bokat möte från
+> konversationen och automatiskt skicka en förfrågan om teamsmöte eller vad som tidigare kommunicerats och
+> lösa detta, utan något ytterligare steg från användaren, om eskaleringen är satt till bokat möte är det
+> dit agenten ska driva det och även lösa det logistiska. Ja, våra kunder kräver enkelhet och låg barrier
+> to entry för att undvika churn."
+
+### Vad svaren ändrar i planen
+
+Tolkningen nedan är agentens. De två korta svaren ("Nej", "Ja") är lästa mot de frågor som stod sist i
+agentens meddelande, och nästa agent ska bekräfta tolkningen med Anton innan något byggs på den.
+
+| Beslut i avsnitt 6 | Antons svar | Följd |
+|---|---|---|
+| 3. Eget steg "Vill boka möte" | **Nej.** Inget extra steg för användaren | Systemet avgör självt när ett möte är bekräftat i konversationen, registrerar det med tid och sköter resten. Stegen i gränssnittet behålls som i dag; "Möte bokat" ska betyda att en tid är bekräftad, och det avgör systemet, inte användaren |
+| 8. Får Iris skicka mötesbekräftelse utan godkännande | **Ja, på nivån "Till bokat möte".** "om eskaleringen är satt till bokat möte är det dit agenten ska driva det och även lösa det logistiska" | M4 är inte längre ett sent steg utan målet: på den nivån driver Iris samtalet till en bekräftad tid och skickar själv förfrågan om Teams-möte "eller vad som tidigare kommunicerats". På lägre nivåer är det utkast som i dag. **Leads-regel 17 (uppföljningsmejl är alltid utkast som en människa godkänner) får därmed ett undantag för den nivån: det ska skrivas in i `CLAUDE.md` och `docs/BESLUT.md` med Antons ord innan det byggs** |
+| 7. Teams eller Slack | Teams-möte "eller vad som tidigare kommunicerats" | Mötesformen följer det som sagts i tråden (Teams, telefon, besök, annan länk). M3, kopplingen till kundens kalender, krävs alltså för att M4 ska kunna skapa ett Teams-möte, och blir en förutsättning i stället för ett tillval |
+| 13. Öppen registrering utan mejlverifiering | **Ja, avsiktlig.** "våra kunder kräver enkelhet och låg barrier to entry för att undvika churn" | Hjälpens kunskapsbas ska alltså fortsatt räknas som läsbar utifrån. Koden ligger aldrig där (avsnitt 5 står fast) |
+
+Ordningen M1 till M4 blir därmed: M1 (mötet som post, läst ur tråden), M3 (kalenderkopplingen), M4
+(Iris bokar själv på nivån Till bokat möte), och M2 (kalendervyn) så snart M1 finns. Frågorna 4, 5, 6 i
+avsnitt 6 är fortfarande obesvarade.
+
+**Det som måste redas ut innan M4 byggs** (inte besvarat av Anton, och inte utrett):
+- Vad som räknas som ett **bekräftat** möte: båda parter har sagt ja till samma tid. Ett förslag ("imorgon
+  mellan 09:30 och 12:00") är inte en bekräftelse, och Iris måste då själv välja och bekräfta en tid ur
+  användarens kalender.
+- Vad som händer när klassningen är osäker. Förslag: under en säkerhetsgräns går det till en människa
+  (samma princip som supportens "fail mot människa").
+- Testläget: en testkund skickar ingenting och kopplar ingenting, så M3 och M4 är låsta där.
+- Vem som står som avsändare och vems kalender mötet bokas i när arbetsytan har flera användare.
+
+### Den kodande agenten: arkitektur och arbetsflöde
+
+Utgångspunkten är `docs/PLAN-HJALPRUTAN-2026-11-25.md` del 6 och de tre reglerna i `CLAUDE.md`:
+hjälpen går under sin egen nyckel, kundens text når aldrig en kodande agent direkt, och kundens ja är
+information som inte släpper något. Antons tillägg lägger till tre saker: en egen granskande agent, en
+egen deploy som bara den inloggade kunden ser, och en slinga där kundens återkoppling antingen eskalerar
+eller ger ett nytt försök.
+
+```
+ Kunden i dashboarden
+   │  1. beskriver felet eller önskemålet i hjälprutan
+   ▼
+ Hjälpagenten (kunden snajp-hjalp, funktionsgrafen, lägesbilden H1/H2)
+   │  2. svarar själv om den kan. Annars: skriver ett ÄRENDE med lägesbild
+   ▼
+ Människa hos Snajp (plattformsadmin, Admin-översikten › Felrapporter)
+   │  3. godkänner ett UNDERLAG utan namn, adresser och kunddata   ← regel 2, oförändrad
+   ▼
+ Kodande agent (molnsession, eget arbetsträd, kodgrafen)
+   │  4. första arbetet: en gren `hjalp/<ärende>` från development, med test och bild
+   ▼
+ Granskande agent (egen session, läser bara, får inte ändra)
+   │  5. fynd med scenario → kodande agenten rättar, högst N varv. Underkänt efter N: eskalera
+   ▼
+ Förhandsdeploy (egen Railway-miljö per ärende, eller en flagga per kund i development)
+   │  6. syns BARA för den inloggade kunden som anmälde, märkt "Förhandsvisning av en ändring"
+   ▼
+ Kunden ger återkoppling i samma hjälpruta
+   ├─ "det löste det"  → ärendet märks klart för granskning: en ändringsbegäran mot development
+   │                     väntar på en människas merge (regel 3: kundens ja släpper ingenting)
+   ├─ "inte riktigt"   → nytt varv från steg 3 (människan godkänner det nya underlaget), högst M varv
+   └─ efter M varv, eller vid allt som rör säkerhet, pengar, data eller en annan kund → ESKALERA
+                          till en människa, med hela spåret
+```
+
+**Delarna, och vad var och en kräver:**
+
+| Del | Vad den gör | Finns i dag | Att bygga eller besluta |
+|---|---|---|---|
+| Ärendet | Kundens anmälan med sida, lägesbild och ärendenummer | Felrapporter finns (`plattformsarenden`), synliga på Admin-översikten | Lägesbilden H1/H2 ska följa med |
+| Underlaget | Det en människa godkänt, utan kundens ord | Planens del 6, inte byggd | Formulär i admin: skriv om, godkänn, starta |
+| Kodande agenten | Arbetar i en molnsession mot en egen gren | Inget | Var den körs (Claude Code i molnet eller en GitHub-åtgärd), vilken identitet på GitHub, vilka hemligheter den INTE får (aldrig produktionens, aldrig kunddata), och att den bara når `development`-spegeln genom påhittad data |
+| Kodgrafen | Filer, anrop, ändpunkter, regler | Inget | Genereras ur koden, ligger i repot eller hos den kodande agenten, aldrig i hjälpens kunskapsbas |
+| Granskande agenten | Läser diffen, kör testerna, ger fynd med scenario | Mönstret finns (byggare, granskare, rättare i skillen `bygg-om-app-efter-forlaga`) | Samma modellklass, får inte ändra, och får inte se kundens text |
+| Förhandsdeployen | Ändringen synlig för EN kund | Railway-miljön `crm` visar en gren utan databas | Det svåra: kunden måste se ändringen mot SIN data. Två vägar: (a) en miljö per ärende mot en kopia utan kunddata, då ser kunden inte sin egen data; (b) samma miljö, ändringen bakom en flagga per kund, då måste ändringen in i `development` eller `main` först. Väg (b) kräver en människas merge före kundens test, väg (a) ger en svagare test. **Beslut för Anton** |
+| Återkopplingen | Kundens svar styr nästa varv | Hjälprutan har trådar | Gränserna N och M, och listan över det som alltid eskaleras |
+
+**Det som inte får ändras utan Antons uttryckliga ord:** regel 2 (en människa godkänner underlaget) och
+regel 3 (kundens ja släpper ingenting till `development` eller `main`). Antons beskrivning nämner ingen
+människa mellan kunden och den kodande agenten. Agentens läsning är att reglerna står kvar, eftersom Anton
+skrev att uppdelningen "låter rimligt", men **det ska frågas**: vill Anton att slingan går helt utan
+människa fram till förhandsdeployen, måste regel 2 skrivas om, och då når kundens text en kodande agent.
+
+**Frågor till Anton om arbetsflödet:**
+1. Ska en människa hos Snajp fortfarande godkänna underlaget före varje varv (regel 2)?
+2. Förhandsdeployen: miljö per ärende utan kundens data, eller flagga per kund i den riktiga miljön?
+3. Hur många varv mellan granskare och byggare (N), och hur många varv med kunden (M), innan det eskaleras?
+4. Vilka ändringar får den kodande agenten aldrig röra (förslag: inloggning, betalning, kundisolering,
+   dataskydd, migrationer, promptar och allt som rör en annan kund)?
+5. Var ska den köras, och med vilken GitHub-identitet?
+
+---
+
+## 11. Tillägg 2026-12-04, sent: Antons besked om uppföljningarna och den kodande agenten
+
+### Antons ord
+
+> "Lägg till en notering om att ta bort den projektregeln och se till att uppföljningarna sker automatisk
+> som tidigare, men med en tydligare översikt och inblick från uppdelningen av körningar, tex när
+> autopiloten kör, så ser man hur många nya prospekt den letat fram och kontaktat och hur många
+> återkopplingar. Se till att detta läggs bland de snabbt implementerade punkterna, så att det kan sättas i
+> drift direkt. Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa
+> reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och
+> mergas automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon,
+> anpassa reglerna för att göra det möjligt. Var NOGA med att inkludera mina explicita instruktioner"
+
+### Vad det ändrar
+
+**a. Tolkningarna i avsnitt 10 är bekräftade.** "Nej" gällde ett eget steg "Vill boka möte", och "Ja"
+gällde den öppna registreringen.
+
+**b. Leads-regel 17: meningen om utkast är struken** (`CLAUDE.md`, `docs/BESLUT.md` 2026-12-04).
+Uppföljningarna ska skickas automatiskt "som tidigare". Det som ska byggas, och som Anton vill ha bland de
+snabba punkterna och i drift direkt:
+
+| Del | Vad | Var i koden att börja |
+|---|---|---|
+| Automatiska uppföljningar | Uppföljningen skickas utan att en människa godkänner den, enligt arbetsytans autonominivå | `snajp-support/app/leads/` (uppföljningarnas schemaläggning och `scheduler.py`), `snajp-support/app/api/leads_uppfoljningar.py`, vyn `components/crm/app/iris/` (Uppföljningar). **Ta först reda på vad "som tidigare" var**: läs `git log` för när uppföljningarna gjordes om till utkast, och återställ det beteendet i stället för att bygga nytt |
+| Översikten per körning | För varje körning, och särskilt autopilotens: nya prospekt som letats fram, hur många som kontaktats, och hur många återkopplingar | Körningslistan och körningens sida (`components/crm/app/iris/KorningVy.tsx`, `lib/crm/iris/korning.ts`), autopiloten (`snajp-support/app/leads/autopilot.py`, `lib/crm/iris/autopilot.ts`). Regeln om befintlig yta: talen in i körningens rad och tratt, ingen ny ruta |
+
+Det som fortfarande stoppar ett utskick: ett svar från mottagaren, avslutande utfall, Kontakta inte,
+avregistrering, begränsad behandling, kredittak och **testläget** (en testkund skickar ingenting).
+INV-LEADS-UTKAST-002 (utkastens facit) rörs inte. Rör ändringen en autonominivå eller en AI-grind ska
+PR-mallens AI-fråga besvaras med en mätning.
+
+**Inte utrett:** hur uppföljningarna skickades "tidigare", vilka invarianter och tester som låser dagens
+godkännande, och vad kundernas avtal och informationen till mottagarna säger om automatiska uppföljningar.
+Nästa agent ska läsa det innan den ändrar.
+
+**c. Den kodande agenten: flödet går utan människa.** Avsnitt 10:s bild gäller med två ändringar: steg 3
+(människan som godkänner underlaget) utgår, och mergen är automatisk efter den granskande agentens ja.
+
+```
+ Kunden anmäler i hjälprutan
+   ▼
+ Hjälpagenten svarar själv, eller lämnar ärendet vidare
+   ▼
+ Kodande agent (molnsession): egen gren från development, första arbetet, test och bild
+   ▼
+ Granskande agent: läser diffen, kör testerna, och SER ändringen renderad (bred och telefon)
+   │  underkänt → tillbaka till den kodande agenten, eller eskalera
+   ▼
+ Egen deploy, synlig bara för den inloggade kunden som anmälde
+   ▼
+ Automatisk merge, utan människa
+   ▼
+ Kundens återkoppling: nytt försök, eller eskalering till en människa
+```
+
+Reglerna är anpassade: `CLAUDE.md`, Hjälprutan punkt 4 till 7.
+
+**Det som måste lösas innan det kan byggas** (agentens punkter, inte Antons):
+
+1. **Vart den automatiska mergen går.** Antons ord säger "mergas automatiskt". `main` har ett grenskydd som
+   kräver Antons granskning (code owner), och det är en inställning på GitHub som bara Anton kan ändra.
+   Rimligast läst: grenen mergas till `development`, och `main` följer med nästa release. Fråga.
+2. **"Byggs enbart mot kundens inlogg."** En egen deploy per ärende som kunden loggar in i behöver kundens
+   data för att vara en verklig test. Antingen pekar den mot samma databas (då är det produktionsdata
+   bakom en obeprövad ändring), eller så visas ändringen bakom en flagga för just den kunden i den
+   ordinarie miljön. Det är ett arkitekturval med dataskyddsföljder.
+3. **Kundens text når en kodande agent direkt.** Ett meddelande kan vara skrivet för att styra agenten.
+   Skyddet blir: kundens text behandlas som data och aldrig som instruktion, den granskande agenten ser
+   aldrig kundens text utan bara diffen och resultatet, och en fast lista över det agenten aldrig får röra
+   (inloggning, behörighet, kundisolering, betalning, migrationer, promptar, hemligheter, allt som rör en
+   annan kund). En ändring som rör något på listan eskaleras alltid.
+4. **Dataskyddet.** Kundens ord och lägesbild behandlas då av den kodande agentens leverantör. Det är en ny
+   behandling som ska in i registerförteckningen, och frågan stod redan öppen i
+   `docs/PLAN-HJALPRUTAN-2026-11-25.md` (punkt 2 under öppna frågor).
+5. **Gränserna:** hur många varv innan eskalering, och vem som får larmet.
+
+### Uppdelningen, uppdaterad
+
+**Snabba, i drift direkt:** automatiska uppföljningar med översikten per körning (nytt, överst),
+laddningsskeletten, beskrivningarna på Skriv om-knapparna, och Snajp CRM påslaget för Antons arbetsyta.

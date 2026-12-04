@@ -70,6 +70,12 @@ export type Korning = {
   autopilot?: boolean;
   /** Under målet med alla påfyllnadssteg tömda: körningen vilar och prövas igen en gång per dygn (CLAUDE.md regel 23). */
   vilande?: { sedan: string; skal: string } | null;
+  /**
+   * Körningens leads efter utskicken (Anton 2026-12-04, `GET /leads/korningar/{id}`):
+   * fått ett första mejl, uppföljningar som gått ut, och riktiga svar (autosvar räknas inte).
+   * Saknas i listan och hos en äldre backend.
+   */
+  utskick?: { kontaktade: number; uppfoljningar: number; svar: number } | null;
 };
 
 /** En rad i liggaren (`leads_job_ledger`): Iris-körningar och listjobb. */

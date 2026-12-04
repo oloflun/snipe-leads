@@ -140,10 +140,15 @@ SPARRADE = [
     ("POST", "/api/integrationer", {"namn": "x", "typ": "http"}),
     ("PATCH", "/api/integrationer/00000000-0000-4000-a000-000000000001", {}),
     ("POST", "/api/integrationer/00000000-0000-4000-a000-000000000001/prova", None),
-    ("POST", "/api/crm/nycklar", {"namn": "Mitt CRM", "omfang": ["crm:las"]}),
     ("POST", "/api/sending-domain", {"domain": "exempel.se", "reply_to": "a@exempel.se"}),
     ("POST", "/api/sending-domain/verify", None),
     ("GET", "/api/kvitton/export.csv", None),
+]
+
+#: CRM:ets datavyer är öppna i testläget (Anton 2026-12-04): de gäller kundens egna
+#: system och inget går till prospekt. Webhookleveranser som går av sig själva hålls ändå.
+OPPNA_I_TESTLAGET = [
+    ("POST", "/api/crm/nycklar", {"namn": "Mitt CRM", "omfang": ["crm:las"]}),
     ("POST", "/api/crm/v1/webhooks", {"url": "https://exempel.se/hook", "events": ["company.created"]}),
     ("PATCH", "/api/crm/v1/webhooks/00000000-0000-4000-a000-000000000001", {}),
     ("POST", "/api/crm/v1/webhooks/00000000-0000-4000-a000-000000000001/test", None),
@@ -200,6 +205,22 @@ async def test_testkunden_stoppas_och_vanlig_kund_gar_forbi_sparren(metod, vag, 
     assert detalj.get("meddelande") and (detalj.get("message_en") or detalj.get("message"))
     # Den vanliga kunden får vad vägen än svarar (404, 422 …), aldrig testläget.
     assert not _ar_testlagesfel(forbi), forbi.text
+
+
+@pytest.mark.parametrize(("metod", "vag", "kropp"), OPPNA_I_TESTLAGET)
+async def test_crm_datavyerna_ar_oppna_i_testlaget(metod, vag, kropp, monkeypatch):
+    from app.crm import tillgang
+
+    async def har(*_a, **_k):
+        return True
+
+    monkeypatch.setattr(tillgang, "har_tillgang", har)
+    async with app.router.lifespan_context(app):
+        await _testkund(app.state.storage)
+        async with _klient() as klient:
+            svar = await _anropa(klient, metod, vag, kropp, TESTNYCKEL)
+    # Vad vägen än svarar (201, 404, 422 …), aldrig testläget.
+    assert not _ar_testlagesfel(svar), svar.text
 
 
 async def test_lyft_testkund_gar_forbi_sparren():

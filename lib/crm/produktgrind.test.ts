@@ -115,17 +115,12 @@ test("adressen: en vy under /dashboard/leads eller /dashboard/support visar erbj
 });
 
 test("en agent arbetsytan saknar: EN låst post med erbjudande, inga underposter", () => {
-  // Bara Leads: Support står låst och leder till erbjudandet; Kvitton vilande för kunden.
-  assert.deepEqual(lastaAgenter({ products: ["leads"], isPlatformAdmin: false }), [
-    { produkt: "support", slag: "erbjudande" },
-    { produkt: "bookkeeping", slag: "vilande" }
-  ]);
-  assert.deepEqual(lastaAgenter({ products: ["support"], isPlatformAdmin: false }), [
-    { produkt: "leads", slag: "erbjudande" },
-    { produkt: "bookkeeping", slag: "vilande" }
-  ]);
-  // Båda: bara Kvitton, vilande. Plattformsadmin ser aldrig den vilande som låst (dagens vilandeRoutes).
-  assert.deepEqual(lastaAgenter({ products: ["leads", "support"], isPlatformAdmin: false }), [{ produkt: "bookkeeping", slag: "vilande" }]);
+  // Bara Leads: Support står låst och leder till erbjudandet. Kvitton syns inte alls för en kund,
+  // inte heller mörklagd (Anton 2026-12-04: "Kvitton inte syns alls för kunder").
+  assert.deepEqual(lastaAgenter({ products: ["leads"], isPlatformAdmin: false }), [{ produkt: "support", slag: "erbjudande" }]);
+  assert.deepEqual(lastaAgenter({ products: ["support"], isPlatformAdmin: false }), [{ produkt: "leads", slag: "erbjudande" }]);
+  // Båda: ingen låst post alls. Plattformsadmin ser aldrig den vilande som låst.
+  assert.deepEqual(lastaAgenter({ products: ["leads", "support"], isPlatformAdmin: false }), []);
   assert.deepEqual(lastaAgenter({ products: ["leads"], isPlatformAdmin: true }), [{ produkt: "support", slag: "erbjudande" }]);
   // Den publika demon har aldrig en låst post.
   assert.deepEqual(lastaAgenter({ products: ["leads"], isPlatformAdmin: false, publikDemo: true }), []);

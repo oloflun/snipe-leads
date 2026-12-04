@@ -50,22 +50,14 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, bada, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Kopierbar, Krocklank, Postchip, Prick, Relationsetikett, Skrivknapp, Tabellskelett, tonFor, tonklass, useBestallning, useSkrivratt, useSmal, Vyval, type Ton } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel, RELATIONER, SYSTEMNAMN, crmAnrop, type Anslutning, type Korning, type Relation } from "@/lib/crm/api";
 import { SYNKPULS, avslutar, klara, pagar, useAktuell, useSynklage } from "@/components/crm/app/synklage";
 import { FALTKODER, KORNINGSFEL, ORSAKER, UPPLYSNING, arFel, attRatta, enkelMening, kodtext } from "@/lib/crm/felkoder";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { useNotiser } from "@/components/crm/app/Notiser";
-import { LastITestlage } from "@/components/crm/app/testlage/Last";
-import { useTestlageratt } from "@/components/crm/app/testlage/ratt";
+import { ApiOchNycklar } from "@/components/crm/app/UtvecklareVy";
 import { useLocale, type Localized } from "@/lib/i18n";
-
-/** Synkens skäl i testläget (steg 7): samma mening över den låsta ytan och på Ny anslutning. */
-const SYNK_TESTLAGE: Localized = {
-  sv: "I testläget kopplas inget eget CRM, och ingen synk körs.",
-  en: "In test mode no CRM of your own is connected, and no sync runs."
-};
 
 // ---------------------------------------------------------------------------
 // Ord och räkning
@@ -143,15 +135,18 @@ function Systemplatta({ system, storlek = 40 }: Readonly<{ system: string; storl
  * utfall i klartext; medan något pågår hämtas listan var tredje sekund. Allt
  * kommer ur liggaren i API:t och står kvar efter en omladdning. Körningens panel
  * följer adressen (`?korning=<id>`); `?ny=1` öppnar dialogen Ny anslutning.
+ *
+ * Sedan 2026-12-04 bär Synk också API:t, nycklarna och webhooks (`ApiOchNycklar`, förut sidan
+ * Utvecklare): Anton, "Lägg även innehållet från Utvecklare under Synk och gör allt mer intuitivt".
+ * Ordningen följer arbetet: anslutningen, nyckeln källan skickar med, körningarna som blir av det.
  */
-export function SynkVy({ utvecklarvag = "/dashboard/utvecklare" }: Readonly<{ utvecklarvag?: string }>) {
+export function SynkVy({ publikDemo = false }: Readonly<{ publikDemo?: boolean }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
-  // Läsrollen och kundbesöket skapar och ändrar inga anslutningar (SK-039).
-  // Testläget (docs/crm/TESTLAGE.md § 1.3): inget eget CRM kopplas och ingen synk körs. Ny anslutning stängs med skälet.
-  const skriv = bada(useSkrivratt(), useTestlageratt(SYNK_TESTLAGE));
-  const testlagebas = useNotiser().bas;
+  // Läsrollen och kundbesöket skapar och ändrar inga anslutningar (SK-039). Testläget låser inget här
+  // sedan 2026-12-04 (Anton): anslutningen och synken gäller kundens eget system.
+  const skriv = useSkrivratt();
   const params = useSearchParams();
   const adressensKorning = params?.get("korning") ?? null;
   // Panelen följer adressen men hålls också i eget läge: replaceState når inte
@@ -384,8 +379,7 @@ export function SynkVy({ utvecklarvag = "/dashboard/utvecklare" }: Readonly<{ ut
           <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
         </div>
       ) : (
-        <LastITestlage bas={testlagebas} vad={SYNK_TESTLAGE}>
-        <div className="flex flex-col gap-8 pt-4">
+        <div className="flex flex-col gap-8 pt-4 pb-8">
           {/* Anslutningarna */}
           <section aria-labelledby="crm-anslutningar" className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
@@ -415,13 +409,13 @@ export function SynkVy({ utvecklarvag = "/dashboard/utvecklare" }: Readonly<{ ut
                   icon={<Icon icon={Unplug} size="lg" color="secondary" />}
                   title={text({ sv: "Ingen anslutning än", en: "No connection yet" })}
                   description={text({
-                    sv: "En anslutning är en källa, till exempel ert CRM. Skapa den här, hämta en nyckel under Utvecklare och låt källan skicka sina bolag.",
-                    en: "A connection is a source, for example your CRM. Create it here, get a key under Developers and let the source send its companies."
+                    sv: "En anslutning är en källa, till exempel ert CRM. Skapa den här, skapa en nyckel under API och nycklar nedan och låt källan skicka sina bolag.",
+                    en: "A connection is a source, for example your CRM. Create it here, create a key under API and keys below and let the source send its companies."
                   })}
                   actions={
                     <>
                       {nyAnslutning}
-                      <Button variant="secondary" label={text({ sv: "Till Utvecklare", en: "Go to Developers" })} href={utvecklarvag} />
+                      <Button variant="secondary" label={text({ sv: "Till API och nycklar", en: "Go to API and keys" })} href="#api" />
                     </>
                   }
                 />
@@ -534,8 +528,9 @@ export function SynkVy({ utvecklarvag = "/dashboard/utvecklare" }: Readonly<{ ut
               )}
             </div>
           </section>
+
+          <ApiOchNycklar publikDemo={publikDemo} />
         </div>
-        </LastITestlage>
       )}
 
       <Korningspanel korning={oppen} laddar={korningId != null && oppen == null} anslutning={oppen ? (perId[oppen.connection_id ?? ""] ?? null) : null} stang={() => sattKorning(null)} />
