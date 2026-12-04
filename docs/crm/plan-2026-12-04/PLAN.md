@@ -348,3 +348,87 @@ människa fram till förhandsdeployen, måste regel 2 skrivas om, och då når k
 4. Vilka ändringar får den kodande agenten aldrig röra (förslag: inloggning, betalning, kundisolering,
    dataskydd, migrationer, promptar och allt som rör en annan kund)?
 5. Var ska den köras, och med vilken GitHub-identitet?
+
+---
+
+## 11. Tillägg 2026-12-04, sent: Antons besked om uppföljningarna och den kodande agenten
+
+### Antons ord
+
+> "Lägg till en notering om att ta bort den projektregeln och se till att uppföljningarna sker automatisk
+> som tidigare, men med en tydligare översikt och inblick från uppdelningen av körningar, tex när
+> autopiloten kör, så ser man hur många nya prospekt den letat fram och kontaktat och hur många
+> återkopplingar. Se till att detta läggs bland de snabbt implementerade punkterna, så att det kan sättas i
+> drift direkt. Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa
+> reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och
+> mergas automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon,
+> anpassa reglerna för att göra det möjligt. Var NOGA med att inkludera mina explicita instruktioner"
+
+### Vad det ändrar
+
+**a. Tolkningarna i avsnitt 10 är bekräftade.** "Nej" gällde ett eget steg "Vill boka möte", och "Ja"
+gällde den öppna registreringen.
+
+**b. Leads-regel 17: meningen om utkast är struken** (`CLAUDE.md`, `docs/BESLUT.md` 2026-12-04).
+Uppföljningarna ska skickas automatiskt "som tidigare". Det som ska byggas, och som Anton vill ha bland de
+snabba punkterna och i drift direkt:
+
+| Del | Vad | Var i koden att börja |
+|---|---|---|
+| Automatiska uppföljningar | Uppföljningen skickas utan att en människa godkänner den, enligt arbetsytans autonominivå | `snajp-support/app/leads/` (uppföljningarnas schemaläggning och `scheduler.py`), `snajp-support/app/api/leads_uppfoljningar.py`, vyn `components/crm/app/iris/` (Uppföljningar). **Ta först reda på vad "som tidigare" var**: läs `git log` för när uppföljningarna gjordes om till utkast, och återställ det beteendet i stället för att bygga nytt |
+| Översikten per körning | För varje körning, och särskilt autopilotens: nya prospekt som letats fram, hur många som kontaktats, och hur många återkopplingar | Körningslistan och körningens sida (`components/crm/app/iris/KorningVy.tsx`, `lib/crm/iris/korning.ts`), autopiloten (`snajp-support/app/leads/autopilot.py`, `lib/crm/iris/autopilot.ts`). Regeln om befintlig yta: talen in i körningens rad och tratt, ingen ny ruta |
+
+Det som fortfarande stoppar ett utskick: ett svar från mottagaren, avslutande utfall, Kontakta inte,
+avregistrering, begränsad behandling, kredittak och **testläget** (en testkund skickar ingenting).
+INV-LEADS-UTKAST-002 (utkastens facit) rörs inte. Rör ändringen en autonominivå eller en AI-grind ska
+PR-mallens AI-fråga besvaras med en mätning.
+
+**Inte utrett:** hur uppföljningarna skickades "tidigare", vilka invarianter och tester som låser dagens
+godkännande, och vad kundernas avtal och informationen till mottagarna säger om automatiska uppföljningar.
+Nästa agent ska läsa det innan den ändrar.
+
+**c. Den kodande agenten: flödet går utan människa.** Avsnitt 10:s bild gäller med två ändringar: steg 3
+(människan som godkänner underlaget) utgår, och mergen är automatisk efter den granskande agentens ja.
+
+```
+ Kunden anmäler i hjälprutan
+   ▼
+ Hjälpagenten svarar själv, eller lämnar ärendet vidare
+   ▼
+ Kodande agent (molnsession): egen gren från development, första arbetet, test och bild
+   ▼
+ Granskande agent: läser diffen, kör testerna, och SER ändringen renderad (bred och telefon)
+   │  underkänt → tillbaka till den kodande agenten, eller eskalera
+   ▼
+ Egen deploy, synlig bara för den inloggade kunden som anmälde
+   ▼
+ Automatisk merge, utan människa
+   ▼
+ Kundens återkoppling: nytt försök, eller eskalering till en människa
+```
+
+Reglerna är anpassade: `CLAUDE.md`, Hjälprutan punkt 4 till 7.
+
+**Det som måste lösas innan det kan byggas** (agentens punkter, inte Antons):
+
+1. **Vart den automatiska mergen går.** Antons ord säger "mergas automatiskt". `main` har ett grenskydd som
+   kräver Antons granskning (code owner), och det är en inställning på GitHub som bara Anton kan ändra.
+   Rimligast läst: grenen mergas till `development`, och `main` följer med nästa release. Fråga.
+2. **"Byggs enbart mot kundens inlogg."** En egen deploy per ärende som kunden loggar in i behöver kundens
+   data för att vara en verklig test. Antingen pekar den mot samma databas (då är det produktionsdata
+   bakom en obeprövad ändring), eller så visas ändringen bakom en flagga för just den kunden i den
+   ordinarie miljön. Det är ett arkitekturval med dataskyddsföljder.
+3. **Kundens text når en kodande agent direkt.** Ett meddelande kan vara skrivet för att styra agenten.
+   Skyddet blir: kundens text behandlas som data och aldrig som instruktion, den granskande agenten ser
+   aldrig kundens text utan bara diffen och resultatet, och en fast lista över det agenten aldrig får röra
+   (inloggning, behörighet, kundisolering, betalning, migrationer, promptar, hemligheter, allt som rör en
+   annan kund). En ändring som rör något på listan eskaleras alltid.
+4. **Dataskyddet.** Kundens ord och lägesbild behandlas då av den kodande agentens leverantör. Det är en ny
+   behandling som ska in i registerförteckningen, och frågan stod redan öppen i
+   `docs/PLAN-HJALPRUTAN-2026-11-25.md` (punkt 2 under öppna frågor).
+5. **Gränserna:** hur många varv innan eskalering, och vem som får larmet.
+
+### Uppdelningen, uppdaterad
+
+**Snabba, i drift direkt:** automatiska uppföljningar med översikten per körning (nytt, överst),
+laddningsskeletten, beskrivningarna på Skriv om-knapparna, och Snajp CRM påslaget för Antons arbetsyta.

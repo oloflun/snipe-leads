@@ -58,10 +58,11 @@ Anton har inte sagt "bygg". Han har bett om planering, gett tre svar, och bett o
 Gör uppdelningen till ditt första leverabel, som ett förslag Anton kan säga ja till rad för rad. Underlag 3
 har grundorsak, filer och textförslag. Agentens egen första sortering, som du ska pröva mot koden:
 
-**Snabba (en fil eller ett fåtal, ingen ny datamodell, inget beslut som saknas):**
+**Snabba (Anton vill ha dem i drift direkt):**
 
 | Rättning | Var | Varför den är snabb | Se upp |
 |---|---|---|---|
+| **Automatiska uppföljningar med översikt per körning** (Antons besked 2026-12-04, sent: överst bland de snabba) | Planens avsnitt 11 b. Uppföljningarnas schemaläggning under `snajp-support/app/leads/`, `snajp-support/app/api/leads_uppfoljningar.py`, autopiloten (`snajp-support/app/leads/autopilot.py`), körningens sida (`components/crm/app/iris/KorningVy.tsx`) | Anton: "som tidigare". Återställ det tidigare beteendet i stället för att bygga nytt, och lägg talen i körningens befintliga rad | **Inte utrett:** hur det fungerade tidigare, vilka tester som låser dagens godkännande. Läs `git log` först. Testläget, Kontakta inte, avregistrering och svar stoppar fortfarande utskick. Rör en autonomigrind: mät före och efter |
 | Laddningsskeletten syns knappt (fel 5) | `lib/crm/astryx/snajp.css` (`--color-skeleton`, 8 % bläck, vilar på opacitet 0,25) | Ett värde i temat rör alla vyer | Det enda felet som bara finns i det nya gränssnittet. Ska ses i bild, ljust och mörkt, bred och telefon. Väntetiden i sig är inte mätt |
 | Beskrivning på Skriv om-knapparna (fel 2) | `components/crm/app/iris/Utkastredigerare.tsx` (rad ~495 och ~758), `components/crm/app/kundtjanst/Arende.tsx` | Ett tips per knapp; vad varje knapp gör och ett textförslag står i underlag 3 | Tvåspråkigt (`text({ sv, en })`). På telefon går det inte att hovra: fråga Anton hur beskrivningen ska nås där |
 | Snajps egna utskick märks som automatiska (del av fel 3) | `snajp-support/app/jobs/trial_paminnare.py` | En header | **Inte ensam:** med bara headern göms mejlet som "inte relaterat", tvärtemot vad Anton vill. Hör ihop med eskaleringsregeln nedan |
@@ -87,7 +88,20 @@ har grundorsak, filer och textförslag. Agentens egen första sortering, som du 
 | Hjälpagenten: lägesbild H1 och H2, funktionsgrafen | 5 | Beslut 12 (Anton: uppdelningen "låter rimligt") |
 | Den kodande agenten med granskare och förhandsdeploy | 10 | Fem frågor i avsnitt 10 |
 
-### 3.2 Tolkningar du ska bekräfta med Anton innan du bygger på dem
+### 3.2 Tolkningarna är avgjorda (Antons besked 2026-12-04, sent)
+
+Anton: "Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa reglerna
+därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och mergas
+automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon, anpassa
+reglerna för att göra det möjligt."
+
+- "Nej" gällde ett eget steg "Vill boka möte": inget sådant steg.
+- "Ja" gällde den öppna registreringen: den är avsiktlig.
+- Den kodande agentens flöde går **utan människa**: reglerna 2 och 3 under Hjälprutan gäller inte längre
+  för det flödet (`CLAUDE.md`, punkt 4 till 7). Fem saker måste lösas innan det byggs: planens avsnitt 11 c.
+- Leads-regel 17: meningen om att uppföljningsmejl alltid är utkast är struken.
+
+Texten nedan är den ursprungliga, sparad som historik:
 
 Antons senaste meddelande innehöll två korta svar. Agentens läsning står i planens avsnitt 10, och den är
 en tolkning:
@@ -166,6 +180,16 @@ Läs dem som de står. Sammanfattningar ovan är agentens.
   med allt relevant kontext från denna session och alla mina instruktioner kopplat till detta till nästa
   agent. Be den även dela upp de snabbaste fixarna som kan implementeras snabbt, mot de större delarna, ta
   med namnen och sökvägarna för alla referensbilder"
+
+**2026-12-04, sent, om uppföljningarna och den kodande agenten:**
+- "Lägg till en notering om att ta bort den projektregeln och se till att uppföljningarna sker automatisk
+  som tidigare, men med en tydligare översikt och inblick från uppdelningen av körningar, tex när
+  autopiloten kör, så ser man hur många nya prospekt den letat fram och kontaktat och hur många
+  återkopplingar. Se till att detta läggs bland de snabbt implementerade punkterna, så att det kan sättas i
+  drift direkt. Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa
+  reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och
+  mergas automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon,
+  anpassa reglerna för att göra det möjligt. Var NOGA med att inkludera mina explicita instruktioner"
 
 **Stående, från tidigare i sessionen och ur projektreglerna:**
 - Anton mergar själv. Ingen PR mergas av en agent, inte ens mellan arbetsgrenar.

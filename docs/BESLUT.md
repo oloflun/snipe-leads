@@ -9,6 +9,51 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Uppföljningar skickas automatiskt, och den kodande agenten arbetar utan människa (Anton)
+
+**Antons ord**, efter planen `docs/crm/plan-2026-12-04/PLAN.md`:
+
+> "Lägg till en notering om att ta bort den projektregeln och se till att uppföljningarna sker automatisk
+> som tidigare, men med en tydligare översikt och inblick från uppdelningen av körningar, tex när
+> autopiloten kör, så ser man hur många nya prospekt den letat fram och kontaktat och hur många
+> återkopplingar. Se till att detta läggs bland de snabbt implementerade punkterna, så att det kan sättas i
+> drift direkt. Du tolkade de 2 första korrekt, men jag vill ha flödet precis som jag beskrev det, anpassa
+> reglerna därefter. Nej, en egen branch och deploy med ändringen byggs enbart mot kundens inlogg och
+> mergas automatiskt UTAN människa, efter review av en agent som sett verifierat ändringen med sina ögon,
+> anpassa reglerna för att göra det möjligt. Var NOGA med att inkludera mina explicita instruktioner"
+
+Tidigare samma dag, om mötena och hjälpagenten (hela texten i planens avsnitt 10):
+
+> "Nej, systemet ska automatiskt identifiera och registrera ett bekräftat bokat möte från konversationen
+> och automatiskt skicka en förfrågan om teamsmöte eller vad som tidigare kommunicerats och lösa detta,
+> utan något ytterligare steg från användaren, om eskaleringen är satt till bokat möte är det dit agenten
+> ska driva det och även lösa det logistiska. Ja, våra kunder kräver enkelhet och låg barrier to entry för
+> att undvika churn."
+
+**Vad som beslutats:**
+
+1. **Meningen i Leads-regel 17 om att uppföljningsmejl alltid är utkast stryks.** Uppföljningarna skickas
+   automatiskt som tidigare. I stället för godkännandet ska det finnas en tydligare översikt, uppdelad per
+   körning: hur många nya prospekt som letats fram, hur många som kontaktats och hur många
+   återkopplingar som gjorts, till exempel när autopiloten kör. Det ska ligga bland de snabba punkterna
+   och sättas i drift direkt.
+2. **Agentens två tolkningar var rätt:** inget eget steg "Vill boka möte" (systemet avgör självt när ett
+   möte är bekräftat och sköter logistiken), och den öppna registreringen utan mejlverifiering är avsiktlig.
+3. **Den kodande agentens flöde går utan människa:** egen gren, egen deploy som bara den inloggade kunden
+   ser, granskning av en agent som sett ändringen med egna ögon, och automatisk merge. Reglerna 2 och 3
+   under Hjälprutan i `CLAUDE.md` gäller inte längre för det flödet.
+
+**I koden:** ingenting är ändrat. `CLAUDE.md` bär ändringarna (Leads-regel 17 och Hjälprutan punkt 4 till
+7), och planen avsnitt 11 säger vad som ska byggas och vad som är oklart.
+
+**Agentens reservationer, som Anton inte tagit ställning till:** grenskyddet på `main` kräver i dag Antons
+granskning och går inte att kringgå från koden; kundens text når nu en kodande agent direkt, så ett
+illasinnat meddelande kan försöka styra den (granskaren och en lista över det agenten aldrig får röra är
+skyddet); och utskick utan godkännande ökar risken att fel mejl når fel mottagare, vilket översikten visar
+i efterhand men inte hindrar.
+
+---
+
 ## 2026-12-03 — Det nya gränssnittet tar över /dashboard och /admin, och testkunden får ett eget läge (Anton)
 
 **Antons ord**, efter att ha sett att supporten och adminytan inte gick att se någonstans:
