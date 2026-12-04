@@ -108,9 +108,11 @@ LISTRAD_UPPDATERBARA = (
     # Migration 108 och 110: Processa om (leads/omprova.py) och kopplingen
     # till radens prospekt.
     "orgnr", "webbniva", "webbrevision", "kallor", "processad_at", "prospect_id",
+    # Migration 190: efterkontrollens spår (P8, app/leads/efterkontroll.py).
+    "kontaktspar", "efterkontroll_at",
 )
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
-LISTRAD_JSONB = ("webbrevision", "kallor")
+LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
@@ -1649,6 +1651,39 @@ class Storage(Protocol):
     async def markera_listrad_flyttad(self, tenant_id: str, item_id: str, *, signal_detalj: str) -> None:
         """Raden blev ett prospekt. Den raderas aldrig (Antons beslut
         2026-10-07) men döljs: `signal='flyttad'` och var den hamnade."""
+        ...
+
+    # -- Efterkontrollen (P8, migration 190) -----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
+        av id:na), `efterkontroll_at = now()`, och de kontaktfält kontrollen
+        hittat (`website`, `contact_email`, `contact_phone`; bara satta
+        värden, ett befintligt skrivs aldrig över med tomt). Ett id i fel
+        form är en rad som inte finns: ingenting skrivs."""
+        ...
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, limit: int
+    ) -> list[dict[str, Any]]:
+        """Det dagliga svepets rader: skarpa ringprospekt (inte arkiverade,
+        inte avslutade) och listspårets rader (`signal` listspar eller ring,
+        i en lista som inte är en provkörning) som aldrig kontrollerats eller
+        kontrollerades före `aldre_an`. Aldrig kontrollerade först. Varje rad
+        bär `typ` ('prospekt' eller 'listrad') och `id`."""
+        ...
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        """Rader det dagliga svepet (`kontaktspar.nar = 'dagligt'`)
+        kontrollerat sedan `sedan`: dagstaket överlever en omstart."""
         ...
 
     async def spara_listutkast(

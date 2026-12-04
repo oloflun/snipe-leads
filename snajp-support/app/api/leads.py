@@ -2862,6 +2862,13 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         await storage.spara_bedomning(
             tenant_id, prospect["id"], bedomning={"jev": {"triage": bolag["jev_triage"]}}
         )
+    if isinstance(bolag.get("kontaktspar"), dict):
+        # Efterkontrollens spår (P8, migration 190) följer bolaget till
+        # prospektet. Ett fel här får inte fälla körningen.
+        try:
+            await storage.spara_kontaktspar(tenant_id, prospect_id=prospect["id"], spar=bolag["kontaktspar"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Kontaktspåret kunde inte sparas för %s", prospect["id"])
     if isinstance(bolag.get("webbrevision"), dict) and await webbpool.far_se(storage, tenant_id):
         # Bara hos en kund som får se bedömningen (CLAUDE.md 2026-10-08).
         # Sidbedömningen från en webbpoollista (plan 2026-10-08) följer med,
