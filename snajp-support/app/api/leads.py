@@ -2580,8 +2580,21 @@ async def approve_queue_item(
     if skal and utfall in ("blocked", "awaiting_review", "sandfel"):
         besked = f"{besked}: {skal}"
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
+    # Kravet bakom ett stopp som beror på kundens uppgifter (P1 Redo att skicka,
+    # app/leads/beredskap.py): felraden länkar till fältet som åtgärdar det.
+    krav = None
+    if utfall in ("blocked", "awaiting_review"):
+        from ..leads.beredskap import krav_ur_grindar, kravsvar
+
+        post = await request.app.state.storage.get_send_queue_item(tenant["tenant_id"], item_id) or {}
+        grindar = post.get("gate_checks") or {}
+        if isinstance(grindar, str):
+            import json
+
+            grindar = json.loads(grindar)
+        krav = kravsvar(krav_ur_grindar(grindar))
     # `skal` för sig: listans massutskick grupperar stoppen per orsak.
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal, "krav": krav}
 
 
 @router.post("/api/leads/queue/schemalagg")

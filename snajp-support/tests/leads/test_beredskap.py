@@ -88,7 +88,7 @@ async def test_avsandare_och_svarsvag_beskrivs_arligt_utan_att_stoppa():
     svar = await b.utskicksberedskap(storage, tid)
     avs, svarsvag = _krav(svar, "avsandare"), _krav(svar, "svarsvag")
     assert avs["uppfyllt"] is False and avs["stoppar"] is None and avs["atgardas_av"] == "snajp"
-    assert "Snajps gemensamma adress" in avs["lage"]["sv"]
+    assert "Snajps gemensamma avsändaradress" in avs["lage"]["sv"]
     assert svarsvag["uppfyllt"] is False and svarsvag["stoppar"] is None
 
     storage._sending_domains = {tid: {"status": "verified", "from_local_part": "hej", "sending_domain": "kund.test", "reply_to": None}}
@@ -142,13 +142,25 @@ async def test_api_svarar_med_kundens_krav():
     app.include_router(api.router)
     app.state.storage = storage = MemoryStorage()
     tenant = await storage.create_tenant(slug="kund-ab12cd34", name="Exempelbolaget AB", kraver_avtal=False)
+    tid = tenant["id"]
     nyckel = f"snajp_live_{uuid.uuid4().hex}"
-    await storage.create_api_key(tenant["id"], tenant_name=tenant["name"], raw_key=nyckel)
+    await storage.create_api_key(tid, tenant_name=tenant["name"], raw_key=nyckel)
+    from datetime import datetime, timezone
+
+    prospekt = await storage.create_prospect(tid, company_name="Mottagaren AB", contact_email="anna.svensson@kund.test")
+    trad = await storage.ensure_outreach_thread(tid, prospect_id=prospekt["id"])
+    ko = await storage.queue_outreach_message(
+        tid, thread_id=trad["id"], body="Hej Anna", subject="Hej",
+        humanizer_variant="snajp:humanizer-svenska", scheduled_at=datetime.now(timezone.utc),
+    )
+    ko_id = ko["queue_item"]["id"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel}) as klient:
-        svar = await klient.get("/api/leads/beredskap", params={"mottagare": "anna@kund.test"})
+        utan = await klient.get("/api/leads/beredskap")
+        med = await klient.get("/api/leads/beredskap", params={"ko": ko_id})
+        okand = await klient.get("/api/leads/beredskap", params={"ko": "finns-inte"})
         utan_nyckel = await AsyncClient(transport=ASGITransport(app=app), base_url="http://test").get("/api/leads/beredskap")
-    assert svar.status_code == 200
-    data = svar.json()
-    assert data["redo"] is True
-    assert _krav(data, "policylank")["galler"] is True
+    assert utan.status_code == 200 and utan.json()["redo"] is True
+    assert _krav(utan.json(), "policylank")["galler"] is None
+    assert _krav(med.json(), "policylank")["galler"] is True
+    assert _krav(okand.json(), "policylank")["galler"] is None
     assert utan_nyckel.status_code in (401, 403)

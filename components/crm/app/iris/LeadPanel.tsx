@@ -688,7 +688,7 @@ export function LeadPanel({
                         )
                       ) : null}
 
-                      {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} /> : null}
+                      {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} bas={bas} /> : null}
 
                       {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} test={test} bas={bas} /> : null}
 

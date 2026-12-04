@@ -84,18 +84,29 @@ def policy_url_ur(text: str) -> str:
 @router.get("/api/leads/beredskap")
 async def beredskap(
     request: Request,
-    mottagare: str | None = Query(default=None, max_length=320),
+    ko: str | None = Query(default=None, max_length=64),
     tenant: dict = Depends(require_tenant),
 ) -> dict:
-    """Kraven för kundens utskick. Med `mottagare` säger varje krav i `galler`
-    om det stoppar just den adressen."""
-    adress = (mottagare or "").strip() or None
-    return await utskicksberedskap(
-        request.app.state.storage,
-        tenant["tenant_id"],
-        slug=testlage.slug_ur(tenant),
-        mottagare=adress,
-    )
+    """Kraven för kundens utskick. Med `ko` (en köpost i granskningskön) säger
+    varje krav i `galler` om det stoppar just det utkastets mottagare.
+
+    Köpostens id och inte adressen: mottagarens adress ska inte stå i en
+    adressrad som hamnar i åtkomstloggar. En köpost som inte finns hos kunden
+    ger beredskapen utan mottagare."""
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    adress = None
+    if ko and ko.strip():
+        from ..leads import svarsadress
+
+        try:
+            post = await storage.get_send_queue_item(tid, ko.strip())
+        except Exception:  # noqa: BLE001 — ett id som inte är ett uuid
+            post = None
+        if post and post.get("thread_id"):
+            trad = await storage.get_outreach_thread(tid, post["thread_id"])
+            adress = svarsadress.mottagare(trad) or None
+    return await utskicksberedskap(storage, tid, slug=testlage.slug_ur(tenant), mottagare=adress)
 
 
 @router.get("/api/kunduppgifter")

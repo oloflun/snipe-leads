@@ -221,6 +221,26 @@ def _krav(
     }
 
 
+def kravsvar(par: Sparrkrav | None) -> dict[str, Any] | None:
+    """Kravet bakom ett stopp, i svaret från Godkänn och skicka: nyckeln,
+    rubriken och vägen till fältet. Felraden i listan länkar dit. None när
+    stoppet inte beror på kundens uppgifter."""
+    if par is None:
+        return None
+    k = KRAV[par.krav]
+    return {
+        "nyckel": k.nyckel,
+        "rubrik": _sprak(k.rubrik),
+        "atgard": (
+            {"etikett": _sprak(k.atgard), "sektion": k.sektion, "flik": k.flik, "ankare": k.ankare}
+            if k.atgard and k.sektion
+            else None
+        ),
+        "atgardas_av": k.atgardas_av,
+        "falt": k.falt,
+    }
+
+
 def _ar_personlig(adress: str) -> bool:
     from .sources.base import Prospect
 
@@ -267,24 +287,24 @@ async def utskicksberedskap(
         )))
     elif ar_platshallarnamn(namn):
         krav.append(_krav("foretagsnamn", uppfyllt=False, stoppar=None, galler=False, lage=(
-            f"Foten säger \"{namn}\". Skriv in bolagets riktiga namn så att mottagaren ser vem som skriver.",
-            f"The footer says \"{namn}\". Enter the company's real name so the recipient sees who is writing.",
+            f"Foten under leadsmejlen säger \"{namn}\" som företagsnamn. Skriv in bolagets riktiga namn så att mottagaren ser vem som skriver.",
+            f"The footer of your lead emails gives \"{namn}\" as the company name. Enter the company's real name so the recipient sees who is writing.",
         )))
     else:
         krav.append(_krav("foretagsnamn", uppfyllt=True, galler=galler(ALLA, True), lage=(
-            f"Foten säger \"{namn}\".", f"The footer says \"{namn}\".",
+            f"Foten under leadsmejlen säger \"{namn}\" som företagsnamn.", f"The footer of your lead emails gives \"{namn}\" as the company name.",
         )))
 
     # Policylänken (regel 2, bara vid en personlig adress).
     policy = str(tenant.get("policy_url") or "").strip()
     if policy:
         krav.append(_krav("policylank", uppfyllt=True, galler=galler(PERSONLIG, True), lage=(
-            f"Foten länkar till {policy}.", f"The footer links to {policy}.",
+            f"Foten under leadsmejlen länkar till er integritetspolicy: {policy}.", f"The footer of your lead emails links to your privacy policy: {policy}.",
         )))
     else:
         krav.append(_krav("policylank", uppfyllt=False, galler=galler(PERSONLIG, False), lage=(
-            "Länken saknas. Mejl till en namngiven person stoppas tills den finns, eftersom mottagaren har rätt att läsa hur ni behandlar uppgifterna. Mejl till adresser som info@ går ut.",
-            "The link is missing. Emails to a named person are stopped until it is there, because the recipient has the right to read how you handle their data. Emails to addresses like info@ go out.",
+            "Länken till er integritetspolicy saknas. Leadsmejl till en namngiven person stoppas tills den finns, eftersom mottagaren har rätt att läsa hur ni behandlar uppgifterna. Mejl till adresser som info@ går ut.",
+            "The link to your privacy policy is missing. Lead emails to a named person are stopped until it is there, because the recipient has the right to read how you handle their data. Emails to addresses like info@ go out.",
         )))
 
     # Testläget: inget skickas (scheduler, api/leads.py: testlage.sparr).
@@ -314,12 +334,12 @@ async def utskicksberedskap(
     if verifierad:
         fran = f"{domancfg['from_local_part']}@{domancfg['sending_domain']}"
         krav.append(_krav("avsandare", uppfyllt=True, galler=galler(None, True), lage=(
-            f"Mejlen går från {fran}.", f"The emails go from {fran}.",
+            f"Leadsmejlen går från {fran}.", f"Your lead emails go from {fran}.",
         )))
     else:
         krav.append(_krav("avsandare", uppfyllt=False, galler=galler(None, False), lage=(
-            "Mejlen går från Snajps gemensamma adress, med ert företagsnamn i foten. Vill ni skicka från er egen domän ordnar Snajp det med er.",
-            "The emails go from Snajp's shared address, with your company name in the footer. If you want to send from your own domain, Snajp sets it up with you.",
+            "Leadsmejlen går från Snajps gemensamma avsändaradress, med ert företagsnamn i foten. Vill ni skicka från er egen domän ordnar Snajp det med er.",
+            "Your lead emails go from Snajp's shared sender address, with your company name in the footer. If you want to send from your own domain, Snajp sets it up with you.",
         )))
 
     # Svarsvägen: aktiv brevlåda (leads först), annars domänens reply_to.
@@ -338,12 +358,12 @@ async def utskicksberedskap(
         svar_till = str(domancfg["reply_to"])
     if svar_till:
         krav.append(_krav("svarsvag", uppfyllt=True, galler=galler(None, True), lage=(
-            f"Svaren går till {svar_till} och syns i Snajp.", f"Replies go to {svar_till} and show in Snajp.",
+            f"Svaren på leadsmejlen går till {svar_till} och syns i Snajp.", f"Replies to your lead emails go to {svar_till} and show in Snajp.",
         )))
     else:
         krav.append(_krav("svarsvag", uppfyllt=False, galler=galler(None, False), lage=(
-            "Ingen inkorg är kopplad. Svaren går till avsändaradressen och syns inte hos er förrän en inkorg är kopplad.",
-            "No mailbox is connected. Replies go to the sender address and do not show for you until a mailbox is connected.",
+            "Ingen inkorg är kopplad. Svaren på leadsmejlen går till avsändaradressen och syns inte i Snajp förrän en inkorg är kopplad.",
+            "No mailbox is connected. Replies to your lead emails go to the sender address and do not show in Snajp until a mailbox is connected.",
         )))
 
     # Signaturen: en rekommendation, ingen spärr.
@@ -356,12 +376,12 @@ async def utskicksberedskap(
 
     if normalisera_signatur(installningar.get("signatur")):
         krav.append(_krav("signatur", uppfyllt=True, galler=galler(None, True), lage=(
-            "Signaturen läggs under varje mejl.", "The signature is added below every email.",
+            "Er signatur läggs under varje leadsmejl.", "Your signature is added below every lead email.",
         )))
     else:
         krav.append(_krav("signatur", uppfyllt=False, galler=galler(None, False), lage=(
-            "Ingen signatur. Mejlen slutar med texten och foten. Ett namn och ett telefonnummer gör det lättare att svara.",
-            "No signature. The emails end with the text and the footer. A name and a phone number make it easier to reply.",
+            "Leadsmejlen har ingen signatur. De slutar med texten och foten. Ett namn och ett telefonnummer under texten gör det lättare att svara.",
+            "Your lead emails have no signature. They end with the text and the footer. A name and a phone number below the text make it easier to reply.",
         )))
 
     # Autopilotens läge: bara information.

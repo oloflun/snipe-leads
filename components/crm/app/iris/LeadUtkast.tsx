@@ -10,6 +10,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
+import { Kravnotis, useGodkannSparr } from "@/components/crm/app/beredskap";
 import { useSkrivratt } from "@/components/crm/app/kit";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { CrmFel } from "@/lib/crm/api";
@@ -42,10 +43,13 @@ export function LeadUtkast({
   id,
   lead,
   andrat,
-  lasOm
+  lasOm,
+  bas = "/dashboard"
 }: Readonly<{
   id: string;
   lead: Lead;
+  /** Roten vyerna ligger under, för länken till fältet som stoppar utskicket. */
+  bas?: string;
   /** Utkastet ändrades: panelen hämtar om och listan bakom får veta det. */
   andrat: () => void;
   /** Bara leadet läses om, utan att listan meddelas (pollningen medan utkastet skrivs). */
@@ -129,6 +133,8 @@ export function LeadUtkast({
   // Backenden tar emot en ändring medan köposten väntar eller är godkänd (leads.update_queue_item_text).
   const redigerbar = Boolean(qid) && (status === "vantar" || status === "koad" || status === "godkant");
   const utanUtkast = !svar?.utkast && status !== "skrivs";
+  // Redo att skicka (P1): ett krav som stoppar just det här utkastet stänger Godkänn före klicket.
+  const sparr = useGodkannSparr(qid && svar && kanSkickas(svar) ? qid : null);
 
   async function godkann(): Promise<Besked> {
     if (!qid) return { text: text({ sv: "Utkastet finns inte längre.", en: "The draft no longer exists." }), fel: true };
@@ -241,6 +247,10 @@ export function LeadUtkast({
         </div>
       ) : null}
 
+      {sparr.stopp.map((k) => (
+        <Kravnotis key={k.nyckel} krav={k} bas={bas} />
+      ))}
+
       {svar.utkast || status === "skrivs" ? (
         // key: ett annat lead får en ny redigerare, så att ett svar som pågår aldrig hamnar i fel leads utkast.
         // Godkänn, Avvisa och Skriv om byter nyckel (köposten blir ett skickat mejl, eller ett nytt utkast), så
@@ -264,7 +274,7 @@ export function LeadUtkast({
                 }
               : undefined
           }
-          godkann={kanSkickas(svar) ? { gor: () => egetBesked(godkann) } : undefined}
+          godkann={kanSkickas(svar) ? { gor: () => egetBesked(godkann), stangt: sparr.skal } : undefined}
           avvisa={kanAvvisas ? { gor: () => egetBesked(avvisaUtkast) } : undefined}
           skrivOm={kanSkrivasOm ? { onskemal: false, struktur: true, gor: (_o, st) => egetBesked(() => skrivUtkast(true, st)) } : undefined}
           provmejl={qid && status !== "skickat" ? { queueItemId: qid } : status === "skickat" && svar.utkast?.id ? { messageId: svar.utkast.id } : null}
