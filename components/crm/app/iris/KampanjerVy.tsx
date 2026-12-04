@@ -615,12 +615,6 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
               <Felruta fel={pollfel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta().then((s) => s && setPollfel(null))} />} />
             </div>
           ) : null}
-          <p className="max-w-[90ch] px-4 pb-1 pt-3 text-[0.875rem] text-ink-muted sm:px-6">
-            {text({
-              sv: "Ett utskick till en lista ni redan har. Varje mottagare får \"Hej\" med sitt förnamn när det är känt, och sedan er text. Utkasten hamnar i granskningen, och inget skickas förrän ni godkänt dem.",
-              en: "A send-out to a list you already have. Each recipient gets \"Hej\" with their first name when it is known, followed by your text. The drafts go to review, and nothing is sent until you approve them."
-            })}
-          </p>
           {fel && !data ? (
             <div className="p-4 sm:p-6">
               <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />

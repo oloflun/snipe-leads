@@ -81,14 +81,21 @@ export async function irisAnrop<T>(vag: string, init?: RequestInit): Promise<T> 
   }
   // Ett godkänt utkast: frågan om autopiloten (components/crm/app/iris/AutopilotForslag.tsx) prövas
   // igen, så att den kommer direkt efter det tredje. Alla ställen som godkänner går genom den här vägen.
-  if (typeof window !== "undefined" && (init?.method ?? "GET").toUpperCase() === "POST" && GODKANNANDE.test(vag)) {
-    window.dispatchEvent(new CustomEvent("snipra:utkast-godkant"));
+  // Händelsen bär köposten och utfallet, så att leadslistan flyttar leadet till Bearbetade direkt.
+  const godkand = typeof window !== "undefined" && (init?.method ?? "GET").toUpperCase() === "POST" ? GODKANNANDE.exec(vag) : null;
+  if (godkand) {
+    const utfall = (kropp as { utfall?: unknown } | null)?.utfall;
+    const detail: Godkannande = { koId: decodeURIComponent(godkand[1]), utfall: typeof utfall === "string" ? utfall : null };
+    window.dispatchEvent(new CustomEvent("snipra:utkast-godkant", { detail }));
   }
   return kropp as T;
 }
 
 /** `POST /leads/queue/{id}/approve` och Skicka nu, som också godkänner. */
-const GODKANNANDE = /^\/leads\/queue\/[^/?]+\/(approve|skicka-nu)(\?|$)/;
+const GODKANNANDE = /^\/leads\/queue\/([^/?]+)\/(?:approve|skicka-nu)(?:\?|$)/;
+
+/** Det händelsen `snipra:utkast-godkant` bär: köposten och backendens utfall (`sent`, `requeued`, annars ett stopp). */
+export type Godkannande = { koId: string; utfall: string | null };
 
 /**
  * Alla rader i Iris-listans läge (`lista=1`, upp till 5 000 per anrop) tills

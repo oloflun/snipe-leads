@@ -61,6 +61,20 @@ export type Tavelsteg = Affarssteg & {
 
 export type Tavla = { stages: Tavelsteg[] };
 
+/**
+ * Steg som inte står som kolumn på tavlan (Sebbes beslut 2026-12-04): Kvalificerad, Förhandling och
+ * det vunna steget. Nya arbetsytor får inte Kvalificerad och Förhandling alls (objekt.STANDARDSTEG),
+ * men äldre arbetsytor har dem kvar, och ett vunnet steg måste finnas (det är så en affär avslutas).
+ *
+ * En kolumn med affärer i visas ändå: annars gick affärerna inte att nå. Den försvinner när den
+ * sista affären flyttats ur den. `count` ska vara stegets hela antal, inte en söknings träffar.
+ */
+const DOLDA_STEGNAMN = new Set(["kvalificerad", "förhandling", "qualified", "negotiation"]);
+export function doljsPaTavlan(steg: Pick<Tavelsteg, "name" | "type" | "count">): boolean {
+  if (steg.count > 0) return false;
+  return steg.type === "won" || DOLDA_STEGNAMN.has((steg.name ?? "").trim().toLocaleLowerCase("sv"));
+}
+
 export const STEGTYPER: Record<Stegtyp, Localized> = {
   open: { sv: "Öppen", en: "Open" },
   won: { sv: "Vunnen", en: "Won" },

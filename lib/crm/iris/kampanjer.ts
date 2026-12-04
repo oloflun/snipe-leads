@@ -294,6 +294,8 @@ export type Besokare = {
   forsta_besok?: string | null;
   senaste_besok: string | null;
   skanner_misstankt: boolean;
+  /** Mottagarens adress har ett konto skapat efter länken. Null när frågan inte gick att ställa. */
+  konto?: boolean | null;
 };
 /** Demolänkens mått per erbjudande (`armar`) och utkaststruktur (`strukturer`), leads.py:demolankslage. */
 export type Demolanksarm = { nyckel: string; namn: string; skickade: number; klick: number; besok: number; klick_andel: number | null; besok_andel: number | null };
@@ -303,6 +305,7 @@ export type Demolanksarm = { nyckel: string; namn: string; skickade: number; kli
  */
 export type Besokssvar = {
   besokare: Besokare[];
-  totalt: { lankar: number; klickade: number; besokta: number };
+  /** `konton`: mottagare som skapat konto efter länken (leads.py:demolankslage). Null eller saknas när talet är okänt. */
+  totalt: { lankar: number; klickade: number; besokta: number; konton?: number | null };
   resultat?: { armar: Demolanksarm[]; strukturer: Demolanksarm[] };
 };

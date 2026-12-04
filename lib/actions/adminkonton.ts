@@ -1,7 +1,7 @@
 "use server";
 
 import { getPlatformAdmin } from "@/lib/auth/admin";
-import { sql } from "@/lib/db";
+import { sql, sqlAsUser } from "@/lib/db";
 import { appBasUrl } from "@/lib/mail";
 import { RESET_TOKEN_GILTIG_MINUTER, nyResetToken } from "@/lib/reset-token";
 
@@ -21,6 +21,10 @@ import { RESET_TOKEN_GILTIG_MINUTER, nyResetToken } from "@/lib/reset-token";
  * Skydd: kontot måste höra till kundens arbetsyta (`workspaces.ss_tenant_id`), och en
  * plattformsadmins konto rörs aldrig härifrån: annars kunde en admin ta över en annan admins
  * inloggning. Varje ändring loggas i serverloggen med adminens och kontots id, utan adresser.
+ *
+ * Mejlbytet går genom databasfunktionen `admin_byt_inloggningsmejl` (migration 185), inte genom en
+ * egen UPDATE: webbens roll får inte skriva `email` i `auth.users` (126), och funktionen prövar
+ * samma skydd en gång till i databasen, med adminens identitet satt i transaktionen.
  */
 
 export type Konto = {
@@ -79,6 +83,15 @@ async function kontoAttAndra(tenantId: string, userId: string): Promise<{ konto?
   return { konto };
 }
 
+/** Skälen `admin_byt_inloggningsmejl` (migration 185) svarar med när adressen inte byts. */
+const MEJLBYTE_NEKAT: Record<string, string> = {
+  ej_admin: "Bara plattformsadmin kan ändra en inloggning.",
+  ogiltig: "Det är ingen giltig e-postadress.",
+  inte_kundens: "Kontot hör inte till den här kundens arbetsyta.",
+  plattformsadmin: "Ett plattformsadmins konto ändras inte härifrån.",
+  upptagen: "Adressen används redan av ett annat konto."
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function hamtaKonton(tenantId: string): Promise<{ konton?: Konto[]; error?: string }> {
@@ -102,15 +115,14 @@ export async function andraInloggningsmejl(tenantId: string, userId: string, epo
   try {
     const { konto, error } = await kontoAttAndra(tenantId, userId);
     if (!konto) return { success: false, error };
-    const upptagen = await sql<{ id: string }>("select id from auth.users where lower(email) = $1 and id <> $2", [ny, userId]);
-    if (upptagen.length) return { success: false, error: "Adressen används redan av ett annat konto." };
-    // Adressen bekräftas av den som ändrar den: admin har tagit emot den av kunden.
-    await sql(
-      "update auth.users set email = $2, email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = $1",
-      [userId, ny]
+    // Funktionen bekräftar adressen (admin har tagit emot den av kunden) och tar bort kontots äldre
+    // återställningslänkar, som gick till den gamla adressen. Den svarar med skälet när den vägrar.
+    const [svar] = await sqlAsUser<{ utfall: string }>(
+      admin.userId,
+      "select public.admin_byt_inloggningsmejl($1::uuid, $2::uuid, $3::text) as utfall",
+      [tenantId, userId, ny]
     );
-    // En äldre återställningslänk gick till den gamla adressen: den slutar gälla.
-    await sql("delete from public.password_reset_tokens where user_id = $1", [userId]);
+    if (svar?.utfall !== "ok") return { success: false, error: MEJLBYTE_NEKAT[svar?.utfall ?? ""] ?? "Adressen gick inte att spara." };
     console.info(`[adminkonton] admin ${admin.userId} ändrade inloggningsmejlet för konto ${userId}`);
     return { success: true, konto: { ...konto, email: ny, bekraftad: true } };
   } catch (orsak) {

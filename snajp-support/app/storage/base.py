@@ -1908,6 +1908,14 @@ class Storage(Protocol):
         med besök. Skannerhändelser räknas inte."""
         ...
 
+    async def demolank_konton(self, tenant_id: str) -> set[str]:
+        """Demolänkens mottagare som skapat ett konto: adresserna (gemener)
+        bland kundens demolänkar som har ett konto skapat EFTER att länken
+        skapades. Ingen ny spårning: mottagarens adress jämförs med de
+        registrerade kontonas. Den som registrerar sig med en annan adress
+        räknas inte."""
+        ...
+
     async def lankhandelser(
         self, tenant_id: str, *, thread_id: str, slag: str
     ) -> list[dict[str, Any]]:

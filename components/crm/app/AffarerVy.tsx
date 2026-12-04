@@ -22,7 +22,7 @@ import { Papperskorg } from "@/components/crm/app/Papperskorg";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Stegdialog } from "@/components/crm/app/Stegdialog";
 import { useTavlarullning } from "@/components/crm/app/tavlarullning";
-import { STEGTYPER, belopp, sannolikhet, summa, type Affar, type Affarssteg, type Tavelsteg, type Tavla } from "@/lib/crm/affar";
+import { STEGTYPER, belopp, doljsPaTavlan, sannolikhet, summa, type Affar, type Affarssteg, type Tavelsteg, type Tavla } from "@/lib/crm/affar";
 import { CrmFel, crmAnrop, dagtext, idagLokalt, type Bolag, type Sida as Svarssida } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -367,7 +367,11 @@ export function AffarerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   // ---- Det som visas --------------------------------------------------------
 
-  const synliga = useMemo(() => (tavla?.stages ?? []).map((s) => (fraga ? raknat(s, s.deals.filter(matchar)) : s)), [tavla, fraga, matchar]);
+  // Kvalificerad, Förhandling och det vunna steget står inte som kolumner medan de är tomma (lib/crm/affar.ts).
+  const synliga = useMemo(
+    () => (tavla?.stages ?? []).filter((s) => !doljsPaTavlan(s)).map((s) => (fraga ? raknat(s, s.deals.filter(matchar)) : s)),
+    [tavla, fraga, matchar]
+  );
   const traffar = synliga.reduce((n, s) => n + s.count, 0);
 
   const oppna = steg.length ? (tavla?.stages ?? []).filter((s) => s.type === "open") : [];

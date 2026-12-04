@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -282,4 +283,143 @@ async def test_explain_fäller_en_saknad_rattighet():
                 async with web.transaction():
                     await web.fetch("explain " + sats, *([None] * antal))
     finally:
+        await web.close()
+
+
+# --- Migration 185: adminens mejlbyte går genom en smal dörr ------------------
+#
+# `andraInloggningsmejl` (lib/actions/adminkonton.ts) körde en egen UPDATE på
+# auth.users, som 126 vägrar. Nu går bytet genom admin_byt_inloggningsmejl, med
+# adminens identitet satt i transaktionen som `sqlAsUser` gör. Kontona är
+# syntetiska och raderas efteråt.
+
+BYT_MEJL = "select public.admin_byt_inloggningsmejl($1::uuid, $2::uuid, $3::text)"
+
+
+async def _konto_185(agare, epost: str, tenant: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUID]:
+    """Ett obekräftat konto; triggern ger profil och arbetsyta, som kopplas till kunden."""
+    uid = await agare.fetchval(
+        "insert into auth.users (email, encrypted_password, raw_user_meta_data, email_confirmed_at)"
+        " values ($1, 'scrypt$1$x$y', jsonb_build_object('full_name', 'Test 185'), null) returning id",
+        epost,
+    )
+    ws = await agare.fetchval("select workspace_id from public.profiles where id = $1", uid)
+    assert ws, "triggern on_auth_user_created skapade ingen arbetsyta"
+    if tenant:
+        await agare.execute("update public.workspaces set ss_tenant_id = $2 where id = $1", ws, tenant)
+    return uid, ws
+
+
+async def _kund_185(agare) -> uuid.UUID:
+    tid = uuid.uuid4()
+    await agare.execute(
+        "insert into ss_tenants (id, slug, name) values ($1, $2, 'Test 185')", tid, f"t185-{tid.hex[:12]}"
+    )
+    return tid
+
+
+async def _byt_mejl(web, admin: uuid.UUID | None, tenant: uuid.UUID, konto: uuid.UUID, epost: str) -> str:
+    """Samma som `sqlAsUser` i lib/db.ts: identiteten bara i transaktionen."""
+    async with web.transaction():
+        if admin:
+            await web.execute("select set_config('app.user_id', $1, true)", str(admin))
+        return await web.fetchval(BYT_MEJL, tenant, konto, epost)
+
+
+async def _stada_185(agare, konton: list[tuple[uuid.UUID, uuid.UUID]], kunder: list[uuid.UUID]) -> None:
+    for uid, ws in konton:
+        await agare.execute("delete from public.platform_admins where user_id = $1", uid)
+        await agare.execute("delete from public.profiles where id = $1", uid)
+        await agare.execute("delete from auth.users where id = $1", uid)
+        await agare.execute("delete from public.workspaces where id = $1", ws)
+    for tid in kunder:
+        await agare.execute("delete from ss_tenants where id = $1", tid)
+
+
+def _adress_185(namn: str) -> str:
+    return f"{namn}-{uuid.uuid4().hex[:10]}@example.test"
+
+
+@pytest.mark.anyio
+async def test_admin_byter_kundens_inloggningsmejl():
+    agare, web = await _anslut(DSN), await _anslut(WEB_DSN)
+    konton, kunder = [], []
+    try:
+        kund = await _kund_185(agare)
+        kunder.append(kund)
+        admin = await _konto_185(agare, _adress_185("admin"))
+        konton.append(admin)
+        await agare.execute("insert into public.platform_admins (user_id) values ($1)", admin[0])
+        konto = await _konto_185(agare, _adress_185("gammal"), kund)
+        konton.append(konto)
+        await agare.execute(
+            "insert into public.password_reset_tokens (user_id, token_hash, expires_at)"
+            " values ($1, $2, now() + interval '1 hour')",
+            konto[0], uuid.uuid4().hex,
+        )
+
+        ny = _adress_185("ny")
+        # Versaler och blanktecken normaliseras, som i webbens kod.
+        assert await _byt_mejl(web, admin[0], kund, konto[0], f"  {ny.upper()} ") == "ok"
+        rad = await agare.fetchrow("select email, email_confirmed_at from auth.users where id = $1", konto[0])
+        assert rad["email"] == ny and rad["email_confirmed_at"] is not None, dict(rad)
+        # Den gamla återställningslänken gick till den gamla adressen.
+        assert not await agare.fetchval(
+            "select count(*) from public.password_reset_tokens where user_id = $1", konto[0]
+        )
+    finally:
+        await _stada_185(agare, konton, kunder)
+        await agare.close()
+        await web.close()
+
+
+@pytest.mark.anyio
+async def test_mejlbytets_dorr_ar_smal():
+    agare, web = await _anslut(DSN), await _anslut(WEB_DSN)
+    konton, kunder = [], []
+    try:
+        kund, annan_kund = await _kund_185(agare), await _kund_185(agare)
+        kunder += [kund, annan_kund]
+        admin = await _konto_185(agare, _adress_185("admin"))
+        andra_admin = await _konto_185(agare, _adress_185("admin2"), kund)
+        konto = await _konto_185(agare, _adress_185("kund"), kund)
+        granne = await _konto_185(agare, _adress_185("granne"), annan_kund)
+        konton += [admin, andra_admin, konto, granne]
+        for a in (admin, andra_admin):
+            await agare.execute("insert into public.platform_admins (user_id) values ($1)", a[0])
+        fore = {
+            str(r["id"]): r["email"]
+            for r in await agare.fetch(
+                "select id, email from auth.users where id = any($1::uuid[])", [k[0] for k in konton]
+            )
+        }
+        ny = _adress_185("ny")
+
+        # Utan identitet, och med en vanlig kunds identitet: ingenting.
+        assert await _byt_mejl(web, None, kund, konto[0], ny) == "ej_admin"
+        assert await _byt_mejl(web, konto[0], kund, konto[0], ny) == "ej_admin"
+        # Ett konto i en annan kunds arbetsyta.
+        assert await _byt_mejl(web, admin[0], kund, granne[0], ny) == "inte_kundens"
+        # En plattformsadmins konto, också när det står i kundens arbetsyta.
+        assert await _byt_mejl(web, admin[0], kund, andra_admin[0], ny) == "plattformsadmin"
+        # En adress någon annan redan har, oavsett skiftläge.
+        assert await _byt_mejl(web, admin[0], kund, konto[0], fore[str(granne[0])].upper()) == "upptagen"
+        # Ingen adress.
+        for ogiltig in ("", "utan-snabel", "a@b", "två ord@example.test"):
+            assert await _byt_mejl(web, admin[0], kund, konto[0], ogiltig) == "ogiltig", ogiltig
+
+        efter = {
+            str(r["id"]): r["email"]
+            for r in await agare.fetch(
+                "select id, email from auth.users where id = any($1::uuid[])", [k[0] for k in konton]
+            )
+        }
+        assert efter == fore, "ett vägrat byte ändrade en adress"
+
+        # Den egna UPDATE:n är fortfarande stängd för webbens roll (126).
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await web.execute("update auth.users set email = $1 where id = $2", ny, konto[0])
+    finally:
+        await _stada_185(agare, konton, kunder)
+        await agare.close()
         await web.close()

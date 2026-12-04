@@ -6,17 +6,13 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRightLeft,
-  Bookmark,
   Building2,
   Clock,
   FilePen,
   FlaskConical,
-  Gauge,
   Globe,
-  ListFilter,
   ListTodo,
   MoreHorizontal,
-  PhoneCall,
   RefreshCw,
   SearchX,
   Send,
@@ -43,22 +39,21 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Table, TableSelectionToolbar, pixel, proportional, useTableSelection, useTableSelectionState, type TableColumn } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida, useSidaFor } from "@/components/leads/sidindelning";
 import { pafyllnadSkal } from "@/components/leads/pafyllnad";
+import { UTKAST_GODKANT } from "@/components/crm/app/iris/AutopilotForslag";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
+import { Signalruta } from "@/components/crm/app/iris/Signalruta";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, PROCESSA_OMGANG, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
+import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, PROCESSA_OMGANG, allaLeads, irisAnrop, meddelaLeadsUppdaterade, type Godkannande } from "@/lib/crm/iris/anrop";
 import {
   FORE_UTSKICK,
-  KONTAKTVAG,
-  LEAD_TYP_ETIKETT,
   STATUSTON,
   STATUS_ETIKETT,
   SYSTEMSTATUS,
@@ -66,32 +61,26 @@ import {
   UTAN_UTKAST,
   UTKASTTON,
   VALBARA,
+  aldstForst,
+  arBearbetat,
   domanAv,
   forstaMening,
   harFattMejl,
   kanSkickas,
-  kontaktvag,
-  leadTyp,
   matcharSok,
-  nivaEtikett,
   nyastForst,
-  obedomd,
-  poang,
   sortera,
   utkastText,
   iResearch,
   type Lead,
-  type LeadTyp,
-  type Leaduppgift,
-  type Sparadvy,
-  type Vyfilter
+  type Leaduppgift
 } from "@/lib/crm/iris/lead";
-import { band, betyg, forstaBrist, nagonHarBetyg, type Betygsband } from "@/lib/crm/iris/webb";
+import { band, betyg, forstaBrist, nagonHarBetyg } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
-/** Vyerna i vyraden: Att bearbeta per status, Testyta, Bortvalda och Arkiverade. */
-type Vy = "alla" | "researching" | "new" | "ready" | "testyta" | "bortvalda" | "arkiverade";
-type Sortering = "nyast" | "poang" | "webb";
+/** Vyerna i vyraden: Ny, Att bearbeta (`alla`) och Bearbetade, sedan sidovyerna under Fler. */
+type Vy = "new" | "alla" | "bearbetade" | "researching" | "testyta" | "bortvalda" | "arkiverade";
+type Sortering = "nyast" | "aldst" | "webb";
 type Atgard = "skicka" | "skapa" | "skapa-om" | "uppfoljning" | "arkivera" | "aterstall" | "ta-bort" | "testyta" | "skarp" | "bearbeta" | "main";
 type Bekraftas = { typ: "skicka" | "skapa" | "skapa-om" | "ta-bort" | "bearbeta"; rader: Lead[] };
 
@@ -114,19 +103,6 @@ function faltFor(mening: string): Ifyllnadsfalt | null {
 
 /** Medan något researchas eller ett utkast skrivs hämtas listan tyst så här ofta (LR-038). */
 const LIVE_MS = 4000;
-
-const NIVAER: { v: "" | "A" | "B"; namn: Localized }[] = [
-  { v: "", namn: { sv: "Alla nivåer", en: "All levels" } },
-  { v: "A", namn: { sv: "Stark", en: "Strong" } },
-  { v: "B", namn: { sv: "Möjlig", en: "Possible" } }
-];
-const TYPER: ("" | LeadTyp)[] = ["", "iris", "lista", "import", "inkorg"];
-const BETYGSBAND: { v: "" | Betygsband; namn: Localized }[] = [
-  { v: "", namn: { sv: "Alla betyg", en: "All scores" } },
-  { v: "lag", namn: { sv: "Betyg 1 till 4", en: "Score 1 to 4" } },
-  { v: "mellan", namn: { sv: "Betyg 5 till 6", en: "Score 5 to 6" } },
-  { v: "hog", namn: { sv: "Betyg 7 till 10", en: "Score 7 to 10" } }
-];
 
 /** Kort tid för tabellen (LR-036): "nu", "12 min", "20 h", "3 d" upp till 29 dagar, sedan datum. Hela tiden står i title. */
 function kortTid(iso: string, locale: "sv" | "en"): string {
@@ -192,7 +168,6 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const [bortvalda, setBortvalda] = useState<Lead[] | null>(null);
   const [arkiverade, setArkiverade] = useState<Lead[] | null>(null);
   const [uppgifter, setUppgifter] = useState<Leaduppgift[]>([]);
-  const [sparade, setSparade] = useState<Sparadvy[]>([]);
   const [fel, setFel] = useState<unknown>(null);
   // Ett fel per undanvy: ett fel i Bortvalda ska inte skymma en redan hämtad Arkiverade.
   const [undanFel, setUndanFel] = useState<{ bortvalda: unknown; arkiverade: unknown }>({ bortvalda: null, arkiverade: null });
@@ -208,18 +183,12 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     setFel(null);
     const nr = ++aktivaNr.current;
     try {
-      const [l, u, v] = await Promise.allSettled([
-        allaLeads<Lead>(),
-        irisAnrop<{ uppgifter?: Leaduppgift[] }>("/leads/uppgifter?oppna=1"),
-        irisAnrop<{ vyer?: Sparadvy[] }>("/leads/vyer")
-      ]);
+      const [l, u] = await Promise.allSettled([allaLeads<Lead>(), irisAnrop<{ uppgifter?: Leaduppgift[] }>("/leads/uppgifter?oppna=1")]);
       if (nr !== aktivaNr.current) return;
       if (l.status === "rejected") throw l.reason;
       setAktiva(l.value);
       setUppgifter(u.status === "fulfilled" ? (u.value.uppgifter ?? []) : []);
-      setSparade(v.status === "fulfilled" ? (v.value.vyer ?? []) : []);
-      const sido = [u, v].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-      setSidofel(sido ? text(feltext(sido.reason)) : null);
+      setSidofel(u.status === "rejected" ? text(feltext(u.reason)) : null);
     } catch (e) {
       setFel(e);
     }
@@ -254,11 +223,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     void hamta();
   }, [hamta]);
 
-  // ---- Vy, filter och sök ----------------------------------------------------
+  // ---- Vy, sök och sortering ----------------------------------------------------
   const [vy, setVy] = useState<Vy>("alla");
-  const [niva, setNiva] = useState<"" | "A" | "B">("");
-  const [typ, setTyp] = useState<"" | LeadTyp>("");
-  const [webbband, setWebbband] = useState<"" | Betygsband>("");
   const [sortering, setSortering] = useState<Sortering>("nyast");
   const [sok, setSok] = useState("");
   const sokFordrojd = useDeferredValue(sok);
@@ -289,6 +255,29 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     };
   }, [hamta, hamtaUndan, harBortvalda, harArkiverade]);
 
+  // Ett godkänt utkast flyttar leadet till Bearbetade direkt, utan att vänta på nästa hämtning: i
+  // listans Skicka utkast, i panelen och i Skicka nu (allt godkännande går genom irisAnrop). En äldre
+  // hämtning som svarar efteråt får inte skriva tillbaka det.
+  useEffect(() => {
+    const godkant = (e: Event) => {
+      const g = (e as CustomEvent<Godkannande | undefined>).detail;
+      if (!g?.koId || (g.utfall !== "sent" && g.utfall !== "requeued")) return;
+      aktivaNr.current += 1;
+      const nu = new Date().toISOString();
+      setAktiva(
+        (rader) =>
+          rader?.map((p) => {
+            if (p.queue_item_id !== g.koId) return p;
+            return g.utfall === "sent"
+              ? { ...p, utkast_status: "skickat" as const, skickat_at: nu, senaste_handelse_at: nu, status: (FORE_UTSKICK as readonly string[]).includes(p.status) ? "contacted" : p.status }
+              : { ...p, utkast_status: "godkant" as const, senaste_handelse_at: nu };
+          }) ?? null
+      );
+    };
+    window.addEventListener(UTKAST_GODKANT, godkant);
+    return () => window.removeEventListener(UTKAST_GODKANT, godkant);
+  }, []);
+
   // Live (LR-038): medan något researchas eller ett utkast skrivs, var fjärde sekund när fliken syns.
   const live = (aktiva ?? []).some((p) => iResearch(p) || p.utkast_status === "skrivs");
   const varLive = useRef(false);
@@ -305,39 +294,26 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     return () => window.clearInterval(id);
   }, [live, hamta, hamtaTyst]);
 
-  // Bara leads före utskick, och inte de vars utkast är godkänt: de bor under Skickat (LR-031, LR-033).
-  const foreUtskick = useMemo(
-    () => sortera((aktiva ?? []).filter((p) => (FORE_UTSKICK as readonly string[]).includes(p.status) && p.utkast_status !== "godkant")),
-    [aktiva]
-  );
+  // Leads före utskick väntar på att bearbetas. Resten, kontaktade och de vars utkast är godkänt, är
+  // Bearbetade (Sebbes beslut 2026-12-04, före det syntes de bara under Skickat).
+  const foreUtskick = useMemo(() => sortera((aktiva ?? []).filter((p) => !arBearbetat(p))), [aktiva]);
+  const bearbetade = useMemo(() => nyastForst((aktiva ?? []).filter((p) => p.origin !== "test" && arBearbetat(p))), [aktiva]);
   const skarpa = useMemo(() => foreUtskick.filter((p) => p.origin !== "test"), [foreUtskick]);
   const provade = useMemo(() => foreUtskick.filter((p) => p.origin === "test"), [foreUtskick]);
 
-  // Webbplatsens betyg: kolumnen, filtret och sorteringen finns bara när svaret bär det (LR-090).
-  const visarWebb = useMemo(() => nagonHarBetyg(foreUtskick) || nagonHarBetyg(bortvalda ?? []) || nagonHarBetyg(arkiverade ?? []), [foreUtskick, bortvalda, arkiverade]);
+  // Webbplatsens betyg: kolumnen och sorteringen finns bara när svaret bär det (LR-090).
+  const visarWebb = useMemo(() => nagonHarBetyg(aktiva ?? []) || nagonHarBetyg(bortvalda ?? []) || nagonHarBetyg(arkiverade ?? []), [aktiva, bortvalda, arkiverade]);
   useEffect(() => {
     if (visarWebb) return;
-    setWebbband("");
     setSortering((s) => (s === "webb" ? "nyast" : s));
   }, [visarWebb]);
 
-  const filtrerar = Boolean(niva || typ || webbband || sokFordrojd.trim());
-  const matchar = useCallback(
-    (p: Lead) => {
-      if (niva && p.niva !== niva) return false;
-      if (typ && leadTyp(p.origin) !== typ) return false;
-      if (webbband) {
-        const m = betyg(p);
-        if (m == null || band(m) !== webbband) return false;
-      }
-      return matcharSok(p, sokFordrojd);
-    },
-    [niva, typ, webbband, sokFordrojd]
-  );
+  const filtrerar = Boolean(sokFordrojd.trim());
+  const matchar = useCallback((p: Lead) => matcharSok(p, sokFordrojd), [sokFordrojd]);
 
   const ordna = useCallback(
     (rader: Lead[]) => {
-      if (sortering === "poang") return [...rader].sort((a, b) => (poang(b) ?? -1) - (poang(a) ?? -1));
+      if (sortering === "aldst") return aldstForst(rader);
       if (sortering === "webb") return [...rader].sort((a, b) => (betyg(a) ?? 99) - (betyg(b) ?? 99));
       return rader;
     },
@@ -351,20 +327,21 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       alla: iFiltret.length,
       researching: per("researching"),
       new: per("new"),
-      ready: per("ready"),
+      bearbetade: bearbetade.filter(matchar).length,
       testyta: provade.filter(matchar).length,
       bortvalda: bortvalda ? bortvalda.filter(matchar).length : null,
       arkiverade: arkiverade ? arkiverade.filter(matchar).length : null
     };
-  }, [iFiltret, provade, bortvalda, arkiverade, matchar]);
+  }, [iFiltret, bearbetade, provade, bortvalda, arkiverade, matchar]);
 
   const urvalSorterat = useMemo(() => {
     if (vy === "bortvalda") return ordna((bortvalda ?? []).filter(matchar));
     if (vy === "arkiverade") return ordna((arkiverade ?? []).filter(matchar));
     if (vy === "testyta") return ordna(provade.filter(matchar));
+    if (vy === "bearbetade") return ordna(bearbetade.filter(matchar));
     if (vy === "alla") return ordna(iFiltret);
     return ordna(iFiltret.filter((p) => p.status === vy));
-  }, [vy, bortvalda, arkiverade, provade, iFiltret, matchar, ordna]);
+  }, [vy, bortvalda, arkiverade, provade, bearbetade, iFiltret, matchar, ordna]);
 
   // ---- Markering (LR-041) ----------------------------------------------------
   const [valda, setValda] = useState<Set<string>>(new Set());
@@ -381,10 +358,10 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   }, [urvalSorterat, markerar]);
   const ordningFryst = markerar && urval.some((p, i) => urvalSorterat[i]?.id !== p.id);
 
-  // En ny vy eller ett nytt filter är ett nytt urval: markeringen gäller inte längre.
+  // En ny vy eller en ny sökning är ett nytt urval: markeringen gäller inte längre.
   useEffect(() => {
     setValda(new Set());
-  }, [vy, niva, typ, webbband, sokFordrojd]);
+  }, [vy, sokFordrojd]);
 
   // Exempelbolag är demons och går inte att markera (LR-041).
   const markerbara = useMemo(() => urval.filter((p) => p.origin !== "example"), [urval]);
@@ -392,7 +369,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const markering = useTableSelection<Lead>({ ...selectionConfig, getRowLabel: (p) => p.company_name });
 
   // ---- Sidindelning (LR-037, LR-058) ------------------------------------------
-  const sidor = useSida(urval.length, `${vy}|${niva}|${typ}|${webbband}|${sokFordrojd}|${sortering}`);
+  const sidor = useSida(urval.length, `${vy}|${sokFordrojd}|${sortering}`);
   const sidansRader = useMemo(() => urval.slice(sidor.fran, sidor.till), [urval, sidor.fran, sidor.till]);
   const urvalIds = useMemo(() => urval.map((p) => p.id), [urval]);
   useSidaFor(postId, urvalIds, sidor.setSida);
@@ -416,8 +393,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       const forra = p.status;
       if (forra === status) return;
       // Lämnar raden urvalet (en statusvy, eller en status efter utskick) flyttas fokus till
-      // samma val i grannraden, annars till vyvalets första vy, Att bearbeta (LR-039).
-      const lamnar = vy === "alla" || vy === "testyta" ? !(FORE_UTSKICK as readonly string[]).includes(status) : status !== vy;
+      // samma val i grannraden, annars till vyvalets första vy (LR-039).
+      const efter = arBearbetat({ ...p, status });
+      const lamnar = vy === "alla" || vy === "testyta" ? efter : vy === "bearbetade" ? !efter : status !== vy;
       const fran = document.querySelector(`[data-lead-status="${CSS.escape(p.id)}"]`);
       const fokus = lamnar ? grannfokus(fran, "[data-lead-status] button", ".crm-vyval button, .crm-vyval [role=radio], .crm-vyval input") : null;
       // En äldre pollning som svarar efter bytet ska inte skriva tillbaka den gamla statusen.
@@ -806,54 +784,6 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     });
   }
 
-  // ---- Sparade vyer (LR-035) ---------------------------------------------------
-  const [sparaVy, setSparaVy] = useState<{ namn: string; sparar: boolean; fel: string | null } | null>(null);
-  const aktivtFilter: Vyfilter = useMemo(() => {
-    const f: Vyfilter = {};
-    if (vy === "researching" || vy === "new" || vy === "ready") f.status = vy;
-    if (niva) f.niva = niva;
-    if (typ) f.typ = typ;
-    if (sok.trim()) f.sok = sok.trim();
-    return f;
-  }, [vy, niva, typ, sok]);
-  const nyckel = (f: Vyfilter) => JSON.stringify(Object.entries(f).filter(([, v]) => v).sort());
-  const aktivVy = sparade.find((s) => nyckel(s.filter) === nyckel(aktivtFilter) && Object.keys(aktivtFilter).length > 0);
-  const anvandVy = (s: Sparadvy | null) => {
-    const f = s?.filter ?? {};
-    setVy(f.status === "researching" || f.status === "new" || f.status === "ready" ? f.status : "alla");
-    setNiva(f.niva === "A" || f.niva === "B" ? f.niva : "");
-    setTyp((TYPER as string[]).includes(f.typ ?? "") ? ((f.typ ?? "") as "" | LeadTyp) : "");
-    setSok(f.sok ?? "");
-  };
-  async function sparaDenna() {
-    if (!sparaVy) return;
-    const namn = sparaVy.namn.trim();
-    if (!namn) {
-      setSparaVy({ ...sparaVy, fel: text({ sv: "Ge vyn ett namn.", en: "Give the view a name." }) });
-      return;
-    }
-    setSparaVy({ ...sparaVy, sparar: true, fel: null });
-    try {
-      const svar = await irisAnrop<{ vy: Sparadvy }>("/leads/vyer", { method: "POST", body: JSON.stringify({ namn, filter: aktivtFilter }) });
-      setSparade((v) => [...v, svar.vy]);
-      setSparaVy(null);
-      visa({ body: text({ sv: `Vyn ${namn} är sparad.`, en: `The view ${namn} is saved.` }), uniqueID: "iris-vy" });
-    } catch (e) {
-      setSparaVy({ ...sparaVy, sparar: false, fel: text(feltext(e)) });
-    }
-  }
-  async function raderaVy(s: Sparadvy) {
-    const forr = sparade;
-    setSparade((v) => v.filter((x) => x.id !== s.id));
-    try {
-      await irisAnrop(`/leads/vyer/${encodeURIComponent(s.id)}`, { method: "DELETE" });
-      visa({ body: text({ sv: `Vyn ${s.namn} är borttagen.`, en: `The view ${s.namn} is deleted.` }), uniqueID: "iris-vy" });
-    } catch (e) {
-      setSparade(forr);
-      visa({ type: "error", body: text(feltext(e)), uniqueID: "iris-vy" });
-    }
-  }
-
   // ---- Kolumnerna (LR-036, LR-040, LR-090) -------------------------------------
   const visarUppgift = sidansRader.some((p) => nastaUppgift.has(p.id));
   const visarWebbkolumn = visarWebb && urval.some((p) => betyg(p) != null);
@@ -888,6 +818,17 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     [text, iUndan, skriv.far, skriv.skal, register.far, register.skal, bytStatus]
   );
 
+  // Signalen: en mening i raden, hela texten i en ruta (Signalruta) när man trycker på den.
+  const [signal, setSignal] = useState<{ lead: Lead; rad: string } | null>(null);
+  const signalrad = useCallback(
+    (p: Lead): string | null => {
+      if (!p.pafylld) return forstaMening(p, iUndan);
+      const pafyllt = pafyllnadSkal(p.pafylld_skal);
+      return pafyllt ? text({ sv: `Påfyllt: ${pafyllt.sv}`, en: `Filled in: ${pafyllt.en}` }) : text({ sv: "Påfyllt", en: "Filled in" });
+    },
+    [text, iUndan]
+  );
+
   const kolumner = useMemo<TableColumn<Lead>[]>(() => {
     const k: TableColumn<Lead>[] = [
       {
@@ -908,32 +849,21 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         renderCell: (p) => statusval(p)
       },
       {
-        key: "poang",
-        header: <Kolumnrubrik ikon={Gauge}>{text({ sv: "Poäng", en: "Score" })}</Kolumnrubrik>,
-        width: pixel(92),
-        renderCell: (p) => {
-          const n = poang(p);
-          if (obedomd(p) || n == null) return <span className="text-ink-muted" title={text({ sv: "Ingen poäng än", en: "No score yet" })}>-</span>;
-          return (
-            <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-              <span className="font-semibold text-ink">{n}</span>
-              {p.niva ? <span className={`text-[0.8125rem] ${p.niva === "C" ? "text-danger" : "text-ink-muted"}`}>{nivaEtikett(p.niva, locale)}</span> : null}
-            </span>
-          );
-        }
-      },
-      {
         key: "signal",
         header: <Kolumnrubrik ikon={Sparkles}>{text({ sv: "Signal", en: "Signal" })}</Kolumnrubrik>,
-        width: proportional(1, { minWidth: 140 }),
+        width: proportional(1.6, { minWidth: 180 }),
         renderCell: (p) => {
-          const pafyllt = p.pafylld ? pafyllnadSkal(p.pafylld_skal) : null;
-          const skal = p.pafylld ? (pafyllt ? text(pafyllt) : "") : null;
-          const rad = skal != null ? (skal ? text({ sv: `Påfyllt: ${skal}`, en: `Filled in: ${skal}` }) : text({ sv: "Påfyllt", en: "Filled in" })) : forstaMening(p, iUndan);
+          const rad = signalrad(p);
           return rad ? (
-            <span className="block truncate text-[0.875rem] text-ink2" title={rad}>
+            <button
+              type="button"
+              className="crm-signal block w-full truncate text-left text-[0.875rem] text-ink2"
+              aria-haspopup="dialog"
+              aria-label={text({ sv: `Läs hela signalen för ${p.company_name}: ${rad}`, en: `Read the full signal for ${p.company_name}: ${rad}` })}
+              onClick={() => setSignal({ lead: p, rad })}
+            >
               {rad}
-            </span>
+            </button>
           ) : null;
         }
       }
@@ -974,16 +904,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           );
         }
       },
-      {
-        key: "kontakt",
-        header: <Kolumnrubrik ikon={PhoneCall}>{text({ sv: "Kontakt", en: "Contact" })}</Kolumnrubrik>,
-        width: pixel(118),
-        renderCell: (p) => {
-          const v = kontaktvag(p);
-          return <Badge variant={v === "saknas" ? "yellow" : v === "bada" ? "green" : "neutral"} label={text(KONTAKTVAG[v])} />;
-        }
-      },
-      // Källan (Iris, lista, import) är ingen kolumn: den väljs under Filter och står i panelens flik Källa.
+      // Källan (Iris, lista, import) är ingen kolumn: den står i panelens flik Källa.
       {
         key: "senast",
         header: <Kolumnrubrik ikon={Clock}>{iUndan && vy === "arkiverade" ? text({ sv: "Arkiverad", en: "Archived" }) : text({ sv: "Ändrad", en: "Updated" })}</Kolumnrubrik>,
@@ -1014,30 +935,30 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       });
     }
     return k;
-  }, [text, locale, sattPost, statusval, visarWebbkolumn, visarUppgift, nastaUppgift, iUndan, vy]);
+  }, [text, locale, sprak, sattPost, statusval, signalrad, visarWebbkolumn, visarUppgift, nastaUppgift, iUndan, vy]);
 
   // ---- Vyerna i vyraden ----------------------------------------------------------
   const vynamn: Record<Vy, Localized> = {
     alla: { sv: "Att bearbeta", en: "To work on" },
+    bearbetade: { sv: "Bearbetade", en: "Processed" },
     researching: STATUS_ETIKETT.researching,
     new: STATUS_ETIKETT.new,
-    ready: STATUS_ETIKETT.ready,
     testyta: { sv: "Testyta", en: "Test area" },
     bortvalda: { sv: "Bortvalda", en: "Ruled out" },
     arkiverade: { sv: "Arkiverade", en: "Archived" }
   };
-  // Research pågår syns när något researchas eller den är vald (LR-033). Testytan när den har något.
+  // Ny, Att bearbeta och Bearbetade står alltid i raden, i den ordningen. Research pågår (LR-033) och
+  // Testytan finns när de har något, och ligger med Bortvalda och Arkiverade under Fler när de inte är valda.
   const vyer: Vy[] = [
-    "alla",
-    ...(antal.researching > 0 || vy === "researching" ? (["researching"] as Vy[]) : []),
     "new",
-    "ready",
+    "alla",
+    "bearbetade",
+    ...(antal.researching > 0 || vy === "researching" ? (["researching"] as Vy[]) : []),
     ...(provade.length > 0 || vy === "testyta" ? (["testyta"] as Vy[]) : []),
     "bortvalda",
     "arkiverade"
   ];
-  // Testytan, Bortvalda och Arkiverade ligger under Fler när de inte är valda: vyraden ryms då på en rad.
-  const SIDOVYER: Vy[] = ["testyta", "bortvalda", "arkiverade"];
+  const SIDOVYER: Vy[] = ["researching", "testyta", "bortvalda", "arkiverade"];
   const iRaden = vyer.filter((v) => !SIDOVYER.includes(v) || v === vy);
   const underFler = vyer.filter((v) => SIDOVYER.includes(v) && v !== vy);
   const vyantal = (v: Vy) => {
@@ -1045,65 +966,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     return n == null ? undefined : tal(n);
   };
 
-  const filterval: DropdownMenuOption[] = [
-    {
-      type: "section",
-      title: text({ sv: "Nivå", en: "Level" }),
-      items: NIVAER.map((n) => ({ label: text(n.namn), icon: <Prick ton={niva === n.v ? "ockra" : null} />, onClick: () => setNiva(n.v) }))
-    },
-    {
-      type: "section",
-      title: text({ sv: "Typ", en: "Type" }),
-      items: TYPER.map((t) => ({ label: t ? text(LEAD_TYP_ETIKETT[t]) : text({ sv: "Alla typer", en: "All types" }), icon: <Prick ton={typ === t ? "ockra" : null} />, onClick: () => setTyp(t) }))
-    },
-    ...(visarWebb
-      ? [
-          {
-            type: "section" as const,
-            title: text({ sv: "Webbplats", en: "Website" }),
-            items: BETYGSBAND.map((b) => ({ label: text(b.namn), icon: <Prick ton={webbband === b.v ? "ockra" : null} />, onClick: () => setWebbband(b.v) }))
-          }
-        ]
-      : [])
-  ];
-  const antalFilter = [niva, typ, webbband].filter(Boolean).length;
-
-  const vyval: DropdownMenuOption[] = [
-    ...(sparade.length
-      ? [
-          {
-            type: "section" as const,
-            title: text({ sv: "Använd", en: "Use" }),
-            items: sparade.map((s) => ({ label: s.namn, icon: <Prick ton={aktivVy?.id === s.id ? "ockra" : null} />, onClick: () => anvandVy(aktivVy?.id === s.id ? null : s) }))
-          },
-          { type: "divider" as const }
-        ]
-      : []),
-    {
-      label: text({ sv: "Spara filtret som vy", en: "Save the filter as a view" }),
-      icon: <Icon icon={Bookmark} size="sm" />,
-      isDisabled: Object.keys(aktivtFilter).length === 0 || !register.far,
-      description: !register.far ? (register.skal ?? undefined) : Object.keys(aktivtFilter).length === 0 ? text({ sv: "Välj ett filter, en status eller sök först", en: "Choose a filter, a status or a search first" }) : undefined,
-      onClick: () => setSparaVy({ namn: "", sparar: false, fel: null })
-    },
-    ...(sparade.length && register.far
-      ? [
-          {
-            label: text({ sv: "Ta bort en vy", en: "Delete a view" }),
-            icon: <Icon icon={Trash2} size="sm" />,
-            items: sparade.map((s) => ({ label: s.namn, onClick: () => void raderaVy(s) }))
-          }
-        ]
-      : [])
-  ];
-
   // ---- Delarna -------------------------------------------------------------------
-  const rensa = () => {
-    setNiva("");
-    setTyp("");
-    setWebbband("");
-    setSok("");
-  };
   const vynamnLiten = text(vynamn[vy]).toLocaleLowerCase(sprak);
   const laddar = vy === "bortvalda" ? bortvalda === null : vy === "arkiverade" ? arkiverade === null : aktiva === null;
   const vyFel = vy === "bortvalda" ? undanFel.bortvalda : vy === "arkiverade" ? undanFel.arkiverade : fel;
@@ -1111,9 +974,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const tomt = filtrerar ? (
     <EmptyState
       icon={<Icon icon={SearchX} size="lg" color="secondary" />}
-      title={text({ sv: "Inga leads matchar filtret", en: "No leads match the filter" })}
+      title={text({ sv: "Inga leads matchar sökningen", en: "No leads match the search" })}
       description={text({ sv: "Sökningen går på bolag, kontaktnamn och kontaktens mejl.", en: "The search covers company, contact name and the contact's email." })}
-      actions={<Button label={text({ sv: "Rensa filtret", en: "Clear the filter" })} variant="secondary" onClick={rensa} />}
+      actions={<Button label={text({ sv: "Rensa sökningen", en: "Clear the search" })} variant="secondary" onClick={() => setSok("")} />}
     />
   ) : vy === "bortvalda" ? (
     <EmptyState icon={<Icon icon={Target} size="lg" color="secondary" />} title={text({ sv: "Inga bortvalda bolag", en: "No ruled-out companies" })} description={text({ sv: "Bolag Iris väljer bort hamnar här. Inget raderas av sig självt.", en: "Companies Iris rules out land here. Nothing is deleted by itself." })} />
@@ -1121,11 +984,18 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     <EmptyState icon={<Icon icon={Archive} size="lg" color="secondary" />} title={text({ sv: "Inga arkiverade leads", en: "No archived leads" })} description={text({ sv: "Arkiverade leads får inga mejl och går att återställa härifrån.", en: "Archived leads get no emails and can be restored from here." })} actions={<Button label={text({ sv: "Visa att bearbeta", en: "Show to work on" })} variant="secondary" onClick={() => setVy("alla")} />} />
   ) : vy === "testyta" ? (
     <EmptyState icon={<Icon icon={FlaskConical} size="lg" color="secondary" />} title={text({ sv: "Testytan är tom", en: "The test area is empty" })} description={text({ sv: "Leads från provkörningar står här och mejlas aldrig förrän de flyttas till skarpa listan.", en: "Leads from test runs stand here and are never emailed until moved to the live list." })} />
+  ) : vy === "bearbetade" ? (
+    <EmptyState
+      icon={<Icon icon={Send} size="lg" color="secondary" />}
+      title={text({ sv: "Inga bearbetade leads än", en: "No processed leads yet" })}
+      description={text({ sv: "Ett lead hamnar här så fort utkastet är skickat eller godkänt, eller när du sätter en status som Kontaktad.", en: "A lead lands here as soon as the draft is sent or approved, or when you set a status such as Contacted." })}
+      actions={<Button label={text({ sv: "Visa att bearbeta", en: "Show to work on" })} variant="secondary" onClick={() => setVy("alla")} />}
+    />
   ) : (aktiva?.length ?? 0) > 0 ? (
     <EmptyState
       icon={<Icon icon={Send} size="lg" color="secondary" />}
-      title={vy === "alla" ? text({ sv: "Inga leads väntar på utskick", en: "No leads are waiting to be sent" }) : text({ sv: `Inga leads står som ${vynamnLiten}`, en: `No leads are ${vynamnLiten}` })}
-      description={text({ sv: "De kontaktade finns under Utkast, i vyn Skickat.", en: "The contacted ones are under Drafts, in the Sent view." })}
+      title={vy === "alla" ? text({ sv: "Inga leads att bearbeta", en: "No leads to work on" }) : text({ sv: `Inga leads står som ${vynamnLiten}`, en: `No leads are ${vynamnLiten}` })}
+      description={text({ sv: "De du redan skickat till eller kontaktat finns under Bearbetade.", en: "The ones you have already emailed or contacted are under Processed." })}
       actions={vy !== "alla" ? <Button label={text({ sv: "Visa alla att bearbeta", en: "Show all to work on" })} variant="secondary" onClick={() => setVy("alla")} /> : undefined}
     />
   ) : (
@@ -1165,7 +1035,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
             <span className="crm-raknefot-etikett">{text(STATUS_ETIKETT.new)}</span> <span className="crm-raknefot-tal">{tal(antal.new)}</span>
           </span>
           <span>
-            <span className="crm-raknefot-etikett">{text(STATUS_ETIKETT.ready)}</span> <span className="crm-raknefot-tal">{tal(antal.ready)}</span>
+            <span className="crm-raknefot-etikett">{text(vynamn.bearbetade)}</span> <span className="crm-raknefot-tal">{tal(antal.bearbetade)}</span>
           </span>
         </>
       ) : null}
@@ -1195,7 +1065,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         : [
             { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(koratt), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
             ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(koratt), onClick: () => void uppfoljning(valt) }] : []),
-            { label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, ...menyFor(valtRatt, text({ sv: "Kan då inte skickas", en: "Can then not be sent" })), onClick: () => void flytta(valt, "test") },
+            ...(vy === "bearbetade"
+              ? []
+              : [{ label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, ...menyFor(valtRatt, text({ sv: "Kan då inte skickas", en: "Can then not be sent" })), onClick: () => void flytta(valt, "test") }]),
             ...(flyttbar ? [{ label: text({ sv: "Flytta till main", en: "Move to main" }), icon: <Icon icon={Truck} size="sm" />, onClick: () => void tillMain(valt) }] : [])
           ];
 
@@ -1436,22 +1308,17 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               }}
             />
           ) : null}
-          <DropdownMenu
-            button={{ label: antalFilter ? text({ sv: `Filter ${antalFilter}`, en: `Filter ${antalFilter}` }) : text({ sv: "Filter", en: "Filter" }), variant: antalFilter ? "secondary" : "ghost", size: "md", icon: <Icon icon={ListFilter} size="sm" /> }}
-            items={filterval}
-          />
-          <DropdownMenu button={{ label: aktivVy ? aktivVy.namn : text({ sv: "Vyer", en: "Views" }), variant: aktivVy ? "secondary" : "ghost", size: "md", icon: <Icon icon={Bookmark} size="sm" /> }} items={vyval} />
           <Selector
             label={text({ sv: "Sortera", en: "Sort" })}
             isLabelHidden
             variant="ghost"
             size="md"
-            startIcon={sortering === "webb" ? Globe : sortering === "poang" ? Gauge : Clock}
+            startIcon={sortering === "webb" ? Globe : Clock}
             value={sortering}
             onChange={(v) => v && setSortering(v as Sortering)}
             options={[
               { value: "nyast", label: text({ sv: "Nyaste först", en: "Newest first" }), description: text({ sv: "Under research först, sedan senaste händelse", en: "Being researched first, then latest event" }) },
-              { value: "poang", label: text({ sv: "Högst poäng", en: "Highest score" }), description: text({ sv: "Bäst passande bolag först", en: "Best-fitting companies first" }) },
+              { value: "aldst", label: text({ sv: "Äldst först", en: "Oldest first" }), description: text({ sv: "De som legat orörda längst först", en: "The ones left untouched the longest first" }) },
               ...(visarWebb ? [{ value: "webb", label: text({ sv: "Webbplats, lägst betyg", en: "Website, lowest score" }), description: text({ sv: "Sämst sajt först", en: "Weakest site first" }) }] : [])
             ]}
           />
@@ -1465,7 +1332,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         </div>
         {sidofel ? (
           <div className="px-4 pt-3 sm:px-6">
-            <Banner status="warning" container="card" title={text({ sv: "Uppgifter eller sparade vyer kunde inte hämtas", en: "Tasks or saved views could not be loaded" })} description={sidofel} />
+            <Banner status="warning" container="card" title={text({ sv: "Uppgifterna kunde inte hämtas", en: "The tasks could not be loaded" })} description={sidofel} />
           </div>
         ) : null}
         {besked ? (
@@ -1503,7 +1370,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
             <Felruta fel={vyFel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => (iUndan ? void hamtaUndan(vy as "bortvalda" | "arkiverade") : void hamta())} />} />
           </div>
         ) : laddar ? (
-          <Tabellskelett rader={10} kolumner={smal ? 2 : 7} markering={!smal} label={text({ sv: "Hämtar leads", en: "Loading leads" })} />
+          <Tabellskelett rader={10} kolumner={smal ? 2 : 5} markering={!smal} label={text({ sv: "Hämtar leads", en: "Loading leads" })} />
         ) : smal ? (
           urval.length === 0 ? (
             <div className="py-10">{tomt}</div>
@@ -1521,8 +1388,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                         else ny.delete(p.id);
                         return ny;
                       });
-                    const n = poang(p);
-                    const under = [text(STATUS_ETIKETT[p.status] ?? { sv: p.status, en: p.status }), n != null && !obedomd(p) ? text({ sv: `${n} poäng`, en: `${n} points` }) : null, p.ort, domanAv(p.website)].filter(Boolean).join(" · ");
+                    const under = [text(STATUS_ETIKETT[p.status] ?? { sv: p.status, en: p.status }), p.ort, domanAv(p.website)].filter(Boolean).join(" · ");
                     const ut = p.utkast_status ? utkastText(p, locale, text) : null;
                     const m = betyg(p);
                     return (
@@ -1602,42 +1468,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         />
       ) : null}
 
-      {/* Spara vy (LR-035): ett namn, högst 80 tecken i fältet (servern tar 100). */}
-      <Dialog isOpen={sparaVy != null} onOpenChange={(o) => !o && !sparaVy?.sparar && setSparaVy(null)} purpose="form" width={480}>
-        <Layout
-          header={<DialogHeader title={text({ sv: "Spara filtret som vy", en: "Save the filter as a view" })} onOpenChange={(o) => !o && !sparaVy?.sparar && setSparaVy(null)} />}
-          content={
-            <LayoutContent>
-              <form
-                id="iris-spara-vy"
-                noValidate
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sparaDenna();
-                }}
-              >
-                <TextInput
-                  label={text({ sv: "Vyns namn", en: "The view's name" })}
-                  placeholder={text({ sv: "Heta leads i Göteborg", en: "Hot leads in Gothenburg" })}
-                  value={sparaVy?.namn ?? ""}
-                  onChange={(v) => setSparaVy((s) => (s ? { ...s, namn: v.slice(0, 80), fel: null } : s))}
-                  width="100%"
-                  status={sparaVy?.fel ? { type: "error", message: sparaVy.fel } : undefined}
-                  hasAutoFocus
-                />
-              </form>
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter>
-              <HStack justify="end" gap={2}>
-                <Button label={text({ sv: "Avbryt", en: "Cancel" })} variant="ghost" isDisabled={sparaVy?.sparar} onClick={() => setSparaVy(null)} />
-                <Button type="submit" form="iris-spara-vy" variant="primary" label={text({ sv: "Spara vyn", en: "Save the view" })} isLoading={sparaVy?.sparar} />
-              </HStack>
-            </LayoutFooter>
-          }
-        />
-      </Dialog>
+      <Signalruta lead={signal?.lead ?? null} rad={signal?.rad ?? null} skalForst={iUndan} stang={() => setSignal(null)} />
 
       {/* Ifyllnaden vid befordran (LR-104): det som saknas, i samma anrop som flytten. */}
       <Dialog isOpen={ifyllnad != null} onOpenChange={(o) => !o && !ifyllnadSparar && setIfyllnad(null)} purpose="form" width={640}>

@@ -29,12 +29,10 @@ import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { DemoBesokare, DemolankKort } from "@/components/crm/app/admin/Demolank";
 import { Felrapportlistor, useFelrapportlista } from "@/components/crm/app/admin/Felrapportlistor";
 import { Fragaruta } from "@/components/crm/app/admin/Fragaruta";
-import { Ringdiagram, type Ringdel } from "@/components/crm/app/diagram";
 import { Kolumnrubrik, Nyckeltalskort, Panelkort, Postchip, useSmal, type Ton } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
@@ -51,8 +49,6 @@ import {
   demolanksKund,
   harLagradeProdukter,
   harledProdukter,
-  halsofordelning,
-  intaktPerPaket,
   kraverAtgard,
   nyaDemoforfragningar,
   oppnaFelrapporter,
@@ -80,23 +76,15 @@ const HALSONAMN: Record<Halsolage, Localized> = {
   test: { sv: "Testarbetsyta", en: "Test workspace" }
 };
 
-/** Färg i ringen och ton på pricken per hälsoläge: mossa bra, ockra och rött det som kräver något. */
-const HALSOTON: Record<Halsolage, { farg: string; ton: Ton | "fara" | null; badge: "green" | "yellow" | "red" | "neutral" }> = {
-  bra: { farg: "oklch(var(--moss))", ton: "mossa", badge: "green" },
-  ok: { farg: "oklch(var(--chart-ochre))", ton: "ockra", badge: "yellow" },
-  dalig: { farg: "oklch(var(--danger))", ton: "fara", badge: "red" },
-  tyst: { farg: "oklch(var(--mineral))", ton: "mineral", badge: "yellow" },
-  okand: { farg: "oklch(var(--ink) / 0.3)", ton: null, badge: "neutral" },
-  test: { farg: "oklch(var(--seal))", ton: "sigill", badge: "neutral" }
+/** Ton på pricken och färg på etiketten per hälsoläge: mossa bra, ockra och rött det som kräver något. */
+const HALSOTON: Record<Halsolage, { ton: Ton | "fara" | null; badge: "green" | "yellow" | "red" | "neutral" }> = {
+  bra: { ton: "mossa", badge: "green" },
+  ok: { ton: "ockra", badge: "yellow" },
+  dalig: { ton: "fara", badge: "red" },
+  tyst: { ton: "mineral", badge: "yellow" },
+  okand: { ton: null, badge: "neutral" },
+  test: { ton: "sigill", badge: "neutral" }
 };
-
-const PAKETFARG: { farg: string; ton: Ton }[] = [
-  { farg: "oklch(var(--chart-blue))", ton: "bla" },
-  { farg: "oklch(var(--moss))", ton: "mossa" },
-  { farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-  { farg: "oklch(var(--seal))", ton: "sigill" },
-  { farg: "oklch(var(--mineral))", ton: "mineral" }
-];
 
 type Rad = { rad: BerikadTenant; ekonomi: KundEkonomi };
 type Tabellrad = Rad & Record<string, unknown> & { id: string };
@@ -232,8 +220,6 @@ export function AdminOversiktVy({
   // Topplistorna (AD-025): testarbetsytorna räknas inte.
   const kostsamma = rader ? topplista(rader, (r) => r.ekonomi.kostnad) : [];
   const aktivast = rader ? topplista(rader, (r) => (r.rad.runs ?? 0) + (r.rad.tickets ?? 0)) : [];
-  const paket = rader ? intaktPerPaket(rader) : [];
-  const fordelning = rader ? halsofordelning(rader) : null;
 
   const staplar = (lista: Rad[], varde: (r: Rad) => number, visning: (r: Rad) => string, under: (r: Rad) => string, farg: string) => {
     const storst = Math.max(1, ...lista.map(varde));
@@ -312,74 +298,16 @@ export function AdminOversiktVy({
                 <EmptyState isCompact icon={<Icon icon={Users} size="lg" color="secondary" />} title={a("ingaRegistrerade", locale)} />
               </Panelkort>
             </div>
-          ) : portfolj.fel && !portfolj.data ? null : (
-            <>
-              <Panelkort id="admin-halsa" titel={text({ sv: "Kundernas hälsa", en: "Customer health" })}>
-                {fordelning ? (
-                  <Ringdiagram
-                    delar={(Object.keys(HALSOTON) as Halsolage[]).map((h): Ringdel => ({ nyckel: h, namn: HALSONAMN[h], antal: fordelning[h], farg: HALSOTON[h].farg, ton: HALSOTON[h].ton }))}
-                    enhet={{ sv: "kunder", en: "customers" }}
-                    enhetEtt={{ sv: "kund", en: "customer" }}
-                    etikett={{ sv: "Status per kund", en: "Status per customer" }}
-                    storlek={180}
-                  />
-                ) : (
-                  <Skeleton width="100%" height={180} radius={3} />
-                )}
-              </Panelkort>
-
-              <Panelkort id="admin-paket" titel={text({ sv: "Intäkt per paket", en: "Revenue per plan" })} fot={text({ sv: "Listpris per månad för paketet kunden har.", en: "List price per month for the plan the customer has." })}>
-                {!rader ? (
-                  <Skeleton width="100%" height={180} radius={3} />
-                ) : paket.length === 0 ? (
-                  <EmptyState isCompact icon={<Icon icon={Package} size="lg" color="secondary" />} title={text({ sv: "Ingen kund betalar för ett paket än.", en: "No customer pays for a plan yet." })} />
-                ) : (
-                  <Ringdiagram
-                    delar={paket.map((x, i) => ({ nyckel: x.namn, namn: { sv: x.namn, en: x.namn }, antal: x.summa, farg: PAKETFARG[i % PAKETFARG.length].farg, ton: PAKETFARG[i % PAKETFARG.length].ton }))}
-                    enhet={{ sv: "kr i månaden", en: "SEK a month" }}
-                    etikett={{ sv: "Intäkt per paket, kronor per månad", en: "Revenue per plan, SEK per month" }}
-                    storlek={180}
-                  />
-                )}
-              </Panelkort>
-
-              <Panelkort
-                id="admin-marginal"
-                titel={text({ sv: "Marginal efter tokenkostnad", en: "Margin after token cost" })}
-                fot={text({ sv: `Listpris, ${TOKENKOSTNAD_MODELL}. En uppskattning, inte en faktura.`, en: `List price, ${TOKENKOSTNAD_MODELL}. An estimate, not an invoice.` })}
-              >
-                {!p ? (
-                  <Skeleton width="100%" height={180} radius={3} />
-                ) : p.mrr <= 0 ? (
-                  <EmptyState isCompact icon={<Icon icon={Percent} size="lg" color="secondary" />} title={text(ADMIN.ingenIntakt)} />
-                ) : (
-                  <div className="flex flex-col gap-4">
-                    <Ringdiagram
-                      delar={[
-                        { nyckel: "kvar", namn: { sv: "Kvar efter kostnad", en: "Left after cost" }, antal: Math.max(0, Math.round(p.mrr - p.kostnad)), farg: "oklch(var(--moss))", ton: "mossa" },
-                        { nyckel: "kostnad", namn: { sv: "Tokenkostnad", en: "Token cost" }, antal: Math.min(Math.round(p.kostnad), p.mrr), farg: "oklch(var(--chart-ochre))", ton: "ockra" }
-                      ]}
-                      enhet={{ sv: "kr i månaden", en: "SEK a month" }}
-                      etikett={{ sv: "Månadsintäkten efter tokenkostnad", en: "The monthly revenue after token cost" }}
-                      storlek={160}
-                    />
-                    <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-t border-ink/[0.08] pt-3 text-[0.875rem]">
-                      <dt className="text-ink-muted">{a("manadsintakt", locale)}</dt>
-                      <dd className="text-right tabular-nums text-ink">{kr(p.mrr)}</dd>
-                      <dt className="text-ink-muted">{text({ sv: "Uppskattad tokenkostnad", en: "Estimated token cost" })}</dt>
-                      <dd className="text-right tabular-nums text-ink">{`− ${kr(p.kostnad)}`}</dd>
-                      <dt className="font-semibold text-ink">{text({ sv: "Kvar efter kostnad", en: "Left after cost" })}</dt>
-                      <dd className="text-right font-semibold tabular-nums text-ink">{kr(p.mrr - p.kostnad)}</dd>
-                    </dl>
-                  </div>
-                )}
-              </Panelkort>
-            </>
-          )}
+          ) : null}
 
           {/* Antons beslut 2026-11-29: demolänkens data syns bara här. */}
           {/* Utan kundlistan går kunden inte att slå upp: felrutan överst säger varför. */}
-          {portfolj.fel && !portfolj.data ? null : <DemolankKort bas={bas} kundrad={kundrad} tenantId={demoTenant} />}
+          {/* Rutan är låg och går över hela bredden: tre tal i rad, som uppdaterar sig själva (Sebbe 2026-12-04). */}
+          {portfolj.fel && !portfolj.data ? null : (
+            <div className="min-w-0 lg:col-span-2">
+              <DemolankKort kundrad={kundrad} tenantId={demoTenant} />
+            </div>
+          )}
 
           {tom || (portfolj.fel && !portfolj.data) ? null : (
             <>

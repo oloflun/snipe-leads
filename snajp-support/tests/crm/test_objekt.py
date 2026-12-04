@@ -39,9 +39,8 @@ async def test_standardstegen_skapas_en_gang_per_kund(buddy, annan, storage, mon
         forsta = (await k.get(f"{V1}/deal-stages")).json()["data"]
         andra = (await k.get(f"{V1}/deal-stages")).json()["data"]
     assert [(s["name"], s["probability"], s["type"]) for s in forsta] == [
-        ("Ny", 10, "open"), ("Kvalificerad", 25, "open"), ("Möte bokat", 40, "open"),
-        ("Offert skickad", 60, "open"), ("Förhandling", 80, "open"), ("Vunnen", 100, "won"),
-        ("Förlorad", 0, "lost")]
+        ("Ny", 10, "open"), ("Möte bokat", 40, "open"), ("Offert skickad", 60, "open"),
+        ("Vunnen", 100, "won"), ("Förlorad", 0, "lost")]
     assert [s["id"] for s in andra] == [s["id"] for s in forsta]
     # En andra läsning som hann se en tom tabell innan den första skrev: namnet
     # är unikt, så den får en krock per steg i stället för en ny uppsättning.
@@ -58,11 +57,11 @@ async def test_standardstegen_skapas_en_gang_per_kund(buddy, annan, storage, mon
     efter = await objekt.lista_steg(storage, buddy.id)
     monkeypatch.setattr(lagring, "_valj", riktig)
     assert sett["tomt"] and [s["id"] for s in efter] == [s["id"] for s in forsta]
-    assert len([r for r in lagring._minne(storage, "crm_affarssteg").values() if r["tenant_id"] == buddy.id]) == 7
+    assert len([r for r in lagring._minne(storage, "crm_affarssteg").values() if r["tenant_id"] == buddy.id]) == 5
     # Den andra kunden får sin egen uppsättning.
     async with annan.klient() as k:
         egna = (await k.get(f"{V1}/deal-stages")).json()["data"]
-    assert len(egna) == 7 and not {s["id"] for s in egna} & {s["id"] for s in forsta}
+    assert len(egna) == 5 and not {s["id"] for s in egna} & {s["id"] for s in forsta}
 
 
 async def test_en_lasning_mitt_i_den_forsta_far_hela_uppsattningen(buddy, storage):
@@ -81,7 +80,7 @@ async def test_en_lasning_mitt_i_den_forsta_far_hela_uppsattningen(buddy, storag
 async def test_steg_byter_namn_ordnas_om_laggs_till_och_tas_bort(buddy):
     async with buddy.klient() as k:
         ny = await k.post(f"{V1}/deal-stages", json={"name": "Demo", "probability": 50, "color": "blue"})
-        assert ny.status_code == 201 and ny.json()["position"] == 7 and ny.json()["type"] == "open"
+        assert ny.status_code == 201 and ny.json()["position"] == 5 and ny.json()["type"] == "open"
         krock = await k.post(f"{V1}/deal-stages", json={"name": "demo"})
         assert krock.status_code == 409 and krock.json()["detail"]["code"] == "conflict"
         utan_namn = await k.post(f"{V1}/deal-stages", json={"probability": 5})
@@ -90,11 +89,11 @@ async def test_steg_byter_namn_ordnas_om_laggs_till_och_tas_bort(buddy):
         assert andrad.json()["name"] == "Demo bokad"
         ids = [s["id"] for s in (await k.get(f"{V1}/deal-stages")).json()["data"]]
         omvand = (await k.post(f"{V1}/deal-stages/reorder", json={"ids": ids[::-1]})).json()["data"]
-        assert [s["id"] for s in omvand] == ids[::-1] and [s["position"] for s in omvand] == list(range(8))
+        assert [s["id"] for s in omvand] == ids[::-1] and [s["position"] for s in omvand] == list(range(6))
         saknas = await k.post(f"{V1}/deal-stages/reorder", json={"ids": ids[:-1]})
         assert saknas.status_code == 422 and saknas.json()["detail"]["code"] == "invalid_fields"
         assert (await k.delete(f"{V1}/deal-stages/{ny.json()['id']}")).status_code == 204
-        assert len((await k.get(f"{V1}/deal-stages")).json()["data"]) == 7
+        assert len((await k.get(f"{V1}/deal-stages")).json()["data"]) == 5
         assert (await k.delete(f"{V1}/deal-stages/{ny.json()['id']}")).status_code == 404
 
 
@@ -112,8 +111,8 @@ async def test_steg_med_affarer_och_det_sista_av_sin_typ_star_kvar(buddy):
             assert svar.status_code == 409 and svar.json()["detail"]["code"] == "stage_required", namn
         svar = await k.patch(f"{V1}/deal-stages/{steg['Vunnen']['id']}", json={"type": "open"})
         assert svar.status_code == 409 and svar.json()["detail"]["code"] == "stage_required"
-        # Ett tomt öppet steg går bra att ta bort: fyra öppna finns kvar.
-        assert (await k.delete(f"{V1}/deal-stages/{steg['Kvalificerad']['id']}")).status_code == 204
+        # Ett tomt öppet steg går bra att ta bort: två öppna finns kvar.
+        assert (await k.delete(f"{V1}/deal-stages/{steg['Möte bokat']['id']}")).status_code == 204
         # Ett andra vunnet steg gör det första borttagbart.
         extra = (await k.post(f"{V1}/deal-stages", json={"name": "Vunnen via partner", "type": "won"})).json()
         assert (await k.delete(f"{V1}/deal-stages/{steg['Vunnen']['id']}")).status_code == 204
@@ -200,7 +199,7 @@ async def test_flytt_inom_och_mellan_steg_ger_ratt_ordning_och_summa(buddy):
         assert (tavla["Ny"]["count"], tavla["Ny"]["amount_total"]) == (1, 100)
         assert tavla["Möte bokat"]["amount_by_currency"] == {"EUR": 400, "SEK": 200}
         assert tavla["Möte bokat"]["amount_total"] == 600 and tavla["Vunnen"]["count"] == 0
-        assert [s["name"] for s in tavla.values()][0] == "Ny" and len(tavla) == 7
+        assert [s["name"] for s in tavla.values()][0] == "Ny" and len(tavla) == 5
         # Grannen ska stå i steget dit affären flyttas, och bara en av before och after.
         svar = await k.post(f"{V1}/deals/{a['id']}/move", json={"stage_id": ny, "before_id": b["id"]})
         assert svar.status_code == 422 and svar.json()["detail"]["fields"][0]["field"] == "before_id"
@@ -233,7 +232,7 @@ async def test_vunnen_och_forlorad_satter_avslutad_at_och_oppet_nollar(buddy):
         assert vunnen["closed_at"] and vunnen["stage_id"] == steg["Vunnen"]["id"]
         forlorad = (await k.post(f"{V1}/deals/{affar['id']}/move", json={"stage_id": steg["Förlorad"]["id"]})).json()
         assert forlorad["closed_at"] == vunnen["closed_at"]
-        tillbaka = (await k.post(f"{V1}/deals/{affar['id']}/move", json={"stage_id": steg["Förhandling"]["id"]})).json()
+        tillbaka = (await k.post(f"{V1}/deals/{affar['id']}/move", json={"stage_id": steg["Offert skickad"]["id"]})).json()
         assert tillbaka["closed_at"] is None
         via_patch = (await k.patch(f"{V1}/deals/{affar['id']}", json={"stage_id": steg["Vunnen"]["id"]})).json()
         assert via_patch["closed_at"]

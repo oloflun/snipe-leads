@@ -104,10 +104,11 @@ const arm = (nyckel: string, namn: string, skickade: number, klick: number, beso
 
 /** Demolänken i backendens form (leads.py:demolankslage). Bara Exempelbolaget AB har länkar. */
 function demolank(tenantId: string, limit: number) {
-  if (tenantId !== TENANTS[0].id) return { besokare: [], totalt: { lankar: 0, klickade: 0, besokta: 0 }, resultat: { armar: [], strukturer: [] } };
+  if (tenantId !== TENANTS[0].id) return { besokare: [], totalt: { lankar: 0, klickade: 0, besokta: 0, konton: 0 }, resultat: { armar: [], strukturer: [] } };
   return {
-    besokare: BESOKARE.slice(0, limit),
-    totalt: { lankar: 86, klickade: BESOKARE.length, besokta: BESOKARE.filter((b) => b.besok > 0).length },
+    // Den första besökaren har skapat konto, så att rutans tredje tal och listans märkning syns.
+    besokare: BESOKARE.slice(0, limit).map((b, i) => ({ ...b, konto: i === 0 && b.besok > 0 })),
+    totalt: { lankar: 86, klickade: BESOKARE.length, besokta: BESOKARE.filter((b) => b.besok > 0).length, konton: BESOKARE[0]?.besok ? 1 : 0 },
     resultat: {
       armar: [arm("testa_gratis", "Testa gratis", 52, 4, 2), arm("hostpris", "Höstpris på växeln", 34, 2, 1)],
       strukturer: [arm("a", "A", 46, 3, 2), arm("b", "B", 40, 3, 1)]

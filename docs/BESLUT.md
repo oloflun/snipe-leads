@@ -7,6 +7,116 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-04 — CI röd på releasen: tak på opentelemetry-api, möten i gallringens tak, mejlbytet genom en dörr (agentens rättningar, Sebbes uppdrag)
+
+**Sebbes ord:** "CI is failing on the PR. Find out why, fix it, and push." PR 135 (development till main)
+föll på tre saker som inte hör ihop. Ingen av dem kom ur städningen ovan: körningen före den var röd av
+samma skäl, och körningen dessförinnan hoppade över testerna (bara dokument ändrade).
+
+1. **`opentelemetry-api` 1.46.0** släpptes samma dag och ger med FastAPI 0.165.1 fel 500 på varje anrop
+   (928 tester, en invariant och Redis-provet). Taket `opentelemetry-api<1.46` var redan skrivet på grenen
+   `fix/opentelemetry-tak` (PR 136) och är nu inslaget i development. Railway bygger ur samma fil, så ett
+   bygge utan taket borde ha fått samma fel i drift; det är en slutsats, inte sett.
+2. **Gallringens tak räknade inte mötena** (migration 184). `lead_moten`, `lead_mote_tider` (179) och
+   `kalender_utskick` (182) försvinner med prospektet genom kaskad, och katalogtestet fällde dem.
+   `gallring_kaskad` är 151 med tre rader till, på samma sätt som 151 lade till händelserna.
+3. **Adminens mejlbyte gick inte att köra** (migration 185). `andraInloggningsmejl` gjorde en egen UPDATE
+   på `auth.users`, som webbens roll inte får sedan 126. Knappen Ändra e-post hade alltså fått
+   "permission denied" i varje riktig miljö.
+   **Agentens val, som Anton bör se:** inte en kolumnrätt (`grant update (email)`), utan en funktion,
+   `admin_byt_inloggningsmejl`, efter mönstret i 127. Skäl: en kolumnrätt hade låtit webbens roll byta
+   adress på vilket konto som helst, också en plattformsadmins, och kontrollprovet "e-posten får webben
+   inte ändra" i `test_snajp_web_rattigheter.py` hade fått strykas. Funktionen byter bara när den som
+   anropar är plattformsadmin (identiteten ur `app.user_id`), kontot hör till kundens arbetsyta, kontot
+   inte självt är plattformsadmin och adressen är ledig. Skydden som stod i webbens kod står nu också i
+   databasen. Beteendet i adminpanelen är detsamma.
+
+Prövat: båda migrationerna och de två nya testerna i en tillfällig lokal databas med stubbar av schemat.
+Hela kedjan körs först i CI-jobbet `databas`. Migrationerna 184 och 185 ska köras mot main före mergen.
+
+---
+
+## 2026-12-04 — Städning av CRM:et: poängen bort, Bearbetade, färre rutor på översikterna (Sebbe)
+
+**Sebbes ord** (beställningen 2026-12-04, i urval): "Ta bort hela poäng listan, vi ska inte ha poäng för
+leads längre." "Angående Signal ... man ska alltså kunna trycka på varje text som hör till varje bolag och
+få upp hela infon." "Ta bort knappen Redo inne på leads och ersätt med Bearbetade ... Direkt man har
+skickat ett utkast eller bearbetat ett lead så ska det direkt hamna under bearbetade, utan att man behöver
+uppdatera sidan." "Detta gäller både kundvy och adminvy." "Se till att allt uppdateras och ändras smooth
+på Snajp, för admin och för kunder. Allt ska flyta på."
+
+Skälet, som agenten läser det (Sebbe gav inget eget utöver orden ovan): ytorna visade mer än säljaren
+använder. Poäng, kontaktväg, filter och sparade vyer tog plats i leadslistan utan att styra arbetet, och
+översikterna bar diagram som ingen agerar på. Det som är kvar ska vara det man gör något med.
+
+Kundvyn och adminvyn ritar samma komponenter under `/dashboard`, så varje ändring gäller båda. Den gamla
+ytan under `app/gamla` (nödbromsen) är inte rörd.
+
+**Leads (`components/crm/app/iris/LeadsVy.tsx`)**
+- Poängen syns inte längre någonstans i leadsytan: kolumnen, sorteringen Högst poäng, talet på telefon och
+  talet i leadets panel är borta. Nivån (Stark, Möjlig, Bortvald) står kvar i panelen. Servern räknar fortfarande
+  poängen och använder den i urvalet; det är visningen som är borttagen.
+- Kolumnen Kontakt, knappen Filter och knappen Vyer (sparade vyer) är borta.
+- Sorteringen Äldst först ersätter Högst poäng.
+- Signal: ett tryck på texten öppnar hela motiveringen i en ruta som stängs med krysset, Escape eller ett
+  tryck utanför (`Signalruta.tsx`). Rutan visar motivering och diskvalificerande skäl, aldrig
+  webbplatsbedömningen.
+- Vyraden: Ny, Att bearbeta, Bearbetade. Redo är ingen vy längre.
+- **Bearbetade, agentens gränsdragning:** ett lead är bearbetat när statusen lämnat research, ny och redo,
+  eller när utkastet är godkänt (`lib/crm/iris/fordelning.ts: arBearbetat`). Det är samma gräns som
+  nyckeltalet Att bearbeta på Leads-översikten redan räknar med, så listan och talet säger samma sak.
+  Statusen Redo ligger alltså kvar under Att bearbeta tills något gjorts med leadet.
+- Flytten sker direkt: godkännandet sänder en händelse (`snipra:utkast-godkant`, nu med kö-id och utfall)
+  som listan lyssnar på, och ett statusbyte i panelen flyttar raden utan omladdning.
+
+**Admin-översikten (`admin/AdminOversiktVy.tsx`)**
+- Rutorna Kundernas hälsa, Marginal efter tokenkostnad (ringen) och Intäkt per paket är borta, och det som
+  stod under har flyttat upp. Agentens val: nyckeltalet Marginal efter tokenkostnad i raden överst står
+  kvar, eftersom beställningen gällde "figuren ... hela rutan".
+- **Demolänkens ruta** är mindre och visar tre tal: Länkklick, Besökt sidan och Skapat konto. Den läser om
+  sig själv varje minut medan fliken syns. Rutan står kvar bara på admin-översikten (Antons beslut
+  2026-11-29 att demolänkens data bara syns där), inte på kundens arbetsyta.
+- Skapat konto, agentens val: ingen ny spårning. Mottagarens adress jämförs med konton skapade efter att
+  länken skickades (`demolank_konton`). Den som registrerar sig med en annan adress räknas inte, och går
+  frågan inte att ställa visar rutan ett streck och de andra talen som vanligt.
+
+**Arbetsytan (`OversiktVy.tsx`)**
+- Rutorna Bolag per relation, Största orterna och Senast ändrade (utökad samma dag till Senast hos
+  kunderna, se posten nedan) är borta, liksom knappen Nytt bolag. Nytt bolag finns kvar under Bolag.
+  Ändpunkten bakom Senast hos kunderna finns kvar i API:t men ritas inte längre.
+
+**Bolag (`BolagVy.tsx`)**
+- Knappen Tidigare kund står inte i vyraden, och kolumnen Relation är borta. Agentens val: har arbetsytan
+  bolag med relationen Tidigare kund ligger vyn under Fler, så att de går att nå. Relationen står kvar i
+  bolagets panel, där den också ändras. Privatpersonens märkning står nu bredvid namnet.
+
+**Affärer (`AffarerVy.tsx`, `lib/crm/affar.ts`, `snajp-support/app/crm/objekt.py`)**
+- Kolumnerna Kvalificerad, Förhandling och Vunnen står inte på tavlan. Nya arbetsytor får fem standardsteg
+  (Ny, Möte bokat, Offert skickad, Vunnen, Förlorad).
+- Agentens val, och skälet: befintliga arbetsytor har stegen i sin data, och ett vunnet steg måste finnas
+  (det är så en affär avslutas). Därför döljs de tre kolumnerna medan de är tomma, i stället för att stegen
+  raderas. En kolumn som har affärer visas tills den sista flyttats ur den, annars gick affärerna inte att
+  nå. Att flytta affärer och radera stegen på riktigt är en dataändring som kräver ett eget beslut.
+
+**Leads-översikten (`iris/IrisOversiktVy.tsx`)**
+- Rutorna Beställt och levererat per vecka och Körningarna, 28 dygn (med Typ av körning) är borta. Hur en
+  körning gick står i Senaste körningarna och under Körningar.
+
+**Samtal (`iris/SamtalVy.tsx`), ett avsteg från leadsregel 15**
+- Kolumnen Nästa med märket I dag är borta, i både Ringlista och Återkoppling och på telefon. Ordningen är
+  densamma (det som ska ringas i dag står överst), och vyvalets "N i dag" står kvar.
+- Den lilla texten under telefonnumret ("4 anställda, kan nå någon annan") är borta. **Det går emot
+  leadsregel 15** (Anton 2026-10-07: "Antal anställda visas alltid, så att säljaren vet att numret kan gå
+  till någon annan"). Sebbes beställning är uttrycklig och följs. Upplysningen finns kvar för skärmläsare i
+  numrets namn, och antalet anställda står i leadets panel. **Anton ska informeras.**
+
+**Kampanjer** (`iris/KampanjerVy.tsx`): inledningstexten "Ett utskick till en lista ni redan har …" är borta.
+
+**Support-översikten** (`SupportOversiktVy.tsx`): rutan Luckor i kunskapsbasen är borta. Följd: den var
+den enda synliga länken till Lärande, som inte står i menyn. Lärande nås nu bara genom Sök eller hoppa till.
+
+Hjälpens artiklar (`snajp-support/app/tenants/snajp_hjalp_crm.py`) är rättade efter ytorna.
+
 ---
 
 ## 2026-12-04 — Chattens lärande: luckorna räknas och godkänns med ett klick, utan dyrare svar (Sebbes beställning; valen är Claudes)

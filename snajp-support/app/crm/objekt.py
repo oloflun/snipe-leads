@@ -49,10 +49,13 @@ __all__ = ["RedanTomd"]
 OBJEKT = ("affar", "uppgift", "anteckning", "aktivitet", "bilaga")
 
 STEGTYPER = ("oppen", "vunnen", "forlorad")
-#: Svensk standard: (namn, sannolikhet i procent, typ).
+#: Svensk standard: (namn, sannolikhet i procent, typ). Kvalificerad och
+#: Förhandling togs bort 2026-12-04 (Sebbes beslut, docs/BESLUT.md): nya
+#: arbetsytor får fem steg. Äldre arbetsytor behåller sina, och tavlan visar
+#: de två bara medan de har affärer (lib/crm/affar.ts: doljsPaTavlan). Ett
+#: vunnet steg måste finnas kvar: det är så en affär avslutas.
 STANDARDSTEG = (
-    ("Ny", 10, "oppen"), ("Kvalificerad", 25, "oppen"), ("Möte bokat", 40, "oppen"),
-    ("Offert skickad", 60, "oppen"), ("Förhandling", 80, "oppen"),
+    ("Ny", 10, "oppen"), ("Möte bokat", 40, "oppen"), ("Offert skickad", 60, "oppen"),
     ("Vunnen", 100, "vunnen"), ("Förlorad", 0, "forlorad"),
 )
 #: Förlustorsaken ur listan (migration 165), med API:ts namn. Fritexten

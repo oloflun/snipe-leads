@@ -227,6 +227,9 @@ regel 1, 4, 5, 7, 8 och 10 där de krockar:**
     Antal anställda visas alltid, så att säljaren vet att numret kan gå till
     någon annan. Enskilda firmor går inte till ringlistan (NIX-spärren gäller
     dem).
+    *Avsteg 2026-12-04 (Sebbe): i CRM:ets Samtal visas antalet anställda inte
+    längre under numret, bara i leadets panel och i numrets namn för
+    skärmläsare. Skäl och följd: `docs/BESLUT.md` 2026-12-04. Anton ska informeras.*
 16. **Ej kvalificerade** är bolag utan webbplats och utan både mejl och telefon,
     utan namngiven VD, eller enskilda firmor.
 17. **Återkoppling.** Varje kontaktat Iris-lead med telefon står i
