@@ -22,7 +22,7 @@ Skriven för en agent som aldrig sett projektet.
 | Arbetsträd | `C:\Users\Anton L\snipe-leads\.claude\worktrees\snajp-crm-dd0d83`, lokal gren `crm-arbete-anton` |
 | Push | `git push origin HEAD:crm-arbete` och `git push origin HEAD:development`. Aldrig `main` |
 | Topp | Den commit som bär den här filen, ovanpå `e81570ae` (planen) och `640f1cae` (scrollrättningen). `crm-arbete` och `development` är lika |
-| PR | PR 131, `crm-arbete` mot `main`: går att merga, väntar på Antons granskning (code owner). **Anton mergar själv. Agenten mergar aldrig** |
+| PR | **PR 131 är mergad till `main` av Anton 2026-12-04 00:39 svensk tid** (`cb6f3d2b`). Det nya gränssnittet är live. Jobbet `migrera` körde grönt mot main, och Verify på main är grön. Scrollrättningen (`640f1cae`) följde med. Efter mergen ligger bara dokument, regeländringarna och en inloggningsrättning från en annan session (`0d09d1a0`) i `development`. **Agenten mergar aldrig själv** |
 | `development` | Kör grenen. `https://web-development-6c85.up.railway.app`. Databasen är en spegel av produktionen: riktiga kunders data |
 | Migrationer | 172 och 173 körda i `development`, inte i `main` (körs av `migrera.yml` vid mergen) |
 | Kontroller på `cad1ec2b` | Hela typkontrollen 0 fel, `npm test` 1 093 av 1 093, rotens tester 1 581 gröna, backendens hela svit 5 711 gröna |
@@ -322,6 +322,6 @@ python -m pytest -q                                 (i snajp-support/)
 
 1. `git fetch origin`, `git merge --ff-only origin/crm-arbete` (projektregeln: hämta först).
 2. Läs planen och underlag 3.
-3. Kontrollera om PR 131 är mergad. Är den det: följ PR-textens steg efter mergen, och stäm av med Anton.
+3. PR 131 är mergad. Stäm av med Anton att stegen efter mergen i PR-texten är gjorda (hjälprutans nyckel i main, autopiloten, målgruppsskriptet), och att `/dashboard` och `/admin` i main ser rätt ut.
 4. Skriv uppdelningen i avsnitt 3.1 som ett förslag till Anton, med de tre tolkningarna i 3.2 som frågor.
 5. Vänta på hans ja per rad innan något byggs.
