@@ -82,6 +82,10 @@ class _Dag:
     dag: date
     span: tuple[int, int]
     vecka: tuple[date, date] | None = None  # ett veckofönster utan veckodag
+    #: En veckodag utan "nästa" som är dagens veckodag: dagen sätts till nästa
+    #: vecka, och `tolka` flyttar den till i dag när tiden till största delen
+    #: ligger kvar (`_i_dag_om_kvar`).
+    samma_veckodag: bool = False
 
 
 def _norm(text: str) -> str:
@@ -156,9 +160,9 @@ def _dagar(mening: str, bas: date) -> list[_Dag]:
     def ledigt(a: int, b: int) -> bool:
         return all(b <= x or a >= y for x, y in upptaget)
 
-    def lagg(d: date | None, m: re.Match, vecka=None) -> None:
+    def lagg(d: date | None, m: re.Match, vecka=None, samma: bool = False) -> None:
         if d is not None and ledigt(*m.span()):
-            hittade.append(_Dag(d, m.span(), vecka))
+            hittade.append(_Dag(d, m.span(), vecka, samma))
             upptaget.append(m.span())
 
     nasta_vecka = re.search(r"\b(?:nästa|kommande)\s+vecka\b|\bnext\s+week\b", mening, re.IGNORECASE)
@@ -184,7 +188,8 @@ def _dagar(mening: str, bas: date) -> list[_Dag]:
         if vecka_nr and (v := _iso_vecka(bas, int(vecka_nr.group(1)))):
             lagg(v[0] + timedelta(days=veckodag), m)
         else:
-            lagg(_ny_dag(bas, veckodag, nasta_vecka=bool(m.group(1) or nasta_vecka)), m)
+            nasta = bool(m.group(1) or nasta_vecka)
+            lagg(_ny_dag(bas, veckodag, nasta_vecka=nasta), m, samma=not nasta and veckodag == bas.weekday())
     if not hittade:
         if vecka_nr and (v := _iso_vecka(bas, int(vecka_nr.group(1)))):
             hittade.append(_Dag(v[0], vecka_nr.span(), v))
@@ -286,6 +291,7 @@ def tolka(
         fore = len(ut)
         for dag in dagar:
             senaste_dag = dag.dag
+            borjan = len(ut)
             if dag.vecka and not (intervall or klockslag or del_av_dag):
                 ut.append(Tolkning(
                     datetime.combine(dag.vecka[0], time(0), zon),
@@ -319,11 +325,33 @@ def tolka(
                     datetime.combine(dag.dag + timedelta(days=1), time(0), zon),
                     "dag", dagtext,
                 ))
+            if dag.samma_veckodag:
+                # Dagens veckodag ("fredag" en fredag): i dag om tiden till
+                # största delen ligger kvar, annars nästa vecka (rättelsen
+                # efter mätningen 2026-12-04: "Friday afternoon" en fredag kl
+                # 15.16 är nästa fredag, samma ord en fredag kl 10 är i dag).
+                ut[borjan:] = [x if x.slag == "dag" else _i_dag_om_kvar(x, lokalt, zon) for x in ut[borjan:]]
         if bara_idag:
             # Ett klockslag utan dag som redan passerat i dag är tvetydigt:
             # ingen tid hellre än en gissning om vilken dag som menas.
             ut[fore:] = [t for t in ut[fore:] if t.start > lokalt]
     return ut
+
+
+def _i_dag_om_kvar(t: Tolkning, lokalt: datetime, zon: ZoneInfo) -> Tolkning:
+    """`t` ligger en vecka fram; samma tid i dag om den till största delen
+    ligger kvar: en exakt tid som inte börjat, eller ett fönster där mer än
+    hälften återstår."""
+    dag = t.start.astimezone(zon).date() - timedelta(days=7)
+    if dag != lokalt.date():
+        return t
+    start = datetime.combine(dag, t.start.astimezone(zon).time(), zon)
+    slut = datetime.combine(dag, t.slut.astimezone(zon).time(), zon)
+    if t.slag == "exakt":
+        kvar = start > lokalt
+    else:
+        kvar = (slut - max(start, lokalt)) * 2 > (slut - start)
+    return Tolkning(start, slut, t.slag, t.uttryck) if kvar else t
 
 
 def tolka_ett(

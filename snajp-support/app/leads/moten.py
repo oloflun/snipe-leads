@@ -267,6 +267,37 @@ def godtagen_tid(
     return godtagna[0] if len(godtagna) == 1 else None
 
 
+_DAGDELSORD = {
+    "formiddag": re.compile(r"\b(?:förmiddag(?:en)?|morning)\b", re.IGNORECASE),
+    "eftermiddag": re.compile(r"\b(?:eftermiddag(?:en)?|afternoon)\b", re.IGNORECASE),
+    "lunch": re.compile(r"\blunch(?:en|tid|time)?\b", re.IGNORECASE),
+}
+
+
+def _flera_alternativ(body: str, *, mottaget: datetime, installningar: dict[str, Any]) -> bool:
+    """Nämner svaret mer än en möjlig dag eller tid? Då godtas ingen tid,
+    vad modellen än läst ut (rättelsen efter ommätningen 2026-12-04:
+    "Tisdag eller onsdag kl 10" godtogs som tisdag).
+
+    Prövas på hela svaret: fler än ett datum (flera veckodagar, "eller"/"or"
+    mellan dagar), eller två tider samma dag där ingen ligger inom den andra
+    (två klockslag, två fönster). Ett klockslag inom ett fönster samma dag
+    ("förmiddag, gärna kl 10") är en tid, liksom en dag och dess klockslag."""
+    zonen = zon_ur(installningar)
+    # Tolken läser bara den första dagdelen i en mening: två olika dagdelar
+    # ("förmiddag eller eftermiddag") är två alternativ.
+    if len({d for d, m in _DAGDELSORD.items() if m.search(body or "")}) > 1:
+        return True
+    alla = tolka(body, mottaget=mottaget, tidszon=installningar["tidszon"], langd_minuter=installningar["langd_minuter"])
+    if len({t.start.astimezone(zonen).date() for t in alla}) > 1:
+        return True
+    tider = [t for t in alla if t.slag != "dag"]
+    return any(
+        not (a.start >= b.start and a.slut <= b.slut) and not (b.start >= a.start and b.slut <= a.slut)
+        for i, a in enumerate(tider) for b in tider[i + 1:]
+    )
+
+
 def _kodens_tid(
     tid: UtlastTid,
     *,
@@ -354,6 +385,8 @@ def prova_utlast_tid(
     mening = _mening_med(body, tid.uttryck)
     if mening is None:
         return None, "uttrycket_star_inte_i_svaret"
+    if _flera_alternativ(body, mottaget=mottaget, installningar=installningar):
+        return None, "flera_tider"
     modellens_start = _lokal(tid.start, zonen)
     modellens_slut = _lokal(tid.slut, zonen) if tid.slut else None
     kodens, skal = _kodens_tid(
