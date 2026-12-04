@@ -43,6 +43,17 @@ från Utvecklare under Synk och gör allt mer intuitivt och användarvänligt."
 **Agentens val, att pröva av Anton:** API:ts adress är webbens domän i stället för en egen API-domän
 (ingen DNS-post behövs). Kundbesöket låser fortfarande CRM-skrivningar.
 
+**Hur integrationerna är prövade.** (1) Elva tolkningsfel rättade i `adaptrar.py` och `falt.py`, med tester
+(`tests/crm/test_adaptrar_tolkning.py`). (2) Leverantörernas egna dokumenterade former (HubSpots
+kontaktsvar ordagrant, Pipedrive API v2) genom tolkningen (`tests/crm/test_leverantorsformat.py`); det gav
+ett fel till: ett utländskt nummer utan landskod fälldes fast bolagets land var känt, nu får det landets kod.
+(3) Hela kedjan lokalt, riktig backend på minneslagring, genom webbens publika `/api/crm/v1` med en riktig
+CRM-nyckel: anslutning, synk av HubSpot- och Fortnox-poster, läsning av det tolkade. **Inte prövat:** mot
+ett riktigt konto hos HubSpot, Fortnox eller de andra. Projektet har inga sådana konton, och ett prov där
+kräver kundens eller Snajps egna inloggningsuppgifter. Fortnox, Salesforce och Visma publicerar sina
+exempel bakom JavaScript eller spärr, så deras former bygger på fältlistorna.
+`CRM_OPPEN` är inte satt på api i development eller main (läst 2026-12-04), så standardvärdet på gäller.
+
 ---
 
 ## 2026-12-04 — De snabba punkterna: uppföljningarna, autosvaren, admins egen arbetsyta (Anton; nivåfördelningen är agentens val)

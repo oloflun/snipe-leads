@@ -236,6 +236,19 @@ def sni_visning(kod: str | None) -> str:
 # -- Kontaktvägar ------------------------------------------------------------
 
 
+#: Landskod och inrikes prefix per land, för nummer som källan skrivit utan landskod
+#: (Anton 2026-12-04: integrationerna ska tolka data från andra system). Ett norskt
+#: bolags "22 33 44 55" eller ett amerikanskt "(617) 555-0100" fälldes förut som
+#: "saknar landskod" fast landet var känt. Prefixet (oftast 0) tas bort före landskoden.
+_LANDSKOD: dict[str, tuple[str, str]] = {
+    "NO": ("47", ""), "DK": ("45", ""), "IS": ("354", ""), "FI": ("358", "0"), "AX": ("358", "0"),
+    "DE": ("49", "0"), "GB": ("44", "0"), "IE": ("353", "0"), "NL": ("31", "0"), "BE": ("32", "0"),
+    "FR": ("33", "0"), "CH": ("41", "0"), "AT": ("43", "0"), "PL": ("48", ""), "EE": ("372", ""),
+    "LV": ("371", ""), "LT": ("370", "8"), "ES": ("34", ""), "IT": ("39", ""), "US": ("1", "1"),
+    "CA": ("1", "1"),
+}
+
+
 def telefon(varde: object, *, land: str = "SE") -> str | None:
     """E.164. `070-123 45 67` och `0046 70 123 45 67` blir `+46701234567`.
 
@@ -273,6 +286,14 @@ def telefon(varde: object, *, land: str = "SE") -> str | None:
     elif land == "SE" and 7 <= len(siffror) <= 9:
         # Abonnentnummer utan riktnummer går inte att ringa: det sparas inte.
         raise FaltFel("telefon_saknar_riktnummer", ra)
+    elif land in _LANDSKOD:
+        kod, prefix = _LANDSKOD[land]
+        if prefix and siffror.startswith(prefix) and len(siffror) > 7:
+            siffror = siffror[len(prefix):]
+        if kod == "1" and len(siffror) != 10:
+            # Nordamerika: riktnummer och nummer är alltid tio siffror.
+            raise FaltFel("telefon_ogiltig", ra)
+        siffror = kod + siffror
     else:
         raise FaltFel("telefon_saknar_landskod", ra)
     # Svenska nummer skrivs ibland +46 (0)70: nollan efter landskoden ska bort.
