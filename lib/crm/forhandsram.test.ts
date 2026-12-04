@@ -133,7 +133,7 @@ test("förhandsvisningen stoppar en skrivning själv och tar bara emot svar frå
 
   const skrivning = await klient.fraga(new URL(`${FORHAND}/api/crm/v1/companies`), { method: "POST" });
   assert.equal(skrivning.status, 403);
-  assert.equal((await skrivning.json()).detail, "Sparas inte i förhandsvisningen.");
+  assert.equal(JSON.parse(await skrivning.text()).detail, "Sparas inte i förhandsvisningen.");
   assert.equal(foralder.skickat.length, 0, "en skrivning lämnar aldrig förhandsvisningen");
 
   const lasning = klient.fraga(new URL(`${FORHAND}/api/crm/oversikt`));
@@ -144,7 +144,7 @@ test("förhandsvisningen stoppar en skrivning själv och tar bara emot svar frå
   lyssnare!({ origin: APP, source: foralder, data: { typ: MEDDELANDE_SVAR, id: "id-2", status: 200, kropp: "{\"falskt\":true}" } });
   lyssnare!({ origin: APP, source: foralder, data: { typ: MEDDELANDE_SVAR, id: "id-1", status: 200, kropp: "{\"bolag\":{\"alla\":3}}" } });
   const svar = await lasning;
-  assert.deepEqual(await svar.json(), { bolag: { alla: 3 } });
+  assert.deepEqual(JSON.parse(await svar.text()), { bolag: { alla: 3 } });
   assert.equal(lyssnare, null, "lyssnaren tas bort efter svaret");
 });
 
