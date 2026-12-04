@@ -1396,6 +1396,21 @@ lämnas vidare orörda.
 Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
+### INV-SPARR-001 — Varje sändspärr som beror på kundens uppgifter har ett krav i beredskapen
+Varje blockerande `GuardBeslut` i `snajp-support/app/leads/send_guard.py` och
+`scheduler.py`, som paret (regel, orsak), står i `beredskap.SPARR_KRAV` med kravet
+och fältet som åtgärdar det, eller i `beredskap.UTAN_KRAV` med skälet till att det
+inte beror på kundens uppgifter. Regel 1 och 2 bär alltid sin orsak. Varje par i
+registren finns i koden, och varje krav i `SPARR_KRAV` finns i `beredskap.KRAV`.
+Testet läser källan med `ast` och visar att ett planterat par fälls.
+Varför: Buddy (2026-12-04) fastnade på en spärr som ingen yta nämnde: policylänken
+krävdes, men fältet fanns bara i adminens kundregister och texten pekade dit.
+Beredskapen (`GET /api/leads/beredskap`) är det Kom igång, Godkänn-knappen och
+felraden läser, och P4 avgör med samma register vilka stopp som blir ett
+plattformsärende. En spärr utan par hade stoppat utskick som ingen kan se orsaken till.
+Test: snajp-support/tests/invariants/test_inv_sparr_001.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

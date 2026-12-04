@@ -770,6 +770,10 @@ async def _process_due_item(
                     "decision": decision.reason,
                     "send_guard_regel": guard.regel,
                     "send_guard_skal": guard.skal,
+                    # Underorsaken (regel 1 och 2): paret slås upp i
+                    # beredskap.SPARR_KRAV, så att ytan kan peka på fältet
+                    # som åtgärdar stoppet (P1) och P4 vet vad som blir ärende.
+                    **({"send_guard_orsak": guard.orsak} if guard.orsak else {}),
                 },
             )
             logger.info(

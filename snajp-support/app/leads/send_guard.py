@@ -163,6 +163,10 @@ class GuardBeslut:
     atgard: str
     regel: str | None
     skal: str
+    #: Underorsaken när en regel kan stoppa av flera skäl (regel 1 och 2).
+    #: Paret (regel, orsak) slås upp i beredskap.SPARR_KRAV, som säger vilket
+    #: av kundens krav som åtgärdar stoppet (INV-SPARR-001).
+    orsak: str | None = None
 
     @property
     def tillaten(self) -> bool:
@@ -212,12 +216,21 @@ def _regel_1_avsandaridentifikation(*, avsandare, utskick, historik, nu) -> Guar
     # (leads_tools.lagstadgad_fot); spärren kräver bara att avsändaren går att
     # identifiera med namn.
     namn = avsandare.foretagsnamn
-    if not str(namn).strip() or _normaliserad(namn) not in _normaliserad(utskick.brodtext):
+    if not str(namn).strip():
         return GuardBeslut(
             BLOCKERA,
             "1_avsandaridentifikation",
-            "Sidfoten saknar företagsnamn. Marknadsföringslagen kräver "
-            "att avsändaren går att identifiera i varje utskick.",
+            "Företagsnamnet saknas. Marknadsföringslagen kräver att mottagaren ser "
+            "vem som skriver. Fyll i det under Inställningar › Företaget.",
+            orsak="foretagsnamn",
+        )
+    if _normaliserad(namn) not in _normaliserad(utskick.brodtext):
+        return GuardBeslut(
+            BLOCKERA,
+            "1_avsandaridentifikation",
+            "Mejlet saknar den lagstadgade foten med företagsnamnet. Foten läggs på "
+            "av Snajp; godkänn utkastet igen, och hör av er till Snajp om det stoppas på nytt.",
+            orsak="fot",
         )
     return None
 
@@ -265,9 +278,10 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
         return GuardBeslut(
             BLOCKERA,
             "2_avregistrering",
-            "Mejlet saknar en klickbar avregistreringslänk. En uppmaning att "
-            "svara på mejlet räcker inte — den går varken att verifiera eller "
-            "att åtgärda automatiskt.",
+            "Mejlet saknar en klickbar avregistreringslänk. Länken ligger i foten "
+            "som Snajp lägger på; godkänn utkastet igen, och hör av er till Snajp "
+            "om det stoppas på nytt.",
+            orsak="avregistreringslank",
         )
     # Policylänken bär art. 14.2 och krävs därför bara där art. 14 gäller:
     # vid en personlig adress (regel 4). Till info@ och kontakt@ går den
@@ -276,8 +290,10 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
         return GuardBeslut(
             BLOCKERA,
             "2_avregistrering",
-            "Mejlet saknar en länk till avsändarens integritetspolicy. Fyll i "
-            "policy_url i kundregistret så bygger foten raden själv.",
+            "Mejlet går till en namngiven person och saknar länken till er "
+            "integritetspolicy. Fyll i länken under Inställningar › Företaget, "
+            "så lägger foten in den när utkastet godkänns.",
+            orsak="policylank",
         )
     return None
 

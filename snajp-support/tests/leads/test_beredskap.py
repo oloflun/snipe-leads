@@ -1,0 +1,154 @@
+"""Utskicksberedskapen (P1 Redo att skicka, app/leads/beredskap.py)."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.leads import beredskap as b
+from app.leads.send_guard import BLOCKERA, GuardBeslut
+from app.storage.memory import MemoryStorage
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def _kund(storage: MemoryStorage, *, namn: str = "Exempelbolaget AB", slug: str = "kund-ab12cd34") -> str:
+    tenant = await storage.create_tenant(slug=slug, name=namn)
+    return tenant["id"]
+
+
+def _krav(svar: dict, nyckel: str) -> dict:
+    return next(k for k in svar["krav"] if k["nyckel"] == nyckel)
+
+
+async def test_ny_kund_utan_policy_ar_redo_for_info_men_inte_for_en_person():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    svar = await b.utskicksberedskap(storage, tid)
+    assert svar["redo"] is True
+    policy = _krav(svar, "policylank")
+    assert policy["uppfyllt"] is False and policy["stoppar"] == b.PERSONLIG
+    assert policy["atgard"]["sektion"] == "foretaget" and policy["atgard"]["ankare"] == "kund-policy"
+    assert policy["galler"] is None
+
+    till_person = await b.utskicksberedskap(storage, tid, mottagare="anna.svensson@kund.test")
+    assert _krav(till_person, "policylank")["galler"] is True
+    till_info = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    assert _krav(till_info, "policylank")["galler"] is False
+
+
+async def test_policylanken_i_kundregistret_uppfyller_kravet():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    await storage.upsert_customer_details(tid, {"policy_url": "https://kund.test/integritetspolicy"})
+    svar = await b.utskicksberedskap(storage, tid, mottagare="anna@kund.test")
+    policy = _krav(svar, "policylank")
+    assert policy["uppfyllt"] is True and policy["stoppar"] is None and policy["galler"] is False
+    assert "https://kund.test/integritetspolicy" in policy["lage"]["sv"]
+
+
+async def test_tomt_foretagsnamn_stoppar_alla():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    storage.tenants[tid]["name"] = "  "
+    svar = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    namn = _krav(svar, "foretagsnamn")
+    assert namn["uppfyllt"] is False and namn["stoppar"] == b.ALLA and namn["galler"] is True
+    assert svar["redo"] is False
+
+
+@pytest.mark.parametrize("platshallare", ["Ny kund", "kim@exempel.test workspace"])
+async def test_platshallarnamn_ar_ouppfyllt_men_stoppar_inte(platshallare):
+    storage = MemoryStorage()
+    tid = await _kund(storage, namn=platshallare)
+    svar = await b.utskicksberedskap(storage, tid)
+    namn = _krav(svar, "foretagsnamn")
+    assert namn["uppfyllt"] is False and namn["stoppar"] is None
+    assert svar["redo"] is True
+
+
+async def test_testlaget_stoppar_alla():
+    storage = MemoryStorage()
+    tid = await _kund(storage, slug="testkund-ab12cd34")
+    svar = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    test = _krav(svar, "testlage")
+    assert test["stoppar"] == b.ALLA and test["galler"] is True and svar["redo"] is False
+    # En vanlig kund får inget testlägeskrav alls.
+    vanlig = await _kund(storage, slug="kund-00000001")
+    assert all(k["nyckel"] != "testlage" for k in (await b.utskicksberedskap(storage, vanlig))["krav"])
+
+
+async def test_avsandare_och_svarsvag_beskrivs_arligt_utan_att_stoppa():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    svar = await b.utskicksberedskap(storage, tid)
+    avs, svarsvag = _krav(svar, "avsandare"), _krav(svar, "svarsvag")
+    assert avs["uppfyllt"] is False and avs["stoppar"] is None and avs["atgardas_av"] == "snajp"
+    assert "Snajps gemensamma adress" in avs["lage"]["sv"]
+    assert svarsvag["uppfyllt"] is False and svarsvag["stoppar"] is None
+
+    storage._sending_domains = {tid: {"status": "verified", "from_local_part": "hej", "sending_domain": "kund.test", "reply_to": None}}
+    await storage.upsert_mailbox(tid, provider="imap", address="salj@kund.test", syfte="leads")
+    svar = await b.utskicksberedskap(storage, tid)
+    assert _krav(svar, "avsandare")["uppfyllt"] is True and "hej@kund.test" in _krav(svar, "avsandare")["lage"]["sv"]
+    assert _krav(svar, "svarsvag")["uppfyllt"] is True and "salj@kund.test" in _krav(svar, "svarsvag")["lage"]["sv"]
+
+
+async def test_signaturen_och_autopiloten():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    svar = await b.utskicksberedskap(storage, tid)
+    assert _krav(svar, "signatur")["uppfyllt"] is False and _krav(svar, "signatur")["stoppar"] is None
+    assert _krav(svar, "autopilot")["slag"] == b.INFO_SLAG and _krav(svar, "autopilot")["uppfyllt"] is False
+    await storage.set_agent_settings(
+        tid, agent_type="leads",
+        settings={"signatur": {"namn": "Kim Exempel"}, "automation": {"autopilot": {"pa": True, "leads_per_dag": 5}}},
+    )
+    svar = await b.utskicksberedskap(storage, tid)
+    assert _krav(svar, "signatur")["uppfyllt"] is True
+    assert _krav(svar, "autopilot")["uppfyllt"] is True
+
+
+async def test_varje_krav_har_text_pa_bada_sprak():
+    storage = MemoryStorage()
+    tid = await _kund(storage, slug="testkund-0000abcd")
+    for krav in (await b.utskicksberedskap(storage, tid))["krav"]:
+        for falt in ("rubrik", "lage"):
+            assert krav[falt]["sv"] and krav[falt]["en"] and krav[falt]["sv"] != krav[falt]["en"]
+            assert "—" not in krav[falt]["sv"] + krav[falt]["en"]
+
+
+def test_sparr_krav_slar_upp_kravet_ur_grindarna():
+    assert b.krav_ur_grindar({"send_guard_regel": "2_avregistrering", "send_guard_orsak": "policylank"}).krav == "policylank"
+    assert b.krav_ur_grindar({"send_guard_regel": "1_avsandaridentifikation", "send_guard_orsak": "foretagsnamn"}).falt == "foretagsnamn"
+    assert b.krav_ur_grindar({"send_guard_regel": "3_suppression"}) is None
+    assert b.krav_ur_grindar(None) is None
+    assert GuardBeslut(BLOCKERA, "x", "y").orsak is None
+
+
+async def test_api_svarar_med_kundens_krav():
+    import uuid
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.api import beredskap as api
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.state.storage = storage = MemoryStorage()
+    tenant = await storage.create_tenant(slug="kund-ab12cd34", name="Exempelbolaget AB", kraver_avtal=False)
+    nyckel = f"snajp_live_{uuid.uuid4().hex}"
+    await storage.create_api_key(tenant["id"], tenant_name=tenant["name"], raw_key=nyckel)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel}) as klient:
+        svar = await klient.get("/api/leads/beredskap", params={"mottagare": "anna@kund.test"})
+        utan_nyckel = await AsyncClient(transport=ASGITransport(app=app), base_url="http://test").get("/api/leads/beredskap")
+    assert svar.status_code == 200
+    data = svar.json()
+    assert data["redo"] is True
+    assert _krav(data, "policylank")["galler"] is True
+    assert utan_nyckel.status_code in (401, 403)
