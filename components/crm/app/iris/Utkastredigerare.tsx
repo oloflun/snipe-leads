@@ -16,7 +16,7 @@ import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Prick, bada, useSkrivratt } from "@/components/crm/app/kit";
+import { Prick, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { CrmFel } from "@/lib/crm/api";
@@ -497,6 +497,8 @@ export function Utkastredigerare({
   // Email Studios val (AP15) går bara på en text som står i rutan och får ändras.
   const kanBearbeta = Boolean(kontext) && visaFalt;
   const rader = Math.min(22, Math.max(8, falt.text.split("\n").length + Math.floor(falt.text.length / 72) + 1));
+  // På telefon går det inte att hovra fram knapparnas tips: där står de som en lista att fälla ut.
+  const smal = useSmal();
   const aiNamn = (v: Studioval) => text(STUDIOVAL.find((s) => s.v === v)?.namn ?? { sv: v, en: v });
 
   const knappGodkann = godkann ? (
@@ -685,6 +687,7 @@ export function Utkastredigerare({
                   />
                 ))}
               </div>
+              {smal ? <ValensForklaring val={STUDIOVAL} /> : null}
             </section>
           ) : null}
           {!kanBearbeta && kontext && !skrivs ? (
@@ -761,6 +764,11 @@ export function Utkastredigerare({
                 />
               ))
             : null}
+          {riktningar && visaFalt && smal ? (
+            <div className="basis-full">
+              <ValensForklaring val={riktningar.val} />
+            </div>
+          ) : null}
           {provmejl && (provmejl.queueItemId || provmejl.messageId) ? (
             // Provmejlet ändrar inget hos kunden. Under ett kundbesök är fälten låsta, så det som skickas är det sparade utkastet.
             <Button
@@ -890,5 +898,30 @@ export function Utkastredigerare({
         }}
       />
     </div>
+  );
+}
+
+/**
+ * Vad varje Skriv om-val gör, på telefon där tipsen inte går att hovra fram (Antons fråga om fel 2,
+ * docs/crm/plan-2026-12-04/underlag-3-fem-fel.md). Samma texter som knapparnas tips.
+ */
+function ValensForklaring({ val }: Readonly<{ val: readonly { v: string; namn: Localized; beskrivning?: Localized }[] }>) {
+  const { text } = useLocale();
+  const med = val.filter((x) => x.beskrivning);
+  if (med.length === 0) return null;
+  return (
+    <details className="group text-[0.8125rem]">
+      <summary className="cursor-pointer select-none py-1 text-ink-muted underline decoration-ink/30 underline-offset-2">
+        {text({ sv: "Vad varje val gör", en: "What each option does" })}
+      </summary>
+      <dl className="mt-2 flex flex-col gap-2">
+        {med.map((x) => (
+          <div key={x.v}>
+            <dt className="font-semibold text-ink">{text(x.namn)}</dt>
+            <dd className="text-ink2">{text(x.beskrivning!)}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
