@@ -1,0 +1,845 @@
+"""Efterkontrollen: en andra kontroll av ringlistan och ej kvalificerade (P8).
+
+## Varför den finns
+
+Svea Elresurser AB hamnade i ringlistan utan sajt och utan adress
+(planen 2026-12-04, avsnitt 4 rad 1–3). Registret gav e-posten
+`info@sveahus.se`; sveahus.se bar inte bolagsnamnet och fälldes, och där gav
+sökningen upp. Bolagets sajt var elresurser.se, och adressen stod på
+kontaktsidan. Ingenting prövade ett delnamn, och ingenting prövade igen.
+
+## Vad den gör
+
+Fyra steg, billigast först, stopp vid första godkända sajt:
+
+1. **Register** (gratis): kandidatens registeruppgifter, allabolag och hitta.se
+   på org.nr. Ger hemsida, e-post och telefon.
+2. **Domängissningar** (gratis): e-postens domän, hela namnet, namnet med
+   bindestreck och varje särskiljande delnamn, på .se, .com och .nu.
+3. **Sökning** (betald): ett grounded uppslag på namn och ort.
+4. **Sajten**: startsidan, kontakt- och om oss-länkarna och de gissade
+   sökvägarna alltid, förbi 14-dagarscachen. Ger menyn inga länkar och sidorna
+   ingen adress hämtas sidorna med JavaScript (betalt).
+
+En sajt godtas när den svarar, är bolagets, inte är oanvändbar, inte har en
+adress på annan ort och org.nr eller bolagsnamnet står på sidan, eller domänen
+bär namnet (existens.styrk).
+
+## Tak och stängt läge
+
+Per bolag högst en sökning och tre sidor med JavaScript. Ovanpå det en
+`Budget` per körning, svep och kund och dygn. Ett betalt steg som inte körs
+står i spåret med skälet: `avstangt` (EFTERKONTROLL_BETALT=0), `nyckel_saknas`,
+`kredit_slut` eller `tak`, och bolaget märks `ofullstandig` så att nästa svep
+tar det.
+
+## Spåret
+
+`kontaktspar` på prospektet eller listraden (migration 190): vad som prövades
+och vad som gav träff, som koder utan fritext. Webbplatsbedömningen är hemlig
+(CLAUDE.md 2026-10-08): en oanvändbar sajt står som `ej_anvandbar`, aldrig med
+skälet.
+
+## När den körs
+
+Före placeringen i körningen (sources/merinfo._komplettera_iris), som svep
+efter körningen (svep_efter_korning, med förlopp på körningens rad) och
+dagligen på äldre rader (dagligt_svep). Regel 24: en adress som hittas efter
+körningen gör inget bolag till ett lead. Kunden klickar Gör till lead
+(api/efterkontroll.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Protocol
+from urllib.parse import urljoin
+
+logger = logging.getLogger("snajp-support.leads.efterkontroll")
+
+#: Per bolag (planen, P8).
+TAK_SOKNINGAR = 1
+TAK_JS_SIDOR = 3
+#: Högst så många gissade adresser per bolag (HEAD plus läsning).
+MAX_GISSNINGAR = 15
+TOPPDOMANER = (".se", ".com", ".nu")
+#: Sökvägarna som alltid prövas på en hittad sajt.
+GISSADE_SIDOR = ("/kontakt", "/kontakta-oss", "/om-oss", "/om", "/contact", "/about")
+#: Längsta listan prövade adresser per steg i spåret.
+MAX_PROVAT = 20
+#: Efter ett kvot- eller kreditfel från sökningen stängs den så länge.
+SOKPAUS_S = 600
+_SOK_STANGD_TILL = [0.0]
+_KREDITFEL = re.compile(
+    r"\b40[23]\b|\b429\b|quota|kvot|credit|kredit|billing|resource.?exhausted|rate.?limit", re.IGNORECASE
+)
+_ORGNR_PA_SIDA = re.compile(r"(?<!\d)(\d{6})\s?-?\s?(\d{4})(?!\d)")
+
+#: Spårets koder (gränssnittet översätter dem).
+UTFALL = ("mejl", "telefon", "sajt_utan_kontakt", "ingen_sajt", "avvecklat")
+NAR = ("fore_placering", "efter_korning", "dagligt")
+
+
+def aktiv() -> bool:
+    """LEADS_EFTERKONTROLL: osatt = på. Tom = av, testsvitens läge
+    (tests/conftest.py): kontrollen gör riktiga anrop."""
+    return os.environ.get("LEADS_EFTERKONTROLL") != ""
+
+
+def betalt_pa() -> bool:
+    """EFTERKONTROLL_BETALT: osatt eller "1" = de betalda stegen får köras
+    (inom taken). "0" = bara de gratis stegen."""
+    return os.environ.get("EFTERKONTROLL_BETALT", "1").strip() not in ("", "0")
+
+
+def _heltal(namn: str, standard: int) -> int:
+    try:
+        return max(0, int(os.environ.get(namn, str(standard))))
+    except ValueError:
+        return standard
+
+
+@dataclass
+class Budget:
+    """Betalda steg kvar i en körning, ett svep eller en kund och dygn.
+    None = inget tak utöver taket per bolag."""
+
+    sokningar: int | None = None
+    js_sidor: int | None = None
+    anvant: dict[str, int] = field(default_factory=lambda: {"sokningar": 0, "js_sidor": 0})
+
+    def rymmer(self, slag: str) -> bool:
+        tak = getattr(self, slag)
+        return tak is None or self.anvant[slag] < tak
+
+    def dra(self, slag: str) -> None:
+        self.anvant[slag] += 1
+
+
+def korningsbudget() -> Budget:
+    """Budgeten för den pågående sökrundan, knuten till sidhämtningens kontext
+    (en per runda). Utan kontext: en ny med körningens tak."""
+    from . import sidhamtning
+
+    ny = Budget(
+        sokningar=_heltal("EFTERKONTROLL_SOK_PER_KORNING", 20),
+        js_sidor=_heltal("EFTERKONTROLL_JS_PER_KORNING", 30),
+    )
+    kontext = sidhamtning.aktuell()
+    if kontext is None:
+        return ny
+    befintlig = getattr(kontext, "efterkontroll_budget", None)
+    if befintlig is None:
+        kontext.efterkontroll_budget = ny
+        befintlig = ny
+    return befintlig
+
+
+# -- Nätet ------------------------------------------------------------------------
+
+
+class Nat(Protocol):
+    """Allt efterkontrollen hämtar utifrån. Driften: RiktigtNat. Testerna: ett
+    påhittat nät ur sparade sidor (tests/leads/test_efterkontroll*.py)."""
+
+    async def head(self, url: str) -> bool: ...
+
+    async def las(self, url: str) -> str | None: ...
+
+    async def las_js(self, url: str) -> tuple[str | None, str | None]: ...
+
+    def js_stangt(self) -> str | None: ...
+
+    async def sok(self, namn: str, ort: str | None) -> tuple[str | None, str | None]: ...
+
+    async def register(self, k: dict[str, Any]) -> dict[str, Any]: ...
+
+
+class RiktigtNat:
+    """Sidhämtningen, uppslaget och katalogerna. Gratis hämtning går aldrig
+    via ScrapeGraph (`betald=False`) och läser förbi cachen. Med
+    direkthämtningen av (testsviten) hämtas ingenting."""
+
+    async def head(self, url: str) -> bool:
+        from . import discovery, sidhamtning
+
+        if not sidhamtning._direkt_forst():
+            return False
+        try:
+            return await discovery._head_ok(url)
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def las(self, url: str) -> str | None:
+        from . import sidhamtning
+
+        text, _fel, _via = await sidhamtning.hamta(url, fas="webb", direkt=True, betald=False, utan_cache=True)
+        return text
+
+    def js_stangt(self) -> str | None:
+        from ..config import get_settings
+        from . import sidhamtning
+
+        if not get_settings().scrapegraphai_api_key:
+            return "nyckel_saknas"
+        if time.monotonic() < sidhamtning._KREDIT_SLUT_TILL[0]:
+            return "kredit_slut"
+        kontext = sidhamtning.aktuell()
+        if kontext and kontext.webb_slut:
+            return "tak"
+        return None
+
+    async def las_js(self, url: str) -> tuple[str | None, str | None]:
+        from . import sidhamtning
+
+        text, _fel, via = await sidhamtning.hamta(url, fas="webb", direkt=False, js=True, utan_cache=True)
+        if via == "tak":
+            return None, "tak"
+        if text is None and time.monotonic() < sidhamtning._KREDIT_SLUT_TILL[0]:
+            # Hämtningen satte (eller låg under) kreditpausen.
+            return None, "kredit_slut"
+        return text, None
+
+    async def sok(self, namn: str, ort: str | None) -> tuple[str | None, str | None]:
+        from . import discovery
+
+        try:
+            return await discovery.sok_webbplats(namn, geografi=ort)
+        except Exception as fel:  # noqa: BLE001 — ett uppslag får inte fälla kontrollen
+            return None, type(fel).__name__
+
+    async def register(self, k: dict[str, Any]) -> dict[str, Any]:
+        from . import katalog
+        from .sources import allabolag
+
+        ut: dict[str, Any] = {"kallor": [], "hemsidor": [], "eposter": [], "telefon": None}
+        siffror = re.sub(r"\D", "", str(k.get("orgnr") or ""))
+        if len(siffror) != 10:
+            return ut
+        try:
+            traffar = await allabolag.sok_sida(siffror, None, 1) or []
+        except Exception:  # noqa: BLE001
+            traffar = []
+        ut["kallor"].append("allabolag")
+        for b in traffar:
+            if re.sub(r"\D", "", str(b.get("orgnr") or "")) == siffror:
+                ut["hemsidor"].append(b.get("website"))
+                ut["eposter"].append(b.get("epost"))
+                ut["telefon"] = ut["telefon"] or b.get("telefon")
+        try:
+            h = await katalog.hitta(siffror)
+        except Exception:  # noqa: BLE001
+            h = None
+        ut["kallor"].append("hitta")
+        if h:
+            ut["eposter"].append(h.get("epost"))
+            ut["telefon"] = h.get("telefon") or ut["telefon"]
+        return ut
+
+
+#: Driftens nät. Testerna byter det (monkeypatch) när de prövar körningens väg.
+standardnat: Nat = RiktigtNat()
+
+
+# -- Ren logik --------------------------------------------------------------------
+
+
+def _ascii(text: str) -> str:
+    ersatt = {"å": "a", "ä": "a", "ö": "o", "é": "e", "ü": "u", "è": "e", "æ": "a", "ø": "o"}
+    return "".join(ersatt.get(t, t) for t in (text or "").lower())
+
+
+_SUFFIX = ("aktiebolag", "ab", "hb", "kb", "publ", "i", "sverige")
+
+
+def namnled(namn: str) -> list[str]:
+    """Bolagsnamnets led utan bolagsform, asciifierade: "Svea Elresurser AB"
+    -> ["svea", "elresurser"]."""
+    led = [re.sub(r"[^a-z0-9]", "", d) for d in re.split(r"[\s&+/,.\-]+", _ascii(namn))]
+    led = [d for d in led if d]
+    while led and led[-1] in _SUFFIX:
+        led.pop()
+    # "AB Ståltornet": bolagsformen först.
+    while len(led) > 1 and led[0] in ("ab", "aktiebolag"):
+        led.pop(0)
+    return led
+
+
+def gissade_adresser(namn: str, eposter: list[str | None]) -> list[tuple[str, bool]]:
+    """Adresserna steg 2 prövar, i ordning: e-postens domän, hela namnet,
+    namnet med bindestreck och varje särskiljande delnamn (minst fem tecken,
+    inte generiskt), på .se, .com och .nu. Högst MAX_GISSNINGAR.
+
+    Det andra värdet är `strikt`: ett delnamn bevisar ingenting ensamt
+    (elresurser.se kan vara vems som helst), så där måste bolagsnamnet eller
+    org.nr stå på sidan."""
+    from . import discovery
+    from .sources.merinfo import _LEVERANTORSDOMANER
+
+    ut: list[tuple[str, bool]] = []
+
+    def lagg(url: str, strikt: bool) -> None:
+        if all(u != url for u, _s in ut):
+            ut.append((url, strikt))
+
+    for epost in eposter:
+        epost = str(epost or "").strip().lower()
+        if "@" not in epost or discovery.ar_privat_epost(epost):
+            continue
+        doman = discovery._epostdoman(epost)
+        if doman and doman not in _LEVERANTORSDOMANER and discovery.webbplats_ar_bolagets(f"https://{doman}"):
+            lagg(f"https://{doman}", False)
+    led = namnled(namn)
+    stammar: list[tuple[str, bool]] = []
+    if led:
+        stammar.append(("".join(led), False))
+        if len(led) >= 2:
+            stammar.append(("-".join(led), False))
+            for d in led:
+                if len(d) >= 5 and d not in discovery._GENERISKA_NAMNLED and all(d != s for s, _ in stammar):
+                    stammar.append((d, True))
+    for stam, strikt in stammar:
+        if len(stam.replace("-", "")) < 3:
+            continue
+        for tld in TOPPDOMANER:
+            lagg(f"https://{stam}{tld}", strikt)
+    return ut[:MAX_GISSNINGAR]
+
+
+def orgnr_pa_sidan(text: str, orgnr: str | None) -> bool:
+    siffror = re.sub(r"\D", "", str(orgnr or ""))
+    if len(siffror) != 10:
+        return False
+    return any(a + b == siffror for a, b in _ORGNR_PA_SIDA.findall(text or ""))
+
+
+def namnet_pa_sidan(text: str, namn: str) -> bool:
+    from .existens import _slugga_bolagsnamn, _slugga_text
+
+    slug = _slugga_bolagsnamn(namn or "")
+    return len(slug) >= 4 and slug in _slugga_text(text or "")
+
+
+def godkand(text: str, url: str, k: dict[str, Any], *, strikt: bool = False) -> bool:
+    """Står org.nr eller bolagsnamnet på sidan, eller bär domänen namnet?
+    `strikt` (ett delnamn): bara org.nr eller namnet på sidan räknas."""
+    from .existens import styrk
+
+    if orgnr_pa_sidan(text, k.get("orgnr")):
+        return True
+    if strikt:
+        return namnet_pa_sidan(text, str(k.get("company_name") or ""))
+    return styrk(
+        {"company_name": k.get("company_name") or "", "website": url}, {"matt": True, "sidtext": text}
+    ) is None
+
+
+@dataclass
+class Utfall:
+    webbplats: str | None
+    kontakt: dict[str, Any] | None
+    avvecklat: bool
+    spar: dict[str, Any]
+    #: Bolagsnivåns e-post ur registret eller katalogen (regel 13), om någon.
+    register_epost: str | None = None
+    register_telefon: str | None = None
+
+
+def _nu() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+async def kontrollera(
+    k: dict[str, Any],
+    *,
+    nat: Nat | None = None,
+    budget: Budget | None = None,
+    nar: str = "fore_placering",
+) -> Utfall:
+    """Efterkontrollen för ett bolag. `k` är kandidaten i körningens form
+    (company_name, orgnr, ort, postnr, website, _epost, _telefon, vd_namn;
+    `_fallda` är adresser körningen redan fällt). Kastar aldrig."""
+    nat = nat or standardnat
+    budget = budget or Budget()
+    spar: dict[str, Any] = {
+        "v": 1, "tid": _nu(), "nar": nar, "utfall": "ingen_sajt", "webbplats": None, "kontakt": None,
+        "steg": [], "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": [], "ofullstandig": False,
+    }
+    try:
+        return await _kontrollera(k, nat, budget, spar)
+    except Exception:  # noqa: BLE001 — kontrollen får aldrig fälla körningen eller svepet
+        logger.exception("Efterkontrollen föll för %s", k.get("company_name"))
+        spar["ofullstandig"] = True
+        return Utfall(None, None, False, spar)
+
+
+async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[str, Any]) -> Utfall:
+    from . import discovery
+    from .platshallare import AVVECKLAT, platshallarskal
+    from .sources.merinfo import adress_motsager_registret, registrets_epost
+
+    namn = str(k.get("company_name") or "").strip()
+    js_kvar = [TAK_JS_SIDOR]
+    provade: set[str] = {discovery.normalisera_webbplats(u) for u in k.get("_fallda") or [] if u}
+    starttext: dict[str, str] = {}
+    avvecklat = [False]
+
+    def stang(steg: str, skal: str) -> None:
+        post = {"steg": steg, "skal": skal}
+        if post not in spar["stangt"]:
+            spar["stangt"].append(post)
+        spar["ofullstandig"] = True
+
+    def js_tillatet() -> str | None:
+        if not betalt_pa():
+            return "avstangt"
+        if js_kvar[0] <= 0 or not budget.rymmer("js_sidor"):
+            return "tak"
+        return nat.js_stangt()
+
+    async def las_js(url: str) -> str | None:
+        skal = js_tillatet()
+        if skal:
+            stang("js", skal)
+            return None
+        js_kvar[0] -= 1
+        budget.dra("js_sidor")
+        spar["kostnad"]["js_sidor"] += 1
+        text, skal = await nat.las_js(url)
+        if skal:
+            stang("js", skal)
+        return text
+
+    async def prova(
+        url: str, post: list[dict[str, Any]], *, kant_levande: bool = False, strikt: bool = False
+    ) -> str | None:
+        """Läser adressen och godtar den eller inte; skriver utfallet i post."""
+        try:
+            norm = discovery.normalisera_webbplats(url)
+        except Exception:  # noqa: BLE001
+            return None
+        if not norm or norm in provade:
+            return None
+        provade.add(norm)
+        rad: dict[str, Any] = {"url": norm}
+        if len(post) < MAX_PROVAT:
+            post.append(rad)
+        if not discovery.webbplats_ar_bolagets(norm):
+            rad["utfall"] = "inte_bolagets"
+            return None
+        text = await nat.las(norm)
+        if not text and (kant_levande or await nat.head(norm)):
+            # Sajten svarar men ger ingen text: ett JavaScript-skal.
+            text = await las_js(norm)
+            if text:
+                rad["via"] = "js"
+            elif js_tillatet():
+                rad["utfall"] = "kraver_js"
+                return None
+        if not text:
+            rad["utfall"] = "svarar_inte"
+            return None
+        skal = platshallarskal(text)
+        if skal == AVVECKLAT:
+            rad["utfall"] = "avvecklat"
+            avvecklat[0] = True
+            return None
+        if skal:
+            # Skälet är webbplatsbedömning och hemligt: bara koden.
+            rad["utfall"] = "ej_anvandbar"
+            return None
+        if adress_motsager_registret(text, k):
+            rad["utfall"] = "annan_ort"
+            return None
+        if not godkand(text, norm, k, strikt=strikt):
+            rad["utfall"] = "fel_bolag"
+            return None
+        rad["utfall"] = "godkand"
+        starttext[norm] = text
+        return norm
+
+    # Steg 1: registren.
+    reg = await nat.register(k)
+    hemsidor = [k.get("website"), *(reg.get("hemsidor") or [])]
+    eposter = [k.get("_epost"), *(reg.get("eposter") or [])]
+    steg1: dict[str, Any] = {"steg": "register", "kallor": ["register", *(reg.get("kallor") or [])],
+                             "provat": [], "traff": None}
+    spar["steg"].append(steg1)
+    webb: str | None = None
+    for url in hemsidor:
+        if url and not avvecklat[0]:
+            webb = await prova(url if "://" in str(url) else f"https://{url}", steg1["provat"])
+            if webb:
+                steg1["traff"] = webb
+                break
+
+    # Steg 2: gissningarna.
+    if not webb and not avvecklat[0] and namn:
+        steg2: dict[str, Any] = {"steg": "gissning", "provat": [], "traff": None}
+        spar["steg"].append(steg2)
+        for url, strikt in gissade_adresser(namn, eposter):
+            if avvecklat[0]:
+                break
+            norm = discovery.normalisera_webbplats(url)
+            if norm in provade:
+                continue
+            if not await nat.head(url):
+                provade.add(norm)
+                if len(steg2["provat"]) < MAX_PROVAT:
+                    steg2["provat"].append({"url": norm, "utfall": "svarar_inte"})
+                continue
+            webb = await prova(url, steg2["provat"], kant_levande=True, strikt=strikt)
+            if webb:
+                steg2["traff"] = webb
+                break
+
+    # Steg 3: sökningen (betald).
+    if not webb and not avvecklat[0] and namn:
+        steg3: dict[str, Any] = {"steg": "sokning", "provat": [], "traff": None}
+        spar["steg"].append(steg3)
+        skal = (
+            "avstangt" if not betalt_pa()
+            else "kredit_slut" if time.monotonic() < _SOK_STANGD_TILL[0]
+            else "tak" if not budget.rymmer("sokningar")
+            else None
+        )
+        if skal:
+            stang("sokning", skal)
+        else:
+            budget.dra("sokningar")
+            spar["kostnad"]["sokningar"] += TAK_SOKNINGAR
+            url, fel = await nat.sok(namn, k.get("ort"))
+            if fel and _KREDITFEL.search(fel):
+                _SOK_STANGD_TILL[0] = time.monotonic() + SOKPAUS_S
+                logger.warning("Efterkontrollens sökning stängs %d s: %s", SOKPAUS_S, fel[:200])
+                stang("sokning", "kredit_slut")
+            elif fel and not url:
+                stang("sokning", "ej_tillganglig")
+            if url:
+                webb = await prova(url, steg3["provat"])
+                steg3["traff"] = webb
+
+    if avvecklat[0]:
+        spar["utfall"] = "avvecklat"
+        return Utfall(None, None, True, spar)
+
+    register_epost = next((e for e in (registrets_epost({"_epost": x}) for x in eposter if x) if e), None)
+    register_telefon = k.get("_telefon") or reg.get("telefon")
+    if not webb:
+        return Utfall(None, None, False, spar, register_epost, register_telefon)
+
+    # Steg 4: sajten.
+    steg4: dict[str, Any] = {"steg": "sajt", "provat": [], "traff": None}
+    spar["steg"].append(steg4)
+    sidor = [starttext[webb]]
+    lasta = {webb}
+    lankar = discovery.extrahera_kontaktlankar(starttext[webb], webb, tak=5)
+    steg4["provat"].append({"url": webb, "via": "direkt"})
+
+    def kontakt_nu() -> dict[str, Any] | None:
+        return discovery.kontakt_ur_sidor(
+            sidor, webb, k.get("vd_namn"), bolagsadress_racker=True, bolagsnamn=namn
+        )
+
+    async def las_sida(url: str, *, js: bool = False) -> None:
+        norm = discovery.normalisera_webbplats(url)
+        if norm in lasta:
+            return
+        lasta.add(norm)
+        text = await las_js(norm) if js else await nat.las(norm)
+        if len(steg4["provat"]) < MAX_PROVAT:
+            steg4["provat"].append({"url": norm, "via": "js" if js else "direkt", **({} if text else {"utfall": "tom"})})
+        if text:
+            sidor.append(text)
+
+    for lank in lankar:
+        await las_sida(lank)
+    for sokvag in GISSADE_SIDOR:
+        await las_sida(urljoin(webb + "/", sokvag.lstrip("/")))
+    kontakt = kontakt_nu()
+    if not (kontakt and kontakt.get("contact_email")) and not lankar:
+        # Menyn gav inga länkar: sajten bygger troligen menyn med JavaScript.
+        js_start = await las_js(webb)
+        if len(steg4["provat"]) < MAX_PROVAT:
+            steg4["provat"].append({"url": webb, "via": "js", **({} if js_start else {"utfall": "tom"})})
+        if js_start:
+            sidor.append(js_start)
+            for lank in discovery.extrahera_kontaktlankar(js_start, webb, tak=TAK_JS_SIDOR):
+                if js_kvar[0] <= 0:
+                    break
+                await las_sida(lank, js=True)
+        kontakt = kontakt_nu()
+
+    if kontakt and kontakt.get("contact_email"):
+        spar["utfall"] = "mejl"
+        steg4["traff"] = kontakt["contact_email"]
+    elif kontakt and kontakt.get("contact_phone"):
+        spar["utfall"] = "telefon"
+        steg4["traff"] = kontakt["contact_phone"]
+    else:
+        spar["utfall"] = "sajt_utan_kontakt"
+    spar["webbplats"] = webb
+    if kontakt:
+        spar["kontakt"] = {
+            "contact_email": kontakt.get("contact_email"),
+            "contact_phone": kontakt.get("contact_phone"),
+            "kalla": "webbplats",
+        }
+    return Utfall(webb, kontakt, False, spar, register_epost, register_telefon)
+
+
+# -- Före placeringen ---------------------------------------------------------------
+
+
+async def fore_placering(
+    k: dict[str, Any], kontakt: dict[str, Any] | None, *, fallda: set[str] | frozenset[str] = frozenset()
+) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
+    """Körningens väg (merinfo._komplettera_iris): kandidaten och kontakten
+    efter kontrollen, och om bolaget avvecklas. Fördelningen gör anroparen.
+    En hittad sajt ersätter kandidatens; utan sajt står allt som förut, med
+    spåret på kandidaten."""
+    utfall = await kontrollera({**k, "_fallda": sorted(fallda)}, budget=korningsbudget(), nar="fore_placering")
+    k = {**k, "kontaktspar": utfall.spar}
+    if utfall.avvecklat:
+        return k, kontakt, True
+    if utfall.webbplats:
+        k["website"] = utfall.webbplats
+        kontakt = utfall.kontakt
+    return k, kontakt, False
+
+
+# -- Svepet efter körningen ----------------------------------------------------------
+
+
+def _forlopp_fore(k: dict[str, Any]) -> dict[str, int]:
+    """Kontrollen före placeringen i siffror, ur körningens rader."""
+    ut = {"provade": 0, "till_iris": 0, "sokningar": 0, "js_sidor": 0}
+    for rad in [*(k.get("listspar") or []), *(k.get("kandidater") or [])]:
+        spar = rad.get("kontaktspar") if isinstance(rad, dict) else None
+        if not isinstance(spar, dict) or spar.get("nar") != "fore_placering":
+            continue
+        ut["provade"] += 1
+        ut["sokningar"] += int((spar.get("kostnad") or {}).get("sokningar") or 0)
+        ut["js_sidor"] += int((spar.get("kostnad") or {}).get("js_sidor") or 0)
+        if rad.get("kontakt_kalla") and rad.get("spar") is None and spar.get("utfall") == "mejl":
+            ut["till_iris"] += 1
+    return ut
+
+
+def _som_kandidat(rad: dict[str, Any]) -> dict[str, Any]:
+    """En sparad rad (prospekt eller listrad) i kandidatens form."""
+    vd = rad.get("contact_name") if str(rad.get("contact_role") or "").upper() == "VD" else None
+    return {
+        "company_name": rad.get("company_name"),
+        "orgnr": rad.get("orgnr"),
+        "ort": rad.get("ort"),
+        "postnr": rad.get("postnr"),
+        "website": rad.get("website"),
+        "_epost": rad.get("contact_email"),
+        "_telefon": rad.get("contact_phone"),
+        "vd_namn": vd,
+    }
+
+
+def _falt_ur(utfall: Utfall, rad: dict[str, Any]) -> dict[str, Any]:
+    """Kontaktfälten att skriva på raden: sajtens fynd, annars registrets
+    e-post och telefon där raden saknar dem."""
+    kontakt = utfall.kontakt or {}
+    return {
+        "website": utfall.webbplats,
+        "contact_email": kontakt.get("contact_email") or (None if rad.get("contact_email") else utfall.register_epost),
+        "contact_phone": kontakt.get("contact_phone") or (None if rad.get("contact_phone") else utfall.register_telefon),
+    }
+
+
+async def kontrollera_rad(
+    storage: Any, tenant_id: str, rad: dict[str, Any], *, typ: str, nar: str, budget: Budget, nat: Nat | None = None
+) -> Utfall:
+    """Kontrollen för en sparad rad, med spåret och fynden skrivna på den."""
+    utfall = await kontrollera(_som_kandidat(rad), nat=nat, budget=budget, nar=nar)
+    nyckel = {"prospect_id": str(rad["id"])} if typ == "prospekt" else {"item_id": str(rad["id"])}
+    await storage.spara_kontaktspar(tenant_id, **nyckel, spar=utfall.spar, falt=_falt_ur(utfall, rad))
+    return utfall
+
+
+def _rakna(forlopp: dict[str, Any], utfall: Utfall) -> None:
+    hittade = forlopp.setdefault("hittade", {"mejl": 0, "telefon": 0, "sajt": 0})
+    if utfall.spar.get("utfall") == "mejl":
+        hittade["mejl"] += 1
+    elif utfall.spar.get("utfall") == "telefon":
+        hittade["telefon"] += 1
+    if utfall.webbplats:
+        hittade["sajt"] += 1
+    kostnad = forlopp.setdefault("kostnad", {"sokningar": 0, "js_sidor": 0})
+    for slag in ("sokningar", "js_sidor"):
+        kostnad[slag] += int(utfall.spar["kostnad"][slag])
+    for post in utfall.spar.get("stangt") or []:
+        if post not in forlopp.setdefault("stangt", []):
+            forlopp["stangt"].append(post)
+
+
+async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Körningens sparade ring- och ej kvalificerade-rader som saknar spår
+    eller vars kontroll inte blev hel."""
+    namn = {
+        str(r.get("company_name") or "").casefold()
+        for r in k.get("listspar") or [] if r.get("spar") in ("ring", "ej_kvalificerad")
+    }
+    rader: list[tuple[str, dict[str, Any]]] = []
+    if not namn:
+        return rader
+
+    def behover(rad: dict[str, Any]) -> bool:
+        spar = rad.get("kontaktspar")
+        return not isinstance(spar, dict) or bool(spar.get("ofullstandig"))
+
+    if not k.get("is_test"):
+        for p in await storage.list_prospects(tenant_id, limit=20_000):
+            if p.get("origin") == "ring" and str(p.get("company_name") or "").casefold() in namn and behover(p):
+                rader.append(("prospekt", p))
+    for falt in ("listspar_lista", "listspar_ringlista"):
+        if k.get(falt):
+            for i in await storage.list_lead_list_items(tenant_id, str(k[falt])):
+                if str(i.get("company_name") or "").casefold() in namn and behover(i):
+                    rader.append(("listrad", i))
+    return rader
+
+
+async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> dict[str, Any] | None:
+    """Svepet efter körningen, med förloppet i `korning.efterkontroll` på
+    körningens rad (projektregeln 2026-10-10: förlopp och utfall där det
+    startades, kvar efter en omladdning). Kastar aldrig."""
+    from ..api.leads import _korningslas, _las_korning, _spara_korning
+
+    storage = app_state.storage
+    forlopp: dict[str, Any] = {
+        "status": "pagar", "totalt": 0, "klara": 0, "hittade": {"mejl": 0, "telefon": 0, "sajt": 0},
+        "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": [], "fore_placering": {},
+        "startad": _nu(), "klar_at": None,
+    }
+
+    async def spara() -> None:
+        async with _korningslas(batch_id):
+            _resultat, k = await _las_korning(app_state, tenant_id, batch_id)
+            if not k:
+                return
+            k["efterkontroll"] = dict(forlopp)
+            await _spara_korning(app_state, tenant_id, batch_id, k)
+
+    try:
+        _resultat, k = await _las_korning(app_state, tenant_id, batch_id)
+        if not k:
+            return None
+        forlopp["fore_placering"] = _forlopp_fore(k)
+        rader = await _korningens_rader(storage, tenant_id, k)
+        forlopp["totalt"] = len(rader)
+        await spara()
+        budget = Budget(
+            sokningar=_heltal("EFTERKONTROLL_SOK_PER_KORNING", 20),
+            js_sidor=_heltal("EFTERKONTROLL_JS_PER_KORNING", 30),
+        )
+        for typ, rad in rader:
+            utfall = await kontrollera_rad(storage, tenant_id, rad, typ=typ, nar="efter_korning", budget=budget)
+            forlopp["klara"] += 1
+            _rakna(forlopp, utfall)
+            await spara()
+        forlopp.update(status="klar", klar_at=_nu())
+        await spara()
+        logger.info("Efterkontrollen efter körning %s: %s", batch_id, forlopp)
+    except Exception as fel:  # noqa: BLE001 — svepet får aldrig dö tyst
+        logger.exception("Efterkontrollen efter körning %s föll.", batch_id)
+        forlopp.update(status="fallen", fel=type(fel).__name__, klar_at=_nu())
+        try:
+            await spara()
+        except Exception:  # noqa: BLE001
+            logger.exception("Efterkontrollens förlopp kunde inte sparas för %s.", batch_id)
+    return forlopp
+
+
+def starta_efter_korning(app_state: Any, tenant_id: str, k: dict[str, Any], batch_id: str) -> None:
+    """Startar svepet en gång per körning (`efterkontroll_startad` följer
+    tillståndet till liggaren). Anropas av api/leads.py när listspåret
+    sparats, bredvid webbpoolen."""
+    if not aktiv() or k.get("efterkontroll_startad"):
+        return
+    if not any(r.get("spar") in ("ring", "ej_kvalificerad") for r in k.get("listspar") or []):
+        return
+    k["efterkontroll_startad"] = True
+    asyncio.create_task(svep_efter_korning(app_state, tenant_id, batch_id))
+
+
+# -- Det dagliga svepet --------------------------------------------------------------
+
+#: Dagen svepet senast kördes i den här processen.
+_SENAST_DAG: list[str | None] = [None]
+#: Betalda steg per kund och dygn i den här processen (som webbpoolens dygnstak).
+_DYGNETS_BUDGET: dict[tuple[str, str], Budget] = {}
+#: En rad kontrolleras dagligen igen först efter så många dygn.
+OMPROVA_DAGAR = 14
+
+
+def _dygnsbudget(tenant_id: str, dag: str) -> Budget:
+    nyckel = (tenant_id, dag)
+    if nyckel not in _DYGNETS_BUDGET:
+        for gammal in [n for n in _DYGNETS_BUDGET if n[1] != dag]:
+            del _DYGNETS_BUDGET[gammal]
+        _DYGNETS_BUDGET[nyckel] = Budget(
+            sokningar=_heltal("EFTERKONTROLL_SOK_PER_DYGN", 20),
+            js_sidor=_heltal("EFTERKONTROLL_JS_PER_DYGN", 30),
+        )
+    return _DYGNETS_BUDGET[nyckel]
+
+
+async def svep_kund(
+    storage: Any, tenant_id: str, *, nu: datetime | None = None, nat: Nat | None = None
+) -> dict[str, Any]:
+    """Det dagliga svepet för en kund. Returnerar utfallet i siffror."""
+    nu = nu or datetime.now(timezone.utc)
+    tak = _heltal("EFTERKONTROLL_DAGSTAK", 20)
+    midnatt = nu.replace(hour=0, minute=0, second=0, microsecond=0)
+    kvar = tak - await storage.efterkontroll_antal_sedan(tenant_id, midnatt)
+    ut: dict[str, Any] = {"klara": 0, "hittade": {"mejl": 0, "telefon": 0, "sajt": 0},
+                          "kostnad": {"sokningar": 0, "js_sidor": 0}, "stangt": []}
+    if kvar <= 0:
+        return ut
+    rader = await storage.efterkontroll_urval(tenant_id, aldre_an=nu - timedelta(days=OMPROVA_DAGAR), limit=kvar)
+    budget = _dygnsbudget(tenant_id, midnatt.date().isoformat())
+    for rad in rader:
+        utfall = await kontrollera_rad(storage, tenant_id, rad, typ=rad["typ"], nar="dagligt", budget=budget, nat=nat)
+        ut["klara"] += 1
+        _rakna(ut, utfall)
+    return ut
+
+
+async def dagligt_svep(app_state: Any, *, nu: datetime | None = None) -> dict[str, Any] | None:
+    """Anropas i varje varv av leads-städaren; kör högst en gång per dygn och
+    process. EFTERKONTROLL_DAGSTAK=0 eller LEADS_EFTERKONTROLL tom stänger av.
+    En kund som fallerar loggas, och nästa tas. Kastar aldrig."""
+    nu = nu or datetime.now(timezone.utc)
+    dag = nu.date().isoformat()
+    if not aktiv() or _heltal("EFTERKONTROLL_DAGSTAK", 20) <= 0 or _SENAST_DAG[0] == dag:
+        return None
+    _SENAST_DAG[0] = dag
+    resultat: dict[str, Any] = {}
+    try:
+        kunder = await app_state.storage.list_tenants()
+    except Exception:  # noqa: BLE001
+        logger.exception("Efterkontrollens dagliga svep kunde inte läsa kunderna.")
+        return None
+    for tenant in kunder:
+        try:
+            ut = await svep_kund(app_state.storage, tenant["id"], nu=nu)
+        except Exception:  # noqa: BLE001 — en kund stoppar inte de andra
+            logger.exception("Efterkontrollens dagliga svep föll för %s.", tenant.get("id"))
+            continue
+        if ut["klara"]:
+            resultat[tenant["id"]] = ut
+    if resultat:
+        logger.info("Efterkontrollens dagliga svep: %s", resultat)
+    return resultat
