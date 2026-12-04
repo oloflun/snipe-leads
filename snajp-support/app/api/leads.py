@@ -3990,6 +3990,10 @@ async def _starta_pafyllnad(
 _RINGLISTFALT = (
     "company_name", "website", "ort", "postnr", "orgnr", "contact_name", "contact_role",
     "contact_phone", "contact_level", "signal_detalj", "source_name", "source_url",
+    # Registrets bolags-e-post (P8, merinfo.ringrad): synlig, aldrig ett utskick.
+    "contact_email",
+    # Efterkontrollens spår (P8, migration 190).
+    "kontaktspar",
 )
 
 

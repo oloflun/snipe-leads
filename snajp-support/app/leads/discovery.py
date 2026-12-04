@@ -846,7 +846,11 @@ def _synliggor_adresser(html: str) -> str:
 
     # Ersättningen är ren text — ett löst "<" här hade ätit länktexten
     # (namnet) i taggstrippen steget efter.
-    text = _MAILTO.sub(lambda m: f" {m.group(1)} ", avkoda_cfemail(html))
+    # En adress utan @ (`mailto:sveahus.se`, P8 2026-12-05) skrivs inte ut:
+    # länktexten bär då adressen, och den står kvar.
+    from urllib.parse import unquote
+
+    text = _MAILTO.sub(lambda m: f" {m.group(1)} " if "@" in unquote(m.group(1)) else " ", avkoda_cfemail(html))
     text = _OBFUSKERAT_AT.sub("@", text)
     text = _OBFUSKERAT_PUNKT.sub(".", text)
     text = _OBFUSKERAT_ORD.sub(lambda m: m.group(1) + "@" + _ORD_PUNKT.sub(".", m.group(2)), text)

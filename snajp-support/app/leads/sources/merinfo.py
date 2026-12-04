@@ -1003,7 +1003,9 @@ async def _ligger_annorstades(url: str, k: dict[str, Any]) -> bool:
     return False
 
 
-async def _webbplats(k: dict[str, Any], *, betald: bool = True) -> str | None:
+async def _webbplats(
+    k: dict[str, Any], *, betald: bool = True, utom: frozenset[str] | set[str] = frozenset()
+) -> str | None:
     """Bolagets webbplats, billigaste vägen först (Antons regel 12, 2026-10-07):
 
     1. registrets hemsida: bolagets egen uppgift, godtas utan namnmatchning
@@ -1014,24 +1016,36 @@ async def _webbplats(k: dict[str, Any], *, betald: bool = True) -> str | None:
 
     Steg 2–3 är gratis men gör riktiga anrop, så de körs bara när
     direkthämtningen är på (av i testsviten). `betald=False` hoppar över
-    steg 4 (omklassningsskriptet). Platshållarkontrollen gör anroparen."""
+    steg 4 (omklassningsskriptet). Platshållarkontrollen gör anroparen.
+
+    `utom`: adresser som redan fällts för bolaget (namnkontrollen i
+    _komplettera_iris, P8 2026-12-05). De prövas inte igen, så att nästa väg
+    får sin chans i stället för att samma sajt returneras på nytt."""
     from .. import discovery, sidhamtning
+
+    utom_norm = {discovery.normalisera_webbplats(u) for u in utom}
+
+    def fri(url: str | None) -> bool:
+        return bool(url) and discovery.normalisera_webbplats(url) not in utom_norm
 
     namn = k["company_name"]
     webb = k.get("website")
-    if webb and discovery.webbplats_ar_bolagets(webb):
+    if webb and discovery.webbplats_ar_bolagets(webb) and fri(webb):
         return webb if webb.startswith("http") else f"https://{webb}"
     if sidhamtning._direkt_forst():
         sajt = _epostdomanens_sajt(k.get("_epost"))
         if sajt:
             for url in (sajt, sajt.replace("https://", "https://www.", 1)):
-                if await discovery._head_ok(url):
+                if fri(url) and await discovery._head_ok(url):
                     return url
         try:
             gissad = await discovery.gissa_webbplats_via_head(namn)
         except Exception:  # noqa: BLE001 — en gissning får inte fälla körningen
             gissad = None
-        if gissad and discovery.webbplats_ar_bolagets(gissad) and not await _ligger_annorstades(gissad, k):
+        if (
+            gissad and fri(gissad) and discovery.webbplats_ar_bolagets(gissad)
+            and not await _ligger_annorstades(gissad, k)
+        ):
             return gissad
     if not betald:
         return None
@@ -1040,7 +1054,7 @@ async def _webbplats(k: dict[str, Any], *, betald: bool = True) -> str | None:
     except Exception:  # noqa: BLE001 — ett uppslag får inte fälla körningen
         logger.info("merinfo: webbplatsuppslaget för %s föll.", namn)
         return None
-    if not webb or not discovery.webbplats_ar_bolagets(webb):
+    if not webb or not discovery.webbplats_ar_bolagets(webb) or not fri(webb):
         return None
     if not discovery.webbplats_matchar_namn(namn, webb):
         return None
@@ -1191,6 +1205,11 @@ def ringrad(k: dict[str, Any], kontakt: dict[str, Any] | None) -> dict[str, Any]
     kontakt = kontakt or {}
     telefon = kontakt.get("contact_phone") or k.get("_telefon")
     vd = k.get("vd_namn")
+    # Registrets bolags-e-post följer med (P8, 2026-12-05): Svea Elresurser
+    # stod i ringlistan utan adress fast registret hade den. Ringprospektet
+    # skickas aldrig till (origin 'ring', ingen research), så adressen är
+    # bara synlig för säljaren tills kunden klickar Gör till lead.
+    epost = registrets_epost(k)
     return {
         **{f: k.get(f) for f in (
             "company_name", "website", "ort", "postnr", "orgnr", "anstallda", "omsattning", "sni",
@@ -1199,7 +1218,8 @@ def ringrad(k: dict[str, Any], kontakt: dict[str, Any] | None) -> dict[str, Any]
         "contact_name": vd or kontakt.get("contact_name"),
         "contact_role": "VD" if vd else kontakt.get("contact_role"),
         "contact_phone": telefon,
-        "contact_email": None,
+        "contact_email": epost,
+        **({"kontakt_kalla": "register"} if epost else {}),
         "contact_level": "named_role_match" if vd else "role_address",
         "signal": "ring",
         "signal_detalj": (
@@ -1268,7 +1288,8 @@ async def _komplettera_iris(
         webb = await _webbplats(k)
         if puls:
             await puls()
-        if webb and not discovery.webbplats_matchar_namn(k["company_name"], webb):
+        fallda: set[str] = set()
+        while webb and not discovery.webbplats_matchar_namn(k["company_name"], webb):
             # Registrets hemsida kan vara kedjans eller koncernens (2026-10-15:
             # Thorneus Radio & TV -> giganten.se, Vitvaruspecialisten -> elon.se,
             # Mariedals Möbler -> mio.se). Bär varken domänen eller startsidan
@@ -1276,8 +1297,19 @@ async def _komplettera_iris(
             from ..existens import styrk
             from ..webbsignal import mat_webbplats
 
-            if styrk({"company_name": k["company_name"], "website": webb}, await mat_webbplats(webb)):
-                webb = None
+            if not styrk({"company_name": k["company_name"], "website": webb}, await mat_webbplats(webb)):
+                break
+            # Namnfällningen avslutar inte sökningen (P8, 2026-12-05): Svea
+            # Elresurser fick e-postdomänens sveahus.se, som fälldes, och blev
+            # ringbolag utan sajt fast elresurser.se fanns. Nästa väg prövas,
+            # utan de fällda adresserna, högst tre gånger.
+            logger.info(
+                "merinfo: %s fälldes på bolagsnamnet för %s; sökningen fortsätter.", webb, k["company_name"]
+            )
+            fallda.add(webb)
+            webb = await _webbplats(k, utom=frozenset(fallda)) if len(fallda) < 3 else None
+            if puls:
+                await puls()
         parkerad = await ar_platshallare(webb) if webb else None
         if parkerad == AVVECKLAT:
             # Ett avvecklat bolag är inget lead i något spår (Anton 2026-10-08).
