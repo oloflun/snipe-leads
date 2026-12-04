@@ -490,8 +490,7 @@ curl -X POST "$BAS/deals" -H "X-API-Key: $NYCKEL" -H "Content-Type: application/
 affär hamnar sist i det första öppna steget om ni inte anger `stage_id`.
 
 Stegen är era egna. Första gången de läses (`GET /deal-stages`) får ni en svensk standard:
-Ny (10 %), Kvalificerad (25), Möte bokat (40), Offert skickad (60), Förhandling (80), Vunnen
-(100) och Förlorad (0). Byt namn med `PATCH`, lägg till med `POST`, ordna om med
+Ny (10 %), Möte bokat (40), Offert skickad (60), Vunnen (100) och Förlorad (0). Byt namn med `PATCH`, lägg till med `POST`, ordna om med
 `POST /deal-stages/reorder` och alla stegens id i den nya ordningen. Två regler håller tavlan
 användbar: ett steg med affärer i går inte att ta bort (`stage_in_use`, också om affärerna
 ligger i papperskorgen), och det finns alltid minst ett öppet, ett vunnet och ett förlorat steg

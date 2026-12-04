@@ -1974,6 +1974,14 @@ async def demolankslage(storage, tenant_id: str, limit: int = 200) -> dict:
     GET /api/leads/demobesok är borttagen; datan lämnar bara master-vägen
     GET /api/admin/tenants/{id}/demolank (api/admin.py, SEC-08)."""
     rader = await storage.demobesok(tenant_id, limit=max(1, min(limit, 500)))
+    # Skapat konto (Sebbes beställning 2026-12-04): mottagare vars adress har ett
+    # konto skapat efter länken. Går frågan inte att ställa ska klicken och
+    # besöken ändå visas: talet blir då None och rutan visar ett streck.
+    try:
+        konton: set[str] | None = await storage.demolank_konton(tenant_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("demolank_konton föll för %s", tenant_id, exc_info=True)
+        konton = None
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     val = erbjudanden.normalisera(settings.get("erbjudanden"))
     namn = {k: e.namn for k, e in erbjudanden.armar(val).items()}
@@ -1992,10 +2000,14 @@ async def demolankslage(storage, tenant_id: str, limit: int = 200) -> dict:
                 },
                 # Bara skannerklick, inget mänskligt klick och inget besök.
                 "skanner_misstankt": bool(r.get("skanner_klick")) and not r.get("klick") and not r.get("besok"),
+                "konto": None if konton is None else str(r.get("epost") or "").strip().lower() in konton,
             }
             for r in rader
         ],
-        "totalt": await storage.demolank_totalt(tenant_id),
+        "totalt": {
+            **await storage.demolank_totalt(tenant_id),
+            "konton": None if konton is None else len(konton),
+        },
         # Klick och besök per erbjudande och struktur, som kundens
         # /api/leads/erbjudanden inte längre bär.
         "resultat": erbjudanden.bara_demolank(

@@ -12,14 +12,13 @@ import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
 import { Nyckeltalskort, Objektikon, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { isoVecka } from "@/lib/crm/isovecka";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
 import { usePagar } from "@/components/crm/app/pagar/PagarKalla";
 import { PagarWidget } from "@/components/crm/app/pagar/PagarWidget";
 import type { Pagarslag } from "@/lib/crm/pagar";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Lage, type Vantelage } from "@/lib/crm/iris/korning";
+import { lage as korningslage, LAGE, korningsTyp, pagar, pagarNu, utfallText, type KorningsRad, type Vantelage } from "@/lib/crm/iris/korning";
 import { arEgenLista, hamtaListor } from "@/lib/crm/iris/listor";
 import { STATUS_ETIKETT, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/lead";
 import type { Kopost, Kosvar } from "@/lib/crm/iris/utkast";
@@ -57,29 +56,6 @@ const STATUSRING: { nyckel: string; farg: string; ton: Ringdel["ton"] }[] = [
   { nyckel: "lost", farg: "oklch(var(--mineral))", ton: "mineral" }
 ];
 
-/**
- * Hur körningarna slutade (OV-034): indelningen är körningens läge (korning.ts: lage)
- * med LAGE-namnen, så att en körning heter samma sak i ringen som i Senaste
- * körningarna. Färgerna ur paletten, med ringens ton för tipsets prick.
- */
-const LAGESRING: { nyckel: Lage; farg: string; ton: Ringdel["ton"] }[] = [
-  { nyckel: "klar", farg: "oklch(var(--moss))", ton: "mossa" },
-  { nyckel: "under", farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-  { nyckel: "stannade", farg: "oklch(var(--danger))", ton: "fara" },
-  { nyckel: "fel", farg: "oklch(var(--ink))", ton: null },
-  { nyckel: "pagar", farg: "oklch(var(--chart-blue))", ton: "bla" },
-  { nyckel: "vilar", farg: "oklch(var(--chart-ramp-3))", ton: "bla" },
-  { nyckel: "koad", farg: "oklch(var(--ink-subtle))", ton: "mineral" },
-  { nyckel: "pausad", farg: "oklch(var(--mineral))", ton: "mineral" },
-  { nyckel: "avbryts", farg: "oklch(var(--ink) / 0.3)", ton: null }
-];
-/** Typ av körning (OV-035): de fyra största i var sin ton, resten delar den sista. */
-const TYPFARG: { farg: string; ton: Ringdel["ton"] }[] = [
-  { farg: "oklch(var(--chart-ramp-6))", ton: "bla" },
-  { farg: "oklch(var(--chart-ramp-4))", ton: "bla" },
-  { farg: "oklch(var(--chart-ramp-2))", ton: "bla" },
-  { farg: "oklch(var(--ink-subtle))", ton: "mineral" }
-];
 /** Kontaktvägen bland leadsen i listan (OV-036, LeadsDiagram), samma nycklar som serverns fördelning. */
 const KONTAKTRING: { nyckel: "bada" | "telefon" | "mejl" | "saknas"; namn: Localized; farg: string; ton: Ringdel["ton"] }[] = [
   { nyckel: "bada", namn: { sv: "Tel och mejl", en: "Phone and email" }, farg: "oklch(var(--moss))", ton: "mossa" },
@@ -87,81 +63,10 @@ const KONTAKTRING: { nyckel: "bada" | "telefon" | "mejl" | "saknas"; namn: Local
   { nyckel: "mejl", namn: { sv: "Mejl", en: "Email" }, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
   { nyckel: "saknas", namn: { sv: "Saknas", en: "Missing" }, farg: "oklch(var(--danger))", ton: "fara" }
 ];
-const DYGN = 864e5;
-const PERIOD = 28 * DYGN;
 /** Körningarna hämtas en gång, så många som ändpunkten lämnar (leads.py: lista_korningar, högst 100). */
 const KORNINGAR_MAX = 100;
 /** Pågår nu-widgetens slag (pagar/PagarWidget.tsx): bara körningarna. */
 const KORNINGSLAG: Pagarslag[] = ["korning"];
-const VECKOR = 12;
-
-/** Körningarna de senaste 28 dygnen, räknade som dagens Aktivitet (irisTal): läge och typ. */
-function korningstal(rader: KorningsRad[]) {
-  const fran = Date.now() - PERIOD;
-  const iNu = rader.filter((r) => r.created_at && new Date(r.created_at).getTime() >= fran);
-  const utfall: Partial<Record<Lage, number>> = {};
-  const typer = new Map<string, { namn: Localized; antal: number }>();
-  for (const r of iNu) {
-    const id = korningslage(r);
-    utfall[id] = (utfall[id] ?? 0) + 1;
-    const typ = korningsTyp(r);
-    const post = typer.get(typ.sv) ?? { namn: typ, antal: 0 };
-    post.antal += 1;
-    typer.set(typ.sv, post);
-  }
-  return {
-    antal: iNu.length,
-    utfall: LAGESRING.map((u) => ({ ...u, namn: LAGE[u.nyckel].namn, antal: utfall[u.nyckel] ?? 0 })),
-    typer: [...typer.values()]
-      .sort((a, b) => b.antal - a.antal)
-      .map((t, i) => ({ nyckel: t.namn.sv, namn: t.namn, antal: t.antal, ...TYPFARG[Math.min(i, TYPFARG.length - 1)] }))
-  };
-}
-
-/** Måndagarna för de `antal` senaste veckorna, äldst först, som lokal midnatt (som Aktivitet.tsx). */
-function mandagar(antal: number): Date[] {
-  const idag = new Date();
-  const mandag = new Date(idag.getFullYear(), idag.getMonth(), idag.getDate() - ((idag.getDay() + 6) % 7));
-  return Array.from({ length: antal }, (_, i) => new Date(mandag.getFullYear(), mandag.getMonth(), mandag.getDate() - (antal - 1 - i) * 7));
-}
-
-/**
- * Beställt och levererat per vecka (OV-033), räknat som dagens Aktivitet
- * (irisTal): körningarnas `mal` och `levererade` per vecka de tolv senaste
- * veckorna, och de tre talen för de senaste 28 dygnen. `franVecka` är veckan
- * räkningen börjar i när hämtningens tak (100 körningar) inte räcker ända bak.
- */
-function bestalltTal(rader: KorningsRad[]) {
-  const start = mandagar(VECKOR);
-  const veckor = start.map((m) => ({ week: `v${isoVecka(new Date(Date.UTC(m.getFullYear(), m.getMonth(), m.getDate())))}`, bestallt: 0, levererade: 0 }));
-  for (const r of rader) {
-    if (!r.created_at || !r.korning) continue;
-    const t = new Date(r.created_at).getTime();
-    let i = -1;
-    for (let j = start.length - 1; j >= 0; j--) {
-      if (t >= start[j].getTime()) {
-        i = t < start[j].getTime() + 7 * DYGN ? j : -1;
-        break;
-      }
-    }
-    if (i < 0) continue;
-    veckor[i].bestallt += r.korning.mal ?? 0;
-    veckor[i].levererade += r.korning.levererade ?? 0;
-  }
-  const fran = Date.now() - PERIOD;
-  const iNu = rader.filter((r) => r.created_at && new Date(r.created_at).getTime() >= fran);
-  const nu = {
-    korningar: iNu.length,
-    levererade: iNu.reduce((s, r) => s + (r.korning?.levererade ?? 0), 0),
-    bestallt: iNu.reduce((s, r) => s + (r.korning?.mal ?? 0), 0),
-    undersokta: iNu.reduce((s, r) => s + (r.korning?.undersokta ?? 0), 0)
-  };
-  // Taket nått och den äldsta hämtade körningen yngre än första veckan: veckorna före den saknas.
-  const aldsta = rader.length >= KORNINGAR_MAX ? rader[rader.length - 1]?.created_at : null;
-  const aldstaTid = aldsta ? new Date(aldsta).getTime() : null;
-  const franVecka = aldstaTid != null && aldstaTid > start[0].getTime() ? `v${isoVecka(new Date(aldstaTid))}` : null;
-  return { veckor, nu, harNagot: veckor.some((v) => v.bestallt > 0), franVecka };
-}
 
 /**
  * Leads-översikten (steg 4.11, tidigarelagt på Antons beställning 2026-11-28):
@@ -170,10 +75,10 @@ function bestalltTal(rader: KorningsRad[]) {
  * och mötena till leadens panel. Beteendet följer dagens Leads › Översikt
  * (components/leads/LeadsOversikt.tsx), formen DESIGN-CRM.md § Översikterna.
  *
- * Steg 4.10 lade till kort under de godkända: beställt och levererat per
- * vecka med leveransgraden och två tal till i foten (OV-033), hur körningarna
- * slutade och vilken typ de var (OV-034, OV-035, de senaste 28 dygnen),
- * och listorna (LR-026). Demolänkens kort (LU-174) står bara i Admin-översikten
+ * Steg 4.10 lade till listorna under de godkända (LR-026). Korten Beställt och
+ * levererat per vecka (OV-033) och Körningarna, 28 dygn med Typ av körning
+ * (OV-034, OV-035) togs bort 2026-12-04 (Sebbes beslut, docs/BESLUT.md): hur en
+ * körning gick står i Senaste körningarna och under Körningar. Demolänkens kort (LU-174) står bara i Admin-översikten
  * (admin/Demolank.tsx, Antons beslut 2026-11-29). Kontaktvägen (OV-036) står som en
  * andra ring i det befintliga kortet med leadsens status, som i dagens
  * LeadsDiagram, utan ett andra mittal: totalen är densamma.
@@ -181,13 +86,12 @@ function bestalltTal(rader: KorningsRad[]) {
  * Steg 5.13 lade Pågår nu (OV-027, dagens Aktivitet) som tal i foten på Senaste
  * körningarna, ur samma hämtning: bara läget Pågår, som ringens Pågår, och de
  * väntande (letar vidare, köad, pausad) för sig i raden under (granskningen
- * 2026-12-02). Iris körningar de senaste 28 dygnen (OV-024) står redan som
- * ringens total i Körningarna, 28 dygn.
+ * 2026-12-02).
  *
  * Webbplatsbedömningen syns aldrig här: inget av svaren bär den.
  */
 export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
-  const { text, locale } = useLocale();
+  const { text } = useLocale();
   const tal = useTal();
   // Körningar och utkast går under ett kundbesök som test (useSkrivratt "test"); läsrollen kör inget.
   const skriv = useSkrivratt("test");
@@ -236,9 +140,6 @@ export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }
     window.addEventListener("snipra:leads-korning-klar", lyssnare);
     return () => window.removeEventListener("snipra:leads-korning-klar", lyssnare);
   }, [lasOmKorningar]);
-  const ktal = allaKorningar.data ? korningstal(allaKorningar.data) : null;
-  const btal = allaKorningar.data ? bestalltTal(allaKorningar.data) : null;
-  const decimal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   // Importen har inget testläge (steg 4.9): bara när den som tittar får skriva, och bara med tillägget
   // Leadslistor (som paletten). Utan tillägget leder knappen till listvyn, som visar tillvalet (LR-026).
   const importRatt = useSkrivratt();
@@ -537,97 +438,6 @@ export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }
                   );
                 })}
               </ul>
-            )}
-          </Panelkort>
-
-          <Panelkort
-            id="iris-bestallt"
-            titel={text({ sv: "Beställt och levererat per vecka", en: "Ordered and delivered per week" })}
-            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/leads/korningar`} />}
-            fot={
-              btal ? (
-                <div className="flex flex-col gap-3 border-t border-ink/[0.08] pt-4">
-                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-                    {[
-                      {
-                        id: "grad",
-                        namn: text({ sv: "Leveransgrad", en: "Delivery rate" }),
-                        varde: btal.nu.bestallt
-                          ? text({ sv: `${Math.round((btal.nu.levererade / btal.nu.bestallt) * 100)} %`, en: `${Math.round((btal.nu.levererade / btal.nu.bestallt) * 100)}%` })
-                          : "-"
-                      },
-                      { id: "perKorning", namn: text({ sv: "Leads per körning", en: "Leads per run" }), varde: btal.nu.korningar ? decimal(btal.nu.levererade / btal.nu.korningar) : "-" },
-                      { id: "undersokta", namn: text({ sv: "Undersökta per lead", en: "Researched per lead" }), varde: btal.nu.levererade ? decimal(btal.nu.undersokta / btal.nu.levererade) : "-" }
-                    ].map((x) => (
-                      <div key={x.id} className="flex items-baseline justify-between gap-3 sm:block">
-                        <dt className="text-[0.8125rem] text-ink-muted">{x.namn}</dt>
-                        <dd className="crm-tal text-[1.25rem] font-semibold tabular-nums text-ink sm:mt-1">{x.varde}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <Text type="supporting" color="secondary">
-                    {btal.franVecka
-                      ? text({
-                          sv: `Talen gäller de senaste 28 dygnen. Veckorna räknas ur de ${KORNINGAR_MAX} senaste körningarna, från ${btal.franVecka}.`,
-                          en: `The figures cover the last 28 days. The weeks are counted from the latest ${KORNINGAR_MAX} runs, from ${btal.franVecka}.`
-                        })
-                      : text({ sv: "Talen gäller de senaste 28 dygnen.", en: "The figures cover the last 28 days." })}
-                  </Text>
-                </div>
-              ) : undefined
-            }
-          >
-            {allaKorningar.fel && !allaKorningar.data ? (
-              <Kortfel igen={allaKorningar.igen} />
-            ) : !btal ? (
-              <Skeleton width="100%" height={240} radius={3} />
-            ) : btal.harNagot ? (
-              <Veckograf
-                veckor={btal.veckor}
-                etikett={{ sv: "Beställt och levererat per vecka", en: "Ordered and delivered per week" }}
-                serier={[
-                  { nyckel: "bestallt", namn: { sv: "Beställda", en: "Ordered" }, farg: "oklch(var(--chart-ochre))", ton: "ockra" },
-                  { nyckel: "levererade", namn: { sv: "Levererade", en: "Delivered" }, farg: "oklch(var(--chart-blue))", ton: "bla" }
-                ]}
-                hojd={200}
-              />
-            ) : (
-              <EmptyState
-                isCompact
-                icon={<Icon icon={Radar} size="lg" color="secondary" />}
-                title={text({ sv: "Inga Iris-körningar de senaste tolv veckorna.", en: "No Iris runs in the last twelve weeks." })}
-                actions={korIris}
-              />
-            )}
-          </Panelkort>
-
-          <Panelkort
-            id="iris-korningsutfall"
-            titel={text({ sv: "Körningarna, 28 dygn", en: "The runs, 28 days" })}
-            hoger={<Kortlank label={text({ sv: "Alla körningar", en: "All runs" })} href={`${bas}/leads/korningar`} />}
-          >
-            {allaKorningar.fel && !allaKorningar.data ? (
-              <Kortfel igen={allaKorningar.igen} />
-            ) : !ktal ? (
-              <Skeleton width="100%" height={200} radius={3} />
-            ) : ktal.antal === 0 ? (
-              <EmptyState
-                isCompact
-                icon={<Icon icon={Radar} size="lg" color="secondary" />}
-                title={text({ sv: "Inget att visa än.", en: "Nothing to show yet." })}
-                description={text({ sv: "Ingen körning de senaste 28 dygnen.", en: "No run in the last 28 days." })}
-              />
-            ) : (
-              <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-2">
-                  <h3 className="font-sans text-[0.8125rem] font-semibold tracking-normal text-ink-muted">{text({ sv: "Hur körningarna slutade", en: "How the runs ended" })}</h3>
-                  <Ringdiagram delar={ktal.utfall} enhet={{ sv: "körningar", en: "runs" }} enhetEtt={{ sv: "körning", en: "run" }} etikett={{ sv: "Hur körningarna slutade", en: "How the runs ended" }} storlek={140} />
-                </div>
-                <div className="flex flex-col gap-2 border-t border-ink/[0.08] pt-4">
-                  <h3 className="font-sans text-[0.8125rem] font-semibold tracking-normal text-ink-muted">{text({ sv: "Typ av körning", en: "Type of run" })}</h3>
-                  <Ringdiagram delar={ktal.typer} enhet={{ sv: "körningar", en: "runs" }} enhetEtt={{ sv: "körning", en: "run" }} etikett={{ sv: "Typ av körning", en: "Type of run" }} storlek={140} utanMitt />
-                </div>
-              </div>
             )}
           </Panelkort>
 

@@ -77,7 +77,6 @@ import {
   leadTyp,
   nivaEtikett,
   obedomd,
-  poang,
   utfallEtikett,
   type Lead,
   type LeadPost,
@@ -370,7 +369,6 @@ export function LeadPanel({
 
   const flikikon = (i: LucideIcon) => (smal ? undefined : <Icon icon={i} size="sm" />);
   const webb = post && barWebb(post) ? (post.webbrevision as Webbrevision | null) : null;
-  const n = visad ? poang(visad) : null;
   const pafyllt = post?.pafylld ? pafyllnadSkal(post.pafylld_skal) : null;
   const krit = kriterier(post?.score_breakdown);
   const statusval = VALBARA.map((s) => ({ value: s, label: text(STATUS_ETIKETT[s]) }));
@@ -515,12 +513,13 @@ export function LeadPanel({
                                 varde(text({ sv: "Researchar", en: "Researching" }))
                               ) : (
                                 <span className="crm-varde inline-flex flex-wrap items-baseline gap-2">
-                                  {n != null ? <span className="font-semibold tabular-nums">{text({ sv: `${n} poäng`, en: `${n} points` })}</span> : null}
                                   {visad.pafylld ? (
                                     <Badge variant="yellow" label={text({ sv: "Påfyllt", en: "Filled in" })} />
                                   ) : visad.niva ? (
-                                    <span className={visad.niva === "C" ? "text-danger" : "text-ink-muted"}>{nivaEtikett(visad.niva, locale)}</span>
-                                  ) : null}
+                                    <span className={visad.niva === "C" ? "text-danger" : undefined}>{nivaEtikett(visad.niva, locale)}</span>
+                                  ) : (
+                                    "-"
+                                  )}
                                 </span>
                               )
                             )}
@@ -648,8 +647,8 @@ export function LeadPanel({
                               ) : (
                                 <Text color="secondary">
                                   {obedomd(post)
-                                    ? text({ sv: "Iris researchar bolaget. Poäng och motivering visas när researchen är klar.", en: "Iris is researching the company. Score and reasoning appear when the research is done." })
-                                    : text({ sv: "Bedömdes innan Iris-profilen fanns. Kör researchen igen för poäng och motivering.", en: "Assessed before the Iris profile existed. Run the research again to get a score and reasoning." })}
+                                    ? text({ sv: "Iris researchar bolaget. Motiveringen visas när researchen är klar.", en: "Iris is researching the company. The reasoning appears when the research is done." })
+                                    : text({ sv: "Bedömdes innan Iris-profilen fanns. Kör researchen igen för en motivering.", en: "Assessed before the Iris profile existed. Run the research again to get the reasoning." })}
                                 </Text>
                               )}
                             </section>

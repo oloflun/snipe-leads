@@ -196,6 +196,8 @@ class MemoryStorage:
         self.avregistreringslankar: dict[str, dict[str, str]] = {}
         #: Demolänkarna (migration 116): token -> {tenant_id, thread_id, mal_url, handelser}.
         self.demolankar: dict[str, dict[str, Any]] = {}
+        # Registrerade konton för demolank_konton: adress (gemener) -> när kontot skapades.
+        self.konton: dict[str, Any] = {}
         self.outreach_threads: dict[str, dict[str, dict[str, Any]]] = {}
         self.outreach_messages: dict[str, list[dict[str, Any]]] = {}
         # Agentens föreslagna lärdomar (migration 051). Skrivs av support-
@@ -1639,6 +1641,19 @@ class MemoryStorage:
             "klickade": sum(any(not h["skanner"] for h in d["handelser"]) for d in egna),
             "besokta": sum(any(h["typ"] == "besok" and not h["skanner"] for h in d["handelser"]) for d in egna),
         }
+
+    async def demolank_konton(self, tenant_id: str) -> set[str]:
+        prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
+        ut: set[str] = set()
+        for d in self.demolankar.values():
+            if d["tenant_id"] != tenant_id or d.get("slag", "demo") != "demo":
+                continue
+            thread = self.outreach_threads.get(tenant_id, {}).get(d["thread_id"]) or {}
+            epost = str((prospekt.get(thread.get("prospect_id")) or {}).get("contact_email") or "").strip().lower()
+            skapat = self.konton.get(epost)
+            if epost and skapat is not None and str(skapat) >= str(d.get("created_at") or ""):
+                ut.add(epost)
+        return ut
 
     async def lankhandelser(
         self, tenant_id: str, *, thread_id: str, slag: str

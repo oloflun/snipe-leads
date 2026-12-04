@@ -103,7 +103,7 @@ PRODUKTHJALP_CRM: list[dict] = [
             "ett möte som är bokat men saknar tid; ett tryck öppnar konversationen. Sedan en ruta per del: Leads med nya leads och svar per vecka och den senaste "
             "körningen, och Support med inkomna och besvarade ärenden. Varje ruta har en länk till "
             "sin del, Leads-översikt och Support-översikt. Med tillägget Snajp CRM visas också "
-            "kundregistret: bolag per relation, de senaste synkarna och de senast ändrade bolagen. "
+            "de senaste synkarna. Bolagen själva står under Kunder › Bolag. "
             "Vilka rutor som syns beror på vilka agenter och tillägg ni har. En ny arbetsyta ser "
             "också Kom igång överst: stegen fram till den första körningen, med en knapp till "
             "rätt sida för varje steg. Rutan försvinner efter den första körningen."
@@ -117,7 +117,7 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", _IRIS, "lib/crm/iris/lead.ts", "lib/prospekt.ts"),
         "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade",
-                      "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Redo",
+                      "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Bearbetade", "Signal",
                       "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Samtal",
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
         "content": (
@@ -128,9 +128,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
             "utkasten, nya leads och svar per vecka, leadsen i listan per status och Senaste "
             "körningarna. Knappen Kör Iris står här.\n"
-            "• Leads: alla leads i en lista. Flikarna Att bearbeta, Research pågår, Ny och Redo "
-            "snävar in listan, och under Fler står Bortvalda och Arkiverade. Ett lead öppnas i en "
-            "panel till höger med Bedömning, Historik och Källa.\n"
+            "• Leads: alla leads i en lista. Flikarna Ny, Att bearbeta och Bearbetade snävar in "
+            "listan, och under Fler står Research pågår, Bortvalda och Arkiverade. Ett lead "
+            "flyttas till Bearbetade så fort utkastet är godkänt eller skickat, utan att sidan "
+            "behöver laddas om. Ett tryck på texten under Signal visar hela texten i en ruta. "
+            "Ett lead öppnas i en panel till höger med Bedömning, Historik och Källa.\n"
             "• Konversationer: svar från leads, med Iris utkast till svar.\n"
             "• Samtal: återkopplingen och ringlistan.\n"
             "• Utkast: det som väntar på ditt ja, det som skickas snart och det som är skickat.\n"
@@ -264,7 +266,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "ringas i dag står överst.\n"
             "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
             "bolagets och antas gå till VD.\n"
-            "Antalet anställda står vid numret, så att du vet om samtalet kan gå till någon annan.\n"
+            "Numret kan gå till någon annan än VD när bolaget har flera anställda; antalet "
+            "anställda står i leadets panel.\n"
             "Efter ett samtal trycker du Ringd, väljer Utfall och trycker Spara samtalet. Vad som "
             "händer sedan beror på utfallet du väljer:\n"
             "• Ej svar: bolaget kommer tillbaka i listan efter två arbetsdagar.\n"
@@ -461,7 +464,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                    f"{_INST}/KundtjanstSektion.tsx", f"{_INST}/InkorgarSektion.tsx", f"{_INST}/inkorgar"),
         "etiketter": ("Support-översikt", "Inkomna ärenden", "Besvarade av agenten", "Väntar på dig",
                       "Utkast som väntar", "Senaste ärendena", "Alla ärenden", "Hur ärendena besvarades",
-                      "Svarstider", "Vad kunderna frågar om", "Luckor i kunskapsbasen", "Ärenden", "Testchatt",
+                      "Svarstider", "Vad kunderna frågar om", "Ärenden", "Testchatt",
                       "Överlämnade", "När agenten får svara själv", "Inkorgar", "Koppla inkorg", "Kanaler",
                       "Integrationer"),
         "content": (
@@ -469,8 +472,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Testchatt och Överlämnade.\n"
             "• Översikt (Support-översikt): Inkomna ärenden, Besvarade av agenten, svarstiden och "
             "Väntar på dig, följt av inkomna och besvarade per vecka, Utkast som väntar, Senaste "
-            "ärendena, Hur ärendena besvarades, Svarstider, Vad kunderna frågar om och Luckor i "
-            "kunskapsbasen. En rad under Senaste ärendena eller Utkast som väntar öppnar ärendet, "
+            "ärendena, Hur ärendena besvarades, Svarstider och Vad kunderna frågar om. "
+            "En rad under Senaste ärendena eller Utkast som väntar öppnar ärendet, "
             "och länken Alla ärenden visar resten.\n"
             "• Ärenden: här ser du ärendena, alltså kundmejlen med agentens svar. Där godkänner du "
             "svar och tar över ärenden.\n"
@@ -668,12 +671,11 @@ PRODUKTHJALP_CRM: list[dict] = [
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_APP}/LarandeVy.tsx", "lib/crm/larande.ts", f"{_APP}/kit.tsx", f"{_APP}/SupportOversiktVy.tsx"),
-        "etiketter": ("Lärande", "Luckor i kunskapsbasen", "Kunskapsartikel", "Marknadsinsikt", "Väntar på beslut",
+        "etiketter": ("Lärande", "Kunskapsartikel", "Marknadsinsikt", "Väntar på beslut",
                       "Historik", "Domar från teamet", "Godkänn och skapa artikeln", "Godkänn", "Avfärda"),
         "content": (
             "Lärande samlar agenternas förslag, som du godkänner eller avfärdar. Sidan står "
-            "inte i menyn. Du når den från Luckor i kunskapsbasen på supportens översikt, eller "
-            "genom att skriva Lärande i Sök eller hoppa till.\n"
+            "inte i menyn. Du når den genom att skriva Lärande i Sök eller hoppa till.\n"
             "När supportagenten inte hittar svaret i kunskapsbasen föreslår den en "
             "Kunskapsartikel. När Iris ser något nytt om målgruppen föreslår den en "
             "Marknadsinsikt.\n"
@@ -704,7 +706,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Kunder hör till tillägget Snajp CRM och är ert kundregister. Utan tillägget syns "
             "inte Kunder i menyn, utom Kalender för den som har Leads.\n"
             "• Bolag: registret, där varje bolag har en relation: Kund, Prospekt, Tidigare kund "
-            "eller Partner. Nytt bolag lägger till ett. Ett raderat bolag ligger i Papperskorg. "
+            "eller Partner. Relationen står i bolagets panel, och där ändrar du den. Nytt bolag "
+            "lägger till ett. Ett raderat bolag ligger i Papperskorg. "
             "En privatperson i registret kontaktas aldrig.\n"
             "• Personer: kontaktpersonerna, med titel, e-post, telefon och källa. Ny person lägger "
             "till en.\n"

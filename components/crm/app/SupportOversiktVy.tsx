@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, BookOpen, FilePen, Inbox, MessagesSquare, Timer } from "lucide-react";
+import { Activity, FilePen, Inbox, MessagesSquare, Timer } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -76,12 +76,10 @@ function Underrubrik({ children }: Readonly<{ children: React.ReactNode }>) {
  *
  * Raderna, Väntar på dig och utkasten leder till Ärenden (steg 5.7, `?arende=<id>`
  * öppnar ärendet, `?status=` väljer urvalet). Ett utkast godkänns aldrig härifrån.
- * Driften visas bara för plattformsadmin i vyn admin, och dess fält läses bara
- * där (utom `drift.kb_artiklar`, som kunskapsbasens träffbild visar för alla).
+ * Driften visas bara för plattformsadmin i vyn admin, och dess fält läses bara där.
  *
- * Luckorna leder till förslaget i Lärande (steg 5.11, `?forslag=<id>`), under samma
- * rot som vyn: i CRM:et, i förhandsvisningen och i den publika demon, där Lärande
- * finns med exempeldata som Ärenden.
+ * Kortet Luckor i kunskapsbasen (SU-060, med länken till förslaget i Lärande) togs
+ * bort 2026-12-04 (Sebbes beslut, docs/BESLUT.md). Lärande nås från Sök eller hoppa till.
  *
  * Steg 5.13 lade till det av dagens översikt (components/dashboard/Aktivitet.tsx)
  * som bara fanns där: kundtjänstens körningar per vecka (OV-024, OV-029, OV-038),
@@ -106,9 +104,8 @@ export function SupportOversiktVy({
   const { text, locale } = useLocale();
   const tal = useTal();
   const { isPlatformAdmin, vy } = useDashboard();
-  /** Ärenden (steg 5.7) och Lärande (steg 5.11), under samma rot som vyn. */
+  /** Ärenden (steg 5.7), under samma rot som vyn. */
   const arenden = `${bas}/support/arenden`;
-  const larande = (id: string) => `${bas}/larande?forslag=${encodeURIComponent(id)}`;
   const svar = useSvar<Svar>(() => irisAnrop<Svar>("/support/oversikt"));
   const inkorg = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>("/inbox?limit=6")).emails ?? []);
   const utkast = useSvar<Mejl[]>(async () => (await irisAnrop<{ emails?: Mejl[] }>(`/inbox?status=awaiting_approval&limit=${UTKAST_HAMTAS}`)).emails ?? []);
@@ -323,38 +320,6 @@ export function SupportOversiktVy({
                     </ul>
                   </div>
                 ) : null}
-              </div>
-            )}
-          </Panelkort>
-
-          <Panelkort
-            id="support-luckor"
-            titel={text({ sv: "Luckor i kunskapsbasen", en: "Gaps in the knowledge base" })}
-            fot={text({ sv: "Frågor agenten inte kunde svara på. Ett förslag granskas i Lärande.", en: "Questions the agent could not answer. A suggestion is reviewed in Learning." })}
-          >
-            {!s ? (
-              <Radskelett antal={3} />
-            ) : (
-              <div className="flex flex-col gap-4">
-                {/* SU-060: kunskapsbasens träffbild. `drift.kb_artiklar` är det enda ur driften som alla ser. */}
-                <div className="flex items-baseline gap-3">
-                  <span className="crm-tal shrink-0 whitespace-nowrap text-[1.5rem] font-semibold leading-none tabular-nums text-ink">{procent(s.nu.kb_traff)}</span>
-                  <span className="min-w-0 text-[0.8125rem] text-ink-muted">
-                    {text({ sv: "av ärendena hittade minst en källa i kunskapsbasen", en: "of the cases found at least one source in the knowledge base" })}
-                    {s.drift ? ` · ${s.drift.kb_artiklar === 1 ? text({ sv: "1 artikel", en: "1 article" }) : text({ sv: `${tal(s.drift.kb_artiklar)} artiklar`, en: `${tal(s.drift.kb_artiklar)} articles` })}` : ""}
-                  </span>
-                </div>
-                <div className="border-t border-ink/[0.08] pt-3">
-                  {s.kb_luckor.rader.length === 0 ? (
-                    <EmptyState isCompact icon={<Icon icon={BookOpen} size="lg" color="secondary" />} title={text({ sv: "Inga luckor just nu", en: "No gaps right now" })} />
-                  ) : (
-                    <ul className="-mx-2 flex flex-col">
-                      {s.kb_luckor.rader.slice(0, 5).map((r) => (
-                        <Kortrad key={r.id} href={larande(r.id)} rubrik={r.titel} ton="ockra" tid={r.created_at} />
-                      ))}
-                    </ul>
-                  )}
-                </div>
               </div>
             )}
           </Panelkort>
@@ -626,9 +591,11 @@ export function SupportOversiktVy({
             )}
           </Panelkort>
 
-          {/* OV-041: Per dag. Bredvid Körningar per vecka när Driften står ensam för admin, annars över hela bredden. Inte medan arbetsytan läggs upp. */}
+          {/* OV-041: Per dag. Sedan Luckor i kunskapsbasen togs bort (2026-12-04) är korten före ett udda antal utan
+              Driften: då står Per dag bredvid Körningar per vecka. Med Driften (admin) går den över hela bredden.
+              Inte medan arbetsytan läggs upp. */}
           {usageEj ? null : (
-            <div className={driftSyns ? "min-w-0" : "min-w-0 lg:col-span-2"}>
+            <div className={driftSyns ? "min-w-0 lg:col-span-2" : "min-w-0"}>
               <Panelkort
                 id="support-perdag"
                 titel={text({ sv: "Per dag", en: "Per day" })}

@@ -516,3 +516,23 @@
 .crm-kokort-larm.astryx-card {
   box-shadow: inset 0 2px 0 0 oklch(var(--ochre));
 }
+
+/* Leadslistans signal: meningen i raden är en knapp som öppnar hela texten (Signalruta). */
+.crm-signal {
+  cursor: pointer;
+  border-radius: 4px;
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .crm-signal:hover {
+    color: oklch(var(--ink));
+    text-decoration: underline;
+    text-decoration-color: oklch(var(--ink) / 0.35);
+    text-underline-offset: 3px;
+  }
+}
+.crm-signal:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}

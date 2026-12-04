@@ -2,9 +2,8 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building2, CalendarClock, History, Phone, PhoneCall, PhoneOff, SearchX, Send, UserRound } from "lucide-react";
+import { Building2, History, Phone, PhoneCall, PhoneOff, SearchX, Send, UserRound } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import type { ISODateString } from "@astryxdesign/core/Calendar";
@@ -386,13 +385,6 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         renderCell: (r) => <Senaste rad={r} />
       },
       {
-        key: "nasta",
-        header: <Kolumnrubrik ikon={CalendarClock}>{text({ sv: "Nästa", en: "Next" })}</Kolumnrubrik>,
-        width: pixel(112),
-        renderCell: (r) =>
-          r.ring_idag ? <Badge variant="yellow" label={text({ sv: "I dag", en: "Today" })} /> : <span className="text-[0.875rem] tabular-nums text-ink2">{dag(r.nasta, locale) ?? "-"}</span>
-      },
-      {
         key: "ringd",
         header: <span className="sr-only">{text({ sv: "Handling", en: "Action" })}</span>,
         width: pixel(124),
@@ -522,7 +514,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                 <div className="py-10">{tomt}</div>
               ) : (
                 <>
-                  {/* Telefon: en rad per bolag med numret att ringa från och Ringd, anställda alltid synliga. */}
+                  {/* Telefon: en rad per bolag med numret att ringa från och Ringd. */}
                   <div className="px-2">
                     <List hasDividers density="balanced" edge="padded">
                       {sidansRader.map((r) => {
@@ -534,7 +526,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                             description={
                               <span className="flex flex-col gap-1.5 pt-0.5">
                                 <span className="text-[0.8125rem] text-ink-muted">{[r.contact_name, r.contact_role, r.ort].filter(Boolean).join(" · ") || "-"}</span>
-                                <Telefon rad={r} bolag={namn} hel />
+                                <Telefon rad={r} bolag={namn} />
                                 <span className="text-[0.8125rem] text-ink-muted">
                                   <Senaste rad={r} rad1 />
                                 </span>
@@ -545,12 +537,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                                 <Avatar name={utanBolagsform(namn)} size={32} shape="rounded" tooltip={false} className={`crm-avatar ${tonklass(tonFor(utanBolagsform(namn)))}`} />
                               </span>
                             }
-                            endContent={
-                              <span className="flex flex-col items-end gap-2">
-                                {r.ring_idag ? <Badge variant="yellow" label={text({ sv: "I dag", en: "Today" })} /> : <span className="text-[0.75rem] tabular-nums text-ink-muted">{dag(r.nasta, locale) ?? "-"}</span>}
-                                {ringdKnapp(r)}
-                              </span>
-                            }
+                            endContent={ringdKnapp(r)}
                             onClick={demo ? undefined : () => oppnaLead(r.prospect_id)}
                             isSelected={!demo && leadId === r.prospect_id}
                           />
@@ -588,11 +575,12 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 }
 
 /**
- * Numret som piller att ringa från, och antal anställda under (leadsregel 15: numret kan gå till
- * någon annan). Pillret heter "Ring <bolag>" och bär förklaringen i namnet. `hel`: telefonens rad,
- * där förklaringen står utskriven och radbryts i stället för att kapas (LU-133).
+ * Numret som piller att ringa från. Texten under numret (antal anställda, "kan nå någon annan")
+ * togs bort 2026-12-04 på Sebbes beställning (docs/BESLUT.md); det är ett avsteg från leadsregel 15
+ * i det synliga. Upplysningen står kvar i pillrets namn för skärmläsare ("Ring <bolag>, 4 anställda.
+ * Numret kan gå till någon annan än …"), och antalet anställda står i leadets panel.
  */
-function Telefon({ rad, bolag, hel = false }: Readonly<{ rad: Samtalsrad; bolag: string; hel?: boolean }>) {
+function Telefon({ rad, bolag }: Readonly<{ rad: Samtalsrad; bolag: string }>) {
   const { text } = useLocale();
   const anstallda = anstalldaText(rad.anstallda, text);
   const vem = rad.contact_name ?? text({ sv: "VD", en: "the CEO" });
@@ -601,20 +589,8 @@ function Telefon({ rad, bolag, hel = false }: Readonly<{ rad: Samtalsrad; bolag:
   const namn = text({ sv: `Ring ${bolag}`, en: `Call ${bolag}` }) + (forklaring ? `, ${anstallda}. ${forklaring}` : "");
   // Numret ringer, det öppnar inte raden (telefonens lista öppnar leadet vid tryck på raden).
   return (
-    <span className="flex min-w-0 flex-col items-start gap-0.5" onClick={(e) => e.stopPropagation()}>
+    <span className="flex min-w-0 items-center" onClick={(e) => e.stopPropagation()}>
       {rad.contact_phone ? <Lankpiller slag="telefon" varde={rad.contact_phone} etikett={namn} /> : <span className="text-[0.875rem] text-ink-muted">-</span>}
-      {hel ? (
-        <span className="text-[0.8125rem] text-ink-muted">
-          {anstallda}
-          {forklaring ? text({ sv: `, numret kan gå till någon annan än ${vem}`, en: `, the number may reach someone other than ${vem}` }) : null}
-        </span>
-      ) : (
-        <span className="max-w-full truncate text-[0.8125rem] text-ink-muted" title={forklaring}>
-          {anstallda}
-          {flera ? text({ sv: ", kan nå någon annan", en: ", may reach someone else" }) : null}
-          {forklaring ? <span className="sr-only">{` ${forklaring}`}</span> : null}
-        </span>
-      )}
     </span>
   );
 }

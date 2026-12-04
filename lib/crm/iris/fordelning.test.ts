@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { attBearbetaAv } from "./fordelning.ts";
+import { arBearbetat, attBearbetaAv } from "./fordelning.ts";
 
 const VAG = { bada: 0, telefon: 0, mejl: 0, saknas: 0 };
 
@@ -47,4 +47,16 @@ test("leads med godkänt utkast räknas inte som att bearbeta", () => {
     status_godkanda: { new: 1, ready: 1 }
   };
   assert.deepEqual(attBearbetaAv(f), { attBearbeta: 3, iListan: 5 });
+});
+
+// Vyn Bearbetade i leadslistan (Sebbes beslut 2026-12-04): samma gräns som räkningen ovan.
+test("ett lead är bearbetat när statusen lämnat research, ny och redo", () => {
+  for (const status of ["researching", "new", "ready"]) assert.equal(arBearbetat({ status }), false, status);
+  for (const status of ["contacted", "replied", "meeting", "won", "lost"]) assert.equal(arBearbetat({ status }), true, status);
+});
+
+test("ett godkänt utkast gör leadet bearbetat innan det är skickat", () => {
+  assert.equal(arBearbetat({ status: "ready", utkast_status: "godkant" }), true);
+  assert.equal(arBearbetat({ status: "new", utkast_status: "vantar" }), false);
+  assert.equal(arBearbetat({ status: "new", utkast_status: null }), false);
 });

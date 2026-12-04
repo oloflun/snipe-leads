@@ -2174,6 +2174,44 @@ class PostgresStorage:
             )
         return {k: int(record[k] or 0) for k in ("lankar", "klickade", "besokta")}
 
+    async def demolank_konton(self, tenant_id: str) -> set[str]:
+        # Två frågor, med flit. Mottagarna läses i kundens kontext (RLS på
+        # prospects och ss_demolankar). Kontona läses OSKOPAT, som
+        # list_notismottagare: profiles och auth.users går bara att läsa utan
+        # tenant-kontext (074), och snajp_app läser bara id och email ur
+        # auth.users (126), så kontots ålder kommer ur profiles.created_at.
+        async with self._scoped(tenant_id) as conn:
+            mottagare = await conn.fetch(
+                """
+                select lower(p.contact_email) as epost, min(d.created_at) as sedan
+                  from ss_demolankar d
+                  join outreach_threads t on t.id = d.thread_id and t.tenant_id = d.tenant_id
+                  join prospects p on p.id = t.prospect_id
+                 where d.tenant_id = $1 and d.slag = 'demo'
+                   and coalesce(p.contact_email, '') <> ''
+                 group by lower(p.contact_email)
+                """,
+                tenant_id,
+            )
+        if not mottagare:
+            return set()
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(
+                """
+                select m.epost
+                  from unnest($1::text[], $2::timestamptz[]) as m(epost, sedan)
+                 where exists (
+                         select 1
+                           from auth.users u
+                           join profiles pr on pr.id = u.id
+                          where lower(u.email) = m.epost
+                            and pr.created_at >= m.sedan)
+                """,
+                [r["epost"] for r in mottagare],
+                [r["sedan"] for r in mottagare],
+            )
+        return {r["epost"] for r in records}
+
     async def lankhandelser(
         self, tenant_id: str, *, thread_id: str, slag: str
     ) -> list[dict[str, Any]]:

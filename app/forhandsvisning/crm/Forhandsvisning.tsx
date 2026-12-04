@@ -424,13 +424,11 @@ function sparrvarde(slag: Sparrslag, varde: string): string | null {
 // Affärer och steg (steg_ut, affar_ut i crm_v1_objekt.py)
 // ---------------------------------------------------------------------------
 
-/** Standardstegen en arbetsyta får första gången (objekt.STANDARDSTEG). */
+/** Standardstegen en arbetsyta får första gången (objekt.STANDARDSTEG). Det vunna steget är tomt, och står då inte på tavlan. */
 const STEG: Affarssteg[] = [
   { id: "s1", name: "Ny", position: 1, probability: 10, type: "open", color: null },
-  { id: "s2", name: "Kvalificerad", position: 2, probability: 25, type: "open", color: null },
   { id: "s3", name: "Möte bokat", position: 3, probability: 40, type: "open", color: null },
   { id: "s4", name: "Offert skickad", position: 4, probability: 60, type: "open", color: null },
-  { id: "s5", name: "Förhandling", position: 5, probability: 80, type: "open", color: null },
   { id: "s6", name: "Vunnen", position: 6, probability: 100, type: "won", color: null },
   { id: "s7", name: "Förlorad", position: 7, probability: 0, type: "lost", color: null }
 ];
@@ -440,16 +438,16 @@ const AFFARSRADER: [string, string, number | null, string | null, number][] = [
   ["s1", "Växel för nya kontoret", 48_000, "2027-01-29", 0],
   ["s1", "Mobilabonnemang, 12 anställda", 86_400, null, 3],
   ["s1", "Kundtjänst på kvällstid", null, "2027-02-12", 7],
-  ["s2", "Telefoniavtal 2027", 240_000, "2026-12-18", 1],
-  ["s2", "Svarsgrupp för supporten", 64_000, "2027-01-15", 9],
+  ["s1", "Telefoniavtal 2027", 240_000, "2026-12-18", 1],
+  ["s3", "Svarsgrupp för supporten", 64_000, "2027-01-15", 9],
   ["s3", "Uppgradering till fiber", 132_000, "2026-11-14", 4],
   ["s3", "Supportagent på webben", 96_000, "2026-12-09", 12],
   ["s3", "Samtalsstatistik", 28_000, null, 15],
   ["s4", "Treårsavtal, hela koncernen", 720_000, "2026-12-22", 2],
   ["s4", "Leadslistor, första kvartalet", 54_000, "2026-12-04", 18],
-  ["s5", "Förlängning av avtalet", 310_000, "2026-12-01", 6],
-  ["s6", "Växel och mobiler", 188_000, "2026-11-10", 10],
-  ["s6", "Supportagent, pilot", 36_000, "2026-10-28", 13],
+  ["s4", "Förlängning av avtalet", 310_000, "2026-12-01", 6],
+  ["s4", "Växel och mobiler", 188_000, "2026-12-10", 10],
+  ["s3", "Supportagent, pilot", 36_000, "2026-12-15", 13],
   ["s7", "Callcenterlösning", 420_000, "2026-11-03", 21]
 ];
 
@@ -483,7 +481,7 @@ const AFFARER: Affarspost[] = AFFARSRADER.map(([steg, namn, summa, avslut, plats
 {
   const raderad = nu - 5 * 864e5;
   AFFARER.push({
-    ...AFFARER[0], id: "rd1", name: "Gammalt telefoniavtal", stage_id: "s2", position: 99_000,
+    ...AFFARER[0], id: "rd1", name: "Gammalt telefoniavtal", stage_id: "s1", position: 99_000,
     deleted_at: new Date(raderad).toISOString(), purge_at: new Date(raderad + 30 * 864e5).toISOString()
   });
 }

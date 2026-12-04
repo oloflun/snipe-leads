@@ -2931,7 +2931,7 @@
           "Snajp CRM"
         ],
         "summary": "List deal stages in board order",
-        "description": "A workspace gets the Swedish default stages the first time they are read:\nNy, Kvalificerad, Möte bokat, Offert skickad, Förhandling, Vunnen, Förlorad.",
+        "description": "A workspace gets the Swedish default stages the first time they are read:\nNy, Möte bokat, Offert skickad, Vunnen, Förlorad.",
         "operationId": "lista_steg_api_crm_v1_deal_stages_get",
         "parameters": [
           {
