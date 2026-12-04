@@ -3,9 +3,13 @@ import "server-only";
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { proxyWithApiKey } from "@/app/api/snajp-support/_lib";
+import { resolveDashboardState } from "@/lib/data/dashboard";
 import { hasDatabase, sqlAsUser } from "@/lib/db";
 import { aktivVy } from "@/lib/vy";
 import type { WorkspaceContext } from "@/lib/workspace";
+import { byggLage, type HjalpLage } from "./hjalplage.ts";
+
+export type { HjalpLage } from "./hjalplage.ts";
 
 /**
  * Hjälprutans servergräns (docs/PLAN-HJALPRUTAN-2026-11-25.md, del 2 och 5).
@@ -18,6 +22,9 @@ import type { WorkspaceContext } from "@/lib/workspace";
  *  2. Plockar ur klientens kropp de få fält som får komma därifrån (texten,
  *     sidans sökväg, de tre felfälten, en bild, ett svar, ett utslag) och
  *     kastar resten.
+ *  3. Bygger LÄGESBILDEN (`hjalpLage`, planen 2026-12-04 del J1): paket, tillägg,
+ *     roll, testkonto och vy ur sessionen, och ur sidans söksträng bara värden ur
+ *     fasta listor (lib/snajp/hjalplage.ts). Inget namn, ingen adress, inget id.
  *
  * Nyckeln är hjälpens egen kund i systemet (`SNAJP_KEY_SNAJP_HJALP`, slug
  * `snajp-hjalp`), aldrig kundens och aldrig proxyAsTenant. Varje väg läser
@@ -120,25 +127,60 @@ export type HjalpChattkropp = {
   customer_name: string | null;
   attachments: { data_url: string }[];
   is_test: false;
+  /**
+   * Sidan kunden står på, bara sökvägen (renSida). Agenten slår upp gränssnittet och
+   * sidans namn ur en fast tabell (snajp-support/app/tenants/snajp_hjalp.py: plats):
+   * Snajp har två gränssnitt, och svaret ska beskriva det kunden ser.
+   */
+  sida: string;
+  /** Lägesbilden (hjalpLage). Backenden gör den till rader ur fasta tabeller (snajp_hjalp.lageblock). */
+  lage?: HjalpLage;
+  /**
+   * Kundens signerade tal (planen 2026-12-04 del K): kuvertet som rutan hämtat på
+   * kundens egen väg (GET /api/snajp-support/lagesbild). Lämnas vidare ORÖRT, eftersom
+   * signaturen gäller exakt det som skickades; backenden prövar signaturen, åldern och
+   * att användaren är den som frågar (snajp-support/app/hjalp_lagesbild.py) och kastar
+   * ett kuvert som inte håller.
+   */
+  lagesbild?: Record<string, unknown>;
 };
 
+/** Kuvertet som JSON, högst så långt (samma tak som backendens KUVERT_MAX_TECKEN). */
+export const LAGESBILD_MAX_TECKEN = 4000;
+
+/** Kundens signerade kuvert, orört, om det är ett objekt av rimlig storlek. Annars inget. */
+export function renLagesbild(varde: unknown): Record<string, unknown> | null {
+  if (!varde || typeof varde !== "object" || Array.isArray(varde)) return null;
+  try {
+    return JSON.stringify(varde).length <= LAGESBILD_MAX_TECKEN ? (varde as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Chattanropet till hjälpens agent. Ur klienten: texten och högst en bild.
- * Allt annat (customer_email, tenant, arbetsyta, is_test, subject) kastas.
+ * Chattanropet till hjälpens agent. Ur klienten: texten, sidans sökväg, högst en bild och
+ * kundens signerade kuvert med tal (orört, prövas i backenden).
+ * Allt annat (customer_email, tenant, arbetsyta, is_test, subject) kastas. Lägesbilden
+ * byggs av servern (hjalpLage) och läggs till här, aldrig ur klientens kropp.
  */
-export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet): HjalpChattkropp | null {
+export function hjalpChattkropp(klient: unknown, id: HjalpIdentitet, lage?: HjalpLage): HjalpChattkropp | null {
   const k = falt(klient);
   const message = text(k.message, MEDDELANDE_MAX);
   if (!message) return null;
   const forsta = Array.isArray(k.attachments) ? falt(k.attachments[0]).data_url : undefined;
   const bild = renBild(forsta);
+  const lagesbild = renLagesbild(k.lagesbild);
   return {
     message,
     channel: "web",
     customer_email: hjalpAvsandare(id.userId),
     customer_name: id.namn,
     attachments: bild ? [{ data_url: bild }] : [],
-    is_test: false
+    is_test: false,
+    sida: renSida(k.sida),
+    ...(lage ? { lage } : {}),
+    ...(lagesbild ? { lagesbild } : {})
   };
 }
 
@@ -160,10 +202,12 @@ export type Rapportkropp = {
   hande: string;
   vantade: string;
   bild: string | null;
+  /** Samma lägesbild som chatten, så att den som rättar felet ser vad som gällde för kunden. */
+  lage?: HjalpLage;
 };
 
 /** Felrapporten. Null när inget av de tre fälten är ifyllt. */
-export function rapportkropp(klient: unknown, id: HjalpIdentitet): Rapportkropp | null {
+export function rapportkropp(klient: unknown, id: HjalpIdentitet, lage?: HjalpLage): Rapportkropp | null {
   const k = falt(klient);
   const gjorde = text(k.gjorde, FALT_MAX);
   const hande = text(k.hande, FALT_MAX);
@@ -181,7 +225,8 @@ export function rapportkropp(klient: unknown, id: HjalpIdentitet): Rapportkropp 
     gjorde,
     hande,
     vantade,
-    bild: renBild(k.bild)
+    bild: renBild(k.bild),
+    ...(lage ? { lage } : {})
   };
 }
 
@@ -193,10 +238,18 @@ export function svarkropp(klient: unknown, id: HjalpIdentitet): { rapportor_user
 export function utslagskropp(
   klient: unknown,
   id: HjalpIdentitet
-): { rapportor_user_id: string; fungerar: boolean; kommentar: string | null } | null {
+): { rapportor_user_id: string; fungerar: boolean; kommentar: string | null; blev_samre?: true } | null {
   const k = falt(klient);
   if (typeof k.fungerar !== "boolean") return null;
-  return { rapportor_user_id: id.userId, fungerar: k.fungerar, kommentar: text(k.kommentar, FALT_MAX) || null };
+  // "Det blev sämre" (del L) är ett nej: bara `true` följer med, och aldrig tillsammans med ett ja.
+  const samre = k.blev_samre === true;
+  if (samre && k.fungerar) return null;
+  return {
+    rapportor_user_id: id.userId,
+    fungerar: k.fungerar,
+    kommentar: text(k.kommentar, FALT_MAX) || null,
+    ...(samre ? { blev_samre: true as const } : {})
+  };
 }
 
 /**
@@ -245,6 +298,29 @@ export async function hjalpIdentitet(context: WorkspaceContext): Promise<HjalpId
     roll: context.profile.role || "member",
     besokAvAdmin: lage.vy === "kund"
   };
+}
+
+/**
+ * Lägesbilden för en fråga eller en felrapport. Ur klientens kropp läses bara
+ * `sok` (sidans söksträng) och `sprak`, och av dem blir bara värden ur de fasta
+ * listorna kvar (lib/snajp/hjalplage.ts). Paket, tillägg och rollen kommer ur
+ * serverns läge för den som tittar (resolveDashboardState, samma som menyn), och
+ * i ett adminbesök är det den besökta kundens paket och tillägg. Går läget inte
+ * att läsa blir paket och tillägg tomma: hellre en lägesbild som säger för lite
+ * än en som gissar.
+ */
+export async function hjalpLage(klient: unknown, id: HjalpIdentitet): Promise<HjalpLage> {
+  const k = falt(klient);
+  const state = await resolveDashboardState().catch(() => null);
+  return byggLage(k.sok, k.sprak, {
+    products: state?.products ?? [],
+    addons: state?.addons ?? [],
+    profilroll: id.roll,
+    plattformsadmin: Boolean(state?.isPlatformAdmin),
+    vy: id.vy,
+    besokAvAdmin: id.besokAvAdmin,
+    tenantSlug: id.tenantSlug
+  });
 }
 
 /** Texten när hjälpen inte är påslagen i miljön. Båda språken: klienten väljer efter `kod`. */

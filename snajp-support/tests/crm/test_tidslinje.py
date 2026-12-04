@@ -222,3 +222,34 @@ def test_prospektet_lases_med_en_uttrycklig_kolumnlista():
     assert kalla.count("PROSPEKTFALT") == 2
     assert set(tidslinje.PROSPEKTFALT) == {"id", "company_name", "contact_name", "contact_email", "orgnr",
                                            "status", "origin", "created_at"}
+
+
+async def test_den_som_svarade_blir_person_pa_bolaget_och_ser_traden(buddy, storage):
+    """Fel 4 (planen 2026-12-04, del A steg 9): en kollega svarar i stället för
+    kontakten. Med Snajp CRM blir hen en person på bolaget med källan svar på
+    mejl, och personens tidslinje visar tråden fast leadets kontakt är en annan."""
+    from app.leads import svarsadress
+
+    async with buddy.klient() as k:
+        bolag = (await k.post(f"{V1}/companies", json={"name": "Bygg AB", "org_number": ORGNR_A})).json()
+    lead = await _lead(storage, buddy.id, "Bygg AB", orgnr=ORGNR_A, epost="vd@bygg.se", kontakt="Bo Ek")
+    trad = await _mejl(storage, buddy.id, lead, "Förslag", skickat="2026-10-01T09:00:00+00:00")
+    await storage.record_inbound_reply(buddy.id, thread_id=trad["id"], body="Jag tar det här.",
+                                       avsandare_epost="sara@bygg.se", avsandare_namn="Sara Lind")
+    await storage.satt_svarsadress(buddy.id, trad["id"], epost="sara@bygg.se", namn="Sara Lind")
+    prospekt = await storage.get_prospect(buddy.id, lead["id"])
+    person = await svarsadress.lagg_till_i_crm(storage, buddy.id, prospekt=prospekt, epost="sara@bygg.se",
+                                                namn="Sara Lind")
+    assert person and person["bolag_id"] == bolag["id"] and person["kalla_typ"] == "svar_pa_mejl"
+    assert person["rattslig_grund"] == "berattigat_intresse"
+    # Bara namn och adress följer med, aldrig webbplatsbedömningen.
+    assert not {k for k in person if k.startswith("webb") or k == "betyg"}
+    # En andra gång rörs den befintliga personen inte.
+    assert await svarsadress.lagg_till_i_crm(storage, buddy.id, prospekt=prospekt, epost="sara@bygg.se",
+                                             namn="Annat Namn") is None
+    async with buddy.klient() as k:
+        post = (await k.get(f"{V1}/people/{person['id']}")).json()
+        linje = (await k.get(f"{V1}/people/{person['id']}/timeline")).json()["data"]
+    assert post["source_type"] == "email_reply"
+    svar = next(p for p in linje if p["type"] == "reply_received")
+    assert svar["title"] == "Sara Lind"

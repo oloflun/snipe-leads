@@ -29,7 +29,11 @@ const STUBBAR: Record<string, string> = {
     "export async function proxyWithApiKey(path, init, key, user) { globalThis.__anrop = { path, init, key, user };" +
     " return new Response(globalThis.__svar ?? '{}', { status: 200 }); }",
   // Vägarna själva (ägarkontrollen nedan): sessionen är en stubbe, resten är riktigt.
-  "@/lib/workspace": "export async function getWorkspaceContext() { return globalThis.__context ?? null; }"
+  "@/lib/workspace": "export async function getWorkspaceContext() { return globalThis.__context ?? null; }",
+  // Läget för den som tittar (paket, tillägg, plattformsadmin), som menyn läser det.
+  "@/lib/data/dashboard":
+    "export async function resolveDashboardState() { if (globalThis.__dashboardFel) throw new Error('nere');" +
+    " return globalThis.__dashboard ?? { products: [], addons: [], isPlatformAdmin: false }; }"
 };
 
 /** Vägarnas import av biblioteket går till den riktiga filen, inte en stubbe. */
@@ -77,6 +81,7 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
       is_test: true,
       tenant: "nordlys-handel",
       subject: "x",
+      sida: "https://app.snajp.se/dashboard/leads/utkast?utkast=7&token=hemligt#topp",
       attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }, { data_url: "data:image/png;base64,AAAA" }]
     },
     ID
@@ -87,7 +92,9 @@ test("chattkroppen tar bara texten och bilden ur klienten", () => {
     customer_email: `${ID.userId}@kund.snajp.se`,
     customer_name: "Ada Andersson",
     attachments: [{ data_url: "data:image/png;base64,iVBORw0KGgo=" }],
-    is_test: false
+    is_test: false,
+    // Bara sökvägen: den säger vilket av de två gränssnitten kunden står i. Söksträngen stannar.
+    sida: "/dashboard/leads/utkast"
   });
   assert.equal("arbetsyta" in (kropp ?? {}), false);
   assert.equal("tenant" in (kropp ?? {}), false);
@@ -101,6 +108,111 @@ test("chattkroppen utan text, eller med en bilaga som inte är en bild, avvisas 
     ID
   );
   assert.deepEqual(kropp?.attachments, []);
+  // Utan sida, eller med något som inte är en sökväg, blir det roten: agenten vet då inte var kunden står.
+  assert.equal(kropp?.sida, "/");
+  assert.equal(hjalp.hjalpChattkropp({ message: "Hej", sida: 42 }, ID)?.sida, "/");
+});
+
+/*
+ * Lägesbilden (planen 2026-12-04 del J1). Paket, tillägg, roll och vy ur sessionen,
+ * ur söksträngen bara värden ur fasta listor. Ett id blir bara att en panel är öppen.
+ */
+const LEAD_ID = "abcdef12-3456-4789-8abc-def012345678";
+
+test("chattkroppen med lägesbild: hela kroppen, och inget id och ingen sökväg ur söksträngen", async () => {
+  (globalThis as { __dashboard?: unknown }).__dashboard = {
+    products: ["leads", "bookkeeping", "okand"],
+    addons: ["crm", "inget-tillagg"],
+    isPlatformAdmin: false
+  };
+  const klient = {
+    message: "Varför är knappen grå?",
+    sida: "/dashboard/leads/utkast",
+    sok: `?vy=granska&lead=${LEAD_ID}&flik=hackat&q=ada%40buddy.se&token=hemligt&toString=x&steg=mote&trad=7`,
+    sprak: "en",
+    lage: { roll: "plattformsadmin" }
+  };
+  const lage = await hjalp.hjalpLage(klient, { ...ID, roll: "viewer" });
+  const kropp = hjalp.hjalpChattkropp(klient, ID, lage);
+  assert.deepEqual(kropp, {
+    message: "Varför är knappen grå?",
+    channel: "web",
+    customer_email: `${ID.userId}@kund.snajp.se`,
+    customer_name: "Ada Andersson",
+    attachments: [],
+    is_test: false,
+    sida: "/dashboard/leads/utkast",
+    lage: {
+      produkter: ["leads", "bookkeeping"],
+      tillagg: ["crm"],
+      // Rollen ur sessionen. Klientens `lage` läses aldrig.
+      roll: "lasare",
+      testkonto: false,
+      vy: "kund",
+      sprak: "en",
+      // Ett okänt värde (flik=hackat) och okända parametrar tappas.
+      sidan: { vy: "granska", steg: "mote" },
+      paneler: ["lead", "trad"]
+    }
+  });
+  const text = JSON.stringify(kropp);
+  for (const forbjudet of [LEAD_ID, "ada@", "hemligt", "hackat", "token", "toString"]) {
+    assert.equal(text.includes(forbjudet), false, `${forbjudet} ska inte följa med`);
+  }
+});
+
+test("kundens signerade kuvert med tal går vidare orört, och skräp eller ett för stort kuvert följer inte med", () => {
+  const kuvert = {
+    v: 1,
+    anvandare: ID.userId,
+    utfardad: "2026-12-04T10:00:00+00:00",
+    bild: { testlage: "pa", korningar_kvar_idag: 9, utkast_vantar: 2, kopplingar: [], kb_artiklar: 14 },
+    signatur: "ab".repeat(32)
+  };
+  const kropp = hjalp.hjalpChattkropp({ message: "Hur många körningar har jag kvar?", lagesbild: kuvert }, ID);
+  // Samma objekt, orört: signaturen gäller exakt det som skickades.
+  assert.deepEqual(kropp?.lagesbild, kuvert);
+  for (const skrap of ["text", 7, ["a"], null, { stor: "x".repeat(hjalp.LAGESBILD_MAX_TECKEN) }]) {
+    const utan = hjalp.hjalpChattkropp({ message: "hej", lagesbild: skrap }, ID);
+    assert.equal(utan && "lagesbild" in utan, false);
+  }
+  // Felrapporten tar aldrig emot kuvertet.
+  const rapport = hjalp.rapportkropp({ gjorde: "x", lagesbild: kuvert }, ID);
+  assert.equal(rapport && "lagesbild" in rapport, false);
+});
+
+test("lägesbilden: plattformsadmin, adminbesök, demo och testkonto ur sessionen", async () => {
+  const g = globalThis as { __dashboard?: unknown; __dashboardFel?: boolean };
+  g.__dashboard = { products: ["support"], addons: [], isPlatformAdmin: true };
+  const besok = await hjalp.hjalpLage({}, { ...ID, vy: "kund", besokAvAdmin: true, tenantSlug: "testkund-ab12" });
+  assert.equal(besok.roll, "plattformsadmin");
+  assert.equal(besok.vy, "besok");
+  assert.equal(besok.testkonto, true);
+  assert.equal(besok.sprak, "sv");
+  assert.deepEqual(besok.sidan, {});
+  assert.deepEqual(besok.paneler, []);
+  const demo = await hjalp.hjalpLage({ sprak: "de" }, { ...ID, vy: "demo" });
+  assert.equal(demo.vy, "demo");
+  assert.equal(demo.sprak, "sv");
+  // Går läget inte att läsa blir paket och tillägg tomma, och rollen kommer ur profilen.
+  g.__dashboardFel = true;
+  try {
+    const nere = await hjalp.hjalpLage({}, { ...ID, roll: "owner" });
+    assert.deepEqual([nere.produkter, nere.tillagg, nere.roll], [[], [], "agare"]);
+  } finally {
+    g.__dashboardFel = false;
+    g.__dashboard = undefined;
+  }
+});
+
+test("felrapporten bär samma lägesbild, och utan lägesbild ser kroppen ut som förut", async () => {
+  const klient = { hande: "Knappen gick inte", sida: "/dashboard/leads", sok: "vy=hackat&bolag=42" };
+  const lage = await hjalp.hjalpLage(klient, ID);
+  const kropp = hjalp.rapportkropp(klient, ID, lage);
+  assert.deepEqual(kropp?.lage?.paneler, ["bolag"]);
+  assert.deepEqual(kropp?.lage?.sidan, {});
+  assert.equal(JSON.stringify(kropp).includes("42"), false);
+  assert.equal("lage" in (hjalp.rapportkropp(klient, ID) ?? {}), false);
 });
 
 test("samtalet läses alltid under den inloggades egen adress", () => {
@@ -173,6 +285,19 @@ test("svar och utslag bär alltid rapportören ur sessionen", () => {
     kommentar: null
   });
   assert.equal(hjalp.utslagskropp({ fungerar: "ja" }, ID), null);
+  // Det blev sämre (del L): ett nej som bär flaggan, aldrig ett ja med den, och bara sant följer med.
+  assert.deepEqual(hjalp.utslagskropp({ fungerar: false, blev_samre: true, kommentar: null }, ID), {
+    rapportor_user_id: ID.userId,
+    fungerar: false,
+    kommentar: null,
+    blev_samre: true
+  });
+  assert.equal(hjalp.utslagskropp({ fungerar: true, blev_samre: true }, ID), null);
+  assert.deepEqual(hjalp.utslagskropp({ fungerar: false, blev_samre: "ja" }, ID), {
+    rapportor_user_id: ID.userId,
+    fungerar: false,
+    kommentar: null
+  });
 });
 
 test("ett ärende-id i sökvägen måste vara ett uuid", () => {
@@ -315,6 +440,11 @@ test("ägarkontrollen: rätt användare får sitt jobb, annan användare och man
   assert.equal(status, "processing");
   assert.notEqual(token, JOBB, "det nakna jobb-id:t får aldrig nå klienten");
   assert.equal(hjalp.lasJobb(token, ID, HEMLIGHET), JOBB);
+
+  // Frågan gick till backenden med lägesbilden byggd på servern.
+  const skickad = JSON.parse(String((senasteAnrop() as { init?: { body?: string } } | undefined)?.init?.body ?? "{}"));
+  assert.deepEqual(skickad.lage?.sidan, {});
+  assert.equal(skickad.lage?.roll, "agare");
 
   // Ada pollar: anropet når backenden med det nakna id:t, under hjälpens nyckel.
   g.__anrop = undefined;

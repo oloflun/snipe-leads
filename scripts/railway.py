@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Railway-klient: GraphQL v2, token ur .env.deploy.
+"""Railway-klient: GraphQL v2, token ur .env.deploy (kontotoken eller projekttoken).
 
 Ett kommando som går att köra om och falsifiera, i stället för en punktlista i
 ett dokument (samma mönster som scripts/verify_railway.py).
@@ -35,23 +35,78 @@ ENDPOINT = "https://backboard.railway.com/graphql/v2"
 #: Railway sitter bakom Cloudflare, som svarar 403 (error 1010) på Python-urllibs
 #: default-UA. Det är INTE auth som faller — svaret är identiskt oavsett om
 #: tokenen duger, och ett skript som tolkar det som "tokenen avvisades" pekar
-#: felsökningen åt fel håll. Konstanten är delad med set_railway_token.py, som
-#: hade en egen kopia av anropet UTAN headern och därför avvisade giltiga tokens.
+#: felsökningen åt fel håll. Konstanten är delad med railway_token.py; den äldre
+#: set_railway_token.py hade en egen kopia av anropet UTAN headern och avvisade
+#: därför giltiga tokens.
 #: Uppmätt: utan headern 403/1010, med headern 200 med ett riktigt auth-svar.
 USER_AGENT = "snajp-railway-client/1.0"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_token() -> str | None:
-    tok = os.environ.get("RAILWAY_TOKEN")
+def env_deploy() -> Path:
+    """Repots .env.deploy. I en git-worktree: huvudkatalogens.
+
+    Filen är gitignorerad och följer inte med till en worktree. Utan det här
+    läser skripten ingenting där, och det de skriver (en ny kundnyckel, en
+    token) hamnar i en fil som ingen annan katalog ser och som städas bort
+    med worktreen. En egen .env.deploy i worktreen gäller om den finns.
+
+    Gäller det som går genom den här filen och railway_provision.ENV_DEPLOY
+    (tokenen, env_read, env_set). Skript som själva skriver
+    `REPO_ROOT / ".env.deploy"` läser fortfarande worktreens egen sökväg."""
+    egen = REPO_ROOT / ".env.deploy"
+    if egen.exists():
+        return egen
+    pekare = REPO_ROOT / ".git"
+    if pekare.is_file():
+        text = pekare.read_text(encoding="utf-8", errors="replace").strip()
+        if text.startswith("gitdir:"):
+            gitdir = Path(text[len("gitdir:"):].strip())
+            if not gitdir.is_absolute():
+                gitdir = (REPO_ROOT / gitdir).resolve()
+            # <huvudkatalog>/.git/worktrees/<namn>
+            if gitdir.parent.name == "worktrees":
+                return gitdir.parent.parent.parent / ".env.deploy"
+    return egen
+
+
+def _hemlighet(namn: str) -> str | None:
+    """Värdet ur miljön, annars ur .env.deploy. Skrivs aldrig ut."""
+    tok = os.environ.get(namn)
     if tok:
         return tok
-    env = REPO_ROOT / ".env.deploy"
+    env = env_deploy()
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
             line = line.strip()
-            if line.startswith("RAILWAY_TOKEN="):
+            if line.startswith(f"{namn}="):
                 return line.split("=", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
+def load_token() -> str | None:
+    """Kontotokenen (RAILWAY_TOKEN)."""
+    return _hemlighet("RAILWAY_TOKEN")
+
+
+#: En Railway-projekttoken gäller ETT projekt och EN miljö (Antons beslut
+#: 2026-11-30, handoffen § 2.1: Sebbes åtkomst till main). Den bärs av huvudet
+#: `Project-Access-Token`; som `Authorization: Bearer` avvisas den, eftersom
+#: det huvudet bara gäller en kontotoken.
+PROJEKTTOKEN = "RAILWAY_PROJECT_TOKEN"
+
+
+def auktorisering() -> tuple[str, dict[str, str]] | None:
+    """Vilken token som gäller och huvudet som bär den, eller None utan token.
+
+    Projekttokenen går FÖRE kontotokenen: den som fått en avgränsad åtkomst
+    ska inte råka använda en bredare som ligger kvar i samma fil."""
+    projekt = _hemlighet(PROJEKTTOKEN)
+    if projekt:
+        return PROJEKTTOKEN, {"Project-Access-Token": projekt}
+    konto = load_token()
+    if konto:
+        return "RAILWAY_TOKEN", {"Authorization": f"Bearer {konto}"}
     return None
 
 
@@ -95,18 +150,21 @@ def _gql_cli(query: str, variables: dict) -> dict:
 def gql(query: str, variables: dict | None = None) -> dict:
     """Kör en GraphQL-fråga. Kastar SystemExit med felmeddelandet vid fel.
 
-    Med RAILWAY_TOKEN går frågan direkt mot API:t. Saknas tokenen, eller
-    avvisas den, går samma fråga genom den inloggade CLI:n (`_gql_cli`)."""
+    Med en token går frågan direkt mot API:t (`auktorisering`). Saknas
+    kontotokenen, eller avvisas den, går samma fråga genom den inloggade CLI:n
+    (`_gql_cli`). En avvisad PROJEKTTOKEN går aldrig vidare till CLI:t: den är
+    avgränsad till en miljö med flit, och CLI:ts session kan nå fler."""
     variables = variables or {}
-    token = load_token()
+    auth = auktorisering()
     payload: dict
-    if token:
+    if auth:
+        namn, huvud = auth
         body = json.dumps({"query": query, "variables": variables}).encode()
         req = urllib.request.Request(
             ENDPOINT,
             data=body,
             headers={
-                "Authorization": f"Bearer {token}",
+                **huvud,
                 "Content-Type": "application/json",
                 # Se USER_AGENT ovan — utan den svarar Cloudflare 403 före auth.
                 "User-Agent": USER_AGENT,
@@ -118,6 +176,9 @@ def gql(query: str, variables: dict | None = None) -> dict:
         except urllib.error.HTTPError as exc:  # ponytail: felkroppen är det enda intressanta
             sys.exit(f"HTTP {exc.code}: {exc.read().decode()[:800]}")
         if _avvisad(payload):
+            if namn == PROJEKTTOKEN:
+                sys.exit(f"{PROJEKTTOKEN} avvisades. Den gäller ett projekt och en miljö: "
+                         "frågan rör något annat, eller tokenen är återkallad. Inget går vidare till Railways CLI.")
             print("RAILWAY_TOKEN avvisades; frågan går genom Railways CLI.", file=sys.stderr)
             payload = _gql_cli(query, variables)
     else:
@@ -131,7 +192,10 @@ def gql(query: str, variables: dict | None = None) -> dict:
 def _avvisad(payload: dict) -> bool:
     """Tokenen avvisades (utgången eller fel scope), till skillnad från ett
     fel i själva frågan."""
-    return any("not authorized" in (e.get("message") or "").lower() for e in payload.get("errors") or [])
+    # "Project Token not found" är Railways nej till en projekttoken som inte finns eller är
+    # återkallad (uppmätt 2026-11-30); en kontotoken får "Not Authorized".
+    nej = ("not authorized", "project token not found")
+    return any(n in (e.get("message") or "").lower() for e in payload.get("errors") or [] for n in nej)
 
 
 PROJECTS = """

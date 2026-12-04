@@ -344,8 +344,8 @@ def sammanfatta(korning: dict[str, Any]) -> str:
     delar += [f"{antal} bortvalda: {typ.lower()}" for typ, antal in typer.most_common(3) if typ]
     f = fordelning(korning)
     # En provkörnings ringbolag är en lista under Listor, inte Samtal ›
-    # Ringlista (api/leads.py:_spara_listspar, 2026-11-24). Texten visas som
-    # den är (IrisKorningar), därför bara svenska som resten av meningen.
+    # Ringlista (api/leads.py:_spara_listspar, 2026-11-24). Den engelska
+    # meningen bor i sammanfatta_en nedan: ändra dem i samma commit.
     ring = "i ringlistan under Listor" if korning.get("is_test") else "till ringlistan"
     text = ", ".join(delar) + (
         f" → {korning['levererade']} Iris-leads, {f['ring']} {ring}, "
@@ -368,6 +368,84 @@ def sammanfatta(korning: dict[str, Any]) -> str:
     # som att målgruppen var tom (tre körningar 2026-10-06 slutade så).
     if int(skrap.get("tjanstefel") or 0) > 0:
         text += f" {int(skrap['tjanstefel'])} hämtningar föll hos tjänsten (kredit, kvot eller tidsgräns)."
+    return text
+
+
+#: Skälens rubriker på engelska, för `sammanfatta_en`. Nyckeln är rubriken som
+#: `_skalstyp` ger den, i gemener. Det som inte står här är kundens egna
+#: kriterier eller ett skäl ingen har översatt: det står kvar som det är.
+_SKAL_EN = {
+    "ingen belagd koppling till det kunden säljer": "no documented link to what the customer sells",
+    "för stort": "too large",
+    "för litet": "too small",
+    "utanför målområdet": "outside the target area",
+    "fel storlek": "wrong size",
+    "utan webbplats": "no website",
+    "inte aktivt": "not active",
+    "enskild firma": "sole proprietorship",
+    "ingen namngiven vd": "no named CEO",
+    "inget källmaterial": "no source material",
+    "researchen misslyckades": "the research failed",
+    "researchen gavs upp": "the research was abandoned",
+    "bolaget gick inte att styrka": "the company could not be verified",
+    "sidtaket": "the page limit",
+    "taket": "the limit",
+}
+
+
+def _skal_en(rubrik: object) -> str:
+    """Rubriken på engelska om den är känd, annars som den står (i gemener, som den svenska meningen)."""
+    lag = str(rubrik or "").strip().lower()
+    return _SKAL_EN.get(lag, lag)
+
+
+def sammanfatta_en(korning: dict[str, Any]) -> str:
+    """Samma mening som `sammanfatta`, på engelska (2026-12-01).
+
+    Körningens sida visade den svenska meningen också för den som valt
+    engelska. Meningen byggs här, så översättningen måste också göras här:
+    webben har bara texten. Grenarna är desamma som i `sammanfatta`, en för
+    en, och `tests/leads/test_korning_sammanfattning_en.py` håller att talen
+    är desamma i båda. Ändras den ena ska den andra ändras i samma commit.
+    """
+    orsak = korning.get("slut_orsak") or (korning.get("vilande") or {}).get("skal")
+    if orsak == "inga_traffar":
+        return (
+            "The search found no companies in the target group. Check the spelling of the "
+            "locations, or widen the industry or area, and run again."
+        )
+    if orsak == "sokningen_foll" and not korning["undersokta"]:
+        return (
+            "The search could not be carried out: the service behind the company search "
+            "answered with an error. The target group does not need to change. Try again in a while."
+        )
+    delar = [f"{korning['undersokta']} examined"]
+    typer = Counter(_skalstyp(t.get("skal")) for t in korning["tratt"])
+    delar += [f"{antal} rejected: {_skal_en(typ)}" for typ, antal in typer.most_common(3) if typ]
+    f = fordelning(korning)
+    ring = "in the call list under Lists" if korning.get("is_test") else "to the call list"
+    text = ", ".join(delar) + (
+        f" → {korning['levererade']} Iris leads, {f['ring']} {ring}, "
+        f"{f['ej_kvalificerade']} not qualified, {f['prova_om']} sites with no contact found (retried)"
+    )
+    if f["tak"]:
+        text += f", {f['tak']} stopped by the page limit (retried)"
+    text += "."
+    if korning["levererade"] < korning["mal"] and korning.get("flaskhals"):
+        text += f" What held it back most: {_skal_en(korning['flaskhals'])}."
+    if korning.get("bred"):
+        text += (
+            " The companies in the customer's industries ran out in the area, so the search "
+            "was widened to more industries there."
+        )
+    skrap = korning.get("skrap") or {}
+    betalda = sum(
+        int(v) for k, v in skrap.items() if k not in ("cache", "tjanstefel") and isinstance(v, (int, float))
+    )
+    if skrap:
+        text += f" {betalda} paid page {'fetch' if betalda == 1 else 'fetches'}, {int(skrap.get('cache') or 0)} from the cache."
+    if int(skrap.get("tjanstefel") or 0) > 0:
+        text += f" {int(skrap['tjanstefel'])} fetches failed at the service (credit, quota or timeout)."
     return text
 
 

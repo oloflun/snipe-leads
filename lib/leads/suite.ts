@@ -54,7 +54,8 @@ export type VyFilter = { status?: string; niva?: string; typ?: string; sok?: str
 export type Vy = { id: string; namn: string; filter: VyFilter; created_at?: string | null };
 
 export type Handelse = {
-  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal";
+  // `webbesok`: den spårade länken till kundens webbplats (tillägget webblank), rubriken "besok" eller "klick".
+  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal" | "webbesok";
   nar: string;
   rubrik: string;
   text: string | null;

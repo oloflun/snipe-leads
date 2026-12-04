@@ -36,6 +36,12 @@ spårningsdomän är en klassisk spamsignal.
 Kundens demolänk står i erbjudandevalet (`settings.erbjudanden.demo`): en
 URL för alla produkter eller en per produkt, samma form som ett villkor.
 Utan demolänk: inget block, ingen rad, exakt dagens beteende.
+
+## Kundens egen webbplats (tillägget webblank, 2026-12-03)
+
+Har kunden tillägget och en webbplatslänk för produkten står den raden i
+demoradens ställe, på samma plats (app/leads/webblank.py). Ett mejl bär en
+länk. Hela kedjan, båda slagen: docs/crm/SPARAD-LANK.md.
 """
 
 from __future__ import annotations
@@ -253,18 +259,45 @@ async def lagg_till(
     from .signatur import dela_utkast, normalisera as normalisera_signatur
     from .stilkontroll import namngiven
 
+    from . import webblank
+
+    def _svans_start(brodtext: str, text: str) -> int | None:
+        return len(brodtext) if len(brodtext) < len(text.rstrip()) else None
+
     try:
         bas_url = get_settings().publik_bas_url
-        if not bas_url or not thread_id or har_demolank(text):
+        # Ett mejl bär en länk: finns demoraden redan rörs inget.
+        if not thread_id or har_demolank(text):
             return text
         if installningar is None:
             installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-        demo = normalisera((installningar.get("erbjudanden") or {}).get("demo"))
-        if not demo:
+        val = installningar.get("erbjudanden") or {}
+        if webblank.har_webblank(text):
+            # Webbplatsraden står kvar bara så länge kunden har tillägget och en
+            # adress. Annars tas den bort här, vid köningen och vid godkännandet
+            # (scheduler._fot_vid_godkannande), och demolänken kan ta platsen.
+            # Ett redan skickat mejl ändras aldrig (granskningen 2026-12-03, fynd 3).
+            if webblank.normalisera(val.get("webbplats")) and await webblank.har_tillagg(storage, tenant_id):
+                return text
+            text = webblank.utan_rad(text)
+        demo = normalisera(val.get("demo")) if bas_url else None
+        har_webbplats = bool(webblank.normalisera(val.get("webbplats")))
+        if not demo and not har_webbplats:
             return text
         sig = normalisera_signatur(installningar.get("signatur"))
         brodtext, _svans = dela_utkast(text, sig)
         produkt = erbjudanden.produkt_nu(None, brodtext, las_produkter(installningar))
+        du = sprak != "en" and namngiven(brodtext)
+        # Tillägget webblank (app/leads/webblank.py): en direkt länk till
+        # kundens egen sajt i demolänkens ställe. Utan tillägget eller utan
+        # adress: exakt dagens väg nedan.
+        webb = await webblank.mal_for(storage, tenant_id, installningar, (produkt or {}).get("namn")) if har_webbplats else None
+        if webb:
+            token = await storage.demolanktoken(tenant_id, thread_id=thread_id, mal_url=webb, slag="webbplats")
+            webbrad = webblank.rad(webblank.lank(webb, token), sprak=sprak, du=du)
+            return med_demolank(text, webbrad, svans_start=_svans_start(brodtext, text))
+        if not demo:
+            return text
         mal = demo_for(demo, (produkt or {}).get("namn"))
         if not mal:
             return text
@@ -274,8 +307,8 @@ async def lagg_till(
             text = renad + text[len(brodtext):]
             brodtext = renad
         token = await storage.demolanktoken(tenant_id, thread_id=thread_id, mal_url=mal)
-        demorad = rad(lank(bas_url, token), sprak=sprak, du=sprak != "en" and namngiven(brodtext))
-        return med_demolank(text, demorad, svans_start=len(brodtext) if len(brodtext) < len(text.rstrip()) else None)
+        demorad = rad(lank(bas_url, token), sprak=sprak, du=du)
+        return med_demolank(text, demorad, svans_start=_svans_start(brodtext, text))
     except Exception:  # noqa: BLE001 — se docstringen
         logging.getLogger("snajp-support.leads.demolank").exception(
             "Demolänken kunde inte läggas på i tråd %s; utkastet köas utan.", thread_id

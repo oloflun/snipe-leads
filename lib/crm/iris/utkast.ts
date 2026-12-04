@@ -148,15 +148,52 @@ export function provmejlFel(e: unknown): Localized {
 
 export type Studioval = "shorter" | "rewrite" | "improve" | "personalize" | "translate" | "ab_variants" | "followup" | "analyze";
 
-export const STUDIOVAL: { v: Studioval; namn: Localized }[] = [
-  { v: "shorter", namn: { sv: "Kortare", en: "Shorter" } },
-  { v: "improve", namn: { sv: "Förbättra", en: "Improve" } },
-  { v: "personalize", namn: { sv: "Personalisera", en: "Personalise" } },
-  { v: "rewrite", namn: { sv: "Ny vinkel", en: "New angle" } },
-  { v: "translate", namn: { sv: "Översätt", en: "Translate" } },
-  { v: "ab_variants", namn: { sv: "A/B-varianter", en: "A/B variants" } },
-  { v: "followup", namn: { sv: "Uppföljning", en: "Follow-up" } },
-  { v: "analyze", namn: { sv: "Analysera", en: "Analyse" } }
+/**
+ * Valen i Email Studio. `beskrivning` är knappens tips (fel 2, docs/crm/plan-2026-12-04/
+ * underlag-3-fem-fel.md) och får inte lova mer än instruktionen i `ACTION_INSTRUCTIONS`
+ * (app/api/email-studio/route.ts): ändras den ska tipset ändras i samma commit.
+ */
+export const STUDIOVAL: { v: Studioval; namn: Localized; beskrivning: Localized }[] = [
+  {
+    v: "shorter",
+    namn: { sv: "Kortare", en: "Shorter" },
+    beskrivning: { sv: "Kortar mejlet så mycket det går men behåller det du såg hos bolaget och frågan på slutet.", en: "Shortens the email as much as possible but keeps what you noticed about the company and the closing question." }
+  },
+  {
+    v: "improve",
+    namn: { sv: "Förbättra", en: "Improve" },
+    beskrivning: { sv: "Skärper ämnesraden, inledningen, frågan på slutet och språket.", en: "Sharpens the subject line, the opening, the closing question and the language." }
+  },
+  {
+    v: "personalize",
+    namn: { sv: "Personalisera", en: "Personalise" },
+    beskrivning: { sv: "Väver in en eller två konkreta detaljer om bolaget och knyter dem till något de rimligen behöver nu.", en: "Weaves in one or two concrete details about the company and ties them to something they plausibly need now." }
+  },
+  {
+    v: "rewrite",
+    namn: { sv: "Ny vinkel", en: "New angle" },
+    beskrivning: { sv: "Skriver om mejlet med en annan ingång och ordning, med samma fakta.", en: "Rewrites the email with a different opening and order, using the same facts." }
+  },
+  {
+    v: "translate",
+    namn: { sv: "Översätt", en: "Translate" },
+    beskrivning: { sv: "Översätter mejlet utan att ändra innehållet.", en: "Translates the email without changing the content." }
+  },
+  {
+    v: "ab_variants",
+    namn: { sv: "A/B-varianter", en: "A/B variants" },
+    beskrivning: { sv: "Visar två eller tre versioner med olika inledning och fråga, och du väljer en.", en: "Shows two or three versions with different openings and questions, and you pick one." }
+  },
+  {
+    v: "followup",
+    namn: { sv: "Uppföljning", en: "Follow-up" },
+    beskrivning: { sv: "Föreslår ett uppföljningsmejl som tillför något nytt, och visar det bredvid.", en: "Suggests a follow-up email that adds something new, and shows it alongside." }
+  },
+  {
+    v: "analyze",
+    namn: { sv: "Analysera", en: "Analyse" },
+    beskrivning: { sv: "Ger mejlet ett betyg från 1 till 10 och två eller tre förbättringar, utan att ändra texten.", en: "Gives the email a score from 1 to 10 and two or three improvements, without changing the text." }
+  }
 ];
 
 /** Åtgärder som skriver om texten i fältet direkt. Resten visas bredvid, och du väljer. */

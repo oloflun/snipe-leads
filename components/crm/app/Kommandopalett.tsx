@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, KeyRound, Plus, Radar, RefreshCw, Repeat, Upload, type LucideIcon } from "lucide-react";
+import { Ban, KeyRound, Lock, Plus, Radar, RefreshCw, Repeat, Upload, type LucideIcon } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { CommandPalette, CommandPaletteInput } from "@astryxdesign/core/CommandPalette";
 import { useHotkeys } from "@astryxdesign/core/hooks";
@@ -18,7 +18,7 @@ import { crmAnrop, type Bolag, type Sida } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { STATUS_ETIKETT } from "@/lib/crm/iris/lead";
 import { sektionsvag, synligaSektioner } from "@/lib/crm/installningar";
-import type { Navpost } from "@/lib/crm/navigering";
+import { adress, type Navpost } from "@/lib/crm/navigering";
 import { useLocale } from "@/lib/i18n";
 import { useNarCrm } from "@/components/crm/app/Tillagg";
 
@@ -32,6 +32,8 @@ type Traff = SearchableItem<{
   ikon?: LucideIcon;
   /** Fler ord träffen hittas på än namnet: inställningarnas sektioner hittas också på "inställningar". */
   sok?: string;
+  /** Gå till en agent arbetsytan saknar: leder till erbjudandet och bär låset, som i sidofältet (lib/crm/erbjudande.ts). */
+  last?: boolean;
   ort?: string | null;
   /** Ett lead: läget i klartext ("Kontaktad", "Arkiverad") till höger. */
   lage?: string | null;
@@ -68,7 +70,7 @@ const enkel = (s: string) => s.toLocaleLowerCase("sv").normalize("NFD").replace(
  * fram skrivningar), för plattformsadmin Byt kund, och
  * Bolag, som söks mot `/v1/companies?q=` medan man skriver, och Leads (steg 4.12,
  * LR-080 till LR-082), som söks bland ALLA kundens leads mot `/leads/sok?q=` och
- * öppnar leadets panel (`/iris/leads?lead=<id>`). Båda sökningarna går samtidigt.
+ * öppnar leadets panel (`leads/alla?lead=<id>`). Båda sökningarna går samtidigt.
  *
  * Skapa och bolagsträffar beställer av vyn genom adressen (`?ny=1`,
  * `?bolag=<id>`, se `useBestallning` i kit.tsx), så att det fungerar från vilken
@@ -98,14 +100,14 @@ export function Kommandopalett({
   // Skapa-gruppen och bolagssöket hör till tillägget Snajp CRM: utan det leder de bara till sidan om
   // tillägget, och sökningen gav ett 403 mot CRM-API:t vid varje tangent (K2, 2026-11-29).
   const harCrm = useNarCrm();
-  const harKorningar = poster.some((p) => p.nyckel === "iris/korningar");
+  const harKorningar = poster.some((p) => p.nyckel === "leads/korningar");
   // Bolagssöket bland leads finns där Leads finns (produkten Leads).
-  const harLeads = poster.some((p) => p.nyckel === "iris/leads");
+  const harLeads = poster.some((p) => p.nyckel === "leads/alla");
   // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
   const { addons, isDemo, vy, products, isPlatformAdmin } = useDashboard();
   // Inställningarnas sektioner (steg 5.1): samma som skalets undermeny visar, ur registret.
   const sektioner = useMemo(() => synligaSektioner({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
-  const harListor = poster.some((p) => p.nyckel === "iris/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
+  const harListor = poster.some((p) => p.nyckel === "leads/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
 
   // Ctrl K överallt och Cmd K på Mac. Den första träffen vinner, så inget körs två gånger.
   useHotkeys([
@@ -122,13 +124,13 @@ export function Kommandopalett({
       { id: "skapa:uppgift", label: text({ sv: "Ny uppgift", en: "New task" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/uppgifter?ny=1`, ikon: Plus } },
       { id: "skapa:anslutning", label: text({ sv: "Ny anslutning", en: "New connection" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/synk?ny=1`, ikon: RefreshCw } },
       { id: "skapa:sparr", label: text({ sv: "Ny spärr", en: "New block" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/sparrar?ny=1`, ikon: Ban } },
-      { id: "skapa:nyckel", label: text({ sv: "Ny nyckel", en: "New key" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/utvecklare?ny=1`, ikon: KeyRound } }
+      { id: "skapa:nyckel", label: text({ sv: "Ny nyckel", en: "New key" }), auxiliaryData: { group: ny, slag: "skapa", mal: `${bas}/synk?nyckel=1#api`, ikon: KeyRound } }
     ];
     return [
       ...poster.map<Traff>((p) => ({
         id: `ga:${p.nyckel}`,
         label: text(p.namn),
-        auxiliaryData: { group: ga, slag: "ga", mal: `${bas}/${p.nyckel}`, ikon: p.ikon, ton: p.ton }
+        auxiliaryData: { group: ga, slag: "ga", mal: adress(bas, p.nyckel), ikon: p.ikon, ton: p.ton, last: p.last === "erbjudande" }
       })),
       // Inställningar, med sektionerna som mål. Gruppens namn är sökbart, så "inställningar" hittar alla.
       ...sektioner.map<Traff>((sektion) => {
@@ -141,11 +143,11 @@ export function Kommandopalett({
       }),
       ...(farSkriva && harCrm ? skapa : []),
       ...(farKoraIris && harKorningar
-        ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/korningar?ny=1`, ikon: Radar } }]
+        ? [{ id: "skapa:koriris", label: text({ sv: "Kör Iris", en: "Run Iris" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/leads/korningar?ny=1`, ikon: Radar } }]
         : []),
       // Importen har inget testläge (steg 4.9): som Skapa-gruppen bara när den som tittar får skriva.
       ...(farSkriva && harListor
-        ? [{ id: "skapa:importera-lista", label: text({ sv: "Importera lista", en: "Import a list" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/iris/listor?importera=1`, ikon: Upload } }]
+        ? [{ id: "skapa:importera-lista", label: text({ sv: "Importera lista", en: "Import a list" }), auxiliaryData: { group: ny, slag: "skapa" as const, mal: `${bas}/leads/listor?importera=1`, ikon: Upload } }]
         : []),
       ...(bytKund
         ? [{ id: "gor:bytkund", label: text({ sv: "Byt kund", en: "Switch customer" }), auxiliaryData: { group: text({ sv: "Plattform", en: "Platform" }), slag: "gor" as const, mal: "", ikon: Repeat } }]
@@ -194,7 +196,7 @@ export function Kommandopalett({
                     auxiliaryData: {
                       group: leadsgrupp,
                       slag: "lead",
-                      mal: `${bas}/iris/leads?lead=${encodeURIComponent(l.id)}`,
+                      mal: `${bas}/leads/alla?lead=${encodeURIComponent(l.id)}`,
                       // Läget är statusetiketten eller Arkiverad; att leadet svarat är ett tillägg på raden under.
                       lage: l.arkiverad ? text({ sv: "Arkiverad", en: "Archived" }) : l.status && STATUS_ETIKETT[l.status] ? text(STATUS_ETIKETT[l.status]) : null,
                       lead: { under: [l.ort, l.contact_name, l.orgnr].filter(Boolean).join(" · ") || null, skickade: l.skickade ?? 0, senast: l.senast_skickat ?? null, svarat: Boolean(l.svarat) }
@@ -277,6 +279,12 @@ export function Kommandopalett({
               </Text>
             ) : null}
             {d?.lage ? <span className="shrink-0 text-[0.8125rem] text-ink2">{d.lage}</span> : null}
+            {d?.last ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted">
+                <Icon icon={Lock} size="sm" color="inherit" />
+                {text({ sv: "Ingår inte i ert paket ännu", en: "Not in your plan yet" })}
+              </span>
+            ) : null}
           </HStack>
         );
       }}
@@ -295,7 +303,7 @@ export function Kommandopalett({
         }
         if (id.startsWith("bolag:")) ga(`${bas}/bolag?bolag=${encodeURIComponent(id.slice("bolag:".length))}`);
         // Ett lead öppnas i sin panel i Leads (LR-082), var man än står.
-        if (id.startsWith("lead:")) ga(`${bas}/iris/leads?lead=${encodeURIComponent(id.slice("lead:".length))}`);
+        if (id.startsWith("lead:")) ga(`${bas}/leads/alla?lead=${encodeURIComponent(id.slice("lead:".length))}`);
       }}
     />
   );

@@ -25,6 +25,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
+import { WebbBesokare, WebbplatsFalt, useWebblank, type Webblankslage } from "@/components/crm/app/iris/Webblank";
 import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
@@ -48,6 +49,7 @@ import {
   type Erbjudandesvar,
   type Form
 } from "@/lib/crm/iris/kampanjer";
+import { webbfaltAv, webbkropp } from "@/lib/crm/iris/webblank";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const felText = (e: unknown, text: (v: Localized) => string) =>
@@ -85,17 +87,22 @@ const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n ===
  * - **Demolänk** i sidhuvudet: adressen per produkt i en dialog. Demolänkens data
  *   (klick och besök, också per erbjudande och struktur) visas BARA i Admin-översikten
  *   (admin/Demolank.tsx, Antons beslut 2026-11-29), aldrig här.
+ * - **Tillägget Spårad webbplatslänk** (Webblank.tsx, docs/crm/SPARAD-LANK.md): med tillägget
+ *   heter knappen "Länk i mejlen", och dialogen får kundens egen webbplats under demolänken.
+ *   Besöken på kundens sajt är kundens egen data och står i bladet under strukturen.
  *
  * Inget här har ett testläge: sparningen ändrar kundens riktiga inställning och
  * är stängd under ett kundbesök och i läsrollen (`useSkrivratt()`).
  */
-export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval: React.ReactNode; antal?: string; bas?: string }>) {
+export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{ vyval: React.ReactNode; antal?: string; bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const params = useSearchParams();
   const visa = useToast();
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
   const skriv = useSkrivratt();
+  // Tillägget Spårad webbplatslänk: `null` utan tillägget, och då är sidan som förut.
+  const webb = useWebblank();
 
   const [data, setData] = useState<Erbjudandesvar | null>(null);
   const [fel, setFel] = useState<unknown>(null);
@@ -128,12 +135,13 @@ export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval
 
   // Hela inställningen sparas på en gång, med raderna och demolänken som de står efter ändringen.
   const [sparar, setSparar] = useState<string | null>(null);
-  async function spara(nya: Erbjudanderad[], demofalt: Record<string, string>, nyckel: string, klar: string): Promise<string | null> {
+  async function spara(nya: Erbjudanderad[], demofalt: Record<string, string>, nyckel: string, klar: string, webbplats?: string | Record<string, string>): Promise<string | null> {
     if (!data || !skriv.far) return null;
     setSparar(nyckel);
     try {
-      const svar = await sparaErbjudanden(sparkropp(data, nya, demofalt));
+      const svar = await sparaErbjudanden({ ...sparkropp(data, nya, demofalt), ...(webbplats !== undefined ? { webbplats } : {}) });
       setData(svar);
+      if (webbplats !== undefined) void webb.hamta();
       sag(klar);
       return null;
     } catch (e) {
@@ -260,7 +268,14 @@ export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval
         antal={antal}
         atgarder={
           <>
-            <Button label={text({ sv: "Demolänk", en: "Demo link" })} isIconOnly={smal} variant="secondary" icon={<Icon icon={Link2} size="sm" />} isDisabled={!data} onClick={() => setDemoOppen(true)} />
+            <Button
+              label={webb.lage ? text({ sv: "Länk i mejlen", en: "Link in the emails" }) : text({ sv: "Demolänk", en: "Demo link" })}
+              isIconOnly={smal}
+              variant="secondary"
+              icon={<Icon icon={Link2} size="sm" />}
+              isDisabled={!data}
+              onClick={() => setDemoOppen(true)}
+            />
             <Button label={text({ sv: "Nytt erbjudande", en: "New offer" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far || !data} tooltip={skriv.skal ?? undefined} onClick={nyttErbjudande} />
           </>
         }
@@ -319,6 +334,7 @@ export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval
           )}
 
           {data ? <Strukturer data={data} /> : null}
+          {data && webb.lage ? <WebbBesokare lage={webb.lage} bas={bas} /> : null}
         </div>
       </Sida>
 
@@ -357,9 +373,14 @@ export function ErbjudandenSida({ vyval, antal, bas = "/crm" }: Readonly<{ vyval
         <DemoDialog
           data={data}
           skriv={skriv}
+          webb={webb.lage}
+          uppdateraWebb={webb.hamta}
           stang={() => setDemoOppen(false)}
-          spara={async (falt) => {
-            const t = await spara(rader, falt, "demo", text({ sv: "Demolänken är sparad. Gäller nya utkast.", en: "The demo link is saved. Applies to new drafts." }));
+          spara={async (falt, webbplats) => {
+            const klar = webb.lage
+              ? text({ sv: "Länkarna är sparade. Gäller nya utkast.", en: "The links are saved. Applies to new drafts." })
+              : text({ sv: "Demolänken är sparad. Gäller nya utkast.", en: "The demo link is saved. Applies to new drafts." });
+            const t = await spara(rader, falt, "demo", klar, webbplats);
             if (t == null) setDemoOppen(false);
             return t;
           }}
@@ -650,9 +671,25 @@ function ErbjudandeFormular({
 // Demolänken
 // ---------------------------------------------------------------------------------------------
 
-function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesvar; skriv: Skrivratt; stang: () => void; spara: (falt: Record<string, string>) => Promise<string | null> }>) {
+function DemoDialog({
+  data,
+  skriv,
+  webb,
+  uppdateraWebb,
+  stang,
+  spara
+}: Readonly<{
+  data: Erbjudandesvar;
+  skriv: Skrivratt;
+  /** Tillägget Spårad webbplatslänk, eller `null` utan det: då är dialogen demolänkens som förut. */
+  webb: Webblankslage | null;
+  uppdateraWebb: () => Promise<void>;
+  stang: () => void;
+  spara: (falt: Record<string, string>, webbplats?: string | Record<string, string>) => Promise<string | null>;
+}>) {
   const { text } = useLocale();
   const [falt, setFalt] = useState<Record<string, string>>(() => demofaltAv(data));
+  const [webbfalt, setWebbfalt] = useState<Record<string, string>>(() => webbfaltAv(data.produkter, webb?.webbplats ?? data.webbplats));
   const [fel, setFel] = useState<string | null>(null);
   const [sparar, setSparar] = useState(false);
   async function skicka(e: React.FormEvent) {
@@ -660,7 +697,7 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
     if (sparar || !skriv.far) return;
     setSparar(true);
     setFel(null);
-    const t = await spara(falt);
+    const t = await spara(falt, webb ? webbkropp(data.produkter, webbfalt) : undefined);
     setSparar(false);
     if (t) setFel(t);
   }
@@ -669,11 +706,18 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
       <Layout
         header={
           <DialogHeader
-            title={text({ sv: "Demolänk", en: "Demo link" })}
-            subtitle={text({
-              sv: "Läggs sist i varje första mejl, en rad under texten. Varje mottagare får en egen spårad länk. Tomt fält betyder ingen demolänk.",
-              en: "Added last in every first email, one line below the text. Every recipient gets their own tracked link. An empty field means no demo link."
-            })}
+            title={webb ? text({ sv: "Länk i mejlen", en: "Link in the emails" }) : text({ sv: "Demolänk", en: "Demo link" })}
+            subtitle={
+              webb
+                ? text({
+                    sv: "Läggs sist i varje första mejl, en rad under texten. Varje mottagare får en egen spårad länk. Tomt fält betyder ingen länk.",
+                    en: "Added last in every first email, one line below the text. Every recipient gets their own tracked link. An empty field means no link."
+                  })
+                : text({
+                    sv: "Läggs sist i varje första mejl, en rad under texten. Varje mottagare får en egen spårad länk. Tomt fält betyder ingen demolänk.",
+                    en: "Added last in every first email, one line below the text. Every recipient gets their own tracked link. An empty field means no demo link."
+                  })
+            }
             onOpenChange={(o) => !o && !sparar && stang()}
           />
         }
@@ -692,6 +736,7 @@ function DemoDialog({ data, skriv, stang, spara }: Readonly<{ data: Erbjudandesv
                   width="100%"
                 />
               ))}
+              {webb ? <WebbplatsFalt lage={webb} nycklar={faltnycklar(data)} falt={webbfalt} setFalt={setWebbfalt} lasta={sparar || !skriv.far} uppdatera={uppdateraWebb} /> : null}
               <div role="status">{fel ? <Banner status="error" container="card" title={fel} /> : null}</div>
             </form>
           </LayoutContent>

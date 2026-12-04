@@ -3,11 +3,13 @@
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { etikett } from "@/components/ui";
 import { saveBusinessContext } from "@/lib/actions/onboarding";
 import { loggaUtOchOppna } from "@/components/dashboard/DashboardContext";
 import { BRANSCHER, type Bransch } from "@/lib/bransch";
+import { VAG_PARAM, lasVag } from "@/lib/crm/registrering";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { formateraOrgnr, orgnrFel } from "@/lib/orgnr";
 import { PAKET, type Paket } from "@/lib/pricing";
@@ -193,15 +195,28 @@ const T = {
     sv: "Identifierar er, och krävs enligt lag i sidfoten på varje utskick.",
     en: "Identifies you, and is required by law in the footer of every email sent."
   },
-  testarbetsyta: { sv: "Testarbetsyta", en: "Test workspace" },
-  testarbetsytaText: {
-    sv: ": hoppa över organisationsnumret. Bara för test, arbetsytan märks som testkund.",
-    en: ": skip the registration number. For testing only; the workspace is marked as a test customer."
+  // Valet som ersatte kryssrutan Testarbetsyta (steg 7 C, Anton 2026-12-03). Styr `testkund`.
+  vagFraga: { sv: "Hur vill ni börja?", en: "How do you want to start?" },
+  vagProvperiod: { sv: "Starta provperioden", en: "Start the trial" },
+  // Antons ordalydelse 2026-12-03, ordagrant.
+  vagProvperiodText: {
+    sv: "Alla funktioner i två månader utan kostnad, med mejl, egna kopplingar och riktiga utskick från er adress. Kräver organisationsnummer och faktureringsadress.",
+    en: "All features for two months at no cost, with email, your own connections and real send-outs from your address. Requires an organisation number and a billing address."
+  },
+  vagTesta: { sv: "Testa först", en: "Try first" },
+  vagTestaText: {
+    sv: "Pröva agenten med 10 körningar/supportärenden per dygn, utan utskick eller kopplingar. Provperioden går att starta senare utan att något går förlorat.",
+    en: "Try the agent with 10 runs/support cases per day, without send-outs or connections. You can start the trial later without losing anything."
   },
   webbplats: { sv: "Webbplats", en: "Website" },
   webbplatsHint: {
     sv: "Den här läser agenterna. Utan den vet de bara ert nummer.",
     en: "This is what the agents read. Without it they only know your number."
+  },
+  // Testa först har inget organisationsnummer: hjälptexten nämner då inte numret.
+  webbplatsHintTesta: {
+    sv: "Den här läser agenterna. Utan den vet de bara ert namn.",
+    en: "This is what the agents read. Without it they only know your name."
   },
   produkt: { sv: "Vad ni säljer", en: "What you sell" },
   produktHint: {
@@ -232,6 +247,11 @@ const T = {
   intro2: {
     sv: "Er kontakt hos oss är en människa, inte en kö. Vi hör av oss när agenterna behöver ett beslut, och innan er gratisperiod tar slut.",
     en: "Your contact with us is a person, not a queue. We get in touch when the agents need a decision, and before your free period ends."
+  },
+  // Testa först har ingen gratisperiod än (genomgången 2026-12-03): tre meningar sa annat.
+  intro2Testa: {
+    sv: "Er kontakt hos oss är en människa, inte en kö. Vi hör av oss när agenterna behöver ett beslut.",
+    en: "Your contact with us is a person, not a queue. We get in touch when the agents need a decision."
   },
   namn: { sv: "Namn", en: "Name" },
   namnHint: { sv: "Den hos er som äger frågan om agenterna.", en: "The person at your company who owns the agents." },
@@ -279,6 +299,10 @@ const T = {
     sv: "Alla paket börjar med två månader gratis, utan betalningsuppgifter nu. Byta paket går när som helst under Inställningar → Plan.",
     en: "Every plan starts with two months free, and no payment details now. You can change plan at any time under Settings → Plan."
   },
+  intro4Testa: {
+    sv: "Ni testar utan kostnad och utan betalningsuppgifter. Byta paket går när som helst under Inställningar → Plan.",
+    en: "You try it at no cost and with no payment details. You can change plan at any time under Settings → Plan."
+  },
   paket: { sv: "Paket", en: "Plan" },
   popularast: { sv: "Populärast", en: "Most popular" },
   osakra: { sv: "Osäkra?", en: "Not sure?" },
@@ -289,8 +313,16 @@ const T = {
   },
   gratisRubrik: { sv: "Testa gratis i 2 månader", en: "Try free for 2 months" },
   gratisText: {
-    sv: "Gratisperioden börjar direkt och löper i två kalendermånader. Ingen bindningstid, inget kort. Vi hör av oss i god tid innan perioden tar slut, och att sluta kostar ingenting.",
-    en: "The free period starts right away and runs for two calendar months. No minimum term and no card. We get in touch well before the period ends, and stopping costs nothing."
+    // Priset avtalas efter provperioden (Anton 2026-12-03): inget pris är satt vid registreringen, så
+    // texten får inte låta som att en faktura kommer av sig själv. Samma sak står i /villkor (Pris och betalning).
+    sv: "Gratisperioden börjar direkt och löper i två kalendermånader. Ingen bindningstid, inget kort. Vi hör av oss i god tid innan perioden tar slut och avtalar pris med er. Inget dras och ingen faktura skickas förrän ni har godkänt ett pris, och att sluta kostar ingenting.",
+    en: "The free period starts right away and runs for two calendar months. No minimum term and no card. We get in touch well before the period ends and agree a price with you. Nothing is charged and no invoice is sent until you have approved a price, and stopping costs nothing."
+  },
+  // Testa först startar ingen gratisperiod: den börjar när kunden startar provperioden (steg 7 C).
+  gratisRubrikTesta: { sv: "Testa först, starta provperioden när ni vill", en: "Try first, start the trial when you like" },
+  gratisTextTesta: {
+    sv: "I testläget skickas inget och inget kopplas. När ni startar provperioden under Inställningar löper den i två kalendermånader, utan bindningstid och utan kort.",
+    en: "In test mode nothing is sent and nothing is connected. When you start the trial under Settings it runs for two calendar months, with no minimum term and no card."
   },
   jagGodkanner: { sv: "Jag godkänner", en: "I accept the" },
   villkorLank: { sv: "användarvillkoren", en: "terms of service" },
@@ -316,6 +348,10 @@ const T = {
   ingetSkickas: {
     sv: "Inget skickas till någon mottagare av det här. Agenterna läser er sajt och förbereder underlag. Utskick kräver att ni själva slår på det, och de tre första granskas alltid av en människa.",
     en: "Nothing is sent to anyone by this. The agents read your site and prepare material. Sending requires you to switch it on yourselves, and the first three are always reviewed by a human."
+  },
+  ingetSkickasTesta: {
+    sv: "Inget skickas till någon mottagare av det här. Agenterna läser er sajt och förbereder underlag. I testläget skickas inga mejl alls: utskick kräver att ni startar provperioden.",
+    en: "Nothing is sent to anyone by this. The agents read your site and prepare material. In test mode no emails are sent at all: sending requires you to start the trial."
   },
   villkorNav: { sv: "Villkor och juridisk information", en: "Terms and legal information" },
   lankVillkor: { sv: "Användarvillkor", en: "Terms of service" },
@@ -387,10 +423,13 @@ export function OnboardingWizard({
   epost,
   namn,
   standardMalgrupp,
-  standardRost
+  standardRost,
+  skickaIn: spara = saveBusinessContext
 }: Readonly<{
   epost?: string | null;
   namn?: string | null;
+  /** Serveråtgärden. Bara förhandsvisningen (app/forhandsvisning/onboarding) ger en påhittad. */
+  skickaIn?: typeof saveBusinessContext;
   /** Förifyllningen ur lib/snajp/standard.ts (server-only, därför en prop). */
   standardMalgrupp: { roller: string[]; anstallda: [number, number] };
   /** Utkastet till röstdokument ur samma fil. Kunden ändrar det i steget Röst och ton. */
@@ -404,7 +443,9 @@ export function OnboardingWizard({
   // Steg 1 — företaget.
   const [foretag, setForetag] = useState("");
   const [orgnr, setOrgnr] = useState("");
-  const [testkund, setTestkund] = useState(false);
+  // Valet ur registreringen (`?vag=testa`, lib/crm/registrering.ts). Utan val: provperioden.
+  const vag = lasVag(useSearchParams()?.get(VAG_PARAM));
+  const [testkund, setTestkund] = useState(vag === "testa");
   const [webbplats, setWebbplats] = useState("");
   const [produkt, setProdukt] = useState("");
 
@@ -571,7 +612,7 @@ export function OnboardingWizard({
     // serversidan gör om samma kontroll för den som kringgår det.
     if (!haller(5)) return;
     startTransition(async () => {
-      const result = await saveBusinessContext({
+      const result = await spara({
         foretag,
         orgnr: testkund ? "" : orgnr,
         webbplats,
@@ -746,7 +787,7 @@ export function OnboardingWizard({
                 <Falt
                   id="webbplats"
                   label={text(T.webbplats)}
-                  hint={text(T.webbplatsHint)}
+                  hint={text(testkund ? T.webbplatsHintTesta : T.webbplatsHint)}
                   span="md:col-span-6"
                   value={webbplats}
                   onChange={andra("webbplats", setWebbplats)}
@@ -756,6 +797,44 @@ export function OnboardingWizard({
                   inputMode="url"
                   autoComplete="url"
                 />
+                {/* Valet mellan provperioden och testläget (steg 7 C) ersatte kryssrutan
+                    Testarbetsyta, i kryssrutans form: samma hårlinje, samma text och samma
+                    rutnät. Det styr `testkund` som kryssrutan gjorde, och Testa först stänger
+                    av organisationsnumret och döljer faktureringsadressen som förut. */}
+                <fieldset className="col-span-12 m-0 grid min-w-0 grid-cols-12 gap-y-6 border-0 p-0 md:gap-x-8">
+                  <legend className="sr-only">{text(T.vagFraga)}</legend>
+                  {(
+                    [
+                      ["provperiod", T.vagProvperiod, T.vagProvperiodText],
+                      ["testa", T.vagTesta, T.vagTestaText]
+                    ] as const
+                  ).map(([varde, namnet, rad]) => (
+                    <label key={varde} className="col-span-12 flex items-start gap-3 border-t border-ink/15 pt-4 md:col-span-6">
+                      <input
+                        type="radio"
+                        name="ob-vag"
+                        value={varde}
+                        checked={(varde === "testa") === testkund}
+                        onChange={() => {
+                          const testa = varde === "testa";
+                          setTestkund(testa);
+                          if (testa) {
+                            satFaltfel("orgnr", null);
+                            satFaltfel("faktGata", null);
+                            satFaltfel("faktPostnr", null);
+                            satFaltfel("faktOrt", null);
+                          }
+                        }}
+                        className="focus-ring mt-1 h-4 w-4 shrink-0"
+                      />
+                      {/* Namnet på egen rad: texten är hela meningar (Antons ordalydelse). */}
+                      <span className="text-[14px] leading-6 text-ink-muted">
+                        <span className="block font-medium text-ink">{text(namnet)}</span>
+                        {text(rad)}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
                 <Falt
                   id="orgnr"
                   label={text(T.orgnr)}
@@ -770,26 +849,6 @@ export function OnboardingWizard({
                   inputMode="numeric"
                   autoComplete="off"
                 />
-                <label className="col-span-12 flex items-start gap-3 border-t border-ink/15 pt-4 md:col-span-6">
-                  <input
-                    type="checkbox"
-                    checked={testkund}
-                    onChange={(e) => {
-                      setTestkund(e.target.checked);
-                      if (e.target.checked) {
-                        satFaltfel("orgnr", null);
-                        satFaltfel("faktGata", null);
-                        satFaltfel("faktPostnr", null);
-                        satFaltfel("faktOrt", null);
-                      }
-                    }}
-                    className="focus-ring mt-1 h-4 w-4 shrink-0"
-                  />
-                  <span className="text-[14px] leading-6 text-ink-muted">
-                    <span className="font-medium text-ink">{text(T.testarbetsyta)}</span>
-                    {text(T.testarbetsytaText)}
-                  </span>
-                </label>
                 {/* Flera rader: en mening om vad man säljer får inte plats i
                     ett enradsfält i halv bredd, och klipptes av. */}
                 <Falt
@@ -889,7 +948,7 @@ export function OnboardingWizard({
           {steg === 2 ? (
             <form onSubmit={nasta} noValidate>
               <p className="mt-4 max-w-[62ch] text-[15px] leading-[1.65] text-ink-muted">
-                {text(T.intro2)}
+                {text(testkund ? T.intro2Testa : T.intro2)}
               </p>
               <div className="mt-8 grid grid-cols-12 gap-y-6 md:gap-x-8">
                 <Falt
@@ -1072,7 +1131,7 @@ export function OnboardingWizard({
               }}
             >
               <p className="mt-4 max-w-[62ch] text-[15px] leading-[1.65] text-ink-muted">
-                {text(T.intro4)}
+                {text(testkund ? T.intro4Testa : T.intro4)}
               </p>
 
               <div
@@ -1161,9 +1220,9 @@ export function OnboardingWizard({
                   faltFel.villkor ? "border-danger" : "border-ochre/40"
                 )}
               >
-                <h2 className="text-[1.0625rem] font-semibold">{text(T.gratisRubrik)}</h2>
+                <h2 className="text-[1.0625rem] font-semibold">{text(testkund ? T.gratisRubrikTesta : T.gratisRubrik)}</h2>
                 <p className="mt-2 max-w-[58ch] text-[14px] leading-6 text-ink-muted">
-                  {text(T.gratisText)}
+                  {text(testkund ? T.gratisTextTesta : T.gratisText)}
                 </p>
                 <label className="mt-4 flex items-start gap-3">
                   <input
@@ -1270,7 +1329,7 @@ export function OnboardingWizard({
               )}
 
               <p className="mt-4 max-w-[62ch] text-[13px] leading-[1.55] text-ink-subtle">
-                {text(T.ingetSkickas)}
+                {text(testkund ? T.ingetSkickasTesta : T.ingetSkickas)}
               </p>
             </form>
           ) : null}

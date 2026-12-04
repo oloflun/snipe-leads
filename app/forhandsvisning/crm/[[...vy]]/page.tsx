@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { CrmForhandsvisning } from "../Forhandsvisning";
+import { nyNyckel } from "@/lib/crm/adress";
 import { TEMA_COOKIE, parseTema } from "@/lib/tema";
 import "@/lib/fonts-rubrik";
 
@@ -14,7 +15,7 @@ export const metadata = { robots: { index: false, follow: false } };
  * Förhandsvisning (2026-11-25): Snajp CRM med påhittade bolag, ingen databas
  * och ingen inloggning. /forhandsvisning/crm/oversikt (start), /bolag,
  * /personer, /affarer, /uppgifter, /synk, /sparrar och /utvecklare. Vägar i flera
- * led (`iris/leads`) går vidare hela, så att vyer under en grupp går att visa,
+ * led (`leads/alla`) går vidare hela, så att vyer under en grupp går att visa,
  * också inställningarnas sektioner (`installningar/iris`, steg 5.1).
  * Temat följer samma cookie som resten av appen.
  *
@@ -22,12 +23,16 @@ export const metadata = { robots: { index: false, follow: false } };
  * `?roll=lasare` (läsroll), `?demo=1` (adminens demovy), `?demo=yta`
  * (demoarbetsyta), `?produkter=support` (arbetsytans produkter) och
  * `?tillagg=saknas` (arbetsytan saknar tillägget) och `?listtillagg=saknas` (utan Leadslistor).
+ * Testkundens läge (steg 7 C) läses i webbläsaren, inte här: `?testlage=1` (testläge med körningar
+ * kvar i dag) och `?testlage=slut` (taket nått), se svar/testlage.ts. Utan parametern svarar
+ * förhandsvisningen som för en vanlig kund.
  */
 export default async function Page({
   params,
   searchParams
 }: Readonly<{ params: Promise<{ vy?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
-  const vy = ((await params).vy ?? []).map((d) => decodeURIComponent(d)).join("/") || "oversikt";
+  // En sparad länk med nycklarna före steg 7 (`iris/leads`, `kundtjanst`) visar samma vy.
+  const vy = nyNyckel(((await params).vy ?? []).map((d) => decodeURIComponent(d)).join("/")) || "oversikt";
   const tema = parseTema((await cookies()).get(TEMA_COOKIE)?.value);
   const fraga = await searchParams;
   const ett = (nyckel: string) => {

@@ -152,8 +152,11 @@ async def _seeda(conn, t: dict) -> dict:
                 values ($1, $2, 'Test Testsson', $3, {skapad}) returning id""",
             tid, f"Påhittat AB {namn}", epost,
         )
+        # Svarsadressen (migration 175) är en personuppgift om den som svarat i
+        # stället för kontakten. Den gallras med tråden.
         trad = await val(
-            f"insert into outreach_threads (tenant_id, prospect_id, created_at) values ($1, $2, {skapad}) returning id",
+            f"""insert into outreach_threads (tenant_id, prospect_id, svarsadress, svarsnamn, created_at)
+                values ($1, $2, 'kollega@exempel.test', 'Kollega Testsson', {skapad}) returning id""",
             tid, pid,
         )
         await conn.execute(
@@ -1159,10 +1162,17 @@ async def test_taket_raknar_det_kaskaden_tar():
         trad = await conn.fetchval(
             f"insert into outreach_threads (tenant_id, prospect_id, created_at) values ($1, $2, {GAMMAL}) returning id",
             tid, pid)
-        for _ in range(5):
+        for _ in range(4):
             await conn.execute(
                 f"""insert into outreach_messages (tenant_id, thread_id, direction, body, sent_at, created_at)
                     values ($1, $2, 'outbound', 'Hej Test', {GAMMAL}, {GAMMAL})""", tid, trad)
+        # Ett svar från en kollega (migration 175): avsändaren gallras med meddelandet.
+        kollega = f"kollega.{uuid.uuid4().hex[:8]}@example.com"
+        await conn.execute(
+            f"""insert into outreach_messages (tenant_id, thread_id, direction, body, sent_at, created_at,
+                                               avsandare_epost, avsandare_namn)
+                values ($1, $2, 'inbound', 'Ja tack', {GAMMAL}, {GAMMAL}, $3, 'Kollega Testsson')""",
+            tid, trad, kollega)
 
         torr = _json(await conn.fetchval("select gallra_tenant($1, true)", tid))
         assert torr["antal"]["prospects"]["antal"] == 1
@@ -1181,6 +1191,7 @@ async def test_taket_raknar_det_kaskaden_tar():
         assert svar["status"] == "klar" and svar["totalt"] == torr["totalt"], svar
         assert not await _finns(conn, "prospects", pid)
         assert not await conn.fetchval("select count(*) from outreach_messages where thread_id = $1", trad)
+        assert not await conn.fetchval("select count(*) from outreach_messages where avsandare_epost = $1", kollega)
         logg = await conn.fetchval(
             "select totalt from ss_gallringslogg where tenant_id = $1 and status = 'klar'", tid)
         assert logg == torr["totalt"]

@@ -22,6 +22,7 @@
  * här. Skrivningar ändrar datan tills sidan laddas om.
  */
 import { RADER, type Rad } from "./iris";
+import { exempelutkast } from "./iris-utkast";
 import { SIGNATUR, SVANS } from "./utkast";
 
 const nu = Date.now();
@@ -29,7 +30,18 @@ const iso = (minuter: number) => new Date(nu - minuter * 6e4).toISOString();
 const dag = (dagar: number) => new Date(nu + dagar * 864e5).toISOString().slice(0, 10);
 
 type Typ = "svar" | "skickat" | "kasserat" | "utkast";
-type Medd = { id: string; typ: Typ; subject: string | null; body: string; tid: string; kasserad_at: string | null; ko?: "awaiting_review" | "queued" };
+type Medd = {
+  id: string;
+  typ: Typ;
+  subject: string | null;
+  body: string;
+  tid: string;
+  kasserad_at: string | null;
+  ko?: "awaiting_review" | "queued";
+  /** Den som svarade (migration 175), bara på svar. */
+  avsandare_epost?: string | null;
+  avsandare_namn?: string | null;
+};
 type Extern = { nyckel: string; kalla: "citat" | "manuell"; riktning: "outbound" | "inbound"; avsandare: string | null; text: string; amne: string | null; tid: string; tid_ur_citat: boolean };
 type Handelse = { id: string; typ: string; kalla: "kod" | "manuell"; detalj: Record<string, unknown>; tid: string; notis: boolean; last: boolean };
 type Steg = "svarat" | "mote" | "aterkom" | "ej_intresserad" | "kontakta_inte";
@@ -44,16 +56,18 @@ type Konv = {
   samtal: { id: string; utfall: string; anteckning: string | null; aterkom_datum: string | null; tid: string }[];
   handelser: Handelse[];
   generering: { startad: number | null; fel: string | null; startad_at: string | null };
+  /** Trådens svarsadress (migration 175): den som svarat när det inte är kontakten. */
+  svarsadress?: string | null;
+  svarsnamn?: string | null;
 };
 
 let lopnr = 1;
 const nyttId = (serie: string) => `00000000-0000-4000-${serie}-${String(200000000000 + lopnr++).slice(-12)}`;
 const tradId = (i: number) => `00000000-0000-4000-c000-${String(100000000000 + i).slice(-12)}`;
-const amne = (r: Rad) => r.amne ?? `Telefonin hos ${r.company_name.replace(/ AB$/, "")}`;
+const amne = (r: Rad) => r.amne ?? exempelutkast(r.company_name).amne;
 const forman = (r: Rad) => r.contact_name?.split(" ")[0] ?? "";
 const hej = (r: Rad) => (forman(r) ? `Hej ${forman(r)},` : "Hej,");
-const forstaMejl = (r: Rad) =>
-  `${r.brodtext ?? `${hej(r)}\n\nJag såg att ni på ${r.company_name.replace(/ AB$/, "")} har vuxit. Många i er storlek samlar växel och mobiler hos en leverantör.\n\nJag skickar gärna ett förslag som passar er.`}\n\nVänliga hälsningar\n\n${SVANS}`;
+const forstaMejl = (r: Rad) => `${r.brodtext ?? exempelutkast(r.company_name).brodtext}\n\nVänliga hälsningar\n\n${SVANS}`;
 
 function handelse(typ: string, minuter: number, detalj: Record<string, unknown> = {}, notis = false, last = true, kalla: "kod" | "manuell" = "kod"): Handelse {
   return { id: nyttId("d000"), typ, kalla, detalj, tid: iso(minuter), notis, last };
@@ -125,13 +139,41 @@ const KONVERSATIONER: Konv[] = [
   }, "replied"),
   konv(2, "svarat", (r, k) => {
     k.svarsklass = "invandning";
+    // Två personer i tråden (fel 4): mejlet gick till bolagets info-adress, och en kollega svarade.
+    // Hon blir trådens svarsadress; kontakten står kvar på leadet (svar/iris.ts, svarade_senast).
+    k.svarsadress = r.svarade_senast?.epost ?? null;
+    k.svarsnamn = r.svarade_senast?.namn ?? null;
+    // Saras första svar gjorde henne till svarsadress, och vårt svar gick till henne:
+    // "Vårt mejl till" visar hennes adress (lib/leads/konversation.ts: mottagareVid).
+    k.meddelanden.push(
+      {
+        id: nyttId("e300"),
+        typ: "svar",
+        subject: `Sv: ${amne(r)}`,
+        body: `Hej,\n\nJag tar det här åt oss på Låtsas Logistik. Vad kostar det ungefär?\n\nHälsningar\nSara Prov`,
+        tid: iso(60 * 30),
+        kasserad_at: null,
+        avsandare_epost: k.svarsadress,
+        avsandare_namn: k.svarsnamn
+      },
+      {
+        id: nyttId("e500"),
+        typ: "skickat",
+        subject: `Sv: ${amne(r)}`,
+        body: `Hej Sara,\n\nTack för frågan. Priset beror på hur många ni är. Hur många användare gäller det?\n\nVänliga hälsningar\n\n${SVANS}`,
+        tid: iso(60 * 26),
+        kasserad_at: null
+      }
+    );
     k.meddelanden.push({
       id: nyttId("e300"),
       typ: "svar",
       subject: `Sv: ${amne(r)}`,
-      body: `Hej,\n\nVi har redan en leverantör, men skicka gärna en prislista så jämför vi.\n\nHälsningar\n\nOn 18 nov. 2026 Kim Exempel wrote:\n> Hej, jag såg att ni har vuxit.`,
+      body: `Hej,\n\nVi har redan en leverantör, men skicka gärna en prislista så jämför vi.\n\nHälsningar\nSara Prov\n\nOn 18 nov. 2026 Kim Exempel wrote:\n> Hej, jag såg att ni har vuxit.`,
       tid: iso(60 * 3),
-      kasserad_at: null
+      kasserad_at: null,
+      avsandare_epost: k.svarsadress,
+      avsandare_namn: k.svarsnamn
     });
     k.externa.push({
       nyckel: nyttId("f000"),
@@ -147,12 +189,16 @@ const KONVERSATIONER: Konv[] = [
       id: nyttId("e400"),
       typ: "utkast",
       subject: `Sv: ${amne(r)}`,
-      body: `${hej(r)}\n\nTack för svaret. Jag har bifogat prislistan, så kan ni jämföra i lugn och ro.\n\nSäg till om något är oklart, så ringer jag upp.`,
+      body: `Hej Sara,\n\nTack för svaret. Jag har bifogat prislistan, så kan ni jämföra i lugn och ro.\n\nSäg till om något är oklart, så ringer jag upp.`,
       tid: iso(60 * 2 + 50),
       kasserad_at: null
     });
     k.handelser.push(
-      handelse("svar", 60 * 3, { last_i_brevladan: true }, true, false),
+      // Svarshanteringen loggar att svaret gjorde Sara till trådens svarsadress (svar.py, migration 175).
+      handelse("svar", 60 * 30, { svarsadress: true, avsandare_epost: k.svarsadress, avsandare_namn: k.svarsnamn }, true, true),
+      handelse("klassad", 60 * 30 - 1, { klass: "fraga" }),
+      handelse("skickat", 60 * 26, { utfall: "sent" }, false, true, "manuell"),
+      handelse("svar", 60 * 3, { last_i_brevladan: true, svarsadress: true, avsandare_epost: k.svarsadress, avsandare_namn: k.svarsnamn }, true, false),
       handelse("klassad", 60 * 3 - 1, { klass: "invandning" }),
       handelse("utkast", 60 * 2 + 50, { oppnat: true }, true, false)
     );
@@ -168,14 +214,38 @@ const KONVERSATIONER: Konv[] = [
     k.meddelanden.push({ id: nyttId("e300"), typ: "svar", subject: `Sv: ${amne(r)}`, body: `Hej!\n\nGärna ett möte. Tisdag kl. 10 passar bra, skicka en inbjudan.\n\nHälsningar ${forman(r)}`, tid: iso(60 * 26), kasserad_at: null });
     k.meddelanden.push({ id: nyttId("e500"), typ: "skickat", subject: `Sv: ${amne(r)}`, body: `${hej(r)}\n\nToppen. Inbjudan till tisdag kl. 10 kommer från mig i dag.\n\nVänliga hälsningar\n\n${SVANS}`, tid: iso(60 * 24), kasserad_at: null });
     k.samtal.push({ id: nyttId("b000"), utfall: "mote", anteckning: "Bekräftade tiden på telefon.", aterkom_datum: null, tid: iso(60 * 22) });
-    k.handelser.push(handelse("svar", 60 * 26, {}, true, true), handelse("klassad", 60 * 26 - 1, { klass: "positivt" }), handelse("overlamnat", 60 * 26 - 2, {}, true, true), handelse("mote", 60 * 26 - 3, {}, true, true), handelse("skickat", 60 * 24, { utfall: "sent" }, false, true, "manuell"));
+    // Mötet som post (del E): prospektets tid lästes ut, och bekräftelsen med kalenderfilen gjorde det bekräftat.
+    const m = r.mote;
+    k.handelser.push(
+      handelse("svar", 60 * 26, {}, true, true),
+      handelse("klassad", 60 * 26 - 1, { klass: "positivt" }),
+      handelse("mote_forslag", 60 * 26 - 2, { riktning: "prospektet", start: m?.start, slut: m?.slut, slag: "fonster" }),
+      handelse("overlamnat", 60 * 26 - 3, {}, true, true),
+      handelse("skickat", 60 * 24, { utfall: "sent" }, false, true, "manuell"),
+      handelse("mote", 60 * 24 - 1, { start: m?.start, slut: m?.slut, satt: "fonster", lage: "bekraftad" }, true, true)
+    );
   }, "meeting"),
   konv(8, "svarat", (r, k) => {
     k.svarsklass = "positivt";
     k.meddelanden.push({ id: nyttId("e300"), typ: "svar", subject: `Sv: ${amne(r)}`, body: "Hej, det låter bra. Ring mig gärna nästa vecka.", tid: iso(60 * 50), kasserad_at: null });
-    k.externa.push({ nyckel: nyttId("f100"), kalla: "manuell", riktning: "outbound", avsandare: null, text: "Skickade en Teams-inbjudan till torsdag kl. 14 från min egen kalender.", amne: null, tid: iso(60 * 46), tid_ur_citat: false });
-    k.handelser.push(handelse("svar", 60 * 50, {}, true, true), handelse("klassad", 60 * 50 - 1, { klass: "positivt" }), handelse("extern", 60 * 46, {}, false, true, "manuell"));
+    // Tid förhandlas (del E): ett ja utan tid. Iris svarsutkast bär kodens tidsförslag och väntar på granskning.
+    k.meddelanden.push({
+      id: nyttId("e400"),
+      typ: "utkast",
+      subject: `Sv: ${amne(r)}`,
+      body: `${hej(r)}\n\nTack, vad roligt att höra. Vi bokar gärna in ett kort samtal.\n\nHär är några tider som passar oss:\n- tisdag 8 december kl. 10.00\u201310.30 (svensk tid)\n- onsdag 9 december kl. 14.00\u201314.30 (svensk tid)\n- torsdag 10 december kl. 10.00\u201310.30 (svensk tid)\n\nSvara med den tid som passar er, så skickar jag en kalenderinbjudan.`,
+      tid: iso(60 * 49),
+      kasserad_at: null,
+      ko: "awaiting_review"
+    });
+    k.handelser.push(handelse("svar", 60 * 50, {}, true, true), handelse("klassad", 60 * 50 - 1, { klass: "positivt" }), handelse("utkast", 60 * 49, {}, true, false));
   }, "replied"),
+  konv(11, "mote", (r, k) => {
+    // Ett äldre lead i Möte bokat utan tid (beslut 5): mötesposten har läget Utan tid.
+    k.svarsklass = "positivt";
+    k.meddelanden.push({ id: nyttId("e300"), typ: "svar", subject: `Sv: ${amne(r)}`, body: "Ja, vi tar ett möte. Jag hör av mig om tid.", tid: iso(60 * 24 * 12), kasserad_at: null });
+    k.handelser.push(handelse("svar", 60 * 24 * 12, {}, true, true), handelse("klassad", 60 * 24 * 12 - 1, { klass: "positivt" }), handelse("mote", 60 * 24 * 12 - 2, {}, true, true));
+  }, "meeting"),
   konv(20, "ej_intresserad", (r, k) => {
     k.svarsklass = "negativt";
     k.aterkom_datum = dag(180);
@@ -234,9 +304,11 @@ const INKORG = [
   {
     id: "00000000-0000-4000-e900-000000000003",
     subject: `Sv: ${amne(RADER[2])}`,
-    from_name: RADER[2].contact_name,
-    from_email: RADER[2].contact_email ?? "info@exempel.test",
-    body_text: KONVERSATIONER[1].meddelanden[1].body,
+    // Kollegan som svarade (fel 4), inte kontaktens info-adress.
+    from_name: RADER[2].svarade_senast?.namn ?? RADER[2].contact_name,
+    from_email: RADER[2].svarade_senast?.epost ?? RADER[2].contact_email ?? "info@exempel.test",
+    // Det senaste svaret (index 3: Saras första svar och vårt svar ligger före).
+    body_text: KONVERSATIONER[1].meddelanden[3].body,
     received_at: iso(60 * 3),
     status: "lead",
     klass: "lead",
@@ -303,6 +375,7 @@ function listrad(k: Konv) {
     utkast: u ? { message_id: u.id, subject: u.subject, tid: u.tid, flaggat: handlingar(u.body).length > 0 } : null,
     olasta: olasta(k),
     antal_meddelanden: k.meddelanden.length,
+    mote: r.mote ?? null,
     att_gora: attGora(k),
     senast: tider.sort().pop() ?? null
   };
@@ -324,6 +397,8 @@ function lista() {
       nya_svar: rader.filter((r) => r.olasta && r.senaste_svar).length,
       utkast_vantar: antal.utkast,
       moten: antal.mote,
+      // De äldre i Möte bokat utan bekräftad tid (del E): delsiffran till Möten bokade.
+      moten_utan_tid: rader.filter((r) => r.steg === "mote" && !["bekraftad", "inbjuden", "accepterad", "genomford"].includes(r.mote?.lage ?? "")).length,
       aterkom_idag: rader.filter((r) => r.aterkom_forfallet).length
     }
   };
@@ -348,16 +423,29 @@ function trad(k: Konv) {
       status: r.status,
       steg: k.steg,
       svarsklass: k.svarsklass,
-      aterkom_datum: k.aterkom_datum
+      aterkom_datum: k.aterkom_datum,
+      svarsadress: k.svarsadress ?? null,
+      svarsnamn: k.svarsnamn ?? null
     },
-    meddelanden: k.meddelanden.map((m) => ({ id: m.id, typ: m.typ, subject: m.subject, body: m.body, tid: m.tid, kasserad_at: m.kasserad_at })),
+    meddelanden: k.meddelanden.map((m) => ({
+      id: m.id,
+      typ: m.typ,
+      subject: m.subject,
+      body: m.body,
+      tid: m.tid,
+      kasserad_at: m.kasserad_at,
+      avsandare_epost: m.typ === "svar" ? (m.avsandare_epost ?? null) : null,
+      avsandare_namn: m.typ === "svar" ? (m.avsandare_namn ?? null) : null
+    })),
     externa: [...k.externa].sort((a, b) => a.tid.localeCompare(b.tid)),
     samtal: k.samtal,
     handelser: k.handelser.map((h) => ({ id: h.id, typ: h.typ, kalla: h.kalla, detalj: h.detalj, tid: h.tid, olast: h.notis && !h.last })).sort((a, b) => a.tid.localeCompare(b.tid)),
     utkast: u ? { message_id: u.id, subject: u.subject ?? "", brodtext: u.body, svans: SVANS, tid: u.tid, handlingar: handlingar(u.body), ko_status: u.ko ?? "awaiting_review" } : null,
     aterkom_forfallet: forfallet(k),
     generering: { pagar: k.generering.startad != null, fel: k.generering.fel, startad_at: k.generering.startad_at },
-    forslag_mote: k.steg !== "mote" && /inbjudan|teams|invite|calendar|kalender/i.test(motestext),
+    // Bannern tas bort när systemet självt avgör: finns en mötespost är frågan besvarad (del E).
+    forslag_mote: !r.mote && k.steg !== "mote" && /inbjudan|teams|invite|calendar|kalender/i.test(motestext),
+    mote: r.mote ?? null,
     signatur: SIGNATUR
   };
 }
@@ -365,7 +453,7 @@ function trad(k: Konv) {
 // ---------------------------------------------------------------------------
 // Notiserna, som svar/skalet.ts visar i klockan och räknaren
 // ---------------------------------------------------------------------------
-const NOTISTYPER = new Set(["svar", "utkast", "mote", "overlamnat"]);
+const NOTISTYPER = new Set(["svar", "utkast", "mote", "mote_andrat", "overlamnat"]);
 
 export function notiser(grans: number) {
   return KONVERSATIONER.flatMap((k) =>

@@ -1,11 +1,39 @@
 # Snipra Status
 
-## 2026-12-03 — Claude — chattwidgeten: del 1 (stabilitet) och del 2 (fylligare svar) i development
+## 2026-12-04 (2) — Claude — planens tolv delar byggda och pushade till development
 
-- Mergat till `development`: PR #129, #130 och #132. Inget av det finns i `main`.
-- Ej visat: del 2:s svar med riktig modell. Evalsviten (omkring 17 kr) körs före släpp till `main`, med Sebbes ok.
-- Väntar på beslut: högre dygnsbudget för chatten (2 M token räckte till 30–49 svar per kund och dygn) och släppet till `main`.
+- **Planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`** (del A till L, 21 beslut) är byggd av en Opus-byggare per del och ligger i `development` och i PR 135 mot `main`. Migrationerna 175 till 183 blev gröna i `development`. `main` är orörd.
+- **Byggt och synligt:** vem som svarade på ett utskick, notismejl till kundens användare, kontomejl till Att hantera, mejlsvar på kundens språk, mötet som post med "Tid förhandlas", Kalender (Lista och Månad), bolaget som helsida, hjälpagentens lägesbild och funktionsgraf.
+- **Byggt men avstängt eller väntande:** kalenderkopplingen (påhittad leverantör, kräver Antons appar hos Google och Microsoft), Iris bokar själv (brytare, av), talen ur kundens data i hjälpen (nyckel saknas), den kodande agenten (`KA_PA` av).
+- **Kontroller på det pushade:** backenden 6 661 gröna, rotens tester 1 685, `npm test` 1 132. Varje synlig yta sedd i förhandsvisningen, bred och telefon. Ingenting sett inloggat.
+- **Opushat i `D:\snajp-stora`:** veckoläget, Senast hos kunderna, bokade möten på körningens rad, knappen Det blev sämre, och ett pågående bygge av förhandsvisningen i en ram.
+- **Inte gjort:** evalsviterna för mejlvägen och svarsklassningen är inte körda, så promptändringarna är inte mätta.
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-STORA-DELAR.md` (pekare i roten), med vad Anton kan pröva själv i avsnitt 8.
+- Väntar på Anton: de 21 besluten, CI och grenskydd (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`), att repot är publikt, bolagsformen, kontona hos Google och Microsoft.
+
+## 2026-12-04 — Claude — det nya gränssnittet är live i main, och planen för nästa steg är skriven
+
+- **PR 131 är mergad till `main` av Anton** (`cb6f3d2b`, 2026-12-04 00:39). Det nya gränssnittet ligger på `/dashboard` och `/admin`. Migrationerna 172 och 173 kördes gröna mot main, Verify på main är grön.
+- Före mergen: två inloggade genomgångar i `development` (som nyskapad testkund och som plattformsadmin) fann elva fel, alla rättade. Störst: testarbetsytan behandlades som demon, adminloggen gav 503, och en vy gick att rulla ner i tomrum.
+- Efter mergen, bara dokument och regler i `development` (toppen `e07a33a8` plus avslutets commit): planen `docs/crm/plan-2026-12-04/PLAN.md` med fyra underlag, och Antons beslut 2026-12-04 i `CLAUDE.md` och `docs/BESLUT.md` (uppföljningar skickas automatiskt; den kodande agenten arbetar utan människa).
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md` (pekare i roten: `HANDOFF-2026-12-04-PLAN-OCH-NASTA-STEG.md`).
+- Nästa: de snabba punkterna (automatiska uppföljningar med översikt per körning, laddningsskeletten, beskrivningarna på Skriv om). Inget av planen är byggt.
+- Inte kört inloggat: en vanlig betalande kund, kunder med ett paket, läsrollen, starten av provperioden.
+
+## 2026-12-03 — Claude — chattwidgeten: del 1 (stabilitet) och del 2 (fylligare svar)
+
+- PR #129, #130 och #132 mergades till `development` 2026-12-02 och 2026-12-03 och följde med till `main` i PR 131 (`cb6f3d2b`, 2026-12-04).
+- Ej mätt: del 2:s chattsvar med riktig modell. Evalsviten för chatten (omkring 17 kr) skulle ha körts före släppet och är inte körd. Den kräver Sebbes ok.
+- Väntar på beslut: högre dygnsbudget för chatten (2 M token räckte i provet till 30–49 svar per kund och dygn).
 - Logg: `session-logs/2026-12-03-session-log.md`.
+
+## 2026-12-02 — Claude — Snajp CRM: Support, inställningarna, Att göra och kontosidorna byggda; Anton tar över
+
+- Grenen `crm-arbete`, PR 120 mot `crm` och **PR 131 mot `main`** (öppen, mergebar, Verify helt grön på `ca2bfa7c`). 101 commits före `main`, inga migrationer.
+- Byggt, granskat och rättat: hela Support i `/crm` (Ärenden, Testchatt, Överlämnade, Kanaler, Integrationer, Lärande), hjälpagentens 23 artiklar, kontots och plattformens inställningar, Kom igång, Att göra (utanför menyn), delarnas översikter, inloggning och onboarding i CRM:ets form (bara förhandsvisning), Installera som app och offlineraden.
+- Inte byggt: adminytan, kvitton, demons luckor (STOPP), växlingen. Anton bygger vidare.
+- Handoffen: `docs/crm/HANDOFF-2026-12-02-TILL-ANTON.md`, § 7 är slutläget. Väntar på Anton: merge, driftstegen efter releasen, och besluten i § 4 och § 7.
+- Inget av det nya är kört inloggat mot en riktig backend.
 
 ## 2026-11-29 — Claude — Snajp CRM: fas 4 klar, fas 5 till 5.3, växlingens kod för Leads, Leads-kunden direkt i det nya
 

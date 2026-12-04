@@ -17,6 +17,7 @@ import {
   fastext,
   pollpaus
 } from "@/lib/snajp/chattfas";
+import { hamtaLagesbild } from "@/lib/snajp/lagesbildKlient";
 import { laggInSvar } from "@/lib/snajp/samtalslista";
 import { getTenant } from "@/lib/tenants";
 import { cn } from "@/lib/utils";
@@ -723,13 +724,28 @@ export function SupportChat({
           // (INV-SEC-010) och löser bara kända, konfigurerade tenants.
           //
           // Hjälprutan har sin egen väg med samma resonemang, och servern
-          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten och bilden
-          // följer med härifrån.
+          // skriver om kroppen (lib/snajp/hjalp.ts): bara texten, bilden och
+          // sidans sökväg följer med härifrån. Sökvägen säger vilket av Snajps
+          // två gränssnitt kunden står i, så att svaret beskriver rätt knappar.
+          // Söksträngen följer med bredvid (`sok`), men servern behåller bara
+          // värden ur fasta listor (fliken, vyn) och gör ett id till att en panel
+          // är öppen (lib/snajp/hjalplage.ts). Ingenting ur den når agenten som text.
           if (hjalpMode) {
+            // Kundens signerade tal (planen 2026-12-04 del K), hämtade på kundens
+            // egen väg och skickade med orörda. Null när talen inte går att få:
+            // frågan går då fram utan dem (lib/snajp/lagesbildKlient.ts).
+            const lagesbild = await hamtaLagesbild();
             const response = await fetch("/api/snajp-support/hjalp", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ message: trimmed, attachments })
+              body: JSON.stringify({
+                message: trimmed,
+                attachments,
+                sida: window.location.pathname.slice(0, 300),
+                sok: window.location.search.slice(0, 1000),
+                sprak: localeRef.current,
+                ...(lagesbild ? { lagesbild } : {})
+              })
             });
             const payload =
               (await readJsonBody<{
@@ -1512,7 +1528,11 @@ export function SupportChat({
                     {text({ sv: "Medarbetare", en: "Team member" })}
                   </p>
                 ) : null}
-                <p dir="auto" className="whitespace-pre-wrap break-words">{message.content}</p>
+                {/* text-inherit: i Snajp CRM ger designsystemets återställning varje <p> en egen
+                    textfärg (:where(p) i lagret reset). Utan den ärver stycket inte bubblans färg,
+                    och kundens egen fråga stod mörk på mörk bubbla i Hjälp och fel (sett i bild
+                    2026-11-30). */}
+                <p dir="auto" className="whitespace-pre-wrap break-words text-inherit">{message.content}</p>
               </div>
               {/* Feedback (6.3) — BARA i testMode och BARA på ett svar som bär
                   ett run_id. Den publika widgeten ska aldrig få tummar. */}

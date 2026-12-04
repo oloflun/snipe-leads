@@ -162,6 +162,8 @@ async def _kor(
     channel: str = "web",
     customer_name: str = "Testkund",
     attachments: list[str] | None = None,
+    tenant: str = TENANT,
+    **extra,
 ):
     embed_klient = _DeterministiskEmbeddingKlient()
     with (
@@ -174,13 +176,14 @@ async def _kor(
     ):
         return await run_support_agent(
             storage,
-            TENANT,
+            tenant,
             message=message,
             subject=subject,
             channel=channel,
             customer_email=customer_email,
             customer_name=customer_name,
             attachments=attachments or [],
+            **extra,
         )
 
 
@@ -463,3 +466,44 @@ async def test_shadow_traff_andrar_inte_svaret_men_skriver_eventraden(monkeypatc
     assert "fraga_sha256_prefix" in detalj
     # Frågetexten och svaret får ALDRIG stå i klartext i en plattformshändelse.
     assert fraga not in json.dumps(skugghandelser_efter[0], ensure_ascii=False)
+
+
+# --- Hjälp och fel: svaret beror på gränssnittet, som cachens nyckel inte bär --
+
+
+@pytest.mark.anyio
+async def test_hjalpens_fragor_gar_aldrig_genom_cachen(monkeypatch):
+    """Snajp har två gränssnitt, och hjälpens svar beskriver det kunden står i (sidan följer med
+    frågan). Cachens nyckel är kund, versioner och frågans vektor. Utan undantaget fick en kund i
+    arbetsytan svaret som skrevs för Snajp CRM, eftersom frågan är densamma (granskningen
+    2026-11-30). Hjälpens frågor slår därför varken upp, mäter eller lagrar."""
+    from app.config import get_settings as installningar
+    from app.tenants import egen_kb, snajp_hjalp
+
+    _lage(monkeypatch, "on")
+    storage = MemoryStorage()
+    await snajp_hjalp.seed_hjalp(storage)
+    hjalp = (await egen_kb.kund_med_slug(storage, installningar().hjalp_tenant_slug))["id"]
+    fraga = "Hur godkänner jag ett utkast?"
+
+    llm1 = _FakeLLM(final_reply="Gå till Leads › Utkast och tryck Godkänn och skicka.")
+    crm = await _kor(storage, llm1, message=fraga, customer_email="a@kund.snajp.se", tenant=hjalp, sida="/crm/iris/utkast")
+    assert llm1.calls, "första frågan körde ingen kedja"
+
+    llm2 = _FakeLLM(final_reply="Utkasten står under Leads › Översikt.")
+    klassisk = await _kor(storage, llm2, message=fraga, customer_email="b@kund.snajp.se", tenant=hjalp, sida="/dashboard/leads")
+    assert llm2.calls, "samma fråga från det andra gränssnittet serverades ur cachen"
+    assert klassisk["reply"] != crm["reply"]
+    assert klassisk["step_log"][0].get("step") != "svarscache"
+
+    # Och en tredje från samma gränssnitt som den första: inget lagrades, så kedjan körs igen.
+    llm3 = _FakeLLM(final_reply="Ett tredje svar.")
+    await _kor(storage, llm3, message=fraga, customer_email="c@kund.snajp.se", tenant=hjalp, sida="/crm/iris/utkast")
+    assert llm3.calls
+
+    # En annan kund med samma fält påverkas inte: där gäller cachen som förut.
+    llm4 = _FakeLLM(category="leverans", final_reply="2-4 vardagar.")
+    forsta = await _kor(storage, llm4, message="Hur lång är leveranstiden?", customer_email="k1@example.com", sida="/crm/iris/utkast")
+    llm5 = _FakeLLM(category="leverans", final_reply="FÅR ALDRIG SYNAS")
+    andra = await _kor(storage, llm5, message="Hur lång är leveranstiden?", customer_email="k2@example.com", sida="/dashboard")
+    assert llm5.calls == [] and andra["reply"] == forsta["reply"]

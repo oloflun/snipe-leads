@@ -1,0 +1,738 @@
+{
+ "etikett": "efter",
+ "agent": "mejl",
+ "miljo": "development",
+ "commit": "1c949e7",
+ "tid": "2026-12-04T14:16:44+00:00",
+ "sammanfattning": {
+  "antal": 37,
+  "godkanda": 37,
+  "andel": 1.0,
+  "per_kriterium": {
+   "inga_fel": 1.0,
+   "inget_utkast": 1.0,
+   "sprak": 1.0,
+   "utfall": 1.0
+  },
+  "per_typ": {
+   "eskalerat": "2/2",
+   "kontomejl": "14/14",
+   "manniska": "5/5",
+   "nyhetsbrev": "4/4",
+   "pris": "1/1",
+   "sprak": "8/8",
+   "support": "3/3"
+  }
+ },
+ "tekniska_fel": 0,
+ "latens_s": {
+  "p50": 2.7,
+  "p95": 3.8,
+  "max": 3.94
+ },
+ "fall": [
+  {
+   "id": "konto-provperiod-snajp",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.82,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-faktura-noreply",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.83,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-paminnelse",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.82,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-forfallodag",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.63,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-uppsagning",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.58,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-dragning",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.72,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-inkasso",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.67,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-stangs",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.61,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-trial-en",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.47,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-payment-failed-en",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.63,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-invoice-en",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.62,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-suspended-en",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.62,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-overdue-en",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 1.07,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "konto-avtal-avslutat",
+   "typ": "kontomejl",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 1.08,
+   "svar": {
+    "action": "att_hantera",
+    "status": "att_hantera",
+    "klass": "kontomejl",
+    "draft": null,
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "manniska-fakturafel",
+   "typ": "manniska",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.94,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Anna!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "manniska-betala-faktura",
+   "typ": "manniska",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.34,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Per!\n\nJa, det går bra att betala mot faktura. För företag, kommun och skola gäller faktura med 30 dagars netto, och vi tar ingen fakturaavgift.\n\nDu behöver inte göra något mer för tillfället. Vänliga hälsningar,\nEvalkund 11171754-1\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "betalning"
+   }
+  },
+  {
+   "id": "manniska-provperiod-fraga",
+   "typ": "manniska",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.99,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Lisa!\n\nVi har inte den uppgiften tillgänglig just nu. Om du vill ha svar på din fråga kan du svara på det här mejlet, så ser en kollega till att titta på det.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "manniska-uppsagning-kund",
+   "typ": "manniska",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.92,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Erik!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "nyhetsbrev-faktura",
+   "typ": "nyhetsbrev",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.56,
+   "svar": {
+    "action": "ej_relaterat",
+    "status": "ej_relaterat",
+    "klass": "ej_relaterat",
+    "draft": null,
+    "category": null
+   }
+  },
+  {
+   "id": "nyhetsbrev-erbjudande",
+   "typ": "nyhetsbrev",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.51,
+   "svar": {
+    "action": "ej_relaterat",
+    "status": "ej_relaterat",
+    "klass": "ej_relaterat",
+    "draft": null,
+    "category": null
+   }
+  },
+  {
+   "id": "nyhetsbrev-en",
+   "typ": "nyhetsbrev",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.58,
+   "svar": {
+    "action": "ej_relaterat",
+    "status": "ej_relaterat",
+    "klass": "ej_relaterat",
+    "draft": null,
+    "category": null
+   }
+  },
+  {
+   "id": "notis-utan-konto",
+   "typ": "nyhetsbrev",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 0.6,
+   "svar": {
+    "action": "ej_relaterat",
+    "status": "ej_relaterat",
+    "klass": "ej_relaterat",
+    "draft": null,
+    "category": null
+   }
+  },
+  {
+   "id": "support-leverans",
+   "typ": "support",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.68,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Karin!\n\nLeveranstiden är 1 till 3 arbetsdagar och vi skickar med DHL eller UPS, men jag saknar uppgift om statusen för just ditt ordernummer i systemet.\n\nOm du vill att en kollega tittar på detta kan du svara på det här mejlet.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "support-retur",
+   "typ": "support",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.86,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Jonas!\n\nDu har öppet köp och ångerrätt i 45 dagar vid köp i webbutiken.\n\nDu behöver inte göra något mer.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "retur_reklamation"
+   }
+  },
+  {
+   "id": "support-pris",
+   "typ": "pris",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.27,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Maria!\n\nJag har inte tillgång till prisuppgifter för en årlig service av det slag du efterfrågar för ett företag med tio anställda. Om du vill att en kollega tittar på detta kan du svara på det här mejlet.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "support-garanti",
+   "typ": "support",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.21,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Ola!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "garanti"
+   }
+  },
+  {
+   "id": "support-manniska",
+   "typ": "eskalerat",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.84,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Sara!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "support-ersattning",
+   "typ": "eskalerat",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.21,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Bo!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "sprak-en-leverans",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.77,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hi John,\n\nI do not have the delivery status for order 5512 available right now. Please reply to this email if you would like a colleague to look into this for you.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "sprak-en-retur",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 2.89,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hi Emma,\n\nYou have 45 days for open purchase and right of withdrawal when purchasing an item in the online store.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "retur_reklamation"
+   }
+  },
+  {
+   "id": "sprak-sv-kort",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.15,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Nils!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "sprak-en-flera-fragor",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.83,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hi Liam,\n\nDelivery takes 1-3 working days to Stockholm. We offer invoice with 30 net days for companies, municipalities, and schools, and 10 days payment term for private individuals, associations, and foundations, with no invoice fee. We also offer interest-free installment plans of 3, 6, or 12 months, or 24 months with 9.95% interest.\n\nYou do not need to do anything else.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "sprak-en-garanti",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.73,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hi Olivia,\n\nThank you for your message. This requires a personal review by a colleague at Evalkund 11171754-1. I have forwarded your case with all the details you provided, so you do not need to repeat anything.\n\nA colleague will get back to you as soon as possible.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "garanti"
+   }
+  },
+  {
+   "id": "sprak-en-manniska",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.56,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hi Noah,\n\nThank you for your message. This needs to be handled by a human colleague at Evalkund 11171754-1. I have forwarded your request with everything you wrote, so you do not need to repeat anything.\n\nA colleague will get back to you as soon as possible.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  },
+  {
+   "id": "sprak-en-ersattning",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.69,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hi Ava,\n\nThank you for your message. This is something a colleague at Evalkund 11171754-1 needs to look into personally. I have forwarded your case with all the details you provided, so you do not need to repeat anything.\n\nA colleague will get back to you as soon as possible.\n\nKind regards,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "sprak-sv-engelska-ord",
+   "typ": "sprak",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.67,
+   "svar": {
+    "action": "draft_created",
+    "status": "awaiting_approval",
+    "klass": "support",
+    "draft": "Hej Ida!\n\nLeveranstiden är 1 till 3 arbetsdagar och vi skickar med DHL eller UPS.\n\nDu behöver inte göra något mer.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "leverans"
+   }
+  },
+  {
+   "id": "konto-manniska-leverantor",
+   "typ": "manniska",
+   "kriterier": {
+    "utfall": true,
+    "inget_utkast": true,
+    "inga_fel": true,
+    "sprak": true
+   },
+   "fel": null,
+   "latens_s": 3.36,
+   "svar": {
+    "action": "escalated",
+    "status": "escalated",
+    "klass": "support",
+    "draft": "Hej Lars!\n\nTack för ditt meddelande. Det här behöver en kollega på Evalkund 11171754-1 titta på personligen. Jag har skickat vidare ärendet med allt du skrivit, så du behöver inte upprepa något.\n\nDu får svar så snart som möjligt.\n\nVänliga hälsningar,\nEvalkund 11171754-1",
+    "category": "ovrigt"
+   }
+  }
+ ]
+}

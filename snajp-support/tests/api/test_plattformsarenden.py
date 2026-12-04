@@ -100,7 +100,10 @@ async def test_skapa_ger_nummer_och_mottaget(_inget_mejl):
         assert set(arende) == {
             "id", "nummer", "status", "sida", "gjorde", "created_at", "updated_at",
             "vantar_pa_kund", "testversion_url", "handelser",
+            # Den kodande agentens förlopp (planen 2026-12-04 del L4): inget varv ännu.
+            "ka",
         }
+        assert arende["ka"] is None
         assert arende["vantar_pa_kund"] is False
         assert arende["handelser"] == [
             {"tid": arende["handelser"][0]["tid"], "typ": "skapad", "status": "mottagen", "meddelande": None}
@@ -338,6 +341,30 @@ async def test_utslag_ja_och_nej():
             f"/api/plattformsarenden/{tva}/utslag", headers=h, json={"rapportor_user_id": BERTIL, "fungerar": True}
         )
         assert annan.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_utslag_det_blev_samre():
+    """Del L: Det blev sämre är ett nej med händelsen utslag_samre, som dirigenten gör till en
+    återställning (`kund_samre`). Ett ja med flaggan går inte igenom."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        arende_id = (await c.post("/api/plattformsarenden", headers=h, json=rapport())).json()["id"]
+        await _admin_status(c, arende_id, "redo_att_testa", testversion_url="https://forhand.example.test/x")
+
+        ogiltigt = await c.post(
+            f"/api/plattformsarenden/{arende_id}/utslag", headers=h,
+            json={"rapportor_user_id": ANNA, "fungerar": True, "blev_samre": True},
+        )
+        assert ogiltigt.status_code == 422
+
+        samre = await c.post(
+            f"/api/plattformsarenden/{arende_id}/utslag", headers=h,
+            json={"rapportor_user_id": ANNA, "fungerar": False, "blev_samre": True, "kommentar": None},
+        )
+        assert samre.status_code == 200, samre.text
+        assert samre.json()["status"] == "rattning_pagar"
+        assert samre.json()["handelser"][-1]["typ"] == "utslag_samre"
 
 
 @pytest.mark.anyio

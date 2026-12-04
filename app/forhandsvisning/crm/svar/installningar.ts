@@ -29,7 +29,7 @@ type Autonomi = "draft" | "first_contact" | "meeting" | "auto_send";
 const BESKRIVNING: Record<Autonomi, string> = {
   draft: "Agenten researchar och skriver. Ingenting skickas förrän du tryckt skicka.",
   first_contact: "Agenten skickar första mejlet självt. Uppföljningar väntar på dig.",
-  meeting: "Agenten får driva samtalet till ett bokat möte. Uppföljningar köas fortfarande, överlämningen är inte påkopplad än.",
+  meeting: "Agenten får driva samtalet till ett bokat möte och skickar uppföljningar självt. Svar i ett samtal väntar fortfarande på dig.",
   auto_send: "Agenten skickar självt, även uppföljningar. Kräver ifylld målgrupp, produktbeskrivning och egen avsändardomän, och de tre första utskicken granskas ändå manuellt."
 };
 
@@ -105,7 +105,17 @@ const KONFIG = {
   ],
   offentlig_sektor: false,
   webbplats_kravs: true,
-  behov: ""
+  behov: "",
+  // Mötesinställningarna (planen 2026-12-04, del E och F), i moten.normalisera:s form. Ingen vald värd: ägaren.
+  moten: {
+    tidszon: "Europe/Stockholm",
+    langd_minuter: 30,
+    dagar: [0, 1, 2, 3, 4],
+    fran: "09:00",
+    till: "16:00",
+    form: "teams",
+    vard_user_id: null as string | null
+  }
 };
 
 /** Signaturen som backenden lämnar ut den: `null` när den är avstängd eller saknar namn (signatur.normalisera). */
@@ -123,7 +133,8 @@ function svarskonfig() {
     eskalering: KONFIG.eskalering,
     automation: KONFIG.automation,
     crm_synk: KONFIG.crm_synk,
-    signatur: signatur()
+    signatur: signatur(),
+    moten: KONFIG.moten
   };
 }
 
@@ -187,6 +198,10 @@ function sparaKonfig(k: Record<string, unknown>): Response {
   if (typeof k.offentlig_sektor === "boolean") KONFIG.offentlig_sektor = k.offentlig_sektor;
   if (typeof k.webbplats_kravs === "boolean") KONFIG.webbplats_kravs = k.webbplats_kravs;
   if (typeof k.behov === "string") KONFIG.behov = k.behov.trim();
+  if (k.moten && typeof k.moten === "object") {
+    const m = k.moten as Partial<typeof KONFIG.moten> & { vard_user_id?: string | null };
+    KONFIG.moten = { ...KONFIG.moten, ...m, vard_user_id: m.vard_user_id === undefined ? KONFIG.moten.vard_user_id : m.vard_user_id || null };
+  }
   return json(svarskonfig());
 }
 

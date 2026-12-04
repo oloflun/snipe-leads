@@ -53,6 +53,12 @@ OPENID_KONFIG = "https://login.botframework.com/v1/.well-known/openidconfigurati
 UTFARDARE = "https://api.botframework.com"
 SCOPE = "https://api.botframework.com/.default"
 NYCKEL_CACHE_SEKUNDER = 24 * 3600
+#: En okänd nyckel (kid) får tvinga fram en ny hämtning av Microsofts nycklar
+#: högst så här ofta. Utan spärren kunde vem som helst framkalla två anrop mot
+#: Microsoft per påhittad token. En token med en nyckel som inte finns avvisas
+#: fortfarande; en verklig rotation tas med senast efter intervallet (Bot
+#: Framework försöker igen).
+TVINGAD_HAMTNING_MIN_SEKUNDER = 300
 
 _TILLATNA_TJANSTEDOMANER = (
     ".botframework.com",
@@ -111,8 +117,10 @@ async def validera_token(auth: str, *, app_id: str, service_url: str, kanal_id: 
         raise KanalFel("Ogiltig token.") from fel
     kid = str(huvud.get("kid") or "")
     nycklar = await _signaturnycklar()
-    if kid not in nycklar:
-        # Microsoft roterar nycklar; en okänd kid kan vara en ny nyckel.
+    if kid not in nycklar and time.monotonic() - _nycklar["hamtad"] >= TVINGAD_HAMTNING_MIN_SEKUNDER:
+        # Microsoft roterar nycklar; en okänd kid kan vara en ny nyckel. Högst
+        # en ny hämtning per TVINGAD_HAMTNING_MIN_SEKUNDER: en påhittad kid får
+        # inte kunna framkalla ett anrop mot Microsoft per token.
         nycklar = await _signaturnycklar(tvinga=True)
     jwk = nycklar.get(kid)
     if jwk is None:
@@ -221,6 +229,8 @@ class Teams:
             )
         except natvakt.NatvaktError as fel:
             raise KanalFel(str(fel)) from fel
+        except Exception as fel:  # noqa: BLE001 — nätfel blir KanalFel, som hos Slack och Meta
+            raise KanalFel(f"Teams gick inte att nå ({type(fel).__name__}).") from fel
         data: dict[str, Any] = {}
         try:
             data = json.loads(svar.text or "{}")

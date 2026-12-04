@@ -181,6 +181,16 @@ def nu() -> str:
     return tid.isoformat()
 
 
+def klockan() -> datetime:
+    """Tiden nu för den som jämför mot en stämpel ur `nu()`: aldrig före den
+    senaste stämpeln. `nu()` flyttar fram tiden en mikrosekund när klockan står
+    still, så en nyss stämplad rad kan ligga strax FÖRE `datetime.now()`. På
+    Windows, där klockan tickar grovt, såg webhookens leverans då inte den
+    händelse som just köats ("dags nu" var inte dags än), och sju tester föll
+    (2026-11-30). Förbrukar ingen stämpel."""
+    return max(datetime.now(timezone.utc), _senaste_nu)
+
+
 def _ar_postgres(storage: Any) -> bool:
     return hasattr(storage, "pool") and hasattr(storage, "_scoped")
 

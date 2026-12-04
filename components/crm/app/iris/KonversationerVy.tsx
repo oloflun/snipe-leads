@@ -13,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Lankpiller, Prick, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { Meddelande, Tradhuvud, Tradlista, Tradpanel, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
-import { Konversation, Stegetikett } from "@/components/crm/app/iris/Konversation";
+import { Konversation, Stegetikett, TidForhandlas } from "@/components/crm/app/iris/Konversation";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE } from "@/lib/crm/iris/anrop";
 import {
@@ -61,7 +61,7 @@ function Bilagor({ antal }: Readonly<{ antal: number }>) {
 }
 
 /**
- * Iris konversationer (steg 4.6, `/crm/iris/konversationer`): bolagen som svarat,
+ * Iris konversationer (steg 4.6, `/dashboard/leads/konversationer`): bolagen som svarat,
  * i tråd- och inkorgsvyn (Tradvy.tsx). Listan till vänster, den öppna tråden till
  * höger och i adressen (`?trad=<id>`), så att notiserna, översikten och bolagets
  * historik kan länka hit och en omladdning landar rätt (LU-005).
@@ -78,7 +78,7 @@ function Bilagor({ antal }: Readonly<{ antal: number }>) {
  * och inkorgen i `components/snajp/Dashboard.tsx` (leadsläget); formen är
  * verktygslådans och Twentys.
  */
-export function KonversationerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KonversationerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   // Under lg står listan och tråden var för sig: tillbakaknappen och vyraden följer det.
@@ -338,7 +338,8 @@ export function KonversationerVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             onValj={(tangent) => valjTrad(r.thread_id, tangent)}
             etiketter={
               <>
-                <Stegetikett steg={r.steg} datum={r.steg === "aterkom" || r.steg === "ej_intresserad" ? r.aterkom_datum : null} />
+                <Stegetikett steg={r.steg} datum={r.steg === "aterkom" || r.steg === "ej_intresserad" ? r.aterkom_datum : null} mote={r.mote} />
+                {r.mote?.tid_forhandlas && r.steg !== "mote" ? <TidForhandlas /> : null}
                 {r.utkast ? (
                   <span className="text-[0.75rem] font-medium text-warning">
                     {r.utkast.flaggat ? text({ sv: "Utkast väntar, kontrollera", en: "Draft waiting, check it" }) : text({ sv: "Utkast väntar", en: "Draft waiting" })}
@@ -696,7 +697,7 @@ function Inkorgsmejlet({
       {konversation === null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-[0.8125rem] text-ink-muted">{text({ sv: "Ingen konversation på just den adressen.", en: "No conversation at that exact address." })}</p>
-          <Button size="sm" variant="ghost" label={text({ sv: "Öppna Leads", en: "Open Leads" })} icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/iris/leads`} />
+          <Button size="sm" variant="ghost" label={text({ sv: "Öppna Leads", en: "Open Leads" })} icon={<Icon icon={ArrowRight} size="sm" />} href={`${bas}/leads/alla`} />
         </div>
       ) : null}
     </Tradpanel>

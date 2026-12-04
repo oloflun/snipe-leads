@@ -54,24 +54,6 @@ type Arm = {
   lage: "leder" | "for_tidigt";
 };
 type Demo = string | Record<string, string> | null;
-type Besokare = {
-  prospect_id: string;
-  foretag: string;
-  kontakt: string | null;
-  erbjudande: string | null;
-  struktur: "a" | "b" | null;
-  klick: number;
-  forsta_klick: string | null;
-  senaste_klick: string | null;
-  besok: number;
-  forsta_besok: string | null;
-  senaste_besok: string | null;
-  skanner_misstankt: boolean;
-};
-type Besokssvar = {
-  besokare: Besokare[];
-  totalt: { lankar: number; klickade: number; besokta: number };
-};
 type Form = "rak" | "fraga";
 type Svar = {
   katalog: { nyckel: string; namn: string; form: Form; egen: boolean }[];
@@ -136,8 +118,8 @@ const ERBJUDANDEN: Record<string, { namn: Localized; om: Localized; exempel: Loc
       en: "A few places and a price that will not be offered again, with an honest reason."
     },
     exempel: {
-      sv: "Till exempel: 20 företag i en pilot, tre månader utan kostnad, sedan 50 % rabatt för den som stannar.",
-      en: "For example: 20 companies in a pilot, three months free of charge, then 50% off for those who stay."
+      sv: "Till exempel: 20 företag i en pilot, två månader utan kostnad, sedan 50 % rabatt för den som stannar.",
+      en: "For example: 20 companies in a pilot, two months free of charge, then 50% off for those who stay."
     }
   }
 };
@@ -172,8 +154,8 @@ const T = {
   namn: { sv: "Erbjudandets namn", en: "Name of the offer" },
   form: { sv: "Mejlets form", en: "Email form" },
   egetExempel: {
-    sv: "Beskriv erbjudandet med era ord: vad de får, vad det kostar och vad de gör för att få det. Till exempel: Tre månader utan kostnad, sedan 50 % rabatt. Handling: demo på er sajt, eller ett svar så bokar vi en genomgång.",
-    en: "Describe the offer in your own words: what they get, what it costs and what they do to get it. For example: Three months free of charge, then 50% off. Action: a demo on your site, or a reply and we book a walkthrough."
+    sv: "Beskriv erbjudandet med era ord: vad de får, vad det kostar och vad de gör för att få det. Till exempel: Två månader utan kostnad, sedan 50 % rabatt. Handling: demo på er sajt, eller ett svar så bokar vi en genomgång.",
+    en: "Describe the offer in your own words: what they get, what it costs and what they do to get it. For example: Two months free of charge, then 50% off. Action: a demo on your site, or a reply and we book a walkthrough."
   },
   laggTill: { sv: "Lägg till erbjudande", en: "Add offer" },
   taBort: { sv: "Ta bort", en: "Remove" },
@@ -198,8 +180,8 @@ const T = {
   forsokIgen: { sv: "Försök igen", en: "Try again" },
   demoRubrik: { sv: "Demolänk", en: "Demo link" },
   demoOm: {
-    sv: "Läggs sist i varje utkast, en rad under texten: ”Länk till vår demo, där du kan se hur det fungerar och testa mot ert företag:”. Varje mottagare får en egen spårad länk, så att ni ser vilka som klickat och vilka som faktiskt besökt demon. Tomt fält = ingen demolänk.",
-    en: "Added last in every draft, one line below the text: “Here is a link to our demo, where you can see how it works and test it on your company:”. Every recipient gets their own tracked link, so you can see who clicked and who actually visited the demo. Empty field = no demo link."
+    sv: "Läggs sist i varje utkast, en rad under texten: ”Länk till vår demo, där du kan se hur det fungerar och testa mot ert företag:”. Varje mottagare får en egen spårad länk. Tomt fält = ingen demolänk.",
+    en: "Added last in every draft, one line below the text: “Here is a link to our demo, where you can see how it works and test it on your company:”. Every recipient gets their own tracked link. Empty field = no demo link."
   },
   demoAlla: { sv: "Demons adress", en: "Demo address" },
   demoFor: { sv: "Demons adress för", en: "Demo address for" },
@@ -587,7 +569,9 @@ export function IrisErbjudanden() {
       </div>
 
       <Strukturer resultat={data.resultat} />
-      <DemoBesokare />
+      {/* Demolänkens klick och besök visas bara i Admin-översikten (SEC-08, Antons beslut
+          2026-11-29). Kundvägen GET /leads/demobesok som listan här läste är borttagen, och
+          /leads/erbjudanden bär inte längre klick och besök per arm. */}
     </section>
   );
 }
@@ -596,7 +580,6 @@ export function IrisErbjudanden() {
 function Matt({ arm }: Readonly<{ arm: Arm }>) {
   const { text } = useLocale();
   const avSvar = (andel: number | null | undefined) => `${procent(andel)} ${text(T.avSvar)}`;
-  const avSkickade = (andel: number | null | undefined) => `${procent(andel)} ${text(T.avSkickade)}`;
   return (
     <p className={cn(meta, "flex flex-wrap gap-x-4 gap-y-1")}>
       <span>
@@ -616,12 +599,6 @@ function Matt({ arm }: Readonly<{ arm: Arm }>) {
       </span>
       <span>
         {text(T.kanske)} {arm.kanske ?? 0} ({avSvar(arm.kanske_andel)})
-      </span>
-      <span>
-        {text(T.klick)} {arm.klick ?? 0} ({avSkickade(arm.klick_andel)})
-      </span>
-      <span>
-        {text(T.besok)} {arm.besok ?? 0} ({avSkickade(arm.besok_andel)})
       </span>
       <span>
         {text(T.positiva)} {arm.positiva} ({procent(arm.positiv_andel)})
@@ -644,8 +621,6 @@ const STRUKTURKOLUMNER: { nyckel: string; rubrik: Localized; varde: (s: Arm) => 
   { nyckel: "ja", rubrik: T.ja, varde: (s) => `${s.ja ?? 0} (${procent(s.ja_andel)})` },
   { nyckel: "nej", rubrik: T.nej, varde: (s) => `${s.nej ?? 0} (${procent(s.nej_andel)})` },
   { nyckel: "kanske", rubrik: T.kanske, varde: (s) => `${s.kanske ?? 0} (${procent(s.kanske_andel)})` },
-  { nyckel: "klick", rubrik: T.klick, varde: (s) => `${s.klick ?? 0} (${procent(s.klick_andel)})` },
-  { nyckel: "besok", rubrik: T.besok, varde: (s) => `${s.besok ?? 0} (${procent(s.besok_andel)})` },
   { nyckel: "moten", rubrik: T.moten, varde: (s) => String(s.moten) }
 ];
 
@@ -708,121 +683,6 @@ function Strukturer({ resultat }: Readonly<{ resultat: Svar["resultat"] }>) {
         </div>
       ) : (
         <p className={meta}>{text(T.ingenStruktur)}</p>
-      )}
-    </section>
-  );
-}
-
-const SYNLIGA_BESOKARE = 25;
-
-/** Vilka som klickat på demolänken och vilka som faktiskt besökt demon. */
-function DemoBesokare() {
-  const { text, locale } = useLocale();
-  const [svar, setSvar] = useState<Besokssvar | null>(null);
-  const [fel, setFel] = useState<string | null>(null);
-  const [alla, setAlla] = useState(false);
-
-  useEffect(() => {
-    leadsAnrop<Besokssvar>("/leads/demobesok")
-      .then(setSvar)
-      .catch((orsak) => setFel(felmeddelande(orsak)));
-  }, []);
-
-  const datum = (iso: string | null) => {
-    if (!iso) return "–";
-    try {
-      return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "sv-SE", {
-        dateStyle: "short",
-        timeStyle: "short"
-      }).format(new Date(iso));
-    } catch {
-      return iso;
-    }
-  };
-
-  const besokare = svar?.besokare ?? [];
-  const synliga = alla ? besokare : besokare.slice(0, SYNLIGA_BESOKARE);
-
-  return (
-    <section aria-labelledby="iris-demobesok-rubrik" className="grid gap-3">
-      <div>
-        <h3 id="iris-demobesok-rubrik" className="text-[1rem] font-semibold text-ink">
-          {text(T.besokRubrik)}
-        </h3>
-        <p className="mt-1 max-w-[62ch] text-[0.9375rem] leading-6 text-ink-muted">{text(T.besokOm)}</p>
-        {svar ? (
-          <p className={cn(meta, "mt-1")}>
-            {text(T.totalt)} {svar.totalt.lankar}, {svar.totalt.klickade} {text(T.klickade)},{" "}
-            {svar.totalt.besokta} {text(T.besokta)}
-          </p>
-        ) : null}
-      </div>
-      {fel ? (
-        <p role="alert" className="max-w-[62ch] text-[0.9375rem] text-danger">
-          {text(T.besokFel)} {fel}
-        </p>
-      ) : svar === null ? (
-        <div className="h-24 animate-pulse rounded-card bg-ink/[0.055]" aria-busy="true" />
-      ) : besokare.length === 0 ? (
-        <p className={meta}>{text(T.besokTomt)}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] border-collapse text-left text-[0.9375rem]">
-            <thead>
-              <tr className="border-b border-ink/15">
-                <th scope="col" className={cn(etikett, cell)}>
-                  {text(T.foretag)}
-                </th>
-                <th scope="col" className={cn(etikett, cell)}>
-                  {text(T.kontakt)}
-                </th>
-                <th scope="col" className={cn(etikett, cell)}>
-                  {text(T.strukturErbjudande)}
-                </th>
-                <th scope="col" className={cn(etikett, cell)}>
-                  {text(T.senastKlick)}
-                </th>
-                <th scope="col" className={cn(etikett, cell)}>
-                  {text(T.lage)}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {synliga.map((b) => (
-                <tr key={b.prospect_id} className="border-b border-ink/10 align-top">
-                  <th scope="row" className={cn(cell, "font-medium text-ink")}>
-                    {b.foretag}
-                  </th>
-                  <td className={cn(cell, "text-ink-muted")}>{b.kontakt ?? "–"}</td>
-                  <td className={cn(cell, "text-ink-muted")}>
-                    {b.struktur ? b.struktur.toUpperCase() : "–"}
-                    {b.erbjudande ? ` / ${b.erbjudande}` : ""}
-                  </td>
-                  <td className={cn(cell, "tabular-nums text-ink-muted")}>
-                    {datum(b.senaste_klick)} ({b.klick})
-                  </td>
-                  <td className={cell}>
-                    {b.besok > 0 ? (
-                      <span className="font-semibold text-ink">
-                        {text(T.besokt)} {datum(b.senaste_besok)}
-                      </span>
-                    ) : (
-                      <span className="text-ink-muted">
-                        {text(T.baraKlick)}
-                        {b.skanner_misstankt ? `, ${text(T.skanner)}` : ""}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!alla && besokare.length > SYNLIGA_BESOKARE ? (
-            <button type="button" onClick={() => setAlla(true)} className={cn(btnSecondary, btnLiten, "mt-3")}>
-              {text(T.visaFler)} ({besokare.length})
-            </button>
-          ) : null}
-        </div>
       )}
     </section>
   );

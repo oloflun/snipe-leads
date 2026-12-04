@@ -17,6 +17,7 @@
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och bara här.
  * Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Affarskalla, Affarskontextfalt, Artikel, Forslag, Skanning } from "@/lib/crm/foretaget";
 
 const nu = Date.now();
@@ -28,7 +29,9 @@ function json(kropp: unknown, status = 200) {
 
 const vanta = (svar: () => Response, ms = 260) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
 
-const lage = (nyckel: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(nyckel));
+/** Testlägena i adressen (tomma listor, fel som går att se). Aldrig i den publika demon (/demo): där visas bara exempeldatan. */
+const lage = (nyckel: string) =>
+  typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
 
 let lopnr = 100;
 const nyttId = (prefix: string) => `${prefix}-0000-4000-8000-${String(lopnr++).padStart(12, "0")}`;
@@ -81,7 +84,7 @@ const ARTIKLAR_EXEMPEL: Artikel[] = [
   {
     id: "a1000000-0000-4000-8000-000000000005",
     title: "Kampanj hösten 2026",
-    content: "Exempel: Under hösten ingår tre månader utan månadsavgift för nya kunder som tecknar växel och minst fem mobilabonnemang.",
+    content: "Exempel: Under hösten ingår två månader utan månadsavgift för nya kunder som tecknar växel och minst fem mobilabonnemang.",
     category: "salj",
     source_url: null,
     giltig_till: "2026-10-31",
@@ -254,7 +257,7 @@ let rostversioner = [
 let affarskontext: Affarskontextfalt = {
   product: "Exempel: Telefoni och molnväxel för mindre bolag, med svensk support och utan bindningstid.",
   target_audience: "Exempel: Bolag med 5 till 50 anställda i Norrland, framför allt VD och kontorschef.",
-  offer: "Exempel: Tre månader utan månadsavgift och hjälp med nummerflytten.",
+  offer: "Exempel: Två månader utan månadsavgift och hjälp med nummerflytten.",
   cta: "Exempel: Ett kort samtal om nuvarande lösning."
 };
 
@@ -269,7 +272,7 @@ export const FORHANDS_AFFARSKALLA: Affarskalla = {
     if (!produkt) return { success: false, error: "Skriv en rad om vad ni säljer. Det är det agenterna ska sälja." };
     affarskontext = { product: produkt, target_audience: falt.target_audience.trim(), offer: falt.offer.trim() || produkt, cta: falt.cta.trim() };
     // `?agenter=nere`: raden sparas men agenterna nås inte (IN-023), som när backenden kallstartar.
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("agenter") === "nere") {
+    if (lage("agenter") === "nere") {
       return { success: true, varning: "Sparat i arbetsytan. Agenterna kunde inte nås just nu och läser texten vid nästa försök." };
     }
     return { success: true };

@@ -191,16 +191,17 @@ async function startsidaFor(userId: string | null, nextPath: string): Promise<st
   }
   const { isPlatformAdmin, saknarKravdTvafaktor } = await import("@/lib/auth/admin");
   if (!(await isPlatformAdmin(userId))) {
-    // Växlingen (steg 6.1, lib/vaxling.ts): en kund vars arbetsyta flyttats till
-    // Snajp CRM landar där direkt. Med CRM_FOR_KUNDER av är svaret /dashboard.
-    const { startsidaForKund } = await import("@/lib/vaxling-server");
-    return startsidaForKund(userId);
+    // `/dashboard` leder till översikten i det nya gränssnittet (steg 7), och till
+    // dagens arbetsyta med nödbromsen dragen (lib/crm/omdirigering.ts).
+    return "/dashboard";
   }
   // Med tvånget påslaget (TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN) har en admin
   // utan tvåfaktor ingen adminrätt förrän inrullningen är gjord.
   if (await saknarKravdTvafaktor(userId)) {
     return "/settings/tvafaktor";
   }
+  // Adminens startsida är Admin-översikten på /admin (steg 7: det nya gränssnittet,
+  // med nödbromsen dagens adminyta). Ett uttryckligt `next` under /admin står kvar.
   return tillAdmin ? nextPath : "/admin";
 }
 
@@ -511,10 +512,23 @@ export async function signInWithOAuth(
 
   // Servern får aldrig följa redirecten själv — klienten ska navigera dit,
   // annars hamnar användaren hos providern i en fetch utan webbläsare.
-  return {
-    success: true,
-    url: `/api/auth/signin/${providerId}?callbackUrl=${encodeURIComponent(sakerNasta(nextPath))}`
-  };
+  //
+  // Adressen räknas ut av Auth.js själv (`signIn` med `redirect: false`), som
+  // gör POST-anropet internt, sätter state- och PKCE-kakorna och svarar med
+  // leverantörens inloggningsadress. Förut svarade åtgärden med
+  // `/api/auth/signin/<provider>` som klienten öppnade med GET, och Auth.js
+  // 5 tar inte emot en leverantörsinloggning med GET: den gick till
+  // `/login?error=Configuration` och kunden kom aldrig till Google eller
+  // Microsoft (verifieringen 2026-12-03, lib/auth/oauth-inloggning.test.ts).
+  try {
+    const url = await signIn(providerId, { redirectTo: sakerNasta(nextPath), redirect: false });
+    return typeof url === "string" && url ? { success: true, url } : { success: false };
+  } catch (fel) {
+    // Leverantören svarar inte (discovery) eller konfigurationen är fel. Klienten
+    // visar sin egen tvåspråkiga mening när `error` saknas.
+    console.error("OAuth-inloggningen kunde inte startas", fel instanceof Error ? fel.name : typeof fel);
+    return { success: false };
+  }
 }
 
 /**

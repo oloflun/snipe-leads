@@ -10,14 +10,19 @@
  * - `PUT    /leads/queue/{id}`, `POST /leads/queue/{id}/approve`, `/reject`
  * - `POST   /leads/uppfoljningar/skapa`, `PUT /leads/config`
  *
- * Webbgrinden: utan `?webb=1` i sidans adress saknas `webbrevision` i varje svar,
- * som när backenden (webbpool.dolj) döljer bedömningen för en kund. Med `?webb=1`
- * bär raderna den, som hos en webbyrå.
+ * Den hemliga bedömningen finns inte här: fälten läggs till av svar/webbforhand.ts
+ * genom registret i svar/forhandstillagg.ts, som bara förhandsvisningen hämtar och
+ * aldrig den publika demon (/demo). I demon finns varken datan eller fälten.
  *
  * Påhittade bolag, personer och adresser (domänen .test, numren 070-174 06 xx),
  * märkta som exempel här och bara här. Skrivningar ändrar datan tills sidan
  * laddas om, så att flödet går att följa.
  */
+
+import type { Mote } from "@/lib/leads/mote";
+import { FORHANDSTILLAGG } from "./forhandstillagg";
+import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
+import { webbesokFor } from "./webblank";
 
 export type Rad = {
   id: string;
@@ -44,7 +49,6 @@ export type Rad = {
   arkiverad_at: string | null;
   pafylld: boolean;
   pafylld_skal: string | null;
-  webbrevision: { modernitet: number; brister: string[]; layout_era: string; pagespeed: { mobil: { prestanda: number; lcp_s: number } } } | null;
   // Utkastets härledda läge (utkaststatus.harled) och det förhandsvisningen behöver för texten.
   utkast_status: string;
   utkast_skal: string | null;
@@ -56,57 +60,15 @@ export type Rad = {
   /** När ett pågående jobb (research eller utkast) blir klart, i ms sedan epoken. */
   klart_vid: number | null;
   jobb: "research" | "utkast" | null;
+  /** Den som svarade senast när det inte är kontakten (fel 4, migration 175): trådens svarsadress. */
+  svarade_senast?: { namn: string | null; epost: string } | null;
+  /** Leadets möte (planen 2026-12-04, del E): under status i panelen, kortet i tråden. */
+  mote?: Mote | null;
 };
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
 
-// Exempel: inga riktiga bolag.
-const BOLAG = [
-  ["Exempelbolaget AB", "Umeå", "Kim Exempel", "VD"],
-  ["Hittepå Bygg AB", "Göteborg", "Robin Prov", "Ägare"],
-  ["Låtsas Logistik AB", "Halmstad", null, null],
-  ["Attrapp Energi AB", "Luleå", "Alex Test", "Driftchef"],
-  ["Skissad Verkstad AB", "Örebro", "Sam Påhittsson", "VD"],
-  ["Modellverket AB", "Uppsala", null, null],
-  ["Prototyp Livsmedel AB", "Malmö", "Noor Exempeldotter", "Inköpschef"],
-  ["Kuliss Event AB", "Stockholm", "Viktor Provström", "VD"],
-  ["Övningsbolaget AB", "Umeå", "Elin Testberg", "Ekonomichef"],
-  ["Mockup Mode AB", "Göteborg", null, null],
-  ["Skenet Konsult AB", "Stockholm", "Jonas Skisslund", "Delägare"],
-  ["Testgränd Fastigheter AB", "Uppsala", "Maja Låtsasson", "VD"],
-  ["Utkast Arkitekter AB", "Luleå", "Ola Modellén", "Kontorschef"],
-  ["Dummy Transport AB", "Halmstad", null, null],
-  ["Nordisk Påhitt AB", "Umeå", "Sara Attrappius", "VD"],
-  ["Fiktiv Telefoni AB", "Malmö", "Karim Utkastare", "IT-ansvarig"],
-  ["Provkörning Media AB", "Örebro", "Linnea Exempelsson", "VD"],
-  ["Skenbar Redovisning AB", "Stockholm", "Erik Påhittsdotter", "Ägare"],
-  ["Kulissbygg Norr AB", "Luleå", "Anna Provström", "VD"],
-  ["Hittepå Måleri AB", "Göteborg", null, null],
-  ["Låtsas Café AB", "Uppsala", "Johan Testberg", "Ägare"],
-  ["Attrapp Tryck AB", "Umeå", "Kim Skisslund", "VD"],
-  ["Modell Städ AB", "Halmstad", "Robin Låtsasson", "VD"],
-  ["Exempel Elteknik AB", "Örebro", "Alex Modellén", "Ägare"],
-  ["Prototyp Plåt AB", "Malmö", null, null],
-  ["Skiss Snickeri AB", "Luleå", "Sam Attrappius", "VD"],
-  ["Påhitt Juridik AB", "Stockholm", "Noor Utkastare", "Delägare"],
-  ["Övning Bilvård AB", "Göteborg", "Viktor Exempelsson", "VD"],
-  ["Dummy Däck AB", "Umeå", "Elin Påhittsdotter", "Ägare"],
-  ["Mockup Möbler AB", "Uppsala", null, null],
-  ["Fiktiv Frakt AB", "Halmstad", "Jonas Provström", "VD"],
-  ["Skenbar Säkerhet AB", "Örebro", "Maja Testberg", "VD"],
-  ["Testvägen Måleri AB", "Malmö", "Ola Skisslund", "Ägare"]
-] as const;
-
-const MOTIVERINGAR = [
-  "Bolaget öppnar ett nytt kontor i vår och söker leverantör för telefoni. Storleken passar er målgrupp.",
-  "Växande bolag med tolv anställda och en egen säljavdelning. De nämner kundservice som ett fokusområde.",
-  "Familjeföretag i tredje generation med kontor i två städer. Inga tecken på en befintlig leverantör.",
-  "Har nyligen anställt en driftchef och annonserar efter fler tekniker.",
-  "Passar på bransch och storlek. Webbplatsen beskriver ett behov av bättre kundkontakt.",
-  "Bolaget har vuxit snabbt de senaste två åren och har öppnat en ny filial."
-];
-const BRISTER = ["Liten text i menyn", "Ingen mobilanpassning", "Bilderna laddar långsamt", "Kontaktuppgifter syns inte på startsidan", "Föråldrad layout med tabeller"];
 
 const ascii = (s: string) => s.toLowerCase().replace(/[åä]/g, "a").replace(/ö/g, "o").replace(/é/g, "e").replace(/[^a-z]+/g, "");
 
@@ -119,7 +81,8 @@ function rad(i: number): Rad {
   const bedomd = status !== "researching";
   const harMejl = kontakt !== null || i % 2 === 0;
   const utkast = !bedomd ? "saknas" : i % 7 === 3 ? "stoppat" : i % 5 === 2 ? "saknas" : i % 9 === 4 ? "avvisat" : "vantar";
-  const forman = kontakt ? kontakt.split(" ")[0] : null;
+  // Handskrivet per bolag (svar/iris-utkast.ts): signalen bär bedömningen och utkastets ingång.
+  const eget = exempelutkast(namn);
   return {
     id: `00000000-0000-4000-8000-${String(100000000000 + i).slice(-12)}`,
     company_name: namn,
@@ -140,22 +103,18 @@ function rad(i: number): Rad {
     orgnr: `55990${String(10000 + i * 137).slice(-5)}`,
     sni: i % 2 ? "43341" : "62010",
     anstallda: 3 + ((i * 11) % 60),
-    motivering: bedomd ? MOTIVERINGAR[i % MOTIVERINGAR.length] : null,
+    motivering: bedomd ? eget.signal : null,
     disqualifiers: null,
     arkiverad_at: null,
     pafylld: i === 14,
     pafylld_skal: i === 14 ? "c" : null,
-    webbrevision: utanSajt ? null : { modernitet: 1 + ((i * 3) % 10), brister: [BRISTER[i % BRISTER.length]], layout_era: i % 2 ? "tabeller" : "tidig responsiv", pagespeed: { mobil: { prestanda: 30 + ((i * 13) % 60), lcp_s: 2 + ((i * 7) % 60) / 10 } } },
     utkast_status: utkast,
     utkast_skal: utkast === "stoppat" ? "Mottagarens domän saknar MX-post." : utkast === "avvisat" ? null : null,
     queue_item_id: utkast === "vantar" || utkast === "stoppat" ? `00000000-0000-4000-9000-${String(100000000000 + i).slice(-12)}` : null,
     skickas_tidigast: null,
     skickat_at: null,
-    amne: utkast === "saknas" ? null : `Telefonin hos ${namn.replace(/ AB$/, "")}`,
-    brodtext:
-      utkast === "saknas"
-        ? null
-        : `Hej${forman ? ` ${forman}` : ""},\n\nJag såg att ni på ${namn.replace(/ AB$/, "")} växer i ${ort}. Många bolag i er storlek samlar växel och mobiler hos en leverantör när de öppnar nya kontor.\n\nVill du att jag skickar ett förslag som passar er?`,
+    amne: utkast === "saknas" ? null : eget.amne,
+    brodtext: utkast === "saknas" ? null : eget.brodtext,
     klart_vid: i === 0 ? nu + 15_000 : null,
     jobb: i === 0 ? "research" : null
   };
@@ -164,6 +123,9 @@ function rad(i: number): Rad {
 export const RADER: Rad[] = Array.from({ length: BOLAG.length }, (_, i) => rad(i));
 // Kontaktade: står inte i Att bearbeta (de bor under Skickat), men syns i bolagets panel och sök.
 for (const i of [8, 16]) Object.assign(RADER[i], { status: "contacted", utkast_status: "skickat", skickat_at: iso(30 + i), queue_item_id: null });
+// Två personer i en tråd (fel 4): kontakten är bolagets info-adress, och en kollega har svarat.
+// Konversationen (svar/konversationer.ts) visar hennes namn, och leadets panel raden Svarade senast.
+Object.assign(RADER[2], { svarade_senast: { namn: "Sara Prov", epost: `sara.prov@${(RADER[2].contact_email ?? "@latsaslogistik.test").split("@")[1]}` } });
 // Ett godkänt utkast väntar på sändfönstret: det räknas som skickat för kunden och står inte i listan.
 Object.assign(RADER[10], { utkast_status: "godkant", skickas_tidigast: new Date(nu + 15 * 36e5).toISOString() });
 // Bortvalda (nivå C, LR-050).
@@ -172,6 +134,30 @@ for (const i of [19, 22, 25]) {
 }
 // Arkiverade (LR-051).
 for (const i of [12, 27]) Object.assign(RADER[i], { arkiverad_at: iso(20 + i) });
+
+// Mötet som post (planen 2026-12-04, del E). Tiden ligger dagar framåt, i svensk vintertid (+1), och
+// alltid på en vardag inom mötestiderna (9 till 16): en lördag eller söndag flyttas till måndagen.
+const framtid = (dagar: number, timme: number, minut = 0) => {
+  const d = new Date(nu + dagar * 864e5);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() + 864e5);
+  d.setUTCHours(timme - 1, minut, 0, 0);
+  return d.toISOString();
+};
+const motesbas = { tidszon: "Europe/Stockholm", bekraftat_genom: null, tid_forhandlas: false } as const;
+// Bekräftat: prospektets fönster, och vår tid inom det gick ut med kalenderfilen.
+Object.assign(RADER[13], {
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000013", lage: "bekraftad", start: framtid(2, 10), slut: framtid(2, 10, 30), form: "teams", deltagare_namn: RADER[13].contact_name, bekraftat_genom: "fonster" }
+});
+// Tid förhandlas: ett ja utan tid, Iris har föreslagit tider som väntar på ditt ja.
+Object.assign(RADER[8], {
+  status: "replied",
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000008", lage: "forhandlas", start: null, slut: null, form: "oklar", deltagare_namn: RADER[8].contact_name, tid_forhandlas: true }
+});
+// Ett äldre lead i Möte bokat utan tid (beslut 5): delsiffran i talet Möten bokade.
+Object.assign(RADER[11], {
+  status: "meeting",
+  mote: { ...motesbas, id: "00000000-0000-4000-b100-000000000011", lage: "utan_tid", start: null, slut: null, form: "oklar", deltagare_namn: RADER[11].contact_name, bekraftat_genom: "manuell" }
+});
 
 const TIDSLINJE: Record<string, { typ: string; nar: string; rubrik: string; text: string | null; id: string | null; klar: boolean | null }[]> = {};
 const UPPGIFTER: { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean }[] = [
@@ -193,24 +179,32 @@ function tidslinje(r: Rad) {
     ...UPPGIFTER.filter((u) => u.prospect_id === r.id).map((u) => ({ typ: "uppgift", nar: iso(5), rubrik: u.titel, text: u.forfaller, id: u.id, klar: u.klar })),
     { typ: "skapad", nar: r.created_at, rubrik: r.company_name, text: null, id: null, klar: null }
   ];
-  return [...egna, ...bas].sort((a, b) => (a.nar < b.nar ? 1 : -1));
+  // Besöken på kundens webbplats (tillägget Spårad webbplatslänk, svar/webblank.ts); tomt utan tillägget och i demon.
+  return [...egna, ...webbesokFor(r.id), ...bas].sort((a, b) => (a.nar < b.nar ? 1 : -1));
 }
+
+/**
+ * Utkasten för bolag utanför BOLAG: de som en körning startad i förhandsvisningen
+ * eller demon hittar (svar/korningsbolag.ts lägger dem här när de skapas).
+ */
+export const EGNA_UTKAST = new Map<string, Exempelutkast>();
+const utkastFor = (namn: string): Exempelutkast => exempelutkast(namn) ?? EGNA_UTKAST.get(namn)!;
 
 /** Gör färdigt ett jobb som hunnit bli klart (research eller utkast), som jobbkön hade gjort. */
 export function framat() {
   for (const r of RADER) {
     if (!r.klart_vid || r.klart_vid > Date.now()) continue;
     if (r.jobb === "research") {
-      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: MOTIVERINGAR[0], senaste_handelse_at: new Date().toISOString() });
+      Object.assign(r, { status: "new", niva: "A", qualified: true, score_total: 81, motivering: utkastFor(r.company_name).signal, senaste_handelse_at: new Date().toISOString() });
     }
     if (r.jobb === "research" || r.jobb === "utkast") {
-      const forman = r.contact_name?.split(" ")[0];
+      const eget = utkastFor(r.company_name);
       Object.assign(r, {
         utkast_status: "vantar",
         utkast_skal: null,
         queue_item_id: nyttId("9000"),
-        amne: `Telefonin hos ${r.company_name.replace(/ AB$/, "")}`,
-        brodtext: `Hej${forman ? ` ${forman}` : ""},\n\nJag läste om ${r.company_name.replace(/ AB$/, "")} och er nya satsning i ${r.ort}. Får jag visa hur andra i er storlek samlat telefonin?\n\nKan det vara intressant?`
+        amne: eget.amne,
+        brodtext: eget.brodtext
       });
     }
     r.klart_vid = null;
@@ -218,9 +212,7 @@ export function framat() {
   }
 }
 
-const webbSynlig = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("webb") === "1";
-
-/** Det listläget bär per rad (listvy.listrad): tomma fält utelämnas, bedömningen bara när den får synas. */
+/** Det listläget bär per rad (listvy.listrad): tomma fält utelämnas; förhandsvisningens extra fält bara via registret. */
 function listrad(r: Rad): Record<string, unknown> {
   const ut: Record<string, unknown> = {};
   const status = r.jobb === "research" ? "researching" : r.status;
@@ -251,13 +243,13 @@ function listrad(r: Rad): Record<string, unknown> {
   for (const [k, v] of Object.entries(fullt)) if (v != null) ut[k] = v;
   if (r.motivering) ut.motivering = r.motivering.split(/(?<=[.!?])\s/)[0];
   if (r.disqualifiers?.length) ut.disqualifiers = [r.disqualifiers[0]];
-  if (webbSynlig() && r.webbrevision) ut.webbrevision = { modernitet: r.webbrevision.modernitet, brister: r.webbrevision.brister.slice(0, 1) };
+  Object.assign(ut, FORHANDSTILLAGG.listrad?.(r.id) ?? {});
   return ut;
 }
 
-/** Hela prospektet (get_prospect): webbfälten bara när de får synas. */
+/** Hela prospektet (get_prospect): förhandsvisningens extra fält bara via registret. */
 function heltProspekt(r: Rad): Record<string, unknown> {
-  const { amne: _a, brodtext: _b, klart_vid: _k, jobb, webbrevision, ...resten } = r;
+  const { amne: _a, brodtext: _b, klart_vid: _k, jobb, ...resten } = r;
   return {
     ...resten,
     status: jobb === "research" ? "researching" : r.status,
@@ -270,7 +262,7 @@ function heltProspekt(r: Rad): Record<string, unknown> {
         ]
       : [],
     jev: r.niva ? { triage: { fit: r.niva === "A" ? 2.6 : 1.8, skulle_falla: r.niva === "C", fall_skal: r.niva === "C" ? ["för litet"] : [], stodrad: "Vi växer och söker fler kollegor." }, klassning: { sannolikhet: r.niva === "A" ? 0.71 : 0.44, trafikniva: r.niva === "A" ? "hog" : "medel" } } : null,
-    ...(webbSynlig() && webbrevision ? { webbrevision, webbniva: webbrevision.modernitet <= 2 ? "akut" : webbrevision.modernitet <= 5 ? "dalig" : webbrevision.modernitet <= 8 ? "bra" : "mycket_bra" } : {})
+    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {})
   };
 }
 
@@ -284,6 +276,10 @@ const synlig = (r: Rad, bortvalda: boolean, arkiverade: boolean) => {
   const bortvald = (r.niva === "C" || r.qualified === false) && !r.pafylld;
   return bortvald === bortvalda;
 };
+
+/** Raderna listan visar (inte bortvalda, inte arkiverade). Översiktens fördelning räknar på samma
+ *  rader (svar/oversikt.ts), som backenden gör (listvy.synliga). */
+export const aktivaRader = (): Rad[] => RADER.filter((r) => synlig(r, false, false));
 
 /** Svarar på Iris-vägarna, och `null` för allt annat. */
 export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | null {

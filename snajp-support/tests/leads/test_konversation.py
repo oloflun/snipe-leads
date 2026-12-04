@@ -328,3 +328,23 @@ async def test_generering_overlever_omladdning():
     assert konversation.generering([startad, fel], nu=nu) == {"pagar": False, "fel": "Stoppat", "startad_at": startad["created_at"]}
     gammal = {"typ": "generering_startad", "created_at": (nu - timedelta(minutes=30)).isoformat()}
     assert not konversation.generering([gammal], nu=nu)["pagar"]
+
+
+def test_konversationen_visar_vem_som_svarade():
+    """Fel 4 (2026-12-04): Henrik svarade i stället för Tomas, och tråden kunde
+    inte visa det. Avsändaren följer med svaret, aldrig med våra egna mejl."""
+    from app.api.leads_konversationer import _meddelande
+
+    svar = _meddelande({
+        "id": "m1", "direction": "inbound", "body": HENRIKS_SVAR, "sent_at": "2026-11-22T10:00:00+00:00",
+        "avsandare_epost": "henrik@buddy.se", "avsandare_namn": "Henrik Buddy",
+    })
+    assert svar["typ"] == "svar"
+    assert svar["avsandare_epost"] == "henrik@buddy.se" and svar["avsandare_namn"] == "Henrik Buddy"
+    vart = _meddelande({
+        "id": "m2", "direction": "outbound", "body": VART_MEJL, "sent_at": "2026-11-21T10:00:00+00:00",
+        "avsandare_epost": "fel@snajp.se",
+    })
+    assert vart["typ"] == "skickat" and vart["avsandare_epost"] is None and vart["avsandare_namn"] is None
+    aldre = _meddelande({"id": "m3", "direction": "inbound", "body": "Ja.", "sent_at": None})
+    assert aldre["avsandare_epost"] is None, "Ett svar från före migration 175 har ingen avsändare."

@@ -267,8 +267,11 @@ _SUPERLATIV = re.compile(
 _KOLONLISTA = re.compile(r"(?<!\d):\s(?!\d)[^.?!\n]*(?:,|\soch\s|\ssamt\s)")
 
 
-#: Demoraden (app/leads/demolank.py): kodens rad med den spårade länken.
-_DEMORAD = re.compile(r"^[^\n]*/prova/[A-Za-z0-9_-]{6,}[ \t]*$\n?", re.MULTILINE)
+#: Demoraden (app/leads/demolank.py): kodens rad med den spårade länken, och
+#: webbplatsraden (app/leads/webblank.py) med `snajp_besok=<token>` sist i adressen.
+_DEMORAD = re.compile(
+    r"^[^\n]*(?:/prova/[A-Za-z0-9_-]{6,}|[?&]snajp_besok=[A-Za-z0-9_-]{6,}(?:#\S*)?)[ \t]*$\n?", re.MULTILINE
+)
 
 
 def _brodtext(text: str) -> str:

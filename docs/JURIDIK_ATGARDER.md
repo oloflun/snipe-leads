@@ -86,6 +86,60 @@ Allvar: **B** blockerar första kund, **F** bör vara gjort före första kund,
 | 28 | AI-kodverktyg läser testmiljöns kunddata | Besluta policy | Ä |
 | 29 | Widgetens supportadress och interna larm går via Gmail | Byt till egen domän när integritet@ finns | Ä, sedan A |
 | 30 | Vägval för Comp AI | Välj väg | Ä |
+| 31 | Tillägget Spårad webbplatslänk (`webblank`): grund, upplysning och rollfördelning oavgjorda. Tillägget är dolt för kunderna tills det är avgjort (avsnittet nedan) | Juristfrågorna nedan, sedan text i PUB-avtalet och i kundens instruktion | Ä, sedan jurist |
+
+---
+
+## Spårad webbplatslänk (tillägget `webblank`, 2026-12-03)
+
+Byggt 2026-12-03, inte i drift för någon kund. Kedjan: `docs/crm/SPARAD-LANK.md`.
+
+**Vad som behandlas.** Kundens utskick får en länk till kundens egen sajt med en
+ogenomskinlig kod per mottagare (`?snajp_besok=<kod>`). Koden knyts i Snajps databas
+till tråden och därmed till prospektet: bolaget, kontaktpersonens namn och
+mejladress. Skriptet på kundens sajt (`public/besok.js`) skickar till Snajp när
+sidan öppnats med koden (klick) och när besökaren första gången klickar,
+skriver eller skrollar (besök), med tidpunkt, webbläsarens user agent och
+sidans origin. Ingen IP-adress sparas i databasen (driftloggarna hos Railway är
+inte granskade för det), inga kakor sätts och ingenting lagras i
+besökarens webbläsare. Utan kod i adressen gör skriptet ingenting: kundens
+övriga besökare registreras inte. Kunden ser vem som öppnat och besökt, när och
+hur många gånger. Samma uppgifter gäller Snajps egen demolänk (punkt 17), med
+skillnaden att den bara syns i Admin-översikten.
+
+**Vad som kan bära det, och som ska prövas.** Utskicken bygger i dag på
+berättigat intresse (integritetspolicyn, avsnittet om demolänken). Att
+registrera om en namngiven mottagare besökt avsändarens sajt är en ytterligare
+behandling som behöver en egen intresseavvägning. Det som talar för: B2B,
+mottagaren är kontaktperson i sin yrkesroll, inget IP, ingen profil över andra
+sajter, ingen kaka. Det som talar emot: mottagaren väntar sig sannolikt inte att
+avsändaren ser exakt när hen tittade.
+
+**Vad kunden behöver upplysa om (utkast, inte avgjort).** I utskicket: att
+länken är personlig och att avsändaren ser om den öppnats, med en väg till
+sajten utan kod. På sajten: att besök från personliga länkar i utskick
+registreras, i kundens integritetspolicy. Snajps texter i dag (integritetspolicyn
+och kaksidan, avsnitten om demolänken) beskriver bara länkar till snajp.se och
+säger att ett företag som skickar samma sorts länk är personuppgiftsansvarigt
+för registreringen. De behöver ett tillägg om att länken då kan gå direkt till
+företagets egen sajt och mätas med Snajps skript där. Den texten är inte
+skriven: den hänger på frågorna nedan.
+
+**OAVGJORT, till jurist:**
+
+1. Räcker berättigat intresse för att registrera besök per namngiven mottagare,
+   eller krävs samtycke? Ändrar det något att skriptet körs på kundens sajt?
+2. ePrivacy (LEK 9 kap. 28 §): skriptet lagrar inget och läser bara adressen,
+   men det skickar ett anrop från besökarens webbläsare till Snajp. Är det
+   "åtkomst till information i terminalutrustningen" som kräver samtycke, eller
+   faller det under undantaget för det mottagaren själv begärt?
+3. Rollerna: kunden är personuppgiftsansvarig och Snajp biträde (som för
+   utskicken)? Ska tillägget stå i PUB-avtalets Bilaga 1 som en egen behandling?
+4. Lagringstiden: händelserna gallras i dag med tråden. Räcker det, eller ska
+   de ha en kortare tid?
+5. Rätten att invända: hur stoppas registreringen för en mottagare som invänt
+   (i dag finns ingen spärr per mottagare för länken, bara Kontakta inte för
+   hela utskicket)?
 
 ---
 

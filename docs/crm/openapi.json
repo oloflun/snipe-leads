@@ -714,7 +714,8 @@
                     "customer_provided",
                     "sync",
                     "manual",
-                    "other"
+                    "other",
+                    "email_reply"
                   ],
                   "type": "string"
                 },
@@ -2572,7 +2573,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2673,7 +2674,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2826,7 +2827,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -2917,7 +2918,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 with a header row. Semicolon, comma or tab separated. Pass the connection as the query parameter `connection`."
+                "description": "A header row first. Semicolon, comma or tab separated. UTF-8, UTF-16, Windows-1252, Mac Roman and the DOS code page CP850 are all read: save the sheet as CSV as it is. Pass the connection as the query parameter `connection`."
               }
             }
           }
@@ -6231,6 +6232,128 @@
         }
       }
     },
+    "/api/crm/v1/companies/{company_id}/threads": {
+      "get": {
+        "tags": [
+          "Snajp CRM"
+        ],
+        "summary": "The company's email threads, latest first",
+        "description": "Iris conversations with the company's leads (matched like the\ntimeline) and support tickets from the company's people. Subject, last\nactivity and state; the messages are read in the conversation or the\nticket. Drafts that were never sent do not make a thread. A key with\nscopes gets no subject: it learns that a thread exists and where.",
+        "operationId": "tradar_bolag_api_crm_v1_companies__company_id__threads_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Tradar Bolag Api Crm V1 Companies  Company Id  Threads Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/v1/companies/{company_id}/meetings": {
+      "get": {
+        "tags": [
+          "Snajp CRM"
+        ],
+        "summary": "The company's meetings, upcoming first",
+        "description": "Meetings booked with the company's leads: upcoming in time order,\nthen past ones, latest first, and last those without a time. `status`\nis the meeting's state (`confirmed`, `negotiating`, `no_time` and so\non). The participant's address and the place are not included; a key\nwith scopes gets no participant name either.",
+        "operationId": "moten_bolag_api_crm_v1_companies__company_id__meetings_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Moten Bolag Api Crm V1 Companies  Company Id  Meetings Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/crm/v1/companies/{company_id}/iris": {
       "get": {
         "tags": [
@@ -8151,7 +8274,8 @@
                   "customer_provided",
                   "sync",
                   "manual",
-                  "other"
+                  "other",
+                  "email_reply"
                 ]
               },
               {
@@ -8159,7 +8283,7 @@
               }
             ],
             "title": "Source Type",
-            "description": "Where the information about the person first came from (GDPR article 14): `company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual` or `other`. Any other value is refused with `invalid_fields` (code `kalltyp_okand`). Optional: leave it out when it is not known. Not the same as `source`, which says how the record came into Snajp."
+            "description": "Where the information about the person first came from (GDPR article 14): `company_website`, `registry`, `customer_provided` (the customer gave it), `sync`, `manual`, `other` or `email_reply` (the person replied to an email from Iris). Any other value is refused with `invalid_fields` (code `kalltyp_okand`). Optional: leave it out when it is not known. Not the same as `source`, which says how the record came into Snajp."
           },
           "source_name": {
             "anyOf": [

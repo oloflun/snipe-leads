@@ -76,10 +76,10 @@ def _unikt(namn: str, tagna: set[str]) -> str:
     raise RuntimeError("för många verktyg med samma namn")  # pragma: no cover
 
 
-def _http_korare(forfragan: Any, hemligheter: dict[str, str], verktygsnamn: str) -> Korare:
+def _http_korare(forfragan: Any, hemligheter: dict[str, str], verktygsnamn: str, *, tvinga: bool = False) -> Korare:
     async def kor(argument: dict[str, Any] | None, kontext: dict[str, Any], simulera: bool) -> Verktygsresultat:
         resultat = await http_verktyg.kor(
-            forfragan, argument=argument, hemligheter=hemligheter, kontext=kontext, simulera=simulera
+            forfragan, argument=argument, hemligheter=hemligheter, kontext=kontext, simulera=simulera or tvinga
         )
         resultat.verktyg = verktygsnamn
         return resultat
@@ -88,7 +88,8 @@ def _http_korare(forfragan: Any, hemligheter: dict[str, str], verktygsnamn: str)
 
 
 def _mcp_korare(
-    konfig: McpKonfig, hemligheter: dict[str, str], verktygsnamn: str, serverns_namn: str, skrivande: bool
+    konfig: McpKonfig, hemligheter: dict[str, str], verktygsnamn: str, serverns_namn: str, skrivande: bool,
+    *, tvinga: bool = False,
 ) -> Korare:
     async def kor(argument: dict[str, Any] | None, kontext: dict[str, Any], simulera: bool) -> Verktygsresultat:
         return await mcp_klient.anropa_verktyg(
@@ -98,7 +99,7 @@ def _mcp_korare(
             serverns_namn=serverns_namn,
             argument=argument,
             skrivande=skrivande,
-            simulera=simulera,
+            simulera=simulera or tvinga,
         )
 
     return kor
@@ -125,6 +126,16 @@ def mcp_verktyget_skriver(konfig: McpKonfig, verktyg: mcp_klient.McpVerktyg) -> 
 
 async def bygg_katalog(storage: Any, tenant_id: str) -> Katalog:
     katalog = Katalog()
+    # Testläget (app/testlage.py): agentens skrivande anrop mot kundens system
+    # simuleras (samma väg som testchattens `is_test`), också för en integration
+    # som skapades innan läget fanns. Går läget inte att läsa simuleras de.
+    from .. import testlage
+
+    try:
+        tvinga = await testlage.ar_testlage(storage, tenant_id)
+    except Exception:  # noqa: BLE001 — fail closed: inga skrivande anrop
+        logger.warning("Testläget för %s gick inte att läsa; skrivande verktyg simuleras.", tenant_id)
+        tvinga = True
     try:
         rader = await lagring.lista(storage, tenant_id, bara_aktiva=True)
     except Exception:  # noqa: BLE001 — en trasig läsning får inte fälla ärendet
@@ -158,7 +169,7 @@ async def bygg_katalog(storage: Any, tenant_id: str) -> Katalog:
                         integration_id=rad["id"],
                         integration_namn=namn,
                         typ="http",
-                        kor=_http_korare(forfragan, hemligheter, verktygsnamn),
+                        kor=_http_korare(forfragan, hemligheter, verktygsnamn, tvinga=tvinga),
                     )
                 )
             continue
@@ -185,7 +196,7 @@ async def bygg_katalog(storage: Any, tenant_id: str) -> Katalog:
                     integration_id=rad["id"],
                     integration_namn=namn,
                     typ="mcp",
-                    kor=_mcp_korare(konfig, hemligheter, verktygsnamn, mv.namn, skrivande),
+                    kor=_mcp_korare(konfig, hemligheter, verktygsnamn, mv.namn, skrivande, tvinga=tvinga),
                 )
             )
     return katalog

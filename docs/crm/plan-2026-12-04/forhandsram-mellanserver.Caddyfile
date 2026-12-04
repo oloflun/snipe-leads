@@ -1,0 +1,84 @@
+# Mellanservern framför den kodande agentens förhandsmiljö (planen 2026-12-04, del L steg L8).
+#
+# STATUS: en färdig inställningsfil, INTE en driftsatt tjänst. Ingen miljö kör den i dag, och
+# brytaren KA_PA / NEXT_PUBLIC_KA_PA är av. Skriven mot Caddys dokumentation (Caddyfile, v2),
+# inte prövad mot en riktig Railway-miljö.
+#
+# Vad den är till för
+# -------------------
+# Grenens webbdel byggs i en egen Railway-miljö per ärende, utan en enda hemlighet och utan
+# backend. Den oprövade koden körs alltså, men får aldrig en nyckel och når aldrig en backend.
+# Den visas i en avgränsad ram i den vanliga appen för den kund som anmälde
+# (components/snajp/KaForhandsram.tsx), och läser kundens data genom appen
+# (lib/crm/forhandsram.ts). Den här servern står framför Next-servern i förhandsmiljön och
+# sätter reglerna som agentens kod inte själv kan ändra:
+#
+#   1. bara GET och HEAD når förhandsbygget: en skrivning, en serveråtgärd eller ett
+#      formulär stoppas här;
+#   2. förhandsbyggets egna /api-vägar nås aldrig (de skulle köras utan backend, och en
+#      ny väg i agentens gren skulle annars kunna skicka data vidare från servern);
+#   3. innehållsreglerna (CSP): sidan får bara prata med sitt eget ursprung, får bara
+#      ramas in av appen, och får inte skicka formulär, öppna ramar eller ladda kod utifrån.
+#
+# Varifrån filen kommer: från `main`, aldrig från agentens gren. Miljön byggs med grenens
+# webbdel, men den här filen (och Dockerfile-steget som startar Caddy) läses ur `main` av
+# dirigenten när miljön skapas (snajp-support/app/ka/motparter.py, RailwayHttp). Grinden
+# (scripts/ka_grind.py) spärrar dessutom docs/ och allt utanför de tillåtna mapparna.
+#
+# Miljövariabler i förhandsmiljön (vitlistan, inget annat får finnas):
+#   PORT                            Railways port, sätts av Railway
+#   NODE_ENV=production
+#   NEXT_PUBLIC_KA_PA=1             förhandsvisningen frågar ramen (lib/crm/forhandsram.ts)
+#   NEXT_PUBLIC_KA_APPENS_URSPRUNG  appens ursprung, t.ex. https://app.snajp.se
+#   KA_APPENS_URSPRUNG              samma värde, för frame-ancestors nedan
+#   NEXT_TELEMETRY_DISABLED=1
+#
+# Next-servern lyssnar på 3000 inne i behållaren; bara Caddy är exponerad.
+
+{
+	# Ingen administrationsport och ingen egen TLS: Railway terminerar TLS framför.
+	admin off
+	auto_https off
+}
+
+:{$PORT} {
+	# 1. Bara läsningar. En skrivning svarar samma besked som förhandsvisningen själv ger.
+	@skrivning not method GET HEAD
+	respond @skrivning "Sparas inte i förhandsvisningen." 405
+
+	# Next:s serveråtgärder går som POST med rubriken Next-Action; de stoppas ovan, och här
+	# en gång till om någon försöker med GET.
+	@serveratgard header Next-Action *
+	respond @serveratgard 404
+
+	# 2. Förhandsbyggets egna API-vägar finns inte. Förhandsvisningen läser genom ramen.
+	@api path /api/*
+	respond @api 404
+
+	# 3. Innehållsreglerna, på varje svar. `defer` sätter dem efter att Next svarat, så att
+	# inget svar från förhandsbygget kan ersätta dem.
+	header {
+		defer
+		# default-src och connect-src 'self': sidan pratar bara med sitt eget ursprung (statiska
+		# filer och Next:s egna sidanrop), aldrig med en annan värd. Data når sidan bara genom
+		# postMessage från appen, och kan inte skickas vidare härifrån.
+		# script-src 'unsafe-inline': Next:s inbäddade startskript. Ingen extern kod.
+		# frame-ancestors: bara appen får rama in sidan.
+		# form-action 'none', frame-src 'none', object-src 'none', base-uri 'none'.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {$KA_APPENS_URSPRUNG}"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=()"
+		Cross-Origin-Resource-Policy "same-origin"
+		# Ingen cache hos mellanliggande led: förhandsvisningen är en kunds.
+		Cache-Control "no-store"
+		-Server
+		-X-Powered-By
+	}
+
+	# Next:s egna regler tas bort på vägen ut, så att bara reglerna ovan gäller.
+	reverse_proxy 127.0.0.1:3000 {
+		header_down -Content-Security-Policy
+		header_down -X-Frame-Options
+	}
+}

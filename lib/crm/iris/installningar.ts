@@ -1,5 +1,5 @@
 /**
- * Iris inställningar i CRM:et (steg 4.5, `/crm/installningar/iris`): typerna för
+ * Iris inställningar i CRM:et (steg 4.5, `/dashboard/installningar/iris`): typerna för
  * `GET/PUT /leads/config`, `GET /leads/profil`, `GET /leads/jev/statistik` och
  * `GET /integrationer`, och anropet som behåller backendens fältfel.
  *
@@ -8,7 +8,7 @@
  * (snajp-support/app/api/leads.py:get_leads_config, put_leads_config).
  */
 import { CrmFel, type Faltfel } from "@/lib/crm/api";
-import { PROXYKODER } from "@/lib/crm/felkoder";
+import { PROXYKODER, testlagekod, testlagetext } from "@/lib/crm/felkoder";
 import type { Localized } from "@/lib/i18n";
 import type { IcpNyckel } from "@/lib/leads/icpLabels";
 
@@ -61,6 +61,46 @@ export type Signaturfalt = {
   logotyp_url?: string;
 };
 
+/** Mötesinställningarna (planen 2026-12-04, del E och F), i backendens normaliserade form (leads/moten.py). */
+export type Motesform = "teams" | "meet" | "telefon" | "besok" | "lank";
+export type Motesinstallningar = {
+  tidszon: string;
+  langd_minuter: number;
+  /** Veckodagar som Python räknar dem: måndag 0 till söndag 6. */
+  dagar: number[];
+  fran: string;
+  till: string;
+  form: Motesform;
+  /** Den som håller mötena. null = arbetsytans ägare. */
+  vard_user_id: string | null;
+};
+export const MOTESLANGDER = [15, 20, 30, 45, 60, 90] as const;
+export const MOTESFORMER: { v: Motesform; namn: Localized }[] = [
+  { v: "teams", namn: { sv: "Teams", en: "Teams" } },
+  { v: "meet", namn: { sv: "Google Meet", en: "Google Meet" } },
+  { v: "telefon", namn: { sv: "Telefon", en: "Phone" } },
+  { v: "besok", namn: { sv: "Besök", en: "In person" } },
+  { v: "lank", namn: { sv: "Egen länk", en: "Own link" } }
+];
+export const VECKODAGAR: Localized[] = [
+  { sv: "Måndag", en: "Monday" },
+  { sv: "Tisdag", en: "Tuesday" },
+  { sv: "Onsdag", en: "Wednesday" },
+  { sv: "Torsdag", en: "Thursday" },
+  { sv: "Fredag", en: "Friday" },
+  { sv: "Lördag", en: "Saturday" },
+  { sv: "Söndag", en: "Sunday" }
+];
+/** Klockslagen att välja mellan, varje halvtimme 07:00 till 19:00 (koden godtar möten mellan 7 och 19). */
+export const MOTESKLOCKSLAG: string[] = Array.from({ length: 25 }, (_, i) => {
+  const minuter = 7 * 60 + i * 30;
+  return `${String(Math.floor(minuter / 60)).padStart(2, "0")}:${minuter % 60 === 0 ? "00" : "30"}`;
+});
+
+/** `GET /kalender/vardar`: vem som kan hålla mötena. */
+export type Motesvard = { user_id: string; email: string | null; roll: string | null; kalender: string | null };
+export type Vardsvar = { vardar: Motesvard[]; vard_user_id: string | null };
+
 export type Produkt = { namn: string; nytta: string };
 export type Segment = { bransch: string; varfor: string };
 
@@ -79,6 +119,8 @@ export type Konfig = {
   offentlig_sektor: boolean;
   webbplats_kravs: boolean;
   behov: string;
+  /** Saknas i ett svar från en backend före del E. */
+  moten?: Motesinstallningar;
   options: {
     geo: { value: string; label: string }[];
     sni: { value: string; label: string }[];
@@ -100,6 +142,8 @@ export type Konfigandring = Partial<{
   offentlig_sektor: boolean;
   webbplats_kravs: boolean;
   behov: string;
+  /** `vard_user_id: ""` = arbetsytans ägare. */
+  moten: Partial<Omit<Motesinstallningar, "vard_user_id">> & { vard_user_id?: string };
 }>;
 
 /** Iris-profilen (`GET /leads/profil`, app/leads/profil.py). */
@@ -231,6 +275,9 @@ export async function installningsAnrop<T>(vag: string, init?: RequestInit): Pro
   if (svar.status === 204) return null as T;
   const kropp = (await svar.json().catch(() => null)) as (T & Felkropp) | null;
   if (svar.ok) return kropp as T;
+  // Testläget (docs/crm/TESTLAGE.md § 2.4): koppla, synka och prova svarar 403 `testlage` med en egen text (felkoder.ts).
+  const testlage = testlagetext(kropp?.detail);
+  if (testlage) throw new CrmFel(testlage, svar.status, testlagekod(kropp?.detail));
   const kod = typeof kropp?.kod === "string" ? kropp.kod : null;
   const detalj = kropp?.detail;
   const falt: Faltfel[] = [];

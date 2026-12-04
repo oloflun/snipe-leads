@@ -1,7 +1,7 @@
 # Session Log — 2026-12-03
 
 ## Session Summary
-Sebbes krav på chattwidgeten (2026-12-01) delades i tre delar. Del 1 (stabilitet) och del 2 (fylligare svar närmare frågan) är byggda och mergade till `development`. Varken del 1 eller del 2 finns i `main`. Del 2 är inte mätt med riktig modell, och del 3 (snabbare lärande) är inte påbörjad.
+Sebbes krav på chattwidgeten (2026-12-01) delades i tre delar. Del 1 (stabilitet) och del 2 (fylligare svar närmare frågan) är byggda och mergade till `development`. Båda följde med till `main` i PR 131 (`cb6f3d2b`, 2026-12-04). Del 2 är inte mätt med riktig modell, och del 3 (snabbare lärande) är inte påbörjad.
 
 ## What Changed
 
@@ -42,9 +42,8 @@ Development kör `2e8f7c7` (läst ur `/health` 2026-12-03).
 - Proven skapade 49 testärenden hos `testkund` och 30 hos `livrustning` i development. De ligger kvar.
 
 ## Open Threads
-- **Evalsviten efter del 2:** körs mot development före släpp till `main`. Den kostar omkring 17 kr, går mot evalkunderna och kräver Sebbes ok. Godkänt: minst 48 av de 50 gamla fallen, inga nya faktafel och de åtta nya fallen.
+- **Evalsviten efter del 2:** skulle ha körts före släppet till `main`, men släppet kom först. Del 2 ligger alltså i `main` utan mätning med riktig modell. Körningen kostar omkring 17 kr, går mot evalkunderna och kräver Sebbes ok. Godkänt: minst 48 av de 50 gamla fallen, inga nya faktafel och de åtta nya fallen.
 - **Dygnsbudgeten:** 2 M token räckte i provet till 49 korta eller 30 fylligare svar per kund och dygn. Förslaget är 20 M. Anton eller Sebbe beslutar.
-- **Släppet till `main`:** Antons beslut.
 - **Besökaradressen:** provet från två olika nät behöver Sebbe (planen för del 1, uppgift 14 steg 3).
 - **Livrustning i produktion:** bytet av `NEXT_PUBLIC_SNAJP_WIDGET_URL` och motsägelserna i kunskapsbasen kräver Sebbes ok.
 - **Del 3, snabbare lärande med mänskligt godkännande (INV-LEARN-001):** inte beställd än.
@@ -53,7 +52,7 @@ Development kör `2e8f7c7` (läst ur `/health` 2026-12-03).
 None this session.
 
 ## Current State After This Session
-Del 1 och 2 ligger i development. Nästa session börjar med evalsviten, om Sebbe säger ja, och skriver utfallet i `docs/PLAN-CHATT-SVAR-2026-12-03.md`. Därefter kan Anton ta ställning till `main`.
+Del 1 och 2 ligger i `development` och `main`. Nästa session börjar med evalsviten, om Sebbe säger ja, och skriver utfallet i `docs/PLAN-CHATT-SVAR-2026-12-03.md`. Faller mätningen rättas eller backas del 2 i `main`, och det är Antons beslut.
 
 <!-- session-state
 date: 2026-12-03
@@ -75,7 +74,7 @@ files_modified:
   - .github/workflows/verify.yml
   - STATUS.md
 decisions_made: 3
-open_threads: 6
+open_threads: 5
 handoffs_pending: []
 priority_changes: false
 status_updated: true

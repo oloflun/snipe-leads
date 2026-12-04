@@ -15,6 +15,8 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { KopplaInkorg } from "@/components/crm/app/installningar/inkorgar/KopplaInkorg";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { LastITestlage } from "@/components/crm/app/testlage/Last";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
 import { hamtningsutfall, inkorgar as anrop, type Inkorg } from "@/lib/crm/support";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -22,7 +24,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Inkorgar (steg 5.3, `/crm/installningar/inkorgar`, IN-070 till IN-076, SU-160
+ * Inkorgar (steg 5.3, `/dashboard/installningar/inkorgar`, IN-070 till IN-076, SU-160
  * till SU-164): kundens egna brevlådor som supportagenten hämtar mejl ur. Facit
  * för beteendet: components/settings/Inkorgar.tsx.
  *
@@ -43,13 +45,17 @@ import "@/components/crm/app/crm-vyer.css";
 /** Backendens leverantörsnycklar (`ss_mailboxes.provider`) som namn. En okänd visas som den står. */
 const LEVERANTORER: Record<string, string> = { gmail: "Gmail", outlook: "Outlook", imap: "IMAP" };
 
-export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
-  const { userEmail, isDemo, vy } = useDashboard();
+  const { userEmail, vy } = useDashboard();
   const smal = useSmal();
   const medel = useMedel();
   const skrivratt = useSkrivratt("stangt");
-  const demo = isDemo || vy === "demo";
+  // Testläget (docs/crm/TESTLAGE.md § 1.3): ingen brevlåda kopplas, synkas eller hämtas.
+  const { last } = useTestlage();
+  // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto med egna inställningar, som i dagens
+  // app (components/settings har ingen isDemo-låsning; jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = vy === "demo";
   const skriv = useMemo<Skrivratt>(
     () => (demo ? { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) } : skrivratt),
     [demo, skrivratt.far, skrivratt.skal, text] // eslint-disable-line react-hooks/exhaustive-deps
@@ -246,8 +252,8 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           icon={<Icon icon={Inbox} size="lg" color="secondary" />}
           title={text({ sv: "Ingen inkorg är kopplad ännu", en: "No mailbox is connected yet" })}
           description={text({
-            sv: "Koppla er Gmail, Outlook eller iCloud, så hämtar agenten era olästa kundmail automatiskt.",
-            en: "Connect your Gmail, Outlook or iCloud and the agent fetches your unread customer email automatically."
+            sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så hämtar agenten era olästa kundmail automatiskt. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
+            en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and the agent fetches your unread customer email automatically. Outlook and Microsoft 365 cannot be connected this way yet."
           })}
           actions={<HStack justify="center">{kopplaKnapp}</HStack>}
         />
@@ -286,7 +292,9 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
 
   return (
     <Sektion
+      // I testläget står inga knappar i sektionens huvud: allt under är låst med skälet.
       atgarder={
+        last ? null : (
         <>
           <Button
             variant="ghost"
@@ -309,8 +317,16 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           ) : null}
           {lista && lista.length > 0 ? <span id="inkorgar-koppla">{kopplaKnapp}</span> : null}
         </>
+        )
       }
     >
+      <LastITestlage
+        bas={bas}
+        vad={{
+          sv: "I testläget kopplas ingen inkorg, och inga mejl hämtas eller skickas.",
+          en: "In test mode no mailbox is connected, and no email is fetched or sent."
+        }}
+      >
       {/* Utfallen av det man gjort här, i en region som finns hela tiden och bara byter text. */}
       <p role="status" className={besked ? `pb-1 pt-2 text-[0.8125rem] leading-5 ${besked.fel ? "text-danger" : "text-ink-muted"}` : "sr-only"}>
         {besked ? text(besked.text) : ""}
@@ -344,6 +360,7 @@ export function InkorgarSektion({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         bekrafta={() => void kopplaUr()}
         stang={() => setUrkoppling(null)}
       />
+      </LastITestlage>
     </Sektion>
   );
 }

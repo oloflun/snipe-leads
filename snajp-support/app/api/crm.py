@@ -15,8 +15,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..crm import lagring, nycklar, tillgang
-from .crm_v1 import korning_ut, tillagg_saknas
+from ..crm import lagring, nycklar, senast, tillgang
+from .crm_v1 import _FALT_UT, bolag_ut, korning_ut, tillagg_saknas
+from .crm_v1_tidslinje import tidslinjepost_ut
+from .. import testlage
 from .deps import kraev_uuid, require_tenant as _require_tenant
 
 
@@ -57,10 +59,20 @@ async def aterkalla_nyckel(request: Request, nyckel_id: str, tenant: dict = Depe
 
 @router.get("/oversikt")
 async def oversikt(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
-    """Det appen visar överst: hur många bolag och personer som finns, och de
-    senaste synkkörningarna med utfall."""
+    """Det appen visar överst: hur många bolag och personer som finns, de
+    senaste synkkörningarna med utfall, och det som senast hänt hos kunderna
+    (planen 2026-12-04, del I steg 5): bolaget och tidslinjens senaste post,
+    i tidslinjens form (app/crm/senast.py)."""
     storage, tenant_id = request.app.state.storage, tenant["tenant_id"]
+    senaste = []
+    for rad in await senast.hos_kunderna(storage, tenant_id):
+        bolag = bolag_ut(rad["bolag"])
+        senaste.append({
+            "company": {"id": bolag["id"], "name": bolag.get("name"), "relation": bolag.get("relation")},
+            "entry": tidslinjepost_ut(rad["post"], _FALT_UT),
+        })
     return {
+        "senast_hos_kunderna": senaste,
         "bolag": await lagring.rakna_poster(storage, tenant_id, "bolag"),
         "personer": (await lagring.rakna_poster(storage, tenant_id, "person"))["alla"],
         "anslutningar": len(await lagring.lista_anslutningar(storage, tenant_id)),

@@ -92,7 +92,8 @@ type EmailDetail = EmailRow & {
 const KLASS_ETIKETT: Record<string, Localized> = {
   lead: { sv: "Lead", en: "Lead" },
   ej_relaterat: { sv: "Ej relaterat", en: "Unrelated" },
-  support: { sv: "Support", en: "Support" }
+  support: { sv: "Support", en: "Support" },
+  kontomejl: { sv: "Rör ert konto hos en leverantör", en: "About your account with a supplier" }
 };
 const KLASS_KALLA_ETIKETT: Record<string, Localized> = {
   regel: { sv: "regel", en: "rule" },

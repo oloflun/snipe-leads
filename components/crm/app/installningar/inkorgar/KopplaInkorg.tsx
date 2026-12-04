@@ -300,6 +300,10 @@ export function KopplaInkorg({
               <span>
                 <strong className="font-semibold text-ink">{upptackt.leverantor}</strong>
                 {text({ sv: ", servern hittades automatiskt.", en: ", the server was found automatically." })}
+                {/* Sägs där adressen skrivs, inte först när kopplingen faller (KOPPLINGAR-VERIFIERING-2026-12-03). */}
+                {upptackt.guide === "microsoft"
+                  ? ` ${text({ sv: "Outlook och Microsoft 365 går oftast inte att koppla på det här sättet än: Microsoft har stängt inloggning med app-lösenord.", en: "Outlook and Microsoft 365 usually cannot be connected this way yet: Microsoft has turned off sign-in with app passwords." })}`
+                  : null}
               </span>
             ) : upptackt ? (
               text({ sv: "Vi känner inte igen leverantören. Ange mejlservern nedan.", en: "We do not recognise the provider. Enter the mail server below." })
@@ -435,7 +439,7 @@ export function KopplaInkorg({
           </div>
           {hamtar ? null : (
             <span>
-              <Button variant="secondary" size="sm" label={text({ sv: "Gå till Kundtjänst", en: "Go to Support" })} icon={<Icon icon={MessagesSquare} size="sm" />} href={`${bas}/kundtjanst`} />
+              <Button variant="secondary" size="sm" label={text({ sv: "Gå till Kundtjänst", en: "Go to Support" })} icon={<Icon icon={MessagesSquare} size="sm" />} href={`${bas}/support`} />
             </span>
           )}
         </div>

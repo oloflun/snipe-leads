@@ -13,6 +13,7 @@ Varje steg loggas i ss_decision_log med motivering.
 
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from ..avtalsgrind import avtal_saknas
@@ -27,8 +28,26 @@ from .klassning import jev_lage, klassa
 
 logger = logging.getLogger("snajp-support.processor")
 
-_GREETING = "Hej{name}!\n\n"
-_SIGNATURE = "\n\nVänliga hälsningar,\n{avsandare}"
+#: Hälsning och avslutning per svarsspråk (planen 2026-12-04, del D). Svaret
+#: följer kundens språk som i chatten, med kundens val "alltid svenska" först
+#: (_svarsprak nedan). Allt utom engelska får svenska.
+_HALSNING = {"sv": "Hej{name}!\n\n", "en": "Hi{name},\n\n"}
+_AVSLUTNING = {"sv": "Vänliga hälsningar,", "en": "Kind regards,"}
+_SIGNATURE = "\n\n{avslutning}\n{avsandare}"
+
+#: Hälsningar modellen kan ha skrivit själv, på båda språken. De tas bort så
+#: att svaret får exakt en hälsning, kodens.
+_HALSNINGSRAD = re.compile(r"^(hej|hejsan|hi|hello|dear)\b", re.IGNORECASE)
+
+#: Avslutningar modellen kan ha skrivit själv, på båda språken.
+_AVSLUTNINGAR = frozenset({
+    "vänliga hälsningar,", "med vänliga hälsningar,", "vänlig hälsning,", "med vänlig hälsning,",
+    "kind regards,", "best regards,", "regards,", "best wishes,", "sincerely,", "yours sincerely,",
+})
+
+
+def _sprakkod(sprak: str | None) -> str:
+    return "en" if sprak == "en" else "sv"
 
 #: Signaturen när tenanten saknar bolagsnamn — beteendet före per-tenant-
 #: signaturen (2026-09-21), och det testsviten mot MemoryStorage utan
@@ -74,33 +93,37 @@ def _utan_upplysning(text: str) -> str:
     return platt
 
 
-def _wrap_reply(body: str, recipient_name: str | None, avsandare: str = _STANDARD_AVSANDARE) -> str:
+def _wrap_reply(
+    body: str, recipient_name: str | None, avsandare: str = _STANDARD_AVSANDARE, sprak: str | None = "sv"
+) -> str:
     """Lägg på exakt en hälsning och en signatur från AVSÄNDARENS företag.
 
     Signaturen bär tenantens bolagsnamn, inte "Snajp Support": svaret går ut i
     kundens namn från kundens supportadress, och en mottagare som får "Vänliga
     hälsningar, Snajp Support" från sin cykelbutik undrar med rätta vem Snajp
     är. Powered by Snajp hör hemma i widgeten, inte i mejlsignaturen.
+
+    `sprak` väljer hälsningen och avslutningen ("en" eller svenska).
     """
+    sprak = _sprakkod(sprak)
     lines = body.strip().splitlines()
-    if lines and lines[0].strip().casefold().startswith("hej"):
+    if lines and _HALSNINGSRAD.match(lines[0].strip()):
         lines.pop(0)
         while lines and not lines[0].strip():
             lines.pop(0)
     while lines and not lines[-1].strip():
         lines.pop()
-    if len(lines) >= 2 and lines[-2].strip().casefold() in {
-        "vänliga hälsningar,", "med vänliga hälsningar,",
-        "vänlig hälsning,", "med vänlig hälsning,"
-    } and lines[-1].strip().casefold() in {"snajp support", "snajp-support", avsandare.casefold()}:
+    if len(lines) >= 2 and lines[-2].strip().casefold() in _AVSLUTNINGAR and lines[
+        -1
+    ].strip().casefold() in {"snajp support", "snajp-support", avsandare.casefold()}:
         lines = lines[:-2]
         while lines and not lines[-1].strip():
             lines.pop()
     clean_body = "\n".join(lines).strip()
     return (
-        _GREETING.format(name=_first_name(recipient_name))
+        _HALSNING[sprak].format(name=_first_name(recipient_name))
         + clean_body
-        + _SIGNATURE.format(avsandare=avsandare)
+        + _SIGNATURE.format(avslutning=_AVSLUTNING[sprak], avsandare=avsandare)
     ).strip()
 
 
@@ -143,24 +166,75 @@ async def _foretagsprofil(storage: Storage, tenant_id: str, tenant: dict[str, An
         )
     return profil
 
-_ESCALATION_BODY = (
-    "Tack för ditt meddelande. Jag förstår att det här är viktigt, och den här typen "
-    "av ärende hanteras alltid av en av våra medarbetare. Ärendet har fått hög "
-    "prioritet och all information är vidarebefordrad — du får svar från vår "
-    "kundtjänst så snart som möjligt."
-)
-
-_NO_MATCH_BODY = (
-    "Tack för att du hör av dig. Jag hittar inget säkert svar på din fråga i vår "
-    "kunskapsbas och gissar aldrig — därför tar en kollega över ärendet och "
-    "återkommer till dig så snart som möjligt."
-)
-
-_VISION_NOTES = {
-    "teknisk_support": "Jag har tittat på din bifogade skärmdump och tagit med felet i bedömningen. ",
-    "retur_reklamation": "Jag har tittat på din bifogade bild av varan/förpackningen. ",
-    "default": "Jag har tittat på din bifogade bild och tagit med den i bedömningen. ",
+#: De fasta texterna vid eskalering och utan träff, per svarsspråk.
+_ESKALERINGSTEXT = {
+    "sv": (
+        "Tack för ditt meddelande. Jag förstår att det här är viktigt, och den här typen "
+        "av ärende hanteras alltid av en av våra medarbetare. Ärendet har fått hög "
+        "prioritet och all information är vidarebefordrad — du får svar från vår "
+        "kundtjänst så snart som möjligt."
+    ),
+    "en": (
+        "Thank you for your message. I understand that this is important, and this kind "
+        "of matter is always handled by one of our staff. Your case has been given high "
+        "priority and all the information has been passed on — you will hear from our "
+        "customer service as soon as possible."
+    ),
 }
+_UTAN_TRAFF_TEXT = {
+    "sv": (
+        "Tack för att du hör av dig. Jag hittar inget säkert svar på din fråga i vår "
+        "kunskapsbas och gissar aldrig — därför tar en kollega över ärendet och "
+        "återkommer till dig så snart som möjligt."
+    ),
+    "en": (
+        "Thank you for getting in touch. I can't find a reliable answer to your question "
+        "and I never guess — so a colleague will take over your case and get back to you "
+        "as soon as possible."
+    ),
+}
+
+_BILDNOTERINGAR = {
+    "sv": {
+        "teknisk_support": "Jag har tittat på din bifogade skärmdump och tagit med felet i bedömningen. ",
+        "retur_reklamation": "Jag har tittat på din bifogade bild av varan/förpackningen. ",
+        "default": "Jag har tittat på din bifogade bild och tagit med den i bedömningen. ",
+    },
+    "en": {
+        "teknisk_support": "I have looked at the screenshot you attached and taken the error into account. ",
+        "retur_reklamation": "I have looked at the picture you attached of the item/packaging. ",
+        "default": "I have looked at the picture you attached and taken it into account. ",
+    },
+}
+
+#: Simuleringens utkasttext (ingen modell): inledning och avslutning runt
+#: artikeln, per svarsspråk. Artikeln själv står som den står i kunskapsbasen.
+_SIMULERAT_UTKAST = {
+    "sv": ("Tack för att du hör av dig. ", "Så här fungerar det hos oss:", "Hör gärna av dig om något är oklart!"),
+    "en": ("Thank you for getting in touch. ", "Here is how it works:", "Just let us know if anything is unclear!"),
+}
+
+
+async def _svarsprak(storage: Storage, tenant_id: str, email: dict[str, Any]) -> str:
+    """Svarsspråket för mejlet, med chattens regel (planen 2026-12-04, del D).
+
+    Samma funktioner som chatten: kundens sparade val (support_regler.normalisera,
+    "alltid svenska" går före allt), och `signal_med_ordkontroll` på ämne och
+    text, där bara tydlig engelska slår om från svenska. Mejlvägen har ingen
+    triage före utkastet, så signalen är ordkontrollen ensam. Citerade
+    AI-upplysningar tvättas bort först: vår egen rad i kundens svar säger
+    ingenting om kundens språk. Svenska i varje tveksamhet, och om
+    inställningarna inte går att läsa."""
+    from ..agent import support_regler
+
+    try:
+        installningar = support_regler.normalisera(
+            await storage.get_agent_settings(tenant_id, agent_type="support")
+        )
+    except Exception:  # noqa: BLE001 — svenska hellre än ett fel i hela flödet
+        return "sv"
+    text = f"{email.get('subject') or ''}\n{_utan_upplysning(email.get('body_text') or '')}"
+    return support_regler.svarsprak(installningar, support_regler.signal_med_ordkontroll(None, text))
 
 
 def _first_name(name: str | None) -> str:
@@ -272,9 +346,15 @@ async def _triage_email(
     image_urls: list[str],
     foretagsprofil: str = "",
     foretagsnamn: str = "",
+    *,
+    sprak: str = "sv",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Returnerar (triage-resultat med confidence/reasoning/draft_body, KB-träffar)."""
+    """Returnerar (triage-resultat med confidence/reasoning/draft_body, KB-träffar).
+
+    `sprak` är svarsspråket (_svarsprak). Utkastet skrivs på det, och ett
+    engelskt mejl söks i kunskapsbasen med en svensk sökfråga, som i chatten."""
     settings = get_settings()
+    sprak = _sprakkod(sprak)
     query = f"{email['subject']} {email['body_text']}".strip()
 
     if settings.is_simulation():
@@ -290,17 +370,17 @@ async def _triage_email(
         )
         vision_note = ""
         if image_urls:
-            vision_note = _VISION_NOTES.get(triage["category"], _VISION_NOTES["default"])
+            noteringar = _BILDNOTERINGAR[sprak]
+            vision_note = noteringar.get(triage["category"], noteringar["default"])
         # Samma krav som i chatten: underlaget måste höra till ärendets fack.
         # Nyckelordssökningen rankar gärna en allmän artikel högst bara för att
         # den delar många ord, och då blir utkastet ett svar på en annan fråga
         # än den kunden ställde.
         grounded = article_in_category(articles, triage["category"])
         if grounded is not None and not triage["escalate"]:
+            inledning, overgang, avslut = _SIMULERAT_UTKAST[sprak]
             triage["draft_body"] = (
-                "Tack för att du hör av dig. "
-                f"{vision_note}Så här fungerar det hos oss:\n\n{grounded['content']}\n\n"
-                "Hör gärna av dig om något är oklart!"
+                f"{inledning}{vision_note}{overgang}\n\n{grounded['content']}\n\n{avslut}"
             )
         else:
             triage["draft_body"] = None
@@ -313,6 +393,20 @@ async def _triage_email(
     from ..agent.embeddings import embed_text
     from ..agent.triage import triage_email_llm
 
+    # Kunskapsbasen är svensk (planen 2026-12-04, del D steg 5). Ett mejl som
+    # ska få ett engelskt svar söks med en svensk sökfråga i stället för
+    # mejlets egna ord, och dess frågor med svenska delfrågor: samma steg som
+    # chatten (support_agent, sokfraga_sv). Ett extra litet anrop, bara för
+    # de mejlen. Ger det inget söks mejlets egna ord som förut.
+    fragor = [*_fragor_i(email["body_text"]), email.get("subject") or ""]
+    if sprak != "sv":
+        from ..agent.triage import svenska_sokfragor
+
+        svenska = await svenska_sokfragor(subject=email.get("subject") or "", body=email["body_text"] or "")
+        if svenska["sokfraga_sv"]:
+            query = svenska["sokfraga_sv"]
+            fragor = [*svenska["delfragor"], svenska["sokfraga_sv"]]
+
     embedding = await embed_text(query)
     articles = await storage.search_kb(tenant_id, query, embedding=embedding)
     # Bredare sökning (2026-10-06, samma princip som chatten): i ett mejl med
@@ -322,7 +416,7 @@ async def _triage_email(
     # Ämnesraden och varje fråga söks för sig, med fulltext — inga LLM-anrop.
     articles = await _bred_sokning(
         # Frågorna FÖRE ämnesraden: de bär det kunden faktiskt frågar om.
-        storage, tenant_id, articles, [*_fragor_i(email["body_text"]), email.get("subject") or ""]
+        storage, tenant_id, articles, fragor
     )
     from ..agentcore.instruktioner import las_agent_mall
 
@@ -330,6 +424,14 @@ async def _triage_email(
     from ..leads.onskemal import load as load_onskemal
 
     onskemal = await load_onskemal(storage, tenant_id, "support")
+    from ..agent import support_regler
+
+    try:
+        installningar = support_regler.normalisera(
+            await storage.get_agent_settings(tenant_id, agent_type="support")
+        )
+    except Exception:  # noqa: BLE001 — standardinställningarna hellre än inget utkast
+        installningar = support_regler.STANDARD
 
     async def _skriv(underlag: list[dict[str, Any]]) -> dict[str, Any]:
         return await triage_email_llm(
@@ -342,6 +444,8 @@ async def _triage_email(
             foretagsnamn=foretagsnamn,
             grundprompt_mall=grundprompt_mall,
             onskemal=onskemal,
+            sprak=sprak,
+            installningar=installningar,
         )
 
     result = await _skriv(articles)
@@ -400,7 +504,57 @@ async def _klassa_och_styr(storage: Storage, tenant_id: str, email: dict[str, An
         return {"action": "ej_relaterat"}
     if utfall["klass"] == "lead":
         return await _hantera_lead(storage, tenant_id, email, utfall)
+    if utfall["klass"] == "kontomejl":
+        return await _hantera_kontomejl(storage, tenant_id, email, utfall)
     return None
+
+
+#: Skälet på mejlet i Att hantera. Webben visar det som "Rör ert konto hos en
+#: leverantör" (lib/crm/arenden.ts, KLASSER).
+KONTOMEJL_SKAL = "Rör ert konto hos en leverantör."
+
+
+async def _hantera_kontomejl(storage: Storage, tenant_id: str, email: dict[str, Any], utfall: dict[str, Any]) -> dict[str, Any]:
+    """En leverantör skriver om kundens eget konto (planen 2026-12-04, del C,
+    beslut 2): faktura, påminnelse, förfallodag, provperiod, uppsägning,
+    misslyckad dragning, inkasso, ett konto som stängs. Ingen modell läser
+    det och inget utkast skrivs: mejlet går till Att hantera med hög
+    prioritet, och både kundens användare (händelsen account_mail) och Snajp
+    får notis. Kastar aldrig efter att statusen satts."""
+    from ..notifications.kundnotis import skicka_kundnotis
+    from ..notifications.prioriterat_mejl import skicka_prioriterat
+
+    email_id = str(email["id"])
+    await storage.update_email(tenant_id, email_id, status="att_hantera")
+    try:
+        await storage.save_classification(
+            tenant_id, email_id=email_id, category="betalning", priority="high", sentiment=None,
+            confidence=1.0, escalate=True, escalation_reason=KONTOMEJL_SKAL,
+            reasoning=str(utfall.get("stodrad") or KONTOMEJL_SKAL), kb_sources=[], model="regel",
+        )
+    except Exception:  # noqa: BLE001 — prioriteten är en upplysning, statusen är det som räknas
+        logger.exception("Kontomejlet %s fick ingen klassning", email_id)
+    await storage.log_decision(
+        tenant_id, email_id=email_id, event="kontomejl",
+        detail={"reason": KONTOMEJL_SKAL, "note": "Till Att hantera med hög prioritet, inget utkast."},
+    )
+    if not email.get("is_test"):
+        try:
+            await skicka_prioriterat(
+                "Mejl om kundens konto hos en leverantör",
+                tenant_id=tenant_id,
+                vad=f"Mejl {email_id} rör kundens eget konto och ligger i Att hantera.",
+                varfor="Kodregeln för kontomejl (faktura, påminnelse, provperiod, uppsägning med mera).",
+                lank="",
+                nyckel=f"kontomejl:{tenant_id}:{email_id}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Snajps mejl om kontomejlet %s gick inte att skicka", email_id)
+    await skicka_kundnotis(
+        storage, tenant_id, handelse="account_mail", objekt=email_id,
+        vag=f"/dashboard/support/arenden?status=att_hantera&arende={email_id}",
+    )
+    return {"action": "att_hantera", "klass": "kontomejl"}
 
 
 async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any], utfall: dict[str, Any]) -> dict[str, Any]:
@@ -443,6 +597,13 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
             inkommet_fore = ((await storage.get_outreach_thread(tenant_id, thread_id)) or {}).get("last_inbound_at")
             tenant = await storage.get_tenant(tenant_id) or {}
             context_pack, _ = await build_context_pack(storage, tenant_id)
+            # Prospektets kalenderinbjudan (del E steg 11): inkorgen sparar
+            # kalenderdelen som en bilaga, och koden läser tiden ur den.
+            from ..leads import kalenderinbjudan
+
+            inbjudningar = kalenderinbjudan.ur_bilagor(
+                ((await storage.get_email(tenant_id, email_id)) or {}).get("attachments")
+            )
             svar = await hantera_prospektsvar(
                 storage, tenant_id, thread_id=thread_id,
                 body=str(email.get("body_text") or ""),
@@ -451,6 +612,12 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 publik_bas_url=get_settings().publik_bas_url,
                 oppnat=oppnat,
                 utan_utkast=besvarat,
+                # Den som svarade, som inte alltid är kontakten (fel 4, migration 175).
+                avsandare_epost=str(email.get("from_email") or "").strip() or None,
+                avsandare_namn=str(email.get("from_name") or "").strip() or None,
+                # Mejlets Message-ID (migration 178): Iris svar trådas mot det.
+                rfc_message_id=email.get("provider_message_id"),
+                inbjudningar=inbjudningar,
             )
         except Exception:  # noqa: BLE001 — svarshanteringen får inte fälla inkorgen
             logger.exception("Prospektsvaret %s gick inte att hantera", email_id)
@@ -463,6 +630,9 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 await sakra_ohanterat_svar(
                     storage, tenant_id, thread_id, body=str(email.get("body_text") or ""),
                     inkommet_fore=inkommet_fore,
+                    avsandare_epost=str(email.get("from_email") or "").strip() or None,
+                    avsandare_namn=str(email.get("from_name") or "").strip() or None,
+                    rfc_message_id=email.get("provider_message_id"),
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("Kön kunde inte ställas in efter prospektsvaret %s", email_id)
@@ -512,19 +682,61 @@ async def _utkast_for_inkorgslead(storage: Storage, tenant_id: str, prospekt: di
         logger.exception("Kunde inte köa utkast för inkorgsleadet %s", prospekt.get("id"))
 
 
-def ar_snajp_notis(subject: str | None, body: str | None) -> bool:
-    """Är mejlet ett eskaleringslarm/notis från Snajp självt?
+async def _notifiera_eskalering(
+    tenant_id: str, email: dict[str, Any], *, ticket_id: str, category: str, reason: str, storage: Storage
+) -> None:
+    """Snajps prioriterade mejl och kundens notis när ett mejl eskalerat.
 
-    Båda villkoren krävs: ämnet börjar med prioritetsmarkören OCH brödtexten
-    bär Snajps avsändarrad. En kund som råkar skriva "[PRIORITERAT]" i sitt
-    ämne ska fortfarande få ett svar. Texterna är kontrakt med
-    notifications/prioriterat_mejl.py — ändras de där måste de ändras här.
+    Snajps mejl går inte för testmejl (knappen Hämta testmail läser in flera
+    åt gången); kundens notis går, eftersom den bara når arbetsytans egna
+    användare och har ett eget tak (kundnotis.TAK_PER_TIMME). Kastar aldrig."""
+    from ..notifications.kundnotis import skicka_kundnotis
+    from ..notifications.prioriterat_mejl import arendelank, skicka_prioriterat
+
+    email_id = str(email["id"])
+    if not email.get("is_test"):
+        try:
+            await skicka_prioriterat(
+                f"Supportärende eskalerat — {CATEGORY_LABELS.get(category, 'Övrigt')}",
+                tenant_id=tenant_id,
+                vad=f"Ärende {ticket_id} (email) lämnades över till människa.",
+                varfor=reason or "okänd",
+                lank=arendelank(get_settings().publik_bas_url, ticket_id),
+                nyckel=f"support:{tenant_id}:{ticket_id}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Snajps mejl om eskaleringen av %s gick inte att skicka", email_id)
+    await skicka_kundnotis(
+        storage, tenant_id, handelse="escalation", objekt=email_id,
+        vag=f"/dashboard/support/arenden?arende={email_id}",
+    )
+
+
+def ar_snajp_notis(subject: str | None, body: str | None, headers: Mapping[str, Any] | None = None) -> bool:
+    """Är mejlet ett eskaleringslarm eller en notis från Snajp självt?
+
+    Tre vägar, var och en säker:
+    - headern `X-Snajp-Notis` (notifications/kundnotis.py), när anroparen har
+      mejlets headers;
+    - Snajps larm: ämnet börjar med prioritetsmarkören OCH brödtexten bär
+      Snajps avsändarrad;
+    - kundens notis (del B, migration 176): ämnet börjar med `[Snajp]` OCH
+      texten bär avsändarraden (kundnotis.ar_kundnotis).
+    Båda villkoren krävs i de två sista: en kund som råkar skriva
+    "[PRIORITERAT]" eller "[Snajp]" i sitt ämne ska fortfarande få ett svar.
+    Texterna är kontrakt med notifications/prioriterat_mejl.py och
+    kundnotis.py: ändras de där måste de ändras här.
     """
+    from ..notifications.kundnotis import NOTISHEADER, ar_kundnotis
     from ..notifications.prioriterat_mejl import PRIORITETSMARKOR
 
-    return (subject or "").strip().startswith(PRIORITETSMARKOR) and (
+    if headers and any(str(k).casefold() == NOTISHEADER.casefold() for k in headers):
+        return True
+    if (subject or "").strip().startswith(PRIORITETSMARKOR) and (
         "Det här mejlet kommer från Snajp" in (body or "")
-    )
+    ):
+        return True
+    return ar_kundnotis(subject, body)
 
 
 async def process_email(
@@ -537,7 +749,7 @@ async def process_email(
     # Snajps egna larm (migration 078) FÖRE allt annat: de ska varken
     # triageras, kosta LLM-budget eller få ett AI-utkast som svarar Snajp på
     # sitt eget larm. De hamnar i fliken Att hantera, där en människa läser dem.
-    if ar_snajp_notis(email.get("subject"), email.get("body_text")):
+    if ar_snajp_notis(email.get("subject"), email.get("body_text"), email.get("headers")):
         await storage.update_email(tenant_id, email_id, status="att_hantera")
         await storage.log_decision(
             tenant_id, email_id=email_id, event="notis",
@@ -643,8 +855,13 @@ async def process_email(
             or _STANDARD_AVSANDARE
         )
 
+        # Svarsspråket (planen 2026-12-04, del D): chattens regel, och det bärs
+        # genom hela vägen — utkastet, hälsningen, signaturen, de fasta
+        # texterna, språkkontrollen, AI-upplysningen och ämnesraden.
+        sprak = await _svarsprak(storage, tenant_id, email)
+
         triage, articles = await _triage_email(
-            storage, tenant_id, email, image_urls, profil, foretagsnamn=avsandare
+            storage, tenant_id, email, image_urls, profil, foretagsnamn=avsandare, sprak=sprak
         )
         kb_sources = [
             {"title": a["title"], "similarity": a["similarity"]} for a in articles
@@ -681,6 +898,7 @@ async def process_email(
                 "reasoning": triage.get("reasoning", ""),
                 "offertforfragan": offert,
                 "utbildningsintresse": utbildning,
+                "svarsprak": sprak,
             },
         )
 
@@ -707,7 +925,6 @@ async def process_email(
         )
         await storage.update_email(tenant_id, email_id, ticket_id=ticket["id"])
 
-        greeting = _GREETING.format(name=_first_name(email["from_name"]))
         rules = await storage.get_category_rules(tenant_id)
         rule = rules.get(triage["category"], "draft")
         confidence = float(triage.get("confidence", 0.5))
@@ -725,15 +942,16 @@ async def process_email(
         if not must_escalate:
             from ..agent.support_regler import ber_om_manniska
 
-            if ber_om_manniska(_utan_upplysning(email.get("body_text") or "")):
+            # Ämnesraden med, som chatten (subject + message).
+            if ber_om_manniska(
+                _utan_upplysning(f"{email.get('subject') or ''}\n{email.get('body_text') or ''}")
+            ):
                 must_escalate = True
                 escalation_reason = "Kunden bad om att få prata med en människa."
 
         if must_escalate or rule == "escalate":
             reason = escalation_reason or f"Regeln för facket {CATEGORY_LABELS[triage['category']]} kräver mänsklig granskning."
-            body = _ESCALATION_BODY if must_escalate and articles else (
-                _NO_MATCH_BODY if not articles else _ESCALATION_BODY
-            )
+            body = _ESKALERINGSTEXT[sprak] if articles else _UTAN_TRAFF_TEXT[sprak]
             # Grundprompten (2026-10-05): vid DELVIS/ESKALERA skriver modellen
             # själv svaret enligt mall 6/7 — delsvaret på det kunskapsbasen
             # bär, och ärligt om resten. Det är bättre än den fasta texten,
@@ -762,7 +980,7 @@ async def process_email(
                             "ostodda": list(delsvar.ostodda)[:10],
                         },
                     )
-            content = _wrap_reply(body, email["from_name"], avsandare)
+            content = _wrap_reply(body, email["from_name"], avsandare, sprak)
             await storage.update_ticket(
                 tenant_id, ticket["id"], status="escalated", priority="high",
                 escalation_reason=reason,
@@ -776,9 +994,19 @@ async def process_email(
                 tenant_id, email_id=email_id, event="escalated",
                 detail={"reason": reason, "rule": rule},
             )
+            # Notiserna (planen 2026-12-04, del B steg 6): mejlvägen gör som
+            # chatten och knuffar Snajp, och kundens användare får sin notis.
+            # Efter loggningen, med flit: databasen är sanningen om att
+            # ärendet eskalerat, mejlen är bara knuffar. Ingen av dem kastar.
+            await _notifiera_eskalering(
+                tenant_id, email, ticket_id=ticket["id"], category=triage["category"], reason=reason,
+                storage=storage,
+            )
             return {"action": "escalated", "draft_id": draft["id"], "ticket_id": ticket["id"]}
 
-        content = _wrap_reply(triage.get("draft_body") or _NO_MATCH_BODY, email["from_name"], avsandare)
+        content = _wrap_reply(
+            triage.get("draft_body") or _UTAN_TRAFF_TEXT[sprak], email["from_name"], avsandare, sprak
+        )
 
         # Textkvalitetslagret (app/textkvalitet.py): putsar utkastet och
         # flaggar språkrisker. Ett flaggat utkast får ALDRIG autoskickas —
@@ -786,7 +1014,12 @@ async def process_email(
         # misslyckad sändning nedan.
         from ..textkvalitet import sakra_utgaende_text
 
-        kvalitet = await sakra_utgaende_text(content)
+        # Språket med (del D): en engelsk text är ingen svensk text med
+        # "engelska inslag", och flaggas inte som en. Modellkorrekturen har en
+        # svensk instruktion och kan översätta ett engelskt utkast: den körs
+        # bara på svenska, och ett engelskt utkast med allvarliga anmärkningar
+        # går till granskning.
+        kvalitet = await sakra_utgaende_text(content, sprak=sprak, bara_svensk_korrektur=True)
         content = kvalitet.text
 
         # Faktagrinden, samma som chatten (2026-10-06). Mejlvägen hade ingen:
@@ -821,13 +1054,12 @@ async def process_email(
         )
         if auto_ok:
             # Ingen människa läser det här svaret före utskick: upplysningen
-            # läggs på i kod (INV-AI-001). Svenska, för mejlvägen skriver alltid
-            # svenska (textkvalitet.SPRAKREGLER, hälsningen och signaturen).
-            # Det sparade utkastet bär samma text som det skickade, så ett
+            # läggs på i kod (INV-AI-001), på svarets språk (planen
+            # 2026-12-04, del D: förut alltid svenska). Det sparade utkastet bär samma text som det skickade, så ett
             # omtag dubblerar varken raden eller idempotensnyckeln. `content`
             # själv rörs inte: faller sändningen blir det ett utkast som en
             # människa granskar, och då är svaret hennes.
-            autosvar = med_ai_upplysning(content, "sv")
+            autosvar = med_ai_upplysning(content, sprak)
             # Sändningen sker FÖRE varje statusskrivning, samma kontrakt som
             # godkännandevägen (api/drafts.py). Misslyckas den degraderar
             # ärendet till ett vanligt utkast i granskningskön — fail mot
@@ -835,7 +1067,9 @@ async def process_email(
             from .sender import SandningsFel, skicka_supportsvar
 
             try:
-                sandnotering = await skicka_supportsvar(email, content=autosvar, tenant_id=tenant_id, storage=storage)
+                sandnotering = await skicka_supportsvar(
+                    email, content=autosvar, tenant_id=tenant_id, storage=storage, sprak=sprak
+                )
             except SandningsFel as fel:
                 await storage.log_decision(
                     tenant_id, email_id=email_id, event="auto_send_failed",

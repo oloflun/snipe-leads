@@ -24,6 +24,7 @@ from ..config import (
 )
 from ..integrationer.hemligheter import IngenNyckelError, kryptera
 from ..scripts.seed_kb import ensure_tenant_kb
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 from .schemas import HanteradRequest, IngestEmailRequest, KlassaRequest, KopplaInkorgRequest, SeedMockRequest, SorteraRequest
 
@@ -87,11 +88,46 @@ async def seed_mock_inbox(
     kategori = (payload.category if payload else None) or None
     if kategori and kategori not in CATEGORIES:
         raise HTTPException(status_code=400, detail=f"Okänt fack: {kategori}")
-    antal = max(1, min((payload.antal if payload else None) or 8, 10))
+    # Testläget (app/testlage.py): varje testmejl är ett supportärende ur dygnets
+    # tak. Platserna bokas FÖRE något i inkorgen rörs: högst det som begärs
+    # (TESTMEJL_PER_TRYCK om inget anges) och högst det som är kvar. Inget kvar
+    # ger 429 `testlage_dagstak` (`tak` = 'arenden') och de befintliga
+    # testmejlen står kvar. En plats som inte blev ett mejl släpps.
+    i_testlage = await testlage.ar_testlage(storage, tenant_id, slug=testlage.slug_ur(tenant))
+    onskat = (payload.antal if payload else None) or (testlage.TESTMEJL_PER_TRYCK if i_testlage else 8)
+    antal = max(1, min(onskat, 10))
+    platser: list[str] = []
+    if i_testlage:
+        for _ in range(antal):
+            plats = await testlage.boka_plats(storage, tenant_id, tak="arenden")
+            if plats is None:
+                break
+            platser.append(plats)
+        if not platser:
+            raise testlage.dagstak_fel("arenden")
+        antal = len(platser)
+    try:
+        return await _las_in_testmejl(
+            storage, tenant_id, bakgrund, kategori=kategori, antal=antal, platser=platser,
+            ar_testarbetsyta=(x_snajp_demo or "").lower() == "true",
+        )
+    except BaseException:
+        # Inget mejl blev inläst klart: platser som inte hann bli mejl släpps
+        # av _las_in_testmejl; här släpps alla som återstår.
+        for plats in platser:
+            await testlage.slapp_korning(storage, tenant_id, plats)
+        raise
 
+
+async def _las_in_testmejl(
+    storage, tenant_id: str, bakgrund: BackgroundTasks, *, kategori: str | None, antal: int,
+    platser: list[str], ar_testarbetsyta: bool,
+) -> dict:
+    """Byter testinkorgen och läser in `antal` nya testmejl. `platser` är
+    testlägets bokade ärendeplatser (en per mejl, tom utanför testläge). En
+    plats som blir ett mejl tas ur listan; resten släpper anroparen vid fel."""
     borttagna = await storage.delete_mock_emails(tenant_id, category=kategori)
 
-    ar_testarbetsyta = (x_snajp_demo or "").lower() == "true"
     # Bara en helt tom bas utan webbplatsskanning (kunddemon 2026-11-24).
     # ensure_tenant_kb jämför per rubrik, så varje klick lade förut tillbaka de
     # Nordlys-artiklar kunden raderat; och en skannad testarbetsyta väntar på
@@ -113,6 +149,13 @@ async def seed_mock_inbox(
         email = await ingest_email(storage, tenant_id, inbound, is_test=True)
         if email:
             inlasta.append(email)
+            if platser:
+                # Platsen blev ett mejl: markören och ärendets första meddelande.
+                platser.pop()
+                await testlage.registrera_ny_mejlarende(storage, tenant_id, email_id=str(email["id"]))
+    # Platser som inte blev ett mejl (en dubblett) släpps.
+    while platser:
+        await testlage.slapp_korning(storage, tenant_id, platser.pop())
 
     # Processningen sker EFTER svaret. Se docstringen: det är hela skillnaden
     # mellan en knapp som svarar och en som ser ut att ha hängt sig.
@@ -221,7 +264,7 @@ async def upptack_inkorg(
     }
 
 
-@router.post("/api/inbox/mailboxes")
+@router.post("/api/inbox/mailboxes", dependencies=[Depends(testlage.sparr)])
 async def koppla_inkorg(
     request: Request,
     payload: KopplaInkorgRequest,
@@ -327,13 +370,16 @@ async def koppla_ur_inkorg(
 ) -> dict:
     """Kopplar ur en inkorg. Hemligheten dör med raden; mailen som redan
     hämtats ligger kvar som ärenden — de är kundens historik, inte kopplingens."""
+    # Ett felformat id är "finns inte" (404), aldrig ett serverfel: Postgres
+    # kastar på en ogiltig uuid (deps.kraev_uuid).
+    kraev_uuid(mailbox_id, "Inkorgen")
     borttagen = await request.app.state.storage.delete_mailbox(tenant["tenant_id"], mailbox_id)
     if not borttagen:
         raise HTTPException(status_code=404, detail="Inkorgen finns inte.")
     return {"deleted": True}
 
 
-@router.post("/api/inbox/sync")
+@router.post("/api/inbox/sync", dependencies=[Depends(testlage.sparr)])
 async def sync_inbox(
     request: Request, bakgrund: BackgroundTasks, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -416,7 +462,7 @@ async def sync_inbox(
     }
 
 
-@router.post("/api/inbox/ingest", status_code=201)
+@router.post("/api/inbox/ingest", status_code=201, dependencies=[Depends(testlage.sparr)])
 async def ingest_external(
     request: Request, payload: IngestEmailRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -429,6 +475,7 @@ async def ingest_external(
         from_name=payload.from_name,
         subject=payload.subject,
         body_text=payload.body,
+        automatutskick=payload.automatutskick,
         attachments=[
             InboundAttachment(
                 filename=a.filename,
@@ -454,7 +501,8 @@ async def _visar_test_i_arenden(storage, tenant: dict) -> bool:
         return True
     rad = await storage.get_tenant(tenant["tenant_id"])
     slug = (rad or {}).get("slug") or ""
-    return slug.startswith("testkund-")
+    # Samma regel som testläget (app/testlage.py): också den delade `testkund`.
+    return testlage.ar_testkund_slug(slug)
 
 
 @router.get("/api/inbox")
@@ -468,8 +516,8 @@ async def list_inbox(
     is_test: bool | None = Query(default=None),
     klass: str | None = Query(default=None),
 ) -> dict:
-    if klass is not None and klass not in ("support", "lead", "ej_relaterat"):
-        raise HTTPException(status_code=422, detail="klass är support, lead eller ej_relaterat.")
+    if klass is not None and klass not in ("support", "lead", "ej_relaterat", "kontomejl"):
+        raise HTTPException(status_code=422, detail="klass är support, lead, ej_relaterat eller kontomejl.")
     storage = request.app.state.storage
     visar = await _visar_test_i_arenden(storage, tenant)
     lager = is_test
@@ -689,13 +737,28 @@ async def processa_om_mail(
             detail=f"Mejlet har status {email.get('status')!r} — bara misslyckade eller nya mejl kan köras om.",
         )
 
-    await storage.log_decision(
-        tenant["tenant_id"],
-        email_id=email_id,
-        event="reprocessed",
-        detail={"note": "Manuell omkörning efter fel."},
+    # Testläget (app/testlage.py): en körning av supportagenten på ett mejl är
+    # ett meddelande i mejlets ärende (högst MAX_MEDDELANDEN, 429
+    # `testlage_meddelanden`) och, första gången i dag, ett ärende ur dygnets
+    # tak (429 `testlage_dagstak`, `tak` = 'arenden'). Ett testmejl som räknades
+    # när det lästes in kostar ingen ny ärendeplats samma dygn. Platserna
+    # släpps om körningen faller.
+    arende = (
+        await testlage.boka_supportmeddelande(storage, tenant["tenant_id"], nyckel=testlage.mejlnyckel(email_id))
+        if await testlage.ar_testlage(storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+        else None
     )
-    resultat = await process_email(storage, tenant["tenant_id"], email)
+    try:
+        await storage.log_decision(
+            tenant["tenant_id"],
+            email_id=email_id,
+            event="reprocessed",
+            detail={"note": "Manuell omkörning efter fel."},
+        )
+        resultat = await process_email(storage, tenant["tenant_id"], email)
+    except BaseException:
+        await testlage.slapp_arende(storage, tenant["tenant_id"], arende)
+        raise
     return {"email_id": email_id, **resultat}
 
 

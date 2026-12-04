@@ -2,7 +2,7 @@
  * Inställningarnas sektioner som ett register (steg 5.1), i samma anda som
  * navigeringsregistret (lib/crm/navigering.ts). Skalet
  * (components/crm/app/installningar/Installningsskal.tsx), sektionsgrinden på
- * servern (app/crm/installningar/[[...sektion]]/page.tsx), kommandopaletten och
+ * servern (app/(app)/dashboard/installningar/[[...sektion]]/page.tsx), kommandopaletten och
  * förhandsvisningen läser alla härifrån, så att en ny sektion läggs till på ETT
  * ställe: steget som bygger den slår om `byggd` till sant och kopplar in sin
  * komponent i `InstallningarVy`.
@@ -26,6 +26,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  CalendarDays,
   CreditCard,
   Inbox,
   KeyRound,
@@ -37,172 +38,56 @@ import {
   Radar,
   Receipt,
   Reply,
+  Rocket,
   ScrollText,
   SunMoon,
   Users,
   type LucideIcon
 } from "lucide-react";
 import type { AddonKey } from "@/lib/addons";
-import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
+import { plattformsvy } from "./plattformen.ts";
+import { INSTALLNINGSGRUPPER, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
 
-/** Undermenyns grupper, i den ordning de står (funktionslistans tabell). */
-export type Installningsgrupp = "foretaget" | "iris" | "support" | "kontot" | "plattformen";
+/*
+ * Sektionernas rena uppgifter (nyckel, grupp, namn, produkt, tillägg, vem som ser dem)
+ * står i lib/crm/vyregister.ts, som går att läsa utan React (funktionsgrafen, planen
+ * 2026-12-04 del J2). Här får de sin ikon. En ny sektion läggs i SEKTIONSDATA där och
+ * får sin ikon i SEKTIONSIKON nedan.
+ */
+export { INSTALLNINGSGRUPPER, type Installningsgrupp } from "./vyregister.ts";
 
-export const INSTALLNINGSGRUPPER: { nyckel: Installningsgrupp; namn: Localized }[] = [
-  { nyckel: "foretaget", namn: { sv: "Företaget", en: "Company" } },
-  { nyckel: "iris", namn: { sv: "Iris", en: "Iris" } },
-  // Kundtjänst heter Support i CRM:ets sidofält (Antons kategorier 2026-11-28), och här likadant.
-  { nyckel: "support", namn: { sv: "Support", en: "Support" } },
-  { nyckel: "kontot", namn: { sv: "Kontot", en: "Account" } },
-  // Plattformens egna reglage, inte kundens: sist, efter Kontot.
-  { nyckel: "plattformen", namn: { sv: "Plattformen", en: "Platform" } }
-];
+export type Installningssektion = Sektionsdata & { ikon: LucideIcon };
 
-export type Installningssektion = {
-  /** Sektionens väg under `/crm/installningar`: `foretaget`, `iris`, `plattformen/tvasteg`. */
-  nyckel: string;
-  grupp: Installningsgrupp;
-  /** Namnet i undermenyn, i sektionens rubrik och i kommandopaletten. */
-  namn: Localized;
-  /** En kort rad under rubriken, bara där rubriken inte räcker (IN-010). */
-  beskrivning?: Localized;
-  ikon: LucideIcon;
-  /** Syns och öppnas bara när arbetsytan har produkten (IN-007). */
-  produkt?: ProductKey;
-  /** Syns och öppnas bara när arbetsytan har tillägget. */
-  tillagg?: AddonKey;
-  /** Bara plattformsadmin (IN-008). Servern frågar `getPlatformAdmin()`. */
-  adminOnly?: boolean;
-  /**
-   * Tvåstegsverifieringen: sidan grindas på `platform_admins` utan tvåfaktorkravet
-   * (IN-008, `getPlatformAdminUtanTvafaktorkrav`), och klienten får serverns svar som
-   * `adminUtanTvafaktorkrav` i läget. OBS för steget som slår på `byggd`: det räcker
-   * inte för att inrullningen ska gå att nå när tvånget är påslaget. app/crm/layout.tsx
-   * ger 404 för hela CRM:et när `isPlatformAdmin` (räknat MED tvåfaktorkravet) är falskt,
-   * och menyn (`sektionSynlig`) visar sektionen bara för `isPlatformAdmin`. Layouten
-   * måste först släppa fram en admin utan tvåfaktor till just den här sektionen.
-   */
-  utanTvafaktorkrav?: boolean;
-  /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
-  doldIDemo?: boolean;
-  /** Falskt tills steget som bygger sektionen slår på den. En sektion som inte är byggd nås inte. */
-  byggd: boolean;
-  /**
-   * Dagens sida för samma sak (steg 6.1, punkt 6). En sektion som inte är byggd men
-   * har en sida i dag står i menyn med en länk dit, märkt att den öppnas i
-   * arbetsytan, i stället för att saknas. Samma adress som lib/vaxling.ts:
-   * `gammalInstallningsvag` (lib/vaxling.test.ts håller dem lika). Tas bort när
-   * sektionen byggs.
-   */
-  idag?: string;
+/** Varje sektions ikon i undermenyn, per nyckel. */
+const SEKTIONSIKON: Record<string, LucideIcon> = {
+  foretaget: Building2,
+  "vad-ni-saljer": Package,
+  kunskapsbas: BookOpen,
+  rost: AudioLines,
+  iris: Radar,
+  kundtjanst: Reply,
+  inkorgar: Inbox,
+  kanaler: MessagesSquare,
+  integrationer: Plug,
+  team: Users,
+  plan: CreditCard,
+  tillagg: Puzzle,
+  provperiod: Rocket,
+  notiser: Bell,
+  kalender: CalendarDays,
+  tema: SunMoon,
+  dataskydd: Lock,
+  kvitton: Receipt,
+  "plattformen/instruktioner": ScrollText,
+  "plattformen/tvasteg": KeyRound
 };
 
-export const INSTALLNINGSSEKTIONER: Installningssektion[] = [
-  // Företaget: underlaget, som båda agenterna läser.
-  // Steg 5.1: arbetsytans namn, paket och vägen till bolagsuppgifterna (IN-012, ForetagetSektion.tsx).
-  { nyckel: "foretaget", grupp: "foretaget", namn: { sv: "Företaget", en: "Company" }, ikon: Building2, byggd: true },
-  {
-    nyckel: "vad-ni-saljer",
-    grupp: "foretaget",
-    namn: { sv: "Vad ni säljer", en: "What you sell" },
-    beskrivning: { sv: "Och till vem. Båda agenterna läser det här.", en: "And to whom. Both agents read this." },
-    ikon: Package,
-    // Steg 5.2: VadNiSaljerSektion.tsx (IN-020 till IN-026).
-    byggd: true
-  },
-  // Steg 5.2: KunskapsbasSektion.tsx (IN-030 till IN-037, SU-120 till SU-130).
-  { nyckel: "kunskapsbas", grupp: "foretaget", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, ikon: BookOpen, byggd: true },
-  {
-    nyckel: "rost",
-    grupp: "foretaget",
-    namn: { sv: "Så ska agenten låta", en: "How the agent should sound" },
-    beskrivning: { sv: "Tonen i utskick och svar.", en: "The tone of outreach and replies." },
-    ikon: AudioLines,
-    // Steg 5.2: RostSektion.tsx (IN-040 till IN-042).
-    byggd: true
-  },
-  // Iris: steg 4.5, inlyft i skalet i steg 5.1 (installningar/iris/IrisInstallningarVy.tsx).
-  {
-    nyckel: "iris",
-    grupp: "iris",
-    namn: { sv: "Målgrupp och automation", en: "Audience and automation" },
-    ikon: Radar,
-    produkt: "leads",
-    byggd: true
-  },
-  // Support (produkten Support).
-  {
-    nyckel: "kundtjanst",
-    grupp: "support",
-    namn: { sv: "När agenten får svara själv", en: "When the agent may reply on its own" },
-    ikon: Reply,
-    produkt: "support",
-    // Steg 5.3: KundtjanstSektion.tsx (IN-050 till IN-063, SU-141 till SU-151).
-    byggd: true
-  },
-  {
-    nyckel: "inkorgar",
-    grupp: "support",
-    namn: { sv: "Inkorgar", en: "Mailboxes" },
-    beskrivning: { sv: "Brevlådorna supportagenten hämtar kundmejlen ur.", en: "The mailboxes the support agent fetches customer email from." },
-    ikon: Inbox,
-    produkt: "support",
-    // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
-    byggd: true
-  },
-  { nyckel: "kanaler", grupp: "support", namn: { sv: "Kanaler", en: "Channels" }, ikon: MessagesSquare, produkt: "support", byggd: false },
-  { nyckel: "integrationer", grupp: "support", namn: { sv: "Integrationer", en: "Integrations" }, ikon: Plug, produkt: "support", byggd: false },
-  // Kontot: bolaget, pengarna och det personliga.
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, ikon: Users, doldIDemo: true, byggd: false, idag: "/settings/team" },
-  { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, ikon: CreditCard, byggd: false, idag: "/settings/billing" },
-  { nyckel: "tillagg", grupp: "kontot", namn: { sv: "Tillägg", en: "Add-ons" }, ikon: Puzzle, byggd: false, idag: "/settings/addons" },
-  {
-    nyckel: "notiser",
-    grupp: "kontot",
-    namn: { sv: "Notiser", en: "Notifications" },
-    beskrivning: { sv: "Gäller bara dig.", en: "Applies only to you." },
-    ikon: Bell,
-    byggd: false,
-    idag: "/settings/notiser"
-  },
-  {
-    nyckel: "tema",
-    grupp: "kontot",
-    namn: { sv: "Tema", en: "Theme" },
-    beskrivning: { sv: "Gäller den här webbläsaren.", en: "Applies to this browser." },
-    ikon: SunMoon,
-    byggd: false,
-    idag: "/settings/tema"
-  },
-  { nyckel: "dataskydd", grupp: "kontot", namn: { sv: "Dataskydd", en: "Data protection" }, ikon: Lock, byggd: false },
-  { nyckel: "kvitton", grupp: "kontot", namn: { sv: "Kvitton", en: "Receipts" }, ikon: Receipt, produkt: "bookkeeping", byggd: false },
-  // Plattformen: bara plattformsadmin.
-  {
-    nyckel: "plattformen/instruktioner",
-    grupp: "plattformen",
-    namn: { sv: "Globala agentinstruktioner", en: "Global agent instructions" },
-    beskrivning: {
-      sv: "Reglerna varje agent läser först, för varje kund. Policy och säkerhet. Ton och röst hör hemma hos kunden.",
-      en: "The rules every agent reads first, for every customer. Policy and security. Tone and voice belong to the customer."
-    },
-    ikon: ScrollText,
-    adminOnly: true,
-    byggd: false,
-    idag: "/admin/installningar/agentinstruktioner"
-  },
-  {
-    nyckel: "plattformen/tvasteg",
-    grupp: "plattformen",
-    namn: { sv: "Tvåstegsverifiering", en: "Two-step verification" },
-    beskrivning: { sv: "Gäller bara ditt konto.", en: "Applies only to your account." },
-    ikon: KeyRound,
-    adminOnly: true,
-    utanTvafaktorkrav: true,
-    byggd: false,
-    idag: "/admin/installningar/tvafaktor"
-  }
-];
+export const INSTALLNINGSSEKTIONER: Installningssektion[] = SEKTIONSDATA.map((s) => {
+  const ikon = SEKTIONSIKON[s.nyckel];
+  if (!ikon) throw new Error(`Sektionen ${s.nyckel} saknar ikon: lägg den i SEKTIONSIKON i lib/crm/installningar.ts.`);
+  return { ...s, ikon };
+});
 
 /** Det skalet vet om den som tittar: samma fält som `useDashboard()`. */
 export type Installningslage = {
@@ -215,6 +100,12 @@ export type Installningslage = {
    * `utanTvafaktorkrav`. Saknas det räknas sektionen som de andra, ur `isPlatformAdmin`.
    */
   adminUtanTvafaktorkrav?: boolean;
+  /** Kundbesöket (`impersonation`): plattformens sektioner gäller aldrig då (steg 5.6). */
+  impersonation?: unknown;
+  /** Läsrollen: plattformens sektioner gäller aldrig då (steg 5.6). */
+  arLasare?: boolean;
+  /** Arbetsytan skapades som testkund (`useTestlage().testlage?.testkund`). Saknas: ingen testkund. */
+  testkund?: boolean;
 };
 
 /**
@@ -229,10 +120,11 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   // som `kund`. Team (`doldIDemo`) syns alltså bara för plattformsadmin i adminvyn,
   // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
-  if (sektion.adminOnly && vy !== "admin") return false;
+  if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
   if (sektion.doldIDemo && vy !== "admin") return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
+  if (sektion.barTestkund && lage.testkund !== true) return false;
   return true;
 }
 
@@ -246,7 +138,9 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
 export function sektionTillaten(sektion: Installningssektion, lage: Installningslage): boolean {
   if (!sektion.byggd) return false;
   const admin = lage.isPlatformAdmin || (sektion.utanTvafaktorkrav === true && lage.adminUtanTvafaktorkrav === true);
-  if (sektion.adminOnly && !admin) return false;
+  // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
+  // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.
+  if (sektion.adminOnly && !(admin && plattformsvy(lage))) return false;
   if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;
@@ -276,8 +170,8 @@ export function menyGrupper(lage: Installningslage): SynligGrupp[] {
   return INSTALLNINGSGRUPPER.map((g) => ({ ...g, sektioner: sektioner.filter((s) => s.grupp === g.nyckel) })).filter((g) => g.sektioner.length > 0);
 }
 
-/** Roten för det riktiga CRM:et. Bara därifrån leder menyn ut till dagens sidor. */
-const APPENS_BAS = "/crm";
+/** Roten för det riktiga CRM:et (lib/crm/adress.ts). Bara därifrån leder menyn ut till dagens sidor. */
+const APPENS_BAS = "/dashboard";
 
 /**
  * Adressen en sektion i menyn leder till: sektionen här, eller dagens sida när den
@@ -296,8 +190,8 @@ export function sektionForVag(delar: readonly string[]): Installningssektion | u
   return INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
 }
 
-/** Sektionen som öppnas på `/crm/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
+/** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
 export const FORSTA_SEKTION = "foretaget";
 
-/** Adressen till en sektion under roten (`/crm` eller förhandsvisningens). */
+/** Adressen till en sektion under roten (`/dashboard` eller förhandsvisningens). */
 export const sektionsvag = (bas: string, nyckel: string) => `${bas}/installningar/${nyckel}`;

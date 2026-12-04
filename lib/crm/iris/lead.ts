@@ -69,6 +69,10 @@ export type LeadPost = Lead & {
   lagesbeskrivning?: string | null;
   signaler?: unknown;
   rollkoppling_oklar?: boolean | null;
+  /** Den som svarade senast när det inte är kontakten: trådens svarsadress (migration 175). */
+  svarade_senast?: { namn: string | null; epost: string } | null;
+  /** Leadets möte (planen 2026-12-04, del E): visas under status i panelen. */
+  mote?: import("@/lib/leads/mote").Mote | null;
 };
 
 export type LeadSvar = { prospect: LeadPost; sources: string[] };
@@ -83,7 +87,8 @@ export type Utkastsvar = {
 
 /** En händelse på leadets tidslinje (`GET /leads/prospects/{id}/tidslinje`). */
 export type Leadhandelse = {
-  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal";
+  /** `webbesok`: den spårade länken till kundens webbplats (tillägget webblank); rubriken är "besok" eller "klick". */
+  typ: "skapad" | "status" | "mejl_ut" | "mejl_in" | "anteckning" | "uppgift" | "samtal" | "webbesok";
   nar: string;
   rubrik: string;
   text: string | null;
@@ -98,8 +103,9 @@ export type Leaduppgift = { id: string; prospect_id: string; titel: string; forf
 export type Vyfilter = { status?: string; niva?: string; typ?: string; sok?: string };
 export type Sparadvy = { id: string; namn: string; filter: Vyfilter; created_at?: string | null };
 
-/** Leads före utskick: det Att bearbeta visar (LR-033). Kontaktade bor under Skickat. */
-export const FORE_UTSKICK = ["researching", "new", "ready"] as const;
+// Leads före utskick och översiktens räkning bor i en egen fil utan beroenden, så att nodens
+// testkörare kan läsa den (lib/crm/iris/fordelning.test.ts).
+export { FORE_UTSKICK, attBearbetaAv, type Fordelning } from "@/lib/crm/iris/fordelning";
 
 /** Statusar kunden kan välja i raden (LR-039). Research pågår och Spärrad sätter systemet. */
 export const VALBARA = ["new", "ready", "contacted", "replied", "meeting", "won", "lost"] as const;

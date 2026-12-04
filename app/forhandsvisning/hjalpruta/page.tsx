@@ -25,13 +25,16 @@ import { cn } from "@/lib/utils";
  *   fel       felkortet med de tre fälten och det som skickas med
  *   kvitto    ett kvitterat ärende
  *   arenden   Mina ärenden med ett ärende i varje kundläge
+ *   agent     Mina ärenden med den kodande agentens förlopp i varje steg (planen
+ *             2026-12-04 del L4): taget, kodar, i förhandsvisningen, löst, återställs
+ *             och eskalerat
  *   av        hjälpen är inte påslagen (503)
  *
  * Sidomenyn till vänster är en kuliss med den riktiga Meny-knappen, så att
  * pricken och ingången "Hjälp och fel" går att se.
  */
 
-type Lage = "tomt" | "fraga" | "kunskap" | "lasroll" | "fel" | "kvitto" | "arenden" | "av";
+type Lage = "tomt" | "fraga" | "kunskap" | "lasroll" | "fel" | "kvitto" | "arenden" | "agent" | "av";
 
 const LAGEN: { lage: Lage; namn: Localized }[] = [
   { lage: "tomt", namn: { sv: "Tomt", en: "Empty" } },
@@ -41,6 +44,7 @@ const LAGEN: { lage: Lage; namn: Localized }[] = [
   { lage: "fel", namn: { sv: "Felkort", en: "Issue card" } },
   { lage: "kvitto", namn: { sv: "Kvitterat ärende", en: "Acknowledged case" } },
   { lage: "arenden", namn: { sv: "Mina ärenden", en: "My cases" } },
+  { lage: "agent", namn: { sv: "Agentens förlopp", en: "Agent progress" } },
   { lage: "av", namn: { sv: "Inte påslagen (503)", en: "Not switched on (503)" } }
 ];
 
@@ -107,6 +111,49 @@ const ARENDEN: Arende[] = [
   ], { sida: "/dashboard/leads/korning" })
 ];
 
+/** Den kodande agentens förlopp i varje steg kunden ser (backendens `kundvy`: bara försöket och förhandsvisningen). */
+const KA = (forsok: number, extra: Partial<NonNullable<Arende["ka"]>> = {}): Arende["ka"] => ({
+  forsok,
+  av: 3,
+  i_forhandsvisning: false,
+  aterstalls: false,
+  ...extra
+});
+
+const ARENDEN_AGENT: Arende[] = [
+  arende("F-0056", "redo_att_testa", "Exempel: tryckte på Spara i en kampanj.", [
+    { tid: iso(300), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(295), typ: "status", status: "undersoks", meddelande: null },
+    { tid: iso(290), typ: "status", status: "rattning_pagar", meddelande: null },
+    { tid: iso(20), typ: "status", status: "redo_att_testa", meddelande: null }
+  ], { sida: "/dashboard/leads/kampanjer", testversion_url: "https://forhand.example.com/arende/F-0056", ka: KA(2, { i_forhandsvisning: true }) }),
+  arende("F-0055", "undersoks", "Exempel: öppnade Att göra.", [
+    { tid: iso(3), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(2), typ: "status", status: "undersoks", meddelande: null }
+  ], { sida: "/dashboard/uppgifter", ka: KA(1) }),
+  arende("F-0054", "rattning_pagar", "Exempel: bytte flik under Inställningar.", [
+    { tid: iso(60), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(58), typ: "status", status: "undersoks", meddelande: null },
+    { tid: iso(50), typ: "status", status: "rattning_pagar", meddelande: null }
+  ], { sida: "/dashboard/installningar", ka: KA(1) }),
+  arende("F-0053", "rattning_pagar", "Exempel: filtrerade listan på steg.", [
+    { tid: iso(2000), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(900), typ: "status", status: "redo_att_testa", meddelande: null },
+    { tid: iso(800), typ: "utslag", status: "rattning_pagar", meddelande: "Exempel: nu syns ingenting alls." },
+    { tid: iso(790), typ: "status", status: "rattning_pagar", meddelande: null }
+  ], { sida: "/dashboard/leads", ka: KA(1, { aterstalls: true }) }),
+  arende("F-0052", "undersoks", "Exempel: exporterade en lista.", [
+    { tid: iso(4000), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(3990), typ: "status", status: "undersoks", meddelande: null }
+  ], { sida: "/dashboard/leads/listor", ka: KA(3) }),
+  arende("F-0051", "i_development", "Exempel: sorterade kunderna på namn.", [
+    { tid: iso(9000), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(6000), typ: "status", status: "redo_att_testa", meddelande: null },
+    { tid: iso(5000), typ: "utslag", status: "kund_godkand", meddelande: null },
+    { tid: iso(4990), typ: "status", status: "i_development", meddelande: null }
+  ], { sida: "/dashboard/kunder", ka: KA(1) })
+];
+
 function json(kropp: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } })
@@ -142,11 +189,11 @@ function installeraFetch() {
       return json({ id: "00000000-0000-4000-8000-000000000047", nummer: "F-0047", status: "mottagen", created_at: iso(0) }, 201);
     }
     if (url.endsWith("/hjalp/arenden")) {
-      return json({ arenden: lage === "tomt" || lage === "fraga" ? [] : ARENDEN });
+      return json({ arenden: lage === "tomt" || lage === "fraga" ? [] : lage === "agent" ? ARENDEN_AGENT : ARENDEN });
     }
     const atgard = url.match(/\/hjalp\/arenden\/([^/]+)\/(svar|utslag)$/);
     if (atgard) {
-      const fore = ARENDEN.find((a) => a.id === atgard[1]) ?? ARENDEN[0];
+      const fore = [...ARENDEN, ...ARENDEN_AGENT].find((a) => a.id === atgard[1]) ?? ARENDEN[0];
       return json({
         ...fore,
         status: atgard[2] === "svar" ? "undersoks" : "kund_godkand",
@@ -201,6 +248,7 @@ function startFor(lage: Lage): HjalpRutaStart {
         ]
       };
     case "arenden":
+    case "agent":
       return { flik: "arenden" };
     default:
       return {};

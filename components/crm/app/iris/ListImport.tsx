@@ -358,9 +358,13 @@ export function ListImport({
     return text({ sv: `Hoppas över: ${text(HOPPSKAL[s])}`, en: `Skipped: ${text(HOPPSKAL[s])}` });
   }
 
+  // Bredderna ska rymmas i dialogen också med kolumnen Avtalsslut: tabellen är 870 px, de två
+  // fasta kolumnerna tar 240, och resten delas på vikterna (4,7). Minsta bredd delat med vikt
+  // får därför vara högst 134 för varje kolumn. Med 140 för Bolag blev tabellen 898 px, och
+  // utfallets text ("Hoppas över: bolagsnamn saknas") klipptes i dialogens högerkant.
   const granskkolumner = useMemo<TableColumn<Granskad>[]>(
     () => [
-      { key: "bolag", header: text({ sv: "Bolag", en: "Company" }), width: proportional(1, { minWidth: 140 }), renderCell: ({ u }) => <span className="block truncate font-semibold text-ink">{u.rad?.company_name ?? text({ sv: "(inget bolagsnamn)", en: "(no company name)" })}</span> },
+      { key: "bolag", header: text({ sv: "Bolag", en: "Company" }), width: proportional(1, { minWidth: 130 }), renderCell: ({ u }) => <span className="block truncate font-semibold text-ink">{u.rad?.company_name ?? text({ sv: "(inget bolagsnamn)", en: "(no company name)" })}</span> },
       { key: "kontakt", header: text({ sv: "Kontakt", en: "Contact" }), width: proportional(1, { minWidth: 120 }), renderCell: ({ u }) => <span className="block truncate">{[u.rad?.contact_name, u.rad?.contact_role].filter(Boolean).join(", ") || "-"}</span> },
       { key: "epost", header: text(VAL_ETIKETT.contact_email), width: proportional(0.9, { minWidth: 120 }), renderCell: ({ u }) => <span className="block truncate">{u.rad?.contact_email ?? "-"}</span> },
       { key: "tel", header: text(VAL_ETIKETT.contact_phone), width: pixel(130), renderCell: ({ u }) => <span className="block truncate tabular-nums">{u.rad?.contact_phone ?? "-"}</span> },

@@ -174,6 +174,75 @@ async def test_hela_synken_gar_mot_tabellerna(miljo):
     assert {k["id"] for k in await lagring.lista_korningar(lager, a)} == {natt["id"], korning["id"]}
 
 
+async def test_kundens_svaraste_varden_och_hela_korpusen_gar_in_i_databasen(miljo):
+    """Det minneslagret inte fångar (Antons handoff 2026-11-30 § 5). Postgres tar inte emot NUL i
+    text eller jsonb, ett halvt surrogatpar går inte att koda, kolumnen för antal anställda är 32
+    bitar och jsonb har inget oändligt. Tolkarna ska rensa och avvisa det, så att raden går in och
+    felet står på sitt fält. Sedan hårdtestets korpus mot de riktiga kolumntyperna."""
+    import json
+
+    from tests.crm import kunddata as kd
+
+    lager, a, _ = miljo
+    anslutning = await lagring.skapa_anslutning(lager, a, namn="eget", system="generisk")
+    korning = await lagring.skapa_korning(lager, a, anslutning_id=anslutning["id"], lage="delta", startad_av="api")
+    inf = float("inf")
+    svara = [
+        {"id": "1", "name": "Nul\x00l AB", "city": "Ume\x00å",
+         "custom": {"not\x00": "a\x00b", "halv": "ok \ud83d", "oandligt": inf, "stort": 10**30, "lucka": float("nan")}},
+        {"id": "2", "name": "Halv emoji \ud83d AB", "owner": "Anna \udc00Berg", "relation": "VIP\x00"},
+        {"id": "3", "name": "Telefon i fel kolumn AB", "employees": 46701234567, "revenue_sek": 10**30},
+        {"id": "4", "name": "Oändligt AB", "employees": inf, "revenue_sek": -inf, "customer_since": inf, "contract_end": 1e30},
+        {"id\x00": "5", "name": "Rubrik med NUL AB", "rabatt\x00%": 5, "employees": 500_000,
+         "revenue_sek": 3_000_000_000},
+    ]
+    ut = await synk.synka_sats(lager, a, anslutning, korning, "bolag", svara)
+    assert [p["status"] for p in ut["poster"]] == ["skapad"] * 5
+    rader = [await lagring.hamta_post(lager, a, "bolag", p["id"]) for p in ut["poster"]]
+    assert rader[0]["namn"] == "Null AB" and rader[0]["postort"] == "Umeå"
+    assert rader[0]["extra"] == {"not": "ab", "halv": "ok ", "oandligt": "inf", "stort": str(10**30)}
+    assert rader[1]["namn"] == "Halv emoji AB" and rader[1]["ansvarig"] == "Anna Berg" and rader[1]["relation"] == "kund"
+    assert rader[2]["anstallda"] is None and rader[2]["omsattning"] is None
+    assert (rader[3]["anstallda"], rader[3]["omsattning"], rader[3]["kund_sedan"], rader[3]["avtalsslut"]) == (None,) * 4
+    # Tre miljarder ryms i omsättningens kolumn (bigint), en halv miljon i antalet anställda.
+    assert rader[4]["anstallda"] == 500_000 and rader[4]["omsattning"] == 3_000_000_000
+    assert ut["omappade"] == [{"falt": "rabatt%", "antal": 1}]
+    assert ut["okanda"] == [{"falt": "relation", "varde": "VIP", "antal": 1}]
+    liggare = await lagring.hamta_korning(lager, a, korning["id"])
+    koder = sorted(f["kod"] for rad in liggare["fel"] for f in rad.get("faltfel") or [])
+    assert koder == sorted(["utanfor_intervall", "utanfor_intervall", "tal_ogiltigt", "tal_ogiltigt",
+                            "datum_ogiltigt", "datum_ogiltigt"]), koder
+    assert "\\u0000" not in json.dumps(liggare["fel"])
+
+    # Korpusen: pandas-formen (flyttal, NaN, datum med klockslag) mot kolumnernas typer.
+    sann = kd.sanning(40)
+    kolumn = {"name": "namn", "org_number": "orgnr", "vat_number": "momsnr", "legal_form": "bolagsform", "sni_code": "sni",
+              "domain": "doman", "email": "epost", "phone": "telefon", "address.street": "gatuadress",
+              "address.postal_code": "postnr", "address.city": "postort", "address.country": "land",
+              "employees": "anstallda", "revenue_sek": "omsattning", "customer_since": "kund_sedan",
+              "contract_end": "avtalsslut", "owner": "ansvarig"}
+    relation = {"customer": "kund", "prospect": "prospekt", "former_customer": "tidigare_kund", "partner": "partner",
+                "supplier": "leverantor"}
+    pandas = json.loads(next(f for f in kd.FORMER if f.namn == "json_pandas").bygg(sann).kropp)
+    andra = await lagring.skapa_korning(lager, a, anslutning_id=anslutning["id"], lage="delta", startad_av="api")
+    in_ = await synk.synka_sats(lager, a, anslutning, andra, "bolag", pandas)
+    assert {p["status"] for p in in_["poster"]} == {"skapad"} and not [p for p in in_["poster"] if p.get("faltfel")]
+    assert in_["omappade"] == [{"falt": "Unnamed: 0", "antal": 40}]
+    for s, p in zip(sann, in_["poster"]):
+        rad = await lagring.hamta_post(lager, a, "bolag", p["id"])
+        fel = {f: (rad[k], s[f]) for f, k in kolumn.items() if rad[k] != s[f]}
+        assert not fel and rad["relation"] == relation[s["relation"]], (s["i"], fel, rad["relation"])
+
+    # Samma bolag ur svensk Excel i Windows-1252, genom en annan anslutning: inga nya rader.
+    excel = await lagring.skapa_anslutning(lager, a, namn="excel", system="generisk")
+    fil = next(f for f in kd.FORMER if f.namn == "csv_excel_windows1252").bygg(sann).kropp
+    tredje = await lagring.skapa_korning(lager, a, anslutning_id=excel["id"], lage="delta", startad_av="api")
+    igen = await synk.synka_sats(lager, a, excel, tredje, "bolag", adaptrar.tolka_csv(adaptrar.avkoda(fil)))
+    assert {p["status"] for p in igen["poster"]} <= {"oforandrad", "uppdaterad"} and igen["omappade"] == []
+    assert not [p for p in igen["poster"] if p.get("faltfel")]
+    assert (await lagring.rakna_poster(lager, a, "bolag"))["alla"] == 45
+
+
 async def test_felen_pa_en_korning_har_ett_tak(miljo):
     lager, a, _ = miljo
     korning = await lagring.skapa_korning(lager, a, lage="delta")

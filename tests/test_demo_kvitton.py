@@ -147,9 +147,14 @@ def test_demon_ar_nabar():
     assert '"/dashboard/kvitton": "/demo/kvitton"' in appshell, (
         "DEMO_VAGAR saknar kvittovägen — demolänken i railen bryts."
     )
+    # Kvittohanteraren står på is (lib/routes.ts: VILANDE_PRODUKTER), och demon är sedan
+    # 2026-11-30 förhandsvisningens sidor (handoffen § 3): adressen leder till demons
+    # översikt i stället för en 404, så att en gammal länk landar rätt.
     demosida = (ROT / "app" / "demo" / "[[...slug]]" / "page.tsx").read_text(encoding="utf-8")
-    assert 'case "kvitton"' in demosida and "KvittoDemo" in demosida, (
-        "/demo/kvitton renderar inte KvittoDemo."
+    gamla = (ROT / "lib" / "crm" / "forhandsvisning.ts").read_text(encoding="utf-8")
+    # Vägen utan ett gammalt produktled (lib/demo/produkt.ts, steg 7 D) är den som tolkas som en gammal adress.
+    assert "gammalDemoadress(vag" in demosida and 'kvitton: "oversikt"' in gamla, (
+        "/demo/kvitton leder ingenstans."
     )
     komponent = (ROT / "components" / "kvitton" / "KvittoDemo.tsx").read_text(encoding="utf-8")
     assert "påhittade" in komponent, (

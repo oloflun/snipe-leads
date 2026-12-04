@@ -23,6 +23,7 @@ import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Kolumnrubrik, Lankpiller, Postchip, Prick, Tabellskelett, Vyval, tonFor, tonklass, useMedel, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { EXPORT_SKAL, useTestlageratt } from "@/components/crm/app/testlage/ratt";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { UTAN_UTKAST, UTKASTTON, utkastText, type Lead } from "@/lib/crm/iris/lead";
@@ -80,7 +81,7 @@ function skrivAdress(andra: Record<string, string | null>) {
 
 /**
  * En lista (steg 4.9, LR-124 till LR-129, LR-134, LK-113 till LK-115):
- * `/crm/iris/listor/<id>`, byggd som Iris leads. Kontaktvägen är vyerna, sök,
+ * `/dashboard/leads/listor/<id>`, byggd som Iris leads. Kontaktvägen är vyerna, sök,
  * filter och sortering står till höger, och varje bolag öppnas som ett lead i
  * panelen (`?lead=`); saknar raden ett lead skapas det först, och raden stannar
  * i listan (LR-126).
@@ -92,7 +93,7 @@ function skrivAdress(andra: Record<string, string | null>) {
  * Webbplatsbedömningen (nivå, län, webbpoolens skäl) visas, filtreras och
  * sorteras bara när svaret bär den; CSV-filen bär den aldrig.
  */
-export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: string }>) {
+export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const medel = useMedel();
@@ -105,7 +106,8 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
   // Skapa utkast skapar leads ur listans rader (i listans härkomst, inte som test), och Processa om
   // skriver fynden på raderna: båda ändrar kundens riktiga data och är stängda under kundbesök.
   const skriv = useSkrivratt();
-  const listvag = `${bas}/iris/listor`;
+  const exportratt = useTestlageratt(EXPORT_SKAL);
+  const listvag = `${bas}/leads/listor`;
 
   // ---- Hämtning -------------------------------------------------------------------------
   const [lista, setLista] = useState<Lista | null>(null);
@@ -557,7 +559,8 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
 
   const av = { isDisabled: !skriv.far || startar != null || igang, tooltip: skriv.skal ?? (igang ? text({ sv: "Vänta tills förloppet är klart", en: "Wait until the progress is done" }) : undefined) };
   const tillbaka = <Button variant="ghost" isIconOnly={medel} label={text({ sv: "Alla listor", en: "All lists" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={listvag} />;
-  const csv = lista && items ? <Button variant="ghost" isIconOnly={medel} label={text({ sv: "Ladda ner CSV", en: "Download CSV" })} icon={<Icon icon={Download} size="sm" />} onClick={() => laddaNer(lista.titel, text({ sv: "leadslista", en: "lead-list" }), byggListCsv(lista, rader, locale, synlig))} /> : null;
+  // Testläget (TESTLAGE.md § 1.5): CSV:n byggs här i webbläsaren, så knappen är det enda låset.
+  const csv = lista && items ? <Button variant="ghost" isIconOnly={medel} label={text({ sv: "Ladda ner CSV", en: "Download CSV" })} icon={<Icon icon={Download} size="sm" />} isDisabled={!exportratt.far} tooltip={exportratt.skal ?? undefined} onClick={() => exportratt.far && laddaNer(lista.titel, text({ sv: "leadslista", en: "lead-list" }), byggListCsv(lista, rader, locale, synlig))} /> : null;
   const sidhuvud = (
     <>
       {tillbaka}
@@ -643,7 +646,7 @@ export function ListaVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: strin
         ) : null}
         {p && atgarder ? (
           <div className="px-4 pt-3 sm:px-6">
-            <Forlopp p={p} korningHref={p.job_id ? `${bas}/iris/korningar/${encodeURIComponent(p.job_id)}` : null} />
+            <Forlopp p={p} korningHref={p.job_id ? `${bas}/leads/korningar/${encodeURIComponent(p.job_id)}` : null} />
           </div>
         ) : null}
         {pollfel ? (

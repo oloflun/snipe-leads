@@ -20,6 +20,7 @@ import { KorIris } from "@/components/crm/app/iris/KorIris";
 import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
+import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
 import { LAGE, arbetar, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
@@ -77,7 +78,7 @@ const vanta = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
  * som går. Listan läser liggaren (`GET /leads/korningar`), så förlopp och utfall
  * står kvar efter en omladdning. Medan något arbetar hämtas listan var tredje
  * sekund, bara när fliken syns. En körning öppnas på sin egen sida
- * (`/crm/iris/korningar/<id>`), där den styrs.
+ * (`/dashboard/leads/korningar/<id>`), där den styrs.
  *
  * Kör Iris (sidhuvudet, och `?ny=1` från kommandopaletten) öppnar dialogen. När
  * körningen är överlämnad följs sökningen här, där den startades: en rad överst
@@ -85,7 +86,7 @@ const vanta = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
  * startade. Sökjobbets id minns i webbläsaren, så att beskedet kommer även efter
  * en omladdning (LK-012).
  */
-export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -95,9 +96,11 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt("test");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
-  const vag = (id: string) => `${bas}/iris/korningar/${encodeURIComponent(id)}`;
+  const vag = (id: string) => `${bas}/leads/korningar/${encodeURIComponent(id)}`;
 
   const [rader, setRader] = useState<KorningsRad[] | null>(null);
+  // Autopilotens läge i dag kommer med listan: vad den startat, eller varför den inte startat något.
+  const [autopilot, setAutopilot] = useState<Autopilotlage | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [stoppad, setStoppad] = useState(false);
   const [filter, setFilter] = useState<Filter>("alla");
@@ -115,7 +118,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
   const hamta = useCallback(async () => {
     const mitt = ++nr.current;
     try {
-      const s = await irisAnrop<{ korningar?: KorningsRad[] }>("/leads/korningar?limit=30");
+      const s = await irisAnrop<{ korningar?: KorningsRad[]; autopilot?: Autopilotlage | null }>("/leads/korningar?limit=30");
       if (mitt !== nr.current) return;
       const nya = s?.korningar ?? [];
       // Leads-listan och översikten fylls bolag för bolag (LK-011, OV-032): en körning som rört sig
@@ -135,6 +138,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       if (steg) window.dispatchEvent(new CustomEvent("snipra:leads-korning-steg", { detail: KORNINGARNAS_KALLA }));
       if (klar) window.dispatchEvent(new CustomEvent("snipra:leads-korning-klar", { detail: KORNINGARNAS_KALLA }));
       setRader(nya);
+      setAutopilot(s?.autopilot ?? null);
       setFel(null);
     } catch (e) {
       if (mitt !== nr.current) return;
@@ -335,6 +339,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
             <Objektikon objekt="korningar" storlek={20} />
             <span className="whitespace-nowrap text-[0.875rem] font-semibold tabular-nums text-ink">{korningstid(r.created_at, locale)}</span>
             {r.is_test ? (<span className="shrink-0"><Badge variant="neutral" label={text({ sv: "Test", en: "Test" })} /></span>) : null}
+            {r.korning?.autopilot ? (<span className="shrink-0"><Badge variant="neutral" label={text({ sv: "Autopilot", en: "Autopilot" })} /></span>) : null}
           </NextLink>
         )
       },
@@ -471,7 +476,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
           }
           endContent={
             <span className="flex items-center gap-1">
-              {start.fas === "igang" ? <Button size="sm" variant="secondary" label={text({ sv: "Följ körningen", en: "Follow the run" })} href={vag(start.s.jobbId)} /> : <Button size="sm" variant="secondary" label={text({ sv: "Till Leads", en: "To Leads" })} href={`${bas}/iris/leads`} />}
+              {start.fas === "igang" ? <Button size="sm" variant="secondary" label={text({ sv: "Följ körningen", en: "Follow the run" })} href={vag(start.s.jobbId)} /> : <Button size="sm" variant="secondary" label={text({ sv: "Till Leads", en: "To Leads" })} href={`${bas}/leads/alla`} />}
               <Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={stangStart} />
             </span>
           }
@@ -493,6 +498,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
     />
   );
 
+  const autopilotrad = autopilotbesked(autopilot);
   const fot = (
     <div className="crm-raknefot" role="status">
       <span>
@@ -503,6 +509,13 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         <span className="inline-flex items-center gap-2">
           <Prick ton="ockra" pulserar />
           <span className="crm-raknefot-etikett">{text({ sv: "Följer förloppet, uppdateras var tredje sekund", en: "Following the progress, updated every three seconds" })}</span>
+        </span>
+      ) : null}
+      {/* Autopilotens utfall i dag (handoffen 2026-11-30 § 4.1): står där körningarna visas, också när ingen körning startade. */}
+      {autopilotrad ? (
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <Prick ton={autopilotrad.ton === "hinder" ? "fara" : autopilotrad.ton === "vantar" ? "ockra" : "mossa"} />
+          <span className="crm-raknefot-etikett">{text(autopilotrad.text)}</span>
         </span>
       ) : null}
     </div>
@@ -561,6 +574,8 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
                   label={<span className="font-semibold tabular-nums text-ink">{korningstid(r.created_at, locale)}</span>}
                   description={[
                     typ(r),
+                    // Telefonens rad har inga märken: autopilotens körning står med i raden under.
+                    r.korning?.autopilot ? text({ sv: "Autopilot", en: "Autopilot" }) : null,
                     r.korning
                       ? r.korning.mal === 1
                         ? text({ sv: `${tal(r.korning.levererade)} av 1 lead`, en: `${tal(r.korning.levererade)} of 1 lead` })
@@ -589,7 +604,7 @@ export function KorningarVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
         </div>
       )}
 
-      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} />
+      <KorIris oppen={ny} stang={() => setNy(false)} startad={startad} bas={bas} />
     </Sida>
   );
 }

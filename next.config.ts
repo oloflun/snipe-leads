@@ -77,6 +77,14 @@ const nextConfig: NextConfig = {
       },
       {
         /**
+         * Besöksraden för tillägget Spårad webbplatslänk (docs/crm/SPARAD-LANK.md),
+         * också den i kundernas HTML. Samma korta cache som widgeten.
+         */
+        source: "/besok.js",
+        headers: [{ key: "Cache-Control", value: "public, max-age=300" }]
+      },
+      {
+        /**
          * Foton, produktbilder, ikoner och delningskort ur public/.
          *
          * Next serverar dem med `max-age=0` (uppmätt 2026-11-23 mot

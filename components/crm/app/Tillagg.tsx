@@ -8,17 +8,24 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Objektikon } from "@/components/crm/app/kit";
 import { Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { CrmFel, EJ_AKTIVERAD, TILLAGG_SAKNAS, crmAnrop, type Jag } from "@/lib/crm/api";
+import { TILLAGG_SAKNAS } from "@/lib/crm/api";
+import type { Tillgangsbesked } from "@/lib/crm/tillgang";
 import { useLocale } from "@/lib/i18n";
 
 /**
- * Arbetsytans tillgång till CRM:et: okänd tills `/v1/me` svarat, sedan ja eller
+ * Arbetsytans tillgång till CRM:et: okänd tills webbens väg `/api/snajp-support/crm/tillgang` svarat, sedan ja eller
  * saknas, eller `aktiveras` när arbetsytan inte är kopplad till en backend-kund än
- * (proxyns 409 `ej_aktiverad`, SK-157).
+ * (proxyns 409 `ej_aktiverad`, SK-157). `utanbesked`: svaret kom men var inget besked
+ * (5xx, nätfel). Skalet beter sig då som vid ja (CRM:et stängs inte för att svaret
+ * uteblev), men den som visar tilläggets läge (Inställningar, Tillägg) skiljer det från
+ * ett riktigt ja och visar aldrig en provperiod på det (lib/crm/konto.ts: `crmbesked`).
  */
-export type Tillgang = "okand" | "ja" | "saknas" | "aktiveras";
+export type Tillgang = "okand" | "ja" | "saknas" | "aktiveras" | "utanbesked";
 
 const Kontext = createContext<Tillgang>("okand");
+
+/** Webbens väg som svarar på skalets fråga (app/api/snajp-support/crm/tillgang/route.ts). */
+const TILLGANGSVAG = "/api/snajp-support/crm/tillgang";
 
 /** Tillgången som skalet avgjort. Vyer som vill veta läser den här, de frågar inte själva. */
 export const useTillgang = () => useContext(Kontext);
@@ -36,7 +43,8 @@ export type Crmlage = "ja" | "nej" | "okant";
 export function useCrmlage(): Crmlage {
   const tillgang = useTillgang();
   const { addons } = useDashboard();
-  if (tillgang === "ja") return "ja";
+  // Utan besked håller skalet CRM:et öppet, som förut.
+  if (tillgang === "ja" || tillgang === "utanbesked") return "ja";
   if (tillgang === "saknas") return "nej";
   return addons.includes("crm") ? "ja" : "okant";
 }
@@ -52,8 +60,8 @@ export function useNarCrm(): boolean {
 
 /**
  * Avgör på ETT ställe om arbetsytan når CRM:et (snajp-support/app/crm/tillgang.py:
- * tillägget, eller en provperiod som inte gått ut). Skalet frågar `/v1/me` en
- * gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
+ * tillägget, eller en provperiod som inte gått ut). Skalet frågar webbens väg
+ * `/api/snajp-support/crm/tillgang` en gång; dessutom svarar varje CRM-anrop 403 `addon_missing` om tillgången
  * upphör mitt i ett besök (provperioden tar slut), och `crmAnrop` säger då till
  * här. Utfallet delas genom en kontext.
  */
@@ -62,14 +70,18 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
 
   useEffect(() => {
     let aktuell = true;
-    crmAnrop<Jag>("/v1/me")
-      .then(() => aktuell && setTillgang((t) => (t === "saknas" ? t : "ja")))
-      .catch((e) => {
+    // Webbens väg frågar backenden och svarar 200 med beskedet (lib/crm/tillgang.ts). Frågan gick
+    // förut rakt till `/v1/me`, och det väntade svaret 403 stod som ett fel i konsolen på varje sida.
+    fetch(TILLGANGSVAG, { cache: "no-store" })
+      .then(async (svar) => (svar.ok ? ((await svar.json().catch(() => null)) as { tillgang?: Tillgangsbesked } | null) : null))
+      .catch(() => null)
+      .then((besked) => {
         if (!aktuell) return;
         // Bara beskedet om tillägget stänger CRM:et; andra fel visar varje vy själv.
-        if (e instanceof CrmFel && e.kod === TILLAGG_SAKNAS) setTillgang("saknas");
-        else if (e instanceof CrmFel && e.status === 409 && e.kod === EJ_AKTIVERAD) setTillgang("aktiveras");
-        else setTillgang((t) => (t === "saknas" ? t : "ja"));
+        if (besked?.tillgang === "saknas") setTillgang("saknas");
+        else if (besked?.tillgang === "aktiveras") setTillgang("aktiveras");
+        else if (besked?.tillgang === "ja") setTillgang((t) => (t === "saknas" ? t : "ja"));
+        else setTillgang((t) => (t === "saknas" ? t : "utanbesked"));
       });
     const saknas = () => setTillgang("saknas");
     window.addEventListener(TILLAGG_SAKNAS, saknas);
@@ -90,8 +102,19 @@ export function TillgangKalla({ children }: Readonly<{ children: React.ReactNode
  * En ny vy under Kunder eller Data läggs i den här, i appens sida och i
  * förhandsvisningen, och får `tillagg: "crm"` i lib/crm/navigering.ts.
  */
-export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
+export function KraverTillagg({ bas = "/dashboard", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
   return useTillgang() === "saknas" ? <TillaggSaknas bas={bas} /> : children;
+}
+
+/**
+ * Vyerna som syns med Leads ELLER tillägget (planen 2026-12-04, del H: Kalender). Helsidan om
+ * tillägget står bara när arbetsytan varken har produkten Leads eller tillägget. Menyposten bär
+ * samma regel (lib/crm/navigering.ts: `produktEllerTillagg`), och servern grindar likadant.
+ */
+export function KraverLeadsEllerTillagg({ bas = "/dashboard", children }: Readonly<{ bas?: string; children: React.ReactNode }>) {
+  const { products } = useDashboard();
+  const tillgang = useTillgang();
+  return tillgang === "saknas" && !products.includes("leads") ? <TillaggSaknas bas={bas} /> : children;
 }
 
 /**
@@ -102,7 +125,7 @@ export function KraverTillagg({ bas = "/crm", children }: Readonly<{ bas?: strin
  * visar helsidan utan den knappen (`tillOversikten={false}`) när arbetsytan
  * varken har tillägget, Leads eller Support: då finns inget annat att visa där.
  */
-export function TillaggSaknas({ bas = "/crm", tillOversikten = true }: Readonly<{ bas?: string; tillOversikten?: boolean }>) {
+export function TillaggSaknas({ bas = "/dashboard", tillOversikten = true }: Readonly<{ bas?: string; tillOversikten?: boolean }>) {
   const { text } = useLocale();
   const admin = useDashboard().isPlatformAdmin;
 

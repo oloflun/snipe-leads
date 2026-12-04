@@ -261,3 +261,91 @@ export const PROXYKODER: Record<string, Localized> = {
     en: "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
   }
 };
+
+// ---------------------------------------------------------------------------
+// Testläget (docs/crm/TESTLAGE.md § 2.4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Backendens koder när testläget stoppar ett anrop, och adminens `inte_testkund`.
+ * Leads- och kundvägarna svarar `{ detail: { kod, code, message (sv), message_en,
+ * meddelande (sv) } }`, CRM-API:t `{ detail: { code, kod, message (en), meddelande } }`.
+ * Backendens `message` är svensk på de förra, så gränssnittet har egna texter här och
+ * läser bara talen ur svaret. Anropen (lib/crm/api.ts, lib/crm/iris/anrop.ts,
+ * lib/crm/iris/installningar.ts) frågar `testlagetext` före sin vanliga tolkning, så
+ * att ett stoppat anrop alltid förklarar sig, också där en knapp råkat stå öppen.
+ */
+export const TESTLAGEKODER = ["testlage", "testlage_dagstak", "testlage_max", "testlage_meddelanden", "inte_testkund"] as const;
+export type Testlagekod = (typeof TESTLAGEKODER)[number];
+
+/** Koden ur ett felsvars `detail` (`kod` eller `code`), eller null när felet inte gäller testläget. */
+export function testlagekod(detail: unknown): Testlagekod | null {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as { kod?: unknown; code?: unknown };
+  for (const kod of [d.kod, d.code]) {
+    if (typeof kod === "string" && (TESTLAGEKODER as readonly string[]).includes(kod)) return kod as Testlagekod;
+  }
+  return null;
+}
+
+const heltal = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+
+/** Texten för koden `testlage` (403): inget skickas, inga riktiga kopplingar. */
+export const TESTLAGE_TEXT: Localized = {
+  sv: "Arbetsytan är i testläge. Där skickas inget och inga riktiga kopplingar görs. Starta provperioden för att testa alla funktioner i två månader.",
+  en: "The workspace is in test mode. Nothing is sent and no real connections are made. Start the trial to try every feature for two months."
+};
+
+/** Texten för `inte_testkund` (409, adminens undantag eller provperiodsstart på en vanlig kund). */
+export const INTE_TESTKUND_TEXT: Localized = {
+  sv: "Kunden är inte en testkund. Testläget gäller inte kunden, så det finns inget att undanta.",
+  en: "The customer is not a test customer. Test mode does not apply to the customer, so there is nothing to exempt."
+};
+
+/**
+ * Felets text på båda språken när det är en av testlägets koder, annars null.
+ * `testlage_dagstak` läser `tak` som NAMNET på taket (`korningar` eller `arenden`,
+ * ändrat 2026-12-03) och talet ur `per_dygn`; `testlage_meddelanden` läser
+ * `max_meddelanden`; `testlage_max` läser `grans` och `slag` (`iris`: leads per
+ * körning, `lista`: rader per lista). Saknas talen gäller kontraktets: 10 per dygn,
+ * 5 meddelanden, 5 leads, 25 rader.
+ */
+export function testlagetext(detail: unknown): Localized | null {
+  const kod = testlagekod(detail);
+  if (!kod) return null;
+  const d = detail as Record<string, unknown>;
+  if (kod === "testlage") return TESTLAGE_TEXT;
+  if (kod === "inte_testkund") return INTE_TESTKUND_TEXT;
+  if (kod === "testlage_dagstak") {
+    const tal = heltal(d.per_dygn) ?? 10;
+    if (d.tak === "arenden") {
+      return {
+        sv: `I testläget går det att pröva ${tal} supportärenden per dygn, och dagens är gjorda. Taket nollställs vid midnatt.`,
+        en: `In test mode you can try ${tal} support cases per day, and today's are used. The limit resets at midnight.`
+      };
+    }
+    return {
+      sv: `I testläget går det att göra ${tal} körningar per dygn, och dagens är gjorda. Taket nollställs vid midnatt.`,
+      en: `In test mode you can make ${tal} runs per day, and today's are used. The limit resets at midnight.`
+    };
+  }
+  if (kod === "testlage_meddelanden") {
+    const max = heltal(d.max_meddelanden) ?? 5;
+    return {
+      sv: `I testläget kan ett supportärende ha högst ${max} meddelanden. Starta ett nytt ärende, eller starta provperioden för att fortsätta utan gräns.`,
+      en: `In test mode a support case can have at most ${max} messages. Start a new case, or start the trial to continue without a limit.`
+    };
+  }
+  if (d.slag === "lista") {
+    const grans = heltal(d.grans) ?? 25;
+    return {
+      sv: `I testläget kan en lista ha högst ${grans} rader. Beställ ${grans} eller färre, eller starta provperioden.`,
+      en: `In test mode a list can have at most ${grans} rows. Order ${grans} or fewer, or start the trial.`
+    };
+  }
+  const grans = heltal(d.grans) ?? 5;
+  return {
+    sv: `I testläget kan en körning ge högst ${grans} leads. Beställ ${grans} eller färre, eller starta provperioden.`,
+    en: `In test mode a run can give at most ${grans} leads. Order ${grans} or fewer, or start the trial.`
+  };
+}

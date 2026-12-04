@@ -102,7 +102,8 @@ för checkout. migrera.yml har redan `permissions: contents: read` och larmades 
 - #26, #27 lib/tenants/widget.test.ts, #55–#60 snajp-support/tests/…: testpåståenden
   (`includes`/`in` på förväntade strängar), ingen URL-sanering.
 - #30–#34 py/clear-text-storage: scripts/create_preview_snajp_web.py, scripts/keys.py:220,
-  snajp-support/evals/kor.py:84, scripts/set_preview_postgres_url.py, scripts/set_railway_token.py.
+  snajp-support/evals/kor.py:84, scripts/set_preview_postgres_url.py, scripts/set_railway_token.py
+  (lagringen ligger sedan 2026-11-30 i scripts/railway_token.py; det gamla namnet delegerar dit).
   Avsiktlig lagring i de lokala, gitignorerade nyckelfilerna (.env.deploy, snajp-support/.env,
   evals/.env*; `.gitignore:63 .env*`, keys.py kontrollerar gitignore innan skrivning). Det är
   projektets nyckellager enligt api-key-setup; inga värden skrivs ut.

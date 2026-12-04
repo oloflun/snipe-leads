@@ -25,6 +25,8 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { KORNINGARNAS_KALLA, Korningsstatus, korningstid } from "@/components/crm/app/iris/KorningarVy";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { UtkastPanel } from "@/components/crm/app/iris/UtkastPanel";
+import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { EjSkickasITestlaget } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
@@ -55,7 +57,8 @@ import {
   type Lage,
   type KorningsRad,
   type KorningsUtkastSvar,
-  type Tratt
+  type Tratt,
+  sammanfattningText
 } from "@/lib/crm/iris/korning";
 import { skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Signatur } from "@/lib/crm/iris/utkast";
 import { offertForUtkast } from "@/lib/leads/offert";
@@ -105,7 +108,7 @@ function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
 }
 
 /**
- * Körningens sida (steg 4.4), `/crm/iris/korningar/<id>`: en sida och inte en
+ * Körningens sida (steg 4.4), `/dashboard/leads/korningar/<id>`: en sida och inte en
  * panel, för att den själv öppnar två paneler (leadet `?lead=` och utkastet
  * `?utkast=`), och för att körningens leads och bortvalda bolag kan vara hundratals
  * rader som behöver hela bredden. En panel i en panel finns inte i mönstren.
@@ -122,7 +125,7 @@ function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
  *
  * Arbetsminnet (kandidater, webbpoolen med län, listspår) lämnar aldrig API:t (LK-033).
  */
-export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: string }>) {
+export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
@@ -133,9 +136,11 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   // inte. Godkänn och skicka alla skickar på riktigt och är alltid stängd.
   const besok = useSkrivratt("stangt");
   const skicka = useSkrivratt("skicka");
+  // Testläget (steg 7 C): inget skickas, så Godkänn och skicka alla ersätts av meningen om det.
+  const testlaget = useTestlage().last;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
-  const listvag = `${bas}/iris/korningar`;
+  const listvag = `${bas}/leads/korningar`;
 
   // ---- Adressen: fliken (`?vy=`), leadets panel (`?lead=`) och utkastets (`?utkast=`) ----------
   const skrivAdress = useCallback((andra: Record<string, string | null>) => {
@@ -173,11 +178,16 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const [rad, setRad] = useState<KorningsRad | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const nr = useRef(0);
+  const arbetadeForr = useRef(false);
   const hamta = useCallback(async () => {
     const mitt = ++nr.current;
     try {
       const r = await irisAnrop<KorningsRad>(`/leads/korningar/${encodeURIComponent(id)}`);
       if (mitt !== nr.current) return;
+      // Körningen arbetade förra gången och är klar nu: säg det en gång, som Körningar gör, så att rutan
+      // Pågår och listorna läser om (rutan hämtar inte själv på den här sidan).
+      if (arbetadeForr.current && !arbetar(r)) window.dispatchEvent(new CustomEvent("snipra:leads-korning-klar", { detail: KORNINGENS_KALLA }));
+      arbetadeForr.current = arbetar(r);
       setRad(r);
       setFel(null);
     } catch (e) {
@@ -186,6 +196,8 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
     }
   }, [id]);
   useEffect(() => {
+    // En annan körning: dess läge följs från början, så att bytet inte läses som att något blev klart.
+    arbetadeForr.current = false;
     void hamta();
   }, [hamta]);
 
@@ -672,7 +684,7 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
   const av = { isDisabled: !korningsratt.far, tooltip: korningsratt.skal ?? undefined };
   const skickratt = bada(skriv, skicka);
   const tillbaka = <Button variant="ghost" label={text({ sv: "Alla körningar", en: "All runs" })} icon={<Icon icon={ArrowLeft} size="sm" />} href={listvag} />;
-  const leadsvag = `${bas}/iris/leads`;
+  const leadsvag = `${bas}/leads/alla`;
   const levererat = (lev: number, mal: number) =>
     mal === 1 ? text({ sv: `${tal(lev)} av ${tal(mal)} lead`, en: `${tal(lev)} of ${tal(mal)} lead` }) : text({ sv: `${tal(lev)} av ${tal(mal)} leads`, en: `${tal(lev)} of ${tal(mal)} leads` });
   const vyer: { v: Flik; namn: Localized; antal?: number }[] = [
@@ -762,8 +774,25 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
           <div className="flex flex-col gap-4">
             <ProgressBar label={text({ sv: "Leads klara av beställt antal", en: "Leads done of the ordered number" })} isLabelHidden value={k.levererade} max={Math.max(k.mal, 1)} />
             {/* Ingen live-region här: talen byter nästan varje varv. Leads klara och läget sägs i sidans statusregion. */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className={k.utskick?.moten != null ? "grid grid-cols-2 gap-2 sm:grid-cols-4" : k.utskick ? "grid grid-cols-2 gap-2 sm:grid-cols-3" : "grid grid-cols-2 gap-2 sm:grid-cols-4"}>
               {talruta({ sv: "Leads klara", en: "Leads done" }, text({ sv: `${tal(k.levererade)} av ${tal(k.mal)}`, en: `${tal(k.levererade)} of ${tal(k.mal)}` }))}
+              {/* Översikten per körning (Anton 2026-12-04): vad som hänt med körningens leads efteråt. */}
+              {k.utskick
+                ? talruta(
+                    { sv: "Kontaktade", en: "Contacted" },
+                    tal(k.utskick.kontaktade),
+                    k.utskick.svar === 1 ? text({ sv: "1 har svarat", en: "1 has replied" }) : text({ sv: `${tal(k.utskick.svar)} har svarat`, en: `${tal(k.utskick.svar)} have replied` })
+                  )
+                : null}
+              {k.utskick ? talruta({ sv: "Uppföljningar", en: "Follow-ups" }, tal(k.utskick.uppfoljningar), text({ sv: "skickade", en: "sent" })) : null}
+              {/* Bokade möten (del G punkt 8): körningens leads med ett bokat möte, på samma rad som utskicken. */}
+              {k.utskick?.moten != null
+                ? talruta(
+                    { sv: "Bokade möten", en: "Meetings booked" },
+                    tal(k.utskick.moten),
+                    k.utskick.moten === 1 ? text({ sv: "1 lead", en: "1 lead" }) : text({ sv: `${tal(k.utskick.moten)} leads`, en: `${tal(k.utskick.moten)} leads` })
+                  )
+                : null}
               {talruta({ sv: "Bolag undersökta", en: "Companies researched" }, tal(k.undersokta), k.tak ? text({ sv: `tak ${tal(k.tak)}`, en: `cap ${tal(k.tak)}` }) : null)}
               {talruta({ sv: "Bortvalda", en: "Dropped" }, tal(nBortvalda))}
               {gar ? (
@@ -789,7 +818,7 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
                     : text({ sv: "Körningen fortsätter på servern. Du kan lämna sidan och komma tillbaka hit.", en: "The run continues on the server. You can leave this page and come back." })}
               </p>
             ) : null}
-            {k.klar && k.sammanfattning ? <p className="max-w-[80ch] text-[0.9375rem] leading-relaxed text-ink">{k.sammanfattning}</p> : null}
+            {k.klar && k.sammanfattning ? <p className="max-w-[80ch] text-[0.9375rem] leading-relaxed text-ink">{sammanfattningText(k, text)}</p> : null}
             {k.klar && k.slut_orsak ? (
               <p className="text-[0.875rem] text-ink-muted">
                 {SLUT_ETIKETT[k.slut_orsak] ? text(SLUT_ETIKETT[k.slut_orsak]) : k.slut_orsak}
@@ -943,7 +972,9 @@ export function KorningVy({ id, bas = "/crm" }: Readonly<{ id: string; bas?: str
           {besketsRuta}
           {vantar.length > 0 || kanSkrivas > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
-              {vantar.length > 0 ? (
+              {/* Testläget (steg 7 C): utkasten skapas men skickas inte. Meningen står där knappen annars står. */}
+              {vantar.length > 0 && testlaget ? <EjSkickasITestlaget bas={bas} /> : null}
+              {vantar.length > 0 && !testlaget ? (
                 <Button
                   variant="primary"
                   size="md"

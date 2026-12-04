@@ -4,6 +4,7 @@ import {
   hjalpAvSvar,
   hjalpChattkropp,
   hjalpIdentitet,
+  hjalpLage,
   medSigneratJobb,
   ogiltigtSvar,
   tillHjalpen,
@@ -22,8 +23,8 @@ export const maxDuration = 60;
  * Inloggad (getWorkspaceContext), men INTE under kundens nyckel: frågan går
  * till hjälpens egen kund i systemet (`SNAJP_KEY_SNAJP_HJALP`), som svarar ur
  * Snajps kunskapsbas om produkten. Kroppen skrivs om på servern
- * (lib/snajp/hjalp.ts:hjalpChattkropp): ur klienten tas bara texten och en
- * bild; avsändaren blir den inloggades id på kunddomänen och is_test är
+ * (lib/snajp/hjalp.ts:hjalpChattkropp): ur klienten tas bara texten, en
+ * bild och sidans läge rensat mot fasta listor; avsändaren blir den inloggades id på kunddomänen och is_test är
  * falskt. Svaret är ett jobb som rutan pollar på ./jobb/[jobId].
  *
  * Jobb-id:t går aldrig naket till klienten: alla kunders frågor ligger under
@@ -39,7 +40,11 @@ export async function POST(request: NextRequest) {
   const hemlighet = process.env.AUTH_SECRET;
   if (!hemlighet) return hjalpAvSvar();
   const identitet = await hjalpIdentitet(context);
-  const kropp = hjalpChattkropp(tolka(await request.text()), identitet);
+  const klient = tolka(await request.text());
+  // Lägesbilden (planen 2026-12-04 del J1): paket, tillägg, roll och sidans val ur
+  // fasta listor, byggd här ur sessionen. Ur klienten bara söksträngen och språket,
+  // som rensas mot listorna (lib/snajp/hjalplage.ts).
+  const kropp = hjalpChattkropp(klient, identitet, await hjalpLage(klient, identitet));
   if (!kropp) return ogiltigtSvar();
   const svar = await tillHjalpen(
     process.env.SNAJP_KEY_SNAJP_HJALP,

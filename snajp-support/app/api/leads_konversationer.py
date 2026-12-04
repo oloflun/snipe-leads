@@ -35,9 +35,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..jobs import bakgrund
-from ..leads import konversation
+from ..leads import konversation, moten
 from ..leads.signatur import dela_utkast
 from ..leads.signatur import normalisera as normalisera_signatur
+from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
 logger = logging.getLogger("snajp-support.leads")
@@ -73,6 +74,9 @@ class StegRequest(BaseModel):
 
     steg: Literal["svarat", "mote", "aterkom", "ej_intresserad", "kontakta_inte"]
     aterkom_datum: date | None = None
+    #: Frivillig tid för Möte bokat (planen 2026-12-04, del E steg 12). Utan
+    #: tid får mötet läget utan_tid; med tid bekräftar människan det.
+    mote_start: datetime | None = None
 
 
 class ExternRequest(BaseModel):
@@ -107,7 +111,27 @@ def _utdrag(text: str | None, langd: int = 220) -> str:
     return rad[:langd] + ("…" if len(rad) > langd else "")
 
 
-def _listrad(rad: dict[str, Any], idag: date) -> dict[str, Any]:
+def mote_ut(mote: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Mötet som vyerna ser det (planen 2026-12-04, del E steg 13): läget,
+    tiden, formen och deltagarens namn. Ingen adress och inget ur
+    förhandlingens uttryck."""
+    if not mote:
+        return None
+    return {
+        "id": str(mote["id"]),
+        "lage": mote.get("lage"),
+        "start": _iso(mote.get("start_at")),
+        "slut": _iso(mote.get("slut_at")),
+        "tidszon": mote.get("tidszon") or "Europe/Stockholm",
+        "form": mote.get("form") or "oklar",
+        "deltagare_namn": mote.get("deltagare_namn"),
+        "bekraftat_genom": mote.get("bekraftat_genom"),
+        # Etiketten "Tid förhandlas": ett läge systemet visar, inget steg.
+        "tid_forhandlas": mote.get("lage") in ("forhandlas", "ombokas"),
+    }
+
+
+def _listrad(rad: dict[str, Any], idag: date, mote: dict[str, Any] | None = None) -> dict[str, Any]:
     utkast_body = str(rad.get("utkast_body") or "")
     return {
         "thread_id": str(rad["thread_id"]),
@@ -134,6 +158,7 @@ def _listrad(rad: dict[str, Any], idag: date) -> dict[str, Any]:
         ),
         "olasta": int(rad.get("olasta") or 0),
         "antal_meddelanden": int(rad.get("antal_meddelanden") or 0),
+        "mote": mote_ut(mote),
         "att_gora": konversation.att_gora(rad, idag),
         "senast": _iso(
             max(
@@ -151,7 +176,17 @@ async def lista(request: Request, tenant: dict = Depends(require_tenant)) -> dic
     Filtreringen görs i vyn: listan är kort (de bolag som svarat), och
     räknarna ska stämma med det som visas."""
     idag = datetime.now(timezone.utc).date()
-    rader = [_listrad(r, idag) for r in await request.app.state.storage.konversationstradar(tenant["tenant_id"])]
+    storage = request.app.state.storage
+    tradar = await storage.konversationstradar(tenant["tenant_id"])
+    # Trådens aktiva möte, annars det senaste (del E steg 13): tiden står på
+    # trådar i steget Möte bokat, och etiketten Tid förhandlas på de andra.
+    per_trad: dict[str, dict[str, Any]] = {}
+    if tradar:
+        for m in await storage.list_moten(tenant["tenant_id"], thread_ids=[str(r["thread_id"]) for r in tradar]):
+            nu = per_trad.get(str(m.get("thread_id")))
+            if nu is None or (m.get("lage") in moten.BOKADE + ("forhandlas", "ombokas", "utan_tid")):
+                per_trad[str(m.get("thread_id"))] = m
+    rader = [_listrad(r, idag, per_trad.get(str(r["thread_id"]))) for r in tradar]
     rader.sort(key=lambda r: konversation._som_tid(r["senast"] or "1970-01-01"), reverse=True)
     antal = {f: 0 for f in FILTER}
     for r in rader:
@@ -165,7 +200,14 @@ async def lista(request: Request, tenant: dict = Depends(require_tenant)) -> dic
         "sammanfattning": {
             "nya_svar": sum(1 for r in rader if r["olasta"] and r["senaste_svar"]),
             "utkast_vantar": antal["utkast"],
+            # Möten bokade (del E): trådarna i steget Möte bokat. Sedan
+            # 2026-12-04 kommer en tråd dit bara med en bekräftad tid eller
+            # genom en människa; de äldre utan tid är en egen delsiffra.
             "moten": antal["mote"],
+            "moten_utan_tid": sum(
+                1 for r in rader
+                if r["steg"] == "mote" and (r["mote"] is None or r["mote"]["lage"] not in moten.BOKADE)
+            ),
             "aterkom_idag": sum(1 for r in rader if r["aterkom_forfallet"]),
         },
     }
@@ -198,6 +240,10 @@ def _meddelande(m: dict[str, Any]) -> dict[str, Any]:
         "body": m.get("body") or "",
         "tid": _iso(m.get("sent_at") or m.get("created_at")),
         "kasserad_at": _iso(m.get("kasserad_at")),
+        # Den som svarade (fel 4, migration 175). Tomma på våra mejl och på
+        # svar från före migrationen.
+        "avsandare_epost": m.get("avsandare_epost") if typ == "svar" else None,
+        "avsandare_namn": m.get("avsandare_namn") if typ == "svar" else None,
     }
 
 
@@ -215,6 +261,9 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
     samtal = await storage.list_lead_samtal(tenant_id, prospect_id=str(prospekt["id"]))
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     sig = normalisera_signatur(installningar.get("signatur"))
+    trads_moten = await storage.list_moten(tenant_id, thread_ids=[thread_id])
+    mote = next((m for m in trads_moten if m.get("lage") in moten.BOKADE + ("forhandlas", "ombokas", "utan_tid")), None)
+    mote = mote or (trads_moten[-1] if trads_moten else None)
 
     externa = konversation.externa_ur_citat(meddelanden, prospekt_epost=prospekt.get("contact_email"))
     for h in handelser:
@@ -262,7 +311,14 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
             "steg": konversation.steg(rad),
             "svarsklass": trad_rad.get("svarsklass"),
             "aterkom_datum": _iso(trad_rad.get("aterkom_datum")),
+            # Adressen Iris svar går till när någon annan än kontakten svarat
+            # (fel 4, migration 175). Tom: kontaktadressen gäller.
+            "svarsadress": trad_rad.get("svarsadress"),
+            "svarsnamn": trad_rad.get("svarsnamn"),
         },
+        # Mötet som post (del E steg 13): kortet i händelseloggen och
+        # etiketten Tid förhandlas.
+        "mote": mote_ut(mote),
         "meddelanden": [_meddelande(m) for m in meddelanden],
         "externa": [{**e, "tid": _iso(e["tid"])} for e in externa],
         "samtal": [
@@ -283,7 +339,9 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
         "generering": konversation.generering(handelser, nu=datetime.now(timezone.utc)),
         # Ett förslag, aldrig ett stegbyte: säger ett mejl utanför Snajp
         # eller ett skickat mejl att ett möte bokats, frågar vyn om steget.
-        "forslag_mote": konversation.steg(rad) != "mote" and konversation.ser_ut_som_bokat_mote(
+        # Bannern tas bort när systemet själv avgör: finns en mötespost är
+        # frågan redan besvarad av koden (del E steg 13).
+        "forslag_mote": mote is None and konversation.steg(rad) != "mote" and konversation.ser_ut_som_bokat_mote(
             [e["text"] for e in externa if e["riktning"] == "outbound"] + egna_texter[-2:]
         ),
     }
@@ -323,7 +381,7 @@ async def spara_utkast(
     return {"message_id": str(meddelande["id"]), "handlingar": konversation.handlingspastaenden(payload.brodtext)}
 
 
-@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka")
+@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
 async def skicka(
     request: Request, thread_id: str, payload: SkickaRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -500,10 +558,19 @@ async def byt_steg(
     trad_rad, prospekt = await _kraev_trad(storage, tenant_id, thread_id)
     if payload.steg == "aterkom" and payload.aterkom_datum is None:
         raise HTTPException(status_code=422, detail="Återkom kräver ett datum.")
-    return await konversation.satt_steg(
+    if payload.mote_start is not None and payload.steg != "mote":
+        raise HTTPException(status_code=422, detail="En mötestid hör till steget Möte bokat.")
+    utfall = await konversation.satt_steg(
         storage, tenant_id, thread=trad_rad, prospect=prospekt, nytt=payload.steg,
         aterkom_datum=payload.aterkom_datum,
     )
+    if payload.steg == "mote":
+        # Möte bokat av en människa (del E steg 12): med tid bekräftat, utan
+        # tid läget utan_tid. Genom leads/moten.py (INV-MOTE-002).
+        start = await moten.i_arbetsytans_zon(storage, tenant_id, payload.mote_start)
+        mote = await moten.bekrafta_manuellt(storage, tenant_id, thread=trad_rad, start=start)
+        utfall["mote"] = mote_ut(mote)
+    return utfall
 
 
 @router.post("/api/leads/konversationer/{thread_id}/extern", status_code=201)

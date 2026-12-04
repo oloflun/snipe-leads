@@ -47,10 +47,16 @@ def nyckel(namn: str | None) -> str:
 
 
 def orgnr_nyckel(orgnr: str | None) -> str | None:
-    siffror = "".join(ch for ch in str(orgnr or "") if ch.isdigit())
-    # 12 siffror = sekelprefixet ("16" för juridiska personer) framför.
+    """Numret jämförbart, hur det än är skrivet: med streck, med sekel, som
+    momsnummer (`SE556036079301`) eller som ett tal ur ett kalkylblad
+    (`5560360793.0`). Förut gav momsformen en nyckel av fel siffror och talet
+    ingen alls, så att en befintlig kund inte kändes igen (2026-11-30)."""
+    ra = str(orgnr or "").strip().upper()
+    ra = re.sub(r"^(\d+)[.,]0+$", r"\1", ra)
+    siffror = "".join(ch for ch in ra if ch.isdigit())
     if len(siffror) == 12:
-        siffror = siffror[2:]
+        # Momsnumret är SE, tio siffror och 01. Annars står sekelprefixet ("16") framför.
+        siffror = siffror[:10] if ra.startswith("SE") and siffror.endswith("01") else siffror[2:]
     return f"{_ORGNR}{siffror}" if len(siffror) == 10 else None
 
 

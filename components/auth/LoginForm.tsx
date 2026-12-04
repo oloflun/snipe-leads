@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useSearchParams } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { oppnaEfterIdentitetsbyte } from "@/components/dashboard/DashboardContext";
 import { btnPrimary, btnSecondary, etikett, flik, flikAktiv, flikInaktiv, fliklista } from "@/components/ui";
@@ -14,6 +14,7 @@ import {
   signUpWithPassword
 } from "@/lib/actions/auth";
 import { SPARRKOD, TVAFAKTOR_FEL, TVAFAKTOR_KRAVS } from "@/lib/auth/sparrkod";
+import { VAG_PARAM, lasVag, medVag } from "@/lib/crm/registrering";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +74,20 @@ const T = {
     en: "Too many attempts. Wait a few minutes and try again."
   },
   inloggningFel: { sv: "Inloggningen misslyckades.", en: "Sign-in failed." },
+  // Sidan laddades före en ny version av Snajp (2026-12-04: inloggning efter
+  // mergen #131 gav hela sidan "Något gick fel"). Serverns gamla anrop finns
+  // inte längre; en omladdning hämtar den nya sidan.
+  sidanInaktuell: {
+    sv: "Snajp har uppdaterats sedan du öppnade sidan, så inloggningen kunde inte skickas. Ladda om sidan och logga in igen.",
+    en: "Snajp has been updated since you opened this page, so the sign-in could not be sent. Reload the page and sign in again."
+  },
+  laddaOm: { sv: "Ladda om sidan", en: "Reload the page" },
+  // Ett oväntat fel på vägen (nätet, servern). Stannar i formuläret, med det
+  // ifyllda kvar, i stället för att byta ut hela sidan mot felsidan.
+  kundeInteSkicka: {
+    sv: "Det gick inte att nå oss just nu. Försök igen om en stund. Hjälper det inte, mejla kontakt@snajp.se.",
+    en: "We could not be reached just now. Try again in a moment. If that does not help, email kontakt@snajp.se."
+  },
   // Andra steget (lib/auth.ts:authorize, migration 128). Visas bara efter ett
   // rätt lösenord.
   tvaRubrik: { sv: "Tvåstegsverifiering", en: "Two-step verification" },
@@ -120,6 +135,12 @@ const T = {
   panelSkapa: {
     sv: "Två månader gratis. Inget kort och ingen bindningstid.",
     en: "Two months free. No card and no minimum term."
+  },
+  // Den som kommer från demons knapp Skapa testkonto (`?vag=testa`) startar ingen gratisperiod:
+  // raden om två månader vore då osann. Valet går att byta i onboardingen.
+  panelSkapaTesta: {
+    sv: "Skapa ett testkonto. Inget skickas och inget kopplas, och provperioden startar ni när ni vill.",
+    en: "Create a test account. Nothing is sent and nothing is connected, and you start the trial when you like."
   },
   google: { sv: "Fortsätt med Google", en: "Continue with Google" },
   microsoft: { sv: "Fortsätt med Microsoft", en: "Continue with Microsoft" },
@@ -173,6 +194,9 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
   // äger Support ska inte mötas av en annan agents grind, och plattformsadmin
   // dirigeras vidare till /admin från roten (app/dashboard/layout.tsx).
   const nextPath = searchParams.get("next") ?? "/dashboard";
+  // Valet från demons banderoll (`?vag=testa|provperiod`, lib/crm/registrering.ts): följer
+  // med till onboardingen när ett konto skapas (steg 7 C).
+  const vag = lasVag(searchParams.get(VAG_PARAM));
   const [mode, setMode] = useState<AuthMode>(
     searchParams.get("mode") === "signup" ? "signup" : "login"
   );
@@ -197,10 +221,34 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
         : null
   );
   const [isPending, startTransition] = useTransition();
+  // Sidan är från en äldre version: beskedet får en knapp som laddar om.
+  const [inaktuell, setInaktuell] = useState(false);
+
+  /**
+   * Varje anrop till servern går härigenom. Ett kastat fel i en transition når
+   * annars felgränsen, som byter ut hela sidan mot "Något gick fel" utan att
+   * säga vad som hände eller vad man ska göra.
+   */
+  function kor(arbete: () => Promise<void>) {
+    startTransition(async () => {
+      try {
+        await arbete();
+      } catch (fel) {
+        if (unstable_isUnrecognizedActionError(fel)) {
+          setInaktuell(true);
+          setError(T.sidanInaktuell);
+          return;
+        }
+        console.error("Login page: the server call failed:", fel);
+        setError(T.kundeInteSkicka);
+      }
+    });
+  }
 
   function bytLage(nytt: AuthMode) {
     setMode(nytt);
     setError(null);
+    setInaktuell(false);
     setMessage(null);
     setFaltFel({});
     setTvaSteg(false);
@@ -218,6 +266,7 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
     event.preventDefault();
     setMessage(null);
     setError(null);
+    setInaktuell(false);
 
     // Egen kontroll i stället för webbläsarens: besked på sidans språk, vid
     // fältet, och alla på en gång.
@@ -229,7 +278,7 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
         return;
       }
       setFaltFel({});
-      startTransition(async () => {
+      kor(async () => {
         const result = await signInWithPassword(email.trim(), password, nextPath, tvaKod.trim());
         if (result.success && result.url) {
           oppnaEfterIdentitetsbyte(result.url);
@@ -255,7 +304,7 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
       return;
     }
 
-    startTransition(async () => {
+    kor(async () => {
       if (mode === "reset") {
         const result = await requestPasswordReset(email.trim());
         if (result.success) setMessage(besked(result.message, T.aterstallSkickad));
@@ -266,7 +315,7 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
         // Lyckas det svarar servern med /onboarding, som öppnas hårt
         // (INV-SEC-014: ingen mjuk navigering vid ett identitetsbyte).
         const result = await signUpWithPassword(email.trim(), password, fullName.trim());
-        if (result.success && result.url) oppnaEfterIdentitetsbyte(result.url);
+        if (result.success && result.url) oppnaEfterIdentitetsbyte(medVag(result.url, vag));
         else if (!result.success) setError(besked(result.error, T.nagotFel));
         return;
       }
@@ -288,8 +337,11 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
   function handleOAuth(provider: "google" | "azure") {
     setMessage(null);
     setError(null);
-    startTransition(async () => {
-      const result = await signInWithOAuth(provider, nextPath);
+    setInaktuell(false);
+    kor(async () => {
+      // Skapa konto med ett val: leverantören leder tillbaka till onboardingen med valet. Ett
+      // konto som redan är klart skickas därifrån till startsidan (redirectIfOnboarded).
+      const result = await signInWithOAuth(provider, mode === "signup" && vag ? medVag("/onboarding", vag) : nextPath);
       if (result.success && result.url) {
         // Navigeringen sker här, inte på servern: en server-side redirect till
         // providern hade hamnat i en fetch utan webbläsare att samtycka i.
@@ -304,7 +356,9 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
   const panelText = tvaSteg
     ? T.tvaPanel
     : mode === "signup"
-      ? T.panelSkapa
+      ? vag === "testa"
+        ? T.panelSkapaTesta
+        : T.panelSkapa
       : mode === "reset"
         ? T.panelAterstall
         : T.panelLoggaIn;
@@ -461,9 +515,18 @@ export function LoginSida({ oauth }: Readonly<{ oauth: OAuthUtbud }>) {
             ) : null}
 
             {error ? (
-              <p role="alert" className="mt-6 break-words text-[0.9375rem] font-medium text-danger">
-                {text(error)}
-              </p>
+              <div role="alert" className="mt-6">
+                <p className="break-words text-[0.9375rem] font-medium text-danger">{text(error)}</p>
+                {inaktuell ? (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className={cn(btnSecondary, "mt-3 min-h-11 w-full text-[0.9375rem]")}
+                  >
+                    {text(T.laddaOm)}
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {/* break-words: meddelandet kan bära användarens mejladress, och en
                 lång adress är en obruten sträng som annars spräcker kolumnen. */}

@@ -122,13 +122,16 @@ export function Tradrad({
   onValj,
   etiketter,
   form = "fyrkant",
-  ton
+  ton,
+  halvfet = false
 }: Readonly<{
   id: string;
   namn: string;
   tid?: string | null;
   utdrag?: string | null;
   olast?: boolean;
+  /** Halvfet text utan olästpricken: Kundtjänsts ohanterade ärenden (SU-010), som inte är olästa i den meningen. */
+  halvfet?: boolean;
   vald: boolean;
   /** `tangent`: raden valdes med tangentbordet (Enter eller mellanslag), så att vyn kan flytta fokus till tråden. */
   onValj: (tangent: boolean) => void;
@@ -151,7 +154,7 @@ export function Tradrad({
           <span aria-hidden className="inline-flex shrink-0">
             <Avatar name={initialnamn} size={20} shape={form === "fyrkant" ? "rounded" : "circle"} tooltip={false} className={klasser("crm-avatar", tonklass(ton ?? tonFor(initialnamn)))} />
           </span>
-          <span className={klasser("min-w-0 flex-1 truncate text-[0.875rem] leading-5 text-ink", olast ? "font-semibold" : "font-medium")}>{namn}</span>
+          <span className={klasser("min-w-0 flex-1 truncate text-[0.875rem] leading-5 text-ink", olast || halvfet ? "font-semibold" : "font-medium")}>{namn}</span>
           {olast ? (
             <span className="inline-flex shrink-0">
               <Prick ton="ockra" />
@@ -164,7 +167,7 @@ export function Tradrad({
             </span>
           ) : null}
         </span>
-        {utdrag ? <span className={klasser("line-clamp-2 pl-7 text-[0.8125rem] leading-5", olast ? "text-ink2" : "text-ink-muted")}>{utdrag}</span> : null}
+        {utdrag ? <span className={klasser("line-clamp-2 pl-7 text-[0.8125rem] leading-5", olast || halvfet ? "text-ink2" : "text-ink-muted")}>{utdrag}</span> : null}
         {etiketter ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-7">{etiketter}</span> : null}
       </button>
     </li>

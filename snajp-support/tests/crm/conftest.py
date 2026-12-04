@@ -71,6 +71,9 @@ class Kund:
 
 async def _kund(app, slug: str, namn: str, *, kraver_avtal: bool = False) -> Kund:
     tenant = await app.state.storage.create_tenant(slug=slug, name=namn, kraver_avtal=kraver_avtal)
+    # Kunden har en arbetsyta med tillägget: utan arbetsyta är CRM:et stängt
+    # (app/crm/tillgang.py, test_tillgang_utan_arbetsyta.py).
+    app.state.storage.__dict__.setdefault("_crm_tillgang", {})[tenant["id"]] = {"addons": ["crm"], "trial_slut": None}
     svar = await nycklar.skapa(app.state.storage, tenant["id"], tenant_namn=namn, namn="integration", omfang=ALLA)
     return Kund(app, tenant, svar["api_key"])
 

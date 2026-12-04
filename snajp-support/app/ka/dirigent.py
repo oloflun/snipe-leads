@@ -1,0 +1,387 @@
+"""Dirigenten: vanlig kod som driver ärendet mellan lägena (planen 2026-12-04, del L9).
+
+Ingen modell fattar ett beslut här. Dirigenten läser motparternas utfall i fast form
+(``motparter.py``), prövar ändringen med grinden (``scripts/ka_grind.py``, med
+ärendets råa text som bara dirigenten har), och flyttar varvet ett steg i
+tillståndsmaskinen (``tillstand.py``). Ingen agents ord räcker för att släppa
+något: mergen slås på först när grinden godkänt, kontrollerna är gröna, granskaren
+sagt ja till exakt den version som ligger, bilderna finns och täcker vyerna som
+ändringen rör, och förhandsmiljön svarar.
+
+**Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
+OCH motparter. Inga riktiga motparter är byggda; testerna kör de påhittade
+(``pahittade.py``). Jobbet är inte inkopplat i backendens uppstart: det görs när
+L6 till L8 finns och Anton sagt ja.
+
+Bara ärenden som en kund skapat (``kalla = 'kund'``) tas, aldrig systemets egna,
+aldrig en demoförfrågan (``demoforfragan.far_lamnas_till_agent``), aldrig ett
+adminbesök och aldrig ett ärende som en människa stoppat. Högst
+``TAK_PER_KUND_DYGN`` nya ärenden per kund och dygn.
+
+En eskalering går till plattformsadmin: läget i listan Felrapporter (en intern
+händelse med koden) och ett prioriterat mejl med ärendenumret, koden och länken,
+aldrig kundens text.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import logging
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+from zoneinfo import ZoneInfo
+
+from . import tillstand, underlag
+from .motparter import Motparter
+
+log = logging.getLogger(__name__)
+
+#: Nya ärenden som tas per kund (arbetsyta) och svensk kalenderdag.
+TAK_PER_KUND_DYGN = 3
+_SVERIGE = ZoneInfo("Europe/Stockholm")
+
+Avisera = Callable[[dict[str, Any], str], Awaitable[None]]
+Grind = Callable[..., list[Any]]
+
+
+def gren_for(nummer: str, varv: int) -> str:
+    """Grenen bär bara ärendenumret och varvet: repot är publikt."""
+    return f"ka/{nummer.lower()}-v{int(varv)}"
+
+
+def las_grind() -> Grind | None:
+    """`prova` ur scripts/ka_grind.py, samma regler som i CI. None när skriptet saknas
+    (en miljö utan repots rot): då fäller grinden varje ändring."""
+    fil = Path(__file__).resolve().parents[3] / "scripts" / "ka_grind.py"
+    if not fil.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("ka_grind", fil)
+    if spec is None or spec.loader is None:
+        return None
+    modul = importlib.util.module_from_spec(spec)
+    # Dataklasserna i skriptet slår upp sin modul: den måste finnas under namnet.
+    sys.modules["ka_grind"] = modul
+    spec.loader.exec_module(modul)
+    return modul.prova
+
+
+def _arendetext(arende: dict[str, Any]) -> str:
+    """Ärendets råa text för grindens prövning. Lämnar aldrig dirigenten."""
+    delar = [arende.get(f) for f in ("gjorde", "hande", "vantade", "rapportor_namn", "kund_tenant_slug")]
+    delar += [h.get("meddelande") for h in arende.get("handelser") or [] if h.get("aktor") == "kund"]
+    return "\n".join(str(d) for d in delar if d)
+
+
+async def _avisera_admin(arende: dict[str, Any], kod: str) -> None:
+    """Prioriterat mejl till plattformsadmin: numret, koden och länken. Aldrig kundens text."""
+    from ..config import get_settings
+    from ..notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
+
+    await skicka_prioriterat(
+        "Den kodande agenten eskalerade",
+        tenant_id="",
+        vad=f"Felrapport {arende['nummer']} gick inte vidare i den kodande agentens flöde.",
+        varfor=f"Kod: {kod}. Läs spåret i listan Felrapporter.",
+        lank=felrapportlank(get_settings().publik_bas_url, arende["id"]),
+        nyckel=f"ka-eskalering:{arende['id']}:{kod}",
+    )
+
+
+def _dag(varde: Any) -> str | None:
+    t = tillstand._tid(varde)
+    return t.astimezone(_SVERIGE).date().isoformat() if t else None
+
+
+class Dirigent:
+    def __init__(
+        self,
+        storage: Any,
+        motparter: Motparter,
+        *,
+        nu: datetime,
+        avisera: Avisera,
+        grind: Grind | None,
+        modell: underlag.Modell | None,
+    ) -> None:
+        self.s = storage
+        self.m = motparter
+        self.nu = nu
+        self.avisera = avisera
+        self.grind = grind
+        self.modell = modell
+        self.logg: list[str] = []
+
+    # -- Övergången ---------------------------------------------------------------
+
+    async def overga(
+        self, arende: dict[str, Any], varv: dict[str, Any], handelse: str, *,
+        falt: dict[str, Any] | None = None, eskalering: str | None = None,
+    ) -> dict[str, Any] | None:
+        o = tillstand.overgang(varv, handelse)
+        kod = eskalering or o.eskalera
+        skriv = {"lage": o.lage, **o.falt, **(falt or {})}
+        if kod:
+            skriv["eskalering"] = kod
+        nytt = await self.s.andra_ka_varv(varv["id"], falt=skriv, kraver_lage=(varv["lage"],))
+        if nytt is None:
+            return None  # någon annan hann före: inget mer i den här rundan
+        self.logg.append(f"{arende['nummer']} v{varv['varv']}: {varv['lage']} --{handelse}--> {o.lage}")
+        if o.nytt_varv:
+            nummer, slag = o.nytt_varv
+            await self.s.skapa_ka_varv(arende["id"], varv=nummer, slag=slag, lage=tillstand.startlage(slag))
+        status = tillstand.KUNDSTATUS[o.lage]
+        if status:
+            testversion: dict[str, Any] = {}
+            if o.lage == "hos_kunden":
+                testversion = {"testversion_url": nytt.get("forhandsvisning_url"), "satt_testversion": True}
+            elif o.lage in ("utgangen", "lost", "eskalerad", "aterstalld"):
+                testversion = {"testversion_url": None, "satt_testversion": True}
+            await self.s.andra_plattformsarende(
+                arende["id"],
+                status=status,
+                # Kunden ser steget (statusen) på sitt språk ur gränssnittets tabell, utan
+                # text härifrån. En eskalering blir en intern händelse med koden.
+                handelse={
+                    "typ": "status",
+                    "meddelande": f"Den kodande agenten eskalerade ({kod})." if kod else None,
+                    "synlig_for_kund": not kod,
+                    "aktor": "system",
+                },
+                **testversion,
+            )
+        if kod:
+            try:
+                await self.avisera(arende, kod)
+            except Exception:  # noqa: BLE001 - aviseringen får aldrig fälla flödet
+                log.warning("Aviseringen om %s kunde inte skickas.", arende["nummer"], exc_info=True)
+        return nytt
+
+    # -- Ett ärende ---------------------------------------------------------------
+
+    async def ett_arende(self, arende: dict[str, Any], varven: list[dict[str, Any]], tagna_idag: dict[str, int]) -> None:
+        if tillstand.ar_stoppat(varven):
+            return
+        v = tillstand.aktuellt(varven)
+        if v is None:
+            await self._ta(arende, tagna_idag)
+            return
+        if v["lage"] in tillstand.SLUTLAGEN:
+            return
+        hanterare = getattr(self, f"_i_{v['lage']}")
+        await hanterare(arende, v, varven)
+
+    async def _ta(self, arende: dict[str, Any], tagna_idag: dict[str, int]) -> None:
+        if arende.get("status") != "mottagen" or arende.get("besok_av_admin"):
+            return
+        kund = str(arende.get("kund_workspace_id"))
+        if tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
+            self.logg.append(f"{arende['nummer']}: kundens tak för dygnet är nått")
+            return
+        if await self.s.skapa_ka_varv(arende["id"], varv=1):
+            tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
+            self.logg.append(f"{arende['nummer']} v1: tagen")
+
+    async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        indata = dict(arende)
+        if int(v["varv"]) > 1:
+            kommentarer = [h.get("meddelande") for h in arende.get("handelser") or []
+                           if h.get("typ") == "utslag" and h.get("meddelande")]
+            if kommentarer:
+                indata["aterkoppling"] = kommentarer[-1]
+        res = await underlag.skriv_underlag(indata, modell=self.modell)
+        if res.underlag is None:
+            await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
+            return
+        if res.eskalera:
+            await self.overga(arende, v, "underlag_traff", falt={"underlag": res.underlag}, eskalering=res.eskalera)
+            return
+        gren = gren_for(arende["nummer"], v["varv"])
+        if await self.overga(arende, v, "underlag_klart", falt={"underlag": res.underlag, "gren": gren}):
+            await self.m.claude.starta_kodning(
+                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=gren, slag=v["slag"], underlag=res.underlag,
+            )
+
+    async def _i_kodar(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        if not v.get("gren"):
+            # Ett återställningsvarv: ingen kundtext, bara förra varvets ändringsbegäran.
+            gren = gren_for(arende["nummer"], v["varv"])
+            forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")]
+            if not await self.s.andra_ka_varv(v["id"], falt={"gren": gren}, kraver_lage=("kodar",)):
+                return
+            await self.m.claude.starta_kodning(
+                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=gren, slag=v["slag"], underlag=None,
+                aterstall=forra[-1]["andringsbegaran"] if forra else None,
+            )
+            return
+        kodning = await self.m.claude.kodningens_lage(gren=v["gren"])
+        if kodning.lage == "fel":
+            await self.overga(arende, v, "kodning_fel")
+        elif kodning.lage == "klar" and kodning.andringsbegaran:
+            await self.overga(arende, v, "andring_klar", falt={"andringsbegaran": int(kodning.andringsbegaran)})
+
+    async def _i_grind(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        nummer = int(v["andringsbegaran"])
+        andring = await self.m.github.andring(nummer)
+        if andring.kontroller == "vantar":
+            return
+        if self.grind is None:
+            brister = [{"regel": "grinden saknas", "var": "-"}]
+        else:
+            fynd = self.grind(
+                await self.m.github.diff(nummer), _arendetext(arende),
+                commits=await self.m.github.commitrader(nummer), text=await self.m.github.text(nummer),
+            )
+            brister = [{"regel": b.regel, "var": b.var} for b in fynd]
+        if andring.kontroller == "roda":
+            brister.append({"regel": "kontrollerna", "var": "-"})
+        utslag = {"godkand": not brister, "version": andring.version, "brister": brister[:50]}
+        if brister:
+            await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag, "version": andring.version})
+            return
+        if await self.overga(arende, v, "grind_godkand", falt={"grind_utslag": utslag, "version": andring.version}):
+            await self.m.claude.starta_granskning(andringsbegaran=nummer, version=andring.version)
+
+    async def _i_granskas(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        nummer = int(v["andringsbegaran"])
+        andring = await self.m.github.andring(nummer)
+        g = await self.m.claude.granskningens_utslag(andringsbegaran=nummer)
+        if g.beslut == "vantar":
+            return
+        utslag = {"beslut": g.beslut, "version": g.version, "vyer": list(g.vyer), "skal": list(g.skal)}
+        skal: tuple[str, ...] = g.skal
+        godkand = g.beslut == "ja"
+        # Godkännandet gäller exakt den version grinden prövade och som ligger nu.
+        if g.version != v.get("version") or andring.version != v.get("version"):
+            godkand, skal = False, (*skal, "ny_version")
+        # Granskaren ska ha sett ändringen: bilder som täcker varje vy ändringen rör.
+        if godkand and (not g.bilder or not set(andring.vyer) <= set(g.vyer)):
+            godkand, skal = False, (*skal, "bilder_saknas")
+        if godkand:
+            if await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)}):
+                await self.m.railway.bygg_forhandsmiljo(arende_id=arende["id"], gren=v["gren"], version=andring.version)
+            return
+        utslag["skal"] = list(skal)
+        nytt = await self.overga(arende, v, "granskare_nej", falt={"granskare_utslag": utslag})
+        if nytt and nytt["lage"] == "kodar":
+            await self.m.claude.starta_kodning(
+                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=v["gren"], slag=v["slag"],
+                underlag=v.get("underlag"), granskarens_skal=skal,
+            )
+
+    async def _i_forhandsvisning(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        adress = await self.m.railway.forhandsmiljons_adress(arende_id=arende["id"])
+        if adress is None:
+            return
+        if adress == "fel":
+            await self.overga(arende, v, "forhandsvisning_fel")
+            return
+        nytt = await self.overga(arende, v, "forhandsvisning_klar", falt={"forhandsvisning_url": adress})
+        if nytt and not await self.m.github.automatisk_merge(int(v["andringsbegaran"]), version=v["version"]):
+            await self.overga(arende, nytt, "merge_fel")
+
+    async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        andring = await self.m.github.andring(int(v["andringsbegaran"]))
+        if andring.ihopslagen and andring.version == v.get("version"):
+            await self.overga(arende, v, "ihopslagen")
+        elif andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
+            await self.overga(arende, v, "merge_fel")
+
+    async def _i_hos_kunden(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        if tillstand.har_gatt_ut(v, self.nu):
+            if await self.overga(arende, v, "tidsgrans"):
+                await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
+            return
+        sedan = tillstand._tid(v.get("updated_at"))
+        svar = [
+            h for h in arende.get("handelser") or []
+            if h.get("aktor") == "kund" and h.get("typ") in ("utslag", "utslag_samre")
+            and (sedan is None or (tillstand._tid(h.get("tid")) or sedan) >= sedan)
+        ]
+        if not svar:
+            return
+        sista = svar[-1]
+        if sista.get("typ") == "utslag_samre":
+            handelse = "kund_samre"
+        elif sista.get("status") == "kund_godkand":
+            handelse = "kund_lost"
+        else:
+            handelse = "kund_inte_riktigt"
+        if await self.overga(arende, v, handelse) and handelse == "kund_lost":
+            await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
+
+
+async def kor(
+    storage: Any,
+    motparter: Motparter | None,
+    *,
+    settings: Any = None,
+    nu: datetime | None = None,
+    avisera: Avisera | None = None,
+    grind: Grind | None = None,
+    modell: underlag.Modell | None = None,
+) -> list[str]:
+    """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
+
+    Gör ingenting när KA_PA är av eller motparter saknas."""
+    from ..config import get_settings
+    from ..demoforfragan import far_lamnas_till_agent
+
+    settings = settings or get_settings()
+    if not getattr(settings, "ka_pa", False) or motparter is None:
+        return []
+    nu = nu or datetime.now(timezone.utc)
+    arenden = [
+        a for a in await storage.list_plattformsarenden(limit=200)
+        if a.get("kalla") == "kund" and far_lamnas_till_agent(a) and a.get("status") != "stangd"
+    ]
+    if not arenden:
+        return []
+    alla = await storage.list_ka_varv(arende_ids=[a["id"] for a in arenden])
+    per_arende: dict[str, list[dict[str, Any]]] = {}
+    for varv in alla:
+        per_arende.setdefault(varv["arende_id"], []).append(varv)
+    idag = nu.astimezone(_SVERIGE).date().isoformat()
+    tagna_idag: dict[str, int] = {}
+    for a in arenden:
+        forsta = next((x for x in per_arende.get(a["id"], []) if int(x["varv"]) == 1), None)
+        if forsta and _dag(forsta.get("created_at")) == idag:
+            kund = str(a.get("kund_workspace_id"))
+            tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
+    dirigent = Dirigent(
+        storage, motparter, nu=nu, avisera=avisera or _avisera_admin,
+        grind=grind if grind is not None else las_grind(), modell=modell,
+    )
+    for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
+        try:
+            await dirigent.ett_arende(a, per_arende.get(a["id"], []), tagna_idag)
+        except tillstand.OgiltigOvergang:
+            log.warning("Dirigenten: ogiltig övergång för %s.", a.get("nummer"), exc_info=True)
+        except Exception:  # noqa: BLE001 - ett ärende får aldrig fälla rundan
+            log.warning("Dirigenten: %s kunde inte drivas vidare.", a.get("nummer"), exc_info=True)
+    return dirigent.logg
+
+
+async def stoppa(storage: Any, arende_id: str, *, av: str) -> dict[str, Any] | None:
+    """Plattformsadmin stoppar ärendet: det aktuella varvet blir `stoppad`, eller ett
+    stoppat varv skapas om inget finns. Dirigenten tar aldrig ärendet igen. Ingen
+    motpart anropas här; en förhandsmiljö rivs för hand tills L8 finns."""
+    arende = await storage.hamta_plattformsarende(arende_id)
+    if arende is None:
+        return None
+    varven = await storage.list_ka_varv(arende_ids=[arende_id])
+    v = tillstand.aktuellt(varven)
+    if v is None:
+        await storage.skapa_ka_varv(arende_id, varv=1, lage="stoppad")
+    elif v["lage"] not in tillstand.SLUTLAGEN:
+        await storage.andra_ka_varv(v["id"], falt={"lage": "stoppad"}, kraver_lage=(v["lage"],))
+    elif v["lage"] != "stoppad":
+        await storage.skapa_ka_varv(arende_id, varv=int(v["varv"]) + 1, lage="stoppad")
+    await storage.andra_plattformsarende(
+        arende_id,
+        status=arende["status"],
+        handelse={"typ": "status", "meddelande": "Den kodande agenten stoppades.", "synlig_for_kund": False,
+                  "aktor": av},
+    )
+    return {"arende_id": arende_id, "varv": await storage.list_ka_varv(arende_ids=[arende_id])}

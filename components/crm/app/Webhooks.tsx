@@ -275,7 +275,8 @@ export function Webhooks() {
   const oppen = oppenId ? (webhooks?.find((w) => w.id === oppenId) ?? null) : null;
 
   return (
-    <section aria-labelledby="crm-webhooks" className="flex flex-col gap-3 border-t border-ink/[0.08] px-4 pt-6 sm:px-6">
+    // En del av Synk (Anton 2026-12-04): samma form som Anslutningar och Körningar, utan egen kant och marginal.
+    <section id="webhooks" aria-labelledby="crm-webhooks" className="flex scroll-mt-4 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 id="crm-webhooks" className="crm-delrubrik">

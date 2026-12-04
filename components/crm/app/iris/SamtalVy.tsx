@@ -155,13 +155,16 @@ function skrivAdress(andra: Record<string, string | null>) {
  * Bolaget öppnar leadets panel (`?lead=`), där samtalen står i historiken (LU-171).
  * Beteendet följer dagens `components/leads/Samtalslista.tsx`; formen är verktygslådans.
  */
-export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
+export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  const { isDemo, vy: dashboardvy } = useDashboard();
-  const demo = isDemo || dashboardvy === "demo";
+  const { vy: dashboardvy } = useDashboard();
+  // Exempelrader bara i adminens demovy (den publika demon får sina svar av /demo). En testarbetsyta
+  // (isDemo) är ett konto med egen ringlista, som dagens <Samtalslista demo={demo} /> i LeadsSida
+  // (jfr LeadslistorView.tsx vid hamtaListor).
+  const demo = dashboardvy === "demo";
   // Samtalet har inget testläge i backenden (SamtalRequest avvisar okända fält): stängt under kundbesök och i läsrollen.
   const skriv = useSkrivratt();
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
@@ -442,7 +445,7 @@ export function SamtalVy({ bas = "/crm" }: Readonly<{ bas?: string }>) {
       icon={<Icon icon={PhoneOff} size="lg" color="secondary" />}
       title={text({ sv: "Ringlistan är tom", en: "The call list is empty" })}
       description={text({ sv: "Bolag utan mejladress men med telefon och namngiven VD hamnar här efter en körning.", en: "Companies with no email address but a phone number and a named CEO land here after a run." })}
-      actions={<Button label={text({ sv: "Till körningarna", en: "To the runs" })} variant="secondary" href={`${bas}/iris/korningar`} />}
+      actions={<Button label={text({ sv: "Till körningarna", en: "To the runs" })} variant="secondary" href={`${bas}/leads/korningar`} />}
     />
   );
 

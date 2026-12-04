@@ -9,7 +9,7 @@ import type { Localized } from "@/lib/i18n";
 export type RattsligGrund = "contract" | "legitimate_interest" | "consent";
 
 /** Varifrån personens uppgifter kommer (GDPR artikel 14), som API:t skriver den i `source_type`. */
-export type Kalltyp = "company_website" | "registry" | "customer_provided" | "sync" | "manual" | "other";
+export type Kalltyp = "company_website" | "registry" | "customer_provided" | "sync" | "manual" | "other" | "email_reply";
 
 export const KALLTYPER: Record<Kalltyp, Localized> = {
   company_website: { sv: "Bolagets webbplats", en: "The company's website" },
@@ -17,7 +17,9 @@ export const KALLTYPER: Record<Kalltyp, Localized> = {
   customer_provided: { sv: "Personen själv", en: "The person" },
   sync: { sv: "Synk från ert system", en: "Sync from your system" },
   manual: { sv: "Inlagd för hand", en: "Entered by hand" },
-  other: { sv: "Annan källa", en: "Another source" }
+  other: { sv: "Annan källa", en: "Another source" },
+  // Migration 175: personen svarade på ett mejl från Iris och lades till på bolaget (app/leads/svarsadress.py).
+  email_reply: { sv: "Svar på ett mejl", en: "A reply to an email" }
 };
 
 export type Personpost = Person & {

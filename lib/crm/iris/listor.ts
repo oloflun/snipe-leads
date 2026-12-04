@@ -1,6 +1,6 @@
 /**
  * Iris listor i CRM:et (steg 4.9): typerna, anropen och de rena reglerna för
- * `/crm/iris/listor` och listans egen sida.
+ * `/dashboard/leads/listor` och listans egen sida.
  *
  * Samma backend och samma ändpunkter som dagens Leads › Listor
  * (components/leads/LeadslistorView.tsx), genom proxyn med `irisAnrop`:

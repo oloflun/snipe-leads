@@ -36,17 +36,23 @@ from .api import (
     crm,
     crm_v1,
     demo,
+    demoforfragningar,
     drafts,
     drift,
+    felrapporter,
     hjalp,
     inbox,
     integrationer,
+    kalender,
+    kalenderkoppling,
     kanaler,
     kb,
     kunskap_v1,
     keys,
     kvitton,
+    lagesbild,
     leads,
+    leads_autopilot,
     leads_kampanjer,
     leads_konversationer,
     leads_massatgard,
@@ -57,6 +63,7 @@ from .api import (
     sending_domains_api,
     support_config,
     support_oversikt,
+    testlage_api,
     tickets,
     triage,
     usage,
@@ -166,6 +173,17 @@ async def lifespan(app: FastAPI):
             demo_added = await ensure_public_demo_kb(storage)
             if demo_added:
                 logger.info("G8-demons kunskapsbas var tom — seedade %s artiklar.", demo_added)
+            # Snajps EGNA kunder (snajp och hjälpens): basen följer filen, så att
+            # en ändrad artikel går ut med samma deploy som koden. Kunden skapas
+            # aldrig här. Se app/tenants/egen_kb.py.
+            from .tenants.egen_kb import synka_vid_uppstart
+
+            for slug, utfall in (await synka_vid_uppstart(storage)).items():
+                if any(utfall.values()):
+                    logger.info(
+                        "Kunskapsbasen för %s följer filen: %s nya, %s bytta, %s borttagna.",
+                        slug, utfall["tillagda"], utfall["bytta"], utfall["borttagna"],
+                    )
         except Exception as error:  # noqa: BLE001 — seedning får aldrig fälla uppstarten
             logger.warning("Kunde inte seeda kunskapsbasen (%s).", error)
     if storage is None:
@@ -478,8 +496,14 @@ app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
+# Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
+app.include_router(kalender.router)
+# Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F).
+app.include_router(kalenderkoppling.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
+# Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
+app.include_router(leads_autopilot.router)
 # Massåtgärder i Iris-listan och Ta bort lista; se api/leads_massatgard.py.
 app.include_router(leads_massatgard.router)
 app.include_router(leads_kampanjer.router)
@@ -499,6 +523,13 @@ app.include_router(admin_profil.router)
 # Kundregistret — fliken Kunder & Data. Egen modul av samma skäl som profilen,
 # se docstringen i api/admin_kunddata.py.
 app.include_router(admin_kunddata.router)
+# Testkundens läge (app/testlage.py, docs/crm/TESTLAGE.md): kundens läsning
+# och adminens undantag och provperiodsstart.
+app.include_router(testlage_api.router)
+app.include_router(testlage_api.admin)
+# Hjälpens tal ur kundens egna data (planen 2026-12-04 del K): den signerade
+# lägesbilden, under kundens nyckel och utanför hjälpens vägar.
+app.include_router(lagesbild.router)
 # Gallringens insyn (läsning, master-grindad) — se docstringen i admin_gallring.py.
 app.include_router(admin_gallring.router)
 app.include_router(admin_konvertera.router)
@@ -515,6 +546,10 @@ app.include_router(admin_listor.router)
 # felrapporterna under hjälpens egen nyckel, adminlistan under master-nyckeln.
 app.include_router(hjalp.router)
 app.include_router(plattformsarenden.router)
+app.include_router(felrapporter.router)
+# Demoförfrågningarna från /boka-demo: en notis (plattformsärende) och ett mejl
+# till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
+app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)

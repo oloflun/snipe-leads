@@ -20,12 +20,14 @@ import secrets
 import sys
 from pathlib import Path
 
-from railway import gql, REPO_ROOT
+from railway import gql, env_deploy, REPO_ROOT
 
 PROJECT_ID = "b4ec4f98-2d00-4410-bfae-12fb69652d0b"
 REPO = "oloflun/snipe-leads"
 PG_IMAGE = "ghcr.io/railwayapp-templates/postgres-ssl:17"
-ENV_DEPLOY = REPO_ROOT / ".env.deploy"
+#: I en git-worktree: huvudkatalogens fil (railway.env_deploy). En nyckel som skrivs
+#: i worktreens egen katalog försvinner med den.
+ENV_DEPLOY = env_deploy()
 
 #: Miljö → gren. Grenen står HÄR och inte i en dashboard, av samma skäl som
 #: render.yaml fick `branch:` efter två produktionsincidenter: fältet styr vad

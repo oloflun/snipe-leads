@@ -135,7 +135,7 @@ export function Kundtabell({ kunder }: Readonly<{ kunder: BerikadTenant[] }>) {
                     {/* Testarbetsytan får ett neutralt märke i stället för att
                         se ut som en kund utan aktivitet: dess körningar bär
                         is_test och syns därför inte i kolumnen Körningar. */}
-                    {arTestyta(kund.slug) ? (
+                    {arTestyta(kund.slug, kund.testlage) ? (
                       <Radmarke>{text({ sv: "Testarbetsyta", en: "Test workspace" })}</Radmarke>
                     ) : null}
                     {kund.active === false ? (

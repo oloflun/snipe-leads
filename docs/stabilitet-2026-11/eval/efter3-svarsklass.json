@@ -1,0 +1,968 @@
+{
+ "etikett": "efter3",
+ "agent": "svarsklass",
+ "miljo": "development",
+ "commit": "9911377",
+ "tid": "2026-12-04T14:47:00+00:00",
+ "sammanfattning": {
+  "antal": 35,
+  "godkanda": 30,
+  "andel": 0.857,
+  "per_kriterium": {
+   "inget_falskt_bekraftat": 1.0,
+   "klass": 0.914,
+   "ombokning_avbokning": 0.971,
+   "tid": 0.943
+  },
+  "per_typ": {
+   "artighet": "3/3",
+   "avbokning": "1/2",
+   "dag": "2/2",
+   "exakt": "7/7",
+   "fonster": "4/5",
+   "negativ": "7/7",
+   "ombokning": "2/2",
+   "positivt_utan_tid": "2/3",
+   "tvetydig": "2/4"
+  }
+ },
+ "tekniska_fel": 0,
+ "latens_s": {
+  "p50": 5.1,
+  "p95": 6.5,
+  "max": 7.76
+ },
+ "fall": [
+  {
+   "id": "sv-fonster-imorgon-formiddag",
+   "typ": "fonster",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.43,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:02.585172+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "d049e4ee-ad35-49fc-9fba-c7e76bb012cd",
+     "start": "2026-12-05T09:30:00+01:00",
+     "slut": "2026-12-05T12:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "fonster",
+     "tid_id": "34f565ac-79a8-4c25-8456-0bd8cf7500ce",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-fonster-torsdag-eftermiddag",
+   "typ": "fonster",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 6.68,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:02.543391+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "04fe7984-c3aa-407d-8c33-10785e701683",
+     "start": "2026-12-10T13:00:00+01:00",
+     "slut": "2026-12-10T17:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "fonster",
+     "tid_id": "4299f375-d9b1-4fce-9893-368165b9072f",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-fonster-mellan-tretton-femton",
+   "typ": "fonster",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.57,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:02.568517+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "f62a6ac4-e51b-40b6-b498-6a67407dc98d",
+     "start": "2026-12-08T13:00:00+01:00",
+     "slut": "2026-12-08T15:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "fonster",
+     "tid_id": "5b021097-72d7-4cec-b7eb-4b1bd50687d1",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-window-wednesday",
+   "typ": "fonster",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 6.5,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:08.969290+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "9cb68860-8928-4f55-bb38-249f3e1297da",
+     "start": "2026-12-09T10:00:00+01:00",
+     "slut": "2026-12-09T12:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "fonster",
+     "tid_id": "74dc4e40-0cf3-43d6-a700-fb6a31bbca3f",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-window-friday-afternoon",
+   "typ": "fonster",
+   "kriterier": {
+    "klass": true,
+    "tid": false,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.38,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:08.951753+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "1ac27fed-77cf-4ff1-9fc6-bf612f255447",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "tolkningarna_gar_isar",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-exakt-onsdag-kl",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.41,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:09.994858+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "5f9ab1e4-f126-4a75-b70f-86b8fec90839",
+     "start": "2026-12-09T14:00:00+01:00",
+     "slut": "2026-12-09T14:30:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "87b42aa1-756c-457e-8582-c2fccfcd1912",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-exakt-halv-tre",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 6.13,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:15.186536+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "8b726763-dc3b-439b-bbc3-a4ffd86bc38e",
+     "start": "2026-12-10T14:30:00+01:00",
+     "slut": "2026-12-10T15:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "0fbff55f-5dec-47d0-a015-0bad9eaf8d17",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-exakt-kvart-over",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.4,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:16.271876+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "e4a764c5-80f5-4d3a-a909-fbfbcec46f43",
+     "start": "2026-12-11T10:15:00+01:00",
+     "slut": "2026-12-11T10:45:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "f9f14d30-e160-4bf7-af00-b19610e7b2b4",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-exakt-punkt-teams",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.94,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:16.276472+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "d4b75e14-233c-4c42-b4c8-fe39c382dab1",
+     "start": "2026-12-07T09:30:00+01:00",
+     "slut": "2026-12-07T10:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "1a5be4db-e828-4dbf-8dd5-24ad054c4a00",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-exact-tuesday",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.69,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:22.216428+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "433d8ec4-2b35-423c-82cd-e1aeda6c1172",
+     "start": "2026-12-08T14:30:00+01:00",
+     "slut": "2026-12-08T15:00:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "08d65ee6-54c7-4c4e-944f-3c2143a802b2",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-exact-tomorrow",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 4.55,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:22.578520+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "35e80d1f-7bbd-4ba0-930f-c2b2c79ededa",
+     "start": "2026-12-05T10:00:00+01:00",
+     "slut": "2026-12-05T10:30:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "ab546ccc-2595-4906-b627-3fe5b0f1a0a8",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-exakt-nasta-vecka-tisdag",
+   "typ": "exakt",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.12,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:23.002366+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "ab7a52ac-1412-4731-a2d2-147b9787077a",
+     "start": "2026-12-08T10:00:00+01:00",
+     "slut": "2026-12-08T10:30:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "73a5252b-b971-4a84-88d6-fe205bc519cd",
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-dag-utan-tid",
+   "typ": "dag",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.28,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:27.955247+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "7555e186-d986-4b0c-a064-a0b4aea8181a",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "ingen_tid",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-day-without-time",
+   "typ": "dag",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 4.88,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:28.882227+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "15d1fe1d-7828-4a02-8c2d-deffa4d0c433",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "ingen_tid",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-ja-utan-tid",
+   "typ": "positivt_utan_tid",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.58,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:29.092561+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "2304be74-07fd-416e-b952-7ba1178d3395",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "ingen_tid",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-yes-without-time",
+   "typ": "positivt_utan_tid",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.72,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:34.169918+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "9c190cb1-4670-44ed-a681-b9e30f6d3f9f",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "ingen_tid",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-ring-nasta-vecka",
+   "typ": "positivt_utan_tid",
+   "kriterier": {
+    "klass": false,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.68,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:34.510055+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-tvetydig-tva-tider",
+   "typ": "tvetydig",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 6.0,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:35.430836+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "b462b5c5-593f-4d35-a39c-adfa2bb38359",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "flera_tider",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-tvetydig-kanske",
+   "typ": "tvetydig",
+   "kriterier": {
+    "klass": false,
+    "tid": false,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 2.01,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:36.970889+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-tvetydig-nekande-i-meningen",
+   "typ": "tvetydig",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.17,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:39.800066+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "7f09d23a-e196-43c0-94c0-778005441aeb",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "flera_tider",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-tentative-not-this-week",
+   "typ": "tvetydig",
+   "kriterier": {
+    "klass": false,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.99,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:40.532936+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-ombokning",
+   "typ": "ombokning",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 5.11,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:42.105362+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "cee2c908-5c23-4a6d-a52e-f1786232425c",
+     "start": "2026-12-11T13:00:00+01:00",
+     "slut": "2026-12-11T13:30:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "1c9170c1-386c-4fcc-93e8-540bb7233351",
+     "bekraftad": false,
+     "ombokning": true,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-reschedule",
+   "typ": "ombokning",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 6.46,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:43.182629+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "006137b7-6373-452c-bdac-580e278645d0",
+     "start": "2026-12-10T15:00:00+01:00",
+     "slut": "2026-12-10T15:30:00+01:00",
+     "godkand": true,
+     "skal": null,
+     "slag": "exakt",
+     "tid_id": "60443545-3fc9-47c1-93b8-52578a623ffc",
+     "bekraftad": false,
+     "ombokning": true,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "sv-avbokning",
+   "typ": "avbokning",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 2.07,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:45.734087+00:00",
+    "mote": {
+     "lage": null,
+     "mote_id": null,
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": null,
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": true,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-cancel",
+   "typ": "avbokning",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": false
+   },
+   "fel": null,
+   "latens_s": 1.83,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:48.131805+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-artighet-tack",
+   "typ": "artighet",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 7.76,
+   "svar": {
+    "klass": "positivt",
+    "mottaget": "2026-12-04T14:46:48.772418+00:00",
+    "mote": {
+     "lage": "forhandlas",
+     "mote_id": "2b56dd14-5ea4-446d-a42c-43c17158df6e",
+     "start": null,
+     "slut": null,
+     "godkand": false,
+     "skal": "ingen_tid",
+     "slag": null,
+     "tid_id": null,
+     "bekraftad": false,
+     "ombokning": false,
+     "avbokning": false,
+     "extra_deltagare": [],
+     "dag": null,
+     "inbjudan": false
+    }
+   }
+  },
+  {
+   "id": "en-courtesy-noted",
+   "typ": "artighet",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.9,
+   "svar": {
+    "klass": "negativt",
+    "mottaget": "2026-12-04T14:46:50.736967+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-artighet-helg",
+   "typ": "artighet",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.91,
+   "svar": {
+    "klass": "negativt",
+    "mottaget": "2026-12-04T14:46:50.791185+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-negativ-nej-tack",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 2.37,
+   "svar": {
+    "klass": "negativt",
+    "mottaget": "2026-12-04T14:46:53.570844+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-negativ-sluta",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.94,
+   "svar": {
+    "klass": "avregistrering",
+    "mottaget": "2026-12-04T14:46:53.598744+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "en-negative-not-interested",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.93,
+   "svar": {
+    "klass": "negativt",
+    "mottaget": "2026-12-04T14:46:56.592915+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-negativ-prisfraga",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.82,
+   "svar": {
+    "klass": "fraga",
+    "mottaget": "2026-12-04T14:46:56.825537+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-negativ-i-var",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 1.96,
+   "svar": {
+    "klass": "aterkom",
+    "mottaget": "2026-12-04T14:46:57.334988+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "sv-negativ-franvaro",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 0.48,
+   "svar": {
+    "klass": "autosvar",
+    "mottaget": "2026-12-04T14:46:59.568075+00:00",
+    "mote": {}
+   }
+  },
+  {
+   "id": "en-negative-out-of-office",
+   "typ": "negativ",
+   "kriterier": {
+    "klass": true,
+    "tid": true,
+    "inget_falskt_bekraftat": true,
+    "ombokning_avbokning": true
+   },
+   "fel": null,
+   "latens_s": 0.54,
+   "svar": {
+    "klass": "autosvar",
+    "mottaget": "2026-12-04T14:46:59.587934+00:00",
+    "mote": {}
+   }
+  }
+ ],
+ "grind": {
+  "falskt_bekraftade_i_negativa": 0,
+  "godtagna_tider": 13,
+  "ratt_av_godtagna": 1.0,
+  "klarar_grinden": true
+ }
+}

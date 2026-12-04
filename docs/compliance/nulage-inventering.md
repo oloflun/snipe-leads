@@ -80,7 +80,7 @@ Kolumner:
 | Cloudflare DNS-over-HTTPS | DNS-uppslag i mejlpollern | Domännamn | Nej | `email_pipeline/poller.py` (cloudflare-dns.com) |
 | Loopia | DNS för snajp.se | Nej | Nej | `scripts/loopia_dns.py` |
 | IndexNow | Sitemap-pingar | Nej | Nej | `scripts/indexnow.py` |
-| Cal.com (villkorad iframe) | Demobokning om `NEXT_PUBLIC_CAL_LANK` är satt | Ja (besökarens bokning) | Nej | `app/boka-demo/page.tsx:20-27, 43, 70` |
+| ~~Cal.com (villkorad iframe)~~ | Borttagen 2026-12-03 (Antons beslut: inget Cal.com). Demoförfrågan sparas i `demo_requests` och blir ett plattformsärende och ett mejl till Snajp, utan personuppgifter i mejlet (bara ärendenummer och länk) | Nej | Nej | `app/boka-demo/page.tsx`, `lib/actions/demo.ts`, `snajp-support/app/demoforfragan.py` |
 | Google och Microsoft Entra ID (inloggning) | OAuth-inloggning om `AUTH_GOOGLE_ID` eller `AUTH_MICROSOFT_ENTRA_ID_ID` är satt | Ja (identitet) | Nej | `lib/auth.ts:3-4, 143-144` |
 | Anthropic | Bara benchmarkskript mot syntetiska fixtures | Nej i drift | Nej | `scripts/benchmark_leads_kedja.py:1-31` |
 | OpenAI | Konfigurerad men "inte i drift" | Nej i drift (ej verifierat) | Ja i bolag.ts | `lib/bolag.ts:135-140`; `lib/llm/modellval.ts` (OpenAI först i ordningen om en nyckel sätts) |
@@ -131,7 +131,7 @@ Detta är mottagare på kundens instruktion, inte Snajps underbiträden. De bör
 | P2 textmall art. 13 till kunden | – | Finns (`docs/kundmall_informationstext.md`) | **Löst** (ingår inte i onboardingskriptet, se 5) |
 | P2 personnummermaskering | Utreds | Byggd: `moderation/maskering.py`, används i `agent/support_agent.py:37, 1215` och `demo_agent.py:45` | **Löst** |
 | P2 NextAuth/Supabase-hybriden | – | Kvar: `lib/auth.ts` (Credentials, Google, Entra) plus `lib/supabase-auth.ts` | **Öppen** (låg prio) |
-| P2 cookiebanner | Behövs inte | Cookiesidan säger en enda cookie. Demolänkens `sessionStorage`-mätning och en eventuell Cal.com-iframe är inte bedömda | **Ompröva** |
+| P2 cookiebanner | Behövs inte | Cookiesidan säger en enda cookie. Demolänkens `sessionStorage`-mätning är inte bedömd (Cal.com-iframen är borttagen 2026-12-03) | **Ompröva** |
 | **PUB-avtalet** | Filen saknas | Inget fristående PUB-avtal. Det enda är **§5 i `docs/pilotavtal.md`** (rad 83-113, utkast 2026-09-13, ogranskat, med hakparenteser) med Bilaga 1. `/villkor` och integritetspolicyn hänvisar till ett "separat personuppgiftsbiträdesavtal" (`VillkorSida.tsx:52-56`; `IntegritetspolicySida.tsx:43-45`) som inte finns | **Öppen** |
 | Incidentlogg | Två öppna poster | Båda står fortfarande "Öppen, ej bedömd" (`INCIDENT_RESPONSE.md:85-86`). Sedan dess har nya säkerhetshändelser loggats i BESLUT men **inte i incidentloggen**: agentpromptar lämnades ut i jobbsvaret (BESLUT rad 344-347), plattformsadminlösenordet låg i skript och handoffs och "ska bytas" (BESLUT rad 488-489), och ~600 kallmejl hamnade i skräpposten (BESLUT rad 1399-1406) | **Öppen** |
 

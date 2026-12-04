@@ -17,8 +17,8 @@ Två halvor, medvetet isärhållna:
   * `generate_due_follow_ups` — I/O och LLM: skriver utkast för de förfallna
     och köar dem genom SAMMA väg som första mejlet (`_queue_outreach_draft_impl`
     -> finalize, lagstadgad fot, språkgrind, autonomi). Autonominivån avgör
-    status: `draft`/`first_contact` ger awaiting_review — en uppföljning går
-    ALDRIG ut utan människa på de nivåerna (allowed_action, sequence > 0).
+    status: `draft`/`first_contact` ger awaiting_review, `meeting`/`auto_send`
+    skickar självt (allowed_action, sequence > 0; Anton 2026-12-04).
 
 ## Spakordningen (ponytail: fast ordning, se nedan)
 
@@ -72,6 +72,7 @@ from ..agentcore.overlays import pack_version
 from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from . import automation as automationsregler
+from . import dagstak
 from . import erbjudanden, sparad_research
 from . import stilkontroll as stil
 from .follow_up import LEVERS
@@ -270,18 +271,41 @@ async def generate_due_follow_ups(
         pid for pid, jobb in (await storage.utkastjobb_lage(tenant_id)).items()
         if jobb.get("status") in ("queued", "processing")
     }
+    # Trådar där kunden själv skapat en uppföljning lämnar autopiloten i fred
+    # (Antons beslut 2026-11-30, leads/dagstak.py).
+    manuella = await storage.manuellt_uppfoljda(tenant_id)
     threads = [
         t for t in await storage.list_outreach_threads(tenant_id)
         if skickad_efter_spegling(t, forst_skickad_efter) and str(t.get("prospect_id")) not in skrivs
+        and str(t.get("id")) not in manuella
     ]
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     forfallna = trad_som_ar_forfallna(threads, now=now, automation=settings.get("automation"))
     if not forfallna:
         return []
 
+    # Autopilotens uppföljningar dras av kvoten: var och en bokas mot dagens
+    # tak, och mot kundens antal per dag när autopiloten är på. Ryms den inte
+    # skrivs den inte nu, och tråden prövas igen i nästa svep.
+    regler = automationsregler.normalisera(settings.get("automation"))
+    dagsmal = regler["autopilot"]["leads_per_dag"] if regler["autopilot"]["pa"] else None
+
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
     resultat: list[dict[str, Any]] = []
     for thread, sekvens in forfallna:
+        thread_id = str(thread.get("id") or "")
+        bokning = await dagstak.boka_uppfoljning(
+            storage, tenant_id, thread_id=thread_id, sekvens=sekvens,
+            prospect_id=str(thread["prospect_id"]) if thread.get("prospect_id") else None,
+            dagsmal=dagsmal, nu=now,
+        )
+        if not bokning["bokad"]:
+            # Inget stopp bokförs: tråden är inte trasig, dagens kvot är slut.
+            resultat.append({
+                "thread_id": thread_id, "sekvens": sekvens, "queued": False,
+                "hoppad": "kvoten_slut", "kvot": bokning["skal"],
+            })
+            continue
         try:
             rad = await _en_uppfoljning(
                 storage,
@@ -295,6 +319,12 @@ async def generate_due_follow_ups(
         except Exception as error:  # noqa: BLE001 — en tråd fäller inte svepet
             logger.exception("Uppföljning för tråd %s misslyckades.", thread.get("id"))
             rad = {"thread_id": thread.get("id"), "sekvens": sekvens, "queued": False, "fel": str(error)}
+        if not rad.get("queued"):
+            # Inget utkast blev skrivet: uppföljningen ska inte äta av kvoten.
+            try:
+                await dagstak.slapp_uppfoljning(storage, tenant_id, thread_id=thread_id, sekvens=sekvens)
+            except Exception:  # noqa: BLE001
+                logger.exception("Kunde inte släppa uppföljningens bokning för tråd %s.", thread_id)
         await _bokfor_utfall(storage, tenant_id, thread, sekvens, rad, now=now)
         resultat.append(rad)
     return resultat
@@ -664,8 +694,12 @@ async def _en_uppfoljning(
         if ersatt:
             # Den gamla uppföljningen ställs in först nu, när den nya ska köas.
             await storage.cancel_pending_sends(tenant_id, thread_id)
-        # sequence_index avgör autonomifrågan: uppföljningar (index > 0)
-        # kräver `meeting`-nivå för att gå utan granskning (allowed_action).
+        # sequence_index avgör autonomifrågan: uppföljningar (index > 0) går
+        # utan granskning på `meeting` och `auto_send` (allowed_action).
+        # Antons regel 2026-10-07 (alltid utkast) är struken 2026-12-04:
+        # uppföljningarna följer arbetsytans nivå igen. Testläget, saknad
+        # schemaläggare och kvalitets-/stilfynd tvingar fortfarande granskning
+        # i _queue_outreach_draft_impl.
         context = OutreachContext(
             storage=storage,
             tenant_id=tenant_id,
@@ -680,10 +714,6 @@ async def _en_uppfoljning(
                 body=body,
                 language_state=str(thread.get("language_state") or "sv"),
                 humanizer_variant=last_humanizer_variant(trace.skills_used),
-                # Antons regel 2026-10-07: en uppföljning är alltid ett
-                # utkast som kräver godkännande, aldrig ett autonomt utskick,
-                # oavsett autonominivå.
-                force_review=True,
                 # Kvarvarande stilfynd syns för granskaren som "Stil: …".
                 stilkontroll=True,
             )

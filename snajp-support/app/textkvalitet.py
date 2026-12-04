@@ -52,6 +52,23 @@ SPRAKREGLER = (
     "texten en sista gång innan du svarar och rätta varje språkfel."
 )
 
+#: Samma krav när svaret ska vara på engelska (mejlvägen, planen 2026-12-04
+#: del D): kunden skriver engelska och kundens val är "kundens språk".
+SPRAKREGLER_EN = (
+    "SPRÅKKRAV (absoluta): Svarsutkastet skrivs på korrekt, naturlig och "
+    "professionell engelska — rätt stavning, grammatik, skiljetecken och "
+    "meningsbyggnad. Blanda aldrig in svenska i den engelska texten; ett "
+    "svenskt produkt- eller bolagsnamn står kvar som det är. Konsekvent "
+    "tilltal rakt igenom texten. Läs igenom texten en sista gång innan du "
+    "svarar och rätta varje språkfel."
+)
+
+
+def sprakregler(sprak: str | None = "sv") -> str:
+    """Språkkravet för texten, efter svarsspråket. Allt utom engelska får
+    svenskan, som förut."""
+    return SPRAKREGLER_EN if sprak == "en" else SPRAKREGLER
+
 #: Namn som aldrig får "rättas" — produktnamn och varumärken.
 #: Produktnamnen sedan 2026-10-09: korrekturen gjorde "Kvittohanteraren" till
 #: "kvittohanteraren" och ångrade därmed produktnamnsputsen i leadsutkasten.
@@ -433,7 +450,11 @@ async def korrekturlas_llm(
 
 
 async def sakra_utgaende_text(
-    text: str, *, sprak: str = "sv", alltid_korrektur: bool = False
+    text: str,
+    *,
+    sprak: str = "sv",
+    alltid_korrektur: bool = False,
+    bara_svensk_korrektur: bool = False,
 ) -> Kontrollresultat:
     """Hela kedjan för text som KAN skickas utan människa: kontrollera,
     LLM-korrektur vid behov, kontrollera igen. Kvarstår allvarliga
@@ -445,8 +466,17 @@ async def sakra_utgaende_text(
     Markera alla, och en körning gav "Jag såg att ni, som ni drivit sedan
     2006, har …" och "scannar", inget av det fångat här). En korrektur som
     verifieringen fäller lämnar texten orörd och tvingar ingen granskning.
+
+    `bara_svensk_korrektur` (mejlvägen, planen 2026-12-04 del D): korrekturens
+    instruktion är svensk och kan översätta en text på ett annat språk till
+    svenska. Med flaggan körs modellkorrekturen bara på svensk text; en text
+    på ett annat språk kontrolleras som vanligt, och har den allvarliga
+    anmärkningar går den till granskning i stället. Leadsvägen sätter inte
+    flaggan och beter sig som förut.
     """
     resultat = kontrollera(text, sprak=sprak)
+    if bara_svensk_korrektur and sprak != "sv":
+        return resultat
     if not resultat.kraver_granskning:
         if not alltid_korrektur:
             return resultat

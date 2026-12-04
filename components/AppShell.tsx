@@ -2,7 +2,6 @@
 
 import {
   ArrowLeftRight,
-  Building2,
   FileText,
   LayoutDashboard,
   ListTodo,
@@ -112,7 +111,6 @@ export const RUTT_IKONER: Record<string, LucideIcon> = {
   "/dashboard/analytics": ArrowLeftRight,
   "/dashboard/assistant": MessagesSquare,
   "/dashboard/kvitton": ScanLine,
-  "/crm": Building2,
   "/settings": Settings
 };
 
@@ -588,7 +586,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       href={mejlaOss()}
                       className="ml-auto text-[0.8125rem] font-medium text-warning underline underline-offset-4 hover:text-ink"
                     >
-                      Kontakta oss
+                      {text({ sv: "Kontakta oss", en: "Contact us" })}
                     </a>
                   )}
                 </div>

@@ -169,8 +169,11 @@ const UTFALLSORD: Record<string, Localized> = {
 };
 const utfallsord = (v: string | null, text: (l: Localized) => string) => (v && UTFALLSORD[v] ? text(UTFALLSORD[v]) : v);
 
-/** Radens ikon, färg och mening. Loggen bär fältnamn, aldrig värden. */
-function rad(p: Tidslinjepost, text: (l: Localized) => string, sprak: "sv" | "en"): { ikon: LucideIcon; ton: Ton; vad: string; under?: string } {
+/**
+ * Radens ikon, färg och mening. Loggen bär fältnamn, aldrig värden. Översiktens panel Senast hos kunderna
+ * använder samma ord (del I steg 5), så att en händelse heter likadant där och i historiken.
+ */
+export function rad(p: Tidslinjepost, text: (l: Localized) => string, sprak: "sv" | "en"): { ikon: LucideIcon; ton: Ton; vad: string; under?: string } {
   const titel = p.title ?? "";
   /** "Mejl skickat: <ämnet>", eller bara etiketten när raden saknar rubrik. */
   const med = (etikett: Localized) => (titel ? `${text(etikett)}: ${titel}` : text(etikett));
@@ -300,7 +303,7 @@ export function Tidslinje({
   // Läsrollen och kundbesöket skriver inget på tidslinjen och bockar inte av (SK-039).
   const skriv = useSkrivratt();
   // Panelen ligger under <bas>/<vy>; en affär på tidslinjen öppnas i <bas>/affarer.
-  const bas = (usePathname() ?? "/crm/bolag").replace(/\/[^/]+\/?$/, "");
+  const bas = (usePathname() ?? "/dashboard/bolag").replace(/\/[^/]+\/?$/, "");
   const visa = useToast();
   const [poster, setPoster] = useState<Tidslinjepost[] | null>(null);
   const [fel, setFel] = useState<unknown>(null);
@@ -735,9 +738,9 @@ export function Tidslinje({
             p.link?.kind === "deal"
               ? `${bas}/affarer?affar=${encodeURIComponent(p.link.id)}`
               : p.link?.kind === "lead"
-                ? `${bas}/iris/leads?lead=${encodeURIComponent(p.link.id)}`
+                ? `${bas}/leads/alla?lead=${encodeURIComponent(p.link.id)}`
                 : p.link?.kind === "conversation"
-                  ? `${bas}/iris/konversationer?trad=${encodeURIComponent(p.link.id)}`
+                  ? `${bas}/leads/konversationer?trad=${encodeURIComponent(p.link.id)}`
                   : null;
           return (
             <li key={p.key} className="crm-tidslinje-rad">

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { rensaAnonymChatt } from "@/lib/snajp/anonymChatt";
 import {
   MAX_CHATTKROPP_TECKEN,
   SKURTAK,
@@ -113,23 +114,15 @@ export async function POST(request: NextRequest) {
       loggaStopp("inte_en_chattsession", tenant);
       return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
     }
-    // `arbetsyta` ger agenten tenantens interna nyckeltal och får BARA
-    // sättas av den autentiserade testchatt-routen. Här är vem som helst —
-    // fältet strippas, oavsett värde (2026-10-05).
-    //
-    // `is_test` märker körningen som test, så att den inte räknas som
-    // kundvolym. Också det får bara testchatten sätta: härifrån hade vem som
-    // helst kunnat gömma riktig trafik bland testerna (2026-12-01).
-    const rensad = parsed as Record<string, unknown>;
-    let andrad = false;
-    for (const falt of ["arbetsyta", "is_test"]) {
-      if (falt in rensad) {
-        delete rensad[falt];
-        andrad = true;
-      }
-    }
-    if (andrad) {
-      payload = JSON.stringify(rensad);
+    // Fält som bara en inloggad väg får sätta tas bort, oavsett värde: här är
+    // vem som helst. `arbetsyta` ger agenten tenantens interna nyckeltal
+    // (2026-10-05). `is_test` tar chatten ur kundens volym och ärenden, så att
+    // vem som helst hade kunnat gömma riktig trafik bland testerna, och ger
+    // agenten kundens rättningar från testchatten (2026-12-01). Listan och
+    // skälen står i lib/snajp/anonymChatt.ts, och INV-SEC-010 fäller ett nytt
+    // fält i backendens ChatRequest som ingen har klassat där.
+    if (rensaAnonymChatt(parsed as Record<string, unknown>)) {
+      payload = JSON.stringify(parsed);
     }
   } catch {
     // Ogiltig JSON får backenden avvisa med sitt eget felmeddelande.

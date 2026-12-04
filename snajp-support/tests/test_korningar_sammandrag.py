@@ -55,3 +55,22 @@ async def test_utan_sammandrag_ar_raderna_hela():
 
     assert rad["step_log"] and rad["input"]
     assert "bokforingschatt" not in rad
+
+
+def test_stegloggen_lases_forst_efter_urvalet():
+    """Adminloggen gav 503 i development 2026-12-03: med en generisk plan
+    räknades `step_log::text like` för varje körning (35 s), för att uttrycket
+    stod i samma select som `order by ... limit`. Urvalet ska göras först, och
+    stegloggen läsas bara för de utvalda raderna. Minneslagret kan inte visa
+    det, så testet läser frågan."""
+    import inspect
+
+    from app.storage.postgres import PostgresStorage
+
+    kalla = inspect.getsource(PostgresStorage.list_agent_runs_all)
+    urval = kalla.index("with urval as")
+    tak = kalla.index("limit $3", urval)
+    steglogg = kalla.index("step_log::text like")
+    assert urval < tak < steglogg, "stegloggens uttryck ska stå efter urvalets limit"
+    # Urvalet självt rör aldrig stegloggen.
+    assert "step_log" not in kalla[urval:tak]

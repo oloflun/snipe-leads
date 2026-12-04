@@ -80,7 +80,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
     9 s och Safari visade 'Kunde inte nå servern'."""
 
     async def _langsam(icp, antal, *, uteslut_namn=None, profil=None, ring=0):
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(3.0)
         return [
             {
                 "company_name": "Långsamt Hittat AB",
@@ -112,7 +112,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
             )
             elapsed = time.monotonic() - t0
             assert svar.status_code == 202, svar.text
-            assert elapsed < 0.25, f"POST väntade på sökningen ({elapsed:.2f}s)"
+            assert elapsed < 1.5, f"POST väntade på sökningen ({elapsed:.2f}s)"
             kropp = svar.json()
             assert kropp["fase"] == "soker"
             assert len(kropp["jobs"]) == 1

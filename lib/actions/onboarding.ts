@@ -609,9 +609,7 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   // Uppmätt i development 2026-11-18: POST svarade redirect /dashboard, och
   // navigeringen gick /dashboard → /onboarding utan någon serverförfrågan.
   revalidatePath("/", "layout");
-  // Växlingen (steg 6.1): en arbetsyta som flyttats till Snajp CRM landar där, och
-  // med CRM_NYA_KUNDER=1 startar en ny kund där direkt (migration 170, Antons beslut
-  // 2026-11-29). Med CRM_FOR_KUNDER av är svaret /dashboard, som förut.
-  const { startsidaEfterOnboarding } = await import("@/lib/vaxling-server");
-  redirect(await startsidaEfterOnboarding(user.id));
+  // `/dashboard` leder till översikten i det nya gränssnittet (steg 7), och till dagens
+  // arbetsyta med nödbromsen dragen (lib/crm/omdirigering.ts).
+  redirect("/dashboard");
 }

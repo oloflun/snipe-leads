@@ -321,13 +321,18 @@ def normalisera(raw: Any) -> dict[str, Any]:
     kort = _kort_utfall(raw.get("kort_utfall"))
     from .demolank import normalisera as normalisera_demo
 
+    from .webblank import normalisera as normalisera_webbplats
+
     demo = normalisera_demo(raw.get("demo"))
+    webbplats = normalisera_webbplats(raw.get("webbplats"))
     return {
         "aktiva": aktiva, "villkor": villkor, "egna": egna,
         **({"amnen": amnen} if amnen else {}),
         **({"kort_utfall": kort} if kort else {}),
         # Demolänken i varje utkast (Anton 2026-11-15, app/leads/demolank.py).
         **({"demo": demo} if demo else {}),
+        # Länken till kundens egen webbplats (tillägget webblank, app/leads/webblank.py).
+        **({"webbplats": webbplats} if webbplats else {}),
     }
 
 
@@ -461,6 +466,7 @@ def validera(
     amnen: dict[str, list[str]] | None = None,
     kort_utfall: dict[str, str] | None = None,
     demo: Any = None,
+    webbplats: Any = None,
 ) -> dict[str, Any]:
     """Skrivvägen: kastar ValueError med ett svenskt besked. Typer och
     gränser (vikt 0–10, villkorslängd) prövas redan av API-schemat.
@@ -468,10 +474,14 @@ def validera(
     `egna`: kundens egna erbjudanden, {nyckel: {namn, form}}.
     `amnen`: ämnesrader per produkt, {produktnamn: [rad, …]}.
     `kort_utfall`: struktur B:s utfall per produkt, {produktnamn: text}.
-    `demo`: demolänken, en URL för alla eller {produktnamn: URL}."""
+    `demo`: demolänken, en URL för alla eller {produktnamn: URL}.
+    `webbplats`: länken till kundens egen sajt (tillägget webblank), samma form.
+    Tillägget prövas i routen, inte här."""
     from .demolank import validera as validera_demo
+    from .webblank import validera as validera_webbplats
 
     demo = validera_demo(demo, list(produkter or []))
+    webbplats = validera_webbplats(webbplats, list(produkter or []))
     giltiga = normalisera({"egna": egna})["egna"]
     kat = armar({"egna": giltiga})
     for nyckel, e in (egna or {}).items():
@@ -505,7 +515,8 @@ def validera(
                 f"Fyll i villkoren för {kat[a['nyckel']].namn} innan erbjudandet slås på."
             )
     return normalisera(
-        {"aktiva": aktiva, "villkor": villkor, "egna": egna, "amnen": amnen, "kort_utfall": kort_utfall, "demo": demo}
+        {"aktiva": aktiva, "villkor": villkor, "egna": egna, "amnen": amnen, "kort_utfall": kort_utfall, "demo": demo,
+         "webbplats": webbplats}
     )
 
 

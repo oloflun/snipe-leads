@@ -53,6 +53,19 @@ export function sessionsId(nyckel: string): string {
   }
 }
 
+/**
+ * Glömmer identiteten under nyckeln, så att nästa `sessionsId` ger en ny: ett nytt samtal
+ * (testchattens Nytt samtal i testläget, steg 7 C). Det gamla samtalet finns kvar hos backenden.
+ */
+export function glomSessionsId(nyckel: string): void {
+  try {
+    window.sessionStorage.removeItem(nyckel);
+  } catch {
+    /* sessionStorage nås inte: minnet nedan */
+  }
+  iMinnet.delete(nyckel);
+}
+
 /** Så länge får widgetens samtal ligga orört innan besökaren börjar om. */
 export const WIDGET_SESSION_MAX_MS = 24 * 60 * 60 * 1000;
 

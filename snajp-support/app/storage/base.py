@@ -112,6 +112,10 @@ LISTRAD_UPPDATERBARA = (
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
 LISTRAD_JSONB = ("webbrevision", "kallor")
 
+#: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
+#: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
+RIKTADE_INSTALLNINGAR = ("testlage",)
+
 
 class Storage(Protocol):
     name: str
@@ -349,6 +353,41 @@ class Storage(Protocol):
         en tyst utebliven påminnelse); unikheten per (workspace, typ) är det
         som gör sveparen omkörningsbar.
         """
+        ...
+
+    # -- Kundnotiser (migration 176, planen 2026-12-04 del B) ----------------
+
+    async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Arbetsytans användare (alla medlemmar, inte bara ägaren) med sin
+        notisinställning: `user_id`, `email`, `roll` (profiles.role: owner,
+        member eller viewer; kalenderns mötesvärd faller tillbaka på ägaren),
+        `locale` (arbetsytans), `email_enabled` och `events`. De två sista är None när användaren
+        aldrig svarat på frågan; då gäller standarden i
+        notifications/kundnotis.py. Läses OSKOPAT, som provperiodens svepare:
+        profiles och auth.users går bara att läsa utan tenant-kontext."""
+        ...
+
+    async def reservera_notis(
+        self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
+    ) -> str | None:
+        """Bokar ett notismejl i notis_utskick. Id:t, eller None när samma
+        användare redan fått (eller håller på att få) mejlet om samma händelse
+        och objekt. Unikheten är dubblettspärren och överlever en omstart."""
+        ...
+
+    async def rakna_notiser(self, tenant_id: str, *, user_id: str, sedan: datetime) -> int:
+        """Hur många notismejl användaren fått sedan `sedan` (utfallen
+        'skickad' och 'samlad'). Underlaget till taket per timme."""
+        ...
+
+    async def satt_notis_utfall(self, tenant_id: str, notis_id: str, utfall: str) -> None:
+        """'skickad', 'samlad' (mejlet som samlar resten när taket nåtts)
+        eller 'tyst' (under taket, täckt av det samlade mejlet)."""
+        ...
+
+    async def slapp_notis(self, tenant_id: str, notis_id: str) -> None:
+        """Tar bort en bokning vars mejl inte gick iväg, så att nästa försök
+        får gå fram. Annars gör spärren ett tillfälligt fel permanent."""
         ...
 
     async def list_customer_emails(self, tenant_id: str) -> list[str]:
@@ -664,7 +703,12 @@ class Storage(Protocol):
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None: ...
 
-    async def get_outreach_thread(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None: ...
+    async def get_outreach_thread(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        """Tråden med prospektets `prospect_email` och `company_name`, och
+        `mottagare` (migration 175): trådens svarsadress om en finns, annars
+        prospektets kontaktadress. Svarsutkastet, utskicket, send_guard och
+        avregistreringslänken läser mottagaren härifrån."""
+        ...
 
     async def get_send_queue_item(self, tenant_id: str, item_id: str) -> dict[str, Any] | None:
         """En send_queue-post, eller None om den inte finns hos tenanten."""
@@ -759,12 +803,55 @@ class Storage(Protocol):
         ...
 
     async def record_inbound_reply(
-        self, tenant_id: str, *, thread_id: str, body: str
+        self,
+        tenant_id: str,
+        *,
+        thread_id: str,
+        body: str,
+        avsandare_epost: str | None = None,
+        avsandare_namn: str | None = None,
+        rfc_message_id: str | None = None,
     ) -> dict[str, Any]:
         """Ett inkommande prospektsvar: raden i outreach_messages plus
         last_inbound_at på tråden. De två skrivs ihop — ett svar som syns i
         listan men inte stoppar uppföljningsgeneratorn (som läser
-        last_inbound_at) hade gett en uppföljning till någon som redan svarat."""
+        last_inbound_at) hade gett en uppföljning till någon som redan svarat.
+
+        `avsandare_epost` och `avsandare_namn` (migration 175) är mejlets
+        avsändarrad: den som faktiskt svarade, som inte alltid är kontakten.
+        Adressen sparas gemen.
+
+        `rfc_message_id` (migration 178) är mejlets Message-ID ur inkorgen.
+        Sparas bara i formen <...@...> (`giltigt_message_id`); ett syntetiskt id
+        ("imap-3", "mock-1") sparas aldrig. Iris svar i tråden får
+        In-Reply-To och References ur det."""
+        ...
+
+    async def satt_svarsadress(
+        self, tenant_id: str, thread_id: str, *, epost: str | None, namn: str | None
+    ) -> None:
+        """Adressen Iris svar i tråden går till (migration 175). None tömmer
+        den, och då gäller prospektets kontaktadress igen. Prövningen av om en
+        avsändare får bli svarsadress görs före anropet
+        (app/leads/svarsadress.py), aldrig här."""
+        ...
+
+    async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
+        """Körningens översikt (Anton 2026-12-04): för de här leadsen, hur många
+        som fått ett första mejl (`kontaktade`), hur många uppföljningar som
+        gått ut (`uppfoljningar`, skickade utgående efter det första), hur
+        många som svarat på riktigt (`svar`, autosvar räknas inte) och hur
+        många som har ett bokat möte (`moten`: ett möte i läget bekräftat,
+        inbjudet, accepterat eller genomfört, planen 2026-12-04 del G punkt 8;
+        ett lead räknas en gång)."""
+        ...
+
+    async def markera_autosvar(self, tenant_id: str, *, thread_id: str, message_id: str) -> None:
+        """Ett inkommet meddelande är ett autosvar (app/leads/autosvar.py, Anton
+        2026-12-04): märk det och räkna om trådens last_inbound_at ur de
+        inkomna meddelanden som inte är autosvar (null om inga finns). Ett
+        autosvar gör då inte tråden till en konversation och stoppar inte
+        uppföljningarna."""
         ...
 
     async def list_outreach_threads(self, tenant_id: str) -> list[dict[str, Any]]:
@@ -815,6 +902,172 @@ class Storage(Protocol):
     ) -> int:
         """Skjuter trådens köade poster till `until` (autosvar/semester).
         Returnerar antalet flyttade."""
+        ...
+
+    # -- Mötet som post (migration 179, planen 2026-12-04 del E) -----------
+    #
+    # Läget 'bekraftad' sätts bara genom app/leads/moten.py, av koden eller av
+    # en människa (INV-MOTE-002). Lagringen prövar värdemängderna
+    # (kontrollera_mote) men avgör aldrig om ett möte är bekräftat.
+
+    async def skapa_mote(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str,
+        thread_id: str | None,
+        lage: str = "forhandlas",
+        falt: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Ett nytt möte. `falt` är de övriga kolumnerna i MOTESFALT. Finns
+        redan ett aktivt möte i tråden (det delvis unika indexet) returneras
+        det i stället, oförändrat."""
+        ...
+
+    async def uppdatera_mote(
+        self, tenant_id: str, mote_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Skriver fälten i MOTESFALT (och `lage`) och updated_at. Returnerar
+        mötet, eller None om det inte finns hos kunden."""
+        ...
+
+    async def get_mote(self, tenant_id: str, mote_id: str) -> dict[str, Any] | None: ...
+
+    async def aktivt_mote(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        """Trådens aktiva möte (ett läge i AKTIVA_MOTESLAGEN), eller None."""
+        ...
+
+    async def list_moten(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        thread_ids: list[str] | None = None,
+        lagen: list[str] | None = None,
+        fran: Any = None,
+        till: Any = None,
+    ) -> list[dict[str, Any]]:
+        """Kundens möten, efter tid (möten utan tid sist, nyast först bland
+        dem). `fran`/`till` gäller start_at och utesluter möten utan tid."""
+        ...
+
+    async def skapa_motestid(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        riktning: str,
+        start_at: Any,
+        slut_at: Any,
+        slag: str,
+        uttryck: str | None = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        """En tid i förhandlingen (lead_mote_tider), läget öppen."""
+        ...
+
+    async def list_motestider(self, tenant_id: str, mote_id: str) -> list[dict[str, Any]]:
+        """Mötets tider, äldst först."""
+        ...
+
+    async def satt_motestid_lage(self, tenant_id: str, tid_id: str, *, lage: str) -> None:
+        """Byter en tids läge (öppen, vald, avböjd, utgången)."""
+        ...
+
+    async def satt_mote_data(self, tenant_id: str, message_id: str, *, data: dict[str, Any] | None) -> None:
+        """Tiderna ett utkast föreslår eller bekräftar (outreach_messages.mote_data,
+        migration 179), som data bredvid texten. Läses när mejlet skickas."""
+        ...
+
+    # -- Kalenderkopplingen (migration 181, planen 2026-12-04 del F) --------
+    #
+    # Bara app/kalender/ läser och skriver de här. Nycklarna lagras krypterade
+    # (`nycklar`, Fernet med INTEGRATION_NYCKEL) och lagringen ser dem aldrig i
+    # klartext.
+
+    async def spara_kalendertillstand(
+        self,
+        tenant_id: str,
+        *,
+        nonce: str,
+        user_id: str,
+        leverantor: str,
+        verifierare: str,
+        giltig_till: Any,
+    ) -> None:
+        """Ett påbörjat inloggningsflöde. `verifierare` är krypterad."""
+        ...
+
+    async def ta_kalendertillstand(self, tenant_id: str, nonce: str) -> dict[str, Any] | None:
+        """Läser OCH tar bort tillståndet i ett steg, så att det aldrig går att
+        använda två gånger. None när det inte finns (redan använt)."""
+        ...
+
+    async def spara_kalenderkoppling(
+        self,
+        tenant_id: str,
+        *,
+        user_id: str,
+        leverantor: str,
+        konto_epost: str | None,
+        behorigheter: list[str],
+        nycklar: str,
+        atkomst_giltig_till: Any,
+    ) -> dict[str, Any]:
+        """Kopplar (eller kopplar om) användarens kalender hos leverantören.
+        En befintlig rad för samma användare och leverantör får nya nycklar,
+        läget aktiv och inget fel; dess id står kvar."""
+        ...
+
+    async def get_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> dict[str, Any] | None: ...
+
+    async def list_kalenderkopplingar(
+        self, tenant_id: str, *, user_id: str | None = None, lage: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Kundens kopplingar, äldst först."""
+        ...
+
+    async def uppdatera_kalenderkoppling(
+        self, tenant_id: str, koppling_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Skriver fälten i KALENDERKOPPLINGSFALT och updated_at i ETT steg:
+        en förnyelse sparar den nya förnyelsenyckeln, åtkomstnyckeln och
+        släppt lås tillsammans."""
+        ...
+
+    async def las_kalenderkoppling_for_fornyelse(
+        self, tenant_id: str, koppling_id: str, *, nu: Any, till: Any
+    ) -> dict[str, Any] | None:
+        """Tar förnyelselåset (`fornyas_till`) om det är fritt eller har gått
+        ut, och returnerar raden. None när någon annan håller det."""
+        ...
+
+    async def radera_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> bool: ...
+
+    # Sändkön för kalenderinbjudningar (migration 182). Bara app/kalender/utskick.py.
+
+    async def koa_kalenderutskick(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        atgard: str,
+        start_at: Any = None,
+        slut_at: Any = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        """En post i kön, läget koad. Finns redan en koad post för samma möte
+        och åtgärd returneras den (det delvis unika indexet)."""
+        ...
+
+    async def list_kalenderutskick(
+        self, tenant_id: str, *, mote_id: str | None = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Kundens poster, äldst först."""
+        ...
+
+    async def satt_kalenderutskick(self, tenant_id: str, utskick_id: str, *, falt: dict[str, Any]) -> None:
+        """Skriver fälten i KALENDERUTSKICKSFALT och updated_at."""
         ...
 
     # -- Iris-konversationer (migration 149) --------------------------------
@@ -1085,9 +1338,87 @@ class Storage(Protocol):
 
     async def summa_iris_bestallt(self, tenant_id: str, *, sedan: datetime) -> int:
         """Dagstakets förbrukning (app/leads/dagstak.py, migration 171): summan
-        av `bestallt` i kundens körningar med scope 'batch', inte test, inte
-        'failed', skapade från och med `sedan`. Rader utan `bestallt` räknas
-        inte."""
+        av `bestallt` i kundens körningar (scope 'batch') och autopilotens
+        uppföljningar (scope 'uppfoljning', en per rad, Anton 2026-11-30), inte
+        test, inte 'failed', skapade från och med `sedan`. Rader utan
+        `bestallt` räknas inte."""
+        ...
+
+    async def ledger_reservera(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        scope: str,
+        prospect_id: str | None = None,
+        bestallt: int | None = None,
+    ) -> bool:
+        """Skriver EN färdig liggarrad om ingen finns med det `job_id`, i ett
+        steg (insert … on conflict), så att två som försöker samtidigt inte
+        båda får den. En rad som står som 'failed' (släppt med `ledger_slapp`)
+        tas över och får ny tidpunkt. Sant = anroparen fick raden.
+
+        Bär markörer som inte är jobb men ska överleva en omstart och gälla
+        över flera processer: dagens autopilotkörning (scope 'autopilot',
+        app/leads/autopilot.py) och leads som kunden följer upp själv (scope
+        'uppfoljning_manuell'). Raderna syns inte bland körningarna (som läser
+        scope 'batch' och 'lista') och räknas inte mot dagstaket."""
+        ...
+
+    async def ledger_slapp(self, tenant_id: str, job_id: str) -> None:
+        """Släpper en reserverad rad (status 'failed'): den räknas inte längre,
+        och nästa `ledger_reservera` med samma id får den."""
+        ...
+
+    async def boka_uppfoljning(
+        self,
+        tenant_id: str,
+        *,
+        job_id: str,
+        prospect_id: str | None,
+        tak: int | None,
+        dagsmal: int | None,
+        sedan: datetime,
+        dagsmal_sedan: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Reserverar EN av autopilotens uppföljningar (scope 'uppfoljning',
+        `bestallt` 1) under samma lås per kund som `boka_iris_korning`.
+
+        Två gränser. Taket räknas från `sedan` och dagsmålet från
+        `dagsmal_sedan` (svensk midnatt; samma som `sedan` om den inte ges, och
+        skild från den när taket räknas per vecka, dagstak.ram):
+          * `tak`: dagstaket. Körningarnas beställda leads och uppföljningarna
+            får tillsammans inte gå över det. None = kunden har inget tak.
+          * `dagsmal`: autopilotens antal per dag när den är på. Dagens
+            autopilotkörning (markörens `bestallt`) och uppföljningarna får
+            tillsammans inte gå över det. None = autopiloten är av.
+
+        Returnerar {"bokad": bool, "skal": None | "dagstak" | "dagsmal"}. En
+        uppföljning som redan är bokad (samma `job_id`, inte släppt) räknas
+        inte en gång till och svarar bokad."""
+        ...
+
+    async def autopilot_idag(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens förbrukning från `sedan`: {"korning": det beställda
+        antalet i dagens autopilotkörning eller None om ingen startats,
+        "uppfoljningar": antalet bokade uppföljningar}."""
+        ...
+
+    async def autopilot_period(self, tenant_id: str, *, sedan: datetime) -> dict[str, Any]:
+        """Autopilotens bokningar från `sedan`, summerade: {"korningar": beställda
+        leads i autopilotens körningar, "uppfoljningar": bokade uppföljningar}.
+        Underlaget för hur stor andel av antalet som går till uppföljningar."""
+        ...
+
+    async def manuellt_uppfoljda(self, tenant_id: str) -> set[str]:
+        """Trådarna (thread_id) där kunden själv skapat en uppföljning (scope
+        'uppfoljning_manuell'). Autopiloten följer inte upp dem."""
+        ...
+
+    async def antal_godkanda_utkast(self, tenant_id: str) -> int:
+        """Hur många utkast en människa hos kunden har godkänt: köposter som
+        bär ett mänskligt godkännande eller redan har gått ut. Underlaget för
+        frågan om autopiloten efter de tre första (Anton 2026-11-30)."""
         ...
 
     async def boka_iris_korning(
@@ -1523,29 +1854,55 @@ class Storage(Protocol):
         tomt värde: ett omskrivet första mejl ska inte byta arm."""
         ...
 
-    async def demolanktoken(self, tenant_id: str, *, thread_id: str, mal_url: str) -> str:
-        """Demolänkens ogenomskinliga token för tråden (app/leads/demolank.py).
-        Idempotent per tråd, så att uppföljningar och omskrivna utkast bär
-        samma länk; `mal_url` uppdateras om kunden bytt demolänk."""
+    async def demolanktoken(
+        self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
+    ) -> str:
+        """Den spårade länkens ogenomskinliga token för tråden och slaget
+        ('demo': app/leads/demolank.py, 'webbplats': app/leads/webblank.py).
+        Idempotent per tråd och slag, så att uppföljningar och omskrivna utkast
+        bär samma länk. En befintlig token behåller sitt mål (`mal_url`), också
+        när kunden bytt adress: länken i ett skickat mejl ska fortsätta räknas."""
+        ...
+
+    async def webblank_provtoken(self, tenant_id: str, *, mal_url: str) -> str:
+        """Kundens provtoken för skriptet på sajten (slag 'prov', ingen tråd).
+        En per kund; `mal_url` uppdateras."""
+        ...
+
+    async def webblank_skript_hort(self, tenant_id: str) -> Any:
+        """När skriptet på kundens sajt senast rapporterade något (en händelse
+        på en webbplats- eller provtoken), eller None."""
         ...
 
     async def registrera_demolank(
-        self, token: str, *, typ: str, user_agent: str | None = None
+        self, token: str, *, typ: str, user_agent: str | None = None, origin: str | None = None
     ) -> str | None:
-        """Loggar ett klick ('klick') eller besök ('besok') på en demolänk, som
-        Next-routen app/prova/[token] gör via SQL-funktionerna i migration 116.
-        Returnerar mål-URL:en (klick) eller "ok" (besök), None för okänd token."""
+        """Loggar ett klick ('klick') eller besök ('besok'), som Next-routen
+        app/prova/[token] gör via SQL-funktionerna (migration 116 och 173).
+        Med `origin` är det skriptet på kundens sajt (webblank_handelse).
+        Returnerar mål-URL:en (demoklick) eller "ok", None när händelsen
+        inte togs emot."""
         ...
 
-    async def demobesok(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
-        """Trådar vars demolänk klickats eller besökts, senast aktiva först:
-        prospect_id, foretag, kontakt, erbjudande (nyckel), struktur, klick,
-        forsta_klick, senaste_klick, besok, forsta_besok, senaste_besok,
-        skanner_klick (klick märkta som skanner)."""
+    async def demobesok(
+        self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
+    ) -> list[dict[str, Any]]:
+        """Trådar vars länk av slaget klickats eller besökts, senast aktiva
+        först: prospect_id, foretag, kontakt, epost (mottagarens adress),
+        erbjudande (nyckel), struktur, klick, forsta_klick, senaste_klick,
+        besok, forsta_besok, senaste_besok (besök märkta skanner räknas inte),
+        skanner_klick (händelser märkta som skanner)."""
         ...
 
-    async def demolank_totalt(self, tenant_id: str) -> dict[str, int]:
-        """{lankar, klickade, besokta}: trådar med demolänk, med klick, med besök."""
+    async def demolank_totalt(self, tenant_id: str, *, slag: str = "demo") -> dict[str, int]:
+        """{lankar, klickade, besokta}: trådar med länk av slaget, med klick,
+        med besök. Skannerhändelser räknas inte."""
+        ...
+
+    async def lankhandelser(
+        self, tenant_id: str, *, thread_id: str, slag: str
+    ) -> list[dict[str, Any]]:
+        """Trådens händelser på länken av slaget, äldst först: id, typ, skanner, created_at."""
         ...
 
     # -- Leads: proveniensregister (Fas B, INV-DATA-001, research-verktygets allowlist) --
@@ -1789,7 +2146,7 @@ class Storage(Protocol):
     ) -> list[dict[str, Any]]:
         """Utan statusfilter utesluts 'att_hantera' (migration 078) — utom
         när `inkludera_larm` är satt, vilket get_email-uppslag behöver.
-        `klass` (migration 084): support | lead | ej_relaterat; None = alla.
+        `klass` (migration 084, 177): support | lead | ej_relaterat | kontomejl; None = alla.
         Utan klassfilter och utan statusfilter visas inte heller 'lead' och
         'ej_relaterat' — de bor i leads-inkorgen respektive Dolda."""
         ...
@@ -1920,7 +2277,23 @@ class Storage(Protocol):
 
     async def set_agent_settings(
         self, tenant_id: str, *, agent_type: str, settings: dict[str, Any]
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Skriver inställningarna. Nycklarna i `RIKTADE_INSTALLNINGAR`
+        (testläget, app/testlage.py) skrivs ALDRIG härifrån: det sparade värdet
+        står kvar vad `settings` än bär, så att en kunds sparning av något den
+        läste innan inte kan återinföra ett gammalt läge. De skrivs bara med
+        `satt_agent_installning`."""
+        ...
+
+    async def las_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str) -> Any:
+        """EN nyckel ur inställningarna, eller None."""
+        ...
+
+    async def satt_agent_installning(self, tenant_id: str, *, agent_type: str, nyckel: str, varde: Any) -> None:
+        """Skriver EN nyckel i inställningarna i ett steg (jsonb-sammanslagning i
+        databasen), utan att läsa och skriva tillbaka resten. Skapar raden om
+        den saknas."""
+        ...
 
     # -- Instruktionslagret (migration 049) ---------------------------------
     #
@@ -2343,7 +2716,12 @@ class Storage(Protocol):
         self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så)."""
+        alla (bara adminvägen gör så).
+
+        SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
+        plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.
+        Demoförfrågningarna bär en besökares namn, adress och fritext och når aldrig
+        en agent (CLAUDE.md, Hjälprutan regel 2)."""
         ...
 
     async def andra_plattformsarende(
@@ -2365,6 +2743,32 @@ class Storage(Protocol):
         `handelse` bär typ, meddelande, synlig_for_kund och aktor; status
         sätts till den nya. `satt_testversion` skriver `testversion_url`
         (även None, som tömmer den)."""
+        ...
+
+    # -- Den kodande agentens varv (migration 183, planen 2026-12-04 del L4) ---
+    #
+    # Samma radskydd som plattformsärendena: oskopat, bara backendens roll.
+    # Ärendets `kalla` ('kund' eller 'system') sätts av skapa_plattformsarende
+    # ur `aktor`: bara ett ärende som kunden skapade kan tas av dirigenten.
+
+    async def skapa_ka_varv(
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+    ) -> dict[str, Any] | None:
+        """Ett nytt varv för ärendet. None när ärendet saknas eller varvet redan finns
+        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma."""
+        ...
+
+    async def andra_ka_varv(
+        self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
+        """Skriver fälten (lage, granskarvarv, gren, andringsbegaran, version, underlag,
+        grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore,
+        eskalering) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
+        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        ...
+
+    async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
+        """Varven för ärendena, ordnade på ärende och varvnummer."""
         ...
 
     async def skapa_kb_forslag(
@@ -2648,6 +3052,24 @@ PLATTFORMSARENDE_STATUSAR = (
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
 
+#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183).
+KA_VARV_FALT: tuple[str, ...] = (
+    "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
+    "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
+)
+#: jsonb-kolumnerna bland dem.
+KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder")
+
+
+def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
+    from ..ka.tillstand import LAGEN
+
+    okanda = set(falt) - set(KA_VARV_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält på ett varv: {sorted(okanda)}")
+    if "lage" in falt and falt["lage"] not in LAGEN:
+        raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
+
 #: Ärendenumrets tecken: inga som förväxlas när de läses upp eller skrivs av
 #: (0/O, 1/I/L, 2/Z, 5/S, 8/B, G/6). 22^4 ≈ 234 000 nummer.
 ARENDENUMMER_ALFABET = "ACDEFHJKMNPRTUVWXY3479"
@@ -2679,3 +3101,130 @@ def status_transition_allowed(current: str, new: str) -> bool:
         return STATUS_ORDER.index(new) >= STATUS_ORDER.index(current)
     except ValueError:
         return False
+
+
+#: Mötets lägen, form och sätt att bekräftas (migration 179, check-villkoren).
+MOTESLAGEN = (
+    "forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "avbokad", "genomford", "uteblev", "utan_tid",
+)
+#: Lägen som räknas som trådens aktiva möte (det delvis unika indexet).
+AKTIVA_MOTESLAGEN = ("forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "utan_tid")
+#: Lägen där tiden är bestämd: mötet räknas som bokat.
+BOKADE_MOTESLAGEN = ("bekraftad", "inbjuden", "accepterad", "genomford")
+MOTESFORMER = ("teams", "meet", "telefon", "besok", "lank", "oklar")
+BEKRAFTELSESATT = ("exakt_tid", "fonster", "prospektets_inbjudan", "manuell")
+MOTESTID_RIKTNINGAR = ("prospektet", "vi")
+MOTESTID_SLAG = ("exakt", "fonster", "dag")
+MOTESTID_LAGEN = ("oppen", "vald", "avbojd", "utgangen")
+
+#: Kolumnerna i lead_moten som går att skriva utöver tenant, prospekt och tråd.
+MOTESFALT = (
+    "lage", "start_at", "slut_at", "tidszon", "form", "plats", "inbjuden_av", "deltagare_epost",
+    "deltagare_namn", "vard_user_id", "bekraftat_genom", "bekraftande_meddelande_id",
+    "extern_leverantor", "extern_id", "ical_uid", "ical_sekvens", "crm_bolag_id", "crm_affar_id",
+)
+
+
+def kontrollera_mote(falt: dict[str, Any]) -> dict[str, Any]:
+    """Prövar ett mötes fält mot check-villkoren i migration 179, i båda
+    lagringarna. Kastar ValueError. Returnerar fälten med normaliserad adress
+    och namn."""
+    okanda = set(falt) - set(MOTESFALT)
+    if okanda:
+        raise ValueError(f"Okända fält på mötet: {sorted(okanda)}")
+    for nyckel, tillatna in (
+        ("lage", MOTESLAGEN), ("form", MOTESFORMER), ("bekraftat_genom", BEKRAFTELSESATT),
+        ("inbjuden_av", ("kunden", "prospektet")),
+    ):
+        if nyckel in falt and falt[nyckel] is not None and falt[nyckel] not in tillatna:
+            raise ValueError(f"{nyckel}={falt[nyckel]!r} bryter mot checken (179).")
+    ut = dict(falt)
+    if "deltagare_epost" in ut:
+        ut["deltagare_epost"] = (str(ut["deltagare_epost"] or "")).strip().casefold() or None
+    if "deltagare_namn" in ut:
+        ut["deltagare_namn"] = (str(ut["deltagare_namn"] or "")).strip()[:200] or None
+    if "plats" in ut and ut["plats"] is not None:
+        ut["plats"] = str(ut["plats"]).strip()[:500] or None
+    return ut
+
+
+def kontrollera_mote_rad(rad: dict[str, Any]) -> None:
+    """Villkoren över hela raden: ett bokat läge har en tid och ett sätt, och
+    slutet ligger efter starten."""
+    if rad.get("lage") in BOKADE_MOTESLAGEN + ("uteblev",) and rad.get("start_at") is None:
+        raise ValueError("Ett bokat möte har en tid (179).")
+    if rad.get("lage") == "bekraftad" and not rad.get("bekraftat_genom"):
+        raise ValueError("Ett bekräftat möte säger hur det bekräftades (179).")
+    if rad.get("start_at") is not None and rad.get("slut_at") is not None and rad["slut_at"] <= rad["start_at"]:
+        raise ValueError("Mötets slut ligger före starten (179).")
+
+
+def kontrollera_motestid(*, riktning: str, slag: str, start_at: Any, slut_at: Any, lage: str = "oppen") -> None:
+    if riktning not in MOTESTID_RIKTNINGAR or slag not in MOTESTID_SLAG or lage not in MOTESTID_LAGEN:
+        raise ValueError(f"riktning={riktning!r}/slag={slag!r}/lage={lage!r} bryter mot checken (179).")
+    if slut_at <= start_at:
+        raise ValueError("Tidens slut ligger före starten (179).")
+
+
+#: Kalenderkopplingen (migration 181, check-villkoren).
+KALENDERLEVERANTORER = ("microsoft", "google", "pahittad")
+KALENDERKOPPLINGSLAGEN = ("aktiv", "behover_kopplas_om", "frankopplad")
+#: Kolumnerna i kalenderkopplingar som går att skriva efter kopplingen.
+KALENDERKOPPLINGSFALT = (
+    "konto_epost", "behorigheter", "nycklar", "atkomst_giltig_till", "lage", "senaste_fel", "fornyas_till",
+)
+
+
+KALENDERUTSKICK_ATGARDER = ("skapa", "flytta", "stall_in")
+KALENDERUTSKICK_STATUSAR = ("koad", "skickad", "stoppad", "misslyckad")
+#: Kolumnerna i kalender_utskick som går att skriva efter köandet (migration 182).
+KALENDERUTSKICKSFALT = ("status", "leverantor", "extern_id", "lank", "regel", "skal", "forsok", "nasta_forsok")
+
+
+def kontrollera_kalenderutskick(falt: dict[str, Any]) -> dict[str, Any]:
+    okanda = set(falt) - set(KALENDERUTSKICKSFALT) - {"atgard"}
+    if okanda:
+        raise ValueError(f"Okända fält på kalenderutskicket: {sorted(okanda)}")
+    if "atgard" in falt and falt["atgard"] not in KALENDERUTSKICK_ATGARDER:
+        raise ValueError(f"atgard={falt['atgard']!r} bryter mot checken (182).")
+    if "status" in falt and falt["status"] not in KALENDERUTSKICK_STATUSAR:
+        raise ValueError(f"status={falt['status']!r} bryter mot checken (182).")
+    if falt.get("leverantor") is not None and falt["leverantor"] not in KALENDERLEVERANTORER:
+        raise ValueError(f"leverantor={falt['leverantor']!r} bryter mot checken (182).")
+    ut = dict(falt)
+    for nyckel, tak in (("regel", 60), ("skal", 300), ("lank", 500), ("extern_id", 1024)):
+        if ut.get(nyckel) is not None:
+            ut[nyckel] = str(ut[nyckel])[:tak]
+    return ut
+
+
+def kontrollera_kalenderkoppling(falt: dict[str, Any]) -> dict[str, Any]:
+    """Prövar fälten mot migration 181 i båda lagringarna. Kastar ValueError."""
+    okanda = set(falt) - set(KALENDERKOPPLINGSFALT) - {"leverantor"}
+    if okanda:
+        raise ValueError(f"Okända fält på kalenderkopplingen: {sorted(okanda)}")
+    if "leverantor" in falt and falt["leverantor"] not in KALENDERLEVERANTORER:
+        raise ValueError(f"leverantor={falt['leverantor']!r} bryter mot checken (181).")
+    if "lage" in falt and falt["lage"] not in KALENDERKOPPLINGSLAGEN:
+        raise ValueError(f"lage={falt['lage']!r} bryter mot checken (181).")
+    ut = dict(falt)
+    if "konto_epost" in ut:
+        ut["konto_epost"] = (str(ut["konto_epost"] or "")).strip()[:320] or None
+    if "senaste_fel" in ut and ut["senaste_fel"] is not None:
+        ut["senaste_fel"] = str(ut["senaste_fel"])[:300]
+    if "behorigheter" in ut:
+        ut["behorigheter"] = [str(b) for b in (ut["behorigheter"] or [])]
+    return ut
+
+
+def giltigt_message_id(varde: object) -> str | None:
+    """Ett mejls Message-ID i formen <...@...>, eller None (migration 178).
+
+    Mock, API-ingest och IMAP utan header bär syntetiska id:n ("mock-1",
+    "imap-3"). De får aldrig bli en trådningsheader: en ogiltig References är
+    värre för trådningen än ingen alls (samma regel som
+    email_pipeline/sender.py:_svarsheaders)."""
+    text = str(varde or "").strip()
+    if text.startswith("<") and text.endswith(">") and "@" in text and len(text) <= 998 and " " not in text:
+        return text
+    return None

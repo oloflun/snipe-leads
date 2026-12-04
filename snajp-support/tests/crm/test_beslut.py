@@ -126,7 +126,8 @@ async def test_kontakta_inte_pa_bolaget_galler_ocksa_dess_personer(buddy, annan,
 
 def test_regeln_for_tillgang():
     idag = date(2026, 11, 26)
-    assert tillgang.avgor(None, idag)                                    # ingen arbetsyta
+    assert not tillgang.avgor(None, idag)                                # ingen arbetsyta: stängt (2026-11-30)
+    assert tillgang.avgor(None, idag, undantagen=True)                   # uttryckligt undantagen
     assert tillgang.avgor({"addons": ["crm"], "trial_slut": None}, idag)  # tillägget
     # Provperioden ensam öppnar bara när CRM:et är öppnat för kunderna (SEC-15).
     assert not tillgang.avgor({"addons": [], "trial_slut": idag}, idag)
@@ -137,7 +138,7 @@ def test_regeln_for_tillgang():
 
 
 async def test_utan_tillagg_och_efter_provperioden_ar_crm_stangt(buddy, annan, storage):
-    storage._crm_tillgang = {buddy.id: {"addons": [], "trial_slut": date(2020, 1, 1)}}
+    storage._crm_tillgang[buddy.id] = {"addons": [], "trial_slut": date(2020, 1, 1)}
     async with buddy.klient() as k:
         for metod, vag in [("get", f"{V1}/me"), ("get", f"{V1}/companies"), ("post", f"{V1}/companies")]:
             svar = await getattr(k, metod)(vag, **({"json": {"name": "X AB"}} if metod == "post" else {}))
@@ -153,15 +154,18 @@ async def test_utan_tillagg_och_efter_provperioden_ar_crm_stangt(buddy, annan, s
         assert (await k.get(f"{V1}/companies")).status_code == 200
     # Provperioden ensam öppnar inte medan CRM_OPPEN är av (SEC-15/REL-23),
     # varken det publika API:t eller nyckelskapandet.
+    from app.config import get_settings
+
     storage._crm_tillgang[buddy.id] = {"addons": [], "trial_slut": date.today() + timedelta(days=3)}
     tillgang.nollstall()
-    async with buddy.klient() as k:
-        assert (await k.get(f"{V1}/me")).json()["detail"]["code"] == "addon_missing"
-    async with buddy.klient("snajp_live_appens_egen_nyckel") as k:
-        svar = await k.post("/api/crm/nycklar", json={"namn": "X", "omfang": ["crm:admin"]})
-        assert svar.status_code == 403 and svar.json()["detail"]["code"] == "addon_missing"
-    # Tillägget öppnar, och provperioden gör det när CRM_OPPEN=1.
-    from app.config import get_settings
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(get_settings(), "crm_oppen", False)
+        async with buddy.klient() as k:
+            assert (await k.get(f"{V1}/me")).json()["detail"]["code"] == "addon_missing"
+        async with buddy.klient("snajp_live_appens_egen_nyckel") as k:
+            svar = await k.post("/api/crm/nycklar", json={"namn": "X", "omfang": ["crm:admin"]})
+            assert svar.status_code == 403 and svar.json()["detail"]["code"] == "addon_missing"
+    # Tillägget öppnar, och provperioden gör det när CRM_OPPEN=1 (standard sedan 2026-12-04).
 
     for grund, oppen in (({"addons": ["crm"], "trial_slut": None}, False),
                          ({"addons": [], "trial_slut": date.today() + timedelta(days=3)}, True)):

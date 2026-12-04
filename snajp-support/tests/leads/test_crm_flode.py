@@ -201,21 +201,47 @@ async def test_tradaggregaten_raknar_varje_mejl_en_gang_och_ignorerar_kasserade(
 # -- Bevakningen: bara utkast till granskning, aldrig produktionens trådar ---
 
 
-async def test_uppfoljning_blir_granskningsutkast_aven_pa_hogsta_autonomin(monkeypatch):
+@pytest.mark.parametrize(
+    ("niva", "vantat"),
+    [("draft", "awaiting_review"), ("first_contact", "awaiting_review"), ("meeting", "queued"), ("auto_send", "queued")],
+)
+async def test_uppfoljning_foljer_autonominivan(monkeypatch, niva, vantat):
+    """Anton 2026-12-04: uppföljningarna skickas automatiskt enligt nivån.
+    Till bokat möte och auto_send köar för utskick, de lägre till granskning.
+    Texten saknar stilfynd (utropstecknet i standardsvaret tvingar granskning)."""
     from app.config import get_settings
 
     monkeypatch.setenv("SEND_QUEUE_POLL_SECONDS", "60")
     get_settings.cache_clear()
     storage = MemoryStorage()
-    storage.agent_settings[(UPPF_TENANT, "leads")] = {"autonomy": "auto_send"}
+    storage.agent_settings[(UPPF_TENANT, "leads")] = {"autonomy": niva}
     thread_id = await _skickad_trad(storage)
+    with patch("app.leads.follow_up_generator.run_step", new=_stegsvar("Hej igen.")):
+        rader = await generate_due_follow_ups(
+            storage, UPPF_TENANT, now=NU, tenant_name="Snajp", context_pack="## Kontextpaket\nSnajp säljer AI-support."
+        )
+    get_settings.cache_clear()
+    assert rader and rader[0]["status"] == vantat
+    nya = [q for q in storage.send_queue[UPPF_TENANT] if q["thread_id"] == thread_id and q["status"] != "sent"]
+    assert [q["status"] for q in nya] == [vantat]
+
+
+async def test_uppfoljning_utan_schemalaggare_granskas_alltid(monkeypatch):
+    """Utan schemaläggare (main i dag) blir ett 'queued' utkast liggande
+    osynligt, så också Till bokat möte går till granskning."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("SEND_QUEUE_POLL_SECONDS", "0")
+    get_settings.cache_clear()
+    storage = MemoryStorage()
+    storage.agent_settings[(UPPF_TENANT, "leads")] = {"autonomy": "meeting"}
+    await _skickad_trad(storage)
     with patch("app.leads.follow_up_generator.run_step", new=_stegsvar()):
         rader = await generate_due_follow_ups(
             storage, UPPF_TENANT, now=NU, tenant_name="Snajp", context_pack="## Kontextpaket\nSnajp säljer AI-support."
         )
+    get_settings.cache_clear()
     assert rader and rader[0]["status"] == "awaiting_review"
-    nya = [q for q in storage.send_queue[UPPF_TENANT] if q["thread_id"] == thread_id and q["status"] != "sent"]
-    assert [q["status"] for q in nya] == ["awaiting_review"]
 
 
 async def test_spegeln_foljer_inte_upp_tradar_som_kopierats_fran_produktionen():

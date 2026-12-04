@@ -7,7 +7,7 @@
  * kundens nyckel. Appen har alltså inga egna genvägar förbi kundisoleringen.
  */
 import type { Localized } from "@/lib/i18n";
-import { PROXYKODER } from "@/lib/crm/felkoder";
+import { PROXYKODER, testlagekod, testlagetext } from "@/lib/crm/felkoder";
 
 export type Relation = "customer" | "former_customer" | "prospect" | "partner" | "supplier" | "not_relevant" | "other";
 
@@ -205,6 +205,23 @@ export type Oversikt = {
   personer: number;
   anslutningar: number;
   korningar: Korning[];
+  /**
+   * Det som senast hänt hos bolagen, nyast först (planen 2026-12-04, del I steg 5): bolaget och
+   * tidslinjens senaste post i tidslinjens form. Saknas hos en äldre backend.
+   */
+  senast_hos_kunderna?: {
+    company: { id: string; name: string | null; relation: Bolag["relation"] | null };
+    entry: {
+      key: string;
+      type: string;
+      at: string;
+      origin: "crm" | "iris" | "support";
+      title: string | null;
+      text: string | null;
+      data: Record<string, unknown>;
+      link: { kind: string; id: string } | null;
+    };
+  }[];
 };
 
 /**
@@ -284,6 +301,28 @@ export async function crmLaddaUpp(fil: File, koppling: Partial<Record<"company_i
   return tolka<Bilaga>(svar);
 }
 
+/** Svaret på en sats till synken (`_sats_ut` i snajp-support/app/api/crm_v1.py). */
+export type Satssvar = {
+  run: Korning | null;
+  counts: { total: number; created: number; updated: number; unchanged: number; skipped: number; conflicts: number; removed: number };
+};
+
+/**
+ * En CSV-export in i CRM:et genom en anslutning (`POST /v1/sync/companies|people?connection=`), en
+ * avslutad körning per fil. Filen skickas som den är, så att backenden läser dess teckenkodning
+ * (app/api/snajp-support/crm/v1/sync). Samma fil två gånger ändrar ingenting (källans id, annars orgnr).
+ */
+export async function crmSynkaFil(objekt: "companies" | "people", anslutning: string, fil: File): Promise<Satssvar> {
+  const typ = fil.type && !/excel|spreadsheet/i.test(fil.type) ? fil.type : "text/csv";
+  const svar = await fetch(`/api/snajp-support/crm/v1/sync/${objekt}?connection=${encodeURIComponent(anslutning)}`, {
+    method: "POST",
+    body: fil,
+    headers: { "Content-Type": typ },
+    cache: "no-store"
+  });
+  return tolka<Satssvar>(svar);
+}
+
 /** Svaret som värde, eller ett `CrmFel` med API:ts text på båda språken. */
 async function tolka<T>(svar: Response): Promise<T> {
   if (svar.status === 204) return null as T;
@@ -293,17 +332,19 @@ async function tolka<T>(svar: Response): Promise<T> {
     const okant = { sv: `Anropet gick inte igenom (HTTP ${svar.status}).`, en: `The request failed (HTTP ${svar.status}).` };
     // Proxyns `error` är bara svensk: en känd `kod` översätts (felkoder.ts), annars reservtexten.
     const proxykod = typeof kropp?.kod === "string" ? kropp.kod : null;
+    // Testläget (docs/crm/TESTLAGE.md § 2.4) har egna texter i felkoder.ts, före backendens.
     const text =
-      typeof d === "string"
+      testlagetext(d) ??
+      (typeof d === "string"
         ? { sv: d, en: d }
         : d
           ? { sv: d.meddelande ?? d.message ?? okant.sv, en: d.message ?? d.meddelande ?? okant.en }
-          : ((proxykod ? PROXYKODER[proxykod] : undefined) ?? okant);
+          : ((proxykod ? PROXYKODER[proxykod] : undefined) ?? okant));
     const objekt = typeof d === "object" && d ? d : null;
     const fel = new CrmFel(
       text,
       svar.status,
-      objekt?.code ?? proxykod,
+      testlagekod(d) ?? objekt?.code ?? proxykod,
       Array.isArray(objekt?.fields) ? objekt.fields : [],
       typeof objekt?.conflicting_id === "string" ? objekt.conflicting_id : null
     );

@@ -16,8 +16,8 @@ import railway_crm_miljo as m  # noqa: E402
 
 
 def test_standardanropet_ar_antons_miljo_och_slapps_igenom():
-    assert (m.MILJO_ANTON, m.TJANST_ANTON, m.GREN_ANTON) == ("crm", "crm-web", "crm")
-    assert m.sparr("crm", "crm-web", "crm") is None
+    assert (m.MILJO_ANTON, m.TJANST_ANTON, m.GREN_ANTON) == ("crm", "crm-web", "crm-arbete")
+    assert m.sparr("crm", "crm-web", "crm-arbete") is None
 
 
 def test_en_egen_miljo_med_tre_egna_namn_slapps_igenom():
@@ -30,10 +30,10 @@ def test_en_egen_miljo_med_tre_egna_namn_slapps_igenom():
         # Bara grenen bytt: det som lade om Antons miljö.
         ("crm", "crm-web", "crm-sebbe"),
         # Bara miljön eller bara tjänsten bytt.
-        ("crm-sebbe", "crm-web", "crm"),
-        ("crm", "crm-sebbe-web", "crm"),
+        ("crm-sebbe", "crm-web", "crm-arbete"),
+        ("crm", "crm-sebbe-web", "crm-arbete"),
         # Två av tre egna: ett av Antons namn hänger kvar.
-        ("crm-sebbe", "crm-sebbe-web", "crm"),
+        ("crm-sebbe", "crm-sebbe-web", "crm-arbete"),
         ("crm-sebbe", "crm-web", "crm-sebbe"),
         ("crm", "crm-sebbe-web", "crm-sebbe"),
     ],

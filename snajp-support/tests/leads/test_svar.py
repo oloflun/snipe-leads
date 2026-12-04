@@ -131,10 +131,14 @@ async def test_positivt_svar_ger_handoff_avbruten_ko_och_notis():
     assert resultat["handoff"] is True
     assert resultat["cancelled_sends"] == 1, "Den köade uppföljningen skulle ställas in."
     assert "sa:call-prep" in anrop, "Människan som tar över ska få ett underlag."
-    assert resultat["queued"] is False, "Agenten svarar inte själv på ett positivt svar."
+    # Utkastsstegen svarade tomt här: inget utkast köas, och en människa har svaret.
+    assert resultat["queued"] is False
     mejl.assert_awaited()
     prospekt = (await storage.list_prospects(TENANT))[0]
-    assert prospekt["status"] == "meeting"
+    # Planen 2026-12-04, del E: ett ja utan bekräftad tid står i Svarat, med
+    # ett möte i läget förhandlas ("Tid förhandlas"). Möte bokat kräver en tid.
+    assert prospekt["status"] == "replied"
+    assert resultat["mote"]["lage"] == "forhandlas"
 
 
 @pytest.mark.anyio
@@ -471,3 +475,160 @@ async def test_svar_som_inte_hann_sparas_sparas_och_kon_stalls_in(monkeypatch):
     assert [r["body"] for r in await storage.list_replies(TENANT)] == ["Hur snabbt svarar ni?"]
     assert (await storage.get_outreach_thread(TENANT, thread_id))["last_inbound_at"] is not None
     assert (await storage.list_prospects(TENANT))[0]["status"] == "replied"
+
+
+# --- Den som svarar (fel 4, migration 175, app/leads/svarsadress.py) ----------
+
+
+async def _kor_fran(storage, thread_id, body, svar_per_skill, *, avsandare, namn=None):
+    """Som _kor, med mejlets avsändare, och med adressen utkastet köades till."""
+    from app.leads import svar as svarsmodul
+
+    steg, anrop = _stegsvar(svar_per_skill)
+    adresser: list[str] = []
+    original = svarsmodul._queue_outreach_draft_impl
+
+    async def _spion(context, **kwargs):
+        adresser.append(context.prospect_email)
+        return await original(context, **kwargs)
+
+    with patch("app.leads.svar.run_step", new=steg), patch(
+        "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)
+    ), patch("app.leads.svar._queue_outreach_draft_impl", new=_spion):
+        resultat = await hantera_prospektsvar(
+            storage,
+            TENANT,
+            thread_id=thread_id,
+            body=body,
+            tenant_name="Snajp",
+            context_pack="## Kontextpaket\nSnajp säljer AI-support till e-handlare.",
+            avsandare_epost=avsandare,
+            avsandare_namn=namn,
+        )
+    return resultat, adresser
+
+
+_FRAGA = {
+    "sa:call-summary": {"klass": "fraga", "fraga_karna": "Vad kostar det?"},
+    "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Bra fråga, det beror på volymen."},
+    "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Bra fråga, det beror på volymen."},
+}
+
+
+@pytest.mark.anyio
+async def test_svar_fran_kollega_pa_samma_doman_sparas_och_far_utkastet():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, adresser = await _kor_fran(
+        storage, thread_id, "Hej, jag tar det här åt Per. Hur fungerar det?", _FRAGA,
+        avsandare="Sara.Lind@NordiskaVerktyg.se", namn="Sara Lind",
+    )
+
+    inkommet = [m for m in await storage.list_outreach_messages(TENANT, thread_id) if m["direction"] == "inbound"]
+    assert inkommet[-1]["avsandare_epost"] == "sara.lind@nordiskaverktyg.se"
+    assert inkommet[-1]["avsandare_namn"] == "Sara Lind"
+    trad = await storage.get_outreach_thread(TENANT, thread_id)
+    assert trad["svarsadress"] == "sara.lind@nordiskaverktyg.se" and trad["svarsnamn"] == "Sara Lind"
+    assert trad["mottagare"] == "sara.lind@nordiskaverktyg.se"
+    assert trad["prospect_email"] == "vd@nordiskaverktyg.se", "Leadets kontakt ändras aldrig automatiskt."
+    prospekt = (await storage.list_prospects(TENANT))[0]
+    assert prospekt["contact_email"] == "vd@nordiskaverktyg.se"
+    assert resultat["queued"] is True and adresser == ["sara.lind@nordiskaverktyg.se"]
+    assert resultat["mottagare"] == "sara.lind@nordiskaverktyg.se" and resultat["annan_avsandare"] is None
+    handelse = next(h for h in await storage.list_handelser(TENANT, thread_id=thread_id) if h["typ"] == "svar")
+    assert handelse["detalj"]["svarsadress"] is True
+
+
+@pytest.mark.anyio
+async def test_svar_fran_ekonomiadress_behaller_tradens_adress_och_flaggas():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, adresser = await _kor_fran(
+        storage, thread_id, "Vi har en fråga om fakturan.", _FRAGA, avsandare="ekonomi@nordiskaverktyg.se",
+    )
+
+    inkommet = [m for m in await storage.list_outreach_messages(TENANT, thread_id) if m["direction"] == "inbound"]
+    assert inkommet[-1]["avsandare_epost"] == "ekonomi@nordiskaverktyg.se", "Avsändaren sparas ändå."
+    trad = await storage.get_outreach_thread(TENANT, thread_id)
+    assert not trad.get("svarsadress") and trad["mottagare"] == "vd@nordiskaverktyg.se"
+    assert resultat["annan_avsandare"] == "funktionsadress"
+    assert adresser == ["vd@nordiskaverktyg.se"]
+
+
+@pytest.mark.anyio
+async def test_svar_fran_annan_doman_blir_aldrig_svarsadress():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _kor_fran(
+        storage, thread_id, "Hur fungerar det?", _FRAGA, avsandare="per@gmail.com", namn="Per",
+    )
+    trad = await storage.get_outreach_thread(TENANT, thread_id)
+    assert not trad.get("svarsadress") and resultat["annan_avsandare"] == "gratisdoman"
+
+
+@pytest.mark.anyio
+async def test_avregistrering_fran_kollega_sparrar_avsandaren_och_ursprungliga_adressen():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _kor_fran(
+        storage, thread_id, "Sluta mejla oss.", {"sa:call-summary": {"klass": "avregistrering"}},
+        avsandare="sara.lind@nordiskaverktyg.se", namn="Sara Lind",
+    )
+    sparrade = await storage.list_suppressions(TENANT)
+    assert {"sara.lind@nordiskaverktyg.se", "vd@nordiskaverktyg.se"} <= sparrade
+    assert resultat["suppressed"] is True
+
+
+@pytest.mark.anyio
+async def test_avregistrering_sparrar_avsandaren_aven_nar_den_inte_blir_svarsadress():
+    """INV-SVAR-001: prövningen avgör bara vart Iris svar går. Den som ber
+    om att slippa spärras alltid, också från en gratisadress."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    await _kor_fran(
+        storage, thread_id, "Ta bort mig.", {"sa:call-summary": {"klass": "avregistrering"}},
+        avsandare="per.privat@gmail.com",
+    )
+    sparrade = await storage.list_suppressions(TENANT)
+    assert {"per.privat@gmail.com", "vd@nordiskaverktyg.se"} <= sparrade
+
+
+def test_provningen_av_svarsadressen():
+    from app.leads.svarsadress import mottagare, prova
+
+    kontakt, webb = "vd@alfabygg.se", "https://www.alfabygg.se"
+    assert prova("sara@alfabygg.se", kontaktadress=kontakt, webbplats=webb) is None
+    assert prova("sara@mail.alfabygg.se", kontaktadress=kontakt, webbplats=webb) is None
+    assert prova("VD@alfabygg.se", kontaktadress=kontakt, webbplats=webb) == "samma"
+    assert prova("faktura@alfabygg.se", kontaktadress=kontakt, webbplats=webb) == "funktionsadress"
+    assert prova("noreply@alfabygg.se", kontaktadress=kontakt, webbplats=webb) == "robot"
+    assert prova("sara@alfabygg.se", kontaktadress=kontakt, webbplats=webb, sparrade={"sara@alfabygg.se"}) == "sparrad"
+    assert prova("sara@gmail.com", kontaktadress="per@gmail.com", webbplats=None) == "gratisdoman"
+    assert prova("sara@betabygg.se", kontaktadress=kontakt, webbplats=webb) == "annan_doman"
+    assert prova("", kontaktadress=kontakt, webbplats=webb) == "saknas"
+    assert mottagare({"mottagare": "a@b.se", "prospect_email": "c@b.se"}) == "a@b.se"
+    assert mottagare({"svarsadress": None, "prospect_email": "c@b.se"}) == "c@b.se"
+    assert mottagare(None) == ""
+
+
+@pytest.mark.anyio
+async def test_autosvar_fran_kollega_byter_aldrig_svarsadress():
+    """En frånvaroavisering eller en kvittens är ingen som svarat: tråden
+    behåller sin adress, vad koden eller modellen än säger."""
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, _ = await _kor_fran(
+        storage, thread_id, "Vi har tagit emot ditt meddelande och återkommer så snart vi kan.", {},
+        avsandare="sara.lind@nordiskaverktyg.se", namn="Sara Lind",
+    )
+    assert resultat["klass"] == "autosvar" and resultat["annan_avsandare"] == "autosvar"
+    assert not (await storage.get_outreach_thread(TENANT, thread_id)).get("svarsadress")
+    # Modellens autosvar (koden missade) byter tillbaka adressen.
+    resultat, _ = await _kor_fran(
+        storage, thread_id, "Hej.", {"sa:call-summary": {"klass": "autosvar"}},
+        avsandare="per.berg@nordiskaverktyg.se", namn="Per Berg",
+    )
+    assert resultat["annan_avsandare"] is None, "Koden såg inget autosvar: adressen sattes först."
+    trad = await storage.get_outreach_thread(TENANT, thread_id)
+    assert not trad.get("svarsadress") and trad["mottagare"] == "vd@nordiskaverktyg.se"
+    assert resultat["mottagare"] == "vd@nordiskaverktyg.se"

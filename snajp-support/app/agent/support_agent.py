@@ -15,6 +15,7 @@ modellen via verktyg. Modellen resonerar, koden agerar. Det gör att
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import re
@@ -32,10 +33,13 @@ from ..cache import svarscache, versioner
 from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
+from .. import hjalp_lagesbild
+from ..tenants import snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
 from ..moderation.maskering import maskera_personnummer
 from ..leads.soul import load_soul
+from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import arendelank, skicka_prioriterat
 from ..leads.untrusted_content import wrap_untrusted_content
 from ..config import CATEGORY_LABELS, get_settings
@@ -578,9 +582,23 @@ KB_TRAFFAR_PER_FRAGA = 5
 
 
 async def _sok_kb(
-    storage: Storage, tenant_id: str, fraga: str, *, med_embedding: bool = True
+    storage: Storage,
+    tenant_id: str,
+    fraga: str,
+    *,
+    urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+    med_embedding: bool = True,
 ) -> list[dict[str, Any]]:
     """En KB-sökning, med embedding när det går och fulltext annars.
+
+    `urval` (2026-11-30, Hjälp och fel): väljer bland träffarna, i dag bort
+    artiklarna om det gränssnitt kunden inte har (snajp_hjalp.for_ytan). Då
+    hämtas KB_URVALSTAK träffar i stället för KB_SOKTAK, så att urvalet inte
+    lämnar underlaget tomt när de bästa träffarna råkar gälla det andra
+    gränssnittet. Det är inte ett rent filter: med ett högre tak går fler
+    kandidater in i rangordningen (search_kb tar tre gånger taket ur varje
+    sökväg), så ordningen bland de kvarvarande kan skilja sig från en sökning
+    utan urval.
 
     Embeddingen räknas per FRÅGA och inte en gång per ärende: en bredare fråga
     ska sökas som den bredare frågan den är. Misslyckas embeddingen faller
@@ -602,7 +620,10 @@ async def _sok_kb(
             embedding = await embed_text(fraga)
         except Exception:  # noqa: BLE001 — utan embeddings används fulltext-fallback
             embedding = None
-    return await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_TRAFFAR_PER_FRAGA)
+    if urval is None:
+        return await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_TRAFFAR_PER_FRAGA)
+    traffar = await storage.search_kb(tenant_id, fraga, embedding=embedding, limit=KB_URVALSTAK)
+    return urval(traffar)[:KB_SOKTAK]
 
 
 #: Högst så många artiklar i chattens underlag när flera sökfrågor slås ihop.
@@ -611,6 +632,9 @@ async def _sok_kb(
 #: artiklar var, och kostar omkring 1 500 token mer per svar med Livrustnings
 #: korta artiklar (docs/PLAN-CHATT-SVAR-2026-12-03.md). Mejlflödet har eget tak.
 KB_TAK = 8
+#: Hjälpens urval (se _sok_kb): så många blir kvar efter urvalet, och så många hämtas inför det.
+KB_SOKTAK = 3
+KB_URVALSTAK = 8
 
 #: Högst så många delfrågor ur triagen söks var för sig.
 MAX_DELFRAGOR = 3
@@ -1023,6 +1047,20 @@ async def run_support_agent(
     # se app/agent/arbetsyta_siffror.py för varför den aldrig får sättas
     # för en slutkund.
     arbetsyta: bool = False,
+    # 2026-11-30: sidan kunden står på i Hjälp och fel. Bara hjälpens egen
+    # kund läser den, och bara genom en fast tabell (snajp_hjalp.plats):
+    # gränssnittet avgör vilka artiklar agenten får se, och sidans namn går
+    # med i ärendekontexten och i sökfrågan. Tom = oförändrat beteende.
+    sida: str = "",
+    # 2026-12-04: hjälpens lägesbild (paket, tillägg, roll, testkonto och sidans
+    # val), redan prövad mot listorna i schemas.HjalpLage. Bara hjälpens egen kund
+    # läser den, och bara genom fasta tabeller (snajp_hjalp.lageblock). None =
+    # oförändrat beteende.
+    lage: dict[str, Any] | None = None,
+    # 2026-12-04 (planen del K): kundens signerade tal (app/hjalp_lagesbild.py), som
+    # rutan hämtat på kundens egen väg. Prövas här (signatur, ålder, användaren som
+    # frågar); ett kuvert som inte håller kastas tyst. None = oförändrat beteende.
+    lagesbild: dict[str, Any] | None = None,
     # 2026-11-10: anropas med stegets namn före varje modellanrop, så att
     # chatten kan visa vad agenten gör (step_runner.RunTrace.vid_steg).
     forlopp: Callable[[str], Awaitable[None]] | None = None,
@@ -1218,10 +1256,18 @@ async def run_support_agent(
     )
     cfgv = await versioner.config_version(tenant_id)
     cache_kontext = svarscache.CacheKontext(behorig=False)
+    # Hjälp och fel (2026-11-30): svaret beror på vilket av Snajps två
+    # gränssnitt kunden står i, och cachens nyckel (kund, versioner, frågans
+    # vektor) bär inte det. En kund i arbetsytan hade annars fått svaret som
+    # skrevs för Snajp CRM. Hjälpens frågor går därför aldrig genom cachen:
+    # inget uppslag, ingen skuggmätning och ingen lagring (behorig förblir
+    # False). Bara Hjälp och fel skickar en sida (Next: lib/snajp/hjalp.ts),
+    # så övriga kunder kostar ingen fråga mot databasen.
+    hjalpfraga = bool(sida) and await snajp_hjalp.ar_hjalpens(storage, tenant_id)
     # `not abuse.ska_eskalera`: ett meddelande påhoppsbedömningen redan
     # flaggat ska aldrig ens titta i cachen — eskaleringsvägen är beslutad i
     # kod och en cachad FAQ-replik vore fel svar oavsett cosinuslikhet.
-    if settings.semantic_cache != "off" and not abuse.ska_eskalera and kbv is not None:
+    if settings.semantic_cache != "off" and not abuse.ska_eskalera and kbv is not None and not hjalpfraga:
         cache_kontext = await svarscache.forbered(
             tenant_id,
             history=history,
@@ -1303,6 +1349,43 @@ async def run_support_agent(
         sifferblock = await arbetsyta_siffror.bygg_sifferblock(storage, tenant_id)
         if sifferblock:
             case_context = f"{case_context}\n\n{sifferblock}"
+    # Hjälp och fel (2026-11-30): Snajp har två gränssnitt och en kund har ett
+    # av dem. Hjälpens agent får veta vilket, och ser då bara artiklarna som
+    # gäller det (kb_urval nedan). Vår egen text ur en fast tabell: sökvägen
+    # från klienten skrivs aldrig in i prompten.
+    kb_urval: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    sidord = ""
+    lageblock = ""
+    if hjalpfraga:
+        hjalpyta, sidnamn = snajp_hjalp.plats(sida)
+        case_context = f"{case_context}\n\n{snajp_hjalp.ytblock(hjalpyta, sidnamn)}"
+        # Lägesbilden (2026-12-04, planen del J1): vår egen text ur fasta tabeller,
+        # byggd ur inloggningen och inte ur kundens meddelande. Läggs i faktagrindens
+        # källor nedan, som arbetsytans siffror.
+        lageblock = snajp_hjalp.lageblock(lage)
+        if lageblock:
+            case_context = f"{case_context}\n\n{lageblock}"
+        # Talen ur kundens arbetsyta (planen del K): signerade av oss på kundens egen
+        # väg, prövade här mot användaren som frågar. Raderna kommer ur fasta tabeller
+        # och läggs till lägesblocket, så att faktagrinden har dem som källa.
+        talblock = hjalp_lagesbild.talblock(
+            lagesbild, customer_email=customer_email, nyckel=settings.hjalp_lagesbild_nyckel
+        )
+        if talblock:
+            case_context = f"{case_context}\n\n{talblock}"
+            lageblock = f"{lageblock}\n\n{talblock}" if lageblock else talblock
+        # Urvalet gäller alltid hjälpens frågor: det andra gränssnittets artiklar bort när
+        # gränssnittet är känt, och plattformsadminens artiklar bort utom för plattformsadmin
+        # (planen 2026-12-04, del J2 steg 10).
+        kb_urval = functools.partial(snajp_hjalp.urval, yta=hjalpyta, lage=lage)
+        if hjalpyta:
+            sidord = snajp_hjalp.sokord(sidnamn)
+
+    async def sok_kb(fraga: str) -> list[dict[str, Any]]:
+        """KB-sökningen för det här ärendet. Utan urval är anropet exakt det gamla."""
+        if kb_urval is None:
+            return await _sok_kb(storage, tenant_id, fraga)
+        return await _sok_kb(storage, tenant_id, fraga, urval=kb_urval)
     # Kundens valda tonläge och ämnesområde (bd snipe-1fl). Tonläget är vår
     # text via ett enumval; ämnesområdet är kundskrivet och wrappat.
     for block in (_tonblock(installningar), _amnesblock(installningar)):
@@ -1416,8 +1499,12 @@ async def run_support_agent(
     # Svarsspråket (bd snipe-xtr): kundens språk om kunden (tenanten) valt
     # det, med förra turens språk som reserv och svenska i varje tveksamhet.
     # Kunskapsbasen är fortfarande svensk — därför en svensk sökfråga nedan.
+    # Tydlig engelska vinner över triagens "sv" (support_regler.signal_med_ordkontroll,
+    # 2026-12-01): en kort engelsk fråga bedömdes som osäker och fick svenskt svar.
     svar_sprak = support_regler.svarsprak(
-        installningar, triage.get("sprak"), tidigare=samtal.get("sprak")
+        installningar,
+        support_regler.signal_med_ordkontroll(triage.get("sprak"), message),
+        tidigare=samtal.get("sprak"),
     )
     ar_svenska = svar_sprak == "sv"
     sprak_namn = support_regler.spraknamn(svar_sprak)
@@ -1511,20 +1598,32 @@ async def run_support_agent(
     # inga LLM-anrop. De två sökningarna är oberoende och går samtidigt.
     if sokfraga_sv and sokfraga_sv.casefold() != sokfraga.casefold():
         articles, fler = await asyncio.gather(
-            _sok_kb(storage, tenant_id, sokfraga), _sok_kb(storage, tenant_id, sokfraga_sv)
+            sok_kb(sokfraga), sok_kb(sokfraga_sv)
         )
         if any(_artikelnyckel(a) not in {_artikelnyckel(b) for b in articles} for a in fler):
             articles = _sla_ihop(articles, fler)
             kb_forsok.append(f"svensk sökfråga ensam ({sokfraga_sv!r})")
     else:
-        articles = await _sok_kb(storage, tenant_id, sokfraga)
+        articles = await sok_kb(sokfraga)
+    # Hjälp och fel: "hur godkänner jag det här?" på sidan Utkast bär inte
+    # ordet utkast. Den korta frågan söks en gång till med sidans namn, och
+    # träffarna slås ihop: de med sidans namn först, sedan frågans egna. Båda
+    # behövs. Utan den första hittas inte sidans artikel, och utan den andra
+    # tränger sidans namn undan svaret på en fråga om något annat ("Vad kostar
+    # Snajp?" ställd från sidan Listor). Görs efter språkvalet ovan, så att
+    # också en fråga på engelska får sidans namn med sig.
+    if sidord and len(message) < 120 and sidord.casefold() not in sokfraga.casefold():
+        med_sidan = await sok_kb(f"{sokfraga} {sidord}")
+        if any(_artikelnyckel(a) not in {_artikelnyckel(b) for b in articles} for a in med_sidan):
+            articles = _sla_ihop(med_sidan, articles)
+            kb_forsok.append(f"med sidans namn ({sidord!r})")
     # Del 2, 2026-12-03: flera frågor i samma meddelande söks var för sig, så
     # att varje fråga får sina egna artiklar i underlaget. Fulltext utan
     # embedding och samtidigt: databasfrågor, inga API-anrop.
     delfragor: list[str] = triage["delfragor"]
     if delfragor:
         per_fraga = await asyncio.gather(
-            *(_sok_kb(storage, tenant_id, f, med_embedding=False) for f in delfragor),
+            *(_sok_kb(storage, tenant_id, f, urval=kb_urval, med_embedding=False) for f in delfragor),
             return_exceptions=True,
         )
         for fel in (t for t in per_fraga if isinstance(t, BaseException)):
@@ -1536,7 +1635,7 @@ async def run_support_agent(
     if not articles:
         bredare = _forenklad_fraga(subject, message)
         if bredare:
-            articles = await _sok_kb(storage, tenant_id, bredare)
+            articles = await sok_kb(bredare)
             kb_forsok.append(f"förenklad fråga ({bredare!r})")
     kb_block = _kb_block(articles)
 
@@ -1612,7 +1711,7 @@ async def run_support_agent(
     if saknas and not research.get("kb_supports_answer"):
         kanda = {_artikelnyckel(a) for a in articles}
         nya = [
-            a for a in await _sok_kb(storage, tenant_id, saknas)
+            a for a in await sok_kb(saknas)
             if _artikelnyckel(a) not in kanda
         ]
         if nya:
@@ -2288,6 +2387,10 @@ async def run_support_agent(
         # nyckeltal ska inte strykas som ostött.
         if sifferblock:
             kallor.append(Kalla("ARBETSYTA", sifferblock, "kordata"))
+        # Hjälpens lägesbild är också vår egen text: "du har läsbehörighet" ska
+        # inte strykas som ostött.
+        if lageblock:
+            kallor.append(Kalla("LAGE", lageblock, "lage"))
         # Hela nivån i ett anrop (support_faktagrind.grinda): i citatläget
         # (INV-GROUND-003) bygger grinden svaret av källans meningar och
         # dömer sedan exakt den texten.
@@ -2475,6 +2578,13 @@ async def run_support_agent(
                 varfor=escalation_reason or "okänd",
                 lank=arendelank(settings.publik_bas_url, ticket["id"]),
                 nyckel=f"support:{tenant_id}:{ticket['id']}",
+            )
+            # Kundens användare efter sin notisinställning (planen
+            # 2026-12-04, del B steg 6). Samma villkor som Snajps mejl: en
+            # fortsättning på ett redan eskalerat samtal ger ingen ny notis.
+            await skicka_kundnotis(
+                storage, tenant_id, handelse="escalation", objekt=str(ticket["id"]),
+                vag="/dashboard/support/overlamnade",
             )
     await storage.save_message(
         tenant_id,
