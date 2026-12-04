@@ -200,6 +200,8 @@ KASKAD = [
     ("ss_chat_state", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_channel_contacts", f"customer_id in ({_KUND})", "ss_customers"),
     ("plattformsarende_handelser", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
+    # Den kodande agentens varv (183): underlaget är tvättat men kan bära rester av kundens text.
+    ("ka_varv", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
 ]
 
 #: Adressen står i en rad som hör till någon annan, och bara kolumnerna nollas

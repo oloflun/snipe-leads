@@ -2742,6 +2742,32 @@ class Storage(Protocol):
         (även None, som tömmer den)."""
         ...
 
+    # -- Den kodande agentens varv (migration 183, planen 2026-12-04 del L4) ---
+    #
+    # Samma radskydd som plattformsärendena: oskopat, bara backendens roll.
+    # Ärendets `kalla` ('kund' eller 'system') sätts av skapa_plattformsarende
+    # ur `aktor`: bara ett ärende som kunden skapade kan tas av dirigenten.
+
+    async def skapa_ka_varv(
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+    ) -> dict[str, Any] | None:
+        """Ett nytt varv för ärendet. None när ärendet saknas eller varvet redan finns
+        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma."""
+        ...
+
+    async def andra_ka_varv(
+        self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
+        """Skriver fälten (lage, granskarvarv, gren, andringsbegaran, version, underlag,
+        grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore,
+        eskalering) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
+        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        ...
+
+    async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
+        """Varven för ärendena, ordnade på ärende och varvnummer."""
+        ...
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,
@@ -3022,6 +3048,24 @@ PLATTFORMSARENDE_STATUSAR = (
 
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
+
+#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183).
+KA_VARV_FALT: tuple[str, ...] = (
+    "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
+    "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
+)
+#: jsonb-kolumnerna bland dem.
+KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder")
+
+
+def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
+    from ..ka.tillstand import LAGEN
+
+    okanda = set(falt) - set(KA_VARV_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält på ett varv: {sorted(okanda)}")
+    if "lage" in falt and falt["lage"] not in LAGEN:
+        raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
 
 #: Ärendenumrets tecken: inga som förväxlas när de läses upp eller skrivs av
 #: (0/O, 1/I/L, 2/Z, 5/S, 8/B, G/6). 22^4 ≈ 234 000 nummer.

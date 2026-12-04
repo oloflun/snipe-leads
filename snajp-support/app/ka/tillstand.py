@@ -1,0 +1,179 @@
+"""Ärendet som tillståndsmaskin (planen 2026-12-04, del L steg L4). Ren kod, ingen I/O.
+
+Ett varv är ett försök: underlag → kodande agent → grinden → granskaren →
+förhandsvisningen → automatisk merge till development → kundens återkoppling.
+
+    underlag ──underlag_klart──▶ kodar ──andring_klar──▶ grind ──grind_godkand──▶ granskas
+       │ underlag_traff            │ kodning_fel           │ grind_falld            │ granskare_nej (högst två)
+       ▼                           ▼                       ▼                        ▼
+    eskalerad                  eskalerad               eskalerad          kodar / eskalerad
+    granskas ──granskare_ja──▶ forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
+    hos_kunden ──kund_lost──▶ lost (klart i development)
+               ──kund_inte_riktigt──▶ nytt_varv (högst tre varv hos kunden, sedan eskalerad)
+               ──kund_samre──▶ aterstalls (ett återställningsvarv går samma väg)
+               ──tidsgrans (sju dagar utan svar)──▶ utgangen
+    varje läge som inte är ett slutläge ──stoppa──▶ stoppad
+
+Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
+kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
+`aterstalld`, som eskaleras till en människa.
+
+`overgang` tar ett varv (en dict med minst `lage`, `varv`, `granskarvarv`, `slag`,
+`updated_at`) och en händelse, och säger vad som ska hända. Den ändrar ingenting.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+#: Underkännanden hos granskaren inom ett varv, sedan eskalering.
+GRANSKARTAK = 2
+#: Varv hos kunden (försök som kunden får pröva), sedan eskalering.
+KUNDTAK = 3
+#: Utan kundens svar så länge rivs förhandsvisningen och ärendet stängs med besked.
+SVARSTID = timedelta(days=7)
+
+AKTIVA: tuple[str, ...] = ("underlag", "kodar", "grind", "granskas", "forhandsvisning", "merge", "hos_kunden")
+SLUTLAGEN: tuple[str, ...] = (
+    "lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen",
+)
+LAGEN: tuple[str, ...] = AKTIVA + SLUTLAGEN
+
+HANDELSER: tuple[str, ...] = (
+    "underlag_klart", "underlag_traff", "andring_klar", "kodning_fel", "grind_godkand", "grind_falld",
+    "granskare_ja", "granskare_nej", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
+    "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "stoppa",
+)
+
+#: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
+ESKALERINGSSKAL: tuple[str, ...] = (
+    "underlaget_bar_personuppgifter", "kodningen_foll", "grinden_fallde", "granskartaket", "forhandsvisningen_foll",
+    "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden",
+)
+
+
+class OgiltigOvergang(ValueError):
+    """Händelsen hör inte till läget. Dirigenten loggar och gör ingenting."""
+
+
+@dataclass(frozen=True)
+class Overgang:
+    #: Varvets nya läge.
+    lage: str
+    #: Fält att skriva på varvet utöver läget (t.ex. granskarvarv).
+    falt: dict[str, Any] = field(default_factory=dict)
+    #: Ett nytt varv ska skapas: (varvnummer, slag). Det nya varvet börjar i `underlag`
+    #: för en rättning och i `kodar` för en återställning (ingen kundtext behövs).
+    nytt_varv: tuple[int, str] | None = None
+    #: Eskalera till plattformsadmin med den här koden.
+    eskalera: str | None = None
+
+
+def _tid(varde: Any) -> datetime | None:
+    if isinstance(varde, datetime):
+        return varde if varde.tzinfo else varde.replace(tzinfo=timezone.utc)
+    if isinstance(varde, str):
+        try:
+            t = datetime.fromisoformat(varde)
+        except ValueError:
+            return None
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    return None
+
+
+def har_gatt_ut(varv: dict[str, Any], nu: datetime) -> bool:
+    """Har varvet väntat på kundens svar i sju dagar?"""
+    sedan = _tid(varv.get("updated_at"))
+    return varv.get("lage") == "hos_kunden" and sedan is not None and nu - sedan >= SVARSTID
+
+
+def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
+    """Nästa läge för varvet efter händelsen. Kastar OgiltigOvergang när den inte hör hit."""
+    lage = varv.get("lage")
+    if lage not in LAGEN:
+        raise OgiltigOvergang(f"okänt läge {lage!r}")
+    if handelse not in HANDELSER:
+        raise OgiltigOvergang(f"okänd händelse {handelse!r}")
+    if lage in SLUTLAGEN:
+        raise OgiltigOvergang(f"{lage} är ett slutläge")
+    nummer = int(varv.get("varv") or 1)
+    slag = varv.get("slag") or "rattning"
+
+    if handelse == "stoppa":
+        return Overgang("stoppad")
+
+    tabell: dict[tuple[str, str], Overgang] = {
+        ("underlag", "underlag_klart"): Overgang("kodar"),
+        ("underlag", "underlag_traff"): Overgang("eskalerad", eskalera="underlaget_bar_personuppgifter"),
+        ("kodar", "andring_klar"): Overgang("grind"),
+        ("kodar", "kodning_fel"): Overgang("eskalerad", eskalera="kodningen_foll"),
+        ("grind", "grind_godkand"): Overgang("granskas"),
+        ("grind", "grind_falld"): Overgang("eskalerad", eskalera="grinden_fallde"),
+        ("granskas", "granskare_ja"): Overgang("forhandsvisning"),
+        ("forhandsvisning", "forhandsvisning_klar"): Overgang("merge"),
+        ("forhandsvisning", "forhandsvisning_fel"): Overgang("eskalerad", eskalera="forhandsvisningen_foll"),
+        ("merge", "merge_fel"): Overgang("eskalerad", eskalera="mergen_foll"),
+        ("hos_kunden", "kund_lost"): Overgang("lost"),
+        ("hos_kunden", "tidsgrans"): Overgang("utgangen"),
+    }
+    if (lage, handelse) in tabell:
+        return tabell[(lage, handelse)]
+
+    if (lage, handelse) == ("granskas", "granskare_nej"):
+        antal = int(varv.get("granskarvarv") or 0) + 1
+        if antal >= GRANSKARTAK:
+            return Overgang("eskalerad", {"granskarvarv": antal}, eskalera="granskartaket")
+        return Overgang("kodar", {"granskarvarv": antal})
+
+    if (lage, handelse) == ("merge", "ihopslagen"):
+        # En återställning som slagits ihop är slutet på flödet: en människa tar över.
+        if slag == "aterstallning":
+            return Overgang("aterstalld", eskalera="aterstalld")
+        return Overgang("hos_kunden")
+
+    if lage == "hos_kunden" and handelse == "kund_inte_riktigt":
+        if nummer >= KUNDTAK:
+            return Overgang("eskalerad", eskalera="kundtaket")
+        return Overgang("nytt_varv", nytt_varv=(nummer + 1, "rattning"))
+
+    if lage == "hos_kunden" and handelse == "kund_samre":
+        return Overgang("aterstalls", nytt_varv=(nummer + 1, "aterstallning"))
+
+    raise OgiltigOvergang(f"{handelse} hör inte till läget {lage}")
+
+
+def startlage(slag: str) -> str:
+    """Läget ett nytt varv börjar i. En återställning behöver inget underlag ur kundens text."""
+    return "kodar" if slag == "aterstallning" else "underlag"
+
+
+#: Kundens läge i hjälprutans befintliga steg (plattformsarenden.status) per varvläge.
+#: None = statusen ändras inte (t.ex. stoppad: en människa avgör nästa steg).
+KUNDSTATUS: dict[str, str | None] = {
+    "underlag": "undersoks",
+    "kodar": "rattning_pagar",
+    "grind": "rattning_pagar",
+    "granskas": "rattning_pagar",
+    "forhandsvisning": "rattning_pagar",
+    "merge": "rattning_pagar",
+    "hos_kunden": "redo_att_testa",
+    "lost": "i_development",
+    "nytt_varv": "rattning_pagar",
+    "aterstalls": "rattning_pagar",
+    "aterstalld": "undersoks",
+    "eskalerad": "undersoks",
+    "stoppad": None,
+    "utgangen": "stangd",
+}
+
+
+def aktuellt(varv: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Ärendets senaste varv (högst nummer), eller None."""
+    return max(varv, key=lambda v: int(v.get("varv") or 0)) if varv else None
+
+
+def ar_stoppat(varv: list[dict[str, Any]]) -> bool:
+    """Har en människa stoppat ärendet? Ett stoppat ärende tas aldrig igen av dirigenten."""
+    return any(v.get("lage") == "stoppad" for v in varv)

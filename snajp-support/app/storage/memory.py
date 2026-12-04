@@ -5002,6 +5002,8 @@ class MemoryStorage:
             "testversion_url": None,
             # Lägesbilden (migration 180): ett objekt med bara uppräkningar, eller None.
             "lage": dict(falt["lage"]) if falt.get("lage") else None,
+            # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
+            "kalla": "kund" if aktor == "kund" else "system",
             "created_at": nu,
             "updated_at": nu,
             "_ordning": len(lager),
@@ -5080,6 +5082,51 @@ class MemoryStorage:
             "synlig_for_kund": bool(handelse.get("synlig_for_kund")), "aktor": handelse["aktor"],
         })
         return self._plattformsarende_ut(rad)
+
+    # -- Den kodande agentens varv (migration 183) -----------------------------
+
+    def _ka_varv(self) -> dict[str, dict[str, Any]]:
+        return self.__dict__.setdefault("ka_varv_lager", {})
+
+    async def skapa_ka_varv(
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_varv_falt
+
+        kontrollera_ka_varv_falt({"lage": lage})
+        if slag not in ("rattning", "aterstallning"):
+            raise ValueError(f"Okänt slag för ett varv: {slag!r}")
+        if str(arende_id) not in self._plattformsarenden():
+            return None
+        if any(v["arende_id"] == str(arende_id) and v["varv"] == int(varv) for v in self._ka_varv().values()):
+            return None
+        nu = _now()
+        rad = {
+            "id": str(uuid.uuid4()), "arende_id": str(arende_id), "varv": int(varv), "slag": slag, "lage": lage,
+            "granskarvarv": 0, "gren": None, "andringsbegaran": None, "version": None, "underlag": None,
+            "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
+            "kostnad_ore": 0, "eskalering": None, "created_at": nu, "updated_at": nu,
+        }
+        self._ka_varv()[rad["id"]] = rad
+        return copy.deepcopy(rad)
+
+    async def andra_ka_varv(
+        self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_varv_falt
+
+        kontrollera_ka_varv_falt(falt)
+        rad = self._ka_varv().get(str(varv_id))
+        if rad is None or (kraver_lage is not None and rad["lage"] not in kraver_lage):
+            return None
+        rad.update(copy.deepcopy(falt))
+        rad["updated_at"] = _now()
+        return copy.deepcopy(rad)
+
+    async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
+        ider = {str(a) for a in arende_ids}
+        rader = [copy.deepcopy(v) for v in self._ka_varv().values() if v["arende_id"] in ider]
+        return sorted(rader, key=lambda v: (v["arende_id"], v["varv"]))
 
     async def skapa_kb_forslag(
         self,

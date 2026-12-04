@@ -6755,7 +6755,7 @@ class PostgresStorage:
         a.id, a.nummer, a.status, a.rapportor_user_id, a.rapportor_namn,
         a.kund_workspace_id, a.kund_tenant_slug, a.vy, a.roll, a.besok_av_admin,
         a.sida, a.gjorde, a.hande, a.vantade, (a.bild is not null) as har_bild,
-        a.testversion_url, a.created_at, a.updated_at, a.lage
+        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla
     """
 
     async def _plattformsarenden_med_handelser(
@@ -6798,9 +6798,9 @@ class PostgresStorage:
                             insert into plattformsarenden
                               (nummer, rapportor_user_id, rapportor_namn, kund_workspace_id,
                                kund_tenant_slug, vy, roll, besok_av_admin, sida, gjorde, hande,
-                               vantade, bild, lage)
+                               vantade, bild, lage, kalla)
                             values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                                    $14::jsonb)
+                                    $14::jsonb, $15)
                             returning id
                             """,
                             nytt_arendenummer(),
@@ -6817,6 +6817,8 @@ class PostgresStorage:
                             falt.get("vantade") or "",
                             falt.get("bild"),
                             json.dumps(falt["lage"]) if falt.get("lage") else None,
+                            # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
+                            "kund" if aktor == "kund" else "system",
                         )
                         await conn.execute(
                             """
@@ -6968,6 +6970,96 @@ class PostgresStorage:
                 andrad["id"],
             )
             return (await self._plattformsarenden_med_handelser(conn, [rad]))[0]
+
+    # -- Den kodande agentens varv (migration 183) -----------------------------
+    #
+    # Oskopat som plattformsärendena (radskyddet släpper bara backendens roll utan
+    # tenant-kontext). jsonb-kolumnerna avkodas där de läses.
+
+    _KA_VARV_KOLUMNER = """
+        id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
+        grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
+        created_at, updated_at
+    """
+
+    def _ka_varv_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
+        from .base import KA_VARV_JSONB
+
+        return _avkoda_jsonb(_row(rad), *KA_VARV_JSONB) if rad is not None else None
+
+    async def skapa_ka_varv(
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_varv_falt
+
+        kontrollera_ka_varv_falt({"lage": lage})
+        if slag not in ("rattning", "aterstallning"):
+            raise ValueError(f"Okänt slag för ett varv: {slag!r}")
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into ka_varv (arende_id, varv, slag, lage)
+                select a.id, $2::int, $3::text, $4::text from plattformsarenden a where a.id = $1::uuid
+                on conflict (arende_id, varv) do nothing
+                returning {self._KA_VARV_KOLUMNER}
+                """,
+                str(arende_id),
+                int(varv),
+                slag,
+                lage,
+            )
+        return self._ka_varv_ut(rad)
+
+    async def andra_ka_varv(
+        self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import KA_VARV_FALT, KA_VARV_JSONB, kontrollera_ka_varv_falt
+
+        kontrollera_ka_varv_falt(falt)
+        try:
+            uuid.UUID(str(varv_id))
+        except ValueError:
+            return None
+        satt: list[str] = []
+        varden: list[Any] = [str(varv_id), list(kraver_lage) if kraver_lage is not None else None]
+        for namn in KA_VARV_FALT:  # fast ordning och fasta namn, aldrig ur anroparen
+            if namn not in falt:
+                continue
+            varden.append(json.dumps(falt[namn]) if namn in KA_VARV_JSONB and falt[namn] is not None else falt[namn])
+            typ = "::jsonb" if namn in KA_VARV_JSONB else ""
+            satt.append(f"{namn} = ${len(varden)}{typ}")
+        satt.append("updated_at = now()")
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                update ka_varv set {", ".join(satt)}
+                 where id = $1::uuid and ($2::text[] is null or lage = any($2::text[]))
+                returning {self._KA_VARV_KOLUMNER}
+                """,
+                *varden,
+            )
+        return self._ka_varv_ut(rad)
+
+    async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
+        ider: list[str] = []
+        for a in arende_ids:
+            try:
+                ider.append(str(uuid.UUID(str(a))))
+            except ValueError:
+                continue
+        if not ider:
+            return []
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_VARV_KOLUMNER} from ka_varv where arende_id = any($1::uuid[]) "
+                "order by arende_id, varv",
+                ider,
+            )
+        return [self._ka_varv_ut(r) for r in rader]
 
     async def skapa_kb_forslag(
         self,
