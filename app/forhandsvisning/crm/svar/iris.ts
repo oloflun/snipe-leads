@@ -135,9 +135,11 @@ for (const i of [19, 22, 25]) {
 // Arkiverade (LR-051).
 for (const i of [12, 27]) Object.assign(RADER[i], { arkiverad_at: iso(20 + i) });
 
-// Mötet som post (planen 2026-12-04, del E). Tiden ligger dagar framåt, i svensk vintertid (+1).
+// Mötet som post (planen 2026-12-04, del E). Tiden ligger dagar framåt, i svensk vintertid (+1), och
+// alltid på en vardag inom mötestiderna (9 till 16): en lördag eller söndag flyttas till måndagen.
 const framtid = (dagar: number, timme: number, minut = 0) => {
   const d = new Date(nu + dagar * 864e5);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() + 864e5);
   d.setUTCHours(timme - 1, minut, 0, 0);
   return d.toISOString();
 };

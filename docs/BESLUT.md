@@ -9,6 +9,37 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Kalendervyn (M2, del H; antagande 10 är agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del H (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): en vy där möten,
+uppgifter med tid, återkomdatum och ringlistans nästa samtal står på samma tidslinje. Planen citerar inga
+egna ord från Anton om kalendern; målet står som planens.
+
+**Antagandet är agentens förslag och står som beslut 10 i planens avsnitt 5. Anton har inte tagit
+ställning till det:** (10) Kalender står under Kunder bredvid Uppgifter och syns för den som har Leads
+eller tillägget Snajp CRM, eftersom mötena kommer ur Leads och en Leads-kund utan tillägget ska kunna se
+sina möten. Utan tillägget är Kalender den enda posten under Kunder.
+
+**Vad som byggts:**
+
+- `GET /api/kalender?fran=&till=` (`snajp-support/app/kalender.py`): komponerar posterna vid läsning och
+  lagrar ingenting. Med Leads: mötena med en tid (avbokade står inte), Iris uppgifter med förfallodag,
+  konversationernas återkomdatum och samtalens återkomster (utfallet Återkom). Med tillägget: CRM:ets
+  uppgifter med förfallotid som inte är klara. Utan Leads och utan tillägget: 404. Prospektet läses bara
+  för bolagets namn, så webbplatsbedömningen följer aldrig med. Högst 62 dagar per läsning.
+- Vyn Kalender (`components/crm/app/KalenderVy.tsx`) med lägena Lista (fjorton dagar, förval på telefon)
+  och Månad. Ett klick öppnar den befintliga panelen med dagens adressparametrar. Läget och dagen står i
+  adressen. Menyposten grindas med `produktEllerTillagg`, sidan med `KraverLeadsEllerTillagg`.
+- Översikten: de närmaste bokade mötena (högst tre, en vecka fram) och raden Ange tid för trådar i Möte
+  bokat utan bekräftad tid (högst två) står i den befintliga panelen Väntar på dig. Det gäller också den
+  som har tillägget, där talet Möten bokade inte står i raden av nyckeltal.
+- Tre rättningar från granskningen i bild av del E: delsiffran under Möten bokade står ensam ("varav 1
+  utan tid") så att den inte klipps på telefon; förhandsvisningens exempelmöte ligger på en vardag; och
+  Översikten med tillägget visar mötena genom raderna ovan.
+
+**Inte gjort:** veckoläget med tidsaxel (planens steg två för vyn). Ingen bild är tagen av byggaren;
+huvudagenten tar dem i förhandsvisningen.
+
 ## 2026-12-04 — Mötet som post, läst ur konversationen (M1, del E; antagandena 4 till 6 är agentens förslag, inte prövade av Anton)
 
 **Antons ord** (planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`, del E): "systemet ska automatiskt

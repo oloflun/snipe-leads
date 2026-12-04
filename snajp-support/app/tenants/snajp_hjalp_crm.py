@@ -74,11 +74,12 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("components/crm/app/OversiktVy.tsx", "components/crm/app/KomIgangKort.tsx", "lib/crm/navigering.ts"),
         "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt",
-                      "Kom igång"),
+                      "Kom igång", "Ange tid"),
         "content": (
             "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
             "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
-            "dig och en ruta per del: Leads med nya leads och svar per vecka och den senaste "
+            "dig, med uppgifterna den närmaste veckan, de närmaste bokade mötena och Ange tid för "
+            "ett möte som är bokat men saknar tid; ett tryck öppnar konversationen. Sedan en ruta per del: Leads med nya leads och svar per vecka och den senaste "
             "körningen, och Support med inkomna och besvarade ärenden. Varje ruta har en länk till "
             "sin del, Leads-översikt och Support-översikt. Med tillägget Snajp CRM visas också "
             "kundregistret: bolag per relation, de senaste synkarna och de senast ändrade bolagen. "

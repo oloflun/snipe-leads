@@ -82,7 +82,11 @@ export function moteTid(mote: Pick<Mote, "start" | "slut" | "tidszon"> | null | 
   return slut && !Number.isNaN(slut.getTime()) ? `${dag} ${klocka(start)}–${klocka(slut)}` : `${dag} ${klocka(start)}`;
 }
 
-/** Talet Möten bokade med de äldre utan tid som delsiffra (del E steg 13). */
+/**
+ * Talet Möten bokade med de äldre utan tid som delsiffra (del E steg 13). Med delsiffran står den
+ * ensam: raden ryms då på två rader också på telefon, där kortets rad annars klipptes (granskningen
+ * i bild av del E, 2026-12-04). Utan möten utan tid står kortets egen rad.
+ */
 export function motenRad(
   utanTid: number | undefined,
   annars: Localized,
@@ -90,7 +94,38 @@ export function motenRad(
 ): Localized {
   if (!utanTid) return annars;
   return {
-    sv: `varav ${tal(utanTid)} utan tid · ${annars.sv}`,
-    en: `${tal(utanTid)} without a time · ${annars.en}`
+    sv: `varav ${tal(utanTid)} utan tid`,
+    en: `${tal(utanTid)} without a time`
   };
+}
+
+/** En konversation med sitt möte, som `GET /leads/konversationer` lämnar den (Konversationsrad). */
+export type Motesrad = {
+  thread_id: string;
+  company_name: string | null;
+  contact_name: string | null;
+  steg: string;
+  mote?: Mote | null;
+};
+
+/**
+ * Det Väntar på dig visar om mötena (planen 2026-12-04, del H steg 4 och del E steg 15): de
+ * närmaste bokade mötena inom `dagar` (ett pågående möte står kvar tills det slutat), och trådarna
+ * i Möte bokat utan bekräftad tid, som en människa ska ange tid för. Samma urval som delsiffran i
+ * Möten bokade (konversationernas `moten_utan_tid`).
+ */
+export function vantandeMoten(
+  rader: readonly Motesrad[],
+  nu: number,
+  dagar = 7,
+  max: { moten: number; utanTid: number } = { moten: 3, utanTid: 2 }
+): { moten: Motesrad[]; utanTid: Motesrad[] } {
+  const grans = nu + dagar * 864e5;
+  const moten = rader
+    .filter((r) => arBokat(r.mote) && r.mote?.start)
+    .filter((r) => Date.parse(r.mote!.slut ?? r.mote!.start!) >= nu && Date.parse(r.mote!.start!) <= grans)
+    .sort((a, b) => Date.parse(a.mote!.start!) - Date.parse(b.mote!.start!))
+    .slice(0, max.moten);
+  const utanTid = rader.filter((r) => r.steg === "mote" && !arBokat(r.mote)).slice(0, max.utanTid);
+  return { moten, utanTid };
 }

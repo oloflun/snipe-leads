@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Building2, CalendarClock, CalendarX2, ListChecks, ListTodo, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Building2, CalendarCheck, CalendarClock, CalendarX2, ListChecks, ListTodo, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -36,7 +36,7 @@ import { svarsfrekvens, veckansUtfall, visaKomIgang, type Usagedag } from "@/lib
 import { driftnyckeltal, type Supportoversikt } from "@/lib/crm/supportoversikt";
 import { lokalDag, type Uppgift } from "@/lib/crm/uppgift";
 import { useLocale, type Localized } from "@/lib/i18n";
-import { motenRad } from "@/lib/leads/mote";
+import { MOTES_FORM, moteTid, motenRad, vantandeMoten, type Motesrad } from "@/lib/leads/mote";
 
 /**
  * Ringens sektorer: översiktens svenska nycklar, i kontraktets relationsfärger.
@@ -64,7 +64,11 @@ const KORNINGSLAG: Pagarslag[] = ["korning"];
 
 type Crmdata = { oversikt: Oversikt; anslutningar: Record<string, Anslutning> };
 type Irisuppgift = { id: string; prospect_id: string; titel: string; forfaller: string | null; klar: boolean };
-type Konversationer = { sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; moten_utan_tid?: number; aterkom_idag: number } };
+type Konversationer = {
+  sammanfattning: { nya_svar: number; utkast_vantar: number; moten: number; moten_utan_tid?: number; aterkom_idag: number };
+  /** Trådarna med sina möten (del E): de närmaste mötena och Ange tid i Väntar på dig (del H steg 4). */
+  konversationer?: Motesrad[];
+};
 /** En vecka ur `GET /analytics/weekly` (analytics.py, storage.weekly_analytics). `coverage` säger vilka tal som mäts. */
 type Vecka = { week: string; start?: string; new_leads?: number; replies?: number; sent?: number };
 /** Som facit (components/dashboard/Analys.tsx): ett tal mäts bara när `coverage` säger `true`; en saknad nyckel är omätt. */
@@ -76,8 +80,21 @@ type Usage = { dagar: Usagedag[] | null; ejAktiverad: boolean };
 
 type Register = { urval: Bolag[]; helt: boolean; senast: Bolag[] };
 
-/** En rad i Väntar på dig: en uppgift ur CRM:et eller hos Iris. */
-type Vantar = { nyckel: string; titel: string; dag: string | null; under: string | null; href: string; slag: "crm" | "iris" };
+/**
+ * En rad i Väntar på dig: en uppgift ur CRM:et eller hos Iris, ett bokat möte de närmaste dagarna, eller
+ * ett möte i Möte bokat som saknar tid (`angetid`, del E steg 15). Mötena står också för den som har
+ * tillägget, där talet Möten bokade inte står i raden (del H steg 4).
+ */
+type Vantar = {
+  nyckel: string;
+  titel: string;
+  dag: string | null;
+  under: string | null;
+  href: string;
+  slag: "crm" | "iris" | "mote" | "angetid";
+  /** Sorteringen: dagen, och för Ange tid i dag (det väntar redan). */
+  ordning: string;
+};
 
 /**
  * Senast ändrade bolag. API:t listar ändringsordning äldst först, så de nyaste
@@ -267,8 +284,13 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const forsenade = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) < idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller && u.forfaller < idag).length;
   const iDag = crmUppgifter.filter((u) => u.due_at && lokalDag(u.due_at) === idag).length + (irisuppgifter.data ?? []).filter((u) => u.forfaller === idag).length;
 
+  // Mötena ur konversationerna (del H steg 4): de närmaste bokade, och de i Möte bokat som saknar tid.
+  // Högst tre möten och två Ange tid, så att uppgifterna inte trängs undan.
+  const motesrader = konversationer.data?.konversationer;
   const vantar = useMemo<Vantar[]>(() => {
-    const rader: Vantar[] = [
+    const trad = (r: Motesrad) => `${bas}/leads/konversationer?trad=${encodeURIComponent(r.thread_id)}`;
+    const { moten, utanTid } = harLeads && motesrader ? vantandeMoten(motesrader, Date.now(), FRAMAT_DAGAR) : { moten: [], utanTid: [] };
+    const uppgiftsrader: Vantar[] = [
       ...crmUppgifter
         .filter((u) => u.due_at && lokalDag(u.due_at) <= gransen)
         .map((u) => ({
@@ -277,7 +299,8 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           dag: u.due_at ? lokalDag(u.due_at) : null,
           under: null,
           href: `${bas}/uppgifter?uppgift=${encodeURIComponent(u.id)}`,
-          slag: "crm" as const
+          slag: "crm" as const,
+          ordning: u.due_at ? lokalDag(u.due_at) : "9999"
         })),
       ...(irisuppgifter.data ?? [])
         .filter((u) => u.forfaller && u.forfaller <= gransen)
@@ -287,12 +310,38 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           dag: u.forfaller,
           under: null,
           href: `${bas}/leads/alla?lead=${encodeURIComponent(u.prospect_id)}`,
-          slag: "iris" as const
+          slag: "iris" as const,
+          ordning: u.forfaller ?? "9999"
         }))
+    ].sort((a, b) => a.ordning.localeCompare(b.ordning));
+    const motesrad: Vantar[] = [
+      ...moten.map((r) => {
+        const m = r.mote!;
+        const dag = lokalDag(m.start!);
+        const form = m.form !== "oklar" ? text(MOTES_FORM[m.form]) : null;
+        return {
+          nyckel: `m:${m.id}`,
+          titel: r.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" }),
+          dag,
+          under: [moteTid(m, locale), form, r.contact_name].filter(Boolean).join(" · "),
+          href: trad(r),
+          slag: "mote" as const,
+          ordning: `${dag}${m.start}`
+        };
+      }),
+      ...utanTid.map((r) => ({
+        nyckel: `t:${r.thread_id}`,
+        titel: r.company_name ?? text({ sv: "Okänt bolag", en: "Unknown company" }),
+        dag: null,
+        under: text({ sv: "Mötet är bokat men saknar tid", en: "The meeting is booked but has no time" }),
+        href: trad(r),
+        slag: "angetid" as const,
+        ordning: idag
+      }))
     ];
-    return rader.sort((a, b) => (a.dag ?? "9999").localeCompare(b.dag ?? "9999")).slice(0, 6);
+    return [...motesrad, ...uppgiftsrader.slice(0, Math.max(0, 6 - motesrad.length))].sort((a, b) => a.ordning.localeCompare(b.ordning));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crmUppgifter, irisuppgifter.data, gransen, bas, text]);
+  }, [crmUppgifter, irisuppgifter.data, motesrader, harLeads, gransen, idag, bas, text, locale]);
   const vantarNamn = useVantarNamn(vantar, crmUppgifter, irisuppgifter.data ?? []);
 
   const anslutningsnamn = (k: Korning) => {
@@ -523,9 +572,25 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               key={v.nyckel}
               href={v.href}
               rubrik={v.titel}
-              under={vantarNamn[v.nyckel] ?? (v.slag === "iris" ? text({ sv: "Lead hos Iris", en: "Lead at Iris" }) : undefined)}
-              start={<Objektikon objekt={v.slag === "iris" ? "leads" : "uppgifter"} storlek={24} />}
-              slut={<Dag dag={v.dag} idag={idag} sprak={locale} />}
+              under={
+                v.slag === "mote" || v.slag === "angetid"
+                  ? (v.under ?? undefined)
+                  : (vantarNamn[v.nyckel] ?? (v.slag === "iris" ? text({ sv: "Lead hos Iris", en: "Lead at Iris" }) : undefined))
+              }
+              start={
+                v.slag === "mote" || v.slag === "angetid" ? (
+                  <Objektikon ikon={v.slag === "mote" ? CalendarCheck : CalendarClock} ton="ockra" storlek={24} />
+                ) : (
+                  <Objektikon objekt={v.slag === "iris" ? "leads" : "uppgifter"} storlek={24} />
+                )
+              }
+              slut={
+                v.slag === "angetid" ? (
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap text-[0.8125rem] font-semibold text-ink2">{text({ sv: "Ange tid", en: "Set a time" })}</span>
+                ) : (
+                  <Dag dag={v.dag} idag={idag} sprak={locale} />
+                )
+              }
             />
           ))}
         </ul>
