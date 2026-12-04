@@ -77,10 +77,12 @@ Inte verifierat i resterna: svaret på en inbjudan mot riktig Outlook eller Goog
 
 ### Kräver en miljö (nästa agent)
 10. **Kontrollera att `development` deployade** `f04082e9` hos Railway och att sidorna svarar (jobbet `migrera` blev grönt).
-11. **Evalsviterna, före och efter** (PR-mallens AI-fråga är inte besvarad med en mätning):
-    - mejlvägen: `python -m evals.kor kor --env development --agent mejl --etikett efter`
-    - svarsklassningen: `python -m evals.kor kor --env development --agent svarsklass --etikett efter`. "Före" måste mätas på en build före `ce80bc01`.
-    - Grinden för del G: noll falskt bekräftade och minst 98 procent rätt tid, innan brytaren slås på för någon.
+11. **Evalsviterna är mätta "efter" i `development`, inte "före".** Resultaten ligger i `docs/stabilitet-2026-11/eval/` (`efter-mejl.json`, `efter-svarsklass.json`, `efter2-svarsklass.json`, `efter3-svarsklass.json`).
+    - Mejlvägen: 37 av 37.
+    - Svarsklassningen, tredje mätningen på `99113778`: 30 av 35. Grinden för del G är klarad: inget falskt bekräftat möte, och 13 av 13 godtagna tider rätt. Den första mätningen gav 26 av 35 och visade att tidsfönster inte lästes ut och att ombokningar klassades som återkom. Den andra gav en falskt godtagen tid ("Tisdag eller onsdag kl 10"), rättad i `ba482885`: ett svar med fler än en möjlig dag eller tid ger ingen tid.
+    - De fem som fortfarande faller beror på modellen och varierar mellan körningarna: `sv-ring-nasta-vecka`, `sv-tvetydig-kanske` och `en-tentative-not-this-week` (klassen återkom i stället för positivt), `en-window-friday-afternoon` (modellen väljer dagens fredag fast fönstret passerat, koden godtar då ingen tid), och `en-cancel` i den tredje körningen.
+    - "Före" är inte mätt: det kräver en build före `ce80bc01`, och `development` kör redan den nya koden. PR-mallens AI-fråga kan alltså besvaras med ett utfall, inte med en jämförelse.
+    - En följd av rättningen att känna till: ett svar som nämner ett tidigare möte ("Tack för samtalet i måndags. Onsdag kl 10 passar.") ger ingen tid, eftersom två dagar nämns.
 12. **Kontrollera per miljö** om en sparad grundprompt ligger i `agent_global_instructions` (del C).
 13. **Postgres-vägarna** för de nya tabellerna är inte körda lokalt: databastesterna hoppas över utan databas.
 14. **`scripts/hjalp_sokprov.py`** mot en riktig databas, och vad hjälpagenten faktiskt svarar med lägesbilden.
