@@ -101,7 +101,9 @@ test("listans intervall som rubrik", () => {
 
 test("Kalender står under Kunder och syns med Leads eller tillägget", () => {
   const nav = readFileSync(new URL("./navigering.ts", import.meta.url), "utf8");
-  assert.match(nav, /fran\("kalender", "kunder", \{ produktEllerTillagg: \{ produkt: "leads", tillagg: "crm" \} \}\)/);
+  // Postens uppgifter står i registret utan ikoner (lib/crm/vyregister.ts, planen 2026-12-04 del J2).
+  const register = readFileSync(new URL("./vyregister.ts", import.meta.url), "utf8");
+  assert.match(register, /fran\("kalender", "kunder", \{ produktEllerTillagg: \{ produkt: "leads", tillagg: "crm" \} \}\)/);
   // `narbar` lär sig "produkt eller tillägg" utan att ändra regeln för de andra posterna.
   assert.match(nav, /if \(post\.produktEllerTillagg && !lage\.products\.includes\(post\.produktEllerTillagg\.produkt\) && !harTillagg\(post\.produktEllerTillagg\.tillagg, lage\)\) return false;/);
   const sida = readFileSync(new URL("../../app/(app)/dashboard/kalender/page.tsx", import.meta.url), "utf8");

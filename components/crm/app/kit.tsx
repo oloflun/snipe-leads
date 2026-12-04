@@ -64,6 +64,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { RELATIONER, type Ordning, type Relation } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { OBJEKTNAMN, type Objekt } from "@/lib/crm/vyregister";
 
 // ---------------------------------------------------------------------------
 // Objekt och färger
@@ -72,56 +73,59 @@ import { useLocale, type Localized } from "@/lib/i18n";
 /** Objektfärgerna, bara ur paletten (DESIGN-CRM.md § Tema). */
 export type Ton = "ockra" | "bla" | "mossa" | "sigill" | "mineral";
 
-/** CRM:ets vyer. Samma nycklar som adressen: `/dashboard/<vy>`. */
-export type Objekt = "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "kalender" | "leads" | "utkast" | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt" | "overlamnade" | "larande" | "kvitton" | "synk" | "sparrar" | "utvecklare" | "installningar" | "paket" | "logg";
+/**
+ * CRM:ets vyer (`/dashboard/<vy>`). Nycklarna och namnen står i lib/crm/vyregister.ts, som
+ * går att läsa utan React (funktionsgrafen); här bär de sin färg och ikon.
+ */
+export type { Objekt } from "@/lib/crm/vyregister";
 
 export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localized }> = {
-  oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: { sv: "Översikt", en: "Overview" } },
+  oversikt: { ton: "ockra", ikon: LayoutDashboard, namn: OBJEKTNAMN.oversikt },
   // Att göra (/dashboard/att-gora, steg 5.10): kön över det som väntar på ett beslut. Mineral, med bocklistan; i menyn direkt under Översikt sedan steg 7 D.
-  attgora: { ton: "mineral", ikon: ListChecks, namn: { sv: "Att göra", en: "To do" } },
-  bolag: { ton: "bla", ikon: Building2, namn: { sv: "Bolag", en: "Companies" } },
-  personer: { ton: "mossa", ikon: Users, namn: { sv: "Personer", en: "People" } },
+  attgora: { ton: "mineral", ikon: ListChecks, namn: OBJEKTNAMN.attgora },
+  bolag: { ton: "bla", ikon: Building2, namn: OBJEKTNAMN.bolag },
+  personer: { ton: "mossa", ikon: Users, namn: OBJEKTNAMN.personer },
   // Sigill, som Synk: de står i var sin sektion av navigeringen och möts aldrig.
-  affarer: { ton: "sigill", ikon: Handshake, namn: { sv: "Affärer", en: "Deals" } },
+  affarer: { ton: "sigill", ikon: Handshake, namn: OBJEKTNAMN.affarer },
   // Mineral, som Utvecklare: också de står i var sin sektion.
-  uppgifter: { ton: "mineral", ikon: ListTodo, namn: { sv: "Uppgifter", en: "Tasks" } },
+  uppgifter: { ton: "mineral", ikon: ListTodo, namn: OBJEKTNAMN.uppgifter },
   // Kalender (/dashboard/kalender, planen 2026-12-04 del H): möten, uppgifter och återkomdatum. Ockra, som Översikt: under Kunder möter den inget annat ockra.
-  kalender: { ton: "ockra", ikon: CalendarDays, namn: { sv: "Kalender", en: "Calendar" } },
+  kalender: { ton: "ockra", ikon: CalendarDays, namn: OBJEKTNAMN.kalender },
   // Iris leads (/dashboard/leads/alla): ockra, som Översikt och Spärrar, i en egen sektion av navigeringen.
-  leads: { ton: "ockra", ikon: Target, namn: { sv: "Leads", en: "Leads" } },
+  leads: { ton: "ockra", ikon: Target, namn: OBJEKTNAMN.leads },
   // Iris utkast (/dashboard/leads/utkast, steg 4.3): blått, som Bolag, i Iris-sektionen bredvid leadsens ockra.
-  utkast: { ton: "bla", ikon: FilePen, namn: { sv: "Utkast", en: "Drafts" } },
+  utkast: { ton: "bla", ikon: FilePen, namn: OBJEKTNAMN.utkast },
   // Iris körningar (/dashboard/leads/korningar, steg 4.4): mossa, den tredje färgen i Iris-sektionen bredvid ockra och blått.
-  korningar: { ton: "mossa", ikon: Radar, namn: { sv: "Körningar", en: "Runs" } },
+  korningar: { ton: "mossa", ikon: Radar, namn: OBJEKTNAMN.korningar },
   // Iris konversationer (/dashboard/leads/konversationer, steg 4.6): sigill, den fjärde färgen i Iris-sektionen.
-  konversationer: { ton: "sigill", ikon: MessagesSquare, namn: { sv: "Konversationer", en: "Conversations" } },
+  konversationer: { ton: "sigill", ikon: MessagesSquare, namn: OBJEKTNAMN.konversationer },
   // Iris uppföljningar (/dashboard/leads/uppfoljningar, steg 4.7): mineral, den femte färgen i Iris-sektionen.
-  uppfoljningar: { ton: "mineral", ikon: CalendarClock, namn: { sv: "Uppföljningar", en: "Follow-ups" } },
+  uppfoljningar: { ton: "mineral", ikon: CalendarClock, namn: OBJEKTNAMN.uppfoljningar },
   // Iris samtal (/dashboard/leads/samtal, steg 4.8): mossa, som Körningar, med luren.
-  samtal: { ton: "mossa", ikon: PhoneCall, namn: { sv: "Samtal", en: "Calls" } },
+  samtal: { ton: "mossa", ikon: PhoneCall, namn: OBJEKTNAMN.samtal },
   // Iris listor (/dashboard/leads/listor, steg 4.9): blått, som Utkast, med listan. Importen, säljlistan och kundlistan bor här.
-  listor: { ton: "bla", ikon: List, namn: { sv: "Listor", en: "Lists" } },
+  listor: { ton: "bla", ikon: List, namn: OBJEKTNAMN.listor },
   // Iris kampanjer och erbjudanden (/dashboard/leads/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
-  kampanjer: { ton: "sigill", ikon: Megaphone, namn: { sv: "Kampanjer", en: "Campaigns" } },
+  kampanjer: { ton: "sigill", ikon: Megaphone, namn: OBJEKTNAMN.kampanjer },
   // Kundtjänstens ärenden (/dashboard/support/arenden, steg 5.7): mossa, som kategorin Support, med inkorgen.
-  arenden: { ton: "mossa", ikon: Inbox, namn: { sv: "Ärenden", en: "Cases" } },
+  arenden: { ton: "mossa", ikon: Inbox, namn: OBJEKTNAMN.arenden },
   // Kundtjänstens testchatt (/dashboard/support/testchatt, steg 5.8): blått, bredvid ärendenas mossa, med pratbubblan.
-  testchatt: { ton: "bla", ikon: MessageCircle, namn: { sv: "Testchatt", en: "Test chat" } },
+  testchatt: { ton: "bla", ikon: MessageCircle, namn: OBJEKTNAMN.testchatt },
   // Kundtjänstens överlämnade samtal (/dashboard/support/overlamnade, steg 5.9): ockra, som ett samtal som väntar på en människa, med handen.
-  overlamnade: { ton: "ockra", ikon: HandHelping, namn: { sv: "Överlämnade", en: "Handed over" } },
+  overlamnade: { ton: "ockra", ikon: HandHelping, namn: OBJEKTNAMN.overlamnade },
   // Lärande (/dashboard/larande, steg 5.11): agenternas förslag. Sigill, med glödlampan; den står utanför menyn och möter inget annat sigill.
-  larande: { ton: "sigill", ikon: Lightbulb, namn: { sv: "Lärande", en: "Learning" } },
+  larande: { ton: "sigill", ikon: Lightbulb, namn: OBJEKTNAMN.larande },
   // Kvitton (/dashboard/kvitton, steg 5.13): mineral med kvittot, som kategorin Kvitton i sidofältet. Vilande, bara plattformsadmin.
-  kvitton: { ton: "mineral", ikon: Receipt, namn: { sv: "Kvitton", en: "Receipts" } },
-  synk: { ton: "sigill", ikon: RefreshCw, namn: { sv: "Synk", en: "Sync" } },
+  kvitton: { ton: "mineral", ikon: Receipt, namn: OBJEKTNAMN.kvitton },
+  synk: { ton: "sigill", ikon: RefreshCw, namn: OBJEKTNAMN.synk },
   // Ockra, som Översikt: också de står i var sin sektion.
-  sparrar: { ton: "ockra", ikon: Ban, namn: { sv: "Spärrar", en: "Blocks" } },
-  utvecklare: { ton: "mineral", ikon: Code2, namn: { sv: "Utvecklare", en: "Developers" } },
+  sparrar: { ton: "ockra", ikon: Ban, namn: OBJEKTNAMN.sparrar },
+  utvecklare: { ton: "mineral", ikon: Code2, namn: OBJEKTNAMN.utvecklare },
   // Inställningar (steg 4.5, /dashboard/installningar/iris): mineral, som Inställningar i sidofältets fot.
-  installningar: { ton: "mineral", ikon: SlidersHorizontal, namn: { sv: "Inställningar", en: "Settings" } },
+  installningar: { ton: "mineral", ikon: SlidersHorizontal, namn: OBJEKTNAMN.installningar },
   // Plattformens Paket och avtal och Logg (steg 5.16, /admin/paket och /admin/logg): som posterna i sidofältet.
-  paket: { ton: "ockra", ikon: Package, namn: { sv: "Paket och avtal", en: "Plans and contracts" } },
-  logg: { ton: "sigill", ikon: ScrollText, namn: { sv: "Logg", en: "Log" } }
+  paket: { ton: "ockra", ikon: Package, namn: OBJEKTNAMN.paket },
+  logg: { ton: "sigill", ikon: ScrollText, namn: OBJEKTNAMN.logg }
 };
 
 /** Klassen som bär en tons tre värden (färg, platta, textsäker ton). */
