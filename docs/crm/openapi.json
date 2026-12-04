@@ -6232,6 +6232,128 @@
         }
       }
     },
+    "/api/crm/v1/companies/{company_id}/threads": {
+      "get": {
+        "tags": [
+          "Snajp CRM"
+        ],
+        "summary": "The company's email threads, latest first",
+        "description": "Iris conversations with the company's leads (matched like the\ntimeline) and support tickets from the company's people. Subject, last\nactivity and state; the messages are read in the conversation or the\nticket. Drafts that were never sent do not make a thread. A key with\nscopes gets no subject: it learns that a thread exists and where.",
+        "operationId": "tradar_bolag_api_crm_v1_companies__company_id__threads_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Tradar Bolag Api Crm V1 Companies  Company Id  Threads Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/v1/companies/{company_id}/meetings": {
+      "get": {
+        "tags": [
+          "Snajp CRM"
+        ],
+        "summary": "The company's meetings, upcoming first",
+        "description": "Meetings booked with the company's leads: upcoming in time order,\nthen past ones, latest first, and last those without a time. `status`\nis the meeting's state (`confirmed`, `negotiating`, `no_time` and so\non). The participant's address and the place are not included; a key\nwith scopes gets no participant name either.",
+        "operationId": "moten_bolag_api_crm_v1_companies__company_id__meetings_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Moten Bolag Api Crm V1 Companies  Company Id  Meetings Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/crm/v1/companies/{company_id}/iris": {
       "get": {
         "tags": [

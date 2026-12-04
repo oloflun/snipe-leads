@@ -43,6 +43,11 @@ _DETALJ_UT = {"fran": "from", "till": "to", "ursprung": "origin", "klass": "repl
               "forfattare": "author", "fast": "pinned", "belopp": "amount", "valuta": "currency",
               "forlustorsak": "lost_reason", "forlustorsak_kod": "lost_reason_code"}
 _AKTIVITET_UT = {"samtal": "call", "mote": "meeting", "mejl": "email", "besok": "visit", "ovrigt": "other"}
+#: Bolagets trådar och möten (planen 2026-12-04, del I steg 3 och 4).
+_TRAD_UT = {"konversation": "conversation", "arende": "ticket"}
+_MOTESLAGE_UT = {"forhandlas": "negotiating", "bekraftad": "confirmed", "inbjuden": "invited", "accepterad": "accepted",
+                 "ombokas": "rescheduling", "avbokad": "cancelled", "genomford": "held", "uteblev": "no_show",
+                 "utan_tid": "no_time"}
 
 _UTFALL_UT = utfall.UTFALL_API
 _UTFALL_IN = {v: k for k, v in _UTFALL_UT.items()}
@@ -135,6 +140,36 @@ def koppla(v1: Any) -> APIRouter:
         """The deal's own changes and the notes, activities and tasks linked to
         it. Leads and support tickets belong to the company and the person."""
         return await _linje(request, tenant, "affar", deal_id, limit)
+
+    @router.get("/companies/{company_id}/threads", summary="The company's email threads, latest first")
+    async def tradar_bolag(request: Request, company_id: str, tenant: dict = Depends(kraev("crm:las"))) -> dict:
+        """Iris conversations with the company's leads (matched like the
+        timeline) and support tickets from the company's people. Subject, last
+        activity and state; the messages are read in the conversation or the
+        ticket. Drafts that were never sent do not make a thread. A key with
+        scopes gets no subject: it learns that a thread exists and where."""
+        bolag = await _post(request, tenant, "bolag", company_id)
+        med_text = "*" in tenant.get("omfang", ["*"])
+        rader = await tidslinje.tradar_for_bolag(request.app.state.storage, tenant["tenant_id"], bolag)
+        return {"data": [{"kind": _TRAD_UT[r["slag"]], "id": r["id"], "lead_id": r["lead_id"],
+                          "subject": r["amne"] if med_text else None, "last_at": r["senast"], "state": r["lage"],
+                          "messages": r["antal"], "channel": r["kanal"]} for r in rader]}
+
+    @router.get("/companies/{company_id}/meetings", summary="The company's meetings, upcoming first")
+    async def moten_bolag(request: Request, company_id: str, tenant: dict = Depends(kraev("crm:las"))) -> dict:
+        """Meetings booked with the company's leads: upcoming in time order,
+        then past ones, latest first, and last those without a time. `status`
+        is the meeting's state (`confirmed`, `negotiating`, `no_time` and so
+        on). The participant's address and the place are not included; a key
+        with scopes gets no participant name either."""
+        bolag = await _post(request, tenant, "bolag", company_id)
+        med_text = "*" in tenant.get("omfang", ["*"])
+        rader = await tidslinje.moten_for_bolag(request.app.state.storage, tenant["tenant_id"], bolag)
+        return {"data": [{"id": m["id"], "status": _MOTESLAGE_UT.get(m["lage"], m["lage"]), "starts_at": m["start"],
+                          "ends_at": m["slut"], "timezone": m["tidszon"], "format": m["form"],
+                          "participant_name": m["deltagare_namn"] if med_text else None,
+                          "conversation_id": m["trad_id"], "lead_id": m["lead_id"], "deal_id": m["affar_id"]}
+                         for m in rader]}
 
     @router.get("/companies/{company_id}/iris", summary="The company's leads in Iris and what they mean here")
     async def iris_bolag(request: Request, company_id: str, tenant: dict = Depends(kraev("crm:las"))) -> dict:

@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { AffarerVy } from "@/components/crm/app/AffarerVy";
 import { BolagVy } from "@/components/crm/app/BolagVy";
+import { BolagSida } from "@/components/crm/app/BolagSida";
 import { CrmRam } from "@/components/crm/app/CrmRam";
 import { IrisOversiktVy } from "@/components/crm/app/iris/IrisOversiktVy";
 import { SupportOversiktVy } from "@/components/crm/app/SupportOversiktVy";
@@ -44,6 +45,7 @@ import { svaraAdminSnabbsok } from "./svar/admin-snabbsok";
 import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraKalender } from "./svar/kalender";
+import { svaraBolagsida } from "./svar/bolagsida";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
 import { FORHANDS_NOTISKALLA, FORHANDS_TEAMKALLA } from "./svar/konto";
@@ -341,7 +343,8 @@ function historik(objekt: "company" | "person" | "deal", id: string, skapad: str
 
 const HANDELSETYPER = [
   ...["company", "person", "deal", "task", "note"].flatMap((o) => ["created", "updated", "deleted", "restored", "purged"].map((t) => `${o}.${t}`)),
-  "sync.completed"
+  "sync.completed",
+  "meeting.booked"
 ];
 
 const WEBHOOKAR: Webhook[] = [
@@ -1611,6 +1614,9 @@ function fangaAnrop() {
     if (utkast) return utkast;
     const iris = iForhandsvisning ? svaraIris(url, init) : null;
     if (iris) return iris;
+    // Bolaget som helsida (del I): bolagets trådar och möten (svar/bolagsida.ts), före CRM:ets övriga svar.
+    const bolagsida = iForhandsvisning ? svaraBolagsida(url, init) : null;
+    if (bolagsida) return bolagsida;
     const galler = iForhandsvisning && url.pathname.startsWith("/api/snajp-support/crm");
     if (galler) return justeraPagar(url, init, svara(url, init));
     // Inget anrop lämnar förhandsvisningen (steg 6.1, UI-29): appens API och server
@@ -1706,6 +1712,8 @@ export function CrmForhandsvisning({
   const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
   // `leads/listor/<id>`: listans egen sida (steg 4.9).
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
+  // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
+  const bolagId = /^bolag\/[^/]+$/.test(vy) ? decodeURIComponent(vy.slice("bolag/".length)) : null;
   // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
   const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
@@ -1713,7 +1721,7 @@ export function CrmForhandsvisning({
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
   const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
-  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
   // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
   // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
   const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
@@ -1734,6 +1742,7 @@ export function CrmForhandsvisning({
         {visad === "oversikt" ? <OversiktVy bas={bas} /> : null}
         {/* Kunder och Data kräver tillägget (steg 6.1, UI-16): `?tillagg=saknas` visar helsidan där, och bara där. */}
         {visad === "bolag" ? <KraverTillagg bas={bas}><BolagVy /></KraverTillagg> : null}
+        {visad === "bolag/sida" && bolagId ? <KraverTillagg bas={bas}><BolagSida key={bolagId} id={bolagId} bas={bas} /></KraverTillagg> : null}
         {visad === "personer" ? <KraverTillagg bas={bas}><PersonerVy bas={bas} /></KraverTillagg> : null}
         {visad === "affarer" ? <KraverTillagg bas={bas}><AffarerVy bas={bas} /></KraverTillagg> : null}
         {visad === "uppgifter" ? <KraverTillagg bas={bas}><UppgifterVy bas={bas} /></KraverTillagg> : null}

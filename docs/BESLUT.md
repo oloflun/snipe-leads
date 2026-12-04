@@ -9,6 +9,39 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Sviten: lead blir bolag, bolaget som helsida, mejl och möten på bolaget (del I; antagandena 11 och 12 är agentens förslag, inte prövade av Anton)
+
+**Beställningen:** planens del I (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Planen citerar inga egna
+ord från Anton om sviten; målet står som planens.
+
+**Antagandena är agentens förslag och står som beslut 11 och 12 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:** (11) ett bekräftat möte gör leadet till ett bolag med en affär i steget Möte bokat,
+för arbetsytor med tillägget Snajp CRM. (12) Av Twenty-delarna tas mejltråden på bolaget och bolaget som
+helsida in nu; arbetsflöden och egna dashboards väntar.
+
+**Vad som byggts:**
+
+- `snajp-support/app/crm/fran_lead.py`, anropad från `leads/moten.py:_bekrafta`: bolaget hittas på leadet,
+  organisationsnumret eller domänen, annars skapas det med källan Iris och relationen prospekt; ett befintligt
+  bolag ändras inte utöver `prospect_id`. Kontakten (inte för ringlistans leads, där registrets VD kan stå
+  som kontakt) och den som svarade blir personer med källa. En affär skapas i steget Möte bokat om bolaget
+  saknar en öppen. Mötet knyts till bolag och affär i `moten.py`, så att INV-MOTE-002 står kvar. Det går
+  att köra om utan dubbletter, och ett fel i CRM:et fäller aldrig bekräftelsen. Registrets nummer och
+  webbplatsbedömningen följer aldrig med.
+- Bytet till Möte når kundens HubSpot eller Pipedrive också när systemet gör det (planens fynd 5), och
+  webhookhändelsen `meeting.booked` bär mötets id, tid, zon och form, bolaget, affären och leadet, aldrig
+  deltagarens namn eller adress.
+- `GET /api/crm/v1/companies/{id}/threads` (Iris konversationer och supportärenden, matchade som
+  tidslinjen) och `/meetings`. En integrations nyckel får varken ämnet eller deltagarens namn.
+- Bolaget som helsida, `app/(app)/dashboard/bolag/[id]/page.tsx`, med flikarna Översikt, Personer,
+  Affärer, Möten, Mejl, Historik, Filer och Källa. Flikarnas innehåll är panelens delar, nu utbrutna ur
+  `BolagPanel.tsx` så att panelen och sidan visar samma sak. Mejl visar tråden läsande med
+  trådkomponenten; svaret skrivs i Konversationer eller Ärenden. Panelen har fått Öppna som sida.
+- Översiktens del (de närmaste mötena i Väntar på dig) står i posten för del H.
+
+**Inte gjort:** "senast hos kunderna" i Översiktens paneler (del I steg 5 nämner det; bara mötesraderna är
+byggda). Ta bort finns i panelen men inte på helsidan. Inget är kört mot en riktig databas.
+
 ## 2026-12-04 — Kalendervyn (M2, del H; antagande 10 är agentens förslag, inte prövat av Anton)
 
 **Beställningen:** planens del H (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`): en vy där möten,

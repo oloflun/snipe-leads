@@ -306,6 +306,91 @@ async def for_affar(storage: Any, tenant_id: str, affar: dict[str, Any], *, limi
     return _ordna(poster, limit, med_text)
 
 
+# -- Bolagets trådar och möten (planen 2026-12-04, del I steg 3 och 4) -------
+
+
+async def _bolagets_prospekt(storage: Any, tenant_id: str, bolag: dict[str, Any]) -> list[dict[str, Any]]:
+    """Bolagets leads: de som delar nyckel med bolaget, och leadet bolaget skapades ur (`prospect_id`,
+    del I steg 1). Samma uttryckliga kolumnlista: bedömningen av bolagets sajt följer aldrig med."""
+    prospekter = await prospekt_for_bolag(storage, tenant_id, bolag)
+    if bolag.get("prospect_id") and all(str(p["id"]) != str(bolag["prospect_id"]) for p in prospekter):
+        rad = await storage.get_prospect(tenant_id, str(bolag["prospect_id"]))
+        if rad and rad.get("origin") not in ("example", "test"):
+            prospekter.append({k: rad.get(k) for k in PROSPEKTFALT})
+    return prospekter
+
+
+async def tradar_for_bolag(storage: Any, tenant_id: str, bolag: dict[str, Any]) -> list[dict[str, Any]]:
+    """Bolagets trådar, senast först: Iris konversationer med bolagets leads (matchade som tidslinjen)
+    och supportens ärenden från bolagets personers adresser. Ämne, senaste tid och läge; innehållet
+    läses i tråden. Bara det som gått ut eller kommit in räknas: ett osänt utkast är ingen tråd."""
+    ut: list[dict[str, Any]] = []
+    for prospekt in await _bolagets_prospekt(storage, tenant_id, bolag):
+        trad = await storage.find_outreach_thread(tenant_id, prospect_id=str(prospekt["id"]))
+        if not trad:
+            continue
+        meddelanden = [
+            m for m in await storage.list_outreach_messages(tenant_id, str(trad["id"]))
+            if m.get("direction") == "inbound" or (m.get("sent_at") and not m.get("kasserad_at"))
+        ]
+        tider = [_tid(m.get("sent_at") or m.get("created_at")) for m in meddelanden if m.get("sent_at") or m.get("created_at")]
+        if not tider:
+            continue
+        ut.append({
+            "slag": "konversation", "id": str(trad["id"]), "lead_id": str(prospekt["id"]),
+            "amne": next((m.get("subject") for m in meddelanden if m.get("subject")), None),
+            "senast": max(tider).isoformat(), "lage": trad.get("steg") or trad.get("svarsklass"),
+            "antal": len(meddelanden), "kanal": "mejl",
+        })
+    personer = await lagring._valj(storage, tenant_id, "crm_personer", lika={"bolag_id": bolag["id"]},
+                                   levande=True, limit=MAX_PERSONER)
+    adresser = [p["epost"] for p in personer if p.get("epost")] + ([bolag["epost"]] if bolag.get("epost") else [])
+    sedda: set[str] = set()
+    for adress in sorted({a.lower() for a in adresser if a})[:MAX_PERSONER]:
+        kund = await storage.find_customer(tenant_id, email=adress)
+        if not kund or str(kund["id"]) in sedda:
+            continue
+        sedda.add(str(kund["id"]))
+        for arende in await storage.get_customer_history(tenant_id, str(kund["id"])):
+            tid = arende.get("updated_at") or arende.get("created_at")
+            if arende.get("is_test") or not tid:
+                continue
+            ut.append({
+                "slag": "arende", "id": str(arende["id"]), "lead_id": None, "amne": arende.get("subject"),
+                "senast": _tid(tid).isoformat(), "lage": arende.get("status"), "antal": None,
+                "kanal": arende.get("channel"),
+            })
+    return sorted(ut, key=lambda t: (t["senast"], t["id"]), reverse=True)
+
+
+async def moten_for_bolag(storage: Any, tenant_id: str, bolag: dict[str, Any]) -> list[dict[str, Any]]:
+    """Bolagets möten: de kommande först i tidsordning, sedan de som varit, senast först, och sist de
+    utan tid. Deltagarens adress och platsen följer inte med; namnet gör det (det står i tråden)."""
+    moten: dict[str, dict[str, Any]] = {}
+    for prospekt in await _bolagets_prospekt(storage, tenant_id, bolag):
+        for m in await storage.list_moten(tenant_id, prospect_id=str(prospekt["id"])):
+            moten[str(m["id"])] = m
+    nu = datetime.now(timezone.utc)
+    ut = []
+    for m in moten.values():
+        start = _tid(m["start_at"]) if m.get("start_at") else None
+        slut = _tid(m["slut_at"]) if m.get("slut_at") else None
+        ut.append({
+            "id": str(m["id"]), "lage": m.get("lage"), "start": start.isoformat() if start else None,
+            "slut": slut.isoformat() if slut else None, "tidszon": m.get("tidszon"), "form": m.get("form"),
+            "deltagare_namn": m.get("deltagare_namn"), "trad_id": str(m["thread_id"]) if m.get("thread_id") else None,
+            "lead_id": str(m["prospect_id"]), "affar_id": str(m["crm_affar_id"]) if m.get("crm_affar_id") else None,
+        })
+
+    def ordning(m: dict[str, Any]) -> tuple[int, float]:
+        if not m["start"]:
+            return 2, 0.0
+        sek = _tid(m["start"]).timestamp()
+        return (0, sek) if _tid(m["slut"] or m["start"]) >= nu else (1, -sek)
+
+    return sorted(ut, key=ordning)
+
+
 def _ordna(poster: list[dict[str, Any] | None], limit: int, med_text: bool) -> list[dict[str, Any]]:
     unika: dict[str, dict[str, Any]] = {}
     for post in poster:

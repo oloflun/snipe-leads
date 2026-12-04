@@ -333,8 +333,9 @@ Svaret bär `secret`, en enda gång. `events` är valfritt, utan det får ni all
 `GET /webhooks/events` räknar upp händelserna: `company.*`, `person.*`, `deal.*`, `task.*`,
 `note.*`, `activity.*` och `attachment.*` med `created`, `updated`, `deleted`, `restored` och
 `purged`, `suppression.created` och `suppression.lifted` (se Spärren nedan), och
-`sync.completed` när en synk avslutats. En bilagas händelse bär filens uppgifter, aldrig
-själva filen.
+`sync.completed` när en synk avslutats, och `meeting.booked` när ett möte med ett lead bekräftats
+(mötets id, tid, tidszon och form, bolaget, affären och leadet, och `rescheduled` vid en ombokning;
+aldrig deltagarens namn eller adress). En bilagas händelse bär filens uppgifter, aldrig själva filen.
 Webhooks kräver omfånget `crm:admin` och en publik https-adress.
 
 Varje leverans är ett `POST` med händelsen som JSON:
@@ -584,6 +585,16 @@ aktiviteter och uppgifter står inte med. Tidslinjen sätts ihop när den läses
 ligger kvar i konversationen och ett ärende hos supporten. Utkast som aldrig skickades är
 inte med. Ett supportärende står med ämne, kanal och läge, aldrig med meddelandena. En
 nyckel med omfång får inga utdrag (`text` är `null`): den får veta att något hänt och var.
+
+**Trådar och möten.** `GET /companies/{id}/threads` ger bolagets trådar, senast först: Iris
+konversationer med bolagets leads (`kind: "conversation"`, matchade som tidslinjen) och
+supportens ärenden från bolagets personer (`kind: "ticket"`), med `subject`, `last_at`,
+`state` och `channel`. Meddelandena läses i konversationen eller ärendet. Ett utkast som aldrig
+skickades gör ingen tråd. `GET /companies/{id}/meetings` ger mötena med bolagets leads: de
+kommande först i tidsordning, sedan de som varit, och sist de utan tid. `status` är `confirmed`,
+`negotiating`, `invited`, `accepted`, `rescheduling`, `cancelled`, `held`, `no_show` eller
+`no_time`; `conversation_id`, `lead_id` och `deal_id` pekar dit mötet hör. Deltagarens adress
+och platsen står inte med. En nyckel med omfång får varken ämnet eller deltagarens namn.
 
 **Utfall.** Ett utfall på bolaget gäller också bolagets leads:
 

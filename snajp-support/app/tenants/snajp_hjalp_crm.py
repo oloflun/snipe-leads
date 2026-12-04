@@ -647,6 +647,29 @@ PRODUKTHJALP_CRM: list[dict] = [
         ),
     },
     {
+        "title": "Snajp CRM: bolaget som helsida, med affärer, möten och mejl",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/BolagSida.tsx", "components/crm/app/BolagPanel.tsx"),
+        "etiketter": ("Öppna som sida", "Alla bolag", "Redigera", "Affärer", "Möten", "Mejl", "Svara i Konversationer",
+                      "Öppna i Ärenden"),
+        "content": (
+            "Ett bolag öppnas i en panel till höger i Bolag. Öppna som sida, ikonen överst i panelen, "
+            "öppnar bolaget som en egen sida med fler flikar: Översikt, Personer, Affärer, Möten, Mejl, "
+            "Historik, Filer och Källa. Alla bolag leder tillbaka till listan, och Redigera ändrar "
+            "bolagets uppgifter.\n"
+            "• Affärer: bolagets affärer med steg och belopp. En affär öppnas på tavlan.\n"
+            "• Möten: de bokade mötena med bolagets leads hos Iris, de kommande först. Ett möte öppnar "
+            "konversationen där det bokades.\n"
+            "• Mejl: konversationerna med bolagets leads hos Iris och supportärenden från bolagets "
+            "personer. Här läser du tråden; svaret skrivs där tråden bor, med Svara i Konversationer "
+            "eller Öppna i Ärenden.\n"
+            "När ett möte med ett lead bekräftas och ni har tillägget Snajp CRM blir leadet ett bolag "
+            "här, med kontaktpersonen och den som svarade som personer och en affär i steget Möte "
+            "bokat. Det händer en gång per bolag: ett bolag som redan finns får inga dubbletter."
+        ),
+    },
+    {
         "title": "Snajp CRM: Kalender, möten, uppgifter och återkomster på en tidslinje",
         "category": "teknisk_support",
         "yta": "crm",

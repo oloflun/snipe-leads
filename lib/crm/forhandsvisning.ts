@@ -98,6 +98,8 @@ export function kvittovyVisas(vy: string, lage: Pick<DashboardState, "isPlatform
 export function kandVy(vy: string, sektionFinns: (delar: string[]) => boolean): boolean {
   if ((KANDA_VYER as readonly string[]).includes(vy)) return true;
   if (/^leads\/(korningar|listor)\/[^/]+$/.test(vy)) return true;
+  // Bolaget som helsida (planen 2026-12-04, del I steg 4).
+  if (/^bolag\/[^/]+$/.test(vy)) return true;
   if (vy === "installningar") return true;
   if (vy.startsWith("installningar/")) return sektionFinns(vy.slice("installningar/".length).split("/"));
   return false;
