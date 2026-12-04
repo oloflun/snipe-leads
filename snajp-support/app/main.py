@@ -43,6 +43,7 @@ from .api import (
     hjalp,
     inbox,
     integrationer,
+    kalender,
     kanaler,
     kb,
     kunskap_v1,
@@ -493,6 +494,8 @@ app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
+# Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
+app.include_router(kalender.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
 # Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.
