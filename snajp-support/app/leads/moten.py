@@ -270,6 +270,89 @@ def prova_utlast_tid(
     return kodens, None
 
 
+# -- Prospektets kalenderinbjudan (steg 11) ----------------------------------------
+#
+# En inbjudan ur prospektets kalender blir en exakt tid från prospektet i
+# lead_mote_tider. Mötet bekräftas först när vi tackat ja i ett skickat mejl
+# (regel c, `prospektets_inbjudan`): bekräftelsen bär då ett svar på inbjudan
+# (METHOD:REPLY, PARTSTAT=ACCEPTED) med prospektets eget UID, inte en ny
+# inbjudan från oss.
+
+#: Ett möte från en inbjudan är högst så långt.
+LANGST_INBJUDAN = timedelta(hours=4)
+#: Tidens uttryck när tiden kommer ur en kalenderinbjudan. Raden bär
+#: inbjudans UID och SEQUENCE, så att svaret och en senare ändring eller
+#: inställning av samma händelse går att känna igen.
+_INBJUDANS_UTTRYCK = re.compile(r"^Kalenderinbjudan SEQUENCE:(\d{1,5}) UID:(.+)$")
+
+
+def inbjudans_uttryck(uid: str, sekvens: int) -> str:
+    return f"Kalenderinbjudan SEQUENCE:{int(sekvens)} UID:{uid}"[:300]
+
+
+def ur_inbjudans_uttryck(uttryck: str | None) -> tuple[str, int] | None:
+    """(UID, SEQUENCE) när tidens uttryck kommer ur en kalenderinbjudan."""
+    m = _INBJUDANS_UTTRYCK.match(str(uttryck or ""))
+    return (m[2], int(m[1])) if m else None
+
+
+def valj_inbjudan(inbjudningar: list[Any] | None) -> tuple[Any | None, str | None]:
+    """Den enda händelsen i mejlets kalenderdel, eller (None, skälet). Flera
+    olika händelser i samma mejl tolkas inte: en människa avgör."""
+    if not inbjudningar:
+        return None, None
+    if len({i.uid for i in inbjudningar}) > 1:
+        return None, "flera_handelser"
+    return inbjudningar[0], None
+
+
+def prova_inbjudan(
+    inbjudan: Any, *, avsandare: str | None, mottaget: datetime, installningar: dict[str, Any]
+) -> tuple[Tolkning | None, str | None]:
+    """Godtar koden tiden i prospektets inbjudan? Samma ramar som för en tid i
+    texten (steg 6): i framtiden, inom 60 dagar, mellan 7 och 19 lokal tid och
+    samma dag. Dessutom: inbjudan är en inbjudan (METHOD:REQUEST), arrangören
+    är den som skickade mejlet, tiden har en känd zon, och händelsen är inte
+    hel dag eller återkommande. Filen är prospektets och är opålitlig: inget
+    annat ur den läses."""
+    if inbjudan.fel:
+        return None, inbjudan.fel
+    if inbjudan.metod != "REQUEST":
+        return None, "inte_en_inbjudan"
+    if not avsandare or (inbjudan.arrangor or "") != avsandare.strip().casefold():
+        return None, "annan_arrangor"
+    if inbjudan.aterkommande:
+        return None, "aterkommande"
+    start, slut = inbjudan.start, inbjudan.slut
+    if start is None or slut is None or slut <= start:
+        return None, "ogiltig_tid"
+    if slut - start > LANGST_INBJUDAN:
+        return None, "for_langt"
+    if start <= mottaget or start - mottaget > LANGST_FRAM:
+        return None, "utanfor_tidsramen"
+    zonen = zon_ur(installningar)
+    lokal_start, lokal_slut = start.astimezone(zonen), slut.astimezone(zonen)
+    if lokal_start.time() < TIDIGAST or lokal_slut.time() > SENAST or lokal_slut.date() != lokal_start.date():
+        return None, "utanfor_dagen"
+    return Tolkning(lokal_start, lokal_slut, "exakt", inbjudans_uttryck(inbjudan.uid, inbjudan.sekvens)), None
+
+
+async def ar_installd_inbjudan(storage, tenant_id: str, thread_id: str, inbjudan: Any, avsandare: str | None) -> bool:
+    """Ställer prospektet in en händelse ur sin egen inbjudan i den här
+    tråden (METHOD:CANCEL med samma UID, från samma arrangör)?"""
+    if inbjudan is None or inbjudan.metod != "CANCEL" or not inbjudan.uid:
+        return False
+    if not avsandare or (inbjudan.arrangor or "") != avsandare.strip().casefold():
+        return False
+    mote = await storage.aktivt_mote(tenant_id, thread_id)
+    if not mote:
+        return False
+    return any(
+        (ur_inbjudans_uttryck(t.get("uttryck")) or ("", 0))[0] == inbjudan.uid
+        for t in await storage.list_motestider(tenant_id, str(mote["id"]))
+    )
+
+
 # -- Våra förslag och vår bekräftelse -------------------------------------------
 
 
@@ -382,6 +465,12 @@ def kodstycke_bekraftelse(
     eller "kalender" (inbjudan går från värdens kopplade kalender i ett eget
     mejl, del F; schemaläggaren skickar bekräftelsen först när den gått)."""
     tid = formatera_tid(start, slut, sprak=sprak, tidszon=tidszon)
+    if inbjudan == "svar":
+        # Prospektets egen inbjudan (steg 11, regel c): mejlet bär vårt ja till
+        # den, inte en ny inbjudan.
+        if sprak == "en":
+            return f"Then let's meet {tid}. I have accepted your calendar invitation."
+        return f"Då ses vi {tid}. Jag har tackat ja till er kalenderinbjudan."
     if inbjudan == "kalender":
         if sprak == "en":
             return f"Then let's meet {tid}. The calendar invitation comes in a separate email from my calendar."
@@ -505,6 +594,41 @@ def bygg_ics(
     return ("\r\n".join(v for rad in rader for v in _vik(rad)) + "\r\n").encode("utf-8")
 
 
+def bygg_ics_svar(
+    *,
+    uid: str,
+    sekvens: int,
+    start: datetime,
+    slut: datetime,
+    arrangor_epost: str,
+    deltagare_epost: str,
+    deltagare_namn: str | None,
+    nu: datetime | None = None,
+) -> bytes:
+    """Vårt ja till prospektets inbjudan (RFC 5546, METHOD:REPLY): samma UID
+    och SEQUENCE som inbjudan, prospektet som arrangör och vi som deltagare
+    med PARTSTAT=ACCEPTED. Tiden i UTC, så att ingen zon behöver följa med."""
+    nu = (nu or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    rader = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Snajp//Moten//SV",
+        "VERSION:2.0",
+        "CALSCALE:GREGORIAN",
+        "METHOD:REPLY",
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"SEQUENCE:{int(sekvens)}",
+        f"DTSTAMP:{nu:%Y%m%dT%H%M%SZ}",
+        f"DTSTART:{start.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}",
+        f"DTEND:{slut.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}",
+        f"ORGANIZER:mailto:{arrangor_epost}",
+        f"ATTENDEE;CN={_ics_text(deltagare_namn or deltagare_epost)};PARTSTAT=ACCEPTED:mailto:{deltagare_epost}",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return ("\r\n".join(v for rad in rader for v in _vik(rad)) + "\r\n").encode("utf-8")
+
+
 # -- Regeln för bekräftat (steg 8) -------------------------------------------------
 #
 # Mötet blir `bekraftad` i tre fall, och bara här:
@@ -514,7 +638,8 @@ def bygg_ics(
 #   b) fönster: prospektet anger ett fönster och vi bekräftar en tid inom det,
 #      räknat när bekräftelsen gått ut;
 #   c) prospektets inbjudan: prospektet skickar en kalenderinbjudan och vi
-#      tackar ja (steg 11, inte byggt än);
+#      tackar ja i ett skickat mejl (steg 11, `_registrera_inbjudan` och
+#      `prova_bekraftelse`);
 # och av en människa (`manuell`). Allt annat ger `forhandlas`.
 
 #: Lägen där tråden har ett möte som räknas som bokat.
@@ -568,8 +693,10 @@ async def _bekrafta(
     satt: str,
     meddelande_id: str | None,
     kalla: str = "kod",
+    ical_uid: str | None = None,
 ) -> dict[str, Any]:
-    """Det enda stället som sätter läget bekräftat (INV-MOTE-002). Mötet får
+    """Det enda stället som sätter läget bekräftat (INV-MOTE-002). `ical_uid`:
+    prospektets UID när mötet kommer ur prospektets inbjudan (regel c). Mötet får
     tiden, leadet status Möte och steget Möte bokat, händelsen `mote` och
     notisen Bokat möte till kundens användare (del B). Köade säljutskick ställs
     in; mötets logistik står kvar."""
@@ -584,7 +711,7 @@ async def _bekrafta(
         falt={
             "lage": "bekraftad", "start_at": start, "slut_at": slut, "bekraftat_genom": satt,
             "bekraftande_meddelande_id": meddelande_id,
-            "ical_uid": mote.get("ical_uid") or f"mote-{mote['id']}@snajp.se",
+            "ical_uid": ical_uid or mote.get("ical_uid") or f"mote-{mote['id']}@snajp.se",
             "ical_sekvens": int(mote.get("ical_sekvens") or 0) + (1 if ombokat else 0),
         },
     ) or mote
@@ -650,6 +777,7 @@ def _tomt_utfall(utlasning: MotesUtlasning) -> dict[str, Any]:
         "lage": None, "mote_id": None, "start": None, "slut": None, "godkand": False, "skal": None,
         "slag": None, "tid_id": None, "bekraftad": False, "ombokning": utlasning.ombokning,
         "avbokning": utlasning.avbokning, "extra_deltagare": list(utlasning.extra_deltagare), "dag": None,
+        "inbjudan": False,
     }
 
 
@@ -663,15 +791,23 @@ async def registrera_svar(
     utlasning: MotesUtlasning,
     mottaget: datetime,
     meddelande_id: str | None,
+    inbjudan: Any | None = None,
+    avsandare: str | None = None,
 ) -> dict[str, Any]:
     """Prospektets svar i förhandlingen om tid. Returnerar mötets läge för
     utfallet: `lage`, `mote_id`, `start`/`slut` (den tid koden godtog eller
     bekräftade), `godkand`, `skal` (varför ingen tid godtogs), `slag`,
-    `tid_id`, `bekraftad`, `ombokning`, `avbokning`, `extra_deltagare` och
-    `dag` (en dag utan klockslag som Iris kan föreslå tider på).
+    `tid_id`, `bekraftad`, `ombokning`, `avbokning`, `extra_deltagare`,
+    `dag` (en dag utan klockslag som Iris kan föreslå tider på) och
+    `inbjudan` (tiden kommer ur prospektets kalenderinbjudan).
 
-    Skapar ett möte bara för ett positivt svar, eller ändrar ett möte som
-    redan finns vid en om- eller avbokning."""
+    Skapar ett möte bara för ett positivt svar eller en inbjudan, eller ändrar
+    ett möte som redan finns vid en om- eller avbokning.
+
+    `inbjudan` är händelsen ur mejlets kalenderdel (steg 11,
+    `kalenderinbjudan.Inbjudan`) och `avsandare` mejlets avsändare: en
+    inbjudan går före tiderna i texten, och en inbjudan som koden inte godtar
+    ger skälet `inbjudan_<skäl>` och ingen tid, så att en människa avgör."""
     installningar = installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))
     ut = _tomt_utfall(utlasning)
     thread_id = str(thread["id"])
@@ -686,15 +822,24 @@ async def registrera_svar(
             )
             ut.update(lage="avbokad", mote_id=str(mote["id"]))
         return ut
-    if klass != "positivt" and not (befintligt and utlasning.ombokning):
+    ar_inbjudan = inbjudan is not None and inbjudan.metod == "REQUEST"
+    if klass != "positivt" and not (befintligt and utlasning.ombokning) and not ar_inbjudan:
         if befintligt:
             ut.update(lage=befintligt["lage"], mote_id=str(befintligt["id"]))
         return ut
 
-    mote = befintligt or await mote_for_trad(storage, tenant_id, thread, inbjuden_av="kunden")
+    mote = befintligt or await mote_for_trad(
+        storage, tenant_id, thread, inbjuden_av="prospektet" if ar_inbjudan else "kunden"
+    )
     if utlasning.form and mote.get("form") == "oklar":
         mote = await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt={"form": utlasning.form}) or mote
     ut.update(lage=mote["lage"], mote_id=str(mote["id"]))
+
+    if inbjudan is not None:
+        return await _registrera_inbjudan(
+            storage, tenant_id, thread=thread, mote=mote, inbjudan=inbjudan, avsandare=avsandare,
+            mottaget=mottaget, meddelande_id=meddelande_id, installningar=installningar, ut=ut,
+        )
 
     # a) Prospektet tackar ja till en av våra skickade tider.
     vara = [
@@ -763,6 +908,71 @@ async def registrera_svar(
     return ut
 
 
+async def _registrera_inbjudan(
+    storage,
+    tenant_id: str,
+    *,
+    thread: dict[str, Any],
+    mote: dict[str, Any],
+    inbjudan: Any,
+    avsandare: str | None,
+    mottaget: datetime,
+    meddelande_id: str | None,
+    installningar: dict[str, Any],
+    ut: dict[str, Any],
+) -> dict[str, Any]:
+    """Prospektets inbjudan blir en exakt tid från prospektet (steg 11). Mötet
+    bekräftas inte här: det görs när vårt ja gått ut (regel c i
+    `prova_bekraftelse`). Samma inbjudan två gånger (som del och som bifogad
+    fil, eller i ett nytt mejl) ger en enda rad; en ändrad inbjudan med samma
+    UID ersätter den gamla tiden."""
+    thread_id = str(thread["id"])
+    tolkning, fel = prova_inbjudan(inbjudan, avsandare=avsandare, mottaget=mottaget, installningar=installningar)
+    if tolkning is None:
+        ut["skal"] = f"inbjudan_{fel}"
+        return ut
+    tider = await storage.list_motestider(tenant_id, str(mote["id"]))
+    samma_handelse = [
+        t for t in tider
+        if t["riktning"] == "prospektet" and (ur_inbjudans_uttryck(t.get("uttryck")) or ("", 0))[0] == inbjudan.uid
+    ]
+    rad = next(
+        (t for t in samma_handelse
+         if t["lage"] in ("oppen", "vald") and _som_tid(t["start_at"]) == tolkning.start
+         and _som_tid(t["slut_at"]) == tolkning.slut),
+        None,
+    )
+    if mote["lage"] in BOKADE and _som_tid(mote.get("start_at")) == tolkning.start:
+        # Mötet är redan bokat på just den tiden: inget nytt att tacka ja till.
+        ut.update(lage=mote["lage"], skal="inbjudan_samma_tid")
+        return ut
+    if rad is None:
+        for gammal in samma_handelse:
+            if gammal["lage"] == "oppen":
+                await storage.satt_motestid_lage(tenant_id, str(gammal["id"]), lage="utgangen")
+        rad = await storage.skapa_motestid(
+            tenant_id, mote_id=str(mote["id"]), riktning="prospektet", start_at=tolkning.start,
+            slut_at=tolkning.slut, slag="exakt", uttryck=tolkning.uttryck, meddelande_id=meddelande_id,
+        )
+        if mote["lage"] in BOKADE:
+            # En ny tid i prospektets inbjudan flyttar ett bokat möte; den
+            # gamla tiden står kvar tills den nya är bekräftad.
+            mote = await storage.uppdatera_mote(tenant_id, str(mote["id"]), falt={"lage": "ombokas"}) or mote
+            await konversation.logga(
+                storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_andrat",
+                detalj={"mote_id": str(mote["id"]), "lage": "ombokas", "ny_start": tolkning.start.isoformat()},
+            )
+        await konversation.logga(
+            storage, tenant_id, prospect_id=thread.get("prospect_id"), thread_id=thread_id, typ="mote_forslag",
+            detalj={"mote_id": str(mote["id"]), "riktning": "prospektet", "start": tolkning.start.isoformat(),
+                    "slut": tolkning.slut.isoformat(), "slag": "exakt", "kalla": "kalenderinbjudan"},
+        )
+    ut.update(lage=mote["lage"], start=tolkning.start.isoformat(), slut=tolkning.slut.isoformat(), godkand=True,
+              slag="exakt", tid_id=str(rad["id"]), skal=None, inbjudan=True,
+              ombokning=ut["ombokning"] or mote["lage"] == "ombokas")
+    return ut
+
+
 _ORDNING = {
     0: re.compile(r"\b(?:första|forsta|first|1st|alternativ 1)\b", re.IGNORECASE),
     1: re.compile(r"\b(?:andra|second|2nd|alternativ 2)\b", re.IGNORECASE),
@@ -825,6 +1035,11 @@ async def prova_bekraftelse(
     if start <= nu:
         return None
     t_start, t_slut = _som_tid(tid["start_at"]), _som_tid(tid["slut_at"])
+    if tid["slag"] == "exakt" and ur_inbjudans_uttryck(tid.get("uttryck")):
+        # Regel c: vi tackar ja till prospektets inbjudan, med dess egen tid.
+        if start == t_start and slut == t_slut:
+            return mote, tid, start, slut, "prospektets_inbjudan"
+        return None
     if tid["slag"] == "exakt" and start == t_start:
         return mote, tid, start, slut, "exakt_tid"
     if tid["slag"] == "fonster" and t_start <= start and slut <= t_slut:
@@ -864,8 +1079,10 @@ async def vid_utskick(
                 return None
             mote, tid, start, slut, satt = provat
             await storage.satt_motestid_lage(tenant_id, str(tid["id"]), lage="vald")
+            inbjudan = ur_inbjudans_uttryck(tid.get("uttryck")) if satt == "prospektets_inbjudan" else None
             return await _bekrafta(
-                storage, tenant_id, mote=mote, start=start, slut=slut, satt=satt, meddelande_id=str(message["id"])
+                storage, tenant_id, mote=mote, start=start, slut=slut, satt=satt, meddelande_id=str(message["id"]),
+                ical_uid=inbjudan[0] if inbjudan else None,
             )
     except Exception:  # noqa: BLE001
         logger.exception("Mötet för utskicket %s gick inte att registrera", message.get("id"))
@@ -893,7 +1110,19 @@ async def kalenderfil_for_utskick(
         provat = await prova_bekraftelse(storage, tenant_id, data, nu=nu)
         if provat is None:
             return False
-        mote, _tid, start, slut, _satt = provat
+        mote, tid, start, slut, satt = provat
+        if satt == "prospektets_inbjudan":
+            # Regel c: vårt ja till prospektets egen inbjudan, inte en ny.
+            uid, sekvens = ur_inbjudans_uttryck(tid.get("uttryck")) or ("", 0)
+            if not uid or not mote.get("deltagare_epost") or not arrangor_epost:
+                return False
+            return Bilaga(
+                filnamn="svar.ics", mimetyp="text/calendar", metod="REPLY",
+                innehall=bygg_ics_svar(
+                    uid=uid, sekvens=sekvens, start=start, slut=slut, arrangor_epost=mote["deltagare_epost"],
+                    deltagare_epost=arrangor_epost, deltagare_namn=arrangor_namn, nu=nu,
+                ),
+            )
     else:
         return None
     if not mote.get("deltagare_epost") or not arrangor_epost:

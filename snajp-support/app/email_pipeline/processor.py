@@ -597,6 +597,13 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
             inkommet_fore = ((await storage.get_outreach_thread(tenant_id, thread_id)) or {}).get("last_inbound_at")
             tenant = await storage.get_tenant(tenant_id) or {}
             context_pack, _ = await build_context_pack(storage, tenant_id)
+            # Prospektets kalenderinbjudan (del E steg 11): inkorgen sparar
+            # kalenderdelen som en bilaga, och koden läser tiden ur den.
+            from ..leads import kalenderinbjudan
+
+            inbjudningar = kalenderinbjudan.ur_bilagor(
+                ((await storage.get_email(tenant_id, email_id)) or {}).get("attachments")
+            )
             svar = await hantera_prospektsvar(
                 storage, tenant_id, thread_id=thread_id,
                 body=str(email.get("body_text") or ""),
@@ -610,6 +617,7 @@ async def _hantera_lead(storage: Storage, tenant_id: str, email: dict[str, Any],
                 avsandare_namn=str(email.get("from_name") or "").strip() or None,
                 # Mejlets Message-ID (migration 178): Iris svar trådas mot det.
                 rfc_message_id=email.get("provider_message_id"),
+                inbjudningar=inbjudningar,
             )
         except Exception:  # noqa: BLE001 — svarshanteringen får inte fälla inkorgen
             logger.exception("Prospektsvaret %s gick inte att hantera", email_id)

@@ -93,16 +93,22 @@ def _extract_body_text(message: email.message.Message) -> str:
 
 def _extract_attachments(message: email.message.Message) -> list[InboundAttachment]:
     attachments: list[InboundAttachment] = []
-    if not message.is_multipart():
+    if not message.is_multipart() and message.get_content_type() != "text/calendar":
         return attachments
     for part in message.walk():
         filename = part.get_filename()
+        content_type = part.get_content_type()
+        if not filename and content_type == "text/calendar":
+            # Kalenderdelen i en inbjudan (planen 2026-12-04, del E steg 11):
+            # Outlook skickar den som en del utan filnamn, och utan namn sparades
+            # den förut inte alls. Den sparas som en bilaga, så att svarsvägen
+            # kan läsa prospektets tid ur den (leads/kalenderinbjudan.py).
+            filename = "inbjudan.ics"
         if not filename:
             continue
         payload = part.get_payload(decode=True)
         if not payload:
             continue
-        content_type = part.get_content_type()
         is_image = content_type.startswith("image/")
         data_url = None
         if len(payload) <= MAX_ATTACHMENT_BYTES:

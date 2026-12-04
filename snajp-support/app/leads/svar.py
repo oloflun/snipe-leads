@@ -171,8 +171,16 @@ async def hantera_prospektsvar(
     avsandare_namn: str | None = None,
     rfc_message_id: str | None = None,
     mottaget: datetime | None = None,
+    inbjudningar: list[Any] | None = None,
 ) -> dict[str, Any]:
     """Tar emot ETT inkommande prospektsvar och agerar på det.
+
+    `inbjudningar`     händelserna i mejlets kalenderdel (del E steg 11,
+                       leads/kalenderinbjudan.py). Prospektets inbjudan blir
+                       en exakt tid från prospektet, och mötet bekräftas när
+                       vårt ja gått ut (regel c). Filen är opålitliga data:
+                       bara tiden, UID och arrangören läses, och koden prövar
+                       dem i leads/moten.py.
 
     Avsändaren (fel 4, migration 175, app/leads/svarsadress.py):
 
@@ -455,6 +463,15 @@ async def hantera_prospektsvar(
     # Mötesblocket (del E steg 5), validerat i kod. Ett block som inte håller
     # formen ger inget möte, och en människa avgör som förut.
     utlasning, blockfel = moten.las_utlasning(klassificering.get("mote"))
+    # Prospektets kalenderinbjudan (del E steg 11). En inställd händelse ur
+    # prospektets egen inbjudan i tråden är en avbokning, oavsett vad texten säger.
+    inbjudan, inbjudan_fel = moten.valj_inbjudan(inbjudningar)
+    inbjudans_avsandare = avsandare or prospect_email.strip().casefold() or None
+    if await moten.ar_installd_inbjudan(storage, tenant_id, thread_id, inbjudan, inbjudans_avsandare):
+        utlasning = utlasning.model_copy(update={"avbokning": True})
+    ar_inbjudan = inbjudan is not None and inbjudan.metod == "REQUEST"
+    if inbjudan_fel:
+        utfall["eskalerat"].append("kalenderinbjudan")
     # Ett andra nej (Anton 2026-11-23): den som tackat nej, fått en
     # återkontakt och tackar nej igen ska inte kontaktas mer.
     # Räknas bara när vi faktiskt hört av oss emellan: två nej i rad på samma
@@ -500,10 +517,17 @@ async def hantera_prospektsvar(
             storage, tenant_id, prospekt=prospekt_rad, epost=avsandare, namn=avsandarnamn
         )
 
-    if klass != "positivt" and klass != "autosvar" and (utlasning.avbokning or utlasning.ombokning):
+    if klass != "positivt" and klass != "autosvar" and (
+        utlasning.avbokning or utlasning.ombokning
+        or (ar_inbjudan and klass not in ("negativt", "avregistrering"))
+    ):
+        # En inbjudan i ett svar som också bär en fråga eller invändning blir
+        # en tid från prospektet på mötet, men inget utkast om mötet: svaret
+        # på frågan skrivs som vanligt, och en människa ser tiden i tråden.
         utfall["mote"] = await moten.registrera_svar(
             storage, tenant_id, thread=thread, klass=klass, body=body, utlasning=utlasning,
             mottaget=mottaget, meddelande_id=str((inkommet or {}).get("id") or "") or None,
+            inbjudan=inbjudan, avsandare=inbjudans_avsandare,
         )
 
     if klass in ("negativt", "avregistrering"):
@@ -622,15 +646,21 @@ async def hantera_prospektsvar(
         mote = await moten.registrera_svar(
             storage, tenant_id, thread=thread, klass=klass, body=body, utlasning=utlasning,
             mottaget=mottaget, meddelande_id=str((inkommet or {}).get("id") or "") or None,
+            inbjudan=inbjudan, avsandare=inbjudans_avsandare,
         )
-        if blockfel:
+        if blockfel and not str(mote.get("skal") or "").startswith("inbjudan_"):
             mote["skal"] = blockfel
         utfall["mote"] = mote
         if utlasning.extra_deltagare:
             # Mottagaren är alltid trådens (del A). Fler deltagare lägger en
             # människa till själv.
             utfall["eskalerat"].append("extra_deltagare")
-        if not utan_utkast and mote.get("mote_id"):
+        # En inbjudan som koden inte godtar (fel arrangör, hel dag, okänd zon
+        # med mera) går till en människa: inga egna förslag ovanpå den.
+        inbjudan_avvisad = str(mote.get("skal") or "").startswith("inbjudan_")
+        if inbjudan_avvisad and "kalenderinbjudan" not in utfall["eskalerat"]:
+            utfall["eskalerat"].append("kalenderinbjudan")
+        if not utan_utkast and mote.get("mote_id") and not inbjudan_avvisad and not inbjudan_fel:
             skrivet = await _skriv_motesutkast(
                 storage, tenant_id, thread=thread, body=body, base=base, ledger=ledger, trace=trace,
                 lager=lager, context_pack=context_pack, tenant_name=tenant_name, mote=mote,
@@ -995,6 +1025,25 @@ async def _skriv_motesutkast(
             "att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget klockslag: koden "
             "lägger till tiden och kalenderinbjudan efter din text."
         )
+    elif mote.get("godkand") and mote.get("start") and mote.get("tid_id") and mote.get("inbjudan"):
+        # Prospektets egen kalenderinbjudan (del E steg 11, regel c): vi tackar
+        # ja med inbjudans tid, och mejlet bär vårt svar på inbjudan i stället
+        # för en ny inbjudan från oss eller värdens kalender. Det går alltid
+        # till granskning (hindret nedan).
+        start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
+        kodstycke = moten.kodstycke_bekraftelse(start, slut, sprak=sprak, tidszon=zonnamn, inbjudan="svar")
+        data = {
+            "mote_id": mote["mote_id"],
+            "bekrafta": {"tid_id": mote["tid_id"], "start": start.isoformat(), "slut": slut.isoformat()},
+            "svar_pa_inbjudan": True,
+        }
+        slag = "ombokning" if mote.get("ombokning") else "bekraftelse"
+        hinder.append("prospektets_inbjudan")
+        uppdrag = (
+            f"Prospektet har skickat en kalenderinbjudan och vi tackar ja. Skriv {langd('två korta meningar')} som "
+            "tackar och säger att vi ser fram emot mötet. Skriv inget datum, ingen veckodag och inget "
+            "klockslag: koden lägger till tiden och svaret på inbjudan efter din text."
+        )
     elif mote.get("godkand") and mote.get("start") and mote.get("tid_id"):
         start, slut = moten._som_tid(mote["start"]), moten._som_tid(mote["slut"])
         if mote.get("slag") == "fonster":
@@ -1038,7 +1087,9 @@ async def _skriv_motesutkast(
             "och säger att vi gärna bokar ett möte. Skriv inget datum, ingen veckodag och inget "
             "klockslag: koden lägger till våra förslag på tider efter din text."
         )
-    if inbjudan == "kalender" and ("kalender" in data or "bekrafta" in data):
+    if data.get("svar_pa_inbjudan"):
+        pass
+    elif inbjudan == "kalender" and ("kalender" in data or "bekrafta" in data):
         # Schemaläggaren skapar då händelsen i värdens kalender före mejlet (kalender/utskick.py).
         data["inbjudan"] = "kalender"
     elif "kalender" in data or "bekrafta" in data:
