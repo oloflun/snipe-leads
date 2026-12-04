@@ -63,7 +63,8 @@ export const FORHANDS_TEAMKALLA: Teamkalla = {
   }
 };
 
-let notiser: Notisval = { epost: true, handelser: ["escalation"] };
+// Exemplet visar de fyra valen (migration 176): två på, två av.
+let notiser: Notisval = { epost: true, handelser: ["escalation", "account_mail"] };
 
 export const FORHANDS_NOTISKALLA: Notiskalla = {
   async hamta() {

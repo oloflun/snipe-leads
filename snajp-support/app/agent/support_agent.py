@@ -38,6 +38,7 @@ from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
 from ..moderation.maskering import maskera_personnummer
 from ..leads.soul import load_soul
+from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import arendelank, skicka_prioriterat
 from ..leads.untrusted_content import wrap_untrusted_content
 from ..config import CATEGORY_LABELS, get_settings
@@ -2544,6 +2545,13 @@ async def run_support_agent(
                 varfor=escalation_reason or "okänd",
                 lank=arendelank(settings.publik_bas_url, ticket["id"]),
                 nyckel=f"support:{tenant_id}:{ticket['id']}",
+            )
+            # Kundens användare efter sin notisinställning (planen
+            # 2026-12-04, del B steg 6). Samma villkor som Snajps mejl: en
+            # fortsättning på ett redan eskalerat samtal ger ingen ny notis.
+            await skicka_kundnotis(
+                storage, tenant_id, handelse="escalation", objekt=str(ticket["id"]),
+                vag="/dashboard/support/overlamnade",
             )
     await storage.save_message(
         tenant_id,

@@ -18,8 +18,14 @@ import { NOTISKALLA } from "@/lib/crm/kontokalla";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const HANDELSER: { nyckel: Notishandelse; etikett: Localized; beskrivning: Localized }[] = [
-  { nyckel: "lead", etikett: { sv: "Nytt lead", en: "New lead" }, beskrivning: { sv: "Ett mejl per kvalificerat bolag.", en: "One email per qualified company." } },
-  { nyckel: "escalation", etikett: { sv: "Eskalering", en: "Escalation" }, beskrivning: { sv: "Ett ärende lämnades över till dig.", en: "A case was handed over to you." } }
+  { nyckel: "lead", etikett: { sv: "Nytt lead", en: "New lead" }, beskrivning: { sv: "Ett lead har svarat positivt.", en: "A lead has replied positively." } },
+  { nyckel: "escalation", etikett: { sv: "Eskalering", en: "Escalation" }, beskrivning: { sv: "Ett ärende lämnades över till dig.", en: "A case was handed over to you." } },
+  { nyckel: "meeting", etikett: { sv: "Bokat möte", en: "Booked meeting" }, beskrivning: { sv: "Ett möte med ett lead är bokat.", en: "A meeting with a lead has been booked." } },
+  {
+    nyckel: "account_mail",
+    etikett: { sv: "Mejl om ert konto", en: "Email about your account" },
+    beskrivning: { sv: "En leverantör skrev om ert konto, en faktura eller en provperiod.", en: "A supplier wrote about your account, an invoice or a trial." }
+  }
 ];
 
 /**
@@ -31,16 +37,19 @@ const HANDELSER: { nyckel: Notishandelse; etikett: Localized; beskrivning: Local
  *
  * Händelserna står kvar nedtonade när mejlen är av, så att man ser vad man tackar
  * ja till. Sista händelsen av slår av mejlen, och mejlen på utan vald händelse
- * ger båda tillbaka, som servern sparar (lib/crm/konto.ts).
+ * ger alla tillbaka, som servern sparar (lib/crm/konto.ts).
  *
  * Går hämtningen inte att göra står felet med Försök igen, och inga växlar ritas:
  * standarden hade sett ut som personens val, och en sparning hade skrivit den
  * över det personen faktiskt valt (granskningen av steg 5.5). Sparningen står då
  * stängd, som utan session.
  *
- * Texterna är dagens sidas, ordagrant: ingen kod läser `notification_preferences`
- * i dag, så sektionen lovar inte mer än dagens sida gör (kvittot om
- * inloggningsadressen står bara i kvittot, som där).
+ * Backenden läser valen sedan planen 2026-12-04 (del B, migration 176):
+ * snajp-support/app/notifications/kundnotis.py mejlar varje användare i
+ * arbetsytan efter hens egen rad. Nytt lead är ett positivt svar, Eskalering ett
+ * ärende som lämnats över (mejl och chatt), Bokat möte kopplas i del E och Mejl
+ * om ert konto är ett kontomejl från en leverantör (del C). Kvittot om
+ * inloggningsadressen står bara i kvittot, som på dagens sida.
  *
  * Läsrollen får ändra sina egna notiser: valet är personligt och har ingen
  * läsrollsspärr i dag (IN-121, app-08 Oklarhet 5). Under ett kundbesök hämtas och

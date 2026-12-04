@@ -35,14 +35,14 @@ Det vi behandlar för vår egen räkning.
 
 | | |
 |---|---|
-| **Ändamål** | Ge inloggning och knyta en användare till rätt arbetsyta |
+| **Ändamål** | Ge inloggning och knyta en användare till rätt arbetsyta, och mejla användaren notiser hen valt under Inställningar › Notiser |
 | **Kategorier av registrerade** | Anställda hos våra kunder |
-| **Kategorier av uppgifter** | Namn, e-postadress, lösenordshash, inloggningstidpunkter |
+| **Kategorier av uppgifter** | Namn, e-postadress, lösenordshash, inloggningstidpunkter, notisval och vilka notiser som mejlats (sedan migration 176: händelse och objektets id, ingen text) |
 | **Rättslig grund** | Fullgörande av avtal (art. 6.1 b) |
 | **Mottagare** | Railway (drift och databas, Amsterdam), GitHub (synken från produktion till testmiljö bär produktionens persondata), Supabase (historiska uppgifter tills det gamla projektet raderats) |
 | **Tredjelandsöverföring** | Databasen ligger i EU. Railway och GitHub är amerikanska bolag: Railway enligt DPA (DPF, annars SCC) när den är signerad; GitHub utan avtalad mekanism. Se tabellen överst |
 | **Lagringstid** | **[fylls i — förslag: raderas X månader efter att avtalet upphört]** |
-| **Var i systemet** | `auth.users`, `profiles`, `workspaces` |
+| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text |
 
 ### A2. Utgående försäljning (våra egna kallmejl)
 

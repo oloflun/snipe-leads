@@ -13,6 +13,7 @@ Varje steg loggas i ss_decision_log med motivering.
 
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from ..avtalsgrind import avtal_saknas
@@ -517,19 +518,61 @@ async def _utkast_for_inkorgslead(storage: Storage, tenant_id: str, prospekt: di
         logger.exception("Kunde inte köa utkast för inkorgsleadet %s", prospekt.get("id"))
 
 
-def ar_snajp_notis(subject: str | None, body: str | None) -> bool:
-    """Är mejlet ett eskaleringslarm/notis från Snajp självt?
+async def _notifiera_eskalering(
+    tenant_id: str, email: dict[str, Any], *, ticket_id: str, category: str, reason: str, storage: Storage
+) -> None:
+    """Snajps prioriterade mejl och kundens notis när ett mejl eskalerat.
 
-    Båda villkoren krävs: ämnet börjar med prioritetsmarkören OCH brödtexten
-    bär Snajps avsändarrad. En kund som råkar skriva "[PRIORITERAT]" i sitt
-    ämne ska fortfarande få ett svar. Texterna är kontrakt med
-    notifications/prioriterat_mejl.py — ändras de där måste de ändras här.
+    Snajps mejl går inte för testmejl (knappen Hämta testmail läser in flera
+    åt gången); kundens notis går, eftersom den bara når arbetsytans egna
+    användare och har ett eget tak (kundnotis.TAK_PER_TIMME). Kastar aldrig."""
+    from ..notifications.kundnotis import skicka_kundnotis
+    from ..notifications.prioriterat_mejl import arendelank, skicka_prioriterat
+
+    email_id = str(email["id"])
+    if not email.get("is_test"):
+        try:
+            await skicka_prioriterat(
+                f"Supportärende eskalerat — {CATEGORY_LABELS.get(category, 'Övrigt')}",
+                tenant_id=tenant_id,
+                vad=f"Ärende {ticket_id} (email) lämnades över till människa.",
+                varfor=reason or "okänd",
+                lank=arendelank(get_settings().publik_bas_url, ticket_id),
+                nyckel=f"support:{tenant_id}:{ticket_id}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Snajps mejl om eskaleringen av %s gick inte att skicka", email_id)
+    await skicka_kundnotis(
+        storage, tenant_id, handelse="escalation", objekt=email_id,
+        vag=f"/dashboard/support/arenden?arende={email_id}",
+    )
+
+
+def ar_snajp_notis(subject: str | None, body: str | None, headers: Mapping[str, Any] | None = None) -> bool:
+    """Är mejlet ett eskaleringslarm eller en notis från Snajp självt?
+
+    Tre vägar, var och en säker:
+    - headern `X-Snajp-Notis` (notifications/kundnotis.py), när anroparen har
+      mejlets headers;
+    - Snajps larm: ämnet börjar med prioritetsmarkören OCH brödtexten bär
+      Snajps avsändarrad;
+    - kundens notis (del B, migration 176): ämnet börjar med `[Snajp]` OCH
+      texten bär avsändarraden (kundnotis.ar_kundnotis).
+    Båda villkoren krävs i de två sista: en kund som råkar skriva
+    "[PRIORITERAT]" eller "[Snajp]" i sitt ämne ska fortfarande få ett svar.
+    Texterna är kontrakt med notifications/prioriterat_mejl.py och
+    kundnotis.py: ändras de där måste de ändras här.
     """
+    from ..notifications.kundnotis import NOTISHEADER, ar_kundnotis
     from ..notifications.prioriterat_mejl import PRIORITETSMARKOR
 
-    return (subject or "").strip().startswith(PRIORITETSMARKOR) and (
+    if headers and any(str(k).casefold() == NOTISHEADER.casefold() for k in headers):
+        return True
+    if (subject or "").strip().startswith(PRIORITETSMARKOR) and (
         "Det här mejlet kommer från Snajp" in (body or "")
-    )
+    ):
+        return True
+    return ar_kundnotis(subject, body)
 
 
 async def process_email(
@@ -542,7 +585,7 @@ async def process_email(
     # Snajps egna larm (migration 078) FÖRE allt annat: de ska varken
     # triageras, kosta LLM-budget eller få ett AI-utkast som svarar Snajp på
     # sitt eget larm. De hamnar i fliken Att hantera, där en människa läser dem.
-    if ar_snajp_notis(email.get("subject"), email.get("body_text")):
+    if ar_snajp_notis(email.get("subject"), email.get("body_text"), email.get("headers")):
         await storage.update_email(tenant_id, email_id, status="att_hantera")
         await storage.log_decision(
             tenant_id, email_id=email_id, event="notis",
@@ -780,6 +823,14 @@ async def process_email(
             await storage.log_decision(
                 tenant_id, email_id=email_id, event="escalated",
                 detail={"reason": reason, "rule": rule},
+            )
+            # Notiserna (planen 2026-12-04, del B steg 6): mejlvägen gör som
+            # chatten och knuffar Snajp, och kundens användare får sin notis.
+            # Efter loggningen, med flit: databasen är sanningen om att
+            # ärendet eskalerat, mejlen är bara knuffar. Ingen av dem kastar.
+            await _notifiera_eskalering(
+                tenant_id, email, ticket_id=ticket["id"], category=triage["category"], reason=reason,
+                storage=storage,
             )
             return {"action": "escalated", "draft_id": draft["id"], "ticket_id": ticket["id"]}
 

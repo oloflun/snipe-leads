@@ -92,7 +92,7 @@ missförstånd — man ändrar dem och letar sedan efter en skillnad i texten.
 | Fackregler | `/settings/regler` | `ss_category_rules` | `auto` / `draft` / `escalate` per fack (`api/rules.py`) |
 | Ärendetaxonomi | — | `agent_configs.taxonomy` | vilka fack som är giltiga; hamnar även i ärendekontexten |
 | Inkorgar | `/settings/mailboxes` | `ss_inboxes` | vilka adresser som läses |
-| Notiser | `/settings/notiser` | `notification_preferences` | per **användare**, inte per arbetsyta |
+| Notiser | `/settings/notiser`, Inställningar › Notiser | `notification_preferences` (händelserna `lead`, `escalation`, `meeting`, `account_mail`, migration 176); utskicken i `notis_utskick` | per **användare**, inte per arbetsyta. Läses av `snajp-support/app/notifications/kundnotis.py`: varje användare i arbetsytan får mejl om ett positivt svar (Nytt lead), en eskalering i mejl eller chatt, ett bokat möte (del E) och ett kontomejl från en leverantör, efter sin egen rad; saknad rad ger standarden (alla på). Ett mejl per användare, händelse och objekt, högst fem i timmen, inget från en spegel. Mejlet bär aldrig kundens kunders text |
 | Tema | `/settings/tema` | cookie | bara den här webbläsaren |
 | Plan och tillägg | `/settings/billing`, `/settings/addons` | `workspaces.products`, `.addons` | vilka vyer och produkter som finns |
 | Spårningsnivå | — | `agent_configs.settings.trace_verbose` | om `agent_runs.step_log` bär hela prompttexten |

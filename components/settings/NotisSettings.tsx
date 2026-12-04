@@ -32,12 +32,22 @@ const HANDELSER: { nyckel: Notishandelse; etikett: Localized; beskrivning: Local
   {
     nyckel: "lead",
     etikett: { sv: "Nytt lead", en: "New lead" },
-    beskrivning: { sv: "Ett mejl per kvalificerat bolag.", en: "One email per qualified company." }
+    beskrivning: { sv: "Ett lead har svarat positivt.", en: "A lead has replied positively." }
   },
   {
     nyckel: "escalation",
     etikett: { sv: "Eskalering", en: "Escalation" },
     beskrivning: { sv: "Ett ärende lämnades över till dig.", en: "A case was handed over to you." }
+  },
+  {
+    nyckel: "meeting",
+    etikett: { sv: "Bokat möte", en: "Booked meeting" },
+    beskrivning: { sv: "Ett möte med ett lead är bokat.", en: "A meeting with a lead has been booked." }
+  },
+  {
+    nyckel: "account_mail",
+    etikett: { sv: "Mejl om ert konto", en: "Email about your account" },
+    beskrivning: { sv: "En leverantör skrev om ert konto, en faktura eller en provperiod.", en: "A supplier wrote about your account, an invoice or a trial." }
   }
 ];
 

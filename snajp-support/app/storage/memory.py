@@ -149,6 +149,10 @@ class MemoryStorage:
         # trial_paminnelser-tabellen med (workspace_id, typ) som nyckel.
         self.trial_kandidater: list[dict[str, Any]] = []
         self.trial_paminnelser: dict[tuple[str, str], dict[str, Any]] = {}
+        # Kundnotiser (176): arbetsytans användare per kund sätts av tester
+        # (samma fält som Postgres-frågan), utskicken speglar notis_utskick.
+        self.notismottagare: dict[str, list[dict[str, Any]]] = {}
+        self.notis_utskick: list[dict[str, Any]] = []
         self.customers: dict[str, dict[str, Any]] = {}
         # (tenant_id, typ, värde) → customer_id: samma e-post kan finnas hos flera tenants.
         self.identifiers: dict[tuple[str, str, str], str] = {}
@@ -637,6 +641,44 @@ class MemoryStorage:
             if (rad["workspace_id"], typ) not in self.trial_paminnelser:
                 rader.append(dict(rad))
         return rader
+
+    async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
+        return [copy.deepcopy(r) for r in self.notismottagare.get(tenant_id, []) if r.get("email")]
+
+    async def reservera_notis(
+        self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
+    ) -> str | None:
+        if handelse not in ("lead", "escalation", "meeting", "account_mail"):
+            raise ValueError(f"handelse={handelse!r} bryter mot notis_utskick-checken (176).")
+        if not 1 <= len(objekt) <= 200:
+            raise ValueError("objekt ska vara 1 till 200 tecken (176).")
+        nyckel = (tenant_id, user_id, handelse, objekt)
+        if any((r["tenant_id"], r["user_id"], r["handelse"], r["objekt"]) == nyckel for r in self.notis_utskick):
+            return None
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "user_id": user_id, "handelse": handelse,
+            "objekt": objekt, "utfall": "reserverad", "created_at": datetime.now(timezone.utc),
+        }
+        self.notis_utskick.append(rad)
+        return rad["id"]
+
+    async def rakna_notiser(self, tenant_id: str, *, user_id: str, sedan: datetime) -> int:
+        return sum(
+            1 for r in self.notis_utskick
+            if r["user_id"] == user_id and r["created_at"] >= sedan and r["utfall"] in ("skickad", "samlad")
+        )
+
+    async def satt_notis_utfall(self, tenant_id: str, notis_id: str, utfall: str) -> None:
+        if utfall not in ("reserverad", "skickad", "samlad", "tyst"):
+            raise ValueError(f"utfall={utfall!r} bryter mot notis_utskick-checken (176).")
+        for r in self.notis_utskick:
+            if r["id"] == notis_id and r["tenant_id"] == tenant_id:
+                r["utfall"] = utfall
+
+    async def slapp_notis(self, tenant_id: str, notis_id: str) -> None:
+        self.notis_utskick = [
+            r for r in self.notis_utskick if not (r["id"] == notis_id and r["tenant_id"] == tenant_id)
+        ]
 
     async def spara_trial_paminnelse(
         self, *, workspace_id: str, typ: str, skickad_till: str

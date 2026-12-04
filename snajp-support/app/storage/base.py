@@ -355,6 +355,40 @@ class Storage(Protocol):
         """
         ...
 
+    # -- Kundnotiser (migration 176, planen 2026-12-04 del B) ----------------
+
+    async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Arbetsytans användare (alla medlemmar, inte bara ägaren) med sin
+        notisinställning: `user_id`, `email`, `locale` (arbetsytans),
+        `email_enabled` och `events`. De två sista är None när användaren
+        aldrig svarat på frågan; då gäller standarden i
+        notifications/kundnotis.py. Läses OSKOPAT, som provperiodens svepare:
+        profiles och auth.users går bara att läsa utan tenant-kontext."""
+        ...
+
+    async def reservera_notis(
+        self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
+    ) -> str | None:
+        """Bokar ett notismejl i notis_utskick. Id:t, eller None när samma
+        användare redan fått (eller håller på att få) mejlet om samma händelse
+        och objekt. Unikheten är dubblettspärren och överlever en omstart."""
+        ...
+
+    async def rakna_notiser(self, tenant_id: str, *, user_id: str, sedan: datetime) -> int:
+        """Hur många notismejl användaren fått sedan `sedan` (utfallen
+        'skickad' och 'samlad'). Underlaget till taket per timme."""
+        ...
+
+    async def satt_notis_utfall(self, tenant_id: str, notis_id: str, utfall: str) -> None:
+        """'skickad', 'samlad' (mejlet som samlar resten när taket nåtts)
+        eller 'tyst' (under taket, täckt av det samlade mejlet)."""
+        ...
+
+    async def slapp_notis(self, tenant_id: str, notis_id: str) -> None:
+        """Tar bort en bokning vars mejl inte gick iväg, så att nästa försök
+        får gå fram. Annars gör spärren ett tillfälligt fel permanent."""
+        ...
+
     async def list_customer_emails(self, tenant_id: str) -> list[str]:
         """Tenantens egna slutkunders mejladresser (ss_customer_identifiers).
 

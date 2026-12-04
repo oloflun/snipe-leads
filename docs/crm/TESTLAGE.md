@@ -85,6 +85,14 @@ Mejl till kunden själv går som vanligt: provperiodens påminnelser
 (`app/jobs/trial_paminnare.py:88`), notiser och inloggning (webben). Mejl till
 Snajp (`app/notifications/prioriterat_mejl.py`) går som vanligt.
 
+**Notiserna till arbetsytans egna användare går också i testläge**
+(`app/notifications/kundnotis.py`, migration 176, planen 2026-12-04 del B): de
+går bara till arbetsytans medlemmar efter deras egen inställning under
+Inställningar › Notiser, inte till någon utomstående, och har sitt eget tak (ett
+mejl per händelse och objekt, högst fem i timmen). Spegelmarkören stoppar dem
+däremot: från development går inga notiser, eftersom användarna där är
+produktionens riktiga kunder (`spegel_info`).
+
 **Utkast skapas och visas som vanligt.** Körningar, research, Skapa utkast, Skriv
 om, uppföljningar som kunden skapar, kampanjer och listutkast fungerar. Det som
 köas hålls i kön med skälet `testlage` (svenska och engelska i `send_guard_skal`

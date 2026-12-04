@@ -819,6 +819,83 @@ class PostgresStorage:
             )
         return [dict(r) for r in records]
 
+    async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
+        # OSKOPAD, som list_trial_paminnelse_kandidater: profiles och
+        # auth.users läses bara utan tenant-kontext (074), och
+        # notification_preferences har en läspolicy för snajp_app (043).
+        # Alla medlemmar i arbetsytor som pekar på kunden, en rad per person.
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(
+                """
+                select distinct on (p.id)
+                       p.id::text as user_id,
+                       u.email,
+                       w.locale,
+                       np.email_enabled,
+                       np.events
+                from workspaces w
+                join profiles p on p.workspace_id = w.id
+                join auth.users u on u.id = p.id
+                left join notification_preferences np on np.user_id = p.id
+                where w.ss_tenant_id = $1::uuid
+                  and u.email is not null
+                order by p.id, p.created_at
+                """,
+                tenant_id,
+            )
+        return [
+            {**dict(r), "events": list(r["events"]) if r["events"] is not None else None}
+            for r in records
+        ]
+
+    async def reservera_notis(
+        self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
+    ) -> str | None:
+        async with self.pool.acquire() as conn:
+            varde = await conn.fetchval(
+                """
+                insert into notis_utskick (tenant_id, user_id, handelse, objekt)
+                values ($1::uuid, $2::uuid, $3, $4)
+                on conflict (tenant_id, user_id, handelse, objekt) do nothing
+                returning id::text
+                """,
+                tenant_id,
+                user_id,
+                handelse,
+                objekt,
+            )
+        return varde
+
+    async def rakna_notiser(self, tenant_id: str, *, user_id: str, sedan: datetime) -> int:
+        async with self.pool.acquire() as conn:
+            antal = await conn.fetchval(
+                """
+                select count(*) from notis_utskick
+                where user_id = $1::uuid and created_at >= $2
+                  and utfall in ('skickad', 'samlad')
+                """,
+                user_id,
+                sedan,
+            )
+        return int(antal or 0)
+
+    async def satt_notis_utfall(self, tenant_id: str, notis_id: str, utfall: str) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "update notis_utskick set utfall = $3 where id = $2::uuid and tenant_id = $1::uuid",
+                tenant_id,
+                notis_id,
+                utfall,
+            )
+
+    async def slapp_notis(self, tenant_id: str, notis_id: str) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "delete from notis_utskick where id = $2::uuid and tenant_id = $1::uuid",
+                tenant_id,
+                notis_id,
+            )
+
     async def spara_trial_paminnelse(
         self, *, workspace_id: str, typ: str, skickad_till: str
     ) -> bool:

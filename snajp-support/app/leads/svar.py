@@ -71,6 +71,7 @@ from ..agentcore.overlays import pack_version
 from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from ..moderation.abuse_gate import check_abuse
+from ..notifications.kundnotis import skicka_kundnotis
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from . import autosvar as autosvarsgrind
 from . import eskalering, konversation, svarsadress
@@ -563,6 +564,13 @@ async def hantera_prospektsvar(
             vad=f"{company_name} svarade positivt. Underlag: {str(prep.get('prep_notes') or '')[:400]}",
             varfor=handoff.reason,
             nyckel=f"leads-svar:{tenant_id}:{thread_id}",
+        )
+        # Kundens användare efter sin notisinställning, händelsen Nytt lead
+        # (planen 2026-12-04, del B steg 6 och beslut 6). Bara tråden och en
+        # länk, aldrig svarets text. Kastar aldrig.
+        await skicka_kundnotis(
+            storage, tenant_id, handelse="lead", objekt=f"positivt:{thread_id}",
+            vag=f"/dashboard/leads/konversationer?trad={thread_id}",
         )
 
     else:  # invandning / fraga

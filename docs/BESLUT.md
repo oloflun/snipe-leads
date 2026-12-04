@@ -9,6 +9,48 @@ möjligt), vad det betyder i koden.
 
 ---
 
+## 2026-12-04 — Notiserna når kundens användare (del B; agentens förslag, inte prövat av Anton)
+
+**Beställningen:** planens del B (`docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`). Felet: Inställningar ›
+Notiser frågade varje användare om mejl, men ingen kod läste svaret (`notification_preferences` skrevs
+bara). Det enda som mejlades var Snajps eget larm, till Snajp.
+
+**Antagandena är agentens förslag och står som beslut 6 i planens avsnitt 5. Anton har inte tagit
+ställning till dem:**
+
+1. Varje användare i arbetsytan (alla medlemmar, inte bara ägaren) får mejl efter sin egen inställning, och
+   Snajp får sitt prioriterade mejl som i dag.
+2. Ett positivt svar på ett utskick räknas som händelsen Nytt lead. Beskrivningen under Notiser är ändrad
+   till "Ett lead har svarat positivt." eftersom det är vad som mejlas; den gamla texten ("Ett mejl per
+   kvalificerat bolag.") lovade något som ingen kod skickade.
+3. De två nya händelserna (Bokat möte, Mejl om ert konto) är påslagna för den som redan sparat sina val,
+   eftersom de aldrig fått frågan och en ny användare får dem påslagna. Den som slår av dem efter
+   migrationen rörs inte vid en omkörning.
+4. Notiserna går också i testläge (de når bara arbetsytans egna användare) men aldrig från en spegel.
+5. Taket är ett mejl per användare, händelse och objekt och fem i timmen; över taket går ett mejl som
+   samlar resten. Siffran fem är agentens.
+6. Mejlvägens eskalering mejlar nu Snajp som chatten gör, utom för testmejl.
+
+**Vad som byggts:**
+
+- Migration 176: händelserna `meeting` och `account_mail`, kolumnens nya standard, och tabellen
+  `notis_utskick` (dubblettspärren och timtaket, utan adresser och text).
+- `snajp-support/app/notifications/kundnotis.py`: uppslaget av arbetsytans användare
+  (`storage.list_notismottagare`), standarden för den som saknar rad, taket, och mejlet med
+  `Auto-Submitted: auto-generated` och `X-Snajp-Notis`. Mejlet säger vad som väntar och länkar in i appen,
+  aldrig kundens kunders text.
+- Krokarna: mejlvägens eskalering (`email_pipeline/processor.py`), chattens överlämning
+  (`agent/support_agent.py`) och ett positivt svar (`leads/svar.py`). Ett bokat möte kopplas i del E.
+- `processor.py:ar_snajp_notis` känner igen headern och notisens ämne och avsändarrad, så att en notis i en
+  kopplad inkorg går till Att hantera och aldrig blir ett ärende eller en ny notis.
+- Inställningar › Notiser (och den gamla sidan) har de två nya valen. `lib/notiser.ts` och Pythons standard
+  jämförs i `tests/notifications/test_kundnotis.py`.
+- `docs/crm/TESTLAGE.md` 1.2: notiserna går i testläge.
+
+**Inte byggt:** Slack som notiskanal (planens steg 9), klockan i skalet, en notistabell per användare.
+
+---
+
 ## 2026-12-04 — Den som svarar på ett utskick blir en andra person i tråden (fel 4, del A; agentens förslag, inte prövat av Anton)
 
 **Beställningen:** fel 4 i Antons genomgång 2026-12-03 (`docs/crm/plan-2026-12-04/underlag-3-fem-fel.md`

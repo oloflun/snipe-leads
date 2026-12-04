@@ -176,12 +176,14 @@ test("bara ett riktigt ja ur backenden blir provperiod; inget besked blir aldrig
 
 // ---- Notiser ---------------------------------------------------------------
 
-test("notiserna: sista händelsen av slår av mejlen, mejlen på utan händelse ger båda", () => {
-  assert.deepEqual(NOTIS_STANDARD, { epost: true, handelser: ["lead", "escalation"] });
-  const enBara = vaxlaHandelse(NOTIS_STANDARD, "lead", false);
+test("notiserna: sista händelsen av slår av mejlen, mejlen på utan händelse ger alla", () => {
+  // Fyra händelser sedan migration 176 (planen 2026-12-04, del B och C).
+  assert.deepEqual(NOTIS_STANDARD, { epost: true, handelser: ["lead", "escalation", "meeting", "account_mail"] });
+  const enBara = vaxlaHandelse({ epost: true, handelser: ["lead", "escalation"] }, "lead", false);
   assert.deepEqual(enBara, { epost: true, handelser: ["escalation"] });
   assert.deepEqual(vaxlaHandelse(enBara, "escalation", false), { epost: false, handelser: [] });
-  assert.deepEqual(vaxlaEpost({ epost: false, handelser: [] }, true), { epost: true, handelser: ["lead", "escalation"] });
+  assert.deepEqual(vaxlaEpost({ epost: false, handelser: [] }, true), { epost: true, handelser: ["lead", "escalation", "meeting", "account_mail"] });
+  assert.deepEqual(vaxlaHandelse(NOTIS_STANDARD, "account_mail", false).handelser, ["lead", "escalation", "meeting"]);
   // Av behåller valen, så att den som slår på igen får tillbaka dem.
   assert.deepEqual(vaxlaEpost({ epost: true, handelser: ["escalation"] }, false), { epost: false, handelser: ["escalation"] });
   // Ordningen följer listan, inte klickordningen.
@@ -205,9 +207,9 @@ test("hämtningen av notiserna: personens val, ingen session, eller fel utan nå
 });
 
 test("ändrat jämförs på värdet, inte på ordningen", () => {
-  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: true, handelser: ["escalation", "lead"] }), false);
-  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: false, handelser: ["lead", "escalation"] }), true);
-  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: true, handelser: ["lead"] }), true);
+  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: true, handelser: ["account_mail", "meeting", "escalation", "lead"] }), false);
+  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: false, handelser: ["lead", "escalation", "meeting", "account_mail"] }), true);
+  assert.equal(notiserAndrade(NOTIS_STANDARD, { epost: true, handelser: ["lead", "escalation", "meeting"] }), true);
 });
 
 test("vem som får ändra notiserna: personligt, så läsrollen får; kundbesöket inte", () => {

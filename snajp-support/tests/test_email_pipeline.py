@@ -279,3 +279,45 @@ async def test_faktagrinden_stoppar_autosvar_med_ostodd_uppgift():
             assert mejl["draft"]["auto"] is False
             handelser = [d["event"] for d in mejl["decisions"]]
             assert "faktagrind" in handelser
+
+
+@pytest.mark.anyio
+async def test_eskalerat_mejl_ger_notis_till_kunden_och_snajp():
+    """Planen 2026-12-04, del B steg 6: mejlvägens eskalering gör som chatten
+    (Snajps prioriterade mejl) och ger kundens användare sin notis."""
+    from unittest.mock import AsyncMock, patch
+
+    async def fake_triage(storage, tenant_id, email, image_urls, profil="", foretagsnamn=""):
+        return (
+            {
+                "category": "garanti", "category_label": "Garanti", "priority": "high",
+                "sentiment": 0.2, "confidence": 0.4, "escalate": True,
+                "escalation_reason": "Kunden kräver ersättning.", "reasoning": "test",
+                "draft_body": None, "model": "test", "beslut": "ESKALERA",
+            },
+            [],
+        )
+
+    kundnotis = AsyncMock(return_value=1)
+    snajp = AsyncMock(return_value=True)
+    async with app.router.lifespan_context(app):
+        async with _client() as client:
+            with (
+                patch("app.email_pipeline.processor._triage_email", new=fake_triage),
+                patch("app.notifications.kundnotis.skicka_kundnotis", new=kundnotis),
+                patch("app.notifications.prioriterat_mejl.skicka_prioriterat", new=snajp),
+            ):
+                skapad = await client.post(
+                    "/api/inbox/ingest",
+                    headers=DEMO,
+                    json={"from": "olle@example.com", "subject": "Trasig", "body": "Jag vill ha pengarna tillbaka."},
+                )
+    assert skapad.status_code == 201 and skapad.json()["action"] == "escalated"
+    email_id = skapad.json()["email_id"]
+    kundnotis.assert_awaited_once()
+    assert kundnotis.await_args.kwargs["handelse"] == "escalation"
+    assert kundnotis.await_args.kwargs["objekt"] == email_id
+    assert email_id in kundnotis.await_args.kwargs["vag"]
+    snajp.assert_awaited_once()
+    # Snajps mejl bär aldrig kundens text.
+    assert "pengarna" not in str(snajp.await_args)
