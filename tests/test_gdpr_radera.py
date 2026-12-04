@@ -39,6 +39,7 @@ UNDANTAG = {
     "ss_agent_metrics.metric_name": "Mätvärdets namn.",
     "ss_api_keys.tenant_name": "Kundens (bolagets) namn.",
     "ss_tenants.name": "Kundens (bolagets) namn.",
+    "ss_tenants.mejlval": "Kundens val av mejlväg (egen_doman, inkorg, snajp_adress): ett läge, ingen adress.",
     "agent_skill_packs.playbook_name": "Playbookens namn.",
     "agent_skill_files.namespace": "Skillkatalogens namnrymd.",
     "offers.name": "Erbjudandets namn.",

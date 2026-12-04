@@ -774,7 +774,60 @@ class Storage(Protocol):
         """Det äldsta outbound-meddelandet i tråden utan sent_at."""
         ...
 
-    async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at: Any) -> None: ...
+    async def mark_outreach_message_sent(
+        self, tenant_id: str, message_id: str, sent_at: Any, *, avsandare: dict[str, Any] | None = None
+    ) -> None:
+        """Stämplar meddelandet som skickat. `avsandare` (migration 186) är
+        det mejlet faktiskt gick med: `fran_adress`, `fran_namn`, `svar_till`
+        och `leverantor_id`. Leadpanelen visar det som "Skickat från"."""
+        ...
+
+    # -- Avsändare, mejlval och svarskod (migration 186) ---------------------
+
+    async def list_avsandare(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Kundens avsändare, standarden först, sedan äldst först."""
+        ...
+
+    async def spara_avsandare(self, tenant_id: str, falt: dict[str, Any]) -> dict[str, Any]:
+        """Lägger till avsändaren eller ändrar den som har samma adress.
+        Fälten prövas av `kontrollera_avsandare`. Bara fälten som skickas med
+        skrivs över på en rad som finns."""
+        ...
+
+    async def andra_avsandare(
+        self, tenant_id: str, avsandare_id: str, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Ändrar namn, svarsläge eller vidare-adress. None när raden saknas."""
+        ...
+
+    async def satt_standardavsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        """Gör raden till kundens standard och ingen annan. Falskt när raden saknas."""
+        ...
+
+    async def ta_bort_avsandare(self, tenant_id: str, avsandare_id: str) -> bool: ...
+
+    async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:
+        """Kundens val av mejlväg (MEJLVAL), eller None för inget val."""
+        ...
+
+    async def sakra_svarskod(self, tenant_id: str, thread_id: str) -> str | None:
+        """Trådens kod i svarsadressen. Skapas första gången, sedan densamma.
+        None när tråden saknas."""
+        ...
+
+    async def trad_for_svarskod(self, kod: str) -> dict[str, Any] | None:
+        """`{tenant_id, thread_id}` för koden, över kundgränsen: mottagningen
+        vet inte kunden förrän koden slagits upp. Okänd kod ger None."""
+        ...
+
+    async def kund_for_snajpadress(self, adress: str) -> dict[str, Any] | None:
+        """`{tenant_id, avsandare_id}` för en Snajp-adress, eller None."""
+        ...
+
+    async def snajpadress_skickade(self, doman: str, fran: Any) -> int:
+        """Antalet utskick från avsändardomänen sedan `fran`, över alla
+        kunder: det gemensamma taket för Snajp-adresser."""
+        ...
 
     async def list_skickade(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         """Skickade leadsmejl (outbound, sent_at satt) över alla trådar, senast
@@ -3285,6 +3338,113 @@ def kontrollera_kalenderkoppling(falt: dict[str, Any]) -> dict[str, Any]:
     if "behorigheter" in ut:
         ut["behorigheter"] = [str(b) for b in (ut["behorigheter"] or [])]
     return ut
+
+
+#: Kundens val av mejlväg (ss_tenants.mejlval, migration 186).
+MEJLVAL = ("egen_doman", "inkorg", "snajp_adress")
+AVSANDARSLAG = ("egen", "snajp", "inkorg")
+SVARSLAGEN = ("via_snajp", "direkt")
+AVSANDARFALT = ("namn", "adress", "slag", "signatur", "svarslage", "vidare_till", "anvandare_id")
+#: Alfabetet i en svarskod (base32, gemener): sexton tecken ur åttio slumpade bitar.
+SVARSKOD_LANGD = 16
+
+
+def ny_svarskod() -> str:
+    """En svarskod som inte går att gissa: 80 bitar ur `secrets`."""
+    import base64
+    import secrets
+
+    return base64.b32encode(secrets.token_bytes(10)).decode("ascii").lower()
+
+
+def ar_svarskod(varde: object) -> bool:
+    text = str(varde or "")
+    return len(text) == SVARSKOD_LANGD and all(c in "abcdefghijklmnopqrstuvwxyz234567" for c in text)
+
+
+def kontrollera_mejlval(mejlval: object) -> str | None:
+    if mejlval is None or mejlval == "":
+        return None
+    if mejlval not in MEJLVAL:
+        raise ValueError(f"mejlval={mejlval!r} bryter mot checken (186).")
+    return str(mejlval)
+
+
+def _adress(varde: object, falt: str) -> str:
+    text = str(varde or "").strip().lower()
+    if "\x00" in text or not (3 <= len(text) <= 320) or text.count("@") != 1 or " " in text:
+        raise ValueError(f"{falt} är inte en mejladress.")
+    lokal, doman = text.split("@")
+    if not lokal or "." not in doman or doman.startswith(".") or doman.endswith("."):
+        raise ValueError(f"{falt} är inte en mejladress.")
+    return text
+
+
+def _avsandaradress(falt: dict[str, Any]) -> str:
+    """Adressen som pekar ut raden i `spara_avsandare`, prövad."""
+    return _adress(falt.get("adress"), "adress")
+
+
+def _ar_uuid(varde: object) -> bool:
+    """Ett id i uuid-form. Postgres kastar på allt annat; lagren svarar som
+    om raden saknas, lika i båda."""
+    import uuid
+
+    try:
+        uuid.UUID(str(varde))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return True
+
+
+def kontrollera_avsandare(falt: dict[str, Any], *, ny: bool) -> dict[str, Any]:
+    """Prövar fälten mot migration 186 i båda lagringarna. Kastar ValueError.
+    `ny`: raden skapas, då krävs adress och slag."""
+    okanda = set(falt) - set(AVSANDARFALT)
+    if okanda:
+        raise ValueError(f"Okända fält på avsändaren: {sorted(okanda)}")
+    ut = dict(falt)
+    if ny and not (ut.get("adress") and ut.get("slag")):
+        raise ValueError("En ny avsändare kräver adress och slag.")
+    if "adress" in ut:
+        ut["adress"] = _adress(ut["adress"], "adress")
+    if "slag" in ut and ut["slag"] not in AVSANDARSLAG:
+        raise ValueError(f"slag={ut['slag']!r} bryter mot checken (186).")
+    if "svarslage" in ut and ut["svarslage"] not in SVARSLAGEN:
+        raise ValueError(f"svarslage={ut['svarslage']!r} bryter mot checken (186).")
+    if "namn" in ut:
+        namn = " ".join(str(ut["namn"] or "").split())
+        if "\x00" in namn or len(namn) > 120:
+            raise ValueError("namn är för långt eller bär otillåtna tecken.")
+        ut["namn"] = namn
+    if "vidare_till" in ut:
+        ut["vidare_till"] = _adress(ut["vidare_till"], "vidare_till") if ut["vidare_till"] else None
+    if "signatur" in ut and ut["signatur"] is not None:
+        signatur = str(ut["signatur"])
+        if "\x00" in signatur or len(signatur) > 4000:
+            raise ValueError("signatur är för lång eller bär otillåtna tecken.")
+        ut["signatur"] = signatur
+    if ut.get("anvandare_id") is not None:
+        import uuid
+
+        ut["anvandare_id"] = str(uuid.UUID(str(ut["anvandare_id"])))
+    return ut
+
+
+def utgaende_avsandare(avsandare: dict[str, Any] | None) -> dict[str, Any]:
+    """Avsändaren på ett skickat mejl, i kolumnernas form (migration 186)."""
+    a = avsandare or {}
+
+    def text(nyckel: str, tak: int) -> str | None:
+        varde = str(a.get(nyckel) or "").replace("\x00", "").strip()
+        return varde[:tak] or None
+
+    return {
+        "fran_adress": (text("fran_adress", 320) or "").lower() or None,
+        "fran_namn": text("fran_namn", 200),
+        "svar_till": (text("svar_till", 320) or "").lower() or None,
+        "leverantor_id": text("leverantor_id", 200),
+    }
 
 
 def giltigt_message_id(varde: object) -> str | None:

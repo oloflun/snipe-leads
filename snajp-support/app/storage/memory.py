@@ -27,6 +27,13 @@ from ..config import (
 )
 from ..kb_articles import DEMO_KB_ARTICLES, KB_ARTICLES
 from .base import (
+    _ar_uuid,
+    _avsandaradress,
+    ar_svarskod,
+    kontrollera_avsandare,
+    kontrollera_mejlval,
+    ny_svarskod,
+    utgaende_avsandare,
     _kundfalt,
     _kundnamn,
     _kunduppgifter,
@@ -1300,11 +1307,124 @@ class MemoryStorage:
         ]
         return candidates[-1] if candidates else None
 
-    async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at) -> None:
+    async def mark_outreach_message_sent(
+        self, tenant_id: str, message_id: str, sent_at, *, avsandare: dict[str, Any] | None = None
+    ) -> None:
         for message in self.outreach_messages.get(tenant_id, []):
             if message["id"] == message_id:
                 message["sent_at"] = sent_at
+                if avsandare is not None:
+                    message.update(utgaende_avsandare(avsandare))
                 return
+
+    # -- Avsändare, mejlval och svarskod (migration 186) ---------------------
+
+    def _avsandarrader(self, tenant_id: str) -> list[dict[str, Any]]:
+        if not hasattr(self, "avsandare"):
+            self.avsandare: dict[str, list[dict[str, Any]]] = {}
+        return self.avsandare.setdefault(tenant_id, [])
+
+    async def list_avsandare(self, tenant_id: str) -> list[dict[str, Any]]:
+        rader = self._avsandarrader(tenant_id)
+        return [dict(r) for r in sorted(rader, key=lambda r: (not r["standard"], r["created_at"]))]
+
+    async def spara_avsandare(self, tenant_id: str, falt: dict[str, Any]) -> dict[str, Any]:
+        adress = _avsandaradress(falt)
+        rader = self._avsandarrader(tenant_id)
+        rad = next((r for r in rader if r["adress"] == adress), None)
+        if rad is None:
+            f = kontrollera_avsandare(falt, ny=True)
+            if f["slag"] == "snajp" and any(
+                r["adress"] == f["adress"] and r["slag"] == "snajp"
+                for kund, andra in self.avsandare.items() if kund != tenant_id for r in andra
+            ):
+                # Det unika indexet på Snajp-adresser över alla kunder (186).
+                raise ValueError("Snajp-adressen är upptagen av en annan kund.")
+            nu = _now()
+            rad = {
+                "id": str(uuid.uuid4()), "tenant_id": tenant_id, "namn": f.get("namn", ""),
+                "adress": f["adress"], "slag": f["slag"], "signatur": f.get("signatur"),
+                "svarslage": f.get("svarslage", "direkt"), "vidare_till": f.get("vidare_till"),
+                "anvandare_id": f.get("anvandare_id"), "standard": False,
+                "created_at": nu, "updated_at": nu,
+            }
+            rader.append(rad)
+            return dict(rad)
+        f = kontrollera_avsandare(falt, ny=False)
+        f.pop("adress", None)
+        rad.update(f)
+        rad["updated_at"] = _now()
+        return dict(rad)
+
+    async def andra_avsandare(
+        self, tenant_id: str, avsandare_id: str, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        f = kontrollera_avsandare(falt, ny=False)
+        f.pop("adress", None)
+        rad = next((r for r in self._avsandarrader(tenant_id) if r["id"] == avsandare_id), None)
+        if rad is None:
+            return None
+        rad.update(f)
+        rad["updated_at"] = _now()
+        return dict(rad)
+
+    async def satt_standardavsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        rader = self._avsandarrader(tenant_id)
+        if not any(r["id"] == avsandare_id for r in rader):
+            return False
+        for r in rader:
+            r["standard"] = r["id"] == avsandare_id
+        return True
+
+    async def ta_bort_avsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        rader = self._avsandarrader(tenant_id)
+        kvar = [r for r in rader if r["id"] != avsandare_id]
+        self.avsandare[tenant_id] = kvar
+        return len(kvar) != len(rader)
+
+    async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:
+        val = kontrollera_mejlval(mejlval)
+        if tenant_id in self.tenants:
+            self.tenants[tenant_id]["mejlval"] = val
+
+    async def sakra_svarskod(self, tenant_id: str, thread_id: str) -> str | None:
+        trad = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if trad is None:
+            return None
+        if not trad.get("svarskod"):
+            trad["svarskod"] = ny_svarskod()
+        return trad["svarskod"]
+
+    async def trad_for_svarskod(self, kod: str) -> dict[str, Any] | None:
+        if not ar_svarskod(kod):
+            return None
+        for tenant_id, tradar in self.outreach_threads.items():
+            for trad in tradar.values():
+                if trad.get("svarskod") == kod:
+                    return {"tenant_id": tenant_id, "thread_id": trad["id"]}
+        return None
+
+    async def kund_for_snajpadress(self, adress: str) -> dict[str, Any] | None:
+        text = str(adress or "").strip().lower()
+        for tenant_id, rader in getattr(self, "avsandare", {}).items():
+            for r in rader:
+                if r["slag"] == "snajp" and r["adress"] == text:
+                    return {"tenant_id": tenant_id, "avsandare_id": r["id"]}
+        return None
+
+    async def snajpadress_skickade(self, doman: str, fran) -> int:
+        text = str(doman or "").strip().lower()
+        if not text:
+            return 0
+        antal = 0
+        for meddelanden in self.outreach_messages.values():
+            for m in meddelanden:
+                skickat = m.get("sent_at")
+                if isinstance(skickat, str):
+                    skickat = datetime.fromisoformat(skickat)
+                if skickat and skickat >= fran and str(m.get("fran_adress") or "").endswith("@" + text):
+                    antal += 1
+        return antal
 
     async def queue_outreach_message(
         self,

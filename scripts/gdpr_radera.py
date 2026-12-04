@@ -237,6 +237,9 @@ MANUELLT = [
     ("ss_customer_details", "faktureringsmejl", "Kundens faktureringsuppgifter. Avtal och fakturering — beslut per kund."),
     ("ss_mailboxes", "address", "Kundens kopplade brevlåda. Kopplas bort i kundens inställningar."),
     ("ss_sending_domains", "reply_to", "Kundens svarsadress för utskick."),
+    ("ss_avsandare", "adress",
+     "Kundens avsändare för leadsutskick (migration 186): adressen, namnet och adressen dit svar skickas "
+     "vidare (vidare_till). Ändras och tas bort under Inställningar › Mejl; raderas med kunden (kaskad)."),
     ("crm_bolag", "epost", "Bolag i kundens CRM med adressen som bolagets egen. För en enskild firma "
                            "(enskild_firma) är hela raden personuppgifter: beslut per fall, i samråd med kunden."),
     ("crm_affarer", f"person_id in ({_CRM_PERSON})",
