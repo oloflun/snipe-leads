@@ -1,5 +1,16 @@
 # Snipra Status
 
+## 2026-12-04 (2) — Claude — planens tolv delar byggda och pushade till development
+
+- **Planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`** (del A till L, 21 beslut) är byggd av en Opus-byggare per del och ligger i `development` och i PR 135 mot `main`. Migrationerna 175 till 183 blev gröna i `development`. `main` är orörd.
+- **Byggt och synligt:** vem som svarade på ett utskick, notismejl till kundens användare, kontomejl till Att hantera, mejlsvar på kundens språk, mötet som post med "Tid förhandlas", Kalender (Lista och Månad), bolaget som helsida, hjälpagentens lägesbild och funktionsgraf.
+- **Byggt men avstängt eller väntande:** kalenderkopplingen (påhittad leverantör, kräver Antons appar hos Google och Microsoft), Iris bokar själv (brytare, av), talen ur kundens data i hjälpen (nyckel saknas), den kodande agenten (`KA_PA` av).
+- **Kontroller på det pushade:** backenden 6 661 gröna, rotens tester 1 685, `npm test` 1 132. Varje synlig yta sedd i förhandsvisningen, bred och telefon. Ingenting sett inloggat.
+- **Opushat i `D:\snajp-stora`:** veckoläget, Senast hos kunderna, bokade möten på körningens rad, knappen Det blev sämre, och ett pågående bygge av förhandsvisningen i en ram.
+- **Inte gjort:** evalsviterna för mejlvägen och svarsklassningen är inte körda, så promptändringarna är inte mätta.
+- Handoffen: `docs/crm/HANDOFF-2026-12-04-STORA-DELAR.md` (pekare i roten), med vad Anton kan pröva själv i avsnitt 8.
+- Väntar på Anton: de 21 besluten, CI och grenskydd (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`), att repot är publikt, bolagsformen, kontona hos Google och Microsoft.
+
 ## 2026-12-04 — Claude — det nya gränssnittet är live i main, och planen för nästa steg är skriven
 
 - **PR 131 är mergad till `main` av Anton** (`cb6f3d2b`, 2026-12-04 00:39). Det nya gränssnittet ligger på `/dashboard` och `/admin`. Migrationerna 172 och 173 kördes gröna mot main, Verify på main är grön.

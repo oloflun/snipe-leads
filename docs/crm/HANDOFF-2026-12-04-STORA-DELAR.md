@@ -1,6 +1,6 @@
-# Handoff 2026-12-05: de större delarna är byggda och ligger i development
+# Handoff 2026-12-04: de större delarna är byggda och ligger i development
 
-**Från:** Antons session (Claude), 2026-12-04 till 12-05.
+**Från:** Antons session (Claude), 2026-12-04.
 **Till:** nästa agent, Anton och Sebbe.
 **Läs i den här ordningen:**
 1. Den här filen.
@@ -12,7 +12,7 @@
 
 ---
 
-## 1. Läget, verifierat 2026-12-05
+## 1. Läget, verifierat 2026-12-04
 
 | Vad | Läge |
 |---|---|
@@ -20,7 +20,7 @@
 | PR | **PR 135** (`development` till `main`) bär allt. Anton mergar själv. Agenten mergar aldrig |
 | Arbetsträd | `D:\snajp-stora` (gren `stora-delar`) är byggträdet. `D:\snajp-push` (gren `stora-push`) är kopian som slogs ihop med `development` och pushades. Båda har en riktig kopia av `node_modules` |
 | Inte pushat | Fyra commits på `stora-delar` efter `f67a5e46`, och en byggare som fortfarande arbetade när sessionen avslutades (se avsnitt 3) |
-| Migrationer | Nio nya, 175 till 183. Jobbet `migrera` startade mot `development` vid pushen: **utfallet är inte avläst**. Ingen är körd mot `main` |
+| Migrationer | Nio nya, 175 till 183. Jobbet `migrera` blev grönt mot `development` för `f04082e9`. Ingen är körd mot `main` |
 | Kontroller på det pushade | Backenden 6 661 gröna, rotens tester 1 685, `npm test` 1 132, typkontrollen bara de 19 kända felen (typfiler för `next-auth` och `ai` saknas i den lokala beroendemappen, i filer grenen inte rört) |
 | Sett i bild | Varje synlig yta i del A, B, C, E, F, H, I, J och L, bred skärm och telefon, i förhandsvisningen. Ingenting är sett inloggat i `development` |
 
@@ -71,7 +71,7 @@ Kvar på byggarens lista: de riktiga anropen mot Claude, GitHub och Railway (skr
 9. **Release till `main`** kräver Antons ord, och migrationerna 175 till 183 körs då av `migrera.yml`.
 
 ### Kräver en miljö (nästa agent)
-10. **Läs av jobbet `migrera`** för `f04082e9` och att `development` deployade.
+10. **Kontrollera att `development` deployade** `f04082e9` hos Railway och att sidorna svarar (jobbet `migrera` blev grönt).
 11. **Evalsviterna, före och efter** (PR-mallens AI-fråga är inte besvarad med en mätning):
     - mejlvägen: `python -m evals.kor kor --env development --agent mejl --etikett efter`
     - svarsklassningen: `python -m evals.kor kor --env development --agent svarsklass --etikett efter`. "Före" måste mätas på en build före `ce80bc01`.
@@ -102,3 +102,32 @@ Kvar på byggarens lista: de riktiga anropen mot Claude, GitHub och Railway (skr
 - **Ett nytt fält i chatten** måste in på tre ställen i `snajp-support/app/api/chat.py`, annars försvinner det i drift men inte lokalt.
 - **`lib/crm/register.ts` finns redan** (SCB-registrets typer). Det nya navigeringsregistret heter `lib/crm/vyregister.ts`.
 - **En länk `.claude/worktrees/stora`** i huvudkatalogen pekar på `D:\snajp-stora`. Den gick inte att ta bort och är ofarlig.
+
+## 7. Antons instruktioner i sessionen, ordagrant
+
+1. "Hämta den senaste handoffen och arbeta vidare på planen för alla större delar (en annan agent tar de snabba mindre delarna) tills den är noga genomarbetad med tydliga och utförliga steg för varje del."
+2. Om stycket i planen om ledtiderna hos Google och Microsoft: "Skapa en plan för att bygga detta och underlaget som krävs."
+3. Målet för sessionen: "Implementera planen, en Opus-byggagent för varje del, granska allt visuellt med dina egna ögon"
+4. "Pusha grenen till development och lägg i samma PR som den öppna. Håll koll på exakt vad som återstår och berätta vad jag kan testa på egen hand och hur jag ska göra det, lämna även en handoff med alla öppna punkter till nästa agent."
+
+Anton har inte svarat på något av de 21 besluten i planens avsnitt 5. Pushen till `development` är hans ord (punkt 4). En release till `main` är det inte.
+
+## 8. Vad Anton kan pröva själv i development
+
+Adressen är `https://web-development-6c85.up.railway.app`. Databasen speglar produktionen: inga skärmbilder med kunddata.
+
+| Vad | Hur | Vad du ska se |
+|---|---|---|
+| Notisvalen | Inställningar, Notiser | Fyra val, bland dem Bokat möte och Mejl om ert konto |
+| Kalendern | Kunder, Kalender (kräver Leads eller tillägget Snajp CRM) | Lista och Månad med uppgifter, återkomdatum och möten |
+| Mötesrader på Översikten | Arbetsytans översikt, panelen Väntar på dig | Möten som har en tid, och "Ange tid" för möten utan |
+| Bolaget som helsida | Kunder, Bolag, öppna ett bolag, Öppna som sida (kräver tillägget) | Flikarna Översikt, Personer, Affärer, Möten, Mejl, Historik, Filer, Källa |
+| Kalenderkopplingen | Inställningar, Kalender | Sidan och upplysningen. Knapparna Koppla ger ett fel tills apparna hos Microsoft och Google finns |
+| Mötesinställningarna | Inställningar, Målgrupp och automation, Överlämning | Vem som håller mötena, längd, tider, förvald form |
+| Lägesraden i felrapporten | Menyn, Hjälp och fel, Något är fel | Raden Läget under "Det här skickas med". Kräver att hjälpens nyckel finns i miljön, annars svarar rutan 503 |
+| Vem som svarade | Leads, Konversationer, en tråd där någon annan än kontakten svarat EFTER deployen | Namnet över svaret, och raden Svarade senast i leadets panel. Äldre svar har ingen avsändare sparad |
+| Kontomejl | Skicka ett mejl från en no-reply-adress med "faktura" eller "provperiod" i ämnet till en testinkorg som Snajp läser | Mejlet i Ärenden, Att hantera, utan utkast, och ett notismejl |
+| Engelskt mejl | Skicka ett engelskt mejl utan å, ä, ö till samma testinkorg | Ett utkast på engelska med engelsk hälsning och avslutning |
+| Tid i ett svar | Svara på ett Iris-mejl från en testadress med "Imorgon förmiddag funkar mellan 09:30 och 12:00" | Tråden står kvar i Svarat med "Tid förhandlas", och ett utkast med en tid väntar på ditt ja |
+
+Det här går INTE att pröva än: kalenderkopplingen mot ett riktigt konto, att Iris bokar själv (brytaren är av och schemaläggaren är avstängd), talen ur kundens data i hjälpen (nyckeln saknas), och den kodande agenten (avstängd).
