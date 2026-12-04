@@ -65,6 +65,39 @@ def normalisera_kunddata(falt: dict[str, Any]) -> dict[str, Any]:
     return resultat
 
 
+#: Fälten kunden själv når i kundregistret (P1 Redo att skicka). Resten av
+#: registret (fakturering, telefon, avtal) är adminens.
+KUNDENS_FALT = ("orgnr", "foretagsadress", "policy_url")
+
+
+def _kundnamn(foretagsnamn: str | None) -> str | None:
+    """None rör inte. Ett tomt namn nekas: regel 1 stoppar då varje mejl."""
+    if foretagsnamn is None:
+        return None
+    namn = " ".join(str(foretagsnamn).split())
+    if not namn:
+        raise ValueError("Företagsnamnet får inte vara tomt.")
+    return namn
+
+
+def _kundfalt(**falt: str | None) -> dict[str, Any]:
+    okanda = set(falt) - set(KUNDENS_FALT)
+    if okanda:
+        raise ValueError(f"Okänt fält för kunden: {sorted(okanda)}")
+    return normalisera_kunddata({n: v for n, v in falt.items() if v is not None})
+
+
+def _kunduppgifter(tenant: dict[str, Any] | None) -> dict[str, Any]:
+    """Svaret från spara_kunduppgifter, ur get_tenant (joinen mot registret)."""
+    tenant = tenant or {}
+    return {
+        "foretagsnamn": tenant.get("name") or "",
+        "orgnr": tenant.get("orgnr"),
+        "foretagsadress": tenant.get("postal_address"),
+        "policy_url": tenant.get("policy_url"),
+    }
+
+
 
 #: Fälten `spara_bedomning` får skriva på prospektraden (Iris-bedömningen,
 #: migration 024/031/079). En lista, delad av båda lagringarna, så att de
@@ -2499,6 +2532,26 @@ class Storage(Protocol):
         self, tenant_id: str, falt: dict[str, Any]
     ) -> dict[str, Any]:
         """Skriver de fält som skickats med och returnerar hela raden."""
+        ...
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Kundens egen skrivning av uppgifterna i utskicken (P1 Redo att skicka).
+
+        Företagsnamnet (`ss_tenants.name`, och nycklarnas kopia `tenant_name`
+        som utkasten läser) och tre fält i kundregistret: org.nr,
+        företagsadress och policylänk. Inget annat i registret går att nå
+        härifrån. `tenant_id` kommer alltid ur kundens nyckel. None rör inte,
+        tom sträng nollställer, utom namnet som aldrig får bli tomt.
+        Returnerar `{foretagsnamn, orgnr, foretagsadress, policy_url}`.
+        """
         ...
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]: ...

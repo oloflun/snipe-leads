@@ -27,6 +27,9 @@ from ..config import (
 )
 from ..kb_articles import DEMO_KB_ARTICLES, KB_ARTICLES
 from .base import (
+    _kundfalt,
+    _kundnamn,
+    _kunduppgifter,
     AGENT_RUN_SAMMANDRAG,
     BEDOMNINGSFALT,
     AGENT_RUN_TYPES,
@@ -4662,6 +4665,31 @@ class MemoryStorage:
         rad.update(andringar)
         rad["updated_at"] = _now()
         return dict(rad)
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        # Samma validering och samma fält som Postgres-sidan (base._kundnamn,
+        # base._kundfalt), och nycklarnas namnkopia följer med.
+        namn = _kundnamn(foretagsnamn)
+        andringar = _kundfalt(orgnr=orgnr, foretagsadress=foretagsadress, policy_url=policy_url)
+        tenant = self.tenants.get(tenant_id)
+        if namn is not None and tenant is not None:
+            tenant["name"] = namn
+            for nyckel in self.api_keys.values():
+                if nyckel["tenant_id"] == tenant_id:
+                    nyckel["tenant_name"] = namn
+        if andringar:
+            rad = self.customer_details.setdefault(tenant_id, {"tenant_id": tenant_id})
+            rad.update(andringar)
+            rad["updated_at"] = _now()
+        return _kunduppgifter(await self.get_tenant(tenant_id))
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]:
         kontakter = [

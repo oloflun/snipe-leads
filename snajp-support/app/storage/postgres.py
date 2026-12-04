@@ -27,6 +27,9 @@ from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
 
 from .base import (
+    _kundfalt,
+    _kundnamn,
+    _kunduppgifter,
     AGENT_RUN_SAMMANDRAG,
     BEDOMNINGSFALT,
     ANALYTICS_COVERAGE,
@@ -6373,6 +6376,49 @@ class PostgresStorage:
                 *varden,
             )
         return _row(record)
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        # Kundens egen väg till fyra fält (P1). Namnet och registerraden skrivs
+        # OSKOPADE i en transaktion, samma policyer som adminvägen (029 för
+        # ss_tenants, 053 för ss_customer_details): kunden har ingen
+        # skrivpolicy på någon av dem, och en migration för fyra fält vore en
+        # bredare öppning än en metod som bara rör dem. Nycklarnas namnkopia
+        # (ss_api_keys.tenant_name, som utkasten skriver avsändarnamnet ur)
+        # skrivs SKOPAT efteråt: tabellen har bara tenant_isolation.
+        namn = _kundnamn(foretagsnamn)
+        andringar = _kundfalt(orgnr=orgnr, foretagsadress=foretagsadress, policy_url=policy_url)
+        kolumner = [n for n in KUNDDATA_FALT if n in andringar]
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                if namn is not None:
+                    await conn.execute("update ss_tenants set name = $2 where id = $1", tenant_id, namn)
+                if kolumner:
+                    satta = ", ".join(f"{n} = ${i + 2}" for i, n in enumerate(kolumner))
+                    await conn.execute(
+                        f"""
+                        insert into ss_customer_details (tenant_id{"".join("," + n for n in kolumner)})
+                        values ($1{"".join(f", ${i + 2}" for i in range(len(kolumner)))})
+                        on conflict (tenant_id) do update set {satta}, updated_at = now()
+                        """,
+                        tenant_id,
+                        *[andringar[n] for n in kolumner],
+                    )
+        if namn is not None:
+            async with self._scoped(tenant_id) as conn:
+                await conn.execute(
+                    "update ss_api_keys set tenant_name = $2 where tenant_id = $1", tenant_id, namn
+                )
+            # Nyckelcachen bär namnkopian i 30 s: nästa utkast ska ha det nya.
+            self._nycklar.clear()
+        return _kunduppgifter(await self.get_tenant(tenant_id))
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:
