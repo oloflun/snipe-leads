@@ -1102,6 +1102,8 @@ def _listrad(k: dict[str, Any], skal: str, *, spar: str = "ej_kvalificerad") -> 
         "signal": "listspar",
         "signal_detalj": skal,
         "spar": spar,
+        # Efterkontrollens spår (P8), när den kördes före placeringen.
+        **({"kontaktspar": k["kontaktspar"]} if isinstance(k.get("kontaktspar"), dict) else {}),
     }
 
 
@@ -1228,6 +1230,7 @@ def ringrad(k: dict[str, Any], kontakt: dict[str, Any] | None) -> dict[str, Any]
             else "Bara telefon, bolagets nummer i hitta.se"
         ),
         "spar": "ring",
+        **({"kontaktspar": k["kontaktspar"]} if isinstance(k.get("kontaktspar"), dict) else {}),
     }
 
 
@@ -1279,7 +1282,7 @@ async def _komplettera_iris(
     parkeringskontroll och kontaktsökning på flera sidor, 5–10 s per bolag.
     Fördelningen görs i rangordning efter varje omgång, och stoppet (nog
     många leads, webbtaket) prövas mellan omgångarna."""
-    from .. import discovery, katalog, sidhamtning
+    from .. import discovery, efterkontroll, katalog, sidhamtning
     from ..platshallare import AVVECKLAT, ar_platshallare
 
     async def sok(k: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any] | None, Any] | None:
@@ -1321,6 +1324,20 @@ async def _komplettera_iris(
             )
             if k["website"] else None
         )
+        if efterkontroll.aktiv() and not ar_enskild(k):
+            spar_fore, _skal = fordela(k, kontakt, webbplats_kravs=webbplats_kravs)
+            if spar_fore in ("ring", "ej_kvalificerad"):
+                # Efterkontrollen före placeringen (P8, planen 2026-12-04 avsnitt
+                # 4 rad 3): delnamn, fler toppdomäner, sökningen och sajtens
+                # kontaktsidor innan bolaget hamnar i ringlistan eller bland ej
+                # kvalificerade. En mejladress här gör bolaget till Iris-kandidat
+                # i samma runda och räknas mot beställningen (regel 24).
+                fallda_nu = set(fallda) | ({webb} if webb and parkerad else set())
+                k, kontakt, avvecklat = await efterkontroll.fore_placering(k, kontakt, fallda=fallda_nu)
+                if avvecklat:
+                    return None
+                if k.get("website") and k["website"] != webb:
+                    webb, parkerad = k["website"], None
         return k, webb, kontakt, parkerad
 
     ut: list[dict[str, Any]] = []

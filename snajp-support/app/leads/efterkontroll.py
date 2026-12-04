@@ -122,22 +122,40 @@ class Budget:
         self.anvant[slag] += 1
 
 
-def korningsbudget() -> Budget:
-    """Budgeten för den pågående sökrundan, knuten till sidhämtningens kontext
-    (en per runda). Utan kontext: en ny med körningens tak."""
-    from . import sidhamtning
-
-    ny = Budget(
+def _ny_korningsbudget() -> Budget:
+    return Budget(
         sokningar=_heltal("EFTERKONTROLL_SOK_PER_KORNING", 20),
         js_sidor=_heltal("EFTERKONTROLL_JS_PER_KORNING", 30),
     )
+
+
+#: En budget per körning i den här processen, delad av alla sökrundor och
+#: svepet efter körningen. En omstart nollställer den (som webbpoolens
+#: dygnstak); de äldsta glöms när fler än MAX_BUDGETAR körningar setts.
+_KORNINGARS_BUDGET: dict[str, Budget] = {}
+MAX_BUDGETAR = 200
+
+
+def budget_for_korning(batch_id: str) -> Budget:
+    if batch_id not in _KORNINGARS_BUDGET:
+        while len(_KORNINGARS_BUDGET) >= MAX_BUDGETAR:
+            del _KORNINGARS_BUDGET[next(iter(_KORNINGARS_BUDGET))]
+        _KORNINGARS_BUDGET[batch_id] = _ny_korningsbudget()
+    return _KORNINGARS_BUDGET[batch_id]
+
+
+def korningsbudget() -> Budget:
+    """Budgeten för den pågående sökrundan: körningens, som api/leads.py
+    knyter till sidhämtningens kontext (`efterkontroll_budget`). Utan den
+    (ett listbygge, ett skript) en egen budget för rundan med samma tak."""
+    from . import sidhamtning
+
     kontext = sidhamtning.aktuell()
     if kontext is None:
-        return ny
+        return _ny_korningsbudget()
     befintlig = getattr(kontext, "efterkontroll_budget", None)
     if befintlig is None:
-        kontext.efterkontroll_budget = ny
-        befintlig = ny
+        befintlig = kontext.efterkontroll_budget = _ny_korningsbudget()
     return befintlig
 
 
@@ -389,6 +407,8 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     provade: set[str] = {discovery.normalisera_webbplats(u) for u in k.get("_fallda") or [] if u}
     starttext: dict[str, str] = {}
     avvecklat = [False]
+    #: Adresser vars startsida bara gick att läsa med JavaScript.
+    js_lasta: set[str] = set()
 
     def stang(steg: str, skal: str) -> None:
         post = {"steg": steg, "skal": skal}
@@ -439,6 +459,7 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
             text = await las_js(norm)
             if text:
                 rad["via"] = "js"
+                js_lasta.add(norm)
             elif js_tillatet():
                 rad["utfall"] = "kraver_js"
                 return None
@@ -540,7 +561,7 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     sidor = [starttext[webb]]
     lasta = {webb}
     lankar = discovery.extrahera_kontaktlankar(starttext[webb], webb, tak=5)
-    steg4["provat"].append({"url": webb, "via": "direkt"})
+    steg4["provat"].append({"url": webb, "via": "js" if webb in js_lasta else "direkt"})
 
     def kontakt_nu() -> dict[str, Any] | None:
         return discovery.kontakt_ur_sidor(
@@ -563,7 +584,7 @@ async def _kontrollera(k: dict[str, Any], nat: Nat, budget: Budget, spar: dict[s
     for sokvag in GISSADE_SIDOR:
         await las_sida(urljoin(webb + "/", sokvag.lstrip("/")))
     kontakt = kontakt_nu()
-    if not (kontakt and kontakt.get("contact_email")) and not lankar:
+    if not (kontakt and kontakt.get("contact_email")) and not lankar and webb not in js_lasta:
         # Menyn gav inga länkar: sajten bygger troligen menyn med JavaScript.
         js_start = await las_js(webb)
         if len(steg4["provat"]) < MAX_PROVAT:
@@ -604,13 +625,24 @@ async def fore_placering(
     efter kontrollen, och om bolaget avvecklas. Fördelningen gör anroparen.
     En hittad sajt ersätter kandidatens; utan sajt står allt som förut, med
     spåret på kandidaten."""
+    from . import discovery
+
     utfall = await kontrollera({**k, "_fallda": sorted(fallda)}, budget=korningsbudget(), nar="fore_placering")
     k = {**k, "kontaktspar": utfall.spar}
     if utfall.avvecklat:
         return k, kontakt, True
     if utfall.webbplats:
+        samma = bool(k.get("website")) and (
+            discovery.normalisera_webbplats(str(k["website"])) == discovery.normalisera_webbplats(utfall.webbplats)
+        )
         k["website"] = utfall.webbplats
-        kontakt = utfall.kontakt
+        # Samma sajt som förut och inget nytt: kontaktsökningens svar står.
+        if not samma or utfall.kontakt:
+            kontakt = utfall.kontakt
+        if not k.get("_epost") and utfall.register_epost:
+            # allabolags eller katalogens bolags-e-post (regel 13) när en sajt
+            # nu finns att bygga ingången på.
+            k["_epost"] = utfall.register_epost
     return k, kontakt, False
 
 
@@ -647,14 +679,15 @@ def _som_kandidat(rad: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _falt_ur(utfall: Utfall, rad: dict[str, Any]) -> dict[str, Any]:
-    """Kontaktfälten att skriva på raden: sajtens fynd, annars registrets
-    e-post och telefon där raden saknar dem."""
+def _falt_ur(utfall: Utfall) -> dict[str, Any]:
+    """Kontaktfälten att skriva på raden: bara det sajten gav. Registrets
+    nummer skrivs aldrig dit av svepet: på en ej kvalificerad rad utan VD hör
+    det inte hemma (regel 5 och 15), och på ringraden står det redan."""
     kontakt = utfall.kontakt or {}
     return {
         "website": utfall.webbplats,
-        "contact_email": kontakt.get("contact_email") or (None if rad.get("contact_email") else utfall.register_epost),
-        "contact_phone": kontakt.get("contact_phone") or (None if rad.get("contact_phone") else utfall.register_telefon),
+        "contact_email": kontakt.get("contact_email"),
+        "contact_phone": kontakt.get("contact_phone"),
     }
 
 
@@ -664,7 +697,7 @@ async def kontrollera_rad(
     """Kontrollen för en sparad rad, med spåret och fynden skrivna på den."""
     utfall = await kontrollera(_som_kandidat(rad), nat=nat, budget=budget, nar=nar)
     nyckel = {"prospect_id": str(rad["id"])} if typ == "prospekt" else {"item_id": str(rad["id"])}
-    await storage.spara_kontaktspar(tenant_id, **nyckel, spar=utfall.spar, falt=_falt_ur(utfall, rad))
+    await storage.spara_kontaktspar(tenant_id, **nyckel, spar=utfall.spar, falt=_falt_ur(utfall))
     return utfall
 
 
@@ -686,7 +719,8 @@ def _rakna(forlopp: dict[str, Any], utfall: Utfall) -> None:
 
 async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Körningens sparade ring- och ej kvalificerade-rader som saknar spår
-    eller vars kontroll inte blev hel."""
+    eller vars kontroll inte blev hel (Agentens val 3 i docs/plan-buddy/p8.md:
+    kontrollen före placeringen har redan kört alla stegen på resten)."""
     namn = {
         str(r.get("company_name") or "").casefold()
         for r in k.get("listspar") or [] if r.get("spar") in ("ring", "ej_kvalificerad")
@@ -700,9 +734,16 @@ async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> 
         return not isinstance(spar, dict) or bool(spar.get("ofullstandig"))
 
     if not k.get("is_test"):
-        for p in await storage.list_prospects(tenant_id, limit=20_000):
+        # Körningens ringprospekt är bland de nyaste; bara de lätta kolumnerna
+        # läses för urvalet, hela raden sedan för de som ska kontrolleras.
+        latta = await storage.list_prospects(
+            tenant_id, limit=MAX_SVEP_PROSPEKT, kolumner=("company_name", "origin", "kontaktspar")
+        )
+        for p in latta:
             if p.get("origin") == "ring" and str(p.get("company_name") or "").casefold() in namn and behover(p):
-                rader.append(("prospekt", p))
+                hel = await storage.get_prospect(tenant_id, str(p["id"]))
+                if hel:
+                    rader.append(("prospekt", hel))
     for falt in ("listspar_lista", "listspar_ringlista"):
         if k.get(falt):
             for i in await storage.list_lead_list_items(tenant_id, str(k[falt])):
@@ -711,10 +752,18 @@ async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> 
     return rader
 
 
+#: Så många av kundens nyaste prospekt läses för att hitta körningens ringrader.
+MAX_SVEP_PROSPEKT = 2000
+
+
 async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> dict[str, Any] | None:
     """Svepet efter körningen, med förloppet i `korning.efterkontroll` på
     körningens rad (projektregeln 2026-10-10: förlopp och utfall där det
-    startades, kvar efter en omladdning). Kastar aldrig."""
+    startades, kvar efter en omladdning). Kastar aldrig.
+
+    Läsning och skrivning av körningen sker under körningens lås, som motorn
+    håller när den startar svepet: svepet läser därför först när motorn
+    sparat sitt tillstånd, och motorn skriver aldrig över förloppet."""
     from ..api.leads import _korningslas, _las_korning, _spara_korning
 
     storage = app_state.storage
@@ -724,26 +773,30 @@ async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> d
         "startad": _nu(), "klar_at": None,
     }
 
+    async def skriv(k: dict[str, Any], resultat: dict[str, Any]) -> None:
+        k["efterkontroll"] = {**forlopp, "hittade": dict(forlopp["hittade"]),
+                              "kostnad": dict(forlopp["kostnad"]), "stangt": list(forlopp["stangt"])}
+        # Som motorn och rapporten: Redis-posten (snabbvägen) och liggaren.
+        resultat["korning"] = k
+        await app_state.jobs.complete(batch_id, resultat)
+        await _spara_korning(app_state, tenant_id, batch_id, k)
+
     async def spara() -> None:
         async with _korningslas(batch_id):
-            _resultat, k = await _las_korning(app_state, tenant_id, batch_id)
-            if not k:
-                return
-            k["efterkontroll"] = dict(forlopp)
-            await _spara_korning(app_state, tenant_id, batch_id, k)
+            resultat, k = await _las_korning(app_state, tenant_id, batch_id)
+            if k:
+                await skriv(k, resultat)
 
     try:
-        _resultat, k = await _las_korning(app_state, tenant_id, batch_id)
-        if not k:
-            return None
-        forlopp["fore_placering"] = _forlopp_fore(k)
-        rader = await _korningens_rader(storage, tenant_id, k)
-        forlopp["totalt"] = len(rader)
-        await spara()
-        budget = Budget(
-            sokningar=_heltal("EFTERKONTROLL_SOK_PER_KORNING", 20),
-            js_sidor=_heltal("EFTERKONTROLL_JS_PER_KORNING", 30),
-        )
+        async with _korningslas(batch_id):
+            resultat, k = await _las_korning(app_state, tenant_id, batch_id)
+            if not k:
+                return None
+            forlopp["fore_placering"] = _forlopp_fore(k)
+            rader = await _korningens_rader(storage, tenant_id, k)
+            forlopp["totalt"] = len(rader)
+            await skriv(k, resultat)
+        budget = budget_for_korning(batch_id)
         for typ, rad in rader:
             utfall = await kontrollera_rad(storage, tenant_id, rad, typ=typ, nar="efter_korning", budget=budget)
             forlopp["klara"] += 1
@@ -771,7 +824,14 @@ def starta_efter_korning(app_state: Any, tenant_id: str, k: dict[str, Any], batc
     if not any(r.get("spar") in ("ring", "ej_kvalificerad") for r in k.get("listspar") or []):
         return
     k["efterkontroll_startad"] = True
-    asyncio.create_task(svep_efter_korning(app_state, tenant_id, batch_id))
+    uppgift = asyncio.create_task(svep_efter_korning(app_state, tenant_id, batch_id))
+    # En referens tills uppgiften är klar: händelseloopen håller bara svaga.
+    _SVEP.add(uppgift)
+    uppgift.add_done_callback(_SVEP.discard)
+
+
+#: Svepen som pågår i den här processen.
+_SVEP: set[asyncio.Task] = set()
 
 
 # -- Det dagliga svepet --------------------------------------------------------------

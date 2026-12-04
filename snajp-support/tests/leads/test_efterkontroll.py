@@ -147,6 +147,225 @@ async def test_sokningens_fel_foljer_med_till_efterkontrollen(monkeypatch):
     assert fel is None and url and "elresurser.se" in url
 
 
+# -- Före placeringen (steg 4) -------------------------------------------------------
+
+
+def _svea_kandidat(**andring) -> dict:
+    from tests.leads.test_efterkontroll_smaratt import _svea
+
+    return _svea(**andring)
+
+
+def _korningens_nat(monkeypatch, fall_ut: dict, *, webbplats: str | None = "https://sveahus.se") -> PahittatNat:
+    """Körningens egen väg som före P8: registrets e-postdomän (sveahus.se)
+    och sedan inget; efterkontrollen får facitbolagets nät."""
+    from app.leads import discovery, webbsignal
+    from app.leads.sources import merinfo as m
+
+    async def _webbplats(k, *, betald=True, utom=frozenset()):
+        return webbplats if webbplats and webbplats not in utom else None
+
+    async def _mat(url):
+        return {"matt": True, "sidtext": "Sveahus bygger trygga hus i hela landet"}
+
+    async def _kontakt(webb, vd=None, **_k):
+        return None
+
+    nat = PahittatNat(fall_ut)
+    monkeypatch.setattr(m, "_webbplats", _webbplats)
+    monkeypatch.setattr(webbsignal, "mat_webbplats", _mat)
+    monkeypatch.setattr(discovery, "hamta_person_kontakt", _kontakt)
+    monkeypatch.setattr(efterkontroll, "standardnat", nat)
+    return nat
+
+
+async def test_svea_blir_iris_kandidat(monkeypatch):
+    """Planen avsnitt 4 rad 1: registret ger Svea Elresurser AB med
+    info@sveahus.se och telefon men ingen hemsida; sveahus.se fälls på namnet.
+    Efterkontrollen före placeringen hittar elresurser.se och adressen på
+    kontaktsidan, och bolaget blir Iris-kandidat i stället för ringbolag."""
+    from app.leads.sources import merinfo as m
+
+    _korningens_nat(monkeypatch, fall("svea_elresurser"))
+    listspar: list[dict] = []
+    ut = await m._komplettera([_svea_kandidat()], 1, lage="iris", puls=None, listspar=listspar)
+
+    assert listspar == []
+    [kandidat] = ut
+    assert (kandidat["website"], kandidat["contact_email"]) == ("https://elresurser.se", "info@sveahus.se")
+    assert kandidat["kontaktspar"]["nar"] == "fore_placering"
+    assert kandidat["kontaktspar"]["utfall"] == "mejl"
+
+
+async def test_utan_efterkontrollen_blir_svea_ringbolag_som_forut(monkeypatch):
+    from app.leads.sources import merinfo as m
+
+    nat = _korningens_nat(monkeypatch, fall("svea_elresurser"))
+    monkeypatch.setenv("LEADS_EFTERKONTROLL", "")
+    listspar: list[dict] = []
+    ut = await m._komplettera([_svea_kandidat()], 1, lage="iris", puls=None, listspar=listspar)
+    assert ut == [] and [r["spar"] for r in listspar] == ["ring"]
+    assert "kontaktspar" not in listspar[0]
+    assert nat.anrop["head"] == []
+
+
+async def test_ringraden_och_ej_kvalificerade_bar_sparet_till_lagringen(monkeypatch):
+    from app.api.leads import _spara_listspar
+    from app.leads.sources import merinfo as m
+    from app.storage.memory import MemoryStorage
+
+    _korningens_nat(monkeypatch, fall("ingenting"), webbplats=None)
+    listspar: list[dict] = []
+    kandidater = [
+        _svea_kandidat(company_name="Hagens Åkeri AB", orgnr="559900-1919", _epost=None),
+        _svea_kandidat(company_name="Byns Städ AB", orgnr="559900-2020", _epost=None, vd_namn=None),
+    ]
+    ut = await m._komplettera(kandidater, 2, lage="iris", puls=None, listspar=listspar)
+    assert ut == []
+    assert [r["spar"] for r in listspar] == ["ring", "ej_kvalificerad"]
+    assert all(r["kontaktspar"]["utfall"] == "ingen_sajt" for r in listspar)
+
+    tenant = "00000000-0000-4000-a000-0000000f0e02"
+    lager = MemoryStorage()
+    k = {"listspar": listspar, "is_test": False}
+    await _spara_listspar(lager, tenant, k)
+    [p] = await lager.list_prospects(tenant)
+    assert p["origin"] == "ring" and p["kontaktspar"]["nar"] == "fore_placering"
+    [item] = await lager.list_lead_list_items(tenant, k["listspar_lista"])
+    assert item["kontaktspar"]["utfall"] == "ingen_sajt"
+
+
+async def test_avvecklat_bolag_kastas_fore_placeringen(monkeypatch):
+    from app.leads.sources import merinfo as m
+
+    f = fall("avvecklat")
+    _korningens_nat(monkeypatch, f, webbplats=None)
+    listspar: list[dict] = []
+    kandidat = _svea_kandidat(**{k: v for k, v in f["kandidat"].items()}, _epost=None)
+    ut = await m._komplettera([kandidat], 1, lage="iris", puls=None, listspar=listspar)
+    assert ut == [] and listspar == []
+
+
+# -- Svepet efter körningen (steg 5) --------------------------------------------------
+
+
+async def _korning_med_listspar(storage, jobs, tid: str, listspar: list[dict]) -> tuple[str, dict]:
+    from types import SimpleNamespace
+
+    from app.api.leads import _spara_korning, _spara_listspar
+
+    state = SimpleNamespace(storage=storage, jobs=jobs)
+    batch = await jobs.create(tenant_id=tid, status="processing")
+    k = {"listspar": listspar, "is_test": False, "jobs": [], "klar": True}
+    await _spara_listspar(storage, tid, k)
+    await jobs.complete(batch, {"fase": "research", "jobs": [], "count": 0, "korning": k})
+    await _spara_korning(state, tid, batch, k)
+    return batch, k
+
+
+async def test_svepet_efter_korningen_skriver_sparet_och_forloppet(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api.leads import _utan_kandidater
+    from app.jobs.store import MemoryJobStore
+    from app.leads.sources import merinfo as m
+    from app.storage.memory import MemoryStorage
+
+    storage, jobs = MemoryStorage(), MemoryJobStore()
+    tenant = await storage.create_tenant(slug="ek-svep", name="Svep AB")
+    tid = tenant["id"]
+    # Rader utan spår: körningen gick innan efterkontrollen fanns, eller den var av.
+    listspar = [
+        m.ringrad(_svea_kandidat(), None),
+        m._listrad(_svea_kandidat(company_name="Byns Städ AB", orgnr="559900-2020", _epost=None), "Ingen namngiven VD"),
+    ]
+    batch, _k = await _korning_med_listspar(storage, jobs, tid, listspar)
+    monkeypatch.setattr(efterkontroll, "standardnat", PahittatNat(fall("svea_elresurser")))
+
+    forlopp = await efterkontroll.svep_efter_korning(SimpleNamespace(storage=storage, jobs=jobs), tid, batch)
+
+    assert forlopp["status"] == "klar" and (forlopp["totalt"], forlopp["klara"]) == (2, 2)
+    assert forlopp["hittade"]["mejl"] == 1
+    rad = await storage.get_leads_korning(tid, batch)
+    sparat = _utan_kandidater(rad)["korning"]["efterkontroll"]
+    assert sparat["status"] == "klar" and sparat["klar_at"]
+    # Regel 24: bolaget blir inget lead av sig självt; raden står kvar med fynden.
+    [p] = await storage.list_prospects(tid)
+    assert p["origin"] == "ring"
+    assert (p["website"], p["contact_email"]) == ("https://elresurser.se", "info@sveahus.se")
+    assert p["kontaktspar"]["nar"] == "efter_korning"
+    [item] = await storage.list_lead_list_items(tid, _k["listspar_lista"])
+    assert item["kontaktspar"]["utfall"] == "ingen_sajt"
+    # Registrets nummer utan VD skrivs aldrig på ej kvalificerade-raden (regel 5, 15).
+    assert item["contact_phone"] is None
+
+
+async def test_svepet_tar_inte_rader_som_redan_kontrollerats(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.jobs.store import MemoryJobStore
+    from app.leads.sources import merinfo as m
+    from app.storage.memory import MemoryStorage
+
+    storage, jobs = MemoryStorage(), MemoryJobStore()
+    tid = (await storage.create_tenant(slug="ek-svep2", name="Svep2 AB"))["id"]
+    hel = {"v": 1, "nar": "fore_placering", "utfall": "ingen_sajt", "steg": [], "stangt": [],
+           "kostnad": {"sokningar": 1, "js_sidor": 0}, "ofullstandig": False}
+    ofullstandig = {**hel, "stangt": [{"steg": "sokning", "skal": "tak"}], "ofullstandig": True}
+    listspar = [
+        m.ringrad(_svea_kandidat(kontaktspar=hel), None),
+        m.ringrad(_svea_kandidat(company_name="Hagens Åkeri AB", orgnr="559900-1919", kontaktspar=ofullstandig), None),
+    ]
+    batch, _k = await _korning_med_listspar(storage, jobs, tid, listspar)
+    nat = PahittatNat(fall("ingenting"))
+    monkeypatch.setattr(efterkontroll, "standardnat", nat)
+    forlopp = await efterkontroll.svep_efter_korning(SimpleNamespace(storage=storage, jobs=jobs), tid, batch)
+    assert (forlopp["totalt"], forlopp["klara"]) == (1, 1)
+    assert forlopp["fore_placering"]["provade"] == 2 and forlopp["fore_placering"]["sokningar"] == 2
+
+
+async def test_svepet_startas_en_gang_per_korning(monkeypatch):
+    import asyncio
+
+    startade: list[str] = []
+
+    async def svep(app_state, tenant_id, batch_id):
+        startade.append(batch_id)
+
+    monkeypatch.setattr(efterkontroll, "svep_efter_korning", svep)
+    k = {"listspar": [{"company_name": "Ett AB", "spar": "ring"}]}
+    efterkontroll.starta_efter_korning(None, "t", k, "b1")
+    efterkontroll.starta_efter_korning(None, "t", k, "b1")
+    await asyncio.sleep(0)
+    assert startade == ["b1"] and k["efterkontroll_startad"] is True
+    # Ingen rad att kontrollera, eller efterkontrollen av: inget svep.
+    efterkontroll.starta_efter_korning(None, "t", {"listspar": [{"spar": "prova_om"}]}, "b2")
+    monkeypatch.setenv("LEADS_EFTERKONTROLL", "")
+    efterkontroll.starta_efter_korning(None, "t", {"listspar": [{"spar": "ring"}]}, "b3")
+    await asyncio.sleep(0)
+    assert startade == ["b1"]
+
+
+def test_budgeten_delas_av_korningens_rundor():
+    import contextvars
+
+    from app.leads import sidhamtning
+
+    budget = efterkontroll.budget_for_korning("b1")
+    assert efterkontroll.budget_for_korning("b1") is budget
+    assert (budget.sokningar, budget.js_sidor) == (20, 30)
+
+    def i_rundan() -> None:
+        # Som api/leads._kor_sokrunda: rundans kontext bär körningens budget.
+        kontext = sidhamtning.starta(None, "t")
+        kontext.efterkontroll_budget = budget
+        assert efterkontroll.korningsbudget() is budget
+
+    # En egen kontext: rundans sidhämtningskontext får inte läcka till nästa test.
+    contextvars.copy_context().run(i_rundan)
+    assert sidhamtning.aktuell() is None
+
+
 def test_gissningarna():
     gissat = efterkontroll.gissade_adresser("Svea Elresurser AB", ["info@sveahus.se", "x@gmail.com"])
     assert gissat[0] == ("https://sveahus.se", False)
