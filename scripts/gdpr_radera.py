@@ -228,6 +228,9 @@ MANUELLT = [
     ("leads_job_ledger", f"prospect_id in ({_PROSPEKT})",
      "Jobbliggaren. prospect_id saknar främmande nyckel och blir hängande; korning kan bära namn."),
     ("trial_paminnelser", "skickad_till", "Provperiodspåminnelse till kontots adress. Hör till kontot (admin_cleanup)."),
+    ("kalenderkopplingar", "konto_epost",
+     "Användarens kopplade kalender (migration 181): kontots adress och krypterade nycklar. Hör till kontot: "
+     "raderas när användaren kopplar från, lämnar arbetsytan eller kontot raderas (kaskad från auth.users)."),
     ("platform_admin_bootstrap", "email", "Plattformsadmin. Hör till kontoflödet."),
     ("ss_customer_details", "faktureringsmejl", "Kundens faktureringsuppgifter. Avtal och fakturering — beslut per kund."),
     ("ss_mailboxes", "address", "Kundens kopplade brevlåda. Kopplas bort i kundens inställningar."),

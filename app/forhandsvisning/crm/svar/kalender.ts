@@ -1,6 +1,6 @@
 /**
  * Förhandsvisningens kalender (planen 2026-12-04, del H): `GET /api/snajp-support/kalender?fran=&till=`
- * i backendens form (snajp-support/app/kalender.py). Allt är påhittat och märkt som exempel här.
+ * i backendens form (snajp-support/app/kalender/vy.py). Allt är påhittat och märkt som exempel här.
  *
  * Posterna pekar på förhandsvisningens egna data, så att ett klick öppnar rätt panel:
  *

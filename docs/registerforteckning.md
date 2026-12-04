@@ -42,7 +42,7 @@ Det vi behandlar för vår egen räkning.
 | **Mottagare** | Railway (drift och databas, Amsterdam), GitHub (synken från produktion till testmiljö bär produktionens persondata), Supabase (historiska uppgifter tills det gamla projektet raderats) |
 | **Tredjelandsöverföring** | Databasen ligger i EU. Railway och GitHub är amerikanska bolag: Railway enligt DPA (DPF, annars SCC) när den är signerad; GitHub utan avtalad mekanism. Se tabellen överst |
 | **Lagringstid** | **[fylls i — förslag: raderas X månader efter att avtalet upphört]** |
-| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text |
+| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4 |
 
 ### A2. Utgående försäljning (våra egna kallmejl)
 
@@ -117,6 +117,24 @@ kundens** — se de sex spärrarna i `snajp-support/app/leads/send_guard.py`.
 | **Kategorier av uppgifter** | Det som står på underlaget: motpart, belopp, datum. Kan innehålla personnamn |
 | **Särskilt** | **Originalfilen lagras inte.** Bara en sha256-summa sparas — se `db/migrations/045_bookkeeping.sql`. En fil vi inte har kan inte läcka och behöver ingen gallring |
 | **Var i systemet** | `bk_underlag` |
+
+### B4. Kalenderkopplingen (byggd 2026-12-05, inte i drift)
+
+Planen 2026-12-04, del F. Byggd och prövad mot en påhittad leverantör, inte mot
+Microsoft eller Google. Ingen kund kan koppla förrän apparna finns hos
+leverantörerna och klienterna satts i backendens miljö (`DEPLOY.md`).
+
+| | |
+|---|---|
+| **Personuppgiftsansvarig** | Kunden (mötena bokas för kundens försäljning). **[fylls i: bekräftas i PUB-avtalet, Bilaga 3]** |
+| **Ändamål** | Låta Iris föreslå tider då användaren är ledig, och skapa ett bekräftat möte med ett lead i användarens egen kalender med inbjudan till leadet |
+| **Kategorier av registrerade** | Kundens användare (kalenderns ägare); leadets kontaktperson (deltagare i mötet Snajp skapar) |
+| **Kategorier av uppgifter** | Användarens kalenderkontos adress; nycklarna till kalendern (krypterade); när användaren är upptagen, som tidsintervall (läses vid användning, lagras inte); de möten Snajp skapat: tid, länk, deltagarens namn och adress, och om deltagaren tackat ja eller nej. **Inte**: ämnen, deltagare eller text i användarens andra möten |
+| **Mottagare (underbiträden)** | Microsoft (Microsoft Graph) eller Google (Google Calendar API), efter användarens val; Railway (databas). Inget ur kalendern skickas till en språkmodell |
+| **Tredjelandsöverföring** | Microsoft och Google är amerikanska bolag. **[fylls i: mekanism ur respektive avtal, och om kundens egen Microsoft- eller Google-avtal täcker kalendern]** |
+| **Lagringstid** | Nycklarna och kontots adress tills användaren kopplar från, lämnar arbetsytan eller kontot raderas. Mötet som post enligt B2 |
+| **Var i systemet** | `kalenderkopplingar`, `kalender_tillstand` (migration 181), `lead_moten.extern_leverantor`/`extern_id`/`plats`, `kalender_utskick` (migration 182). Koden: `snajp-support/app/kalender/` |
+| **Säkerhetsåtgärder** | Nycklarna krypteras med INTEGRATION_NYCKEL och loggas aldrig (testat). Snävaste behörigheterna (Google `calendar.events.owned` och `calendar.freebusy`; Microsoft `Calendars.ReadWrite` och `offline_access`). Ingen synk till development. Inbjudan går genom samma spärrar som ett utskick (testläget, Kontakta inte, begränsad behandling, spegelmarkören) |
 
 ---
 

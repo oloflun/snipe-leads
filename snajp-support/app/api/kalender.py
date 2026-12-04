@@ -5,7 +5,7 @@ Vyn Kalender syns för den som har Leads eller tillägget Snajp CRM (antagande
 arbetsytan har det de kommer ifrån, och en arbetsyta med inget av dem får 404,
 som en yta man inte har (deps.require_bookkeeping_tenant).
 
-Logiken står i app/kalender.py. Ingenting lagras.
+Logiken står i app/kalender/vy.py. Ingenting lagras.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .. import kalender
+from ..kalender import vy as kalender
 from ..crm import tillgang
 from .deps import require_tenant
 

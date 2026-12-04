@@ -720,6 +720,20 @@ class Settings(BaseSettings):
     # app/integrationer/hemligheter.py) — hellre ett tydligt fel vid
     # konfigureringen än en klartextnyckel i databasen.
     integration_nyckel: str = ""
+    # Kalenderkopplingen (planen 2026-12-04, del F, app/kalender/). Klienterna
+    # hos Microsoft (Entra) och Google (Cloud) för BACKENDENS del av flödet:
+    # bytet av kod mot nycklar och förnyelsen. Hemligheterna finns bara här,
+    # aldrig i webben (DEPLOY.md § Kalenderkopplingen). Tomt id = leverantören
+    # erbjuds inte. Återanropet är PUBLIK_BAS_URL + /api/kalender/aterkomst/<leverantör>.
+    kalender_microsoft_klient_id: str = ""
+    kalender_microsoft_klienthemlighet: str = ""
+    kalender_google_klient_id: str = ""
+    kalender_google_klienthemlighet: str = ""
+    # Den påhittade leverantören (app/kalender/pahittad.py): lokalt och i
+    # testsviten ("1" eller "true"). Gäller aldrig i en miljö med riktig
+    # kunddata, vad som än står här. Text och inte bool, så att ett tomt värde
+    # (testsvitens conftest) betyder av i stället för ett startfel.
+    kalender_pahittad: str = ""
     # Den här tjänstens EGEN publika adress — dit Meta, Slack och Microsoft
     # skickar kanalernas webhooks (app/api/kanaler.py). Railway sätter
     # RAILWAY_PUBLIC_DOMAIN själv; API_PUBLIK_URL vinner om den är satt.

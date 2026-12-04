@@ -35,7 +35,9 @@ from .base import (
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
+    KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
+    kontrollera_kalenderkoppling,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
@@ -2561,6 +2563,136 @@ class PostgresStorage:
                 "update outreach_messages set mote_data = $3::jsonb where tenant_id = $1 and id = $2",
                 tenant_id, message_id, json.dumps(data, ensure_ascii=False, default=str) if data else None,
             )
+
+    # -- Kalenderkopplingen (migration 181) ------------------------------------
+
+    async def spara_kalendertillstand(
+        self,
+        tenant_id: str,
+        *,
+        nonce: str,
+        user_id: str,
+        leverantor: str,
+        verifierare: str,
+        giltig_till: Any,
+    ) -> None:
+        if leverantor not in KALENDERLEVERANTORER:
+            raise ValueError(f"leverantor={leverantor!r} bryter mot checken (181).")
+        async with self._scoped(tenant_id) as conn:
+            # Gamla, aldrig använda tillstånd städas i samma steg.
+            await conn.execute("delete from kalender_tillstand where tenant_id = $1 and giltig_till < now()", tenant_id)
+            await conn.execute(
+                """
+                insert into kalender_tillstand (nonce, tenant_id, user_id, leverantor, verifierare, giltig_till)
+                values ($1, $2, $3::uuid, $4, $5, $6)
+                """,
+                nonce, tenant_id, user_id, leverantor, verifierare, giltig_till,
+            )
+
+    async def ta_kalendertillstand(self, tenant_id: str, nonce: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "delete from kalender_tillstand where tenant_id = $1 and nonce = $2 returning *", tenant_id, nonce
+            )
+        return _row(record)
+
+    async def spara_kalenderkoppling(
+        self,
+        tenant_id: str,
+        *,
+        user_id: str,
+        leverantor: str,
+        konto_epost: str | None,
+        behorigheter: list[str],
+        nycklar: str,
+        atkomst_giltig_till: Any,
+    ) -> dict[str, Any]:
+        varden = kontrollera_kalenderkoppling({
+            "leverantor": leverantor, "konto_epost": konto_epost, "behorigheter": behorigheter,
+            "nycklar": nycklar, "atkomst_giltig_till": atkomst_giltig_till,
+        })
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                insert into kalenderkopplingar
+                  (tenant_id, user_id, leverantor, konto_epost, behorigheter, nycklar, atkomst_giltig_till)
+                values ($1, $2::uuid, $3, $4, $5::text[], $6, $7)
+                on conflict (user_id, leverantor) do update
+                  set konto_epost = excluded.konto_epost, behorigheter = excluded.behorigheter,
+                      nycklar = excluded.nycklar, atkomst_giltig_till = excluded.atkomst_giltig_till,
+                      lage = 'aktiv', senaste_fel = null, fornyas_till = null, updated_at = now()
+                  where kalenderkopplingar.tenant_id = excluded.tenant_id
+                returning *
+                """,
+                tenant_id, user_id, varden["leverantor"], varden["konto_epost"], varden["behorigheter"],
+                varden["nycklar"], varden["atkomst_giltig_till"],
+            )
+        if record is None:
+            raise ValueError("Användaren har kopplingen hos en annan kund (181, unik per användare).")
+        return _row(record)
+
+    async def get_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from kalenderkopplingar where tenant_id = $1 and id = $2::uuid", tenant_id, koppling_id
+            )
+        return _row(record)
+
+    async def list_kalenderkopplingar(
+        self, tenant_id: str, *, user_id: str | None = None, lage: str | None = None
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select * from kalenderkopplingar
+                 where tenant_id = $1
+                   and ($2::uuid is null or user_id = $2::uuid)
+                   and ($3::text is null or lage = $3::text)
+                 order by created_at, id
+                """,
+                tenant_id, user_id, lage,
+            )
+        return [_row(r) for r in records]
+
+    async def uppdatera_kalenderkoppling(
+        self, tenant_id: str, koppling_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        varden = kontrollera_kalenderkoppling(dict(falt))
+        varden.pop("leverantor", None)
+        if not varden:
+            return await self.get_kalenderkoppling(tenant_id, koppling_id)
+        satt = ", ".join(
+            f"{k} = ${i}::text[]" if k == "behorigheter" else f"{k} = ${i}" for i, k in enumerate(varden, start=3)
+        )
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                f"update kalenderkopplingar set {satt}, updated_at = now() "
+                "where tenant_id = $1 and id = $2::uuid returning *",
+                tenant_id, koppling_id, *varden.values(),
+            )
+        return _row(record)
+
+    async def las_kalenderkoppling_for_fornyelse(
+        self, tenant_id: str, koppling_id: str, *, nu: Any, till: Any
+    ) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                update kalenderkopplingar set fornyas_till = $4
+                 where tenant_id = $1 and id = $2::uuid
+                   and (fornyas_till is null or fornyas_till <= $3)
+                returning *
+                """,
+                tenant_id, koppling_id, nu, till,
+            )
+        return _row(record)
+
+    async def radera_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> bool:
+        async with self._scoped(tenant_id) as conn:
+            resultat = await conn.execute(
+                "delete from kalenderkopplingar where tenant_id = $1 and id = $2::uuid", tenant_id, koppling_id
+            )
+        return resultat.split()[-1] != "0"
 
     async def logga_handelse(
         self,

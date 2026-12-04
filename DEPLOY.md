@@ -487,6 +487,33 @@ glömmer. Följden är i värsta fall ett extra mejl, aldrig ett uteblivet — o
 två ställen där dubbletter annars skulle bli många dedupliceras dessutom mot
 databasen.
 
+## Kalenderkopplingen (Microsoft 365 och Google) ▸ Anton
+
+Byggd 2026-12-05 (planen 2026-12-04, del F) och prövad mot en påhittad
+leverantör, **inte mot Microsoft eller Google**. Ingen leverantör erbjuds förrän
+dess klient är satt på **backendens** tjänst (`api`) i miljön. Webben behöver
+inga av dem: klienthemligheten finns bara i backenden.
+
+| Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
+|---|---|---|
+| `KALENDER_MICROSOFT_KLIENT_ID` | Appregistreringens Application (client) ID | Entra, appregistreringen för flera organisationer (`docs/kalender/verifiering/checklista-microsoft.md`) |
+| `KALENDER_MICROSOFT_KLIENTHEMLIGHET` | En klienthemlighet för backenden | Samma appregistrering, Certificates & secrets |
+| `KALENDER_GOOGLE_KLIENT_ID` | OAuth-klientens id (typ Web application, backenden) | Google Cloud, Credentials (`docs/kalender/verifiering/checklista-google.md`) |
+| `KALENDER_GOOGLE_KLIENTHEMLIGHET` | Klientens hemlighet | Samma klient |
+| `KALENDER_PAHITTAD` | `1` lokalt för den påhittade leverantören | Gäller aldrig där riktig kunddata finns (`har_riktig_kunddata`), vad som än står |
+
+Förutsättningar som redan ska finnas: `INTEGRATION_NYCKEL` (krypterar nycklarna;
+utan den svarar kopplingen 503 i en miljö med riktig data) och `PUBLIK_BAS_URL`
+(återanropet byggs av den: `PUBLIK_BAS_URL` + `/api/kalender/aterkomst/microsoft`
+respektive `/google`; samma adress registreras hos leverantören).
+
+Development speglar produktionen: där kopplas aldrig en riktig kalender, och
+spegelmarkören stoppar varje inbjudan (`kalender/utskick.py`). Prova flödet
+lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
+
+Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
+utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

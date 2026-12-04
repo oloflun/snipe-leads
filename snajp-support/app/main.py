@@ -44,6 +44,7 @@ from .api import (
     inbox,
     integrationer,
     kalender,
+    kalenderkoppling,
     kanaler,
     kb,
     kunskap_v1,
@@ -496,6 +497,8 @@ app.include_router(leads_suite.router)
 app.include_router(leads_konversationer.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
 app.include_router(kalender.router)
+# Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F).
+app.include_router(kalenderkoppling.router)
 # Uppföljningarna för sig och bolagssökningen; se api/leads_uppfoljningar.py.
 app.include_router(leads_uppfoljningar.router)
 # Frågan om autopiloten efter tre godkända utkast; se api/leads_autopilot.py.

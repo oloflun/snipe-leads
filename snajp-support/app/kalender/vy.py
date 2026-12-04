@@ -1,4 +1,7 @@
-"""Kalendern: det som har en tid, på samma tidslinje (planen 2026-12-04, del H).
+"""Kalendervyn: det som har en tid, på samma tidslinje (planen 2026-12-04, del H).
+
+Låg förut i app/kalender.py. Flyttad hit när kalenderkopplingen (del F) gjorde
+`app/kalender/` till ett paket.
 
 En läsande väg och inget annat. Ingenting lagras här: posterna komponeras vid
 läsning ur källorna, som postens tidslinje (app/crm/tidslinje.py), och en post
@@ -146,8 +149,8 @@ async def _samtal(storage: Any, tenant_id: str, fran: date, till: date, sedda: s
     """Samtalens återkomster: återkopplingen och ringlistan, bara de där någon
     bett oss ringa en viss dag (utfallet Återkom). Raden skärs ned till id,
     namn och dag."""
-    from .api.leads_suite import _samtalsunderlag
-    from .leads import samtal
+    from ..api.leads_suite import _samtalsunderlag
+    from ..leads import samtal
 
     prospekter, alla_samtal, forsta, aterkom, sparrar = await _samtalsunderlag(storage, tenant_id)
     idag = datetime.now(timezone.utc).date()
@@ -164,7 +167,7 @@ async def _samtal(storage: Any, tenant_id: str, fran: date, till: date, sedda: s
 
 
 async def _crmuppgifter(storage: Any, tenant_id: str, fran: date, till: date, zon: Any) -> list[dict[str, Any]]:
-    from .crm import lagring
+    from ..crm import lagring
 
     slutet = datetime.combine(till + timedelta(days=1), time.min, tzinfo=zon)
     rader, _ = await lagring.lista_poster(storage, tenant_id, "uppgift", limit=500, ordning="forfaller",
@@ -184,7 +187,7 @@ async def poster(storage: Any, tenant_id: str, fran: date, till: date, *, leads:
     """Kalenderns poster för dagarna `fran` till och med `till`, i tidsordning
     (heldagsposter först på sin dag). `leads` och `crm` säger vilka källor
     arbetsytan har."""
-    from .leads import moten
+    from ..leads import moten
 
     fran, till = intervall(fran, till)
     installningar = moten.installningar_ur(await storage.get_agent_settings(tenant_id, agent_type="leads"))

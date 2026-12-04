@@ -128,6 +128,24 @@ _TEXT = {
     },
 }
 
+#: Besked om användarens EGEN koppling (planen 2026-12-04, del F steg 5). Inte ett
+#: val under Notiser: det gäller något bara användaren kan göra, och går till
+#: just den användaren (`skicka_till_anvandare`).
+TJANSTEHANDELSER: tuple[str, ...] = ("kalender",)
+
+_TJANSTETEXT = {
+    "kalender": {
+        "sv": ("Koppla om din kalender",
+               "Snajp kommer inte längre åt din kalender. Det händer när åtkomsten tagits bort hos "
+               "Microsoft eller Google, eller när den gått ut. Tills du kopplar om skapas inga möten i "
+               "din kalender, och kalenderfilen i bekräftelsemejlet gäller som förut."),
+        "en": ("Reconnect your calendar",
+               "Snajp can no longer reach your calendar. This happens when access was removed at "
+               "Microsoft or Google, or when it expired. Until you reconnect, no meetings are created in "
+               "your calendar, and the calendar file in the confirmation email works as before."),
+    },
+}
+
 _SAMLAT = {
     "sv": ("Fler saker väntar på er",
            "Flera saker väntar på er i Snajp. För att inte fylla er inkorg skickar vi inga "
@@ -302,6 +320,70 @@ async def skicka_kundnotis(
     return skickade
 
 
+async def skicka_till_anvandare(
+    storage: Any,
+    tenant_id: str,
+    *,
+    user_id: str,
+    handelse: str,
+    objekt: str,
+    vag: str = "",
+    provider: Any = None,
+) -> bool:
+    """Ett besked till EN användare om något bara hen kan göra (TJANSTEHANDELSER),
+    oavsett valen under Notiser. Samma dubblettspärr och märkning som
+    `skicka_kundnotis`, och inget går ut från en spegel. Kastar aldrig;
+    True när mejlet gick iväg."""
+    if handelse not in TJANSTEHANDELSER or not str(objekt or "").strip():
+        logger.warning("Besked med okänd händelse %r eller utan objekt hoppades över.", handelse)
+        return False
+    objekt = str(objekt)[:200]
+    try:
+        if await storage.spegel_info():
+            return False
+        mottagare = next(
+            (m for m in await storage.list_notismottagare(tenant_id) if str(m.get("user_id")) == str(user_id)), None
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte läsa mottagaren av beskedet hos %s", tenant_id)
+        return False
+    adress = str((mottagare or {}).get("email") or "").strip()
+    if "@" not in adress:
+        return False
+    sprak = sprak_for((mottagare or {}).get("locale"))
+    rubrik, brod = _TJANSTETEXT[handelse][sprak]
+    rader = [AVSANDARRAD[sprak], "", brod]
+    lank = _lank(vag)
+    if lank:
+        rader += ["", ("Öppna i Snajp: " if sprak == "sv" else "Open in Snajp: ") + lank]
+    notis = Kundnotis(amne=f"{AMNESMARKOR} {rubrik}", text="\n".join(rader))
+    try:
+        notis_id = await storage.reservera_notis(tenant_id, user_id=str(user_id), handelse=handelse, objekt=objekt)
+    except Exception:  # noqa: BLE001
+        logger.exception("Beskedet %s kunde inte bokas", handelse)
+        return False
+    if notis_id is None:
+        return False
+    if provider is None:
+        from ..leads.send_provider import get_send_provider
+
+        provider = get_send_provider()
+    try:
+        await _skicka(provider, adress, notis, handelse)
+    except Exception as fel:  # noqa: BLE001
+        logger.warning("Beskedet %s gick inte att skicka (%s)", handelse, type(fel).__name__)
+        try:
+            await storage.slapp_notis(tenant_id, notis_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("Bokningen av beskedet kunde inte släppas")
+        return False
+    try:
+        await storage.satt_notis_utfall(tenant_id, notis_id, "skickad")
+    except Exception:  # noqa: BLE001
+        logger.exception("Utfallet av beskedet kunde inte sparas")
+    return True
+
+
 __all__ = [
     "AMNESMARKOR",
     "AVSANDARRAD",
@@ -310,10 +392,12 @@ __all__ = [
     "STANDARD_EPOST",
     "STANDARD_HANDELSER",
     "TAK_PER_TIMME",
+    "TJANSTEHANDELSER",
     "Kundnotis",
     "ar_kundnotis",
     "bygg_notis",
     "skicka_kundnotis",
+    "skicka_till_anvandare",
     "sprak_for",
     "vill_ha",
 ]

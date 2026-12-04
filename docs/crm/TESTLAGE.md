@@ -119,6 +119,8 @@ och `send_guard_skal_en`) och syns i granskningskön.
 | CRM-API:ts webhookleveranser (utgående anrop) | `app/crm/webhooks.py:289` (`leverera_for_kund`): i testläge stoppas varje leverans som tas (status `misslyckad`, skälet `testlage.WEBHOOK_SKAL` i leveransloggen). När läget lyfts stoppas de som väntar (`webhooks.stoppa_vantande`, anropad FÖRE lyftet sparas; går det inte lyfts inte läget). Inget från testläget går alltså ut av sig självt; Skicka om är det nya ja:et. |
 | Egen sändningsdomän (Resend): registrera, verifiera | `app/api/sending_domains_api.py:12`, `:19` |
 | Chattwidgeten på kundens sajt och kundens chattlänkar | `app/api/chat.py:453` |
+| Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F): starta kopplingen och återanropet | `app/api/kalenderkoppling.py` (`Depends(testlage.sparr)` på `/api/kalender/kopplingar/{leverantör}/start` och `/aterkomst`). Ytan Inställningar › Kalender är låst med förklaring. Frånkopplingen har ingen spärr: den minskar alltid åtkomsten |
+| Kalenderinbjudan, flytt och avbokning i värdens kalender (del F steg 7) | `app/kalender/utskick.py` (`behandla_kon`): posten i `kalender_utskick` stoppas med regeln `testlage` och går inte ut när läget lyfts (en ny bekräftelse krävs). Spegelmarkören stoppar likadant (regeln `spegel`) |
 | Spårad webbplatslänk (tillägget `webblank`): spara adressen, provlänken | `app/api/leads.py` (`webblank_grind`, i `put_leads_erbjudanden` och `post_leads_webblank_prov`; att ta bort adressen går alltid) |
 
 **CRM-API:ts ordning.** Spärren ligger sist i `crm_v1.kraev(omfång, testlage=True)`

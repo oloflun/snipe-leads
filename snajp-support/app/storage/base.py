@@ -975,6 +975,71 @@ class Storage(Protocol):
         migration 179), som data bredvid texten. Läses när mejlet skickas."""
         ...
 
+    # -- Kalenderkopplingen (migration 181, planen 2026-12-04 del F) --------
+    #
+    # Bara app/kalender/ läser och skriver de här. Nycklarna lagras krypterade
+    # (`nycklar`, Fernet med INTEGRATION_NYCKEL) och lagringen ser dem aldrig i
+    # klartext.
+
+    async def spara_kalendertillstand(
+        self,
+        tenant_id: str,
+        *,
+        nonce: str,
+        user_id: str,
+        leverantor: str,
+        verifierare: str,
+        giltig_till: Any,
+    ) -> None:
+        """Ett påbörjat inloggningsflöde. `verifierare` är krypterad."""
+        ...
+
+    async def ta_kalendertillstand(self, tenant_id: str, nonce: str) -> dict[str, Any] | None:
+        """Läser OCH tar bort tillståndet i ett steg, så att det aldrig går att
+        använda två gånger. None när det inte finns (redan använt)."""
+        ...
+
+    async def spara_kalenderkoppling(
+        self,
+        tenant_id: str,
+        *,
+        user_id: str,
+        leverantor: str,
+        konto_epost: str | None,
+        behorigheter: list[str],
+        nycklar: str,
+        atkomst_giltig_till: Any,
+    ) -> dict[str, Any]:
+        """Kopplar (eller kopplar om) användarens kalender hos leverantören.
+        En befintlig rad för samma användare och leverantör får nya nycklar,
+        läget aktiv och inget fel; dess id står kvar."""
+        ...
+
+    async def get_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> dict[str, Any] | None: ...
+
+    async def list_kalenderkopplingar(
+        self, tenant_id: str, *, user_id: str | None = None, lage: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Kundens kopplingar, äldst först."""
+        ...
+
+    async def uppdatera_kalenderkoppling(
+        self, tenant_id: str, koppling_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Skriver fälten i KALENDERKOPPLINGSFALT och updated_at i ETT steg:
+        en förnyelse sparar den nya förnyelsenyckeln, åtkomstnyckeln och
+        släppt lås tillsammans."""
+        ...
+
+    async def las_kalenderkoppling_for_fornyelse(
+        self, tenant_id: str, koppling_id: str, *, nu: Any, till: Any
+    ) -> dict[str, Any] | None:
+        """Tar förnyelselåset (`fornyas_till`) om det är fritt eller har gått
+        ut, och returnerar raden. None när någon annan håller det."""
+        ...
+
+    async def radera_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> bool: ...
+
     # -- Iris-konversationer (migration 149) --------------------------------
 
     async def logga_handelse(
@@ -3025,6 +3090,34 @@ def kontrollera_motestid(*, riktning: str, slag: str, start_at: Any, slut_at: An
         raise ValueError(f"riktning={riktning!r}/slag={slag!r}/lage={lage!r} bryter mot checken (179).")
     if slut_at <= start_at:
         raise ValueError("Tidens slut ligger före starten (179).")
+
+
+#: Kalenderkopplingen (migration 181, check-villkoren).
+KALENDERLEVERANTORER = ("microsoft", "google", "pahittad")
+KALENDERKOPPLINGSLAGEN = ("aktiv", "behover_kopplas_om", "frankopplad")
+#: Kolumnerna i kalenderkopplingar som går att skriva efter kopplingen.
+KALENDERKOPPLINGSFALT = (
+    "konto_epost", "behorigheter", "nycklar", "atkomst_giltig_till", "lage", "senaste_fel", "fornyas_till",
+)
+
+
+def kontrollera_kalenderkoppling(falt: dict[str, Any]) -> dict[str, Any]:
+    """Prövar fälten mot migration 181 i båda lagringarna. Kastar ValueError."""
+    okanda = set(falt) - set(KALENDERKOPPLINGSFALT) - {"leverantor"}
+    if okanda:
+        raise ValueError(f"Okända fält på kalenderkopplingen: {sorted(okanda)}")
+    if "leverantor" in falt and falt["leverantor"] not in KALENDERLEVERANTORER:
+        raise ValueError(f"leverantor={falt['leverantor']!r} bryter mot checken (181).")
+    if "lage" in falt and falt["lage"] not in KALENDERKOPPLINGSLAGEN:
+        raise ValueError(f"lage={falt['lage']!r} bryter mot checken (181).")
+    ut = dict(falt)
+    if "konto_epost" in ut:
+        ut["konto_epost"] = (str(ut["konto_epost"] or "")).strip()[:320] or None
+    if "senaste_fel" in ut and ut["senaste_fel"] is not None:
+        ut["senaste_fel"] = str(ut["senaste_fel"])[:300]
+    if "behorigheter" in ut:
+        ut["behorigheter"] = [str(b) for b in (ut["behorigheter"] or [])]
+    return ut
 
 
 def giltigt_message_id(varde: object) -> str | None:

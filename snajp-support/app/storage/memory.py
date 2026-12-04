@@ -36,7 +36,9 @@ from .base import (
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
+    KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
+    kontrollera_kalenderkoppling,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
@@ -238,6 +240,10 @@ class MemoryStorage:
         # Mötet som post och förhandlingen om tid (migration 179).
         self.lead_moten: list[dict[str, Any]] = []
         self.lead_mote_tider: list[dict[str, Any]] = []
+        # Kalenderkopplingen (migration 181) och sändkön för kalenderinbjudningar (182).
+        self.kalenderkopplingar: list[dict[str, Any]] = []
+        self.kalender_tillstand: dict[str, dict[str, Any]] = {}
+        self.kalender_utskick: list[dict[str, Any]] = []
         self.lead_uppgifter: list[dict[str, Any]] = []
         self.prospect_status_logg: list[dict[str, Any]] = []
         self.lead_vyer: list[dict[str, Any]] = []
@@ -657,8 +663,8 @@ class MemoryStorage:
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
     ) -> str | None:
-        if handelse not in ("lead", "escalation", "meeting", "account_mail"):
-            raise ValueError(f"handelse={handelse!r} bryter mot notis_utskick-checken (176).")
+        if handelse not in ("lead", "escalation", "meeting", "account_mail", "kalender"):
+            raise ValueError(f"handelse={handelse!r} bryter mot notis_utskick-checken (176, 181).")
         if not 1 <= len(objekt) <= 200:
             raise ValueError("objekt ska vara 1 till 200 tecken (176).")
         nyckel = (tenant_id, user_id, handelse, objekt)
@@ -1913,6 +1919,113 @@ class MemoryStorage:
         for m in self.outreach_messages.get(tenant_id, []):
             if m["id"] == message_id:
                 m["mote_data"] = dict(data) if data else None
+
+    # -- Kalenderkopplingen (migration 181) ------------------------------------
+
+    async def spara_kalendertillstand(
+        self,
+        tenant_id: str,
+        *,
+        nonce: str,
+        user_id: str,
+        leverantor: str,
+        verifierare: str,
+        giltig_till: Any,
+    ) -> None:
+        if leverantor not in KALENDERLEVERANTORER:
+            raise ValueError(f"leverantor={leverantor!r} bryter mot checken (181).")
+        if not 16 <= len(nonce) <= 128:
+            raise ValueError("nonce ska vara 16 till 128 tecken (181).")
+        if nonce in self.kalender_tillstand:
+            raise ValueError("Tillståndet finns redan (181, primärnyckeln).")
+        self.kalender_tillstand[nonce] = {
+            "nonce": nonce, "tenant_id": tenant_id, "user_id": user_id, "leverantor": leverantor,
+            "verifierare": verifierare, "giltig_till": giltig_till, "created_at": _now(),
+        }
+
+    async def ta_kalendertillstand(self, tenant_id: str, nonce: str) -> dict[str, Any] | None:
+        rad = self.kalender_tillstand.get(nonce)
+        if rad is None or rad["tenant_id"] != tenant_id:
+            return None
+        return dict(self.kalender_tillstand.pop(nonce))
+
+    async def spara_kalenderkoppling(
+        self,
+        tenant_id: str,
+        *,
+        user_id: str,
+        leverantor: str,
+        konto_epost: str | None,
+        behorigheter: list[str],
+        nycklar: str,
+        atkomst_giltig_till: Any,
+    ) -> dict[str, Any]:
+        varden = kontrollera_kalenderkoppling({
+            "leverantor": leverantor, "konto_epost": konto_epost, "behorigheter": behorigheter,
+            "nycklar": nycklar, "atkomst_giltig_till": atkomst_giltig_till,
+        })
+        nu = _now()
+        befintlig = next(
+            (k for k in self.kalenderkopplingar if k["user_id"] == user_id and k["leverantor"] == leverantor), None
+        )
+        if befintlig is not None:
+            if befintlig["tenant_id"] != tenant_id:
+                raise ValueError("Användaren har kopplingen hos en annan kund (181, unik per användare).")
+            befintlig.update({**varden, "lage": "aktiv", "senaste_fel": None, "fornyas_till": None, "updated_at": nu})
+            return dict(befintlig)
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "user_id": user_id, **varden,
+            "lage": "aktiv", "senaste_fel": None, "fornyas_till": None, "created_at": nu, "updated_at": nu,
+        }
+        self.kalenderkopplingar.append(rad)
+        return dict(rad)
+
+    async def get_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> dict[str, Any] | None:
+        rad = next(
+            (k for k in self.kalenderkopplingar if k["tenant_id"] == tenant_id and k["id"] == koppling_id), None
+        )
+        return dict(rad) if rad else None
+
+    async def list_kalenderkopplingar(
+        self, tenant_id: str, *, user_id: str | None = None, lage: str | None = None
+    ) -> list[dict[str, Any]]:
+        return [
+            dict(k) for k in sorted(self.kalenderkopplingar, key=lambda k: k["created_at"])
+            if k["tenant_id"] == tenant_id
+            and (user_id is None or k["user_id"] == user_id)
+            and (lage is None or k["lage"] == lage)
+        ]
+
+    async def uppdatera_kalenderkoppling(
+        self, tenant_id: str, koppling_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        varden = kontrollera_kalenderkoppling(dict(falt))
+        varden.pop("leverantor", None)
+        rad = next(
+            (k for k in self.kalenderkopplingar if k["tenant_id"] == tenant_id and k["id"] == koppling_id), None
+        )
+        if rad is None:
+            return None
+        rad.update({**varden, "updated_at": _now()})
+        return dict(rad)
+
+    async def las_kalenderkoppling_for_fornyelse(
+        self, tenant_id: str, koppling_id: str, *, nu: Any, till: Any
+    ) -> dict[str, Any] | None:
+        rad = next(
+            (k for k in self.kalenderkopplingar if k["tenant_id"] == tenant_id and k["id"] == koppling_id), None
+        )
+        if rad is None or (rad.get("fornyas_till") is not None and rad["fornyas_till"] > nu):
+            return None
+        rad["fornyas_till"] = till
+        return dict(rad)
+
+    async def radera_kalenderkoppling(self, tenant_id: str, koppling_id: str) -> bool:
+        fore = len(self.kalenderkopplingar)
+        self.kalenderkopplingar = [
+            k for k in self.kalenderkopplingar if not (k["tenant_id"] == tenant_id and k["id"] == koppling_id)
+        ]
+        return len(self.kalenderkopplingar) < fore
 
     # -- Iris-konversationer (migration 149) --------------------------------
 

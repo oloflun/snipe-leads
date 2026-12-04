@@ -1,6 +1,6 @@
 /**
  * Kalendern (planen 2026-12-04, del H): kontraktet med `GET /api/kalender`
- * (snajp-support/app/kalender.py) och logiken bakom vyn, utan React, så att
+ * (snajp-support/app/kalender/vy.py) och logiken bakom vyn, utan React, så att
  * den går att köra under `node --test`.
  *
  * Posterna lagras inte: de läses ur mötena, uppgifterna, återkomdatumen och
