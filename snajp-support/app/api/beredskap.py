@@ -4,6 +4,8 @@
   (app/leads/beredskap.py). Kom igång, Godkänn-knappen och felraden läser den.
 * `GET`/`PUT /api/kunduppgifter`: kundens egna uppgifter i utskicken
   (företagsnamn, org.nr, företagsadress, policylänk), Inställningar › Företaget.
+* `POST /api/kunduppgifter/policylank`: uppstarten letar upp policylänken på
+  kundens webbplats och fyller fältet när det är tomt (app/leads/policylank.py).
 
 Kundens nyckel (`require_tenant`). Läsrollen stoppas i Next-proxyn; ett
 kundbesök (`is_test`, som proxyn lägger på) får läsa men aldrig skriva: det
@@ -12,6 +14,7 @@ hade varit plattformsadminens egna ord i kundens utskick.
 
 from __future__ import annotations
 
+import asyncio
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -20,7 +23,7 @@ from .. import testlage
 from ..leads import orgnr as orgnr_mod
 from ..leads.beredskap import utskicksberedskap
 from .deps import require_tenant
-from .schemas import KunduppgifterRequest
+from .schemas import KunduppgifterRequest, PolicylankRequest
 
 router = APIRouter()
 
@@ -41,6 +44,11 @@ _FEL: dict[str, tuple[int, str, str]] = {
         422,
         "Organisationsnumret ska ha tio siffror, till exempel 556677-8899.",
         "The organisation number has ten digits, for example 556677-8899.",
+    ),
+    "webbplats": (
+        422,
+        "Ange er egen webbplats, till exempel bolaget.se.",
+        "Enter your own website, for example company.com.",
     ),
     "policy_url": (
         422,
@@ -143,3 +151,66 @@ async def spara_kunduppgifter(
         tenant_id=tid,
     )
     return {**svar, "sparat": sparat}
+
+
+#: Hela sökningen inom proxyns nio sekunder per försök (`ATTEMPT_TIMEOUT_MS`).
+POLICYSOK_S = 7.5
+
+
+def _policysok(webbplats: str) -> str | None:
+    """Sökningen, utbytbar i testerna (ingen nätverkstrafik där)."""
+    from ..leads.policylank import hitta_policylank
+
+    return hitta_policylank(webbplats, deadline_s=POLICYSOK_S - 0.5)
+
+
+@router.post("/api/kunduppgifter/policylank")
+async def hitta_policylank(
+    request: Request,
+    payload: PolicylankRequest,
+    is_test: bool = Query(default=False),
+    tenant: dict = Depends(require_tenant),
+) -> dict:
+    """Letar upp policylänken på kundens webbplats och sparar den om fältet är
+    tomt. Svarar `{policy_url, hittad, redan}`: `redan` när kunden redan hade
+    en länk (den skrivs aldrig över), `hittad` när sökningen fyllde fältet.
+    Ingen träff är inget fel: kunden fyller i länken under Inställningar ›
+    Företaget, och beredskapen säger det."""
+    if is_test or payload.is_test:
+        raise _fel("kundbesok")
+    from .. import kb_skanning
+    from ..leads.discovery import normalisera_webbplats, webbplats_ar_bolagets
+
+    try:
+        webbplats = normalisera_webbplats(payload.webbplats.strip())
+    except Exception:  # noqa: BLE001 — en adress som inte går att tolka
+        raise _fel("webbplats") from None
+    if not webbplats_ar_bolagets(webbplats):
+        raise _fel("webbplats")
+
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    befintlig = ((await storage.get_tenant(tid)) or {}).get("policy_url")
+    if befintlig:
+        return {"policy_url": befintlig, "hittad": False, "redan": True}
+    if not await asyncio.to_thread(kb_skanning.ar_publik_vard, webbplats):
+        return {"policy_url": None, "hittad": False, "redan": False}
+    try:
+        hittad = await asyncio.wait_for(asyncio.to_thread(_policysok, webbplats), timeout=POLICYSOK_S)
+    except asyncio.TimeoutError:
+        hittad = None
+    if not hittad:
+        return {"policy_url": None, "hittad": False, "redan": False}
+    try:
+        hittad = policy_url_ur(hittad)
+    except ValueError:
+        return {"policy_url": None, "hittad": False, "redan": False}
+    await storage.spara_kunduppgifter(tid, policy_url=hittad)
+    await storage.log_platform_event(
+        level="info",
+        source="kunduppgifter",
+        message="Policylänken hittades på kundens webbplats och sparades.",
+        tenant_id=tid,
+        detail={"policy_url": hittad},
+    )
+    return {"policy_url": hittad, "hittad": True, "redan": False}
