@@ -35,9 +35,14 @@ from .base import (
     MEDDELANDE_AVSANDARE,
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
+    AKTIVA_MOTESLAGEN,
+    MOTESTID_LAGEN,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
+    kontrollera_mote,
+    kontrollera_mote_rad,
+    kontrollera_motestid,
     kontrollera_bk_balans,
     normalisera_kunddata,
     kontrollera_bk_betalstatus,
@@ -230,6 +235,9 @@ class MemoryStorage:
         self.lead_samtal: list[dict[str, Any]] = []
         #: Konversationernas händelselogg och notiser (migration 149).
         self.lead_handelser: list[dict[str, Any]] = []
+        # Mötet som post och förhandlingen om tid (migration 179).
+        self.lead_moten: list[dict[str, Any]] = []
+        self.lead_mote_tider: list[dict[str, Any]] = []
         self.lead_uppgifter: list[dict[str, Any]] = []
         self.prospect_status_logg: list[dict[str, Any]] = []
         self.lead_vyer: list[dict[str, Any]] = []
@@ -1780,13 +1788,139 @@ class MemoryStorage:
                 antal += 1
         return antal
 
+    # -- Mötet som post (migration 179) ------------------------------------
+
+    def _mote_sorteringsnyckel(self, m: dict[str, Any]) -> tuple:
+        start = m.get("start_at")
+        return (start is None, start or datetime.min.replace(tzinfo=timezone.utc), str(m.get("created_at")))
+
+    async def skapa_mote(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str,
+        thread_id: str | None,
+        lage: str = "forhandlas",
+        falt: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._ager_prospekt(tenant_id, prospect_id)
+        if thread_id:
+            befintligt = await self.aktivt_mote(tenant_id, thread_id)
+            if befintligt is not None:
+                return befintligt
+        varden = kontrollera_mote({**(falt or {}), "lage": lage})
+        nu = _now()
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "prospect_id": prospect_id,
+            "thread_id": thread_id, "start_at": None, "slut_at": None, "tidszon": "Europe/Stockholm",
+            "form": "oklar", "plats": None, "inbjuden_av": None, "deltagare_epost": None,
+            "deltagare_namn": None, "vard_user_id": None, "bekraftat_genom": None,
+            "bekraftande_meddelande_id": None, "extern_leverantor": None, "extern_id": None,
+            "ical_uid": None, "ical_sekvens": 0, "crm_bolag_id": None, "crm_affar_id": None,
+            "created_at": nu, "updated_at": nu,
+        }
+        rad.update({k: v for k, v in varden.items() if k != "tidszon" or v})
+        kontrollera_mote_rad(rad)
+        self.lead_moten.append(rad)
+        return dict(rad)
+
+    async def uppdatera_mote(
+        self, tenant_id: str, mote_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        rad = next((m for m in self.lead_moten if m["tenant_id"] == tenant_id and m["id"] == mote_id), None)
+        if rad is None:
+            return None
+        varden = kontrollera_mote(dict(falt))
+        ny = {**rad, **varden, "updated_at": _now()}
+        kontrollera_mote_rad(ny)
+        if ny.get("thread_id") and ny["lage"] in AKTIVA_MOTESLAGEN and any(
+            m["id"] != mote_id and m["tenant_id"] == tenant_id and m.get("thread_id") == ny["thread_id"]
+            and m["lage"] in AKTIVA_MOTESLAGEN
+            for m in self.lead_moten
+        ):
+            raise ValueError("Tråden har redan ett aktivt möte (179).")
+        rad.update(ny)
+        return dict(rad)
+
+    async def get_mote(self, tenant_id: str, mote_id: str) -> dict[str, Any] | None:
+        rad = next((m for m in self.lead_moten if m["tenant_id"] == tenant_id and m["id"] == mote_id), None)
+        return dict(rad) if rad else None
+
+    async def aktivt_mote(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        rad = next(
+            (m for m in self.lead_moten
+             if m["tenant_id"] == tenant_id and m.get("thread_id") == thread_id and m["lage"] in AKTIVA_MOTESLAGEN),
+            None,
+        )
+        return dict(rad) if rad else None
+
+    async def list_moten(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        thread_ids: list[str] | None = None,
+        lagen: list[str] | None = None,
+        fran: Any = None,
+        till: Any = None,
+    ) -> list[dict[str, Any]]:
+        rader = [
+            m for m in self.lead_moten
+            if m["tenant_id"] == tenant_id
+            and (prospect_id is None or m["prospect_id"] == prospect_id)
+            and (thread_ids is None or m.get("thread_id") in thread_ids)
+            and (lagen is None or m["lage"] in lagen)
+            and (fran is None or (m.get("start_at") is not None and m["start_at"] >= fran))
+            and (till is None or (m.get("start_at") is not None and m["start_at"] < till))
+        ]
+        return [dict(m) for m in sorted(rader, key=self._mote_sorteringsnyckel)]
+
+    async def skapa_motestid(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        riktning: str,
+        start_at: Any,
+        slut_at: Any,
+        slag: str,
+        uttryck: str | None = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        if await self.get_mote(tenant_id, mote_id) is None:
+            raise ValueError(f"Mötet {mote_id} finns inte hos tenanten.")
+        kontrollera_motestid(riktning=riktning, slag=slag, start_at=start_at, slut_at=slut_at)
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "mote_id": mote_id, "riktning": riktning,
+            "start_at": start_at, "slut_at": slut_at, "slag": slag,
+            "uttryck": (uttryck or "").strip()[:300] or None, "meddelande_id": meddelande_id,
+            "lage": "oppen", "created_at": _now(),
+        }
+        self.lead_mote_tider.append(rad)
+        return dict(rad)
+
+    async def list_motestider(self, tenant_id: str, mote_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.lead_mote_tider if r["tenant_id"] == tenant_id and r["mote_id"] == mote_id]
+
+    async def satt_motestid_lage(self, tenant_id: str, tid_id: str, *, lage: str) -> None:
+        if lage not in MOTESTID_LAGEN:
+            raise ValueError(f"lage={lage!r} bryter mot checken (179).")
+        for r in self.lead_mote_tider:
+            if r["tenant_id"] == tenant_id and r["id"] == tid_id:
+                r["lage"] = lage
+
+    async def satt_mote_data(self, tenant_id: str, message_id: str, *, data: dict[str, Any] | None) -> None:
+        for m in self.outreach_messages.get(tenant_id, []):
+            if m["id"] == message_id:
+                m["mote_data"] = dict(data) if data else None
+
     # -- Iris-konversationer (migration 149) --------------------------------
 
     #: Speglar check-villkoret på lead_handelser.typ.
     HANDELSETYPER = frozenset({
         "svar", "klassad", "utkast", "utkast_ersatt", "utkast_kasserat", "utkast_aterstallt",
         "utkast_redigerat", "generering_startad", "generering_fel", "skickat", "steg", "mote",
-        "overlamnat", "extern",
+        "overlamnat", "extern", "mote_forslag", "mote_andrat",
     })
 
     async def logga_handelse(
@@ -2252,6 +2386,10 @@ class MemoryStorage:
         for tabell in ("lead_anteckningar", "lead_uppgifter", "prospect_status_logg", "lead_samtal", "lead_handelser"):
             if hasattr(self, tabell):
                 setattr(self, tabell, [r for r in getattr(self, tabell) if r.get("prospect_id") not in bort])
+        # Mötet och dess tider (179) kaskaderar från prospektet.
+        bort_moten = {m["id"] for m in self.lead_moten if m.get("prospect_id") in bort}
+        self.lead_moten = [m for m in self.lead_moten if m["id"] not in bort_moten]
+        self.lead_mote_tider = [r for r in self.lead_mote_tider if r["mote_id"] not in bort_moten]
         return {"raderade": raderade, "kontaktade": sorted(kontaktade & valda)}
 
     async def update_prospect(

@@ -33,6 +33,8 @@ from ..kvotfel import ar_kreditslut, kundtext_for, larma_kreditslut
 from ..leads import existens, sidhamtning, sparad_research, upptagna
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
+from ..leads.moten import installningar_ur as moten_installningar
+from ..leads.moten import normalisera as moten_normalisera
 from ..leads.autonomy import LEVELS as AUTONOMY_LEVELS
 from ..leads.autonomy import describe as describe_autonomy
 from ..leads.autonomy import kan_aktivera_auto_send
@@ -1726,6 +1728,8 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "offentlig_sektor": bool(settings.get("offentlig_sektor")),
         "webbplats_kravs": settings.get("webbplats_kravs") is not False,
         "behov": str(settings.get("behov") or ""),
+        # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
+        "moten": moten_installningar(settings),
         # Valen som finns att välja MELLAN, inte kundens val. UI:t ska kunna
         # rendera en lista utan att ha en egen kopia av geo.py och sni.py —
         # en andra kopia hade drivit isär, och symptomet blivit att ett
@@ -1820,6 +1824,11 @@ async def put_leads_config(
         merged["webbplats_kravs"] = payload.webbplats_kravs
     if payload.behov is not None:
         merged["behov"] = payload.behov.strip()
+    if payload.moten is not None:
+        # Fältvis, som eskaleringen: ett formulär skickar bara sina fält.
+        merged["moten"] = moten_normalisera(
+            {**moten_installningar(current), **payload.moten.model_dump(exclude_none=True)}
+        )
 
     # auto_send-grinden körs EFTER sammanslagningen, mot det ICP som faktiskt
     # kommer att gälla. Hade den körts mot `current` kunde en och samma PUT
@@ -1857,6 +1866,7 @@ async def put_leads_config(
         "automation": automation.normalisera(saved.get("automation")),
         "crm_synk": _crm_synk_val(saved),
         "signatur": normalisera_signatur(saved.get("signatur")),
+        "moten": moten_installningar(saved),
     }
 
 

@@ -193,6 +193,20 @@ class LeadsConfigRequest(BaseModel):
     webbplats_kravs: bool | None = None
     #: Behovskravet som avgör produktmatchningen (kp); "" tar bort det.
     behov: str | None = Field(default=None, max_length=240)
+    #: Mötesinställningarna (planen 2026-12-04, del E): tidszon, längd,
+    #: mötestider och förvald form. Normaliseras i app/leads/moten.py.
+    moten: "MotesInstallningarRequest | None" = None
+
+
+class MotesInstallningarRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    tidszon: str | None = Field(default=None, max_length=64)
+    langd_minuter: int | None = Field(default=None, ge=15, le=90)
+    dagar: list[int] | None = Field(default=None, max_length=7)
+    fran: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    till: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    form: str | None = Field(default=None, pattern=r"^(teams|meet|telefon|besok|lank)$")
 
 
 class ErbjudandeArmRequest(BaseModel):

@@ -189,6 +189,9 @@ KASKAD = [
     ("lead_samtal", f"prospect_id in ({_PROSPEKT})", "prospects"),
     # Konversationens händelser (149): ett mejl utanför Snajp bär sin text i detalj.
     ("lead_handelser", f"prospect_id in ({_PROSPEKT})", "prospects"),
+    # Mötet (179): deltagarens namn och adress, och förhandlingens ordagranna uttryck.
+    ("lead_moten", f"prospect_id in ({_PROSPEKT})", "prospects"),
+    ("lead_mote_tider", f"mote_id in (select id from lead_moten where prospect_id in ({_PROSPEKT}))", "prospects"),
     ("ss_customer_identifiers", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_tickets", f"customer_id in ({_KUND})", "ss_customers"),
     ("ss_conversations", f"ticket_id in ({_ARENDE})", "ss_customers"),

@@ -900,6 +900,81 @@ class Storage(Protocol):
         Returnerar antalet flyttade."""
         ...
 
+    # -- Mötet som post (migration 179, planen 2026-12-04 del E) -----------
+    #
+    # Läget 'bekraftad' sätts bara genom app/leads/moten.py, av koden eller av
+    # en människa (INV-MOTE-002). Lagringen prövar värdemängderna
+    # (kontrollera_mote) men avgör aldrig om ett möte är bekräftat.
+
+    async def skapa_mote(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str,
+        thread_id: str | None,
+        lage: str = "forhandlas",
+        falt: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Ett nytt möte. `falt` är de övriga kolumnerna i MOTESFALT. Finns
+        redan ett aktivt möte i tråden (det delvis unika indexet) returneras
+        det i stället, oförändrat."""
+        ...
+
+    async def uppdatera_mote(
+        self, tenant_id: str, mote_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Skriver fälten i MOTESFALT (och `lage`) och updated_at. Returnerar
+        mötet, eller None om det inte finns hos kunden."""
+        ...
+
+    async def get_mote(self, tenant_id: str, mote_id: str) -> dict[str, Any] | None: ...
+
+    async def aktivt_mote(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        """Trådens aktiva möte (ett läge i AKTIVA_MOTESLAGEN), eller None."""
+        ...
+
+    async def list_moten(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        thread_ids: list[str] | None = None,
+        lagen: list[str] | None = None,
+        fran: Any = None,
+        till: Any = None,
+    ) -> list[dict[str, Any]]:
+        """Kundens möten, efter tid (möten utan tid sist, nyast först bland
+        dem). `fran`/`till` gäller start_at och utesluter möten utan tid."""
+        ...
+
+    async def skapa_motestid(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        riktning: str,
+        start_at: Any,
+        slut_at: Any,
+        slag: str,
+        uttryck: str | None = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        """En tid i förhandlingen (lead_mote_tider), läget öppen."""
+        ...
+
+    async def list_motestider(self, tenant_id: str, mote_id: str) -> list[dict[str, Any]]:
+        """Mötets tider, äldst först."""
+        ...
+
+    async def satt_motestid_lage(self, tenant_id: str, tid_id: str, *, lage: str) -> None:
+        """Byter en tids läge (öppen, vald, avböjd, utgången)."""
+        ...
+
+    async def satt_mote_data(self, tenant_id: str, message_id: str, *, data: dict[str, Any] | None) -> None:
+        """Tiderna ett utkast föreslår eller bekräftar (outreach_messages.mote_data,
+        migration 179), som data bredvid texten. Läses när mejlet skickas."""
+        ...
+
     # -- Iris-konversationer (migration 149) --------------------------------
 
     async def logga_handelse(
@@ -2887,6 +2962,69 @@ def status_transition_allowed(current: str, new: str) -> bool:
         return STATUS_ORDER.index(new) >= STATUS_ORDER.index(current)
     except ValueError:
         return False
+
+
+#: Mötets lägen, form och sätt att bekräftas (migration 179, check-villkoren).
+MOTESLAGEN = (
+    "forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "avbokad", "genomford", "uteblev", "utan_tid",
+)
+#: Lägen som räknas som trådens aktiva möte (det delvis unika indexet).
+AKTIVA_MOTESLAGEN = ("forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "utan_tid")
+#: Lägen där tiden är bestämd: mötet räknas som bokat.
+BOKADE_MOTESLAGEN = ("bekraftad", "inbjuden", "accepterad", "genomford")
+MOTESFORMER = ("teams", "meet", "telefon", "besok", "lank", "oklar")
+BEKRAFTELSESATT = ("exakt_tid", "fonster", "prospektets_inbjudan", "manuell")
+MOTESTID_RIKTNINGAR = ("prospektet", "vi")
+MOTESTID_SLAG = ("exakt", "fonster", "dag")
+MOTESTID_LAGEN = ("oppen", "vald", "avbojd", "utgangen")
+
+#: Kolumnerna i lead_moten som går att skriva utöver tenant, prospekt och tråd.
+MOTESFALT = (
+    "lage", "start_at", "slut_at", "tidszon", "form", "plats", "inbjuden_av", "deltagare_epost",
+    "deltagare_namn", "vard_user_id", "bekraftat_genom", "bekraftande_meddelande_id",
+    "extern_leverantor", "extern_id", "ical_uid", "ical_sekvens", "crm_bolag_id", "crm_affar_id",
+)
+
+
+def kontrollera_mote(falt: dict[str, Any]) -> dict[str, Any]:
+    """Prövar ett mötes fält mot check-villkoren i migration 179, i båda
+    lagringarna. Kastar ValueError. Returnerar fälten med normaliserad adress
+    och namn."""
+    okanda = set(falt) - set(MOTESFALT)
+    if okanda:
+        raise ValueError(f"Okända fält på mötet: {sorted(okanda)}")
+    for nyckel, tillatna in (
+        ("lage", MOTESLAGEN), ("form", MOTESFORMER), ("bekraftat_genom", BEKRAFTELSESATT),
+        ("inbjuden_av", ("kunden", "prospektet")),
+    ):
+        if nyckel in falt and falt[nyckel] is not None and falt[nyckel] not in tillatna:
+            raise ValueError(f"{nyckel}={falt[nyckel]!r} bryter mot checken (179).")
+    ut = dict(falt)
+    if "deltagare_epost" in ut:
+        ut["deltagare_epost"] = (str(ut["deltagare_epost"] or "")).strip().casefold() or None
+    if "deltagare_namn" in ut:
+        ut["deltagare_namn"] = (str(ut["deltagare_namn"] or "")).strip()[:200] or None
+    if "plats" in ut and ut["plats"] is not None:
+        ut["plats"] = str(ut["plats"]).strip()[:500] or None
+    return ut
+
+
+def kontrollera_mote_rad(rad: dict[str, Any]) -> None:
+    """Villkoren över hela raden: ett bokat läge har en tid och ett sätt, och
+    slutet ligger efter starten."""
+    if rad.get("lage") in BOKADE_MOTESLAGEN + ("uteblev",) and rad.get("start_at") is None:
+        raise ValueError("Ett bokat möte har en tid (179).")
+    if rad.get("lage") == "bekraftad" and not rad.get("bekraftat_genom"):
+        raise ValueError("Ett bekräftat möte säger hur det bekräftades (179).")
+    if rad.get("start_at") is not None and rad.get("slut_at") is not None and rad["slut_at"] <= rad["start_at"]:
+        raise ValueError("Mötets slut ligger före starten (179).")
+
+
+def kontrollera_motestid(*, riktning: str, slag: str, start_at: Any, slut_at: Any, lage: str = "oppen") -> None:
+    if riktning not in MOTESTID_RIKTNINGAR or slag not in MOTESTID_SLAG or lage not in MOTESTID_LAGEN:
+        raise ValueError(f"riktning={riktning!r}/slag={slag!r}/lage={lage!r} bryter mot checken (179).")
+    if slut_at <= start_at:
+        raise ValueError("Tidens slut ligger före starten (179).")
 
 
 def giltigt_message_id(varde: object) -> str | None:

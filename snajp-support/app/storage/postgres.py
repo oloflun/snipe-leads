@@ -34,9 +34,14 @@ from .base import (
     MEDDELANDE_AVSANDARE,
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
+    AKTIVA_MOTESLAGEN,
+    MOTESTID_LAGEN,
     bk_belopp,
     bk_datum,
     giltigt_message_id,
+    kontrollera_mote,
+    kontrollera_mote_rad,
+    kontrollera_motestid,
     kontrollera_bk_balans,
     kontrollera_bk_betalstatus,
     kontrollera_bk_granskningsstatus,
@@ -1811,7 +1816,7 @@ class PostgresStorage:
                 tenant_id,
                 thread_id,
             )
-        return _row(record)
+        return _avkoda_jsonb(_row(record), "mote_data")
 
     async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at) -> None:
         async with self._scoped(tenant_id) as conn:
@@ -2416,6 +2421,146 @@ class PostgresStorage:
         return int(resultat.split()[-1])
 
     # -- Iris-konversationer (migration 149) --------------------------------
+
+    # -- Mötet som post (migration 179) ------------------------------------
+
+    async def skapa_mote(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str,
+        thread_id: str | None,
+        lage: str = "forhandlas",
+        falt: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        varden = kontrollera_mote({**(falt or {}), "lage": lage})
+        kontrollera_mote_rad(varden)
+        kolumner = ["tenant_id", "prospect_id", "thread_id", *varden]
+        parametrar = [tenant_id, prospect_id, thread_id, *varden.values()]
+        platser = ", ".join(f"${i}" for i in range(1, len(kolumner) + 1))
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                f"""
+                insert into lead_moten ({", ".join(kolumner)})
+                values ({platser})
+                on conflict (tenant_id, thread_id)
+                  where thread_id is not null
+                    and lage in ('forhandlas', 'bekraftad', 'inbjuden', 'accepterad', 'ombokas', 'utan_tid')
+                  do nothing
+                returning *
+                """,
+                *parametrar,
+            )
+            if record is None and thread_id:
+                record = await conn.fetchrow(
+                    "select * from lead_moten where tenant_id = $1 and thread_id = $2 and lage = any($3::text[])",
+                    tenant_id, thread_id, list(AKTIVA_MOTESLAGEN),
+                )
+        return _row(record)
+
+    async def uppdatera_mote(
+        self, tenant_id: str, mote_id: str, *, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        varden = kontrollera_mote(dict(falt))
+        if not varden:
+            return await self.get_mote(tenant_id, mote_id)
+        satt = ", ".join(f"{k} = ${i}" for i, k in enumerate(varden, start=3))
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                f"update lead_moten set {satt}, updated_at = now() where tenant_id = $1 and id = $2 returning *",
+                tenant_id, mote_id, *varden.values(),
+            )
+        return _row(record)
+
+    async def get_mote(self, tenant_id: str, mote_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from lead_moten where tenant_id = $1 and id = $2", tenant_id, mote_id
+            )
+        return _row(record)
+
+    async def aktivt_mote(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from lead_moten where tenant_id = $1 and thread_id = $2 and lage = any($3::text[])",
+                tenant_id, thread_id, list(AKTIVA_MOTESLAGEN),
+            )
+        return _row(record)
+
+    async def list_moten(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        thread_ids: list[str] | None = None,
+        lagen: list[str] | None = None,
+        fran: Any = None,
+        till: Any = None,
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select * from lead_moten
+                 where tenant_id = $1
+                   and ($2::uuid is null or prospect_id = $2::uuid)
+                   and ($3::uuid[] is null or thread_id = any($3::uuid[]))
+                   and ($4::text[] is null or lage = any($4::text[]))
+                   and ($5::timestamptz is null or start_at >= $5::timestamptz)
+                   and ($6::timestamptz is null or start_at < $6::timestamptz)
+                 order by start_at nulls last, created_at
+                """,
+                tenant_id, prospect_id, thread_ids, lagen, fran, till,
+            )
+        return [_row(r) for r in records]
+
+    async def skapa_motestid(
+        self,
+        tenant_id: str,
+        *,
+        mote_id: str,
+        riktning: str,
+        start_at: Any,
+        slut_at: Any,
+        slag: str,
+        uttryck: str | None = None,
+        meddelande_id: str | None = None,
+    ) -> dict[str, Any]:
+        kontrollera_motestid(riktning=riktning, slag=slag, start_at=start_at, slut_at=slut_at)
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                insert into lead_mote_tider
+                  (tenant_id, mote_id, riktning, start_at, slut_at, slag, uttryck, meddelande_id)
+                values ($1, $2, $3, $4, $5, $6, $7, $8)
+                returning *
+                """,
+                tenant_id, mote_id, riktning, start_at, slut_at, slag,
+                (uttryck or "").strip()[:300] or None, meddelande_id,
+            )
+        return _row(record)
+
+    async def list_motestider(self, tenant_id: str, mote_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from lead_mote_tider where tenant_id = $1 and mote_id = $2 order by created_at, id",
+                tenant_id, mote_id,
+            )
+        return [_row(r) for r in records]
+
+    async def satt_motestid_lage(self, tenant_id: str, tid_id: str, *, lage: str) -> None:
+        if lage not in MOTESTID_LAGEN:
+            raise ValueError(f"lage={lage!r} bryter mot checken (179).")
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update lead_mote_tider set lage = $3 where tenant_id = $1 and id = $2", tenant_id, tid_id, lage
+            )
+
+    async def satt_mote_data(self, tenant_id: str, message_id: str, *, data: dict[str, Any] | None) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_messages set mote_data = $3::jsonb where tenant_id = $1 and id = $2",
+                tenant_id, message_id, json.dumps(data, ensure_ascii=False, default=str) if data else None,
+            )
 
     async def logga_handelse(
         self,
@@ -5246,7 +5391,7 @@ class PostgresStorage:
                 tenant_id,
                 thread_id,
             )
-        return [_row(r) for r in records]
+        return [_avkoda_jsonb(_row(r), "mote_data") for r in records]
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) -----------------
 
