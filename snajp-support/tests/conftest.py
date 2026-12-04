@@ -124,6 +124,7 @@ def _efterkontrollen_nollstalld():
         efterkontroll._SENAST_DAG[0] = None
         efterkontroll._DYGNETS_BUDGET.clear()
         efterkontroll._KORNINGARS_BUDGET.clear()
+        efterkontroll._DAGLIGT[0] = None
 
     nolla()
     yield

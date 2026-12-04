@@ -366,6 +366,94 @@ def test_budgeten_delas_av_korningens_rundor():
     assert sidhamtning.aktuell() is None
 
 
+# -- Det dagliga svepet (steg 6) ------------------------------------------------------
+
+
+async def _kund_med_ringrader(storage, slug: str, namn: list[str]) -> str:
+    tid = (await storage.create_tenant(slug=slug, name=slug))["id"]
+    for i, n in enumerate(namn):
+        await storage.create_prospect(
+            tid, company_name=n, origin="ring",
+            profil={"orgnr": f"559900-30{i:02d}", "ort": "Sundsvall", "contact_phone": "060-12 34 56"},
+        )
+    return tid
+
+
+async def test_dagliga_svepet_haller_dagstaket_per_kund(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from app.storage.memory import MemoryStorage
+
+    monkeypatch.setenv("EFTERKONTROLL_DAGSTAK", "2")
+    storage = MemoryStorage()
+    a = await _kund_med_ringrader(storage, "ek-a", ["Ett AB", "Två AB", "Tre AB"])
+    b = await _kund_med_ringrader(storage, "ek-b", ["Fyra AB"])
+    nat = PahittatNat(fall("ingenting"))
+    # Verklig tid: lagringen stämplar efterkontroll_at med sin egen klocka.
+    nu = datetime.now(timezone.utc)
+
+    resultat = await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=nu, nat=nat)
+    assert resultat[a]["klara"] == 2 and resultat[b]["klara"] == 1
+    # Samma dygn: ingenting till, inte ens efter en omstart (dagstaket i databasen).
+    assert await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=nu, nat=nat) is None
+    efterkontroll._SENAST_DAG[0] = None
+    assert await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=nu, nat=nat) == {}
+    # Nästa dygn tas den tredje, aldrig kontrollerade, raden först.
+    morgon = await efterkontroll.dagligt_svep(
+        SimpleNamespace(storage=storage), nu=nu + timedelta(days=1), nat=nat
+    )
+    assert morgon[a]["klara"] == 1
+    sparen = [p.get("kontaktspar") for p in await storage.list_prospects(a)]
+    assert all(s and s["nar"] == "dagligt" for s in sparen)
+
+
+async def test_dagliga_svepet_kor_inte_i_spegeln_eller_for_pausade_kunder(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = await _kund_med_ringrader(storage, "ek-c", ["Ett AB"])
+    nat = PahittatNat(fall("ingenting"))
+    nu = datetime(2026, 12, 5, 6, 0, tzinfo=timezone.utc)
+
+    async def spegel():
+        return {"kalla": "main"}
+
+    monkeypatch.setattr(storage, "spegel_info", spegel)
+    assert await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=nu, nat=nat) is None
+    assert nat.anrop["head"] == []
+
+    monkeypatch.undo()
+    monkeypatch.setenv("LEADS_EFTERKONTROLL", "1")
+    efterkontroll._SENAST_DAG[0] = None
+    await storage.set_tenant_status(tid, status="pausad")
+    assert await efterkontroll.dagligt_svep(SimpleNamespace(storage=storage), nu=nu, nat=nat) == {}
+    assert nat.anrop["head"] == []
+
+
+async def test_dagliga_svepet_startas_i_egen_uppgift_en_gang(monkeypatch):
+    import asyncio
+
+    korda: list[int] = []
+
+    async def svep(app_state, **_k):
+        korda.append(1)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(efterkontroll, "dagligt_svep", svep)
+    efterkontroll.starta_dagligt_svep(None)
+    efterkontroll.starta_dagligt_svep(None)  # pågår redan
+    await asyncio.sleep(0.01)
+    assert korda == [1]
+    monkeypatch.setenv("EFTERKONTROLL_DAGSTAK", "0")
+    efterkontroll.starta_dagligt_svep(None)
+    await asyncio.sleep(0.01)
+    assert korda == [1]
+
+
 def test_gissningarna():
     gissat = efterkontroll.gissade_adresser("Svea Elresurser AB", ["info@sveahus.se", "x@gmail.com"])
     assert gissat[0] == ("https://sveahus.se", False)

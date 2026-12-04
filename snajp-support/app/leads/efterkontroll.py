@@ -877,29 +877,62 @@ async def svep_kund(
     return ut
 
 
-async def dagligt_svep(app_state: Any, *, nu: datetime | None = None) -> dict[str, Any] | None:
-    """Anropas i varje varv av leads-städaren; kör högst en gång per dygn och
-    process. EFTERKONTROLL_DAGSTAK=0 eller LEADS_EFTERKONTROLL tom stänger av.
-    En kund som fallerar loggas, och nästa tas. Kastar aldrig."""
+def _dagligt_ska_kora(dag: str) -> bool:
+    return aktiv() and _heltal("EFTERKONTROLL_DAGSTAK", 20) > 0 and _SENAST_DAG[0] != dag
+
+
+async def dagligt_svep(app_state: Any, *, nu: datetime | None = None, nat: Nat | None = None) -> dict[str, Any] | None:
+    """Det dagliga svepet över alla kunder, högst en gång per dygn och
+    process; dagstaket per kund räknas i databasen och överlever därför en
+    omstart. EFTERKONTROLL_DAGSTAK=0 eller LEADS_EFTERKONTROLL tom stänger av.
+
+    Körs bara i main: development är en spegel som skrivs över av synken, och
+    svepet hade kostat där utan att något stod kvar (samma grind som
+    autopiloten). Kunder som är pausade eller avstängda och kunder i
+    testläge hoppas över. En kund som fallerar loggas, och nästa tas.
+    Kastar aldrig."""
+    from .. import testlage
+
     nu = nu or datetime.now(timezone.utc)
     dag = nu.date().isoformat()
-    if not aktiv() or _heltal("EFTERKONTROLL_DAGSTAK", 20) <= 0 or _SENAST_DAG[0] == dag:
+    if not _dagligt_ska_kora(dag):
         return None
     _SENAST_DAG[0] = dag
+    storage = app_state.storage
     resultat: dict[str, Any] = {}
     try:
-        kunder = await app_state.storage.list_tenants()
+        if await storage.spegel_info():
+            return None
+        kunder = await storage.list_tenants()
     except Exception:  # noqa: BLE001
         logger.exception("Efterkontrollens dagliga svep kunde inte läsa kunderna.")
         return None
     for tenant in kunder:
+        tid = tenant["id"]
         try:
-            ut = await svep_kund(app_state.storage, tenant["id"], nu=nu)
+            if tenant.get("active") is False or await testlage.ar_testlage(storage, tid, slug=tenant.get("slug")):
+                continue
+            ut = await svep_kund(storage, tid, nu=nu, nat=nat)
         except Exception:  # noqa: BLE001 — en kund stoppar inte de andra
-            logger.exception("Efterkontrollens dagliga svep föll för %s.", tenant.get("id"))
+            logger.exception("Efterkontrollens dagliga svep föll för %s.", tid)
             continue
         if ut["klara"]:
-            resultat[tenant["id"]] = ut
+            resultat[tid] = ut
     if resultat:
         logger.info("Efterkontrollens dagliga svep: %s", resultat)
     return resultat
+
+
+#: Det dagliga svepet som pågår i den här processen.
+_DAGLIGT: list[asyncio.Task | None] = [None]
+
+
+def starta_dagligt_svep(app_state: Any) -> None:
+    """Leads-städarens krok (jobs/stadare.py), varje varv. Startar svepet i en
+    egen uppgift när dygnet är nytt, så att städarens varv (väckningen av
+    stillastående körningar) aldrig väntar på det."""
+    dag = datetime.now(timezone.utc).date().isoformat()
+    pagar = _DAGLIGT[0]
+    if (pagar is not None and not pagar.done()) or not _dagligt_ska_kora(dag):
+        return
+    _DAGLIGT[0] = asyncio.create_task(dagligt_svep(app_state))
