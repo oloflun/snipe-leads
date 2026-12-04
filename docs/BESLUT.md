@@ -7,6 +7,35 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-04 — CI röd på releasen: tak på opentelemetry-api, möten i gallringens tak, mejlbytet genom en dörr (agentens rättningar, Sebbes uppdrag)
+
+**Sebbes ord:** "CI is failing on the PR. Find out why, fix it, and push." PR 135 (development till main)
+föll på tre saker som inte hör ihop. Ingen av dem kom ur städningen ovan: körningen före den var röd av
+samma skäl, och körningen dessförinnan hoppade över testerna (bara dokument ändrade).
+
+1. **`opentelemetry-api` 1.46.0** släpptes samma dag och ger med FastAPI 0.165.1 fel 500 på varje anrop
+   (928 tester, en invariant och Redis-provet). Taket `opentelemetry-api<1.46` var redan skrivet på grenen
+   `fix/opentelemetry-tak` (PR 136) och är nu inslaget i development. Railway bygger ur samma fil, så ett
+   bygge utan taket borde ha fått samma fel i drift; det är en slutsats, inte sett.
+2. **Gallringens tak räknade inte mötena** (migration 184). `lead_moten`, `lead_mote_tider` (179) och
+   `kalender_utskick` (182) försvinner med prospektet genom kaskad, och katalogtestet fällde dem.
+   `gallring_kaskad` är 151 med tre rader till, på samma sätt som 151 lade till händelserna.
+3. **Adminens mejlbyte gick inte att köra** (migration 185). `andraInloggningsmejl` gjorde en egen UPDATE
+   på `auth.users`, som webbens roll inte får sedan 126. Knappen Ändra e-post hade alltså fått
+   "permission denied" i varje riktig miljö.
+   **Agentens val, som Anton bör se:** inte en kolumnrätt (`grant update (email)`), utan en funktion,
+   `admin_byt_inloggningsmejl`, efter mönstret i 127. Skäl: en kolumnrätt hade låtit webbens roll byta
+   adress på vilket konto som helst, också en plattformsadmins, och kontrollprovet "e-posten får webben
+   inte ändra" i `test_snajp_web_rattigheter.py` hade fått strykas. Funktionen byter bara när den som
+   anropar är plattformsadmin (identiteten ur `app.user_id`), kontot hör till kundens arbetsyta, kontot
+   inte självt är plattformsadmin och adressen är ledig. Skydden som stod i webbens kod står nu också i
+   databasen. Beteendet i adminpanelen är detsamma.
+
+Prövat: båda migrationerna och de två nya testerna i en tillfällig lokal databas med stubbar av schemat.
+Hela kedjan körs först i CI-jobbet `databas`. Migrationerna 184 och 185 ska köras mot main före mergen.
+
+---
+
 ## 2026-12-04 — Städning av CRM:et: poängen bort, Bearbetade, färre rutor på översikterna (Sebbe)
 
 **Sebbes ord** (beställningen 2026-12-04, i urval): "Ta bort hela poäng listan, vi ska inte ha poäng för
