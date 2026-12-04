@@ -450,7 +450,11 @@ async def korrekturlas_llm(
 
 
 async def sakra_utgaende_text(
-    text: str, *, sprak: str = "sv", alltid_korrektur: bool = False
+    text: str,
+    *,
+    sprak: str = "sv",
+    alltid_korrektur: bool = False,
+    bara_svensk_korrektur: bool = False,
 ) -> Kontrollresultat:
     """Hela kedjan för text som KAN skickas utan människa: kontrollera,
     LLM-korrektur vid behov, kontrollera igen. Kvarstår allvarliga
@@ -462,8 +466,17 @@ async def sakra_utgaende_text(
     Markera alla, och en körning gav "Jag såg att ni, som ni drivit sedan
     2006, har …" och "scannar", inget av det fångat här). En korrektur som
     verifieringen fäller lämnar texten orörd och tvingar ingen granskning.
+
+    `bara_svensk_korrektur` (mejlvägen, planen 2026-12-04 del D): korrekturens
+    instruktion är svensk och kan översätta en text på ett annat språk till
+    svenska. Med flaggan körs modellkorrekturen bara på svensk text; en text
+    på ett annat språk kontrolleras som vanligt, och har den allvarliga
+    anmärkningar går den till granskning i stället. Leadsvägen sätter inte
+    flaggan och beter sig som förut.
     """
     resultat = kontrollera(text, sprak=sprak)
+    if bara_svensk_korrektur and sprak != "sv":
+        return resultat
     if not resultat.kraver_granskning:
         if not alltid_korrektur:
             return resultat

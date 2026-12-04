@@ -1004,8 +1004,11 @@ async def process_email(
         from ..textkvalitet import sakra_utgaende_text
 
         # Språket med (del D): en engelsk text är ingen svensk text med
-        # "engelska inslag", och flaggas inte som en.
-        kvalitet = await sakra_utgaende_text(content, sprak=sprak)
+        # "engelska inslag", och flaggas inte som en. Modellkorrekturen har en
+        # svensk instruktion och kan översätta ett engelskt utkast: den körs
+        # bara på svenska, och ett engelskt utkast med allvarliga anmärkningar
+        # går till granskning.
+        kvalitet = await sakra_utgaende_text(content, sprak=sprak, bara_svensk_korrektur=True)
         content = kvalitet.text
 
         # Faktagrinden, samma som chatten (2026-10-06). Mejlvägen hade ingen:
