@@ -247,6 +247,46 @@ PRIORITERADE_NYCKELORD: tuple[tuple[int, str], ...] = (
     (3, "integritet"), (3, "privacy"), (3, "personuppgift"),
 )
 
+#: Profilerna för urvalet av sidor. "support" är listan ovan, oförändrad sedan
+#: före P7. "salj" (planen 2026-12-04, P7, och instruktionens tillägg B punkt
+#: 2) är till för den som säljer: Iris behöver veta vad kunden säljer, till
+#: vem och med vilka bevis, och det står på tjänste-, pris- och kundsidorna,
+#: inte i villkoren. En kund med både Leads och Support får båda.
+PROFILER: tuple[str, ...] = ("support", "salj")
+
+#: Rank för det säljprofilen sätter lägst (FAQ, villkor, retur, integritet):
+#: efter startsidans övriga länkar och sitemapens övriga sidor (rank 4 och 5).
+SALJ_LAGST = 6
+
+#: Säljprofilens nyckelord. Varje ord börjar med ett blanksteg, så att det bara
+#: träffar i början av ett ord: "kundtjänst" är ingen tjänst, "enterprise"
+#: inget pris och "showcase" inget kundcase.
+SALJ_NYCKELORD: tuple[tuple[int, str], ...] = (
+    (0, " tjanst"), (0, " services"), (0, " service "), (0, " produkt"), (0, " products"), (0, " product "),
+    (0, " losning"), (0, " solutions"), (0, " erbjud"), (0, " offer"),
+    (0, " pris"), (0, " pricing"), (0, " paket"), (0, " abonnemang"),
+    (1, " kunder"), (1, " kundcase"), (1, " kundberattelse"), (1, " case"), (1, " referens"),
+    (1, " customers"), (1, " bransch"), (1, " industries"),
+    (2, " om oss"), (2, " om foretaget"), (2, " about"),
+    (SALJ_LAGST, " faq"), (SALJ_LAGST, " vanliga fragor"), (SALJ_LAGST, " fragor och svar"),
+    (SALJ_LAGST, " fragor svar"), (SALJ_LAGST, " villkor"), (SALJ_LAGST, " kopvillkor"), (SALJ_LAGST, " terms"),
+    (SALJ_LAGST, " retur"), (SALJ_LAGST, " angerratt"), (SALJ_LAGST, " integritet"), (SALJ_LAGST, " privacy"),
+    (SALJ_LAGST, " personuppgift"), (SALJ_LAGST, " cookies"),
+)
+
+_NYCKELORD_PER_PROFIL: dict[str, tuple[tuple[int, str], ...]] = {
+    "support": PRIORITERADE_NYCKELORD,
+    "salj": SALJ_NYCKELORD,
+}
+
+
+def normalisera_profiler(profiler: Iterable[str] | None) -> tuple[str, ...]:
+    """Profilerna i fast ordning, utan okända och utan dubbletter. Ingen
+    profil alls är dagens: support."""
+    valda = tuple(p for p in PROFILER if p in set(profiler or ()))
+    return valda or ("support",)
+
+
 #: Sidor som aldrig hämtas även om länktexten träffar ("Kontakta support" i en
 #: inloggningsruta). Inloggning, kassa och sök är antingen tomma för en robot
 #: eller rena sidoeffekter.
@@ -276,23 +316,33 @@ def _far_hamtas_brett(url: str) -> bool:
     )
 
 
-def lank_prioritet(url: str, lanktext: str = "") -> int | None:
+def _rank_per_profil(url: str, lanktext: str, profiler: tuple[str, ...]) -> dict[str, int]:
+    """Bästa rank per profil för en länk. Tom när ingen profil vill ha sidan,
+    eller när den aldrig ska hämtas (inloggning, kassa, sök, filer)."""
+    parsed = urlparse(url)
+    if _UTESLUTNA_SEGMENT.search(parsed.path) or "add-to-cart" in (parsed.query or ""):
+        return {}
+    if _ICKE_HTML.search(parsed.path):
+        return {}
+    mal = _for_matchning(parsed.path) + _for_matchning(lanktext)
+    ut: dict[str, int] = {}
+    for profil in profiler:
+        for rank, nyckelord in _NYCKELORD_PER_PROFIL.get(profil, ()):
+            if nyckelord in mal and rank < ut.get(profil, rank + 1):
+                ut[profil] = rank
+    return ut
+
+
+def lank_prioritet(url: str, lanktext: str = "", profiler: tuple[str, ...] = ("support",)) -> int | None:
     """Rank för en länk (lägre = viktigare), eller None om den inte ska hämtas.
 
     Matchar både sökvägen och länktexten: "/hjalp" säger ingenting, men
-    länktexten "Vanliga frågor" gör det.
+    länktexten "Vanliga frågor" gör det. Med flera profiler gäller den bästa
+    ranken: villkoren är viktiga för supporten också när säljprofilen sätter
+    dem sist.
     """
-    parsed = urlparse(url)
-    if _UTESLUTNA_SEGMENT.search(parsed.path) or "add-to-cart" in (parsed.query or ""):
-        return None
-    if _ICKE_HTML.search(parsed.path):
-        return None
-    mal = _for_matchning(parsed.path) + _for_matchning(lanktext)
-    bast: int | None = None
-    for rank, nyckelord in PRIORITERADE_NYCKELORD:
-        if nyckelord in mal and (bast is None or rank < bast):
-            bast = rank
-    return bast
+    ranker = _rank_per_profil(url, lanktext, profiler)
+    return min(ranker.values()) if ranker else None
 
 
 @dataclass
@@ -601,6 +651,9 @@ def genomsok(
     fordrojning: float = STANDARD_FORDROJNING,
     sov: Callable[[float], None] = time.sleep,
     bred: bool = False,
+    profiler: tuple[str, ...] = ("support",),
+    redan_lasta: Iterable[str] = (),
+    pa_sida: Callable[[int], None] | None = None,
 ) -> Genomsokning:
     """Startsidan, sedan de prioriterade länkarna på samma domän, bästa först.
 
@@ -615,17 +668,55 @@ def genomsok(
     utbildningssidor träffar inget villkorsnyckelord men är precis det kunderna
     frågar om. Pilotens smalare urval (e-handel, där en produktsida sällan bär
     något agenten ska citera) är default. Sidtaket gäller oavsett.
+
+    `profiler` (P7) väljer vilka nyckelord som rankar länkarna: dagens
+    ("support"), säljprofilen ("salj") eller båda. Med båda fylls taket
+    växelvis ur de två: den n:te sidan i varje profil och rank hämtas i samma
+    varv, så att femtio produktsidor inte tränger ut villkoren (och tvärtom).
+    `redan_lasta` är adresser som redan hämtats på annat håll (sidor kunden
+    lagt till) och inte ska hämtas igen. `pa_sida` anropas med antalet
+    hämtade sidor efter varje sida: det är förloppet kunden ser.
     """
     start = normalisera_webbplats(webbplats)
+    profiler = normalisera_profiler(profiler)
     resultat = Genomsokning(webbplats=start)
     robots = las_robots(hamtare, start)
     resultat.robots = robots.status
     paus = max(fordrojning, min(robots.crawl_delay or 0.0, MAX_CRAWL_DELAY))
 
-    ko: list[tuple[int, int, str]] = [(-1, 0, start)]
-    sedda = {_besoksnyckel(start)}
+    # (rank, tur, profilens plats, ordning, url). Med en profil är turen
+    # alltid 0 och kön sorteras på rank och upptäcktsordning, som förut.
+    ko: list[tuple[int, int, int, int, str]] = [(-1, 0, 0, 0, start)]
+    sedda = {_besoksnyckel(start)} | {_besoksnyckel(u) for u in redan_lasta}
     ordning = 0
     forsta = True
+    turer: dict[tuple[str, int], int] = {}
+
+    def koa(url: str, ranker: dict[str, int], reserv: int | None) -> bool:
+        """Lägger sidan i kön. False om ingen profil vill ha den och den inte
+        heller ska med i den breda skanningen (`reserv` är då None)."""
+        nonlocal ordning
+        if not ranker and reserv is None:
+            return False
+        ordning += 1
+        if not ranker:
+            ko.append((reserv, 0, 0, ordning, url))
+            return True
+        rank = min(ranker.values())
+        if len(profiler) == 1:
+            ko.append((rank, 0, 0, ordning, url))
+            return True
+        # Varje profil som gav den bästa ranken räknar sidan i sin tur.
+        basta: tuple[int, int] | None = None
+        for plats, profil in enumerate(profiler):
+            if ranker.get(profil) != rank:
+                continue
+            tur = turer.get((profil, rank), 0)
+            turer[(profil, rank)] = tur + 1
+            if basta is None or (tur, plats) < basta:
+                basta = (tur, plats)
+        ko.append((rank, basta[0], basta[1], ordning, url))
+        return True
 
     ur_sitemap = las_sitemap(hamtare, start, robots)
     resultat.sitemap_adresser = len(ur_sitemap)
@@ -637,18 +728,13 @@ def genomsok(
         besok = _besoksnyckel(kanonisk)
         if besok in sedda or urlparse(kanonisk).path.lower().endswith(".pdf"):
             continue
-        rank = lank_prioritet(kanonisk, "")
-        if rank is None and bred and _far_hamtas_brett(kanonisk):
-            rank = SITEMAP_RANK
-        if rank is None:
-            continue
-        sedda.add(besok)
-        ordning += 1
-        ko.append((rank, ordning, kanonisk))
+        reserv = SITEMAP_RANK if bred and _far_hamtas_brett(kanonisk) else None
+        if koa(kanonisk, _rank_per_profil(kanonisk, "", profiler), reserv):
+            sedda.add(besok)
 
     while ko and len(resultat.sidor) < max_sidor:
         ko.sort()
-        _, _, url = ko.pop(0)
+        url = ko.pop(0)[-1]
         if not robots.far_hamta(url):
             resultat.blockerade.append(url)
             continue
@@ -673,6 +759,8 @@ def genomsok(
 
         sida = html_till_text(svar.text, url)
         resultat.sidor.append(sida)
+        if pa_sida is not None:
+            pa_sida(len(resultat.sidor))
 
         for lank, text in sida.lankar:
             if not samma_doman(lank, start):
@@ -689,19 +777,14 @@ def genomsok(
                 # PDF-uppladdning (POST /api/kb/extrahera), där textlagret
                 # visas och godkänns — en tyst halvläst PDF är värre än ingen.
                 sedda.add(besok)
-                if lank_prioritet(kanonisk.rsplit(".", 1)[0], text) is not None:
+                if lank_prioritet(kanonisk.rsplit(".", 1)[0], text, profiler) is not None:
                     resultat.pdf_lankar.append({"url": kanonisk, "text": text})
                 continue
-            rank = lank_prioritet(kanonisk, text)
-            if rank is None and bred and url == start and _far_hamtas_brett(kanonisk):
-                rank = BRED_RANK
-            if rank is None:
-                continue
-            sedda.add(besok)
-            ordning += 1
-            ko.append((rank, ordning, kanonisk))
+            reserv = BRED_RANK if bred and url == start and _far_hamtas_brett(kanonisk) else None
+            if koa(kanonisk, _rank_per_profil(kanonisk, text, profiler), reserv):
+                sedda.add(besok)
 
-    resultat.ej_hamtade = [url for _, _, url in sorted(ko)]
+    resultat.ej_hamtade = [post[-1] for post in sorted(ko)]
     rensa_upprepade_rader(resultat.sidor)
     # Efter rensningen: en sida vars enda text var mallrader är lika tom som en
     # JS-sida, och ska redovisas likadant.
@@ -1171,8 +1254,18 @@ def bedom_luckor(genomsokning: Genomsokning, artiklar: list[dict]) -> list[dict]
 #: en sekund mellan sidorna, alltså runt en halv minut för själva hämtningen.
 APP_MAX_SIDOR = 20
 
+#: Sidtaket när säljprofilen är med (planen 2026-12-04, P7; tillägg B punkt 2).
+#: Ett tjänstebolags erbjudande står på fler sidor än villkoren gör: en sida
+#: per tjänst, kundcase, branscher. Fyrtio sidor är runt en minut i hämtning.
+SALJ_MAX_SIDOR = 40
+
 #: Fler förslag än så går inte att granska i en vy. Samma tak som piloten.
 APP_MAX_ARTIKLAR = 40
+
+
+def sidtak(profiler: Iterable[str] | None) -> int:
+    """Sidtaket för en hämtning: 40 med säljprofilen, annars 20."""
+    return SALJ_MAX_SIDOR if "salj" in normalisera_profiler(profiler) else APP_MAX_SIDOR
 
 
 def bygg_anropare() -> LlmAnropare:
