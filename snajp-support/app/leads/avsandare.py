@@ -310,13 +310,10 @@ async def valj(
     cfg = await _domancfg(storage, tenant_id)
     inkorgar = await aktiva_inkorgar(storage, tenant_id)
     godkanda = _leverantorens_domaner(cfg)
-    snajp = next((r for r in rader if r["slag"] == "snajp" and _domandel(r["adress"]) == avsandardoman()), None)
+    snajp = _snajprad(rader)
 
     def fran(rad: dict) -> str | None:
-        """Adressen mejlet går från med den här raden, eller None."""
-        if rad["slag"] == "inkorg" and _domandel(rad["adress"]) not in godkanda:
-            return snajp["adress"] if snajp else None
-        return rad["adress"] if _domandel(rad["adress"]) in godkanda else None
+        return skickar_fran(rad, godkanda, snajp)
 
     kandidater: list[dict] = []
     if avsandare_id:
@@ -352,3 +349,79 @@ async def valj(
 def _domandel(adress: object) -> str | None:
     text = str(adress or "")
     return text.rsplit("@", 1)[1].lower() if "@" in text else None
+
+
+def _snajprad(rader: list[dict]) -> dict | None:
+    """Kundens Snajp-adress på den nuvarande avsändardomänen."""
+    return next((r for r in rader if r["slag"] == "snajp" and _domandel(r["adress"]) == avsandardoman()), None)
+
+
+def skickar_fran(rad: dict, godkanda: set[str], snajp: dict | None) -> str | None:
+    """Adressen mejlet går från med den här raden, eller None. En inkorg vars
+    domän inte är verifierad hos mejlleverantören skickar från Snajp-adressen
+    (med inkorgen som svarsadress)."""
+    if rad["slag"] == "inkorg" and _domandel(rad["adress"]) not in godkanda:
+        return snajp["adress"] if snajp else None
+    return rad["adress"] if _domandel(rad["adress"]) in godkanda else None
+
+
+async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> dict[str, Any]:
+    """Allt sidan Inställningar › Mejl och rutan Välj hur ni skickar visar:
+    valet, hur mejlen går i dag, avsändarna och de tre sätten med läge och
+    skäl. Skapar Snajp-adressen om den saknas (den finns före valet)."""
+    tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
+    rader = await synka(storage, tenant_id, tenant=tenant)
+    cfg = await _domancfg(storage, tenant_id)
+    inkorgar = await aktiva_inkorgar(storage, tenant_id)
+    godkanda = _leverantorens_domaner(cfg)
+    snajp = _snajprad(rader)
+    val = await valj(storage, tenant_id, tenant=tenant)
+    if tenant.get("mejlval"):
+        # valj synkar och kan ha flyttat standarden.
+        rader = await storage.list_avsandare(tenant_id)
+        snajp = _snajprad(rader)
+    inkorgsrader = [r for r in rader if r["slag"] == "inkorg"]
+    return {
+        "mejlval": tenant.get("mejlval") or None,
+        "idag": {
+            "hinder": val.hinder, "fran_adress": val.fran_adress, "fran_namn": val.fran_namn,
+            "svar_till": val.svar_till, "svarsvag": val.svarsvag, "svar_syns": val.svar_syns, "slag": val.slag,
+        },
+        "avsandare": [
+            {
+                "id": r["id"], "namn": r.get("namn") or "", "adress": r["adress"], "slag": r["slag"],
+                "svarslage": r.get("svarslage") or "direkt", "vidare_till": r.get("vidare_till"),
+                "standard": bool(r.get("standard")), "skickar_fran": skickar_fran(r, godkanda, snajp),
+            }
+            for r in rader
+        ],
+        "satt": {
+            "egen_doman": {
+                "tillganglig": True,
+                "klar": bool(cfg and cfg.get("status") == "verified"),
+                "doman": (cfg or {}).get("sending_domain"),
+                "status": (cfg or {}).get("status"),
+            },
+            "inkorg": {
+                "tillganglig": True,
+                "klar": bool(inkorgar),
+                "inkorgar": [str(m["address"]).strip().lower() for m in inkorgar],
+                # Går mejlen från inkorgens egen adress? Bara när dess domän
+                # är verifierad hos mejlleverantören.
+                "fran_inkorgen": any(skickar_fran(r, godkanda, snajp) == r["adress"] for r in inkorgsrader),
+                # Microsoft 365 kräver en app hos Microsoft som inte finns än
+                # (tillägg A punkt 7): visas som kommer snart, aldrig som en guide.
+                "microsoft365": "kommer_snart",
+            },
+            "snajp_adress": {
+                "tillganglig": bool(snajp),
+                "skal": None if snajp else "doman_saknas",
+                "adress": snajp["adress"] if snajp else None,
+                "klar": bool(snajp),
+            },
+        },
+        # Snajp-adressen har ingen brevlåda: utan kopplad inkorg behövs en
+        # adress dit svaren går.
+        "behover_svarsadress": bool(snajp and not inkorgar and not snajp.get("vidare_till")),
+        "mottagning": mottagning_pa(),
+    }

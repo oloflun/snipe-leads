@@ -31,6 +31,7 @@ from .api import (
     admin_profil,
     analytics,
     beredskap,
+    mejl,
     bookkeeping,
     chat,
     chattar,
@@ -496,6 +497,8 @@ app.include_router(kunskap_v1.router)
 # Före leads.router: Redo att skicka (P1), GET /api/leads/beredskap och
 # kundens egna uppgifter i utskicken (/api/kunduppgifter).
 app.include_router(beredskap.router)
+# Inställningar › Mejl och rutan Välj hur ni skickar (P2): /api/mejl.
+app.include_router(mejl.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.

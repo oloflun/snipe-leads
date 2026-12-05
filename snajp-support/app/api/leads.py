@@ -1886,12 +1886,17 @@ async def put_leads_config(
         produkt = await storage.get_latest_context_doc(
             tenant["tenant_id"], kind="product_marketing"
         )
+        from ..leads import avsandare as avsandarval
+
+        # Avsändaren som utskicken faktiskt går med (ss_avsandare, P2). Ett
+        # hinder (inget mejlval, ingen avsändare, ingen svarsväg) ger ingen.
+        avsandaren = await avsandarval.valj(storage, tenant["tenant_id"])
         beslut = kan_aktivera_auto_send(
             icp_ar_ifyllt=not icp_ar_tomt(normalize_icp(merged.get("icp"))),
             business_context_ar_ifyllt=business_context_ar_ifyllt(
                 (produkt or {}).get("content")
             ),
-            avsandardoman=merged.get("sender_domain") or tenant.get("sender_domain"),
+            avsandare=None if avsandaren.hinder else avsandaren.fran_adress,
         )
         if not beslut.tillaten:
             raise HTTPException(
