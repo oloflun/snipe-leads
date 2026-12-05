@@ -499,6 +499,11 @@ class Sida:
     text: str
     lankar: list[tuple[str, str]] = field(default_factory=list)  # (absolut url, länktext)
     webbplatsnamn: str = ""
+    #: Sidan gav en tom mall vid vanlig hämtning (se `ar_tunn`): innehållet
+    #: byggs troligen i webbläsaren. JavaScript-reserven hämtar den en gång till.
+    tunn: bool = False
+    #: Hur texten kom till: `direkt` (vanlig hämtning) eller `js` (reserven).
+    via: str = "direkt"
 
 
 class _Textplockare(HTMLParser):
@@ -653,6 +658,74 @@ def html_till_text(html: str, url: str) -> Sida:
         lankar=plockare.lankar,
         webbplatsnamn=plockare.webbplatsnamn,
     )
+
+
+#: Under så här lite egen text är sidan tom för våra syften (samma golv som
+#: `tomma_sidor` och sidhämtningens MIN_TEXT).
+TUNN_TEXT = 40
+_JS_SKAL = (
+    "enable javascript", "aktivera javascript", "you need to enable", "requires javascript",
+    "javascript is required", "javascript maste vara", "javascript måste vara",
+)
+#: En tom rot för en klientrenderad app: React, Vue, Next, Nuxt, Gatsby, Angular.
+_APP_ROT = re.compile(
+    r"""<(?:div|main|section)\b[^>]*\bid\s*=\s*["']?(?:root|app|__next|__nuxt|___gatsby)["']?[^>]*>\s*"""
+    r"""</(?:div|main|section)>|<app-root\b[^>]*>\s*</app-root>""",
+    re.IGNORECASE,
+)
+
+
+def ar_tunn(html: str, text: str) -> bool:
+    """Sant när sidan ser ut att bygga sitt innehåll i webbläsaren.
+
+    Tre tecken, vilket som helst: under 40 tecken egen text; en uppmaning att
+    slå på JavaScript i en kort text; eller under 200 tecken och en tom
+    app-rot i HTML:en. En kort riktig sida (ett litet bolags hela startsida
+    kan vara 120 tecken) är inte tunn: den har ingen tom rot.
+    """
+    text = text or ""
+    if len(text) < TUNN_TEXT:
+        return True
+    if len(text) < 400 and any(s in text.casefold() for s in _JS_SKAL):
+        return True
+    return len(text) < 200 and bool(_APP_ROT.search(html or ""))
+
+
+_MD_BILD = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LANK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MD_BETONING = re.compile(r"\*\*|__|`")
+_MD_RUBRIK = re.compile(r"^#{1,6}\s+")
+_MD_PUNKT = re.compile(r"^[*+-]\s+")
+_STYRTECKEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def markdown_till_text(markdown: str) -> str:
+    """Markdown ur JavaScript-läsaren till samma radform som `html_till_text`:
+    rubriker som "# ", punkter som "- ", länkar som sin text och ingen fetstil.
+    Ett citat ska kunna stå ordagrant i texten oavsett vilken väg sidan lästes."""
+    rader: list[str] = []
+    for rad in _STYRTECKEN.sub("", markdown or "").splitlines():
+        rad = _MD_BETONING.sub("", _MD_LANK.sub(r"\1", _MD_BILD.sub("", rad)))
+        rad = " ".join(rad.split())
+        if _MD_RUBRIK.match(rad):
+            rad = "# " + _MD_RUBRIK.sub("", rad)
+        elif _MD_PUNKT.match(rad):
+            rad = "- " + _MD_PUNKT.sub("", rad)
+        if rad in ("", "#", "-", "---", "***", "___"):
+            continue
+        if rader and rader[-1] == rad:
+            continue
+        rader.append(rad)
+    return "\n".join(rader)
+
+
+def satt_js_text(sida: Sida, markdown: str) -> None:
+    """Byter sidans text mot den som JavaScript-läsaren gav."""
+    sida.text = markdown_till_text(markdown)
+    sida.via = "js"
+    sida.tunn = len(sida.text) < TUNN_TEXT
+    if not sida.h1:
+        sida.h1 = next((r[2:] for r in sida.text.splitlines() if r.startswith("# ")), "")
 
 
 def rensa_upprepade_rader(sidor: list[Sida], *, andel: float = 0.6, min_sidor: int = 3) -> None:
@@ -823,6 +896,7 @@ def genomsok(
             continue
 
         sida = html_till_text(svar.text, url)
+        sida.tunn = ar_tunn(svar.text, sida.text)
         resultat.sidor.append(sida)
         if pa_sida is not None:
             pa_sida(len(resultat.sidor))
@@ -854,6 +928,8 @@ def genomsok(
     # Efter rensningen: en sida vars enda text var mallrader är lika tom som en
     # JS-sida, och ska redovisas likadant.
     resultat.tomma_sidor = [s.url for s in resultat.sidor if len(s.text) < 40]
+    for sida in resultat.sidor:
+        sida.tunn = sida.tunn or len(sida.text) < TUNN_TEXT
     return resultat
 
 
@@ -1333,6 +1409,105 @@ def sidtak(profiler: Iterable[str] | None) -> int:
     return SALJ_MAX_SIDOR if "salj" in normalisera_profiler(profiler) else APP_MAX_SIDOR
 
 
+# ---------------------------------------------------------------------------
+# JavaScript-reserven (P7, tillägg B punkt 3)
+# ---------------------------------------------------------------------------
+
+#: Högst så många sidor per hämtning läses med JavaScript. Varje sida kostar
+#: två krediter hos ScrapeGraph (webbläsarläget), så en hämtning kostar högst tio.
+KB_JS_PER_SKANNING = 5
+#: Och högst så många per kund och dygn, över alla hämtningar. Räknas i
+#: API-lagret (rate_limit_db, händelsen `kb_js`), som lämnar det som är kvar.
+KB_JS_PER_DYGN = 20
+
+#: Lägena reserven kan stå i. `oppet`: den fick gå. De övriga är stängda lägen
+#: (samma ord som efterkontrollen i P8): inget anrop går ut, och svaret säger
+#: vilka sidor som behövde JavaScript men inte fick det.
+JS_LAGEN = ("oppet", "avstangt", "nyckel_saknas", "kredit_slut", "tak")
+
+
+class JsLasare(Protocol):
+    def stangt(self) -> str | None:
+        """Ett av de stängda lägena, eller None när läsaren får gå."""
+
+    async def las(self, url: str) -> tuple[str | None, str | None]:
+        """(markdown, stängt läge). Kastar aldrig."""
+
+
+class SidhamtningJs:
+    """Standardläsaren: ScrapeGraph i webbläsarläge via `leads/sidhamtning`,
+    samma väg och samma kreditpaus som leadskedjans betalda hämtningar.
+
+    `KB_SKANNING_JS=0` stänger reserven helt. Utan nyckel, eller medan
+    kreditpausen gäller, är den stängd utan att något anrop prövas.
+    """
+
+    def stangt(self) -> str | None:
+        import os
+
+        from .config import get_settings
+        from .leads import sidhamtning
+
+        if os.environ.get("KB_SKANNING_JS", "1").strip() in ("", "0"):
+            return "avstangt"
+        if not get_settings().scrapegraphai_api_key:
+            return "nyckel_saknas"
+        if time.monotonic() < sidhamtning._KREDIT_SLUT_TILL[0]:
+            return "kredit_slut"
+        return None
+
+    async def las(self, url: str) -> tuple[str | None, str | None]:
+        from .leads import sidhamtning
+
+        text, _fel, _via = await sidhamtning.hamta(url, fas="webb", direkt=False, js=True, utan_cache=True)
+        if text is None and time.monotonic() < sidhamtning._KREDIT_SLUT_TILL[0]:
+            # Anropet fick beskedet att krediten är slut (eller låg under pausen).
+            return None, "kredit_slut"
+        return text, None
+
+
+async def hamta_tunna_med_js(sidor: list[Sida], lasare: JsLasare | None, tak: int = KB_JS_PER_SKANNING) -> dict:
+    """Hämtar de tunna sidorna en gång till med JavaScript, i den ordning de
+    hämtades (bäst först), högst `tak` stycken. Ändrar sidorna på plats.
+
+    Svaret är det kunden och gränssnittet ser: läget, sidorna som behövde
+    JavaScript, de som fick det och de som inte fick det, och antalet anrop
+    som gick ut (det som räknas mot dygnstaket, också när ett anrop inte gav text).
+    """
+    import logging
+
+    behovde = [s for s in sidor if s.tunn]
+    js: dict = {"lage": "oppet", "behovde": [s.url for s in behovde], "hamtade": [], "ej_hamtade": [], "anrop": 0}
+    if not behovde:
+        return js
+    lage = "avstangt" if lasare is None else lasare.stangt()
+    kvar = max(0, min(tak, KB_JS_PER_SKANNING))
+    for sida in behovde:
+        if lage is None and kvar <= 0:
+            lage = "tak"
+        if lage is not None:
+            js["ej_hamtade"].append(sida.url)
+            continue
+        kvar -= 1
+        js["anrop"] += 1
+        try:
+            text, skal = await lasare.las(sida.url)
+        except Exception:  # noqa: BLE001 — en läsare som faller får inte fälla hämtningen
+            logging.getLogger(__name__).exception("JavaScript-läsaren föll för %s", sida.url)
+            text, skal = None, None
+        if skal:
+            lage = skal if skal in JS_LAGEN else "kredit_slut"
+            js["ej_hamtade"].append(sida.url)
+            continue
+        if len(markdown_till_text(text or "")) < TUNN_TEXT:
+            js["ej_hamtade"].append(sida.url)
+            continue
+        satt_js_text(sida, text or "")
+        js["hamtade"].append(sida.url)
+    js["lage"] = lage or "oppet"
+    return js
+
+
 def bygg_anropare() -> LlmAnropare:
     """Anroparen mot backendens konfigurerade modell (app/agent/llm.py).
 
@@ -1373,11 +1548,17 @@ async def skanna(
     hamtare: Hamtare | None = None,
     max_sidor: int = APP_MAX_SIDOR,
     fordrojning: float = STANDARD_FORDROJNING,
+    js_lasare: JsLasare | None = None,
+    js_tak: int = KB_JS_PER_SKANNING,
 ) -> dict:
     """Genomsök kundens sajt och skriv artikelutkast. Sparar ingenting.
 
     Hämtningen är synkron med flit (se HttpxHamtare) och körs därför i en
     tråd, så att API-processen inte står still medan sidorna hämtas.
+
+    `js_lasare` är JavaScript-reserven: tunna sidor hämtas en gång till genom
+    den, högst `js_tak` stycken. Utan läsare är reserven avstängd. Läget står
+    i svaret (`js`), också när inget anrop gick ut.
     """
     import asyncio
 
@@ -1389,6 +1570,7 @@ async def skanna(
         fordrojning=fordrojning,
         bred=True,
     )
+    js = await hamta_tunna_med_js(genomsokning.sidor, js_lasare, js_tak)
     lasbara = [s for s in genomsokning.sidor if len(s.text) >= 40]
     utkast = await utkast_med_llm(genomsokning, bolagsnamn, anropa) if lasbara else Utkast()
     return {
@@ -1405,4 +1587,5 @@ async def skanna(
         "saknas": utkast.ovrigt_att_fraga[:10],
         "anrop": utkast.anrop,
         "fel": utkast.fel[:3],
+        "js": js,
     }
