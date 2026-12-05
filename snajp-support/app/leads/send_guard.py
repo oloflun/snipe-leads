@@ -256,6 +256,14 @@ _POLICY_MONSTER = re.compile(
 )
 
 
+def har_policylank(brodtext: str) -> bool:
+    """Sant när texten bär en länk till avsändarens integritetspolicy som
+    regel 2 godtar. Samma predikat avgör kravet `policylank` i beredskapen
+    (leads/beredskap.py: `policylank_duger`), så att kunden aldrig får höra
+    "uppfyllt" om en länk som spärren sedan stoppar."""
+    return bool(_POLICY_MONSTER.search(brodtext))
+
+
 def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut | None:
     """Fungerande opt-out-länk OCH integritetspolicylänk i varje mejl.
 
@@ -286,7 +294,7 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
     # Policylänken bär art. 14.2 och krävs därför bara där art. 14 gäller:
     # vid en personlig adress (regel 4). Till info@ och kontakt@ går den
     # korta foten utan GDPR-stycken (Sebbe 2026-10-24).
-    if utskick.personlig_adress and not _POLICY_MONSTER.search(utskick.brodtext):
+    if utskick.personlig_adress and not har_policylank(utskick.brodtext):
         return GuardBeslut(
             BLOCKERA,
             "2_avregistrering",

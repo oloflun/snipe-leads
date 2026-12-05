@@ -257,6 +257,7 @@ const FEL: Record<string, { sv: string; en: string; status: number }> = {
   kundbesok: { status: 403, sv: "Under ett kundbesök ändras inte kundens uppgifter.", en: "The customer's details are not changed during a customer visit." },
   foretagsnamn: { status: 422, sv: "Fyll i företagsnamnet. Mottagaren ska se vem som skriver.", en: "Enter the company name. The recipient must see who is writing." },
   orgnr: { status: 422, sv: "Organisationsnumret ska ha tio siffror, till exempel 556677-8899.", en: "The organisation number has ten digits, for example 556677-8899." },
+  foretagsadress: { status: 422, sv: "Skriv en postadress, till exempel Gatan 1, 123 45 Orten.", en: "Enter a postal address, for example Street 1, 123 45 Town." },
   policy_url: {
     status: 422,
     sv: "Policylänken ska vara en webbadress, till exempel https://bolaget.se/integritetspolicy.",
@@ -264,19 +265,48 @@ const FEL: Record<string, { sv: string; en: string; status: number }> = {
   }
 };
 
-const fel = (kod: string) => json({ detail: { kod, code: kod, message: FEL[kod].en, message_en: FEL[kod].en, meddelande: FEL[kod].sv } }, FEL[kod].status);
+/** Texterna som säger just vad som var fel i fältet (backendens `Faltfel`). Koden är fältets namn. */
+const RADFEL: Record<string, { sv: string; en: string }> = {
+  foretagsnamn: { sv: "Företagsnamnet ska stå på en rad, utan radbrytningar och tabbar.", en: "The company name must be on one line, without line breaks or tabs." },
+  foretagsadress: { sv: "Postadressen ska stå på en rad, till exempel Gatan 1, 123 45 Orten.", en: "The postal address must be on one line, for example Street 1, 123 45 Town." },
+  adresslank: {
+    sv: "Postadressen ska vara en adress, inte en länk. Policylänken har ett eget fält.",
+    en: "The postal address must be an address, not a link. The policy link has its own field."
+  }
+};
 
-/** Policylänken som backenden gör den: https:// framför, en värd med punkt. Tom sträng nollställer. */
+const fel = (kod: string, egen?: { sv: string; en: string }) => {
+  const t = egen ?? FEL[kod];
+  return json({ detail: { kod, code: kod, message: t.en, message_en: t.en, meddelande: t.sv } }, FEL[kod].status);
+};
+
+/** Styrtecken (NUL, tab, radbrytning) och rad- och styckesavgränsarna, som backendens `har_styrtecken`. */
+const harStyrtecken = (text: string) =>
+  Array.from(text).some((t) => {
+    const kod = t.charCodeAt(0);
+    return kod < 32 || (kod >= 127 && kod < 160) || kod === 0x2028 || kod === 0x2029;
+  });
+
+/**
+ * Policylänken som backenden gör den (`policy_url_ur` i snajp-support/app/leads/kunduppgifter.py):
+ * https:// framför, ett domännamn med minst två delar och en toppdomän av bokstäver, aldrig en
+ * IP-adress, `mailto:` eller en inloggning i adressen. Tom sträng nollställer.
+ */
 function policy(text: string): string | null | undefined {
   const r = text.trim();
   if (!r) return null;
-  const med = /^https?:\/\//i.test(r) ? r : `https://${r}`;
-  try {
-    const u = new URL(med);
-    return u.hostname.includes(".") && !/\s/.test(r) ? med : undefined;
-  } catch {
-    return undefined;
-  }
+  if (/[\s<>"'`]/.test(r) || r.includes(String.fromCharCode(92)) || /mailto:/i.test(r)) return undefined;
+  const harSchema = /^https?:\/\//i.test(r);
+  if (!harSchema && (r.includes("://") || r.startsWith("//") || (/^[a-z][a-z0-9+.-]*:/i.test(r) && !/^[^/:]+\.[^/:]+:\d+(\/|$)/.test(r)))) return undefined;
+  const med = harSchema ? r.replace(/^https?/i, (s) => s.toLowerCase()) : `https://${r}`;
+  const natdel = med.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
+  if (natdel.includes("@")) return undefined;
+  const vard = natdel.replace(/:\d+$/, "");
+  const delar = vard.split(".");
+  const etikett = /^[\p{L}\p{N}][\p{L}\p{N}-]*$/u;
+  if (delar.length < 2 || delar.some((d) => !etikett.test(d) || d.endsWith("-"))) return undefined;
+  const topp = delar[delar.length - 1];
+  return topp.length >= 2 && (/^\p{L}+$/u.test(topp) || topp.toLowerCase().startsWith("xn--")) ? med : undefined;
 }
 
 /** Svarar på beredskapens och kunduppgifternas vägar, och `null` för allt annat. */
@@ -291,6 +321,10 @@ export function svaraBeredskap(url: URL, init?: RequestInit): Promise<Response> 
       const kropp = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Partial<Record<keyof Kunduppgifter, string>>;
       const ny = { ...data() };
       const sparat: string[] = [];
+      for (const k of ["foretagsnamn", "orgnr", "foretagsadress", "policy_url"] as const) {
+        const varde = kropp[k];
+        if (varde != null && harStyrtecken(varde)) return fel(k, RADFEL[k]);
+      }
       if (kropp.foretagsnamn != null) {
         const namn = kropp.foretagsnamn.split(/\s+/).filter(Boolean).join(" ");
         if (!namn) return fel("foretagsnamn");
@@ -304,7 +338,10 @@ export function svaraBeredskap(url: URL, init?: RequestInit): Promise<Response> 
         sparat.push("orgnr");
       }
       if (kropp.foretagsadress != null) {
-        ny.foretagsadress = kropp.foretagsadress.trim() || null;
+        const adress = kropp.foretagsadress.trim();
+        if (/https?:|:\/\/|www\.|mailto:/i.test(adress)) return fel("foretagsadress", RADFEL.adresslank);
+        if (adress && !/[\p{L}\p{N}]/u.test(adress)) return fel("foretagsadress");
+        ny.foretagsadress = adress || null;
         sparat.push("foretagsadress");
       }
       if (kropp.policy_url != null) {

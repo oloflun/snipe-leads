@@ -64,6 +64,16 @@ def avregistreringslank(bas_url: str, token: str) -> str:
     return f"{bas_url.rstrip('/')}/avregistrera/{token}"
 
 
+def policyrad(foretagsnamn: str, policy_url: str) -> str:
+    """Fotens rad med länken till avsändarens integritetspolicy.
+
+    En egen funktion så att beredskapen (leads/beredskap.py) kan pröva exakt
+    den rad som hamnar i mejlet mot exakt det mönster spärren läser
+    (`send_guard.har_policylank`). Två egna bedömningar gled isär: en länk
+    utan https:// var "uppfylld" i beredskapen och stoppad av spärren."""
+    return f"Så behandlar {foretagsnamn} personuppgifter: {policy_url.strip()}"
+
+
 def bygg_fot(
     *,
     foretagsnamn: str,
@@ -127,7 +137,7 @@ def bygg_fot(
         # send_guard blockerar utskick som saknar den, så raden är inte
         # kosmetik. Ordet "personuppgifter" på samma rad som länken är det
         # guarden letar efter — se _POLICY_MONSTER i send_guard.py.
-        rader.append(f"Så behandlar {foretagsnamn} personuppgifter: {policy_url.strip()}")
+        rader.append(policyrad(foretagsnamn, policy_url))
     rader.append(f"{AVREGISTRERA}: {lank}")
     return "\n".join(rader)
 

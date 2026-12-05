@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from .. import testlage
 from ..config import get_settings
+from ..leads import kunduppgifter
 from ..leads import orgnr as orgnr_mod
 from ..leads.beredskap import utskicksberedskap
 from ..storage.base import _kunduppgifter
@@ -77,6 +77,11 @@ _FEL: dict[str, tuple[int, str, str]] = {
         "Organisationsnumret ska ha tio siffror, till exempel 556677-8899.",
         "The organisation number has ten digits, for example 556677-8899.",
     ),
+    "foretagsadress": (
+        422,
+        "Skriv en postadress, till exempel Gatan 1, 123 45 Orten.",
+        "Enter a postal address, for example Street 1, 123 45 Town.",
+    ),
     "webbplats": (
         422,
         "Ange er egen webbplats, till exempel bolaget.se.",
@@ -90,8 +95,12 @@ _FEL: dict[str, tuple[int, str, str]] = {
 }
 
 
-def _fel(kod: str) -> HTTPException:
-    status, sv, en = _FEL[kod]
+def _fel(kod: str, sv: str | None = None, en: str | None = None) -> HTTPException:
+    """Felet med kodens standardtext, eller med en text som säger just vad som
+    var fel i fältet (`kunduppgifter.Faltfel`). Koden är densamma: formuläret
+    sätter felet vid fältet med det namnet."""
+    status, standard_sv, standard_en = _FEL[kod]
+    sv, en = sv or standard_sv, en or standard_en
     return HTTPException(
         status_code=status,
         detail={"kod": kod, "code": kod, "message": en, "message_en": en, "meddelande": sv},
@@ -107,18 +116,9 @@ async def _ej_demonyckel(x_api_key: str | None = Header(default=None)) -> None:
 
 
 def policy_url_ur(text: str) -> str:
-    """En webbadress med schema och en värd med punkt, eller ValueError.
-    Utan schema läggs https:// till: kunden klistrar ofta in "bolaget.se/policy"."""
-    rå = text.strip()
-    if not rå:
-        return ""
-    if not rå.lower().startswith(("http://", "https://")):
-        rå = "https://" + rå
-    delar = urlsplit(rå)
-    vard = delar.hostname or ""
-    if delar.scheme not in ("http", "https") or "." not in vard or " " in rå:
-        raise ValueError(rå)
-    return rå
+    """Policylänken normaliserad, eller ValueError. Reglerna bor i
+    leads/kunduppgifter.py och delas med adminvägen."""
+    return kunduppgifter.policy_url_ur(text)
 
 
 @router.get("/api/leads/beredskap")
@@ -170,6 +170,19 @@ async def spara_kunduppgifter(
         raise _fel("kundbesok")
     falt = payload.model_dump(exclude={"is_test"})
 
+    # Det som sparas här skrivs ordagrant i foten under varje mejl. Reglerna
+    # (inga styrtecken, en adress är en adress, en länk är en webbadress) bor
+    # i leads/kunduppgifter.py och säger själva vad som var fel.
+    try:
+        for namn in ("foretagsnamn", "orgnr"):
+            if falt[namn] is not None:
+                kunduppgifter.utan_styrtecken(namn, falt[namn])
+        if falt["foretagsadress"] is not None:
+            falt["foretagsadress"] = kunduppgifter.postadress_ur(falt["foretagsadress"])
+        if falt["policy_url"] is not None:
+            falt["policy_url"] = kunduppgifter.policy_url_ur(falt["policy_url"])
+    except kunduppgifter.Faltfel as fel:
+        raise _fel(fel.falt, fel.sv, fel.en) from None
     if falt["foretagsnamn"] is not None and not falt["foretagsnamn"].strip():
         raise _fel("foretagsnamn")
     if falt["orgnr"] is not None and falt["orgnr"].strip():
@@ -177,11 +190,6 @@ async def spara_kunduppgifter(
             falt["orgnr"] = orgnr_mod.formatera(orgnr_mod.validera_format(falt["orgnr"]))
         except (orgnr_mod.OgiltigtOrgnrError, ValueError):
             raise _fel("orgnr") from None
-    if falt["policy_url"] is not None:
-        try:
-            falt["policy_url"] = policy_url_ur(falt["policy_url"])
-        except ValueError:
-            raise _fel("policy_url") from None
 
     sparat = sorted(namn for namn, varde in falt.items() if varde is not None)
     storage = request.app.state.storage

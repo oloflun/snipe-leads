@@ -238,6 +238,24 @@ def ar_platshallarnamn(namn: str, *, sparat_av_kund: bool = False) -> bool:
     return n == _RESERVNAMN or n.endswith(_SIGNUPSVANS)
 
 
+def policylank_duger(foretagsnamn: str, policy_url: str) -> bool:
+    """Sant när länken, så som foten skriver den, går igenom spärrens regel 2.
+
+    Ett predikat och inte två bedömningar: raden byggs av samma funktion som
+    foten använder (`utskicksfot.policyrad`) och prövas med samma mönster som
+    spärren (`send_guard.har_policylank`). Granskningen 2026-12-05: en länk
+    utan https:// stod som uppfylld här medan spärren stoppade varje mejl till
+    en namngiven person."""
+    from . import send_guard, utskicksfot
+
+    lank = str(policy_url or "").strip()
+    return bool(lank) and send_guard.har_policylank(utskicksfot.policyrad(foretagsnamn or "Bolaget", lank))
+
+
+def _kort(text: str, langd: int = 80) -> str:
+    return text if len(text) <= langd else text[: langd - 1] + "…"
+
+
 def _sprak(par: tuple[str, str]) -> dict[str, str]:
     return {"sv": par[0], "en": par[1]}
 
@@ -352,9 +370,19 @@ async def utskicksberedskap(
 
     # Policylänken (regel 2, bara vid en personlig adress).
     policy = str(tenant.get("policy_url") or "").strip()
-    if policy:
+    if policy and policylank_duger(namn, policy):
         krav.append(_krav("policylank", uppfyllt=True, galler=galler(PERSONLIG, True), lage=(
             f"Foten under leadsmejlen länkar till er integritetspolicy: {policy}.", f"The footer of your lead emails links to your privacy policy: {policy}.",
+        )))
+    elif policy:
+        # Ett värde finns men spärren godtar det inte (i praktiken: det börjar
+        # inte med https://). Säg det, i stället för "uppfyllt" eller "saknas".
+        visad = _kort(policy)
+        krav.append(_krav("policylank", uppfyllt=False, galler=galler(PERSONLIG, False), lage=(
+            f"Länken till er integritetspolicy går inte att använda: \"{visad}\" är ingen hel webbadress. Den ska börja med https://. "
+            "Leadsmejl till en namngiven person stoppas tills den är rättad. Mejl till adresser som info@ går ut.",
+            f"The link to your privacy policy cannot be used: \"{visad}\" is not a full web address. It must start with https://. "
+            "Lead emails to a named person are stopped until it is fixed. Emails to addresses like info@ go out.",
         )))
     else:
         krav.append(_krav("policylank", uppfyllt=False, galler=galler(PERSONLIG, False), lage=(

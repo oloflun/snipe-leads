@@ -33,6 +33,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import avtalsgrind
+from ..leads import kunduppgifter
 from ..storage.base import KUNDDATA_FALT
 from .deps import kraev_uuid, require_master_key
 from .schemas import KontaktRequest, KunddataRequest
@@ -115,6 +116,17 @@ async def spara_kunddata(
     kraver_avtal = falt.pop("kraver_avtal", None)
     if not falt and kraver_avtal is None:
         return {"sparat": []}
+
+    if falt.get("policy_url") is not None:
+        # Samma regler som kundens egen väg (leads/kunduppgifter.py): https://
+        # läggs till när det saknas, och något som inte är en webbadress
+        # nekas. En länk utan schema sparades förut som den stod, och spärren
+        # stoppade då varje mejl till en namngiven person (granskningen
+        # 2026-12-05).
+        try:
+            falt["policy_url"] = kunduppgifter.policy_url_ur(falt["policy_url"])
+        except kunduppgifter.Faltfel as fel:
+            raise HTTPException(status_code=422, detail=f"policy_url: {fel.sv}") from fel
 
     rad = None
     if falt:
