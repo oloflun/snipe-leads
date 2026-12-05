@@ -468,8 +468,27 @@ _TOMMA_TAGGAR = frozenset(
 )
 _BLOCK_TAGGAR = frozenset(
     {"p", "div", "section", "article", "main", "li", "tr", "br", "ul", "ol", "table", "dl",
-     "dt", "dd", "blockquote", "pre", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th"}
+     "dt", "dd", "blockquote", "pre", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th",
+     "details", "summary"}
 )
+
+# Dolda flikar och utfällbara block (P7, tillägg B punkt 3). Texten i en flik
+# som inte är vald och i ett block som inte är utfällt finns i sidan fast den
+# inte syns, och den är ofta just det en säljare behöver: tjänsten bakom
+# flik två, priset bakom "Vad kostar det?". Bara det som går att känna igen
+# som en flik eller ett block läses. Allt annat dolt (menyer, kakrutor,
+# modaler, fällor för robotar) stryks som förut, och klassfiltret ovan går före.
+_FLIK_ROLLER = frozenset({"tabpanel", "region"})
+_FLIK_KLASS = re.compile(
+    r"(^|[\s_-])(tabs?|tab-?panel|tab-?pane|tab-?content|pane|panel|accordion|collapse|collapsible|"
+    r"toggle|expand\w*|faq)([\s_-]|$)",
+    re.IGNORECASE,
+)
+#: Attribut som pekar ut blocket en flik eller knapp öppnar.
+_STYRDA_ID = re.compile(
+    r"(?:aria-controls|data-bs-target|data-target)\s*=\s*[\"']([^\"']{1,200})[\"']", re.IGNORECASE
+)
+_VAXLARLAGEN = frozenset({"collapse", "tab", "pill"})
 
 
 @dataclass
@@ -483,9 +502,13 @@ class Sida:
 
 
 class _Textplockare(HTMLParser):
-    def __init__(self, bas_url: str) -> None:
+    def __init__(self, bas_url: str, styrda_id: frozenset[str] = frozenset()) -> None:
         super().__init__(convert_charrefs=True)
         self.bas_url = bas_url
+        #: Id:n som en flik eller knapp på sidan pekar på (aria-controls).
+        self.styrda_id = styrda_id
+        #: Öppna flikar och knappar som läses som rubrik (taggnamnen).
+        self._vaxlare: list[str] = []
         self.delar: list[str] = []
         self.lankar: list[tuple[str, str]] = []
         self.titel = ""
@@ -501,9 +524,33 @@ class _Textplockare(HTMLParser):
             return True
         if (attrs.get("role") or "").lower() in _BORT_ROLLER:
             return True
-        if "hidden" in attrs or (attrs.get("aria-hidden") or "").lower() == "true":
+        if _BORT_KLASS.search(f"{attrs.get('class') or ''} {attrs.get('id') or ''}"):
             return True
-        return bool(_BORT_KLASS.search(f"{attrs.get('class') or ''} {attrs.get('id') or ''}"))
+        if "hidden" in attrs or (attrs.get("aria-hidden") or "").lower() == "true":
+            return not self._ar_flik_eller_block(attrs)
+        return False
+
+    def _ar_flik_eller_block(self, attrs: dict[str, str | None]) -> bool:
+        """En dold flikpanel eller ett utfällbart block: rollen, ett id som en
+        flik eller knapp pekar på, eller en klass som säger det."""
+        if (attrs.get("role") or "").lower() in _FLIK_ROLLER:
+            return True
+        if (attrs.get("id") or "") in self.styrda_id:
+            return True
+        return bool(_FLIK_KLASS.search(attrs.get("class") or ""))
+
+    @staticmethod
+    def _ar_vaxlare(tagg: str, attrs: dict[str, str | None]) -> bool:
+        """En flik eller en knapp som öppnar ett block. Dess text är rubriken
+        till det som fälls ut ("Vad kostar det?"), och läses därför."""
+        if tagg not in ("button", "a"):
+            return False
+        if (attrs.get("role") or "").lower() == "tab":
+            return True
+        if "aria-controls" in attrs or "aria-expanded" in attrs:
+            return True
+        lage = (attrs.get("data-bs-toggle") or attrs.get("data-toggle") or "").lower()
+        return lage in _VAXLARLAGEN
 
     def handle_starttag(self, tagg: str, attrs_lista) -> None:
         attrs = {k.lower(): v for k, v in attrs_lista}
@@ -519,13 +566,23 @@ class _Textplockare(HTMLParser):
             if tagg in _BLOCK_TAGGAR and not self._bort:
                 self.delar.append("\n")
             return
+        # En flik eller knapp som öppnar ett block stryks inte som andra
+        # knappar, om inte klassen säger meny, kakruta eller liknande.
+        vaxlare = self._ar_vaxlare(tagg, attrs) and not _BORT_KLASS.search(
+            f"{attrs.get('class') or ''} {attrs.get('id') or ''}"
+        )
         if self._bort and tagg == self._bort[-1][0]:
             self._bort[-1][1] += 1
-        elif self._ska_bort(tagg, attrs):
+        elif not vaxlare and self._ska_bort(tagg, attrs):
             self._bort.append([tagg, 1])
-        if not self._bort and tagg in _BLOCK_TAGGAR:
+        if self._bort:
+            return
+        if vaxlare:
+            self.delar.append("\n# ")
+            self._vaxlare.append(tagg)
+        elif tagg in _BLOCK_TAGGAR:
             self.delar.append("\n")
-            if tagg in ("h1", "h2", "h3"):
+            if tagg in ("h1", "h2", "h3", "summary"):
                 self.delar.append("# ")
             elif tagg == "li":
                 self.delar.append("- ")
@@ -545,7 +602,12 @@ class _Textplockare(HTMLParser):
             if self._bort[-1][1] == 0:
                 self._bort.pop()
             return
-        if not self._bort and tagg in _BLOCK_TAGGAR:
+        if self._bort:
+            return
+        if self._vaxlare and tagg == self._vaxlare[-1]:
+            self._vaxlare.pop()
+            self.delar.append("\n")
+        elif tagg in _BLOCK_TAGGAR:
             self.delar.append("\n")
 
     def handle_data(self, data: str) -> None:
@@ -566,7 +628,10 @@ def html_till_text(html: str, url: str) -> Sida:
     Egen parser på html.parser i stället för BeautifulSoup: backendens venv har
     inte bs4, och ett skript som kräver ett extra paket för en pilot körs inte.
     """
-    plockare = _Textplockare(url)
+    styrda = frozenset(
+        del_.lstrip("#") for traff in _STYRDA_ID.findall(html or "") for del_ in traff.split() if del_.lstrip("#")
+    )
+    plockare = _Textplockare(url, styrda)
     try:
         plockare.feed(html or "")
         plockare.close()
