@@ -149,16 +149,46 @@ async def test_levererande_provider_lagger_kopia_i_skickat(monkeypatch):
 
     monkeypatch.setattr(skickatkopia, "kopiera_till_skickat", fejk_kopia)
 
-    provider = _FakeSendProvider()
-    provider.levererar = True
-    provider.avsandare = "hej@snajp.se"
+    class _Levererande:
+        """En sändare som levererar på riktigt tar avsändaren (INV-AVS-001):
+        sedan P2 går kopian med kundens avsändare, inte med plattformens."""
+
+        levererar = True
+        avsandare = "plattform@snajp.test"
+
+        def __init__(self):
+            self.sent: list[dict] = []
+
+        async def send(self, *, to, subject, body, from_email=None, from_name=None, reply_to=None):
+            self.sent.append({"to": to, "from_email": from_email})
+
+    provider = _Levererande()
 
     outcome = await process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC)
 
     assert outcome == "sent"
+    kundens = provider.sent[0]["from_email"]
+    assert kundens and kundens.endswith("@utskick.test") and kundens != provider.avsandare
     assert anrop == [
-        {"tenant_id": TENANT, "till": "info@example.se", "amne": "En idé till er", "fran": "hej@snajp.se"}
+        {"tenant_id": TENANT, "till": "info@example.se", "amne": "En idé till er", "fran": kundens}
     ]
+
+
+@pytest.mark.anyio
+async def test_levererande_provider_utan_avsandare_far_aldrig_ett_kundutskick():
+    """INV-AVS-001: en sändare som levererar men inte kan ta `from_email`
+    skulle skicka från sin egen adress (plattformens). Den får inget mejl."""
+    storage = MemoryStorage()
+    item_id, thread_id, message_id = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    provider = _FakeSendProvider()
+    provider.levererar = True
+
+    with pytest.raises(RuntimeError, match="avsändare"):
+        await process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC)
+
+    assert provider.sent == []
+    message = next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)
+    assert not message.get("sent_at")
 
 
 @pytest.mark.anyio
@@ -192,8 +222,8 @@ async def test_skickatkopian_bar_samma_html_och_namn_som_utskicket(monkeypatch):
         def __init__(self):
             self.sent: list[dict] = []
 
-        async def send(self, *, to, subject, body, html=None):
-            self.sent.append({"to": to, "html": html})
+        async def send(self, *, to, subject, body, html=None, from_email=None, from_name=None, reply_to=None):
+            self.sent.append({"to": to, "html": html, "from_name": from_name})
 
     provider = _HtmlProvider()
     outcome = await process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC)
@@ -202,7 +232,8 @@ async def test_skickatkopian_bar_samma_html_och_namn_som_utskicket(monkeypatch):
     utskickets_html = provider.sent[0]["html"]
     assert utskickets_html and "snajp-logga.png" in utskickets_html
     assert kopior[0]["html"] == utskickets_html
-    assert kopior[0]["fran_namn"] == "Snajp"
+    # Namnet är kundens avsändarnamn, samma som gick till mottagaren (P2).
+    assert kopior[0]["fran_namn"] == (provider.sent[0]["from_name"] or "")
 
 
 @pytest.mark.anyio

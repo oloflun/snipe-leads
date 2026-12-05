@@ -10,15 +10,16 @@ felraden i Leads läser den genom `GET /api/leads/beredskap`.
 ## Två register
 
 * `KRAV`: kraven själva, med rubrik och åtgärd på två språk, var de åtgärdas
-  och vad de stoppar när de saknas. Ett nytt krav (P2: avsändare, svarsväg
-  och mejlval) läggs till här och får en kontroll i `utskicksberedskap`;
-  formen ändras inte.
+  och vad de stoppar när de saknas. Ett nytt krav läggs till här och får en
+  kontroll i `utskicksberedskap`; formen ändras inte. P2 (2026-12-05) lade
+  till mejlvalet och gjorde avsändaren och svarsvägen stoppande.
 * `SPARR_KRAV`: varje sändspärr som beror på kundens egna uppgifter, parad
   med kravet och fältet som åtgärdar den. `UTAN_KRAV` är resten av
-  spärrarna, med skälet till att de inte gör det. INV-SPARR-001
-  (tests/invariants/test_inv_sparr_001.py) fäller en stoppande spärr som
-  inte står i något av dem. P4 läser `SPARR_KRAV` för att avgöra vilka stopp
-  som blir ett plattformsärende.
+  reglerna, med skälet till att de inte gör det. INV-SPARR-001
+  (tests/invariants/test_inv_sparr_001.py) fäller en stoppande spärr, och
+  varje regel som skrivs på en köpost (`send_guard_regel`), som inte står i
+  något av dem. P4 läser `SPARR_KRAV` för att avgöra vilka stopp som blir
+  ett plattformsärende.
 
 Beredskapen påstår aldrig mer än spärrarna gör: ett krav "stoppar" bara det
 sändspärren faktiskt stoppar (regel 1 och 2 i send_guard.py, testläget i
@@ -66,6 +67,18 @@ SPARR_KRAV: tuple[Sparrkrav, ...] = (
     Sparrkrav("2_avregistrering", "avregistreringslank", "fot", None),
     # Regel 2: policylänken saknas vid en personlig adress.
     Sparrkrav("2_avregistrering", "policylank", "policylank", "policy_url"),
+    # Mejlvalet är inte gjort (tillägg A, scheduler.avsandarens_sparr): varje
+    # godkännande och köläggning stoppas tills ägaren valt hur kunden skickar.
+    Sparrkrav("mejlval", None, "mejlval", "mejlval"),
+    # Ingen avsändare: sättet kunden valt är inte klart, och ett kundutskick
+    # går aldrig från plattformens adress (INV-AVS-001).
+    Sparrkrav("avsandare", "saknas", "avsandare", "avsandare"),
+    # Snajp-adressen har ingen brevlåda: utan inkorg, mottagning eller
+    # vidare-adress hade svaret försvunnit.
+    Sparrkrav("avsandare", "svarsvag", "svarsvag", "svarsvag"),
+    # Testläget (app/testlage.py): kunden lyfter det själv genom att starta
+    # provperioden.
+    Sparrkrav("testlage", None, "testlage", None),
 )
 
 #: Stoppande spärrar som INTE beror på kundens uppgifter, med skälet. Nyckeln
@@ -82,6 +95,30 @@ UTAN_KRAV: dict[tuple[str, str | None], str] = {
     ("arkiverad", None): "Leadet är arkiverat.",
     ("avslutad", None): "Leadet har avböjt eller bett att slippa.",
     ("sparrat_orgnr", None): "Kundens spärrlista, ett beslut om bolaget.",
+    # Regler som håller eller köar om utan att stoppa (send_guard.py, scheduler.py).
+    ("5_leveransstopp", None): "För många studsar eller klagomål: skyddar avsändardomänen, Snajp ser över det.",
+    ("6_granskningsko", None): "De första utskicken granskas av en människa: ett godkännande släpper dem.",
+    ("begransning_okand", None): "Begränsningslistan gick inte att läsa just nu: mejlet prövas igen.",
+    # Regler som skrivs på köposten utan att vara en av de sex spärrarna
+    # (scheduler._process_due_item, testlage.py, kalender/utskick.py).
+    ("testlage_fore_lyft", None): "Utkastet skrevs i testläget: en människa läser det och säger ja på nytt.",
+    ("fore_svaret", None): "Leadet har svarat efter att utkastet skrevs: ett beslut om konversationen.",
+    ("provperiod_tre_manader", None): "Texten nämner en provperiod som inte gäller: rättas i utkastet.",
+    ("motesautomatik", None): "Iris egen möteslogistik lämnas över till en människa.",
+    ("mote_bekraftelse", None): "Mötestiden håller inte längre: ett beslut om mötet.",
+    ("takt", None): "Minsta tid mellan två utskick: mejlet går i tur och ordning.",
+    ("leverans", None): "Mejltjänsten tog inte emot mejlet: mottagarens adress eller leverantören, inte kundens uppgifter.",
+    ("avsandare_okand", None): "Avsändaren gick inte att läsa just nu: ett tillfälligt fel hos Snajp, mejlet prövas igen.",
+    ("snajpadress_dagstak", None): "Det gemensamma taket för Snajp-adresser skyddar avsändardomänens rykte.",
+    # Kalenderinbjudan före mötets bekräftelse (kalender/utskick.py).
+    ("spegel", None): "Spegeln av produktionen skapar inga händelser i en riktig kalender.",
+    ("ingen_mottagare", None): "Mötet har ingen deltagare: ett beslut om mötet.",
+    ("mote", None): "Mötet går inte längre att bekräfta: ett beslut om mötet.",
+    ("ingen_koppling", None): "Värdens kalender är inte kopplad: värden kopplar sin egen kalender.",
+    ("kalender_avvisad", None): "Kalenderleverantören avvisade nycklarna: värden kopplar om sin kalender.",
+    ("kalender_fel", None): "Kalenderleverantören svarade inte: prövas igen.",
+    ("sparr", None): "En mottagarspärr utan namn: samma beslut om mottagaren som de namngivna.",
+    ("sparr_okand", None): "Spärrarna gick inte att pröva: inget släpps igenom.",
 }
 
 
@@ -145,17 +182,25 @@ KRAV: dict[str, Kravdata] = {
             ("Den lagstadgade foten", "The legal footer"),
             None, None, atgardas_av="snajp",
         ),
+        # Mejlvalet (tillägg A): ägaren väljer hur kunden skickar. Tomt val
+        # stoppar varje godkännande och köläggning.
         Kravdata(
-            "avsandare", KRAV_SLAG, None,
-            ("Avsändaren", "The sender"),
-            ("Läs om avsändaren", "About the sender"),
-            "iris", flik="utskick", ankare="iris-avsandare", atgardas_av="snajp",
+            "mejlval", KRAV_SLAG, ALLA,
+            ("Hur ni skickar mejl", "How you send email"),
+            ("Välj hur ni skickar", "Choose how you send"),
+            "mejl", ankare="mejl-satt", atgardas_av="agare", falt="mejlval",
         ),
         Kravdata(
-            "svarsvag", KRAV_SLAG, None,
+            "avsandare", KRAV_SLAG, ALLA,
+            ("Avsändaren", "The sender"),
+            ("Gör klart avsändaren", "Finish the sender"),
+            "mejl", ankare="mejl-satt", atgardas_av="agare", falt="avsandare",
+        ),
+        Kravdata(
+            "svarsvag", KRAV_SLAG, ALLA,
             ("Vart svaren går", "Where replies go"),
-            ("Koppla en inkorg", "Connect a mailbox"),
-            "inkorgar", atgardas_av="kund",
+            ("Ange vart svaren går", "Set where replies go"),
+            "mejl", ankare="mejl-svar", atgardas_av="agare", falt="svarsvag",
         ),
         Kravdata(
             "signatur", KRAV_SLAG, None,
@@ -321,50 +366,17 @@ async def utskicksberedskap(
             "The workspace is in test mode. Runs and drafts work, but no email is sent until the trial starts.",
         )))
 
-    # Avsändaren: verifierad sändningsdomän, annars plattformens adress
-    # (scheduler._avsandaridentitet). Stoppar inget i P1; P2 ändrar det.
-    domancfg: dict | None = None
-    try:
-        from ..sending_domains import get_config
+    # Mejlvalet, avsändaren och svarsvägen (P2): samma avgörande som sändaren
+    # gör (app/leads/avsandare.py), så att beredskapen aldrig säger något
+    # annat än spärren.
+    from . import avsandare as avsandarval
 
-        domancfg = await get_config(storage, tenant_id)
+    try:
+        val = await avsandarval.valj(storage, tenant_id, tenant=tenant)
     except Exception:  # noqa: BLE001 — läget får aldrig fälla beredskapen
-        logger.exception("Sändningsdomänen gick inte att läsa för %s", tenant_id)
-    verifierad = bool(domancfg and domancfg.get("status") == "verified")
-    if verifierad:
-        fran = f"{domancfg['from_local_part']}@{domancfg['sending_domain']}"
-        krav.append(_krav("avsandare", uppfyllt=True, galler=galler(None, True), lage=(
-            f"Leadsmejlen går från {fran}.", f"Your lead emails go from {fran}.",
-        )))
-    else:
-        krav.append(_krav("avsandare", uppfyllt=False, galler=galler(None, False), lage=(
-            "Leadsmejlen går från Snajps gemensamma avsändaradress, med ert företagsnamn i foten. Vill ni skicka från er egen domän ordnar Snajp det med er.",
-            "Your lead emails go from Snajp's shared sender address, with your company name in the footer. If you want to send from your own domain, Snajp sets it up with you.",
-        )))
-
-    # Svarsvägen: aktiv brevlåda (leads först), annars domänens reply_to.
-    svar_till = None
-    try:
-        rang = {"leads": 0, "bada": 1}
-        brevlador = [
-            m for m in await storage.list_mailboxes(tenant_id)
-            if m.get("status") == "active" and m.get("provider") != "mock" and m.get("address")
-        ]
-        if brevlador:
-            svar_till = min(brevlador, key=lambda m: rang.get(m.get("syfte") or "support", 2))["address"]
-    except Exception:  # noqa: BLE001
-        logger.exception("Brevlådorna gick inte att läsa för %s", tenant_id)
-    if not svar_till and verifierad and domancfg.get("reply_to"):
-        svar_till = str(domancfg["reply_to"])
-    if svar_till:
-        krav.append(_krav("svarsvag", uppfyllt=True, galler=galler(None, True), lage=(
-            f"Svaren på leadsmejlen går till {svar_till} och syns i Snajp.", f"Replies to your lead emails go to {svar_till} and show in Snajp.",
-        )))
-    else:
-        krav.append(_krav("svarsvag", uppfyllt=False, galler=galler(None, False), lage=(
-            "Ingen inkorg är kopplad. Svaren på leadsmejlen går till avsändaradressen och syns inte i Snajp förrän en inkorg är kopplad.",
-            "No mailbox is connected. Replies to your lead emails go to the sender address and do not show in Snajp until a mailbox is connected.",
-        )))
+        logger.exception("Avsändaren gick inte att läsa för %s", tenant_id)
+        val = None
+    krav.extend(_mejlkrav(tenant.get("mejlval"), val, galler))
 
     # Signaturen: en rekommendation, ingen spärr.
     installningar: dict = {}
@@ -396,6 +408,98 @@ async def utskicksberedskap(
 
     redo = not any(k["stoppar"] == ALLA for k in krav)
     return {"redo": redo, "krav": krav}
+
+
+_VALETS_NAMN = {
+    "egen_doman": ("er egen domän", "your own domain"),
+    "inkorg": ("er kopplade inkorg", "your connected mailbox"),
+    "snajp_adress": ("er Snajp-adress", "your Snajp address"),
+}
+_VALETS_SLAG = {"egen_doman": "egen", "inkorg": "inkorg", "snajp_adress": "snajp"}
+
+
+def _mejlkrav(mejlval: object, val: Any, galler: Any) -> list[dict[str, Any]]:
+    """Kraven mejlval, avsandare och svarsvag ur avsändarens val (`avsandare.Val`).
+    `val` är None när avsändaren inte gick att läsa: då sägs det rakt ut, och
+    inget påstås om vad som stoppar."""
+    ut: list[dict[str, Any]] = []
+    valt = str(mejlval or "")
+    if valt not in _VALETS_NAMN:
+        ut.append(_krav("mejlval", uppfyllt=False, galler=galler(ALLA, False), lage=(
+            "Ni har inte valt hur ni skickar mejl. Inget utskick går förrän valet är gjort. "
+            "Körningar och utkast fungerar som vanligt.",
+            "You have not chosen how you send email. No email goes out until the choice is made. "
+            "Runs and drafts work as usual.",
+        )))
+        ut.append(_krav("avsandare", uppfyllt=False, stoppar=None, galler=False, lage=(
+            "Avsändaren bestäms när ni valt hur ni skickar.", "The sender is set once you have chosen how you send.",
+        )))
+        ut.append(_krav("svarsvag", uppfyllt=False, stoppar=None, galler=False, lage=(
+            "Vart svaren går bestäms när ni valt hur ni skickar.",
+            "Where replies go is set once you have chosen how you send.",
+        )))
+        return ut
+    sv, en = _VALETS_NAMN[valt]
+    ut.append(_krav("mejlval", uppfyllt=True, galler=galler(ALLA, True), lage=(
+        f"Ni har valt att skicka med {sv}.", f"You have chosen to send with {en}.",
+    )))
+    if val is None:
+        ut.append(_krav("avsandare", uppfyllt=False, stoppar=None, galler=False, lage=(
+            "Avsändaren gick inte att läsa just nu. Ladda om sidan om en stund.",
+            "The sender could not be read right now. Reload the page in a moment.",
+        )))
+        return ut
+    if val.hinder == "saknas" or not val.fran_adress:
+        ut.append(_krav("avsandare", uppfyllt=False, galler=galler(ALLA, False), lage=(
+            f"Avsändare saknas. Ni har valt {sv}, men den är inte klar än, och Snajp-adresser går inte att "
+            "använda just nu. Inget utskick går förrän en avsändare finns.",
+            f"No sender. You chose {en}, but it is not ready yet, and Snajp addresses cannot be used right now. "
+            "No email goes out until there is a sender.",
+        )))
+        ut.append(_krav("svarsvag", uppfyllt=False, stoppar=None, galler=False, lage=(
+            "Vart svaren går bestäms när avsändaren finns.", "Where replies go is set once there is a sender.",
+        )))
+        return ut
+    if val.slag != _VALETS_SLAG[valt] or (val.slag == "inkorg" and val.fran_snajpdoman):
+        # Tillägg A punkt 4: tills det valda sättet är klart går mejlen från Snajp-adressen.
+        skal = (
+            ("Mejlen går från er Snajp-adress och svaren kommer till inkorgen.",
+             "The emails go from your Snajp address and replies come to the mailbox.")
+            if val.slag == "inkorg" else
+            (f"Ni har valt {sv}, men den är inte klar än. Så länge går mejlen från er Snajp-adress.",
+             f"You chose {en}, but it is not ready yet. Until then the emails go from your Snajp address.")
+        )
+        ut.append(_krav("avsandare", uppfyllt=True, galler=galler(ALLA, True), lage=(
+            f"Leadsmejlen går från {val.fran_adress}. {skal[0]}", f"Your lead emails go from {val.fran_adress}. {skal[1]}",
+        )))
+    else:
+        ut.append(_krav("avsandare", uppfyllt=True, galler=galler(ALLA, True), lage=(
+            f"Leadsmejlen går från {val.fran_adress}.", f"Your lead emails go from {val.fran_adress}.",
+        )))
+    if val.hinder == "svarsvag":
+        ut.append(_krav("svarsvag", uppfyllt=False, galler=galler(ALLA, False), lage=(
+            "Svaren har ingenstans att ta vägen: Snajp-adressen har ingen egen inkorg. Koppla en inkorg eller "
+            "ange en adress som svaren skickas till. Inget utskick går förrän det är gjort.",
+            "Replies have nowhere to go: the Snajp address has no mailbox of its own. Connect a mailbox or give "
+            "an address the replies are sent to. No email goes out until that is done.",
+        )))
+    elif val.svarsvag == "inkorg":
+        ut.append(_krav("svarsvag", uppfyllt=True, galler=galler(ALLA, True), lage=(
+            f"Svaren på leadsmejlen går till {val.svar_till} och syns i Snajp.",
+            f"Replies to your lead emails go to {val.svar_till} and show in Snajp.",
+        )))
+    elif val.svarsvag == "via_snajp":
+        ut.append(_krav("svarsvag", uppfyllt=True, galler=galler(ALLA, True), lage=(
+            "Svaren på leadsmejlen tas emot av Snajp, syns i Snajp och skickas vidare till er.",
+            "Replies to your lead emails are received by Snajp, show in Snajp and are forwarded to you.",
+        )))
+    else:
+        vart = val.svar_till or val.fran_adress
+        ut.append(_krav("svarsvag", uppfyllt=False, stoppar=None, galler=False, lage=(
+            f"Svaren på leadsmejlen går till {vart}. De syns inte i Snajp förrän en inkorg är kopplad.",
+            f"Replies to your lead emails go to {vart}. They do not show in Snajp until a mailbox is connected.",
+        )))
+    return ut
 
 
 def _autopilottext(ap: dict) -> tuple[str, str]:

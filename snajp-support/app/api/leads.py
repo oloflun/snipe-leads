@@ -2380,6 +2380,7 @@ async def skicka_korningens_utkast(
     Ett andra klick medan det första pågår väntar in det och får samma utfall
     (api/dubbelstart.py): två varv över samma utkast samtidigt var vägen till
     dubbla utskick."""
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     return await dubbelstart.en_gang(
         dubbelstart.nyckel(tenant["tenant_id"], "korningens-utskick", job_id),
         lambda: _skicka_korningens_utkast(request, job_id, tenant),
@@ -2400,6 +2401,7 @@ async def starta_korningens_utskick(
     """
     if await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id) is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"korningens-utskick:{job_id}",
         lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp),
@@ -2422,11 +2424,14 @@ async def _skicka_korningens_utkast(
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for lead in vantande:
-        res, skal = await skicka_godkant(
+        godkannande = await skicka_godkant(
             request.app.state.storage, tenant["tenant_id"], lead["queue_item_id"], provider,
             now=datetime.now(timezone.utc),
         )
-        utfall.append({"company_name": lead["company_name"], "utfall": res, "skal": skal})
+        res, skal = godkannande
+        utfall.append({
+            "company_name": lead["company_name"], "utfall": res, "skal": skal, "krav": _krav_ur(godkannande),
+        })
         if forlopp is not None:
             await forlopp.satt(klara=len(utfall), totalt=len(vantande))
     return {
@@ -2544,6 +2549,38 @@ async def spara_utkasttext(
     return {**meddelande, "subject": amne, "body": text}
 
 
+async def kraev_redo_att_skicka(storage: Any, tenant: dict) -> None:
+    """409 `krav` när ett av kundens krav stoppar ALLA utskick (mejlvalet,
+    avsändaren, svarsvägen, företagsnamnet). Körs före ett utskick i mängd
+    (körningens och kampanjens), så att kunden får ETT svar med kravet och
+    vägen till fältet i stället för ett stopp per utkast. Testläget har sin
+    egen spärr (testlage.sparr) och sitt eget svar."""
+    from ..leads.beredskap import ALLA, utskicksberedskap
+
+    svar = await utskicksberedskap(storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+    stopp = next((k for k in svar["krav"] if k["stoppar"] == ALLA and k["nyckel"] != "testlage"), None)
+    if stopp is None:
+        return
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "kod": "krav", "code": "krav",
+            "message": stopp["lage"]["sv"], "meddelande": stopp["lage"]["sv"], "message_en": stopp["lage"]["en"],
+            "krav": {n: stopp[n] for n in ("nyckel", "rubrik", "atgard", "atgardas_av", "falt")},
+        },
+    )
+
+
+def _krav_ur(godkannande: Any) -> dict | None:
+    """Kravet bakom stoppet i ett svar från Godkänn och skicka, i ytans form
+    (nyckel, rubrik, vägen till fältet). Varje väg som godkänner och skickar
+    lämnar det: enskilt, Skicka nu, körningens och kampanjens utskick och
+    konversationens svar (granskningen av P1, 2026-12-05)."""
+    from ..leads.beredskap import kravsvar
+
+    return kravsvar(getattr(godkannande, "krav", None))
+
+
 #: Granskarens besked per utfall (Godkänn och skicka).
 _UTFALL_TEXT = {
     "sent": "Skickat.",
@@ -2570,31 +2607,24 @@ async def approve_queue_item(
     from ..leads.scheduler import skicka_godkant
     from ..leads.send_provider import get_send_provider
 
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc),
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
         raise HTTPException(status_code=404, detail="Utkastet finns inte.")
     besked = _UTFALL_TEXT.get(utfall, utfall)
     if skal and utfall in ("blocked", "awaiting_review", "sandfel"):
         besked = f"{besked}: {skal}"
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    # Kravet bakom ett stopp som beror på kundens uppgifter (P1 Redo att skicka,
-    # app/leads/beredskap.py): felraden länkar till fältet som åtgärdar det.
-    krav = None
-    if utfall in ("blocked", "awaiting_review"):
-        from ..leads.beredskap import krav_ur_grindar, kravsvar
-
-        post = await request.app.state.storage.get_send_queue_item(tenant["tenant_id"], item_id) or {}
-        grindar = post.get("gate_checks") or {}
-        if isinstance(grindar, str):
-            import json
-
-            grindar = json.loads(grindar)
-        krav = kravsvar(krav_ur_grindar(grindar))
-    # `skal` för sig: listans massutskick grupperar stoppen per orsak.
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal, "krav": krav}
+    # `skal` för sig: listans massutskick grupperar stoppen per orsak. `krav`:
+    # kravet bakom ett stopp som beror på kundens uppgifter, ur beslutet som
+    # fattades i anropet (app/leads/beredskap.py). Felraden länkar dit.
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal,
+        "krav": _krav_ur(godkannande),
+    }
 
 
 @router.post("/api/leads/queue/schemalagg")
@@ -2664,17 +2694,21 @@ async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(requi
     from ..leads.send_provider import get_send_provider
 
     kraev_uuid(item_id, "utkastet")
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc), direkt=True,
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
         raise HTTPException(status_code=404, detail="Utkastet finns inte.")
     besked = _UTFALL_TEXT.get(utfall, utfall)
     if skal and utfall in ("blocked", "awaiting_review", "requeued", "sandfel"):
         besked = f"{besked}: {skal}"
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal,
+        "krav": _krav_ur(godkannande),
+    }
 
 
 @router.get("/api/leads/provmejl/mottagare")

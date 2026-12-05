@@ -733,6 +733,32 @@ class Settings(BaseSettings):
     # räcker för att sändvägen ska börja fungera.
     email_provider: str = ""
     resend_api_key: str = ""
+
+    # Kundernas avsändare (planen 2026-12-04 P2, app/leads/avsandare.py).
+    # Domänens namn står ALDRIG i koden: det läses härifrån.
+    #
+    # SNAJP_AVSANDARDOMAN: domänen för kundernas Snajp-adresser
+    # (<kund>@<domänen>), verifierad hos mejlleverantören. Tom = valet
+    # Snajp-adress är inte tillgängligt, inga Snajp-adresser skapas och ett
+    # utskick som skulle gått därifrån stoppas med kravet Avsändare saknas.
+    # Inget faller tillbaka på plattformens adress (INV-AVS-001).
+    snajp_avsandardoman: str = ""
+    # SNAJP_SVARSDOMAN: domänen i svarsadresserna (<kod>@<domänen>). Tom =
+    # svar.<avsändardomänen>.
+    snajp_svarsdoman: str = ""
+    # Brevlådan hos Snajp som tar emot allt på svarsdomänen
+    # (email_pipeline/svarsmottagning.py). Saknas någon av värd, användare och
+    # lösenord är mottagningen AV: då sätts aldrig en svarsadress med kod,
+    # eftersom svaren hade försvunnit.
+    snajp_svar_imap_host: str = ""
+    snajp_svar_imap_port: int = 993
+    snajp_svar_imap_user: str = ""
+    snajp_svar_imap_password: str = ""
+    # SNAJP_ADRESS_DAGSTAK: gemensamt tak per svensk kalenderdag för alla
+    # kunders utskick från Snajp-adresser (tillägg A punkt 8: en ny domän har
+    # inget rykte). Lågt de första veckorna. 0 = inga utskick från
+    # Snajp-adresser.
+    snajp_adress_dagstak: int = 50
     resend_webhook_secret: str = ""
 
     # Integrationer och kanaler (bd snipe-36u): kundernas API-nycklar, MCP-

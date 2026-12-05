@@ -82,20 +82,75 @@ async def test_testlaget_stoppar_alla():
     assert all(k["nyckel"] != "testlage" for k in (await b.utskicksberedskap(storage, vanlig))["krav"])
 
 
-async def test_avsandare_och_svarsvag_beskrivs_arligt_utan_att_stoppa():
+async def test_tomt_mejlval_stoppar_alla_och_pekar_pa_mejlsidan():
+    """Tillägg A: utan gjort mejlval går inget utskick, och kravet säger var valet görs."""
     storage = MemoryStorage()
     tid = await _kund(storage)
-    svar = await b.utskicksberedskap(storage, tid)
-    avs, svarsvag = _krav(svar, "avsandare"), _krav(svar, "svarsvag")
-    assert avs["uppfyllt"] is False and avs["stoppar"] is None and avs["atgardas_av"] == "snajp"
-    assert "Snajps gemensamma avsändaradress" in avs["lage"]["sv"]
-    assert svarsvag["uppfyllt"] is False and svarsvag["stoppar"] is None
+    storage.tenants[tid]["mejlval"] = None
+    svar = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    val = _krav(svar, "mejlval")
+    assert val["uppfyllt"] is False and val["stoppar"] == b.ALLA and val["galler"] is True and svar["redo"] is False
+    assert val["atgard"]["sektion"] == "mejl" and val["atgardas_av"] == "agare" and val["falt"] == "mejlval"
+    # Avsändaren och svarsvägen bestäms av valet: de stoppar inte en gång till.
+    assert _krav(svar, "avsandare")["stoppar"] is None and _krav(svar, "svarsvag")["stoppar"] is None
 
-    storage._sending_domains = {tid: {"status": "verified", "from_local_part": "hej", "sending_domain": "kund.test", "reply_to": None}}
+    await storage.satt_mejlval(tid, "snajp_adress")
+    svar = await b.utskicksberedskap(storage, tid)
+    assert _krav(svar, "mejlval")["uppfyllt"] is True and "Snajp-adress" in _krav(svar, "mejlval")["lage"]["sv"]
+
+
+async def test_avsandare_saknas_stoppar_alla_och_faller_aldrig_pa_plattformens_adress(monkeypatch):
+    """Utan avsändardomän finns ingen Snajp-adress: kravet stoppar, inget annat tar över."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", "")
+    monkeypatch.setenv("SMTP_FROM", "plattformen@plattform.test")
+    get_settings.cache_clear()
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    storage.tenants[tid]["mejlval"] = "egen_doman"
+    svar = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    avs = _krav(svar, "avsandare")
+    assert avs["uppfyllt"] is False and avs["stoppar"] == b.ALLA and avs["galler"] is True and svar["redo"] is False
+    assert "Avsändare saknas" in avs["lage"]["sv"] and "plattform.test" not in str(svar)
+    assert avs["atgard"]["sektion"] == "mejl"
+
+
+async def test_snajp_adress_utan_svarsvag_stoppar_pa_svarsvagen():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    storage.tenants[tid]["mejlval"] = "snajp_adress"
+    svar = await b.utskicksberedskap(storage, tid)
+    assert _krav(svar, "avsandare")["uppfyllt"] is True and "@utskick.test" in _krav(svar, "avsandare")["lage"]["sv"]
+    svarsvag = _krav(svar, "svarsvag")
+    assert svarsvag["uppfyllt"] is False and svarsvag["stoppar"] == b.ALLA and svar["redo"] is False
+
+    rad = next(r for r in await storage.list_avsandare(tid) if r["slag"] == "snajp")
+    await storage.andra_avsandare(tid, rad["id"], {"vidare_till": "vd@kund.test"})
+    svar = await b.utskicksberedskap(storage, tid)
+    svarsvag = _krav(svar, "svarsvag")
+    # Svaren går till vidare-adressen men syns inte i Snajp: en rekommendation, inget stopp.
+    assert svarsvag["uppfyllt"] is False and svarsvag["stoppar"] is None and svar["redo"] is True
+    assert "vd@kund.test" in svarsvag["lage"]["sv"] and "syns inte i Snajp" in svarsvag["lage"]["sv"]
+
+
+async def test_egen_doman_och_inkorg_beskrivs_som_de_ar():
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    storage.tenants[tid]["mejlval"] = "egen_doman"
+    storage._sending_domains = {tid: {"status": "pending", "from_local_part": "hej", "sending_domain": "kund.test", "reply_to": None}}
     await storage.upsert_mailbox(tid, provider="imap", address="salj@kund.test", syfte="leads")
     svar = await b.utskicksberedskap(storage, tid)
+    avs = _krav(svar, "avsandare")
+    # Tillägg A punkt 4: tills domänen är kontrollerad går mejlen från Snajp-adressen, och det sägs.
+    assert avs["uppfyllt"] is True and "@utskick.test" in avs["lage"]["sv"] and "inte klar än" in avs["lage"]["sv"]
+
+    storage._sending_domains[tid]["status"] = "verified"
+    svar = await b.utskicksberedskap(storage, tid)
     assert _krav(svar, "avsandare")["uppfyllt"] is True and "hej@kund.test" in _krav(svar, "avsandare")["lage"]["sv"]
+    assert "inte klar än" not in _krav(svar, "avsandare")["lage"]["sv"]
     assert _krav(svar, "svarsvag")["uppfyllt"] is True and "salj@kund.test" in _krav(svar, "svarsvag")["lage"]["sv"]
+    assert svar["redo"] is True
 
 
 async def test_signaturen_och_autopiloten():

@@ -324,6 +324,18 @@ async def _queue_outreach_draft_impl(
         action = allowed_action(agent_settings.get("autonomy"), outreach.sequence_index)
         queue_status = "queued" if action == "send" else "awaiting_review"
 
+    # Mejlvalet och avsändaren (tillägg A punkt 5, planen P2): utan gjort val
+    # eller utan avsändare köas inget utskick, på någon väg. Utkastet skrivs
+    # som vanligt och läggs för granskning med skälet, så att det syns och
+    # går att godkänna när valet är gjort.
+    if queue_status == "queued":
+        from ..leads.scheduler import SG_BLOCKERA, avsandarens_sparr
+
+        sparr, _ = await avsandarens_sparr(outreach.storage, outreach.tenant_id, outreach.thread_id)
+        if sparr is not None and sparr.atgard == SG_BLOCKERA:
+            queue_status = "awaiting_review"
+            granskningsskal = "; ".join([*([granskningsskal] if granskningsskal else []), sparr.skal])
+
     result = await outreach.storage.queue_outreach_message(
         outreach.tenant_id,
         thread_id=outreach.thread_id,

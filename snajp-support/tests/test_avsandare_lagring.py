@@ -25,7 +25,9 @@ def anyio_backend():
 async def _lager() -> MemoryStorage:
     storage = MemoryStorage()
     for kund, slug in ((A, "exempelbolaget"), (B, "andra-bolaget")):
-        storage.tenants[kund] = {"id": kund, "slug": slug, "name": slug, "active": True}
+        # Valet står uttryckligen som inte gjort: testsvitens genväg
+        # (conftest) fyller annars i ett val åt kunder som saknar nyckeln.
+        storage.tenants[kund] = {"id": kund, "slug": slug, "name": slug, "active": True, "mejlval": None}
     return storage
 
 

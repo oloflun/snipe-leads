@@ -85,12 +85,15 @@ class LoggingSendProvider:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
         logger.info(
-            "SIMULERAT UTSKICK till %s: %r (%d tecken, %d bilagor)",
-            to, subject, len(body), len(bilagor or []),
+            "SIMULERAT UTSKICK till %s från %s: %r (%d tecken, %d bilagor)",
+            to, from_email or "(sändarens standard)", subject, len(body), len(bilagor or []),
         )
 
 
@@ -134,15 +137,23 @@ class SmtpMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
         meddelande = EmailMessage()
         meddelande["Subject"] = subject
-        meddelande["From"] = (
-            formataddr((self.avsandarnamn, self.avsandare)) if self.avsandarnamn else self.avsandare
-        )
+        # Kundens avsändare när anroparen lämnar en (leadsutskicken gör det
+        # alltid, app/leads/avsandare.py), annars plattformens för Snajps egna
+        # mejl (notiser, kontomejl).
+        fran = from_email or self.avsandare
+        namn = from_name if from_name is not None else self.avsandarnamn
+        meddelande["From"] = formataddr((namn, fran)) if namn else fran
         meddelande["To"] = to
+        if reply_to:
+            meddelande["Reply-To"] = reply_to
         # Trådningsheadrar (In-Reply-To/References) från supportsvar — satta
         # före set_content så de följer med i själva meddelandet.
         for namn, varde in (headers or {}).items():
@@ -184,6 +195,9 @@ class SmtpMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
@@ -202,6 +216,9 @@ class SmtpMailer:
                     subject=subject,
                     body=body,
                     html=html,
+                    from_email=from_email,
+                    from_name=from_name,
+                    reply_to=reply_to,
                     headers=headers,
                     bilagor=bilagor,
                 ),
@@ -249,6 +266,9 @@ class DryRunMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
@@ -264,7 +284,15 @@ class DryRunMailer:
             "\n".join(
                 [
                     f"Date: {nu:%a, %d %b %Y %H:%M:%S +0000}",
+                    # Avsändaren och svarsadressen så som de hade gått ut:
+                    # det är dem ett kundutskick granskas på (P2). Utan
+                    # lämnad avsändare säger filen det rakt ut.
+                    "From: " + (
+                        (formataddr((from_name, from_email)) if from_name else from_email)
+                        if from_email else "(ingen avsändare lämnad)"
+                    ),
                     f"To: {to}",
+                    *([f"Reply-To: {reply_to}"] if reply_to else []),
                     f"Subject: {subject}",
                     # Trådningen (In-Reply-To/References) granskas här som allt annat.
                     *(f"{namn}: {varde}" for namn, varde in (headers or {}).items()),

@@ -1,0 +1,354 @@
+"""Kundens avsändare för leadsutskick (planen 2026-12-04, P2 "Avsändare och
+svar", docs/plan-buddy/p2.md).
+
+Serventus leadsmejl gick 2026-12-04 från plattformens adress, och svaren gick
+inte att knyta till kunden. Den här modulen är den enda platsen som avgör
+vilken adress ett kundutskick går från och vart svaret går. Sändaren
+(`scheduler._avsandaridentitet`), provmejlet, beredskapen och sidan
+Inställningar › Mejl läser alla `valj`.
+
+## Reglerna
+
+* Ett utskick för en kund går aldrig från plattformens adress (`SMTP_FROM`).
+  Finns ingen avsändare stoppas utskicket med kravet Avsändare saknas
+  (INV-AVS-001).
+* Ordningen (planen): produktens avsändare, kundens standard, kundens
+  Snajp-adress.
+* Avsändardomänens namn läses ur `SNAJP_AVSANDARDOMAN` och står aldrig i koden.
+* Tills kundens egen domän eller inkorg är klar och kontrollerad går mejlen
+  från kundens Snajp-adress (tillägg A punkt 4).
+
+## Tre slag
+
+* `egen`: kundens verifierade sändningsdomän (`ss_sending_domains`).
+* `snajp`: `<kundens slug>@<avsändardomänen>`. Skapas när domänen finns.
+* `inkorg`: en kopplad inkorg. Mejlleverantören skickar bara från domäner som
+  är verifierade hos den, så From är inkorgens adress bara när dess domän är
+  det (kundens egen sändningsdomän, eller plattformens egen domän för Snajps
+  egna kunder). Annars går mejlet från Snajp-adressen med inkorgen som
+  svarsadress. Sidan säger det i klartext.
+
+## Svarsvägen
+
+1. En aktiv inkorg: Reply-To är inkorgens adress, och svaret läses där
+   (email_pipeline, klassningen till lead) som förut.
+2. Annars, med svarsläget `via_snajp` och mottagningen på: Reply-To är
+   `<trådens kod>@<svarsdomänen>` (email_pipeline/svarsmottagning.py).
+3. Annars adressen i `vidare_till` (eller domänens `reply_to`).
+4. En Snajp-adress utan någon av dem har ingen svarsväg: adressen har ingen
+   brevlåda, så svaret hade försvunnit. Utskicket stoppas.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from ..config import get_settings
+
+logger = logging.getLogger("snajp-support.leads.avsandare")
+
+#: Hindren, samma ord som sändspärrarnas regel och orsak (scheduler.py).
+HINDER_MEJLVAL = "mejlval"
+HINDER_SAKNAS = "saknas"
+HINDER_SVARSVAG = "svarsvag"
+
+#: Mejlvalets slag: raden kunden helst skickar från.
+_SLAG_FOR_VAL = {"egen_doman": "egen", "inkorg": "inkorg", "snajp_adress": "snajp"}
+
+
+@dataclass(frozen=True)
+class Val:
+    """Avsändaren för ett utskick, eller hindret.
+
+    `svarsvag`: `inkorg`, `via_snajp`, `vidare`, `egen_doman` (svaret går till
+    avsändaradressen på kundens egen domän) eller None. `svar_syns`: svaren
+    hamnar i Snajp. `fran_snajpdoman`: mejlet går från avsändardomänen och
+    räknas mot det gemensamma taket."""
+
+    hinder: str | None = None
+    fran_adress: str | None = None
+    fran_namn: str | None = None
+    svar_till: str | None = None
+    slag: str | None = None
+    avsandare_id: str | None = None
+    svarsvag: str | None = None
+    svar_syns: bool = False
+    fran_snajpdoman: bool = False
+
+    def identitet(self) -> dict[str, Any]:
+        """Parametrarna till `provider.send`."""
+        ut: dict[str, Any] = {"from_email": self.fran_adress, "from_name": self.fran_namn or None}
+        if self.svar_till:
+            ut["reply_to"] = self.svar_till
+        return ut
+
+    def sparas(self, leverantor_id: object = None) -> dict[str, Any]:
+        """Det som sparas på det skickade meddelandet (migration 186)."""
+        return {
+            "fran_adress": self.fran_adress,
+            "fran_namn": self.fran_namn,
+            "svar_till": self.svar_till,
+            "leverantor_id": str(leverantor_id) if isinstance(leverantor_id, (str, int)) and leverantor_id else None,
+        }
+
+
+# -- Miljön --------------------------------------------------------------------
+
+
+def _doman(varde: object) -> str | None:
+    text = str(varde or "").strip().lower().lstrip("@")
+    return text if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", text) else None
+
+
+def avsandardoman() -> str | None:
+    """Domänen för Snajp-adresserna, eller None när den inte är satt."""
+    return _doman(get_settings().snajp_avsandardoman)
+
+
+def svarsdoman() -> str | None:
+    """Domänen i svarsadresserna: den uttalade, annars `svar.<avsändardomänen>`."""
+    uttalad = _doman(get_settings().snajp_svarsdoman)
+    if uttalad:
+        return uttalad
+    bas = avsandardoman()
+    return f"svar.{bas}" if bas else None
+
+
+def mottagning_pa() -> bool:
+    """Tar Snajp emot svar på svarsdomänen? Kräver domänen och brevlådans
+    uppgifter. Utan dem sätts aldrig en svarsadress med kod."""
+    s = get_settings()
+    return bool(svarsdoman() and s.snajp_svar_imap_host and s.snajp_svar_imap_user and s.snajp_svar_imap_password)
+
+
+def dagstak() -> int:
+    return max(0, int(get_settings().snajp_adress_dagstak or 0))
+
+
+def _leverantorens_domaner(domancfg: dict | None) -> set[str]:
+    """Domäner mejlleverantören får skicka från för den här kunden: kundens
+    verifierade sändningsdomän, avsändardomänen och plattformens egen domän."""
+    ut: set[str] = set()
+    if domancfg and domancfg.get("status") == "verified" and domancfg.get("sending_domain"):
+        ut.add(str(domancfg["sending_domain"]).lower())
+    if avsandardoman():
+        ut.add(avsandardoman())
+    s = get_settings()
+    egen = str(s.smtp_from or s.smtp_user or "")
+    if "@" in egen:
+        ut.add(egen.rsplit("@", 1)[1].strip().lower())
+    return ut
+
+
+def svarsadress(kod: str) -> str | None:
+    doman = svarsdoman()
+    return f"{kod}@{doman}" if doman and kod else None
+
+
+# -- Snajp-adressen ------------------------------------------------------------
+
+
+def lokaldel(slug: object, tenant_id: str) -> str:
+    """Snajp-adressens del före @, ur kundens slug. Bara a–z, 0–9 och
+    bindestreck, högst 40 tecken. En slug som inte ger något blir
+    `kund-<början av kundens id>`."""
+    text = re.sub(r"[^a-z0-9-]+", "-", str(slug or "").lower()).strip("-")
+    text = re.sub(r"-{2,}", "-", text)[:40].strip("-")
+    return text or f"kund-{str(tenant_id).replace('-', '')[:8]}"
+
+
+async def sakra_snajp_adress(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> dict | None:
+    """Kundens Snajp-adress på den nuvarande avsändardomänen. Skapas om den
+    saknas. None när domänen inte är satt: då finns ingen Snajp-adress."""
+    doman = avsandardoman()
+    if not doman:
+        return None
+    rader = await storage.list_avsandare(tenant_id)
+    for rad in rader:
+        if rad["slag"] == "snajp" and rad["adress"].endswith("@" + doman):
+            return rad
+    tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
+    namn = _foretagsnamn(tenant)
+    bas = lokaldel(tenant.get("slug"), tenant_id)
+    # Sluggen är unik per kund, men lokaldelen är tvättad och kan krocka.
+    # Då får adressen ett stycke av kundens id efter sig.
+    kandidater = [bas, f"{bas[:31]}-{str(tenant_id).replace('-', '')[:8]}"]
+    for lokal in kandidater:
+        try:
+            return await storage.spara_avsandare(
+                tenant_id, {"adress": f"{lokal}@{doman}", "slag": "snajp", "namn": namn, "svarslage": "via_snajp"}
+            )
+        except ValueError:
+            continue
+    logger.error("Snajp-adressen gick inte att skapa för %s", tenant_id)
+    return None
+
+
+async def _kund(storage: Any, tenant_id: str) -> dict:
+    """Kundraden. En kund utan rad har inget mejlval och ingen avsändare."""
+    return await storage.get_tenant(tenant_id) or {}
+
+
+def _foretagsnamn(tenant: dict | None) -> str:
+    t = tenant or {}
+    return " ".join(str(t.get("company_name") or t.get("name") or "").split())[:120]
+
+
+# -- Synken mot sändningsdomänen och inkorgarna ---------------------------------
+
+
+async def _domancfg(storage: Any, tenant_id: str) -> dict | None:
+    from ..sending_domains import get_config
+
+    return await get_config(storage, tenant_id)
+
+
+async def aktiva_inkorgar(storage: Any, tenant_id: str) -> list[dict]:
+    """Kundens aktiva riktiga inkorgar, den för leads först."""
+    rang = {"leads": 0, "bada": 1}
+    rader = [
+        m for m in await storage.list_mailboxes(tenant_id)
+        if m.get("status") == "active" and m.get("provider") != "mock" and m.get("address")
+    ]
+    return sorted(rader, key=lambda m: rang.get(m.get("syfte") or "support", 2))
+
+
+async def synka(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> list[dict]:
+    """Håller kundens avsändare i takt med det som faktiskt finns: den
+    verifierade domänen, de aktiva inkorgarna och Snajp-adressen. Rader vars
+    domän eller inkorg försvunnit tas bort. Standarden följer mejlvalet när
+    en rad av rätt slag finns. Returnerar raderna."""
+    tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
+    cfg = await _domancfg(storage, tenant_id)
+    inkorgar = await aktiva_inkorgar(storage, tenant_id)
+    rader = await storage.list_avsandare(tenant_id)
+    namn = _foretagsnamn(tenant)
+
+    egen_adress = None
+    if cfg and cfg.get("status") == "verified":
+        egen_adress = f"{cfg['from_local_part']}@{cfg['sending_domain']}".lower()
+    inkorgsadresser = {str(m["address"]).strip().lower() for m in inkorgar}
+
+    andrat = False
+    for rad in rader:
+        dod = (rad["slag"] == "egen" and rad["adress"] != egen_adress) or (
+            rad["slag"] == "inkorg" and rad["adress"] not in inkorgsadresser
+        )
+        if dod:
+            await storage.ta_bort_avsandare(tenant_id, rad["id"])
+            andrat = True
+    finns = {r["adress"] for r in rader}
+    if egen_adress and egen_adress not in finns:
+        await storage.spara_avsandare(tenant_id, {
+            "adress": egen_adress, "slag": "egen", "namn": str(cfg.get("from_name") or "") or namn,
+            "vidare_till": _adress_eller_inget(cfg.get("reply_to")),
+        })
+        andrat = True
+    for adress in sorted(inkorgsadresser - finns):
+        try:
+            await storage.spara_avsandare(tenant_id, {"adress": adress, "slag": "inkorg", "namn": namn})
+            andrat = True
+        except ValueError:
+            logger.warning("Inkorgens adress hos %s gick inte att spara som avsändare", tenant_id)
+    if avsandardoman() and not any(
+        r["slag"] == "snajp" and r["adress"].endswith("@" + avsandardoman()) for r in rader
+    ):
+        andrat = bool(await sakra_snajp_adress(storage, tenant_id, tenant=tenant)) or andrat
+    if andrat:
+        rader = await storage.list_avsandare(tenant_id)
+
+    # Standarden följer mejlvalet: raden av valets slag när den finns, annars
+    # Snajp-adressen (tillägg A punkt 4). Flera rader av samma slag: den som
+    # redan är standard står kvar.
+    onskat = _SLAG_FOR_VAL.get(str(tenant.get("mejlval") or ""))
+    if onskat:
+        standard = next((r for r in rader if r["standard"]), None)
+        av_slaget = [r for r in rader if r["slag"] == onskat]
+        if onskat == "inkorg" and av_slaget:
+            ordning = [str(m["address"]).strip().lower() for m in inkorgar]
+            av_slaget.sort(key=lambda r: ordning.index(r["adress"]) if r["adress"] in ordning else 99)
+        mal = None
+        if av_slaget and (standard is None or standard["slag"] != onskat):
+            mal = av_slaget[0]
+        elif not av_slaget and standard is None:
+            mal = next((r for r in rader if r["slag"] == "snajp"), None)
+        if mal is not None:
+            await storage.satt_standardavsandare(tenant_id, mal["id"])
+            rader = await storage.list_avsandare(tenant_id)
+    return rader
+
+
+def _adress_eller_inget(varde: object) -> str | None:
+    text = str(varde or "").strip().lower()
+    return text if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text) else None
+
+
+# -- Valet ---------------------------------------------------------------------
+
+
+async def valj(
+    storage: Any,
+    tenant_id: str,
+    *,
+    trad_id: str | None = None,
+    avsandare_id: str | None = None,
+    tenant: dict | None = None,
+) -> Val:
+    """Avsändaren för ett utskick hos kunden, eller hindret.
+
+    `avsandare_id`: produktens avsändare, när produkten har en (kommer med
+    produkterna i ett senare paket). `trad_id`: tråden utskicket hör till; med
+    den får svarsadressen trådens kod när svaren tas emot av Snajp.
+    """
+    tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
+    if not tenant.get("mejlval"):
+        return Val(hinder=HINDER_MEJLVAL)
+    rader = await synka(storage, tenant_id, tenant=tenant)
+    cfg = await _domancfg(storage, tenant_id)
+    inkorgar = await aktiva_inkorgar(storage, tenant_id)
+    godkanda = _leverantorens_domaner(cfg)
+    snajp = next((r for r in rader if r["slag"] == "snajp" and _domandel(r["adress"]) == avsandardoman()), None)
+
+    def fran(rad: dict) -> str | None:
+        """Adressen mejlet går från med den här raden, eller None."""
+        if rad["slag"] == "inkorg" and _domandel(rad["adress"]) not in godkanda:
+            return snajp["adress"] if snajp else None
+        return rad["adress"] if _domandel(rad["adress"]) in godkanda else None
+
+    kandidater: list[dict] = []
+    if avsandare_id:
+        kandidater += [r for r in rader if r["id"] == avsandare_id]
+    kandidater += [r for r in rader if r["standard"]]
+    onskat = _SLAG_FOR_VAL.get(str(tenant.get("mejlval")))
+    kandidater += [r for r in rader if r["slag"] == onskat]
+    if snajp:
+        kandidater.append(snajp)
+    rad = next((r for r in kandidater if fran(r)), None)
+    if rad is None:
+        return Val(hinder=HINDER_SAKNAS)
+
+    fran_adress = fran(rad)
+    namn = rad.get("namn") or _foretagsnamn(tenant) or None
+    gemensam = dict(
+        fran_adress=fran_adress, fran_namn=namn, slag=rad["slag"], avsandare_id=rad["id"],
+        fran_snajpdoman=_domandel(fran_adress) == avsandardoman(),
+    )
+    if inkorgar:
+        return Val(svar_till=str(inkorgar[0]["address"]).strip().lower(), svarsvag="inkorg", svar_syns=True, **gemensam)
+    if rad.get("svarslage") == "via_snajp" and mottagning_pa():
+        kod = await storage.sakra_svarskod(tenant_id, trad_id) if trad_id else None
+        return Val(svar_till=svarsadress(kod) if kod else None, svarsvag="via_snajp", svar_syns=True, **gemensam)
+    if rad.get("vidare_till"):
+        return Val(svar_till=rad["vidare_till"], svarsvag="vidare", **gemensam)
+    if gemensam["fran_snajpdoman"]:
+        # Snajp-adressen har ingen brevlåda: utan svarsväg hade svaret försvunnit.
+        return Val(hinder=HINDER_SVARSVAG, **gemensam)
+    return Val(svarsvag="egen_doman", **gemensam)
+
+
+def _domandel(adress: object) -> str | None:
+    text = str(adress or "")
+    return text.rsplit("@", 1)[1].lower() if "@" in text else None

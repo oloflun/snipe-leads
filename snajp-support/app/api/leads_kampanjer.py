@@ -261,6 +261,9 @@ async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depen
     enskilt klick (scheduler.skicka_godkant): tidsgrinden, språkgrinden och de
     sex sändspärrarna. I tur och ordning, inte parallellt. Ett andra klick
     medan det första pågår väntar in det (api/dubbelstart.py)."""
+    from .leads import kraev_redo_att_skicka
+
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     return await dubbelstart.en_gang(
         dubbelstart.nyckel(tenant["tenant_id"], "kampanjens-utskick", kampanj_id),
         lambda: _skicka_kampanj(request, kampanj_id, tenant),
@@ -272,6 +275,9 @@ async def starta_kampanjutskick(request: Request, kampanj_id: str, tenant: dict 
     """Samma utskick som `/skicka`, som ett jobb med förlopp (2026-11-10): en
     kampanj till en hel lista tar längre än en begäran får ta. Förloppet och
     utfallet hämtas med `GET /api/jobs/{id}`."""
+    from .leads import kraev_redo_att_skicka
+
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"kampanjens-utskick:{kampanj_id}",
         lambda forlopp: _skicka_kampanj(request, kampanj_id, tenant, forlopp=forlopp),
@@ -284,6 +290,7 @@ async def _skicka_kampanj(
 ) -> dict:
     from ..leads.scheduler import skicka_godkant
     from ..leads.send_provider import get_send_provider
+    from .leads import _krav_ur
 
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
@@ -296,12 +303,18 @@ async def _skicka_kampanj(
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for post in vantande:
-        res, skal = await skicka_godkant(storage, tenant_id, post["queue_item_id"], provider, now=datetime.now(timezone.utc))
-        utfall.append({"company_name": post.get("company_name"), "utfall": res, "skal": skal})
+        godkannande = await skicka_godkant(storage, tenant_id, post["queue_item_id"], provider, now=datetime.now(timezone.utc))
+        res, skal = godkannande
+        utfall.append({
+            "company_name": post.get("company_name"), "utfall": res, "skal": skal, "krav": _krav_ur(godkannande),
+        })
         if forlopp is not None:
             await forlopp.satt(klara=len(utfall), totalt=len(vantande))
     return {
         "skickade": sum(1 for u in utfall if u["utfall"] == "sent"),
         "vantar_pa_fonstret": sum(1 for u in utfall if u["utfall"] == "requeued"),
-        "stoppade": [{"company_name": u["company_name"], "skal": u["skal"]} for u in utfall if u["utfall"] not in ("sent", "requeued")],
+        "stoppade": [
+            {"company_name": u["company_name"], "skal": u["skal"], "krav": u.get("krav")}
+            for u in utfall if u["utfall"] not in ("sent", "requeued")
+        ],
     }

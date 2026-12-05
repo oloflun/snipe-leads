@@ -165,15 +165,22 @@ async def skicka_provmejl(
     params = inspect.signature(provider.send).parameters
     har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     extra: dict = {}
-    from .scheduler import _avsandaridentitet
+    from .scheduler import AvsandareSaknas, _avsandaridentitet
 
     # Samma regel som utskicket (scheduler._process_due_item): varje mejl bär
     # HTML-delen med signaturen och logotypen, också trådens första
     # (Anton 2026-11-23).
     if sig and ("html" in params or har_kwargs):
         extra["html"] = bygg_html(body, sig)
-    if "reply_to" in params or har_kwargs:
-        extra.update(await _avsandaridentitet(storage, tenant_id))
+    # Provet går från kundens avsändare, som utskicket (P2): mottagaren ska se
+    # det prospektet ser. Utan avsändare skickas inget prov, och aldrig från
+    # plattformens adress.
+    try:
+        identitet = await _avsandaridentitet(storage, tenant_id, (thread or {}).get("id"))
+    except AvsandareSaknas as fel:
+        raise ProvmejlFel(409, str(fel)) from fel
+    if "from_email" in params or har_kwargs:
+        extra.update({k: v for k, v in identitet.items() if k in params or har_kwargs})
     if "headers" in params or har_kwargs:
         extra["headers"] = dict(PROVHEADRAR)
 
