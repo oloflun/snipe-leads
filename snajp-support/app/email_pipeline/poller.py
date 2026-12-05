@@ -232,7 +232,7 @@ async def sync_mailbox(
             "fetched": 0,
             "processed": 0,
             "email_ids": [],
-            "error": f"Inget app-lösenord för {mailbox['address']} — koppla om inkorgen under Inställningar → Inkorgar.",
+            "error": f"Inget app-lösenord för {mailbox['address']} — koppla om inkorgen under Inställningar → Mejl.",
         })
 
     # Märket (migration 150): allt med högre UID än det senast sparade hämtas,

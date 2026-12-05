@@ -266,6 +266,8 @@ export type Sektionsdata = {
   beskrivning?: Localized;
   /** Syns och öppnas bara när arbetsytan har produkten (IN-007). */
   produkt?: ProductKey;
+  /** Syns och öppnas när arbetsytan har NÅGON av produkterna (Mejl: Leads eller Support). Aldrig tillsammans med `produkt`. */
+  produkter?: readonly ProductKey[];
   /** Syns och öppnas bara när arbetsytan har tillägget. */
   tillagg?: AddonKey;
   /** Bara plattformsadmin (IN-008). Servern frågar `getPlatformAdmin()`. */
@@ -300,6 +302,16 @@ export type Sektionsdata = {
   idag?: string;
 };
 
+/**
+ * Sektioner som bytt adress: den gamla nyckeln, den nya och var på sidan den gamla sektionens
+ * innehåll står. Sidan på servern leder vidare (app/(app)/dashboard/installningar/[[...sektion]]/page.tsx),
+ * och förhandsvisningen likadant. Sparade länkar och bokmärken ska fortsätta fungera.
+ */
+export const SEKTIONSALIAS: Readonly<Record<string, { nyckel: string; ankare: string }>> = {
+  // P2 (planen 2026-12-04): Inkorgar står på sidan Mejl.
+  inkorgar: { nyckel: "mejl", ankare: "mejl-inkorgar" }
+};
+
 export const SEKTIONSDATA: Sektionsdata[] = [
   // Företaget: underlaget, som båda agenterna läser.
   // Steg 5.1: arbetsytans namn, paket och vägen till bolagsuppgifterna (IN-012, ForetagetSektion.tsx).
@@ -322,6 +334,16 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     // Steg 5.2: RostSektion.tsx (IN-040 till IN-042).
     byggd: true
   },
+  {
+    // Planen 2026-12-04, P2 och tillägg A: MejlSektion.tsx. Hur kundens mejl går (avsändare, svar,
+    // de tre sätten) och inkorgarna, som förut var en egen sektion under Support (SEKTIONSALIAS nedan).
+    nyckel: "mejl",
+    grupp: "foretaget",
+    namn: { sv: "Mejl", en: "Email" },
+    beskrivning: { sv: "Varifrån era mejl går, vart svaren kommer och vilka inkorgar som är kopplade.", en: "Where your emails go from, where replies arrive and which mailboxes are connected." },
+    produkter: ["leads", "support"],
+    byggd: true
+  },
   // Iris: steg 4.5, inlyft i skalet i steg 5.1 (installningar/iris/IrisInstallningarVy.tsx).
   {
     nyckel: "iris",
@@ -339,15 +361,8 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     // Steg 5.3: KundtjanstSektion.tsx (IN-050 till IN-063, SU-141 till SU-151).
     byggd: true
   },
-  {
-    nyckel: "inkorgar",
-    grupp: "support",
-    namn: { sv: "Inkorgar", en: "Mailboxes" },
-    beskrivning: { sv: "Brevlådorna supportagenten hämtar kundmejlen ur.", en: "The mailboxes the support agent fetches customer email from." },
-    produkt: "support",
-    // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
-    byggd: true
-  },
+  // Inkorgar (steg 5.3, IN-070 till IN-076) är sedan P2 en del av Mejl under Företaget (InkorgarSektion.tsx
+  // ritas där). Den gamla adressen leder dit: SEKTIONSALIAS nedan.
   {
     nyckel: "kanaler",
     grupp: "support",

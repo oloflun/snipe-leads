@@ -10,12 +10,15 @@
  * - `POST /kunduppgifter/policylank` → `{ policy_url, hittad, redan }`.
  *
  * Lägen i adressen, för bilderna: `?beredskap=saknas` (policylänken och signaturen saknas),
- * `?beredskap=namn` (företagsnamnet är tomt). Utan parametern är allt ifyllt. Skrivningen
+ * `?beredskap=namn` (företagsnamnet är tomt). Kraven mejlval, avsandare och svarsvag (P2) räknas ur
+ * mejlinställningarna (svar/mejl.ts: `?mejl=tomt` med flera). Utan parametern är allt ifyllt. Skrivningen
  * ändrar datan tills sidan laddas om, så att kraven bockas av i Kom igång och Godkänn öppnas.
  * Allt är påhittat (Exempelbolaget AB, domänen .test).
  */
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Beredskap, Krav, Kunduppgifter } from "@/lib/crm/beredskap";
+import { VALT } from "@/lib/crm/mejl";
+import { forhandsMejl } from "./mejl";
 
 function json(kropp: unknown, status = 200) {
   return new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
@@ -53,6 +56,98 @@ function krav(k: Omit<Krav, "slag" | "atgardas_av" | "falt" | "galler" | "stoppa
     // Utan köpost: null. Med: varje utkast räknas som till en namngiven person.
     galler: ko ? stoppar === "alla" || stoppar === "personlig" : null
   };
+}
+
+const TILL_SATT = { sektion: "mejl", flik: null, ankare: "mejl-satt" };
+
+/**
+ * Kraven mejlval, avsandare och svarsvag som backenden räknar dem ur avsändarens val
+ * (snajp-support/app/leads/beredskap.py: `_mejlkrav`). Bara ägaren kan åtgärda dem (`agare`).
+ */
+function mejlkrav(ko: boolean): Krav[] {
+  const o = forhandsMejl();
+  const i = o.idag;
+  const atgard = {
+    mejlval: { etikett: L("Välj hur ni skickar", "Choose how you send"), ...TILL_SATT },
+    avsandare: { etikett: L("Gör klart avsändaren", "Finish the sender"), ...TILL_SATT },
+    svarsvag: { etikett: L("Ange vart svaren går", "Set where replies go"), sektion: "mejl", flik: null, ankare: "mejl-svar" }
+  };
+  const rubrik = {
+    mejlval: L("Hur ni skickar mejl", "How you send email"),
+    avsandare: L("Avsändaren", "The sender"),
+    svarsvag: L("Vart svaren går", "Where replies go")
+  };
+  const ett = (nyckel: keyof typeof atgard, uppfyllt: boolean, lage: { sv: string; en: string }, stoppar: boolean) =>
+    krav({ nyckel, uppfyllt, stoppar: stoppar ? "alla" : null, rubrik: rubrik[nyckel], lage, atgard: atgard[nyckel], atgardas_av: "agare", falt: nyckel }, ko);
+
+  if (!o.mejlval) {
+    return [
+      ett(
+        "mejlval",
+        false,
+        L(
+          "Ni har inte valt hur ni skickar mejl. Inget utskick går förrän valet är gjort. Körningar och utkast fungerar som vanligt.",
+          "You have not chosen how you send email. No email goes out until the choice is made. Runs and drafts work as usual."
+        ),
+        true
+      ),
+      ett("avsandare", false, L("Avsändaren bestäms när ni valt hur ni skickar.", "The sender is set once you have chosen how you send."), false),
+      ett("svarsvag", false, L("Vart svaren går bestäms när ni valt hur ni skickar.", "Where replies go is set once you have chosen how you send."), false)
+    ];
+  }
+  const namn = VALT[o.mejlval];
+  const ut = [ett("mejlval", true, L(`Ni har valt att skicka med ${namn.sv}.`, `You have chosen to send with ${namn.en}.`), false)];
+  if (i.hinder === "saknas" || !i.fran_adress) {
+    ut.push(
+      ett(
+        "avsandare",
+        false,
+        L(
+          `Avsändare saknas. Ni har valt ${namn.sv}, men den är inte klar än, och Snajp-adresser går inte att använda just nu. Inget utskick går förrän en avsändare finns.`,
+          `No sender. You chose ${namn.en}, but it is not ready yet, and Snajp addresses cannot be used right now. No email goes out until there is a sender.`
+        ),
+        true
+      ),
+      ett("svarsvag", false, L("Vart svaren går bestäms när avsändaren finns.", "Where replies go is set once there is a sender."), false)
+    );
+    return ut;
+  }
+  ut.push(ett("avsandare", true, L(`Leadsmejlen går från ${i.fran_adress}.`, `Your lead emails go from ${i.fran_adress}.`), false));
+  if (i.hinder === "svarsvag") {
+    ut.push(
+      ett(
+        "svarsvag",
+        false,
+        L(
+          "Svaren har ingenstans att ta vägen: Snajp-adressen har ingen egen inkorg. Koppla en inkorg eller ange en adress som svaren skickas till. Inget utskick går förrän det är gjort.",
+          "Replies have nowhere to go: the Snajp address has no mailbox of its own. Connect a mailbox or give an address the replies are sent to. No email goes out until that is done."
+        ),
+        true
+      )
+    );
+  } else if (i.svarsvag === "inkorg") {
+    ut.push(ett("svarsvag", true, L(`Svaren på leadsmejlen går till ${i.svar_till} och syns i Snajp.`, `Replies to your lead emails go to ${i.svar_till} and show in Snajp.`), false));
+  } else if (i.svarsvag === "via_snajp") {
+    ut.push(
+      ett(
+        "svarsvag",
+        true,
+        L("Svaren på leadsmejlen tas emot av Snajp, syns i Snajp och skickas vidare till er.", "Replies to your lead emails are received by Snajp, show in Snajp and are forwarded to you."),
+        false
+      )
+    );
+  } else {
+    const vart = i.svar_till ?? i.fran_adress;
+    ut.push(
+      ett(
+        "svarsvag",
+        false,
+        L(`Svaren på leadsmejlen går till ${vart}. De syns inte i Snajp förrän en inkorg är kopplad.`, `Replies to your lead emails go to ${vart}. They do not show in Snajp until a mailbox is connected.`),
+        false
+      )
+    );
+  }
+  return ut;
 }
 
 function beredskap(ko: boolean): Beredskap {
@@ -94,33 +189,7 @@ function beredskap(ko: boolean): Beredskap {
       },
       ko
     ),
-    krav(
-      {
-        nyckel: "avsandare",
-        uppfyllt: false,
-        rubrik: L("Avsändaren", "The sender"),
-        lage: L(
-          "Leadsmejlen går från Snajps gemensamma avsändaradress, med ert företagsnamn i foten. Vill ni skicka från er egen domän ordnar Snajp det med er.",
-          "Your lead emails go from Snajp's shared sender address, with your company name in the footer. If you want to send from your own domain, Snajp sets it up with you."
-        ),
-        atgard: { etikett: L("Läs om avsändaren", "About the sender"), sektion: "iris", flik: "utskick", ankare: "iris-avsandare" },
-        atgardas_av: "snajp"
-      },
-      ko
-    ),
-    krav(
-      {
-        nyckel: "svarsvag",
-        uppfyllt: false,
-        rubrik: L("Vart svaren går", "Where replies go"),
-        lage: L(
-          "Ingen inkorg är kopplad. Svaren på leadsmejlen går till avsändaradressen och syns inte i Snajp förrän en inkorg är kopplad.",
-          "No mailbox is connected. Replies to your lead emails go to the sender address and do not show in Snajp until a mailbox is connected."
-        ),
-        atgard: { etikett: L("Koppla en inkorg", "Connect a mailbox"), sektion: "inkorgar", flik: null, ankare: null }
-      },
-      ko
-    ),
+    ...mejlkrav(ko),
     krav(
       {
         nyckel: "signatur",

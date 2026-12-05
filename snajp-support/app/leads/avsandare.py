@@ -386,6 +386,8 @@ async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) 
         "idag": {
             "hinder": val.hinder, "fran_adress": val.fran_adress, "fran_namn": val.fran_namn,
             "svar_till": val.svar_till, "svarsvag": val.svarsvag, "svar_syns": val.svar_syns, "slag": val.slag,
+            # Raden i `avsandare` som skickar i dag: sidan ändrar dess namn och svarsadress.
+            "avsandare_id": val.avsandare_id,
         },
         "avsandare": [
             {

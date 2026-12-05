@@ -140,9 +140,12 @@ async def test_snajp_adress_kraver_en_adress_for_svaren(app):
     assert svar.status_code == 200, svar.text
     data = svar.json()
     assert data["mejlval"] == "snajp_adress"
+    snajprad = next(a for a in data["avsandare"] if a["slag"] == "snajp")
     assert data["idag"] == {
         "hinder": None, "fran_adress": f"exempelbolaget@{DOMAN}", "fran_namn": "Exempelbolaget AB",
         "svar_till": "agare@exempel.test", "svarsvag": "vidare", "svar_syns": False, "slag": "snajp",
+        # Sidan ändrar namnet och svarsadressen på raden som skickar i dag.
+        "avsandare_id": snajprad["id"],
     }
     assert data["behover_svarsadress"] is False
     assert not {"mejlval", "avsandare", "svarsvag"} & _stoppande(

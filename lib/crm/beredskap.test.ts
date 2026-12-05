@@ -40,9 +40,12 @@ test("åtgärden leder till sektionen, fliken och fältet", () => {
 });
 
 test("en sektion arbetsytan inte har ger ingen länk, och Snajps krav ingen åtgärd", () => {
-  const svarsvag = krav("svarsvag", { atgard: { etikett: L("Koppla"), sektion: "inkorgar", flik: null, ankare: null } });
-  assert.equal(kravHref(svarsvag, "/dashboard", ["leads"]), null);
-  assert.equal(kravHref(svarsvag, "/dashboard", ["leads", "support"]), "/dashboard/installningar/inkorgar");
+  const regler = krav("regler", { atgard: { etikett: L("Öppna"), sektion: "kundtjanst", flik: null, ankare: null } });
+  assert.equal(kravHref(regler, "/dashboard", ["leads"]), null);
+  assert.equal(kravHref(regler, "/dashboard", ["leads", "support"]), "/dashboard/installningar/kundtjanst");
+  // P2: svarsvägen åtgärdas på sidan Mejl, som finns med Leads eller Support.
+  const svarsvag = krav("svarsvag", { atgardas_av: "agare", atgard: { etikett: L("Ange"), sektion: "mejl", flik: null, ankare: "mejl-svar" } });
+  assert.equal(kravHref(svarsvag, "/dashboard", ["leads"]), "/dashboard/installningar/mejl#mejl-svar");
   assert.equal(kravHref(krav("fot", { atgardas_av: "snajp" }), "/dashboard", ["leads"]), null);
 });
 

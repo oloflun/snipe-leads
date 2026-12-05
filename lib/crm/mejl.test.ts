@@ -1,0 +1,255 @@
+/**
+ * Inställningar › Mejl och rutan Välj hur ni skickar (P2 och tillägg A).
+ * Kör: node --test lib/crm/mejl.test.ts
+ *
+ * Buddy (2026-12-04) skickade från plattformens adress utan att någon yta sa det.
+ * Här prövas det sidan och rutan säger om de tre sätten, vem som får välja, och
+ * att sektionen Mejl finns för Leads eller Support och tar över Inkorgar.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { kravHref } from "./beredskap.ts";
+import { INSTALLNINGSSEKTIONER, sektionForVag, sektionSynlig, sektionTillaten, sektionsalias, type Installningslage } from "./installningar.ts";
+import { nekasIGenerellaProxyn } from "./kvittosparr.ts";
+import {
+  MEJLVAL,
+  SATT,
+  aktivAvsandare,
+  dnsrader,
+  domanfel,
+  domanlage,
+  farValjaMejlvag,
+  franrad,
+  mejlsparr,
+  rensadDoman,
+  salange,
+  sattlage,
+  svarsadressfel,
+  svarstext,
+  valetArKlart,
+  visaMejlrutan,
+  type Mejloversikt,
+  type Valjarlage
+} from "./mejl.ts";
+
+const SNAJP = "exempelbolaget@utskick.test";
+
+function oversikt(mer: Partial<Mejloversikt> = {}): Mejloversikt {
+  return {
+    mejlval: null,
+    idag: { hinder: "mejlval", fran_adress: null, fran_namn: null, svar_till: null, svarsvag: null, svar_syns: false, slag: null, avsandare_id: null },
+    avsandare: [{ id: "a-1", namn: "", adress: SNAJP, slag: "snajp", svarslage: "via_snajp", vidare_till: null, standard: false, skickar_fran: SNAJP }],
+    satt: {
+      egen_doman: { tillganglig: true, klar: false, doman: null, status: null },
+      inkorg: { tillganglig: true, klar: false, inkorgar: [], fran_inkorgen: false, microsoft365: "kommer_snart" },
+      snajp_adress: { tillganglig: true, skal: null, adress: SNAJP, klar: true }
+    },
+    behover_svarsadress: true,
+    mottagning: false,
+    ...mer
+  };
+}
+
+const agare: Valjarlage = { signedIn: true, arLasare: false, arAgare: true, impersonation: null, isDemo: false, vy: "admin", products: ["leads"] };
+
+test("de tre sätten har ett namn, en mening och en tid, på båda språken", () => {
+  assert.deepEqual([...MEJLVAL].sort(), ["egen_doman", "inkorg", "snajp_adress"]);
+  for (const v of MEJLVAL) {
+    for (const falt of [SATT[v].namn, SATT[v].mening, SATT[v].tid]) {
+      assert.ok(falt.sv.length > 3 && falt.en.length > 3, v);
+      assert.doesNotMatch(`${falt.sv}${falt.en}`, /[–—]/, `${v}: inga tankstreck`);
+    }
+  }
+});
+
+test("sättets läge säger vad som är klart och vad som återstår", () => {
+  const tom = oversikt();
+  assert.deepEqual([sattlage(tom, "snajp_adress").ton, sattlage(tom, "inkorg").ton, sattlage(tom, "egen_doman").ton], ["klar", "vantar", "vantar"]);
+  assert.ok(sattlage(tom, "snajp_adress").text.sv.includes(SNAJP));
+
+  const medInkorg = oversikt({ satt: { ...tom.satt, inkorg: { ...tom.satt.inkorg, klar: true, inkorgar: ["leads@exempelbolaget.test"] } } });
+  assert.equal(sattlage(medInkorg, "inkorg").ton, "klar");
+  assert.ok(sattlage(medInkorg, "inkorg").text.sv.includes("leads@exempelbolaget.test"));
+
+  const vantar = oversikt({ satt: { ...tom.satt, egen_doman: { tillganglig: true, klar: false, doman: "exempelbolaget.test", status: "pending" } } });
+  assert.equal(sattlage(vantar, "egen_doman").ton, "vantar");
+  assert.ok(sattlage(vantar, "egen_doman").text.sv.includes("exempelbolaget.test"));
+  const klar = oversikt({ satt: { ...tom.satt, egen_doman: { tillganglig: true, klar: true, doman: "exempelbolaget.test", status: "verified" } } });
+  assert.equal(sattlage(klar, "egen_doman").ton, "klar");
+});
+
+test("utan avsändardomän går Snajp-adressen inte att välja, och skälet står där", () => {
+  const utan = oversikt({ satt: { ...oversikt().satt, snajp_adress: { tillganglig: false, skal: "doman_saknas", adress: null, klar: false } }, avsandare: [] });
+  const lage = sattlage(utan, "snajp_adress");
+  assert.equal(lage.valbart, false);
+  assert.equal(lage.ton, "inte");
+  assert.match(lage.text.sv, /inte att välja än/);
+  // De andra sätten går att välja, men inget skickas förrän de är klara.
+  assert.equal(sattlage(utan, "egen_doman").valbart, true);
+  assert.match(salange(utan, "egen_doman")?.sv ?? "", /Inget mejl går ut/);
+});
+
+test("tills det valda sättet är klart går mejlen från Snajp-adressen, och det sägs", () => {
+  const o = oversikt();
+  assert.equal(salange(o, "snajp_adress"), null);
+  assert.equal(valetArKlart(o, "egen_doman"), false);
+  assert.ok(salange(o, "egen_doman")?.sv.includes(SNAJP));
+  assert.ok(salange(o, "inkorg")?.en.includes(SNAJP));
+  const klar = oversikt({ satt: { ...o.satt, inkorg: { ...o.satt.inkorg, klar: true, inkorgar: ["leads@exempelbolaget.test"] } } });
+  assert.equal(salange(klar, "inkorg"), null);
+});
+
+test("vart svaren går sägs som det är, också när de inte syns i Snajp", () => {
+  assert.match(svarstext(oversikt()).sv, /när ni valt/);
+  const vidare = oversikt({
+    mejlval: "snajp_adress",
+    idag: { hinder: null, fran_adress: SNAJP, fran_namn: "Exempelbolaget AB", svar_till: "kim@exempelbolaget.test", svarsvag: "vidare", svar_syns: false, slag: "snajp", avsandare_id: "a-1" }
+  });
+  assert.match(svarstext(vidare).sv, /kim@exempelbolaget\.test.*syns inte i Snajp/);
+  const inkorg = oversikt({ idag: { ...vidare.idag, svar_till: "leads@exempelbolaget.test", svarsvag: "inkorg", svar_syns: true } });
+  assert.match(svarstext(inkorg).sv, /inkorg leads@exempelbolaget\.test\. De syns i Snajp/);
+  const via = oversikt({
+    idag: { ...vidare.idag, svar_till: null, svarsvag: "via_snajp", svar_syns: true },
+    avsandare: [{ ...oversikt().avsandare[0], vidare_till: "kim@exempelbolaget.test" }]
+  });
+  assert.match(svarstext(via).sv, /Snajp tar emot dem.*kopia till kim@exempelbolaget\.test/);
+  assert.match(svarstext(oversikt({ idag: { ...vidare.idag, hinder: "svarsvag", svar_till: null, svarsvag: null } })).sv, /Ingenstans/);
+});
+
+test("avsändarraden och avsändaren som skickar", () => {
+  assert.equal(franrad("Exempelbolaget AB", SNAJP), `Exempelbolaget AB <${SNAJP}>`);
+  assert.equal(franrad("", SNAJP), SNAJP);
+  assert.equal(franrad("Namn", null), "");
+  const o = oversikt();
+  assert.equal(aktivAvsandare(o)?.id, "a-1");
+  const tva = oversikt({
+    idag: { ...o.idag, hinder: null, avsandare_id: "a-2" },
+    avsandare: [...o.avsandare, { ...o.avsandare[0], id: "a-2", slag: "egen", adress: "hej@exempelbolaget.test", standard: true }]
+  });
+  assert.equal(aktivAvsandare(tva)?.id, "a-2");
+  assert.equal(aktivAvsandare(oversikt({ avsandare: [] })), null);
+});
+
+test("svarsadressen: tom bara när den inte krävs, annars en riktig adress", () => {
+  assert.equal(svarsadressfel("", false), null);
+  assert.ok(svarsadressfel("", true));
+  assert.ok(svarsadressfel("kim", true));
+  assert.ok(svarsadressfel("kim@exempel", false));
+  assert.equal(svarsadressfel(" kim@exempelbolaget.test ", true), null);
+});
+
+test("DNS-raderna visas som leverantören gav dem, och skräp tas inte med", () => {
+  const rader = dnsrader([
+    { record: "SPF", name: "send", type: "MX", value: "feedback.exempel.test", priority: 10, status: "verified" },
+    { record: "DKIM", name: "nyckel._domainkey", type: "txt", value: "p=ABC", status: "not_started" },
+    { name: "utan-varde", type: "TXT" },
+    null,
+    "text"
+  ]);
+  assert.deepEqual(rader, [
+    { typ: "MX", namn: "send", varde: "feedback.exempel.test", prioritet: "10", klar: true },
+    { typ: "TXT", namn: "nyckel._domainkey", varde: "p=ABC", prioritet: null, klar: false }
+  ]);
+  assert.equal(dnsrader(JSON.stringify([{ type: "TXT", name: "", value: "v=1" }]))[0]?.namn, "@");
+  assert.deepEqual(dnsrader("inte json"), []);
+  assert.deepEqual(dnsrader(null), []);
+});
+
+test("domänens läge och formulärets fel", () => {
+  assert.equal(domanlage("verified").ton, "klar");
+  assert.equal(domanlage("pending").ton, "vantar");
+  assert.equal(domanlage("failed").ton, "inte");
+  assert.equal(domanlage(null).ton, "vantar");
+  assert.equal(rensadDoman(" https://www.Exempelbolaget.test/kontakt "), "exempelbolaget.test");
+  assert.equal(rensadDoman("@exempelbolaget.test"), "exempelbolaget.test");
+  assert.deepEqual(domanfel({ doman: "exempelbolaget.test", lokaldel: "hej", svar: "kim@exempelbolaget.test" }), {});
+  const fel = domanfel({ doman: "exempelbolaget", lokaldel: "hej du", svar: "" });
+  assert.deepEqual(Object.keys(fel).sort(), ["doman", "lokaldel", "svar"]);
+});
+
+test("bara ägaren får välja: inte läsrollen, säljaren, kundbesöket eller en demo", () => {
+  assert.equal(farValjaMejlvag(agare), true);
+  // Förhandsvisningens läge sätter inte `arAgare`: okänt räknas som ägare, som i testläget.
+  assert.equal(farValjaMejlvag({ ...agare, arAgare: undefined }), true);
+  assert.equal(farValjaMejlvag({ ...agare, arAgare: false }), false);
+  assert.equal(farValjaMejlvag({ ...agare, arLasare: true }), false);
+  assert.equal(farValjaMejlvag({ ...agare, impersonation: { slug: "x" } }), false);
+  assert.equal(farValjaMejlvag({ ...agare, isDemo: true }), false);
+  assert.equal(farValjaMejlvag({ ...agare, vy: "demo" }), false);
+  assert.equal(farValjaMejlvag({ ...agare, signedIn: false }), false);
+});
+
+test("rutan visas bara när valet är tomt, arbetsytan har Leads och den som tittar får välja", () => {
+  assert.equal(visaMejlrutan(agare, oversikt()), true);
+  assert.equal(visaMejlrutan(agare, null), false);
+  assert.equal(visaMejlrutan(agare, oversikt({ mejlval: "snajp_adress" })), false);
+  assert.equal(visaMejlrutan({ ...agare, products: ["support"] }, oversikt()), false);
+  assert.equal(visaMejlrutan({ ...agare, arAgare: false }, oversikt()), false);
+  assert.equal(visaMejlrutan({ ...agare, arLasare: true }, oversikt()), false);
+  assert.equal(visaMejlrutan({ ...agare, impersonation: {} }, oversikt()), false);
+});
+
+test("proxyns spärr: alla läser, bara ägaren ändrar valet och avsändarna", () => {
+  const medlem = { roll: "member", impersonerar: false };
+  assert.equal(mejlsparr("GET", medlem), null);
+  assert.equal(mejlsparr("PUT", { roll: "owner", impersonerar: false }), null);
+  const nej = mejlsparr("PUT", medlem);
+  assert.equal(nej?.status, 403);
+  assert.equal(nej?.kropp.kod, "bara_agare");
+  assert.match(String((nej?.kropp.detail as { meddelande: string }).meddelande), /admin behöver välja/);
+  assert.equal(mejlsparr("put", medlem)?.status, 403);
+  assert.equal(mejlsparr("DELETE", { roll: "", impersonerar: false })?.status, 403);
+  // Läsrollen och kundbesöket får sina egna besked längre in (kundproxyn och backenden).
+  assert.equal(mejlsparr("PUT", { roll: "viewer", impersonerar: false }), null);
+  assert.equal(mejlsparr("PUT", { roll: "member", impersonerar: true }), null);
+  // En demo väljer ingen riktig avsändare, inte heller som ägare.
+  assert.equal(mejlsparr("PUT", { roll: "owner", impersonerar: false, demo: true })?.kropp.kod, "demo");
+  assert.equal(mejlsparr("GET", { roll: "owner", impersonerar: false, demo: true }), null);
+});
+
+test("mejlvägarna nås bara genom sin egen proxy, också med annan skrivning", () => {
+  for (const p of [["Mejl", "val"], ["%6Dejl", "val"], ["MEJL"], ["leads", "..", "mejl", "val"], ["mejl%2Fval"]]) {
+    assert.equal(nekasIGenerellaProxyn(p), true, p.join("/"));
+  }
+  assert.equal(nekasIGenerellaProxyn(["leads", "mejl"]), false);
+  const route = readFileSync(new URL("../../app/api/snajp-support/mejl/[[...path]]/route.ts", import.meta.url), "utf8");
+  for (const metod of ["PUT", "POST", "PATCH", "DELETE"]) {
+    const block = route.split(`export async function ${metod}(`)[1]?.split("export async function")[0] ?? "";
+    const sparr = block.indexOf("sparr(");
+    const anrop = block.indexOf("proxyAsTenant(");
+    assert.ok(sparr > 0 && (anrop < 0 || anrop > sparr), `${metod}: spärren före proxyAsTenant`);
+  }
+});
+
+const kund = (products: Installningslage["products"]): Installningslage => ({ products, addons: [], isPlatformAdmin: false, vy: "admin" });
+
+test("sektionen Mejl finns för Leads eller Support, och inte utan någon av dem", () => {
+  const mejl = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === "mejl");
+  assert.ok(mejl, "sektionen mejl saknas i registret");
+  assert.equal(mejl.byggd, true);
+  for (const p of [["leads"], ["support"], ["leads", "support"]] as const) {
+    assert.equal(sektionSynlig(mejl, kund(p)), true, p.join("+"));
+    assert.equal(sektionTillaten(mejl, kund(p)), true, p.join("+"));
+  }
+  assert.equal(sektionSynlig(mejl, kund([])), false);
+  assert.equal(sektionTillaten(mejl, kund(["bookkeeping"])), false);
+});
+
+test("Inkorgar är inte längre en egen sektion: adressen leder till Mejl", () => {
+  assert.equal(INSTALLNINGSSEKTIONER.some((s) => s.nyckel === "inkorgar"), false);
+  assert.equal(sektionForVag(["inkorgar"]), undefined);
+  assert.deepEqual(sektionsalias(["inkorgar"]), { nyckel: "mejl", ankare: "mejl-inkorgar" });
+  assert.equal(sektionsalias(["mejl"]), null);
+  assert.equal(sektionsalias(["foretaget"]), null);
+  const sidan = readFileSync(new URL("../../app/(app)/dashboard/installningar/[[...sektion]]/page.tsx", import.meta.url), "utf8");
+  assert.ok(sidan.includes("sektionsalias("), "serversidan leder inte den gamla adressen vidare");
+});
+
+test("kravens länk till Mejl finns med Leads eller Support", () => {
+  const atgard = { etikett: { sv: "Välj", en: "Choose" }, sektion: "mejl", flik: null, ankare: "mejl-satt" };
+  assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["leads"]), "/dashboard/installningar/mejl#mejl-satt");
+  assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["support"]), "/dashboard/installningar/mejl#mejl-satt");
+  assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["bookkeeping"]), null);
+});

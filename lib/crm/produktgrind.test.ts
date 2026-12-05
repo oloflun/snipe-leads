@@ -176,7 +176,14 @@ test("erbjudandet: dagens innehåll och åtgärder, inga påhittade tal och aldr
 test("inställningarna: inga sektioner för den andra produkten, i menyn eller på adressen", () => {
   const support = INSTALLNINGSSEKTIONER.filter((s) => s.produkt === "support");
   const leads = INSTALLNINGSSEKTIONER.filter((s) => s.produkt === "leads");
-  assert.ok(support.length >= 4 && leads.length >= 1);
+  // Inkorgarna står sedan P2 på sidan Mejl, som syns för den som har Leads ELLER Support.
+  assert.ok(support.length >= 3 && leads.length >= 1);
+  const mejl = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === "mejl");
+  assert.ok(mejl && !mejl.produkt);
+  for (const produkter of [BARA_LEADS, BARA_SUPPORT]) {
+    assert.equal(sektionTillaten(mejl, produkter), true);
+    assert.ok(synligaSektioner(produkter).includes(mejl));
+  }
   for (const s of support) {
     assert.equal(sektionTillaten(s, BARA_LEADS), false, s.nyckel);
     assert.ok(!synligaSektioner(BARA_LEADS).includes(s), s.nyckel);
@@ -190,7 +197,7 @@ test("inställningarna: inga sektioner för den andra produkten, i menyn eller p
   // Vad ni säljer (båda produkterna) nämner Iris inställningar bara för den som har Leads.
   assert.match(las("components/crm/app/installningar/VadNiSaljerSektion.tsx"), /const fot = products\.includes\("leads"\)\n/);
   // Sidan på servern: samma grind, 404.
-  assert.match(las("app/(app)/dashboard/installningar/[[...sektion]]/page.tsx"), /if \(sektion\.produkt && !state\.products\.includes\(sektion\.produkt\)\) notFound\(\);/);
+  assert.match(las("app/(app)/dashboard/installningar/[[...sektion]]/page.tsx"), /if \(!harSektionensProdukt\(sektion, state\.products\)\) notFound\(\);/);
 });
 
 test("Att göra står i menyn direkt under Översikt, utan räknare, och räknaren hämtar inget", () => {

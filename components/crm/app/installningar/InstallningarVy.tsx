@@ -4,13 +4,13 @@ import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DataskyddSektion } from "@/components/crm/app/installningar/DataskyddSektion";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
-import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
 import { InstruktionerSektion } from "@/components/crm/app/installningar/InstruktionerSektion";
 import { IntegrationerSektion } from "@/components/crm/app/installningar/IntegrationerSektion";
 import { KalenderSektion } from "@/components/crm/app/installningar/KalenderSektion";
 import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektion";
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
+import { MejlSektion } from "@/components/crm/app/installningar/MejlSektion";
 import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektion";
 import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
 import { ProvperiodSektion, type Provperiodatgard } from "@/components/crm/app/installningar/ProvperiodSektion";
@@ -90,9 +90,10 @@ export function InstallningarVy({
       {post.nyckel === "vad-ni-saljer" ? <VadNiSaljerSektion kalla={affarskalla} /> : null}
       {post.nyckel === "kunskapsbas" ? <KunskapsbasSektion /> : null}
       {post.nyckel === "rost" ? <RostSektion /> : null}
+      {/* P2: avsändaren, svaren och inkorgarna, som förut var en egen sektion (lib/crm/vyregister.ts: SEKTIONSALIAS). */}
+      {post.nyckel === "mejl" ? <MejlSektion bas={bas} /> : null}
       {post.nyckel === "iris" ? <IrisInstallningarVy bas={bas} /> : null}
       {post.nyckel === "kundtjanst" ? <KundtjanstSektion bas={bas} /> : null}
-      {post.nyckel === "inkorgar" ? <InkorgarSektion bas={bas} /> : null}
       {post.nyckel === "kanaler" ? <KanalerSektion /> : null}
       {post.nyckel === "integrationer" ? <IntegrationerSektion /> : null}
       {post.nyckel === "team" ? <TeamSektion kalla={teamkalla} /> : null}

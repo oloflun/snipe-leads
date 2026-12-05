@@ -28,9 +28,9 @@ import {
   Building2,
   CalendarDays,
   CreditCard,
-  Inbox,
   KeyRound,
   Lock,
+  Mail,
   MessagesSquare,
   Package,
   Plug,
@@ -47,7 +47,7 @@ import {
 import type { AddonKey } from "@/lib/addons";
 import type { ProductKey } from "@/lib/routes";
 import { plattformsvy } from "./plattformen.ts";
-import { INSTALLNINGSGRUPPER, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
+import { INSTALLNINGSGRUPPER, SEKTIONSALIAS, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
 
 /*
  * Sektionernas rena uppgifter (nyckel, grupp, namn, produkt, tillägg, vem som ser dem)
@@ -65,9 +65,9 @@ const SEKTIONSIKON: Record<string, LucideIcon> = {
   "vad-ni-saljer": Package,
   kunskapsbas: BookOpen,
   rost: AudioLines,
+  mejl: Mail,
   iris: Radar,
   kundtjanst: Reply,
-  inkorgar: Inbox,
   kanaler: MessagesSquare,
   integrationer: Plug,
   team: Users,
@@ -109,6 +109,16 @@ export type Installningslage = {
 };
 
 /**
+ * Har arbetsytan det sektionen kräver av produkterna: `produkt` (just den) och `produkter`
+ * (någon av dem, som Mejl: Leads eller Support)? Menyn, klienten och sidan på servern frågar här.
+ */
+export function harSektionensProdukt(sektion: Pick<Sektionsdata, "produkt" | "produkter">, products: readonly ProductKey[]): boolean {
+  if (sektion.produkt && !products.includes(sektion.produkt)) return false;
+  if (sektion.produkter && !sektion.produkter.some((p) => products.includes(p))) return false;
+  return true;
+}
+
+/**
  * Får den som tittar se sektionen i menyn, bortsett från om den är byggd. Samma
  * filter som dagens meny (lib/routes.ts: settingsGroupsForProducts, SettingsNav):
  * en vanlig kund räknas som vyn `kund`, så att plattformens sektioner och Team
@@ -122,7 +132,7 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
   if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
   if (sektion.doldIDemo && vy !== "admin") return false;
-  if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
+  if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.barTestkund && lage.testkund !== true) return false;
   return true;
@@ -141,7 +151,7 @@ export function sektionTillaten(sektion: Installningssektion, lage: Installnings
   // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
   // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.
   if (sektion.adminOnly && !(admin && plattformsvy(lage))) return false;
-  if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
+  if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;
   return true;
@@ -188,6 +198,14 @@ export function menyvag(bas: string, sektion: Installningssektion): string | nul
 export function sektionForVag(delar: readonly string[]): Installningssektion | undefined {
   const nyckel = delar.join("/");
   return INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
+}
+
+/**
+ * En sektion som bytt adress (`inkorgar` står på sidan Mejl sedan P2): den nya nyckeln och
+ * ankaret där den gamla sektionens innehåll står. Null för en adress som inte bytt.
+ */
+export function sektionsalias(delar: readonly string[]): { nyckel: string; ankare: string } | null {
+  return SEKTIONSALIAS[delar.join("/")] ?? null;
 }
 
 /** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */

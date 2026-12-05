@@ -415,14 +415,15 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("lib/crm/installningar.ts", "lib/crm/vyregister.ts", _INST),
         "etiketter": ("Företaget", "Vad ni säljer", "Kunskapsbas", "Så ska agenten låta", "Målgrupp och automation",
-                      "När agenten får svara själv", "Inkorgar", "Kanaler", "Integrationer", "Plan och fakturering",
+                      "Mejl", "När agenten får svara själv", "Kanaler", "Integrationer", "Plan och fakturering",
                       "Tillägg", "Notiser", "Tema", "Team", "Dataskydd", "Bjud in", "Spara affärskontexten",
                       "Uppgifter i utskicken", "Spara uppgifterna", "Integritetspolicy"),
         "content": (
             "Inställningar i Snajp CRM är uppdelade i delar:\n"
-            "• Företaget: Företaget, Vad ni säljer, Kunskapsbas och Så ska agenten låta.\n"
+            "• Företaget: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta och Mejl. Under "
+            "Mejl väljer ni hur era mejl skickas och kopplar era inkorgar.\n"
             "• Iris: Målgrupp och automation.\n"
-            "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
+            "• Support: När agenten får svara själv, Kanaler och Integrationer.\n"
             "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema och Dataskydd. "
             "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
             "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
@@ -440,6 +441,44 @@ PRODUKTHJALP_CRM: list[dict] = [
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
             "läser den. Så ska agenten låta är röstdokumentet, som styr tonen och orden i utskick "
             "och svar, inte reglerna för vad agenterna får påstå."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Mejl, hur era mejl skickas och vart svaren går",
+        "noder": ("installning:mejl",),
+        "kontrolltal": "6f8ec8f55b6e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/MejlSektion.tsx", f"{_APP}/mejl", "lib/crm/mejl.ts", f"{_INST}/InkorgarSektion.tsx",
+                   f"{_INST}/inkorgar", "lib/crm/vyregister.ts"),
+        "etiketter": ("Mejl", "Så går era mejl i dag", "Hur ni skickar", "Snajp-adress", "Kopplad inkorg", "Egen domän",
+                      "Spara valet", "Lägg till domänen", "Kontrollera", "Namn och svar", "Namn som mottagaren ser",
+                      "Skicka svaren till", "Visa svaren i Snajp", "Inkorgar", "Koppla inkorg"),
+        "content": (
+            "Under Inställningar › Företaget › Mejl bestämmer ni varifrån era leadsmejl går och vart "
+            "svaren kommer. Sidan har fyra kort.\n"
+            "• Så går era mejl i dag: adressen mejlen går från, vart svaren går och om svaren syns "
+            "i Snajp. Står det att inget utskick går än säger kortet vad som saknas.\n"
+            "• Hur ni skickar: välj ett av tre sätt och tryck Spara valet. Inget mejl går ut förrän "
+            "valet är gjort. Körningar och utkast fungerar som vanligt under tiden, och valet går "
+            "att byta när som helst. Bara arbetsytans ägare kan välja.\n"
+            "  Snajp-adress: mejlen går från en adress hos Snajp med ert företagsnamn. Det är klart "
+            "direkt. Adressen har ingen egen inkorg, så ni anger vart svaren ska skickas vidare.\n"
+            "  Kopplad inkorg: svaren kommer till er egen inkorg och syns i Snajp. Mejlen går från "
+            "er Snajp-adress. Det tar ungefär fem minuter och kräver ett app-lösenord. Gmail, iCloud "
+            "och andra brevlådor med IMAP går att koppla. Microsoft 365 och Outlook kommer snart: "
+            "välj egen domän så länge.\n"
+            "  Egen domän: mejlen går från en adress på er egen domän. Fyll i domänen och adressen "
+            "och tryck Lägg till domänen. Då får ni några rader att lägga in hos den som sköter er "
+            "domän. Tryck sedan Kontrollera. Det brukar vara klart inom ett dygn, och tills dess går "
+            "mejlen från er Snajp-adress.\n"
+            "• Namn och svar: Namn som mottagaren ser står före adressen i mottagarens inkorg. "
+            "Skicka svaren till är adressen svaren går till när ingen inkorg är kopplad. Finns "
+            "reglaget Visa svaren i Snajp tar Snajp emot svaren, visar dem under Konversationer och "
+            "skickar dem vidare till er.\n"
+            "• Inkorgar: brevlådorna Snajp hämtar mejl ur. Tryck Koppla inkorg och följ stegen. Med "
+            "en kopplad inkorg kommer svaren på era leadsmejl in under Konversationer, och "
+            "supportagenten hämtar kundmejlen ur den."
         ),
     },
     {
@@ -467,8 +506,8 @@ PRODUKTHJALP_CRM: list[dict] = [
     },
     {
         "title": "Snajp CRM: Support",
-        "noder": ("vy:support", "installning:kundtjanst", "installning:inkorgar"),
-        "kontrolltal": "def9bbd02319",
+        "noder": ("vy:support", "installning:kundtjanst"),
+        "kontrolltal": "364cc8ce778f",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_APP}/SupportOversiktVy.tsx", f"{_APP}/kit.tsx", "lib/crm/installningar.ts", "lib/crm/navigering.ts",
@@ -493,9 +532,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Överlämnade: samtal agenten lämnat över till en människa, där du svarar kunden.\n"
             "Under Inställningar › Support › När agenten får svara själv väljer ni vad som händer "
             "med svaret i varje fack: utkast som du godkänner, att agenten väljer själv, eller att "
-            "ärendet alltid går till en människa. Under Inkorgar kopplar ni brevlådorna agenten "
-            "hämtar kundmejlen ur, med Koppla inkorg. Nya mejl hämtas automatiskt och blir "
-            "ärenden. Under Kanaler ansluter ni WhatsApp, Messenger, Slack och Teams, och under "
+            "ärendet alltid går till en människa. Brevlådorna agenten hämtar kundmejlen ur kopplar "
+            "ni under Inställningar › Företaget › Mejl, i kortet Inkorgar, med Koppla inkorg. Nya "
+            "mejl hämtas automatiskt och blir ärenden. Under Kanaler ansluter ni WhatsApp, Messenger, Slack och Teams, och under "
             "Integrationer kopplar ni era egna system, som agenten får som verktyg."
         ),
     },

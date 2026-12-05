@@ -239,7 +239,7 @@ function koppla(kropp: Record<string, unknown>): Response {
 function synka(): Response {
   const aktiva = INKORGAR.filter((m) => m.status !== "disabled");
   if (!aktiva.length) {
-    return json({ fetched: 0, processed: 0, connected: false, processing: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Inkorgar." });
+    return json({ fetched: 0, processed: 0, connected: false, processing: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Mejl." });
   }
   if (lage("hamtning") === "fel") return json({ detail: "Hämtningen gick inte att starta just nu." }, 502);
   const tidpunkt = new Date().toISOString();
@@ -260,6 +260,12 @@ function synka(): Response {
   const hamtade = forstaHamtningen ? (delvis ? 4 : 3) : 0;
   forstaHamtningen = false;
   return json({ fetched: hamtade, processed: 0, connected: true, processing: hamtade > 0, error: fel.join(" ") || null });
+}
+
+/** De aktiva inkorgarnas adresser, som mejlinställningarna läser dem (svar/mejl.ts). `?inkorgar=tom`: ingen. */
+export function forhandsInkorgar(): string[] {
+  if (lage("inkorgar") === "tom" || lage("inkorgar") === "fel") return [];
+  return INKORGAR.filter((m) => m.status === "active" && m.address).map((m) => m.address.toLowerCase());
 }
 
 function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string, unknown>): Promise<Response> | null {

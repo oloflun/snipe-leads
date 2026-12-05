@@ -117,7 +117,7 @@ function Innehall({ bas }: Readonly<{ bas: string }>) {
 
   return (
     <Sektion
-      atgarder={<Button variant="secondary" label={text({ sv: "Inkorgar", en: "Mailboxes" })} icon={<Icon icon={Inbox} size="sm" />} href={`${bas}/installningar/inkorgar`} />}
+      atgarder={<Button variant="secondary" label={text({ sv: "Inkorgar", en: "Mailboxes" })} icon={<Icon icon={Inbox} size="sm" />} href={`${bas}/installningar/mejl#mejl-inkorgar`} />}
       vyrad={vyrad}
     >
       {flik === "regler" ? <Regler skriv={skriv} /> : <Onskemal skriv={skriv} />}

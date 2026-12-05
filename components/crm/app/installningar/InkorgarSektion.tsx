@@ -9,7 +9,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Kolumnrubrik, Prick, Tabellskelett, grannfokus, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Panelkort, Prick, Tabellskelett, grannfokus, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
@@ -18,15 +18,21 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { LastITestlage } from "@/components/crm/app/testlage/Last";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
-import { hamtningsutfall, inkorgar as anrop, type Inkorg } from "@/lib/crm/support";
+import { hamtningsutfall, inkorgar as anrop, type Inkorg, type Syfte } from "@/lib/crm/support";
 import { useLocale, type Localized } from "@/lib/i18n";
 // .crm-tabellram och de andra CRM-vyernas klasser, också när sidan öppnas direkt.
 import "@/components/crm/app/crm-vyer.css";
 
 /**
- * Inkorgar (steg 5.3, `/dashboard/installningar/inkorgar`, IN-070 till IN-076, SU-160
- * till SU-164): kundens egna brevlådor som supportagenten hämtar mejl ur. Facit
+ * Inkorgar (steg 5.3, IN-070 till IN-076, SU-160 till SU-164): kundens egna brevlådor
+ * som supportagenten hämtar mejl ur, och dit svaren på leadsmejlen kommer. Facit
  * för beteendet: components/settings/Inkorgar.tsx.
+ *
+ * Sedan P2 (planen 2026-12-04) står inkorgarna på sidan Inställningar › Mejl
+ * (MejlSektion.tsx), som ett kort bredvid avsändaren och svaren: `inbaddad` ritar
+ * kortet i stället för en egen sektion, och `andrad` säger till sidan när en inkorg
+ * kopplats eller kopplats ur, eftersom det ändrar vart svaren går. Den gamla adressen
+ * `/dashboard/installningar/inkorgar` leder dit (lib/crm/vyregister.ts: SEKTIONSALIAS).
  *
  * Listan i Bolags form: tabell på bred skärm (inkorgen, leverantören och
  * servern, läget med prick, senaste hämtningen och Koppla ur), rader på
@@ -45,9 +51,24 @@ import "@/components/crm/app/crm-vyer.css";
 /** Backendens leverantörsnycklar (`ss_mailboxes.provider`) som namn. En okänd visas som den står. */
 const LEVERANTORER: Record<string, string> = { gmail: "Gmail", outlook: "Outlook", imap: "IMAP" };
 
-export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
+export function InkorgarSektion({
+  bas = "/dashboard",
+  inbaddad = false,
+  standardSyfte,
+  andrad
+}: Readonly<{
+  bas?: string;
+  /** Ritas som ett kort på sidan Mejl (`#mejl-inkorgar`), inte som en egen sektion. */
+  inbaddad?: boolean;
+  /** Vad en ny brevlåda föreslås användas till. Utan Support: leads. */
+  standardSyfte?: Syfte;
+  /** En inkorg kopplades eller kopplades ur. */
+  andrad?: () => void;
+}>) {
   const { text, locale } = useLocale();
-  const { userEmail, vy } = useDashboard();
+  const { userEmail, vy, products } = useDashboard();
+  const harSupport = products.includes("support");
+  const harLeads = products.includes("leads");
   const smal = useSmal();
   const medel = useMedel();
   const skrivratt = useSkrivratt("stangt");
@@ -115,6 +136,7 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
     try {
       await anrop.kopplaUr(m.id);
       lamna(m);
+      andrad?.();
       setBesked({ text: { sv: `${adress} är urkopplad. Redan hämtade mail ligger kvar som ärenden.`, en: `${adress} is disconnected. Email already fetched stays as tickets.` }, fel: false });
     } catch (orsak) {
       if (orsak instanceof CrmFel && orsak.status === 404) {
@@ -214,10 +236,15 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
         <span className="crm-raknefot-etikett">{kopplade === 1 ? text({ sv: " kopplad", en: " connected" }) : text({ sv: " kopplade", en: " connected" })}</span>
       </span>
       <span className="crm-raknefot-etikett">
-        {text({
-          sv: "Nya mejl hämtas automatiskt ur de kopplade inkorgarna och blir ärenden. Ett fel vid hämtningen står under adressen.",
-          en: "New email is fetched automatically from the connected mailboxes and becomes cases. An error during fetching shows under the address."
-        })}
+        {harSupport
+          ? text({
+              sv: "Nya mejl hämtas automatiskt ur de kopplade inkorgarna och blir ärenden. Ett fel vid hämtningen står under adressen.",
+              en: "New email is fetched automatically from the connected mailboxes and becomes cases. An error during fetching shows under the address."
+            })
+          : text({
+              sv: "Nya mejl hämtas automatiskt ur de kopplade inkorgarna, och svaren på era leadsmejl syns under Konversationer. Ett fel vid hämtningen står under adressen.",
+              en: "New email is fetched automatically from the connected mailboxes, and replies to your lead emails show under Conversations. An error during fetching shows under the address."
+            })}
       </span>
     </div>
   );
@@ -251,10 +278,17 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
         <EmptyState
           icon={<Icon icon={Inbox} size="lg" color="secondary" />}
           title={text({ sv: "Ingen inkorg är kopplad ännu", en: "No mailbox is connected yet" })}
-          description={text({
-            sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så hämtar agenten era olästa kundmail automatiskt. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
-            en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and the agent fetches your unread customer email automatically. Outlook and Microsoft 365 cannot be connected this way yet."
-          })}
+          description={
+            harSupport
+              ? text({
+                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så hämtar agenten era olästa kundmail automatiskt. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
+                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and the agent fetches your unread customer email automatically. Outlook and Microsoft 365 cannot be connected this way yet."
+                })
+              : text({
+                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så kommer svaren på era leadsmejl in i Snajp. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
+                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and replies to your lead emails come into Snajp. Outlook and Microsoft 365 cannot be connected this way yet."
+                })
+          }
           actions={<HStack justify="center">{kopplaKnapp}</HStack>}
         />
       </div>
@@ -290,11 +324,8 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
       </div>
     );
 
-  return (
-    <Sektion
-      // I testläget står inga knappar i sektionens huvud: allt under är låst med skälet.
-      atgarder={
-        last ? null : (
+  // I testläget står inga knappar i huvudet: allt under är låst med skälet.
+  const atgarder = last ? null : (
         <>
           <Button
             variant="ghost"
@@ -317,9 +348,9 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
           ) : null}
           {lista && lista.length > 0 ? <span id="inkorgar-koppla">{kopplaKnapp}</span> : null}
         </>
-        )
-      }
-    >
+  );
+
+  const kropp = (
       <LastITestlage
         bas={bas}
         vad={{
@@ -341,8 +372,10 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
         redanKopplade={(lista ?? []).map((m) => (m.address ?? "").toLowerCase())}
         skriv={skriv}
         bas={bas}
+        standardSyfte={standardSyfte}
         kopplad={(ut) => {
           void hamta();
+          andrad?.();
           if (ut) setBesked(ut);
         }}
       />
@@ -361,6 +394,28 @@ export function InkorgarSektion({ bas = "/dashboard" }: Readonly<{ bas?: string 
         stang={() => setUrkoppling(null)}
       />
       </LastITestlage>
-    </Sektion>
   );
+
+  if (inbaddad) {
+    return (
+      <Panelkort id="mejl-inkorgar" titel={text({ sv: "Inkorgar", en: "Mailboxes" })}>
+        <div className="flex flex-col gap-2">
+          <p className="max-w-[68ch] text-[0.875rem] leading-relaxed text-ink-muted">
+            {harSupport && harLeads
+              ? text({
+                  sv: "Brevlådorna Snajp hämtar mejl ur: kundmejlen till supportagenten och svaren på era leadsmejl.",
+                  en: "The mailboxes Snajp fetches email from: customer email for the support agent and replies to your lead emails."
+                })
+              : harSupport
+                ? text({ sv: "Brevlådorna Snajp hämtar kundmejlen till supportagenten ur.", en: "The mailboxes Snajp fetches customer email for the support agent from." })
+                : text({ sv: "Brevlådorna Snajp hämtar svaren på era leadsmejl ur.", en: "The mailboxes Snajp fetches replies to your lead emails from." })}
+          </p>
+          {atgarder ? <div className="flex flex-wrap items-center justify-end gap-2">{atgarder}</div> : null}
+          {kropp}
+        </div>
+      </Panelkort>
+    );
+  }
+
+  return <Sektion atgarder={atgarder}>{kropp}</Sektion>;
 }

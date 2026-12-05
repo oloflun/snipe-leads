@@ -433,7 +433,7 @@ async def sync_inbox(
             "processed": 0,
             "connected": False,
             "processing": False,
-            "error": "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Inkorgar.",
+            "error": "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Mejl.",
         }
 
     slug = await _tenant_slug(storage, tenant_id)

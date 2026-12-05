@@ -20,7 +20,7 @@ export const metadata = { robots: { index: false, follow: false } };
  * Temat följer samma cookie som resten av appen.
  *
  * Lägen i adressen: `?vy=kund` (kundens nivå), `?besok=1` (kundbesök),
- * `?roll=lasare` (läsroll), `?demo=1` (adminens demovy), `?demo=yta`
+ * `?roll=lasare` (läsroll), `?roll=saljare` (en medlem som inte äger arbetsytan), `?demo=1` (adminens demovy), `?demo=yta`
  * (demoarbetsyta), `?produkter=support` (arbetsytans produkter) och
  * `?tillagg=saknas` (arbetsytan saknar tillägget) och `?listtillagg=saknas` (utan Leadslistor).
  * Testkundens läge (steg 7 C) läses i webbläsaren, inte här: `?testlage=1` (testläge med körningar
@@ -49,6 +49,7 @@ export default async function Page({
         kund: ett("vy") === "kund",
         besok: ett("besok") === "1",
         lasare: ett("roll") === "lasare",
+        saljare: ett("roll") === "saljare",
         demo: ett("demo") === "1" ? "vy" : ett("demo") === "yta" ? "yta" : null,
         produkter: produkter != null ? produkter.split(",").filter(Boolean) : null,
         utanListtillagg: ett("listtillagg") === "saknas"

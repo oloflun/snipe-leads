@@ -5,12 +5,11 @@ import { AtSign, Ban, CalendarClock, Shapes } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Krocklank, Panelkort, useSmal } from "@/components/crm/app/kit";
-import { mejlaOss } from "@/components/marketing/copy";
+import { useBeredskap } from "@/components/crm/app/beredskap";
 import { Mejlsvans } from "@/components/crm/app/iris/Utkastredigerare";
 import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
@@ -24,8 +23,10 @@ import { useNarCrm } from "@/components/crm/app/Tillagg";
 /**
  * Utskicken (IN-110, IN-144, LU-179): mejlsignaturen som koden lägger under
  * varje leadsmejl, och det som styr när och från vem mejlen går. Signaturen
- * sparas med en knapp (`PUT /leads/config {signatur}`); avsändaren och schemat
- * har ingen ändpunkt för kunden och visas som de är. Spärrlistan bor i Spärrar.
+ * sparas med en knapp (`PUT /leads/config {signatur}`). Avsändaren ställs in
+ * under Inställningar › Mejl sedan P2 (planen 2026-12-04): här står det
+ * verkliga läget ur beredskapen och vägen dit. Schemat har ingen ändpunkt för
+ * kunden och visas som det är. Spärrlistan bor i Spärrar.
  */
 
 type Falt = keyof Signaturfalt;
@@ -217,16 +218,29 @@ function AvsandareKort() {
   const smal = useSmal();
   const ikon = (i: typeof AtSign) => <Icon icon={i} size="sm" color="inherit" />;
   const etikett = { position: smal ? ("top" as const) : ("start" as const), width: 160 };
+  // Det verkliga läget, samma krav som Kom igång och Godkänn läser (lib/crm/beredskap.ts): valet,
+  // avsändaren och vart svaren går. Går beredskapen inte att läsa står bara vägen till sidan.
+  const { beredskap } = useBeredskap();
+  const kravet = (nyckel: string) => beredskap?.krav.find((k) => k.nyckel === nyckel);
+  const mejlval = kravet("mejlval");
+  const avsandare = kravet("avsandare");
+  const svarsvag = kravet("svarsvag");
+  const valt = mejlval?.uppfyllt === true;
   return (
     <Panelkort id="iris-avsandare" titel={text({ sv: "Avsändare, schema och spärrar", en: "Sender, schedule and blocks" })}>
       <MetadataList label={etikett}>
         <MetadataListItem label={text({ sv: "Avsändare", en: "Sender" })} icon={ikon(AtSign)}>
-          {/* Ingen sida i appen ställer in domänen (KOPPLINGAR-VERIFIERING-2026-12-03): Snajp gör det med kunden. Samma väg som Plan och Tillägg. */}
-          {text({
-            sv: "Snajp ställer in avsändardomänen tillsammans med er. Utan den skickas inga mejl automatiskt, oavsett vad Hur långt agenterna får gå säger. ",
-            en: "Snajp sets up the sender domain together with you. Without it no emails are sent automatically, whatever How far the agents may go says. "
-          })}
-          <Link href={mejlaOss(text({ sv: "Avsändardomän", en: "Sender domain" }))}>{text({ sv: "Hör av er så ordnar vi det", en: "Get in touch and we will set it up" })}</Link>
+          <span className="flex flex-col items-start gap-1" data-mejl="avsandarlage">
+            <span>
+              {mejlval && !valt
+                ? text(mejlval.lage)
+                : avsandare
+                  ? text(avsandare.lage)
+                  : text({ sv: "Avsändaren och svaren ställs in under Inställningar, Mejl.", en: "The sender and replies are set under Settings, Email." })}
+            </span>
+            {valt && svarsvag ? <span>{text(svarsvag.lage)}</span> : null}
+            <Krocklank etikett={text({ sv: "Öppna Mejl", en: "Open Email" })} href={`${bas}/installningar/mejl#mejl-satt`} />
+          </span>
         </MetadataListItem>
         <MetadataListItem label={text({ sv: "Schema", en: "Schedule" })} icon={ikon(CalendarClock)}>
           {text({

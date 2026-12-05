@@ -913,6 +913,35 @@
       }
     },
     {
+      "id": "installning:mejl",
+      "slag": "installning",
+      "namn": {
+        "sv": "Mejl",
+        "en": "Email"
+      },
+      "meny": {
+        "sv": "Inställningar › Mejl",
+        "en": "Settings › Email"
+      },
+      "adress": "/dashboard/installningar/mejl",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget",
+      "kraver": {
+        "produkter": [
+          "leads",
+          "support"
+        ]
+      },
+      "text": {
+        "sv": "Varifrån era mejl går, vart svaren kommer och vilka inkorgar som är kopplade.",
+        "en": "Where your emails go from, where replies arrive and which mailboxes are connected."
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
       "id": "installning:iris",
       "slag": "installning",
       "namn": {
@@ -949,32 +978,6 @@
       "kraver": {
         "produkt": "support"
       }
-    },
-    {
-      "id": "installning:inkorgar",
-      "slag": "installning",
-      "namn": {
-        "sv": "Inkorgar",
-        "en": "Mailboxes"
-      },
-      "meny": {
-        "sv": "Inställningar › Support › Inkorgar",
-        "en": "Settings › Support › Mailboxes"
-      },
-      "adress": "/dashboard/installningar/inkorgar",
-      "vem": "alla",
-      "byggd": true,
-      "grupp": "support",
-      "kraver": {
-        "produkt": "support"
-      },
-      "text": {
-        "sv": "Brevlådorna supportagenten hämtar kundmejlen ur.",
-        "en": "The mailboxes the support agent fetches customer email from."
-      },
-      "koder": [
-        "testlage"
-      ]
     },
     {
       "id": "installning:kanaler",

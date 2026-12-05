@@ -33,7 +33,8 @@ export type Krav = {
   rubrik: Localized;
   lage: Localized;
   atgard: Kravatgard | null;
-  atgardas_av: "kund" | "snajp";
+  /** `agare`: bara arbetsytans ägare kan åtgärda det (mejlvalet, tillägg A). En säljare får veta det i stället för en länk som inte hjälper. */
+  atgardas_av: "kund" | "snajp" | "agare";
   falt: string | null;
 };
 
@@ -50,19 +51,19 @@ export type Kunduppgifter = {
 /** Fönsterhändelsen när kundens uppgifter ändrats: varje yta som visar beredskapen läser om den. */
 export const BEREDSKAP_ANDRAD = "snajp:beredskap-andrad";
 
-/** Sektionerna som bara finns med en viss produkt (lib/crm/vyregister.ts: `produkt`). */
-const SEKTIONENS_PRODUKT: Record<string, string> = { iris: "leads", inkorgar: "support", kundtjanst: "support" };
+/** Sektionerna som bara finns med en viss produkt, eller med någon av flera (lib/crm/vyregister.ts: `produkt`, `produkter`). */
+const SEKTIONENS_PRODUKTER: Record<string, readonly string[]> = { iris: ["leads"], kundtjanst: ["support"], mejl: ["leads", "support"] };
 
 /**
  * Vart kravets åtgärd leder, eller null när kunden inte kan åtgärda det själv
- * (Snajps sak) eller sektionen inte finns för arbetsytans produkter (Inkorgar
- * finns bara med Support).
+ * (Snajps sak) eller sektionen inte finns för arbetsytans produkter (Målgrupp
+ * och automation finns bara med Leads, Mejl med Leads eller Support).
  */
 export function kravHref(krav: Pick<Krav, "atgard" | "atgardas_av">, bas: string, produkter: readonly string[]): string | null {
   const a = krav.atgard;
   if (!a) return null;
-  const produkt = SEKTIONENS_PRODUKT[a.sektion];
-  if (produkt && !produkter.includes(produkt)) return null;
+  const kravs = SEKTIONENS_PRODUKTER[a.sektion];
+  if (kravs && !kravs.some((p) => produkter.includes(p))) return null;
   const flik = a.flik ? `?flik=${encodeURIComponent(a.flik)}` : "";
   const ankare = a.ankare ? `#${a.ankare}` : "";
   return `${bas}/installningar/${a.sektion}${flik}${ankare}`;
