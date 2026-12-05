@@ -314,3 +314,39 @@ async def test_uppfoljningen_far_bara_leadets_produkts_fakta():
     assert "5 till 200" in underlag
     assert "31 procent" not in underlag
     assert "495 kr" not in underlag
+
+
+async def test_den_gamla_kedjan_far_samma_avgransning():
+    """V1-kedjan är kodens standard där `LEADS_PIPELINE` inte är satt (lokalt).
+    Den ska inte vara en väg runt regeln."""
+    from app.agent.leads_agent import run_outreach_draft
+    from tests.agent.test_leads_agent_wiring import _FakeLLM as _FakeLLMV1
+
+    class Ser(_FakeLLMV1):
+        sett: list[str] = []
+
+        async def create(self, *, messages, **kwargs):
+            Ser.sett.append(next((m["content"] for m in messages if m["role"] == "user"), ""))
+            return await super().create(messages=messages, **kwargs)
+
+    storage = await _storage()
+    prospect = await storage.create_prospect(TENANT, company_name="Exempelbolaget")
+    thread = await storage.ensure_outreach_thread(TENANT, prospect_id=prospect["id"])
+    pack, _ = await build_context_pack(storage, TENANT)
+    with (
+        patch("app.agent.step_runner.get_llm_client", return_value=Ser()),
+        patch("app.textkvalitet.korrekturlas_llm", new=_ingen_korrektur),
+    ):
+        await run_outreach_draft(
+            storage, TENANT, thread_id=thread["id"], prospect_email="kundservice@exempelbolaget.se",
+            tenant_name="Nordväxel", company_name="Exempelbolaget", offer_summary="Mobil växel",
+            context_pack=pack, brief="Skriv ett kort första mejl.",
+            research_summary=json.dumps({"vald_produkt": {"namn": "Mobil växel", "nytta": "ett nummer"}}),
+            research_evidence=("Fri retur inom 30 dagar",),
+            is_test=True,
+        )
+    assert Ser.sett, "utkaststeget anropade aldrig modellen"
+    underlag = "\n".join(Ser.sett)
+    assert "149 kr" in underlag
+    assert "31 procent" not in underlag
+    assert "495 kr" not in underlag

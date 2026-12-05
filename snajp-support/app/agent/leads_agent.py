@@ -45,6 +45,7 @@ from ..agentcore.instruktioner import Instruktionslager, las_instruktioner
 from ..agentcore.overlays import pack_version
 from ..agentcore.packs import PlaybookStep, RunLedger
 from ..config import get_settings
+from ..leads import context_pack as kontextpaket
 from ..leads import erbjudanden
 from ..leads.business_context import require_business_context
 from ..leads.discovery import (
@@ -1119,6 +1120,11 @@ async def run_outreach_draft(
     # därmed alla fyra stegen, humanizern med. None = prompten som förut.
     erbjudande = await erbjudanden.for_trad(
         storage, tenant_id, thread, erbjudanden.produkt_ur_research(research_summary)
+    )
+    # P7 (bilaga B punkt 9), som i V2-kedjan: bara leadets produkts säljfakta
+    # och företagets, i prompten och i grundningsgrindens underlag.
+    context_pack = await kontextpaket.for_produkt(
+        storage, tenant_id, context_pack, erbjudanden.produkt_ur_research(research_summary)
     )
     base = (
         f"## Uppdrag\nDu skriver ett kallt första mejl till {company_name} åt {tenant_name}.\n\n"
