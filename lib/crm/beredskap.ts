@@ -40,13 +40,22 @@ export type Krav = {
 
 export type Beredskap = { redo: boolean; krav: Krav[] };
 
-/** Kundens uppgifter i utskicken (`GET`/`PUT /api/kunduppgifter`). */
+/**
+ * Kundens uppgifter i utskicken (`GET`/`PUT /api/kunduppgifter`).
+ * `policy_url_kalla` är "webbplats" när länken är den som sökningen hittade på kundens
+ * webbplats och kunden inte sparat den själv: fältet ber då kunden kontrollera den.
+ */
 export type Kunduppgifter = {
   foretagsnamn: string;
   orgnr: string | null;
   foretagsadress: string | null;
   policy_url: string | null;
+  policy_url_kalla?: "webbplats" | null;
 };
+
+/** Sant när policylänken är sökningens träff och ännu inte sparad av kunden. */
+export const policyObekraftad = (u: Pick<Kunduppgifter, "policy_url" | "policy_url_kalla"> | null | undefined): boolean =>
+  Boolean(u?.policy_url) && u?.policy_url_kalla === "webbplats";
 
 /** Fönsterhändelsen när kundens uppgifter ändrats: varje yta som visar beredskapen läser om den. */
 export const BEREDSKAP_ANDRAD = "snajp:beredskap-andrad";

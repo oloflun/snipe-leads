@@ -4,13 +4,15 @@
  *
  * - `GET /leads/beredskap` → `{ redo, krav }`; med `?ko=<köpost>` säger `galler` om kravet
  *   stoppar just det utkastet. Här räknas varje utkast som till en namngiven person.
- * - `GET /kunduppgifter` → `{ foretagsnamn, orgnr, foretagsadress, policy_url }`.
+ * - `GET /kunduppgifter` → `{ foretagsnamn, orgnr, foretagsadress, policy_url, policy_url_kalla }`.
+ *   `policy_url_kalla` är "webbplats" när länken är sökningens träff och kunden inte sparat den.
  * - `PUT /kunduppgifter` → samma fält och `sparat`, eller 422 med `detail.code` (foretagsnamn,
  *   orgnr, policy_url) och texten på båda språken. Under ett kundbesök (`?besok=1`) 403 `kundbesok`.
  * - `POST /kunduppgifter/policylank` → `{ policy_url, hittad, redan }`.
  *
  * Lägen i adressen, för bilderna: `?beredskap=saknas` (policylänken och signaturen saknas),
- * `?beredskap=namn` (företagsnamnet är tomt). Kraven mejlval, avsandare och svarsvag (P2) räknas ur
+ * `?beredskap=namn` (företagsnamnet är tomt), `?beredskap=hittad` (policylänken är den sökningen
+ * hittade, inte sparad av kunden). Kraven mejlval, avsandare och svarsvag (P2) räknas ur
  * mejlinställningarna (svar/mejl.ts: `?mejl=tomt` med flera). Utan parametern är allt ifyllt. Skrivningen
  * ändrar datan tills sidan laddas om, så att kraven bockas av i Kom igång och Godkänn öppnas.
  * Allt är påhittat (Exempelbolaget AB, domänen .test).
@@ -39,7 +41,8 @@ function data(): Kunduppgifter {
     foretagsnamn: lage === "namn" ? "" : "Exempelbolaget AB",
     orgnr: "556824-9022",
     foretagsadress: "Exempelgatan 1, 123 45 Exempelstad",
-    policy_url: lage === "saknas" || lage === "namn" ? null : "https://exempelbolaget.test/integritetspolicy"
+    policy_url: lage === "saknas" || lage === "namn" ? null : "https://exempelbolaget.test/integritetspolicy",
+    policy_url_kalla: lage === "hittad" ? "webbplats" : null
   };
   return uppgifter;
 }
@@ -308,6 +311,8 @@ export function svaraBeredskap(url: URL, init?: RequestInit): Promise<Response> 
         const p = policy(kropp.policy_url);
         if (p === undefined) return fel("policy_url");
         ny.policy_url = p;
+        // Sparad av kunden: inte längre sökningens träff.
+        ny.policy_url_kalla = null;
         sparat.push("policy_url");
       }
       uppgifter = ny;
@@ -318,7 +323,7 @@ export function svaraBeredskap(url: URL, init?: RequestInit): Promise<Response> 
     return vanta(() => {
       const u = data();
       if (u.policy_url) return json({ policy_url: u.policy_url, hittad: false, redan: true });
-      uppgifter = { ...u, policy_url: "https://exempelbolaget.test/integritetspolicy" };
+      uppgifter = { ...u, policy_url: "https://exempelbolaget.test/integritetspolicy", policy_url_kalla: "webbplats" };
       return json({ policy_url: uppgifter.policy_url, hittad: true, redan: false });
     }, 900);
   }

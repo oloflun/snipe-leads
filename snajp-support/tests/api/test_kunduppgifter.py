@@ -66,9 +66,11 @@ async def test_skriv_och_las(app):
     assert last == {k: v for k, v in data.items() if k != "sparat"}
     # Nycklarnas namnkopia, som utkasten skriver avsändarnamnet ur, följer med.
     assert (await app.state.storage.validate_api_key(nyckel))["tenant_name"] == "Exempelbolaget AB"
-    # Bara registrets tre fält rördes: inget annat i raden.
+    # Bara registrets tre fält rördes (och länkens ursprung, som nollställs
+    # när kunden sparar den själv): inget annat i raden.
     rad = await app.state.storage.get_customer_details(tenant["id"])
-    assert set(rad) <= {"tenant_id", "orgnr", "foretagsadress", "policy_url", "updated_at"}
+    assert set(rad) <= {"tenant_id", "orgnr", "foretagsadress", "policy_url", "policy_url_kalla", "updated_at"}
+    assert rad.get("policy_url_kalla") is None
 
 
 async def test_none_ror_inte_och_tom_strang_nollstaller(app):
@@ -127,7 +129,10 @@ async def test_en_annan_kunds_nyckel_ser_aldrig_raden(app):
     async with _klient(app, nyckel_b) as k:
         b = (await k.get("/api/kunduppgifter")).json()
         await k.put("/api/kunduppgifter", json={"foretagsnamn": "Kund B Nytt AB"})
-    assert b == {"foretagsnamn": "Kund B AB", "orgnr": None, "foretagsadress": None, "policy_url": None}
+    assert b == {
+            "foretagsnamn": "Kund B AB", "orgnr": None, "foretagsadress": None,
+            "policy_url": None, "policy_url_kalla": None,
+        }
     assert app.state.storage.tenants[a["id"]]["name"] == "Kund A AB"
     assert (await app.state.storage.validate_api_key(nyckel_a))["tenant_name"] == "Kund A AB"
 

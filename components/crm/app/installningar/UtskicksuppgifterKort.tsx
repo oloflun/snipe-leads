@@ -10,7 +10,7 @@ import { meddelaBeredskapAndrad } from "@/components/crm/app/beredskap";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import type { Kunduppgifter } from "@/lib/crm/beredskap";
+import { policyObekraftad, type Kunduppgifter } from "@/lib/crm/beredskap";
 import { CrmFel } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -21,6 +21,10 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * leadsmejl visar. Sändspärren stoppar varje mejl utan namnet och varje mejl till
  * en namngiven person utan policylänken; före P1 fanns fälten bara i adminens
  * kundregister.
+ *
+ * En policylänk som sökningen hittade på kundens webbplats är märkt (`policy_url_kalla`):
+ * fältet ber kunden kontrollera den, och Spara är öppen så att den går att bekräfta
+ * oförändrad. När kunden sparat länken är den kundens och märkningen borta.
  *
  * `GET`/`PUT /api/kunduppgifter` (snajp-support/app/api/beredskap.py). Fälten har
  * id:n (`kund-foretagsnamn`, `kund-policy` …) så att länkarna ur beredskapen
@@ -49,6 +53,11 @@ const fran = (u: Kunduppgifter): Varden => ({
 const MAX: Record<Falt, number> = { foretagsnamn: 200, orgnr: 20, foretagsadress: 500, policy_url: 500 };
 
 const FOR_LANGT = (max: number): Localized => ({ sv: `Högst ${max} tecken.`, en: `At most ${max} characters.` });
+
+const HITTAD_LANK: Localized = {
+  sv: "Hittad på er webbplats. Kontrollera att den stämmer och spara.",
+  en: "Found on your website. Check that it is right and save."
+};
 
 const NAMN_SAKNAS: Localized = {
   sv: "Fyll i företagsnamnet. Mottagaren ska se vem som skriver.",
@@ -83,6 +92,8 @@ export function UtskicksuppgifterKort() {
   const start = useMemo(() => (sparat ? fran(sparat) : null), [sparat]);
   const andrad = start ? (Object.keys(start) as Falt[]).some((k) => v[k].trim() !== start[k].trim()) : false;
   useOsparat("kund-uppgifter", { sv: "uppgifterna i utskicken", en: "the details in your emails" }, andrad);
+  // Sökningens träff, orörd i fältet: kunden bekräftar den genom att spara.
+  const obekraftad = Boolean(start) && policyObekraftad(sparat) && v.policy_url.trim() === start!.policy_url.trim();
   const las = !skriv.far;
 
   // `forsok` räknas upp av Försök igen i felrutan, så att hämtningen körs om.
@@ -121,7 +132,7 @@ export function UtskicksuppgifterKort() {
 
   async function spara(e: React.FormEvent) {
     e.preventDefault();
-    if (sparar || !andrad || !start) return;
+    if (sparar || !(andrad || obekraftad) || !start) return;
     const fel: Partial<Record<Falt, Localized>> = Object.fromEntries(
       (Object.keys(MAX) as Falt[]).filter((k) => v[k].trim().length > MAX[k]).map((k) => [k, FOR_LANGT(MAX[k])])
     );
@@ -133,7 +144,10 @@ export function UtskicksuppgifterKort() {
     }
     setFaltfel({});
     // Bara det som ändrats skickas: ett orört fält rörs inte i backenden.
-    const kropp = Object.fromEntries((Object.keys(v) as Falt[]).filter((k) => v[k].trim() !== start[k].trim()).map((k) => [k, v[k].trim()]));
+    // Den hittade länken skickas också oförändrad: sparad av kunden är den kundens.
+    const kropp = Object.fromEntries(
+      (Object.keys(v) as Falt[]).filter((k) => v[k].trim() !== start[k].trim() || (k === "policy_url" && obekraftad)).map((k) => [k, v[k].trim()])
+    );
     await kor(
       async () => {
         try {
@@ -160,7 +174,13 @@ export function UtskicksuppgifterKort() {
         value={v[k]}
         onChange={(x) => satt(k, x)}
         width="100%"
-        status={faltfel[k] ? { type: "error", message: text(faltfel[k]!) } : undefined}
+        status={
+          faltfel[k]
+            ? { type: "error", message: text(faltfel[k]!) }
+            : k === "policy_url" && obekraftad
+              ? { type: "warning", message: text(HITTAD_LANK) }
+              : undefined
+        }
         isDisabled={las}
         disabledMessage={skriv.skal ?? undefined}
         isRequired={k === "foretagsnamn"}
@@ -216,8 +236,8 @@ export function UtskicksuppgifterKort() {
               variant="primary"
               label={text({ sv: "Spara uppgifterna", en: "Save the details" })}
               isLoading={sparar}
-              isDisabled={las || !andrad}
-              tooltip={skriv.skal ?? (!andrad ? text({ sv: "Inget är ändrat.", en: "Nothing has changed." }) : undefined)}
+              isDisabled={las || !(andrad || obekraftad)}
+              tooltip={skriv.skal ?? (!(andrad || obekraftad) ? text({ sv: "Inget är ändrat.", en: "Nothing has changed." }) : undefined)}
             />
           </Utfallsrad>
         </form>

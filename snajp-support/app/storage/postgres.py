@@ -41,6 +41,7 @@ from .base import (
     BEDOMNINGSFALT,
     ANALYTICS_COVERAGE,
     KUNDDATA_FALT,
+    POLICY_FRAN_WEBBPLATS,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
     RIKTADE_INSTALLNINGAR,
@@ -385,13 +386,18 @@ class PostgresStorage:
         # tenant-dicten, och utan joinen fanns fälten bara i MemoryStorage —
         # varje skarpt utskick föll på regel 1 utan att någon förstod varför.
         # Läsningen kräver policyn ss_customer_details_tenant_read (073).
+        #
+        # policy_url_kalla (187) läses ur to_jsonb(d) och inte som d.kolumn:
+        # get_tenant ligger på vägen för varje utskick, och en kolumn som
+        # saknas (migrationen inte körd än) ska ge null, inte fälla frågan.
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 select t.*,
                        d.orgnr,
                        d.foretagsadress as postal_address,
-                       d.policy_url
+                       d.policy_url,
+                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla
                 from ss_tenants t
                 left join ss_customer_details d on d.tenant_id = t.id
                 where t.id = $1
@@ -6524,6 +6530,9 @@ class PostgresStorage:
         satta = ", ".join(
             f"{namn} = ${i + 2}" for i, namn in enumerate(kolumner)
         )
+        if "policy_url" in kolumner:
+            # Sparad för hand: inte längre sökningens träff (migration 187).
+            satta += ", policy_url_kalla = null"
         varden = [andringar[namn] for namn in kolumner]
         async with self.pool.acquire() as conn:
             record = await conn.fetchrow(
@@ -6538,6 +6547,30 @@ class PostgresStorage:
                 *varden,
             )
         return _row(record)
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        # Oskopad som spara_kunduppgifter (policyn i 053). Villkoret står i
+        # satsen: en länk som kunden hunnit spara under sökningen står kvar.
+        lank = str(policy_url or "").strip()
+        if not lank:
+            return False
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                """
+                insert into ss_customer_details (tenant_id, policy_url, policy_url_kalla)
+                values ($1, $2, $3)
+                on conflict (tenant_id) do update
+                   set policy_url = excluded.policy_url,
+                       policy_url_kalla = excluded.policy_url_kalla,
+                       updated_at = now()
+                 where coalesce(ss_customer_details.policy_url, '') = ''
+                returning tenant_id
+                """,
+                tenant_id,
+                lank,
+                POLICY_FRAN_WEBBPLATS,
+            )
+        return rad is not None
 
     async def spara_kunduppgifter(
         self,
@@ -6564,6 +6597,9 @@ class PostgresStorage:
                     await conn.execute("update ss_tenants set name = $2 where id = $1", tenant_id, namn)
                 if kolumner:
                     satta = ", ".join(f"{n} = ${i + 2}" for i, n in enumerate(kolumner))
+                    if "policy_url" in kolumner:
+                        # Kunden sparade länken: inte längre sökningens träff (187).
+                        satta += ", policy_url_kalla = null"
                     await conn.execute(
                         f"""
                         insert into ss_customer_details (tenant_id{"".join("," + n for n in kolumner)})

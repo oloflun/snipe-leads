@@ -87,14 +87,23 @@ def _kundfalt(**falt: str | None) -> dict[str, Any]:
     return normalisera_kunddata({n: v for n, v in falt.items() if v is not None})
 
 
+#: Märkningen av en policylänk som sökningen hittade på kundens webbplats
+#: (ss_customer_details.policy_url_kalla, migration 187). Tomt när kunden
+#: eller plattformsadmin sparat länken.
+POLICY_FRAN_WEBBPLATS = "webbplats"
+
+
 def _kunduppgifter(tenant: dict[str, Any] | None) -> dict[str, Any]:
     """Svaret från spara_kunduppgifter, ur get_tenant (joinen mot registret)."""
     tenant = tenant or {}
+    policy = tenant.get("policy_url")
     return {
         "foretagsnamn": tenant.get("name") or "",
         "orgnr": tenant.get("orgnr"),
         "foretagsadress": tenant.get("postal_address"),
-        "policy_url": tenant.get("policy_url"),
+        "policy_url": policy,
+        # Bara när länken finns: en nollställd länk har inget ursprung.
+        "policy_url_kalla": (tenant.get("policy_url_kalla") or None) if policy else None,
     }
 
 
@@ -2585,6 +2594,15 @@ class Storage(Protocol):
         self, tenant_id: str, falt: dict[str, Any]
     ) -> dict[str, Any]:
         """Skriver de fält som skickats med och returnerar hela raden."""
+        ...
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        """Sökningens skrivning av policylänken: bara när fältet är tomt.
+
+        Villkoret prövas i samma sats som skrivningen. En länk kunden sparar
+        medan sökningen hämtar sidor skrivs därför aldrig över. Länken märks
+        som hittad på webbplatsen (`policy_url_kalla`), tills kunden eller
+        plattformsadmin sparar den. Svarar True när länken skrevs."""
         ...
 
     async def spara_kunduppgifter(

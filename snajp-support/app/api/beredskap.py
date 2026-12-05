@@ -32,6 +32,7 @@ from .. import testlage
 from ..config import get_settings
 from ..leads import orgnr as orgnr_mod
 from ..leads.beredskap import utskicksberedskap
+from ..storage.base import _kunduppgifter
 from . import rate_limit_db
 from .deps import require_tenant
 from .schemas import KunduppgifterRequest, PolicylankRequest
@@ -150,13 +151,10 @@ async def beredskap(
 
 @router.get("/api/kunduppgifter")
 async def hamta_kunduppgifter(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
-    rad = await request.app.state.storage.get_tenant(tenant["tenant_id"]) or {}
-    return {
-        "foretagsnamn": rad.get("name") or "",
-        "orgnr": rad.get("orgnr"),
-        "foretagsadress": rad.get("postal_address"),
-        "policy_url": rad.get("policy_url"),
-    }
+    """Kundens fyra uppgifter i utskicken. `policy_url_kalla` är "webbplats"
+    när länken är den som sökningen hittade och kunden inte sparat den själv:
+    fältet säger då att den ska kontrolleras."""
+    return _kunduppgifter(await request.app.state.storage.get_tenant(tenant["tenant_id"]))
 
 
 @router.put("/api/kunduppgifter", dependencies=[Depends(_ej_demonyckel)])
@@ -304,7 +302,11 @@ async def hitta_policylank(
         hittad = policy_url_ur(hittad)
     except ValueError:
         return {"policy_url": None, "hittad": False, "redan": False}
-    await storage.spara_kunduppgifter(tid, policy_url=hittad)
+    # Bara om fältet fortfarande är tomt: kunden kan ha sparat en länk medan
+    # sökningen hämtade sidor, och den går före.
+    if not await storage.fyll_policylank_om_tom(tid, hittad):
+        nu = ((await storage.get_tenant(tid)) or {}).get("policy_url")
+        return {"policy_url": nu, "hittad": False, "redan": bool(nu)}
     await storage.log_platform_event(
         level="info",
         source="kunduppgifter",

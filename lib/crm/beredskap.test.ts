@@ -15,6 +15,7 @@ import {
   kravlank,
   kravtext,
   kundenHarKravKvar,
+  policyObekraftad,
   stangerGodkann,
   stopparAlla,
   stopparPersonliga,
@@ -226,4 +227,22 @@ test("Kom igång: steget Välj hur ni skickar står först av uppgifterna och b�
 
   // En backend utan mejlkraven (före P2) ger inget steg.
   assert.deepEqual(komIgangKrav({ redo: true, krav: [namn, policy] }).map((k) => k.nyckel), ["foretagsnamn", "policylank"]);
+});
+
+test("en policylänk som sökningen hittat är obekräftad tills kunden sparat den", () => {
+  const lank = "https://exempelbolaget.test/integritetspolicy";
+  assert.equal(policyObekraftad({ policy_url: lank, policy_url_kalla: "webbplats" }), true);
+  // Sparad av kunden eller admin: märkningen är borta.
+  assert.equal(policyObekraftad({ policy_url: lank, policy_url_kalla: null }), false);
+  assert.equal(policyObekraftad({ policy_url: lank }), false);
+  // Ingen länk, inget att kontrollera (också om märkningen skulle stå kvar).
+  assert.equal(policyObekraftad({ policy_url: null, policy_url_kalla: "webbplats" }), false);
+  assert.equal(policyObekraftad(null), false);
+
+  // Fältet visar märkningen och låter kunden spara den oförändrad.
+  const kort = readFileSync(new URL("../../components/crm/app/installningar/UtskicksuppgifterKort.tsx", import.meta.url), "utf8");
+  assert.match(kort, /policyObekraftad\(sparat\)/);
+  assert.match(kort, /Hittad på er webbplats/);
+  assert.match(kort, /Found on your website/);
+  assert.match(kort, /k === "policy_url" && obekraftad/);
 });

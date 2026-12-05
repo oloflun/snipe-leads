@@ -44,6 +44,7 @@ from .base import (
     FEEDBACK_VERDICTS,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
+    POLICY_FRAN_WEBBPLATS,
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
@@ -379,6 +380,7 @@ class MemoryStorage:
             ("orgnr", "orgnr"),
             ("postal_address", "foretagsadress"),
             ("policy_url", "policy_url"),
+            ("policy_url_kalla", "policy_url_kalla"),
         ):
             if overlagd.get(nyckel) is None:
                 overlagd[nyckel] = detaljer.get(falt)
@@ -4799,8 +4801,19 @@ class MemoryStorage:
             tenant_id, {"tenant_id": tenant_id}
         )
         rad.update(andringar)
+        if "policy_url" in andringar:
+            # Sparad för hand: inte längre sökningens träff (migration 187).
+            rad["policy_url_kalla"] = None
         rad["updated_at"] = _now()
         return dict(rad)
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        lank = str(policy_url or "").strip()
+        if not lank or (await self.get_tenant(tenant_id) or {}).get("policy_url"):
+            return False
+        rad = self.customer_details.setdefault(tenant_id, {"tenant_id": tenant_id})
+        rad.update(policy_url=lank, policy_url_kalla=POLICY_FRAN_WEBBPLATS, updated_at=_now())
+        return True
 
     async def spara_kunduppgifter(
         self,
@@ -4824,6 +4837,8 @@ class MemoryStorage:
         if andringar:
             rad = self.customer_details.setdefault(tenant_id, {"tenant_id": tenant_id})
             rad.update(andringar)
+            if "policy_url" in andringar:
+                rad["policy_url_kalla"] = None
             rad["updated_at"] = _now()
         return _kunduppgifter(await self.get_tenant(tenant_id))
 
