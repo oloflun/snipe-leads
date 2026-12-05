@@ -28,8 +28,9 @@ hel rubrik: "GDPR-rådgivning" är en tjänst och "sekretessavtal" ett avtal.
 Hellre ingen träff än fel länk: kunden fyller då i fältet själv, och
 beredskapen säger var.
 
-Hela sökningen ryms under Next-proxyns nio sekunder per försök: varje
-hämtning har en kort timeout och klockan kontrolleras före varje ny.
+Hela sökningen ryms under Next-proxyns nio sekunder per försök: hämtaren
+(`SnabbHamtare`) bär sökningens sluttid, startar ingen hämtning efter den och
+avbryter ett svar som droppar in.
 
 Egen modul med flit: discovery.py och platshallare.py ändras samtidigt i ett
 annat spår, och den här funktionen behöver bara kb_skanningens hämtare och
@@ -39,8 +40,10 @@ textplockare.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .. import kb_skanning
@@ -98,21 +101,125 @@ GISSADE_SOKVAGAR = (
 MAX_EGNA_KANDIDATER = 3
 MAX_EXTERNA_KANDIDATER = 2
 
-#: Varje hämtning får högst så här länge. Startsidan plus ett par gissningar
+#: Varje hämtning får högst så här länge. Startsidan plus ett par kandidater
 #: ryms då under proxyns gräns.
 HAMTNING_TIMEOUT_S = 3.5
 
+#: Hela sökningen, när ingen annan gräns ges.
+SOKNING_S = 7.0
 
-class SnabbHamtare(kb_skanning.PublikHamtare):
-    """PublikHamtare (bara publika adresser, omdirigeringar kontrollerade steg
-    för steg) med kort timeout: sökningen sker medan kunden väntar."""
+#: Svar större än så kapas. En megabyte rymmer titel, rubrik och länkar på
+#: nästan varje sajt; en sida vars sidfot ligger efter kapningen nås ändå
+#: genom de gissade sökvägarna. Kunskapsbasens skanning har 8 MB, men den
+#: körs som ett jobb: här väntar en kund, och varje byte läses i en tråd.
+MAX_SVARSBYTES = 1024 * 1024
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._klient = self._httpx.Client(
-            timeout=self._httpx.Timeout(HAMTNING_TIMEOUT_S, connect=2.5),
+
+def publik_inom(url: str, sekunder: float) -> bool:
+    """`kb_skanning.ar_publik_vard` med en tidsgräns.
+
+    Namnuppslaget (`getaddrinfo`) har ingen egen tidsgräns och kan hänga i
+    tiotals sekunder mot en trasig namnserver. Uppslaget görs därför i en
+    egen tråd som lämnas åt sitt öde när tiden är slut: svaret räknas då som
+    "inte publik", och ingenting hämtas."""
+    svar: list[bool] = []
+    trad = threading.Thread(
+        target=lambda: svar.append(bool(kb_skanning.ar_publik_vard(url))), name="policysok-dns", daemon=True
+    )
+    trad.start()
+    trad.join(max(sekunder, 0.0))
+    return bool(svar and svar[0])
+
+
+class SnabbHamtare:
+    """Hämtaren för policysökningen: bara publika adresser, och en klocka för
+    HELA sökningen.
+
+    Samma skydd som `kb_skanning.PublikHamtare`: omdirigeringar följs för
+    hand, högst fem steg, och varje steg måste gå till en publik adress (en
+    adress från kunden som hämtas från vår server är annars en väg in till
+    interna tjänster). Därtill, eftersom en kund väntar på svaret och varje
+    hämtning håller en tråd (granskningen 2026-12-05):
+
+    * `slut` är sökningens sluttid på `klocka`. Ingen hämtning startas efter
+      den, namnuppslaget får bara den tid som är kvar, och ett svar som
+      droppar in avbryts när tiden är slut. httpx egna tidsgränser gäller per
+      läsning och stoppar inte en sajt som skickar en bit i taget.
+    * Svaret kapas vid `MAX_SVARSBYTES`.
+    * Klienten stängs (`close`, eller `with`).
+    """
+
+    MAX_OMDIRIGERINGAR = 5
+
+    def __init__(
+        self,
+        *,
+        slut: float | None = None,
+        klocka: Callable[[], float] = time.monotonic,
+        transport: Any = None,
+    ) -> None:
+        import httpx
+
+        self._httpx = httpx
+        self._klocka = klocka
+        self._slut = klocka() + SOKNING_S if slut is None else slut
+        self._klient = httpx.Client(
+            timeout=httpx.Timeout(HAMTNING_TIMEOUT_S, connect=2.5),
             follow_redirects=False,
             headers={"user-agent": kb_skanning.USER_AGENT, "accept": "text/html,text/plain;q=0.9,*/*;q=0.1"},
+            transport=transport,
+        )
+
+    def __enter__(self) -> "SnabbHamtare":
+        return self
+
+    def __exit__(self, *_fel: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._klient.close()
+
+    def kvar(self) -> float:
+        """Sekunder kvar av sökningens tid."""
+        return self._slut - self._klocka()
+
+    def hamta(self, url: str) -> Svar:
+        for _ in range(self.MAX_OMDIRIGERINGAR + 1):
+            kvar = self.kvar()
+            if kvar <= 0:
+                raise HamtningsFel("tiden är slut")
+            if not publik_inom(url, kvar):
+                raise HamtningsFel("adressen är inte publik")
+            kvar = self.kvar()
+            if kvar <= 0:
+                raise HamtningsFel("tiden är slut")
+            grans = self._httpx.Timeout(min(HAMTNING_TIMEOUT_S, kvar), connect=min(2.5, kvar))
+            try:
+                with self._klient.stream("GET", url, timeout=grans) as svar:
+                    if svar.is_redirect and svar.headers.get("location"):
+                        url = urljoin(url, svar.headers["location"])
+                        continue
+                    return self._las(svar)
+            except self._httpx.HTTPError as fel:
+                raise HamtningsFel(type(fel).__name__) from fel
+        raise HamtningsFel("för många omdirigeringar")
+
+    def _las(self, svar: Any) -> Svar:
+        """Kroppen upp till MAX_SVARSBYTES, avkodad. Klockan prövas för varje bit."""
+        delar: list[bytes] = []
+        storlek = 0
+        for bit in svar.iter_bytes():
+            delar.append(bit)
+            storlek += len(bit)
+            if storlek >= MAX_SVARSBYTES:
+                break
+            if self.kvar() <= 0:
+                raise HamtningsFel("tiden är slut")
+        return Svar(
+            status=svar.status_code,
+            url=str(svar.url),
+            content_type=svar.headers.get("content-type", ""),
+            text=b"".join(delar)[:MAX_SVARSBYTES].decode(svar.encoding or "utf-8", errors="replace"),
         )
 
 
@@ -228,11 +335,18 @@ def hitta_policylank(
 ) -> str | None:
     """Adressen till kundens integritetspolicy, eller None.
 
-    Synkron (hämtaren är det): anropas med `asyncio.to_thread`. Kastar aldrig
-    för nätverksfel; en sajt som inte svarar ger None."""
+    Synkron (hämtaren är det): körs i en egen tråd. Kastar aldrig för
+    nätverksfel; en sajt som inte svarar ger None. Utan egen hämtare öppnas
+    en `SnabbHamtare` med sökningens sluttid, och den stängs innan svaret
+    lämnas."""
     slut = klocka() + deadline_s
-    hamtare = hamtare or SnabbHamtare()
+    if hamtare is None:
+        with SnabbHamtare(slut=slut, klocka=klocka) as egen:
+            return _sok(webbplats, egen, slut=slut, klocka=klocka)
+    return _sok(webbplats, hamtare, slut=slut, klocka=klocka)
 
+
+def _sok(webbplats: str, hamtare: Hamtare, *, slut: float, klocka: Callable[[], float]) -> str | None:
     def hinner() -> bool:
         return klocka() + HAMTNING_TIMEOUT_S <= slut
 

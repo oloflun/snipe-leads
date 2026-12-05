@@ -9,19 +9,30 @@
 
 Kundens nyckel (`require_tenant`). Läsrollen stoppas i Next-proxyn; ett
 kundbesök (`is_test`, som proxyn lägger på) får läsa men aldrig skriva: det
-hade varit plattformsadminens egna ord i kundens utskick.
+hade varit plattformsadminens egna ord i kundens utskick. Demonyckeln får
+läsa men aldrig skriva: den står som standardvärde i källkoden och är därmed
+känd (samma skäl som `require_crm_nyckel`).
+
+Sökningen efter policylänken hämtar sidor på nätet och håller en tråd. Den
+har därför fyra gränser (granskningen 2026-12-05): ett tak per kund och
+timme, en sökning per kund i taget, ett fåtal samtidiga sökningar i egna
+trådar (aldrig den delade trådpoolen, som resten av appen lever på) och en
+klocka för hela sökningen i hämtaren (app/leads/policylank.py).
 """
 
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from .. import testlage
+from ..config import get_settings
 from ..leads import orgnr as orgnr_mod
 from ..leads.beredskap import utskicksberedskap
+from . import rate_limit_db
 from .deps import require_tenant
 from .schemas import KunduppgifterRequest, PolicylankRequest
 
@@ -34,6 +45,26 @@ _FEL: dict[str, tuple[int, str, str]] = {
         403,
         "Under ett kundbesök ändras inte kundens uppgifter.",
         "The customer's details are not changed during a customer visit.",
+    ),
+    "demonyckel": (
+        403,
+        "Demonyckeln får läsa uppgifterna men inte ändra dem.",
+        "The demo key can read these details but not change them.",
+    ),
+    "for_manga_sokningar": (
+        429,
+        "Policylänken har sökts för många gånger den senaste timmen. Fyll i den själv eller försök igen senare.",
+        "The policy link has been searched for too many times in the last hour. Enter it yourself or try again later.",
+    ),
+    "sokning_pagar": (
+        409,
+        "En sökning efter policylänken pågår redan. Vänta tills den är klar.",
+        "A search for the policy link is already running. Wait until it has finished.",
+    ),
+    "sokning_upptagen": (
+        429,
+        "Många webbplatser söks igenom just nu. Försök igen om en stund.",
+        "Many websites are being searched right now. Try again in a moment.",
     ),
     "foretagsnamn": (
         422,
@@ -64,6 +95,14 @@ def _fel(kod: str) -> HTTPException:
         status_code=status,
         detail={"kod": kod, "code": kod, "message": en, "message_en": en, "meddelande": sv},
     )
+
+
+async def _ej_demonyckel(x_api_key: str | None = Header(default=None)) -> None:
+    """Skrivvägarna tar inte demonyckeln. Den står som standardvärde i
+    källkoden; med den gick demokundens namn och policylänk att byta, och
+    sökningen att köra utan egen nyckel."""
+    if x_api_key and x_api_key == get_settings().snajp_demo_api_key:
+        raise _fel("demonyckel")
 
 
 def policy_url_ur(text: str) -> str:
@@ -120,7 +159,7 @@ async def hamta_kunduppgifter(request: Request, tenant: dict = Depends(require_t
     }
 
 
-@router.put("/api/kunduppgifter")
+@router.put("/api/kunduppgifter", dependencies=[Depends(_ej_demonyckel)])
 async def spara_kunduppgifter(
     request: Request,
     payload: KunduppgifterRequest,
@@ -167,6 +206,21 @@ async def spara_kunduppgifter(
 #: Hela sökningen inom proxyns nio sekunder per försök (`ATTEMPT_TIMEOUT_MS`).
 POLICYSOK_S = 7.5
 
+#: Sökningar per kund och timme (rate_limit_db:s fönster), som kunskapsbasens
+#: skanning. Uppstarten söker en gång; resten är utrymme för ett nytt försök.
+POLICYSOK_PER_TIMME = 5
+POLICYSOK = "policysok"
+
+#: Sökningar som får pågå samtidigt, över alla kunder. De körs i en egen pool:
+#: en trög sajt får aldrig ta trådar från den delade poolen (`to_thread`), som
+#: bär resten av appens blockerande arbete.
+POLICYSOK_SAMTIDIGA = 4
+_pool = ThreadPoolExecutor(max_workers=POLICYSOK_SAMTIDIGA, thread_name_prefix="policysok")
+
+#: Kunder vars sökning pågår. En kund får en ny först när trådens arbete är
+#: klart, inte när svaret gått iväg: annars staplas trådar bakom en trög sajt.
+_pagaende: set[str] = set()
+
 
 def _policysok(webbplats: str) -> str | None:
     """Sökningen, utbytbar i testerna (ingen nätverkstrafik där)."""
@@ -175,7 +229,24 @@ def _policysok(webbplats: str) -> str | None:
     return hitta_policylank(webbplats, deadline_s=POLICYSOK_S - 0.5)
 
 
-@router.post("/api/kunduppgifter/policylank")
+async def _sok_med_grans(tid: str, webbplats: str) -> str | None:
+    """Kör sökningen i den egna poolen och väntar högst POLICYSOK_S. Kunden
+    står kvar i `_pagaende` tills tråden är klar, även om väntan gav upp."""
+    try:
+        jobb = _pool.submit(_policysok, webbplats)
+    except BaseException:
+        _pagaende.discard(tid)
+        raise
+    jobb.add_done_callback(lambda _klar: _pagaende.discard(tid))
+    try:
+        return await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(jobb)), timeout=POLICYSOK_S)
+    except asyncio.TimeoutError:
+        return None
+    except Exception:  # noqa: BLE001 — en sökning som kraschar är ingen träff
+        return None
+
+
+@router.post("/api/kunduppgifter/policylank", dependencies=[Depends(_ej_demonyckel)])
 async def hitta_policylank(
     request: Request,
     payload: PolicylankRequest,
@@ -186,10 +257,12 @@ async def hitta_policylank(
     tomt. Svarar `{policy_url, hittad, redan}`: `redan` när kunden redan hade
     en länk (den skrivs aldrig över), `hittad` när sökningen fyllde fältet.
     Ingen träff är inget fel: kunden fyller i länken under Inställningar ›
-    Företaget, och beredskapen säger det."""
+    Företaget, och beredskapen säger det.
+
+    Att adressen är publik prövas av hämtaren, inför varje hämtning och under
+    sökningens klocka (`SnabbHamtare`), inte här."""
     if is_test or payload.is_test:
         raise _fel("kundbesok")
-    from .. import kb_skanning
     from ..leads.discovery import normalisera_webbplats, webbplats_ar_bolagets
 
     try:
@@ -204,12 +277,27 @@ async def hitta_policylank(
     befintlig = ((await storage.get_tenant(tid)) or {}).get("policy_url")
     if befintlig:
         return {"policy_url": befintlig, "hittad": False, "redan": True}
-    if not await asyncio.to_thread(kb_skanning.ar_publik_vard, webbplats):
-        return {"policy_url": None, "hittad": False, "redan": False}
+
+    # Prövningen och bokningen utan await emellan: två anrop i samma ögonblick
+    # får aldrig båda en tråd.
+    if tid in _pagaende:
+        raise _fel("sokning_pagar")
+    if len(_pagaende) >= POLICYSOK_SAMTIDIGA:
+        raise _fel("sokning_upptagen")
+    _pagaende.add(tid)
     try:
-        hittad = await asyncio.wait_for(asyncio.to_thread(_policysok, webbplats), timeout=POLICYSOK_S)
-    except asyncio.TimeoutError:
-        hittad = None
+        tak = [rate_limit_db.Scope("tenant", tid, POLICYSOK_PER_TIMME, POLICYSOK)]
+        try:
+            await rate_limit_db.enforce(storage, tak)
+        except rate_limit_db.RateLimitDbExceededError:
+            raise _fel("for_manga_sokningar") from None
+        # Sökningen räknas när den startar, så att fem snabba försök inte blir tio.
+        await rate_limit_db.record(storage, tak, 1)
+    except BaseException:
+        _pagaende.discard(tid)
+        raise
+    hittad = await _sok_med_grans(tid, webbplats)
+
     if not hittad:
         return {"policy_url": None, "hittad": False, "redan": False}
     try:
