@@ -38,3 +38,7 @@ class InboundEmail:
     # Mejlet var dessutom besvarat från brevlådan (\Answered). Bara då skrivs
     # inget utkast: det går till manuell hantering.
     besvarat_i_brevladan: bool = False
+    # Mottagarna enligt mejlets huvuden (To, Cc, Delivered-To med flera), i
+    # gemener. Svarsmottagningen läser trådens kod ur dem (migration 186,
+    # email_pipeline/svarsmottagning.py). Sparas inte på mejlraden.
+    till: list[str] = field(default_factory=list)

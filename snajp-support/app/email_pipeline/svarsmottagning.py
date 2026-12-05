@@ -1,0 +1,385 @@
+"""Mottagningen av svar på Snajps svarsdomän (planen 2026-12-04, P2 "Avsändare
+och svar", docs/plan-buddy/p2.md steg 6).
+
+## Varför
+
+En kund som skickar från sin Snajp-adress och saknar kopplad inkorg har ingen
+brevlåda som Snajp läser. Svarsadressen på utskicket är då
+`<trådens kod>@<svarsdomänen>` (app/leads/avsandare.py), och allt som kommer
+till svarsdomänen landar i EN brevlåda hos Snajp. Den här modulen läser den.
+
+## Regeln
+
+**Ett svar knyts till kund och tråd genom koden i svarsadressen, aldrig genom
+innehållet.** Avsändaren, ämnet och texten läses inte för att hitta kunden:
+de går att förfalska och pekar ibland fel (en kollega svarar, ett bolag är
+prospekt hos två kunder). Koden är 80 slumpade bitar och slås upp genom
+`storage.trad_for_svarskod`, som i Postgres är en funktion som bara svarar den
+som kan koden (migration 186).
+
+## Vad som händer med ett mejl
+
+1. **Koden känns igen:** mejlet sparas hos trådens kund och går genom samma
+   leadshantering som ett svar i en kopplad inkorg (`processor._hantera_lead`:
+   klassning, kön, utkast till granskning). En kopia går till adressen kunden
+   angett (`vidare_till`), med prospektet som svarsadress.
+2. **Adressen är en kunds Snajp-adress** (någon skrev dit i stället för att
+   svara): mejlet skickas vidare till kunden. Det sparas inte, för det hör
+   inte till någon tråd.
+3. **Allt annat** (okänd kod, okänd mottagare): ingenting sparas hos någon
+   kund. Snajp får ett plattformsärende, ett per dygn, utan mejlets ämne,
+   text, avsändare eller kod.
+
+## Av och på
+
+Mottagningen är av tills `SNAJP_SVAR_IMAP_HOST`, `_USER` och `_PASSWORD` är
+satta (`avsandare.mottagning_pa`). Av betyder två saker: brevlådan läses inte,
+och ingen svarsadress med kod sätts på något utskick, så inga svar går dit.
+
+## Märket
+
+Brevlådan läses bara av Snajp. Olästa mejl hämtas (PEEK) och markeras lästa
+först när de tagits emot; ett mejl som föll står kvar oläst och hämtas nästa
+varv. Samma mejl två gånger faller som dublett hos kunden (`ingest_email`).
+
+## Vad som aldrig får hända
+
+Kopian går aldrig ut från en spegel (development speglar produktionen), och
+ett fel i kopian tappar aldrig svaret: svaret står då redan hos kunden.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import logging
+import uuid
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from ..config import get_settings
+from ..leads import avsandare as avsandarval
+from ..storage.base import ar_svarskod
+from . import processor
+from .connectors import imap
+from .ingest import ingest_email
+from .models import InboundEmail
+
+logger = logging.getLogger("snajp-support.svarsmottagning")
+
+#: Mottagningens identitet som rapportör av plattformsärenden. Fast, samma i
+#: varje miljö, och ingen användare kan ha den (samma mönster som
+#: crm/supportrapport.SYSTEMRAPPORTOR).
+SYSTEMRAPPORTOR = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://snajp.se/mejl/svarsmottagning"))
+SYSTEMRAPPORTOR_NAMN = "Snajp, svarsmottagningen"
+_SIDA = "/mejl/svarsmottagning"
+_KALLA = "svarsmottagning"
+_TIDSTAK_SEKUNDER = 10.0
+_STOCKHOLM = ZoneInfo("Europe/Stockholm")
+
+#: Uppgifter som går efter varvet (mejlet om ett nytt ärende). Referenserna
+#: håller dem vid liv: asyncio.create_task är svag.
+_pagaende: set[asyncio.Task] = set()
+
+
+# -- Adresserna -----------------------------------------------------------------
+
+
+def _delar(adress: object) -> tuple[str, str]:
+    text = str(adress or "").strip().lower()
+    if text.count("@") != 1:
+        return "", ""
+    lokal, doman = text.split("@")
+    return lokal, doman
+
+
+def koder_i(mottagare: list[str]) -> list[str]:
+    """Svarskoderna bland mejlets mottagare: lokaldelen i en adress på
+    svarsdomänen, när den har en kods form. Aldrig ur ämne eller text."""
+    doman = avsandarval.svarsdoman()
+    ut: list[str] = []
+    for adress in mottagare or []:
+        lokal, d = _delar(adress)
+        if doman and d == doman and ar_svarskod(lokal) and lokal not in ut:
+            ut.append(lokal)
+    return ut
+
+
+def snajpadresser_i(mottagare: list[str]) -> list[str]:
+    doman = avsandarval.avsandardoman()
+    ut: list[str] = []
+    for adress in mottagare or []:
+        lokal, d = _delar(adress)
+        if doman and lokal and d == doman and f"{lokal}@{d}" not in ut:
+            ut.append(f"{lokal}@{d}")
+    return ut
+
+
+# -- Ett mejl -------------------------------------------------------------------
+
+
+def _utfall(slag: str, tenant_id: str | None = None, thread_id: str | None = None, vidare: bool = False) -> dict:
+    return {"slag": slag, "tenant_id": tenant_id, "thread_id": thread_id, "vidare": vidare}
+
+
+async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> dict[str, Any]:
+    """Tar emot ett mejl ur svarsbrevlådan. Returnerar
+    `{slag, tenant_id, thread_id, vidare}` där `slag` är `svar`, `dublett`,
+    `vidare`, `ingen_vag`, `testlage` eller `okand`.
+
+    Kastar när mejlet inte gick att spara hos kunden: då ska det stå kvar
+    oläst i brevlådan och hämtas igen."""
+    mottagare = [str(a).strip().lower() for a in (mejl.till or [])]
+    for kod in koder_i(mottagare):
+        traff = await storage.trad_for_svarskod(kod)
+        if traff:
+            return await _svar(storage, mejl, str(traff["tenant_id"]), str(traff["thread_id"]), provider)
+    for adress in snajpadresser_i(mottagare):
+        kund = await storage.kund_for_snajpadress(adress)
+        if kund:
+            return await _till_kunden(storage, mejl, str(kund["tenant_id"]), kund.get("avsandare_id"), provider)
+    await _okant(storage)
+    return _utfall("okand")
+
+
+async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str, provider: Any) -> dict[str, Any]:
+    from .. import testlage
+
+    trad = await storage.get_outreach_thread(tenant_id, thread_id)
+    if trad is None:
+        await _okant(storage)
+        return _utfall("okand")
+    tenant = await storage.get_tenant(tenant_id) or {}
+    # Testläget (app/testlage.py): inget inkommande mejl tas emot, som i
+    # inkorgarnas varv (poller.sync_all_mailboxes).
+    if testlage.ar_testkund_slug(tenant.get("slug")) and await testlage.ar_testlage(
+        storage, tenant_id, slug=tenant.get("slug")
+    ):
+        return _utfall("testlage", tenant_id, thread_id)
+
+    # Svarsbrevlådan är ingen av kundens inkorgar.
+    mejl.mailbox_id = None
+    rad = await ingest_email(storage, tenant_id, mejl)
+    if rad is None:
+        return _utfall("dublett", tenant_id, thread_id)
+    await storage.update_email(tenant_id, rad["id"], klass="lead", klass_kalla="regel")
+    await storage.log_decision(
+        tenant_id, email_id=rad["id"], event="klassning",
+        detail={"klass": "lead", "kalla": "regel", "stodrad": "Svarsadressens kod pekar ut tråden."},
+    )
+    try:
+        await processor._hantera_lead(
+            storage, tenant_id, rad,
+            {"klass": "lead", "prospect_id": trad.get("prospect_id"), "thread_id": thread_id},
+        )
+    except Exception:  # noqa: BLE001 — mejlet står hos kunden; hanteringen har sin egen sista utväg
+        logger.exception("Svaret %s hos %s gick inte att hantera", rad["id"], tenant_id)
+    vidare = await _skicka_vidare(storage, tenant_id, mejl, provider, trad=trad)
+    return _utfall("svar", tenant_id, thread_id, vidare)
+
+
+async def _till_kunden(
+    storage: Any, mejl: InboundEmail, tenant_id: str, avsandare_id: object, provider: Any
+) -> dict[str, Any]:
+    till = await vidareadress(storage, tenant_id, avsandare_id=avsandare_id, med_inkorg=True)
+    if not till:
+        await _handelse(
+            storage, "Mejl till en kunds Snajp-adress gick inte att lämna vidare: kunden har ingen adress för svar.",
+            tenant_id=tenant_id,
+        )
+        return _utfall("ingen_vag", tenant_id)
+    skickat = await _skicka_vidare(storage, tenant_id, mejl, provider, till=till)
+    return _utfall("vidare" if skickat else "ingen_vag", tenant_id, None, skickat)
+
+
+# -- Vidaresändningen -----------------------------------------------------------
+
+
+async def vidareadress(
+    storage: Any, tenant_id: str, *, avsandare_id: object = None, med_inkorg: bool = False
+) -> str | None:
+    """Adressen dit ett mottaget mejl skickas vidare: den utpekade avsändarens
+    `vidare_till`, annars standardens, annars någon avsändares. Med
+    `med_inkorg` duger också en aktiv inkorg (för mejl utan tråd)."""
+    rader = await storage.list_avsandare(tenant_id)
+    ordning = sorted(rader, key=lambda r: (str(r["id"]) != str(avsandare_id or ""), not r.get("standard")))
+    for rad in ordning:
+        if rad.get("vidare_till"):
+            return str(rad["vidare_till"])
+    if med_inkorg:
+        inkorgar = await avsandarval.aktiva_inkorgar(storage, tenant_id)
+        if inkorgar:
+            return str(inkorgar[0]["address"]).strip().lower()
+    return None
+
+
+def bygg_kopia(mejl: InboundEmail, *, bolag: str | None = None) -> tuple[str, str]:
+    """Ämne och text för kopian till kunden. Märkt som notiserna
+    (notifications/kundnotis.py), så att en inkorg Snajp läser känner igen
+    den (processor.ar_snajp_notis) och inte gör ett ärende eller ett nytt svar
+    av den."""
+    from ..notifications.kundnotis import AMNESMARKOR, AVSANDARRAD
+
+    fran = " ".join(str(mejl.from_name or "").split())
+    vem = f"{fran} <{mejl.from_email}>" if fran else str(mejl.from_email)
+    om = f" från {bolag}" if bolag else ""
+    rader = [
+        AVSANDARRAD["sv"],
+        "",
+        f"Ett svar{om} har kommit till er svarsadress hos Snajp. Det finns också i Snajp under Leads.",
+        "Svara på det här mejlet så går svaret direkt till avsändaren. Bilagor följer inte med.",
+        "",
+        "A reply to one of your outreach emails. Reply to this email to answer the sender directly.",
+        "",
+        f"Från / From: {vem}",
+        f"Ämne / Subject: {mejl.subject or ''}",
+        "",
+        "-----",
+        "",
+        str(mejl.body_text or ""),
+    ]
+    return f"{AMNESMARKOR} Svar: {(mejl.subject or '').strip()[:150]}".rstrip(), "\n".join(rader)
+
+
+async def _skicka_vidare(
+    storage: Any, tenant_id: str, mejl: InboundEmail, provider: Any, *,
+    trad: dict | None = None, till: str | None = None,
+) -> bool:
+    """Skickar kopian. Aldrig från en spegel. Kastar aldrig."""
+    try:
+        if await storage.spegel_info():
+            return False
+        till = till or await vidareadress(storage, tenant_id)
+        if not till:
+            return False
+        if provider is None:
+            from ..leads.send_provider import get_send_provider
+
+            provider = get_send_provider()
+        amne, text = bygg_kopia(mejl, bolag=(trad or {}).get("company_name"))
+        extra: dict[str, Any] = {}
+        try:
+            params = inspect.signature(provider.send).parameters
+        except (TypeError, ValueError):
+            params = {}
+        har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "reply_to" in params or har_kwargs:
+            extra["reply_to"] = str(mejl.from_email)
+        if "headers" in params or har_kwargs:
+            from ..notifications.kundnotis import NOTISHEADER
+
+            extra["headers"] = {"Auto-Submitted": "auto-generated", NOTISHEADER: "svar"}
+        await asyncio.wait_for(provider.send(to=till, subject=amne, body=text, **extra), timeout=_TIDSTAK_SEKUNDER)
+        return True
+    except Exception as fel:  # noqa: BLE001 — kopian får aldrig tappa svaret
+        logger.warning("Kopian av ett mottaget svar gick inte att skicka (%s, kund %s).", type(fel).__name__, tenant_id)
+        return False
+
+
+# -- Okänt ----------------------------------------------------------------------
+
+
+async def _handelse(storage: Any, meddelande: str, *, tenant_id: str | None = None) -> None:
+    try:
+        await storage.log_platform_event(level="warning", source=_KALLA, message=meddelande, tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Svarsmottagningens händelse gick inte att logga")
+
+
+async def _mejla_om_arende(storage: Any, nummer: str, arende_id: str) -> None:
+    from ..crm import supportrapport
+    from ..notifications.prioriterat_mejl import skicka_felrapport
+
+    try:
+        hjalp = await supportrapport._hjalpens_tenant(storage)
+        if hjalp:
+            await skicka_felrapport(nummer=nummer, arende_id=arende_id, tenant_id=hjalp)
+    except Exception:  # noqa: BLE001 — mejlet får aldrig fälla ärendet
+        logger.warning("Mejlet om ärende %s kunde inte skickas.", nummer, exc_info=True)
+
+
+async def _okant(storage: Any) -> None:
+    """Ett mejl som inte gick att knyta till någon kund. Ett plattformsärende
+    per svensk kalenderdag: fler samma dag blir en intern händelse på det
+    öppna. Ärendet bär aldrig mejlets ämne, text, avsändare eller kod. Går
+    ärendet inte att skapa (hjälpens kund saknas) loggas en plattformshändelse.
+    Kastar aldrig."""
+    from ..crm import supportrapport
+
+    dag = datetime.now(_STOCKHOLM).date().isoformat()
+    gjorde = f"Svarsmottagningen tog emot mejl som inte gick att knyta till en kund ({dag})."
+    try:
+        hjalp = await supportrapport._hjalpens_tenant(storage)
+        arbetsyta = await supportrapport._arbetsyta(storage, hjalp) if hjalp else None
+        if not arbetsyta:
+            await _handelse(storage, gjorde)
+            return
+        slug = get_settings().hjalp_tenant_slug
+        for _ in range(3):
+            oppet = await storage.hitta_oppet_plattformsarende(
+                rapportor_user_id=SYSTEMRAPPORTOR, kund_workspace_id=arbetsyta, kund_tenant_slug=slug, gjorde=gjorde)
+            if oppet is None:
+                break
+            andrat = await storage.andra_plattformsarende(
+                oppet["id"], status=oppet["status"], kraver_status=(oppet["status"],),
+                handelse={"typ": "svarsmottagning", "synlig_for_kund": False, "aktor": "system",
+                          "meddelande": "Ännu ett mejl utan känd kod eller mottagare."})
+            if andrat is not None:
+                return
+        else:
+            await _handelse(storage, gjorde)
+            return
+
+        from ..api.schemas import PlattformsarendeRequest
+
+        falt = PlattformsarendeRequest(
+            rapportor_user_id=SYSTEMRAPPORTOR, rapportor_namn=SYSTEMRAPPORTOR_NAMN, kund_workspace_id=arbetsyta,
+            kund_tenant_slug=slug, vy="plattform", roll="system", besok_av_admin=False, sida=_SIDA, gjorde=gjorde,
+            hande=(
+                "Ett mejl kom till svarsbrevlådan utan att mottagaradressen bar en känd svarskod eller en kunds "
+                "Snajp-adress. Mejlet är inte sparat hos någon kund och står kvar som läst i brevlådan. "
+                "Ämne, text, avsändare och kod står med flit inte här."
+            ),
+            vantade="Att varje svar bär en kod som pekar ut en tråd.",
+        ).model_dump()
+        arende = await storage.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
+        uppgift = asyncio.create_task(_mejla_om_arende(storage, arende["nummer"], arende["id"]))
+        _pagaende.add(uppgift)
+        uppgift.add_done_callback(_pagaende.discard)
+    except Exception as fel:  # noqa: BLE001 — ärendet får aldrig fälla mottagningen
+        logger.warning("Ärendet om ett okänt svar kunde inte skapas (%s).", type(fel).__name__)
+        await _handelse(storage, gjorde)
+
+
+# -- Varvet mot brevlådan --------------------------------------------------------
+
+
+async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
+    """Ett varv mot svarsbrevlådan. `{pa: False}` när mottagningen är av.
+    Kastar aldrig: ett mejl som föll står kvar oläst och räknas i `fel`."""
+    if not avsandarval.mottagning_pa():
+        return {"pa": False}
+    s = get_settings()
+    host, user, losen = s.snajp_svar_imap_host, s.snajp_svar_imap_user, s.snajp_svar_imap_password
+    mejlen, error = await imap.fetch_new(host, user, losen, s.imap_folder)
+    ut: dict[str, Any] = {"pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "fel": 0, "error": error}
+    klara: list[str] = []
+    for mejl in mejlen:
+        try:
+            utfall = await ta_emot(storage, mejl, provider=provider)
+        except Exception:  # noqa: BLE001 — resten av mejlen ska tas emot
+            logger.exception("Ett mejl i svarsbrevlådan gick inte att ta emot")
+            ut["fel"] += 1
+            continue
+        if mejl.imap_uid:
+            klara.append(mejl.imap_uid)
+        if utfall["slag"] == "svar":
+            ut["svar"] += 1
+        elif utfall["slag"] == "vidare":
+            ut["vidare"] += 1
+        elif utfall["slag"] == "okand":
+            ut["okanda"] += 1
+    markfel = await imap.mark_seen(host, user, losen, s.imap_folder, klara)
+    ut["error"] = ut["error"] or markfel
+    return ut

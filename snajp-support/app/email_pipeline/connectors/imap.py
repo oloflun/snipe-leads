@@ -66,6 +66,25 @@ def ar_automatutskick(message: email.message.Message) -> bool:
     return str(message.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk")
 
 
+#: Huvuden som bär mejlets mottagare. To och Cc är det avsändaren skrev;
+#: de övriga sätter den mottagande servern och är de enda som säger vart ett
+#: mejl med dold kopia eller en samlingsbrevlåda (catch-all) faktiskt gick.
+_MOTTAGARHUVUDEN = ("To", "Cc", "Delivered-To", "X-Original-To", "Envelope-To", "X-Forwarded-To")
+
+
+def mottagaradresser(message: email.message.Message) -> list[str]:
+    """Mejlets mottagaradresser i gemener, utan dubbletter, i huvudenas
+    ordning. Svarsmottagningen läser trådens kod ur dem."""
+    ut: list[str] = []
+    for namn in _MOTTAGARHUVUDEN:
+        varden = [str(v) for v in (message.get_all(namn) or [])]
+        for _, adress in email.utils.getaddresses(varden):
+            adress = adress.strip().lower()
+            if adress.count("@") == 1 and adress not in ut:
+                ut.append(adress)
+    return ut
+
+
 def _extract_body_text(message: email.message.Message) -> str:
     if message.is_multipart():
         for part in message.walk():
@@ -273,6 +292,7 @@ def _fetch_sync(
                     # \Answered utan \Seen.
                     last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
                     besvarat_i_brevladan=b"\\answered" in flaggor,
+                    till=mottagaradresser(message),
                 )
             )
     finally:

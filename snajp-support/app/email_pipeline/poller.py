@@ -379,6 +379,18 @@ async def run_poller(app_state) -> None:
                         summary["address"],
                         summary["processed"],
                     )
+            # Svaren på Snajps svarsdomän (P2, svarsmottagning.py). Av tills
+            # brevlådans uppgifter är satta: då läses ingenting.
+            from . import svarsmottagning
+
+            svar = await svarsmottagning.hamta(app_state.storage)
+            if svar.get("error"):
+                logger.warning("Svarsmottagningen: %s", svar["error"])
+            elif svar.get("hamtade"):
+                logger.info(
+                    "Svarsmottagningen: %s mejl, %s svar, %s vidare, %s okända, %s fel.",
+                    svar["hamtade"], svar["svar"], svar["vidare"], svar["okanda"], svar["fel"],
+                )
         except Exception:  # noqa: BLE001 — pollern får aldrig dö
             logger.exception("Oväntat fel i inkorgspollern — fortsätter nästa varv.")
         await asyncio.sleep(interval)

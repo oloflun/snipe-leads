@@ -751,7 +751,6 @@ class Settings(BaseSettings):
     # lösenord är mottagningen AV: då sätts aldrig en svarsadress med kod,
     # eftersom svaren hade försvunnit.
     snajp_svar_imap_host: str = ""
-    snajp_svar_imap_port: int = 993
     snajp_svar_imap_user: str = ""
     snajp_svar_imap_password: str = ""
     # SNAJP_ADRESS_DAGSTAK: gemensamt tak per svensk kalenderdag för alla
