@@ -217,15 +217,25 @@ KRAV: dict[str, Kravdata] = {
     )
 }
 
-#: Signupens namn innan kunden döpt arbetsytan ("<kontots namn> workspace") och
-#: provisioneringens reserv ("Ny kund"). Regel 1 släpper dem, men mottagaren
-#: hade fått se dem i foten (uppmätt 2026-11-18).
-_PLATSHALLARNAMN = ("ny kund",)
+#: Uppstartens standardnamn, exakt som de skrivs: signupens "<kontots namn>
+#: workspace" (migration 001/006: `display_name || ' workspace'`, med gement w)
+#: och provisioneringens reserv "Ny kund" (lib/snajp/provisionering.ts). Regel 1
+#: släpper dem, men mottagaren hade fått se dem i foten (uppmätt 2026-11-18).
+_RESERVNAMN = "Ny kund"
+_SIGNUPSVANS = " workspace"
 
 
-def ar_platshallarnamn(namn: str) -> bool:
-    n = " ".join(namn.split()).casefold()
-    return n in _PLATSHALLARNAMN or n.endswith(" workspace")
+def ar_platshallarnamn(namn: str, *, sparat_av_kund: bool = False) -> bool:
+    """Sant bara för uppstartens egna standardnamn.
+
+    Skiftlägeskänsligt och exakt (granskningen 2026-12-05): "Nordic Workspace"
+    är ett bolagsnamn, "Kim Exempel workspace" är signupens. Ett namn kunden
+    själv sparat (`ss_tenants.namn_fran_kund`, migration 187) är aldrig en
+    platshållare, vad det än heter."""
+    if sparat_av_kund:
+        return False
+    n = " ".join(namn.split())
+    return n == _RESERVNAMN or n.endswith(_SIGNUPSVANS)
 
 
 def _sprak(par: tuple[str, str]) -> dict[str, str]:
@@ -330,8 +340,8 @@ async def utskicksberedskap(
             "Företagsnamnet saknas. Utan det stoppas varje utskick, eftersom mottagaren ska kunna se vem som skriver.",
             "The company name is missing. Without it every email is stopped, because the recipient must be able to see who is writing.",
         )))
-    elif ar_platshallarnamn(namn):
-        krav.append(_krav("foretagsnamn", uppfyllt=False, stoppar=None, galler=False, lage=(
+    elif ar_platshallarnamn(namn, sparat_av_kund=bool(tenant.get("namn_fran_kund"))):
+        krav.append(_krav("foretagsnamn", uppfyllt=False, stoppar=None, galler=galler(None, False), lage=(
             f"Foten under leadsmejlen säger \"{namn}\" som företagsnamn. Skriv in bolagets riktiga namn så att mottagaren ser vem som skriver.",
             f"The footer of your lead emails gives \"{namn}\" as the company name. Enter the company's real name so the recipient sees who is writing.",
         )))

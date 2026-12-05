@@ -61,14 +61,39 @@ async def test_tomt_foretagsnamn_stoppar_alla():
     assert svar["redo"] is False
 
 
-@pytest.mark.parametrize("platshallare", ["Ny kund", "kim@exempel.test workspace"])
+@pytest.mark.parametrize("platshallare", ["Ny kund", "kim@exempel.test workspace", "Kim Exempel workspace", "Mitt workspace workspace"])
 async def test_platshallarnamn_ar_ouppfyllt_men_stoppar_inte(platshallare):
     storage = MemoryStorage()
     tid = await _kund(storage, namn=platshallare)
     svar = await b.utskicksberedskap(storage, tid)
     namn = _krav(svar, "foretagsnamn")
     assert namn["uppfyllt"] is False and namn["stoppar"] is None
+    # Utan mottagare är `galler` None på varje krav, också det här.
+    assert namn["galler"] is None
     assert svar["redo"] is True
+    till = await b.utskicksberedskap(storage, tid, mottagare="info@kund.test")
+    assert _krav(till, "foretagsnamn")["galler"] is False
+
+
+@pytest.mark.parametrize("riktigt", ["Nordic Workspace", "Malmö Workspace AB", "Workspace", "NY KUND", "Ny Kund AB", "Coworkspace", "Nordic WORKSPACE"])
+async def test_ett_riktigt_bolagsnamn_ar_ingen_platshallare(riktigt):
+    """Granskningen 2026-12-05: "Nordic Workspace" räknades som platshållare.
+    Bara uppstartens egna standardnamn räknas: "Ny kund" och "<kontot> workspace"."""
+    storage = MemoryStorage()
+    tid = await _kund(storage, namn=riktigt)
+    assert b.ar_platshallarnamn(riktigt) is False
+    namn = _krav(await b.utskicksberedskap(storage, tid), "foretagsnamn")
+    assert namn["uppfyllt"] is True and riktigt in namn["lage"]["sv"]
+
+
+async def test_ett_namn_kunden_sjalv_sparat_ar_aldrig_platshallare():
+    """Kunden som heter "Nordic workspace" och har sparat det själv får inte höra att namnet är fel."""
+    storage = MemoryStorage()
+    tid = await _kund(storage, namn="Kim Exempel workspace")
+    assert _krav(await b.utskicksberedskap(storage, tid), "foretagsnamn")["uppfyllt"] is False
+    await storage.spara_kunduppgifter(tid, foretagsnamn="Nordic workspace")
+    namn = _krav(await b.utskicksberedskap(storage, tid), "foretagsnamn")
+    assert namn["uppfyllt"] is True and "Nordic workspace" in namn["lage"]["sv"]
 
 
 async def test_testlaget_stoppar_alla():
