@@ -32,6 +32,7 @@ from ..jobs.stadare import (
 )
 from ..kvotfel import ar_kreditslut, kundtext_for, larma_kreditslut
 from ..leads import existens, sidhamtning, sparad_research, upptagna
+from ..leads import produkter as produkter_modul
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
 from ..leads.moten import installningar_ur as moten_installningar
@@ -1905,6 +1906,17 @@ async def put_leads_config(
     saved = await storage.set_agent_settings(
         tenant["tenant_id"], agent_type="leads", settings=merged
     )
+    # Produkterna är rader sedan migration 195 (planen P6): listan här är den
+    # gamla skrivvägen, och tabellen följer den. Segmenten och offentlig sektor
+    # hamnar på den första produkten när kunden har produkter.
+    if payload.produkter is not None:
+        await produkter_modul.fran_lista(storage, tenant["tenant_id"], merged["produkter"])
+    if payload.segment is not None or payload.offentlig_sektor is not None:
+        await produkter_modul.satt_kundniva(
+            storage, tenant["tenant_id"],
+            segment=merged["segment"] if payload.segment is not None else None,
+            offentlig_sektor=payload.offentlig_sektor,
+        )
     autonomy = normalize_autonomy(saved.get("autonomy"))
     return {
         "autonomy": autonomy,

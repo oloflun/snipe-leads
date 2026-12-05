@@ -54,6 +54,7 @@ from .api import (
     leads,
     leads_autopilot,
     leads_kampanjer,
+    leads_produkter,
     leads_konversationer,
     leads_massatgard,
     leads_suite,
@@ -492,6 +493,8 @@ app.include_router(keys.router)
 app.include_router(kb.router)
 # Det versionerade API:t ovanpå kunskapsbasen (docs/PLAN-KUNSKAPS-API-2026-12-01.md).
 app.include_router(kunskap_v1.router)
+# Produkter, upplägg och test (planen P6, migration 195). Före leads.router.
+app.include_router(leads_produkter.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
