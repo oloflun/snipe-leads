@@ -180,7 +180,27 @@ def _forslag_rad(record: asyncpg.Record) -> dict[str, Any]:
     # skapad_av (157) är uuid men slutar inte på _id: text, som i minneslagret.
     if rad.get("skapad_av") is not None:
         rad["skapad_av"] = str(rad["skapad_av"])
-    return rad
+    return _avkoda_jsonb(rad, "belagg")
+
+
+#: jsonb-fälten på en rad i ss_kb_skanningar (migration 191).
+_SKANNING_JSONB = ("profiler", "adresser", "forlopp", "utfall")
+
+
+def _json_eller_null(varde: Any) -> str | None:
+    """Text till en jsonb-kolumn. NUL går inte att lagra i jsonb och tas bort."""
+    return None if varde is None else json.dumps(_utan_nul(varde), ensure_ascii=False)
+
+
+def _krav_saljfalt(slag: str | None, ursprung: str | None) -> None:
+    """Samma ValueError som minneslagret, i stället för databasens
+    CheckViolation (ss_knowledge_base_slag_check, migration 191)."""
+    from ..config import KB_URSPRUNG, SALJSLAG
+
+    if slag is not None and slag not in SALJSLAG:
+        raise ValueError(f"okänt slag för ett säljfaktum: {slag!r}")
+    if ursprung is not None and ursprung not in KB_URSPRUNG:
+        raise ValueError(f"okänt ursprung för en artikel: {ursprung!r}")
 
 
 #: RRF-konstanten. 60 är standarden (Elasticsearch, OpenSearch, Qdrant) och
@@ -1232,12 +1252,13 @@ class PostgresStorage:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
-                select id, title, content, category, source_url, giltig_till, is_placeholder, created_at
+                select id, title, content, category, source_url, giltig_till, is_placeholder, created_at,
+                       slag, produkt, belagg, ursprung, uppdaterad_at
                 from ss_knowledge_base where tenant_id = $1 order by created_at
                 """,
                 tenant_id,
             )
-        return [_row(r) for r in records]
+        return [_avkoda_jsonb(_row(r), "belagg") for r in records]
 
     async def add_kb_article(
         self,
@@ -1250,7 +1271,12 @@ class PostgresStorage:
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
     ) -> dict[str, Any]:
+        _krav_saljfalt(slag, ursprung)
         # asyncpg kräver ett date-objekt för en date-kolumn, aldrig en sträng.
         if isinstance(giltig_till, str):
             giltig_till = date.fromisoformat(giltig_till)
@@ -1264,9 +1290,10 @@ class PostgresStorage:
             record = await conn.fetchrow(
                 """
                 insert into ss_knowledge_base
-                  (tenant_id, title, content, category, embedding, source_url, giltig_till, is_placeholder)
-                values ($1, $2, $3, $4, $5, $6, $7, $8)
-                returning id, title, category, source_url, giltig_till, is_placeholder
+                  (tenant_id, title, content, category, embedding, source_url, giltig_till, is_placeholder,
+                   slag, produkt, belagg, ursprung)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
+                returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
                 """,
                 tenant_id,
                 title,
@@ -1276,6 +1303,10 @@ class PostgresStorage:
                 source_url,
                 giltig_till,
                 is_placeholder,
+                slag,
+                produkt,
+                _json_eller_null(belagg),
+                ursprung,
             )
         return _row(record)
 
@@ -1309,18 +1340,51 @@ class PostgresStorage:
     # -- Webbplatsskanningens utfall (migration 121) ---------------------------
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
     ) -> dict[str, Any]:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
-                insert into ss_kb_skanningar (tenant_id, webbplats, startad_av, status, fel, klar_at)
-                values ($1, $2, $3, $4, $5, case when $4 = 'pagar' then null else now() end)
+                insert into ss_kb_skanningar
+                  (tenant_id, webbplats, startad_av, status, fel, klar_at, profiler, adresser)
+                values ($1, $2, $3, $4, $5, case when $4 = 'pagar' then null else now() end,
+                        $6::jsonb, $7::jsonb)
                 returning *
                 """,
                 tenant_id, webbplats, startad_av, status, fel,
+                _json_eller_null(profiler), _json_eller_null(adresser),
             )
-        return _row(record)
+        return _avkoda_jsonb(_row(record), *_SKANNING_JSONB)
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        try:
+            uuid.UUID(str(skanning_id))
+        except ValueError:
+            return
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update ss_kb_skanningar set forlopp = $3::jsonb
+                 where tenant_id = $1 and id = $2::uuid and status = 'pagar'
+                """,
+                tenant_id, str(skanning_id), _json_eller_null(forlopp),
+            )
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from ss_kb_skanningar where tenant_id = $1 order by startad_at desc, id limit $2",
+                tenant_id, max(0, int(limit)),
+            )
+        return [_avkoda_jsonb(_row(r), *_SKANNING_JSONB) for r in records]
 
     async def avsluta_kb_skanning(
         self,
@@ -1333,16 +1397,18 @@ class PostgresStorage:
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
+        utfall: dict[str, Any] | None = None,
     ) -> None:
         async with self._scoped(tenant_id) as conn:
             await conn.execute(
                 """
                 update ss_kb_skanningar
                    set status = $3, sidor = $4, lasbara_sidor = $5, forslag = $6,
-                       redan_fanns = $7, fel = $8, klar_at = now()
+                       redan_fanns = $7, fel = $8, klar_at = now(), utfall = $9::jsonb
                  where tenant_id = $1 and id = $2::uuid
                 """,
                 tenant_id, str(skanning_id), status, sidor, lasbara_sidor, forslag, redan_fanns, fel,
+                _json_eller_null(utfall),
             )
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
@@ -1351,7 +1417,7 @@ class PostgresStorage:
                 "select * from ss_kb_skanningar where tenant_id = $1 order by startad_at desc limit 1",
                 tenant_id,
             )
-        return _row(record)
+        return _avkoda_jsonb(_row(record), *_SKANNING_JSONB)
 
     async def list_kb_forslag(self, tenant_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
@@ -1374,13 +1440,16 @@ class PostgresStorage:
             await conn.executemany(
                 """
                 insert into ss_kb_forslag
-                  (tenant_id, skanning_id, title, content, category, source_url, confidence, varningar)
-                values ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)
+                  (tenant_id, skanning_id, title, content, category, source_url, confidence, varningar,
+                   slag, produkt, belagg, ersatter_artikel_id)
+                values ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11::jsonb, $12::uuid)
                 """,
                 [
                     (
                         tenant_id, str(skanning_id), f["title"], f["content"], f["category"],
                         f.get("source_url"), f.get("confidence"), json.dumps(list(f.get("varningar") or [])),
+                        f.get("slag"), f.get("produkt"), _json_eller_null(f.get("belagg")),
+                        str(f["ersatter_artikel_id"]) if f.get("ersatter_artikel_id") else None,
                     )
                     for f in forslag
                 ],
@@ -1439,21 +1508,45 @@ class PostgresStorage:
             )
             if not forslag:
                 return None
-            # Ett godkänt förslag är eget innehåll: exemplen går i samma
-            # transaktion. Ett väntande förslag rör dem inte.
-            await conn.execute(
-                "delete from ss_knowledge_base where tenant_id = $1 and is_placeholder",
-                tenant_id,
-            )
-            artikel = await conn.fetchrow(
-                """
-                insert into ss_knowledge_base (tenant_id, title, content, category, embedding, source_url)
-                values ($1, $2, $3, $4, $5, $6)
-                returning id, title, category, source_url, giltig_till, is_placeholder
-                """,
-                tenant_id, forslag["title"], forslag["content"], forslag["category"],
-                embedding, forslag["source_url"],
-            )
+            _krav_saljfalt(forslag["slag"], None)
+            ursprung = "forslag" if forslag["slag"] else None
+            artikel = None
+            if forslag["ersatter_artikel_id"]:
+                # P7: förslaget ersätter en artikel som själv kom från
+                # webbplatsen (ursprung satt), på samma id. Kundens egna
+                # artiklar skrivs aldrig över, och raden måste vara kundens:
+                # tenant_id står i villkoret utöver radnivåskyddet.
+                artikel = await conn.fetchrow(
+                    """
+                    update ss_knowledge_base
+                       set title = $3, content = $4, category = $5, embedding = $6, source_url = $7,
+                           slag = $8, produkt = $9, belagg = $10::jsonb,
+                           ursprung = coalesce($11, ursprung), uppdaterad_at = now()
+                     where tenant_id = $1 and id = $2::uuid and ursprung is not null
+                    returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
+                    """,
+                    tenant_id, str(forslag["ersatter_artikel_id"]), forslag["title"], forslag["content"],
+                    forslag["category"], embedding, forslag["source_url"], forslag["slag"], forslag["produkt"],
+                    forslag["belagg"], ursprung,
+                )
+            if artikel is None:
+                # Ett godkänt förslag är eget innehåll: exemplen går i samma
+                # transaktion. Ett väntande förslag rör dem inte.
+                await conn.execute(
+                    "delete from ss_knowledge_base where tenant_id = $1 and is_placeholder",
+                    tenant_id,
+                )
+                artikel = await conn.fetchrow(
+                    """
+                    insert into ss_knowledge_base
+                      (tenant_id, title, content, category, embedding, source_url, slag, produkt, belagg, ursprung)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+                    returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
+                    """,
+                    tenant_id, forslag["title"], forslag["content"], forslag["category"],
+                    embedding, forslag["source_url"], forslag["slag"], forslag["produkt"],
+                    forslag["belagg"], ursprung,
+                )
             await conn.execute(
                 """
                 update ss_kb_forslag

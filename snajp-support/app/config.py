@@ -72,6 +72,24 @@ CATEGORY_LABELS = {
 KB_SALJ = "salj"
 KB_CATEGORIES = (*CATEGORIES, KB_SALJ)
 
+# Säljfaktans sex fasta slag (planen 2026-12-04, P7, och instruktionens tillägg
+# B punkt 4): vad ni säljer, för vem, vilket problem det löser, bevis (kunder,
+# case, siffror), pris och villkor, skillnad mot alternativen. Nyckeln sparas
+# på artikeln (ss_knowledge_base.slag) och MÅSTE matcha
+# ss_knowledge_base_slag_check (migration 191).
+SALJSLAG: tuple[str, ...] = ("erbjudande", "malgrupp", "problem", "bevis", "pris", "skillnad")
+SALJSLAG_RUBRIK: dict[str, str] = {
+    "erbjudande": "Vad ni säljer",
+    "malgrupp": "För vem",
+    "problem": "Problemet det löser",
+    "bevis": "Bevis",
+    "pris": "Pris och villkor",
+    "skillnad": "Skillnad mot alternativen",
+}
+#: Var en artikel från webbplatsen kom in: direkt ur onboardingens första
+#: hämtning (utan kundens granskning) eller som ett förslag kunden lagt till.
+KB_URSPRUNG: tuple[str, ...] = ("webbplats", "forslag")
+
 # Miljöer som bär eller speglar riktig kunddata. `development` står med MED
 # FLIT: Railway-miljön development är en spegel av produktionen (se CLAUDE.md),
 # alltså riktiga kunders mejladresser och ärenden. En "det är bara dev"-

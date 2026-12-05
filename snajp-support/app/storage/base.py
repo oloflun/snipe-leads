@@ -487,11 +487,21 @@ class Storage(Protocol):
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
     ) -> dict[str, Any]:
         """Lägger in en artikel. `is_placeholder` sätts BARA av seedningen av
         exempelbasen (`seed_kb.ensure_tenant_kb`). En artikel utan den är eget
         innehåll, och då raderas tenantens exempelrader i samma transaktion
-        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på)."""
+        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på).
+
+        Säljfakta (P7, migration 191): `slag` är ett av config.SALJSLAG,
+        `produkt` produktens namn (None = hela företaget), `belagg` varje
+        faktum med sitt citat ([{text, citat}]) och `ursprung` ett av
+        config.KB_URSPRUNG (None = kundens egen artikel). Ett okänt slag eller
+        ursprung är ett ValueError, i båda lagren."""
         ...
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
@@ -514,9 +524,29 @@ class Storage(Protocol):
     # det, genom add_kb_article. Kundens egna artiklar rörs alltså aldrig.
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
     ) -> dict[str, Any]:
-        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta."""
+        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta.
+        `profiler` är urvalets profiler (support, salj) och `adresser` de
+        enskilda sidor kunden lagt till (P7, migration 191)."""
+        ...
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        """Skriver förloppet ({steg, sidor, sidtak}) på en PÅGÅENDE skanning.
+        En avslutad rad rörs inte: ett sent förlopp får aldrig skriva över
+        utfallet."""
+        ...
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Kundens senaste skanningar, nyast först."""
         ...
 
     async def avsluta_kb_skanning(
@@ -530,7 +560,11 @@ class Storage(Protocol):
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
-    ) -> None: ...
+        utfall: dict[str, Any] | None = None,
+    ) -> None:
+        """`utfall` (migration 191) är vad hämtningen gav: lästa sidor,
+        JavaScript-läget, godkända och kasserade fakta, tillagda och förslag."""
+        ...
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
         """Den senast startade skanningen, eller None om ingen finns."""
@@ -544,7 +578,8 @@ class Storage(Protocol):
         self, tenant_id: str, skanning_id: str, forslag: list[dict[str, Any]]
     ) -> int:
         """Sparar utkasten (title, content, category, source_url, confidence,
-        varningar) som väntande. Returnerar antalet sparade."""
+        varningar) som väntande. Returnerar antalet sparade. Säljfakta bär
+        också slag, produkt, belagg och ersatter_artikel_id (migration 191)."""
         ...
 
     async def besluta_kb_forslag(
@@ -567,7 +602,13 @@ class Storage(Protocol):
         tenantens exempelrader (`is_placeholder`), som i add_kb_article.
         Returnerar artikeln, eller None om utkastet inte (längre) väntar. Ett
         avbrott lämnar utkastet väntande, ingen artikel och exemplen kvar, så
-        att kunden kan försöka igen."""
+        att kunden kan försöka igen.
+
+        Ett utkast med `ersatter_artikel_id` (P7) skriver i stället över den
+        artikeln på plats, med samma id, när artikeln finns kvar hos kunden
+        och själv kom från webbplatsen (`ursprung` satt). Kundens egna
+        artiklar skrivs aldrig över: då blir utkastet en ny artikel. En
+        artikel ur ett utkast med slag får `ursprung = 'forslag'`."""
         ...
 
     # -- Agentens föreslagna lärdomar (självlärning, 2026-08-26) -------------
