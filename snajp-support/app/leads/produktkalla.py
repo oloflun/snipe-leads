@@ -49,16 +49,36 @@ def _kortform(namn: str) -> str:
     return re.split(r"\s*[,(:]\s*|\s+[-–—]\s+", str(namn or ""), maxsplit=1)[0]
 
 
+#: Ord som inleder en beskrivande fortsättning på ett produktnamn: "Mobil
+#: växel för småföretag" är produkten "Mobil växel". Allt annat efter namnet
+#: ("Pro", "Plus", "2", "Enterprise") är en annan produkt. Nycklarna är i
+#: `produktnyckel`-form (utan accenter).
+_FORTSATTNING = frozenset({"for", "av", "till", "med", "i", "pa", "at", "hos", "som", "fran", "inom", "vid", "of", "with"})
+
+
 def _borjar_pa(langt: str, kort: str) -> bool:
-    return len(kort) >= _MIN_BORJAN and (langt == kort or langt.startswith(kort + " "))
+    """Sant när `langt` är `kort` plus en beskrivande fortsättning.
+
+    Granskningen 2026-12-05 (2.11): "Mobil växel Pro" knöts till kundens
+    "Mobil växel", och Pro-priset stod sedan i mejlet om Mobil växel. Ett
+    tillägg som ändrar innebörden gör en annan produkt: bara en fortsättning
+    som börjar med ett av orden i `_FORTSATTNING` är samma."""
+    if len(kort) < _MIN_BORJAN:
+        return False
+    if langt == kort:
+        return True
+    if not langt.startswith(kort + " "):
+        return False
+    return langt[len(kort) + 1 :].split(" ", 1)[0] in _FORTSATTNING
 
 
 def matcha(namn: str | None, produkter: list[dict[str, str]] | list[str]) -> str | None:
     """Kundens produktnamn för `namn`, eller None när det inte är en av dem.
 
     Tre steg, det första som träffar: samma namn; samma kortform (före kommat
-    eller parentesen); det ena namnet är början på det andra, på en ordgräns
-    ("Mobil växel" och "Mobil växel Pro" när kunden bara har den ena). Ger
+    eller parentesen); det ena namnet är det andra plus en beskrivande
+    fortsättning ("Mobil växel" och "Mobil växel för småföretag"). "Mobil
+    växel Pro" är en annan produkt än "Mobil växel" (se `_borjar_pa`). Ger
     två av kundens produkter träff i samma steg är namnet tvetydigt och knyts
     inte: hellre hela företaget än fel produkt.
     """

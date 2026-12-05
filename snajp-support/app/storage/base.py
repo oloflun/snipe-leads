@@ -517,6 +517,22 @@ class Storage(Protocol):
 
     async def satt_kb_vektor(self, tenant_id: str, artikel_id: str, embedding: list[float]) -> None: ...
 
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Flyttar en säljartikel (kategori salj, med slag) till en annan
+        produkt, med ny rubrik (P7, rättning 2.11: en omdöpt produkt). Allt
+        annat på artikeln står kvar. False när artikeln inte finns hos kunden,
+        inte är en säljartikel med slag, eller när målet redan har en artikel
+        ur webbplatsen för samma slag (migration 192)."""
+        ...
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Som satt_kb_produkt, för ett förslag som väntar på kundens beslut."""
+        ...
+
     # -- Webbplatsskanningens utfall (migration 121) --------------------------
     #
     # Skanningen (app/kb_skanning.py) skriver aldrig i kunskapsbasen. Den sparar

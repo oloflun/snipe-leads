@@ -22,6 +22,7 @@ from .schemas import (
     KbExtraheraRequest,
     KbForslagBeslutRequest,
     KbForslagChattRequest,
+    KbSaljProduktRequest,
     KbSkannaRequest,
 )
 
@@ -56,6 +57,17 @@ MAX_PDF_BYTES = 8 * 1024 * 1024
 #: i stället för löptext. Talet är inte en exakt vetenskap, men en riktig
 #: brödtext ligger på hundratals tecken per sida, en tom sida på noll.
 GLEST_TROSKEL_TECKEN_PER_SIDA = 20
+
+
+def _fel(status: int, kod: str, sv: str, en: str, **falt) -> HTTPException:
+    """Ett nekande med en stabil kod bredvid meningen (granskningen 2026-12-05,
+    2.8). Gränssnittet väljer text på `kod`; meningen är reserven. Värden som
+    annars bakats in i meningen (värden, adresser, tak) står som egna fält.
+    Samma form som de nyare vägarna (app/api/kalenderkoppling.py)."""
+    return HTTPException(
+        status_code=status,
+        detail={"kod": kod, "code": kod, "message": sv, "message_en": en, "meddelande": sv, **falt},
+    )
 
 
 def _dekoda_data_url(data_url: str) -> tuple[str, bytes]:
@@ -727,10 +739,143 @@ async def kb_saljluckor(request: Request, tenant: dict = Depends(require_tenant)
         "slag": [{"slag": slag, "rubrik": SALJSLAG_RUBRIK[slag]} for slag in SALJSLAG],
         "foretaget": klar(foretaget),
         "produkter": [klar(rad) for rad in per_produkt.values()],
+        # Fakta som står under ett namn som inte är en av kundens produkter:
+        # en tjänst på webbplatsen som kunden inte lagt upp, eller en produkt
+        # kunden döpt om. De når inget lead förrän kunden lagt upp produkten
+        # eller flyttat faktan (POST /api/kb/salj/produkt). Granskningen
+        # 2026-12-05, 2.11: en omdöpt produkt tappade annars sina fakta tyst.
+        "fakta_utan_produkt": [
+            {
+                "produkt": rad["produkt"],
+                "artiklar": sum(rad["finns"].values()),
+                "forslag": sum(rad["vantar"].values()),
+            }
+            for rad in per_produkt.values()
+            if not rad["kand"] and (rad["finns"] or rad["vantar"])
+        ],
         # Säljartiklar utan slag: kundens egna från före P7, och den gamla
         # formens förslag. De räknas inte i luckorna.
         "utan_slag": utan_slag,
     }
+
+
+def _flyttad_titel(titel: str, gammal_produkt: str, ny_rubrikdel: str) -> str:
+    """Rubriken efter flytten: "Mobil växel: Pris" blir "Växeln i fickan:
+    Pris". En rubrik som inte börjar med det gamla produktnamnet står kvar."""
+    forled = f"{gammal_produkt}: "
+    if gammal_produkt and titel.lower().startswith(forled.lower()):
+        return f"{ny_rubrikdel}: {titel[len(forled):]}"[:200]
+    return titel
+
+
+@router.post("/api/kb/salj/produkt")
+async def flytta_saljfakta(
+    payload: KbSaljProduktRequest, request: Request, tenant: dict = Depends(require_tenant)
+) -> dict:
+    """Flyttar säljfakta från ett namn som inte längre är en av kundens
+    produkter till en som är det, eller till hela företaget (P7, rättning 2.11).
+
+    Kundens produkter har inget id (P6 är inte byggt), så fakta bär produktens
+    namn som det hette när sidan hämtades. Faktan följer inte med av sig själv
+    när kunden byter namn: ett namnbyte går inte att skilja från att en
+    produkt byts mot en annan, och då hade den gamla produktens pris stått i
+    mejlet om den nya. Luckorna visar namnet (`fakta_utan_produkt`) och kunden
+    flyttar själv.
+
+    Flytten skriver aldrig över: har målet redan en artikel ur webbplatsen för
+    samma slag, eller en artikel med samma rubrik, står den flyttade kvar och
+    redovisas i `krockar`.
+    """
+    from ..cache import versioner
+    from ..config import KB_SALJ, SALJSLAG
+    from ..leads import produktkalla
+
+    if payload.is_test:
+        raise _fel(
+            403, "kundbesok",
+            "Under ett kundbesök ändras inte kundens kunskapsbas.",
+            "The customer's knowledge base is not changed during a customer visit.",
+        )
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    egna = await produktkalla.kundens_produkter(storage, tenant_id)
+    nyckel = produktkalla.produktnyckel
+    fran = nyckel(payload.fran)
+    if not fran or produktkalla.matcha(payload.fran, egna):
+        raise _fel(
+            422, "produkten_finns",
+            "Produkten finns bland era produkter. Dess fakta behöver inte flyttas.",
+            "The product is one of your products. Its facts do not need to be moved.",
+        )
+    till: str | None = None
+    if nyckel(payload.till):
+        till = next((p["namn"] for p in egna if nyckel(p["namn"]) == nyckel(payload.till)), None)
+        if till is None:
+            raise _fel(
+                422, "okand_produkt",
+                "Välj en av era produkter, eller hela företaget.",
+                "Choose one of your products, or the whole company.",
+                produkter=[p["namn"] for p in egna],
+            )
+    rubrikdel = till or tenant.get("tenant_name") or "Företaget"
+
+    artiklar = [a for a in await storage.list_kb(tenant_id) if not a.get("is_placeholder")]
+    titlar = {titelnyckel(a.get("title", "")) for a in artiklar}
+    # Artiklarna ur webbplatsen är en per produkt och slag (sammanfoga_saljfakta).
+    upptagna = {
+        a["slag"] for a in artiklar
+        if a.get("category") == KB_SALJ and a.get("ursprung") and nyckel(a.get("produkt")) == nyckel(till)
+    }
+    flyttade: set[str] = set()
+    krockar: list[dict] = []
+    for artikel in artiklar:
+        if artikel.get("category") != KB_SALJ or artikel.get("slag") not in SALJSLAG:
+            continue
+        if nyckel(artikel.get("produkt")) != fran:
+            continue
+        titel = _flyttad_titel(artikel.get("title", ""), str(artikel.get("produkt") or ""), rubrikdel)
+        krock = None
+        if artikel.get("ursprung") and artikel["slag"] in upptagna:
+            krock = "slag_finns"
+        elif titel != artikel.get("title") and titelnyckel(titel) in titlar:
+            krock = "rubrik_finns"
+        if krock is None and not await storage.satt_kb_produkt(
+            tenant_id, str(artikel["id"]), produkt=till, title=titel
+        ):
+            krock = "slag_finns"
+        if krock:
+            krockar.append(
+                {"artikel_id": str(artikel["id"]), "title": artikel.get("title", ""), "slag": artikel["slag"], "kod": krock}
+            )
+            continue
+        flyttade.add(str(artikel["id"]))
+        titlar.add(titelnyckel(titel))
+        if artikel.get("ursprung"):
+            upptagna.add(artikel["slag"])
+
+    # Förslagen som väntar följer med. Ett som ändrar en artikel följer sin
+    # artikel; ett nytt får inte bli den andra artikeln för samma slag.
+    vantar = [f for f in await storage.list_kb_forslag(tenant_id, status="vantar") if f.get("slag") in SALJSLAG]
+    vantande_slag = {f["slag"] for f in vantar if not f.get("ersatter_artikel_id") and nyckel(f.get("produkt")) == nyckel(till)}
+    forslag = 0
+    for rad in vantar:
+        if nyckel(rad.get("produkt")) != fran:
+            continue
+        ersatter = str(rad.get("ersatter_artikel_id") or "")
+        if ersatter:
+            if ersatter not in flyttade:
+                continue  # artikeln stod kvar (redovisad ovan): förslaget står kvar hos den
+        elif rad["slag"] in upptagna or rad["slag"] in vantande_slag:
+            krockar.append({"forslag_id": str(rad["id"]), "title": rad.get("title", ""), "slag": rad["slag"], "kod": "slag_finns"})
+            continue
+        titel = _flyttad_titel(rad.get("title", ""), str(rad.get("produkt") or ""), rubrikdel)
+        if await storage.satt_kb_forslag_produkt(tenant_id, str(rad["id"]), produkt=till, title=titel):
+            forslag += 1
+            if not ersatter:
+                vantande_slag.add(rad["slag"])
+    if flyttade:
+        await versioner.bumpa_kb(tenant_id)
+    return {"fran": payload.fran.strip(), "till": till, "flyttade": len(flyttade), "forslag": forslag, "krockar": krockar}
 
 
 @router.get("/api/kb/kallor")

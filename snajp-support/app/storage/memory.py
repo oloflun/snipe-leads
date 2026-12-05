@@ -74,6 +74,12 @@ _GLOBAL_CHANNEL_CONFIGS = {
 }
 
 
+def _produktindex(produkt: str | None) -> str:
+    """Produktnamnet som databasens unika index jämför det (migration 192):
+    lower(btrim(coalesce(produkt, '')))."""
+    return str(produkt or "").strip().lower()
+
+
 def _tokenize(text: str) -> set[str]:
     text = unicodedata.normalize("NFC", text.lower())
     tokens = re.findall(r"[a-zåäöé0-9]{3,}", text)
@@ -823,6 +829,11 @@ class MemoryStorage:
             giltig_till = article.get("giltig_till")
             if giltig_till and date.fromisoformat(str(giltig_till)) < idag:
                 continue
+            # P7 (beslut 3.2, 2026-12-05): säljfakta som lagts till direkt ur
+            # webbplatsen har ingen människa granskat. De är till för Iris,
+            # som får dem inramade, och når aldrig supportagentens sökning.
+            if article.get("category") == "salj" and article.get("ursprung") == "webbplats":
+                continue
             overlap = len(query_tokens & article["tokens"])
             title_overlap = len(query_tokens & article["title_tokens"])
             if overlap:
@@ -947,6 +958,37 @@ class MemoryStorage:
             {"id": a["id"], "title": a["title"], "content": a["content"]}
             for a in self.kb.get(tenant_id, []) if a.get("embedding") is None
         ][:limit]
+
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        artiklar = self.kb.get(tenant_id, [])
+        for rad in artiklar:
+            if str(rad["id"]) != str(artikel_id) or rad.get("category") != "salj" or not rad.get("slag"):
+                continue
+            # Samma gräns som databasens unika index (migration 192): högst en
+            # artikel ur webbplatsen per produkt och slag.
+            if rad.get("ursprung") == "webbplats" and any(
+                a is not rad and a.get("ursprung") == "webbplats" and a.get("slag") == rad["slag"]
+                and _produktindex(a.get("produkt")) == _produktindex(produkt)
+                for a in artiklar
+            ):
+                return False
+            rad.update(
+                produkt=produkt, title=title,
+                tokens=_tokenize(title + " " + rad["content"]), title_tokens=_tokenize(title),
+            )
+            return True
+        return False
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        for f in self.kb_forslag.get(tenant_id, []):
+            if f["id"] == str(forslag_id) and f["status"] == "vantar" and f.get("slag"):
+                f.update(produkt=produkt, title=title)
+                return True
+        return False
 
     # -- Webbplatsskanningens utfall (migration 121) ---------------------------
 

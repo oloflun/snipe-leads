@@ -990,6 +990,18 @@ class KbSkannaRequest(BaseModel):
         return self
 
 
+class KbSaljProduktRequest(BaseModel):
+    """Flyttar säljfakta från ett produktnamn som inte längre är en av kundens
+    produkter till en som är det, eller till hela företaget (P7, rättning
+    2.11: en omdöpt produkt)."""
+
+    fran: str = Field(..., min_length=1, max_length=120)
+    #: En av kundens produkter, som den heter. None = hela företaget.
+    till: str | None = Field(default=None, max_length=120)
+    #: Kundbesök (se KbSkannaRequest.is_test): då flyttas ingenting.
+    is_test: bool = False
+
+
 class KbForslagBeslutRequest(BaseModel):
     """Kundens beslut om ett eller flera utkast ur webbplatsskanningen."""
 

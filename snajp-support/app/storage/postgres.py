@@ -1175,6 +1175,9 @@ class PostgresStorage:
               -- artikeln gäller hela sin sista dag.
               and (giltig_till is null
                    or giltig_till >= (now() at time zone 'Europe/Stockholm')::date)
+              -- P7 (beslut 3.2): ogranskade säljfakta ur webbplatsen är Iris
+              -- underlag, aldrig supportagentens.
+              and not (category = 'salj' and coalesce(ursprung, '') = 'webbplats')
             order by embedding <=> $2::vector
             limit $3
             """,
@@ -1220,6 +1223,8 @@ class PostgresStorage:
               -- Samma giltighetsfilter som vektorvägen (migration 117).
               and (k.giltig_till is null
                    or k.giltig_till >= (now() at time zone 'Europe/Stockholm')::date)
+              -- Och samma undantag för ogranskade säljfakta (P7, beslut 3.2).
+              and not (k.category = 'salj' and coalesce(k.ursprung, '') = 'webbplats')
             order by rank desc
             limit $3
             """,
@@ -1565,6 +1570,44 @@ class PostgresStorage:
                 str(artikel_id),
                 embedding,
             )
+
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        try:
+            uuid.UUID(str(artikel_id))
+        except ValueError:
+            return False
+        try:
+            async with self._scoped(tenant_id) as conn:
+                resultat = await conn.execute(
+                    """
+                    update ss_knowledge_base set produkt = $3, title = $4
+                     where tenant_id = $1 and id = $2::uuid and category = 'salj' and slag is not null
+                    """,
+                    tenant_id, str(artikel_id), produkt, title,
+                )
+        except asyncpg.UniqueViolationError:
+            # Målet har redan en artikel ur webbplatsen för samma slag (192).
+            return False
+        return str(resultat).endswith(" 1")
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        try:
+            uuid.UUID(str(forslag_id))
+        except ValueError:
+            return False
+        async with self._scoped(tenant_id) as conn:
+            resultat = await conn.execute(
+                """
+                update ss_kb_forslag set produkt = $3, title = $4
+                 where tenant_id = $1 and id = $2::uuid and status = 'vantar' and slag is not null
+                """,
+                tenant_id, str(forslag_id), produkt, title,
+            )
+        return str(resultat).endswith(" 1")
 
     # -- Kanaler & metrics --------------------------------------------------
 

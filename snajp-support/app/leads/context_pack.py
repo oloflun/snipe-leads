@@ -101,10 +101,29 @@ async def _saljartiklar(storage, tenant_id: str) -> list[dict[str, Any]]:
 
 
 def _saljblock(artiklar: list[dict[str, Any]]) -> str:
-    """Texten är kundens egen och granskad av kunden (som product_marketing)
-    och ramas därför inte in: ramens slumpade id skulle annars bli siffror i
-    grundningsgrindens tillåtna mängd."""
-    return "\n\n".join(f"#### {a['title']}\n{a['content']}" for a in artiklar)
+    """Säljavsnittets text: först det kunden själv skrivit eller godkänt, sedan
+    det som lagts till direkt ur webbplatsen, inramat.
+
+    Kundens egna artiklar och godkända förslag är granskade av kunden (som
+    product_marketing) och står som de är. En artikel med `ursprung =
+    webbplats` har ingen människa läst: texten skrevs av modellen ur en
+    webbsida, och rubriken bär ett produktnamn som kan komma ur sidan. Den
+    stod förut orinramad, så en mening på sidan stod som vilken instruktion
+    som helst i Iris prompt (granskningen 2026-12-05, 2.4). Nu ramas de
+    artiklarna in som opålitligt innehåll (`rama_in_webbfakta`).
+
+    Ramens gräns bär inga siffror: paketet är också grundningsgrindens
+    underlag, och ett slumpat id med siffror hade blivit tillåtna tal. Den är
+    densamma för samma text, så att `for_produkt` kan byta avsnittet på plats."""
+    from .untrusted_content import rama_in_webbfakta
+
+    def rad(a: dict[str, Any]) -> str:
+        return f"#### {a['title']}\n{a['content']}"
+
+    granskade = [rad(a) for a in artiklar if a.get("ursprung") != "webbplats"]
+    ogranskade = [rad(a) for a in artiklar if a.get("ursprung") == "webbplats"]
+    delar = granskade + ([rama_in_webbfakta("\n\n".join(ogranskade))] if ogranskade else [])
+    return "\n\n".join(delar)
 
 
 def galler_produkt(artikel: dict[str, Any], produkt: str, produkter: list[dict[str, str]]) -> bool:
@@ -180,6 +199,12 @@ async def for_produkt(storage, tenant_id: str, context_pack: str, produkt: str |
         logger.warning("Säljfakta för tenant %s gick inte att läsa: avsnittet utelämnas", tenant_id, exc_info=True)
         return context_pack[:plats].removesuffix("\n\n")
 
+    # Leadets produkt som kunden kallar den. Den gamla kedjan skickar
+    # researchens eget namn ("Mobil växel för småföretag"), som annars inte
+    # träffade kundens "Mobil växel" (granskningen 2026-12-05, 2.11).
+    from .produktkalla import matcha
+
+    produkt = matcha(produkt, produkter) or produkt
     kvar = [a for a in artiklar if galler_produkt(a, produkt, produkter)]
     hela = f"{rubrik}\n\n{_saljblock(artiklar)}"
     if artiklar and context_pack[plats:].startswith(hela):

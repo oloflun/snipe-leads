@@ -1656,13 +1656,18 @@ def knyt_produkter(
     from .leads.produktkalla import matcha, produktnyckel
 
     egna = list(produkter or [])
-    bolag = produktnyckel(bolagsnamn)
+    bolag = _bolagsnyckel(bolagsnamn)
     foreslagna: dict[str, dict] = {}
     knutna: list[dict] = []
     for faktum in fakta:
         angiven = str(faktum.get("produkt") or "").strip()
-        produkt: str | None = matcha(angiven, egna)
-        if produkt is None and produktnyckel(angiven) and produktnyckel(angiven) != bolag:
+        # Bolagsnamnet FÖRST (granskningen 2026-12-05, 2.11): heter en produkt
+        # "Nordväxel Mobil" knöts annars företagets egna fakta ("Nordväxel tar
+        # ingen provision") till den produkten, och ett lead för kundens andra
+        # produkt fick dem aldrig.
+        ar_bolaget = bool(bolag) and _bolagsnyckel(angiven) == bolag
+        produkt: str | None = None if ar_bolaget else matcha(angiven, egna)
+        if produkt is None and produktnyckel(angiven) and not ar_bolaget:
             # Samma föreslagna produkt, skriven på ett annat sätt, är samma.
             produkt = matcha(angiven, [p["namn"] for p in foreslagna.values()]) or angiven
             post = foreslagna.setdefault(
@@ -1675,6 +1680,17 @@ def knyt_produkter(
                 post["beskrivning"] = faktum.get("text") or ""
         knutna.append({**faktum, "produkt": produkt})
     return knutna, list(foreslagna.values())[:MAX_FORESLAGNA_PRODUKTER]
+
+
+_BOLAGSFORM = re.compile(r"\s+(?:ab|aktiebolag|hb|handelsbolag|kb|kommanditbolag|ek for|ekonomisk forening)$")
+
+
+def _bolagsnyckel(namn: str) -> str:
+    """Bolagsnamnet för jämförelse, utan bolagsformen: "Nordväxel AB" och
+    "Nordväxel" är samma bolag."""
+    from .leads.produktkalla import produktnyckel
+
+    return _BOLAGSFORM.sub("", produktnyckel(namn))
 
 
 def _samma_citat(a: str, b: str) -> bool:

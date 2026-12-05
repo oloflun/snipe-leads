@@ -268,7 +268,9 @@ PRODUKTER = [{"namn": "Mobil växel", "nytta": ""}, {"namn": "Upphandling av fö
         ("Mobil växel", "Mobil växel"),
         ("mobil-VÄXEL", "Mobil växel"),
         ("Mobil växel, för mindre företag", "Mobil växel"),
-        ("Mobil växel Pro", "Mobil växel"),
+        # En annan produkt, inte en beskrivning av samma (rättning 2.11).
+        ("Mobil växel Pro", None),
+        ("Mobil växel för småföretag", "Mobil växel"),
         ("Upphandling", "Upphandling av företagstelefoni"),
         ("Bredband", None),
         ("", None),
