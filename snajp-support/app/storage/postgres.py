@@ -278,6 +278,14 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision")
 
 
+#: Namnet i create_tenants upsert: kundens sparade namn står kvar, annars det
+#: nya. En konstant utan anroparens värden; satsen byggs aldrig ur indata.
+_NAMN_VID_OMTAG = (
+    "case when coalesce((to_jsonb(ss_tenants) ->> 'namn_fran_kund')::boolean, false) "
+    "then ss_tenants.name else excluded.name end"
+)
+
+
 class PostgresStorage:
     name = "postgres"
 
@@ -343,12 +351,18 @@ class PostgresStorage:
         # kraver_avtal: None utelämnar kolumnen så att databasens standard
         # gäller (true sedan migration 118). Upserten skriver bara name, så en
         # befintlig tenants avtalsgrind ändras aldrig av ett omtag.
+        #
+        # Namnet skrivs INTE över när kunden själv sparat det (namn_fran_kund,
+        # migration 187). Varje ny nyckel går hit med arbetsytans namn, och
+        # kundens företagsnamn i foten blev då "… workspace" igen
+        # (granskningen 2026-12-05). Kolumnen läses ur to_jsonb så att
+        # uppstarten av en ny kund inte faller om migrationen inte körts än.
         async with self.pool.acquire() as conn:
             if kraver_avtal is None:
                 record = await conn.fetchrow(
-                    """
+                    f"""
                     insert into ss_tenants (slug, name) values ($1, $2)
-                    on conflict (slug) do update set name = excluded.name
+                    on conflict (slug) do update set name = {_NAMN_VID_OMTAG}
                     returning *
                     """,
                     slug,
@@ -356,9 +370,9 @@ class PostgresStorage:
                 )
             else:
                 record = await conn.fetchrow(
-                    """
+                    f"""
                     insert into ss_tenants (slug, name, kraver_avtal) values ($1, $2, $3)
-                    on conflict (slug) do update set name = excluded.name
+                    on conflict (slug) do update set name = {_NAMN_VID_OMTAG}
                     returning *
                     """,
                     slug,
@@ -6594,7 +6608,10 @@ class PostgresStorage:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 if namn is not None:
-                    await conn.execute("update ss_tenants set name = $2 where id = $1", tenant_id, namn)
+                    # namn_fran_kund: create_tenant skriver inte över namnet (187).
+                    await conn.execute(
+                        "update ss_tenants set name = $2, namn_fran_kund = true where id = $1", tenant_id, namn
+                    )
                 if kolumner:
                     satta = ", ".join(f"{n} = ${i + 2}" for i, n in enumerate(kolumner))
                     if "policy_url" in kolumner:

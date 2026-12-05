@@ -352,12 +352,18 @@ class MemoryStorage:
         self, *, slug: str, name: str, kraver_avtal: bool | None = None
     ) -> dict[str, Any]:
         for tenant in self.tenants.values():
-            if tenant["slug"] == slug:
+            # `.get`: tester sår kunder direkt i `tenants` utan slug.
+            if tenant.get("slug") == slug:
+                # Som Postgres-upserten: ett omtag skriver namnet, utom när
+                # kunden själv sparat sitt företagsnamn (migration 187).
+                if not tenant.get("namn_fran_kund"):
+                    tenant["name"] = name
                 return tenant
         tenant = {
             "id": str(uuid.uuid4()),
             "slug": slug,
             "name": name,
+            "namn_fran_kund": False,
             "active": True,
             # Speglar kolumnens standard sedan migration 118 (INV-AVTAL-001).
             "kraver_avtal": True if kraver_avtal is None else kraver_avtal,
@@ -4831,6 +4837,8 @@ class MemoryStorage:
         tenant = self.tenants.get(tenant_id)
         if namn is not None and tenant is not None:
             tenant["name"] = namn
+            # Kundens eget namn: create_tenant skriver inte över det (187).
+            tenant["namn_fran_kund"] = True
             for nyckel in self.api_keys.values():
                 if nyckel["tenant_id"] == tenant_id:
                     nyckel["tenant_name"] = namn
