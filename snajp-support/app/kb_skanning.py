@@ -608,16 +608,55 @@ _CELL_TAGGAR = frozenset({"td", "th"})
 # flik två, priset bakom "Vad kostar det?". Bara det som går att känna igen
 # som en flik eller ett block läses. Allt annat dolt (menyer, kakrutor,
 # modaler, fällor för robotar) stryks som förut, och klassfiltret ovan går före.
-_FLIK_ROLLER = frozenset({"tabpanel", "region"})
-_FLIK_KLASS = re.compile(
-    r"(^|[\s_-])(tabs?|tab-?panel|tab-?pane|tab-?content|pane|panel|accordion|collapse|collapsible|"
-    r"toggle|expand\w*|faq)([\s_-]|$)",
-    re.IGNORECASE,
-)
+#
+# Granskningen 2026-12-05 (2.3) visade två hål. Det dolda kändes bara igen på
+# `hidden` och `aria-hidden`, så text bakom `style="display:none"`, `d-none`
+# och `sr-only` lästes som synlig och gick att citera. Och ett dolt element
+# lästes så fort klassnamnet innehöll "panel", "tab" eller "toggle"
+# (`admin-panel`). Nu känns det dolda igen på fler sätt, och en flik eller ett
+# utfällbart block känns bara igen på sina egentliga kännetecken:
+#
+#   - rollen `tabpanel`,
+#   - `aria-labelledby` som pekar på en flik eller en knapp som öppnar något,
+#   - ett id som en flik eller knapp pekar på (`aria-controls`, `data-bs-target`).
+#
+# `<details>` är inte dolt i den här meningen och läses som vanlig text. Det
+# som en stilmall döljer utan någon av markeringarna nedan går inte att se
+# utan en webbläsare, och läses.
+_FLIK_ROLLER = frozenset({"tabpanel"})
 #: Attribut som pekar ut blocket en flik eller knapp öppnar.
 _STYRDA_ID = re.compile(
     r"(?:aria-controls|data-bs-target|data-target)\s*=\s*[\"']([^\"']{1,200})[\"']", re.IGNORECASE
 )
+#: En flik eller en knapp som öppnar något, och dess id: det `aria-labelledby`
+#: på en panel ska peka på.
+_VAXLARTAGG = re.compile(
+    r"<[a-zA-Z][^<>]*\s(?:role\s*=\s*[\"']tab[\"']|aria-controls\s*=|aria-expanded\s*=|"
+    r"data-(?:bs-)?toggle\s*=\s*[\"'](?:tab|pill|collapse)[\"'])[^<>]*>",
+    re.IGNORECASE,
+)
+_ID_ATTRIBUT = re.compile(r"\sid\s*=\s*[\"']([^\"'\s]{1,200})[\"']", re.IGNORECASE)
+#: Klasser som döljer ett element (Bootstrap, Tailwind, WordPress, Bulma).
+_DOLD_KLASS = frozenset(
+    {"d-none", "hidden", "invisible", "sr-only", "visually-hidden", "screen-reader-text", "is-hidden", "u-hidden"}
+)
+#: En klass som visar elementet igen från en viss skärmbredd: `d-none
+#: d-lg-block`, `hidden md:block`. Då är det inte dold text.
+_VISAS_BREDARE = re.compile(
+    r"^(?:d-(?:sm|md|lg|xl|xxl)-|(?:sm|md|lg|xl|2xl):)"
+    r"(?:block|flex|grid|inline|inline-block|inline-flex|table|table-cell|table-row|contents|flow-root|list-item)$"
+)
+_DOLD_STIL = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b", re.IGNORECASE)
+
+
+def _ar_dolt(attrs: dict[str, str | None]) -> bool:
+    """Sant när elementet självt säger att det inte syns."""
+    if "hidden" in attrs or (attrs.get("aria-hidden") or "").lower() == "true":
+        return True
+    if _DOLD_STIL.search(attrs.get("style") or ""):
+        return True
+    klasser = (attrs.get("class") or "").split()
+    return any(k.lower() in _DOLD_KLASS for k in klasser) and not any(_VISAS_BREDARE.match(k.lower()) for k in klasser)
 _VAXLARLAGEN = frozenset({"collapse", "tab", "pill"})
 
 
@@ -637,11 +676,15 @@ class Sida:
 
 
 class _Textplockare(HTMLParser):
-    def __init__(self, bas_url: str, styrda_id: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self, bas_url: str, styrda_id: frozenset[str] = frozenset(), flik_id: frozenset[str] = frozenset()
+    ) -> None:
         super().__init__(convert_charrefs=True)
         self.bas_url = bas_url
         #: Id:n som en flik eller knapp på sidan pekar på (aria-controls).
         self.styrda_id = styrda_id
+        #: Id:n på sidans flikar och knappar som öppnar något.
+        self.flik_id = flik_id
         #: Öppna flikar och knappar som läses som rubrik (taggnamnen).
         self._vaxlare: list[str] = []
         self.delar: list[str] = []
@@ -662,18 +705,19 @@ class _Textplockare(HTMLParser):
             return True
         if _BORT_KLASS.search(f"{attrs.get('class') or ''} {attrs.get('id') or ''}"):
             return True
-        if "hidden" in attrs or (attrs.get("aria-hidden") or "").lower() == "true":
+        if _ar_dolt(attrs):
             return not self._ar_flik_eller_block(attrs)
         return False
 
     def _ar_flik_eller_block(self, attrs: dict[str, str | None]) -> bool:
-        """En dold flikpanel eller ett utfällbart block: rollen, ett id som en
-        flik eller knapp pekar på, eller en klass som säger det."""
+        """En dold flikpanel eller ett utfällbart block, på dess egentliga
+        kännetecken: rollen tabpanel, `aria-labelledby` mot en flik, eller ett
+        id som en flik eller knapp pekar på. Aldrig på klassnamnet."""
         if (attrs.get("role") or "").lower() in _FLIK_ROLLER:
             return True
         if (attrs.get("id") or "") in self.styrda_id:
             return True
-        return bool(_FLIK_KLASS.search(attrs.get("class") or ""))
+        return any(namn in self.flik_id for namn in (attrs.get("aria-labelledby") or "").split())
 
     @staticmethod
     def _ar_vaxlare(tagg: str, attrs: dict[str, str | None]) -> bool:
@@ -782,7 +826,10 @@ def html_till_text(html: str, url: str) -> Sida:
     styrda = frozenset(
         del_.lstrip("#") for traff in _STYRDA_ID.findall(html or "") for del_ in traff.split() if del_.lstrip("#")
     )
-    plockare = _Textplockare(url, styrda)
+    flikar = frozenset(
+        namn for tagg in _VAXLARTAGG.findall(html or "") for namn in _ID_ATTRIBUT.findall(tagg)
+    )
+    plockare = _Textplockare(url, styrda, flikar)
     try:
         plockare.feed(html or "")
         plockare.close()
