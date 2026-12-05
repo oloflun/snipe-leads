@@ -5,9 +5,7 @@ Allt går mot en påhittad hämtare: ingen nätverkstrafik.
 
 from __future__ import annotations
 
-import importlib.util
 import uuid
-from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -213,55 +211,7 @@ def test_tiden_tar_slut_innan_gissningarna():
     assert hamtare.hamtade == [SAJT]
 
 
-# -- Skriptet -------------------------------------------------------------------
-
-
-def _skript():
-    fil = Path(__file__).resolve().parents[3] / "scripts" / "fyll_policylank.py"
-    spec = importlib.util.spec_from_file_location("fyll_policylank", fil)
-    modul = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modul)
-    return modul
-
-
-def test_skriptet_valjer_webbplats_i_ordning():
-    s = _skript()
-    assert s.webbplats_for(skanning="bolaget.se", signatur="annat.se", faktureringsmejl="ekonomi@tredje.se") == "https://bolaget.se"
-    assert s.webbplats_for(skanning=None, signatur="www.annat.se", faktureringsmejl="ekonomi@tredje.se").startswith("https://www.annat.se")
-    assert s.webbplats_for(skanning="", signatur=None, faktureringsmejl="ekonomi@tredje.se") == "https://tredje.se"
-    assert s.webbplats_for(skanning=None, signatur=None, faktureringsmejl="kim@gmail.com") is None
-
-
-class _Markor:
-    """Pekaren skriptet får: raderna i KANDIDATER, och skrivningarna."""
-
-    def __init__(self, rader):
-        self.rader, self.skrivet, self.rowcount = rader, [], 0
-
-    def execute(self, sql, parametrar=None):
-        if "insert into ss_customer_details" in sql:
-            self.skrivet.append(parametrar)
-            self.rowcount = 1
-
-    def fetchall(self):
-        return self.rader
-
-
-def test_skriptet_skriver_bara_med_apply():
-    s = _skript()
-    rader = [
-        ("t1", "kund-aaaa1111", "bolaget.se", None, None),
-        ("t2", "kund-bbbb2222", None, None, "kim@gmail.com"),
-        ("t3", "kund-cccc3333", "tomt.se", None, None),
-    ]
-    sok = {"https://bolaget.se": "https://bolaget.se/integritetspolicy"}.get
-    torr = _Markor(rader)
-    rakning = s.kor(torr, kund=None, apply=False, sok=sok)
-    assert torr.skrivet == [] and rakning == {"utan_webbplats": 1, "ingen_traff": 1, "hittad": 1, "skriven": 0}
-    skarp = _Markor(rader)
-    assert s.kor(skarp, kund=None, apply=True, sok=sok)["skriven"] == 1
-    assert skarp.skrivet == [("t1", "https://bolaget.se/integritetspolicy")]
-    assert "coalesce(ss_customer_details.policy_url, '') = ''" in s.SKRIV
+# Skriptet scripts/fyll_policylank.py prövas i tests/leads/test_fyll_policylank_skript.py.
 
 
 # -- Vägen ----------------------------------------------------------------------
