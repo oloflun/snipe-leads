@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..config import get_settings
-from ..leads import produkter
+from ..leads import produkter, upplagg
 from .deps import kraev_uuid, require_tenant
 from .schemas import SegmentRequest
 
@@ -216,3 +216,160 @@ async def arkivera_produkt(
     if produkt is None:
         raise _fel(*_FINNS_INTE)
     return produkt
+
+
+# -- Uppläggen ----------------------------------------------------------------
+
+
+class UpplaggSkapaRequest(BaseModel):
+    """Ett eget upplägg. Basen och låset väljs aldrig här: A och B föds med produkten."""
+
+    model_config = {"extra": "forbid"}
+
+    namn: str = Field(min_length=1, max_length=upplagg.NAMN_MAX)
+    falt: dict[str, Any] | None = None
+
+
+class UpplaggAndraRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    namn: str | None = Field(default=None, min_length=1, max_length=upplagg.NAMN_MAX)
+    falt: dict[str, Any] | None = None
+
+
+_UPPLAGG_FINNS_INTE = (404, "finns_inte", "Upplägget finns inte.", "The format does not exist.")
+_LAST = (
+    409, "last",
+    "A och B är låsta upplägg. Lägg till ett eget för att ändra något.",
+    "A and B are locked formats. Add your own to change something.",
+)
+_I_TEST = (
+    409, "i_test",
+    "Upplägget ingår i ett test som inte är avslutat. Avsluta testet först, så att mätningen håller.",
+    "The format is part of a test that has not ended. End the test first, so the measurement holds.",
+)
+
+#: Valen som finns, så att gränssnittet inte bär en egen kopia av listorna.
+_VAL = {
+    "langd": [{"varde": langd, "ordtak": tak} for langd, tak in upplagg.LANGDER.items()],
+    "oppning": list(upplagg.OPPNINGAR),
+    "delar": list(upplagg.DELAR),
+    "avslut": list(upplagg.AVSLUT),
+    "amnesrad": list(upplagg.AMNESRADER),
+    "instruktion_max": upplagg.INSTRUKTION_MAX,
+    "forebild_max": upplagg.FOREBILD_MAX,
+    "namn_max": upplagg.NAMN_MAX,
+}
+
+
+async def _kundens_upplagg(storage, tenant_id: str, upplagg_id: str) -> dict[str, Any]:
+    kraev_uuid(upplagg_id, "Upplägget")
+    rad = await storage.hamta_upplagg(tenant_id, upplagg_id)
+    if rad is None:
+        raise _fel(*_UPPLAGG_FINNS_INTE)
+    return rad
+
+
+async def _kraev_andringsbart(storage, tenant_id: str, rad: dict[str, Any]) -> None:
+    """Ett låst upplägg ändras aldrig, och en arm i ett oavslutat test inte förrän testet är slut."""
+    if rad["last"]:
+        raise _fel(*_LAST)
+    test = await storage.oavslutat_test(tenant_id, rad["produkt_id"])
+    if test and any(arm.get("upplagg_id") == rad["id"] for arm in test["armar"]):
+        raise _fel(*_I_TEST)
+
+
+@router.get("/api/leads/produkter/{produkt_id}/upplagg")
+async def lista_upplagg(request: Request, produkt_id: str, tenant: dict = Depends(require_tenant)) -> dict:
+    storage = request.app.state.storage
+    await _kundens_produkt(storage, tenant["tenant_id"], produkt_id)
+    rader = await storage.lista_upplagg(tenant["tenant_id"], produkt_id)
+    return {
+        "upplagg": [upplagg.for_kunden(r) for r in rader],
+        "max_egna": upplagg.MAX_EGNA,
+        "val": _VAL,
+    }
+
+
+@router.post("/api/leads/produkter/{produkt_id}/upplagg", status_code=201)
+async def skapa_upplagg(
+    request: Request,
+    produkt_id: str,
+    payload: UpplaggSkapaRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    storage = request.app.state.storage
+    await _kundens_produkt(storage, tenant["tenant_id"], produkt_id)
+    try:
+        namn = upplagg.validera_namn(payload.namn)
+        falt = upplagg.validera_falt(payload.falt or {})
+    except produkter.Produktfel as fel:
+        raise _produktfel(fel) from None
+    egna = [u for u in await storage.lista_upplagg(tenant["tenant_id"], produkt_id) if not u["last"]]
+    if len(egna) >= upplagg.MAX_EGNA:
+        raise _fel(
+            409, "for_manga",
+            f"En produkt har högst {upplagg.MAX_EGNA} egna upplägg. Arkivera ett för att lägga till ett nytt.",
+            f"A product has at most {upplagg.MAX_EGNA} formats of its own. Archive one to add a new one.",
+        )
+    rad = await storage.skapa_upplagg(tenant["tenant_id"], produkt_id=produkt_id, namn=namn, falt=falt)
+    return upplagg.for_kunden(rad)
+
+
+@router.get("/api/leads/upplagg/{upplagg_id}")
+async def hamta_upplagg(request: Request, upplagg_id: str, tenant: dict = Depends(require_tenant)) -> dict:
+    rad = await _kundens_upplagg(request.app.state.storage, tenant["tenant_id"], upplagg_id)
+    return upplagg.for_kunden(rad)
+
+
+@router.put("/api/leads/upplagg/{upplagg_id}")
+async def andra_upplagg(
+    request: Request,
+    upplagg_id: str,
+    payload: UpplaggAndraRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    storage = request.app.state.storage
+    rad = await _kundens_upplagg(storage, tenant["tenant_id"], upplagg_id)
+    await _kraev_andringsbart(storage, tenant["tenant_id"], rad)
+    nytt: dict[str, Any] = {}
+    try:
+        if payload.namn is not None:
+            nytt["namn"] = upplagg.validera_namn(payload.namn)
+        if payload.falt is not None:
+            nytt["falt"] = upplagg.validera_falt(payload.falt)
+    except produkter.Produktfel as fel:
+        raise _produktfel(fel) from None
+    sparad = await storage.uppdatera_upplagg(tenant["tenant_id"], upplagg_id, **nytt)
+    return upplagg.for_kunden(sparad or rad)
+
+
+@router.delete("/api/leads/upplagg/{upplagg_id}")
+async def arkivera_upplagg(
+    request: Request, upplagg_id: str, tenant: dict = Depends(require_skrivande_tenant)
+) -> dict:
+    """Arkiverar: raden står kvar för trådarna som skrevs i upplägget."""
+    storage = request.app.state.storage
+    rad = await _kundens_upplagg(storage, tenant["tenant_id"], upplagg_id)
+    await _kraev_andringsbart(storage, tenant["tenant_id"], rad)
+    if rad["standard"]:
+        raise _fel(
+            409, "standard",
+            "Det här är produktens standardupplägg. Välj ett annat som standard först.",
+            "This is the product's default format. Choose another one as default first.",
+        )
+    sparad = await storage.uppdatera_upplagg(tenant["tenant_id"], upplagg_id, arkiverad=True)
+    return upplagg.for_kunden(sparad or rad)
+
+
+@router.put("/api/leads/upplagg/{upplagg_id}/standard")
+async def valj_standardupplagg(
+    request: Request, upplagg_id: str, tenant: dict = Depends(require_skrivande_tenant)
+) -> dict:
+    """Upplägget nya utkast för produkten skrivs i när inget test pågår. A och B går att välja."""
+    storage = request.app.state.storage
+    rad = await _kundens_upplagg(storage, tenant["tenant_id"], upplagg_id)
+    sparad = await storage.satt_standardupplagg(tenant["tenant_id"], rad["produkt_id"], upplagg_id)
+    if sparad is None:
+        raise _fel(*_UPPLAGG_FINNS_INTE)
+    return upplagg.for_kunden(sparad)
