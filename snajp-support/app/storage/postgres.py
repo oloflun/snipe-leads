@@ -16,7 +16,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Sequence
 
@@ -99,6 +99,8 @@ _PROSPEKT_LASKOLUMNER = frozenset(
         "jev", "lagesbeskrivning", "signaler", "webbrevision", "arkiverad_at", "synk_andrad_at",
         # Migration 158: påfyllnadens märkning (Antons regel 2026-11-24).
         "pafylld", "pafylld_skal",
+        # Migration 190: efterkontrollens spår (P8).
+        "kontaktspar", "efterkontroll_at",
     }
     | _PROSPEKT_PROFILFALT
 )
@@ -264,7 +266,32 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     på prospects ska behöva läggas till på ETT ställe, inte fyra. Fyra platser
     som måste ändras tillsammans är hur den här buggen såg ut från början.
     """
-    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision")
+    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar")
+
+
+def _utan_nul(varde: Any) -> Any:
+    """NUL-tecknet ur varje sträng: Postgres text och jsonb vägrar det, och en
+    skrapad sida eller en sökträff kan bära det. Minnet släpper igenom det."""
+    if isinstance(varde, str):
+        return varde.replace("\x00", "")
+    if isinstance(varde, dict):
+        return {str(k).replace("\x00", ""): _utan_nul(v) for k, v in varde.items()}
+    if isinstance(varde, (list, tuple)):
+        return [_utan_nul(v) for v in varde]
+    return varde
+
+
+def _spar_json(spar: Any) -> str:
+    """Efterkontrollens spår (migration 190) som jsonb-text, utan NUL."""
+    return json.dumps(_utan_nul(spar), ensure_ascii=False, default=str)
+
+
+#: Kontaktfälten efterkontrollen får skriva på raden (app/leads/efterkontroll.py).
+#: ALLOWLIST: namnen sätts in i SQL:en.
+_EFTERKONTROLL_FALT = ("website", "contact_email", "contact_phone")
+
+#: Ett avslutat ringprospekt kontrolleras inte igen (app/leads/samtal.py:_KLARA).
+_KLARA_STATUSAR = ("lost", "suppressed", "meeting", "won")
 
 
 class PostgresStorage:
@@ -4476,6 +4503,10 @@ class PostgresStorage:
             importkolumner.append(("avtalsslut", "::date", date.fromisoformat(str(falt["avtalsslut"])[:10])))
         if falt.get("extra") is not None:
             importkolumner.append(("extra", "::jsonb", json.dumps(falt["extra"], ensure_ascii=False)))
+        if falt.get("kontaktspar") is not None:
+            # Efterkontrollens spår (migration 190), bara när raden bär ett.
+            importkolumner.append(("kontaktspar", "::jsonb", _spar_json(falt["kontaktspar"])))
+            importkolumner.append(("efterkontroll_at", "::timestamptz", datetime.now(timezone.utc)))
         kolumner = "".join(f", {k}" for k, _, _ in importkolumner)
         platser = "".join(f", ${i}{typ}" for i, (_, typ, _) in enumerate(importkolumner, start=21))
         async with self._scoped(tenant_id) as conn:
@@ -4512,7 +4543,7 @@ class PostgresStorage:
                 json.dumps(falt["webbrevision"]) if falt.get("webbrevision") is not None else None,
                 *(v for _, _, v in importkolumner),
             )
-        return _avkoda_jsonb(_row(record), "webbrevision", "extra")
+        return _avkoda_jsonb(_row(record), "webbrevision", "extra", "kontaktspar")
 
     async def list_lead_list_items(
         self, tenant_id: str, list_id: str, *, med_flyttade: bool = False
@@ -4527,7 +4558,7 @@ class PostgresStorage:
                 list_id,
                 med_flyttade,
             )
-        return [_avkoda_jsonb(_row(r), "utkast", "webbrevision", "kallor", "extra") for r in records]
+        return [_avkoda_jsonb(_row(r), "utkast", "webbrevision", "kallor", "extra", "kontaktspar") for r in records]
 
     async def uppdatera_listrad(self, tenant_id: str, item_id: str, falt: dict[str, Any]) -> None:
         from .base import LISTRAD_JSONB, LISTRAD_UPPDATERBARA
@@ -4548,6 +4579,132 @@ class PostgresStorage:
                 item_id,
                 *valda.values(),
             )
+
+    # -- Efterkontrollen (P8, migration 190) ------------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        if (prospect_id is None) == (item_id is None):
+            raise ValueError("Ange exakt ett av prospect_id och item_id.")
+        tabell = "prospects" if prospect_id else "lead_list_items"
+        rad_id = prospect_id or item_id
+        try:
+            uuid.UUID(str(rad_id))
+        except ValueError:
+            return
+        valda = {
+            f: _utan_nul(str(v)).strip()
+            for f, v in (falt or {}).items()
+            if f in _EFTERKONTROLL_FALT and v not in (None, "") and _utan_nul(str(v)).strip()
+        }
+        # Kontaktfälten fyller bara ett tomt fält (granskningen 2026-12-05):
+        # ringprospektets nummer skrivs aldrig över av svepet.
+        satt = "".join(
+            f", {f} = ${i}" if f == "website" else f", {f} = coalesce(nullif(btrim({f}), ''), ${i})"
+            for i, f in enumerate(valda, start=4)
+        )
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                f"""update {tabell} set kontaktspar = $3::jsonb, efterkontroll_at = now(){satt}
+                     where tenant_id = $1 and id = $2::uuid""",
+                tenant_id,
+                str(rad_id),
+                _spar_json(spar),
+                *valda.values(),
+            )
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        # Rader som är aldrig kontrollerade, eller vars spår ber om ett nytt
+        # försök och som det dagliga svepet skrivit färre än max_dagliga
+        # gånger; skapade inom fönstret (INV-DATA-005); aldrig en enskild
+        # firma (orgnr med månadssiffrorna 01-12, som forfilter.ar_enskild_firma).
+        villkor = """
+                     and {t}.created_at >= $5
+                     and ({t}.kontaktspar is null
+                          or (({t}.kontaktspar ->> 'omprova') = 'true'
+                              and coalesce(({t}.kontaktspar ->> 'dagliga')::int, 0) < $6))
+                     and not coalesce(
+                           length(regexp_replace(coalesce({t}.orgnr, ''), '[^0-9]', '', 'g')) >= 10
+                           and substr(right(regexp_replace({t}.orgnr, '[^0-9]', '', 'g'), 10), 3, 2)
+                               between '01' and '12', false)"""
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                f"""
+                select * from (
+                  select 'prospekt'::text as typ, p.id, p.company_name, p.orgnr, p.ort, p.postnr,
+                         p.website, p.contact_email, p.contact_phone, p.contact_name, p.contact_role,
+                         p.kontaktspar, p.efterkontroll_at, p.created_at
+                    from prospects p
+                   where p.tenant_id = $1 and p.origin = 'ring' and p.arkiverad_at is null
+                     and coalesce(p.status, 'new') <> all($4::text[])
+                     and (p.efterkontroll_at is null or p.efterkontroll_at < $2){villkor.format(t="p")}
+                  union all
+                  select 'listrad'::text, i.id, i.company_name, i.orgnr, i.ort, i.postnr,
+                         i.website, i.contact_email, i.contact_phone, i.contact_name, i.contact_role,
+                         i.kontaktspar, i.efterkontroll_at, i.created_at
+                    from lead_list_items i
+                    join lead_lists l on l.id = i.list_id and l.tenant_id = i.tenant_id
+                   where i.tenant_id = $1 and i.signal in ('listspar', 'ring')
+                     and not coalesce(l.is_test, false)
+                     and coalesce(i.signal_detalj, '') not ilike '%enskild%'
+                     and (i.efterkontroll_at is null or i.efterkontroll_at < $2){villkor.format(t="i")}
+                ) urval
+                order by efterkontroll_at nulls first, created_at, id
+                limit $3
+                """,
+                tenant_id,
+                aldre_an,
+                limit,
+                list(_KLARA_STATUSAR),
+                skapad_efter,
+                max_dagliga,
+            )
+        return [{**_avkoda_jsonb(_row(r), "kontaktspar"), "id": str(r["id"])} for r in records]
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(prospect_id))
+        except ValueError:
+            return None
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """update prospects set origin = $4
+                    where tenant_id = $1 and id = $2::uuid and origin = $3
+                returning *""",
+                tenant_id,
+                str(prospect_id),
+                fran,
+                till,
+            )
+        return _avkoda_prospekt(_row(record)) if record is not None else None
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        async with self._scoped(tenant_id) as conn:
+            antal = await conn.fetchval(
+                """
+                select (select count(*) from prospects
+                         where tenant_id = $1 and efterkontroll_at >= $2 and kontaktspar ->> 'nar' = 'dagligt')
+                     + (select count(*) from lead_list_items
+                         where tenant_id = $1 and efterkontroll_at >= $2 and kontaktspar ->> 'nar' = 'dagligt')
+                """,
+                tenant_id,
+                sedan,
+            )
+        return int(antal or 0)
 
     async def markera_listrad_flyttad(self, tenant_id: str, item_id: str, *, signal_detalj: str) -> None:
         async with self._scoped(tenant_id) as conn:

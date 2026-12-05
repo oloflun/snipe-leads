@@ -354,6 +354,8 @@ def sammanfatta(korning: dict[str, Any]) -> str:
     if f["tak"]:
         text += f", {f['tak']} stoppade av sidtaket (prövas om)"
     text += "."
+    if korning.get("listspar_fel"):
+        text += " Ringlistan och listan över ej kvalificerade gick inte att spara; felet är loggat."
     if korning["levererade"] < korning["mal"] and korning.get("flaskhals"):
         text += f" Det som strypte mest: {korning['flaskhals'].lower()}."
     if korning.get("bred"):
@@ -431,6 +433,8 @@ def sammanfatta_en(korning: dict[str, Any]) -> str:
     if f["tak"]:
         text += f", {f['tak']} stopped by the page limit (retried)"
     text += "."
+    if korning.get("listspar_fel"):
+        text += " The call list and the list of companies not qualified could not be saved; the error has been logged."
     if korning["levererade"] < korning["mal"] and korning.get("flaskhals"):
         text += f" What held it back most: {_skal_en(korning['flaskhals'])}."
     if korning.get("bred"):

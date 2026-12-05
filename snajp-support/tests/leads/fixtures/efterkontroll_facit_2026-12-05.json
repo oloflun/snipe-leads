@@ -1,0 +1,635 @@
+{
+ "beskrivning": "Efterkontrollens facit (P8, 2026-12-05). Påhittade bolag och sidor, utom namnet Svea Elresurser AB och adresserna sveahus.se/elresurser.se ur planen 2026-12-04. Ett bolag per känt mönster. Facit satt av byggaren utifrån sidorna: har bolaget en sajt, vilken, och vilken kontakt. Mäter logiken mot kända mönster, inte träffsäkerheten mot riktiga sajter.",
+ "format": {
+  "kandidat": "kandidaten i körningens form",
+  "register": "vad allabolag och hitta.se ger på org.nr",
+  "sidor": "url -> HTML som en vanlig hämtning ger",
+  "js_sidor": "url -> HTML som hämtningen med JavaScript ger",
+  "levande": "adresser som svarar på HEAD utan att ge text",
+  "sok": "vad sökningen ger, eller saknas",
+  "facit": "webbplats (null = ingen), kontakt (e-post) eller telefon: true, avvecklat, js_sidor (högsta antal sidor med JavaScript, utelämnat = 0)",
+  "omdirigerade": "adresser som svarar på HEAD med en omdirigering till en annan domän"
+ },
+ "bolag": [
+  {
+   "id": "svea_elresurser",
+   "monster": "registrets e-postdomän fälls på namnet; delnamnet bär sajten; mailto utan @",
+   "kandidat": {
+    "company_name": "Svea Elresurser AB",
+    "orgnr": "559900-0101",
+    "ort": "Sundsvall",
+    "postnr": "852 30",
+    "_epost": "info@sveahus.se",
+    "_telefon": "060-12 34 56"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [
+     "info@sveahus.se"
+    ],
+    "telefon": "060-12 34 56"
+   },
+   "sidor": {
+    "https://sveahus.se": "<html><head><title>Sveahus</title></head><body><nav></nav><main><h1>Sveahus</h1><p>Vi bygger trygga hus åt familjer i hela Mellansverige sedan 1998.</p></main><footer></footer></body></html>",
+    "https://elresurser.se": "<html><head><title>Svea Elresurser AB</title></head><body><nav><a href=\"/\">Hem</a> <a href=\"/tjanster\">Tjänster</a> <a href=\"/kontakt\">Kontakt</a></nav><main><h1>Svea Elresurser AB</h1><p>Svea Elresurser AB är din elektriker i Sundsvall. Installation, service och laddboxar.</p></main><footer>Svea Elresurser AB · Storgatan 4 · 852 30 Sundsvall</footer></body></html>",
+    "https://elresurser.se/kontakt": "<html><head><title>Kontakt</title></head><body><nav></nav><main><h1>Kontakt</h1><p>Mejla oss: <a href=\"mailto:sveahus.se\">info@sveahus.se</a></p><p>Telefon 060-12 34 56</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://elresurser.se",
+    "kontakt": "info@sveahus.se"
+   }
+  },
+  {
+   "id": "registrets_hemsida",
+   "monster": "sajten står i allabolag",
+   "kandidat": {
+    "company_name": "Kustens Golv AB",
+    "orgnr": "559900-0202",
+    "ort": "Varberg",
+    "postnr": "432 41"
+   },
+   "register": {
+    "hemsidor": [
+     "www.kustensgolv.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://www.kustensgolv.se": "<html><head><title>Kustens Golv AB</title></head><body><nav><a href=\"/\">Hem</a> <a href=\"/tjanster\">Tjänster</a> <a href=\"/kontakt\">Kontakt</a></nav><main><h1>Kustens Golv AB</h1><p>Golvläggning i Halland. Ring 0340-11 22 33 eller mejla info@kustensgolv.se.</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://www.kustensgolv.se",
+    "kontakt": "info@kustensgolv.se"
+   }
+  },
+  {
+   "id": "epostdoman",
+   "monster": "registrets e-postdomän är sajten, förkortat namn",
+   "kandidat": {
+    "company_name": "Bergslagens VVS-Teknik AB",
+    "orgnr": "559900-0303",
+    "ort": "Lindesberg",
+    "postnr": "711 30",
+    "_epost": "kontor@bvvs.se"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://bvvs.se": "<html><head><title>BVVS</title></head><body><nav><a href=\"/\">Hem</a> <a href=\"/tjanster\">Tjänster</a> <a href=\"/kontakt\">Kontakt</a></nav><main><h1>BVVS</h1><p>Bergslagens VVS-Teknik AB utför VVS-installationer i Lindesberg med omnejd.</p><p>kontor@bvvs.se · 0581-12 12 12</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://bvvs.se",
+    "kontakt": "kontor@bvvs.se"
+   }
+  },
+  {
+   "id": "bindestreck",
+   "monster": "namnet med bindestreck; kontakten bara under /kontakt",
+   "kandidat": {
+    "company_name": "Nordkust Måleri AB",
+    "orgnr": "559900-0404",
+    "ort": "Umeå",
+    "postnr": "903 25"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://nordkust-maleri.se": "<html><head><title>Nordkust Måleri</title></head><body><nav><a href=\"/\">Hem</a> <a href=\"/tjanster\">Tjänster</a> <a href=\"/kontakt\">Kontakt</a></nav><main><h1>Nordkust Måleri</h1><p>Måleri och tapetsering i Umeå.</p></main><footer></footer></body></html>",
+    "https://nordkust-maleri.se/kontakt": "<html><head><title>Kontakta oss</title></head><body><nav></nav><main><h1>Kontakta oss</h1><p>Skriv till hej@nordkust-maleri.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://nordkust-maleri.se",
+    "kontakt": "hej@nordkust-maleri.se"
+   }
+  },
+  {
+   "id": "com",
+   "monster": "hela namnet på .com",
+   "kandidat": {
+    "company_name": "Fjällvind Konsult AB",
+    "orgnr": "559900-0505",
+    "ort": "Östersund",
+    "postnr": "831 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://fjallvindkonsult.com": "<html><head><title>Fjällvind Konsult</title></head><body><nav></nav><main><h1>Fjällvind Konsult</h1><p>Projektledning inom energi från Östersund. Kontakt: anna@fjallvindkonsult.com</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://fjallvindkonsult.com",
+    "kontakt": "anna@fjallvindkonsult.com"
+   }
+  },
+  {
+   "id": "nu",
+   "monster": "hela namnet på .nu",
+   "kandidat": {
+    "company_name": "Ekdalens Trädgård AB",
+    "orgnr": "559900-0606",
+    "ort": "Skövde",
+    "postnr": "541 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://ekdalenstradgard.nu": "<html><head><title>Ekdalens Trädgård</title></head><body><nav></nav><main><h1>Ekdalens Trädgård</h1><p>Trädgårdsskötsel i Skövde och Skaraborg. info@ekdalenstradgard.nu</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://ekdalenstradgard.nu",
+    "kontakt": "info@ekdalenstradgard.nu"
+   }
+  },
+  {
+   "id": "bara_sokningen",
+   "monster": "sajten hittas bara via sökningen; org.nr på sidan",
+   "kandidat": {
+    "company_name": "Hammarby Låsservice AB",
+    "orgnr": "559900-0707",
+    "ort": "Stockholm",
+    "postnr": "120 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sok": "https://hammarbylas.se",
+   "sidor": {
+    "https://hammarbylas.se": "<html><head><title>Hammarby Lås</title></head><body><nav></nav><main><h1>Hammarby Lås</h1><p>Låsöppning dygnet runt i södra Stockholm. order@hammarbylas.se</p></main><footer>Hammarby Låsservice AB · Org.nr 559900-0707</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://hammarbylas.se",
+    "kontakt": "order@hammarbylas.se"
+   }
+  },
+  {
+   "id": "javascript",
+   "monster": "sajten svarar men visar text bara med JavaScript",
+   "kandidat": {
+    "company_name": "Ljusgården Elektriska AB",
+    "orgnr": "559900-0808",
+    "ort": "Växjö",
+    "postnr": "352 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "levande": [
+    "https://ljusgardenelektriska.se"
+   ],
+   "js_sidor": {
+    "https://ljusgardenelektriska.se": "<html><head><title>Ljusgården Elektriska AB</title></head><body><nav></nav><main><h1>Ljusgården Elektriska AB</h1><p>Elinstallationer i Växjö och Kronoberg. Mejla el@ljusgardenelektriska.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://ljusgardenelektriska.se",
+    "kontakt": "el@ljusgardenelektriska.se",
+    "js_sidor": 1
+   }
+  },
+  {
+   "id": "cloudflare",
+   "monster": "adressen skyddad av Cloudflare",
+   "kandidat": {
+    "company_name": "Mälarbygg Entreprenad AB",
+    "orgnr": "559900-0909",
+    "ort": "Västerås",
+    "postnr": "722 15"
+   },
+   "register": {
+    "hemsidor": [
+     "https://malarbygg.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://malarbygg.se": "<html><head><title>Mälarbygg Entreprenad AB</title></head><body><nav></nav><main><h1>Mälarbygg Entreprenad AB</h1><p>Bygg och renovering i Västerås. <a href=\"/cdn-cgi/l/email-protection\" class=\"__cf_email__\" data-cfemail=\"422b2c242d022f232e2330203b25256c3127\">[email&#160;protected]</a></p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://malarbygg.se",
+    "kontakt": "info@malarbygg.se"
+   }
+  },
+  {
+   "id": "registrets_hemsida_dod",
+   "monster": "registrets hemsida svarar inte; hela namnet gissas",
+   "kandidat": {
+    "company_name": "Västkustens Kyl AB",
+    "orgnr": "559900-1010",
+    "ort": "Göteborg",
+    "postnr": "417 05"
+   },
+   "register": {
+    "hemsidor": [
+     "www.vkkyl.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://vastkustenskyl.se": "<html><head><title>Västkustens Kyl AB</title></head><body><nav></nav><main><h1>Västkustens Kyl AB</h1><p>Kyl och värmepumpar i Göteborg. service@vastkustenskyl.se</p></main><footer>Hamngatan 2, 417 05 Göteborg</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://vastkustenskyl.se",
+    "kontakt": "service@vastkustenskyl.se"
+   }
+  },
+  {
+   "id": "bara_telefon",
+   "monster": "sajten har bara ett telefonnummer",
+   "kandidat": {
+    "company_name": "Norrby Smide AB",
+    "orgnr": "559900-1111",
+    "ort": "Borås",
+    "postnr": "504 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://norrbysmide.se": "<html><head><title>Norrby Smide AB</title></head><body><nav></nav><main><h1>Norrby Smide AB</h1><p>Smide och räcken i Borås. Ring oss på 033-12 34 56.</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://norrbysmide.se",
+    "telefon": true,
+    "js_sidor": 1
+   }
+  },
+  {
+   "id": "bolagsform_forst",
+   "monster": "AB först i namnet; org.nr i sidfoten",
+   "kandidat": {
+    "company_name": "AB Ståltornet",
+    "orgnr": "559900-1212",
+    "ort": "Luleå",
+    "postnr": "972 31"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://staltornet.se": "<html><head><title>Ståltornet</title></head><body><nav></nav><main><h1>Ståltornet</h1><p>Stålkonstruktioner i Norrbotten. kontakt@staltornet.se</p></main><footer>Org.nr 559900-1212</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://staltornet.se",
+    "kontakt": "kontakt@staltornet.se"
+   }
+  },
+  {
+   "id": "meny_med_javascript",
+   "monster": "startsidan utan länkar och adress; menyn och kontaktsidan kräver JavaScript",
+   "kandidat": {
+    "company_name": "Kronans Data AB",
+    "orgnr": "559900-1313",
+    "ort": "Kalmar",
+    "postnr": "392 30"
+   },
+   "register": {
+    "hemsidor": [
+     "https://kronansdata.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://kronansdata.se": "<html><head><title>Kronans Data AB</title></head><body><nav></nav><main><h1>Kronans Data AB</h1><p>IT-drift och support för småföretag i Kalmar.</p></main><footer></footer></body></html>"
+   },
+   "js_sidor": {
+    "https://kronansdata.se": "<html><head><title>Kronans Data AB</title></head><body><nav><a href=\"/hem\">Hem</a> <a href=\"/kontakta\">Kontakta oss</a></nav><main><h1>Kronans Data AB</h1><p>IT-drift och support.</p></main><footer></footer></body></html>",
+    "https://kronansdata.se/kontakta": "<html><head><title>Kontakta oss</title></head><body><nav></nav><main><h1>Kontakta oss</h1><p>support@kronansdata.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://kronansdata.se",
+    "kontakt": "support@kronansdata.se",
+    "js_sidor": 2
+   }
+  },
+  {
+   "id": "mailto_utan_at_registret",
+   "monster": "registrets sajt; mailto utan @ i sidfoten",
+   "kandidat": {
+    "company_name": "Österby Plåt AB",
+    "orgnr": "559900-1414",
+    "ort": "Uppsala",
+    "postnr": "753 20"
+   },
+   "register": {
+    "hemsidor": [
+     "osterbyplat.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://osterbyplat.se": "<html><head><title>Österby Plåt AB</title></head><body><nav></nav><main><h1>Österby Plåt AB</h1><p>Plåtslageri i Uppland.</p></main><footer><a href=\"mailto:osterbyplat.se\">info@osterbyplat.se</a></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://osterbyplat.se",
+    "kontakt": "info@osterbyplat.se"
+   }
+  },
+  {
+   "id": "katalogens_epost",
+   "monster": "hitta.se ger bolagets e-post, vars domän är sajten",
+   "kandidat": {
+    "company_name": "Sjöviks Båtservice AB",
+    "orgnr": "559900-1515",
+    "ort": "Norrtälje",
+    "postnr": "761 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [
+     "varv@sjoviksbat.se"
+    ],
+    "telefon": "0176-12 34 56"
+   },
+   "sidor": {
+    "https://sjoviksbat.se": "<html><head><title>Sjöviks Båtservice AB</title></head><body><nav></nav><main><h1>Sjöviks Båtservice AB</h1><p>Vinterförvaring och service i Roslagen. varv@sjoviksbat.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": "https://sjoviksbat.se",
+    "kontakt": "varv@sjoviksbat.se"
+   }
+  },
+  {
+   "id": "namne_annan_ort",
+   "monster": "domänen bär namnet men sajten är en namne i en annan stad",
+   "kandidat": {
+    "company_name": "Lindqvists Bygg AB",
+    "orgnr": "559900-1616",
+    "ort": "Luleå",
+    "postnr": "973 33"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://lindqvistsbygg.se": "<html><head><title>Lindqvists Bygg AB</title></head><body><nav></nav><main><h1>Lindqvists Bygg AB</h1><p>Byggföretaget i Göteborg. info@lindqvistsbygg.se</p></main><footer>Lindqvists Bygg AB, Storgatan 1, 411 01 Göteborg</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "parkerad",
+   "monster": "domänen bär namnet men är parkerad",
+   "kandidat": {
+    "company_name": "Solbacka Fastighetsservice AB",
+    "orgnr": "559900-1717",
+    "ort": "Falun",
+    "postnr": "791 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://solbackafastighetsservice.se": "<html><body><p>Denna domän är parkerad hos Loopia.</p></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "delnamnet_ar_nagon_annans",
+   "monster": "delnamnets domän tillhör ett annat bolag utan bolagets namn",
+   "kandidat": {
+    "company_name": "Brännans Rörteknik AB",
+    "orgnr": "559900-1818",
+    "ort": "Kiruna",
+    "postnr": "981 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://rorteknik.se": "<html><head><title>Rörteknik Väst</title></head><body><nav></nav><main><h1>Rörteknik Väst</h1><p>Din rörmokare. info@rorteknik.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "ingenting",
+   "monster": "inget svarar och sökningen ger inget",
+   "kandidat": {
+    "company_name": "Hagens Åkeri AB",
+    "orgnr": "559900-1919",
+    "ort": "Sollefteå",
+    "postnr": "881 30",
+    "_telefon": "0620-12 34 56"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": "0620-12 34 56"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "privat_epost",
+   "monster": "registret har en privat adress; ingen sajt",
+   "kandidat": {
+    "company_name": "Byns Städ AB",
+    "orgnr": "559900-2020",
+    "ort": "Ljusdal",
+    "postnr": "827 30",
+    "_epost": "byns.stad@gmail.com"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "sokningen_ger_namne",
+   "monster": "sökningen ger ett bolag med samma namn i en annan stad",
+   "kandidat": {
+    "company_name": "Rosendals Bageri AB",
+    "orgnr": "559900-2121",
+    "ort": "Lund",
+    "postnr": "222 21"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sok": "https://rosendalsbageri-stockholm.se",
+   "sidor": {
+    "https://rosendalsbageri-stockholm.se": "<html><head><title>Rosendals Bageri</title></head><body><nav></nav><main><h1>Rosendals Bageri</h1><p>Surdegsbröd på Djurgården.</p></main><footer>Rosendalsvägen 38, 115 21 Stockholm</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "avvecklat",
+   "monster": "registrets sajt säger att verksamheten är avvecklad",
+   "kandidat": {
+    "company_name": "Gamla Verkstan i Mora AB",
+    "orgnr": "559900-2222",
+    "ort": "Mora",
+    "postnr": "792 30"
+   },
+   "register": {
+    "hemsidor": [
+     "gamlaverkstan.se"
+    ],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://gamlaverkstan.se": "<html><body><h1>Gamla Verkstan i Mora AB</h1><p>Verksamheten är avvecklad. Tack alla kunder!</p></body></html>"
+   },
+   "facit": {
+    "webbplats": null,
+    "avvecklat": true
+   }
+  },
+  {
+   "id": "sokningen_ger_annat_varumarke",
+   "monster": "sökningen ger ett varumärke utan namnet i domänen: fälls, som i merinfo._webbplats",
+   "kandidat": {
+    "company_name": "Hammarby Låsjour AB",
+    "orgnr": "559900-2323",
+    "ort": "Stockholm",
+    "postnr": "120 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sok": "https://lasexperten.se",
+   "sidor": {
+    "https://lasexperten.se": "<html><head><title>Låsexperten</title></head><body><nav></nav><main><h1>Låsexperten</h1><p>Låsöppning i södra Stockholm. order@lasexperten.se</p></main><footer>Hammarby Låsjour AB · Org.nr 559900-2323</footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "katalog_via_sokningen",
+   "monster": "sökningen ger en katalogsida med sökväg; katalogens egen adress är aldrig bolagets",
+   "kandidat": {
+    "company_name": "Svea Elteknik AB",
+    "orgnr": "559900-2424",
+    "ort": "Sundsvall",
+    "postnr": "852 30",
+    "_telefon": "060-12 34 57"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": "060-12 34 57"
+   },
+   "sok": "https://www.foretagsfakta.se/svea-elteknik-ab/5599002424",
+   "sidor": {
+    "https://www.foretagsfakta.se/svea-elteknik-ab/5599002424": "<html><head><title>Svea Elteknik AB</title></head><body><nav></nav><main><h1>Svea Elteknik AB</h1><p>Org.nr 559900-2424, Sundsvall</p><a href=\"/kontakt\">Kontakta oss</a><p>Fel uppgifter? Mejla kundservice@foretagsfakta.se</p></main><footer></footer></body></html>",
+    "https://www.foretagsfakta.se/kontakt": "<html><head><title>Kontakta Företagsfakta</title></head><body><nav></nav><main><h1>Kontakta Företagsfakta</h1><p>E-post: kundservice@foretagsfakta.se Telefon: 08-123 45 67</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "namne_com",
+   "monster": "hela namnet på .com är en utländsk namne utan org.nr och utan orten",
+   "kandidat": {
+    "company_name": "Nordkap Moduler AB",
+    "orgnr": "559900-2525",
+    "ort": "Luleå",
+    "postnr": "972 31"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://nordkapmoduler.com": "<html><head><title>Nordkap Moduler AS</title></head><body><nav></nav><main><h1>Nordkap Moduler AS</h1><p>Vi bygger moduler i Tromsø og Alta. Ring oss i dag.</p><p>E-post: post@nordkapmoduler.com</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "tredje_parts_konkurs",
+   "monster": "delnamnets domän är ett annat bolags konkurssida: vårt bolag kastas inte",
+   "kandidat": {
+    "company_name": "Norrlands Elresurser AB",
+    "orgnr": "559900-2626",
+    "ort": "Sundsvall",
+    "postnr": "852 30"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "sidor": {
+    "https://elresurser.se": "<html><head><title>Elresurser i Norden AB</title></head><body><nav></nav><main><h1>Elresurser i Norden AB</h1><p>Bolaget är försatt i konkurs. Kontakta konkursförvaltaren.</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  },
+  {
+   "id": "omdirigerad_gissning",
+   "monster": "gissningen omdirigerar till en koncern; ingen betald sida och ingen koncernadress",
+   "kandidat": {
+    "company_name": "Svea Bygg AB",
+    "orgnr": "559900-2727",
+    "ort": "Umeå",
+    "postnr": "903 25"
+   },
+   "register": {
+    "hemsidor": [],
+    "eposter": [],
+    "telefon": null
+   },
+   "omdirigerade": {
+    "https://sveabygg.se": "https://storkoncernen.se"
+   },
+   "js_sidor": {
+    "https://sveabygg.se": "<html><head><title>Storkoncernen</title></head><body><nav></nav><main><h1>Storkoncernen</h1><p>Vi finns i hela landet. Umeå, Luleå, Malmö.</p><p>E-post: info@storkoncernen.se</p></main><footer></footer></body></html>"
+   },
+   "facit": {
+    "webbplats": null
+   }
+  }
+ ]
+}

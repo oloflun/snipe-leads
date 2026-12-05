@@ -39,6 +39,7 @@ from .api import (
     demoforfragningar,
     drafts,
     drift,
+    efterkontroll,
     felrapporter,
     hjalp,
     inbox,
@@ -494,6 +495,8 @@ app.include_router(kb.router)
 app.include_router(kunskap_v1.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
+# Gör till lead: ett ringbolag blir ett Iris-lead på kundens klick (P8, regel 24).
+app.include_router(efterkontroll.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).

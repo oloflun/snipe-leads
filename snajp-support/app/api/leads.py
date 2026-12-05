@@ -2862,6 +2862,13 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         await storage.spara_bedomning(
             tenant_id, prospect["id"], bedomning={"jev": {"triage": bolag["jev_triage"]}}
         )
+    if isinstance(bolag.get("kontaktspar"), dict):
+        # Efterkontrollens spår (P8, migration 190) följer bolaget till
+        # prospektet. Ett fel här får inte fälla körningen.
+        try:
+            await storage.spara_kontaktspar(tenant_id, prospect_id=prospect["id"], spar=bolag["kontaktspar"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Kontaktspåret kunde inte sparas för %s", prospect["id"])
     if isinstance(bolag.get("webbrevision"), dict) and await webbpool.far_se(storage, tenant_id):
         # Bara hos en kund som får se bedömningen (CLAUDE.md 2026-10-08).
         # Sidbedömningen från en webbpoollista (plan 2026-10-08) följer med,
@@ -3430,6 +3437,10 @@ async def _kor_sokrunda(app_state, tenant: dict, batch_id: str, u: dict) -> dict
         "kandidater": [], "tratt": [], "listspar": [], "webbpool": {}, "utslag": [],
     }
     skrap = sidhamtning.starta(storage, tenant["tenant_id"], tak=u["tak"], webb_tak=u["webb_tak"])
+    # Efterkontrollens betalda steg (P8) delar ett tak per körning, inte per runda.
+    from ..leads import efterkontroll
+
+    skrap.efterkontroll_budget = efterkontroll.budget_for_korning(batch_id)
     fel = None
     try:
         # Sökningen och Jev-triagen loggas som en egen post (Fas 7).
@@ -3493,6 +3504,11 @@ async def _sla_in_sokrunda(app_state, tenant: dict, batch_id: str, rond: dict) -
             k["dubblettrundor"] = int(k.get("dubblettrundor") or 0) + 1
             tmp["rundor"] = int(k.get("rundor") or 0)
     k["rundor"] = max(int(k.get("rundor") or 0), int(tmp["rundor"]))
+    # Efterkontrollen före placeringen räknas här, medan rundans kandidater
+    # finns: motorn tar dem till researchen innan svepet läser körningen.
+    from ..leads import efterkontroll
+
+    efterkontroll.rakna_fore(k, tmp["kandidater"], [*tagna, *tmp["listspar"]])
     # Rundor i rad utan en ny kandidat (korning.TOMMA_RUNDOR): det verkliga
     # slutet på målgruppen, i stället för ett fast antal rundor.
     # En runda där en parallell körning tog alla bolag säger inget om
@@ -3799,6 +3815,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
                             k["vilande"]["skal"])
                 await _spara_listspar(storage, tenant_id, k)
                 _starta_webbpool(storage, tenant_id, k)
+                _starta_efterkontroll(app_state, tenant_id, k, batch_id)
                 k["sammanfattning"] = iris_korning.sammanfatta(k)
                 k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
                 resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
@@ -3809,6 +3826,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Före sammanfattningen: den läser fördelningen listspåret sparade.
         await _spara_listspar(storage, tenant_id, k)
         _starta_webbpool(storage, tenant_id, k)
+        _starta_efterkontroll(app_state, tenant_id, k, batch_id)
         k["sammanfattning"] = iris_korning.sammanfatta(k)
         k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
     resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
@@ -3828,6 +3846,18 @@ def _starta_webbpool(storage, tenant_id: str, k: dict) -> None:
 
         k["webbpool_startad"] = True
         asyncio.create_task(webbpool.efter_korning(storage, dict(k), tenant_id))
+
+
+def _starta_efterkontroll(app_state, tenant_id: str, k: dict, batch_id: str) -> None:
+    """Efterkontrollens svep efter körningen (P8): körningens ring- och ej
+    kvalificerade rader som kontrollen före placeringen inte hann med, med
+    förloppet i `korning.efterkontroll`. En gång per körning; kastar aldrig."""
+    try:
+        from ..leads import efterkontroll
+
+        efterkontroll.starta_efter_korning(app_state, tenant_id, k, batch_id)
+    except Exception:  # noqa: BLE001 — svepet får inte fälla en körning som levererat
+        logger.exception("Efterkontrollens svep kunde inte startas för %s.", batch_id)
 
 
 async def _pafyllnadens_sparrar(storage, tenant_id: str) -> tuple[set[str], set[str]]:
@@ -3990,6 +4020,10 @@ async def _starta_pafyllnad(
 _RINGLISTFALT = (
     "company_name", "website", "ort", "postnr", "orgnr", "contact_name", "contact_role",
     "contact_phone", "contact_level", "signal_detalj", "source_name", "source_url",
+    # Registrets bolags-e-post (P8, merinfo.ringrad): synlig, aldrig ett utskick.
+    "contact_email",
+    # Efterkontrollens spår (P8, migration 190).
+    "kontaktspar",
 )
 
 
@@ -4093,8 +4127,14 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
                 storage, tenant_id, titel="Ej kvalificerade", rader=rader, is_test=is_test
             )
         k["listspar_sparad"] = True
-    except Exception:  # noqa: BLE001
+        k.pop("listspar_fel", None)
+    except Exception as fel:  # noqa: BLE001
+        # Hörs (granskningen av P8, 2026-12-05): loggat som fel och i
+        # körningens rapport (korning.sammanfatta), inte bara i loggen. Ett
+        # fel i add_lead_list_item hamnar här, också en kolumn som saknas
+        # när koden deployats före sin migration.
         logger.exception("Listspåret för körningen gick inte att spara.")
+        k["listspar_fel"] = type(fel).__name__
     k["fordelning"] = fordelning
 
 

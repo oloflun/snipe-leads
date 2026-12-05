@@ -104,6 +104,30 @@ _JSONLD_RE = re.compile(r"""<script\b[^>]*type\s*=\s*["']application/ld\+json["'
 _JSONLD_FALT = re.compile(r""""(email|telephone)"\s*:\s*"([^"]{3,100})\"""", re.I)
 _MAILTO_HREF = re.compile(r"""href\s*=\s*["']mailto:([^"'?>]+)""", re.I)
 _TEL_HREF = re.compile(r"""href\s*=\s*["']tel:([^"'>]+)""", re.I)
+#: mailto-länken med sin länktext, för länkar vars adress saknar @.
+_MAILTO_LANK = re.compile(r"""<a\b[^>]*?href\s*=\s*["']mailto:([^"'?>]*)[^"']*["'][^>]*>(.*?)</a\s*>""", re.S | re.I)
+_ADRESS_I_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def mailto_adresser(html_text: str) -> list[str]:
+    """Adresserna i sidans mailto-länkar. En länk vars adress saknar @ läses
+    ur länktexten (P8, 2026-12-05): Svea Elresurser hade
+    `<a href="mailto:sveahus.se">info@sveahus.se</a>`, och adressen blev
+    `sveahus.se` i Outlook. Bär varken länken eller texten en adress hoppas
+    länken över."""
+    from urllib.parse import unquote
+
+    ut: list[str] = []
+    for adress in _MAILTO_HREF.findall(html_text or ""):
+        if "@" in unquote(adress):
+            ut.append(adress)
+    for adress, text in _MAILTO_LANK.findall(html_text or ""):
+        if "@" in unquote(adress):
+            continue
+        i_texten = _ADRESS_I_TEXT.search(_html.unescape(re.sub(r"<[^>]+>", " ", text)))
+        if i_texten:
+            ut.append(i_texten.group(0))
+    return ut
 
 
 def _cf_avkoda(hexa: str) -> str:
@@ -142,7 +166,7 @@ def kontaktrader_ur_html(html_text: str) -> list[str]:
     for block in _JSONLD_RE.findall(html_text):
         for falt, varde in _JSONLD_FALT.findall(block):
             (epost if falt.lower() == "email" else telefon).append(varde)
-    epost += _MAILTO_HREF.findall(html_text)
+    epost += mailto_adresser(html_text)
     telefon += _TEL_HREF.findall(html_text)
     rader: list[str] = []
     for etikett, varden in (("E-post", epost), ("Telefon", telefon)):

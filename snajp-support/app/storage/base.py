@@ -108,9 +108,11 @@ LISTRAD_UPPDATERBARA = (
     # Migration 108 och 110: Processa om (leads/omprova.py) och kopplingen
     # till radens prospekt.
     "orgnr", "webbniva", "webbrevision", "kallor", "processad_at", "prospect_id",
+    # Migration 190: efterkontrollens spår (P8, app/leads/efterkontroll.py).
+    "kontaktspar", "efterkontroll_at",
 )
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
-LISTRAD_JSONB = ("webbrevision", "kallor")
+LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
@@ -1649,6 +1651,58 @@ class Storage(Protocol):
     async def markera_listrad_flyttad(self, tenant_id: str, item_id: str, *, signal_detalj: str) -> None:
         """Raden blev ett prospekt. Den raderas aldrig (Antons beslut
         2026-10-07) men döljs: `signal='flyttad'` och var den hamnade."""
+        ...
+
+    # -- Efterkontrollen (P8, migration 190) -----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
+        av id:na), `efterkontroll_at = now()`, och de kontaktfält kontrollen
+        hittat. `website` skrivs när ett värde finns (kontrollen prövar
+        radens sajt först och ersätter bara en som fallit); `contact_email`
+        och `contact_phone` fyller bara ett tomt fält, ett befintligt skrivs
+        aldrig över (granskningen 2026-12-05). Ett id i fel form är en rad
+        som inte finns: ingenting skrivs."""
+        ...
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Det dagliga svepets rader: skarpa ringprospekt (inte arkiverade,
+        inte avslutade) och listspårets rader (`signal` listspar eller ring,
+        i en lista som inte är en provkörning), skapade efter `skapad_efter`,
+        aldrig en enskild firma, och kontrollerade före `aldre_an` eller
+        aldrig. Av dem bara (a) rader som aldrig kontrollerats och (b) rader
+        vars spår bär `omprova` (ett betalt steg stängdes av kredit, kvot,
+        tak eller tid) och som det dagliga svepet skrivit färre än
+        `max_dagliga` gånger (`kontaktspar.dagliga`). Ingen periodisk
+        omkontroll: INV-DATA-005, en återkommande teknisk skrivning på gamla
+        rader håller dem vid liv i gallringen. Aldrig kontrollerade först.
+        Varje rad bär `typ` ('prospekt' eller 'listrad') och `id`."""
+        ...
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        """Villkorat byte av `origin`: bara om raden fortfarande har `fran`,
+        i en enda sats (Postgres: update ... where origin = fran returning).
+        Raden efter bytet, eller None när den inte finns eller redan bytts.
+        Två samtidiga klick på Gör till lead får därför ett byte, inte två
+        (granskningen av P8, 2026-12-05)."""
+        ...
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        """Rader det dagliga svepet (`kontaktspar.nar = 'dagligt'`)
+        kontrollerat sedan `sedan`: dagstaket överlever en omstart."""
         ...
 
     async def spara_listutkast(

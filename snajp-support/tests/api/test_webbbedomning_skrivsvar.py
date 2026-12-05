@@ -158,19 +158,22 @@ async def test_webbpoolsradens_skal_och_kalla_gar_inte_ut(monkeypatch):
 
 
 def test_varje_prospektsvar_gar_genom_grinden():
-    """En ny väg som svarar med en prospektrad ska inte kunna glömma grinden."""
-    kalla = (Path(__file__).resolve().parents[2] / "app" / "api" / "leads.py").read_text(encoding="utf-8")
+    """En ny väg som svarar med en prospektrad ska inte kunna glömma grinden,
+    i någon fil under app/api: Gör till lead (api/efterkontroll.py) bar raden
+    ogrindad (granskningen av P8, 2026-12-05)."""
+    api = Path(__file__).resolve().parents[2] / "app" / "api"
     ogrindade = [
-        rad.strip()
-        for rad in kalla.splitlines()
+        f"{fil.name}: {rad.strip()}"
+        for fil in sorted(api.rglob("*.py"))
+        for rad in fil.read_text(encoding="utf-8").splitlines()
         if re.search(r'"prospect":\s', rad)
         and "_utan_dold_bedomning(" not in rad
         and "med_rollflagga(" not in rad
     ]
     assert not ogrindade, (
-        "Prospektsvar utan grind för webbplatsbedömningen i api/leads.py:\n  "
+        "Prospektsvar utan grind för webbplatsbedömningen under app/api:\n  "
         + "\n  ".join(ogrindade)
-        + "\nSvara med `await _utan_dold_bedomning(request, tenant, rad)`."
+        + "\nSvara med `await _utan_dold_bedomning(request, tenant, rad)` (api/leads.py)."
     )
 
 

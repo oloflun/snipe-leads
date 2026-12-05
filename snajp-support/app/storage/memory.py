@@ -3382,6 +3382,10 @@ class MemoryStorage:
             "prospect_id": None,
             "kallor": [],
             "processad_at": None,
+            # Migration 190: efterkontrollens spår, när raden bär ett.
+            "kontaktspar": json.loads(json.dumps(falt["kontaktspar"], default=str))
+            if falt.get("kontaktspar") is not None else None,
+            "efterkontroll_at": _now() if falt.get("kontaktspar") is not None else None,
             "created_at": _now(),
         }
         self.lead_list_items.append(rad)
@@ -3403,6 +3407,107 @@ class MemoryStorage:
         for i in self.lead_list_items:
             if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id:
                 i.update({k: v for k, v in falt.items() if k in LISTRAD_UPPDATERBARA})
+
+    # -- Efterkontrollen (P8, migration 190) ----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        if (prospect_id is None) == (item_id is None):
+            raise ValueError("Ange exakt ett av prospect_id och item_id.")
+        if prospect_id is not None:
+            rader = [p for p in self.prospects.get(tenant_id, []) if str(p["id"]) == str(prospect_id)]
+        else:
+            rader = [i for i in self.lead_list_items if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id]
+        for rad in rader:
+            # JSON-rundan som Postgres: spåret lagras, inte anroparens objekt.
+            rad["kontaktspar"] = json.loads(json.dumps(spar, default=str))
+            rad["efterkontroll_at"] = _now()
+            for f, v in (falt or {}).items():
+                if f in ("website", "contact_email", "contact_phone") and v not in (None, "") and str(v).strip():
+                    if f != "website" and str(rad.get(f) or "").strip():
+                        continue  # fyller bara ett tomt fält
+                    rad[f] = str(v).strip()
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        from ..leads.forfilter import ar_enskild_firma
+
+        def tid_ur(varde: Any) -> datetime | None:
+            if isinstance(varde, str):
+                return datetime.fromisoformat(varde.replace("Z", "+00:00"))
+            return varde
+
+        def due(rad: dict[str, Any]) -> bool:
+            tid = tid_ur(rad.get("efterkontroll_at"))
+            skapad = tid_ur(rad.get("created_at"))
+            if skapad is None or skapad < skapad_efter:
+                return False
+            if ar_enskild_firma(rad.get("orgnr")) or "enskild" in str(rad.get("signal_detalj") or "").casefold():
+                return False
+            spar = rad.get("kontaktspar")
+            if isinstance(spar, dict) and not (
+                spar.get("omprova") and int(spar.get("dagliga") or 0) < max_dagliga
+            ):
+                return False
+            return tid is None or tid < aldre_an
+
+        falt = ("company_name", "orgnr", "ort", "postnr", "website", "contact_email", "contact_phone",
+                "contact_name", "contact_role", "kontaktspar", "efterkontroll_at", "created_at")
+        rader: list[dict[str, Any]] = []
+        for p in self.prospects.get(tenant_id, []):
+            if (
+                p.get("origin") == "ring" and not p.get("arkiverad_at") and due(p)
+                and (p.get("status") or "new") not in ("lost", "suppressed", "meeting", "won")
+            ):
+                rader.append({"typ": "prospekt", "id": str(p["id"]), **{f: p.get(f) for f in falt}})
+        provlistor = {str(lst["id"]) for lst in self.lead_lists.get(tenant_id, []) if lst.get("is_test")}
+        for i in self.lead_list_items:
+            if (
+                i["tenant_id"] == tenant_id and i.get("signal") in ("listspar", "ring")
+                and str(i["list_id"]) not in provlistor and due(i)
+            ):
+                rader.append({"typ": "listrad", "id": str(i["id"]), **{f: i.get(f) for f in falt}})
+
+        def ordning(r: dict[str, Any]) -> tuple:
+            tid = r.get("efterkontroll_at")
+            return (tid is not None, str(tid or ""), str(r.get("created_at") or ""), r["id"])
+
+        return sorted(rader, key=ordning)[:limit]
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        # Kontroll och byte utan await emellan: atomärt i händelseloopen,
+        # som den villkorade satsen i Postgres.
+        for p in self.prospects.get(tenant_id, []):
+            if str(p["id"]) == str(prospect_id):
+                if p.get("origin") != fran:
+                    return None
+                p["origin"] = till
+                return p
+        return None
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        def raknas(rad: dict[str, Any]) -> bool:
+            tid = rad.get("efterkontroll_at")
+            if isinstance(tid, str):
+                tid = datetime.fromisoformat(tid.replace("Z", "+00:00"))
+            return tid is not None and tid >= sedan and (rad.get("kontaktspar") or {}).get("nar") == "dagligt"
+
+        return sum(1 for p in self.prospects.get(tenant_id, []) if raknas(p)) + sum(
+            1 for i in self.lead_list_items if i["tenant_id"] == tenant_id and raknas(i)
+        )
 
     async def satt_listprocessering(self, tenant_id: str, list_id: str, processering: dict[str, Any] | None) -> None:
         for rad in self.lead_lists.get(tenant_id, []):

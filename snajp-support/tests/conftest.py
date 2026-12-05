@@ -74,6 +74,11 @@ def _force_simulation_mode(monkeypatch):
         # Webbpoolen (app/leads/webbpool.py, 2026-10-08) bedömer varje
         # körnings sajter efter körningen. Tom = av. Elfte gången.
         "WEBBPOOL",
+        # Efterkontrollen (app/leads/efterkontroll.py, P8 2026-12-04) gissar
+        # domäner, söker och läser sajter med JavaScript för ring- och ej
+        # kvalificerade bolag. Tom = av; dess tester sätter "1" och ett
+        # påhittat nät.
+        "LEADS_EFTERKONTROLL",
         "TYPESAFE_API_KEY",
         "IRIS_JEV",
         # Vertex-kontot: med JSON-nyckeln i .env tar bolagssökningen
@@ -105,6 +110,25 @@ def _scrapegraph_kredit_noll():
     sidhamtning._KREDIT_SLUT_TILL[0] = 0.0
     yield
     sidhamtning._KREDIT_SLUT_TILL[0] = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _efterkontrollen_nollstalld():
+    """Efterkontrollens sökpaus, dygnsbudget och dagliga spärr gäller hela
+    processen (app/leads/efterkontroll.py): ett test får inte ärva ett annat
+    tests stängda sökning eller förbrukade dygn."""
+    from app.leads import efterkontroll
+
+    def nolla() -> None:
+        efterkontroll._SOK_STANGD_TILL[0] = 0.0
+        efterkontroll._SENAST_DAG[0] = None
+        efterkontroll._DYGNETS_BUDGET.clear()
+        efterkontroll._KORNINGARS_BUDGET.clear()
+        efterkontroll._DAGLIGT[0] = None
+
+    nolla()
+    yield
+    nolla()
 
 
 @pytest.fixture(autouse=True)

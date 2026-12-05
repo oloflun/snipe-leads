@@ -263,8 +263,10 @@ FRITEXT = [
     ("ss_human_reviews", "concat_ws(' ', edited_content, note)"),
     ("ss_decision_log", "detail::text"),
     ("customer_memory", "fakta"),
-    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text)"),
-    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text)"),
+    # kontaktspar (190): efterkontrollens spår, med prövade adresser som inte
+    # blev radens kontakt.
+    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text, kontaktspar::text)"),
+    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text, kontaktspar::text)"),
     ("lead_anteckningar", "text"),
     ("lead_samtal", "anteckning"),
     ("saljlista", "anteckningar"),
