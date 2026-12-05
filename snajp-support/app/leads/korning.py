@@ -158,6 +158,22 @@ async def sokrunda(
         icp, antal, uteslut_namn=uteslut, profil=profil, ring=ring, listspar=listspar, bortval=bortval,
         bred=bool(korning.get("bred")),
     )
+    # Kundens kunder och spärrade bolag (app/leads/upptagna.py, P10): källans
+    # egen sållning jämför namn och organisationsnummer. Här prövas också
+    # domänen, innan bolaget kostar en hämtning eller en Jev-fråga och innan
+    # det läggs i webbpoolen. Ett bolag ur kundlistan ska inte lämna körningen
+    # på någon väg, inte heller som en rad på bolagsnivå.
+    from . import upptagna
+
+    def _fri(rad: dict[str, Any]) -> bool:
+        if not upptagna.upptagen_rad(uteslut, rad):
+            return True
+        korning["tratt"].append({"namn": rad.get("company_name"), "steg": "dubblett",
+                                 "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
+        return False
+
+    listspar[:] = [rad for rad in listspar if _fri(rad)]
+    fynd = [kandidat for kandidat in fynd if _fri(kandidat)]
     # Registrets bortval (filtret och Jev i sources/merinfo.sok) står i
     # tratten, så att nästa runda inte bedömer dem igen: annars började varje
     # runda om på samma fällda bolag och körningen tog slut långt under målet.

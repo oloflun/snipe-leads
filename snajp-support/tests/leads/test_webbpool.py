@@ -349,3 +349,45 @@ def test_varje_kundvag_med_listhuvuden_gar_genom_grinden():
         if "list_lead_list_items(" in kod and fil.name not in bara_internt and "dolj_listrad(" not in kod:
             fel.append(f"{fil.name}: list_lead_list_items utan webbpool.dolj_listrad")
     assert not fel, "; ".join(fel)
+
+
+# -- Mottagarens kundlista (P10, 2026-12-05) ----------------------------------
+
+
+@pytest.mark.anyio
+async def test_mottagarens_kundlista_haller_bolaget_utanfor_veckolistan(pool_pa, monkeypatch):
+    """Webbyråns egna kunder ska inte komma tillbaka som webbleads. Kunden kan
+    stå i webbyråns lista under ett annat namn än registrets: då avgör domänen."""
+    storage = MemoryStorage()
+    kalla = await storage.create_tenant(slug="redovisning", name="Källa")
+    alunix = await storage.create_tenant(slug="alunix", name="Alunix")
+    kunder = await storage.create_lead_list(alunix["id"], titel="Befintliga kunder", icp={}, antal=3, kalla="crm")
+    await storage.add_lead_list_item(alunix["id"], list_id=kunder["id"], company_name="Namnkunden AB")
+    await storage.add_lead_list_item(alunix["id"], list_id=kunder["id"], company_name="Varumärket",
+                                     website="https://www.domankunden.se/start")
+    await storage.add_lead_list_item(alunix["id"], list_id=kunder["id"], company_name="Nummerkunden",
+                                     orgnr="556036-0793")
+
+    k: dict = {}
+    for kand in (
+        {"company_name": "Namnkunden AB", "website": "https://namnkunden.se", "ort": "Göteborg"},
+        {"company_name": "Domänkunden Registernamn AB", "website": "https://domankunden.se", "ort": "Göteborg"},
+        {"company_name": "Helt Annat Namn AB", "orgnr": "5560360793", "website": "https://nummerkunden.se",
+         "ort": "Göteborg"},
+        {"company_name": "Fria Bolaget AB", "website": "https://fria.se", "ort": "Göteborg"},
+    ):
+        korning.pool_in(k, kand)
+
+    async def bedom_en(rad, befintlig=None):
+        return {"webbniva": "akut", "modernitet": 2, "brister": ["Liten text"]}
+
+    monkeypatch.setattr(webbpool, "bedom_en", bedom_en)
+    await webbpool.efter_korning(storage, k, kalla["id"])
+
+    fatt = {i["company_name"] for i in storage.lead_list_items
+            if i["tenant_id"] == alunix["id"] and i["list_id"] != kunder["id"]}
+    assert fatt == {"Fria Bolaget AB"}
+    # Bolagen prövas inte igen i nästa fördelning: de är märkta som fördelade.
+    await webbpool.fordela(storage)
+    assert {i["company_name"] for i in storage.lead_list_items
+            if i["tenant_id"] == alunix["id"] and i["list_id"] != kunder["id"]} == {"Fria Bolaget AB"}
