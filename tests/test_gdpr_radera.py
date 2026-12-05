@@ -53,6 +53,7 @@ UNDANTAG = {
     "webbpool.company_name": "Bolagsnivå utan kontakter (INV-SEC-008).",
     "notification_preferences.email_enabled": "En boolesk inställning, ingen adress.",
     "email_events.generated_email_id": "Främmande nyckel; händelserna hör till generated_emails (MANUELLT), metadata söks med --fritext.",
+    "ss_kb_skanningar.adresser": "Webbadresser till sidor på kundens egen webbplats (Lägg till sida, migration 191), inga personadresser; söks med --fritext.",
 }
 
 
@@ -284,3 +285,20 @@ def test_efterkontrollens_spar_soks_i_fritexten():
                 f"{tabell}.kontaktspar söks inte med --fritext"
             )
     assert {"prospects", "lead_list_items"} <= {t for t, k in TABELLER.items() if "kontaktspar" in k}
+
+
+def test_saljfaktans_citat_soks_i_fritexten():
+    """Migration 191 (P7): säljfakta ur kundens webbplats bär ordagranna citat
+    (belagg), och hämtningens utfall bär kasserade fakta och gamla citat. Ett
+    kundcase eller en kontaktsida kan namnge en person med adress, och ett
+    registerutdrag på adressen ska hitta den."""
+    fritext = dict(gdpr.FRITEXT)
+    for tabell in ("ss_knowledge_base", "ss_kb_forslag"):
+        assert "belagg" in TABELLER[tabell]
+        for kolumn in ("title", "content", "belagg::text"):
+            assert kolumn in fritext.get(tabell, ""), f"{tabell}.{kolumn} söks inte med --fritext"
+    for kolumn in ("adresser", "utfall"):
+        assert kolumn in TABELLER["ss_kb_skanningar"]
+        assert f"{kolumn}::text" in fritext.get("ss_kb_skanningar", ""), (
+            f"ss_kb_skanningar.{kolumn} söks inte med --fritext"
+        )

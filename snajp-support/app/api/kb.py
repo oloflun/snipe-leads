@@ -850,9 +850,14 @@ async def besluta_kb_forslag(
     request: Request, payload: KbForslagBeslutRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:
     """Lägger till eller avvisar utkast. Ett tillagt utkast blir en NY artikel,
-    med samma väg som en handskriven (inbäddning, KB-versionen bumpas). En
-    befintlig artikel ändras aldrig: finns rubriken redan i basen när kunden
-    trycker, hoppas utkastet över och räknas som `fanns_redan`."""
+    med samma väg som en handskriven (inbäddning, KB-versionen bumpas). Finns
+    rubriken redan i basen när kunden trycker, hoppas utkastet över och räknas
+    som `fanns_redan`: kundens egna artiklar ändras aldrig.
+
+    Ett undantag (P7): ett förslag som bär `ersatter_artikel_id` byter texten
+    på den artikeln, på samma id, och bara när artikeln själv kom ur kundens
+    webbplats (`ursprung` satt). Det är det ändrade faktumet kunden såg
+    bredvid det gamla och godkände."""
     from ..cache import versioner
 
     settings = get_settings()

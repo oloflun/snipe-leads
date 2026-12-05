@@ -283,6 +283,13 @@ FRITEXT = [
     ("crm_aktiviteter", "concat_ws(' ', rubrik, text, utfall)"),
     ("crm_uppgifter", "concat_ws(' ', titel, beskrivning)"),
     ("crm_affarer", "extra::text"),
+    # Kunskapsbasen (121, 191): artiklar och förslag ur kundens webbplats.
+    # Säljfakta (P7) bär ordagranna citat ur sidorna (belagg), och hämtningens
+    # utfall bär kasserade fakta och citat som inte längre står kvar. En
+    # kontaktsida eller ett kundcase kan namnge en person med adress.
+    ("ss_knowledge_base", "concat_ws(' ', title, content, belagg::text)"),
+    ("ss_kb_forslag", "concat_ws(' ', title, content, belagg::text)"),
+    ("ss_kb_skanningar", "concat_ws(' ', adresser::text, utfall::text)"),
 ]
 
 #: Tabeller som KAN bära adressen i löptext utan att ha en egen adresskolumn
