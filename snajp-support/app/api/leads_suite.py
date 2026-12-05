@@ -497,7 +497,9 @@ async def importera(request: Request, payload: ImportRequest, tenant: dict = Dep
         mejl = (falt["contact_email"] or "").casefold()
         if not namn:
             skal = "utan_bolag"
-        elif payload.kalla == "import" and upptagna.upptagen(kunder, namn, orgnr):
+        elif payload.kalla == "import" and upptagna.upptagen(
+            kunder, namn, orgnr, webbplats=falt["website"], epost=falt["contact_email"]
+        ):
             skal = "redan_kund"
         elif payload.kalla == "import" and mejl and mejl in sparr:
             skal = "sparrade"
@@ -561,7 +563,7 @@ async def granska_import(request: Request, payload: GranskaRequest, tenant: dict
         namn = (rad.company_name or "").strip() or None
         orgnr = (rad.orgnr or "").strip() or None
         mejl = (rad.contact_email or "").strip().casefold()
-        if upptagna.upptagen(kunder, namn, orgnr):
+        if upptagna.upptagen(kunder, namn, orgnr, epost=mejl or None):
             flagga = "kund"
         elif mejl and mejl in sparr:
             flagga = "sparrad"

@@ -762,7 +762,10 @@ def upptagen_rad(bolag: dict[str, Any]) -> dict[str, Any] | None:
     if bolag.get("relation") in FRIA_RELATIONER and not bolag.get("kontakta_inte"):
         return None
     return {"company_name": bolag["namn"], "orgnr": bolag.get("orgnr"), "kalla": "crm", "list_id": None,
-            "bara_orgnr": bool(bolag.get("orgnr_nyckel"))}
+            "bara_orgnr": bool(bolag.get("orgnr_nyckel")),
+            # Domänen utesluter också (app/leads/upptagna.py, P10): kunden kan stå
+            # under ett annat namn än registrets.
+            "website": bolag.get("doman")}
 
 
 def far_bearbetas(bolag: dict[str, Any]) -> bool:

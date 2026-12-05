@@ -303,3 +303,74 @@ async def test_iris_skapar_aldrig_ett_bolag_som_en_lista_tagit_efter_sokrundan()
         await _fyll_pa(app_state, tenant, batch_id)
     assert not [p for p in await storage.list_prospects(TENANT) if "Listbolaget" in p["company_name"]]
     assert any(t.get("steg") == "dubblett" for t in k["tratt"])
+
+
+# -- Domänen och spärrarna (P10, 2026-12-05) ----------------------------------
+
+
+def test_domannyckeln_ur_webbadress_och_epost_och_aldrig_for_allmanna_domaner():
+    for varde in ("https://www.Kundbolaget.se/om-oss", "kundbolaget.se", "WWW.kundbolaget.se/", "info@kundbolaget.se"):
+        assert upptagna.doman_nyckel(varde) == "doman:kundbolaget.se", varde
+    # En allmän mejldomän, en katalog eller ett socialt medium pekar inte ut ett bolag.
+    for varde in ("anna@gmail.com", "firma@telia.com", "https://www.hitta.se/kund-ab", "facebook.com/kundab",
+                  "https://www.linkedin.com/company/kund", "", None, "inte en adress"):
+        assert upptagna.doman_nyckel(varde) is None, varde
+
+
+async def test_kundlistans_doman_faller_kandidaten_men_ett_leads_doman_gor_det_inte():
+    storage = MemoryStorage()
+    crm = await storage.create_lead_list(TENANT, titel="Kunder", icp={}, antal=1, kalla="crm")
+    # Kunden står i filen under sitt varumärke, utan organisationsnummer.
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Kundvarumärket",
+                                     website="https://www.kundbolaget.se")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Mejlkunden",
+                                     contact_email="vd@mejlkunden.se")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Gmailkunden",
+                                     contact_email="firman@gmail.com")
+    # Ett lead (inte en kund) på en koncerndomän spärrar inte systerbolaget.
+    await storage.create_prospect(TENANT, company_name="Koncernen Syd AB", origin="manual",
+                                  profil={"website": "https://koncernen.se"})
+
+    sedda = await upptagna.hamta(storage, TENANT)
+    assert upptagna.upptagen(sedda, "Kundbolaget Registernamn AB", "5567778888", webbplats="kundbolaget.se")
+    assert upptagna.upptagen(sedda, "Mejlkunden Holding AB", None, webbplats="https://mejlkunden.se/kontakt")
+    assert upptagna.upptagen_rad(sedda, {"company_name": "Annat namn AB", "contact_email": "info@kundbolaget.se"})
+    assert not upptagna.upptagen(sedda, "Främmande AB", None, epost="nagon@gmail.com")
+    assert not upptagna.upptagen(sedda, "Koncernen Norr AB", "5561231234", webbplats="koncernen.se")
+    # Utan webbplats i anropet gäller namn och nummer som förut.
+    assert not upptagna.upptagen(sedda, "Kundbolaget Registernamn AB", "5567778888")
+
+
+async def test_sparrat_organisationsnummer_och_sparrad_doman_ar_upptagna():
+    from app.crm import sparr
+
+    storage = MemoryStorage()
+    await sparr.lagg_till(storage, TENANT, kanal="mejl", slag="orgnr", varde="556036-0793",
+                          orsak="invandning", kalla="app")
+    await sparr.lagg_till(storage, TENANT, kanal="alla", slag="doman", varde="sparrad.se",
+                          orsak="kunden_bad", kalla="app")
+    # En spärr som bara gäller telefon stoppar inte ett mejl, och bolaget får hämtas.
+    await sparr.lagg_till(storage, TENANT, kanal="telefon", slag="orgnr", varde="556016-0680",
+                          orsak="nix", kalla="app")
+    havd, _ = await sparr.lagg_till(storage, TENANT, kanal="mejl", slag="doman", varde="havd.se",
+                                    orsak="annat", kalla="app")
+    await sparr.hav(storage, TENANT, havd["id"])
+
+    sedda = await upptagna.hamta(storage, TENANT)
+    assert upptagna.upptagen(sedda, "Vilket namn som helst AB", "5560360793")
+    assert upptagna.upptagen(sedda, "Spärrade Bolaget AB", None, webbplats="https://sparrad.se")
+    assert not upptagna.upptagen(sedda, "Telefonspärrat AB", "5560160680")
+    assert not upptagna.upptagen(sedda, "Hävda Bolaget AB", None, webbplats="havd.se")
+    # En annan kund bär inte spärrarna.
+    andra = await upptagna.hamta(storage, "00000000-0000-4000-a000-0000000000ff")
+    assert not upptagna.upptagen(andra, "Vilket namn som helst AB", "5560360793")
+
+
+async def test_crm_bolagets_doman_faller_kandidaten():
+    from app.crm import lagring
+
+    storage = MemoryStorage()
+    await lagring.skapa_post(storage, TENANT, "bolag", {"namn": "Kunden i CRM", "namnnyckel": "kunden i crm",
+                                                         "relation": "kund", "doman": "crmkunden.se"})
+    sedda = await upptagna.hamta(storage, TENANT)
+    assert upptagna.upptagen(sedda, "Helt annat registernamn AB", "5569990000", webbplats="www.crmkunden.se")

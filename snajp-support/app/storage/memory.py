@@ -3433,7 +3433,8 @@ class MemoryStorage:
         crm = {r["id"] for r in self.lead_lists.get(tenant_id, []) if r.get("kalla") == "crm"}
         return [
             *(
-                {"company_name": p.get("company_name"), "orgnr": p.get("orgnr"), "kalla": "lead", "list_id": None}
+                {"company_name": p.get("company_name"), "orgnr": p.get("orgnr"), "kalla": "lead", "list_id": None,
+                 "website": None, "contact_email": None}
                 for p in self.prospects.get(tenant_id, [])
             ),
             *(
@@ -3442,6 +3443,9 @@ class MemoryStorage:
                     "orgnr": i.get("orgnr"),
                     "kalla": "crm" if i["list_id"] in crm else "lead",
                     "list_id": i["list_id"],
+                    # Bara för kundlistans rader, som i PostgresStorage.
+                    "website": i.get("website") if i["list_id"] in crm else None,
+                    "contact_email": i.get("contact_email") if i["list_id"] in crm else None,
                 }
                 for i in self.lead_list_items
                 if i["tenant_id"] == tenant_id

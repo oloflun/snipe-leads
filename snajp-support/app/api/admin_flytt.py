@@ -629,7 +629,7 @@ async def _importera_lista(storage, tenant_id: str, post: dict[str, Any], fran: 
     rader: list[dict[str, Any]] = []
     upptagna_bort = 0
     for rad in post.get("rader") or []:
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        if upptagna.upptagen_rad(sedda, rad):
             upptagna_bort += 1
             continue
         sedda |= upptagna.bolagsnycklar([rad])

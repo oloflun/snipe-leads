@@ -2966,7 +2966,7 @@ async def _samla_korningens_prospekt(
             if forfiltrera(profil, bolag, exclude_domains=sok_icp.get("exclude_domains")):
                 continue
             # Sista kontrollen före skrivningen, se _fyll_pa.
-            if upptagna.upptagen(await upptagna.hamta(storage, tenant_id), bolag.get("company_name"), bolag.get("orgnr")):
+            if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id), bolag):
                 continue
             skapade.append(await _skapa_prospekt_ur_kandidat(storage, tenant_id, bolag, origin_fynd))
 
@@ -3726,9 +3726,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Sista kontrollen mot listorna (Antons krav 2026-10-06): mängden
         # lästes när sökrundan började, och ett listbygge som körts sedan dess
         # kan ha tagit samma bolag. Läses om precis före skrivningen.
-        if upptagna.upptagen(
-            await upptagna.hamta(storage, tenant_id), kandidat.get("company_name"), kandidat.get("orgnr")
-        ):
+        if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id), kandidat):
             k["tratt"].append({"namn": kandidat.get("company_name"), "steg": "dubblett",
                                "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
             continue
@@ -4063,7 +4061,7 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
             if spar == "prova_om":
                 fordelning["tak" if rad.get("tak") else "prova_om"] += 1
                 continue
-            if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+            if upptagna.upptagen_rad(sedda, rad):
                 continue
             sedda |= upptagna.bolagsnycklar([rad])
             if spar == "ring":
@@ -5958,7 +5956,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         if traffar is None:
             async with samla_anrop(storage, tenant_id, input_text="listsökning"):
                 traffar = await hitta_bolag(icp, int(lista["antal"]), uteslut_namn=uteslut)
-        traffar = [t for t in traffar if not upptagna.upptagen(uteslut, t.get("company_name"), t.get("orgnr"))]
+        traffar = [t for t in traffar if not upptagna.upptagen_rad(uteslut, t)]
         rader: list[dict] = []
         geografi = (icp.get("geography") or [None])[0] if isinstance(icp.get("geography"), list) else icp.get("geography")
         for traff in traffar:
@@ -6010,7 +6008,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         sista = await upptagna.hamta(storage, tenant_id)
         unika: list[dict] = []
         for traff in rader:
-            if upptagna.upptagen(sista, traff.get("company_name"), traff.get("orgnr")):
+            if upptagna.upptagen_rad(sista, traff):
                 continue
             sista |= upptagna.bolagsnycklar([traff])
             unika.append(traff)

@@ -382,7 +382,8 @@ async def _lagg_i_lista(storage: Any, tenant: dict[str, Any], rader: list[dict[s
     sedda = await upptagna.hamta(storage, tenant_id)
     nya = []
     for rad in rader:
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        # Också på domänen (P10): mottagarens kund kan heta något annat i registret.
+        if upptagna.upptagen_rad(sedda, rad) or upptagna.upptagen(sedda, None, None, webbplats=rad.get("doman")):
             continue
         sedda |= upptagna.bolagsnycklar([rad])
         nya.append(rad)

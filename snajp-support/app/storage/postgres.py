@@ -4573,11 +4573,16 @@ class PostgresStorage:
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                """select company_name, orgnr, 'lead' as kalla, null::uuid as list_id
+                # Webbplats och mejl följer bara med för kundlistans rader: domänen
+                # utesluter för kundens kunder, aldrig för leads (upptagna.py, P10).
+                """select company_name, orgnr, 'lead' as kalla, null::uuid as list_id,
+                          null::text as website, null::text as contact_email
                      from prospects where tenant_id = $1
                    union
                    select i.company_name, i.orgnr,
-                          case when l.kalla = 'crm' then 'crm' else 'lead' end, i.list_id
+                          case when l.kalla = 'crm' then 'crm' else 'lead' end, i.list_id,
+                          case when l.kalla = 'crm' then i.website end,
+                          case when l.kalla = 'crm' then i.contact_email end
                      from lead_list_items i join lead_lists l on l.id = i.list_id
                     where i.tenant_id = $1""",
                 tenant_id,

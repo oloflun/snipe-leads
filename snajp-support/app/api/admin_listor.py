@@ -78,7 +78,7 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
     rader: list[dict[str, Any]] = []
     upptagna_bort = 0
     for rad in await storage.list_lead_list_items(str(fran["id"]), list_id):
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        if upptagna.upptagen_rad(sedda, rad):
             upptagna_bort += 1
             continue
         # Samma bolag två gånger i källistan blir en rad hos mottagaren.
