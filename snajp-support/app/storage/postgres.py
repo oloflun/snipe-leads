@@ -38,6 +38,9 @@ from .base import (
     AKTIVA_MOTESLAGEN,
     KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
+    PRODUKTFALT,
+    TESTSTATUS,
+    UPPLAGGSFALT,
     kontrollera_kalenderkoppling,
     kontrollera_kalenderutskick,
     bk_belopp,
@@ -165,6 +168,38 @@ def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
         elif key == "sentiment" and value is not None:
             data[key] = float(value)
     return data
+
+
+#: jsonb-kolumnerna i produkternas tabeller (migration 195). asyncpg lämnar
+#: jsonb som text utan en registrerad kodare.
+_PRODUKT_JSON = ("lankar", "malgrupp")
+_UPPLAGG_JSON = ("falt", "exempel")
+_TEST_JSON = ("armar",)
+
+
+def _jsonrad(record: asyncpg.Record | None, jsonfalt: tuple[str, ...]) -> dict[str, Any] | None:
+    """`_row` med jsonb-kolumnerna avkodade."""
+    rad = _row(record)
+    if rad is None:
+        return None
+    for falt in jsonfalt:
+        if isinstance(rad.get(falt), str):
+            rad[falt] = json.loads(rad[falt])
+    return rad
+
+
+def _satt_sats(falt: dict[str, Any], jsonfalt: tuple[str, ...]) -> tuple[str, list[Any]]:
+    """`kolumn = $n, ` för varje fält, från $3 (efter tenant_id och id), och
+    värdena i samma ordning. Kolumnnamnen kommer ur en fast lista hos anroparen."""
+    delar, varden = [], []
+    for plats, (kolumn, varde) in enumerate(falt.items(), start=3):
+        if kolumn in jsonfalt:
+            delar.append(f"{kolumn} = ${plats}::jsonb, ")
+            varden.append(None if varde is None else json.dumps(varde, ensure_ascii=False, default=str))
+        else:
+            delar.append(f"{kolumn} = ${plats}, ")
+            varden.append(varde)
+    return "".join(delar), varden
 
 
 def _forslag_rad(record: asyncpg.Record) -> dict[str, Any]:
@@ -1941,7 +1976,7 @@ class PostgresStorage:
     #: suppressed = avregistrering, replied = fråga/invändning).
     _TRADUTFALL = """
         with tradar as (
-          select o.name as nyckel, t.struktur,
+          select o.name as nyckel, t.struktur, t.test_id, t.test_arm,
             exists (select 1 from outreach_messages m
                     where m.tenant_id = t.tenant_id and m.thread_id = t.id
                       and m.direction = 'outbound') as utkast,
@@ -1964,6 +1999,9 @@ class PostgresStorage:
             (exists (select 1 from lead_samtal s
                      where s.tenant_id = t.tenant_id and s.prospect_id = t.prospect_id
                        and s.utfall = 'mote')
+             or exists (select 1 from lead_moten lm
+                        where lm.tenant_id = t.tenant_id and lm.prospect_id = t.prospect_id
+                          and lm.lage in ('bekraftad', 'inbjuden', 'accepterad', 'genomford'))
              or exists (select 1 from prospect_status_logg l
                         where l.tenant_id = t.tenant_id and l.prospect_id = t.prospect_id
                           and l.created_at >= t.created_at
@@ -1992,18 +2030,18 @@ class PostgresStorage:
                count(*) filter (where skickat and klick) as klick,
                count(*) filter (where skickat and besok) as besok
         from tradar
-        where {grupp} is not null
+        where {grupp} is not null {filter}
         group by {grupp}
     """
 
     async def erbjudande_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
-            records = await conn.fetch(self._TRADUTFALL.format(grupp="nyckel"), tenant_id)
+            records = await conn.fetch(self._TRADUTFALL.format(grupp="nyckel", filter=""), tenant_id)
         return [_row(r) for r in records]
 
     async def struktur_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
-            records = await conn.fetch(self._TRADUTFALL.format(grupp="struktur"), tenant_id)
+            records = await conn.fetch(self._TRADUTFALL.format(grupp="struktur", filter=""), tenant_id)
         return [_row(r) for r in records]
 
     async def markera_uppfoljningsstopp(
@@ -2055,6 +2093,325 @@ class PostgresStorage:
                 thread_id,
                 struktur,
             )
+
+    async def satt_trad_upplagg(
+        self,
+        tenant_id: str,
+        thread_id: str,
+        *,
+        upplagg_id: str,
+        test_id: str | None = None,
+        test_arm: str | None = None,
+    ) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set upplagg_id = $3, test_id = $4, test_arm = $5 "
+                "where tenant_id = $1 and id = $2 and upplagg_id is null",
+                tenant_id,
+                thread_id,
+                upplagg_id,
+                test_id,
+                test_arm,
+            )
+
+    async def satt_prospekt_produkt(
+        self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
+    ) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update prospects set produkt_id = $3 "
+                "where tenant_id = $1 and id = $2 and (not $4 or produkt_id is null)",
+                tenant_id,
+                prospect_id,
+                produkt_id,
+                bara_tom,
+            )
+
+    async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                self._TRADUTFALL.format(grupp="test_arm", filter="and test_id = $2::uuid"), tenant_id, test_id
+            )
+        return [_row(r) for r in records]
+
+    # -- Produkter, upplägg och test (migration 195) -------------------------
+
+    async def lista_produkter(
+        self, tenant_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from leads_produkter where tenant_id = $1 and ($2 or not arkiverad) "
+                "order by ordning, created_at",
+                tenant_id,
+                med_arkiverade,
+            )
+        return [_jsonrad(r, _PRODUKT_JSON) for r in records]
+
+    async def hamta_produkt(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from leads_produkter where tenant_id = $1 and id = $2", tenant_id, produkt_id
+            )
+        return _jsonrad(record, _PRODUKT_JSON)
+
+    async def skapa_produkt(
+        self,
+        tenant_id: str,
+        *,
+        namn: str,
+        nytta: str = "",
+        instruktion: str = "",
+        lankar: list[dict[str, Any]] | None = None,
+        malgrupp: dict[str, Any] | None = None,
+        ordning: int | None = None,
+    ) -> dict[str, Any]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                record = await conn.fetchrow(
+                    """
+                    insert into leads_produkter (tenant_id, namn, nytta, instruktion, lankar, malgrupp, ordning)
+                    values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, coalesce($7::integer, (
+                      select max(ordning) + 1 from leads_produkter where tenant_id = $1
+                    ), 0))
+                    returning *
+                    """,
+                    tenant_id,
+                    namn.strip(),
+                    nytta,
+                    instruktion,
+                    json.dumps(lankar or [], ensure_ascii=False),
+                    json.dumps(malgrupp or {}, ensure_ascii=False),
+                    ordning,
+                )
+        except asyncpg.UniqueViolationError:
+            raise ValueError("namn_upptaget") from None
+        return _jsonrad(record, _PRODUKT_JSON)
+
+    async def uppdatera_produkt(
+        self, tenant_id: str, produkt_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        okanda = set(falt) - set(PRODUKTFALT)
+        if okanda:
+            raise ValueError(f"Okända produktfält: {sorted(okanda)}")
+        if "namn" in falt:
+            falt["namn"] = str(falt["namn"]).strip()
+        satt, varden = _satt_sats(falt, _PRODUKT_JSON)
+        try:
+            async with self._scoped(tenant_id) as conn:
+                record = await conn.fetchrow(
+                    f"update leads_produkter set {satt} updated_at = now() "
+                    "where tenant_id = $1 and id = $2 returning *",
+                    tenant_id,
+                    produkt_id,
+                    *varden,
+                )
+        except asyncpg.UniqueViolationError:
+            raise ValueError("namn_upptaget") from None
+        return _jsonrad(record, _PRODUKT_JSON)
+
+    async def ordna_produkter(self, tenant_id: str, ids: list[str]) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update leads_produkter p set ordning = (o.plats - 1)::integer
+                  from unnest($2::uuid[]) with ordinality as o(id, plats)
+                 where p.tenant_id = $1 and p.id = o.id
+                """,
+                tenant_id,
+                [str(i) for i in ids],
+            )
+
+    async def lista_upplagg(
+        self, tenant_id: str, produkt_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from leads_upplagg where tenant_id = $1 and produkt_id = $2 "
+                "and ($3 or not arkiverad) order by created_at, id",
+                tenant_id,
+                produkt_id,
+                med_arkiverade,
+            )
+        return [_jsonrad(r, _UPPLAGG_JSON) for r in records]
+
+    async def hamta_upplagg(self, tenant_id: str, upplagg_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from leads_upplagg where tenant_id = $1 and id = $2", tenant_id, upplagg_id
+            )
+        return _jsonrad(record, _UPPLAGG_JSON)
+
+    async def skapa_upplagg(
+        self,
+        tenant_id: str,
+        *,
+        produkt_id: str,
+        namn: str,
+        bas: str = "eget",
+        falt: dict[str, Any] | None = None,
+        last: bool = False,
+        standard: bool = False,
+    ) -> dict[str, Any]:
+        if last != (bas in ("a", "b")):
+            raise ValueError("last_fel")
+        try:
+            async with self._scoped(tenant_id) as conn:
+                # Främmande nyckeln prövas utan radnivåskyddet: produkten ska
+                # vara kundens egen, så den läses med skyddet först.
+                finns = await conn.fetchval(
+                    "select 1 from leads_produkter where tenant_id = $1 and id = $2", tenant_id, produkt_id
+                )
+                if not finns:
+                    raise ValueError("produkt_saknas")
+                if standard:
+                    await conn.execute(
+                        "update leads_upplagg set standard = false "
+                        "where tenant_id = $1 and produkt_id = $2 and standard",
+                        tenant_id,
+                        produkt_id,
+                    )
+                record = await conn.fetchrow(
+                    """
+                    insert into leads_upplagg (tenant_id, produkt_id, namn, bas, falt, last, standard)
+                    values ($1, $2, $3, $4, $5::jsonb, $6, $7)
+                    returning *
+                    """,
+                    tenant_id,
+                    produkt_id,
+                    namn.strip(),
+                    bas,
+                    json.dumps(falt or {}, ensure_ascii=False),
+                    last,
+                    standard,
+                )
+        except asyncpg.UniqueViolationError:
+            raise ValueError("last_finns") from None
+        return _jsonrad(record, _UPPLAGG_JSON)
+
+    async def uppdatera_upplagg(
+        self, tenant_id: str, upplagg_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        okanda = set(falt) - set(UPPLAGGSFALT)
+        if okanda:
+            raise ValueError(f"Okända uppläggsfält: {sorted(okanda)}")
+        if "namn" in falt:
+            falt["namn"] = str(falt["namn"]).strip()
+        satt, varden = _satt_sats(falt, _UPPLAGG_JSON)
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                f"update leads_upplagg set {satt} updated_at = now() "
+                "where tenant_id = $1 and id = $2 returning *",
+                tenant_id,
+                upplagg_id,
+                *varden,
+            )
+        return _jsonrad(record, _UPPLAGG_JSON)
+
+    async def satt_standardupplagg(
+        self, tenant_id: str, produkt_id: str, upplagg_id: str
+    ) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            finns = await conn.fetchval(
+                "select 1 from leads_upplagg where tenant_id = $1 and produkt_id = $2 and id = $3 "
+                "and not arkiverad",
+                tenant_id,
+                produkt_id,
+                upplagg_id,
+            )
+            if not finns:
+                return None
+            # Två satser: det unika indexet tål inte två standard ens ett ögonblick.
+            await conn.execute(
+                "update leads_upplagg set standard = false "
+                "where tenant_id = $1 and produkt_id = $2 and standard and id <> $3",
+                tenant_id,
+                produkt_id,
+                upplagg_id,
+            )
+            record = await conn.fetchrow(
+                "update leads_upplagg set standard = true, updated_at = now() "
+                "where tenant_id = $1 and id = $2 returning *",
+                tenant_id,
+                upplagg_id,
+            )
+        return _jsonrad(record, _UPPLAGG_JSON)
+
+    async def lista_tester(self, tenant_id: str, produkt_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from leads_tester where tenant_id = $1 and produkt_id = $2 "
+                "order by created_at desc, id",
+                tenant_id,
+                produkt_id,
+            )
+        return [_jsonrad(r, _TEST_JSON) for r in records]
+
+    async def hamta_test(self, tenant_id: str, test_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from leads_tester where tenant_id = $1 and id = $2", tenant_id, test_id
+            )
+        return _jsonrad(record, _TEST_JSON)
+
+    async def aktivt_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from leads_tester where tenant_id = $1 and produkt_id = $2 and status = 'aktivt'",
+                tenant_id,
+                produkt_id,
+            )
+        return _jsonrad(record, _TEST_JSON)
+
+    async def oavslutat_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "select * from leads_tester where tenant_id = $1 and produkt_id = $2 and status <> 'avslutat'",
+                tenant_id,
+                produkt_id,
+            )
+        return _jsonrad(record, _TEST_JSON)
+
+    async def skapa_test(
+        self, tenant_id: str, *, produkt_id: str, armar: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                finns = await conn.fetchval(
+                    "select 1 from leads_produkter where tenant_id = $1 and id = $2", tenant_id, produkt_id
+                )
+                if not finns:
+                    raise ValueError("produkt_saknas")
+                record = await conn.fetchrow(
+                    "insert into leads_tester (tenant_id, produkt_id, armar) values ($1, $2, $3::jsonb) "
+                    "returning *",
+                    tenant_id,
+                    produkt_id,
+                    json.dumps(armar, ensure_ascii=False),
+                )
+        except asyncpg.UniqueViolationError:
+            raise ValueError("test_finns") from None
+        return _jsonrad(record, _TEST_JSON)
+
+    async def satt_teststatus(
+        self, tenant_id: str, test_id: str, status: str
+    ) -> dict[str, Any] | None:
+        if status not in TESTSTATUS:
+            raise ValueError(f"Okänd teststatus: {status}")
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """
+                update leads_tester
+                   set status = $3::text, updated_at = now(),
+                       avslutat_at = case when $3::text = 'avslutat' then now() end
+                 where tenant_id = $1 and id = $2 and status <> 'avslutat'
+                returning *
+                """,
+                tenant_id,
+                test_id,
+                status,
+            )
+        return _jsonrad(record, _TEST_JSON)
 
     async def demolanktoken(
         self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"

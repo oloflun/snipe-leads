@@ -38,6 +38,9 @@ from .base import (
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
     BOKADE_MOTESLAGEN,
+    PRODUKTFALT,
+    TESTSTATUS,
+    UPPLAGGSFALT,
     KALENDERLEVERANTORER,
     MOTESTID_LAGEN,
     kontrollera_kalenderkoppling,
@@ -244,6 +247,10 @@ class MemoryStorage:
         self.lead_handelser: list[dict[str, Any]] = []
         # Mötet som post och förhandlingen om tid (migration 179).
         self.lead_moten: list[dict[str, Any]] = []
+        # Migration 195: produkter, upplägg och test.
+        self.leads_produkter: list[dict[str, Any]] = []
+        self.leads_upplagg: list[dict[str, Any]] = []
+        self.leads_tester: list[dict[str, Any]] = []
         self.lead_mote_tider: list[dict[str, Any]] = []
         # Kalenderkopplingen (migration 181) och sändkön för kalenderinbjudningar (182).
         self.kalenderkopplingar: list[dict[str, Any]] = []
@@ -1409,6 +1416,10 @@ class MemoryStorage:
         logg = [r for r in self.prospect_status_logg if r["tenant_id"] == tenant_id]
         moten = {
             r["prospect_id"] for r in self.lead_samtal if r["tenant_id"] == tenant_id and r["utfall"] == "mote"
+        } | {
+            # Ett bokat möte i mötesregistret (migration 195, se base.py).
+            m["prospect_id"] for m in self.lead_moten
+            if m["tenant_id"] == tenant_id and m["lage"] in BOKADE_MOTESLAGEN
         }
         lankar = {
             d["thread_id"]: d
@@ -1483,6 +1494,255 @@ class MemoryStorage:
         thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
         if thread is not None and not thread.get("struktur"):
             thread["struktur"] = struktur
+
+    async def satt_trad_upplagg(
+        self,
+        tenant_id: str,
+        thread_id: str,
+        *,
+        upplagg_id: str,
+        test_id: str | None = None,
+        test_arm: str | None = None,
+    ) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is not None and not thread.get("upplagg_id"):
+            thread.update(upplagg_id=upplagg_id, test_id=test_id, test_arm=test_arm)
+
+    async def satt_prospekt_produkt(
+        self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
+    ) -> None:
+        prospekt = next((p for p in self.prospects.get(tenant_id, []) if p["id"] == prospect_id), None)
+        if prospekt is not None and not (bara_tom and prospekt.get("produkt_id")):
+            prospekt["produkt_id"] = produkt_id
+
+    async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
+        return self._tradutfall(
+            tenant_id, lambda t: t.get("test_arm") if t.get("test_id") == test_id else None
+        )
+
+    # -- Produkter, upplägg och test (migration 195) -------------------------
+
+    def _produkt(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        return next(
+            (p for p in self.leads_produkter if p["tenant_id"] == tenant_id and p["id"] == produkt_id), None
+        )
+
+    def _namn_upptaget(self, tenant_id: str, namn: str, *, utom: str | None = None) -> bool:
+        return any(
+            p["tenant_id"] == tenant_id and not p["arkiverad"] and p["id"] != utom
+            and p["namn"].lower() == namn.lower()
+            for p in self.leads_produkter
+        )
+
+    async def lista_produkter(
+        self, tenant_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        rader = [
+            p for p in self.leads_produkter
+            if p["tenant_id"] == tenant_id and (med_arkiverade or not p["arkiverad"])
+        ]
+        return copy.deepcopy(sorted(rader, key=lambda p: p["ordning"]))
+
+    async def hamta_produkt(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(self._produkt(tenant_id, produkt_id))
+
+    async def skapa_produkt(
+        self,
+        tenant_id: str,
+        *,
+        namn: str,
+        nytta: str = "",
+        instruktion: str = "",
+        lankar: list[dict[str, Any]] | None = None,
+        malgrupp: dict[str, Any] | None = None,
+        ordning: int | None = None,
+    ) -> dict[str, Any]:
+        namn = namn.strip()
+        if self._namn_upptaget(tenant_id, namn):
+            raise ValueError("namn_upptaget")
+        if ordning is None:
+            egna = [p["ordning"] for p in self.leads_produkter if p["tenant_id"] == tenant_id]
+            ordning = max(egna) + 1 if egna else 0
+        rad = {
+            "id": str(uuid.uuid4()),
+            "tenant_id": tenant_id,
+            "namn": namn,
+            "nytta": nytta,
+            "instruktion": instruktion,
+            "lankar": copy.deepcopy(lankar or []),
+            "malgrupp": copy.deepcopy(malgrupp or {}),
+            "avsandare_id": None,
+            "ordning": ordning,
+            "arkiverad": False,
+            "created_at": _now(),
+            "updated_at": _now(),
+        }
+        self.leads_produkter.append(rad)
+        return copy.deepcopy(rad)
+
+    async def uppdatera_produkt(
+        self, tenant_id: str, produkt_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        okanda = set(falt) - set(PRODUKTFALT)
+        if okanda:
+            raise ValueError(f"Okända produktfält: {sorted(okanda)}")
+        rad = self._produkt(tenant_id, produkt_id)
+        if rad is None:
+            return None
+        ny = {**rad, **copy.deepcopy(falt)}
+        if "namn" in falt:
+            ny["namn"] = str(falt["namn"]).strip()
+        if not ny["arkiverad"] and self._namn_upptaget(tenant_id, ny["namn"], utom=produkt_id):
+            raise ValueError("namn_upptaget")
+        rad.update(ny, updated_at=_now())
+        return copy.deepcopy(rad)
+
+    async def ordna_produkter(self, tenant_id: str, ids: list[str]) -> None:
+        for plats, produkt_id in enumerate(ids):
+            rad = self._produkt(tenant_id, str(produkt_id))
+            if rad is not None:
+                rad["ordning"] = plats
+
+    def _upplagg(self, tenant_id: str, upplagg_id: str) -> dict[str, Any] | None:
+        return next(
+            (u for u in self.leads_upplagg if u["tenant_id"] == tenant_id and u["id"] == upplagg_id), None
+        )
+
+    async def lista_upplagg(
+        self, tenant_id: str, produkt_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        return copy.deepcopy([
+            u for u in self.leads_upplagg
+            if u["tenant_id"] == tenant_id and u["produkt_id"] == produkt_id
+            and (med_arkiverade or not u["arkiverad"])
+        ])
+
+    async def hamta_upplagg(self, tenant_id: str, upplagg_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(self._upplagg(tenant_id, upplagg_id))
+
+    async def skapa_upplagg(
+        self,
+        tenant_id: str,
+        *,
+        produkt_id: str,
+        namn: str,
+        bas: str = "eget",
+        falt: dict[str, Any] | None = None,
+        last: bool = False,
+        standard: bool = False,
+    ) -> dict[str, Any]:
+        if last != (bas in ("a", "b")):
+            raise ValueError("last_fel")
+        if self._produkt(tenant_id, produkt_id) is None:
+            raise ValueError("produkt_saknas")
+        if last and any(u["produkt_id"] == produkt_id and u["bas"] == bas and u["last"] for u in self.leads_upplagg):
+            raise ValueError("last_finns")
+        if standard:
+            for u in self.leads_upplagg:
+                if u["produkt_id"] == produkt_id:
+                    u["standard"] = False
+        rad = {
+            "id": str(uuid.uuid4()),
+            "tenant_id": tenant_id,
+            "produkt_id": produkt_id,
+            "namn": namn.strip(),
+            "bas": bas,
+            "falt": copy.deepcopy(falt or {}),
+            "last": last,
+            "standard": standard,
+            "arkiverad": False,
+            "exempel": None,
+            "created_at": _now(),
+            "updated_at": _now(),
+        }
+        self.leads_upplagg.append(rad)
+        return copy.deepcopy(rad)
+
+    async def uppdatera_upplagg(
+        self, tenant_id: str, upplagg_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        okanda = set(falt) - set(UPPLAGGSFALT)
+        if okanda:
+            raise ValueError(f"Okända uppläggsfält: {sorted(okanda)}")
+        rad = self._upplagg(tenant_id, upplagg_id)
+        if rad is None:
+            return None
+        rad.update(copy.deepcopy(falt), updated_at=_now())
+        if "namn" in falt:
+            rad["namn"] = str(falt["namn"]).strip()
+        return copy.deepcopy(rad)
+
+    async def satt_standardupplagg(
+        self, tenant_id: str, produkt_id: str, upplagg_id: str
+    ) -> dict[str, Any] | None:
+        rad = self._upplagg(tenant_id, upplagg_id)
+        if rad is None or rad["produkt_id"] != produkt_id or rad["arkiverad"]:
+            return None
+        for u in self.leads_upplagg:
+            if u["produkt_id"] == produkt_id:
+                u["standard"] = u["id"] == upplagg_id
+        return copy.deepcopy(rad)
+
+    def _tester(self, tenant_id: str, produkt_id: str) -> list[dict[str, Any]]:
+        # Nyast först; listan fylls på i skapelseordning.
+        return [
+            t for t in reversed(self.leads_tester)
+            if t["tenant_id"] == tenant_id and t["produkt_id"] == produkt_id
+        ]
+
+    async def lista_tester(self, tenant_id: str, produkt_id: str) -> list[dict[str, Any]]:
+        return copy.deepcopy(self._tester(tenant_id, produkt_id))
+
+    async def hamta_test(self, tenant_id: str, test_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(next(
+            (t for t in self.leads_tester if t["tenant_id"] == tenant_id and t["id"] == test_id), None
+        ))
+
+    async def aktivt_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(next(
+            (t for t in self._tester(tenant_id, produkt_id) if t["status"] == "aktivt"), None
+        ))
+
+    async def oavslutat_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(next(
+            (t for t in self._tester(tenant_id, produkt_id) if t["status"] != "avslutat"), None
+        ))
+
+    async def skapa_test(
+        self, tenant_id: str, *, produkt_id: str, armar: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        if self._produkt(tenant_id, produkt_id) is None:
+            raise ValueError("produkt_saknas")
+        if any(t["status"] != "avslutat" for t in self._tester(tenant_id, produkt_id)):
+            raise ValueError("test_finns")
+        rad = {
+            "id": str(uuid.uuid4()),
+            "tenant_id": tenant_id,
+            "produkt_id": produkt_id,
+            "armar": copy.deepcopy(armar),
+            "status": "aktivt",
+            "created_at": _now(),
+            "updated_at": _now(),
+            "avslutat_at": None,
+        }
+        self.leads_tester.append(rad)
+        return copy.deepcopy(rad)
+
+    async def satt_teststatus(
+        self, tenant_id: str, test_id: str, status: str
+    ) -> dict[str, Any] | None:
+        if status not in TESTSTATUS:
+            raise ValueError(f"Okänd teststatus: {status}")
+        rad = next(
+            (t for t in self.leads_tester if t["tenant_id"] == tenant_id and t["id"] == test_id), None
+        )
+        # Ett avslutat test väcks inte: armarna ska inte fyllas på i efterhand.
+        if rad is None or rad["status"] == "avslutat":
+            return None
+        rad.update(status=status, updated_at=_now())
+        if status == "avslutat":
+            rad["avslutat_at"] = _now()
+        return copy.deepcopy(rad)
 
     async def demolanktoken(
         self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"

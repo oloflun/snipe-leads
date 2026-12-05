@@ -1863,6 +1863,144 @@ class Storage(Protocol):
         tomt värde: ett omskrivet första mejl ska inte byta arm."""
         ...
 
+    async def satt_trad_upplagg(
+        self,
+        tenant_id: str,
+        thread_id: str,
+        *,
+        upplagg_id: str,
+        test_id: str | None = None,
+        test_arm: str | None = None,
+    ) -> None:
+        """Trådens upplägg (migration 195), och armen i testet när upplägget
+        lottades av ett. Satt av första mejlet och skriver bara över ett tomt
+        värde, som `satt_trad_struktur`: ett omskrivet första mejl byter inte arm."""
+        ...
+
+    async def satt_prospekt_produkt(
+        self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
+    ) -> None:
+        """Vilken produkt leadet hör till (`prospects.produkt_id`). Med
+        `bara_tom` behåller ett lead som redan har en produkt sin."""
+        ...
+
+    async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
+        """Samma räkning som `erbjudande_utfall`, grupperad på trådens arm
+        (`outreach_threads.test_arm`) och bara för trådar i testet `test_id`."""
+        ...
+
+    # -- Produkter, upplägg och test (migration 195) -------------------------
+    #
+    # Raderna är kundens inställningar. Lagringen håller isoleringen och
+    # tabellens egna regler (ett namn per kund, ett låst upplägg per bas, ett
+    # standardupplägg och ett oavslutat test per produkt); vad ett fält får
+    # innehålla avgörs i app/leads/produkter.py, upplagg.py och upplaggstest.py.
+    # Fel som anroparen ska kunna svara på är ValueError med en kod:
+    # namn_upptaget, produkt_saknas, last_fel, last_finns, test_finns.
+
+    async def lista_produkter(
+        self, tenant_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        """Kundens produkter i kundens ordning (`ordning`, sedan skapelsetid)."""
+        ...
+
+    async def hamta_produkt(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def skapa_produkt(
+        self,
+        tenant_id: str,
+        *,
+        namn: str,
+        nytta: str = "",
+        instruktion: str = "",
+        lankar: list[dict[str, Any]] | None = None,
+        malgrupp: dict[str, Any] | None = None,
+        ordning: int | None = None,
+    ) -> dict[str, Any]:
+        """Ny produkt. Utan `ordning` hamnar den sist. Ett namn som en av
+        kundens oarkiverade produkter redan bär (versaler räknas inte) ger
+        ValueError("namn_upptaget")."""
+        ...
+
+    async def uppdatera_produkt(
+        self, tenant_id: str, produkt_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        """Ändrar fälten i `PRODUKTFALT`. None när produkten inte är kundens."""
+        ...
+
+    async def ordna_produkter(self, tenant_id: str, ids: list[str]) -> None:
+        """Sätter ordningen efter listan. Id:n som inte är kundens hoppas över."""
+        ...
+
+    async def lista_upplagg(
+        self, tenant_id: str, produkt_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        """Produktens upplägg i skapelseordning (de låsta A och B först)."""
+        ...
+
+    async def hamta_upplagg(self, tenant_id: str, upplagg_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def skapa_upplagg(
+        self,
+        tenant_id: str,
+        *,
+        produkt_id: str,
+        namn: str,
+        bas: str = "eget",
+        falt: dict[str, Any] | None = None,
+        last: bool = False,
+        standard: bool = False,
+    ) -> dict[str, Any]:
+        """Nytt upplägg. Låst är precis baserna "a" och "b" (annars
+        ValueError("last_fel")), ett per bas och produkt ("last_finns"), och
+        produkten ska vara kundens ("produkt_saknas"). Med `standard` lämnar
+        produktens tidigare standardupplägg platsen."""
+        ...
+
+    async def uppdatera_upplagg(
+        self, tenant_id: str, upplagg_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        """Ändrar fälten i `UPPLAGGSFALT`. None när upplägget inte är kundens."""
+        ...
+
+    async def satt_standardupplagg(
+        self, tenant_id: str, produkt_id: str, upplagg_id: str
+    ) -> dict[str, Any] | None:
+        """Gör upplägget till produktens standard. None när det inte är
+        produktens eget eller är arkiverat."""
+        ...
+
+    async def lista_tester(self, tenant_id: str, produkt_id: str) -> list[dict[str, Any]]:
+        """Produktens test, nyast först."""
+        ...
+
+    async def hamta_test(self, tenant_id: str, test_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def aktivt_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        """Testet som lottar nya trådar (status aktivt), om produkten har ett."""
+        ...
+
+    async def oavslutat_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        """Produktens aktiva eller pausade test: det som spärrar ett nytt."""
+        ...
+
+    async def skapa_test(
+        self, tenant_id: str, *, produkt_id: str, armar: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Nytt aktivt test. ValueError("test_finns") när produkten har ett
+        oavslutat, "produkt_saknas" när produkten inte är kundens."""
+        ...
+
+    async def satt_teststatus(
+        self, tenant_id: str, test_id: str, status: str
+    ) -> dict[str, Any] | None:
+        """Pausar, återupptar eller avslutar testet (`TESTSTATUS`). Ett avslutat
+        test väcks inte: None då, och när testet inte är kundens."""
+        ...
+
     async def demolanktoken(
         self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
     ) -> str:
@@ -3128,6 +3266,11 @@ MOTESLAGEN = (
 AKTIVA_MOTESLAGEN = ("forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "utan_tid")
 #: Lägen där tiden är bestämd: mötet räknas som bokat.
 BOKADE_MOTESLAGEN = ("bekraftad", "inbjuden", "accepterad", "genomford")
+
+#: Fälten `uppdatera_produkt` och `uppdatera_upplagg` får ändra (migration 195).
+PRODUKTFALT = ("namn", "nytta", "instruktion", "lankar", "malgrupp", "avsandare_id", "ordning", "arkiverad")
+UPPLAGGSFALT = ("namn", "falt", "arkiverad", "exempel")
+TESTSTATUS = ("aktivt", "pausat", "avslutat")
 MOTESFORMER = ("teams", "meet", "telefon", "besok", "lank", "oklar")
 BEKRAFTELSESATT = ("exakt_tid", "fonster", "prospektets_inbjudan", "manuell")
 MOTESTID_RIKTNINGAR = ("prospektet", "vi")

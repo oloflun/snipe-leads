@@ -271,6 +271,8 @@ FRITEXT = [
     ("demo_requests", "meddelande"),
     ("leads_sidcache", "innehall"),
     ("prompt_lager", "text"),
+    # Mejluppläggen (195): kundens egen instruktion och förebild, och provutkastets text.
+    ("leads_upplagg", "concat_ws(' ', falt::text, exempel::text)"),
     # Snajp CRM (160): kundens egna fält, och fältvärden som synken inte kunde tolka.
     ("crm_bolag", "extra::text"),
     ("crm_personer", "extra::text"),
