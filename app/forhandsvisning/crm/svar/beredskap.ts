@@ -231,7 +231,7 @@ function beredskap(ko: boolean): Beredskap {
               "Leadsmejlen har ingen signatur. De slutar med texten och foten. Ett namn och ett telefonnummer under texten gör det lättare att svara.",
               "Your lead emails have no signature. They end with the text and the footer. A name and a phone number below the text make it easier to reply."
             ),
-        atgard: { etikett: L("Lägg till en signatur", "Add a signature"), sektion: "iris", flik: "utskick", ankare: "iris-signatur" }
+        atgard: { etikett: L("Lägg in signaturen", "Add the signature"), sektion: "iris", flik: "utskick", ankare: "iris-signatur" }
       },
       ko
     ),
@@ -242,7 +242,7 @@ function beredskap(ko: boolean): Beredskap {
           uppfyllt: false,
           rubrik: L("Autopiloten", "The autopilot"),
           lage: L("Autopiloten är av. Iris kör när ni startar en körning.", "The autopilot is off. Iris runs when you start a run."),
-          atgard: { etikett: L("Autopiloten", "The autopilot"), sektion: "iris", flik: "automation", ankare: "iris-autopilot" }
+          atgard: { etikett: L("Autopilotens inställning", "Autopilot setting"), sektion: "iris", flik: "automation", ankare: null }
         },
         ko
       ),
