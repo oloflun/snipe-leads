@@ -81,6 +81,21 @@ class HamtningsFel(RuntimeError):
     """Nätverksfel eller timeout. Skiljt från ett HTTP-svar med felkod."""
 
 
+class TidenUte(HamtningsFel):
+    """Hela hämtningens tid är slut (inte bara en sidas). Genomsökningen
+    slutar hämta och redovisar resten som inte hunna med."""
+
+
+#: En sida får ta så här länge, allt inräknat: uppslagning, anslutning, varje
+#: steg i en omdirigering och hela kroppen. httpx tidsgräns gäller varje
+#: läsning för sig, så en server som droppar en byte i taget höll annars sidan
+#: öppen tills 8 MB var lästa (granskningen 2026-12-05, 2.7).
+SIDA_MAX_SEKUNDER = 20.0
+#: Och hela hämtningen (alla sidor) så här länge. Fyrtio sidor med en sekund
+#: emellan tar under två minuter på en frisk sajt.
+HAMTNING_MAX_SEKUNDER = 300.0
+
+
 class HttpxHamtare:
     """Den riktiga hämtaren. Synkron med flit: sidorna hämtas ändå en i taget
     med fördröjning emellan, och asynkronitet hade bara dolt den ordningen."""
@@ -98,13 +113,15 @@ class HttpxHamtare:
     def hamta(self, url: str) -> Svar:
         try:
             with self._klient.stream("GET", url) as svar:
-                return _las_svar(svar)
+                return _las_svar(svar, slut=time.monotonic() + SIDA_MAX_SEKUNDER)
         except self._httpx.HTTPError as fel:
             raise HamtningsFel(type(fel).__name__) from fel
 
 
-def _las_svar(svar) -> Svar:
-    """Kroppen upp till MAX_SVARSBYTES, avkodad."""
+def _las_svar(svar, *, slut: float | None = None, url: str | None = None) -> Svar:
+    """Kroppen upp till MAX_SVARSBYTES, avkodad. `slut` är sidans klocka
+    (time.monotonic): går den ut medan kroppen läses avbryts hämtningen.
+    `url` är sidans adress när anslutningen gick till en IP-adress."""
     delar: list[bytes] = []
     storlek = 0
     for bit in svar.iter_bytes():
@@ -112,14 +129,53 @@ def _las_svar(svar) -> Svar:
         storlek += len(bit)
         if storlek >= MAX_SVARSBYTES:
             break
+        if slut is not None and time.monotonic() >= slut:
+            raise HamtningsFel("sidan tog för lång tid att hämta")
     rått = b"".join(delar)[:MAX_SVARSBYTES]
     kodning = svar.encoding or "utf-8"
     return Svar(
         status=svar.status_code,
-        url=str(svar.url),
+        url=url or str(svar.url),
         content_type=svar.headers.get("content-type", ""),
         text=rått.decode(kodning, errors="replace"),
     )
+
+
+def _ip_adress(vard: str):
+    """Värden som IP-adress, eller None när den är ett namn. Bara den vanliga
+    skrivningen: "127.1" och "2130706433" är namn här och går till
+    uppslagningen, som löser upp dem till det de är."""
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(vard.strip("[]"))
+    except ValueError:
+        return None
+
+
+def _ar_global(adress: str) -> bool:
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(adress.split("%")[0])
+    except ValueError:
+        return False
+    mappad = getattr(ip, "ipv4_mapped", None)
+    return (mappad or ip).is_global
+
+
+def vardens_adresser(vard: str) -> list[str]:
+    """Adresserna värden löser upp till, uppslagna EN gång. Tom lista när
+    uppslagningen faller. En IP-adress i adressen är sin egen adress."""
+    import socket
+
+    ip = _ip_adress(vard)
+    if ip is not None:
+        return [str(ip)]
+    try:
+        return list(dict.fromkeys(info[4][0] for info in socket.getaddrinfo(vard, None)))
+    except (socket.gaierror, UnicodeError, ValueError, OSError):
+        return []
 
 
 def ar_publik_vard(url: str) -> bool:
@@ -129,52 +185,122 @@ def ar_publik_vard(url: str) -> bool:
     utan den här kontrollen är det en SSRF-yta: "169.254.169.254" och
     "postgres.railway.internal" har båda punkter och klarar
     `webbplats_ar_bolagets`. Varje upplöst adress måste vara global.
-    """
-    import ipaddress
-    import socket
 
+    Det här är förhandskontrollen i API:t (ett tidigt och begripligt nej).
+    Skyddet vid själva hämtningen är `PublikHamtare`, som slår upp en gång
+    till och ansluter till just den adress den prövade.
+    """
     host = urlparse(url if "://" in url else "https://" + url).hostname
     if not host:
         return False
-    try:
-        adresser = {info[4][0] for info in socket.getaddrinfo(host, None)}
-    except (socket.gaierror, UnicodeError, ValueError):
-        return False
-    try:
-        return bool(adresser) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in adresser)
-    except ValueError:
-        return False
+    adresser = vardens_adresser(host)
+    return bool(adresser) and all(_ar_global(a) for a in adresser)
 
 
 class PublikHamtare(HttpxHamtare):
     """HttpxHamtare för appens skanning: följer omdirigeringar SJÄLV, högst
-    fem steg, och kontrollerar att varje steg går till en publik adress.
-    httpx egna `follow_redirects` hade hämtat en omdirigering till en intern
-    adress innan någon hann fråga."""
+    fem steg, och ansluter i varje steg till en adress den själv har prövat.
+
+    DNS-ombindning (granskningen 2026-12-05, 2.6): förut prövades värdnamnet
+    med en uppslagning, och httpx slog sedan upp det en gång till när den
+    anslöt. En namnserver som svarar publikt första gången och internt andra
+    gången fick oss att hämta den interna tjänsten. Nu slås värden upp EN
+    gång per steg, varje adress prövas, och anslutningen går till den prövade
+    IP-adressen. Värdnamnet står i Host-huvudet, och för https i TLS: SNI och
+    certifikatkontrollen gäller värdnamnet (httpcore: `sni_hostname`), så ett
+    certifikat för ett annat namn fäller hämtningen som förut.
+
+    Anslutningar återanvänds inte: en hållen anslutning till en IP-adress
+    hade annars kunnat bära nästa värdnamn på samma adress utan en ny
+    certifikatkontroll. Miljöns proxyinställningar läses inte: genom en proxy
+    går anslutningen inte till adressen som prövades.
+
+    `max_sekunder` är hela hämtningens klocka. När den gått ut kastar varje
+    ny hämtning `TidenUte`.
+    """
 
     MAX_OMDIRIGERINGAR = 5
+    #: Högst så många av värdens adresser prövas när anslutningen faller.
+    MAX_ADRESSFORSOK = 3
+    #: httpx `verify`. Bara testerna byter den (ett eget certifikat på loopback).
+    VERIFIERA: object = True
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._klient = self._httpx.Client(
-            timeout=self._httpx.Timeout(10.0, connect=5.0),
+    def __init__(self, *, max_sekunder: float | None = None) -> None:
+        import httpx
+
+        self._httpx = httpx
+        self._klient = httpx.Client(
+            timeout=httpx.Timeout(10.0, connect=5.0),
             follow_redirects=False,
+            verify=self.VERIFIERA,
+            trust_env=False,
+            limits=httpx.Limits(max_keepalive_connections=0),
             headers={"user-agent": USER_AGENT, "accept": "text/html,text/plain;q=0.9,*/*;q=0.1"},
         )
+        self._slut = None if max_sekunder is None else time.monotonic() + max_sekunder
+
+    def _far_anslutas(self, adress: str) -> bool:
+        """Sant för en adress hämtaren får ansluta till: bara globala."""
+        return _ar_global(adress)
 
     def hamta(self, url: str) -> Svar:
+        sidslut = time.monotonic() + SIDA_MAX_SEKUNDER
         for _ in range(self.MAX_OMDIRIGERINGAR + 1):
-            if not ar_publik_vard(url):
+            if self._slut is not None and time.monotonic() >= self._slut:
+                raise TidenUte("hämtningens tidsgräns är nådd")
+            delar = urlparse(url)
+            vard = delar.hostname
+            if delar.scheme not in ("http", "https") or not vard:
                 raise HamtningsFel("adressen är inte publik")
+            adresser = vardens_adresser(vard)
+            if not adresser or not all(self._far_anslutas(a) for a in adresser):
+                raise HamtningsFel("adressen är inte publik")
+            utfall = self._hamta_steg(url, delar, vard, adresser, sidslut)
+            if isinstance(utfall, Svar):
+                return utfall
+            url = utfall
+        raise HamtningsFel("för många omdirigeringar")
+
+    def _hamta_steg(self, url: str, delar, vard: str, adresser: list[str], sidslut: float) -> Svar | str:
+        """Ett steg: svaret, eller adressen en omdirigering pekar på."""
+        from urllib.parse import urlunparse
+
+        try:
+            port = delar.port
+        except ValueError as fel:
+            raise HamtningsFel("adressen går inte att läsa") from fel
+        ar_namn = _ip_adress(vard) is None
+        try:
+            vardnamn = vard.encode("idna").decode("ascii") if ar_namn else vard
+        except UnicodeError as fel:
+            raise HamtningsFel("adressen går inte att läsa") from fel
+        vardhuvud = (f"[{vard}]" if ":" in vard else vardnamn) + (f":{port}" if port else "")
+        extensions = {"sni_hostname": vardnamn} if delar.scheme == "https" and ar_namn else {}
+        # IPv4 först: det är den väg som alltid finns ut från tjänsten.
+        ordnade = sorted(adresser, key=lambda a: ":" in a)[: self.MAX_ADRESSFORSOK]
+        senaste: Exception | None = None
+        for adress in ordnade:
+            kvar = sidslut - time.monotonic()
+            if kvar <= 0:
+                raise HamtningsFel("sidan tog för lång tid att hämta")
+            natplats = (f"[{adress}]" if ":" in adress else adress) + (f":{port}" if port else "")
+            mal = urlunparse((delar.scheme, natplats, delar.path or "/", delar.params, delar.query, ""))
             try:
-                with self._klient.stream("GET", url) as svar:
+                with self._klient.stream(
+                    "GET",
+                    mal,
+                    headers={"host": vardhuvud},
+                    extensions=extensions,
+                    timeout=self._httpx.Timeout(min(10.0, kvar), connect=min(5.0, kvar)),
+                ) as svar:
                     if svar.is_redirect and svar.headers.get("location"):
-                        url = urljoin(url, svar.headers["location"])
-                        continue
-                    return _las_svar(svar)
+                        return urljoin(url, svar.headers["location"])
+                    return _las_svar(svar, slut=sidslut, url=url)
+            except (self._httpx.ConnectError, self._httpx.ConnectTimeout) as fel:
+                senaste = fel  # nästa av värdens adresser, alla redan prövade
             except self._httpx.HTTPError as fel:
                 raise HamtningsFel(type(fel).__name__) from fel
-        raise HamtningsFel("för många omdirigeringar")
+        raise HamtningsFel(type(senaste).__name__ if senaste else "ConnectError") from senaste
 
 
 class SimuleradHamtare:
@@ -791,6 +917,9 @@ class Genomsokning:
     fel: list[dict[str, str]] = field(default_factory=list)
     pdf_lankar: list[dict[str, str]] = field(default_factory=list)
     ej_hamtade: list[str] = field(default_factory=list)  # prioriterade men över sidtaket
+    #: "tid" när hämtningens klocka gick ut innan allt var hämtat. Då är
+    #: `ej_hamtade` sidorna som inte hanns med, inte de över sidtaket.
+    avbruten: str = ""
     #: Adresser på sajtens egen domän som stod i sitemapen (0 = ingen sitemap).
     sitemap_adresser: int = 0
     #: Hämtade HTML-sidor med under 40 tecken egen text. Nästan alltid en
@@ -892,7 +1021,8 @@ def genomsok(
 
     while ko and len(resultat.sidor) < max_sidor:
         ko.sort()
-        url = ko.pop(0)[-1]
+        post = ko.pop(0)
+        url = post[-1]
         if not robots.far_hamta(url):
             resultat.blockerade.append(url)
             continue
@@ -901,6 +1031,11 @@ def genomsok(
         forsta = False
         try:
             svar = hamtare.hamta(url)
+        except TidenUte:
+            # Hämtningens tid är slut: sidan och resten av kön redovisas.
+            ko.append(post)
+            resultat.avbruten = "tid"
+            break
         except HamtningsFel as fel:
             resultat.fel.append({"url": url, "orsak": str(fel)})
             continue
@@ -1908,6 +2043,9 @@ def hamta_adresser(
     sedda: set[str] = set()
     forsta = True
     for adress in adresser:
+        if resultat.avbruten:
+            resultat.ej_hamtade.append(str(adress)[:300])
+            continue
         try:
             url = normalisera_adress(adress)
         except ValueError as fel:
@@ -1934,6 +2072,10 @@ def hamta_adresser(
         forsta = False
         try:
             svar = hamtare.hamta(url)
+        except TidenUte:
+            resultat.avbruten = "tid"
+            resultat.ej_hamtade.append(url)
+            continue
         except HamtningsFel as fel:
             resultat.fel.append({"url": url, "orsak": str(fel)})
             continue
@@ -2102,6 +2244,7 @@ async def skanna(
     adresser: Iterable[str] = (),
     bara_adresser: bool = False,
     pa_forlopp: Callable[[dict], None] | None = None,
+    max_sekunder: float | None = HAMTNING_MAX_SEKUNDER,
 ) -> dict:
     """Genomsök kundens sajt och skriv artikelutkast. Sparar ingenting.
 
@@ -2124,7 +2267,10 @@ async def skanna(
     import asyncio
 
     profiler = normalisera_profiler(profiler)
-    hamtare = hamtare or PublikHamtare()
+    # `max_sekunder` är klockan för hela hämtningen av sidor (inte modellens
+    # anrop). Den sitter i hämtaren, eftersom hämtningen går i en tråd som
+    # inte går att avbryta utifrån.
+    hamtare = hamtare or PublikHamtare(max_sekunder=max_sekunder)
     extra = list(dict.fromkeys(str(a) for a in adresser or []))[:MAX_ADRESSER]
     tak = len(extra) if bara_adresser else (max_sidor if max_sidor is not None else sidtak(profiler))
 
@@ -2163,6 +2309,9 @@ async def skanna(
         genomsokning.sidor = tillagda.sidor + genomsokning.sidor
         genomsokning.blockerade = tillagda.blockerade + genomsokning.blockerade
         genomsokning.fel = tillagda.fel + genomsokning.fel
+        if tillagda.avbruten:
+            genomsokning.avbruten = tillagda.avbruten
+            genomsokning.ej_hamtade = tillagda.ej_hamtade + genomsokning.ej_hamtade
     if any(s.tunn for s in genomsokning.sidor):
         forlopp("javascript", sidor=len(genomsokning.sidor))
     js = await hamta_tunna_med_js(genomsokning.sidor, js_lasare, js_tak)
@@ -2196,7 +2345,10 @@ async def skanna(
         "ej_lasta": {
             "blockerade": genomsokning.blockerade[:20],
             "fel": genomsokning.fel[:20],
-            "over_sidtaket": genomsokning.ej_hamtade[:40],
+            # Sidor som inte hämtades: över sidtaket, eller (när hämtningens
+            # klocka gick ut) inte hunna med.
+            "over_sidtaket": [] if genomsokning.avbruten else genomsokning.ej_hamtade[:40],
+            "tiden_ute": genomsokning.ej_hamtade[:40] if genomsokning.avbruten else [],
             "over_anropstaket": utkast.ej_utkastade[:40],
         },
         "webbplats": genomsokning.webbplats,

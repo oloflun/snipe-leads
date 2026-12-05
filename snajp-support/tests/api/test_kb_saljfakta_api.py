@@ -42,7 +42,8 @@ class Sajt(ks.SimuleradHamtare):
 
     byten: dict[str, tuple[str, str]] = {}
 
-    def __init__(self) -> None:
+    def __init__(self, **_) -> None:
+        # Hämtningens klocka (max_sekunder) gäller den riktiga hämtaren.
         super().__init__(FIXTURER, SAJT)
 
     def hamta(self, url: str) -> ks.Svar:
