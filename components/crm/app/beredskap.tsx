@@ -1,9 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@astryxdesign/core/Link";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { BEREDSKAP_ANDRAD, kravlank, kravtext, stangerGodkann, type Beredskap, type Krav } from "@/lib/crm/beredskap";
+import {
+  BEREDSKAP_ANDRAD,
+  beredskapForKo,
+  beredskapStart,
+  beredskapSvar,
+  kravlank,
+  kravtext,
+  stangerGodkann,
+  tomtBeredskapslage,
+  type Beredskap,
+  type Beredskapslage,
+  type Krav
+} from "@/lib/crm/beredskap";
 import { farValjaMejlvag } from "@/lib/crm/mejl";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { useLocale } from "@/lib/i18n";
@@ -15,28 +27,45 @@ import { useLocale } from "@/lib/i18n";
  * igång och Godkänn öppnas i samma stund som fältet fylls i.
  *
  * Ett fel ger `null` och `fel`: ytan visar då inget om beredskapen hellre än
- * en gissning, och sändspärren står kvar som skyddet.
+ * en gissning, och sändspärren står kvar som skyddet. Det gäller också när en
+ * omläsning faller: ett tidigare svar står inte kvar som ett lås.
+ *
+ * Läget och dess övergångar bor i lib/crm/beredskap.ts (`Beredskapslage`): ett
+ * nytt utkast börjar tomt, och bara svaret på den senast startade hämtningen
+ * räknas. `levande` kastar svar som kommer efter att ytan stängts.
  */
 export function useBeredskap(ko?: string | null, aktiv = true): { beredskap: Beredskap | null; laddad: boolean; fel: boolean; ladda: () => void } {
-  const [beredskap, setBeredskap] = useState<Beredskap | null>(null);
-  const [laddad, setLaddad] = useState(false);
-  const [fel, setFel] = useState(false);
+  const nyckel = ko ?? "";
+  const [lage, setLage] = useState<Beredskapslage>(() => tomtBeredskapslage(nyckel));
+  const lopnr = useRef(0);
+  const levande = useRef(true);
+
+  useEffect(() => {
+    levande.current = true;
+    return () => {
+      levande.current = false;
+    };
+  }, []);
 
   const ladda = useCallback(() => {
     if (!aktiv) return;
-    const fraga = ko ? `?ko=${encodeURIComponent(ko)}` : "";
+    const nr = ++lopnr.current;
+    setLage((l) => beredskapStart(l, nyckel, nr));
+    const fraga = nyckel ? `?ko=${encodeURIComponent(nyckel)}` : "";
+    const klar = (svar: Beredskap | null) => {
+      if (levande.current) setLage((l) => beredskapSvar(l, nyckel, nr, svar));
+    };
     irisAnrop<Beredskap>(`/leads/beredskap${fraga}`)
-      .then((b) => {
-        setBeredskap(b);
-        setFel(false);
-      })
-      .catch(() => setFel(true))
-      .finally(() => setLaddad(true));
-  }, [ko, aktiv]);
+      .then((b) => klar(b))
+      .catch(() => klar(null));
+  }, [nyckel, aktiv]);
 
   useEffect(() => {
     ladda();
   }, [ladda]);
+
+  // Läget för utkastet som visas NU: före effekten efter ett byte hör `lage` till det förra.
+  const { beredskap, laddad, fel } = aktiv ? beredskapForKo(lage, nyckel) : tomtBeredskapslage(nyckel);
 
   useEffect(() => {
     if (!aktiv) return;

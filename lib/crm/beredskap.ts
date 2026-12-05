@@ -174,6 +174,38 @@ export function stangerGodkann(b: Beredskap | null): Krav[] {
 }
 
 /**
+ * Läget i hooken som hämtar beredskapen (`useBeredskap`), och dess övergångar som rena
+ * funktioner. `nyckel` är köpostens id (tom utan köpost) och `lopnr` numret på den senast
+ * startade hämtningen. Tre saker ska alltid gälla (granskningen 2026-12-05):
+ *
+ * 1. Ett nytt utkast ärver aldrig det förra utkastets beredskap: Godkänn var låst, eller
+ *    öppen, efter fel mottagare tills det nya svaret kommit.
+ * 2. Bara svaret på den senast startade hämtningen räknas. Ett äldre svar som kommer sist
+ *    kastas.
+ * 3. En hämtning som faller lämnar ingen beredskap kvar. Ytan visar då inget, och
+ *    sändspärren står kvar som skyddet.
+ */
+export type Beredskapslage = { nyckel: string; lopnr: number; beredskap: Beredskap | null; laddad: boolean; fel: boolean };
+
+export const tomtBeredskapslage = (nyckel: string): Beredskapslage => ({ nyckel, lopnr: 0, beredskap: null, laddad: false, fel: false });
+
+/** En hämtning startar. Samma utkast behåller sitt svar under omläsningen, ett annat börjar tomt. */
+export function beredskapStart(l: Beredskapslage, nyckel: string, lopnr: number): Beredskapslage {
+  return l.nyckel === nyckel ? { ...l, lopnr } : { ...tomtBeredskapslage(nyckel), lopnr };
+}
+
+/** Ett svar kommer in: `null` när hämtningen föll. Svar på en äldre hämtning eller ett annat utkast kastas. */
+export function beredskapSvar(l: Beredskapslage, nyckel: string, lopnr: number, svar: Beredskap | null): Beredskapslage {
+  if (l.nyckel !== nyckel || l.lopnr !== lopnr) return l;
+  return { nyckel, lopnr, beredskap: svar, laddad: true, fel: svar === null };
+}
+
+/** Läget för det utkast som visas nu: ett läge som hör till ett annat utkast räknas som tomt. */
+export function beredskapForKo(l: Beredskapslage, nyckel: string): Beredskapslage {
+  return l.nyckel === nyckel ? l : tomtBeredskapslage(nyckel);
+}
+
+/**
  * Kraven Kom igång visar, i den ordningen. Testläget har sin egen banderoll.
  * `mejlval` är steget Välj hur ni skickar (P2), som också bär avsändaren och
  * svarsvägen (`mejlsteget`): det stoppar allt, så det står först.

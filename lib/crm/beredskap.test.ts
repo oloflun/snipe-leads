@@ -9,6 +9,9 @@ import assert from "node:assert/strict";
 
 import { readFileSync } from "node:fs";
 import {
+  beredskapForKo,
+  beredskapStart,
+  beredskapSvar,
   komIgangKrav,
   kravHref,
   kravUrDetalj,
@@ -19,6 +22,7 @@ import {
   stangerGodkann,
   stopparAlla,
   stopparPersonliga,
+  tomtBeredskapslage,
   unikaKravlankar,
   type Beredskap,
   type Krav,
@@ -245,4 +249,58 @@ test("en policylänk som sökningen hittat är obekräftad tills kunden sparat d
   assert.match(kort, /Hittad på er webbplats/);
   assert.match(kort, /Found on your website/);
   assert.match(kort, /k === "policy_url" && obekraftad/);
+});
+
+// Granskningen 2026-12-05 (P1 rättning 8). Hooken bakom Godkänn höll kvar förra utkastets
+// beredskap när ett nytt utkast öppnades, lät ett sent svar skriva över ett nyare, och lät
+// ett lås stå kvar när omläsningen föll.
+const stoppad: Beredskap = { redo: true, krav: [krav("policylank", { stoppar: "personlig", galler: true })] };
+const fri: Beredskap = { redo: true, krav: [krav("policylank", { uppfyllt: true, galler: false })] };
+
+test("ett nytt utkast börjar utan det förra utkastets lås", () => {
+  let l = beredskapStart(tomtBeredskapslage("ko-1"), "ko-1", 1);
+  l = beredskapSvar(l, "ko-1", 1, stoppad);
+  assert.equal(stangerGodkann(l.beredskap).length, 1);
+  // Samma utkast läses om: det gamla svaret står kvar tills det nya kommer.
+  const omlast = beredskapStart(l, "ko-1", 2);
+  assert.equal(omlast.beredskap, stoppad);
+  assert.equal(omlast.laddad, true);
+  // Ett annat utkast öppnas: inget lås och inget "laddad" förrän dess eget svar kommit.
+  const nytt = beredskapStart(l, "ko-2", 2);
+  assert.deepEqual(nytt, { nyckel: "ko-2", lopnr: 2, beredskap: null, laddad: false, fel: false });
+  // Också innan effekten hunnit köra: läget för ett annat utkast visas aldrig.
+  assert.deepEqual(beredskapForKo(l, "ko-2"), tomtBeredskapslage("ko-2"));
+  assert.equal(beredskapForKo(l, "ko-1"), l);
+});
+
+test("ett svar som kommer i fel ordning kastas", () => {
+  let l = beredskapStart(tomtBeredskapslage("ko-1"), "ko-1", 1);
+  l = beredskapStart(l, "ko-1", 2);
+  // Det nyare svaret kommer först, det äldre sist.
+  l = beredskapSvar(l, "ko-1", 2, fri);
+  const efter = beredskapSvar(l, "ko-1", 1, stoppad);
+  assert.equal(efter, l);
+  assert.equal(stangerGodkann(efter.beredskap).length, 0);
+  // Ett svar för ett utkast som inte längre är öppet kastas också.
+  const bytt = beredskapStart(l, "ko-2", 3);
+  assert.equal(beredskapSvar(bytt, "ko-1", 2, stoppad), bytt);
+});
+
+test("en omläsning som faller lämnar inget lås kvar", () => {
+  let l = beredskapStart(tomtBeredskapslage("ko-1"), "ko-1", 1);
+  l = beredskapSvar(l, "ko-1", 1, stoppad);
+  l = beredskapStart(l, "ko-1", 2);
+  l = beredskapSvar(l, "ko-1", 2, null);
+  assert.deepEqual(l, { nyckel: "ko-1", lopnr: 2, beredskap: null, laddad: true, fel: true });
+  assert.equal(stangerGodkann(l.beredskap).length, 0);
+  // Nästa lyckade läsning tar bort felet.
+  l = beredskapSvar(beredskapStart(l, "ko-1", 3), "ko-1", 3, fri);
+  assert.deepEqual([l.fel, l.laddad, l.beredskap], [false, true, fri]);
+});
+
+test("hooken använder övergångarna och kastar svar efter avmontering", () => {
+  const kod = readFileSync(new URL("../../components/crm/app/beredskap.tsx", import.meta.url), "utf8");
+  for (const namn of ["beredskapStart", "beredskapSvar", "beredskapForKo", "tomtBeredskapslage"]) assert.ok(kod.includes(namn), namn);
+  assert.ok(!kod.includes("setBeredskap("), "hooken ska inte sätta beredskapen förbi övergångarna");
+  assert.ok(kod.includes("levande"), "svar efter avmontering ska kastas");
 });
