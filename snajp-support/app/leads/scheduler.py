@@ -872,6 +872,10 @@ async def _process_due_item(
                     "decision": decision.reason,
                     "send_guard_regel": guard.regel,
                     "send_guard_skal": guard.skal,
+                    # Skälet på engelska, som de nyare spärrarna: de sex
+                    # spärrarna bär det (send_guard.py), schemaläggarens egna
+                    # äldre spärrar ännu inte.
+                    **({"send_guard_skal_en": guard.skal_en} if guard.skal_en else {}),
                     # Underorsaken (regel 1 och 2): paret slås upp i
                     # beredskap.SPARR_KRAV, så att ytan kan peka på fältet
                     # som åtgärdar stoppet (P1) och P4 vet vad som blir ärende.
@@ -1207,10 +1211,15 @@ class Godkannande(tuple):
     Godkänn annars svara med det gamla (granskningen av P1, 2026-12-05)."""
 
     krav: object = None
+    #: Skälet på engelska när spärren bär ett (`send_guard_skal_en`), annars None.
+    skal_en: str | None = None
 
-    def __new__(cls, utfall: str, skal: str | None = None, krav: object = None) -> "Godkannande":
+    def __new__(
+        cls, utfall: str, skal: str | None = None, krav: object = None, skal_en: str | None = None
+    ) -> "Godkannande":
         obj = super().__new__(cls, (utfall, skal))
         obj.krav = krav
+        obj.skal_en = skal_en
         return obj
 
 
@@ -1259,7 +1268,9 @@ async def skicka_godkant(
         if sparr is not None and sparr.atgard == SG_BLOCKERA:
             from .beredskap import krav_for
 
-            return Godkannande("blocked", sparr.skal, krav_for(sparr.regel, sparr.orsak))
+            return Godkannande(
+                "blocked", sparr.skal, krav_for(sparr.regel, sparr.orsak), _AVSANDARSKAL_EN.get(sparr.skal),
+            )
         await _fot_vid_godkannande(storage, tenant_id, item)
         godkant = {
             "approved_by": "human", "via": "granskningskön", "godkand_at": now.isoformat(),
@@ -1289,7 +1300,10 @@ async def skicka_godkant(
         from .beredskap import krav_ur_grindar
 
         krav = krav_ur_grindar(gc)
-    return Godkannande(utfall, None if utfall == "sent" else skal, krav)
+    # Det engelska skälet hör till samma stopp som det svenska: bara när
+    # skälet som visas ÄR spärrens (`send_guard_skal`), aldrig bredvid ett sändfel.
+    skal_en = gc.get("send_guard_skal_en") if skal and skal == gc.get("send_guard_skal") else None
+    return Godkannande(utfall, None if utfall == "sent" else skal, krav, None if utfall == "sent" else skal_en)
 
 
 #: Minsta tid mellan två utskick från samma kund (Sebbe 2026-11-16: "se till

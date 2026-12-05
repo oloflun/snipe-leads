@@ -78,6 +78,7 @@ import {
   type Lead,
   type Leaduppgift
 } from "@/lib/crm/iris/lead";
+import { utkastSkal } from "@/lib/leads/utkast";
 import { band, betyg, forstaBrist, nagonHarBetyg } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -910,7 +911,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           if (!etikett || !p.utkast_status) return <span className="text-ink-muted">-</span>;
           const ton = UTKASTTON[p.utkast_status];
           const klass = ton === "varning" ? "text-warning" : ton === "mossa" ? "text-moss" : ton === "fara" ? "text-danger" : "text-ink-muted";
-          const skal = (p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") && p.utkast_skal ? p.utkast_skal : null;
+          const skal = (p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") ? utkastSkal(p, locale) : null;
           return (
             <span className={`block truncate text-[0.875rem] ${klass}`} title={skal ?? undefined}>
               {etikett}

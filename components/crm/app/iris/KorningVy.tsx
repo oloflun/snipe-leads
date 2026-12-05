@@ -546,7 +546,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       return null;
     }
     efterUtkast();
-    const skal = skalUr(s);
+    const skal = skalUr(s, locale);
     return { text: skal ? text({ sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickat.", en: "Not sent." }), fel: true };
   }
   async function avvisa(k: Kopost): Promise<Besked | null> {

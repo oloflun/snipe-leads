@@ -10,8 +10,9 @@
 import { CrmFel } from "@/lib/crm/api";
 import type { Kravlank, Kravsvar } from "@/lib/crm/beredskap";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import type { Localized } from "@/lib/i18n";
+import type { Locale, Localized } from "@/lib/i18n";
 import type { KonversationsMejl } from "@/lib/leads/konversation";
+import { sandskal } from "@/lib/leads/utkast";
 
 /** Kundens signatur, normaliserad av backenden (app/leads/signatur.py). `text` är blocket som står sist i brödtexten. */
 export type Signatur = {
@@ -76,16 +77,24 @@ export type SkickatRad = {
 export type Skickatsvar = { skickat?: SkickatRad[]; signatur?: Signatur | null };
 
 /** Utfallet av Godkänn och skicka eller Skicka nu (`approve`, `skicka-nu`). */
-export type Sandutfall = { utfall?: string; besked?: string; skal?: string | null; status?: string; krav?: Kravsvar | null };
+export type Sandutfall = {
+  utfall?: string;
+  besked?: string;
+  skal?: string | null;
+  /** Skälet på engelska, när spärren bär ett (send_guard.py: `skal_en`). */
+  skal_en?: string | null;
+  status?: string;
+  krav?: Kravsvar | null;
+};
 
 /** Ett besked efter en handling: texten, om den är ett fel, skälen per bolag och vägen ur varje krav som stoppade. */
 export type Besked = { text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] };
 
 export const UTAN_AMNE: Localized = { sv: "Utan ämnesrad", en: "No subject line" };
 
-/** Skälet backenden gav, i hela meningar (svenska: sändspärrarnas text finns bara på svenska). */
-export function skalUr(s: Sandutfall): string {
-  return s.skal || s.besked?.split(": ").slice(1).join(": ") || "";
+/** Skälet backenden gav, i hela meningar och på gränssnittets språk (lib/leads/utkast.ts: `sandskal`). */
+export function skalUr(s: Sandutfall, locale: Locale): string {
+  return sandskal(s, locale);
 }
 
 /** Läget en skickad rad står i (LU-083). Ett lead vars status inte flyttats väntar fortfarande på svar. */

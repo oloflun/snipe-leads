@@ -15,6 +15,8 @@ export type Utkastfalt = {
   utkast_status?: UtkastStatus | null;
   /** Sändspärrens eller granskningens skäl (stoppat, ibland väntar). */
   utkast_skal?: string | null;
+  /** Samma skäl på engelska, när spärren bär ett (`send_guard_skal_en`). */
+  utkast_skal_en?: string | null;
   /** Spärren som stoppade utkastet (send_guard_regel), bara för stoppat. */
   utkast_regel?: string | null;
   /** Köposten ett godkännande eller en redigering gäller (väntar, godkänt, köat). */
@@ -23,6 +25,29 @@ export type Utkastfalt = {
   skickas_tidigast?: string | null;
   skickat_at?: string | null;
 };
+
+/**
+ * Skälet till att ett utkast inte gått ut, på gränssnittets språk. Äldre stopp
+ * och skäl som inte kommer från en sändspärr (utkastjobbet, ett sändfel) har
+ * bara svenska: då visas det som det står.
+ */
+export function utkastSkal(p: Pick<Utkastfalt, "utkast_skal" | "utkast_skal_en">, locale: Locale): string | null {
+  if (!p.utkast_skal) return null;
+  return locale === "en" && p.utkast_skal_en ? p.utkast_skal_en : p.utkast_skal;
+}
+
+/**
+ * Skälet i svaret från Godkänn och skicka eller Skicka nu, i hela meningar och
+ * på gränssnittets språk. Utan `skal` läses det ur beskedet ("Stoppat av en
+ * sändspärr: …").
+ */
+export function sandskal(
+  s: { skal?: string | null; skal_en?: string | null; besked?: string },
+  locale: Locale
+): string {
+  if (locale === "en" && s.skal && s.skal_en) return s.skal_en;
+  return s.skal || s.besked?.split(": ").slice(1).join(": ") || "";
+}
 
 export const UTKAST_ETIKETT: Record<UtkastStatus, Localized> = {
   saknas: { sv: "Inget utkast", en: "No draft" },

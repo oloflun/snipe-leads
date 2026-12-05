@@ -95,6 +95,7 @@ def harled(
     ut: dict[str, Any] = {
         "utkast_status": "saknas",
         "utkast_skal": None,
+        "utkast_skal_en": None,
         "queue_item_id": None,
         "skickas_tidigast": None,
         "skickat_at": None,
@@ -106,9 +107,14 @@ def harled(
     ko = lage.get("ko_status")
     grind = _grind(lage.get("gate_checks"))
     skal = grind.get("send_guard_skal") or grind.get("held")
+    # Det engelska skälet följer bara spärrens eget skäl: en äldre anteckning
+    # (`held`) eller ett sändfel har ingen engelska, och ytan visar då svenskan.
+    skal_en = grind.get("send_guard_skal_en") if grind.get("send_guard_skal") else None
 
     if ko == "awaiting_review":
-        ut.update(utkast_status="vantar", queue_item_id=lage.get("queue_item_id"), utkast_skal=skal)
+        ut.update(
+            utkast_status="vantar", queue_item_id=lage.get("queue_item_id"), utkast_skal=skal, utkast_skal_en=skal_en,
+        )
     elif ko == "queued":
         planerad = (plan or {}).get(str(lage.get("queue_item_id")))
         ut.update(
@@ -135,6 +141,7 @@ def harled(
         ut.update(
             utkast_status="stoppat",
             utkast_skal=skal or grind.get("decision"),
+            utkast_skal_en=skal_en,
             queue_item_id=lage.get("queue_item_id"),
             utkast_regel=grind.get("send_guard_regel"),
         )

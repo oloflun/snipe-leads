@@ -441,7 +441,7 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         if (s.utfall === "sent") skickade += 1;
         else if (s.utfall === "requeued") iKon += 1;
         else {
-          const skal = skalUr(s) || s.besked || s.utfall || text({ sv: "Okänt skäl", en: "Unknown reason" });
+          const skal = skalUr(s, locale) || s.besked || s.utfall || text({ sv: "Okänt skäl", en: "Unknown reason" });
           stopp.set(skal, [...(stopp.get(skal) ?? []), p.bolag]);
           lankar.push(kravlankFor(s.krav));
         }
@@ -605,7 +605,7 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     else {
       // Stoppat av en sändspärr: utkastet står kvar, och skälet står i panelen.
       klart();
-      const skal = skalUr(s);
+      const skal = skalUr(s, locale);
       return {
         text: skal ? text({ sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickat.", en: "Not sent." }),
         fel: true,

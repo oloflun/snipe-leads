@@ -167,6 +167,10 @@ class GuardBeslut:
     #: Paret (regel, orsak) slås upp i beredskap.SPARR_KRAV, som säger vilket
     #: av kundens krav som åtgärdar stoppet (INV-SPARR-001).
     orsak: str | None = None
+    #: Skälet på engelska. Sändaren skriver det som `send_guard_skal_en` på
+    #: köposten, som de nyare spärrarna (testläget, mejlvalet): varje text
+    #: kunden ser finns på båda språken (granskningen av P1, 2026-12-05).
+    skal_en: str | None = None
 
     @property
     def tillaten(self) -> bool:
@@ -223,6 +227,8 @@ def _regel_1_avsandaridentifikation(*, avsandare, utskick, historik, nu) -> Guar
             "Företagsnamnet saknas. Marknadsföringslagen kräver att mottagaren ser "
             "vem som skriver. Fyll i det under Inställningar › Företaget.",
             orsak="foretagsnamn",
+            skal_en="The company name is missing. The Swedish Marketing Act requires that "
+            "the recipient can see who is writing. Fill it in under Settings › Company.",
         )
     if _normaliserad(namn) not in _normaliserad(utskick.brodtext):
         return GuardBeslut(
@@ -231,6 +237,8 @@ def _regel_1_avsandaridentifikation(*, avsandare, utskick, historik, nu) -> Guar
             "Mejlet saknar den lagstadgade foten med företagsnamnet. Foten läggs på "
             "av Snajp; godkänn utkastet igen, och hör av er till Snajp om det stoppas på nytt.",
             orsak="fot",
+            skal_en="The email lacks the statutory footer with the company name. Snajp adds "
+            "the footer; approve the draft again, and contact Snajp if it is stopped once more.",
         )
     return None
 
@@ -290,6 +298,9 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
             "som Snajp lägger på; godkänn utkastet igen, och hör av er till Snajp "
             "om det stoppas på nytt.",
             orsak="avregistreringslank",
+            skal_en="The email lacks a clickable unsubscribe link. The link is in the footer "
+            "that Snajp adds; approve the draft again, and contact Snajp if it is stopped "
+            "once more.",
         )
     # Policylänken bär art. 14.2 och krävs därför bara där art. 14 gäller:
     # vid en personlig adress (regel 4). Till info@ och kontakt@ går den
@@ -302,6 +313,9 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
             "integritetspolicy. Fyll i länken under Inställningar › Företaget, "
             "så lägger foten in den när utkastet godkänns.",
             orsak="policylank",
+            skal_en="The email goes to a named person and lacks the link to your privacy "
+            "policy. Fill in the link under Settings › Company, and the footer adds it "
+            "when the draft is approved.",
         )
     return None
 
@@ -328,6 +342,8 @@ def _regel_3_suppression(*, avsandare, utskick, historik, nu) -> GuardBeslut | N
             "3_suppression",
             f"{utskick.mottagare} har avregistrerat sig. Avregistreringen gäller "
             "hela tenanten och är permanent.",
+            skal_en=f"{utskick.mottagare} has unsubscribed. The unsubscription applies "
+            "to the whole account and is permanent.",
         )
 
     if utskick.kampanj:
@@ -341,6 +357,8 @@ def _regel_3_suppression(*, avsandare, utskick, historik, nu) -> GuardBeslut | N
             "3_suppression",
             f"{utskick.mottagare} finns i kundens egen kundlista. En befintlig "
             "kund ska inte få ett kallmejl om det de redan köpt.",
+            skal_en=f"{utskick.mottagare} is in your own customer list. An existing "
+            "customer should not get a cold email about what they already bought.",
         )
 
     if adress in {_normaliserad_adress(a) for a in historik.tidigare_kontaktade}:
@@ -348,6 +366,7 @@ def _regel_3_suppression(*, avsandare, utskick, historik, nu) -> GuardBeslut | N
             BLOCKERA,
             "3_suppression",
             f"{utskick.mottagare} har redan kontaktats i en tidigare körning.",
+            skal_en=f"{utskick.mottagare} has already been contacted in an earlier run.",
         )
 
     return None
@@ -363,6 +382,14 @@ _ART14_KRAV = {
     "varför": ("ändamål", "därför att", "syftet"),
     "varifrån uppgiften kom": ("hämtad", "hämtat", "källa", "offentlig"),
     "rätten att invända": ("invända", "motsätta", "radera dina uppgifter"),
+}
+
+#: Samma fyra upplysningar på engelska, för spärrens engelska skäl.
+_ART14_EN = {
+    "vem som samlar in": "who collects the data",
+    "varför": "why",
+    "varifrån uppgiften kom": "where the data came from",
+    "rätten att invända": "the right to object",
 }
 
 
@@ -388,12 +415,15 @@ def _regel_4_personuppgiftsflagga(*, avsandare, utskick, historik, nu) -> GuardB
         for etikett, nycklar in _ART14_KRAV.items()
         if not any(nyckel in text for nyckel in nycklar)
     ]
+    saknade_en = [_ART14_EN[etikett] for etikett in saknade]
     if saknade:
         return GuardBeslut(
             BLOCKERA,
             "4_personuppgiftsflagga",
             f"{utskick.mottagare} är en personlig adress, men mejlet saknar "
             "GDPR art. 14-information om " + ", ".join(saknade) + ".",
+            skal_en=f"{utskick.mottagare} is a personal address, but the email lacks "
+            "GDPR Art. 14 information about " + ", ".join(saknade_en) + ".",
         )
     return None
 
@@ -402,6 +432,7 @@ def _regel_4_personuppgiftsflagga(*, avsandare, utskick, historik, nu) -> GuardB
 
 #: %A ger engelska veckodagar oavsett tidszon — kundtexten ska vara svensk.
 _VECKODAGAR = ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag")
+_VECKODAGAR_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def _regel_5_volymtak(*, avsandare, utskick, historik, nu) -> GuardBeslut | None:
@@ -426,6 +457,8 @@ def _regel_5_volymtak(*, avsandare, utskick, historik, nu) -> GuardBeslut | None
             "5_volymtak",
             f"{veckodag.capitalize()} är helg. Utskick sker på vardagar "
             f"{TIDIGAST_TIMME}–{SENAST_TIMME} svensk tid.",
+            skal_en=f"{_VECKODAGAR_EN[lokal_tid.weekday()]} is the weekend. Emails go out on "
+            f"weekdays {TIDIGAST_TIMME}–{SENAST_TIMME} Swedish time.",
         )
     elif not (TIDIGAST_TIMME <= lokal_tid.hour < SENAST_TIMME):
         return GuardBeslut(
@@ -433,6 +466,8 @@ def _regel_5_volymtak(*, avsandare, utskick, historik, nu) -> GuardBeslut | None
             "5_volymtak",
             f"Klockan är {lokal_tid:%H:%M} svensk tid. Utskick sker "
             f"{TIDIGAST_TIMME}–{SENAST_TIMME} på vardagar.",
+            skal_en=f"It is {lokal_tid:%H:%M} Swedish time. Emails go out "
+            f"{TIDIGAST_TIMME}–{SENAST_TIMME} on weekdays.",
         )
 
     # 5b. Karens per företag. Nyckeln är FÖRETAGET, inte adressen — ett bolag
@@ -446,6 +481,8 @@ def _regel_5_volymtak(*, avsandare, utskick, historik, nu) -> GuardBeslut | None
                 "5_volymtak",
                 f"{utskick.foretagsnyckel} kontaktades för {dagar_sedan} dagar sedan. "
                 f"Karenstiden är {KARENS_DAGAR_PER_FORETAG} dagar per företag.",
+                skal_en=f"{utskick.foretagsnyckel} was contacted {dagar_sedan} days ago. "
+                f"The waiting period is {KARENS_DAGAR_PER_FORETAG} days per company.",
             )
 
     return kundens_volymgrind(historik)
@@ -474,7 +511,7 @@ def kundens_volymgrind(historik: TenantHistorik) -> GuardBeslut | None:
     # lite som än skickats i dag. Gäller också Skicka nu.
     stopp = _leveransstopp(historik.leverans)
     if stopp:
-        return GuardBeslut(KOLA_OM, "5_leveransstopp", stopp)
+        return GuardBeslut(KOLA_OM, "5_leveransstopp", stopp[0], skal_en=stopp[1])
 
     tak = dagens_tak(historik)
     if historik.skickade_idag < tak:
@@ -486,6 +523,9 @@ def kundens_volymgrind(historik: TenantHistorik) -> GuardBeslut | None:
             f"Dagens tak är nått ({historik.skickade_idag} av "
             f"{UPPVARMNING_TAK_PER_DAG}). Avsändardomänen är {historik.tenant_alder_dagar} "
             f"dagar gammal och värms upp i {UPPVARMNING_DAGAR} dagar.",
+            skal_en=f"Today's limit is reached ({historik.skickade_idag} of "
+            f"{UPPVARMNING_TAK_PER_DAG}). The sender domain is {historik.tenant_alder_dagar} "
+            f"days old and is warmed up for {UPPVARMNING_DAGAR} days.",
         )
     return GuardBeslut(
         KOLA_OM,
@@ -493,6 +533,9 @@ def kundens_volymgrind(historik: TenantHistorik) -> GuardBeslut | None:
         f"Dagens tak är nått ({historik.skickade_idag} av {tak}). Volymen "
         f"trappas upp med högst {UPPTRAPPNING_STEG} om dagen, till som mest "
         f"{TAK_PER_DAG}. Resten av kön skickas kommande dagar, äldst först.",
+        skal_en=f"Today's limit is reached ({historik.skickade_idag} of {tak}). The volume "
+        f"goes up by at most {UPPTRAPPNING_STEG} a day, to at most {TAK_PER_DAG}. The rest "
+        "of the queue is sent over the coming days, oldest first.",
     )
 
 
@@ -500,8 +543,12 @@ def _procent(andel: float) -> str:
     return f"{andel * 100:.1f}".replace(".", ",") + " %"
 
 
-def _leveransstopp(utfall: Leveransutfall) -> str | None:
-    """Skälet till att utskicken står still, eller None."""
+def _procent_en(andel: float) -> str:
+    return f"{andel * 100:.1f}%"
+
+
+def _leveransstopp(utfall: Leveransutfall) -> tuple[str, str] | None:
+    """Skälet till att utskicken står still på svenska och engelska, eller None."""
     skickade = max(utfall.skickade, 0)
     if skickade and utfall.klagomal / skickade > KLAGOMAL_GRANS:
         return (
@@ -510,6 +557,12 @@ def _leveransstopp(utfall: Leveransutfall) -> str | None:
             f"({_procent(utfall.klagomal / skickade)}, gränsen är {_procent(KLAGOMAL_GRANS)}). "
             f"Utskicken fortsätter när klagomålen är äldre än {LEVERANS_FONSTER_DAGAR} dagar. "
             "Se över målgruppen och texten innan dess."
+        ), (
+            f"Sending is paused: {utfall.klagomal} of {skickade} recipients in the last "
+            f"{LEVERANS_FONSTER_DAGAR} days marked the email as spam "
+            f"({_procent_en(utfall.klagomal / skickade)}, the limit is {_procent_en(KLAGOMAL_GRANS)}). "
+            f"Sending resumes when the complaints are older than {LEVERANS_FONSTER_DAGAR} days. "
+            "Review the target group and the text before then."
         )
     if skickade >= STUDS_MIN_UNDERLAG and utfall.studsade / skickade > STUDS_GRANS:
         return (
@@ -517,6 +570,11 @@ def _leveransstopp(utfall: Leveransutfall) -> str | None:
             f"{LEVERANS_FONSTER_DAGAR} dagarna studsade ({_procent(utfall.studsade / skickade)}, "
             f"gränsen är {_procent(STUDS_GRANS)}). Studsade adresser kontaktas aldrig igen, "
             "och utskicken fortsätter när andelen är under gränsen."
+        ), (
+            f"Sending is paused: {utfall.studsade} of {skickade} emails in the last "
+            f"{LEVERANS_FONSTER_DAGAR} days bounced ({_procent_en(utfall.studsade / skickade)}, "
+            f"the limit is {_procent_en(STUDS_GRANS)}). Bounced addresses are never contacted again, "
+            "and sending resumes when the share is below the limit."
         )
     return None
 
@@ -543,6 +601,9 @@ def _regel_6_granskningsko(*, avsandare, utskick, historik, nu) -> GuardBeslut |
             f"Utskick nr {historik.skickade_totalt + 1} för den här kunden. De "
             f"{GRANSKADE_FORSTA_UTSKICK} första granskas alltid manuellt, oavsett "
             "autonominivå.",
+            skal_en=f"Email number {historik.skickade_totalt + 1} for this customer. The "
+            f"first {GRANSKADE_FORSTA_UTSKICK} are always reviewed by hand, whatever the "
+            "autonomy level.",
         )
     return None
 

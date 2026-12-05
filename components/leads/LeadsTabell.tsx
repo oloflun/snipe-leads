@@ -30,7 +30,7 @@ import {
   type Vy,
   type VyFilter
 } from "@/lib/leads/suite";
-import { LEADS_UPPDATERADE, UTAN_UTKAST, UTKAST_TON, kanSkickas, meddelaLeadsUppdaterade, utkastText } from "@/lib/leads/utkast";
+import { LEADS_UPPDATERADE, UTAN_UTKAST, UTKAST_TON, kanSkickas, meddelaLeadsUppdaterade, sandskal, utkastSkal, utkastText } from "@/lib/leads/utkast";
 import { LEAD_TYP_ETIKETT, STATUS_ETIKETT, STATUS_ORDNING, leadTyp, nivaEtikett, type LeadTyp } from "@/lib/prospekt";
 import { cn } from "@/lib/utils";
 
@@ -114,10 +114,6 @@ const T = {
   provkorningHjalp: {
     sv: "Hittat i en provkörning. Mejlas bara om du flyttar över det till dina riktiga leads, vilket du kan göra när du skickar.",
     en: "Found in a test run. Emailed only if you move it to your real leads, which you can do when you send."
-  },
-  fyllKundregistret: {
-    sv: "Fyll i avsändarens org.nr, postadress och integritetspolicy i kundregistret (Kunder & Data) och skicka igen.",
-    en: "Fill in the sender's company number, postal address and privacy policy in the customer register (Customers & Data) and send again."
   },
   ingenPoang: { sv: "Ingen poäng än", en: "No score yet" },
   vyer2: { sv: "Andra vyer", en: "Other views" },
@@ -962,13 +958,13 @@ export function LeadsTabell({
       for (const [i, p] of poster.entries()) {
         setFramsteg({ klara: i, totalt: poster.length });
         try {
-          const svar = await leadsAnrop<{ utfall?: string; besked?: string; skal?: string | null }>(
+          const svar = await leadsAnrop<{ utfall?: string; besked?: string; skal?: string | null; skal_en?: string | null }>(
             `/leads/queue/${encodeURIComponent(p.queue_item_id ?? "")}/approve`,
             { method: "POST" }
           );
           if (svar.utfall === "sent") skickade += 1;
           else if (svar.utfall === "requeued") vantar += 1;
-          else stoppa(svar.skal || svar.besked || svar.utfall || "", p.company_name);
+          else stoppa((svar.skal ? sandskal(svar, locale) : "") || svar.besked || svar.utfall || "", p.company_name);
         } catch (orsak) {
           stoppa(felmeddelande(orsak), p.company_name);
         }
@@ -986,10 +982,8 @@ export function LeadsTabell({
               en: `${bolag.slice(0, 3).join(", ")} and ${bolag.length - 3} more`
             });
       const orsaker = [
-        ...[...stopp.entries()].map(([skal, bolag]) => {
-          const atgard = /organisationsnummer|postadress|integritetspolicy|policy/i.test(skal) ? ` ${text(T.fyllKundregistret)}` : "";
-          return `${bolag.length} · ${skal}${atgard} (${namn(bolag)})`;
-        }),
+        // Spärrens skäl säger själv var det åtgärdas (Inställningar › Företaget): inget läggs efter det.
+        ...[...stopp.entries()].map(([skal, bolag]) => `${bolag.length} · ${skal} (${namn(bolag)})`),
         ...ejFlyttade.map((rad) => `1 · ${flyttfel}. ${rad}`),
         ...(kvarProv
           ? [
@@ -1303,8 +1297,8 @@ export function LeadsTabell({
         {/* Stoppat bär spärrens skäl; saknas och avvisat skälet till att Skapa
             om utkast inte gav något nytt utkast (utkastjobbets liggarrad). */}
         {(p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") && p.utkast_skal ? (
-          <span className={cn(meta, "line-clamp-2 max-w-[24ch]")} title={p.utkast_skal}>
-            {p.utkast_skal}
+          <span className={cn(meta, "line-clamp-2 max-w-[24ch]")} title={utkastSkal(p, locale) ?? undefined}>
+            {utkastSkal(p, locale)}
           </span>
         ) : null}
       </span>

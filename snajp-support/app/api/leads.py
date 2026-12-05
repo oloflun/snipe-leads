@@ -2435,7 +2435,8 @@ async def _skicka_korningens_utkast(
         )
         res, skal = godkannande
         utfall.append({
-            "company_name": lead["company_name"], "utfall": res, "skal": skal, "krav": _krav_ur(godkannande),
+            "company_name": lead["company_name"], "utfall": res, "skal": skal,
+            "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
         })
         if forlopp is not None:
             await forlopp.satt(klara=len(utfall), totalt=len(vantande))
@@ -2586,6 +2587,12 @@ def _krav_ur(godkannande: Any) -> dict | None:
     return kravsvar(getattr(godkannande, "krav", None))
 
 
+def _skal_en_ur(godkannande: Any) -> str | None:
+    """Stoppets skäl på engelska (`send_guard_skal_en`), eller None när spärren
+    bara har svenska: ytan visar då `skal` (rättning 14, 2026-12-05)."""
+    return getattr(godkannande, "skal_en", None)
+
+
 #: Granskarens besked per utfall (Godkänn och skicka).
 _UTFALL_TEXT = {
     "sent": "Skickat.",
@@ -2628,7 +2635,7 @@ async def approve_queue_item(
     # fattades i anropet (app/leads/beredskap.py). Felraden länkar dit.
     return {
         "id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal,
-        "krav": _krav_ur(godkannande),
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
     }
 
 
@@ -2712,7 +2719,7 @@ async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(requi
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
     return {
         "id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal,
-        "krav": _krav_ur(godkannande),
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
     }
 
 
