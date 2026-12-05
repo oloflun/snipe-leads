@@ -3,6 +3,7 @@
 // Astryx egen CSS laddas bara här, alltså bara av CRM:et. Lagerordningen står
 // överst i app/globals.css, som rotlayouten laddar före den här filen.
 import { AutopilotForslag } from "@/components/crm/app/iris/AutopilotForslag";
+import { ValjMejlvag } from "@/components/crm/app/mejl/ValjMejlvag";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
@@ -600,6 +601,8 @@ function Ram({
               <Skaldialoger dialog={dialog} stang={() => setDialog(null)} />
               {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon. */}
               {publikDemo ? null : <AutopilotForslag bas={bas} />}
+              {/* Rutan Välj hur ni skickar, för ägaren som inte valt än (tillägg A 2026-12-04). Aldrig i den publika demon. */}
+              {publikDemo ? null : <ValjMejlvag bas={bas} />}
               {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
             </TestlageKalla>
