@@ -72,6 +72,7 @@ from ..agentcore.overlays import pack_version
 from ..agentcore.packs import Playbook, PlaybookStep, RunLedger
 from ..config import get_settings
 from . import automation as automationsregler
+from . import context_pack as kontextpaket
 from . import dagstak
 from . import erbjudanden, sparad_research
 from . import stilkontroll as stil
@@ -512,6 +513,9 @@ async def _en_uppfoljning(
         las_produkter(installningar),
     )
     produktnamn = vald["namn"] if vald else None
+    # P7 (bilaga B punkt 9): bara leadets produkts säljfakta och företagets,
+    # i prompten och i grundningsgrindens underlag.
+    context_pack = await kontextpaket.for_produkt(storage, tenant_id, context_pack, produktnamn)
     erbjudande = await erbjudanden.for_trad(storage, tenant_id, thread, produktnamn)
     villkor = erbjudande.villkor if erbjudande else None
     amne_i_kod = bool(erbjudande and erbjudande.amnen)

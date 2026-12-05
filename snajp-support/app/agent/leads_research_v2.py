@@ -37,6 +37,7 @@ from ..agentcore.instruktioner import las_instruktioner
 from ..agentcore.overlays import pack_version
 from ..agentcore.packs import RunLedger
 from ..config import get_settings
+from ..leads import context_pack as kontextpaket
 from ..leads import erbjudanden
 from ..leads import stilkontroll as stil
 from ..leads import utkaststruktur
@@ -1135,6 +1136,12 @@ async def run_outreach_draft_v2(
         erbjudanden.produkt_ur_research(research_summary),
         offer_summary,
         las_produkter(leads_installningar),
+    )
+    # P7 (bilaga B punkt 9): bara leadets produkts säljfakta och företagets,
+    # i prompten och i grundningsgrindens underlag. Utan vald produkt är
+    # paketet oförändrat.
+    context_pack = await kontextpaket.for_produkt(
+        storage, tenant_id, context_pack, vald_nu["namn"] if vald_nu else None
     )
     erbjudande = await erbjudanden.for_trad(
         storage, tenant_id, thread,
