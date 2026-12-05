@@ -7,7 +7,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { komIgangKrav, kravHref, kundenHarKravKvar, stangerGodkann, stopparAlla, stopparPersonliga, type Beredskap, type Krav } from "./beredskap.ts";
+import { readFileSync } from "node:fs";
+import {
+  komIgangKrav,
+  kravHref,
+  kravUrDetalj,
+  kravlank,
+  kravtext,
+  kundenHarKravKvar,
+  stangerGodkann,
+  stopparAlla,
+  stopparPersonliga,
+  unikaKravlankar,
+  type Beredskap,
+  type Krav,
+  type Kravsvar
+} from "./beredskap.ts";
 
 const L = (sv: string) => ({ sv, en: `${sv} (en)` });
 
@@ -74,4 +89,141 @@ test("Kom igång visar namnet och policylänken och står kvar tills båda är i
   // Ett platshållarnamn stoppar inte men är inte ifyllt.
   assert.equal(kundenHarKravKvar({ redo: true, krav: [krav("foretagsnamn"), { ...policy, uppfyllt: true }] }), true);
   assert.equal(kundenHarKravKvar(null), false);
+});
+
+// ---------------------------------------------------------------------------
+// Kravet bakom ett stopp, på varje väg som godkänner och skickar (P2, granskningen av P1)
+// ---------------------------------------------------------------------------
+
+const mejlval: Kravsvar = { nyckel: "mejlval", atgardas_av: "agare", atgard: { etikett: L("Välj hur ni skickar"), sektion: "mejl", flik: null, ankare: "mejl-satt" } };
+
+test("kravlänken leder till fältet, och den som inte får välja får veta att en admin behöver göra det", () => {
+  assert.equal(kravlank(null, "/dashboard", ["leads"], true), null);
+  assert.equal(kravlank(undefined, "/dashboard", ["leads"], true), null);
+  // Ägaren får vägen till Mejl.
+  assert.deepEqual(kravlank(mejlval, "/dashboard", ["leads"], true), {
+    nyckel: "mejlval",
+    etikett: L("Välj hur ni skickar"),
+    href: "/dashboard/installningar/mejl#mejl-satt",
+    not: null
+  });
+  // Säljaren och läsaren får ingen länk som inte hjälper, utan beskedet (tillägg A punkt 6).
+  const utan = kravlank(mejlval, "/dashboard", ["leads"], false);
+  assert.equal(utan?.href, null);
+  assert.match(utan?.not?.sv ?? "", /^En admin behöver välja hur ni skickar\./);
+  assert.match(utan?.not?.en ?? "", /^An admin needs to choose how you send\./);
+  // De andra kraven som bara ägaren åtgärdar säger samma sak med sina ord.
+  const svar = kravlank({ ...mejlval, nyckel: "svarsvag" }, "/dashboard", ["leads"], false);
+  assert.equal(svar?.href, null);
+  assert.match(svar?.not?.sv ?? "", /admin/);
+  // Kundens egna fält: länken, för alla.
+  const namn: Kravsvar = { nyckel: "foretagsnamn", atgardas_av: "kund", atgard: { etikett: L("Fyll i"), sektion: "foretaget", flik: null, ankare: "foretagsnamn" } };
+  assert.equal(kravlank(namn, "/dashboard", ["leads"], false)?.href, "/dashboard/installningar/foretaget#foretagsnamn");
+  // Snajps sak: ingen länk, men beskedet.
+  assert.deepEqual(kravlank({ nyckel: "fot", atgardas_av: "snajp", atgard: null }, "/dashboard", ["leads"], true)?.not, { sv: "Snajp ordnar det.", en: "Snajp sorts it out." });
+  // Ett kundkrav utan väg (sektionen finns inte för produkterna) ger ingenting att visa.
+  assert.equal(kravlank({ ...namn, atgard: { ...namn.atgard!, sektion: "iris" } }, "/dashboard", ["support"], true), null);
+});
+
+test("kravlänkarna samlas en per krav, i den ordning de kom", () => {
+  const a = kravlank(mejlval, "/dashboard", ["leads"], true);
+  const b = kravlank({ nyckel: "fot", atgardas_av: "snajp", atgard: null }, "/dashboard", ["leads"], true);
+  assert.deepEqual(unikaKravlankar([a, null, a, b, undefined]).map((l) => l.nyckel), ["mejlval", "fot"]);
+  assert.deepEqual(unikaKravlankar([]), []);
+});
+
+test("kravet läses ur felsvaret när ett utskick i mängd stoppas (409 krav)", () => {
+  const detail = { kod: "krav", code: "krav", message: "Ni har inte valt.", meddelande: "Ni har inte valt.", message_en: "You have not chosen.", krav: { ...mejlval, rubrik: L("Hur ni skickar"), falt: "mejlval" } };
+  assert.equal(kravUrDetalj(detail)?.nyckel, "mejlval");
+  assert.equal(kravUrDetalj(detail)?.atgardas_av, "agare");
+  assert.equal(kravUrDetalj(detail)?.atgard?.ankare, "mejl-satt");
+  for (const skrap of [null, "text", [], {}, { krav: null }, { krav: "mejlval" }, { krav: { atgard: null } }, { krav: { nyckel: 3 } }]) assert.equal(kravUrDetalj(skrap), null);
+  // Ett okänt värde på vem som åtgärdar räknas som kundens: hellre en länk än ett tyst stopp.
+  assert.equal(kravUrDetalj({ krav: { nyckel: "x", atgardas_av: "annan", atgard: null } })?.atgardas_av, "kund");
+});
+
+test("kravets text på Godkänn säger att en admin behöver välja, för den som inte får", () => {
+  const k = { ...krav("mejlval", { atgardas_av: "agare" }), lage: { sv: "Ni har inte valt hur ni skickar mejl.", en: "You have not chosen how you send email." } };
+  assert.equal(kravtext(k, true).sv, "Ni har inte valt hur ni skickar mejl.");
+  assert.equal(kravtext(k, false).sv, "Ni har inte valt hur ni skickar mejl. En admin behöver välja hur ni skickar. Be arbetsytans ägare göra det under Inställningar, Mejl.");
+  assert.match(kravtext(k, false).en, /An admin needs to choose how you send\./);
+  // Ett krav kunden själv åtgärdar får ingen sådan rad.
+  assert.equal(kravtext(krav("foretagsnamn"), false).sv, krav("foretagsnamn").lage.sv);
+});
+
+test("anropen bär kravet och den engelska texten, och varje väg som skickar visar kravlänkarna", () => {
+  const las = (v: string) => readFileSync(new URL(`../../${v}`, import.meta.url), "utf8");
+  const anrop = las("lib/crm/iris/anrop.ts");
+  assert.ok(anrop.includes("kravUrDetalj(kropp?.detail)"), "IrisFel bär inte kravet");
+  assert.ok(anrop.includes("message_en"), "den engelska texten läses inte ur message_en");
+  for (const fil of ["iris/UtkastVy.tsx", "iris/KorningVy.tsx", "iris/KampanjerVy.tsx", "iris/Konversation.tsx", "iris/LeadsVy.tsx"]) {
+    const kod = las(`components/crm/app/${fil}`);
+    assert.ok(kod.includes("<Kravlankar"), `${fil} visar inte kravlänkarna`);
+    assert.ok(kod.includes("useKravlank(bas)"), `${fil} räknar inte fram kravlänken`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Kom igång: steget Välj hur ni skickar (P2 steg 10)
+// ---------------------------------------------------------------------------
+
+const TILL_SATT = { etikett: L("Välj hur ni skickar"), sektion: "mejl", flik: null, ankare: "mejl-satt" };
+const TILL_SVAR = { etikett: L("Ange vart svaren går"), sektion: "mejl", flik: null, ankare: "mejl-svar" };
+
+function mejlkrav(lage: "tomt" | "saknas" | "svarsvag" | "vidare" | "klart"): Krav[] {
+  const agare = { atgardas_av: "agare" as const };
+  if (lage === "tomt")
+    return [
+      krav("mejlval", { ...agare, stoppar: "alla", atgard: TILL_SATT, falt: "mejlval" }),
+      krav("avsandare", { ...agare, atgard: TILL_SATT, falt: "avsandare" }),
+      krav("svarsvag", { ...agare, atgard: TILL_SVAR, falt: "svarsvag" })
+    ];
+  const val = krav("mejlval", { ...agare, uppfyllt: true, stoppar: "alla", atgard: TILL_SATT, falt: "mejlval" });
+  if (lage === "saknas")
+    return [val, krav("avsandare", { ...agare, stoppar: "alla", atgard: TILL_SATT, falt: "avsandare" }), krav("svarsvag", { ...agare, atgard: TILL_SVAR, falt: "svarsvag" })];
+  const fran = krav("avsandare", { ...agare, uppfyllt: true, stoppar: "alla", atgard: TILL_SATT, falt: "avsandare", lage: L("Leadsmejlen går från x") });
+  if (lage === "svarsvag") return [val, fran, krav("svarsvag", { ...agare, stoppar: "alla", atgard: TILL_SVAR, falt: "svarsvag", lage: L("Svaren har ingenstans att ta vägen") })];
+  // Svaren går till en adress och syns inte i Snajp: en upplysning, inget hinder.
+  if (lage === "vidare") return [val, fran, krav("svarsvag", { ...agare, stoppar: null, atgard: TILL_SVAR, falt: "svarsvag" })];
+  return [val, fran, krav("svarsvag", { ...agare, uppfyllt: true, stoppar: "alla", atgard: TILL_SVAR, falt: "svarsvag" })];
+}
+
+test("Kom igång: steget Välj hur ni skickar står först av uppgifterna och bär det som hindrar", () => {
+  const namn = krav("foretagsnamn", { uppfyllt: true });
+  const med = (lage: Parameters<typeof mejlkrav>[0]): Beredskap => ({ redo: false, krav: [namn, { ...policy, uppfyllt: true }, ...mejlkrav(lage)] });
+
+  // Ordningen: mejlvalet stoppar allt, så det står före namnet och policylänken.
+  assert.deepEqual(komIgangKrav(med("tomt")).map((k) => k.nyckel), ["mejlval", "foretagsnamn", "policylank"]);
+
+  // Inget val: steget är ogjort och leder till valet.
+  const tomt = komIgangKrav(med("tomt"))[0];
+  assert.equal(tomt.uppfyllt, false);
+  assert.equal(tomt.falt, "mejlval");
+  assert.equal(tomt.atgard?.ankare, "mejl-satt");
+  assert.equal(kundenHarKravKvar(med("tomt")), true);
+
+  // Valet är gjort men avsändaren saknas: steget är ogjort, och hindret är avsändaren.
+  const saknas = komIgangKrav(med("saknas"))[0];
+  assert.equal(saknas.uppfyllt, false);
+  assert.equal(saknas.falt, "avsandare");
+
+  // Svaren har ingenstans att ta vägen: steget leder till Namn och svar.
+  const svar = komIgangKrav(med("svarsvag"))[0];
+  assert.equal(svar.uppfyllt, false);
+  assert.equal(svar.falt, "svarsvag");
+  assert.equal(svar.atgard?.ankare, "mejl-svar");
+  assert.equal(svar.lage.sv, "Svaren har ingenstans att ta vägen");
+  assert.equal(kundenHarKravKvar(med("svarsvag")), true);
+
+  // Klart: steget bockas av och säger varifrån mejlen går. En upplysning hindrar inte.
+  for (const lage of ["klart", "vidare"] as const) {
+    const klart = komIgangKrav(med(lage))[0];
+    assert.equal(klart.nyckel, "mejlval");
+    assert.equal(klart.uppfyllt, true, lage);
+    assert.equal(klart.lage.sv, "Leadsmejlen går från x");
+    assert.equal(kundenHarKravKvar(med(lage)), false, lage);
+  }
+
+  // En backend utan mejlkraven (före P2) ger inget steg.
+  assert.deepEqual(komIgangKrav({ redo: true, krav: [namn, policy] }).map((k) => k.nyckel), ["foretagsnamn", "policylank"]);
 });

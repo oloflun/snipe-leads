@@ -11,6 +11,7 @@
  * Ren fil utan beroenden utöver typer.
  */
 import type { Localized } from "@/lib/i18n";
+import { ADMIN_VALJER } from "./beredskap.ts";
 
 export type Mejlval = "egen_doman" | "inkorg" | "snajp_adress";
 
@@ -231,6 +232,25 @@ export function franrad(namn: string | null | undefined, adress: string | null |
   return n ? `${n} <${a}>` : a;
 }
 
+/**
+ * Avsändaren ett skickat mejl gick med, som leadets historik bär den
+ * (`GET /leads/prospects/{id}/tidslinje`, snajp-support/app/leads/avsandare.py:
+ * `skickat_fran`). Sparad på mejlet när det gick, inte läst ur dagens inställningar.
+ */
+export type SkickatFran = { adress: string; namn: string | null; svar_till: string | null; svar_via_snajp: boolean };
+
+/** Raden Skickat från under ett utgående mejl, eller null när ingen avsändare är sparad (mejl från före P2). */
+export function skickatFran(f: SkickatFran | null | undefined): Localized | null {
+  const fran = f ? franrad(f.namn, f.adress) : "";
+  if (!f || !fran) return null;
+  const svar: Localized | null = f.svar_via_snajp
+    ? { sv: " Svaret tas emot av Snajp.", en: " The reply is received by Snajp." }
+    : f.svar_till
+      ? { sv: ` Svar till ${f.svar_till}.`, en: ` Replies to ${f.svar_till}.` }
+      : null;
+  return { sv: `Skickat från ${fran}.${svar?.sv ?? ""}`, en: `Sent from ${fran}.${svar?.en ?? ""}` };
+}
+
 /** Avsändaren som skickar i dag, eller Snajp-adressens rad när inget skickar än. */
 export function aktivAvsandare(o: Mejloversikt): Avsandare | null {
   return (
@@ -391,10 +411,8 @@ export function visaMejlrutan(l: Valjarlage, o: Mejloversikt | null): boolean {
   return o != null && o.mejlval == null && l.products.includes("leads") && farValjaMejlvag(l);
 }
 
-export const BARA_AGARE_TEXT: Localized = {
-  sv: "En admin behöver välja hur ni skickar. Be arbetsytans ägare göra det under Inställningar, Mejl.",
-  en: "An admin needs to choose how you send. Ask the workspace owner to do it under Settings, Email."
-};
+/** Samma mening som kravet på Godkänn bär för den som inte får välja (lib/crm/beredskap.ts). */
+export const BARA_AGARE_TEXT: Localized = ADMIN_VALJER;
 
 export const DEMO_TEXT: Localized = { sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." };
 

@@ -14,6 +14,7 @@
  * domänen .test och numren 070-174 06 xx. Skrivningar ändrar datan tills sidan
  * laddas om.
  */
+import { stoppatSvar } from "./beredskap";
 import { RADER, framat, type Rad } from "./iris";
 import { exempelutkast } from "./iris-utkast";
 
@@ -264,6 +265,9 @@ export function svaraUtkast(url: URL, init?: RequestInit): Promise<Response> | n
   }
   const ko = v.match(/^\/queue\/([^/]+)\/(skicka-nu|approve)$/);
   if (ko && metod === "POST") {
+    // Ett krav som stoppar varje utskick (mejlvalet, svarsvägen): inget ändras, och svaret bär kravet.
+    const krav = stoppatSvar(ko[1]);
+    if (krav) return vanta(() => krav, 400);
     const r = viaKo(ko[1]);
     if (!r) return ko[2] === "skicka-nu" ? vanta(() => json({ detail: "Utkastet finns inte." }, 404)) : null;
     const stopp = STOPP[r.company_name];

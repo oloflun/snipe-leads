@@ -1397,12 +1397,17 @@ Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
 ### INV-SPARR-001 — Varje sändspärr som beror på kundens uppgifter har ett krav i beredskapen
-Varje blockerande `GuardBeslut` i `snajp-support/app/leads/send_guard.py` och
-`scheduler.py`, som paret (regel, orsak), står i `beredskap.SPARR_KRAV` med kravet
-och fältet som åtgärdar det, eller i `beredskap.UTAN_KRAV` med skälet till att det
-inte beror på kundens uppgifter. Regel 1 och 2 bär alltid sin orsak. Varje par i
-registren finns i koden, och varje krav i `SPARR_KRAV` finns i `beredskap.KRAV`.
-Testet läser källan med `ast` och visar att ett planterat par fälls.
+Varje blockerande `GuardBeslut` i `snajp-support/app/leads/send_guard.py`,
+`scheduler.py`, `testlage.py`, `kalender/utskick.py` och `motesautomatik.py`, som
+paret (regel, orsak), står i `beredskap.SPARR_KRAV` med kravet och fältet som
+åtgärdar det, eller i `beredskap.UTAN_KRAV` med skälet till att det inte beror på
+kundens uppgifter. Regel 1 och 2 bär alltid sin orsak. Varje par i registren finns
+i koden, och varje krav i `SPARR_KRAV` finns i `beredskap.KRAV`. Testet läser källan
+med `ast` och visar att ett planterat par fälls.
+Sedan 2026-12-05 (granskningen av P1) fångas fler former: beslut skrivna med
+nyckelord, en regel som skrivs direkt på köposten (`send_guard_regel`) och varje
+beslut vars åtgärd, regel eller orsak inte går att läsa ut (en variabel eller ett
+villkor) fäller testet. Mejlvalet, avsändaren och svarsvägen (P2) har sina par.
 Varför: Buddy (2026-12-04) fastnade på en spärr som ingen yta nämnde: policylänken
 krävdes, men fältet fanns bara i adminens kundregister och texten pekade dit.
 Beredskapen (`GET /api/leads/beredskap`) är det Kom igång, Godkänn-knappen och
@@ -1410,6 +1415,24 @@ felraden läser, och P4 avgör med samma register vilka stopp som blir ett
 plattformsärende. En spärr utan par hade stoppat utskick som ingen kan se orsaken till.
 Test: snajp-support/tests/invariants/test_inv_sparr_001.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-AVS-001 — Ett utskick för en kund går aldrig från plattformens adress
+Sändaren (`snajp-support/app/leads/scheduler.py: _process_due_item`) lämnar alltid
+`from_email` till leverantören, och adressen är kundens egen avsändare ur
+`app/leads/avsandare.py` (`ss_avsandare`, migration 186). Finns ingen avsändare
+skickas ingenting, också när plattformens adress (`SMTP_FROM`) är satt: den är
+aldrig en reserv. Varje riktig sändare tar `from_email`, `from_name` och
+`reply_to`, och en sändare som levererar utan att ta avsändare får aldrig ett
+kundutskick. Sändarens och provmejlets källa nämner varken `smtp_from` eller
+sändarens egen standardadress, och avsändardomänens namn står inte i koden: det
+läses ur `SNAJP_AVSANDARDOMAN`.
+Varför: Serventus leadsmejl gick 2026-12-04 från Snajps adress. Mottagaren såg
+fel avsändare, svaren kom till Snajp och gick inte att knyta till kunden, och
+plattformens domän bar ryktet för en kunds utskick. Ett svar knyts i stället
+till kund och tråd genom koden i svarsadressen, aldrig genom innehållet
+(`email_pipeline/svarsmottagning.py`).
+Test: snajp-support/tests/invariants/test_inv_avs_001.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
 
 ## Roadmap
 

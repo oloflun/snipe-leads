@@ -22,6 +22,7 @@ import {
   domanlage,
   farValjaMejlvag,
   franrad,
+  skickatFran,
   mejlsparr,
   rensadDoman,
   salange,
@@ -252,4 +253,41 @@ test("kravens länk till Mejl finns med Leads eller Support", () => {
   assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["leads"]), "/dashboard/installningar/mejl#mejl-satt");
   assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["support"]), "/dashboard/installningar/mejl#mejl-satt");
   assert.equal(kravHref({ atgard, atgardas_av: "agare" }, "/dashboard", ["bookkeeping"]), null);
+});
+
+test("rutan Välj hur ni skickar: i ramen, aldrig i den publika demon, och utan väg att stänga den", () => {
+  const ruta = readFileSync(new URL("../../components/crm/app/mejl/ValjMejlvag.tsx", import.meta.url), "utf8");
+  // Den visas bara av `visaMejlrutan`, och den som inte får välja läser inte ens översikten.
+  assert.ok(ruta.includes("visaMejlrutan(lage, oversikt)"));
+  assert.ok(ruta.includes("useMejloversikt(far)"));
+  // Ingen stängning: dialogen är obligatorisk, huvudet har ingen stängknapp och ingen annan knapp stänger.
+  assert.ok(ruta.includes('purpose="required"'));
+  const huvud = ruta.split("<DialogHeader")[1]?.split("/>")[0] ?? "";
+  assert.ok(huvud && !huvud.includes("onOpenChange"), "huvudet har en stängknapp");
+  assert.ok(!/setOppen|isOpen=\{/.test(ruta), "rutan har ett eget öppet-läge som går att släcka");
+  // Samma val som på sidan, så att texterna aldrig går isär.
+  assert.ok(ruta.includes("<Mejlval"));
+  const ram = readFileSync(new URL("../../components/crm/app/CrmRam.tsx", import.meta.url), "utf8");
+  assert.ok(ram.includes("{publikDemo ? null : <ValjMejlvag bas={bas} />}"));
+});
+
+test("Skickat från: avsändaren ett mejl gick med, och vart svaret går", () => {
+  assert.equal(skickatFran(null), null);
+  assert.equal(skickatFran(undefined), null);
+  assert.equal(skickatFran({ adress: "", namn: "X", svar_till: null, svar_via_snajp: false }), null);
+  assert.deepEqual(skickatFran({ adress: SNAJP, namn: "Exempelbolaget AB", svar_till: null, svar_via_snajp: false }), {
+    sv: `Skickat från Exempelbolaget AB <${SNAJP}>.`,
+    en: `Sent from Exempelbolaget AB <${SNAJP}>.`
+  });
+  assert.deepEqual(skickatFran({ adress: SNAJP, namn: null, svar_till: "kim@exempelbolaget.test", svar_via_snajp: false }), {
+    sv: `Skickat från ${SNAJP}. Svar till kim@exempelbolaget.test.`,
+    en: `Sent from ${SNAJP}. Replies to kim@exempelbolaget.test.`
+  });
+  // Svarsadressen med kod visas inte: historiken säger att Snajp tar emot svaret.
+  assert.deepEqual(skickatFran({ adress: SNAJP, namn: null, svar_till: null, svar_via_snajp: true }), {
+    sv: `Skickat från ${SNAJP}. Svaret tas emot av Snajp.`,
+    en: `Sent from ${SNAJP}. The reply is received by Snajp.`
+  });
+  const historik = readFileSync(new URL("../../components/crm/app/iris/LeadHistorik.tsx", import.meta.url), "utf8");
+  assert.ok(historik.includes("skickatFran(h.fran)"), "leadets historik visar inte avsändaren");
 });

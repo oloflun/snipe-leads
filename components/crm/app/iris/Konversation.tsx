@@ -20,6 +20,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Lankpiller, Objektikon, Prick, useSkrivratt } from "@/components/crm/app/kit";
+import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
+import { unikaKravlankar } from "@/lib/crm/beredskap";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Meddelande, TIDSZON, Tradhuvud, Tradpanel, Tradtom } from "@/components/crm/app/Tradvy";
 import { Mejlsvans, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
@@ -137,6 +139,8 @@ export function Konversation({
   const [trad, setTrad] = useState<Trad | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [besked, setBesked] = useState<Besked | null>(null);
+  // Kravet bakom ett stoppat svar (mejlvalet, företagsnamnet) blir en länk till fältet, eller beskedet att en admin behöver välja.
+  const kravlankFor = useKravlank(bas);
   const [fot, setFot] = useState<HTMLElement | null>(null);
   const [extern, setExtern] = useState(false);
   const [logg, setLogg] = useState(false);
@@ -313,7 +317,14 @@ export function Konversation({
                 status={besked.fel ? "error" : "success"}
                 container="card"
                 title={besked.text}
-                description={besked.orsaker?.length ? besked.orsaker.join(" ") : undefined}
+                description={
+                  besked.orsaker?.length || besked.lankar?.length ? (
+                    <>
+                      {besked.orsaker?.length ? besked.orsaker.join(" ") : null}
+                      <Kravlankar lankar={besked.lankar} />
+                    </>
+                  ) : undefined
+                }
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
               />
               </div>
@@ -532,7 +543,7 @@ export function Konversation({
                 await efter();
                 // Backenden har redan satt skälet i beskedet ("besked: skäl") för de flesta utfall: det sägs en gång.
                 const skal = s.skal && !s.besked.includes(s.skal) ? [s.skal] : undefined;
-                setBesked({ text: s.besked, fel: !GICK_UT.has(s.utfall), orsaker: skal });
+                setBesked({ text: s.besked, fel: !GICK_UT.has(s.utfall), orsaker: skal, lankar: unikaKravlankar([kravlankFor(s.krav)]) });
                 return null;
               }
             }}

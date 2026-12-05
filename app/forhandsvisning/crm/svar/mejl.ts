@@ -14,10 +14,13 @@
  * Vem som får skriva är proxyns sak i appen (lib/crm/mejl.ts: `mejlsparr`); här svarar
  * `?roll=saljare` 403 `bara_agare` och `?besok=1` 403 `kundbesok`, som de gör där.
  *
- * Lägen i adressen (`?mejl=`, flera med komma), för bilderna:
+ * Lägen i adressen (`?mejl=`, flera med komma; `?mejllage=` under Leads › Konversationer, där
+ * `?mejl=` är vyns eget), för bilderna:
  * `tomt` (inget val gjort: rutan visas och inget utskick går), `utan-doman` (Snajp-adresser
  * går inte att välja), `doman` (egen domän vald, raderna väntar), `doman-klar` (domänen är
- * kontrollerad), `mottagning` (Snajp tar emot svaren) och `fel` (översikten går inte att läsa).
+ * kontrollerad), `mottagning` (Snajp tar emot svaren), `utan-svar` (Snajp-adressen är vald men
+ * svaren har ingen adress: med `?inkorgar=tom` stoppas utskicken av svarsvägen) och `fel`
+ * (översikten går inte att läsa).
  * Inkorgarna är de som svar/support.ts visar (`?inkorgar=tom`: ingen kopplad).
  * Utan parametern har kunden valt Snajp-adressen och allt är klart.
  *
@@ -37,7 +40,8 @@ const vanta = (svar: () => Response, ms = 240) => new Promise<Response>((r) => s
 const fraga = (nyckel: string) =>
   typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
 
-const lagen = () => new Set((fraga("mejl") ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+// `?mejllage=` går före: under Leads › Konversationer är `?mejl=` vyns eget (det öppnade mejlet).
+const lagen = () => new Set((fraga("mejllage") ?? fraga("mejl") ?? "").split(",").map((x) => x.trim()).filter(Boolean));
 
 const FORETAG = "Exempelbolaget AB";
 /** Exempel: Snajps avsändardomän läses ur en miljövariabel i backenden och står aldrig i koden. */
@@ -77,7 +81,7 @@ function data(): Tillstand {
   const medDoman = l.has("doman") || l.has("doman-klar");
   tillstand = {
     mejlval: l.has("tomt") || utanDoman ? null : medDoman ? "egen_doman" : "snajp_adress",
-    snajp: utanDoman ? null : { namn: "", vidare_till: l.has("tomt") ? null : "kim@exempelbolaget.test", svarslage: "via_snajp" },
+    snajp: utanDoman ? null : { namn: "", vidare_till: l.has("tomt") || l.has("utan-svar") ? null : "kim@exempelbolaget.test", svarslage: "via_snajp" },
     doman: medDoman ? nyDoman("exempelbolaget.test", "hej", FORETAG, "kim@exempelbolaget.test", l.has("doman-klar")) : null,
     inkorgsnamn: {},
     standard: null,

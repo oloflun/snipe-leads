@@ -61,6 +61,15 @@ Det vi behandlar för vår egen räkning.
 | **Lagringstid** | **[fylls i]**. Undantag: raden i `suppressions` behålls tills vidare — den finns för att personen inte ska kontaktas igen |
 | **Var i systemet** | `contacts`, `prospects`, `companies`, `outreach_threads`, `outreach_messages`, `suppressions`, `workspace_invites`. Adressen kan dessutom stå i löptext i `generated_emails` och `agent_runs`. Sedan migration 175 också den som svarat på ett utskick i stället för kontakten (en kollega på bolaget): namn och adress ur mejlets avsändarrad i `outreach_messages.avsandare_epost`/`avsandare_namn` och `outreach_threads.svarsadress`/`svarsnamn`, och med Snajp CRM en person på bolaget med källan svar på mejl (`crm_personer.kalla_typ = 'svar_pa_mejl'`). Raderas genom nollning (`scripts/gdpr_radera.py`, `NOLLAS`) och gallras med tråden. Sedan migration 179 också mötet som post: deltagarens namn och adress (den som svarade eller kontakten) i `lead_moten.deltagare_epost`/`deltagare_namn`, mötets tid, form och plats, och prospektets ordagranna tidsuttryck i `lead_mote_tider.uttryck`. Raderas med prospektet (`KASKAD`) och gallras med det |
 
+**Tillägg 2026-12-05 (P2 Avsändare och svar, migration 186, inte i drift än).** Varje
+skickat mejl bär nu avsändaren det gick med (`outreach_messages.fran_adress`, `fran_namn`,
+`svar_till`, `leverantor_id`), och tråden en slumpad svarskod (`outreach_threads.svarskod`).
+Kundens egna avsändare står i `ss_avsandare` (kundens uppgifter, inga mottagare). Väljer
+kunden att svaren går genom Snajp tas prospektets svar emot i en brevlåda hos Snajp
+(`SNAJP_SVAR_IMAP_*`), läggs i tråden och skickas vidare till kunden som en kopia. Det är en
+ny plats där mottagarens svar behandlas: **brevlådans leverantör ska stå i tabellen överst
+innan mottagningen slås på [fylls i av Anton]**. Mottagningen är av tills variablerna finns.
+
 ### A2b. Webbpoolen (bedömning av bolagssajter) — preliminär 2026-10-08
 
 | | |

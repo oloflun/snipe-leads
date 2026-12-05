@@ -174,7 +174,20 @@ export const nyttId = (serie: string) => `00000000-0000-4000-${serie}-${String(1
 function tidslinje(r: Rad) {
   const egna = TIDSLINJE[r.id] ?? [];
   const bas = [
-    ...(r.skickat_at ? [{ typ: "mejl_ut", nar: r.skickat_at, rubrik: r.amne ?? "", text: (r.brodtext ?? "").slice(0, 200), id: `m-${r.id}`, klar: null }] : []),
+    // Skickat från (P2): avsändaren mejlet gick med. Exempeladressen är förhandsvisningens Snajp-adress (svar/mejl.ts).
+    ...(r.skickat_at
+      ? [
+          {
+            typ: "mejl_ut",
+            nar: r.skickat_at,
+            rubrik: r.amne ?? "",
+            text: (r.brodtext ?? "").slice(0, 200),
+            id: `m-${r.id}`,
+            klar: null,
+            fran: { adress: "exempelbolaget@utskick.exempel.test", namn: "Exempelbolaget AB", svar_till: "kim@exempelbolaget.test", svar_via_snajp: false }
+          }
+        ]
+      : []),
     ...(r.status !== "new" && r.status !== "researching" ? [{ typ: "status", nar: r.senaste_handelse_at, rubrik: `new → ${r.status}`, text: null, id: `s-${r.id}`, klar: null }] : []),
     ...UPPGIFTER.filter((u) => u.prospect_id === r.id).map((u) => ({ typ: "uppgift", nar: iso(5), rubrik: u.titel, text: u.forfaller, id: u.id, klar: u.klar })),
     { typ: "skapad", nar: r.created_at, rubrik: r.company_name, text: null, id: null, klar: null }

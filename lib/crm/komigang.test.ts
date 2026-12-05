@@ -182,3 +182,25 @@ test("kortet står kvar efter första körningen så länge en uppgift saknas", 
   assert.equal(visaKomIgang(underlag({ ...korts, demo: true, beredskap: { laddad: true, kravKvar: true } })), false);
   assert.equal(visaKomIgang(underlag({ leads: false, ...korts, usage: { laddad: true, fel: false, ejAktiverad: false, dagar: [dag("2026-11-30", 1)] }, beredskap: { laddad: true, kravKvar: true } })), false);
 });
+
+// -- P2: steget Välj hur ni skickar ---------------------------------------------------------
+
+test("steget Välj hur ni skickar: före namnet, till sidan Mejl, och bara för den som får välja", () => {
+  assert.deepEqual(komIgangSteg({ leads: true, support: false }, ["mejlval", "foretagsnamn", "policylank"]), [
+    "malgrupp",
+    "korning",
+    "mejlval",
+    "foretagsnamn",
+    "policylank",
+    "rost"
+  ]);
+  const installning = (n: string) => `/dashboard/installningar/${n}`;
+  const l = { bas: "/dashboard", installning, skriv: true, forslagVantar: false };
+  assert.equal(stegHref("mejlval", l), "/dashboard/installningar/mejl#mejl-satt");
+  assert.equal(stegHref("mejlval", { ...l, ankare: "mejl-svar" }), "/dashboard/installningar/mejl#mejl-svar");
+  // Säljaren får ändra inställningar men inte välja hur mejlen skickas (tillägg A punkt 6).
+  assert.equal(stegetFar("mejlval", { andra: true, prova: true }), true);
+  assert.equal(stegetFar("mejlval", { andra: true, prova: true, valjaMejl: false }), false);
+  assert.equal(stegetFar("mejlval", { andra: false, prova: true, valjaMejl: true }), false);
+  assert.equal(stegetFar("policylank", { andra: true, prova: true, valjaMejl: false }), true);
+});

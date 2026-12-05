@@ -7,13 +7,15 @@
  * `totalt`) och till sist utfallet. En hämtning som faller hoppas över:
  * utskicket går vidare på servern ändå.
  */
+import type { Kravsvar } from "@/lib/crm/beredskap";
 import { kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { taligHamtning } from "@/lib/leads/pollning";
 
 export type Utskicksutfall = {
   skickade: number;
   vantar_pa_fonstret: number;
-  stoppade: { company_name: string | null; skal: string | null }[];
+  /** `krav`: kravet bakom stoppet (mejlvalet, företagsnamnet), med vägen till fältet. */
+  stoppade: { company_name: string | null; skal: string | null; krav?: Kravsvar | null }[];
 };
 
 export type Utskicksforlopp = { klara: number; totalt: number };
@@ -29,10 +31,14 @@ type Jobbsvar = {
 /** Startar utskicket. `vag` är backendens väg under /api/snajp-support. */
 export async function startaUtskick(vag: string): Promise<string> {
   const response = await fetch(`/api/snajp-support${vag}`, { method: "POST", cache: "no-store" });
-  const kropp = await readJsonBody<{ job_id?: string; error?: string; detail?: string }>(response);
+  const kropp = await readJsonBody<{ job_id?: string; error?: string; detail?: unknown }>(response);
   if (!response.ok || !kropp?.job_id) {
+    // Ett stopp före start (409 `krav`: mejlvalet är inte gjort) bär texten i ett objekt, på båda språken.
+    const d = kropp?.detail && typeof kropp.detail === "object" ? (kropp.detail as { meddelande?: unknown; message_en?: unknown }) : null;
+    const krav = d && typeof d.meddelande === "string" && d.meddelande ? (typeof d.message_en === "string" && d.message_en ? `${d.meddelande} / ${d.message_en}` : d.meddelande) : null;
     throw new Error(
-      (typeof kropp?.error === "string" && kropp.error) ||
+      krav ||
+        (typeof kropp?.error === "string" && kropp.error) ||
         (typeof kropp?.detail === "string" && kropp.detail) ||
         "Utskicket kunde inte starta. Försök igen om en stund. / The send could not start. Try again shortly."
     );

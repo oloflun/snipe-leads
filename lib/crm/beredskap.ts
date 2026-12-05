@@ -69,6 +69,82 @@ export function kravHref(krav: Pick<Krav, "atgard" | "atgardas_av">, bas: string
   return `${bas}/installningar/${a.sektion}${flik}${ankare}`;
 }
 
+// ---------------------------------------------------------------------------
+// Kravet bakom ett stopp (svaret från Godkänn och skicka, på varje väg)
+// ---------------------------------------------------------------------------
+
+/**
+ * Kravet som backenden lämnar det i ett stoppat utskick: nyckeln, vägen till fältet och
+ * vem som åtgärdar det (snajp-support/app/leads/beredskap.py: `kravsvar`). Varje väg som
+ * godkänner och skickar bär det: enskilt, i mängd, Skicka nu, körningens och kampanjens
+ * utskick och konversationens svar.
+ */
+export type Kravsvar = Pick<Krav, "nyckel" | "atgard" | "atgardas_av">;
+
+/** Det ytan visar för ett krav: en länk till fältet, eller ett besked när ingen länk hjälper. */
+export type Kravlank = { nyckel: string; etikett: Localized; href: string | null; not: Localized | null };
+
+/** Beskedet till den som inte får åtgärda ett krav som bara ägaren åtgärdar (tillägg A punkt 6). */
+export const ADMIN_VALJER: Localized = {
+  sv: "En admin behöver välja hur ni skickar. Be arbetsytans ägare göra det under Inställningar, Mejl.",
+  en: "An admin needs to choose how you send. Ask the workspace owner to do it under Settings, Email."
+};
+const ADMIN_ATGARDAR: Localized = {
+  sv: "En admin behöver göra det. Be arbetsytans ägare, under Inställningar, Mejl.",
+  en: "An admin needs to do it. Ask the workspace owner, under Settings, Email."
+};
+const SNAJP_ORDNAR: Localized = { sv: "Snajp ordnar det.", en: "Snajp sorts it out." };
+
+const adminnot = (nyckel: string): Localized => (nyckel === "mejlval" ? ADMIN_VALJER : ADMIN_ATGARDAR);
+
+/**
+ * Länken eller beskedet för kravet bakom ett stopp. `farValja`: får den som tittar ändra
+ * mejlinställningarna (lib/crm/mejl.ts: `farValjaMejlvag`)? Säljaren och läsaren får veta
+ * att en admin behöver välja i stället för en länk till en låst sida. Null när det inte
+ * finns något att visa: inget krav, eller ett kundkrav vars sektion arbetsytan inte har.
+ */
+export function kravlank(krav: Kravsvar | null | undefined, bas: string, produkter: readonly string[], farValja: boolean): Kravlank | null {
+  if (!krav) return null;
+  const etikett = krav.atgard?.etikett ?? { sv: "", en: "" };
+  if (krav.atgardas_av === "agare" && !farValja) return { nyckel: krav.nyckel, etikett, href: null, not: adminnot(krav.nyckel) };
+  if (krav.atgardas_av === "snajp") return { nyckel: krav.nyckel, etikett, href: null, not: SNAJP_ORDNAR };
+  const href = kravHref(krav, bas, produkter);
+  return href && krav.atgard ? { nyckel: krav.nyckel, etikett, href, not: null } : null;
+}
+
+/** En länk per krav, i den ordning kraven kom: tjugo stopp av samma skäl ger en väg, inte tjugo. */
+export function unikaKravlankar(lankar: readonly (Kravlank | null | undefined)[]): Kravlank[] {
+  const ut = new Map<string, Kravlank>();
+  for (const l of lankar) if (l && !ut.has(l.nyckel)) ut.set(l.nyckel, l);
+  return [...ut.values()];
+}
+
+/** Kravets text för knappens förklaring: läget, och för den som inte får åtgärda det beskedet att en admin behöver. */
+export function kravtext(krav: Pick<Krav, "nyckel" | "lage" | "atgardas_av">, farValja: boolean): Localized {
+  if (krav.atgardas_av !== "agare" || farValja) return krav.lage;
+  const not = adminnot(krav.nyckel);
+  return { sv: `${krav.lage.sv} ${not.sv}`, en: `${krav.lage.en} ${not.en}` };
+}
+
+/**
+ * Kravet ur ett felsvars `detail` (409 `krav`, när ett utskick i mängd stoppas innan det
+ * börjat: `kraev_redo_att_skicka` i snajp-support/app/api/leads.py). Null för allt annat.
+ */
+export function kravUrDetalj(detail: unknown): Kravsvar | null {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const k = (detail as { krav?: unknown }).krav;
+  if (!k || typeof k !== "object" || Array.isArray(k)) return null;
+  const { nyckel, atgard, atgardas_av } = k as { nyckel?: unknown; atgard?: unknown; atgardas_av?: unknown };
+  if (typeof nyckel !== "string" || !nyckel) return null;
+  const a = atgard && typeof atgard === "object" && !Array.isArray(atgard) ? (atgard as Kravatgard) : null;
+  const giltig = a && typeof a.sektion === "string" && a.etikett && typeof a.etikett.sv === "string" && typeof a.etikett.en === "string";
+  return {
+    nyckel,
+    atgard: giltig ? { etikett: a.etikett, sektion: a.sektion, flik: typeof a.flik === "string" ? a.flik : null, ankare: typeof a.ankare === "string" ? a.ankare : null } : null,
+    atgardas_av: atgardas_av === "agare" || atgardas_av === "snajp" ? atgardas_av : "kund"
+  };
+}
+
 /** Krav som stoppar varje utskick just nu (företagsnamnet, testläget). */
 export function stopparAlla(b: Beredskap | null): Krav[] {
   return (b?.krav ?? []).filter((k) => k.slag === "krav" && !k.uppfyllt && k.stoppar === "alla");
@@ -88,8 +164,34 @@ export function stangerGodkann(b: Beredskap | null): Krav[] {
   return (b?.krav ?? []).filter((k) => k.galler === true && k.nyckel !== "testlage");
 }
 
-/** Kraven Kom igång visar, i den ordningen. Testläget har sin egen banderoll, avsändaren och svarsvägen är P2:s. */
-export const KOM_IGANG_KRAV = ["foretagsnamn", "policylank"];
+/**
+ * Kraven Kom igång visar, i den ordningen. Testläget har sin egen banderoll.
+ * `mejlval` är steget Välj hur ni skickar (P2), som också bär avsändaren och
+ * svarsvägen (`mejlsteget`): det stoppar allt, så det står först.
+ */
+export const KOM_IGANG_KRAV = ["mejlval", "foretagsnamn", "policylank"];
+
+/** De tre kraven bakom steget Välj hur ni skickar, i den ordning de åtgärdas. */
+const MEJLSTEGETS_KRAV = ["mejlval", "avsandare", "svarsvag"];
+
+/**
+ * Steget Välj hur ni skickar i Kom igång (P2 steg 10): ETT steg för mejlvalet,
+ * avsändaren och svarsvägen, så att kortet inte får tre rader om samma sida.
+ * Steget är ogjort så länge något av dem stoppar utskicken, och bär då just
+ * det kravet (läget, åtgärden och `falt`, som säger vilket det är). Är inget
+ * i vägen är steget klart och säger varifrån mejlen går. En upplysning som inte
+ * stoppar (svaren syns inte i Snajp) hindrar inte. Null utan mejlkraven.
+ */
+export function mejlsteget(b: Beredskap | null): Krav | null {
+  const krav = b?.krav ?? [];
+  const tre = MEJLSTEGETS_KRAV.map((n) => krav.find((k) => k.nyckel === n)).filter((k): k is Krav => Boolean(k));
+  const val = tre.find((k) => k.nyckel === "mejlval");
+  if (!val) return null;
+  const hinder = tre.find((k) => !k.uppfyllt && k.stoppar === "alla");
+  if (hinder) return { ...hinder, nyckel: "mejlval", uppfyllt: false };
+  const fran = tre.find((k) => k.nyckel === "avsandare" && k.uppfyllt);
+  return { ...(fran ?? val), nyckel: "mejlval", uppfyllt: val.uppfyllt };
+}
 
 /**
  * Kom igång för Leads (steg 6): uppgifterna kunden själv fyller i för att
@@ -99,7 +201,7 @@ export const KOM_IGANG_KRAV = ["foretagsnamn", "policylank"];
  */
 export function komIgangKrav(b: Beredskap | null): Krav[] {
   const krav = b?.krav ?? [];
-  return KOM_IGANG_KRAV.map((n) => krav.find((k) => k.nyckel === n)).filter((k): k is Krav => Boolean(k));
+  return KOM_IGANG_KRAV.map((n) => (n === "mejlval" ? mejlsteget(b) : krav.find((k) => k.nyckel === n))).filter((k): k is Krav => Boolean(k));
 }
 
 /** Saknas något kunden själv ska fylla i? Då står Kom igång kvar efter första körningen. */

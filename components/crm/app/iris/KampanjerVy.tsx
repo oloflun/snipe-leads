@@ -26,11 +26,13 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { ErbjudandenSida } from "@/components/crm/app/iris/Erbjudanden";
 import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, Vyval, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
+import { unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
+import { IrisFel, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import {
   HOPPSKAL,
   KAMPANJSTATUS,
@@ -83,7 +85,8 @@ type Utskicksminne = {
   namn?: string;
   skickade?: number;
   vantar?: number;
-  stoppade?: { company_name: string | null; skal: string | null }[];
+  /** `krav` sparas som backenden gav det: länken räknas när utfallet ritas, för den som tittar då. */
+  stoppade?: { company_name: string | null; skal: string | null; krav?: Kravsvar | null }[];
   fel?: Localized;
   klart?: string;
 };
@@ -240,10 +243,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   }, [pollar]);
 
   // ---- Besked ---------------------------------------------------------------------------------
-  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[] } | null>(null);
+  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] } | null>(null);
   const [statusbesked, setStatusbesked] = useState("");
+  // Kravet bakom ett stopp (mejlvalet, företagsnamnet) blir en länk till fältet, eller beskedet att en admin behöver välja.
+  const kravlankFor = useKravlank(bas);
   const sag = useCallback(
-    (b: { text: string; fel: boolean; orsaker?: string[] }) => {
+    (b: { text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] }) => {
       setBesked(b);
       setStatusbesked(b.text);
       if (!b.fel) visa({ body: b.text, uniqueID: "iris-kampanjer" });
@@ -376,7 +381,8 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       folj(id, job_id, namn);
     } catch (e) {
       setUtskick((u) => utan(u, id));
-      sag({ fel: true, text: felText(e, text) });
+      // Stoppat före start (409 `krav`: mejlvalet är inte gjort): kravet följer med felet.
+      sag({ fel: true, text: felText(e, text), lankar: unikaKravlankar([kravlankFor(e instanceof IrisFel ? e.krav : null)]) });
     }
   }
 
@@ -594,7 +600,14 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
                 status={besked.fel ? "error" : "success"}
                 container="card"
                 title={besked.text}
-                description={besked.orsaker?.length ? besked.orsaker.join("; ") : undefined}
+                description={
+                  besked.orsaker?.length || besked.lankar?.length ? (
+                    <>
+                      {besked.orsaker?.length ? besked.orsaker.join("; ") : null}
+                      <Kravlankar lankar={besked.lankar} />
+                    </>
+                  ) : undefined
+                }
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
               />
             </div>
@@ -605,7 +618,15 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
                 status={m.fel || m.stoppade?.length ? "error" : "success"}
                 container="card"
                 title={utfallsrubrik(id, m)}
-                description={m.stoppade?.length ? m.stoppade.map((x) => `${x.company_name ?? "?"}${x.skal ? `: ${x.skal}` : ""}`).join("; ") : undefined}
+                description={
+                  m.stoppade?.length ? (
+                    <>
+                      {m.stoppade.map((x) => `${x.company_name ?? "?"}${x.skal ? `: ${x.skal}` : ""}`).join("; ")}
+                      {/* Vägen till fältet bakom stoppen, en per krav. */}
+                      <Kravlankar lankar={unikaKravlankar(m.stoppade.map((x) => kravlankFor(x.krav)))} />
+                    </>
+                  ) : undefined
+                }
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => stangUtfall(id)} />}
               />
             </div>

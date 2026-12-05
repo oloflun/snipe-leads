@@ -51,7 +51,8 @@ import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Kravnotis, useBeredskap } from "@/components/crm/app/beredskap";
-import { kravHref, stopparAlla, stopparPersonliga, type Kravatgard } from "@/lib/crm/beredskap";
+import { kravtext, stopparAlla, stopparPersonliga, unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
+import { Kravlankar, useFarValjaMejlvag, useKravlank } from "@/components/crm/app/Kravlankar";
 import { CrmFel } from "@/lib/crm/api";
 import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, PROCESSA_OMGANG, allaLeads, irisAnrop, meddelaLeadsUppdaterade, type Godkannande } from "@/lib/crm/iris/anrop";
 import {
@@ -136,7 +137,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  const { isPlatformAdmin, vy: dashboardvy, impersonation, isDemo, products } = useDashboard();
+  const { isPlatformAdmin, vy: dashboardvy, impersonation, isDemo } = useDashboard();
   // Iris arbete (Skapa utkast, Bearbeta om): under ett kundbesök skrivs det som test (LR-094), läsrollen
   // skriver inget (LR-093). Det andra tar inget is_test och ändrar kundens riktiga leads, utkast och vyer:
   // stängt under ett kundbesök (`register`), med undantag för leads som alla är testleads. Skicka utkast,
@@ -431,7 +432,10 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   // ---- Massåtgärderna (LR-042 till LR-048, LR-102 till LR-106) ----------------
   const [atgard, setAtgard] = useState<Atgard | null>(null);
   const [framsteg, setFramsteg] = useState<{ klara: number; totalt: number } | null>(null);
-  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[]; lankar?: { etikett: string; href: string }[] } | null>(null);
+  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] } | null>(null);
+  const kravlankFor = useKravlank(bas);
+  // Den som inte får välja hur mejlen skickas läser att en admin behöver göra det (tillägg A punkt 6).
+  const farValja = useFarValjaMejlvag();
   // Redo att skicka (P1): det som stoppar utskicken innan något godkänns. Skicka utkast stängs när varje
   // mejl hade stoppats, och bekräftelsen säger det när mejl till namngivna personer hade stoppats.
   const { beredskap } = useBeredskap();
@@ -447,7 +451,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const valt = useMemo(() => urval.filter((p) => valda.has(p.id)), [urval, valda]);
 
   /** En massåtgärd i taget (LR-047). `gor` returnerar beskedet. */
-  async function utfor(namn: Atgard, gor: () => Promise<{ text: string; fel: boolean; orsaker?: string[]; lankar?: { etikett: string; href: string }[]; angra?: () => void } | null>) {
+  async function utfor(namn: Atgard, gor: () => Promise<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[]; angra?: () => void } | null>) {
     if (atgard) return;
     setAtgard(namn);
     setBesked(null);
@@ -577,12 +581,12 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       let skickade = 0;
       let vantar = 0;
       const stopp = new Map<string, string[]>();
-      // Kraven bakom stoppen (P1): felraden länkar till fältet som åtgärdar dem, ett länkpar per krav.
-      const kravlankar = new Map<string, { etikett: string; href: string }>();
+      // Kraven bakom stoppen (P1): felraden länkar till fältet som åtgärdar dem, en länk per krav.
+      const kravlankar: (Kravlank | null)[] = [];
       for (const [i, p] of poster.entries()) {
         setFramsteg({ klara: i, totalt: poster.length });
         try {
-          const svar = await irisAnrop<{ utfall?: string; besked?: string; skal?: string | null; krav?: { nyckel: string; atgard: Kravatgard | null; atgardas_av: "kund" | "snajp" } | null }>(
+          const svar = await irisAnrop<{ utfall?: string; besked?: string; skal?: string | null; krav?: Kravsvar | null }>(
             `/leads/queue/${encodeURIComponent(p.queue_item_id ?? "")}/approve`,
             { method: "POST" }
           );
@@ -591,8 +595,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           else {
             const skal = svar.skal || svar.besked || svar.utfall || "";
             stopp.set(skal, [...(stopp.get(skal) ?? []), p.company_name]);
-            const href = svar.krav ? kravHref(svar.krav, bas, products) : null;
-            if (svar.krav?.atgard && href) kravlankar.set(svar.krav.nyckel, { etikett: text(svar.krav.atgard.etikett), href });
+            kravlankar.push(kravlankFor(svar.krav));
           }
         } catch (e) {
           const skal = text(feltext(e));
@@ -627,7 +630,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         antalStopp === 1 ? { sv: "1 skickades inte", en: "1 was not sent" } : antalStopp ? { sv: `${antalStopp} skickades inte`, en: `${antalStopp} were not sent` } : null,
         utan ? { sv: `${utan} saknade utkast`, en: `${utan} had no draft` } : null
       ];
-      return { text: `${delar.filter((d): d is Localized => d != null).map((d) => text(d)).join(", ")}.`, fel: antalStopp > 0, orsaker, lankar: [...kravlankar.values()] };
+      return { text: `${delar.filter((d): d is Localized => d != null).map((d) => text(d)).join(", ")}.`, fel: antalStopp > 0, orsaker, lankar: unikaKravlankar(kravlankar) };
     });
   }
 
@@ -1065,7 +1068,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const valtRatt = forRader(valt);
   const avValt = avFor(valtRatt);
   // Varje mejl hade stoppats (företagsnamnet saknas): knappen stängs med skälet, före klicket.
-  const avSkicka = koratt.far && allaStopp.length ? { isDisabled: true, tooltip: text(allaStopp[0].lage) } : avFor(koratt);
+  const avSkicka = koratt.far && allaStopp.length ? { isDisabled: true, tooltip: text(kravtext(allaStopp[0], farValja)) } : avFor(koratt);
   const menyFor = (r: Skrivratt, beskrivning?: string) => ({ isDisabled: !r.far, description: r.far ? beskrivning : (r.skal ?? beskrivning) });
   const fler: DropdownMenuOption[] =
     vy === "bortvalda" || vy === "arkiverade"
@@ -1370,13 +1373,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                       ))}
                     </ul>
                     {/* Vägen till fältet bakom stoppet (P1), en per krav. */}
-                    {besked.lankar?.length ? (
-                      <span className="mt-2 flex flex-wrap gap-2">
-                        {besked.lankar.map((l) => (
-                          <Button key={l.href} size="sm" variant="secondary" label={l.etikett} href={l.href} />
-                        ))}
-                      </span>
-                    ) : null}
+                    <Kravlankar lankar={besked.lankar} />
                   </>
                 ) : undefined
               }

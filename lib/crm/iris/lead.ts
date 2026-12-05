@@ -10,6 +10,7 @@
 import type { Localized } from "@/lib/i18n";
 import type { UtkastStatus, Utkastfalt } from "@/lib/leads/utkast";
 import type { Signatur } from "@/lib/crm/iris/utkast";
+import type { SkickatFran } from "@/lib/crm/mejl";
 
 export { STATUS_ETIKETT, LEAD_TYP_ETIKETT, kriterier, leadTyp, nivaEtikett, utfallEtikett, type Kriterium, type LeadTyp } from "@/lib/prospekt";
 export { UTKAST_ETIKETT, kanSkickas, sandtid, utkastText, UTAN_UTKAST, type UtkastStatus } from "@/lib/leads/utkast";
@@ -94,6 +95,8 @@ export type Leadhandelse = {
   text: string | null;
   id: string | null;
   klar: boolean | null;
+  /** På `mejl_ut`: avsändaren mejlet gick med (P2). Null för mejl från före migration 186. */
+  fran?: SkickatFran | null;
 };
 
 /** En öppen uppgift (`GET /leads/uppgifter?oppna=1`). */

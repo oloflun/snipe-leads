@@ -95,7 +95,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": ("components/crm/app/OversiktVy.tsx", "components/crm/app/KomIgangKort.tsx", "lib/crm/navigering.ts"),
         "etiketter": ("Svar från leads", "Ärenden som väntar", "Väntar på dig", "Leads-översikt", "Support-översikt",
-                      "Kom igång", "Ange tid", "Fyll i företagsnamnet", "Länka till er integritetspolicy"),
+                      "Kom igång", "Ange tid", "Välj hur ni skickar", "Fyll i företagsnamnet",
+                      "Länka till er integritetspolicy"),
         "content": (
             "Översikt är startsidan i Snajp CRM. Överst står nyckeltalen, till exempel Svar från "
             "leads med antalet utkast att granska och Ärenden som väntar. Därunder står Väntar på "
@@ -106,11 +107,13 @@ PRODUKTHJALP_CRM: list[dict] = [
             "de senaste synkarna. Bolagen själva står under Kunder › Bolag. "
             "Vilka rutor som syns beror på vilka agenter och tillägg ni har. En ny arbetsyta ser "
             "också Kom igång överst: stegen fram till den första körningen, med en knapp till "
-            "rätt sida för varje steg. Med Leads står också Fyll i företagsnamnet och Länka till "
-            "er integritetspolicy som steg, eftersom utskicken stoppas utan dem: utan namnet "
-            "stoppas varje mejl, utan länken mejl till en namngiven person. Ett ifyllt steg bockas "
-            "av. Rutan försvinner efter den första körningen, men står kvar tills namnet och "
-            "länken finns."
+            "rätt sida för varje steg. Med Leads står också Välj hur ni skickar, Fyll i "
+            "företagsnamnet och Länka till er integritetspolicy som steg, eftersom utskicken stoppas "
+            "utan dem: utan valet och utan namnet stoppas varje mejl, utan länken mejl till en "
+            "namngiven person. Välj hur ni skickar leder till Inställningar › Företaget › Mejl. "
+            "Bara arbetsytans ägare kan välja, och andra ser att en admin behöver göra det. Ett "
+            "ifyllt steg bockas av. Rutan försvinner efter den första körningen, men står kvar "
+            "tills valet, namnet och länken finns."
         ),
     },
     {
@@ -119,8 +122,9 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kontrolltal": "1c4a02d24170",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", _IRIS, "lib/crm/iris/lead.ts", "lib/prospekt.ts"),
-        "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade",
+        "kallor": ("lib/crm/navigering.ts", "components/crm/app/kit.tsx", _IRIS, "lib/crm/iris/lead.ts", "lib/prospekt.ts",
+                   "lib/crm/mejl.ts"),
+        "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade", "Skickat från",
                       "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Bearbetade", "Signal",
                       "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Samtal",
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
@@ -136,7 +140,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "listan, och under Fler står Research pågår, Bortvalda och Arkiverade. Ett lead "
             "flyttas till Bearbetade så fort utkastet är godkänt eller skickat, utan att sidan "
             "behöver laddas om. Ett tryck på texten under Signal visar hela texten i en ruta. "
-            "Ett lead öppnas i en panel till höger med Bedömning, Historik och Källa.\n"
+            "Ett lead öppnas i en panel till höger med Bedömning, Historik och Källa. Under "
+            "Historik står varje skickat mejl med raden Skickat från: adressen mejlet gick från "
+            "och vart svaret går.\n"
             "• Konversationer: svar från leads, med Iris utkast till svar.\n"
             "• Samtal: återkopplingen och ringlistan.\n"
             "• Utkast: det som väntar på ditt ja, det som skickas snart och det som är skickat.\n"
@@ -201,6 +207,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "om utkastet.\n"
             "3. Vill du se mejlet i din egen inkorg först trycker du Skicka provmejl.\n"
             "4. Tryck Godkänn och skicka. Avvisa tar bort utkastet ur granskningen.\n"
+            "Saknas något för att mejlet ska kunna gå ut, till exempel valet av hur ni skickar, "
+            "säger raden vad som saknas och har en knapp till inställningen som åtgärdar det. "
+            "Samma besked kommer när du skickar från en körning, en kampanj eller en konversation. "
+            "Hur ni skickar väljer arbetsytans ägare: är du inte ägare står det att en admin "
+            "behöver välja.\n"
             "Godkända mejl står under Skickas snart. De går ut ett i taget, ungefär ett i minuten, "
             "vardagar 08 till 16. Tiden som visas är en uppskattning: en spärr eller ett svar "
             "däremellan flyttar resten. Under Skickat står varje mejl med sitt läge, till exempel "
@@ -451,8 +462,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": (f"{_INST}/MejlSektion.tsx", f"{_APP}/mejl", "lib/crm/mejl.ts", f"{_INST}/InkorgarSektion.tsx",
                    f"{_INST}/inkorgar", "lib/crm/vyregister.ts"),
-        "etiketter": ("Mejl", "Så går era mejl i dag", "Hur ni skickar", "Snajp-adress", "Kopplad inkorg", "Egen domän",
-                      "Spara valet", "Lägg till domänen", "Kontrollera", "Namn och svar", "Namn som mottagaren ser",
+        "etiketter": ("Mejl", "Så går era mejl i dag", "Hur ni skickar", "Välj hur ni skickar", "Snajp-adress",
+                      "Kopplad inkorg", "Egen domän", "Spara valet", "Lägg till domänen", "Kontrollera", "Namn och svar", "Namn som mottagaren ser",
                       "Skicka svaren till", "Visa svaren i Snajp", "Inkorgar", "Koppla inkorg"),
         "content": (
             "Under Inställningar › Företaget › Mejl bestämmer ni varifrån era leadsmejl går och vart "
@@ -461,7 +472,10 @@ PRODUKTHJALP_CRM: list[dict] = [
             "i Snajp. Står det att inget utskick går än säger kortet vad som saknas.\n"
             "• Hur ni skickar: välj ett av tre sätt och tryck Spara valet. Inget mejl går ut förrän "
             "valet är gjort. Körningar och utkast fungerar som vanligt under tiden, och valet går "
-            "att byta när som helst. Bara arbetsytans ägare kan välja.\n"
+            "att byta när som helst. Bara arbetsytans ägare kan välja. Har ni Leads och inget val "
+            "är gjort får ägaren rutan Välj hur ni skickar vid inloggningen. Den går inte att "
+            "stänga utan ett val, och valet är samma som här. Säljare och läsare ser inte rutan: "
+            "när de försöker godkänna ett utkast står det att en admin behöver välja.\n"
             "  Snajp-adress: mejlen går från en adress hos Snajp med ert företagsnamn. Det är klart "
             "direkt. Adressen har ingen egen inkorg, så ni anger vart svaren ska skickas vidare.\n"
             "  Kopplad inkorg: svaren kommer till er egen inkorg och syns i Snajp. Mejlen går från "

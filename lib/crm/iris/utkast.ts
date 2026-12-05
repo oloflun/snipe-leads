@@ -8,6 +8,7 @@
  * send_guard, sandplan). Gränssnittet visar utfallet och skälet den lämnar.
  */
 import { CrmFel } from "@/lib/crm/api";
+import type { Kravlank, Kravsvar } from "@/lib/crm/beredskap";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Localized } from "@/lib/i18n";
 import type { KonversationsMejl } from "@/lib/leads/konversation";
@@ -75,10 +76,10 @@ export type SkickatRad = {
 export type Skickatsvar = { skickat?: SkickatRad[]; signatur?: Signatur | null };
 
 /** Utfallet av Godkänn och skicka eller Skicka nu (`approve`, `skicka-nu`). */
-export type Sandutfall = { utfall?: string; besked?: string; skal?: string | null; status?: string };
+export type Sandutfall = { utfall?: string; besked?: string; skal?: string | null; status?: string; krav?: Kravsvar | null };
 
-/** Ett besked efter en handling: texten, om den är ett fel, och skälen per bolag. */
-export type Besked = { text: string; fel: boolean; orsaker?: string[] };
+/** Ett besked efter en handling: texten, om den är ett fel, skälen per bolag och vägen ur varje krav som stoppade. */
+export type Besked = { text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] };
 
 export const UTAN_AMNE: Localized = { sv: "Utan ämnesrad", en: "No subject line" };
 

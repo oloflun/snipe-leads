@@ -17,6 +17,7 @@
  */
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Beredskap, Krav, Kunduppgifter } from "@/lib/crm/beredskap";
+import type { Kravsvar } from "@/lib/crm/beredskap";
 import { VALT } from "@/lib/crm/mejl";
 import { forhandsMejl } from "./mejl";
 
@@ -148,6 +149,32 @@ function mejlkrav(ko: boolean): Krav[] {
     );
   }
   return ut;
+}
+
+/**
+ * Kravet som stoppar varje utskick just nu (mejlvalet, avsändaren, svarsvägen eller
+ * företagsnamnet), som backenden lämnar det på varje väg som godkänner och skickar
+ * (`krav` i svaret, P2 och granskningen av P1). Null när inget stoppar. Svaren i
+ * svar/iris.ts, utkast.ts, korningar.ts, kampanjer.ts och konversationer.ts läser
+ * det, så att stoppet och länken till fältet syns i förhandsvisningen.
+ */
+export function forhandsStopp(): { text: { sv: string; en: string }; krav: Kravsvar } | null {
+  const k = beredskap(true).krav.find((x) => x.slag === "krav" && !x.uppfyllt && x.stoppar === "alla");
+  return k ? { text: k.lage, krav: { nyckel: k.nyckel, atgard: k.atgard, atgardas_av: k.atgardas_av } } : null;
+}
+
+/** Svaret från Godkänn och skicka när ett krav stoppar (`approve`, `skicka-nu`, konversationens `utkast/skicka`). */
+export function stoppatSvar(id: string | null): Response | null {
+  const s = forhandsStopp();
+  if (!s) return null;
+  return json({ ...(id ? { id } : {}), status: "blocked", utfall: "blocked", besked: `Stoppat av en sändspärr: ${s.text.sv}`, skal: s.text.sv, krav: s.krav });
+}
+
+/** 409 från jobben som skickar i mängd (körningens och kampanjens `skicka-jobb`): inget startas. */
+export function stoppatJobb(): Response | null {
+  const s = forhandsStopp();
+  if (!s) return null;
+  return json({ detail: { kod: "krav", code: "krav", message: s.text.sv, meddelande: s.text.sv, message_en: s.text.en, krav: s.krav } }, 409);
 }
 
 function beredskap(ko: boolean): Beredskap {

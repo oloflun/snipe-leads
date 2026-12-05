@@ -21,6 +21,7 @@
  * Påhittade bolag ur Iris-listan (svar/iris.ts), märkta som exempel här och bara
  * här. Skrivningar ändrar datan tills sidan laddas om.
  */
+import { stoppatSvar } from "./beredskap";
 import { RADER, type Rad } from "./iris";
 import { exempelutkast } from "./iris-utkast";
 import { SIGNATUR, SVANS } from "./utkast";
@@ -586,6 +587,9 @@ export function svaraKonversationer(url: URL, init?: RequestInit): Promise<Respo
       if (handlingar(u.body).length && !kropp<{ bekraftat_handlingar?: boolean }>(init).bekraftat_handlingar) {
         return fel(409, "Utkastet påstår att något redan är gjort. Kontrollera det och bekräfta innan du skickar.");
       }
+      // Ett krav som stoppar varje utskick: utkastet står kvar, och svaret bär kravet.
+      const krav = stoppatSvar(null);
+      if (krav) return krav;
       if (k === KONVERSATIONER[1]) {
         // Exemplet för sändfönstret: godkänt, köat, skickas vardagar från 08:00 (backendens requeued).
         u.ko = "queued";

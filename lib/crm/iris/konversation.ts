@@ -8,6 +8,7 @@
  * inkorgens rad (`GET /api/inbox?klass=lead`, LU-081).
  */
 import type { Ton } from "@/components/crm/app/kit";
+import type { Kravsvar } from "@/lib/crm/beredskap";
 import type { Localized } from "@/lib/i18n";
 import { STEG, STEG_ETIKETT, type Konversationslista, type Konversationsrad, type Steg, type Trad } from "@/lib/leads/konversationer";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
@@ -88,7 +89,7 @@ export const konversationsanrop = {
   sparaUtkast: (id: string, subject: string, brodtext: string) =>
     irisAnrop<{ message_id: string; handlingar?: string[] }>(`${vag(id)}/utkast`, { method: "PUT", body: JSON.stringify({ subject, brodtext }) }),
   skicka: (id: string, bekraftat: boolean) =>
-    irisAnrop<{ utfall: string; besked: string; skal?: string | null }>(`${vag(id)}/utkast/skicka`, { method: "POST", body: JSON.stringify({ bekraftat_handlingar: bekraftat }) }),
+    irisAnrop<{ utfall: string; besked: string; skal?: string | null; krav?: Kravsvar | null }>(`${vag(id)}/utkast/skicka`, { method: "POST", body: JSON.stringify({ bekraftat_handlingar: bekraftat }) }),
   kassera: (id: string) => irisAnrop<{ kasserat: string }>(`${vag(id)}/utkast/kassera`, { method: "POST" }),
   aterstall: (id: string, meddelande: string) => irisAnrop<{ aterstallt: string }>(`${vag(id)}/utkast/${encodeURIComponent(meddelande)}/aterstall`, { method: "POST" }),
   generera: (id: string, instruktion: string | null) =>

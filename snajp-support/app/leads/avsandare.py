@@ -351,6 +351,29 @@ def _domandel(adress: object) -> str | None:
     return text.rsplit("@", 1)[1].lower() if "@" in text else None
 
 
+def skickat_fran(meddelande: dict) -> dict[str, Any] | None:
+    """Avsändaren ett skickat mejl gick med, så som leadets historik visar den
+    ("Skickat från"). Läst ur meddelandet som det sparades (`Val.sparas`),
+    aldrig ur dagens inställningar. None för mejl utan sparad avsändare (från
+    före migration 186).
+
+    `svar_till` är adressen mottagaren svarar till när den är en annan än
+    avsändarens. En svarsadress med kod (Snajps svarsdomän) visas inte som
+    adress: `svar_via_snajp` säger att Snajp tar emot svaret. Leverantörens id
+    lämnar aldrig API:t."""
+    adress = _adress_eller_inget(meddelande.get("fran_adress"))
+    if not adress:
+        return None
+    svar = _adress_eller_inget(meddelande.get("svar_till"))
+    via_snajp = bool(svar) and _domandel(svar) == svarsdoman()
+    return {
+        "adress": adress,
+        "namn": str(meddelande.get("fran_namn") or "").strip() or None,
+        "svar_till": None if via_snajp or svar == adress else svar,
+        "svar_via_snajp": via_snajp,
+    }
+
+
 def _snajprad(rader: list[dict]) -> dict | None:
     """Kundens Snajp-adress på den nuvarande avsändardomänen."""
     return next((r for r in rader if r["slag"] == "snajp" and _domandel(r["adress"]) == avsandardoman()), None)

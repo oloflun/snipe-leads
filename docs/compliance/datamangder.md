@@ -189,6 +189,7 @@ Registrerade: i regel inga; kunskapsbas och kontextdokument kan nämna kundens a
 | `ss_channel_connections` | Kanalkoppling, krypterade hemligheter | LIUR, kund | – (126) | Nej | Så länge kopplingen är aktiv |
 | `ss_integrations` | Integration, krypterade hemligheter | LIUR, kund | – (126) | Nej | Så länge integrationen är aktiv |
 | `ss_sending_domains` | Avsändardomän, avsändarnamn, svarsadress | LIU, kund (061, 068) | – (126) | Nej | Avtalets löptid |
+| `ss_avsandare` (186) | Kundens avsändare: adress, namn som mottagaren ser, slag, adressen svaren skickas vidare till. Kundens egna uppgifter, inga mottagare | LIUR, kund (186) | – | Nej | Avtalets löptid; raderas med kunden (`on delete cascade`) |
 | `agent_configs` | Agentinstruktioner per kund | LIU, kund | – (126) | Nej | Avtalets löptid |
 | `agent_context_docs` | Kundens kontextdokument | LIU, kund | – (126) | Nej | Avtalets löptid |
 
@@ -207,8 +208,8 @@ vara ett personnummer. `synk_las` läser `prospects`, `prospect_sources`,
 | `lead_anteckningar` | Säljarens anteckningar | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `lead_uppgifter` | Uppgifter per prospekt | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `lead_samtal` | Samtalsutfall, anteckning | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
-| `outreach_threads` | Tråd per prospekt, svarsklass | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
-| `outreach_messages` | Utskick och svar, ämne, text, leveransutfall | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
+| `outreach_threads` | Tråd per prospekt, svarsklass, svarskoden i svarsadressen (186; slumpad, bär inget om kunden eller mottagaren) | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
+| `outreach_messages` | Utskick och svar, ämne, text, leveransutfall, avsändaren mejlet gick med och leverantörens id (186: `fran_adress`, `fran_namn`, `svar_till`, `leverantor_id`) | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
 | `send_queue` | Schemalagda utskick | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
 | `ss_demolankar` | Demolänk per tråd | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `ss_demolank_handelser` | Klick och besök, user agent | LIU, kund (policyn släpper bara L) | – (126) | 119: kaskad | 12 månader. Skäl: beteendedata om en enskild mottagare behövs bara för uppföljningen |

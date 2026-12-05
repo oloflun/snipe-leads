@@ -7,6 +7,65 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-05 — P2 Avsändare och svar: så byggdes mejlvalet, och valen Anton bör se (agentens val, Antons plan)
+
+Antons beslut 2026-12-04 (nedan) och tillägg A i `docs/plan-buddy/00-INSTRUKTION.md` styr:
+inget utskick går förrän kunden valt hur mejlen skickas, kunden frågas vid nästa
+inloggning, och ett utskick går aldrig från plattformens adress. Byggt i `buddy/spar-a`,
+stegen står i `docs/plan-buddy/p2.md`. Det här är valen agenten gjorde där planen inte
+sa något eller där två krav krockade. Alla går att ändra.
+
+- **Befintliga kunder som redan skickar får sitt val ifyllt av migration 186**, fast
+  tillägg A säger tomt för alla. Skäl: uppdraget säger också att kunder som skickar i
+  dag inte får stanna vid släppet. En verifierad domän eller en aktiv inkorg är ett val
+  kunden redan gjort i handling. Övriga får tomt val och rutan. Ångras med
+  `update ss_tenants set mejlval = null`.
+- **Kopplad inkorg betyder att svaren kommer till inkorgen, inte att mejlen går därifrån.**
+  Mejlen går från kundens Snajp-adress (eller från inkorgens adress när dess domän är
+  verifierad hos leverantören). Skäl: Resend skickar inte från en overifierad domän, och
+  utgående SMTP genom kundens egen server är inte byggt. Sidan och rutan säger det rakt ut.
+- **Snajp-adressen kräver en adress att skicka svaren till** när ingen inkorg är kopplad
+  och mottagningen hos Snajp är av. Annars hade ett svar hamnat hos ingen. Kravet heter
+  `svarsvag` och stoppar utskicken tills adressen finns.
+- **Köade utskick står kvar i kön** när valet är tomt eller avsändaren saknas, med skälet
+  på posten, och går ut när valet är gjort. Inget godkännande tappas. Ett nytt
+  godkännande vägras innan något skrivs.
+- **Rutan visas för arbetsytans ägare.** Rollen admin finns inte än (P11); när den kommer
+  läggs den till på ett ställe (`lib/crm/mejl.ts: farValjaMejlvag`). Säljare och läsare
+  ser texten "En admin behöver välja hur ni skickar".
+- **Rutan har en länk Logga ut.** Den stänger inte rutan, men den som hamnat i fel konto
+  ska kunna lämna det. Rutan går i övrigt inte att stänga utan ett val.
+- **Ordningen på valen är Snajp-adress, Kopplad inkorg, Egen domän**, det snabbaste först.
+  Planens lista har egen domän först.
+- **Svaren genom Snajp skickas vidare som en märkt kopia**, och ett mejl till en
+  Snajp-adress utan kod skickas bara vidare, det läggs aldrig i en tråd. Koden i
+  svarsadressen är det enda som knyter ett svar till kund och tråd. En okänd kod blir ett
+  plattformsärende utan mejlets text, högst ett per dygn.
+- **Mottagningen är av tills brevlådans uppgifter finns** (`SNAJP_SVAR_IMAP_*`). Då sätts
+  aldrig en svarsadress med kod, och sidan säger att svaren inte syns i Snajp.
+- **Sidan Mejl står under Företaget** och finns för kunder med Leads eller Support.
+  Inkorgarna flyttade dit, och de gamla adresserna leder dit.
+- **Domänen går inte att byta i gränssnittet** när den väl är tillagd. Det är en sak för
+  Snajp tills vidare, så att en verifierad domän inte tappas av misstag.
+- **Säljare får fortfarande koppla en inkorg** (som före P2) men inte ändra valet.
+- **Skickat från visas i leadets historik**, ur det som sparades på mejlet när det gick,
+  inte ur dagens inställningar. Svarsadressen med kod visas inte: raden säger att Snajp
+  tar emot svaret.
+- **Kom igång har ett steg, Välj hur ni skickar**, för mejlvalet, avsändaren och
+  svarsvägen tillsammans, i stället för tre rader om samma sida.
+- **Supportsvaren rörs inte.** De är svar på kundens egna ärenden, inte utskick, och har
+  sin egen avsändarregel (`email_pipeline/sender.py`).
+
+**Släppvillkor:** P2 får inte nå main innan avsändardomänen är köpt, verifierad hos Resend
+och `SNAJP_AVSANDARDOMAN` satt. Utan den stannar varje kund som saknar egen verifierad
+domän, eftersom de i dag går från plattformens adress och det är just det P2 tar bort.
+Handgreppen står i `DEPLOY.md` under Kundernas avsändare.
+
+**I koden:** `snajp-support/app/leads/avsandare.py` (en plats som avgör avsändaren),
+`scheduler.py`, `beredskap.py` (kraven `mejlval`, `avsandare`, `svarsvag`),
+`email_pipeline/svarsmottagning.py`, `api/mejl.py`, `components/crm/app/installningar/MejlSektion.tsx`,
+`components/crm/app/mejl/` och INV-AVS-001.
+
 ## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
 
 Buddys onboarding 2026-12-04 föll på krav kunden inte kunde uppfylla själv. Planen står i

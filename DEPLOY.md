@@ -391,12 +391,39 @@ blockerat varje kallmejl. Värdet ska peka på **Next-appen** (webben), inte på
 API:t: det är webben som renderar `/avregistrera/<token>`. I `development`:
 `https://web-development-6c85.up.railway.app`.
 
+## Kundernas avsändare: `SNAJP_AVSANDARDOMAN` (P2, 2026-12-05) ▸ Anton
+
+Sedan P2 går ett leadsmejl aldrig från plattformens adress (INV-AVS-001). Varje kund
+skickar från en egen verifierad domän eller från sin Snajp-adress (`<kund>@<domänen>`).
+Domänens namn står inte i koden. **P2 får inte nå main innan stegen nedan är gjorda:**
+utan dem stannar varje kund som saknar egen verifierad domän.
+
+1. Köp avsändardomänen (en egen domän, inte plattformens: en ny domän har inget rykte
+   och ska inte dra ner snajp.se).
+2. Lägg till och verifiera den hos Resend (SPF, DKIM, DMARC).
+3. Kör migration 186 (torrkörning först): `python scripts/railway_migrate.py --env <miljö> --apply`.
+4. Sätt variablerna på tjänsten `api`:
+
+| Variabel | Betydelse |
+|---|---|
+| `SNAJP_AVSANDARDOMAN` | Domänen för kundernas Snajp-adresser. Tom: valet Snajp-adress är inte tillgängligt och utskick som skulle gått därifrån stoppas med kravet Avsändare saknas |
+| `SNAJP_SVARSDOMAN` | Valfri. Domänen i svarsadresserna `<kod>@<domänen>`. Tom: `svar.<avsändardomänen>` |
+| `SNAJP_SVAR_IMAP_HOST`, `SNAJP_SVAR_IMAP_USER`, `SNAJP_SVAR_IMAP_PASSWORD` | Valfria, alla tre eller ingen. Brevlådan som tar emot allt på svarsdomänen (MX och en catch-all). Saknas någon är mottagningen av: svaren går då till kundens inkorg eller vidare-adress och syns inte i Snajp, och ingen svarsadress med kod sätts |
+| `SNAJP_ADRESS_DAGSTAK` | Gemensamt tak per svensk kalenderdag för alla kunders utskick från Snajp-adresser. Standard 50. Håll det lågt de första veckorna. 0 stoppar alla utskick från Snajp-adresser |
+
+Befintliga kunder med en verifierad domän eller en aktiv inkorg får sitt val ifyllt av
+migrationen. Övriga får rutan Välj hur ni skickar vid nästa inloggning, och deras
+utskick står kvar i kön tills valet är gjort. Brevlådans leverantör ska in i
+registerförteckningen innan mottagningen slås på (`docs/registerforteckning.md`, A2).
+
 ## Kundvänd utgående SMTP (leads-utskick + godkända supportsvar)
 
 Sändvägen är opt-in: utan alla tre variablerna nedan väljer backenden
 `LoggingSendProvider`, ingenting skickas, och `/health/ready` visar
 "Ingen riktig sändväg". Halvsatt räknas som osatt (loggas som varning).
 ETT konto för hela plattformen i v1 — per-tenant-avsändare är Del F.
+(Sedan P2, 2026-12-05: leadsutskicken tar aldrig `SMTP_FROM`. Avsändaren kommer ur
+`ss_avsandare`, se Kundernas avsändare ovan. `SMTP_FROM` gäller plattformens egna mejl.)
 
 | Variabel | Tjänst | Betydelse |
 |---|---|---|

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@astryxdesign/core/Link";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { BEREDSKAP_ANDRAD, kravHref, stangerGodkann, type Beredskap, type Krav } from "@/lib/crm/beredskap";
+import { BEREDSKAP_ANDRAD, kravlank, kravtext, stangerGodkann, type Beredskap, type Krav } from "@/lib/crm/beredskap";
+import { farValjaMejlvag } from "@/lib/crm/mejl";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { useLocale } from "@/lib/i18n";
 
@@ -61,8 +62,10 @@ export function meddelaBeredskapAndrad(): void {
 export function useGodkannSparr(ko: string | null): { stopp: Krav[]; skal: string | null } {
   const { text } = useLocale();
   const { beredskap } = useBeredskap(ko, Boolean(ko));
+  // Den som inte får välja hur kunden skickar (säljare, läsare) får veta att en admin behöver göra det (tillägg A punkt 6).
+  const farValja = farValjaMejlvag(useDashboard());
   const stopp = stangerGodkann(beredskap);
-  return { stopp, skal: stopp.length ? text(stopp[0].lage) : null };
+  return { stopp, skal: stopp.length ? text(kravtext(stopp[0], farValja)) : null };
 }
 
 /**
@@ -71,8 +74,9 @@ export function useGodkannSparr(ko: string | null): { stopp: Krav[]; skal: strin
  */
 export function Kravnotis({ krav, bas, kompakt = false }: Readonly<{ krav: Krav; bas: string; kompakt?: boolean }>) {
   const { text } = useLocale();
-  const { products } = useDashboard();
-  const href = kravHref(krav, bas, products);
+  const lage = useDashboard();
+  // Länken till fältet, eller beskedet när ingen länk hjälper: en admin behöver välja, eller Snajp ordnar det.
+  const lank = kravlank(krav, bas, lage.products, farValjaMejlvag(lage));
   return (
     <p
       data-krav={krav.nyckel}
@@ -80,11 +84,7 @@ export function Kravnotis({ krav, bas, kompakt = false }: Readonly<{ krav: Krav;
       className={`${kompakt ? "" : "crm-kallkort crm-ton-ockra rounded-[12px] px-4 py-3 "}text-[0.875rem] leading-relaxed text-ink2`}
     >
       {text(krav.lage)}{" "}
-      {href && krav.atgard ? (
-        <Link href={href}>{text(krav.atgard.etikett)}</Link>
-      ) : krav.atgardas_av === "snajp" ? (
-        text({ sv: "Snajp ordnar det.", en: "Snajp sorts it out." })
-      ) : null}
+      {lank?.href ? <Link href={lank.href}>{text(lank.etikett)}</Link> : lank?.not ? text(lank.not) : null}
     </p>
   );
 }

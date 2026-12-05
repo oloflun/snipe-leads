@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..crm import sparr as crm_sparr
-from ..leads import crm_synk, samtal, upptagna, webblank
+from ..leads import avsandare, crm_synk, samtal, upptagna, webblank
 from .deps import kraev_uuid, require_tenant
 
 router = APIRouter()
@@ -136,7 +136,7 @@ async def _kraev_prospekt(storage, tenant_id: str, prospect_id: str) -> dict:
 
 
 def _handelse(typ: str, nar: Any, rubrik: str, *, text: str | None = None,
-              id: Any = None, klar: bool | None = None) -> dict[str, Any]:
+              id: Any = None, klar: bool | None = None, **extra: Any) -> dict[str, Any]:
     return {
         "typ": typ,
         "nar": nar.isoformat() if hasattr(nar, "isoformat") else nar,
@@ -144,6 +144,7 @@ def _handelse(typ: str, nar: Any, rubrik: str, *, text: str | None = None,
         "text": text,
         "id": str(id) if id is not None else None,
         "klar": klar,
+        **extra,
     }
 
 
@@ -183,13 +184,16 @@ async def tidslinje(request: Request, prospect_id: str, tenant: dict = Depends(r
             nar = m.get("sent_at") or m.get("created_at")
             if not nar:
                 continue  # osänt utkast: ingen händelse än, det bor i Mejlutkast
+            ut = m.get("direction") != "inbound"
             handelser.append(
                 _handelse(
-                    "mejl_in" if m.get("direction") == "inbound" else "mejl_ut",
+                    "mejl_ut" if ut else "mejl_in",
                     nar,
                     m.get("subject") or "",
                     text=(m.get("body") or "")[:_MEJLUTDRAG] or None,
                     id=m.get("id"),
+                    # Skickat från (P2): avsändaren mejlet gick med, som den sparades på meddelandet.
+                    **({"fran": avsandare.skickat_fran(m)} if ut else {}),
                 )
             )
 
