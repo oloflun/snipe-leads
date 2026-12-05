@@ -118,7 +118,8 @@ async def test_onboardingens_forsta_hamtning_lagger_till_direkt_markt_fran_webbp
             assert utfall["salj"]["tillagda"] == 11 and utfall["salj"]["forslag"] == 0
             assert utfall["salj"]["fakta"] == len(BELAGDA) and utfall["salj"]["kasserade_antal"] == len(PAHITTADE)
             assert {k["skal"] for k in utfall["salj"]["kasserade"]} >= {
-                "siffror som inte står på sidan", "citatet står inte på sidan"
+                "siffror som inte står i citatet", "citatet står inte på sidan",
+                "länk eller adress som inte står i citatet",
             }
             assert [p["namn"] for p in utfall["salj"]["foreslagna_produkter"]] == ["Fast telefoni", "Upphandling"]
             assert utfall["js"]["lage"] == "oppet" and utfall["js"]["anrop"] == 0

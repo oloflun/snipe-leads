@@ -65,9 +65,11 @@ def test_citatet_jamfors_utan_hansyn_till_blanksteg_skiftlage_och_citattecken():
     assert ks.citat_star_i("med MOBIL växel   svarar hela\nkontoret i mobilen", TJANSTTEXT)
     # Raka citattecken i modellens citat, typografiska på sidan.
     assert ks.citat_star_i('Byggfirman Norrbygg säger: "Vi slapp tre växlar och fick en."', TJANSTTEXT)
-    # En rubrik och raden under den, och en punkt i en lista, utan "# " och "- ".
-    assert ks.citat_star_i("Mobil växel Med mobil växel svarar hela kontoret", TJANSTTEXT)
+    # En punkt i en lista, utan "- ".
     assert ks.citat_star_i("Ingen bindningstid, uppsägning en månad i taget", TJANSTTEXT)
+    # En rubrik och raden under den är två block: citatet ska rymmas i ett
+    # (granskningen 2026-12-05, 2.10).
+    assert not ks.citat_star_i("Mobil växel Med mobil växel svarar hela kontoret", TJANSTTEXT)
     # Omgivande citattecken och utelämningstecken i kanten räknas inte.
     assert ks.citat_star_i("”Vi jämför operatörerna åt er och sköter hela bytet…”", TJANSTTEXT)
 
@@ -101,7 +103,7 @@ def test_ett_belagt_faktum_godkanns_och_bar_sidans_adress():
         ({"citat": "Mobil växel"}, "för kort citat"),
         ({"citat": ""}, "för kort citat"),
         ({"text": "Över 500 företag har bytt växel.", "citat": "Över 300 företag i Västerbotten har bytt växel med oss"},
-         "siffror som inte står på sidan"),
+         "siffror som inte står i citatet"),
         ({"slag": "pris", "text": "Priset är lågt och utan startavgift.",
           "citat": "Ingen bindningstid, uppsägning en månad i taget"}, "prisfaktum när sidan saknar pris"),
         ({"slag": "rykte"}, "okänt slag"),
@@ -188,7 +190,7 @@ async def test_saljprofilen_ger_fakta_och_kasserar_det_obelagda_med_skal():
         ("erbjudande", "Mobil växel gör att hela kontoret svarar i mobilen."),
         ("bevis", "Över 300 företag i Västerbotten har bytt växel."),
     ]
-    assert {k["skal"] for k in utkast.kasserade_fakta} == {"siffror som inte står på sidan", "citatet står inte på sidan"}
+    assert {k["skal"] for k in utkast.kasserade_fakta} == {"siffror som inte står i citatet", "citatet står inte på sidan"}
     # Utan supportprofilen skrivs inga artiklar, och inga supportutkast beställs.
     assert utkast.artiklar == []
     system, meddelande = mottagna[0]

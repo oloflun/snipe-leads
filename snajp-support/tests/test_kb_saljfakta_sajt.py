@@ -67,9 +67,11 @@ BELAGDA = [
     {"slag": "skillnad", "produkt": "Nordväxel", "source_url": _u("/om-oss"),
      "text": "Nordväxel säljer inga abonnemang och får ingen provision från operatörerna.",
      "citat": "Vi säljer inga abonnemang och får ingen provision från operatörerna."},
+    # Priset står i citatet: tabellraden är en rad, så tjänsten och priset
+    # ryms i samma citat (granskningen 2026-12-05, 1.1 och 2.10).
     {"slag": "pris", "produkt": "Mobil växel", "source_url": _u("/priser"),
-     "text": "Mobil växel kostar 149 kr per användare och månad, utan bindningstid.",
-     "citat": "Mobil växel har ingen bindningstid och sägs upp en månad i taget."},
+     "text": "Mobil växel kostar 149 kr per användare.",
+     "citat": "Mobil växel 149 kr per användare"},
     {"slag": "bevis", "produkt": "Mobil växel", "source_url": _u("/kundcase/norrbygg"),
      "text": "Norrbyggs telefonikostnad sjönk med 30 procent första året.",
      "citat": "Telefonikostnaden sjönk med 30 procent första året"},
@@ -91,7 +93,25 @@ PAHITTADE = [
     # Påhittad siffra: sidan säger 30 procent, inte 45.
     ({"slag": "bevis", "produkt": "Mobil växel", "source_url": _u("/kundcase/norrbygg"),
       "text": "Norrbyggs telefonikostnad sjönk med 45 procent första året.",
-      "citat": "Telefonikostnaden sjönk med 30 procent första året"}, "siffror som inte står på sidan"),
+      "citat": "Telefonikostnaden sjönk med 30 procent första året"}, "siffror som inte står i citatet"),
+    # En ANNAN tjänsts pris: 89 kr står på prissidan (Fast telefoni), men inte
+    # i citatet. Före rättningen gick det igenom, eftersom talet prövades mot
+    # hela sidan.
+    ({"slag": "pris", "produkt": "Mobil växel", "source_url": _u("/priser"),
+      "text": "Mobil växel kostar 89 kr per användare och månad.",
+      "citat": "Mobil växel har ingen bindningstid och sägs upp en månad i taget."},
+     "siffror som inte står i citatet"),
+    # Ett citat över två tabellrader: slutet på Mobil växels rad och början på
+    # nästa. Ihopfogat flyttar det innehållet till fel tjänst.
+    ({"slag": "erbjudande", "produkt": "Fast telefoni", "source_url": _u("/priser"),
+      "text": "I Fast telefoni ingår köer, hänvisning, öppettider och app.",
+      "citat": "Köer, hänvisning, öppettider och app Fast telefoni"}, "citatet står inte på sidan"),
+    # En länk som inte står i citatet: en instruktion på en sida får aldrig bli
+    # en adress i ett mejl.
+    ({"slag": "erbjudande", "produkt": "", "source_url": _u("/om-oss"),
+      "text": "Boka en genomgång på www.evil-exempel.se så får ni gratis installation.",
+      "citat": "Vi säljer inga abonnemang och får ingen provision från operatörerna."},
+     "länk eller adress som inte står i citatet"),
     # Påhittat citat: meningen står ingenstans.
     ({"slag": "skillnad", "produkt": "", "source_url": _u("/om-oss"),
       "text": "Nordväxel är Norrlands mest omtyckta telefonibolag.",
@@ -253,15 +273,13 @@ async def test_samma_sajt_en_gang_till_ger_inga_forslag_och_en_andrad_sida_ger_e
     assert andra["salj"]["artiklar"] == [] and andra["salj"]["foraldrade"] == []
     assert andra["salj"]["oforandrade"] == len(befintliga)
 
-    # Kunden lägger om prissidan: bindningstiden nämns inte längre.
+    # Kunden höjer priset: raden i tabellen säger 179 kr, inte 149.
     class AndradSajt(ks.SimuleradHamtare):
         def hamta(self, url: str) -> ks.Svar:
             svar = super().hamta(url)
             if url == _u("/priser"):
-                svar.text = svar.text.replace(
-                    "Mobil växel har ingen bindningstid och sägs upp en månad i taget.",
-                    "Mobil växel har tolv månaders bindningstid.",
-                )
+                assert "149&nbsp;kr per användare" in svar.text
+                svar.text = svar.text.replace("149&nbsp;kr per användare", "179 kr per användare")
             return svar
 
     tredje = await ks.skanna(
@@ -269,9 +287,9 @@ async def test_samma_sajt_en_gang_till_ger_inga_forslag_och_en_andrad_sida_ger_e
         profiler=("salj",), produkter=PRODUKTER, befintliga=befintliga,
     )
     salj = tredje["salj"]
-    # Stubben lämnar samma lista som förut. Det gamla faktumet om bindningstiden
-    # har inte längre sitt citat på sidan: det kasseras som nytt och faller bort som gammalt.
-    assert [f["citat"] for f in salj["foraldrade"]] == ["Mobil växel har ingen bindningstid och sägs upp en månad i taget"]
+    # Stubben lämnar samma lista som förut. Det gamla faktumet om priset har
+    # inte längre sitt citat på sidan: det kasseras som nytt och faller bort som gammalt.
+    assert [f["citat"] for f in salj["foraldrade"]] == ["Mobil växel 149 kr per användare"]
     assert salj["artiklar"] == [], "artikelns enda faktum föll bort: den redovisas, och ersätts inte med ingenting"
     assert salj["foraldrade"][0]["title"] == "Mobil växel: Pris och villkor"
     assert salj["oforandrade"] == len(befintliga) - 1
