@@ -6,11 +6,27 @@ bara i adminens kundregister. Uppstarten letar därför upp länken på kundens
 webbplats och fyller fältet när det är tomt; kunden ser och ändrar den under
 Inställningar › Företaget.
 
-Sökningen läser startsidan (länkar i sidfoten räknas: `html_till_text` samlar
-länkarna även där texten rensas bort) och väljer den länk som bäst bär orden
-integritet, privacy, personuppgift, gdpr eller dataskydd, helst på samma
-domän. En cookiesida ensam duger inte. Utan träff prövas några vanliga
-sökvägar, som måste svara 200 och nämna ordet i titel eller rubrik.
+## Så väljs länken (skärpt efter granskningen 2026-12-05)
+
+Första versionen tog den länk på startsidan som bäst bar ett policyord, utan
+att öppna den. Det gav fel länk i kundens mejl: reCAPTCHA-raden ("the Google
+Privacy Policy") gav Googles policy, sidfotens "Drivs av Shopify" gav
+Shopifys, och en byrås tjänstesida "GDPR-rådgivning" vann över den egna
+policyn. Länken står sedan i foten som "Så behandlar <kund> personuppgifter",
+så en fel länk är ett fel påstående till mottagaren.
+
+Nu gäller, i den här ordningen:
+
+1. Länkar på kundens EGEN domän som bär ett policyord i text eller sökväg.
+2. Några vanliga sökvägar på den egna domänen.
+3. Sist en länk till en annan värd (en policytjänst), aldrig en känd
+   plattform (`PLATTFORMAR`): deras policy är deras egen.
+
+Varje kandidat HÄMTAS, och sidan måste själv heta något med ett policyord i
+titel eller rubrik (`ar_policysida`). "GDPR" och "sekretess" räcker bara som
+hel rubrik: "GDPR-rådgivning" är en tjänst och "sekretessavtal" ett avtal.
+Hellre ingen träff än fel länk: kunden fyller då i fältet själv, och
+beredskapen säger var.
 
 Hela sökningen ryms under Next-proxyns nio sekunder per försök: varje
 hämtning har en kort timeout och klockan kontrolleras före varje ny.
@@ -22,16 +38,49 @@ textplockare.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .. import kb_skanning
-from ..kb_skanning import HamtningsFel, Hamtare, html_till_text, samma_doman
+from ..kb_skanning import HamtningsFel, Hamtare, Sida, Svar, html_till_text, samma_doman
 
-#: Orden en policylänk bär, i formen `_for_matchning` ger (gemener, åäö utan
-#: prickar). Samma ord som kunskapsbasens skanning rankar som integritet.
-POLICYORD = ("integritet", "privacy", "personuppgift", "gdpr", "dataskydd", "datenschutz")
+#: Orden som säger att en sida är en integritetspolicy, i formen
+#: `_for_matchning` ger (gemener, åäö utan prickar, avskiljare som blanksteg:
+#: "data-protection" och "Data Protection" blir båda "data protection").
+STARKA_ORD = (
+    "integritet", "privacy", "personuppgift", "dataskydd", "datenschutz",
+    "sekretesspolicy", "sekretess policy", "sekretessmeddelande", "sekretessinformation",
+    "data protection", "dataprotection", "personal data", "personaldata",
+)
+
+#: Ord som gör en länk till en KANDIDAT men inte räcker för sidan: "GDPR"
+#: står lika ofta på en tjänstesida eller i ett blogginlägg som på policyn,
+#: och "sekretess" är också ett avtal. Sidan godtas bara när ordet är hela
+#: rubriken (`_SVAGA_RUBRIKER`) eller ett starkt ord står bredvid.
+SVAGA_ORD = ("gdpr", "sekretess")
+
+POLICYORD = STARKA_ORD + SVAGA_ORD
+
+_SVAGA_RUBRIKER = frozenset(
+    form.format(ord_)
+    for ord_ in SVAGA_ORD
+    for form in ("{}", "{} policy", "{} information", "information om {}", "var {} policy", "our {} policy")
+)
+
+#: Plattformar vars egen policy ofta är länkad från en kunds sajt (reCAPTCHA,
+#: "Drivs av …", betalsätt, sociala medier, cookiebanderoller). En länk dit är
+#: aldrig kundens policy. Jämförs mot värdnamnets delar utom toppdomänen, så
+#: att policies.google.com, google.se och www.klarna.com alla träffar.
+PLATTFORMAR = frozenset({
+    "google", "gstatic", "recaptcha", "youtube", "facebook", "fb", "meta", "instagram", "whatsapp",
+    "linkedin", "twitter", "x", "tiktok", "pinterest", "vimeo", "snapchat",
+    "mailchimp", "intuit", "hubspot", "shopify", "klarna", "stripe", "paypal", "swish",
+    "cookiebot", "cookieyes", "cookiefirst", "onetrust", "usercentrics", "complianz",
+    "wordpress", "automattic", "wix", "wixsite", "squarespace", "weebly", "jimdo", "webnode", "godaddy",
+    "apple", "microsoft", "trustpilot", "cloudflare",
+})
 
 #: Sökvägar som prövas när startsidan inte länkar till policyn.
 GISSADE_SOKVAGAR = (
@@ -42,6 +91,12 @@ GISSADE_SOKVAGAR = (
     "/privacy",
     "/gdpr",
 )
+
+#: Högst så många länkar ur startsidan hämtas per slag. Den bästa är nästan
+#: alltid rätt; resten är till för sajten med både "Cookies och integritet"
+#: och "Integritetspolicy" i sidfoten.
+MAX_EGNA_KANDIDATER = 3
+MAX_EXTERNA_KANDIDATER = 2
 
 #: Varje hämtning får högst så här länge. Startsidan plus ett par gissningar
 #: ryms då under proxyns gräns.
@@ -65,9 +120,9 @@ def _matchtext(text: str) -> str:
     return kb_skanning._for_matchning(text)
 
 
-def _har_policyord(text: str) -> bool:
+def _har_ord(text: str, ordlista: tuple[str, ...]) -> bool:
     mal = _matchtext(text)
-    return any(ord_ in mal for ord_ in POLICYORD)
+    return any(ord_ in mal for ord_ in ordlista)
 
 
 def _utan_fragment(url: str) -> str:
@@ -75,36 +130,93 @@ def _utan_fragment(url: str) -> str:
     return urlunsplit((delar.scheme, delar.netloc, delar.path, delar.query, ""))
 
 
-def poang(url: str, lanktext: str, webbplats: str) -> int | None:
+def ar_plattform(url: str) -> bool:
+    """Ligger adressen hos en känd plattform (`PLATTFORMAR`)?"""
+    vard = (urlsplit(url).hostname or "").lower()
+    return any(del_ in PLATTFORMAR for del_ in vard.split(".")[:-1])
+
+
+def poang(url: str, lanktext: str) -> int | None:
     """Hur väl en länk pekar på integritetspolicyn, eller None om den inte gör det.
 
     Ordet i länktexten väger tyngst (en sajt kan ha "/sida-12" som policy),
-    sökvägen därnäst, samma domän ger ett tillägg. En cookiesida utan något av
-    orden räknas inte."""
+    sökvägen därnäst, och ett starkt ord mer än ett svagt. En cookiesida utan
+    något av orden räknas inte. Poängen ordnar bara kandidaterna: ingen länk
+    godtas utan att sidan hämtats och är en policy (`ar_policysida`)."""
     delar = urlsplit(url)
     if delar.scheme not in ("http", "https") or not delar.hostname:
         return None
-    i_text = _har_policyord(lanktext)
-    i_sokvag = _har_policyord(delar.path + " " + (delar.query or ""))
-    if not (i_text or i_sokvag):
+    sokvag = delar.path + " " + (delar.query or "")
+    tal = 0
+    if _har_ord(lanktext, STARKA_ORD):
+        tal += 4
+    elif _har_ord(lanktext, SVAGA_ORD):
+        tal += 2
+    if _har_ord(sokvag, STARKA_ORD):
+        tal += 2
+    elif _har_ord(sokvag, SVAGA_ORD):
+        tal += 1
+    if not tal:
         return None
-    tal = (4 if i_text else 0) + (2 if i_sokvag else 0)
-    if samma_doman(url, webbplats):
-        tal += 3
     if "policy" in _matchtext(lanktext + " " + delar.path):
         tal += 1
     return tal
 
 
-def basta_lank(lankar: list[tuple[str, str]], webbplats: str) -> str | None:
-    """Den länk som bäst pekar på policyn, utan fragment. Vid lika poäng
-    vinner den första (sidfotens ordning)."""
-    bast: tuple[int, str] | None = None
-    for url, text in lankar:
-        tal = poang(url, text, webbplats)
-        if tal is not None and (bast is None or tal > bast[0]):
-            bast = (tal, _utan_fragment(url))
-    return bast[1] if bast else None
+def kandidater(lankar: list[tuple[str, str]], webbplats: str) -> tuple[list[str], list[str]]:
+    """Länkarna som kan vara policyn, bäst först: (på egen domän, hos en annan värd).
+
+    Utan fragment och utan dubbletter; vid lika poäng står den första först
+    (sidfotens ordning). En länk till en plattform (`ar_plattform`) och en
+    länk tillbaka till startsidan tas aldrig med."""
+    start = _utan_fragment(webbplats).rstrip("/")
+    basta: dict[str, tuple[int, int]] = {}
+    for plats, (url, text) in enumerate(lankar):
+        tal = poang(url, text)
+        ren = _utan_fragment(url)
+        if tal is None or ren.rstrip("/") == start or ar_plattform(ren):
+            continue
+        if ren not in basta or tal > basta[ren][0]:
+            basta[ren] = (tal, basta.get(ren, (0, plats))[1])
+    ordnade = sorted(basta, key=lambda u: (-basta[u][0], basta[u][1]))
+    egna = [u for u in ordnade if samma_doman(u, webbplats)]
+    externa = [u for u in ordnade if not samma_doman(u, webbplats)]
+    return egna, externa
+
+
+#: Avskiljarna mellan sidans namn och sajtens i en titel ("Integritetspolicy |
+#: Bolaget AB"). Bindestreck bara med blanksteg omkring: "GDPR-rådgivning" är
+#: ett ord.
+_TITELDELARE = re.compile(r"\s+[-–—]\s+|[|·»:]")
+
+
+def ar_policysida(sida: Sida) -> bool:
+    """Säger sidan själv, i titel eller rubrik, att den är en integritetspolicy?"""
+    if _har_ord(sida.titel, STARKA_ORD) or _har_ord(sida.h1, STARKA_ORD):
+        return True
+    rubriker = [sida.h1, *_TITELDELARE.split(sida.titel or "")]
+    return any(_matchtext(r).strip() in _SVAGA_RUBRIKER for r in rubriker)
+
+
+def _policysida(hamtare: Hamtare, url: str) -> str | None:
+    """Adressen att spara om `url` leder till en policysida, annars None.
+
+    Sidan ska svara 200 med HTML och själv vara en policy. Har hämtningen
+    omdirigerats inom samma sajt sparas slutadressen; ledde den till en
+    plattform duger den inte, och ledde den till en annan värd sparas länken
+    som sajten själv publicerar."""
+    try:
+        svar: Svar = hamtare.hamta(url)
+    except HamtningsFel:
+        return None
+    if svar.status != 200 or "html" not in (svar.content_type or "html"):
+        return None
+    slutadress = svar.url or url
+    if ar_plattform(slutadress):
+        return None
+    if not ar_policysida(html_till_text(svar.text, slutadress)):
+        return None
+    return _utan_fragment(slutadress if samma_doman(slutadress, url) else url)
 
 
 def hitta_policylank(
@@ -120,6 +232,10 @@ def hitta_policylank(
     för nätverksfel; en sajt som inte svarar ger None."""
     slut = klocka() + deadline_s
     hamtare = hamtare or SnabbHamtare()
+
+    def hinner() -> bool:
+        return klocka() + HAMTNING_TIMEOUT_S <= slut
+
     try:
         start = hamtare.hamta(webbplats)
     except HamtningsFel:
@@ -127,22 +243,12 @@ def hitta_policylank(
     if start.status != 200:
         return None
     bas = start.url or webbplats
-    sida = html_till_text(start.text, bas)
-    hittad = basta_lank(sida.lankar, bas)
-    if hittad:
-        return hittad
+    egna, externa = kandidater(html_till_text(start.text, bas).lankar, bas)
 
-    for sokvag in GISSADE_SOKVAGAR:
-        if klocka() + HAMTNING_TIMEOUT_S > slut:
+    for url in [*egna[:MAX_EGNA_KANDIDATER], *(urljoin(bas, s) for s in GISSADE_SOKVAGAR), *externa[:MAX_EXTERNA_KANDIDATER]]:
+        if not hinner():
             return None
-        url = urljoin(bas, sokvag)
-        try:
-            svar = hamtare.hamta(url)
-        except HamtningsFel:
-            continue
-        if svar.status != 200 or "html" not in (svar.content_type or "html"):
-            continue
-        gissad = html_till_text(svar.text, svar.url or url)
-        if _har_policyord(gissad.titel) or _har_policyord(gissad.h1):
-            return _utan_fragment(svar.url or url)
+        hittad = _policysida(hamtare, url)
+        if hittad:
+            return hittad
     return None

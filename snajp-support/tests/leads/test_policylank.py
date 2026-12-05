@@ -39,36 +39,157 @@ def _sida(kropp: str, titel: str = "Bolaget AB") -> str:
     return f"<html><head><title>{titel}</title></head><body><main><h1>Välkommen</h1></main>{kropp}</body></html>"
 
 
+POLICYSIDA = "https://www.bolaget.se/integritetspolicy"
+
+
+def _policy(titel: str = "Integritetspolicy | Bolaget AB", h1: str = "Integritetspolicy") -> tuple[int, str]:
+    return 200, f"<html><head><title>{titel}</title></head><body><main><h1>{h1}</h1><p>Så behandlar vi uppgifter.</p></main></body></html>"
+
+
 def test_sidfotslank_hittas():
     html = _sida('<footer><a href="/om-oss">Om oss</a> <a href="/integritetspolicy#top">Integritetspolicy</a></footer>')
-    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, html)})) == "https://www.bolaget.se/integritetspolicy"
+    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, html), POLICYSIDA: _policy()})) == POLICYSIDA
 
 
 def test_lanktext_utan_ord_i_adressen():
     html = _sida('<footer><a href="/sida-12">Så hanterar vi personuppgifter</a></footer>')
-    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, html)})) == "https://www.bolaget.se/sida-12"
+    sidor = {SAJT: (200, html), "https://www.bolaget.se/sida-12": _policy("Så hanterar vi personuppgifter", "Personuppgifter")}
+    assert pl.hitta_policylank(SAJT, Pahittad(sidor)) == "https://www.bolaget.se/sida-12"
 
 
 def test_cookiesida_ensam_duger_inte_men_gissningen_tar_vid():
     html = _sida('<footer><a href="/cookies">Cookies</a></footer>')
-    gissad = "https://www.bolaget.se/integritetspolicy"
-    hamtare = Pahittad({SAJT: (200, html), gissad: (200, _sida("", titel="Integritetspolicy | Bolaget"))})
-    assert pl.hitta_policylank(SAJT, hamtare) == gissad
+    hamtare = Pahittad({SAJT: (200, html), POLICYSIDA: _policy()})
+    assert pl.hitta_policylank(SAJT, hamtare) == POLICYSIDA
 
 
 def test_cookie_och_integritet_i_samma_lank_duger():
     html = _sida('<footer><a href="/cookies-och-integritet">Cookies och integritet</a></footer>')
-    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, html)})).endswith("/cookies-och-integritet")
+    sidor = {SAJT: (200, html), "https://www.bolaget.se/cookies-och-integritet": _policy("Cookies och integritet", "Cookies och integritet")}
+    assert pl.hitta_policylank(SAJT, Pahittad(sidor)).endswith("/cookies-och-integritet")
 
 
 def test_extern_policytjanst_duger_men_egen_doman_vinner():
-    extern = _sida('<footer><a href="https://policy.tjanst.example/bolaget">Integritetspolicy</a></footer>')
-    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, extern)})) == "https://policy.tjanst.example/bolaget"
-    bada = _sida(
-        '<footer><a href="https://policy.tjanst.example/bolaget">Integritetspolicy</a>'
-        '<a href="/privacy">Integritetspolicy</a></footer>'
+    tjanst = "https://policy.tjanst.example/bolaget"
+    extern = _sida(f'<footer><a href="{tjanst}">Integritetspolicy</a></footer>')
+    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, extern), tjanst: _policy()})) == tjanst
+    bada = _sida(f'<footer><a href="{tjanst}">Integritetspolicy</a><a href="/privacy">Integritetspolicy</a></footer>')
+    sidor = {SAJT: (200, bada), tjanst: _policy(), "https://www.bolaget.se/privacy": _policy()}
+    assert pl.hitta_policylank(SAJT, Pahittad(sidor)) == "https://www.bolaget.se/privacy"
+
+
+# -- Granskningen 2026-12-05: sökningen sparade fel länk -------------------------
+
+
+def test_recaptcharaden_blir_aldrig_kundens_policy():
+    """`This site is protected by reCAPTCHA and the Google Privacy Policy` står på var
+    och varannan sajt med ett formulär. Googles policy är inte kundens: den egna sidan
+    hittas på en vanlig sökväg, och Googles hämtas aldrig."""
+    html = _sida(
+        '<form>…</form><p>This site is protected by reCAPTCHA and the Google '
+        '<a href="https://policies.google.com/privacy">Privacy Policy</a> and '
+        '<a href="https://policies.google.com/terms">Terms of Service</a> apply.</p>'
+        '<footer><a href="/villkor">Villkor</a></footer>'
     )
-    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, bada)})) == "https://www.bolaget.se/privacy"
+    hamtare = Pahittad({SAJT: (200, html), POLICYSIDA: _policy(), "https://policies.google.com/privacy": _policy("Privacy Policy – Google")})
+    assert pl.hitta_policylank(SAJT, hamtare) == POLICYSIDA
+    assert not any("google" in url for url in hamtare.hamtade)
+
+
+@pytest.mark.parametrize(
+    "lank,text",
+    [
+        ("https://policies.google.com/privacy", "Privacy Policy"),
+        ("https://www.facebook.com/privacy/policy/", "Facebook"),
+        ("https://mailchimp.com/legal/privacy/", "Privacy"),
+        ("https://www.shopify.com/legal/privacy", "Privacy"),
+        ("https://www.cookiebot.com/en/privacy-policy/", "Cookiebot"),
+        ("https://wordpress.org/about/privacy/", "Drivs av WordPress"),
+        ("https://automattic.com/privacy/", "Privacy"),
+        ("https://www.klarna.com/se/dataskydd/", "Klarna"),
+        ("https://www.linkedin.com/legal/privacy-policy", "LinkedIn"),
+    ],
+)
+def test_en_plattforms_policy_ar_aldrig_kundens(lank, text):
+    """Plattformens egen policy duger aldrig, hur väl sidan än heter Privacy Policy."""
+    html = _sida(f'<footer><a href="{lank}">{text}</a></footer>')
+    hamtare = Pahittad({SAJT: (200, html), lank: _policy("Privacy Policy", "Privacy Policy")})
+    assert pl.hitta_policylank(SAJT, hamtare) is None
+    assert lank not in hamtare.hamtade
+
+
+def test_en_lank_som_leder_till_en_plattform_duger_inte():
+    """Sajtens egen länk /privacy som omdirigerar till plattformens policy."""
+    html = _sida('<footer><a href="/privacy">Privacy</a></footer>')
+
+    class Omdirigerar(Pahittad):
+        def hamta(self, url: str) -> Svar:
+            svar = super().hamta(url)
+            if url == "https://www.bolaget.se/privacy":
+                return Svar(200, "https://www.shopify.com/legal/privacy", svar.content_type, svar.text)
+            return svar
+
+    hamtare = Omdirigerar({SAJT: (200, html), "https://www.bolaget.se/privacy": _policy("Privacy Policy – Shopify")})
+    assert pl.hitta_policylank(SAJT, hamtare) is None
+
+
+def test_gdpr_tjanster_och_blogginlagg_ar_inte_policyn():
+    """En byrå som säljer GDPR-rådgivning och bloggar om GDPR: ingen av sidorna är
+    policyn. Sidan måste själv heta något med policyord i titel eller rubrik."""
+    html = _sida(
+        '<nav><a href="/tjanster/gdpr-radgivning">GDPR-rådgivning</a></nav>'
+        '<article><a href="/blogg/5-gdpr-tips">5 GDPR-tips för småföretag</a></article>'
+        '<footer><a href="/sekretesspolicy">Sekretesspolicy</a></footer>'
+    )
+    sidor = {
+        SAJT: (200, html),
+        "https://www.bolaget.se/tjanster/gdpr-radgivning": _policy("GDPR-rådgivning | Bolaget AB", "GDPR-rådgivning för företag"),
+        "https://www.bolaget.se/blogg/5-gdpr-tips": _policy("5 GDPR-tips för småföretag", "5 GDPR-tips för småföretag"),
+        "https://www.bolaget.se/sekretesspolicy": _policy("Sekretesspolicy | Bolaget AB", "Sekretesspolicy"),
+    }
+    assert pl.hitta_policylank(SAJT, Pahittad(sidor)) == "https://www.bolaget.se/sekretesspolicy"
+    utan = {k: v for k, v in sidor.items() if not k.endswith("/sekretesspolicy")}
+    utan[SAJT] = (200, html.replace('<footer><a href="/sekretesspolicy">Sekretesspolicy</a></footer>', ""))
+    assert pl.hitta_policylank(SAJT, Pahittad(utan)) is None
+
+
+def test_sekretess_dataskydd_och_engelska_ord_kanns_igen():
+    for href, text, titel in (
+        ("/sekretesspolicy", "Sekretesspolicy", "Sekretesspolicy"),
+        ("/data-protection", "Data protection", "Data Protection Policy"),
+        ("/legal/personal-data", "How we handle personal data", "Personal data at Bolaget"),
+        ("/dataskydd", "Dataskydd", "Dataskydd hos Bolaget"),
+    ):
+        html = _sida(f'<footer><a href="{href}">{text}</a></footer>')
+        sidor = {SAJT: (200, html), "https://www.bolaget.se" + href: _policy(titel, titel)}
+        assert pl.hitta_policylank(SAJT, Pahittad(sidor)) == "https://www.bolaget.se" + href, href
+
+
+def test_gdpr_som_hel_rubrik_duger_men_inte_som_del_av_en_annan():
+    html = _sida('<footer><a href="/gdpr">GDPR</a></footer>')
+    egen = {SAJT: (200, html), "https://www.bolaget.se/gdpr": _policy("GDPR | Bolaget AB", "GDPR")}
+    assert pl.hitta_policylank(SAJT, Pahittad(egen)) == "https://www.bolaget.se/gdpr"
+    kurs = {SAJT: (200, html), "https://www.bolaget.se/gdpr": _policy("GDPR-utbildning för chefer | Bolaget AB", "Boka GDPR-utbildning")}
+    assert pl.hitta_policylank(SAJT, Pahittad(kurs)) is None
+
+
+def test_lanken_maste_leda_till_en_sida_som_ar_policyn():
+    """En länk med rätt ord som ger 404, eller en sida utan policyord i titel och rubrik."""
+    html = _sida('<footer><a href="/privacy">Privacy</a></footer>')
+    assert pl.hitta_policylank(SAJT, Pahittad({SAJT: (200, html)})) is None
+    spa = {SAJT: (200, html), "https://www.bolaget.se/privacy": (200, _sida(""))}
+    assert pl.hitta_policylank(SAJT, Pahittad(spa)) is None
+
+
+def test_egna_lankar_och_gissningar_provas_fore_en_extern_lank():
+    tjanst = "https://policy.tjanst.example/bolaget"
+    html = _sida(f'<footer><a href="{tjanst}">Integritetspolicy</a></footer>')
+    hamtare = Pahittad({SAJT: (200, html), tjanst: _policy(), POLICYSIDA: _policy()})
+    assert pl.hitta_policylank(SAJT, hamtare) == POLICYSIDA
+    assert tjanst not in hamtare.hamtade
+    # Den externa länken kontrolleras som de egna: en sida som inte är en policy duger inte.
+    falsk = Pahittad({SAJT: (200, html), tjanst: (200, _sida("", titel="Välkommen till tjänsten"))})
+    assert pl.hitta_policylank(SAJT, falsk) is None
 
 
 def test_gissad_sokvag_maste_namna_ordet():
