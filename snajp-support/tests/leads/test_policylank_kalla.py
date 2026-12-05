@@ -114,3 +114,13 @@ async def test_lagringen_fyller_bara_ett_tomt_falt():
     # Nollställd länk: fältet är tomt igen och får fyllas.
     await storage.spara_kunduppgifter(tid, policy_url="")
     assert await storage.fyll_policylank_om_tom(tid, HITTAD) is True
+
+
+def test_hjalpen_sager_nar_lanken_soks_och_att_den_ska_kontrolleras():
+    """P1 rättning 5: artikeln sa att länken letas upp när arbetsytan skapas. För den som
+    började med Testa först söks den när provperioden startar, och en hittad länk är märkt."""
+    from app.tenants.snajp_hjalp_crm import PRODUKTHJALP_CRM
+
+    text = next(a for a in PRODUKTHJALP_CRM if a["title"] == "Snajp CRM: Inställningar")["content"]
+    assert "startar provperioden" in text and "Testa först" in text
+    assert "Hittad på er webbplats" in text and "Spara uppgifterna" in text

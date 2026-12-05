@@ -3,8 +3,9 @@ import "server-only";
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
 
 /**
- * Letar upp policylänken på kundens webbplats när onboardingen sparas (P1
- * Redo att skicka, planen 2026-12-04).
+ * Letar upp policylänken på kundens webbplats när onboardingen sparas, och när
+ * en kund som började med Testa först startar provperioden (P1 Redo att skicka,
+ * planen 2026-12-04; lib/actions/onboarding.ts och lib/actions/testlage.ts).
  *
  * Backenden (POST /api/kunduppgifter/policylank) läser startsidan och några
  * vanliga sökvägar, och fyller fältet bara om det är tomt. Sökningen ryms
