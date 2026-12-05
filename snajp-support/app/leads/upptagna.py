@@ -180,18 +180,58 @@ def samma_bolag(rad: dict[str, Any], namn: str | None, orgnr: str | None = None)
     return bool(namn) and nyckel(rad.get("company_name")) == nyckel(namn)
 
 
-async def hamta(storage: Any, tenant_id: str) -> set[str]:
+async def hamta(storage: Any, tenant_id: str, *, kanal: str = "alla") -> set[str]:
     """Alla bolag kunden redan har: Iris-prospekt, rader i varje leadslista
-    (sökta, kombinerade, importerade) och CRM-kunder."""
-    return bolagsnycklar(await storage.lista_upptagna_bolag(tenant_id)) | await _sparrnycklar(storage, tenant_id)
+    (sökta, kombinerade, importerade), CRM-kunder och spärrade bolag.
+
+    `kanal` avgör vilka spärrar som räknas. Standard (`alla`): bara spärrar
+    som gäller varje kanal, så att ringlistan och listorna inte tappar ett
+    bolag som bara spärrat mejl. En Iris-körning frågar med `mejl`: där leder
+    varje lead till ett mejl, och en mejlspärr gör bolaget upptaget."""
+    return bolagsnycklar(await storage.lista_upptagna_bolag(tenant_id)) | await _sparrnycklar(
+        storage, tenant_id, kanal=kanal
+    )
 
 
-async def _sparrnycklar(storage: Any, tenant_id: str) -> set[str]:
-    """Spärrlistans organisationsnummer och domäner som gäller mejl (kanalen
-    mejl eller alla). En spärr bara för telefon stoppar inget mejl och gör
-    inte bolaget upptaget; en hävd spärr gäller inte."""
-    from ..crm import sparr
+async def _sparrnycklar(storage: Any, tenant_id: str, *, kanal: str) -> set[str]:
+    """Spärrlistans organisationsnummer och domäner (app/crm/sparr.py,
+    migration 166). `alla`: spärrar lagda för alla kanaler. `mejl`: också de
+    som bara gäller mejl. En spärr bara för telefon stoppar inget mejl, och en
+    hävd spärr gäller inte."""
+    from ..crm import lagring
 
-    ut = {f"{_ORGNR}{nr}" for nr in await sparr.sparrade_orgnr(storage, tenant_id, kanal="mejl") if nr}
-    ut.update(d for d in map(doman_nyckel, await sparr.sparrade_domaner(storage, tenant_id)) if d)
+    kanaler = ("mejl", "alla") if kanal == "mejl" else ("alla",)
+    ut = {
+        f"{_ORGNR}{nr}"
+        for nr in await lagring.sparrade_varden(storage, tenant_id, kanaler=kanaler, slag="orgnr")
+        if nr
+    }
+    domaner = await lagring.sparrade_varden(storage, tenant_id, kanaler=kanaler, slag="doman")
+    ut.update(d for d in map(doman_nyckel, domaner) if d)
     return ut
+
+
+async def kund_enligt_listan(storage: Any, tenant_id: str, thread: dict[str, Any]) -> bool:
+    """Står trådens bolag i kundens uppladdade kundlista? Sändspärren frågar
+    vid varje utskick (app/leads/scheduler.py), så att ett lead som fanns före
+    uppladdningen inte får ett mejl när bolaget står som kund.
+
+    Prövas på organisationsnummer, bolagsnamn och domän: leadets webbplats och
+    mottagarens adress. Bara kundlistan räknas, inte CRM-bolagen: dit flyttas
+    också leads som bearbetas, och kunderna där stoppas redan på sina adresser
+    (crm/lagring.py: kundadresser)."""
+    from . import svarsadress
+
+    sedda = bolagsnycklar(await storage.lista_kundlistans_bolag(tenant_id))
+    if not sedda:
+        return False
+    prospekt: dict[str, Any] = {}
+    if thread.get("prospect_id"):
+        prospekt = await storage.get_prospect(tenant_id, thread["prospect_id"]) or {}
+    return upptagen(
+        sedda,
+        prospekt.get("company_name") or thread.get("prospect_company"),
+        prospekt.get("orgnr") or thread.get("prospect_orgnr"),
+        webbplats=prospekt.get("website") or thread.get("prospect_website"),
+        epost=svarsadress.mottagare(thread) or prospekt.get("contact_email"),
+    )

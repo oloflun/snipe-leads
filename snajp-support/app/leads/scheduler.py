@@ -114,6 +114,24 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
     noll = await mottagarens_sparrar(storage, tenant_id, thread)
     if noll is not None:
         return noll
+    # Kundens uppladdade kundlista (P10, app/leads/upptagna.py): ett bolag som
+    # står där får inget säljmejl, inte heller ett utkast som godkändes före
+    # uppladdningen. Här och inte i mottagarens_sparrar: en kalenderinbjudan
+    # till ett bokat möte ska inte stoppas av att bolaget blivit kund. Går
+    # listan inte att läsa väntar utskicket, som för behandlingsbegränsningen.
+    from . import upptagna
+
+    try:
+        ar_kund = await upptagna.kund_enligt_listan(storage, tenant_id, thread)
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte läsa kundlistan för %s", tenant_id)
+        return GuardBeslut(SG_KOLA_OM, "kundlista_okand", "Kundlistan gick inte att läsa; utskicket väntar.")
+    if ar_kund:
+        return GuardBeslut(
+            SG_BLOCKERA,
+            "kundlista",
+            "Bolaget står i er kundlista och får inga utskick.",
+        )
     return await _sex_reglerna(storage, tenant_id, thread, message, now=now, direkt=direkt)
 
 

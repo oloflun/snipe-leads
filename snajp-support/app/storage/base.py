@@ -1658,6 +1658,15 @@ class Storage(Protocol):
         app/leads/listutkast.py)."""
         ...
 
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Raderna i kundens uppladdade kundlistor (`lead_lists.kalla='crm'`),
+        i formen `lista_upptagna_bolag` lämnar: `company_name`, `orgnr`,
+        `website`, `contact_email`, `kalla='crm'` och `list_id`. Sändspärren
+        läser dem vid varje utskick (app/leads/upptagna.py:
+        kund_enligt_listan), så läsningen bär bara kundlistan, inte varje
+        prospekt och listrad."""
+        ...
+
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         """`company_name` och `orgnr` för varje bolag kunden redan har: alla
         prospekt och alla rader i alla leadslistor (CRM-kunder inräknade).

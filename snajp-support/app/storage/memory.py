@@ -3427,6 +3427,9 @@ class MemoryStorage:
             if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id:
                 i["utkast"] = json.loads(json.dumps(utkast)) if utkast is not None else None
 
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        return [r for r in await self.lista_upptagna_bolag(tenant_id) if r["kalla"] == "crm" and r["list_id"]]
+
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         from ..crm.lagring import upptagen_rad as _crm_upptagen_rad
 

@@ -356,13 +356,19 @@ async def test_sparrat_organisationsnummer_och_sparrad_doman_ar_upptagna():
                                     orsak="annat", kalla="app")
     await sparr.hav(storage, TENANT, havd["id"])
 
-    sedda = await upptagna.hamta(storage, TENANT)
+    # En Iris-körning (varje lead leder till ett mejl) räknar mejlspärrarna.
+    sedda = await upptagna.hamta(storage, TENANT, kanal="mejl")
     assert upptagna.upptagen(sedda, "Vilket namn som helst AB", "5560360793")
     assert upptagna.upptagen(sedda, "Spärrade Bolaget AB", None, webbplats="https://sparrad.se")
     assert not upptagna.upptagen(sedda, "Telefonspärrat AB", "5560160680")
     assert not upptagna.upptagen(sedda, "Hävda Bolaget AB", None, webbplats="havd.se")
+    # Ringlistan och listorna tappar bara det som spärrats i alla kanaler: en
+    # mejlspärr stoppar inte ett samtal (tests/crm/test_sparr.py).
+    for_listor = await upptagna.hamta(storage, TENANT)
+    assert not upptagna.upptagen(for_listor, "Vilket namn som helst AB", "5560360793")
+    assert upptagna.upptagen(for_listor, "Spärrade Bolaget AB", None, webbplats="https://sparrad.se")
     # En annan kund bär inte spärrarna.
-    andra = await upptagna.hamta(storage, "00000000-0000-4000-a000-0000000000ff")
+    andra = await upptagna.hamta(storage, "00000000-0000-4000-a000-0000000000ff", kanal="mejl")
     assert not upptagna.upptagen(andra, "Vilket namn som helst AB", "5560360793")
 
 

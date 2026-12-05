@@ -1,0 +1,94 @@
+"""Sändspärren läser kundens uppladdade kundlista (P10, 2026-12-05).
+
+Förut lästes kundens kunder bara ur supportens kundregister och CRM:ets
+kundadresser. Ett lead som fanns före uppladdningen av kundlistan kunde därför
+få ett utskick, fast bolaget nu står som kund."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from app.leads import scheduler
+from app.storage.memory import MemoryStorage
+
+A = "00000000-0000-4000-a000-000000000001"
+B = "00000000-0000-4000-a000-0000000000ff"
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def _lead(storage, tenant_id: str, namn: str, *, epost: str, orgnr: str | None = None,
+                webbplats: str | None = None) -> dict:
+    p = await storage.create_prospect(tenant_id, company_name=namn, contact_email=epost, origin="manual",
+                                      profil={"website": webbplats} if webbplats else None)
+    if orgnr:
+        await storage.update_prospect(tenant_id, p["id"], orgnr=orgnr)
+    return await storage.get_prospect(tenant_id, p["id"])
+
+
+async def _beslut(storage, tenant_id: str, lead: dict):
+    trad = {"prospect_id": lead["id"], "prospect_email": lead["contact_email"]}
+    return await scheduler._kor_send_guard(storage, tenant_id, trad, {}, now=datetime.now(timezone.utc))
+
+
+async def _kundlista(storage, tenant_id: str, **rad) -> dict:
+    lista = await storage.create_lead_list(tenant_id, titel="Befintliga kunder", icp={}, antal=1, kalla="crm")
+    await storage.add_lead_list_item(tenant_id, list_id=lista["id"], **rad)
+    return lista
+
+
+async def test_ett_lead_som_sedan_laggs_i_kundlistan_far_inget_utskick():
+    storage = MemoryStorage()
+    lead = await _lead(storage, A, "Kunden AB", epost="vd@kunden.se", orgnr="5560360793")
+    assert (await _beslut(storage, A, lead)).regel != "kundlista"
+
+    await _kundlista(storage, A, company_name="Kunden Aktiebolag i Umeå", orgnr="556036-0793")
+    beslut = await _beslut(storage, A, lead)
+    assert (beslut.atgard, beslut.regel) == (scheduler.SG_BLOCKERA, "kundlista")
+    # Skälet säger vad som stoppade, aldrig vilket bolag eller vilken adress.
+    assert "kundlista" in beslut.skal.casefold()
+    assert "kunden" not in beslut.skal.casefold().replace("kundlista", "") and "@" not in beslut.skal
+
+
+async def test_kundlistan_stoppar_pa_namn_och_pa_doman():
+    storage = MemoryStorage()
+    pa_namn = await _lead(storage, A, "Namnkunden AB", epost="info@namnkunden.se")
+    pa_doman = await _lead(storage, A, "Registernamnet AB", epost="vd@varumarket.se")
+    pa_webb = await _lead(storage, A, "Tredje Bolaget AB", epost="anna@gmail.com", webbplats="https://tredje.se")
+    fri = await _lead(storage, A, "Fria Bolaget AB", epost="vd@fria.se")
+    lista = await _kundlista(storage, A, company_name="Namnkunden")
+    await storage.add_lead_list_item(A, list_id=lista["id"], company_name="Varumärket", website="www.varumarket.se")
+    await storage.add_lead_list_item(A, list_id=lista["id"], company_name="Tredje", website="tredje.se")
+
+    for lead in (pa_namn, pa_doman, pa_webb):
+        assert (await _beslut(storage, A, lead)).regel == "kundlista", lead["company_name"]
+    assert (await _beslut(storage, A, fri)).regel != "kundlista"
+
+
+async def test_en_annan_kunds_kundlista_och_en_vanlig_lista_stoppar_ingenting():
+    storage = MemoryStorage()
+    lead = await _lead(storage, A, "Kunden AB", epost="vd@kunden.se", orgnr="5560360793")
+    await _kundlista(storage, B, company_name="Kunden AB", orgnr="5560360793")
+    # En vanlig leadslista hos samma kund är inga kunder: leadet får sitt mejl.
+    vanlig = await storage.create_lead_list(A, titel="Bygg i Umeå", icp={}, antal=1)
+    await storage.add_lead_list_item(A, list_id=vanlig["id"], company_name="Kunden AB", orgnr="5560360793")
+    assert (await _beslut(storage, A, lead)).regel != "kundlista"
+
+
+async def test_gar_kundlistan_inte_att_lasa_vantar_utskicket(monkeypatch):
+    storage = MemoryStorage()
+    lead = await _lead(storage, A, "Kunden AB", epost="vd@kunden.se")
+
+    async def trasig(tenant_id):
+        raise RuntimeError("databasen svarar inte")
+
+    monkeypatch.setattr(storage, "lista_kundlistans_bolag", trasig)
+    beslut = await _beslut(storage, A, lead)
+    assert (beslut.atgard, beslut.regel) == (scheduler.SG_KOLA_OM, "kundlista_okand")

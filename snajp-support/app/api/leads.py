@@ -2953,7 +2953,7 @@ async def _samla_korningens_prospekt(
         try:
             # Prospekt, listrader och CRM-kunder (app/leads/upptagna.py): Iris
             # hämtar aldrig ett bolag som redan ligger i en lista.
-            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id)
+            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id, kanal="mejl")
             async with samla_anrop(storage, tenant_id, is_test=bool(payload.is_test), input_text="bolagssökning"):
                 fynd = await hitta_bolag(sok_icp, saknas, uteslut_namn=uteslut_namn, profil=profil)
         except DiscoveryError as fel:
@@ -2966,7 +2966,7 @@ async def _samla_korningens_prospekt(
             if forfiltrera(profil, bolag, exclude_domains=sok_icp.get("exclude_domains")):
                 continue
             # Sista kontrollen före skrivningen, se _fyll_pa.
-            if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id), bolag):
+            if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), bolag):
                 continue
             skapade.append(await _skapa_prospekt_ur_kandidat(storage, tenant_id, bolag, origin_fynd))
 
@@ -3670,7 +3670,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
             # det körningen redan prövat. Listspårets bolag (även ringlistan
             # och de som prövas om, som inte står i tratten) prövas inte igen
             # i samma körning; de som prövas om är fria i nästa.
-            uteslut = await upptagna.hamta(storage, tenant_id) | {
+            uteslut = await upptagna.hamta(storage, tenant_id, kanal="mejl") | {
                 str(t.get("namn") or "") for t in k["tratt"]
             } | {str(r.get("company_name") or "") for r in k.get("listspar") or []} | (
                 await _andra_korningars_bolag(storage, tenant_id, batch_id)
@@ -3726,7 +3726,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Sista kontrollen mot listorna (Antons krav 2026-10-06): mängden
         # lästes när sökrundan började, och ett listbygge som körts sedan dess
         # kan ha tagit samma bolag. Läses om precis före skrivningen.
-        if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id), kandidat):
+        if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), kandidat):
             k["tratt"].append({"namn": kandidat.get("company_name"), "steg": "dubblett",
                                "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
             continue

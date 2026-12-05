@@ -4570,6 +4570,16 @@ class PostgresStorage:
                 json.dumps(utkast, ensure_ascii=False) if utkast is not None else None,
             )
 
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """select i.company_name, i.orgnr, 'crm' as kalla, i.list_id, i.website, i.contact_email
+                     from lead_list_items i join lead_lists l on l.id = i.list_id
+                    where i.tenant_id = $1 and l.kalla = 'crm'""",
+                tenant_id,
+            )
+        return [_row(r) for r in records]
+
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
