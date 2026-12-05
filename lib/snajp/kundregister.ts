@@ -2,7 +2,7 @@ import "server-only";
 
 import { proxyWithApiKey } from "@/app/api/snajp-support/_lib";
 import { readJsonBody } from "@/lib/http/json";
-import { kunddataRad } from "@/lib/snajp/kunddatarad";
+import { foretagsadressUrKunddata, kunddataRad } from "@/lib/snajp/kunddatarad";
 
 /**
  * Onboardingens skrivning till kundregistret (ss_customer_details +
@@ -56,10 +56,24 @@ export async function registreraKunduppgifter(
       throw new Error(`tenanten "${slug}" fanns inte i adminlistan ännu`);
     }
 
+    // Den postadress kunden redan har får stå: provperiodens start går också
+    // hit, och då kan kunden ha satt en egen adress under Inställningar ›
+    // Företaget. Går registret inte att läsa skrivs ingen företagsadress
+    // (kunddatarad.ts: undefined betyder okänt).
+    let befintligAdress: string | null | undefined;
+    if (uppgifter.faktureringsadress) {
+      const lasSvar = await proxyWithApiKey(`/api/admin/tenants/${tenant.id}/kunddata`, { method: "GET" }, masterKey);
+      if (lasSvar.ok) {
+        befintligAdress = foretagsadressUrKunddata(await readJsonBody<unknown>(lasSvar));
+      } else {
+        console.error(`[onboarding] kunddata för ${slug} gick inte att läsa: backenden svarade ${lasSvar.status}`);
+      }
+    }
+
     // Ett PUT för alla fälten: utelämnat fält rörs inte (samma semantik som
     // sparaKunddata). Företagsadressen tas ur faktureringsadressen (P1, se
-    // kunddatarad.ts): foten i utskicken visar den.
-    const kunddata = kunddataRad(uppgifter);
+    // kunddatarad.ts) när kunden inte har någon: foten i utskicken visar den.
+    const kunddata = kunddataRad(uppgifter, befintligAdress);
     if (Object.keys(kunddata).length > 0) {
       const svar = await proxyWithApiKey(
         `/api/admin/tenants/${tenant.id}/kunddata`,
