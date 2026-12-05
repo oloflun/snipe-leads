@@ -1,6 +1,6 @@
 """Pydantic-scheman för API:t."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from datetime import date, datetime
 from urllib.parse import urlparse
@@ -214,6 +214,34 @@ class KbArticle(BaseModel):
     #: men portalens lista visar den så att kunden kan byta ut den.
     source_url: str | None = Field(default=None, max_length=2048)
     giltig_till: date | None = None
+    #: Säljfakta (migration 191, P7): vilket av de sex slagen artikeln är och
+    #: vilken av kundens produkter den gäller (utelämnad = hela företaget).
+    #: Bara för kategorin "salj". Det är "Skriv själv" i luckorna.
+    slag: str | None = Field(default=None, max_length=20)
+    produkt: str | None = Field(default=None, max_length=80)
+
+    @field_validator("slag")
+    @classmethod
+    def _kant_slag(cls, varde: str | None) -> str | None:
+        from ..config import SALJSLAG
+
+        varde = (varde or "").strip() or None
+        if varde is not None and varde not in SALJSLAG:
+            raise ValueError("okänt slag för ett säljfaktum")
+        return varde
+
+    @field_validator("produkt")
+    @classmethod
+    def _ren_produkt(cls, varde: str | None) -> str | None:
+        return " ".join((varde or "").split()) or None
+
+    @model_validator(mode="after")
+    def _slag_bara_for_salj(self) -> "KbArticle":
+        from ..config import KB_SALJ
+
+        if (self.slag or self.produkt) and self.category != KB_SALJ:
+            raise ValueError("slag och produkt gäller bara artiklar i kategorin salj")
+        return self
 
     @field_validator("category")
     @classmethod
@@ -934,10 +962,32 @@ class KbSkannaRequest(BaseModel):
     förslag (migration 121) som kunden lägger till eller avvisar; utan den
     finns de bara i jobbsvaret."""
 
-    webbplats: str = Field(..., min_length=4, max_length=300)
+    #: Får utelämnas när `adresser` anges: då gäller den senaste hämtningens webbplats.
+    webbplats: str | None = Field(default=None, min_length=4, max_length=300)
     spara: bool = False
     #: Vem som startade skanningen. Onboardingen startar den åt kunden.
     startad_av: Literal["onboarding", "kund"] = "kund"
+    #: P7: urvalet av sidor och vad som tas ut. "support" är hämtningen som den
+    #: var före P7, "salj" är säljfakta i sex slag. Utelämnad = bara "support".
+    #: En kund med både Leads och Support skickar båda.
+    profiler: list[Literal["support", "salj"]] | None = Field(default=None, max_length=2)
+    #: P7: sidor kunden lägger till (Lägg till sida) eller hämtar om. Med
+    #: adresser hämtas bara de sidorna, ingen genomsökning. Varje adress måste
+    #: ligga på kundens egen webbplats.
+    adresser: list[Annotated[str, Field(min_length=4, max_length=500)]] = Field(default_factory=list, max_length=10)
+    #: Sant när adresserna hämtas om (Hämta om på en källa): de läggs då inte
+    #: till bland sidorna kunden lagt till.
+    hamta_om: bool = False
+    #: Kundbesök: plattformsadmin tittar som kund, och kundproxyn lägger fältet
+    #: i varje skrivning. Hämtningen får köras, men inget läggs då till direkt
+    #: i kundens kunskapsbas: allt blir förslag som kunden själv godkänner.
+    is_test: bool = False
+
+    @model_validator(mode="after")
+    def _webbplats_eller_adresser(self) -> "KbSkannaRequest":
+        if not (self.webbplats or "").strip() and not self.adresser:
+            raise ValueError("ange webbplats eller adresser")
+        return self
 
 
 class KbForslagBeslutRequest(BaseModel):
