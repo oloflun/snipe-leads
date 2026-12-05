@@ -230,7 +230,8 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Lägg in ett mejl skickat utanför Snajp", "Händelselogg", "Tid förhandlas", "Möte bokat",
                       "Mötestid"),
         "content": (
-            "När ett bolag svarar på ett mejl från Iris hamnar svaret under Leads › Konversationer. "
+            "Under Leads › Konversationer ser du svaren från era leads. När ett bolag svarar på ett "
+            "mejl från Iris hamnar svaret här. "
             "Flikarna är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
             "hela tråden, med Iris utkast till svar sist under Svarsutkast.\n"
             "Du kan ändra texten själv eller trycka Skriv om. Tryck sedan Godkänn och skicka, eller "
@@ -396,7 +397,7 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Iris inställningar nås på tre sätt: i menyn under ert företagsnamn överst i "
             "sidofältet, med knappen Iris inställningar under Leads › Körningar, och under "
             "Inställningar › Iris › Målgrupp och automation. Sidan har sex flikar.\n"
-            "• Profil och målgrupp: målgruppen Iris letar i, med branscher, branscher att undvika, "
+            "• Profil och målgrupp: här ändrar du målgruppen Iris letar i, med branscher, branscher att undvika, "
             "stad, regioner, SNI-koder, antal anställda, beslutsfattarroller, signaler som krävs "
             "och egna kriterier. Målgruppen styr urvalet, inte tonen. Tryck Spara målgruppen. Här "
             "står också Hur långt agenterna får gå: Bara utkast, Första kontakten eller Till bokat "
