@@ -43,6 +43,7 @@ import { PagarKalla } from "@/components/crm/app/pagar/PagarKalla";
 import { MobilPagar, PagarFotrad, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
 import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
 import { TestlageKalla } from "@/components/crm/app/testlage/TestlageKalla";
+import { HjalpOppnare } from "@/components/crm/app/HjalpOppnare";
 import { adress, fastaPoster, startpost, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { saknadAgent } from "@/lib/crm/erbjudande";
 import { useLocale } from "@/lib/i18n";
@@ -376,6 +377,7 @@ function Ram({
   const [palett, setPalett] = useState(false);
   const [hopfalld, setHopfalld] = useState(false);
   const [hjalpOppen, setHjalpOppen] = useState(false);
+  const oppnaHjalp = useCallback(() => setHjalpOppen(true), []);
   const [dialog, setDialog] = useState<Skaldialog>(null);
   // Rutan Välj hur ni skickar går före frågan om autopiloten (ValjMejlvag: onLage).
   const [mejlruta, setMejlruta] = useState<Mejlrutelage>("okand");
@@ -453,6 +455,8 @@ function Ram({
             >
             {/* Testkundens läge (testlage/TestlageKalla.tsx): läst en gång här, aldrig i den publika demon eller utan arbetsyta. */}
             <TestlageKalla pa={!publikDemo && signedIn && Boolean(arbetsyta) && vy !== "demo"}>
+            {/* Fråga Snajp i felraden (P4, HjalpOppnare.tsx): samma ruta som Hjälp i menyn, null utan hjälp. */}
+            <HjalpOppnare varde={hjalp ? oppnaHjalp : null}>
             <AppShell
               variant="elevated"
               contentPadding={0}
@@ -609,6 +613,7 @@ function Ram({
               {publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}
               {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
+            </HjalpOppnare>
             </TestlageKalla>
             </PagarKalla>
             </NotisKalla>

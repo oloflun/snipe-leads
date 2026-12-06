@@ -400,3 +400,18 @@ test("kravnotisen i panelen ger säljaren den korta texten", () => {
   const kropp = notis.slice(notis.indexOf("export function Kravnotis("));
   assert.match(kropp, /krav\.atgardas_av === "agare" && !far \? text\(kravtext\(krav, false\)\)/);
 });
+
+test("felraden har Fråga Snajp bredvid Åtgärda, och knappen öppnar Hjälprutan i ramen (P4)", () => {
+  const las = (v: string) => readFileSync(new URL(`../../${v}`, import.meta.url), "utf8");
+  const lankar = las("components/crm/app/Kravlankar.tsx");
+  assert.match(lankar, /useHjalpOppnare\(\)/);
+  assert.match(lankar, /sv: "Fråga Snajp", en: "Ask Snajp"/);
+  // Utan hjälp i ramen (demon, utan inloggning) finns ingen knapp: ingen knapp som inte gör något.
+  assert.match(lankar, /oppnaHjalp \?/);
+  const ram = las("components/crm/app/CrmRam.tsx");
+  assert.match(ram, /<HjalpOppnare varde=\{hjalp \? oppnaHjalp : null\}>/);
+  const oppnare = las("components/crm/app/HjalpOppnare.tsx");
+  assert.match(oppnare, /createContext<\(\(\) => void\) \| null>\(null\)/);
+  // Knappen skickar inga uppgifter: rutan går som förut genom hjälpens egna vägar (INV-HJALP-001/002).
+  assert.doesNotMatch(oppnare, /fetch\(/);
+});
