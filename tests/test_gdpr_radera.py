@@ -302,3 +302,18 @@ def test_saljfaktans_citat_soks_i_fritexten():
         assert f"{kolumn}::text" in fritext.get("ss_kb_skanningar", ""), (
             f"ss_kb_skanningar.{kolumn} söks inte med --fritext"
         )
+
+
+def test_hamtningens_ovriga_fritext_soks():
+    """Granskningen av P7 (2026-12-05): hämtningens rad bär också adressen som
+    skrevs in (webbplats), skälet när den föll (fel, som kan återge adressen)
+    och förloppet, och ett förslag bär varningar ur sidans text. Ett
+    registerutdrag ska nå dem också."""
+    fritext = dict(gdpr.FRITEXT)
+    for kolumn, uttryck in (("webbplats", "webbplats"), ("fel", "fel"), ("forlopp", "forlopp::text")):
+        assert kolumn in TABELLER["ss_kb_skanningar"]
+        assert re.search(rf"(?<![\w.]){re.escape(uttryck)}(?![\w:])", fritext.get("ss_kb_skanningar", "")), (
+            f"ss_kb_skanningar.{kolumn} söks inte med --fritext"
+        )
+    assert "varningar" in TABELLER["ss_kb_forslag"]
+    assert "varningar::text" in fritext.get("ss_kb_forslag", ""), "ss_kb_forslag.varningar söks inte med --fritext"

@@ -287,9 +287,12 @@ FRITEXT = [
     # Säljfakta (P7) bär ordagranna citat ur sidorna (belagg), och hämtningens
     # utfall bär kasserade fakta och citat som inte längre står kvar. En
     # kontaktsida eller ett kundcase kan namnge en person med adress.
+    # Hämtningens rad bär också adressen som skrevs in (webbplats), skälet när
+    # den föll (fel, som kan återge adressen) och förloppet, och ett förslag
+    # bär varningar ur sidans text (granskningen av P7, 2026-12-05).
     ("ss_knowledge_base", "concat_ws(' ', title, content, belagg::text)"),
-    ("ss_kb_forslag", "concat_ws(' ', title, content, belagg::text)"),
-    ("ss_kb_skanningar", "concat_ws(' ', adresser::text, utfall::text)"),
+    ("ss_kb_forslag", "concat_ws(' ', title, content, belagg::text, varningar::text)"),
+    ("ss_kb_skanningar", "concat_ws(' ', webbplats, fel, adresser::text, utfall::text, forlopp::text)"),
 ]
 
 #: Tabeller som KAN bära adressen i löptext utan att ha en egen adresskolumn
