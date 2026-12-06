@@ -73,6 +73,45 @@ class SendProvider(Protocol):
     async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, bilagor: list[Bilaga] | None = None) -> str | None: ...
 
 
+#: Fotens avregistreringslänk i textdelen: den korta (`/a/<kod>`, P3) och den
+#: gamla (`/avregistrera/<kod>`) för mejl byggda före P3. Koden är den som
+#: `avregistrera_via_token` slår upp (utskicksfot.ny_token).
+_AVREGISTRERINGSLANK = re.compile(
+    r"(?P<origin>https?://[^\s/]+)/(?:a|avregistrera)/(?P<kod>(?-i:[a-z2-7]{16}|[0-9a-f]{32}))(?![A-Za-z0-9/])"
+)
+
+
+def avregistreringshuvuden(text: str | None) -> dict[str, str]:
+    """`List-Unsubscribe` och `List-Unsubscribe-Post` (RFC 8058) ur fotens
+    länk, eller inga när texten saknar en avregistreringslänk (supportsvar,
+    notiser). Mejlprogrammets egen "Avregistrera" skickar då POST till
+    `/api/avregistrera/<kod>` (app/api/avregistrera/[kod]/route.ts), som
+    avregistrerar utan bekräftelse; GET där avregistrerar ingen.
+
+    Den sista länken vinner: foten står sist, och en citerad äldre länk i
+    brödtexten ska inte styra."""
+    traffar = list(_AVREGISTRERINGSLANK.finditer(text or ""))
+    if not traffar:
+        return {}
+    m = traffar[-1]
+    return {
+        "List-Unsubscribe": f"<{m.group('origin')}/api/avregistrera/{m.group('kod')}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+
+
+def med_avregistreringshuvuden(body: str | None, headers: dict[str, str] | None) -> dict[str, str] | None:
+    """Anroparens huvuden med avregistreringens, när texten bär en
+    avregistreringslänk och anroparen inte själv satt `List-Unsubscribe`.
+    Anroparens ordbok ändras aldrig."""
+    if any(namn.lower() == "list-unsubscribe" for namn in (headers or {})):
+        return headers
+    egna = avregistreringshuvuden(body)
+    if not egna:
+        return headers
+    return {**(headers or {}), **egna}
+
+
 class LoggingSendProvider:
     """Default. Skickar inget riktigt mail — loggar och returnerar."""
 
@@ -260,6 +299,7 @@ class SmtpMailer:
             # saknar prospect_email, och det värdet ska stoppas HÄR — synligt
             # — inte bli ett kryptiskt 501 från servern.
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        headers = med_avregistreringshuvuden(body, headers)
         vagra_radbrytning(
             to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
         )
@@ -327,6 +367,7 @@ class DryRunMailer:
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
+        headers = med_avregistreringshuvuden(body, headers)
         vagra_radbrytning(
             to=to, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
         )
@@ -435,6 +476,7 @@ class ResendMailer:
         adress = (to or "").strip()
         if not adress or "@" not in adress:
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        headers = med_avregistreringshuvuden(body, headers)
         vagra_radbrytning(
             to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
         )
