@@ -7,6 +7,41 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P3 och P4: agentens val (avregistreringen och kundens hinder)
+
+Planen 2026-12-04 (P3 och P4) bestämde vad som byggs. De här valen gjorde agenten där
+planen inte sa något; stegspecen står i `docs/plan-buddy/p3.md` och `p4.md`.
+
+**P3, avregistreringen:**
+
+- **Den engelska raden bara när utkastet är på engelska** (`language_state` `en_confirmed`).
+  Resten av foten är svensk som förut: regel 4 läser art. 14-textens svenska nyckelord, och
+  en engelsk art. 14-text är inte beställd.
+- **Den korta länken känns igen på formen**, inte på ordet avregistrera: värden, `/a/` och en
+  kod (16 tecken base32 eller en äldre på 32 hex), skiftlägeskänsligt och inget mer i
+  sökvägen. Gamla länkar godtas som förut.
+- **Ett klick utan bekräftelse finns bara som POST** (RFC 8058). GET svarar 405 och sidan
+  behåller knappen: e-postskydd följer länkar i mejl. En okänd kod får samma 200 som en känd,
+  så att adressen inte går att pröva.
+- **Huvudena byggs ur textdelens länk**, så att ett mejl utan fot (supportsvar, notiser)
+  aldrig får dem, och anroparens eget `List-Unsubscribe` skrivs inte över.
+- **Ingen migration.** Koden är text i `ss_avregistreringslankar`; befintliga koder gäller.
+
+**P4, kundens hinder:**
+
+- **Ärendet känns igen på rapportören** (ett fast uuid5, som demoförfrågan), och kunden ser
+  det inte: kundens lista är rapportörens egna ärenden.
+- **En köpost räknar upp ärendet högst en gång per dygn** (`gate_checks.stopp_anmalt`), så
+  att en post som köas om varje minut inte fyller ärendet med händelser. Ett nekat
+  Godkänn och skicka räknar upp per klick, eftersom köposten inte skrivs där.
+- **Inget mejl till Snajp per ärende**; listan Stoppade utskick räcker. Ärendet stängs inte av
+  sig självt när kunden åtgärdat kravet.
+- **Adminen stänger ärendet utan meddelande** (som en demoförfrågan): ingen kund läser det,
+  och ingen kodande agent tar det.
+- **Alla krav i `SPARR_KRAV` blir ärenden, också testläget**, som planen säger.
+- **Fråga Snajp öppnar Hjälprutan genom en kontext från ramen** i stället för en
+  fönsterhändelse: knappen visas bara där det finns en ruta att öppna.
+
 ## 2026-12-06 — P2 andra rättningsrundan: orkestratörens beslut och agentens val
 
 Granskningen av P2-rättningen (`fynd-rattning.md`) godkände allt under Måste rättas men hittade
