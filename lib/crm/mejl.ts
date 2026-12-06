@@ -355,6 +355,28 @@ export function domanlage(status: string | null | undefined): { ton: Ton; text: 
   return { ton: "vantar", text: { sv: "Väntar på att raderna läggs in", en: "Waiting for the records to be added" } };
 }
 
+/** Fälten i Namn och svar som de står i formuläret. */
+export type Svarsfalt = { namn: string; vidare: string; viaSnajp: boolean };
+
+/**
+ * Det som ändrats i Namn och svar, som kroppen till `PUT /mejl/avsandare/{id}`.
+ * Bara fält som syns räknas: med en kopplad inkorg döljs svarsadressen och
+ * växeln, och utan mottagning döljs växeln. Förut räknades ett ändrat men dolt
+ * fält som en ändring, och Spara skickade ett tomt PUT och sa "Sparat"
+ * (granskningen av P2 2026-12-05, fynd 16).
+ */
+export function avsandarandring(
+  v: Svarsfalt,
+  start: Svarsfalt,
+  syns: { medInkorg: boolean; mottagning: boolean }
+): { namn?: string; vidare_till?: string; svarslage?: "via_snajp" | "direkt" } {
+  const falt: { namn?: string; vidare_till?: string; svarslage?: "via_snajp" | "direkt" } = {};
+  if (v.namn.trim() !== start.namn.trim()) falt.namn = v.namn.trim();
+  if (!syns.medInkorg && v.vidare.trim() !== start.vidare.trim()) falt.vidare_till = v.vidare.trim();
+  if (!syns.medInkorg && syns.mottagning && v.viaSnajp !== start.viaSnajp) falt.svarslage = v.viaSnajp ? "via_snajp" : "direkt";
+  return falt;
+}
+
 /**
  * Ordningen mellan översiktens läsningar och skrivningar. Bara den senast
  * startade läsningen får sätta läget, och en skrivning (vars svar är det nya

@@ -25,6 +25,7 @@ import {
   SVARSADRESS_FEL,
   VALT,
   aktivAvsandare,
+  avsandarandring,
   franrad,
   svarsadressfel,
   svarstext,
@@ -279,7 +280,9 @@ function SvarKort({ o, skriv, satt }: Readonly<{ o: Mejloversikt; skriv: Skrivra
   const medInkorg = o.satt.inkorg.klar;
   // Snajp-adressen har ingen brevlåda: utan inkorg måste svaren ha en adress.
   const vidareKravs = !medInkorg && rad?.slag === "snajp";
-  const andrad = v.namn.trim() !== start.namn.trim() || v.vidare.trim() !== start.vidare.trim() || v.viaSnajp !== start.viaSnajp;
+  // Bara synliga fält räknas: ett dolt fält ger aldrig ett tomt PUT (lib/crm/mejl.ts).
+  const falt = avsandarandring(v, start, { medInkorg, mottagning: o.mottagning });
+  const andrad = Object.keys(falt).length > 0;
   useOsparat("mejl-svar", { sv: "namn och svar", en: "name and replies" }, skriv.far && andrad);
   const las = !skriv.far;
 
@@ -305,10 +308,6 @@ function SvarKort({ o, skriv, satt }: Readonly<{ o: Mejloversikt; skriv: Skrivra
     setVidarefel(f);
     setNamnfel(n);
     if (f || n) return;
-    const falt: Parameters<typeof mejlanrop.andra>[1] = {};
-    if (v.namn.trim() !== start.namn.trim()) falt.namn = v.namn.trim();
-    if (!medInkorg && v.vidare.trim() !== start.vidare.trim()) falt.vidare_till = v.vidare.trim();
-    if (!medInkorg && v.viaSnajp !== start.viaSnajp) falt.svarslage = v.viaSnajp ? "via_snajp" : "direkt";
     await kor(
       async () => {
         try {

@@ -342,3 +342,19 @@ test("ett svar som kommer i fel ordning kastas, och en skrivning går före en p
   assert.match(kalla, /galler\(nr\)/);
   assert.match(kalla, /\.skrivet\(\)/);
 });
+
+// Granskningen av P2 2026-12-05, fynd 16: en ändrad vidare-adress som sedan
+// doldes (inkorgen kopplades) räknades som en ändring. Spara skickade ett tomt
+// PUT och sa "Sparat" fast inget sparades.
+test("bara synliga fält räknas som ändrade, och ett dolt fält ger aldrig ett tomt PUT", async () => {
+  const { avsandarandring } = await import("./mejl.ts");
+  const start = { namn: "Bolaget", vidare: "svar@bolaget.se", viaSnajp: true };
+  const v = { namn: "Bolaget ", vidare: "ny@bolaget.se", viaSnajp: false };
+  assert.deepEqual(avsandarandring(v, start, { medInkorg: true, mottagning: true }), {});
+  assert.deepEqual(avsandarandring(v, start, { medInkorg: false, mottagning: false }), { vidare_till: "ny@bolaget.se" });
+  assert.deepEqual(avsandarandring(v, start, { medInkorg: false, mottagning: true }), { vidare_till: "ny@bolaget.se", svarslage: "direkt" });
+  assert.deepEqual(avsandarandring({ ...v, namn: "Nytt" }, start, { medInkorg: true, mottagning: true }), { namn: "Nytt" });
+  const sektion = readFileSync(new URL("../../components/crm/app/installningar/MejlSektion.tsx", import.meta.url), "utf8");
+  assert.match(sektion, /avsandarandring\(/);
+  assert.match(sektion, /const andrad = Object\.keys\(falt\)\.length > 0/);
+});
