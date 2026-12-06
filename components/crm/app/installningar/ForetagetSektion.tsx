@@ -56,43 +56,49 @@ export function ForetagetSektion({ bas = "/dashboard" }: Readonly<{ bas?: string
       {/* Två i bredd först från 1360: mellan 1024 och 1360 delar inställningsmenyn
           bredden, och Arbetsytans etikettkolumn klämde då värdena till en bokstav per rad. */}
       <div className="grid grid-cols-1 items-start gap-4 pt-2 min-[1360px]:grid-cols-2">
-        <Panelkort
-          titel={text({ sv: "Arbetsytan", en: "The workspace" })}
-          fot={text({
-            sv: "Arbetsytans namn och paketet kommer från uppstarten. Namnet i mejlens fot ändras i Uppgifter i utskicken.",
-            en: "The workspace name and the package come from the onboarding. The name in the email footer is changed under Details in your emails."
-          })}
-        >
-          <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
-            <MetadataListItem label={text({ sv: "Arbetsyta", en: "Workspace" })} icon={ikon(Building2)}>
-              <span className="font-semibold text-ink">{workspaceName ?? "-"}</span>
-              {isDemo ? (
-                <span className="ml-2 inline-block align-middle">
-                  <Badge variant="yellow" label={text({ sv: "Testarbetsyta", en: "Test workspace" })} />
-                </span>
-              ) : null}
-            </MetadataListItem>
-            <MetadataListItem label={text({ sv: "Paket", en: "Package" })} icon={ikon(Package)}>
-              {paket.length > 0 ? uppraknat(paket, locale === "sv" ? "och" : "and") : "-"}
-            </MetadataListItem>
-            {/* Vad ni säljer äger affärskontexten (produkt, målgrupp, erbjudande, nästa steg), inte
-                foten: org.nr och adress står i kortet Uppgifter i utskicken. Raden heter därför efter
-                det den ändrar, inte "Bolagsuppgifter". */}
-            <MetadataListItem label={text({ sv: "Vad ni säljer och till vem", en: "What you sell and to whom" })} icon={ikon(FileText)}>
-              <Button
-                variant="secondary"
-                size="sm"
-                label={text({ sv: "Ändra under Vad ni säljer", en: "Edit under What you sell" })}
-                // Uppstartsformuläret öppnas inte igen för en kund som gått igenom det (redirectIfOnboarded
-                // skickar till startsidan): uppgifterna ändras i sektionen Vad ni säljer (K2, 2026-11-29).
-                href={skriv.far ? sektionsvag(bas, "vad-ni-saljer") : undefined}
-                isDisabled={!skriv.far}
-                tooltip={skriv.skal ?? undefined}
-              />
-            </MetadataListItem>
-          </MetadataList>
-        </Panelkort>
-        <UtskicksuppgifterKort />
+        {/* Varje kort i ett eget omslag: Panelkortets höjd är 100 procent, och hos ett rutnätsbarn
+            räknas den mot radens höjd. Utan omslaget sträcktes Arbetsytan till det högre kortets höjd. */}
+        <div className="min-w-0">
+          <Panelkort
+            titel={text({ sv: "Arbetsytan", en: "The workspace" })}
+            fot={text({
+              sv: "Arbetsytans namn och paketet kommer från uppstarten. Namnet i mejlens fot ändras i Uppgifter i utskicken.",
+              en: "The workspace name and the package come from the onboarding. The name in the email footer is changed under Details in your emails."
+            })}
+          >
+            <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
+              <MetadataListItem label={text({ sv: "Arbetsyta", en: "Workspace" })} icon={ikon(Building2)}>
+                <span className="font-semibold text-ink">{workspaceName ?? "-"}</span>
+                {isDemo ? (
+                  <span className="ml-2 inline-block align-middle">
+                    <Badge variant="yellow" label={text({ sv: "Testarbetsyta", en: "Test workspace" })} />
+                  </span>
+                ) : null}
+              </MetadataListItem>
+              <MetadataListItem label={text({ sv: "Paket", en: "Package" })} icon={ikon(Package)}>
+                {paket.length > 0 ? uppraknat(paket, locale === "sv" ? "och" : "and") : "-"}
+              </MetadataListItem>
+              {/* Vad ni säljer äger affärskontexten (produkt, målgrupp, erbjudande, nästa steg), inte
+                  foten: org.nr och adress står i kortet Uppgifter i utskicken. Raden heter därför efter
+                  det den ändrar, inte "Bolagsuppgifter". */}
+              <MetadataListItem label={text({ sv: "Vad ni säljer och till vem", en: "What you sell and to whom" })} icon={ikon(FileText)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={text({ sv: "Ändra under Vad ni säljer", en: "Edit under What you sell" })}
+                  // Uppstartsformuläret öppnas inte igen för en kund som gått igenom det (redirectIfOnboarded
+                  // skickar till startsidan): uppgifterna ändras i sektionen Vad ni säljer (K2, 2026-11-29).
+                  href={skriv.far ? sektionsvag(bas, "vad-ni-saljer") : undefined}
+                  isDisabled={!skriv.far}
+                  tooltip={skriv.skal ?? undefined}
+                />
+              </MetadataListItem>
+            </MetadataList>
+          </Panelkort>
+        </div>
+        <div className="min-w-0">
+          <UtskicksuppgifterKort />
+        </div>
       </div>
     </Sektion>
   );

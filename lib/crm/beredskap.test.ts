@@ -304,3 +304,23 @@ test("hooken använder övergångarna och kastar svar efter avmontering", () => 
   assert.ok(!kod.includes("setBeredskap("), "hooken ska inte sätta beredskapen förbi övergångarna");
   assert.ok(kod.includes("levande"), "svar efter avmontering ska kastas");
 });
+
+// Granskningen av P1 2026-12-05: kortet Arbetsytan sträcktes till det högre kortets höjd på bred
+// skärm och fick ett stort tomrum. `items-start` på rutnätet räckte inte: Panelkortets höjd är
+// 100 procent, och hos ett rutnätsbarn räknas procenten mot radens höjd. Varje kort står därför i
+// ett eget omslag, som är rutnätsbarnet och har sin egen höjd. Uppmätt i webbläsaren: 647 px för
+// båda korten före, 250 och 647 efter (1440 px brett).
+test("Företagets kort står i egna omslag, så att det kortare kortet behåller sin höjd", () => {
+  const kod = readFileSync(new URL("../../components/crm/app/installningar/ForetagetSektion.tsx", import.meta.url), "utf8");
+  const start = kod.indexOf("min-[1360px]:grid-cols-2");
+  assert.ok(start > 0 && kod.slice(start - 80, start).includes("items-start"), "rutnätet ska ha items-start");
+  const rutnat = kod.slice(start);
+  const foreKort = (tagg: string) => {
+    const i = rutnat.indexOf(tagg);
+    assert.ok(i > 0, tagg);
+    return rutnat.slice(0, i).trimEnd();
+  };
+  for (const tagg of ["<Panelkort", "<UtskicksuppgifterKort"]) {
+    assert.ok(foreKort(tagg).endsWith('<div className="min-w-0">'), `${tagg} ska stå i ett eget omslag`);
+  }
+});
