@@ -230,8 +230,8 @@ const BESKED: { monster: RegExp; ut: (m: RegExpMatchArray) => Text }[] = [
   {
     monster: /^(.+) är inbjuden och har fått ett mejl med länken\.$/,
     ut: (m) => ({
-      sv: `${m[1]} är inbjuden och har fått ett mejl med länken. Personen läggs till i arbetsytan när hen skapar sitt konto med adressen. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se.`,
-      en: `${m[1]} is invited and has been emailed the link. The person is added to the workspace when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead.`
+      sv: `${m[1]} är inbjuden och har fått ett mejl med länken. Personen läggs till i arbetsytan när hen skapar sitt konto genom länken i mejlet. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se.`,
+      en: `${m[1]} is invited and has been emailed the link. The person is added to the workspace when they create their account through the link in the email. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead.`
     })
   },
   {

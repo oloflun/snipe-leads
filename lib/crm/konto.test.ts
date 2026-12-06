@@ -153,6 +153,10 @@ test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", 
   const mejlad = kontobesked("ny@exempelbolaget.test är inbjuden och har fått ett mejl med länken.");
   assert.match(mejlad.sv, /skapar sitt konto/);
   assert.match(mejlad.en, /^ny@exempelbolaget\.test is invited and has been emailed the link\./);
+  // Inbjudan löses bara in med länkens token (granskningen S3): kvittot lovar inte att adressen räcker.
+  assert.match(mejlad.sv, /genom länken i mejlet/);
+  assert.match(mejlad.en, /through the link in the email/);
+  assert.ok(!/med adressen|with the address/.test(mejlad.sv + mejlad.en), "adressen ensam löser inte in inbjudan");
   const omejlad = kontobesked("ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.");
   assert.match(omejlad.sv, /mejlet gick inte iväg/);
   assert.match(omejlad.en, /the email was not sent/);
