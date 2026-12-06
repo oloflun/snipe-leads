@@ -13,7 +13,8 @@ import type { Armval, Falt, Lank, Malgrupp, Produkt, Produktlista, Test, Teststa
 const id = (v: string) => encodeURIComponent(v);
 const json = (method: string, kropp: unknown): RequestInit => ({ method, body: JSON.stringify(kropp) });
 
-export const hamtaProdukter = () => irisAnrop<Produktlista>("/leads/produkter");
+/** De aktiva produkterna; med `arkiverade` också de arkiverade (en körning kan ha gällt en sådan). */
+export const hamtaProdukter = (arkiverade = false) => irisAnrop<Produktlista>(arkiverade ? "/leads/produkter?arkiverade=true" : "/leads/produkter");
 export const hamtaProdukt = (produktId: string) => irisAnrop<Produkt>(`/leads/produkter/${id(produktId)}`);
 
 export type Produktfalt = { namn: string; nytta: string; instruktion: string; lankar: Lank[]; malgrupp: Malgrupp };

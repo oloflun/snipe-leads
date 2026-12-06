@@ -34,7 +34,7 @@ import {
   type Studioval
 } from "@/lib/crm/iris/utkast";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lasStruktur, sparaStruktur, type Struktur } from "@/lib/leads/struktur";
+import { lasUpplaggsval, sparaUpplaggsval, type Upplaggsval } from "@/lib/leads/struktur";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Gränserna backenden håller (leads.spara_utkasttext): ämnet 200 tecken, texten 8 000. */
@@ -144,7 +144,7 @@ type Upptagen = "spara" | "godkann" | "avvisa" | "skriv" | "prov" | "riktning" |
  *   gjort måste det bekräftas innan Godkänn går att trycka på.
  * - Bearbeta texten med AI (`kontext`, AP15, Email Studio): kortare, förbättra,
  *   personalisera och mer. Ett förskrivet svar skriver aldrig över texten.
- * - Skriv om (`skrivOm`): Iris skriver ett nytt utkast, med struktur A eller B och
+ * - Skriv om (`skrivOm`): Iris skriver ett nytt utkast, i produktens upplägg, A eller B, och
  *   ett önskemål där ytan tar emot ett.
  * - Provmejl (`provmejl`) till kundens egna adresser.
  * - Förlopp medan Iris skriver (`skrivs`), och med `lasOm` läser redigeraren om
@@ -205,7 +205,7 @@ export function Utkastredigerare({
   godkann?: { etikett?: string; stangt?: string | null; gor: (bekraftatHandlingar: boolean, falt: { amne: string; text: string }) => Promise<Besked | null> };
   /** `etikett` och `titel`: knappens och dialogens ord, när ytan säger något annat än Avvisa (konversationen säger Kassera). */
   avvisa?: { etikett?: string; titel?: string; fraga?: Localized; gor: () => Promise<Besked | null> };
-  skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Struktur) => Promise<Besked | null> };
+  skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Upplaggsval) => Promise<Besked | null> };
   provmejl?: Provmejlmal | null;
   /**
    * Ytans skrivrätt (`useSkrivratt`). Redigeraren lägger själv till `skicka`: kundens utkast
@@ -247,7 +247,7 @@ export function Utkastredigerare({
   const [besked, setBesked] = useState<Besked | null>(null);
   const [kontrollerat, setKontrollerat] = useState(false);
   const [avvisas, setAvvisas] = useState(false);
-  const [omskrivning, setOmskrivning] = useState<{ onskemal: string; struktur: Struktur } | null>(null);
+  const [omskrivning, setOmskrivning] = useState<{ onskemal: string; struktur: Upplaggsval } | null>(null);
   const [prov, setProv] = useState<{ adresser: string[] | null; vald: string; fel?: string | null } | null>(null);
   // `fore`: fälten före en direkt omskrivning, så att den går att ångra.
   const [ai, setAi] = useState<{ pagar: Studioval | null; resultat: Studioresultat | null; fore?: { amne: string; text: string } | null }>({ pagar: null, resultat: null });
@@ -454,13 +454,13 @@ export function Utkastredigerare({
     );
 
   // ---- Skriv om ------------------------------------------------------------------
-  const startaOmskrivning = () => setOmskrivning({ onskemal: "", struktur: lasStruktur() });
+  const startaOmskrivning = () => setOmskrivning({ onskemal: "", struktur: lasUpplaggsval() });
   const skrivOmNu = () =>
     void gor(
       "skriv",
       async () => {
         if (!skrivOm || !omskrivning) return null;
-        sparaStruktur(omskrivning.struktur);
+        sparaUpplaggsval(omskrivning.struktur);
         const ut = await skrivOm.gor(skrivOm.onskemal ? omskrivning.onskemal.trim() || null : null, omskrivning.struktur);
         setOmskrivning(null);
         return ut;

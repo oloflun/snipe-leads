@@ -12,7 +12,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Krocklank, Panelkort, useSmal } from "@/components/crm/app/kit";
 import { mejlaOss } from "@/components/marketing/copy";
 import { Mejlsvans } from "@/components/crm/app/iris/Utkastredigerare";
-import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
+import { UPPLAGGSVALNAMN } from "@/components/crm/app/iris/StrukturVal";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { CrmFel } from "@/lib/crm/api";
@@ -234,8 +234,8 @@ function AvsandareKort() {
             en: "The autopilot starts a run every weekday from 06:00, except public holidays. The schedule is fixed."
           })}
         </MetadataListItem>
-        <MetadataListItem label={text({ sv: "Struktur i automatiska körningar", en: "Structure in automatic runs" })} icon={ikon(Shapes)}>
-          {text(STRUKTURNAMN[konfig.automation.struktur === "b" ? "b" : "a"])}
+        <MetadataListItem label={text({ sv: "Upplägg i automatiska körningar", en: "Format in automatic runs" })} icon={ikon(Shapes)}>
+          {text(UPPLAGGSVALNAMN[konfig.automation.struktur === "a" || konfig.automation.struktur === "b" ? konfig.automation.struktur : "produkt"])}
         </MetadataListItem>
         <MetadataListItem label={text({ sv: "Spärrlistan", en: "The block list" })} icon={ikon(Ban)}>
           <span className="flex flex-col items-start gap-1">

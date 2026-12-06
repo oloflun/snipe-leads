@@ -17,7 +17,7 @@ import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { UTKASTTON, kanSkickas, obedomd, utkastText, type Lead, type LeadPost, type Utkastsvar } from "@/lib/crm/iris/lead";
 import { signalUr, skalUr, type Besked, type Sandutfall } from "@/lib/crm/iris/utkast";
 import { offertForUtkast } from "@/lib/leads/offert";
-import { lasStruktur, sparaStruktur, type Struktur } from "@/lib/leads/struktur";
+import { lasUpplaggsval, sparaUpplaggsval, type Upplaggsval } from "@/lib/leads/struktur";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Medan utkastet skrivs läses det om så här ofta, högst så här många gånger (cirka tre minuter). */
@@ -61,12 +61,12 @@ export function LeadUtkast({
   const [besked, setBesked] = useState<Besked | null>(null);
   const [godkant, setGodkant] = useState(false);
   const [auto, setAuto] = useState<{ pa: boolean; sparar: boolean; besked: string | null; fel: boolean }>({ pa: false, sparar: false, besked: null, fel: false });
-  const [struktur, setStruktur] = useState<Struktur>("a");
+  const [struktur, setStruktur] = useState<Upplaggsval>("produkt");
   const [offer, setOffer] = useState<string | null>(null);
   const varv = useRef(0);
 
   useEffect(() => {
-    setStruktur(lasStruktur());
+    setStruktur(lasUpplaggsval());
     // Kundens erbjudande är bakgrunden AI:n skriver om utifrån. Saknas det körs AI:n utan.
     void offertForUtkast().then(setOffer, () => setOffer(null));
   }, []);
@@ -152,7 +152,7 @@ export function LeadUtkast({
   }
 
   /** Skapa (utan utkast) eller Skriv om (ersätter det väntande). */
-  async function skrivUtkast(ersatt: boolean, st: Struktur): Promise<Besked> {
+  async function skrivUtkast(ersatt: boolean, st: Upplaggsval): Promise<Besked> {
     // Utan mejladress eller bedömning letar researchen först upp kontakten (kontaktjakten, LR-068).
     const scope = !lead.contact_email || obedomd(lead) ? "research_and_draft" : "utkast";
     const s = await irisAnrop<{ count?: number; hoppade_over?: string[]; pagar_redan?: string[] }>("/leads/prospects/processa-om", {
@@ -290,7 +290,7 @@ export function LeadUtkast({
               value={struktur}
               onChange={(v) => {
                 setStruktur(v);
-                sparaStruktur(v);
+                sparaUpplaggsval(v);
               }}
             />
           </div>

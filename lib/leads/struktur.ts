@@ -27,6 +27,35 @@ export function sparaStruktur(v: Struktur): void {
 }
 
 /**
+ * Valet i Snajp CRM sedan planen P6: "produkt" låter produkten avgöra (leadets
+ * tidigare upplägg, annars produktens test eller standardupplägg), och A och B
+ * står kvar som uttryckliga val. Det minns under en egen nyckel: den gamla
+ * nyckeln bär A för nästan alla, eftersom A var standard och sparades vid varje
+ * körning, och då hade produktens upplägg aldrig fått gälla. Den äldre
+ * arbetsytan (components/leads/) läser fortfarande `lasStruktur`.
+ */
+export type Upplaggsval = "produkt" | Struktur;
+
+const VALNYCKEL = "snajp:leads-upplagg";
+
+export function lasUpplaggsval(): Upplaggsval {
+  try {
+    const v = window.localStorage.getItem(VALNYCKEL);
+    return v === "a" || v === "b" ? v : "produkt";
+  } catch {
+    return "produkt";
+  }
+}
+
+export function sparaUpplaggsval(v: Upplaggsval): void {
+  try {
+    window.localStorage.setItem(VALNYCKEL, v);
+  } catch {
+    /* privat läge: valet gäller bara den här gången */
+  }
+}
+
+/**
  * Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad och
  * hälsningsfras) är högst 70 ord och slutar med en fråga. Ett A-mejl slutar
  * aldrig med en fråga (stilgrinden fäller det), så det skiljer dem åt utan att

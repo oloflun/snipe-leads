@@ -53,7 +53,10 @@ export type Korning = {
   /** Samma mening på engelska (korning.sammanfatta_en). Saknas hos en äldre backend: då visas den svenska. */
   sammanfattning_en?: string | null;
   scope?: string;
-  struktur?: Struktur;
+  /** "a", "b", ett uppläggs id, eller null när produkten avgjorde (planen P6). */
+  struktur?: string | null;
+  /** Produkten körningen beställdes för. Null när Iris valde produkt per bolag. */
+  produkt_id?: string | null;
   overrides?: Overskrivningar | null;
   is_test?: boolean;
   /** `lista` för en Skapa utkast-körning ur en lista: den går inte att fortsätta (leads.py:_kan_fortsatta). */
@@ -209,13 +212,18 @@ export const LAGE: Record<Lage, { namn: Localized; badge: "yellow" | "neutral" |
   fel: { namn: { sv: "Misslyckades", en: "Failed" }, badge: "red", prick: "fara" }
 };
 
-/** Körningens typ (LK-021). Strukturen syns, så att det går att följa vilka utkast som skrevs i A och vilka i B. */
+/**
+ * Körningens typ (LK-021). Ett uttryckligt A eller B syns, så att det går att följa vilka utkast som
+ * skrevs i vilket. Sedan planen P6 avgör produkten upplägget när inget valts: då står bara typen.
+ */
 export function korningsTyp(rad: KorningsRad): Localized {
   if (rad.scope === "lista") return { sv: "Leadslista", en: "Lead list" };
   if (!rad.korning) return { sv: "Egna bolag", en: "Own companies" };
   if (rad.korning.kalla === "lista") return { sv: "Utkast ur en lista", en: "Drafts from a list" };
   if (rad.korning.scope !== "research_and_draft") return { sv: "Research", en: "Research" };
-  return rad.korning.struktur === "b" ? { sv: "Research och utkast, B", en: "Research and drafts, B" } : { sv: "Research och utkast, A", en: "Research and drafts, A" };
+  if (rad.korning.struktur === "a") return { sv: "Research och utkast, A", en: "Research and drafts, A" };
+  if (rad.korning.struktur === "b") return { sv: "Research och utkast, B", en: "Research and drafts, B" };
+  return { sv: "Research och utkast", en: "Research and drafts" };
 }
 
 /** Motorns slutorsaker i kundens ord (LK-024, app/leads/korning.py:avsluta). */
@@ -362,7 +370,8 @@ export type Startsvar = {
   is_test?: boolean;
   fase?: string;
   overrides?: Overskrivningar | null;
-  struktur?: Struktur;
+  struktur?: string | null;
+  produkt_id?: string | null;
 };
 
 /** Ett jobb som `GET /leads/jobb/{id}` svarar för (api/chat.py:get_job). */
@@ -380,7 +389,10 @@ export type Startad = {
   /** Egna bolag: körningen går den gamla vägen, ett researchjobb per bolag (LK-005, LK-014). */
   egna: boolean;
   scope: "research_and_draft" | "research";
-  struktur: Struktur;
+  /** Ett uttryckligt A eller B (äldre starter). Sedan planen P6 avgör produkten, och fältet saknas. */
+  struktur?: Struktur | null;
+  /** Produktens namn när körningen beställdes för en produkt. */
+  produkt?: string | null;
   /** Barnjobben när sökningen gav dem (egna bolag): de följs ett och ett. */
   barn?: string[];
 };

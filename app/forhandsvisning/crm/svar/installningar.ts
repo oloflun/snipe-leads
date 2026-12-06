@@ -80,7 +80,7 @@ const KONFIG = {
     } as Record<string, { utkast_auto: boolean; uppfoljning_dagar: number }>,
     jev_bortval: true,
     autopilot: { pa: false, leads_per_dag: 10 },
-    struktur: "a" as "a" | "b"
+    struktur: "produkt" as "produkt" | "a" | "b"
   },
   crm_synk: { leverantor: "hubspot" as "hubspot" | "pipedrive" | null, integration_id: "00000000-0000-4000-9000-000000000001" as string | null },
   signatur: {
@@ -173,7 +173,7 @@ function sparaKonfig(k: Record<string, unknown>): Response {
   }
   if (k.eskalering && typeof k.eskalering === "object") KONFIG.eskalering = { ...KONFIG.eskalering, ...(k.eskalering as object) };
   if (k.automation && typeof k.automation === "object") {
-    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "a" | "b" };
+    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "produkt" | "a" | "b" };
     for (const [typ, falt] of Object.entries(a.per_typ ?? {})) KONFIG.automation.per_typ[typ] = { ...KONFIG.automation.per_typ[typ], ...falt };
     if (typeof a.jev_bortval === "boolean") KONFIG.automation.jev_bortval = a.jev_bortval;
     if (a.struktur) KONFIG.automation.struktur = a.struktur;

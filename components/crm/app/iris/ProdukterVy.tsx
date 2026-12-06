@@ -21,7 +21,6 @@ import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { hamtaProdukter, skapaProdukt } from "@/lib/crm/iris/produktanrop";
 import { NYTTA_MAX, PRODUKT_NAMN_MAX, flikUr, landning, produktvag, testlage, upplaggsnamn, type Produkt, type Produktlista } from "@/lib/crm/iris/produkter";
-import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 type Lista = "aktiva" | "arkiverade";
@@ -72,7 +71,7 @@ export function ProdukterVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const [leder, setLeder] = useState(false);
   const hamta = useCallback(async () => {
     try {
-      const svar = lista === "aktiva" ? await hamtaProdukter() : await irisAnrop<Produktlista>("/leads/produkter?arkiverade=true");
+      const svar = await hamtaProdukter(lista === "arkiverade");
       setFel(null);
       // En kund med en enda produkt öppnar den direkt (planen P6). Fliken följer med.
       const ensam = lista === "aktiva" && !tvingaLista ? landning(svar.produkter) : null;

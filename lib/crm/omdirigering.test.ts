@@ -231,6 +231,8 @@ test("med bromsen leder det nya gränssnittets adresser till närmaste flik i da
     ["/dashboard/leads/korningar", "/dashboard/leads?vy=korningar"],
     ["/dashboard/leads/korningar/k-1", "/dashboard/leads?vy=korningar"],
     ["/dashboard/leads/kampanjer", "/dashboard/leads?vy=erbjudanden"],
+    ["/dashboard/leads/produkter", "/dashboard/leads?vy=erbjudanden"],
+    ["/dashboard/leads/produkter/p-1?flik=mejl", "/dashboard/leads?flik=mejl&vy=erbjudanden"],
     ["/dashboard/leads/utkast?utkast=q1", "/dashboard/leads?utkast=q1&vy=utkast"],
     ["/dashboard/support/arenden?arende=a-1", "/dashboard/support?arende=a-1"],
     ["/dashboard/installningar/iris", "/settings/leads"],

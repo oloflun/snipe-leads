@@ -432,9 +432,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[] } | null>(null);
   const [bekraftas, setBekraftas] = useState<Bekraftas | null>(null);
   const [flyttaProv, setFlyttaProv] = useState(false);
-  const [struktur, setStruktur] = useState<"a" | "b">("a");
+  const [struktur, setStruktur] = useState<"produkt" | "a" | "b">("produkt");
   useEffect(() => {
-    void import("@/lib/leads/struktur").then((m) => setStruktur(m.lasStruktur()));
+    void import("@/lib/leads/struktur").then((m) => setStruktur(m.lasUpplaggsval()));
   }, []);
 
   const valt = useMemo(() => urval.filter((p) => valda.has(p.id)), [urval, valda]);
@@ -1139,13 +1139,14 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       </div>
     ) : null;
 
-  // Utkastets struktur, A eller B, vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074). Minns per webbläsare.
+  // Utkastets upplägg vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074, planen P6): produktens som
+  // standard, A eller B uttryckligen. Minns per webbläsare.
   const strukturval = (
     <StrukturVal
       value={struktur}
       onChange={(v) => {
         setStruktur(v);
-        void import("@/lib/leads/struktur").then((m) => m.sparaStruktur(v));
+        void import("@/lib/leads/struktur").then((m) => m.sparaUpplaggsval(v));
       }}
     />
   );

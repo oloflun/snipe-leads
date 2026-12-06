@@ -45,6 +45,14 @@ export function Korningsstatus({ rad }: Readonly<{ rad: KorningsRad }>) {
 
 /** Nyckeln för körningen som startades härifrån och ännu söker, per identitet (INV-SEC-014). */
 const startnyckel = (identitet: string | null | undefined) => `crm-iris-start:${identitet ?? "kund"}`;
+
+/**
+ * En körning startad någon annanstans (Kör Iris för produkten, planen P6) lämnas hit: den
+ * följs här med samma förlopp och utfall som en start härifrån, också efter en omladdning.
+ */
+export function lamnaStart(identitet: string | null | undefined, s: Startad) {
+  sparaStart(startnyckel(identitet), s);
+}
 function lasStart(nyckel: string): Startad | null {
   try {
     const s = JSON.parse(window.localStorage.getItem(nyckel) ?? "null") as Startad | null;
@@ -321,7 +329,10 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const typ = useCallback(
     (r: KorningsRad): string => {
       if (!r.korning && r.scope === "batch" && start?.s.jobbId === r.job_id && !start.s.egna) {
-        return start.s.scope === "research_and_draft" ? text({ sv: `Research och utkast, ${start.s.struktur.toUpperCase()}`, en: `Research and drafts, ${start.s.struktur.toUpperCase()}` }) : text({ sv: "Research", en: "Research" });
+        if (start.s.scope !== "research_and_draft") return text({ sv: "Research", en: "Research" });
+        // Äldre starter bär A eller B; sedan planen P6 följer upplägget produkten, som syns när den valts.
+        const tillagg = start.s.struktur ? `, ${start.s.struktur.toUpperCase()}` : start.s.produkt ? `, ${start.s.produkt}` : "";
+        return text({ sv: `Research och utkast${tillagg}`, en: `Research and drafts${tillagg}` });
       }
       return text(korningsTyp(r));
     },

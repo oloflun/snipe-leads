@@ -94,6 +94,11 @@ const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n ===
  * Inget här har ett testläge: sparningen ändrar kundens riktiga inställning och
  * är stängd under ett kundbesök och i läsrollen (`useSkrivratt()`).
  *
+ * **Sedan planen P6 steg 8 monteras sidan bara inbäddad i produkten.** KampanjerVy leder
+ * `?vy=erbjudanden` till Leads › Produkter, fliken Erbjudanden. Sidformen utan `produkt` (med
+ * jämförelsen av struktur A och B) står kvar orörd tills den beslutats bort; den nås inte längre
+ * ur menyn.
+ *
  * **Inbäddad i produkten** (planen P6 steg 7, ProduktVy.tsx, fliken Erbjudanden): med `produkt`
  * ritas ingen egen sida. Knapparna står överst i fliken, formuläret och panelen visar bara
  * villkoren för produkten (de andra produkternas villkor sparas orörda), och avsnittet om

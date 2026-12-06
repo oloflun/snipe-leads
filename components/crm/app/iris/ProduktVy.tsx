@@ -21,7 +21,9 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { ErbjudandenSida } from "@/components/crm/app/iris/Erbjudanden";
-import { Korningsstatus, korningstid } from "@/components/crm/app/iris/KorningarVy";
+import { KorIris } from "@/components/crm/app/iris/KorIris";
+import { Korningsstatus, korningstid, lamnaStart } from "@/components/crm/app/iris/KorningarVy";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { ProduktMejl } from "@/components/crm/app/iris/ProduktMejl";
 import { iBrukText } from "@/components/crm/app/iris/ProdukterVy";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
@@ -160,7 +162,7 @@ export function ProduktVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
           ) : flik === "mejl" ? (
             produkt.id ? <ProduktMejl produkt={produkt} skriv={skriv} andrad={() => void hamta()} /> : null
           ) : (
-            <KorningarFlik produkt={produkt} bas={bas} />
+            <KorningarFlik produkt={produkt} bas={bas} skriv={skriv} />
           )}
         </div>
       )}
@@ -557,7 +559,51 @@ function MalgruppFlik({ produkt, skriv, sparad }: Readonly<{ produkt: Produkt; s
 // Körningar
 // ---------------------------------------------------------------------------------------------
 
-function KorningarFlik({ produkt, bas }: Readonly<{ produkt: Produkt; bas: string }>) {
+/**
+ * Kör Iris för produkten (planen P6 steg 8): dialogen öppnas med produkten förvald, och
+ * starten lämnas till Leads › Körningar, där förloppet och utfallet följs som för en start
+ * därifrån, också efter en omladdning.
+ */
+function KorningarFlik({ produkt, bas, skriv }: Readonly<{ produkt: Produkt; bas: string; skriv: Skrivratt }>) {
+  const { text } = useLocale();
+  const router = useRouter();
+  const { identitet } = useDashboard();
+  const [ny, setNy] = useState(false);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-[70ch] text-[0.875rem] text-ink2">
+          {text({
+            sv: "En körning för produkten letar i produktens målgrupp och skriver utkasten i produktens upplägg.",
+            en: "A run for the product searches the product's target group and writes the drafts in the product's format."
+          })}
+        </p>
+        <Button
+          variant="secondary"
+          label={text({ sv: "Kör Iris för produkten", en: "Run Iris for the product" })}
+          icon={<Icon icon={Radar} size="sm" />}
+          isDisabled={!skriv.far || produkt.arkiverad || !produkt.id}
+          tooltip={skriv.skal ?? (produkt.arkiverad ? text({ sv: "Produkten är arkiverad. Ta tillbaka den först.", en: "The product is archived. Restore it first." }) : undefined)}
+          onClick={() => setNy(true)}
+        />
+      </div>
+      <KorningarLista produkt={produkt} bas={bas} />
+      <KorIris
+        oppen={ny}
+        stang={() => setNy(false)}
+        produktId={produkt.id}
+        bas={bas}
+        startad={(s) => {
+          setNy(false);
+          lamnaStart(identitet, s);
+          router.push(adress(bas, "leads/korningar"));
+        }}
+      />
+    </div>
+  );
+}
+
+function KorningarLista({ produkt, bas }: Readonly<{ produkt: Produkt; bas: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const router = useRouter();

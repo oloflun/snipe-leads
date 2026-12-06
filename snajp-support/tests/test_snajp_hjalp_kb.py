@@ -409,11 +409,28 @@ async def test_en_omdopt_artikel_hos_snajp_raderas_ocksa_hos_hjalpen(monkeypatch
     await storage.add_kb_article(tenant["id"], title="Vad Snajp kostar", content="Den gamla rubrikens text.",
                                  category="betalning", embedding=None)
     monkeypatch.setattr(snajp_hjalp, "SNAJP_FORLEGADE", ("Vad Snajp kostar", "Priser och paket"))
+    # Hjälpens egna omdöpta rubriker prövas i testet nedan.
+    monkeypatch.setattr(snajp_hjalp, "FORLEGADE_RUBRIKER", ())
     # En rubrik som står i filen i dag raderas aldrig, också om den råkar stå i listan.
     assert snajp_hjalp.forlegade() == ("Vad Snajp kostar",)
     assert (await snajp_hjalp.seed_hjalp(storage))["borttagna"] == 1
     rubriker = _rubriker(await storage.list_kb(tenant["id"]))
     assert "Vad Snajp kostar" not in rubriker and "Priser och paket" in rubriker
+
+
+@pytest.mark.anyio
+async def test_kampanjartikelns_gamla_rubrik_raderas():
+    """Erbjudandena flyttade till produkterna (planen P6 steg 8) och artikeln om Kampanjer bytte
+    rubrik. Den gamla rubriken får inte stå kvar hos hjälpens kund bredvid den nya."""
+    storage = MemoryStorage()
+    await snajp_hjalp.seed_hjalp(storage)
+    tenant = await egen_kb.kund_med_slug(storage, get_settings().hjalp_tenant_slug)
+    await storage.add_kb_article(tenant["id"], title="Snajp CRM: Kampanjer och erbjudanden",
+                                 content="Den gamla rubrikens text.", category="teknisk_support", embedding=None)
+    assert "Snajp CRM: Kampanjer och erbjudanden" in snajp_hjalp.forlegade()
+    assert (await snajp_hjalp.seed_hjalp(storage))["borttagna"] == 1
+    rubriker = _rubriker(await storage.list_kb(tenant["id"]))
+    assert "Snajp CRM: Kampanjer och erbjudanden" not in rubriker and "Snajp CRM: Kampanjer" in rubriker
 
 
 @pytest.mark.anyio

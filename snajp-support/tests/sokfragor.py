@@ -26,8 +26,8 @@ _KONV = "Snajp CRM: Konversationer, svar från leads"
 _UPPF = "Snajp CRM: Uppföljningar"
 _SAMTAL = "Snajp CRM: Samtal, återkopplingen och ringlistan"
 _LISTOR = "Snajp CRM: Listor, beställ, importera och er kundlista"
-_KAMP = "Snajp CRM: Kampanjer och erbjudanden"
-_PROD = "Snajp CRM: Produkter, målgrupp, mejl och test"
+_KAMP = "Snajp CRM: Kampanjer"
+_PROD = "Snajp CRM: Produkter, målgrupp, erbjudanden, mejl och test"
 _KORN = "Snajp CRM: Körningar och autopiloten"
 _IRISINST = "Snajp CRM: Iris inställningar, målgrupp, produkter och automation"
 _INST = "Snajp CRM: Inställningar"
@@ -77,7 +77,7 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/leads/listor", "Hur laddar jag upp våra befintliga kunder?", _LISTOR),
     ("/dashboard/leads/listor", "Hur beställer jag en lista med bolag?", _LISTOR),
     ("/dashboard/leads/kampanjer", "Hur skapar jag en kampanj?", _KAMP),
-    ("/dashboard/leads/kampanjer", "Hur lägger jag till ett erbjudande?", _KAMP),
+    ("/dashboard/leads/produkter", "Hur lägger jag till ett erbjudande?", _PROD),
     ("/dashboard/leads/produkter", "Hur testar jag två mejl mot varandra?", _PROD),
     ("/dashboard/leads/produkter", "Kan jag se ett exempel på mejlet innan det skickas?", _PROD),
     ("/dashboard/leads/produkter", "Hur bygger jag ett eget upplägg för mejlen?", _PROD),

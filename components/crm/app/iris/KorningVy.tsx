@@ -33,7 +33,6 @@ import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
 import { delaMejl, forstaMening } from "@/lib/crm/iris/mejl";
-import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
 import {
   LETAR_FRASER,
   RESEARCH_FRASER,
@@ -61,6 +60,8 @@ import {
   sammanfattningText
 } from "@/lib/crm/iris/korning";
 import { skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Signatur } from "@/lib/crm/iris/utkast";
+import { hamtaProdukter } from "@/lib/crm/iris/produktanrop";
+import { korningensUpplagg, type Produkt } from "@/lib/crm/iris/produkter";
 import { offertForUtkast } from "@/lib/leads/offert";
 import { icpEtiketter } from "@/lib/leads/icpLabels";
 import { foljUtskick, mindUtskick, minnsUtskick, startaUtskick, type Utskicksforlopp } from "@/lib/leads/utskicksjobb";
@@ -1196,17 +1197,44 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   );
 }
 
-/** Vad körningen kördes med (LK-013): beställt antal, omfattning, struktur och filtret, med formulärets ord. */
+/**
+ * Vad körningen kördes med (LK-013): beställt antal, omfattning, produkten, upplägget och filtret, med
+ * formulärets ord. Produkten och upplägget (planen P6) slås upp i produktlistan, de arkiverade medräknade.
+ */
 function KordesMed({ rad }: Readonly<{ rad: KorningsRad }>) {
   const { text, locale } = useLocale();
   const k = rad.korning;
+  const produktId = k?.produkt_id ?? null;
+  // undefined medan listan hämtas, null när produkten inte finns i den.
+  const [produkt, setProdukt] = useState<Produkt | null | undefined>(undefined);
+  useEffect(() => {
+    if (!produktId) return;
+    let levande = true;
+    void hamtaProdukter(true)
+      .then((l) => levande && setProdukt(l.produkter.find((p) => p.id === produktId) ?? null))
+      .catch(() => levande && setProdukt(null));
+    return () => {
+      levande = false;
+    };
+  }, [produktId]);
   if (!k) return null;
+  const upplagg = korningensUpplagg(k.struktur ?? null, (produkt?.upplagg ?? []).map((u) => ({ ...u, last: u.bas !== "eget" })));
   const etik = icpEtiketter(locale);
   const o = k.overrides ?? null;
   const rader: [string, string][] = [
     [text({ sv: "Beställt", en: "Ordered" }), k.mal === 1 ? text({ sv: "1 lead", en: "1 lead" }) : text({ sv: `${k.mal} leads`, en: `${k.mal} leads` })],
     [text({ sv: "Omfattning", en: "Scope" }), k.scope === "research_and_draft" ? text({ sv: "Research och utkast", en: "Research and drafts" }) : text({ sv: "Bara research", en: "Research only" })],
-    ...(k.scope === "research_and_draft" ? ([[text({ sv: "Mejlens struktur", en: "Email structure" }), text(STRUKTURNAMN[k.struktur === "b" ? "b" : "a"])]] as [string, string][]) : []),
+    ...(produktId
+      ? ([[text({ sv: "Produkt", en: "Product" }), produkt === undefined ? "" : produkt ? produkt.namn : text({ sv: "En produkt som inte finns längre", en: "A product that no longer exists" })]] as [string, string][])
+      : []),
+    ...(k.scope === "research_and_draft"
+      ? ([
+          [
+            text({ sv: "Mejlens upplägg", en: "Email format" }),
+            upplagg ? text(upplagg) : produktId ? text({ sv: "Produktens test eller standardupplägg", en: "The product's test or default format" }) : text({ sv: "Varje produkts test eller standardupplägg", en: "Each product's test or default format" })
+          ]
+        ] as [string, string][])
+      : []),
     ...(rad.is_test ? ([[text({ sv: "Märkt", en: "Marked" }), text({ sv: "Testkörning", en: "Test run" })]] as [string, string][]) : [])
   ];
   const filter: [string, string][] = o
