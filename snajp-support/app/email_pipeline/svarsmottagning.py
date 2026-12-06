@@ -138,11 +138,17 @@ def _utfall(slag: str, tenant_id: str | None = None, thread_id: str | None = Non
 async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> dict[str, Any]:
     """Tar emot ett mejl ur svarsbrevlådan. Returnerar
     `{slag, tenant_id, thread_id, vidare}` där `slag` är `svar`, `dublett`,
-    `vidare`, `ingen_vag`, `okand_avsandare`, `vidare_tak`, `testlage` eller
-    `okand`.
+    `vidare`, `ingen_vag`, `okand_avsandare`, `vidare_tak`, `testlage`,
+    `slinga` eller `okand`.
 
     Kastar när mejlet inte gick att spara hos kunden: då ska det stå kvar
     oläst i brevlådan och hämtas igen."""
+    if ar_snajps_eget(mejl):
+        # Slingskyddet: Snajps kopia (eller annat Snajp skickat) som kommit
+        # tillbaka blir varken ett svar eller en ny kopia (granskningen av P2
+        # 2026-12-05, småsak). Räknas utan avsändare och innehåll.
+        await _handelse(storage, "Svarsmottagningen stoppade ett mejl som Snajp själv skickat (slingskydd).")
+        return _utfall("slinga")
     mottagare = [str(a).strip().lower() for a in (mejl.till or [])]
     for kod in koder_i(mottagare):
         traff = await storage.trad_for_svarskod(kod)
@@ -154,6 +160,18 @@ async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> 
             return await _till_kunden(storage, mejl, str(kund["tenant_id"]), kund.get("avsandare_id"), provider)
     await _okant(storage)
     return _utfall("okand")
+
+
+def ar_snajps_eget(mejl: InboundEmail) -> bool:
+    """Är mejlet Snajps eget: en kopia eller notis (processor.ar_snajp_notis),
+    eller avsänt från Snajps avsändar- eller svarsdomän? Prospektens svar kommer
+    från deras egna adresser, aldrig därifrån."""
+    if processor.ar_snajp_notis(mejl.subject, mejl.body_text):
+        return True
+    fran = str(mejl.from_email or "").strip().lower()
+    doman = fran.rsplit("@", 1)[-1] if "@" in fran else ""
+    egna = {d.lower() for d in (avsandarval.avsandardoman(), avsandarval.svarsdoman()) if d}
+    return bool(doman) and doman in egna
 
 
 async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str, provider: Any) -> dict[str, Any]:
@@ -445,13 +463,13 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             continue
         if mejl.imap_uid:
             klara.append(mejl.imap_uid)
-            if (utfall["slag"] in ("svar", "vidare") and utfall.get("vidare")) or utfall["slag"] == "dublett":
+            if (utfall["slag"] in ("svar", "vidare") and utfall.get("vidare")) or utfall["slag"] in ("dublett", "slinga"):
                 raderas.append(mejl.imap_uid)
         if utfall["slag"] == "svar":
             ut["svar"] += 1
         elif utfall["slag"] == "vidare":
             ut["vidare"] += 1
-        elif utfall["slag"] in ("okand_avsandare", "vidare_tak"):
+        elif utfall["slag"] in ("okand_avsandare", "vidare_tak", "slinga"):
             ut["nekade"] += 1
         elif utfall["slag"] == "okand":
             ut["okanda"] += 1
