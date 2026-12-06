@@ -1,0 +1,186 @@
+"""Skyddad uteslutningslista (planen P10, migration 200).
+
+Kundens befintliga kunder som kontrollsummor. Webbläsaren räknar summorna med
+kundens salt (lib/leads/uteslutning.ts) och skickar bara dem: varken
+bolagsnamn, organisationsnummer eller webbadress når servern, och därmed inte
+heller loggarna. Iris och listbygget hoppar över bolagen genom
+app/leads/upptagna.py, som räknar samma summor för varje kandidat.
+
+## Vad som aldrig tas emot
+
+Varje modell här har `extra="forbid"`, och en summa är exakt 64 hextecken. Ett
+anrop som bär `company_name`, `orgnr`, `website` eller ett värde som inte är
+en summa får 422, och ingenting sparas (INV-SEC-017).
+
+## Vad skyddet är
+
+Listan går inte att läsa ut ur databasen, ur en säkerhetskopia eller ur
+testmiljön (tabellerna speglas inte). Den som har både saltet och summorna kan
+pröva om ett visst bolag står på listan: det är så körningen hoppar över
+bolagen, och det sägs rakt ut till kunden i gränssnittet. Se
+docs/plan-buddy/p10.md, Agentens val 4.
+
+## Vad som loggas
+
+Ingenting ur kroppen. Vägarna loggar inte summor, salt eller antal per bolag.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from ..config import DEFAULT_TENANT_ID
+from ..leads import upptagna
+from .deps import kraev_uuid, require_tenant
+
+router = APIRouter()
+
+#: Högst så här många bolag i en skyddad lista, som en läsbar lista (leads_suite.MAX_IMPORTRADER).
+MAX_RADER = 5000
+#: Rader per anrop: webbläsaren skickar en stor lista i delar.
+MAX_PER_ANROP = 500
+#: En fråga gäller ETT bolag: dess nummer, namn och två domäner, med marginal.
+#: Fler summor per fråga hade gjort vägen till ett uppslagsverk.
+MAX_SUMMOR_PER_FRAGA = 6
+
+Summa = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class Summarad(BaseModel):
+    """Ett bolag: summan av numret, namnet och domänerna. Inget annat fält."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    summor: list[Summa] = Field(..., min_length=1, max_length=4)
+
+
+class UppladdningRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: Krävs när anropet skapar listan; en fortsättning (`list_id`) har redan en.
+    titel: str | None = Field(default=None, min_length=1, max_length=200)
+    list_id: str | None = None
+    rader: list[Summarad] = Field(..., min_length=1, max_length=MAX_PER_ANROP)
+    #: Proxyn lägger fältet på varje skrivning under ett kundbesök. Det läses
+    #: bara för att neka: Snajp laddar inte upp en lista i kundens namn.
+    is_test: bool = False
+
+
+class FragaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summor: list[Summa] = Field(..., min_length=1, max_length=MAX_SUMMOR_PER_FRAGA)
+    is_test: bool = False
+
+
+def _neka_demo(tenant: dict) -> None:
+    """Demonyckeln står i källkoden och är känd: ett salt eller en lista under
+    den hade varit läsbar för vem som helst."""
+    if tenant["tenant_id"] == DEFAULT_TENANT_ID:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "demo", "meddelande": "Demokontot har ingen uteslutningslista.",
+                    "message": "The demo account has no exclusion list."},
+        )
+
+
+def _lista_ut(lista: dict[str, Any], antal: int) -> dict[str, Any]:
+    return {**lista, "item_count": antal}
+
+
+@router.get("/api/leads/uteslutning")
+async def las(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
+    """Kundens salt och dess skyddade listor (id, titel, antal, skapad).
+    Saltet skapas vid första läsningen."""
+    _neka_demo(tenant)
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    salt = await storage.uteslutningssalt(tenant_id, skapa=True)
+    if not salt:
+        # Tabellen saknas: migration 200 är inte körd i den här miljön.
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "ej_tillganglig", "meddelande": "Skyddade listor är inte påslagna i den här miljön än.",
+                    "message": "Protected lists are not enabled in this environment yet."},
+        )
+    # Bara de skyddade listorna, en i taget på sitt id: listhuvudena läses
+    # inte i klump här (INV-SEC-008 vaktar den läsningen, tests/leads/test_webbpool.py).
+    listor = []
+    for list_id, antal in (await storage.rakna_uteslutningssummor(tenant_id)).items():
+        lista = await storage.get_lead_list(tenant_id, list_id)
+        if lista and lista.get("skyddad"):
+            listor.append({"id": str(lista["id"]), "titel": lista["titel"], "antal": antal,
+                           "created_at": lista.get("created_at")})
+    listor.sort(key=lambda l: str(l["created_at"] or ""), reverse=True)
+    return {"salt": salt, "listor": listor}
+
+
+@router.post("/api/leads/uteslutning", status_code=201)
+async def ladda_upp(request: Request, payload: UppladdningRequest, tenant: dict = Depends(require_tenant)) -> dict:
+    """Skapar en skyddad lista, eller fyller på en (`list_id`). Samma bolag två
+    gånger blir en rad. Svaret: listan, och hur många bolag som lades."""
+    _neka_demo(tenant)
+    if payload.is_test:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "kundbesok", "meddelande": "Du tittar som kunden. En kundlista laddas bara upp av kunden själv.",
+                    "message": "You are viewing as the customer. Only the customer uploads a customer list."},
+        )
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    antal = await storage.rakna_uteslutningssummor(tenant_id)
+
+    if payload.list_id:
+        kraev_uuid(payload.list_id, "Listan")
+        lista = await storage.get_lead_list(tenant_id, payload.list_id)
+        if not lista:
+            raise HTTPException(status_code=404, detail="Listan finns inte.")
+        if not lista.get("skyddad"):
+            raise HTTPException(status_code=409, detail="Listan är ingen skyddad lista och kan inte fyllas på med summor.")
+    elif not (payload.titel or "").strip():
+        raise HTTPException(status_code=422, detail="Listan saknar titel.")
+    else:
+        lista = None
+
+    redan = antal.get(str(lista["id"]), 0) if lista else 0
+    if redan + len(payload.rader) > MAX_RADER:
+        raise HTTPException(status_code=422, detail="Högst 5 000 bolag per lista.")
+    # Summorna av allmänna domäner (gmail, kataloger) stryks: de pekar inte ut ett
+    # bolag (upptagna.allmanna_summor). En rad som bara bar en sådan sparas inte.
+    salt = await storage.uteslutningssalt(tenant_id)
+    if not salt:
+        raise HTTPException(status_code=409, detail="Läs listans nyckel först (GET /api/leads/uteslutning).")
+    allmanna = upptagna.allmanna_summor(salt)
+    rader = [s for s in ([x for x in r.summor if x not in allmanna] for r in payload.rader) if s]
+    if lista is None:
+        lista = await storage.skapa_skyddad_lista(tenant_id, titel=(payload.titel or "").strip())
+    lagda = await storage.lagg_uteslutningssummor(tenant_id, str(lista["id"]), rader) if rader else 0
+    return {"list": _lista_ut(lista, redan + lagda), "antal": lagda, "hoppade_over": len(payload.rader) - lagda}
+
+
+def _neka_kundbesok(is_test: bool, meddelande: str, message: str) -> None:
+    if is_test:
+        raise HTTPException(status_code=403, detail={"code": "kundbesok", "meddelande": meddelande, "message": message})
+
+
+@router.post("/api/leads/uteslutning/finns")
+async def finns(request: Request, payload: FragaRequest, tenant: dict = Depends(require_tenant)) -> dict:
+    """Står bolaget på någon av kundens skyddade listor? Ja eller nej, inget
+    mer. Under ett kundbesök nekas frågan: annars hade den som tittar som
+    kunden kunnat pröva bolag efter bolag, och då vore listan läsbar för Snajp."""
+    _neka_demo(tenant)
+    _neka_kundbesok(
+        payload.is_test,
+        "Du tittar som kunden. Bara kunden själv kan fråga om ett bolag står på en skyddad lista.",
+        "You are viewing as the customer. Only the customer can ask whether a company is on a protected list.",
+    )
+    storage = request.app.state.storage
+    salt = await storage.uteslutningssalt(tenant["tenant_id"])
+    if not salt:
+        return {"finns": False}
+    allmanna = upptagna.allmanna_summor(salt)
+    summor = [s for s in payload.summor if s not in allmanna]
+    return {"finns": bool(summor) and await storage.finns_uteslutningssumma(tenant["tenant_id"], summor)}

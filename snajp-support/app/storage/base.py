@@ -1658,6 +1658,37 @@ class Storage(Protocol):
         app/leads/listutkast.py)."""
         ...
 
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        """Kundens salt för den skyddade uteslutningslistan (migration 200):
+        64 hextecken. Med `skapa` skapas det vid första läsningen; det byts
+        aldrig, eftersom varje sparad summa är räknad med det."""
+        ...
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        """En skyddad uteslutningslista: `kalla='crm'`, `skyddad=true`,
+        status klar. Dess rader är summor (`lagg_uteslutningssummor`), aldrig
+        rader i lead_list_items."""
+        ...
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        """Lägger en rad per bolag (dess summor) och returnerar hur många som
+        lades. Ett bolag vars summor redan står på en rad i SAMMA lista hoppas
+        över; mellan listor dedupliceras inget."""
+        ...
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        """Varje summa i kundens skyddade listor, platt. Tom lista också när
+        tabellen saknas (koden får ligga före migrationen)."""
+        ...
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        """Antal bolag per skyddad lista: `{list_id: antal}`."""
+        ...
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        """Står någon av summorna i kundens skyddade listor?"""
+        ...
+
     async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         """Raderna i kundens uppladdade kundlistor (`lead_lists.kalla='crm'`),
         i formen `lista_upptagna_bolag` lämnar: `company_name`, `orgnr`,

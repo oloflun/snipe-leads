@@ -5319,6 +5319,11 @@ async def lista_leadslistor(request: Request, tenant: dict = Depends(require_ten
 
     storage = request.app.state.storage
     listor = await storage.list_lead_lists(tenant["tenant_id"])
+    # En skyddad uteslutningslista (migration 200) har inga rader i
+    # lead_list_items: antalet bolag räknas ur summorna.
+    if any(l.get("skyddad") for l in listor):
+        antal = await storage.rakna_uteslutningssummor(tenant["tenant_id"])
+        listor = [{**l, "item_count": antal.get(str(l["id"]), 0)} if l.get("skyddad") else l for l in listor]
     # En webbpoolslistas källa röjer poolen (CLAUDE.md, webbplatsbedömningen är hemlig).
     if not await webbpool.far_se(storage, tenant["tenant_id"]):
         listor = [webbpool.dolj_lista(l) for l in listor]

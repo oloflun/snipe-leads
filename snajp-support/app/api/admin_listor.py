@@ -73,6 +73,10 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
         raise HTTPException(status_code=404, detail="Listan finns inte hos kunden.")
     if lista.get("status") != "klar":
         raise HTTPException(status_code=409, detail="Bara en färdig lista kan kopieras eller flyttas.")
+    # Kundens kundlista (098, läsbar eller skyddad enligt 200) är kundens egen
+    # kundbas: den lämnar aldrig kunden, inte heller genom adminen (P10).
+    if lista.get("kalla") == "crm" or lista.get("skyddad"):
+        raise HTTPException(status_code=409, detail="Kundens kundlista lämnar aldrig kunden.")
 
     sedda = await upptagna.hamta(storage, str(till["id"]))
     rader: list[dict[str, Any]] = []

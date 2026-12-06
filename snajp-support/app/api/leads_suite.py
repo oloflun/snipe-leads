@@ -432,6 +432,8 @@ async def _uppdelade_upptagna(storage: Any, tenant_id: str, utom_lista: str | No
         if utom_lista and str(rad.get("list_id") or "") == utom_lista:
             continue
         (kunder if rad.get("kalla") == "crm" else leads).update(upptagna.bolagsnycklar([rad]))
+    # Den skyddade uteslutningslistan (migration 200) är också kundens kunder.
+    kunder |= await upptagna.skyddade_nycklar(storage, tenant_id)
     return kunder, leads
 
 
@@ -474,6 +476,12 @@ async def importera(request: Request, payload: ImportRequest, tenant: dict = Dep
         if lista.get("kalla") != payload.kalla:
             raise HTTPException(
                 status_code=409, detail="Listan är ingen importerad lista av samma slag och kan inte fyllas på."
+            )
+        # En skyddad lista bär bara kontrollsummor (INV-SEC-017): klartext läggs
+        # aldrig i den, inte heller genom att importen fortsätter på dess id.
+        if lista.get("skyddad"):
+            raise HTTPException(
+                status_code=409, detail="Listan är skyddad och fylls bara på med kontrollsummor."
             )
         befintliga = await storage.list_lead_list_items(tenant_id, lista["id"], med_flyttade=True)
     elif not (payload.titel or "").strip():

@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -4569,6 +4570,90 @@ class PostgresStorage:
                 item_id,
                 json.dumps(utkast, ensure_ascii=False) if utkast is not None else None,
             )
+
+    # -- Skyddad uteslutningslista (migration 200) --------------------------
+    #
+    # Läsningarna tål att tabellerna saknas: upptagna.hamta läser dem före
+    # varje skrivning i en körning, och koden får ligga före migrationen.
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                salt = await conn.fetchval("select salt from uteslutning_salt where tenant_id = $1", tenant_id)
+                if salt or not skapa:
+                    return salt
+                # Två samtidiga första läsningar: den som kommer sist får den förstas salt.
+                await conn.execute(
+                    "insert into uteslutning_salt (tenant_id, salt) values ($1, $2) on conflict (tenant_id) do nothing",
+                    tenant_id,
+                    secrets.token_hex(32),
+                )
+                return await conn.fetchval("select salt from uteslutning_salt where tenant_id = $1", tenant_id)
+        except asyncpg.UndefinedTableError:
+            return None
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """insert into lead_lists (tenant_id, titel, icp, antal, kalla, skyddad, status, completed_at)
+                   values ($1, $2, '{}', 1, 'crm', true, 'klar', now())
+                   returning *""",
+                tenant_id,
+                titel,
+            )
+        return _avkoda_jsonb(_row(record), "icp", "importinfo")
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        lagda = 0
+        async with self._scoped(tenant_id) as conn:
+            for summor in rader:
+                # Samma bolag två gånger i SAMMA lista blir en rad: en befintlig rad
+                # som redan bär varje summa. Mellan listor dedupliceras inget, så att
+                # en ny version av listan bär hela kundbasen när den gamla raderas.
+                status = await conn.execute(
+                    """insert into uteslutning_summor (tenant_id, list_id, summor)
+                       select $1::uuid, $2::uuid, $3::text[]
+                        where not exists (select 1 from uteslutning_summor s
+                                           where s.tenant_id = $1::uuid and s.list_id = $2::uuid
+                                             and s.summor @> $3::text[])""",
+                    tenant_id,
+                    list_id,
+                    summor,
+                )
+                lagda += int(str(status).rsplit(" ", 1)[-1] or 0)
+        return lagda
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                records = await conn.fetch(
+                    "select unnest(summor) as summa from uteslutning_summor where tenant_id = $1", tenant_id
+                )
+        except asyncpg.UndefinedTableError:
+            return []
+        return [r["summa"] for r in records]
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                records = await conn.fetch(
+                    "select list_id, count(*)::int as antal from uteslutning_summor where tenant_id = $1 group by list_id",
+                    tenant_id,
+                )
+        except asyncpg.UndefinedTableError:
+            return {}
+        return {str(r["list_id"]): r["antal"] for r in records}
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                return bool(await conn.fetchval(
+                    "select exists (select 1 from uteslutning_summor where tenant_id = $1 and summor && $2::text[])",
+                    tenant_id,
+                    summor,
+                ))
+        except asyncpg.UndefinedTableError:
+            return False
 
     async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:

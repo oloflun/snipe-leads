@@ -1,0 +1,179 @@
+{
+  "om": "Provvektorer för den skyddade uteslutningslistan (migration 200). Läses av snajp-support/tests/leads/test_skyddad_lista.py och lib/leads/uteslutning.test.ts: webbläsaren och servern ska räkna samma nycklar och summor. Bolagen är påhittade.",
+  "salt": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "fall": [
+    {
+      "in": {
+        "namn": "Byggarna Berggren AB",
+        "orgnr": "556036-0793",
+        "webbplats": "https://www.Byggarna-Berggren.se/om-oss",
+        "epost": "info@byggarna-berggren.se"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:byggarna berggren",
+        "doman:byggarna-berggren.se"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "ad8e3840e049e857d9841742c7b9e94192bea8dc5cbe8b0d91ebdcd56722b9c0",
+        "4853aa02d133b8fca4e157fa96f221d8b9de44501027f6ae66f321341ca43574"
+      ]
+    },
+    {
+      "in": {
+        "namn": "byggarna berggren",
+        "orgnr": "5560360793"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:byggarna berggren"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "ad8e3840e049e857d9841742c7b9e94192bea8dc5cbe8b0d91ebdcd56722b9c0"
+      ]
+    },
+    {
+      "in": {
+        "namn": "AB Volvo (publ)",
+        "orgnr": "SE556012579001"
+      },
+      "nycklar": [
+        "orgnr:5560125790",
+        "namn:volvo"
+      ],
+      "summor": [
+        "bdde083a5e1d0eb143c2cfab0e953d5450621f35a9d604cb1ac6a8085305f787",
+        "8174922c1b1c414cbd1a1a483351d4ed8498fd05c917b6f7f2c64501f5b5d226"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Åkesson & Söner Handelsbolag",
+        "orgnr": "5560160680.0"
+      },
+      "nycklar": [
+        "orgnr:5560160680",
+        "namn:åkesson och söner"
+      ],
+      "summor": [
+        "74354ae2af51b6a44db9a121b94c09c771e21ddc6f67fe861ac6c72b345dafec",
+        "47d646fd012a3f808ab1bb39fbdbcaef9bacd28837c2d587562686b4060c3ee3"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Östra Kök i Umeå Aktiebolag",
+        "webbplats": "ostrakok.se"
+      },
+      "nycklar": [
+        "namn:östra kök i umeå",
+        "doman:ostrakok.se"
+      ],
+      "summor": [
+        "0656a182e2553042177ad5629bb4a3b56b9be7338865ed3f35a0aa8ec1830361",
+        "63aa3edd4d8c9036d53b03fb9a607f7adc987962b316bb19bcb703b998dc8071"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Müller Straße KB",
+        "orgnr": "165560004615",
+        "epost": "Anna.Muller@Muller-Strasse.DE"
+      },
+      "nycklar": [
+        "orgnr:5560004615",
+        "namn:müller strasse",
+        "doman:muller-strasse.de"
+      ],
+      "summor": [
+        "b808ccab277a86123268df5fbebaabf139c4ca76464027b54b2d0845d52f2bfe",
+        "b4c262f1b9f7ee1654b3711c5d2a2fbb3b430d5f371ef533c84104d007a70331",
+        "3987c3c265d35340e4dd2eda17939f9d7146044cf2b96eef0457f0b3981aa959"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Bygg HB i likvidation",
+        "webbplats": "HTTP://bygg.example.nu:8080/kontakt?x=1#y"
+      },
+      "nycklar": [
+        "namn:bygg",
+        "doman:bygg.example.nu"
+      ],
+      "summor": [
+        "e66f67823a03936df851d272ed322934a40db092a5c71616f7e6993340981acd",
+        "0ae7a0b25ceb2b818fe6e5f55cc517d31fcd8bea01fa8bd4fc1a507bdf2fab7c"
+      ]
+    },
+    {
+      "in": {
+        "namn": "  Kund   med\tmellanrum  ",
+        "orgnr": "12345",
+        "webbplats": "inte en adress"
+      },
+      "nycklar": [
+        "namn:kund med mellanrum"
+      ],
+      "summor": [
+        "57e4ea199043ec73c71d23aa052c3e04314008503d641d69279bc5e00aa67c24"
+      ]
+    },
+    {
+      "in": {
+        "namn": "3:e Våningen Ek. För.",
+        "epost": "firman@gmail.com",
+        "webbplats": "www.3evaningen.se"
+      },
+      "nycklar": [
+        "namn:3 e våningen",
+        "doman:3evaningen.se",
+        "doman:gmail.com"
+      ],
+      "summor": [
+        "3efb4ebefddb68f3ab080d22dcf9b18b4c2a6c861f0cde0ce30c86bc58cfd6a7",
+        "45b3822ab11e50e756b066d69b4a182ae5da5aaf9031a74a5f1f12da1eb600fb",
+        "b90f202f7f3d938d9b2b04e8ffb649ca947bde0114c36319a47998f8a2bdc957"
+      ]
+    },
+    {
+      "in": {
+        "namn": "",
+        "orgnr": "556703-7485"
+      },
+      "nycklar": [
+        "orgnr:5567037485"
+      ],
+      "summor": [
+        "5b7cf1b49fb938e8f230a219003ca108e3c976d850b5ae212fbc9eca3d5b1fc0"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Café-Lyx_Nord AB",
+        "webbplats": "https://användare:hemligt@cafe-lyx.se/"
+      },
+      "nycklar": [
+        "namn:café lyx_nord",
+        "doman:cafe-lyx.se"
+      ],
+      "summor": [
+        "85fded3fd1b9e4e5cbb51e7ebc72a956a043e4258e74a4f7a6ac26b42a60d62b",
+        "ac6fa5c21dd4f7dad03aa1568fd7d43753c608baaaf732d5a1510af5bab792eb"
+      ]
+    },
+    {
+      "in": {
+        "namn": "AB",
+        "orgnr": null
+      },
+      "nycklar": [
+        "namn:ab"
+      ],
+      "summor": [
+        "995cf25a93896559bfe816bb3b60a9289081569ec92f52157e41d75bb6b153f5"
+      ]
+    }
+  ]
+}

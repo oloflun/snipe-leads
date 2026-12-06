@@ -67,6 +67,7 @@ from .api import (
     tickets,
     triage,
     usage,
+    uteslutning,
 )
 from .api.events import install_exception_handler
 from .config import DEFAULT_TENANT_ID, get_settings
@@ -494,6 +495,8 @@ app.include_router(kb.router)
 app.include_router(kunskap_v1.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
+# Skyddad uteslutningslista (P10, migration 200): bara kontrollsummor tas emot.
+app.include_router(uteslutning.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).

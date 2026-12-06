@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import re
+import secrets
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -3271,6 +3272,8 @@ class MemoryStorage:
             "felorsak": None,
             "is_test": is_test,
             "kalla": kalla,
+            # Skyddad uteslutningslista (migration 200): kolumnens standardvärde.
+            "skyddad": False,
             "kallistor": list(kallistor) if kallistor else None,
             "kontaktfilter": kontaktfilter,
             # jsonb (152): en kopia, som Postgres, så att anroparens dict inte delas.
@@ -3427,6 +3430,58 @@ class MemoryStorage:
             if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id:
                 i["utkast"] = json.loads(json.dumps(utkast)) if utkast is not None else None
 
+    # -- Skyddad uteslutningslista (migration 200), som i PostgresStorage ----
+
+    def _uteslutning(self) -> dict[str, Any]:
+        return self.__dict__.setdefault("_uteslutningsdata", {"salt": {}, "summor": []})
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        salter = self._uteslutning()["salt"]
+        if tenant_id not in salter and skapa:
+            salter[tenant_id] = secrets.token_hex(32)
+        return salter.get(tenant_id)
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        lista = await self.create_lead_list(tenant_id, titel=titel, icp={}, antal=1, kalla="crm")
+        for rad in self.lead_lists.get(tenant_id, []):
+            if rad["id"] == lista["id"]:
+                rad.update(skyddad=True, status="klar", completed_at=_now())
+                return dict(rad)
+        return lista
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        for summor in rader:
+            # Postgres-villkoren (migration 200): 1–4 summor, 64 hextecken var.
+            if not 1 <= len(summor) <= 4 or any(not re.fullmatch(r"[0-9a-f]{64}", s) for s in summor):
+                raise ValueError("uteslutning_summor: en rad bär 1–4 summor på 64 hextecken.")
+        lagrade = self._uteslutning()["summor"]
+        lagda = 0
+        for summor in rader:
+            # Samma bolag två gånger i SAMMA lista blir en rad: en befintlig rad
+            # som redan bär varje summa. Mellan listor dedupliceras inget, så att
+            # en ny version av listan bär hela kundbasen när den gamla raderas.
+            if any(
+                r["tenant_id"] == tenant_id and r["list_id"] == list_id and set(summor) <= set(r["summor"])
+                for r in lagrade
+            ):
+                continue
+            lagrade.append({"tenant_id": tenant_id, "list_id": list_id, "summor": list(summor)})
+            lagda += 1
+        return lagda
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        return [s for r in self._uteslutning()["summor"] if r["tenant_id"] == tenant_id for s in r["summor"]]
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        ut: dict[str, int] = {}
+        for r in self._uteslutning()["summor"]:
+            if r["tenant_id"] == tenant_id:
+                ut[r["list_id"]] = ut.get(r["list_id"], 0) + 1
+        return ut
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        return any(r["tenant_id"] == tenant_id and set(r["summor"]) & set(summor) for r in self._uteslutning()["summor"])
+
     async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         return [r for r in await self.lista_upptagna_bolag(tenant_id) if r["kalla"] == "crm" and r["list_id"]]
 
@@ -3475,8 +3530,10 @@ class MemoryStorage:
         if not any(r["id"] == list_id for r in listor):
             return False
         self.lead_lists[tenant_id] = [r for r in listor if r["id"] != list_id]
-        # on delete cascade (060): raderna följer med.
+        # on delete cascade (060): raderna följer med, och summorna (200).
         await self.rensa_lead_list_items(tenant_id, list_id)
+        data = self._uteslutning()
+        data["summor"] = [r for r in data["summor"] if not (r["tenant_id"] == tenant_id and r["list_id"] == list_id)]
         return True
 
     async def stada_hangande_leadsjobb(

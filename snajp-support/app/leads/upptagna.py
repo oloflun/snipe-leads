@@ -26,9 +26,20 @@ andra. Allmänna mejldomäner och kataloger ger aldrig en domännyckel.
 Spärrlistans organisationsnummer och domäner (app/crm/sparr.py, kanalen mejl
 eller alla) räknas som upptagna: ett bolag som inte får mejlas ska inte
 hämtas, researchas och få ett utkast som sändspärren sedan stoppar.
+
+Den skyddade uteslutningslistan (P10, migration 200): kundens kunder som
+kontrollsummor. Webbläsaren räknar HMAC-SHA256 med kundens salt över
+`orgnr:<tio siffror>`, `namn:<namnnyckel>` och `doman:<värd>`, och servern får
+bara summorna. `hamta` lägger dem i mängden som `summa:<hex>` med ett märke
+`summor:<saltets fingeravtryck>`, och `upptagen` räknar kandidatens summor när
+märket står där. Saltet står i processens minne (`_SALTER`), aldrig i mängden:
+den skrivs i körningens liggare.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
+import hmac
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -45,6 +56,14 @@ _ORGNR = "orgnr:"
 #: kandidat som själv saknar nummer: har båda nummer avgör numren ensamma.
 _UTAN_NR = "namn_utan_nr:"
 _DOMAN = "doman:"
+_NAMN = "namn:"
+#: En kontrollsumma ur en skyddad uteslutningslista, och märket som säger
+#: vilket salt mängdens summor är räknade med.
+_SUMMA = "summa:"
+_MARKE = "summor:"
+#: Saltets fingeravtryck → saltet, för de kunder vars skyddade listor lästs i
+#: den här processen. Ett salt per kund, och det byts aldrig (migration 200).
+_SALTER: dict[str, bytes] = {}
 #: Källorna vars domän utesluter: kundens kunder och spärrarna, aldrig leads.
 _DOMANKALLOR = ("crm", "sparr")
 #: Sociala medier och plattformar där många bolag har sin sida: domänen pekar
@@ -81,20 +100,30 @@ def orgnr_nyckel(orgnr: str | None) -> str | None:
     return f"{_ORGNR}{siffror}" if len(siffror) == 10 else None
 
 
-def doman_nyckel(varde: str | None) -> str | None:
-    """Domänen ur en webbadress eller en mejladress som nyckel, eller None när
-    den inte pekar ut ett bolag: en allmän mejldomän (gmail, telia), en katalog
-    (hitta, allabolag) eller ett socialt medium."""
-    ra = str(varde or "").strip().casefold()
+def _vard(varde: str | None) -> str | None:
+    """Värdnamnet ur en webbadress eller en mejladress: gemener, utan schema,
+    sökväg, port och `www.`. None när det inte är ett värdnamn. Samma regler
+    som lib/leads/uteslutning.ts (webbläsarens summor ska bli serverns)."""
+    ra = str(varde or "").strip().lower()
     if not ra or " " in ra:
         return None
     if "@" in ra and "/" not in ra:
         vard = ra.rsplit("@", 1)[1]
     else:
-        vard = re.sub(r"^[a-z][a-z0-9+.-]*://", "", ra).split("/", 1)[0].split("?", 1)[0]
+        vard = re.sub(r"^[a-z][a-z0-9+.-]*://", "", ra).split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
         vard = vard.rsplit("@", 1)[-1].split(":", 1)[0]
     vard = vard.removeprefix("www.").strip(".")
     if not re.fullmatch(r"[a-z0-9åäö]([a-z0-9åäö-]*[a-z0-9åäö])?(\.[a-z0-9åäö]([a-z0-9åäö-]*[a-z0-9åäö])?)+", vard):
+        return None
+    return vard
+
+
+def doman_nyckel(varde: str | None) -> str | None:
+    """Domänen ur en webbadress eller en mejladress som nyckel, eller None när
+    den inte pekar ut ett bolag: en allmän mejldomän (gmail, telia), en katalog
+    (hitta, allabolag) eller ett socialt medium."""
+    vard = _vard(varde)
+    if not vard:
         return None
     # Sena importer: app.crm.falt importerar den här modulen.
     from ..crm.falt import doman_ar_privat
@@ -106,7 +135,7 @@ def doman_nyckel(varde: str | None) -> str | None:
 
 
 #: Poster som redan är nycklar och inte ska läsas som bolagsnamn.
-_FARDIGA = (_ORGNR, _UTAN_NR, _DOMAN)
+_FARDIGA = (_ORGNR, _UTAN_NR, _DOMAN, _SUMMA, _MARKE)
 
 
 def nycklar(uteslut: Iterable[str]) -> set[str]:
@@ -154,13 +183,90 @@ def upptagen(
     o = orgnr_nyckel(orgnr)
     if (o and o in sedda) or (namn and nyckel(namn) in sedda):
         return True
-    for varde in (webbplats, epost):
-        d = doman_nyckel(varde) if varde else None
-        if d and d in sedda:
+    domaner = [d for d in (doman_nyckel(v) if v else None for v in (webbplats, epost)) if d]
+    if any(d in sedda for d in domaner):
+        return True
+    # Den skyddade listan: kandidatens summor mot mängdens, med det salt
+    # märket pekar ut. Få salt per process (ett per kund med skyddad lista).
+    for avtryck, salt in _SALTER.items():
+        if f"{_MARKE}{avtryck}" not in sedda:
+            continue
+        nycklar_ = [k for k in (o, f"{_NAMN}{nyckel(namn)}" if namn and nyckel(namn) else None, *domaner) if k]
+        if any(f"{_SUMMA}{_summa(salt, k)}" in sedda for k in nycklar_):
             return True
     # Kandidaten har inget nummer att jämföra med: då får namnet avgöra också
     # mot CRM-bolag som har ett.
     return bool(namn and not o and f"{_UTAN_NR}{nyckel(namn)}" in sedda)
+
+
+def _summa(salt: bytes, nyckel_: str) -> str:
+    return hmac.new(salt, nyckel_.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def summanycklar(
+    namn: str | None, orgnr: str | None = None, *, webbplats: str | None = None, epost: str | None = None,
+) -> list[str]:
+    """Det som räknas om till summor för ett bolag, i fast ordning: numret,
+    namnet och domänerna. Samma funktion finns i lib/leads/uteslutning.ts och
+    prövas mot samma vektorer (tests/fixtures/uteslutning_vektorer.json).
+
+    Varje domän tas med, också en allmän (gmail): att den aldrig ger en träff
+    avgörs när kandidaten prövas (`doman_nyckel`), inte här."""
+    ut: list[str] = []
+    o = orgnr_nyckel(orgnr)
+    if o:
+        ut.append(o)
+    n = nyckel(namn) if namn and str(namn).strip() else ""
+    if n:
+        ut.append(f"{_NAMN}{n}")
+    for varde in (webbplats, epost):
+        v = _vard(varde) if varde else None
+        if v and f"{_DOMAN}{v}" not in ut:
+            ut.append(f"{_DOMAN}{v}")
+    return ut
+
+
+@functools.lru_cache(maxsize=64)
+def allmanna_summor(salt: str) -> frozenset[str]:
+    """Summorna av de domäner som aldrig pekar ut ett bolag (gmail, telia,
+    katalogerna, de sociala medierna), räknade med kundens salt.
+
+    Webbläsaren räknar en summa för varje domän i kundens fil, också gmail.com:
+    listan över allmänna domäner finns bara här. Servern, som har saltet,
+    stryker de summorna innan de sparas och innan en fråga prövas. Annars hade
+    två kunder med gmail-adress setts som samma bolag, och frågan "står
+    anna@gmail.com på listan?" fått ett ja för att någon annan kund har gmail."""
+    # Samma listor som doman_nyckel läser (crm.falt.doman_ar_privat är _PRIVATA_DOMÄNER).
+    from .discovery import _PRIVATA_DOMÄNER
+    from .webbrevision import KATALOGDOMANER
+
+    nyckel_ = bytes.fromhex(salt)
+    return frozenset(
+        _summa(nyckel_, f"{_DOMAN}{d}") for d in {*_PRIVATA_DOMÄNER, *KATALOGDOMANER, *_DELADE_DOMANER}
+    )
+
+
+def radsummor(
+    salt: str, namn: str | None, orgnr: str | None = None, *, webbplats: str | None = None, epost: str | None = None,
+) -> list[str]:
+    """Bolagets kontrollsummor med kundens salt (64 hextecken). Det här är
+    vad webbläsaren skickar; servern räknar samma summor för en kandidat."""
+    nyckel_ = bytes.fromhex(salt)
+    return [_summa(nyckel_, k) for k in summanycklar(namn, orgnr, webbplats=webbplats, epost=epost)]
+
+
+async def skyddade_nycklar(storage: Any, tenant_id: str) -> set[str]:
+    """Kundens skyddade uteslutningslistor som nycklar i mängden: varje summa
+    och märket för saltet. Tom mängd när kunden ingen skyddad lista har."""
+    summor = await storage.lista_uteslutningssummor(tenant_id)
+    if not summor:
+        return set()
+    salt = await storage.uteslutningssalt(tenant_id)
+    if not salt:
+        return set()
+    avtryck = hashlib.sha256(salt.encode("ascii")).hexdigest()[:16]
+    _SALTER[avtryck] = bytes.fromhex(salt)
+    return {f"{_MARKE}{avtryck}", *(f"{_SUMMA}{s}" for s in summor)}
 
 
 def upptagen_rad(sedda: set[str], rad: dict[str, Any]) -> bool:
@@ -188,8 +294,10 @@ async def hamta(storage: Any, tenant_id: str, *, kanal: str = "alla") -> set[str
     som gäller varje kanal, så att ringlistan och listorna inte tappar ett
     bolag som bara spärrat mejl. En Iris-körning frågar med `mejl`: där leder
     varje lead till ett mejl, och en mejlspärr gör bolaget upptaget."""
-    return bolagsnycklar(await storage.lista_upptagna_bolag(tenant_id)) | await _sparrnycklar(
-        storage, tenant_id, kanal=kanal
+    return (
+        bolagsnycklar(await storage.lista_upptagna_bolag(tenant_id))
+        | await _sparrnycklar(storage, tenant_id, kanal=kanal)
+        | await skyddade_nycklar(storage, tenant_id)
     )
 
 
@@ -222,7 +330,9 @@ async def kund_enligt_listan(storage: Any, tenant_id: str, thread: dict[str, Any
     (crm/lagring.py: kundadresser)."""
     from . import svarsadress
 
-    sedda = bolagsnycklar(await storage.lista_kundlistans_bolag(tenant_id))
+    sedda = bolagsnycklar(await storage.lista_kundlistans_bolag(tenant_id)) | await skyddade_nycklar(
+        storage, tenant_id
+    )
     if not sedda:
         return False
     prospekt: dict[str, Any] = {}
