@@ -171,10 +171,24 @@ def som_skapare(anvandare: Any) -> Iterator[None]:
         _skapare.reset(token)
 
 
-async def _utan_filter(coro: Awaitable[T]) -> T:
-    # Uppgiften har en egen kopia av kontexten: att nolla här rör inte begäran.
-    _omfang.set(None)
-    return await coro
+@contextlib.contextmanager
+def utan_filter() -> Iterator[None]:
+    """Läser hela kunden inom blocket och slår på insynen igen efteråt
+    (granskningen RS1). För en kontroll som måste se det användaren inte ser,
+    till exempel om ett bolag har leads utanför insynen. Svaret får aldrig
+    bära det som lästes, bara slutsatsen."""
+    token = _omfang.set(None)
+    try:
+        yield
+    finally:
+        _omfang.reset(token)
+
+
+async def _bakgrund_utan_filter(coro: Awaitable[T]) -> T:
+    # Bara för `bakgrund`: jobbets uppgift har en egen kopia av kontexten, och
+    # blocket återställer ändå när jobbet är klart.
+    with utan_filter():
+        return await coro
 
 
 #: Filer i app/ vars `create_task` inte går genom `bakgrund`, med skäl.
@@ -189,7 +203,7 @@ def bakgrund(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
     """Ett jobb som en begäran startar: utan begärans filter, med dess skapare.
 
     Används som `asyncio.create_task(omfang.bakgrund(jobb(...)))`."""
-    return _utan_filter(coro)
+    return _bakgrund_utan_filter(coro)
 
 
 def syns_prospekt(rad: dict[str, Any] | None) -> bool:

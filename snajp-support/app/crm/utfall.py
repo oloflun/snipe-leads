@@ -138,7 +138,9 @@ async def leads_utanfor_insyn(storage: Any, tenant_id: str, bolag: dict[str, Any
     if omfang.aktivt() is None:
         return False
     synliga = {str(p["id"]) for p in await tidslinje.prospekt_for_bolag(storage, tenant_id, bolag)}
-    alla = await omfang._utan_filter(tidslinje.prospekt_for_bolag(storage, tenant_id, bolag))
+    # Kontrollen ser hela kunden, men bara inom blocket (granskningen RS1).
+    with omfang.utan_filter():
+        alla = await tidslinje.prospekt_for_bolag(storage, tenant_id, bolag)
     return any(str(p["id"]) not in synliga for p in alla)
 
 
