@@ -9,7 +9,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { Kolumnrubrik, Panelkort, Prick, Tabellskelett, grannfokus, useMedel, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Panelkort, Prick, Tabellskelett, grannfokus, useMedel, useRollratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
@@ -72,7 +72,9 @@ export function InkorgarSektion({
   const harLeads = products.includes("leads");
   const smal = useSmal();
   const medel = useMedel();
-  const skrivratt = useSkrivratt("stangt");
+  // Inkorgarna hör till handlingen mejl (ägare och admin, lib/auth/roller.ts) som backenden prövar
+  // (roller.py, /api/inbox/mailboxes). Sidan Mejl ser alla roller, så knapparna säger det i förväg.
+  const skrivratt = useRollratt("mejl");
   // Testläget (docs/crm/TESTLAGE.md § 1.3): ingen brevlåda kopplas, synkas eller hämtas.
   const { last } = useTestlage();
   // Bara adminens demovy: en testarbetsyta (isDemo) är ett konto med egna inställningar, som i dagens

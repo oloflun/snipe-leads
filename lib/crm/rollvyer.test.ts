@@ -24,7 +24,7 @@ registerHooks({
   }
 });
 
-const { INSTALLNINGSSEKTIONER, forstaSektionen, sektionTillaten } = await import("./installningar.ts");
+const { INSTALLNINGSSEKTIONER, forstaSektionen, sektionTillaten, sektionsalias } = await import("./installningar.ts");
 const { svaraIris } = await import("../../app/forhandsvisning/crm/svar/iris.ts");
 
 type Lage = Parameters<typeof forstaSektionen>[0];
@@ -34,7 +34,11 @@ test("sektionerna hör till rätt handling", () => {
   const handling = (nyckel: string) => INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel)?.handling;
   for (const n of ["foretaget", "iris", "kundtjanst", "integrationer"]) assert.equal(handling(n), "foretag", n);
   for (const n of ["vad-ni-saljer", "kunskapsbas", "rost"]) assert.equal(handling(n), "produkter", n);
-  for (const n of ["inkorgar", "kanaler"]) assert.equal(handling(n), "mejl", n);
+  assert.equal(handling("kanaler"), "mejl");
+  // Inkorgar står på sidan Mejl sedan P2, som alla roller ser (valen låsta med skälet). Inkorgarnas
+  // knappar prövar därför själva handlingen mejl, som sektionen gjorde förut.
+  assert.deepEqual(sektionsalias(["inkorgar"]), { nyckel: "mejl", ankare: "mejl-inkorgar" });
+  assert.match(las("components/crm/app/installningar/InkorgarSektion.tsx"), /const skrivratt = useRollratt\("mejl"\);/);
   assert.equal(handling("team"), "team");
 });
 
