@@ -7,6 +7,90 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-05 — Säljfakta ur kundens webbplats till Iris (P7): direkt tillägg med avstängning, kontrollen i kod och två öppna frågor (agentens val och orkestratörens beslut, inte prövade av Anton)
+
+Planen (`docs/PLAN-BUDDY-2026-12-04.md`, P7) och tillägg B i `docs/plan-buddy/00-INSTRUKTION.md` beställer
+att hämtningen av kundens webbplats tar ut säljfakta i sex slag till Iris, och att onboardingens första
+hämtning lägger till dem direkt. Backenden är byggd på grenen `buddy/p7` och gick samma dag genom en
+oberoende granskning; rättningarna ligger på samma gren. Stegspecen, varje val med skäl och underlaget till
+gränssnittet står i `docs/plan-buddy/p7.md`. Här står besluten, med resonemanget. Inget är sett i en
+webbläsare, kört mot en riktig modell eller en databas.
+
+**Två frågor väntar på Anton och är inte avgjorda i kod** (`docs/plan-buddy/p7.md`, "Öppna frågor till Anton"):
+
+- **Innebörden i ett faktum går inte att kontrollera i kod.** Kontrollen prövar att citatet står på sidan
+  och att talen och länkarna står i citatet, inte att modellens mening säger samma sak som citatet. Ett
+  påhittat kundnamn, ett motsatt påstående och ett tal skrivet med bokstäver går igenom när citatet bredvid
+  är äkta. Frågan: ska det direkta tillägget lägga in citatet i stället för modellens text, eller ska allt
+  bli förslag? Tills han svarat stänger `KB_SALJ_DIREKT_TILLAGG=0` det direkta tillägget.
+- **Utan vald produkt får Iris alla säljfakta, och researchen ser alla produkters fakta**, som före P7.
+
+**Orkestratörens beslut efter granskningen (Sebbes agent):**
+
+1. **Det direkta tillägget får en avstängning, `KB_SALJ_DIREKT_TILLAGG`, på som standard.** Skäl: tillägg B
+   beställer tillägget, men det låter ogranskad text nå Iris, och det måste gå att stänga per miljö utan ny
+   kod. **Märket "från webbplatsen" i gränssnittet släpps i samma push som backenden**, annars sätts
+   variabeln till `0` först (`DEPLOY.md`).
+2. **"Första hämtningen"** är att kunden aldrig haft en hämtning med säljprofilen som kom igång, vad
+   utfallet än blev, och saknar säljartiklar. Skäl: `startad_av` kommer ur anropet och går att sätta av
+   vem som helst med kundens nyckel; ett misslyckat startförsök ska inte förbruka tillägget.
+3. **Ogranskade säljfakta når aldrig supportagenten.** `search_kb` utesluter artiklar med kategorin `salj`
+   och `ursprung = 'webbplats'`. Skäl: supportens kunskap går genom förslag som kunden godkänner
+   (INV-LEARN-001 i sak), och ett ogranskat prispåstående i ett svar till en slutkund är värre än i ett
+   utkast som en människa godkänner.
+4. **Demonyckeln får inte säljprofilen, enskilda sidor, Hämta om eller JavaScript-reserven** (403). Skäl:
+   nyckeln står i källkoden, och de vägarna kostar pengar eller hämtar adresser som besökaren väljer.
+5. **Kundens egen webbplats är den som står på kunden**, inte den anropet säger. Skäl: annars kan vem som
+   helst med kundens nyckel lägga en annan sajts påståenden i kundens kunskapsbas, och den första
+   hämtningen kunde låsa kunden till fel sajt.
+
+**Agentens val i bygget, som Anton kan ändra** (numren är valens i `docs/plan-buddy/p7.md`):
+
+- **Direkt tillägg och INV-LEARN-001 (val 5).** Invarianten gäller agentens egna lärdomar. Säljfakta ur
+  kundens egen webbplats är inte en lärdom ur en körning, och planen beställer tillägget uttryckligen. Det
+  begränsas till fakta som klarat kontrollen i kod, märks `ursprung = 'webbplats'`, står inramade som
+  opålitligt innehåll i Iris underlag och går att ta bort. Följden Anton bör känna till: de artiklarna når
+  Iris utan att en människa läst dem.
+- **Varje tal och varje länk i ett faktum ska stå i faktumets eget citat, och citatet ska rymmas i en rad
+  (val 19 och 20).** Skäl: prövat mot hela sidan gick en annan tjänsts pris igenom, och ett citat över två
+  tabellrader flyttade innehållet till fel tjänst.
+- **Ett prisfaktum kasseras när sidan saknar pris (val 11 och 21).** Regeln är tillägg B punkt 5. Den fäller
+  också ett sant påstående som "kostar ingenting om vi inte hittar ett bättre avtal" på en sida utan
+  belopp. Att lätta på regeln är Antons beslut.
+- **En tjänst som inte är en av kundens produkter når inte Iris för ett lead med vald produkt (val 12).**
+  Skäl: tillägg B punkt 9 ger Iris leadets produkts fakta och företagets. Följden är stor för en kund med
+  en enda produkt ur onboardingen: det mesta om tjänsterna hålls tillbaka tills kunden lagt upp tjänsten.
+  P6 (produkterna som egen sak) avgör det på riktigt.
+- **"Mobil växel Pro" knyts inte till kundens "Mobil växel" (val 38).** Bara en beskrivande fortsättning är
+  samma produkt. Skäl: en annan nivå av tjänsten har ett annat pris och andra villkor.
+- **En omdöpt produkts fakta följer inte med av sig själva (val 39).** Skäl: utan ett id går ett namnbyte
+  inte att skilja från att en produkt byts mot en annan, och då hade den gamla produktens pris stått i
+  mejlet om den nya. Luckorna visar faktan, och kunden flyttar den själv (`POST /api/kb/salj/produkt`).
+- **Sidor kunden lägger till måste ligga på kundens egen webbplats eller en underdomän (val 3).** Skäl: en
+  sida hos någon annan kan bära en annans påståenden, och den öppnar en bredare yta för hämtning från vår
+  server. Lätt att vidga.
+- **Bara riktiga flikar och utfällbara block läses bland det dolda (val 8 och 27).** Skäl: dolda menyer,
+  kakrutor, utkast och fällor för robotar ska inte bli säljfakta. Gränsen: det en stilmall döljer utan
+  markering i HTML går inte att se utan en webbläsare, och läses.
+- **JavaScript-reserven är på inom taken, och taken reserveras innan anropet går ut (val 9 och 25).** Fem
+  sidor per hämtning och tjugo per kund och dygn. Går räknaren inte att läsa eller skriva går inget anrop
+  ut. Skäl: ett tak för något som kostar ska vara stängt när det inte går att räkna.
+- **En hämtning i taget per kund, avgjort av databasen (val 24, migration 192).** Migrationen avslutar
+  gamla rader som står kvar som pågående och tar bort senare dubbletter av ogranskade webbplatsartiklar
+  (den äldsta behålls). Skäl: två samtidiga starter gav två hämtningar och dubbla artiklar.
+- **Inga nya tabeller (val 2).** Sidor kunden lagt till står på hämtningens rad. Följd: en tillagd sida går
+  inte att ta bort i den här omgången, och bara de tio senast tillagda följer med i en hel hämtning.
+- **Researchsteget får alla säljfakta, utkast och uppföljning bara produktens, och svaren på prospektens
+  frågor får alla (val 7).** Skäl: före researchen finns ingen produkt att avgränsa på, och ett prospekt
+  kan fråga om en annan produkt.
+
+**I koden:** `snajp-support/app/kb_skanning.py` (urval, läsning, uttag, kontroll), `app/api/kb.py`
+(ändpunkterna, taken, flaggan), `app/leads/context_pack.py` och `app/leads/produktkalla.py` (vad Iris får),
+migrationerna 191 och 192, `lib/snajp/skanningsprofiler.ts` (vad knapparna och onboardingen skickar).
+Gränssnittet byggs i nästa steg av en annan agent, efter `docs/plan-buddy/p7.md`.
+
+---
+
 ## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
 
 Buddys onboarding 2026-12-04 föll på krav kunden inte kunde uppfylla själv. Planen står i
