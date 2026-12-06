@@ -303,13 +303,17 @@ async def spegla(storage, tenant_id: str) -> None:
         for s in r["malgrupp"]["segment"]:
             if s["bransch"].casefold() not in {x["bransch"].casefold() for x in segment}:
                 segment.append(s)
-    varden = {
-        "produkter": [{"namn": r["namn"], "nytta": r["nytta"]} for r in rader][:MAX_PRODUKTER],
-        "segment": segment[:MAX_SEGMENT],
-        "offentlig_sektor": any(r["malgrupp"]["offentlig_sektor"] for r in rader),
-    }
-    for nyckel, varde in varden.items():
-        await storage.satt_agent_installning(tenant_id, agent_type="leads", nyckel=nyckel, varde=varde)
+    # Varje nyckel som en konstant (spår D:s test_apify: ingen kod skriver en
+    # inställning med en nyckel som räknas fram).
+    await storage.satt_agent_installning(
+        tenant_id, agent_type="leads", nyckel="produkter",
+        varde=[{"namn": r["namn"], "nytta": r["nytta"]} for r in rader][:MAX_PRODUKTER],
+    )
+    await storage.satt_agent_installning(tenant_id, agent_type="leads", nyckel="segment", varde=segment[:MAX_SEGMENT])
+    await storage.satt_agent_installning(
+        tenant_id, agent_type="leads", nyckel="offentlig_sektor",
+        varde=any(r["malgrupp"]["offentlig_sektor"] for r in rader),
+    )
 
 
 async def _for_manga(storage, tenant_id: str) -> None:

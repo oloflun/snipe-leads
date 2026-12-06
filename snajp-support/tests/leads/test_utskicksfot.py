@@ -269,7 +269,9 @@ def test_varje_vag_som_lagger_pa_foten_lamnar_utkastets_sprak():
 
     rot = Path(__file__).resolve().parents[2] / "app"
     verktyg = (rot / "agent" / "leads_tools.py").read_text(encoding="utf-8")
-    assert "await _med_lagstadgad_fot(outreach, finalized_body, sprak=sprak)" in verktyg
+    # Spår D skickar också prospektets källa (sammanslagningen buddy/samlat).
+    platt_v = " ".join(verktyg.split()).replace("( ", "(")
+    assert "await _med_lagstadgad_fot(outreach, finalized_body, sprak=sprak," in platt_v
     schemalaggare = (rot / "leads" / "scheduler.py").read_text(encoding="utf-8")
     # Spår D lämnar också kontaktens källa och bryter anropet på flera rader
     # (sammanslagningen buddy/samlat): jämför utan radbrytningarna.

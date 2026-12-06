@@ -48,7 +48,8 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "antal_skickade": "Antal skickade och svarade sedan ett datum; två tal.",
     # Skrivningar vars id prövats mot omfånget före vägen (api/deps.py:_prova_adressens_id).
     "ensure_outreach_thread": "Skapar eller hämtar tråden för ett prospekt som anroparen redan nått genom omfånget.",
-    "update_prospect": "Skrivning på ett prospekt vars id prövats mot omfånget i vägen.",
+    # update_prospect skriver genom _uppdatera_prospekt (spår D, P9), där frågan står.
+    "_uppdatera_prospekt": "Skrivning på ett prospekt vars id prövats mot omfånget i vägen (update_prospect).",
     "radera_prospekt": "Raderingen är en företagshandling (ägare och admin) med hela kundens insyn.",
     # Kampanjer filtreras inte (fråga 3).
     "kampanjens_poster": "Kampanjer filtreras inte på produkt (fråga 3 till Anton); att skicka kräver körrätt.",

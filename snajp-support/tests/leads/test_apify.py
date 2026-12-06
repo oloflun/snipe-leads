@@ -179,9 +179,17 @@ def _modulkonstanter(trad: ast.Module) -> dict[str, str]:
     }
 
 
+#: Nycklarna spår C:s produkter (P6) skriver en i taget: spegla och erbjudandenas
+#: namnbyte i app/leads/produkter.py. Inte riktade: kundens sparning får skriva dem; de
+#: står här för att testet ska veta att de är kända.
+PRODUKTSPEGELN = ("produkter", "segment", "offentlig_sektor", "erbjudanden")
+
+
 def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
     """Varje anrop som sätter en riktad inställning har en KONSTANT nyckel som inte är
-    brytaren; en generell väg (nyckel=kropp.nyckel) fäller testet (granskningen P9, småsak 9)."""
+    brytaren; en generell väg (nyckel=kropp.nyckel) fäller testet (granskningen P9, småsak 9).
+    Spår C:s produkter (P6) skriver fyra vanliga nycklar på samma sätt, också de konstanta
+    (sammanslagningen buddy/samlat)."""
     from app.storage.base import RIKTADE_INSTALLNINGAR
 
     assert apify.BRYTARE in RIKTADE_INSTALLNINGAR
@@ -199,7 +207,7 @@ def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
             else:
                 assert isinstance(nyckel, ast.Name) and nyckel.id in konstanter, f"{fil}: nyckeln är inte en konstant"
                 varde = konstanter[nyckel.id]
-            assert varde in RIKTADE_INSTALLNINGAR and varde != apify.BRYTARE, (fil, varde)
+            assert varde in (*RIKTADE_INSTALLNINGAR, *PRODUKTSPEGELN) and varde != apify.BRYTARE, (fil, varde)
     assert hittade >= 1  # testläget
     # Inget i gränssnittet heller.
     rot = APP.parents[1]

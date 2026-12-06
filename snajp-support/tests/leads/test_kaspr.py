@@ -330,7 +330,10 @@ async def test_den_lagstadgade_foten_laser_leadets_kalla(fotmiljo):
     tid = await _kund(storage)
     utan = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.")
     med = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.", kontakt_kalla="kaspr")
-    assert "Avregistrera" in utan and "Avregistrera" in med
+    # Avregistreringsraden i spår A:s form efter P3 (sammanslagningen buddy/samlat).
+    from app.leads.utskicksfot import AVREGISTRERA
+
+    assert AVREGISTRERA in utan and AVREGISTRERA in med
     assert "Kaspr" not in utan and "Kaspr, en leverantör av yrkesmässiga kontaktuppgifter" in med
 
 
