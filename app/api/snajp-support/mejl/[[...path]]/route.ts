@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { komprimera } from "@/lib/http/komprimera";
 import { mejlsparr } from "@/lib/crm/mejl";
 import { requireSnajpTenant } from "@/lib/snajp/tenant";
+import { aktivVy } from "@/lib/vy";
 import { proxyAsTenant } from "../../_auth";
 
 /**
@@ -36,7 +37,13 @@ async function sparr(metod: string): Promise<NextResponse | null> {
   } catch {
     return null;
   }
-  const nej = mejlsparr(metod, { roll: tenant.roll, impersonerar: tenant.impersonerar, demo: tenant.isDemo });
+  // Adminens demovy bär adminens egen roll och isDemo false, men skriver med
+  // demonyckeln: den ska vara lika stängd som demoarbetsytan (P2 fynd 12).
+  const nej = mejlsparr(metod, {
+    roll: tenant.roll,
+    impersonerar: tenant.impersonerar,
+    demo: tenant.isDemo || (await aktivVy()).vy === "demo",
+  });
   return nej ? NextResponse.json(nej.kropp, { status: nej.status }) : null;
 }
 

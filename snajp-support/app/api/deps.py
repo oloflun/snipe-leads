@@ -155,3 +155,61 @@ async def require_bookkeeping_tenant(
     if products is not None and "bookkeeping" not in products:
         raise HTTPException(status_code=404, detail="Sidan finns inte.")
     return tenant
+
+
+#: Felkoderna från `require_agare`, med text på båda språken i samma form som
+#: vägarnas egna fel (`detail.code`, `meddelande`, `message`, `message_en`).
+_AGARFEL: dict[str, tuple[str, str]] = {
+    "demo": ("I demon ändras ingenting.", "Nothing is changed in the demo."),
+    "kundbesok": (
+        "Under ett kundbesök ändras inte kundens mejlinställningar.",
+        "The customer's email settings are not changed during a customer visit.",
+    ),
+    "bara_agare": (
+        "Bara arbetsytans ägare kan ändra hur ni skickar mejl.",
+        "Only the workspace owner can change how you send email.",
+    ),
+}
+
+
+def _agarfel(kod: str) -> HTTPException:
+    sv, en = _AGARFEL[kod]
+    return HTTPException(
+        status_code=403, detail={"kod": kod, "code": kod, "message": en, "message_en": en, "meddelande": sv}
+    )
+
+
+async def require_agare(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    x_snajp_user: str | None = Header(default=None),
+    x_snajp_demo: str | None = Header(default=None),
+) -> dict:
+    """Kundens nyckel, och den inloggade är arbetsytans ägare (P2, tillägg A
+    punkt 2; granskningen 2026-12-05). För vägarna som ändrar hur kunden
+    skickar: mejlvalet, avsändarna och egen domän.
+
+    Rollen läses som de nyare vägarna läser den inloggade: Next-proxyn sätter
+    X-Snajp-User ur sessionen (aldrig från klienten), och huvudet når hit bara
+    med kundens egen nyckel, som bara webbservern har. Rollen slås upp i
+    arbetsytan (`list_notismottagare`, samma uppslag som kalenderns värdar).
+    Utan huvud, med ett okänt id eller en annan roll än `owner`: 403.
+
+    Aldrig med demonyckeln (den står som standardvärde i källkoden), aldrig i
+    en demoarbetsyta (X-Snajp-Demo) och aldrig under ett kundbesök (proxyn
+    lägger `is_test=true` på varje skrivning då)."""
+    if x_api_key and hmac.compare_digest(x_api_key, get_settings().snajp_demo_api_key):
+        raise _agarfel("demo")
+    tenant = await require_tenant(request, x_api_key)
+    if (x_snajp_demo or "").strip().lower() == "true":
+        raise _agarfel("demo")
+    if request.query_params.get("is_test", "").strip().lower() in ("true", "1"):
+        raise _agarfel("kundbesok")
+    try:
+        anvandare = str(UUID((x_snajp_user or "").strip()))
+    except ValueError:
+        raise _agarfel("bara_agare") from None
+    medlemmar = await request.app.state.storage.list_notismottagare(tenant["tenant_id"])
+    if not any(str(m.get("user_id")) == anvandare and m.get("roll") == "owner" for m in medlemmar):
+        raise _agarfel("bara_agare")
+    return tenant

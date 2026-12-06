@@ -22,6 +22,9 @@ from app.storage.memory import MemoryStorage
 pytestmark = pytest.mark.anyio
 
 DOMAN = "utskick.test"
+#: Arbetsytans ägare: skrivningarna kräver rollen i backenden (deps.require_agare,
+#: prövat i tests/test_mejl_agarskap.py). Next-proxyn sätter X-Snajp-User ur sessionen.
+AGARE = "00000000-0000-4000-a000-00000000a6a1"
 
 
 @pytest.fixture
@@ -42,13 +45,16 @@ async def _kund(app: FastAPI, slug: str = "exempelbolaget", namn: str = "Exempel
     tenant = await storage.create_tenant(slug=slug, name=namn, kraver_avtal=False)
     # Valet står uttryckligen som inte gjort (conftest fyller annars i ett).
     storage.tenants[tenant["id"]]["mejlval"] = None
+    storage.notismottagare[tenant["id"]] = [{"user_id": AGARE, "email": f"agare@{slug}.test", "roll": "owner"}]
     nyckel = f"snajp_live_{uuid.uuid4().hex}"
     await storage.create_api_key(tenant["id"], tenant_name=tenant["name"], raw_key=nyckel)
     return tenant, nyckel
 
 
 def _klient(app: FastAPI, nyckel: str) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel})
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel, "X-Snajp-User": AGARE}
+    )
 
 
 def _inkorg(app: FastAPI, tenant_id: str, adress: str, syfte: str = "leads") -> None:

@@ -224,6 +224,16 @@ test("mejlvägarna nås bara genom sin egen proxy, också med annan skrivning", 
   }
 });
 
+// Granskningen av P2 2026-12-05 (fynd 12): adminens demovy går med demokontots nyckel men med
+// adminens egen roll (ägare av Snajps arbetsyta) och `isDemo: false`, så mejlsparr släppte den.
+// Proxyn läser vyn som de andra vägarna gör (`aktivVy`, lib/actions/team.ts) och stänger den.
+test("adminens demovy är stängd i mejlproxyn", () => {
+  const route = readFileSync(new URL("../../app/api/snajp-support/mejl/[[...path]]/route.ts", import.meta.url), "utf8");
+  const sparr = route.split("async function sparr(")[1]?.split("\n}\n")[0] ?? "";
+  assert.ok(sparr.includes("aktivVy()"), "spärren läser vyn");
+  assert.match(sparr, /demo:\s*tenant\.isDemo\s*\|\|\s*(\(await aktivVy\(\)\)|lage)\.vy\s*===\s*"demo"/);
+});
+
 const kund = (products: Installningslage["products"]): Installningslage => ({ products, addons: [], isPlatformAdmin: false, vy: "admin" });
 
 test("sektionen Mejl finns för Leads eller Support, och inte utan någon av dem", () => {
