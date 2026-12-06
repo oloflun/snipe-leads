@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { meddelaBeredskapAndrad } from "@/components/crm/app/beredskap";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { MEJL_ANDRAT, Svarsordning, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
+import { BARA_AGAREN_ANDRAR, MEJL_ANDRAT, Svarsordning, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
 import { useLocale } from "@/lib/i18n";
 import { useSkrivratt, type Skrivratt } from "@/components/crm/app/kit";
 
@@ -105,7 +105,8 @@ export function useMejlratt(): Skrivratt {
   if (!farValjaMejlvag(lage)) {
     return {
       far: false,
-      skal: text({ sv: "En admin behöver välja hur ni skickar. Be arbetsytans ägare.", en: "An admin needs to choose how you send. Ask the workspace owner." })
+      // En roll, den som gäller i dag: ägaren (bildfynd B6 och B7).
+      skal: text(BARA_AGAREN_ANDRAR)
     };
   }
   return { far: true, skal: null };

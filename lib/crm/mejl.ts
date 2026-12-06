@@ -201,6 +201,23 @@ export const HINDERTEXT: Record<Exclude<Mejlhinder, null>, { rubrik: Localized; 
   }
 };
 
+/**
+ * Hindrets väg för den som inte får välja hur kunden skickar (säljare): ingen
+ * länk till de låsta valen, bara vem som gör det. Samma ord som kravet på
+ * Godkänn (bildfynd B6 och B7, granskningen av P2 2026-12-05).
+ */
+export const BE_AGAREN: Record<Exclude<Mejlhinder, null>, Localized> = {
+  mejlval: { sv: "Be arbetsytans ägare välja hur ni skickar.", en: "Ask the workspace owner to choose how you send." },
+  saknas: { sv: "Be arbetsytans ägare göra klart avsändaren.", en: "Ask the workspace owner to finish setting up the sender." },
+  svarsvag: { sv: "Be arbetsytans ägare ange vart svaren går.", en: "Ask the workspace owner to set where replies go." }
+};
+
+/** Raden vid valen för den som inte får ändra dem (bildfynd B6). */
+export const BARA_AGAREN_ANDRAR: Localized = {
+  sv: "Bara arbetsytans ägare kan ändra hur ni skickar.",
+  en: "Only the workspace owner can change how you send."
+};
+
 /** Vart svaren går i dag, som en mening. */
 export function svarstext(o: Mejloversikt): Localized {
   const i = o.idag;

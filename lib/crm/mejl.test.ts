@@ -14,6 +14,8 @@ import { kravHref } from "./beredskap.ts";
 import { INSTALLNINGSSEKTIONER, sektionForVag, sektionSynlig, sektionTillaten, sektionsalias, type Installningslage } from "./installningar.ts";
 import { nekasIGenerellaProxyn } from "./kvittosparr.ts";
 import {
+  BARA_AGAREN_ANDRAR,
+  BE_AGAREN,
   MEJLVAL,
   SATT,
   adressdelar,
@@ -441,4 +443,25 @@ test("Era avsändare och Från bryter inte adressen med break-all, och adressen 
   assert.match(lista, /basis-full/);
   assert.match(sektion, /<Adress text=\{a\.adress\} \/>/);
   assert.match(sektion, /<Adress text=\{fran\} \/>/);
+});
+
+// Bildfynd B6 (granskningen av P2 2026-12-05): säljaren fick länken "Välj hur
+// ni skickar" i varningen på sidan Mejl fast valen var låsta för den, och raden
+// vid valen sa "En admin ... Be arbetsytans ägare." Den som inte får välja får
+// ingen länk, en mening om vem som gör det, och en rad vid valen.
+test("den som inte får välja får ingen länk i varningen, och vem som ändrar står vid valen", () => {
+  assert.equal(BE_AGAREN.mejlval.sv, "Be arbetsytans ägare välja hur ni skickar.");
+  assert.equal(BE_AGAREN.mejlval.en, "Ask the workspace owner to choose how you send.");
+  for (const n of ["mejlval", "saknas", "svarsvag"] as const) {
+    assert.match(BE_AGAREN[n].sv, /^Be arbetsytans ägare /);
+    assert.match(BE_AGAREN[n].en, /^Ask the workspace owner /);
+  }
+  assert.equal(BARA_AGAREN_ANDRAR.sv, "Bara arbetsytans ägare kan ändra hur ni skickar.");
+  const sektion = readFileSync(new URL("../../components/crm/app/installningar/MejlSektion.tsx", import.meta.url), "utf8");
+  const idag = sektion.slice(sektion.indexOf("function IdagKort("), sektion.indexOf("<MetadataList", sektion.indexOf("function IdagKort(")));
+  assert.match(idag, /useFarValjaMejlvag\(\)/);
+  assert.match(idag, /endContent=\{far \? <Krocklank/);
+  assert.match(idag, /BE_AGAREN\[/);
+  const kalla = readFileSync(new URL("../../components/crm/app/mejl/kalla.tsx", import.meta.url), "utf8");
+  assert.match(kalla, /skal: text\(BARA_AGAREN_ANDRAR\)/);
 });

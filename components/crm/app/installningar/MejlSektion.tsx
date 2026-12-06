@@ -10,6 +10,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Krocklank, Panelkort, Prick, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { useFarValjaMejlvag } from "@/components/crm/app/Kravlankar";
 import { Felruta } from "@/components/crm/app/Sida";
 import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
@@ -21,6 +22,7 @@ import { mejlanrop, useMejloversikt, useMejlratt } from "@/components/crm/app/me
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
 import {
+  BE_AGAREN,
   HINDERTEXT,
   SVARSADRESS_FEL,
   VALT,
@@ -121,6 +123,8 @@ function IdagKort({ o }: Readonly<{ o: Mejloversikt }>) {
   const ikon = (i: typeof AtSign) => <Icon icon={i} size="sm" color="inherit" />;
   const hinder = o.idag.hinder ? HINDERTEXT[o.idag.hinder] : null;
   const fran = franrad(o.idag.fran_namn, o.idag.fran_adress);
+  // Den som inte får välja (säljaren) får ingen länk till låsta val, bara vem som gör det (bildfynd B6).
+  const far = useFarValjaMejlvag();
   return (
     <Panelkort id="mejl-idag" titel={text({ sv: "Så går era mejl i dag", en: "How your emails go today" })}>
       <div className="flex flex-col gap-4 scroll-mt-24">
@@ -129,8 +133,8 @@ function IdagKort({ o }: Readonly<{ o: Mejloversikt }>) {
             status="warning"
             container="card"
             title={text(hinder.rubrik)}
-            description={text(hinder.text)}
-            endContent={<Krocklank etikett={text(HINDERVAG[o.idag.hinder ?? "mejlval"].etikett)} href={`#${HINDERVAG[o.idag.hinder ?? "mejlval"].ankare}`} />}
+            description={far ? text(hinder.text) : `${text(hinder.text)} ${text(BE_AGAREN[o.idag.hinder ?? "mejlval"])}`}
+            endContent={far ? <Krocklank etikett={text(HINDERVAG[o.idag.hinder ?? "mejlval"].etikett)} href={`#${HINDERVAG[o.idag.hinder ?? "mejlval"].ankare}`} /> : undefined}
           />
         ) : null}
         <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
