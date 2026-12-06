@@ -1,3 +1,4 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
 import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
@@ -136,7 +137,7 @@ async function vidarebefordra(path: string, init: RequestInit) {
       backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
     }
 
-    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, tenant.userId, tenant.isDemo);
+    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, omfangsrubriker(tenant), tenant.isDemo);
   } catch (error) {
     if (error instanceof SnajpTenantError) {
       // `kod` går med, så att gränssnittet kan skilja "inte aktiverad ännu"

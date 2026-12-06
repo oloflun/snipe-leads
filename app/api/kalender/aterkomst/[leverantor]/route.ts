@@ -1,3 +1,4 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { proxyWithApiKey } from "@/app/api/snajp-support/_lib";
 import { kalenderAterkomstMal, KALENDER_LEVERANTORER } from "@/lib/crm/kalenderkoppling";
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     "/api/kalender/kopplingar/aterkomst",
     { method: "POST", body: JSON.stringify({ leverantor, kod, tillstand }) },
     tenant.apiKey,
-    tenant.userId,
+    omfangsrubriker(tenant),
     tenant.isDemo
   );
   if (svar.ok) return tillbaka("kopplad");

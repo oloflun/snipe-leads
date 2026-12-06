@@ -32,7 +32,9 @@ export async function requireSnajpTenant() {
     userId: "u1",
     isDemo: false,
     impersonerar: impersonerar ?? false,
-    roll: roll ?? "owner"
+    roll: roll ?? "owner",
+    // Rolltabellens omfång (planen P11): läsrollen är läsare, annars ägaren.
+    omfang: { roll: roll === "viewer" ? "lasare" : "agare", insyn: null }
   };
 }
 

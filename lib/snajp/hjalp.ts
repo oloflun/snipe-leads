@@ -1,3 +1,4 @@
+import { omfangsrubriker, type Omfang } from "./omfangsrubriker.ts";
 import "server-only";
 
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
@@ -473,6 +474,8 @@ export function hjalpAvSvar(): Response {
  * 503 och ingenting skickas: ett fel som syns är bättre än ett svar ur fel
  * kunds kunskapsbas.
  */
+const HJALPENS_OMFANG: Omfang = { roll: "saljare", insyn: null };
+
 export async function tillHjalpen(
   nyckel: string | undefined,
   path: string,
@@ -483,5 +486,7 @@ export async function tillHjalpen(
     console.error("snajp-hjalp: SNAJP_KEY_SNAJP_HJALP är inte satt i den här miljön; hjälprutan svarar 503.");
     return hjalpAvSvar();
   }
-  return proxyWithApiKey(path, init, nyckel, userId);
+  // Hjälpen är Snajps egen kund: användaren arbetar där som säljare med hela
+  // insynen (sina egna frågor), oavsett roll i den egna arbetsytan (P11).
+  return proxyWithApiKey(path, init, nyckel, omfangsrubriker({ userId, omfang: HJALPENS_OMFANG }));
 }

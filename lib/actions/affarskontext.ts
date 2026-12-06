@@ -3,6 +3,7 @@
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
 import { readJson } from "@/lib/http/json";
 import { sparaBusinessContext } from "@/lib/data/business-context";
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { requireSnajpTenant } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { getBusinessContextForWorkspace, getWorkspaceContext } from "@/lib/workspace";
@@ -94,7 +95,7 @@ async function hamtaFranAgenten(): Promise<Affarskontextfalt | null> {
     const response = await fetch(
       `${SNAJP_SUPPORT_URL}/api/leads/context-docs?kind=product_marketing`,
       {
-        headers: { "X-API-Key": tenant.apiKey },
+        headers: { "X-API-Key": tenant.apiKey, ...omfangsrubriker(tenant) },
         cache: "no-store",
         signal: AbortSignal.timeout(60_000)
       }
@@ -218,7 +219,7 @@ async function skickaTillAgenten(
     const tenant = await requireSnajpTenant();
     const response = await fetch(`${SNAJP_SUPPORT_URL}/api/leads/context-docs`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": tenant.apiKey },
+      headers: { "Content-Type": "application/json", "X-API-Key": tenant.apiKey, ...omfangsrubriker(tenant) },
       body: JSON.stringify({
         kind: "product_marketing",
         content: dokument,

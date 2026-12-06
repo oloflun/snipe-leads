@@ -27,6 +27,19 @@ test("kundbesöket och läsrollen läser produkterna utan att flytta listan", as
   assert.equal(await vag({ roll: "viewer" }, "/api/leads/produkter?arkiverade=true"), "/api/leads/produkter?arkiverade=true&is_test=true");
 });
 
+test("proxyn skickar användarens omfång till backenden (planen P11)", async () => {
+  await vag({ roll: "viewer" }, "/api/leads/korningar");
+  assert.deepEqual((globalThis as { __senasteOmfang?: unknown }).__senasteOmfang, {
+    "X-Snajp-User": "u1",
+    "X-Snajp-Roll": "lasare"
+  });
+  await vag({ impersonerar: true }, "/api/leads/korningar");
+  assert.deepEqual((globalThis as { __senasteOmfang?: unknown }).__senasteOmfang, {
+    "X-Snajp-User": "u1",
+    "X-Snajp-Roll": "agare"
+  });
+});
+
 test("kundens egen läsning och andra vägar märks inte", async () => {
   assert.equal(await vag({}, "/api/leads/produkter"), "/api/leads/produkter");
   assert.equal(await vag({ impersonerar: true }, "/api/leads/korningar"), "/api/leads/korningar");
