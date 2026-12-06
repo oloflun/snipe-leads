@@ -61,7 +61,10 @@ test("vyernas knappar prövar rollen med rätt handling", () => {
     ["components/crm/app/iris/ProdukterVy.tsx", /useRollratt\("produkter"\)/],
     ["components/crm/app/iris/ProduktVy.tsx", /useRollratt\("produkter"\)[\s\S]*useRollratt\("kora_iris"\)/],
     ["components/crm/app/iris/Ansvarig.tsx", /useRollratt\("ansvarig"\)/],
-    ["components/crm/app/iris/LeadPanel.tsx", /<Ansvarig\b/]
+    ["components/crm/app/iris/LeadPanel.tsx", /<Ansvarig\b/],
+    // Länkarna till Iris inställningar (sektionen hör till foretag) visas bara för den som får öppna den.
+    ["components/crm/app/iris/KorningarVy.tsx", /useRollenSer\("foretag"\)[\s\S]*serInstallningar \? \(\s*<Button[^\n]*installningar\/iris/],
+    ["components/crm/app/Arbetsytemeny.tsx", /useRollenSer\("foretag"\)[\s\S]*products\.includes\("leads"\) && serIrisInstallningar/]
   ];
   for (const [fil, monster] of krav) assert.match(las(fil), monster, fil);
 });
@@ -83,6 +86,8 @@ test("förhandsvisningen läser ?roll= och &korIris=1 och ger dem till dashboard
   const fv = las("app/forhandsvisning/crm/Forhandsvisning.tsx");
   assert.match(fv, /roll: l\.roll \?\? undefined/);
   assert.match(fv, /korIris: l\.roll === "saljare" && l\.korIris === true/);
+  // Utan sektion öppnas den första sektion rollen får, som på appens sida.
+  assert.match(fv, /vy\.slice\("installningar\/"\.length\) \|\| forstaSektionen\(state\)/);
 });
 
 const anrop = async (vag: string, init?: RequestInit) => {

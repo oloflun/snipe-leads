@@ -102,7 +102,7 @@ export function Ansvarig({
   ];
 
   return (
-    <div className="w-full max-w-[240px]">
+    <div className="w-full max-w-[220px]">
       <Selector
         label={text({ sv: "Ansvarig", en: "Responsible" })}
         isLabelHidden

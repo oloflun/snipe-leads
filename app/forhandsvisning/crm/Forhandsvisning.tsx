@@ -30,7 +30,7 @@ import { ProduktVy } from "@/components/crm/app/iris/ProduktVy";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
-import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
+import { forstaSektionen, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
 import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
@@ -1795,9 +1795,10 @@ export function CrmForhandsvisning({
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
   const bolagId = /^bolag\/[^/]+$/.test(vy) ? decodeURIComponent(vy.slice("bolag/".length)) : null;
-  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
+  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen, eller för en
+  // säljare och läsare (`?roll=`, planen P11) den första sektion rollen får öppna.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
-  const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
+  const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || forstaSektionen(state) : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.

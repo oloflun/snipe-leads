@@ -820,6 +820,16 @@ export function useRollratt(handling: Handling, underBesok: "stangt" | "test" | 
   return { far: false, skal: text(ROLLSKAL[handling]) };
 }
 
+/**
+ * Ser rollen en länk till en yta som hör till `handling` (planen P11)? Iris inställningar
+ * hör till `foretag`: en säljare och en läsare får inte sektionen, så länken dit visas inte.
+ * Utan känd roll (plattformsadmin, förhandsvisningen utan `?roll=`) visas den som förut.
+ */
+export function useRollenSer(handling: Handling): boolean {
+  const { roll, insyn } = useDashboard();
+  return !roll || rollenFar(roll, handling, insyn?.korIris === true);
+}
+
 /** Svaret från `useSkrivratt`: får den som tittar göra det här, och skälet när inte. */
 export type Skrivratt = { far: boolean; skal: string | null };
 

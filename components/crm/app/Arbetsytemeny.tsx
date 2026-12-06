@@ -14,6 +14,7 @@ import { HStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { InstalleraDialog, InstalleraMenyval } from "@/components/crm/app/Appen";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
+import { useRollenSer } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { SNAJP_SUPPORT_EPOST } from "@/components/snajp/AgentMenu";
 import { readJsonBody } from "@/lib/http/json";
@@ -79,12 +80,14 @@ export function Arbetsytemeny({
   const { bytVyMedBesked, vybyte, loggaUt } = useSkaletsAtgarder();
   const byter = vybyte?.lage === "pagar";
   const morkt = tema === "morkt";
+  // Iris inställningar hör till företaget i rolltabellen (planen P11): säljaren och läsaren får inte sektionen.
+  const serIrisInstallningar = useRollenSer("foretag");
 
   return (
     // Bredden sätts i crm.css (.crm-rail-huvud): menyn ryms i sidofältet (Antons punkt 2, 2026-11-28).
     <NavHeadingMenu>
       {/* Iris inställningar (steg 4.5): nås härifrån och från Körningar, inte som en egen post i sidofältet. */}
-      {products.includes("leads") ? (
+      {products.includes("leads") && serIrisInstallningar ? (
         <>
           <NavHeadingMenuItem
             label={text({ sv: "Iris inställningar", en: "Iris settings" })}

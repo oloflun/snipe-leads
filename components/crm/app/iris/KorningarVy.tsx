@@ -17,7 +17,7 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { useToast } from "@astryxdesign/core/Toast";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KorIris } from "@/components/crm/app/iris/KorIris";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollenSer, useRollratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
@@ -103,6 +103,7 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   // Agenternas körningar: under ett kundbesök märks de som test, läsrollen startar inget.
   // Kör Iris: rolltabellens kora_iris (planen P11) ovanpå läsrollen och kundbesöket.
   const skriv = useRollratt("kora_iris", "test");
+  const serInstallningar = useRollenSer("foretag");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   const vag = (id: string) => `${bas}/leads/korningar/${encodeURIComponent(id)}`;
@@ -544,7 +545,9 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       atgarder={
         <>
           {/* Iris inställningar (steg 4.5) nås härifrån och ur arbetsyteväxlarens meny, inte som en egen post. */}
-          <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />
+          {serInstallningar ? (
+            <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />
+          ) : null}
           {korIris}
         </>
       }
