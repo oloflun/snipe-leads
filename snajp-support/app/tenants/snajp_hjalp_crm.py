@@ -469,13 +469,47 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema och Dataskydd. "
             "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
             "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
-            "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
+            "arbetsytans ägare och admin in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
             "Notiser, Kalender och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
             "begäran om en persons uppgifter.\n"
             "Vad ni säljer fyller ni i med fyra fält: vad ni säljer, vem ni säljer till, "
             "erbjudandet och nästa steg ni vill ha. Tryck Spara affärskontexten. Båda agenterna "
             "läser den. Så ska agenten låta är röstdokumentet, som styr tonen och orden i utskick "
             "och svar, inte reglerna för vad agenterna får påstå."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Team, roller och insyn",
+        "noder": ("installning:team",),
+        "kontrolltal": "cb6f7c1513f5",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/TeamSektion.tsx", "lib/crm/konto.ts", f"{_IRIS}/Ansvarig.tsx"),
+        "etiketter": ("Bjud in", "Ägare", "Admin", "Säljare", "Läsare", "Insyn", "Alla produkter", "Valda produkter",
+                      "Bara leads där personen är ansvarig", "Får köra Iris", "Ändra roll och insyn",
+                      "Ta bort inbjudan", "Ansvarig"),
+        "content": (
+            "Under Inställningar › Kontot › Team ser ni vilka som är med i arbetsytan och vilka "
+            "inbjudningar som väntar. Bara ägaren och admin ser Team och bjuder in kollegor.\n"
+            "Det finns fyra roller:\n"
+            "• Ägare: allt, också betalningen och kontot.\n"
+            "• Admin: allt utom betalningen, alltså teamet, inkorgen, företaget, produkterna och "
+            "körningarna.\n"
+            "• Säljare: arbetar med leadsen inom sin insyn, godkänner utkast, ringer, svarar och "
+            "antecknar.\n"
+            "• Läsare: följer arbetet inom sin insyn men rör ingenting.\n"
+            "Tryck Bjud in, skriv adressen personen ska skapa sitt konto med och välj roll. Personen "
+            "får ett mejl med en länk till registreringen och kommer in i arbetsytan när kontot är "
+            "skapat med samma adress. Gick mejlet inte iväg säger kvittot det, och då skickar ni "
+            "länken själva. Ta bort inbjudan drar tillbaka en inbjudan som inte använts.\n"
+            "Rollerna utom ägare och admin har en Insyn: Alla produkter eller Valda produkter, och "
+            "valfritt Bara leads där personen är ansvarig. Med Får köra Iris kan personen dessutom "
+            "starta körningar inom sin insyn; utan den visas Kör Iris med skälet. Admin ser alltid "
+            "hela arbetsytan. Ändra roll och insyn byter rollen och insynen för en medlem; för en "
+            "inbjudan går bara insynen att byta.\n"
+            "Varje lead har en Ansvarig, som står i leadpanelen. Den som lägger till leadet eller "
+            "startar körningen blir ansvarig, och ägaren och admin kan byta. Leads som lades till "
+            "innan ni hade produkter syns bara för den som har insyn i alla produkter."
         ),
     },
     {

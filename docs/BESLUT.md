@@ -7,6 +7,65 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Roller och insyn (P11): rolltabellen, insynen och vad som inte filtreras (agenten, väntar på Anton)
+
+Planen står i `docs/plan-buddy/p11.md` med frågorna till Anton överst. Beslutsfattaren är den
+byggande agenten; Anton kan ändra vart och ett. Inget av det är släppt: migration 196 är inte
+körd i någon miljö.
+
+**Dagens `member` räknas som admin, också för Team** (fråga 1). Resonemanget: ingen ska förlora
+det den kunde i går (inkorg, mejlväg, företaget, produkterna, körningarna). Det enda som
+tillkommer är att en äldre medlem nu får bjuda in. Ett okänt rollvärde räknas som läsare, så att
+ett fel i datan stänger i stället för att öppna. Kod: `app/roller.py:roll_ur`,
+`lib/auth/roller.ts:rollUr`.
+
+**Rollerna och insynen tvingas i backenden; menyn är bara hövlighet.** Resonemanget: ett anrop
+förbi gränssnittet får inte göra mer än knappen. Omfånget sätts ur rubrikerna i `require_tenant`
+och filtreras i lagringen (INV-SEC-019), varje skrivväg hör till en handling (INV-SEC-020) och
+webben skickar rubrikerna på varje anrop med kundens nyckel (INV-SEC-021). Rubrikerna är inte
+signerade: de kan bara begränsa det nyckeln redan ger, och nyckeln med fullt omfång lämnar aldrig
+servern.
+
+**Leads utan produkt syns bara med insyn i alla produkter** (fråga 2). Resonemanget: en säljare
+med valda produkter ska inte se något hen inte valts för, och att gissa en produkt åt äldre leads
+hade varit ett tyst beslut om kundens data.
+
+**Listor, CRM:et och Kampanjer filtreras inte på insyn i den här omgången** (fråga 3). Planen
+nämner prospekt, trådar, kö och körningar, och de filtreras. En säljare med insyn i A ser alltså
+B:s ringlistor och kampanjnamn, men inga B-leads genom dem.
+
+**Bara ägare och admin byter ett leads ansvariga** (fråga 4). Den som lägger till leadet eller
+startar körningen blir ansvarig. Backenden prövar inte att ett nytt ansvarig-id är en medlem i
+arbetsytan (den vet inget om medlemmarna); webben erbjuder bara medlemmarna. Ett id som inte
+längre pekar på någon visas som en medlem som inte längre är med.
+
+**Bokföring och kvitton räknas som företagsuppgifter** (fråga 5): bara ägare och admin skriver där.
+Agentsajternas biljett (bokföring, leads, support) ges bara till ägare och admin, eftersom
+biljetten bär kundens nyckel utan användarens omfång.
+
+**Inbjudan mejlas från plattformens adress** (fråga 6), samma väg som lösenordsåterställningen.
+Resonemanget: den är Snajps mejl till en ny användare, inte ett utskick för kunden. Mejlet bär
+ingen adress i länken, och kvittot säger om mejlet gick; gick det inte står inbjudan kvar och
+länken skickas för hand.
+
+**Säljare och läsare ser inte inställningarnas sektioner för företaget, produkterna och mejlen**,
+och inte Team (fråga 7 i p11.md). Plan, tillägg och provperiod står kvar för alla. Resonemanget:
+en sektion som bara visar en spärrad knapp är brus; sidan nekar också på servern.
+
+**Kundbesöket och demovyn får ägarens omfång**, skrivspärrarna för dem står kvar. **Hjälprutan
+går som säljare utan begränsning i hjälpens egen kund**: användaren ställer sina egna frågor där,
+oavsett roll i den egna arbetsytan.
+
+**Ett jobb som en begäran startar ser hela kundens data** men behåller skaparen. Resonemanget:
+dubblettskyddet måste se kollegornas leads. Jobbvägen (`/api/jobs/{id}`) visar inte ett jobb
+utanför den som frågar.
+
+**Insynen läses av webben med 30 sekunders minne**; Team tömmer det vid en ändring i samma process.
+En ändrad insyn kan alltså gälla upp till 30 sekunder senare i en annan process.
+
+**Migration 196 ändrades efter sin första commit** (steg 7 lade till `satt_medlemsinsyn` och
+`medlemmarnas_insyn`). Det går, eftersom den inte körts någonstans; den är additiv och idempotent.
+
 ## 2026-12-06 — Produkten som projekt (P6): produktbeslut och granskningens rättelser (agenten, väntar på Anton)
 
 Planen står i `docs/plan-buddy/p6.md` med alla val (1 till 34) och frågorna som väntar på Anton
