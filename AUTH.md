@@ -146,7 +146,17 @@ en kaka, registreringen (lösenord eller leverantör) sätter dess sha256 på
 kontot (`raw_user_meta_data->>'inbjudan'`), och triggern löser in den nyaste
 öppna inbjudan vars `token_hash` och adress stämmer. Databasen sparar aldrig
 token. Inbjudningsmejlen har ett tak på 20 per arbetsyta och dygn
-(`rakna_inbjudningsmejl`).
+(`rakna_inbjudningsmejl`). En inbjudan gäller i 14 dagar; Team visar en
+utgången inbjudan som "Utgången, bjud in igen" och skickar den igen med en ny
+länk (`skickaInbjudanIgen`).
+
+Appen loggar aldrig token: `/inbjudan/<token>` lägger den i kakan och svarar
+direkt med 303 till `/login?mode=signup`, en adress utan token, med
+`Referrer-Policy: no-referrer` och `Cache-Control: no-store`
+(`lib/inbjudningslank.test.ts`). Den första begäran kan ändå stå i värdens
+åtkomstlogg (Railways httpLogs bär sökvägen). Det godtas: länken löses in en
+gång, går ut efter 14 dagar och löses bara in av ett konto med inbjudans
+adress. Kakan töms när kontot skapas, med lösenord eller med leverantör.
 Det är ett medvetet val i koden (kommentaren i `signUpWithPassword`), inte en
 verifiering som görs någon annanstans.
 
