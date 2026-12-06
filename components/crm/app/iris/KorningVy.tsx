@@ -44,6 +44,7 @@ import {
   antalBortvalda,
   antalJobb,
   arbetar,
+  felText,
   LAGE,
   lage as lageFor,
   kanFortsatta,
@@ -742,7 +743,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       </div>
       {besketsRuta}
       {rad.status === "failed" ? (
-        <Banner status="error" container="card" title={text({ sv: "Körningen misslyckades", en: "The run failed" })} description={rad.error ?? text({ sv: "Körningen avbröts.", en: "The run was aborted." })} />
+        <Banner status="error" container="card" title={text({ sv: "Körningen misslyckades", en: "The run failed" })} description={rad.error ? felText(rad.error, text) : text({ sv: "Körningen avbröts.", en: "The run was aborted." })} />
       ) : null}
       {k?.vilande && pagar(rad) ? (
         // Regel 23: Iris levererar aldrig under beställt antal. Körningen vilar och letar vidare en gång per dygn.
@@ -1221,11 +1222,20 @@ function KordesMed({ rad }: Readonly<{ rad: KorningsRad }>) {
   const upplagg = korningensUpplagg(k.struktur ?? null, (produkt?.upplagg ?? []).map((u) => ({ ...u, last: u.bas !== "eget" })));
   const etik = icpEtiketter(locale);
   const o = k.overrides ?? null;
+  // Namnet körningen bär (granskningen av P6) står direkt; utan det säger raden att listan hämtas, aldrig tomt.
+  const produktnamn =
+    produkt === undefined
+      ? k.produkt_namn || text({ sv: "Hämtar", en: "Loading" })
+      : produkt
+        ? produkt.namn
+        : k.produkt_namn
+          ? text({ sv: `${k.produkt_namn}, finns inte längre`, en: `${k.produkt_namn}, no longer exists` })
+          : text({ sv: "En produkt som inte finns längre", en: "A product that no longer exists" });
   const rader: [string, string][] = [
     [text({ sv: "Beställt", en: "Ordered" }), k.mal === 1 ? text({ sv: "1 lead", en: "1 lead" }) : text({ sv: `${k.mal} leads`, en: `${k.mal} leads` })],
     [text({ sv: "Omfattning", en: "Scope" }), k.scope === "research_and_draft" ? text({ sv: "Research och utkast", en: "Research and drafts" }) : text({ sv: "Bara research", en: "Research only" })],
     ...(produktId
-      ? ([[text({ sv: "Produkt", en: "Product" }), produkt === undefined ? "" : produkt ? produkt.namn : text({ sv: "En produkt som inte finns längre", en: "A product that no longer exists" })]] as [string, string][])
+      ? ([[text({ sv: "Produkt", en: "Product" }), produktnamn]] as [string, string][])
       : []),
     ...(k.scope === "research_and_draft"
       ? ([

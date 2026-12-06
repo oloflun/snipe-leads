@@ -14,6 +14,21 @@ const id = (v: string) => encodeURIComponent(v);
 const json = (method: string, kropp: unknown): RequestInit => ({ method, body: JSON.stringify(kropp) });
 
 /** De aktiva produkterna; med `arkiverade` också de arkiverade (en körning kan ha gällt en sådan). */
+/**
+ * Automationens sparade upplägg (Iris inställningar › Automation): "a" eller "b" när kunden valt ett
+ * uttryckligen, annars null. Testvyn säger då att de automatiska leaden går förbi testet
+ * (granskningen av P6, T1). Ett läsfel ger null: raden är en upplysning.
+ */
+export async function hamtaAutomationsval(): Promise<"a" | "b" | null> {
+  try {
+    const k = await irisAnrop<{ automation?: { struktur?: string | null } | null }>("/leads/config");
+    const v = k?.automation?.struktur;
+    return v === "a" || v === "b" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export const hamtaProdukter = (arkiverade = false) => irisAnrop<Produktlista>(arkiverade ? "/leads/produkter?arkiverade=true" : "/leads/produkter");
 export const hamtaProdukt = (produktId: string) => irisAnrop<Produkt>(`/leads/produkter/${id(produktId)}`);
 

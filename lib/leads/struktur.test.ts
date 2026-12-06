@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arStrukturB, lasUpplaggsval, sparaUpplaggsval } from "./struktur.ts";
+import * as struktur from "./struktur.ts";
+
+const { arStrukturB } = struktur;
 
 test("ett B-mejl känns igen, med och utan hälsning och hälsningsfras", () => {
   assert.equal(
@@ -39,31 +41,10 @@ test("signaturens namnrad räknas inte in i brödtexten", () => {
   assert.equal(arStrukturB("Hej Karin,\n\nVi hör av oss nästa vecka.\n\nVänliga hälsningar,\nAnna, Hjärtsäker AB"), false);
 });
 
-// Planen P6: valet i Snajp CRM har en egen nyckel, så att det gamla A-valet inte tar över produktens upplägg.
-function medLagring(start: Record<string, string>): Map<string, string> {
-  const m = new Map(Object.entries(start));
-  (globalThis as { window?: unknown }).window = {
-    localStorage: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
-  };
-  return m;
-}
-
-test("upplaggsvalet är produktens som standard, också när den gamla nyckeln bär A", () => {
-  delete (globalThis as { window?: unknown }).window;
-  assert.equal(lasUpplaggsval(), "produkt");
-  medLagring({ "snajp:leads-struktur": "a" });
-  assert.equal(lasUpplaggsval(), "produkt");
-  medLagring({ "snajp:leads-upplagg": "nonsens" });
-  assert.equal(lasUpplaggsval(), "produkt");
-  delete (globalThis as { window?: unknown }).window;
-});
-
-test("ett uttryckligt A eller B minns under den nya nyckeln", () => {
-  const m = medLagring({});
-  sparaUpplaggsval("b");
-  assert.equal(m.get("snajp:leads-upplagg"), "b");
-  assert.equal(lasUpplaggsval(), "b");
-  sparaUpplaggsval("produkt");
-  assert.equal(lasUpplaggsval(), "produkt");
-  delete (globalThis as { window?: unknown }).window;
+// Granskningen av P6 (M2): valet vid Skapa utkast och Skriv om minns inte mellan
+// sessioner. Ett minnet A gick före produktens test för varje följande lead.
+test("upplaggsvalet börjar alltid på produktens upplägg och minns ingenting", () => {
+  assert.equal(struktur.STANDARDVAL, "produkt");
+  assert.equal("lasUpplaggsval" in struktur, false);
+  assert.equal("sparaUpplaggsval" in struktur, false);
 });

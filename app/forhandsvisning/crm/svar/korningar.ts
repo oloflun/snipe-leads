@@ -19,6 +19,13 @@ import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
 import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
 import { RADER, framat, type Rad } from "./iris";
+
+/** Produkternas namn i svar/produkter.ts: körningen bär namnet som servern gör (granskningen av P6, S5). */
+const PRODUKTNAMN: Record<string, string> = {
+  "00000000-0000-4000-e500-000000000001": "Företagsväxel",
+  "00000000-0000-4000-e500-000000000002": "Mobilabonnemang",
+  "00000000-0000-4000-e500-000000000003": "Larmtelefon"
+};
 import { nyaKorningsrader } from "./korningsbolag";
 
 type Tratt = { namn: string; steg: string; skal: string; belagg?: string | null };
@@ -130,7 +137,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ autopilot: true, produkt_id: "00000000-0000-4000-e500-000000000001", struktur: null, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, produkt_id: "00000000-0000-4000-e500-000000000001", produkt_namn: "Företagsväxel", struktur: null, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -155,6 +162,7 @@ const LIGGAREN: Liggarrad[] = [
     korning: korning({
       // Körningen för Företagsväxeln (svar/produkter.ts), skriven i det låsta upplägget A.
       produkt_id: "00000000-0000-4000-e500-000000000001",
+      produkt_namn: "Företagsväxel",
       mal: 5,
       levererade: 5,
       undersokta: 18,
@@ -201,6 +209,7 @@ const LIGGAREN: Liggarrad[] = [
     created_at: iso(200),
     updated_at: iso(199),
     completed_at: iso(199),
+    // Städarens besked (jobs/stadare.py:HANGFEL_JOBB). Ytan visar det på läsarens språk (korning.ts:felText).
     error: "Körningen avbröts innan den blev klar, troligen av en omstart hos oss, och har markerats som misslyckad. Kör om den.",
     korning: korning({ mal: 4, levererade: 0, undersokta: 2, rundor: 1, tratt: tratt(2, 8) })
   },
@@ -390,7 +399,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
       } else {
         // Planen P6: `struktur` är a, b, ett uppläggs id eller utelämnad (produkten avgör), och `produkt_id` följer med.
         const struktur = typeof kropp.struktur === "string" && kropp.struktur && kropp.struktur !== "produkt" ? kropp.struktur : null;
-        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur, produkt_id: typeof kropp.produkt_id === "string" ? kropp.produkt_id : null, overrides: o, undersokta: 0, jobs: [] });
+        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur, produkt_id: typeof kropp.produkt_id === "string" ? kropp.produkt_id : null, produkt_namn: typeof kropp.produkt_id === "string" ? (PRODUKTNAMN[kropp.produkt_id] ?? null) : null, overrides: o, undersokta: 0, jobs: [] });
         JOBB.set(id, {
           klart: Date.now() + 6000,
           result: () => ({ korning: k, jobs: [] }),

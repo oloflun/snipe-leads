@@ -15,6 +15,8 @@
  * bara här. Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
 
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
 
@@ -125,13 +127,19 @@ function signatur() {
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "aktiv" && typeof v === "string" && v.trim() && !(k === "logotyp_url" && !v.startsWith("https://"))));
 }
 
+/** `?automationsval=a|b` i förhandsvisningen: automationen har ett sparat A eller B (testvyns rad, granskningen av P6, T1). */
+function automation() {
+  const val = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("automationsval");
+  return val === "a" || val === "b" ? { ...KONFIG.automation, struktur: val } : KONFIG.automation;
+}
+
 function svarskonfig() {
   return {
     autonomy: KONFIG.autonomy,
     autonomy_description: BESKRIVNING[KONFIG.autonomy],
     icp: KONFIG.icp,
     eskalering: KONFIG.eskalering,
-    automation: KONFIG.automation,
+    automation: automation(),
     crm_synk: KONFIG.crm_synk,
     signatur: signatur(),
     moten: KONFIG.moten

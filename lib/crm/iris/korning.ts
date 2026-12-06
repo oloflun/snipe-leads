@@ -57,6 +57,8 @@ export type Korning = {
   struktur?: string | null;
   /** Produkten körningen beställdes för. Null när Iris valde produkt per bolag. */
   produkt_id?: string | null;
+  /** Produktens namn när körningen startade (granskningen av P6, S5). Saknas i en äldre körning. */
+  produkt_namn?: string | null;
   overrides?: Overskrivningar | null;
   is_test?: boolean;
   /** `lista` för en Skapa utkast-körning ur en lista: den går inte att fortsätta (leads.py:_kan_fortsatta). */
@@ -214,16 +216,20 @@ export const LAGE: Record<Lage, { namn: Localized; badge: "yellow" | "neutral" |
 
 /**
  * Körningens typ (LK-021). Ett uttryckligt A eller B syns, så att det går att följa vilka utkast som
- * skrevs i vilket. Sedan planen P6 avgör produkten upplägget när inget valts: då står bara typen.
+ * skrevs i vilket. Sedan planen P6 avgör produkten upplägget när inget valts, och en körning för en
+ * produkt bär produktens namn från servern (granskningen av P6, S5), också i Pågår och efter en
+ * omladdning. En körning utan namnet (startad före rättningen) säger att den gäller en produkt.
  */
 export function korningsTyp(rad: KorningsRad): Localized {
   if (rad.scope === "lista") return { sv: "Leadslista", en: "Lead list" };
   if (!rad.korning) return { sv: "Egna bolag", en: "Own companies" };
-  if (rad.korning.kalla === "lista") return { sv: "Utkast ur en lista", en: "Drafts from a list" };
-  if (rad.korning.scope !== "research_and_draft") return { sv: "Research", en: "Research" };
-  if (rad.korning.struktur === "a") return { sv: "Research och utkast, A", en: "Research and drafts, A" };
-  if (rad.korning.struktur === "b") return { sv: "Research och utkast, B", en: "Research and drafts, B" };
-  return { sv: "Research och utkast", en: "Research and drafts" };
+  const k = rad.korning;
+  if (k.kalla === "lista") return { sv: "Utkast ur en lista", en: "Drafts from a list" };
+  const bas: Localized = k.scope !== "research_and_draft" ? { sv: "Research", en: "Research" } : { sv: "Research och utkast", en: "Research and drafts" };
+  const struktur = k.scope === "research_and_draft" && (k.struktur === "a" || k.struktur === "b") ? `, ${k.struktur.toUpperCase()}` : "";
+  if (k.produkt_namn) return { sv: `${bas.sv}${struktur}, ${k.produkt_namn}`, en: `${bas.en}${struktur}, ${k.produkt_namn}` };
+  if (k.produkt_id) return { sv: `${bas.sv}${struktur} för en produkt`, en: `${bas.en}${struktur} for a product` };
+  return { sv: `${bas.sv}${struktur}`, en: `${bas.en}${struktur}` };
 }
 
 /** Motorns slutorsaker i kundens ord (LK-024, app/leads/korning.py:avsluta). */
@@ -268,10 +274,35 @@ export function sammanfattningText(k: { sammanfattning?: string | null; sammanfa
   return text({ sv, en: k.sammanfattning_en || sv });
 }
 
+/**
+ * Backendens kända körningsfel på båda språken (granskningen av P6): städarens besked
+ * (snajp-support/app/jobs/stadare.py:HANGFEL_JOBB) och den avbrutna körningen
+ * (api/leads.py:AVBRUTEN_KORNING). Övriga fel bär backenden bara på svenska; de visas som de är.
+ */
+const KANDA_FEL: readonly { borjan: string; text: Localized }[] = [
+  {
+    borjan: "Körningen avbröts innan den blev klar",
+    text: {
+      sv: "Körningen avbröts innan den blev klar, troligen av en omstart hos oss, och har markerats som misslyckad. Kör om den.",
+      en: "The run stopped before it finished, probably because of a restart on our side, and has been marked as failed. Run it again."
+    }
+  },
+  {
+    borjan: "Körningen avbröts innan researchen startade",
+    text: { sv: "Körningen avbröts innan researchen startade.", en: "The run stopped before the research started." }
+  }
+];
+
+/** Körningens fel på läsarens språk när det är ett känt fel, annars som backenden skrev det. */
+export function felText(fel: string, text: (l: Localized) => string): string {
+  const kant = KANDA_FEL.find((k) => fel.startsWith(k.borjan));
+  return kant ? text(kant.text) : fel;
+}
+
 /** Utfallet i en mening (LK-023): felet, vilan, sammanfattningen eller vad den gör nu. */
 export function utfallText(rad: KorningsRad, text: (l: Localized) => string): string {
   const k = rad.korning;
-  if (rad.error) return rad.error;
+  if (rad.error) return felText(rad.error, text);
   const vila = vilaText(k, text);
   if (vila) return vila;
   if (k?.klar && k.sammanfattning) return sammanfattningText(k, text);

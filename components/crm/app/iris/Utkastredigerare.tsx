@@ -34,7 +34,7 @@ import {
   type Studioval
 } from "@/lib/crm/iris/utkast";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { lasUpplaggsval, sparaUpplaggsval, type Upplaggsval } from "@/lib/leads/struktur";
+import { STANDARDVAL, type Upplaggsval } from "@/lib/leads/struktur";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Gränserna backenden håller (leads.spara_utkasttext): ämnet 200 tecken, texten 8 000. */
@@ -205,7 +205,8 @@ export function Utkastredigerare({
   godkann?: { etikett?: string; stangt?: string | null; gor: (bekraftatHandlingar: boolean, falt: { amne: string; text: string }) => Promise<Besked | null> };
   /** `etikett` och `titel`: knappens och dialogens ord, när ytan säger något annat än Avvisa (konversationen säger Kassera). */
   avvisa?: { etikett?: string; titel?: string; fraga?: Localized; gor: () => Promise<Besked | null> };
-  skrivOm?: { onskemal: boolean; struktur: boolean; gor: (onskemal: string | null, struktur: Upplaggsval) => Promise<Besked | null> };
+  /** `iTest`: tråden står i ett test, och ett uttryckligt A eller B tar den ur det (granskningen av P6, M2). */
+  skrivOm?: { onskemal: boolean; struktur: boolean; iTest?: boolean; gor: (onskemal: string | null, struktur: Upplaggsval) => Promise<Besked | null> };
   provmejl?: Provmejlmal | null;
   /**
    * Ytans skrivrätt (`useSkrivratt`). Redigeraren lägger själv till `skicka`: kundens utkast
@@ -454,13 +455,13 @@ export function Utkastredigerare({
     );
 
   // ---- Skriv om ------------------------------------------------------------------
-  const startaOmskrivning = () => setOmskrivning({ onskemal: "", struktur: lasUpplaggsval() });
+  // Börjar alltid på produktens upplägg och minns inte mellan sessioner (granskningen av P6, M2).
+  const startaOmskrivning = () => setOmskrivning({ onskemal: "", struktur: STANDARDVAL });
   const skrivOmNu = () =>
     void gor(
       "skriv",
       async () => {
         if (!skrivOm || !omskrivning) return null;
-        sparaUpplaggsval(omskrivning.struktur);
         const ut = await skrivOm.gor(skrivOm.onskemal ? omskrivning.onskemal.trim() || null : null, omskrivning.struktur);
         setOmskrivning(null);
         return ut;
@@ -707,7 +708,11 @@ export function Utkastredigerare({
           </span>
           {skrivOm?.struktur ? (
             <div className="max-w-[320px]">
-              <StrukturVal value={omskrivning.struktur} onChange={(v) => setOmskrivning((o) => (o ? { ...o, struktur: v } : o))} />
+              <StrukturVal
+                value={omskrivning.struktur}
+                onChange={(v) => setOmskrivning((o) => (o ? { ...o, struktur: v } : o))}
+                iTest={skrivOm.iTest}
+              />
             </div>
           ) : null}
           {skrivOm?.onskemal ? (

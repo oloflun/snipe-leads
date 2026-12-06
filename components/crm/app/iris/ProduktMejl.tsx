@@ -25,7 +25,7 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { Kolumnrubrik, Krocklank, Objektikon, Panelkort, Prick, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
-import { andraUpplagg, arkiveraUpplagg, hamtaTestet, hamtaUpplagg, hamtaUpplaggen, sattTeststatus, skapaUpplagg, startaTest, valjStandard, visaExempel } from "@/lib/crm/iris/produktanrop";
+import { andraUpplagg, arkiveraUpplagg, hamtaAutomationsval, hamtaTestet, hamtaUpplagg, hamtaUpplaggen, sattTeststatus, skapaUpplagg, startaTest, valjStandard, visaExempel } from "@/lib/crm/iris/produktanrop";
 import {
   AMNESRADSNAMN,
   AVSLUTSNAMN,
@@ -39,11 +39,14 @@ import {
   armfel,
   delarGiltiga,
   exempelPagar,
+  exempelfel,
   faltAndrade,
   flyttaDel,
+  fyndtext,
   kvarTillUtslag,
   procent,
   testlage,
+  upplaggUtanErbjudande,
   upplaggsnamn,
   vaxlaDel,
   viktandel,
@@ -59,6 +62,7 @@ import {
   type Upplaggsval
 } from "@/lib/crm/iris/produkter";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { sektionsvag } from "@/lib/crm/installningar";
 
 const OKANT: Localized = { sv: "Något gick fel. Försök igen.", en: "Something went wrong. Try again." };
 const felLokal = (e: unknown): Localized => (e instanceof CrmFel ? e.text : OKANT);
@@ -89,8 +93,17 @@ function skrivAdress(andra: Record<string, string | null>) {
  * - **Testet:** två till fyra armar (ett upplägg, ett erbjudande om kunden vill, en vikt).
  *   Ledaren och p-värdet räknas av backenden; vyn säger för tidigt att säga tills dess.
  */
-export function ProduktMejl({ produkt, skriv, andrad }: Readonly<{ produkt: Produkt; skriv: Skrivratt; andrad: () => void }>) {
+export function ProduktMejl({ produkt, skriv, andrad, bas = "/dashboard" }: Readonly<{ produkt: Produkt; skriv: Skrivratt; andrad: () => void; bas?: string }>) {
   const { text, locale } = useLocale();
+  // Automationens sparade A eller B går förbi produktens test (T1 till Anton): testvyn säger det.
+  const [automationsval, setAutomationsval] = useState<"a" | "b" | null>(null);
+  useEffect(() => {
+    let levande = true;
+    void hamtaAutomationsval().then((v) => levande && setAutomationsval(v));
+    return () => {
+      levande = false;
+    };
+  }, []);
   const smal = useSmal();
   const params = useSearchParams();
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
@@ -249,6 +262,8 @@ export function ProduktMejl({ produkt, skriv, andrad }: Readonly<{ produkt: Prod
         }}
         hamtaOm={() => void hamta()}
         oppna={oppna}
+        automationsval={automationsval}
+        automationsvag={`${sektionsvag(bas, "iris")}?flik=automation`}
       />
 
       {oppen ? (
@@ -646,7 +661,7 @@ function Provet({ exempel, skriv, skal, upptagen, starta }: Readonly<{ exempel: 
             {text({ sv: `Skriver provet mot ${exempel.bolag}. Det tar oftast under en minut, och det står kvar här om du laddar om.`, en: `Writing the sample for ${exempel.bolag}. It usually takes less than a minute, and it stays here if you reload.` })}
           </p>
         ) : exempel.status === "fel" ? (
-          <Banner status="error" container="card" title={text({ sv: "Provet gick inte att skriva", en: "The sample could not be written" })} description={text({ sv: `Felet var ${exempel.fel ?? "okänt"}. Försök igen om en stund.`, en: `The error was ${exempel.fel ?? "unknown"}. Try again in a while.` })} />
+          <Banner status="error" container="card" title={text({ sv: "Provet gick inte att skriva", en: "The sample could not be written" })} description={`${text(exempelfel(exempel.fel))} ${text({ sv: "Försök igen om en stund.", en: "Try again in a while." })}`} />
         ) : exempel.status === "avbrutet" ? (
           <Banner status="warning" container="card" title={text({ sv: "Provet blev aldrig klart", en: "The sample never finished" })} description={text({ sv: "Det stod som pågående i över fem minuter. Skriv ett nytt prov.", en: "It was in progress for more than five minutes. Write a new sample." })} />
         ) : (
@@ -662,8 +677,9 @@ function Provet({ exempel, skriv, skal, upptagen, starta }: Readonly<{ exempel: 
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-[0.8125rem] text-ink2">
                   {exempel.fynd.map((f, i) => (
                     <li key={`${f.kod}-${i}`}>
-                      {f.kod === "stoppat" ? text({ sv: "Ett riktigt utkast hade gått till en människa: ", en: "A real draft would have gone to a person: " }) : null}
-                      {f.beskrivning}
+                      {/* På engelska säger fyndets egen text redan att utkastet hade stoppats. */}
+                      {f.kod === "stoppat" && locale !== "en" ? text({ sv: "Ett riktigt utkast hade gått till en människa: ", en: "" }) : null}
+                      {fyndtext(f, locale)}
                     </li>
                   ))}
                 </ul>
@@ -691,8 +707,21 @@ function Testdel({
   skriv,
   uppdaterat,
   hamtaOm,
-  oppna
-}: Readonly<{ produkt: Produkt; lista: Upplaggslista; svar: Testsvar; skriv: Skrivratt; uppdaterat: (t: Testsvar) => void; hamtaOm: () => void; oppna: (id: string) => void }>) {
+  oppna,
+  automationsval,
+  automationsvag
+}: Readonly<{
+  produkt: Produkt;
+  lista: Upplaggslista;
+  svar: Testsvar;
+  skriv: Skrivratt;
+  uppdaterat: (t: Testsvar) => void;
+  hamtaOm: () => void;
+  oppna: (id: string) => void;
+  /** Automationens sparade A eller B, eller null när automationen låter produkten avgöra. */
+  automationsval: "a" | "b" | null;
+  automationsvag: string;
+}>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
@@ -763,6 +792,18 @@ function Testdel({
     >
       <div className="flex flex-col gap-4">
         {fel ? <Banner status="error" container="card" title={fel} /> : null}
+        {automationsval ? (
+          // T1 till Anton: inget skrivs om, men testvyn säger vad som går förbi testet.
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[0.875rem] text-ink2">
+            <span>
+              {text({
+                sv: `Automationen skriver i ${automationsval.toUpperCase()} tills ni trycker Låt produkten avgöra. De leaden räknas inte i testet.`,
+                en: `The automation writes in ${automationsval.toUpperCase()} until you press Let the product decide. Those leads are not counted in the test.`
+              })}
+            </span>
+            <Krocklank etikett={text({ sv: "Till automationen", en: "To the automation" })} href={automationsvag} />
+          </p>
+        ) : null}
         {!test ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="max-w-[70ch] text-[0.875rem] text-ink2">
@@ -902,7 +943,7 @@ function NyttTest({
   ]);
   const [startar, setStartar] = useState(false);
   const [fel, setFel] = useState<string | null>(null);
-  const regelfel = armfel(armar, svar.min_armar, svar.max_armar);
+  const regelfel = armfel(armar, svar.min_armar, svar.max_armar, upplaggUtanErbjudande(valbara));
   const satt = (i: number, andring: Partial<Armval>) => setArmar((a) => a.map((x, j) => (j === i ? { ...x, ...andring } : x)));
   const INGET = "__inget__";
 
@@ -934,7 +975,20 @@ function NyttTest({
             <form id="crm-nytt-test" noValidate onSubmit={(e) => void starta(e)} className="flex flex-col gap-4">
               <ol className="flex flex-col gap-3">
                 {armar.map((a, i) => (
-                  <li key={i} className="crm-kallkort grid grid-cols-1 items-start gap-3 rounded-[16px] p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.4fr)_auto]">
+                  <li key={i} className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4">
+                    {/* Armens huvudrad bär papperskorgen, som segmentlistan: på mobil hamnar den inte på en egen rad. */}
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-[0.8125rem] font-semibold tabular-nums text-ink-muted">{text({ sv: `Arm ${i + 1}`, en: `Arm ${i + 1}` })}</span>
+                      <IconButton
+                        label={text({ sv: `Ta bort arm ${i + 1}`, en: `Remove arm ${i + 1}` })}
+                        icon={<Icon icon={Trash2} size="sm" />}
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={armar.length <= svar.min_armar}
+                        onClick={() => setArmar((x) => x.filter((_, j) => j !== i))}
+                      />
+                    </span>
+                    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.4fr)]">
                     <Selector
                       label={text({ sv: `Arm ${i + 1}, upplägg`, en: `Arm ${i + 1}, format` })}
                       value={a.upplagg_id}
@@ -964,16 +1018,7 @@ function NyttTest({
                         {text({ sv: `${viktandel(armar, i)} % av nya leads`, en: `${viktandel(armar, i)} % of new leads` })}
                       </span>
                     </div>
-                    <span className="sm:pt-7">
-                      <IconButton
-                        label={text({ sv: `Ta bort arm ${i + 1}`, en: `Remove arm ${i + 1}` })}
-                        icon={<Icon icon={Trash2} size="sm" />}
-                        variant="ghost"
-                        size="sm"
-                        isDisabled={armar.length <= svar.min_armar}
-                        onClick={() => setArmar((x) => x.filter((_, j) => j !== i))}
-                      />
-                    </span>
+                    </div>
                   </li>
                 ))}
               </ol>

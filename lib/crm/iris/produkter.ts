@@ -125,9 +125,27 @@ export type Exempel = {
   bolag: string;
   amne: string;
   text: string;
-  fynd: { kod: string; beskrivning: string }[];
+  /** `beskrivning` är stilkontrollens svenska mening, `beskrivning_en` samma sak på engelska ur koden. */
+  fynd: { kod: string; beskrivning: string; beskrivning_en?: string }[];
+  /** En kod (upplaggsexempel.FELKODER), aldrig felklassens namn. */
   fel: string | null;
 };
+
+/** Felet när provet inte gick att skriva. Ett okänt eller äldre värde läses som okänt. */
+export const EXEMPELFEL: Record<"tidsgrans" | "leverantor" | "okant", Localized> = {
+  tidsgrans: { sv: "Modellen svarade inte i tid.", en: "The model did not answer in time." },
+  leverantor: { sv: "Modelleverantören svarade med ett fel.", en: "The model provider answered with an error." },
+  okant: { sv: "Något gick fel när provet skrevs.", en: "Something went wrong while the sample was written." }
+};
+export function exempelfel(kod: string | null | undefined): Localized {
+  return kod === "tidsgrans" || kod === "leverantor" ? EXEMPELFEL[kod] : EXEMPELFEL.okant;
+}
+
+/** Fyndets text på användarens språk. Ett fynd utan engelsk text får en allmän mening, aldrig den svenska. */
+export function fyndtext(f: Exempel["fynd"][number], locale: string): string {
+  if (locale === "en") return f.beskrivning_en || "The style check made a note on the email.";
+  return f.beskrivning;
+}
 
 export type Upplagg = {
   id: string;
@@ -312,16 +330,34 @@ export const MAX_VIKT = 10;
 
 /**
  * Går armarna att starta? Samma regler som backenden (upplaggstest.validera_armar):
- * två till fyra, vikt 1 till 10, ett upplägg i varje, och ingen arm två gånger.
- * Svarar med skälet, eller null.
+ * två till fyra, vikt 1 till 10, ett upplägg i varje, ingen arm med erbjudande i ett
+ * upplägg som har delen Erbjudande avslagen (`utanErbjudande`, uppläggens id), och
+ * ingen arm två gånger. Svarar med skälet, eller null.
  */
-export function armfel(armar: readonly Armval[], min = 2, max = 4): Localized | null {
+export function armfel(
+  armar: readonly Armval[],
+  min = 2,
+  max = 4,
+  utanErbjudande: ReadonlySet<string> = new Set()
+): Localized | null {
   if (armar.length < min || armar.length > max) return { sv: `Ett test har ${min} till ${max} armar.`, en: `A test has ${min} to ${max} arms.` };
   if (armar.some((a) => !a.upplagg_id)) return { sv: "Välj ett upplägg för varje arm.", en: "Choose a format for every arm." };
   if (armar.some((a) => !Number.isInteger(a.vikt) || a.vikt < MIN_VIKT || a.vikt > MAX_VIKT)) return { sv: `Vikten är ${MIN_VIKT} till ${MAX_VIKT}.`, en: `The weight is ${MIN_VIKT} to ${MAX_VIKT}.` };
+  if (armar.some((a) => a.erbjudande && utanErbjudande.has(a.upplagg_id)))
+    return {
+      sv: "Ett upplägg har delen Erbjudande avslagen, så armens erbjudande hamnar aldrig i mejlet. Slå på delen i upplägget eller välj Iris väljer som vanligt.",
+      en: "A format has the Offer part turned off, so the arm's offer never reaches the email. Turn the part on in the format or choose Iris chooses as usual."
+    };
   const sedda = new Set(armar.map((a) => `${a.upplagg_id}|${a.erbjudande ?? ""}`));
   if (sedda.size !== armar.length) return { sv: "Två armar är likadana. Byt upplägg eller erbjudande i den ena, annars mäter testet slumpen.", en: "Two arms are the same. Change the format or the offer in one of them, otherwise the test measures chance." };
   return null;
+}
+
+/** Uppläggen där ett erbjudande aldrig hamnar i mejlet: egna med delen Erbjudande avslagen. */
+export function upplaggUtanErbjudande(upplagg: readonly Pick<Upplagg, "id" | "bas" | "falt">[]): Set<string> {
+  return new Set(
+    upplagg.filter((u) => u.bas === "eget" && !(u.falt?.delar ?? []).some((d) => d.del === "erbjudande" && d.pa)).map((u) => u.id)
+  );
 }
 
 /** Armens andel av de nya leadsen, i hela procent, efter vikten. */

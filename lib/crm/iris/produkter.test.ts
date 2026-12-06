@@ -12,14 +12,17 @@ import {
   STANDARDFALT,
   armfel,
   delarGiltiga,
+  exempelfel,
   faltAndrade,
   flikUr,
   flyttaDel,
+  fyndtext,
   korningensUpplagg,
   kvarTillUtslag,
   landning,
   produktvag,
   testlage,
+  upplaggUtanErbjudande,
   upplaggsnamn,
   vaxlaDel,
   viktandel
@@ -125,4 +128,36 @@ test("körningens upplägg: a, b, ett uppläggs id, eller produkten avgör", () 
   assert.equal(korningensUpplagg("b")?.sv, "B, kort och rakt på");
   assert.equal(korningensUpplagg("u1", upplagg)?.sv, "Kort med fråga");
   assert.equal(korningensUpplagg("u-okand", upplagg)?.en, "A format of your own");
+});
+
+test("en arm med erbjudande kräver ett upplägg som bär delen Erbjudande", () => {
+  // Granskningen av P6 (S3): samma regel som upplaggstest.validera_armar.
+  const utan = { upplagg_id: "u-utan", erbjudande: null, vikt: 1 };
+  const med = { upplagg_id: "u-a", erbjudande: "pilot", vikt: 1 };
+  const saknar = new Set(["u-utan"]);
+  assert.equal(armfel([utan, med], 2, 4, saknar), null);
+  const fel = armfel([{ ...utan, erbjudande: "pilot" }, med], 2, 4, saknar);
+  assert.ok(fel?.sv.includes("Erbjudande") && fel.en.includes("Offer"));
+  assert.equal(armfel([{ ...utan, erbjudande: "pilot" }, med]), null, "utan listan prövas regeln inte");
+});
+
+test("uppläggen utan delen Erbjudande är de egna där delen är avslagen", () => {
+  const delar = (pa: boolean) => ({ delar: [{ del: "ingang", pa: true }, { del: "erbjudande", pa }] });
+  const ids = upplaggUtanErbjudande([
+    { id: "a", bas: "a", falt: null },
+    { id: "med", bas: "eget", falt: delar(true) as never },
+    { id: "utan", bas: "eget", falt: delar(false) as never }
+  ]);
+  assert.deepEqual([...ids], ["utan"]);
+});
+
+test("provets fynd och fel visas på användarens språk", () => {
+  // Granskningen av P6 (S4): aldrig den svenska meningen i engelsk vy, aldrig felklassens namn.
+  const f = { kod: "utropstecken", beskrivning: "Stil: utropstecken", beskrivning_en: "The email has an exclamation mark." };
+  assert.equal(fyndtext(f, "sv"), "Stil: utropstecken");
+  assert.equal(fyndtext(f, "en"), "The email has an exclamation mark.");
+  assert.ok(!/[åäö]/i.test(fyndtext({ kod: "x", beskrivning: "Stil: något" }, "en")));
+  assert.equal(exempelfel("tidsgrans").en, "The model did not answer in time.");
+  assert.deepEqual(exempelfel("RuntimeError"), exempelfel("okant"));
+  assert.deepEqual(exempelfel(null), exempelfel("okant"));
 });

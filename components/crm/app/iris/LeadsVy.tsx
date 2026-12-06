@@ -432,10 +432,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[] } | null>(null);
   const [bekraftas, setBekraftas] = useState<Bekraftas | null>(null);
   const [flyttaProv, setFlyttaProv] = useState(false);
+  // Börjar alltid på produktens upplägg och minns inte mellan sessioner (granskningen av P6, M2).
   const [struktur, setStruktur] = useState<"produkt" | "a" | "b">("produkt");
-  useEffect(() => {
-    void import("@/lib/leads/struktur").then((m) => setStruktur(m.lasUpplaggsval()));
-  }, []);
 
   const valt = useMemo(() => urval.filter((p) => valda.has(p.id)), [urval, valda]);
 
@@ -1140,16 +1138,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     ) : null;
 
   // Utkastets upplägg vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074, planen P6): produktens som
-  // standard, A eller B uttryckligen. Minns per webbläsare.
-  const strukturval = (
-    <StrukturVal
-      value={struktur}
-      onChange={(v) => {
-        setStruktur(v);
-        void import("@/lib/leads/struktur").then((m) => m.sparaUpplaggsval(v));
-      }}
-    />
-  );
+  // standard, A eller B uttryckligen. Några av de valda kan stå i ett test, och ett uttryckligt val tar dem ur det.
+  const strukturval = <StrukturVal value={struktur} onChange={setStruktur} iTest="kanske" />;
 
   // ---- Bekräftelsen (LR-057) ---------------------------------------------------------
   const bekr = (() => {

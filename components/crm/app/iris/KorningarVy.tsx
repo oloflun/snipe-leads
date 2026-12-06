@@ -21,7 +21,7 @@ import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, 
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
-import { LAGE, arbetar, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
+import { LAGE, arbetar, felText, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
 
@@ -228,7 +228,7 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
           }
           if (!aktuell()) return;
           if (!svar) return slut({ fas: "fel", s, fel: text({ sv: "Körningen tog för lång tid.", en: "The run took too long." }) });
-          if (svar.status === "failed") return slut({ fas: "fel", s, fel: svar.error ?? text({ sv: "Sökningen hittade inga bolag.", en: "The search found no companies." }) });
+          if (svar.status === "failed") return slut({ fas: "fel", s, fel: svar.error ? felText(svar.error, text) : text({ sv: "Sökningen hittade inga bolag.", en: "The search found no companies." }) });
           if (svar.result?.korning) return slut({ fas: "igang", s });
           barn = (svar.result?.jobs ?? []).map((j) => j.job_id);
           if (!barn.length) return slut({ fas: "fel", s, fel: text({ sv: "Inga bolag matchade målgruppen. Prova en bredare sökning.", en: "No companies matched the target group. Try a broader search." }) });

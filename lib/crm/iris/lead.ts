@@ -81,6 +81,8 @@ export type LeadSvar = { prospect: LeadPost; sources: string[] };
 export type Utkastsvar = {
   utkast: { id: string | null; subject: string | null; body: string; brodtext: string | null; svans: string | null } | null;
   thread_id?: string | null;
+  /** Tråden står i ett test som inte är avslutat: ett uttryckligt A eller B vid Skriv om tar den ur testet. */
+  i_test?: boolean;
   /** Kundens signatur med logotypen, så att utkastet visas som mottagaren ser det (lib/crm/iris/utkast.ts). */
   signatur?: Signatur | null;
 } & Utkastfalt;

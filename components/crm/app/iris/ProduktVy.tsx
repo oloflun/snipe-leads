@@ -160,7 +160,7 @@ export function ProduktVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
           ) : flik === "malgrupp" ? (
             <MalgruppFlik produkt={produkt} skriv={skriv} sparad={setProdukt} />
           ) : flik === "mejl" ? (
-            produkt.id ? <ProduktMejl produkt={produkt} skriv={skriv} andrad={() => void hamta()} /> : null
+            produkt.id ? <ProduktMejl produkt={produkt} skriv={skriv} andrad={() => void hamta()} bas={bas} /> : null
           ) : (
             <KorningarFlik produkt={produkt} bas={bas} skriv={skriv} />
           )}
@@ -322,7 +322,20 @@ function OversiktFlik({ produkt, skriv, sparad, visaMejl }: Readonly<{ produkt: 
             ) : null}
             <ol className="flex flex-col gap-3">
               {lankar.map((l, i) => (
-                <li key={l.nr} className="crm-kallkort grid grid-cols-1 items-start gap-3 rounded-[16px] p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+                <li key={l.nr} className="crm-kallkort flex flex-col gap-3 rounded-[16px] p-4">
+                  {/* Länkens huvudrad bär papperskorgen, som segmentlistan: på mobil hamnar den inte på en egen rad. */}
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[0.8125rem] font-semibold tabular-nums text-ink-muted">{text({ sv: `Länk ${i + 1}`, en: `Link ${i + 1}` })}</span>
+                    <IconButton
+                      label={text({ sv: `Ta bort länk ${i + 1}`, en: `Remove link ${i + 1}` })}
+                      icon={<Icon icon={Trash2} size="sm" />}
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={las}
+                      onClick={() => setLankar((x) => x.filter((y) => y.nr !== l.nr))}
+                    />
+                  </span>
+                  <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                   <TextInput
                     label={text({ sv: "Etikett", en: "Label" })}
                     value={l.etikett}
@@ -343,16 +356,7 @@ function OversiktFlik({ produkt, skriv, sparad, visaMejl }: Readonly<{ produkt: 
                     isDisabled={las}
                     status={lankfel[l.nr] ? { type: "error", message: lankfel[l.nr] } : undefined}
                   />
-                  <span className="sm:pt-7">
-                    <IconButton
-                      label={text({ sv: `Ta bort länk ${i + 1}`, en: `Remove link ${i + 1}` })}
-                      icon={<Icon icon={Trash2} size="sm" />}
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={las}
-                      onClick={() => setLankar((x) => x.filter((y) => y.nr !== l.nr))}
-                    />
-                  </span>
+                  </div>
                 </li>
               ))}
             </ol>

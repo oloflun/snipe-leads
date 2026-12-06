@@ -26,7 +26,7 @@ type Lank = { etikett: string; url: string };
 type Malgrupp = { segment: { bransch: string; varfor: string }[]; offentlig_sektor: boolean };
 type Produktrad = { id: string; namn: string; nytta: string; instruktion: string; lankar: Lank[]; malgrupp: Malgrupp; avsandare_id: null; ordning: number; arkiverad: boolean; created_at: string; updated_at: string };
 type Falt = { langd: string; oppning: string; delar: { del: string; pa: boolean }[]; avslut: string; amnesrad: string; instruktion: string; forebild: string };
-type Exempel = { status: "pagar" | "klar" | "fel" | "avbrutet"; startad_at: string | null; klar_at: string | null; bolag: string; amne: string; text: string; fynd: { kod: string; beskrivning: string }[]; fel: string | null };
+type Exempel = { status: "pagar" | "klar" | "fel" | "avbrutet"; startad_at: string | null; klar_at: string | null; bolag: string; amne: string; text: string; fynd: { kod: string; beskrivning: string; beskrivning_en?: string }[]; fel: string | null };
 type Upplaggsrad = { id: string; produkt_id: string; namn: string; bas: "a" | "b" | "eget"; last: boolean; standard: boolean; arkiverad: boolean; falt: Falt | null; exempel: Exempel | null; created_at: string; updated_at: string };
 type Arm = { nyckel: string; upplagg_id: string; erbjudande: string | null; vikt: number };
 type Testrad = { id: string; produkt_id: string; status: "aktivt" | "pausat" | "avslutat"; armar: Arm[]; created_at: string; avslutat_at: string | null };
@@ -94,7 +94,7 @@ function lasta(produktId: string, standard: "a" | "b"): Upplaggsrad[] {
 function exempelI(lage: string | null): Exempel {
   const bolag = "Låtsasbygget i Norr AB";
   if (lage === "pagar") return { status: "pagar", startad_at: new Date().toISOString(), klar_at: null, bolag, amne: "", text: "", fynd: [], fel: null };
-  if (lage === "fel") return { status: "fel", startad_at: iso(0.2), klar_at: iso(0.19), bolag, amne: "", text: "", fynd: [], fel: "TimeoutError" };
+  if (lage === "fel") return { status: "fel", startad_at: iso(0.2), klar_at: iso(0.19), bolag, amne: "", text: "", fynd: [], fel: "tidsgrans" };
   return {
     status: "klar",
     startad_at: iso(3),
@@ -103,7 +103,7 @@ function exempelI(lage: string | null): Exempel {
     amne: "Samtalen när ni är ute på bygget?",
     text:
       "Hej Kim,\n\nNi bygger om kök och badrum i Umeå, och de flesta av era kunder ringer medan ni står på ett jobb.\n\nVi kopplar era samtal till den som är ledig, och det som inte hinns med blir ett sms med namn och nummer. Det tar en kvart att sätta upp.\n\nVore det värt tio minuter nästa vecka att se hur det skulle fungera för er?\n\nVänliga hälsningar,\nKim Exempel",
-    fynd: [{ kod: "lang_mening", beskrivning: "En mening har 31 ord. Taket är 25." }],
+    fynd: [{ kod: "lang_mening", beskrivning: "En mening har 31 ord. Taket är 25.", beskrivning_en: "A sentence is too long." }],
     fel: null
   };
 }
@@ -156,7 +156,8 @@ function bygg() {
       last: false,
       standard: false,
       arkiverad: false,
-      falt: { ...STANDARDFALT, oppning: "handelse" },
+      // Utan delen Erbjudande: en arm med ett erbjudande på det här upplägget nekas (granskningen av P6, S3).
+      falt: { ...STANDARDFALT, oppning: "handelse", delar: STANDARDFALT.delar.map((d) => (d.del === "erbjudande" ? { ...d, pa: false } : d)) },
       exempel: null,
       created_at: iso(200),
       updated_at: iso(200)
