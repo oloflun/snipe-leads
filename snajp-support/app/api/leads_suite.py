@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..crm import sparr as crm_sparr
 from ..leads import crm_synk, samtal, upptagna, webblank
-from .deps import kraev_uuid, require_tenant
+from .deps import finns_inte, kraev_uuid, require_tenant
 from .. import omfang
 
 router = APIRouter()
@@ -343,7 +343,7 @@ async def andra_uppgift(
     kraev_uuid(task_id, "Uppgiften")
     rad = await request.app.state.storage.update_lead_task(tenant["tenant_id"], task_id, klar=payload.klar)
     if not rad:
-        raise HTTPException(status_code=404, detail="Uppgiften finns inte.")
+        raise finns_inte()
     return {"uppgift": rad}
 
 

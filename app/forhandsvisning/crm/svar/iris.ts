@@ -402,7 +402,7 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
   if (uppgift && metod === "PATCH") {
     return vanta(() => {
       const u = UPPGIFTER.find((x) => x.id === uppgift[1]);
-      if (!u) return json({ detail: "Uppgiften finns inte." }, 404);
+      if (!u) return json({ detail: { code: "finns_inte", message: "Not found.", meddelande: "Finns inte." } }, 404);
       u.klar = kropp.klar === true;
       return json({ uppgift: u });
     });

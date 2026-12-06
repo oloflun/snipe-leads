@@ -1156,6 +1156,9 @@ class MemoryStorage:
             return omfang.syns_prospekt(rad)
         if slag == "prospect_id":
             return self._syns_pid(tenant_id, rad.get("prospect_id"))
+        if slag == "valfritt_prospect_id":
+            # En rad utan lead (supportens agentkörning) bär ingen insyn.
+            return rad.get("prospect_id") is None or self._syns_pid(tenant_id, rad.get("prospect_id"))
         if slag == "thread_id":
             return self._syns_trad(tenant_id, rad.get("thread_id"))
         if slag == "korning":
@@ -1406,6 +1409,7 @@ class MemoryStorage:
         self.send_queue.setdefault(tenant_id, []).append(queue_item)
         return {"message": message, "queue_item": queue_item}
 
+    @_omfangsfilter("prospect_id")
     async def kampanjens_poster(self, tenant_id: str, kampanj_id: str) -> list[dict[str, Any]]:
         meddelanden = self.outreach_messages.get(tenant_id, [])
         ut = []
@@ -2037,6 +2041,8 @@ class MemoryStorage:
     async def lankhandelser(
         self, tenant_id: str, *, thread_id: str, slag: str
     ) -> list[dict[str, Any]]:
+        if not self._syns_trad(tenant_id, thread_id):
+            return []
         ut = []
         for d in self.demolankar.values():
             if d["tenant_id"] == tenant_id and d["thread_id"] == thread_id and d.get("slag", "demo") == slag:
@@ -2252,10 +2258,12 @@ class MemoryStorage:
         rad.update(ny)
         return dict(rad)
 
+    @_omfangsfilter("prospect_id")
     async def get_mote(self, tenant_id: str, mote_id: str) -> dict[str, Any] | None:
         rad = next((m for m in self.lead_moten if m["tenant_id"] == tenant_id and m["id"] == mote_id), None)
         return dict(rad) if rad else None
 
+    @_omfangsfilter("prospect_id")
     async def aktivt_mote(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
         rad = next(
             (m for m in self.lead_moten
@@ -2264,6 +2272,7 @@ class MemoryStorage:
         )
         return dict(rad) if rad else None
 
+    @_omfangsfilter("prospect_id")
     async def list_moten(
         self,
         tenant_id: str,
@@ -2514,6 +2523,7 @@ class MemoryStorage:
         self.lead_handelser.append(rad)
         return dict(rad)
 
+    @_omfangsfilter("thread_id")
     async def list_handelser(self, tenant_id: str, *, thread_id: str) -> list[dict[str, Any]]:
         return [
             dict(r) for r in self.lead_handelser
@@ -2527,9 +2537,11 @@ class MemoryStorage:
         return [{**r, "company_name": namn.get(r["prospect_id"])} for r in self._nyast_forst(rader)[:limit]]
 
     async def antal_olasta_notiser(self, tenant_id: str) -> int:
+        # Räkningen följer insynen som list_notiser (granskningen S6).
         return sum(
             1 for r in self.lead_handelser
             if r["tenant_id"] == tenant_id and r["notis"] and r["last_at"] is None
+            and self._syns_pid(tenant_id, r.get("prospect_id"))
         )
 
     async def markera_notiser_lasta(
@@ -2542,6 +2554,8 @@ class MemoryStorage:
             if ids is not None and r["id"] not in ids:
                 continue
             if thread_id is not None and r["thread_id"] != thread_id:
+                continue
+            if not self._syns_pid(tenant_id, r.get("prospect_id")):
                 continue
             r["last_at"] = nu
             antal += 1
@@ -2941,7 +2955,8 @@ class MemoryStorage:
         valda = set(prospect_ids)
         traffar: list[str] = []
         for p in self.prospects.get(tenant_id, []):
-            if p["id"] in valda:
+            # Omfånget i själva uppdateringen (granskningen M3).
+            if p["id"] in valda and omfang.syns_prospekt(p):
                 p["arkiverad_at"] = (p.get("arkiverad_at") or _now()) if arkivera else None
                 traffar.append(p["id"])
         return traffar
@@ -3083,6 +3098,7 @@ class MemoryStorage:
         self.lead_samtal.append(rad)
         return dict(rad)
 
+    @_omfangsfilter("prospect_id")
     async def list_lead_samtal(
         self, tenant_id: str, *, prospect_id: str | None = None
     ) -> list[dict[str, Any]]:
@@ -3092,6 +3108,7 @@ class MemoryStorage:
             if r["tenant_id"] == tenant_id and (prospect_id is None or r["prospect_id"] == prospect_id)
         ]
 
+    @_omfangsfilter("prospect_id")
     async def list_lead_notes(self, tenant_id: str, prospect_id: str) -> list[dict[str, Any]]:
         return [
             dict(r)
@@ -3122,12 +3139,16 @@ class MemoryStorage:
     ) -> dict[str, Any] | None:
         for rad in self.lead_uppgifter:
             if rad["id"] == task_id and rad["tenant_id"] == tenant_id:
+                if not self._syns_pid(tenant_id, rad["prospect_id"]):
+                    # Utanför insynen: samma svar som en uppgift som inte finns (M2).
+                    return None
                 if klar is not None and klar != rad["klar"]:
                     rad["klar"] = klar
                     rad["klar_at"] = _now() if klar else None
                 return dict(rad)
         return None
 
+    @_omfangsfilter("prospect_id")
     async def list_lead_tasks(
         self, tenant_id: str, *, prospect_id: str | None = None, bara_oppna: bool = False
     ) -> list[dict[str, Any]]:
@@ -3141,6 +3162,7 @@ class MemoryStorage:
         rader.sort(key=lambda r: (r["forfaller"] is None, r["forfaller"] or "", r["created_at"]))
         return [dict(r) for r in rader]
 
+    @_omfangsfilter("prospect_id")
     async def list_status_logg(
         self, tenant_id: str, *, prospect_id: str | None = None
     ) -> list[dict[str, Any]]:
@@ -3276,11 +3298,15 @@ class MemoryStorage:
         runs = self.agent_runs.get(tenant_id, [])
         if agent_type:
             runs = [r for r in runs if r["agent_type"] == agent_type]
+        if omfang.aktivt() is not None:
+            # Före taket, som Postgres-frågan (granskningen M2).
+            runs = [r for r in runs if self._syns_rad(tenant_id, r, "valfritt_prospect_id")]
         runs = sorted(runs, key=lambda r: r["created_at"], reverse=True)[:limit]
         if sammandrag:
             return [{k: r.get(k) for k in AGENT_RUN_SAMMANDRAG} for r in runs]
         return runs
 
+    @_omfangsfilter("valfritt_prospect_id")
     async def hamta_agent_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
         return next((r for r in self.agent_runs.get(tenant_id, []) if r["id"] == run_id), None)
 
@@ -3789,6 +3815,7 @@ class MemoryStorage:
         self.lead_list_items.append(rad)
         return dict(rad)
 
+    @_omfangsfilter("valfritt_prospect_id")
     async def list_lead_list_items(
         self, tenant_id: str, list_id: str, *, med_flyttade: bool = False
     ) -> list[dict[str, Any]]:
@@ -3811,6 +3838,7 @@ class MemoryStorage:
             if rad["id"] == list_id:
                 rad["processering"] = json.loads(json.dumps(processering, default=str)) if processering else None
 
+    @_omfangsfilter("mangd_prospekt")
     async def listkopplade_prospekt(self, tenant_id: str) -> set[str]:
         return {
             str(i["prospect_id"]) for i in self.lead_list_items

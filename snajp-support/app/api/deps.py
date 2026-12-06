@@ -140,6 +140,7 @@ _ADRESSENS_ID: tuple[tuple[str, str | None, str], ...] = (
     ("thread_id", None, "trad"),
     ("item_id", "/api/leads/queue/", "ko"),
     ("job_id", "/api/leads/korningar/", "korning"),
+    ("task_id", "/api/leads/uppgifter/", "uppgift"),
 )
 
 
@@ -162,6 +163,9 @@ async def _prova_adressens_id(request: Request, tenant_id: str) -> None:
             rad = await storage.get_outreach_thread(tenant_id, str(varde))
         elif slag == "ko":
             rad = await storage.get_send_queue_item(tenant_id, str(varde))
+        elif slag == "uppgift":
+            # Utan `klar` läser metoden bara uppgiften, filtrerad på insynen.
+            rad = await storage.update_lead_task(tenant_id, str(varde))
         else:
             rad = await storage.get_leads_korning(tenant_id, str(varde), arbetsminne=False)
         if rad is None:
@@ -170,6 +174,12 @@ async def _prova_adressens_id(request: Request, tenant_id: str) -> None:
 
 def _finns_inte() -> HTTPException:
     return _nekad(404, "finns_inte", "Not found.", "Finns inte.")
+
+
+def finns_inte() -> HTTPException:
+    """Samma 404 som adressens id utanför insynen, för vägar som slår upp
+    själva (en rad utanför insynen ska inte gå att skilja från en som saknas)."""
+    return _finns_inte()
 
 
 async def require_crm_nyckel(
