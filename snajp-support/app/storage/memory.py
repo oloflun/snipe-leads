@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Sequence
 
-from .. import kunskapsluckor
+from .. import klocka, kunskapsluckor
 from ..config import (
     DEFAULT_TENANT_ID,
     DEFAULT_TENANT_NAME,
@@ -132,7 +132,10 @@ def _expand_query(tokens: set[str]) -> set[str]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    # Appens klocka, aldrig samma stämpel två gånger (app/klocka.py): Windows
+    # klocka gav svaret och svarsutkastet samma tid, och sändvägen höll då
+    # utkastet som skrivet före svaret.
+    return klocka.nu()
 
 
 #: Statusarna app/leads/svar.py sätter (källa 'kod') när ett svar kommit in;
