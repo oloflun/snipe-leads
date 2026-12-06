@@ -75,7 +75,10 @@ test("insynen: valda produkter kräver minst en, och raden säger vad som gälle
     { id: "p3", namn: "Appen" }
   ];
   assert.deepEqual(insynstext("admin", null, produkter), { sv: "Allt", en: "Everything" });
-  assert.deepEqual(insynstext("saljare", null, produkter), { sv: "Alla produkter", en: "All products" });
+  // Utan rad: ingen insyn, aldrig alla produkter (granskningen S1).
+  assert.deepEqual(insynstext("saljare", null, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("viewer", { produkter: [], tilldelade: false, korIris: false }, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("saljare", { produkter: null, tilldelade: false, korIris: false }, produkter), { sv: "Alla produkter", en: "All products" });
   assert.deepEqual(insynstext("saljare", { produkter: ["p1"], tilldelade: true, korIris: true }, produkter), {
     sv: "Växeln, bara tilldelade, kör Iris",
     en: "Växeln, assigned only, runs Iris"
@@ -150,7 +153,11 @@ test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", 
   const mejlad = kontobesked("ny@exempelbolaget.test är inbjuden och har fått ett mejl med länken.");
   assert.match(mejlad.sv, /skapar sitt konto/);
   assert.match(mejlad.en, /^ny@exempelbolaget\.test is invited and has been emailed the link\./);
-  const omejlad = kontobesked("ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg.");
+  // Inbjudan löses bara in med länkens token (granskningen S3): kvittot lovar inte att adressen räcker.
+  assert.match(mejlad.sv, /genom länken i mejlet/);
+  assert.match(mejlad.en, /through the link in the email/);
+  assert.ok(!/med adressen|with the address/.test(mejlad.sv + mejlad.en), "adressen ensam löser inte in inbjudan");
+  const omejlad = kontobesked("ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.");
   assert.match(omejlad.sv, /mejlet gick inte iväg/);
   assert.match(omejlad.en, /the email was not sent/);
   for (const sv of [

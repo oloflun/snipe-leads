@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { far, rollUr } from "@/lib/auth/roller";
 import type { Roll, Teaminsyn } from "@/lib/crm/konto";
 import { sqlAsUser, withUser } from "@/lib/db";
-import { skickaInbjudan, type Inbjudningsroll } from "@/lib/inbjudan";
+import { nyInbjudningstoken, skickaInbjudan, type Inbjudningsroll } from "@/lib/inbjudan";
 import { glomInsyn } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { getWorkspaceContext } from "@/lib/workspace";
@@ -65,9 +65,14 @@ const NEKAD_BORTTAG = "Bara arbetsytans ägare och admin kan ta bort inbjudninga
 const NEKAD_ANDRING = "Bara arbetsytans ägare och admin kan ändra roller och insyn.";
 const TOM_INSYN = "Välj minst en produkt, eller alla produkter.";
 
+/** Inbjudningsmejl per arbetsyta och dygn (granskningen S3). Prövas i databasen. */
+const INBJUDNINGSTAK = 20;
+const OVER_TAKET = `Arbetsytan har skickat ${INBJUDNINGSTAK} inbjudningar det senaste dygnet. Försök igen i morgon.`;
+
 /** Teamet hanteras av ägare och admin (rolltabellens `team`). Databasen prövar samma sak. */
 function hanterarTeam(context: { profile: { role?: string | null } }): boolean {
-  return far(rollUr(context.profile.role ?? "member"), "team");
+  // En saknad roll är en läsare (granskningen S9); det äldre `member` är admin i tabellen.
+  return far(rollUr(context.profile.role), "team");
 }
 
 /**
@@ -118,6 +123,19 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
     return { success: false, error: NEKAD_INBJUDAN, kod: "roll_saknar_ratt" };
   }
 
+  // Taket före inbjudan: en inbjudan vars mejl inte går kan inte lösas in
+  // (länken bär token). Databasen räknar per arbetsyta och dygn.
+  const tak = await sqlAsUser<{ ok: boolean }>(
+    context.user.id,
+    "select public.rakna_inbjudningsmejl($1::int) as ok",
+    [INBJUDNINGSTAK]
+  );
+  if (tak[0]?.ok === false) {
+    return { success: false, error: OVER_TAKET, kod: "tak" };
+  }
+
+  // Token står bara i mejlets länk; databasen får hashen (granskningen S3).
+  const { token, hash } = nyInbjudningstoken();
   const sparadInsyn = harInsyn(role) ? (giltigInsyn ?? { produkter: null, tilldelade: false, korIris: false }) : null;
   try {
     if (sparadInsyn) {
@@ -125,8 +143,8 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
       await sqlAsUser(
         context.user.id,
         `with inbjudan as (
-           insert into public.workspace_invites (email, workspace_id, role, invited_by)
-           values ($1, $2, $3, $4)
+           insert into public.workspace_invites (email, workspace_id, role, invited_by, token_hash)
+           values ($1, $2, $3, $4, $8)
            returning email, workspace_id
          )
          insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
@@ -141,15 +159,16 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
           context.user.id,
           sparadInsyn.produkter,
           sparadInsyn.tilldelade,
-          role === "saljare" && sparadInsyn.korIris
+          role === "saljare" && sparadInsyn.korIris,
+          hash
         ]
       );
     } else {
       await sqlAsUser(
         context.user.id,
-        `insert into public.workspace_invites (email, workspace_id, role, invited_by)
-         values ($1, $2, $3, $4)`,
-        [normalized, context.workspace.id, role, context.user.id]
+        `insert into public.workspace_invites (email, workspace_id, role, invited_by, token_hash)
+         values ($1, $2, $3, $4, $5)`,
+        [normalized, context.workspace.id, role, context.user.id, hash]
       );
     }
   } catch (error) {
@@ -169,7 +188,8 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
       arbetsyta: context.workspace.name ?? "",
       inbjudare: (context.profile as { full_name?: string | null }).full_name ?? null,
       roll: role as Inbjudningsroll,
-      bas: appBasUrl()
+      bas: appBasUrl(),
+      token
     },
     harMailvag() ? skickaTransaktionsmail : null
   );
@@ -178,7 +198,12 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
   revalidatePath("/settings/team");
   return utfall === "skickad"
     ? { success: true, message: `${normalized} är inbjuden och har fått ett mejl med länken.`, kod: "mejlad" }
-    : { success: true, message: `${normalized} är inbjuden, men mejlet gick inte iväg.`, kod: utfall };
+    : {
+        success: true,
+        // Länken bär token och finns bara i mejlet: utan mejlet går inbjudan inte att lösa in.
+        message: `${normalized} är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.`,
+        kod: utfall
+      };
 }
 
 type Rad = {
@@ -223,6 +248,13 @@ export async function listTeam(): Promise<TeamMember[]> {
     return [];
   }
 
+  // Teamet är ägarens och adminens (rolltabellens `team`, granskningen S7):
+  // en säljare eller läsare ser inte kollegornas roller eller väntande
+  // inbjudningars adresser. Ansvarig väljs ur medlemsvägen, som bara bär namn.
+  if (!hanterarTeam(context)) {
+    return [];
+  }
+
   // Två frågor blev en union: samma två tillstånd, ett tur och retur, och
   // ordningen (medlemmar först) blir databasens jobb i stället för en
   // konkatenering som råkar hamna rätt. Inbjudans insyn står på adressen.
@@ -231,11 +263,11 @@ export async function listTeam(): Promise<TeamMember[]> {
     rows = await sqlAsUser<Rad>(
       context.user.id,
       `select id, coalesce(nullif(full_name, ''), 'Namnlös medlem') as label,
-              coalesce(role, 'member') as role, 'member' as status, 0 as sort,
+              coalesce(role, 'viewer') as role, 'member' as status, 0 as sort,
               null::text[] as produkter, null::boolean as bara_tilldelade, null::boolean as far_kora_iris
          from public.profiles where workspace_id = $1
        union all
-       select w.id, w.email as label, coalesce(w.role, 'member') as role, 'invited' as status, 1 as sort,
+       select w.id, w.email as label, coalesce(w.role, 'viewer') as role, 'invited' as status, 1 as sort,
               i.produkter::text[], i.bara_tilldelade, i.far_kora_iris
          from public.workspace_invites w
          left join public.medlemsinsyn i on i.workspace_id = w.workspace_id and i.email = lower(w.email)
@@ -249,10 +281,10 @@ export async function listTeam(): Promise<TeamMember[]> {
     rows = await sqlAsUser<Rad>(
       context.user.id,
       `select id, coalesce(nullif(full_name, ''), 'Namnlös medlem') as label,
-              coalesce(role, 'member') as role, 'member' as status, 0 as sort
+              coalesce(role, 'viewer') as role, 'member' as status, 0 as sort
          from public.profiles where workspace_id = $1
        union all
-       select id, email as label, coalesce(role, 'member') as role, 'invited' as status, 1 as sort
+       select id, email as label, coalesce(role, 'viewer') as role, 'invited' as status, 1 as sort
          from public.workspace_invites
         where workspace_id = $1 and accepted_at is null
        order by sort, label`,
@@ -373,7 +405,7 @@ export async function andraMedlem(
         return;
       }
 
-      let roll = medlem.rows[0].role ?? "member";
+      let roll = medlem.rows[0].role ?? "viewer";
       if (andring.roll !== undefined && andring.roll !== roll) {
         const svar = await client.query<{ kod: string }>("select public.satt_medlemsroll($1, $2) as kod", [id, andring.roll]);
         const kod = svar.rows[0]?.kod ?? "nekad";

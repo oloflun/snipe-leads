@@ -59,6 +59,10 @@ registerHooks({
 });
 
 const team = await import("./team.ts");
+const { inbjudningshash } = await import("../inbjudan.ts");
+
+/** Satsen som skapar inbjudan (taket prövas i en egen fråga före den). */
+const inbjudningsfraga = () => (g.__fragor ?? []).filter((f) => /insert into public\.workspace_invites/.test(f.text));
 
 const AGARE = "11111111-2222-4333-8444-555555555555";
 const ROBIN = "22222222-2222-4333-8444-555555555555";
@@ -117,14 +121,18 @@ test("admin bjuder in en säljare: inbjudan och insynen i samma sats, mejlet gen
     assert.equal(svar.success, true, roll);
     assert.equal(svar.kod, "mejlad");
     assert.equal(svar.message, "ny@exempelbolaget.test är inbjuden och har fått ett mejl med länken.");
-    assert.equal(g.__fragor?.length, 1, "en sats");
-    const [f] = g.__fragor ?? [];
+    assert.equal(inbjudningsfraga().length, 1, "en sats");
+    const [f] = inbjudningsfraga();
     assert.match(f.text, /with inbjudan as \(\s*insert into public\.workspace_invites/);
     assert.match(f.text, /insert into public\.medlemsinsyn/);
-    assert.deepEqual(f.params, ["ny@exempelbolaget.test", ARBETSYTA, "saljare", AGARE, [VAXEL], true, true]);
+    assert.deepEqual(f.params.slice(0, 7), ["ny@exempelbolaget.test", ARBETSYTA, "saljare", AGARE, [VAXEL], true, true]);
     assert.equal(g.__mejl?.length, 1);
     assert.equal(g.__mejl?.[0].till, "ny@exempelbolaget.test");
     assert.match(g.__mejl?.[0].brodtext ?? "", /Kim Exempel har bjudit in dig till arbetsytan Exempelbolaget AB i Snajp, som säljare\./);
+    // Länken i mejlet bär token, och databasen bara dess hash (granskningen S3).
+    const token = (g.__mejl?.[0].brodtext ?? "").match(/\/inbjudan\/([A-Za-z0-9_-]{43})/)?.[1] ?? "";
+    assert.equal(f.params[7], inbjudningshash(token));
+    assert.ok(!f.params.includes(token), "token sparas aldrig i klartext");
     assert.equal(g.__glomt, 1, "insynscachen töms");
   }
 });
@@ -132,17 +140,18 @@ test("admin bjuder in en säljare: inbjudan och insynen i samma sats, mejlet gen
 test("en läsare får aldrig körrätt, och en admin får ingen insynsrad", async () => {
   som("owner");
   await team.inviteMember("sam@exempelbolaget.test", "viewer", { produkter: null, tilldelade: false, korIris: true });
-  assert.equal(g.__fragor?.[0].params[6], false);
+  assert.equal(inbjudningsfraga()[0].params[6], false);
   som("owner");
   await team.inviteMember("robin@exempelbolaget.test", "admin", { produkter: [VAXEL], tilldelade: true, korIris: true });
-  assert.doesNotMatch(g.__fragor?.[0].text ?? "", /medlemsinsyn/);
-  assert.deepEqual(g.__fragor?.[0].params, ["robin@exempelbolaget.test", ARBETSYTA, "admin", AGARE]);
+  assert.doesNotMatch(inbjudningsfraga()[0].text, /medlemsinsyn/);
+  assert.deepEqual(inbjudningsfraga()[0].params.slice(0, 4), ["robin@exempelbolaget.test", ARBETSYTA, "admin", AGARE]);
+  assert.match(String(inbjudningsfraga()[0].params[4]), /^[0-9a-f]{64}$/);
 });
 
 test("en säljare utan vald insyn får standardinsynen, aldrig en saknad rad", async () => {
   som("owner");
   await team.inviteMember("ny@exempelbolaget.test", "saljare");
-  assert.deepEqual(g.__fragor?.[0].params.slice(4), [null, false, false]);
+  assert.deepEqual(inbjudningsfraga()[0].params.slice(4, 7), [null, false, false]);
 });
 
 test("insynen prövas strikt: tom lista, fel form", async () => {
@@ -159,17 +168,34 @@ test("utan mailväg, och när mejlet faller, är inbjudan ändå skapad och kvit
   const svar = await team.inviteMember("ny@exempelbolaget.test", "admin");
   assert.equal(svar.success, true);
   assert.equal(svar.kod, "utan_mailvag");
-  assert.equal(svar.message, "ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg.");
+  // Länken bär token och finns bara i mejlet: utan mejlet bjuds personen in igen.
+  assert.equal(svar.message, "ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.");
   assert.deepEqual(g.__mejl, []);
 });
 
 test("en inbjudan som redan väntar sägs vid adressen", async () => {
   som("owner");
-  g.__fel = { code: "23505" };
+  g.__svar = (f) => {
+    if (/insert into public\.workspace_invites/.test(f.text)) throw Object.assign(new Error("fel"), { code: "23505" });
+    return [];
+  };
   const svar = await team.inviteMember("ny@exempelbolaget.test", "admin");
   assert.equal(svar.kod, "finns_redan");
   assert.equal(svar.error, "ny@exempelbolaget.test har redan en inbjudan som väntar.");
   assert.deepEqual(g.__mejl, [], "inget mejl för en inbjudan som inte skapades");
+});
+
+test("taket: högst 20 inbjudningsmejl per arbetsyta och dygn, prövat i databasen (granskningen S3)", async () => {
+  som("admin");
+  g.__svar = (f) => (/rakna_inbjudningsmejl/.test(f.text) ? [{ ok: false }] : []);
+  const svar = await team.inviteMember("ny@exempelbolaget.test", "saljare");
+  assert.equal(svar.success, false);
+  assert.equal(svar.kod, "tak");
+  assert.equal(svar.error, "Arbetsytan har skickat 20 inbjudningar det senaste dygnet. Försök igen i morgon.");
+  assert.deepEqual(inbjudningsfraga(), [], "ingen inbjudan skapas");
+  assert.deepEqual(g.__mejl, []);
+  const tak = (g.__fragor ?? []).find((f) => /rakna_inbjudningsmejl/.test(f.text));
+  assert.deepEqual(tak?.params, [20]);
 });
 
 test("rollbytet och insynen går genom databasens funktioner i en transaktion", async () => {
@@ -231,4 +257,13 @@ test("listan bär säljarens insyn och markerar den egna raden", async () => {
   assert.deepEqual(lista[1].insyn, { produkter: [VAXEL], tilldelade: true, korIris: false });
   assert.deepEqual(lista[2].insyn, { produkter: null, tilldelade: false, korIris: false });
   assert.equal(lista[2].sjalv, false);
+});
+
+test("teamlistan är ägarens och adminens: säljaren och läsaren får en tom lista och databasen nås inte (granskningen S7)", async () => {
+  for (const roll of ["saljare", "viewer"]) {
+    som(roll);
+    g.__svar = () => [{ id: AGARE, label: "Kim Exempel", role: "owner", status: "member" }];
+    assert.deepEqual(await team.listTeam(), [], roll);
+    assert.deepEqual(g.__fragor, [], roll);
+  }
 });

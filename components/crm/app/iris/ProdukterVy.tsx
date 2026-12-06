@@ -16,7 +16,7 @@ import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useRollratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { hamtaProdukter, skapaProdukt } from "@/lib/crm/iris/produktanrop";
@@ -60,7 +60,8 @@ export function ProdukterVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const smal = useSmal();
   const router = useRouter();
   const params = useSearchParams();
-  const skriv = useSkrivratt();
+  // Produkterna: ägare och admin (rolltabellens produkter, planen P11).
+  const skriv = useRollratt("produkter");
   const tal = useCallback((n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB"), [locale]);
   const tvingaLista = params?.get("lista") === "1";
   const flik = flikUr(params?.get("flik"));

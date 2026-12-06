@@ -1506,6 +1506,74 @@ till kund och tråd genom koden i svarsadressen, aldrig genom innehållet
 Test: snajp-support/tests/invariants/test_inv_avs_001.py
 Införd: 2026-12-05 · Upphävs endast genom waiver
 
+### INV-SEC-019 — Varje läsning och skrivning av kunddata följer användarens insyn
+Tabellerna tas ur migrationerna: `prospects`, varje tabell med en kolumn
+`prospect_id`, och varje tabell som pekar på en sådan (granskningen M2). Varje
+metod i `snajp-support/app/storage/postgres.py` som läser eller skriver dem
+anropar ett av omfångsvillkoren (`_omfang_...`) eller står i
+`app/storage/omfangsregister.py` (`OSKOPADE_LASNINGAR`, `OSKOPADE_SKRIVNINGAR`)
+med skäl. Egen SQL utanför lagringen (CRM:ets tidslinje och kundlista) filtrerar
+likadant eller står i `EGEN_SQL_UTAN_INSYN`. Minneslagrets tvilling till en
+filtrerande metod filtrerar likadant (`_omfangsfilter`, eller prövar omfånget
+själv). Omfånget kommer ur
+`require_tenant` och `require_crm_nyckel` (rubrikerna `X-Snajp-User`,
+`X-Snajp-Roll`, `X-Snajp-Insyn`, bara med en nyckel med fullt omfång) och står i en kontextvariabel
+(`app/omfang.py`); utan användare ser anropet hela kunden som förut.
+Varför: planen P11. En säljare med insyn i produkt A ska aldrig få en rad ur
+produkt B, på någon väg. Filtret sitter i lagringen och inte i vägarna,
+eftersom omkring 150 anropsplatser i 30 moduler läser tabellerna; en ny väg i
+morgon ska inte kunna glömma det.
+Test: snajp-support/tests/invariants/test_inv_sec_019.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-020 — Varje skrivväg har en handling i rolltabellen, och jobben bär inte begärans filter
+Varje skrivande kundväg (POST, PUT, PATCH, DELETE under `require_tenant`
+eller `require_crm_nyckel`, alltså också CRM-API:t, granskningen M1) hör till
+en handling i `app/roller.py:SKRIVHANDLINGAR`. En läsare får 403
+`lasroll` på varje skrivning, en roll utan handlingen 403 `roll_saknar_ratt`,
+och ett id utanför insynen 404 `finns_inte` (samma svar som ett id som inte
+finns). Varje `create_task`/`ensure_future` i `app/` lindar jobbet i
+`omfang.bakgrund(...)` eller står i `omfang.BAKGRUND_REGISTER` med skäl.
+Rolltabellen står i både `app/roller.py` och `lib/auth/roller.ts`, och
+`tests/test_roller.py` kräver att de är lika.
+Varför: planen P11. Rollen ska tvingas i backenden, inte i menyn: ett anrop
+förbi gränssnittet får inte göra mer än knappen. Ett jobb som ärver begärans
+filter hade sett bara säljarens leads, och dubblettskyddet hade släppt igenom
+bolag som redan är leads hos en kollega.
+Test: snajp-support/tests/invariants/test_inv_sec_020.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-021 — Webben når backenden med kundens nyckel bara med användarens omfång
+Varje fil under `app/`, `lib/` och `components/` som anropar backenden med
+kundens nyckel (`"X-API-Key":`, `proxyWithApiKey(`, `vidarebefordraMedNyckel(`)
+skickar rubrikerna ur `lib/snajp/omfangsrubriker.ts:omfangsrubriker(tenant)`,
+använder bara master-nyckeln, eller står i testets register med skäl. Proxyn
+tar inte längre ett bart användar-id. Kundbesöket och demovyn får ägarens
+omfång (skrivspärrarna för dem står kvar), hjälpen säljarens.
+Varför: backenden ser hela kunden när rubrikerna saknas, för maskinanrop.
+En webbväg som glömmer dem hade gett en säljare eller läsare allt, och en
+läsare skrivrätt, utan att något i backenden märkte det.
+Test: lib/snajp/omfangsrubriker.test.ts
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-022 — Varje serveråtgärd och skrivande route handler prövar rollen
+Varje exporterad åtgärd i en `"use server"`-fil under `lib/actions/` och varje
+POST, PUT, PATCH och DELETE i `app/**/route.ts` prövar rollen, själv eller
+genom en funktion i samma fil: rolltabellen (`farHandling` ur
+`lib/auth/lasroll.ts`, `far`, `rollUr`), plattformsadmin (`getPlatformAdmin`),
+eller ett anrop till backenden med användarens omfång (`proxyAsTenant`,
+`omfangsrubriker`), där INV-SEC-020 gäller. Annars står den i testets register
+med skäl (läsningar, egna inställningar, publika vägar). `arLasare` ensam
+räknas inte. Databasfunktionerna som onboardingen skriver med
+(`set_workspace_products`, `set_workspace_name`) prövar rollen själva
+(migration 196, tests/test_migration_196.py).
+Varför: granskningen M4. En serveråtgärd är en POST-endpoint som varje
+inloggad användare når med åtgärdens id. `sparaAffarskontext` och
+onboardingens `saveBusinessContext` stängde bara läsaren, så en säljare kunde
+skriva om hela kundens affärskontext, paket och namn.
+Test: lib/auth/serveratgarder.test.ts
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

@@ -2,6 +2,7 @@ import "server-only";
 
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
 import { startforsoketSparas, type Skanningsprofil } from "@/lib/snajp/skanningsprofiler";
+import { omfangsrubriker, type Omfang } from "@/lib/snajp/omfangsrubriker";
 
 /**
  * Startar skanningen av kundens egen webbplats, åt kunden, när onboardingen
@@ -31,10 +32,15 @@ import { startforsoketSparas, type Skanningsprofil } from "@/lib/snajp/skannings
  * "support" är artikelutkasten ovan, "salj" är säljfakta till Iris, som
  * backenden vid den första hämtningen lägger till direkt, märkta "från
  * webbplatsen". Utelämnad är den "support", som före P7.
+ *
+ * Nyckeln har fullt omfång, så anropet bär alltid den inloggades rubriker
+ * (`omfangsrubriker`, granskningen M4): backenden prövar rollen som för
+ * varje annan väg, och skanningen startas aldrig som hela kunden.
  */
 export async function startaWebbplatsskanning(
   apiKey: string,
   webbplats: string,
+  anvandare: { userId: string; omfang: Omfang },
   profiler: Skanningsprofil[] = ["support"]
 ): Promise<void> {
   if (!webbplats.trim()) return;
@@ -42,7 +48,7 @@ export async function startaWebbplatsskanning(
   try {
     const svar = await fetch(`${SNAJP_SUPPORT_URL}/api/kb/skanna`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey, ...omfangsrubriker(anvandare) },
       body: JSON.stringify({ webbplats, spara: true, startad_av: "onboarding", profiler }),
       cache: "no-store",
       signal: AbortSignal.timeout(15_000)

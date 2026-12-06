@@ -83,6 +83,18 @@ async def _bygg(storage, tid: str) -> dict:
     return ids
 
 
+async def mer_per_lead(storage, tid: str, ids: dict, dag: str = "2026-12-20") -> None:
+    """Det som hänger på ett lead utöver tråd och kö (granskningen M2):
+    uppgift, samtal, anteckning och möte på varje lead i `_bygg`. Id:n läggs i
+    `ids[n]`, så att svepet räknar dem som spår."""
+    for n in ("a_kim", "a_annan", "b", "utan"):
+        pid = ids[n]["prospekt"]
+        ids[n]["uppgift"] = (await storage.add_lead_task(tid, prospect_id=pid, titel=f"Uppgift {pid}", forfaller=dag))["id"]
+        await storage.add_lead_samtal(tid, prospect_id=pid, utfall="aterkom", aterkom_datum=dag, anteckning=f"Samtal {pid}")
+        await storage.add_lead_note(tid, prospect_id=pid, text=f"Anteckning {pid}")
+        ids[n]["mote"] = (await storage.skapa_mote(tid, prospect_id=pid, thread_id=ids[n]["trad"], lage="forhandlas"))["id"]
+
+
 def _inga_b(svar, ids: dict, *nycklar: str) -> None:
     text = json.dumps(svar, default=str)
     for n in nycklar:
@@ -209,3 +221,116 @@ async def omfangsscenario(storage, tid: str) -> None:
 async def test_minneslagret_filtrerar_varje_lasning():
     storage = MemoryStorage()
     await omfangsscenario(storage, str(uuid.uuid4()))
+
+
+async def leadtabellscenario(storage, tid: str) -> None:
+    """Granskningen M2: varje tabell som bär ett lead filtreras, inte bara de
+    fem första. Uppgift, samtal, anteckning, möte, statuslogg, händelse och
+    agentkörning på A och B; säljaren med insyn i A ser bara A:s."""
+    ids = await _bygg(storage, tid)
+    omfang.satt(None)
+    uppgifter, moten = {}, {}
+    for n in ("a_kim", "b"):
+        pid, trad = ids[n]["prospekt"], ids[n]["trad"]
+        uppgifter[n] = (await storage.add_lead_task(tid, prospect_id=pid, titel=f"Uppgift {n}", forfaller="2026-12-20"))["id"]
+        await storage.add_lead_samtal(tid, prospect_id=pid, utfall="aterkom", aterkom_datum="2026-12-21", anteckning=f"Samtal {n}")
+        await storage.add_lead_note(tid, prospect_id=pid, text=f"Anteckning {n}")
+        moten[n] = (await storage.skapa_mote(tid, prospect_id=pid, thread_id=trad, lage="forhandlas"))["id"]
+        await storage.update_prospect(tid, pid, status="contacted", status_kalla="manuell")
+        await storage.log_agent_run(
+            tid, agent_type="leads", pack_version="t", skills_used=[], input_text=f"in {n}", output_text=f"ut {n}",
+            step_log=[], tokens_in=1, tokens_out=1, latency_ms=1, prospect_id=pid,
+        )
+    await storage.log_agent_run(
+        tid, agent_type="support", pack_version="t", skills_used=[], input_text="utan lead", output_text="ut",
+        step_log=[], tokens_in=1, tokens_out=1, latency_ms=1,
+    )
+    lista = await storage.create_lead_list(tid, titel="Ringlistan", icp={}, antal=3)
+    listrader = {}
+    for n in ("a_kim", "b", None):
+        rad = await storage.add_lead_list_item(tid, list_id=lista["id"], company_name=f"Listbolag {n}")
+        if n:
+            await storage.uppdatera_listrad(tid, rad["id"], {"prospect_id": ids[n]["prospekt"]})
+        listrader[n] = rad["id"]
+    alla_olasta = await storage.antal_olasta_notiser(tid)
+    try:
+        omfang.satt(_som("saljare", {"produkter": [ids["produkt_a"]]}))
+        pa, pb = ids["a_kim"]["prospekt"], ids["b"]["prospekt"]
+        lasningar = {
+            "list_lead_tasks": await storage.list_lead_tasks(tid),
+            "list_lead_tasks:b": await storage.list_lead_tasks(tid, prospect_id=pb),
+            "list_lead_samtal": await storage.list_lead_samtal(tid),
+            "list_lead_notes:b": await storage.list_lead_notes(tid, pb),
+            "list_moten": await storage.list_moten(tid),
+            "list_moten:trad_b": await storage.list_moten(tid, thread_ids=[ids["b"]["trad"]]),
+            "get_mote:b": await storage.get_mote(tid, moten["b"]),
+            "list_status_logg": await storage.list_status_logg(tid),
+            "list_handelser:b": await storage.list_handelser(tid, thread_id=ids["b"]["trad"]),
+            "list_agent_runs": await storage.list_agent_runs(tid),
+            "list_agent_runs:sammandrag": await storage.list_agent_runs(tid, sammandrag=True),
+            "listkopplade_prospekt": sorted(await storage.listkopplade_prospekt(tid)),
+            "list_lead_list_items": await storage.list_lead_list_items(tid, lista["id"]),
+            "aktivt_mote:b": await storage.aktivt_mote(tid, ids["b"]["trad"]),
+            "lankhandelser:b": await storage.lankhandelser(tid, thread_id=ids["b"]["trad"], slag="demo"),
+        }
+        text = json.dumps(lasningar, default=str)
+        for spar in (str(pb), uppgifter["b"], moten["b"], "Samtal b", "Anteckning b", "Uppgift b", "in b", B_NAMN[0]):
+            assert spar not in text, spar
+        assert [u["id"] for u in lasningar["list_lead_tasks"]] == [uppgifter["a_kim"]]
+        assert [m["id"] for m in lasningar["list_moten"]] == [moten["a_kim"]]
+        assert {str(s["prospect_id"]) for s in lasningar["list_lead_samtal"]} == {str(pa)}
+        assert {str(s["prospect_id"]) for s in lasningar["list_status_logg"]} == {str(pa)}
+        assert (await storage.get_mote(tid, moten["a_kim"]))["id"] == moten["a_kim"]
+        # Körningar utan lead (supportens) bär ingen insyn och syns som förut.
+        assert {r.get("agent_type") for r in lasningar["list_agent_runs"]} == {"leads", "support"}
+        assert len(lasningar["list_agent_runs:sammandrag"]) == 2
+        # Listans rader: leadets rad följer insynen, raden utan lead är listans egen.
+        assert lasningar["listkopplade_prospekt"] == [str(pa)]
+        assert {r["id"] for r in lasningar["list_lead_list_items"]} == {listrader["a_kim"], listrader[None]}
+        assert (await storage.aktivt_mote(tid, ids["a_kim"]["trad"]))["id"] == moten["a_kim"]
+        # Notisräkningen följer insynen (granskningen S6).
+        assert await storage.antal_olasta_notiser(tid) < alla_olasta
+        # En uppgift utanför insynen går inte att bocka av och ser ut att inte finnas.
+        assert await storage.update_lead_task(tid, uppgifter["b"], klar=True) is None
+        assert await storage.update_lead_task(tid, uppgifter["b"]) is None
+        assert (await storage.update_lead_task(tid, uppgifter["a_kim"], klar=True))["klar"] is True
+        # Massåtgärder med id i kroppen (granskningen M3): villkoret sitter i
+        # själva uppdateringen, och ett id utanför insynen ser ut att inte finnas.
+        assert await storage.arkivera_prospekt(tid, [str(pa), str(pb)], arkivera=True) == [str(pa)]
+        assert await storage.markera_notiser_lasta(tid) == 2
+        omfang.satt(None)
+        b_uppgift = next(u for u in await storage.list_lead_tasks(tid) if u["id"] == uppgifter["b"])
+        assert b_uppgift["klar"] is False
+        assert not (await storage.get_prospect(tid, pb)).get("arkiverad_at")
+        assert (await storage.get_prospect(tid, pa)).get("arkiverad_at")
+        assert await storage.antal_olasta_notiser(tid) == alla_olasta - 2
+    finally:
+        omfang.satt(None)
+
+
+@pytest.mark.anyio
+async def test_minneslagret_filtrerar_varje_tabell_som_bar_ett_lead():
+    storage = MemoryStorage()
+    await leadtabellscenario(storage, str(uuid.uuid4()))
+
+
+@pytest.mark.anyio
+async def test_kampanjens_poster_foljer_insynen():
+    """Fråga 3 är struken: Kampanjernas poster visar inga bolag ur B."""
+    storage = MemoryStorage()
+    tid = str(uuid.uuid4())
+    ids = await _bygg(storage, tid)
+    kampanj = str(uuid.uuid4())
+    for n in ("a_kim", "b"):
+        await storage.queue_outreach_message(
+            tid, thread_id=ids[n]["trad"], body="Kampanj", subject="Kampanj", humanizer_variant="a",
+            scheduled_at=datetime.now(timezone.utc), status="awaiting_review", kampanj_id=kampanj,
+        )
+    try:
+        omfang.satt(_som("saljare", {"produkter": [ids["produkt_a"]]}))
+        poster = await storage.kampanjens_poster(tid, kampanj)
+        assert [str(p["prospect_id"]) for p in poster] == [str(ids["a_kim"]["prospekt"])]
+        assert B_NAMN[0] not in json.dumps(poster, default=str)
+    finally:
+        omfang.satt(None)
+    assert len(await storage.kampanjens_poster(tid, kampanj)) == 2

@@ -63,6 +63,7 @@ import { useTableSortable, type TableSortState } from "@astryxdesign/core/Table"
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { far as rollenFar, type Handling } from "@/lib/auth/roller";
 import { RELATIONER, type Ordning, type Relation } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { OBJEKTNAMN, type Objekt } from "@/lib/crm/vyregister";
@@ -787,8 +788,64 @@ export function useSkrivratt(underBesok: "stangt" | "test" | "skicka" = "stangt"
   return { far: true, skal: null };
 }
 
+/** Skälet när rollen inte får handlingen (planen P11), sagt där knappen står. */
+const ROLLSKAL: Record<Handling, Localized> = {
+  betalning: { sv: "Betalningen sköts av arbetsytans ägare.", en: "Billing is handled by the workspace owner." },
+  team: { sv: "Teamet hanteras av ägaren och admin.", en: "The team is managed by the owner and admins." },
+  mejl: { sv: "Inkorgen och mejlvägen hanteras av ägaren och admin.", en: "The inbox and the email route are managed by the owner and admins." },
+  foretag: { sv: "Företagets uppgifter och inställningar hanteras av ägaren och admin.", en: "The company details and settings are managed by the owner and admins." },
+  produkter: { sv: "Produkterna hanteras av ägaren och admin.", en: "The products are managed by the owner and admins." },
+  kora_iris: {
+    sv: "Din roll kör inte Iris. Be ägaren eller en admin om körrätt under Inställningar › Team.",
+    en: "Your role does not run Iris. Ask the owner or an admin for run access under Settings › Team."
+  },
+  arbeta: { sv: "Din roll följer arbetet men ändrar inget.", en: "Your role follows the work but changes nothing." },
+  ansvarig: { sv: "Ansvarig byts av ägaren och admin.", en: "The owner and admins change who is responsible." }
+};
+
+/**
+ * Som `useSkrivratt`, och dessutom rolltabellens handling (planen P11): en
+ * säljare utan körrätt ser Kör Iris avstängd med skälet, en säljare ändrar inga
+ * produkter. Hövlighet: backenden nekar samma sak (`roll_saknar_ratt`). Utan
+ * känd roll (kundbesöket, demon, förhandsvisningen utan `?roll=`) gäller
+ * `useSkrivratt` ensam.
+ */
+export function useRollratt(handling: Handling, underBesok: "stangt" | "test" | "skicka" = "stangt"): { far: boolean; skal: string | null } {
+  const bas = useSkrivratt(underBesok);
+  const { text } = useLocale();
+  const { roll, insyn } = useDashboard();
+  if (!bas.far || !roll) return bas;
+  if (rollenFar(roll, handling, insyn?.korIris === true)) return bas;
+  return { far: false, skal: text(ROLLSKAL[handling]) };
+}
+
+/**
+ * Ser rollen en länk till en yta som hör till `handling` (planen P11)? Iris inställningar
+ * hör till `foretag`: en säljare och en läsare får inte sektionen, så länken dit visas inte.
+ * Utan känd roll (plattformsadmin, förhandsvisningen utan `?roll=`) visas den som förut.
+ */
+export function useRollenSer(handling: Handling): boolean {
+  const { roll, insyn } = useDashboard();
+  return !roll || rollenFar(roll, handling, insyn?.korIris === true);
+}
+
 /** Svaret från `useSkrivratt`: får den som tittar göra det här, och skälet när inte. */
 export type Skrivratt = { far: boolean; skal: string | null };
+
+/**
+ * Knappen och, när den är avstängd, skälet som synlig text bredvid (granskningen
+ * S4). En tooltip når varken pekskärmen eller den som inte hovrar, så texten
+ * står vid alla bredder och bryts under knappen när raden är för smal.
+ */
+export function MedSkal({ ratt, children }: Readonly<{ ratt: Skrivratt; children: React.ReactNode }>) {
+  const visa = !ratt.far && ratt.skal;
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      {children}
+      {visa ? <span className="max-w-[28rem] text-sm text-ink-muted">{ratt.skal}</span> : null}
+    </span>
+  );
+}
 
 /** Båda rätterna krävs: `far` bara när båda släpper, och det första skälet som finns. */
 export function bada(a: Skrivratt, b: Skrivratt): Skrivratt {

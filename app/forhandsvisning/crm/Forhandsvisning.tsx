@@ -30,7 +30,7 @@ import { ProduktVy } from "@/components/crm/app/iris/ProduktVy";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
-import { FORSTA_SEKTION, sektionForVag, sektionTillaten, sektionsalias } from "@/lib/crm/installningar";
+import { forstaSektionen, sektionForVag, sektionTillaten, sektionsalias } from "@/lib/crm/installningar";
 import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
@@ -1722,8 +1722,12 @@ export type Forhandslage = {
   besok: boolean;
   /** `?roll=lasare`: en kund med läsroll. */
   lasare: boolean;
-  /** `?roll=saljare`: en medlem som inte äger arbetsytan (P2: väljer inte hur kunden skickar). */
-  saljare?: boolean;
+  /** `?roll=agare|admin|saljare|lasare`: kundens roll i rolltabellen (planen P11). Kundens nivå, inte plattformsadmin. */
+  roll?: "agare" | "admin" | "saljare" | "lasare" | null;
+  /** `&korIris=1`: säljaren får köra Iris. */
+  korIris?: boolean;
+  /** `&insyn=tom`: säljaren eller läsaren har inga produkter i sin insyn (granskningen S1). */
+  insynTom?: boolean;
   /** `?demo=1`: adminens demovy. `?demo=yta`: en demoarbetsyta. */
   demo: "vy" | "yta" | null;
   /** `?produkter=support`: arbetsytans produkter (kommaseparerade). Standard: leads och support. */
@@ -1742,7 +1746,7 @@ export type Forhandslage = {
 function lage(l: Forhandslage): DashboardState {
   // Den publika demon: dess konstant, och i en produkts demo (`/demo/bara-leads`) bara de produkterna (lib/demo/produkt.ts).
   if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
-  const admin = !l.kund && !l.lasare && !l.saljare && l.demo !== "yta";
+  const admin = !l.kund && !l.lasare && !l.roll && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
     products: produkter,
@@ -1755,8 +1759,10 @@ function lage(l: Forhandslage): DashboardState {
     vy: l.besok ? "kund" : l.demo === "vy" ? "demo" : "admin",
     impersonation: l.besok ? { slug: "exempelbolaget", namn: "Exempelbolaget AB" } : null,
     arLasare: l.lasare,
-    // Bara säljarens läge säger något om rollen: annars okänd, som inte begränsar (lib/crm/mejl.ts).
-    ...(l.saljare ? { arAgare: false, roll: "saljare" as const } : {}),
+    // Rollen styr också mejlvalet (lib/crm/mejl.ts: farValjaMejlvag, rolltabellens `mejl`).
+    arAgare: l.roll === "agare" ? true : undefined,
+    roll: l.roll ?? undefined,
+    insyn: l.roll === "saljare" || l.roll === "lasare" ? { produkter: l.insynTom ? [] : null, tilldelade: false, korIris: l.roll === "saljare" && l.korIris === true } : null,
     initialScope: "both"
   };
 }
@@ -1808,9 +1814,10 @@ export function CrmForhandsvisning({
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
   const bolagId = /^bolag\/[^/]+$/.test(vy) ? decodeURIComponent(vy.slice("bolag/".length)) : null;
-  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
+  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen, eller för en
+  // säljare och läsare (`?roll=`, planen P11) den första sektion rollen får öppna.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
-  const begard = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
+  const begard = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || forstaSektionen(state) : null;
   // En sektion som bytt adress (Inkorgar står på sidan Mejl sedan P2) visar den nya, som sidan på servern leder dit.
   const installningar = begard != null ? (sektionsalias(begard.split("/"))?.nyckel ?? begard) : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;

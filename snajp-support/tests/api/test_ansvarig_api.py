@@ -35,6 +35,8 @@ def _som(roll: str, anvandare: str, insyn: dict | None = None) -> dict:
 async def _kund(client) -> dict:
     svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Ansvarig {uuid.uuid4().hex[:6]}"})
     assert svar.status_code == 201, svar.text
+    # Kim och admin är medlemmar i kundens arbetsyta (profiles i Postgres).
+    app.state.storage.medlemmar[svar.json()["tenant_id"]] = {KIM, ADMIN}
     return {"X-API-Key": svar.json()["api_key"]}
 
 
@@ -104,3 +106,24 @@ async def test_korningen_bar_den_som_startade_den_genom_kon(monkeypatch):
     assert omfang.skapare() is None
     await leads_api._run_batch(None, {"startad_av": "inte-ett-id"})
     assert sett["skapare"] is None
+
+
+@pytest.mark.anyio
+async def test_ansvarig_maste_vara_medlem_i_kundens_arbetsyta():
+    """Granskningen S11: ett id som inte är en medlem ger 422 `inte_medlem`,
+    och leadet står orört. Förut gav det ett lead som ingen säljare ser."""
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            kund = await _kund(client)
+            admin = {**kund, **_som("admin", ADMIN)}
+            skapat = await client.post("/api/leads/prospects", headers=admin, json={"company_name": "Exempelbolaget AB"})
+            assert skapat.status_code == 201, skapat.text
+            pid = skapat.json()["prospect"]["id"] if "prospect" in skapat.json() else skapat.json()["id"]
+            vag = f"/api/leads/prospects/{pid}/ansvarig"
+            framling = str(uuid.uuid4())
+            nekad = await client.put(vag, headers=admin, json={"ansvarig_anvandare": framling})
+            assert nekad.status_code == 422 and nekad.json()["detail"]["code"] == "inte_medlem", nekad.text
+            assert nekad.json()["detail"]["message"] and nekad.json()["detail"]["meddelande"]
+            las = await client.get(f"/api/leads/prospects/{pid}", headers=admin)
+            assert framling not in las.text
+            assert (await client.put(vag, headers=admin, json={"ansvarig_anvandare": KIM})).status_code == 200

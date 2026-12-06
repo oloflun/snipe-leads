@@ -3,7 +3,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
 import { far } from "@/lib/auth/roller";
 import { APPENS_BAS } from "@/lib/crm/adress";
-import { FORSTA_SEKTION, harSektionensProdukt, sektionForVag, sektionsalias, sektionsvag } from "@/lib/crm/installningar";
+import { forstaSektionen, harSektionensProdukt, sektionForVag, sektionsalias, sektionsvag } from "@/lib/crm/installningar";
 import { plattformsvy } from "@/lib/crm/plattformen";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 
@@ -27,8 +27,9 @@ export default async function Page({
   searchParams
 }: Readonly<{ params: Promise<{ sektion?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
   const { sektion: delar = [] } = await params;
-  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde.
-  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, FORSTA_SEKTION));
+  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde; en säljare och en
+  // läsare, som inte ser Företaget (planen P11), den första sektion de får öppna.
+  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, forstaSektionen(await resolveDashboardState())));
 
   // En sektion som bytt adress (Inkorgar står på sidan Mejl sedan P2): den gamla adressen leder
   // till den nya, med frågeparametrarna kvar och ankaret där innehållet står. Grinden nedan

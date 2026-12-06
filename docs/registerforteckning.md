@@ -44,7 +44,7 @@ Det vi behandlar för vår egen räkning.
 | **Mottagare** | Railway (drift och databas, Amsterdam), GitHub (synken från produktion till testmiljö bär produktionens persondata), Supabase (historiska uppgifter tills det gamla projektet raderats) |
 | **Tredjelandsöverföring** | Databasen ligger i EU. Railway och GitHub är amerikanska bolag: Railway enligt DPA (DPF, annars SCC) när den är signerad; GitHub utan avtalad mekanism. Se tabellen överst |
 | **Lagringstid** | **[fylls i — förslag: raderas X månader efter att avtalet upphört]** |
-| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4 |
+| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4. Sedan migration 196 (planen P11, inte körd någonstans 2026-12-06) också medlemmens roll i teamet (`profiles.role`: ägare, admin, säljare eller läsare) och insyn (`medlemsinsyn`: arbetsyta, adress, valda produkter, bara tilldelade, körrätt, vem som ändrade och när). Raden gäller en adress, så att insynen kan sättas redan vid inbjudan; den raderas med arbetsytan (`on delete cascade`) och med användaren genom `scripts/gdpr_radera.py`. Inbjudan mejlas till den inbjudna adressen genom Resend (plattformens avsändare), med arbetsytans namn, inbjudarens namn och rollen; länken bär ingen adress |
 
 ### A2. Utgående försäljning (våra egna kallmejl)
 
@@ -139,6 +139,8 @@ ur förebilden; den gallras inte särskilt. Båda går till Vertex AI som vilket
 utkast som helst och raderas med kunden. Leadets produkt och trådens
 upplägg och testarm står i `prospects.produkt_id` och
 `outreach_threads.upplagg_id`, `test_id`, `test_arm`.
+
+Leadets ansvariga (migration 196, planen P11) står i `prospects.ansvarig_anvandare` som användarens id i arbetsytan, utan namn eller adress; körningen bär den som startade den (`korning.startad_av` i körningens tillstånd). Namnen läses ur `profiles` när panelen visas. Id:t har ingen främmande nyckel: när en medlem raderas står id:t kvar som en pseudonym som inte längre pekar på någon, och panelen säger att medlemmen inte längre är med. Det är kundens arbetsfördelning, inte en uppgift om leadets kontaktperson.
 
 ### B3. Bokföringsagenten
 

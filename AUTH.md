@@ -143,6 +143,13 @@ inloggning (`lib/auth.ts:ensureWorkspace`, körs med användarens identitet via
 `sqlAsUser`).
 
 Ingen e-postverifiering: `email_confirmed_at` sätts direkt vid registrering.
+Därför löser adressen ensam aldrig in en inbjudan (granskningen S3, migration
+196 punkt 8): länken i inbjudningsmejlet (`/inbjudan/<token>`) lägger token i
+en kaka, registreringen (lösenord eller leverantör) sätter dess sha256 på
+kontot (`raw_user_meta_data->>'inbjudan'`), och triggern löser in den nyaste
+öppna inbjudan vars `token_hash` och adress stämmer. Databasen sparar aldrig
+token. Inbjudningsmejlen har ett tak på 20 per arbetsyta och dygn
+(`rakna_inbjudningsmejl`).
 Det är ett medvetet val i koden (kommentaren i `signUpWithPassword`), inte en
 verifiering som görs någon annanstans.
 
@@ -185,7 +192,7 @@ inte är konfigurerad.
 | Roll | Var | Vad den ger |
 |---|---|---|
 | Medlem (`owner`, `member` m.fl.) | `profiles.role`, per arbetsyta | Arbete i den egna arbetsytan. RLS i databasen skopar på arbetsytan/kunden |
-| Läsroll (`viewer`) | `profiles.role`, via inbjudan | Läser arbetsytan, skriver ingenting: `proxyAsTenant` vägrar skrivande anrop och server actions frågar `arLasare()` (`lib/auth/lasroll.ts`) |
+| Läsroll (`viewer`) | `profiles.role`, via inbjudan | Läser arbetsytan, skriver ingenting: `proxyAsTenant` vägrar skrivande anrop och server actions prövar rolltabellen med `farHandling()` (`lib/auth/lasroll.ts`, INV-SEC-022) |
 | Plattformsadmin | `platform_admins` (migration 020, 037) | `/admin` och kundbesök i alla kunders arbetsytor (`lib/auth/admin.ts`). Uppslaget är fail-closed: ett fel betyder inte admin |
 
 ### Databasrollen `snajp_web`

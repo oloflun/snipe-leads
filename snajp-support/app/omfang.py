@@ -114,10 +114,11 @@ def ur_rubriker(headers: Any) -> Omfang | None:
         insyn = json.loads(headers.get(RUBRIK_INSYN) or "{}")
     except (ValueError, TypeError):
         insyn = None
-    if not isinstance(insyn, dict):
-        # Trasig insyn: ingenting, inte allt.
+    if not isinstance(insyn, dict) or "produkter" not in insyn:
+        # Trasig eller saknad insyn: ingenting, inte allt (granskningen S1). Bara ett
+        # uttryckligt `produkter: null` ger alla produkter.
         return Omfang(anvandare=anvandare, roll=roll, produkter=frozenset())
-    produkter = insyn.get("produkter")
+    produkter = insyn["produkter"]
     if produkter is None:
         mangd: frozenset[str] | None = None
     elif isinstance(produkter, list):

@@ -2954,9 +2954,9 @@ async def satt_ansvarig(
 ) -> dict:
     """Byter leadets ansvariga (planen P11). Handlingen `ansvarig` (ägare och
     admin) prövas i `require_tenant` genom roller.SKRIVHANDLINGAR. Demonyckeln
-    och kundbesöket nekas av `require_skrivande_tenant`. Att användaren hör
-    till kundens arbetsyta prövar webben, som har medlemslistan; ett id här
-    som inte är en medlem ger bara ett lead som ingen säljare ser."""
+    och kundbesöket nekas av `require_skrivande_tenant`. Användaren ska vara
+    medlem i kundens arbetsyta (granskningen S11): annars 422 `inte_medlem`,
+    och leadet står orört."""
     kraev_uuid(prospect_id, "Prospektet")
     anvandare = None
     if payload.ansvarig_anvandare:
@@ -2966,6 +2966,12 @@ async def satt_ansvarig(
                 status_code=422,
                 detail={"code": "ogiltig_anvandare", "message": "The user id is not valid.",
                         "meddelande": "Användarens id är inte giltigt."},
+            )
+        if not await request.app.state.storage.ar_medlem(tenant["tenant_id"], anvandare):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "inte_medlem", "message": "The user is not a member of the workspace.",
+                        "meddelande": "Användaren är inte medlem i arbetsytan."},
             )
     updated = await request.app.state.storage.satt_ansvarig(tenant["tenant_id"], prospect_id, anvandare)
     if not updated:
@@ -5798,6 +5804,17 @@ def _listans_origin(lista: dict) -> str:
     return "import" if lista.get("kalla") == "import" else "lista"
 
 
+class UtanforInsyn(HTTPException):
+    """Listradens bolag är redan ett lead utanför den inloggades insyn."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail={
+            "code": "utanfor_insyn",
+            "message": "The company is already a lead outside your access. Ask an owner or admin.",
+            "meddelande": "Bolaget är redan ett lead utanför din insyn. Be en ägare eller admin.",
+        })
+
+
 async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> tuple[dict, bool]:
     """Listrad → prospekt. Telefon och orgnr (migration 081) följer med via
     profil-allowlisten. Returnerar (prospekt, skapad). 422 om raden saknar
@@ -5825,6 +5842,11 @@ async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> 
             if rad.get(k) is not None
         },
     )
+    if prospect.get("utanfor_omfang"):
+        # Bolaget är redan ett lead utanför den inloggades insyn (granskningen
+        # S2): dubblettkontrollen ser hela kunden, men säljaren får inte veta
+        # vilket lead det är.
+        raise UtanforInsyn()
     if (
         isinstance(rad.get("webbrevision"), dict)
         and not prospect.get("fanns_redan")
@@ -5915,11 +5937,16 @@ async def skriv_listutkast_for_listan(
     sedda: set[str] = set()
     rad_ids: list[str] = []
     svarade = 0
+    utanfor = 0
     for rad in rader:
         status = (lagen.get(str(rad.get("prospect_id"))) or {}).get("utkast_status")
         if status in ("vantar", "godkant", "koad", "skickat"):
             continue
-        p, _skapad = await _befordra_listrad(storage, tenant_id, lista, rad)
+        try:
+            p, _skapad = await _befordra_listrad(storage, tenant_id, lista, rad)
+        except UtanforInsyn:
+            utanfor += 1
+            continue
         # Antons regel 2026-11-29: ett bolag som svarat och är i en
         # konversation får inget nytt utkast ur listan (ett autosvar räknas inte).
         if har_svarat(p, await storage.find_outreach_thread(tenant_id, prospect_id=p["id"])):
@@ -5935,6 +5962,8 @@ async def skriv_listutkast_for_listan(
             detail=(
                 "De valda bolagen har redan ett utkast eller har svarat och är i en konversation."
                 if svarade
+                else "De valda bolagen är redan leads utanför din insyn eller har redan ett utkast."
+                if utanfor
                 else "Alla valda bolag har redan ett utkast."
             ),
         )
@@ -5951,7 +5980,8 @@ async def skriv_listutkast_for_listan(
     return {
         "count": len(prospekt), "batch_id": batch_id, "processering": forlopp,
         # Hur många som hoppades över och varför (Antons regel 2026-11-29).
-        "hoppade": {HOPPSKAL_SVARAT: svarade} if svarade else {},
+        "hoppade": {**({HOPPSKAL_SVARAT: svarade} if svarade else {}),
+                    **({"utanfor_insyn": utanfor} if utanfor else {})},
         **({"hoppade_besked": {
             "meddelande": f"{svarade} bolag hoppades över: de har svarat och är i en konversation.",
             "message": f"{svarade} companies were skipped: they have replied and are in a conversation.",

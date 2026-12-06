@@ -75,7 +75,7 @@ export const STANDARDINSYN: Teaminsyn = { produkter: null, tilldelade: false, ko
 /**
  * En rad i teamet: `listTeam` i lib/actions/team.ts. `label` är namnet, eller
  * adressen för en inbjudan. `insyn` finns för säljare och läsare (null: ingen
- * rad, alltså standardinsynen). `sjalv` är den som tittar.
+ * rad, alltså ingen insyn). `sjalv` är den som tittar.
  */
 export type Teammedlem = {
   id: string;
@@ -112,7 +112,9 @@ export function provaInsyn(insyn: Teaminsyn): Text | null {
 /** Insynen i en rad, för listan: vilka produkter och vad som gäller utöver det. */
 export function insynstext(roll: Roll, insyn: Teaminsyn | null | undefined, produkter: readonly Teamprodukt[] = []): Text {
   if (!harInsyn(roll)) return { sv: "Allt", en: "Everything" };
-  const i = insyn ?? STANDARDINSYN;
+  // Utan rad ser personen ingenting (granskningen S1), inte alla produkter.
+  if (!insyn || (Array.isArray(insyn.produkter) && insyn.produkter.length === 0)) return { sv: "Ingen insyn ännu", en: "No access yet" };
+  const i = insyn;
   let delar: Text;
   if (i.produkter == null) delar = { sv: "Alla produkter", en: "All products" };
   else {
@@ -228,15 +230,15 @@ const BESKED: { monster: RegExp; ut: (m: RegExpMatchArray) => Text }[] = [
   {
     monster: /^(.+) är inbjuden och har fått ett mejl med länken\.$/,
     ut: (m) => ({
-      sv: `${m[1]} är inbjuden och har fått ett mejl med länken. Personen läggs till i arbetsytan när hen skapar sitt konto med adressen. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se.`,
-      en: `${m[1]} is invited and has been emailed the link. The person is added to the workspace when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead.`
+      sv: `${m[1]} är inbjuden och har fått ett mejl med länken. Personen läggs till i arbetsytan när hen skapar sitt konto genom länken i mejlet. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se.`,
+      en: `${m[1]} is invited and has been emailed the link. The person is added to the workspace when they create their account through the link in the email. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead.`
     })
   },
   {
-    monster: /^(.+) är inbjuden, men mejlet gick inte iväg\.$/,
+    monster: /^(.+) är inbjuden, men mejlet gick inte iväg\. Ta bort inbjudan och bjud in igen\.$/,
     ut: (m) => ({
-      sv: `${m[1]} är inbjuden, men mejlet gick inte iväg. Säg till personen att skapa sitt konto med adressen, så läggs hen till i arbetsytan.`,
-      en: `${m[1]} is invited, but the email was not sent. Tell the person to create their account with the address, and they are added to the workspace.`
+      sv: `${m[1]} är inbjuden, men mejlet gick inte iväg. Inbjudan går bara att lösa in med länken i mejlet: ta bort inbjudan och bjud in igen.`,
+      en: `${m[1]} is invited, but the email was not sent. The invite can only be redeemed with the link in the email: remove the invite and invite again.`
     })
   },
   {
@@ -265,7 +267,11 @@ const FASTA: Text[] = [
   { sv: "En inbjudans roll går inte att byta. Ta bort inbjudan och bjud in igen.", en: "An invite's role cannot be changed. Remove the invite and invite again." },
   { sv: "Inbjudan borttagen.", en: "Invite removed." },
   { sv: "Kunde inte hämta teamet.", en: "Could not load the team." },
-  { sv: "Kunde inte spara.", en: "Could not save." }
+  { sv: "Kunde inte spara.", en: "Could not save." },
+  {
+    sv: "Arbetsytan har skickat 20 inbjudningar det senaste dygnet. Försök igen i morgon.",
+    en: "The workspace has sent 20 invites in the last day. Try again tomorrow."
+  }
 ];
 
 /** Serverns svenska mening med sitt engelska par. En okänd (databasens) visas som den står. */

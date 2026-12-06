@@ -4,15 +4,25 @@
  * Inget mejl lämnar testet: sändaren är en stubbe som sparar det den fått.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
-import { inbjudningsmejl, skickaInbjudan, type Inbjudningsuppgifter } from "./inbjudan.ts";
+import {
+  arInbjudningstoken,
+  inbjudningshash,
+  inbjudningsmejl,
+  nyInbjudningstoken,
+  skickaInbjudan,
+  type Inbjudningsuppgifter
+} from "./inbjudan.ts";
 
+const TOKEN = "A".repeat(43);
 const UPPGIFTER: Inbjudningsuppgifter = {
   arbetsyta: "Exempelbolaget AB",
   inbjudare: "Kim Exempel",
   roll: "saljare",
-  bas: "https://app.exempelbolaget.test/"
+  bas: "https://app.exempelbolaget.test/",
+  token: TOKEN
 };
 
 test("mejlet säger vem, vart och som vad, på båda språken", () => {
@@ -20,13 +30,25 @@ test("mejlet säger vem, vart och som vad, på båda språken", () => {
   assert.equal(m.amne, "Inbjudan till Exempelbolaget AB i Snajp / Invitation to Exempelbolaget AB on Snajp");
   assert.match(m.brodtext, /Kim Exempel har bjudit in dig till arbetsytan Exempelbolaget AB i Snajp, som säljare\./);
   assert.match(m.brodtext, /Kim Exempel has invited you to the workspace Exempelbolaget AB on Snajp, as sales\./);
-  assert.equal(m.lank, "https://app.exempelbolaget.test/login?mode=signup");
+  assert.equal(m.lank, `https://app.exempelbolaget.test/inbjudan/${TOKEN}`);
   assert.equal(m.brodtext.split(m.lank).length - 1, 2, "länken står i båda språkens stycke");
 });
 
-test("länken bär ingen adress och ingen token", () => {
+test("länken bär inbjudans token men ingen adress (granskningen S3)", () => {
   const m = inbjudningsmejl(UPPGIFTER);
-  assert.doesNotMatch(m.lank, /@|token|email/);
+  assert.doesNotMatch(m.lank, /@|email/);
+  assert.ok(m.lank.endsWith(`/inbjudan/${TOKEN}`));
+});
+
+test("token: 32 slumpade byte, och databasen får bara hashen", () => {
+  const { token, hash } = nyInbjudningstoken();
+  assert.ok(arInbjudningstoken(token), token);
+  assert.equal(hash, createHash("sha256").update(token).digest("hex"));
+  assert.equal(inbjudningshash(token), hash);
+  assert.notEqual(nyInbjudningstoken().token, token);
+  for (const fel of ["", "kort", "A".repeat(44), `${"A".repeat(42)}/`, `${"A".repeat(42)}=`]) {
+    assert.equal(arInbjudningstoken(fel), false, fel);
+  }
 });
 
 test("utan namn på den som bjuder in sägs bara arbetsytan, och namn kan inte bryta raden", () => {

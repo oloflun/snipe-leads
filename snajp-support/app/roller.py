@@ -94,6 +94,14 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^\w+ /api/kunduppgifter(/|$)", "foretag"),
     # Supportåtkomsten ges bara av ägare och admin (p10.md, Roller; spår D).
     (r"^PUT /api/sakerhet/supportatkomst$", "foretag"),
+    # CRM-API:t via webbens proxy (granskningen M1). Att häva en spärr
+    # (Kontakta inte, en invändning), webhooks, anslutningar, synk och
+    # affärsstegen är företagets; att lägga en spärr och arbeta med bolag,
+    # personer, affärer, anteckningar, uppgifter och utfall är säljarens.
+    (r"^DELETE /api/crm/v1/suppressions/", "foretag"),
+    (r"^POST /api/crm/v1/suppressions/import$", "foretag"),
+    (r"^\w+ /api/crm/v1/(webhooks|connections|sync|deal-stages)(/|$)", "foretag"),
+    (r"^\w+ /api/crm/v1/", "arbeta"),
     # Köra Iris: körningar, research, import, listor och kampanjer.
     (r"^POST /api/leads/runs/", "kora_iris"),
     (r"^POST /api/leads/research/step$", "kora_iris"),
@@ -108,6 +116,9 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^POST /api/leads/uteslutning$", "kora_iris"),
     (r"^POST /api/leads/listor$", "kora_iris"),
     (r"^POST /api/leads/listor/\{list_id\}/omprova$", "kora_iris"),
+    # Utkast i mängd är en körning (granskningen S2).
+    (r"^POST /api/leads/listor/\{list_id\}/utkast$", "kora_iris"),
+    (r"^POST /api/leads/uppfoljningar/skapa$", "kora_iris"),
     (r"^DELETE /api/leads/listor/\{list_id\}$", "kora_iris"),
     (r"^POST /api/leads/uppfoljning/svep$", "kora_iris"),
     (r"^\w+ /api/leads/kampanjer(/|$)", "kora_iris"),

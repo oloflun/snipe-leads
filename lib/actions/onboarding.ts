@@ -214,6 +214,25 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     return { success: false, error: "Ditt konto saknar en arbetsyta. Kontakta support." };
   }
 
+  // Onboardingen är ägarens, och den görs en gång (granskningen M4). Åtgärden
+  // nås med sitt id av varje inloggad användare: utan raderna nedan skrev en
+  // inbjuden säljare om arbetsytans paket, namn och affärskontext. En färdig
+  // arbetsyta ändras under Inställningar, där rolltabellen gäller.
+  {
+    const { rollUr } = await import("@/lib/auth/roller");
+    const { ROLL_FEL } = await import("@/lib/auth/lasroll");
+    if (rollUr(profile.role) !== "agare") {
+      return { success: false, error: ROLL_FEL };
+    }
+    const { hasCompletedOnboarding } = await import("@/lib/workspace");
+    if (await hasCompletedOnboarding(user.id)) {
+      return {
+        success: false,
+        error: "Arbetsytan är redan uppsatt. Ändra uppgifterna under Inställningar."
+      };
+    }
+  }
+
   // Serversidan validerar OM. lib/orgnr.ts kör samma kontroll i webbläsaren,
   // men klientkod går att kringgå och det som skyddar är alltid den här sidan.
   // Serversidan validerar OM — men inte för en testarbetsyta. Kontrollen
@@ -602,8 +621,11 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
   const { skanningsprofiler } = await import("@/lib/snajp/skanningsprofiler");
   const profiler = skanningsprofiler(paket ? PRODUKTER_FOR_PAKET[paket] : null);
   if (tenantNyckel && profiler.length > 0) {
+    // Med ägarens omfång (granskningen M4): bara ägaren når hit, och nyckeln
+    // har fullt omfång, så anropet bär vem som startade det.
     const { startaWebbplatsskanning } = await import("@/lib/snajp/webbplatsskanning");
-    await startaWebbplatsskanning(tenantNyckel, webbplats, profiler);
+    const { AGARENS_OMFANG } = await import("@/lib/snajp/omfangsrubriker");
+    await startaWebbplatsskanning(tenantNyckel, webbplats, { userId: user.id, omfang: AGARENS_OMFANG }, profiler);
   }
 
   /**

@@ -24,7 +24,7 @@ import { VadNiSaljerSektion } from "@/components/crm/app/installningar/VadNiSalj
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import type { Affarskalla } from "@/lib/crm/foretaget";
-import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
+import { INSTALLNINGSSEKTIONER, forstaSektionen, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
 import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
 import type { Instruktionskalla, Tvastegskalla } from "@/lib/crm/plattformen";
 
@@ -80,8 +80,11 @@ export function InstallningarVy({
   );
 
   useEffect(() => {
-    if (!tillaten && sektion !== FORSTA_SEKTION) router.replace(sektionsvag(bas, FORSTA_SEKTION));
-  }, [tillaten, sektion, router, bas]);
+    if (!tillaten) {
+      const forsta = forstaSektionen({ products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll });
+      if (forsta !== sektion) router.replace(sektionsvag(bas, forsta));
+    }
+  }, [tillaten, sektion, router, bas, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll]);
 
   if (!post || !tillaten) return null;
 

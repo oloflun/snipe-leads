@@ -50,6 +50,8 @@ export type Lead = {
   /** Bara när kunden får se webbplatsbedömningen (lib/crm/iris/webb.ts). */
   webbrevision?: Webbrevision | null;
   webbniva?: string | null;
+  /** Leadets ansvariga användare (`auth.users.id`, migration 196, planen P11). */
+  ansvarig_anvandare?: string | null;
 } & Utkastfalt;
 
 /** Jevs förbedömning och klassning (app/leads/jev.py). */

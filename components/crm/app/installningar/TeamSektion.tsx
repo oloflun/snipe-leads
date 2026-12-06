@@ -259,8 +259,8 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
       </span>
       <span className="crm-raknefot-etikett">
         {text({
-          sv: `Den inbjudna får ett mejl och läggs till när hen skapar sitt konto med adressen. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}. Ägarens roll går inte att byta, och en medlem går inte att ta bort här.`,
-          en: `The invited person gets an email and is added when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead. The owner's role cannot be changed, and a member cannot be removed here.`
+          sv: `Den inbjudna får ett mejl och läggs till när hen skapar sitt konto genom länken i mejlet. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}. Ägarens roll går inte att byta, och en medlem går inte att ta bort här.`,
+          en: `The invited person gets an email and is added when they create their account through the link in the email. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead. The owner's role cannot be changed, and a member cannot be removed here.`
         })}
       </span>
     </div>
@@ -569,8 +569,8 @@ function BjudIn({
           <DialogHeader
             title={text({ sv: "Bjud in till arbetsytan", en: "Invite to the workspace" })}
             subtitle={text({
-              sv: `Personen får ett mejl och läggs till när hen skapar sitt konto med adressen. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}.`,
-              en: `The person gets an email and is added when they create their account with the address. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead.`
+              sv: `Personen får ett mejl och läggs till när hen skapar sitt konto genom länken i mejlet. Har hen redan ett Snajp-konto läggs hen inte till av inbjudan: skriv då till ${KONTAKT_MEJL}.`,
+              en: `The person gets an email and is added when they create their account through the link in the email. If they already have a Snajp account, the invite does not add them: write to ${KONTAKT_MEJL} instead.`
             })}
             onOpenChange={(o) => !o && avbryt()}
           />

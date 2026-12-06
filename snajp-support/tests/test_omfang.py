@@ -57,6 +57,15 @@ def test_anvandare_utan_roll_eller_med_trasig_insyn_far_ingenting():
     assert omfang.ur_rubriker(_som(None)).roll == "lasare"
 
 
+def test_saljare_och_lasare_utan_insyn_far_ingenting_aldrig_allt():
+    """Granskningen S1: insynen faller stängd. Bara ett uttryckligt `produkter: null` ger alla."""
+    for roll in ("saljare", "lasare"):
+        for h in (_som(roll), _som(roll, {}), _som(roll, {"tilldelade": False})):
+            o = omfang.ur_rubriker(h)
+            assert o.filtrerar and o.produkter == frozenset(), (roll, h)
+        assert omfang.ur_rubriker(_som(roll, {"produkter": None})).produkter is None
+
+
 @pytest.mark.anyio
 async def test_ett_jobb_fran_en_begaran_ser_allt_men_behaller_skaparen():
     omfang.satt(omfang.ur_rubriker(_som("saljare", {"produkter": [PROD_A]})))

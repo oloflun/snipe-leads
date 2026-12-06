@@ -1,7 +1,8 @@
 """INV-SEC-020: rollerna gäller varje skrivväg, och ett jobb som en begäran
 startar bär inte begärans filter (planen P11 steg 4).
 
-1. Varje skrivväg (POST, PUT, PATCH, DELETE) som tar `require_tenant` hör till
+1. Varje skrivväg (POST, PUT, PATCH, DELETE) som tar `require_tenant` eller
+   `require_crm_nyckel` (CRM-API:t, granskningen M1; app/vagregister.py) hör till
    en handling i rolltabellen genom `roller.SKRIVHANDLINGAR`. En ny väg utan
    handling når bara ägare och admin (`api/deps.py:_prova_skrivratt`), men
    testet kräver att den klassas, så att säljarens rätt är ett beslut och inte
@@ -19,14 +20,18 @@ from pathlib import Path
 
 from app import omfang, roller
 from app.main import app
-from app.vagregister import kundvagar
+from app.vagregister import alla_vagar, kundvagar
 
 APP = Path(__file__).resolve().parents[2] / "app"
 
 
 def test_varje_skrivvag_har_en_handling():
     skriv = [v for v in kundvagar(app) if v.metod != "GET"]
-    assert len(skriv) > 100
+    assert len(skriv) > 150
+    # CRM-API:t räknas mekaniskt: varje väg under /api/crm/v1 finns i registret.
+    crm = {(v.metod, v.sokvag) for v in skriv if v.sokvag.startswith("/api/crm/v1/")}
+    alla_crm = {(v.metod, v.sokvag) for v in alla_vagar(app) if v.sokvag.startswith("/api/crm/v1/") and v.metod != "GET"}
+    assert len(crm) > 40 and crm == alla_crm, sorted(alla_crm - crm)
     utan = [(v.metod, v.sokvag) for v in skriv if roller.skrivhandling(v.metod, v.sokvag) is None]
     assert not utan, f"Skrivvägar utan handling i roller.SKRIVHANDLINGAR: {utan}"
     for v in skriv:

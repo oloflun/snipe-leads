@@ -62,6 +62,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { pafyllnadSkal } from "@/components/leads/pafyllnad";
+import { Ansvarig } from "@/components/crm/app/iris/Ansvarig";
 import { LeadHistorik } from "@/components/crm/app/iris/LeadHistorik";
 import { LeadUtkast } from "@/components/crm/app/iris/LeadUtkast";
 import { Kallpiller, Lankpiller, Personchip, Prick, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
@@ -525,6 +526,20 @@ export function LeadPanel({
                                   </span>
                                 )
                               : null}
+                            {/* Ansvarig (planen P11): den som lade till leadet eller startade körningen. */}
+                            {rad(
+                              { sv: "Ansvarig", en: "Responsible" },
+                              UserRound,
+                              <Ansvarig
+                                leadId={visad.id}
+                                ansvarig={post ? (post.ansvarig_anvandare ?? null) : undefined}
+                                lasbar={test || exempel || !post}
+                                sparad={(ny) => {
+                                  setSvar((s) => (s ? { ...s, prospect: { ...s.prospect, ansvarig_anvandare: ny } } : s));
+                                  andrat();
+                                }}
+                              />
+                            )}
                             {rad(
                               { sv: "Bedömning", en: "Assessment" },
                               Target,

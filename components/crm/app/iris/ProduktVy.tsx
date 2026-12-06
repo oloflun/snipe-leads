@@ -27,7 +27,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { ProduktMejl } from "@/components/crm/app/iris/ProduktMejl";
 import { iBrukText } from "@/components/crm/app/iris/ProdukterVy";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
-import { Kolumnrubrik, Panelkort, Tabellskelett, Vyval, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Panelkort, Tabellskelett, Vyval, useRollratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { adress } from "@/lib/crm/adress";
 import { CrmFel } from "@/lib/crm/api";
@@ -89,7 +89,10 @@ export function ProduktVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   const { text } = useLocale();
   const smal = useSmal();
   const params = useSearchParams();
-  const skriv = useSkrivratt();
+  // Produkten, upplägget och testet: ägare och admin (rolltabellens produkter). Kör Iris för
+  // produkten: rolltabellens kora_iris, så att en säljare med körrätt kör (planen P11).
+  const skriv = useRollratt("produkter");
+  const korratt = useRollratt("kora_iris");
   const [flik, setFlikState] = useState<Produktflik>(flikUr(params?.get("flik")));
   const setFlik = (f: Produktflik) => {
     setFlikState(f);
@@ -162,7 +165,7 @@ export function ProduktVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
           ) : flik === "mejl" ? (
             produkt.id ? <ProduktMejl produkt={produkt} skriv={skriv} andrad={() => void hamta()} bas={bas} /> : null
           ) : (
-            <KorningarFlik produkt={produkt} bas={bas} skriv={skriv} />
+            <KorningarFlik produkt={produkt} bas={bas} skriv={korratt} />
           )}
         </div>
       )}

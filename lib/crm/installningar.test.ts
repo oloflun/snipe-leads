@@ -56,5 +56,6 @@ test("sidan på servern prövar rollen, och skalet, paletten och vyn skickar den
   assert.match(las("components/crm/app/installningar/Installningsskal.tsx"), /menyGrupper\(\{[^}]*\broll\b/);
   assert.match(las("components/crm/app/Kommandopalett.tsx"), /synligaSektioner\(\{[^}]*\broll\b/);
   assert.match(las("components/crm/app/installningar/InstallningarVy.tsx"), /sektionTillaten\(post, \{[^}]*\broll\b/);
-  assert.match(las("lib/data/dashboard.ts"), /roll: rollUr\(context\.profile\.role \?\? "member"\)/);
+  // En saknad roll är en läsare (granskningen S9): rollUr ger det, utan något förval.
+  assert.match(las("lib/data/dashboard.ts"), /roll: rollUr\(context\.profile\.role\)/);
 });

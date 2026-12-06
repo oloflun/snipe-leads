@@ -14,7 +14,7 @@ import { join, relative, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { AGARENS_OMFANG, STANDARDINSYN, insynUr, omfangsrubriker } from "./omfangsrubriker.ts";
+import { AGARENS_OMFANG, INGEN_INSYN, STANDARDINSYN, harIngenInsyn, insynUr, omfangsrubriker } from "./omfangsrubriker.ts";
 
 const ANVANDARE = "11111111-2222-4333-8444-555555555555";
 
@@ -45,9 +45,9 @@ test("säljaren och läsaren skickar sin insyn i backendens form", () => {
   assert.equal(JSON.parse(alla["X-Snajp-Insyn"] ?? "{}").produkter, null);
 });
 
-test("en saknad rad i medlemsinsyn är standardinsynen, och raden läses strikt", () => {
-  assert.deepEqual(insynUr(null), STANDARDINSYN);
-  assert.deepEqual(insynUr(undefined), { produkter: null, tilldelade: false, korIris: false });
+test("en saknad rad i medlemsinsyn är ingen insyn, aldrig alla produkter, och raden läses strikt", () => {
+  assert.deepEqual(insynUr(null), INGEN_INSYN);
+  assert.deepEqual(insynUr(undefined), { produkter: [], tilldelade: false, korIris: false });
   assert.deepEqual(insynUr({ produkter: ["p1"], bara_tilldelade: true, far_kora_iris: true }), {
     produkter: ["p1"],
     tilldelade: true,
@@ -58,6 +58,18 @@ test("en saknad rad i medlemsinsyn är standardinsynen, och raden läses strikt"
     insynUr({ produkter: null, bara_tilldelade: "true" as unknown as boolean, far_kora_iris: 1 as unknown as boolean }),
     STANDARDINSYN
   );
+});
+
+test("en säljare eller läsare utan insyn skickar den tomma insynen, aldrig ingen rubrik", () => {
+  for (const roll of ["saljare", "lasare"] as const) {
+    const r = omfangsrubriker({ userId: ANVANDARE, omfang: { roll, insyn: null } });
+    assert.deepEqual(JSON.parse(r["X-Snajp-Insyn"] ?? "null"), { produkter: [], tilldelade: false, kor_iris: false });
+    assert.equal(harIngenInsyn(roll, null), true);
+    assert.equal(harIngenInsyn(roll, INGEN_INSYN), true);
+    assert.equal(harIngenInsyn(roll, STANDARDINSYN), false);
+  }
+  assert.equal(harIngenInsyn("admin", null), false);
+  assert.equal(omfangsrubriker({ userId: ANVANDARE, omfang: { roll: "admin", insyn: null } })["X-Snajp-Insyn"], undefined);
 });
 
 // -- Grinden ------------------------------------------------------------------
@@ -76,8 +88,6 @@ const REGISTER: Record<string, string> = {
     "Kundens egen CRM-nyckel för integrationer. Ingen inloggad användare finns, och backenden ger nyckeln sitt eget omfång.",
   "lib/snajp/standard.ts":
     "Standardinnehållet när arbetsytan skapas (provisionering och onboarding): ett maskinanrop åt kunden, före första inloggningen i vyn.",
-  "lib/snajp/webbplatsskanning.ts":
-    "Webbplatsskanningen som onboardingen startar åt kunden: ett maskinanrop, ingen användares läsning.",
   "lib/snajp/policylank.ts":
     "Sökningen efter policylänken (P1) som onboardingen och provperiodens start gör åt kunden: ett maskinanrop, som webbplatsskanningen.",
   "lib/demo/forfragan.ts":

@@ -205,3 +205,48 @@ async def test_medlemmens_insyn_satts_pa_id_och_adressen_stannar_i_databasen():
         await _bort(admin, *ids)
         await web.close()
         await admin.close()
+
+
+@pytest.mark.anyio
+async def test_inbjudan_loses_in_bara_med_lankens_token():
+    """Granskningen S3: adressen ensam löser inte in en inbjudan, bara hashen
+    av token ur länken, och bland två öppna vinner den nyaste."""
+    import hashlib
+
+    admin = await asyncpg.connect(ADMIN_URL)
+    ids: list[str] = []
+    arbetsytor: list[str] = []
+    try:
+        _, arbetsyta = await _agare(admin)
+        hash_ = hashlib.sha256(b"token-ur-lanken").hexdigest()
+        for namn in ("utan", "med"):
+            adress = f"{namn}-{uuid.uuid4().hex[:8]}@exempelbolaget.test"
+            await admin.execute(
+                "insert into public.workspace_invites (email, workspace_id, role, token_hash) values ($1, $2, 'saljare', $3)",
+                adress, arbetsyta, hash_,
+            )
+            medlem = str(uuid.uuid4())
+            ids.append(medlem)
+            meta = {"utan": "jsonb_build_object('full_name', 'Kim Exempel')",
+                    "med": "jsonb_build_object('full_name', 'Kim Exempel', 'inbjudan', $3::text)"}[namn]
+            await admin.execute(
+                f"insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, {meta})",
+                *((medlem, adress, hash_) if namn == "med" else (medlem, adress)),
+            )
+            rad = await admin.fetchrow("select workspace_id, role from public.profiles where id = $1", medlem)
+            if namn == "utan":
+                # Adressen ensam: en egen arbetsyta som ägare, inbjudan står kvar öppen.
+                assert str(rad["workspace_id"]) != arbetsyta and rad["role"] == "owner"
+                arbetsytor.append(str(rad["workspace_id"]))
+                assert await admin.fetchval(
+                    "select accepted_at is null from public.workspace_invites where email = $1", adress)
+            else:
+                assert str(rad["workspace_id"]) == arbetsyta and rad["role"] == "saljare"
+                assert await admin.fetchval(
+                    "select accepted_at is not null from public.workspace_invites where email = $1", adress)
+    finally:
+        await _bort(admin, *ids)
+        for a in arbetsytor:
+            await admin.execute("delete from public.workspaces where id = $1", a)
+        await admin.execute("delete from public.workspace_invites where email like 'utan-%@exempelbolaget.test' or email like 'med-%@exempelbolaget.test'")
+        await admin.close()

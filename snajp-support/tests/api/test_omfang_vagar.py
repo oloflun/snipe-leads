@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import date, timedelta
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -24,7 +25,7 @@ from httpx import ASGITransport, AsyncClient
 from app.config import get_settings
 from app.main import app
 from app.vagregister import kundvagar
-from tests.leads.test_omfang_lagring import B_NAMN, KIM, _bygg
+from tests.leads.test_omfang_lagring import B_NAMN, KIM, _bygg, mer_per_lead
 
 MASTER = {"X-API-Key": get_settings().snajp_master_api_key}
 ADRESSENS_ID = {"prospect_id": "prospekt", "thread_id": "trad", "job_id": "jobb"}
@@ -85,9 +86,18 @@ async def _jobb_i_kon(app_state, tid: str, ids: dict) -> None:
 
 
 async def _kund(client) -> tuple[dict, str]:
+    from app import avtalsgrind
+    from app.crm import tillgang
+
     svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Omfång {uuid.uuid4().hex[:6]}"})
     assert svar.status_code == 201, svar.text
-    return {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+    tid = svar.json()["tenant_id"]
+    # CRM-tillägget på, så att svepet når CRM-API:ts vägar på riktigt (granskningen M1).
+    tillgang.nollstall()
+    app.state.storage.__dict__.setdefault("_crm_tillgang", {})[tid] = {"addons": ["crm"], "trial_slut": None}
+    await app.state.storage.set_tenant_kraver_avtal(tid, kraver_avtal=False)
+    avtalsgrind.nollstall_cache()
+    return {"X-API-Key": svar.json()["api_key"]}, tid
 
 
 @pytest.mark.anyio
@@ -98,6 +108,7 @@ async def test_saljaren_med_insyn_i_a_far_aldrig_nagot_ur_b_pa_nagon_vag():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", timeout=20) as client:
             kund, tid = await _kund(client)
             ids = await _bygg(app.state.storage, tid)
+            await mer_per_lead(app.state.storage, tid, ids, dag=date.today().isoformat())
             await _jobb_i_kon(app.state, tid, ids)
             saljare = {**kund, **_rubriker("saljare", {"produkter": [ids["produkt_a"]]})}
             spar = _b_spar(ids)
@@ -141,3 +152,33 @@ async def test_lasaren_skriver_aldrig_pa_nagon_vag():
                     fel.append((v.metod, v.sokvag, svar.status_code, svar.text[:120]))
             assert not fel, f"Läsaren nekades inte: {fel}"
             assert len(await app.state.storage.list_prospects(tid)) == fore
+
+
+@pytest.mark.anyio
+async def test_uppgift_och_kalender_utanfor_insynen_finns_inte():
+    """Granskningen M2: PATCH på B:s uppgift svarar 404 `finns_inte` som en
+    uppgift som inte finns och lämnar den orörd; kalendern visar bara A."""
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", timeout=20) as client:
+            kund, tid = await _kund(client)
+            ids = await _bygg(app.state.storage, tid)
+            idag = date.today()
+            await mer_per_lead(app.state.storage, tid, ids, dag=idag.isoformat())
+            saljare = {**kund, **_rubriker("saljare", {"produkter": [ids["produkt_a"]]})}
+            okant = await client.patch(f"/api/leads/uppgifter/{uuid.uuid4()}", headers=saljare, json={"klar": True})
+            for n in ("b", "utan"):
+                svar = await client.patch(f"/api/leads/uppgifter/{ids[n]['uppgift']}", headers=saljare, json={"klar": True})
+                assert svar.status_code == 404 and svar.text == okant.text, svar.text
+                assert svar.json()["detail"]["code"] == "finns_inte"
+            egen = await client.patch(f"/api/leads/uppgifter/{ids['a_kim']['uppgift']}", headers=saljare, json={"klar": True})
+            assert egen.status_code == 200 and egen.json()["uppgift"]["klar"] is True
+            alla = await app.state.storage.list_lead_tasks(tid)
+            assert not any(u["klar"] for u in alla if u["id"] in (ids["b"]["uppgift"], ids["utan"]["uppgift"]))
+            kal = await client.get(
+                f"/api/kalender?fran={(idag - timedelta(days=7)).isoformat()}&till={(idag + timedelta(days=7)).isoformat()}",
+                headers=saljare,
+            )
+            assert kal.status_code == 200, kal.text
+            funna = [s for s in _b_spar(ids) if s in kal.text]
+            assert not funna, funna
+            assert ids["a_annan"]["uppgift"] in kal.text

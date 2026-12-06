@@ -190,8 +190,9 @@ export type SnajpTenant = {
 
 /**
  * Säljarens och läsarens insyn ur `medlemsinsyn` (migration 196), per adress.
- * Radnivåskyddet släpper bara igenom den egna raden. Saknas raden, eller
- * tabellen (migrationen inte körd), gäller standardinsynen: alla produkter.
+ * Radnivåskyddet släpper bara igenom den egna raden. Saknas raden, adressen
+ * eller tabellen (migrationen inte körd) är insynen ingenting, aldrig allt
+ * (granskningen S1): ägaren eller en admin väljer insyn under Team.
  * Ett annat fel kastar: hellre ett fel som syns än en gissad insyn.
  */
 async function lasInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {
@@ -210,6 +211,14 @@ async function lasInsyn(userId: string, workspaceId: string, epost: string | nul
       throw fel;
     }
   });
+}
+
+/**
+ * Den inloggades insyn i den egna arbetsytan, för gränssnittet (menyn och
+ * knapparna, `DashboardState.insyn`). Samma läsning och cache som proxyn.
+ */
+export async function egenInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {
+  return lasInsyn(userId, workspaceId, epost);
 }
 
 /** Insynen i processens minne i 30 sekunder; Team-sektionen tömmer den vid en ändring. */
@@ -237,7 +246,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
   }
 
   const { workspace, user } = context;
-  const roll = context.profile.role ?? "member";
+  // En saknad roll är en läsare (granskningen S9), som i backenden (app/omfang.py).
+  const roll = context.profile.role ?? "viewer";
   const tabellroll = rollUr(roll);
   // Ägare och admin ser allt; säljarens och läsarens insyn läses bara när den behövs.
   const egetOmfang = async (): Promise<Omfang> => ({

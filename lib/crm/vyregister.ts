@@ -14,6 +14,7 @@
  * snajp-support/tests/test_hjalp_funktionsgraf.py).
  */
 import type { AddonKey } from "@/lib/addons";
+import type { Handling } from "@/lib/auth/roller";
 import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
 
@@ -289,10 +290,12 @@ export type Sektionsdata = {
   doldIDemo?: boolean;
   /**
    * Rolltabellens handling som sektionen hör till (planen P11, lib/auth/roller.ts). En
-   * kund ser och öppnar sektionen bara när rollen får handlingen; Team är `team`, för
-   * ägare och admin. Går före `doldIDemo` för en kund i sin egen arbetsyta.
+   * kund ser och öppnar sektionen bara när rollen får handlingen: säljaren och läsaren
+   * ser inte företagets, produkternas, mejlvägens eller teamets inställningar, bara sina
+   * egna (notiser, kalender, tema) och kontots (plan, tillägg, dataskydd). Team går
+   * före `doldIDemo` för en kund i sin egen arbetsyta.
    */
-  handling?: "team";
+  handling?: Handling;
   /**
    * Står i menyn bara för en arbetsyta som skapades som testkund (`testlage.testkund`,
    * docs/crm/TESTLAGE.md § 2.1), också efter lyftet, då sektionen visar kvittot.
@@ -325,20 +328,22 @@ export const SEKTIONSALIAS: Readonly<Record<string, { nyckel: string; ankare: st
 export const SEKTIONSDATA: Sektionsdata[] = [
   // Företaget: underlaget, som båda agenterna läser.
   // Steg 5.1: arbetsytans namn, paket och vägen till bolagsuppgifterna (IN-012, ForetagetSektion.tsx).
-  { nyckel: "foretaget", grupp: "foretaget", namn: { sv: "Företaget", en: "Company" }, byggd: true },
+  { nyckel: "foretaget", grupp: "foretaget", handling: "foretag", namn: { sv: "Företaget", en: "Company" }, byggd: true },
   {
     nyckel: "vad-ni-saljer",
     grupp: "foretaget",
+    handling: "produkter",
     namn: { sv: "Vad ni säljer", en: "What you sell" },
     beskrivning: { sv: "Och till vem. Båda agenterna läser det här.", en: "And to whom. Both agents read this." },
     // Steg 5.2: VadNiSaljerSektion.tsx (IN-020 till IN-026).
     byggd: true
   },
   // Steg 5.2: KunskapsbasSektion.tsx (IN-030 till IN-037, SU-120 till SU-130).
-  { nyckel: "kunskapsbas", grupp: "foretaget", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, byggd: true },
+  { nyckel: "kunskapsbas", grupp: "foretaget", handling: "produkter", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, byggd: true },
   {
     nyckel: "rost",
     grupp: "foretaget",
+    handling: "produkter",
     namn: { sv: "Så ska agenten låta", en: "How the agent should sound" },
     beskrivning: { sv: "Tonen i utskick och svar.", en: "The tone of outreach and replies." },
     // Steg 5.2: RostSektion.tsx (IN-040 till IN-042).
@@ -358,6 +363,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "iris",
     grupp: "iris",
+    handling: "foretag",
     namn: { sv: "Målgrupp och automation", en: "Audience and automation" },
     produkt: "leads",
     byggd: true
@@ -366,6 +372,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "kundtjanst",
     grupp: "support",
+    handling: "foretag",
     namn: { sv: "När agenten får svara själv", en: "When the agent may reply on its own" },
     produkt: "support",
     // Steg 5.3: KundtjanstSektion.tsx (IN-050 till IN-063, SU-141 till SU-151).
@@ -376,6 +383,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "kanaler",
     grupp: "support",
+    handling: "mejl",
     namn: { sv: "Kanaler", en: "Channels" },
     beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
     produkt: "support",
@@ -385,6 +393,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "integrationer",
     grupp: "support",
+    handling: "foretag",
     namn: { sv: "Integrationer", en: "Integrations" },
     beskrivning: { sv: "Era egna system som supportagenten får som verktyg.", en: "Your own systems the support agent gets as tools." },
     produkt: "support",
