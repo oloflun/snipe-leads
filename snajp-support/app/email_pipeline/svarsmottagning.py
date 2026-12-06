@@ -357,14 +357,23 @@ async def _okant(storage: Any) -> None:
 
 async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
     """Ett varv mot svarsbrevlådan. `{pa: False}` när mottagningen är av.
-    Kastar aldrig: ett mejl som föll står kvar oläst och räknas i `fel`."""
+    Kastar aldrig: ett mejl som föll står kvar oläst och räknas i `fel`. Ett mejl
+    som brevläsaren inte kan läsa alls (`olasbara`) märks läst och räknas, så att
+    det inte stoppar resten (granskningen av P2 2026-12-05, fynd 4)."""
     if not avsandarval.mottagning_pa():
         return {"pa": False}
     s = get_settings()
     host, user, losen = s.snajp_svar_imap_host, s.snajp_svar_imap_user, s.snajp_svar_imap_password
-    mejlen, error = await imap.fetch_new(host, user, losen, s.imap_folder)
-    ut: dict[str, Any] = {"pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "fel": 0, "error": error}
-    klara: list[str] = []
+    tillstand: dict[str, Any] = {}
+    mejlen, error = await imap.fetch_new(host, user, losen, s.imap_folder, tillstand=tillstand)
+    olasbara = [str(u) for u in tillstand.get("olasbara") or []]
+    ut: dict[str, Any] = {
+        "pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "fel": 0,
+        "olasbara": len(olasbara), "error": error,
+    }
+    if olasbara:
+        logger.warning("%d mejl i svarsbrevlådan gick inte att läsa och märks lästa.", len(olasbara))
+    klara: list[str] = list(olasbara)
     for mejl in mejlen:
         try:
             utfall = await ta_emot(storage, mejl, provider=provider)

@@ -38,13 +38,33 @@ MAX_ATTACHMENT_BYTES = 4_000_000
 MAX_MESSAGES_PER_SYNC = 20
 
 
+def _avkoda(data: bytes, charset: str | None) -> str:
+    """Bytes till text, och aldrig ett fel. Mejlets egen teckenkod med ersättning;
+    en teckenkod Python inte känner (LookupError) faller tillbaka på utf-8 och
+    sist latin-1, som läser varje byte. Ett mejl till svarsdomänen kan komma från
+    vem som helst: en påhittad teckenkod fick förut hela hämtningen att falla
+    (granskningen av P2 2026-12-05, fynd 4)."""
+    try:
+        return data.decode(charset or "utf-8", errors="replace")
+    except (LookupError, TypeError, ValueError):
+        pass
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
 def _decode_header(value: str | None) -> str:
     if not value:
         return ""
+    try:
+        delar = email.header.decode_header(value)
+    except Exception:  # noqa: BLE001 — en trasig rubrik läses som den står
+        return str(value)
     parts = []
-    for text, charset in email.header.decode_header(value):
+    for text, charset in delar:
         if isinstance(text, bytes):
-            parts.append(text.decode(charset or "utf-8", errors="replace"))
+            parts.append(_avkoda(text, charset))
         else:
             parts.append(text)
     return "".join(parts)
@@ -91,22 +111,19 @@ def _extract_body_text(message: email.message.Message) -> str:
             if part.get_content_type() == "text/plain" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
-                    charset = part.get_content_charset() or "utf-8"
-                    return payload.decode(charset, errors="replace")
+                    return _avkoda(payload, part.get_content_charset())
         for part in message.walk():
             if part.get_content_type() == "text/html" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
                     import re
 
-                    charset = part.get_content_charset() or "utf-8"
-                    html = payload.decode(charset, errors="replace")
+                    html = _avkoda(payload, part.get_content_charset())
                     return re.sub(r"<[^>]+>", " ", html)
         return ""
     payload = message.get_payload(decode=True)
     if payload:
-        charset = message.get_content_charset() or "utf-8"
-        return payload.decode(charset, errors="replace")
+        return _avkoda(payload, message.get_content_charset())
     return ""
 
 
@@ -267,40 +284,51 @@ def _fetch_sync(
             if not msg_data or not msg_data[0] or not isinstance(msg_data[0], tuple):
                 logger.warning("IMAP-svaret för UID %s gick inte att läsa; mejlet hoppas över.", uid)
                 continue
-            message = email.message_from_bytes(msg_data[0][1])
-            flaggor = _flaggor(msg_data)
-            from_name, from_email = email.utils.parseaddr(message.get("From", ""))
-            received = None
-            if message.get("Date"):
-                try:
-                    received = email.utils.parsedate_to_datetime(message["Date"]).isoformat()
-                except Exception:
-                    received = None
-            emails.append(
-                InboundEmail(
-                    provider="imap",
-                    provider_message_id=message.get("Message-ID") or f"imap-{msg_uid.decode()}",
-                    from_email=from_email or "okand@avsandare.se",
-                    from_name=_decode_header(from_name) or None,
-                    subject=_decode_header(message.get("Subject")),
-                    body_text=_extract_body_text(message).strip()[:8000],
-                    received_at=received,
-                    attachments=_extract_attachments(message),
-                    imap_uid=msg_uid.decode(),
-                    automatutskick=ar_automatutskick(message),
-                    # Besvarat räknas också som öppnat: vissa klienter sätter
-                    # \Answered utan \Seen.
-                    last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
-                    besvarat_i_brevladan=b"\\answered" in flaggor,
-                    till=mottagaradresser(message),
-                )
-            )
+            try:
+                emails.append(_las_meddelande(msg_data, msg_uid))
+            except Exception:  # noqa: BLE001 — ett oläsbart mejl får aldrig stoppa resten
+                # Hoppas över och lämnas i `tillstand["olasbara"]`: svarsmottagningen
+                # märker det läst och räknar det, så att nästa varv inte börjar om på
+                # samma mejl. Varken avsändare eller innehåll loggas.
+                logger.warning("Mejlet med UID %s gick inte att läsa; det hoppas över.", uid)
+                if tillstand is not None:
+                    tillstand.setdefault("olasbara", []).append(msg_uid.decode())
     finally:
         try:
             client.logout()
         except Exception:
             pass
     return emails
+
+
+def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
+    """Ett hämtat mejl som `InboundEmail`. Kastar när mejlet inte går att läsa."""
+    message = email.message_from_bytes(msg_data[0][1])
+    flaggor = _flaggor(msg_data)
+    from_name, from_email = email.utils.parseaddr(message.get("From", ""))
+    received = None
+    if message.get("Date"):
+        try:
+            received = email.utils.parsedate_to_datetime(message["Date"]).isoformat()
+        except Exception:
+            received = None
+    return InboundEmail(
+        provider="imap",
+        provider_message_id=message.get("Message-ID") or f"imap-{msg_uid.decode()}",
+        from_email=from_email or "okand@avsandare.se",
+        from_name=_decode_header(from_name) or None,
+        subject=_decode_header(message.get("Subject")),
+        body_text=_extract_body_text(message).strip()[:8000],
+        received_at=received,
+        attachments=_extract_attachments(message),
+        imap_uid=msg_uid.decode(),
+        automatutskick=ar_automatutskick(message),
+        # Besvarat räknas också som öppnat: vissa klienter sätter
+        # \Answered utan \Seen.
+        last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
+        besvarat_i_brevladan=b"\\answered" in flaggor,
+        till=mottagaradresser(message),
+    )
 
 
 def _mark_seen_sync(
