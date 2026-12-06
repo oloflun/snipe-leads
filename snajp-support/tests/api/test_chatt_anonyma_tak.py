@@ -392,7 +392,7 @@ async def test_en_inloggad_anvandare_far_inte_de_anonyma_taken(monkeypatch):
         async with await _klient() as client:
             inloggad = await client.post(
                 "/api/chat",
-                headers={"X-API-Key": DEMO_KEY, "X-Snajp-User": "user-1"},
+                headers={"X-API-Key": DEMO_KEY, "X-Snajp-User": "user-1", "X-Snajp-Roll": "agare"},
                 json=_fraga(SESSION_A),
             )
             anonym = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_A))

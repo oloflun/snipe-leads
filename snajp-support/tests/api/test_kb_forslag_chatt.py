@@ -33,7 +33,7 @@ async def test_forslaget_hamnar_i_nyckelns_tenant_och_syns_i_listan():
 
             svar = await c.post(
                 "/api/kb/forslag",
-                headers={**a, "X-Snajp-User": anvandare},
+                headers={**a, "X-Snajp-User": anvandare, "X-Snajp-Roll": "agare"},
                 json={"title": "Leveranstider", "content": TEXT, "category": "leverans", "kalla": "chatt"},
             )
             assert svar.status_code == 201, svar.text
@@ -85,7 +85,7 @@ async def test_samma_kontroller_som_ovriga_skrivningar():
             assert (await post(title="Returer och ångerrätt", content=TEXT)).status_code == 409
             # Ett X-Snajp-User som inte är ett uuid sparas inte.
             tredje = await c.post(
-                "/api/kb/forslag", headers={**a, "X-Snajp-User": "inte-ett-id"},
+                "/api/kb/forslag", headers={**a, "X-Snajp-User": "inte-ett-id", "X-Snajp-Roll": "agare"},
                 json={"title": "Öppettider", "content": TEXT, "kalla": "chatt"},
             )
             assert tredje.status_code == 201 and tredje.json()["skapad_av"] is None

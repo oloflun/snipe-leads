@@ -244,7 +244,7 @@ async def test_chattwidgeten_svarar_inte_men_testchatten_gor_det():
             )
             utan_allt = await klient.post("/api/chat", headers={"X-API-Key": TESTNYCKEL}, json={"message": "Hej"})
             testchatt = await klient.post(
-                "/api/chat", headers={"X-API-Key": TESTNYCKEL, "X-Snajp-User": "00000000-0000-4000-a000-0000000000aa"},
+                "/api/chat", headers={"X-API-Key": TESTNYCKEL, "X-Snajp-User": "00000000-0000-4000-a000-0000000000aa", "X-Snajp-Roll": "agare"},
                 json={"message": "Hej"},
             )
             vanlig_widget = await klient.post(
@@ -1010,7 +1010,7 @@ async def test_adminens_kundlista_laser_testkunden_en_gang_och_vanliga_aldrig(mo
 
 # -- Supportärenden: eget tak och högst fem meddelanden (Anton 2026-12-03) -------
 
-ANVANDARE = {"X-Snajp-User": "00000000-0000-4000-a000-0000000000aa"}
+ANVANDARE = {"X-Snajp-User": "00000000-0000-4000-a000-0000000000aa", "X-Snajp-Roll": "agare"}
 
 
 def _session(n: int) -> str:
@@ -1338,12 +1338,12 @@ async def test_testkunden_far_inte_demoarbetsytans_sankta_timtak():
         async with _klient() as klient:
             testkund = await klient.post(
                 "/api/chat",
-                headers={"X-API-Key": TESTNYCKEL, "X-Snajp-User": "testare-1", "X-Snajp-Demo": "true"},
+                headers={"X-API-Key": TESTNYCKEL, "X-Snajp-User": "testare-1", "X-Snajp-Roll": "agare", "X-Snajp-Demo": "true"},
                 json={"message": "Hej", "customer_email": "samtal-1@session.snajp.se"},
             )
             demo = await klient.post(
                 "/api/chat",
-                headers={**DEMO, "X-Snajp-User": "demo-1", "X-Snajp-Demo": "true"},
+                headers={**DEMO, "X-Snajp-User": "demo-1", "X-Snajp-Roll": "agare", "X-Snajp-Demo": "true"},
                 json={"message": "Hej", "customer_email": "samtal-2@session.snajp.se"},
             )
     assert testkund.status_code != 429, testkund.text

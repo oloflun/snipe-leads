@@ -458,6 +458,11 @@ app = FastAPI(title="Snajp-Support", version="0.1.0", lifespan=lifespan)
 from .matning import Matning  # noqa: E402
 
 app.add_middleware(Matning)
+# Roller och insyn (planen P11): omfånget nollas runt varje begäran, så att en
+# testklient som kör appen i testets egen uppgift inte bär det vidare.
+from .omfang import OmfangsMiddleware  # noqa: E402
+
+app.add_middleware(OmfangsMiddleware)
 # Ytterst (läggs till sist): id:t ska finnas innan något annat loggar, och
 # sättas på svaret även när ett inre lager svarar. Se app/sparning.py.
 app.add_middleware(Sparning)

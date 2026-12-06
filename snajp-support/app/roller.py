@@ -53,3 +53,63 @@ def far(roll: str, handling: str, *, kor_iris: bool = False) -> bool:
     if handling == "kora_iris" and roll == "saljare":
         return kor_iris
     return roll in TABELL.get(handling, frozenset())
+
+
+#: Varje skrivväg (inte GET) och dess handling, som (mönster, handling) mot
+#: "METOD /sökväg" med vägens mall (`{prospect_id}` och så vidare). Första
+#: träffen gäller. `require_tenant` nekar en skrivning vars handling rollen
+#: saknar, och en väg utan träff nekas för alla utom ägare och admin.
+#: `tests/invariants/test_inv_sec_020.py` kräver en träff för varje skrivväg,
+#: så en ny väg kan inte glömmas. Frågorna om bokföringen (företagsuppgifter)
+#: och raderingen av leads står i docs/plan-buddy/p11.md.
+SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
+    # Ansvarig för ett lead (P11).
+    (r"^PUT /api/leads/prospects/\{prospect_id\}/ansvarig$", "ansvarig"),
+    # Produkter, upplägg, test och erbjudanden (P6).
+    (r"^\w+ /api/leads/(produkter|upplagg|tester)(/|$)", "produkter"),
+    (r"^PUT /api/leads/erbjudanden$", "produkter"),
+    # Kunskapsbasen och agentens instruktioner. Ett förslag till kunskapsbasen
+    # är arbete; att besluta om det är kunskapsbasens.
+    (r"^POST /api/kb/forslag$", "arbeta"),
+    (r"^\w+ /api/kb(/|$)", "produkter"),
+    (r"^POST /api/knowledge/v1/answers$", "arbeta"),
+    (r"^\w+ /api/knowledge/v1/", "produkter"),
+    (r"^POST /api/agent/feedback$", "arbeta"),
+    (r"^\w+ /api/agent/(onskemal|forslag)/", "produkter"),
+    # Mejlvägen: inkorgen, avsändardomänen (P2:s regel, ägare och admin).
+    (r"^\w+ /api/inbox/mailboxes(/|$)", "mejl"),
+    (r"^\w+ /api/sending-domain(/|$)", "mejl"),
+    # Företagets inställningar, kopplingar, nycklar och bokföring.
+    (r"^\w+ /api/(kanaler|integrationer|crm/nycklar)(/|$)", "foretag"),
+    (r"^\w+ /api/(support/config|rules)$", "foretag"),
+    (r"^POST /api/inbox/(ingest|mock)$", "foretag"),
+    (r"^\w+ /api/(bookkeeping|kvitton)(/|$)", "foretag"),
+    (r"^\w+ /api/leads/(config|soul|context-docs|autopilot/forslag|profil/tolka-om|onboarding/chat)$", "foretag"),
+    (r"^POST /api/leads/prospects/radera$", "foretag"),
+    # Köra Iris: körningar, research, import, listor och kampanjer.
+    (r"^POST /api/leads/runs/", "kora_iris"),
+    (r"^POST /api/leads/research/step$", "kora_iris"),
+    (r"^POST /api/leads/korningar/\{job_id\}/utkast/skriv$", "kora_iris"),
+    (r"^POST /api/leads/korningar/\{job_id\}/\{atgard\}$", "kora_iris"),
+    (r"^POST /api/leads/prospects/(processa-om|exempel)$", "kora_iris"),
+    (r"^POST /api/leads/import(/|$)", "kora_iris"),
+    (r"^POST /api/leads/listor$", "kora_iris"),
+    (r"^POST /api/leads/listor/\{list_id\}/omprova$", "kora_iris"),
+    (r"^DELETE /api/leads/listor/\{list_id\}$", "kora_iris"),
+    (r"^POST /api/leads/uppfoljning/svep$", "kora_iris"),
+    (r"^\w+ /api/leads/kampanjer(/|$)", "kora_iris"),
+    # Arbeta: godkänna utkast, ringa, svara, anteckna, kön och samtalen.
+    (r"^\w+ /api/leads/(prospects|queue|konversationer|korningar|listor|uppgifter|uppfoljningar|vyer|notiser|webblank|provmejl|outreach|svar)(/|$)", "arbeta"),
+    (r"^\w+ /api/(drafts|chattar|inbox|triage|chat|hjalp|plattformsarenden|kalender)(/|$)", "arbeta"),
+)
+
+
+def skrivhandling(metod: str, sokvag: str) -> str | None:
+    """Handlingen för en skrivväg (vägens mall), eller None utan träff."""
+    import re
+
+    nyckel = f"{metod.upper()} {sokvag}"
+    for monster, handling in SKRIVHANDLINGAR:
+        if re.search(monster, nyckel):
+            return handling
+    return None

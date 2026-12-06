@@ -12,6 +12,8 @@ from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
 
+from .. import omfang as omfang_modul
+from .. import roller
 from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
@@ -90,7 +92,84 @@ async def require_tenant(
             status_code=403,
             detail="Nyckeln gäller bara CRM-API:t under /api/crm/v1.",
         )
+    # Roller och insyn (planen P11, app/omfang.py). Här och bara här, så att
+    # ingen kundväg kan glömma dem. Nyckeln har fullt omfång (ovan), och den
+    # finns bara på servern: rubrikerna kan bara begränsa det den ger.
+    anvandaromfang = omfang_modul.ur_rubriker(request.headers)
+    omfang_modul.satt(anvandaromfang)
+    if anvandaromfang is not None:
+        tenant["anvandaromfang"] = anvandaromfang
+        _prova_skrivratt(request, anvandaromfang)
+        await _prova_adressens_id(request, tenant["tenant_id"])
     return tenant
+
+
+def _nekad(status: int, code: str, message: str, meddelande: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message, "meddelande": meddelande})
+
+
+def _vagens_mall(request: Request) -> str:
+    rutt = request.scope.get("route")
+    return str(getattr(rutt, "path", None) or request.url.path)
+
+
+def _prova_skrivratt(request: Request, o: "omfang_modul.Omfang") -> None:
+    """En läsare skriver aldrig, och en skrivning kräver sin handling i
+    rolltabellen (app/roller.py:SKRIVHANDLINGAR). En väg utan handling
+    släpps bara för ägare och admin; INV-SEC-020 kräver att varje väg har en."""
+    metod = request.method.upper()
+    if metod in ("GET", "HEAD", "OPTIONS"):
+        return
+    if o.roll == "lasare":
+        raise _nekad(403, "lasroll",
+                     "Your account can read but not change anything.",
+                     "Ditt konto har läsbehörighet: du kan följa allt men inte ändra något.")
+    handling = roller.skrivhandling(metod, _vagens_mall(request))
+    tillats = o.roll in ("agare", "admin") if handling is None else o.far(handling)
+    if not tillats:
+        raise _nekad(403, "roll_saknar_ratt",
+                     "Your role does not allow this. Ask an owner or admin.",
+                     "Din roll får inte göra det här. Be en ägare eller admin.")
+
+
+#: Adressens id som prövas mot insynen före vägen: (parameter, vägprefix eller
+#: None för alla vägar, vad som slås upp). Ett id utanför insynen och ett id som
+#: inte finns ger samma 404, så att svaret inte säger att raden finns.
+_ADRESSENS_ID: tuple[tuple[str, str | None, str], ...] = (
+    ("prospect_id", None, "prospekt"),
+    ("thread_id", None, "trad"),
+    ("item_id", "/api/leads/queue/", "ko"),
+    ("job_id", "/api/leads/korningar/", "korning"),
+)
+
+
+async def _prova_adressens_id(request: Request, tenant_id: str) -> None:
+    if omfang_modul.aktivt() is None:
+        return
+    storage = request.app.state.storage
+    mall = _vagens_mall(request)
+    for parameter, prefix, slag in _ADRESSENS_ID:
+        varde = request.path_params.get(parameter)
+        if varde is None or (prefix and not mall.startswith(prefix)):
+            continue
+        try:
+            UUID(str(varde))
+        except (ValueError, TypeError):
+            raise _finns_inte() from None
+        if slag == "prospekt":
+            rad = await storage.get_prospect(tenant_id, str(varde))
+        elif slag == "trad":
+            rad = await storage.get_outreach_thread(tenant_id, str(varde))
+        elif slag == "ko":
+            rad = await storage.get_send_queue_item(tenant_id, str(varde))
+        else:
+            rad = await storage.get_leads_korning(tenant_id, str(varde), arbetsminne=False)
+        if rad is None:
+            raise _finns_inte()
+
+
+def _finns_inte() -> HTTPException:
+    return _nekad(404, "finns_inte", "Not found.", "Finns inte.")
 
 
 async def require_crm_nyckel(

@@ -184,7 +184,7 @@ async def test_vagen_signerar_for_den_inloggade_och_ar_tom_utan_nyckel(monkeypat
     from app.config import get_settings
     from app.main import app
 
-    huvud = {"X-API-Key": get_settings().snajp_demo_api_key, "X-Snajp-User": ANVANDARE}
+    huvud = {"X-API-Key": get_settings().snajp_demo_api_key, "X-Snajp-User": ANVANDARE, "X-Snajp-Roll": "agare"}
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             monkeypatch.setattr(get_settings(), "hjalp_lagesbild_nyckel", "")
