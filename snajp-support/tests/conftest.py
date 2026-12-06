@@ -77,6 +77,8 @@ def _force_simulation_mode(monkeypatch):
         # Händelser per bolag (app/leads/sources/handelser.py, P9): platsannonser,
         # pressflöden och en grundad sökning per prospekt. Tom = av.
         "LEADS_HANDELSER",
+        # Nyhetssökningen i händelserna (granskningen M2): av tills den mätts.
+        "LEADS_HANDELSER_NYHETSSOK",
         # Apify (sources/apify.py, P9): nyckeln tom, så att brytaren aldrig når
         # nätet ens om en kund i en fixture har den på.
         "APIFY_API_TOKEN",

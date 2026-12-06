@@ -32,6 +32,12 @@ def pa(monkeypatch):
 
 
 @pytest.fixture
+def sok_pa(monkeypatch):
+    """Nyhetssökningen på (av som standard, granskningen M2)."""
+    monkeypatch.setenv("LEADS_HANDELSER_NYHETSSOK", "1")
+
+
+@pytest.fixture
 def natet(monkeypatch):
     """Registrerar varje nätanrop och svarar med det testet lagt i `svar`."""
     logg: list[tuple[str, object]] = []
@@ -177,7 +183,18 @@ async def test_de_fria_källorna_först_och_sökningen_bara_när_de_inte_gav_nå
 
 
 @pytest.mark.anyio
-async def test_sökningen_körs_när_de_fria_källorna_var_tomma(pa, natet):
+async def test_nyhetssökningen_är_av_som_standard(pa, natet):
+    logg, svar = natet
+    svar["sok"] = [{"rubrik": "Exempelbolaget växer", "datum": _dag(2), "url": "https://www.vk.se/artikel/1"}]
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    assert await handelser.hamta_for_prospekt(storage, tid, p) == []
+    assert not [r for r in logg if r[0] == "sok"]
+    assert [r[0] for r in logg] == ["json", "text"]  # de fria källorna frågades
+
+
+@pytest.mark.anyio
+async def test_sökningen_körs_när_de_fria_källorna_var_tomma(pa, sok_pa, natet):
     logg, svar = natet
     svar["sok"] = [{"rubrik": "Exempelbolaget växer", "datum": _dag(2), "url": "https://www.vk.se/artikel/1"}]
     storage = MemoryStorage()
@@ -222,21 +239,204 @@ async def test_ett_fel_hos_källan_fäller_inte_researchen(pa, natet):
     assert await handelser.hamta_for_prospekt(storage, tid, p) == []
 
 
+class _SomPostgres:
+    """MemoryStorage som lämnar händelseloopen i varje sidcacheanrop, som asyncpg gör."""
+
+    def __init__(self, inre):
+        self._inre = inre
+
+    def __getattr__(self, namn):
+        return getattr(self._inre, namn)
+
+    async def get_sidcache(self, *a, **k):
+        import asyncio
+
+        await asyncio.sleep(0)
+        return await self._inre.get_sidcache(*a, **k)
+
+    async def put_sidcache(self, *a, **k):
+        import asyncio
+
+        await asyncio.sleep(0)
+        return await self._inre.put_sidcache(*a, **k)
+
+    async def ta_sidcacheplats(self, *a, **k):
+        import asyncio
+
+        await asyncio.sleep(0)
+        return await self._inre.ta_sidcacheplats(*a, **k)
+
+
+async def _bolag(storage, tid, n, prefix="Bolag"):
+    ut = []
+    for i in range(n):
+        q = await storage.create_prospect(tid, company_name=f"{prefix} {i} AB")
+        # Eget org.nr per prefix och bolag (cachen nycklas på org.nr).
+        await storage.update_prospect(tid, q["id"], orgnr=f"5{sum(map(ord, prefix)) % 100000:05d}{i:04d}")
+        ut.append(await storage.get_prospect(tid, q["id"]))
+    return ut
+
+
 @pytest.mark.anyio
-async def test_sökningen_räknas_mot_körningens_tak_och_vägras_när_det_är_nått(pa, natet):
-    logg, svar = natet
-    svar["sok"] = [{"rubrik": "Exempelbolaget växer", "datum": _dag(2), "url": "https://www.vk.se/artikel/1"}]
+async def test_sökningen_tar_aldrig_scrapegraphs_krediter(pa, sok_pa, natet):
+    """M1: med fyra hämtade sidor får skärmbilden plats före händelserna och efter."""
+    from app.leads import webbrevision
+
+    logg, _svar = natet
     storage = MemoryStorage()
     tid, p = await _prospekt(storage)
-    kontext = sidhamtning.starta(storage, tid, tak=1)
-    await handelser.hamta_for_prospekt(storage, tid, p)
-    assert kontext.anrop.get("handelser") == 1
-    tid2 = tid
-    p2 = await storage.create_prospect(tid2, company_name="Annat Exempel AB")
-    kontext.anrop["research"] = 1  # taket nått
+    kontext = sidhamtning.starta(storage, tid, tak=sidhamtning.RESEARCH_TAK)
+    kontext.anrop["research"] = 4
+    assert await handelser.hamta_for_prospekt(storage, tid, p) == []
+    assert [r for r in logg if r[0] == "sok"] and kontext.anrop["handelser"] == 1
+    assert kontext.tak - kontext.totalt >= webbrevision.SKARMBILD_KREDITER
+    # Och en körning där ScrapeGraphs tak är nått frågar ändå (egna tak).
+    kontext.anrop["research"] = sidhamtning.RESEARCH_TAK
+    p2 = (await _bolag(storage, tid, 1, prefix="Annat"))[0]
     fore = len([r for r in logg if r[0] == "sok"])
-    await handelser.hamta_for_prospekt(storage, tid2, await storage.get_prospect(tid2, p2["id"]))
-    assert len([r for r in logg if r[0] == "sok"]) == fore
+    await handelser.hamta_for_prospekt(storage, tid, p2)
+    assert len([r for r in logg if r[0] == "sok"]) == fore + 1
+
+
+def test_körningens_scrapegraph_tak_räknar_inte_händelserna():
+    skrap = sidhamtning.summera({"lista": 10, "research": 3, "cache": 4}, {"handelser": 1, "apify": 1, "research": 2})
+    assert skrap["handelser"] == 1 and skrap["apify"] == 1  # syns i liggaren
+    assert sidhamtning.betalda(skrap) == 15
+
+
+@pytest.mark.anyio
+async def test_sökningens_tak_per_körning_med_ett_researchjobb_per_bolag(pa, sok_pa, natet, monkeypatch):
+    """Som i driften: varje bolag har en egen kontext (api/leads.py:_run_batch_prospect),
+    med körningens id. Taket per körning gäller över jobben; en ny körning samma dygn
+    fortsätter till dygnets tak."""
+    monkeypatch.setattr(handelser, "NYHETSSOK_TAK_PER_KORNING", 4)
+    monkeypatch.setattr(handelser.Nyhetssokning, "tak_per_korning", 4)
+    monkeypatch.setattr(handelser.Nyhetssokning, "tak_per_dygn", 6)
+    logg, _svar = natet
+    storage = MemoryStorage()
+    tid = (await storage.list_tenants())[0]["id"]
+    for korning, antal in (("korning-1", 10), ("korning-2", 10)):
+        for p in await _bolag(storage, tid, antal, prefix=korning):
+            sidhamtning.starta(storage, tid, tak=sidhamtning.RESEARCH_TAK, korning=korning)
+            await handelser.hamta_for_prospekt(storage, tid, p)
+        if korning == "korning-1":
+            assert len([r for r in logg if r[0] == "sok"]) == 4
+    assert len([r for r in logg if r[0] == "sok"]) == 6  # dygnets tak
+
+
+@pytest.mark.anyio
+async def test_sökningens_dygnstak_håller_under_samtidighet(pa, sok_pa, natet, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(handelser.Nyhetssokning, "tak_per_dygn", 25)
+    logg, _svar = natet
+    inre = MemoryStorage()
+    storage = _SomPostgres(inre)
+    tid = (await inre.list_tenants())[0]["id"]
+    prospekt = await _bolag(inre, tid, 30)
+
+    async def jobb(p, i):
+        sidhamtning.starta(storage, tid, tak=sidhamtning.RESEARCH_TAK, korning=f"k{i % 3}")
+        await handelser.hamta_for_prospekt(storage, tid, p)
+
+    await asyncio.gather(*(jobb(p, i) for i, p in enumerate(prospekt)))
+    assert len([r for r in logg if r[0] == "sok"]) == 25
+
+
+@pytest.mark.anyio
+async def test_platserna_tas_atomiskt_i_lagret():
+    storage = MemoryStorage()
+    tid = (await storage.list_tenants())[0]["id"]
+    assert [await storage.ta_sidcacheplats(tid, "x", tak=2) for _ in range(3)] == [True, True, False]
+    await storage.slapp_sidcacheplats(tid, "x")
+    assert await storage.ta_sidcacheplats(tid, "x", tak=2) is True
+    assert await storage.ta_sidcacheplats(tid, "y", tak=0) is False
+
+
+def test_postgres_tar_platsen_i_ett_uttryck():
+    import inspect
+
+    from app.storage.postgres import PostgresStorage
+
+    kod = inspect.getsource(PostgresStorage.ta_sidcacheplats)
+    assert "on conflict (tenant_id, url) do update" in kod and "returning innehall" in kod
+    assert kod.count("< $3") == 1 and "get_sidcache" not in kod
+
+
+@pytest.mark.anyio
+async def test_avslagen_sökning_ger_aldrig_cachade_träffar(pa, natet):
+    """S4: grinden prövas före cachen."""
+    import json
+
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    post = {"typ": "nyhet", "rubrik": "Exempelbolaget växer", "datum": _dag(2),
+            "adress": "https://www.vk.se/artikel/1", "kalla": "nyhetssokning"}
+    await storage.put_sidcache(tid, handelser._cachenyckel("nyhetssokning", BOLAG), innehall=json.dumps([post]), fel=None)
+    sidhamtning.starta(storage, tid)
+    assert await handelser.hamta_for_prospekt(storage, tid, p) == []
+
+
+@pytest.mark.anyio
+async def test_sökningens_tokens_når_researchkörningens_post(monkeypatch):
+    """M2: tokens i den grundade sökningen loggas med anropet och läggs till researchens
+    agent_runs-post, som leadsbudgeten summerar."""
+    from app.agentcore import insyn
+    from app.leads import discovery
+    from tests.leads.test_discovery_vertex_roll import _Settings
+
+    class _Svar:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "[]"}]}}],
+                    "usageMetadata": {"promptTokenCount": 812, "candidatesTokenCount": 41}}
+
+    class _Klient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, **k):
+            return _Svar()
+
+    monkeypatch.setattr(discovery, "get_settings", lambda: _Settings(vertex=True))
+    monkeypatch.setattr(discovery.httpx, "AsyncClient", _Klient)
+    monkeypatch.setattr("app.agent.llm._vertex_token", lambda settings: "fejktoken")
+    async with insyn.samla_anrop() as poster:
+        await discovery._gemini_med_sokning("nyheter om Exempelbolaget AB")
+    assert (poster[0]["tokens_in"], poster[0]["tokens_out"]) == (812, 41)
+
+
+@pytest.mark.anyio
+async def test_researchens_post_bär_sidoanropens_tokens(pa, sok_pa, natet, _llm_nyckel, monkeypatch):
+    from app.agentcore import insyn
+    from tests.agent.test_leads_v2_wiring import TENANT, _prepare_prospect
+
+    _logg, svar = natet
+
+    async def sok_med_tokens(company_name, geografi=None):
+        insyn.logga_anrop("sokning", prompt="p", svar="[]", tokens_in=700, tokens_out=30)
+        return []
+
+    monkeypatch.setattr("app.leads.discovery.sok_bolagsnyheter", sok_med_tokens)
+    storage = MemoryStorage()
+    pid = await _prepare_prospect(storage)
+    await _kor_research(storage, pid)
+    korningar = [r for r in await storage.list_agent_runs(TENANT, limit=20) if r["agent_type"] == "leads_research"]
+    utan = MemoryStorage()
+    pid2 = await _prepare_prospect(utan)
+    monkeypatch.setenv("LEADS_HANDELSER_NYHETSSOK", "")
+    await _kor_research(utan, pid2)
+    [bas] = [r for r in await utan.list_agent_runs(TENANT, limit=20) if r["agent_type"] == "leads_research"]
+    assert korningar[0]["tokens_in"] - bas["tokens_in"] == 700
+    assert korningar[0]["tokens_out"] - bas["tokens_out"] == 30
 
 
 # -- Lagringen och migrationen ------------------------------------------------

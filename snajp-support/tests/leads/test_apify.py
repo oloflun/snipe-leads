@@ -228,8 +228,8 @@ async def test_inlaggen_hamtas_bara_nar_de_fria_kallorna_var_tomma(fria_tomma, k
     p = await _prospekt(storage, tid)
     kontext = sidhamtning.starta(storage, tid, tak=6)
     ut = await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL)
-    # Apify räknas i sin egen fas (körningens tak), nyhetssökningen i händelsernas.
-    assert kontext.anrop[apify.FAS] == 1 and kontext.anrop["handelser"] == 1
+    # Apify räknas i sin egen fas, utanför ScrapeGraphs tak; nyhetssökningen är av.
+    assert kontext.anrop == {apify.FAS: 1} and kontext.totalt == 0
     assert [h["kalla"] for h in ut] == ["apify"] and len(klient.anrop) == 1
     assert klient.anrop[0][2]["companies"] == [SIDA]
     assert (await storage.get_prospect(tid, p["id"]))["handelser"] == ut
@@ -260,28 +260,66 @@ async def test_svaret_cachas_i_30_dagar(fria_tomma, klient):
     assert handelser.LIVSLANGD["apify"] == timedelta(days=30)
 
 
+async def _bolagen(storage, tid, n, prefix="Bolag"):
+    ut = []
+    for i in range(n):
+        q = await storage.create_prospect(tid, company_name=f"{prefix} {i} AB")
+        ut.append(await storage.get_prospect(tid, q["id"]))
+    return ut
+
+
 @pytest.mark.anyio
 async def test_taket_per_korning_och_per_dygn(fria_tomma, klient, monkeypatch):
+    """Som i driften: en kontext per bolag (researchjobbet), med körningens id."""
     storage = MemoryStorage()
     tid = await _kund(storage)
-    monkeypatch.setattr(apify, "TAK_PER_KORNING", 2)
-    monkeypatch.setattr(apify, "TAK_PER_DYGN", 3)
-    prospekt = []
-    for i in range(5):
-        q = await storage.create_prospect(tid, company_name=f"Bolag {i} AB")
-        prospekt.append(await storage.get_prospect(tid, q["id"]))
-    material = lambda i: f"https://www.linkedin.com/company/bolag-{i}"  # noqa: E731
-    sidhamtning.starta(storage, tid, tak=50)
-    for i in range(3):
-        await handelser.hamta_for_prospekt(storage, tid, prospekt[i], material=material(i))
-    assert len(klient.anrop) == 2  # körningens tak
-    sidhamtning.starta(storage, tid, tak=50)
-    for i in range(3, 5):
-        await handelser.hamta_for_prospekt(storage, tid, prospekt[i], material=material(i))
+    monkeypatch.setattr(apify.LinkedinInlagg, "tak_per_korning", 2)
+    monkeypatch.setattr(apify.LinkedinInlagg, "tak_per_dygn", 3)
+    for korning in ("k1", "k2"):
+        for p in await _bolagen(storage, tid, 3, prefix=korning):
+            sidhamtning.starta(storage, tid, tak=6, korning=korning)
+            await handelser.hamta_for_prospekt(
+                storage, tid, p, material=f"https://www.linkedin.com/company/{p['company_name'].split()[0]}-{p['company_name'].split()[1]}"
+            )
+        if korning == "k1":
+            assert len(klient.anrop) == 2  # körningens tak
     assert len(klient.anrop) == 3  # dygnets tak, över körningarna
     # Ett bolag som hoppades över på taket cachas inte som tomt: det frågas nästa dygn.
-    rad = await storage.get_sidcache(tid, handelser._cachenyckel("apify", {"company_name": "Bolag 2 AB"}))
+    rad = await storage.get_sidcache(tid, handelser._cachenyckel("apify", {"company_name": "k1 2 AB"}))
     assert rad is None
+
+
+@pytest.mark.anyio
+async def test_dygnstaket_haller_med_30_samtidiga(fria_tomma, klient):
+    import asyncio
+
+    from tests.leads.test_handelser import _SomPostgres
+
+    inre = MemoryStorage()
+    storage = _SomPostgres(inre)
+    tid = await _kund(inre)
+    prospekt = await _bolagen(inre, tid, 30)
+
+    async def jobb(i, p):
+        sidhamtning.starta(storage, tid, tak=6, korning=f"k{i}")
+        await handelser.hamta_for_prospekt(storage, tid, p, material=f"https://www.linkedin.com/company/bolag-{i}")
+
+    await asyncio.gather(*(jobb(i, p) for i, p in enumerate(prospekt)))
+    assert len(klient.anrop) == apify.TAK_PER_DYGN == 25
+
+
+@pytest.mark.anyio
+async def test_cachade_inlagg_anvands_inte_nar_brytaren_ar_av(fria_tomma, klient):
+    """S4: brytaren prövas före cachen."""
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    p = await _prospekt(storage, tid)
+    sidhamtning.starta(storage, tid, tak=6)
+    assert [h["kalla"] for h in await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL)] == ["apify"]
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=apify.BRYTARE, varde=False)
+    sidhamtning.starta(storage, tid, tak=6)
+    assert await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL) == []
+    assert len(klient.anrop) == 1
 
 
 @pytest.mark.anyio

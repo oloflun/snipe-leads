@@ -14,10 +14,11 @@ under egen rubrik och leadpanelen visar den med länk.
 2. **Pressmeddelanden**: samma RSS-flöde som `sources/nyheter.py` (MyNewsdesk som
    standard), sökt på bolagets namn. Bara poster vars pressrum (`dc:creator`) är bolaget.
    Gratis.
-3. **Nyhetssökning**, bara när de två inte gav något: en grundad sökning
+3. **Nyhetssökning**, bara när de två inte gav något, och AV som standard
+   (`LEADS_HANDELSER_NYHETSSOK`, granskningen M2): en grundad sökning
    (`discovery.sok_bolagsnyheter`, med bara bolagsnamn och ort som indata, INV-DATA-007).
-   En träff godtas bara när rubriken nämner bolaget och adressen svarar. Kostar ett
-   modellanrop och räknas därför i körningens kredittak.
+   En träff godtas bara när rubriken nämner bolaget och adressen svarar. Kostar en grundad
+   sökning (listpris i storleksordningen 0,35 kr, inte uppmätt) och modellens tokens.
 4. **LinkedIn-inlägg via Apify** (tillägg D, `sources/apify.py`), bara när inget av ovan
    gav något, och bakom en brytare som är av.
 
@@ -26,14 +27,21 @@ under egen rubrik och leadpanelen visar den med länk.
 * Svaret per källa och bolag cachas per kund i `leads_sidcache` (sidhämtningens tabell),
   med en egen nyckel per källa: 7 dagar för de fria källorna, 30 för Apify, ett dygn för
   ett fel. Utan sidhämtningens kontext (skript) finns ingen cache.
-* En fråga per källa och bolag. Den betalda nyhetssökningen räknas som ett anrop i fasen
-  `handelser` i körningens `Skrapkontext` och vägras när taket är nått, precis som
-  skärmbilden i webbrevisionen. Räknaren hamnar i körningens liggare.
+* En fråga per källa och bolag. De betalda källorna (nyhetssökningen, Apify) har EGNA
+  tak, aldrig ScrapeGraphs (granskningen M1): de räknas i fasen `handelser` resp. `apify`
+  i kontexten, som `sidhamtning.UTANFOR_SCRAPEGRAPH` håller utanför sidtaket och
+  skärmbildens krediter. Taket per körning och per kund och dygn tas atomiskt i
+  `leads_sidcache` (`storage.ta_sidcacheplats`), så att researchjobb som går samtidigt
+  aldrig tar fler platser än taket. Räknaren per fas hamnar i körningens liggare, och
+  sökningens tokens i researchkörningens agent_runs-post (leadsbudgeten).
+* En källas grind (brytare, nyckel) prövas FÖRE cachen: en avslagen källa ger aldrig
+  cachade händelser (granskningen S4).
 
 ## Av och på
 
-Miljöns `LEADS_HANDELSER`: osatt är på, tom sträng är av. Testsviten sätter den tom
-(tests/conftest.py), som de andra källorna med nät.
+Miljöns `LEADS_HANDELSER`: osatt är på, tom sträng är av. Nyhetssökningen dessutom bakom
+`LEADS_HANDELSER_NYHETSSOK`: osatt eller tom är av, `1` är på. Testsviten sätter båda
+tomma (tests/conftest.py), som de andra källorna med nät.
 """
 
 from __future__ import annotations
@@ -69,8 +77,11 @@ LIVSLANGD = {
 }
 FEL_LIVSLANGD = timedelta(days=1)
 
-#: Fasen i körningens skrapkontext för den betalda nyhetssökningen.
+#: Fasen i körningens skrapkontext för den betalda nyhetssökningen (utanför ScrapeGraph).
 FAS = "handelser"
+#: Nyhetssökningens tak (granskningen M2): per körning och per kund och dygn.
+NYHETSSOK_TAK_PER_KORNING = 20
+NYHETSSOK_TAK_PER_DYGN = 60
 
 JOBTECH_URL = "https://jobsearch.api.jobtechdev.se/search"
 _PRESS_STANDARD = "https://www.mynewsdesk.com/se/search/rss?query=%s"
@@ -97,13 +108,13 @@ class Kalla(Protocol):
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]: ...
 
 
-class HoppaOver(Exception):
-    """En källa som inte frågade (brytaren av, ett tak nått). Inget cachas, och anropet
-    räknas inte: bolaget frågas nästa gång taket tillåter."""
-
-
 def aktiv() -> bool:
     return os.environ.get("LEADS_HANDELSER") != ""
+
+
+def nyhetssok_aktiv() -> bool:
+    """Nyhetssökningen: av tills den mätts (granskningen M2). Bara `1` slår på den."""
+    return os.environ.get("LEADS_HANDELSER_NYHETSSOK", "").strip() == "1"
 
 
 def _ar_linkedin(vard: str) -> bool:
@@ -264,8 +275,14 @@ class Pressmeddelanden:
 
 class Nyhetssokning:
     namn = "nyhetssokning"
-    #: Den här källan kostar ett modellanrop och räknas i körningens tak.
+    #: Kostar en grundad sökning: egna tak, utanför ScrapeGraph (granskningen M1, M2).
     betald = True
+    fas = FAS
+    tak_per_korning = NYHETSSOK_TAK_PER_KORNING
+    tak_per_dygn = NYHETSSOK_TAK_PER_DYGN
+
+    async def grind(self, storage: Any, tenant_id: str) -> str | None:
+        return None if nyhetssok_aktiv() else "avstangt"
 
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]:
         from .. import discovery
@@ -316,11 +333,48 @@ def _ur_cache(innehall: str) -> list[Handelse]:
     return [Handelse(**{k: r.get(k) for k in ("typ", "rubrik", "datum", "adress", "kalla")}) for r in rader if isinstance(r, dict)]
 
 
+async def _plats(storage: Any, tenant_id: str, nyckel: str, tak: int) -> bool | None:
+    """En plats under taket (atomiskt i lagret), eller False. None när räknaren inte gick
+    att läsa: då frågas källan inte (en betald källa utan räknare är en källa utan tak)."""
+    try:
+        return bool(await storage.ta_sidcacheplats(tenant_id, nyckel, tak=tak))
+    except Exception:  # noqa: BLE001
+        logger.exception("Händelsernas räknare gick inte att läsa (%s).", nyckel)
+        return None
+
+
+async def _ta_platser(storage: Any, tenant_id: str, kalla: Any, kontext: Any) -> str | None:
+    """Taket per kund och dygn, sedan per körning. None när källan får frågas, annars
+    skälet ("tak" eller "raknare_fel"). Ingen plats tas när den andra vägras."""
+    idag = datetime.now(timezone.utc).date().isoformat()
+    dygn = f"{kalla.fas}-dygn#{idag}"
+    fick = await _plats(storage, tenant_id, dygn, int(kalla.tak_per_dygn))
+    if not fick:
+        return "tak" if fick is False else "raknare_fel"
+    korning = getattr(kontext, "korning", None)
+    if korning:
+        fick = await _plats(storage, tenant_id, f"{kalla.fas}-korning#{korning}", int(kalla.tak_per_korning))
+        if not fick:
+            try:
+                await storage.slapp_sidcacheplats(tenant_id, dygn)
+            except Exception:  # noqa: BLE001
+                logger.exception("Dygnets plats gick inte att lämna tillbaka (%s).", kalla.namn)
+            return "tak" if fick is False else "raknare_fel"
+    return None
+
+
 async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[str, Any]) -> list[Handelse]:
-    """Källans händelser, ur cachen när den är färsk. Taket gäller bara en betald källa.
-    Kastar aldrig: en källa som faller ger inga händelser och fäller inte researchen."""
+    """Källans händelser, ur cachen när den är färsk. Kastar aldrig: en källa som faller
+    ger inga händelser och fäller inte researchen.
+
+    Ordningen: källans grind (brytare, nyckel) före cachen, så att en avslagen källa aldrig
+    ger cachade händelser (S4); sedan cachen; sist, för en betald källa, taken per kund och
+    dygn och per körning, tagna atomiskt innan anropet går ut (M2, S3)."""
     from .. import sidhamtning
 
+    grind = getattr(kalla, "grind", None)
+    if grind is not None and await grind(storage, tenant_id):
+        return []
     kontext = sidhamtning.aktuell()
     lager = storage if kontext and kontext.tenant_id == tenant_id else None
     nyckel = _cachenyckel(kalla.namn, bolag)
@@ -333,22 +387,16 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
         if rad and _farsk_rad(rad, kalla.namn):
             kontext.cachetraffar += 1
             return _ur_cache(rad["innehall"]) if rad.get("innehall") else []
-    betald = bool(getattr(kalla, "betald", False))
-    fas = getattr(kalla, "fas", FAS)
-    if betald:
-        if kontext is not None and kontext.slut:
+    if getattr(kalla, "betald", False):
+        if await _ta_platser(storage, tenant_id, kalla, kontext):
+            # Inget cachas: bolaget frågas nästa gång taket tillåter.
             return []
         if kontext is not None:
-            kontext.anrop[fas] = kontext.anrop.get(fas, 0) + 1
+            # Körningens liggare; utanför ScrapeGraphs tak (sidhamtning.UTANFOR_SCRAPEGRAPH).
+            kontext.anrop[kalla.fas] = kontext.anrop.get(kalla.fas, 0) + 1
     fel: str | None = None
     try:
         hittade = [h for h in await kalla.hamta(bolag) if giltig(h)]
-    except HoppaOver:
-        if betald and kontext is not None:
-            kontext.anrop[fas] -= 1
-            if not kontext.anrop[fas]:
-                del kontext.anrop[fas]
-        return []
     except Exception as e:  # noqa: BLE001
         logger.info("Händelsekällan %s föll för ett bolag: %s", kalla.namn, type(e).__name__)
         hittade, fel = [], type(e).__name__
@@ -404,7 +452,7 @@ async def hamta_for_prospekt(
 
         sida = apify.linkedin_sida(material)
         if sida:
-            hittade += await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida, storage, tenant_id), bolag)
+            hittade += await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida), bolag)
     valda = [h.som_dict() for h in _urval(hittade)]
     if valda:
         try:

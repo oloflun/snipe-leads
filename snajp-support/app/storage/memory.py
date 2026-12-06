@@ -3231,6 +3231,26 @@ class MemoryStorage:
             "innehall": innehall, "fel": fel, "hamtad_at": datetime.now(timezone.utc),
         }
 
+    def _sidcacheraknare(self, tenant_id: str, url: str) -> int:
+        rad = self.__dict__.setdefault("sidcache", {}).get((tenant_id, url)) or {}
+        text = str(rad.get("innehall") or "")
+        return int(text) if text.isdigit() else 0
+
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        # Ingen await mellan läsningen och skrivningen: atomiskt i händelseloopen.
+        n = self._sidcacheraknare(tenant_id, url)
+        if n >= tak:
+            return False
+        self.__dict__.setdefault("sidcache", {})[(tenant_id, url)] = {
+            "innehall": str(n + 1), "fel": None, "hamtad_at": datetime.now(timezone.utc),
+        }
+        return True
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        rad = self.__dict__.setdefault("sidcache", {}).get((tenant_id, url))
+        if rad is not None:
+            rad["innehall"] = str(max(0, self._sidcacheraknare(tenant_id, url) - 1))
+
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
         rad = self.leads_job_ledger.get(job_id)
         if (not rad or rad["tenant_id"] != tenant_id or rad["scope"] != "batch"

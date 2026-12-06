@@ -4363,6 +4363,38 @@ class PostgresStorage:
                 tenant_id, url, innehall, (fel or "")[:500] or None,
             )
 
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        if tak < 1:
+            return False
+        # Ett uttryck: insert eller ökning, och ökningen bara under taket. Raden låses av
+        # on conflict, så två samtidiga anrop kan aldrig båda ta den sista platsen.
+        async with self._scoped(tenant_id) as conn:
+            return await conn.fetchval(
+                """
+                insert into leads_sidcache (tenant_id, url, innehall, fel, hamtad_at)
+                values ($1, $2, '1', null, now())
+                on conflict (tenant_id, url) do update
+                  set innehall = ((case when leads_sidcache.innehall ~ '^[0-9]+$'
+                                        then leads_sidcache.innehall::int else 0 end) + 1)::text,
+                      fel = null, hamtad_at = now()
+                  where (case when leads_sidcache.innehall ~ '^[0-9]+$'
+                              then leads_sidcache.innehall::int else 0 end) < $3
+                returning innehall
+                """,
+                tenant_id, url, tak,
+            ) is not None
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update leads_sidcache
+                   set innehall = greatest(0, (case when innehall ~ '^[0-9]+$' then innehall::int else 0 end) - 1)::text
+                 where tenant_id = $1 and url = $2
+                """,
+                tenant_id, url,
+            )
+
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
         async with self._scoped(tenant_id) as conn:
             # coalesce: to_jsonb(null) är SQL-null, och jsonb_set med null nollar hela tillståndet.

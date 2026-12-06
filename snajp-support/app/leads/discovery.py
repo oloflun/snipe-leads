@@ -603,6 +603,8 @@ async def _gemini_med_sokning(prompt: str) -> str:
             if (chunk.get("web") or {}).get("uri")
         ],
         utfall={"sokfragor": metadata.get("webSearchQueries") or []},
+        tokens_in=int((data.get("usageMetadata") or {}).get("promptTokenCount") or 0),
+        tokens_out=int((data.get("usageMetadata") or {}).get("candidatesTokenCount") or 0),
     )
     return text
 

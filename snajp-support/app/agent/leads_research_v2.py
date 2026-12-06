@@ -828,8 +828,10 @@ async def _research_v2(
         output_text=final_output,
         step_log=[*trace.as_log(), *(sidoanrop or []), *grindar],
         prompt_lager=trace.lagertexter(),
-        tokens_in=trace.total_tokens_in,
-        tokens_out=trace.total_tokens_out,
+        # Sidoanropens tokens (den grundade nyhetssökningen, P9 granskningen M2) räknas
+        # med, så att leadsbudgeten och körningens kostnad ser dem som andra anrop.
+        tokens_in=trace.total_tokens_in + sum(int(p.get("tokens_in") or 0) for p in sidoanrop or []),
+        tokens_out=trace.total_tokens_out + sum(int(p.get("tokens_out") or 0) for p in sidoanrop or []),
         latency_ms=latency_ms,
         is_test=is_test,
         model=f"{settings.llm_provider}:{settings.model}",

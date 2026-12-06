@@ -17,8 +17,9 @@ Det adaptern gör, och inget annat:
   omnämnanden, kommentarer och reaktioner sparas aldrig.
 
 Taken: en fråga per bolag och svar (cachen i `handelser`, 30 dagar), `TAK_PER_KORNING`
-frågor per körning och `TAK_PER_DYGN` per kund och dygn (räknaren i `leads_sidcache`).
-Anropet räknas i skrapkontexten som en betald källa.
+frågor per körning och `TAK_PER_DYGN` per kund och dygn, tagna atomiskt i `leads_sidcache`
+av händelsekedjan (granskningen S3). Anropet räknas i kontextens fas `apify`, utanför
+ScrapeGraphs tak.
 
 Adaptern anropar ALDRIG LinkedIn själv och använder aldrig ScrapeGraph. Det enda den
 anropar är Apifys API (`APIFY_BAS`), och bara från `_natet`, som testerna ersätter.
@@ -50,9 +51,8 @@ MAX_ALDER = timedelta(days=90)
 RUBRIK_TECKEN = 160
 TAK_PER_KORNING = 10
 TAK_PER_DYGN = 25
-#: Skrapkontextens fas för taket per körning.
+#: Skrapkontextens fas (räknaren i körningens liggare och i taknycklarna).
 FAS = "apify"
-_DYGNSNYCKEL = "apify-dygn#"
 
 Klient = Callable[[str, dict[str, str], dict[str, Any]], Awaitable[tuple[int, Any]]]
 
@@ -170,51 +170,35 @@ def tolka(svar: Any, *, idag: date | None = None) -> list[Any]:
     return ut
 
 
-async def _dygnets_anrop(storage: Any, tenant_id: str, idag: date) -> int:
-    rad = await storage.get_sidcache(tenant_id, f"{_DYGNSNYCKEL}{idag.isoformat()}")
-    try:
-        return int((rad or {}).get("innehall") or 0)
-    except ValueError:
-        return 0
-
-
 class LinkedinInlagg:
-    """Händelsekällan (handelser.Kalla). Betald: räknas mot körningens tak."""
+    """Händelsekällan (handelser.Kalla). Betald: egna tak per körning och per kund och
+    dygn, som händelsekedjan tar atomiskt före anropet (handelser._ta_platser), och en
+    grind (brytare, nyckel) som prövas före cachen."""
 
     namn = "apify"
     betald = True
-    #: Skrapkontextens fas: körningens tak räknas för sig (TAK_PER_KORNING).
+    #: Kontextens räknare, utanför ScrapeGraphs tak (sidhamtning.UTANFOR_SCRAPEGRAPH).
     fas = FAS
+    tak_per_korning = TAK_PER_KORNING
+    tak_per_dygn = TAK_PER_DYGN
 
-    def __init__(self, sida: str, storage: Any, tenant_id: str, *, klient: Klient | None = None, idag: date | None = None):
+    def __init__(self, sida: str, *, klient: Klient | None = None, idag: date | None = None):
         self.sida = sida
-        self.storage = storage
-        self.tenant_id = tenant_id
         self.klient = klient
         self.idag = idag or date.today()
 
-    async def hamta(self, bolag: dict[str, Any]) -> list[Any]:
-        from .. import sidhamtning
-        from .handelser import HoppaOver
+    async def grind(self, storage: Any, tenant_id: str) -> str | None:
+        saknade = await saknas(storage, tenant_id)
+        if "brytare" in saknade:
+            return "avstangt"
+        return "nyckel_saknas" if saknade else None
 
-        if await saknas(self.storage, self.tenant_id):
-            raise HoppaOver("brytaren eller nyckeln saknas")
-        # handelser._fran_kalla har redan räknat det här anropet i fasen FAS.
-        kontext = sidhamtning.aktuell()
-        if kontext is not None and kontext.anrop.get(FAS, 0) > TAK_PER_KORNING:
-            raise HoppaOver("körningens tak")
-        anropade = await _dygnets_anrop(self.storage, self.tenant_id, self.idag)
-        if anropade >= TAK_PER_DYGN:
-            raise HoppaOver("dygnets tak")
-        # Räknas före anropet: ett anrop som faller kan ändå ha debiterats.
-        await self.storage.put_sidcache(
-            self.tenant_id, f"{_DYGNSNYCKEL}{self.idag.isoformat()}", innehall=str(anropade + 1), fel=None
-        )
+    async def hamta(self, bolag: dict[str, Any]) -> list[Any]:
         url, huvuden, kropp = anrop(self.sida, aktor_namn=aktor(), nyckel=nyckel())
         status, svar = await (self.klient or _natet)(url, huvuden, kropp)
         if status not in (200, 201):
-            # 402 (planens gräns), 408 (300 sekunder), 429: inget sparas.
-            logger.info("Apify svarade %s för ett bolag hos %s.", status, self.tenant_id)
+            # 402 (planens gräns), 408 (tidsgränsen), 429: inget sparas.
+            logger.info("Apify svarade %s för ett bolag.", status)
             raise RuntimeError(f"Apify {status}")
         return tolka(svar, idag=self.idag)
 

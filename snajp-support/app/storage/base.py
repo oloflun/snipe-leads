@@ -1527,6 +1527,16 @@ class Storage(Protocol):
         """Skriver över raden för (kund, url) och stämplar hamtad_at = nu."""
         ...
 
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        """En räknare i sidcachen (P9, granskningen M2/S3): ökar raden för (kund, url) med
+        ett och svarar True, eller svarar False utan att öka när räknaren redan står på
+        `tak`. Atomiskt: två samtidiga anrop kan aldrig båda ta den sista platsen."""
+        ...
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        """Lämnar tillbaka en plats som tagits med ta_sidcacheplats (aldrig under noll)."""
+        ...
+
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
         """Sätter `korning.styrning` ('paus' | 'avbruten' | None) atomiskt på
         en pågående Iris-körning. Bara den här metoden skriver fältet:
