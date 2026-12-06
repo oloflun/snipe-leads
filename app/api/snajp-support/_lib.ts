@@ -2,6 +2,7 @@ import type { Omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { getTenant } from "@/lib/tenants";
 import { budgetFor, tidsgransbesked } from "@/lib/snajp/proxybudget";
+import { medAdminbevis, signeraAdminbevis } from "@/lib/snajp/adminbevis";
 
 // Tunn proxy mot den headless Snajp-Support-backenden (FastAPI, Railway-tjänsten `api`).
 // Webbläsaren träffar bara Next-appen; den interna API-nyckeln sätts server-side.
@@ -206,14 +207,31 @@ async function vidarebefordraMedNyckel(
   // sessionen här på servern, aldrig från klienten, och backenden godtar det
   // bara om det står i platform_admins. Utan admin (provisioneringen av en ny
   // kund) skickas ingen rubrik och raden blir "master-nyckel".
+  //
+  // Adminbeviset (orkestratörens beslut 2026-12-06, S9): ett anrop med
+  // kundens nyckel från en plattformsadmin bär ett HMAC-bevis signerat med
+  // master-nyckeln, så att backenden kan visa driftens uppgifter (kostnaden,
+  // felets klassnamn) för admin men aldrig för kunden. Sätts bara här, ur
+  // sessionen; en inkommande rubrik med samma namn tas bort nedan
+  // (lib/snajp/adminbevis.ts, snajp-support/app/api/adminbevis.py).
   const adminHuvud: Record<string, string> = {};
-  if (process.env.SNAJP_MASTER_API_KEY && apiKey === process.env.SNAJP_MASTER_API_KEY) {
+  let adminbevis: string | null = null;
+  // Beviset kräver en inloggad användare (användaren i omfångsrubrikerna, ur
+  // sessionen i _auth.ts), så att de anonyma vägarna (chattrutan, demon) inte
+  // slår upp någon admin.
+  const userId = omfang?.["X-Snajp-User"];
+  const master = process.env.SNAJP_MASTER_API_KEY;
+  if (master && (apiKey === master || userId)) {
     try {
       const { getPlatformAdmin } = await import("@/lib/auth/admin");
       const admin = await getPlatformAdmin();
-      if (admin) adminHuvud["X-Snajp-Admin"] = admin.userId;
+      if (admin && apiKey === master) adminHuvud["X-Snajp-Admin"] = admin.userId;
+      else if (admin && admin.userId === userId) {
+        adminbevis = signeraAdminbevis(master, apiKey, admin.userId, Math.floor(Date.now() / 1000));
+      }
     } catch {
-      // Utanför en begäran (ingen session att läsa): raden blir utan admin.
+      // Utanför en begäran (ingen session att läsa): raden blir utan admin
+      // och anropet utan bevis.
     }
   }
 
@@ -224,16 +242,32 @@ async function vidarebefordraMedNyckel(
     try {
       const response = await fetch(`${bas}${path}`, {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": apiKey,
-          // Användare, roll och insyn (P11). Sätts efter sessionen, aldrig
-          // från klienten, och backenden kan bara BEGRÄNSA på dem, inte höja.
-          ...(omfang ?? {}),
-          ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
-          ...adminHuvud,
-          ...(init.headers ?? {})
-        },
+        headers: medAdminbevis(
+
+          {
+
+            "Content-Type": "application/json",
+
+            "X-API-Key": apiKey,
+
+            // Användare, roll och insyn (P11). Sätts efter sessionen, aldrig
+
+            // från klienten, och backenden kan bara BEGRÄNSA på dem, inte höja.
+
+            ...(omfang ?? {}),
+
+            ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
+
+            ...adminHuvud,
+
+            ...((init.headers ?? {}) as Record<string, string>)
+
+          },
+
+          adminbevis
+
+        ),
+
         cache: "no-store",
         signal: controller.signal
       });

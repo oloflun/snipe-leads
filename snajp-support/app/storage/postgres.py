@@ -7622,6 +7622,16 @@ class PostgresStorage:
                 timeout=5,
             )
 
+    async def ar_plattformsadmin(self, user_id: str) -> bool:
+        # Oskopad: frågan gäller ingen kund. Säkerhetsdefinierad funktion,
+        # eftersom snajp_app inte kan läsa platform_admins (RLS, 033).
+        try:
+            uid = str(uuid.UUID(str(user_id)))
+        except ValueError:
+            return False
+        async with self.pool.acquire() as conn:
+            return bool(await conn.fetchval("select public.ar_plattformsadmin($1::uuid)", uid, timeout=5))
+
     # -- Gallring (migration 119) -------------------------------------------
     #
     # Oskopade anslutningar: gallra_alla går över alla kunder med policy och

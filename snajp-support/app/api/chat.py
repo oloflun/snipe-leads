@@ -809,9 +809,10 @@ async def get_job(
     if isinstance(resultat, dict):
         # En Iris-körnings resultat bär hela tillståndet: samma skärning av
         # motorns arbetsminne som /api/leads/korningar (SEC-04 2026-11-29).
+        from .adminbevis import har_adminbevis
         from .leads import _utan_kandidater
 
-        resultat = _utan_kandidater(resultat)
+        resultat = _utan_kandidater(resultat, drift=await har_adminbevis(request, tenant))
     svar = {
         "status": job["status"],
         "result": resultat,

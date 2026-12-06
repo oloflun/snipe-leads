@@ -134,7 +134,8 @@ export type Hamtutfall = {
   sidor?: {
     lasta?: { url: string; via?: string; lasbar?: boolean }[];
     blockerade?: string[];
-    fel?: { url: string; orsak?: string }[];
+    /** `orsak_kod` (och `http_status`, `till`) sedan granskningen S5; `orsak` är backendens svenska mening. */
+    fel?: { url: string; orsak?: string; orsak_kod?: string | null; http_status?: number | null; till?: string | null }[];
     over_sidtaket?: string[];
     tiden_ute?: string[];
     over_anropstaket?: string[];

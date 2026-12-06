@@ -382,10 +382,9 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
 
   if (!rest && metod === "GET") {
     return vanta(() => {
-      const items = ITEMS[l.id] ?? [];
       // Spåret som kundens API skickar det (efterkontroll.spar_for_kund): aldrig kostnaden, och de härledda koderna som `ej_vald`.
-      const synliga = items.map((r) => (r.kontaktspar ? { ...r, kontaktspar: sparForKund(r.kontaktspar, farSeWebb()) } : r));
-      return json({ list: { ...l, item_count: items.length }, items: FORHANDSTILLAGG.dold?.() ? synliga.map(rensa) : synliga });
+      const items = (ITEMS[l.id] ?? []).map((r) => (r.kontaktspar ? { ...r, kontaktspar: sparForKund(r.kontaktspar, farSeWebb()) } : r));
+      return json({ list: { ...l, item_count: items.length }, items: FORHANDSTILLAGG.dold?.() ? items.map(rensa) : items });
     });
   }
   if (!rest && metod === "DELETE") {

@@ -313,3 +313,44 @@ async def test_en_tillagd_sida_hamtas_ensam_och_utanfor_webbplatsen_nekas():
         ("ftp://x.se/a", "adressen går inte att läsa"),
     }
     assert {a["title"] for a in resultat["salj"]["artiklar"]} == {"Mobil växel: Bevis"}
+
+
+@pytest.mark.anyio
+async def test_sidornas_orsak_bar_en_stabil_kod_for_ytan():
+    """Granskningen av gränssnitten 2026-12-06 (S5): `orsak` är en svensk mening och syntes som den
+    stod i det engelska gränssnittet. Varje fel bär nu `orsak_kod` (och `http_status`, `till`), så att
+    ytan skriver texten på båda språken. Meningen står kvar för äldre läsare och loggen."""
+
+    class Sajt(ks.SimuleradHamtare):
+        def hamta(self, url: str) -> ks.Svar:
+            if url.endswith("/tom"):
+                self.hamtade.append(url)
+                return ks.Svar(200, url, "application/pdf", "%PDF")
+            if url.endswith("/flyttad"):
+                self.hamtade.append(url)
+                return ks.Svar(200, "https://www.annan-exempel.se/", "text/html", "<p>x</p>")
+            if url.endswith("/seg"):
+                self.hamtade.append(url)
+                raise ks.HamtningsFel("sidan tog för lång tid att hämta", kod="tog_for_lang_tid")
+            return super().hamta(url)
+
+    resultat = await ks.skanna(
+        SAJT, "Nordväxel", _modell([]), hamtare=Sajt(FIXTURER, SAJT), fordrojning=0.0, profiler=("salj",), produkter=PRODUKTER,
+        adresser=[_u("/finns-inte"), _u("/tom"), _u("/flyttad"), _u("/seg"), "https://www.annan-exempel.se/tjanster", "ftp://x.se/a"],
+        bara_adresser=True,
+    )
+    koder = {f["url"]: (f["orsak_kod"], f.get("http_status"), f.get("till")) for f in resultat["ej_lasta"]["fel"]}
+    assert koder == {
+        _u("/finns-inte"): ("http", 404, None),
+        _u("/tom"): ("inte_html", None, None),
+        _u("/flyttad"): ("omdirigerad", None, "annan-exempel.se"),
+        _u("/seg"): ("tog_for_lang_tid", None, None),
+        "https://www.annan-exempel.se/tjanster": ("utanfor_sajten", None, None),
+        "ftp://x.se/a": ("adress_olaslig", None, None),
+    }
+    assert all(f["orsak"] for f in resultat["ej_lasta"]["fel"]), "meningen står kvar"
+
+
+def test_hamtningsfel_bar_sin_kod():
+    assert ks.HamtningsFel("ConnectError").kod == "natfel"
+    assert ks.HamtningsFel("adressen är inte publik", kod="inte_publik").kod == "inte_publik"

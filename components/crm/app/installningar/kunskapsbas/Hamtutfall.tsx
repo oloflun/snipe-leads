@@ -5,10 +5,9 @@ import { ArrowRight } from "lucide-react";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Kallank, kallrad } from "@/components/crm/app/installningar/kunskapsbas/Belagg";
-import { perSlagText } from "@/components/crm/app/installningar/kunskapsbas/Saljfakta";
 import type { Hamtutfall as Utfall } from "@/lib/crm/foretaget";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { jsLagetext, kasseradText, nyaOchAndrade, slagnamn } from "@/lib/crm/saljfakta";
+import { jsLagetext, kasseradText, lastMedJs, nyaOchAndrade, orsakText, perSlagText, slagnamn } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -32,14 +31,23 @@ function Utfallning({ titel, children }: Readonly<{ titel: string; children: Rea
 
 const rad = "max-w-[75ch] text-[0.875rem] leading-6";
 
-export function Hamtutfall({ utfall, visaArtiklar }: Readonly<{ utfall: Utfall; visaArtiklar: () => void }>) {
+export function Hamtutfall({
+  utfall,
+  visaArtiklar,
+  forslagPa = "nedanfor"
+}: Readonly<{
+  utfall: Utfall;
+  visaArtiklar: () => void;
+  /** Var förslagen står: under utfallet (fliken Förslag) eller på fliken Förslag (från Säljfakta). */
+  forslagPa?: "nedanfor" | "flik";
+}>) {
   const { text } = useLocale();
   const { isPlatformAdmin } = useDashboard();
   const vag = usePathname();
   const produktvag = `${(vag ?? "").replace(/\/kunskapsbas$/, "/iris")}?flik=saljer`;
   const sidor = utfall.sidor ?? null;
   const lasta = sidor?.lasta ?? [];
-  const medJs = lasta.filter((s) => s.via === "javascript").length;
+  const medJs = lasta.filter((s) => lastMedJs(s.via)).length;
   const olasbara = lasta.filter((s) => s.lasbar === false);
   const fallna = sidor?.fel ?? [];
   const ejLasta = [...(sidor?.blockerade ?? []), ...(sidor?.over_sidtaket ?? []), ...(sidor?.tiden_ute ?? []), ...(sidor?.over_anropstaket ?? [])];
@@ -94,7 +102,7 @@ export function Hamtutfall({ utfall, visaArtiklar }: Readonly<{ utfall: Utfall; 
             {fallna.map((s) => (
               <li key={`f-${s.url}`}>
                 {kallrad(s.url)}
-                {s.orsak ? `: ${s.orsak}` : ""}
+                {`: ${text(orsakText(s))}`}
               </li>
             ))}
             {olasbara.map((s) => (
@@ -150,7 +158,7 @@ export function Hamtutfall({ utfall, visaArtiklar }: Readonly<{ utfall: Utfall; 
                     en: `${n(salj.tillagda)} were added directly to the knowledge base and are marked From the website until you have reviewed them.`
                   })
               : n(salj.forslag) + n(salj.andrade) > 0
-                ? text(nyaOchAndrade(n(salj.forslag), n(salj.andrade)))
+                ? text(nyaOchAndrade(n(salj.forslag), n(salj.andrade), forslagPa))
                 : text({ sv: "Inget nytt jämfört med det som redan finns.", en: "Nothing new compared with what already exists." })}
             {salj.direkt && n(salj.tillagda) > 0 ? (
               <>

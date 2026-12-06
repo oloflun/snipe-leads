@@ -64,9 +64,8 @@ const id = () => `00000000-0000-4000-8100-${String(100000000000 + lopnr++).slice
  * med `avvecklat` och `inte_bolagets` som `ej_vald` (efterkontroll.spar_for_kund).
  */
 export function farSeWebb(): boolean {
-  if (typeof window === "undefined" || arPublikDemo(window.location.pathname)) return false;
-  const q = new URLSearchParams(window.location.search);
-  return q.get("vy") !== "kund" && q.get("roll") !== "lasare" && q.get("demo") !== "yta";
+  const q = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search);
+  return q != null && q.get("vy") !== "kund" && q.get("roll") !== "lasare" && q.get("demo") !== "yta";
 }
 
 // Exempel: inga riktiga bolag.

@@ -255,10 +255,13 @@ async def samtalslista(
         # koder för den som inte får se bedömningen (granskningen 2026-12-06).
         from ..leads import webbpool
         from ..leads.efterkontroll import spar_for_kund
+        from .adminbevis import har_adminbevis
 
         far_se_webb = await webbpool.far_se(request.app.state.storage, tenant["tenant_id"])
+        drift = await har_adminbevis(request, tenant)
         rader = [
-            {**r, "kontaktspar": spar_for_kund(r["kontaktspar"], far_se_webb=far_se_webb)} if "kontaktspar" in r else r
+            {**r, "kontaktspar": spar_for_kund(r["kontaktspar"], far_se_webb=far_se_webb, drift=drift)}
+            if "kontaktspar" in r else r
             for r in rader
         ]
     return {"rader": rader, "ring_idag": sum(1 for r in rader if r["ring_idag"])}

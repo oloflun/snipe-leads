@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Sequence
 
-from .. import kunskapsluckor, omfang
+from .. import klocka, kunskapsluckor, omfang
 from ..config import (
     DEFAULT_TENANT_ID,
     DEFAULT_TENANT_NAME,
@@ -148,7 +148,10 @@ def _expand_query(tokens: set[str]) -> set[str]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    # Appens klocka, aldrig samma stämpel två gånger (app/klocka.py): Windows
+    # klocka gav svaret och svarsutkastet samma tid, och sändvägen höll då
+    # utkastet som skrivet före svaret.
+    return klocka.nu()
 
 
 def _meddelandetid() -> str:
@@ -293,6 +296,9 @@ class MemoryStorage:
         self.adminlogg: list[dict[str, Any]] = []
         #: Supportåtkomsten per kund (migration 201).
         self.supportatkomster: dict[str, dict[str, Any]] = {}
+        #: platform_admins (020) som en uppsättning id, för adminbeviset
+        #: (app/api/adminbevis.py). Testerna lägger in sina admins här.
+        self.plattformsadmins: set[str] = set()
         #: prompt_lager (migration 101): {hash: text}, global som tabellen.
         self.prompt_lager: dict[str, str] = {}
         # Leads-jobbens liggare (INV-JOB-002, migration 059). Nycklad på
@@ -5596,6 +5602,9 @@ class MemoryStorage:
                 "created_at": _now(),
             }
         )
+
+    async def ar_plattformsadmin(self, user_id: str) -> bool:
+        return str(user_id) in self.plattformsadmins
 
     # -- Gallring (migration 119) -------------------------------------------
     #

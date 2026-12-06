@@ -54,9 +54,10 @@ const fyll = (mall: string, varden: Record<string, string>) => mall.replace(/\{(
  * `pagar`, som inte är ett fel utan ett 202 utan nytt jobb.
  */
 const KODER: Record<string, { sv: string; en: string }> = {
+  // Svaret på både hämtningen och flytten (kb.py): texten nämner därför inte vad som prövades.
   demo: {
-    sv: "Det här går inte att göra i demon. Skapa ett konto för att hämta säljfakta och enskilda sidor.",
-    en: "This cannot be done in the demo. Create an account to fetch sales facts and single pages."
+    sv: "Det här går inte att göra i demon. Skapa ett konto för att ändra er kunskapsbas.",
+    en: "This cannot be done in the demo. Create an account to change your knowledge base."
   },
   webbplats_saknas: { sv: "Ange er webbplats först.", en: "Enter your website first." },
   adress_olaslig: { sv: "Adressen går inte att läsa.", en: "The address cannot be read." },
@@ -119,9 +120,17 @@ const FELKODER: Record<string, Localized> = {
 };
 
 /** Startförsök som aldrig kom igång (p7.md, `fel_kod` och "Onboardingens sparade startförsök"). */
-const STARTADE_INTE = new Set(["start_fel", "adress_olaslig", "inte_egen_webbplats", "annan_webbplats", "webbplats_hittades_inte"]);
+const STARTADE_INTE = new Set(["start_fel", "webbplats_saknas", "adress_olaslig", "inte_egen_webbplats", "annan_webbplats", "webbplats_hittades_inte"]);
 
 export const startadeInte = (felKod: string | null | undefined) => felKod != null && STARTADE_INTE.has(felKod);
+
+/**
+ * Nej som gällde själva adressen (granskningen S4): samma adress får samma nej
+ * igen, så knappen kräver en annan adress i stället för att skicka den på nytt.
+ */
+const NEJ_PA_ADRESSEN = new Set(["annan_webbplats", "inte_egen_webbplats", "adress_olaslig", "webbplats_hittades_inte"]);
+
+export const kraverNyAdress = (felKod: string | null | undefined) => felKod != null && NEJ_PA_ADRESSEN.has(felKod);
 
 /**
  * Felets text: koden först, sedan reserven (den gamla uppslagningen av
@@ -209,25 +218,128 @@ export const KROCK: Record<string, Localized> = {
 
 export type Belagg = { text: string; citat: string; source_url: string | null };
 
-export type Jamforelse = { oforandrade: Belagg[]; borta: Belagg[]; nya: Belagg[] };
+export type Jamforelse = { oforandrade: Belagg[]; andrade: { nytt: Belagg; gammal: Belagg }[]; borta: Belagg[]; nya: Belagg[] };
 
-/** Citatet som jämförelsenyckel: mellanrum räknas inte. */
+/** Citatet (och meningen) som jämförelsenyckel: mellanrum räknas inte. */
 const citatnyckel = (c: string) => c.replace(/\s+/g, " ").trim();
 
 /**
- * Ett förslag som ändrar en artikel jämförs med den på citaten (p7.md): samma
- * citat är oförändrat, ett som bara finns i den gamla är borta, ett som bara
- * finns i förslaget är nytt. Ordningen räknas inte.
+ * Ett förslag som ändrar en artikel jämförs med den på citaten (p7.md): ett
+ * citat som bara finns i den gamla är borta, ett som bara finns i förslaget är
+ * nytt. Samma citat med samma mening är oförändrat; samma citat med en annan
+ * mening är en ändring, med den gamla meningen bredvid (granskningen S7): det är
+ * meningen Iris läser, och den prövas inte mot citatet. Ordningen räknas inte.
  */
 export function jamforBelagg(nytt: readonly Belagg[] | null | undefined, gammalt: readonly Belagg[] | null | undefined): Jamforelse {
   const n = nytt ?? [];
   const g = gammalt ?? [];
-  const iGammalt = new Set(g.map((b) => citatnyckel(b.citat)));
+  const gamla = new Map(g.map((b) => [citatnyckel(b.citat), b] as const));
   const iNytt = new Set(n.map((b) => citatnyckel(b.citat)));
+  const oforandrade: Belagg[] = [];
+  const andrade: { nytt: Belagg; gammal: Belagg }[] = [];
+  const nya: Belagg[] = [];
+  for (const b of n) {
+    const gammal = gamla.get(citatnyckel(b.citat));
+    if (!gammal) nya.push(b);
+    else if (citatnyckel(gammal.text) === citatnyckel(b.text)) oforandrade.push(b);
+    else andrade.push({ nytt: b, gammal });
+  }
+  return { oforandrade, andrade, borta: g.filter((b) => !iNytt.has(citatnyckel(b.citat))), nya };
+}
+
+// ---------------------------------------------------------------------------
+// Sidorna en hämtning läste
+// ---------------------------------------------------------------------------
+
+/** Backenden skriver `via: "js"` (kb_skanning.py); `javascript` står kvar för äldre rader. */
+export const lastMedJs = (via: string | null | undefined): boolean => via === "js" || via === "javascript";
+
+/** En sida som inte gick att hämta (`utfall.sidor.fel[]`). */
+export type Sidfel = { url: string; orsak?: string | null; orsak_kod?: string | null; http_status?: number | null; till?: string | null };
+
+const ORSAK: Record<string, (f: Sidfel) => Localized> = {
+  http: (f) => ({ sv: `svarade med HTTP ${f.http_status ?? ""}`.trim(), en: `answered with HTTP ${f.http_status ?? ""}`.trim() }),
+  omdirigerad: (f) => ({ sv: `omdirigerad utanför webbplatsen${f.till ? ` (${f.till})` : ""}`, en: `redirected outside the website${f.till ? ` (${f.till})` : ""}` }),
+  inte_html: () => ({ sv: "inte en HTML-sida", en: "not an HTML page" }),
+  utanfor_sajten: () => ({ sv: "adressen ligger inte på er webbplats", en: "the address is not on your website" }),
+  adress_olaslig: () => ({ sv: "adressen går inte att läsa", en: "the address cannot be read" }),
+  natfel: () => ({ sv: "sidan svarade inte", en: "the page did not respond" }),
+  tog_for_lang_tid: () => ({ sv: "sidan tog för lång tid att hämta", en: "the page took too long to fetch" }),
+  inte_publik: () => ({ sv: "adressen är inte publik", en: "the address is not public" }),
+  for_manga_omdirigeringar: () => ({ sv: "för många omdirigeringar", en: "too many redirects" })
+};
+
+/**
+ * Varför sidan inte gick att hämta, på båda språken ur backendens kod
+ * (granskningen S5). En rad från före koden har bara sin svenska mening: den
+ * står kvar på svenska, och engelskan säger det allmänna.
+ */
+export function orsakText(f: Sidfel): Localized {
+  const mall = f.orsak_kod ? ORSAK[f.orsak_kod] : undefined;
+  if (mall) return mall(f);
+  return { sv: f.orsak?.trim() || "gick inte att hämta", en: "could not be fetched" };
+}
+
+/** Antalet säljfakta per slag i en rad, för utfallet ("4 vad ni säljer, 2 för vem"). */
+export function perSlagText(perSlag: Record<string, number> | undefined, text: (v: Localized) => string): string {
+  if (!perSlag) return "";
+  return Object.entries(perSlag)
+    .filter(([, n]) => n > 0)
+    .map(([s, n]) => `${n} ${text(slagnamn(s) ?? { sv: s, en: s }).toLocaleLowerCase()}`)
+    .join(", ");
+}
+
+/** Det ur en hämtning som utfallet i källkortet läser (en delmängd av `Skanning` i foretaget.ts). */
+export type Sidhamtning = {
+  status: "pagar" | "klar" | "fel";
+  adresser?: string[] | null;
+  forslag: number;
+  fel: string | null;
+  fel_kod?: string | null;
+  utfall?: {
+    sidor?: { lasta?: { url: string; via?: string; lasbar?: boolean }[]; fel?: Sidfel[]; blockerade?: string[]; over_sidtaket?: string[]; tiden_ute?: string[]; over_anropstaket?: string[] } | null;
+    js?: { ej_hamtade?: string[] } | null;
+    salj?: { fakta?: number; per_slag?: Record<string, number> } | null;
+  } | null;
+};
+
+/**
+ * Utfallet av en hämtning av enskilda sidor (Lägg till sida, Hämta om), för
+ * källkortet där den startades (granskningen M3): klar med antalen, eller fel
+ * med skälet. Null under förloppet, för en hämtning av hela webbplatsen (den
+ * har sitt utfall under Förslag) och när ingen hämtning finns.
+ * `reserv` är texten för ett fel utan känd kod (den gamla uppslagningen).
+ */
+export function sidhamtningUtfall(s: Sidhamtning | null | undefined, reserv: Localized | null = null): { text: Localized; fel: boolean } | null {
+  if (!s || s.status === "pagar" || !s.adresser?.length) return null;
+  const n = s.adresser.length;
+  const vad: Localized = n === 1 ? { sv: "Hämtningen av sidan", en: "The fetch of the page" } : { sv: `Hämtningen av ${n} sidor`, en: `The fetch of ${n} pages` };
+  if (s.status === "fel") {
+    const skal = feltextForKod(s.fel_kod, reserv) ?? { sv: "Försök igen om en stund.", en: "Try again in a moment." };
+    return { text: { sv: `${vad.sv} gick inte. ${skal.sv}`, en: `${vad.en} did not work. ${skal.en}` }, fel: true };
+  }
+  const u = s.utfall ?? {};
+  const sidor = u.sidor ?? {};
+  const utanText =
+    (sidor.fel?.length ?? 0) +
+    (sidor.lasta ?? []).filter((x) => x.lasbar === false).length +
+    (sidor.blockerade?.length ?? 0) +
+    (sidor.over_sidtaket?.length ?? 0) +
+    (sidor.tiden_ute?.length ?? 0) +
+    (u.js?.ej_hamtade?.length ?? 0);
+  const fakta = u.salj?.fakta ?? 0;
+  const delar: Localized[] = [];
+  if (s.forslag) delar.push(s.forslag === 1 ? { sv: "1 förslag", en: "1 suggestion" } : { sv: `${s.forslag} förslag`, en: `${s.forslag} suggestions` });
+  if (fakta) delar.push(fakta === 1 ? { sv: "1 säljfaktum", en: "1 sales fact" } : { sv: `${fakta} säljfakta`, en: `${fakta} sales facts` });
+  if (utanText) delar.push(utanText === 1 ? { sv: "1 sida gav ingen text", en: "1 page gave no text" } : { sv: `${utanText} sidor gav ingen text`, en: `${utanText} pages gave no text` });
+  const sv = delar.map((d) => d.sv);
+  const en = delar.map((d) => d.en);
   return {
-    oforandrade: n.filter((b) => iGammalt.has(citatnyckel(b.citat))),
-    borta: g.filter((b) => !iNytt.has(citatnyckel(b.citat))),
-    nya: n.filter((b) => !iGammalt.has(citatnyckel(b.citat)))
+    text: {
+      sv: `${vad.sv} är klar${sv.length ? `: ${sv.join(", ")}` : ", men gav inget nytt"}.`,
+      en: `${vad.en} is done${en.length ? `: ${en.join(", ")}` : ", but gave nothing new"}.`
+    },
+    fel: false
   };
 }
 
@@ -257,7 +369,7 @@ export function adresserUrText(ra: string): { adresser: string[]; forMinga: bool
 }
 
 /** Hämtningens nya förslag och ändringar, böjda efter antalet ("1 nytt förslag och 2 ändringar"). */
-export function nyaOchAndrade(nya: number, andrade: number): Localized {
+export function nyaOchAndrade(nya: number, andrade: number, var_: "nedanfor" | "flik" = "nedanfor"): Localized {
   const sv = [
     nya > 0 ? (nya === 1 ? "1 nytt förslag" : `${nya} nya förslag`) : null,
     andrade > 0 ? (andrade === 1 ? "1 ändring" : `${andrade} ändringar`) : null
@@ -268,7 +380,7 @@ export function nyaOchAndrade(nya: number, andrade: number): Localized {
   ].filter(Boolean);
   const ensam = nya + andrade === 1;
   return {
-    sv: `${sv.join(" och ")} står bland förslagen nedanför.`,
-    en: `${en.join(" and ")} ${ensam ? "is" : "are"} among the suggestions below.`
+    sv: `${sv.join(" och ")} ${var_ === "flik" ? "står under fliken Förslag" : "står bland förslagen nedanför"}.`,
+    en: `${en.join(" and ")} ${ensam ? "is" : "are"} ${var_ === "flik" ? "under the Suggestions tab" : "among the suggestions below"}.`
   };
 }

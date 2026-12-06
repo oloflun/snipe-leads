@@ -116,16 +116,17 @@ _EK_DRIFT = frozenset({"kostnad", "fel"})
 _FORE_DRIFT = frozenset({"sokningar", "js_sidor"})
 
 
-def spar_for_kund(spar: Any, *, far_se_webb: bool) -> Any:
+def spar_for_kund(spar: Any, *, far_se_webb: bool, drift: bool = False) -> Any:
     """Spåret så som kunden får se det, i varje API-svar som bär det.
 
-    Kostnaden är driftens och följer aldrig med. För en kund som inte får se
-    webbplatsbedömningen (`webbpool.far_se`) blir de härledda koderna
-    `ej_vald`, både radernas och spårets eget utfall. Lagringens spår rörs
-    inte: plattformsadmin läser det genom adminvägarna."""
+    Kostnaden är driftens och följer bara med när `drift` är sant: ett
+    master-anrop eller ett giltigt adminbevis från plattformsadmin
+    (app/api/adminbevis.py). För en kund som inte får se webbplatsbedömningen
+    (`webbpool.far_se`) blir de härledda koderna `ej_vald`, både radernas och
+    spårets eget utfall. Lagringens spår rörs inte."""
     if not isinstance(spar, dict):
         return spar
-    ut = {k: v for k, v in spar.items() if k != "kostnad"}
+    ut = dict(spar) if drift else {k: v for k, v in spar.items() if k != "kostnad"}
     if far_se_webb:
         return ut
     if ut.get("utfall") in HARLEDDA_KODER:
@@ -143,10 +144,11 @@ def spar_for_kund(spar: Any, *, far_se_webb: bool) -> Any:
     return ut
 
 
-def efterkontroll_for_kund(ek: Any) -> Any:
+def efterkontroll_for_kund(ek: Any, *, drift: bool = False) -> Any:
     """Körningens efterkontroll utan driftens uppgifter (kostnaden, också den
-    under körningen, och felets klassnamn)."""
-    if not isinstance(ek, dict):
+    under körningen, och felets klassnamn). Med `drift` (master eller ett
+    giltigt adminbevis, app/api/adminbevis.py) står de kvar."""
+    if not isinstance(ek, dict) or drift:
         return ek
     ut = {k: v for k, v in ek.items() if k not in _EK_DRIFT}
     fore = ut.get("fore_placering")
