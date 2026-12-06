@@ -77,6 +77,15 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "list_agent_feedback": "Feedback finns bara på testkörningar, som inte bär kundens leads.",
 }
 
+#: Egna SQL-frågor utanför lagringen (fil:funktion) mot tabellerna som bär ett
+#: lead, som med flit inte filtreras (granskningen M1). Varje annan sådan
+#: funktion filtrerar på omfånget (tidslinjen, kundlistan).
+EGEN_SQL_UTAN_INSYN: dict[str, str] = {
+    "app/crm/sparr.py:leadens_sparrade_nummer": "Spärrkontrollen: ett nummer som kunden spärrat gäller alla "
+    "användare, och bara numren lämnar.",
+    "app/tenants/konvertera.py:_verkstall_postgres": "Plattformsadmins konvertering av en hel kund; ingen användares begäran.",
+}
+
 #: Skrivningar (`update`, `delete`) på tabellerna som bär ett lead utan
 #: omfångets villkor i frågan (granskningen M3). En massåtgärd med id i
 #: kroppen hör aldrig hemma här: den bär villkoret själv (arkivera_prospekt,

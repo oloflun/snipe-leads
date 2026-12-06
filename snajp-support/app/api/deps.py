@@ -92,16 +92,23 @@ async def require_tenant(
             status_code=403,
             detail="Nyckeln gäller bara CRM-API:t under /api/crm/v1.",
         )
-    # Roller och insyn (planen P11, app/omfang.py). Här och bara här, så att
-    # ingen kundväg kan glömma dem. Nyckeln har fullt omfång (ovan), och den
-    # finns bara på servern: rubrikerna kan bara begränsa det den ger.
+    # Roller och insyn (planen P11, app/omfang.py). Här och i
+    # require_crm_nyckel, så att ingen kundväg kan glömma dem.
+    await _satt_anvandaromfang(request, tenant)
+    return tenant
+
+
+async def _satt_anvandaromfang(request: Request, tenant: dict) -> None:
+    """Användarens roll och insyn ur rubrikerna, för en nyckel med fullt
+    omfång. Nyckeln finns bara på servern (webbens proxy): rubrikerna kan bara
+    begränsa det den ger. Utan rubriker (schemaläggaren, en integration med
+    egen nyckel) gäller hela kunden, som före P11."""
     anvandaromfang = omfang_modul.ur_rubriker(request.headers)
     omfang_modul.satt(anvandaromfang)
     if anvandaromfang is not None:
         tenant["anvandaromfang"] = anvandaromfang
         _prova_skrivratt(request, anvandaromfang)
         await _prova_adressens_id(request, tenant["tenant_id"])
-    return tenant
 
 
 def _nekad(status: int, code: str, message: str, meddelande: str) -> HTTPException:
@@ -204,6 +211,11 @@ async def require_crm_nyckel(
             status_code=403,
             detail="Master-nyckeln är administrativ och kan inte användas mot kunddata.",
         )
+    # Webbens proxy når CRM-API:t med kundens nyckel med fullt omfång och den
+    # inloggades rubriker: samma roller och insyn som kundvägarna (granskningen
+    # M1). En nyckel med begränsat omfång är en integration och bär inga.
+    if "*" in tenant.get("omfang", ["*"]):
+        await _satt_anvandaromfang(request, tenant)
     return tenant
 
 

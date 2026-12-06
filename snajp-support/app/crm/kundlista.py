@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import omfang
 from ..leads import upptagna
 from . import lagring, tidslinje
 
@@ -37,19 +38,23 @@ _FALT = ("id", "company_name", "orgnr", "contact_email", "origin", "created_at")
 
 async def _vunna(storage: Any, tenant_id: str) -> list[dict[str, Any]]:
     if lagring._ar_postgres(storage):
+        from ..storage.postgres import _omfang_prospekt
+
+        # Insynen i frågan, som lagringens läsningar (granskningen M1).
+        villkor, args = _omfang_prospekt("prospects", 2)
         try:
             async with storage._scoped(tenant_id) as conn:
                 rader = await conn.fetch(
                     f"select {', '.join(_FALT)} from prospects where tenant_id = $1::text::uuid "
-                    "and status = 'won' and coalesce(origin, '') not in ('example', 'test') "
-                    f"order by lower(company_name) limit {MAX}", tenant_id)
+                    "and status = 'won' and coalesce(origin, '') not in ('example', 'test')" + villkor + " "
+                    f"order by lower(company_name) limit {MAX}", tenant_id, *args)
         except Exception as fel:
             if lagring._saknar_tabell(fel):
                 return []
             raise
         return [{**dict(r), "id": str(r["id"])} for r in rader]
     ut = [{k: p.get(k) for k in _FALT} for p in getattr(storage, "prospects", {}).get(tenant_id, [])
-          if p.get("status") == "won" and p.get("origin") not in ("example", "test")]
+          if p.get("status") == "won" and p.get("origin") not in ("example", "test") and omfang.syns_prospekt(p)]
     return sorted(ut, key=lambda p: str(p.get("company_name") or "").lower())[:MAX]
 
 

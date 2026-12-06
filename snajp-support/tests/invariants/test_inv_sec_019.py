@@ -21,6 +21,10 @@ Samma krav gäller skrivningarna (`update`, `delete from`, granskningen M3):
 en massåtgärd med id i kroppen bär villkoret i själva uppdateringen, och det
 som inte gör det står i `OSKOPADE_SKRIVNINGAR` med skäl.
 
+Egna SQL-frågor utanför lagringen (CRM:ets tidslinje och kundlista,
+granskningen M1) prövas likadant per funktion: den filtrerar (`_omfang_...`
+eller `omfang.`) eller står i `EGEN_SQL_UTAN_INSYN`.
+
 Det fångar en ny väg till kunddata som glömmer omfånget, oavsett vilken
 API-väg som anropar den, eftersom filtret sitter i lagringen."""
 
@@ -31,7 +35,12 @@ import re
 from functools import cache
 from pathlib import Path
 
-from app.storage.omfangsregister import OSKOPADE_LASNINGAR, OSKOPADE_SKRIVNINGAR, TABELLER_UTAN_INSYN
+from app.storage.omfangsregister import (
+    EGEN_SQL_UTAN_INSYN,
+    OSKOPADE_LASNINGAR,
+    OSKOPADE_SKRIVNINGAR,
+    TABELLER_UTAN_INSYN,
+)
 
 STORAGE = Path(__file__).resolve().parents[2] / "app" / "storage"
 MIGRATIONER = Path(__file__).resolve().parents[3] / "db" / "migrations"
@@ -167,6 +176,42 @@ def test_varje_skrivning_filtrerar_eller_star_i_registret():
     for namn, skal in OSKOPADE_SKRIVNINGAR.items():
         assert namn in skrivare, f"{namn} skriver inte längre tabellerna: stryk raden i omfangsregister.py"
         assert namn not in filtrerar, f"{namn} filtrerar nu: stryk raden i omfangsregister.py"
+        assert len(skal) > 15, namn
+
+
+def _egen_sql() -> dict[str, bool]:
+    """fil:funktion utanför lagringen med SQL mot tabellerna -> filtrerar den?"""
+    tabeller = sorted(leadtabeller() - set(TABELLER_UTAN_INSYN))
+    ut: dict[str, bool] = {}
+    app_dir = STORAGE.parent
+    for fil in sorted(app_dir.rglob("*.py")):
+        if STORAGE in fil.parents:
+            continue
+        src = fil.read_text(encoding="utf-8")
+        for f in ast.walk(ast.parse(src)):
+            if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            sql = " ".join(n.value for n in ast.walk(f) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+            sql += " " + " ".join(ast.get_source_segment(src, n) or "" for n in ast.walk(f) if isinstance(n, ast.JoinedStr))
+            if not re.search(r"\b(select|update|delete)\b", sql, re.I):
+                continue
+            if any(re.search(rf"\b(from|join|update|delete\s+from)\s+(public\.)?{t}\b", sql, re.I) for t in tabeller):
+                kropp = ast.get_source_segment(src, f) or ""
+                namn = f"app/{fil.relative_to(app_dir).as_posix()}:{f.name}"
+                ut[namn] = bool(re.search(r"\b_omfang_(prospekt|via_prospekt|via_trad|korning)\(|\bomfang\.", kropp))
+    return ut
+
+
+def test_egen_sql_utanfor_lagringen_filtrerar_eller_star_i_registret():
+    funna = _egen_sql()
+    assert "app/crm/tidslinje.py:_prospekt" in funna, "detekteringen hittar inte tidslinjens fråga längre"
+    glomda = sorted(n for n, filtrerar in funna.items() if not filtrerar and n not in EGEN_SQL_UTAN_INSYN)
+    assert not glomda, (
+        f"Egen SQL mot en tabell som bär ett lead utan omfång: {glomda}. Lägg _omfang_prospekt i frågan "
+        "(och omfang.syns_prospekt i minnets gren), eller skriv funktionen i EGEN_SQL_UTAN_INSYN med skälet."
+    )
+    for namn, skal in EGEN_SQL_UTAN_INSYN.items():
+        assert namn in funna and not funna[namn], f"{namn}: stryk raden i omfangsregister.py"
         assert len(skal) > 15, namn
 
 

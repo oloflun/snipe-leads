@@ -86,9 +86,18 @@ async def _jobb_i_kon(app_state, tid: str, ids: dict) -> None:
 
 
 async def _kund(client) -> tuple[dict, str]:
+    from app import avtalsgrind
+    from app.crm import tillgang
+
     svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Omfång {uuid.uuid4().hex[:6]}"})
     assert svar.status_code == 201, svar.text
-    return {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+    tid = svar.json()["tenant_id"]
+    # CRM-tillägget på, så att svepet når CRM-API:ts vägar på riktigt (granskningen M1).
+    tillgang.nollstall()
+    app.state.storage.__dict__.setdefault("_crm_tillgang", {})[tid] = {"addons": ["crm"], "trial_slut": None}
+    await app.state.storage.set_tenant_kraver_avtal(tid, kraver_avtal=False)
+    avtalsgrind.nollstall_cache()
+    return {"X-API-Key": svar.json()["api_key"]}, tid
 
 
 @pytest.mark.anyio

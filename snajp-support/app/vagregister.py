@@ -1,7 +1,7 @@
 """Appens vägar som en platt lista (planen P11).
 
 Testerna och invarianterna för roller och insyn går igenom VARJE väg som tar
-`require_tenant`, så att en väg som läggs till i morgon prövas utan att
+`require_tenant` eller `require_crm_nyckel` (CRM-API:t, granskningen M1), så att en väg som läggs till i morgon prövas utan att
 testet ändras. FastAPI 0.165 lägger inkluderade routrar som `_IncludedRouter`,
 som inte syns som `APIRoute` i `app.routes`; här plattas de ut.
 """
@@ -47,7 +47,11 @@ def alla_vagar(app: Any) -> list[Vag]:
 
 
 def kundvagar(app: Any) -> list[Vag]:
-    """Vägarna som tar `require_tenant`, direkt eller genom en annan grind."""
-    from .api.deps import require_tenant
+    """Vägarna som tar `require_tenant` eller `require_crm_nyckel`, direkt
+    eller genom en annan grind. Båda läser rollen och insynen ur rubrikerna."""
+    from .api.deps import require_crm_nyckel, require_tenant
 
-    return [v for v in alla_vagar(app) if _beror_pa(v.dependant, require_tenant)]
+    return [
+        v for v in alla_vagar(app)
+        if _beror_pa(v.dependant, require_tenant) or _beror_pa(v.dependant, require_crm_nyckel)
+    ]

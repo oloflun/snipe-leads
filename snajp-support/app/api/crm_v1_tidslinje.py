@@ -191,6 +191,11 @@ def koppla(v1: Any) -> APIRouter:
         gets the change on the record itself."""
         await v1._avtal(request, tenant)
         bolag = await _post(request, tenant, "bolag", company_id)
+        if await utfall.leads_utanfor_insyn(request.app.state.storage, tenant["tenant_id"], bolag):
+            # Utfallet går vidare till bolagets leads: ett lead utanför insynen
+            # rörs inte (granskningen M1).
+            raise fel(403, "utanfor_insyn", "The company has leads outside your access. Ask an owner or admin.",
+                      "Bolaget har leads utanför din insyn. Be en ägare eller admin.")
         try:
             svar = await utfall.registrera(
                 request.app.state.storage, tenant["tenant_id"], bolag, utfall=_UTFALL_IN[kropp.outcome],

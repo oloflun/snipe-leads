@@ -100,7 +100,7 @@ async def _mottagare(storage, tenant_id: str, payload: KampanjRequest) -> tuple[
     """(prospekt, källans namn, is_test). En lista lyfts in i prospektregistret
     på samma sätt som listans utkast (`_befordra_listrad`); en körning ger sina
     leads, inte de bortvalda."""
-    from .leads import _befordra_listrad
+    from .leads import UtanforInsyn, _befordra_listrad
 
     if payload.list_id:
         kraev_uuid(payload.list_id, "listan")
@@ -110,7 +110,13 @@ async def _mottagare(storage, tenant_id: str, payload: KampanjRequest) -> tuple[
         if lista.get("kalla") == "saljlista":
             raise HTTPException(status_code=409, detail="Säljlistan bearbetas i säljlistan, inte i en kampanj.")
         rader = [r for r in await storage.list_lead_list_items(tenant_id, payload.list_id) if (r.get("company_name") or "").strip()]
-        prospekt = [(await _befordra_listrad(storage, tenant_id, lista, r))[0] for r in rader[:MAX_MOTTAGARE]]
+        prospekt = []
+        for r in rader[:MAX_MOTTAGARE]:
+            try:
+                prospekt.append((await _befordra_listrad(storage, tenant_id, lista, r))[0])
+            except UtanforInsyn:
+                # Ett lead utanför insynen kommer inte med i kampanjen (granskningen S2).
+                continue
         return prospekt, str(lista.get("titel") or "Lista"), bool(lista.get("is_test"))
     rad = await storage.get_leads_korning(tenant_id, payload.job_id)
     if rad is None:
