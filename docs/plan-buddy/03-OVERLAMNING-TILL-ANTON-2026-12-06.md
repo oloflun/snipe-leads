@@ -20,9 +20,32 @@ till `main`, och en release kräver ditt ord.
   - en tom insyn och adminytan.
   - Resultatet var 0 JS-fel och 0 misslyckade anrop.
 
+## Inloggat i development (2026-12-06 kväll)
+
+Testet loggade in med en riktig session och skrev bara ut status, sidrubrik och fel. Inga
+skärmbilder togs och ingen kunddata visades. Det klickades bara läsande, inga knappar som kör
+eller skickar.
+
+- **Plattformsadmin:** hela adminytan och de gamla adminflikarnas omdirigeringar
+  (`scripts/qa_vyer.mjs`), plus tre kundsidor och tre loggposter. Allt renderar utan JS-fel.
+- **Kundbesök i Snajps egen arbetsyta:** 42 vyer i arbetsytan (leads, support, CRM, alla
+  inställningar) gav 200 och inga fel.
+- **Rättat:** knappen Öppna i Admin › Kunder startade besöket men lämnade admin på
+  kundlistan med banderollen. Nu öppnas arbetsytan (`Skalet.tsx`, `12810504`), verifierat i development efter deployen.
+- **Avregistreringen** svarar publikt. `/a/<kod>` renderar, GET svarar 303 och POST med
+  `List-Unsubscribe=One-Click` svarar 200 även för en okänd kod.
+- **Hjälprutan svarar 503 `hjalp_av` i development.** Skälet är din regel från 2026-11-30:
+  development får hjälpens kund först på ditt ord (`scripts/snajps_egna_kunder.py` stannar
+  där). Ska den slås på i development?
+- **Kundrollen och rollerna säljare och läsare är inte testade inloggat.** QA-kontot
+  `kund@example.com` finns inte i development längre, eftersom speglingen tar bort det.
+  Att skapa det (`scripts/skapa_qa_kund.py --apply`) stoppades av behörighetsspärren och
+  kräver Sebbes eller ditt ja. Säljare och läsare kräver dessutom inbjudna konton i samma
+  arbetsyta.
+
 ## Vad som INTE är sett
 
-- **Inloggat mot en riktig miljö.** Ingen roll har testats med en riktig session i development.
+- **Inloggat som kund i egen roll** (ägare, säljare, läsare). Se ovan.
 - **Riktiga mejl.** Inget mejl är skickat eller mottaget. Avsändardomänen (P2) är inte köpt eller
   verifierad, och `SNAJP_AVSANDARDOMAN` är inte satt, så P2 får inte nå main före det (`DEPLOY.md`:
   Kundernas avsändare).
