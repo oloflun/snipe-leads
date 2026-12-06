@@ -255,7 +255,7 @@ async def _skapa_kampanj(request: Request, payload: KampanjRequest, tenant: dict
 _uppgifter: set[asyncio.Task] = set()
 
 
-@router.post("/api/leads/kampanjer/{kampanj_id}/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/kampanjer/{kampanj_id}/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Godkänn och skicka kampanjens väntande utkast, genom samma väg som ett
     enskilt klick (scheduler.skicka_godkant): tidsgrinden, språkgrinden och de
@@ -270,7 +270,7 @@ async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depen
     )
 
 
-@router.post("/api/leads/kampanjer/{kampanj_id}/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/kampanjer/{kampanj_id}/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr_utskick)])
 async def starta_kampanjutskick(request: Request, kampanj_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Samma utskick som `/skicka`, som ett jobb med förlopp (2026-11-10): en
     kampanj till en hel lista tar längre än en begäran får ta. Förloppet och

@@ -346,3 +346,113 @@ async def test_adminen_stanger_ett_stoppat_utskick_utan_meddelande_till_kund():
     assert kropp["status"] == "stangd" and kropp["stoppat_utskick"] is True
     sista = kropp["handelser"][-1]
     assert sista["synlig_for_kund"] is False and "Kunden ser inte ärendet" in sista["meddelande"]
+
+
+# --- Testläget (granskningen 2026-12-06, S1) ---------------------------------
+# BESLUT.md: "Alla krav i SPARR_KRAV blir ärenden, också testläget". Sändarens
+# testlägesgren, Godkänn och skicka och API:ts utskicksvägar höll utskicket utan
+# att anmäla det.
+
+
+async def test_testlaget_blir_ett_arende_i_sandaren(monkeypatch):
+    from app import testlage
+
+    storage, provider, item_id, thread_id = await _med_arbetsyta(monkeypatch, autonomy="first_contact")
+
+    async def _hall(*a, **k):
+        return (testlage.REGEL, testlage.SKAL, testlage.SKAL_EN)
+
+    monkeypatch.setattr(testlage, "halls_vid_sandning", _hall)
+    post = {"id": item_id, "thread_id": thread_id}
+    for minut in range(3):
+        utfall = await scheduler.process_due_item(
+            storage, TENANT, post, provider, now=WITHIN_WINDOW_UTC + timedelta(minutes=minut)
+        )
+        assert utfall == "awaiting_review" and provider.sent == []
+    [arende] = await _arenden(storage)
+    assert "testlage" in arende["gjorde"] and arende["lage"]["stopp_antal"] == 1
+    assert storage.send_queue[TENANT][-1]["gate_checks"]["stopp_anmalt"].endswith(":testlage")
+
+
+async def test_utkast_skrivet_fore_lyftet_blir_inget_arende(monkeypatch):
+    """Ett utkast från testläget som håller efter lyftet väntar på ett nytt ja, inget
+    kundkrav: det står inte i SPARR_KRAV och blir inget ärende."""
+    from app import testlage
+
+    storage, provider, item_id, thread_id = await _med_arbetsyta(monkeypatch, autonomy="first_contact")
+
+    async def _hall(*a, **k):
+        return (testlage.REGEL_FORE_LYFT, testlage.SKAL_FORE_LYFT, testlage.SKAL_FORE_LYFT_EN)
+
+    monkeypatch.setattr(testlage, "halls_vid_sandning", _hall)
+    await scheduler.process_due_item(storage, TENANT, {"id": item_id, "thread_id": thread_id}, provider, now=WITHIN_WINDOW_UTC)
+    assert await _arenden(storage) == []
+
+
+async def test_godkann_och_skicka_i_testlage_blir_ett_arende(monkeypatch):
+    from fastapi import HTTPException
+
+    from app import testlage
+
+    storage, provider, item_id, _ = await _med_arbetsyta(monkeypatch)
+
+    async def _ar(*a, **k):
+        return True
+
+    monkeypatch.setattr(testlage, "ar_testlage", _ar)
+    with pytest.raises(HTTPException) as fel:
+        await scheduler.skicka_godkant(storage, TENANT, item_id, provider, now=WITHIN_WINDOW_UTC)
+    assert fel.value.status_code == 403
+    [arende] = await _arenden(storage)
+    assert "testlage" in arende["gjorde"]
+
+
+async def test_utskicksvagens_sparr_i_testlage_anmaler_och_svarar_403(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app import testlage
+
+    storage, _provider, _item, _trad = await _med_arbetsyta(monkeypatch)
+
+    async def _ar(*a, **k):
+        return True
+
+    monkeypatch.setattr(testlage, "ar_testlage", _ar)
+    begaran = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(storage=storage)))
+    with pytest.raises(HTTPException) as fel:
+        await testlage.sparr_utskick(begaran, {"tenant_id": TENANT, "tenant_slug": "testkund-ab12cd34"})
+    assert fel.value.status_code == 403
+    [arende] = await _arenden(storage)
+    assert "testlage" in arende["gjorde"]
+
+
+async def test_utskicksvagens_sparr_gor_inget_utanfor_testlaget(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import testlage
+
+    storage, _provider, _item, _trad = await _med_arbetsyta(monkeypatch)
+    begaran = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(storage=storage)))
+    await testlage.sparr_utskick(begaran, {"tenant_id": TENANT, "tenant_slug": "kund-ab12cd34"})
+    assert await _arenden(storage) == []
+
+
+def test_varje_utskicksvag_i_api_anmaler_testlaget():
+    """Vägarna som skickar till ett lead bär `sparr_utskick`, inte den tysta `sparr`."""
+    import re
+    from pathlib import Path
+
+    rot = Path(__file__).resolve().parents[2] / "app" / "api"
+    vagar = {
+        "leads.py": ("/utkast/skicka", "/utkast/skicka-jobb", "/approve", "/skicka-nu"),
+        "leads_kampanjer.py": ("/skicka", "/skicka-jobb"),
+        "leads_konversationer.py": ("/utkast/skicka",),
+    }
+    for fil, slut in vagar.items():
+        text = (rot / fil).read_text(encoding="utf-8")
+        for rad in re.findall(r"@router\.post\(([^\n]*)\)", text):
+            vag = rad.split(",")[0].strip("\"'")
+            if any(vag.endswith(s) for s in slut):
+                assert "testlage.sparr_utskick" in rad, (fil, vag)

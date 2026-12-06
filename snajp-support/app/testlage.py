@@ -296,6 +296,23 @@ async def sparr(request: Request, tenant: dict = Depends(require_tenant)) -> Non
     await kraev_ej_testlage(request.app.state.storage, tenant["tenant_id"], slug=slug_ur(tenant))
 
 
+async def sparr_utskick(request: Request, tenant: dict = Depends(require_tenant)) -> None:
+    """`sparr` för vägarna som skickar till ett lead (Godkänn och skicka, i mängd,
+    kampanjen, konversationen). Ett nekat utskick når också Snajp som ett
+    plattformsärende (P4, BESLUT.md: alla krav i SPARR_KRAV, också testläget;
+    granskningen 2026-12-06 S1). Anmälan kastar aldrig; svaret är samma 403."""
+    try:
+        await sparr(request, tenant)
+    except HTTPException as fel:
+        if fel.status_code == 403:
+            from .leads import stoppat_utskick
+
+            await stoppat_utskick.anmal(
+                request.app.state.storage, tenant["tenant_id"], REGEL, None, now=datetime.now(timezone.utc)
+            )
+        raise
+
+
 async def crm_sparr_for(storage: Any, tenant: dict) -> None:
     """Samma spärr för CRM-API:t (/api/crm/v1), med dess felform. Anropas
     sist i `crm_v1.kraev(..., testlage=True)`."""

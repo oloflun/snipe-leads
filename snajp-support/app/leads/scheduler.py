@@ -851,6 +851,9 @@ async def _behandla_post(
         hall = await testlage.halls_vid_sandning(storage, tenant_id, message=message, godkant=godkant)
         if hall is not None:
             regel, skal, skal_en = hall
+            # Testläget är ett krav i SPARR_KRAV och når Snajp (granskningen
+            # 2026-12-06, S1); ett utkast från före lyftet är inget krav.
+            anmalt = await _anmal_stopp(storage, tenant_id, item, regel, None, now)
             await storage.update_send_queue_status(
                 tenant_id, item["id"], status="awaiting_review",
                 gate_checks={
@@ -858,6 +861,7 @@ async def _behandla_post(
                     "send_guard_regel": regel,
                     "send_guard_skal": skal,
                     "send_guard_skal_en": skal_en,
+                    **anmalt,
                 },
             )
             logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
@@ -1413,9 +1417,20 @@ async def skicka_godkant(
 
     En kund i testläge får 403 `testlage` (app/testlage.py) innan något läses
     eller skrivs: varje Godkänn och skicka, enskilt eller i mängd, går hit."""
+    from fastapi import HTTPException
+
     from .. import testlage
 
-    await testlage.kraev_ej_testlage(storage, tenant_id)
+    try:
+        await testlage.kraev_ej_testlage(storage, tenant_id)
+    except HTTPException as fel:
+        # Testläget når Snajp som ett ärende (granskningen 2026-12-06, S1). Per
+        # klick, som de andra nekade godkännandena: köposten skrivs inte här.
+        if fel.status_code == 403:
+            from . import stoppat_utskick
+
+            await stoppat_utskick.anmal(storage, tenant_id, testlage.REGEL, None, now=now)
+        raise
     # Hela läs-godkänn-skicka under postens sändlås: ett dubbelklick hade
     # annars läst 'awaiting_review', väntat ut det första anropet och sedan
     # skrivit tillbaka 'queued' över 'sent'.

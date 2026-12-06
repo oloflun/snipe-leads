@@ -2373,7 +2373,7 @@ async def _skriv_korningens_utkast(request: Request, job_id: str, tenant: dict) 
     return {"count": len(jobs), "jobs": jobs}
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_korningens_utkast(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2392,7 +2392,7 @@ async def skicka_korningens_utkast(
     )
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr_utskick)])
 async def starta_korningens_utskick(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2659,7 +2659,7 @@ def _besked(utfall: str, skal: str | None, skal_en: str | None, med_skal: tuple[
     return sv, en
 
 
-@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr_utskick)])
 async def approve_queue_item(
     request: Request, item_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2755,7 +2755,7 @@ async def tillbaka_till_iris(
     return {"count": len(prospekt), "jobs": []}
 
 
-@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Skicka nu ur kön (Anton 2026-10-10): det vanliga flödet går via kön och
     sändfönstret, men ur kön kan en människa välja att skicka direkt, även
