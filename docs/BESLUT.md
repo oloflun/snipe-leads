@@ -7,6 +7,30 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Händelser per bolag, och LinkedIn-inlägg byggda men avslagna (P9, tillägg D; agenten inom Antons ram)
+
+**Beställningen:** planens P9 och instruktionens tillägg D. Ett lead ska bära det som hänt
+hos bolaget, med källa; researchen får det under egen rubrik och panelen visar det med länk.
+Apify: undersök, beskriv mätningen utan att göra den, bygg adaptern bakom en brytare som är
+av och inte går att slå på i gränssnittet.
+
+**Agentens val, som Anton kan ändra:**
+- **Bara poster med adress sparas:** en händelse som inte går att visa går inte att stå för.
+  Högst fem, nyast först, högst 180 dagar gamla (LinkedIn 90).
+- **Gratis källor först:** platsannonser på org.nr och bolagets eget pressrum; den grundade
+  nyhetssökningen bara när de inte gav något, och en träff godtas bara om rubriken nämner
+  bolaget och adressen svarar. Sökningen får bara bolagsnamn och ort (INV-DATA-007).
+- **Bara när det finns källmaterial:** ett bolag som stannar på "Inget källmaterial" blir
+  inget lead och kostar ingen fråga.
+- **Utkastens promptblock rörs inte:** händelserna når utkastet bara genom researchen, så
+  facit INV-LEADS-UTKAST-002 gäller oförändrat.
+- **LinkedIn via Apify sist och bara via sajtens egen länk:** ingen sökning efter sidan,
+  bara en bolagssida, aldrig personprofiler, inga delningar eller författare. Brytaren är en
+  riktad inställning som Kaspr i P12. Skälet att den är av: LinkedIns villkor 8.2
+  (`docs/plan-buddy/apify.md`), fråga 1 i `docs/plan-buddy/p9.md`.
+- **Modulen tål en miljö före migration 204:** researchen får händelserna även om de inte
+  går att spara, och flytten till main tar leadet utan dem om main saknar kolumnen.
+
 ## 2026-12-06 — Rättningen efter granskningen av tillägg E och P12 (orkestratörens beslut)
 
 **Beslutet:** granskningen hittade att autopilotens kolumn sa "På" om kunder som svepet
