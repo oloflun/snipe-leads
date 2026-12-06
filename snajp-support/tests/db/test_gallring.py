@@ -1224,7 +1224,10 @@ async def test_varje_kaskad_fran_gallringen_raknas():
                  join pg_namespace n on n.oid = c.relnamespace
                 where k.contype = 'f' and k.confdeltype = 'c' and n.nspname = 'public'""")
         # Spärrlistans koppling nollas före kontakterna och kaskaderar aldrig.
-        undantag = {("suppressions", "contacts")}
+        # Summorna (200) hör till en skyddad lista, och gallra_tenant raderar
+        # aldrig en skyddad lista (202), så kaskaden körs aldrig från gallringen.
+        undantag = {("suppressions", "contacts"), ("uteslutning_summor", "lead_lists")}
+        assert "skyddad" in tenant_def, "gallra_tenant hoppar inte längre över skyddade listor"
         saknas, besokta, ko = [], set(), list(raderade)
         while ko:
             foralder = ko.pop()
