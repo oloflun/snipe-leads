@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getTenant } from "@/lib/tenants";
+import { budgetFor, tidsgransbesked } from "@/lib/snajp/proxybudget";
 
 // Tunn proxy mot den headless Snajp-Support-backenden (FastAPI, Railway-tjänsten `api`).
 // Webbläsaren träffar bara Next-appen; den interna API-nyckeln sätts server-side.
@@ -142,29 +143,11 @@ export function offlineResponse(cause?: unknown) {
 // Den gamla varianten (5 × 10 s + 4 × 1 s = 54 s) låg så nära 60 att sista
 // försöket kunde dödas mitt i och ge klienten en TOM kropp — precis felet
 // som lib/http/json.ts dokumenterar.
-const ATTEMPT_TIMEOUT_MS = 9_000;
+// ATTEMPT_TIMEOUT_MS och budgeten per väg bor i lib/snajp/proxybudget.ts.
 const MAX_ATTEMPTS = 5;
 
-/**
- * Vägar som ÄGER sin långsamhet och får en längre, enskild tidsbudget.
- *
- * Standardbudgeten (5 × 9 s för GET, 1 × 9 s för POST) är byggd för
- * kallstarten. En POST som själv gör ett nätverksarbete — IMAP-synken
- * hämtar mail från kundens mejlserver, kopplingen provar en inloggning —
- * kan ta längre än 9 s av HELT friska skäl, och dödades då mitt i: kunden
- * fick "Assistenten har svårt att nå sin motor" fast backenden arbetade
- * (felrapporten 2026-09-21 för "Synka inkorg"). 45 s ryms under routernas
- * maxDuration = 60 med marginal för svarshanteringen.
- */
-const LANGSAMMA_POST_VAGAR = ["/api/inbox/sync", "/api/inbox/mailboxes"];
-
-function budgetFor(path: string, metod: string): number {
-  const ren = path.split("?")[0];
-  if (metod === "POST" && LANGSAMMA_POST_VAGAR.some((v) => ren === v)) {
-    return 45_000;
-  }
-  return ATTEMPT_TIMEOUT_MS;
-}
+// Vägar som äger sin långsamhet (IMAP-synken, kopplingen, egen domän) får en
+// längre, enskild budget: lib/snajp/proxybudget.ts.
 
 /** Exponentiell paus med lite jitter, så fem klienter inte väcker backenden i takt. */
 function paus(attempt: number): Promise<void> {
@@ -336,6 +319,14 @@ async function vidarebefordraMedNyckel(
       }
     } catch (cause) {
       lastCause = cause;
+      // En långsam väg som ändå nådde gränsen: säg det som det är. Backenden kan
+      // ha hunnit spara, så kunden ska läsa om läget, inte få höra att motorn
+      // är borta (granskningen av P2 2026-12-05, fynd 15).
+      const tidsgrans = controller.signal.aborted && !farGorasOm ? tidsgransbesked(path) : null;
+      if (tidsgrans) {
+        console.error(`snajp-support: ${path} nådde tidsgränsen (${budgetMs} ms).`);
+        return NextResponse.json({ error: tidsgrans.meddelande, detail: tidsgrans }, { status: 504 });
+      }
       // Det interna nätet föll — samma försök igen, mot den publika adressen.
       // En timeout räknas också som fel på det interna nätet (ett nät som
       // tappar paket svarar aldrig "refused"), men görs inte om här: en
