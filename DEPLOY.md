@@ -421,12 +421,15 @@ Reply-To, eller skriver till en kunds Snajp-adress, skriver till
 till kunden (svarsmottagning.py, fall 2). SPF, DKIM och DMARC hos Resend gäller
 avsändningen och påverkar inte MX.
 
-**Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, ett
-mejl som skickats vidare och en dublett raderas ur brevlådan samma varv. Allt annat
-(okänd kod, nekad avsändare, en kopia som inte gick ut) raderas efter 30 dagar
-(`svarsmottagning.GALLRING_DAGAR`). Gallringen körs bara efter ett varv där hämtningen
-gick igenom. Brevlådan är alltså inget arkiv: svaret självt står i databasen, som har
-sin egen gallring (`docs/compliance/datamangder.md` § 4).
+**Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, och en
+dublett, raderas ur brevlådan samma varv. Allt annat Snajp läst (okänd kod, nekad avsändare,
+en kopia som inte gick ut, ett mejl som skickats vidare men aldrig sparas, Snajps egen kopia
+som kommit tillbaka) står kvar som läst och raderas efter 30 dagar
+(`svarsmottagning.GALLRING_DAGAR`). **Olästa mejl raderas aldrig**: gallringen söker bara
+lästa (`SEEN BEFORE`), och den körs bara efter ett varv där hämtningen gick igenom och inga
+olästa återstod (ett varv hämtar högst `MAX_MESSAGES_PER_SYNC`). Ett mejl vars mottagning
+föll står kvar oläst och prövas igen. Brevlådan är alltså inget arkiv: svaret självt står i
+databasen, som har sin egen gallring (`docs/compliance/datamangder.md` § 4).
 
 **När variablerna tas bort:**
 
@@ -437,8 +440,8 @@ sin egen gallring (`docs/compliance/datamangder.md` § 4).
 - `SNAJP_SVAR_IMAP_*` eller `INBOX_POLL_SECONDS` borttagna: mottagningen är av. Nya
   utskick får ingen svarsadress med kod; svaren går till kundens inkorg eller
   vidare-adress. Svar på mejl som redan gått ut med kod landar fortfarande i
-  brevlådan (MX står kvar) men läses inte och gallras inte förrän mottagningen är på
-  igen. De står då olästa och hämtas vid nästa varv.
+  brevlådan (MX står kvar) men läses inte. De står olästa, gallras aldrig (gallringen tar
+  bara lästa) och hämtas när mottagningen är på igen, några per varv tills inga återstår.
 - `SNAJP_SVARSDOMAN` bytt: svarsadresserna på redan skickade mejl pekar på den gamla
   domänen. Låt dess MX stå kvar till samma brevlåda tills de trådarna svalnat.
 - `SNAJP_ADRESS_DAGSTAK=0`: alla utskick från Snajp-adresser stannar i kön med skälet

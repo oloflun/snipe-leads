@@ -378,14 +378,16 @@ def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[st
 
 
 def _gallra_sync(host: str, user: str, password: str, folder: str, *, dagar: int) -> int:
-    """Raderar mejl som kom före gränsen (`dagar` bakåt, mejlets ankomstdatum
-    i brevlådan). Returnerar antalet."""
+    """Raderar LÄSTA mejl som kom före gränsen (`dagar` bakåt, mejlets
+    ankomstdatum i brevlådan). Returnerar antalet. Ett oläst mejl har Snajp
+    aldrig prövat och raderas aldrig (andra rättningsrundan av P2 2026-12-06):
+    förut tog gallringen också svar som stod olästa medan mottagningen var av."""
     client = imaplib.IMAP4_SSL(host, timeout=30)
     try:
         client.login(user, password)
         client.select(folder)
         grans = _imapdatum(date.today() - timedelta(days=dagar))
-        status, data = client.uid("search", None, "BEFORE", grans)
+        status, data = client.uid("search", None, "SEEN", "BEFORE", grans)
         uids = [u.decode() for u in (data[0] or b"").split()] if status == "OK" and data else []
         if uids:
             client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")

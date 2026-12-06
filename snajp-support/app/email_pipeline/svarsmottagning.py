@@ -83,10 +83,11 @@ _STOCKHOLM = ZoneInfo("Europe/Stockholm")
 #: källan `svarsmottagning_vidare`.
 VIDARE_DYGNSTAK = 50
 
-#: Mejl i svarsbrevlådan som inte raderats direkt (okänd kod, nekad avsändare,
-#: kopian gick inte ut) gallras efter så här många dagar. Brevlådan ska inte
-#: bli ett andra arkiv utan gallring (orkestratörens beslut 2026-12-05);
-#: svaret självt står i databasen, som har sin egen gallring.
+#: Mejl i svarsbrevlådan som Snajp läst men inte raderat direkt (okänd kod,
+#: nekad avsändare, kopian gick inte ut, skickat vidare utan att sparas,
+#: Snajps egen kopia) gallras efter så här många dagar. Brevlådan ska inte bli
+#: ett andra arkiv utan gallring (orkestratörens beslut 2026-12-05); svaret
+#: självt står i databasen, som har sin egen gallring. Olästa gallras aldrig.
 GALLRING_DAGAR = 30
 _KALLA_VIDARE = "svarsmottagning_vidare"
 
@@ -447,9 +448,10 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
         "pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "nekade": 0, "fel": 0,
         "olasbara": len(olasbara), "error": error, "raderade": 0, "gallrade": 0,
     }
-    # Raderas direkt: ett svar som är sparat och vars kopia gått ut, ett mejl som
-    # skickats vidare till kunden och en dublett (redan sparad). Allt annat står
-    # kvar och gallras efter GALLRING_DAGAR.
+    # Raderas direkt: ett svar som är sparat och vars kopia gått ut, och en
+    # dublett (redan sparad). Allt annat står kvar som läst och gallras efter
+    # GALLRING_DAGAR, också ett mejl som skickats vidare: det sparas aldrig, och
+    # studsar kopian finns det kvar (andra rättningsrundan 2026-12-06).
     raderas: list[str] = []
     if olasbara:
         logger.warning("%d mejl i svarsbrevlådan gick inte att läsa och märks lästa.", len(olasbara))
@@ -463,7 +465,7 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             continue
         if mejl.imap_uid:
             klara.append(mejl.imap_uid)
-            if (utfall["slag"] in ("svar", "vidare") and utfall.get("vidare")) or utfall["slag"] in ("dublett", "slinga"):
+            if (utfall["slag"] == "svar" and utfall.get("vidare")) or utfall["slag"] == "dublett":
                 raderas.append(mejl.imap_uid)
         if utfall["slag"] == "svar":
             ut["svar"] += 1
@@ -478,6 +480,10 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
     if error is None:
         raderfel = await imap.radera(host, user, losen, s.imap_folder, raderas)
         ut["raderade"] = 0 if raderfel else len(raderas)
-        ut["gallrade"], gallrfel = await imap.gallra(host, user, losen, s.imap_folder, dagar=GALLRING_DAGAR)
+        gallrfel = None
+        # Gallringen väntar tills varvet hämtat varje oläst (aterstar): ett
+        # varv tar högst MAX_MESSAGES_PER_SYNC. Gallringen själv tar bara lästa.
+        if not tillstand.get("aterstar"):
+            ut["gallrade"], gallrfel = await imap.gallra(host, user, losen, s.imap_folder, dagar=GALLRING_DAGAR)
         ut["error"] = ut["error"] or raderfel or gallrfel
     return ut

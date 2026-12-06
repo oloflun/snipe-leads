@@ -69,10 +69,11 @@ kunden att svaren går genom Snajp tas prospektets svar emot i en brevlåda hos 
 (`SNAJP_SVAR_IMAP_*`), läggs i tråden och skickas vidare till kunden som en kopia. Det är en
 ny plats där mottagarens svar behandlas: **brevlådans leverantör ska stå i tabellen överst
 innan mottagningen slås på [fylls i av Anton]**. Mottagningen är av tills variablerna finns.
-Brevlådan är inget arkiv (orkestratörens beslut 2026-12-05): ett svar raderas ur den när det är
-sparat i databasen och kopian skickad, ett mejl som skickats vidare till kunden och en dublett
-likaså. Det som inte kunde knytas eller skickas vidare gallras efter 30 dagar
-(`svarsmottagning.GALLRING_DAGAR`). Svaret självt gallras med tråden i databasen.
+Brevlådan är inget arkiv (orkestratörens beslut 2026-12-05, preciserat 2026-12-06): ett svar
+raderas ur den när det är sparat i databasen och kopian skickad, en dublett likaså. Det Snajp
+läst men inte sparat (okänd kod, nekad avsändare, en kopia som inte gick ut, ett mejl som
+skickats vidare till kunden) gallras efter 30 dagar (`svarsmottagning.GALLRING_DAGAR`). Olästa
+mejl raderas aldrig. Svaret självt gallras med tråden i databasen.
 
 ### A2b. Webbpoolen (bedömning av bolagssajter) — preliminär 2026-10-08
 
