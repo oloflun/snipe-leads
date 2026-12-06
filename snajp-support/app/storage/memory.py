@@ -4682,12 +4682,13 @@ class MemoryStorage:
                 continue
             metod = (rad.get("metod") or "").upper()
             atgard = (
-                "oppna" if rad["kanal"] == "kundbesok" and not metod
+                "fraga" if rad["kanal"] == "kund"
+                else "oppna" if rad["kanal"] == "kundbesok" and not metod
                 else "las" if metod in ("GET", "HEAD", "OPTIONS") else "andra"
             )
             ut.append({
                 "nar": rad["created_at"], "kanal": rad["kanal"], "atgard": atgard, "resurs": rad["resurs"],
-                "aktor": "support" if rad.get("admin_user_id") else "system",
+                "aktor": "kund" if rad["kanal"] == "kund" else "support" if rad.get("admin_user_id") else "system",
             })
             if len(ut) >= max(1, min(limit, 500)):
                 break
@@ -4709,7 +4710,7 @@ class MemoryStorage:
         entity_id: str | None = None,
         request_id: str | None = None,
     ) -> None:
-        if kanal not in ("master", "kundbesok"):
+        if kanal not in ("master", "kundbesok", "kund"):
             raise ValueError(f"okänd kanal {kanal!r}")
         self.adminlogg.append(
             {

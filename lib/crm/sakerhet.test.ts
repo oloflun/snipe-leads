@@ -7,6 +7,7 @@ import {
   aktorText,
   atgardText,
   atkomstlage,
+  kanalText,
   betydelse,
   lageText,
   omradeText,
@@ -86,4 +87,30 @@ test("loggens rader i ord, aldrig vem hos Snajp", () => {
   assert.equal(omradeText(rad({ kanal: "master", resurs: "/api/admin/tenants/{tenant_id}/kb-prov" })).sv, "Kunskapsbasen");
   assert.equal(vadText(rad({ atgard: "oppna", resurs: "arbetsyta:acme" })).sv, "Öppnade arbetsytan");
   assert.equal(vadText(rad({})).sv, "Läste: Leads");
+});
+
+test("kundens egen fråga mot den skyddade listan, och adminytans körningar och insyn", () => {
+  // Granskningen av P10 2026-12-06 (2b): varje fråga mot den skyddade listan står i
+  // loggen, med kundens egen inloggning som aktör, aldrig värdet.
+  const fraga: Atkomstrad = { nar: null, kanal: "kund", atgard: "fraga", resurs: "/api/leads/uteslutning/finns", aktor: "kund" };
+  assert.deepEqual(aktorText(fraga), { sv: "Ert konto", en: "Your account" });
+  assert.deepEqual(vadText(fraga), {
+    sv: "Frågade om ett bolag står på den skyddade listan",
+    en: "Asked whether a company is on the protected list"
+  });
+  assert.equal(kanalText(fraga).sv, "Med er inloggning");
+  // 1d: körningarna och insynen har egna områden.
+  const rad = (resurs: string): Atkomstrad => ({ nar: null, kanal: "master", atgard: "las", resurs, aktor: "support" });
+  assert.equal(omradeText(rad("/api/admin/runs/{run_id}")).sv, "Agentens körningar");
+  assert.equal(omradeText(rad("/api/admin/runs")).sv, "Agentens körningar");
+  assert.equal(omradeText(rad("/api/admin/tenants/{tenant_id}/runs")).en, "Agent runs");
+  assert.equal(omradeText(rad("/api/admin/tenants/{tenant_id}/insyn")).sv, "Agentens inställningar och kunskap");
+});
+
+test("ett öppnande utan styrkt person står som Snajp, inte som systemet", () => {
+  // Småsak ur granskningen: ett kundbesök öppnas alltid av en person, men loggen kan
+  // sakna personen (en admin som inte längre står i platform_admins).
+  const oppna: Atkomstrad = { nar: null, kanal: "kundbesok", atgard: "oppna", resurs: "arbetsyta:acme", aktor: "system" };
+  assert.deepEqual(aktorText(oppna), { sv: "Snajp", en: "Snajp" });
+  assert.equal(aktorText({ ...oppna, atgard: "las", kanal: "master" }).sv, "Snajps system");
 });

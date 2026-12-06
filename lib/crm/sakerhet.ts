@@ -23,13 +23,16 @@ export type Supportatkomst = {
 
 export type Atkomstrad = {
   nar: string | null;
-  /** `kundbesok`: någon hos Snajp i arbetsytan. `master`: adminytan, med masternyckeln. */
+  /**
+   * `kundbesok`: någon hos Snajp i arbetsytan. `master`: adminytan, med masternyckeln.
+   * `kund`: kundens egen fråga mot den skyddade listan.
+   */
   kanal: string | null;
-  /** `oppna`, `las` eller `andra`. */
+  /** `oppna`, `las`, `andra` eller `fraga`. */
   atgard: string | null;
   /** Ruttens mall, aldrig ett id eller en frågesträng (lib/snajp/ruttmall.ts). */
   resurs: string | null;
-  /** `support` eller `system`. Aldrig vem. */
+  /** `support`, `system` eller `kund`. Aldrig vem. */
   aktor: string | null;
 };
 
@@ -104,7 +107,7 @@ export function tidText(iso: string | null | undefined, sprak: "sv" | "en", nu =
 /** Vad raden gjorde, i en mening: "Läste: Leads". Öppnandet står för sig självt. */
 export function vadText(r: Atkomstrad): Text {
   const a = atgardText(r);
-  if (r.atgard === "oppna") return a;
+  if (r.atgard === "oppna" || r.atgard === "fraga") return a;
   const o = omradeText(r);
   return { sv: `${a.sv}: ${o.sv}`, en: `${a.en}: ${o.en}` };
 }
@@ -167,15 +170,24 @@ export function sparatText(dagar: Dagar, s: Supportatkomst, sprak: "sv" | "en", 
 
 export function atgardText(r: Atkomstrad): Text {
   if (r.atgard === "oppna") return { sv: "Öppnade arbetsytan", en: "Opened the workspace" };
+  if (r.atgard === "fraga") {
+    return { sv: "Frågade om ett bolag står på den skyddade listan", en: "Asked whether a company is on the protected list" };
+  }
   if (r.atgard === "andra") return { sv: "Ändrade", en: "Changed" };
   return { sv: "Läste", en: "Read" };
 }
 
 export function aktorText(r: Atkomstrad): Text {
-  return r.aktor === "support" ? { sv: "Snajp support", en: "Snajp support" } : { sv: "Snajps system", en: "Snajp's system" };
+  if (r.aktor === "kund") return { sv: "Ert konto", en: "Your account" };
+  if (r.aktor === "support") return { sv: "Snajp support", en: "Snajp support" };
+  // Ett kundbesök öppnas alltid av en person hos Snajp. Saknar raden personen (en
+  // admin som inte längre står i platform_admins) är det ändå Snajp, inte systemet.
+  if (r.atgard === "oppna") return { sv: "Snajp", en: "Snajp" };
+  return { sv: "Snajps system", en: "Snajp's system" };
 }
 
 export function kanalText(r: Atkomstrad): Text {
+  if (r.kanal === "kund") return { sv: "Med er inloggning", en: "With your login" };
   return r.kanal === "kundbesok" ? { sv: "I arbetsytan", en: "In the workspace" } : { sv: "Genom adminytan", en: "Through the admin area" };
 }
 
@@ -186,6 +198,8 @@ const OMRADEN: [RegExp, Text][] = [
   [/^\/api\/admin\/.*\/inbox$/, { sv: "Inkorgen", en: "Inbox" }],
   [/^\/api\/admin\/.*\/drafts$/, { sv: "Utkast", en: "Drafts" }],
   [/^\/api\/admin\/.*\/kb-prov$/, { sv: "Kunskapsbasen", en: "Knowledge base" }],
+  [/^\/api\/admin\/(runs|tenants\/[^/]+\/runs)/, { sv: "Agentens körningar", en: "Agent runs" }],
+  [/^\/api\/admin\/.*\/insyn$/, { sv: "Agentens inställningar och kunskap", en: "The agent's settings and knowledge" }],
   [/^\/agentsajt\//, { sv: "Agentsajten", en: "Agent site" }],
   [/^\/api\/leads\/(listor|import|uteslutning)/, { sv: "Listor", en: "Lists" }],
   [/^\/api\/leads\/(queue|drafts|korningar\/[^/]+\/utkast)/, { sv: "Utkast", en: "Drafts" }],

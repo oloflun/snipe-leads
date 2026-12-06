@@ -124,9 +124,23 @@ end $$;
 -- Åtkomstloggen: ett kundbesök med metod är en läsning eller en ändring.
 -- ---------------------------------------------------------------------------
 --
--- Samma funktion som i 123, med EN skillnad: förut blev varje rad i kanalen
--- kundbesok 'oppna'. Nu är den 'oppna' bara utan metod (själva öppnandet), och
--- annars 'las' eller 'andra' som för master-nyckeln.
+-- Samma funktion som i 123, med tre skillnader:
+--
+--   * Förut blev varje rad i kanalen kundbesok 'oppna'. Nu är den 'oppna' bara
+--     utan metod (själva öppnandet), och annars 'las' eller 'andra' som för
+--     master-nyckeln.
+--   * Kanalen 'kund': kundens egen fråga mot den skyddade uteslutningslistan
+--     (200, POST /api/leads/uteslutning/finns). Åtgärden är 'fraga' och aktören
+--     'kund'. Vägen, aldrig värdet. Granskningen av P10 2026-12-06: frågorna
+--     syntes inte någonstans.
+--   * Gallringen (365 dagar) körs i ungefär vart hundrade anrop, inte i varje:
+--     varje kundbesök ger nu en rad per anrop, och en radering i varje
+--     skrivning var en onödig fråga mot tabellen.
+
+alter table public.audit_logs drop constraint if exists audit_logs_kanal_check;
+alter table public.audit_logs
+  add constraint audit_logs_kanal_check
+  check (kanal is null or kanal in ('master', 'kundbesok', 'kund'));
 
 create or replace function public.logga_adminatkomst(
   p_kanal      text,
@@ -147,7 +161,7 @@ declare
   v_tenant uuid;
   v_metod  text := upper(left(coalesce(p_metod, ''), 10));
 begin
-  if p_kanal not in ('master', 'kundbesok') then
+  if p_kanal not in ('master', 'kundbesok', 'kund') then
     raise exception 'okänd kanal %', p_kanal;
   end if;
 
@@ -162,22 +176,29 @@ begin
     (workspace_id, actor_user_id, action, entity_type, entity_id, metadata,
      tenant_id, kanal, aktor, metod, resurs, request_id)
   values
-    (null, v_admin,
-     case when p_kanal = 'kundbesok' and v_metod = '' then 'oppna'
+    (null, case when p_kanal = 'kund' then null else v_admin end,
+     case when p_kanal = 'kund' then 'fraga'
+          when p_kanal = 'kundbesok' and v_metod = '' then 'oppna'
           when v_metod in ('GET', 'HEAD', 'OPTIONS') then 'las'
           else 'andra' end,
-     case when p_kanal = 'kundbesok' then 'arbetsyta' else 'admin_api' end,
+     case when p_kanal = 'kundbesok' then 'arbetsyta'
+          when p_kanal = 'kund' then 'uteslutning'
+          else 'admin_api' end,
      p_entity, '{}'::jsonb,
      v_tenant, p_kanal,
-     case when v_admin is not null then 'plattformsadmin'
+     case when p_kanal = 'kund' then 'kund'
+          when v_admin is not null then 'plattformsadmin'
           when p_kanal = 'master' then 'master-nyckel'
           else 'okand' end,
      nullif(v_metod, ''), left(p_resurs, 300), left(p_request_id, 64));
 
-  -- Gallringen: 365 dagar, bara åtkomstloggens rader.
-  delete from public.audit_logs
-   where kanal is not null
-     and created_at < now() - interval '365 days';
+  -- Gallringen: 365 dagar, bara åtkomstloggens rader, i ungefär vart hundrade
+  -- anrop. Ingen rad blir kvar mer än några anrop över tiden.
+  if random() < 0.01 then
+    delete from public.audit_logs
+     where kanal is not null
+       and created_at < now() - interval '365 days';
+  end if;
 
   return v_admin is not null;
 end;
@@ -232,8 +253,9 @@ end $$;
 --
 -- Bara kundens egna rader, och bara i kundens omfång: p_tenant måste vara
 -- samma kund som anslutningen är satt till (app.tenant_id). Adminens id lämnas
--- aldrig ut; aktören är 'support' (en person hos Snajp) eller 'system'
--- (master-nyckeln utan styrkt person, till exempel ett skript eller ett jobb).
+-- aldrig ut; aktören är 'support' (en person hos Snajp), 'system'
+-- (master-nyckeln utan styrkt person, till exempel ett skript eller ett jobb)
+-- eller 'kund' (kundens egen fråga mot den skyddade listan).
 
 create or replace function public.kundens_atkomstlogg(p_tenant uuid, p_limit integer default 100)
 returns table (nar timestamptz, kanal text, atgard text, resurs text, aktor text)
@@ -249,7 +271,8 @@ begin
   end if;
   return query
     select a.created_at, a.kanal, a.action, a.resurs,
-           case when a.actor_user_id is not null then 'support' else 'system' end
+           case when a.kanal = 'kund' then 'kund'
+                when a.actor_user_id is not null then 'support' else 'system' end
       from public.audit_logs a
      where a.tenant_id = p_tenant
        and a.kanal is not null

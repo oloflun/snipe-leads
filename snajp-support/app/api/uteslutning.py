@@ -23,6 +23,9 @@ docs/plan-buddy/p10.md, Agentens val 4.
 ## Vad som loggas
 
 Ingenting ur kroppen. Vägarna loggar inte summor, salt eller antal per bolag.
+Varje fråga till `/finns` blir en rad i kundens åtkomstlogg (kanalen `kund`):
+när och vägen, aldrig summorna eller svaret. Frågorna har ett tak per kund och
+timme (FRAGOR_PER_TIMME).
 """
 
 from __future__ import annotations
@@ -45,6 +48,12 @@ MAX_PER_ANROP = 500
 #: En fråga gäller ETT bolag: dess nummer, namn och två domäner, med marginal.
 #: Fler summor per fråga hade gjort vägen till ett uppslagsverk.
 MAX_SUMMOR_PER_FRAGA = 6
+#: Frågor per kund och timme (granskningen 2026-12-06, 2b). En människa som
+#: prövar bolag i rutan kommer inte dit; den som prövar nummer efter nummer gör
+#: det efter trettio. Räknas i lagringen (platform_rate_events), så att taket
+#: överlever en omstart och gäller över alla repliker.
+FRAGOR_PER_TIMME = 30
+_TAKSLAG = "uteslutning_finns"
 
 Summa = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -180,9 +189,54 @@ async def finns(request: Request, payload: FragaRequest, tenant: dict = Depends(
     _neka_demo(tenant)
     _neka_kundbesok(payload.is_test, _FRAGA_SV, _FRAGA_EN)
     storage = request.app.state.storage
-    salt = await storage.uteslutningssalt(tenant["tenant_id"])
+    tenant_id = tenant["tenant_id"]
+    await _inom_taket(storage, tenant_id)
+    # En rad i kundens åtkomstlogg per fråga: vägen, aldrig summorna eller svaret.
+    await _logga_fragan(request, tenant_id)
+    salt = await storage.uteslutningssalt(tenant_id)
     if not salt:
         return {"finns": False}
     allmanna = upptagna.allmanna_summor(salt)
     summor = [s for s in payload.summor if s not in allmanna]
-    return {"finns": bool(summor) and await storage.finns_uteslutningssumma(tenant["tenant_id"], summor)}
+    return {"finns": bool(summor) and await storage.finns_uteslutningssumma(tenant_id, summor)}
+
+
+async def _inom_taket(storage: Any, tenant_id: str) -> None:
+    """429 `for_manga_fragor` efter FRAGOR_PER_TIMME frågor den senaste timmen.
+    Går räkningen inte att göra nekas frågan (503): ett tak som släpper igenom när
+    det inte kan läsas hade gjort listan till ett uppslagsverk just då."""
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        sedan = datetime.now(timezone.utc) - timedelta(hours=1)
+        antal = await storage.count_rate_events(scope_kind="tenant", scope_id=tenant_id, kind=_TAKSLAG, since=sedan)
+    except Exception as fel:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "tak_okant", "meddelande": "Frågan går inte att ställa just nu. Försök igen om en stund.",
+                    "message": "The question cannot be asked right now. Try again shortly."},
+        ) from fel
+    if antal >= FRAGOR_PER_TIMME:
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "for_manga_fragor",
+                    "meddelande": f"Högst {FRAGOR_PER_TIMME} frågor i timmen. Försök igen om en stund.",
+                    "message": f"At most {FRAGOR_PER_TIMME} questions an hour. Try again shortly."},
+        )
+    await storage.record_rate_events(scope_kind="tenant", scope_id=tenant_id, kind=_TAKSLAG, count=1)
+
+
+async def _logga_fragan(request: Request, tenant_id: str) -> None:
+    """Kanalen `kund` (migration 201): kundens egen nyckel, inte Snajps personal.
+    Kastar aldrig: loggen ska inte fälla frågan."""
+    import logging
+
+    from ..sparning import anrops_id
+
+    try:
+        await request.app.state.storage.logga_adminatkomst(
+            kanal="kund", admin_user_id=None, tenant_id=tenant_id, metod="POST",
+            resurs="/api/leads/uteslutning/finns", request_id=anrops_id(),
+        )
+    except Exception:  # noqa: BLE001
+        logging.getLogger("snajp-support.uteslutning").warning("Frågan kunde inte loggas (anrop %s).", anrops_id())

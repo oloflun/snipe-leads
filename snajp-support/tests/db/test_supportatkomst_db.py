@@ -222,3 +222,46 @@ async def test_kundbesokets_lasningar_loggas_och_kunden_ser_dem_utan_admin():
         await web.close()
         await _stada(agare, [a, b], [admin, annan])
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_kundens_fraga_loggas_som_kund_och_gallringen_ar_sallsynt():
+    """Granskningen av P10 2026-12-06: (2b) varje fråga mot den skyddade listan blir
+    en rad i kanalen `kund` med åtgärden `fraga` och utan person, och kunden ser den
+    som sin egen; (småsak) gallringen körs inte i varje anrop."""
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _anslut(DSN)
+    a, _ = await _kund(agare)
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=1)
+    try:
+        await agare.execute(
+            "select public.logga_adminatkomst('kund', null, $1::uuid, 'POST', '/api/leads/uteslutning/finns')", a
+        )
+        rad = await agare.fetchrow(
+            "select action, kanal, aktor, actor_user_id, entity_type, resurs from audit_logs where tenant_id = $1::uuid", a
+        )
+        assert dict(rad) == {"action": "fraga", "kanal": "kund", "aktor": "kund", "actor_user_id": None,
+                             "entity_type": "uteslutning", "resurs": "/api/leads/uteslutning/finns"}
+        logg = await PostgresStorage(pool).kundens_atkomstlogg(a)
+        assert [(r["kanal"], r["atgard"], r["aktor"]) for r in logg] == [("kund", "fraga", "kund")]
+
+        # En gammal rad överlever ett anrop när slumpen inte faller under en procent.
+        await agare.execute(
+            "insert into audit_logs (action, entity_type, metadata, tenant_id, kanal, aktor, resurs, created_at) "
+            "values ('las', 'admin_api', '{}'::jsonb, $1::uuid, 'master', 'master-nyckel', '/gammal', now() - interval '400 days')", a
+        )
+        await agare.execute("select setseed(0.42)")
+        forsta = await agare.fetchval("select random()")
+        assert forsta >= 0.01
+        await agare.execute("select setseed(0.42)")
+        await agare.execute(
+            "select public.logga_adminatkomst('kund', null, $1::uuid, 'POST', '/api/leads/uteslutning/finns')", a
+        )
+        assert await agare.fetchval("select count(*) from audit_logs where tenant_id = $1::uuid and resurs = '/gammal'", a) == 1
+        kalla = await agare.fetchval("select prosrc from pg_proc where proname = 'logga_adminatkomst'")
+        assert "random() < 0.01" in kalla
+    finally:
+        await pool.close()
+        await _stada(agare, [a], [])
+        await agare.close()

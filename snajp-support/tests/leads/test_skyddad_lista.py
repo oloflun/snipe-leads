@@ -344,3 +344,37 @@ async def test_kundbesoket_nekas_pa_fragestrangen_for_uppladdning_fraga_och_rade
             assert upptagna.upptagen(await upptagna.hamta(app.state.storage, tenant_id), "X", "556036-0793")
             # Kontroll: kunden själv raderar.
             assert (await c.delete(f"/api/leads/listor/{lista['id']}", headers=kund)).status_code == 200
+
+
+async def test_fragan_har_ett_tak_per_kund_och_timme_och_varje_fraga_loggas():
+    """Granskningen av P10 2026-12-06 (2b): /finns tog hur många frågor som helst,
+    ett nummer i taget, och ingen syntes i någon logg. Nu: 30 frågor per kund och
+    timme, räknade i lagringen (platform_rate_events), sedan 429 med felkod; och en
+    rad i kundens åtkomstlogg per fråga, utan värdena."""
+    from app.api.uteslutning import FRAGOR_PER_TIMME
+
+    assert FRAGOR_PER_TIMME == 30
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, _ = await _kund(c, "kund-skydd0021")
+            annan, _ = await _kund(c, "kund-skydd0022")
+            salt = (await c.get("/api/leads/uteslutning", headers=kund)).json()["salt"]
+            await c.post("/api/leads/uteslutning", headers=kund, json={"titel": "K", "rader": [_rad(salt, orgnr="5560000999")]})
+            for nr in range(FRAGOR_PER_TIMME):
+                svar = await c.post("/api/leads/uteslutning/finns", headers=kund,
+                                    json={"summor": _rad(salt, orgnr=str(5560000900 + nr))["summor"]})
+                assert svar.status_code == 200, (nr, svar.text)
+            stopp = await c.post("/api/leads/uteslutning/finns", headers=kund,
+                                 json={"summor": _rad(salt, orgnr="5560000999")["summor"]})
+            assert stopp.status_code == 429 and stopp.json()["detail"]["code"] == "for_manga_fragor"
+            assert stopp.json()["detail"]["meddelande"] and stopp.json()["detail"]["message"]
+            # En annan kund har sitt eget tak.
+            salt_b = (await c.get("/api/leads/uteslutning", headers=annan)).json()["salt"]
+            assert (await c.post("/api/leads/uteslutning/finns", headers=annan,
+                                 json={"summor": _rad(salt_b, orgnr="5560000999")["summor"]})).status_code == 200
+
+            logg = (await c.get("/api/sakerhet/atkomstlogg", headers=kund)).json()["rader"]
+            fragor = [r for r in logg if r["kanal"] == "kund"]
+            assert len(fragor) == FRAGOR_PER_TIMME
+            assert all(r == {**r, "atgard": "fraga", "resurs": "/api/leads/uteslutning/finns", "aktor": "kund"} for r in fragor)
+            assert salt not in str(logg) and "5560000" not in str(logg)
