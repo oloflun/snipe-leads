@@ -103,3 +103,80 @@ def test_leverantorens_http_fel_blir_domanfel(monkeypatch):
     with pytest.raises(sending_domains.DomanFel) as fel:
         asyncio.run(sending_domains._request("GET", "/domains/d1"))
     assert fel.value.status is None
+
+
+# -- Andra rättningsrundan (2026-12-06): message är engelska, meddelande svenska, på varje väg --------
+#
+# `_besked` satte det svenska skälet i det engelska beskedet när skal_en
+# saknades ("hellre ett svenskt skäl än inget"), `message` var svenska i
+# `_utkastet_finns_inte` och `sending_domains_api._fel`, och 409:orna för ett
+# redan hanterat utkast var bara en svensk sträng.
+
+import re  # noqa: E402
+import uuid  # noqa: E402
+
+_SVENSKA = re.compile(r"[åäöÅÄÖ]|\b(och|inte|utkastet|mejlet|skickas)\b", re.I)
+
+
+def test_ett_svenskt_skal_hamnar_aldrig_i_det_engelska_beskedet():
+    sv, en = leads_api._besked("blocked", "Rubrikerna fick inte bära radbrytningar.", None, ("blocked",))
+    assert "radbrytningar" in sv and not _SVENSKA.search(en), en
+
+
+def test_sandfelets_skal_har_ett_engelskt_par():
+    sv, en = leads_api._besked("sandfel", scheduler.SANDFEL_TILLFALLIGT, None, ("sandfel",))
+    assert scheduler.SANDFEL_TILLFALLIGT in sv
+    assert not _SVENSKA.search(en) and "tried again" in en, en
+
+
+async def test_godkant_men_hallet_utan_engelskt_skal_ar_engelska(app, monkeypatch):
+    _, nyckel = await _kund(app)
+    app.include_router(leads_api.router)
+
+    async def skicka(*_a, **_k):
+        g = scheduler.Godkannande("requeued", "Något svenskt skäl som inte har något par.")
+        g.regel = "avsandare_okand"
+        return g
+
+    monkeypatch.setattr(scheduler, "skicka_godkant", skicka)
+    async with _klient(app, nyckel) as k:
+        svar = (await k.post("/api/leads/queue/k1/approve")).json()
+    assert not _SVENSKA.search(svar["besked_en"]), svar["besked_en"]
+
+
+async def test_utkastet_finns_inte_har_engelskt_message(app):
+    _, nyckel = await _kund(app)
+    app.include_router(leads_api.router)
+    async with _klient(app, nyckel) as k:
+        svar = await k.post(f"/api/leads/queue/{uuid.uuid4()}/reject")
+    detalj = svar.json()["detail"]
+    assert svar.status_code == 404 and detalj["message"] == detalj["message_en"]
+    assert not _SVENSKA.search(detalj["message"]) and _SVENSKA.search(detalj["meddelande"])
+
+
+@pytest.mark.parametrize("vag", ["put", "reject"])
+async def test_ett_redan_hanterat_utkast_ger_kod_och_bada_spraken(app, vag):
+    tid, nyckel = await _kund(app)
+    app.include_router(leads_api.router)
+    kid = str(uuid.uuid4())
+    app.state.storage.send_queue.setdefault(tid, []).append(
+        {"id": kid, "thread_id": str(uuid.uuid4()), "status": "sent", "gate_checks": {}, "scheduled_at": None}
+    )
+    async with _klient(app, nyckel) as k:
+        if vag == "put":
+            svar = await k.put(f"/api/leads/queue/{kid}", json={"subject": "Hej", "body": "Text"})
+        else:
+            svar = await k.post(f"/api/leads/queue/{kid}/reject")
+    assert svar.status_code == 409
+    detalj = svar.json()["detail"]
+    assert detalj["code"] == "redan_hanterad"
+    assert detalj["message"] == detalj["message_en"] and not _SVENSKA.search(detalj["message"])
+    assert _SVENSKA.search(detalj["meddelande"])
+
+
+def test_domanvagarnas_fel_har_engelskt_message():
+    from app.api import sending_domains_api
+
+    fel = sending_domains_api._fel(422, "x", "Domänen går inte att lägga till.", "The domain cannot be added.")
+    assert fel.detail["message"] == fel.detail["message_en"] == "The domain cannot be added."
+    assert fel.detail["meddelande"] == "Domänen går inte att lägga till."

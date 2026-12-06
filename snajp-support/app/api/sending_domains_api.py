@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 
 def _fel(status: int, kod: str, sv: str, en: str) -> HTTPException:
     """Leadsvägarnas felform: kod och båda språken (lib/crm/felkoder.ts: detaljpar)."""
-    return HTTPException(status, {"kod": kod, "code": kod, "message": sv, "meddelande": sv, "message_en": en})
+    # message är engelska och meddelande svenska, som på mejlvägarna (andra
+    # rättningsrundan av P2 2026-12-06).
+    return HTTPException(status, {"kod": kod, "code": kod, "message": en, "meddelande": sv, "message_en": en})
 
 
 def _domanfel(e: DomanFel) -> HTTPException:

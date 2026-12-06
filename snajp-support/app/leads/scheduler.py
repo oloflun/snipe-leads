@@ -433,6 +433,9 @@ SANDFEL_GETT_UPP = (
 SANDFEL_TILLFALLIGT = (
     "Mejltjänsten svarade inte. Utkastet ligger kvar som godkänt och försöks igen automatiskt."
 )
+SANDFEL_TILLFALLIGT_EN = (
+    "The email service did not respond. The draft stays approved and is tried again automatically."
+)
 
 
 #: Spärren före svaret (Antons regel 2026-11-29: "Om man fått ett positivt

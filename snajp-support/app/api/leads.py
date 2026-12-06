@@ -2509,7 +2509,9 @@ async def update_queue_item_text(
     if item is None:
         raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat och kan inte ändras.")
+        raise _redan_hanterat(
+            "Utkastet är redan hanterat och kan inte ändras.", "The draft has already been handled and cannot be changed."
+        )
     amne = str(payload.get("subject") or "").strip()
     brodtext = payload.get("brodtext")
     text = str((brodtext if brodtext is not None else payload.get("body")) or "").strip()
@@ -2619,18 +2621,41 @@ def _utkastet_finns_inte() -> HTTPException:
     detaljpar). Förut en svensk sträng som ytan visade även på engelska."""
     return HTTPException(status_code=404, detail={
         "kod": "finns_inte", "code": "finns_inte",
-        "message": "Utkastet finns inte.", "meddelande": "Utkastet finns inte.",
+        "message": "The draft does not exist.", "meddelande": "Utkastet finns inte.",
         "message_en": "The draft does not exist.",
     })
 
 
+def _redan_hanterat(sv: str, en: str) -> HTTPException:
+    """409 för ett utkast som inte längre väntar, med kod och båda språken
+    (andra rättningsrundan av P2 2026-12-06: förut en svensk sträng)."""
+    return HTTPException(status_code=409, detail={
+        "kod": "redan_hanterad", "code": "redan_hanterad", "message": en, "message_en": en, "meddelande": sv,
+    })
+
+
+def _skal_en_for(skal: str | None, skal_en: str | None) -> str | None:
+    """Skälet på engelska: spärrens eget, ett känt skäl ur `_KANDA_SKAL_EN`,
+    annars None. Aldrig det svenska skälet i det engelska beskedet (andra
+    rättningsrundan av P2 2026-12-06)."""
+    if skal_en:
+        return skal_en
+    from ..leads.scheduler import SANDFEL_TILLFALLIGT, SANDFEL_TILLFALLIGT_EN
+
+    return {SANDFEL_TILLFALLIGT: SANDFEL_TILLFALLIGT_EN}.get(skal or "")
+
+
 def _besked(utfall: str, skal: str | None, skal_en: str | None, med_skal: tuple[str, ...]) -> tuple[str, str]:
-    """Beskedet på svenska och engelska. Skälet på engelska när spärren bär ett,
-    annars det svenska: hellre ett svenskt skäl än inget."""
+    """Beskedet på svenska och engelska. Skälet på engelska när det finns
+    (`_skal_en_for`); annars står det engelska beskedet utan skäl, och skälet
+    syns på svenska i den svenska ytan. Ett svenskt skäl hamnar aldrig i det
+    engelska beskedet (andra rättningsrundan av P2 2026-12-06)."""
     sv = _UTFALL_TEXT.get(utfall, utfall)
     en = _UTFALL_TEXT_EN.get(utfall, utfall)
     if skal and utfall in med_skal:
-        sv, en = f"{sv}: {skal}", f"{en}: {skal_en or skal}"
+        sv = f"{sv}: {skal}"
+        engelskt = _skal_en_for(skal, skal_en)
+        en = f"{en}: {engelskt}" if engelskt else f"{en.rstrip('.')}."
     return sv, en
 
 
@@ -2661,7 +2686,8 @@ async def approve_queue_item(
         # Godkänt men hållet av dagstaket, mejlvalet eller avsändaren: kunden ska
         # se varför det inte går nu (granskningen av P2 2026-12-05, fynd 11).
         besked = f"Godkänt, men inte skickat än: {skal}"
-        besked_en = f"Approved, but not sent yet: {_skal_en_ur(godkannande) or skal}"
+        engelskt = _skal_en_for(skal, _skal_en_ur(godkannande))
+        besked_en = f"Approved, but not sent yet: {engelskt}" if engelskt else "Approved, but not sent yet."
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
     # `skal` för sig: listans massutskick grupperar stoppen per orsak. `krav`:
     # kravet bakom ett stopp som beror på kundens uppgifter, ur beslutet som
@@ -2807,7 +2833,7 @@ async def reject_queue_item(
     if item is None:
         raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat.")
+        raise _redan_hanterat("Utkastet är redan hanterat.", "The draft has already been handled.")
     await storage.update_send_queue_status(
         tenant_id,
         item_id,
