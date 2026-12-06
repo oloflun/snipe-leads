@@ -32,6 +32,12 @@ def test_varje_skrivvag_har_en_handling():
     crm = {(v.metod, v.sokvag) for v in skriv if v.sokvag.startswith("/api/crm/v1/")}
     alla_crm = {(v.metod, v.sokvag) for v in alla_vagar(app) if v.sokvag.startswith("/api/crm/v1/") and v.metod != "GET"}
     assert len(crm) > 40 and crm == alla_crm, sorted(alla_crm - crm)
+    # Mejlvägarnas egen grind (require_mejlratt) räknas också (granskningen av samlat, småsak 4).
+    mejl = {(v.metod, v.sokvag) for v in skriv}
+    assert {("PUT", "/api/mejl/val"), ("PUT", "/api/mejl/avsandare/{avsandare_id}")} <= mejl
+    for v in skriv:
+        if v.sokvag.startswith(("/api/mejl", "/api/sending-domain")):
+            assert roller.skrivhandling(v.metod, v.sokvag) == "mejl", (v.metod, v.sokvag)
     utan = [(v.metod, v.sokvag) for v in skriv if roller.skrivhandling(v.metod, v.sokvag) is None]
     assert not utan, f"Skrivvägar utan handling i roller.SKRIVHANDLINGAR: {utan}"
     for v in skriv:

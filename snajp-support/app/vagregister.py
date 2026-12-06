@@ -48,10 +48,12 @@ def alla_vagar(app: Any) -> list[Vag]:
 
 def kundvagar(app: Any) -> list[Vag]:
     """Vägarna som tar `require_tenant` eller `require_crm_nyckel`, direkt
-    eller genom en annan grind. Båda läser rollen och insynen ur rubrikerna."""
-    from .api.deps import require_crm_nyckel, require_tenant
+    eller genom en annan grind. Båda läser rollen och insynen ur rubrikerna.
 
-    return [
-        v for v in alla_vagar(app)
-        if _beror_pa(v.dependant, require_tenant) or _beror_pa(v.dependant, require_crm_nyckel)
-    ]
+    `require_mejlratt` anropar `require_tenant` i sin kropp, inte som ett
+    beroende, så trädet visar det inte: grinden räknas för sig (mejlvalet,
+    avsändarna och egen domän; granskningen av samlat, småsak 4)."""
+    from .api.deps import require_crm_nyckel, require_mejlratt, require_tenant
+
+    grindar = (require_tenant, require_crm_nyckel, require_mejlratt)
+    return [v for v in alla_vagar(app) if any(_beror_pa(v.dependant, g) for g in grindar)]
