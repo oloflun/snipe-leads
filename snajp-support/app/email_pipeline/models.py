@@ -42,3 +42,8 @@ class InboundEmail:
     # gemener. Svarsmottagningen läser trådens kod ur dem (migration 186,
     # email_pipeline/svarsmottagning.py). Sparas inte på mejlraden.
     till: list[str] = field(default_factory=list)
+    # Huvudena Authentication-Results i mejlets ordning (överst först, den
+    # mottagarservern själv satte). Svarsmottagningen skickar ett mejl till en
+    # Snajp-adress vidare bara när den översta godkänt DMARC eller SPF för
+    # From-domänen (svarsmottagning.fran_styrkt). Sparas inte på mejlraden.
+    autentisering: list[str] = field(default_factory=list)

@@ -87,10 +87,14 @@ async def _tva_kunder(storage: MemoryStorage):
 
 
 def _mejl(till: list[str], *, fran: str = "vd@verkstaden.test", amne: str = "Sv: En idé", text: str = "Hej, låter bra.",
-          mid: str | None = None) -> InboundEmail:
+          mid: str | None = None, styrkt: bool = True) -> InboundEmail:
+    """`styrkt`: mottagarservern har godkänt DMARC för From-domänen (överst i
+    Authentication-Results), som för ett riktigt prospekts svar."""
+    doman = fran.rsplit("@", 1)[-1]
     return InboundEmail(
         provider="imap", provider_message_id=mid or f"<{uuid.uuid4().hex[:12]}@prospekt.test>",
         from_email=fran, from_name="Vera Exempel", subject=amne, body_text=text, till=till, imap_uid="7",
+        autentisering=[f"mx.svar.test; dkim=pass header.i=@{doman}; dmarc=pass (p=NONE) header.from={doman}"] if styrkt else [],
     )
 
 

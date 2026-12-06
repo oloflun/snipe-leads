@@ -53,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -139,7 +140,7 @@ def _utfall(slag: str, tenant_id: str | None = None, thread_id: str | None = Non
 async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> dict[str, Any]:
     """Tar emot ett mejl ur svarsbrevlådan. Returnerar
     `{slag, tenant_id, thread_id, vidare}` där `slag` är `svar`, `dublett`,
-    `vidare`, `ingen_vag`, `okand_avsandare`, `vidare_tak`, `testlage`,
+    `vidare`, `ingen_vag`, `ej_styrkt`, `okand_avsandare`, `vidare_tak`, `testlage`,
     `slinga` eller `okand`.
 
     Kastar när mejlet inte gick att spara hos kunden: då ska det stå kvar
@@ -161,6 +162,39 @@ async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> 
             return await _till_kunden(storage, mejl, str(kund["tenant_id"]), kund.get("avsandare_id"), provider)
     await _okant(storage)
     return _utfall("okand")
+
+
+#: Mekanismerna som styrker From-domänen, och vilken egenskap som bär domänen.
+_STYRKER = {"dmarc": "header.from", "spf": "smtp.mailfrom"}
+
+
+def fran_styrkt(mejl: InboundEmail) -> bool:
+    """Har mottagarservern godkänt DMARC eller SPF för From-domänen?
+
+    Läser bara det översta Authentication-Results: det är mottagarserverns
+    eget, och rader längre ner kan avsändaren ha skrivit själv. DMARC räknas
+    när `header.from` är From-domänen, SPF när `smtp.mailfrom` ligger på
+    From-domänen eller en domän i samma träd (studs.bolaget.se). Kommentarer
+    inom parentes läses inte. Beslut 2026-12-06 (andra rättningsrundan av P2):
+    From-raden går att förfalska, och prospektens adresser är ofta publika."""
+    fran = avsandarval.normalisera_adress(mejl.from_email)
+    if not fran or not mejl.autentisering:
+        return False
+    doman = fran.rsplit("@", 1)[1]
+    topp = re.sub(r"\([^()]*\)", " ", str(mejl.autentisering[0]))
+    delar = topp.split(";")
+    if len(delar) < 2 or "=" in delar[0]:
+        return False  # utan authserv-id är raden inte en servers
+    for del_ in delar[1:]:
+        m = re.match(r"\s*(dmarc|spf)\s*=\s*([a-z]+)(.*)$", del_, re.I | re.S)
+        if not m or m.group(2).lower() != "pass":
+            continue
+        nyckel = _STYRKER[m.group(1).lower()]
+        v = re.search(rf"(?:^|\s){re.escape(nyckel)}\s*=\s*([^\s;]+)", m.group(3), re.I)
+        styrkt = avsandarval._idna(v.group(1).rsplit("@", 1)[-1]) if v else None
+        if styrkt and (styrkt == doman or doman.endswith("." + styrkt) or styrkt.endswith("." + doman)):
+            return True
+    return False
 
 
 def ar_snajps_eget(mejl: InboundEmail) -> bool:
@@ -232,6 +266,15 @@ async def _till_kunden(
     skicka godtycklig text till den vidare-adress kontot angett (orkestratörens
     beslut 2026-12-05, prov test_05 fall c). Ett nekat mejl sparas inte, skickas
     inte vidare och räknas i en händelse utan avsändare och innehåll."""
+    if not fran_styrkt(mejl):
+        # From-raden går att förfalska: utan mottagarserverns godkända DMARC
+        # eller SPF för From-domänen går mejlet inte vidare (beslut 2026-12-06).
+        await _handelse(
+            storage, "Mejl till en kunds Snajp-adress skickades inte vidare: avsändaren gick inte att styrka "
+            "(varken DMARC eller SPF godkänd för avsändarens domän).",
+            tenant_id=tenant_id,
+        )
+        return _utfall("ej_styrkt", tenant_id)
     fran = str(mejl.from_email or "").strip().lower()
     if not fran or not await storage.kund_har_mejlat(tenant_id, fran):
         await _handelse(
@@ -471,7 +514,7 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             ut["svar"] += 1
         elif utfall["slag"] == "vidare":
             ut["vidare"] += 1
-        elif utfall["slag"] in ("okand_avsandare", "vidare_tak", "slinga"):
+        elif utfall["slag"] in ("okand_avsandare", "ej_styrkt", "vidare_tak", "slinga"):
             ut["nekade"] += 1
         elif utfall["slag"] == "okand":
             ut["okanda"] += 1

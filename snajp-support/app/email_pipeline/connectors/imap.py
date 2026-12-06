@@ -328,6 +328,7 @@ def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
         last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
         besvarat_i_brevladan=b"\\answered" in flaggor,
         till=mottagaradresser(message),
+        autentisering=[" ".join(str(v).split()) for v in message.get_all("Authentication-Results") or []],
     )
 
 
