@@ -353,6 +353,73 @@ def _mark_seen_sync(
             pass
 
 
+#: IMAP:s datumform kräver engelska månadsnamn, oberoende av systemets språk.
+_MANADER = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _imapdatum(d: date) -> str:
+    return f"{d.day:02d}-{_MANADER[d.month - 1]}-{d.year}"
+
+
+def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[str]) -> None:
+    """Flaggar UID:na som raderade och rensar mappen. Bara för Snajps
+    svarsbrevlåda (svarsmottagning.py), aldrig för kundens inkorg."""
+    client = imaplib.IMAP4_SSL(host, timeout=30)
+    try:
+        client.login(user, password)
+        client.select(folder)
+        client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")
+        client.expunge()
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+def _gallra_sync(host: str, user: str, password: str, folder: str, *, dagar: int) -> int:
+    """Raderar mejl som kom före gränsen (`dagar` bakåt, mejlets ankomstdatum
+    i brevlådan). Returnerar antalet."""
+    client = imaplib.IMAP4_SSL(host, timeout=30)
+    try:
+        client.login(user, password)
+        client.select(folder)
+        grans = _imapdatum(date.today() - timedelta(days=dagar))
+        status, data = client.uid("search", None, "BEFORE", grans)
+        uids = [u.decode() for u in (data[0] or b"").split()] if status == "OK" and data else []
+        if uids:
+            client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")
+            client.expunge()
+        return len(uids)
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+async def radera(host: str, user: str, password: str = "", folder: str = "INBOX", uids: list[str] | None = None) -> str | None:
+    """Raderar UID:na ur svarsbrevlådan. None vid framgång, annars ett fel.
+    Kastar aldrig: det som inte raderas nu gallras senare."""
+    if not uids:
+        return None
+    try:
+        await asyncio.to_thread(_radera_sync, host, user, password, folder, uids)
+        return None
+    except Exception as error:  # noqa: BLE001 — raderingen får aldrig fälla varvet
+        logger.warning("Kunde inte radera %d mejl ur svarsbrevlådan: %s", len(uids), error)
+        return f"Kunde inte radera mejlen: {error}"
+
+
+async def gallra(host: str, user: str, password: str = "", folder: str = "INBOX", *, dagar: int) -> tuple[int, str | None]:
+    """Gallrar svarsbrevlådan: (antal, fel). Kastar aldrig."""
+    try:
+        return await asyncio.to_thread(_gallra_sync, host, user, password, folder, dagar=dagar), None
+    except Exception as error:  # noqa: BLE001 — gallringen får aldrig fälla varvet
+        logger.warning("Kunde inte gallra svarsbrevlådan: %s", error)
+        return 0, f"Kunde inte gallra brevlådan: {error}"
+
+
 def _prova_sync(host: str, user: str, password: str) -> None:
     client = imaplib.IMAP4_SSL(host, timeout=15)
     try:

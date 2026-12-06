@@ -331,6 +331,14 @@ async def test_varvet_ar_av_utan_brevladans_uppgifter(monkeypatch):
     assert await svarsmottagning.hamta(MemoryStorage()) == {"pa": False}
 
 
+async def _inget_fel(*_a, **_k):
+    return None
+
+
+async def _inget_gallrat(*_a, **_k):
+    return 0, None
+
+
 @pytest.mark.anyio
 async def test_varvet_markerar_bara_det_som_togs_emot(hanterade, monkeypatch):
     storage, sandare = MemoryStorage(), _Sandare()
@@ -362,6 +370,9 @@ async def test_varvet_markerar_bara_det_som_togs_emot(hanterade, monkeypatch):
     monkeypatch.setattr(imap, "fetch_new", hamta_nya)
     monkeypatch.setattr(imap, "mark_seen", markera)
     monkeypatch.setattr(svarsmottagning, "ta_emot", ta_emot)
+    # Raderingen och gallringen prövas i tests/test_svarsbrevladan_gallring.py.
+    monkeypatch.setattr(imap, "radera", _inget_fel)
+    monkeypatch.setattr(imap, "gallra", _inget_gallrat)
 
     utfall = await svarsmottagning.hamta(storage, provider=sandare)
 

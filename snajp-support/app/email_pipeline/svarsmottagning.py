@@ -82,6 +82,12 @@ _STOCKHOLM = ZoneInfo("Europe/Stockholm")
 #: Snajp-adress (orkestratörens beslut 2026-12-05). Räknas i händelser med
 #: källan `svarsmottagning_vidare`.
 VIDARE_DYGNSTAK = 50
+
+#: Mejl i svarsbrevlådan som inte raderats direkt (okänd kod, nekad avsändare,
+#: kopian gick inte ut) gallras efter så här många dagar. Brevlådan ska inte
+#: bli ett andra arkiv utan gallring (orkestratörens beslut 2026-12-05);
+#: svaret självt står i databasen, som har sin egen gallring.
+GALLRING_DAGAR = 30
 _KALLA_VIDARE = "svarsmottagning_vidare"
 
 #: Uppgifter som går efter varvet (mejlet om ett nytt ärende). Referenserna
@@ -421,8 +427,12 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
     olasbara = [str(u) for u in tillstand.get("olasbara") or []]
     ut: dict[str, Any] = {
         "pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "nekade": 0, "fel": 0,
-        "olasbara": len(olasbara), "error": error,
+        "olasbara": len(olasbara), "error": error, "raderade": 0, "gallrade": 0,
     }
+    # Raderas direkt: ett svar som är sparat och vars kopia gått ut, ett mejl som
+    # skickats vidare till kunden och en dublett (redan sparad). Allt annat står
+    # kvar och gallras efter GALLRING_DAGAR.
+    raderas: list[str] = []
     if olasbara:
         logger.warning("%d mejl i svarsbrevlådan gick inte att läsa och märks lästa.", len(olasbara))
     klara: list[str] = list(olasbara)
@@ -435,6 +445,8 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             continue
         if mejl.imap_uid:
             klara.append(mejl.imap_uid)
+            if (utfall["slag"] in ("svar", "vidare") and utfall.get("vidare")) or utfall["slag"] == "dublett":
+                raderas.append(mejl.imap_uid)
         if utfall["slag"] == "svar":
             ut["svar"] += 1
         elif utfall["slag"] == "vidare":
@@ -445,4 +457,9 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             ut["okanda"] += 1
     markfel = await imap.mark_seen(host, user, losen, s.imap_folder, klara)
     ut["error"] = ut["error"] or markfel
+    if error is None:
+        raderfel = await imap.radera(host, user, losen, s.imap_folder, raderas)
+        ut["raderade"] = 0 if raderfel else len(raderas)
+        ut["gallrade"], gallrfel = await imap.gallra(host, user, losen, s.imap_folder, dagar=GALLRING_DAGAR)
+        ut["error"] = ut["error"] or raderfel or gallrfel
     return ut

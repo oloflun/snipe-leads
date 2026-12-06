@@ -303,6 +303,8 @@ KOPIOR_SOM_INTE_NAS = [
     "Schemana synk_kopia_<tid> i main och development (kopior före första synken) nås inte.",
     "Säkerhetskopior hos driftleverantören (Railway) nås inte — raderingen måste göras om vid en återställning.",
     "Den gamla Supabase-databasen nås inte (avsiktligt, den skrivs aldrig till) — kräver ett eget beslut.",
+    "Snajps svarsbrevlåda (SNAJP_SVAR_IMAP_*) nås inte: sparade svar raderas ur den direkt, resten gallras "
+    "efter 30 dagar (svarsmottagning.GALLRING_DAGAR). Sök där för hand om begäran gäller nyare mejl.",
 ]
 
 #: En rad identifieras med sin primärnyckel, vad den än heter.
