@@ -2,7 +2,7 @@
 
 Nätet är stubbat i varje test: platsannonserna och pressmeddelandena via
 `handelser._get_json`/`_get_text`, nyhetssökningen via
-`discovery.sok_bolagsnyheter` och adressprovet via `handelser._svarar`.
+`discovery.sok_bolagsnyheter` och slutadressen via `handelser._slutadress`.
 """
 
 from __future__ import annotations
@@ -41,7 +41,10 @@ def sok_pa(monkeypatch):
 def natet(monkeypatch):
     """Registrerar varje nätanrop och svarar med det testet lagt i `svar`."""
     logg: list[tuple[str, object]] = []
-    svar: dict[str, object] = {"json": {"hits": []}, "text": "<rss><channel></channel></rss>", "sok": [], "svarar": True}
+    # "sok": modellens träffar; "kallor": sökningens egna källor (standard: träffarnas
+    # adresser); "slut": omdirigeringar (adress -> slutadress); "svarar": False = inget 2xx.
+    svar: dict[str, object] = {"json": {"hits": []}, "text": "<rss><channel></channel></rss>", "sok": [],
+                               "kallor": None, "slut": {}, "svarar": True}
 
     async def get_json(url, params):
         logg.append(("json", (url, dict(params))))
@@ -55,16 +58,17 @@ def natet(monkeypatch):
 
     async def sok(company_name, geografi=None):
         logg.append(("sok", (company_name, geografi)))
-        return svar["sok"]
+        kallor = svar["kallor"] if svar["kallor"] is not None else [t.get("url") for t in svar["sok"]]
+        return {"traffar": svar["sok"], "kallor": kallor}
 
-    async def svarar(url):
-        logg.append(("svarar", url))
-        return svar["svarar"]
+    async def slutadress(url):
+        logg.append(("slut", url))
+        return svar["slut"].get(url, url) if svar["svarar"] else None
 
     monkeypatch.setattr(handelser, "_get_json", get_json)
     monkeypatch.setattr(handelser, "_get_text", get_text)
     monkeypatch.setattr("app.leads.discovery.sok_bolagsnyheter", sok)
-    monkeypatch.setattr(handelser, "_svarar", svarar)
+    monkeypatch.setattr(handelser, "_slutadress", slutadress)
     return logg, svar
 
 
@@ -136,6 +140,146 @@ async def test_nyhetssökningen_godtar_bara_svarande_adresser_om_bolaget(natet):
     assert ("sok", ("Exempelbolaget AB", "Umeå")) in logg
     svar["svarar"] = False
     assert await handelser.Nyhetssokning().hamta(BOLAG) == []
+
+
+@pytest.mark.anyio
+async def test_namnet_måste_stå_som_helt_ord(natet):
+    """M3: "Nord AB" får aldrig Nordeas nyheter; genitiv och versaler går bra."""
+    _logg, svar = natet
+    nord = {**BOLAG, "company_name": "Nord AB"}
+    svar["sok"] = [
+        {"rubrik": "Nordea varslar 300 i Stockholm", "datum": _dag(3), "url": "https://www.di.se/a/1"},
+        {"rubrik": "NORDS nya lager invigt", "datum": _dag(3), "url": "https://www.vk.se/a/2"},
+        {"rubrik": "Nord AB tar order", "datum": _dag(4), "url": "https://www.vk.se/a/3"},
+    ]
+    ut = await handelser.Nyhetssokning().hamta(nord)
+    assert [h.adress for h in ut] == ["https://www.vk.se/a/2", "https://www.vk.se/a/3"]
+    for namn, rubrik, ja in (("Bra Bygg AB", "Sverigebra byggare växer", False), ("Bra Bygg AB", "Bra Bygg i Umeå anställer", True),
+                             ("Ek HB", "Ekonomin vänder", False), ("Elit KB", "Elitserien", False), ("Elit KB", "Elit kb öppnar", True)):
+        assert handelser._nämner(rubrik, {"company_name": namn}) is ja, (namn, rubrik)
+
+
+@pytest.mark.anyio
+async def test_nyheten_måste_vara_en_av_sökningens_källor(natet):
+    """M3: adressen ska finnas bland groundingChunks; omdirigeringen löses upp och
+    slutadressen sparas; utan källor eller utan 2xx godtas ingenting."""
+    logg, svar = natet
+    omdir = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+    svar["sok"] = [
+        {"rubrik": "Exempelbolaget växer", "datum": _dag(3), "url": "https://www.vk.se/a/1"},
+        {"rubrik": "Exempelbolaget påhittat", "datum": _dag(3), "url": "https://paditt.example/a/2"},
+        {"rubrik": "Exempelbolaget via omdirigering", "datum": _dag(2), "url": omdir},
+    ]
+    svar["kallor"] = [omdir, "https://www.vk.se/a/1"]
+    svar["slut"] = {omdir: "https://www.nt.se/artikel/9"}
+    ut = await handelser.Nyhetssokning().hamta(BOLAG)
+    assert sorted(h.adress for h in ut) == ["https://www.nt.se/artikel/9", "https://www.vk.se/a/1"]
+    svar["kallor"] = []
+    assert await handelser.Nyhetssokning().hamta(BOLAG) == []
+    svar["kallor"], svar["svarar"] = None, False
+    assert await handelser.Nyhetssokning().hamta(BOLAG) == []
+
+
+@pytest.mark.anyio
+async def test_en_nyhet_utan_datum_kastas(natet):
+    """S1: nyhetssökningens datum är modellens påstående och krävs."""
+    _logg, svar = natet
+    svar["sok"] = [{"rubrik": "Exempelbolaget går i konkurs", "url": "https://www.vk.se/2014/konkurs"},
+                   {"rubrik": "Exempelbolaget växer", "datum": "okänt", "url": "https://www.vk.se/a/1"}]
+    assert await handelser.Nyhetssokning().hamta(BOLAG) == []
+
+
+@pytest.mark.anyio
+async def test_platsannonsens_arbetsgivare_ska_vara_leadet(natet):
+    """S2: svarets employer.organization_number jämförs med leadets org.nr."""
+    _logg, svar = natet
+    annan = _annons("Lagerarbetare via bemanning")
+    annan["employer"] = {"name": "Annat Bemanning AB", "organization_number": "556999-9999"}
+    utan = _annons("Säljare utan org.nr i svaret")
+    utan["employer"] = {"name": "Exempelbolaget AB"}
+    svar["json"] = {"hits": [annan, _annons(), utan]}
+    ut = await handelser.Platsannonser().hamta(BOLAG)
+    assert [h.rubrik for h in ut] == ["Säljare till Umeå", "Säljare utan org.nr i svaret"]
+
+
+def test_pressflödets_källa_heter_efter_flödet(monkeypatch):
+    assert handelser.Pressmeddelanden().namn == "mynewsdesk"
+    monkeypatch.setenv("LEADS_NYHETS_RSS", "https://press.exempel.test/rss?q=%s")
+    assert handelser.Pressmeddelanden().namn == "pressflode"
+
+
+class _HttpSvar:
+    def __init__(self, status, plats=None):
+        self.status_code = status
+        self.headers = {"location": plats} if plats else {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _falsk_http(monkeypatch, svar_for):
+    """httpx.AsyncClient som svarar ur `svar_for[(metod, url)]` utan nät."""
+    import httpx
+
+    anrop = []
+
+    class _Klient:
+        def __init__(self, *a, **k):
+            assert k.get("follow_redirects") is False and k.get("event_hooks")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def head(self, url):
+            anrop.append(("HEAD", url))
+            return svar_for[("HEAD", url)]
+
+        def stream(self, metod, url):
+            anrop.append((metod, url))
+            return svar_for[(metod, url)]
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Klient)
+    return anrop
+
+
+@pytest.mark.anyio
+async def test_slutadressen_följer_högst_tre_omdirigeringar(monkeypatch):
+    a, b, c, d, e = (f"https://h{i}.example/x" for i in range(5))
+    _falsk_http(monkeypatch, {("HEAD", a): _HttpSvar(302, b), ("HEAD", b): _HttpSvar(301, c),
+                              ("HEAD", c): _HttpSvar(307, d), ("HEAD", d): _HttpSvar(200), ("HEAD", e): _HttpSvar(302, a)})
+    assert await handelser._slutadress(a) == d
+    assert await handelser._slutadress(e) is None  # fyra hopp
+
+
+@pytest.mark.anyio
+async def test_slutadressen_kräver_2xx_och_frågar_med_get_när_head_vägras(monkeypatch):
+    a, b, c = "https://a.example/1", "https://b.example/1", "https://c.example/1"
+    anrop = _falsk_http(monkeypatch, {("HEAD", a): _HttpSvar(403), ("GET", a): _HttpSvar(200),
+                                      ("HEAD", b): _HttpSvar(404), ("HEAD", c): _HttpSvar(403), ("GET", c): _HttpSvar(403)})
+    assert await handelser._slutadress(a) == a and ("GET", a) in anrop
+    assert await handelser._slutadress(b) is None
+    assert await handelser._slutadress(c) is None
+    assert await handelser._slutadress("javascript:alert(1)") is None
+
+
+@pytest.mark.anyio
+async def test_sökningen_lämnar_sina_källor(monkeypatch):
+    from app.leads import discovery
+
+    async def grundad(prompt, *, med_kallor=False):
+        assert med_kallor
+        return '[{"rubrik": "Exempelbolaget växer", "datum": "2026-12-01", "url": "https://www.vk.se/a/1"}]', ["https://v.test/r/1"]
+
+    monkeypatch.setattr(discovery, "_gemini_med_sokning", grundad)
+    svar = await discovery.sok_bolagsnyheter("Exempelbolaget AB", "Umeå")
+    assert svar == {"traffar": [{"rubrik": "Exempelbolaget växer", "datum": "2026-12-01", "url": "https://www.vk.se/a/1"}],
+                    "kallor": ["https://v.test/r/1"]}
 
 
 def test_en_händelse_utan_adress_eller_på_linkedin_är_ogiltig():

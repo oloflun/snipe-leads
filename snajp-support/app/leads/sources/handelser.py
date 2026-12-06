@@ -17,8 +17,10 @@ under egen rubrik och leadpanelen visar den med länk.
 3. **Nyhetssökning**, bara när de två inte gav något, och AV som standard
    (`LEADS_HANDELSER_NYHETSSOK`, granskningen M2): en grundad sökning
    (`discovery.sok_bolagsnyheter`, med bara bolagsnamn och ort som indata, INV-DATA-007).
-   En träff godtas bara när rubriken nämner bolaget och adressen svarar. Kostar en grundad
-   sökning (listpris i storleksordningen 0,35 kr, inte uppmätt) och modellens tokens.
+   En träff godtas bara när rubriken nämner bolagets hela namn som ord (granskningen M3),
+   den har ett datum (S1) och adressen är en av sökningens egna källor (`groundingChunks`)
+   som efter högst tre omdirigeringar svarar 2xx; det är slutadressen som sparas. Kostar en
+   grundad sökning (listpris i storleksordningen 0,35 kr, inte uppmätt) och modellens tokens.
 4. **LinkedIn-inlägg via Apify** (tillägg D, `sources/apify.py`), bara när inget av ovan
    gav något, och bakom en brytare som är av.
 
@@ -55,13 +57,13 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 logger = logging.getLogger("snajp-support.leads.sources.handelser")
 
 #: Typerna och källorna som får sparas. Leadpanelen (lib/crm/iris/handelser.ts) har samma.
 TYPER = ("platsannons", "pressmeddelande", "nyhet", "linkedin")
-KALLOR = ("jobtech", "mynewsdesk", "nyhetssokning", "apify")
+KALLOR = ("jobtech", "mynewsdesk", "pressflode", "nyhetssokning", "apify")
 
 #: Högst så här många händelser per bolag, nyast först.
 MAX_PER_BOLAG = 5
@@ -72,6 +74,7 @@ MAX_ALDER = timedelta(days=180)
 LIVSLANGD = {
     "jobtech": timedelta(days=7),
     "mynewsdesk": timedelta(days=7),
+    "pressflode": timedelta(days=7),
     "nyhetssokning": timedelta(days=7),
     "apify": timedelta(days=30),
 }
@@ -166,9 +169,19 @@ def _normalisera(namn: str | None) -> str:
     return re.sub(r"[^a-z0-9åäöé]+", " ", kortnamn(namn).casefold()).strip()
 
 
+def _ord(text: str | None) -> str:
+    return " ".join(re.sub(r"[^a-z0-9åäöéü]+", " ", str(text or "").casefold()).split())
+
+
 def _nämner(text: str, bolag: dict[str, Any]) -> bool:
-    kort = _normalisera(bolag.get("company_name"))
-    return bool(kort) and kort in _normalisera(text)
+    """Nämner texten bolaget? Hela namnet utan bolagsform (AB, HB, KB …) och som ord, med
+    genitiv-s: "Nord AB" träffar "Nords nya kontor" men aldrig "Nordea" (granskningen M3)."""
+    from ..tilltal import kortnamn
+
+    namn = _ord(kortnamn(bolag.get("company_name")))
+    if not namn:
+        return False
+    return re.search(rf"(?<![a-z0-9åäöéü]){re.escape(namn)}s?(?![a-z0-9åäöéü])", _ord(text)) is not None
 
 
 # -- Nätet (testerna ersätter de här) ---------------------------------------
@@ -192,15 +205,50 @@ async def _get_text(url: str) -> str:
         return svar.text
 
 
-async def _svarar(url: str) -> bool:
-    """Svarar adressen? Samma HEAD-prov som discovery gör för webbplatser, genom
-    hämtvakten (inga interna adresser)."""
-    from ..discovery import _head_ok
+#: Högst så här många omdirigeringar följs till en nyhets slutadress (M3).
+MAX_HOPP = 3
+_OMDIRIGERING = (301, 302, 303, 307, 308)
 
+
+async def _slutadress(url: str) -> str | None:
+    """Adressen efter högst MAX_HOPP omdirigeringar, eller None. Varje hopp går genom
+    hämtvakten (inga interna adresser), och bara ett slutligt 2xx godtas; en sajt som
+    vägrar HEAD (403, 405, 501) frågas med GET utan att kroppen läses. Kastar aldrig."""
+    import httpx
+
+    from ...tls import ssl_kontext
+    from .. import hamtvakt
+
+    adress = url
     try:
-        return await _head_ok(url)
+        async with httpx.AsyncClient(
+            verify=ssl_kontext(), timeout=httpx.Timeout(5.0), follow_redirects=False,
+            event_hooks=hamtvakt.krokar(),
+        ) as http:
+            for _hopp in range(MAX_HOPP + 1):
+                delar = urlsplit(adress)
+                if delar.scheme not in ("http", "https") or not delar.hostname:
+                    return None
+                svar = await http.head(adress)
+                status, plats = svar.status_code, svar.headers.get("location")
+                if status in (403, 405, 501):
+                    async with http.stream("GET", adress) as svar:
+                        status, plats = svar.status_code, svar.headers.get("location")
+                if 200 <= status < 300:
+                    return adress
+                if status not in _OMDIRIGERING or not plats:
+                    return None
+                adress = urljoin(adress, plats)
     except Exception:  # noqa: BLE001 — ett prov som faller är ett nej
-        return False
+        return None
+    return None
+
+
+def _jamforbar(url: str) -> str:
+    """Adressen utan schema, www., fragment och avslutande snedstreck, för jämförelse."""
+    delar = urlsplit(url)
+    vard = (delar.hostname or "").lower().removeprefix("www.")
+    return f"{vard}{delar.path.rstrip('/')}" + (f"?{delar.query}" if delar.query else "")
 
 
 # -- Källorna ---------------------------------------------------------------
@@ -221,6 +269,12 @@ class Platsannonser:
         data = await _get_json(JOBTECH_URL, {"employer": orgnr, "limit": MAX_PER_BOLAG})
         ut = []
         for hit in (data or {}).get("hits") or []:
+            # Arbetsgivarens org.nr i svaret ska vara leadets när det står där (S2): en
+            # annons från ett annat bolag (en bemanningsfirma) är inte leadets händelse.
+            arbetsgivare = (hit.get("employer") or {}) if isinstance(hit.get("employer"), dict) else {}
+            svarets = re.sub(r"\D", "", str(arbetsgivare.get("organization_number") or ""))
+            if svarets and svarets != orgnr:
+                continue
             adress = hit.get("webpage_url")
             ut.append(
                 Handelse(
@@ -240,6 +294,10 @@ class Pressmeddelanden:
     def __init__(self) -> None:
         mallar = os.environ.get("LEADS_NYHETS_RSS") or _PRESS_STANDARD
         self._mall = mallar.split(",")[0].strip()
+        # Källan heter efter flödet: Mynewsdesk bara när flödet är Mynewsdesks.
+        vard = (urlsplit(self._mall.replace("%s", "x")).hostname or "").lower()
+        if not (vard == "mynewsdesk.com" or vard.endswith(".mynewsdesk.com")):
+            self.namn = "pressflode"
 
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]:
         from ..tilltal import kortnamn
@@ -285,10 +343,16 @@ class Nyhetssokning:
         return None if nyhetssok_aktiv() else "avstangt"
 
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]:
+        import asyncio
+
         from .. import discovery
 
-        traffar = await discovery.sok_bolagsnyheter(str(bolag.get("company_name") or ""), bolag.get("ort"))
-        ut = []
+        svar = await discovery.sok_bolagsnyheter(str(bolag.get("company_name") or ""), bolag.get("ort"))
+        traffar = (svar or {}).get("traffar") if isinstance(svar, dict) else None
+        kallor = [k for k in ((svar or {}).get("kallor") if isinstance(svar, dict) else None) or [] if isinstance(k, str)]
+        # Modellens påståenden prövas (M3, S1): datum, hela namnet som ord, och en adress
+        # som är en av sökningens egna källor. Utan källor godtas ingenting.
+        kandidater = []
         for t in traffar or []:
             if not isinstance(t, dict):
                 continue
@@ -299,8 +363,20 @@ class Nyhetssokning:
                 adress=str(t.get("url") or "").strip(),
                 kalla=self.namn,
             )
-            # Modellens påståenden prövas: rubriken ska nämna bolaget och adressen svara.
-            if giltig(h) and _farsk_nog(h.datum) and _nämner(h.rubrik, bolag) and await _svarar(h.adress):
+            if h.datum and _farsk_nog(h.datum) and _nämner(h.rubrik, bolag) and h.adress.startswith(("http://", "https://")):
+                kandidater.append(h)
+        if not kandidater or not kallor:
+            return []
+        kallor = list(dict.fromkeys(kallor))[:10]
+        slut = dict(zip(kallor, await asyncio.gather(*(_slutadress(k) for k in kallor))))
+        godkanda = {_jamforbar(s) for s in slut.values() if s}
+        ut = []
+        for h in kandidater:
+            adress = slut.get(h.adress) if h.adress in slut else await _slutadress(h.adress)
+            if not adress or _jamforbar(adress) not in godkanda:
+                continue
+            h = Handelse(typ=h.typ, rubrik=h.rubrik, datum=h.datum, adress=adress, kalla=h.kalla)
+            if giltig(h):
                 ut.append(h)
         return ut
 
