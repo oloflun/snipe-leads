@@ -82,6 +82,43 @@ export function jobbfel(
   return { sv: svensk || reserv.sv, en: reserv.en };
 }
 
+/** Massutskickets besked (lib/leads/utskicksjobb.ts), på var sitt språk. */
+export const UTSKICK_STARTAR_INTE: Localized = {
+  sv: "Utskicket kunde inte starta. Försök igen om en stund.",
+  en: "The send could not start. Try again shortly."
+};
+export const UTSKICK_FORLOPP: Localized = {
+  sv: "Förloppet gick inte att hämta.",
+  en: "The progress could not be fetched."
+};
+export const UTSKICK_FOLL: Localized = {
+  sv: "Utskicket gick inte att slutföra. Det som hann skickas är skickat.",
+  en: "The send could not be completed. What was already sent stays sent."
+};
+export const UTSKICK_PAGAR: Localized = {
+  sv: "Utskicket pågår fortfarande. Ladda om sidan för att se läget.",
+  en: "The send is still running. Reload the page to see where it stands."
+};
+
+/**
+ * Beskedet när ett utskick inte kunde starta. Ett stopp före start (409 `krav`)
+ * bär meningen på båda språken (`meddelande`, `message_en`); en svensk sträng
+ * utan par blir svenskan och engelskan reserven. Förut klistrades språken ihop
+ * till "sv / en" på en rad (granskningen av P2 2026-12-05, fynd 13).
+ */
+export function utskicksstartfel(kropp: unknown): Localized {
+  const k = kropp && typeof kropp === "object" ? (kropp as { error?: unknown; detail?: unknown }) : {};
+  const kand = kundfelkod(kropp);
+  if (kand) return kand;
+  const d = k.detail && typeof k.detail === "object" ? (k.detail as { meddelande?: unknown; message_en?: unknown }) : null;
+  if (d && typeof d.meddelande === "string" && d.meddelande) {
+    const en = typeof d.message_en === "string" && d.message_en ? d.message_en : UTSKICK_STARTAR_INTE.en;
+    return { sv: d.meddelande, en };
+  }
+  const svensk = typeof k.error === "string" && k.error ? k.error : typeof k.detail === "string" ? k.detail : null;
+  return jobbfel(null, svensk, UTSKICK_STARTAR_INTE);
+}
+
 /** Ett fel som bär sitt besked på båda språken, så att rutan kan följa språkvalet. */
 export class JobbFel extends Error {
   readonly besked: Localized;

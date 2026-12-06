@@ -56,3 +56,30 @@ test("JobbFel bär beskedet på båda språken", () => {
   assert.ok(fel instanceof Error);
   assert.deepEqual(fel.besked, KUNDFELKODER.kvot);
 });
+
+// Granskningen av P2 2026-12-05, fynd 13: massutskickets fel klistrade ihop
+// svenska och engelska ("… / …") i en och samma rad, på båda språken.
+test("ett utskick som inte kan starta bär beskedet på var sitt språk", async () => {
+  const { utskicksstartfel, UTSKICK_STARTAR_INTE } = await import("./felkoder.ts");
+  const krav = utskicksstartfel({ detail: { kod: "krav", meddelande: "Välj hur ni skickar.", message_en: "Choose how you send." } });
+  assert.deepEqual(krav, { sv: "Välj hur ni skickar.", en: "Choose how you send." });
+  // En svensk sträng utan par: svenskan får den, engelskan reserven.
+  assert.deepEqual(utskicksstartfel({ detail: "Utskicket pågår redan." }), { sv: "Utskicket pågår redan.", en: UTSKICK_STARTAR_INTE.en });
+  assert.deepEqual(utskicksstartfel(null), UTSKICK_STARTAR_INTE);
+  for (const b of [krav, UTSKICK_STARTAR_INTE]) {
+    assert.ok(!b.sv.includes(" / ") && !b.en.includes(" / "), JSON.stringify(b));
+  }
+});
+
+test("utskicksjobbet kastar JobbFel och klistrar aldrig ihop språken", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const kod = await readFile(new URL("./utskicksjobb.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(kod, /throw new Error\(/);
+  assert.doesNotMatch(kod, /\. \/ [A-Z]/);
+  assert.doesNotMatch(kod, /\$\{d\.meddelande\} \/ \$\{d\.message_en\}/);
+  // Ytorna som visar felet läser beskedet på sitt språk.
+  const vy = await readFile(new URL("../../components/crm/app/iris/KorningVy.tsx", import.meta.url), "utf8");
+  assert.match(vy, /instanceof JobbFel \? e\.besked/);
+  const kampanjer = await readFile(new URL("../../components/leads/Kampanjer.tsx", import.meta.url), "utf8");
+  assert.match(kampanjer, /instanceof JobbFel/);
+});

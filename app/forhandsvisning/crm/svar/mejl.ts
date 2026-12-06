@@ -259,7 +259,7 @@ function laggTillDoman(kropp: Record<string, unknown>): Response {
 /** Första kontrollen startar den (`pending`), nästa hittar raderna: som när DNS hunnit slå igenom. */
 function kontrollera(): Response {
   const t = data();
-  if (!t.doman) return json({ detail: "Ingen sänddomän är skapad." }, 404);
+  if (!t.doman) return json({ detail: { kod: "ingen_doman", code: "ingen_doman", message: "Ingen egen domän är tillagd än.", meddelande: "Ingen egen domän är tillagd än.", message_en: "No custom domain has been added yet." } }, 404);
   t.kontroller += 1;
   const klar = t.kontroller >= 2;
   t.doman = { ...t.doman, status: klar ? "verified" : "pending", dns_records: dnsrader(t.doman.sending_domain, klar) };

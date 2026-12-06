@@ -412,7 +412,7 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
   const ko = v.match(/^\/queue\/([^/]+)(\/approve|\/reject)?$/);
   if (ko) {
     const r = RADER.find((x) => x.queue_item_id === ko[1]);
-    if (!r) return vanta(() => json({ detail: "Utkastet finns inte." }, 404));
+    if (!r) return vanta(() => json({ detail: { kod: "finns_inte", code: "finns_inte", message: "Utkastet finns inte.", meddelande: "Utkastet finns inte.", message_en: "The draft does not exist." } }, 404));
     if (metod === "PUT" && !ko[2]) {
       return vanta(() => {
         const amne = String(kropp.subject ?? "").trim();

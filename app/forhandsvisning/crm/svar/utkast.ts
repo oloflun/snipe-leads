@@ -269,7 +269,7 @@ export function svaraUtkast(url: URL, init?: RequestInit): Promise<Response> | n
     const krav = stoppatSvar(ko[1]);
     if (krav) return vanta(() => krav, 400);
     const r = viaKo(ko[1]);
-    if (!r) return ko[2] === "skicka-nu" ? vanta(() => json({ detail: "Utkastet finns inte." }, 404)) : null;
+    if (!r) return ko[2] === "skicka-nu" ? vanta(() => json({ detail: { kod: "finns_inte", code: "finns_inte", message: "Utkastet finns inte.", meddelande: "Utkastet finns inte.", message_en: "The draft does not exist." } }, 404)) : null;
     const stopp = STOPP[r.company_name];
     if (stopp) {
       return vanta(() => {

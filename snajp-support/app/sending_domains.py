@@ -7,14 +7,28 @@ from .config import get_settings
 
 RESEND = "https://api.resend.com"
 
+class DomanFel(RuntimeError):
+    """Leverantörens nej eller ett nätfel vid ett domänanrop. `status` är
+    leverantörens HTTP-status (None vid nätfel), `ratext` dess svar. Råtexten
+    loggas men når aldrig kunden: API:t svarar med kod och båda språken
+    (granskningen av P2 2026-12-05, fynd 13)."""
+
+    def __init__(self, status: int | None, ratext: str = ""):
+        super().__init__(f"Resend avvisade domänanropet ({status}): {ratext[:300]}")
+        self.status = status
+        self.ratext = ratext
+
 def _headers():
     return {"Authorization": f"Bearer {get_settings().resend_api_key}", "Content-Type": "application/json"}
 
 async def _request(method: str, path: str, **kwargs) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.request(method, RESEND + path, headers=_headers(), **kwargs)
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.request(method, RESEND + path, headers=_headers(), **kwargs)
+    except httpx.HTTPError as e:
+        raise DomanFel(None, type(e).__name__) from e
     if r.status_code >= 400:
-        raise RuntimeError(f"Resend avvisade domänanropet ({r.status_code}): {r.text[:300]}")
+        raise DomanFel(r.status_code, r.text[:300])
     return r.json()
 
 async def get_config(storage, tenant_id: str) -> dict[str, Any] | None:

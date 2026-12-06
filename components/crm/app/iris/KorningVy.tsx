@@ -66,6 +66,7 @@ import { skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Si
 import { offertForUtkast } from "@/lib/leads/offert";
 import { icpEtiketter } from "@/lib/leads/icpLabels";
 import { foljUtskick, mindUtskick, minnsUtskick, type Utskicksforlopp } from "@/lib/leads/utskicksjobb";
+import { JobbFel } from "@/lib/leads/felkoder";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 type Flik = "oversikt" | "leads" | "bortvalda";
@@ -92,7 +93,7 @@ function fokusera(...valjare: string[]) {
     }
   }, 80);
 }
-const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : e instanceof Error ? { sv: e.message, en: e.message } : { sv: "Okänt fel.", en: "Unknown error." });
+const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : e instanceof JobbFel ? e.besked : e instanceof Error ? { sv: e.message, en: e.message } : { sv: "Okänt fel.", en: "Unknown error." });
 
 /** Lägesfraserna roterar var tionde sekund (LK-027). Bytet sägs inte upp: sidans statusregion säger läget och leads klara. */
 function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
