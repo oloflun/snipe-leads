@@ -1425,7 +1425,11 @@ aldrig en reserv. Varje riktig sändare tar `from_email`, `from_name` och
 `reply_to`, och en sändare som levererar utan att ta avsändare får aldrig ett
 kundutskick. Sändarens och provmejlets källa nämner varken `smtp_from` eller
 sändarens egen standardadress, och avsändardomänens namn står inte i koden: det
-läses ur `SNAJP_AVSANDARDOMAN`.
+läses ur `SNAJP_AVSANDARDOMAN`. En kopplad inkorg eller en egen domän blir From
+bara på kundens egen verifierade sändningsdomän: avsändardomänen, svarsdomänen
+och plattformens domän är aldrig en kunds (`avsandare.reserverade_domaner`, den
+enda funktionen i modulen som får läsa `smtp_from`), och kopplingen av en inkorg
+på dem nekas med 422 `reserverad_doman` (granskningen av P2 2026-12-05).
 Varför: Serventus leadsmejl gick 2026-12-04 från Snajps adress. Mottagaren såg
 fel avsändare, svaren kom till Snajp och gick inte att knyta till kunden, och
 plattformens domän bar ryktet för en kunds utskick. Ett svar knyts i stället

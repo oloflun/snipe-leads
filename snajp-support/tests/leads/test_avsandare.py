@@ -207,11 +207,14 @@ async def test_inkorg_pa_verifierad_doman_gar_fran_inkorgens_adress(monkeypatch)
     await _inkorg(storage, "sara@exempel.test")
     val = await avsandare.valj(storage, KUND)
     assert val.fran_adress == "sara@exempel.test" and val.svar_till == "sara@exempel.test"
-    # Plattformens egen domän (Snajps egna kunder): inkorgens adress, uttalad i ss_avsandare.
+    # Plattformens egen domän är aldrig en kunds (granskningen av P2 2026-12-05, ersätter Agentens
+    # val 8): också en inkorg där skickar från kundens Snajp-adress, med inkorgen som svarsväg.
+    _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN)
     storage = _lager(mejlval="inkorg")
     await _inkorg(storage, "iris@plattform.test")
     val = await avsandare.valj(storage, KUND)
-    assert val.fran_adress == "iris@plattform.test" and val.hinder is None
+    assert val.fran_adress == f"exempelbolaget@{DOMAN}" and val.slag == "inkorg"
+    assert val.svar_till == "iris@plattform.test"
 
 
 @pytest.mark.anyio

@@ -136,3 +136,71 @@ def test_sandarens_kalla_har_ingen_reserv_och_domanen_star_inte_i_koden():
         kalla = fil.read_text(encoding="utf-8").lower()
         for namn in ("snajpmail.se", "viasnajp.se"):
             assert namn not in kalla, f"{fil.relative_to(APP)} hårdkodar avsändardomänen {namn}"
+
+
+# -- Del 5: avsandare.py godkänner aldrig plattformens domän (granskningen av P2 2026-12-05) --------
+#
+# En kopplad inkorg går att koppla med vilken adress som helst som en IMAP-server släpper in. Före
+# rättningen godkände `skickar_fran` plattformens domän och avsändardomänen för varje kund, så en
+# inkorg på dem blev From. Plattformens adress får bara läsas i `reserverade_domaner`, som utesluter
+# den. En ny funktion i avsandare.py som läser `smtp_from` eller `smtp_user` fäller testet.
+
+TILLATNA_LASARE = {"reserverade_domaner"}
+
+
+def _funktioner_som_laser_plattformens_adress(kalla: str) -> set[str]:
+    import ast
+
+    def laser(nod) -> bool:
+        for under in ast.walk(nod):
+            namn = under.attr if isinstance(under, ast.Attribute) else under.value if isinstance(under, ast.Constant) else None
+            if isinstance(namn, str) and namn.lower() in ("smtp_from", "smtp_user"):
+                return True
+        return False
+
+    ut: set[str] = set()
+    for nod in ast.walk(ast.parse(kalla)):
+        if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef)) and laser(nod):
+            ut.add(nod.name)
+    # Läsning på modulnivå räknas som en egen väg (en docstring är ingen läsning).
+    for nod in ast.parse(kalla).body:
+        if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(nod, ast.Expr) and isinstance(nod.value, ast.Constant):
+            continue
+        if laser(nod):
+            ut.add("<modulnivå>")
+    return ut
+
+
+def test_avsandare_laser_plattformens_adress_bara_for_att_utesluta_den():
+    kalla = (APP / "leads" / "avsandare.py").read_text(encoding="utf-8")
+    assert _funktioner_som_laser_plattformens_adress(kalla) == TILLATNA_LASARE
+
+
+@pytest.mark.parametrize(
+    "planterad",
+    [
+        'def godkanda():\n    return {get_settings().smtp_from.split("@")[1]}\n',
+        'async def fran(rad):\n    s = get_settings()\n    return s.smtp_user\n',
+        'PLATTFORMEN = get_settings().smtp_from\n',
+        'def f():\n    return getattr(get_settings(), "smtp_from")\n',
+    ],
+)
+def test_en_planterad_vag_som_laser_plattformens_adress_fangas(planterad):
+    kalla = (APP / "leads" / "avsandare.py").read_text(encoding="utf-8") + "\n\n" + planterad
+    assert _funktioner_som_laser_plattformens_adress(kalla) != TILLATNA_LASARE
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("slag", ["inkorg", "egen"])
+async def test_en_rad_pa_plattformens_doman_skickar_aldrig_fran_den(monkeypatch, slag):
+    monkeypatch.setenv("SMTP_FROM", f"Snajp <{PLATTFORMEN}>")
+    get_settings.cache_clear()
+    from app.leads import avsandare
+
+    rad = {"slag": slag, "adress": PLATTFORMEN}
+    # Också när någon lagt plattformens domän bland kundens: den räknas aldrig.
+    assert avsandare.skickar_fran(rad, {"plattform.test"}, None) is None
+    assert "plattform.test" in avsandare.reserverade_domaner()
+    assert avsandare.ar_reserverad(PLATTFORMEN) and avsandare.ar_reserverad("x@svar.utskick.test")
