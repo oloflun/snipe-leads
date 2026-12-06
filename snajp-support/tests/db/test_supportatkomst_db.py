@@ -100,7 +100,8 @@ async def test_kunden_satter_atkomsten_och_en_annan_kund_nar_den_inte():
         assert await lager.supportatkomst(a) is None
         till = datetime.now(timezone.utc) + timedelta(days=7)
         rad = await lager.satt_supportatkomst(a, tillaten_till=till)
-        assert rad["tillaten_till"] == till and rad["satt_av"] == "kund"
+        # Lagret svarar med ISO-text (_row), som supportatkomst.tid läser.
+        assert datetime.fromisoformat(str(rad["tillaten_till"])) == till and rad["satt_av"] == "kund"
         assert await supportatkomst.galler(lager, a) is True
         # Den andra kunden: ingen rad, och ingen åtkomst.
         assert await lager.supportatkomst(b) is None
