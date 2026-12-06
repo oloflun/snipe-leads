@@ -52,12 +52,47 @@ def test_provvektorerna_ger_samma_nycklar_och_summor_som_webblasaren():
     """Samma fil läses av lib/leads/uteslutning.test.ts: glider normaliseringen
     isär mellan webbläsaren och servern känns kundens kunder inte igen."""
     salt = VEKTORER["salt"]
+    assert len(VEKTORER["fall"]) >= 21
     for fall in VEKTORER["fall"]:
         i = fall["in"]
         assert upptagna.summanycklar(i.get("namn"), i.get("orgnr"), webbplats=i.get("webbplats"),
-                                     epost=i.get("epost")) == fall["nycklar"], i
+                                     epost=i.get("epost"), foraldrar=i.get("foraldrar", False)) == fall["nycklar"], i
         assert upptagna.radsummor(salt, i.get("namn"), i.get("orgnr"), webbplats=i.get("webbplats"),
-                                  epost=i.get("epost")) == fall["summor"], i
+                                  epost=i.get("epost"), foraldrar=i.get("foraldrar", False)) == fall["summor"], i
+
+
+def test_domankandidaterna_och_flernivasuffixen_ar_desamma_som_webblasarens():
+    """Granskningen 2026-12-06 (2e): en underdomän (shop.kund.se) känns igen mot
+    den listade domänen (kund.se), aldrig tvärtom, och ett flernivåsuffix
+    (co.uk) är aldrig en domän i sig. Listan över suffixen står i båda
+    språken och ska vara densamma."""
+    import re
+
+    for fall in VEKTORER["domankandidater"]:
+        assert upptagna.domankandidater(fall["vard"]) == fall["kandidater"], fall
+    ts = (pathlib.Path(__file__).resolve().parents[3] / "lib" / "leads" / "uteslutning.ts").read_text(encoding="utf-8")
+    block = re.search(r"const FLERNIVASUFFIX = new Set\(\[(.*?)\]\)", ts, re.S)
+    assert block, "FLERNIVASUFFIX saknas i lib/leads/uteslutning.ts"
+    assert set(re.findall(r'"([^"]+)"', block.group(1))) == set(upptagna.FLERNIVASUFFIX)
+    assert {"co.uk", "com.au"} <= upptagna.FLERNIVASUFFIX
+
+
+def test_underdomanen_och_punycode_kanns_igen_mot_den_skyddade_listan():
+    """Kandidatens domän och varje överordnad domän räknas om till summor: en
+    kund listad som kund.se fäller shop.kund.se, och åkeri.se är xn--keri-poa.se."""
+    salt = VEKTORER["salt"]
+    avtryck = "test-underdoman"
+    upptagna._SALTER[avtryck] = bytes.fromhex(salt)
+    try:
+        sedda = {f"summor:{avtryck}", *(f"summa:{s}" for s in
+                 upptagna.radsummor(salt, "Listnamnet", None, webbplats="https://www.åkeri.se"))}
+        assert upptagna.upptagen(sedda, "Annat AB", "5560125790", webbplats="xn--keri-poa.se")
+        assert upptagna.upptagen(sedda, "Annat AB", "5560125790", epost="vd@post.åkeri.se")
+        assert upptagna.upptagen(sedda, "Annat AB", "5560125790", webbplats="//www.shop.ÅKERI.se/")
+        assert not upptagna.upptagen(sedda, "Annat AB", "5560125790", webbplats="akeri.se")
+        assert not upptagna.upptagen(sedda, "Annat AB", "5560125790", webbplats="åkeri.se.example.com")
+    finally:
+        upptagna._SALTER.pop(avtryck, None)
 
 
 def test_summan_beror_pa_saltet_och_ar_64_hextecken():
@@ -161,9 +196,14 @@ async def test_fragan_tar_bara_ett_bolag_i_taget():
         async with _klient() as c:
             kund, _ = await _kund(c, "kund-skydd0005")
             salt = (await c.get("/api/leads/uteslutning", headers=kund)).json()["salt"]
-            manga = [s for i in range(4) for s in upptagna.radsummor(salt, f"Bolag {i} AB", None, webbplats=f"b{i}.se")]
-            assert len(manga) == 8
+            manga = [s for i in range(5) for s in upptagna.radsummor(salt, f"Bolag {i} AB", None, webbplats=f"b{i}.se")]
+            assert len(manga) == 10
             assert (await c.post("/api/leads/uteslutning/finns", headers=kund, json={"summor": manga})).status_code == 422
+            # Den längsta frågan för ett bolag ryms: nummer, namn och sex domäner.
+            en = upptagna.radsummor(salt, "Bolaget", "5560360793", webbplats="a.b.c.d.e.f.g.bolaget.se",
+                                    foraldrar=True)
+            assert len(en) == 8
+            assert (await c.post("/api/leads/uteslutning/finns", headers=kund, json={"summor": en})).status_code == 200
 
 
 async def test_demonyckeln_och_kundbesoket_nekas():
@@ -378,3 +418,21 @@ async def test_fragan_har_ett_tak_per_kund_och_timme_och_varje_fraga_loggas():
             assert len(fragor) == FRAGOR_PER_TIMME
             assert all(r == {**r, "atgard": "fraga", "resurs": "/api/leads/uteslutning/finns", "aktor": "kund"} for r in fragor)
             assert salt not in str(logg) and "5560000" not in str(logg)
+
+
+async def test_uppladdningen_raknar_dubbletter_och_allmanna_domaner_var_for_sig():
+    """Granskningen 2026-12-06 (småsakerna): kvittot sa "dubbletter" också om
+    rader som bara bar en gmail-adress. Svaret skiljer dem åt."""
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, _ = await _kund(c, "kund-skydd0012")
+            salt = (await c.get("/api/leads/uteslutning", headers=kund)).json()["salt"]
+            svar = await c.post("/api/leads/uteslutning", headers=kund, json={"titel": "K", "rader": [
+                _rad(salt, namn="Första AB", orgnr="556036-0793"),
+                _rad(salt, namn="Första AB", orgnr="556036-0793"),
+                {"summor": upptagna.radsummor(salt, None, None, epost="bara@hotmail.com")},
+                {"summor": upptagna.radsummor(salt, None, None, epost="annan@gmail.com")},
+            ]})
+            assert svar.status_code == 201, svar.text
+            ut = svar.json()
+            assert (ut["antal"], ut["dubbletter"], ut["allman_doman"], ut["hoppade_over"]) == (1, 1, 2, 3)

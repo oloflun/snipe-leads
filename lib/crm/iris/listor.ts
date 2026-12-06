@@ -33,7 +33,15 @@ import type { Utkastfalt } from "@/lib/leads/utkast";
 // ---------------------------------------------------------------------------
 
 /** Hur många som hoppades över och varför (importens kvitto). */
-export type Hoppade = { utan_bolag: number; dubbletter: number; redan_kund: number; redan_lead: number; sparrade: number };
+export type Hoppade = {
+  utan_bolag: number;
+  dubbletter: number;
+  redan_kund: number;
+  redan_lead: number;
+  sparrade: number;
+  /** Den skyddade listan: rader som bara bar en allmän domän (gmail, hotmail). */
+  allman_doman?: number;
+};
 
 /** Importens kvitto, sparat på listan (`lead_lists.importinfo`, migration 152). */
 export type Importinfo = {

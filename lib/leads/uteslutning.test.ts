@@ -8,13 +8,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fragerad, namnnyckel, orgnrNyckel, saltnyckel, summanycklar, summor, vardnamn, type Uteslutningsrad } from "./uteslutning.ts";
+import { domankandidater, fragerad, namnnyckel, orgnrNyckel, saltnyckel, summanycklar, summor, vardnamn, type Uteslutningsrad } from "./uteslutning.ts";
 
 type Fall = { in: Uteslutningsrad; nycklar: string[]; summor: string[] };
-const vektorer = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../tests/fixtures/uteslutning_vektorer.json"), "utf8")) as { salt: string; fall: Fall[] };
+const vektorer = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../tests/fixtures/uteslutning_vektorer.json"), "utf8")) as {
+  salt: string;
+  fall: Fall[];
+  domankandidater: { vard: string; kandidater: string[] }[];
+};
 
 test("vektorerna: webbläsaren räknar serverns nycklar", () => {
-  assert.ok(vektorer.fall.length >= 10);
+  assert.ok(vektorer.fall.length >= 21);
   for (const fall of vektorer.fall) assert.deepEqual(summanycklar(fall.in), fall.nycklar, JSON.stringify(fall.in));
 });
 
@@ -72,4 +76,47 @@ test("frågan prövas som nummer, namn och adress", () => {
   assert.deepEqual(summanycklar(fragerad("byggarna-berggren.se")), ["namn:byggarna berggren se", "doman:byggarna-berggren.se"]);
   assert.deepEqual(summanycklar(fragerad("Byggarna Berggren AB")), ["namn:byggarna berggren"]);
   assert.deepEqual(summanycklar(fragerad("info@byggarna-berggren.se")), ["namn:info byggarna berggren se", "doman:byggarna-berggren.se"]);
+});
+
+// -- Granskningen 2026-12-06 (2e och småsakerna) ---------------------------------
+
+test("domänkandidaterna: underdomänen prövas mot moderdomänen, aldrig mot ett flernivåsuffix", () => {
+  assert.ok(vektorer.domankandidater.length >= 5);
+  for (const fall of vektorer.domankandidater) assert.deepEqual(domankandidater(fall.vard), fall.kandidater, fall.vard);
+});
+
+test("värdnamnet: punycode, helbredd och dubbla snedstreck", () => {
+  assert.equal(vardnamn("https://www.åkeri.se"), "xn--keri-poa.se");
+  assert.equal(vardnamn("info@ÅKERI.se"), "xn--keri-poa.se");
+  assert.equal(vardnamn("xn--keri-poa.se"), "xn--keri-poa.se");
+  assert.equal(vardnamn("//www.kundbolaget.se/om"), "kundbolaget.se");
+  assert.equal(vardnamn("ＷＷＷ.Volvo.se"), "volvo.se");
+});
+
+test("ett flernivåsuffix ger ingen nyckel i listan", () => {
+  assert.deepEqual(summanycklar({ namn: "Brit", webbplats: "co.uk" }), ["namn:brit"]);
+  assert.deepEqual(summanycklar({ webbplats: "brit.co.uk" }), ["doman:brit.co.uk"]);
+});
+
+test("frågan prövar också den överordnade domänen", () => {
+  assert.deepEqual(summanycklar(fragerad("https://shop.byggarna-berggren.se/x")), [
+    "namn:https shop byggarna berggren se x",
+    "doman:shop.byggarna-berggren.se",
+    "doman:byggarna-berggren.se",
+  ]);
+  assert.deepEqual(summanycklar(fragerad("vd@post.byggarna-berggren.se")), [
+    "namn:vd post byggarna berggren se",
+    "doman:post.byggarna-berggren.se",
+    "doman:byggarna-berggren.se",
+  ]);
+});
+
+test("numret: momsnummer med sekel och helbreddssiffror", () => {
+  for (const v of ["SE16556036079301", "se 16 556036-0793 01", "５５６０３６－０７９３", "SE５５６０３６０７９３０１"]) assert.equal(orgnrNyckel(v), "orgnr:5560360793", v);
+  assert.equal(orgnrNyckel("٥٥٦٠٣٦٠٧٩٣"), null);
+});
+
+test("namnet: Aktiebolaget och A.B. är bolagsformer, initialer är det inte", () => {
+  for (const n of ["Aktiebolaget Volvo", "Volvo A.B.", "A.B. Volvo", "Volvo A. B.", "VOLVO aktiebolaget"]) assert.equal(namnnyckel(n), "volvo", n);
+  assert.equal(namnnyckel("Café A. Berg"), "café a berg");
 });

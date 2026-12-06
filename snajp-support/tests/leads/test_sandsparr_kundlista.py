@@ -92,3 +92,23 @@ async def test_gar_kundlistan_inte_att_lasa_vantar_utskicket(monkeypatch):
     monkeypatch.setattr(storage, "lista_kundlistans_bolag", trasig)
     beslut = await _beslut(storage, A, lead)
     assert (beslut.atgard, beslut.regel) == (scheduler.SG_KOLA_OM, "kundlista_okand")
+
+
+async def test_en_sparrad_doman_stoppar_ocksa_underdomaner_och_punycode():
+    """Granskningen 2026-12-06 (2e): spärrlistans domän kund.se stoppar också
+    vd@mail.kund.se, och åkeri.se samma adress skriven som xn--keri-poa.se."""
+    from datetime import datetime, timezone
+
+    from app.crm import sparr
+    from app.leads import scheduler
+
+    storage = MemoryStorage()
+    await sparr.lagg_till(storage, A, kanal="mejl", slag="doman", varde="sparrad.se", orsak="kunden_bad", kalla="app")
+    await sparr.lagg_till(storage, A, kanal="mejl", slag="doman", varde="åkeri.se", orsak="kunden_bad", kalla="app")
+    nu = datetime.now(timezone.utc)
+    for adress in ("vd@sparrad.se", "vd@mail.sparrad.se", "info@xn--keri-poa.se", "info@post.ÅKERI.se"):
+        beslut = await scheduler._kor_send_guard(storage, A, {"prospect_email": adress}, {}, now=nu)
+        assert (beslut.atgard, beslut.regel) == (scheduler.SG_BLOCKERA, "sparrad_doman"), adress
+    for adress in ("vd@intesparrad.se", "vd@sparrad.se.example.com"):
+        beslut = await scheduler._kor_send_guard(storage, A, {"prospect_email": adress}, {}, now=nu)
+        assert beslut.regel != "sparrad_doman", adress

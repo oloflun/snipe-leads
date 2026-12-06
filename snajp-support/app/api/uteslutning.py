@@ -45,9 +45,10 @@ router = APIRouter()
 MAX_RADER = 5000
 #: Rader per anrop: webbläsaren skickar en stor lista i delar.
 MAX_PER_ANROP = 500
-#: En fråga gäller ETT bolag: dess nummer, namn och två domäner, med marginal.
-#: Fler summor per fråga hade gjort vägen till ett uppslagsverk.
-MAX_SUMMOR_PER_FRAGA = 6
+#: En fråga gäller ETT bolag: dess nummer, namn och adressens domän med upp till
+#: fem domäner över den (shop.kund.se prövas också som kund.se, granskningen
+#: 2026-12-06, 2e). Fler summor per fråga hade gjort vägen till ett uppslagsverk.
+MAX_SUMMOR_PER_FRAGA = 8
 #: Frågor per kund och timme (granskningen 2026-12-06, 2b). En människa som
 #: prövar bolag i rutan kommer inte dit; den som prövar nummer efter nummer gör
 #: det efter trettio. Räknas i lagringen (platform_rate_events), så att taket
@@ -173,7 +174,11 @@ async def ladda_upp(request: Request, payload: UppladdningRequest, tenant: dict 
     if lista is None:
         lista = await storage.skapa_skyddad_lista(tenant_id, titel=(payload.titel or "").strip())
     lagda = await storage.lagg_uteslutningssummor(tenant_id, str(lista["id"]), rader) if rader else 0
-    return {"list": _lista_ut(lista, redan + lagda), "antal": lagda, "hoppade_over": len(payload.rader) - lagda}
+    # Kvittot skiljer på varför en rad inte sparades (granskningen 2026-12-06):
+    # en dubblett av ett bolag som redan står i listan, eller en rad som bara bar
+    # en allmän domän. `hoppade_over` är summan, som förut.
+    return {"list": _lista_ut(lista, redan + lagda), "antal": lagda, "hoppade_over": len(payload.rader) - lagda,
+            "dubbletter": len(rader) - lagda, "allman_doman": len(payload.rader) - len(rader)}
 
 
 def _neka_kundbesok(is_test: bool, meddelande: str, message: str) -> None:

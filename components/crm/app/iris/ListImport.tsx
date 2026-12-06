@@ -17,6 +17,7 @@ import { CrmFel } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Hoppade, Importinfo, Lista } from "@/lib/crm/iris/listor";
 import { KUNDTEXT, hamtaNyckel, laddaUppSummor, raknaSats } from "@/lib/crm/iris/skyddad";
+import { uppladdningensHopp } from "@/lib/crm/iris/uppladdningskvitto";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { ImportFel, MAX_FILSTORLEK, lasImportfil, type ImportFelkod, type Importfil } from "@/lib/leads/importfil";
 import { FLERVAL, bytKolumnval, gissaKolumner, tolkaTabell, type ImportFalt, type Kolumnval } from "@/lib/leads/importmallar";
@@ -240,7 +241,7 @@ export function ListImport({
   async function importera() {
     if (!fil || !tabell || importerar || !skriv.far || demo || attImportera.length === 0 || attImportera.length > MAX_RADER) return;
     const rader = attImportera.map((u) => u.rad!);
-    const hallna: Hoppade = { utan_bolag: antal.utan_bolag, dubbletter: antal.dubblett, redan_kund: antal.kund, redan_lead: antal.lead, sparrade: antal.sparrad };
+    const hallna: Hoppade = { utan_bolag: antal.utan_bolag, dubbletter: antal.dubblett, redan_kund: antal.kund, redan_lead: antal.lead, sparrade: antal.sparrad, allman_doman: 0 };
     const info: Importinfo = {
       fil: fil.namn,
       format: fil.innehall.format,
@@ -253,7 +254,7 @@ export function ListImport({
     };
     setImporterar(true);
     setFel(null);
-    const lage = pagaende.current ?? { listId: "", klara: 0, importerade: 0, server: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0 } };
+    const lage = pagaende.current ?? { listId: "", klara: 0, importerade: 0, server: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0, allman_doman: 0 } };
     setForlopp({ klara: lage.klara, totalt: rader.length });
     /**
      * Kvittot som sparas på listan (LK-105): det som hölls kvar här plus det servern hoppat över i
@@ -265,7 +266,7 @@ export function ListImport({
      */
     const kvittoFor = (satsen: number): Importinfo => {
       const h = { ...hallna };
-      for (const k of Object.keys(h) as (keyof Hoppade)[]) h[k] += lage.server[k];
+      for (const k of Object.keys(h) as (keyof Hoppade)[]) h[k] = (h[k] ?? 0) + (lage.server[k] ?? 0);
       return { ...info, importerade: lage.importerade + satsen, hoppade: h };
     };
     try {
@@ -284,8 +285,10 @@ export function ListImport({
           lista = svar.list;
           lage.listId = svar.list.id;
           lage.importerade += svar.antal;
-          lage.server.dubbletter += svar.hoppade_over;
-          lage.server.utan_bolag += sats.length - summor.length;
+          const hopp = uppladdningensHopp(svar, sats.length - summor.length);
+          lage.server.dubbletter += hopp.dubbletter;
+          lage.server.allman_doman = (lage.server.allman_doman ?? 0) + hopp.allman_doman;
+          lage.server.utan_bolag += hopp.utan_bolag;
         } else {
           lage.server.utan_bolag += sats.length;
         }
@@ -311,13 +314,13 @@ export function ListImport({
         lage.listId = svar.list.id;
         lage.klara = Math.min(lage.klara + SATS, rader.length);
         lage.importerade += svar.antal;
-        for (const k of Object.keys(lage.server) as (keyof Hoppade)[]) lage.server[k] += svar.hoppade?.[k] ?? 0;
+        for (const k of Object.keys(lage.server) as (keyof Hoppade)[]) lage.server[k] = (lage.server[k] ?? 0) + (svar.hoppade?.[k] ?? 0);
         pagaende.current = lage;
         setForlopp({ klara: lage.klara, totalt: rader.length });
       }
       if (!lista) return;
       const hoppade = { ...hallna };
-      for (const k of Object.keys(hoppade) as (keyof Hoppade)[]) hoppade[k] += lage.server[k];
+      for (const k of Object.keys(hoppade) as (keyof Hoppade)[]) hoppade[k] = (hoppade[k] ?? 0) + (lage.server[k] ?? 0);
       setKvitto({ lista, importerade: lage.importerade, hoppade, anmarkningar: antal.anmarkning, skyddad });
       pagaende.current = null;
       setSteg("klart");
@@ -370,7 +373,8 @@ export function ListImport({
         [h.dubbletter, h.dubbletter === 1 ? { sv: "dubblett", en: "duplicate" } : { sv: "dubbletter", en: "duplicates" }],
         [h.redan_kund, { sv: "som redan är kunder", en: "that are already customers" }],
         [h.redan_lead, { sv: "som redan är leads", en: "that are already leads" }],
-        [h.sparrade, { sv: "som avböjt kontakt", en: "that have declined contact" }]
+        [h.sparrade, { sv: "som avböjt kontakt", en: "that have declined contact" }],
+        [h.allman_doman ?? 0, { sv: "med bara en allmän e-postdomän (gmail, hotmail)", en: "with only a common email domain (gmail, hotmail)" }]
       ] as [number, Localized][]
     )
       .filter(([n]) => n > 0)

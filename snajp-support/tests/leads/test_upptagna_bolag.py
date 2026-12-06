@@ -380,3 +380,70 @@ async def test_crm_bolagets_doman_faller_kandidaten():
                                                          "relation": "kund", "doman": "crmkunden.se"})
     sedda = await upptagna.hamta(storage, TENANT)
     assert upptagna.upptagen(sedda, "Helt annat registernamn AB", "5569990000", webbplats="www.crmkunden.se")
+
+
+# -- Domänvarianter, nummer och namn (granskningen 2026-12-06, 2e och småsakerna) --
+
+
+def test_domannyckeln_ar_punycode_och_tal_dubbla_snedstreck():
+    assert upptagna.doman_nyckel("https://www.åkeri.se") == "doman:xn--keri-poa.se"
+    assert upptagna.doman_nyckel("info@ÅKERI.se") == "doman:xn--keri-poa.se"
+    assert upptagna.doman_nyckel("xn--keri-poa.se") == "doman:xn--keri-poa.se"
+    assert upptagna.doman_nyckel("//www.kundbolaget.se/om") == "doman:kundbolaget.se"
+    # Ett flernivåsuffix är aldrig en kunds domän: co.uk hade fällt varje brittiskt bolag.
+    for varde in ("co.uk", "https://www.com.au", "info@co.nz"):
+        assert upptagna.doman_nyckel(varde) is None, varde
+    assert upptagna.doman_nyckel("brit.co.uk") == "doman:brit.co.uk"
+
+
+async def test_en_underdoman_faller_kandidaten_men_aldrig_tvartom():
+    storage = MemoryStorage()
+    crm = await storage.create_lead_list(TENANT, titel="Kunder", icp={}, antal=1, kalla="crm")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Kunden", website="https://kundbolaget.se")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Butiken", website="butik.handlaren.se")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Britten", website="brit.co.uk")
+    await storage.add_lead_list_item(TENANT, list_id=crm["id"], company_name="Suffixet", website="co.uk")
+    sedda = await upptagna.hamta(storage, TENANT)
+    # Kandidatens underdomän eller mejlserver under kundens domän: samma bolag.
+    assert upptagna.upptagen(sedda, "Registernamn AB", "5567778888", webbplats="https://shop.kundbolaget.se")
+    assert upptagna.upptagen(sedda, "Registernamn AB", "5567778888", epost="vd@mail.kundbolaget.se")
+    assert upptagna.upptagen(sedda, "Brittiska AB", None, webbplats="www.shop.brit.co.uk")
+    # Den listade underdomänen fäller inte moderdomänen, och ett liknande namn är ett annat bolag.
+    assert not upptagna.upptagen(sedda, "Handlaren AB", None, webbplats="handlaren.se")
+    assert not upptagna.upptagen(sedda, "Annat AB", None, webbplats="intekundbolaget.se")
+    assert not upptagna.upptagen(sedda, "Annat AB", None, webbplats="kundbolaget.se.example.com")
+    # co.uk i listan pekar inte ut något bolag.
+    assert not upptagna.upptagen(sedda, "Annan Britt Ltd", None, webbplats="annan.co.uk")
+
+
+def test_momsnummer_med_sekel_och_helbreddssiffror_ger_nyckel():
+    for varde in ("SE16556036079301", "se 16 556036-0793 01", "５５６０３６－０７９３", "SE５５６０３６０７９３０１"):
+        assert upptagna.orgnr_nyckel(varde) == "orgnr:5560360793", varde
+    # Andra skrifters siffror räknas inte som ett nummer.
+    assert upptagna.orgnr_nyckel("٥٥٦٠٣٦٠٧٩٣") is None
+
+
+def test_namnnyckeln_stryker_aktiebolaget_och_a_b():
+    for namn in ("Aktiebolaget Volvo", "Volvo A.B.", "A.B. Volvo", "Volvo A. B.", "VOLVO aktiebolaget"):
+        assert upptagna.nyckel(namn) == "volvo", namn
+    # Initialerna i ett namn är inte en bolagsform.
+    assert upptagna.nyckel("Café A. Berg") == "café a berg"
+
+
+def test_crm_bolag_med_nummer_eller_relationen_prospekt_utesluter_inte_pa_doman():
+    """Beslutet 2026-11-26 och Agentens val 1 i P10 (granskningen 2026-12-06,
+    3b): ett CRM-bolag med nummer utesluter på numret, och ett prospekt är inget
+    kundbolag. Ett koncernbolag på samma domän är fritt."""
+    from app.crm import lagring
+
+    med_nummer = lagring.upptagen_rad({"namn": "Koncernen Väst AB", "orgnr": "5560360793",
+                                       "orgnr_nyckel": "5560360793", "relation": "kund", "doman": "koncernen.se"})
+    prospekt = lagring.upptagen_rad({"namn": "Prospektet AB", "relation": "prospekt", "doman": "prospektet.se"})
+    kund = lagring.upptagen_rad({"namn": "Kunden Utan Nummer", "relation": "kund", "doman": "kunden.se"})
+    sedda = upptagna.bolagsnycklar([med_nummer, prospekt, kund])
+    assert not upptagna.upptagen(sedda, "Koncernen Öst AB", "5560125790", webbplats="https://koncernen.se/ost")
+    assert upptagna.upptagen(sedda, "Vilket namn som helst", "5560360793")
+    assert not upptagna.upptagen(sedda, "Systerbolaget AB", "5560125790", webbplats="prospektet.se")
+    assert upptagna.upptagen(sedda, "Prospektet AB", None)
+    # En kund utan nummer utesluter fortfarande på domänen.
+    assert upptagna.upptagen(sedda, "Registernamnet AB", "5569990000", webbplats="www.kunden.se")

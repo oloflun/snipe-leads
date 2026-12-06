@@ -179,12 +179,15 @@ async def mottagarens_sparrar(storage, tenant_id: str, thread: dict) -> GuardBes
                 "Inget utskick förrän begränsningen hävts.",
             )
         # Den gemensamma spärren (migration 166): en spärrad domän stoppar
-        # varje adress på den. Spärrlistans enskilda adresser följer med
+        # varje adress på den och på domänerna under den (`kund.se` stoppar
+        # `vd@mail.kund.se`), skriven som punycode eller inte (P10, granskningen
+        # 2026-12-06). Spärrlistans enskilda adresser följer med
         # kontakta_inte_adresser in i regel 3 nedan.
         if "@" in mottagare:
             from ..crm import sparr as crm_sparr
+            from .upptagna import doman_listad
 
-            if mottagare.rsplit("@", 1)[1] in await crm_sparr.sparrade_domaner(storage, tenant_id):
+            if doman_listad(mottagare, await crm_sparr.sparrade_domaner(storage, tenant_id)):
                 return GuardBeslut(
                     SG_BLOCKERA,
                     "sparrad_doman",

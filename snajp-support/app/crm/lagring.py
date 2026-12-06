@@ -761,11 +761,15 @@ def upptagen_rad(bolag: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if bolag.get("relation") in FRIA_RELATIONER and not bolag.get("kontakta_inte"):
         return None
+    bara_orgnr = bool(bolag.get("orgnr_nyckel"))
     return {"company_name": bolag["namn"], "orgnr": bolag.get("orgnr"), "kalla": "crm", "list_id": None,
-            "bara_orgnr": bool(bolag.get("orgnr_nyckel")),
+            "bara_orgnr": bara_orgnr,
             # Domänen utesluter också (app/leads/upptagna.py, P10): kunden kan stå
-            # under ett annat namn än registrets.
-            "website": bolag.get("doman")}
+            # under ett annat namn än registrets. Men inte för ett bolag med
+            # nummer (numret avgör, beslutet 2026-11-26) och inte för ett
+            # prospekt (ett lead utesluter aldrig på domän, P10 Agentens val 1):
+            # annars fäller det koncernbolagen (granskningen 2026-12-06, 3b).
+            "website": None if bara_orgnr or bolag.get("relation") == "prospekt" else bolag.get("doman")}
 
 
 def far_bearbetas(bolag: dict[str, Any]) -> bool:

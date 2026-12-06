@@ -3,7 +3,7 @@
  * anropen och texten kunden får.
  *
  *   GET  /leads/uteslutning        → { salt, listor: [{ id, titel, antal, created_at }] }
- *   POST /leads/uteslutning        { titel | list_id, rader: [{ summor }] } → 201 { list, antal, hoppade_over }
+ *   POST /leads/uteslutning        { titel | list_id, rader: [{ summor }] } → 201 { list, antal, hoppade_over, dubbletter, allman_doman }
  *   POST /leads/uteslutning/finns  { summor } → { finns }
  *
  * Summorna räknas i webbläsaren (`lib/leads/uteslutning.ts`). Det enda som går
@@ -25,7 +25,7 @@ export const KUNDTEXT: Localized = {
   en: "The list is stored as checksums. The companies' names, organisation numbers and web addresses never leave your browser, and nobody can read the list out of our database. The checksums are calculated with a key that is your own. Anyone who holds both the key and the checksums can test whether a particular company is on the list, and that is how Iris skips your customers. The key is held by Snajp, separate from the checksums. The list is not copied to our test environment."
 };
 
-export type Uppladdningssvar = { list: Lista; antal: number; hoppade_over: number };
+export type Uppladdningssvar = { list: Lista; antal: number; hoppade_over: number; dubbletter?: number; allman_doman?: number };
 
 /** Kundens nyckel för summorna. Hämtas en gång per uppladdning eller fråga. */
 export async function hamtaNyckel(): Promise<CryptoKey> {
