@@ -25,6 +25,7 @@ import logging
 import re
 from typing import Any
 
+from . import produktkalla
 from .profil import MAX_SEGMENT, validera_segment
 
 logger = logging.getLogger("snajp-support.leads.produkter")
@@ -386,14 +387,19 @@ async def andra(storage, tenant_id: str, produkt_id: str, **falt: Any) -> dict[s
     if falt.get("arkiverad") is False and fore["arkiverad"]:
         await _for_manga(storage, tenant_id)
         nytt["arkiverad"] = False
+    namnbyte = "namn" in nytt and nytt["namn"] != fore["namn"]
+    # Produkterna före namnbytet: säljfakta knyts till dem genom namnet
+    # (produktkalla.matcha), så det är mot dem det gamla namnet ska sökas.
+    produkter_fore = await produktkalla.kundens_produkter(storage, tenant_id) if namnbyte else []
     try:
         rad = await storage.uppdatera_produkt(tenant_id, produkt_id, **nytt)
     except ValueError:
         raise Produktfel(*_NAMN_UPPTAGET, status=409) from None
     if rad is None:
         return None
-    if "namn" in nytt and nytt["namn"] != fore["namn"]:
+    if namnbyte:
         await _byt_namn_i_erbjudanden(storage, tenant_id, fore["namn"], nytt["namn"])
+        await _byt_namn_i_saljfakta(storage, tenant_id, fore["namn"], nytt["namn"], produkter_fore)
     if falt.get("arkiverad") is True and not fore["arkiverad"]:
         return await arkivera(storage, tenant_id, produkt_id)
     await spegla(storage, tenant_id)
@@ -497,6 +503,40 @@ def _byt_nyckel(per_produkt: Any, gammalt: str, nytt: str) -> Any:
     return {
         (nytt if str(k).strip().casefold() == gammalt.casefold() else k): v for k, v in per_produkt.items()
     }
+
+
+async def _byt_namn_i_saljfakta(
+    storage, tenant_id: str, gammalt: str, nytt: str, produkter_fore: list[dict[str, str]]
+) -> None:
+    """Säljfakta är knutna till produkten genom namnet (ss_knowledge_base.produkt,
+    context_pack.galler_produkt). Utan det här föll en omdöpt produkts fakta
+    tyst ur varje utkast (granskningen av samlat, S6). Produkten har ett id
+    sedan P6, så ett namnbyte är samma produkt: faktan följer med, under samma
+    regler som när kunden flyttar den själv (produktkalla.flytta_saljfakta).
+    Det som krockar står kvar under det gamla namnet och syns i luckorna.
+
+    Varje namn i faktan som knöts till produkten före bytet flyttas: samma
+    namn och de `matcha` knöt dit ("Webbdesign, för småföretag")."""
+    if produktkalla.produktnyckel(gammalt) == produktkalla.produktnyckel(nytt):
+        return  # bara versaler eller skiljetecken: faktan träffar redan
+    varden = {str(a.get("produkt") or "") for a in await storage.list_kb(tenant_id)}
+    varden |= {str(f.get("produkt") or "") for f in await storage.list_kb_forslag(tenant_id, status="vantar")}
+    fran = {
+        produktkalla.produktnyckel(v)
+        for v in varden
+        if v.strip() and (
+            produktkalla.produktnyckel(v) == produktkalla.produktnyckel(gammalt)
+            or produktkalla.matcha(v, produkter_fore) == gammalt
+        )
+    }
+    if not fran:
+        return
+    utfall = await produktkalla.flytta_saljfakta(storage, tenant_id, fran=fran, till=nytt, rubrikdel=nytt)
+    if utfall["krockar"]:
+        logger.info(
+            "Namnbytet %r -> %r hos %s: %d säljfakta stod kvar i krock och syns i luckorna",
+            gammalt, nytt, tenant_id, len(utfall["krockar"]),
+        )
 
 
 async def _byt_namn_i_erbjudanden(storage, tenant_id: str, gammalt: str, nytt: str) -> None:

@@ -100,3 +100,87 @@ def matcha(namn: str | None, produkter: list[dict[str, str]] | list[str]) -> str
         if funna:
             return None
     return None
+
+
+def flyttad_titel(titel: str, gammal_produkt: str, ny_rubrikdel: str) -> str:
+    """Rubriken efter flytten: "Mobil växel: Pris" blir "Växeln i fickan:
+    Pris". En rubrik som inte börjar med det gamla produktnamnet står kvar."""
+    forled = f"{gammal_produkt}: "
+    if gammal_produkt and titel.lower().startswith(forled.lower()):
+        return f"{ny_rubrikdel}: {titel[len(forled):]}"[:200]
+    return titel
+
+
+async def flytta_saljfakta(
+    storage: Any, tenant_id: str, *, fran: set[str], till: str | None, rubrikdel: str
+) -> dict[str, Any]:
+    """Flyttar säljfakta vars produkt har en av nycklarna i `fran`
+    (`produktnyckel`) till produkten `till`, eller till hela företaget (None).
+    POST /api/kb/salj/produkt och ett namnbyte på produkten
+    (produkter.andra) går båda hit.
+
+    Flytten skriver aldrig över: har målet redan en artikel ur webbplatsen för
+    samma slag, eller en artikel med samma rubrik, står den flyttade kvar och
+    redovisas i `krockar`. Förslagen som väntar följer med; ett som ändrar en
+    artikel följer sin artikel, och ett nytt får inte bli den andra artikeln
+    för samma slag."""
+    from ..cache import versioner
+    from ..config import KB_SALJ, SALJSLAG
+    from ..kunskapsluckor import titelnyckel
+
+    nyckel = produktnyckel
+    artiklar = [a for a in await storage.list_kb(tenant_id) if not a.get("is_placeholder")]
+    titlar = {titelnyckel(a.get("title", "")) for a in artiklar}
+    # Artiklarna ur webbplatsen är en per produkt och slag (sammanfoga_saljfakta).
+    upptagna = {
+        a["slag"] for a in artiklar
+        if a.get("category") == KB_SALJ and a.get("ursprung") and nyckel(a.get("produkt")) == nyckel(till)
+    }
+    flyttade: set[str] = set()
+    krockar: list[dict] = []
+    for artikel in artiklar:
+        if artikel.get("category") != KB_SALJ or artikel.get("slag") not in SALJSLAG:
+            continue
+        if nyckel(artikel.get("produkt")) not in fran:
+            continue
+        titel = flyttad_titel(artikel.get("title", ""), str(artikel.get("produkt") or ""), rubrikdel)
+        krock = None
+        if artikel.get("ursprung") and artikel["slag"] in upptagna:
+            krock = "slag_finns"
+        elif titel != artikel.get("title") and titelnyckel(titel) in titlar:
+            krock = "rubrik_finns"
+        if krock is None and not await storage.satt_kb_produkt(
+            tenant_id, str(artikel["id"]), produkt=till, title=titel
+        ):
+            krock = "slag_finns"
+        if krock:
+            krockar.append(
+                {"artikel_id": str(artikel["id"]), "title": artikel.get("title", ""), "slag": artikel["slag"], "kod": krock}
+            )
+            continue
+        flyttade.add(str(artikel["id"]))
+        titlar.add(titelnyckel(titel))
+        if artikel.get("ursprung"):
+            upptagna.add(artikel["slag"])
+
+    vantar = [f for f in await storage.list_kb_forslag(tenant_id, status="vantar") if f.get("slag") in SALJSLAG]
+    vantande_slag = {f["slag"] for f in vantar if not f.get("ersatter_artikel_id") and nyckel(f.get("produkt")) == nyckel(till)}
+    forslag = 0
+    for rad in vantar:
+        if nyckel(rad.get("produkt")) not in fran:
+            continue
+        ersatter = str(rad.get("ersatter_artikel_id") or "")
+        if ersatter:
+            if ersatter not in flyttade:
+                continue  # artikeln stod kvar (redovisad ovan): förslaget står kvar hos den
+        elif rad["slag"] in upptagna or rad["slag"] in vantande_slag:
+            krockar.append({"forslag_id": str(rad["id"]), "title": rad.get("title", ""), "slag": rad["slag"], "kod": "slag_finns"})
+            continue
+        titel = flyttad_titel(rad.get("title", ""), str(rad.get("produkt") or ""), rubrikdel)
+        if await storage.satt_kb_forslag_produkt(tenant_id, str(rad["id"]), produkt=till, title=titel):
+            forslag += 1
+            if not ersatter:
+                vantande_slag.add(rad["slag"])
+    if flyttade:
+        await versioner.bumpa_kb(tenant_id)
+    return {"flyttade": len(flyttade), "forslag": forslag, "krockar": krockar}

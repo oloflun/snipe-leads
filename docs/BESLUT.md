@@ -7,6 +7,35 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Säljfakta följer produktens namnbyte (orkestratören, granskningen av samlingsgrenen S6)
+
+**Beslutet:** byter kunden namn på en produkt följer produktens säljfakta med. Orkestratören
+beslutade att faktan ska knytas till produkten via id och inte via namnet, och lät agenten
+välja det minst riskfyllda sättet. Ersätter P7:s val att faktan inte följer med av sig själv
+(rättning 2.11, `POST /api/kb/salj/produkt`), som byggde på att produkterna saknade id.
+
+**Resonemanget:** granskningen visade att en omdöpt produkts säljfakta tyst föll ur varje
+utkast: artikeln bär produktens namn (`ss_knowledge_base.produkt`), och efter namnbytet
+matchade namnet ingen produkt. P7 lät det vara med flit, eftersom ett namnbyte utan id inte
+gick att skilja från att en produkt byts mot en annan. Sedan P6 har produkten ett id, och ett
+namnbyte på samma id är samma produkt.
+
+**Agentens val och varför:** faktan behåller namnet som nyckel, och namnbytet flyttar den
+med samma regler som kundens egen flytt (`produktkalla.flytta_saljfakta`, som routen nu också
+använder). Alternativet, en ny kolumn med produktens id, hade krävt en migration, en
+omskrivning av varje läsare (`galler_produkt`, luckorna, hämtningen som knyter fakta ur
+webbplatsen genom namnet) och en överföring av befintliga rader, där ett namn som inte
+matchar någon produkt ändå måste stå kvar som namn. Flytten är redan prövad. Den skriver
+aldrig över en artikel som redan finns hos målet. Det som krockar står kvar under det
+gamla namnet och syns i luckorna (`fakta_utan_produkt`), där kunden flyttar det själv.
+Namnbytet och flytten går inte i en transaktion. Faller flytten står produkten omdöpt och
+faktan kvar under det gamla namnet, synlig i luckorna som förut.
+
+**I koden:** `produkter.andra` → `_byt_namn_i_saljfakta`, efter `_byt_namn_i_erbjudanden`.
+Varje namn i faktan som knöts till produkten före bytet flyttas, både samma namn och de som
+`matcha` knöt dit. Ett byte av bara versaler eller skiljetecken flyttar inget. Prövat i
+`tests/api/test_kb_salj_produktflytt.py` (utkastets kontextpaket bär priset efter namnbytet).
+
 ## 2026-12-06 — Ägare och admin väljer hur kunden skickar mejl (orkestratören, i samlingsgrenen)
 
 **Beslutet:** handlingen `mejl` i rolltabellen gäller också mejlvalet, avsändarna och egen

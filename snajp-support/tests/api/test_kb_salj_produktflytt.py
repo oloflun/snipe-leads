@@ -5,9 +5,11 @@ har inget id förrän P6 är byggt. Döper kunden om produkten matchar artiklarn
 ingen produkt längre och når aldrig Iris. Luckorna visar det nu uttryckligen,
 och kunden flyttar faktan till rätt produkt med POST /api/kb/salj/produkt.
 
-Faktan följer INTE med av sig själv vid namnbytet: utan id går ett namnbyte
-inte att skilja från att en produkt byts mot en annan, och då hade den gamla
-produktens pris stått i mejlet om den nya (docs/plan-buddy/p7.md, Agentens val).
+Sedan P6 har produkten ett id, och ett namnbyte på produkten (PUT
+/api/leads/produkter/{id}) är samma produkt: faktan följer med, under flyttens
+regler (granskningen av samlat, S6). Ett namn som byts någon annanstans än på
+produkten (testerna nedan skriver inställningarna direkt) flyttas fortfarande
+av kunden.
 """
 
 from __future__ import annotations
@@ -109,3 +111,43 @@ async def test_flytten_ror_bara_den_egna_kunden_och_nekas_under_ett_kundbesok(sa
             )
             assert besok.status_code == 403 and besok.json()["detail"]["kod"] == "kundbesok"
             assert await _salj(c, a) == fore
+
+
+@pytest.mark.anyio
+async def test_namnbytet_pa_produkten_tar_med_saljfakta_till_utkastet(sajt):  # noqa: F811
+    """Granskningen av samlat, S6: "Mobil växel" döps om till "Växeln i
+    fickan" på produkten. Faktan följer med, och utkastets kontextpaket för
+    produkten bär priset."""
+    async with app.router.lifespan_context(app):
+        async with _client() as c:
+            nyckel, tid = await _kund(c, produkter=["Mobil växel"])
+            # Inställningarnas lista blir produktrader vid första läsningen (P6); id:t kommer därifrån.
+            lista = (await c.get("/api/leads/produkter", headers=nyckel)).json()["produkter"]
+            produkt_id = next(p["id"] for p in lista if p["namn"] == "Mobil växel")
+            await _skanna(c, nyckel, startad_av="onboarding", profiler=["salj"])
+            storage = app.state.storage
+            await storage.save_context_doc(
+                tid, kind="product_marketing", source="test",
+                content="Vi säljer telefoni till företag i Norrland sedan länge, och vi svarar själva på plats i Umeå.",
+            )
+            paket, _ = await build_context_pack(storage, tid)
+            assert "149 kr" in await for_produkt(storage, tid, paket, "Mobil växel")
+
+            fore = [a["id"] for a in await _salj(c, nyckel) if a["produkt"] == "Mobil växel"]
+            assert len(fore) == 4
+            r = await c.put(f"/api/leads/produkter/{produkt_id}", json={"namn": "Växeln i fickan"}, headers=nyckel)
+            assert r.status_code == 200, r.text
+
+            artiklar = {a["id"]: a for a in await _salj(c, nyckel)}
+            assert "Mobil växel" not in {a["produkt"] for a in artiklar.values()}
+            assert all(artiklar[i]["produkt"] == "Växeln i fickan" for i in fore)
+            assert all(artiklar[i]["title"].startswith("Växeln i fickan: ") for i in fore)
+            luckor = (await c.get("/api/kb/salj/luckor", headers=nyckel)).json()
+            assert "Mobil växel" not in [p["produkt"] for p in luckor["fakta_utan_produkt"]]
+            paket, _ = await build_context_pack(storage, tid)
+            assert "149 kr" in await for_produkt(storage, tid, paket, "Växeln i fickan")
+
+            # Bara versalerna byts: faktan träffar redan, och inget flyttas.
+            r = await c.put(f"/api/leads/produkter/{produkt_id}", json={"namn": "växeln i fickan"}, headers=nyckel)
+            assert r.status_code == 200, r.text
+            assert "149 kr" in await for_produkt(storage, tid, paket, "växeln i fickan")
