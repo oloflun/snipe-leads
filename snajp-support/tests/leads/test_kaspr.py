@@ -300,21 +300,131 @@ def test_foten_sager_kaspr_och_klarar_sandspärren():
     assert beslut.atgard == SKICKA, beslut.skal
 
 
-@pytest.mark.anyio
-async def test_den_lagstadgade_foten_laser_leadets_kalla(monkeypatch):
-    from app.agent.leads_tools import lagstadgad_fot
-
+@pytest.fixture
+def fotmiljo(monkeypatch):
+    """Avregistreringslänkens bas, som foten kräver. Kundens uppgifter sätts av _kund."""
     monkeypatch.setenv("PUBLIK_BAS_URL", "https://snajp.se")
     from app.config import get_settings
 
     get_settings.cache_clear()
-    try:
-        storage = MemoryStorage()
-        tid = (await storage.list_tenants())[0]["id"]
-        utan = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.")
-        med = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.", kontakt_kalla="kaspr")
-    finally:
-        get_settings.cache_clear()
-    if utan == "Hej,\n\nText.":
-        pytest.skip("demokunden saknar underlaget för en fot i MemoryStorage")
+    yield
+    get_settings.cache_clear()
+
+
+async def _kund(storage: MemoryStorage) -> str:
+    """Testets eget underlag för en fot (granskningen 2026-12-06: testet hoppade
+    annars över sig självt om demokunden saknade det)."""
+    tid = (await storage.list_tenants())[0]["id"]
+    storage.tenants[tid].update(
+        name="Exempelbolaget AB", company_name="Exempelbolaget AB", orgnr="556000-0000",
+        postal_address="Exempelgatan 1, 111 11 Stockholm",
+    )
+    return tid
+
+
+@pytest.mark.anyio
+async def test_den_lagstadgade_foten_laser_leadets_kalla(fotmiljo):
+    from app.agent.leads_tools import lagstadgad_fot
+
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    utan = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.")
+    med = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.", kontakt_kalla="kaspr")
+    assert "Avregistrera" in utan and "Avregistrera" in med
     assert "Kaspr" not in utan and "Kaspr, en leverantör av yrkesmässiga kontaktuppgifter" in med
+
+
+@pytest.mark.anyio
+async def test_en_kontakt_fran_kaspr_far_alltid_kallmeningen(fotmiljo):
+    """Granskningen K2: den korta foten till en funktionsadress hoppar över
+    källmeningen. En adress från Kaspr ska alltid säga varifrån den kom."""
+    from app.agent.leads_tools import lagstadgad_fot
+
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    kort = await lagstadgad_fot(storage, tid, "info@kund.test", "Hej,\n\nText.")
+    assert "hämtad ur" not in kort  # bolagets egen adress: den korta foten, som förut
+    fot = await lagstadgad_fot(storage, tid, "info@kund.test", "Hej,\n\nText.", kontakt_kalla="kaspr")
+    assert "hämtad ur Kaspr, en leverantör av yrkesmässiga kontaktuppgifter" in fot
+
+
+async def _kaspr_trad(storage: MemoryStorage, tid: str, *, kalla: str | None = "kaspr") -> tuple[dict, dict]:
+    p = await storage.create_prospect(tid, company_name="Kundbolaget AB", contact_email="kim.exempel@kund.test")
+    if kalla:
+        await storage.update_prospect(tid, p["id"], kontakt_kalla=kalla, kontakt_hamtad_at=NU, kontakt_profil_url=PROFIL)
+    trad = await storage.ensure_outreach_thread(tid, prospect_id=p["id"])
+    return p, trad
+
+
+@pytest.mark.anyio
+async def test_koningen_ger_foten_leadets_kalla(fotmiljo):
+    """Köningens väg (_med_lagstadgad_fot): källan läses via tråden när den inte
+    skickas in, och den som skickas in används utan en ny läsning."""
+    from app.agent.leads_context import OutreachContext
+    from app.agent.leads_tools import _med_lagstadgad_fot
+
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    _, trad = await _kaspr_trad(storage, tid)
+    ctx = OutreachContext(storage=storage, tenant_id=tid, thread_id=str(trad["id"]), prospect_email="kim.exempel@kund.test")
+    assert "hämtad ur Kaspr" in await _med_lagstadgad_fot(ctx, "Hej,\n\nText.")
+
+    async def las_inte(*_a, **_k):
+        raise AssertionError("källan skickades in och ska inte läsas igen")
+
+    storage.get_outreach_thread = las_inte  # type: ignore[method-assign]
+    assert "hämtad ur Kaspr" in await _med_lagstadgad_fot(ctx, "Hej,\n\nText.", kontakt_kalla="kaspr")
+    vanlig = await _med_lagstadgad_fot(ctx, "Hej,\n\nText.", kontakt_kalla=None)
+    assert "hämtad ur offentliga företagsuppgifter" in vanlig and "Kaspr" not in vanlig
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("kalla", "vantat"), [("kaspr", "hämtad ur Kaspr"), (None, "hämtad ur offentliga företagsuppgifter")])
+async def test_godkannandet_bygger_foten_med_leadets_kalla(fotmiljo, kalla, vantat):
+    """_fot_vid_godkannande byter foten mot den aktuella, med prospektets källa."""
+    from app.leads.scheduler import _fot_vid_godkannande
+
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    _, trad = await _kaspr_trad(storage, tid, kalla=kalla)
+    meddelande_id = "m-kaspr-1"
+    storage.outreach_messages.setdefault(tid, []).append(
+        {"id": meddelande_id, "thread_id": str(trad["id"]), "direction": "outbound", "sent_at": None,
+         "body": "Hej Kim,\n\nEn idé.", "subject": "En idé"}
+    )
+    await _fot_vid_godkannande(storage, tid, {"id": "k1", "thread_id": str(trad["id"])})
+    body = next(m for m in storage.outreach_messages[tid] if m["id"] == meddelande_id)["body"]
+    assert vantat in body
+    if kalla is None:
+        assert "Kaspr" not in body
+
+
+# -- Bara personliga jobbadresser (granskningen K3) ---------------------------
+
+
+@pytest.mark.parametrize(
+    "adress",
+    ["info@exempelbolaget.test", "kontakt@exempelbolaget.test", "hr@exempelbolaget.test",
+     "faktura@exempelbolaget.test", "noreply@exempelbolaget.test", "jobb@exempelbolaget.test"],
+)
+def test_tolka_godtar_ingen_funktions_hr_eller_robotadress(adress):
+    svar = {"profile": {"name": "Kim Exempel", "starryProfessionalEmail": adress}}
+    assert kaspr.tolka(svar, webb="https://www.exempelbolaget.test") is None
+
+
+def test_tolka_tar_nasta_adress_nar_den_forsta_ar_en_funktionsadress():
+    svar = {"profile": {"name": "Kim Exempel", "starryProfessionalEmail": "info@exempelbolaget.test",
+                        "professionalEmails": ["kim.exempel@exempelbolaget.test"]}}
+    k = kaspr.tolka(svar, webb="https://www.exempelbolaget.test")
+    assert k is not None and k.epost == "kim.exempel@exempelbolaget.test"
+
+
+@pytest.mark.parametrize(
+    "webb", ["https://www.facebook.com/bolaget", "https://www.hitta.se/bolaget", "https://www.linkedin.com/company/bolaget"],
+)
+def test_en_katalog_eller_plattform_ar_inte_bolagets_doman(webb):
+    from urllib.parse import urlparse
+
+    doman = urlparse(webb).hostname.removeprefix("www.")
+    svar = {"profile": {"name": "Kim", "starryProfessionalEmail": f"kim@{doman}"}}
+    assert kaspr.tolka(svar, webb=webb) is None

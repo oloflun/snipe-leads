@@ -143,12 +143,21 @@ def _strang(v: Any) -> str | None:
 
 def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
     """Kontakten ur svaret, eller None. Bara `professionalEmails` och
-    `starryProfessionalEmail` läses, och bara en adress på bolagets egen domän godtas.
-    Utan känd webbplats går en adress inte att knyta till bolaget, och då används den
-    inte."""
-    from ..discovery import ar_arbetsmejl
+    `starryProfessionalEmail` läses, och bara en personlig jobbadress på bolagets egen
+    domän godtas. Utan känd webbplats går en adress inte att knyta till bolaget, och då
+    används den inte.
+
+    Granskningen 2026-12-06 (K3): en funktionsadress (info@, kontakt@), en HR-,
+    ekonomi-, jobb- eller robotadress (discovery.ar_saljadress, regel 10 och 13) och en
+    katalog- eller plattformsdomän som "bolagets webbplats" (webbrevision.ar_katalog,
+    sociala medier) godtas aldrig: Kaspr ska ge en person, inget annat."""
+    from ..discovery import _SKRAPDOMANER, ar_arbetsmejl, ar_saljadress
+    from ..webbrevision import ar_katalog, doman
+    from .base import Prospect
 
     if not webb or not isinstance(svar, dict) or not isinstance(svar.get("profile"), dict):
+        return None
+    if ar_katalog(webb) or any(doman(webb) == d or doman(webb).endswith("." + d) for d in _SKRAPDOMANER):
         return None
     profil = svar["profile"]
     lista = profil.get("professionalEmails")
@@ -157,7 +166,12 @@ def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
     # Kasprs egen rangordning först (`starry…`), sedan listan i ordning.
     kandidater = [_strang(profil.get("starryProfessionalEmail")), *[_strang(v) for v in (lista or [])]]
     for epost in kandidater:
-        if epost and ar_arbetsmejl(epost, webb=webb):
+        if (
+            epost
+            and ar_arbetsmejl(epost, webb=webb)
+            and ar_saljadress(epost)
+            and Prospect(company_name="", contact_email=epost).epost_ar_personlig
+        ):
             return Kontakt(namn=_strang(profil.get("name")), roll=_strang(profil.get("title")), epost=epost.lower())
     return None
 

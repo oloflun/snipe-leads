@@ -15,6 +15,7 @@ en vanlig Context-instans i stället för att gå via verktygsprotokollet.
 import json
 import logging
 from datetime import datetime, timezone
+from typing import Any
 
 from agents import RunContextWrapper, function_tool
 
@@ -47,7 +48,11 @@ async def _mark_onboarding_done_impl(onboarding: OnboardingContext) -> str:
     return json.dumps({"done": True})
 
 
-async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
+#: Markör för "källan skickades inte in": då läses den via tråden.
+_LAS_KALLAN: Any = object()
+
+
+async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str, *, kontakt_kalla: Any = _LAS_KALLAN) -> str:
     """Lägger på avsändaridentifikation, ändamål, källa och avregistreringslänk.
 
     KODEN skriver den, inte modellen — se app/leads/utskicksfot.py för varför.
@@ -66,7 +71,9 @@ async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
         outreach.tenant_id,
         outreach.prospect_email,
         brodtext,
-        kontakt_kalla=await _kontaktens_kalla(outreach),
+        # Köningen har redan prospektet och skickar in källan (granskningen
+        # 2026-12-06: två läsningar per utkast i onödan); andra vägar läser den.
+        kontakt_kalla=await _kontaktens_kalla(outreach) if kontakt_kalla is _LAS_KALLAN else kontakt_kalla,
     )
 
 
@@ -131,8 +138,11 @@ async def lagstadgad_fot(
             policy_url=str(tenant.get("policy_url") or "").strip(),
             # Varifrån kontakten kom (migration 203, P12): Kaspr sägs vid namn.
             kalla=fotkalla(kontakt_kalla),
-            # Samma bedömning som send_guard regel 4 får i scheduler.
-            personlig=Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
+            # Samma bedömning som send_guard regel 4 får i scheduler. En kontakt
+            # med en registrerad källa (Kaspr) får alltid källmeningen, också
+            # till en adress som ser ut som en funktionsadress (granskningen K2).
+            personlig=bool(kontakt_kalla)
+            or Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
         ),
     )
 
@@ -282,7 +292,7 @@ async def _queue_outreach_draft_impl(
         except Exception:  # noqa: BLE001 — mätningen får inte fälla köningen
             logging.getLogger("snajp-support.leads").exception("Kunde inte spara strukturen för tråd %s", outreach.thread_id)
 
-    finalized_body = await _med_lagstadgad_fot(outreach, finalized_body)
+    finalized_body = await _med_lagstadgad_fot(outreach, finalized_body, kontakt_kalla=prospekt.get("kontakt_kalla"))
 
     try:
         check_send_gate(language_state=language_state, humanizer_variant=humanizer_variant)
