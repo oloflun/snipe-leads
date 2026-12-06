@@ -773,10 +773,11 @@ def _felkod(fel: str | None) -> str | None:
     return _FELKODER.get(fel)
 
 
-async def _jobbet_syns(storage: Any, tenant_id: str, job: dict) -> bool:
+async def _jobbet_syns(state: Any, tenant_id: str, job: dict) -> bool:
     """Ligger jobbet inom användarens omfång (app/omfang.py)? En Iris-körning
     bär sin produkt och den som startade den; ett jobb för ett prospekt syns
-    när prospektet syns. Utan aktivt omfång syns allt, som förut."""
+    när prospektet syns. Utan aktivt omfång syns allt, som förut, och lagringen
+    läses då inte alls (appens tillstånd behöver inte ens ha en)."""
     from .. import omfang
 
     if omfang.aktivt() is None:
@@ -785,7 +786,7 @@ async def _jobbet_syns(storage: Any, tenant_id: str, job: dict) -> bool:
     if isinstance(resultat.get("korning"), dict) and not omfang.syns_korning(resultat["korning"]):
         return False
     prospekt = resultat.get("prospect_id") or job.get("prospect_id")
-    if prospekt and await storage.get_prospect(tenant_id, str(prospekt)) is None:
+    if prospekt and await state.storage.get_prospect(tenant_id, str(prospekt)) is None:
         return False
     return True
 
@@ -797,7 +798,7 @@ async def get_job(
     job = await request.app.state.jobs.get(job_id)
     if not job or job.get("tenant_id") != tenant["tenant_id"]:
         raise HTTPException(status_code=404, detail="Jobbet finns inte eller har städats bort.")
-    if not await _jobbet_syns(request.app.state.storage, tenant["tenant_id"], job):
+    if not await _jobbet_syns(request.app.state, tenant["tenant_id"], job):
         # Utanför användarens insyn (planen P11): samma svar som ett jobb som inte finns.
         raise HTTPException(status_code=404, detail="Jobbet finns inte eller har städats bort.")
     # Läsvägens skyddsnät: jobbfel skrivs på många ställen, och råtext från
