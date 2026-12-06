@@ -33,6 +33,7 @@ from ..jobs.stadare import (
 from ..kvotfel import ar_kreditslut, kundtext_for, larma_kreditslut
 from ..leads import existens, sidhamtning, sparad_research, upptagna
 from ..leads import produkter as produkter_modul
+from ..leads import upplagg as upplagg_modul
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
 from ..leads.moten import installningar_ur as moten_installningar
@@ -1226,14 +1227,12 @@ async def _run_draft_job(app_state, payload: dict) -> None:
     registrera_aktiv(job_id)
     try:
         context_pack, missing = await build_context_pack(storage, payload["tenant_id"])
-        struktur = payload.get("struktur")
+        # Uttryckligt val, annars leadets förra utkasts upplägg, annars
+        # produktens (planen P6): None lämnar valet till upplagg.for_trad.
+        struktur = upplagg_modul.onskat(payload.get("struktur"))
         if not struktur:
             trad = await storage.get_outreach_thread(payload["tenant_id"], payload["thread_id"]) or {}
-            struktur = (
-                await utkaststruktur.tidigare(storage, payload["tenant_id"], str(trad["prospect_id"]))
-                if trad.get("prospect_id")
-                else "a"
-            )
+            struktur = await _forra_strukturen(storage, payload["tenant_id"], trad.get("prospect_id"))
         result = await _run_outreach_draft(
             storage,
             payload["tenant_id"],
@@ -1246,7 +1245,7 @@ async def _run_draft_job(app_state, payload: dict) -> None:
             brief=payload["brief"],
             research_summary=payload.get("research_summary") or "",
             research_evidence=tuple(payload.get("research_evidence") or ()),
-            struktur=utkaststruktur.normalisera(struktur),
+            struktur=struktur,
         )
         result["onboarding_missing"] = list(missing)
         await app_state.jobs.complete(job_id, result)
@@ -2375,7 +2374,8 @@ async def _skriv_korningens_utkast(request: Request, job_id: str, tenant: dict) 
         is_test=bool(rad.get("is_test")),
         limit=len(prospekt),
         # Körningens struktur (A/B): utkasten den saknade skrivs som resten.
-        struktur=utkaststruktur.normalisera((rad.get("korning") or {}).get("struktur")),
+        struktur=upplagg_modul.onskat((rad.get("korning") or {}).get("struktur")),
+        produkt_id=(rad.get("korning") or {}).get("produkt_id"),
     )
     return {"count": len(jobs), "jobs": jobs}
 
@@ -3021,8 +3021,18 @@ def _payload_till_request(payload: dict) -> LeadsBatchRequest:
         is_test=bool(payload.get("is_test")),
         company_names=list(payload.get("company_names") or []),
         overrides=LeadsRunOverrides(**ov) if ov else None,
-        struktur=utkaststruktur.normalisera(payload.get("struktur")),
+        struktur=upplagg_modul.onskat(payload.get("struktur")),
+        produkt_id=payload.get("produkt_id"),
     )
+
+
+async def _forra_strukturen(storage, tenant_id: str, prospect_id: Any) -> str | None:
+    """Skapa om utkast utan val: ett B-mejl skrivs om som B. Allt annat är
+    None, som lämnar valet till `upplagg.for_trad`: trådens tidigare upplägg,
+    produktens test eller produktens standard (planen P6)."""
+    if not prospect_id:
+        return None
+    return "b" if await utkaststruktur.tidigare(storage, tenant_id, str(prospect_id)) == "b" else None
 
 
 async def _lagg_prospektjobb(
@@ -3035,8 +3045,12 @@ async def _lagg_prospektjobb(
     is_test: bool,
     limit: int,
     batch_id: str | None = None,
-    #: "a"/"b", eller None = leadets förra utkasts struktur (Skapa om utkast).
+    #: "a"/"b" eller ett uppläggs id; None = leadets förra utkasts upplägg
+    #: (Skapa om utkast), annars produktens.
     struktur: str | None = "a",
+    #: Produkten körningen beställts för (planen P6): sätts på leadet, så att
+    #: researchen och utkastet håller sig till den.
+    produkt_id: str | None = None,
 ) -> list[dict]:
     """En research-rad per prospekt. Sökningen är redan klar här.
 
@@ -3057,6 +3071,11 @@ async def _lagg_prospektjobb(
             scope=scope,
             prospect_id=prospect["id"],
         )
+        if produkt_id:
+            try:
+                await app_state.storage.satt_prospekt_produkt(tenant["tenant_id"], str(prospect["id"]), produkt_id)
+            except Exception:  # noqa: BLE001 - jobbet ska köas också när märkningen faller
+                logger.exception("Kunde inte sätta produkten på prospekt %s", prospect["id"])
         if leadsstrom is not None:
             await leadsstrom.enqueue(
                 {
@@ -3768,7 +3787,8 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
             is_test=bool(k.get("is_test")),
             limit=1,
             batch_id=batch_id,
-            struktur=utkaststruktur.normalisera(k.get("struktur")),
+            struktur=upplagg_modul.onskat(k.get("struktur")),
+            produkt_id=k.get("produkt_id"),
         )
         k["jobs"].extend({**b, "company_name": prospect.get("company_name")} for b in barn)
         k["pagaende"] += len(barn)
@@ -3880,7 +3900,8 @@ async def _starta_pafyllnad(
         barn = await _lagg_prospektjobb(
             app_state, tenant, [rad], scope=k["scope"], overrides=k.get("overrides"),
             is_test=bool(k.get("is_test")), limit=1, batch_id=batch_id,
-            struktur=utkaststruktur.normalisera(k.get("struktur")),
+            struktur=upplagg_modul.onskat(k.get("struktur")),
+            produkt_id=k.get("produkt_id"),
         )
         k["jobs"].extend({**b, "company_name": rad.get("company_name")} for b in barn)
         k["pagaende"] += len(barn)
@@ -4258,6 +4279,8 @@ async def _run_batch(app_state, payload: dict) -> None:
             # Utkastens struktur (A/B, utkaststruktur.py) följer körningen till
             # varje barn som motorn lägger, också efter ett återtag.
             k["struktur"] = req.struktur
+            # Produkten körningen gäller (planen P6): följer varje barn.
+            k["produkt_id"] = req.produkt_id
             await app_state.jobs.complete(job_id, {"fase": "research", "jobs": [], "count": 0, "korning": k})
             # 'processing' med tillståndet, inte 'completed': sökjobbet är
             # klart men KÖRNINGEN har just börjat (migration 080). Raden
@@ -4322,6 +4345,7 @@ async def _run_batch(app_state, payload: dict) -> None:
             is_test=req.is_test,
             limit=req.limit,
             struktur=req.struktur,
+            produkt_id=req.produkt_id,
         )
         await app_state.jobs.complete(
             job_id,
@@ -4380,6 +4404,27 @@ async def start_batch_run(
 async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: dict) -> dict:
     _require_live_llm()
     await _kraev_leads_budget(request.app.state.storage, tenant["tenant_id"])
+    # Produkten körningen gäller (planen P6). Dess egna segment blir
+    # körningens branscher när den som startar inte angett några, och före
+    # valideringen: produktens målgrupp är en målgrupp.
+    try:
+        produkt = await produkter_modul.for_korning(
+            request.app.state.storage, tenant["tenant_id"], payload.produkt_id
+        )
+    except produkter_modul.Produktfel as fel:
+        raise HTTPException(
+            status_code=fel.status, detail={"code": fel.kod, "message": fel.en, "meddelande": fel.sv}
+        ) from fel
+    branscher = produkter_modul.segment_som_branscher(produkt)
+    if branscher and not (payload.overrides and payload.overrides.industries):
+        payload = payload.model_copy(
+            update={
+                "overrides": LeadsRunOverrides(
+                    **{**(payload.overrides.model_dump(exclude_none=True) if payload.overrides else {}),
+                       "industries": branscher}
+                )
+            }
+        )
     await _validera_batch_kan_starta(request.app.state.storage, tenant, payload)
     if payload.scope == "research_and_draft":  # ingen egen produkt, inget utkast (2026-11-24)
         from ..leads.business_context import require_egen_produkt
@@ -4420,6 +4465,7 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
             "limit": payload.limit,
             "company_names": [n.strip() for n in payload.company_names if n and n.strip()],
             "struktur": payload.struktur,
+            "produkt_id": payload.produkt_id,
         }
         leadsstrom = getattr(request.app.state, "leadsstrom", None)
         if leadsstrom is not None:
@@ -4436,6 +4482,7 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
         "overrides": overrides,
         "is_test": payload.is_test,
         "struktur": payload.struktur,
+        "produkt_id": payload.produkt_id,
         "fase": "soker",
     }
 
@@ -4517,7 +4564,8 @@ async def _run_batch_prospect(
     is_test: bool = False,
     batch_id: str | None = None,
     kvotforsok: int = 0,
-    #: "a"/"b" (körningens val), eller None = leadets förra utkasts struktur.
+    #: "a"/"b" eller ett uppläggs id (körningens val); None = leadets förra
+    #: utkasts upplägg, annars produktens.
     struktur: str | None = "a",
 ) -> None:
     run_research_step, run_outreach_draft = _valj_leads_kedja()
@@ -4792,10 +4840,8 @@ async def _run_batch_prospect(
                     # eller det uttryckliga valet i Processa om; utan val (Skapa om
                     # utkast) den struktur leadets förra utkast skrevs i, så att
                     # ett B-mejl inte tyst blir ett A-mejl.
-                    struktur_nu = (
-                        utkaststruktur.normalisera(struktur)
-                        if struktur
-                        else await utkaststruktur.tidigare(storage, tenant["tenant_id"], prospect_id)
+                    struktur_nu = upplagg_modul.onskat(struktur) or await _forra_strukturen(
+                        storage, tenant["tenant_id"], prospect_id
                     )
                     draft = await run_outreach_draft(
                         storage,
@@ -5743,9 +5789,12 @@ async def _starta_listkorning(
     k.update(kalla="lista", list_id=list_id, list_titel=lista.get("titel"))
     # Utkastens struktur i en körning ingen startade med Kör Iris: kundens val
     # för automatiska körningar (automation.struktur).
-    k["struktur"] = automation.normalisera(
-        (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("automation")
-    )["struktur"]
+    # "produkt" (standard sedan planen P6) blir None: produkten avgör.
+    k["struktur"] = upplagg_modul.onskat(
+        automation.normalisera(
+            (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("automation")
+        )["struktur"]
+    )
     # Barnen är kända innan de köas: jobs och pagaende skrivs FÖRE kön, så
     # ett barn som rapporterar direkt (create_task-vägen) inte läser ett
     # tillstånd utan sig själv. job_id:t är kosmetiskt i vyn (React-nyckel).

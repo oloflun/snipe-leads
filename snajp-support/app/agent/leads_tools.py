@@ -125,6 +125,10 @@ async def _queue_outreach_draft_impl(
     #: A-formens ordtak (erbjudanden.ORDTAK, Anton 2026-11-06), samma tak som
     #: kedjans stilgrind prövade; None = stilkontrollens eget.
     ordtak: int | None = None,
+    #: Uppläggets val för utkastet (app/leads/upplagg.Val, planen P6): grinden
+    #: prövar uppläggets regler, och valet sparas på tråden med första mejlet.
+    #: None = strukturen och taket ovan, som förut.
+    upplagg_val: object | None = None,
     #: Demolänken (app/leads/demolank.py) i utkastet. False bara för svar i
     #: ett levande samtal (app/leads/svar.py).
     demolank: bool = True,
@@ -209,10 +213,15 @@ async def _queue_outreach_draft_impl(
             if r.get("thread_id") != outreach.thread_id
         ]
         stilfynd = stil.kontrollera(
-            finalized_body, struktur=struktur, tak=ordtak, bolag=prospekt.get("company_name")
+            finalized_body, struktur=struktur, tak=ordtak, bolag=prospekt.get("company_name"),
+            regler=upplagg_val.upplagg.grindregler(ordtak) if upplagg_val else None,
         ).anmarkningar + stil.mot_andra(
             finalized_body, andra, struktur=struktur
         )
+        if upplagg_val:
+            from ..leads.upplagg import fynd_mot_upplagg
+
+            stilfynd += fynd_mot_upplagg(finalized_body, upplagg_val.upplagg)
         if stilfynd:
             force_review = True
             granskningsskal = "; ".join(
@@ -250,6 +259,16 @@ async def _queue_outreach_draft_impl(
     if stilkontroll and outreach.sequence_index == 0 and not kampanj_id:
         try:
             await outreach.storage.satt_trad_struktur(outreach.tenant_id, outreach.thread_id, struktur)
+            if upplagg_val:
+                # Upplägget och testets arm (migration 195), och produkten på
+                # leadet när körningen inte redan satt den.
+                from ..leads.upplagg import spara_val
+
+                await spara_val(outreach.storage, outreach.tenant_id, outreach.thread_id, upplagg_val)
+                if upplagg_val.produkt and trad.get("prospect_id"):
+                    await outreach.storage.satt_prospekt_produkt(
+                        outreach.tenant_id, str(trad["prospect_id"]), upplagg_val.produkt["id"], bara_tom=True
+                    )
         except Exception:  # noqa: BLE001 — mätningen får inte fälla köningen
             logging.getLogger("snajp-support.leads").exception("Kunde inte spara strukturen för tråd %s", outreach.thread_id)
 

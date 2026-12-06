@@ -231,7 +231,7 @@ async def lage(
 
 
 async def _starta(
-    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str = "a", nu: datetime | None = None
+    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str | None = "a", nu: datetime | None = None
 ) -> str:
     """Samma väg som POST /api/leads/runs/batch, märkt `autopilot`."""
     from ..api.leads import _run_batch
@@ -247,8 +247,9 @@ async def _starta(
         "kind": "batch", "job_id": job_id, "tenant_id": tid, "tenant_name": tenant.get("name") or "",
         "scope": "research_and_draft", "overrides": None, "is_test": False, "limit": antal,
         "company_names": [], "autopilot": True,
-        # Kundens val för automatiska körningar (automation.struktur, A/B).
-        "struktur": struktur,
+        # Kundens val för automatiska körningar (automation.struktur): A, B
+        # eller "produkt", som går vidare som None = produkten avgör.
+        "struktur": struktur if struktur in ("a", "b") else None,
     }
     strom = getattr(app_state, "leadsstrom", None)
     if strom is not None:

@@ -239,6 +239,46 @@ async def lista(
     return ur_listan(installningar)
 
 
+async def for_prospekt(
+    storage, tenant_id: str, prospekt: dict[str, Any] | None, rader: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Produkterna researchen får välja bland för ett bolag. Har körningen
+    valt produkt (`prospects.produkt_id`) är det bara den; annars hela listan,
+    som förut. Kastar aldrig: ett läsfel ger hela listan."""
+    produkt_id = (prospekt or {}).get("produkt_id")
+    if not produkt_id:
+        return rader
+    try:
+        rad = await storage.hamta_produkt(tenant_id, str(produkt_id))
+    except Exception:  # noqa: BLE001 - researchen ska inte falla på produktvalet
+        return rader
+    if not rad or rad.get("arkiverad"):
+        return rader
+    return [{"namn": _text(rad.get("namn"), NAMN_MAX), "nytta": _text(rad.get("nytta"), NYTTA_MAX)}]
+
+
+async def for_korning(storage, tenant_id: str, produkt_id: str | None) -> dict[str, Any] | None:
+    """Produkten en körning beställts för, eller None när ingen valts. En
+    arkiverad eller en annan kunds produkt är ett fel (404), inte tyst ingen."""
+    if not produkt_id:
+        return None
+    rad = await storage.hamta_produkt(tenant_id, str(produkt_id))
+    if not rad or rad.get("arkiverad"):
+        raise Produktfel(
+            "produkt_saknas", "Produkten finns inte.", "The product does not exist.", status=404
+        )
+    return for_kunden(rad)
+
+
+def segment_som_branscher(produkt: dict[str, Any] | None) -> list[str]:
+    """Produktens segment som körningens branscher."""
+    return [
+        str(s["bransch"]).strip()
+        for s in ((produkt or {}).get("malgrupp") or {}).get("segment") or []
+        if isinstance(s, dict) and str(s.get("bransch") or "").strip()
+    ]
+
+
 async def hamta(storage, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
     rad = await storage.hamta_produkt(tenant_id, produkt_id)
     return for_kunden(rad) if rad else None

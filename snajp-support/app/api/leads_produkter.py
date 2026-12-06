@@ -186,6 +186,24 @@ async def hamta_produkt(request: Request, produkt_id: str, tenant: dict = Depend
     return await _med_lage(storage, tenant["tenant_id"], produkt)
 
 
+@router.get("/api/leads/produkter/{produkt_id}/korningar")
+async def produktens_korningar(
+    request: Request, produkt_id: str, tenant: dict = Depends(require_tenant), limit: int = 20
+) -> dict:
+    """Körningarna som beställts för produkten (planen P6), nyast först. Samma
+    sammandrag som GET /api/leads/korningar: förloppet följs i körningens vy.
+    Körningar från före produkterna, och de där Iris valde produkt per bolag,
+    hör inte till någon produkt och står inte här."""
+    storage = request.app.state.storage
+    await _kundens_produkt(storage, tenant["tenant_id"], produkt_id)
+    rader = await storage.list_leads_korningar(tenant["tenant_id"], limit=100, sammandrag=True)
+    egna = [
+        r for r in rader
+        if isinstance(r.get("korning"), dict) and str(r["korning"].get("produkt_id") or "") == produkt_id
+    ]
+    return {"korningar": egna[: max(1, min(limit, 100))]}
+
+
 @router.put("/api/leads/produkter/{produkt_id}")
 async def andra_produkt(
     request: Request,

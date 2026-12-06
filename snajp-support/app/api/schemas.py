@@ -465,8 +465,9 @@ class AutomationRequest(BaseModel):
     jev_bortval: bool | None = None
     autopilot: AutopilotRequest | None = None
     #: Utkastens struktur i automatiska körningar (autopiloten, Flytta och
-    #: Pröva mot Iris). Kör Iris väljer sin egen.
-    struktur: Literal["a", "b"] | None = None
+    #: Pröva mot Iris). Kör Iris väljer sin egen. "produkt" = produktens
+    #: standardupplägg eller dess test (planen P6).
+    struktur: Literal["a", "b", "produkt"] | None = None
 
 
 class CrmSynkRequest(BaseModel):
@@ -527,6 +528,37 @@ class SamtalRequest(BaseModel):
     customer_email: str = Field(..., min_length=3, max_length=200)
     #: ISO-tidpunkt; bara rader skapade efter den returneras. Tom = hela samtalet.
     efter: str | None = Field(default=None, max_length=64)
+
+
+def _strukturval(varde: object) -> str | None:
+    """Utkastets upplägg i en beställning (planen P6): "a", "b" eller ett
+    uppläggs id. None och "produkt" betyder att produkten avgör."""
+    if varde is None:
+        return None
+    if not isinstance(varde, str):
+        raise ValueError("struktur ska vara a, b eller ett uppläggs id")
+    text = varde.strip().casefold()
+    if text in ("", "produkt"):
+        return None
+    if text in ("a", "b"):
+        return text
+    import uuid
+
+    try:
+        return str(uuid.UUID(text))
+    except ValueError as fel:
+        raise ValueError("struktur ska vara a, b eller ett uppläggs id") from fel
+
+
+def _uuid_eller_none(varde: object) -> str | None:
+    if varde is None or varde == "":
+        return None
+    import uuid
+
+    try:
+        return str(uuid.UUID(str(varde)))
+    except ValueError as fel:
+        raise ValueError("ogiltigt id") from fel
 
 
 class LeadsRunOverrides(BaseModel):
@@ -618,8 +650,15 @@ class LeadsBatchRequest(BaseModel):
 
     #: Utkastens struktur i körningen (Sebbe 2026-11-05, app/leads/utkaststruktur.py):
     #: "a" dagens mejl, "b" det korta mejlet som slutar med en fråga. Väljs
-    #: vid Kör Iris och gäller körningens nya leads.
-    struktur: Literal["a", "b"] = "a"
+    #: vid Kör Iris och gäller körningens nya leads. Sedan planen P6 också ett
+    #: uppläggs id, och utelämnad = produkten avgör (dess test eller standard).
+    struktur: str | None = None
+    #: Produkten körningen gäller (planen P6). Utelämnad = Iris väljer produkt
+    #: per bolag, som förut.
+    produkt_id: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
+    _produkt_ok = field_validator("produkt_id", mode="before")(_uuid_eller_none)
 
 
 class ProspectPatchRequest(BaseModel):
@@ -681,8 +720,11 @@ class OutreachDraftRequest(BaseModel):
     research_summary: str = Field(default="", max_length=8000)
     research_evidence: list[str] = Field(default_factory=list, max_length=60)
     #: Utkastets struktur (A/B, app/leads/utkaststruktur.py), vald vid knappen.
-    #: Utelämnad = leadets förra utkasts struktur, annars A.
-    struktur: Literal["a", "b"] | None = None
+    #: Utelämnad = leadets förra utkasts upplägg, annars produktens. Också
+    #: ett uppläggs id (planen P6).
+    struktur: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 
 
 class ProcessaOmRequest(BaseModel):
@@ -705,8 +747,11 @@ class ProcessaOmRequest(BaseModel):
     #: aldrig kan godkännas eller gå ut efter det nya.
     ersatt: bool = False
     #: Utkastens struktur (A/B, app/leads/utkaststruktur.py). Utelämnad =
-    #: leadets förra utkasts struktur, så att Skapa om utkast behåller B.
-    struktur: Literal["a", "b"] | None = None
+    #: leadets förra utkasts upplägg, så att Skapa om utkast behåller B.
+    #: Också ett uppläggs id (planen P6).
+    struktur: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 
 
 class LeadsListaRequest(BaseModel):
