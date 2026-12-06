@@ -18,12 +18,20 @@ Ett belägg skrivs `` `fil::testets namn` `` (ett namngivet test i filen) eller 
 - Backenden ansluter med en roll som inte kan gå förbi radnivåskyddet, och med en annan kund
   satt ger en direkt läsning av ett ärende noll rader.
   Belägg: `snajp-support/tests/db/test_rls_isolation.py::test_snajp_app_role_cannot_read_another_tenants_ticket_by_direct_id`; `scripts/verify_railway.py`
-- Varje tabell med kundens id har radnivåskydd påslaget och minst en policy.
-  Belägg: `snajp-support/tests/db/test_rls_tackning.py::test_varje_kundtabell_har_radnivaskydd_och_en_policy`
+- Varje tabell med kundens id har radnivåskydd påslaget och minst en policy, och en policy
+  som släpper allt (`using (true)`, också skriven med blanktecken eller parenteser) på en
+  kundtabell fäller bygget om tabellen inte står i testet med skälet.
+  Belägg: `snajp-support/tests/db/test_rls_tackning.py::test_varje_kundtabell_har_radnivaskydd_och_en_policy`; `snajp-support/tests/test_rls_tackning_tolkning.py::test_en_policy_utan_kundfilter_kanns_igen_i_alla_skrivsatt`
 - Med en kund satt ser backenden ingenting ur en annan kunds prospekt, listor, listrader,
   skyddade summor, salt eller supportåtkomst, och ingen rad med en annan kunds id i någon
   annan tabell den får läsa (utom plattformens egna loggar, som står med skäl i testet).
-  Belägg: `snajp-support/tests/db/test_rls_tackning.py::test_approllen_ser_ingen_annan_kunds_rader`
+  Vad som prövas på riktigt: den andra kunden får en rad i de sex uppräknade tabellerna
+  och i varje annan kundtabell som testet kan fylla med minsta giltiga värden ur
+  katalogen. En tabell det inte kan fylla (en vektorkolumn, en främmande nyckel till en
+  tabell utan kund, en kontroll det inte kan tolka) hoppas över med skälet, och listan
+  över prövade och överhoppade tabeller skrivs ut i CI-loggen vid varje körning. Testet
+  fäller bygget om färre än tolv tabeller blir fyllda.
+  Belägg: `snajp-support/tests/db/test_rls_tackning.py::test_approllen_ser_ingen_annan_kunds_rader`; `snajp-support/tests/test_rls_tackning_tolkning.py::test_minsta_varde_per_typ`
 - Webbens databasroll har bara de rättigheter webben använder, och en ny tabell ger den inga.
   Belägg: `snajp-support/tests/db/test_snajp_web_rattigheter.py::test_snajp_web_har_inget_utover_listan`; `snajp-support/tests/db/test_snajp_web_rattigheter.py::test_nya_tabeller_ger_inte_webben_rattigheter`
 - Adminytan läser åtta tabeller över alla kunder (migration 029). Varje sådan läsning står
