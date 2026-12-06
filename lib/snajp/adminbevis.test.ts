@@ -18,6 +18,7 @@ import { createHash, createHmac } from "node:crypto";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Omfangsrubriker } from "./omfangsrubriker";
 
 const PROXYN = new URL("../../app/api/snajp-support/_lib.ts", import.meta.url).href;
 
@@ -31,7 +32,8 @@ const STUBBAR: Record<string, string> = {
     " return globalThis.__admin ?? null; }"
 };
 const RIKTIGA: Record<string, string> = {
-  "@/lib/snajp/adminbevis": new URL("./adminbevis.ts", import.meta.url).href
+  "@/lib/snajp/adminbevis": new URL("./adminbevis.ts", import.meta.url).href,
+  "@/lib/snajp/proxybudget": new URL("./proxybudget.ts", import.meta.url).href
 };
 
 registerHooks({
@@ -58,6 +60,9 @@ registerHooks({
 const MASTER = "testmaster";
 const KUNDNYCKEL = "snajp_testnyckel";
 const ADMIN = "11111111-2222-4333-8444-555555555555";
+
+/** Användarens omfångsrubriker (P11): proxyn tar användaren därifrån, aldrig ett bart id. */
+const som = (userId: string): Omfangsrubriker => ({ "X-Snajp-User": userId, "X-Snajp-Roll": "agare" });
 process.env.SNAJP_MASTER_API_KEY = MASTER;
 
 const bevis = await import("./adminbevis.ts");
@@ -94,7 +99,7 @@ test("signaturen är densamma som backendens (gemensam testvektor)", () => {
 test("plattformsadmin får ett giltigt bevis bundet till kundens nyckel", async () => {
   g.__admin = { userId: ADMIN };
   const fore = Math.floor(Date.now() / 1000);
-  await lib.proxyWithApiKey("/api/leads/korningar", { method: "GET" }, KUNDNYCKEL, ADMIN);
+  await lib.proxyWithApiKey("/api/leads/korningar", { method: "GET" }, KUNDNYCKEL, som(ADMIN));
   const [varde, ...fler] = rubriker("X-Snajp-Admin-Bevis");
   assert.ok(varde, "beviset saknas");
   assert.equal(fler.length, 0);
@@ -106,7 +111,7 @@ test("plattformsadmin får ett giltigt bevis bundet till kundens nyckel", async 
 });
 
 test("en vanlig användare får ingen rubrik", async () => {
-  await lib.proxyWithApiKey("/api/leads/korningar", { method: "GET" }, KUNDNYCKEL, "annan-anvandare");
+  await lib.proxyWithApiKey("/api/leads/korningar", { method: "GET" }, KUNDNYCKEL, som("annan-anvandare"));
   assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), []);
 });
 
@@ -114,7 +119,7 @@ test("ett anonymt anrop och ett med en annan användare än sessionens admin få
   g.__admin = { userId: ADMIN };
   await lib.proxyWithApiKey("/api/chat", { method: "POST" }, KUNDNYCKEL);
   assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), []);
-  await lib.proxyWithApiKey("/api/x", { method: "GET" }, KUNDNYCKEL, "annan-anvandare");
+  await lib.proxyWithApiKey("/api/x", { method: "GET" }, KUNDNYCKEL, som("annan-anvandare"));
   assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), []);
 });
 
@@ -123,11 +128,11 @@ test("en inkommande rubrik med samma namn skrivs över eller tas bort", async ()
   for (const namn of ["X-Snajp-Admin-Bevis", "x-snajp-admin-bevis", "X-SNAJP-ADMIN-BEVIS"]) {
     // Utan admin: bort.
     g.__admin = null;
-    await lib.proxyWithApiKey("/api/x", { method: "GET", headers: { [namn]: forfalskad } }, KUNDNYCKEL, ADMIN);
+    await lib.proxyWithApiKey("/api/x", { method: "GET", headers: { [namn]: forfalskad } }, KUNDNYCKEL, som(ADMIN));
     assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), [], `${namn} gick igenom utan admin`);
     // Med admin: serverns bevis, och bara det.
     g.__admin = { userId: ADMIN };
-    await lib.proxyWithApiKey("/api/x", { method: "GET", headers: { [namn]: forfalskad } }, KUNDNYCKEL, ADMIN);
+    await lib.proxyWithApiKey("/api/x", { method: "GET", headers: { [namn]: forfalskad } }, KUNDNYCKEL, som(ADMIN));
     const varden = rubriker("X-Snajp-Admin-Bevis");
     assert.equal(varden.length, 1, `${namn} gav ${varden.length} rubriker`);
     assert.notEqual(varden[0], forfalskad);
@@ -142,7 +147,7 @@ test("utan master-nyckel i miljön skickas ingen rubrik, inte heller en inkomman
     "/api/x",
     { method: "GET", headers: { "X-Snajp-Admin-Bevis": "falsk" } },
     KUNDNYCKEL,
-    ADMIN
+    som(ADMIN)
   );
   assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), []);
 });
@@ -156,7 +161,7 @@ test("ett master-anrop bär X-Snajp-Admin som förut och inget bevis", async () 
 
 test("en session som inte går att läsa ger inget bevis och fäller inte anropet", async () => {
   g.__adminFel = true;
-  const svar = await lib.proxyWithApiKey("/api/x", { method: "GET" }, KUNDNYCKEL, ADMIN);
+  const svar = await lib.proxyWithApiKey("/api/x", { method: "GET" }, KUNDNYCKEL, som(ADMIN));
   assert.equal(svar.status, 200);
   assert.deepEqual(rubriker("X-Snajp-Admin-Bevis"), []);
 });
