@@ -18,6 +18,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { LastITestlage } from "@/components/crm/app/testlage/Last";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { CrmFel } from "@/lib/crm/api";
+import { INKORGSLAGE, inkorgslage } from "@/lib/crm/inkorgslage";
 import { hamtningsutfall, inkorgar as anrop, type Inkorg, type Syfte } from "@/lib/crm/support";
 import { useLocale, type Localized } from "@/lib/i18n";
 // .crm-tabellram och de andra CRM-vyernas klasser, också när sidan öppnas direkt.
@@ -112,6 +113,8 @@ export function InkorgarSektion({
   }, [hamta]);
 
   const kopplade = (lista ?? []).filter((m) => m.kan_synka).length;
+  // Fotens tal räknar som läget: en inkorg som behöver kopplas om är inte "kopplad" (bildfynd B8).
+  const iDrift = (lista ?? []).filter((m) => inkorgslage(m) === "kopplad").length;
 
   async function hamtaNu() {
     if (!skriv.far) return;
@@ -162,13 +165,14 @@ export function InkorgarSektion({
     fokusVidare();
   }
 
-  const lageEtikett = (m: Inkorg) => (m.kan_synka ? text({ sv: "Kopplad", en: "Connected" }) : text({ sv: "Väntar på koppling", en: "Awaiting connection" }));
+  // Läget ur hämtningen också: en nekad inkorg behöver kopplas om (bildfynd B8, lib/crm/inkorgslage.ts).
+  const lageEtikett = (m: Inkorg) => text(INKORGSLAGE[inkorgslage(m)].etikett);
   const leverantorsnamn = (p: string | null) => (p ? (LEVERANTORER[p] ?? p) : "-");
   const leverantor = (m: Inkorg) => [m.provider ? leverantorsnamn(m.provider) : null, m.host].filter(Boolean).join(" · ");
 
   const lage = (m: Inkorg) => (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-[0.8125rem] text-ink2">
-      <Prick ton={m.kan_synka ? "mossa" : "ockra"} />
+      <Prick ton={INKORGSLAGE[inkorgslage(m)].ton} />
       {lageEtikett(m)}
     </span>
   );
@@ -232,8 +236,8 @@ export function InkorgarSektion({
         <span className="crm-raknefot-tal">{tal(lista?.length ?? 0)}</span>
         <span className="crm-raknefot-etikett">{lista?.length === 1 ? text({ sv: " inkorg", en: " mailbox" }) : text({ sv: " inkorgar", en: " mailboxes" })}</span>
         <span className="crm-raknefot-etikett">{text({ sv: ", ", en: ", " })}</span>
-        <span className="crm-raknefot-tal">{tal(kopplade)}</span>
-        <span className="crm-raknefot-etikett">{kopplade === 1 ? text({ sv: " kopplad", en: " connected" }) : text({ sv: " kopplade", en: " connected" })}</span>
+        <span className="crm-raknefot-tal">{tal(iDrift)}</span>
+        <span className="crm-raknefot-etikett">{iDrift === 1 ? text({ sv: " kopplad", en: " connected" }) : text({ sv: " kopplade", en: " connected" })}</span>
       </span>
       <span className="crm-raknefot-etikett">
         {harSupport

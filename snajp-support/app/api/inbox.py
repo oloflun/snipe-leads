@@ -245,6 +245,9 @@ async def list_inbox_mailboxes(request: Request, tenant: dict = Depends(require_
             # Sedan migration 077 räcker radens egen krypterade hemlighet —
             # env-vägen är kvar och vinner (se poller.losenord_for).
             "kan_synka": bool(host_for_mailbox(m)) and bool(losenord_for(m, slug)),
+            # Mejlservern nekade den senaste hämtningen: inkorgen behöver kopplas
+            # om. Förut stod den som "Kopplad" bredvid felet (bildfynd B8).
+            "behover_kopplas_om": imap_connector.ar_nekad(m.get("last_error")),
         }
         for m in inkorgar
     ]

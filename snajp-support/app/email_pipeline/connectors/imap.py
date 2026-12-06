@@ -431,6 +431,18 @@ def _prova_sync(host: str, user: str, password: str) -> None:
             pass
 
 
+#: Början på hämtningens fel när mejlservern nekade (IMAP4.error: fel lösenord,
+#: utgången token). Listan över inkorgar läser den (`ar_nekad`) och säger att
+#: inkorgen behöver kopplas om, i stället för "Kopplad" (bildfynd B8,
+#: granskningen av P2 2026-12-05). Ett nätfel börjar annorlunda.
+NEKAD = "IMAP-fel (utgången token/fel lösenord?)"
+
+
+def ar_nekad(fel: str | None) -> bool:
+    """Nekade mejlservern den senaste hämtningen? Läser `last_error`."""
+    return bool(fel) and str(fel).startswith(NEKAD)
+
+
 async def prova_inloggning(host: str, user: str, password: str) -> str | None:
     """Provar en IMAP-inloggning. None när den lyckas, annars ett KUNDVÄNLIGT fel.
 
@@ -506,7 +518,7 @@ async def fetch_new(
         return emails, None
     except imaplib.IMAP4.error as error:
         logger.warning("IMAP-autentisering/protokollfel: %s", error)
-        return [], f"IMAP-fel (utgången token/fel lösenord?): {error}"
+        return [], f"{NEKAD}: {error}"
     except Exception as error:  # noqa: BLE001 — inkorgen får aldrig fälla tjänsten
         logger.warning("IMAP-hämtning misslyckades: %s", error)
         return [], f"IMAP-hämtning misslyckades: {error}"

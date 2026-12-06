@@ -275,7 +275,8 @@ function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string,
   }
   if (v === "/inbox/mailboxes" && metod === "GET") {
     if (lage("inkorgar") === "fel") return vanta(() => json({ detail: "Inkorgarna gick inte att läsa just nu. Ladda om sidan om en stund." }, 503));
-    const rader = lage("inkorgar") === "tom" ? [] : INKORGAR;
+    // Som backenden: en nekad inloggning betyder att inkorgen behöver kopplas om. Exemplets fel är alltid en sådan.
+    const rader = (lage("inkorgar") === "tom" ? [] : INKORGAR).map((m) => ({ ...m, behover_kopplas_om: m.last_error != null }));
     return vanta(() => json({ mailboxes: rader, kan_synka: rader.some((m) => m.kan_synka) }));
   }
   if (v === "/inbox/mailboxes" && metod === "POST") return vanta(() => koppla(kropp), 1400);
