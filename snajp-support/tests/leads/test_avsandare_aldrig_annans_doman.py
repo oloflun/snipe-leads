@@ -73,12 +73,25 @@ async def test_en_inkorg_pa_en_reserverad_doman_blir_aldrig_from(monkeypatch, ad
     storage, post = await _kund_a_med_inkorg(monkeypatch, adress)
     val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
     assert val.fran_adress != adress, f"valj ger kund A From {val.fran_adress} (slag {val.slag})"
-    # Mejlet går från kund A:s egen Snajp-adress, med inkorgen som svarsväg som för
-    # varje annan inkorg vars domän inte är kundens egen.
     assert val.fran_adress == "kund-a@utskick.test"
+    # Inkorgen på en reserverad domän blir inte heller svarsadress (andra
+    # rättningsrundan 2026-12-06): svaren hade gått till kund B eller till
+    # plattformen. Utan annan svarsväg stoppas utskicket med kravet.
+    assert val.svar_till != adress and val.hinder == avsandare.HINDER_SVARSVAG
     sandare = _Sandare()
     await scheduler.process_due_item(storage, TENANT, post, sandare, now=WITHIN_WINDOW_UTC)
-    assert [m["from_email"] for m in sandare.skickat] == ["kund-a@utskick.test"]
+    assert sandare.skickat == []
+
+
+@pytest.mark.parametrize("adress", ["kund-b@utskick.test", PLATTFORMEN], ids=["annan-kunds-snajpadress", "plattformens-adress"])
+async def test_med_vidare_adress_gar_mejlet_fran_snajpadressen_med_svaren_dit(monkeypatch, adress):
+    storage, post = await _kund_a_med_inkorg(monkeypatch, adress)
+    await avsandare.sakra_snajp_adress(storage, TENANT)
+    for rad in await avsandare.synka(storage, TENANT):
+        await storage.andra_avsandare(TENANT, rad["id"], {"vidare_till": "vd@kund-a.test"})
+    sandare = _Sandare()
+    utfall = await scheduler.process_due_item(storage, TENANT, post, sandare, now=WITHIN_WINDOW_UTC)
+    assert [(m["from_email"], m["reply_to"]) for m in sandare.skickat] == [("kund-a@utskick.test", "vd@kund-a.test")], (utfall, storage.send_queue[TENANT][-1].get("gate_checks"))
 
 
 async def test_en_inkorg_pa_kundens_verifierade_doman_ar_from(monkeypatch):
@@ -131,3 +144,50 @@ async def test_kopplingen_nekar_en_adress_pa_en_reserverad_doman(monkeypatch, st
     assert detalj["code"] == "reserverad_doman" and detalj["meddelande"] and detalj["message"]
     # Nekat före inloggningen: ingenting provas och ingenting sparas.
     assert provade == [] and await storage.list_mailboxes(tenant["id"]) == []
+
+
+# -- Andra rättningsrundan (2026-12-06): punkt sist, versaler och IDNA ----------------------------------
+#
+# Punkt sist är samma domän i DNS. `_domandel` tog domänen som den stod, så
+# `kund-b@utskick.test.` gick förbi kontrollen och kopplades (granskarens prov2
+# test_01). Samma normalisering gäller nu varje kontroll av inkorg, avsändare,
+# svarsadress och vidare-adress: `avsandare.normalisera_adress`.
+
+
+@pytest.mark.parametrize(
+    ("varde", "vantat"),
+    [
+        ("kund-b@utskick.test.", "kund-b@utskick.test"),
+        ("  Hej@Plattform.TEST.. ", "hej@plattform.test"),
+        ("info@Åkeri.se", "info@xn--keri-poa.se"),
+        ("info@xn--keri-poa.se.", "info@xn--keri-poa.se"),
+        ("utan-snabel-a", None),
+        ("a@", None),
+        ("@b.se", None),
+    ],
+)
+def test_samma_normalisering_av_varje_adress(varde, vantat):
+    assert avsandare.normalisera_adress(varde) == vantat
+
+
+@pytest.mark.parametrize("adress", ["kund-b@utskick.test.", "hej@plattform.test.", "HEJ@PLATTFORM.TEST.", "abc@svar.utskick.test."])
+def test_en_reserverad_doman_med_punkt_sist_ar_reserverad(monkeypatch, adress):
+    monkeypatch.setenv("SMTP_FROM", PLATTFORMEN)
+    get_settings.cache_clear()
+    assert avsandare.ar_reserverad(adress)
+
+
+@pytest.mark.parametrize("stulen", ["kund-b@utskick.test.", "hej@plattform.test.", "Hej@Plattform.Test."])
+async def test_kopplingen_nekar_en_reserverad_adress_med_punkt_sist(monkeypatch, stulen):
+    await test_kopplingen_nekar_en_adress_pa_en_reserverad_doman(monkeypatch, stulen)
+
+
+@pytest.mark.parametrize("adress", ["kund-b@utskick.test.", "hej@plattform.test."])
+async def test_en_inkorg_med_punkt_sist_blir_varken_from_eller_svarsadress(monkeypatch, adress):
+    """En inkorg som redan står aktiv (kopplad före rättningen) blir varken
+    From eller svarsadress: svaren hade gått till kund B eller plattformen."""
+    storage, post = await _kund_a_med_inkorg(monkeypatch, adress)
+    val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
+    assert val.fran_adress == "kund-a@utskick.test"
+    assert avsandare.normalisera_adress(val.svar_till or "") != avsandare.normalisera_adress(adress)
+    assert not avsandare.ar_reserverad(val.svar_till or "")

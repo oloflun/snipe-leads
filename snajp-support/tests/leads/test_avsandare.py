@@ -216,7 +216,9 @@ async def test_inkorg_pa_verifierad_doman_gar_fran_inkorgens_adress(monkeypatch)
     await _inkorg(storage, "iris@plattform.test")
     val = await avsandare.valj(storage, KUND)
     assert val.fran_adress == f"exempelbolaget@{DOMAN}" and val.slag == "inkorg"
-    assert val.svar_till == "iris@plattform.test"
+    # Inte heller svarsadress (andra rättningsrundan 2026-12-06): svaren hade gått
+    # till plattformens brevlåda. Utan annan svarsväg stoppas utskicket med kravet.
+    assert val.svar_till is None and val.hinder == avsandare.HINDER_SVARSVAG
 
 
 @pytest.mark.anyio

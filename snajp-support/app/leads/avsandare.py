@@ -105,8 +105,34 @@ class Val:
 # -- Miljön --------------------------------------------------------------------
 
 
+def _idna(doman: object) -> str | None:
+    """Domänen som DNS ser den: gemener, utan punkt sist och i IDNA-form
+    (åkeri.se blir xn--keri-poa.se). None när den inte går att skriva så."""
+    text = str(doman or "").strip().lower().rstrip(".")
+    if not text:
+        return None
+    try:
+        return text.encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
+
+
+def normalisera_adress(varde: object) -> str | None:
+    """En mejladress i den form varje kontroll jämför: lokaldelen i gemener och
+    domänen genom `_idna` (punkt sist är samma domän i DNS). Samma
+    normalisering före varje kontroll av inkorg, avsändare, svarsadress och
+    vidare-adress (andra rättningsrundan av P2 2026-12-06): förut gick
+    `kund-b@utskick.test.` förbi kontrollen av reserverade domäner."""
+    text = str(varde or "").strip()
+    if "@" not in text:
+        return None
+    lokal, doman = text.rsplit("@", 1)
+    lokal, doman = lokal.strip().lower(), _idna(doman)
+    return f"{lokal}@{doman}" if lokal and doman else None
+
+
 def _doman(varde: object) -> str | None:
-    text = str(varde or "").strip().lower().lstrip("@")
+    text = _idna(str(varde or "").strip().lstrip("@")) or ""
     return text if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", text) else None
 
 
@@ -314,7 +340,7 @@ async def synka(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> 
 
 
 def _adress_eller_inget(varde: object) -> str | None:
-    text = str(varde or "").strip().lower()
+    text = normalisera_adress(varde) or ""
     return text if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text) else None
 
 
@@ -340,7 +366,10 @@ async def valj(
         return Val(hinder=HINDER_MEJLVAL)
     rader = await synka(storage, tenant_id, tenant=tenant)
     cfg = await _domancfg(storage, tenant_id)
-    inkorgar = await aktiva_inkorgar(storage, tenant_id)
+    # En inkorg på en reserverad domän (kopplad före kontrollen, eller med
+    # punkt sist) blir aldrig svarsadress: svaren hade gått till en annan kund
+    # eller till plattformen. From skyddas av skickar_fran.
+    inkorgar = [m for m in await aktiva_inkorgar(storage, tenant_id) if not ar_reserverad(m.get("address"))]
     kundens = _kundens_domaner(cfg)
     snajp = _snajprad(rader)
 
@@ -382,8 +411,9 @@ async def valj(
 
 
 def _domandel(adress: object) -> str | None:
-    text = str(adress or "")
-    return text.rsplit("@", 1)[1].lower() if "@" in text else None
+    """Domänen i adressen, normaliserad (`normalisera_adress`)."""
+    adress = normalisera_adress(adress)
+    return adress.rsplit("@", 1)[1] if adress else None
 
 
 def skickat_fran(meddelande: dict) -> dict[str, Any] | None:
