@@ -1093,6 +1093,12 @@ async def _behandla_post(
             tradning = tradningsheaders(await storage.list_outreach_messages(tenant_id, item["thread_id"]))
             if tradning:
                 extra["headers"] = tradning
+            # List-Unsubscribe (RFC 8058, P3) bara här, där mottagaren är
+            # leadet: ur den publika adressen och koden för samma mottagare,
+            # aldrig ur mejlets text (granskningen 2026-12-06, M1).
+            avregistrering = await _avregistreringshuvuden(storage, tenant_id, svarsadress.mottagare(thread))
+            if avregistrering:
+                extra["headers"] = {**(extra.get("headers") or {}), **avregistrering}
         # Mötets bekräftelse bär kalenderfilen (planen 2026-12-04, del E steg
         # 10). Bekräftelsen prövas igen precis före utskicket: håller den inte
         # (tiden har passerat, mötet är avbokat) går mejlet till granskning i
@@ -1242,6 +1248,26 @@ async def _behandla_post(
     await satt_status(status="queued", gate_checks={"decision": decision.reason}
     )
     return "requeued"
+
+
+async def _avregistreringshuvuden(storage: Storage, tenant_id: str, mottagare: str) -> dict[str, str]:
+    """List-Unsubscribe för ett utskick till leadet: den publika adressen och
+    avregistreringskoden för mottagaren (idempotent per kund och adress, samma
+    kod som fotens länk när foten byggdes för samma adress). Inga huvuden utan
+    adress eller när koden inte går att läsa: foten bär länken ändå, och ett
+    huvud får aldrig stoppa utskicket."""
+    from ..config import get_settings
+    from .send_provider import avregistreringshuvuden
+
+    bas = get_settings().publik_bas_url
+    if not bas or "@" not in (mottagare or ""):
+        return {}
+    try:
+        kod = await storage.avregistreringstoken(tenant_id, email=mottagare)
+    except Exception:  # noqa: BLE001 — huvudet är ett tillägg till fotens länk
+        logger.warning("Avregistreringskoden gick inte att läsa för %s; utskicket går utan List-Unsubscribe.", tenant_id)
+        return {}
+    return avregistreringshuvuden(bas, kod)
 
 
 async def avbryt_utskick_for_prospekt(storage: Storage, tenant_id: str, prospect_id: str) -> int:

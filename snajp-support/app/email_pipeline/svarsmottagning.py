@@ -61,6 +61,7 @@ from zoneinfo import ZoneInfo
 
 from ..config import get_settings
 from ..leads import avsandare as avsandarval
+from ..leads.utskicksfot import med_provlank
 from ..storage.base import ar_svarskod
 from . import processor
 from .connectors import imap
@@ -359,7 +360,10 @@ def bygg_kopia(mejl: InboundEmail, *, bolag: str | None = None) -> tuple[str, st
         "",
         "-----",
         "",
-        str(mejl.body_text or ""),
+        # Leadets svar citerar nästan alltid vårt mejl, foten med. Kopian går
+        # till kunden: länken med leadets kod byts mot provlänken, så att ett
+        # klick i kopian aldrig avregistrerar leadet (granskningen 2026-12-06, M1).
+        med_provlank(str(mejl.body_text or ""), get_settings().publik_bas_url),
     ]
     return f"{AMNESMARKOR} Svar: {amne[:150]}".rstrip(), "\n".join(rader)
 

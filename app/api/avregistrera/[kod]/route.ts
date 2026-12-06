@@ -6,8 +6,9 @@ export const dynamic = "force-dynamic";
 /**
  * Anonym med flit (INV-SEC-010): mottagaren har inget konto. Ett klick utan bekräftelse (RFC 8058): mejlprogrammets "Avregistrera" skickar
  * `POST` hit med `List-Unsubscribe=One-Click`, utifrån huvudet `List-Unsubscribe`
- * som varje kundutskick bär (snajp-support/app/leads/send_provider.py,
- * `avregistreringshuvuden`). Publik: mottagaren har inget konto.
+ * som bara utskicken till ett lead bär (snajp-support/app/leads/scheduler.py,
+ * `_avregistreringshuvuden`; aldrig mejl till kunden, granskningen 2026-12-06 M1).
+ * Publik: mottagaren har inget konto.
  *
  * Svaret är 200 också för en okänd kod, så att adressen inte går att använda för att
  * pröva vilka koder som finns (`ettKlickStatus`).

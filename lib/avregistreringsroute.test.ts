@@ -19,3 +19,13 @@ test("ett klick utan bekräftelse finns bara som POST: GET avregistrerar ingen",
   assert.match(route, /export function GET[\s\S]*status: 405/);
   assert.doesNotMatch(route.split("export function GET")[1] ?? "", /losIn/);
 });
+
+test("provlänken /a/prov avregistrerar aldrig och säger att det är ett prov, på båda språken", () => {
+  // Granskningen 2026-12-06, M1: provmejlet och kopian av leadets svar går till kunden, och
+  // fotens länk byts där mot /a/prov (snajp-support/app/leads/utskicksfot.py: med_provlank).
+  const sida = las("../app/a/prov/page.tsx");
+  assert.doesNotMatch(sida, /losIn|avregistrera_via_token|"use server"|<form/);
+  assert.match(sida, /sv: "Det här är ett prov, ingen avregistreras\."/);
+  assert.match(sida, /en: "This is a test, no one is unsubscribed\."/);
+  assert.match(sida, /robots: \{ index: false, follow: false \}/);
+});

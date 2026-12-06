@@ -76,6 +76,41 @@ def avregistreringslank(bas_url: str, token: str) -> str:
     return f"{bas_url.rstrip('/')}/a/{token}"
 
 
+#: Provlänkens kod: `/a/prov` visar "Det här är ett prov, ingen avregistreras"
+#: (app/a/prov/page.tsx) och avregistrerar aldrig. Fyra tecken, så att den
+#: aldrig är en kod (16 eller 32 tecken) och aldrig känns igen som en fot.
+PROVKOD = "prov"
+
+#: En avregistreringslänk med en riktig kod, i den korta formen (P3) eller den
+#: gamla, med eller utan språket (`?l=en`, P3 S5). Koden skiftlägeskänslig,
+#: som `avregistrera_via_token` slår upp den.
+_KODLANK = re.compile(
+    r"(?P<origin>https?://[^\s/]+)/(?:a|avregistrera)/(?:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])"
+    r"(?P<sprak>\?l=(?:sv|en)(?![A-Za-z0-9]))?"
+)
+
+
+def provlank(bas_url: str, sprak: str = "sv") -> str:
+    """Provlänken på den publika adressen, på utkastets språk."""
+    return f"{bas_url.rstrip('/')}/a/{PROVKOD}" + ("?l=en" if sprak == "en" else "")
+
+
+def med_provlank(text: str, bas_url: str | None) -> str:
+    """Texten med varje avregistreringslänk utbytt mot provlänken.
+
+    För mejl till KUNDEN som bär leadets fot (granskningen 2026-12-06, M1):
+    provmejlet och kopian av leadets svar, som citerar vårt mejl. Länken med
+    leadets riktiga kod hade låtit kunden avregistrera leadet. Provlänken går
+    till den publika adressen, eller till länkens egen värd när den saknas.
+    Språket i länken följer med."""
+    bas = str(bas_url or "").strip().rstrip("/")
+
+    def _byt(m: re.Match[str]) -> str:
+        return provlank(bas or m.group("origin"), "en" if m.group("sprak") == "?l=en" else "sv")
+
+    return _KODLANK.sub(_byt, text or "")
+
+
 def policyrad(foretagsnamn: str, policy_url: str) -> str:
     """Fotens rad med länken till avsändarens integritetspolicy.
 

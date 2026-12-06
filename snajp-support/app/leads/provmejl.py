@@ -162,6 +162,16 @@ async def skicka_provmejl(
         sprak = "en" if (thread or {}).get("language_state") == "en_confirmed" else "sv"
         body = med_aktuell_signatur(body, sig, halsning=HALSNING[sprak])
 
+    saknar_fot = not har_fot(body)
+    # Provet går till kundens egen adress men bär leadets fot. Länken med
+    # leadets kod byts mot provlänken (granskningen 2026-12-06, M1): annars
+    # hade ett klick i kundens prov avregistrerat leadet. Ingen sändare lägger
+    # List-Unsubscribe på provet (bara utskicket till leadet bär det).
+    from ..config import get_settings
+    from .utskicksfot import med_provlank
+
+    body = med_provlank(body, get_settings().publik_bas_url)
+
     params = inspect.signature(provider.send).parameters
     har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     extra: dict = {}
@@ -202,4 +212,4 @@ async def skicka_provmejl(
             502, "Provmejlet kunde inte skickas just nu. Försök igen om en stund."
         ) from error
     logger.info("Provmejl skickat för %s (%s)", tenant_id, "utkast" if queue_item_id else "skickat mejl")
-    return {"till": adress, "saknar_fot": not har_fot(body)}
+    return {"till": adress, "saknar_fot": saknar_fot}
