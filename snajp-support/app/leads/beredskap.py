@@ -95,10 +95,14 @@ UTAN_KRAV: dict[tuple[str, str | None], str] = {
     ("arkiverad", None): "Leadet är arkiverat.",
     ("avslutad", None): "Leadet har avböjt eller bett att slippa.",
     ("sparrat_orgnr", None): "Kundens spärrlista, ett beslut om bolaget.",
+    # P10 (val 2): bolaget står i kundens uppladdade kundlista. Stoppet följer av
+    # listan, inte av en uppgift som saknas hos kunden (sammanslagningen, p10.md 3f).
+    ("kundlista", None): "Bolaget står i kundens kundlista: ett beslut om mottagaren.",
     # Regler som håller eller köar om utan att stoppa (send_guard.py, scheduler.py).
     ("5_leveransstopp", None): "För många studsar eller klagomål: skyddar avsändardomänen, Snajp ser över det.",
     ("6_granskningsko", None): "De första utskicken granskas av en människa: ett godkännande släpper dem.",
     ("begransning_okand", None): "Begränsningslistan gick inte att läsa just nu: mejlet prövas igen.",
+    ("kundlista_okand", None): "Kundlistan gick inte att läsa just nu: mejlet prövas igen.",
     # Regler som skrivs på köposten utan att vara en av de sex spärrarna
     # (scheduler._process_due_item, testlage.py, kalender/utskick.py).
     ("testlage_fore_lyft", None): "Utkastet skrevs i testläget: en människa läser det och säger ja på nytt.",
