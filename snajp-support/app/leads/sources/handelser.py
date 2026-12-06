@@ -111,6 +111,20 @@ class Kalla(Protocol):
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]: ...
 
 
+#: Utfallskoderna per källa (prospects.handelser_utfall, migration 204). Driftens skäl
+#: (avstangt, nyckel_saknas, kredit_slut, fel, raknare_fel) visas bara för plattformsadmin
+#: (lib/crm/drift.ts); kunden ser bara tidpunkten och om något hittades.
+UTFALL = ("traff", "inga", "hoppad", "ingen_sida", "tak", "avstangt", "nyckel_saknas", "kredit_slut", "fel", "raknare_fel")
+
+
+class Kallfel(RuntimeError):
+    """En källa som föll med ett känt skäl (en utfallskod, inte felets klass)."""
+
+    def __init__(self, utfall: str, text: str = "") -> None:
+        super().__init__(text or utfall)
+        self.utfall = utfall if utfall in UTFALL else "fel"
+
+
 def aktiv() -> bool:
     return os.environ.get("LEADS_HANDELSER") != ""
 
@@ -348,6 +362,8 @@ class Nyhetssokning:
         from .. import discovery
 
         svar = await discovery.sok_bolagsnyheter(str(bolag.get("company_name") or ""), bolag.get("ort"))
+        if isinstance(svar, dict) and svar.get("fel"):
+            raise Kallfel("fel", "sökningen kunde inte köra")
         traffar = (svar or {}).get("traffar") if isinstance(svar, dict) else None
         kallor = [k for k in ((svar or {}).get("kallor") if isinstance(svar, dict) else None) or [] if isinstance(k, str)]
         # Modellens påståenden prövas (M3, S1): datum, hela namnet som ord, och en adress
@@ -439,9 +455,23 @@ async def _ta_platser(storage: Any, tenant_id: str, kalla: Any, kontext: Any) ->
     return None
 
 
-async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[str, Any]) -> list[Handelse]:
-    """Källans händelser, ur cachen när den är färsk. Kastar aldrig: en källa som faller
-    ger inga händelser och fäller inte researchen.
+Utfall = dict[str, Any]
+
+
+def _utfall(kalla: str, kod: str, *, antal: int = 0, cache: bool = False) -> Utfall:
+    ut: Utfall = {"kalla": kalla, "utfall": kod}
+    if antal:
+        ut["antal"] = antal
+    if cache:
+        ut["cache"] = True
+    return ut
+
+
+async def _fran_kalla(
+    storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[str, Any]
+) -> tuple[list[Handelse], Utfall]:
+    """Källans händelser och utfallet (S5), ur cachen när den är färsk. Kastar aldrig: en
+    källa som faller ger inga händelser och fäller inte researchen.
 
     Ordningen: källans grind (brytare, nyckel) före cachen, så att en avslagen källa aldrig
     ger cachade händelser (S4); sedan cachen; sist, för en betald källa, taken per kund och
@@ -449,8 +479,10 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
     from .. import sidhamtning
 
     grind = getattr(kalla, "grind", None)
-    if grind is not None and await grind(storage, tenant_id):
-        return []
+    if grind is not None:
+        skal = await grind(storage, tenant_id)
+        if skal:
+            return [], _utfall(kalla.namn, skal)
     kontext = sidhamtning.aktuell()
     lager = storage if kontext and kontext.tenant_id == tenant_id else None
     nyckel = _cachenyckel(kalla.namn, bolag)
@@ -462,11 +494,16 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
             rad = None
         if rad and _farsk_rad(rad, kalla.namn):
             kontext.cachetraffar += 1
-            return _ur_cache(rad["innehall"]) if rad.get("innehall") else []
+            if not rad.get("innehall"):
+                kod = rad.get("fel") if rad.get("fel") in UTFALL else "fel"
+                return [], _utfall(kalla.namn, kod, cache=True)
+            ur = [h for h in _ur_cache(rad["innehall"]) if giltig(h)]
+            return ur, _utfall(kalla.namn, "traff" if ur else "inga", antal=len(ur), cache=True)
     if getattr(kalla, "betald", False):
-        if await _ta_platser(storage, tenant_id, kalla, kontext):
+        skal = await _ta_platser(storage, tenant_id, kalla, kontext)
+        if skal:
             # Inget cachas: bolaget frågas nästa gång taket tillåter.
-            return []
+            return [], _utfall(kalla.namn, skal)
         if kontext is not None:
             # Körningens liggare; utanför ScrapeGraphs tak (sidhamtning.UTANFOR_SCRAPEGRAPH).
             kontext.anrop[kalla.fas] = kontext.anrop.get(kalla.fas, 0) + 1
@@ -475,7 +512,7 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
         hittade = [h for h in await kalla.hamta(bolag) if giltig(h)]
     except Exception as e:  # noqa: BLE001
         logger.info("Händelsekällan %s föll för ett bolag: %s", kalla.namn, type(e).__name__)
-        hittade, fel = [], type(e).__name__
+        hittade, fel = [], getattr(e, "utfall", None) or "fel"
     if lager is not None:
         try:
             await lager.put_sidcache(
@@ -485,7 +522,9 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
             )
         except Exception:  # noqa: BLE001
             logger.exception("Händelsecachen gick inte att skriva (%s).", kalla.namn)
-    return hittade
+    if fel:
+        return [], _utfall(kalla.namn, fel)
+    return hittade, _utfall(kalla.namn, "traff" if hittade else "inga", antal=len(hittade))
 
 
 def _urval(handelser: list[Handelse]) -> list[Handelse]:
@@ -509,32 +548,54 @@ async def hamta_for_prospekt(
     material: str = "",
 ) -> list[dict[str, Any]]:
     """Hämtar, sparar och returnerar bolagets händelser (som dictar). Tom lista när modulen
-    är av eller inget hittades; då skrivs ingenting. `material` är researchens redan
-    hämtade sajttext, där Apify-adaptern letar efter bolagets LinkedIn-länk."""
+    är av (då skrivs ingenting) eller inget hittades.
+
+    Varje hämtning sparas (S5): listan skrivs över, också med en tom lista, så att en
+    händelse äldre än 180 dagar inte står kvar, och `handelser_utfall` bär tidpunkten och
+    utfallet per källa, även utan träff. `material` är researchens redan hämtade sajttext,
+    där Apify-adaptern letar efter bolagets LinkedIn-länk."""
     if not aktiv() or not prospekt.get("id"):
         return []
     bolag = {f: prospekt.get(f) for f in ("company_name", "orgnr", "ort", "website")}
     if not bolag["company_name"]:
         return []
-    hittade: list[Handelse] = []
-    for kalla in (Platsannonser(), Pressmeddelanden()):
-        hittade += await _fran_kalla(storage, tenant_id, kalla, bolag)
-    if not _urval(hittade):
-        hittade += await _fran_kalla(storage, tenant_id, Nyhetssokning(), bolag)
-    if not _urval(hittade):
-        # Inlägg på bolagets egen LinkedIn-sida via Apify (tillägg D), sist och bara
-        # när sajten länkar till sidan. Bakom kundens brytare, som är av (apify.saknas).
-        from . import apify
+    from . import apify
 
-        sida = apify.linkedin_sida(material)
+    hittade: list[Handelse] = []
+    utfall: list[Utfall] = []
+    for kalla in (Platsannonser(), Pressmeddelanden()):
+        funna, u = await _fran_kalla(storage, tenant_id, kalla, bolag)
+        hittade += funna
+        utfall.append(u)
+    if _urval(hittade):
+        utfall.append(_utfall(Nyhetssokning.namn, "hoppad"))
+    else:
+        funna, u = await _fran_kalla(storage, tenant_id, Nyhetssokning(), bolag)
+        hittade += funna
+        utfall.append(u)
+    # Inlägg på bolagets egen LinkedIn-sida via Apify (tillägg D), sist och bara när
+    # sajten länkar till sidan. Bakom kundens brytare, som är av (apify.saknas).
+    if _urval(hittade):
+        utfall.append(_utfall(apify.LinkedinInlagg.namn, "hoppad"))
+    else:
+        sida = apify.linkedin_sida(material, bolag)
         if sida:
-            hittade += await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida), bolag)
+            funna, u = await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida), bolag)
+            hittade += funna
+            utfall.append(u)
+        else:
+            utfall.append(_utfall(apify.LinkedinInlagg.namn, "ingen_sida"))
     valda = [h.som_dict() for h in _urval(hittade)]
-    if valda:
-        try:
-            await storage.spara_bedomning(tenant_id, str(prospekt["id"]), bedomning={"handelser": valda})
-        except Exception:  # noqa: BLE001 — t.ex. migration 204 inte körd: researchen får dem ändå
-            logger.exception("Händelserna gick inte att spara på prospektet.")
+    try:
+        await storage.spara_bedomning(
+            tenant_id, str(prospekt["id"]),
+            bedomning={
+                "handelser": valda,
+                "handelser_utfall": {"hamtad_at": datetime.now(timezone.utc).isoformat(), "kallor": utfall},
+            },
+        )
+    except Exception:  # noqa: BLE001 — t.ex. migration 204 inte körd: researchen får dem ändå
+        logger.exception("Händelserna gick inte att spara på prospektet.")
     return valda
 
 

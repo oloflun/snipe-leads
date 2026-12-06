@@ -56,9 +56,13 @@ FAS = "apify"
 
 Klient = Callable[[str, dict[str, str], dict[str, Any]], Awaitable[tuple[int, Any]]]
 
+#: En bolagssida: namnet är LinkedIns sidnamn (bokstäver, siffror, bindestreck) och slutar
+#: där adressen slutar. Ett namn med %-kodning eller punkter (en kodad väg, t.ex. till
+#: /in/) matchar inte alls (granskningen P9, småsak 2).
 _BOLAGSSIDA = re.compile(
-    r"https?://(?:[a-z]{2,3}\.)?(?:www\.)?linkedin\.com/company/([A-Za-z0-9\-_%.]+)", re.I
+    r"https?://(?:[a-z]{2,3}\.)?(?:www\.)?linkedin\.com/company/([A-Za-z0-9-]+)(?=[/?#\s\"'<>),;\]]|\.(?:\s|$)|$)", re.I
 )
+_TRANSLIT = str.maketrans({"å": "a", "ä": "a", "ö": "o", "é": "e", "ü": "u"})
 
 
 def nyckel() -> str:
@@ -81,14 +85,29 @@ async def saknas(storage: Any, tenant_id: str) -> list[str]:
     return ut
 
 
-def linkedin_sida(material: str | None) -> str | None:
+def _kompakt(text: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").casefold().translate(_TRANSLIT))
+
+
+def _liknar_bolaget(sidnamn: str, bolag: dict[str, Any]) -> bool:
+    """Liknar sidnamnet bolagets namn eller domän? En webbyrås sida i sajtens fot ("Byggd
+    av Byrån") gör det inte, och väljs aldrig (granskningen P9, småsak 3)."""
+    from ..tilltal import kortnamn
+
+    sida = _kompakt(sidnamn)
+    vard = (urlsplit(str(bolag.get("website") or "")).hostname or "").lower().removeprefix("www.")
+    kandidater = {_kompakt(kortnamn(bolag.get("company_name"))), _kompakt(vard.rsplit(".", 1)[0] if "." in vard else "")}
+    return any(len(k) >= 3 and len(sida) >= 3 and (k in sida or sida in k) for k in kandidater if k)
+
+
+def linkedin_sida(material: str | None, bolag: dict[str, Any]) -> str | None:
     """Bolagets LinkedIn-bolagssida ur sajtens redan hämtade material, eller None. Bara
-    `/company/<namn>`, och bara när sajten länkar till EN sådan sida (en koncern som länkar
-    till flera väljer ingen)."""
+    `/company/<namn>`, bara en sida vars namn liknar bolagets namn eller domän, och bara
+    när det är EN sådan sida (en koncern som länkar till flera väljer ingen)."""
     if not material:
         return None
-    namn = {m.group(1).rstrip(".").lower() for m in _BOLAGSSIDA.finditer(material)}
-    namn.discard("")
+    namn = {m.group(1).lower() for m in _BOLAGSSIDA.finditer(material)}
+    namn = {n for n in namn if n and _liknar_bolaget(n, bolag)}
     if len(namn) != 1:
         return None
     return f"https://www.linkedin.com/company/{namn.pop()}/"
@@ -198,8 +217,10 @@ class LinkedinInlagg:
         status, svar = await (self.klient or _natet)(url, huvuden, kropp)
         if status not in (200, 201):
             # 402 (planens gräns), 408 (tidsgränsen), 429: inget sparas.
+            from .handelser import Kallfel
+
             logger.info("Apify svarade %s för ett bolag.", status)
-            raise RuntimeError(f"Apify {status}")
+            raise Kallfel("kredit_slut" if status == 402 else "fel", f"Apify {status}")
         return tolka(svar, idag=self.idag)
 
 

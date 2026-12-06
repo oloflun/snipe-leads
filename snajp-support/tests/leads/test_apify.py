@@ -79,14 +79,34 @@ async def _kund(storage, *, pa: bool = True) -> str:
 
 
 def test_bolagssidan_hittas_i_sajtens_material_och_bara_en():
-    assert apify.linkedin_sida(MATERIAL) == SIDA
-    assert apify.linkedin_sida("se https://se.linkedin.com/company/Exempelbolaget/about") == SIDA
+    assert apify.linkedin_sida(MATERIAL, BOLAG) == SIDA
+    assert apify.linkedin_sida("se https://se.linkedin.com/company/Exempelbolaget/about", BOLAG) == SIDA
+    assert apify.linkedin_sida("Följ oss på https://www.linkedin.com/company/exempelbolaget.", BOLAG) == SIDA
     # En personprofil, en skola eller en visningssida är ingen bolagssida.
-    for annat in ("https://www.linkedin.com/in/kim-exempel", "https://www.linkedin.com/school/x",
-                  "https://www.linkedin.com/showcase/x", "ingen länk alls", ""):
-        assert apify.linkedin_sida(annat) is None
-    # En koncern som länkar till två bolagssidor: ingen väljs.
-    assert apify.linkedin_sida(MATERIAL + " https://www.linkedin.com/company/dotterbolaget") is None
+    for annat in ("https://www.linkedin.com/in/kim-exempel", "https://www.linkedin.com/school/exempelbolaget",
+                  "https://www.linkedin.com/showcase/exempelbolaget", "ingen länk alls", ""):
+        assert apify.linkedin_sida(annat, BOLAG) is None
+    # En koncern som länkar till två bolagssidor som båda liknar bolaget: ingen väljs.
+    assert apify.linkedin_sida(MATERIAL + " https://www.linkedin.com/company/exempelbolaget-norr", BOLAG) is None
+
+
+def test_bolagssidans_namn_utan_kodning_eller_punkter():
+    """Småsak 2: en %-kodad väg (till /in/) följer aldrig med till skraparen."""
+    for kodad in ("https://www.linkedin.com/company/exempelbolaget%2F..%2F..%2Fin%2Fanna-svensson",
+                  "https://www.linkedin.com/company/exempelbolaget.x/in/anna"):
+        assert apify.linkedin_sida(f"Följ oss {kodad}", BOLAG) is None
+
+
+def test_en_webbyras_sida_i_foten_valjs_inte():
+    """Småsak 3: sidan ska likna bolagets namn eller domän."""
+    material = "# Exempelbolaget\nVi bygger hus.\n\nWebbplats av Byrån – https://www.linkedin.com/company/byran-webbdesign"
+    assert apify.linkedin_sida(material, BOLAG) is None
+    assert apify.linkedin_sida(material + " https://www.linkedin.com/company/exempelbolaget-ab", BOLAG) == (
+        "https://www.linkedin.com/company/exempelbolaget-ab/"
+    )
+    # Domänen räcker när namnet skiljer sig: "Exempelbolaget AB" på bygg-exempel.test.
+    assert apify.linkedin_sida("https://www.linkedin.com/company/bygg-exempel",
+                               {**BOLAG, "website": "https://www.bygg-exempel.test"}) == "https://www.linkedin.com/company/bygg-exempel/"
 
 
 def test_anropet_har_tak_och_ber_bara_om_bolagssidans_inlagg():
@@ -330,3 +350,7 @@ async def test_ett_fel_hos_apify_faller_inte_kedjan(fria_tomma, klient):
     p = await _prospekt(storage, tid)
     sidhamtning.starta(storage, tid, tak=6)
     assert await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL) == []
+    # Utfallet bär koden, aldrig felets klass eller svarets text (S5).
+    utfall = (await storage.get_prospect(tid, p["id"]))["handelser_utfall"]
+    assert utfall["kallor"][-1] == {"kalla": "apify", "utfall": "kredit_slut"}
+    assert "RuntimeError" not in str(utfall) and "platform" not in str(utfall)

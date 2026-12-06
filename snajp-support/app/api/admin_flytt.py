@@ -140,15 +140,15 @@ _PROSPEKTFALT = (
     # Kontaktens källa (migration 203, P12): foten byggs om vid godkännandet i
     # main ur den, så den följer leadet (granskningen 2026-12-06, K1).
     "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url",
-    # Händelserna (migration 204, P9): sparas med bedömningen.
-    "handelser",
+    # Händelserna och hämtningens utfall (migration 204, P9): sparas med bedömningen.
+    "handelser", "handelser_utfall",
 )
 
 #: Fälten som sätts med update_prospect efter create_prospect (de är inga
 #: profilfält), och som kräver migration 203 i main.
 _KONTAKTKALLFALT = ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
 #: Fälten som inte går i create_prospects profil.
-_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", "handelser", *_KONTAKTKALLFALT)
+_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", "handelser", "handelser_utfall", *_KONTAKTKALLFALT)
 
 
 #: Listradens fält i en flytt. Samma kund i båda miljöerna, så
@@ -562,11 +562,14 @@ async def _importera_utkast(storage, tenant_id: str, prospect_id: str, utkast: A
 
 
 async def _bedomningen(storage, p: dict[str, Any]) -> dict[str, Any]:
-    """Bedömningens fält ur paketet. Händelserna (migration 204) tas bara med när main
-    har kolumnen; utan den hade hela leadet fallit, och händelserna går att hämta om."""
+    """Bedömningens fält ur paketet. Händelserna och hämtningens utfall (migration 204)
+    tas bara med när main har kolumnerna; utan dem hade hela leadet fallit. Då följer de
+    inte med: researchen körs inte om i main, så leadet står där som "inte hämtat" tills
+    det researchas igen. Kolumnprovet minns svaret (har_prospektkolumn)."""
     bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
-    if "handelser" in bedomning and not await storage.har_prospektkolumn("handelser"):
-        del bedomning["handelser"]
+    for falt in ("handelser", "handelser_utfall"):
+        if falt in bedomning and not await storage.har_prospektkolumn(falt):
+            del bedomning[falt]
     return bedomning
 
 

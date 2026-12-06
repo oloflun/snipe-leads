@@ -1921,5 +1921,6 @@ async def sok_bolagsnyheter(company_name: str, geografi: str | None = None) -> d
     try:
         text, kallor = await _gemini_med_sokning(prompt, med_kallor=True)
     except DiscoveryError:
-        return {"traffar": [], "kallor": []}
+        # "fel": sökningen kunde inte köra (nyckel, kvot, tid), till skillnad från inga träffar.
+        return {"traffar": [], "kallor": [], "fel": True}
     return {"traffar": [r for r in _plocka_json(text) if isinstance(r, dict)], "kallor": list(kallor)}

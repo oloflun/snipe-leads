@@ -583,6 +583,95 @@ async def test_researchens_post_bär_sidoanropens_tokens(pa, sok_pa, natet, _llm
     assert korningar[0]["tokens_out"] - bas["tokens_out"] == 30
 
 
+# -- Följa flödet: utfallet sparas (S5) ---------------------------------------
+
+
+def _koder(utfall):
+    return [(k["kalla"], k["utfall"]) for k in utfall["kallor"]]
+
+
+@pytest.mark.anyio
+async def test_en_hämtning_utan_träff_sparas_med_utfall_per_källa(pa, natet):
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    assert (await storage.get_prospect(tid, p["id"])).get("handelser_utfall") is None  # aldrig hämtat
+    sidhamtning.starta(storage, tid)
+    assert await handelser.hamta_for_prospekt(storage, tid, p, material="x") == []
+    sparad = await storage.get_prospect(tid, p["id"])
+    assert sparad["handelser"] == []
+    assert _koder(sparad["handelser_utfall"]) == [
+        ("jobtech", "inga"), ("mynewsdesk", "inga"), ("nyhetssokning", "avstangt"), ("apify", "ingen_sida"),
+    ]
+    hamtad = datetime.fromisoformat(sparad["handelser_utfall"]["hamtad_at"])
+    assert datetime.now(timezone.utc) - hamtad < timedelta(minutes=1)
+
+
+@pytest.mark.anyio
+async def test_träff_hoppar_över_de_dyrare_källorna_och_räknas(pa, sok_pa, natet):
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons(), _annons("Lagerarbetare", url="https://arbetsformedlingen.se/platsbanken/annonser/2")]}
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    utfall = (await storage.get_prospect(tid, p["id"]))["handelser_utfall"]
+    assert utfall["kallor"][0] == {"kalla": "jobtech", "utfall": "traff", "antal": 2}
+    assert _koder(utfall)[2:] == [("nyhetssokning", "hoppad"), ("apify", "hoppad")]
+
+
+@pytest.mark.anyio
+async def test_en_ny_hämtning_skriver_över_de_gamla_händelserna(pa, natet):
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons("Säljare", dagar=170)]}
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    assert [h["rubrik"] for h in (await storage.get_prospect(tid, p["id"]))["handelser"]] == ["Säljare"]
+    svar["json"] = {"hits": []}
+    assert await handelser.hamta_for_prospekt(storage, tid, p) == []
+    assert (await storage.get_prospect(tid, p["id"]))["handelser"] == []
+
+
+@pytest.mark.anyio
+async def test_en_källa_som_faller_ger_en_kod_och_cachas_som_fel(pa, natet):
+    logg, svar = natet
+    svar["json"] = RuntimeError("JobTech svarade inte: hemlig detalj")
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    sidhamtning.starta(storage, tid)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    utfall = (await storage.get_prospect(tid, p["id"]))["handelser_utfall"]
+    assert utfall["kallor"][0] == {"kalla": "jobtech", "utfall": "fel"}
+    assert "RuntimeError" not in str(utfall) and "hemlig" not in str(utfall)
+    fore = len(logg)
+    sidhamtning.starta(storage, tid)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    assert len([r for r in logg[fore:] if r[0] == "json"]) == 0  # felet cachat ett dygn
+    assert (await storage.get_prospect(tid, p["id"]))["handelser_utfall"]["kallor"][0] == {
+        "kalla": "jobtech", "utfall": "fel", "cache": True,
+    }
+
+
+@pytest.mark.anyio
+async def test_taket_syns_i_utfallet(pa, sok_pa, natet, monkeypatch):
+    monkeypatch.setattr(handelser.Nyhetssokning, "tak_per_dygn", 0)
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    assert ("nyhetssokning", "tak") in _koder((await storage.get_prospect(tid, p["id"]))["handelser_utfall"])
+
+
+@pytest.mark.anyio
+async def test_sökningen_som_inte_kunde_köra_är_ett_fel_inte_inga_träffar(pa, sok_pa, natet, monkeypatch):
+    async def faller(company_name, geografi=None):
+        return {"traffar": [], "kallor": [], "fel": True}
+
+    monkeypatch.setattr("app.leads.discovery.sok_bolagsnyheter", faller)
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+    await handelser.hamta_for_prospekt(storage, tid, p)
+    assert ("nyhetssokning", "fel") in _koder((await storage.get_prospect(tid, p["id"]))["handelser_utfall"])
+
+
 # -- Lagringen och migrationen ------------------------------------------------
 
 
@@ -605,6 +694,8 @@ def test_migration_204_lägger_listan_på_prospekten():
     sql = "\n".join(r for r in fil.read_text(encoding="utf-8").splitlines() if not r.lstrip().startswith("--")).lower()
     assert "alter table public.prospects add column if not exists handelser jsonb;" in sql
     assert "jsonb_typeof(handelser) = 'array'" in sql
+    assert "alter table public.prospects add column if not exists handelser_utfall jsonb;" in sql
+    assert "jsonb_typeof(handelser_utfall) = 'object'" in sql
     assert "create table" not in sql
 
 
@@ -729,7 +820,9 @@ async def test_handelserna_foljer_med_flytten_till_main(pa, natet):
     main = MemoryStorage()
     mtid = (await main.list_tenants())[0]["id"]
     ut = await admin_flytt._importera_prospekt(main, mtid, post, "development")
-    assert (await main.get_prospect(mtid, str(ut["id"])))["handelser"][0]["typ"] == "platsannons"
+    flyttad = await main.get_prospect(mtid, str(ut["id"]))
+    assert flyttad["handelser"][0]["typ"] == "platsannons"
+    assert flyttad["handelser_utfall"]["kallor"][0]["kalla"] == "jobtech"
 
 
 @pytest.mark.anyio
@@ -745,10 +838,11 @@ async def test_main_utan_migration_204_tar_leadet_utan_handelserna(pa, natet, mo
     main = MemoryStorage()
 
     async def utan_204(namn):
-        return namn != "handelser"
+        return namn not in ("handelser", "handelser_utfall")
 
     monkeypatch.setattr(main, "har_prospektkolumn", utan_204)
     mtid = (await main.list_tenants())[0]["id"]
     ut = await admin_flytt._importera_prospekt(main, mtid, post, "development")
     assert ut["resultat"] == "importerad"
-    assert not (await main.get_prospect(mtid, str(ut["id"]))).get("handelser")
+    flyttad = await main.get_prospect(mtid, str(ut["id"]))
+    assert not flyttad.get("handelser") and not flyttad.get("handelser_utfall")
