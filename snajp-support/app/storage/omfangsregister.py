@@ -121,7 +121,9 @@ OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     "markera_leverans": "Leveransens kvitto från mejlleverantören; ingen begäran.",
     "spara_kontaktspar": "Efterkontrollens svep och körningens nya prospekt (motorn), och flytten till main "
     "(plattformsadmin); ingen begärans id.",
-    "sakra_svarskod": "Sändaren (scheduler.py via avsandare.valj) sätter svarskoden på tråden den skickar på; ingen begäran.",
+    "sakra_svarskod": "Avsändarvalet med tråden (avsandarens_sparr): sändaren och köläggningen utan begäran, och "
+    "Godkänn och skicka i begäran, där tråden kommer ur köposten som get_send_queue_item (filtrerad) gett. "
+    "Koden sätts en gång per tråd och lämnar aldrig svaret.",
     "mark_outreach_message_sent": "Sändaren märker ett skickat meddelande; ingen begäran.",
     "queue_outreach_message": "Iris och flytten köar utkast på en tråd de själva hämtat; ingen begärans id.",
     "tilldela_erbjudande": "Utkastmotorn tilldelar trådens erbjudande; ingen begäran.",
