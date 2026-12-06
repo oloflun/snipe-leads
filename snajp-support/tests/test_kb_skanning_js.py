@@ -102,7 +102,7 @@ async def test_en_tunn_sida_hamtas_med_javascript_och_far_text():
     assert lasare.anrop == [f"{SAJT}/tjanster/t0"]
     assert resultat["js"] == {
         "lage": "oppet", "behovde": [f"{SAJT}/tjanster/t0"], "hamtade": [f"{SAJT}/tjanster/t0"],
-        "ej_hamtade": [], "anrop": 1,
+        "ej_hamtade": [], "anrop": 1, "misslyckade": 0,
     }
     assert resultat["sidor"] == 2 and resultat["lasbara_sidor"] == 2
 
@@ -166,7 +166,9 @@ async def test_utan_tunna_sidor_gar_inget_anrop_ut_och_laget_ar_oppet():
     lasare = Lasare()
     resultat = await _skanna(_sajt(0), js_lasare=lasare)
     assert lasare.anrop == []
-    assert resultat["js"] == {"lage": "oppet", "behovde": [], "hamtade": [], "ej_hamtade": [], "anrop": 0}
+    assert resultat["js"] == {
+        "lage": "oppet", "behovde": [], "hamtade": [], "ej_hamtade": [], "anrop": 0, "misslyckade": 0,
+    }
 
 
 @pytest.mark.anyio
@@ -181,6 +183,54 @@ async def test_en_lasare_som_inte_ger_text_lamnar_sidan_som_ej_hamtad():
     resultat = await _skanna(_sajt(1), js_lasare=lasare)
     js = resultat["js"]
     assert lasare.anrop and js["hamtade"] == [] and js["ej_hamtade"] == [f"{SAJT}/tjanster/t0"] and js["lage"] == "oppet"
+
+
+@pytest.mark.anyio
+async def test_faller_varje_anrop_star_laget_inte_som_oppet_och_reserven_ger_upp():
+    """Granskningen 2026-12-05: med en ogiltig nyckel föll varje anrop, och
+    läget stod ändå som `oppet`. Nu säger läget `fel`, och efter två anrop i
+    följd som faller prövas inga fler."""
+    lasare = Lasare(text=None)
+    js = (await _skanna(_sajt(4), js_lasare=lasare))["js"]
+    assert len(lasare.anrop) == ks.JS_FEL_I_RAD == 2
+    assert js["lage"] == "fel" and js["anrop"] == 2 and js["misslyckade"] == 2
+    assert js["hamtade"] == [] and len(js["ej_hamtade"]) == 4
+    # Ett enda anrop som faller räcker när det var det enda.
+    ett = (await _skanna(_sajt(1), js_lasare=Lasare(text=None)))["js"]
+    assert ett["lage"] == "fel" and ett["anrop"] == 1 and ett["misslyckade"] == 1
+
+
+@pytest.mark.anyio
+async def test_en_lasare_som_kastar_raknas_som_ett_anrop_som_foll():
+    class Trasig(Lasare):
+        async def las(self, url: str):
+            self.anrop.append(url)
+            raise RuntimeError("tjänsten svarar inte")
+
+    js = (await _skanna(_sajt(3), js_lasare=Trasig()))["js"]
+    assert js["lage"] == "fel" and js["anrop"] == 2 and js["misslyckade"] == 2 and len(js["ej_hamtade"]) == 3
+
+
+@pytest.mark.anyio
+async def test_ett_anrop_som_faller_mellan_tva_som_gar_stanger_inte_reserven():
+    class Vacklar(Lasare):
+        async def las(self, url: str):
+            self.anrop.append(url)
+            return (None, None) if len(self.anrop) == 2 else (self.text, None)
+
+    lasare = Vacklar()
+    js = (await _skanna(_sajt(3), js_lasare=lasare))["js"]
+    assert len(lasare.anrop) == 3 and js["lage"] == "oppet"
+    assert len(js["hamtade"]) == 2 and js["misslyckade"] == 1 and len(js["ej_hamtade"]) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("skal", ["raknare_fel", "avstangt", "tak"])
+async def test_ett_lage_anroparen_redan_avgjort_stanger_reserven_utan_anrop(skal):
+    lasare = Lasare()
+    js = (await _skanna(_sajt(2), js_lasare=lasare, js_stangt=skal))["js"]
+    assert lasare.anrop == [] and js["lage"] == skal and js["anrop"] == 0 and len(js["ej_hamtade"]) == 2
+    assert skal in ks.JS_LAGEN
 
 
 def test_standardlasaren_ar_stangd_utan_nyckel_och_nar_den_stangts_av(monkeypatch):

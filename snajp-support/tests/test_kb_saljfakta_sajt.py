@@ -187,7 +187,9 @@ async def test_urvalet_hamtar_tjanster_priser_och_kundcase_och_aldrig_inloggning
     assert max(plats[_u("/tjanster")], plats[_u("/priser")]) < plats[_u("/om-oss")]
     assert plats[_u("/om-oss")] < min(plats[_u("/vanliga-fragor")], plats[_u("/villkor")])
     assert _u("/login") not in hamtare.hamtade, "robots.txt förbjuder /login"
-    assert resultat["js"] == {"lage": "oppet", "behovde": [], "hamtade": [], "ej_hamtade": [], "anrop": 0}
+    assert resultat["js"] == {
+        "lage": "oppet", "behovde": [], "hamtade": [], "ej_hamtade": [], "anrop": 0, "misslyckade": 0,
+    }
 
 
 @pytest.mark.anyio

@@ -2174,7 +2174,15 @@ KB_JS_PER_DYGN = 20
 #: Lägena reserven kan stå i. `oppet`: den fick gå. De övriga är stängda lägen
 #: (samma ord som efterkontrollen i P8): inget anrop går ut, och svaret säger
 #: vilka sidor som behövde JavaScript men inte fick det.
-JS_LAGEN = ("oppet", "avstangt", "nyckel_saknas", "kredit_slut", "tak")
+#:
+#: Två lägen kom till efter granskningen 2026-12-05. `fel`: anropen gick ut men
+#: föll (en ogiltig nyckel, tjänsten nere); efter JS_FEL_I_RAD i följd prövas
+#: inga fler. Före det stod läget som `oppet` fast ingen sida lästes.
+#: `raknare_fel`: dygnstaket gick inte att räkna, och då går inget anrop ut;
+#: före det visades det som `tak`, som om kunden hade förbrukat sin andel.
+JS_LAGEN = ("oppet", "avstangt", "nyckel_saknas", "kredit_slut", "tak", "fel", "raknare_fel")
+#: Så många anrop i följd får falla innan reserven ger upp för hämtningen.
+JS_FEL_I_RAD = 2
 
 
 class JsLasare(Protocol):
@@ -2217,22 +2225,35 @@ class SidhamtningJs:
         return text, None
 
 
-async def hamta_tunna_med_js(sidor: list[Sida], lasare: JsLasare | None, tak: int = KB_JS_PER_SKANNING) -> dict:
+async def hamta_tunna_med_js(
+    sidor: list[Sida], lasare: JsLasare | None, tak: int = KB_JS_PER_SKANNING, *, stangt: str | None = None
+) -> dict:
     """Hämtar de tunna sidorna en gång till med JavaScript, i den ordning de
     hämtades (bäst först), högst `tak` stycken. Ändrar sidorna på plats.
 
     Svaret är det kunden och gränssnittet ser: läget, sidorna som behövde
-    JavaScript, de som fick det och de som inte fick det, och antalet anrop
-    som gick ut (det som räknas mot dygnstaket, också när ett anrop inte gav text).
+    JavaScript, de som fick det och de som inte fick det, antalet anrop som
+    gick ut (det som räknas mot dygnstaket, också när ett anrop inte gav
+    text) och hur många av dem som föll (`misslyckade`).
+
+    `stangt` är ett stängt läge anroparen redan har avgjort (`raknare_fel`
+    när dygnstaket inte gick att räkna, `avstangt` för demon): då går inget
+    anrop ut, vad läsaren än säger.
     """
     import logging
 
     behovde = [s for s in sidor if s.tunn]
-    js: dict = {"lage": "oppet", "behovde": [s.url for s in behovde], "hamtade": [], "ej_hamtade": [], "anrop": 0}
+    js: dict = {
+        "lage": "oppet", "behovde": [s.url for s in behovde], "hamtade": [], "ej_hamtade": [],
+        "anrop": 0, "misslyckade": 0,
+    }
     if not behovde:
         return js
-    lage = "avstangt" if lasare is None else lasare.stangt()
+    lage = stangt if stangt in JS_LAGEN and stangt != "oppet" else None
+    if lage is None:
+        lage = "avstangt" if lasare is None else lasare.stangt()
     kvar = max(0, min(tak, KB_JS_PER_SKANNING))
+    fel_i_rad = 0
     for sida in behovde:
         if lage is None and kvar <= 0:
             lage = "tak"
@@ -2241,20 +2262,33 @@ async def hamta_tunna_med_js(sidor: list[Sida], lasare: JsLasare | None, tak: in
             continue
         kvar -= 1
         js["anrop"] += 1
+        fall = False
         try:
             text, skal = await lasare.las(sida.url)
         except Exception:  # noqa: BLE001 — en läsare som faller får inte fälla hämtningen
             logging.getLogger(__name__).exception("JavaScript-läsaren föll för %s", sida.url)
-            text, skal = None, None
+            text, skal, fall = None, None, True
         if skal:
             lage = skal if skal in JS_LAGEN else "kredit_slut"
             js["ej_hamtade"].append(sida.url)
             continue
+        if text is None or fall:
+            # Anropet gav inget svar alls (ogiltig nyckel, tjänsten nere). Ett
+            # svar med för lite text är något annat: då lästes sidan.
+            js["misslyckade"] += 1
+            fel_i_rad += 1
+            js["ej_hamtade"].append(sida.url)
+            if fel_i_rad >= JS_FEL_I_RAD:
+                lage = "fel"
+            continue
+        fel_i_rad = 0
         if len(markdown_till_text(text or "")) < TUNN_TEXT:
             js["ej_hamtade"].append(sida.url)
             continue
         satt_js_text(sida, text or "")
         js["hamtade"].append(sida.url)
+    if lage is None and js["anrop"] and js["misslyckade"] == js["anrop"]:
+        lage = "fel"  # varje anrop föll: reserven gick aldrig
     js["lage"] = lage or "oppet"
     return js
 
@@ -2308,6 +2342,7 @@ async def skanna(
     bara_adresser: bool = False,
     pa_forlopp: Callable[[dict], None] | None = None,
     max_sekunder: float | None = HAMTNING_MAX_SEKUNDER,
+    js_stangt: str | None = None,
 ) -> dict:
     """Genomsök kundens sajt och skriv artikelutkast. Sparar ingenting.
 
@@ -2316,7 +2351,8 @@ async def skanna(
 
     `js_lasare` är JavaScript-reserven: tunna sidor hämtas en gång till genom
     den, högst `js_tak` stycken. Utan läsare är reserven avstängd. Läget står
-    i svaret (`js`), också när inget anrop gick ut.
+    i svaret (`js`), också när inget anrop gick ut. `js_stangt` är ett stängt
+    läge anroparen redan avgjort (se `hamta_tunna_med_js`).
 
     `profiler` väljer urvalet av sidor och vad modellen lämnar: supportutkast
     (`artiklar`, som förut), säljfakta (`salj`) eller båda. `produkter` är
@@ -2377,7 +2413,7 @@ async def skanna(
             genomsokning.ej_hamtade = tillagda.ej_hamtade + genomsokning.ej_hamtade
     if any(s.tunn for s in genomsokning.sidor):
         forlopp("javascript", sidor=len(genomsokning.sidor))
-    js = await hamta_tunna_med_js(genomsokning.sidor, js_lasare, js_tak)
+    js = await hamta_tunna_med_js(genomsokning.sidor, js_lasare, js_tak, stangt=js_stangt)
     lasbara = [s for s in genomsokning.sidor if len(s.text) >= 40]
     forlopp("tar_ut", sidor=len(genomsokning.sidor))
     utkast = (
