@@ -401,3 +401,18 @@ test("en domän med å, ä eller ö går igenom som punycode", () => {
   assert.equal(fel.doman, undefined);
   assert.ok(domanfel({ doman: "inte en domän", lokaldel: "hej", svar: "svar@bolaget.se" }).doman);
 });
+
+// Bildfynd B2 (granskningen av P2 2026-12-05): rubriken i rutan bar en orange
+// fokusram på mobil i en bild men inte i en annan. Bilden med ram togs 10.17,
+// före regeln i crm.css (steg 9, 13.07); bilden utan ram efter. Rubriken får
+// fokus av koden för skärmläsare och ska aldrig rita ramen. Uppmätt
+// 2026-12-06: fokuserad H2, :focus-visible, outline none, i 390 och 1440.
+test("rutans rubrik fokuseras utan att rita en ram", () => {
+  const css = readFileSync(new URL("../../components/crm/app/crm.css", import.meta.url), "utf8");
+  const regel = css.match(/\.crm-mejlvalsruta \[tabindex="-1"\]:focus-visible\s*\{([^}]*)\}/);
+  assert.ok(regel, "regeln för rutans rubrik saknas i crm.css");
+  assert.match(regel[1], /outline:\s*none/);
+  assert.match(regel[1], /box-shadow:\s*none/);
+  const ruta = readFileSync(new URL("../../components/crm/app/mejl/ValjMejlvag.tsx", import.meta.url), "utf8");
+  assert.match(ruta, /<Dialog isOpen[\s\S]{0,200}?className="crm-mejlvalsruta"/);
+});
