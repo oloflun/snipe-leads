@@ -7,6 +7,94 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-05 — P1 Redo att skicka: valen i bygget och rättningarna efter granskningen (agentens val, Antons plan)
+
+Planen 2026-12-04 (P1) säger målet: en kund med bara Leads går från onboarding till första
+godkända utskick utan att Snajp gör något för hand. Buddy hade kört Iris och fått utkast, men
+varje mejl till en namngiven person stoppades av policylänken, och fältet fanns bara i adminens
+kundregister. Stegen står i `docs/plan-buddy/p1.md`. Det här är valen agenten gjorde där planen
+inte sa något, först i bygget och sedan i rättningsrundan efter den oberoende granskningen samma
+dag. Inget av dem är prövat av Anton. Alla går att ändra.
+
+**Valen i bygget (p1.md, Agentens val):**
+
+- **Kunden fyller själv i företagsnamn, org.nr, postadress och policylänk** under Inställningar ›
+  Företaget (`PUT /api/kunduppgifter`). Skäl: sändspärren stoppade utskick på fält kunden inte
+  kunde nå. Skrivningen går utan tenantkontext med tenant-id ur nyckeln och tar bara de fyra
+  fälten: en tenantpolicy för skrivning på `ss_customer_details` hade släppt in alla kolumner,
+  också `avtal_signerat` som avtalsgrinden läser.
+- **Beredskapen påstår aldrig mer än spärrarna gör.** Ett krav "stoppar" bara det sändspärren
+  faktiskt stoppar. Ett platshållarnamn räknas som ouppfyllt men stoppar inte, eftersom regel 1
+  släpper det. Varje stoppande regel står i `SPARR_KRAV` eller `UTAN_KRAV` (INV-SPARR-001), så att
+  ytan kan peka på fältet som åtgärdar stoppet.
+- **Postadressen vid onboarding tas från faktureringsadressen**, eftersom formuläret bara frågar
+  efter den. Kunden ändrar den under Företaget.
+- **Policylänken letas upp på kundens webbplats** vid uppstarten och fyller bara ett tomt fält.
+  Sökningen väntas in (högst nio sekunder) så att Kom igång visar utfallet direkt, och den fäller
+  aldrig onboardingen.
+- **Kom igång stannar för Leads tills inget krav stoppar utskick**, i stället för att försvinna
+  vid första körningen. Annars försvann guiden innan kunden kunnat godkänna något.
+- **Godkänn stängs bara för krav som stoppar just det mejlet**, och beredskapen tar köpostens id
+  (`?ko=`), inte mottagarens adress: en mejladress i en URL hamnar i loggar och historik.
+- **Integritetspolicy är inte märkt Valfritt.** Villkoret står först i beskrivningen: krävs för
+  mejl till namngivna personer. Valfritt står bara på org.nr och postadress, som aldrig stoppar
+  något (Antons beslut 2026-10-10).
+- **Företagsnamnet och arbetsytans namn är två fält**, utan synk. Fältets beskrivning säger att
+  mottagaren ser företagsnamnet och att arbetsytans namn bara syns för kunden.
+- **Två kort i bredd under Företaget först från 1360 px.** Smalare än så klämdes Arbetsytans
+  värden till en bokstav per rad.
+
+**Rättningarna efter granskningen (samma dag, en commit per fynd):**
+
+- **Sökningen väljer bara kundens egen policy.** Granskaren visade att Googles policy via en
+  reCAPTCHA-länk blev kundens. Ordningen är nu länkar på kundens egen domän, sedan några vanliga
+  sökvägar där, och sist en länk till en annan värd, aldrig en känd plattform (Google, Shopify,
+  sociala medier). Varje kandidat hämtas, och sidan måste själv heta integritetspolicy i titel
+  eller rubrik; "GDPR" och "sekretess" räcker bara som hel rubrik. Hellre ingen träff än fel
+  länk. Skäl: en felaktig policylänk i varje mejl är värre än ingen, för då tror både kunden och
+  spärren att kravet är uppfyllt.
+- **En hittad länk märks och visas som hittad** ("Hittad på er webbplats. Kontrollera att den
+  stämmer och spara.") tills kunden själv sparat. Det krävde en migration (187,
+  `policy_url_kalla`), mot bygget som valde att klara sig utan. Skäl: kunden ansvarar för länken
+  och ska veta att ingen människa valt den.
+- **Ett företagsnamn kunden själv sparat skrivs aldrig över** när en ny nyckel utfärdas, och
+  räknas aldrig som platshållare (migration 187, `namn_fran_kund`). Platshållare är bara
+  uppstartens exakta standardnamn: "Ny kund" och ett namn som slutar på " workspace" med gement
+  w. Skäl: "Nordic Workspace" och "Malmö Workspace" är bolagsnamn, och granskaren visade att
+  kundens namn återställdes till arbetsytans.
+- **Policysökningen har tak:** fem sökningar per kund och timme, en i taget per kund, högst fyra
+  samtidigt i en egen trådpool, 7,5 sekunder totalt och 1 MB per svar. Demonyckeln får aldrig
+  skriva kunduppgifter. Skäl: vägen hämtar sidor på nätet på en inloggad kunds begäran, och en
+  trög sajt höll förut trådar i den delade poolen också efter att svaret gått. Skyddet mot
+  interna adresser står kvar och prövas.
+- **Beredskapen och spärren delar ett predikat för policylänken.** En länk utan https stod som
+  uppfylld medan spärren stoppade varje mejl. Nu byggs fotens rad och prövas med spärrens eget
+  mönster, och adminens väg normaliserar länken som kundens.
+- **Fälten tar bara det som hör hemma i en fot.** Inga styrtecken, postadressen är en adress och
+  inte en länk, policylänken är en webbadress med domännamn (ingen IP-adress, inget
+  användarnamn i adressen). Skäl: texten hamnar ordagrant i mejl till tredje man.
+- **Postadressen kunden satt skrivs inte över när provperioden startar**, och en kund som började
+  med Testa först får policysökningen då.
+- **Sändspärrarnas skäl finns på engelska** och visas på gränssnittets språk. Den gamla listans
+  tillägg "Fyll i … i kundregistret" är borta: spärrens text säger själv var fältet finns.
+- **`scripts/fyll_policylank.py` skriver bara det torrkörningen visade.** Faktureringsmejlets
+  domän är borta som källa (fakturan går ofta till en byrå eller ett moderbolag). Torrkörningen
+  sparar fynden i en fil som `--apply` läser inom ett dygn, ingen anslutning står öppen under
+  sökningen, och varje skriven kund får en plattformshändelse. Skriptet är inte kört mot någon
+  miljö.
+
+**Öppet för Anton:** varje roll utom läsrollen kan ändra företagsnamnet och policylänken. P11
+begränsar det till ägare och admin. Frågan om det ska göras tidigare står i `docs/plan-buddy/p1.md`.
+
+**Släppvillkor:** migration 187 ska vara körd före koden. `spara_kunduppgifter` skriver
+`namn_fran_kund` och `policy_url_kalla` och faller utan kolumnerna; läsningarna tål att de saknas.
+Databastestet `tests/db/test_kunduppgifter_db.py` går bara i CI (ingen Postgres lokalt).
+
+**I koden:** `snajp-support/app/leads/beredskap.py`, `policylank.py`, `kunduppgifter.py`,
+`send_guard.py`, `utskicksfot.py`, `api/beredskap.py`, `db/migrations/20261205150000_187_kunduppgifternas_ursprung.sql`,
+`components/crm/app/installningar/UtskicksuppgifterKort.tsx`, `components/crm/app/beredskap.tsx`,
+`lib/crm/beredskap.ts`, `scripts/fyll_policylank.py`.
+
 ## 2026-12-05 — P2 Avsändare och svar: så byggdes mejlvalet, och valen Anton bör se (agentens val, Antons plan)
 
 Antons beslut 2026-12-04 (nedan) och tillägg A i `docs/plan-buddy/00-INSTRUKTION.md` styr:
