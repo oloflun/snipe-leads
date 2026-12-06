@@ -1,61 +1,54 @@
-# Mejl till Buddy (utkast 3, personligt)
+# Mejl till Buddy (utkast 4)
 
-Skicka först efter releasen till main. Kontrollera innan att de två punkterna märkta [kontrollera] stämmer. Bilderna står i ordning längst ned.
+Skicka efter releasen till main. Kontrollera först de två punkterna märkta [kontrollera]. Bilderna står längst ned.
 
 ---
 
-**Ämne:** Det ni tog upp i fredags, och hur vi skyddar er data
+**Ämne:** Uppdateringar efter fredagen, och hur vi skyddar er data
 
 Hej [namn],
 
-Tack för att ni tog er tid i fredags, och för att ni var så raka. Onboardingen höll inte måttet. Ni ska inte behöva leta efter var man lägger in en integritetspolicy eller undra vilken adress mejlen går ifrån. Vi har ägnat helgen åt det ni tog upp, och här är var det står i dag.
+Tack för ett bra möte i fredags och för värdefull feedback. Det här har vi byggt sedan dess.
 
-**Det ni fastnade på**
+**Nytt i Snajp**
 
-- **Avsändaren.** Under Inställningar › Mejl ser ni nu precis hur era mejl går, och ni väljer själva bland tre sätt (bild 1–2):
-  - era egna mejl, med er egen domän;
-  - er egen inkorg, så att svaren syns i Snajp;
-  - en adress hos oss, t.ex. buddy@viasnajp.se. Den skapas automatiskt, och svaren skickas vidare till er.
+- **Avsändare** (bild 1–2). Under Inställningar › Mejl väljer ni hur mejlen går ut:
+  - från er egen domän;
+  - via er egen inkorg, så att svaren syns i Snajp;
+  - från en adress hos oss, till exempel buddy@viasnajp.se, där svaren skickas vidare till er.
 
-  Inget mejl går ut förrän valet är gjort, och inget går längre från Snajps egen adress.
-- **Integritetspolicyn.** Snajp letar nu upp länken på er webbplats när ni kommer igång. Ni kan också ändra den under Inställningar › Företaget. Saknas något som stoppar ett utskick står det före klicket, med en länk dit, och vi får samtidigt ett ärende om det.
-- **Produkter och upplägg.** Varje produkt är nu ett eget projekt, med egen målgrupp, egna erbjudanden och egna mejlupplägg. Ni kan bygga egna upplägg och testa flera mot varandra.
-- **Kunskapsbasen.** Ni kan lägga till sidor från er webbplats direkt under "Ny artikel". Alla sidor som läses blir underlag för Iris. När ni bara har Leads tittar hämtningen först på vad ni säljer.
-- **Kontaktuppgifterna.** Ett bolag som saknar webbplats eller mejl söks nu igen på fler sätt innan det läggs i ringlistan. Svea Elresurser hittas nu.
-- **Avregistreringen** heter nu "Vill du inte få fler mejl från oss? Klicka här", med en kortare länk.
+  Sidan visar alltid vilken adress som används.
+- **Integritetspolicyn** hämtas från er webbplats när ni kommer igång och går att ändra under Inställningar › Företaget. Saknas något som behövs för att skicka, visas det innan ni godkänner.
+- **Produkter som projekt.** Varje produkt har egen målgrupp, egna erbjudanden och egna mejlupplägg, och ni kan testa flera upplägg mot varandra.
 - **Team** (bild 3). Bjud in kollegor som ägare, admin, säljare eller läsare. En säljare kan begränsas till vissa produkter eller till sina egna leads.
+- **Kunskapsbasen.** Lägg till enskilda sidor från er webbplats. Alla sidor som läses blir underlag för Iris.
+- **Kontaktuppgifter.** Bolag utan hittad webbplats eller mejl söks igen på fler sätt innan de hamnar i ringlistan.
 
-**Hur er data skyddas, i klartext**
+**Hur er data skyddas**
 
-Ni frågade om ni kan lita på oss innan ni kopplar in era system. Så här är det byggt:
+1. **Eget fack i databasen.** Varje kunds uppgifter är avgränsade i själva databasen, inte bara i koden. Vi testar det automatiskt vid varje ändring.
+2. **Kundlistan lämnar aldrig er dator i klartext.** Er webbläsare gör om bolagsnamn, organisationsnummer och domän till koder med en nyckel som är unik för er. Vi kan bara se om ett visst bolag står på listan, inte vilka som gör det. De bolagen kontaktas aldrig. [kontrollera: att provet med en snäv körning är gjort och gav noll träffar]
+3. **Ni styr vår åtkomst** (bild 4–5). Vår support kommer bara in i er arbetsyta när ni har öppnat för det, i 1, 7 eller 30 dagar. Varje besök syns i en logg under Inställningar › Säkerhet. [kontrollera: att kravet på ert tillstånd är påslaget]
+4. **Era kopplingar stannar hos er.** Inloggningar till brevlåda och kalender sparas krypterade. Svar knyts till rätt tråd med en unik kod, aldrig genom att någon läser innehållet.
+5. **Vår testmiljö skickar ingenting.** Vi prövar ändringar i en kopia av tjänsten. Därifrån skickas inga mejl, ändringar raderas inom 48 timmar, och en skyddad kundlista kopieras aldrig dit.
 
-1. **Er data ligger i ett eget fack.** Varje kunds uppgifter är märkta med kunden, och spärren sitter i själva databasen. Även om något i vår kod skulle bli fel, lämnar databasen bara ut rader som hör till den som frågar. Vi provar det med automatiska tester vid varje ändring.
-2. **Er kundlista lämnar aldrig er dator i klartext.** När ni laddar upp listan över befintliga kunder räknar er webbläsare om bolagsnamn, organisationsnummer och domän till koder, med en nyckel som är unik för er. Vi har bara koderna, och kan bara svara ja eller nej på om ett visst bolag står på listan. Bolagen på listan kontaktas inte, varken när Iris letar leads eller när ett mejl skickas. Vi har provat det med en snäv körning i exakt den målgrupp, storlek och region som listan gäller. [kontrollera: att provet är gjort och gav noll träffar]
-3. **Ni bestämmer när vi får titta in** (bild 4–5). Vår support kommer in i er arbetsyta bara när ni har öppnat för det: en dag, sju dagar eller 30 dagar. Varje gång någon av oss tittar står det i en logg som ni själva ser under Inställningar › Säkerhet. [kontrollera: att kravet på ert tillstånd är påslaget]
-4. **Era kopplingar stannar hos er.** Inloggningsuppgifter till brevlåda och kalender sparas krypterade och används bara för er. Ett svar på ert utskick hittar rätt tråd genom en kod i svarsadressen, aldrig genom att någon läser innehållet. Använder ni en adress hos oss hålls era svar isär från alla andras på samma sätt.
-5. **Vår testmiljö skickar ingenting.** Vi provar ändringar i en kopia av tjänsten innan de når er. Därifrån går inga mejl, den kopplas aldrig till era system, och allt som ändras där raderas inom 48 timmar. En skyddad kundlista kopieras aldrig dit.
+**Källor:** offentliga bolagsregister, bolagens egna webbplatser, platsannonser och pressmeddelanden. Kontaktpersoner via en extern leverantör är förberett, men slås på först med ert godkännande.
 
-**Varifrån uppgifterna kommer**
+Mer finns i vår [integritetspolicy](https://www.snajp.se/integritetspolicy) och i våra [villkor](https://www.snajp.se/villkor). Ett personuppgiftsbiträdesavtal skickar vi gärna.
 
-- **Bolagen:** offentliga bolagsregister och bolagens egna webbplatser.
-- **Händelser:** offentliga platsannonser och pressmeddelanden.
-- **Kontaktpersoner via en leverantör** (som också sammanställer uppgifter från LinkedIn) har vi byggt, men det är inte påslaget. Det slås på först när det står i vår policy och ni har sagt ja.
-
-Allt står i vår [integritetspolicy](https://www.snajp.se/integritetspolicy) och i våra [villkor](https://www.snajp.se/villkor). Där står också vilka leverantörer vi använder och var de finns. Vill ni ha ett personuppgiftsbiträdesavtal att skriva under skickar vi det.
-
-Om ni vill visar vi gärna skyddet av kundlistan i er egen arbetsyta, med en lista ni själva väljer. Säg bara till när det passar.
+Vi visar gärna skyddet av kundlistan i er egen arbetsyta. Säg till när det passar.
 
 Vänliga hälsningar
 Anton
 
 ---
 
-**Bilder att bifoga:**
+**Bilder:**
 
-1. Inställningar › Mejl, "Så går era mejl i dag". **Ta om bilden** när viasnajp.se är påslagen.
+1. Inställningar › Mejl, "Så går era mejl i dag". Ta om bilden när viasnajp.se är påslagen.
 2. Inställningar › Mejl, "Hur ni skickar".
 3. Team, "Bjud in".
-4. Säkerhet, Supportåtkomst. **Ta om bilden** när spärren är på (`SUPPORTATKOMST_KRAVS`).
+4. Säkerhet, Supportåtkomst. Ta om bilden när `SUPPORTATKOMST_KRAVS` är på.
 5. Säkerhet, Åtkomstlogg.
 
-**Svara inte i mejlet, men ha svar redo:** Serventus AB. Vilken adress utskicket gick från ska slås upp i Resends logg innan ni pratar med dem igen.
+**Ha svar redo, inte i mejlet:** vilken adress Serventus-utskicket gick från. Slå upp det i Resends logg.
