@@ -1456,6 +1456,24 @@ läsare skrivrätt, utan att något i backenden märkte det.
 Test: lib/snajp/omfangsrubriker.test.ts
 Införd: 2026-12-06 · Upphävs endast genom waiver
 
+### INV-SEC-022 — Varje serveråtgärd och skrivande route handler prövar rollen
+Varje exporterad åtgärd i en `"use server"`-fil under `lib/actions/` och varje
+POST, PUT, PATCH och DELETE i `app/**/route.ts` prövar rollen, själv eller
+genom en funktion i samma fil: rolltabellen (`farHandling` ur
+`lib/auth/lasroll.ts`, `far`, `rollUr`), plattformsadmin (`getPlatformAdmin`),
+eller ett anrop till backenden med användarens omfång (`proxyAsTenant`,
+`omfangsrubriker`), där INV-SEC-020 gäller. Annars står den i testets register
+med skäl (läsningar, egna inställningar, publika vägar). `arLasare` ensam
+räknas inte. Databasfunktionerna som onboardingen skriver med
+(`set_workspace_products`, `set_workspace_name`) prövar rollen själva
+(migration 196, tests/test_migration_196.py).
+Varför: granskningen M4. En serveråtgärd är en POST-endpoint som varje
+inloggad användare når med åtgärdens id. `sparaAffarskontext` och
+onboardingens `saveBusinessContext` stängde bara läsaren, så en säljare kunde
+skriva om hela kundens affärskontext, paket och namn.
+Test: lib/auth/serveratgarder.test.ts
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

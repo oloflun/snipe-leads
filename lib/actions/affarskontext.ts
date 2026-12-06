@@ -155,9 +155,14 @@ export async function sparaAffarskontext(
   if (!context) {
     return { success: false, error: "Du måste vara inloggad." };
   }
-  const { arLasare, LASROLL_FEL } = await import("@/lib/auth/lasroll");
+  const { arLasare, farHandling, LASROLL_FEL, ROLL_FEL } = await import("@/lib/auth/lasroll");
   if (arLasare(context)) {
     return { success: false, error: LASROLL_FEL };
+  }
+  // Affärskontexten är företagets: ägare och admin (rolltabellens `foretag`,
+  // granskningen M4). En säljare skriver inte om vad hela kunden säljer.
+  if (!farHandling(context, "foretag")) {
+    return { success: false, error: ROLL_FEL };
   }
 
   const produkt = input.product.trim();

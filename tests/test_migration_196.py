@@ -92,3 +92,38 @@ def test_medlemsinsyn_synkas_inte_och_raderas_med_personen():
     gdpr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gdpr)
     assert ("medlemsinsyn", "email") in {(t, k) for t, k, _ in gdpr.TABELLER}
+
+
+def _roller():
+    spec = importlib.util.spec_from_file_location("roller", ROT / "snajp-support" / "app" / "roller.py")
+    roller = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roller)
+    return roller
+
+
+def test_arbetsytans_paket_och_namn_provar_rollen_i_databasen():
+    """Granskningen M4: onboardingens set_workspace_products och
+    set_workspace_name nås med sqlAsUser av varje inloggad medlem. Rollen
+    prövas i funktionen, inte bara i serveråtgärden: paketen är betalningens
+    (ägaren), namnet är företagets (ägare och admin)."""
+    roller = _roller()
+    sql = _sql()
+    for namn, handling in (("set_workspace_products", "betalning"), ("set_workspace_name", "foretag")):
+        funktion = re.search(rf"function public\.{namn}\(.*?\$\$;", sql, re.S)
+        assert funktion, f"{namn} skrivs inte om i 196"
+        kropp = funktion.group(0)
+        assert "security definer" in kropp, namn
+        tillatna = {lagrat for lagrat, roll in roller.LAGRAT.items() if roller.far(roll, handling)}
+        i_sql = set(re.findall(r"'(\w+)'", re.search(r"roll is null or roll not in \(([^)]*)\)", kropp).group(1)))
+        assert i_sql == tillatna, (namn, i_sql, tillatna)
+        # Rollen prövas före uppdateringen.
+        assert kropp.index("roll not in") < kropp.index("update public.workspaces"), namn
+        assert re.search(rf"revoke all on function public\.{namn}\(text(\[\])?\) from public", sql), namn
+        assert re.search(rf"grant execute on function public\.{namn}\(text(\[\])?\) to snajp_web", sql), namn
+
+
+def test_huvudet_sager_att_en_saknad_insynsrad_ar_ingen_insyn():
+    """Granskningen S1: insynen faller stängd. Huvudet sade det motsatta."""
+    huvud = FIL.read_text(encoding="utf-8").split("\n\n", 1)[0].lower()
+    assert "saknas raden har användaren alla produkter" not in huvud
+    assert "saknas raden har användaren ingen insyn" in huvud

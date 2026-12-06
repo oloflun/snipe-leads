@@ -14,8 +14,8 @@
 --    leadet med sig eller stoppa en radering.
 -- 2. medlemsinsyn: en säljares och läsares insyn, per arbetsyta och adress, så
 --    att den gäller både en inbjudan och en medlem. `produkter` null betyder
---    alla produkter. Saknas raden har användaren alla produkter, inte bara
---    tilldelade och ingen körrätt.
+--    alla produkter. Saknas raden har användaren ingen insyn: insynen faller
+--    stängd (granskningen S1), och ägaren eller en admin väljer den under Team.
 -- 3. current_user_kan_hantera_team(): ägare och admin (och 'member').
 -- 4. Inbjudningarna: ägare och admin får bjuda in och ta bort en obrukad
 --    inbjudan. Ingen bjuder in en ny ägare. Ersätter 032:s ägarpolicyer.
@@ -25,6 +25,10 @@
 -- 6. satt_medlemsinsyn(medlem, ...) och medlemmarnas_insyn(): insynen för en
 --    medlem, nyckad på medlemmens id. Adressen läses i databasen och lämnar
 --    aldrig auth-schemat: teamlistan visar namnet, inte adressen.
+-- 7. set_workspace_products och set_workspace_name prövar rollen
+--    (granskningen M4). Onboardingen anropar dem med den inloggades id, och
+--    rollen prövas här och inte bara i serveråtgärden: paketen är
+--    betalningens (ägaren), namnet företagets (ägare och admin).
 --
 -- Additiv och idempotent: körs den om rörs ingen befintlig rad.
 
@@ -228,5 +232,102 @@ begin
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
     execute 'grant execute on function public.current_user_kan_hantera_team() to authenticated';
+  end if;
+end $$;
+
+-- 7. Arbetsytans paket och namn prövar rollen (granskningen M4). Kropparna är
+--    047:s och 120:s, med rollen läst i samma rad som arbetsytan. Felkoden
+--    42501 (insufficient_privilege) är samma som ett policyavslag.
+create or replace function public.set_workspace_products(nya text[])
+returns text[]
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+declare
+  anvandare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+  arbetsyta uuid;
+  roll text;
+  resultat text[];
+begin
+  if anvandare is null then
+    raise exception 'ingen inloggad användare';
+  end if;
+
+  select workspace_id, role into arbetsyta, roll from public.profiles where id = anvandare;
+  if arbetsyta is null then
+    raise exception 'användaren saknar arbetsyta';
+  end if;
+  if roll is null or roll not in ('owner') then
+    raise exception 'bara arbetsytans ägare byter paket' using errcode = '42501';
+  end if;
+
+  if nya is null or array_length(nya, 1) is null then
+    raise exception 'en arbetsyta måste ha minst en produkt';
+  end if;
+  if not (nya <@ array['leads', 'support', 'bookkeeping']::text[]) then
+    raise exception 'okänd produkt i listan';
+  end if;
+
+  update public.workspaces
+     set products = nya
+   where id = arbetsyta
+  returning products into resultat;
+
+  return resultat;
+end;
+$$;
+
+revoke all on function public.set_workspace_products(text[]) from public;
+
+create or replace function public.set_workspace_name(nytt text)
+returns text
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+declare
+  anvandare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+  arbetsyta uuid;
+  roll text;
+  rent text := btrim(regexp_replace(coalesce(nytt, ''), '\s+', ' ', 'g'));
+  resultat text;
+begin
+  if anvandare is null then
+    raise exception 'ingen inloggad användare';
+  end if;
+
+  select workspace_id, role into arbetsyta, roll from public.profiles where id = anvandare;
+  if arbetsyta is null then
+    raise exception 'användaren saknar arbetsyta';
+  end if;
+  if roll is null or roll not in ('owner', 'admin', 'member') then
+    raise exception 'bara arbetsytans ägare och admin byter namn' using errcode = '42501';
+  end if;
+
+  if char_length(rent) < 2 or char_length(rent) > 80 then
+    raise exception 'namnet ska vara mellan 2 och 80 tecken';
+  end if;
+
+  update public.workspaces
+     set name = rent
+   where id = arbetsyta
+  returning name into resultat;
+
+  return resultat;
+end;
+$$;
+
+revoke all on function public.set_workspace_name(text) from public;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'snajp_web') then
+    grant execute on function public.set_workspace_products(text[]) to snajp_web;
+    grant execute on function public.set_workspace_name(text) to snajp_web;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    grant execute on function public.set_workspace_products(text[]) to authenticated;
+    grant execute on function public.set_workspace_name(text) to authenticated;
   end if;
 end $$;

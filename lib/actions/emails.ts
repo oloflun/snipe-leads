@@ -192,9 +192,14 @@ export async function persistEmailDraft(input: {
   body: string;
 }): Promise<{ success: boolean; error?: string }> {
   const { getWorkspaceContext } = await import("@/lib/workspace");
-  const { arLasare, LASROLL_FEL } = await import("@/lib/auth/lasroll");
-  if (arLasare(await getWorkspaceContext())) {
+  const { arLasare, farHandling, LASROLL_FEL, ROLL_FEL } = await import("@/lib/auth/lasroll");
+  const context = await getWorkspaceContext();
+  if (arLasare(context)) {
     return { success: false, error: LASROLL_FEL };
+  }
+  // Ett utkast är säljarens arbete (rolltabellens `arbeta`, granskningen M4).
+  if (!farHandling(context, "arbeta")) {
+    return { success: false, error: ROLL_FEL };
   }
   const { saveEmailDraft } = await import("@/lib/data/emails");
   return saveEmailDraft(input);

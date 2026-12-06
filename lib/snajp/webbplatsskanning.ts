@@ -1,6 +1,7 @@
 import "server-only";
 
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
+import { omfangsrubriker, type Omfang } from "@/lib/snajp/omfangsrubriker";
 
 /**
  * Startar skanningen av kundens egen webbplats, åt kunden, när onboardingen
@@ -19,13 +20,21 @@ import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
  * Bara här. Inloggningsvägen (fyllStandardinstallningarEnGang) startar aldrig
  * en skanning: en ny hämtning av sajten är tillägget Synkad kunskapsbas, inte
  * uppsättningen (docs/pilot_onboarding.md).
+ *
+ * Nyckeln har fullt omfång, så anropet bär alltid den inloggades rubriker
+ * (`omfangsrubriker`, granskningen M4): backenden prövar rollen som för
+ * varje annan väg, och skanningen startas aldrig som hela kunden.
  */
-export async function startaWebbplatsskanning(apiKey: string, webbplats: string): Promise<void> {
+export async function startaWebbplatsskanning(
+  apiKey: string,
+  webbplats: string,
+  anvandare: { userId: string; omfang: Omfang }
+): Promise<void> {
   if (!webbplats.trim()) return;
   try {
     const svar = await fetch(`${SNAJP_SUPPORT_URL}/api/kb/skanna`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey, ...omfangsrubriker(anvandare) },
       body: JSON.stringify({ webbplats, spara: true, startad_av: "onboarding" }),
       cache: "no-store",
       signal: AbortSignal.timeout(15_000)

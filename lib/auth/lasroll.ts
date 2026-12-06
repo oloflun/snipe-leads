@@ -26,11 +26,29 @@
  * check-villkor, och policy 032 (bara ägare bjuder in) gäller oförändrad.
  */
 
+import { far, rollUr, type Handling } from "./roller.ts";
+
 export const LASROLL = "viewer";
 
 /** Vad en läsare möter vid ett skrivförsök. En mening, inte ett tekniskt fel. */
 export const LASROLL_FEL =
   "Ditt konto har läsbehörighet — du kan följa allt, men inte ändra något.";
+
+/** Vad en roll möter när rolltabellen säger nej (granskningen M4). */
+export const ROLL_FEL =
+  "Din roll får inte ändra det här. Be arbetsytans ägare eller en admin.";
+
+/**
+ * Får den inloggade göra handlingen enligt rolltabellen (`lib/auth/roller.ts`)?
+ * För serveråtgärder som skriver med `sqlAsUser` och därför inte går genom
+ * backendens rollkontroll. Saknad roll är en läsare (`rollUr`).
+ */
+export function farHandling(
+  context: { profile: { role?: string | null } } | null | undefined,
+  handling: Handling
+): boolean {
+  return far(rollUr(context?.profile?.role), handling);
+}
 
 export function arLasare(
   context: { profile: { role?: string | null } } | null | undefined
