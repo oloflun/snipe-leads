@@ -69,44 +69,7 @@ export type Gortilllead = { andrad: boolean; prospect?: { id: string; origin?: s
 export const gorTillLead = (prospektId: string) =>
   irisAnrop<Gortilllead>(`/leads/prospects/${encodeURIComponent(prospektId)}/gor-till-lead`, { method: "POST", body: "{}" });
 
-/**
- * Ett bolag som blir lead, i localStorage (alla flikar ser det), så att förloppet
- * står kvar på raden efter en omladdning. Jobbet lever en timme hos backenden;
- * efter det säger raden att leadet står i Leads. Posten tas bort när någon stänger den.
- */
-export type Leadminne = { jobb: string | null; namn: string; startad: string; status?: string | null; fel?: Localized | null };
-const LEADMINNE = "snajp:crm:gortilllead:";
-/** Hur länge en post står kvar utan att någon stängt den. */
-const LEADMINNE_MS = 24 * 3600_000;
-
-export function lasLeadminnen(): Record<string, Leadminne> {
-  const ut: Record<string, Leadminne> = {};
-  try {
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const nyckel = window.localStorage.key(i);
-      if (!nyckel?.startsWith(LEADMINNE)) continue;
-      const varde = JSON.parse(window.localStorage.getItem(nyckel) ?? "null") as Leadminne | null;
-      if (!varde || typeof varde !== "object") continue;
-      if (Date.now() - Date.parse(varde.startad) > LEADMINNE_MS) {
-        window.localStorage.removeItem(nyckel);
-        continue;
-      }
-      ut[nyckel.slice(LEADMINNE.length)] = varde;
-    }
-  } catch {
-    // Blockerad eller trasig lagring: inget minne.
-  }
-  return ut;
-}
-
-export function skrivLeadminne(prospektId: string, minne: Leadminne | null) {
-  try {
-    if (minne) window.localStorage.setItem(`${LEADMINNE}${prospektId}`, JSON.stringify(minne));
-    else window.localStorage.removeItem(`${LEADMINNE}${prospektId}`);
-  } catch {
-    // Blockerad lagring: förloppet syns ändå i den här fliken.
-  }
-}
+// Minnet av Gör till lead och följningen av jobben: lib/crm/iris/leadfoljning.ts (granskningen M1, S1).
 
 /** Jobbets läge, eller null när det inte finns längre (städat efter en timme, 404). */
 export async function lasLeadjobb(jobb: string): Promise<{ status: string | null } | null> {

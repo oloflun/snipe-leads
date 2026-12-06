@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Building2, History, Phone, PhoneCall, PhoneOff, Route, SearchX, Send, UserRound, UserRoundPlus } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -40,17 +40,16 @@ import {
   gorTillLead,
   hamtaSamtalslista,
   lasLeadjobb,
-  lasLeadminnen,
   meddelaRingIdag,
   registreraSamtal,
-  skrivLeadminne,
-  type Leadminne,
   type RingIdag,
   type Samtalslista,
   type Samtalsrad,
   type Utfall
 } from "@/lib/crm/iris/samtal";
-import { LEADLAGE, REDAN_LEAD, gorFeltext, hinderText, leadlage } from "@/lib/crm/iris/kontaktspar";
+import { LEADLAGE, REDAN_LEAD, gorFeltext, hinderText, leadlage, leadton } from "@/lib/crm/iris/kontaktspar";
+import { foljsFortfarande, lasLeadminnen, leadminnesAgare, skrivLeadminne, startaLeadfoljning, type Leadminne } from "@/lib/crm/iris/leadfoljning";
+import { arPahittadYta } from "@/lib/crm/forhandsvisning";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const LISTOR: Samtalslista[] = ["aterkoppling", "ring"];
@@ -184,7 +183,8 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  const { vy: dashboardvy } = useDashboard();
+  const { vy: dashboardvy, identitet } = useDashboard();
+  const pathname = usePathname();
   // Exempelrader bara i adminens demovy (den publika demon får sina svar av /demo). En testarbetsyta
   // (isDemo) är ett konto med egen ringlista, som dagens <Samtalslista demo={demo} /> i LeadsSida
   // (jfr LeadslistorView.tsx vid hamtaListor).
@@ -288,58 +288,51 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   // ---- Gör till lead (P8, regel 24): bara på kundens klick --------------------------------------
   // Bolaget lämnar ringlistan när det blivit lead, så förloppet står ovanför listan, en rad per
-  // bolag, och minns sig i localStorage: efter en omladdning följs jobbet vidare härifrån.
+  // bolag, och minns sig i localStorage per kund och användare (granskningen S1): efter en
+  // omladdning följs jobbet vidare härifrån. Förhandsvisningen och demon har sin egen nyckel.
+  const agare = leadminnesAgare(identitet, arPahittadYta(pathname ?? ""));
   const [leadminnen, setLeadminnen] = useState<Record<string, Leadminne>>({});
+  // Följningen läser minnet vid varje varv, inte det som stod när den startade.
+  const minnenRef = useRef<Record<string, Leadminne>>({});
   const [gorar, setGorar] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!demo) setLeadminnen(lasLeadminnen());
-  }, [demo]);
+    if (demo) return;
+    const m = lasLeadminnen(agare);
+    minnenRef.current = m;
+    setLeadminnen(m);
+  }, [demo, agare]);
   const minns = useCallback(
     (pid: string, m: Leadminne | null) => {
-      if (!demo) skrivLeadminne(pid, m);
-      setLeadminnen((nu) => {
-        const kopia = { ...nu };
-        if (m) kopia[pid] = m;
-        else delete kopia[pid];
-        return kopia;
-      });
+      if (!demo) skrivLeadminne(agare, pid, m);
+      const kopia = { ...minnenRef.current };
+      if (m) kopia[pid] = m;
+      else delete kopia[pid];
+      minnenRef.current = kopia;
+      setLeadminnen(kopia);
     },
-    [demo]
+    [demo, agare]
   );
-  // Jobben följs medan något är köat eller under research (800 ms de första gångerna, sedan 2 s).
-  const foljs = Object.entries(leadminnen).filter(([, m]) => m.jobb && !m.fel && (m.status == null || m.status === "queued" || m.status === "processing"));
-  const foljNyckel = foljs.map(([pid, m]) => `${pid}:${m.status ?? ""}`).join(",");
-  const varv = useRef(0);
+  // Jobben följs med fast intervall tills vart och ett är klart, fallit eller försvunnit, och ett
+  // nätfel gör bara att nästa varv väntar längre (granskningen M1, lib/crm/iris/leadfoljning.ts).
+  // Effekten startar om bara när mängden följda bolag ändras, aldrig av ett oförändrat läge.
+  const foljPids = Object.entries(leadminnen)
+    .filter(([, m]) => m.jobb && foljsFortfarande(m.status))
+    .map(([pid]) => pid)
+    .sort()
+    .join(",");
   useEffect(() => {
-    if (demo || !foljs.length) return;
-    let stoppad = false;
-    const t = window.setTimeout(
-      async () => {
-        varv.current += 1;
-        for (const [pid, m] of foljs) {
-          if (stoppad || !m.jobb) continue;
-          try {
-            const j = await lasLeadjobb(m.jobb);
-            if (stoppad) return;
-            const status = j ? j.status : "borta";
-            if (status !== m.status) {
-              minns(pid, { ...m, status });
-              if (status === "completed" || status === "failed" || status === "borta") meddelaLeadsUppdaterade(VYNS_KALLA);
-            }
-          } catch {
-            // Ett anrop som faller prövas nästa varv.
-          }
-        }
-      },
-      varv.current < 5 ? 800 : 2000
-    );
-    return () => {
-      stoppad = true;
-      window.clearTimeout(t);
-    };
-    // foljNyckel bär det som ändrar sig; foljs byggs om varje rendering.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, foljNyckel, minns]);
+    if (demo || !foljPids) return;
+    return startaLeadfoljning({
+      las: lasLeadjobb,
+      aktuella: () => Object.entries(minnenRef.current).flatMap(([pid, m]) => (m.jobb ? [{ pid, jobb: m.jobb, status: m.status ?? null }] : [])),
+      andrad: (pid, status) => {
+        const m = minnenRef.current[pid];
+        if (!m) return;
+        minns(pid, { ...m, status });
+        if (status === "completed" || status === "failed" || status === "borta") meddelaLeadsUppdaterade(VYNS_KALLA);
+      }
+    });
+  }, [demo, foljPids, minns]);
 
   async function gorLead(rad: Samtalsrad) {
     const pid = rad.prospect_id;
@@ -454,7 +447,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
           <Button
             label={text({ sv: "Gör till lead", en: "Make it a lead" })}
-            aria-label={text({ sv: `Gör ${r.company_name ?? okant} till lead`, en: `Make ${r.company_name ?? okant} a lead` })}
+            aria-label={text({ sv: `Gör till lead: ${r.company_name ?? okant}`, en: `Make it a lead: ${r.company_name ?? okant}` })}
             variant="secondary"
             size="sm"
             icon={<Icon icon={UserRoundPlus} size="sm" />}
@@ -654,7 +647,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               return (
                 <li key={pid}>
                   <Banner
-                    status={lageNu === "fel" ? "error" : klart ? "success" : "info"}
+                    status={leadton(redan ? "redan" : lageNu)}
                     container="card"
                     title={`${m.namn}: ${text(redan ? REDAN_LEAD : LEADLAGE[lageNu])}`}
                     endContent={
