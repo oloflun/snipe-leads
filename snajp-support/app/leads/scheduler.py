@@ -500,8 +500,10 @@ AVSANDARE_HALLER = frozenset({"snajpadress_dagstak", "mejlval", "avsandare", "av
 
 #: Spärren som höll den senaste posten i det här anropet (process_godkanda läser den).
 _SENASTE_REGEL: ContextVar[str | None] = ContextVar("senaste_sparr", default=None)
-#: Har posten som behandlas just nu en plats under dagstaket?
-_RESERVERAD: ContextVar[bool] = ContextVar("snajptak_reserverad", default=False)
+#: Har posten som behandlas just nu en plats under dagstaket? None utanför
+#: process_due_item: där finns ingen som lämnar tillbaka en plats, så ingen tas
+#: (ett direkt anrop till _process_due_item läcker då aldrig en plats).
+_RESERVERAD: ContextVar[bool | None] = ContextVar("snajptak_reserverad", default=None)
 _SNAJPTAK_LAS = asyncio.Lock()
 _snajp_reserverade = 0
 
@@ -566,7 +568,7 @@ async def avsandarens_sparr(
         nu = now or datetime.now(timezone.utc)
         midnatt = nu.astimezone(STOCKHOLM).replace(hour=0, minute=0, second=0, microsecond=0)
         try:
-            if reservera:
+            if reservera and _RESERVERAD.get() is not None:
                 # Sändaren: platsen tas här och lämnas tillbaka när posten är behandlad.
                 inom = await _reservera_snajputskick(storage, nu)
             else:

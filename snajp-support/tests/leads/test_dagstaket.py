@@ -147,3 +147,17 @@ async def test_tva_samtidiga_utskick_tar_inte_samma_sista_plats(monkeypatch):
 
 def test_listans_och_sandarens_hallande_sparrar_ar_samma():
     assert utkaststatus.HALLER_KON == scheduler.AVSANDARE_HALLER
+
+
+async def test_ett_direkt_anrop_utan_sandarens_ram_lacker_aldrig_en_plats(monkeypatch):
+    """_process_due_item utan process_due_item runt sig (testerna, agentens
+    verktyg) har ingen som lämnar tillbaka en plats. Den tar därför ingen: förut
+    låg platsen kvar i processen, och nästa utskick med tak 1 såg taket nått
+    (test_avsandare_utskick föll beroende på ordningen)."""
+    storage, item_id, _ = await _kund_vid_taket(monkeypatch)
+    storage.outreach_messages["tenant-b"].clear()  # taket är inte nått
+    post = storage.send_queue[TENANT][-1]
+    post["status"] = "queued"
+    utfall = await scheduler._process_due_item(storage, TENANT, post, _FakeSendProvider(), now=WITHIN_WINDOW_UTC, godkant={"approved_by": "human"})
+    assert utfall == "sent"
+    assert scheduler._snajp_reserverade == 0
