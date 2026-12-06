@@ -129,7 +129,9 @@ _LANGSTA_SIGNATURRAD = 90
 
 #: Det som känner igen en lagstadgad fot utan avgränsare.
 _SER_UT_SOM_FOT = re.compile(
-    r"/avregistrera/|unsubscribe|personuppgift|/a/[a-z2-7]{16}\b|/a/[0-9a-f]{32}\b", re.IGNORECASE
+    # Koden skiftlägeskänslig, som guarden (granskningen 2026-12-06): `/a/OmOssOchVaraTjan`
+    # är en vanlig länk, inte en fot.
+    r"/avregistrera/|unsubscribe|personuppgift|/a/(?-i:[a-z2-7]{16})\b|/a/(?-i:[0-9a-f]{32})\b", re.IGNORECASE
 )
 
 

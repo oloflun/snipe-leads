@@ -287,3 +287,42 @@ def test_engelska_lanken_kanns_igen_av_guarden_foten_och_signaturen():
     assert signatur._SER_UT_SOM_FOT.search(rad)
     html = signatur._fot_html(f"--\n{rad}")
     assert f'href="{NY_LANK}?l=en"' in html and ">Click here</a>" in html
+
+
+# -- Granskningen 2026-12-06, småsakerna i P3 ----------------------------------
+
+
+def test_guarden_kraver_den_publika_adressens_vard_for_den_korta_lanken(monkeypatch):
+    """Regel 2 godtog vilken länk som helst av formen `/a/<16 tecken>`, till exempel
+    en artikel på medium.com. Den korta formen ska stå på `publik_bas_url`:s värd."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "https://snajp.se")
+    kod = "abcdefghijklmnop"
+    framande = f"Hej!\n\nLäs artikeln: https://medium.com/a/{kod}\n\n--\nLivrustning Sverige AB"
+    utfall = _dom(framande, personlig=False)
+    assert (utfall.regel, utfall.orsak) == ("2_avregistrering", "avregistreringslank")
+    egen = f"Hej!\n\n--\nLivrustning Sverige AB, org.nr 556824-9022\nStorgatan 1, 411 38 Göteborg\nKlicka här: https://SNAJP.se/a/{kod}"
+    assert _dom(egen, personlig=False).atgard == SKICKA
+    # Den gamla formen bär ordet och känns igen som förut, på vilken värd den än står.
+    gammal = egen.replace(f"https://SNAJP.se/a/{kod}", "https://web.example/avregistrera/" + "a" * 32)
+    assert _dom(gammal, personlig=False).atgard == SKICKA
+
+
+def test_guarden_utan_publik_adress_godtar_formen(monkeypatch):
+    """Utan inställningen finns ingen värd att jämföra med: formen räcker, som förut
+    (lokalt och i testerna). I drift är adressen alltid satt (lagstadgad_fot kräver den)."""
+    from app.config import get_settings
+    from app.leads import send_guard
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "")
+    assert send_guard.har_avregistreringslank("https://medium.com/a/abcdefghijklmnop")
+
+
+def test_signaturens_fotmonster_ar_skiftlageskansligt_for_koden_som_guarden():
+    from app.leads import send_guard, signatur
+
+    lank = "https://firma.se/a/OmOssOchVaraTjan"  # 16 bokstäver, blandat skiftläge
+    assert not signatur._SER_UT_SOM_FOT.search(lank)
+    assert not send_guard._OPT_OUT_MONSTER.search(lank)
+    assert signatur._SER_UT_SOM_FOT.search("https://firma.se/a/abcdefghijklmnop")
