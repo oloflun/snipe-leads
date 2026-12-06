@@ -296,15 +296,12 @@ def _forslag_rad(record: asyncpg.Record) -> dict[str, Any]:
         rad["skapad_av"] = str(rad["skapad_av"])
     return _avkoda_jsonb(rad, "belagg")
 
-
 #: jsonb-fälten på en rad i ss_kb_skanningar (migration 191).
 _SKANNING_JSONB = ("profiler", "adresser", "forlopp", "utfall")
-
 
 def _json_eller_null(varde: Any) -> str | None:
     """Text till en jsonb-kolumn. NUL går inte att lagra i jsonb och tas bort."""
     return None if varde is None else json.dumps(_utan_nul(varde), ensure_ascii=False)
-
 
 def _krav_saljfalt(slag: str | None, ursprung: str | None) -> None:
     """Samma ValueError som minneslagret, i stället för databasens
@@ -316,13 +313,11 @@ def _krav_saljfalt(slag: str | None, ursprung: str | None) -> None:
     if ursprung is not None and ursprung not in KB_URSPRUNG:
         raise ValueError(f"okänt ursprung för en artikel: {ursprung!r}")
 
-
 #: RRF-konstanten. 60 är standarden (Elasticsearch, OpenSearch, Qdrant) och
 #: fungerar utan korpus-specifik tuning — poängen 1/(k+rang) gör att en
 #: förstaplats väger tungt utan att ensam dominera en artikel som rankar
 #: hyggligt i BÅDA listorna.
 _RRF_K = 60
-
 
 def _rrf_fusion(
     vektor: list[dict[str, Any]], fulltext: list[dict[str, Any]], *, limit: int
@@ -400,7 +395,9 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     på prospects ska behöva läggas till på ETT ställe, inte fyra. Fyra platser
     som måste ändras tillsammans är hur den här buggen såg ut från början.
     """
-    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar", "handelser")
+    return _avkoda_jsonb(
+        data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar", "handelser", "handelser_utfall"
+    )
 
 
 def _utan_nul(varde: Any) -> Any:
@@ -4512,9 +4509,40 @@ class PostgresStorage:
 
         # Kolumnnamnen kommer ur dicten ovan, aldrig ur anroparen — värdena
         # går som parametrar.
-        assignments = ", ".join(
-            f"{name} = ${index}" for index, name in enumerate(fields, start=3)
-        )
+        delar = [f"{name} = ${index}" for index, name in enumerate(fields, start=3)]
+        # En ny adress utan ny källa är inte källans (granskningen 2026-12-06,
+        # K5): källa, tid och profil nollas i samma SET när adressen faktiskt
+        # byts. SET läser radens värden FÖRE uppdateringen, så `contact_email`
+        # till höger är den gamla adressen.
+        kallnollning: list[str] = []
+        if "contact_email" in fields and "kontakt_kalla" not in fields:
+            ny_adress = f"${list(fields).index('contact_email') + 3}"
+            kallnollning = [
+                f"{falt} = case when contact_email is distinct from {ny_adress} then null else {falt} end"
+                for falt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
+            ]
+        try:
+            record = await self._uppdatera_prospekt(
+                tenant_id, prospect_id, ", ".join(delar + kallnollning), fields, status, status_kalla
+            )
+        except asyncpg.UndefinedColumnError:
+            if not kallnollning:
+                raise
+            # Migration 203 är inte körd: kolumnerna finns inte, inget att nolla.
+            record = await self._uppdatera_prospekt(
+                tenant_id, prospect_id, ", ".join(delar), fields, status, status_kalla
+            )
+        return _avkoda_prospekt(_row(record))
+
+    async def _uppdatera_prospekt(
+        self,
+        tenant_id: str,
+        prospect_id: str,
+        assignments: str,
+        fields: dict[str, Any],
+        status: str | None,
+        status_kalla: str,
+    ) -> Any:
         async with self._scoped(tenant_id) as conn:
             # Statusloggen (migration 086) i SAMMA transaktion: radlåset gör
             # att `fran` är den status uppdateringen faktiskt ersatte.
@@ -4543,7 +4571,7 @@ class PostgresStorage:
                     status,
                     status_kalla,
                 )
-        return _avkoda_prospekt(_row(record))
+        return record
 
     # -- Leads Suite (migration 086) -----------------------------------------
 
@@ -4727,14 +4755,14 @@ class PostgresStorage:
         # påfyllt lead behåller sin bedömning och bär flaggan och skälet
         # (pafylld, pafylld_skal står i BEDOMNINGSFALT, base.py).
         fields = {f: bedomning[f] for f in BEDOMNINGSFALT if bedomning.get(f) is not None}
-        for falt in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser"):
+        for falt in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser", "handelser_utfall"):
             if falt in fields:
                 fields[falt] = json.dumps(fields[falt], ensure_ascii=False)
         if not fields:
             return await self.get_prospect(tenant_id, prospect_id)
         # Kolumnnamnen kommer ur BEDOMNINGSFALT, aldrig ur anroparen.
         assignments = ", ".join(
-            f"{name} = ${index}" + ("::jsonb" if name in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser") else "")
+            f"{name} = ${index}" + ("::jsonb" if name in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser", "handelser_utfall") else "")
             for index, name in enumerate(fields, start=3)
         )
         async with self._scoped(tenant_id) as conn:
@@ -5285,6 +5313,38 @@ class PostgresStorage:
                   set innehall = excluded.innehall, fel = excluded.fel, hamtad_at = now()
                 """,
                 tenant_id, url, innehall, (fel or "")[:500] or None,
+            )
+
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        if tak < 1:
+            return False
+        # Ett uttryck: insert eller ökning, och ökningen bara under taket. Raden låses av
+        # on conflict, så två samtidiga anrop kan aldrig båda ta den sista platsen.
+        async with self._scoped(tenant_id) as conn:
+            return await conn.fetchval(
+                """
+                insert into leads_sidcache (tenant_id, url, innehall, fel, hamtad_at)
+                values ($1, $2, '1', null, now())
+                on conflict (tenant_id, url) do update
+                  set innehall = ((case when leads_sidcache.innehall ~ '^[0-9]+$'
+                                        then leads_sidcache.innehall::int else 0 end) + 1)::text,
+                      fel = null, hamtad_at = now()
+                  where (case when leads_sidcache.innehall ~ '^[0-9]+$'
+                              then leads_sidcache.innehall::int else 0 end) < $3
+                returning innehall
+                """,
+                tenant_id, url, tak,
+            ) is not None
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update leads_sidcache
+                   set innehall = greatest(0, (case when innehall ~ '^[0-9]+$' then innehall::int else 0 end) - 1)::text
+                 where tenant_id = $1 and url = $2
+                """,
+                tenant_id, url,
             )
 
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
@@ -7258,8 +7318,16 @@ class PostgresStorage:
         return [r["version"] for r in rader]
 
     async def har_prospektkolumn(self, namn: str) -> bool:
+        # En flytt frågar per lead; svaret gäller i fem minuter (granskningen P9, småsak 7),
+        # så att en migration som körs under drift syns utan omstart.
+        import time as _tid
+
+        minne = self.__dict__.setdefault("_prospektkolumner", {})
+        traff = minne.get(namn)
+        if traff and _tid.monotonic() - traff[1] < 300:
+            return traff[0]
         async with self.pool.acquire() as conn:
-            return bool(
+            svar = bool(
                 await conn.fetchval(
                     """
                     select exists (
@@ -7270,6 +7338,8 @@ class PostgresStorage:
                     namn,
                 )
             )
+        minne[namn] = (svar, _tid.monotonic())
+        return svar
 
     async def spegel_info(self) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:

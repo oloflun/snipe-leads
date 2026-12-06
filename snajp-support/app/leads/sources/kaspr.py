@@ -141,14 +141,33 @@ def _strang(v: Any) -> str | None:
     return v.strip() if isinstance(v, str) and v.strip() else None
 
 
+#: Webbhotell och byggare som ger bolaget en underdomän. En sådan sajt säger inget om
+#: vilken domän bolagets adresser har, och ar_arbetsmejl godtar en adress på
+#: överdomänen (kim@wixsite.com för bolaget.wixsite.com).
+_WEBBHOTELL = (
+    "wixsite.com", "squarespace.com", "business.site", "webnode.se", "webnode.com", "wordpress.com",
+    "blogspot.com", "weebly.com", "jimdosite.com", "netlify.app", "vercel.app", "github.io", "one.com",
+)
+
+
 def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
     """Kontakten ur svaret, eller None. Bara `professionalEmails` och
-    `starryProfessionalEmail` läses, och bara en adress på bolagets egen domän godtas.
-    Utan känd webbplats går en adress inte att knyta till bolaget, och då används den
-    inte."""
-    from ..discovery import ar_arbetsmejl
+    `starryProfessionalEmail` läses, och bara en personlig jobbadress på bolagets egen
+    domän godtas. Utan känd webbplats går en adress inte att knyta till bolaget, och då
+    används den inte.
+
+    Granskningen 2026-12-06 (K3): en funktionsadress (info@, kontakt@), en HR-,
+    ekonomi-, jobb- eller robotadress (discovery.ar_saljadress, regel 10 och 13) och en
+    katalog- eller plattformsdomän som "bolagets webbplats" (webbrevision.ar_katalog,
+    sociala medier) godtas aldrig: Kaspr ska ge en person, inget annat."""
+    from ..discovery import _SKRAPDOMANER, ar_arbetsmejl, ar_saljadress
+    from ..webbrevision import ar_katalog, doman
+    from .base import Prospect
 
     if not webb or not isinstance(svar, dict) or not isinstance(svar.get("profile"), dict):
+        return None
+    plattformar = (*_SKRAPDOMANER, *_WEBBHOTELL)
+    if ar_katalog(webb) or any(doman(webb) == d or doman(webb).endswith("." + d) for d in plattformar):
         return None
     profil = svar["profile"]
     lista = profil.get("professionalEmails")
@@ -157,7 +176,12 @@ def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
     # Kasprs egen rangordning först (`starry…`), sedan listan i ordning.
     kandidater = [_strang(profil.get("starryProfessionalEmail")), *[_strang(v) for v in (lista or [])]]
     for epost in kandidater:
-        if epost and ar_arbetsmejl(epost, webb=webb):
+        if (
+            epost
+            and ar_arbetsmejl(epost, webb=webb)
+            and ar_saljadress(epost)
+            and Prospect(company_name="", contact_email=epost).epost_ar_personlig
+        ):
             return Kontakt(namn=_strang(profil.get("name")), roll=_strang(profil.get("title")), epost=epost.lower())
     return None
 
@@ -188,11 +212,23 @@ async def berika(
 ) -> dict[str, Any] | None:
     """Frågar Kaspr om leadets kontakt och sparar den med källan. None när inget frågades
     eller inget användbart kom tillbaka; då är prospektet orört."""
+    from ... import testlage
+    from ..forfilter import ar_enskild_firma
+
     prospekt = await storage.get_prospect(tenant_id, prospect_id)
     if not prospekt or prospekt.get("contact_email"):
         return None  # bolagets egen sajt (eller registret) har företräde
+    # Varje fråga kostar en kredit, och ett lead som inte får kontaktas ska inte
+    # frågas om (granskningen 2026-12-06): testleads och exempel, spärrade leads
+    # och enskilda firmor (marknadsföringslagen 19 §, forfilter.ar_enskild_firma).
+    if prospekt.get("origin") in ("test", "example") or prospekt.get("is_test"):
+        return None
+    if prospekt.get("status") == "suppressed" or ar_enskild_firma(prospekt.get("orgnr")):
+        return None
     if await saknas(storage, tenant_id):
         return None
+    if await testlage.ar_testlage(storage, tenant_id):
+        return None  # testläget (app/testlage.py) startar inget som kostar
     url, huvuden, kropp = anrop(profil_url, namn, nyckel=nyckel())
     status, svar = await (klient or _natet)(url, huvuden, kropp)
     if status != 200:
@@ -202,6 +238,8 @@ async def berika(
     kontakt = tolka(svar, webb=prospekt.get("website"))
     if kontakt is None:
         return None
+    if kontakt.epost.casefold() in await storage.list_suppressions(tenant_id):
+        return None  # adressen har avregistrerat sig hos kunden: sparas inte
     return await storage.update_prospect(
         tenant_id,
         prospect_id,

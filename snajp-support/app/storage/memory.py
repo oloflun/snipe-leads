@@ -3372,6 +3372,11 @@ class MemoryStorage:
             ("kontakt_profil_url", kontakt_profil_url),
         ):
             if value is not None:
+                if field == "contact_email" and kontakt_kalla is None and value != prospect.get("contact_email"):
+                    # En ny adress utan ny källa är inte källans (granskningen K5),
+                    # samma som Postgres-satsen.
+                    for kallfalt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url"):
+                        prospect[kallfalt] = None
                 prospect[field] = value
         return prospect
 
@@ -3953,6 +3958,26 @@ class MemoryStorage:
         self.__dict__.setdefault("sidcache", {})[(tenant_id, url)] = {
             "innehall": innehall, "fel": fel, "hamtad_at": datetime.now(timezone.utc),
         }
+
+    def _sidcacheraknare(self, tenant_id: str, url: str) -> int:
+        rad = self.__dict__.setdefault("sidcache", {}).get((tenant_id, url)) or {}
+        text = str(rad.get("innehall") or "")
+        return int(text) if text.isdigit() else 0
+
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        # Ingen await mellan läsningen och skrivningen: atomiskt i händelseloopen.
+        n = self._sidcacheraknare(tenant_id, url)
+        if n >= tak:
+            return False
+        self.__dict__.setdefault("sidcache", {})[(tenant_id, url)] = {
+            "innehall": str(n + 1), "fel": None, "hamtad_at": datetime.now(timezone.utc),
+        }
+        return True
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        rad = self.__dict__.setdefault("sidcache", {}).get((tenant_id, url))
+        if rad is not None:
+            rad["innehall"] = str(max(0, self._sidcacheraknare(tenant_id, url) - 1))
 
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
         rad = self.leads_job_ledger.get(job_id)

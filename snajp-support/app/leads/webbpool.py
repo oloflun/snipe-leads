@@ -48,7 +48,7 @@ POOLFALT = ("website", "company_name", "orgnr", "ort", "postnr", "lan", "sni", "
             "forsta_kalla_typ", "bedomd_at")
 #: Fält i en kandidat som ALDRIG får nå poolen. Testet läser listan.
 PERSONFALT = ("contact_name", "contact_email", "contact_phone", "contact_role", "vd_namn", "personer", "telefon",
-              "epost")
+              "epost", "kontakt_profil_url")
 FARSK = timedelta(days=30)
 LEADNIVAER = ("akut", "dalig")
 _dagens: dict[date, int] = {}

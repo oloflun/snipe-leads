@@ -493,7 +493,9 @@ def _sokningens_tankande(modell: str) -> dict:
     return {"thinkingBudget": 0}
 
 
-async def _gemini_med_sokning(prompt: str) -> str:
+async def _gemini_med_sokning(prompt: str, *, med_kallor: bool = False) -> Any:
+    """Den grundade sökningen: modellens text, eller med `med_kallor` (text, källadresser),
+    där källadresserna är sökningens egna (`groundingChunks`, ofta Vertex omdirigeringar)."""
     settings = get_settings()
     modell = _sokmodell(settings)
 
@@ -595,19 +597,22 @@ async def _gemini_med_sokning(prompt: str) -> str:
     from ..agentcore.insyn import logga_anrop
 
     metadata = kandidat.get("groundingMetadata") or {}
+    kallor = [
+        str((chunk.get("web") or {}).get("uri") or "")
+        for chunk in metadata.get("groundingChunks") or []
+        if (chunk.get("web") or {}).get("uri")
+    ]
     logga_anrop(
         "sokning",
         prompt=prompt,
         svar=text,
         modell=modell,
-        kallor=[
-            str((chunk.get("web") or {}).get("uri") or "")
-            for chunk in metadata.get("groundingChunks") or []
-            if (chunk.get("web") or {}).get("uri")
-        ],
+        kallor=kallor,
         utfall={"sokfragor": metadata.get("webSearchQueries") or []},
+        tokens_in=int((data.get("usageMetadata") or {}).get("promptTokenCount") or 0),
+        tokens_out=int((data.get("usageMetadata") or {}).get("candidatesTokenCount") or 0),
     )
-    return text
+    return (text, kallor) if med_kallor else text
 
 
 def _giltig_kontaktniva(rad: dict[str, Any], *, har_epost: bool) -> str | None:
@@ -1924,14 +1929,15 @@ async def sok_webbplats(
     return url, _SENASTE_UPPSLAGSFEL.get(), _SOKNING_ANROPAD.get()
 
 
-async def sok_bolagsnyheter(company_name: str, geografi: str | None = None) -> list[dict[str, Any]]:
-    """Nyheter om ett namngivet bolag (P9, app/leads/sources/handelser.py): en lista med
-    rubrik, datum och url, eller tom. Indata är bara bolagsnamnet och orten, som i
-    sla_upp_webbplats (INV-DATA-007). Modellens svar är påståenden: händelsekällan godtar
-    en träff bara när rubriken nämner bolaget och adressen svarar."""
+async def sok_bolagsnyheter(company_name: str, geografi: str | None = None) -> dict[str, list[Any]]:
+    """Nyheter om ett namngivet bolag (P9, app/leads/sources/handelser.py):
+    {"traffar": [{rubrik, datum, url}], "kallor": [sökningens egna källadresser]}. Indata är
+    bara bolagsnamnet och orten, som i sla_upp_webbplats (INV-DATA-007). Modellens svar är
+    påståenden: händelsekällan godtar en träff bara när rubriken nämner bolaget, datumet
+    finns och adressen är en av sökningens egna källor som svarar (granskningen M3, S1)."""
     namn = company_name.strip()
     if not namn:
-        return []
+        return {"traffar": [], "kallor": []}
     var = f" i {geografi}" if geografi else " i Sverige"
     prompt = (
         f"Vilka nyheter har publicerats om det svenska bolaget {namn}{var} det senaste halvåret? "
@@ -1942,7 +1948,8 @@ async def sok_bolagsnyheter(company_name: str, geografi: str | None = None) -> l
         "Bara adresser du har sett i sökresultaten. Hittar du inget, returnera []."
     )
     try:
-        text = await _gemini_med_sokning(prompt)
+        text, kallor = await _gemini_med_sokning(prompt, med_kallor=True)
     except DiscoveryError:
-        return []
-    return [r for r in _plocka_json(text) if isinstance(r, dict)]
+        # "fel": sökningen kunde inte köra (nyckel, kvot, tid), till skillnad från inga träffar.
+        return {"traffar": [], "kallor": [], "fel": True}
+    return {"traffar": [r for r in _plocka_json(text) if isinstance(r, dict)], "kallor": list(kallor)}

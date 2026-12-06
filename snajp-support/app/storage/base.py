@@ -122,8 +122,10 @@ BEDOMNINGSFALT = (
     # ur källmaterialet när registret (081) saknade den.
     "lagesbeskrivning",
     "signaler",
-    # Migration 204 (P9): bolagets händelser med källa (app/leads/sources/handelser.py).
+    # Migration 204 (P9): bolagets händelser med källa (app/leads/sources/handelser.py),
+    # och hämtningens utfall: när, och vad varje källa gav (granskningen S5).
     "handelser",
+    "handelser_utfall",
     "contact_phone",
     "niva",
     "score_total",
@@ -160,7 +162,7 @@ LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
-RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad")
+RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad", "linkedin_inlagg")
 
 
 class Storage(Protocol):
@@ -1714,6 +1716,16 @@ class Storage(Protocol):
 
     async def put_sidcache(self, tenant_id: str, url: str, *, innehall: str | None, fel: str | None) -> None:
         """Skriver över raden för (kund, url) och stämplar hamtad_at = nu."""
+        ...
+
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        """En räknare i sidcachen (P9, granskningen M2/S3): ökar raden för (kund, url) med
+        ett och svarar True, eller svarar False utan att öka när räknaren redan står på
+        `tak`. Atomiskt: två samtidiga anrop kan aldrig båda ta den sista platsen."""
+        ...
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        """Lämnar tillbaka en plats som tagits med ta_sidcacheplats (aldrig under noll)."""
         ...
 
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:

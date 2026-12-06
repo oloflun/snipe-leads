@@ -33,6 +33,11 @@ test("en okänd källa visas som den är, aldrig som Kaspr", () => {
   assert.ok(k);
   assert.equal(k.namn, "annan");
   assert.doesNotMatch(k.forklaring.sv, /Kaspr/);
+  // Foten (utskicksfot.fotkalla) säger då den vanliga källan; panelen säger detsamma
+  // (granskningen 2026-12-06), inte den okända.
+  assert.match(k.fot.sv, /hämtad ur offentliga företagsuppgifter/);
+  assert.match(k.fot.en, /public company information/);
+  assert.doesNotMatch(k.fot.sv, /hämtad ur annan/);
   assert.equal(k.hamtad, null);
   assert.equal(k.profil, null);
 });

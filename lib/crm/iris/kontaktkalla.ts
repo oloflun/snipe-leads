@@ -49,7 +49,12 @@ export function kontaktkalla(lead: Kontaktkallfalt): Kontaktkalla | null {
   const kand = KANDA[kalla] ?? {
     namn: kalla,
     forklaring: { sv: `Kontaktpersonen kommer från ${kalla}.`, en: `The contact person comes from ${kalla}.` },
-    fot: { sv: `Mejlet säger att adressen är hämtad ur ${kalla}.`, en: `The email says that the address was obtained from ${kalla}.` },
+    // Foten känner inte källan och säger då den vanliga (utskicksfot.fotkalla); panelen
+    // säger det mejlet faktiskt säger (granskningen 2026-12-06).
+    fot: {
+      sv: "Mejlet säger att adressen är hämtad ur offentliga företagsuppgifter: foten känner inte den här källan.",
+      en: "The email says that the address was obtained from public company information: the footer does not know this source.",
+    },
   };
   return { ...kand, hamtad: text(lead.kontakt_hamtad_at), profil: text(lead.kontakt_profil_url) };
 }

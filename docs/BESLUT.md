@@ -255,6 +255,72 @@ arbetsytan.
 **Visa exempel visar sina fynd och fel på kundens språk** (granskningen, S4). Felet är en kod
 (`tidsgrans`, `leverantor`, `okant`), aldrig felklassens namn, och varje fynd har en engelsk text.
 
+## 2026-12-06 — Rättningen efter granskningen av P9 och tillägg D (orkestratörens beslut)
+
+**Beslutet:** granskningens tre måsten, sju skall och småsaker rättas före något annat i P9.
+
+**Skälen, fynd för fynd:**
+- **Händelserna tar aldrig ScrapeGraphs krediter (M1).** Nyhetssökningen räknades i samma
+  tak som sidorna och skärmbilden: en webbyråkund kunde bli utan bildbedömning, och en
+  körning tappade en registersida per sökning. Nu egna räknare och tak.
+- **Nyhetssökningen är av tills den mätts (M2).** Listpriset ger ungefär en fördubbling per
+  lead, och development deployar sig själv med riktiga kunders leads. De gratis källorna
+  är på. När den slås på gäller tak per körning och per kund och dygn, tagna atomiskt, och
+  tokens räknas i leadsbudgeten.
+- **En nyhet ska gälla bolaget och ha en källa bakom sig (M3, S1).** Delord ("Nord" i
+  "Nordea") släpptes igenom, en påhittad adress på en sajt som omdirigerar "svarade", och
+  en nyhet utan datum godtogs hur gammal den än var. Nu hela namnet som ord, datum, och en
+  adress bland sökningens egna källor som svarar 2xx.
+- **Varje hämtning syns (S5, Antons regel 2026-10-10 om att följa flödet).** Kunden ser när
+  och om något hittades; källornas skäl är drift och visas bara för plattformsadmin, som i
+  P7/P8. Fråga 2 i p9.md ber Anton bekräfta gränsen.
+- **Övrigt:** annonsens arbetsgivare ska vara leadet (S2), Apifys tak räknas på körningen
+  och håller under samtidighet (S3), en avslagen källa ger aldrig cachade inlägg (S4),
+  domänen visas så att den riktiga syns (S6), och etiketten bär ett kort ord (S7).
+
+## 2026-12-06 — Händelser per bolag, och LinkedIn-inlägg byggda men avslagna (P9, tillägg D; agenten inom Antons ram)
+
+**Beställningen:** planens P9 och instruktionens tillägg D. Ett lead ska bära det som hänt
+hos bolaget, med källa; researchen får det under egen rubrik och panelen visar det med länk.
+Apify: undersök, beskriv mätningen utan att göra den, bygg adaptern bakom en brytare som är
+av och inte går att slå på i gränssnittet.
+
+**Agentens val, som Anton kan ändra:**
+- **Bara poster med adress sparas:** en händelse som inte går att visa går inte att stå för.
+  Högst fem, nyast först, högst 180 dagar gamla (LinkedIn 90).
+- **Gratis källor först:** platsannonser på org.nr och bolagets eget pressrum; den grundade
+  nyhetssökningen bara när de inte gav något, och en träff godtas bara om rubriken nämner
+  bolaget och adressen svarar. Sökningen får bara bolagsnamn och ort (INV-DATA-007).
+- **Bara när det finns källmaterial:** ett bolag som stannar på "Inget källmaterial" blir
+  inget lead och kostar ingen fråga.
+- **Utkastens promptblock rörs inte:** händelserna når utkastet bara genom researchen, så
+  facit INV-LEADS-UTKAST-002 gäller oförändrat.
+- **LinkedIn via Apify sist och bara via sajtens egen länk:** ingen sökning efter sidan,
+  bara en bolagssida, aldrig personprofiler, inga delningar eller författare. Brytaren är en
+  riktad inställning som Kaspr i P12. Skälet att den är av: LinkedIns villkor 8.2
+  (`docs/plan-buddy/apify.md`), fråga 1 i `docs/plan-buddy/p9.md`.
+- **Modulen tål en miljö före migration 204:** researchen får händelserna även om de inte
+  går att spara, och flytten till main tar leadet utan dem om main saknar kolumnen.
+
+## 2026-12-06 — Rättningen efter granskningen av tillägg E och P12 (orkestratörens beslut)
+
+**Beslutet:** granskningen hittade att autopilotens kolumn sa "På" om kunder som svepet
+aldrig ser, och att kontaktens källa kunde tappas eller sägas fel. Orkestratören beslutade
+rättningen; Anton kan ändra den (frågorna överst i `docs/plan-buddy/p12.md`).
+
+**Resonemanget:** kolumnen finns för att det ska synas vem som får körningar innan
+`LEADS_AUTOPILOT` ändras. Då måste den ta samma lås som svepet, annars säger den något som
+inte händer. Och foten är det mottagaren läser: säger den fel källa är det samma fel som att
+inte säga någon.
+
+**I koden:**
+- `autopilot.adminlage` tar kundens status och spegeln: en inaktiv kund visas som Av
+  (inaktiv), och i development som "Kör inte här" med en mening om att main kör.
+- Flytten till main bär kontaktens källa; main utan migration 203 svarar 409.
+- En kontakt med källa får alltid den långa foten med källmeningen.
+- `kaspr.tolka` godtar bara personliga jobbadresser på bolagets egen domän.
+- Källan följer adressen: en ny adress utan ny källa nollar källan, i lagret och i synken.
+
 ## 2026-12-06 — Kaspr byggt men avslaget (P12, tillägg C; agenten inom Antons ram)
 
 **Antons beslut 2026-12-04:** "Bygg ut infrastrukturen och förbered raderna i
