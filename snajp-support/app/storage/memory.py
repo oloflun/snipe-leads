@@ -1643,6 +1643,11 @@ class MemoryStorage:
         rader = self._avsandarrader(tenant_id)
         kvar = [r for r in rader if r["id"] != avsandare_id]
         self.avsandare[tenant_id] = kvar
+        # Som nyckeln i Postgres (migration 205, on delete set null): produkten
+        # pekar inte på en avsändare som inte finns.
+        for produkt in self.leads_produkter:
+            if produkt["tenant_id"] == tenant_id and produkt.get("avsandare_id") == avsandare_id:
+                produkt["avsandare_id"] = None
         return len(kvar) != len(rader)
 
     async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:

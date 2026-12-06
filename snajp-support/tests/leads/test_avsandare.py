@@ -250,6 +250,42 @@ async def test_produktens_avsandare_gar_fore_standarden(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_produktens_avsandare_tas_ur_traden_och_nollas_med_avsandaren(monkeypatch):
+    """Produktens avsandare_id sparades men användes aldrig (granskningen av
+    samlat, S5). Nu tar valet den ur tråden: tråd → lead → produkt. Sändaren
+    och Godkänn och skicka går genom avsandarens_sparr, som skickar tråden."""
+    from app.leads.scheduler import avsandarens_sparr
+
+    _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN)
+    storage = _lager(mejlval="egen_doman")
+    _doman(storage)
+    await avsandare.synka(storage, KUND)
+    snajp = next(r for r in await storage.list_avsandare(KUND) if r["slag"] == "snajp")
+    await storage.andra_avsandare(KUND, snajp["id"], {"vidare_till": "vd@exempel.test"})
+    produkt = await storage.skapa_produkt(KUND, namn="Webbdesign")
+    await storage.uppdatera_produkt(KUND, produkt["id"], avsandare_id=snajp["id"])
+    med = await storage.create_prospect(KUND, company_name="Med Produkt AB", contact_email="vd@med.test")
+    await storage.satt_prospekt_produkt(KUND, med["id"], produkt["id"])
+    utan = await storage.create_prospect(KUND, company_name="Utan Produkt AB", contact_email="vd@utan.test")
+    trad_med = await storage.ensure_outreach_thread(KUND, prospect_id=med["id"])
+    trad_utan = await storage.ensure_outreach_thread(KUND, prospect_id=utan["id"])
+
+    assert (await avsandare.valj(storage, KUND, trad_id=trad_med["id"])).fran_adress == f"exempelbolaget@{DOMAN}"
+    assert (await avsandare.valj(storage, KUND, trad_id=trad_utan["id"])).fran_adress == "hej@exempel.test"
+    sparr, val = await avsandarens_sparr(storage, KUND, trad_med["id"])
+    assert sparr is None and val.fran_adress == f"exempelbolaget@{DOMAN}"
+    # En uttalad avsändare går före produktens.
+    egen = next(r for r in await storage.list_avsandare(KUND) if r["slag"] == "egen")
+    assert (await avsandare.valj(storage, KUND, trad_id=trad_med["id"], avsandare_id=egen["id"])).fran_adress == "hej@exempel.test"
+
+    # Avsändaren tas bort: produkten pekar inte längre på den (on delete set null,
+    # migration 205), och valet faller tillbaka på kundens standard.
+    assert await storage.ta_bort_avsandare(KUND, snajp["id"])
+    assert (await storage.hamta_produkt(KUND, produkt["id"]))["avsandare_id"] is None
+    assert await avsandare.produktens_avsandare(storage, KUND, trad_med["id"]) is None
+
+
+@pytest.mark.anyio
 async def test_en_kund_far_aldrig_en_annan_kunds_avsandare(monkeypatch):
     _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN)
     storage = _lager()

@@ -357,13 +357,18 @@ async def valj(
 ) -> Val:
     """Avsändaren för ett utskick hos kunden, eller hindret.
 
-    `avsandare_id`: produktens avsändare, när produkten har en (kommer med
-    produkterna i ett senare paket). `trad_id`: tråden utskicket hör till; med
-    den får svarsadressen trådens kod när svaren tas emot av Snajp.
+    `avsandare_id`: en avsändare som går före kundens standard. Utan den och
+    med `trad_id` tas produktens avsändare (tråd → lead → produkt,
+    `produktens_avsandare`; granskningen av samlat, S5). Bara kundens egna
+    rader kan väljas, och bara en som får skicka (`skickar_fran`); annars
+    faller valet tillbaka på kundens standard. `trad_id`: tråden utskicket hör
+    till; med den får svarsadressen trådens kod när svaren tas emot av Snajp.
     """
     tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
     if not tenant.get("mejlval"):
         return Val(hinder=HINDER_MEJLVAL)
+    if avsandare_id is None and trad_id:
+        avsandare_id = await produktens_avsandare(storage, tenant_id, trad_id)
     rader = await synka(storage, tenant_id, tenant=tenant)
     cfg = await _domancfg(storage, tenant_id)
     # En inkorg på en reserverad domän (kopplad före kontrollen, eller med
@@ -408,6 +413,17 @@ async def valj(
         # Snajp-adressen har ingen brevlåda: utan svarsväg hade svaret försvunnit.
         return Val(hinder=HINDER_SVARSVAG, **gemensam)
     return Val(svarsvag="egen_doman", **gemensam)
+
+
+async def produktens_avsandare(storage: Any, tenant_id: str, trad_id: str) -> str | None:
+    """Avsändaren på produkten tråden hör till (tråd → lead → produkt), eller
+    None när leadet saknar produkt eller produkten saknar avsändare."""
+    trad = await storage.get_outreach_thread(tenant_id, trad_id)
+    prospekt_id = (trad or {}).get("prospect_id")
+    prospekt = await storage.get_prospect(tenant_id, str(prospekt_id)) if prospekt_id else None
+    produkt_id = (prospekt or {}).get("produkt_id")
+    produkt = await storage.hamta_produkt(tenant_id, str(produkt_id)) if produkt_id else None
+    return str(produkt["avsandare_id"]) if produkt and produkt.get("avsandare_id") else None
 
 
 def _domandel(adress: object) -> str | None:
