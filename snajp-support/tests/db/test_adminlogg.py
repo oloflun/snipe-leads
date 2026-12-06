@@ -153,7 +153,12 @@ async def test_gallringen_tar_bara_aldre_atkomstrader():
             "values ($1, 'konto', 'workspace', now() - interval '900 days') returning id",
             ws,
         )
-        await app.fetchval(FUNK, "master", None, u["tenant"], "GET", "/api/admin/usage", None, None)
+        # Gallringen körs i ungefär vart hundrade anrop (201): anropa tills den
+        # gått. 2 000 anrop utan gallring har sannolikheten 2e-9.
+        for _ in range(2000):
+            await app.fetchval(FUNK, "master", None, u["tenant"], "GET", "/api/admin/usage", None, None)
+            if not await agare.fetchval("select exists(select 1 from audit_logs where id = $1)", gammal):
+                break
         kvar = {r["id"] for r in await agare.fetch(
             "select id from audit_logs where id = any($1::uuid[])", [gammal, ung, aldre_typ]
         )}
