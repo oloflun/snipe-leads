@@ -113,6 +113,8 @@ def test_anropet_har_tak_och_ber_bara_om_bolagssidans_inlagg():
     url, huvuden, kropp = apify.anrop(SIDA, aktor_namn=apify.STANDARDAKTOR, nyckel="hemlig")
     assert url.startswith("https://api.apify.com/v2/actors/curly~linkedin-company-posts-scraper/run-sync-get-dataset-items?")
     assert f"maxItems={apify.MAX_INLAGG}" in url and "maxTotalChargeUsd=0.01" in url
+    # Researchjobbet väntar högst en minut (småsak 4), skraparen stannar före.
+    assert "timeout=50" in url and apify.APIFY_TIDSGRANS_S < apify.TIDSGRANS_S <= 60
     assert huvuden["Authorization"] == "Bearer hemlig" and "hemlig" not in url
     assert kropp == {"companies": [SIDA], "maxResultsPerUrl": 10}
     _, _, reserv = apify.anrop(SIDA, aktor_namn="harvestapi/linkedin-company-posts", nyckel="hemlig")
@@ -167,14 +169,38 @@ async def test_kunden_kan_inte_sla_pa_brytaren():
     assert apify.BRYTARE not in await storage.get_agent_settings(tid, agent_type="leads")
 
 
+def _modulkonstanter(trad: ast.Module) -> dict[str, str]:
+    return {
+        mal.id: nod.value.value
+        for nod in trad.body
+        if isinstance(nod, ast.Assign) and isinstance(nod.value, ast.Constant) and isinstance(nod.value.value, str)
+        for mal in nod.targets
+        if isinstance(mal, ast.Name)
+    }
+
+
 def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
+    """Varje anrop som sätter en riktad inställning har en KONSTANT nyckel som inte är
+    brytaren; en generell väg (nyckel=kropp.nyckel) fäller testet (granskningen P9, småsak 9)."""
     from app.storage.base import RIKTADE_INSTALLNINGAR
 
     assert apify.BRYTARE in RIKTADE_INSTALLNINGAR
+    hittade = 0
     for fil in APP.rglob("*.py"):
-        text = fil.read_text(encoding="utf-8")
-        for m in re.finditer(r"satt_agent_installning\(([^)]*)\)", text, re.S):
-            assert "linkedin_inlagg" not in m.group(1) and "BRYTARE" not in m.group(1) or "kaspr" in m.group(1), fil
+        trad = ast.parse(fil.read_text(encoding="utf-8"))
+        konstanter = _modulkonstanter(trad)
+        for nod in ast.walk(trad):
+            if not (isinstance(nod, ast.Call) and getattr(nod.func, "attr", getattr(nod.func, "id", "")) == "satt_agent_installning"):
+                continue
+            hittade += 1
+            [nyckel] = [k.value for k in nod.keywords if k.arg == "nyckel"]
+            if isinstance(nyckel, ast.Constant):
+                varde = nyckel.value
+            else:
+                assert isinstance(nyckel, ast.Name) and nyckel.id in konstanter, f"{fil}: nyckeln är inte en konstant"
+                varde = konstanter[nyckel.id]
+            assert varde in RIKTADE_INSTALLNINGAR and varde != apify.BRYTARE, (fil, varde)
+    assert hittade >= 1  # testläget
     # Inget i gränssnittet heller.
     rot = APP.parents[1]
     for mapp in ("components", "lib", "app"):

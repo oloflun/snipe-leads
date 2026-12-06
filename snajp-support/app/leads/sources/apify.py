@@ -48,6 +48,10 @@ MAX_INLAGG = 10
 #: Högst så här mycket debiteras per anrop (MAX_INLAGG à 0,0005 USD, med marginal).
 MAX_KOSTNAD_USD = 0.01
 MAX_ALDER = timedelta(days=90)
+#: Högst så här länge väntar researchjobbet på Apify (granskningen P9, småsak 4); skraparen
+#: får själv stanna strax före (`timeout` i anropet), så att inget debiteras efter svaret.
+TIDSGRANS_S = 60
+APIFY_TIDSGRANS_S = 50
 RUBRIK_TECKEN = 160
 TAK_PER_KORNING = 10
 TAK_PER_DYGN = 25
@@ -120,7 +124,7 @@ def anrop(sida: str, *, aktor_namn: str, nyckel: str) -> tuple[str, dict[str, st
     agare, _, namn = aktor_namn.partition("/")
     url = (
         f"{APIFY_BAS}/{agare}~{namn}/run-sync-get-dataset-items"
-        f"?maxItems={MAX_INLAGG}&maxTotalChargeUsd={MAX_KOSTNAD_USD}"
+        f"?maxItems={MAX_INLAGG}&maxTotalChargeUsd={MAX_KOSTNAD_USD}&timeout={APIFY_TIDSGRANS_S}"
     )
     huvuden = {"Authorization": f"Bearer {nyckel}", "Content-Type": "application/json"}
     if agare == "harvestapi":
@@ -230,7 +234,7 @@ async def _natet(url: str, huvuden: dict[str, str], kropp: dict[str, Any]) -> tu
 
     if not url.startswith(APIFY_BAS + "/"):
         raise ValueError("Adaptern anropar bara Apifys API.")
-    async with httpx.AsyncClient(timeout=310) as http:
+    async with httpx.AsyncClient(timeout=TIDSGRANS_S) as http:
         svar = await http.post(url, headers=huvuden, json=kropp)
     try:
         return svar.status_code, svar.json()
