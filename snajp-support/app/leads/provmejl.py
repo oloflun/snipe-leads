@@ -174,9 +174,12 @@ async def skicka_provmejl(
         extra["html"] = bygg_html(body, sig)
     # Provet går från kundens avsändare, som utskicket (P2): mottagaren ska se
     # det prospektet ser. Utan avsändare skickas inget prov, och aldrig från
-    # plattformens adress.
+    # plattformens adress. Provet bär aldrig trådens svarskod: kundens svar på
+    # sitt eget prov hade annars tagits emot som prospektets svar i tråden
+    # (granskningen av P2 2026-12-05, fynd 5). Utan tråd får svarsadressen
+    # ingen kod, och ett svar på provet går till vidare-adressen eller inkorgen.
     try:
-        identitet = await _avsandaridentitet(storage, tenant_id, (thread or {}).get("id"))
+        identitet = await _avsandaridentitet(storage, tenant_id, None)
     except AvsandareSaknas as fel:
         raise ProvmejlFel(409, str(fel)) from fel
     if "from_email" in params or har_kwargs:

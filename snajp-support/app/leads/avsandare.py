@@ -359,7 +359,10 @@ async def valj(
         return Val(svar_till=str(inkorgar[0]["address"]).strip().lower(), svarsvag="inkorg", svar_syns=True, **gemensam)
     if rad.get("svarslage") == "via_snajp" and mottagning_pa():
         kod = await storage.sakra_svarskod(tenant_id, trad_id) if trad_id else None
-        return Val(svar_till=svarsadress(kod) if kod else None, svarsvag="via_snajp", svar_syns=True, **gemensam)
+        # Utan tråd (provmejlet) finns ingen kod: svaret går då till
+        # vidare-adressen, aldrig till en kod som pekar på en tråd.
+        svar_till = svarsadress(kod) if kod else _adress_eller_inget(rad.get("vidare_till"))
+        return Val(svar_till=svar_till, svarsvag="via_snajp", svar_syns=True, **gemensam)
     if rad.get("vidare_till"):
         return Val(svar_till=rad["vidare_till"], svarsvag="vidare", **gemensam)
     if gemensam["fran_snajpdoman"]:
