@@ -9,6 +9,7 @@ import { loggaIn } from "@/lib/auth/inloggningssteg";
 import { lasTvafaktor, provaOchForbruka } from "@/lib/auth/tvafaktor";
 import { hasDatabase, sql, sqlAsUser } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
+import { INBJUDNINGSKAKA, arInbjudningstoken, inbjudningshash } from "@/lib/inbjudan";
 
 /**
  * Inloggningen är tillfälligt spärrad (för många försök). Koden hamnar i
@@ -79,6 +80,21 @@ async function findUserByEmail(email: string): Promise<UserRow | null> {
   return rows[0] ?? null;
 }
 
+/**
+ * Hashen av inbjudans token ur kakan som länken lade (app/inbjudan/[token]),
+ * eller null (granskningen S3). Leverantörens adress löser inte in en
+ * inbjudan ensam, lika lite som lösenordsvägens.
+ */
+async function inbjudanUrKakan(): Promise<string | null> {
+  try {
+    const { cookies } = await import("next/headers");
+    const token = (await cookies()).get(INBJUDNINGSKAKA)?.value;
+    return arInbjudningstoken(token) ? inbjudningshash(token) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Skapar användaren om den saknas. Används av OAuth, där lösenord inte finns. */
 async function upsertOAuthUser(email: string, fullName: string | null): Promise<UserRow> {
   const existing = await findUserByEmail(email);
@@ -87,9 +103,9 @@ async function upsertOAuthUser(email: string, fullName: string | null): Promise<
   }
   const rows = await sql<UserRow>(
     `insert into auth.users (email, raw_user_meta_data, email_confirmed_at)
-     values ($1, jsonb_build_object('full_name', $2::text), now())
+     values ($1, jsonb_strip_nulls(jsonb_build_object('full_name', $2::text, 'inbjudan', $3::text)), now())
      returning id, email, encrypted_password, raw_user_meta_data`,
-    [email, fullName]
+    [email, fullName, await inbjudanUrKakan()]
   );
   return rows[0];
 }

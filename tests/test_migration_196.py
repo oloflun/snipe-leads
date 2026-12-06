@@ -127,3 +127,31 @@ def test_huvudet_sager_att_en_saknad_insynsrad_ar_ingen_insyn():
     huvud = FIL.read_text(encoding="utf-8").split("\n\n", 1)[0].lower()
     assert "saknas raden har användaren alla produkter" not in huvud
     assert "saknas raden har användaren ingen insyn" in huvud
+
+
+def test_inbjudan_loses_in_bara_med_lankens_token_och_den_nyaste_vinner():
+    """Granskningen S3: kontot skapas utan att adressen bekräftas, så den som
+    kände till en inbjuden adress kunde ta platsen. Inbjudan löses nu in bara
+    när kontot bär hashen av token ur mejlets länk (raw_user_meta_data),
+    och bland flera öppna vinner den nyaste."""
+    sql = _sql()
+    assert re.search(r"alter table public\.workspace_invites add column if not exists token_hash text", sql)
+    funktion = re.search(r"function public\.ensure_workspace_for_user\(.*?\$\$;", sql, re.S)
+    assert funktion, "ensure_workspace_for_user skrivs inte om i 196"
+    kropp = funktion.group(0)
+    assert "raw_user_meta_data->>'inbjudan'" in kropp
+    assert re.search(r"token_hash\s*=\s*inbjudan_hash", kropp)
+    assert "order by created_at desc" in kropp
+    assert "security definer" in kropp
+    assert re.search(r"revoke all on function public\.ensure_workspace_for_user\(uuid, text\) from public, anon, authenticated", sql)
+
+
+def test_inbjudningsmejlen_har_ett_tak_per_arbetsyta_och_dygn():
+    sql = _sql()
+    funktion = re.search(r"function public\.rakna_inbjudningsmejl\(.*?\$\$;", sql, re.S)
+    assert funktion, "taket saknas"
+    kropp = funktion.group(0)
+    assert "security definer" in kropp and "current_user_kan_hantera_team()" in kropp
+    assert "interval '1 day'" in kropp and "platform_rate_events" in kropp
+    assert re.search(r"revoke all on function public\.rakna_inbjudningsmejl\(integer\) from public", sql)
+    assert re.search(r"grant execute on function public\.rakna_inbjudningsmejl\(integer\) to snajp_web", sql)

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { far, rollUr } from "@/lib/auth/roller";
 import type { Roll, Teaminsyn } from "@/lib/crm/konto";
 import { sqlAsUser, withUser } from "@/lib/db";
-import { skickaInbjudan, type Inbjudningsroll } from "@/lib/inbjudan";
+import { nyInbjudningstoken, skickaInbjudan, type Inbjudningsroll } from "@/lib/inbjudan";
 import { glomInsyn } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { getWorkspaceContext } from "@/lib/workspace";
@@ -65,6 +65,10 @@ const NEKAD_BORTTAG = "Bara arbetsytans ägare och admin kan ta bort inbjudninga
 const NEKAD_ANDRING = "Bara arbetsytans ägare och admin kan ändra roller och insyn.";
 const TOM_INSYN = "Välj minst en produkt, eller alla produkter.";
 
+/** Inbjudningsmejl per arbetsyta och dygn (granskningen S3). Prövas i databasen. */
+const INBJUDNINGSTAK = 20;
+const OVER_TAKET = `Arbetsytan har skickat ${INBJUDNINGSTAK} inbjudningar det senaste dygnet. Försök igen i morgon.`;
+
 /** Teamet hanteras av ägare och admin (rolltabellens `team`). Databasen prövar samma sak. */
 function hanterarTeam(context: { profile: { role?: string | null } }): boolean {
   return far(rollUr(context.profile.role ?? "member"), "team");
@@ -118,6 +122,19 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
     return { success: false, error: NEKAD_INBJUDAN, kod: "roll_saknar_ratt" };
   }
 
+  // Taket före inbjudan: en inbjudan vars mejl inte går kan inte lösas in
+  // (länken bär token). Databasen räknar per arbetsyta och dygn.
+  const tak = await sqlAsUser<{ ok: boolean }>(
+    context.user.id,
+    "select public.rakna_inbjudningsmejl($1::int) as ok",
+    [INBJUDNINGSTAK]
+  );
+  if (tak[0]?.ok === false) {
+    return { success: false, error: OVER_TAKET, kod: "tak" };
+  }
+
+  // Token står bara i mejlets länk; databasen får hashen (granskningen S3).
+  const { token, hash } = nyInbjudningstoken();
   const sparadInsyn = harInsyn(role) ? (giltigInsyn ?? { produkter: null, tilldelade: false, korIris: false }) : null;
   try {
     if (sparadInsyn) {
@@ -125,8 +142,8 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
       await sqlAsUser(
         context.user.id,
         `with inbjudan as (
-           insert into public.workspace_invites (email, workspace_id, role, invited_by)
-           values ($1, $2, $3, $4)
+           insert into public.workspace_invites (email, workspace_id, role, invited_by, token_hash)
+           values ($1, $2, $3, $4, $8)
            returning email, workspace_id
          )
          insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
@@ -141,15 +158,16 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
           context.user.id,
           sparadInsyn.produkter,
           sparadInsyn.tilldelade,
-          role === "saljare" && sparadInsyn.korIris
+          role === "saljare" && sparadInsyn.korIris,
+          hash
         ]
       );
     } else {
       await sqlAsUser(
         context.user.id,
-        `insert into public.workspace_invites (email, workspace_id, role, invited_by)
-         values ($1, $2, $3, $4)`,
-        [normalized, context.workspace.id, role, context.user.id]
+        `insert into public.workspace_invites (email, workspace_id, role, invited_by, token_hash)
+         values ($1, $2, $3, $4, $5)`,
+        [normalized, context.workspace.id, role, context.user.id, hash]
       );
     }
   } catch (error) {
@@ -169,7 +187,8 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
       arbetsyta: context.workspace.name ?? "",
       inbjudare: (context.profile as { full_name?: string | null }).full_name ?? null,
       roll: role as Inbjudningsroll,
-      bas: appBasUrl()
+      bas: appBasUrl(),
+      token
     },
     harMailvag() ? skickaTransaktionsmail : null
   );
@@ -178,7 +197,12 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
   revalidatePath("/settings/team");
   return utfall === "skickad"
     ? { success: true, message: `${normalized} är inbjuden och har fått ett mejl med länken.`, kod: "mejlad" }
-    : { success: true, message: `${normalized} är inbjuden, men mejlet gick inte iväg.`, kod: utfall };
+    : {
+        success: true,
+        // Länken bär token och finns bara i mejlet: utan mejlet går inbjudan inte att lösa in.
+        message: `${normalized} är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.`,
+        kod: utfall
+      };
 }
 
 type Rad = {

@@ -11,11 +11,34 @@
  * utskick för kunden (fråga 6 till Anton i docs/plan-buddy/p11.md). Den
  * inbjudnas språk är okänt, så mejlet står på svenska och engelska.
  *
- * Länken bär ingen adress och ingen token: inbjudan gäller adressen, och den
- * som skapar sitt konto med den läggs till av databasens trigger
- * (`on_auth_user_created`). En länk med adressen i hade lagt den i loggar och
- * webbläsarhistorik utan att göra något säkrare.
+ * Länken bär en token men ingen adress (granskningen S3). Kontot skapas utan
+ * att adressen bekräftas, så adressen ensam räcker inte: länken
+ * (`app/inbjudan/[token]/route.ts`) lägger token i en kaka, registreringen
+ * sätter dess hash på kontot, och databasens trigger löser in inbjudan bara
+ * när hashen och adressen stämmer (migration 196, punkt 8). Databasen sparar
+ * bara hashen, aldrig token.
  */
+
+import { createHash, randomBytes } from "node:crypto";
+
+/** Kakan som bär token från länken till registreringen. */
+export const INBJUDNINGSKAKA = "snajp_inbjudan";
+
+/** 32 slumpade byte, base64url utan utfyllnad: 43 tecken. */
+export function nyInbjudningstoken(): { token: string; hash: string } {
+  const token = randomBytes(32).toString("base64url");
+  return { token, hash: inbjudningshash(token) };
+}
+
+/** Det databasen sparar och jämför: sha256 av token, hex. */
+export function inbjudningshash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** Har värdet en tokens form? Allt annat läggs aldrig i kakan eller på kontot. */
+export function arInbjudningstoken(varde: string | null | undefined): varde is string {
+  return typeof varde === "string" && /^[A-Za-z0-9_-]{43}$/.test(varde);
+}
 
 export type Inbjudningsroll = "admin" | "saljare" | "viewer";
 
@@ -33,6 +56,8 @@ export type Inbjudningsuppgifter = {
   roll: Inbjudningsroll;
   /** Appens bas-URL (`appBasUrl()`), utan avslutande snedstreck. */
   bas: string;
+  /** Inbjudans token (`nyInbjudningstoken`). Står bara i mejlets länk. */
+  token: string;
 };
 
 export type Inbjudningsmejl = { amne: string; brodtext: string; lank: string };
@@ -46,7 +71,7 @@ export function inbjudningsmejl(u: Inbjudningsuppgifter): Inbjudningsmejl {
   const arbetsyta = rent(u.arbetsyta) || "Snajp";
   const inbjudare = rent(u.inbjudare);
   const roll = ROLLNAMN[u.roll];
-  const lank = `${u.bas.replace(/\/+$/, "")}/login?mode=signup`;
+  const lank = `${u.bas.replace(/\/+$/, "")}/inbjudan/${u.token}`;
   const avSv = inbjudare ? `${inbjudare} har bjudit in dig` : "Du är inbjuden";
   const avEn = inbjudare ? `${inbjudare} has invited you` : "You are invited";
   return {
@@ -56,7 +81,7 @@ export function inbjudningsmejl(u: Inbjudningsuppgifter): Inbjudningsmejl {
       "Hej!",
       "",
       `${avSv} till arbetsytan ${arbetsyta} i Snajp, som ${roll.sv}.`,
-      "Skapa ditt konto med den här adressen, så läggs du till i arbetsytan när kontot är klart:",
+      "Skapa ditt konto med den här adressen genom länken, så läggs du till i arbetsytan när kontot är klart:",
       "",
       lank,
       "",
@@ -68,7 +93,7 @@ export function inbjudningsmejl(u: Inbjudningsuppgifter): Inbjudningsmejl {
       "Hi!",
       "",
       `${avEn} to the workspace ${arbetsyta} on Snajp, as ${roll.en}.`,
-      "Create your account with this address, and you are added to the workspace when the account is ready:",
+      "Create your account with this address through the link, and you are added to the workspace when the account is ready:",
       "",
       lank,
       "",

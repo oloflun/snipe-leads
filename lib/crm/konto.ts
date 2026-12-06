@@ -235,10 +235,10 @@ const BESKED: { monster: RegExp; ut: (m: RegExpMatchArray) => Text }[] = [
     })
   },
   {
-    monster: /^(.+) är inbjuden, men mejlet gick inte iväg\.$/,
+    monster: /^(.+) är inbjuden, men mejlet gick inte iväg\. Ta bort inbjudan och bjud in igen\.$/,
     ut: (m) => ({
-      sv: `${m[1]} är inbjuden, men mejlet gick inte iväg. Säg till personen att skapa sitt konto med adressen, så läggs hen till i arbetsytan.`,
-      en: `${m[1]} is invited, but the email was not sent. Tell the person to create their account with the address, and they are added to the workspace.`
+      sv: `${m[1]} är inbjuden, men mejlet gick inte iväg. Inbjudan går bara att lösa in med länken i mejlet: ta bort inbjudan och bjud in igen.`,
+      en: `${m[1]} is invited, but the email was not sent. The invite can only be redeemed with the link in the email: remove the invite and invite again.`
     })
   },
   {
@@ -267,7 +267,11 @@ const FASTA: Text[] = [
   { sv: "En inbjudans roll går inte att byta. Ta bort inbjudan och bjud in igen.", en: "An invite's role cannot be changed. Remove the invite and invite again." },
   { sv: "Inbjudan borttagen.", en: "Invite removed." },
   { sv: "Kunde inte hämta teamet.", en: "Could not load the team." },
-  { sv: "Kunde inte spara.", en: "Could not save." }
+  { sv: "Kunde inte spara.", en: "Could not save." },
+  {
+    sv: "Arbetsytan har skickat 20 inbjudningar det senaste dygnet. Försök igen i morgon.",
+    en: "The workspace has sent 20 invites in the last day. Try again tomorrow."
+  }
 ];
 
 /** Serverns svenska mening med sitt engelska par. En okänd (databasens) visas som den står. */
