@@ -339,6 +339,12 @@ async def _queue_outreach_draft_impl(
         if sparr is not None and sparr.atgard == SG_BLOCKERA:
             queue_status = "awaiting_review"
             granskningsskal = "; ".join([*([granskningsskal] if granskningsskal else []), sparr.skal])
+            # Utkastet når aldrig sändaren, så stoppet anmäls här: en kund på
+            # autopilot utan mejlval hade annars fastnat utan att Snajp såg det
+            # (P4, granskningen 2026-12-06 S2). Kastar aldrig.
+            from ..leads import stoppat_utskick
+
+            await stoppat_utskick.anmal(outreach.storage, outreach.tenant_id, sparr.regel, sparr.orsak, now=now)
 
     result = await outreach.storage.queue_outreach_message(
         outreach.tenant_id,

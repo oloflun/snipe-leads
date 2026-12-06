@@ -456,3 +456,46 @@ def test_varje_utskicksvag_i_api_anmaler_testlaget():
             vag = rad.split(",")[0].strip("\"'")
             if any(vag.endswith(s) for s in slut):
                 assert "testlage.sparr_utskick" in rad, (fil, vag)
+
+
+# --- Köläggningen och utskicken i mängd (granskningen 2026-12-06, S2) ---------
+# En kund på autopilot utan mejlval fastnar i köläggningen, och körningens och
+# kampanjens utskick svarar 409 `krav`: ingen av vägarna nådde sändaren, så
+# stoppet nådde aldrig Snajp.
+
+
+async def test_kolaggningens_stopp_blir_ett_arende(monkeypatch):
+    from app.agent.leads_tools import OutreachContext, _queue_outreach_draft_impl
+    from app.config import get_settings
+    from app.storage.memory import MemoryStorage
+
+    monkeypatch.setattr(get_settings(), "send_queue_poll_seconds", 60)
+    storage = MemoryStorage()
+    storage.tenants[TENANT] = {"id": TENANT, "slug": "kund-ab12cd34", "name": "Testbolaget AB", "mejlval": None}
+    storage.__dict__.setdefault("_crm_arbetsytor", {})[TENANT] = WS
+    storage.agent_settings[(TENANT, "leads")] = {"autonomy": "auto_send"}
+    prospekt = await storage.create_prospect(TENANT, company_name="Exempelbolaget AB", contact_email="info@example.se")
+    trad = await storage.ensure_outreach_thread(TENANT, prospect_id=prospekt["id"])
+    ctx = OutreachContext(storage=storage, tenant_id=TENANT, thread_id=trad["id"], prospect_email="info@example.se")
+    await _queue_outreach_draft_impl(
+        ctx, subject="En idé till er", body="Hej! Vi hjälper er spara tid.", language_state="sv",
+        humanizer_variant="snajp:humanizer-svenska",
+    )
+    assert storage.send_queue[TENANT][-1]["status"] == "awaiting_review"
+    [arende] = await _arenden(storage)
+    assert "mejlval" in arende["gjorde"]
+    assert "info@example.se" not in str(await storage.hamta_plattformsarende(arende["id"]))
+
+
+async def test_utskick_i_mangd_som_stoppas_av_ett_krav_blir_ett_arende(monkeypatch):
+    storage, _provider, klient, _item, _trad = await _uppsattning(monkeypatch)
+    storage.__dict__.setdefault("_crm_arbetsytor", {})[TENANT] = WS
+    async with klient as k:
+        for vag in (
+            "/api/leads/korningar/batch-1/utkast/skicka",
+            "/api/leads/kampanjer/11111111-1111-4111-8111-111111111111/skicka",
+        ):
+            svar = await k.post(vag)
+            assert svar.status_code == 409 and svar.json()["detail"]["krav"]["nyckel"] == "mejlval", svar.text
+    [arende] = await _arenden(storage)
+    assert "mejlval" in arende["gjorde"] and arende["lage"]["stopp_antal"] == 2

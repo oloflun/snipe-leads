@@ -2569,6 +2569,14 @@ async def kraev_redo_att_skicka(storage: Any, tenant: dict) -> None:
     stopp = next((k for k in svar["krav"] if k["stoppar"] == ALLA and k["nyckel"] != "testlage"), None)
     if stopp is None:
         return
+    # Utskicket i mängd når aldrig sändaren, så stoppet når Snajp härifrån
+    # (P4, granskningen 2026-12-06 S2). Kastar aldrig.
+    from ..leads import stoppat_utskick
+    from ..leads.beredskap import SPARR_KRAV
+
+    par = next((p for p in SPARR_KRAV if p.krav == stopp["nyckel"]), None)
+    if par is not None:
+        await stoppat_utskick.anmal(storage, tenant["tenant_id"], par.regel, par.orsak, now=datetime.now(timezone.utc))
     raise HTTPException(
         status_code=409,
         detail={
