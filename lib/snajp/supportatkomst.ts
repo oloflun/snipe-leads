@@ -53,3 +53,19 @@ export const SUPPORTATKOMST_SAKNAS = {
   sv: "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
   en: "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."
 };
+
+/** Frågan om supportåtkomsten gick inte fram (nätet, servern): inget nej från kunden. */
+export const SUPPORTATKOMST_OKAND = {
+  sv: "Det gick inte att fråga om kundens supportåtkomst. Kontrollera anslutningen och försök igen.",
+  en: "Could not check the customer's support access. Check the connection and try again."
+};
+
+/**
+ * Beskedet när ett kundbesök ska öppnas: inget när det får öppnas, kundens nej när
+ * åtkomsten saknas, och ett eget besked när frågan inte gick fram (`null`), så att
+ * ett nätfel inte läses som att kunden sagt nej (granskningen 2026-12-06).
+ */
+export function besoksbesked(far: boolean | null): { sv: string; en: string } | null {
+  if (far === true) return null;
+  return far === false ? SUPPORTATKOMST_SAKNAS : SUPPORTATKOMST_OKAND;
+}

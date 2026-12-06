@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Default-tenanten (Nordlys Handel) — samma fasta UUID som i 003_snajp_multitenant.sql.
@@ -521,6 +521,18 @@ class Settings(BaseSettings):
     # i `api` och `web` (samma namn), när kunderna har fått veta. Se DEPLOY.md,
     # avsnittet Isoleringens flaggor.
     supportatkomst_kravs: bool = False
+
+    @field_validator("supportatkomst_kravs", mode="before")
+    @classmethod
+    def _supportatkomst_som_webben(cls, varde: object) -> bool:
+        """Bara `1` och `true` (oavsett versaler) är på, som i webben
+        (lib/snajp/supportatkomst.ts:supportatkomstKravs). Pydantic läser annars
+        också `yes`, `on` och `t` som på, och då hade api krävt åtkomst där
+        webben inte gjorde det (granskningen 2026-12-06, 2g)."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip().lower() in ("1", "true")
+
     # Högst så här många rader ändras hos EN kund per körning. Är urvalet
     # större görs ingenting hos kunden och plattformsadmin larmas; ett
     # felaktigt policyvärde ska ge ett larm, inte en tom kund.
