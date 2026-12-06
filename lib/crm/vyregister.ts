@@ -286,6 +286,12 @@ export type Sektionsdata = {
   /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
   doldIDemo?: boolean;
   /**
+   * Rolltabellens handling som sektionen hör till (planen P11, lib/auth/roller.ts). En
+   * kund ser och öppnar sektionen bara när rollen får handlingen; Team är `team`, för
+   * ägare och admin. Går före `doldIDemo` för en kund i sin egen arbetsyta.
+   */
+  handling?: "team";
+  /**
    * Står i menyn bara för en arbetsyta som skapades som testkund (`testlage.testkund`,
    * docs/crm/TESTLAGE.md § 2.1), också efter lyftet, då sektionen visar kvittot.
    * Adressen går att öppna för alla: sektionen säger själv vad som gäller, och
@@ -372,7 +378,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   },
   // Kontot: bolaget, pengarna och det personliga.
   // Steg 5.5: TeamSektion.tsx (IN-080 till IN-082; IN-083 saknar skrivväg och byggs inte).
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, doldIDemo: true, byggd: true },
+  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, doldIDemo: true, handling: "team", byggd: true },
   // Steg 5.5: PlanSektion.tsx (IN-090 till IN-092).
   { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, byggd: true },
   // Steg 5.5: TillaggSektion.tsx (IN-093), med Snajp CRM i samma lista.

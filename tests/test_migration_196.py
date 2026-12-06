@@ -68,6 +68,20 @@ def test_rollerna_i_sql_foljer_rolltabellen():
     assert nya == {lagrat for lagrat, roll in roller.LAGRAT.items() if roll != "agare"} - {"member"}
 
 
+def test_medlemmens_insyn_gar_genom_funktioner_som_provar_teamratten():
+    """Adressen lämnar aldrig auth-schemat: insynen för en medlem skrivs och
+    läses på medlemmens id, och bara den som hanterar teamet når den."""
+    sql = _sql()
+    for namn in ("satt_medlemsinsyn", "medlemmarnas_insyn"):
+        funktion = re.search(rf"function public\.{namn}\(.*?\$\$;", sql, re.S).group(0)
+        assert "security definer" in funktion and "set search_path = public, pg_temp" in funktion, namn
+        assert "current_user_kan_hantera_team()" in funktion, namn
+        assert re.search(rf"revoke execute on function public\.{namn}\(", sql), namn
+        assert re.search(rf"grant execute on function public\.{namn}\([^)]*\) to snajp_web", sql), namn
+    satt = re.search(r"function public\.satt_medlemsinsyn\(.*?\$\$;", sql, re.S).group(0)
+    assert "'ser_allt'" in satt and "on conflict (workspace_id, email) do update" in satt
+
+
 def test_medlemsinsyn_synkas_inte_och_raderas_med_personen():
     spec = importlib.util.spec_from_file_location("railway_synk", ROT / "scripts" / "railway_synk.py")
     synk = importlib.util.module_from_spec(spec)

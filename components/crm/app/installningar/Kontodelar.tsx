@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Lock } from "lucide-react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { far } from "@/lib/auth/roller";
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Kontolage } from "@/lib/crm/konto";
 
@@ -15,9 +16,15 @@ import type { Kontolage } from "@/lib/crm/konto";
 
 /** Läsroll, kundbesök, adminens demovy och den publika demon, ur `useDashboard()` och adressen. */
 export function useKontolage(): Kontolage {
-  const { arLasare, impersonation, vy } = useDashboard();
+  const { arLasare, impersonation, vy, roll } = useDashboard();
   const vag = usePathname() ?? "";
-  return { lasare: arLasare, besok: Boolean(impersonation), demovy: vy === "demo", publikDemo: arPublikDemo(vag) };
+  return {
+    lasare: arLasare,
+    hanterarTeam: roll ? far(roll, "team") : undefined,
+    besok: Boolean(impersonation),
+    demovy: vy === "demo",
+    publikDemo: arPublikDemo(vag)
+  };
 }
 
 /** Varför något är avstängt, utskrivet. Ingenting när inget är avstängt. */

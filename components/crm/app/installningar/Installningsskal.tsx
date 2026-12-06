@@ -51,13 +51,13 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   // `/dashboard/installningar/plattformen/tvasteg` ger `plattformen/tvasteg`; utan sektion öppnar sidan Företaget.
   const prefix = `${bas}/installningar`;
   const aktiv = angiven ?? ((vag.startsWith(`${prefix}/`) ? vag.slice(prefix.length + 1).replace(/\/+$/, "") : "") || FORSTA_SEKTION);
-  const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, signedIn, userEmail, roll } = useDashboard();
   const { loggaUt } = useSkaletsAtgarder();
   // Starta provperioden står bara i menyn för en testkund (steg 7 C), ur skalets enda läsning av läget.
   const testkund = useTestlage().testlage?.testkund === true;
   // Byggda sektioner, och de som ännu bara finns i arbetsytan som länk dit (steg 6.1).
   const grupper = useMemo(() => {
-    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund });
+    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund, roll });
     // Den publika demon (/demo) visar bara det som går att öppna där: en sektion som ännu bara finns i
     // arbetsytan leder till den riktiga appen, och i demon hade posten stått som en död knapp.
     if (!arPublikDemo(bas)) return alla;

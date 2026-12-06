@@ -156,3 +156,52 @@ async def test_insynen_lases_av_medlemmen_och_skrivs_av_den_som_hanterar_teamet(
         await _bort(admin, *ids)
         await web.close()
         await admin.close()
+
+
+@pytest.mark.anyio
+async def test_medlemmens_insyn_satts_pa_id_och_adressen_stannar_i_databasen():
+    admin = await asyncpg.connect(ADMIN_URL)
+    web = await asyncpg.connect(WEB_URL)
+    ids: list[str] = []
+    try:
+        agare_id, arbetsyta = await _agare(admin)
+        saljare_id, saljare_adress = await _medlem(admin, arbetsyta, "saljare")
+        ids.append(saljare_id)
+        admin_id, _ = await _medlem(admin, arbetsyta, "admin")
+        ids.append(admin_id)
+        produkt = str(uuid.uuid4())
+        tx = web.transaction()
+        await tx.start()
+        try:
+            # Säljaren sätter ingen insyn, inte ens sin egen.
+            await web.execute("select set_config('app.user_id', $1, true)", saljare_id)
+            assert await web.fetchval(
+                "select public.satt_medlemsinsyn($1, $2::uuid[], true, false)", saljare_id, [produkt]
+            ) == "nekad"
+            assert await web.fetch("select * from public.medlemmarnas_insyn()") == []
+
+            await web.execute("select set_config('app.user_id', $1, true)", agare_id)
+            assert await web.fetchval(
+                "select public.satt_medlemsinsyn($1, $2::uuid[], true, true)", admin_id, [produkt]
+            ) == "ser_allt"
+            assert await web.fetchval(
+                "select public.satt_medlemsinsyn($1, null, false, false)", str(uuid.uuid4())
+            ) == "finns_inte"
+            assert await web.fetchval(
+                "select public.satt_medlemsinsyn($1, $2::uuid[], true, true)", saljare_id, [produkt]
+            ) == "ok"
+            rader = await web.fetch("select * from public.medlemmarnas_insyn() where medlem = $1", saljare_id)
+            assert len(rader) == 1 and [str(p) for p in rader[0]["produkter"]] == [produkt]
+            assert rader[0]["bara_tilldelade"] is True and rader[0]["far_kora_iris"] is True
+            assert "email" not in rader[0].keys()
+            # Positivkontrollen: raden står på medlemmens adress.
+            assert await web.fetchval(
+                "select bara_tilldelade from public.medlemsinsyn where workspace_id = $1 and email = $2",
+                arbetsyta, saljare_adress,
+            ) is True
+        finally:
+            await tx.rollback()
+    finally:
+        await _bort(admin, *ids)
+        await web.close()
+        await admin.close()

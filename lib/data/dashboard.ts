@@ -1,4 +1,5 @@
 import { getPlatformAdmin } from "@/lib/auth/admin";
+import { rollUr, type Roll } from "@/lib/auth/roller";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { hasDatabase, sqlAsUser } from "@/lib/db";
 import { SCOPE_COOKIE, arVilande, isProductKey, productKeys, type ProductKey, type Scope } from "@/lib/routes";
@@ -78,6 +79,12 @@ export type DashboardState = {
    * som okänt. Spärren sitter i serveråtgärden, inte här.
    */
   arAgare?: boolean;
+  /**
+   * Rolltabellens roll i den egna arbetsytan (planen P11, lib/auth/roller.ts).
+   * Menyn och knapparna följer den; spärren sitter i backenden. Saknas den
+   * (kundbesöket, demon, förhandsvisningen) gäller lägets egna regler.
+   */
+  roll?: Roll;
   /**
    * Arbetsytan skapades som testkund (sluggen `testkund-…`, eller den delade `testkund`),
    * läst ur samma arbetsyterad, utan något eget anrop. Testläget (steg 7) låser bara en
@@ -313,6 +320,7 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     impersonation: null,
     arLasare: (context.profile.role ?? "") === "viewer",
     arAgare: context.profile.role === "owner",
+    roll: rollUr(context.profile.role ?? "member"),
     arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };

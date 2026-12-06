@@ -22,6 +22,9 @@
 -- 5. satt_medlemsroll(medlem, roll): byter rollen på en medlem i den egna
 --    arbetsytan. Webbens roll har ingen update-rätt på profiles, så bytet går
 --    genom funktionen, som prövar villkoren i databasen.
+-- 6. satt_medlemsinsyn(medlem, ...) och medlemmarnas_insyn(): insynen för en
+--    medlem, nyckad på medlemmens id. Adressen läses i databasen och lämnar
+--    aldrig auth-schemat: teamlistan visar namnet, inte adressen.
 --
 -- Additiv och idempotent: körs den om rörs ingen befintlig rad.
 
@@ -147,11 +150,80 @@ $$;
 
 revoke execute on function public.satt_medlemsroll(uuid, text) from public;
 
+-- 6. Insynen för en medlem. Svarar 'ok', 'nekad', 'finns_inte' eller
+--    'ser_allt' (ägare och admin har alltid hela insynen).
+create or replace function public.satt_medlemsinsyn(
+  medlem uuid, ny_produkter uuid[], ny_bara_tilldelade boolean, ny_far_kora_iris boolean
+)
+returns text
+language plpgsql
+security definer
+volatile
+set search_path = public, pg_temp
+as $$
+declare
+  anropare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+  arbetsyta uuid;
+  medlemsroll text;
+  adress text;
+begin
+  if anropare is null or not public.current_user_kan_hantera_team() then
+    return 'nekad';
+  end if;
+  select workspace_id into arbetsyta from public.profiles where id = anropare;
+  select p.role, lower(btrim(u.email)) into medlemsroll, adress
+    from public.profiles p join auth.users u on u.id = p.id
+   where p.id = medlem and p.workspace_id = arbetsyta;
+  if not found or adress is null or adress = '' then
+    return 'finns_inte';
+  end if;
+  if medlemsroll in ('owner', 'admin', 'member') then
+    return 'ser_allt';
+  end if;
+  insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
+  values (arbetsyta, adress, ny_produkter, coalesce(ny_bara_tilldelade, false), coalesce(ny_far_kora_iris, false), anropare, now())
+  on conflict (workspace_id, email) do update
+     set produkter = excluded.produkter,
+         bara_tilldelade = excluded.bara_tilldelade,
+         far_kora_iris = excluded.far_kora_iris,
+         updated_by = excluded.updated_by,
+         updated_at = now();
+  return 'ok';
+end;
+$$;
+
+revoke execute on function public.satt_medlemsinsyn(uuid, uuid[], boolean, boolean) from public;
+
+-- Medlemmarnas insyn i den egna arbetsytan, per medlems id, för den som
+-- hanterar teamet. Tomt för alla andra.
+create or replace function public.medlemmarnas_insyn()
+returns table (medlem uuid, produkter uuid[], bara_tilldelade boolean, far_kora_iris boolean)
+language sql
+security definer
+stable
+set search_path = public, pg_temp
+as $$
+  select p.id, i.produkter, i.bara_tilldelade, i.far_kora_iris
+    from public.profiles p
+    join auth.users u on u.id = p.id
+    join public.medlemsinsyn i
+      on i.workspace_id = p.workspace_id and i.email = lower(btrim(u.email))
+   where public.current_user_kan_hantera_team()
+     and p.workspace_id = (
+       select workspace_id from public.profiles
+        where id = nullif(current_setting('app.user_id', true), '')::uuid
+     )
+$$;
+
+revoke execute on function public.medlemmarnas_insyn() from public;
+
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'snajp_web') then
     execute 'grant execute on function public.current_user_kan_hantera_team() to snajp_web';
     execute 'grant execute on function public.satt_medlemsroll(uuid, text) to snajp_web';
+    execute 'grant execute on function public.satt_medlemsinsyn(uuid, uuid[], boolean, boolean) to snajp_web';
+    execute 'grant execute on function public.medlemmarnas_insyn() to snajp_web';
     execute 'grant select, insert, update, delete on public.medlemsinsyn to snajp_web';
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
