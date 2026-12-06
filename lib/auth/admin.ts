@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { sqlAsUser } from "@/lib/db";
 import { harAktivTvafaktor } from "@/lib/auth/tvafaktor";
-import { TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN } from "@/lib/auth/tvafaktor-krypto";
+import { tvafaktorKravsForPlattformsadmin } from "@/lib/auth/tvafaktor-krypto";
 import { sessionenUppfyllerTvafaktor } from "@/lib/auth/tvafaktor-session";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -59,7 +59,7 @@ export const getPlatformAdmin = cache(async function getPlatformAdmin(): Promise
   if (!admin) {
     return null;
   }
-  // Tvånget (av som standard, Antons beslut): en admin utan aktiv tvåfaktor
+  // Tvånget (flaggan SNAJP_ADMIN_KRAVER_TVAFAKTOR, av som standard, Antons beslut): en admin utan aktiv tvåfaktor
   // har ingen adminrätt alls, i layouten, API-proxyn och varje action, eftersom
   // alla frågar den här funktionen. Inrullningen nås ändå, se nedan.
   if (await saknarKravdTvafaktor(admin.userId)) {
@@ -104,7 +104,7 @@ export const getPlatformAdminUtanTvafaktorkrav = cache(
  * "saknas" (fail closed), som isPlatformAdmin.
  */
 export async function saknarKravdTvafaktor(userId: string): Promise<boolean> {
-  if (!TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN) {
+  if (!tvafaktorKravsForPlattformsadmin()) {
     return false;
   }
   try {

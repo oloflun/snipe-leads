@@ -134,6 +134,19 @@ export function produkttextEfterLyft(produkt: string, varde: ValideradProvperiod
 }
 
 /**
+ * Kundens webbplats ur affärskontextens produkttext (raden `Webbplats: …` som
+ * onboardingen skriver, lib/actions/onboarding.ts). Provperiodens start söker
+ * policylänken där: en kund som började med Testa först fick aldrig sökningen,
+ * eftersom uppstarten hoppar över den för testarbetsytor. Null när raden saknas.
+ */
+export function webbplatsUrProdukttext(produkt: string | null | undefined): string | null {
+  for (const rad of (produkt ?? "").split(/\r?\n/)) {
+    if (rad.startsWith("Webbplats:")) return rad.slice("Webbplats:".length).trim() || null;
+  }
+  return null;
+}
+
+/**
  * Omkörningen av provperiodens sista steg (granskningens fynd 2, 2026-12-03): lyftet i
  * backenden gick igenom men arbetsytans `trial_slut` och `is_demo` skrevs inte. Knappen
  * Slutför anropar `startaProvperiod` utan uppgifter: de sparades redan före lyftet, och

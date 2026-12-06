@@ -140,6 +140,8 @@ TABELLER = [
     ("lead_list_items", "contact_email", "Listrad (sökt, kombinerad, importerad eller från CRM)."),
     ("ss_avregistreringslankar", "email", "Avregistreringslänk."),
     ("workspace_invites", "email", "Inbjudan till en arbetsyta som aldrig accepterades."),
+    ("medlemsinsyn", "lower(email) = lower(%s) or anvandare in (select id from auth.users where lower(email) = lower(%s))",
+     "Insyn för en inbjudan (på adressen) eller en medlem (på användarens id): produkter, bara tilldelade, körrätt."),
     ("saljlista", "kontaktmail", "Säljlistan (kontaktperson, nummer, anteckningar)."),
     ("demo_requests", "epost", "Demoförfrågan från webbplatsen."),
     ("ss_customer_contacts", "mejl", "Kontaktperson hos en kund i kundregistret."),
@@ -237,6 +239,9 @@ MANUELLT = [
     ("ss_customer_details", "faktureringsmejl", "Kundens faktureringsuppgifter. Avtal och fakturering — beslut per kund."),
     ("ss_mailboxes", "address", "Kundens kopplade brevlåda. Kopplas bort i kundens inställningar."),
     ("ss_sending_domains", "reply_to", "Kundens svarsadress för utskick."),
+    ("ss_avsandare", "lower(adress) = lower(%s) or lower(vidare_till) = lower(%s)",
+     "Kundens avsändare för leadsutskick (migration 186): adressen, namnet och adressen dit svar skickas "
+     "vidare (vidare_till). Ändras och tas bort under Inställningar › Mejl; raderas med kunden (kaskad)."),
     ("crm_bolag", "epost", "Bolag i kundens CRM med adressen som bolagets egen. För en enskild firma "
                            "(enskild_firma) är hela raden personuppgifter: beslut per fall, i samråd med kunden."),
     ("crm_affarer", f"person_id in ({_CRM_PERSON})",
@@ -263,14 +268,18 @@ FRITEXT = [
     ("ss_human_reviews", "concat_ws(' ', edited_content, note)"),
     ("ss_decision_log", "detail::text"),
     ("customer_memory", "fakta"),
-    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text)"),
-    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text)"),
+    # kontaktspar (190): efterkontrollens spår, med prövade adresser som inte
+    # blev radens kontakt.
+    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text, kontaktspar::text)"),
+    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text, kontaktspar::text)"),
     ("lead_anteckningar", "text"),
     ("lead_samtal", "anteckning"),
     ("saljlista", "anteckningar"),
     ("demo_requests", "meddelande"),
     ("leads_sidcache", "innehall"),
     ("prompt_lager", "text"),
+    # Mejluppläggen (195): kundens egen instruktion och förebild, och provutkastets text.
+    ("leads_upplagg", "concat_ws(' ', falt::text, exempel::text)"),
     # Snajp CRM (160): kundens egna fält, och fältvärden som synken inte kunde tolka.
     ("crm_bolag", "extra::text"),
     ("crm_personer", "extra::text"),
@@ -281,6 +290,16 @@ FRITEXT = [
     ("crm_aktiviteter", "concat_ws(' ', rubrik, text, utfall)"),
     ("crm_uppgifter", "concat_ws(' ', titel, beskrivning)"),
     ("crm_affarer", "extra::text"),
+    # Kunskapsbasen (121, 191): artiklar och förslag ur kundens webbplats.
+    # Säljfakta (P7) bär ordagranna citat ur sidorna (belagg), och hämtningens
+    # utfall bär kasserade fakta och citat som inte längre står kvar. En
+    # kontaktsida eller ett kundcase kan namnge en person med adress.
+    # Hämtningens rad bär också adressen som skrevs in (webbplats), skälet när
+    # den föll (fel, som kan återge adressen) och förloppet, och ett förslag
+    # bär varningar ur sidans text (granskningen av P7, 2026-12-05).
+    ("ss_knowledge_base", "concat_ws(' ', title, content, belagg::text)"),
+    ("ss_kb_forslag", "concat_ws(' ', title, content, belagg::text, varningar::text)"),
+    ("ss_kb_skanningar", "concat_ws(' ', webbplats, fel, adresser::text, utfall::text, forlopp::text)"),
 ]
 
 #: Tabeller som KAN bära adressen i löptext utan att ha en egen adresskolumn
@@ -300,6 +319,8 @@ KOPIOR_SOM_INTE_NAS = [
     "Schemana synk_kopia_<tid> i main och development (kopior före första synken) nås inte.",
     "Säkerhetskopior hos driftleverantören (Railway) nås inte — raderingen måste göras om vid en återställning.",
     "Den gamla Supabase-databasen nås inte (avsiktligt, den skrivs aldrig till) — kräver ett eget beslut.",
+    "Snajps svarsbrevlåda (SNAJP_SVAR_IMAP_*) nås inte: sparade svar raderas ur den direkt, resten gallras "
+    "efter 30 dagar (svarsmottagning.GALLRING_DAGAR). Sök där för hand om begäran gäller nyare mejl.",
 ]
 
 #: En rad identifieras med sin primärnyckel, vad den än heter.

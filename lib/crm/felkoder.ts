@@ -7,6 +7,7 @@
  * hellre en rå kod än en gissad förklaring.
  */
 import type { Localized } from "@/lib/i18n";
+import { SUPPORTATKOMST_SAKNAS } from "../snajp/supportatkomst.ts";
 
 /** Varför en hel post hoppades över eller krockade (`orsak`). */
 export const ORSAKER: Record<string, Localized> = {
@@ -259,8 +260,28 @@ export const PROXYKODER: Record<string, Localized> = {
   nyckel_saknas: {
     sv: "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
     en: "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
-  }
+  },
+  // Kundbesök utan kundens supportåtkomst (planen P10, migration 201; lib/snajp/tenant.ts).
+  supportatkomst_saknas: SUPPORTATKOMST_SAKNAS
 };
+
+// ---------------------------------------------------------------------------
+// Felets text på båda språken
+// ---------------------------------------------------------------------------
+
+/**
+ * Texten ur ett felsvars `detail` när den står på båda språken. Backenden har två former:
+ * leadsvägarna skriver `message` på svenska och `message_en` på engelska, proxyn och
+ * CRM-API:t `message` på engelska utan `message_en`. `meddelande` är alltid svenska.
+ * Därför läses engelskan ur `message_en` när den finns, annars ur `message`. Null när
+ * något av språken saknas.
+ */
+export function detaljpar(detail: unknown): Localized | null {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as { message?: unknown; message_en?: unknown; meddelande?: unknown };
+  const en = typeof d.message_en === "string" && d.message_en ? d.message_en : d.message;
+  return typeof d.meddelande === "string" && d.meddelande && typeof en === "string" && en ? { sv: d.meddelande, en } : null;
+}
 
 // ---------------------------------------------------------------------------
 // Testläget (docs/crm/TESTLAGE.md § 2.4)

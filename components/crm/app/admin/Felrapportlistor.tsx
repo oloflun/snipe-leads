@@ -48,8 +48,10 @@ import {
   filterSomVisar,
   forstaRader,
   lageston,
-  ordnaDemo
+  ordnaDemo,
+  stoppetsRad
 } from "@/lib/crm/adminfelrapporter";
+import { oppnaStoppade } from "@/lib/crm/admin";
 import { lasFelrapporter } from "@/lib/crm/adminfelrapportanrop";
 import { adress } from "@/lib/crm/adress";
 import type { TenantRow } from "@/lib/data/admin";
@@ -168,9 +170,11 @@ export function Felrapportlistor({
   const [kvar, setKvar] = useState<ReadonlySet<string>>(() => new Set());
   const [allaFel, setAllaFel] = useState(false);
   const [allaDemo, setAllaDemo] = useState(false);
+  const [allaStoppade, setAllaStoppade] = useState(false);
   const [allaKunder, setAllaKunder] = useState(false);
 
-  const { felrapporter, demo } = useMemo(() => delaArenden(rapporter.data ?? []), [rapporter.data]);
+  const { felrapporter, stoppade, demo } = useMemo(() => delaArenden(rapporter.data ?? []), [rapporter.data]);
+  const ordnadeStoppade = useMemo(() => ordnaDemo(stoppade), [stoppade]);
   const synligaFel = useMemo(() => synligaArenden(felrapporter, filter, kvar), [felrapporter, filter, kvar]);
   const ordnadDemo = useMemo(() => ordnaDemo(demo), [demo]);
   const kunder = useMemo(() => eskaleradePerKund(tenants ?? []), [tenants]);
@@ -208,6 +212,7 @@ export function Felrapportlistor({
   const tid = (v: string) => <Timestamp value={v} format="relative" />;
   const listaFel = forstaRader(synligaFel, allaFel, valdId);
   const listaDemo = forstaRader(ordnadDemo, allaDemo, valdId);
+  const listaStoppade = forstaRader(ordnadeStoppade, allaStoppade, valdId);
   const listaKunder = allaKunder ? kunder : kunder.slice(0, VISA_FORST);
   const visaAlla = (antal: number, satt: () => void) => (
     <div className="pt-1">
@@ -326,6 +331,53 @@ export function Felrapportlistor({
               ))}
             </ul>
             {!allaFel && synligaFel.length > VISA_FORST ? visaAlla(synligaFel.length, () => setAllaFel(true)) : null}
+          </>
+        )}
+      </section>
+
+      {/* Stoppade utskick (P4): systemets anmälan att en kund fastnat på ett krav. Ett ärende per kund och krav,
+          som räknar stoppen och dygnen och stängs av sig självt när kravet är uppfyllt (granskningen 2026-12-06). */}
+      <section id={ANKARE.stoppade} aria-labelledby="admin-stoppade-utskick" className="flex scroll-mt-24 flex-col gap-2 border-t border-ink/[0.08] pt-3">
+        <Delrubrik id="admin-stoppade-utskick" antal={rapporter.data ? tal(oppnaStoppade(stoppade)) : null}>
+          {text({ sv: "Stoppade utskick", en: "Stopped emails" })}
+        </Delrubrik>
+        {rapportfel ? null : !rapporter.data ? (
+          <Radskelett antal={2} />
+        ) : ordnadeStoppade.length === 0 ? (
+          <p className="text-[0.875rem] text-ink-muted">
+            {text({ sv: "Inga kunders utskick har stoppats av ett krav.", en: "No customer's emails have been stopped by a requirement." })}
+          </p>
+        ) : (
+          <>
+            <ul className="-mx-2 flex flex-col">
+              {listaStoppade.map((x) => {
+                const rad = stoppetsRad(x);
+                // Rubriken ur beredskapen (backendens `stopp`), annars kravets nyckel.
+                const namn = rad.rubrik ? text(rad.rubrik) : (rad.krav ?? forstaRaden(x.gjorde));
+                const rakning = text({
+                  sv: `${tal(rad.dygn)} dygn · ${tal(rad.antal)} stopp`,
+                  en: `${tal(rad.dygn)} ${rad.dygn === 1 ? "day" : "days"} · ${tal(rad.antal)} ${rad.antal === 1 ? "stop" : "stops"}`
+                });
+                return (
+                  <Postrad
+                    key={x.id}
+                    id={`felrapport-${x.id}`}
+                    vald={x.id === valdId}
+                    ton={lageston(x.status)}
+                    rubrik={`${x.nummer} · ${namn}`}
+                    under={
+                      <>
+                        {x.kund_tenant_slug} · {rakning}
+                        {rad.senast ? ` · ${text({ sv: "senast", en: "last" })} ${rad.senast}` : null} · {tid(x.updated_at || x.created_at)}
+                      </>
+                    }
+                    slut={<Lagesetikett status={x.status} />}
+                    oppna={() => sattPanel(x.id)}
+                  />
+                );
+              })}
+            </ul>
+            {!allaStoppade && ordnadeStoppade.length > VISA_FORST ? visaAlla(ordnadeStoppade.length, () => setAllaStoppade(true)) : null}
           </>
         )}
       </section>

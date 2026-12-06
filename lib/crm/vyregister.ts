@@ -14,6 +14,7 @@
  * snajp-support/tests/test_hjalp_funktionsgraf.py).
  */
 import type { AddonKey } from "@/lib/addons";
+import type { Handling } from "@/lib/auth/roller";
 import type { Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
 
@@ -24,7 +25,7 @@ import type { ProductKey } from "@/lib/routes";
 /** CRM:ets vyer. Samma nycklar som adressen: `/dashboard/<vy>`. */
 export type Objekt =
   | "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "kalender" | "leads" | "utkast"
-  | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt"
+  | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "produkter" | "arenden" | "testchatt"
   | "overlamnade" | "larande" | "kvitton" | "synk" | "sparrar" | "utvecklare" | "installningar" | "paket" | "logg";
 
 /** Vyernas namn, som verktygslådan (components/crm/app/kit.tsx: OBJEKT) och menyn visar dem. */
@@ -44,6 +45,7 @@ export const OBJEKTNAMN: Record<Objekt, Localized> = {
   samtal: { sv: "Samtal", en: "Calls" },
   listor: { sv: "Listor", en: "Lists" },
   kampanjer: { sv: "Kampanjer", en: "Campaigns" },
+  produkter: { sv: "Produkter", en: "Products" },
   arenden: { sv: "Ärenden", en: "Cases" },
   testchatt: { sv: "Testchatt", en: "Test chat" },
   overlamnade: { sv: "Överlämnade", en: "Handed over" },
@@ -169,6 +171,9 @@ export const NAVDATA: Navdata[] = [
   fran("listor", "leads", { nyckel: "leads/listor", produkt: "leads" }),
   // Steg 4.10: Iris kampanjer och erbjudanden, två vyer av samma sida (components/crm/app/iris/KampanjerVy.tsx).
   fran("kampanjer", "leads", { nyckel: "leads/kampanjer", produkt: "leads" }),
+  // Planen P6 steg 7: produkten som projekt, med målgrupp, erbjudanden, mejlupplägg, test och körningar
+  // (components/crm/app/iris/ProdukterVy.tsx och ProduktVy.tsx, `leads/produkter/<id>`).
+  fran("produkter", "leads", { nyckel: "leads/produkter", produkt: "leads" }),
   // Support (produkten Support). Översikten först, sedan ärendena (steg 5.7).
   {
     nyckel: "support",
@@ -266,6 +271,8 @@ export type Sektionsdata = {
   beskrivning?: Localized;
   /** Syns och öppnas bara när arbetsytan har produkten (IN-007). */
   produkt?: ProductKey;
+  /** Syns och öppnas när arbetsytan har NÅGON av produkterna (Mejl: Leads eller Support). Aldrig tillsammans med `produkt`. */
+  produkter?: readonly ProductKey[];
   /** Syns och öppnas bara när arbetsytan har tillägget. */
   tillagg?: AddonKey;
   /** Bara plattformsadmin (IN-008). Servern frågar `getPlatformAdmin()`. */
@@ -281,6 +288,14 @@ export type Sektionsdata = {
   utanTvafaktorkrav?: boolean;
   /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
   doldIDemo?: boolean;
+  /**
+   * Rolltabellens handling som sektionen hör till (planen P11, lib/auth/roller.ts). En
+   * kund ser och öppnar sektionen bara när rollen får handlingen: säljaren och läsaren
+   * ser inte företagets, produkternas, mejlvägens eller teamets inställningar, bara sina
+   * egna (notiser, kalender, tema) och kontots (plan, tillägg, dataskydd). Team går
+   * före `doldIDemo` för en kund i sin egen arbetsyta.
+   */
+  handling?: Handling;
   /**
    * Står i menyn bara för en arbetsyta som skapades som testkund (`testlage.testkund`,
    * docs/crm/TESTLAGE.md § 2.1), också efter lyftet, då sektionen visar kvittot.
@@ -300,32 +315,55 @@ export type Sektionsdata = {
   idag?: string;
 };
 
+/**
+ * Sektioner som bytt adress: den gamla nyckeln, den nya och var på sidan den gamla sektionens
+ * innehåll står. Sidan på servern leder vidare (app/(app)/dashboard/installningar/[[...sektion]]/page.tsx),
+ * och förhandsvisningen likadant. Sparade länkar och bokmärken ska fortsätta fungera.
+ */
+export const SEKTIONSALIAS: Readonly<Record<string, { nyckel: string; ankare: string }>> = {
+  // P2 (planen 2026-12-04): Inkorgar står på sidan Mejl.
+  inkorgar: { nyckel: "mejl", ankare: "mejl-inkorgar" }
+};
+
 export const SEKTIONSDATA: Sektionsdata[] = [
   // Företaget: underlaget, som båda agenterna läser.
   // Steg 5.1: arbetsytans namn, paket och vägen till bolagsuppgifterna (IN-012, ForetagetSektion.tsx).
-  { nyckel: "foretaget", grupp: "foretaget", namn: { sv: "Företaget", en: "Company" }, byggd: true },
+  { nyckel: "foretaget", grupp: "foretaget", handling: "foretag", namn: { sv: "Företaget", en: "Company" }, byggd: true },
   {
     nyckel: "vad-ni-saljer",
     grupp: "foretaget",
+    handling: "produkter",
     namn: { sv: "Vad ni säljer", en: "What you sell" },
     beskrivning: { sv: "Och till vem. Båda agenterna läser det här.", en: "And to whom. Both agents read this." },
     // Steg 5.2: VadNiSaljerSektion.tsx (IN-020 till IN-026).
     byggd: true
   },
   // Steg 5.2: KunskapsbasSektion.tsx (IN-030 till IN-037, SU-120 till SU-130).
-  { nyckel: "kunskapsbas", grupp: "foretaget", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, byggd: true },
+  { nyckel: "kunskapsbas", grupp: "foretaget", handling: "produkter", namn: { sv: "Kunskapsbas", en: "Knowledge base" }, byggd: true },
   {
     nyckel: "rost",
     grupp: "foretaget",
+    handling: "produkter",
     namn: { sv: "Så ska agenten låta", en: "How the agent should sound" },
     beskrivning: { sv: "Tonen i utskick och svar.", en: "The tone of outreach and replies." },
     // Steg 5.2: RostSektion.tsx (IN-040 till IN-042).
+    byggd: true
+  },
+  {
+    // Planen 2026-12-04, P2 och tillägg A: MejlSektion.tsx. Hur kundens mejl går (avsändare, svar,
+    // de tre sätten) och inkorgarna, som förut var en egen sektion under Support (SEKTIONSALIAS nedan).
+    nyckel: "mejl",
+    grupp: "foretaget",
+    namn: { sv: "Mejl", en: "Email" },
+    beskrivning: { sv: "Varifrån era mejl går, vart svaren kommer och vilka inkorgar som är kopplade.", en: "Where your emails go from, where replies arrive and which mailboxes are connected." },
+    produkter: ["leads", "support"],
     byggd: true
   },
   // Iris: steg 4.5, inlyft i skalet i steg 5.1 (installningar/iris/IrisInstallningarVy.tsx).
   {
     nyckel: "iris",
     grupp: "iris",
+    handling: "foretag",
     namn: { sv: "Målgrupp och automation", en: "Audience and automation" },
     produkt: "leads",
     byggd: true
@@ -334,23 +372,18 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "kundtjanst",
     grupp: "support",
+    handling: "foretag",
     namn: { sv: "När agenten får svara själv", en: "When the agent may reply on its own" },
     produkt: "support",
     // Steg 5.3: KundtjanstSektion.tsx (IN-050 till IN-063, SU-141 till SU-151).
     byggd: true
   },
-  {
-    nyckel: "inkorgar",
-    grupp: "support",
-    namn: { sv: "Inkorgar", en: "Mailboxes" },
-    beskrivning: { sv: "Brevlådorna supportagenten hämtar kundmejlen ur.", en: "The mailboxes the support agent fetches customer email from." },
-    produkt: "support",
-    // Steg 5.3: InkorgarSektion.tsx (IN-070 till IN-076, SU-160 till SU-164).
-    byggd: true
-  },
+  // Inkorgar (steg 5.3, IN-070 till IN-076) är sedan P2 en del av Mejl under Företaget (InkorgarSektion.tsx
+  // ritas där). Den gamla adressen leder dit: SEKTIONSALIAS nedan.
   {
     nyckel: "kanaler",
     grupp: "support",
+    handling: "mejl",
     namn: { sv: "Kanaler", en: "Channels" },
     beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
     produkt: "support",
@@ -360,6 +393,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   {
     nyckel: "integrationer",
     grupp: "support",
+    handling: "foretag",
     namn: { sv: "Integrationer", en: "Integrations" },
     beskrivning: { sv: "Era egna system som supportagenten får som verktyg.", en: "Your own systems the support agent gets as tools." },
     produkt: "support",
@@ -368,7 +402,7 @@ export const SEKTIONSDATA: Sektionsdata[] = [
   },
   // Kontot: bolaget, pengarna och det personliga.
   // Steg 5.5: TeamSektion.tsx (IN-080 till IN-082; IN-083 saknar skrivväg och byggs inte).
-  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, doldIDemo: true, byggd: true },
+  { nyckel: "team", grupp: "kontot", namn: { sv: "Team", en: "Team" }, doldIDemo: true, handling: "team", byggd: true },
   // Steg 5.5: PlanSektion.tsx (IN-090 till IN-092).
   { nyckel: "plan", grupp: "kontot", namn: { sv: "Plan och fakturering", en: "Plan and billing" }, byggd: true },
   // Steg 5.5: TillaggSektion.tsx (IN-093), med Snajp CRM i samma lista.
@@ -404,6 +438,17 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     namn: { sv: "Tema", en: "Theme" },
     beskrivning: { sv: "Gäller den här webbläsaren.", en: "Applies to this browser." },
     // Steg 5.5: TemaSektion.tsx (IN-123, IN-124), samma val som arbetsytemenyns Mörkt läge.
+    byggd: true
+  },
+  {
+    nyckel: "sakerhet",
+    grupp: "kontot",
+    namn: { sv: "Säkerhet", en: "Security" },
+    beskrivning: {
+      sv: "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
+      en: "Whether Snajp support may open the workspace, and the log of every time someone has."
+    },
+    // Planen P10, steg 7: SakerhetSektion.tsx, supportåtkomsten och åtkomstloggen (snajp-support/app/api/sakerhet.py).
     byggd: true
   },
   {

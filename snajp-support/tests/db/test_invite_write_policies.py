@@ -61,7 +61,7 @@ async def test_agare_far_bjuda_in_i_egen_arbetsyta():
             await web.execute("select set_config('app.user_id', $1, true)", owner_id)
             await web.execute(
                 "insert into public.workspace_invites (email, workspace_id, role) "
-                "values ($1, $2, 'member')",
+                "values ($1, $2, 'saljare')",
                 f"positiv-{uuid.uuid4().hex[:8]}@example.test",
                 workspace_id,
             )
@@ -96,8 +96,11 @@ async def test_agare_kan_inte_bjuda_in_i_frammande_arbetsyta():
 
 
 @pytest.mark.anyio
-async def test_medlem_i_ratt_arbetsyta_kan_varken_bjuda_in_eller_ta_bort():
+async def test_saljare_i_ratt_arbetsyta_kan_varken_bjuda_in_eller_ta_bort():
     """Det avgörande testet: samma arbetsyta, fel roll.
+
+    Sedan 196 får ägare och admin (och det äldre 'member', som räknas som
+    admin) bjuda in, så den nekade rollen här är säljaren.
 
     Medlemmen flyttas uttryckligen till ägarens arbetsyta, eftersom triggern
     annars ger den en egen — och då hade avslaget kommit av fel skäl.
@@ -114,7 +117,7 @@ async def test_medlem_i_ratt_arbetsyta_kan_varken_bjuda_in_eller_ta_bort():
             f"medlem-{member_id[:8]}@example.test",
         )
         await admin.execute(
-            "update public.profiles set workspace_id = $1, role = 'member' where id = $2",
+            "update public.profiles set workspace_id = $1, role = 'saljare' where id = $2",
             workspace_id,
             member_id,
         )
@@ -136,7 +139,7 @@ async def test_medlem_i_ratt_arbetsyta_kan_varken_bjuda_in_eller_ta_bort():
             with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 await web.execute(
                     "insert into public.workspace_invites (email, workspace_id, role) "
-                    "values ('smyg@example.test', $1, 'owner')",
+                    "values ('smyg@example.test', $1, 'saljare')",
                     workspace_id,
                 )
         finally:

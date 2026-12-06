@@ -58,11 +58,14 @@ async def test_reply_to_ar_leadsbrevladan_och_bolaget_blir_kontaktat():
     assert (await storage.get_prospect(TENANT, prospect_id))["status"] == "contacted"
 
 
-async def test_utan_brevlada_ingen_reply_to():
+async def test_utan_brevlada_gar_svaret_till_vidareadressen():
+    """Sedan P2 har varje utskick en svarsväg: utan kopplad inkorg går svaret
+    till adressen kunden angett (här testsvitens, se conftest). Utan både
+    inkorg och adress stoppas utskicket (tests/leads/test_avsandare_utskick.py)."""
     storage, provider = MemoryStorage(), _ResendLik()
     item_id, _ = await _godkant_utkast(storage)
     await skicka_godkant(storage, TENANT, item_id, provider, now=WITHIN_WINDOW_UTC)
-    assert provider.sent[0]["reply_to"] is None
+    assert provider.sent[0]["reply_to"] == "svar@utskick.test"
 
 
 async def test_svarat_bolag_flyttas_inte_tillbaka_till_kontaktad():

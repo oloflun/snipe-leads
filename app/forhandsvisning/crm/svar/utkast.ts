@@ -14,6 +14,8 @@
  * domänen .test och numren 070-174 06 xx. Skrivningar ändrar datan tills sidan
  * laddas om.
  */
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
+import { stoppatSvar } from "./beredskap";
 import { RADER, framat, type Rad } from "./iris";
 import { exempelutkast } from "./iris-utkast";
 
@@ -34,7 +36,7 @@ const SIG = {
 };
 export const SIGNATUR = { ...SIG, text: [SIG.namn, SIG.titel, SIG.verksamhet, SIG.telefon, SIG.epost, "", SIG.ort, SIG.webb, SIG.bolag].join("\n") };
 const FOT =
-  "--\nExempelbolaget AB, org.nr 559900-0000, Exempelgatan 1, 901 00 Umeå.\nVill du inte få fler mejl från oss? Avregistrera dig här: https://exempelbolaget.test/avregistrera/exempel";
+  "--\nExempelbolaget AB, org.nr 559900-0000, Exempelgatan 1, 901 00 Umeå.\nVill du inte få fler mejl från oss? Klicka här: https://exempelbolaget.test/a/exempelkodabcdef";
 export const SVANS = `${SIGNATUR.text}\n\n${FOT}`;
 
 /** Bolagen en sändspärr stoppar vid Godkänn och skicka eller Skicka nu, med spärrens egen mening. */
@@ -264,8 +266,11 @@ export function svaraUtkast(url: URL, init?: RequestInit): Promise<Response> | n
   }
   const ko = v.match(/^\/queue\/([^/]+)\/(skicka-nu|approve)$/);
   if (ko && metod === "POST") {
+    // Ett krav som stoppar varje utskick (mejlvalet, svarsvägen): inget ändras, och svaret bär kravet.
+    const krav = stoppatSvar(ko[1]);
+    if (krav) return vanta(() => krav, 400);
     const r = viaKo(ko[1]);
-    if (!r) return ko[2] === "skicka-nu" ? vanta(() => json({ detail: "Utkastet finns inte." }, 404)) : null;
+    if (!r) return ko[2] === "skicka-nu" ? vanta(() => json({ detail: { kod: "finns_inte", code: "finns_inte", message: "Utkastet finns inte.", meddelande: "Utkastet finns inte.", message_en: "The draft does not exist." } }, 404)) : null;
     const stopp = STOPP[r.company_name];
     if (stopp) {
       return vanta(() => {
@@ -285,7 +290,9 @@ export function svaraUtkast(url: URL, init?: RequestInit): Promise<Response> | n
     if (!r) return null;
     return vanta(() => {
       const status = r.jobb === "utkast" ? "skrivs" : r.utkast_status;
-      const bas = { utkast_status: status, utkast_skal: r.utkast_skal, queue_item_id: r.queue_item_id, skickas_tidigast: r.skickas_tidigast, skickat_at: r.skickat_at, utkast_regel: null };
+      // `?itest=1`: tråden står i ett test, och panelen vid Skriv om säger att ett uttryckligt A eller B tar den ur det (granskningen av P6, M2).
+      const iTest = typeof window !== "undefined" && !arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("itest") === "1";
+      const bas = { utkast_status: status, utkast_skal: r.utkast_skal, queue_item_id: r.queue_item_id, skickas_tidigast: r.skickas_tidigast, skickat_at: r.skickat_at, utkast_regel: null, i_test: iTest };
       if (!r.brodtext || r.jobb === "utkast") return json({ utkast: null, thread_id: null, ...bas });
       return json({ utkast: { id: meddelandeId(r), subject: r.amne, body: `${brod(r)}\n\n${SVANS}`, brodtext: brod(r), svans: SVANS }, thread_id: null, signatur: SIGNATUR, ...bas });
     });

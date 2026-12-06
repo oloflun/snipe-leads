@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
+import { far } from "@/lib/auth/roller";
 import { APPENS_BAS } from "@/lib/crm/adress";
-import { FORSTA_SEKTION, sektionForVag, sektionsvag } from "@/lib/crm/installningar";
+import { forstaSektionen, harSektionensProdukt, sektionForVag, sektionsalias, sektionsvag } from "@/lib/crm/installningar";
 import { plattformsvy } from "@/lib/crm/plattformen";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 
@@ -21,10 +22,27 @@ export const dynamic = "force-dynamic";
  * bara byter sektionens yta och menyn står kvar. `resolveDashboardState()` är cachad per request,
  * så layouten och sidan läser samma läge.
  */
-export default async function Page({ params }: Readonly<{ params: Promise<{ sektion?: string[] }> }>) {
+export default async function Page({
+  params,
+  searchParams
+}: Readonly<{ params: Promise<{ sektion?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
   const { sektion: delar = [] } = await params;
-  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde.
-  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, FORSTA_SEKTION));
+  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde; en säljare och en
+  // läsare, som inte ser Företaget (planen P11), den första sektion de får öppna.
+  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, forstaSektionen(await resolveDashboardState())));
+
+  // En sektion som bytt adress (Inkorgar står på sidan Mejl sedan P2): den gamla adressen leder
+  // till den nya, med frågeparametrarna kvar och ankaret där innehållet står. Grinden nedan
+  // prövar sedan den nya sektionen som vanligt.
+  const alias = sektionsalias(delar);
+  if (alias) {
+    const fraga = new URLSearchParams();
+    for (const [k, v] of Object.entries(await searchParams)) {
+      for (const x of Array.isArray(v) ? v : v != null ? [v] : []) fraga.append(k, x);
+    }
+    const svans = fraga.toString();
+    redirect(`${sektionsvag(APPENS_BAS, alias.nyckel)}${svans ? `?${svans}` : ""}#${alias.ankare}`);
+  }
 
   // Nycklarna är rena ASCII-ord: en adress med något annat matchar ingen och ger 404.
   const sektion = sektionForVag(delar);
@@ -49,10 +67,13 @@ export default async function Page({ params }: Readonly<{ params: Promise<{ sekt
     adminUtanTvafaktorkrav = sektion.utanTvafaktorkrav === true;
   }
   // Produkten och tillägget (IN-007): en sektion arbetsytan inte har finns inte.
-  if (sektion.produkt && !state.products.includes(sektion.produkt)) notFound();
+  if (!harSektionensProdukt(sektion, state.products)) notFound();
   if (sektion.tillagg && !state.addons.includes(sektion.tillagg)) notFound();
   // Team listar arbetsytans riktiga medlemsadresser och visas aldrig i demovyn (IN-009).
   if (sektion.doldIDemo && state.vy === "demo") notFound();
+  // Planen P11: en sektion som hör till en handling i rolltabellen (Team) öppnas bara
+  // när rollen i den egna arbetsytan får den. Serveråtgärderna prövar samma sak.
+  if (sektion.handling && state.roll && !far(state.roll, sektion.handling)) notFound();
 
   return <InstallningarVy sektion={sektion.nyckel} adminUtanTvafaktorkrav={adminUtanTvafaktorkrav} />;
 }

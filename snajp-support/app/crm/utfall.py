@@ -37,6 +37,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any
 
+from .. import omfang
 from ..leads import samtal
 from ..leads.scheduler import avbryt_utskick_for_prospekt
 from . import objekt, sparr, synk, tidslinje
@@ -129,6 +130,18 @@ async def _sparra_bolaget(storage: Any, tenant_id: str, bolag: dict[str, Any], *
         except sparr.OgiltigSparr:
             # Ett äldre värde som inte går att normalisera: posten spärrar ändå.
             continue
+
+
+async def leads_utanfor_insyn(storage: Any, tenant_id: str, bolag: dict[str, Any]) -> bool:
+    """Har bolaget leads som den inloggade inte ser? Då sätter hen inget
+    utfall på bolaget, som annars går vidare till leadsen (granskningen M1)."""
+    if omfang.aktivt() is None:
+        return False
+    synliga = {str(p["id"]) for p in await tidslinje.prospekt_for_bolag(storage, tenant_id, bolag)}
+    # Kontrollen ser hela kunden, men bara inom blocket (granskningen RS1).
+    with omfang.utan_filter():
+        alla = await tidslinje.prospekt_for_bolag(storage, tenant_id, bolag)
+    return any(str(p["id"]) not in synliga for p in alla)
 
 
 async def iris_lage(storage: Any, tenant_id: str, bolag: dict[str, Any]) -> dict[str, Any]:

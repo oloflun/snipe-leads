@@ -36,6 +36,7 @@ from . import http_verktyg, lagring
 from .hemligheter import IngenNyckelError, OlasbarHemlighetError
 from .modell import HANDELSER, HttpKonfig, KonfigFel, las_konfig
 from .resultat import Verktygsresultat
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.integrationer.handelser")
 
@@ -164,7 +165,7 @@ def eskalering_i_bakgrunden(
         except Exception:  # noqa: BLE001 — skicka kastar inte, men datainsamlingen kan
             logger.exception("Eskaleringshändelsen kunde inte skickas (tenant %s)", tenant_id)
 
-    task = asyncio.create_task(kor())
+    task = asyncio.create_task(omfang.bakgrund(kor()))
     _pagaende.add(task)
     task.add_done_callback(_pagaende.discard)
     return task

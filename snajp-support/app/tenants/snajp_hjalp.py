@@ -412,7 +412,10 @@ def _nyckel(rubrik: str | None) -> str:
 #: raderar dem, annars svarar agenten ur en artikel som filen inte längre bär
 #: (samma mönster som snajp_kb.FORLEGADE_RUBRIKER). När arbetsytan stängs och
 #: PRODUKTHJALP tas bort ska dess rubriker stå här.
-FORLEGADE_RUBRIKER: tuple[str, ...] = ()
+FORLEGADE_RUBRIKER: tuple[str, ...] = (
+    # Erbjudandena flyttade till produkterna i planen P6 steg 8.
+    "Snajp CRM: Kampanjer och erbjudanden",
+)
 
 
 def forlegade() -> tuple[str, ...]:

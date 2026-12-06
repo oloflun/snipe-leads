@@ -8,6 +8,11 @@
  * - `POST /leads/korningar/{id}/utkast/skriv` (202 `{ count, jobs }`), `/utkast/skicka-jobb` (202 `{ job_id, pagar }`)
  * - `POST /leads/runs/batch` (202 `fase: soker`, pydantic-422 med `loc`, storleksfelet som text)
  * - `GET  /leads/jobb/{id}`: sökjobbet, egna bolags researchjobb och utskicket med `forlopp`
+ * - Efterkontrollen (P8): den klara körningen …003 bär `korning.efterkontroll`, klar som standard.
+ *   `?efterkontroll=pagar` (svepet går, ett bolag per fyra sekunder), `?efterkontroll=fallen`,
+ *   `?efterkontroll=omstart` (avbrutet av en omstart), `?efterkontroll=tyst` (står som pågående men har
+ *   inte rapporterat på en halvtimme), och `?listspar=fel` ger `korning.listspar_fel`. Som kundens API:
+ *   aldrig kostnaden eller felets klassnamn (efterkontroll.efterkontroll_for_kund).
  *
  * Leadsen är samma påhittade bolag som Iris leads och utkast (svar/iris.ts), så att
  * ett godkännande här syns i Utkast och i leadets panel. Den pågående körningen
@@ -18,7 +23,15 @@
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
 import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
+import { stoppatJobb } from "./beredskap";
 import { RADER, framat, type Rad } from "./iris";
+
+/** Produkternas namn i svar/produkter.ts: körningen bär namnet som servern gör (granskningen av P6, S5). */
+const PRODUKTNAMN: Record<string, string> = {
+  "00000000-0000-4000-e500-000000000001": "Företagsväxel",
+  "00000000-0000-4000-e500-000000000002": "Mobilabonnemang",
+  "00000000-0000-4000-e500-000000000003": "Larmtelefon"
+};
 import { nyaKorningsrader } from "./korningsbolag";
 
 type Tratt = { namn: string; steg: string; skal: string; belagg?: string | null };
@@ -120,6 +133,55 @@ function svaraForslag(metod: string, kropp: Record<string, unknown>): Response {
   return json(forslag());
 }
 
+/** Testläget i adressen. Aldrig i den publika demon (/demo). */
+const adresslage = (nyckel: string) =>
+  typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
+
+/** När sidan laddades: svepet i läget `pagar` räknar härifrån. */
+const svepStart = Date.now();
+
+/** Efterkontrollen på den klara körningen (p8.md steg 5), i läget adressen säger. */
+function efterkontroll(): Record<string, unknown> {
+  const l = adresslage("efterkontroll");
+  // Kundens API skickar inte kostnaden (sokningar, js_sidor) till någon (efterkontroll_for_kund).
+  const fore = { provade: 9, till_iris: 2 };
+  if (l === "pagar") {
+    const klara = Math.min(6, 1 + Math.floor((Date.now() - svepStart) / 4000));
+    const klar = klara >= 6;
+    return {
+      status: klar ? "klar" : "pagar",
+      totalt: 6,
+      klara,
+      hittade: { mejl: klara >= 3 ? 1 : 0, telefon: 0, sajt: klara >= 2 ? 1 : 0 },
+      stangt: [],
+      fore_placering: fore,
+      startad: iso(0.02),
+      uppdaterad: new Date().toISOString(),
+      klar_at: klar ? new Date().toISOString() : null
+    };
+  }
+  if (l === "fallen") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(49.9), klar_at: iso(49.8), fel_kod: "fel" };
+  if (l === "omstart") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(49.9), uppdaterad: iso(49.8), klar_at: iso(49.8), fel_kod: "omstart" };
+  if (l === "tyst") return { status: "pagar", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(0.6), uppdaterad: iso(0.5), klar_at: null };
+  return {
+    status: "klar",
+    totalt: 6,
+    klara: 6,
+    hittade: { mejl: 2, telefon: 0, sajt: 3 },
+    // Taket syns för kunden; krediten (driften) bara för plattformsadmin (lib/crm/drift.ts).
+    stangt: [{ steg: "sokning", skal: "tak" }, { steg: "js", skal: "kredit_slut" }],
+    fore_placering: fore,
+    startad: iso(49.9),
+    klar_at: iso(49.7)
+  };
+}
+
+/** Körningen med efterkontrollen och listspårets fel, för den klara körningen …003. */
+function medEfterkontroll(rad: Liggarrad): Liggarrad {
+  if (rad.job_id !== "00000000-0000-4000-7000-000000000003" || !rad.korning) return rad;
+  return { ...rad, korning: { ...rad.korning, efterkontroll: efterkontroll(), ...(adresslage("listspar") === "fel" ? { listspar_fel: true } : {}) } };
+}
+
 const LIGGAREN: Liggarrad[] = [
   {
     job_id: "00000000-0000-4000-7000-000000000001",
@@ -130,7 +192,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, produkt_id: "00000000-0000-4000-e500-000000000001", produkt_namn: "Företagsväxel", struktur: null, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -153,6 +215,9 @@ const LIGGAREN: Liggarrad[] = [
     completed_at: iso(50),
     error: null,
     korning: korning({
+      // Körningen för Företagsväxeln (svar/produkter.ts), skriven i det låsta upplägget A.
+      produkt_id: "00000000-0000-4000-e500-000000000001",
+      produkt_namn: "Företagsväxel",
       mal: 5,
       levererade: 5,
       undersokta: 18,
@@ -199,6 +264,7 @@ const LIGGAREN: Liggarrad[] = [
     created_at: iso(200),
     updated_at: iso(199),
     completed_at: iso(199),
+    // Städarens besked (jobs/stadare.py:HANGFEL_JOBB). Ytan visar det på läsarens språk (korning.ts:felText).
     error: "Körningen avbröts innan den blev klar, troligen av en omstart hos oss, och har markerats som misslyckad. Kör om den.",
     korning: korning({ mal: 4, levererade: 0, undersokta: 2, rundor: 1, tratt: tratt(2, 8) })
   },
@@ -228,6 +294,14 @@ const LIGGAREN: Liggarrad[] = [
     korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", sammanfattning_en: "11 examined, 9 rejected → 2 Iris leads. Cancelled by you.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
   }
 ];
+
+/**
+ * Produktens körningar (`GET /leads/produkter/{id}/korningar`, svar/produkter.ts): samma sammandrag
+ * som listan, bara raderna vars tillstånd bär produkten.
+ */
+export function korningarForProdukt(produktId: string) {
+  return LIGGAREN.filter((r) => r.korning && r.korning.produkt_id === produktId).map((r) => ({ ...r, korning: utanListor(r.korning) }));
+}
 
 /** Jobben `GET /leads/jobb/{id}` svarar för: sökjobb, researchjobb och utskick. */
 type Jobb = { klart: number; status?: "failed"; error?: string; result: () => Record<string, unknown>; forlopp?: { klara: number; totalt: number }; steg?: () => void };
@@ -340,7 +414,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
 
   if (v === "/korningar" && metod === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 20)));
-    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })), autopilot: autopilotlage() }));
+    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...medEfterkontroll(r), korning: utanListor(medEfterkontroll(r).korning) })), autopilot: autopilotlage() }));
   }
 
   // Starten: 202 innan sökningen, sökjobbet blir klart efter några sekunder.
@@ -378,7 +452,9 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
         });
         JOBB.set(id, { klart: Date.now() + 3000, result: () => ({ jobs: barn }), steg: () => Object.assign(rad, { status: "completed", completed_at: new Date().toISOString() }) });
       } else {
-        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur: kropp.struktur === "b" ? "b" : "a", overrides: o, undersokta: 0, jobs: [] });
+        // Planen P6: `struktur` är a, b, ett uppläggs id eller utelämnad (produkten avgör), och `produkt_id` följer med.
+        const struktur = typeof kropp.struktur === "string" && kropp.struktur && kropp.struktur !== "produkt" ? kropp.struktur : null;
+        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur, produkt_id: typeof kropp.produkt_id === "string" ? kropp.produkt_id : null, produkt_namn: typeof kropp.produkt_id === "string" ? (PRODUKTNAMN[kropp.produkt_id] ?? null) : null, overrides: o, undersokta: 0, jobs: [] });
         JOBB.set(id, {
           klart: Date.now() + 6000,
           result: () => ({ korning: k, jobs: [] }),
@@ -392,7 +468,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
           }
         });
       }
-      return json({ jobs: [{ job_id: id }], scope: kropp.scope, count: 0, overrides: o, is_test: false, struktur: kropp.struktur, fase: "soker" }, 202);
+      return json({ jobs: [{ job_id: id }], scope: kropp.scope, count: 0, overrides: o, is_test: false, struktur: kropp.struktur ?? null, produkt_id: kropp.produkt_id ?? null, fase: "soker" }, 202);
     }, 600);
   }
 
@@ -426,7 +502,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   const k = rad.korning;
   const del = m[2];
 
-  if (!del && metod === "GET") return vanta(() => json(rad));
+  if (!del && metod === "GET") return vanta(() => json(medEfterkontroll(rad)));
   if (del === "utkast" && metod === "GET") return vanta(() => json({ ...(k ? leadsFor(k) : { leads: [], antal: { kan_skrivas: 0 } }), signatur: SIGNATUR }));
 
   if (del === "utkast/skriv" && metod === "POST") {
@@ -444,6 +520,8 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   if (del === "utkast/skicka-jobb" && metod === "POST") {
     return vanta(() => {
       if (!k) return json({ detail: "Körningen finns inte." }, 404);
+      const krav = stoppatJobb();
+      if (krav) return krav;
       const vantande = leadsFor(k).leads.filter((l) => l.status === "vantar");
       const id = nyttId();
       JOBB.set(id, {

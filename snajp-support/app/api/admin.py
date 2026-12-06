@@ -20,9 +20,49 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import get_settings
-from .deps import kraev_uuid, require_master_key
+from .deps import kraev_supportatkomst, kraev_uuid, require_master_key
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key)])
+
+#: Vägarna som läser en kunds innehåll. Med flaggan SUPPORTATKOMST_KRAVS på
+#: kräver de att kunden har tillåtit supportåtkomst (deps.kraev_supportatkomst).
+#: Drift (kundlistan, förbrukning, händelser, sändvägen) berörs inte.
+KUNDINNEHALL = [Depends(kraev_supportatkomst)]
+
+#: En körnings innehåll: agentens in- och utdata, stegen och det den hämtade. Där
+#: står kundens mejl, utkast och kunskapsbas ordagrant. Resten (typ, tokens, tid,
+#: kund) är drift och visas alltid.
+KORNINGENS_INNEHALL = frozenset({"input", "output", "input_text", "output_text", "step_log", "grounding", "skills_used"})
+
+
+async def _korningar_for_admin(request: Request, runs: list[dict], *, logga: bool) -> list[dict]:
+    """Körningslistorna (granskningen av P10 2026-12-06, fynd 1d). Listorna behövs
+    för driften (kostnad, tokens, fel), så de nekas inte; men med flaggan
+    SUPPORTATKOMST_KRAVS på lämnas innehållet bara för kunder som tillåtit
+    supportåtkomst. Övriga rader får `innehall_dolt: true`.
+
+    `logga`: listan nämner ingen kund i sökvägen (den globala `/runs`). Varje kund
+    vars innehåll faktiskt lämnas får då en egen rad i åtkomstloggen, så att
+    läsningen syns hos kunden."""
+    from .. import supportatkomst
+    from .adminlogg import logga_for_kund
+
+    kravs = get_settings().supportatkomst_kravs
+    galler: dict[str, bool] = {}
+    ut: list[dict] = []
+    for run in runs:
+        tid = str(run.get("tenant_id") or "")
+        if tid not in galler:
+            galler[tid] = not kravs or (bool(tid) and await supportatkomst.galler(request.app.state.storage, tid))
+        if galler[tid]:
+            ut.append(run)
+        else:
+            ut.append({**{k: v for k, v in run.items() if k not in KORNINGENS_INNEHALL}, "innehall_dolt": True})
+    if logga:
+        for tid, visat in galler.items():
+            if visat and tid and any(str(r.get("tenant_id") or "") == tid and KORNINGENS_INNEHALL & set(r) for r in runs):
+                await logga_for_kund(request, tid)
+    return ut
 
 
 @router.get("/tenants")
@@ -36,11 +76,31 @@ async def list_tenants(request: Request) -> dict:
     `testlage` (app/testlage.py): sant för en kund i testläge. En `testkund-`
     vars läge lyfts (provperiod eller undantag) har falskt, fast sluggen står
     kvar; adminytan ska läsa fältet och inte prefixet. Bara `testkund-`-rader
-    slås upp."""
+    slås upp.
+
+    `autopilot` (tillägg E): `{lage, leads_per_dag}` ur `autopilot.adminlage`,
+    samma lås som svepet (kundens val, kundens status, spegeln, testläget,
+    `LEADS_AUTOPILOT`),
+    så att det syns vem som får körningar innan miljöns lås ändras. Går
+    kundens inställningar inte att läsa blir läget `okant`, och listan står."""
     from .. import testlage
+    from ..leads import automation, autopilot
 
     storage = request.app.state.storage
     rader = await storage.list_tenants_with_stats()
+    miljon = autopilot.aktiv()
+    # Svepets övriga lås (granskningen 2026-12-06): spegeln och kundens status.
+    # Inställningarna läses för alla kunder över en anslutning, inte en per kund.
+    try:
+        spegel = bool(await storage.spegel_info())
+    except Exception:  # noqa: BLE001 — markören går inte att läsa: visa som main
+        spegel = False
+    try:
+        installningar: dict[str, dict] | None = await storage.alla_agent_settings(
+            [str(r.get("id")) for r in rader], agent_type="leads"
+        )
+    except Exception:  # noqa: BLE001 — en läsning som fallerar fäller inte listan
+        installningar = None
     for rad in rader:
         if testlage.ar_testkund_slug(rad.get("slug")):
             try:
@@ -49,6 +109,17 @@ async def list_tenants(request: Request) -> dict:
                 rad["testlage"] = True
         else:
             rad["testlage"] = False
+        if installningar is None:
+            rad["autopilot"] = {"lage": "okant"}
+            continue
+        try:
+            regler = automation.normalisera((installningar.get(str(rad.get("id"))) or {}).get("automation"))
+            rad["autopilot"] = autopilot.adminlage(
+                regler, aktiv=miljon, testlage=bool(rad["testlage"]),
+                aktiv_kund=rad.get("active") is not False, spegel=spegel,
+            )
+        except Exception:  # noqa: BLE001 — en kund som inte går att läsa fäller inte listan
+            rad["autopilot"] = {"lage": "okant"}
     return {"tenants": rader}
 
 
@@ -57,7 +128,7 @@ async def list_tenant_runs(request: Request, tenant_id: str, limit: int = 50) ->
     runs = await request.app.state.storage.list_agent_runs_all(
         tenant_id=tenant_id, limit=min(limit, 200)
     )
-    return {"runs": runs}
+    return {"runs": await _korningar_for_admin(request, runs, logga=False)}
 
 
 @router.get("/tenants/{tenant_id}/demolank")
@@ -83,7 +154,8 @@ async def list_runs(
     runs = await request.app.state.storage.list_agent_runs_all(
         tenant_id=tenant_id, agent_type=agent_type, limit=min(limit, 200), sammandrag=sammandrag
     )
-    return {"runs": runs}
+    # Med en kund i frågesträngen har raden i åtkomstloggen redan kunden.
+    return {"runs": await _korningar_for_admin(request, runs, logga=not tenant_id)}
 
 
 @router.get("/runs/{run_id}")
@@ -92,6 +164,16 @@ async def get_run(request: Request, run_id: str) -> dict:
     run = await storage.get_agent_run(run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    # Spåret är bara innehåll (granskningen av P10 2026-12-06, fynd 1d): kunden
+    # avgörs av körningen, inte av sökvägen. Med flaggan på och utan kundens
+    # åtkomst nekas det; annars blir läsningen en rad i kundens åtkomstlogg.
+    from .. import supportatkomst
+    from .adminlogg import logga_for_kund
+
+    tenant_id = str(run.get("tenant_id") or "")
+    if get_settings().supportatkomst_kravs and not (tenant_id and await supportatkomst.galler(storage, tenant_id)):
+        raise HTTPException(status_code=403, detail=supportatkomst.SAKNAS)
+    await logga_for_kund(request, tenant_id)
     # Spår av version 2 (Fas 7) bär systemlagren som hashar; texterna står en
     # gång per hash i prompt_lager. Spårvyn får dem bredvid körningen.
     logg = run.get("step_log") if isinstance(run.get("step_log"), list) else []
@@ -113,7 +195,7 @@ async def get_run(request: Request, run_id: str) -> dict:
 # bygger prompten (app/agentcore/insyn.py) — aldrig ur en egen beskrivning.
 
 
-@router.get("/tenants/{tenant_id}/insyn")
+@router.get("/tenants/{tenant_id}/insyn", dependencies=KUNDINNEHALL)
 async def tenant_insyn(request: Request, tenant_id: str, agent: str = "leads", kanal: str = "chat") -> dict:
     from ..agentcore import insyn
 
@@ -140,7 +222,7 @@ async def skill_fil(skill: str, fil: str) -> dict:
         raise HTTPException(status_code=404, detail=str(fel)) from fel
 
 
-@router.post("/tenants/{tenant_id}/insyn/kb-prov")
+@router.post("/tenants/{tenant_id}/insyn/kb-prov", dependencies=KUNDINNEHALL)
 async def kb_prov(request: Request, tenant_id: str, payload: dict) -> dict:
     """Vilka kunskapsartiklar en fråga hade hämtat. POST bara för att frågan
     kan vara lång och inte hör hemma i en url eller en åtkomstlogg; anropet
@@ -154,7 +236,7 @@ async def kb_prov(request: Request, tenant_id: str, payload: dict) -> dict:
     return {"prov": await insyn.kb_prov(request.app.state.storage, tenant_id, fraga)}
 
 
-@router.get("/prospects/{prospect_id}/kedja")
+@router.get("/prospects/{prospect_id}/kedja", dependencies=KUNDINNEHALL)
 async def prospect_kedja(request: Request, prospect_id: str, tenant_id: str) -> dict:
     """En körnings flöde för ett bolag: utfall per nod, in- och utdata,
     grindarnas utslag och var kedjan stannade. `tenant_id` krävs: prospekten
@@ -181,7 +263,7 @@ async def list_events(
     return {"events": events}
 
 
-@router.get("/tenants/{tenant_id}/inbox")
+@router.get("/tenants/{tenant_id}/inbox", dependencies=KUNDINNEHALL)
 async def tenant_inbox(request: Request, tenant_id: str, limit: int = 50) -> dict:
     return {
         "emails": await request.app.state.storage.list_emails(
@@ -190,7 +272,7 @@ async def tenant_inbox(request: Request, tenant_id: str, limit: int = 50) -> dic
     }
 
 
-@router.get("/tenants/{tenant_id}/leads-underlag")
+@router.get("/tenants/{tenant_id}/leads-underlag", dependencies=KUNDINNEHALL)
 async def tenant_leads_underlag(request: Request, tenant_id: str, limit: int = 200) -> dict:
     """Vad varje lead faktiskt vilar på: källor, hämtat material och bedömning.
 
@@ -230,7 +312,7 @@ async def tenant_leads_underlag(request: Request, tenant_id: str, limit: int = 2
     return {"leads": ut}
 
 
-@router.get("/tenants/{tenant_id}/drafts")
+@router.get("/tenants/{tenant_id}/drafts", dependencies=KUNDINNEHALL)
 async def tenant_drafts(request: Request, tenant_id: str, limit: int = 50) -> dict:
     """Kundens utkast. Går via samma granskningskö som kunden själv ser —
     admin har ingen egen, andra sanning om vad som väntar."""

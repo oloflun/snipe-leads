@@ -17,6 +17,7 @@
  * Ingen affärslogik här: talen räknas av servern, klienten visar dem.
  */
 import { CrmFel } from "@/lib/crm/api";
+import type { Kravsvar } from "@/lib/crm/beredskap";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Localized } from "@/lib/i18n";
 
@@ -84,7 +85,8 @@ export const HOPPSKAL: Record<string, Localized> = {
 // ---------------------------------------------------------------------------
 
 export type Utskicksforlopp = { klara: number; totalt: number };
-export type Utskicksutfall = { skickade: number; vantar_pa_fonstret: number; stoppade: { company_name: string | null; skal: string | null }[] };
+/** `krav` på ett stoppat bolag: kravet bakom stoppet (mejlvalet, företagsnamnet), med vägen till fältet. */
+export type Utskicksutfall = { skickade: number; vantar_pa_fonstret: number; stoppade: { company_name: string | null; skal: string | null; krav?: Kravsvar | null }[] };
 type Jobbsvar = { status?: string; forlopp?: Utskicksforlopp | null; result?: Partial<Utskicksutfall> | null; error?: string | null };
 
 /** Startar utskicket av kampanjens väntande utkast. 202 med jobbets id. */

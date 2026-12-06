@@ -6,6 +6,8 @@
  * - `PATCH  /leads/prospects/{id}` → `{ prospect }`
  * - `POST   /leads/prospects/arkivera` `{ ids, arkivera }`, `/radera` `{ ids }`, `/processa-om`
  * - `POST   /leads/prospects/{id}/befordra`, `/degradera`, `/samtal`, `/anteckningar`, `/uppgifter`
+ * - `PUT    /leads/prospects/{id}/ansvarig` `{ ansvarig_anvandare }` → `{ prospect }` (planen P11)
+ * - `GET    /leads/medlemmar` → `{ medlemmar }` (webbens väg app/api/snajp-support/leads/medlemmar)
  * - `PATCH  /leads/uppgifter/{id}`, `GET /leads/uppgifter?oppna=1`, `GET|POST|DELETE /leads/vyer`
  * - `PUT    /leads/queue/{id}`, `POST /leads/queue/{id}/approve`, `/reject`
  * - `POST   /leads/uppfoljningar/skapa`, `PUT /leads/config`
@@ -21,6 +23,7 @@
 
 import type { Mote } from "@/lib/leads/mote";
 import { FORHANDSTILLAGG } from "./forhandstillagg";
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
 import { webbesokFor } from "./webblank";
 
@@ -57,6 +60,8 @@ export type Rad = {
   skickat_at: string | null;
   amne: string | null;
   brodtext: string | null;
+  /** Leadets ansvariga (planen P11): en av MEDLEMMAR nedan, eller ingen. */
+  ansvarig_anvandare?: string | null;
   /** När ett pågående jobb (research eller utkast) blir klart, i ms sedan epoken. */
   klart_vid: number | null;
   jobb: "research" | "utkast" | null;
@@ -170,11 +175,32 @@ let VYER: { id: string; namn: string; filter: Record<string, string>; created_at
 let lopnr = 1000;
 export const nyttId = (serie: string) => `00000000-0000-4000-${serie}-${String(100000000000 + lopnr++).slice(-12)}`;
 
+/**
+ * Mejl som gick före P2 bär ingen sparad avsändare (`fran` null, och raden Skickat från
+ * visas inte): det andra skickade bolaget visar det läget (granskningen av P2, småsak).
+ */
+const UTAN_SPARAD_AVSANDARE = new Set([RADER[16]?.id]);
+
 /** Den förvalda tidslinjen för ett lead, nyast först. */
 function tidslinje(r: Rad) {
   const egna = TIDSLINJE[r.id] ?? [];
   const bas = [
-    ...(r.skickat_at ? [{ typ: "mejl_ut", nar: r.skickat_at, rubrik: r.amne ?? "", text: (r.brodtext ?? "").slice(0, 200), id: `m-${r.id}`, klar: null }] : []),
+    // Skickat från (P2): avsändaren mejlet gick med. Exempeladressen är förhandsvisningens Snajp-adress (svar/mejl.ts).
+    ...(r.skickat_at
+      ? [
+          {
+            typ: "mejl_ut",
+            nar: r.skickat_at,
+            rubrik: r.amne ?? "",
+            text: (r.brodtext ?? "").slice(0, 200),
+            id: `m-${r.id}`,
+            klar: null,
+            fran: UTAN_SPARAD_AVSANDARE.has(r.id)
+              ? null
+              : { adress: "exempelbolaget@utskick.exempel.test", namn: "Exempelbolaget AB", svar_till: "kim@exempelbolaget.test", svar_via_snajp: false }
+          }
+        ]
+      : []),
     ...(r.status !== "new" && r.status !== "researching" ? [{ typ: "status", nar: r.senaste_handelse_at, rubrik: `new → ${r.status}`, text: null, id: `s-${r.id}`, klar: null }] : []),
     ...UPPGIFTER.filter((u) => u.prospect_id === r.id).map((u) => ({ typ: "uppgift", nar: iso(5), rubrik: u.titel, text: u.forfaller, id: u.id, klar: u.klar })),
     { typ: "skapad", nar: r.created_at, rubrik: r.company_name, text: null, id: null, klar: null }
@@ -262,7 +288,70 @@ function heltProspekt(r: Rad): Record<string, unknown> {
         ]
       : [],
     jev: r.niva ? { triage: { fit: r.niva === "A" ? 2.6 : 1.8, skulle_falla: r.niva === "C", fall_skal: r.niva === "C" ? ["för litet"] : [], stodrad: "Vi växer och söker fler kollegor." }, klassning: { sannolikhet: r.niva === "A" ? 0.71 : 0.44, trafikniva: r.niva === "A" ? "hog" : "medel" } } : null,
-    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {})
+    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {}),
+    ...kaspr(r),
+    handelser: handelserFor(r),
+    handelser_utfall: utfallFor(r, jobb === "research" ? "researching" : r.status)
+  };
+}
+
+/**
+ * Bolagets händelser (P9, migration 204): de två första A-leadsen bär några, med påhittade
+ * adresser på .test-domäner, så att panelens avsnitt Händelser går att se. Övriga har inga,
+ * som de flesta bolag.
+ */
+function handelserFor(r: Rad): Record<string, string>[] | null {
+  const a = RADER.filter((x) => x.niva === "A" && x.website);
+  const dag = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const slug = ascii(String(r.company_name)).slice(0, 16) || "bolaget";
+  if (r.id === a[0]?.id) {
+    return [
+      { typ: "platsannons", rubrik: "Projektledare till kontoret i Umeå", datum: dag(4), adress: `https://platsbanken.exempel.test/annonser/${slug}-1`, kalla: "jobtech" }, // inte-copy: exempeldata
+      { typ: "pressmeddelande", rubrik: `${r.company_name} öppnar ett andra kontor`, datum: dag(19), adress: `https://press.exempel.test/${slug}/andra-kontoret`, kalla: "mynewsdesk" }, // inte-copy: exempeldata
+      { typ: "platsannons", rubrik: "Servicetekniker, heltid", datum: dag(37), adress: `https://platsbanken.exempel.test/annonser/${slug}-2`, kalla: "jobtech" } // inte-copy: exempeldata
+    ];
+  }
+  if (r.id === a[1]?.id) {
+    // Ett långt värdnamn: panelen visar den registrerbara domänen (granskningen S6).
+    return [{ typ: "nyhet", rubrik: `${r.company_name} växer och anställer tio till`, datum: dag(11), adress: `https://nyheter.lokaltidningen-i-vasterbotten.exempel.test/${slug}`, kalla: "nyhetssokning" }]; // inte-copy: exempeldata
+  }
+  return null;
+}
+
+/**
+ * Hämtningens utfall (granskningen S5): varje researchat lead har hämtats, ett lead i research
+ * inte ännu. Det tredje A-leadet har en källa som föll, så att plattformsadmin ser skälet och
+ * kunden den neutrala meningen.
+ */
+function utfallFor(r: Rad, status: unknown): Record<string, unknown> | null {
+  if (status === "researching") return null;
+  const a = RADER.filter((x) => x.niva === "A" && x.website);
+  const kallor =
+    r.id === a[0]?.id
+      ? [{ kalla: "jobtech", utfall: "traff", antal: 2 }, { kalla: "mynewsdesk", utfall: "traff", antal: 1 }, { kalla: "nyhetssokning", utfall: "hoppad" }, { kalla: "apify", utfall: "hoppad" }]
+      : r.id === a[1]?.id
+        ? [{ kalla: "jobtech", utfall: "inga" }, { kalla: "mynewsdesk", utfall: "inga" }, { kalla: "nyhetssokning", utfall: "traff", antal: 1 }, { kalla: "apify", utfall: "hoppad" }]
+        : r.id === a[2]?.id
+          ? [{ kalla: "jobtech", utfall: "inga", cache: true }, { kalla: "mynewsdesk", utfall: "fel" }, { kalla: "nyhetssokning", utfall: "avstangt" }, { kalla: "apify", utfall: "ingen_sida" }]
+          : [{ kalla: "jobtech", utfall: "inga" }, { kalla: "mynewsdesk", utfall: "inga" }, { kalla: "nyhetssokning", utfall: "avstangt" }, { kalla: "apify", utfall: "ingen_sida" }];
+  return { hamtad_at: iso(30), kallor };
+}
+
+/**
+ * Kontaktens källa (P12, migration 203). Kaspr är byggt men avstängt, så ingen exempelrad
+ * bär källan som standard: `?kontaktkalla=kaspr` visar den på första bolaget med en
+ * namngiven kontakt, så att panelens rader går att se.
+ */
+function kaspr(r: Rad): Record<string, unknown> {
+  // Aldrig i den publika demon (lib/crm/publikdemo.test.ts): adressens testlägen gäller bara förhandsvisningen.
+  const pa =
+    typeof window !== "undefined" && !arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("kontaktkalla") === "kaspr";
+  const forsta = RADER.find((x) => x.contact_name && x.contact_email && x.website && x.status !== "researching");
+  if (!pa || !forsta || r.id !== forsta.id) return {};
+  return {
+    kontakt_kalla: "kaspr",
+    kontakt_hamtad_at: iso(26),
+    kontakt_profil_url: `https://www.linkedin.com/in/${ascii(String(r.contact_name)).slice(0, 12)}-exempel`
   };
 }
 
@@ -282,6 +371,14 @@ const synlig = (r: Rad, bortvalda: boolean, arkiverade: boolean) => {
 export const aktivaRader = (): Rad[] => RADER.filter((r) => synlig(r, false, false));
 
 /** Svarar på Iris-vägarna, och `null` för allt annat. */
+/** Arbetsytans medlemmar, samma personer som teamet i inställningarna (svar/konto.ts). */
+const MEDLEMMAR = [
+  { id: "m-4", label: "Alex Exempel", role: "saljare" },
+  { id: "m-1", label: "Kim Exempel", role: "owner", sjalv: true },
+  { id: "m-2", label: "Robin Exempel", role: "admin" },
+  { id: "m-3", label: "Sam Exempel", role: "viewer" }
+];
+
 export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | null {
   const vag = url.pathname;
   if (!vag.startsWith("/api/snajp-support/leads/")) return null;
@@ -390,7 +487,7 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
   if (uppgift && metod === "PATCH") {
     return vanta(() => {
       const u = UPPGIFTER.find((x) => x.id === uppgift[1]);
-      if (!u) return json({ detail: "Uppgiften finns inte." }, 404);
+      if (!u) return json({ detail: { code: "finns_inte", message: "Not found.", meddelande: "Finns inte." } }, 404);
       u.klar = kropp.klar === true;
       return json({ uppgift: u });
     });
@@ -399,7 +496,7 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
   const ko = v.match(/^\/queue\/([^/]+)(\/approve|\/reject)?$/);
   if (ko) {
     const r = RADER.find((x) => x.queue_item_id === ko[1]);
-    if (!r) return vanta(() => json({ detail: "Utkastet finns inte." }, 404));
+    if (!r) return vanta(() => json({ detail: { kod: "finns_inte", code: "finns_inte", message: "Utkastet finns inte.", meddelande: "Utkastet finns inte.", message_en: "The draft does not exist." } }, 404));
     if (metod === "PUT" && !ko[2]) {
       return vanta(() => {
         const amne = String(kropp.subject ?? "").trim();
@@ -423,6 +520,22 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
         return json({ id: ko[1], status: "cancelled" });
       });
     }
+  }
+
+  if (v === "/medlemmar" && metod === "GET") return vanta(() => json({ medlemmar: MEDLEMMAR }));
+
+  const ansvarig = v.match(/^\/prospects\/([^/]+)\/ansvarig$/);
+  if (ansvarig && metod === "PUT") {
+    const r = hitta(ansvarig[1]);
+    if (!r) return vanta(saknas);
+    return vanta(() => {
+      const ny = typeof kropp.ansvarig_anvandare === "string" ? kropp.ansvarig_anvandare : null;
+      if (ny && !MEDLEMMAR.some((m) => m.id === ny)) {
+        return json({ detail: { code: "okand_medlem", message: "The member is not in the workspace.", meddelande: "Medlemmen finns inte i arbetsytan." } }, 422);
+      }
+      r.ansvarig_anvandare = ny;
+      return json({ prospect: heltProspekt(r) });
+    });
   }
 
   const post = v.match(/^\/prospects\/([^/]+)(?:\/(utkast|tidslinje|befordra|degradera|samtal|anteckningar|uppgifter))?$/);

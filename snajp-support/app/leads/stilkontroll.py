@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 
 from ..textkvalitet import Anmarkning, Kontrollresultat
@@ -312,8 +313,38 @@ def uppmaning(text: str) -> str:
     return _norm(meningar[-1]) if meningar else ""
 
 
+@dataclass(frozen=True)
+class Grindregler:
+    """Det i grinden som beror på mejlets upplägg (planen P6, app/leads/upplagg.py).
+
+    A och B får sina värden ur `for_struktur`, som ger exakt det grinden
+    prövade före uppläggen. Ett eget upplägg bygger sina ur fälten."""
+
+    #: Brödtextens tak i ord, hälsningen oräknad.
+    ordtak: int
+    #: Tak per mening.
+    meningstak: int
+    #: True: mejlet ska sluta med en fråga. False: det får inte. None: fritt.
+    slutar_med_fraga: bool | None
+    #: B:s särregler (fyndet heter b_utan_fraga, och ingången får inte ställa krav).
+    b_regler: bool = False
+    #: A:s krav på ingången (ställer inga krav på dem, beskriver inte bolaget).
+    ingangskrav: bool = False
+
+    @classmethod
+    def for_struktur(cls, struktur: str = "a", tak: int | None = None) -> "Grindregler":
+        if struktur == "b":
+            return cls(tak or MAX_ORD_B, MAX_ORD_MENING_B, True, b_regler=True)
+        return cls(tak or MAX_ORD_MEJL, MAX_ORD, False, ingangskrav=True)
+
+
 def kontrollera(
-    text: str, *, struktur: str = "a", tak: int | None = None, bolag: str | None = None
+    text: str,
+    *,
+    struktur: str = "a",
+    tak: int | None = None,
+    bolag: str | None = None,
+    regler: Grindregler | None = None,
 ) -> Kontrollresultat:
     """Markörerna i ett mejl. Alla fynd är allvarliga: de tvingar granskning.
 
@@ -322,9 +353,13 @@ def kontrollera(
     gäller som i A. `tak` är brödtextens ordtak när anroparen vet mejlets form
     (första mejlet i A: `erbjudanden.ORDTAK`); utan det gäller B:s eller det
     allmänna taket, som uppföljningarna också prövas mot. `bolag` är
-    mottagarens namn: A:s ingång får inte vara bolagets verksamhetsbeskrivning."""
+    mottagarens namn: A:s ingång får inte vara bolagets verksamhetsbeskrivning.
+
+    `regler` (ett eget upplägg, app/leads/upplagg.py) går före `struktur` och
+    `tak`. Utan dem gäller strukturens regler som förut."""
     text = text or ""
-    ar_b = struktur == "b"
+    regler = regler or Grindregler.for_struktur(struktur, tak)
+    ar_b = regler.b_regler
     fynd: list[Anmarkning] = []
 
     def lagg(kod: str, beskrivning: str) -> None:
@@ -392,14 +427,17 @@ def kontrollera(
         # ställer inga krav på dem (utkaststruktur.block).
         if len(meningar) > 1 and _KRAV_INGANG.search(meningar[0]):
             lagg("b_kravande_ingang", f"B-ingången ställer krav på dem (\"{_KRAV_INGANG.search(meningar[0]).group(0)}\"); konstatera något konkret om dem")
-    elif meningar and meningar[-1].endswith("?"):
+    elif regler.slutar_med_fraga is True:
+        if meningar and not meningar[-1].endswith("?"):
+            lagg("slutar_utan_fraga", f"upplägget slutar med en fråga, inte med \"{meningar[-1][:60]}\"")
+    elif regler.slutar_med_fraga is False and meningar and meningar[-1].endswith("?"):
         lagg("slutar_med_fraga", f"slutar med en fråga i stället för en handling: \"{meningar[-1][:60]}\"")
     # A:s ingång konstaterar något om dem (Anton 2026-11-06); uppföljningarna
     # undantar fyndet (follow_up_generator._EJ_I_UPPFOLJNING).
-    krav = _KRAV_PA_DEM.search(meningar[0]) if not ar_b and len(meningar) > 1 else None
+    krav = _KRAV_PA_DEM.search(meningar[0]) if regler.ingangskrav and len(meningar) > 1 else None
     if krav:
         lagg("kravande_ingang", f"ingången ställer krav på dem (\"{krav.group(0)}\"); säg det konkreta i deras vardag")
-    namn = bolag_i_ingangen(text, bolag) if not ar_b and len(meningar) > 1 else None
+    namn = bolag_i_ingangen(text, bolag) if regler.ingangskrav and len(meningar) > 1 else None
     if namn:
         lagg(
             "bolagsbeskrivning",
@@ -412,11 +450,11 @@ def kontrollera(
     if svara:
         lagg("svara_sa_avslut", f"avslutet är en order (\"{svara[:50]}\"); skriv en vardaglig inbjudan")
     antal_ord = sum(len(m.split()) for m in meningar)
-    tak = tak or (MAX_ORD_B if ar_b else MAX_ORD_MEJL)
+    tak = regler.ordtak
     if antal_ord > tak:
         lagg("for_langt", f"brödtexten är {antal_ord} ord (högst {tak})")
     # B:s fråga är en mening med flit (förebilden har 27 ord): eget tak.
-    menings_tak = MAX_ORD_MENING_B if ar_b else MAX_ORD
+    menings_tak = regler.meningstak
     for mening in meningar:
         if len(mening.split()) > menings_tak:
             lagg("lang_mening", f"mening över {menings_tak} ord: \"{mening[:60]}…\"")
@@ -684,7 +722,9 @@ def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[A
                                    allvarlig=True))
     if struktur == "b":
         return fynd
-    if egen_uppmaning and any(uppmaning(t) == egen_uppmaning for t in andra):
+    # Ett eget upplägg (planen P6) föreskriver avslutet: samma uppmaning i två
+    # mejl är då upplägget, inte en upprepning.
+    if struktur != "eget" and egen_uppmaning and any(uppmaning(t) == egen_uppmaning for t in andra):
         fynd.append(Anmarkning("samma_uppmaning", "Stil: samma uppmaning som ett annat mejl i körningen", allvarlig=True))
     if _FOKUSGREPP.search(_ingangsstycke(text)) and (
         sum(1 for t in andra[-12:] if _FOKUSGREPP.search(_ingangsstycke(t))) > FOKUSGREPP_TAK

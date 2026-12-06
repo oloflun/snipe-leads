@@ -59,6 +59,8 @@ TILLATET: dict[str, set[str]] = {
     "public.notification_preferences": {"select", "insert", "update"},
     "public.saljlista": {"select", "insert", "update", "delete"},
     "public.workspace_invites": {"select", "insert", "delete"},
+    # 196: insynen för säljare och läsare (lib/actions/team.ts, lib/snajp/tenant.ts).
+    "public.medlemsinsyn": {"select", "insert", "update", "delete"},
     "public.business_contexts": {"select", "insert", "update"},
     "public.contacts": {"select"},
     "public.generated_emails": {"select", "update(body,status,subject)"},
@@ -220,11 +222,20 @@ def _expandera(fil: Path, sats: str) -> list[str]:
     return [sats]
 
 
+# En fil som bara skickar vidare till en hjälpfil utan lib/db-import: satsen
+# står i hjälpfilen och körs genom en `kor(...)`-funktion (P10 steg 7).
+_SATSEN_I = {"lib/snajp/kundbesoksloggDb.ts": "lib/snajp/kundbesokslogg.ts"}
+_KOR = re.compile(r"\bkor\(\s*[A-Za-z_.]+\s*,\s*(`[^`]*`|\"[^\"]*\")", re.S)
+
+
 def _webbens_satser() -> list[tuple[str, str]]:
     ut = []
     for fil in _webbfiler():
         text = fil.read_text(encoding="utf-8")
-        for m in _ANROP.finditer(text):
+        traffar = list(_ANROP.finditer(text))
+        if hjalp := _SATSEN_I.get(fil.relative_to(ROOT).as_posix()):
+            traffar += list(_KOR.finditer((ROOT / hjalp).read_text(encoding="utf-8")))
+        for m in traffar:
             sats = m.group(1)[1:-1]
             for s in _expandera(fil, sats):
                 ut.append((fil.relative_to(ROOT).as_posix(), s))

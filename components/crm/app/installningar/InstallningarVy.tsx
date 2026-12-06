@@ -4,17 +4,18 @@ import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DataskyddSektion } from "@/components/crm/app/installningar/DataskyddSektion";
 import { ForetagetSektion } from "@/components/crm/app/installningar/ForetagetSektion";
-import { InkorgarSektion } from "@/components/crm/app/installningar/InkorgarSektion";
 import { InstruktionerSektion } from "@/components/crm/app/installningar/InstruktionerSektion";
 import { IntegrationerSektion } from "@/components/crm/app/installningar/IntegrationerSektion";
 import { KalenderSektion } from "@/components/crm/app/installningar/KalenderSektion";
 import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektion";
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
+import { MejlSektion } from "@/components/crm/app/installningar/MejlSektion";
 import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektion";
 import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
 import { ProvperiodSektion, type Provperiodatgard } from "@/components/crm/app/installningar/ProvperiodSektion";
 import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
+import { SakerhetSektion } from "@/components/crm/app/installningar/SakerhetSektion";
 import { TeamSektion } from "@/components/crm/app/installningar/TeamSektion";
 import { TemaSektion } from "@/components/crm/app/installningar/TemaSektion";
 import { TillaggSektion } from "@/components/crm/app/installningar/TillaggSektion";
@@ -23,7 +24,7 @@ import { VadNiSaljerSektion } from "@/components/crm/app/installningar/VadNiSalj
 import { IrisInstallningarVy } from "@/components/crm/app/installningar/iris/IrisInstallningarVy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import type { Affarskalla } from "@/lib/crm/foretaget";
-import { FORSTA_SEKTION, INSTALLNINGSSEKTIONER, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
+import { INSTALLNINGSSEKTIONER, forstaSektionen, sektionTillaten, sektionsvag } from "@/lib/crm/installningar";
 import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
 import type { Instruktionskalla, Tvastegskalla } from "@/lib/crm/plattformen";
 
@@ -71,16 +72,19 @@ export function InstallningarVy({
   provperiodatgard?: Provperiodatgard;
 }>) {
   const router = useRouter();
-  const { products, addons, isPlatformAdmin, vy, impersonation, arLasare } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, impersonation, arLasare, roll } = useDashboard();
   const post = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === sektion);
   const tillaten = useMemo(
-    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare }),
-    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare]
+    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll }),
+    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll]
   );
 
   useEffect(() => {
-    if (!tillaten && sektion !== FORSTA_SEKTION) router.replace(sektionsvag(bas, FORSTA_SEKTION));
-  }, [tillaten, sektion, router, bas]);
+    if (!tillaten) {
+      const forsta = forstaSektionen({ products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll });
+      if (forsta !== sektion) router.replace(sektionsvag(bas, forsta));
+    }
+  }, [tillaten, sektion, router, bas, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll]);
 
   if (!post || !tillaten) return null;
 
@@ -90,9 +94,10 @@ export function InstallningarVy({
       {post.nyckel === "vad-ni-saljer" ? <VadNiSaljerSektion kalla={affarskalla} /> : null}
       {post.nyckel === "kunskapsbas" ? <KunskapsbasSektion /> : null}
       {post.nyckel === "rost" ? <RostSektion /> : null}
+      {/* P2: avsändaren, svaren och inkorgarna, som förut var en egen sektion (lib/crm/vyregister.ts: SEKTIONSALIAS). */}
+      {post.nyckel === "mejl" ? <MejlSektion bas={bas} /> : null}
       {post.nyckel === "iris" ? <IrisInstallningarVy bas={bas} /> : null}
       {post.nyckel === "kundtjanst" ? <KundtjanstSektion bas={bas} /> : null}
-      {post.nyckel === "inkorgar" ? <InkorgarSektion bas={bas} /> : null}
       {post.nyckel === "kanaler" ? <KanalerSektion /> : null}
       {post.nyckel === "integrationer" ? <IntegrationerSektion /> : null}
       {post.nyckel === "team" ? <TeamSektion kalla={teamkalla} /> : null}
@@ -102,6 +107,7 @@ export function InstallningarVy({
       {post.nyckel === "notiser" ? <NotiserSektion kalla={notiskalla} /> : null}
       {post.nyckel === "kalender" ? <KalenderSektion bas={bas} /> : null}
       {post.nyckel === "tema" ? <TemaSektion /> : null}
+      {post.nyckel === "sakerhet" ? <SakerhetSektion /> : null}
       {post.nyckel === "dataskydd" ? <DataskyddSektion /> : null}
       {post.nyckel === "plattformen/instruktioner" ? <InstruktionerSektion kalla={instruktionskalla} /> : null}
       {post.nyckel === "plattformen/tvasteg" ? <TvastegSektion kalla={tvastegskalla} /> : null}

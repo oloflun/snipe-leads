@@ -63,7 +63,8 @@ export function KopplaInkorg({
   redanKopplade,
   skriv,
   kopplad,
-  bas
+  bas,
+  standardSyfte = "support"
 }: Readonly<{
   oppen: boolean;
   stang: () => void;
@@ -76,11 +77,13 @@ export function KopplaInkorg({
   /** Kopplingen lyckades: listan hämtas om och utfallet sägs i sektionen. */
   kopplad: (utfall: { text: Localized; fel: boolean } | null) => void;
   bas: string;
+  /** Det förvalda svaret på Vad ska brevlådan användas till. En arbetsyta utan Support föreslår leads. */
+  standardSyfte?: Syfte;
 }>) {
   const { text } = useLocale();
   const [aktivt, setAktivt] = useState(STEG_ADRESS);
   const [adress, setAdress] = useState("");
-  const [syfte, setSyfte] = useState<Syfte>("support");
+  const [syfte, setSyfte] = useState<Syfte>(standardSyfte);
   const [imapVard, setImapVard] = useState("");
   const [losenord, setLosenord] = useState("");
   const [upptackt, setUpptackt] = useState<Upptackt | null>(null);
@@ -109,7 +112,7 @@ export function KopplaInkorg({
         // förra inkorgens syfte och server ska inte följa med till nästa.
         const konto = forifyll?.toLowerCase() ?? "";
         setAdress(konto && !redanKopplade.includes(konto) ? konto : "");
-        setSyfte("support");
+        setSyfte(standardSyfte);
         setImapVard("");
         setUpptackt(null);
       }

@@ -91,6 +91,12 @@ _KREDIT_SLUT_TILL = [0.0]
 KREDITPAUS_S = 600
 
 
+#: Räknare i kontexten som INTE är ScrapeGraph-krediter (P9, granskningen M1): den
+#: grundade nyhetssökningen och Apify. De har egna tak (sources/handelser.py) och syns i
+#: körningens liggare, men tar aldrig en sida eller skärmbildens krediter.
+UTANFOR_SCRAPEGRAPH = ("handelser", "apify")
+
+
 def _rate_limit(fel: object) -> bool:
     text = str(fel or "").casefold()
     return "rate limit" in text or "429" in text or "too many requests" in text
@@ -113,10 +119,14 @@ class Skrapkontext:
     #: inte på sidan. Registerkällan läser den för att skilja "listan gick inte
     #: att hämta" från "listan finns inte" (sources/merinfo.py).
     tjanstefel: int = 0
+    #: Körningens id när kontexten är ett researchjobb i en körning (batch_id). Taken per
+    #: körning för händelsernas betalda källor räknas på det (sources/handelser.py).
+    korning: str | None = None
 
     @property
     def totalt(self) -> int:
-        return sum(self.anrop.values())
+        """ScrapeGraph-krediterna; händelsernas räknare står utanför (UTANFOR_SCRAPEGRAPH)."""
+        return sum(n for fas, n in self.anrop.items() if fas not in UTANFOR_SCRAPEGRAPH)
 
     @property
     def slut(self) -> bool:
@@ -141,9 +151,13 @@ class Skrapkontext:
 _KONTEXT: ContextVar[Skrapkontext | None] = ContextVar("leads_skrapkontext", default=None)
 
 
-def starta(storage: Any, tenant_id: str, *, tak: int = STANDARD_TAK, webb_tak: int = STANDARD_TAK) -> Skrapkontext:
+def starta(
+    storage: Any, tenant_id: str, *, tak: int = STANDARD_TAK, webb_tak: int = STANDARD_TAK, korning: str | None = None
+) -> Skrapkontext:
     """Sätter körningens kontext för den här await-kedjan och returnerar den."""
-    kontext = Skrapkontext(storage=storage, tenant_id=tenant_id, tak=max(0, tak), webb_tak=max(0, webb_tak))
+    kontext = Skrapkontext(
+        storage=storage, tenant_id=tenant_id, tak=max(0, tak), webb_tak=max(0, webb_tak), korning=korning
+    )
     _KONTEXT.set(kontext)
     return kontext
 
@@ -161,8 +175,8 @@ def summera(fore: dict[str, Any] | None, nytt: Skrapkontext | dict[str, Any] | N
     return ut
 
 
-#: Räknare i `skrap` som inte är betalda anrop.
-_EJ_BETALDA = ("cache", "tjanstefel")
+#: Räknare i `skrap` som inte är betalda ScrapeGraph-anrop.
+_EJ_BETALDA = ("cache", "tjanstefel", *UTANFOR_SCRAPEGRAPH)
 
 
 def betalda(skrap: dict[str, Any] | None) -> int:

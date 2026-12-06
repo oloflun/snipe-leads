@@ -23,6 +23,8 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 
+from .. import klocka
+
 logger = logging.getLogger("snajp-support.crm.lagring")
 
 #: Kolumnernas typer där de inte är text. Styr hur värdet skickas till
@@ -166,19 +168,13 @@ class FinnsRedan(ValueError):
     eller e-postadressen finns redan hos kunden."""
 
 
-_senaste_nu = datetime.min.replace(tzinfo=timezone.utc)
-
-
 def nu() -> str:
     """Tiden nu, aldrig samma två gånger. Windows klocka ger samma tid för anrop
     tätt efter varandra, och då blev ordningen "senast ändrad först" slumpen för
-    rader som skapas i följd (sju tester röda på Windows, 2026-11-29)."""
-    global _senaste_nu
-    tid = datetime.now(timezone.utc)
-    if tid <= _senaste_nu:
-        tid = _senaste_nu + timedelta(microseconds=1)
-    _senaste_nu = tid
-    return tid.isoformat()
+    rader som skapas i följd (sju tester röda på Windows, 2026-11-29). Samma
+    klocka som minneslagret (app/klocka.py), så att CRM:ets och lagrets
+    stämplar står i den ordning de sattes."""
+    return klocka.nu()
 
 
 def klockan() -> datetime:
@@ -188,7 +184,7 @@ def klockan() -> datetime:
     Windows, där klockan tickar grovt, såg webhookens leverans då inte den
     händelse som just köats ("dags nu" var inte dags än), och sju tester föll
     (2026-11-30). Förbrukar ingen stämpel."""
-    return max(datetime.now(timezone.utc), _senaste_nu)
+    return klocka.klockan()
 
 
 def _ar_postgres(storage: Any) -> bool:
@@ -761,8 +757,15 @@ def upptagen_rad(bolag: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if bolag.get("relation") in FRIA_RELATIONER and not bolag.get("kontakta_inte"):
         return None
+    bara_orgnr = bool(bolag.get("orgnr_nyckel"))
     return {"company_name": bolag["namn"], "orgnr": bolag.get("orgnr"), "kalla": "crm", "list_id": None,
-            "bara_orgnr": bool(bolag.get("orgnr_nyckel"))}
+            "bara_orgnr": bara_orgnr,
+            # Domänen utesluter också (app/leads/upptagna.py, P10): kunden kan stå
+            # under ett annat namn än registrets. Men inte för ett bolag med
+            # nummer (numret avgör, beslutet 2026-11-26) och inte för ett
+            # prospekt (ett lead utesluter aldrig på domän, P10 Agentens val 1):
+            # annars fäller det koncernbolagen (granskningen 2026-12-06, 3b).
+            "website": None if bara_orgnr or bolag.get("relation") == "prospekt" else bolag.get("doman")}
 
 
 def far_bearbetas(bolag: dict[str, Any]) -> bool:

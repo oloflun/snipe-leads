@@ -11,7 +11,11 @@ kontextet precis där skillen säger att det ska finnas.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # snajp-support/app/leads/context_pack.py -> snajp-support/var/tenant_context
 VAR_ROOT = Path(__file__).resolve().parents[2] / "var" / "tenant_context"
@@ -76,29 +80,141 @@ def render_context_pack(
 KB_SALJ_RUBRIK = "Kundens egna fakta ur kunskapsbasen"
 
 
-async def _kb_salj(storage, tenant_id: str) -> str:
-    """Kundens TILLAGDA artiklar i kategorin "salj" (kunddemon 2026-11-24).
+async def _saljartiklar(storage, tenant_id: str) -> list[dict[str, Any]]:
+    """Kundens TILLAGDA artiklar i kategorin "salj" som gäller i dag.
 
     Bara list_kb: förslag kunden inte lagt till ligger i ss_kb_forslag och
     läses aldrig. Supportartiklarna hör till supportagenten och tas inte med.
     En utgången artikel (giltig_till passerad) är inte underlag, samma regel
-    som kunskapsbasens sökning. Texten är kundens egen och granskad av kunden
-    (som product_marketing) och ramas därför inte in: ramens slumpade id
-    skulle annars bli siffror i grundningsgrindens tillåtna mängd."""
+    som kunskapsbasens sökning."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
     from ..config import KB_SALJ
 
     idag = str(datetime.now(ZoneInfo("Europe/Stockholm")).date())
-    artiklar = [
+    return [
         a
         for a in await storage.list_kb(tenant_id)
         if a.get("category") == KB_SALJ and not (a.get("giltig_till") and str(a["giltig_till"]) < idag)
     ]
-    if not artiklar:
-        return ""
-    return "\n\n".join(f"#### {a['title']}\n{a['content']}" for a in artiklar)
+
+
+def _saljblock(artiklar: list[dict[str, Any]]) -> str:
+    """Säljavsnittets text: först det kunden själv skrivit eller godkänt, sedan
+    det som lagts till direkt ur webbplatsen, inramat.
+
+    Kundens egna artiklar och godkända förslag är granskade av kunden (som
+    product_marketing) och står som de är. En artikel med `ursprung =
+    webbplats` har ingen människa läst: texten skrevs av modellen ur en
+    webbsida, och rubriken bär ett produktnamn som kan komma ur sidan. Den
+    stod förut orinramad, så en mening på sidan stod som vilken instruktion
+    som helst i Iris prompt (granskningen 2026-12-05, 2.4). Nu ramas de
+    artiklarna in som opålitligt innehåll (`rama_in_webbfakta`).
+
+    Ramens gräns bär inga siffror: paketet är också grundningsgrindens
+    underlag, och ett slumpat id med siffror hade blivit tillåtna tal. Den är
+    densamma för samma text, så att `for_produkt` kan byta avsnittet på plats."""
+    from .untrusted_content import rama_in_webbfakta
+
+    def rad(a: dict[str, Any]) -> str:
+        return f"#### {a['title']}\n{a['content']}"
+
+    granskade = [rad(a) for a in artiklar if a.get("ursprung") != "webbplats"]
+    ogranskade = [rad(a) for a in artiklar if a.get("ursprung") == "webbplats"]
+    delar = granskade + ([rama_in_webbfakta("\n\n".join(ogranskade))] if ogranskade else [])
+    return "\n\n".join(delar)
+
+
+def galler_produkt(artikel: dict[str, Any], produkt: str, produkter: list[dict[str, str]]) -> bool:
+    """Sant när säljartikeln får stå i ett mejl om `produkt` (P7, bilaga B 9).
+
+    En artikel utan produkt gäller hela företaget, också kundens egna
+    säljartiklar från före P7. Annars ska artikelns produkt vara leadets:
+    samma namn, eller ett namn som `produktkalla.matcha` knyter till leadets
+    produkt bland kundens produkter (kortformen före kommat). En tjänst som
+    inte finns bland kundens produkter (en föreslagen produkt) är aldrig
+    leadets produkt."""
+    from .produktkalla import matcha, produktnyckel
+
+    egen = " ".join(str(artikel.get("produkt") or "").split())
+    if not egen:
+        return True
+    sokt = produktnyckel(produkt)
+    if produktnyckel(egen) == sokt:
+        return True
+    knuten = matcha(egen, produkter)
+    return knuten is not None and produktnyckel(knuten) == sokt
+
+
+async def _kb_salj(storage, tenant_id: str, produkt: str | None = None) -> str:
+    """Säljavsnittets text (kunddemon 2026-11-24).
+
+    Utan `produkt` alla kundens säljartiklar: så byggs kontextpaketet, och
+    researchen som väljer produkten behöver se alla. Med `produkt` bara det
+    som gäller den produkten plus hela företaget (P7): se `for_produkt`."""
+    from .produktkalla import kundens_produkter
+
+    artiklar = await _saljartiklar(storage, tenant_id)
+    produkt = " ".join(str(produkt or "").split())
+    if produkt and artiklar:
+        produkter = await kundens_produkter(storage, tenant_id)
+        artiklar = [a for a in artiklar if galler_produkt(a, produkt, produkter)]
+    return _saljblock(artiklar)
+
+
+async def for_produkt(storage, tenant_id: str, context_pack: str, produkt: str | None) -> str:
+    """Kontextpaketet för ett mejl om `produkt`: säljavsnittet byts mot det
+    som gäller leadets produkt plus hela företaget (P7, bilaga B punkt 9).
+
+    Paketet byggs en gång per körning med alla säljfakta. Utkastet och
+    uppföljningen vet leadets produkt och anropar det här, så att både
+    prompten och grundningsgrinden får det avgränsade paketet: ett pris som
+    bara står under en annan produkt är inte belagt för det här mejlet.
+
+    Utan känd produkt (kunden har inga produkter, eller ingen gick att välja)
+    är paketet oförändrat, som före P7. Resten av paketet rörs aldrig.
+    Avsnittet står sist i paketet (`render_context_pack`) och byts därför från
+    rubriken och ut när artiklarna hunnit ändras sedan paketet byggdes. Går
+    artiklarna inte att läsa tas avsnittet bort: hellre ett mejl med mindre
+    underlag än ett med en annan produkts pris."""
+    produkt = " ".join(str(produkt or "").split())
+    rubrik = f"### {KB_SALJ_RUBRIK}"
+    if not produkt:
+        return context_pack
+    if context_pack.startswith(f"{rubrik}\n\n"):
+        plats = 0
+    else:
+        plats = context_pack.rfind(f"\n\n{rubrik}\n\n")
+        if plats < 0:
+            return context_pack
+        plats += 2
+
+    from .produktkalla import kundens_produkter
+
+    try:
+        artiklar = await _saljartiklar(storage, tenant_id)
+        produkter = await kundens_produkter(storage, tenant_id)
+    except Exception:  # noqa: BLE001 — utkastet ska inte falla på kunskapsbasen
+        logger.warning("Säljfakta för tenant %s gick inte att läsa: avsnittet utelämnas", tenant_id, exc_info=True)
+        return context_pack[:plats].removesuffix("\n\n")
+
+    # Leadets produkt som kunden kallar den. Den gamla kedjan skickar
+    # researchens eget namn ("Mobil växel för småföretag"), som annars inte
+    # träffade kundens "Mobil växel" (granskningen 2026-12-05, 2.11).
+    from .produktkalla import matcha
+
+    produkt = matcha(produkt, produkter) or produkt
+    kvar = [a for a in artiklar if galler_produkt(a, produkt, produkter)]
+    hela = f"{rubrik}\n\n{_saljblock(artiklar)}"
+    if artiklar and context_pack[plats:].startswith(hela):
+        fore, efter = context_pack[:plats], context_pack[plats + len(hela):]
+    else:
+        fore, efter = context_pack[:plats], ""
+    if kvar:
+        return f"{fore}{rubrik}\n\n{_saljblock(kvar)}{efter}"
+    fore = fore.removesuffix("\n\n")
+    return f"{fore}{efter}" if fore else efter.removeprefix("\n\n")
 
 
 def _med_overrides(icp: dict | None, overrides: dict | None) -> dict | None:

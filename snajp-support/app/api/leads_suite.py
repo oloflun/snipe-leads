@@ -19,8 +19,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..crm import sparr as crm_sparr
-from ..leads import crm_synk, samtal, upptagna, webblank
-from .deps import kraev_uuid, require_tenant
+from ..leads import avsandare, crm_synk, samtal, upptagna, webblank
+from .deps import finns_inte, kraev_uuid, require_tenant
+from .. import omfang
 
 router = APIRouter()
 
@@ -136,7 +137,7 @@ async def _kraev_prospekt(storage, tenant_id: str, prospect_id: str) -> dict:
 
 
 def _handelse(typ: str, nar: Any, rubrik: str, *, text: str | None = None,
-              id: Any = None, klar: bool | None = None) -> dict[str, Any]:
+              id: Any = None, klar: bool | None = None, **extra: Any) -> dict[str, Any]:
     return {
         "typ": typ,
         "nar": nar.isoformat() if hasattr(nar, "isoformat") else nar,
@@ -144,6 +145,7 @@ def _handelse(typ: str, nar: Any, rubrik: str, *, text: str | None = None,
         "text": text,
         "id": str(id) if id is not None else None,
         "klar": klar,
+        **extra,
     }
 
 
@@ -183,13 +185,16 @@ async def tidslinje(request: Request, prospect_id: str, tenant: dict = Depends(r
             nar = m.get("sent_at") or m.get("created_at")
             if not nar:
                 continue  # osänt utkast: ingen händelse än, det bor i Mejlutkast
+            ut = m.get("direction") != "inbound"
             handelser.append(
                 _handelse(
-                    "mejl_in" if m.get("direction") == "inbound" else "mejl_ut",
+                    "mejl_ut" if ut else "mejl_in",
                     nar,
                     m.get("subject") or "",
                     text=(m.get("body") or "")[:_MEJLUTDRAG] or None,
                     id=m.get("id"),
+                    # Skickat från (P2): avsändaren mejlet gick med, som den sparades på meddelandet.
+                    **({"fran": avsandare.skickat_fran(m)} if ut else {}),
                 )
             )
 
@@ -245,6 +250,20 @@ async def samtalslista(
         prospekter, alla_samtal, forsta, lista=lista, idag=datetime.now(timezone.utc).date(), aterkom=aterkom,
         **sparrar,
     )
+    if any("kontaktspar" in r for r in rader):
+        # Spåret som kunden får se det: utan kostnaden, och utan bedömningens
+        # koder för den som inte får se bedömningen (granskningen 2026-12-06).
+        from ..leads import webbpool
+        from ..leads.efterkontroll import spar_for_kund
+        from .adminbevis import har_adminbevis
+
+        far_se_webb = await webbpool.far_se(request.app.state.storage, tenant["tenant_id"])
+        drift = await har_adminbevis(request, tenant)
+        rader = [
+            {**r, "kontaktspar": spar_for_kund(r["kontaktspar"], far_se_webb=far_se_webb, drift=drift)}
+            if "kontaktspar" in r else r
+            for r in rader
+        ]
     return {"rader": rader, "ring_idag": sum(1 for r in rader if r["ring_idag"])}
 
 
@@ -312,7 +331,7 @@ async def ny_anteckning(
         raise HTTPException(status_code=422, detail="Anteckningen är tom.")
     rad = await storage.add_lead_note(tenant["tenant_id"], prospect_id=prospect_id, text=text)
     asyncio.create_task(
-        crm_synk.synka_prospekt(storage, tenant["tenant_id"], prospect, handelse="anteckning", text=text)
+        omfang.bakgrund(crm_synk.synka_prospekt(storage, tenant["tenant_id"], prospect, handelse="anteckning", text=text))
     )
     return {"anteckning": rad}
 
@@ -342,7 +361,7 @@ async def andra_uppgift(
     kraev_uuid(task_id, "Uppgiften")
     rad = await request.app.state.storage.update_lead_task(tenant["tenant_id"], task_id, klar=payload.klar)
     if not rad:
-        raise HTTPException(status_code=404, detail="Uppgiften finns inte.")
+        raise finns_inte()
     return {"uppgift": rad}
 
 
@@ -432,6 +451,8 @@ async def _uppdelade_upptagna(storage: Any, tenant_id: str, utom_lista: str | No
         if utom_lista and str(rad.get("list_id") or "") == utom_lista:
             continue
         (kunder if rad.get("kalla") == "crm" else leads).update(upptagna.bolagsnycklar([rad]))
+    # Den skyddade uteslutningslistan (migration 200) är också kundens kunder.
+    kunder |= await upptagna.skyddade_nycklar(storage, tenant_id)
     return kunder, leads
 
 
@@ -475,6 +496,12 @@ async def importera(request: Request, payload: ImportRequest, tenant: dict = Dep
             raise HTTPException(
                 status_code=409, detail="Listan är ingen importerad lista av samma slag och kan inte fyllas på."
             )
+        # En skyddad lista bär bara kontrollsummor (INV-SEC-017): klartext läggs
+        # aldrig i den, inte heller genom att importen fortsätter på dess id.
+        if lista.get("skyddad"):
+            raise HTTPException(
+                status_code=409, detail="Listan är skyddad och fylls bara på med kontrollsummor."
+            )
         befintliga = await storage.list_lead_list_items(tenant_id, lista["id"], med_flyttade=True)
     elif not (payload.titel or "").strip():
         raise HTTPException(status_code=422, detail="Listan saknar titel.")
@@ -497,7 +524,9 @@ async def importera(request: Request, payload: ImportRequest, tenant: dict = Dep
         mejl = (falt["contact_email"] or "").casefold()
         if not namn:
             skal = "utan_bolag"
-        elif payload.kalla == "import" and upptagna.upptagen(kunder, namn, orgnr):
+        elif payload.kalla == "import" and upptagna.upptagen(
+            kunder, namn, orgnr, webbplats=falt["website"], epost=falt["contact_email"]
+        ):
             skal = "redan_kund"
         elif payload.kalla == "import" and mejl and mejl in sparr:
             skal = "sparrade"
@@ -561,7 +590,7 @@ async def granska_import(request: Request, payload: GranskaRequest, tenant: dict
         namn = (rad.company_name or "").strip() or None
         orgnr = (rad.orgnr or "").strip() or None
         mejl = (rad.contact_email or "").strip().casefold()
-        if upptagna.upptagen(kunder, namn, orgnr):
+        if upptagna.upptagen(kunder, namn, orgnr, epost=mejl or None):
             flagga = "kund"
         elif mejl and mejl in sparr:
             flagga = "sparrad"

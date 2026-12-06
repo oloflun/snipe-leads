@@ -28,9 +28,9 @@ import {
   Building2,
   CalendarDays,
   CreditCard,
-  Inbox,
   KeyRound,
   Lock,
+  Mail,
   MessagesSquare,
   Package,
   Plug,
@@ -40,14 +40,16 @@ import {
   Reply,
   Rocket,
   ScrollText,
+  ShieldCheck,
   SunMoon,
   Users,
   type LucideIcon
 } from "lucide-react";
 import type { AddonKey } from "@/lib/addons";
 import type { ProductKey } from "@/lib/routes";
+import { far, type Roll } from "../auth/roller.ts";
 import { plattformsvy } from "./plattformen.ts";
-import { INSTALLNINGSGRUPPER, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
+import { INSTALLNINGSGRUPPER, SEKTIONSALIAS, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
 
 /*
  * Sektionernas rena uppgifter (nyckel, grupp, namn, produkt, tillägg, vem som ser dem)
@@ -65,9 +67,9 @@ const SEKTIONSIKON: Record<string, LucideIcon> = {
   "vad-ni-saljer": Package,
   kunskapsbas: BookOpen,
   rost: AudioLines,
+  mejl: Mail,
   iris: Radar,
   kundtjanst: Reply,
-  inkorgar: Inbox,
   kanaler: MessagesSquare,
   integrationer: Plug,
   team: Users,
@@ -77,6 +79,7 @@ const SEKTIONSIKON: Record<string, LucideIcon> = {
   notiser: Bell,
   kalender: CalendarDays,
   tema: SunMoon,
+  sakerhet: ShieldCheck,
   dataskydd: Lock,
   kvitton: Receipt,
   "plattformen/instruktioner": ScrollText,
@@ -106,7 +109,28 @@ export type Installningslage = {
   arLasare?: boolean;
   /** Arbetsytan skapades som testkund (`useTestlage().testlage?.testkund`). Saknas: ingen testkund. */
   testkund?: boolean;
+  /** Rolltabellens roll i den egna arbetsytan (planen P11). Saknas i kundbesöket, demon och förhandsvisningen. */
+  roll?: Roll;
 };
+
+/**
+ * Har arbetsytan det sektionen kräver av produkterna: `produkt` (just den) och `produkter`
+ * (någon av dem, som Mejl: Leads eller Support)? Menyn, klienten och sidan på servern frågar här.
+ */
+export function harSektionensProdukt(sektion: Pick<Sektionsdata, "produkt" | "produkter">, products: readonly ProductKey[]): boolean {
+  if (sektion.produkt && !products.includes(sektion.produkt)) return false;
+  if (sektion.produkter && !sektion.produkter.some((p) => products.includes(p))) return false;
+  return true;
+}
+
+/**
+ * Rollen i den egna arbetsytan får sektionens handling. Utan handling, eller utan
+ * känd roll (kundbesöket, demon), avgör sektionens övriga villkor.
+ */
+function rollenFar(sektion: Installningssektion, lage: Installningslage): boolean | null {
+  if (!sektion.handling || !lage.roll) return null;
+  return far(lage.roll, sektion.handling);
+}
 
 /**
  * Får den som tittar se sektionen i menyn, bortsett från om den är byggd. Samma
@@ -121,8 +145,12 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
   if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
-  if (sektion.doldIDemo && vy !== "admin") return false;
-  if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
+  // Planen P11: Team syns för kundens ägare och admin (rolltabellens `team`), inte bara för
+  // plattformsadmin. Demovyn döljer den som förut.
+  const rollen = rollenFar(sektion, lage);
+  if (rollen === false) return false;
+  if (sektion.doldIDemo && vy !== "admin" && !(rollen === true && lage.vy !== "demo")) return false;
+  if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.barTestkund && lage.testkund !== true) return false;
   return true;
@@ -141,9 +169,10 @@ export function sektionTillaten(sektion: Installningssektion, lage: Installnings
   // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
   // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.
   if (sektion.adminOnly && !(admin && plattformsvy(lage))) return false;
-  if (sektion.produkt && !lage.products.includes(sektion.produkt)) return false;
+  if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;
+  if (rollenFar(sektion, lage) === false) return false;
   return true;
 }
 
@@ -190,8 +219,28 @@ export function sektionForVag(delar: readonly string[]): Installningssektion | u
   return INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
 }
 
+/**
+ * En sektion som bytt adress (`inkorgar` står på sidan Mejl sedan P2): den nya nyckeln och
+ * ankaret där den gamla sektionens innehåll står. Null för en adress som inte bytt.
+ */
+export function sektionsalias(delar: readonly string[]): { nyckel: string; ankare: string } | null {
+  // Object.hasOwn: `constructor` och `toString` står i varje objekts prototyp (granskningen av P2, småsak).
+  const nyckel = delar.join("/");
+  return Object.hasOwn(SEKTIONSALIAS, nyckel) ? SEKTIONSALIAS[nyckel] : null;
+}
+
 /** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
 export const FORSTA_SEKTION = "foretaget";
+
+/**
+ * Den första sektionen den som tittar får öppna: Företaget, eller för en säljare
+ * och läsare (som inte ser Företaget, planen P11) den första synliga, som Notiser.
+ */
+export function forstaSektionen(lage: Installningslage): string {
+  const forsta = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === FORSTA_SEKTION);
+  if (forsta && sektionTillaten(forsta, lage)) return FORSTA_SEKTION;
+  return synligaSektioner(lage).find((s) => sektionTillaten(s, lage))?.nyckel ?? FORSTA_SEKTION;
+}
 
 /** Adressen till en sektion under roten (`/dashboard` eller förhandsvisningens). */
 export const sektionsvag = (bas: string, nyckel: string) => `${bas}/installningar/${nyckel}`;

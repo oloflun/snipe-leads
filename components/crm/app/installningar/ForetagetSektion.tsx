@@ -7,6 +7,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Panelkort, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
+import { UtskicksuppgifterKort } from "@/components/crm/app/installningar/UtskicksuppgifterKort";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { uppraknat } from "@/lib/crm/felkoder";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -23,8 +24,13 @@ const PRODUKTNAMN: Record<ProductKey, Localized> = {
 /**
  * Företaget (steg 5.1, IN-012): arbetsytans namn, paketet och vägen till
  * bolagsuppgifterna. Facit för beteendet: `CompanySettings` i
- * components/WorkspaceViews.tsx. Sidan äger inga fält: uppgifterna kommer från
- * uppstarten och ändras där, så att samma rad aldrig har två formulär.
+ * components/WorkspaceViews.tsx.
+ *
+ * Sedan P1 Redo att skicka (planen 2026-12-04) bär sidan också kortet
+ * Uppgifter i utskicken (UtskicksuppgifterKort.tsx): företagsnamnet, org.nr,
+ * postadressen och policylänken som foten under varje leadsmejl visar. De
+ * fanns förut bara i adminens kundregister, och sändspärren stoppade utskick
+ * på fält kunden inte kunde nå. Arbetsytans kort äger fortfarande inga fält.
  *
  * Tre medvetna avvikelser från facit (redovisade i steg 5.1:s rättning, Anton bör
  * känna till dem):
@@ -47,40 +53,52 @@ export function ForetagetSektion({ bas = "/dashboard" }: Readonly<{ bas?: string
 
   return (
     <Sektion>
-      <div className="pt-2">
-        <Panelkort
-          titel={text({ sv: "Arbetsytan", en: "The workspace" })}
-          fot={text({
-            sv: "Uppgifterna kommer från uppstartsformuläret och ändras där.",
-            en: "The details come from the onboarding form and are changed there."
-          })}
-        >
-          <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
-            <MetadataListItem label={text({ sv: "Arbetsyta", en: "Workspace" })} icon={ikon(Building2)}>
-              <span className="font-semibold text-ink">{workspaceName ?? "-"}</span>
-              {isDemo ? (
-                <span className="ml-2 inline-block align-middle">
-                  <Badge variant="yellow" label={text({ sv: "Testarbetsyta", en: "Test workspace" })} />
-                </span>
-              ) : null}
-            </MetadataListItem>
-            <MetadataListItem label={text({ sv: "Paket", en: "Package" })} icon={ikon(Package)}>
-              {paket.length > 0 ? uppraknat(paket, locale === "sv" ? "och" : "and") : "-"}
-            </MetadataListItem>
-            <MetadataListItem label={text({ sv: "Bolagsuppgifter", en: "Company details" })} icon={ikon(FileText)}>
-              <Button
-                variant="secondary"
-                size="sm"
-                label={text({ sv: "Ändra under Vad ni säljer", en: "Edit under What you sell" })}
-                // Uppstartsformuläret öppnas inte igen för en kund som gått igenom det (redirectIfOnboarded
-                // skickar till startsidan): uppgifterna ändras i sektionen Vad ni säljer (K2, 2026-11-29).
-                href={skriv.far ? sektionsvag(bas, "vad-ni-saljer") : undefined}
-                isDisabled={!skriv.far}
-                tooltip={skriv.skal ?? undefined}
-              />
-            </MetadataListItem>
-          </MetadataList>
-        </Panelkort>
+      {/* Två i bredd först från 1360: mellan 1024 och 1360 delar inställningsmenyn
+          bredden, och Arbetsytans etikettkolumn klämde då värdena till en bokstav per rad. */}
+      <div className="grid grid-cols-1 items-start gap-4 pt-2 min-[1360px]:grid-cols-2">
+        {/* Varje kort i ett eget omslag: Panelkortets höjd är 100 procent, och hos ett rutnätsbarn
+            räknas den mot radens höjd. Utan omslaget sträcktes Arbetsytan till det högre kortets höjd. */}
+        <div className="min-w-0">
+          <Panelkort
+            titel={text({ sv: "Arbetsytan", en: "The workspace" })}
+            fot={text({
+              sv: "Arbetsytans namn och paketet kommer från uppstarten. Namnet i mejlens fot ändras i Uppgifter i utskicken.",
+              en: "The workspace name and the package come from the onboarding. The name in the email footer is changed under Details in your emails."
+            })}
+          >
+            <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
+              <MetadataListItem label={text({ sv: "Arbetsyta", en: "Workspace" })} icon={ikon(Building2)}>
+                <span className="font-semibold text-ink">{workspaceName ?? "-"}</span>
+                {isDemo ? (
+                  <span className="ml-2 inline-block align-middle">
+                    <Badge variant="yellow" label={text({ sv: "Testarbetsyta", en: "Test workspace" })} />
+                  </span>
+                ) : null}
+              </MetadataListItem>
+              <MetadataListItem label={text({ sv: "Paket", en: "Package" })} icon={ikon(Package)}>
+                {paket.length > 0 ? uppraknat(paket, locale === "sv" ? "och" : "and") : "-"}
+              </MetadataListItem>
+              {/* Vad ni säljer äger affärskontexten (produkt, målgrupp, erbjudande, nästa steg), inte
+                  foten: org.nr och adress står i kortet Uppgifter i utskicken. Raden heter därför efter
+                  det den ändrar, inte "Bolagsuppgifter". */}
+              <MetadataListItem label={text({ sv: "Vad ni säljer och till vem", en: "What you sell and to whom" })} icon={ikon(FileText)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={text({ sv: "Ändra under Vad ni säljer", en: "Edit under What you sell" })}
+                  // Uppstartsformuläret öppnas inte igen för en kund som gått igenom det (redirectIfOnboarded
+                  // skickar till startsidan): uppgifterna ändras i sektionen Vad ni säljer (K2, 2026-11-29).
+                  href={skriv.far ? sektionsvag(bas, "vad-ni-saljer") : undefined}
+                  isDisabled={!skriv.far}
+                  tooltip={skriv.skal ?? undefined}
+                />
+              </MetadataListItem>
+            </MetadataList>
+          </Panelkort>
+        </div>
+        <div className="min-w-0">
+          <UtskicksuppgifterKort />
+        </div>
       </div>
     </Sektion>
   );

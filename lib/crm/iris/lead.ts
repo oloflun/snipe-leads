@@ -10,6 +10,7 @@
 import type { Localized } from "@/lib/i18n";
 import type { UtkastStatus, Utkastfalt } from "@/lib/leads/utkast";
 import type { Signatur } from "@/lib/crm/iris/utkast";
+import type { SkickatFran } from "@/lib/crm/mejl";
 
 export { STATUS_ETIKETT, LEAD_TYP_ETIKETT, kriterier, leadTyp, nivaEtikett, utfallEtikett, type Kriterium, type LeadTyp } from "@/lib/prospekt";
 export { UTKAST_ETIKETT, kanSkickas, sandtid, utkastText, UTAN_UTKAST, type UtkastStatus } from "@/lib/leads/utkast";
@@ -49,6 +50,8 @@ export type Lead = {
   /** Bara när kunden får se webbplatsbedömningen (lib/crm/iris/webb.ts). */
   webbrevision?: Webbrevision | null;
   webbniva?: string | null;
+  /** Leadets ansvariga användare (`auth.users.id`, migration 196, planen P11). */
+  ansvarig_anvandare?: string | null;
 } & Utkastfalt;
 
 /** Jevs förbedömning och klassning (app/leads/jev.py). */
@@ -58,7 +61,9 @@ export type Jev = {
 };
 
 /** Hela prospektet (`GET /leads/prospects/{id}`): det lådan läser. */
-export type LeadPost = Lead & {
+export type LeadPost = Lead &
+  import("@/lib/crm/iris/kontaktkalla").Kontaktkallfalt &
+  import("@/lib/crm/iris/handelser").Handelsefalt & {
   contact_role?: string | null;
   sni?: string | null;
   orgnr?: string | null;
@@ -81,6 +86,8 @@ export type LeadSvar = { prospect: LeadPost; sources: string[] };
 export type Utkastsvar = {
   utkast: { id: string | null; subject: string | null; body: string; brodtext: string | null; svans: string | null } | null;
   thread_id?: string | null;
+  /** Tråden står i ett test som inte är avslutat: ett uttryckligt A eller B vid Skriv om tar den ur testet. */
+  i_test?: boolean;
   /** Kundens signatur med logotypen, så att utkastet visas som mottagaren ser det (lib/crm/iris/utkast.ts). */
   signatur?: Signatur | null;
 } & Utkastfalt;
@@ -94,6 +101,8 @@ export type Leadhandelse = {
   text: string | null;
   id: string | null;
   klar: boolean | null;
+  /** På `mejl_ut`: avsändaren mejlet gick med (P2). Null för mejl från före migration 186. */
+  fran?: SkickatFran | null;
 };
 
 /** En öppen uppgift (`GET /leads/uppgifter?oppna=1`). */

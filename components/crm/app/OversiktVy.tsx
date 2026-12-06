@@ -15,6 +15,8 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { kostnadUsd } from "@/components/admin/AgentAnvandning";
 import { Veckograf } from "@/components/crm/app/diagram";
 import { KomIgangKort } from "@/components/crm/app/KomIgangKort";
+import { useBeredskap } from "@/components/crm/app/beredskap";
+import { kundenHarKravKvar } from "@/lib/crm/beredskap";
 import { Nyckeltalskort, Nyckeltalsskelett, Objektikon, Panelkort, Prick, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
@@ -173,11 +175,14 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         }
       : null
   );
+  // Redo att skicka (P1): saknas företagsnamnet eller policylänken står Kom igång kvar efter första körningen.
+  const { beredskap, laddad: beredskapLaddad } = useBeredskap(null, harLeads && !demo);
   const komIgang = visaKomIgang({
     demo,
     leads: harLeads,
     support: harSupport,
     iris: { laddad: irisLaddad, fel: irisFel, korningar: senasteKorning.data ? 1 : 0 },
+    beredskap: { laddad: beredskapLaddad && beredskap != null, kravKvar: kundenHarKravKvar(beredskap) },
     usage: { laddad: usage.data != null || usage.fel != null, fel: usage.fel != null && usage.data == null, ejAktiverad: usage.data?.ejAktiverad ?? false, dagar: usage.data?.dagar ?? null },
     nu: Date.now()
   });
@@ -761,7 +766,7 @@ export function OversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
         {/* Kom igång (OV-044, SU-190): ett kort i hela bredden, först i kortens rutnät, bara medan arbetsytan
             saknar aktivitet. Det försvinner av sig självt vid första körningen; inget annat flyttar sig för en kund som kört. */}
-        {komIgang ? <KomIgangKort bas={bas} leads={harLeads} support={harSupport} /> : null}
+        {komIgang ? <KomIgangKort bas={bas} leads={harLeads} support={harSupport} beredskap={beredskap} korningar={senasteKorning.data ? 1 : 0} /> : null}
 
         {/* Två kort i bredd. Är de udda till antalet tar Väntar på dig hela bredden. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

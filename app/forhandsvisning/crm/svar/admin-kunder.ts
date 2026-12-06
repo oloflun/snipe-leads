@@ -47,6 +47,38 @@ const REGISTER: Record<string, Record<string, unknown>> = {
 for (const t of TENANTS) Object.assign(t, REGISTER[t.id] ?? {});
 
 // ---------------------------------------------------------------------------
+// Autopiloten per kund (tillägg E, snajp-support/app/leads/autopilot.py:adminlage)
+// ---------------------------------------------------------------------------
+//
+// Utan parameter är miljöns lås på: kunderna med autopiloten på får körningar. `?autopilot=avstangd`
+// visar läget före `LEADS_AUTOPILOT=1`: samma kunder har den på men får inga körningar.
+// `?autopilot=okant` visar en kund vars inställningar inte gick att läsa, och `?autopilot=spegel`
+// listan i development, där svepet inte startar något. En pausad kund med autopiloten på visas som
+// pausad, samma lås som svepet (granskningen 2026-12-06).
+
+const AUTOPILOT: Record<string, { pa: boolean; leads_per_dag: number }> = {
+  "00000000-0000-4000-a000-000000000001": { pa: true, leads_per_dag: 10 },
+  "00000000-0000-4000-a000-000000000003": { pa: true, leads_per_dag: 25 },
+  "00000000-0000-4000-a000-000000000004": { pa: false, leads_per_dag: 10 },
+  "00000000-0000-4000-a000-000000000008": { pa: true, leads_per_dag: 10 },
+  // Avstängd kund (active = false) med autopiloten på: svepet ser den aldrig.
+  "00000000-0000-4000-a000-000000000009": { pa: true, leads_per_dag: 10 }
+};
+
+function autopilotFor(t: (typeof TENANTS)[number]) {
+  const lage = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("autopilot");
+  const ap = AUTOPILOT[t.id] ?? { pa: false, leads_per_dag: 10 };
+  if (lage === "okant" && t.id === "00000000-0000-4000-a000-000000000006") return { lage: "okant" as const };
+  if (!ap.pa) return { lage: "av" as const, leads_per_dag: ap.leads_per_dag };
+  if ((t as { active?: boolean }).active === false) return { lage: "pausad" as const, leads_per_dag: ap.leads_per_dag };
+  if (lage === "spegel") return { lage: "spegel" as const, leads_per_dag: ap.leads_per_dag };
+  if (t.testlage ?? String(t.slug ?? "").startsWith("testkund-")) return { lage: "testlage" as const, leads_per_dag: ap.leads_per_dag };
+  return { lage: lage === "avstangd" ? ("avstangd" as const) : ("pa" as const), leads_per_dag: ap.leads_per_dag };
+}
+// Läses när listan skickas (JSON tar med en uppräknelig getter), så att `?autopilot=` och testläget gäller just då.
+for (const t of TENANTS) Object.defineProperty(t, "autopilot", { get: () => autopilotFor(t), enumerable: true, configurable: true });
+
+// ---------------------------------------------------------------------------
 // Testläget (steg 7, docs/crm/TESTLAGE.md § 2.3)
 // ---------------------------------------------------------------------------
 //

@@ -25,6 +25,7 @@
  */
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
+import type { Kontaktspar } from "@/lib/crm/iris/kontaktspar";
 import type { Locale, Localized } from "@/lib/i18n";
 import type { Utkastfalt } from "@/lib/leads/utkast";
 
@@ -33,7 +34,15 @@ import type { Utkastfalt } from "@/lib/leads/utkast";
 // ---------------------------------------------------------------------------
 
 /** Hur många som hoppades över och varför (importens kvitto). */
-export type Hoppade = { utan_bolag: number; dubbletter: number; redan_kund: number; redan_lead: number; sparrade: number };
+export type Hoppade = {
+  utan_bolag: number;
+  dubbletter: number;
+  redan_kund: number;
+  redan_lead: number;
+  sparrade: number;
+  /** Den skyddade listan: rader som bara bar en allmän domän (gmail, hotmail). */
+  allman_doman?: number;
+};
 
 /** Importens kvitto, sparat på listan (`lead_lists.importinfo`, migration 152). */
 export type Importinfo = {
@@ -80,6 +89,8 @@ export type Lista = {
   is_test?: boolean | null;
   processering?: Processering | null;
   importinfo?: Importinfo | null;
+  /** En skyddad kundlista (migration 200): bara kontrollsummor, inga rader att öppna eller exportera. */
+  skyddad?: boolean | null;
 };
 
 /** De fyra bedömda nivåerna (regel 18): de enda som har en etikett, ett filter och en plats i sorteringen. */
@@ -116,6 +127,8 @@ export type Listrad = {
   utkast_status?: Utkastfalt | null;
   avtalsslut?: string | null;
   extra?: Record<string, string | number | null> | null;
+  /** P8: efterkontrollens spår på listspårets rader (ringlistan, ej kvalificerade). Bär aldrig webbplatsbedömningen. */
+  kontaktspar?: Kontaktspar | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -196,6 +209,7 @@ export function kallText(l: Lista, text: (v: Localized) => string): string {
     const n = l.kallistor?.length ?? 0;
     return text({ sv: `Kombinerad av ${n} listor`, en: `Combined from ${n} lists` });
   }
+  if (l.skyddad) return text({ sv: "Befintliga kunder som kontrollsummor, utesluts från Iris och listor", en: "Existing customers as checksums, excluded from Iris and lists" });
   if (l.kalla === "crm") return text({ sv: "Befintliga kunder, utesluts från Iris och listor", en: "Existing customers, excluded from Iris and lists" });
   if (l.kalla === "import") return l.importinfo?.fil ? text({ sv: `Importerad ur ${l.importinfo.fil}`, en: `Imported from ${l.importinfo.fil}` }) : text({ sv: "Import", en: "Import" });
   if (l.kalla === "webbpool") return text({ sv: "Tilldelad lista", en: "Assigned list" });

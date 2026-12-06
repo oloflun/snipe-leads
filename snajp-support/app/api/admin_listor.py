@@ -73,12 +73,16 @@ async def lista_till_kund(request: Request, list_id: str, payload: TillKundReque
         raise HTTPException(status_code=404, detail="Listan finns inte hos kunden.")
     if lista.get("status") != "klar":
         raise HTTPException(status_code=409, detail="Bara en färdig lista kan kopieras eller flyttas.")
+    # Kundens kundlista (098, läsbar eller skyddad enligt 200) är kundens egen
+    # kundbas: den lämnar aldrig kunden, inte heller genom adminen (P10).
+    if lista.get("kalla") == "crm" or lista.get("skyddad"):
+        raise HTTPException(status_code=409, detail="Kundens kundlista lämnar aldrig kunden.")
 
     sedda = await upptagna.hamta(storage, str(till["id"]))
     rader: list[dict[str, Any]] = []
     upptagna_bort = 0
     for rad in await storage.list_lead_list_items(str(fran["id"]), list_id):
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        if upptagna.upptagen_rad(sedda, rad):
             upptagna_bort += 1
             continue
         # Samma bolag två gånger i källistan blir en rad hos mottagaren.

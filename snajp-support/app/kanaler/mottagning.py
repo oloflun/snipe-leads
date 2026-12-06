@@ -34,6 +34,7 @@ from ..budget import SupportBudgetExceededError, kontrollera_support_budget
 from ..kvotfel import ar_kreditslut, larma_kreditslut
 from . import lagring
 from .bas import Adapter, Inkommande, KanalFel
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.kanaler")
 
@@ -47,7 +48,7 @@ _pagaende: set[asyncio.Task[Any]] = set()
 
 
 def starta_i_bakgrunden(koroutin: Any) -> asyncio.Task[Any]:
-    task = asyncio.create_task(koroutin)
+    task = asyncio.create_task(omfang.bakgrund(koroutin))
     _pagaende.add(task)
     task.add_done_callback(_pagaende.discard)
     return task

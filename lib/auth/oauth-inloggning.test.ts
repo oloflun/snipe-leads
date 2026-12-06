@@ -78,3 +78,13 @@ test("signInWithOAuth låter Auth.js räkna ut adressen i stället för att svar
   assert.match(kropp, /signIn\(providerId, \{[^}]*redirect: false[^}]*\}\)/);
   assert.match(kropp, /redirectTo: sakerNasta\(nextPath\)/);
 });
+
+test("inloggning med leverantör tömmer inbjudans kaka, också för ett konto som redan finns (andra granskningen av P11)", () => {
+  const kalla = readFileSync(new URL("../auth.ts", import.meta.url), "utf8");
+  const las = kalla.slice(kalla.indexOf("async function inbjudanUrKakan"), kalla.indexOf("async function upsertOAuthUser"));
+  assert.match(las, /\.delete\(INBJUDNINGSKAKA\)/, "kakan ligger kvar efter inloggningen");
+  const upsert = kalla.slice(kalla.indexOf("async function upsertOAuthUser"));
+  const lasning = upsert.indexOf("await inbjudanUrKakan()");
+  assert.ok(lasning > 0, "upsertOAuthUser läser inte kakan");
+  assert.ok(lasning < upsert.indexOf("findUserByEmail("), "kakan töms först när kontot är nytt");
+});

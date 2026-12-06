@@ -53,6 +53,7 @@ from typing import Any
 from ..config import get_settings
 from ..notifications.prioriterat_mejl import skicka_felrapport
 from . import adaptrar, lagring
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.crm.supportrapport")
 
@@ -308,7 +309,7 @@ async def skapa_arende(
         # och är intern, som de som följer.
         arende = await storage.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
         await satt_arende(storage, tenant_id, korning["id"], arende["nummer"])
-        uppgift = asyncio.create_task(_mejla(storage, arende["nummer"], arende["id"]))
+        uppgift = asyncio.create_task(omfang.bakgrund(_mejla(storage, arende["nummer"], arende["id"])))
         _pagaende.add(uppgift)
         uppgift.add_done_callback(_pagaende.discard)
         return arende["nummer"]

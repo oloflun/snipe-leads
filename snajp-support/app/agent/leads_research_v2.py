@@ -37,8 +37,10 @@ from ..agentcore.instruktioner import las_instruktioner
 from ..agentcore.overlays import pack_version
 from ..agentcore.packs import RunLedger
 from ..config import get_settings
+from ..leads import context_pack as kontextpaket
 from ..leads import erbjudanden
 from ..leads import stilkontroll as stil
+from ..leads import upplagg as upplagg_modul
 from ..leads import utkaststruktur
 from ..leads.business_context import require_business_context, require_egen_produkt
 from ..leads.grounding_gate import build_permitted_facts
@@ -407,6 +409,18 @@ async def _research_v2(
     # 2026-10-05: tre påhittade bolag gick genom researchen på den tomma
     # raden ovan och kom ut med poäng 100, status Redo och ett utkast.
     har_underlag = bool(material.strip())
+    # Händelser per bolag (P9, app/leads/sources/handelser.py): platsannonser,
+    # pressmeddelanden och en nyhetssökning, var och en med källa. Bara när det
+    # finns underlag: ett bolag som stannar på "Inget källmaterial" blir inget
+    # lead och ska inte kosta någon fråga. Rubriken är egen i källmaterialet;
+    # utkastens promptblock (A och B) rörs inte, och facit (INV-LEADS-UTKAST-002)
+    # är oförändrat. Sparas på prospektet (migration 204) för leadpanelen.
+    if har_underlag:
+        from ..leads.sources import handelser as handelsekallor
+
+        funna = await handelsekallor.hamta_for_prospekt(storage, tenant_id, prospect_row, material=material)
+        if funna:
+            sources_block = f"{sources_block}\n\n{handelsekallor.som_material(funna)}"
     # Webbplatsens skick mäts BARA åt kunder som frågar efter det: ett
     # webbkriterium i profilen, eller en målgrupp utan webbplats. Mätningen
     # byggdes åt webbyråerna men kördes för alla, och raderna gick vidare till
@@ -463,6 +477,10 @@ async def _research_v2(
     # flera saker (Snajp: support, Iris, kvitton) ska erbjuda DEN som passar
     # bolaget, inte hela listan. Utan lista gäller hela produktbeskrivningen.
     produkter = las_produkter(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+    # Har körningen valt produkt (planen P6) är det den enda att välja.
+    from ..leads import produkter as produkter_modul
+
+    produkter = await produkter_modul.for_prospekt(storage, tenant_id, prospect_row, produkter)
     produkt_block = (
         "## Kundens produkter (välj den EN som passar bolaget bäst)\n"
         + "\n".join(f"- {p['namn']}: {p['nytta']}" for p in produkter)
@@ -816,8 +834,10 @@ async def _research_v2(
         output_text=final_output,
         step_log=[*trace.as_log(), *(sidoanrop or []), *grindar],
         prompt_lager=trace.lagertexter(),
-        tokens_in=trace.total_tokens_in,
-        tokens_out=trace.total_tokens_out,
+        # Sidoanropens tokens (den grundade nyhetssökningen, P9 granskningen M2) räknas
+        # med, så att leadsbudgeten och körningens kostnad ser dem som andra anrop.
+        tokens_in=trace.total_tokens_in + sum(int(p.get("tokens_in") or 0) for p in sidoanrop or []),
+        tokens_out=trace.total_tokens_out + sum(int(p.get("tokens_out") or 0) for p in sidoanrop or []),
         latency_ms=latency_ms,
         is_test=is_test,
         model=f"{settings.llm_provider}:{settings.model}",
@@ -1018,13 +1038,16 @@ def _stilfynd(
     struktur: str = "a",
     kort_utfall: str = "",
     tak: int | None = None,
+    upplagg: Any = None,
 ) -> list[str]:
     """Stilgrindens fynd på ett råutkast (före humanizern), som text till
     omskrivningen: markörerna i app/leads/stilkontroll.py, erbjudandets
     siffror och produkt, och samma ingång eller konstruktion som ett annat
     utkast i körningen. Tom lista = inget att åtgärda. `struktur` "b" prövar
     det korta mejlet mot sina egna regler (app/leads/utkaststruktur.py);
-    `tak` är A-formens ordtak (erbjudanden.ORDTAK)."""
+    `tak` är A-formens ordtak (erbjudanden.ORDTAK). `upplagg` är ett eget
+    upplägg (app/leads/upplagg.py, planen P6): då prövas dess ordtak och
+    avslut, och ämnesraden enligt upplägget. A och B skickar None."""
     body = str(draft.get("body") or "")
     if not body.strip():
         return []
@@ -1032,15 +1055,26 @@ def _stilfynd(
     # mening och handlingen ("svara 'ja' så skickar vi de fem inom två
     # arbetsdagar" i varje gratis_prov-mejl), så de fynden kan inte skrivas
     # bort och ska bara flaggas vid köningen som förut.
-    fynd = stil.kontrollera(body, struktur=struktur, tak=tak, bolag=bolag).anmarkningar
+    fynd = stil.kontrollera(
+        body, struktur=struktur, tak=tak, bolag=bolag, regler=upplagg.grindregler() if upplagg else None
+    ).anmarkningar
     fynd += stil.erbjudande_fynd(body, villkor=villkor, produkt=produkt)
     fynd += stil.mot_andra(body, andra, struktur=struktur)
+    if upplagg:
+        from ..leads.upplagg import fynd_mot_upplagg
+
+        fynd += fynd_mot_upplagg(body, upplagg)
     # Ämnesraden (Anton 2026-10-15): inget bolagsnamn, ingen produkt, inte
     # samma början som ett annat mejl i körningen.
     # Väljs ämnesraden ur kundens lista i kod (`amne_i_kod`) prövas modellens
     # rad inte: den byts ändå, och en omskrivning för den vore ett slöseri.
     if not amne_i_kod:
-        fynd += stil.amne_fynd(str(draft.get("subject") or ""), bolag=bolag, produkt=produkt, andra=andra_amnen or [])
+        # Ett eget upplägg med ämnesraden "bolaget: nyttan" bär bolagets namn med flit.
+        namn_i_amnet = bool(upplagg) and upplagg.falt.get("amnesrad") == "bolag_nytta"
+        fynd += stil.amne_fynd(
+            str(draft.get("subject") or ""), bolag=None if namn_i_amnet else bolag, produkt=produkt,
+            andra=andra_amnen or [],
+        )
     # for_langt skrivs om sedan 2026-10-25: villkoren är korta nu, och
     # provkörningen gav 105–150 ord, längre än Antons exempel.
     # lang_mening skrivs om i A när villkoren inte kan vara orsaken (varje
@@ -1094,7 +1128,8 @@ async def run_outreach_draft_v2(
     research_summary: str = "",
     research_evidence: tuple[str, ...] = (),
     is_test: bool = False,
-    struktur: str = "a",
+    struktur: str | None = None,
+    torr_prospekt: str | None = None,
 ) -> dict[str, Any]:
     """Fas C i TVÅ skill-steg (kombinerat skapa/skärp/granska + humanizer),
     sedan köar KODEN utkastet (INV-SEC-004). Samma returnycklar som
@@ -1106,7 +1141,19 @@ async def run_outreach_draft_v2(
     steg sedan Antons förslag 1 (2026-11-06, `erbjudanden.FORMER`); "b" det
     korta mejlet som slutar med en fråga om produktens utfall. B byter
     erbjudandeblocket mot sitt eget, hoppar över personaliseringen av
-    ingången och prövas mot sina egna stilregler."""
+    ingången och prövas mot sina egna stilregler.
+
+    Sedan planen P6 (app/leads/upplagg.py) avgör produktens upplägg formen:
+    `struktur` är ett uttryckligt val ("a", "b" eller ett uppläggs id), och
+    None betyder att produkten avgör (trådens tidigare upplägg, produktens
+    test, produktens standard). För A och B är allt som förut. Ett eget
+    upplägg byter erbjudandeblocket mot sitt eget, byggt ur kundens val, och
+    prövas mot sitt ordtak och sitt avslut.
+
+    `torr_prospekt` är provutkastet (Visa exempel): kedjan körs för det
+    prospektet utan tråd. Inget köas, inget lämnas till en människa och
+    inget sparas på en tråd."""
+    torr = bool(torr_prospekt)
     await require_business_context(storage, tenant_id)
     # Kunddemon 2026-11-24: utan egen produkt lånade modellen Snajps. Här och
     # inte bara vid körstarten: autopiloten, inkorgsleads och Skapa om utkast
@@ -1117,7 +1164,11 @@ async def run_outreach_draft_v2(
     settings = get_settings()
     steps = OUTREACH_V2.steps
 
-    thread = await storage.get_outreach_thread(tenant_id, thread_id) or {}
+    thread = (
+        {"id": thread_id, "prospect_id": torr_prospekt}
+        if torr
+        else await storage.get_outreach_thread(tenant_id, thread_id) or {}
+    )
     language_state = thread.get("language_state") or "sv"
     soul_block = await load_soul(storage, tenant_id, agent="leads")
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
@@ -1136,15 +1187,35 @@ async def run_outreach_draft_v2(
         offer_summary,
         las_produkter(leads_installningar),
     )
-    erbjudande = await erbjudanden.for_trad(
-        storage, tenant_id, thread,
-        vald_nu["namn"] if vald_nu else erbjudanden.produkt_ur_research(research_summary),
+    _produktnamn = vald_nu["namn"] if vald_nu else erbjudanden.produkt_ur_research(research_summary)
+    # P7 (bilaga B punkt 9): bara leadets produkts säljfakta och företagets,
+    # i prompten och i grundningsgrindens underlag. Utan vald produkt är
+    # paketet oförändrat.
+    context_pack = await kontextpaket.for_produkt(
+        storage, tenant_id, context_pack, vald_nu["namn"] if vald_nu else None
+    )
+    # Upplägget (planen P6): ett uttryckligt val, annars trådens tidigare,
+    # produktens test eller produktens standard. Före erbjudandet, eftersom
+    # armen i ett test kan bära sitt eget.
+    upplagg_val = await upplagg_modul.for_trad(
+        storage, tenant_id, thread, produktnamn=_produktnamn, onskat=struktur
+    )
+    eget = upplagg_val.upplagg if upplagg_val.upplagg.eget else None
+    # Ett eget upplägg utan delen Erbjudande bär inget erbjudande, och då
+    # väljs inget: en tråd med ett erbjudande som inte står i mejlet hade
+    # räknats i erbjudandets mätning.
+    erbjudande = (
+        None
+        if eget and not eget._pa("erbjudande")
+        else await erbjudanden.for_trad(
+            storage, tenant_id, thread, _produktnamn, tvinga=upplagg_val.erbjudande, spara=not torr
+        )
     )
     erbjudandeblock = f"{erbjudande.block()}\n\n" if erbjudande else ""
     # Struktur B (app/leads/utkaststruktur.py): blocket ersätter erbjudandets,
     # och erbjudandet står bara i ungefär vart tredje B-mejl. Varianten väljs
     # per prospekt, så att ett omskrivet utkast behåller sin.
-    struktur = utkaststruktur.normalisera(struktur)
+    struktur = upplagg_val.upplagg.struktur
     b = struktur == "b"
     _pid = str(thread.get("prospect_id") or thread_id)
     b_erbjudande = b and erbjudande is not None and utkaststruktur.med_erbjudande(tenant_id, _pid)
@@ -1154,6 +1225,21 @@ async def run_outreach_draft_v2(
     kort_utfall = erbjudande.utfall if erbjudande else ""
     # A-formens ordtak (Anton 2026-11-06); B har sitt eget i stilkontrollen.
     ordtak = None if b else erbjudanden.ORDTAK[erbjudande.form if erbjudande else "rak"]
+    if eget:
+        # Blocket byggs ur kundens val (app/leads/upplagg.py). Reglerna är vår
+        # text; kundens instruktion och förebild står inslagna sist i blocket,
+        # och blocket går bara in i ärendet (INV-SEC-009, INV-LEADS-UPPLAGG-001).
+        ordtak = eget.ordtak
+        kort_utfall = erbjudanden.kort_utfall_for(
+            erbjudanden.normalisera(leads_installningar.get("erbjudanden")), _produktnamn
+        )
+        erbjudandeblock = upplagg_modul.block(
+            eget,
+            produkt=_produktnamn,
+            nytta=vald_nu["nytta"] if vald_nu else None,
+            utfall=kort_utfall,
+            villkor=erbjudande.villkor if erbjudande else None,
+        ) + "\n\n"
     if b:
         _bprodukt = vald_nu["namn"] if vald_nu else erbjudanden.produkt_ur_research(research_summary)
         kort_utfall = erbjudanden.kort_utfall_for(
@@ -1170,11 +1256,12 @@ async def run_outreach_draft_v2(
     # api/leads.py), inte researchens eget erbjudandeförslag: omkörningen
     # 2026-10-25 lät Iris "hitta nya tomter" därför att researchen föreslagit det.
     # Nyttan kommer ur dagens inställningar, inte ur researchens tid.
-    if erbjudande or (b and vald_nu):
+    if erbjudande or ((b or eget) and vald_nu):
         offer_summary = f"{vald_nu['namn']}: {vald_nu['nytta']}" if vald_nu else offer_summary.split("\n", 1)[0]
     # Kundens ämnesrader för produkten (Sebbe 2026-10-29): raden väljs i kod
     # sist, så modellens ämnesrad prövas inte av grinden.
-    amne_i_kod = bool(erbjudande and erbjudande.amnen)
+    # Ett eget upplägg styr sin ämnesrad själv: kundens lista gäller A och B.
+    amne_i_kod = bool(erbjudande and erbjudande.amnen) and not eget
     # Körningens andra utkast (Anton 2026-10-12): modellen kan inte variera
     # ingången mot mejl den aldrig sett. De som väntar på granskning läggs i
     # ärendet som "redan använda", och stilgrinden nedan prövar detsamma i kod.
@@ -1196,7 +1283,7 @@ async def run_outreach_draft_v2(
         # B har ingen tilldelad ingångsform: ingången är en valfri mening
         # eller ingen alls (utkaststruktur.block).
         ""
-        if b
+        if b or eget
         else f"## Ingångens form i det här mejlet\n{ingangsform}\n"
         "Formen är tilldelad just det här mejlet så att körningens mejl inte börjar likadant; "
         "innehållet hämtas ur bolagets egna ord.\n\n"
@@ -1260,6 +1347,9 @@ async def run_outreach_draft_v2(
             "- Avsluta med frågan enligt \"Mejlets struktur: B\". Skriv INGEN hälsningsfras och "
             "inget namn: signaturen läggs på automatiskt.\n"
             if b
+            else "- Avsluta enligt \"Mejlets upplägg\". Skriv INGEN hälsningsfras och "
+            "inget namn: signaturen läggs på automatiskt.\n"
+            if eget
             else "- Avsluta med erbjudandets handling som en vardaglig inbjudan, aldrig som "
             "\"Svara X så gör vi Y\". Skriv INGEN hälsningsfras och "
             "inget namn: signaturen läggs på automatiskt.\n"
@@ -1273,6 +1363,7 @@ async def run_outreach_draft_v2(
         f"## Brief\n{brief}\n\n"
         f"## Erbjudandet som styr vinkeln\n{offer_summary}\n\n"
         f"{erbjudandeblock}"
+        f"{upplagg_modul.produktblock(upplagg_val.produkt)}"
         f"{ingangsblock}"
         f"{tilltalsblock}"
         f"## Språkläge\n{language_state}\n\n"
@@ -1294,8 +1385,12 @@ async def run_outreach_draft_v2(
         "\n\n## Ingången\nIngången är skriven till mottagaren i andra person om just deras verksamhet. "
         "Gör den inte allmän: inget \"man\", \"den som\", \"ett företag som\" och ingen etikett "
         "som \"som ni gör\" eller \"som ert\". Behåll detaljen ur deras egen beskrivning."
-        "\n\n## Ämnesraden\nTvå till fem ord om momentet eller det produkten ger dem. Skriv ALDRIG "
-        "bolagets namn eller vår produkt i ämnesraden (Anton 2026-10-15)."
+        + (
+            "\n\n## Ämnesraden\nBehåll ämnesradens form enligt \"Mejlets upplägg\"."
+            if eget
+            else "\n\n## Ämnesraden\nTvå till fem ord om momentet eller det produkten ger dem. Skriv ALDRIG "
+            "bolagets namn eller vår produkt i ämnesraden (Anton 2026-10-15)."
+        )
         # Utan blocket stryker eller skriver humanizern om erbjudandet och villkoren.
         # I B är det strukturens block: utan det gör humanizern frågan till
         # en inbjudan eller lägger till ett stycke.
@@ -1304,6 +1399,9 @@ async def run_outreach_draft_v2(
             "\n\n## Strukturen\nBehåll mejlet lika kort och låt det sluta med frågan. Lägg inte till "
             "något stycke, ingen inbjudan och ingen avslutning."
             if b
+            else f"\n\n## Strukturen\nBehåll mejlets delar, ordning och avslut enligt \"Mejlets upplägg\", "
+            f"högst {ordtak} ord i brödtexten. Lägg inte till någon mening, fråga eller förklaring."
+            if eget
             # A (Anton 2026-11-06): en mening per steg, högst ordtaket.
             else f"\n\n## Strukturen\nBehåll mejlets ordning och längd, högst {ordtak} ord i brödtexten. Lägg "
             "inte till någon mening, fråga eller förklaring."
@@ -1376,7 +1474,8 @@ async def run_outreach_draft_v2(
         valfria_brott.update(brutna)
         return bool(brutna)
 
-    if str(draft.get("body") or "").strip() and not b:
+    # Inte heller i ett eget upplägg: öppningen är kundens val, inte A:s ingång.
+    if str(draft.get("body") or "").strip() and not b and not eget:
         fore = len(trace.steps)
         personaliserad = await run_step(
             steps[0],
@@ -1402,6 +1501,12 @@ async def run_outreach_draft_v2(
         villkor = erbjudande.villkor if erbjudande else None
     omskrivningsregler = (
         "DITT FÖRRA UTKAST FÄLLDES AV STILGRINDEN. Skriv om hela mejlet enligt "
+        "\"Mejlets upplägg\" så att varje punkt nedan är åtgärdad: delarna i uppläggets "
+        f"ordning och inga andra, högst {ordtak} ord, produktens namn kvar, inga siffror utöver "
+        "underlaget och villkoren, ingen kritik av dem och ingen mallfras; ämnesraden och avslutet "
+        "enligt upplägget."
+        if eget
+        else "DITT FÖRRA UTKAST FÄLLDES AV STILGRINDEN. Skriv om hela mejlet enligt "
         "\"Mejlets struktur: B\" så att varje punkt nedan är åtgärdad: kort och rakt på, "
         "produktens namn i frågan, inga siffror utöver utfallet och villkoren, ingen "
         "kritik av dem och ingen mallfras; ämnesraden är två till fem ord utan bolagets "
@@ -1459,7 +1564,7 @@ async def run_outreach_draft_v2(
 
     stilfynd = _stilfynd(draft, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
                          bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak)
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
     if stilfynd:
         fore = len(trace.steps)
         omskriven = await skriv_om(draft, stilfynd)
@@ -1483,7 +1588,7 @@ async def run_outreach_draft_v2(
     slutligt = _version(humanized, draft)
     kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
                      bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak)
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
     basta, basta_fynd = slutligt, kvar
     for _varv in range(2):
         if not kvar:
@@ -1496,7 +1601,7 @@ async def run_outreach_draft_v2(
         slutligt = _version(humanized, draft)
         kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
                          bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak)
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
         if len(kvar) <= len(basta_fynd):
             basta, basta_fynd = slutligt, kvar
 
@@ -1523,13 +1628,19 @@ async def run_outreach_draft_v2(
     queue_result: dict[str, Any] = {}
     grounding: dict[str, Any] = {"ok": True, "fired": False}
 
+    async def _till_manniska(skal: str) -> None:
+        # Provutkastet har ingen tråd att lämna över: skälet står i svaret.
+        if torr:
+            context.escalated, context.escalation_reason = True, skal
+        else:
+            await _request_human_handoff_impl(context, skal)
+
     if escalated_steps:
-        await _request_human_handoff_impl(
-            context,
+        await _till_manniska(
             f"Utdatakontraktet brast i {', '.join(escalated_steps)} — utkastet köas inte.",
         )
     elif not body.strip():
-        await _request_human_handoff_impl(context, "Playbooken producerade ingen brödtext.")
+        await _till_manniska("Playbooken producerade ingen brödtext.")
     else:
         facts = build_permitted_facts(
             context_pack=context_pack,
@@ -1570,8 +1681,15 @@ async def run_outreach_draft_v2(
         # kod och sist: modellen läser registernamnet i researchen.
         # Och namnet EN gång i hela mejlet (tilltal.ett_bolagsnamn), resten
         # ni/er; kortningen sker inuti.
-        subject, body = ett_bolagsnamn(amne_utan_namn(subject, company_name), body, company_name)
-        if erbjudande:
+        # Ett eget upplägg med ämnesraden "bolaget: nyttan" behåller namnet där.
+        _namn_i_amnet = bool(eget) and eget.falt.get("amnesrad") == "bolag_nytta"
+        subject, body = ett_bolagsnamn(
+            subject if _namn_i_amnet else amne_utan_namn(subject, company_name), body, company_name
+        )
+        if erbjudande and eget:
+            if villkor:
+                body = erbjudanden.behall_upp_till(body, villkor)
+        elif erbjudande:
             # Sebbe 2026-10-29: ämnesraden ur kundens lista för produkten, i
             # mejlets tilltal, och villkorens "upp till" står kvar i mejlet.
             subject = erbjudanden.valj_amne(
@@ -1613,14 +1731,15 @@ async def run_outreach_draft_v2(
             produkter=las_produkter(leads_installningar),
         )
         if not grounding["ok"]:
-            await _request_human_handoff_impl(context, stoppskal_grundning(grounding))
+            await _till_manniska(stoppskal_grundning(grounding))
         elif escalated_steps:
-            await _request_human_handoff_impl(
-                context,
+            await _till_manniska(
                 f"Utdatakontraktet brast i {', '.join(escalated_steps)} — utkastet köas inte.",
             )
         elif snajpfynd:
-            await _request_human_handoff_impl(context, "; ".join(a.beskrivning for a in snajpfynd))
+            await _till_manniska("; ".join(a.beskrivning for a in snajpfynd))
+        elif torr:
+            subject = koad_amne
         else:
             queue_result = json.loads(
                 await _queue_outreach_draft_impl(
@@ -1632,6 +1751,7 @@ async def run_outreach_draft_v2(
                     stilkontroll=True,
                     struktur=struktur,
                     ordtak=ordtak,
+                    upplagg_val=upplagg_val,
                 )
             )
 
@@ -1653,7 +1773,12 @@ async def run_outreach_draft_v2(
         {"step": "grind:ko", "koad": bool(context.queued), "skal": context.escalation_reason},
         # Strukturen (A/B) står i spåret: Skapa om utkast läser den härifrån
         # (utkaststruktur.tidigare), så att ett B-mejl skrivs om som B.
-        utkaststruktur.loggpost(struktur, med_erbjudande_=b_erbjudande, med_ingang_=b_ingang),
+        {
+            **utkaststruktur.loggpost(struktur, med_erbjudande_=b_erbjudande, med_ingang_=b_ingang),
+            # Upplägget och testets arm (planen P6), bara när en rad valde.
+            **({"upplagg_id": upplagg_val.upplagg.id} if upplagg_val.upplagg.id else {}),
+            **({"test_id": upplagg_val.test_id, "test_arm": upplagg_val.test_arm} if upplagg_val.test_id else {}),
+        },
     ]
     await storage.log_agent_run(
         tenant_id,
@@ -1669,10 +1794,14 @@ async def run_outreach_draft_v2(
         latency_ms=latency_ms,
         is_test=is_test,
         model=f"{settings.llm_provider}:{settings.model}",
-        prospect_id=thread.get("prospect_id"),
+        # Provutkastet loggas (kostnaden ska synas) men inte på leadet: Skapa om
+        # utkast läser leadets senaste körning (utkaststruktur.tidigare).
+        prospect_id=None if torr else thread.get("prospect_id"),
     )
 
     return {
+        "upplagg_id": upplagg_val.upplagg.id,
+        "struktur": struktur,
         "queued": context.queued,
         "escalated": context.escalated,
         "escalation_reason": context.escalation_reason,

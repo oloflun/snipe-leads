@@ -11,6 +11,7 @@ import { arSparrad, registreraForsok } from "@/lib/auth/inloggningsforsok";
 import { SPARRKOD, TVAFAKTOR_FEL, TVAFAKTOR_KRAVS } from "@/lib/auth/sparrkod";
 import { sql, sqlAsUser } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
+import { INBJUDNINGSKAKA, arInbjudningstoken, inbjudningshash } from "@/lib/inbjudan";
 import { sakerNasta } from "@/lib/auth/nasta";
 import { VY_COOKIE } from "@/lib/vy";
 
@@ -195,7 +196,7 @@ async function startsidaFor(userId: string | null, nextPath: string): Promise<st
     // dagens arbetsyta med nödbromsen dragen (lib/crm/omdirigering.ts).
     return "/dashboard";
   }
-  // Med tvånget påslaget (TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN) har en admin
+  // Med tvånget påslaget (SNAJP_ADMIN_KRAVER_TVAFAKTOR=1) har en admin
   // utan tvåfaktor ingen adminrätt förrän inrullningen är gjord.
   if (await saknarKravdTvafaktor(userId)) {
     return "/settings/tvafaktor";
@@ -230,11 +231,15 @@ export async function signUpWithPassword(
   // email_confirmed_at sätts direkt: det finns ingen utgående mailväg i den här
   // kodlinjen, så ett overifierat konto hade varit permanent utelåst. Att låtsas
   // om en verifiering som ingen kan slutföra är värre än att inte ha någon.
+  //
+  // Därför löser adressen ensam aldrig in en inbjudan (granskningen S3): bara
+  // hashen av token ur mejlets länk, som länken lade i en kaka, gör det.
+  const inbjudan = await inbjudanUrKakan();
   try {
     await sql(
       `insert into auth.users (email, encrypted_password, raw_user_meta_data, email_confirmed_at)
-       values ($1, $2, jsonb_build_object('full_name', $3::text), now())`,
-      [email, await hashPassword(password), fullName]
+       values ($1, $2, jsonb_strip_nulls(jsonb_build_object('full_name', $3::text, 'inbjudan', $4::text)), now())`,
+      [email, await hashPassword(password), fullName, inbjudan]
     );
   } catch (error) {
     // Två samtidiga registreringar på samma adress: den andra faller på det
@@ -246,6 +251,22 @@ export async function signUpWithPassword(
   }
 
   return signInWithPassword(email, password, "/onboarding");
+}
+
+/**
+ * Hashen av inbjudans token ur kakan som länken lade (app/inbjudan/[token]),
+ * eller null. Kakan töms: en token används en gång.
+ */
+async function inbjudanUrKakan(): Promise<string | null> {
+  try {
+    const burk = await cookies();
+    const token = burk.get(INBJUDNINGSKAKA)?.value;
+    if (!token) return null;
+    burk.delete(INBJUDNINGSKAKA);
+    return arInbjudningstoken(token) ? inbjudningshash(token) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

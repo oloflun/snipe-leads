@@ -239,7 +239,9 @@ export class CrmFel extends Error {
     readonly kod: string | null,
     readonly falt: Faltfel[] = [],
     /** Vid 409 `conflict`: id på posten som redan har numret eller adressen, när API:t kan peka ut den. */
-    readonly krockarMed: string | null = null
+    readonly krockarMed: string | null = null,
+    /** Nejets egna fält bredvid koden (`vard`, `adress`, `tak` i kunskapsbasens nej, P7). */
+    readonly detalj: Record<string, unknown> | null = null
   ) {
     super(text.sv);
   }

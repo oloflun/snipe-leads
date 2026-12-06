@@ -2,9 +2,11 @@
 
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Rad, Radlista, btnLiten, btnPrimary, btnSecondary, etikett, faltTatt, meta, rubrikPanel } from "@/components/ui";
 import { felmeddelande, kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { skanningskropp } from "@/lib/snajp/skanningsprofiler";
 import { cn } from "@/lib/utils";
 
 /**
@@ -85,7 +87,25 @@ const SKANNINGSFEL: Localized[] = [
     en: "The pages were read, but the drafts could not be written. Try again in a while."
   },
   { sv: "Skanningen avbröts. Försök igen om en stund.", en: "The scan was interrupted. Try again in a while." },
-  { sv: "Skanningen avbröts. Försök igen.", en: "The scan was interrupted. Try again." }
+  { sv: "Skanningen avbröts. Försök igen.", en: "The scan was interrupted. Try again." },
+  // Meningarna som kom med felkoderna (P7, rättningsrundan 2026-12-05; `fel_kod` bär koden bredvid).
+  {
+    sv: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.",
+    en: "The fetch took too long and was stopped. Try again in a while."
+  },
+  {
+    sv: "Hämtningen avbröts när tjänsten startades om. Starta den igen.",
+    en: "The fetch was interrupted when the service restarted. Start it again."
+  },
+  { sv: "Hämtningen avbröts. Starta den igen.", en: "The fetch was interrupted. Start it again." },
+  {
+    sv: "Hämtningen av er webbplats kunde inte startas. Försök igen.",
+    en: "The fetch of your website could not be started. Try again."
+  },
+  {
+    sv: "Hämtningen gäller er egen webbplats. Har ni bytt webbplats, ändra den i företagsprofilen först.",
+    en: "The fetch applies to your own website. If you have changed website, update it in the company profile first."
+  }
 ];
 
 export function skanningsfel(fel: string | null): Localized {
@@ -259,6 +279,8 @@ function fyll(mall: string, varden: Record<string, string | number>): string {
 /** Panelen i Kunskapsbas. `onAndrat` laddar om artikellistan efter ett tillägg. */
 export function WebbplatsForslag({ onAndrat }: Readonly<{ onAndrat: () => void }>) {
   const { text } = useLocale();
+  // Kundens produkter avgör vad hämtningen tar ut (lib/snajp/skanningsprofiler.ts).
+  const { products } = useDashboard();
   const { lage, fel, ladda } = useWebbplatsskanning();
   const [upptagen, setUpptagen] = useState<string | null>(null);
   const [besked, setBesked] = useState<Localized | null>(null);
@@ -308,7 +330,7 @@ export function WebbplatsForslag({ onAndrat }: Readonly<{ onAndrat: () => void }
       const svar = await fetch("/api/snajp-support/kb/skanna", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ webbplats: webbplats.trim(), spara: true, startad_av: "kund" })
+        body: JSON.stringify(skanningskropp(webbplats, products))
       });
       if (!svar.ok && svar.status !== 422) {
         const kropp = await readJsonBody<{ detail?: string; error?: string }>(svar);

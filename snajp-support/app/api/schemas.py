@@ -1,11 +1,11 @@
 """Pydantic-scheman för API:t."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from datetime import date, datetime
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Attachment(BaseModel):
@@ -214,6 +214,34 @@ class KbArticle(BaseModel):
     #: men portalens lista visar den så att kunden kan byta ut den.
     source_url: str | None = Field(default=None, max_length=2048)
     giltig_till: date | None = None
+    #: Säljfakta (migration 191, P7): vilket av de sex slagen artikeln är och
+    #: vilken av kundens produkter den gäller (utelämnad = hela företaget).
+    #: Bara för kategorin "salj". Det är "Skriv själv" i luckorna.
+    slag: str | None = Field(default=None, max_length=20)
+    produkt: str | None = Field(default=None, max_length=80)
+
+    @field_validator("slag")
+    @classmethod
+    def _kant_slag(cls, varde: str | None) -> str | None:
+        from ..config import SALJSLAG
+
+        varde = (varde or "").strip() or None
+        if varde is not None and varde not in SALJSLAG:
+            raise ValueError("okänt slag för ett säljfaktum")
+        return varde
+
+    @field_validator("produkt")
+    @classmethod
+    def _ren_produkt(cls, varde: str | None) -> str | None:
+        return " ".join((varde or "").split()) or None
+
+    @model_validator(mode="after")
+    def _slag_bara_for_salj(self) -> "KbArticle":
+        from ..config import KB_SALJ
+
+        if (self.slag or self.produkt) and self.category != KB_SALJ:
+            raise ValueError("slag och produkt gäller bara artiklar i kategorin salj")
+        return self
 
     @field_validator("category")
     @classmethod
@@ -465,8 +493,9 @@ class AutomationRequest(BaseModel):
     jev_bortval: bool | None = None
     autopilot: AutopilotRequest | None = None
     #: Utkastens struktur i automatiska körningar (autopiloten, Flytta och
-    #: Pröva mot Iris). Kör Iris väljer sin egen.
-    struktur: Literal["a", "b"] | None = None
+    #: Pröva mot Iris). Kör Iris väljer sin egen. "produkt" = produktens
+    #: standardupplägg eller dess test (planen P6).
+    struktur: Literal["a", "b", "produkt"] | None = None
 
 
 class CrmSynkRequest(BaseModel):
@@ -527,6 +556,37 @@ class SamtalRequest(BaseModel):
     customer_email: str = Field(..., min_length=3, max_length=200)
     #: ISO-tidpunkt; bara rader skapade efter den returneras. Tom = hela samtalet.
     efter: str | None = Field(default=None, max_length=64)
+
+
+def _strukturval(varde: object) -> str | None:
+    """Utkastets upplägg i en beställning (planen P6): "a", "b" eller ett
+    uppläggs id. None och "produkt" betyder att produkten avgör."""
+    if varde is None:
+        return None
+    if not isinstance(varde, str):
+        raise ValueError("struktur ska vara a, b eller ett uppläggs id")
+    text = varde.strip().casefold()
+    if text in ("", "produkt"):
+        return None
+    if text in ("a", "b"):
+        return text
+    import uuid
+
+    try:
+        return str(uuid.UUID(text))
+    except ValueError as fel:
+        raise ValueError("struktur ska vara a, b eller ett uppläggs id") from fel
+
+
+def _uuid_eller_none(varde: object) -> str | None:
+    if varde is None or varde == "":
+        return None
+    import uuid
+
+    try:
+        return str(uuid.UUID(str(varde)))
+    except ValueError as fel:
+        raise ValueError("ogiltigt id") from fel
 
 
 class LeadsRunOverrides(BaseModel):
@@ -618,8 +678,15 @@ class LeadsBatchRequest(BaseModel):
 
     #: Utkastens struktur i körningen (Sebbe 2026-11-05, app/leads/utkaststruktur.py):
     #: "a" dagens mejl, "b" det korta mejlet som slutar med en fråga. Väljs
-    #: vid Kör Iris och gäller körningens nya leads.
-    struktur: Literal["a", "b"] = "a"
+    #: vid Kör Iris och gäller körningens nya leads. Sedan planen P6 också ett
+    #: uppläggs id, och utelämnad = produkten avgör (dess test eller standard).
+    struktur: str | None = None
+    #: Produkten körningen gäller (planen P6). Utelämnad = Iris väljer produkt
+    #: per bolag, som förut.
+    produkt_id: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
+    _produkt_ok = field_validator("produkt_id", mode="before")(_uuid_eller_none)
 
 
 class ProspectPatchRequest(BaseModel):
@@ -681,8 +748,11 @@ class OutreachDraftRequest(BaseModel):
     research_summary: str = Field(default="", max_length=8000)
     research_evidence: list[str] = Field(default_factory=list, max_length=60)
     #: Utkastets struktur (A/B, app/leads/utkaststruktur.py), vald vid knappen.
-    #: Utelämnad = leadets förra utkasts struktur, annars A.
-    struktur: Literal["a", "b"] | None = None
+    #: Utelämnad = leadets förra utkasts upplägg, annars produktens. Också
+    #: ett uppläggs id (planen P6).
+    struktur: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 
 
 class ProcessaOmRequest(BaseModel):
@@ -705,8 +775,11 @@ class ProcessaOmRequest(BaseModel):
     #: aldrig kan godkännas eller gå ut efter det nya.
     ersatt: bool = False
     #: Utkastens struktur (A/B, app/leads/utkaststruktur.py). Utelämnad =
-    #: leadets förra utkasts struktur, så att Skapa om utkast behåller B.
-    struktur: Literal["a", "b"] | None = None
+    #: leadets förra utkasts upplägg, så att Skapa om utkast behåller B.
+    #: Också ett uppläggs id (planen P6).
+    struktur: str | None = None
+
+    _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 
 
 class LeadsListaRequest(BaseModel):
@@ -914,6 +987,32 @@ class KunddataRequest(BaseModel):
     kraver_avtal: bool | None = None
 
 
+class KunduppgifterRequest(BaseModel):
+    """Kundens egen skrivning av uppgifterna i utskicken (P1 Redo att skicka,
+    Inställningar › Företaget). Fyra fält och inget annat: `extra=forbid`, så
+    att ett felstavat fält svarar 422 i stället för att tyst inte sparas (så
+    föll policy_url i KunddataRequest till 2026-09-20). None rör inte, tom
+    sträng nollställer, utom namnet. `is_test` lägger proxyn på under ett
+    kundbesök; det nekas i vägen."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    foretagsnamn: str | None = Field(default=None, max_length=200)
+    orgnr: str | None = Field(default=None, max_length=20)
+    foretagsadress: str | None = Field(default=None, max_length=500)
+    policy_url: str | None = Field(default=None, max_length=500)
+    is_test: bool = False
+
+
+class PolicylankRequest(BaseModel):
+    """Sök policylänken på kundens webbplats (uppstarten, P1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    webbplats: str = Field(..., min_length=3, max_length=500)
+    is_test: bool = False
+
+
 class KontaktRequest(BaseModel):
     """En kontaktperson i kundregistret. `namn` krävs vid skapande;
     uppdateringen låter utelämnade fält vara (None) och nollställer tomma."""
@@ -934,10 +1033,53 @@ class KbSkannaRequest(BaseModel):
     förslag (migration 121) som kunden lägger till eller avvisar; utan den
     finns de bara i jobbsvaret."""
 
-    webbplats: str = Field(..., min_length=4, max_length=300)
+    #: Får utelämnas när `adresser` anges: då gäller den senaste hämtningens webbplats.
+    webbplats: str | None = Field(default=None, min_length=4, max_length=300)
     spara: bool = False
     #: Vem som startade skanningen. Onboardingen startar den åt kunden.
     startad_av: Literal["onboarding", "kund"] = "kund"
+    #: P7: urvalet av sidor och vad som tas ut. "support" är hämtningen som den
+    #: var före P7, "salj" är säljfakta i sex slag. Utelämnad = bara "support".
+    #: En kund med både Leads och Support skickar båda.
+    profiler: list[Literal["support", "salj"]] | None = Field(default=None, max_length=2)
+    #: P7: sidor kunden lägger till (Lägg till sida) eller hämtar om. Med
+    #: adresser hämtas bara de sidorna, ingen genomsökning. Varje adress måste
+    #: ligga på kundens egen webbplats.
+    adresser: list[Annotated[str, Field(min_length=4, max_length=500)]] = Field(default_factory=list, max_length=10)
+    #: Sant när adresserna hämtas om (Hämta om på en källa): de läggs då inte
+    #: till bland sidorna kunden lagt till.
+    hamta_om: bool = False
+    #: Kundbesök: plattformsadmin tittar som kund, och kundproxyn lägger fältet
+    #: i varje skrivning. Hämtningen får köras, men inget läggs då till direkt
+    #: i kundens kunskapsbas: allt blir förslag som kunden själv godkänner.
+    is_test: bool = False
+    # Utan webbplats gäller den som står på kunden (app/api/kb.py,
+    # _kundens_webbplats). Saknas också den svarar vägen 422 med koden
+    # `webbplats_saknas`, i stället för ett valideringsfel utan kod.
+
+
+class KbStartfelRequest(BaseModel):
+    """Ett startförsök av webbplatshämtningen som aldrig nådde fram (P7,
+    rättning 2.9): onboardingen sparar det, så att kunden ser att hämtningen
+    inte startade."""
+
+    webbplats: str = Field(default="", max_length=300)
+    startad_av: Literal["onboarding", "kund"] = "onboarding"
+    profiler: list[Literal["support", "salj"]] | None = Field(default=None, max_length=2)
+    #: Kundbesök (se KbSkannaRequest.is_test): då sparas ingenting.
+    is_test: bool = False
+
+
+class KbSaljProduktRequest(BaseModel):
+    """Flyttar säljfakta från ett produktnamn som inte längre är en av kundens
+    produkter till en som är det, eller till hela företaget (P7, rättning
+    2.11: en omdöpt produkt)."""
+
+    fran: str = Field(..., min_length=1, max_length=120)
+    #: En av kundens produkter, som den heter. None = hela företaget.
+    till: str | None = Field(default=None, max_length=120)
+    #: Kundbesök (se KbSkannaRequest.is_test): då flyttas ingenting.
+    is_test: bool = False
 
 
 class KbForslagBeslutRequest(BaseModel):

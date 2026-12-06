@@ -7,6 +7,7 @@
  * master-nyckeln. Den här filen är bara hämtningen; grinden sitter där.
  */
 import { CrmFel } from "@/lib/crm/api";
+import { adminfelText } from "@/lib/crm/adminfel";
 import { readJsonBody } from "@/lib/http/json";
 
 /**
@@ -23,13 +24,9 @@ export async function adminAnrop<T>(vag: string, nyckel?: string): Promise<T> {
   // Ett tomt svar, HTML från en backend som vaknar eller en trasig kropp blir ett fel med status, aldrig ett kast ur .json().
   const kropp = await readJsonBody<Record<string, unknown>>(svar).catch(() => null);
   if (!svar.ok || !kropp) {
-    // Proxyn skriver sina fel i `error`, backenden sina i `detail` ("Körningen finns inte.", "Kunden finns inte.").
-    const forklaring = typeof kropp?.error === "string" ? kropp.error : typeof kropp?.detail === "string" ? kropp.detail : null;
+    // Proxyns och backendens besked, också backendens tvåspråkiga (lib/crm/adminfel.ts).
     throw new CrmFel(
-      {
-        sv: forklaring ?? `Adminvyn fick inget svar från backenden (${svar.status}).`,
-        en: `The admin view got no answer from the backend (${svar.status}).`
-      },
+      adminfelText(kropp, svar.status),
       svar.status,
       null
     );

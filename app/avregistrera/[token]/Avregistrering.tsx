@@ -1,6 +1,6 @@
 "use client";
 
-import { useLocale, type Localized } from "@/lib/i18n";
+import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
 /**
  * Det besökaren läser på avregistreringssidan. Sidan själv (page.tsx) är en
@@ -8,7 +8,9 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * klienten, så texten renderas här.
  */
 
-export type Utfall = "avregistrerad" | "redan_avregistrerad" | "okand_token" | "fel";
+import type { Utfall } from "@/lib/avregistreringsutfall";
+
+export type { Utfall };
 
 const BESKED: Record<Utfall, { rubrik: Localized; text: Localized }> = {
   avregistrerad: {
@@ -50,20 +52,28 @@ const T = {
   knapp: { sv: "Avregistrera mig", en: "Unsubscribe me" }
 } satisfies Record<string, Localized>;
 
+/**
+ * `sprak` är språket ur länken (`/a/<kod>?l=en`, granskningen 2026-12-06 S5). Det går före
+ * besökarens sparade val, eftersom servern renderar sidan på det och mottagaren aldrig valt
+ * något. Utan det (den gamla adressen) gäller valet i webbläsaren som förut.
+ */
 export function Avregistrering({
   utfall,
   token,
-  action
+  action,
+  sprak
 }: Readonly<{
   utfall?: string;
   token: string;
   action: (formData: FormData) => Promise<void>;
+  sprak?: Locale;
 }>) {
-  const { text } = useLocale();
+  const lokal = useLocale();
+  const text = (v: Localized) => (sprak ? v[sprak] : lokal.text(v));
   const besked = utfall && Object.hasOwn(BESKED, utfall) ? BESKED[utfall as Utfall] : null;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-[64ch] flex-col justify-center px-6 py-16">
+    <main lang={sprak ?? lokal.locale} className="mx-auto flex min-h-screen max-w-[64ch] flex-col justify-center px-6 py-16">
       {besked ? (
         <>
           <h1 className="font-display text-[clamp(1.75rem,4vw,2.5rem)] font-semibold leading-tight tracking-[-0.02em]">
@@ -79,6 +89,7 @@ export function Avregistrering({
           <p className="mt-5 text-[1.0625rem] leading-[1.7] text-ink-muted">{text(T.forklaring)}</p>
           <form action={action} className="mt-9">
             <input type="hidden" name="token" value={token} />
+            {sprak ? <input type="hidden" name="l" value={sprak} /> : null}
             <button
               type="submit"
               className="focus-ring inline-flex min-h-12 items-center rounded-input bg-ink px-7 text-[1rem] font-semibold text-paper transition-colors hover:bg-ink2"

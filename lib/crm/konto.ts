@@ -16,39 +16,151 @@ export type Text = { sv: string; en: string };
 // Team
 // ---------------------------------------------------------------------------
 
-export type Roll = "owner" | "member" | "viewer";
+/**
+ * Rollerna som de lagras (`profiles.role`, `workspace_invites.role`), med
+ * rolltabellens innebörd (lib/auth/roller.ts, planen P11): ägare, admin,
+ * säljare och läsare. Det äldre `member` visas som admin.
+ */
+export type Roll = "owner" | "admin" | "saljare" | "viewer";
 
-/** Rollerna i valet, i dagens ordning: Medlem är standard. */
-export const ROLLER: readonly Roll[] = ["member", "owner", "viewer"];
+/** Rollerna i valet vid inbjudan och rollbyte. Säljare är standard; ingen bjuds in som ägare. */
+export const ROLLER: readonly Roll[] = ["saljare", "admin", "viewer"];
 
 export const ROLLNAMN: Record<Roll, Text> = {
   owner: { sv: "Ägare", en: "Owner" },
-  member: { sv: "Medlem", en: "Member" },
-  viewer: { sv: "Läsbehörighet", en: "Read only" }
+  admin: { sv: "Admin", en: "Admin" },
+  saljare: { sv: "Säljare", en: "Sales" },
+  viewer: { sv: "Läsare", en: "Read only" }
 };
 
-/** Vad rollen får göra, så som servern och proxyn grindar i dag. */
+/** Vad rollen får göra, som rolltabellen (backenden tvingar den). */
 export const ROLLFORKLARING: Record<Roll, Text> = {
-  owner: { sv: "Arbetar i allt och bjuder in nya.", en: "Works in everything and invites new people." },
-  member: { sv: "Arbetar i allt men bjuder inte in.", en: "Works in everything but does not invite." },
-  viewer: { sv: "Följer allt men kan inte ändra något.", en: "Follows everything but cannot change anything." }
+  owner: {
+    sv: "Allt, också betalningen och kontot.",
+    en: "Everything, including billing and the account."
+  },
+  admin: {
+    sv: "Allt utom betalningen: teamet, inkorgen, företaget, produkterna och körningarna.",
+    en: "Everything except billing: the team, the inbox, the company, the products and the runs."
+  },
+  saljare: {
+    sv: "Arbetar med leadsen inom sin insyn: godkänner utkast, ringer, svarar och antecknar.",
+    en: "Works the leads within their access: approves drafts, calls, replies and takes notes."
+  },
+  viewer: {
+    sv: "Följer arbetet inom sin insyn men ändrar ingenting.",
+    en: "Follows the work within their access but changes nothing."
+  }
 };
 
-/** Rollen som den visas. Allt annat än ägare och läsbehörighet är medlem, som i dagens lista. */
+/**
+ * Rollen som den visas. `member` är admin (rolltabellen); en saknad roll och
+ * ett okänt värde är läsare, som i rolltabellen och backenden (andra
+ * granskningen av P11).
+ */
 export function rollAv(varde: string | null | undefined): Roll {
-  return varde === "owner" || varde === "viewer" ? varde : "member";
+  if (varde === "owner" || varde === "admin" || varde === "saljare" || varde === "viewer") return varde;
+  if (varde === "member") return "admin";
+  return "viewer";
 }
 
-/** En rad i teamet: `listTeam` i lib/actions/team.ts. `label` är namnet, eller adressen för en inbjudan. */
-export type Teammedlem = { id: string; label: string; role: string; status: "member" | "invited" };
-export type Teamresultat = { success: boolean; error?: string; message?: string };
+/** Säljaren och läsaren har en insyn; ägaren och admin ser alltid allt. */
+export const harInsyn = (roll: Roll) => roll === "saljare" || roll === "viewer";
+
+/**
+ * Insynen för en säljare eller läsare (tabellen `medlemsinsyn`, migration 196).
+ * `produkter` null är alla produkter. `korIris` gäller bara säljaren.
+ */
+export type Teaminsyn = { produkter: string[] | null; tilldelade: boolean; korIris: boolean };
+
+/** Insynen när ingen är vald: alla produkter, inte bara tilldelade, ingen körrätt (som utan rad). */
+export const STANDARDINSYN: Teaminsyn = { produkter: null, tilldelade: false, korIris: false };
+
+/**
+ * En rad i teamet: `listTeam` i lib/actions/team.ts. `label` är namnet, eller
+ * adressen för en inbjudan. `insyn` finns för säljare och läsare (null: ingen
+ * rad, alltså ingen insyn). `sjalv` är den som tittar.
+ */
+export type Teammedlem = {
+  id: string;
+  label: string;
+  role: string;
+  status: "member" | "invited";
+  insyn?: Teaminsyn | null;
+  sjalv?: boolean;
+  /** En inbjudan som inte går att lösa in: utgången efter 14 dagar, eller skickad före länkens token. */
+  inbjudan?: "utgangen" | "utan_token" | null;
+};
+export type Teamresultat = { success: boolean; error?: string; message?: string; kod?: string };
+
+/** En produkt att välja i insynen (`GET /api/leads/produkter`). */
+export type Teamprodukt = { id: string; namn: string };
 
 /** Var teamet läses och skrivs: server actions i appen, minnet i förhandsvisningen. */
 export type Teamkalla = {
   lista: () => Promise<Teammedlem[]>;
-  bjudIn: (epost: string, roll: string) => Promise<Teamresultat>;
+  bjudIn: (epost: string, roll: string, insyn?: Teaminsyn) => Promise<Teamresultat>;
   taBort: (id: string) => Promise<Teamresultat>;
+  /** Byter roll (bara en medlem) och insyn (medlem eller inbjudan). */
+  andra?: (id: string, andring: { roll?: Roll; insyn?: Teaminsyn }) => Promise<Teamresultat>;
+  /** Produkterna insynen väljs bland. Saknas källan går bara alla produkter att välja. */
+  produkter?: () => Promise<Teamprodukt[]>;
+  /** Skickar en utgången inbjudan, eller en utan länkens token, igen med en ny länk. */
+  skickaIgen?: (id: string) => Promise<Teamresultat>;
 };
+
+/** Radens läge i Team: aktiv, inbjuden och väntande, eller en inbjudan som måste skickas igen. */
+export function teamlage(m: Teammedlem): { text: Text; ton: "mossa" | "ockra" | "fara"; skickaIgen: boolean } {
+  if (m.status === "member") return { text: { sv: "Aktiv", en: "Active" }, ton: "mossa", skickaIgen: false };
+  if (m.inbjudan === "utgangen") {
+    return { text: { sv: "Utgången, bjud in igen", en: "Expired, invite again" }, ton: "fara", skickaIgen: true };
+  }
+  if (m.inbjudan === "utan_token") {
+    return { text: { sv: "Behöver skickas igen", en: "Needs to be sent again" }, ton: "fara", skickaIgen: true };
+  }
+  return { text: { sv: "Inbjuden, väntar", en: "Invited, waiting" }, ton: "ockra", skickaIgen: false };
+}
+
+/** Insynens fel. Valda produkter kräver minst en: en tom lista hade varit ingenting. */
+export function provaInsyn(insyn: Teaminsyn): Text | null {
+  if (Array.isArray(insyn.produkter) && insyn.produkter.length === 0) {
+    return { sv: "Välj minst en produkt, eller alla produkter.", en: "Choose at least one product, or all products." };
+  }
+  return null;
+}
+
+/** Insynen i en rad, för listan: vilka produkter och vad som gäller utöver det. */
+export function insynstext(roll: Roll, insyn: Teaminsyn | null | undefined, produkter: readonly Teamprodukt[] = []): Text {
+  if (!harInsyn(roll)) return { sv: "Allt", en: "Everything" };
+  // Utan rad ser personen ingenting (granskningen S1), inte alla produkter.
+  if (!insyn || (Array.isArray(insyn.produkter) && insyn.produkter.length === 0)) return { sv: "Ingen insyn ännu", en: "No access yet" };
+  const i = insyn;
+  let delar: Text;
+  if (i.produkter == null) delar = { sv: "Alla produkter", en: "All products" };
+  else {
+    const namn = i.produkter.map((id) => produkter.find((p) => p.id === id)?.namn).filter((n): n is string => Boolean(n));
+    delar =
+      namn.length === i.produkter.length && namn.length <= 2
+        ? { sv: namn.join(", "), en: namn.join(", ") }
+        : i.produkter.length === 1
+          ? { sv: "1 produkt", en: "1 product" }
+          : { sv: `${i.produkter.length} produkter`, en: `${i.produkter.length} products` };
+  }
+  const tillagg: Text[] = [];
+  if (i.tilldelade) tillagg.push({ sv: "bara tilldelade", en: "assigned only" });
+  if (roll === "saljare" && i.korIris) tillagg.push({ sv: "kör Iris", en: "runs Iris" });
+  return {
+    sv: [delar.sv, ...tillagg.map((t) => t.sv)].join(", "),
+    en: [delar.en, ...tillagg.map((t) => t.en)].join(", ")
+  };
+}
+
+/** Får raden ändras: en medlem som inte är ägaren och inte du själv, eller en säljares eller läsares inbjudan. */
+export function kanAndras(m: Teammedlem): boolean {
+  const roll = rollAv(m.role);
+  if (m.status === "invited") return harInsyn(roll);
+  return roll !== "owner" && !m.sjalv;
+}
 
 /** Adressen som servern sparar den. */
 export const normaliseraEpost = (s: string) => s.trim().toLowerCase();
@@ -75,6 +187,11 @@ export function teamrakning(lista: readonly Teammedlem[]): { medlemmar: number; 
 /** Det sektionerna vet om den som tittar (ur `useDashboard()` och adressens rot). */
 export type Kontolage = {
   lasare: boolean;
+  /**
+   * Rollen får hantera teamet (rolltabellens `team`: ägare och admin). Saknas
+   * värdet är rollen okänd, och vyn lämnar beskedet till servern som förut.
+   */
+  hanterarTeam?: boolean;
   /** Plattformsadmin tittar som en kund (`impersonation`). */
   besok: boolean;
   /** Adminens demovy (`vy === "demo"`). */
@@ -84,7 +201,7 @@ export type Kontolage = {
 };
 
 /** Varför något är avstängt. Texten står i sektionen, som skälen i Kanaler. */
-export type Kontoskal = "lasare" | "besok" | "demo" | null;
+export type Kontoskal = "lasare" | "besok" | "demo" | "roll" | null;
 
 /** `far`: får skriva. `lasa`: får hämta (under ett kundbesök läser servern fel konto). */
 export type Kontoratt = { far: boolean; skal: Kontoskal; lasa: boolean };
@@ -99,6 +216,8 @@ export function teamratt(l: Kontolage): Kontoratt {
   if (l.besok || l.demovy) return { far: false, skal: "besok", lasa: false };
   if (l.publikDemo) return { far: false, skal: "demo", lasa: true };
   if (l.lasare) return { far: false, skal: "lasare", lasa: true };
+  // Säljaren: teamet hanteras av ägare och admin (planen P11). Servern säger samma sak.
+  if (l.hanterarTeam === false) return { far: false, skal: "roll", lasa: true };
   return { far: true, skal: null, lasa: true };
 }
 
@@ -129,6 +248,20 @@ const BESKED: { monster: RegExp; ut: (m: RegExpMatchArray) => Text }[] = [
     })
   },
   {
+    monster: /^(.+) är inbjuden och har fått ett mejl med länken\.$/,
+    ut: (m) => ({
+      sv: `${m[1]} är inbjuden och har fått ett mejl med länken. Personen läggs till i arbetsytan när hen skapar sitt konto genom länken i mejlet. Om hen redan har ett Snajp-konto läggs hen inte till av inbjudan: skriv då till kontakt@snajp.se.`,
+      en: `${m[1]} is invited and has been emailed the link. The person is added to the workspace when they create their account through the link in the email. If they already have a Snajp account, the invite does not add them: write to kontakt@snajp.se instead.`
+    })
+  },
+  {
+    monster: /^(.+) är inbjuden, men mejlet gick inte iväg\. Ta bort inbjudan och bjud in igen\.$/,
+    ut: (m) => ({
+      sv: `${m[1]} är inbjuden, men mejlet gick inte iväg. Inbjudan går bara att lösa in med länken i mejlet: ta bort inbjudan och bjud in igen.`,
+      en: `${m[1]} is invited, but the email was not sent. The invite can only be redeemed with the link in the email: remove the invite and invite again.`
+    })
+  },
+  {
     monster: /^(.+) har redan en inbjudan som väntar\.$/,
     ut: (m) => ({ sv: m[0], en: `${m[1]} already has an invite waiting.` })
   }
@@ -142,9 +275,24 @@ const FASTA: Text[] = [
   { sv: "Går inte att ändra i demo- eller kundvy.", en: "Changes are not possible in the demo or customer view." },
   { sv: "Bara arbetsytans ägare kan bjuda in nya medlemmar.", en: "Only the workspace owner can invite new members." },
   { sv: "Bara arbetsytans ägare kan ta bort inbjudningar.", en: "Only the workspace owner can remove invites." },
+  { sv: "Bara arbetsytans ägare och admin kan bjuda in nya medlemmar.", en: "Only the workspace owner and admins can invite new members." },
+  { sv: "Bara arbetsytans ägare och admin kan ta bort inbjudningar.", en: "Only the workspace owner and admins can remove invites." },
+  { sv: "Bara arbetsytans ägare och admin kan ändra roller och insyn.", en: "Only the workspace owner and admins can change roles and access." },
+  { sv: "Ägarens roll går inte att byta.", en: "The owner's role cannot be changed." },
+  { sv: "Du kan inte byta din egen roll.", en: "You cannot change your own role." },
+  { sv: "Medlemmen finns inte i arbetsytan.", en: "The member is not in the workspace." },
+  { sv: "Inbjudan finns inte.", en: "The invite does not exist." },
+  { sv: "Välj minst en produkt, eller alla produkter.", en: "Choose at least one product, or all products." },
+  { sv: "Ägare och admin ser alltid allt.", en: "Owners and admins always see everything." },
+  { sv: "Rollen och insynen är sparade.", en: "The role and access are saved." },
+  { sv: "En inbjudans roll går inte att byta. Ta bort inbjudan och bjud in igen.", en: "An invite's role cannot be changed. Remove the invite and invite again." },
   { sv: "Inbjudan borttagen.", en: "Invite removed." },
   { sv: "Kunde inte hämta teamet.", en: "Could not load the team." },
-  { sv: "Kunde inte spara.", en: "Could not save." }
+  { sv: "Kunde inte spara.", en: "Could not save." },
+  {
+    sv: "Arbetsytan har skickat 20 inbjudningar det senaste dygnet. Försök igen i morgon.",
+    en: "The workspace has sent 20 invites in the last day. Try again tomorrow."
+  }
 ];
 
 /** Serverns svenska mening med sitt engelska par. En okänd (databasens) visas som den står. */

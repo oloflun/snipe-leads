@@ -209,11 +209,13 @@ def test_forenamnsadress_med_kort_fot_blockeras():
 
 def test_forenamnsadress_utan_policy_url_blockeras_med_besked():
     """Kund utan policy_url i kundregistret: foten byggs utan policyrad och
-    regel 2 stoppar med beskedet att fylla i policy_url."""
+    regel 2 stoppar med beskedet att fylla i länken under Inställningar › Företaget
+    (P1: kunden når fältet själv, beredskapen pekar dit via orsaken)."""
     beslut = _dom("andersson@bolaget.se", TEXT + _fot("andersson@bolaget.se", policy_url=""))
     assert beslut.atgard == BLOCKERA
     assert beslut.regel == "2_avregistrering"
-    assert "policy_url" in beslut.skal
+    assert beslut.orsak == "policylank"
+    assert "Inställningar › Företaget" in beslut.skal
 
 
 @pytest.mark.parametrize("adress", ["info@bolaget.se", "kontakt@bolaget.se"])

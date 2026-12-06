@@ -282,7 +282,7 @@ test("varje vy i arbetsytan öppnas utan fel", async () => {
     "/dashboard/installningar/rost",
     "/dashboard/installningar/iris",
     "/dashboard/installningar/kundtjanst",
-    "/dashboard/installningar/inkorgar",
+    "/dashboard/installningar/mejl",
     "/dashboard/installningar/plan",
     "/dashboard/installningar/tillagg",
     "/dashboard/installningar/notiser",

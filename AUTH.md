@@ -120,11 +120,14 @@ Tvåstegsverifiering (`/admin/installningar/tvafaktor`,
 
   Samma rad är vägen tillbaka för en admin som tappat både telefonen och
   återställningskoderna. Den körs aldrig av en agent utan ägarens uppdrag.
-- **Tvånget** är av: `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN = false` i
-  `lib/auth/tvafaktor-krypto.ts`. Att slå på det är Antons beslut. Med `true` har
-  en plattformsadmin utan aktiv tvåfaktor ingen adminrätt (`getPlatformAdmin()`
-  svarar null, alltså layouten, API-proxyn och varje admin-action), skickas
-  efter inloggningen till `/settings/tvafaktor` och når bara inrullningen.
+- **Tvånget** är av: flaggan `SNAJP_ADMIN_KRAVER_TVAFAKTOR` på tjänsten `web`
+  saknas (`tvafaktorKravsForPlattformsadmin()` i `lib/auth/tvafaktor-krypto.ts`, sedan
+  planen P10 steg 8; förut konstanten `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN`). Att slå
+  på det är Antons beslut. Med exakt `1` har en plattformsadmin utan aktiv tvåfaktor
+  ingen adminrätt (`getPlatformAdmin()` svarar null, alltså layouten, API-proxyn och
+  varje admin-action), skickas efter inloggningen till `/settings/tvafaktor` och når
+  bara inrullningen. En admin utan lösenord (bara Google eller Microsoft) kan inte
+  rulla in. Vad som ska vara gjort först: `DEPLOY.md`, Isoleringens flaggor.
 - Ett uppslagsfel mot tvåfaktortabellen vid inloggningen kastar (fail closed).
   Undantaget är en databas där migration 128 ännu inte körts: då kan ingen ha
   tvåfaktor, och inloggningen går som förut.
@@ -140,6 +143,23 @@ inloggning (`lib/auth.ts:ensureWorkspace`, körs med användarens identitet via
 `sqlAsUser`).
 
 Ingen e-postverifiering: `email_confirmed_at` sätts direkt vid registrering.
+Därför löser adressen ensam aldrig in en inbjudan (granskningen S3, migration
+196 punkt 8): länken i inbjudningsmejlet (`/inbjudan/<token>`) lägger token i
+en kaka, registreringen (lösenord eller leverantör) sätter dess sha256 på
+kontot (`raw_user_meta_data->>'inbjudan'`), och triggern löser in den nyaste
+öppna inbjudan vars `token_hash` och adress stämmer. Databasen sparar aldrig
+token. Inbjudningsmejlen har ett tak på 20 per arbetsyta och dygn
+(`rakna_inbjudningsmejl`). En inbjudan gäller i 14 dagar; Team visar en
+utgången inbjudan som "Utgången, bjud in igen" och skickar den igen med en ny
+länk (`skickaInbjudanIgen`).
+
+Appen loggar aldrig token: `/inbjudan/<token>` lägger den i kakan och svarar
+direkt med 303 till `/login?mode=signup`, en adress utan token, med
+`Referrer-Policy: no-referrer` och `Cache-Control: no-store`
+(`lib/inbjudningslank.test.ts`). Den första begäran kan ändå stå i värdens
+åtkomstlogg (Railways httpLogs bär sökvägen). Det godtas: länken löses in en
+gång, går ut efter 14 dagar och löses bara in av ett konto med inbjudans
+adress. Kakan töms när kontot skapas, med lösenord eller med leverantör.
 Det är ett medvetet val i koden (kommentaren i `signUpWithPassword`), inte en
 verifiering som görs någon annanstans.
 
@@ -182,7 +202,7 @@ inte är konfigurerad.
 | Roll | Var | Vad den ger |
 |---|---|---|
 | Medlem (`owner`, `member` m.fl.) | `profiles.role`, per arbetsyta | Arbete i den egna arbetsytan. RLS i databasen skopar på arbetsytan/kunden |
-| Läsroll (`viewer`) | `profiles.role`, via inbjudan | Läser arbetsytan, skriver ingenting: `proxyAsTenant` vägrar skrivande anrop och server actions frågar `arLasare()` (`lib/auth/lasroll.ts`) |
+| Läsroll (`viewer`) | `profiles.role`, via inbjudan | Läser arbetsytan, skriver ingenting: `proxyAsTenant` vägrar skrivande anrop och server actions prövar rolltabellen med `farHandling()` (`lib/auth/lasroll.ts`, INV-SEC-022) |
 | Plattformsadmin | `platform_admins` (migration 020, 037) | `/admin` och kundbesök i alla kunders arbetsytor (`lib/auth/admin.ts`). Uppslaget är fail-closed: ett fel betyder inte admin |
 
 ### Databasrollen `snajp_web`

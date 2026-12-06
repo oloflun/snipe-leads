@@ -74,6 +74,19 @@ def _force_simulation_mode(monkeypatch):
         # Webbpoolen (app/leads/webbpool.py, 2026-10-08) bedömer varje
         # körnings sajter efter körningen. Tom = av. Elfte gången.
         "WEBBPOOL",
+        # Efterkontrollen (app/leads/efterkontroll.py, P8 2026-12-04) gissar
+        # domäner, söker och läser sajter med JavaScript för ring- och ej
+        # kvalificerade bolag. Tom = av; dess tester sätter "1" och ett
+        # påhittat nät.
+        "LEADS_EFTERKONTROLL",
+        # Händelser per bolag (app/leads/sources/handelser.py, P9): platsannonser,
+        # pressflöden och en grundad sökning per prospekt. Tom = av.
+        "LEADS_HANDELSER",
+        # Nyhetssökningen i händelserna (granskningen M2): av tills den mätts.
+        "LEADS_HANDELSER_NYHETSSOK",
+        # Apify (sources/apify.py, P9): nyckeln tom, så att brytaren aldrig når
+        # nätet ens om en kund i en fixture har den på.
+        "APIFY_API_TOKEN",
         "TYPESAFE_API_KEY",
         "IRIS_JEV",
         # Vertex-kontot: med JSON-nyckeln i .env tar bolagssökningen
@@ -89,11 +102,76 @@ def _force_simulation_mode(monkeypatch):
         "KALENDER_GOOGLE_KLIENT_ID",
         "KALENDER_GOOGLE_KLIENTHEMLIGHET",
         "KALENDER_PAHITTAD",
+        # Svarsmottagningen (P2): brevlådans uppgifter i .env hade kunnat nå en
+        # riktig brevlåda. Testerna om mottagningen sätter påhittade värden.
+        "SNAJP_SVARSDOMAN",
+        "SNAJP_SVAR_IMAP_HOST",
+        "SNAJP_SVAR_IMAP_USER",
+        "SNAJP_SVAR_IMAP_PASSWORD",
     ):
         monkeypatch.setenv(name, "")
+    _kunden_har_en_avsandare(monkeypatch)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+#: Testsvitens avsändardomän. Påhittad: den riktiga läses ur miljön och står
+#: aldrig i koden (INV-AVS-001).
+TESTDOMAN = "utskick.test"
+
+
+def _kunden_har_en_avsandare(monkeypatch) -> None:
+    """Sedan P2 (2026-12-05) går inget kundutskick utan gjort mejlval och en
+    avsändare. Hundratals tester handlar om annat (spärrar, takt, möten) och
+    sätter upp en kund utan att tänka på mejlvägen. De får här det en kund i
+    produktion har efter valet: en avsändardomän i miljön, ett gjort mejlval
+    (Snajp-adress) och en adress dit svaren går.
+
+    Regeln själv prövas inte genom den här genvägen. Ett test som handlar om
+    mejlvalet sätter `mejlval` på kunden uttryckligen (också `None`), och ett
+    test som handlar om avsändardomänen sätter eller tömmer miljövariabeln:
+    båda går före det som står här."""
+    from app.leads import avsandare
+    from app.storage.memory import MemoryStorage
+
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", TESTDOMAN)
+    monkeypatch.setenv("SNAJP_ADRESS_DAGSTAK", "100000")
+    riktig_kund = MemoryStorage.get_tenant
+    riktig_snajpadress = avsandare.sakra_snajp_adress
+
+    async def kund_med_val(self, tenant_id):
+        kund = await riktig_kund(self, tenant_id)
+        ra = self.tenants.get(tenant_id)
+        if ra is None:
+            # Minnet släpper igenom en kund utan rad (Postgres gör det inte:
+            # främmande nyckel). Mejlvalet läses då som gjort, för annars
+            # stoppas varje test som aldrig skapade kundraden.
+            return kund
+        if "mejlval" not in ra:
+            kund["mejlval"] = "snajp_adress"
+        return kund
+
+    async def snajpadress_med_svarsvag(storage, tenant_id, *, tenant=None):
+        """Snajp-adressen kräver en svarsväg. Kunder som fått valet av
+        genvägen ovan får också adressen dit svaren går."""
+        rad = await riktig_snajpadress(storage, tenant_id, tenant=tenant)
+        ra = getattr(storage, "tenants", {}).get(tenant_id)
+        if rad and not rad.get("vidare_till") and (ra is None or "mejlval" not in ra):
+            rad = await storage.andra_avsandare(tenant_id, rad["id"], {"vidare_till": f"svar@{TESTDOMAN}"})
+        return rad
+
+    riktig_kundrad = avsandare._kund
+
+    async def kundrad(storage, tenant_id):
+        kund = await riktig_kundrad(storage, tenant_id)
+        if not kund and isinstance(storage, MemoryStorage) and tenant_id not in storage.tenants:
+            return {"id": tenant_id, "slug": None, "mejlval": "snajp_adress"}
+        return kund
+
+    monkeypatch.setattr(avsandare, "_kund", kundrad)
+    monkeypatch.setattr(MemoryStorage, "get_tenant", kund_med_val)
+    monkeypatch.setattr(avsandare, "sakra_snajp_adress", snajpadress_med_svarsvag)
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +183,25 @@ def _scrapegraph_kredit_noll():
     sidhamtning._KREDIT_SLUT_TILL[0] = 0.0
     yield
     sidhamtning._KREDIT_SLUT_TILL[0] = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _efterkontrollen_nollstalld():
+    """Efterkontrollens sökpaus, dygnsbudget och dagliga spärr gäller hela
+    processen (app/leads/efterkontroll.py): ett test får inte ärva ett annat
+    tests stängda sökning eller förbrukade dygn."""
+    from app.leads import efterkontroll
+
+    def nolla() -> None:
+        efterkontroll._SOK_STANGD_TILL[0] = 0.0
+        efterkontroll._SENAST_DAG[0] = None
+        efterkontroll._DYGNETS_BUDGET.clear()
+        efterkontroll._KORNINGARS_BUDGET.clear()
+        efterkontroll._DAGLIGT[0] = None
+
+    nolla()
+    yield
+    nolla()
 
 
 @pytest.fixture(autouse=True)

@@ -15,6 +15,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Mejlsvans, Mejlvisning, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
 import { Prick, bada, tonFor, tonklass, useSkrivratt, utanBolagsform } from "@/components/crm/app/kit";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
+import { Kravnotis, useGodkannSparr } from "@/components/crm/app/beredskap";
 import { hallskal } from "@/components/crm/app/testlage/TestlageKalla";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { SKICKATLAGE, signalUr, skickatlage, skickatton, type Besked, type Kopost, type Signatur, type SkickatRad } from "@/lib/crm/iris/utkast";
@@ -153,6 +154,9 @@ export function UtkastPanel({
     : agare
       ? text({ sv: "Testläge: utkasten skickas inte. Starta provperioden för att skicka.", en: "Test mode: the drafts are not sent. Start the trial to send." })
       : text({ sv: "Testläge: utkasten skickas inte. Arbetsytans ägare kan starta provperioden.", en: "Test mode: the drafts are not sent. The owner of the workspace can start the trial." });
+  // Redo att skicka (P1): ett krav som stoppar just det här utkastets mottagare (policylänken till en
+  // namngiven person, ett tomt företagsnamn) stänger Godkänn med skälet och vägen dit, före klicket.
+  const sparr = useGodkannSparr(ko?.id ?? null);
   const av = { isDisabled: !koratt.far, tooltip: koratt.skal ?? undefined };
   // Skicka nu och Ändra tid är utskick: i testläget håller backenden dem, så knapparna stängs med samma skäl som Godkänn.
   const skickaAv = ejSkickas ? { isDisabled: true, tooltip: koratt.skal ?? ejSkickas } : av;
@@ -206,6 +210,7 @@ export function UtkastPanel({
                     {hall ? text(hall.text) : ejSkickas}
                   </p>
                 ) : null}
+                {!ejSkickas ? sparr.stopp.map((k) => <Kravnotis key={k.nyckel} krav={k} bas={bas} />) : null}
                 {/* key: listan bakom går att klicka i medan panelen är öppen. Ett nytt utkast får en ny redigerare,
                     så att ett AI-svar eller en handling som pågår aldrig hamnar i fel utkast. */}
                 <Utkastredigerare
@@ -219,7 +224,7 @@ export function UtkastPanel({
                   redigerbar
                   kontext={{ companyName: ko.company_name, contactName: ko.contact_name, signal: signalUr(ko.lagesbeskrivning, ko.signaler), offer }}
                   spara={(a, b) => spara(ko, a, b)}
-                  godkann={{ gor: () => godkann(ko), stangt: ejSkickas }}
+                  godkann={{ gor: () => godkann(ko), stangt: ejSkickas ?? sparr.skal }}
                   avvisa={{ gor: () => avvisa(ko) }}
                   provmejl={{ queueItemId: ko.id }}
                   skriv={skriv}

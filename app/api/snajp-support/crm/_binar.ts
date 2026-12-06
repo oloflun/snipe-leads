@@ -1,5 +1,7 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { SnajpTenantError, snajpIdentitet, svarForTenantfel, type SnajpTenant } from "@/lib/snajp/tenant";
 import { IDENTITET_HUVUD } from "../_auth";
 import { backendBas } from "../_lib";
@@ -42,6 +44,10 @@ export async function vidarebefordraBilaga(request: NextRequest, tenant: SnajpTe
     if (kropp.byteLength > MAX_KROPP) return fel(413, "file_too_large", "The file is larger than 10 MB.", "Filen är större än 10 MB.");
   }
 
+  // Kundbesöket loggas i kundens åtkomstlogg, som i kundproxyn (_auth.ts, planen P10 steg 7).
+  // Bilagorna och synken går hit, inte genom den.
+  await loggaOmKundbesok(tenant, metod, backendVag);
+
   const typ = request.headers.get("content-type");
   const idempotens = request.headers.get("idempotency-key");
   let svar: Response;
@@ -50,7 +56,7 @@ export async function vidarebefordraBilaga(request: NextRequest, tenant: SnajpTe
       method: metod,
       headers: {
         "X-API-Key": tenant.apiKey,
-        "X-Snajp-User": tenant.userId,
+        ...omfangsrubriker(tenant),
         ...(tenant.isDemo ? { "X-Snajp-Demo": "true" } : {}),
         ...(metod === "POST" && typ ? { "Content-Type": typ } : {}),
         ...(idempotens ? { "Idempotency-Key": idempotens } : {})

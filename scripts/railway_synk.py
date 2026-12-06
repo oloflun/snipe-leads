@@ -136,7 +136,13 @@ SYNK: dict[str, str] = {
     "outreach_threads": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "outreach_messages": f"x.thread_id in ({_TEST_TRADAR})",
     "send_queue": f"x.thread_id in ({_TEST_TRADAR})",
-    "lead_lists": "x.is_test",
+    # En skyddad uteslutningslista (migration 200) speglas aldrig: kundens
+    # kundlista ska inte finnas i testmiljön, inte heller som antal och titel.
+    # Kolumnen läses ur radens JSON, så att villkoret går också mot en miljö
+    # där migrationen inte körts än. Summorna och saltet (uteslutning_summor,
+    # uteslutning_salt) står med flit inte här: det som inte står i SYNK
+    # kopieras inte (tests/test_railway_synk.py).
+    "lead_lists": "(x.is_test or coalesce((to_jsonb(x.*) ->> 'skyddad')::boolean, false))",
     "lead_list_items": "x.list_id in (select id from public.lead_lists where is_test)",
     "lead_samtal": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "lead_anteckningar": f"x.prospect_id in ({_TEST_PROSPEKT})",
@@ -304,6 +310,18 @@ def planera(
 #: Rader per parti i skriv: en hämtning, en borttagning och en insert.
 PARTI = 100
 
+#: Egna kolumner som bara gäller så länge en annan kolumn är oförändrad
+#: (granskningen 2026-12-06, K5). Kontaktens källa (migration 203) hör till
+#: adressen: skriver synken över contact_email från main behålls källan, tiden
+#: och profilen bara om målets adress är densamma som källans.
+BUNDNA_EGNA: dict[str, dict[str, str]] = {
+    "prospects": {
+        "kontakt_kalla": "contact_email",
+        "kontakt_hamtad_at": "contact_email",
+        "kontakt_profil_url": "contact_email",
+    },
+}
+
 
 def skriv(
     kalla, cur, tabell: str, kolumner: list[str], nycklar: list[str], radera: list[str], *,
@@ -347,10 +365,17 @@ def skriv(
         # Målets egna värden läses innan raden tas bort, och läggs ovanpå
         # källans rad i databasen (jsonb, så att tal och tider inte tolkas om
         # på vägen genom Python).
-        par = ", ".join(f"{_sqltext(k)}, x.{_citera(k)}" for k in egna)
+        bundna = BUNDNA_EGNA.get(tabell, {})
+        par = ", ".join(
+            f"{_sqltext(k)}, case when x.{_citera(bundna[k])} is not distinct from "
+            f"(s.rad ->> {_sqltext(bundna[k])}) then x.{_citera(k)} end"
+            if k in bundna
+            else f"{_sqltext(k)}, x.{_citera(k)}"
+            for k in egna
+        )
         cur.execute(
-            f"select {nyckel}, ((%s::jsonb -> ({nyckel})) || jsonb_build_object({par}))::text "
-            f"from public.{tabell} x where {flera}",
+            f"select {nyckel}, (s.rad || jsonb_build_object({par}))::text "
+            f"from public.{tabell} x, lateral (select %s::jsonb -> ({nyckel}) as rad) s where {flera}",
             ("{" + ",".join(f"{_jsontext(k)}:{rad}" for k, rad in parti) + "}", [k for k, _ in parti]),
         )
         sammanslagna = dict(cur.fetchall())

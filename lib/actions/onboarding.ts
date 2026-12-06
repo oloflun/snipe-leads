@@ -214,6 +214,25 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
     return { success: false, error: "Ditt konto saknar en arbetsyta. Kontakta support." };
   }
 
+  // Onboardingen är ägarens, och den görs en gång (granskningen M4). Åtgärden
+  // nås med sitt id av varje inloggad användare: utan raderna nedan skrev en
+  // inbjuden säljare om arbetsytans paket, namn och affärskontext. En färdig
+  // arbetsyta ändras under Inställningar, där rolltabellen gäller.
+  {
+    const { rollUr } = await import("@/lib/auth/roller");
+    const { ROLL_FEL } = await import("@/lib/auth/lasroll");
+    if (rollUr(profile.role) !== "agare") {
+      return { success: false, error: ROLL_FEL };
+    }
+    const { hasCompletedOnboarding } = await import("@/lib/workspace");
+    if (await hasCompletedOnboarding(user.id)) {
+      return {
+        success: false,
+        error: "Arbetsytan är redan uppsatt. Ändra uppgifterna under Inställningar."
+      };
+    }
+  }
+
   // Serversidan validerar OM. lib/orgnr.ts kör samma kontroll i webbläsaren,
   // men klientkod går att kringgå och det som skyddar är alltid den här sidan.
   // Serversidan validerar OM — men inte för en testarbetsyta. Kontrollen
@@ -590,16 +609,35 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
 
   /**
    * Webbplatsskanningen startas åt kunden (Antons beställning 2026-11-18), så
-   * att kunskapsbasen inte är tom när arbetsytan öppnas. Den skriver förslag,
-   * aldrig artiklar: kunden lägger till dem, och en rubrik kunden redan har
-   * föreslås inte. Bara med supportagenten i paketet, som är den som svarar
-   * ur kunskapsbasen, och bara när arbetsytan har en egen nyckel.
+   * att kunskapsbasen inte är tom när arbetsytan öppnas, och bara när
+   * arbetsytan har en egen nyckel. Paketet avgör vad som tas ut (P7, planen
+   * 2026-12-04, lib/snajp/skanningsprofiler.ts): med supportagenten
+   * artikelutkast som förslag (kunden lägger till dem, och en rubrik kunden
+   * redan har föreslås inte), med leadsagenten säljfakta till Iris, som läggs
+   * till direkt märkta "från webbplatsen". En kund med bara Leads fick ingen
+   * hämtning före P7.
    */
   const { PRODUKTER_FOR_PAKET } = await import("@/lib/pricing");
-  const medSupport = paket ? PRODUKTER_FOR_PAKET[paket].includes("support") : true;
-  if (tenantNyckel && medSupport) {
+  const { skanningsprofiler } = await import("@/lib/snajp/skanningsprofiler");
+  const profiler = skanningsprofiler(paket ? PRODUKTER_FOR_PAKET[paket] : null);
+  if (tenantNyckel && profiler.length > 0) {
+    // Med ägarens omfång (granskningen M4): bara ägaren når hit, och nyckeln
+    // har fullt omfång, så anropet bär vem som startade det.
     const { startaWebbplatsskanning } = await import("@/lib/snajp/webbplatsskanning");
-    await startaWebbplatsskanning(tenantNyckel, webbplats);
+    const { AGARENS_OMFANG } = await import("@/lib/snajp/omfangsrubriker");
+    await startaWebbplatsskanning(tenantNyckel, webbplats, { userId: user.id, omfang: AGARENS_OMFANG }, profiler);
+  }
+
+  /**
+   * Policylänken (P1 Redo att skicka, planen 2026-12-04). Sändspärren kräver
+   * länken till kundens integritetspolicy i varje mejl till en namngiven
+   * person; backenden letar upp den på webbplatsen och fyller fältet om det
+   * är tomt. För alla kunder med egen nyckel, också med bara Leads. Inte för
+   * testarbetsytor: där skickas inget. Fäller aldrig onboardingen.
+   */
+  if (tenantNyckel && !testkund) {
+    const { hittaPolicylank } = await import("@/lib/snajp/policylank");
+    await hittaPolicylank(tenantNyckel, webbplats);
   }
 
   // Routerns cache töms före omdirigeringen. En kund som avbröt onboardingen

@@ -27,8 +27,9 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import omfang
 from ..leads.scheduler import avbryt_utskick_for_prospekt
-from .deps import kraev_uuid, require_tenant
+from .deps import _nekad, kraev_uuid, neka_kundbesok, require_tenant
 
 router = APIRouter()
 
@@ -93,17 +94,39 @@ async def radera_prospekt(
     return {"raderade": sorted(raderade), "vagrade": vagrade}
 
 
-@router.delete("/api/leads/listor/{list_id}")
+@router.delete(
+    "/api/leads/listor/{list_id}",
+    # Under ett kundbesök raderas ingen lista (P10, granskningen 2026-12-06, fynd 2a):
+    # kundlistan, skyddad eller läsbar, är kundens spärr, och en raderad lista
+    # släpper bolagen igen. Proxyn lägger `?is_test=true` på varje skrivning då.
+    dependencies=[Depends(neka_kundbesok(
+        "Du tittar som kunden. En lista tas bara bort av kunden själv.",
+        "You are viewing as the customer. Only the customer deletes a list.",
+    ))],
+)
 async def ta_bort_lista(
     request: Request, list_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
     """Tar bort en lista med alla dess rader. Bolagen i den blir lediga för
-    nästa körning igen (app/leads/upptagna.py läser listraderna)."""
+    nästa körning igen (app/leads/upptagna.py läser listraderna).
+
+    En skyddad lista (P10, migration 200) är kundens uteslutning: raderas den
+    får bolagen i den mejl igen. Den tas bort av den som får ändra företagets
+    uppgifter, ägare och admin (handlingen `foretag`), inte av den som får köra
+    Iris, som vägens handling i rolltabellen annars ger (orkestratörens beslut
+    efter granskningen av samlat, småsak 8)."""
     kraev_uuid(list_id, "Listan")
     storage = request.app.state.storage
     lista = await storage.get_lead_list(tenant["tenant_id"], list_id)
     if not lista:
         raise HTTPException(status_code=404, detail="Listan finns inte.")
+    vem = omfang.begaran()
+    if lista.get("skyddad") and vem is not None and not vem.far("foretag"):
+        raise _nekad(
+            403, "roll_saknar_ratt",
+            "Only an owner or admin removes a protected list.",
+            "En skyddad lista tas bara bort av en ägare eller admin.",
+        )
     # En lista som byggs har ett jobb som skriver rader i den; raderas den
     # under tiden faller jobbet på främmande nyckeln mitt i.
     if lista.get("status") in ("bestalld", "byggs"):

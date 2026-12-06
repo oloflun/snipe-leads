@@ -10,13 +10,14 @@ import assert from "node:assert/strict";
 
 import {
   ANTAL_ATERSTALLNINGSKODER,
-  TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN,
+  TVAFAKTOR_FLAGGA,
   dekrypteraHemlighet,
   hashaAterstallningskod,
   krypteraHemlighet,
   normaliseraAterstallningskod,
   nyaAterstallningskoder,
-  serUtSomAterstallningskod
+  serUtSomAterstallningskod,
+  tvafaktorKravsForPlattformsadmin
 } from "./tvafaktor-krypto.ts";
 
 const NYCKEL = "test-auth-secret-0123456789abcdef";
@@ -24,7 +25,16 @@ const ANVANDARE = "6f1c2a7e-0000-4000-8000-000000000001";
 const HEMLIGHET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
 test("tvånget är av som standard (Antons beslut)", () => {
-  assert.equal(TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN, false);
+  assert.equal(TVAFAKTOR_FLAGGA, "SNAJP_ADMIN_KRAVER_TVAFAKTOR");
+  assert.equal(tvafaktorKravsForPlattformsadmin({}), false);
+});
+
+test("tvånget slås på med exakt 1, och med inget annat", () => {
+  assert.equal(tvafaktorKravsForPlattformsadmin({ SNAJP_ADMIN_KRAVER_TVAFAKTOR: "1" }), true);
+  assert.equal(tvafaktorKravsForPlattformsadmin({ SNAJP_ADMIN_KRAVER_TVAFAKTOR: " 1 " }), true);
+  for (const varde of ["0", "", "true", "ja", "on", "yes", "11", "l"]) {
+    assert.equal(tvafaktorKravsForPlattformsadmin({ SNAJP_ADMIN_KRAVER_TVAFAKTOR: varde }), false, varde);
+  }
 });
 
 test("krypteringen åt båda hållen", () => {

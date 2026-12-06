@@ -26,11 +26,13 @@ _KONV = "Snajp CRM: Konversationer, svar från leads"
 _UPPF = "Snajp CRM: Uppföljningar"
 _SAMTAL = "Snajp CRM: Samtal, återkopplingen och ringlistan"
 _LISTOR = "Snajp CRM: Listor, beställ, importera och er kundlista"
-_KAMP = "Snajp CRM: Kampanjer och erbjudanden"
+_KAMP = "Snajp CRM: Kampanjer"
+_PROD = "Snajp CRM: Produkter, målgrupp, erbjudanden, mejl och test"
 _KORN = "Snajp CRM: Körningar och autopiloten"
 _IRISINST = "Snajp CRM: Iris inställningar, målgrupp, produkter och automation"
 _INST = "Snajp CRM: Inställningar"
 _KB = "Snajp CRM: så lägger du till kunskap i kunskapsbasen"
+_MEJL = "Snajp CRM: Mejl, hur era mejl skickas och vart svaren går"
 _SUPPORT = "Snajp CRM: Support"
 _ARENDEN = "Snajp CRM: Ärenden, kundmejlen och agentens svar"
 _TESTCHATT = "Snajp CRM: Testchatt, prova supportagenten"
@@ -45,6 +47,7 @@ _ATTGORA = "Snajp CRM: Att göra, det som väntar på ditt beslut"
 _PROV = "Snajp CRM: Starta provperioden, från testkonto till alla funktioner"
 _FEL = "Rapportera ett fel i Snajp, och vad som händer sedan"
 _LOSEN = "Byta eller återställa lösenordet"
+_SAKERHET = "Snajp CRM: Säkerhet, supportåtkomst och åtkomstlogg"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -53,6 +56,9 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/att-gora", "Vad väntar på mig?", _ATTGORA),
     ("/dashboard", "Var ser jag allt som väntar på mitt beslut?", _ATTGORA),
     ("/dashboard/installningar/provperiod", "Hur startar jag provperioden?", _PROV),
+    # Planen P10, steg 7.
+    ("/dashboard/installningar/sakerhet", "Hur ger jag Snajps support åtkomst?", _SAKERHET),
+    ("/dashboard", "Vem hos Snajp har läst våra uppgifter?", _SAKERHET),
     ("/dashboard", "Hur kommer jag ur testläget?", _PROV),
     ("/dashboard/leads", "Hur kör jag Iris?", _KOR),
     ("/dashboard/leads", "Hur startar jag en körning?", _KOR),
@@ -76,7 +82,10 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/leads/listor", "Hur laddar jag upp våra befintliga kunder?", _LISTOR),
     ("/dashboard/leads/listor", "Hur beställer jag en lista med bolag?", _LISTOR),
     ("/dashboard/leads/kampanjer", "Hur skapar jag en kampanj?", _KAMP),
-    ("/dashboard/leads/kampanjer", "Hur lägger jag till ett erbjudande?", _KAMP),
+    ("/dashboard/leads/produkter", "Hur lägger jag till ett erbjudande?", _PROD),
+    ("/dashboard/leads/produkter", "Hur testar jag två mejl mot varandra?", _PROD),
+    ("/dashboard/leads/produkter", "Kan jag se ett exempel på mejlet innan det skickas?", _PROD),
+    ("/dashboard/leads/produkter", "Hur bygger jag ett eget upplägg för mejlen?", _PROD),
     ("/dashboard/leads/korningar", "Hur slår jag på autopiloten?", _KORN),
     ("/dashboard/leads/korningar", "Vad betyder tratten?", _KORN),
     ("/dashboard/leads", "Var ändrar jag målgruppen?", _IRISINST),
@@ -90,6 +99,10 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/installningar/kunskapsbas", "Kan jag ladda upp en fil?", _KB),
     ("/dashboard/support", "Var ser jag ärendena?", _SUPPORT),
     ("/dashboard/support", "Hur kopplar jag en inkorg?", _SUPPORT),
+    # Sidan Mejl (P2, 2026-12-05): avsändaren, svaren och inkorgarna.
+    ("/dashboard/installningar/mejl", "Hur väljer jag vilken adress mejlen går från?", _MEJL),
+    ("/dashboard/installningar/mejl", "Hur skickar vi från vår egen domän?", _MEJL),
+    ("/dashboard/installningar/mejl", "Vart går svaren på våra mejl?", _MEJL),
     # Supportens sidor i Snajp CRM (2026-12-02).
     ("/dashboard/support/arenden", "Hur godkänner jag ett svar till kunden?", _ARENDEN),
     ("/dashboard/support/arenden", "Hur godkänner jag det här?", _ARENDEN),

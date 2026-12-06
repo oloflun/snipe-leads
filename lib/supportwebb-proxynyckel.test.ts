@@ -9,6 +9,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { valjNyckel } from "../support-webb/lib/proxynyckel.ts";
 
 const NU = 1_800_000_000_000;
@@ -69,4 +71,42 @@ test("lokal utveckling utan vägg får den delade nyckeln som förut", () => {
     valjNyckel({ ...grund, vaggPa: false, produktion: false, harKundkaka: false, kund: null }),
     { slag: "delad" }
   );
+});
+
+// Kundbesöket (granskningen av P10 2026-12-06, fynd 1b): en session från ett
+// kundbesök läser bara, lever högst till supportåtkomstens slut och förfaller när
+// kunden stänger åtkomsten.
+import { besoksbeslut } from "../support-webb/lib/proxynyckel.ts";
+
+test("en besökssession vars slut passerats, eller som saknar slut, avvisas", () => {
+  const besok = { ...kund, besok: true, till: NU + 1000 };
+  assert.deepEqual(valjNyckel({ ...grund, harKundkaka: true, kund: besok }), {
+    slag: "kund",
+    nyckel: "sk_kundens",
+    bas: "https://api.example",
+    besok: true
+  });
+  assert.deepEqual(valjNyckel({ ...grund, harKundkaka: true, kund: { ...besok, till: NU } }), { slag: "avvisad", skal: "kundsession" });
+  assert.deepEqual(valjNyckel({ ...grund, harKundkaka: true, kund: { ...kund, besok: true } }), { slag: "avvisad", skal: "kundsession" });
+});
+
+test("ett kundbesök i portalen läser bara", () => {
+  const galler = { kravs: true, aktiv: true };
+  for (const metod of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(besoksbeslut({ metod, atkomst: galler }), "las", metod);
+  assert.equal(besoksbeslut({ metod: "GET", atkomst: galler }), "ok");
+  assert.equal(besoksbeslut({ metod: "HEAD", atkomst: galler }), "ok");
+});
+
+test("ett kundbesök stängs när kunden stänger åtkomsten, eller när den inte går att läsa", () => {
+  assert.equal(besoksbeslut({ metod: "GET", atkomst: { kravs: true, aktiv: false } }), "stangd");
+  assert.equal(besoksbeslut({ metod: "GET", atkomst: null }), "stangd");
+  // Med tvånget av nekas inget av åtkomsten; slutet i sessionen gäller ändå.
+  assert.equal(besoksbeslut({ metod: "GET", atkomst: { kravs: false, aktiv: false } }), "ok");
+});
+
+test("portalens proxy prövar besöket vid varje anrop", () => {
+  const kalla = readFileSync(path.join(import.meta.dirname, "../support-webb/app/api/ag/[...path]/route.ts"), "utf8");
+  assert.match(kalla, /besoksbeslut\(/);
+  assert.match(kalla, /\/api\/sakerhet\/supportatkomst/);
+  assert.match(kalla, /kundbesok_las/);
 });

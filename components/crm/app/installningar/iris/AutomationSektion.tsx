@@ -7,7 +7,8 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { Krocklank, Panelkort } from "@/components/crm/app/kit";
 import { LastITestlage } from "@/components/crm/app/testlage/Last";
-import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
+import { Button } from "@astryxdesign/core/Button";
+import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
 import { Utfallsrad, Vaxelrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import {
   LEADS_PER_DAG,
@@ -79,8 +80,8 @@ function AutopilotKort() {
       id="iris-autopilot"
       titel={text({ sv: "Autopilot", en: "Autopilot" })}
       fot={text({
-        sv: "Autopilotens körning har alltid research och utkast, och syns i Körningar som vilken Iris-körning som helst. Kör Iris har egna val för antal och struktur.",
-        en: "The autopilot run always includes research and drafts, and shows in Runs like any Iris run. Run Iris has its own choices for number and structure."
+        sv: "Autopilotens körning har alltid research och utkast, och syns i Körningar som vilken Iris-körning som helst. Kör Iris har egna val för antal och produkt.",
+        en: "The autopilot run always includes research and drafts, and shows in Runs like any Iris run. Run Iris has its own choices for number and product."
       })}
     >
       <LastITestlage bas={bas} vad={AUTOMATION_TESTLAGE}>
@@ -112,23 +113,40 @@ function AutopilotKort() {
           isDisabled={!skriv.far || sparar}
           disabledMessage={skriv.skal ?? undefined}
         />
+        {/* Planen P6: upplägget väljs per produkt. Ett äldre A- eller B-val står kvar tills kunden släpper det. */}
         <div className="flex flex-col gap-1.5">
-          <StrukturVal
-            etikett={{ sv: "Mejlens struktur i automatiska körningar", en: "Email structure in automatic runs" }}
-            value={a.struktur === "b" ? "b" : "a"}
-            onChange={(struktur) => {
-              if (struktur === a.struktur) return;
-              void kor(() => spara({ automation: { struktur } }, { automation: med(a, { struktur }) }));
-            }}
-            isDisabled={!skriv.far || sparar}
-            disabledMessage={skriv.skal ?? undefined}
-          />
-          <Text type="supporting" color="secondary">
-            {text({
-              sv: "Gäller autopiloten och bolag som flyttas till eller prövas mot Iris igen.",
-              en: "Applies to the autopilot and to companies moved to or retried against Iris."
-            })}
-          </Text>
+          <span className="text-[0.875rem] font-semibold text-ink">{text({ sv: "Mejlens upplägg i automatiska körningar", en: "Email format in automatic runs" })}</span>
+          {a.struktur === "a" || a.struktur === "b" ? (
+            <>
+              <Text type="supporting" color="secondary">
+                {text({
+                  sv: `Autopiloten och bolag som flyttas till eller prövas mot Iris igen skrivs alltid i ${text(STRUKTURNAMN[a.struktur])}, oavsett produkt. Det valdes innan varje produkt fick sina egna upplägg.`,
+                  en: `The autopilot and companies moved to or retried against Iris are always written in ${text(STRUKTURNAMN[a.struktur])}, whatever the product. It was chosen before each product got its own formats.`
+                })}
+              </Text>
+              <div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={text({ sv: "Låt produkten avgöra", en: "Let the product decide" })}
+                  isLoading={sparar}
+                  isDisabled={!skriv.far || sparar}
+                  tooltip={skriv.skal ?? undefined}
+                  onClick={() => void kor(() => spara({ automation: { struktur: "produkt" } }, { automation: med(a, { struktur: "produkt" }) }))}
+                />
+              </div>
+            </>
+          ) : (
+            <Text type="supporting" color="secondary">
+              {text({
+                sv: "Autopiloten och bolag som flyttas till eller prövas mot Iris igen skrivs i varje produkts upplägg: testets, annars produktens standardupplägg.",
+                en: "The autopilot and companies moved to or retried against Iris are written in each product's format: the test's, otherwise the product's default format."
+              })}
+            </Text>
+          )}
+          <span>
+            <Krocklank etikett={text({ sv: "Uppläggen under Leads › Produkter", en: "The formats under Leads › Products" })} href={`${bas}/leads/produkter?flik=mejl`} />
+          </span>
         </div>
         <Utfallsrad utfall={utfall}>
           <Krocklank etikett={text({ sv: "Till Körningar", en: "To Runs" })} href={`${bas}/leads/korningar`} />

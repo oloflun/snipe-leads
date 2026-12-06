@@ -1,7 +1,7 @@
 "use server";
 
 import { addonKeys } from "@/lib/addons";
-import { arLasare } from "@/lib/auth/lasroll";
+import { farHandling } from "@/lib/auth/lasroll";
 import { sqlAsUser } from "@/lib/db";
 import {
   RAD_ID,
@@ -52,7 +52,9 @@ async function grind(skriv: boolean): Promise<Behorighet> {
   if (!context) return { ok: false, fel: "ej_inloggad" };
   if ((await aktivVy()).vy !== "admin") return { ok: false, fel: "fel_vy" };
   if (!(context.workspace.addons ?? []).includes(TILLAGG)) return { ok: false, fel: "saknar_tillagg" };
-  if (skriv && arLasare(context)) return { ok: false, fel: "las_roll" };
+  // Säljlistan är säljarens arbete (rolltabellens `arbeta`): läsaren och en
+  // saknad roll skriver inte (granskningen M4 och S9).
+  if (skriv && !farHandling(context, "arbeta")) return { ok: false, fel: "las_roll" };
   return { ok: true, userId: context.user.id, workspaceId: context.workspace.id };
 }
 

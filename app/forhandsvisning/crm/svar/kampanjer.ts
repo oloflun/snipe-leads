@@ -16,6 +16,7 @@
  * och personer (domänen .test), märkta som exempel här och bara här. Skrivningar ändrar datan
  * tills sidan laddas om.
  */
+import { stoppatJobb } from "./beredskap";
 import { RADER, nyttId } from "./iris";
 import { sparaWebbplats, webbplatsen } from "./webblank";
 import { nyttUtskicksjobb } from "./korningar";
@@ -312,6 +313,8 @@ export function svaraKampanjer(url: URL, init?: RequestInit): Promise<Response> 
   if (!m[2] && metod === "GET") return vanta(() => json({ ...utan(k), poster: k.poster }));
   if (m[2] && metod === "POST") {
     return vanta(() => {
+      const krav = stoppatJobb();
+      if (krav) return krav;
       const vantande = k.poster.filter((p) => p.status === "awaiting_review");
       const job = nyttUtskicksjobb(vantande.length, () => {
         const stoppade: { company_name: string; skal: string }[] = [];

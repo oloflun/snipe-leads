@@ -53,8 +53,10 @@ def test_okant_varde_ar_a(varde, vantat):
     assert utkaststruktur.normalisera(varde) == vantat
 
 
-def test_batchen_tar_emot_strukturen_och_a_ar_standard():
-    assert LeadsBatchRequest().struktur == "a"
+def test_batchen_tar_emot_strukturen_och_produkten_ar_standard():
+    """Sedan planen P6 avgör produkten upplägget när Kör Iris inte väljer
+    (None, upplagg.for_trad). En kund utan produktrad får A som förut."""
+    assert LeadsBatchRequest().struktur is None
     assert LeadsBatchRequest(struktur="b").struktur == "b"
     with pytest.raises(ValueError):
         LeadsBatchRequest(struktur="c")
@@ -302,7 +304,7 @@ async def test_b_koas_med_samma_signatur_logga_och_fot_som_a(miljo, variant):
     import re
 
     def utan_token(s: str) -> str:
-        return re.sub(r"avregistrera/[\w-]+", "avregistrera/X", s)
+        return re.sub(r"/(?:a|avregistrera)/[\w-]+", "/a/X", s)
 
     assert utan_token(svans_a) == utan_token(svans_b)
     assert "Sebastian Bergman" in svans_b and "Snajp AB" in svans_b and "559000-0000" in svans_b
@@ -383,12 +385,15 @@ async def test_b_koposten_flaggas_inte_for_sin_fraga(miljo):
 # -- Samma knappar och funktioner för B som för A (Sebbe 2026-11-05, andra varvet) --
 
 
-def test_automationens_struktur_normaliseras_och_a_ar_standard():
+def test_automationens_struktur_normaliseras_och_produkten_ar_standard():
+    """Sedan planen P6 är standard "produkt": produktens standardupplägg eller
+    dess test. Ett sparat a eller b gäller som förut."""
     from app.leads import automation
 
-    assert automation.normalisera(None)["struktur"] == "a"
+    assert automation.normalisera(None)["struktur"] == "produkt"
     assert automation.normalisera({"struktur": "b"})["struktur"] == "b"
-    assert automation.normalisera({"struktur": "x"})["struktur"] == "a"
+    assert automation.normalisera({"struktur": "a"})["struktur"] == "a"
+    assert automation.normalisera({"struktur": "x"})["struktur"] == "produkt"
 
 
 @pytest.mark.anyio
@@ -457,10 +462,12 @@ async def test_skapa_utkast_pa_bolaget_valjer_struktur_eller_behaller_leadets(mi
         })
 
     await kor("b")
-    await kor(None)  # inget tidigare utkast i spåret: A
+    # Inget tidigare utkast i spåret: inget uttryckligt val, och utkastkedjan
+    # frågar produkten (upplagg.for_trad), som ger A för en kund utan produktrad.
+    await kor(None)
     await _skriv(storage, trad, _b_llm(prospekt), "b")
     await kor(None)  # nu finns ett B-utkast: B behålls
-    assert sedda == ["b", "a", "b"]
+    assert sedda == ["b", None, "b"]
 
 
 def test_ar_b_kanner_igen_b_mejlen_som_granskningsverktyget_provar():

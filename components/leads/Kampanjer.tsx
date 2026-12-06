@@ -11,6 +11,7 @@ import { btnLiten, btnPrimary, btnSecondary, etikett, meta, rubrikPanel } from "
 import { felmeddelande } from "@/lib/http/json";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { leadsAnrop } from "@/lib/leads/suite";
+import { JobbFel } from "@/lib/leads/felkoder";
 import { foljUtskick, startaUtskick } from "@/lib/leads/utskicksjobb";
 import { cn } from "@/lib/utils";
 
@@ -181,7 +182,8 @@ export function Kampanjer() {
       setBekrafta(null);
       await hamta();
     } catch (orsak) {
-      setFel(felmeddelande(orsak));
+      // Utskicksjobbets fel bär beskedet på båda språken (lib/leads/felkoder.ts).
+      setFel(orsak instanceof JobbFel ? text(orsak.besked) : felmeddelande(orsak));
     } finally {
       setSkickar(false);
     }

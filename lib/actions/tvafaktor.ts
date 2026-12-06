@@ -18,7 +18,7 @@ import {
 } from "@/lib/auth/tvafaktor";
 import {
   ANTAL_ATERSTALLNINGSKODER,
-  TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN,
+  tvafaktorKravsForPlattformsadmin,
   dekrypteraHemlighet,
   hashaAterstallningskod,
   krypteraHemlighet,
@@ -69,7 +69,7 @@ export async function hamtaTvafaktorStatus(): Promise<TvafaktorStatus> {
       aktiv: Boolean(lage?.aktiv),
       paborjad: Boolean(lage && !lage.aktiv),
       koderKvar: lage?.koderKvar ?? 0,
-      kravs: TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN
+      kravs: tvafaktorKravsForPlattformsadmin()
     };
   } catch (fel) {
     console.error("hamtaTvafaktorStatus:", (fel as Error).message);

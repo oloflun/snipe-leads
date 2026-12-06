@@ -47,9 +47,12 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Signalruta } from "@/components/crm/app/iris/Signalruta";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
-import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, MedSkal, Postchip, Prick, Tabellskelett, Vyval, bada, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { Kravnotis, useBeredskap } from "@/components/crm/app/beredskap";
+import { kravtext, stopparAlla, stopparPersonliga, unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
+import { Kravlankar, useFarValjaMejlvag, useKravlank } from "@/components/crm/app/Kravlankar";
 import { CrmFel } from "@/lib/crm/api";
 import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, PROCESSA_OMGANG, allaLeads, irisAnrop, meddelaLeadsUppdaterade, type Godkannande } from "@/lib/crm/iris/anrop";
 import {
@@ -75,6 +78,7 @@ import {
   type Lead,
   type Leaduppgift
 } from "@/lib/crm/iris/lead";
+import { utkastSkal } from "@/lib/leads/utkast";
 import { band, betyg, forstaBrist, nagonHarBetyg } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -142,6 +146,12 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt("test");
   const register = useSkrivratt("stangt");
   const koratt = useSkrivratt("skicka");
+  // Kör Iris i tomläget, Skapa utkast och Bearbeta om: rolltabellens kora_iris (planen P11).
+  const korIrisRatt = useRollratt("kora_iris", "test");
+  // Skapa om utkast och Skapa uppföljning är körningar mot kundens riktiga kö (granskningen S8).
+  const korSkicka = useRollratt("kora_iris", "skicka");
+  // Ta bort för gott är företagets (rolltabellens foretag, POST /prospects/radera).
+  const foretagRatt = useRollratt("foretag", "test");
   const forRader = (rader: Lead[]): Skrivratt => (rader.length > 0 && rader.every((p) => p.origin === "test") ? skriv : register);
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -429,18 +439,24 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   // ---- Massåtgärderna (LR-042 till LR-048, LR-102 till LR-106) ----------------
   const [atgard, setAtgard] = useState<Atgard | null>(null);
   const [framsteg, setFramsteg] = useState<{ klara: number; totalt: number } | null>(null);
-  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[] } | null>(null);
+  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] } | null>(null);
+  const kravlankFor = useKravlank(bas);
+  // Den som inte får välja hur mejlen skickas läser att en admin behöver göra det (tillägg A punkt 6).
+  const farValja = useFarValjaMejlvag();
+  // Redo att skicka (P1): det som stoppar utskicken innan något godkänns. Skicka utkast stängs när varje
+  // mejl hade stoppats, och bekräftelsen säger det när mejl till namngivna personer hade stoppats.
+  const { beredskap } = useBeredskap();
+  const allaStopp = stopparAlla(beredskap).filter((k) => k.nyckel !== "testlage");
+  const personligaStopp = stopparPersonliga(beredskap);
   const [bekraftas, setBekraftas] = useState<Bekraftas | null>(null);
   const [flyttaProv, setFlyttaProv] = useState(false);
-  const [struktur, setStruktur] = useState<"a" | "b">("a");
-  useEffect(() => {
-    void import("@/lib/leads/struktur").then((m) => setStruktur(m.lasStruktur()));
-  }, []);
+  // Börjar alltid på produktens upplägg och minns inte mellan sessioner (granskningen av P6, M2).
+  const [struktur, setStruktur] = useState<"produkt" | "a" | "b">("produkt");
 
   const valt = useMemo(() => urval.filter((p) => valda.has(p.id)), [urval, valda]);
 
   /** En massåtgärd i taget (LR-047). `gor` returnerar beskedet. */
-  async function utfor(namn: Atgard, gor: () => Promise<{ text: string; fel: boolean; orsaker?: string[]; angra?: () => void } | null>) {
+  async function utfor(namn: Atgard, gor: () => Promise<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[]; angra?: () => void } | null>) {
     if (atgard) return;
     setAtgard(namn);
     setBesked(null);
@@ -570,15 +586,21 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       let skickade = 0;
       let vantar = 0;
       const stopp = new Map<string, string[]>();
+      // Kraven bakom stoppen (P1): felraden länkar till fältet som åtgärdar dem, en länk per krav.
+      const kravlankar: (Kravlank | null)[] = [];
       for (const [i, p] of poster.entries()) {
         setFramsteg({ klara: i, totalt: poster.length });
         try {
-          const svar = await irisAnrop<{ utfall?: string; besked?: string; skal?: string | null }>(`/leads/queue/${encodeURIComponent(p.queue_item_id ?? "")}/approve`, { method: "POST" });
+          const svar = await irisAnrop<{ utfall?: string; besked?: string; skal?: string | null; krav?: Kravsvar | null }>(
+            `/leads/queue/${encodeURIComponent(p.queue_item_id ?? "")}/approve`,
+            { method: "POST" }
+          );
           if (svar.utfall === "sent") skickade += 1;
           else if (svar.utfall === "requeued") vantar += 1;
           else {
             const skal = svar.skal || svar.besked || svar.utfall || "";
             stopp.set(skal, [...(stopp.get(skal) ?? []), p.company_name]);
+            kravlankar.push(kravlankFor(svar.krav));
           }
         } catch (e) {
           const skal = text(feltext(e));
@@ -589,12 +611,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       klart();
       const namn = (bolag: string[]) =>
         bolag.length <= 3 ? bolag.join(", ") : text({ sv: `${bolag.slice(0, 3).join(", ")} och ${bolag.length - 3} till`, en: `${bolag.slice(0, 3).join(", ")} and ${bolag.length - 3} more` });
-      const fyll = text({
-        sv: "Fyll i avsändarens org.nr, postadress och integritetspolicy i kundregistret och skicka igen.",
-        en: "Fill in the sender's company number, postal address and privacy policy in the customer register and send again."
-      });
+      // Skälen står som sändspärren skrev dem: sedan P1 säger de själva var fältet finns, och länken nedan leder dit.
       const orsaker = [
-        ...[...stopp.entries()].map(([skal, bolag]) => `${bolag.length} · ${skal}${/organisationsnummer|postadress|integritetspolicy|policy/i.test(skal) ? ` ${fyll}` : ""} (${namn(bolag)})`),
+        ...[...stopp.entries()].map(([skal, bolag]) => `${bolag.length} · ${skal} (${namn(bolag)})`),
         ...ejFlyttade.map((r) => `1 · ${text({ sv: "Kunde inte flyttas över från provkörningen", en: "Could not be moved over from the test run" })}. ${r}`),
         ...(kvarProv ? [text({ sv: `${kvarProv} · Kommer från en provkörning och skickades inte. Kryssa i Flytta över i bekräftelsen för att skicka dem.`, en: `${kvarProv} · From a test run and not sent. Tick Move over in the confirmation to send them.` })] : [])
       ];
@@ -616,7 +635,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         antalStopp === 1 ? { sv: "1 skickades inte", en: "1 was not sent" } : antalStopp ? { sv: `${antalStopp} skickades inte`, en: `${antalStopp} were not sent` } : null,
         utan ? { sv: `${utan} saknade utkast`, en: `${utan} had no draft` } : null
       ];
-      return { text: `${delar.filter((d): d is Localized => d != null).map((d) => text(d)).join(", ")}.`, fel: antalStopp > 0, orsaker };
+      return { text: `${delar.filter((d): d is Localized => d != null).map((d) => text(d)).join(", ")}.`, fel: antalStopp > 0, orsaker, lankar: unikaKravlankar(kravlankar) };
     });
   }
 
@@ -896,7 +915,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           if (!etikett || !p.utkast_status) return <span className="text-ink-muted">-</span>;
           const ton = UTKASTTON[p.utkast_status];
           const klass = ton === "varning" ? "text-warning" : ton === "mossa" ? "text-moss" : ton === "fara" ? "text-danger" : "text-ink-muted";
-          const skal = (p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") && p.utkast_skal ? p.utkast_skal : null;
+          const skal = (p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") ? utkastSkal(p, locale) : null;
           return (
             <span className={`block truncate text-[0.875rem] ${klass}`} title={skal ?? undefined}>
               {etikett}
@@ -1005,13 +1024,15 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       description={text({ sv: "Kör Iris eller importera en lista, så hamnar bolagen här.", en: "Run Iris or import a list, and the companies land here." })}
       // Samma skrivrätt som översiktens Kör Iris: läsrollen kör inget, ett kundbesök kör som test.
       actions={
-        <Button
-          label={text({ sv: "Kör Iris", en: "Run Iris" })}
-          variant="secondary"
-          href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
-          isDisabled={!skriv.far}
-          tooltip={skriv.skal ?? undefined}
-        />
+        <MedSkal ratt={korIrisRatt}>
+          <Button
+            label={text({ sv: "Kör Iris", en: "Run Iris" })}
+            variant="secondary"
+            href={korIrisRatt.far ? `${bas}/leads/korningar?ny=1` : undefined}
+            isDisabled={!korIrisRatt.far}
+            tooltip={korIrisRatt.skal ?? undefined}
+          />
+        </MedSkal>
       }
     />
   );
@@ -1053,18 +1074,21 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const avFor = (r: Skrivratt) => ({ isDisabled: !r.far || atgard != null, tooltip: r.skal ?? undefined });
   const valtRatt = forRader(valt);
   const avValt = avFor(valtRatt);
-  const avSkicka = avFor(koratt);
+  // Varje mejl hade stoppats (företagsnamnet saknas): knappen stängs med skälet, före klicket.
+  const avSkicka = koratt.far && allaStopp.length ? { isDisabled: true, tooltip: text(kravtext(allaStopp[0], farValja)) } : avFor(koratt);
+  const avKor = avFor(korIrisRatt);
+  const avTaBort = avFor(bada(valtRatt, foretagRatt));
   const menyFor = (r: Skrivratt, beskrivning?: string) => ({ isDisabled: !r.far, description: r.far ? beskrivning : (r.skal ?? beskrivning) });
   const fler: DropdownMenuOption[] =
     vy === "bortvalda" || vy === "arkiverade"
       ? []
       : vy === "testyta"
         ? [
-            { label: text({ sv: "Bearbeta om", en: "Process again" }), icon: <Icon icon={RefreshCw} size="sm" />, isDisabled: !skriv.far, description: text({ sv: "Ny research och nytt utkast", en: "New research and a new draft" }), onClick: () => setBekraftas({ typ: "bearbeta", rader: valt }) }
+            { label: text({ sv: "Bearbeta om", en: "Process again" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(korIrisRatt, text({ sv: "Ny research och nytt utkast", en: "New research and a new draft" })), onClick: () => setBekraftas({ typ: "bearbeta", rader: valt }) }
           ]
         : [
-            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(koratt), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
-            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(koratt), onClick: () => void uppfoljning(valt) }] : []),
+            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(korSkicka), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
+            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(korSkicka), onClick: () => void uppfoljning(valt) }] : []),
             ...(vy === "bearbetade"
               ? []
               : [{ label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, ...menyFor(valtRatt, text({ sv: "Kan då inte skickas", en: "Can then not be sent" })), onClick: () => void flytta(valt, "test") }]),
@@ -1121,7 +1145,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                           });
                         }
                       }} />
-                      <Button label={text({ sv: `Skapa utkast (${utan})`, en: `Create drafts (${utan})` })} variant="ghost" size="md" icon={<Icon icon={FilePen} size="sm" />} isLoading={atgard === "skapa"} isDisabled={av.isDisabled || utan === 0} tooltip={av.tooltip} onClick={() => setBekraftas({ typ: "skapa", rader: valt })} />
+                      <Button label={text({ sv: `Skapa utkast (${utan})`, en: `Create drafts (${utan})` })} variant="ghost" size="md" icon={<Icon icon={FilePen} size="sm" />} isLoading={atgard === "skapa"} isDisabled={avKor.isDisabled || utan === 0} tooltip={avKor.tooltip} onClick={() => setBekraftas({ typ: "skapa", rader: valt })} />
                     </>
                   ) : null}
                   {vy !== "arkiverade" ? (
@@ -1130,7 +1154,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                   {fler.length ? (
                     <DropdownMenu button={{ label: text({ sv: "Fler", en: "More" }), variant: "ghost", size: "md", icon: <Icon icon={MoreHorizontal} size="sm" />, isDisabled: av.isDisabled, tooltip: av.tooltip }} items={fler} placement="above" />
                   ) : null}
-                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...avValt} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
+                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...avTaBort} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
                 </>
               }
             />
@@ -1139,16 +1163,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       </div>
     ) : null;
 
-  // Utkastets struktur, A eller B, vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074). Minns per webbläsare.
-  const strukturval = (
-    <StrukturVal
-      value={struktur}
-      onChange={(v) => {
-        setStruktur(v);
-        void import("@/lib/leads/struktur").then((m) => m.sparaStruktur(v));
-      }}
-    />
-  );
+  // Utkastets upplägg vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074, planen P6): produktens som
+  // standard, A eller B uttryckligen. Några av de valda kan stå i ett test, och ett uttryckligt val tar dem ur det.
+  const strukturval = <StrukturVal value={struktur} onChange={setStruktur} iTest="kanske" />;
 
   // ---- Bekräftelsen (LR-057) ---------------------------------------------------------
   const bekr = (() => {
@@ -1170,18 +1187,26 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         poster: (baraProv ? prov : berorda).map((p) => ({ id: p.id, namn: p.company_name, under: p.contact_email ?? null })),
         kanBekrafta: berorda.length > 0,
         overhoppade: r.length - skickbara.length - godkanda,
-        tillagg: prov.length ? (
-          <div className="crm-kallkort rounded-[16px] p-3">
-            <CheckboxInput
-              label={
-                prov.length === 1
-                  ? text({ sv: "Flytta över 1 från provkörningar till dina riktiga leads och skicka det också", en: "Move 1 from test runs to your real leads and send it too" })
-                  : text({ sv: `Flytta över ${prov.length} från provkörningar till dina riktiga leads och skicka dem också`, en: `Move ${prov.length} from test runs to your real leads and send them too` })
-              }
-              description={text({ sv: "Annars skickas de inte: en provkörnings bolag mejlas aldrig av misstag.", en: "Otherwise they are not sent: a test run's companies are never emailed by mistake." })}
-              value={flyttaProv}
-              onChange={setFlyttaProv}
-            />
+        tillagg: prov.length || personligaStopp.length ? (
+          <div className="flex flex-col gap-3">
+            {/* Redo att skicka (P1): mejl till namngivna personer stoppas tills policylänken finns. */}
+            {personligaStopp.map((k) => (
+              <Kravnotis key={k.nyckel} krav={k} bas={bas} />
+            ))}
+            {prov.length ? (
+              <div className="crm-kallkort rounded-[16px] p-3">
+                <CheckboxInput
+                  label={
+                    prov.length === 1
+                      ? text({ sv: "Flytta över 1 från provkörningar till dina riktiga leads och skicka det också", en: "Move 1 from test runs to your real leads and send it too" })
+                      : text({ sv: `Flytta över ${prov.length} från provkörningar till dina riktiga leads och skicka dem också`, en: `Move ${prov.length} from test runs to your real leads and send them too` })
+                  }
+                  description={text({ sv: "Annars skickas de inte: en provkörnings bolag mejlas aldrig av misstag.", en: "Otherwise they are not sent: a test run's companies are never emailed by mistake." })}
+                  value={flyttaProv}
+                  onChange={setFlyttaProv}
+                />
+              </div>
+            ) : null}
           </div>
         ) : undefined,
         forklaring: text({ sv: "Varje mejl går genom sändspärrarna och skickas i tur och ordning från kön, ett i minuten, vardagar från 08:00.", en: "Every email passes the send guards and goes out in turn from the queue, one a minute, weekdays from 08:00." }),
@@ -1343,11 +1368,15 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
               title={besked.text}
               description={
                 besked.orsaker?.length ? (
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {besked.orsaker.map((o) => (
-                      <li key={o}>{o}</li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {besked.orsaker.map((o) => (
+                        <li key={o}>{o}</li>
+                      ))}
+                    </ul>
+                    {/* Vägen till fältet bakom stoppet (P1), en per krav. */}
+                    <Kravlankar lankar={besked.lankar} />
+                  </>
                 ) : undefined
               }
               endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}

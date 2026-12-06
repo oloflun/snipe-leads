@@ -457,8 +457,11 @@ curl -X POST "$BAS/suppressions/check" -H "X-API-Key: $NYCKEL" -H "Content-Type:
 | `lead` | ett lead hos Iris på samma adress, organisationsnummer eller telefonnummer har bett att slippa kontakt (till exempel utfallet Kontakta inte på ringlistan). Numret jämförs tolkat, så `070-123 45 67`, `+46701234567` och `0046701234567` är samma nummer. Står flera nummer i leadets telefonfält gäller det första, samma nummer som ringlistan spärrar |
 
 `channel: all` frågar om något alls spärrar, i någon kanal. Svaret säger vilken källa som
-spärrade, aldrig vad den visste. Ingenting kopieras mellan källorna: `do_not_contact` på en
-post läses från posten. Utfallet `do_not_contact` på ett bolag (`POST
+spärrade, aldrig vad den visste. `do_not_contact` på en post läses från posten, så länge den
+finns och har kvar sin adress. Raderas en sådan post, eller byts dess adress, nummer eller bolag,
+läggs de gamla värdena i spärrlistan (i kanalen `all`, med orsaken `other`), så att
+invändningen inte försvinner med posten. Att sätta `do_not_contact` till `false` på en post
+är ägarens och adminens, som att häva en spärr. Utfallet `do_not_contact` på ett bolag (`POST
 /companies/{id}/outcome`) lägger däremot spärrar i alla kanaler för bolagets e-post,
 telefon och organisationsnummer, så att invändningen står kvar med datum också om posten
 ändras.
@@ -722,8 +725,9 @@ engelska och `meddelande` på svenska.
 | 401 | (ingen kod) | nyckeln saknas eller är ogiltig |
 | 403 | `scope_missing` | nyckeln saknar omfånget, som står i `scope` |
 | 403 | `agreement_missing` | biträdesavtalet är inte registrerat |
+| 403 | `roll_saknar_ratt` | den inloggades roll får inte göra det här, till exempel häva `do_not_contact` på en post eller läsa webhooks: det är ägarens och adminens (gäller bara appens egna anrop med en användare) |
 | 403 | `addon_missing` | Snajp CRM är ett tillägg som inte är påslaget för arbetsytan, och provperioden är slut |
-| 404 | `not_found` | posten finns inte |
+| 404 | `not_found` | posten finns inte, eller (för ett utfall) bolaget har leads utanför den inloggades insyn, så att svaret inte skiljer dem åt |
 | 404 | `connection_not_found` | anslutningen finns inte (409 om en körnings anslutning tagits bort) |
 | 404 | `run_not_found` | synkkörningen finns inte |
 | 404 | `webhook_not_found`, `delivery_not_found` | webhooken eller leveransen finns inte |

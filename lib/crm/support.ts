@@ -144,6 +144,8 @@ export type Inkorg = {
   last_sync_at: string | null;
   last_error: string | null;
   kan_synka: boolean;
+  /** Mejlservern nekade den senaste hämtningen (lib/crm/inkorgslage.ts). Saknas hos en äldre backend. */
+  behover_kopplas_om?: boolean;
 };
 
 export type Guide = "google" | "microsoft" | "apple" | "annan";

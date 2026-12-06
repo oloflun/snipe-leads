@@ -468,6 +468,25 @@
       ]
     },
     {
+      "id": "vy:leads/produkter",
+      "slag": "vy",
+      "namn": {
+        "sv": "Produkter",
+        "en": "Products"
+      },
+      "meny": {
+        "sv": "Leads › Produkter",
+        "en": "Leads › Products"
+      },
+      "adress": "/dashboard/leads/produkter",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      }
+    },
+    {
       "id": "vy:support",
       "slag": "vy",
       "namn": {
@@ -913,6 +932,35 @@
       }
     },
     {
+      "id": "installning:mejl",
+      "slag": "installning",
+      "namn": {
+        "sv": "Mejl",
+        "en": "Email"
+      },
+      "meny": {
+        "sv": "Inställningar › Mejl",
+        "en": "Settings › Email"
+      },
+      "adress": "/dashboard/installningar/mejl",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget",
+      "kraver": {
+        "produkter": [
+          "leads",
+          "support"
+        ]
+      },
+      "text": {
+        "sv": "Varifrån era mejl går, vart svaren kommer och vilka inkorgar som är kopplade.",
+        "en": "Where your emails go from, where replies arrive and which mailboxes are connected."
+      },
+      "koder": [
+        "testlage"
+      ]
+    },
+    {
       "id": "installning:iris",
       "slag": "installning",
       "namn": {
@@ -949,32 +997,6 @@
       "kraver": {
         "produkt": "support"
       }
-    },
-    {
-      "id": "installning:inkorgar",
-      "slag": "installning",
-      "namn": {
-        "sv": "Inkorgar",
-        "en": "Mailboxes"
-      },
-      "meny": {
-        "sv": "Inställningar › Support › Inkorgar",
-        "en": "Settings › Support › Mailboxes"
-      },
-      "adress": "/dashboard/installningar/inkorgar",
-      "vem": "alla",
-      "byggd": true,
-      "grupp": "support",
-      "kraver": {
-        "produkt": "support"
-      },
-      "text": {
-        "sv": "Brevlådorna supportagenten hämtar kundmejlen ur.",
-        "en": "The mailboxes the support agent fetches customer email from."
-      },
-      "koder": [
-        "testlage"
-      ]
     },
     {
       "id": "installning:kanaler",
@@ -1150,6 +1172,26 @@
       "text": {
         "sv": "Gäller den här webbläsaren.",
         "en": "Applies to this browser."
+      }
+    },
+    {
+      "id": "installning:sakerhet",
+      "slag": "installning",
+      "namn": {
+        "sv": "Säkerhet",
+        "en": "Security"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Säkerhet",
+        "en": "Settings › Account › Security"
+      },
+      "adress": "/dashboard/installningar/sakerhet",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
+        "en": "Whether Snajp support may open the workspace, and the log of every time someone has."
       }
     },
     {
@@ -1580,6 +1622,20 @@
       "text": {
         "sv": "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
         "en": "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:supportatkomst_saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "supportatkomst_saknas",
+        "en": "supportatkomst_saknas"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
+        "en": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."
       },
       "vem": "alla"
     },

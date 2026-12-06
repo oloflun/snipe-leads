@@ -36,8 +36,10 @@ import hashlib
 import re
 from typing import Any, Literal
 
-Struktur = Literal["a", "b"]
-STRUKTURER: tuple[str, ...] = ("a", "b")
+#: "eget" är ett upplägg kunden byggt själv (planen P6, app/leads/upplagg.py).
+#: Det väljs aldrig med `normalisera`: bara ett upplägg ur tabellen ger det.
+Struktur = Literal["a", "b", "eget"]
+STRUKTURER: tuple[str, ...] = ("a", "b", "eget")
 STANDARD: Struktur = "a"
 #: Postens nyckel i utkastets step_log (samma form som kodgrindarna).
 LOGGSTEG = "struktur"
@@ -283,7 +285,7 @@ def generisk_iris_mening(text: str, produkt: str | None) -> bool:
 
 
 def loggpost(struktur: Struktur, *, med_erbjudande_: bool = False, med_ingang_: bool = False) -> dict[str, Any]:
-    post: dict[str, Any] = {"step": LOGGSTEG, "struktur": struktur}
+    post: dict[str, Any] = {"step": LOGGSTEG, "struktur": struktur if struktur in STRUKTURER else STANDARD}
     if struktur == "b":
         post.update(erbjudande=med_erbjudande_, ingang=med_ingang_)
     return post
@@ -293,8 +295,9 @@ async def tidigare(storage, tenant_id: str, prospect_id: str) -> Struktur:
     """Strukturen leadets senaste utkast skrevs i, eller A. Läses ur
     utkastets agent_runs-post; kastar aldrig."""
     try:
-        runs = await storage.list_agent_runs_all(
-            tenant_id=tenant_id, agent_type="leads_outreach", prospect_id=prospect_id, limit=1
+        # I kundens omfång (INV-SEC-016): leadsjobbet är en kundväg.
+        runs = await storage.list_agent_runs(
+            tenant_id, agent_type="leads_outreach", prospect_id=prospect_id, limit=1
         )
     except Exception:  # noqa: BLE001 — ett läsfel ska ge dagens beteende, inte fälla jobbet
         return STANDARD

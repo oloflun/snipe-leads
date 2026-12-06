@@ -391,12 +391,84 @@ blockerat varje kallmejl. Värdet ska peka på **Next-appen** (webben), inte på
 API:t: det är webben som renderar `/avregistrera/<token>`. I `development`:
 `https://web-development-6c85.up.railway.app`.
 
+**En ren origin, inget annat (sedan P3, 2026-12-06).** Foten skriver den korta
+länken `<PUBLIC_BASE_URL>/a/<kod>`, regel 2 i send_guard godtar bara den värden,
+och `List-Unsubscribe` byggs av samma adress. Värdet ska därför vara
+`https://<värd>` utan sökväg, fråga eller ankare: med `https://x.se/app`
+stoppar regel 2 varje kallmejl. `scripts/publik_bas_url.py` vägrar en sådan
+adress och varnar när den som står i Railway är en.
+
+## Kundernas avsändare: `SNAJP_AVSANDARDOMAN` (P2, 2026-12-05) ▸ Anton
+
+Sedan P2 går ett leadsmejl aldrig från plattformens adress (INV-AVS-001). Varje kund
+skickar från en egen verifierad domän eller från sin Snajp-adress (`<kund>@<domänen>`).
+Domänens namn står inte i koden. **P2 får inte nå main innan stegen nedan är gjorda:**
+utan dem stannar varje kund som saknar egen verifierad domän.
+
+1. Köp avsändardomänen (en egen domän, inte plattformens: en ny domän har inget rykte
+   och ska inte dra ner snajp.se).
+2. Lägg till och verifiera den hos Resend (SPF, DKIM, DMARC).
+3. Kör migration 186 (torrkörning först): `python scripts/railway_migrate.py --env <miljö> --apply`.
+4. Sätt variablerna på tjänsten `api`:
+
+| Variabel | Betydelse |
+|---|---|
+| `SNAJP_AVSANDARDOMAN` | Domänen för kundernas Snajp-adresser. Tom: valet Snajp-adress är inte tillgängligt och utskick som skulle gått därifrån stoppas med kravet Avsändare saknas |
+| `SNAJP_SVARSDOMAN` | Valfri. Domänen i svarsadresserna `<kod>@<domänen>`. Tom: `svar.<avsändardomänen>` |
+| `SNAJP_SVAR_IMAP_HOST`, `SNAJP_SVAR_IMAP_USER`, `SNAJP_SVAR_IMAP_PASSWORD` | Valfria, alla tre eller ingen. Brevlådan som tar emot allt på svarsdomänen (MX och en catch-all). Saknas någon är mottagningen av: svaren går då till kundens inkorg eller vidare-adress och syns inte i Snajp, och ingen svarsadress med kod sätts |
+| `SNAJP_ADRESS_DAGSTAK` | Gemensamt tak per svensk kalenderdag för alla kunders utskick från Snajp-adresser. Standard 50. Håll det lågt de första veckorna. 0 stoppar alla utskick från Snajp-adresser |
+| `INBOX_POLL_SECONDS` | Måste vara större än 0 för att mottagningen ska vara på. Bara inkorgspollern läser svarsbrevlådan (minst var 30:e sekund); med 0 räknas mottagningen som av även när brevlådans tre variabler finns, och ingen svarsadress med kod sätts (`avsandare.mottagning_pa`) |
+
+**DNS för svaren.** Svarsdomänen (`svar.<avsändardomänen>` om inget annat är satt)
+behöver en MX-post till brevlådans leverantör och en catch-all, så att varje
+`<kod>@<svarsdomänen>` landar i samma brevlåda. **Avsändardomänens rot behöver också
+en MX-post till samma brevlåda:** en mottagare som svarar till From i stället för
+Reply-To, eller skriver till en kunds Snajp-adress, skriver till
+`<kund>@<avsändardomänen>`. Utan MX på roten studsar de mejlen. Med MX skickas de vidare
+till kunden (svarsmottagning.py, fall 2), men bara när brevlådans server satt ett
+`Authentication-Results` överst med `dmarc=pass` eller `spf=pass` för avsändarens domän
+(Gmail och Microsoft 365 gör det; en leverantör som inte gör det får aldrig något
+vidaresänt). SPF, DKIM och DMARC hos Resend gäller avsändningen och påverkar inte MX.
+
+**Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, och en
+dublett, raderas ur brevlådan samma varv. Allt annat Snajp läst (okänd kod, nekad avsändare,
+en kopia som inte gick ut, ett mejl som skickats vidare men aldrig sparas, Snajps egen kopia
+som kommit tillbaka) står kvar som läst och raderas efter 30 dagar
+(`svarsmottagning.GALLRING_DAGAR`). **Olästa mejl raderas aldrig**: gallringen söker bara
+lästa (`SEEN BEFORE`), och den körs bara efter ett varv där hämtningen gick igenom och inga
+olästa återstod (ett varv hämtar högst `MAX_MESSAGES_PER_SYNC`). Ett mejl vars mottagning
+föll står kvar oläst och prövas igen. Brevlådan är alltså inget arkiv: svaret självt står i
+databasen, som har sin egen gallring (`docs/compliance/datamangder.md` § 4).
+
+**När variablerna tas bort:**
+
+- `SNAJP_AVSANDARDOMAN` tom: valet Snajp-adress försvinner ur ytan, och varje kund som
+  valt det får kravet Avsändare saknas. Deras utskick står kvar i kön, inget skickas
+  från någon annan adress, och Kom igång och Godkänn visar kravet. Kunder med egen
+  domän eller kopplad inkorg påverkas inte.
+- `SNAJP_SVAR_IMAP_*` eller `INBOX_POLL_SECONDS` borttagna: mottagningen är av. Nya
+  utskick får ingen svarsadress med kod; svaren går till kundens inkorg eller
+  vidare-adress. Svar på mejl som redan gått ut med kod landar fortfarande i
+  brevlådan (MX står kvar) men läses inte. De står olästa, gallras aldrig (gallringen tar
+  bara lästa) och hämtas när mottagningen är på igen, några per varv tills inga återstår.
+- `SNAJP_SVARSDOMAN` bytt: svarsadresserna på redan skickade mejl pekar på den gamla
+  domänen. Låt dess MX stå kvar till samma brevlåda tills de trådarna svalnat.
+- `SNAJP_ADRESS_DAGSTAK=0`: alla utskick från Snajp-adresser stannar i kön med skälet
+  dagstaket, och går ut när taket höjs.
+
+Befintliga kunder med en verifierad domän eller en aktiv inkorg får sitt val ifyllt av
+migrationen. Övriga får rutan Välj hur ni skickar vid nästa inloggning, och deras
+utskick står kvar i kön tills valet är gjort. Brevlådans leverantör ska in i
+registerförteckningen innan mottagningen slås på (`docs/registerforteckning.md`, A2).
+
 ## Kundvänd utgående SMTP (leads-utskick + godkända supportsvar)
 
 Sändvägen är opt-in: utan alla tre variablerna nedan väljer backenden
 `LoggingSendProvider`, ingenting skickas, och `/health/ready` visar
 "Ingen riktig sändväg". Halvsatt räknas som osatt (loggas som varning).
 ETT konto för hela plattformen i v1 — per-tenant-avsändare är Del F.
+(Sedan P2, 2026-12-05: leadsutskicken tar aldrig `SMTP_FROM`. Avsändaren kommer ur
+`ss_avsandare`, se Kundernas avsändare ovan. `SMTP_FROM` gäller plattformens egna mejl.)
 
 | Variabel | Tjänst | Betydelse |
 |---|---|---|
@@ -581,6 +653,98 @@ mellanservern framför den står som färdig inställning i
 uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
 `scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
 (ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+
+## Säljfakta ur kundens webbplats: `KB_SALJ_DIREKT_TILLAGG` (på) och `KB_SKANNING_JS` (på) ▸ Anton
+
+Byggt 2026-12-05 (P7, `docs/plan-buddy/p7.md`). Båda sätts på tjänsten `api` och läses vid varje
+start av en hämtning, så en ändrad variabel gäller utan ny kod (tjänsten startas om av Railway när
+variabeln ändras).
+
+| Variabel | Osatt | Avstängd | Vad den styr |
+|---|---|---|---|
+| `KB_SALJ_DIREKT_TILLAGG` | På | `0`, `false`, `nej`, `av`, `off` eller tom | Onboardingens första hämtning lägger säljfakta ur kundens webbplats direkt i kunskapsbasen, märkta `ursprung = 'webbplats'`, utan att kunden läst dem. Avstängd blir allt förslag som kunden godkänner, också i onboardingen |
+| `KB_SKANNING_JS` | På | `0` eller tom | En sida som inte ger text utan JavaScript får ett försök genom ScrapeGraph (2 krediter), inom taken 5 sidor per hämtning och 20 per kund och dygn |
+
+**`KB_SALJ_DIREKT_TILLAGG` är avstängningen för en öppen fråga till Anton** (`docs/plan-buddy/p7.md`,
+"Öppna frågor till Anton", 3.1): kontrollen i kod prövar att citatet och talen står på sidan, inte
+att meningen modellen skrev säger samma sak som citatet. Tills han svarat är det den här variabeln
+som stänger det direkta tillägget, i en miljö i taget. Den är på som standard eftersom tillägg B i
+instruktionen beställer det.
+
+**Kravet på samma push:** gränssnittet som visar märket "från webbplatsen" och låter kunden ta bort
+artikeln ska släppas i samma push som backenden. Släpps backenden ensam med variabeln på når
+ogranskade fakta Iris utan att kunden kan se vilka de är. Går gränssnittet inte med: sätt
+`KB_SALJ_DIREKT_TILLAGG=0` i miljön först.
+
+Variabeln rör bara vad som läggs till framåt. Artiklar som redan lagts till direkt står kvar; de
+hittas på `ursprung = 'webbplats'` och tas bort av kunden i kunskapsbasen.
+
+Migration 192 (`db/migrations/20261206110000_192_kb_en_hamtning_i_taget.sql`) ska köras före
+deployen: koden skriver `ss_kb_skanningar.fel_kod`. Den avslutar gamla rader som står kvar som
+pågående och tar bort senare dubbletter av ogranskade webbplatsartiklar med samma produkt och slag
+(den äldsta behålls); torrkör först och läs antalet.
+
+Migration 193 (`db/migrations/20261206120000_193_ar_plattformsadmin.sql`) ger api:t funktionen
+`ar_plattformsadmin`, som adminbeviset prövas mot (`snajp-support/app/api/adminbevis.py`, beslutet i
+`docs/BESLUT.md` 2026-12-06). Koden svarar nej utan den: körs migrationen efter deployen ser
+plattformsadmin kostnaden och felets klassnamn i kundens vyer först när den körts, inget annat ändras.
+Adminbeviset signeras med `SNAJP_MASTER_API_KEY`, som redan finns på `web` och `api` i båda miljöerna.
+
+## Isoleringens flaggor: `SUPPORTATKOMST_KRAVS` och `SNAJP_ADMIN_KRAVER_TVAFAKTOR` (av) ▸ Anton
+
+Byggda i planen P10 (`docs/plan-buddy/p10.md`, steg 6 till 8), **av i varje miljö**. Att slå
+på dem är Antons beslut. Ingen av dem behöver ett nytt bygge: båda läses vid varje fråga, så
+en ändrad variabel gäller efter tjänstens omstart (som Railway gör när variabeln sparas).
+
+### `SUPPORTATKOMST_KRAVS`: kunden avgör om Snajps personal får öppna arbetsytan
+
+| | |
+|---|---|
+| Var | **Både** `api` och `web`, samma namn och samma värde. Bara den ena ger halva spärren: `web` stoppar kundbesöket, `api` adminytans vägar till kundinnehåll |
+| Värde | `1` är på (`web` godtar också `true`; `api` läser den som pydantic-bool). Utan variabel: av |
+| Av (i dag) | Ingenting nekas. Kunden kan ändå öppna och stänga åtkomsten under Inställningar › Säkerhet och se åtkomstloggen, och texten där säger rakt ut att tillståndet inte krävs ännu |
+| På | Ett kundbesök hos en kund utan gällande åtkomst nekas: Byt kund och Öppna svarar "Kunden har inte tillåtit supportåtkomst", och en öppen flik får 403 `supportatkomst_saknas` vid nästa anrop. Adminytans vägar som läser kundens innehåll (`api/admin.py`: `KUNDINNEHALL`, alltså inkorgen, utkasten, leadsunderlaget, bolagets kedja och kunskapsbasprovet) svarar 403 med samma kod. Kundlistan, förbrukningen, händelserna och paketen berörs inte. Demokontot berörs aldrig |
+
+**Vem som stängs ute:** Snajps personal, från varje kund som inte öppnat åtkomsten. Kunden
+själv märker ingenting.
+
+**Gjort först, i den här ordningen:**
+
+1. Migration 201 är körd i miljön (`python scripts/railway_migrate.py --env <miljö>`, torrkörning
+   först). Utan `supportatkomst_galler` kan frågan inte ställas, och svaret är då nej för varje
+   kund (spärren släpper aldrig igenom det den inte kan läsa).
+2. Varje kund som har ett pågående ärende hos supporten har fått veta att de öppnar åtkomsten
+   under Inställningar › Säkerhet, och de som behöver hjälp har gjort det.
+3. Sätt variabeln på `api` och `web` i samma veva. Pröva med en testkund: utan åtkomst ska
+   Byt kund ge beskedet, med åtkomst ska besöket öppnas och raderna stå i kundens åtkomstlogg.
+
+Tillbaka: ta bort variabeln på båda tjänsterna.
+
+### `SNAJP_ADMIN_KRAVER_TVAFAKTOR`: plattformsadmin måste ha tvåstegsverifiering
+
+| | |
+|---|---|
+| Var | `web` |
+| Värde | Exakt `1` är på. Allt annat (`true`, `ja`, tomt, ingen variabel) är av, så att ett skrivfel inte tyst stänger ute någon |
+| Av (i dag) | Tvåstegsverifieringen är valfri. Den som slagit på den måste ange koden vid inloggningen ändå |
+| På | En plattformsadmin utan aktiv tvåstegsverifiering har ingen adminrätt (`getPlatformAdmin()` svarar null: layouten, API-proxyn och varje admin-åtgärd). Efter inloggningen skickas hen till `/settings/tvafaktor`, som leder till Inställningar › Plattformen › Tvåstegsverifiering, där inrullningen går att göra (`getPlatformAdminUtanTvafaktorkrav`, prövat i `lib/auth/tvafaktor-inrullning.test.ts`) |
+
+**Vem som stängs ute:** varje plattformsadmin utan aktiv tvåstegsverifiering, tills hen rullat
+in. Kunderna berörs inte. **Värst drabbad:** en admin som bara loggar in med Google eller
+Microsoft. Inrullningen kräver lösenordet (`paborjaInrullning`: `kraver_losenord`), så ett
+konto utan lösenord kan inte rulla in och blir utan adminrätt.
+
+**Gjort först:**
+
+1. Varje plattformsadmin har ett lösenord, och har slagit på tvåstegsverifieringen under
+   Inställningar › Plattformen › Tvåstegsverifiering, med återställningskoderna sparade.
+   Kontrollera i databasen att varje rad i `platform_admins` har en aktiv rad i `tvafaktor`.
+2. Ägarrollen vet hur en admin som tappat både telefonen och koderna släpps in igen (`AUTH.md`,
+   raden som tar bort `tvafaktor`-raden).
+3. Sätt variabeln på `web`. Logga in som admin: utan kod ska adminytan inte öppnas.
+
+Tillbaka: ta bort variabeln.
+
 
 ## DNS hos Loopia — automatiserat, utom API-användaren
 

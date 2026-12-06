@@ -45,6 +45,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import omfang
 from . import adaptrar, falt, handelser, lagring, supportrapport
 
 #: Styr och härledda fält som inte jämförs mot källan.
@@ -55,6 +56,67 @@ _TYSTA = (*_HARLEDDA, "manuellt_andrade", "raderad_at", "updated_at")
 #: Skäl där raden inte får bära ett namn i felloggen: posten är en privatperson
 #: eller hör till någon som begärt begränsad behandling.
 _UTAN_NAMN = ("privatperson", "behandlingen_ar_begransad")
+
+
+#: Fälten som bär en Kontakta inte-spärr ur posten: (spärrens slag, postens fält).
+_SPARRFALT = {
+    "bolag": (("epost", "epost"), ("telefon", "telefon"), ("orgnr", "orgnr_nyckel")),
+    "person": (("epost", "epost"), ("telefon", "telefon"), ("telefon", "mobil")),
+}
+
+
+class HavaKraverForetag(PermissionError):
+    """Att häva Kontakta inte på en post är ägarens och adminens
+    (granskningen RM2), som att häva en spärr i spärrlistan."""
+
+
+def _far_hava() -> bool:
+    o = omfang.begaran()
+    return o is None or o.far("foretag")
+
+
+async def _blockerar(storage: Any, tenant_id: str, objekt: str, post: dict[str, Any]) -> bool:
+    """Gör posten att en adress inte får utskick? Bolaget med Kontakta inte,
+    och personen med det själv eller hos ett sådant bolag (samma urval som
+    `lagring.kontakta_inte_adresser`)."""
+    if post.get("kontakta_inte"):
+        return True
+    if objekt == "person" and post.get("bolag_id"):
+        bolag = await lagring.hamta_post(storage, tenant_id, "bolag", str(post["bolag_id"]))
+        return bool((bolag or {}).get("kontakta_inte"))
+    return False
+
+
+async def _bevara_kontakta_inte(
+    storage: Any, tenant_id: str, objekt: str, post: dict[str, Any], *, via: str, aktor: str | None,
+    med_personerna: bool = False,
+) -> None:
+    """Kontakta inte följer inte med när posten raderas eller dess adress byts
+    (granskningen RM2): adresserna, numren och organisationsnumret som posten
+    spärrar läggs i spärrlistan, där bara ägaren och admin häver dem. Spärren
+    gäller då vem som än raderar posten och vilken väg det sker. `med_personerna`:
+    ett bolag med Kontakta inte spärrar också sina personer."""
+    from . import sparr
+
+    if not await _blockerar(storage, tenant_id, objekt, post):
+        return
+    varden = [(slag, post.get(falt_)) for slag, falt_ in _SPARRFALT[objekt]]
+    if objekt == "bolag" and med_personerna and post.get("kontakta_inte"):
+        for person in await lagring.hitta_poster(storage, tenant_id, "person", "bolag_id", [post["id"]]):
+            varden += [(slag, person.get(falt_)) for slag, falt_ in _SPARRFALT["person"]]
+    kalla = via if via in sparr.KALLOR else "api"
+    for slag, varde in varden:
+        if not varde:
+            continue
+        try:
+            await sparr.lagg_till(
+                storage, tenant_id, kanal="alla", slag=slag, varde=varde, orsak="annat", kalla=kalla,
+                anteckning="Kontakta inte på en post som raderades eller ändrades.",
+                bolag_id=post["id"] if objekt == "bolag" else None,
+                person_id=post["id"] if objekt == "person" else None, via=via, aktor=aktor)
+        except sparr.OgiltigSparr:
+            # Ett äldre värde som inte går att normalisera.
+            continue
 
 
 #: Personens källa (GDPR art. 14, migration 165): var uppgiften FÖRST kom
@@ -250,6 +312,8 @@ async def synka_sats(
             if post and not post.get("raderad_at"):
                 u.status, u.id = "raderad", post["id"]
                 if not torrkorning:
+                    await _bevara_kontakta_inte(storage, tenant_id, objekt, post, via="synk", aktor=None,
+                                                med_personerna=True)
                     await lagring.uppdatera_post(storage, tenant_id, objekt, post["id"],
                                                  {"raderad_at": lagring.nu()})
                     post["raderad_at"] = lagring.nu()
@@ -419,6 +483,8 @@ async def slutfor(
                         continue
                     if regel == "ta_bort":
                         andring = {"raderad_at": lagring.nu()}
+                        await _bevara_kontakta_inte(storage, tenant_id, objekt, post, via="synk", aktor=None,
+                                                    med_personerna=True)
                     elif objekt == "bolag" and post["relation"] == "kund":
                         andring = {"relation": "tidigare_kund"}
                     else:
@@ -534,6 +600,14 @@ async def andra(
             skriv["extra"] = extra
     if not skriv:
         return post
+    if await _blockerar(storage, tenant_id, objekt, post):
+        # Kontakta inte hävs bara av ägaren och admin (granskningen RM2). Byts
+        # adressen, numret eller bolaget står spärren kvar på det gamla värdet.
+        if post.get("kontakta_inte") and skriv.get("kontakta_inte") is False and not _far_hava():
+            raise HavaKraverForetag()
+        rors = any(f in skriv for _, f in _SPARRFALT[objekt]) or (objekt == "person" and "bolag_id" in skriv)
+        if rors:
+            await _bevara_kontakta_inte(storage, tenant_id, objekt, post, via=via, aktor=aktor)
     tid = lagring.nu()
     skriv["manuellt_andrade"] = {**(post.get("manuellt_andrade") or {}),
                                  **{k: tid for k in skriv if k not in _HARLEDDA and k != "extra"}}
@@ -555,9 +629,11 @@ async def radera(
     if post is None or post.get("kalla") == lagring.GRAVSTEN:
         return False
     _, begransade = await _sparrar(storage, tenant_id)
+    if permanent and (post.get("epost") or "").casefold() in begransade:
+        raise BegransadBehandling()
+    # Spärren överlever raderingen (granskningen RM2, docs/BESLUT.md 2026-12-06).
+    await _bevara_kontakta_inte(storage, tenant_id, objekt, post, via=via, aktor=aktor, med_personerna=True)
     if permanent:
-        if (post.get("epost") or "").casefold() in begransade:
-            raise BegransadBehandling()
         await lagring.gor_gravsten(storage, tenant_id, objekt, rad_id, via=via, aktor=aktor)
     else:
         ny = await lagring.uppdatera_post(storage, tenant_id, objekt, rad_id, {"raderad_at": lagring.nu()})

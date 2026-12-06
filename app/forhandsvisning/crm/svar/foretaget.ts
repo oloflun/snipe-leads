@@ -14,11 +14,24 @@
  * exempelartiklar), `?skanning=ingen|pagar|fel` (webbplatsens läge; standard är en klar skanning
  * med förslag).
  *
+ * Säljfakta (P7, svar/saljfakta.ts): standardbasen bär säljartiklar med slag, produkt och belägg,
+ * fem av dem tillagda direkt ur onboardingens hämtning (märket "från webbplatsen"), och förslagen
+ * ett säljförslag och en ändring. Fler lägen:
+ * - `?skanning=startfel` (onboardingens start föll, `fel_kod: start_fel`), `?skanning=senare`
+ *   (en senare hämtning med förslag och ett faktum som inte står kvar), `?skanning=fel` bär
+ *   `fel_kod: tiden_ute`, `?skanning=sidfel` är en hämtning av en tillagd sida som föll (utfallet i
+ *   källkortet på Säljfakta), och `?skanning=pagar` visar förloppet steg för steg.
+ * - `?js=oppet` (JavaScript-läsningen kördes; standard är `kredit_slut`).
+ * - `?skanna=pagar` (starten svarar 202 med `kod: pagar`) och `?skanna=demo` (demonyckelns 403).
+ * - `/kb/salj/luckor`, `/kb/kallor` och `POST /kb/salj/produkt` räknas ur samma data.
+ *
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och bara här.
  * Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
-import type { Affarskalla, Affarskontextfalt, Artikel, Forslag, Skanning } from "@/lib/crm/foretaget";
+import type { Affarskalla, Affarskontextfalt, Artikel, Flyttsvar, Forslag, Skanning } from "@/lib/crm/foretaget";
+import { ADRESSER_TAK, kodtext, type Kodfalt } from "@/lib/crm/saljfakta";
+import { kallor, luckor, saljartiklar, saljforslag, utfallKlar, utfallSenare } from "./saljfakta";
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
@@ -194,30 +207,80 @@ const FORSLAG_EXEMPEL: Forslag[] = [
 let artiklar: Artikel[] | null = null;
 let forslag: Forslag[] = [];
 let skanning: Skanning | null = null;
-/** När den pågående skanningen blir klar (förhandsvisningens klocka). */
+/** När den pågående skanningen startade och blir klar (förhandsvisningens klocka). */
+let startVid = 0;
 let klarVid = 0;
+/** Sidor kunden lagt till (Lägg till sida), och när varje sida senast hämtades. */
+let tillagda: string[] = [];
+const hamtade: Record<string, string> = {};
 
 function artikellista(): Artikel[] {
   if (artiklar == null) {
-    artiklar = lage("kb") === "tom" ? [] : lage("kb") === "exempel" ? PLATSHALLARE.map((a) => ({ ...a })) : ARTIKLAR_EXEMPEL.map((a) => ({ ...a }));
+    artiklar =
+      lage("kb") === "tom"
+        ? []
+        : lage("kb") === "exempel"
+          ? PLATSHALLARE.map((a) => ({ ...a }))
+          : [...saljartiklar(), ...ARTIKLAR_EXEMPEL.filter((a) => a.category !== "salj")].map((a) => ({ ...a }));
   }
   return artiklar;
+}
+
+/** Ett nej i backendens form (p7.md "Formen på ett nej"): koden, meningen på svenska och engelska, och värdena. */
+function nej(status: number, kod: string, falt: Kodfalt = {}) {
+  const t = kodtext(kod, falt);
+  return json({ detail: { kod, code: kod, message: t.sv, meddelande: t.sv, message_en: t.en, ...falt } }, status);
+}
+
+/** Förloppet under en pågående hämtning, ur förhandsvisningens klocka: läser sidorna, sedan JavaScript och sist uttaget. */
+function stegaForlopp() {
+  if (skanning?.status !== "pagar") return;
+  const del = Math.min(1, (Date.now() - startVid) / Math.max(1, klarVid - startVid));
+  const sidtak = skanning.adresser?.length || 25;
+  if (del < 0.12) skanning = { ...skanning, forlopp: null };
+  else if (del < 0.55) skanning = { ...skanning, forlopp: { steg: "hamtar", sidtak, sidor: Math.max(1, Math.round(((del - 0.12) / 0.43) * Math.min(sidtak, 9))) } };
+  else if (del < 0.7 && !skanning.adresser?.length) skanning = { ...skanning, forlopp: { steg: "javascript", sidtak, sidor: Math.min(sidtak, 9) } };
+  else skanning = { ...skanning, forlopp: { steg: "tar_ut", sidtak, sidor: Math.min(sidtak, 9) } };
 }
 
 function forsta() {
   if (skanning != null || forslag.length || lage("skanning") === "ingen") return;
   const l = lage("skanning");
+  const profiler = ["support", "salj"];
   if (l === "pagar") {
-    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "pagar", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: null, startad_at: iso(0.02), klar_at: null };
-    klarVid = Date.now() + 12_000;
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "pagar", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: null, startad_at: iso(0.02), klar_at: null, profiler, adresser: [], forlopp: { steg: "hamtar", sidtak: 25, sidor: 4 } };
+    startVid = Date.now() - 4_000;
+    klarVid = Date.now() + 40_000;
     return;
   }
   if (l === "fel") {
-    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "onboarding", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Webbplatsen hittades inte.", startad_at: iso(2), klar_at: iso(2) };
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.", startad_at: iso(2), klar_at: iso(1.8), profiler, adresser: [], fel_kod: "tiden_ute" };
     return;
   }
-  skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "klar", startad_av: "onboarding", sidor: 14, lasbara_sidor: 12, forslag: 3, redan_fanns: 1, fel: null, startad_at: iso(26), klar_at: iso(25.9) };
-  forslag = FORSLAG_EXEMPEL.map((f) => ({ ...f }));
+  if (l === "sidfel") {
+    // En hämtning av en tillagd sida som föll (granskningen M3: utfallet står i källkortet på Säljfakta).
+    const adresser = ["https://exempelbolaget.test/kundcase/norrbygg"];
+    tillagda = [...adresser];
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.", startad_at: iso(0.3), klar_at: iso(0.25), profiler, adresser, fel_kod: "tiden_ute" };
+    forslag = [...FORSLAG_EXEMPEL.map((f) => ({ ...f }))];
+    return;
+  }
+  if (l === "startfel") {
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "onboarding", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Hämtningen av er webbplats kunde inte startas. Försök igen.", startad_at: iso(26), klar_at: iso(26), profiler, adresser: [], fel_kod: "start_fel" };
+    return;
+  }
+  const lista = artikellista();
+  if (l === "senare") {
+    const adresser = ["https://exempelbolaget.test/kundcase/norrbygg"];
+    tillagda = [...adresser];
+    hamtade[adresser[0]] = iso(0.4);
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "klar", startad_av: "kund", sidor: 1, lasbara_sidor: 1, forslag: 2, redan_fanns: 0, fel: null, startad_at: iso(0.45), klar_at: iso(0.4), profiler, adresser, utfall: utfallSenare(adresser) };
+    forslag = [...FORSLAG_EXEMPEL.map((f) => ({ ...f })), ...saljforslag(lista)];
+    return;
+  }
+  const utfall = utfallKlar(lage("js") === "oppet" ? "oppet" : "kredit_slut");
+  skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "klar", startad_av: "onboarding", sidor: 9, lasbara_sidor: 6, forslag: 3, redan_fanns: 1, fel: null, startad_at: iso(26), klar_at: iso(25.9), profiler, adresser: [], utfall };
+  forslag = [...FORSLAG_EXEMPEL.map((f) => ({ ...f })), ...saljforslag(lista)];
 }
 
 /** Rubriken som jämförelsenyckel, förenklad ur kb.titelnyckel: skiftläge och ordföljd räknas inte. */
@@ -308,13 +371,20 @@ export function svaraForetaget(url: URL, init?: RequestInit): Promise<Response> 
       });
       if (fel.length) return pydantisk(fel);
       const created = nya.map((a) =>
-        laggTillArtikel({ title: String(a.title), content: String(a.content), category: String(a.category ?? "ovrigt"), source_url: null, giltig_till: null })
+        laggTillArtikel({
+          title: String(a.title),
+          content: String(a.content),
+          category: String(a.category ?? "ovrigt"),
+          source_url: null,
+          giltig_till: null,
+          ...(a.slag ? { slag: String(a.slag), produkt: a.produkt ? String(a.produkt) : null, belagg: [], ursprung: null } : {})
+        })
       );
       return json({ created, embeddings: created.length, utan_vektor: 0 }, 201);
     }, 600);
   }
   const borttag = v.match(/^\/kb\/([^/]+)$/);
-  if (borttag && metod === "DELETE" && borttag[1] !== "forslag" && borttag[1] !== "skanna") {
+  if (borttag && metod === "DELETE" && borttag[1] !== "forslag" && borttag[1] !== "skanna" && borttag[1] !== "kallor") {
     return vanta(() => {
       const id = decodeURIComponent(borttag[1]);
       const lista = artikellista();
@@ -327,6 +397,15 @@ export function svaraForetaget(url: URL, init?: RequestInit): Promise<Response> 
   if (v === "/kb/forslag" && metod === "GET") {
     forsta();
     return vanta(() => {
+      stegaForlopp();
+      if (skanning?.status === "pagar" && Date.now() >= klarVid && skanning.adresser?.length) {
+        // Lägg till sida eller Hämta om: bara de sidorna, och säljfakta som förslag.
+        const adresser = skanning.adresser;
+        for (const a of adresser) hamtade[a] = new Date().toISOString();
+        const nya = saljforslag(artikellista()).filter((f) => !forslag.some((x) => x.title === f.title && x.slag === f.slag));
+        forslag = [...forslag, ...nya];
+        skanning = { ...skanning, status: "klar", forlopp: null, sidor: adresser.length, lasbara_sidor: adresser.length, forslag: nya.length, redan_fanns: 0, klar_at: new Date().toISOString(), utfall: utfallSenare(adresser) };
+      }
       if (skanning?.status === "pagar" && Date.now() >= klarVid) {
         const nya: Forslag[] = [
           {
@@ -353,7 +432,8 @@ export function svaraForetaget(url: URL, init?: RequestInit): Promise<Response> 
         const befintliga = new Set([...artikellista().filter((a) => !a.is_placeholder).map((a) => nyckel(a.title)), ...forslag.map((f) => nyckel(f.title))]);
         const kvar = nya.filter((f) => !befintliga.has(nyckel(f.title)));
         forslag = [...forslag, ...kvar];
-        skanning = { ...skanning, status: "klar", sidor: 9, lasbara_sidor: 8, forslag: kvar.length, redan_fanns: nya.length - kvar.length, klar_at: new Date().toISOString() };
+        const utfall = utfallKlar(lage("js") === "oppet" ? "oppet" : "kredit_slut");
+        skanning = { ...skanning, status: "klar", forlopp: null, sidor: 9, lasbara_sidor: 8, forslag: kvar.length, redan_fanns: nya.length - kvar.length, klar_at: new Date().toISOString(), utfall: { ...utfall, salj: utfall.salj ? { ...utfall.salj, direkt: false, tillagda: 0, forslag: 0 } : null } };
       }
       return json({ skanning, forslag });
     });
@@ -361,26 +441,91 @@ export function svaraForetaget(url: URL, init?: RequestInit): Promise<Response> 
   if (v === "/kb/skanna" && metod === "POST") {
     return vanta(() => {
       const ra = String(kropp.webbplats ?? "").trim();
-      const neka = (detalj: string, adress: string) => {
-        skanning = { id: nyttId("s1000000"), webbplats: adress, status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: detalj, startad_at: new Date().toISOString(), klar_at: new Date().toISOString() };
-        return json({ detail: detalj }, 422);
+      const profiler = Array.isArray(kropp.profiler) ? (kropp.profiler as string[]) : ["support"];
+      const adresserIn = Array.isArray(kropp.adresser) ? (kropp.adresser as unknown[]).map((a) => String(a).trim()).filter(Boolean) : [];
+      const neka = (kod: string, adress: string, falt: Kodfalt = {}) => {
+        const t = kodtext(kod, falt);
+        skanning = { id: nyttId("s1000000"), webbplats: adress, status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: t.sv, startad_at: new Date().toISOString(), klar_at: new Date().toISOString(), profiler, adresser: [], fel_kod: kod };
+        return nej(422, kod, falt);
       };
-      if (ra.length < 4) return pydantisk([{ loc: ["webbplats"], type: "string_too_short", msg: "String should have at least 4 characters" }]);
+      // Demonyckeln får inte säljprofilen, enskilda sidor eller Hämta om (p7.md, 403 `demo`).
+      if (lage("skanna") === "demo" && (profiler.includes("salj") || adresserIn.length || kropp.hamta_om)) return nej(403, "demo");
+      if (lage("skanna") === "pagar" || skanning?.status === "pagar") {
+        forsta();
+        return json({ job_id: null, status: "pagar", kod: "pagar", webbplats: skanning?.webbplats ?? "https://exempelbolaget.test", skanning }, 202);
+      }
+      if (adresserIn.length) {
+        // Lägg till sida och Hämta om: bara sidorna, på kundens egen webbplats.
+        if (adresserIn.length > ADRESSER_TAK) return pydantisk([{ loc: ["adresser"], type: "too_long", msg: `List should have at most ${ADRESSER_TAK} items` }]);
+        const egen = "exempelbolaget.test";
+        const godkanda: string[] = [];
+        for (const a of adresserIn) {
+          const full = /^https?:\/\//.test(a) ? a : `https://${a}`;
+          let vard = "";
+          try {
+            vard = new URL(full).hostname;
+          } catch {
+            return nej(422, "sida_olaslig", { adress: a });
+          }
+          if (!vard.includes(".")) return nej(422, "sida_olaslig", { adress: a });
+          if (vard.replace(/^www\./, "") !== egen) return nej(422, "sida_annan_webbplats", { adress: a, vard: egen });
+          if (/\/finns-inte|404/.test(full)) return nej(422, "sida_hittades_inte", { adress: a });
+          godkanda.push(full.replace(/\/$/, ""));
+        }
+        if (!kropp.hamta_om) tillagda = [...new Set([...godkanda, ...tillagda])].slice(0, 10);
+        skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "pagar", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: null, startad_at: new Date().toISOString(), klar_at: null, profiler, adresser: godkanda, forlopp: null };
+        startVid = Date.now();
+        klarVid = Date.now() + 9_000;
+        return json({ job_id: nyttId("j1000000"), status: "queued", webbplats: skanning.webbplats, skanning, profiler, adresser: godkanda, direkt: false }, 202);
+      }
+      if (ra.length < 4) return nej(422, "webbplats_saknas");
       const adress = /^https?:\/\//.test(ra) ? ra : `https://${ra}`;
       let vard = "";
       try {
         vard = new URL(adress).hostname;
       } catch {
-        return neka("Adressen går inte att läsa.", ra);
+        return neka("adress_olaslig", ra);
       }
-      if (!vard.includes(".")) return neka("Adressen går inte att läsa.", ra);
-      if (/(^|\.)(exempel|example)\.(se|com)$|allabolag|merinfo|blocket|hitta\.se/.test(vard)) {
-        return neka("Ange er egen webbplats. Register, annonsplattformar och exempeldomäner skannas inte.", `https://${vard}`);
+      if (!vard.includes(".")) return neka("adress_olaslig", ra);
+      if (/(^|\.)(exempel|example)\.(se|com)$|allabolag|merinfo|blocket|hitta\.se/.test(vard)) return neka("inte_egen_webbplats", `https://${vard}`, { vard });
+      skanning = { id: nyttId("s1000000"), webbplats: `https://${vard}`, status: "pagar", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: null, startad_at: new Date().toISOString(), klar_at: null, profiler, adresser: [], forlopp: null };
+      startVid = Date.now();
+      klarVid = Date.now() + 20_000;
+      return json({ job_id: nyttId("j1000000"), status: "queued", webbplats: skanning.webbplats, skanning, profiler, adresser: [], direkt: false }, 202);
+    }, 500);
+  }
+  if (v === "/kb/salj/luckor" && metod === "GET") {
+    forsta();
+    return vanta(() => json(luckor(artikellista(), forslag)));
+  }
+  if (v === "/kb/kallor" && metod === "GET") {
+    forsta();
+    return vanta(() => json(kallor(artikellista(), forslag, tillagda, hamtade)));
+  }
+  if (v === "/kb/salj/produkt" && metod === "POST") {
+    return vanta(() => {
+      const fran = String(kropp.fran ?? "").trim();
+      const till = kropp.till == null || String(kropp.till).trim() === "" ? null : String(kropp.till).trim();
+      if (!fran) return pydantisk([{ loc: ["fran"], type: "string_too_short", msg: "String should have at least 1 character" }]);
+      const lista = artikellista();
+      const svar: Flyttsvar = { fran, till, flyttade: 0, forslag: 0, krockar: [] };
+      for (const a of lista) {
+        if (a.category !== "salj" || a.produkt !== fran) continue;
+        const krock = a.ursprung === "webbplats" ? lista.find((x) => x !== a && x.category === "salj" && (x.produkt ?? null) === till && x.slag === a.slag && x.ursprung === "webbplats") : null;
+        if (krock) {
+          svar.krockar.push({ artikel_id: a.id, title: a.title, slag: a.slag ?? undefined, kod: "slag_finns" });
+          continue;
+        }
+        a.produkt = till;
+        svar.flyttade++;
       }
-      if (skanning?.status === "pagar") return json({ job_id: null, status: "pagar", webbplats: skanning.webbplats, skanning }, 202);
-      skanning = { id: nyttId("s1000000"), webbplats: `https://${vard}`, status: "pagar", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: null, startad_at: new Date().toISOString(), klar_at: null };
-      klarVid = Date.now() + 12_000;
-      return json({ job_id: nyttId("j1000000"), status: "queued", webbplats: skanning.webbplats, skanning }, 202);
+      for (const f of forslag) {
+        if (f.produkt !== fran) continue;
+        f.produkt = till;
+        svar.forslag++;
+      }
+      artiklar = [...lista];
+      return json(svar);
     }, 500);
   }
   if (v === "/kb/forslag/beslut" && metod === "POST") {
@@ -398,11 +543,25 @@ export function svaraForetaget(url: URL, init?: RequestInit): Promise<Response> 
           avvisade.push(id);
           continue;
         }
+        if (f.ersatter_artikel_id) {
+          artiklar = artikellista().map((a) =>
+            a.id === f.ersatter_artikel_id ? { ...a, content: f.content, belagg: f.belagg ?? a.belagg, ursprung: "forslag" as const, uppdaterad_at: new Date().toISOString() } : a
+          );
+          tillagda.push(id);
+          continue;
+        }
         if (artikellista().some((a) => !a.is_placeholder && nyckel(a.title) === nyckel(f.title))) {
           fannsRedan.push(id);
           continue;
         }
-        laggTillArtikel({ title: f.title, content: f.content, category: f.category, source_url: f.source_url, giltig_till: null });
+        laggTillArtikel({
+          title: f.title,
+          content: f.content,
+          category: f.category,
+          source_url: f.source_url,
+          giltig_till: null,
+          ...(f.slag ? { slag: f.slag, produkt: f.produkt ?? null, belagg: f.belagg ?? [], ursprung: "forslag" as const } : {})
+        });
         tillagda.push(id);
       }
       return json({ tillagda, avvisade, fanns_redan: fannsRedan });

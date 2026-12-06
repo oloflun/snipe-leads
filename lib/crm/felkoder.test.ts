@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { INTE_TESTKUND_TEXT, TESTLAGEKODER, TESTLAGE_TEXT, testlagekod, testlagetext } from "./felkoder.ts";
+import { INTE_TESTKUND_TEXT, TESTLAGEKODER, TESTLAGE_TEXT, detaljpar, testlagekod, testlagetext } from "./felkoder.ts";
 
 // Testlägets koder (docs/crm/TESTLAGE.md § 2.4): ett stoppat anrop förklarar sig alltid, på båda språken.
 
@@ -59,4 +59,16 @@ test("saknade eller trasiga tal ger kontraktets", () => {
   assert.match(testlagetext({ kod: "testlage_dagstak" })!.sv, /10 körningar/);
   assert.match(testlagetext({ kod: "testlage_max", grans: "fem" })!.sv, /högst 5 leads/);
   assert.match(testlagetext({ kod: "testlage_max", slag: "lista", grans: -1 })!.sv, /högst 25 rader/);
+});
+
+test("felets text på båda språken läses ur detail, med message_en före message", () => {
+  // Leadsvägarnas form: message är svensk, message_en engelsk.
+  assert.deepEqual(detaljpar({ kod: "krav", message: "Ni har inte valt.", meddelande: "Ni har inte valt.", message_en: "You have not chosen." }), {
+    sv: "Ni har inte valt.",
+    en: "You have not chosen."
+  });
+  // Proxyns och CRM-API:ts form: message är engelsk och message_en saknas.
+  assert.deepEqual(detaljpar({ code: "impersonation_no_send", message: "No email is sent.", meddelande: "Inget mejl skickas." }), { sv: "Inget mejl skickas.", en: "No email is sent." });
+  // Utan båda språken finns inget par: anroparen faller tillbaka på sin vanliga tolkning.
+  for (const d of [null, "text", [], {}, { message: "bara en" }, { meddelande: "bara sv" }, { meddelande: 1, message: 2 }]) assert.equal(detaljpar(d), null);
 });

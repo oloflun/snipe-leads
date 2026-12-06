@@ -104,9 +104,9 @@ export function Kommandopalett({
   // Bolagssöket bland leads finns där Leads finns (produkten Leads).
   const harLeads = poster.some((p) => p.nyckel === "leads/alla");
   // Importera lista hör till tillägget Leadslistor (ListorVy visar annars tillvalet): bara med tillägget, eller i demon.
-  const { addons, isDemo, vy, products, isPlatformAdmin } = useDashboard();
+  const { addons, isDemo, vy, products, isPlatformAdmin, roll } = useDashboard();
   // Inställningarnas sektioner (steg 5.1): samma som skalets undermeny visar, ur registret.
-  const sektioner = useMemo(() => synligaSektioner({ products, addons, isPlatformAdmin, vy }), [products, addons, isPlatformAdmin, vy]);
+  const sektioner = useMemo(() => synligaSektioner({ products, addons, isPlatformAdmin, vy, roll }), [products, addons, isPlatformAdmin, vy, roll]);
   const harListor = poster.some((p) => p.nyckel === "leads/listor") && (addons.includes("leadlists") || isDemo || vy === "demo");
 
   // Ctrl K överallt och Cmd K på Mac. Den första träffen vinner, så inget körs två gånger.

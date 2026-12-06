@@ -36,6 +36,7 @@ from .schemas import (
     PlattformsarendeSvarRequest,
     PlattformsarendeUtslagRequest,
 )
+from .. import omfang
 
 router = APIRouter()
 logger = logging.getLogger("snajp-support.plattformsarenden")
@@ -131,6 +132,18 @@ def _ar_demoforfragan(arende: dict[str, Any]) -> bool:
     return ar_demoforfragan(arende)
 
 
+def _ar_stoppat_utskick(arende: dict[str, Any]) -> bool:
+    from ..leads.stoppat_utskick import ar_stoppat_utskick
+
+    return ar_stoppat_utskick(arende)
+
+
+def _stoppvy(arende: dict[str, Any]) -> dict[str, Any] | None:
+    from ..leads.stoppat_utskick import stoppvy
+
+    return stoppvy(arende)
+
+
 def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
@@ -152,10 +165,18 @@ def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) ->
             "har_bild": bool(arende.get("har_bild")),
             # Lägesbilden (migration 180): paket, tillägg, roll och sidans val när
             # felet rapporterades. Bara uppräkningar; kunden ser den inte i sin vy.
-            "lage": arende.get("lage"),
+            # Ett stoppat utskick har ingen lägesbild: där bär `lage` räknarna,
+            # som står i `stopp`.
+            "lage": None if _ar_stoppat_utskick(arende) else arende.get("lage"),
             # En demoförfrågan från /boka-demo (app/demoforfragan.py), inte en felrapport:
             # adminytan räknar den för sig och stänger den utan meddelande till någon kund.
             "demoforfragan": _ar_demoforfragan(arende),
+            # Ett stoppat utskick (planen 2026-12-04, P4): systemets anmälan att kunden
+            # fastnat på ett krav. Adminytan visar det under Stoppade utskick.
+            "stoppat_utskick": _ar_stoppat_utskick(arende),
+            # Kravet med beredskapens rubrik och räknarna (stopp, dygn, första och
+            # senaste dagen), granskningen 2026-12-06. None för andra ärenden.
+            "stopp": _stoppvy(arende),
             "handelser": [
                 {
                     "tid": h["tid"],
@@ -236,7 +257,7 @@ async def skapa_arende(
     falt = payload.model_dump()
     falt["bild"] = _validera_bild(payload.bild)
     arende = await request.app.state.storage.skapa_plattformsarende(falt)
-    uppgift = asyncio.create_task(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"]))
+    uppgift = asyncio.create_task(omfang.bakgrund(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"])))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)
     return {
