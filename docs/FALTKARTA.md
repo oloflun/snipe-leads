@@ -57,6 +57,9 @@ ett svar som inte är modellens omskrivning.
 | Kunskapsbas | `/settings/kunskapsbas` | `ss_knowledge_base` | `storage.search_kb` | user, **enda faktakällan** |
 | Kunskapsbas, säljfakta | `/settings/kunskapsbas`, kategorin Erbjudande och säljfakta | `ss_knowledge_base` category=`salj` (migration 153) | `leads/context_pack.py:_kb_salj` (leads), dessutom `storage.search_kb` som alla artiklar | user, i kontextpaketet under "Kundens egna fakta ur kunskapsbasen", **inte** inramad |
 | Förslag till kunskapsbasen | `/settings/kunskapsbas` (skanningen) · Hjälprutan (ur samtalet) | `ss_kb_forslag`, med `kalla` (`skanning`/`chatt`/`agent`), `kalla_ref` och `skapad_av` (migration 157) | ingen agent: bara kundens beslut lägger till en artikel (INV-LEARN-001) | når **aldrig** prompten |
+| Produktens instruktion och länkar | Leads › Produkter › produkten, fliken Översikt (`PUT /api/leads/produkter/{id}`) | `leads_produkter.instruktion`, `.lankar` (migration 195) | `leads/upplagg.py:produktblock` i utkaststeget | user, wrappad |
+| Produktens namn och nytta | samma | `leads_produkter.namn`, `.nytta`, speglade till `agent_configs.settings.produkter` (`leads/produkter.py:spegla`) | `leads_research_v2.las_produkter` som före produkttabellen (research, val av produkt, erbjudandet) | user |
+| Eget mejlupplägg, instruktion och förebild | Leads › Produkter › produkten, fliken Mejl (`POST /api/leads/produkter/{id}/upplagg`, `PUT /api/leads/upplagg/{id}`) | `leads_upplagg.falt.instruktion`, `.forebild` | `leads/upplagg.py:block` i utkaststeget och humanizern | user, wrappad, sist i blocket (INV-LEADS-UPPLAGG-001). Uppläggets namn når aldrig prompten |
 | Tonläge | `/admin/kunder/<id>` | `agent_configs.tone` | `agent/support_agent.py` | user (ärendekontext) |
 | Kanalton (default) | — (seed) | `ss_channel_configs.tone` | samma | user (ärendekontext) |
 
@@ -88,6 +91,10 @@ missförstånd — man ändrar dem och letar sedan efter en skillnad i texten.
 | Fält | Yta | Lagras i | Vad det gör |
 |---|---|---|---|
 | Autonominivå | `/settings/leads` | `agent_configs.settings.autonomy` | `draft` / `first_contact` / `meeting` — om ett utkast får skickas utan människa (`leads/autonomy.py`) |
+| Produktens målgrupp | Leads › Produkter › produkten, fliken Målgrupp | `leads_produkter.malgrupp` (segment och offentlig sektor), speglade tillsammans till `agent_configs.settings.segment` och `.offentlig_sektor` | en körning för produkten (`LeadRunRequest.produkt_id`) får segmenten som körningens branscher när den som startar inte angett egna; Iris-profilen läser den speglade listan. Sökprofilen är fortfarande en per kund |
+| Mejluppläggens fasta val | Leads › Produkter › produkten, fliken Mejl | `leads_upplagg.falt` (längd, öppning, delar, avslut, ämnesrad), `.bas`, `.last`, `.standard` | vilken text vi skriver i uppläggets block och vad grinden prövar (ordtak, avslut, ämnesrad: `upplagg.grindregler`). A och B är låsta rader per produkt och skrivs av `utkaststruktur.py` och `erbjudanden.py` som förut. Vilket upplägg ett utkast får avgör `upplagg.for_trad`: uttryckligt val, trådens tidigare, produktens test, produktens standard, annars A |
+| Testet av upplägg | Leads › Produkter › produkten, fliken Mejl (Starta ett test) | `leads_tester` (armar, vikter, status) | vilket upplägg och erbjudande ett nytt lead får (`erbjudanden.tilldela`, saltad med testets id); sparas på tråden som `upplagg_id`, `test_id`, `test_arm` och mäts per arm |
+| Upplägg i automatiska körningar | Iris inställningar › Automation (Låt produkten avgöra) | `agent_configs.settings.automation.struktur` (`produkt`, `a`, `b`) | `produkt` (standard) låter produkten avgöra; ett äldre A- eller B-val gäller för autopiloten och för bolag som flyttas till eller prövas mot Iris igen tills kunden släpper det |
 | ICP (målgrupp) | `/settings/leads` | `agent_configs.settings.icp` | urvalet av prospekt (`leads/icp.py`). SOUL styr ton, ICP styr urval |
 | Fackregler | `/settings/regler` | `ss_category_rules` | `auto` / `draft` / `escalate` per fack (`api/rules.py`) |
 | Ärendetaxonomi | — | `agent_configs.taxonomy` | vilka fack som är giltiga; hamnar även i ärendekontexten |
