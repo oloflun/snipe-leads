@@ -205,3 +205,90 @@ async def test_produktens_korningar_listas_per_kund():
             # En annan kund ser varken produkten eller körningarna.
             assert (await client.get(f"/api/leads/produkter/{golv['id']}/korningar", headers=b)).status_code == 404
             assert (await client.get("/api/leads/produkter/inte-ett-id/korningar", headers=a)).status_code == 404
+
+
+class _Jobb:
+    async def create(self, **_kw):
+        return str(uuid.uuid4())
+
+    async def start(self, *_a, **_kw):
+        return None
+
+
+class _State:
+    def __init__(self, storage):
+        self.storage = storage
+        self.jobs = _Jobb()
+        self.leadsstrom = None
+
+
+@pytest.mark.anyio
+async def test_ett_utkast_utan_angiven_struktur_lamnar_valet_till_produkten(monkeypatch):
+    """Granskningen av P6 (S1): `_lagg_prospektjobb` hade kvar standardvärdet "a".
+    Inkorgsleadens automatiska utkast (email_pipeline/processor.py) anger ingen
+    struktur och fick då ett UTTRYCKLIGT A, som går före produktens test och
+    standardupplägg i upplagg.for_trad."""
+    from app.storage.memory import MemoryStorage
+
+    storage = MemoryStorage()
+    tid = str(uuid.uuid4())
+    storage.tenants[tid] = {"id": tid, "name": "Prov AB", "slug": f"prov-{tid[:8]}"}
+    prospekt = await storage.create_prospect(tid, company_name="Exempelbolaget AB", contact_email="info@exempel.test")
+    sedda: list = []
+
+    async def _spion(_state, _job_id, _tenant, *, prospect_id, scope, overrides=None, is_test=False, batch_id=None, **kw):
+        sedda.append(kw.get("struktur", "saknas"))
+
+    async def _jobbstatus(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(leads_api, "_run_batch_prospect", _spion)
+    monkeypatch.setattr(storage, "set_leads_job_status", _jobbstatus, raising=False)
+    # Samma anrop som email_pipeline/processor.py gör för ett inkorgslead.
+    await leads_api._lagg_prospektjobb(
+        _State(storage), {"tenant_id": tid, "tenant_name": "Prov AB"}, [prospekt],
+        scope="research_and_draft", overrides=None, is_test=False, limit=1,
+    )
+    await asyncio.sleep(0.05)
+    assert sedda == [None]
+
+
+def test_inga_standardvarden_valjer_a_at_produkten():
+    """Granskningen av P6 (S1): samma standardvärde i barnjobbet, utkastkedjan
+    och autopilotens start. None betyder att produkten avgör."""
+    import inspect
+
+    from app.agent.leads_research_v2 import run_outreach_draft_v2
+    from app.leads import autopilot
+
+    for fn in (leads_api._lagg_prospektjobb, leads_api._run_batch_prospect, run_outreach_draft_v2, autopilot._starta):
+        assert inspect.signature(fn).parameters["struktur"].default is None, fn.__qualname__
+
+
+@pytest.mark.anyio
+async def test_korningen_bar_produktens_namn_till_listan(live_llm, monkeypatch):
+    """Granskningen av P6 (S5): körningslistan visade produktens namn bara medan
+    körningen stod som köad, ur webbläsarens lokala start. Motortillståndet bär
+    nu namnet, så att det syns i Pågår och efter en omladdning."""
+
+    async def _fyll_pa(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(leads_api, "_fyll_pa", _fyll_pa)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        async with _client() as client:
+            svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Namn {uuid.uuid4().hex[:6]}"})
+            kund, tid = {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+            golv = await produkter.skapa(storage, tid, namn="Golvläggning", nytta="Nya golv.")
+            job_id = await app.state.jobs.create(tenant_id=tid, status="queued")
+            await leads_api._run_batch(app.state, {
+                "kind": "batch", "job_id": job_id, "tenant_id": tid, "tenant_name": "Namn AB",
+                "scope": "research_and_draft", "overrides": {"industries": ["Bygg"]}, "is_test": True, "limit": 2,
+                "company_names": [], "struktur": None, "produkt_id": golv["id"],
+            })
+            rader = (await client.get("/api/leads/korningar", headers=kund)).json()["korningar"]
+            under = (await client.get(f"/api/leads/produkter/{golv['id']}/korningar", headers=kund)).json()["korningar"]
+    rad = next(r for r in rader if r["job_id"] == job_id)
+    assert rad["korning"]["produkt_id"] == golv["id"] and rad["korning"]["produkt_namn"] == "Golvläggning"
+    assert under[0]["korning"]["produkt_namn"] == "Golvläggning"

@@ -162,3 +162,75 @@ async def test_for_kunden_raknar_tradarna_i_testet_och_behaller_arkiverade_namn(
     await storage.uppdatera_upplagg(TID, eget["id"], arkiverad=True)
     efter = await upplaggstest.for_kunden(storage, TID, await storage.hamta_test(TID, test["id"]))
     assert efter["status"] == "avslutat" and efter["avslutat"] and efter["armar"][1]["namn"] == "Kort"
+
+
+@pytest.mark.anyio
+async def test_en_arm_med_erbjudande_maste_ha_ett_upplagg_som_bar_det():
+    """Granskningen av P6 (S3): ett eget upplägg med delen Erbjudande avslagen
+    skriver inget erbjudande, så armarna (X, erbjudande) och (X, inget) skrev samma
+    mejl och testet mätte slumpen."""
+    from app.leads import upplagg
+
+    storage, golv, a, b, eget = await _miljo()
+    falt = upplagg.validera_falt({
+        "delar": [{"del": d, "pa": d not in ("erbjudande", "bevis")} for d in upplagg.DELAR],
+    })
+    utan = await storage.skapa_upplagg(TID, produkt_id=golv["id"], namn="Utan erbjudande", falt=falt)
+    assert not upplagg.fran_rad(utan)._pa("erbjudande")
+    nyckel = next(iter(erbjudanden.katalog()))
+    await storage.set_agent_settings(TID, agent_type="leads", settings={
+        **await storage.get_agent_settings(TID, agent_type="leads"),
+        "erbjudanden": {"villkor": {nyckel: {"Golv": "Fem leads utan kostnad."}}},
+    })
+    assert await _fel(storage, golv, [{"upplagg_id": utan["id"], "erbjudande": nyckel}, {"upplagg_id": utan["id"]}]) == "erbjudande_utan_del"
+    assert await _fel(storage, golv, [{"upplagg_id": utan["id"], "erbjudande": nyckel}, {"upplagg_id": a["id"]}]) == "erbjudande_utan_del"
+    # Utan erbjudande går upplägget bra, och A och B bär alltid sitt erbjudande.
+    armar = await upplaggstest.validera_armar(
+        storage, TID, golv, [{"upplagg_id": utan["id"]}, {"upplagg_id": a["id"], "erbjudande": nyckel}, {"upplagg_id": b["id"], "erbjudande": nyckel}]
+    )
+    assert [arm["erbjudande"] for arm in armar] == [None, nyckel, nyckel]
+
+
+@pytest.mark.anyio
+async def test_ett_mote_raknas_for_traden_och_efter_forsta_utskicket_och_bara_i_testet():
+    """Granskningen av P6 (S2): ett möte i lead_moten räknas bara för tråden det
+    bokades i och efter trådens första utskick, och bara i produkttestets mätning.
+    Mätningen av erbjudanden och A/B är den den var före P6."""
+    import uuid
+    from datetime import datetime, timedelta, timezone
+
+    storage, golv, a, b, eget = await _miljo()
+    test = await storage.skapa_test(TID, produkt_id=golv["id"], armar=[
+        {"nyckel": "arm1", "upplagg_id": a["id"], "erbjudande": None, "vikt": 1},
+        {"nyckel": "arm2", "upplagg_id": eget["id"], "erbjudande": None, "vikt": 1},
+    ])
+    nu = datetime.now(timezone.utc)
+
+    async def _trad(arm: str, skickat: datetime) -> dict:
+        prospekt = await storage.create_prospect(TID, company_name=f"Bolag {uuid.uuid4().hex[:6]}", contact_email="kim@exempel.test")
+        trad = await storage.ensure_outreach_thread(TID, prospect_id=prospekt["id"])
+        await storage.satt_trad_struktur(TID, trad["id"], "a")
+        await storage.satt_trad_upplagg(TID, trad["id"], upplagg_id=a["id"], test_id=test["id"], test_arm=arm)
+        storage.outreach_messages.setdefault(TID, []).append({
+            "id": str(uuid.uuid4()), "tenant_id": TID, "thread_id": trad["id"], "direction": "outbound",
+            "sent_at": skickat, "created_at": skickat,
+        })
+        return trad
+
+    def _mote(trad: dict | None, prospect_id: str, nar: datetime) -> None:
+        storage.lead_moten.append({
+            "id": str(uuid.uuid4()), "tenant_id": TID, "prospect_id": prospect_id,
+            "thread_id": trad["id"] if trad else None, "lage": "bekraftad", "created_at": nar, "start_at": nar,
+        })
+
+    efter = await _trad("arm1", nu - timedelta(days=5))
+    _mote(efter, efter["prospect_id"], nu - timedelta(days=1))          # räknas
+    fore = await _trad("arm1", nu - timedelta(days=5))
+    _mote(fore, fore["prospect_id"], nu - timedelta(days=30))           # före mejlet
+    annan = await _trad("arm2", nu - timedelta(days=5))
+    _mote(None, annan["prospect_id"], nu - timedelta(days=1))           # inte trådens
+
+    armar = {r["nyckel"]: r for r in await storage.testarm_utfall(TID, test["id"])}
+    assert (armar["arm1"]["skickade"], armar["arm1"]["moten"]) == (2, 1)
+    assert (armar["arm2"]["skickade"], armar["arm2"]["moten"]) == (1, 0)
+    assert all(r["moten"] == 0 for r in await storage.struktur_utfall(TID))

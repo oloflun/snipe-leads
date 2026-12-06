@@ -231,7 +231,7 @@ async def lage(
 
 
 async def _starta(
-    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str | None = "a", nu: datetime | None = None
+    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str | None = None, nu: datetime | None = None
 ) -> str:
     """Samma väg som POST /api/leads/runs/batch, märkt `autopilot`."""
     from ..api.leads import _run_batch

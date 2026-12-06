@@ -1113,7 +1113,7 @@ async def run_outreach_draft_v2(
     research_summary: str = "",
     research_evidence: tuple[str, ...] = (),
     is_test: bool = False,
-    struktur: str | None = "a",
+    struktur: str | None = None,
     torr_prospekt: str | None = None,
 ) -> dict[str, Any]:
     """Fas C i TVÅ skill-steg (kombinerat skapa/skärp/granska + humanizer),

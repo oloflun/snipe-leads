@@ -1479,6 +1479,7 @@ class Storage(Protocol):
         status: str | None = None,
         utom: str | None = None,
         sammandrag: bool = False,
+        produkt_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Tenantens körningar (liggarens batch- och listrader), nyast
         först: job_id, status, scope, is_test, created_at, updated_at,
@@ -1493,7 +1494,11 @@ class Storage(Protocol):
 
         `sammandrag=True` (körningslistan i vyerna): dessutom utan `tratt` och
         `jobs`, med `tratt_antal` och `jobs_antal` i stället
-        (app/leads/listvy.py:korning_sammandrag)."""
+        (app/leads/listvy.py:korning_sammandrag).
+
+        `produkt_id` (planen P6): bara körningarna som beställts för den
+        produkten (`korning.produkt_id`), filtrerat i frågan så att en äldre
+        körning hittas också när de senaste hundra gäller annat."""
         ...
 
     async def list_andra_korningars_bolag(
@@ -1877,6 +1882,15 @@ class Storage(Protocol):
         värde, som `satt_trad_struktur`: ett omskrivet första mejl byter inte arm."""
         ...
 
+    async def byt_trad_upplagg(
+        self, tenant_id: str, thread_id: str, *, upplagg_id: str, struktur: str
+    ) -> None:
+        """Tråden lämnar testet (granskningen av P6, M2): ett uttryckligt val vid
+        Skriv om skriver mejlet i ett annat upplägg. Tråden får det uppläggets id
+        och struktur, och test_id och test_arm töms så att armen inte räknar den.
+        Skriver över, till skillnad från `satt_trad_upplagg`."""
+        ...
+
     async def satt_prospekt_produkt(
         self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
     ) -> None:
@@ -1963,6 +1977,15 @@ class Storage(Protocol):
         self, tenant_id: str, upplagg_id: str, **falt: Any
     ) -> dict[str, Any] | None:
         """Ändrar fälten i `UPPLAGGSFALT`. None när upplägget inte är kundens."""
+        ...
+
+    async def borja_upplaggsexempel(
+        self, tenant_id: str, upplagg_id: str, exempel: dict[str, Any], *, pagar_sedan: datetime
+    ) -> bool:
+        """Sätter ett pågående prov (Visa exempel) i en villkorad skrivning:
+        bara när upplägget inte är arkiverat och inget prov pågår, eller det
+        pågående startade före `pagar_sedan` (avbrutet). False när ett annat
+        prov hann före (granskningen av P6: två snabba klick gav två körningar)."""
         ...
 
     async def satt_standardupplagg(

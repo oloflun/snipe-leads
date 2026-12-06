@@ -135,3 +135,26 @@ async def test_felkoder_isolering_demonyckel_och_kundbesok():
             await client.put(f"/api/leads/tester/{test['id']}", headers=kund, json={"status": "avslutat"})
             assert (await client.delete(f"/api/leads/produkter/{golv['id']}", headers=kund)).status_code == 200
             assert (await client.post(vag, headers=kund, json=tva)).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_utkastet_sager_om_traden_star_i_ett_test():
+    """Granskningen av P6 (M2): panelen vid Skriv om säger "Tråden lämnar testet"
+    före ett uttryckligt A eller B, och läser det ur `i_test` i utkastets svar."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        async with _client() as client:
+            svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Testkund {uuid.uuid4().hex[:6]}"})
+            kund, tid = {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+            golv, a, b, eget = await _produkt(client, kund)
+            test = (await client.post(f"/api/leads/produkter/{golv['id']}/test", headers=kund, json={"armar": [
+                {"upplagg_id": a["id"]}, {"upplagg_id": eget["id"]},
+            ]})).json()
+            prospekt = await storage.create_prospect(tid, company_name="Exempelbolaget AB", contact_email="kim@exempel.test")
+            trad = await storage.ensure_outreach_thread(tid, prospect_id=prospekt["id"])
+            await storage.satt_trad_upplagg(tid, trad["id"], upplagg_id=eget["id"], test_id=test["id"], test_arm="arm2")
+            fore = (await client.get(f"/api/leads/prospects/{prospekt['id']}/utkast", headers=kund)).json()
+            assert fore["i_test"] is True
+            await client.put(f"/api/leads/tester/{test['id']}", headers=kund, json={"status": "avslutat"})
+            efter = (await client.get(f"/api/leads/prospects/{prospekt['id']}/utkast", headers=kund)).json()
+            assert efter["i_test"] is False

@@ -61,7 +61,14 @@ async def validera_armar(
 
     Två till fyra, vikt 1 till 10, uppläggen hör till produkten och är inte
     arkiverade, erbjudandet finns och har villkor för produkten, och ingen arm
-    står två gånger (två likadana armar mäter slumpen)."""
+    står två gånger (två likadana armar mäter slumpen).
+
+    En arm med erbjudande kräver ett upplägg som bär delen Erbjudande
+    (granskningen av P6, S3): ett eget upplägg där delen är avslagen skriver
+    inget erbjudande, så (X, erbjudande) och (X, inget) hade skrivit samma mejl.
+    A och B bär alltid sitt erbjudande."""
+    from .upplagg import fran_rad
+
     if not isinstance(armar, list) or not MIN_ARMAR <= len(armar) <= MAX_ARMAR:
         raise Testfel(
             "antal_armar",
@@ -88,6 +95,14 @@ async def validera_armar(
                 "erbjudande_saknas",
                 "Erbjudandet saknar villkor för produkten. Fyll i villkoren under Erbjudanden först.",
                 "The offer has no terms for the product. Fill in the terms under Offers first.",
+            )
+        if erbjudande is not None and fran_rad(egna[upplagg_id]).eget and not fran_rad(egna[upplagg_id])._pa("erbjudande"):
+            raise Testfel(
+                "erbjudande_utan_del",
+                "Upplägget har delen Erbjudande avslagen, så armens erbjudande hamnar aldrig i mejlet. "
+                "Slå på delen i upplägget eller ta bort erbjudandet från armen.",
+                "The format has the Offer part turned off, so the arm's offer never reaches the email. "
+                "Turn the part on in the format or remove the offer from the arm.",
             )
         if (upplagg_id, erbjudande) in sedda:
             raise Testfel(

@@ -132,6 +132,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _tidpunkt(v: Any) -> datetime:
+    """En tidsstämpel som datetime, vare sig raden bär den som datetime eller ISO-text."""
+    t = v if isinstance(v, datetime) else datetime.fromisoformat(str(v))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 #: Statusarna app/leads/svar.py sätter (källa 'kod') när ett svar kommit in;
 #: autosvar ändrar ingen status. Samma lista som i PostgresStorage.erbjudande_utfall.
 SVARSSTATUS = ("replied", "meeting", "lost", "suppressed")
@@ -1411,16 +1417,19 @@ class MemoryStorage:
         "utkast", "skickade", "svar", "positiva", "moten", "ja", "nej", "kanske", "fragor", "klick", "besok",
     )
 
-    def _tradutfall(self, tenant_id: str, grupp) -> list[dict[str, Any]]:
+    def _tradutfall(self, tenant_id: str, grupp, *, med_motesregistret: bool = False) -> list[dict[str, Any]]:
         meddelanden = self.outreach_messages.get(tenant_id, [])
         logg = [r for r in self.prospect_status_logg if r["tenant_id"] == tenant_id]
         moten = {
             r["prospect_id"] for r in self.lead_samtal if r["tenant_id"] == tenant_id and r["utfall"] == "mote"
-        } | {
-            # Ett bokat möte i mötesregistret (migration 195, se base.py).
-            m["prospect_id"] for m in self.lead_moten
-            if m["tenant_id"] == tenant_id and m["lage"] in BOKADE_MOTESLAGEN
         }
+        # Ett bokat möte i mötesregistret (granskningen av P6, S2): bara i
+        # produkttestets mätning, bara trådens eget och bara efter trådens
+        # första utskick. Erbjudandenas och A/B:s mätning är den den var.
+        registret = [
+            m for m in self.lead_moten
+            if med_motesregistret and m["tenant_id"] == tenant_id and m["lage"] in BOKADE_MOTESLAGEN
+        ]
         lankar = {
             d["thread_id"]: d
             for d in self.demolankar.values()
@@ -1448,8 +1457,11 @@ class MemoryStorage:
             klass = thread.get("svarsklass") or (self._KLASS_UR_STATUS[ur_status[-1]] if ur_status else None)
             rad["svar"] += klass is not None
             rad["positiva"] += any(r["kalla"] == "kod" and r["till"] == "meeting" for r in egna)
+            forsta = min(_tidpunkt(m["sent_at"]) for m in ut if m.get("sent_at"))
             rad["moten"] += thread["prospect_id"] in moten or any(
                 r["till"] == "won" or (r["till"] == "meeting" and r["kalla"] == "manuell") for r in egna
+            ) or any(
+                m.get("thread_id") == thread["id"] and _tidpunkt(m["created_at"]) >= forsta for m in registret
             )
             rad["ja"] += klass == "positivt"
             rad["nej"] += klass in ("negativt", "avregistrering")
@@ -1508,6 +1520,13 @@ class MemoryStorage:
         if thread is not None and not thread.get("upplagg_id"):
             thread.update(upplagg_id=upplagg_id, test_id=test_id, test_arm=test_arm)
 
+    async def byt_trad_upplagg(
+        self, tenant_id: str, thread_id: str, *, upplagg_id: str, struktur: str
+    ) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is not None:
+            thread.update(upplagg_id=upplagg_id, struktur=struktur, test_id=None, test_arm=None)
+
     async def satt_prospekt_produkt(
         self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
     ) -> None:
@@ -1517,7 +1536,8 @@ class MemoryStorage:
 
     async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
         return self._tradutfall(
-            tenant_id, lambda t: t.get("test_arm") if t.get("test_id") == test_id else None
+            tenant_id, lambda t: t.get("test_arm") if t.get("test_id") == test_id else None,
+            med_motesregistret=True,
         )
 
     # -- Produkter, upplägg och test (migration 195) -------------------------
@@ -1671,6 +1691,24 @@ class MemoryStorage:
         if "namn" in falt:
             rad["namn"] = str(falt["namn"]).strip()
         return copy.deepcopy(rad)
+
+    async def borja_upplaggsexempel(
+        self, tenant_id: str, upplagg_id: str, exempel: dict[str, Any], *, pagar_sedan: datetime
+    ) -> bool:
+        # Ingen await mellan kollen och skrivningen: atomärt i händelseloopen.
+        rad = self._upplagg(tenant_id, upplagg_id)
+        if rad is None or rad["arkiverad"]:
+            return False
+        nu = rad.get("exempel") if isinstance(rad.get("exempel"), dict) else {}
+        if nu.get("status") == "pagar":
+            try:
+                startad = _tidpunkt(nu.get("startad_at"))
+            except (TypeError, ValueError):
+                startad = None
+            if startad is not None and startad >= pagar_sedan:
+                return False
+        rad.update(exempel=copy.deepcopy(exempel), updated_at=_now())
+        return True
 
     async def satt_standardupplagg(
         self, tenant_id: str, produkt_id: str, upplagg_id: str
@@ -3409,6 +3447,7 @@ class MemoryStorage:
         status: str | None = None,
         utom: str | None = None,
         sammandrag: bool = False,
+        produkt_id: str | None = None,
     ) -> list[dict[str, Any]]:
         from ..leads.listvy import korning_sammandrag
 
@@ -3417,6 +3456,10 @@ class MemoryStorage:
             if r["tenant_id"] == tenant_id and r["scope"] in ("batch", "lista")
             and (status is None or r["status"] == status)
             and (utom is None or r["job_id"] != utom)
+            and (
+                produkt_id is None
+                or (isinstance(r.get("korning"), dict) and str(r["korning"].get("produkt_id") or "") == produkt_id)
+            )
         ]
         # Senast insatta först INNAN sorteringen: sort() är stabil, så två
         # jobb med samma created_at (snabb maskin, samma millisekund) behåller

@@ -214,7 +214,9 @@ async def test_testarmens_utfall_raknar_bara_tradar_i_testet():
 
 
 async def test_ett_bokat_mote_raknas_i_utfallet():
-    """Mötesregistret (lead_moten) räknas bredvid samtalsutfallet och statusloggen."""
+    """Mötesregistret (lead_moten) räknas bredvid samtalsutfallet och statusloggen,
+    i testets mätning, för trådens eget möte efter första utskicket (granskningen
+    av P6, S2; tests/leads/test_upplaggstest.py prövar gränserna)."""
     storage = MemoryStorage()
     a, b = _ny_kund(storage), _ny_kund(storage)
     ids = await scenario(storage, a, b)
@@ -226,5 +228,8 @@ async def test_ett_bokat_mote_raknas_i_utfallet():
     )
     await storage.mark_outreach_message_sent(a, m["message"]["id"], "2026-12-05T10:00:00+00:00")
     assert (await storage.testarm_utfall(a, ids["test"]))[0]["moten"] == 0
-    storage.lead_moten.append({"id": "m1", "tenant_id": a, "prospect_id": p["id"], "lage": "bekraftad"})
+    storage.lead_moten.append({
+        "id": "m1", "tenant_id": a, "prospect_id": p["id"], "thread_id": t["id"], "lage": "bekraftad",
+        "created_at": "2026-12-05T11:00:00+00:00",
+    })
     assert (await storage.testarm_utfall(a, ids["test"]))[0]["moten"] == 1

@@ -1999,9 +1999,7 @@ class PostgresStorage:
             (exists (select 1 from lead_samtal s
                      where s.tenant_id = t.tenant_id and s.prospect_id = t.prospect_id
                        and s.utfall = 'mote')
-             or exists (select 1 from lead_moten lm
-                        where lm.tenant_id = t.tenant_id and lm.prospect_id = t.prospect_id
-                          and lm.lage in ('bekraftad', 'inbjuden', 'accepterad', 'genomford'))
+             {motesregistret}
              or exists (select 1 from prospect_status_logg l
                         where l.tenant_id = t.tenant_id and l.prospect_id = t.prospect_id
                           and l.created_at >= t.created_at
@@ -2034,14 +2032,30 @@ class PostgresStorage:
         group by {grupp}
     """
 
+    #: Ett bokat möte i mötesregistret (migration 195) räknas bara i
+    #: produkttestets mätning (testarm_utfall), bara trådens eget och bara
+    #: efter trådens första utskick (granskningen av P6, S2). Erbjudandenas och
+    #: A/B:s mätning är den den var före P6.
+    _MOTESREGISTRET = """
+             or exists (select 1 from lead_moten lm
+                        where lm.tenant_id = t.tenant_id and lm.thread_id = t.id
+                          and lm.lage in ('bekraftad', 'inbjuden', 'accepterad', 'genomford')
+                          and lm.created_at >= (select min(m.sent_at) from outreach_messages m
+                                                 where m.tenant_id = t.tenant_id and m.thread_id = t.id
+                                                   and m.direction = 'outbound' and m.sent_at is not null))"""
+
     async def erbjudande_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
-            records = await conn.fetch(self._TRADUTFALL.format(grupp="nyckel", filter=""), tenant_id)
+            records = await conn.fetch(
+                self._TRADUTFALL.format(grupp="nyckel", filter="", motesregistret=""), tenant_id
+            )
         return [_row(r) for r in records]
 
     async def struktur_utfall(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
-            records = await conn.fetch(self._TRADUTFALL.format(grupp="struktur", filter=""), tenant_id)
+            records = await conn.fetch(
+                self._TRADUTFALL.format(grupp="struktur", filter="", motesregistret=""), tenant_id
+            )
         return [_row(r) for r in records]
 
     async def markera_uppfoljningsstopp(
@@ -2114,6 +2128,19 @@ class PostgresStorage:
                 test_arm,
             )
 
+    async def byt_trad_upplagg(
+        self, tenant_id: str, thread_id: str, *, upplagg_id: str, struktur: str
+    ) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set upplagg_id = $3, struktur = $4, test_id = null, test_arm = null "
+                "where tenant_id = $1 and id = $2",
+                tenant_id,
+                thread_id,
+                upplagg_id,
+                struktur,
+            )
+
     async def satt_prospekt_produkt(
         self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
     ) -> None:
@@ -2130,7 +2157,11 @@ class PostgresStorage:
     async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                self._TRADUTFALL.format(grupp="test_arm", filter="and test_id = $2::uuid"), tenant_id, test_id
+                self._TRADUTFALL.format(
+                    grupp="test_arm", filter="and test_id = $2::uuid", motesregistret=self._MOTESREGISTRET
+                ),
+                tenant_id,
+                test_id,
             )
         return [_row(r) for r in records]
 
@@ -2307,6 +2338,23 @@ class PostgresStorage:
                 *varden,
             )
         return _jsonrad(record, _UPPLAGG_JSON)
+
+    async def borja_upplaggsexempel(
+        self, tenant_id: str, upplagg_id: str, exempel: dict[str, Any], *, pagar_sedan: datetime
+    ) -> bool:
+        async with self._scoped(tenant_id) as conn:
+            satt = await conn.fetchval(
+                "update leads_upplagg set exempel = $3::jsonb, updated_at = now() "
+                "where tenant_id = $1 and id = $2 and not arkiverad "
+                "and (exempel is null or exempel ->> 'status' is distinct from 'pagar' "
+                "or coalesce(nullif(exempel ->> 'startad_at', '')::timestamptz, '-infinity') < $4) "
+                "returning id",
+                tenant_id,
+                upplagg_id,
+                json.dumps(exempel, ensure_ascii=False, default=str),
+                pagar_sedan,
+            )
+        return satt is not None
 
     async def satt_standardupplagg(
         self, tenant_id: str, produkt_id: str, upplagg_id: str
@@ -4591,6 +4639,7 @@ class PostgresStorage:
         status: str | None = None,
         utom: str | None = None,
         sammandrag: bool = False,
+        produkt_id: str | None = None,
     ) -> list[dict[str, Any]]:
         sql = (
             self._KORNING_SQL
@@ -4599,10 +4648,13 @@ class PostgresStorage:
             if sammandrag
             else self._KORNING_SQL_LATT
         )
-        sql += " and ($3::text is null or status = $3) and ($4::text is null or job_id <> $4)"
+        sql += (
+            " and ($3::text is null or status = $3) and ($4::text is null or job_id <> $4)"
+            " and ($5::text is null or korning ->> 'produkt_id' = $5)"
+        )
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                sql + " order by created_at desc limit $2", tenant_id, limit, status, utom
+                sql + " order by created_at desc limit $2", tenant_id, limit, status, utom, produkt_id
             )
         return [_avkoda_jsonb(_row(r), "korning") for r in records]
 

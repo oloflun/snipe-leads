@@ -578,8 +578,34 @@ async def _for_trad(
 
 async def spara_val(storage, tenant_id: str, thread_id: str, val: Val) -> None:
     """Skriver uppläggets id, och testets arm, på tråden. Bara ett upplägg med
-    rad sparas, och bara när tråden saknar ett (lagringen håller det)."""
-    if val.upplagg.id:
-        await storage.satt_trad_upplagg(
-            tenant_id, thread_id, upplagg_id=val.upplagg.id, test_id=val.test_id, test_arm=val.test_arm
-        )
+    rad sparas, och bara när tråden saknar ett (lagringen håller det).
+
+    Undantaget (granskningen av P6, M2, beslutat i rättningsrundan): ett
+    uttryckligt val vid Skriv om / Skapa om på en tråd som står i ett test.
+    Mejlet skrivs då i det valda upplägget, så tråden lämnar testet: den får
+    uppläggets id och struktur, och armen räknar den inte längre. Ingen 409,
+    användaren har bett om omskrivningen; panelen säger det före valet."""
+    if not val.upplagg.id:
+        return
+    if val.kalla == "onskat":
+        thread = await storage.get_outreach_thread(tenant_id, thread_id)
+        if thread and thread.get("test_id"):
+            await storage.byt_trad_upplagg(
+                tenant_id, thread_id, upplagg_id=val.upplagg.id, struktur=val.upplagg.struktur
+            )
+            return
+    await storage.satt_trad_upplagg(
+        tenant_id, thread_id, upplagg_id=val.upplagg.id, test_id=val.test_id, test_arm=val.test_arm
+    )
+
+
+async def i_test(storage, tenant_id: str, thread: dict[str, Any] | None) -> bool:
+    """Står tråden i ett test som inte är avslutat? Panelen vid Skriv om säger
+    då att ett uttryckligt A eller B tar tråden ur testet (`spara_val`)."""
+    if not thread or not thread.get("test_id"):
+        return False
+    try:
+        test = await storage.hamta_test(tenant_id, str(thread["test_id"]))
+    except Exception:  # noqa: BLE001 - en upplysning, inte en grind
+        return False
+    return bool(test) and test.get("status") != "avslutat"

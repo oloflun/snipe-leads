@@ -872,8 +872,16 @@ async def senaste_utkast(
     lage = (await storage.utkast_lagen(tenant_id, med_text=True, prospect_id=prospect_id)).get(prospect_id)
     nu = datetime.now(timezone.utc)
     status = utkaststatus.harled(lage, now=nu, plan=await sandplan.for_kund(storage, tenant_id, now=nu))
+    # Står tråden i ett test? Panelen vid Skriv om säger då att ett uttryckligt
+    # A eller B tar tråden ur testet (granskningen av P6, M2; upplagg.spara_val).
+    from ..leads import upplagg as upplagg_modul
+
+    trad_id = (lage or {}).get("thread_id")
+    i_test = bool(trad_id) and await upplagg_modul.i_test(
+        storage, tenant_id, await storage.get_outreach_thread(tenant_id, str(trad_id))
+    )
     if not lage or not lage.get("body"):
-        return {"utkast": None, "thread_id": (lage or {}).get("thread_id"), **status}
+        return {"utkast": None, "thread_id": trad_id, "i_test": i_test, **status}
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     sig = normalisera_signatur(settings.get("signatur"))
     brodtext, svans = dela_utkast(lage["body"], sig)
@@ -886,6 +894,7 @@ async def senaste_utkast(
             "svans": svans,
         },
         "thread_id": lage.get("thread_id"),
+        "i_test": i_test,
         **status,
     }
     if sig:
@@ -1863,6 +1872,13 @@ async def put_leads_config(
     # vid nästa körning, eftersom de ingår i profilens indatahash.
     if payload.produkter is not None:
         merged["produkter"] = [p.model_dump() for p in payload.produkter]
+        # Före sparningen: ett namn som tabellen nekar ska inte halvsparas.
+        try:
+            produkter_modul.validera_lista(merged["produkter"])
+        except produkter_modul.Produktfel as fel:
+            raise HTTPException(
+                status_code=fel.status, detail={"code": fel.kod, "message": fel.en, "meddelande": fel.sv}
+            ) from None
     if payload.segment is not None:
         merged["segment"] = [s.model_dump() for s in payload.segment]
     if payload.offentlig_sektor is not None:
@@ -3047,7 +3063,7 @@ async def _lagg_prospektjobb(
     batch_id: str | None = None,
     #: "a"/"b" eller ett uppläggs id; None = leadets förra utkasts upplägg
     #: (Skapa om utkast), annars produktens.
-    struktur: str | None = "a",
+    struktur: str | None = None,
     #: Produkten körningen beställts för (planen P6): sätts på leadet, så att
     #: researchen och utkastet håller sig till den.
     produkt_id: str | None = None,
@@ -4247,6 +4263,19 @@ async def _vacka_korning(app_state, tenant: dict, batch_id: str) -> None:
         await _markera_korning_fallen(app_state, tenant["tenant_id"], batch_id, fel)
 
 
+async def _produktnamn(storage, tenant_id: str, produkt_id: str | None) -> str | None:
+    """Produktens namn när körningen startar, eller None. Kastar aldrig: namnet
+    är en etikett i listan, inte ett villkor för körningen."""
+    if not produkt_id:
+        return None
+    try:
+        produkt = await storage.hamta_produkt(tenant_id, str(produkt_id))
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte läsa produkten %s för körningen", produkt_id)
+        return None
+    return str(produkt["namn"]) if produkt and produkt.get("namn") else None
+
+
 async def _run_batch(app_state, payload: dict) -> None:
     """Sök bolag + köa research. Körs som jobb, inte i POST-svaret.
 
@@ -4279,8 +4308,11 @@ async def _run_batch(app_state, payload: dict) -> None:
             # Utkastens struktur (A/B, utkaststruktur.py) följer körningen till
             # varje barn som motorn lägger, också efter ett återtag.
             k["struktur"] = req.struktur
-            # Produkten körningen gäller (planen P6): följer varje barn.
+            # Produkten körningen gäller (planen P6): följer varje barn. Namnet
+            # följer med, så att körningslistan visar produkten också i Pågår
+            # och efter en omladdning (granskningen av P6, S5).
             k["produkt_id"] = req.produkt_id
+            k["produkt_namn"] = await _produktnamn(app_state.storage, tenant["tenant_id"], req.produkt_id)
             await app_state.jobs.complete(job_id, {"fase": "research", "jobs": [], "count": 0, "korning": k})
             # 'processing' med tillståndet, inte 'completed': sökjobbet är
             # klart men KÖRNINGEN har just börjat (migration 080). Raden
@@ -4566,7 +4598,7 @@ async def _run_batch_prospect(
     kvotforsok: int = 0,
     #: "a"/"b" eller ett uppläggs id (körningens val); None = leadets förra
     #: utkasts upplägg, annars produktens.
-    struktur: str | None = "a",
+    struktur: str | None = None,
 ) -> None:
     run_research_step, run_outreach_draft = _valj_leads_kedja()
     omkor_efter_kvot = False

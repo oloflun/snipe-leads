@@ -136,11 +136,13 @@ async def lista_produkter(
 ) -> dict:
     """Kundens produkter i ordning. Har kunden bara den gamla listan flyttas
     den till tabellen här, så att varje produkt har ett id att öppna. Demokontot
-    flyttas aldrig: det läses ur listan."""
+    flyttas aldrig: det läses ur listan. Inte heller under kundbesök (`is_test`):
+    en läsning som kunden inte gör själv skriver inget (granskningen av P6)."""
     storage = request.app.state.storage
     demo = request.headers.get("x-api-key") == get_settings().snajp_demo_api_key
+    besok = request.query_params.get("is_test", "").lower() in ("true", "1")
     rader = await produkter.lista(
-        storage, tenant["tenant_id"], flytta=not demo, med_arkiverade=arkiverade
+        storage, tenant["tenant_id"], flytta=not demo and not besok, med_arkiverade=arkiverade
     )
     return {
         "produkter": [await _med_lage(storage, tenant["tenant_id"], p) for p in rader],
@@ -193,15 +195,19 @@ async def produktens_korningar(
     """Körningarna som beställts för produkten (planen P6), nyast först. Samma
     sammandrag som GET /api/leads/korningar: förloppet följs i körningens vy.
     Körningar från före produkterna, och de där Iris valde produkt per bolag,
-    hör inte till någon produkt och står inte här."""
+    hör inte till någon produkt och står inte här.
+
+    Raderna går genom `_utan_kandidater` som i GET /api/leads/korningar:
+    lagringen skär inte `webbpool_startad` (SEC-04), och flaggan lämnar
+    aldrig API:t (granskningen av P6, M1)."""
+    from .leads import _utan_kandidater
+
     storage = request.app.state.storage
     await _kundens_produkt(storage, tenant["tenant_id"], produkt_id)
-    rader = await storage.list_leads_korningar(tenant["tenant_id"], limit=100, sammandrag=True)
-    egna = [
-        r for r in rader
-        if isinstance(r.get("korning"), dict) and str(r["korning"].get("produkt_id") or "") == produkt_id
-    ]
-    return {"korningar": egna[: max(1, min(limit, 100))]}
+    rader = await storage.list_leads_korningar(
+        tenant["tenant_id"], limit=max(1, min(limit, 100)), sammandrag=True, produkt_id=produkt_id
+    )
+    return {"korningar": [_utan_kandidater(r) for r in rader]}
 
 
 @router.put("/api/leads/produkter/{produkt_id}")
@@ -450,6 +456,8 @@ async def visa_exempel(
     await _kraev_leads_budget(storage, tid)
     prospekt, sparad = funnet
     exempel = await upplaggsexempel.markera_start(storage, tid, upplagg_id, prospekt.get("company_name") or "")
+    if exempel is None:  # ett annat klick hann före
+        raise _fel(*_PROV_PAGAR)
     upplaggsexempel.starta_i_bakgrunden(
         upplaggsexempel.kor(
             storage, tenant, rad, prospekt, sparad,

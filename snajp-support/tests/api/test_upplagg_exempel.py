@@ -155,7 +155,8 @@ async def test_ett_fel_i_modellen_blir_fel_med_skal_och_ett_stoppat_utkast_sager
 
             assert (await client.post(f"/api/leads/upplagg/{eget['id']}/exempel", headers=kund)).status_code == 202
             fel = await _vanta(client, kund, eget["id"])
-            assert fel["status"] == "fel" and fel["fel"] == "RuntimeError" and fel["text"] == ""
+            # En kod, aldrig felklassens namn (granskningen av P6, S4).
+            assert fel["status"] == "fel" and fel["fel"] == "okant" and fel["text"] == ""
             # Felmeddelandet lämnas inte ut: det kan bära en nyckel.
             assert "sk-hemlig" not in str(fel)
 
@@ -163,9 +164,10 @@ async def test_ett_fel_i_modellen_blir_fel_med_skal_och_ett_stoppat_utkast_sager
             svar_nu.append({"subject": "", "body": "", "escalated": True, "escalation_reason": "Playbooken producerade ingen brödtext."})
             assert (await client.post(f"/api/leads/upplagg/{eget['id']}/exempel", headers=kund)).status_code == 202
             stoppat = await _vanta(client, kund, eget["id"])
-            assert stoppat["status"] == "klar" and stoppat["fynd"] == [
-                {"kod": "stoppat", "beskrivning": "Playbooken producerade ingen brödtext."}
-            ]
+            assert stoppat["status"] == "klar" and stoppat["fynd"] == [{
+                "kod": "stoppat", "beskrivning": "Playbooken producerade ingen brödtext.",
+                "beskrivning_en": upplaggsexempel.FYND_EN["stoppat"],
+            }]
 
 
 @pytest.mark.anyio
@@ -224,7 +226,7 @@ def test_ett_prov_som_statt_over_fem_minuter_ar_avbrutet():
     # Oläsbart är inget exempel, och fälten har alltid samma form.
     assert upplaggsexempel.for_kunden(None) is None and upplaggsexempel.for_kunden({"status": "skum"}) is None
     klar = upplaggsexempel.for_kunden({"status": "klar", "fynd": [{"kod": "for_langt"}, "skräp"]})
-    assert klar["fynd"] == [{"kod": "for_langt", "beskrivning": ""}] and klar["text"] == "" and klar["fel"] is None
+    assert klar["fynd"] == [{"kod": "for_langt", "beskrivning": "", "beskrivning_en": upplaggsexempel.FYND_EN["for_langt"]}] and klar["text"] == "" and klar["fel"] is None
 
 
 @pytest.mark.anyio

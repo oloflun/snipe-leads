@@ -98,3 +98,56 @@ async def test_motorns_arbetsminne_och_webbpoolen_lamnar_aldrig_api_t():
     # som bara detaljen bär (tests/leads/test_listvy.py).
     assert rad["korning"]["tratt_antal"] == 0 and rad["korning"]["jobs_antal"] == 0
     assert en["korning"]["tratt"] == [] and en["korning"]["jobs"] == []
+
+
+@pytest.mark.anyio
+async def test_produktens_korningar_bar_inte_heller_motorns_arbetsminne():
+    """Granskningen av P6 (M1): GET /api/leads/produkter/{id}/korningar läste
+    lagringens rader utan `_utan_kandidater`. Lagringen skär det mesta av
+    arbetsminnet men inte `webbpool_startad` (SEC-04 skär den bara i API:t),
+    och flaggan avslöjar för kunden att bolagen bedöms för någon annan."""
+    from app.leads import produkter
+
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        golv = await produkter.skapa(storage, DEFAULT_TENANT_ID, namn=f"Golv {id(storage) % 9973}")
+        await storage.set_leads_job_status(
+            DEFAULT_TENANT_ID, job_id="k-prod-wp", status="processing", scope="batch",
+            korning={
+                "mal": 2, "levererade": 0, "undersokta": 0, "pagaende": 0, "klar": False,
+                "tratt": [], "jobs": [], "produkt_id": golv["id"],
+                "kandidater": [{"company_name": "A"}],
+                "webbpool": {"a.se": {"doman": "a.se", "lan": "hallands-lan"}},
+                "webbpool_startad": True,
+            },
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            svar = await client.get(f"/api/leads/produkter/{golv['id']}/korningar", headers=DEMO)
+    assert svar.status_code == 200, svar.text
+    rad = next(r for r in svar.json()["korningar"] if r["job_id"] == "k-prod-wp")
+    for falt in ("kandidater", "webbpool", "listspar", "utslag", "rapporterade", "webbpool_startad"):
+        assert falt not in rad["korning"], falt
+
+
+@pytest.mark.anyio
+async def test_produktens_korningar_hittar_aldre_korningar_an_de_hundra_senaste():
+    """Granskningen av P6 (småfynd 7): vägen sökte bara bland de 100 senaste
+    körningarna. Filtret på produkten sitter nu i lagringens fråga."""
+    from app.leads import produkter
+    from app.storage.memory import MemoryStorage
+
+    s = MemoryStorage()
+    tid = "00000000-0000-4000-e600-000000000001"
+    s.tenants[tid] = {"id": tid, "name": "Prov AB", "slug": "prov-e6"}
+    golv = await produkter.skapa(s, tid, namn="Golv")
+    await s.set_leads_job_status(
+        tid, job_id="gammal", status="completed", scope="batch",
+        korning={"mal": 1, "produkt_id": golv["id"], "tratt": [], "jobs": []},
+    )
+    for i in range(120):
+        await s.set_leads_job_status(
+            tid, job_id=f"annan-{i}", status="completed", scope="batch",
+            korning={"mal": 1, "tratt": [], "jobs": []},
+        )
+    rader = await s.list_leads_korningar(tid, limit=20, sammandrag=True, produkt_id=golv["id"])
+    assert [r["job_id"] for r in rader] == ["gammal"]

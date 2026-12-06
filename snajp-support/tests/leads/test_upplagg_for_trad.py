@@ -227,3 +227,62 @@ async def test_valet_sparas_bara_for_ett_upplagg_med_rad():
     trad = await _trad(storage, tid)
     await upplagg.spara_val(storage, tid, trad["id"], await upplagg.for_trad(storage, tid, trad))
     assert (await storage.get_outreach_thread(tid, trad["id"])).get("upplagg_id") is None
+
+
+async def test_ett_uttryckligt_val_pa_en_trad_i_testet_lamnar_testet():
+    """Granskningen av P6 (M2, beslutet i rättningsrundan): ett uttryckligt A
+    eller B vid Skriv om / Skapa om skriver mejlet i det upplägget. Tråden får
+    uppläggets verkliga värden och lämnar testet, så att armen inte räknar ett
+    mejl som inte är skrivet i den. Ingen 409: användaren bad om omskrivningen."""
+    storage, tid = await _kund()
+    golv = await produkter.skapa(storage, tid, namn="Golv")
+    lasta = await _upplaggen(storage, tid, golv["id"])
+    eget = await storage.skapa_upplagg(tid, produkt_id=golv["id"], namn="Kort", falt={"langd": "kort"})
+    test = await storage.skapa_test(tid, produkt_id=golv["id"], armar=[
+        {"nyckel": "arm1", "upplagg_id": lasta["b"]["id"], "erbjudande": None, "vikt": 1},
+        {"nyckel": "arm2", "upplagg_id": eget["id"], "erbjudande": None, "vikt": 1},
+    ])
+    trad = await _trad(storage, tid, golv["id"])
+
+    forsta = await upplagg.for_trad(storage, tid, trad, produktnamn="Golv")
+    assert forsta.kalla == "test"
+    await storage.satt_trad_struktur(tid, trad["id"], forsta.upplagg.struktur)
+    await upplagg.spara_val(storage, tid, trad["id"], forsta)
+    i_testet = await storage.get_outreach_thread(tid, trad["id"])
+    assert i_testet["test_id"] == test["id"]
+    assert await upplagg.i_test(storage, tid, i_testet)
+
+    trad = await storage.get_outreach_thread(tid, trad["id"])
+    omskriven = await upplagg.for_trad(storage, tid, trad, produktnamn="Golv", onskat="a")
+    assert omskriven.kalla == "onskat" and omskriven.upplagg.id == lasta["a"]["id"]
+    await storage.satt_trad_struktur(tid, trad["id"], omskriven.upplagg.struktur)
+    await upplagg.spara_val(storage, tid, trad["id"], omskriven)
+
+    efter = await storage.get_outreach_thread(tid, trad["id"])
+    assert efter["upplagg_id"] == lasta["a"]["id"] and efter["struktur"] == "a"
+    assert efter["test_id"] is None and efter["test_arm"] is None
+    assert not await upplagg.i_test(storage, tid, efter)
+    # Nästa utkast på tråden följer upplägget den nu är skriven i (regel 2).
+    nasta = await upplagg.for_trad(storage, tid, efter, produktnamn="Golv")
+    assert nasta.upplagg.id == lasta["a"]["id"] and nasta.kalla == "trad"
+    # Och armen räknar den inte.
+    assert all(r["utkast"] == 0 for r in await storage.testarm_utfall(tid, test["id"]))
+
+
+async def test_produktens_upplagg_ar_inget_uttryckligt_val_och_traden_stannar_i_testet():
+    storage, tid = await _kund()
+    golv = await produkter.skapa(storage, tid, namn="Golv")
+    lasta = await _upplaggen(storage, tid, golv["id"])
+    eget = await storage.skapa_upplagg(tid, produkt_id=golv["id"], namn="Kort", falt={"langd": "kort"})
+    test = await storage.skapa_test(tid, produkt_id=golv["id"], armar=[
+        {"nyckel": "arm1", "upplagg_id": lasta["b"]["id"], "erbjudande": None, "vikt": 1},
+        {"nyckel": "arm2", "upplagg_id": eget["id"], "erbjudande": None, "vikt": 1},
+    ])
+    trad = await _trad(storage, tid, golv["id"])
+    forsta = await upplagg.for_trad(storage, tid, trad, produktnamn="Golv")
+    await upplagg.spara_val(storage, tid, trad["id"], forsta)
+    trad = await storage.get_outreach_thread(tid, trad["id"])
+    igen = await upplagg.for_trad(storage, tid, trad, produktnamn="Golv", onskat=None)
+    await upplagg.spara_val(storage, tid, trad["id"], igen)
+    efter = await storage.get_outreach_thread(tid, trad["id"])
+    assert efter["test_id"] == test["id"] and efter["upplagg_id"] == forsta.upplagg.id

@@ -40,6 +40,87 @@ TEXT_MAX = 6000
 _PAGAENDE: set[asyncio.Task] = set()
 
 
+#: Provets fynd på engelska, per kod (granskningen av P6, S4). Stilkontrollens
+#: `beskrivning` är svensk och bär ibland mejlets egna ord; gränssnittet visar
+#: den här texten när språket är engelska. En okänd kod får `FYND_EN_ANNAT`.
+FYND_EN: dict[str, str] = {
+    "stoppat": "A real draft would have gone to a person for review instead of the queue.",
+    "halsningsfras": "The greeting or sign-off does not follow the rules for the email.",
+    "tankstreck": "The body text has a dash between words.",
+    "smicker": "The email flatters or judges the recipient.",
+    "jag_ser_att": "The email opens with our own observation (\"I see that ...\").",
+    "vi_har_skapat": "The email says \"we have created/developed\".",
+    "ar_en_ai_agent": "The email says \"X is an AI agent that ...\".",
+    "effektivisera": "The email uses empty words about efficiency or optimising.",
+    "i_dagens": "The email says \"in today's ...\".",
+    "utropstecken": "The email has an exclamation mark.",
+    "halv_inbjudan": "The ending is half a sentence, neither a question nor an invitation.",
+    "antagande_om_dem": "The email makes an assumption about the recipient.",
+    "superlativ": "The email uses a superlative.",
+    "mall_ingang": "The opening reads like a template for the industry.",
+    "generell_ingang": "The opening is general and could be sent to anyone.",
+    "registerfakta_i_ingangen": "The opening is built on facts from the company register.",
+    "slentrian_ingang": "The opening is a routine phrase.",
+    "uppraknad_ingang": "The opening lists things instead of saying one.",
+    "mallord_i_ingangen": "The opening has a template word.",
+    "kopierat_exempel": "The email copies an example from the instructions.",
+    "kritisk_ingang": "The opening criticises the recipient.",
+    "du_och_ni": "The email mixes the singular and plural you.",
+    "ni_till_person": "The email uses the plural you to a named person.",
+    "samma_start": "Several sentences start the same way.",
+    "b_utan_fraga": "A short email of type B does not end with a question.",
+    "b_kravande_ingang": "The opening of the short email is demanding.",
+    "slutar_utan_fraga": "The email should end with a question but does not.",
+    "slutar_med_fraga": "The email should not end with a question but does.",
+    "kravande_ingang": "The opening is demanding.",
+    "bolagsbeskrivning": "The email describes the recipient's own company back to them.",
+    "svara_sa_avslut": "The ending asks the recipient to just reply.",
+    "for_langt": "The email is longer than the format allows.",
+    "lang_mening": "A sentence is too long.",
+    "kolonlista": "The email has a list after a colon.",
+    "namn_i_amnet": "The company's name is in the subject line.",
+    "produkt_i_amnet": "The product is in the subject line.",
+    "samma_amne": "The subject line starts like another email's.",
+    "langt_amne": "The subject line is longer than eight words.",
+    "erbjudande_siffror": "The numbers in the offer's terms are missing from the email.",
+    "erbjudande_produkt": "The product is not named.",
+    "agent_efter_loftet": "The agent is named only after the promise; say what it does before the numbers.",
+    "fel_moment": "The email talks about the wrong part of the work for the agent.",
+    "fel_sak": "The email promises something the agent does not do.",
+    "iris_hon": "Iris is called \"she\"; write \"Iris\" or \"it\".",
+    "fel_agent": "The email names the wrong agent.",
+    "snajp_produkt_hos_kund": "The email names Snajp's own products instead of the customer's.",
+    "samma_ingang": "The opening is the same as another email's in the run.",
+    "samma_konstruktion": "The opening is built like another email's in the run.",
+    "samma_fras": "The opening shares a phrase with another email in the run.",
+    "samma_uppmaning": "The call to action is the same as another email's in the run.",
+    "samma_grepp": "Several openings in the run use the same device.",
+    "kopierad_forebild": "The email copies the customer's model email.",
+}
+FYND_EN_ANNAT = "The style check made a note on the email."
+
+#: Felet när provet inte gick att skriva, som en kod (granskningen av P6, S4):
+#: aldrig felklassens namn, som bara går till loggen. Gränssnittet översätter.
+FELKODER = ("tidsgrans", "leverantor", "okant")
+
+
+def fynd_en(kod: str) -> str:
+    return FYND_EN.get(kod, FYND_EN_ANNAT)
+
+
+def felkod(fel: BaseException) -> str:
+    """Felets kategori: en tidsgräns, ett fel hos modelleverantören, eller okänt."""
+    if isinstance(fel, (TimeoutError, asyncio.TimeoutError)):
+        return "tidsgrans"
+    namn = type(fel).__name__
+    modul = (type(fel).__module__ or "").split(".")[0]
+    if modul in ("httpx", "httpcore", "aiohttp", "google", "openai", "anthropic", "vertexai") or any(
+        ord_ in namn for ord_ in ("Quota", "RateLimit", "Provider", "Leverantor", "LLM", "Llm")
+    ):
+        return "leverantor"
+    return "okant"
+
+
 def _nu() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -72,11 +153,17 @@ def for_kunden(exempel: Any, *, nu: datetime | None = None) -> dict[str, Any] | 
         "amne": exempel.get("amne") or "",
         "text": exempel.get("text") or "",
         "fynd": [
-            {"kod": str(f.get("kod") or ""), "beskrivning": str(f.get("beskrivning") or "")}
+            {
+                "kod": str(f.get("kod") or ""),
+                "beskrivning": str(f.get("beskrivning") or ""),
+                # Ett prov sparat före rättningen har ingen engelsk text: den tas ur koden.
+                "beskrivning_en": str(f.get("beskrivning_en") or fynd_en(str(f.get("kod") or ""))),
+            }
             for f in exempel.get("fynd") or []
             if isinstance(f, dict)
         ],
-        "fel": exempel.get("fel") or None,
+        # Ett äldre prov bar felklassens namn: det blir okänt.
+        "fel": (exempel.get("fel") if exempel.get("fel") in FELKODER else "okant") if exempel.get("fel") else None,
     }
     if ut["status"] == "pagar":
         startad = _tid(ut["startad_at"])
@@ -143,12 +230,17 @@ async def _spara(storage, tenant_id: str, upplagg_id: str, exempel: dict[str, An
     await storage.uppdatera_upplagg(tenant_id, upplagg_id, exempel=exempel)
 
 
-async def markera_start(storage, tenant_id: str, upplagg_id: str, bolag: str) -> dict[str, Any]:
+async def markera_start(storage, tenant_id: str, upplagg_id: str, bolag: str) -> dict[str, Any] | None:
+    """Markerar provet som pågående, eller None när ett annat prov hann före
+    (en villkorad skrivning i lagringen, så att två snabba klick inte startar
+    två modellkörningar)."""
+    nu = _nu()
     exempel = {
-        "status": "pagar", "startad_at": _nu().isoformat(), "klar_at": None, "bolag": bolag,
+        "status": "pagar", "startad_at": nu.isoformat(), "klar_at": None, "bolag": bolag,
         "amne": "", "text": "", "fynd": [], "fel": None,
     }
-    await _spara(storage, tenant_id, upplagg_id, exempel)
+    if not await storage.borja_upplaggsexempel(tenant_id, upplagg_id, exempel, pagar_sedan=nu - AVBRUTET_EFTER):
+        return None
     return exempel
 
 
@@ -194,7 +286,7 @@ async def kor(
         text = str(utkast.get("body") or "")[:TEXT_MAX]
         upplagg = upplagg_modul.fran_rad(rad)
         fynd = [
-            {"kod": a.kod, "beskrivning": a.beskrivning}
+            {"kod": a.kod, "beskrivning": a.beskrivning, "beskrivning_en": fynd_en(a.kod)}
             for a in (
                 stil.kontrollera(
                     text, struktur=upplagg.struktur, tak=upplagg.ordtak, bolag=bolag,
@@ -207,7 +299,9 @@ async def kor(
         ]
         if utkast.get("escalated") and utkast.get("escalation_reason"):
             # Ett riktigt utkast hade gått till en människa i stället för kön.
-            fynd.insert(0, {"kod": "stoppat", "beskrivning": str(utkast["escalation_reason"])})
+            fynd.insert(0, {
+                "kod": "stoppat", "beskrivning": str(utkast["escalation_reason"]), "beskrivning_en": fynd_en("stoppat"),
+            })
         exempel = {
             **grund, "status": "klar", "klar_at": _nu().isoformat(),
             "amne": str(utkast.get("subject") or "")[:300], "text": text, "fynd": fynd, "fel": None,
@@ -216,8 +310,10 @@ async def kor(
         logger.exception("Provutkastet för upplägg %s misslyckades", rad.get("id"))
         exempel = {
             **grund, "status": "fel", "klar_at": _nu().isoformat(), "amne": "", "text": "", "fynd": [],
-            # Feltypen, inte meddelandet: ett leverantörsfel kan bära en adress eller en nyckel.
-            "fel": type(fel).__name__,
+            # En kod, inte meddelandet och inte klassens namn: ett leverantörsfel kan
+            # bära en adress eller en nyckel, och klassen säger ingenting till kunden.
+            # Klassen står i loggen ovan.
+            "fel": felkod(fel),
         }
     try:
         # Har fälten ändrats under provet (PUT tömmer exemplet) visar utfallet

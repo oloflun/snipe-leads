@@ -103,6 +103,15 @@ def _validera_namn(namn: Any) -> str:
     return namn
 
 
+def validera_lista(rader: list[Any]) -> None:
+    """Den gamla skrivvägens kontroll, FÖRE sparningen (granskningen av P6, S6):
+    ett namn av bara blanksteg släpps igenom av schemat, och tabellen nekade det
+    först efter att inställningarna sparats. Nu nekas hela PUT:en med 422."""
+    for rad in rader:
+        if isinstance(rad, dict):
+            _validera_namn(rad.get("namn"))
+
+
 def _validera_text(varde: Any, tak: int, kod: str, sv: str, en: str) -> str:
     text = str(varde or "").strip()
     if len(text) > tak:

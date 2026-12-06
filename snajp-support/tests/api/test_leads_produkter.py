@@ -223,3 +223,46 @@ async def test_demokontot_laser_sina_produkter():
             )
             lista = (await client.get("/api/leads/produkter", headers=DEMO)).json()["produkter"]
             assert [p["namn"] for p in lista] == ["Demoprodukt"]
+
+
+@pytest.mark.anyio
+async def test_en_lasning_under_kundbesok_flyttar_inte_listan():
+    """Granskningen av P6 (småfynd 1): GET flyttade JSON-listan till tabellen
+    också under kundbesök. En läsning som kunden inte gör själv skriver inget."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        async with _client() as client:
+            svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Lista {uuid.uuid4().hex[:6]}"})
+            kund, tid = {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+            await storage.set_agent_settings(tid, agent_type="leads", settings={
+                **await storage.get_agent_settings(tid, agent_type="leads"),
+                "produkter": [{"namn": "Golv", "nytta": "Nya golv."}],
+            })
+            besok = (await client.get("/api/leads/produkter?is_test=true", headers=kund)).json()["produkter"]
+            assert [p["namn"] for p in besok] == ["Golv"]
+            assert await storage.lista_produkter(tid, med_arkiverade=True) == []
+            egen = (await client.get("/api/leads/produkter", headers=kund)).json()["produkter"]
+            assert egen[0]["id"] and len(await storage.lista_produkter(tid, med_arkiverade=True)) == 1
+
+
+@pytest.mark.anyio
+async def test_den_gamla_skrivvagen_nekar_ett_blankt_namn_utan_att_spara_halvt():
+    """Granskningen av P6 (S6): schemat släppte igenom ett namn av blanksteg,
+    inställningarna sparades först och tabellen nekade sedan raden: 500, och
+    JSON-listan bar raden som tabellen saknade."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        async with _client() as client:
+            svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Blank {uuid.uuid4().hex[:6]}"})
+            kund, tid = {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+            await client.put("/api/leads/config", headers=kund, json={"produkter": [{"namn": "Städ", "nytta": ""}]})
+            fore = await storage.get_agent_settings(tid, agent_type="leads")
+            svar = await client.put(
+                "/api/leads/config", headers=kund,
+                json={"autonomy": "draft", "produkter": [{"namn": "Golv", "nytta": "Golv."}, {"namn": "   ", "nytta": "Inget namn."}]},
+            )
+            assert svar.status_code == 422, svar.text
+            detalj = svar.json()["detail"]
+            assert detalj["code"] and detalj["message"] and detalj["meddelande"] and detalj["message"] != detalj["meddelande"]
+            assert await storage.get_agent_settings(tid, agent_type="leads") == fore
+            assert [p["namn"] for p in (await client.get("/api/leads/produkter", headers=kund)).json()["produkter"]] == ["Städ"]
