@@ -262,3 +262,92 @@ def test_migration_204_lägger_listan_på_prospekten():
     assert "alter table public.prospects add column if not exists handelser jsonb;" in sql
     assert "jsonb_typeof(handelser) = 'array'" in sql
     assert "create table" not in sql
+
+
+# -- Researchen (steg 3) ------------------------------------------------------
+
+
+@pytest.fixture
+def _llm_nyckel(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key-not-a-real-credential-000000")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+async def _kor_research(storage, prospect_id):
+    from unittest.mock import patch
+
+    from app.agent.leads_research_v2 import run_research_step_v2
+    from tests.agent.test_leads_v2_wiring import TENANT, _fake_scrape, _FakeLLM
+
+    llm = _FakeLLM()
+    with (
+        patch("app.agent.step_runner.get_llm_client", return_value=llm),
+        patch("app.agent.leads_agent._scrape_registered_source_impl", new=_fake_scrape()),
+    ):
+        await run_research_step_v2(
+            storage, TENANT, prospect_id=prospect_id, tenant_name="Snajp",
+            context_pack="## Kontextpaket\nICP: svensk e-handel.", brief="", is_test=True,
+        )
+    return llm
+
+
+@pytest.mark.anyio
+async def test_researchen_far_handelserna_under_egen_rubrik(pa, natet, _llm_nyckel):
+    from tests.agent.test_leads_v2_wiring import TENANT, _prepare_prospect
+
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons("Lagerarbetare till Umeå", dagar=2)]}
+    storage = MemoryStorage()
+    pid = await _prepare_prospect(storage)
+    await storage.update_prospect(TENANT, pid, orgnr="556000-0000")
+    llm = await _kor_research(storage, pid)
+
+    vy = llm.user_messages[0]
+    assert "## Händelser hos bolaget (källa per rad)" in vy
+    rad = next(r for r in vy.splitlines() if "Lagerarbetare till Umeå" in r)
+    assert "källa: https://arbetsformedlingen.se/platsbanken/annonser/1" in rad
+    # Rubriken står inom källmaterialet, efter sajtens text.
+    assert vy.index("## Källmaterial") < vy.index("## Händelser hos bolaget")
+    sparat = (await storage.get_prospect(TENANT, pid))["handelser"]
+    assert [h["rubrik"] for h in sparat] == ["Lagerarbetare till Umeå"]
+
+
+@pytest.mark.anyio
+async def test_av_i_researchen_ger_ingen_rubrik_och_inget_anrop(natet, _llm_nyckel):
+    from tests.agent.test_leads_v2_wiring import _prepare_prospect
+
+    logg, _svar = natet
+    storage = MemoryStorage()
+    pid = await _prepare_prospect(storage)
+    llm = await _kor_research(storage, pid)
+    assert "## Händelser hos bolaget" not in llm.user_messages[0]
+    assert logg == []
+
+
+@pytest.mark.anyio
+async def test_utan_kallmaterial_hamtas_inga_handelser(pa, natet, _llm_nyckel):
+    """Researchen stannar på "Inget källmaterial" (2026-10-05); ett bolag som inte blir
+    lead ska inte kosta någon fråga."""
+    from tests.agent.test_leads_v2_wiring import TENANT
+
+    logg, _svar = natet
+    storage = MemoryStorage()
+    p = await storage.create_prospect(TENANT, company_name="Tomma Bolaget AB")
+    await _kor_research(storage, p["id"])
+    assert logg == []
+
+
+def test_utkastens_promptblock_ar_orrorda():
+    """A och B behåller sina promptblock: händelserna går bara in i researchen."""
+    from pathlib import Path
+
+    app = Path(__file__).resolve().parents[2] / "app"
+    for fil in app.rglob("*.py"):
+        text = fil.read_text(encoding="utf-8")
+        if "Händelser hos bolaget" in text:
+            assert fil.name in ("handelser.py", "leads_research_v2.py"), fil

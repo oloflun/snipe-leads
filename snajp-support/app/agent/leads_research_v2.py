@@ -407,6 +407,18 @@ async def _research_v2(
     # 2026-10-05: tre påhittade bolag gick genom researchen på den tomma
     # raden ovan och kom ut med poäng 100, status Redo och ett utkast.
     har_underlag = bool(material.strip())
+    # Händelser per bolag (P9, app/leads/sources/handelser.py): platsannonser,
+    # pressmeddelanden och en nyhetssökning, var och en med källa. Bara när det
+    # finns underlag: ett bolag som stannar på "Inget källmaterial" blir inget
+    # lead och ska inte kosta någon fråga. Rubriken är egen i källmaterialet;
+    # utkastens promptblock (A och B) rörs inte, och facit (INV-LEADS-UTKAST-002)
+    # är oförändrat. Sparas på prospektet (migration 204) för leadpanelen.
+    if har_underlag:
+        from ..leads.sources import handelser as handelsekallor
+
+        funna = await handelsekallor.hamta_for_prospekt(storage, tenant_id, prospect_row, material=material)
+        if funna:
+            sources_block = f"{sources_block}\n\n{handelsekallor.som_material(funna)}"
     # Webbplatsens skick mäts BARA åt kunder som frågar efter det: ett
     # webbkriterium i profilen, eller en målgrupp utan webbplats. Mätningen
     # byggdes åt webbyråerna men kördes för alla, och raderna gick vidare till
