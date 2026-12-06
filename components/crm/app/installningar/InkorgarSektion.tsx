@@ -278,7 +278,8 @@ export function InkorgarSektion({
         <Tabellskelett rader={2} kolumner={smal ? 2 : 4} markering={false} label={text({ sv: "Hämtar inkorgarna", en: "Loading the mailboxes" })} />
       </div>
     ) : lista.length === 0 ? (
-      <div id="inkorgar-tomt" className="py-10">
+      <div id="inkorgar-tomt" className="py-2">
+        {/* Byggstenen har sin egen luft; en egen py-10 gjorde tomrummet mycket högt i kortet (bildfynd B9). */}
         <EmptyState
           icon={<Icon icon={Inbox} size="lg" color="secondary" />}
           title={text({ sv: "Ingen inkorg är kopplad ännu", en: "No mailbox is connected yet" })}

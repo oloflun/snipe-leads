@@ -34,3 +34,13 @@ test("listan läser läget ur inkorgslage, inte bara ur kan_synka", () => {
   const mock = readFileSync(new URL("../../app/forhandsvisning/crm/svar/support.ts", import.meta.url), "utf8");
   assert.match(mock, /behover_kopplas_om/);
 });
+
+// Bildfynd B9: tomläget för Inkorgar hade ett mycket högt tomrum. Byggstenen
+// EmptyState har sin egen luft; här lades 40 px till över och under (py-10).
+// Den lokala luften tas bort; byggstenens egen står kvar.
+test("tomläget för Inkorgar lägger ingen egen luft utöver byggstenens", () => {
+  const sektion = readFileSync(new URL("../../components/crm/app/installningar/InkorgarSektion.tsx", import.meta.url), "utf8");
+  const rad = sektion.match(/<div id="inkorgar-tomt"[^>]*>/);
+  assert.ok(rad);
+  assert.doesNotMatch(rad[0], /\bpy-(?:[3-9]|1\d)\b/);
+});
