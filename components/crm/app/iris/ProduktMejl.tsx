@@ -22,7 +22,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
-import { Kolumnrubrik, Objektikon, Panelkort, Prick, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Krocklank, Objektikon, Panelkort, Prick, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { andraUpplagg, arkiveraUpplagg, hamtaTestet, hamtaUpplagg, hamtaUpplaggen, sattTeststatus, skapaUpplagg, startaTest, valjStandard, visaExempel } from "@/lib/crm/iris/produktanrop";
@@ -934,7 +934,7 @@ function NyttTest({
             <form id="crm-nytt-test" noValidate onSubmit={(e) => void starta(e)} className="flex flex-col gap-4">
               <ol className="flex flex-col gap-3">
                 {armar.map((a, i) => (
-                  <li key={i} className="crm-kallkort grid grid-cols-1 items-start gap-3 rounded-[16px] p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_104px_auto]">
+                  <li key={i} className="crm-kallkort grid grid-cols-1 items-start gap-3 rounded-[16px] p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.4fr)_auto]">
                     <Selector
                       label={text({ sv: `Arm ${i + 1}, upplägg`, en: `Arm ${i + 1}, format` })}
                       value={a.upplagg_id}
@@ -949,15 +949,21 @@ function NyttTest({
                       options={[{ value: INGET, label: text({ sv: "Iris väljer som vanligt", en: "Iris chooses as usual" }) }, ...svar.erbjudanden.map((e) => ({ value: e.nyckel, label: e.namn }))]}
                       width="100%"
                     />
-                    <NumberInput
-                      label={text({ sv: `Vikt, ${viktandel(armar, i)} %`, en: `Weight, ${viktandel(armar, i)} %` })}
-                      value={a.vikt}
-                      onChange={(v) => satt(i, { vikt: typeof v === "number" ? v : MIN_VIKT })}
-                      min={MIN_VIKT}
-                      max={MAX_VIKT}
-                      isIntegerOnly
-                      width="100%"
-                    />
+                    {/* Vikten är ett tal, andelen står bredvid: vad vikten ger av nya leads. */}
+                    <div className="flex items-end gap-2.5">
+                      <NumberInput
+                        label={text({ sv: "Vikt", en: "Weight" })}
+                        value={a.vikt}
+                        onChange={(v) => satt(i, { vikt: typeof v === "number" ? v : MIN_VIKT })}
+                        min={MIN_VIKT}
+                        max={MAX_VIKT}
+                        isIntegerOnly
+                        width={80}
+                      />
+                      <span className="pb-2.5 text-[0.8125rem] leading-tight text-ink-muted" aria-live="polite">
+                        {text({ sv: `${viktandel(armar, i)} % av nya leads`, en: `${viktandel(armar, i)} % of new leads` })}
+                      </span>
+                    </div>
                     <span className="sm:pt-7">
                       <IconButton
                         label={text({ sv: `Ta bort arm ${i + 1}`, en: `Remove arm ${i + 1}` })}
@@ -975,7 +981,7 @@ function NyttTest({
                 {armar.length < svar.max_armar ? (
                   <Button size="sm" variant="secondary" label={text({ sv: "Lägg till arm", en: "Add arm" })} icon={<Icon icon={Plus} size="sm" />} onClick={() => setArmar((x) => [...x, { upplagg_id: valbara[x.length % valbara.length]?.id ?? "", erbjudande: null, vikt: 1 }])} />
                 ) : null}
-                <Button size="sm" variant="ghost" label={text({ sv: "Bygg ett eget upplägg först", en: "Build a format of your own first" })} onClick={nyttUpplagg} />
+                <Krocklank etikett={text({ sv: "Bygg ett eget upplägg först", en: "Build a format of your own first" })} onClick={nyttUpplagg} />
               </div>
               {svar.erbjudanden.length === 0 ? (
                 <Text type="supporting" color="secondary">

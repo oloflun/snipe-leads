@@ -423,7 +423,8 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   };
   const laddar = rader == null;
 
-  const startrad = start ? (
+  // Medan listan laddas står bara skelettet: en sökning som följs visas när raderna finns.
+  const startrad = start && !(laddar && start.fas === "soker") ? (
     <div className="px-4 pt-4 sm:px-6">
       {start.fas === "soker" || start.fas === "barn" ? (
         <Banner
@@ -440,13 +441,15 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
           }
           description={
             <div className="flex flex-col gap-2 pt-1">
-              <ProgressBar
-                label={text({ sv: "Startens förlopp", en: "Progress of the start" })}
-                isLabelHidden
-                value={start.fas === "barn" ? start.klara + start.misslyckade : 0}
-                max={Math.max(start.s.antal, 1)}
-                isIndeterminate={start.fas === "soker"}
-              />
+              {/* Under sökningen finns inget att mäta: körningens rad i listan visar läget. */}
+              {start.fas === "barn" ? (
+                <ProgressBar
+                  label={text({ sv: "Startens förlopp", en: "Progress of the start" })}
+                  isLabelHidden
+                  value={start.klara + start.misslyckade}
+                  max={Math.max(start.s.antal, 1)}
+                />
+              ) : null}
               <span>
                 {start.fas === "barn"
                   ? start.misslyckade
