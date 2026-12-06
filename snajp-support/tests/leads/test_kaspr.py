@@ -420,11 +420,16 @@ def test_tolka_tar_nasta_adress_nar_den_forsta_ar_en_funktionsadress():
 
 
 @pytest.mark.parametrize(
-    "webb", ["https://www.facebook.com/bolaget", "https://www.hitta.se/bolaget", "https://www.linkedin.com/company/bolaget"],
+    ("webb", "doman"),
+    [
+        ("https://www.facebook.com/bolaget", "facebook.com"),
+        ("https://www.hitta.se/bolaget", "hitta.se"),
+        ("https://www.linkedin.com/company/bolaget", "linkedin.com"),
+        # Webbhotellens underdomäner: ar_arbetsmejl godtar en adress på överdomänen.
+        ("https://bolaget.wixsite.com/start", "wixsite.com"),
+        ("https://bolaget.business.site", "business.site"),
+    ],
 )
-def test_en_katalog_eller_plattform_ar_inte_bolagets_doman(webb):
-    from urllib.parse import urlparse
-
-    doman = urlparse(webb).hostname.removeprefix("www.")
+def test_en_katalog_eller_plattform_ar_inte_bolagets_doman(webb, doman):
     svar = {"profile": {"name": "Kim", "starryProfessionalEmail": f"kim@{doman}"}}
     assert kaspr.tolka(svar, webb=webb) is None

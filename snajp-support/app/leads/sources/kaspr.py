@@ -141,6 +141,15 @@ def _strang(v: Any) -> str | None:
     return v.strip() if isinstance(v, str) and v.strip() else None
 
 
+#: Webbhotell och byggare som ger bolaget en underdomän. En sådan sajt säger inget om
+#: vilken domän bolagets adresser har, och ar_arbetsmejl godtar en adress på
+#: överdomänen (kim@wixsite.com för bolaget.wixsite.com).
+_WEBBHOTELL = (
+    "wixsite.com", "squarespace.com", "business.site", "webnode.se", "webnode.com", "wordpress.com",
+    "blogspot.com", "weebly.com", "jimdosite.com", "netlify.app", "vercel.app", "github.io", "one.com",
+)
+
+
 def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
     """Kontakten ur svaret, eller None. Bara `professionalEmails` och
     `starryProfessionalEmail` läses, och bara en personlig jobbadress på bolagets egen
@@ -157,7 +166,8 @@ def tolka(svar: Any, *, webb: str | None) -> Kontakt | None:
 
     if not webb or not isinstance(svar, dict) or not isinstance(svar.get("profile"), dict):
         return None
-    if ar_katalog(webb) or any(doman(webb) == d or doman(webb).endswith("." + d) for d in _SKRAPDOMANER):
+    plattformar = (*_SKRAPDOMANER, *_WEBBHOTELL)
+    if ar_katalog(webb) or any(doman(webb) == d or doman(webb).endswith("." + d) for d in plattformar):
         return None
     profil = svar["profile"]
     lista = profil.get("professionalEmails")
