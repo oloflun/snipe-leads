@@ -185,6 +185,9 @@ MAX_BEHALL_DAGAR = 14
 #: (ingen av tabellerna har provrader).
 KONFIG: dict[str, str] = {t: "false" for t in (
     "ss_tenants",
+    # Arbetsytan och dess nyckel mot backenden (2026-12-07): utan dem syns en
+    # ny main-kund inte i Byt kund, och arbetsytan kan inte anropa sin kund.
+    "workspaces", "workspace_tenant_keys",
     "ss_customer_details", "ss_customer_contacts", "ss_category_rules", "ss_channel_configs",
     "ss_gallringspolicy", "ss_sending_domains",
     "ss_knowledge_base", "ss_kb_version", "ss_kb_forslag", "ss_kb_skanningar",
@@ -200,7 +203,11 @@ KONFIG: dict[str, str] = {t: "false" for t in (
 )}
 
 #: Kundens nyckelkolumn, där den inte heter tenant_id.
-TENANTKOLUMN: dict[str, str] = {"ss_tenants": "id"}
+TENANTKOLUMN: dict[str, str] = {"ss_tenants": "id", "workspaces": "ss_tenant_id", "workspace_tenant_keys": "ss_tenant_id"}
+
+#: KONFIG-tabeller utan synk_andrad_at (migration 206 täcker dem inte): main
+#: skriver över en ändring i development vid nästa synk, utan 48-timmarsfönster.
+UTAN_FONSTER = {"workspaces", "workspace_tenant_keys"}
 
 #: Kundtabeller som ALDRIG speglas, med skälet. En kundtabell i main som varken
 #: står här, i SYNK eller i KONFIG ger en varning vid varje synk.
@@ -211,7 +218,6 @@ EJ_SPEGLAS: dict[str, str] = {
     "ss_channel_connections": "krypterade hemligheter", "kalenderkopplingar": "kalenderns token",
     "kalender_tillstand": "kalenderns synkläge", "crm_anslutningar": "kundens externa CRM",
     "crm_webhooks": "kundens webhookadresser", "ss_api_keys": "API-nycklar",
-    "workspace_tenant_keys": "API-nycklar",
     # Utskick och spår som bara gäller den miljö de skapades i.
     "kalender_utskick": "utskick", "notis_utskick": "utskick", "crm_webhook_leveranser": "utskick",
     "crm_idempotens": "miljöns egen", "crm_synkkorningar": "miljöns egen",
@@ -840,6 +846,16 @@ def utgangna_kunder(dc, bara_dev: list[str], kvar) -> list[str]:
     return sorted(k for k, t in dc.fetchall() if not kvar({"tenant": k, "andrad": t}))
 
 
+def radera_foraldralosa_arbetsytor(dc) -> int:
+    """Arbetsytor (och deras nycklar) i development vars kund inte finns:
+    rester efter kunder som raderats. De gav "Ogiltig API-nyckel" i Byt kund
+    (2026-12-07). Arbetsytor utan kund (plattformens egna) rörs inte."""
+    villkor = "x.ss_tenant_id is not null and not exists (select 1 from public.ss_tenants t where t.id = x.ss_tenant_id)"
+    dc.execute(f"delete from public.workspace_tenant_keys x where {villkor}")
+    dc.execute(f"delete from public.workspaces x where {villkor}")
+    return dc.rowcount
+
+
 def radera_kunder(dc, kunder: list[str]) -> int:
     """Raderar kundernas rader i varje tabell i development som bär tenant_id,
     och sist kunden själv. Körs i replica-läge (inga främmande nycklar, ingen
@@ -1025,6 +1041,8 @@ def synka(args, dev, mn, dc, mc) -> int:
     if utgangna:
         print(f"raderat: {radera_kunder(dc, utgangna)} rader hos {len(utgangna)} kunder som bara fanns i development",
               flush=True)
+    if not forsta:
+        print(f"raderat: {radera_foraldralosa_arbetsytor(dc)} arbetsytor i development vars kund inte finns", flush=True)
     for c in replikamal(dc, mc, forsta=forsta):
         c.execute("set session_replication_role = origin")
     fel += skriv_begransningar(dc, begransningar)

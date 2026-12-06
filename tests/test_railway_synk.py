@@ -217,7 +217,7 @@ def test_hemligheter_kopplingar_och_den_skyddade_listan_speglas_aldrig():
     """Development ska aldrig kunna läsa en kunds brevlåda, anropa kundens
     system eller se den skyddade kundlistan (P10)."""
     for t in ("ss_mailboxes", "ss_integrations", "ss_channel_connections", "kalenderkopplingar",
-              "crm_anslutningar", "crm_webhooks", "ss_api_keys", "workspace_tenant_keys",
+              "crm_anslutningar", "crm_webhooks", "ss_api_keys",
               "uteslutning_summor", "uteslutning_salt", "ss_supportatkomst"):
         assert t not in synk.SPEGLAS and t in synk.EJ_SPEGLAS
     assert not set(synk.SPEGLAS) & set(synk.EJ_SPEGLAS)
@@ -241,5 +241,5 @@ def test_migration_206_bar_samma_tabeller_som_konfig():
     som speglas som kundens uppsättning, annars blir fönstret fel."""
     sql = next((Path(__file__).resolve().parents[1] / "db" / "migrations").glob("*_206_spegeln_foljer_main.sql"))
     text = sql.read_text(encoding="utf-8")
-    for t in synk.KONFIG:
+    for t in set(synk.KONFIG) - synk.UTAN_FONSTER:
         assert f"'{t}'" in text, t
