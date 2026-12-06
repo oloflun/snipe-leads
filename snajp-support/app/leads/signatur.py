@@ -128,7 +128,9 @@ def _foraldrat_start(text: str, sig: dict[str, str]) -> int:
 _LANGSTA_SIGNATURRAD = 90
 
 #: Det som känner igen en lagstadgad fot utan avgränsare.
-_SER_UT_SOM_FOT = re.compile(r"/avregistrera/|unsubscribe|personuppgift", re.IGNORECASE)
+_SER_UT_SOM_FOT = re.compile(
+    r"/avregistrera/|unsubscribe|personuppgift|/a/[a-z2-7]{16}\b|/a/[0-9a-f]{32}\b", re.IGNORECASE
+)
 
 
 def _prosastart(text: str) -> int:
@@ -341,6 +343,10 @@ def _radbryt_till_html(text: str) -> str:
 
 _FOTLANK = re.compile(r"^(?P<fore>.*?)(?::\s*)?(?P<url>https?://\S+)\s*$")
 
+#: Avregistreringsradens länkord (utskicksfot.AVREGISTRERA, P3): bara de bär
+#: länken, frågan före dem står som text.
+_LANKORD = re.compile(r"^(?P<fraga>.*?\?)\s+(?P<ord>Klicka här|Click here)$")
+
 
 def _fot_html(fot: str) -> str:
     """Den lagstadgade foten i HTML-delen: finstilt och grå, med länktext i
@@ -352,7 +358,15 @@ def _fot_html(fot: str) -> str:
         m = _FOTLANK.match(rad)
         if m and m.group("fore").strip() and m.group("fore").strip() != "--":
             url = _html.escape(m.group("url"), quote=True)
-            rader.append(f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(m.group("fore").strip())}</a>')
+            fore = m.group("fore").strip()
+            ord_ = _LANKORD.match(fore)
+            if ord_:
+                rader.append(
+                    f'{_html.escape(ord_.group("fraga"))} '
+                    f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("ord"))}</a>'
+                )
+            else:
+                rader.append(f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(fore)}</a>')
         elif rad.strip() == "--":
             continue
         else:

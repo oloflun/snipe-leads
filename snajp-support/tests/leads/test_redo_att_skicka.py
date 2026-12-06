@@ -198,7 +198,7 @@ async def test_ny_kund_via_nyckeln_far_lanken_hittad_och_skickar(monkeypatch):
     assert len(provider.sent) == 1 and provider.sent[0]["to"] == "anna.svensson@exempel.test"
     brev = provider.sent[0]["body"]
     assert brev.startswith("Hej Anna, jag såg en signal.")
-    assert "Nybolaget AB" in brev and "https://snajp.test/" in brev and "avregistrera" in brev.lower()
+    assert "Nybolaget AB" in brev and "https://snajp.test/" in brev and "klicka här: https://snajp.test/a/" in brev.lower()
     # Fotens policyrad, som regel 2 läser den (utskicksfot.policyrad).
     from app.leads.utskicksfot import policyrad
 

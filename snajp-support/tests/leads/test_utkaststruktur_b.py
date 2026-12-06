@@ -302,7 +302,7 @@ async def test_b_koas_med_samma_signatur_logga_och_fot_som_a(miljo, variant):
     import re
 
     def utan_token(s: str) -> str:
-        return re.sub(r"avregistrera/[\w-]+", "avregistrera/X", s)
+        return re.sub(r"/(?:a|avregistrera)/[\w-]+", "/a/X", s)
 
     assert utan_token(svans_a) == utan_token(svans_b)
     assert "Sebastian Bergman" in svans_b and "Snajp AB" in svans_b and "559000-0000" in svans_b

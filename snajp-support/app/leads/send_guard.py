@@ -249,7 +249,11 @@ def _regel_1_avsandaridentifikation(*, avsandare, utskick, historik, nu) -> Guar
 #: mejlet. "Svara STOPP" lägger arbetet på mottagaren och går inte att
 #: verifiera maskinellt.
 _OPT_OUT_MONSTER = re.compile(
-    r"https?://\S*(avregistrera|avanmal|unsubscribe|optout|opt-out)\S*", re.IGNORECASE
+    r"https?://\S*(avregistrera|avanmal|unsubscribe|optout|opt-out)\S*"
+    # Den korta länken (P3, utskicksfot.avregistreringslank): värden, /a/ och
+    # en kod (16 tecken base32 eller äldre 32 hex), inget mer i sökvägen.
+    r"|https?://[^\s/]+/a/(?-i:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])",
+    re.IGNORECASE,
 )
 
 #: Länken till avsändarens integritetspolicy. Två sätt att träffa: ett

@@ -35,7 +35,7 @@ const SIG = {
 };
 export const SIGNATUR = { ...SIG, text: [SIG.namn, SIG.titel, SIG.verksamhet, SIG.telefon, SIG.epost, "", SIG.ort, SIG.webb, SIG.bolag].join("\n") };
 const FOT =
-  "--\nExempelbolaget AB, org.nr 559900-0000, Exempelgatan 1, 901 00 Umeå.\nVill du inte få fler mejl från oss? Avregistrera dig här: https://exempelbolaget.test/avregistrera/exempel";
+  "--\nExempelbolaget AB, org.nr 559900-0000, Exempelgatan 1, 901 00 Umeå.\nVill du inte få fler mejl från oss? Klicka här: https://exempelbolaget.test/a/exempelkodabcdef";
 export const SVANS = `${SIGNATUR.text}\n\n${FOT}`;
 
 /** Bolagen en sändspärr stoppar vid Godkänn och skicka eller Skicka nu, med spärrens egen mening. */
