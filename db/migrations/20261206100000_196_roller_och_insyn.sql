@@ -392,16 +392,17 @@ begin
   );
 
   -- Inbjudan vinner över nytt workspace, men bara med länkens token: adressen
-  -- ensam är inte bekräftad.
-  if inbjudan_hash is not null and inbjudan_hash <> '' then
-    select * into invite
-    from public.workspace_invites
-    where lower(email) = lower(user_email) and accepted_at is null
-      and token_hash is not null and token_hash = inbjudan_hash
-      and created_at > now() - interval '14 days'
-    order by created_at desc
-    limit 1;
-  end if;
+  -- ensam är inte bekräftad. Frågan körs alltid, så att `invite` är tilldelad
+  -- (tom) också utan token: en otilldelad record fäller `invite.id` nedan, och
+  -- triggern sväljer felet, så kontot blev utan arbetsyta.
+  select * into invite
+  from public.workspace_invites
+  where inbjudan_hash is not null and inbjudan_hash <> ''
+    and lower(email) = lower(user_email) and accepted_at is null
+    and token_hash is not null and token_hash = inbjudan_hash
+    and created_at > now() - interval '14 days'
+  order by created_at desc
+  limit 1;
 
   if invite.id is not null then
     existing_workspace := invite.workspace_id;
