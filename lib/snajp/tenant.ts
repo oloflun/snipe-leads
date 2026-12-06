@@ -238,7 +238,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
   }
 
   const { workspace, user } = context;
-  const roll = context.profile.role ?? "member";
+  // En saknad roll är en läsare (granskningen S9), som i backenden (app/omfang.py).
+  const roll = context.profile.role ?? "viewer";
   const tabellroll = rollUr(roll);
   // Ägare och admin ser allt; säljarens och läsarens insyn läses bara när den behövs.
   const egetOmfang = async (): Promise<Omfang> => ({

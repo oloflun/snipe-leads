@@ -71,7 +71,8 @@ const OVER_TAKET = `Arbetsytan har skickat ${INBJUDNINGSTAK} inbjudningar det se
 
 /** Teamet hanteras av ägare och admin (rolltabellens `team`). Databasen prövar samma sak. */
 function hanterarTeam(context: { profile: { role?: string | null } }): boolean {
-  return far(rollUr(context.profile.role ?? "member"), "team");
+  // En saknad roll är en läsare (granskningen S9); det äldre `member` är admin i tabellen.
+  return far(rollUr(context.profile.role), "team");
 }
 
 /**
@@ -247,6 +248,13 @@ export async function listTeam(): Promise<TeamMember[]> {
     return [];
   }
 
+  // Teamet är ägarens och adminens (rolltabellens `team`, granskningen S7):
+  // en säljare eller läsare ser inte kollegornas roller eller väntande
+  // inbjudningars adresser. Ansvarig väljs ur medlemsvägen, som bara bär namn.
+  if (!hanterarTeam(context)) {
+    return [];
+  }
+
   // Två frågor blev en union: samma två tillstånd, ett tur och retur, och
   // ordningen (medlemmar först) blir databasens jobb i stället för en
   // konkatenering som råkar hamna rätt. Inbjudans insyn står på adressen.
@@ -255,11 +263,11 @@ export async function listTeam(): Promise<TeamMember[]> {
     rows = await sqlAsUser<Rad>(
       context.user.id,
       `select id, coalesce(nullif(full_name, ''), 'Namnlös medlem') as label,
-              coalesce(role, 'member') as role, 'member' as status, 0 as sort,
+              coalesce(role, 'viewer') as role, 'member' as status, 0 as sort,
               null::text[] as produkter, null::boolean as bara_tilldelade, null::boolean as far_kora_iris
          from public.profiles where workspace_id = $1
        union all
-       select w.id, w.email as label, coalesce(w.role, 'member') as role, 'invited' as status, 1 as sort,
+       select w.id, w.email as label, coalesce(w.role, 'viewer') as role, 'invited' as status, 1 as sort,
               i.produkter::text[], i.bara_tilldelade, i.far_kora_iris
          from public.workspace_invites w
          left join public.medlemsinsyn i on i.workspace_id = w.workspace_id and i.email = lower(w.email)
@@ -273,10 +281,10 @@ export async function listTeam(): Promise<TeamMember[]> {
     rows = await sqlAsUser<Rad>(
       context.user.id,
       `select id, coalesce(nullif(full_name, ''), 'Namnlös medlem') as label,
-              coalesce(role, 'member') as role, 'member' as status, 0 as sort
+              coalesce(role, 'viewer') as role, 'member' as status, 0 as sort
          from public.profiles where workspace_id = $1
        union all
-       select id, email as label, coalesce(role, 'member') as role, 'invited' as status, 1 as sort
+       select id, email as label, coalesce(role, 'viewer') as role, 'invited' as status, 1 as sort
          from public.workspace_invites
         where workspace_id = $1 and accepted_at is null
        order by sort, label`,
@@ -397,7 +405,7 @@ export async function andraMedlem(
         return;
       }
 
-      let roll = medlem.rows[0].role ?? "member";
+      let roll = medlem.rows[0].role ?? "viewer";
       if (andring.roll !== undefined && andring.roll !== roll) {
         const svar = await client.query<{ kod: string }>("select public.satt_medlemsroll($1, $2) as kod", [id, andring.roll]);
         const kod = svar.rows[0]?.kod ?? "nekad";

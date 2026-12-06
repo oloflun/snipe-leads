@@ -33,6 +33,6 @@ export async function GET() {
     [context.workspace.id]
   );
   return NextResponse.json({
-    medlemmar: rader.map((r) => ({ id: String(r.id), label: r.label, role: r.role ?? "member", sjalv: String(r.id) === context.user.id }))
+    medlemmar: rader.map((r) => ({ id: String(r.id), label: r.label, role: r.role ?? "viewer", sjalv: String(r.id) === context.user.id }))
   });
 }

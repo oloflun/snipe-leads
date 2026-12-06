@@ -323,8 +323,8 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     impersonation: null,
     arLasare: (context.profile.role ?? "") === "viewer",
     arAgare: context.profile.role === "owner",
-    roll: rollUr(context.profile.role ?? "member"),
-    insyn: await insynForRollen(rollUr(context.profile.role ?? "member"), context.user.id, context.workspace.id, context.user.email),
+    roll: rollUr(context.profile.role),
+    insyn: await insynForRollen(rollUr(context.profile.role), context.user.id, context.workspace.id, context.user.email),
     arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };

@@ -258,3 +258,12 @@ test("listan bär säljarens insyn och markerar den egna raden", async () => {
   assert.deepEqual(lista[2].insyn, { produkter: null, tilldelade: false, korIris: false });
   assert.equal(lista[2].sjalv, false);
 });
+
+test("teamlistan är ägarens och adminens: säljaren och läsaren får en tom lista och databasen nås inte (granskningen S7)", async () => {
+  for (const roll of ["saljare", "viewer"]) {
+    som(roll);
+    g.__svar = () => [{ id: AGARE, label: "Kim Exempel", role: "owner", status: "member" }];
+    assert.deepEqual(await team.listTeam(), [], roll);
+    assert.deepEqual(g.__fragor, [], roll);
+  }
+});
