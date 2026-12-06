@@ -213,8 +213,10 @@ vara ett personnummer. `synk_las` läser `prospects`, `prospect_sources`,
 | `ss_demolankar` | Demolänk per tråd | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `ss_demolank_handelser` | Klick och besök, user agent | LIU, kund (policyn släpper bara L) | – (126) | 119: kaskad | 12 månader. Skäl: beteendedata om en enskild mottagare behövs bara för uppföljningen |
 | `ss_avregistreringslankar` | Token och e-post | LIU, kund | – (126) | 119: radera när adressen inte finns kvar i prospekt eller listrad | Som 119 |
-| `lead_lists` | Listans beställning och filter | LIUR, kund | – (126) | 119: radera tomma | Som `prospects` |
+| `lead_lists` | Listans beställning och filter. `skyddad` (migration 200) märker en skyddad kundlista, som aldrig speglas till development (`scripts/railway_synk.py`) | LIUR, kund | – (126) | 119: radera tomma. En skyddad lista har inga listrader och räknas som tom: med gallringen på raderas den, och summorna med den, när den är äldre än kundens period (planen P10, fynd till Anton) | Som `prospects`. En skyddad kundlista: så länge kunden har den, eftersom den är en spärr |
 | `lead_list_items` | Bolag, kontaktnamn, roll, mejl, telefon, utkast, webbrevision | LIUR, kund | – (126) | 119: radera | Som `prospects` |
+| `uteslutning_summor` (migration 200) | Den skyddade kundlistans kontrollsummor: HMAC-SHA256 med kundens salt över organisationsnummer, namn och domän. Ingen klartext (villkor i tabellen); bolagsnivå | LID, kund (200) | – (revoke, 200) | Kaskad från listan (se `lead_lists`). I development raderas föräldralösa summor (`gallra_spegelns_foraldralosa`, 202), men listan speglas inte dit | Som den skyddade listan |
+| `uteslutning_salt` (migration 200) | Kundens salt för summorna. Ingen person | LI, kund; inte U (saltet byts aldrig) | – (revoke, 200) | Kaskad från `ss_tenants`. Speglas aldrig | Så länge kunden finns |
 | `leads_job_ledger` | Jobbstatus, körningens indata, fel | LIUR, kund | – (126) | 119: radera avslutade | 90 dagar efter avslut. Skäl: teknisk liggare, inget behov därefter |
 | `leads_sidcache` | Hämtade webbsidor (kan nämna personer) | LIU, kund | – (126) | 119: radera. Koden skriver över gamla rader men raderar dem inte (`storage/postgres.py:3102-3111`) | 30 dagar, i linje med kodens egna livslängder (7–30 dagar, kommentaren i migration 093) |
 | `lead_vyer` | Sparade filter. Ingen person | LIUR, kund | – (126) | Nej | Avtalets löptid |
@@ -292,9 +294,10 @@ Ytor: plattformsadminens körningsvy och spårvy (`admin.py` `/runs`, `/runs/{ru
 
 | Tabell | Innehåll, personuppgifter | snajp_app | snajp_web | Gallras i dag | Förslag |
 |---|---|---|---|---|---|
-| `audit_logs` | Plattformsadminens åtkomst: admin-id, kund, rutt, request-id. Äldre radtyper: aktör, metadata | – (IUR återtagna, 123); skrivs bara av två säkerhetsdefinierade funktioner | – (126) | 365 dagar för rader med `kanal` (123); äldre radtyper nej | 365 dagar för alla rader. Skäl: samma säkerhetslogg, samma behov |
+| `audit_logs` | Plattformsadminens åtkomst: admin-id, kund, rutt, request-id. Sedan migration 201 också kundbesökets läsningar och ändringar (åtgärd och ruttens mall, inget id eller frågesträng), skrivna genom `logga_kundbesok`. Kunden läser sina rader genom `kundens_atkomstlogg` (201), utan admin-id. Äldre radtyper: aktör, metadata | – (IUR återtagna, 123); skrivs bara av säkerhetsdefinierade funktioner (123, 201); kunden läser genom `kundens_atkomstlogg` | – (126); kör `logga_kundbesok` (201) | 365 dagar för rader med `kanal` (123); äldre radtyper nej | 365 dagar för alla rader. Skäl: samma säkerhetslogg, samma behov |
 | `platform_events` | Fel och händelser, fritext och detalj (kan bära kunddata) | LIUR, alla (026) | – (126) | 119: radera per kunds period | 12 månader |
 | `platform_rate_events` | Omfång: kund, konto-id eller IP-adress | LIUR, alla (019) | – (126) | 1 dygn | 1 dygn (oförändrat) |
+| `ss_supportatkomst` (migration 201) | Om kunden tillåtit supportåtkomst och till när, vem hos kunden som satte det (`kund`, aldrig namn eller adress). Ingen person | LIU, kund (201) | – (revoke, 201); kundbesöket frågar `supportatkomst_galler` | Kaskad från `ss_tenants` | Så länge kunden finns |
 | `ss_gallringspolicy` | Kundens period, vem som beslutade (namn) | L (IUR återtagna, 119) | – (126) | Nej | Avtalets löptid + 3 år. Skäl: visar vilken period som gällde |
 | `ss_gallringslogg` | Antal per tabell och körning. Ingen person | L (IUR återtagna) | – (126) | Nej | 3 år. Skäl: bevis för att gallringen skett |
 | `ss_gallringskorning` | Dygnsspärr. Ingen person | L (IUR återtagna) | – (126) | Nej | 3 år |

@@ -1313,6 +1313,54 @@ knapparna, men det skyddar inte ett direkt anrop.
 Test: tests/invariants/test_inv_sec_015.py
 Införd: 2026-11-29 · Upphävs endast genom waiver
 
+### INV-SEC-016 — Varje läsning utan kundens omfång av 029:s tabeller är registrerad
+Migration 029 låter `snajp_app` läsa `agent_runs`, `ss_tickets`, `platform_events`,
+`ss_emails`, `send_queue`, `outreach_threads`, `outreach_messages` och `prospects` över
+alla kunder när `app.tenant_id` är tom. Varje metod i `PostgresStorage` som läser någon av
+dem på en anslutning direkt ur poolen (`self.pool.acquire()` eller `self.pool.fetch*`, inte
+`self._scoped(tenant_id)`) står i `snajp-support/app/storage/oskopat.py:OSKOPADE_LASNINGAR`
+med tabellerna, skälet och varje fil under `snajp-support/app` som anropar den. Testet läser
+`postgres.py` med `ast` och fäller en ny oskopad läsning utan rad, en rad som inte längre
+stämmer och ett anrop från en fil som inte står bland anroparna. Radnivåskyddets täckning
+(varje kundtabell har skydd och policy, approllen med en kund satt ser ingen annans rader)
+prövas mot databasen i `snajp-support/tests/db/test_rls_tackning.py`.
+Varför: planen P10 (Agentens val 5). Undantaget stängs inte före en release, eftersom en
+miss ger noll rader utan fel för alla kunder. I stället ska varje ny väg till en läsning
+över alla kunder, kanske från en kundvänd route, synas och granskas.
+Test: snajp-support/tests/invariants/test_inv_sec_029.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-SEC-017 — En skyddad kundlista bär aldrig klartext
+En skyddad uteslutningslista (`lead_lists.skyddad`, migration 200) lagras bara som
+HMAC-SHA256-summor (`uteslutning_summor`, varje summa 64 hextecken, villkor i tabellen),
+räknade i webbläsaren (`lib/leads/uteslutning.ts`) med kundens salt. Saltet ligger i en egen
+tabell (`uteslutning_salt`), aldrig i listans eller summornas rad, och approllen kan inte
+byta det. `POST /api/leads/uteslutning` har `extra=forbid` i varje led, så ett fält i
+klartext ger 422 och sparas aldrig; vägarna loggar aldrig kroppen. Listan kan inte läsas rad
+för rad eller exporteras, `/finns` tar högst sex summor (ett bolag), demonyckeln och
+kundbesöket nekas, och listan, summorna och saltet speglas aldrig till development
+(`scripts/railway_synk.py`). Webbrollen har ingen rättighet på tabellerna.
+Varför: planen P10. Organisationsnummer, namn och domän i en skyddad lista når aldrig
+servern i klartext, inte heller loggarna.
+Test: snajp-support/tests/leads/test_skyddad_lista.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-SEC-018 — Supportåtkomsten ges bara av kunden
+`PUT /api/sakerhet/supportatkomst` (`snajp-support/app/api/sakerhet.py`) är den enda vägen
+som skriver `ss_supportatkomst`, och den nekar demonyckeln och kundbesöket (`is_test`):
+Snajp kan inte ge sig själv åtkomst. En annan kunds nyckel når inte raden
+(radnivåskyddet). Med `SUPPORTATKOMST_KRAVS` på frågar kundbesöket
+`supportatkomst_galler` (migration 201) innan nyckeln hämtas (`lib/snajp/tenant.ts`,
+`lib/actions/vy.ts`), och adminvägarna till kundens innehåll (`api/admin.py:KUNDINNEHALL`)
+har beroendet `kraev_supportatkomst`; utan gällande åtkomst svarar båda 403
+`supportatkomst_saknas`, och en fråga som inte går att ställa ger nej. Under ett kundbesök
+skrivs varje läsning och ändring i kundens åtkomstlogg (`lib/snajp/kundbesokslogg.ts`), och
+kunden ser sina rader utan adminens id.
+Varför: planen P10. Kunden ska avgöra om Snajps personal får öppna arbetsytan och kunna se
+när det skett.
+Test: snajp-support/tests/api/test_sakerhet.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
 ### INV-AUTH-002 — En inloggad yta utan session går till inloggningen, aldrig till en felsida
 Varje autentiserat prefix i proxyns matcher (`proxy.ts`, exporten `config`)
 finns bland `protectedRoutePrefixes` i `lib/routes.ts`; bara `/login` och
