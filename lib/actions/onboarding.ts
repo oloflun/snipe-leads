@@ -590,16 +590,20 @@ export async function saveBusinessContext(input: OnboardingInput): Promise<Onboa
 
   /**
    * Webbplatsskanningen startas åt kunden (Antons beställning 2026-11-18), så
-   * att kunskapsbasen inte är tom när arbetsytan öppnas. Den skriver förslag,
-   * aldrig artiklar: kunden lägger till dem, och en rubrik kunden redan har
-   * föreslås inte. Bara med supportagenten i paketet, som är den som svarar
-   * ur kunskapsbasen, och bara när arbetsytan har en egen nyckel.
+   * att kunskapsbasen inte är tom när arbetsytan öppnas, och bara när
+   * arbetsytan har en egen nyckel. Paketet avgör vad som tas ut (P7, planen
+   * 2026-12-04, lib/snajp/skanningsprofiler.ts): med supportagenten
+   * artikelutkast som förslag (kunden lägger till dem, och en rubrik kunden
+   * redan har föreslås inte), med leadsagenten säljfakta till Iris, som läggs
+   * till direkt märkta "från webbplatsen". En kund med bara Leads fick ingen
+   * hämtning före P7.
    */
   const { PRODUKTER_FOR_PAKET } = await import("@/lib/pricing");
-  const medSupport = paket ? PRODUKTER_FOR_PAKET[paket].includes("support") : true;
-  if (tenantNyckel && medSupport) {
+  const { skanningsprofiler } = await import("@/lib/snajp/skanningsprofiler");
+  const profiler = skanningsprofiler(paket ? PRODUKTER_FOR_PAKET[paket] : null);
+  if (tenantNyckel && profiler.length > 0) {
     const { startaWebbplatsskanning } = await import("@/lib/snajp/webbplatsskanning");
-    await startaWebbplatsskanning(tenantNyckel, webbplats);
+    await startaWebbplatsskanning(tenantNyckel, webbplats, profiler);
   }
 
   /**

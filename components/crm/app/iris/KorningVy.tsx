@@ -31,7 +31,9 @@ import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bad
 import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
 import { unikaKravlankar } from "@/lib/crm/beredskap";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
+import { LISTSPAR_FEL, foreKostnad, foreText, hittadeText, kostnadText, stangtRader, svepHanger, svepText, type Efterkontroll } from "@/lib/crm/iris/kontaktspar";
 import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
 import { delaMejl, forstaMening } from "@/lib/crm/iris/mejl";
@@ -205,9 +207,12 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   }, [hamta]);
 
   const gar = rad ? arbetar(rad) : false;
+  // P8: svepet efter körningen skriver sitt förlopp på körningens rad; det följs tills det är klart,
+  // men inte ett svep som tystnat (svepHanger): då slutar sidan fråga och säger det (granskningen S3).
+  const svepPagar = rad?.korning?.efterkontroll?.status === "pagar" && !svepHanger(rad.korning.efterkontroll);
   const stoppad = fel instanceof CrmFel && [401, 403, 404].includes(fel.status);
   useEffect(() => {
-    if (!gar || stoppad) return;
+    if (!(gar || svepPagar) || stoppad) return;
     let aktiv = true;
     let timer = 0;
     const varv = async () => {
@@ -224,7 +229,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", synlig);
     };
-  }, [gar, stoppad, hamta]);
+  }, [gar, svepPagar, stoppad, hamta]);
 
   // ---- Körningens leads och utkast (LK-034) -----------------------------------------------
   const [utkast, setUtkast] = useState<(KorningsUtkastSvar & { signatur?: Signatur | null }) | null>(null);
@@ -759,6 +764,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       {rad.status === "failed" ? (
         <Banner status="error" container="card" title={text({ sv: "Körningen misslyckades", en: "The run failed" })} description={rad.error ?? text({ sv: "Körningen avbröts.", en: "The run was aborted." })} />
       ) : null}
+      {k?.listspar_fel ? <Listsparfel klass={k.listspar_fel} /> : null}
       {k?.vilande && pagar(rad) ? (
         // Regel 23: Iris levererar aldrig under beställt antal. Körningen vilar och letar vidare en gång per dygn.
         <Banner
@@ -875,6 +881,8 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
         </Panelkort>
       ) : null}
 
+      {/* P8: efterkontrollen hör till körningens utfall och står direkt under det. */}
+      {k?.efterkontroll ? <Efterkontrollkort e={k.efterkontroll} ringvag={`${bas}/leads/samtal?lista=ring`} /> : null}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {k ? (
           <Panelkort
@@ -1209,6 +1217,87 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
         onAction={() => void styrKorning("avbryt")}
       />
     </Sida>
+  );
+}
+
+/**
+ * `korning.listspar_fel` (P8): listspåret sparades inte. Kundens svar bär bara att det föll (`true`);
+ * felets klassnamn står bara där backenden skickar det, och visas då bara för plattformsadmin.
+ */
+function Listsparfel({ klass }: Readonly<{ klass: string | boolean }>) {
+  const { text } = useLocale();
+  const { isPlatformAdmin } = useDashboard();
+  return (
+    <Banner
+      status="error"
+      container="card"
+      title={text({ sv: "Listorna sparades inte", en: "The lists were not saved" })}
+      description={isPlatformAdmin && typeof klass === "string" ? `${text(LISTSPAR_FEL)} ${text({ sv: `Felet: ${klass}.`, en: `The error: ${klass}.` })}` : text(LISTSPAR_FEL)}
+    />
+  );
+}
+
+/**
+ * Efterkontrollen (P8): bolagen som blev ring- eller ej kvalificerade-rader kontrolleras
+ * en gång till efter körningen (sajt, mejl, telefon). Förloppet står här medan svepet går
+ * och utfallet finns kvar efter omladdning (körningens rad). Kontrollen före placeringen
+ * räknas med. Ett bolag som får en mejladress här blir inget lead av sig självt (regel 24):
+ * det står i ringlistan med knappen Gör till lead. Kostnaden bara för plattformsadmin.
+ */
+function Efterkontrollkort({ e, ringvag }: Readonly<{ e: Efterkontroll; ringvag: string }>) {
+  const { text } = useLocale();
+  const { isPlatformAdmin } = useDashboard();
+  const svep = svepText(e);
+  const hittade = hittadeText(e);
+  const fore = foreText(e);
+  const kostnad = isPlatformAdmin && e.kostnad ? kostnadText({ kostnad: e.kostnad }) : null;
+  // Backendens första förlopp har `fore_placering: {}`: ingen kostnad ska då stå som "0 sökningar".
+  const koreKostnad = isPlatformAdmin ? foreKostnad(e) : null;
+  const stangt = stangtRader(e.stangt, isPlatformAdmin);
+  const tyst = svepHanger(e);
+  const pagarNu = e.status === "pagar" && !tyst;
+  return (
+    <Panelkort
+      id="crm-korning-efterkontroll"
+      titel={text({ sv: "Kontrollen av bolagen utan mejl", en: "The check of companies without email" })}
+      // Länken står i foten, inte bredvid rubriken: på mobil kortade de två varandra till oläsliga.
+      fot={
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 flex-1 basis-64 text-[0.8125rem] text-ink-muted">
+            {text({
+              sv: "Ett bolag som får en mejladress här blir inte lead av sig självt. Det står i ringlistan, där du kan göra det till lead.",
+              en: "A company that gets an email address here does not become a lead by itself. It is on the call list, where you can make it a lead."
+            })}
+          </p>
+          {hittade || e.status === "klar" ? <Button size="sm" variant="secondary" label={text({ sv: "Till ringlistan", en: "To the call list" })} href={ringvag} /> : null}
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-[0.875rem]">
+        {svep ? (
+          <div className="flex flex-col gap-2" role={pagarNu ? "status" : undefined}>
+            <p className={e.status === "fallen" ? "text-danger" : "text-ink"}>{text(svep)}</p>
+            {pagarNu ? <ProgressBar label={text({ sv: "Bolag kontrollerade", en: "Companies checked" })} isLabelHidden value={e.klara ?? 0} max={Math.max(e.totalt ?? 0, 1)} /> : null}
+          </div>
+        ) : null}
+        {hittade ? <p className="text-ink2">{text(hittade)}</p> : e.status === "klar" && (e.totalt ?? 0) > 0 ? <p className="text-ink-muted">{text({ sv: "Kontrollen hittade inget nytt.", en: "The check found nothing new." })}</p> : null}
+        {fore ? <p className="text-ink-muted">{text(fore)}</p> : null}
+        {stangt.length ? (
+          <ul className="flex flex-col text-[0.8125rem] text-ink-muted">
+            {stangt.map((t) => (
+              <li key={t.sv}>{text(t)}</li>
+            ))}
+          </ul>
+        ) : null}
+        {e.status === "fallen" && e.fel && isPlatformAdmin ? <p className="text-[0.8125rem] text-ink-muted">{text({ sv: `Felet: ${e.fel}`, en: `The error: ${e.fel}` })}</p> : null}
+        {kostnad || koreKostnad ? (
+          <p className="text-[0.8125rem] text-ink-muted">
+            {text({ sv: "Kostnad, bara för plattformsadmin: ", en: "Cost, platform admin only: " })}
+            {[koreKostnad ? text({ sv: `under körningen ${text(koreKostnad)}`, en: `during the run ${text(koreKostnad)}` }) : null, kostnad ? text({ sv: `efter körningen ${text(kostnad)}`, en: `after the run ${text(kostnad)}` }) : null].filter(Boolean).join("; ")}
+          </p>
+        ) : null}
+      </div>
+    </Panelkort>
   );
 }
 

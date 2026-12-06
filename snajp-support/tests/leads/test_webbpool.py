@@ -346,6 +346,8 @@ def test_varje_kundvag_med_listhuvuden_gar_genom_grinden():
         kod = fil.read_text(encoding="utf-8")
         if "list_lead_lists(" in kod and "dolj_lista(" not in kod:
             fel.append(f"{fil.name}: list_lead_lists utan webbpool.dolj_lista")
-        if "list_lead_list_items(" in kod and fil.name not in bara_internt and "dolj_listrad(" not in kod:
-            fel.append(f"{fil.name}: list_lead_list_items utan webbpool.dolj_listrad")
+        # listrad_for_kund går genom dolj_listrad (och spårets grind, granskningen 2026-12-06).
+        grindad = "dolj_listrad(" in kod or "listrad_for_kund(" in kod
+        if "list_lead_list_items(" in kod and fil.name not in bara_internt and not grindad:
+            fel.append(f"{fil.name}: list_lead_list_items utan webbpool.dolj_listrad eller listrad_for_kund")
     assert not fel, "; ".join(fel)

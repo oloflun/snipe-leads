@@ -291,8 +291,15 @@ export async function installningsAnrop<T>(vag: string, init?: RequestInit): Pro
       if (Array.isArray(loc) && loc.length > 1) falt.push({ field: loc.slice(1).map(String).join("."), code: typ });
     }
     mening = detalj.map((d) => (d && typeof d === "object" && "msg" in d ? String((d as { msg: unknown }).msg) : "")).filter(Boolean).join("; ") || null;
-  } else if (detalj && typeof detalj === "object" && typeof (detalj as { message?: unknown }).message === "string") {
-    mening = (detalj as { message: string }).message;
+  } else if (detalj && typeof detalj === "object") {
+    // Kunskapsbasens nej (P7): `{kod, code, message, meddelande, message_en}`. Koden följer med, och
+    // meningen står på sitt språk. Ytan väljer helst text på koden (lib/crm/saljfakta.ts).
+    const d = detalj as { kod?: unknown; code?: unknown; message?: unknown; meddelande?: unknown; message_en?: unknown };
+    const kodIDetalj = typeof d.kod === "string" ? d.kod : typeof d.code === "string" ? d.code : null;
+    const sv = typeof d.meddelande === "string" ? d.meddelande : typeof d.message === "string" ? d.message : null;
+    const en = typeof d.message_en === "string" ? d.message_en : typeof d.message === "string" ? d.message : sv;
+    if (kodIDetalj && sv) throw new CrmFel({ sv, en: en ?? sv }, svar.status, kodIDetalj, [], null, detalj as Record<string, unknown>);
+    if (typeof d.message === "string") mening = d.message;
   }
   const okant: Localized = { sv: `Anropet gick inte igenom (HTTP ${svar.status}).`, en: `The request failed (HTTP ${svar.status}).` };
   // Serverns egna meningar är svenska; de visas som de står på båda språken, som i dagens inställningar.

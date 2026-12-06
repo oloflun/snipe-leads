@@ -85,6 +85,12 @@ _GLOBAL_CHANNEL_CONFIGS = {
 }
 
 
+def _produktindex(produkt: str | None) -> str:
+    """Produktnamnet som databasens unika index jämför det (migration 192):
+    lower(btrim(coalesce(produkt, '')))."""
+    return str(produkt or "").strip().lower()
+
+
 def _tokenize(text: str) -> set[str]:
     text = unicodedata.normalize("NFC", text.lower())
     tokens = re.findall(r"[a-zåäöé0-9]{3,}", text)
@@ -857,6 +863,11 @@ class MemoryStorage:
             giltig_till = article.get("giltig_till")
             if giltig_till and date.fromisoformat(str(giltig_till)) < idag:
                 continue
+            # P7 (beslut 3.2, 2026-12-05): säljfakta som lagts till direkt ur
+            # webbplatsen har ingen människa granskat. De är till för Iris,
+            # som får dem inramade, och når aldrig supportagentens sökning.
+            if article.get("category") == "salj" and article.get("ursprung") == "webbplats":
+                continue
             overlap = len(query_tokens & article["tokens"])
             title_overlap = len(query_tokens & article["title_tokens"])
             if overlap:
@@ -900,9 +911,25 @@ class MemoryStorage:
             {"id": a["id"], "title": a["title"], "content": a["content"],
              "category": a["category"], "source_url": a.get("source_url"),
              "giltig_till": a.get("giltig_till"), "is_placeholder": bool(a.get("is_placeholder")),
-             "created_at": a["created_at"]}
+             "created_at": a["created_at"],
+             # Säljfakta (migration 191). En kopia av beläggen: läsaren får
+             # aldrig lagrets egen lista i handen.
+             "slag": a.get("slag"), "produkt": a.get("produkt"),
+             "belagg": [dict(b) for b in a["belagg"]] if a.get("belagg") is not None else None,
+             "ursprung": a.get("ursprung"), "uppdaterad_at": a.get("uppdaterad_at")}
             for a in self.kb.get(tenant_id, [])
         ]
+
+    @staticmethod
+    def _krav_saljfalt(slag: str | None, ursprung: str | None) -> None:
+        """Samma gränser som ss_knowledge_base_slag_check och
+        ss_knowledge_base_ursprung_check (migration 191)."""
+        from ..config import KB_URSPRUNG, SALJSLAG
+
+        if slag is not None and slag not in SALJSLAG:
+            raise ValueError(f"okänt slag för ett säljfaktum: {slag!r}")
+        if ursprung is not None and ursprung not in KB_URSPRUNG:
+            raise ValueError(f"okänt ursprung för en artikel: {ursprung!r}")
 
     def _rensa_exempel(self, tenant_id: str) -> None:
         """Eget innehåll kom in: tenantens exempelrader går (Storage.add_kb_article)."""
@@ -919,16 +946,35 @@ class MemoryStorage:
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
-    ) -> dict[str, Any]:
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
+    ) -> dict[str, Any] | None:
         # Samma gräns som databasens ss_knowledge_base_category_check, så att
         # ett test mot minneslagret faller där Postgres hade fallit.
         from ..config import KB_CATEGORIES
 
         if category not in KB_CATEGORIES:
             raise ValueError(f"okänd kategori för kunskapsbasen: {category!r}")
+        self._krav_saljfalt(slag, ursprung)
+        # Samma gräns som databasens unika index (migration 192): högst en
+        # artikel ur webbplatsen per produkt och slag. Ingen await före
+        # tillägget nedan, så prövningen och skrivningen är ett steg.
+        if ursprung == "webbplats" and slag is not None and any(
+            a.get("ursprung") == "webbplats" and a.get("slag") == slag
+            and _produktindex(a.get("produkt")) == _produktindex(produkt)
+            for a in self.kb.get(tenant_id, [])
+        ):
+            return None
         row = _kb_row(tenant_id, {"title": title, "content": content, "category": category})
         row["embedding"] = embedding
         row["source_url"] = source_url
+        row["slag"] = slag
+        row["produkt"] = produkt
+        row["belagg"] = [dict(b) for b in belagg] if belagg is not None else None
+        row["ursprung"] = ursprung
+        row["uppdaterad_at"] = None
         # ISO-sträng, samma form som Postgres-vägens _row ger för en date-kolumn.
         row["giltig_till"] = str(giltig_till) if giltig_till else None
         row["is_placeholder"] = is_placeholder
@@ -941,6 +987,7 @@ class MemoryStorage:
             "id": row["id"], "title": title, "category": category,
             "source_url": source_url, "giltig_till": row["giltig_till"],
             "is_placeholder": is_placeholder,
+            "slag": slag, "produkt": produkt, "ursprung": ursprung,
         }
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
@@ -955,20 +1002,85 @@ class MemoryStorage:
             for a in self.kb.get(tenant_id, []) if a.get("embedding") is None
         ][:limit]
 
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        artiklar = self.kb.get(tenant_id, [])
+        for rad in artiklar:
+            if str(rad["id"]) != str(artikel_id) or rad.get("category") != "salj" or not rad.get("slag"):
+                continue
+            # Samma gräns som databasens unika index (migration 192): högst en
+            # artikel ur webbplatsen per produkt och slag.
+            if rad.get("ursprung") == "webbplats" and any(
+                a is not rad and a.get("ursprung") == "webbplats" and a.get("slag") == rad["slag"]
+                and _produktindex(a.get("produkt")) == _produktindex(produkt)
+                for a in artiklar
+            ):
+                return False
+            rad.update(
+                produkt=produkt, title=title,
+                tokens=_tokenize(title + " " + rad["content"]), title_tokens=_tokenize(title),
+            )
+            return True
+        return False
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        for f in self.kb_forslag.get(tenant_id, []):
+            if f["id"] == str(forslag_id) and f["status"] == "vantar" and f.get("slag"):
+                f.update(produkt=produkt, title=title)
+                return True
+        return False
+
     # -- Webbplatsskanningens utfall (migration 121) ---------------------------
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
-    ) -> dict[str, Any]:
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
+        # Samma gräns som databasens unika index (migration 192): högst en
+        # pågående per kund. Ingen await mellan prövningen och tillägget.
+        if status == "pagar" and any(r["status"] == "pagar" for r in self.kb_skanningar.get(tenant_id, [])):
+            return None
         nu = datetime.now(timezone.utc).isoformat()
         rad = {
             "id": str(uuid.uuid4()), "tenant_id": tenant_id, "webbplats": webbplats,
             "status": status, "startad_av": startad_av, "sidor": None, "lasbara_sidor": None,
-            "forslag": 0, "redan_fanns": 0, "fel": fel, "startad_at": nu,
+            "forslag": 0, "redan_fanns": 0, "fel": fel, "fel_kod": fel_kod, "startad_at": nu,
             "klar_at": nu if status != "pagar" else None,
+            "profiler": list(profiler) if profiler is not None else None,
+            "adresser": list(adresser) if adresser is not None else None,
+            "forlopp": None, "utfall": None,
         }
         self.kb_skanningar.setdefault(tenant_id, []).append(rad)
-        return dict(rad)
+        return copy.deepcopy(rad)
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        for rad in self.kb_skanningar.get(tenant_id, []):
+            if rad["id"] == str(skanning_id) and rad["status"] == "pagar":
+                rad["forlopp"] = copy.deepcopy(forlopp)
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        antal = 0
+        for rad in self.kb_skanningar.get(tenant_id, []):
+            if rad["status"] == "pagar":
+                rad.update(status="fel", fel=fel, fel_kod=fel_kod, klar_at=datetime.now(timezone.utc).isoformat())
+                antal += 1
+        return antal
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        rader = self.kb_skanningar.get(tenant_id, [])
+        # Rader från före migration 192 saknar koden: null, som i Postgres.
+        return [{"fel_kod": None, **copy.deepcopy(r)} for r in reversed(rader)][: max(0, limit)]
 
     async def avsluta_kb_skanning(
         self,
@@ -981,20 +1093,29 @@ class MemoryStorage:
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
+        utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
     ) -> None:
         for rad in self.kb_skanningar.get(tenant_id, []):
             if rad["id"] == str(skanning_id):
                 rad.update(
                     status=status, sidor=sidor, lasbara_sidor=lasbara_sidor, forslag=forslag,
-                    redan_fanns=redan_fanns, fel=fel, klar_at=datetime.now(timezone.utc).isoformat(),
+                    redan_fanns=redan_fanns, fel=fel, fel_kod=fel_kod,
+                    klar_at=datetime.now(timezone.utc).isoformat(),
+                    utfall=copy.deepcopy(utfall) if utfall is not None else None,
                 )
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
         rader = self.kb_skanningar.get(tenant_id, [])
-        return dict(rader[-1]) if rader else None
+        return {"fel_kod": None, **copy.deepcopy(rader[-1])} if rader else None
 
     async def list_kb_forslag(self, tenant_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
-        return [dict(f) for f in self.kb_forslag.get(tenant_id, []) if status is None or f["status"] == status]
+        rader = [f for f in self.kb_forslag.get(tenant_id, []) if status is None or f["status"] == status]
+        # Rader från före migration 191 saknar säljfälten: null, som i Postgres.
+        return [
+            {"slag": None, "produkt": None, "belagg": None, "ersatter_artikel_id": None, **copy.deepcopy(f)}
+            for f in rader
+        ]
 
     async def add_kb_forslag(
         self, tenant_id: str, skanning_id: str, forslag: list[dict[str, Any]]
@@ -1007,6 +1128,9 @@ class MemoryStorage:
                 "source_url": f.get("source_url"), "confidence": f.get("confidence"),
                 "varningar": list(f.get("varningar") or []), "status": "vantar",
                 "artikel_id": None, "created_at": nu, "beslutad_at": None,
+                "slag": f.get("slag"), "produkt": f.get("produkt"),
+                "belagg": [dict(b) for b in f["belagg"]] if f.get("belagg") is not None else None,
+                "ersatter_artikel_id": str(f["ersatter_artikel_id"]) if f.get("ersatter_artikel_id") else None,
             })
         return len(forslag)
 
@@ -1037,18 +1161,49 @@ class MemoryStorage:
                 # Databasens gräns gäller artikeln, inte förslaget (se add_kb_article).
                 if f["category"] not in KB_CATEGORIES:
                     raise ValueError(f"okänd kategori för kunskapsbasen: {f['category']!r}")
-                row = _kb_row(tenant_id, {"title": f["title"], "content": f["content"], "category": f["category"]})
-                row["embedding"] = embedding
-                row["source_url"] = f.get("source_url")
-                row["giltig_till"] = None
-                row["is_placeholder"] = False
-                self._rensa_exempel(tenant_id)
-                self.kb.setdefault(tenant_id, []).append(row)
-                f.update(status="tillagd", artikel_id=str(row["id"]),
-                         beslutad_at=datetime.now(timezone.utc).isoformat())
+                self._krav_saljfalt(f.get("slag"), None)
+                nu = datetime.now(timezone.utc).isoformat()
+                ursprung = "forslag" if f.get("slag") else None
+                belagg = [dict(b) for b in f["belagg"]] if f.get("belagg") is not None else None
+                # P7: förslaget ersätter en artikel som själv kom från
+                # webbplatsen. Bara kundens egen rad (self.kb[tenant_id]), och
+                # aldrig en artikel kunden skrivit själv (ursprung None).
+                gammal = next(
+                    (
+                        a for a in self.kb.get(tenant_id, [])
+                        if f.get("ersatter_artikel_id")
+                        and str(a["id"]) == str(f["ersatter_artikel_id"])
+                        and a.get("ursprung")
+                    ),
+                    None,
+                )
+                if gammal is not None:
+                    gammal.update(
+                        title=f["title"], content=f["content"], category=f["category"],
+                        tokens=_tokenize(f["title"] + " " + f["content"]), title_tokens=_tokenize(f["title"]),
+                        embedding=embedding, source_url=f.get("source_url"), slag=f.get("slag"),
+                        produkt=f.get("produkt"), belagg=belagg, ursprung=ursprung or gammal.get("ursprung"),
+                        uppdaterad_at=nu,
+                    )
+                    row = gammal
+                else:
+                    row = _kb_row(tenant_id, {"title": f["title"], "content": f["content"], "category": f["category"]})
+                    row["embedding"] = embedding
+                    row["source_url"] = f.get("source_url")
+                    row["giltig_till"] = None
+                    row["is_placeholder"] = False
+                    row["slag"] = f.get("slag")
+                    row["produkt"] = f.get("produkt")
+                    row["belagg"] = belagg
+                    row["ursprung"] = ursprung
+                    row["uppdaterad_at"] = None
+                    self._rensa_exempel(tenant_id)
+                    self.kb.setdefault(tenant_id, []).append(row)
+                f.update(status="tillagd", artikel_id=str(row["id"]), beslutad_at=nu)
                 return {"id": row["id"], "title": f["title"], "category": f["category"],
-                        "source_url": f.get("source_url"), "giltig_till": None,
-                        "is_placeholder": False}
+                        "source_url": f.get("source_url"), "giltig_till": row.get("giltig_till"),
+                        "is_placeholder": False, "slag": row.get("slag"), "produkt": row.get("produkt"),
+                        "ursprung": row.get("ursprung")}
         return None
 
     async def satt_kb_vektor(self, tenant_id: str, artikel_id: str, embedding: list[float]) -> None:
@@ -3550,6 +3705,10 @@ class MemoryStorage:
             "prospect_id": None,
             "kallor": [],
             "processad_at": None,
+            # Migration 190: efterkontrollens spår, när raden bär ett.
+            "kontaktspar": json.loads(json.dumps(falt["kontaktspar"], default=str))
+            if falt.get("kontaktspar") is not None else None,
+            "efterkontroll_at": _now() if falt.get("kontaktspar") is not None else None,
             "created_at": _now(),
         }
         self.lead_list_items.append(rad)
@@ -3571,6 +3730,107 @@ class MemoryStorage:
         for i in self.lead_list_items:
             if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id:
                 i.update({k: v for k, v in falt.items() if k in LISTRAD_UPPDATERBARA})
+
+    # -- Efterkontrollen (P8, migration 190) ----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        if (prospect_id is None) == (item_id is None):
+            raise ValueError("Ange exakt ett av prospect_id och item_id.")
+        if prospect_id is not None:
+            rader = [p for p in self.prospects.get(tenant_id, []) if str(p["id"]) == str(prospect_id)]
+        else:
+            rader = [i for i in self.lead_list_items if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id]
+        for rad in rader:
+            # JSON-rundan som Postgres: spåret lagras, inte anroparens objekt.
+            rad["kontaktspar"] = json.loads(json.dumps(spar, default=str))
+            rad["efterkontroll_at"] = _now()
+            for f, v in (falt or {}).items():
+                if f in ("website", "contact_email", "contact_phone") and v not in (None, "") and str(v).strip():
+                    if f != "website" and str(rad.get(f) or "").strip():
+                        continue  # fyller bara ett tomt fält
+                    rad[f] = str(v).strip()
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        from ..leads.forfilter import ar_enskild_firma
+
+        def tid_ur(varde: Any) -> datetime | None:
+            if isinstance(varde, str):
+                return datetime.fromisoformat(varde.replace("Z", "+00:00"))
+            return varde
+
+        def due(rad: dict[str, Any]) -> bool:
+            tid = tid_ur(rad.get("efterkontroll_at"))
+            skapad = tid_ur(rad.get("created_at"))
+            if skapad is None or skapad < skapad_efter:
+                return False
+            if ar_enskild_firma(rad.get("orgnr")) or "enskild" in str(rad.get("signal_detalj") or "").casefold():
+                return False
+            spar = rad.get("kontaktspar")
+            if isinstance(spar, dict) and not (
+                spar.get("omprova") and int(spar.get("dagliga") or 0) < max_dagliga
+            ):
+                return False
+            return tid is None or tid < aldre_an
+
+        falt = ("company_name", "orgnr", "ort", "postnr", "website", "contact_email", "contact_phone",
+                "contact_name", "contact_role", "kontaktspar", "efterkontroll_at", "created_at")
+        rader: list[dict[str, Any]] = []
+        for p in self.prospects.get(tenant_id, []):
+            if (
+                p.get("origin") == "ring" and not p.get("arkiverad_at") and due(p)
+                and (p.get("status") or "new") not in ("lost", "suppressed", "meeting", "won")
+            ):
+                rader.append({"typ": "prospekt", "id": str(p["id"]), **{f: p.get(f) for f in falt}})
+        provlistor = {str(lst["id"]) for lst in self.lead_lists.get(tenant_id, []) if lst.get("is_test")}
+        for i in self.lead_list_items:
+            if (
+                i["tenant_id"] == tenant_id and i.get("signal") in ("listspar", "ring")
+                and str(i["list_id"]) not in provlistor and due(i)
+            ):
+                rader.append({"typ": "listrad", "id": str(i["id"]), **{f: i.get(f) for f in falt}})
+
+        def ordning(r: dict[str, Any]) -> tuple:
+            tid = r.get("efterkontroll_at")
+            return (tid is not None, str(tid or ""), str(r.get("created_at") or ""), r["id"])
+
+        return sorted(rader, key=ordning)[:limit]
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        # Kontroll och byte utan await emellan: atomärt i händelseloopen,
+        # som den villkorade satsen i Postgres.
+        for p in self.prospects.get(tenant_id, []):
+            if str(p["id"]) == str(prospect_id):
+                if p.get("origin") != fran:
+                    return None
+                p["origin"] = till
+                return p
+        return None
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        def raknas(rad: dict[str, Any]) -> bool:
+            tid = rad.get("efterkontroll_at")
+            if isinstance(tid, str):
+                tid = datetime.fromisoformat(tid.replace("Z", "+00:00"))
+            return tid is not None and tid >= sedan and (rad.get("kontaktspar") or {}).get("nar") == "dagligt"
+
+        return sum(1 for p in self.prospects.get(tenant_id, []) if raknas(p)) + sum(
+            1 for i in self.lead_list_items if i["tenant_id"] == tenant_id and raknas(i)
+        )
 
     async def satt_listprocessering(self, tenant_id: str, list_id: str, processering: dict[str, Any] | None) -> None:
         for rad in self.lead_lists.get(tenant_id, []):
@@ -4625,6 +4885,26 @@ class MemoryStorage:
             return
         now = datetime.now(timezone.utc)
         self.rate_events.setdefault((scope_kind, scope_id, kind), []).extend([now] * count)
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        # Ingen await mellan räkningen och bokföringen: ett steg, som
+        # transaktionen med lås i Postgres-vägen.
+        if count <= 0:
+            return 0
+        handelser = self.rate_events.setdefault((scope_kind, scope_id, kind), [])
+        ledigt = max(0, cap - sum(1 for at in handelser if at >= since))
+        antal = count if ledigt >= count else (0 if hela else ledigt)
+        handelser.extend([datetime.now(timezone.utc)] * antal)
+        return antal
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        handelser = self.rate_events.get((scope_kind, scope_id, kind), [])
+        if count > 0 and handelser:
+            del handelser[max(0, len(handelser) - count):]
 
     # -- Admin: cross-tenant-läsning (Fas 6) --------------------------------
 

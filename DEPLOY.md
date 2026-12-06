@@ -647,6 +647,36 @@ uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript
 `scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
 (ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
 
+## Säljfakta ur kundens webbplats: `KB_SALJ_DIREKT_TILLAGG` (på) och `KB_SKANNING_JS` (på) ▸ Anton
+
+Byggt 2026-12-05 (P7, `docs/plan-buddy/p7.md`). Båda sätts på tjänsten `api` och läses vid varje
+start av en hämtning, så en ändrad variabel gäller utan ny kod (tjänsten startas om av Railway när
+variabeln ändras).
+
+| Variabel | Osatt | Avstängd | Vad den styr |
+|---|---|---|---|
+| `KB_SALJ_DIREKT_TILLAGG` | På | `0`, `false`, `nej`, `av`, `off` eller tom | Onboardingens första hämtning lägger säljfakta ur kundens webbplats direkt i kunskapsbasen, märkta `ursprung = 'webbplats'`, utan att kunden läst dem. Avstängd blir allt förslag som kunden godkänner, också i onboardingen |
+| `KB_SKANNING_JS` | På | `0` eller tom | En sida som inte ger text utan JavaScript får ett försök genom ScrapeGraph (2 krediter), inom taken 5 sidor per hämtning och 20 per kund och dygn |
+
+**`KB_SALJ_DIREKT_TILLAGG` är avstängningen för en öppen fråga till Anton** (`docs/plan-buddy/p7.md`,
+"Öppna frågor till Anton", 3.1): kontrollen i kod prövar att citatet och talen står på sidan, inte
+att meningen modellen skrev säger samma sak som citatet. Tills han svarat är det den här variabeln
+som stänger det direkta tillägget, i en miljö i taget. Den är på som standard eftersom tillägg B i
+instruktionen beställer det.
+
+**Kravet på samma push:** gränssnittet som visar märket "från webbplatsen" och låter kunden ta bort
+artikeln ska släppas i samma push som backenden. Släpps backenden ensam med variabeln på når
+ogranskade fakta Iris utan att kunden kan se vilka de är. Går gränssnittet inte med: sätt
+`KB_SALJ_DIREKT_TILLAGG=0` i miljön först.
+
+Variabeln rör bara vad som läggs till framåt. Artiklar som redan lagts till direkt står kvar; de
+hittas på `ursprung = 'webbplats'` och tas bort av kunden i kunskapsbasen.
+
+Migration 192 (`db/migrations/20261206110000_192_kb_en_hamtning_i_taget.sql`) ska köras före
+deployen: koden skriver `ss_kb_skanningar.fel_kod`. Den avslutar gamla rader som står kvar som
+pågående och tar bort senare dubbletter av ogranskade webbplatsartiklar med samma produkt och slag
+(den äldsta behålls); torrkör först och läs antalet.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

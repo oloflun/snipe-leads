@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <title>Tjänster | Nordväxel</title>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="/">Nordväxel</a>
+    <nav class="main-nav">
+      <a href="/tjanster">Tjänster</a> <a href="/priser">Priser</a> <a href="/kundcase">Kundcase</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Våra tjänster</h1>
+    <p class="intro">Tre tjänster, var för sig eller tillsammans. Välj en flik för att läsa mer.</p>
+
+    <div class="tabs" data-tabs>
+      <div class="tabs__list" role="tablist" aria-label="Tjänster">
+        <button class="tabs__tab is-active" role="tab" id="flik-vaxel" aria-selected="true" aria-controls="panel-vaxel">Mobil växel</button>
+        <button class="tabs__tab" role="tab" id="flik-fast" aria-selected="false" aria-controls="panel-fast" tabindex="-1">Fast telefoni</button>
+        <button class="tabs__tab" role="tab" id="flik-upphandling" aria-selected="false" aria-controls="panel-upphandling" tabindex="-1">Upphandling</button>
+      </div>
+
+      <div class="tabs__panel" role="tabpanel" id="panel-vaxel" aria-labelledby="flik-vaxel">
+        <h2>Växeln ligger i mobilen</h2>
+        <p>Med mobil växel svarar hela företaget i mobilen. Kunden ringer ert vanliga nummer, och samtalet går
+          till den som är ledig, på kontoret eller ute på bygget.</p>
+        <ul>
+          <li>Köer, öppettider och hänvisning ställer ni in själva i appen</li>
+          <li>Ni behåller era nuvarande nummer</li>
+          <li>Passar företag med 3 till 50 anställda</li>
+        </ul>
+      </div>
+
+      <div class="tabs__panel" role="tabpanel" id="panel-fast" aria-labelledby="flik-fast" hidden>
+        <h2>Bordstelefoner för receptionen</h2>
+        <p>Fast telefoni för er som vill ha en riktig lur i receptionen eller på lagret. Telefonerna kopplas till
+          samma växel som mobilerna, så att ett samtal kan flyttas mellan dem.</p>
+        <p>Vi levererar telefonerna färdiginställda. Det enda ni gör är att sätta i sladden.</p>
+      </div>
+
+      <div class="tabs__panel" role="tabpanel" id="panel-upphandling" aria-labelledby="flik-upphandling" hidden>
+        <h2>Vi jämför operatörerna åt er</h2>
+        <p>Vid en upphandling går vi igenom era fakturor, jämför de tre stora operatörerna och förhandlar
+          avtalet. Ni betalar ingenting om vi inte hittar ett bättre avtal än det ni har.</p>
+      </div>
+    </div>
+
+    <section class="cta">
+      <h2>Vill ni veta vad det skulle kosta?</h2>
+      <p>Se <a href="/priser">priserna</a> eller läs hur det gick för <a href="/kundcase/norrbygg">Norrbygg</a>.</p>
+    </section>
+  </main>
+
+  <div class="modal newsletter-modal" aria-hidden="true">
+    <h2>Få vårt nyhetsbrev</h2>
+    <p>Tio procent rabatt första året för nya prenumeranter.</p>
+  </div>
+
+  <footer class="site-footer">
+    <a href="/villkor">Allmänna villkor</a>
+  </footer>
+</body>
+</html>

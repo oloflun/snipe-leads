@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCheck, ExternalLink, Globe, RotateCcw } from "lucide-react";
+import { CheckCheck, Globe, RotateCcw } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -12,9 +12,14 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Panelkort, grannfokus, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
+import { Belagglista, Jamforelse, Kallank, Saljmarken } from "@/components/crm/app/installningar/kunskapsbas/Belagg";
+import { Hamtutfall } from "@/components/crm/app/installningar/kunskapsbas/Hamtutfall";
+import { startbesked } from "@/components/crm/app/installningar/kunskapsbas/LaggTillSida";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KATEGORI, klartext, skanningsfel, vard, varning } from "@/components/settings/WebbplatsForslag";
 import { CrmFel } from "@/lib/crm/api";
 import { SKANNING_POLL_MS, kb, kbFeltext, type Forslag, type Forslagslage } from "@/lib/crm/foretaget";
+import { feltextForKod, forloppstext, startadeInte } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -30,6 +35,13 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * Två kort under varandra: Webbplatsen (läget, förloppet, felet och knappen som
  * läser in den igen) och Förslagen (en rad per förslag med Lägg till och
  * Avvisa, och Lägg till alla). Utfallen står i kortets statusrad.
+ *
+ * P7: förloppet räknar sidorna (`forlopp`), ett fel väljer text på `fel_kod`,
+ * och ett startförsök som aldrig kom igång (`startadeInte`) visas som
+ * "hämtningen startade inte" med knappen som startar den, inte som en
+ * hämtning som misslyckades. En klar hämtning visar vad den gjorde
+ * (`Hamtutfall`). Ett säljförslag bär slag, produkt och belägg, och ett som
+ * ändrar en artikel står bredvid den gamla, jämfört på citaten.
  */
 
 /** Skanningens läge och de väntande förslagen. Hämtas igen var fjärde sekund medan skanningen pågår. */
@@ -99,22 +111,13 @@ const INGRESS_UTAN_SKANNING: Localized = {
   en: "They become articles only when you add them, and your own texts are never changed."
 };
 
-/** Källans värd och sökväg i en rad: exempel.test/priser. */
-function kallrad(url: string): string {
-  try {
-    const u = new URL(url);
-    return `${vard(url)}${u.pathname !== "/" ? u.pathname : ""}`;
-  } catch {
-    return url;
-  }
-}
-
 export function Webbplatsforslag({
   skanning: lage,
   skanningsfel: hamtfel,
   laddaOm,
   skriv,
-  tillagt
+  tillagt,
+  visaArtiklar
 }: Readonly<{
   skanning: Forslagslage | null;
   skanningsfel: unknown;
@@ -122,8 +125,12 @@ export function Webbplatsforslag({
   skriv: Skrivratt;
   /** Ett eller flera förslag blev artiklar: artikellistan hämtas om. */
   tillagt: () => void;
+  /** Till artiklarna från webbplatsen (utfallets Granska dem). */
+  visaArtiklar: () => void;
 }>) {
   const { text } = useLocale();
+  // Kundens produkter avgör vad hämtningen tar ut (lib/snajp/skanningsprofiler.ts).
+  const { products } = useDashboard();
   const smal = useSmal();
   const [adress, setAdress] = useState("");
   const [adressfel, setAdressfel] = useState<Localized | null>(null);
@@ -158,14 +165,17 @@ export function Webbplatsforslag({
     setBeslututfall(null);
     setStartar(true);
     try {
-      await kb.skanna(ren);
+      const svar = await kb.skanna(ren, products);
+      // En hämtning pågår redan (202 `kod: pagar`): ingen ny startades, och kunden får veta det.
+      if (svar.kod === "pagar") setSkanutfall(startbesked(svar, null));
       setAdress("");
     } catch (orsak) {
       // Ett avslag i handlern (422) sparas av backenden som en skanning med skälet, och syns i kortet efter hämtningen.
-      // Ett avslag i schemat (fälten) sparas inte: det sägs vid fältet.
+      // Ett avslag i schemat (fälten) sparas inte: det sägs vid fältet. `webbplats_saknas` sparas inte heller.
       if (orsak instanceof CrmFel && orsak.status === 422 && orsak.falt.length > 0) {
         setAdressfel({ sv: "Adressen går inte att läsa. Skriv bara webbplatsens adress, till exempel exempel.se.", en: "The address cannot be read. Enter only the website address, for example example.se." });
-      } else if (!(orsak instanceof CrmFel && orsak.status === 422)) setSkanutfall({ text: kbFeltext(orsak), fel: true });
+      } else if (orsak instanceof CrmFel && orsak.kod === "webbplats_saknas") setAdressfel(kbFeltext(orsak));
+      else if (!(orsak instanceof CrmFel && orsak.status === 422 && startadeInte(orsak.kod ?? "adress_olaslig"))) setSkanutfall({ text: kbFeltext(orsak), fel: true });
     } finally {
       await laddaOm();
       setStartar(false);
@@ -231,7 +241,8 @@ export function Webbplatsforslag({
     >
       <div className="min-w-0 flex-1 sm:max-w-[360px]">
         <TextInput
-          label={text({ sv: "Webbplats", en: "Website" })}
+          // Efter ett fel läser knappen under samma webbplats igen; fältet är för en annan adress.
+          label={skanning ? text({ sv: "Eller en annan adress", en: "Or another address" }) : text({ sv: "Webbplats", en: "Website" })}
           value={adress}
           onChange={(v) => {
             setAdress(v);
@@ -258,9 +269,15 @@ export function Webbplatsforslag({
     </form>
   );
 
+  // Ett startförsök som aldrig kom igång (onboardingens, eller ett nej som sparades) är inte en hämtning som föll.
+  const startadeEj = skanning?.status === "fel" && startadeInte(skanning.fel_kod);
+  const forlopp = forloppstext(skanning?.forlopp);
+  const felmening = skanning ? feltextForKod(skanning.fel_kod, skanning.fel ? skanningsfel(skanning.fel) : null) : null;
   const statusmarke = skanning ? (
     skanning.status === "pagar" ? (
       <Badge variant="yellow" label={text({ sv: "Läser", en: "Reading" })} />
+    ) : startadeEj ? (
+      <Badge variant="neutral" label={text({ sv: "Startade inte", en: "Did not start" })} />
     ) : skanning.status === "fel" ? (
       <Badge variant="red" label={text({ sv: "Gick inte", en: "Failed" })} />
     ) : (
@@ -280,13 +297,32 @@ export function Webbplatsforslag({
           </p>
         ) : skanning.status === "pagar" ? (
           <div className="flex flex-col gap-3">
-            <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">{fyll(text(T.pagar), { sajt })}</p>
-            <ProgressBar label={text({ sv: "Skanningen pågår", en: "The scan is running" })} isLabelHidden isIndeterminate />
+            <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">
+              {skanning.adresser?.length
+                ? skanning.adresser.length === 1
+                  ? text({ sv: "Vi läser sidan och skriver förslag till kunskapsbasen. Ni kan lämna sidan under tiden.", en: "We are reading the page and writing suggestions for the knowledge base. You can leave this page meanwhile." })
+                  : text({ sv: `Vi läser ${skanning.adresser.length} sidor och skriver förslag till kunskapsbasen. Ni kan lämna sidan under tiden.`, en: `We are reading ${skanning.adresser.length} pages and writing suggestions for the knowledge base. You can leave this page meanwhile.` })
+                : fyll(text(T.pagar), { sajt })}
+            </p>
+            {/* Förloppet ur backenden: sidorna räknas mot taket medan de läses, annars en mätare utan slut. */}
+            <p className="text-[0.8125rem] text-ink-muted" role="status">
+              {text(forlopp.text)}
+            </p>
+            {forlopp.max ? (
+              <ProgressBar label={text({ sv: "Skanningen pågår", en: "The scan is running" })} isLabelHidden value={forlopp.varde ?? 0} max={forlopp.max} />
+            ) : (
+              <ProgressBar label={text({ sv: "Skanningen pågår", en: "The scan is running" })} isLabelHidden isIndeterminate />
+            )}
+          </div>
+        ) : startadeEj ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-[0.875rem] font-semibold text-ink">{text({ sv: "Hämtningen av webbplatsen startade inte", en: "The fetch of the website did not start" })}</p>
+            {felmening ? <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">{text(felmening)}</p> : null}
           </div>
         ) : skanning.status === "fel" ? (
           <div className="flex flex-col gap-1">
             <p className="text-[0.875rem] font-semibold text-danger">{fyll(text(T.felRubrik), { sajt })}</p>
-            {skanning.fel ? <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">{text(skanningsfel(skanning.fel))}</p> : null}
+            {felmening ? <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">{text(felmening)}</p> : null}
           </div>
         ) : (
           <p className="max-w-[70ch] text-[0.875rem] leading-6 text-ink2">
@@ -304,6 +340,7 @@ export function Webbplatsforslag({
             {skanning.status === "klar" && sidor != null ? (sidor === 1 ? text({ sv: ", 1 sida läst", en: ", 1 page read" }) : text({ sv: `, ${sidor} sidor lästa`, en: `, ${sidor} pages read` })) : ""}
           </p>
         ) : null}
+        {skanning?.status === "klar" && skanning.utfall ? <Hamtutfall utfall={skanning.utfall} visaArtiklar={visaArtiklar} /> : null}
         {!skanning || skanning.status === "fel" ? formular : null}
         {/* Utan förslagskortet står beslutens besked här, i en region som finns kvar när listan töms. */}
         <Utfallsrad utfall={forslag.length === 0 ? (beslututfall ?? skanutfall) : skanutfall}>
@@ -311,7 +348,7 @@ export function Webbplatsforslag({
             <span id="kb-webbplats-knapp" className="contents">
               <Button
                 variant={skanning.status === "fel" ? "primary" : "secondary"}
-                label={skanning.status === "fel" ? text({ sv: "Försök igen", en: "Try again" }) : text({ sv: "Läs in igen", en: "Read again" })}
+                label={startadeEj ? text({ sv: "Starta hämtningen", en: "Start the fetch" }) : skanning.status === "fel" ? text({ sv: "Försök igen", en: "Try again" }) : text({ sv: "Läs in igen", en: "Read again" })}
                 icon={<Icon icon={RotateCcw} size="sm" />}
                 isLoading={startar}
                 isDisabled={!skriv.far}
@@ -390,31 +427,25 @@ function Forslagsrad({
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="min-w-0 break-words text-[0.875rem] font-semibold text-ink">{f.title}</span>
-          {kategori ? <Badge variant="neutral" label={text(kategori)} /> : null}
+          {f.slag ? <Saljmarken slag={f.slag} produkt={f.produkt} /> : kategori ? <Badge variant="neutral" label={text(kategori)} /> : null}
+          {f.ersatter ? <Badge variant="yellow" label={text({ sv: "Ändring", en: "Change" })} /> : null}
           {f.kalla === "chatt" ? <Badge variant="blue" label={text({ sv: "Från Hjälprutan", en: "From the help panel" })} /> : null}
         </span>
-        <p className="line-clamp-3 max-w-[80ch] text-[0.875rem] leading-6 text-ink2">{klartext(f.content)}</p>
+        {/* Säljförslag: faktan och citaten ur sidan, och vid en ändring jämförda med artikeln den ändrar. */}
+        {f.belagg?.length && f.ersatter ? (
+          <Jamforelse nytt={f.belagg} gammal={f.ersatter} />
+        ) : f.belagg?.length ? (
+          <Belagglista belagg={f.belagg} />
+        ) : (
+          <p className="line-clamp-3 max-w-[80ch] text-[0.875rem] leading-6 text-ink2">{klartext(f.content)}</p>
+        )}
         {f.varningar.length ? (
           <p className="max-w-[80ch] text-[0.8125rem] leading-5 text-warning">
             {text({ sv: "Kontrollera: ", en: "Check: " })}
             {f.varningar.map((v) => text(varning(v))).join(" ")}
           </p>
         ) : null}
-        {f.source_url ? (
-          <a
-            href={f.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex max-w-full items-center gap-1 self-start rounded-[4px] text-[0.8125rem] text-ink-muted underline decoration-dotted underline-offset-4 hover:text-ink hover:decoration-solid"
-          >
-            <span className="truncate">
-              {text({ sv: "Källa: ", en: "Source: " })}
-              {kallrad(f.source_url)}
-            </span>
-            <Icon icon={ExternalLink} size="xsm" color="inherit" />
-            <span className="sr-only">{text({ sv: "(öppnas i en ny flik)", en: "(opens in a new tab)" })}</span>
-          </a>
-        ) : null}
+        {f.source_url && !f.belagg?.length ? <Kallank url={f.source_url} /> : null}
       </div>
       <div className="flex shrink-0 gap-2">
         <Button

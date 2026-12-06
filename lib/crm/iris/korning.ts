@@ -17,6 +17,7 @@
  * tas bort av API:t innan svaret lämnar servern (leads.py:_ARBETSMINNE, LK-033),
  * och inget här frågar efter det.
  */
+import type { Efterkontroll } from "@/lib/crm/iris/kontaktspar";
 import type { Localized } from "@/lib/i18n";
 import type { Struktur } from "@/lib/leads/struktur";
 
@@ -77,6 +78,10 @@ export type Korning = {
    * genomfört möte). Saknas i listan och hos en äldre backend; `moten` saknas hos en backend före del G8.
    */
   utskick?: { kontaktade: number; uppfoljningar: number; svar: number; moten?: number } | null;
+  /** P8: efterkontrollen av ring- och ej kvalificerade-raderna efter körningen, och räkningen före placeringen. Saknas när inget svep startats. */
+  efterkontroll?: Efterkontroll | null;
+  /** P8: listspåret kunde inte sparas. Kundens svar bär `true`; klassnamnet (en sträng) bara där backenden skickar det. */
+  listspar_fel?: string | boolean | null;
 };
 
 /** En rad i liggaren (`leads_job_ledger`): Iris-körningar och listjobb. */

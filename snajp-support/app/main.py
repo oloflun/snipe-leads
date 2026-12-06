@@ -41,6 +41,7 @@ from .api import (
     demoforfragningar,
     drafts,
     drift,
+    efterkontroll,
     felrapporter,
     hjalp,
     inbox,
@@ -193,6 +194,20 @@ async def lifespan(app: FastAPI):
         logger.info("Lagring: in-memory (demo-läge)")
     app.state.storage = storage
 
+    # Webbplatshämtningar (app/api/kb.py) körs som uppgifter i den här
+    # processen och överlever ingen omstart. En rad som står som pågående nu
+    # hålls inte av någon: den avslutas som fel med skälet, så att kunden ser
+    # vad som hände och kan starta om direkt (P7, rättning 2.7). Före det stod
+    # raden kvar och spärrade nya hämtningar i en halvtimme.
+    try:
+        from .api import kb as kb_api
+
+        avbrutna = await kb_api.avbryt_vid_uppstart(storage)
+        if avbrutna:
+            logger.info("Webbplatshämtningar som avbröts av omstarten: %s avslutade med skäl.", avbrutna)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna webbplatshämtningar (%s).", error)
+
     jobs = None
     if settings.redis_url:
         try:
@@ -204,6 +219,17 @@ async def lifespan(app: FastAPI):
         jobs = MemoryJobStore()
         logger.info("Jobbkö: in-memory")
     app.state.jobs = jobs
+
+    # Granskningen av gränssnitten 2026-12-06 (S3): ett svep efter en körning som stod som
+    # pågående när processen startade hålls inte av någon; det avslutas med skälet.
+    try:
+        from .leads import efterkontroll as _efterkontroll
+
+        avbrutna_svep = await _efterkontroll.avbryt_vid_uppstart(app.state)
+        if avbrutna_svep:
+            logger.info("Svep efter körning som avbröts av omstarten: %s avslutade med skäl.", avbrutna_svep)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna svep efter körning (%s).", error)
 
     # Fas R2 (bd snipe-cku): embeddingcache + semantisk svarscache mot
     # Redis. EGEN klient, INTE jobs.client: den senare har
@@ -501,6 +527,8 @@ app.include_router(beredskap.router)
 app.include_router(mejl.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
+# Gör till lead: ett ringbolag blir ett Iris-lead på kundens klick (P8, regel 24).
+app.include_router(efterkontroll.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).

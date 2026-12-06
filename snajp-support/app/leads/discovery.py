@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import re
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -547,6 +548,8 @@ async def _gemini_med_sokning(prompt: str) -> str:
         "generationConfig": {"temperature": 0.2, "thinkingConfig": _sokningens_tankande(modell)},
     }
     svar: httpx.Response | None = None
+    # Härifrån går anropet iväg och kostar (efterkontrollen räknar det bara då).
+    _SOKNING_ANROPAD.set(True)
     for forsok in range(1, _SOKNING_FORSOK + 1):
         sista_forsoket = forsok == _SOKNING_FORSOK
         try:
@@ -846,7 +849,11 @@ def _synliggor_adresser(html: str) -> str:
 
     # Ersättningen är ren text — ett löst "<" här hade ätit länktexten
     # (namnet) i taggstrippen steget efter.
-    text = _MAILTO.sub(lambda m: f" {m.group(1)} ", avkoda_cfemail(html))
+    # En adress utan @ (`mailto:sveahus.se`, P8 2026-12-05) skrivs inte ut:
+    # länktexten bär då adressen, och den står kvar.
+    from urllib.parse import unquote
+
+    text = _MAILTO.sub(lambda m: f" {m.group(1)} " if "@" in unquote(m.group(1)) else " ", avkoda_cfemail(html))
     text = _OBFUSKERAT_AT.sub("@", text)
     text = _OBFUSKERAT_PUNKT.sub(".", text)
     text = _OBFUSKERAT_ORD.sub(lambda m: m.group(1) + "@" + _ORD_PUNKT.sub(".", m.group(2)), text)
@@ -1874,6 +1881,13 @@ async def hitta_bolag(
     return fran_register + fran_kallor + [{**rad, "kalla": "gemini"} for rad in rena[:antal_kvar]]
 
 
+#: Uppslagets senaste fel i den här await-kedjan (sok_webbplats läser det).
+_SENASTE_UPPSLAGSFEL: ContextVar[str | None] = ContextVar("leads_uppslagsfel", default=None)
+#: Gick den grounded sökningen iväg i den här await-kedjan? Sätts av
+#: _gemini_med_sokning precis före HTTP-anropet; sok_webbplats läser den.
+_SOKNING_ANROPAD: ContextVar[bool] = ContextVar("leads_sokning_anropad", default=False)
+
+
 async def sla_upp_webbplats(company_name: str, *, geografi: str | None = None) -> str | None:
     """Officiell webbplats for ett namngivet bolag, eller None."""
     namn = company_name.strip()
@@ -1889,7 +1903,22 @@ async def sla_upp_webbplats(company_name: str, *, geografi: str | None = None) -
     )
     try:
         text = await _gemini_med_sokning(prompt)
-    except DiscoveryError:
+    except DiscoveryError as fel:
+        _SENASTE_UPPSLAGSFEL.set(f"{fel} {fel.__cause__ or ''}".strip())
         return None
     rena = _rena_traffar(_plocka_json(text), uteslut=set(), tak=1)
     return rena[0]["website"] if rena else None
+
+
+async def sok_webbplats(
+    company_name: str, *, geografi: str | None = None
+) -> tuple[str | None, str | None, bool]:
+    """(webbplats, fel, anropad): sla_upp_webbplats med felet, så att
+    efterkontrollen (P8) kan skilja "ingen sajt hittad" från "kvoten eller
+    krediten är slut" och stänga det betalda steget, och om anropet faktiskt
+    gick iväg (bara då kostar det). Sökningen anropas fortfarande bara från
+    sla_upp_webbplats (INV-DATA-007)."""
+    _SENASTE_UPPSLAGSFEL.set(None)
+    _SOKNING_ANROPAD.set(False)
+    url = await sla_upp_webbplats(company_name, geografi=geografi)
+    return url, _SENASTE_UPPSLAGSFEL.get(), _SOKNING_ANROPAD.get()

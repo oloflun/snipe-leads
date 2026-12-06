@@ -266,8 +266,10 @@ FRITEXT = [
     ("ss_human_reviews", "concat_ws(' ', edited_content, note)"),
     ("ss_decision_log", "detail::text"),
     ("customer_memory", "fakta"),
-    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text)"),
-    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text)"),
+    # kontaktspar (190): efterkontrollens spår, med prövade adresser som inte
+    # blev radens kontakt.
+    ("prospects", "concat_ws(' ', motivering, lagesbeskrivning, jev::text, signaler::text, kontaktspar::text)"),
+    ("lead_list_items", "concat_ws(' ', utkast::text, kallor::text, kontaktspar::text)"),
     ("lead_anteckningar", "text"),
     ("lead_samtal", "anteckning"),
     ("saljlista", "anteckningar"),
@@ -284,6 +286,16 @@ FRITEXT = [
     ("crm_aktiviteter", "concat_ws(' ', rubrik, text, utfall)"),
     ("crm_uppgifter", "concat_ws(' ', titel, beskrivning)"),
     ("crm_affarer", "extra::text"),
+    # Kunskapsbasen (121, 191): artiklar och förslag ur kundens webbplats.
+    # Säljfakta (P7) bär ordagranna citat ur sidorna (belagg), och hämtningens
+    # utfall bär kasserade fakta och citat som inte längre står kvar. En
+    # kontaktsida eller ett kundcase kan namnge en person med adress.
+    # Hämtningens rad bär också adressen som skrevs in (webbplats), skälet när
+    # den föll (fel, som kan återge adressen) och förloppet, och ett förslag
+    # bär varningar ur sidans text (granskningen av P7, 2026-12-05).
+    ("ss_knowledge_base", "concat_ws(' ', title, content, belagg::text)"),
+    ("ss_kb_forslag", "concat_ws(' ', title, content, belagg::text, varningar::text)"),
+    ("ss_kb_skanningar", "concat_ws(' ', webbplats, fel, adresser::text, utfall::text, forlopp::text)"),
 ]
 
 #: Tabeller som KAN bära adressen i löptext utan att ha en egen adresskolumn

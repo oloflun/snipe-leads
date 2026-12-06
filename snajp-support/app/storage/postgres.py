@@ -16,7 +16,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Sequence
 
@@ -110,6 +110,8 @@ _PROSPEKT_LASKOLUMNER = frozenset(
         "jev", "lagesbeskrivning", "signaler", "webbrevision", "arkiverad_at", "synk_andrad_at",
         # Migration 158: påfyllnadens märkning (Antons regel 2026-11-24).
         "pafylld", "pafylld_skal",
+        # Migration 190: efterkontrollens spår (P8).
+        "kontaktspar", "efterkontroll_at",
     }
     | _PROSPEKT_PROFILFALT
 )
@@ -194,7 +196,27 @@ def _forslag_rad(record: asyncpg.Record) -> dict[str, Any]:
     # skapad_av (157) är uuid men slutar inte på _id: text, som i minneslagret.
     if rad.get("skapad_av") is not None:
         rad["skapad_av"] = str(rad["skapad_av"])
-    return rad
+    return _avkoda_jsonb(rad, "belagg")
+
+
+#: jsonb-fälten på en rad i ss_kb_skanningar (migration 191).
+_SKANNING_JSONB = ("profiler", "adresser", "forlopp", "utfall")
+
+
+def _json_eller_null(varde: Any) -> str | None:
+    """Text till en jsonb-kolumn. NUL går inte att lagra i jsonb och tas bort."""
+    return None if varde is None else json.dumps(_utan_nul(varde), ensure_ascii=False)
+
+
+def _krav_saljfalt(slag: str | None, ursprung: str | None) -> None:
+    """Samma ValueError som minneslagret, i stället för databasens
+    CheckViolation (ss_knowledge_base_slag_check, migration 191)."""
+    from ..config import KB_URSPRUNG, SALJSLAG
+
+    if slag is not None and slag not in SALJSLAG:
+        raise ValueError(f"okänt slag för ett säljfaktum: {slag!r}")
+    if ursprung is not None and ursprung not in KB_URSPRUNG:
+        raise ValueError(f"okänt ursprung för en artikel: {ursprung!r}")
 
 
 #: RRF-konstanten. 60 är standarden (Elasticsearch, OpenSearch, Qdrant) och
@@ -280,7 +302,32 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     på prospects ska behöva läggas till på ETT ställe, inte fyra. Fyra platser
     som måste ändras tillsammans är hur den här buggen såg ut från början.
     """
-    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision")
+    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar")
+
+
+def _utan_nul(varde: Any) -> Any:
+    """NUL-tecknet ur varje sträng: Postgres text och jsonb vägrar det, och en
+    skrapad sida eller en sökträff kan bära det. Minnet släpper igenom det."""
+    if isinstance(varde, str):
+        return varde.replace("\x00", "")
+    if isinstance(varde, dict):
+        return {str(k).replace("\x00", ""): _utan_nul(v) for k, v in varde.items()}
+    if isinstance(varde, (list, tuple)):
+        return [_utan_nul(v) for v in varde]
+    return varde
+
+
+def _spar_json(spar: Any) -> str:
+    """Efterkontrollens spår (migration 190) som jsonb-text, utan NUL."""
+    return json.dumps(_utan_nul(spar), ensure_ascii=False, default=str)
+
+
+#: Kontaktfälten efterkontrollen får skriva på raden (app/leads/efterkontroll.py).
+#: ALLOWLIST: namnen sätts in i SQL:en.
+_EFTERKONTROLL_FALT = ("website", "contact_email", "contact_phone")
+
+#: Ett avslutat ringprospekt kontrolleras inte igen (app/leads/samtal.py:_KLARA).
+_KLARA_STATUSAR = ("lost", "suppressed", "meeting", "won")
 
 
 #: Namnet i create_tenants upsert: kundens sparade namn står kvar, annars det
@@ -1163,6 +1210,9 @@ class PostgresStorage:
               -- artikeln gäller hela sin sista dag.
               and (giltig_till is null
                    or giltig_till >= (now() at time zone 'Europe/Stockholm')::date)
+              -- P7 (beslut 3.2): ogranskade säljfakta ur webbplatsen är Iris
+              -- underlag, aldrig supportagentens.
+              and not (category = 'salj' and coalesce(ursprung, '') = 'webbplats')
             order by embedding <=> $2::vector
             limit $3
             """,
@@ -1208,6 +1258,8 @@ class PostgresStorage:
               -- Samma giltighetsfilter som vektorvägen (migration 117).
               and (k.giltig_till is null
                    or k.giltig_till >= (now() at time zone 'Europe/Stockholm')::date)
+              -- Och samma undantag för ogranskade säljfakta (P7, beslut 3.2).
+              and not (k.category = 'salj' and coalesce(k.ursprung, '') = 'webbplats')
             order by rank desc
             limit $3
             """,
@@ -1240,12 +1292,13 @@ class PostgresStorage:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
-                select id, title, content, category, source_url, giltig_till, is_placeholder, created_at
+                select id, title, content, category, source_url, giltig_till, is_placeholder, created_at,
+                       slag, produkt, belagg, ursprung, uppdaterad_at
                 from ss_knowledge_base where tenant_id = $1 order by created_at
                 """,
                 tenant_id,
             )
-        return [_row(r) for r in records]
+        return [_avkoda_jsonb(_row(r), "belagg") for r in records]
 
     async def add_kb_article(
         self,
@@ -1258,7 +1311,12 @@ class PostgresStorage:
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
-    ) -> dict[str, Any]:
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
+    ) -> dict[str, Any] | None:
+        _krav_saljfalt(slag, ursprung)
         # asyncpg kräver ett date-objekt för en date-kolumn, aldrig en sträng.
         if isinstance(giltig_till, str):
             giltig_till = date.fromisoformat(giltig_till)
@@ -1272,9 +1330,14 @@ class PostgresStorage:
             record = await conn.fetchrow(
                 """
                 insert into ss_knowledge_base
-                  (tenant_id, title, content, category, embedding, source_url, giltig_till, is_placeholder)
-                values ($1, $2, $3, $4, $5, $6, $7, $8)
-                returning id, title, category, source_url, giltig_till, is_placeholder
+                  (tenant_id, title, content, category, embedding, source_url, giltig_till, is_placeholder,
+                   slag, produkt, belagg, ursprung)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
+                -- Det enda unika indexet utöver nyckeln är 192:s: högst en
+                -- artikel ur webbplatsen per produkt och slag. Krocken ger
+                -- ingen rad, och metoden lämnar None.
+                on conflict do nothing
+                returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
                 """,
                 tenant_id,
                 title,
@@ -1284,8 +1347,12 @@ class PostgresStorage:
                 source_url,
                 giltig_till,
                 is_placeholder,
+                slag,
+                produkt,
+                _json_eller_null(belagg),
+                ursprung,
             )
-        return _row(record)
+        return _row(record) if record is not None else None
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
         """Se Storage.delete_kb_article. Ett id som inte är en uuid är en
@@ -1317,18 +1384,72 @@ class PostgresStorage:
     # -- Webbplatsskanningens utfall (migration 121) ---------------------------
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
-    ) -> dict[str, Any]:
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
-                insert into ss_kb_skanningar (tenant_id, webbplats, startad_av, status, fel, klar_at)
-                values ($1, $2, $3, $4, $5, case when $4 = 'pagar' then null else now() end)
+                insert into ss_kb_skanningar
+                  (tenant_id, webbplats, startad_av, status, fel, klar_at, profiler, adresser, fel_kod)
+                values ($1, $2, $3, $4, $5, case when $4 = 'pagar' then null else now() end,
+                        $6::jsonb, $7::jsonb, $8)
+                -- Högst en pågående per kund (det unika indexet i migration
+                -- 192). Krocken ger ingen rad, och metoden lämnar None.
+                on conflict do nothing
                 returning *
                 """,
                 tenant_id, webbplats, startad_av, status, fel,
+                _json_eller_null(profiler), _json_eller_null(adresser), fel_kod,
             )
-        return _row(record)
+        if record is None:
+            return None
+        return _avkoda_jsonb(_row(record), *_SKANNING_JSONB)
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        async with self._scoped(tenant_id) as conn:
+            resultat = await conn.execute(
+                """
+                update ss_kb_skanningar
+                   set status = 'fel', fel = $2, fel_kod = $3, klar_at = now()
+                 where tenant_id = $1 and status = 'pagar'
+                """,
+                tenant_id, fel, fel_kod,
+            )
+        try:
+            return int(str(resultat).rsplit(" ", 1)[-1])
+        except ValueError:
+            return 0
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        try:
+            uuid.UUID(str(skanning_id))
+        except ValueError:
+            return
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                """
+                update ss_kb_skanningar set forlopp = $3::jsonb
+                 where tenant_id = $1 and id = $2::uuid and status = 'pagar'
+                """,
+                tenant_id, str(skanning_id), _json_eller_null(forlopp),
+            )
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                "select * from ss_kb_skanningar where tenant_id = $1 order by startad_at desc, id limit $2",
+                tenant_id, max(0, int(limit)),
+            )
+        return [_avkoda_jsonb(_row(r), *_SKANNING_JSONB) for r in records]
 
     async def avsluta_kb_skanning(
         self,
@@ -1341,16 +1462,19 @@ class PostgresStorage:
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
+        utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
     ) -> None:
         async with self._scoped(tenant_id) as conn:
             await conn.execute(
                 """
                 update ss_kb_skanningar
                    set status = $3, sidor = $4, lasbara_sidor = $5, forslag = $6,
-                       redan_fanns = $7, fel = $8, klar_at = now()
+                       redan_fanns = $7, fel = $8, klar_at = now(), utfall = $9::jsonb, fel_kod = $10
                  where tenant_id = $1 and id = $2::uuid
                 """,
                 tenant_id, str(skanning_id), status, sidor, lasbara_sidor, forslag, redan_fanns, fel,
+                _json_eller_null(utfall), fel_kod,
             )
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
@@ -1359,7 +1483,7 @@ class PostgresStorage:
                 "select * from ss_kb_skanningar where tenant_id = $1 order by startad_at desc limit 1",
                 tenant_id,
             )
-        return _row(record)
+        return _avkoda_jsonb(_row(record), *_SKANNING_JSONB)
 
     async def list_kb_forslag(self, tenant_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
@@ -1382,13 +1506,16 @@ class PostgresStorage:
             await conn.executemany(
                 """
                 insert into ss_kb_forslag
-                  (tenant_id, skanning_id, title, content, category, source_url, confidence, varningar)
-                values ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)
+                  (tenant_id, skanning_id, title, content, category, source_url, confidence, varningar,
+                   slag, produkt, belagg, ersatter_artikel_id)
+                values ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11::jsonb, $12::uuid)
                 """,
                 [
                     (
                         tenant_id, str(skanning_id), f["title"], f["content"], f["category"],
                         f.get("source_url"), f.get("confidence"), json.dumps(list(f.get("varningar") or [])),
+                        f.get("slag"), f.get("produkt"), _json_eller_null(f.get("belagg")),
+                        str(f["ersatter_artikel_id"]) if f.get("ersatter_artikel_id") else None,
                     )
                     for f in forslag
                 ],
@@ -1447,21 +1574,45 @@ class PostgresStorage:
             )
             if not forslag:
                 return None
-            # Ett godkänt förslag är eget innehåll: exemplen går i samma
-            # transaktion. Ett väntande förslag rör dem inte.
-            await conn.execute(
-                "delete from ss_knowledge_base where tenant_id = $1 and is_placeholder",
-                tenant_id,
-            )
-            artikel = await conn.fetchrow(
-                """
-                insert into ss_knowledge_base (tenant_id, title, content, category, embedding, source_url)
-                values ($1, $2, $3, $4, $5, $6)
-                returning id, title, category, source_url, giltig_till, is_placeholder
-                """,
-                tenant_id, forslag["title"], forslag["content"], forslag["category"],
-                embedding, forslag["source_url"],
-            )
+            _krav_saljfalt(forslag["slag"], None)
+            ursprung = "forslag" if forslag["slag"] else None
+            artikel = None
+            if forslag["ersatter_artikel_id"]:
+                # P7: förslaget ersätter en artikel som själv kom från
+                # webbplatsen (ursprung satt), på samma id. Kundens egna
+                # artiklar skrivs aldrig över, och raden måste vara kundens:
+                # tenant_id står i villkoret utöver radnivåskyddet.
+                artikel = await conn.fetchrow(
+                    """
+                    update ss_knowledge_base
+                       set title = $3, content = $4, category = $5, embedding = $6, source_url = $7,
+                           slag = $8, produkt = $9, belagg = $10::jsonb,
+                           ursprung = coalesce($11, ursprung), uppdaterad_at = now()
+                     where tenant_id = $1 and id = $2::uuid and ursprung is not null
+                    returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
+                    """,
+                    tenant_id, str(forslag["ersatter_artikel_id"]), forslag["title"], forslag["content"],
+                    forslag["category"], embedding, forslag["source_url"], forslag["slag"], forslag["produkt"],
+                    forslag["belagg"], ursprung,
+                )
+            if artikel is None:
+                # Ett godkänt förslag är eget innehåll: exemplen går i samma
+                # transaktion. Ett väntande förslag rör dem inte.
+                await conn.execute(
+                    "delete from ss_knowledge_base where tenant_id = $1 and is_placeholder",
+                    tenant_id,
+                )
+                artikel = await conn.fetchrow(
+                    """
+                    insert into ss_knowledge_base
+                      (tenant_id, title, content, category, embedding, source_url, slag, produkt, belagg, ursprung)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+                    returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
+                    """,
+                    tenant_id, forslag["title"], forslag["content"], forslag["category"],
+                    embedding, forslag["source_url"], forslag["slag"], forslag["produkt"],
+                    forslag["belagg"], ursprung,
+                )
             await conn.execute(
                 """
                 update ss_kb_forslag
@@ -1480,6 +1631,44 @@ class PostgresStorage:
                 str(artikel_id),
                 embedding,
             )
+
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        try:
+            uuid.UUID(str(artikel_id))
+        except ValueError:
+            return False
+        try:
+            async with self._scoped(tenant_id) as conn:
+                resultat = await conn.execute(
+                    """
+                    update ss_knowledge_base set produkt = $3, title = $4
+                     where tenant_id = $1 and id = $2::uuid and category = 'salj' and slag is not null
+                    """,
+                    tenant_id, str(artikel_id), produkt, title,
+                )
+        except asyncpg.UniqueViolationError:
+            # Målet har redan en artikel ur webbplatsen för samma slag (192).
+            return False
+        return str(resultat).endswith(" 1")
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        try:
+            uuid.UUID(str(forslag_id))
+        except ValueError:
+            return False
+        async with self._scoped(tenant_id) as conn:
+            resultat = await conn.execute(
+                """
+                update ss_kb_forslag set produkt = $3, title = $4
+                 where tenant_id = $1 and id = $2::uuid and status = 'vantar' and slag is not null
+                """,
+                tenant_id, str(forslag_id), produkt, title,
+            )
+        return str(resultat).endswith(" 1")
 
     # -- Kanaler & metrics --------------------------------------------------
 
@@ -4693,6 +4882,10 @@ class PostgresStorage:
             importkolumner.append(("avtalsslut", "::date", date.fromisoformat(str(falt["avtalsslut"])[:10])))
         if falt.get("extra") is not None:
             importkolumner.append(("extra", "::jsonb", json.dumps(falt["extra"], ensure_ascii=False)))
+        if falt.get("kontaktspar") is not None:
+            # Efterkontrollens spår (migration 190), bara när raden bär ett.
+            importkolumner.append(("kontaktspar", "::jsonb", _spar_json(falt["kontaktspar"])))
+            importkolumner.append(("efterkontroll_at", "::timestamptz", datetime.now(timezone.utc)))
         kolumner = "".join(f", {k}" for k, _, _ in importkolumner)
         platser = "".join(f", ${i}{typ}" for i, (_, typ, _) in enumerate(importkolumner, start=21))
         async with self._scoped(tenant_id) as conn:
@@ -4729,7 +4922,7 @@ class PostgresStorage:
                 json.dumps(falt["webbrevision"]) if falt.get("webbrevision") is not None else None,
                 *(v for _, _, v in importkolumner),
             )
-        return _avkoda_jsonb(_row(record), "webbrevision", "extra")
+        return _avkoda_jsonb(_row(record), "webbrevision", "extra", "kontaktspar")
 
     async def list_lead_list_items(
         self, tenant_id: str, list_id: str, *, med_flyttade: bool = False
@@ -4744,7 +4937,7 @@ class PostgresStorage:
                 list_id,
                 med_flyttade,
             )
-        return [_avkoda_jsonb(_row(r), "utkast", "webbrevision", "kallor", "extra") for r in records]
+        return [_avkoda_jsonb(_row(r), "utkast", "webbrevision", "kallor", "extra", "kontaktspar") for r in records]
 
     async def uppdatera_listrad(self, tenant_id: str, item_id: str, falt: dict[str, Any]) -> None:
         from .base import LISTRAD_JSONB, LISTRAD_UPPDATERBARA
@@ -4765,6 +4958,132 @@ class PostgresStorage:
                 item_id,
                 *valda.values(),
             )
+
+    # -- Efterkontrollen (P8, migration 190) ------------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        if (prospect_id is None) == (item_id is None):
+            raise ValueError("Ange exakt ett av prospect_id och item_id.")
+        tabell = "prospects" if prospect_id else "lead_list_items"
+        rad_id = prospect_id or item_id
+        try:
+            uuid.UUID(str(rad_id))
+        except ValueError:
+            return
+        valda = {
+            f: _utan_nul(str(v)).strip()
+            for f, v in (falt or {}).items()
+            if f in _EFTERKONTROLL_FALT and v not in (None, "") and _utan_nul(str(v)).strip()
+        }
+        # Kontaktfälten fyller bara ett tomt fält (granskningen 2026-12-05):
+        # ringprospektets nummer skrivs aldrig över av svepet.
+        satt = "".join(
+            f", {f} = ${i}" if f == "website" else f", {f} = coalesce(nullif(btrim({f}), ''), ${i})"
+            for i, f in enumerate(valda, start=4)
+        )
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                f"""update {tabell} set kontaktspar = $3::jsonb, efterkontroll_at = now(){satt}
+                     where tenant_id = $1 and id = $2::uuid""",
+                tenant_id,
+                str(rad_id),
+                _spar_json(spar),
+                *valda.values(),
+            )
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        # Rader som är aldrig kontrollerade, eller vars spår ber om ett nytt
+        # försök och som det dagliga svepet skrivit färre än max_dagliga
+        # gånger; skapade inom fönstret (INV-DATA-005); aldrig en enskild
+        # firma (orgnr med månadssiffrorna 01-12, som forfilter.ar_enskild_firma).
+        villkor = """
+                     and {t}.created_at >= $5
+                     and ({t}.kontaktspar is null
+                          or (({t}.kontaktspar ->> 'omprova') = 'true'
+                              and coalesce(({t}.kontaktspar ->> 'dagliga')::int, 0) < $6))
+                     and not coalesce(
+                           length(regexp_replace(coalesce({t}.orgnr, ''), '[^0-9]', '', 'g')) >= 10
+                           and substr(right(regexp_replace({t}.orgnr, '[^0-9]', '', 'g'), 10), 3, 2)
+                               between '01' and '12', false)"""
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                f"""
+                select * from (
+                  select 'prospekt'::text as typ, p.id, p.company_name, p.orgnr, p.ort, p.postnr,
+                         p.website, p.contact_email, p.contact_phone, p.contact_name, p.contact_role,
+                         p.kontaktspar, p.efterkontroll_at, p.created_at
+                    from prospects p
+                   where p.tenant_id = $1 and p.origin = 'ring' and p.arkiverad_at is null
+                     and coalesce(p.status, 'new') <> all($4::text[])
+                     and (p.efterkontroll_at is null or p.efterkontroll_at < $2){villkor.format(t="p")}
+                  union all
+                  select 'listrad'::text, i.id, i.company_name, i.orgnr, i.ort, i.postnr,
+                         i.website, i.contact_email, i.contact_phone, i.contact_name, i.contact_role,
+                         i.kontaktspar, i.efterkontroll_at, i.created_at
+                    from lead_list_items i
+                    join lead_lists l on l.id = i.list_id and l.tenant_id = i.tenant_id
+                   where i.tenant_id = $1 and i.signal in ('listspar', 'ring')
+                     and not coalesce(l.is_test, false)
+                     and coalesce(i.signal_detalj, '') not ilike '%enskild%'
+                     and (i.efterkontroll_at is null or i.efterkontroll_at < $2){villkor.format(t="i")}
+                ) urval
+                order by efterkontroll_at nulls first, created_at, id
+                limit $3
+                """,
+                tenant_id,
+                aldre_an,
+                limit,
+                list(_KLARA_STATUSAR),
+                skapad_efter,
+                max_dagliga,
+            )
+        return [{**_avkoda_jsonb(_row(r), "kontaktspar"), "id": str(r["id"])} for r in records]
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(prospect_id))
+        except ValueError:
+            return None
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """update prospects set origin = $4
+                    where tenant_id = $1 and id = $2::uuid and origin = $3
+                returning *""",
+                tenant_id,
+                str(prospect_id),
+                fran,
+                till,
+            )
+        return _avkoda_prospekt(_row(record)) if record is not None else None
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        async with self._scoped(tenant_id) as conn:
+            antal = await conn.fetchval(
+                """
+                select (select count(*) from prospects
+                         where tenant_id = $1 and efterkontroll_at >= $2 and kontaktspar ->> 'nar' = 'dagligt')
+                     + (select count(*) from lead_list_items
+                         where tenant_id = $1 and efterkontroll_at >= $2 and kontaktspar ->> 'nar' = 'dagligt')
+                """,
+                tenant_id,
+                sedan,
+            )
+        return int(antal or 0)
 
     async def markera_listrad_flyttad(self, tenant_id: str, item_id: str, *, signal_detalj: str) -> None:
         async with self._scoped(tenant_id) as conn:
@@ -6169,6 +6488,57 @@ class PostgresStorage:
             # underhålla och kan inte glömmas bort vid en miljöflytt.
             await conn.execute(
                 "delete from platform_rate_events where created_at < now() - interval '1 day'"
+            )
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        if count <= 0:
+            return 0
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                # Låset gäller transaktionen: två samtidiga reservationer för
+                # samma räknare går en i taget, så räkningen och bokföringen är
+                # en sats för den som väntar.
+                await conn.execute(
+                    "select pg_advisory_xact_lock(hashtext($1))", f"rate:{scope_kind}:{scope_id}:{kind}"
+                )
+                anvanda = await conn.fetchval(
+                    """
+                    select count(*) from platform_rate_events
+                    where scope_kind = $1 and scope_id = $2 and kind = $3 and created_at >= $4
+                    """,
+                    scope_kind, scope_id, kind, since,
+                )
+                ledigt = max(0, int(cap) - int(anvanda or 0))
+                antal = count if ledigt >= count else (0 if hela else ledigt)
+                if antal > 0:
+                    await conn.execute(
+                        """
+                        insert into platform_rate_events (scope_kind, scope_id, kind)
+                        select $1, $2, $3 from generate_series(1, $4)
+                        """,
+                        scope_kind, scope_id, kind, antal,
+                    )
+        return antal
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        if count <= 0:
+            return
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                delete from platform_rate_events
+                 where id in (
+                   select id from platform_rate_events
+                    where scope_kind = $1 and scope_id = $2 and kind = $3
+                    order by created_at desc, id desc
+                    limit $4
+                 )
+                """,
+                scope_kind, scope_id, kind, count,
             )
 
     # -- Admin: cross-tenant-läsning (Fas 6) --------------------------------

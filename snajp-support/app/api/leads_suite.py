@@ -249,6 +249,17 @@ async def samtalslista(
         prospekter, alla_samtal, forsta, lista=lista, idag=datetime.now(timezone.utc).date(), aterkom=aterkom,
         **sparrar,
     )
+    if any("kontaktspar" in r for r in rader):
+        # Spåret som kunden får se det: utan kostnaden, och utan bedömningens
+        # koder för den som inte får se bedömningen (granskningen 2026-12-06).
+        from ..leads import webbpool
+        from ..leads.efterkontroll import spar_for_kund
+
+        far_se_webb = await webbpool.far_se(request.app.state.storage, tenant["tenant_id"])
+        rader = [
+            {**r, "kontaktspar": spar_for_kund(r["kontaktspar"], far_se_webb=far_se_webb)} if "kontaktspar" in r else r
+            for r in rader
+        ]
     return {"rader": rader, "ring_idag": sum(1 for r in rader if r["ring_idag"])}
 
 

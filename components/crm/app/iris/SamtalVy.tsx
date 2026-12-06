@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Building2, History, Phone, PhoneCall, PhoneOff, SearchX, Send, UserRound } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Building2, History, Phone, PhoneCall, PhoneOff, Route, SearchX, Send, UserRound, UserRoundPlus } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -24,6 +24,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida } from "@/components/leads/sidindelning";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
+import { Helmejl, Sparrad } from "@/components/crm/app/iris/Kontaktspar";
 import { Kolumnrubrik, Lankpiller, Postchip, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useNotiser } from "@/components/crm/app/Notiser";
@@ -36,7 +37,9 @@ import {
   UTFALLEN,
   anmalSamtalsvy,
   anstalldaText,
+  gorTillLead,
   hamtaSamtalslista,
+  lasLeadjobb,
   meddelaRingIdag,
   registreraSamtal,
   type RingIdag,
@@ -44,6 +47,9 @@ import {
   type Samtalsrad,
   type Utfall
 } from "@/lib/crm/iris/samtal";
+import { LEADLAGE, REDAN_LEAD, gorFeltext, hinderText, leadlage, leadton } from "@/lib/crm/iris/kontaktspar";
+import { foljsFortfarande, lasLeadminnen, leadminnesAgare, skrivLeadminne, startaLeadfoljning, type Leadminne } from "@/lib/crm/iris/leadfoljning";
+import { arPahittadYta } from "@/lib/crm/forhandsvisning";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const LISTOR: Samtalslista[] = ["aterkoppling", "ring"];
@@ -61,8 +67,8 @@ const INTRO: Record<Samtalslista, Localized> = {
     en: "Contacted leads with a phone number, oldest contact first. Today's calls are at the top."
   },
   ring: {
-    sv: "Bolag utan mejladress men med telefon och namngiven VD. Numret är bolagets och antas gå till VD.",
-    en: "Companies with no email address but a phone number and a named CEO. The number is the company's and is assumed to reach the CEO."
+    sv: "Bolag med telefon och namngiven VD. Numret är bolagets och antas gå till VD. Hittar kontrollen efter körningen en mejladress står den på raden, och bolaget kan bli lead.",
+    en: "Companies with a phone number and a named CEO. The number is the company's and is assumed to reach the CEO. If the check after the run finds an email address it shows on the row, and the company can become a lead."
   }
 };
 
@@ -119,7 +125,25 @@ function demorader(lista: Samtalslista): Samtalsrad[] {
     ring_idag: true
   } as const;
   return lista === "ring"
-    ? [{ ...bas, prospect_id: "demo-r1", company_name: "Exempel Bygg AB", ort: "Kungsbacka", contact_name: "Eva Exempel", contact_role: "VD", contact_phone: "070-174 06 21", anstallda: 4, kontaktad: null, status: "new" }]
+    ? [
+        {
+          ...bas,
+          prospect_id: "demo-r1",
+          company_name: "Exempel Bygg AB",
+          ort: "Kungsbacka",
+          website: "https://exempelbygg.test",
+          contact_name: "Eva Exempel",
+          contact_role: "VD",
+          contact_phone: "070-174 06 21",
+          contact_email: "info@exempelbygg.test",
+          anstallda: 4,
+          kontaktad: null,
+          status: "new",
+          kontaktspar: { v: 1, nar: "efter_korning", utfall: "mejl", webbplats: "https://exempelbygg.test", kontakt: { contact_email: "info@exempelbygg.test", kalla: "webbplats" }, steg: [{ steg: "sajt", provat: [{ url: "https://exempelbygg.test/kontakt", via: "direkt" }], traff: "info@exempelbygg.test" }], stangt: [], omprova: false },
+          kan_bli_lead: true,
+          lead_hinder: null
+        }
+      ]
     : [
         { ...bas, prospect_id: "demo-a1", company_name: "Exempel Måleri AB", ort: "Kungsbacka", contact_name: "Per Exempel", contact_role: "Ägare", contact_phone: "070-174 06 22", anstallda: 2, kontaktad: "2026-09-28" },
         { ...bas, prospect_id: "demo-a2", company_name: "Exempel Rör AB", ort: "Halmstad", contact_name: null, contact_role: null, contact_phone: "070-174 06 23", anstallda: 12, kontaktad: "2026-10-02", antal_samtal: 1, senaste_utfall: "ej_svar", senaste_samtal: "2026-10-06T09:00:00+00:00", nasta: "2026-10-08" }
@@ -159,7 +183,8 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const visa = useToast();
   const smal = useSmal();
   const params = useSearchParams();
-  const { vy: dashboardvy } = useDashboard();
+  const { vy: dashboardvy, identitet } = useDashboard();
+  const pathname = usePathname();
   // Exempelrader bara i adminens demovy (den publika demon får sina svar av /demo). En testarbetsyta
   // (isDemo) är ett konto med egen ringlista, som dagens <Samtalslista demo={demo} /> i LeadsSida
   // (jfr LeadslistorView.tsx vid hamtaListor).
@@ -261,6 +286,91 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   // Svarets tal; demon (och tiden före svaret) räknar raderna.
   const idag = (l: Samtalslista) => ringIdag?.[l] ?? rader[l]?.filter((r) => r.ring_idag).length ?? 0;
 
+  // ---- Gör till lead (P8, regel 24): bara på kundens klick --------------------------------------
+  // Bolaget lämnar ringlistan när det blivit lead, så förloppet står ovanför listan, en rad per
+  // bolag, och minns sig i localStorage per kund och användare (granskningen S1): efter en
+  // omladdning följs jobbet vidare härifrån. Förhandsvisningen och demon har sin egen nyckel.
+  const agare = leadminnesAgare(identitet, arPahittadYta(pathname ?? ""));
+  const [leadminnen, setLeadminnen] = useState<Record<string, Leadminne>>({});
+  // Följningen läser minnet vid varje varv, inte det som stod när den startade.
+  const minnenRef = useRef<Record<string, Leadminne>>({});
+  const [gorar, setGorar] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (demo) return;
+    const m = lasLeadminnen(agare);
+    minnenRef.current = m;
+    setLeadminnen(m);
+  }, [demo, agare]);
+  const minns = useCallback(
+    (pid: string, m: Leadminne | null) => {
+      if (!demo) skrivLeadminne(agare, pid, m);
+      const kopia = { ...minnenRef.current };
+      if (m) kopia[pid] = m;
+      else delete kopia[pid];
+      minnenRef.current = kopia;
+      setLeadminnen(kopia);
+    },
+    [demo, agare]
+  );
+  // Jobben följs med fast intervall tills vart och ett är klart, fallit eller försvunnit, och ett
+  // nätfel gör bara att nästa varv väntar längre (granskningen M1, lib/crm/iris/leadfoljning.ts).
+  // Effekten startar om bara när mängden följda bolag ändras, aldrig av ett oförändrat läge.
+  const foljPids = Object.entries(leadminnen)
+    .filter(([, m]) => m.jobb && foljsFortfarande(m.status))
+    .map(([pid]) => pid)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (demo || !foljPids) return;
+    return startaLeadfoljning({
+      las: lasLeadjobb,
+      aktuella: () => Object.entries(minnenRef.current).flatMap(([pid, m]) => (m.jobb ? [{ pid, jobb: m.jobb, status: m.status ?? null }] : [])),
+      andrad: (pid, status) => {
+        const m = minnenRef.current[pid];
+        if (!m) return;
+        minns(pid, { ...m, status });
+        if (status === "completed" || status === "failed" || status === "borta") meddelaLeadsUppdaterade(VYNS_KALLA);
+      }
+    });
+  }, [demo, foljPids, minns]);
+
+  async function gorLead(rad: Samtalsrad) {
+    const pid = rad.prospect_id;
+    if (gorar.has(pid) || !skriv.far) return;
+    const namn = rad.company_name ?? okant;
+    setGorar((nu) => new Set(nu).add(pid));
+    try {
+      if (demo) {
+        minns(pid, { jobb: null, namn, startad: new Date().toISOString(), status: "processing" });
+        setRader((nu) => ({ ...nu, ring: (nu.ring ?? []).filter((r) => r.prospect_id !== pid) }));
+        window.setTimeout(() => minns(pid, { jobb: null, namn, startad: new Date().toISOString(), status: "completed" }), 6000);
+        return;
+      }
+      const svar = await gorTillLead(pid);
+      const jobb = svar?.jobs?.[0]?.job_id ?? null;
+      minns(pid, { jobb, namn, startad: new Date().toISOString(), status: svar?.andrad ? (jobb ? "queued" : "completed") : "redan" });
+      const t = svar?.andrad
+        ? text({ sv: `${namn} blir lead. Iris läser om bolaget och skriver ett utkast som väntar på granskning.`, en: `${namn} is becoming a lead. Iris reads about the company and writes a draft that waits for review.` })
+        : text(REDAN_LEAD);
+      setStatusbesked(t);
+      await hamta();
+      meddelaLeadsUppdaterade(VYNS_KALLA);
+    } catch (orsak) {
+      const fel = orsak instanceof CrmFel ? gorFeltext(orsak.status, orsak.kod, orsak.text) : gorFeltext(null, null, null);
+      const t = text({ sv: `${namn} blev inte lead: ${fel.sv}`, en: `${namn} did not become a lead: ${fel.en}` });
+      setBesked({ text: t, fel: true });
+      setStatusbesked(t);
+      // Backenden har bytt tillbaka ursprunget: raden läses om, så att den står som den är.
+      await hamta();
+    } finally {
+      setGorar((nu) => {
+        const kopia = new Set(nu);
+        kopia.delete(pid);
+        return kopia;
+      });
+    }
+  }
+
   // ---- Ringd: dialogen med utfallet (LU-134) -------------------------------------------------
   const [ringd, setRingd] = useState<Samtalsrad | null>(null);
   const [besked, setBesked] = useState<{ text: string; fel: boolean } | null>(null);
@@ -331,6 +441,28 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     [skriv.far, skriv.skal, text, okant]
   );
 
+  const gorKnapp = useCallback(
+    (r: Samtalsrad) =>
+      r.kan_bli_lead ? (
+        <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
+          <Button
+            label={text({ sv: "Gör till lead", en: "Make it a lead" })}
+            aria-label={text({ sv: `Gör till lead: ${r.company_name ?? okant}`, en: `Make it a lead: ${r.company_name ?? okant}` })}
+            variant="secondary"
+            size="sm"
+            icon={<Icon icon={UserRoundPlus} size="sm" />}
+            isLoading={gorar.has(r.prospect_id)}
+            isDisabled={!skriv.far || gorar.has(r.prospect_id)}
+            tooltip={skriv.skal ?? text({ sv: "Iris skriver ett utkast till adressen. Utkastet granskas innan något skickas.", en: "Iris writes a draft to the address. The draft is reviewed before anything is sent." })}
+            onClick={() => void gorLead(r)}
+          />
+        </span>
+      ) : null,
+    // gorLead läser tillståndet vid klicket; gorar och skrivrätten styr knappen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [text, okant, gorar, skriv.far, skriv.skal]
+  );
+
   const kolumner = useMemo<TableColumn<Samtalsrad>[]>(() => {
     const k: TableColumn<Samtalsrad>[] = [
       {
@@ -352,23 +484,34 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         key: "kontakt",
         header: <Kolumnrubrik ikon={UserRound}>{text({ sv: "Kontakt", en: "Contact" })}</Kolumnrubrik>,
         width: proportional(0.75, { minWidth: 140 }),
-        renderCell: (r) =>
-          r.contact_name ? (
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-[0.875rem] text-ink">{r.contact_name}</span>
-              {r.contact_role ? <span className="truncate text-[0.8125rem] text-ink-muted">{r.contact_role}</span> : null}
-            </span>
-          ) : (
-            <span className="text-[0.875rem] text-ink-muted">-</span>
-          )
+        renderCell: (r) => (
+          <span className="flex min-w-0 flex-col">
+            {r.contact_name ? <span className="truncate text-[0.875rem] text-ink">{r.contact_name}</span> : <span className="text-[0.875rem] text-ink-muted">-</span>}
+            {r.contact_role ? <span className="truncate text-[0.8125rem] text-ink-muted">{r.contact_role}</span> : null}
+          </span>
+        )
       },
       {
         key: "telefon",
-        header: <Kolumnrubrik ikon={Phone}>{text({ sv: "Telefon", en: "Phone" })}</Kolumnrubrik>,
+        header: <Kolumnrubrik ikon={Phone}>{lista === "ring" ? text({ sv: "Telefon och mejl", en: "Phone and email" }) : text({ sv: "Telefon", en: "Phone" })}</Kolumnrubrik>,
         width: proportional(1.3, { minWidth: 240 }),
-        renderCell: (r) => <Telefon rad={r} bolag={r.company_name ?? okant} />
+        renderCell: (r) => (
+          <span className="flex min-w-0 flex-col items-start gap-1">
+            <Telefon rad={r} bolag={r.company_name ?? okant} />
+            {/* P8: adressen efterkontrollen hittade, hel, här där kontaktvägarna står. */}
+            {lista === "ring" && r.contact_email ? <Helmejl adress={r.contact_email} bolag={r.company_name ?? okant} /> : null}
+          </span>
+        )
       }
     ];
+    if (lista === "ring") {
+      k.push({
+        key: "kontroll",
+        header: <Kolumnrubrik ikon={Route}>{text({ sv: "Kontrollen", en: "The check" })}</Kolumnrubrik>,
+        width: proportional(1.2, { minWidth: 220 }),
+        renderCell: (r) => <Kontrollcell rad={r} bolag={r.company_name ?? okant} gor={gorKnapp(r)} />
+      });
+    }
     if (lista === "aterkoppling") {
       k.push({
         key: "kontaktad",
@@ -392,7 +535,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       }
     );
     return k;
-  }, [text, locale, lista, okant, oppnaLead, ringdKnapp, demo]);
+  }, [text, locale, lista, okant, oppnaLead, ringdKnapp, gorKnapp, demo]);
 
   // ---- Vyerna och foten ------------------------------------------------------------------------
   // Vyvalet bär listans antal och, när något ska ringas, " · N i dag" (LU-130, LU-136). De två
@@ -495,6 +638,30 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           </div>
         ) : null}
         <p className="px-4 pb-1 pt-3 text-[0.875rem] text-ink-muted sm:px-6">{text(INTRO[lista])}</p>
+        {lista === "ring" && Object.keys(leadminnen).length ? (
+          <ul className="flex flex-col gap-2 px-4 pt-2 sm:px-6" aria-label={text({ sv: "Bolag som blir lead", en: "Companies becoming leads" })}>
+            {Object.entries(leadminnen).map(([pid, m]) => {
+              const redan = m.status === "redan";
+              const lageNu = leadlage(m.status === "borta" ? null : m.status, m.status !== "borta");
+              const klart = redan || lageNu === "klar" || lageNu === "fel" || lageNu === "okant";
+              return (
+                <li key={pid}>
+                  <Banner
+                    status={leadton(redan ? "redan" : lageNu)}
+                    container="card"
+                    title={`${m.namn}: ${text(redan ? REDAN_LEAD : LEADLAGE[lageNu])}`}
+                    endContent={
+                      <HStack gap={1}>
+                        {demo ? null : <Button size="sm" variant="ghost" label={text({ sv: "Öppna leadet", en: "Open the lead" })} onClick={() => oppnaLead(pid)} />}
+                        {klart ? <Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => minns(pid, null)} /> : null}
+                      </HStack>
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
 
         {fel && !visade ? (
           <div className="p-4 sm:p-6">
@@ -522,23 +689,42 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                         return (
                           <ListItem
                             key={r.prospect_id}
-                            label={<span className="font-semibold text-ink">{namn}</span>}
+                            label={
+                              // Ringlistans rad bär egna knappar (spåret, adressen, Gör till lead): raden är då ingen knapp, och namnet öppnar leadet.
+                              lista === "ring" && !demo ? (
+                                <Postchip namn={namn} onClick={() => oppnaLead(r.prospect_id)} label={text({ sv: `Öppna leadet ${namn}`, en: `Open the lead ${namn}` })} />
+                              ) : (
+                                <span className="font-semibold text-ink">{namn}</span>
+                              )
+                            }
                             description={
                               <span className="flex flex-col gap-1.5 pt-0.5">
                                 <span className="text-[0.8125rem] text-ink-muted">{[r.contact_name, r.contact_role, r.ort].filter(Boolean).join(" · ") || "-"}</span>
                                 <Telefon rad={r} bolag={namn} />
+                                {lista === "ring" && r.contact_email ? <Helmejl adress={r.contact_email} bolag={namn} /> : null}
                                 <span className="text-[0.8125rem] text-ink-muted">
                                   <Senaste rad={r} rad1 />
                                 </span>
+                                {lista === "ring" ? <Kontrollcell rad={r} bolag={namn} gor={null} /> : null}
+                                {/* Ringlistans rad är hög: knapparna står sist i raden, inte mitt på dess höjd. */}
+                                {lista === "ring" ? (
+                                  <span className="flex flex-wrap items-center gap-2 pt-1">
+                                    {ringdKnapp(r)}
+                                    {gorKnapp(r)}
+                                  </span>
+                                ) : null}
                               </span>
                             }
                             startContent={
-                              <span aria-hidden className="inline-flex">
-                                <Avatar name={utanBolagsform(namn)} size={32} shape="rounded" tooltip={false} className={`crm-avatar ${tonklass(tonFor(utanBolagsform(namn)))}`} />
-                              </span>
+                              // Ringlistan: postchippet i namnet bär redan bolagets initialer, och en ruta mitt på den höga raden pekar ingenstans.
+                              lista === "ring" ? undefined : (
+                                <span aria-hidden className="inline-flex">
+                                  <Avatar name={utanBolagsform(namn)} size={32} shape="rounded" tooltip={false} className={`crm-avatar ${tonklass(tonFor(utanBolagsform(namn)))}`} />
+                                </span>
+                              )
                             }
-                            endContent={ringdKnapp(r)}
-                            onClick={demo ? undefined : () => oppnaLead(r.prospect_id)}
+                            endContent={lista === "ring" ? undefined : ringdKnapp(r)}
+                            onClick={demo || lista === "ring" ? undefined : () => oppnaLead(r.prospect_id)}
                             isSelected={!demo && leadId === r.prospect_id}
                           />
                         );
@@ -591,6 +777,25 @@ function Telefon({ rad, bolag }: Readonly<{ rad: Samtalsrad; bolag: string }>) {
   return (
     <span className="flex min-w-0 items-center" onClick={(e) => e.stopPropagation()}>
       {rad.contact_phone ? <Lankpiller slag="telefon" varde={rad.contact_phone} etikett={namn} /> : <span className="text-[0.875rem] text-ink-muted">-</span>}
+    </span>
+  );
+}
+
+/**
+ * Efterkontrollen på ringraden (P8): spåret, knappen Gör till lead när bolaget kan bli
+ * lead, och annars varför inte. Ett bolag utan mejladress är ringlistans vanliga fall:
+ * då sägs inget hinder.
+ */
+function Kontrollcell({ rad, bolag, gor }: Readonly<{ rad: Samtalsrad; bolag: string; gor: React.ReactNode }>) {
+  const { text } = useLocale();
+  const hinder = rad.kan_bli_lead ? null : hinderText(rad.lead_hinder);
+  const visaHinder = hinder && (rad.contact_email || rad.lead_hinder !== "saknar_mejl");
+  if (!rad.kontaktspar && !gor && !visaHinder) return <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Inte kontrollerad", en: "Not checked" })}</span>;
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1.5 py-2">
+      <Sparrad spar={rad.kontaktspar} bolag={bolag} />
+      {gor}
+      {visaHinder && hinder ? <span className="whitespace-normal text-[0.8125rem] leading-5 text-ink-muted">{text(hinder)}</span> : null}
     </span>
   );
 }

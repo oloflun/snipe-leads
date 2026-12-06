@@ -65,6 +65,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { RELATIONER, type Ordning, type Relation } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { OBJEKTNAMN, type Objekt } from "@/lib/crm/vyregister";
+import { KOPIERING_GICK_INTE, kopiera } from "@/lib/crm/kopiera";
 
 // ---------------------------------------------------------------------------
 // Objekt och färger
@@ -322,24 +323,22 @@ export function Kallpiller({ kalla }: Readonly<{ kalla: string }>) {
 /** Ett värde i kodstil med en kopieringsknapp bredvid (id, adresser, rubriknamn). */
 export function Kopierbar({ varde, label, bryt = false }: Readonly<{ varde: string; label?: string; bryt?: boolean }>) {
   const { text } = useLocale();
-  const [kopierad, setKopierad] = useState(false);
+  // "ja" efter en kopiering, "nej" när urklippet inte gick att nå (osäkert sammanhang, nekad behörighet).
+  const [kopierad, setKopierad] = useState<"ja" | "nej" | null>(null);
   return (
     <span className={bryt ? "inline-flex min-w-0 items-start gap-1" : "inline-flex min-w-0 items-center gap-1"}>
       {/* `bryt`: hela värdet syns, radbrutet (en adress eller ett anrop kunden ska kunna läsa före kopieringen). */}
       <code className={bryt ? "crm-kod min-w-0 whitespace-normal break-all" : "crm-kod min-w-0 truncate"}>{varde}</code>
       <IconButton
-        label={kopierad ? text({ sv: "Kopierad", en: "Copied" }) : (label ?? text({ sv: `Kopiera ${varde}`, en: `Copy ${varde}` }))}
-        icon={<Icon icon={kopierad ? Check : Copy} size="sm" />}
+        label={kopierad === "ja" ? text({ sv: "Kopierad", en: "Copied" }) : kopierad === "nej" ? text(KOPIERING_GICK_INTE) : (label ?? text({ sv: `Kopiera ${varde}`, en: `Copy ${varde}` }))}
+        icon={<Icon icon={kopierad === "ja" ? Check : Copy} size="sm" />}
         variant="ghost"
         size="md"
         onClick={() => {
-          void navigator.clipboard.writeText(varde).then(
-            () => {
-              setKopierad(true);
-              window.setTimeout(() => setKopierad(false), 1800);
-            },
-            () => setKopierad(false)
-          );
+          void kopiera(varde).then((ok) => {
+            setKopierad(ok ? "ja" : "nej");
+            window.setTimeout(() => setKopierad(null), ok ? 1800 : 4000);
+          });
         }}
       />
     </span>

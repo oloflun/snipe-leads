@@ -150,9 +150,11 @@ LISTRAD_UPPDATERBARA = (
     # Migration 108 och 110: Processa om (leads/omprova.py) och kopplingen
     # till radens prospekt.
     "orgnr", "webbniva", "webbrevision", "kallor", "processad_at", "prospect_id",
+    # Migration 190: efterkontrollens spår (P8, app/leads/efterkontroll.py).
+    "kontaktspar", "efterkontroll_at",
 )
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
-LISTRAD_JSONB = ("webbrevision", "kallor")
+LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
@@ -527,11 +529,26 @@ class Storage(Protocol):
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
-    ) -> dict[str, Any]:
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
+    ) -> dict[str, Any] | None:
         """Lägger in en artikel. `is_placeholder` sätts BARA av seedningen av
         exempelbasen (`seed_kb.ensure_tenant_kb`). En artikel utan den är eget
         innehåll, och då raderas tenantens exempelrader i samma transaktion
-        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på)."""
+        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på).
+
+        Säljfakta (P7, migration 191): `slag` är ett av config.SALJSLAG,
+        `produkt` produktens namn (None = hela företaget), `belagg` varje
+        faktum med sitt citat ([{text, citat}]) och `ursprung` ett av
+        config.KB_URSPRUNG (None = kundens egen artikel). Ett okänt slag eller
+        ursprung är ett ValueError, i båda lagren.
+
+        None när artikeln inte lades till: kunden har redan en artikel ur
+        webbplatsen (`ursprung="webbplats"`) för samma produkt och slag
+        (migration 192, rättning 2.1). Det gäller bara artiklar med det
+        ursprunget; kundens egna och godkända förslag läggs alltid till."""
         ...
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
@@ -547,6 +564,22 @@ class Storage(Protocol):
 
     async def satt_kb_vektor(self, tenant_id: str, artikel_id: str, embedding: list[float]) -> None: ...
 
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Flyttar en säljartikel (kategori salj, med slag) till en annan
+        produkt, med ny rubrik (P7, rättning 2.11: en omdöpt produkt). Allt
+        annat på artikeln står kvar. False när artikeln inte finns hos kunden,
+        inte är en säljartikel med slag, eller när målet redan har en artikel
+        ur webbplatsen för samma slag (migration 192)."""
+        ...
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Som satt_kb_produkt, för ett förslag som väntar på kundens beslut."""
+        ...
+
     # -- Webbplatsskanningens utfall (migration 121) --------------------------
     #
     # Skanningen (app/kb_skanning.py) skriver aldrig i kunskapsbasen. Den sparar
@@ -554,9 +587,41 @@ class Storage(Protocol):
     # det, genom add_kb_article. Kundens egna artiklar rörs alltså aldrig.
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
-    ) -> dict[str, Any]:
-        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta."""
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
+        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta.
+        `profiler` är urvalets profiler (support, salj) och `adresser` de
+        enskilda sidor kunden lagt till (P7, migration 191). `fel_kod` är den
+        stabila koden bredvid meningen i `fel` (migration 192).
+
+        None när kunden redan har en pågående skanning: högst en rad med
+        status "pagar" per kund (det unika indexet i migration 192). En rad
+        som skapas med `status="fel"` berörs inte."""
+        ...
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        """Avslutar kundens pågående skanningar som `fel` med skälet, och
+        lämnar antalet. Körs när tjänsten startar: hämtningen körs i
+        api-processen och överlever ingen omstart (rättning 2.7)."""
+        ...
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        """Skriver förloppet ({steg, sidor, sidtak}) på en PÅGÅENDE skanning.
+        En avslutad rad rörs inte: ett sent förlopp får aldrig skriva över
+        utfallet."""
+        ...
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Kundens senaste skanningar, nyast först."""
         ...
 
     async def avsluta_kb_skanning(
@@ -570,7 +635,13 @@ class Storage(Protocol):
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
-    ) -> None: ...
+        utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
+    ) -> None:
+        """`utfall` (migration 191) är vad hämtningen gav: lästa sidor,
+        JavaScript-läget, godkända och kasserade fakta, tillagda och förslag.
+        `fel_kod` (migration 192) är den stabila koden för skälet i `fel`."""
+        ...
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
         """Den senast startade skanningen, eller None om ingen finns."""
@@ -584,7 +655,8 @@ class Storage(Protocol):
         self, tenant_id: str, skanning_id: str, forslag: list[dict[str, Any]]
     ) -> int:
         """Sparar utkasten (title, content, category, source_url, confidence,
-        varningar) som väntande. Returnerar antalet sparade."""
+        varningar) som väntande. Returnerar antalet sparade. Säljfakta bär
+        också slag, produkt, belagg och ersatter_artikel_id (migration 191)."""
         ...
 
     async def besluta_kb_forslag(
@@ -607,7 +679,13 @@ class Storage(Protocol):
         tenantens exempelrader (`is_placeholder`), som i add_kb_article.
         Returnerar artikeln, eller None om utkastet inte (längre) väntar. Ett
         avbrott lämnar utkastet väntande, ingen artikel och exemplen kvar, så
-        att kunden kan försöka igen."""
+        att kunden kan försöka igen.
+
+        Ett utkast med `ersatter_artikel_id` (P7) skriver i stället över den
+        artikeln på plats, med samma id, när artikeln finns kvar hos kunden
+        och själv kom från webbplatsen (`ursprung` satt). Kundens egna
+        artiklar skrivs aldrig över: då blir utkastet en ny artikel. En
+        artikel ur ett utkast med slag får `ursprung = 'forslag'`."""
         ...
 
     # -- Agentens föreslagna lärdomar (självlärning, 2026-08-26) -------------
@@ -1757,6 +1835,58 @@ class Storage(Protocol):
         2026-10-07) men döljs: `signal='flyttad'` och var den hamnade."""
         ...
 
+    # -- Efterkontrollen (P8, migration 190) -----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+    ) -> None:
+        """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
+        av id:na), `efterkontroll_at = now()`, och de kontaktfält kontrollen
+        hittat. `website` skrivs när ett värde finns (kontrollen prövar
+        radens sajt först och ersätter bara en som fallit); `contact_email`
+        och `contact_phone` fyller bara ett tomt fält, ett befintligt skrivs
+        aldrig över (granskningen 2026-12-05). Ett id i fel form är en rad
+        som inte finns: ingenting skrivs."""
+        ...
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Det dagliga svepets rader: skarpa ringprospekt (inte arkiverade,
+        inte avslutade) och listspårets rader (`signal` listspar eller ring,
+        i en lista som inte är en provkörning), skapade efter `skapad_efter`,
+        aldrig en enskild firma, och kontrollerade före `aldre_an` eller
+        aldrig. Av dem bara (a) rader som aldrig kontrollerats och (b) rader
+        vars spår bär `omprova` (ett betalt steg stängdes av kredit, kvot,
+        tak eller tid) och som det dagliga svepet skrivit färre än
+        `max_dagliga` gånger (`kontaktspar.dagliga`). Ingen periodisk
+        omkontroll: INV-DATA-005, en återkommande teknisk skrivning på gamla
+        rader håller dem vid liv i gallringen. Aldrig kontrollerade först.
+        Varje rad bär `typ` ('prospekt' eller 'listrad') och `id`."""
+        ...
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        """Villkorat byte av `origin`: bara om raden fortfarande har `fran`,
+        i en enda sats (Postgres: update ... where origin = fran returning).
+        Raden efter bytet, eller None när den inte finns eller redan bytts.
+        Två samtidiga klick på Gör till lead får därför ett byte, inte två
+        (granskningen av P8, 2026-12-05)."""
+        ...
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        """Rader det dagliga svepet (`kontaktspar.nar = 'dagligt'`)
+        kontrollerat sedan `sedan`: dagstaket överlever en omstart."""
+        ...
+
     async def spara_listutkast(
         self, tenant_id: str, item_id: str, utkast: dict[str, Any] | None
     ) -> None:
@@ -2389,6 +2519,23 @@ class Storage(Protocol):
     async def record_rate_events(
         self, *, scope_kind: str, scope_id: str, kind: str, count: int
     ) -> None: ...
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        """Räknar och bokför i EN sats: så många av `count` händelser som ryms
+        under `cap` sedan `since` bokförs, och antalet lämnas. Med `hela`
+        bokförs alla eller ingen. Två samtidiga anrop kan aldrig båda få plats
+        på samma lediga utrymme (P7, rättning 2.2: ett tak för något som
+        kostar räknas innan anropet går ut, inte efter)."""
+        ...
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        """Tar bort de `count` senast bokförda händelserna: det som
+        reserverades men inte användes."""
+        ...
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) ------------------
 

@@ -55,6 +55,7 @@ UNDANTAG = {
     "webbpool.company_name": "Bolagsnivå utan kontakter (INV-SEC-008).",
     "notification_preferences.email_enabled": "En boolesk inställning, ingen adress.",
     "email_events.generated_email_id": "Främmande nyckel; händelserna hör till generated_emails (MANUELLT), metadata söks med --fritext.",
+    "ss_kb_skanningar.adresser": "Webbadresser till sidor på kundens egen webbplats (Lägg till sida, migration 191), inga personadresser; söks med --fritext.",
 }
 
 
@@ -283,3 +284,49 @@ def test_avsandaren_hittas_aven_pa_vidareadressen():
     v = villkor[0]
     assert "%s" in v and "lower(adress)" in v and "lower(vidare_till)" in v
     assert v.count("%s") == 2
+
+
+def test_efterkontrollens_spar_soks_i_fritexten():
+    """Migration 190: kontaktspar (jsonb) bär webbplatser och kontaktadresser
+    som efterkontrollen prövat, också adresser som inte blev radens kontakt.
+    Ett registerutdrag på en adress ska hitta dem (granskningen av P8,
+    2026-12-05)."""
+    fritext = dict(gdpr.FRITEXT)
+    for tabell, kolumner in TABELLER.items():
+        if "kontaktspar" in kolumner:
+            assert tabell in fritext and "kontaktspar::text" in fritext[tabell], (
+                f"{tabell}.kontaktspar söks inte med --fritext"
+            )
+    assert {"prospects", "lead_list_items"} <= {t for t, k in TABELLER.items() if "kontaktspar" in k}
+
+
+def test_saljfaktans_citat_soks_i_fritexten():
+    """Migration 191 (P7): säljfakta ur kundens webbplats bär ordagranna citat
+    (belagg), och hämtningens utfall bär kasserade fakta och gamla citat. Ett
+    kundcase eller en kontaktsida kan namnge en person med adress, och ett
+    registerutdrag på adressen ska hitta den."""
+    fritext = dict(gdpr.FRITEXT)
+    for tabell in ("ss_knowledge_base", "ss_kb_forslag"):
+        assert "belagg" in TABELLER[tabell]
+        for kolumn in ("title", "content", "belagg::text"):
+            assert kolumn in fritext.get(tabell, ""), f"{tabell}.{kolumn} söks inte med --fritext"
+    for kolumn in ("adresser", "utfall"):
+        assert kolumn in TABELLER["ss_kb_skanningar"]
+        assert f"{kolumn}::text" in fritext.get("ss_kb_skanningar", ""), (
+            f"ss_kb_skanningar.{kolumn} söks inte med --fritext"
+        )
+
+
+def test_hamtningens_ovriga_fritext_soks():
+    """Granskningen av P7 (2026-12-05): hämtningens rad bär också adressen som
+    skrevs in (webbplats), skälet när den föll (fel, som kan återge adressen)
+    och förloppet, och ett förslag bär varningar ur sidans text. Ett
+    registerutdrag ska nå dem också."""
+    fritext = dict(gdpr.FRITEXT)
+    for kolumn, uttryck in (("webbplats", "webbplats"), ("fel", "fel"), ("forlopp", "forlopp::text")):
+        assert kolumn in TABELLER["ss_kb_skanningar"]
+        assert re.search(rf"(?<![\w.]){re.escape(uttryck)}(?![\w:])", fritext.get("ss_kb_skanningar", "")), (
+            f"ss_kb_skanningar.{kolumn} söks inte med --fritext"
+        )
+    assert "varningar" in TABELLER["ss_kb_forslag"]
+    assert "varningar::text" in fritext.get("ss_kb_forslag", ""), "ss_kb_forslag.varningar söks inte med --fritext"

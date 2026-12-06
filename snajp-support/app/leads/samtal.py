@@ -87,6 +87,7 @@ def samtalslista(
     aterkom: dict[str, Any] | None = None,
     sparrade_nummer: frozenset[str] | set[str] = frozenset(),
     sparrade_orgnr: frozenset[str] | set[str] = frozenset(),
+    webbplats_kravs: bool = True,
 ) -> list[dict[str, Any]]:
     """Raderna i en lista, de som ska ringas i dag först, sedan äldst först.
 
@@ -99,7 +100,15 @@ def samtalslista(
     `sparrade_nummer` (E.164) och `sparrade_orgnr` (tio siffror) är den
     gemensamma spärren för telefon (app/crm/sparr.py, migration 166): ett lead
     vars nummer eller organisationsnummer står där faller bort ur båda
-    listorna. Där hör NIX-tvättens nummer hemma."""
+    listorna. Där hör NIX-tvättens nummer hemma.
+
+    Ringlistans rader bär efterkontrollens spår (`kontaktspar`, P8) och om
+    raden kan bli ett lead med ett klick (`kan_bli_lead`, `lead_hinder`,
+    efterkontroll.lead_hinder; `webbplats_kravs` är kundens val, regel 22).
+    Utan värdet antas kravet, det försiktiga: knappen visas inte för en rad
+    som vägen sedan hade godtagit, aldrig tvärtom."""
+    from .efterkontroll import lead_hinder
+
     aterkom = aterkom or {}
     per_prospekt: dict[str, list[dict[str, Any]]] = {}
     for rad in samtal:
@@ -154,6 +163,14 @@ def samtalslista(
                 "ring_idag": nasta <= idag,
                 "_ordning": kontaktad or _datum(p.get("created_at")) or date.min,
                 "_nasta": nasta,
+                **(
+                    {
+                        "kontaktspar": p.get("kontaktspar") if isinstance(p.get("kontaktspar"), dict) else None,
+                        "kan_bli_lead": (hinder := lead_hinder(p, webbplats_kravs=webbplats_kravs)) is None,
+                        "lead_hinder": hinder,
+                    }
+                    if lista == "ring" else {}
+                ),
             }
         )
     rader.sort(key=lambda r: (not r["ring_idag"], r["_nasta"] if not r["ring_idag"] else date.min, r["_ordning"]))
