@@ -12,7 +12,9 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 const ROT = new URL("../../", import.meta.url);
-const las = (fil: string) => readFileSync(new URL(fil, ROT), "utf8");
+// Radsluten normaliseras: i en CRLF-utcheckning (core.autocrlf) hittade ett prov som söker "\n}\n"
+// aldrig slutet på funktionen och prövade resten av filen (granskningen av samlat, småsak 9).
+const las = (fil: string) => readFileSync(new URL(fil, ROT), "utf8").replace(/\r\n/g, "\n");
 
 // `@/x` → repoets x.ts, som tsconfigs paths gör i Next, och relativa importer utan ändelse får `.ts`.
 registerHooks({
