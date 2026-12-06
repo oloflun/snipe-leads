@@ -7,6 +7,57 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P10 efter granskningen: kundbesöket, domänerna och gallringen (orkestratören och agenten)
+
+Granskningen av P10 (isoleringen som går att visa, gren `buddy/p10`) hittade att
+kundbesökets spärrar gick att kringgå och att domänjämförelsen missade vanliga skrivsätt.
+Orkestratören beslutade om rättningen (punkterna märkta så); resten är agentens val på
+vägen, med skälet. Inget är släppt, och frågorna till Anton står överst i
+`docs/plan-buddy/p10.md`.
+
+- **Kundbesöket nekas på två ställen (orkestratören).** Backenden nekar en skrivning när
+  frågesträngen bär `is_test=true`, oavsett kroppen, och proxyn nekar under ett kundbesök en
+  skrivning vars kropp inte är ett JSON-objekt. Skäl: en kropp i UTF-16 gick förbi proxyns
+  märkning och gav kundbesöket kundens egen rätt att öppna supportåtkomsten. Följd (agenten):
+  också en filuppladdning genom proxyn nekas under ett besök; det är kundens sak.
+- **Agentsajten under ett kundbesök (orkestratören, agentens utformning).** Biljetten märks
+  som besök och bär åtkomstens slut. Agentsajtens proxy släpper bara GET och HEAD i ett
+  besök, frågar om åtkomsten med 30 sekunders minne och stänger sessionen när den gått ut.
+  Med flaggan av är ett besök högst en timme. Skäl: förut gav biljetten kundens nyckel i 12
+  timmar utan märkning.
+- **Körningarna och kunddata utan supportåtkomst (agenten).** Listan över körningar
+  strippas på innehåll (in- och utdata) i stället för att nekas, eftersom adminytan behöver
+  kostnad, tider och fel för driften. En enskild körning nekas utan åtkomst och skrivs annars
+  i kundens åtkomstlogg. Kunddataregistret står kvar som drift; bara organisationsnumret som
+  härleddes ur affärskontexten grindas. Skäl: det är innehållet, inte att en körning finns,
+  som är kundens.
+- **Frågan "Står bolaget på listan?" har ett tak (orkestratören).** 30 frågor per kund och
+  timme, räknat i lagringen, och varje fråga står i kundens åtkomstlogg som "Ert konto".
+  Skäl: utan tak gick listan att pröva bolag för bolag. Följd (agenten): kanalen `kund` i
+  `audit_logs` (migration 201) och gallringen av loggen sker sällan (1 %), inte vid varje rad.
+- **Domänerna (orkestratören).** Punycode på båda sidor, en underdomän känns igen mot den
+  listade domänen (aldrig tvärtom), och en listad domän måste ha två etiketter och får inte
+  vara ett flernivåsuffix ur en liten fast lista (`co.uk`, `com.au`, plattformar som
+  `netlify.app`). Ingen extern suffixlista. Följd (agenten): en fråga prövar högst sex
+  domäner (den egna och de närmast roten), och taket per fråga höjdes från sex till åtta
+  summor. Sändspärrens domänspärr känner också igen underdomäner; spår A:s egen
+  kontroll-API (`/v1/suppressions/check`) gör det inte, och det står som krav vid
+  sammanslagningen.
+- **CRM-bolag med nummer och prospekt utesluter inte på domän (orkestratören, ur beslutet
+  2026-11-26 och P10:s val 1).** Skäl: numret avgör för ett bolag med nummer, och ett lead
+  utesluter aldrig på domän, annars fäller det koncernbolagen.
+- **Skyddade listor gallras aldrig (orkestratören).** I main lika väl som i spegeln
+  (migration 202). Skäl: listan bär bara summor och är kundens spärr; försvinner den släpps
+  bolagen igen. Läsbara kundlistor gallras som förut, och frågan om dem står hos Anton.
+- **En skyddad lista flyttas inte till main (orkestratören).** 409 med felkod och besked på
+  båda språken: listan laddas upp på nytt i main. Skäl: summorna är räknade med
+  testmiljöns salt och hade blivit en tom läsbar lista.
+- **Flaggan `SUPPORTATKOMST_KRAVS` tolkas lika i api och web (orkestratören).** Bara `1` och
+  `true`. Skäl: pydantic läste `yes` och `on` som på medan webben läste dem som av.
+- **Kundens åtkomstlogg utan sökväg (orkestratören, bildfynd B1 och B2).** Kolumnen Väg är
+  borta ur kundens vy; "Vad" säger det kunden behöver. Kortet Supportåtkomst säger tiden en
+  gång.
+
 ## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
 
 Buddys onboarding 2026-12-04 föll på krav kunden inte kunde uppfylla själv. Planen står i

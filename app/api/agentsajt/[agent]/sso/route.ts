@@ -98,7 +98,8 @@ async function lasAtkomst(backend: string, nyckel: string): Promise<Atkomstsvar 
       cache: "no-store",
       signal: AbortSignal.timeout(5_000)
     });
-    return svar.ok ? ((await svar.json()) as Atkomstsvar) : null;
+    // En otolkbar kropp blir null, precis som ett nätfel.
+    return svar.ok ? ((await svar.json().catch(() => null)) as Atkomstsvar | null) : null;
   } catch {
     return null;
   }

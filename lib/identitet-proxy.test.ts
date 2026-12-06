@@ -94,7 +94,8 @@ test("kundbesöket: en kropp som inte är ett JSON-objekt nekas och når aldrig 
     vidarebefordrat().length = 0;
     const svar = await proxyAsTenant("/api/sakerhet/supportatkomst", { method: "PUT", body });
     assert.equal(svar.status, 403, body);
-    const json = (await svar.json()) as { detail: { code: string; meddelande: string; message: string } };
+    const json = (await svar.json().catch(() => null)) as { detail: { code: string; meddelande: string; message: string } } | null;
+    assert.ok(json, body);
     assert.equal(json.detail.code, "impersonation_unreadable_body");
     assert.ok(json.detail.meddelande && json.detail.message);
     assert.equal(vidarebefordrat().length, 0, body);
