@@ -546,6 +546,26 @@ _AVSANDARSKAL_EN = {
 }
 
 
+async def _anmal_stopp(
+    storage: Storage, tenant_id: str, item: dict, regel: object, orsak: object, now: datetime
+) -> dict:
+    """Ett stopp vars skäl står i beredskap.SPARR_KRAV når Snajp som ett
+    plattformsärende (planen 2026-12-04, P4; app/leads/stoppat_utskick.py).
+    Högst en gång per köpost och dygn: en post som köas om varje varv bär
+    `stopp_anmalt` (dagen och kravet) och räknar inte upp ärendet varje
+    minut. Anteckningen returneras för köpostens gate_checks. Kastar aldrig."""
+    from . import stoppat_utskick
+    from .beredskap import krav_for
+
+    par = krav_for(regel, orsak)
+    if par is None:
+        return {}
+    marke = stoppat_utskick.markning(now, par.krav)
+    if (item.get("gate_checks") or {}).get("stopp_anmalt") != marke:
+        await stoppat_utskick.anmal(storage, tenant_id, regel, orsak, now=now)
+    return {"stopp_anmalt": marke}
+
+
 def _tid_ur(varde: object) -> datetime | None:
     """En tidpunkt ur köpostens anteckningar (ISO-text eller datetime), med tidszon."""
     if isinstance(varde, datetime):
@@ -866,6 +886,7 @@ async def _behandla_post(
                 )
         if sparr is not None and (sparr.atgard == SG_BLOCKERA or decision.action == "send"):
             status = "blocked" if forsok and sparr.atgard == SG_BLOCKERA else "queued"
+            anmalt = await _anmal_stopp(storage, tenant_id, item, sparr.regel, sparr.orsak, now)
             if automatiskt:
                 status = "awaiting_review"
                 await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=[f"sparr:{sparr.regel}"])
@@ -878,6 +899,7 @@ async def _behandla_post(
                     "send_guard_skal_en": sparr.skal_en or _AVSANDARSKAL_EN.get(sparr.skal, sparr.skal),
                     **({"send_guard_orsak": sparr.orsak} if sparr.orsak else {}),
                     **forsok,
+                    **anmalt,
                 },
             )
             logger.info("Avsändarens spärr %s höll %s: %s", sparr.regel, item.get("id"), sparr.skal)
@@ -995,6 +1017,8 @@ async def _behandla_post(
                     # beredskap.SPARR_KRAV, så att ytan kan peka på fältet
                     # som åtgärdar stoppet (P1) och P4 vet vad som blir ärende.
                     **({"send_guard_orsak": guard.orsak} if guard.orsak else {}),
+                    # P4: ett stopp som beror på kundens uppgifter når Snajp.
+                    **(await _anmal_stopp(storage, tenant_id, item, guard.regel, guard.orsak, now)),
                 },
             )
             logger.info(
@@ -1385,6 +1409,12 @@ async def skicka_godkant(
         if sparr is not None and sparr.atgard == SG_BLOCKERA:
             from .beredskap import krav_for
 
+            # P4: också ett nekat godkännande når Snajp. Inget skrivs på
+            # köposten här (utkastet står kvar som det var), så ärendet räknas
+            # upp per klick; ett per kund, krav och dygn ändå.
+            from . import stoppat_utskick
+
+            await stoppat_utskick.anmal(storage, tenant_id, sparr.regel, sparr.orsak, now=now)
             return Godkannande(
                 "blocked", sparr.skal, krav_for(sparr.regel, sparr.orsak), _AVSANDARSKAL_EN.get(sparr.skal),
             )

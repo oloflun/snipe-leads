@@ -131,6 +131,12 @@ def _ar_demoforfragan(arende: dict[str, Any]) -> bool:
     return ar_demoforfragan(arende)
 
 
+def _ar_stoppat_utskick(arende: dict[str, Any]) -> bool:
+    from ..leads.stoppat_utskick import ar_stoppat_utskick
+
+    return ar_stoppat_utskick(arende)
+
+
 def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
@@ -156,6 +162,9 @@ def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) ->
             # En demoförfrågan från /boka-demo (app/demoforfragan.py), inte en felrapport:
             # adminytan räknar den för sig och stänger den utan meddelande till någon kund.
             "demoforfragan": _ar_demoforfragan(arende),
+            # Ett stoppat utskick (planen 2026-12-04, P4): systemets anmälan att kunden
+            # fastnat på ett krav. Adminytan visar det under Stoppade utskick.
+            "stoppat_utskick": _ar_stoppat_utskick(arende),
             "handelser": [
                 {
                     "tid": h["tid"],
