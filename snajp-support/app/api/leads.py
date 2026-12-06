@@ -18,9 +18,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from .. import kunskapsluckor
+from .. import kunskapsluckor, omfang
 from ..config import CATEGORY_LABELS, DEFAULT_TENANT_ID, get_settings
 from ..jobs.stadare import (
     UPPGIVET_JOBB,
@@ -87,6 +87,7 @@ from . import dubbelstart
 from .stegtexter import utan_stegtexter
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
+from .leads_produkter import require_skrivande_tenant
 from ..agent.leads_research_v2 import las_produkter
 from ..agentcore.baka_in import baka_in
 from ..leads import onskemal
@@ -1220,7 +1221,7 @@ async def outreach_draft(
     if leadsstrom is not None:
         await leadsstrom.enqueue(post)
     else:
-        asyncio.create_task(_run_draft_job(request.app.state, post))
+        asyncio.create_task(omfang.bakgrund(_run_draft_job(request.app.state, post)))
     return {"job_id": job_id, "status": "processing", "fase": "skriver"}
 
 
@@ -2781,13 +2782,52 @@ async def patch_prospect(
         raise HTTPException(status_code=404, detail="Prospektet finns inte.")
     if "status" in fields:
         asyncio.create_task(
-            crm_synk.synka_prospekt(
+            omfang.bakgrund(crm_synk.synka_prospekt(
                 request.app.state.storage,
                 tenant["tenant_id"],
                 updated,
                 handelse="status",
                 text=fields["status"],
+            ))
+        )
+    return {"prospect": await _utan_dold_bedomning(request, tenant, updated)}
+
+
+class AnsvarigRequest(BaseModel):
+    """Leadets ansvariga användare (auth.users.id), eller null för ingen."""
+
+    model_config = {"extra": "forbid"}
+
+    ansvarig_anvandare: str | None = None
+
+
+@router.put("/api/leads/prospects/{prospect_id}/ansvarig")
+async def satt_ansvarig(
+    request: Request,
+    prospect_id: str,
+    payload: AnsvarigRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    """Byter leadets ansvariga (planen P11). Handlingen `ansvarig` (ägare och
+    admin) prövas i `require_tenant` genom roller.SKRIVHANDLINGAR. Demonyckeln
+    och kundbesöket nekas av `require_skrivande_tenant`. Att användaren hör
+    till kundens arbetsyta prövar webben, som har medlemslistan; ett id här
+    som inte är en medlem ger bara ett lead som ingen säljare ser."""
+    kraev_uuid(prospect_id, "Prospektet")
+    anvandare = None
+    if payload.ansvarig_anvandare:
+        anvandare = omfang.som_uuid(payload.ansvarig_anvandare)
+        if anvandare is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "ogiltig_anvandare", "message": "The user id is not valid.",
+                        "meddelande": "Användarens id är inte giltigt."},
             )
+    updated = await request.app.state.storage.satt_ansvarig(tenant["tenant_id"], prospect_id, anvandare)
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "finns_inte", "message": "Not found.", "meddelande": "Finns inte."},
         )
     return {"prospect": await _utan_dold_bedomning(request, tenant, updated)}
 
@@ -2825,7 +2865,9 @@ async def _korningens_profil(storage, tenant_id: str, overrides: dict | None) ->
     return korningens, som_icp(korningens, icp)
 
 
-async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, origin: str) -> dict:
+async def _skapa_prospekt_ur_kandidat(
+    storage, tenant_id: str, bolag: dict, origin: str, *, ansvarig: str | None = None
+) -> dict:
     from ..leads.discovery import ar_arbetsmejl
     from ..leads import webbpool
     from ..leads.webbpool import lan_for
@@ -2854,6 +2896,7 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         bolag = {**bolag, "contact_email": None}
     prospect = await storage.create_prospect(
         tenant_id,
+        ansvarig_anvandare=ansvarig,
         company_name=bolag["company_name"],
         # `contact_name` glömdes tidigare helt här — hitta_bolag()
         # kunde hitta en namngiven person men prospektraden fick
@@ -3108,7 +3151,7 @@ async def _lagg_prospektjobb(
             )
         else:
             asyncio.create_task(
-                _run_batch_prospect(
+                omfang.bakgrund(_run_batch_prospect(
                     app_state,
                     job_id,
                     tenant,
@@ -3118,7 +3161,7 @@ async def _lagg_prospektjobb(
                     is_test=is_test,
                     batch_id=batch_id,
                     struktur=struktur,
-                )
+                ))
             )
         jobs.append({"job_id": job_id, "prospect_id": prospect["id"]})
     return jobs
@@ -3363,7 +3406,7 @@ async def styr_korning(
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_ateruppta_korning(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_ateruppta_korning(request.app.state, post)))
     return {"job_id": job_id, "styrning": _STYRNING[atgard]}
 
 
@@ -3407,7 +3450,7 @@ async def _fortsatt_korning(app_state, tenant: dict, job_id: str) -> dict:
     if leadsstrom is not None:
         await leadsstrom.enqueue(post)
     else:
-        asyncio.create_task(_ateruppta_korning(app_state, post))
+        asyncio.create_task(omfang.bakgrund(_ateruppta_korning(app_state, post)))
     logger.info("Körning %s fortsätter mot %s (levererade %s).", job_id, k["mal"], k.get("levererade"))
     return {"job_id": job_id, "fortsatt": True, "mal": k["mal"], "levererade": k.get("levererade")}
 
@@ -3780,7 +3823,10 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
                                "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
             continue
         prospect = await _skapa_prospekt_ur_kandidat(
-            storage, tenant_id, kandidat, "test" if k.get("is_test") else "iris"
+            storage, tenant_id, kandidat, "test" if k.get("is_test") else "iris",
+            # Den som startade körningen blir ansvarig (planen P11), också när
+            # motorn fyller på efter ett återtag utan begäran.
+            ansvarig=k.get("startad_av"),
         )
         if prospect.get("fanns_redan"):
             # Två körningar passerade kontrollen ovan samtidigt: den andra
@@ -3875,7 +3921,7 @@ def _starta_webbpool(storage, tenant_id: str, k: dict) -> None:
         from ..leads import webbpool
 
         k["webbpool_startad"] = True
-        asyncio.create_task(webbpool.efter_korning(storage, dict(k), tenant_id))
+        asyncio.create_task(omfang.bakgrund(webbpool.efter_korning(storage, dict(k), tenant_id)))
 
 
 async def _pafyllnadens_sparrar(storage, tenant_id: str) -> tuple[set[str], set[str]]:
@@ -4248,7 +4294,7 @@ async def vack_stillastaende_korningar(app_state) -> int:
                 continue
             logger.info("Körning %s stod still; väcks.", rad["job_id"])
             asyncio.create_task(
-                _vacka_korning(app_state, {"tenant_id": tenant["id"], "tenant_name": tenant.get("name") or ""}, rad["job_id"])
+                omfang.bakgrund(_vacka_korning(app_state, {"tenant_id": tenant["id"], "tenant_name": tenant.get("name") or ""}, rad["job_id"]))
             )
             antal += 1
     return antal
@@ -4277,6 +4323,13 @@ async def _produktnamn(storage, tenant_id: str, produkt_id: str | None) -> str |
 
 
 async def _run_batch(app_state, payload: dict) -> None:
+    """Körningen med den som startade den som skapare (planen P11): prospekten
+    den skapar får användaren som ansvarig, också genom kön."""
+    with omfang.som_skapare(payload.get("startad_av")):
+        await _run_batch_inre(app_state, payload)
+
+
+async def _run_batch_inre(app_state, payload: dict) -> None:
     """Sök bolag + köa research. Körs som jobb, inte i POST-svaret.
 
     POST /leads/runs/batch hade Gemini+Google-sökningen i samma request som
@@ -4313,6 +4366,9 @@ async def _run_batch(app_state, payload: dict) -> None:
             # och efter en omladdning (granskningen av P6, S5).
             k["produkt_id"] = req.produkt_id
             k["produkt_namn"] = await _produktnamn(app_state.storage, tenant["tenant_id"], req.produkt_id)
+            # Den som startade körningen (planen P11): en säljare med bara
+            # tilldelade ser körningen, och prospekten blir dennes.
+            k["startad_av"] = omfang.som_uuid(payload.get("startad_av"))
             await app_state.jobs.complete(job_id, {"fase": "research", "jobs": [], "count": 0, "korning": k})
             # 'processing' med tillståndet, inte 'completed': sökjobbet är
             # klart men KÖRNINGEN har just börjat (migration 080). Raden
@@ -4498,12 +4554,13 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
             "company_names": [n.strip() for n in payload.company_names if n and n.strip()],
             "struktur": payload.struktur,
             "produkt_id": payload.produkt_id,
+            "startad_av": omfang.skapare(),
         }
         leadsstrom = getattr(request.app.state, "leadsstrom", None)
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_run_batch(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_run_batch(request.app.state, post)))
     except BaseException:
         await testlage.slapp_korning(request.app.state.storage, tenant["tenant_id"], plats)
         raise
@@ -5261,7 +5318,7 @@ async def bestall_leadslista(
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_run_list_job(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_run_list_job(request.app.state, post)))
     except BaseException:
         await testlage.slapp_korning(storage, tenant["tenant_id"], plats)
         raise
@@ -5886,7 +5943,7 @@ async def omprova_listan(
         "totalt": len(rader), "klara": 0, "utfall": {}, "rader": [str(r["id"]) for r in rader],
     }
     await storage.satt_listprocessering(tenant_id, list_id, forlopp)
-    asyncio.create_task(_omprova_bakgrund(request.app.state, tenant_id, list_id, rader, forlopp, webbyra=webbyra))
+    asyncio.create_task(omfang.bakgrund(_omprova_bakgrund(request.app.state, tenant_id, list_id, rader, forlopp, webbyra=webbyra)))
     return {"rader": len(rader), "processering": forlopp}
 
 
@@ -6159,7 +6216,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
             if traff.get("source_name") in ("merinfo", "allabolag") and (r := webbpool.bolagsrad(traff, "lista"))
         }
         if pool and webbpool.aktiv():
-            asyncio.create_task(webbpool.efter_korning(storage, {"webbpool": pool}, tenant_id))
+            asyncio.create_task(omfang.bakgrund(webbpool.efter_korning(storage, {"webbpool": pool}, tenant_id)))
     except Exception as fel:  # noqa: BLE001 — listan ska bli 'fel', inte tyst dö
         if not isinstance(fel, DiscoveryError):
             logger.exception("Listbygget misslyckades (%s)", job_id)
@@ -6341,7 +6398,7 @@ async def ge_upp_leadsjobb(app_state, payload: dict) -> None:
             if k.get("jobs") or k.get("pagaende") or k.get("levererade"):
                 logger.warning("Körningsposten %s gavs upp; körningen är igång och fortsätter.", job_id)
                 tenant = {"tenant_id": tenant_id, "tenant_name": payload.get("tenant_name")}
-                asyncio.create_task(_vacka_korning(app_state, tenant, job_id))
+                asyncio.create_task(omfang.bakgrund(_vacka_korning(app_state, tenant, job_id)))
                 return
         await faila_jobb_om_oppet(app_state.jobs, job_id, UPPGIVET_JOBB)
         await storage.set_leads_job_status(
