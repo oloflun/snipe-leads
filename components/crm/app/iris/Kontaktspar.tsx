@@ -9,6 +9,7 @@ import { Lankpiller, Prick, type Ton } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { kortrad, kostnadText, narText, sparton, stangtRader, stegnamn, stegrader, utfallText, type Kontaktspar } from "@/lib/crm/iris/kontaktspar";
 import { useLocale } from "@/lib/i18n";
+import { KOPIERING_GICK_INTE, kopiera } from "@/lib/crm/kopiera";
 
 /**
  * Efterkontrollens spår på en rad (P8): en kort rad med vad kontrollen hittade
@@ -192,7 +193,8 @@ function brytbar(adress: string) {
  */
 export function Helmejl({ adress, bolag }: Readonly<{ adress: string; bolag: string }>) {
   const { text } = useLocale();
-  const [kopierad, setKopierad] = useState(false);
+  // "ja" efter en kopiering, "nej" när urklippet inte gick att nå (osäkert sammanhang, nekad behörighet).
+  const [kopierad, setKopierad] = useState<"ja" | "nej" | null>(null);
   return (
     <span className="inline-flex min-w-0 max-w-full items-start gap-0.5" onClick={(e) => e.stopPropagation()}>
       <a
@@ -204,18 +206,15 @@ export function Helmejl({ adress, bolag }: Readonly<{ adress: string; bolag: str
         <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{brytbar(adress)}</span>
       </a>
       <IconButton
-        label={kopierad ? text({ sv: "Kopierad", en: "Copied" }) : text({ sv: `Kopiera ${adress}`, en: `Copy ${adress}` })}
-        icon={<Icon icon={kopierad ? Check : Copy} size="sm" />}
+        label={kopierad === "ja" ? text({ sv: "Kopierad", en: "Copied" }) : kopierad === "nej" ? text(KOPIERING_GICK_INTE) : text({ sv: `Kopiera ${adress}`, en: `Copy ${adress}` })}
+        icon={<Icon icon={kopierad === "ja" ? Check : Copy} size="sm" />}
         variant="ghost"
         size="sm"
         onClick={() => {
-          void navigator.clipboard.writeText(adress).then(
-            () => {
-              setKopierad(true);
-              window.setTimeout(() => setKopierad(false), 1800);
-            },
-            () => setKopierad(false)
-          );
+          void kopiera(adress).then((ok) => {
+            setKopierad(ok ? "ja" : "nej");
+            window.setTimeout(() => setKopierad(null), ok ? 1800 : 4000);
+          });
         }}
       />
     </span>
