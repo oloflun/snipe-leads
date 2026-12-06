@@ -103,7 +103,7 @@ test("slagen står i backendens ordning, och ett okänt slag visas som det står
 
 test("gammalt bredvid nytt jämförs på citaten, inte på ordningen", () => {
   const a = { text: "A", citat: "Telefonikostnaden sjönk med 30 procent", source_url: null };
-  const b = { text: "B", citat: "Vi slapp tre växlar  och fick en", source_url: null };
+  const b = { text: "B", citat: "Vi slapp tre växlar" + " ".repeat(2) + "och fick en", source_url: null };
   const c = { text: "C", citat: "Telefonikostnaden sjönk med 35 procent", source_url: null };
   const j = jamforBelagg([{ ...b, citat: "Vi slapp tre växlar och fick en" }, c], [a, b]);
   assert.deepEqual(j.oforandrade.map((x) => x.text), ["B"]);
