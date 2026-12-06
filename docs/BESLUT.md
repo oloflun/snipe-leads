@@ -7,6 +7,38 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Kontakta inte på en CRM-post: bara ägaren och admin häver den, och spärren överlever raderingen (orkestratören och agenten)
+
+Orkestratören beslutade efter den andra granskningen av P11 (RM2) att det är ägarens och
+adminens att häva Kontakta inte, oavsett väg. Säljare och läsare får 403 `roll_saknar_ratt`.
+Det gäller både `PATCH do_not_contact: false` och en ny post med samma adress. Orkestratören
+lät agenten välja hur raderingen av en spärrad post skulle hanteras: antingen nekas säljaren
+raderingen, eller så överlever spärren den.
+
+**Agentens val: spärren överlever.** När en post som spärrar raderas läggs dess värden i
+spärrlistan (kanalen `alla`, orsaken `annat`). Det gäller också när adressen, numret eller
+bolaget byts. Värdena är:
+
+- bolagets adress, telefon och organisationsnummer;
+- personernas adresser och nummer hos ett spärrat bolag;
+- personens egen adress, telefon och mobil.
+
+Resonemanget:
+
+1. **Invändningen är skälet, inte posten.** En person som bett att slippa kontakt ska
+   slippa den också när posten raderas. Det gäller vem som än raderar och vilken väg det
+   sker: säljaren i appen, en integration, en synk som tar bort poster som försvunnit ur
+   källan, eller en sammanslagning.
+2. **En spärr kan bara hävas på ett ställe.** Spärrlistan finns redan och hävs bara av
+   ägaren och admin, med orsak och datum. En regel som bara nekar raderingen hade lämnat de
+   andra vägarna öppna, till exempel synken och ett adressbyte.
+3. **Att radera en post ska gå**, till exempel en dubblett eller en begäran om radering
+   enligt GDPR artikel 17. Spärren är en uppgift vi får och ska behålla för att respektera
+   invändningen (artikel 21). Posten med allt annat behöver inte ligga kvar för det.
+
+Kod: `app/crm/synk.py` (`_bevara_kontakta_inte`, `HavaKraverForetag`), `app/api/crm_v1.py`.
+Prov: `tests/api/test_kontakta_inte_rollen.py`.
+
 ## 2026-12-06 — Roller och insyn (P11): granskningens rättningar (orkestratören)
 
 Granskningen av P11 hittade vägar förbi insynen och rollen. Orkestratören beslutade att allt
