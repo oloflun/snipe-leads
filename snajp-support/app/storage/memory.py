@@ -2883,11 +2883,13 @@ class MemoryStorage:
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         runs = self.agent_runs.get(tenant_id, [])
         if agent_type:
             runs = [r for r in runs if r["agent_type"] == agent_type]
+        if prospect_id:
+            runs = [r for r in runs if str(r.get("prospect_id") or "") == str(prospect_id)]
         runs = sorted(runs, key=lambda r: r["created_at"], reverse=True)[:limit]
         if sammandrag:
             return [{k: r.get(k) for k in AGENT_RUN_SAMMANDRAG} for r in runs]

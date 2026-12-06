@@ -150,12 +150,7 @@ async def kraev_supportatkomst(request: Request) -> None:
     tenant_id = _uuid((request.path_params or {}).get("tenant_id")) or _uuid(request.query_params.get("tenant_id"))
     if tenant_id and await supportatkomst.galler(request.app.state.storage, tenant_id):
         return
-    raise HTTPException(
-        status_code=403,
-        detail={"code": "supportatkomst_saknas",
-                "meddelande": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
-                "message": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."},
-    )
+    raise HTTPException(status_code=403, detail=supportatkomst.SAKNAS)
 
 
 def ar_kundbesok(request: Request) -> bool:

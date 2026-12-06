@@ -53,14 +53,13 @@ OSKOPADE_LASNINGAR: dict[str, dict[str, object]] = {
     "list_agent_runs_all": {
         "tabeller": ("agent_runs",),
         "skal": (
-            "Adminytans körningar och spårvy, över alla kunder eller en vald. Tre anropare är inte "
-            "adminvägar: insyn.py anropas bara från api/admin.py, men sparad_research.las nås från "
-            "kundens väg i api/leads.py (utkastets underlag) och utkaststruktur.tidigare från "
-            "leadsjobbet (V2-utkastet). Båda skickar alltid kundens egen tenant_id, och filtret "
-            "sitter i frågan (`r.tenant_id = $1`), inte i radnivåskyddet. Se docs/plan-buddy/p10.md, "
-            "steg 9."
+            "Adminytans körningar och spårvy, över alla kunder eller en vald. insyn.py anropas bara "
+            "från api/admin.py. Kundvägarna (utkastets underlag i sparad_research.las och "
+            "V2-utkastets struktur i utkaststruktur.tidigare) läser sedan granskningen 2026-12-06 i "
+            "kundens omfång genom list_agent_runs(prospect_id=…), och testet "
+            "test_ingen_kundvag_laser_korningar_utan_kund håller dem där."
         ),
-        "anropare": ("api/admin.py", "agentcore/insyn.py", "leads/sparad_research.py", "leads/utkaststruktur.py"),
+        "anropare": ("api/admin.py", "agentcore/insyn.py"),
     },
     "get_agent_run": {
         "tabeller": ("agent_runs",),

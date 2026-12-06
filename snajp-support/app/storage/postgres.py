@@ -3901,14 +3901,26 @@ class PostgresStorage:
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         # Sammandraget läser inte input/output/step_log alls (samma skäl som
         # i list_agent_runs_all): 50 hela rader var 8,5 MB som lästes ur
         # TOAST, avkodades och kodades om för en lista med mätvärden.
         kolumner = ", ".join(AGENT_RUN_SAMMANDRAG) if sammandrag else "*"
         async with self._scoped(tenant_id) as conn:
-            if agent_type:
+            if prospect_id:
+                # Ett bolags körningar, i kundens omfång (INV-SEC-016): utkastets
+                # underlag och V2-utkastets struktur läste förut utan kund.
+                records = await conn.fetch(
+                    f"""select {kolumner} from agent_runs
+                       where tenant_id = $1 and prospect_id = $2::uuid and ($3::text is null or agent_type = $3)
+                       order by created_at desc limit $4""",
+                    tenant_id,
+                    prospect_id,
+                    agent_type,
+                    limit,
+                )
+            elif agent_type:
                 records = await conn.fetch(
                     f"""select {kolumner} from agent_runs where tenant_id = $1 and agent_type = $2
                        order by created_at desc limit $3""",

@@ -1296,11 +1296,14 @@ class Storage(Protocol):
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Kundens körningar, nyast först. `sammandrag` ger bara mätvärdena
         (AGENT_RUN_SAMMANDRAG): indata, utdata och stegloggen väger i snitt
-        54 kB per rad och bär agentens promptar."""
+        54 kB per rad och bär agentens promptar. `prospect_id`: bara ett bolags
+        körningar (utkastets underlag, V2-utkastets struktur). Läser i kundens
+        omfång; kundvägar använder den här och aldrig `list_agent_runs_all`
+        (INV-SEC-016)."""
         ...
 
     async def hamta_agent_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:

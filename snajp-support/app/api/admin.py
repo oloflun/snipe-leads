@@ -29,6 +29,41 @@ router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key
 #: Drift (kundlistan, förbrukning, händelser, sändvägen) berörs inte.
 KUNDINNEHALL = [Depends(kraev_supportatkomst)]
 
+#: En körnings innehåll: agentens in- och utdata, stegen och det den hämtade. Där
+#: står kundens mejl, utkast och kunskapsbas ordagrant. Resten (typ, tokens, tid,
+#: kund) är drift och visas alltid.
+KORNINGENS_INNEHALL = frozenset({"input", "output", "input_text", "output_text", "step_log", "grounding", "skills_used"})
+
+
+async def _korningar_for_admin(request: Request, runs: list[dict], *, logga: bool) -> list[dict]:
+    """Körningslistorna (granskningen av P10 2026-12-06, fynd 1d). Listorna behövs
+    för driften (kostnad, tokens, fel), så de nekas inte; men med flaggan
+    SUPPORTATKOMST_KRAVS på lämnas innehållet bara för kunder som tillåtit
+    supportåtkomst. Övriga rader får `innehall_dolt: true`.
+
+    `logga`: listan nämner ingen kund i sökvägen (den globala `/runs`). Varje kund
+    vars innehåll faktiskt lämnas får då en egen rad i åtkomstloggen, så att
+    läsningen syns hos kunden."""
+    from .. import supportatkomst
+    from .adminlogg import logga_for_kund
+
+    kravs = get_settings().supportatkomst_kravs
+    galler: dict[str, bool] = {}
+    ut: list[dict] = []
+    for run in runs:
+        tid = str(run.get("tenant_id") or "")
+        if tid not in galler:
+            galler[tid] = not kravs or (bool(tid) and await supportatkomst.galler(request.app.state.storage, tid))
+        if galler[tid]:
+            ut.append(run)
+        else:
+            ut.append({**{k: v for k, v in run.items() if k not in KORNINGENS_INNEHALL}, "innehall_dolt": True})
+    if logga:
+        for tid, visat in galler.items():
+            if visat and tid and any(str(r.get("tenant_id") or "") == tid and KORNINGENS_INNEHALL & set(r) for r in runs):
+                await logga_for_kund(request, tid)
+    return ut
+
 
 @router.get("/tenants")
 async def list_tenants(request: Request) -> dict:
@@ -62,7 +97,7 @@ async def list_tenant_runs(request: Request, tenant_id: str, limit: int = 50) ->
     runs = await request.app.state.storage.list_agent_runs_all(
         tenant_id=tenant_id, limit=min(limit, 200)
     )
-    return {"runs": runs}
+    return {"runs": await _korningar_for_admin(request, runs, logga=False)}
 
 
 @router.get("/tenants/{tenant_id}/demolank")
@@ -88,7 +123,8 @@ async def list_runs(
     runs = await request.app.state.storage.list_agent_runs_all(
         tenant_id=tenant_id, agent_type=agent_type, limit=min(limit, 200), sammandrag=sammandrag
     )
-    return {"runs": runs}
+    # Med en kund i frågesträngen har raden i åtkomstloggen redan kunden.
+    return {"runs": await _korningar_for_admin(request, runs, logga=not tenant_id)}
 
 
 @router.get("/runs/{run_id}")
@@ -97,6 +133,16 @@ async def get_run(request: Request, run_id: str) -> dict:
     run = await storage.get_agent_run(run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    # Spåret är bara innehåll (granskningen av P10 2026-12-06, fynd 1d): kunden
+    # avgörs av körningen, inte av sökvägen. Med flaggan på och utan kundens
+    # åtkomst nekas det; annars blir läsningen en rad i kundens åtkomstlogg.
+    from .. import supportatkomst
+    from .adminlogg import logga_for_kund
+
+    tenant_id = str(run.get("tenant_id") or "")
+    if get_settings().supportatkomst_kravs and not (tenant_id and await supportatkomst.galler(storage, tenant_id)):
+        raise HTTPException(status_code=403, detail=supportatkomst.SAKNAS)
+    await logga_for_kund(request, tenant_id)
     # Spår av version 2 (Fas 7) bär systemlagren som hashar; texterna står en
     # gång per hash i prompt_lager. Spårvyn får dem bredvid körningen.
     logg = run.get("step_log") if isinstance(run.get("step_log"), list) else []
@@ -118,7 +164,7 @@ async def get_run(request: Request, run_id: str) -> dict:
 # bygger prompten (app/agentcore/insyn.py) — aldrig ur en egen beskrivning.
 
 
-@router.get("/tenants/{tenant_id}/insyn")
+@router.get("/tenants/{tenant_id}/insyn", dependencies=KUNDINNEHALL)
 async def tenant_insyn(request: Request, tenant_id: str, agent: str = "leads", kanal: str = "chat") -> dict:
     from ..agentcore import insyn
 

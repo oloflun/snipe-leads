@@ -21,6 +21,13 @@ from typing import Any
 #: De perioder kunden kan välja. 0 stänger.
 DAGAR = (0, 1, 7, 30)
 
+#: Felbeskedet till adminen när kunden inte har tillåtit åtkomst (403).
+SAKNAS = {
+    "code": "supportatkomst_saknas",
+    "meddelande": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
+    "message": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security.",
+}
+
 
 def tid(varde: Any) -> datetime | None:
     """Tidpunkten ur lagret: Postgres ger en datetime, minneslagret ibland text."""

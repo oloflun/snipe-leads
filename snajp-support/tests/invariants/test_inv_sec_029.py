@@ -141,6 +141,17 @@ def test_varje_anropare_star_i_registret():
         )
 
 
+def test_ingen_kundvag_laser_korningar_utan_kund():
+    """Granskningen 2026-12-06 (3e): `list_agent_runs_all` läser utan kundens omfång
+    och nåddes från två kundvägar (utkastets underlag och V2-utkastets struktur), med
+    bara frågans filter som skydd. De läser nu i kundens omfång
+    (`list_agent_runs(tenant_id, prospect_id=…)`), och läsningen utan kund nås bara
+    från adminytan."""
+    assert set(OSKOPADE_LASNINGAR["list_agent_runs_all"]["anropare"]) <= {"api/admin.py", "agentcore/insyn.py"}
+    for fil in ("leads/sparad_research.py", "leads/utkaststruktur.py"):
+        assert ".list_agent_runs_all(" not in (APP / fil).read_text(encoding="utf-8"), fil
+
+
 def test_testet_hittar_en_ny_oskopad_lasning():
     """Testet självt: en påhittad metod som läser prospects ur poolen fångas, en skopad gör det inte."""
     kalla = '''

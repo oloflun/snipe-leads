@@ -127,6 +127,11 @@ export type RunRow = {
   /** Systemlagrens text per hash (prompt_lager), bara på GET /runs/{id}. */
   lagertexter?: Record<string, string>;
   /**
+   * Sant när innehållet (input, output, step_log) är bortlyft: flaggan
+   * SUPPORTATKOMST_KRAVS är på och kunden har inte tillåtit supportåtkomst (P10).
+   */
+  innehall_dolt?: boolean;
+  /**
    * Bara i sammandraget (`?sammandrag=true`), som saknar step_log: om
    * körningen var Kvittohanterarens chatt. Räknas i databasen.
    */

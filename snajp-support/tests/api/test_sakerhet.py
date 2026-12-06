@@ -186,6 +186,8 @@ INNEHALL = [
     ("get", "/api/admin/tenants/{t}/leads-underlag", None),
     ("post", "/api/admin/tenants/{t}/insyn/kb-prov", {"fraga": "Vad kostar frakten?"}),
     ("get", "/api/admin/prospects/00000000-0000-4000-8000-000000000001/kedja?tenant_id={t}", None),
+    # Granskningen 2026-12-06 (fynd 1d): agentens flöde för kunden, med instruktioner och kunskapsbas.
+    ("get", "/api/admin/tenants/{t}/insyn?agent=support", None),
 ]
 
 
@@ -250,7 +252,7 @@ async def test_kundbesoket_nekas_pa_fragestrangen_aven_med_en_kropp_som_inte_ar_
     utf16 = json.dumps({"dagar": 30}).encode("utf-16-le")
     async with app.router.lifespan_context(app):
         async with _klient() as c:
-            kund, tenant_id = await _kund(c, "kund-sak0010")
+            kund, tenant_id = await _kund(c, "kund-sak0011")
             for vag in ("/api/sakerhet/supportatkomst?is_test=true", "/api/sakerhet/supportatkomst?is_test=TRUE",
                         "/api/sakerhet/supportatkomst?is_test=1", "/api/sakerhet/supportatkomst?is_test=false&is_test=true"):
                 svar = await c.put(vag, headers={**kund, "Content-Type": "application/json"}, content=utf16)
@@ -262,3 +264,74 @@ async def test_kundbesoket_nekas_pa_fragestrangen_aven_med_en_kropp_som_inte_ar_
             assert await app.state.storage.supportatkomst(tenant_id) is None
             # Kontroll: kunden själv, utan is_test, ändrar.
             assert (await c.put("/api/sakerhet/supportatkomst?is_test=false", headers=kund, json={"dagar": 1})).status_code == 200
+
+
+
+TEXT = "Hej, Anna Andersson här (anna@slutkund.se), jag vill säga upp avtalet."
+
+
+async def test_flaggan_pa_korningarna_lamnar_inget_kundinnehall_utan_atkomst(flaggan):
+    """Granskningen 2026-12-06 (fynd 1d): /runs, /runs/{id} och /tenants/{id}/runs
+    lämnade agentens in- och utdata, där kundens mejl står ordagrant, fast kunden
+    inte tillåtit supportåtkomst. Listorna behövs för driften (tokens, kostnad): de
+    svarar utan innehåll. Spåret för en körning är bara innehåll: det nekas. Med
+    åtkomst syns allt, och spåret ger en rad i KUNDENS åtkomstlogg."""
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, tenant_id = await _kund(c, "kund-sak0012")
+            run = await app.state.storage.log_agent_run(
+                tenant_id, agent_type="support", pack_version="x", skills_used=[], input_text=TEXT,
+                output_text="Utkast: Hej Anna, vi har tagit emot din uppsägning.", step_log=[{"step": "x", "text": TEXT}],
+                tokens_in=1, tokens_out=1, latency_ms=1,
+            )
+            for vag in (f"/api/admin/runs?tenant_id={tenant_id}", "/api/admin/runs", f"/api/admin/tenants/{tenant_id}/runs"):
+                svar = await c.get(vag, headers=MASTER)
+                assert svar.status_code == 200, (vag, svar.text)
+                assert "anna@slutkund.se" not in svar.text, vag
+                rad = next(r for r in svar.json()["runs"] if r["id"] == run["id"])
+                assert rad["innehall_dolt"] is True and rad["tokens_in"] == 1
+            spar = await c.get(f"/api/admin/runs/{run['id']}", headers=MASTER)
+            assert spar.status_code == 403 and spar.json()["detail"]["code"] == "supportatkomst_saknas"
+            assert "anna@slutkund.se" not in spar.text
+
+            await c.put("/api/sakerhet/supportatkomst", headers=kund, json={"dagar": 1})
+            fore = len((await c.get("/api/sakerhet/atkomstlogg", headers=kund)).json()["rader"])
+            spar = await c.get(f"/api/admin/runs/{run['id']}", headers=MASTER)
+            assert spar.status_code == 200 and "anna@slutkund.se" in spar.text
+            rader = (await c.get("/api/sakerhet/atkomstlogg", headers=kund)).json()["rader"]
+            assert len(rader) == fore + 1 and rader[0]["resurs"] == "/api/admin/runs/{run_id}"
+            lista = await c.get(f"/api/admin/runs?tenant_id={tenant_id}", headers=MASTER)
+            assert "anna@slutkund.se" in lista.text
+
+
+async def test_flaggan_av_korningarna_som_forut_och_spaaret_syns_i_kundens_logg():
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, tenant_id = await _kund(c, "kund-sak0013")
+            run = await app.state.storage.log_agent_run(
+                tenant_id, agent_type="support", pack_version="x", skills_used=[], input_text=TEXT,
+                output_text="Svar", step_log=[], tokens_in=1, tokens_out=1, latency_ms=1,
+            )
+            assert "anna@slutkund.se" in (await c.get("/api/admin/runs", headers=MASTER)).text
+            assert (await c.get(f"/api/admin/runs/{run['id']}", headers=MASTER)).status_code == 200
+            rader = (await c.get("/api/sakerhet/atkomstlogg", headers=kund)).json()["rader"]
+            # Den globala listan läste kundens innehåll, och spåret: båda syns hos kunden.
+            assert {r["resurs"] for r in rader} == {"/api/admin/runs", "/api/admin/runs/{run_id}"}
+
+
+async def test_flaggan_pa_kunddata_harleder_inte_ur_affarskontexten_utan_atkomst(flaggan):
+    """Kundregistret (fakturering, kontaktpersoner) är Snajps eget register och
+    behövs för driften. Organisationsnumret som härleds ur kundens affärskontext är
+    kundens innehåll: utan åtkomst härleds det inte."""
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, tenant_id = await _kund(c, "kund-sak0014")
+            await app.state.storage.save_context_doc(
+                tenant_id, kind="product_marketing", content="Organisationsnummer: 556677-8899. Vi säljer kaffe."
+            )
+            svar = await c.get(f"/api/admin/tenants/{tenant_id}/kunddata", headers=MASTER)
+            assert svar.status_code == 200
+            assert svar.json()["kunddata"]["falt"]["orgnr"]["varde"] is None
+            await c.put("/api/sakerhet/supportatkomst", headers=kund, json={"dagar": 1})
+            svar = await c.get(f"/api/admin/tenants/{tenant_id}/kunddata", headers=MASTER)
+            assert svar.json()["kunddata"]["falt"]["orgnr"] == {"varde": "556677-8899", "kalla": "onboarding"}
