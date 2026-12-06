@@ -32,6 +32,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from .sources import kaspr
+
 logger = logging.getLogger("snajp-support.leads.beredskap")
 
 #: Vad ett ouppfyllt krav stoppar.
@@ -218,6 +220,9 @@ KRAV: dict[str, Kravdata] = {
             ("Autopilotens inställning", "Autopilot setting"),
             "iris", flik="automation",
         ),
+        # Kaspr (P12, spår D): policyn ska nämna leverantörer av kontaktuppgifter.
+        # Formen och texterna ägs av kaspr.py; visas bara när kundens brytare är på.
+        Kravdata(**kaspr.BEREDSKAPSKRAV),
     )
 }
 
@@ -436,6 +441,23 @@ async def utskicksberedskap(
         krav.append(_krav("signatur", uppfyllt=False, galler=galler(None, False), lage=(
             "Leadsmejlen har ingen signatur. De slutar med texten och foten. Ett namn och ett telefonnummer under texten gör det lättare att svara.",
             "Your lead emails have no signature. They end with the text and the footer. A name and a phone number below the text make it easier to reply.",
+        )))
+
+    # Kaspr (P12, spår D, kraven vid sammanslagningen i p12.md): bara för en kund
+    # vars brytare är på. Stoppar inget utskick: utan bekräftad policy frågas
+    # Kaspr aldrig (kaspr.saknas), och kontakterna kommer då från sajten och
+    # registret som förut.
+    if installningar.get(kaspr.BRYTARE) is True:
+        bekraftad = installningar.get(kaspr.POLICYKRAV) is True
+        krav.append(_krav("policy_kontaktleverantor", uppfyllt=bekraftad, galler=galler(None, bekraftad), lage=(
+            "Er integritetspolicy nämner leverantörer av kontaktuppgifter. Iris får hämta kontaktuppgifter från en sådan leverantör."
+            if bekraftad else
+            "Iris kan hämta kontaktuppgifter från en leverantör, men det görs inte förrän er integritetspolicy nämner "
+            "leverantörer av kontaktuppgifter och Snajp har bekräftat det. Utskicken påverkas inte.",
+            "Your privacy policy names providers of contact details. Iris may fetch contact details from such a provider."
+            if bekraftad else
+            "Iris can fetch contact details from a provider, but does not until your privacy policy names providers "
+            "of contact details and Snajp has confirmed it. Your emails are not affected.",
         )))
 
     # Autopilotens läge: bara information.

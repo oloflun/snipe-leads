@@ -193,9 +193,38 @@ async def test_signaturen_och_autopiloten():
     assert _krav(svar, "autopilot")["uppfyllt"] is True
 
 
+async def test_kasprs_policykrav_visas_bara_nar_brytaren_ar_pa():
+    """P12 (spår D) vid sammanslagningen: kaspr.BEREDSKAPSKRAV står i KRAV och
+    visas bara för en kund vars brytare är på. Det stoppar aldrig ett utskick."""
+    from app.leads.sources import kaspr
+
+    assert b.KRAV["policy_kontaktleverantor"] == b.Kravdata(**kaspr.BEREDSKAPSKRAV)
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    svar = await b.utskicksberedskap(storage, tid)
+    assert "policy_kontaktleverantor" not in {k["nyckel"] for k in svar["krav"]}
+    # Ett värde som inte är exakt True slår inte på något, som i kaspr.saknas.
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde="true")
+    assert "policy_kontaktleverantor" not in {k["nyckel"] for k in (await b.utskicksberedskap(storage, tid))["krav"]}
+
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde=True)
+    fore = await b.utskicksberedskap(storage, tid, mottagare="anna@kund.test")
+    krav = _krav(fore, "policy_kontaktleverantor")
+    assert krav["uppfyllt"] is False and krav["stoppar"] is None and krav["galler"] is False
+    assert krav["atgard"]["sektion"] == "foretaget" and krav["falt"] == "policy_url"
+    assert krav["lage"]["sv"] != krav["lage"]["en"]
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.POLICYKRAV, varde=True)
+    efter = await b.utskicksberedskap(storage, tid)
+    assert _krav(efter, "policy_kontaktleverantor")["uppfyllt"] is True
+    assert efter["redo"] == fore["redo"]
+
+
 async def test_varje_krav_har_text_pa_bada_sprak():
     storage = MemoryStorage()
     tid = await _kund(storage, slug="testkund-0000abcd")
+    from app.leads.sources import kaspr
+
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde=True)
     for krav in (await b.utskicksberedskap(storage, tid))["krav"]:
         for falt in ("rubrik", "lage"):
             assert krav[falt]["sv"] and krav[falt]["en"] and krav[falt]["sv"] != krav[falt]["en"]
