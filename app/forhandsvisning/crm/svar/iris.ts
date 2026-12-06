@@ -264,8 +264,31 @@ function heltProspekt(r: Rad): Record<string, unknown> {
       : [],
     jev: r.niva ? { triage: { fit: r.niva === "A" ? 2.6 : 1.8, skulle_falla: r.niva === "C", fall_skal: r.niva === "C" ? ["för litet"] : [], stodrad: "Vi växer och söker fler kollegor." }, klassning: { sannolikhet: r.niva === "A" ? 0.71 : 0.44, trafikniva: r.niva === "A" ? "hog" : "medel" } } : null,
     ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {}),
-    ...kaspr(r)
+    ...kaspr(r),
+    handelser: handelserFor(r)
   };
+}
+
+/**
+ * Bolagets händelser (P9, migration 204): de två första A-leadsen bär några, med påhittade
+ * adresser på .test-domäner, så att panelens avsnitt Händelser går att se. Övriga har inga,
+ * som de flesta bolag.
+ */
+function handelserFor(r: Rad): Record<string, string>[] | null {
+  const a = RADER.filter((x) => x.niva === "A" && x.website);
+  const dag = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const slug = ascii(String(r.company_name)).slice(0, 16) || "bolaget";
+  if (r.id === a[0]?.id) {
+    return [
+      { typ: "platsannons", rubrik: "Projektledare till kontoret i Umeå", datum: dag(4), adress: `https://platsbanken.exempel.test/annonser/${slug}-1`, kalla: "jobtech" }, // inte-copy: exempeldata
+      { typ: "pressmeddelande", rubrik: `${r.company_name} öppnar ett andra kontor`, datum: dag(19), adress: `https://press.exempel.test/${slug}/andra-kontoret`, kalla: "mynewsdesk" }, // inte-copy: exempeldata
+      { typ: "platsannons", rubrik: "Servicetekniker, heltid", datum: dag(37), adress: `https://platsbanken.exempel.test/annonser/${slug}-2`, kalla: "jobtech" } // inte-copy: exempeldata
+    ];
+  }
+  if (r.id === a[1]?.id) {
+    return [{ typ: "nyhet", rubrik: `${r.company_name} växer och anställer tio till`, datum: dag(11), adress: `https://nyheter.exempel.test/${slug}`, kalla: "nyhetssokning" }]; // inte-copy: exempeldata
+  }
+  return null;
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -36,6 +36,10 @@ import {
   ThumbsUp,
   FilePen,
   Wrench,
+  Briefcase,
+  Megaphone,
+  Newspaper,
+  Share2,
   type LucideIcon
 } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -85,12 +89,15 @@ import {
   type Webbrevision
 } from "@/lib/crm/iris/lead";
 import { kontaktkalla } from "@/lib/crm/iris/kontaktkalla";
+import { handelser as handelserAv } from "@/lib/crm/iris/handelser";
 import { barWebb } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 type Flik = "oversikt" | "bedomning" | "utkast" | "historik" | "kalla";
 
 const ETIKETT_BRED = { position: "start" as const, width: 160 };
+/** Händelsernas ikoner per typ (lib/crm/iris/handelser.ts). */
+const HANDELSEIKON: Record<string, LucideIcon> = { platsannons: Briefcase, pressmeddelande: Megaphone, nyhet: Newspaper, linkedin: Share2 };
 const ETIKETT_SMAL = { position: "start" as const, width: 132 };
 
 /** Webbnivån som backenden satte (webbrevision.webbniva). Bara när svaret bär den. */
@@ -219,6 +226,8 @@ export function LeadPanel({
   const skriv = test ? testratt : register;
   // Kontaktens källa (P12, migration 203): Kaspr sägs vid namn, som i mejlets fot.
   const kallan = post ? kontaktkalla(post) : null;
+  // Bolagets händelser med källa (P9, migration 204; lib/crm/iris/handelser.ts).
+  const handelser = post ? handelserAv(post) : [];
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
     <MetadataListItem label={text(etikett)} icon={ikon(i)}>
@@ -583,6 +592,36 @@ export function LeadPanel({
                             {rad({ sv: "SNI-kod", en: "SNI code" }, Factory, varde(post?.sni))}
                             {rad({ sv: "Anställda", en: "Employees" }, Users, varde(post?.anstallda == null ? null : <span className="tabular-nums">{post.anstallda.toLocaleString(sprak)}</span>))}
                           </MetadataList>
+
+                          {/* Händelser hos bolaget (P9): typ, rubrik som länk, datum och källa. Bara när det finns några. */}
+                          {handelser.length ? (
+                            <MetadataList title={text({ sv: "Händelser", en: "Events" })} label={ETIKETT}>
+                              {handelser.map((h) => (
+                                <Fragment key={h.adress}>
+                                {rad(
+                                  h.typ,
+                                  HANDELSEIKON[h.slag] ?? Newspaper,
+                                  <span className="crm-varde flex min-w-0 flex-col gap-0.5">
+                                    <a href={h.adress} target="_blank" rel="noopener noreferrer" className="crm-tidslinje-lank text-ink2">
+                                      {h.rubrik}
+                                    </a>
+                                    <span className="text-[0.8125rem] text-ink-muted">
+                                      {h.datum ? (
+                                        <>
+                                          <Timestamp value={h.datum} format="date" hasTooltip={false} color="secondary" />
+                                          {" · "}
+                                        </>
+                                      ) : null}
+                                      {text(h.kalla)}
+                                    </span>
+                                    {/* Vart länken går; på en egen rad som klipps, så att ett långt värdnamn inte bryts mitt i. */}
+                                    <span className="block truncate text-[0.8125rem] text-ink-muted">{h.doman}</span>
+                                  </span>
+                                )}
+                                </Fragment>
+                              ))}
+                            </MetadataList>
+                          ) : null}
 
                           {/* Webbplatsen: bara när svaret bär bedömningen (lib/crm/iris/webb.ts, LR-090 till LR-092). */}
                           {webb ? (
