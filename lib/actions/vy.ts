@@ -99,6 +99,7 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
  */
 export async function supportatkomstFor(slug: string): Promise<boolean> {
   const admin = await getPlatformAdmin();
-  if (!admin || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return false;
+  if (!admin) return false;
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return false;
   return kundbesokFarOppnas(admin.userId, slug);
 }
