@@ -2429,16 +2429,24 @@ async def starta_korningens_utskick(
     """
     if await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id) is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    # Urvalet görs HÄR, med anroparens omfång, och jobbet skickar bara det
+    # (granskningen av samlingsgrenen, M1): en säljare skickar aldrig utkasten
+    # till leads hon inte ser, hur jobbet än körs.
+    _, leads = await _korningens_leads(request, tenant, job_id)
+    urval = frozenset(str(lead["queue_item_id"]) for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"])
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"korningens-utskick:{job_id}",
-        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp),
+        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp, urval=urval),
     )
     return {"job_id": jobb, "pagar": pagar}
 
 
 async def _skicka_korningens_utkast(
-    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None
+    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None,
+    urval: frozenset[str] | None = None,
 ) -> dict:
+    """`urval` är köposterna begäran valde med anroparens omfång (jobbets väg);
+    utan det gäller begärans eget omfång (den synkrona vägen)."""
     from datetime import datetime, timezone
 
     from ..leads.scheduler import skicka_godkant
@@ -2447,7 +2455,11 @@ async def _skicka_korningens_utkast(
     _, leads = await _korningens_leads(request, tenant, job_id)
     provider = get_send_provider()
     utfall: list[dict] = []
-    vantande = [lead for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"]]
+    vantande = [
+        lead for lead in leads
+        if lead["status"] == "vantar" and lead["queue_item_id"]
+        and (urval is None or str(lead["queue_item_id"]) in urval)
+    ]
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for lead in vantande:

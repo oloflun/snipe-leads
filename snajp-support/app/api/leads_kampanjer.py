@@ -278,17 +278,32 @@ async def skicka_kampanj(request: Request, kampanj_id: str, tenant: dict = Depen
 async def starta_kampanjutskick(request: Request, kampanj_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Samma utskick som `/skicka`, som ett jobb med förlopp (2026-11-10): en
     kampanj till en hel lista tar längre än en begäran får ta. Förloppet och
-    utfallet hämtas med `GET /api/jobs/{id}`."""
+    utfallet hämtas med `GET /api/jobs/{id}`.
+
+    Urvalet görs i begäran, med anroparens omfång, och jobbet skickar bara
+    det (granskningen av samlingsgrenen, M1)."""
+    urval = frozenset(str(p["queue_item_id"]) for p in await _vantande_poster(request, tenant, kampanj_id))
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"kampanjens-utskick:{kampanj_id}",
-        lambda forlopp: _skicka_kampanj(request, kampanj_id, tenant, forlopp=forlopp),
+        lambda forlopp: _skicka_kampanj(request, kampanj_id, tenant, forlopp=forlopp, urval=urval),
     )
     return {"job_id": jobb, "pagar": pagar}
 
 
+async def _vantande_poster(request: Request, tenant: dict, kampanj_id: str) -> list[dict]:
+    """Kampanjens utkast som väntar på granskning, läst med det omfång som gäller."""
+    return [
+        post for post in await request.app.state.storage.kampanjens_poster(tenant["tenant_id"], kampanj_id)
+        if post.get("status") == "awaiting_review" and post.get("queue_item_id")
+    ]
+
+
 async def _skicka_kampanj(
-    request: Request, kampanj_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None
+    request: Request, kampanj_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None,
+    urval: frozenset[str] | None = None,
 ) -> dict:
+    """`urval` är köposterna begäran valde med anroparens omfång (jobbets väg);
+    utan det gäller begärans eget omfång (den synkrona vägen)."""
     from ..leads.scheduler import skicka_godkant
     from ..leads.send_provider import get_send_provider
 
@@ -297,8 +312,8 @@ async def _skicka_kampanj(
     provider = get_send_provider()
     utfall: list[dict] = []
     vantande = [
-        post for post in await storage.kampanjens_poster(tenant_id, kampanj_id)
-        if post.get("status") == "awaiting_review" and post.get("queue_item_id")
+        post for post in await _vantande_poster(request, tenant, kampanj_id)
+        if urval is None or str(post["queue_item_id"]) in urval
     ]
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
