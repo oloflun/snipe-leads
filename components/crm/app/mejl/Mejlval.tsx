@@ -76,6 +76,8 @@ export function useMejlval(o: Mejloversikt, forifyll: string | null, fragaSvar =
       return await mejlanrop.valj(val, behoverSvar ? svar.trim() : undefined);
     } catch (orsak) {
       if (orsak instanceof CrmFel && orsak.kod === "vidare_till" && behoverSvar) setSvarsfel(SVARSADRESS_FEL);
+      // Snajps egna domäner (plattformen, avsändar- och svarsdomänen): backendens text på båda språken.
+      else if (orsak instanceof CrmFel && orsak.kod === "vidare_reserverad" && behoverSvar) setSvarsfel(orsak.text);
       else if (orsak instanceof CrmFel && orsak.kod === "vidare_till") {
         setFel({ sv: "Ange först vart svaren ska gå, under Namn och svar.", en: "First set where replies go, under Name and replies." });
       } else setFel(orsak instanceof CrmFel ? orsak.text : { sv: "Valet gick inte att spara. Försök igen om en stund.", en: "The choice could not be saved. Try again in a moment." });

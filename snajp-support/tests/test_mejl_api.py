@@ -178,7 +178,8 @@ async def test_svaren_far_inte_ga_till_snajps_egna_domaner(app):
     async with _klient(app, nyckel) as k:
         for adress in (f"exempelbolaget@{DOMAN}", f"nagon@svar.{DOMAN}"):
             svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": adress})
-            assert svar.status_code == 422 and svar.json()["detail"]["code"] == "vidare_till"
+            # Egen felkod sedan andra rättningsrundan (2026-12-06), som också nekar plattformens domän.
+            assert svar.status_code == 422 and svar.json()["detail"]["code"] == "vidare_reserverad"
 
 
 async def test_ogiltigt_val_nekas(app):

@@ -319,6 +319,8 @@ function SvarKort({ o, skriv, satt }: Readonly<{ o: Mejloversikt; skriv: Skrivra
           satt(await mejlanrop.andra(rad.id, falt));
         } catch (orsak) {
           if (orsak instanceof CrmFel && orsak.kod === "vidare_till") setVidarefel(SVARSADRESS_FEL);
+          // Snajps egna domäner (plattformen, avsändar- och svarsdomänen): backendens text på båda språken.
+          else if (orsak instanceof CrmFel && orsak.kod === "vidare_reserverad") setVidarefel(orsak.text);
           throw orsak;
         }
       },

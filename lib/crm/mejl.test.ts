@@ -465,3 +465,10 @@ test("den som inte får välja får ingen länk i varningen, och vem som ändrar
   const kalla = readFileSync(new URL("../../components/crm/app/mejl/kalla.tsx", import.meta.url), "utf8");
   assert.match(kalla, /skal: text\(BARA_AGAREN_ANDRAR\)/);
 });
+
+test("en vidare-adress på Snajps egna domäner får backendens text vid fältet (P2 runda 2)", () => {
+  for (const fil of ["../../components/crm/app/installningar/MejlSektion.tsx", "../../components/crm/app/mejl/Mejlval.tsx"]) {
+    const kalla = readFileSync(new URL(fil, import.meta.url), "utf8");
+    assert.match(kalla, /orsak\.kod === "vidare_reserverad"[^\n]*orsak\.text/, fil);
+  }
+});

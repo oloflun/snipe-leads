@@ -45,6 +45,13 @@ _FEL: dict[str, tuple[int, str, str]] = {
         "Ange en mejladress dit svaren ska gå, till exempel namn@bolaget.se.",
         "Enter an email address for the replies, for example name@company.com.",
     ),
+    "vidare_reserverad": (
+        422,
+        "Adressen ligger på en domän som Snajp skickar från och kan inte ta emot svaren. "
+        "Ange en adress på er egen domän eller hos er mejlleverantör.",
+        "The address is on a domain Snajp sends from and cannot receive the replies. "
+        "Enter an address on your own domain or at your email provider.",
+    ),
     "snajp_adress_saknas": (
         409,
         "Snajp-adressen går inte att välja än. Välj egen domän eller koppla inkorgen.",
@@ -111,16 +118,18 @@ _ADRESS = re.compile(rf"[a-z0-9.!#$%&'*+/=?^_`{{|}}~-]+@{_ETIKETT}(?:\.{_ETIKETT
 
 def _svarsadress(varde: str) -> str:
     """En mejladress dit svar kan gå, eller felet `vidare_till`. Aldrig en
-    adress på Snajps egna domäner: svaret hade gått runt i en ring."""
+    adress på Snajps egna domäner (`vidare_reserverad`): avsändar- och
+    svarsdomänen hade gett en ring, och plattformens adress hade skickat
+    kopiorna av prospektens svar till Snajps egen brevlåda (andra
+    rättningsrundan av P2 2026-12-06)."""
     text = str(varde or "").strip().lower()
     if len(text) > 320 or not _ADRESS.fullmatch(text) or "_" in text.rsplit("@", 1)[-1]:
         raise _fel("vidare_till")
     adress = avsandarval._adress_eller_inget(text)
     if not adress:
         raise _fel("vidare_till")
-    doman = adress.rsplit("@", 1)[1]
-    if doman in {d for d in (avsandarval.avsandardoman(), avsandarval.svarsdoman()) if d}:
-        raise _fel("vidare_till")
+    if avsandarval.ar_reserverad(adress):
+        raise _fel("vidare_reserverad")
     return adress
 
 

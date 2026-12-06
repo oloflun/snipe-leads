@@ -72,3 +72,32 @@ async def test_lagringens_nej_blir_422_och_aldrig_500(app, monkeypatch):
     async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
         svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": "svar@bolaget.se"})
     assert svar.status_code == 422 and svar.json()["detail"]["code"] == "vidare_till"
+
+
+# -- Andra rättningsrundan (2026-12-06): aldrig plattformens adress eller en avsändardomän ----------
+#
+# `_svarsadress` nekade bara avsändar- och svarsdomänen. Med plattformens egen
+# adress som vidare-adress gick kopiorna av prospektens svar till Snajps egen
+# brevlåda. Nu nekas varje reserverad domän (avsandare.ar_reserverad), också med
+# versaler, med 422 och en egen felkod.
+
+
+@pytest.mark.parametrize("adress", ["hej@plattform.test", "Annan@Plattform.TEST", "kund-b@utskick.test", "x@svar.utskick.test"])
+@pytest.mark.parametrize("vag", ["val", "avsandare"])
+async def test_vidare_adressen_far_aldrig_vara_snajps_egen(app, monkeypatch, adress, vag):
+    from app.config import get_settings
+    from app.leads import avsandare
+
+    monkeypatch.setenv("SMTP_FROM", "hej@plattform.test")
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", "utskick.test")
+    get_settings.cache_clear()
+    tid, nyckel = await _kund(app)
+    rad = await avsandare.sakra_snajp_adress(app.state.storage, tid)
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+        if vag == "val":
+            svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": adress})
+        else:
+            svar = await k.put(f"/api/mejl/avsandare/{rad['id']}", json={"vidare_till": adress})
+    assert svar.status_code == 422, (adress, svar.text)
+    detalj = svar.json()["detail"]
+    assert detalj["code"] == "vidare_reserverad" and detalj["meddelande"] and detalj["message"] == detalj["message_en"]
