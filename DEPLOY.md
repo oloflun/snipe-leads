@@ -612,6 +612,12 @@ deployen: koden skriver `ss_kb_skanningar.fel_kod`. Den avslutar gamla rader som
 pågående och tar bort senare dubbletter av ogranskade webbplatsartiklar med samma produkt och slag
 (den äldsta behålls); torrkör först och läs antalet.
 
+Migration 193 (`db/migrations/20261206120000_193_ar_plattformsadmin.sql`) ger api:t funktionen
+`ar_plattformsadmin`, som adminbeviset prövas mot (`snajp-support/app/api/adminbevis.py`, beslutet i
+`docs/BESLUT.md` 2026-12-06). Koden svarar nej utan den: körs migrationen efter deployen ser
+plattformsadmin kostnaden och felets klassnamn i kundens vyer först när den körts, inget annat ändras.
+Adminbeviset signeras med `SNAJP_MASTER_API_KEY`, som redan finns på `web` och `api` i båda miljöerna.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

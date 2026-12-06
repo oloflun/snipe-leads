@@ -201,3 +201,18 @@ async def test_kundbesoket_skrivs_i_atkomstloggen():
         await agare.execute("delete from platform_events where tenant_id = $1", u["tenant"])
         await _stada(agare, u)
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_adminbeviset_provas_genom_funktionen_ar_plattformsadmin():
+    """Migration 193: api:t (snajp_app) får ja för en admin och nej för ett okänt id
+    (app/api/adminbevis.py)."""
+    agare, app = await _anslut(DSN), await _anslut(APP_DSN)
+    u = await _uppsattning(agare)
+    try:
+        assert await app.fetchval("select public.ar_plattformsadmin($1::uuid)", u["admin"]) is True
+        assert await app.fetchval("select public.ar_plattformsadmin($1::uuid)", uuid.uuid4()) is False
+    finally:
+        await _stada(agare, u)
+        await agare.close()
+        await app.close()

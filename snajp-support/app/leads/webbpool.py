@@ -122,12 +122,13 @@ def dolj(rad: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in rad.items() if k not in DOLDA_FALT}
 
 
-def for_kund(rad: Any, far_se_webb: bool) -> Any:
+def for_kund(rad: Any, far_se_webb: bool, drift: bool = False) -> Any:
     """Prospektraden så som kunden får se den: utan bedömningen när kunden
     inte får se den, och spåret alltid utan driftens kostnad och, för den
     som inte får se bedömningen, utan koderna som härleds ur den
     (efterkontroll.spar_for_kund). Varje väg som svarar med en prospektrad
-    går hit eller genom `listrad_for_kund`."""
+    går hit eller genom `listrad_for_kund`. `drift` (adminbeviset,
+    app/api/adminbevis.py) behåller spårets kostnad, inget annat."""
     if not isinstance(rad, dict):
         return rad
     if not far_se_webb:
@@ -135,18 +136,18 @@ def for_kund(rad: Any, far_se_webb: bool) -> Any:
     if "kontaktspar" in rad:
         from .efterkontroll import spar_for_kund
 
-        rad = {**rad, "kontaktspar": spar_for_kund(rad["kontaktspar"], far_se_webb=far_se_webb)}
+        rad = {**rad, "kontaktspar": spar_for_kund(rad["kontaktspar"], far_se_webb=far_se_webb, drift=drift)}
     return rad
 
 
-def listrad_for_kund(rad: Any, lista: dict[str, Any] | None, far_se_webb: bool) -> Any:
+def listrad_for_kund(rad: Any, lista: dict[str, Any] | None, far_se_webb: bool, drift: bool = False) -> Any:
     """Listraden så som kunden får se den (som `for_kund`, och webbpoolens skäl
     och källa döljs som i `dolj_listrad`)."""
     if not isinstance(rad, dict):
         return rad
     if not far_se_webb:
         rad = dolj_listrad(rad, lista)
-    return for_kund(rad, far_se_webb)
+    return for_kund(rad, far_se_webb, drift)
 
 
 def dolj_listrad(rad: dict[str, Any], lista: dict[str, Any] | None = None) -> dict[str, Any]:

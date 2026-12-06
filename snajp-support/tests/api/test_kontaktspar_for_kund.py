@@ -1,7 +1,8 @@
 """Spåret och efterkontrollen så som kunden får se dem (granskningen av P7/P8-gränssnitten 2026-12-06).
 
 - S9: driftens uppgifter (kostnaden och felets klassnamn) lämnar aldrig kundens API, oavsett kund.
-  De står kvar i lagringen.
+  De står kvar i lagringen. Bara plattformsadmin med ett giltigt adminbevis och master-anrop får
+  dem (tests/api/test_adminbevis.py).
 - Orkestratörens beslut: `avvecklat` (platshållarskälet AVVECKLAT) och `inte_bolagets` (delvis
   katalogsidorna, webbrevision.ar_katalog) härleds ur webbplatsbedömningen. En kund som inte får se
   bedömningen ser dem som `ej_vald`; plattformsadmin, Umeå Webdesign och Alunix ser dem som de är

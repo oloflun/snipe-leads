@@ -231,6 +231,9 @@ class MemoryStorage:
         self.agent_runs: dict[str, list[dict[str, Any]]] = {}
         #: Åtkomstloggen (audit_logs, migration 123): en post per master-anrop.
         self.adminlogg: list[dict[str, Any]] = []
+        #: platform_admins (020) som en uppsättning id, för adminbeviset
+        #: (app/api/adminbevis.py). Testerna lägger in sina admins här.
+        self.plattformsadmins: set[str] = set()
         #: prompt_lager (migration 101): {hash: text}, global som tabellen.
         self.prompt_lager: dict[str, str] = {}
         # Leads-jobbens liggare (INV-JOB-002, migration 059). Nycklad på
@@ -4901,6 +4904,9 @@ class MemoryStorage:
                 "created_at": _now(),
             }
         )
+
+    async def ar_plattformsadmin(self, user_id: str) -> bool:
+        return str(user_id) in self.plattformsadmins
 
     # -- Gallring (migration 119) -------------------------------------------
     #

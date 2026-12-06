@@ -22,11 +22,21 @@ Orkestratörens beslut (Sebbes agent), med skälen:
    och P8, med en gemensam hjälpare (`lib/crm/drift.ts`). Kunden får "kördes inte den här gången". Taket
    och tiden visas för alla: de säger något om kundens egen körning. Skäl: driften är vår, inte kundens, och
    en kund ska inte läsa att vår kredit tagit slut.
-3. **Kostnaden och felets klassnamn lämnar aldrig kundens API** (`efterkontroll_for_kund`, `spar_for_kund`).
-   Kundens API har ingen säker signal om att anroparen är plattformsadmin (X-Snajp-Admin finns bara på
-   anrop med huvudnyckeln), så fälten tas bort för alla och står kvar i lagringen. Följden: kostnadsraden
-   för plattformsadmin i kundens vyer blir tom i drift tills en adminväg läser lagringen. Den frågan går
-   till Anton.
+3. **Kostnaden och felets klassnamn når bara plattformsadmin, genom ett adminbevis.** Kundens API tar bort
+   fälten (`efterkontroll_for_kund`, `spar_for_kund`, listspårets felklass) för alla utom ett
+   master-anrop och ett anrop med ett giltigt adminbevis. Next-proxyn (`app/api/snajp-support/_lib.ts`,
+   `lib/snajp/adminbevis.ts`) sätter, när sessionens användare är plattformsadmin, rubriken
+   `X-Snajp-Admin-Bevis: <userId>.<unix-ts>.<hmac>` på anrop med kundens nyckel, där hmac =
+   HMAC-SHA256(master-nyckeln, "<sha256(kundens nyckel)>|<userId>|<ts>") i hex. Hashen av nyckeln står för
+   kunden, eftersom proxyn inte känner kundens id men båda sidor känner nyckeln: ett bevis för en kund
+   gäller inte för en annan. Rubriken sätts bara på servern; en inkommande med samma namn tas bort, och
+   utan master-nyckeln i miljön skickas ingen. Backenden (`snajp-support/app/api/adminbevis.py`) godtar
+   beviset bara om HMAC:en stämmer (konstant tid), tiden ligger inom fem minuter och id:t står i
+   `platform_admins` (funktionen `ar_plattformsadmin`, migration 193, samma villkor som adminloggen).
+   Allt annat strippas som förut. Skäl: kunden kan inte förfalska beviset utan master-nyckeln, som bara
+   finns på servrarna, och plattformsadmin tappar inget av det hen såg i körningen och spåret. Ersätter
+   samma dags första lydelse, där fälten togs bort för alla och kostnadsraden för plattformsadmin blev
+   tom i drift (frågan till Anton i `docs/plan-buddy/p8.md` är struken).
 4. **Ett svep som stod som pågående när tjänsten startade avslutas som `fallen` med koden `omstart`**
    (`efterkontroll.avbryt_vid_uppstart`, som kunskapsbasens hämtningar), och sidan slutar följa ett svep
    som inte rapporterat på en kvart. Skäl: projektregeln 2026-10-10 om förlopp; ett svep som aldrig tar

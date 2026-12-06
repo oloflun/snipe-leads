@@ -2602,6 +2602,12 @@ class Storage(Protocol):
         åtgärd, kund och resurs."""
         ...
 
+    async def ar_plattformsadmin(self, user_id: str) -> bool:
+        """Om id:t står i platform_admins (migration 193, funktionen
+        ar_plattformsadmin). Adminbeviset (app/api/adminbevis.py) godtas bara
+        då. Ett id som inte är ett uuid är aldrig admin."""
+        ...
+
     # -- Gallring (migration 119, app/jobs/gallring.py) ---------------------
     #
     # Raderingen görs av databasfunktionen gallra_alla, aldrig av appens egna
