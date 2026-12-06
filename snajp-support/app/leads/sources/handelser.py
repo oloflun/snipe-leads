@@ -97,6 +97,11 @@ class Kalla(Protocol):
     async def hamta(self, bolag: dict[str, Any]) -> list[Handelse]: ...
 
 
+class HoppaOver(Exception):
+    """En källa som inte frågade (brytaren av, ett tak nått). Inget cachas, och anropet
+    räknas inte: bolaget frågas nästa gång taket tillåter."""
+
+
 def aktiv() -> bool:
     return os.environ.get("LEADS_HANDELSER") != ""
 
@@ -329,14 +334,21 @@ async def _fran_kalla(storage: Any, tenant_id: str, kalla: Kalla, bolag: dict[st
             kontext.cachetraffar += 1
             return _ur_cache(rad["innehall"]) if rad.get("innehall") else []
     betald = bool(getattr(kalla, "betald", False))
+    fas = getattr(kalla, "fas", FAS)
     if betald:
         if kontext is not None and kontext.slut:
             return []
         if kontext is not None:
-            kontext.anrop[FAS] = kontext.anrop.get(FAS, 0) + 1
+            kontext.anrop[fas] = kontext.anrop.get(fas, 0) + 1
     fel: str | None = None
     try:
         hittade = [h for h in await kalla.hamta(bolag) if giltig(h)]
+    except HoppaOver:
+        if betald and kontext is not None:
+            kontext.anrop[fas] -= 1
+            if not kontext.anrop[fas]:
+                del kontext.anrop[fas]
+        return []
     except Exception as e:  # noqa: BLE001
         logger.info("Händelsekällan %s föll för ett bolag: %s", kalla.namn, type(e).__name__)
         hittade, fel = [], type(e).__name__
@@ -385,6 +397,14 @@ async def hamta_for_prospekt(
         hittade += await _fran_kalla(storage, tenant_id, kalla, bolag)
     if not _urval(hittade):
         hittade += await _fran_kalla(storage, tenant_id, Nyhetssokning(), bolag)
+    if not _urval(hittade):
+        # Inlägg på bolagets egen LinkedIn-sida via Apify (tillägg D), sist och bara
+        # när sajten länkar till sidan. Bakom kundens brytare, som är av (apify.saknas).
+        from . import apify
+
+        sida = apify.linkedin_sida(material)
+        if sida:
+            hittade += await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida, storage, tenant_id), bolag)
     valda = [h.som_dict() for h in _urval(hittade)]
     if valda:
         await storage.spara_bedomning(tenant_id, str(prospekt["id"]), bedomning={"handelser": valda})

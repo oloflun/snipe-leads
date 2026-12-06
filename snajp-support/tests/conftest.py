@@ -77,6 +77,9 @@ def _force_simulation_mode(monkeypatch):
         # Händelser per bolag (app/leads/sources/handelser.py, P9): platsannonser,
         # pressflöden och en grundad sökning per prospekt. Tom = av.
         "LEADS_HANDELSER",
+        # Apify (sources/apify.py, P9): nyckeln tom, så att brytaren aldrig når
+        # nätet ens om en kund i en fixture har den på.
+        "APIFY_API_TOKEN",
         "TYPESAFE_API_KEY",
         "IRIS_JEV",
         # Vertex-kontot: med JSON-nyckeln i .env tar bolagssökningen

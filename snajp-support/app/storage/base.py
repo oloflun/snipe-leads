@@ -116,7 +116,7 @@ LISTRAD_JSONB = ("webbrevision", "kallor")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
-RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad")
+RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad", "linkedin_inlagg")
 
 
 class Storage(Protocol):

@@ -1,0 +1,294 @@
+"""P9, tillägg D: inlägg på bolagets LinkedIn-sida via Apify, byggt men avslaget.
+
+Inget test anropar Apify eller LinkedIn: `apify._natet` ersätts i varje test av en
+funktion som fäller testet, och de tester som behöver ett svar får en stubbklient.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from app.leads import sidhamtning
+from app.leads.sources import apify, handelser
+from app.storage.memory import MemoryStorage
+
+APP = Path(__file__).resolve().parents[2] / "app"
+_RIKTIGT_NAT = apify._natet
+IDAG = date(2026, 12, 7)
+SIDA = "https://www.linkedin.com/company/exempelbolaget/"
+BOLAG = {"company_name": "Exempelbolaget AB", "orgnr": "556000-0000", "ort": "Umeå", "website": "https://exempelbolaget.test"}
+MATERIAL = (
+    "# Exempelbolaget\nVi bygger hus i Umeå.\n"
+    "Följ oss: https://www.linkedin.com/company/exempelbolaget och https://www.facebook.com/exempelbolaget\n"
+)
+
+
+def _dag(dagar_sedan: int) -> str:
+    return (IDAG - timedelta(days=dagar_sedan)).isoformat()
+
+
+#: Förvalets format (curly/linkedin-company-posts-scraper), med påhittade värden.
+SVAR = [
+    {"text": "Vi har öppnat ett nytt kontor i Luleå. Välkommen in!", "published_at": f"{_dag(5)}T10:00:00Z",
+     "post_url": "https://www.linkedin.com/posts/exempelbolaget_nytt-kontor-1", "is_repost": False,
+     "company_name": "Exempelbolaget AB", "company_url": SIDA},
+    {"text": "En delning av någon annans inlägg.", "published_at": f"{_dag(2)}T10:00:00Z",
+     "post_url": "https://www.linkedin.com/posts/annan_inlagg-2", "is_repost": True,
+     "original_author": {"name": "Någon Annan"}},
+    {"text": "Ett gammalt inlägg.", "published_at": f"{_dag(120)}T10:00:00Z",
+     "post_url": "https://www.linkedin.com/posts/exempelbolaget_gammalt-3", "is_repost": False},
+]
+
+
+@pytest.fixture(autouse=True)
+def inget_nat(monkeypatch):
+    async def fall(*_a, **_k):
+        raise AssertionError("ett riktigt Apify-anrop i testet")
+
+    monkeypatch.setattr(apify, "_natet", fall)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+class Klient:
+    def __init__(self, status: int = 200, svar=SVAR):
+        self.anrop: list[tuple] = []
+        self.status, self.svar = status, svar
+
+    async def __call__(self, url, huvuden, kropp):
+        self.anrop.append((url, huvuden, kropp))
+        return self.status, self.svar
+
+
+async def _kund(storage, *, pa: bool = True) -> str:
+    tid = (await storage.list_tenants())[0]["id"]
+    if pa:
+        await storage.satt_agent_installning(tid, agent_type="leads", nyckel=apify.BRYTARE, varde=True)
+    return tid
+
+
+# -- Sidan, anropet och svaret ----------------------------------------------
+
+
+def test_bolagssidan_hittas_i_sajtens_material_och_bara_en():
+    assert apify.linkedin_sida(MATERIAL) == SIDA
+    assert apify.linkedin_sida("se https://se.linkedin.com/company/Exempelbolaget/about") == SIDA
+    # En personprofil, en skola eller en visningssida är ingen bolagssida.
+    for annat in ("https://www.linkedin.com/in/kim-exempel", "https://www.linkedin.com/school/x",
+                  "https://www.linkedin.com/showcase/x", "ingen länk alls", ""):
+        assert apify.linkedin_sida(annat) is None
+    # En koncern som länkar till två bolagssidor: ingen väljs.
+    assert apify.linkedin_sida(MATERIAL + " https://www.linkedin.com/company/dotterbolaget") is None
+
+
+def test_anropet_har_tak_och_ber_bara_om_bolagssidans_inlagg():
+    url, huvuden, kropp = apify.anrop(SIDA, aktor_namn=apify.STANDARDAKTOR, nyckel="hemlig")
+    assert url.startswith("https://api.apify.com/v2/actors/curly~linkedin-company-posts-scraper/run-sync-get-dataset-items?")
+    assert f"maxItems={apify.MAX_INLAGG}" in url and "maxTotalChargeUsd=0.01" in url
+    assert huvuden["Authorization"] == "Bearer hemlig" and "hemlig" not in url
+    assert kropp == {"companies": [SIDA], "maxResultsPerUrl": 10}
+    _, _, reserv = apify.anrop(SIDA, aktor_namn="harvestapi/linkedin-company-posts", nyckel="hemlig")
+    assert reserv["targetUrls"] == [SIDA]
+    assert reserv["includeReposts"] is False and reserv["scrapeComments"] is False and reserv["scrapeReactions"] is False
+
+
+def test_bara_bolagets_egna_farska_inlagg_med_forsta_meningen():
+    ut = apify.tolka(SVAR, idag=IDAG)
+    assert [h.som_dict() for h in ut] == [{
+        "typ": "linkedin", "rubrik": "Vi har öppnat ett nytt kontor i Luleå.", "datum": _dag(5),
+        "adress": "https://www.linkedin.com/posts/exempelbolaget_nytt-kontor-1", "kalla": "apify",
+    }]
+    assert all(handelser.giltig(h) for h in ut)
+
+
+def test_reservens_format_lases_och_forfattaren_sparas_inte():
+    svar = [{"content": "Vi söker en projektledare " + "x" * 300, "postedAt": {"date": f"{_dag(1)}T08:00:00Z"},
+             "linkedinUrl": "https://www.linkedin.com/feed/update/urn:li:activity:1",
+             "author": {"name": "Kim Exempel", "linkedinUrl": "https://www.linkedin.com/in/kim-exempel"}}]
+    [h] = apify.tolka(svar, idag=IDAG)
+    assert len(h.rubrik) <= apify.RUBRIK_TECKEN and h.rubrik.endswith("…")
+    assert "Kim" not in str(h.som_dict()) and "/in/" not in str(h.som_dict())
+
+
+@pytest.mark.parametrize("svar", [None, {}, "text", [{"text": "Utan länk", "published_at": "2026-12-01"}],
+                                  [{"text": "Fel värd", "published_at": "2026-12-01", "post_url": "https://example.test/x"}]])
+def test_ett_svar_i_okand_form_ger_inga_handelser(svar):
+    assert apify.tolka(svar, idag=IDAG) == []
+
+
+# -- Brytaren ----------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_brytaren_ar_av_och_kraver_nyckeln(monkeypatch):
+    storage = MemoryStorage()
+    tid = await _kund(storage, pa=False)
+    monkeypatch.delenv(apify.NYCKEL_ENV, raising=False)
+    assert await apify.saknas(storage, tid) == ["brytare", "nyckel"]
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=apify.BRYTARE, varde=True)
+    assert await apify.saknas(storage, tid) == ["nyckel"]
+    monkeypatch.setenv(apify.NYCKEL_ENV, "hemlig")
+    assert await apify.saknas(storage, tid) == []
+
+
+@pytest.mark.anyio
+async def test_kunden_kan_inte_sla_pa_brytaren():
+    storage = MemoryStorage()
+    tid = await _kund(storage, pa=False)
+    await storage.set_agent_settings(tid, agent_type="leads", settings={apify.BRYTARE: True, "automation": {}})
+    assert apify.BRYTARE not in await storage.get_agent_settings(tid, agent_type="leads")
+
+
+def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
+    from app.storage.base import RIKTADE_INSTALLNINGAR
+
+    assert apify.BRYTARE in RIKTADE_INSTALLNINGAR
+    for fil in APP.rglob("*.py"):
+        text = fil.read_text(encoding="utf-8")
+        for m in re.finditer(r"satt_agent_installning\(([^)]*)\)", text, re.S):
+            assert "linkedin_inlagg" not in m.group(1) and "BRYTARE" not in m.group(1) or "kaspr" in m.group(1), fil
+    # Inget i gränssnittet heller.
+    rot = APP.parents[1]
+    for mapp in ("components", "lib", "app"):
+        for fil in (rot / mapp).rglob("*.ts*"):
+            assert "linkedin_inlagg" not in fil.read_text(encoding="utf-8", errors="ignore"), fil
+
+
+@pytest.mark.anyio
+async def test_natet_vagrar_allt_utom_apify():
+    # Den riktiga funktionen, fångad innan fixturen ersatte den; adressen prövas före
+    # varje nätanrop, så inget lämnar testet.
+    with pytest.raises(ValueError):
+        await _RIKTIGT_NAT(SIDA, {}, {})
+
+
+def test_modulen_anropar_bara_apify_och_aldrig_linkedin_eller_scrapegraph():
+    trad = ast.parse((APP / "leads" / "sources" / "apify.py").read_text(encoding="utf-8"))
+    strangar = [n.value for n in ast.walk(trad) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    # Apifys API är det enda som anropas; bolagssidans adress är bara ett värde i
+    # skraparens indata (linkedin_sida), aldrig ett anrop.
+    assert {s for s in strangar if re.match(r"https?://", s)} == {
+        "https://api.apify.com/v2/actors", "https://www.linkedin.com/company/"
+    }
+    moduler = [a.name for n in ast.walk(trad) if isinstance(n, ast.Import) for a in n.names]
+    moduler += [n.module or "" for n in ast.walk(trad) if isinstance(n, ast.ImportFrom)]
+    assert not [m for m in moduler if "scrapegraph" in m.lower() or m.split(".")[-1] in ("discovery_scrape", "scrape", "playwright", "discovery")]
+
+
+# -- I händelsekedjan --------------------------------------------------------
+
+
+@pytest.fixture
+def fria_tomma(monkeypatch):
+    """De fria källorna och nyhetssökningen svarar tomt (stubbat)."""
+    monkeypatch.setenv("LEADS_HANDELSER", "1")
+
+    async def tom_json(url, params):
+        return {"hits": []}
+
+    async def tom_text(url):
+        return "<rss><channel></channel></rss>"
+
+    async def tom_sok(company_name, geografi=None):
+        return []
+
+    monkeypatch.setattr(handelser, "_get_json", tom_json)
+    monkeypatch.setattr(handelser, "_get_text", tom_text)
+    monkeypatch.setattr("app.leads.discovery.sok_bolagsnyheter", tom_sok)
+
+
+@pytest.fixture
+def klient(monkeypatch):
+    k = Klient()
+
+    monkeypatch.setattr(apify, "_natet", k)
+    monkeypatch.setenv(apify.NYCKEL_ENV, "hemlig")
+    monkeypatch.setattr(apify, "date", type("D", (date,), {"today": staticmethod(lambda: IDAG)}))
+    return k
+
+
+async def _prospekt(storage, tid):
+    p = await storage.create_prospect(tid, company_name=BOLAG["company_name"])
+    await storage.update_prospect(tid, p["id"], orgnr=BOLAG["orgnr"], website=BOLAG["website"])
+    return await storage.get_prospect(tid, p["id"])
+
+
+@pytest.mark.anyio
+async def test_inlaggen_hamtas_bara_nar_de_fria_kallorna_var_tomma(fria_tomma, klient):
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    p = await _prospekt(storage, tid)
+    kontext = sidhamtning.starta(storage, tid, tak=6)
+    ut = await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL)
+    # Apify räknas i sin egen fas (körningens tak), nyhetssökningen i händelsernas.
+    assert kontext.anrop[apify.FAS] == 1 and kontext.anrop["handelser"] == 1
+    assert [h["kalla"] for h in ut] == ["apify"] and len(klient.anrop) == 1
+    assert klient.anrop[0][2]["companies"] == [SIDA]
+    assert (await storage.get_prospect(tid, p["id"]))["handelser"] == ut
+
+
+@pytest.mark.anyio
+async def test_med_brytaren_av_eller_utan_sida_fragas_inget(fria_tomma, klient):
+    storage = MemoryStorage()
+    tid = await _kund(storage, pa=False)
+    p = await _prospekt(storage, tid)
+    sidhamtning.starta(storage, tid, tak=6)
+    assert await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL) == []
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=apify.BRYTARE, varde=True)
+    sidhamtning.starta(storage, tid, tak=6)
+    assert await handelser.hamta_for_prospekt(storage, tid, p, material="Ingen LinkedIn-länk här.") == []
+    assert klient.anrop == []
+
+
+@pytest.mark.anyio
+async def test_svaret_cachas_i_30_dagar(fria_tomma, klient):
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    p = await _prospekt(storage, tid)
+    for _ in range(2):
+        sidhamtning.starta(storage, tid, tak=6)
+        await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL)
+    assert len(klient.anrop) == 1
+    assert handelser.LIVSLANGD["apify"] == timedelta(days=30)
+
+
+@pytest.mark.anyio
+async def test_taket_per_korning_och_per_dygn(fria_tomma, klient, monkeypatch):
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    monkeypatch.setattr(apify, "TAK_PER_KORNING", 2)
+    monkeypatch.setattr(apify, "TAK_PER_DYGN", 3)
+    prospekt = []
+    for i in range(5):
+        q = await storage.create_prospect(tid, company_name=f"Bolag {i} AB")
+        prospekt.append(await storage.get_prospect(tid, q["id"]))
+    material = lambda i: f"https://www.linkedin.com/company/bolag-{i}"  # noqa: E731
+    sidhamtning.starta(storage, tid, tak=50)
+    for i in range(3):
+        await handelser.hamta_for_prospekt(storage, tid, prospekt[i], material=material(i))
+    assert len(klient.anrop) == 2  # körningens tak
+    sidhamtning.starta(storage, tid, tak=50)
+    for i in range(3, 5):
+        await handelser.hamta_for_prospekt(storage, tid, prospekt[i], material=material(i))
+    assert len(klient.anrop) == 3  # dygnets tak, över körningarna
+    # Ett bolag som hoppades över på taket cachas inte som tomt: det frågas nästa dygn.
+    rad = await storage.get_sidcache(tid, handelser._cachenyckel("apify", {"company_name": "Bolag 2 AB"}))
+    assert rad is None
+
+
+@pytest.mark.anyio
+async def test_ett_fel_hos_apify_faller_inte_kedjan(fria_tomma, klient):
+    klient.status, klient.svar = 402, {"error": {"type": "platform-feature-disabled"}}
+    storage = MemoryStorage()
+    tid = await _kund(storage)
+    p = await _prospekt(storage, tid)
+    sidhamtning.starta(storage, tid, tak=6)
+    assert await handelser.hamta_for_prospekt(storage, tid, p, material=MATERIAL) == []
