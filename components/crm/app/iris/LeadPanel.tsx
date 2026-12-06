@@ -783,24 +783,6 @@ export function LeadPanel({
                                 </ul>
                               </section>
                             ) : null}
-                            {post.jev?.triage || post.jev?.klassning ? (
-                              <section className="flex flex-col gap-1.5">
-                                <Text type="label" color="secondary" weight="medium">
-                                  {text({ sv: "Förbedömning", en: "Pre-assessment" })}
-                                </Text>
-                                <p className="max-w-[65ch] text-[0.875rem] leading-6 text-ink2">
-                                  {[
-                                    typeof post.jev.triage?.fit === "number" ? text({ sv: `förbedömning ${post.jev.triage.fit.toFixed(1)} av 3`, en: `pre-assessment ${post.jev.triage.fit.toFixed(1)} of 3` }) : null,
-                                    post.jev.triage?.skulle_falla ? text({ sv: `hade valt bort (${(post.jev.triage.fall_skal ?? []).join("; ")})`, en: `would have ruled out (${(post.jev.triage.fall_skal ?? []).join("; ")})` }) : null,
-                                    typeof post.jev.klassning?.sannolikhet === "number" ? text({ sv: `bra lead ${Math.round(post.jev.klassning.sannolikhet * 100)} %`, en: `good lead ${Math.round(post.jev.klassning.sannolikhet * 100)} %` }) : null,
-                                    post.jev.klassning?.trafikniva ? text({ sv: `prioritet ${post.jev.klassning.trafikniva}`, en: `priority ${post.jev.klassning.trafikniva}` }) : null
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </p>
-                                {post.jev.triage?.stodrad ? <p className="text-[0.8125rem] text-ink-muted">{text({ sv: `Stödrad: ”${post.jev.triage.stodrad}”`, en: `Supporting line: ”${post.jev.triage.stodrad}”` })}</p> : null}
-                              </section>
-                            ) : null}
                           </div>
                         )
                       ) : null}
