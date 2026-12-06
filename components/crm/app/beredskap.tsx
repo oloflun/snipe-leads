@@ -104,16 +104,22 @@ export function useGodkannSparr(ko: string | null): { stopp: Krav[]; skal: strin
 export function Kravnotis({ krav, bas, kompakt = false }: Readonly<{ krav: Krav; bas: string; kompakt?: boolean }>) {
   const { text } = useLocale();
   const lage = useDashboard();
-  // Länken till fältet, eller beskedet när ingen länk hjälper: en admin behöver välja, eller Snajp ordnar det.
-  const lank = kravlank(krav, bas, lage.products, farValjaMejlvag(lage));
+  // Länken till fältet, eller beskedet när ingen länk hjälper: ägaren behöver välja, eller Snajp ordnar det.
+  const far = farValjaMejlvag(lage);
+  const lank = kravlank(krav, bas, lage.products, far);
   return (
     <p
       data-krav={krav.nyckel}
       role="note"
       className={`${kompakt ? "" : "crm-kallkort crm-ton-ockra rounded-[12px] px-4 py-3 "}text-[0.875rem] leading-relaxed text-ink2`}
     >
-      {text(krav.lage)}{" "}
-      {lank?.href ? <Link href={lank.href}>{text(lank.etikett)}</Link> : lank?.not ? text(lank.not) : null}
+      {/* Den som inte får åtgärda kravet får den korta texten, samma som knappens förklaring (bildfynd B7). */}
+      {krav.atgardas_av === "agare" && !far ? text(kravtext(krav, false)) : (
+        <>
+          {text(krav.lage)}{" "}
+          {lank?.href ? <Link href={lank.href}>{text(lank.etikett)}</Link> : lank?.not ? text(lank.not) : null}
+        </>
+      )}
     </p>
   );
 }

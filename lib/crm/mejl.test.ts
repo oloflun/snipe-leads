@@ -203,7 +203,7 @@ test("proxyns spärr: alla läser, bara ägaren ändrar valet och avsändarna", 
   const nej = mejlsparr("PUT", medlem);
   assert.equal(nej?.status, 403);
   assert.equal(nej?.kropp.kod, "bara_agare");
-  assert.match(String((nej?.kropp.detail as { meddelande: string }).meddelande), /admin behöver välja/);
+  assert.match(String((nej?.kropp.detail as { meddelande: string }).meddelande), /^Be arbetsytans ägare välja hur ni skickar/);
   assert.equal(mejlsparr("put", medlem)?.status, 403);
   assert.equal(mejlsparr("DELETE", { roll: "", impersonerar: false })?.status, 403);
   // Läsrollen och kundbesöket får sina egna besked längre in (kundproxyn och backenden).

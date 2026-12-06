@@ -93,14 +93,23 @@ export type Kravsvar = Pick<Krav, "nyckel" | "atgard" | "atgardas_av">;
 /** Det ytan visar för ett krav: en länk till fältet, eller ett besked när ingen länk hjälper. */
 export type Kravlank = { nyckel: string; etikett: Localized; href: string | null; not: Localized | null };
 
-/** Beskedet till den som inte får åtgärda ett krav som bara ägaren åtgärdar (tillägg A punkt 6). */
+/**
+ * Beskedet till den som inte får åtgärda ett krav som bara ägaren åtgärdar (tillägg A
+ * punkt 6). En roll, den som gäller i dag: ägaren. Förut blandades "en admin" och
+ * "ägaren" i samma besked (bildfynd B7, granskningen av P2 2026-12-05).
+ */
 export const ADMIN_VALJER: Localized = {
-  sv: "En admin behöver välja hur ni skickar. Be arbetsytans ägare göra det under Inställningar, Mejl.",
-  en: "An admin needs to choose how you send. Ask the workspace owner to do it under Settings, Email."
+  sv: "Be arbetsytans ägare välja hur ni skickar under Inställningar, Mejl.",
+  en: "Ask the workspace owner to choose how you send under Settings, Email."
 };
 const ADMIN_ATGARDAR: Localized = {
-  sv: "En admin behöver göra det. Be arbetsytans ägare, under Inställningar, Mejl.",
-  en: "An admin needs to do it. Ask the workspace owner, under Settings, Email."
+  sv: "Be arbetsytans ägare göra det under Inställningar, Mejl.",
+  en: "Ask the workspace owner to do it under Settings, Email."
+};
+/** Kravet Välj hur ni skickar för den som inte får välja, i två meningar (bildfynd B7). */
+const SALJARE_MEJLVAL: Localized = {
+  sv: "Inget mejl går ut förrän ni valt hur ni skickar. Be arbetsytans ägare välja under Inställningar, Mejl.",
+  en: "No email goes out until you have chosen how you send. Ask the workspace owner to choose under Settings, Email."
 };
 const SNAJP_ORDNAR: Localized = { sv: "Snajp ordnar det.", en: "Snajp sorts it out." };
 
@@ -109,7 +118,7 @@ const adminnot = (nyckel: string): Localized => (nyckel === "mejlval" ? ADMIN_VA
 /**
  * Länken eller beskedet för kravet bakom ett stopp. `farValja`: får den som tittar ändra
  * mejlinställningarna (lib/crm/mejl.ts: `farValjaMejlvag`)? Säljaren och läsaren får veta
- * att en admin behöver välja i stället för en länk till en låst sida. Null när det inte
+ * att ägaren behöver välja i stället för en länk till en låst sida. Null när det inte
  * finns något att visa: inget krav, eller ett kundkrav vars sektion arbetsytan inte har.
  */
 export function kravlank(krav: Kravsvar | null | undefined, bas: string, produkter: readonly string[], farValja: boolean): Kravlank | null {
@@ -128,9 +137,10 @@ export function unikaKravlankar(lankar: readonly (Kravlank | null | undefined)[]
   return [...ut.values()];
 }
 
-/** Kravets text för knappens förklaring: läget, och för den som inte får åtgärda det beskedet att en admin behöver. */
+/** Kravets text för knappens förklaring: läget, och för den som inte får åtgärda det beskedet att ägaren gör det. */
 export function kravtext(krav: Pick<Krav, "nyckel" | "lage" | "atgardas_av">, farValja: boolean): Localized {
   if (krav.atgardas_av !== "agare" || farValja) return krav.lage;
+  if (krav.nyckel === "mejlval") return SALJARE_MEJLVAL;
   const not = adminnot(krav.nyckel);
   return { sv: `${krav.lage.sv} ${not.sv}`, en: `${krav.lage.en} ${not.en}` };
 }
