@@ -312,3 +312,35 @@ async def test_en_skyddad_lista_kan_varken_laesas_fyllas_med_klartext_eller_lamn
                                      json={"fran_tenant": tenant_id, "till_tenant": annan_id})
                 assert flytt.status_code == 409, flytt.text
             assert await app.state.storage.list_lead_lists(annan_id) == []
+
+
+async def test_kundbesoket_nekas_pa_fragestrangen_for_uppladdning_fraga_och_radering():
+    """Granskningen 2026-12-06 (fynd 1a och 2a). Proxyn lägger `?is_test=true` på
+    varje skrivning under ett kundbesök; kroppen bär `is_test` bara när den är ett
+    JSON-objekt. Uppladdningen, frågan och raderingen av en lista nekas nu på
+    frågesträngen, också med en kropp i UTF-16 som Python läser men proxyn inte kunde
+    märka. Raderingen nekas för varje lista, skyddad eller läsbar: att radera kundens
+    spärr släpper bolagen igen."""
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, tenant_id = await _kund(c, "kund-skydd0020")
+            salt = (await c.get("/api/leads/uteslutning", headers=kund)).json()["salt"]
+            lista = (await c.post("/api/leads/uteslutning", headers=kund,
+                                  json={"titel": "K", "rader": [_rad(salt, namn="Kunden AB", orgnr="5560360793")]})).json()["list"]
+            utf16 = {**kund, "Content-Type": "application/json"}
+
+            upp = await c.post("/api/leads/uteslutning?is_test=true", headers=utf16,
+                               content=json.dumps({"list_id": lista["id"], "rader": [_rad(salt, namn="Ny AB")]}).encode("utf-16-le"))
+            assert upp.status_code == 403 and upp.json()["detail"]["code"] == "kundbesok"
+            fraga = await c.post("/api/leads/uteslutning/finns?is_test=true", headers=utf16,
+                                 content=json.dumps({"summor": _rad(salt, orgnr="5560360793")["summor"]}).encode("utf-16-le"))
+            assert fraga.status_code == 403 and fraga.json()["detail"]["code"] == "kundbesok"
+
+            lasbar = await app.state.storage.create_lead_list(tenant_id, titel="Kunder", icp={}, antal=1, kalla="crm")
+            for list_id in (lista["id"], lasbar["id"]):
+                radera = await c.delete(f"/api/leads/listor/{list_id}?is_test=true", headers=kund)
+                assert radera.status_code == 403 and radera.json()["detail"]["code"] == "kundbesok", radera.text
+                assert await app.state.storage.get_lead_list(tenant_id, list_id)
+            assert upptagna.upptagen(await upptagna.hamta(app.state.storage, tenant_id), "X", "556036-0793")
+            # Kontroll: kunden själv raderar.
+            assert (await c.delete(f"/api/leads/listor/{lista['id']}", headers=kund)).status_code == 200

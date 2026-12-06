@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ..config import DEFAULT_TENANT_ID
 from ..leads import upptagna
-from .deps import kraev_uuid, require_tenant
+from .deps import kraev_uuid, neka_kundbesok, require_tenant
 
 router = APIRouter()
 
@@ -118,7 +118,14 @@ async def las(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
     return {"salt": salt, "listor": listor}
 
 
-@router.post("/api/leads/uteslutning", status_code=201)
+_UPPLADDNING_SV = "Du tittar som kunden. En kundlista laddas bara upp av kunden själv."
+_UPPLADDNING_EN = "You are viewing as the customer. Only the customer uploads a customer list."
+_FRAGA_SV = "Du tittar som kunden. Bara kunden själv kan fråga om ett bolag står på en skyddad lista."
+_FRAGA_EN = "You are viewing as the customer. Only the customer can ask whether a company is on a protected list."
+
+
+@router.post("/api/leads/uteslutning", status_code=201,
+             dependencies=[Depends(neka_kundbesok(_UPPLADDNING_SV, _UPPLADDNING_EN))])
 async def ladda_upp(request: Request, payload: UppladdningRequest, tenant: dict = Depends(require_tenant)) -> dict:
     """Skapar en skyddad lista, eller fyller på en (`list_id`). Samma bolag två
     gånger blir en rad. Svaret: listan, och hur många bolag som lades."""
@@ -126,8 +133,7 @@ async def ladda_upp(request: Request, payload: UppladdningRequest, tenant: dict 
     if payload.is_test:
         raise HTTPException(
             status_code=403,
-            detail={"code": "kundbesok", "meddelande": "Du tittar som kunden. En kundlista laddas bara upp av kunden själv.",
-                    "message": "You are viewing as the customer. Only the customer uploads a customer list."},
+            detail={"code": "kundbesok", "meddelande": _UPPLADDNING_SV, "message": _UPPLADDNING_EN},
         )
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
@@ -166,17 +172,13 @@ def _neka_kundbesok(is_test: bool, meddelande: str, message: str) -> None:
         raise HTTPException(status_code=403, detail={"code": "kundbesok", "meddelande": meddelande, "message": message})
 
 
-@router.post("/api/leads/uteslutning/finns")
+@router.post("/api/leads/uteslutning/finns", dependencies=[Depends(neka_kundbesok(_FRAGA_SV, _FRAGA_EN))])
 async def finns(request: Request, payload: FragaRequest, tenant: dict = Depends(require_tenant)) -> dict:
     """Står bolaget på någon av kundens skyddade listor? Ja eller nej, inget
     mer. Under ett kundbesök nekas frågan: annars hade den som tittar som
     kunden kunnat pröva bolag efter bolag, och då vore listan läsbar för Snajp."""
     _neka_demo(tenant)
-    _neka_kundbesok(
-        payload.is_test,
-        "Du tittar som kunden. Bara kunden själv kan fråga om ett bolag står på en skyddad lista.",
-        "You are viewing as the customer. Only the customer can ask whether a company is on a protected list.",
-    )
+    _neka_kundbesok(payload.is_test, _FRAGA_SV, _FRAGA_EN)
     storage = request.app.state.storage
     salt = await storage.uteslutningssalt(tenant["tenant_id"])
     if not salt:

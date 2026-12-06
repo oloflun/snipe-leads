@@ -6,6 +6,7 @@ tills åtkomsten gäller; med flaggan av går allt som förut."""
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -239,3 +240,25 @@ async def test_flaggan_pa_utan_kund_i_anropet_nekas(flaggan):
         async with _klient() as c:
             svar = await c.get("/api/admin/tenants/inte-ett-id/inbox", headers=MASTER)
             assert svar.status_code == 403 and svar.json()["detail"]["code"] == "supportatkomst_saknas"
+
+
+async def test_kundbesoket_nekas_pa_fragestrangen_aven_med_en_kropp_som_inte_ar_json():
+    """Granskningen 2026-12-06 (fynd 1a): proxyn lägger `?is_test=true` på varje
+    skrivning under ett kundbesök, men `is_test` i kroppen bara när kroppen är ett
+    JSON-objekt. En kropp i UTF-16 gick förbi proxyn orörd, och Pythons json.loads
+    läste den: kundbesöket gav sig själv supportåtkomst. Frågesträngen räcker nu."""
+    utf16 = json.dumps({"dagar": 30}).encode("utf-16-le")
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            kund, tenant_id = await _kund(c, "kund-sak0010")
+            for vag in ("/api/sakerhet/supportatkomst?is_test=true", "/api/sakerhet/supportatkomst?is_test=TRUE",
+                        "/api/sakerhet/supportatkomst?is_test=1", "/api/sakerhet/supportatkomst?is_test=false&is_test=true"):
+                svar = await c.put(vag, headers={**kund, "Content-Type": "application/json"}, content=utf16)
+                assert svar.status_code == 403, (vag, svar.text)
+                assert svar.json()["detail"]["code"] == "kundbesok"
+            # Också med en vanlig JSON-kropp utan is_test.
+            svar = await c.put("/api/sakerhet/supportatkomst?is_test=true", headers=kund, json={"dagar": 30})
+            assert svar.status_code == 403
+            assert await app.state.storage.supportatkomst(tenant_id) is None
+            # Kontroll: kunden själv, utan is_test, ändrar.
+            assert (await c.put("/api/sakerhet/supportatkomst?is_test=false", headers=kund, json={"dagar": 1})).status_code == 200

@@ -158,6 +158,31 @@ async def kraev_supportatkomst(request: Request) -> None:
     )
 
 
+def ar_kundbesok(request: Request) -> bool:
+    """Bär anropet kundbesökets märke i frågesträngen? Proxyn
+    (app/api/snajp-support/_auth.ts) lägger `is_test=true` på varje skrivning
+    under ett kundbesök, och ersätter då ett `is_test` som klienten själv skrivit.
+    Varje värde prövas: `?is_test=false&is_test=true` är ett kundbesök."""
+    return any(str(v).strip().lower() in ("1", "true") for v in request.query_params.getlist("is_test"))
+
+
+def neka_kundbesok(meddelande: str, message: str):
+    """Beroende för en väg som bara kunden själv får använda (P10): nekar med 403
+    `kundbesok` när frågesträngen bär kundbesökets märke.
+
+    Kroppens `is_test` räcker inte ensam. Proxyn kan bara lägga fältet i en kropp
+    som är ett JSON-objekt, och Pythons json.loads läser också UTF-16: en sådan
+    kropp gick förbi proxyn orörd och togs här emot som kundens egen skrivning
+    (granskningen 2026-12-06, fynd 1a). Frågesträngen sätts av proxyn på varje
+    skrivning, oavsett kropp. Vägarna prövar kroppens fält också."""
+
+    async def _neka(request: Request) -> None:
+        if ar_kundbesok(request):
+            raise HTTPException(status_code=403, detail={"code": "kundbesok", "meddelande": meddelande, "message": message})
+
+    return _neka
+
+
 async def require_bookkeeping_tenant(
     request: Request, x_api_key: str | None = Header(default=None)
 ) -> dict:

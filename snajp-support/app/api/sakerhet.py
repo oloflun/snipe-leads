@@ -5,8 +5,9 @@ och kundens egen vy av åtkomstloggen.
 
 Kunden avgör om Snajps personal får öppna arbetsytan, och hur länge: 1, 7 eller
 30 dagar, eller stängt. Bara kunden själv kan ändra den. Demonyckeln nekas, och
-den som tittar som kunden (kundbesöket: proxyn lägger `is_test` i kroppen på
-varje skrivning) nekas också: annars hade Snajp kunnat ge sig själv åtkomst.
+den som tittar som kunden (kundbesöket: proxyn lägger `is_test=true` i
+frågesträngen på varje skrivning, och i kroppen när den är ett JSON-objekt;
+`deps.neka_kundbesok`) nekas också: annars hade Snajp kunnat ge sig själv åtkomst.
 
 Om åtkomsten KRÄVS avgörs av flaggan `SUPPORTATKOMST_KRAVS` (av som standard).
 Svaret säger alltid `kravs`, så att gränssnittet kan säga rakt ut om valet
@@ -29,7 +30,7 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import supportatkomst
 from ..config import DEFAULT_TENANT_ID, get_settings
-from .deps import require_tenant
+from .deps import neka_kundbesok, require_tenant
 
 router = APIRouter()
 
@@ -74,7 +75,11 @@ async def las_supportatkomst(request: Request, tenant: dict = Depends(require_te
     return _ut(await request.app.state.storage.supportatkomst(tenant["tenant_id"]))
 
 
-@router.put("/api/sakerhet/supportatkomst")
+_KUNDBESOK_SV = "Du tittar som kunden. Supportåtkomsten ändras bara av kunden själv."
+_KUNDBESOK_EN = "You are viewing as the customer. Only the customer changes the support access."
+
+
+@router.put("/api/sakerhet/supportatkomst", dependencies=[Depends(neka_kundbesok(_KUNDBESOK_SV, _KUNDBESOK_EN))])
 async def satt_supportatkomst(
     request: Request, payload: SupportatkomstRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -82,9 +87,7 @@ async def satt_supportatkomst(
     if payload.is_test:
         raise HTTPException(
             status_code=403,
-            detail={"code": "kundbesok",
-                    "meddelande": "Du tittar som kunden. Supportåtkomsten ändras bara av kunden själv.",
-                    "message": "You are viewing as the customer. Only the customer changes the support access."},
+            detail={"code": "kundbesok", "meddelande": _KUNDBESOK_SV, "message": _KUNDBESOK_EN},
         )
     rad = await request.app.state.storage.satt_supportatkomst(
         tenant["tenant_id"], tillaten_till=supportatkomst.till_for(payload.dagar), satt_av="kund"

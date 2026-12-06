@@ -104,20 +104,28 @@ async function vidarebefordra(path: string, init: RequestInit) {
       // Admin som tittar som kund: allt som SKRIVS är test. Läsning måste
       // visa kundens riktiga inkorg — annars gömmer `?is_test=true` på GET
       // de skarpa ärendena och admin tror att profilen är tom.
-      // Query-parametern täcker leads/prospects; JSON-kroppen chat, batch, mock.
-      if (!backendPath.includes("is_test=")) {
-        backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
+      // Frågesträngen bär märket på VARJE skrivning, och ett `is_test` som
+      // klienten själv skrivit (`is_test=false`) ersätts: backenden nekar
+      // kundens egna vägar på det (snajp-support/app/api/deps.py:
+      // `neka_kundbesok`). JSON-kroppen får fältet för chat, batch och mock.
+      backendPath = medKundbesoksmarke(backendPath);
+      const kropp = kundbesoksKropp(begaran.body);
+      if (kropp === null) {
+        // En kropp som inte är ett JSON-objekt går inte att märka. Förut gick den
+        // vidare orörd, och backenden (Pythons json.loads läser också UTF-16) tog
+        // emot den som kundens egen skrivning (granskningen av P10 2026-12-06).
+        return NextResponse.json(
+          {
+            detail: {
+              code: "impersonation_unreadable_body",
+              message: "You are viewing as the customer. A request whose body is not a JSON object cannot be marked as a test, so it is not sent.",
+              meddelande: "Du tittar som kunden. Ett anrop vars kropp inte är ett JSON-objekt går inte att märka som test, så det skickas inte."
+            }
+          },
+          { status: 403 }
+        );
       }
-      if (typeof begaran.body === "string" && begaran.body.length > 0) {
-        try {
-          const parsed: unknown = JSON.parse(begaran.body);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            begaran = { ...begaran, body: JSON.stringify({ ...parsed, is_test: true }) };
-          }
-        } catch {
-          // Inte JSON — lämna kroppen orörd.
-        }
-      }
+      if (kropp !== undefined) begaran = { ...begaran, body: kropp };
     }
 
     // Kundbesöket: varje anrop som når backenden blir en rad i kundens åtkomstlogg
@@ -136,4 +144,45 @@ async function vidarebefordra(path: string, init: RequestInit) {
     }
     throw error;
   }
+}
+
+/**
+ * Vägen med kundbesökets märke: varje `is_test` i frågesträngen (oavsett
+ * skiftläge och värde) tas bort och `is_test=true` läggs sist.
+ */
+export function medKundbesoksmarke(path: string): string {
+  const fraga = path.indexOf("?");
+  const bas = fraga < 0 ? path : path.slice(0, fraga);
+  const delar = fraga < 0 ? [] : path.slice(fraga + 1).split("&").filter((del) => {
+    if (!del) return false;
+    const namn = del.split("=", 1)[0];
+    let avkodat = namn;
+    try {
+      avkodat = decodeURIComponent(namn.replace(/\+/g, " "));
+    } catch {
+      // Ett namn som inte går att avkoda prövas som det står.
+    }
+    return avkodat.trim().toLowerCase() !== "is_test";
+  });
+  return `${bas}?${[...delar, "is_test=true"].join("&")}`;
+}
+
+/**
+ * Kroppen under ett kundbesök: `undefined` när det inte finns någon kropp (märket
+ * i frågesträngen räcker), ett JSON-objekt med `is_test: true` som text, eller
+ * `null` när kroppen inte går att märka (inte text, inte JSON, eller JSON som
+ * inte är ett objekt). `null` nekas av anroparen.
+ */
+export function kundbesoksKropp(body: RequestInit["body"]): string | null | undefined {
+  if (body === undefined || body === null || body === "") return undefined;
+  if (typeof body !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return JSON.stringify({ ...(parsed as Record<string, unknown>), is_test: true });
+    }
+  } catch {
+    // Inte JSON.
+  }
+  return null;
 }
