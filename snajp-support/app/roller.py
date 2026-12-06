@@ -92,6 +92,8 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     # policylänk. Det är vem bolaget säger sig vara; p1.md fråga om rollen: P11
     # begränsar det till ägare och admin, som mejlvalet.
     (r"^\w+ /api/kunduppgifter(/|$)", "foretag"),
+    # Supportåtkomsten ges bara av ägare och admin (p10.md, Roller; spår D).
+    (r"^PUT /api/sakerhet/supportatkomst$", "foretag"),
     # Köra Iris: körningar, research, import, listor och kampanjer.
     (r"^POST /api/leads/runs/", "kora_iris"),
     (r"^POST /api/leads/research/step$", "kora_iris"),
@@ -99,6 +101,11 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^POST /api/leads/korningar/\{job_id\}/\{atgard\}$", "kora_iris"),
     (r"^POST /api/leads/prospects/(processa-om|exempel)$", "kora_iris"),
     (r"^POST /api/leads/import(/|$)", "kora_iris"),
+    # Den skyddade kundlistan (P10, spår D) laddas upp som kundlistan ovan.
+    # Frågan om ett bolag står på den ställs av den som får arbeta, inte av
+    # läsaren (ListorVy.tsx: fragaratt).
+    (r"^POST /api/leads/uteslutning/finns$", "arbeta"),
+    (r"^POST /api/leads/uteslutning$", "kora_iris"),
     (r"^POST /api/leads/listor$", "kora_iris"),
     (r"^POST /api/leads/listor/\{list_id\}/omprova$", "kora_iris"),
     (r"^DELETE /api/leads/listor/\{list_id\}$", "kora_iris"),

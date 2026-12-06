@@ -2324,7 +2324,8 @@ class PostgresStorage:
             ))
 
     async def vidarebefordringar_sedan(self, tenant_id: str, sedan) -> int:
-        async with self.pool.acquire() as conn:
+        # I kundens omfång (INV-SEC-029): frågan gäller bara kundens egna rader.
+        async with self._scoped(tenant_id) as conn:
             return int(await conn.fetchval(
                 """
                 select count(*) from platform_events

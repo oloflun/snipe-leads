@@ -249,8 +249,10 @@ def test_handelser_skrivs_som_bedömningens_övriga_fynd():
 
     assert "handelser" in base.BEDOMNINGSFALT
     kod = inspect.getsource(postgres)
+    # Avkodningen bär också spår B:s kontaktspår (sammanslagningen buddy/samlat).
+    assert '"score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar", "handelser")' in kod
     assert '"score_breakdown", "jev", "signaler", "webbrevision", "handelser"' in kod
-    assert kod.count('"webbrevision", "handelser"') >= 3  # avkodningen och båda listorna i spara_bedomning
+    assert kod.count('"webbrevision", "handelser"') >= 2  # båda listorna i spara_bedomning
 
 
 def test_migration_204_lägger_listan_på_prospekten():
