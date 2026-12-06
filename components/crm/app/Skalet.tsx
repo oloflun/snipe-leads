@@ -47,7 +47,11 @@ async function bytVyICrm(varde: string): Promise<boolean> {
   formular.set("vy", varde);
   const { url } = await bytVy(formular);
   if (!url) return false;
-  oppnaEfterIdentitetsbyte(window.location.pathname);
+  // Ett kundbesök som startas från adminytan (Öppna i Kunder) ska öppna kundens arbetsyta:
+  // att ladda om adminsidan lämnade admin på kundlistan med besöksbanderollen (sett inloggat
+  // i development 2026-12-06). Annars stannar man på sidan man står på, som förut.
+  const fran = window.location.pathname;
+  oppnaEfterIdentitetsbyte(varde.startsWith("kund:") && fran.startsWith("/admin") ? url : fran);
   return true;
 }
 
