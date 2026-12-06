@@ -130,6 +130,12 @@ och `auth`-schemat från `railway/000_auth_compat.sql`.
 `development` bär en spegelmarkör, så att en ändring går att utvärdera med allt
 annat lika. En tom databas testar bara att koden startar.
 
+**Main är sanningen i allt (Antons beslut 2026-12-07).** Varje kund i main
+finns i development med sin uppsättning. En ändring i development skrivs över
+av main efter 48 timmar; ett längre test förlängs med
+`scripts/spegel_behall.py` (högst 14 dagar). Det som bara finns i development,
+testkunder och körningar, raderas efter samma tid. Se `DEPLOY.md`.
+
 **Följden:** den innehåller riktiga kunders ärenden och mejladresser och ska
 behandlas med samma sekretess som produktionen — inga länkar till utomstående,
 inga skärmdumpar med kunddata, och peka aldrig en lokal utvecklingsserver dit.

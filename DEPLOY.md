@@ -220,6 +220,24 @@ sekretess som produktionen:
 `main` får ALDRIG en spegelmarkör. Den är målets kännetecken; dyker den upp där
 har riktningen vänts.
 
+### Main är sanningen i allt (Anton 2026-12-07)
+
+Synken (`scripts/railway_synk.py`, tjänsten `synk` var tionde minut) speglar
+varje kund i main, med körningar och ärenden (`SYNK`) och kundens uppsättning
+(`KONFIG`). Hemligheter och kopplingar speglas aldrig (`EJ_SPEGLAS`).
+
+- En ändring i development står kvar i 48 timmar från ändringen, sedan skriver
+  main över den. En rad eller kund som bara finns i development raderas efter
+  samma tid. Ändrar main raden först vinner main direkt.
+- Längre test: `python scripts/spegel_behall.py --kund <slug> --dagar 5 --skal "..."`
+  (eller `--alla`), högst 14 dagar åt gången. `--lista` visar förlängningarna,
+  `--avsluta` gör kunden lik main vid nästa synk.
+- Synken för hand, torrkörning först: `python scripts/railway_synk.py`, sedan
+  `--apply` (lägg till `--kopia` för en kopia av tabellerna i development innan
+  något skrivs över).
+- Tjänsten `synk` kör koden från grenen `main`: den nya regeln går därifrån
+  först efter releasen. Fram till dess körs den för hand.
+
 ---
 
 ## Migrationskedjan är självbärande sedan `000_base_schema.sql`

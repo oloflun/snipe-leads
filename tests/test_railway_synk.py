@@ -159,3 +159,79 @@ def test_kontaktens_kalla_behalls_bara_nar_adressen_ar_densamma():
     mal2 = _Markor([("uuid",), (["id", "kontakt_kalla"],), []])
     synk.skriv(_Markor([[("a", '{"id": "a"}')]]), mal2, "t", ["id"], ["a"], [], egna=["kontakt_kalla"])
     assert "'kontakt_kalla', x.\"kontakt_kalla\"" in next(f for f, _ in mal2.fragor if "jsonb_build_object" in f)
+
+
+# -- Main är sanningen i allt (Anton 2026-12-07) -----------------------------------
+
+
+def _t(h, andrad, tenant="k1"):
+    return {"andrad": andrad, "hash": h, "pmid": None, "tenant": tenant}
+
+
+def test_en_andring_i_development_star_kvar_inom_fonstret_och_skrivs_over_efter():
+    nu = T0 + timedelta(days=10)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    farsk = nu - timedelta(hours=2)
+    gammal = nu - timedelta(hours=49)
+    dev = {"a": _t("1", farsk), "b": _t("1", gammal), "c": _t("1", None)}
+    main = {k: _t("2", T0) for k in dev}
+    plan = synk.planera(dev, main, {}, forsta=False, kvar=kvar)
+    assert sorted(plan["till_dev"]) == ["b", "c"]
+
+
+def test_main_som_andrats_efter_development_vinner_direkt():
+    nu = T0 + timedelta(days=1)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    dev = {"a": _t("1", nu - timedelta(hours=3))}
+    main = {"a": _t("2", nu - timedelta(hours=1))}
+    assert synk.planera(dev, main, {}, forsta=False, kvar=kvar)["till_dev"] == ["a"]
+
+
+def test_rader_bara_i_development_raderas_nar_fonstret_gatt_ut():
+    nu = T0 + timedelta(days=10)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    dev = {"ny": _t("1", nu - timedelta(hours=1)), "gammal": _t("1", nu - timedelta(days=5)),
+           "utan_tid": _t("1", None)}
+    plan = synk.planera(dev, {}, {}, forsta=False, kvar=kvar)
+    assert sorted(plan["radera_dev"]) == ["gammal", "utan_tid"]
+
+
+def test_forlangning_per_kund_och_for_alla():
+    nu = T0 + timedelta(days=10)
+    gammal = nu - timedelta(days=5)
+    dev = {"a": _t("1", gammal, "k1"), "b": _t("1", gammal, "k2")}
+    per_kund = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {"k1": nu + timedelta(hours=1)}))
+    assert per_kund["radera_dev"] == ["b"]
+    alla = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {None: nu + timedelta(hours=1)}))
+    assert alla["radera_dev"] == []
+    utgangen = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {"k1": nu - timedelta(hours=1)}))
+    assert sorted(utgangen["radera_dev"]) == ["a", "b"]
+
+
+def test_utan_fonster_galler_den_gamla_regeln():
+    dev = {"a": _t("1", T0 - timedelta(days=30))}
+    assert synk.planera(dev, {}, {}, forsta=False)["radera_dev"] == []
+
+
+def test_hemligheter_kopplingar_och_den_skyddade_listan_speglas_aldrig():
+    """Development ska aldrig kunna läsa en kunds brevlåda, anropa kundens
+    system eller se den skyddade kundlistan (P10)."""
+    for t in ("ss_mailboxes", "ss_integrations", "ss_channel_connections", "kalenderkopplingar",
+              "crm_anslutningar", "crm_webhooks", "ss_api_keys", "workspace_tenant_keys",
+              "uteslutning_summor", "uteslutning_salt", "ss_supportatkomst"):
+        assert t not in synk.SPEGLAS and t in synk.EJ_SPEGLAS
+    assert not set(synk.SPEGLAS) & set(synk.EJ_SPEGLAS)
+    assert "skyddad" in synk.SPEGLAS["lead_lists"]
+
+
+def test_kunden_sjalv_speglas_med_sin_nyckelkolumn():
+    assert "ss_tenants" in synk.KONFIG and synk.TENANTKOLUMN["ss_tenants"] == "id"
+
+
+def test_migration_206_bar_samma_tabeller_som_konfig():
+    """Triggrarna (synk_andrad_at, raderingsloggen) ska finnas på varje tabell
+    som speglas som kundens uppsättning, annars blir fönstret fel."""
+    sql = next((Path(__file__).resolve().parents[1] / "db" / "migrations").glob("*_206_spegeln_foljer_main.sql"))
+    text = sql.read_text(encoding="utf-8")
+    for t in synk.KONFIG:
+        assert f"'{t}'" in text, t

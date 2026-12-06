@@ -7,6 +7,44 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-07 — Development följer main i allt, och ändringar där är tillfälliga (Anton)
+
+**Beslutet:** development-databasen ska alltid visa samma kunder, inställningar, siffror och leads
+som main, med main som sanning. Det som ändras i development skrivs över efter en viss tid, och
+tiden går att förlänga vid längre tester. Villkoren och integritetspolicyn ska bära det.
+
+**Resonemanget (Antons ord):** "vi MÅSTE kunna gå in på deras profiler i testmiljön för att kunna
+testa och applicera ändringar i en säker miljö, detta måste kunna stödjas i policyn" och "de måste
+vara samma i alla lägen MED main som sanning, där ändringar i development inte blir persistenta
+utan skrivs över efter en viss tid, som går att förlänga vid längre tester". Utlöst av att sex av
+mains tretton kunder saknades i development, att development bar 58 testkunder som bara fanns
+där, och att månadsintäkten och antalet leads skilde sig mellan miljöerna.
+
+**Orsaken:** `scripts/railway_synk.py` speglade bara kunder som fanns i båda miljöerna, och bara
+körningar och ärenden (SYNK), aldrig kunden själv eller dess uppsättning. Kunder skapade i main
+efter seedningen 2026-10-04 kom aldrig till development, och rader skapade i development stod
+kvar för alltid.
+
+**Agentens val och varför:**
+- Varje kund i main speglas, med uppsättningen i `railway_synk.KONFIG` (kunden, inställningar,
+  kunskapsbas, CRM, bokföring, produkter). Hemligheter och kopplingar speglas aldrig
+  (`EJ_SPEGLAS`: inkorgar, integrationer, kalender, webhookar, API-nycklar, den skyddade listan,
+  supportåtkomsten), så att development aldrig kan läsa en kunds brevlåda eller anropa kundens
+  system. En ny kundtabell i main som inte klassats ger en varning vid varje synk.
+- Fönstret är 48 timmar från ändringen (`TTL_TIMMAR`): en dags test plus marginal. Efter det
+  skriver main över raden, eller raderar den om den bara finns i development. En kund som bara
+  finns i development raderas på samma sätt. Ändrar main raden efter development vinner main direkt.
+- Förlängning per kund eller för alla med `scripts/spegel_behall.py`, högst 14 dagar åt gången
+  (`MAX_BEHALL_DAGAR`), så att ingen kopia av en kunds data lever kvar obegränsat.
+- Migration 206 ger kundens uppsättning ändringstid och raderingslogg som 111 gav körningarna.
+  Kolumnen sätts utan värde på befintliga rader, så att den första synken gör development lik main.
+- Villkoren (avsnittet om personuppgifter) får en mening om testmiljön som kundens uppdrag till
+  Snajp, och integritetspolicyn en mening om att den finns och vad som gäller där. Texterna är
+  inte juristgranskade, och det separata biträdesavtalet ska bära samma ändamål när det skrivs.
+
+**Ersätter:** "körningar gjorda i development står kvar tills de flyttas" (2026-10-17). Flytta till
+main fungerar som förut, men inom fönstret.
+
 ## 2026-12-06 — Leads-menyn: Utkast under Leads, Konversationer samlar Uppföljningar och Samtal (Sebbe)
 
 **Beslutet:** i Snajp CRM:s sidofält under Leads står Utkast inte längre som egen post utan som en

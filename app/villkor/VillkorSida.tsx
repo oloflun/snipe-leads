@@ -54,6 +54,12 @@ const T = {
     sv: "I den mån Snajp behandlar personuppgifter för Kundens räkning gäller det separata personuppgiftsbiträdesavtalet, som är en integrerad del av detta avtal. Där framgår också vilka underleverantörer som anlitas. Snajps behandling som personuppgiftsansvarig beskrivs i",
     en: "To the extent Snajp processes personal data on the Customer's behalf, the separate data processing agreement (personuppgiftsbiträdesavtal) applies, and it forms an integral part of this agreement. It also lists the sub-processors used. Snajp's processing as data controller is described in the"
   },
+  // Antons beslut 2026-12-07 (docs/BESLUT.md): testmiljön är en spegel av
+  // produktionen, scripts/railway_synk.py (TTL_TIMMAR, MAX_BEHALL_DAGAR, EJ_SPEGLAS).
+  testmiljo: {
+    sv: "Snajp har en testmiljö som är en kopia av tjänsten, hos samma leverantör och i samma region och med samma åtkomstskydd som tjänsten. Kundens arbetsyta kopieras dit, så att Snajp kan pröva en ändring eller felsöka på Kundens konto innan ändringen når Kunden. Kunden ger Snajp i uppdrag att behandla Kundens uppgifter i testmiljön för det ändamålet och inget annat. Från testmiljön skickas inga mejl i Kundens namn, och den kopplas inte till Kundens brevlåda, kalender eller andra system. Det som ändras där skrivs över med uppgifterna i tjänsten inom 48 timmar, eller när ett längre test avslutas, dock senast efter 14 dagar. En radering i tjänsten gäller också testmiljön, och en skyddad uteslutningslista kopieras aldrig dit.",
+    en: "Snajp has a test environment that is a copy of the service, with the same provider, in the same region and with the same access controls as the service. The Customer's workspace is copied there so that Snajp can try a change or troubleshoot on the Customer's account before the change reaches the Customer. The Customer instructs Snajp to process the Customer's data in the test environment for that purpose and no other. No emails are sent in the Customer's name from the test environment, and it is not connected to the Customer's mailbox, calendar or other systems. Whatever is changed there is overwritten with the data in the service within 48 hours, or when a longer test ends, and in any case after 14 days at the latest. A deletion in the service also applies to the test environment, and a protected exclusion list is never copied there."
+  },
   policyLank: { sv: "integritetspolicyn", en: "privacy policy" },
   pris: { sv: "Pris och betalning", en: "Price and payment" },
   // Antons lydelse 2026-11-30: tydligt och direkt, inte "inte fastställt".
@@ -129,6 +135,7 @@ export function VillkorSida() {
       <p>
         {text(T.pubText)} <Link href="/integritetspolicy">{text(T.policyLank)}</Link>.
       </p>
+      <p>{text(T.testmiljo)}</p>
 
       <h2>{text(T.pris)}</h2>
       <p>
