@@ -136,3 +136,26 @@ def test_den_skyddade_uteslutningslistan_speglas_aldrig():
     # Supportåtkomsten (migration 201) är kundens beslut i produktionen och
     # hör inte heller hemma i en spegel.
     assert "ss_supportatkomst" not in synk.SYNK
+
+
+def test_kontaktens_kalla_behalls_bara_nar_adressen_ar_densamma():
+    """Granskningen K5: när 203 bara är körd i development behöll developments rad
+    kontakt_kalla='kaspr' medan contact_email skrevs över från main. Källan, tiden och
+    profilen följer adressen: de behålls bara om målets adress är källans."""
+    kalla = _Markor([[("a", '{"id": "a", "contact_email": "info@bolaget.test"}')]])
+    mal = _Markor([("uuid",), (["id", "contact_email", "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url", "svarsklass"],),
+                   [("a", '{"id": "a", "contact_email": "info@bolaget.test", "kontakt_kalla": null}')]])
+    egna = ["kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url", "svarsklass"]
+    assert synk.skriv(kalla, mal, "prospects", ["id"], ["a"], [], egna=egna) == []
+    sammanslagning = next(f for f, _ in mal.fragor if "jsonb_build_object" in f)
+    for falt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url"):
+        assert (
+            f"'{falt}', case when x.\"contact_email\" is not distinct from (s.rad ->> 'contact_email') "
+            f"then x.\"{falt}\" end"
+        ) in sammanslagning
+    # En egen kolumn utan bindning behålls som förut.
+    assert "'svarsklass', x.\"svarsklass\"" in sammanslagning
+    # Bindningen gäller bara prospects; samma kolumnnamn i en annan tabell rörs inte.
+    mal2 = _Markor([("uuid",), (["id", "kontakt_kalla"],), []])
+    synk.skriv(_Markor([[("a", '{"id": "a"}')]]), mal2, "t", ["id"], ["a"], [], egna=["kontakt_kalla"])
+    assert "'kontakt_kalla', x.\"kontakt_kalla\"" in next(f for f, _ in mal2.fragor if "jsonb_build_object" in f)

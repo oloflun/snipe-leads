@@ -433,3 +433,45 @@ def test_tolka_tar_nasta_adress_nar_den_forsta_ar_en_funktionsadress():
 def test_en_katalog_eller_plattform_ar_inte_bolagets_doman(webb, doman):
     svar = {"profile": {"name": "Kim", "starryProfessionalEmail": f"kim@{doman}"}}
     assert kaspr.tolka(svar, webb=webb) is None
+
+
+# -- Källan följer adressen (granskningen K5) ---------------------------------
+
+
+@pytest.mark.anyio
+async def test_kallan_nollas_nar_kontaktadressen_byts():
+    """Kundens PATCH, _uppgradera_kontakt och listans adressbyte går alla genom
+    update_prospect(contact_email=...). En ny adress utan ny källa är inte Kasprs."""
+    storage = MemoryStorage()
+    tid = (await storage.list_tenants())[0]["id"]
+    p = await storage.create_prospect(tid, company_name="Exempelbolaget AB")
+    await storage.update_prospect(
+        tid, p["id"], contact_email="kim.exempel@exempelbolaget.test", kontakt_kalla="kaspr",
+        kontakt_hamtad_at=NU, kontakt_profil_url=PROFIL,
+    )
+    # Samma adress igen (en omsökning som hittar samma): källan står kvar.
+    await storage.update_prospect(tid, p["id"], contact_email="Kim.Exempel@exempelbolaget.test".lower())
+    assert (await storage.get_prospect(tid, p["id"]))["kontakt_kalla"] == "kaspr"
+    # Annat fält: källan står kvar.
+    await storage.update_prospect(tid, p["id"], status="contacted")
+    assert (await storage.get_prospect(tid, p["id"]))["kontakt_kalla"] == "kaspr"
+    # Ny adress: källa, tid och profil nollas.
+    await storage.update_prospect(tid, p["id"], contact_email="info@exempelbolaget.test")
+    rad = await storage.get_prospect(tid, p["id"])
+    assert rad["contact_email"] == "info@exempelbolaget.test"
+    assert (rad.get("kontakt_kalla"), rad.get("kontakt_hamtad_at"), rad.get("kontakt_profil_url")) == (None, None, None)
+    # Ny adress MED ny källa (berika): källan sätts.
+    await storage.update_prospect(tid, p["id"], contact_email="ny.person@exempelbolaget.test", kontakt_kalla="kaspr", kontakt_hamtad_at=NU, kontakt_profil_url=PROFIL)
+    assert (await storage.get_prospect(tid, p["id"]))["kontakt_kalla"] == "kaspr"
+
+
+def test_postgres_nollar_kallan_i_samma_sats():
+    """Postgres: nollningen står i samma SET som adressen, jämförd mot radens gamla
+    adress (SET läser radens värden före uppdateringen), och tål att 203 inte är körd."""
+    src = (APP / "storage" / "postgres.py").read_text(encoding="utf-8")
+    start = src.index("    async def update_prospect(")
+    kropp = src[start : src.index("\n    async def ", start + 10)]
+    assert '= case when contact_email is distinct from {ny_adress} then null else {falt} end' in kropp
+    assert '("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")' in kropp
+    assert '"contact_email" in fields and "kontakt_kalla" not in fields' in kropp
+    assert "UndefinedColumnError" in kropp

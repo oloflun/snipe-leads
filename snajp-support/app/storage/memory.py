@@ -2652,6 +2652,11 @@ class MemoryStorage:
             ("kontakt_profil_url", kontakt_profil_url),
         ):
             if value is not None:
+                if field == "contact_email" and kontakt_kalla is None and value != prospect.get("contact_email"):
+                    # En ny adress utan ny källa är inte källans (granskningen K5),
+                    # samma som Postgres-satsen.
+                    for kallfalt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url"):
+                        prospect[kallfalt] = None
                 prospect[field] = value
         return prospect
 

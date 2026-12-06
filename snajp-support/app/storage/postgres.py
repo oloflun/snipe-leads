@@ -3567,9 +3567,40 @@ class PostgresStorage:
 
         # Kolumnnamnen kommer ur dicten ovan, aldrig ur anroparen — värdena
         # går som parametrar.
-        assignments = ", ".join(
-            f"{name} = ${index}" for index, name in enumerate(fields, start=3)
-        )
+        delar = [f"{name} = ${index}" for index, name in enumerate(fields, start=3)]
+        # En ny adress utan ny källa är inte källans (granskningen 2026-12-06,
+        # K5): källa, tid och profil nollas i samma SET när adressen faktiskt
+        # byts. SET läser radens värden FÖRE uppdateringen, så `contact_email`
+        # till höger är den gamla adressen.
+        kallnollning: list[str] = []
+        if "contact_email" in fields and "kontakt_kalla" not in fields:
+            ny_adress = f"${list(fields).index('contact_email') + 3}"
+            kallnollning = [
+                f"{falt} = case when contact_email is distinct from {ny_adress} then null else {falt} end"
+                for falt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
+            ]
+        try:
+            record = await self._uppdatera_prospekt(
+                tenant_id, prospect_id, ", ".join(delar + kallnollning), fields, status, status_kalla
+            )
+        except asyncpg.UndefinedColumnError:
+            if not kallnollning:
+                raise
+            # Migration 203 är inte körd: kolumnerna finns inte, inget att nolla.
+            record = await self._uppdatera_prospekt(
+                tenant_id, prospect_id, ", ".join(delar), fields, status, status_kalla
+            )
+        return _avkoda_prospekt(_row(record))
+
+    async def _uppdatera_prospekt(
+        self,
+        tenant_id: str,
+        prospect_id: str,
+        assignments: str,
+        fields: dict[str, Any],
+        status: str | None,
+        status_kalla: str,
+    ) -> Any:
         async with self._scoped(tenant_id) as conn:
             # Statusloggen (migration 086) i SAMMA transaktion: radlåset gör
             # att `fran` är den status uppdateringen faktiskt ersatte.
@@ -3598,7 +3629,7 @@ class PostgresStorage:
                     status,
                     status_kalla,
                 )
-        return _avkoda_prospekt(_row(record))
+        return record
 
     # -- Leads Suite (migration 086) -----------------------------------------
 
