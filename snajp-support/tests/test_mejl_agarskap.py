@@ -149,6 +149,29 @@ async def test_kundbesoket_skriver_aldrig(app):
     assert kropp.status_code == 403 and kropp.json()["detail"]["code"] == "kundbesok"
 
 
+@pytest.mark.parametrize("stavning", ["yes", "on", "YES", "On", "True", "1", "t", "y"])
+async def test_kundbesoket_skriver_aldrig_hur_is_test_an_stavas(app, stavning):
+    """Andra rättningsrundan (2026-12-06): require_agare godtog bara true och 1,
+    medan FastAPI läser yes, on och fler som sant. Med en annan stavning nådde
+    ett kundbesök ägarkontrollen i stället för att nekas (granskarens prov2)."""
+    tid, nyckel = await _kund(app)
+    rad = await _snajprad(app, tid)
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+        svar = await _skrivningar(k, rad, f"?is_test={stavning}")
+        verify = await k.post(f"/api/sending-domain/verify?is_test={stavning}")
+    assert [s.status_code for s in [*svar, verify]] == [403] * 5
+    assert {s.json()["detail"]["code"] for s in [*svar, verify]} == {"kundbesok"}
+
+
+@pytest.mark.parametrize("stavning", ["false", "0", "no", "off", "False"])
+async def test_ett_falskt_is_test_ar_inget_kundbesok(app, stavning):
+    tid, nyckel = await _kund(app)
+    rad = await _snajprad(app, tid)
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+        svar = await _skrivningar(k, rad, f"?is_test={stavning}")
+    assert [s.status_code for s in svar] == [200] * 4, [s.text for s in svar]
+
+
 async def test_domanen_tar_inga_okanda_falt(app):
     tid, nyckel = await _kund(app)
     async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:

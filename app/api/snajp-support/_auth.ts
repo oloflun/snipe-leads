@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
+import { medTestflagga } from "@/lib/crm/testflagga";
 import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
 import { proxyWithApiKey } from "./_lib";
 
@@ -104,9 +105,8 @@ async function vidarebefordra(path: string, init: RequestInit) {
       // visa kundens riktiga inkorg — annars gömmer `?is_test=true` på GET
       // de skarpa ärendena och admin tror att profilen är tom.
       // Query-parametern täcker leads/prospects; JSON-kroppen chat, batch, mock.
-      if (!backendPath.includes("is_test=")) {
-        backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
-      }
+      // Alltid ersatt, hur en befintlig flagga än stavas (lib/crm/testflagga.ts).
+      backendPath = medTestflagga(backendPath);
       if (typeof begaran.body === "string" && begaran.body.length > 0) {
         try {
           const parsed: unknown = JSON.parse(begaran.body);

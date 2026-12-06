@@ -179,6 +179,18 @@ def _agarfel(kod: str) -> HTTPException:
     )
 
 
+#: Det FastAPI läser som falskt i en bool-parameter. Allt annat som står i
+#: `is_test` räknas som kundbesök (andra rättningsrundan av P2 2026-12-06):
+#: FastAPI läser yes, on, t och y som sant, och require_agare godtog förut
+#: bara true och 1, så en annan stavning nådde ägarkontrollen.
+_FALSKT = frozenset({"0", "off", "f", "false", "n", "no"})
+
+
+def ar_kundbesok(request: Request) -> bool:
+    """Bär anropet `is_test` med ett värde som inte är uttryckligen falskt?"""
+    return any(v.strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
+
+
 async def require_agare(
     request: Request,
     x_api_key: str | None = Header(default=None),
@@ -203,7 +215,7 @@ async def require_agare(
     tenant = await require_tenant(request, x_api_key)
     if (x_snajp_demo or "").strip().lower() == "true":
         raise _agarfel("demo")
-    if request.query_params.get("is_test", "").strip().lower() in ("true", "1"):
+    if ar_kundbesok(request):
         raise _agarfel("kundbesok")
     try:
         anvandare = str(UUID((x_snajp_user or "").strip()))
