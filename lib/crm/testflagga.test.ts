@@ -16,7 +16,7 @@ test("flaggan läggs på en sökväg utan frågesträng och en med", () => {
 });
 
 test("en befintlig flagga ersätts, hur den än stavas och hur många gånger den står", () => {
-  for (const fraga of ["is_test=false", "is_test=yes", "IS_TEST=0", "is_test=", "is_test=0&is_test=1", "is_test"]) {
+  for (const fraga of ["is_test=false", "is_test=yes", "IS_TEST=0", "is_test=", "is_test=0&is_test=1", "is_test", "is_test+=false", "is%5Ftest=0"]) {
     const ut = medTestflagga(`/api/sending-domain/verify?${fraga}&x=1`);
     assert.equal(ut, "/api/sending-domain/verify?x=1&is_test=true", fraga);
   }
