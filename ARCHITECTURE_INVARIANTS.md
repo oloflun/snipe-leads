@@ -1319,9 +1319,14 @@ Migration 029 låter `snajp_app` läsa `agent_runs`, `ss_tickets`, `platform_eve
 alla kunder när `app.tenant_id` är tom. Varje metod i `PostgresStorage` som läser någon av
 dem på en anslutning direkt ur poolen (`self.pool.acquire()` eller `self.pool.fetch*`, inte
 `self._scoped(tenant_id)`) står i `snajp-support/app/storage/oskopat.py:OSKOPADE_LASNINGAR`
-med tabellerna, skälet och varje fil under `snajp-support/app` som anropar den. Testet läser
-`postgres.py` med `ast` och fäller en ny oskopad läsning utan rad, en rad som inte längre
-stämmer och ett anrop från en fil som inte står bland anroparna. Radnivåskyddets täckning
+med tabellerna, skälet och varje fil under `snajp-support/app` som anropar den; detsamma
+gäller en funktion i en annan fil som tar poolen ur lagringen (`storage.pool`), som skrivs
+`fil:funktion`. Testet läser koden med `ast` och fäller en ny oskopad läsning utan rad, en
+rad som inte längre stämmer och ett anrop från en fil som inte står bland anroparna. Det ser
+poolen under ett annat namn, en anslutning tagen utan `with`, citerade tabellnamn,
+kommajoin och underfrågor. Det ser inte ett tabellnamn som byggs i koden eller en
+hjälpfunktion som lämnar ut en anslutning ur poolen: sådana läsningar granskas för hand
+(`test_testets_blinda_flackar_star_skrivna` håller den här meningen sann). Radnivåskyddets täckning
 (varje kundtabell har skydd och policy, approllen med en kund satt ser ingen annans rader)
 prövas mot databasen i `snajp-support/tests/db/test_rls_tackning.py`.
 Varför: planen P10 (Agentens val 5). Undantaget stängs inte före en release, eftersom en

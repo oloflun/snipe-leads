@@ -28,8 +28,12 @@ Ett belägg skrivs `` `fil::testets namn` `` (ett namngivet test i filen) eller 
   Belägg: `snajp-support/tests/db/test_snajp_web_rattigheter.py::test_snajp_web_har_inget_utover_listan`; `snajp-support/tests/db/test_snajp_web_rattigheter.py::test_nya_tabeller_ger_inte_webben_rattigheter`
 - Adminytan läser åtta tabeller över alla kunder (migration 029). Varje sådan läsning står
   i ett register med skäl och varje fil som anropar den, och en ny läsning utan rad fäller
-  bygget.
-  Belägg: `snajp-support/tests/invariants/test_inv_sec_029.py::test_varje_oskopad_lasning_av_029s_tabeller_ar_registrerad`; `snajp-support/tests/invariants/test_inv_sec_029.py::test_varje_anropare_star_i_registret`; `snajp-support/app/storage/oskopat.py`
+  bygget. Testet läser koden, inte databasen: det ser frågor på en anslutning direkt ur
+  poolen (också via ett annat namn på poolen och utan `with`), med eller utan `public.`,
+  citattecken och kommajoin, i lagringen och i varje annan fil som tar poolen ur den. Det
+  ser INTE ett tabellnamn som byggs i koden (`f"from {tabell}"`) eller en hjälpfunktion som
+  lämnar ut en anslutning ur poolen; sådana läsningar granskas för hand.
+  Belägg: `snajp-support/tests/invariants/test_inv_sec_029.py::test_varje_oskopad_lasning_av_029s_tabeller_ar_registrerad`; `snajp-support/tests/invariants/test_inv_sec_029.py::test_varje_anropare_star_i_registret`; `snajp-support/tests/invariants/test_inv_sec_029.py::test_testets_blinda_flackar_star_skrivna`; `snajp-support/app/storage/oskopat.py`
 
 ## Era kunder får inga säljmejl från Iris
 
@@ -139,10 +143,9 @@ om det fanns.
   besked om var säkerhetskopiorna ligger saknas (`docs/registerforteckning.md`, avsnitt C).
 - **Det signerade biträdesavtalet.** Railways DPA var inte signerad 2026-11-17, och att
   kundernas biträdesavtal är signerade går inte att se i repot.
-- **Undantaget i migration 029 är inte stängt.** Adminytan, schemaläggaren och gallringen
-  läser tabellerna utan kund. Två av läsningarna nås från kundens egna vägar
-  (utkastets underlag och V2-utkastet) och filtrerar på kunden i frågan, inte i
-  radnivåskyddet. För att stänga undantaget ska varje läsning i
+- **Undantaget i migration 029 är inte stängt.** Adminytan, schemaläggaren, gallringen
+  och konverteringen av en testkund läser tabellerna utan kund. Kundens egna vägar
+  (utkastets underlag och V2-utkastet) läser sedan 2026-12-06 i kundens omfång. För att stänga undantaget ska varje läsning i
   `snajp-support/app/storage/oskopat.py` skrivas om till en databasfunktion med egna
   rättigheter och 029:s policyer tas bort, med ett test per läsning som visar att den inte
   ger noll rader efteråt.
