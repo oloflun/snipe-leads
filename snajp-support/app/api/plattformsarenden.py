@@ -36,6 +36,7 @@ from .schemas import (
     PlattformsarendeSvarRequest,
     PlattformsarendeUtslagRequest,
 )
+from .. import omfang
 
 router = APIRouter()
 logger = logging.getLogger("snajp-support.plattformsarenden")
@@ -236,7 +237,7 @@ async def skapa_arende(
     falt = payload.model_dump()
     falt["bild"] = _validera_bild(payload.bild)
     arende = await request.app.state.storage.skapa_plattformsarende(falt)
-    uppgift = asyncio.create_task(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"]))
+    uppgift = asyncio.create_task(omfang.bakgrund(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"])))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)
     return {

@@ -35,6 +35,7 @@ from . import rate_limit_db
 from .deps import require_tenant
 from .schemas import ChatRequest, SamtalRequest
 from .stegtexter import utan_stegtexter
+from .. import omfang
 
 logger = logging.getLogger("snajp-support")
 
@@ -686,7 +687,7 @@ async def _ta_emot(
         # Paritetsvägen — OFÖRÄNDRAD i minsta detalj, det är den hela
         # testsviten redan bevisar (t.ex. tests/test_api.py).
         asyncio.create_task(
-            _process(request.app.state, job_id, tenant["tenant_id"], payload, attachments, scopes)
+            omfang.bakgrund(_process(request.app.state, job_id, tenant["tenant_id"], payload, attachments, scopes))
         )
     return {"job_id": job_id, "status": "processing"}
 
@@ -772,12 +773,32 @@ def _felkod(fel: str | None) -> str | None:
     return _FELKODER.get(fel)
 
 
+async def _jobbet_syns(storage: Any, tenant_id: str, job: dict) -> bool:
+    """Ligger jobbet inom användarens omfång (app/omfang.py)? En Iris-körning
+    bär sin produkt och den som startade den; ett jobb för ett prospekt syns
+    när prospektet syns. Utan aktivt omfång syns allt, som förut."""
+    from .. import omfang
+
+    if omfang.aktivt() is None:
+        return True
+    resultat = job.get("result") if isinstance(job.get("result"), dict) else {}
+    if isinstance(resultat.get("korning"), dict) and not omfang.syns_korning(resultat["korning"]):
+        return False
+    prospekt = resultat.get("prospect_id") or job.get("prospect_id")
+    if prospekt and await storage.get_prospect(tenant_id, str(prospekt)) is None:
+        return False
+    return True
+
+
 @router.get("/api/jobs/{job_id}")
 async def get_job(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
     job = await request.app.state.jobs.get(job_id)
     if not job or job.get("tenant_id") != tenant["tenant_id"]:
+        raise HTTPException(status_code=404, detail="Jobbet finns inte eller har städats bort.")
+    if not await _jobbet_syns(request.app.state.storage, tenant["tenant_id"], job):
+        # Utanför användarens insyn (planen P11): samma svar som ett jobb som inte finns.
         raise HTTPException(status_code=404, detail="Jobbet finns inte eller har städats bort.")
     # Läsvägens skyddsnät: jobbfel skrivs på många ställen, och råtext från
     # leverantören ("Error code: 429 - [{'error': ...}]") har nått kundytan

@@ -39,6 +39,7 @@ from typing import Any
 
 from . import automation, dagstak
 from .timing_gate import STOCKHOLM, is_blocked_day
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.leads.autopilot")
 
@@ -255,6 +256,6 @@ async def _starta(
     if strom is not None:
         await strom.enqueue(post)
     else:
-        asyncio.create_task(_run_batch(app_state, post))
+        asyncio.create_task(omfang.bakgrund(_run_batch(app_state, post)))
     logger.info("Autopiloten startade körning %s för %s (%s leads).", job_id, tid, antal)
     return job_id

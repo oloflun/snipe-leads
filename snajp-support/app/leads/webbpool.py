@@ -39,6 +39,7 @@ from typing import Any
 
 from . import webbrevision
 from .webbrevision import doman
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.leads.webbpool")
 
@@ -554,7 +555,7 @@ async def bakatfyll(storage: Any, *, apply: bool, max_bedom: int | None = None,
 
     _bakatfyll.clear()
     _bakatfyll.update(pagar=True, startad_at=datetime.now(UTC).isoformat(), mal=antal, bedomda=0, fel=None)
-    asyncio.create_task(_bakatfyll_kor(storage, antal))
+    asyncio.create_task(omfang.bakgrund(_bakatfyll_kor(storage, antal)))
     lage.update(startad=True, korning=dict(_bakatfyll))
     return lage
 

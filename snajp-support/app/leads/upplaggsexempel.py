@@ -27,6 +27,7 @@ from typing import Any
 from . import sparad_research
 from . import stilkontroll as stil
 from . import upplagg as upplagg_modul
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.leads.upplaggsexempel")
 
@@ -328,6 +329,6 @@ async def kor(
 
 
 def starta_i_bakgrunden(coro) -> None:
-    uppgift = asyncio.create_task(coro)
+    uppgift = asyncio.create_task(omfang.bakgrund(coro))
     _PAGAENDE.add(uppgift)
     uppgift.add_done_callback(_PAGAENDE.discard)

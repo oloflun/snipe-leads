@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..crm import sparr as crm_sparr
 from ..leads import crm_synk, samtal, upptagna, webblank
 from .deps import kraev_uuid, require_tenant
+from .. import omfang
 
 router = APIRouter()
 
@@ -312,7 +313,7 @@ async def ny_anteckning(
         raise HTTPException(status_code=422, detail="Anteckningen är tom.")
     rad = await storage.add_lead_note(tenant["tenant_id"], prospect_id=prospect_id, text=text)
     asyncio.create_task(
-        crm_synk.synka_prospekt(storage, tenant["tenant_id"], prospect, handelse="anteckning", text=text)
+        omfang.bakgrund(crm_synk.synka_prospekt(storage, tenant["tenant_id"], prospect, handelse="anteckning", text=text))
     )
     return {"anteckning": rad}
 

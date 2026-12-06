@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ..integrationer import lagring as integrationer
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.crm-synk")
 
@@ -164,4 +165,4 @@ def synka_i_bakgrunden(storage, tenant_id: str, prospect: dict, *, handelse: str
     tests/crm/test_mote_testlage.py."""
     import asyncio
 
-    asyncio.create_task(synka_prospekt(storage, tenant_id, prospect, handelse=handelse, text=text))
+    asyncio.create_task(omfang.bakgrund(synka_prospekt(storage, tenant_id, prospect, handelse=handelse, text=text)))

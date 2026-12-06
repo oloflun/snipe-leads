@@ -23,6 +23,7 @@ from .schemas import (
     KbForslagChattRequest,
     KbSkannaRequest,
 )
+from .. import omfang
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -304,7 +305,7 @@ async def skanna_webbplats(
         )
     job_id = await request.app.state.jobs.create(tenant_id=tenant_id, status="queued")
     uppgift = asyncio.create_task(
-        _kor_skanning(
+        omfang.bakgrund(_kor_skanning(
             request.app.state,
             job_id,
             webbplats,
@@ -312,7 +313,7 @@ async def skanna_webbplats(
             scopes,
             tenant_id=tenant_id,
             skanning_id=skanning["id"] if skanning else None,
-        )
+        ))
     )
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)
