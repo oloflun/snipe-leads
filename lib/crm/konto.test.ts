@@ -75,7 +75,10 @@ test("insynen: valda produkter kräver minst en, och raden säger vad som gälle
     { id: "p3", namn: "Appen" }
   ];
   assert.deepEqual(insynstext("admin", null, produkter), { sv: "Allt", en: "Everything" });
-  assert.deepEqual(insynstext("saljare", null, produkter), { sv: "Alla produkter", en: "All products" });
+  // Utan rad: ingen insyn, aldrig alla produkter (granskningen S1).
+  assert.deepEqual(insynstext("saljare", null, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("viewer", { produkter: [], tilldelade: false, korIris: false }, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("saljare", { produkter: null, tilldelade: false, korIris: false }, produkter), { sv: "Alla produkter", en: "All products" });
   assert.deepEqual(insynstext("saljare", { produkter: ["p1"], tilldelade: true, korIris: true }, produkter), {
     sv: "Växeln, bara tilldelade, kör Iris",
     en: "Växeln, assigned only, runs Iris"

@@ -182,8 +182,9 @@ export type SnajpTenant = {
 
 /**
  * Säljarens och läsarens insyn ur `medlemsinsyn` (migration 196), per adress.
- * Radnivåskyddet släpper bara igenom den egna raden. Saknas raden, eller
- * tabellen (migrationen inte körd), gäller standardinsynen: alla produkter.
+ * Radnivåskyddet släpper bara igenom den egna raden. Saknas raden, adressen
+ * eller tabellen (migrationen inte körd) är insynen ingenting, aldrig allt
+ * (granskningen S1): ägaren eller en admin väljer insyn under Team.
  * Ett annat fel kastar: hellre ett fel som syns än en gissad insyn.
  */
 async function lasInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {

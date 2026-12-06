@@ -75,7 +75,7 @@ export const STANDARDINSYN: Teaminsyn = { produkter: null, tilldelade: false, ko
 /**
  * En rad i teamet: `listTeam` i lib/actions/team.ts. `label` är namnet, eller
  * adressen för en inbjudan. `insyn` finns för säljare och läsare (null: ingen
- * rad, alltså standardinsynen). `sjalv` är den som tittar.
+ * rad, alltså ingen insyn). `sjalv` är den som tittar.
  */
 export type Teammedlem = {
   id: string;
@@ -112,7 +112,9 @@ export function provaInsyn(insyn: Teaminsyn): Text | null {
 /** Insynen i en rad, för listan: vilka produkter och vad som gäller utöver det. */
 export function insynstext(roll: Roll, insyn: Teaminsyn | null | undefined, produkter: readonly Teamprodukt[] = []): Text {
   if (!harInsyn(roll)) return { sv: "Allt", en: "Everything" };
-  const i = insyn ?? STANDARDINSYN;
+  // Utan rad ser personen ingenting (granskningen S1), inte alla produkter.
+  if (!insyn || (Array.isArray(insyn.produkter) && insyn.produkter.length === 0)) return { sv: "Ingen insyn ännu", en: "No access yet" };
+  const i = insyn;
   let delar: Text;
   if (i.produkter == null) delar = { sv: "Alla produkter", en: "All products" };
   else {

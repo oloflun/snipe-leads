@@ -37,27 +37,43 @@ export type Omfangsrubriker = {
 /** Ägarens omfång: kundbesöket och demovyn (agentens val 6 i p11.md). */
 export const AGARENS_OMFANG: Omfang = { roll: "agare", insyn: null };
 
-/** Insynen som ingen rad i `medlemsinsyn` ger: alla produkter, inte bara tilldelade, ingen körrätt. */
+/** Alla produkter, inte bara tilldelade, ingen körrätt: Teams förval när en insyn väljs. */
 export const STANDARDINSYN: Insyn = { produkter: null, tilldelade: false, korIris: false };
+
+/**
+ * Insynen utan rad i `medlemsinsyn`, utan adress eller utan tabellen: ingenting
+ * (granskningen S1). Insynen är nycklad på adressen, så en säljare vars adress
+ * inte stämmer med raden hade annars sett allt. Gränssnittet säger det
+ * (`harIngenInsyn`), och ägaren eller en admin väljer insyn under Team.
+ */
+export const INGEN_INSYN: Insyn = { produkter: [], tilldelade: false, korIris: false };
+
+/** Saknar säljaren eller läsaren insyn helt (ingen produkt vald)? */
+export function harIngenInsyn(roll: Roll | null | undefined, insyn: Insyn | null | undefined): boolean {
+  if (roll !== "saljare" && roll !== "lasare") return false;
+  return !insyn || (Array.isArray(insyn.produkter) && insyn.produkter.length === 0);
+}
 
 export function omfangsrubriker(tenant: { userId: string; omfang: Omfang }): Omfangsrubriker {
   const { roll, insyn } = tenant.omfang;
   const rubriker: Omfangsrubriker = { "X-Snajp-User": tenant.userId, "X-Snajp-Roll": roll };
-  if ((roll === "saljare" || roll === "lasare") && insyn) {
+  if (roll === "saljare" || roll === "lasare") {
+    // Alltid med rubriken: utan insyn skickas den tomma, så att backenden aldrig gissar.
+    const i = insyn ?? INGEN_INSYN;
     rubriker["X-Snajp-Insyn"] = JSON.stringify({
-      produkter: insyn.produkter,
-      tilldelade: insyn.tilldelade,
-      kor_iris: insyn.korIris
+      produkter: i.produkter,
+      tilldelade: i.tilldelade,
+      kor_iris: i.korIris
     });
   }
   return rubriker;
 }
 
-/** En rad ur `medlemsinsyn` som insyn. Saknas raden gäller standardinsynen. */
+/** En rad ur `medlemsinsyn` som insyn. Saknas raden är insynen ingenting (`INGEN_INSYN`). */
 export function insynUr(
   rad: { produkter: string[] | null; bara_tilldelade: boolean; far_kora_iris: boolean } | null | undefined
 ): Insyn {
-  if (!rad) return STANDARDINSYN;
+  if (!rad) return INGEN_INSYN;
   return {
     produkter: Array.isArray(rad.produkter) ? rad.produkter.map(String) : null,
     tilldelade: rad.bara_tilldelade === true,
