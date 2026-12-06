@@ -80,6 +80,8 @@ BEDOMNINGSFALT = (
     # ur källmaterialet när registret (081) saknade den.
     "lagesbeskrivning",
     "signaler",
+    # Migration 204 (P9): bolagets händelser med källa (app/leads/sources/handelser.py).
+    "handelser",
     "contact_phone",
     "niva",
     "score_total",

@@ -74,6 +74,9 @@ def _force_simulation_mode(monkeypatch):
         # Webbpoolen (app/leads/webbpool.py, 2026-10-08) bedömer varje
         # körnings sajter efter körningen. Tom = av. Elfte gången.
         "WEBBPOOL",
+        # Händelser per bolag (app/leads/sources/handelser.py, P9): platsannonser,
+        # pressflöden och en grundad sökning per prospekt. Tom = av.
+        "LEADS_HANDELSER",
         "TYPESAFE_API_KEY",
         "IRIS_JEV",
         # Vertex-kontot: med JSON-nyckeln i .env tar bolagssökningen
