@@ -171,11 +171,6 @@ _SENAST_ANVAND_S = 300.0
 _SPEGEL_VALFRIA = ("lage", "synkad_at", "senaste_forsok_at", "senaste_utfall", "senaste_antal")
 
 
-def _utan_nul(varde: Any) -> Any:
-    """Text utan NUL (Postgres vägrar det i text); annat som det är."""
-    return varde.replace(chr(0), "") if isinstance(varde, str) else varde
-
-
 # -- Omfånget (planen P11 steg 3, app/omfang.py) ---------------------------
 # Varje läsning av prospekt, trådar, meddelanden, kö och körningar som en
 # användares begäran kan nå lägger till villkoret nedan. Utan aktivt omfång

@@ -373,10 +373,6 @@ def _mark_seen_sync(
 _MANADER = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def _imapdatum(d: date) -> str:
-    return f"{d.day:02d}-{_MANADER[d.month - 1]}-{d.year}"
-
-
 def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[str]) -> None:
     """Flaggar UID:na som raderade och rensar mappen. Bara för Snajps
     svarsbrevlåda (svarsmottagning.py), aldrig för kundens inkorg."""
