@@ -68,6 +68,37 @@ def _ladda(namn: str):
 demolank = _ladda("demolank")
 signatur = _ladda("signatur")
 
+#: Avregistreringslänken i en fot: värden, `/a/<kod>` (16 tecken base32, P3) eller den
+#: äldre `/avregistrera/<kod>` (32 hex), och inget mer i sökvägen. Samma form som
+#: snajp-support/app/leads/send_provider.py:_AVREGISTRERINGSLANK.
+_AVREGISTRERINGSLANK = re.compile(
+    r"(?P<origin>https?://[^\s/]+)/(?:a|avregistrera)/(?:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])"
+)
+
+#: De senast köade utskicken som kan bära en avregistreringslänk, nyast först.
+KANDIDATER_SQL = (
+    "select body from outreach_messages"
+    " where direction = 'outbound' and body ~ '/(a|avregistrera)/[0-9a-z]{16}'"
+    " order by created_at desc limit 20"
+)
+
+
+def bas_url_ur_kropp(kropp: str | None) -> str:
+    """Den publika adressen (bara värden) ur avregistreringslänken i en mejltext, eller "".
+    Fotens länk står sist, så den sista träffen gäller."""
+    traffar = list(_AVREGISTRERINGSLANK.finditer(kropp or ""))
+    return traffar[-1]["origin"] if traffar else ""
+
+
+def bas_url_ur_kon(cur) -> str:
+    """Den publika adressen ur det senast köade utkastet som bär en avregistreringslänk."""
+    cur.execute(KANDIDATER_SQL)
+    for (kropp,) in cur.fetchall():
+        if bas := bas_url_ur_kropp(kropp):
+            return bas
+    return ""
+
+
 _NAMNGIVEN = re.compile(r"^\s*(?:hej|hejsan|hallå|hi|hello|dear)\s+[A-ZÅÄÖÉ]", re.IGNORECASE)
 
 
@@ -260,13 +291,7 @@ def main() -> int:
         with conn, conn.cursor() as cur:
             print(f"Miljö: {args.env}{'' if args.apply else ' (torrkörning)'}")
             if not bas_url:
-                cur.execute(
-                    "select substring(body from '(https?://[^[:space:]]+)/avregistrera/') from outreach_messages"
-                    " where direction = 'outbound' and body like '%%/avregistrera/%%'"
-                    " order by created_at desc limit 1"
-                )
-                rad = cur.fetchone()
-                bas_url = (rad[0] if rad else "") or ""
+                bas_url = bas_url_ur_kon(cur)
             if not bas_url:
                 sys.exit(f"AVBRYTER: den publika adressen för {args.env} gick inte att läsa; ange --bas-url.")
             print(f"Publik adress: {bas_url}")
