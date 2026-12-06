@@ -779,9 +779,13 @@ async def _jobbet_syns(state: Any, tenant_id: str, job: dict) -> bool:
     när prospektet syns. Utan aktivt omfång syns allt, som förut, och lagringen
     läses då inte alls (appens tillstånd behöver inte ens ha en)."""
     from .. import omfang
+    from ..jobs import bakgrund
 
     if omfang.aktivt() is None:
         return True
+    # Arbete ur jobs/bakgrund.starta syns för den som startade det (granskningen RM1).
+    if not bakgrund.syns(job):
+        return False
     resultat = job.get("result") if isinstance(job.get("result"), dict) else {}
     if isinstance(resultat.get("korning"), dict) and not omfang.syns_korning(resultat["korning"]):
         return False

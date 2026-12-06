@@ -22,12 +22,19 @@ det (`storage/postgres.py`, `storage/memory.py`, registret i
 `storage/omfangsregister.py`). Då täcks varje väg och varje hjälpmodul utan
 att anropsplatserna ändras, också en väg som läggs till i morgon.
 
-Ett jobb som en begäran startar ärver kontextvariabeln. Motorn ska se hela
-kundens data (dubblettskyddet), så jobbet startas genom `bakgrund(...)`,
-som tar bort filtret men behåller skaparen: prospekten jobbet skapar får den
-som startade körningen som ansvarig (`ansvarig_anvandare`).
+Ett jobb som en begäran startar ärver kontextvariabeln, och varje jobb säger
+uttryckligen vilket omfång det har:
+
+- `bakgrund(...)`: motorns eget arbete (en Iris-körning), som ska se hela
+  kundens data (dubblettskyddet). Filtret tas bort men skaparen behålls:
+  prospekten jobbet skapar får den som startade körningen som ansvarig.
+- `med_omfang(...)`: arbete som verkställer något på begärans data (ett
+  utskick, ett svar i en tråd). Det behåller begärans roll och insyn, så att
+  jobbet bara rör det användaren ser (granskningen RM1). `jobs/bakgrund.starta`
+  går den vägen.
+
 `tests/invariants/test_inv_sec_020.py` fäller ett `create_task` i `app/` som
-inte går den vägen eller står i `BAKGRUND_REGISTER` med skäl.
+inte går någon av vägarna eller står i `BAKGRUND_REGISTER` med skäl.
 """
 
 from __future__ import annotations
@@ -200,10 +207,23 @@ BAKGRUND_REGISTER: dict[str, str] = {
 
 
 def bakgrund(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
-    """Ett jobb som en begäran startar: utan begärans filter, med dess skapare.
+    """Motorns jobb som en begäran startar: utan begärans filter, med dess skapare.
 
     Används som `asyncio.create_task(omfang.bakgrund(jobb(...)))`."""
     return _bakgrund_utan_filter(coro)
+
+
+async def _behall(coro: Awaitable[T]) -> T:
+    # Uppgiften får en kopia av begärans kontext: roll, insyn och skapare följer med.
+    return await coro
+
+
+def med_omfang(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
+    """Ett jobb som verkställer något på begärans data: med begärans roll och
+    insyn (granskningen RM1). Läsningarna i jobbet filtreras som i begäran.
+
+    Används som `asyncio.create_task(omfang.med_omfang(jobb(...)))`."""
+    return _behall(coro)
 
 
 def syns_prospekt(rad: dict[str, Any] | None) -> bool:

@@ -7,10 +7,12 @@ startar bär inte begärans filter (planen P11 steg 4).
    handling når bara ägare och admin (`api/deps.py:_prova_skrivratt`), men
    testet kräver att den klassas, så att säljarens rätt är ett beslut och inte
    en följd av en glömska.
-2. Varje `create_task` i app/ lindar sitt jobb i `omfang.bakgrund(...)`, eller
-   står filen i `omfang.BAKGRUND_REGISTER` med skäl. Utan det ärver jobbet
-   begärans kontext: en säljares körning hade sett bara säljarens leads, och
-   dubblettskyddet hade släppt igenom bolag som redan är leads hos en kollega.
+2. Varje `create_task` i app/ säger vilket omfång jobbet har: `omfang.bakgrund(...)`
+   (motorns arbete, hela kunden: en säljares körning hade annars sett bara
+   säljarens leads, och dubblettskyddet hade släppt igenom en kollegas bolag)
+   eller `omfang.med_omfang(...)` (arbete på begärans data, med begärans roll
+   och insyn: granskningen RM1, kampanjens utskick som jobb). Annars står
+   filen i `omfang.BAKGRUND_REGISTER` med skäl.
 """
 
 from __future__ import annotations
@@ -50,11 +52,13 @@ def test_varje_bakgrundsjobb_gar_genom_bakgrund():
                     and n.func.attr in ("create_task", "ensure_future")):
                 continue
             forsta = n.args[0] if n.args else None
-            if not (isinstance(forsta, ast.Call) and ast.unparse(forsta.func) in ("omfang.bakgrund", "bakgrund")):
+            if not (isinstance(forsta, ast.Call)
+                    and ast.unparse(forsta.func) in ("omfang.bakgrund", "bakgrund", "omfang.med_omfang")):
                 glomda.append(f"{rel}:{n.lineno}")
     assert not glomda, (
-        f"Jobb som inte går genom omfang.bakgrund: {glomda}. Skriv "
-        "asyncio.create_task(omfang.bakgrund(jobb(...))), eller lägg filen i omfang.BAKGRUND_REGISTER med skälet."
+        f"Jobb utan omfång: {glomda}. Skriv asyncio.create_task(omfang.bakgrund(jobb(...))) för motorns "
+        "arbete eller omfang.med_omfang(jobb(...)) för arbete på begärans data, eller lägg filen i "
+        "omfang.BAKGRUND_REGISTER med skälet."
     )
 
 
