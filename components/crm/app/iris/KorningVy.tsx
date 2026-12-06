@@ -301,10 +301,13 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   // ---- Utfall och besked ----------------------------------------------------------------------
   const [besked, setBesked] = useState<Besked | null>(null);
   const [statusbesked, setStatusbesked] = useState("");
+  // Beskedet står i raden överst i Översikt och Leads (besketsRuta). Där räcker raden;
+  // en toast med samma text visade stoppet två gånger (bildfynd B5, granskningen av P2).
+  const radenSyns = flik !== "bortvalda";
   const saga = (b: Besked) => {
     setBesked(b);
     setStatusbesked(b.text);
-    visa({ type: b.fel ? "error" : undefined, body: b.text, uniqueID: "crm-korning" });
+    if (!radenSyns) visa({ type: b.fel ? "error" : undefined, body: b.text, uniqueID: "crm-korning" });
   };
   // Medan körningen går sägs bara två saker upp: när ett lead blir klart och när läget byts.
   // Talrutorna (undersökta, bortvalda) byter nästan varje varv och läses inte upp.

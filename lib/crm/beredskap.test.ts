@@ -374,3 +374,13 @@ test("utkastlistans felrad ritas inte bakom den öppna utkastpanelen", () => {
   const vy = readFileSync(new URL("../../components/crm/app/iris/UtkastVy.tsx", import.meta.url), "utf8");
   assert.match(vy, /\{besked && !oppen \? \(/);
 });
+
+// Bildfynd B5: körningen visade samma stopp två gånger, i felraden överst och
+// i en röd toast. Felraden står i flikarna Översikt och Leads; där räcker den.
+test("körningens besked visas en gång: ingen toast när felraden syns", () => {
+  const vy = readFileSync(new URL("../../components/crm/app/iris/KorningVy.tsx", import.meta.url), "utf8");
+  const saga = vy.slice(vy.indexOf("const saga = (b: Besked) => {"), vy.indexOf("};", vy.indexOf("const saga = (b: Besked) => {")));
+  assert.ok(saga.length > 0);
+  assert.match(saga, /if \(!radenSyns\) visa\(/);
+  assert.match(vy, /const radenSyns = flik !== "bortvalda";/);
+});
