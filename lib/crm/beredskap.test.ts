@@ -28,6 +28,7 @@ import {
   type Krav,
   type Kravsvar
 } from "./beredskap.ts";
+import { faltAttRatta, sparfeltext, VisatVidFalt } from "./sparfel.ts";
 
 const L = (sv: string) => ({ sv, en: `${sv} (en)` });
 
@@ -323,4 +324,29 @@ test("Företagets kort står i egna omslag, så att det kortare kortet behåller
   for (const tagg of ["<Panelkort", "<UtskicksuppgifterKort"]) {
     assert.ok(foreKort(tagg).endsWith('<div className="min-w-0">'), `${tagg} ska stå i ett eget omslag`);
   }
+});
+
+// Orkestratörens bildfynd 2026-12-06 (fel-policy-1440): ett fel som står vid sitt fält
+// stod en gång till vid knappen ("Ändringen sparades inte: Policylänken ska vara …").
+// Felet står vid fältet; raden vid knappen säger bara att ändringen inte sparades.
+test("ett fel vid sitt fält upprepas inte vid knappen", () => {
+  // `mening` står för `feltext` (lib/crm/iris/installningar.ts), som läser CrmFel.
+  const mening = (e: unknown) => (e instanceof Error ? { sv: e.message, en: e.message } : { sv: "?", en: "?" });
+  const fel = new Error("Policylänken ska vara en webbadress.");
+  assert.deepEqual(sparfeltext(new VisatVidFalt(fel), mening), { sv: "Ändringen sparades inte.", en: "The change was not saved." });
+  // Ett fel utan fält bär fortfarande sin mening vid knappen.
+  assert.deepEqual(sparfeltext(new Error("Tjänsten svarar inte."), mening), {
+    sv: "Ändringen sparades inte: Tjänsten svarar inte.",
+    en: "The change was not saved: Tjänsten svarar inte."
+  });
+  // Kontrollen före sparningen räknar fälten i stället för att alltid säga "ett fält".
+  assert.deepEqual(faltAttRatta(1), { sv: "Ett fält behöver rättas innan uppgifterna kan sparas.", en: "A field needs fixing before the details can be saved." });
+  assert.deepEqual(faltAttRatta(2), { sv: "2 fält behöver rättas innan uppgifterna kan sparas.", en: "2 fields need fixing before the details can be saved." });
+
+  const delar = readFileSync(new URL("../../components/crm/app/installningar/iris/delar.tsx", import.meta.url), "utf8");
+  assert.match(delar, /sparfeltext\(orsak, feltext\)/, "korts sparning använder sparfeltext");
+  const kort = readFileSync(new URL("../../components/crm/app/installningar/UtskicksuppgifterKort.tsx", import.meta.url), "utf8");
+  assert.match(kort, /throw new VisatVidFalt\(orsak\)/, "kortet märker felet som visat vid fältet");
+  assert.match(kort, /faltAttRatta\(Object\.keys\(fel\)\.length\)/);
+  assert.doesNotMatch(kort, /Ett fält behöver rättas/);
 });

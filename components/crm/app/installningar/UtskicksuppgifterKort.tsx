@@ -9,6 +9,7 @@ import { Felruta } from "@/components/crm/app/Sida";
 import { meddelaBeredskapAndrad } from "@/components/crm/app/beredskap";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
+import { faltAttRatta, VisatVidFalt } from "@/lib/crm/sparfel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { policyObekraftad, type Kunduppgifter } from "@/lib/crm/beredskap";
 import { CrmFel } from "@/lib/crm/api";
@@ -139,7 +140,7 @@ export function UtskicksuppgifterKort() {
     if (!v.foretagsnamn.trim()) fel.foretagsnamn = NAMN_SAKNAS;
     if (Object.keys(fel).length) {
       setFaltfel(fel);
-      setUtfall({ text: { sv: "Ett fält behöver rättas innan uppgifterna kan sparas.", en: "A field needs fixing before the details can be saved." }, fel: true });
+      setUtfall({ text: faltAttRatta(Object.keys(fel).length), fel: true });
       return;
     }
     setFaltfel({});
@@ -157,7 +158,9 @@ export function UtskicksuppgifterKort() {
           meddelaBeredskapAndrad();
         } catch (orsak) {
           if (orsak instanceof CrmFel && orsak.kod && orsak.kod in ANKARE) {
+            // Felet står vid fältet; raden vid knappen säger bara att ändringen inte sparades.
             setFaltfel({ [orsak.kod as Falt]: orsak.text });
+            throw new VisatVidFalt(orsak);
           }
           throw orsak;
         }
