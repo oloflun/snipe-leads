@@ -271,7 +271,11 @@ async def synka(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> 
     finns = {r["adress"] for r in rader}
     if egen_adress and egen_adress not in finns:
         await storage.spara_avsandare(tenant_id, {
-            "adress": egen_adress, "slag": "egen", "namn": str(cfg.get("from_name") or "") or namn,
+            # Namnet görs till en rad och klipps till kolumnens tak (120): ett
+            # längre namn på domänen fällde annars synken, GET /api/mejl och
+            # varje utskick (granskningen av P2 2026-12-05, fynd 9).
+            "adress": egen_adress, "slag": "egen",
+            "namn": " ".join(str(cfg.get("from_name") or "").split())[:120] or namn,
             "vidare_till": _adress_eller_inget(cfg.get("reply_to")),
         })
         andrat = True

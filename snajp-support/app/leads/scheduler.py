@@ -474,6 +474,17 @@ SVARSVAG_SKAL_EN = (
 )
 AVSANDARE_OKAND_SKAL = "Avsändaren gick inte att läsa just nu. Utskicket prövas igen."
 AVSANDARE_OKAND_SKAL_EN = "The sender could not be read right now. The email will be tried again."
+#: Så många varv i rad prövas en post vars avsändare inte går att läsa innan den
+#: stoppas. Förut köades den om utan slut (granskningen av P2 2026-12-05, fynd 9).
+AVSANDARE_OKAND_TAK = 30
+AVSANDARE_OKAND_STOPP_SKAL = (
+    "Avsändaren har inte gått att läsa på länge, så utskicket är stoppat. "
+    "Kontrollera Inställningar › Mejl och godkänn utkastet igen."
+)
+AVSANDARE_OKAND_STOPP_SKAL_EN = (
+    "The sender could not be read for a long time, so the email is stopped. "
+    "Check Settings › Email and approve the draft again."
+)
 SNAJPADRESS_TAK_SKAL = (
     "Dagens gemensamma tak för utskick från Snajp-adresser är nått. Mejlet går i tur och ordning nästa vardag."
 )
@@ -751,8 +762,17 @@ async def _process_due_item(
     avsandaren: avsandarval.Val | None = None
     if decision.action in ("send", "requeue"):
         sparr, avsandaren = await avsandarens_sparr(storage, tenant_id, item["thread_id"], now=now)
+        forsok: dict = {}
+        if sparr is not None and sparr.regel == "avsandare_okand" and sparr.atgard == SG_KOLA_OM:
+            # Räknas per post; efter taket stoppas posten med ett skäl som syns.
+            antal = int((item.get("gate_checks") or {}).get("avsandare_okand_forsok") or 0) + 1
+            forsok = {"avsandare_okand_forsok": antal}
+            if antal >= AVSANDARE_OKAND_TAK:
+                sparr = GuardBeslut(
+                    SG_BLOCKERA, "avsandare_okand", AVSANDARE_OKAND_STOPP_SKAL, skal_en=AVSANDARE_OKAND_STOPP_SKAL_EN
+                )
         if sparr is not None and (sparr.atgard == SG_BLOCKERA or decision.action == "send"):
-            status = "queued"
+            status = "blocked" if forsok and sparr.atgard == SG_BLOCKERA else "queued"
             if automatiskt:
                 status = "awaiting_review"
                 await motesautomatik.lamna_over(storage, tenant_id, thread=thread, skal=[f"sparr:{sparr.regel}"])
@@ -762,12 +782,13 @@ async def _process_due_item(
                     "decision": decision.reason,
                     "send_guard_regel": sparr.regel,
                     "send_guard_skal": sparr.skal,
-                    "send_guard_skal_en": _AVSANDARSKAL_EN.get(sparr.skal, sparr.skal),
+                    "send_guard_skal_en": sparr.skal_en or _AVSANDARSKAL_EN.get(sparr.skal, sparr.skal),
                     **({"send_guard_orsak": sparr.orsak} if sparr.orsak else {}),
+                    **forsok,
                 },
             )
             logger.info("Avsändarens spärr %s höll %s: %s", sparr.regel, item.get("id"), sparr.skal)
-            return "awaiting_review" if status == "awaiting_review" else "requeued"
+            return {"awaiting_review": "awaiting_review", "blocked": "blocked"}.get(status, "requeued")
 
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
     # utkastet skrevs går det inte ut automatiskt. Före autonomin och de sex

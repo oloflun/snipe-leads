@@ -16,7 +16,9 @@ class DomainCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     domain:str=Field(pattern=r"^[a-z0-9][a-z0-9.-]+\.[a-z]{2,}$")
     from_local_part:str=Field(default="support",pattern=r"^[a-z0-9._+-]+$")
-    from_name:str=Field(default="")
+    # Samma tak som ss_avsandare.namn (migration 186): ett längre namn fällde
+    # synken, sidan och kön (granskningen av P2 2026-12-05, fynd 9).
+    from_name:str=Field(default="",max_length=120)
     reply_to:str
     # Proxyn lägger på det under ett kundbesök; då skrivs ingenting.
     is_test:bool=False

@@ -156,9 +156,19 @@ begin
 end $$;
 
 -- Befintliga kunder som redan skickar: valet de gjort i handling.
+-- Namnet viks till en rad och klipps till kolumnens tak, och svarsadressen förs
+-- bara in när den är en adress (annars null, så att kravet på svarsväg visar
+-- det): en rad som bröt mot kolumnernas villkor hade fällt migrationen
+-- (granskningen av P2 2026-12-05, fynd 9 och orkestratörens beslut).
 insert into public.ss_avsandare (tenant_id, namn, adress, slag, svarslage, vidare_till, standard)
-select d.tenant_id, coalesce(d.from_name, ''), lower(d.from_local_part || '@' || d.sending_domain),
-       'egen', 'direkt', nullif(d.reply_to, ''), true
+select d.tenant_id,
+       left(btrim(regexp_replace(coalesce(d.from_name, ''), '\s+', ' ', 'g')), 120),
+       lower(d.from_local_part || '@' || d.sending_domain),
+       'egen', 'direkt',
+       case when length(btrim(d.reply_to)) <= 320
+             and btrim(d.reply_to) ~* '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+            then lower(btrim(d.reply_to)) end,
+       true
   from public.ss_sending_domains d
  where d.status = 'verified'
    and not exists (select 1 from public.ss_avsandare a where a.tenant_id = d.tenant_id and a.standard)
