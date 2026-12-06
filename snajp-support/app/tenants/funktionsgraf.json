@@ -289,6 +289,32 @@
       ]
     },
     {
+      "id": "vy:leads/utkast",
+      "slag": "vy",
+      "namn": {
+        "sv": "Utkast",
+        "en": "Drafts"
+      },
+      "meny": {
+        "sv": "Leads › Leads › Utkast",
+        "en": "Leads › Leads › Drafts"
+      },
+      "adress": "/dashboard/leads/utkast",
+      "vem": "alla",
+      "iMenyn": false,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "koder": [
+        "testlage"
+      ],
+      "gamlaAdresser": [
+        "/crm/iris/utkast",
+        "/dashboard/iris/granskning"
+      ]
+    },
+    {
       "id": "vy:leads/konversationer",
       "slag": "vy",
       "namn": {
@@ -315,54 +341,6 @@
       ]
     },
     {
-      "id": "vy:leads/samtal",
-      "slag": "vy",
-      "namn": {
-        "sv": "Samtal",
-        "en": "Calls"
-      },
-      "meny": {
-        "sv": "Leads › Samtal",
-        "en": "Leads › Calls"
-      },
-      "adress": "/dashboard/leads/samtal",
-      "vem": "alla",
-      "iMenyn": true,
-      "byggd": true,
-      "kraver": {
-        "produkt": "leads"
-      },
-      "gamlaAdresser": [
-        "/crm/iris/samtal"
-      ]
-    },
-    {
-      "id": "vy:leads/utkast",
-      "slag": "vy",
-      "namn": {
-        "sv": "Utkast",
-        "en": "Drafts"
-      },
-      "meny": {
-        "sv": "Leads › Utkast",
-        "en": "Leads › Drafts"
-      },
-      "adress": "/dashboard/leads/utkast",
-      "vem": "alla",
-      "iMenyn": true,
-      "byggd": true,
-      "kraver": {
-        "produkt": "leads"
-      },
-      "koder": [
-        "testlage"
-      ],
-      "gamlaAdresser": [
-        "/crm/iris/utkast",
-        "/dashboard/iris/granskning"
-      ]
-    },
-    {
       "id": "vy:leads/uppfoljningar",
       "slag": "vy",
       "namn": {
@@ -370,12 +348,12 @@
         "en": "Follow-ups"
       },
       "meny": {
-        "sv": "Leads › Uppföljningar",
-        "en": "Leads › Follow-ups"
+        "sv": "Leads › Konversationer › Uppföljningar",
+        "en": "Leads › Conversations › Follow-ups"
       },
       "adress": "/dashboard/leads/uppfoljningar",
       "vem": "alla",
-      "iMenyn": true,
+      "iMenyn": false,
       "byggd": true,
       "kraver": {
         "produkt": "leads"
@@ -385,6 +363,28 @@
       ],
       "gamlaAdresser": [
         "/crm/iris/uppfoljningar"
+      ]
+    },
+    {
+      "id": "vy:leads/samtal",
+      "slag": "vy",
+      "namn": {
+        "sv": "Samtal",
+        "en": "Calls"
+      },
+      "meny": {
+        "sv": "Leads › Konversationer › Samtal",
+        "en": "Leads › Conversations › Calls"
+      },
+      "adress": "/dashboard/leads/samtal",
+      "vem": "alla",
+      "iMenyn": false,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      },
+      "gamlaAdresser": [
+        "/crm/iris/samtal"
       ]
     },
     {

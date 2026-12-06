@@ -110,6 +110,15 @@ export type Navdata = {
    * kommandopaletten, som dagens förhandsvyer utanför menyn (OV-100). Saknas: i menyn.
    */
   iMenyn?: boolean;
+  /**
+   * Menyposten vyn står under som en flik (Sebbes beställning 2026-12-06): Utkast under Leads,
+   * Uppföljningar och Samtal under Konversationer. Vyn står inte själv i sidofältet; sidofältet
+   * markerar posten den står under, och vyerna i gruppen visar flikraden (components/crm/app/Flikrad.tsx).
+   * Adressen och kommandopaletten är oförändrade.
+   */
+  under?: string;
+  /** Flikens namn i flikraden när det skiljer sig från `namn` (Konversationer heter Inkorg där). */
+  fliknamn?: Localized;
 };
 
 /** De vyer som har ett objekt i verktygslådan, med namnet därifrån. */
@@ -154,16 +163,21 @@ export const NAVDATA: Navdata[] = [
     byggd: true
   },
   // Steg 4.2: Iris leads som lista och panel (components/crm/app/iris/LeadsVy.tsx).
+  // Sedan 2026-12-06 (Sebbe) med Utkast som flik under sig och en genväg till Körningar i sidhuvudet.
   fran("leads", "leads", { nyckel: "leads/alla", produkt: "leads" }),
+  // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
+  // En flik under Leads sedan 2026-12-06 (Sebbe): "Utkast ska in direkt under leadsfliken".
+  fran("utkast", "leads", { nyckel: "leads/utkast", produkt: "leads", iMenyn: false, under: "leads/alla" }),
   // Steg 4.6: Iris konversationer, tråd- och inkorgsvyn (components/crm/app/iris/KonversationerVy.tsx).
   // Räknaren för olästa notiser står här, som på dagens flik Konversationer (LR-004), och därmed på kategorin.
-  fran("konversationer", "leads", { nyckel: "leads/konversationer", produkt: "leads", raknare: "leadsnotiser" }),
-  // Steg 4.8: Iris samtal, återkopplingen och ringlistan (components/crm/app/iris/SamtalVy.tsx), med räknaren "ring i dag".
-  fran("samtal", "leads", { nyckel: "leads/samtal", produkt: "leads", raknare: "ringidag" }),
-  // Steg 4.3: Iris utkast, att granska, skickas snart och skickat (components/crm/app/iris/UtkastVy.tsx).
-  fran("utkast", "leads", { nyckel: "leads/utkast", produkt: "leads" }),
+  // Sedan 2026-12-06 (Sebbe) samlar posten Konversationer, Uppföljningar och Samtal som tre flikar:
+  // Inkorg (svaren), Uppföljningar (mejlen ut) och Samtal (telefonen).
+  fran("konversationer", "leads", { nyckel: "leads/konversationer", produkt: "leads", raknare: "leadsnotiser", fliknamn: { sv: "Inkorg", en: "Inbox" } }),
   // Steg 4.7: Iris uppföljningar, väntar på ditt ja, nästa uppföljning och skickade (components/crm/app/iris/UppfoljningarVy.tsx).
-  fran("uppfoljningar", "leads", { nyckel: "leads/uppfoljningar", produkt: "leads" }),
+  fran("uppfoljningar", "leads", { nyckel: "leads/uppfoljningar", produkt: "leads", iMenyn: false, under: "leads/konversationer" }),
+  // Steg 4.8: Iris samtal, återkopplingen och ringlistan (components/crm/app/iris/SamtalVy.tsx), med räknaren "ring i dag",
+  // som står på fliken och läggs till talet på Konversationer i sidofältet (CrmRam.tsx: Menypost).
+  fran("samtal", "leads", { nyckel: "leads/samtal", produkt: "leads", raknare: "ringidag", iMenyn: false, under: "leads/konversationer" }),
   // Steg 4.4: Iris körningar med förlopp, körningens sida och Kör Iris (components/crm/app/iris/KorningarVy.tsx).
   fran("korningar", "leads", { nyckel: "leads/korningar", produkt: "leads" }),
   // Steg 4.9: Iris listor, import i steg, säljlistan och befintliga kunder (components/crm/app/iris/ListorVy.tsx).

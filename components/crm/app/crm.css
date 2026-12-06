@@ -1270,3 +1270,81 @@ button.crm-chip:active {
   outline: none;
   box-shadow: none;
 }
+
+/* Flikraden (Flikrad.tsx): vyer som delar en menypost, Leads och Utkast, Inkorg, Uppföljningar och Samtal.
+   Under sidhuvudet och över vyraden, som länkar med en linje under den öppna fliken. */
+.crm-flikrad {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-inline: 16px;
+  border-top: 1px solid oklch(var(--ink) / 0.08);
+}
+@media (min-width: 640px) {
+  .crm-flikrad {
+    padding-inline: 24px;
+    gap: 8px;
+  }
+}
+.crm-flik {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 10px;
+  color: oklch(var(--ink-muted));
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 8px 8px 0 0;
+  transition: color 100ms var(--ease-out), background-color 100ms var(--ease-out);
+}
+.crm-flik::after {
+  content: "";
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: transparent;
+}
+@media (hover: hover) {
+  .crm-flik:hover {
+    color: oklch(var(--ink));
+    background-color: oklch(var(--ink) / 0.04);
+  }
+}
+.crm-flik[aria-current="page"] {
+  color: oklch(var(--ink));
+  font-weight: 600;
+}
+.crm-flik[aria-current="page"]::after {
+  background-color: oklch(var(--ink));
+}
+.crm-flik:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+}
+.crm-flik-antal {
+  color: oklch(var(--ink-muted));
+  font-size: 0.8125rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* Skalets räknare på en annan flik (olästa, ring i dag): samma ockra som talet i sidofältet. */
+.crm-flik-antal-ny {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding-inline: 6px;
+  background-color: oklch(var(--ochre) / 0.18);
+  color: oklch(var(--ink));
+  font-size: 0.75rem;
+  font-weight: 600;
+}

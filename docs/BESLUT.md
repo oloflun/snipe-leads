@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Leads-menyn: Utkast under Leads, Konversationer samlar Uppföljningar och Samtal (Sebbe)
+
+**Beslutet:** i Snajp CRM:s sidofält under Leads står Utkast inte längre som egen post utan som en
+flik under Leads. Konversationer, Uppföljningar och Samtal blir en post, Konversationer, med tre
+flikar: Inkorg, Uppföljningar och Samtal. Körningar och Listor står kvar som egna poster, och Leads
+sidhuvud får en knapp Körningar på samma plats och i samma stil som Kör Iris i Körningars sidhuvud.
+
+**Resonemanget (Sebbes ord):** "Utkast ska in direkt under leadsfliken", "Körningar behålls som
+egen flik, men med en genväg 'Körningar' från Leads-fliken, på samma sätt som 'Kör Iris'-knappen
+under 'Körningar'", "Konversationer, Uppföljningar och samtal i samma flik i en logisk och
+intuitiv layout" och "Listor behålls som egen flik".
+
+**Agentens val och varför:** flikarnas ordning följer kontakten med bolaget: Inkorg först (svaren
+väntar på någon), sedan Uppföljningar (mejlen ut) och Samtal (telefonen). Vyerna behåller sina
+adresser (`leads/utkast`, `leads/uppfoljningar`, `leads/samtal`), så att länkar, notiser och
+kommandopaletten fungerar som förut; registret (`lib/crm/vyregister.ts: under`) säger vilken
+menypost de står under, sidofältet markerar den, och flikraden (`components/crm/app/Flikrad.tsx`)
+läser samma register. Samtals räknare "ring i dag" läggs till talet på Konversationer så att den
+inte försvinner ur sidofältet, och står också på fliken Samtal. Den klassiska arbetsytan är orörd.
+
 ## 2026-12-06 — Säljfakta följer produktens namnbyte (orkestratören, granskningen av samlingsgrenen S6)
 
 **Beslutet:** byter kunden namn på en produkt följer produktens säljfakta med. Orkestratören

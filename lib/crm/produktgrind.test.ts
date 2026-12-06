@@ -60,7 +60,7 @@ test("menyn och paletten: varje Leads-post kräver Leads och varje Support-post 
   const palett = las("components/crm/app/Kommandopalett.tsx");
   assert.match(palett, /const harLeads = poster\.some\(\(p\) => p\.nyckel === "leads\/alla"\);/);
   assert.match(palett, /const harKorningar = poster\.some\(\(p\) => p\.nyckel === "leads\/korningar"\);/);
-  assert.match(palett, /synligaSektioner\(\{ products, addons, isPlatformAdmin, vy \}\)/);
+  assert.match(palett, /synligaSektioner\(\{ products, addons, isPlatformAdmin, vy(, roll)? \}\)/);
 });
 
 test("notiserna och det som pågår: bara för arbetsytans produkter", () => {

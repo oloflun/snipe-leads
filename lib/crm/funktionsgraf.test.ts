@@ -45,7 +45,7 @@ test("en nod säger var den finns, vad den kräver och vem som ser den", () => {
   const nod = (id: string) => byggFunktionsgraf().noder.find((n) => n.id === id);
   assert.deepEqual(
     { meny: nod("vy:leads/utkast")?.meny, adress: nod("vy:leads/utkast")?.adress, kraver: nod("vy:leads/utkast")?.kraver, vem: nod("vy:leads/utkast")?.vem },
-    { meny: { sv: "Leads › Utkast", en: "Leads › Drafts" }, adress: "/dashboard/leads/utkast", kraver: { produkt: "leads" }, vem: "alla" }
+    { meny: { sv: "Leads › Leads › Utkast", en: "Leads › Leads › Drafts" }, adress: "/dashboard/leads/utkast", kraver: { produkt: "leads" }, vem: "alla" }
   );
   assert.deepEqual(nod("vy:kalender")?.kraver, { produktEllerTillagg: { produkt: "leads", tillagg: "crm" } });
   assert.equal(nod("vy:admin/kunder")?.vem, "plattformsadmin");

@@ -27,6 +27,7 @@ import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Helmejl, Sparrad } from "@/components/crm/app/iris/Kontaktspar";
 import { Kolumnrubrik, Lankpiller, MedSkal, Postchip, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Flikrad } from "@/components/crm/app/Flikrad";
 import { useNotiser } from "@/components/crm/app/Notiser";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
@@ -591,8 +592,9 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   return (
     <Sida
-      objekt="samtal"
-      rubrik={text({ sv: "Samtal", en: "Calls" })}
+      objekt="konversationer"
+      rubrik={text({ sv: "Konversationer", en: "Conversations" })}
+      flikar={<Flikrad nyckel="leads/samtal" bas={bas} />}
       vyrad={
         smal ? (
           <Selector

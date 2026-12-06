@@ -134,7 +134,9 @@ function gamlaAdresser(adress: string): string[] {
 function vynod(d: Navdata): Nod {
   const kategori = KATEGORIDATA.find((k) => k.nyckel === d.kategori);
   const etikett = d.kortnamn ?? d.namn;
-  const meny = kategori ? sti([kategori.namn, etikett]) : d.roll === "plattformsadmin" ? sti([PLATTFORM, d.namn]) : d.namn;
+  // En vy som står som flik under en annan post (`under`, 2026-12-06) nås genom den: Leads › Konversationer › Samtal.
+  const huvud = d.under ? NAVDATA.find((p) => p.nyckel === d.under) : undefined;
+  const meny = kategori && huvud ? sti([kategori.namn, huvud.kortnamn ?? huvud.namn, d.fliknamn ?? etikett]) : kategori ? sti([kategori.namn, etikett]) : d.roll === "plattformsadmin" ? sti([PLATTFORM, d.namn]) : d.namn;
   const adress = vyadress(d.nyckel);
   const nod: Nod = {
     id: `vy:${d.nyckel}`,

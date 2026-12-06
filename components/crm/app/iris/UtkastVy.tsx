@@ -31,6 +31,7 @@ import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor
 import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
 import { unikaKravlankar, type Kravlank } from "@/lib/crm/beredskap";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Flikrad, KorningarGenvag } from "@/components/crm/app/Flikrad";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { hoppadeText, sandtid, type Utkastsvar } from "@/lib/crm/iris/lead";
@@ -908,8 +909,10 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   return (
     <Sida
-      objekt="utkast"
-      rubrik={text({ sv: "Utkast", en: "Drafts" })}
+      objekt="leads"
+      rubrik={text({ sv: "Leads", en: "Leads" })}
+      atgarder={<KorningarGenvag bas={bas} />}
+      flikar={<Flikrad nyckel="leads/utkast" bas={bas} />}
       vyrad={
         smal ? (
           <Selector

@@ -49,6 +49,7 @@ import { Signalruta } from "@/components/crm/app/iris/Signalruta";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { Kolumnrubrik, MedSkal, Postchip, Prick, Tabellskelett, Vyval, bada, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Flikrad, KorningarGenvag } from "@/components/crm/app/Flikrad";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Kravnotis, useBeredskap } from "@/components/crm/app/beredskap";
 import { kravtext, stopparAlla, stopparPersonliga, unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
@@ -1283,6 +1284,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       objekt="leads"
       rubrik={text({ sv: "Leads", en: "Leads" })}
       antal={aktiva == null ? undefined : tal(skarpa.length)}
+      atgarder={<KorningarGenvag bas={bas} />}
+      flikar={<Flikrad nyckel="leads/alla" bas={bas} />}
       vyrad={
         smal ? (
           <Selector

@@ -71,8 +71,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "sidofältet till vänster.\n"
             "• Översikt: startsidan, med det som väntar på dig och läget i varje del.\n"
             "• Att göra: direkt under Översikt, samlar det som väntar på ditt beslut.\n"
-            "• Leads: Iris, leadsagenten. Under Leads står Översikt, Leads, Konversationer, Samtal, "
-            "Utkast, Uppföljningar, Körningar, Listor och Kampanjer.\n"
+            "• Leads: Iris, leadsagenten. Under Leads står Översikt, Leads (med fliken Utkast), "
+            "Konversationer (med flikarna Inkorg, Uppföljningar och Samtal), Körningar, Listor och "
+            "Kampanjer.\n"
             "• Support: supportagenten. Under Support står Översikt, Ärenden, Testchatt och "
             "Överlämnade.\n"
             "• Kunder (Bolag, Personer, Affärer och Uppgifter) och Data (Synk, Spärrar och "
@@ -126,11 +127,12 @@ PRODUKTHJALP_CRM: list[dict] = [
                    "lib/crm/mejl.ts"),
         "etiketter": ("Leads-översikt", "Kör Iris", "Att bearbeta", "Utkast att granska", "Möten bokade", "Skickat från",
                       "Svar som väntar på dig", "Senaste utkasten", "Senaste körningarna", "Research pågår", "Bearbetade", "Signal",
-                      "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Samtal",
+                      "Bortvalda", "Arkiverade", "Bedömning", "Historik", "Källa", "Konversationer", "Inkorg", "Samtal",
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
         "content": (
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
-            "utkast till mejl. I Snajp CRM har Leads tio sidor:\n"
+            "utkast till mejl. I Snajp CRM står sju poster under Leads i sidofältet, och två av "
+            "dem har flikar högst upp på sidan:\n"
             "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
             "senaste fyra veckorna och Möten bokade, där äldre möten som saknar en bekräftad tid står "
             "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
@@ -142,11 +144,12 @@ PRODUKTHJALP_CRM: list[dict] = [
             "behöver laddas om. Ett tryck på texten under Signal visar hela texten i en ruta. "
             "Ett lead öppnas i en panel till höger med Bedömning, Historik och Källa. Under "
             "Historik står varje skickat mejl med raden Skickat från: adressen mejlet gick från "
-            "och vart svaret går.\n"
-            "• Konversationer: svar från leads, med Iris utkast till svar.\n"
-            "• Samtal: återkopplingen och ringlistan.\n"
-            "• Utkast: det som väntar på ditt ja, det som skickas snart och det som är skickat.\n"
-            "• Uppföljningar: bolag som fått mejl utan att svara.\n"
+            "och vart svaret går. Sidan har två flikar, Leads och Utkast. Utkast visar det som "
+            "väntar på ditt ja, det som skickas snart och det som är skickat. Knappen Körningar i "
+            "sidhuvudet leder till Körningar.\n"
+            "• Konversationer: tre flikar. Inkorg är svar från leads, med Iris utkast till svar. "
+            "Uppföljningar är bolag som fått mejl utan att svara. Samtal är återkopplingen och "
+            "ringlistan.\n"
             "• Körningar: varje körning med förlopp och utfall.\n"
             "• Listor: beställda och importerade listor, och er kundlista.\n"
             "• Produkter: det ni säljer, var produkt med sin målgrupp, sina erbjudanden, sina mejl "
@@ -194,7 +197,7 @@ PRODUKTHJALP_CRM: list[dict] = [
     {
         "title": "Snajp CRM: så godkänner du ett utkast",
         "noder": ("vy:leads/utkast",),
-        "kontrolltal": "2d54ae253bea",
+        "kontrolltal": "25d50e9bd7e2",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UtkastVy.tsx", f"{_IRIS}/Utkastredigerare.tsx", f"{_IRIS}/UtkastPanel.tsx",
@@ -205,7 +208,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Med inställningen Bara utkast skickas ingenting förrän du godkänt det: Iris "
             "skickar då aldrig ett mejl utan att du godkänner. Om Iris får skicka själv "
             "styrs under Iris inställningar, vid Hur långt agenterna får gå.\n"
-            "1. Gå till Leads › Utkast. Fliken Att granska visar utkasten som väntar på ditt ja.\n"
+            "1. Gå till Leads och välj fliken Utkast högst upp. Vyn Att granska visar utkasten som "
+            "väntar på ditt ja.\n"
             "2. Öppna ett utkast. Du ser mottagaren, Ämnesrad och Mejltext, och under texten "
             "signaturen och foten så som mottagaren ser dem. Signatur och fot läggs till av Snajp. "
             "Du kan ändra ämnesraden och texten själv, eller trycka Skriv om och låta Iris skriva "
@@ -235,9 +239,9 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Lägg in ett mejl skickat utanför Snajp", "Händelselogg", "Tid förhandlas", "Möte bokat",
                       "Mötestid"),
         "content": (
-            "Under Leads › Konversationer ser du svaren från era leads. När ett bolag svarar på ett "
-            "mejl från Iris hamnar svaret här. "
-            "Flikarna är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
+            "Under Leads › Konversationer, fliken Inkorg, ser du svaren från era leads. När ett bolag "
+            "svarar på ett mejl från Iris hamnar svaret här. Sidans andra flikar är Uppföljningar och "
+            "Samtal. Inkorgens vyer är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
             "hela tråden, med Iris utkast till svar sist under Svarsutkast.\n"
             "Du kan ändra texten själv eller trycka Skriv om. Tryck sedan Godkänn och skicka, eller "
             "Kassera om utkastet inte ska användas. Lägg in ett mejl skickat utanför Snajp lägger "
@@ -254,14 +258,14 @@ PRODUKTHJALP_CRM: list[dict] = [
     {
         "title": "Snajp CRM: Uppföljningar",
         "noder": ("vy:leads/uppfoljningar",),
-        "kontrolltal": "852f0521c9be",
+        "kontrolltal": "dfb03b992fc8",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UppfoljningarVy.tsx", f"{_INST}/iris"),
         "etiketter": ("Väntar på ditt ja", "Nästa uppföljning", "Skickade", "Automation"),
         "content": (
-            "Under Leads › Uppföljningar står bolag som fått mejl utan att svara. Fliken Väntar på "
-            "ditt ja visar uppföljningar som är skrivna och väntar på att du godkänner dem. Nästa "
+            "Under Leads › Konversationer, fliken Uppföljningar, står bolag som fått mejl utan att "
+            "svara. Vyn Väntar på ditt ja visar uppföljningar som är skrivna och väntar på att du godkänner dem. Nästa "
             "uppföljning visar när nästa är dags för varje bolag, och Skickade visar de som gått "
             "ut.\n"
             "Iris skriver förfallna uppföljningar en gång i timmen. Varje uppföljning väntar på "
@@ -274,7 +278,7 @@ PRODUKTHJALP_CRM: list[dict] = [
     {
         "title": "Snajp CRM: Samtal, återkopplingen och ringlistan",
         "noder": ("vy:leads/samtal",),
-        "kontrolltal": "d4f3ee660352",
+        "kontrolltal": "ec83250b65c2",
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/SamtalVy.tsx", "lib/crm/iris/samtal.ts", "lib/crm/iris/lead.ts", "lib/leads/suite.ts",
@@ -282,7 +286,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "etiketter": ("Återkoppling", "Ringlista", "Ringd", "Utfall", "Ej svar", "Återkom", "Ej intresserad",
                       "Kontakta inte", "Möte bokat", "Spara samtalet"),
         "content": (
-            "Ringlistan och återkopplingen hittar du under Leads › Samtal, som har två delar.\n"
+            "Ringlistan och återkopplingen hittar du under Leads › Konversationer, fliken Samtal, som "
+            "har två delar.\n"
             "• Återkoppling: kontaktade leads med telefonnummer, äldst kontakt först. De som ska "
             "ringas i dag står överst.\n"
             "• Ringlista: bolag utan mejladress men med telefon och namngiven VD. Numret är "
@@ -356,7 +361,7 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Varje mottagare får Hej med sitt förnamn när kontakten är styrkt, annars bara Hej, "
             "och sedan er text, utan research. Högst 1 000 mottagare. Bolag utan mejladress, "
             "dubbletter och bolag som redan har ett utkast som väntar hoppas över. Utkasten hamnar "
-            "i granskningen under Leads › Utkast, och inget skickas förrän ni godkänt dem.\n"
+            "i granskningen under Leads, fliken Utkast, och inget skickas förrän ni godkänt dem.\n"
             "Erbjudandena Iris får använda i mejlen står per produkt, under Leads › Produkter, "
             "fliken Erbjudanden."
         ),

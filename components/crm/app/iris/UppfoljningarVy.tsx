@@ -22,6 +22,7 @@ import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { UtkastPanel, type Utkastpost } from "@/components/crm/app/iris/UtkastPanel";
 import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Flikrad } from "@/components/crm/app/Flikrad";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
@@ -740,8 +741,9 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
 
   return (
     <Sida
-      objekt="uppfoljningar"
-      rubrik={text({ sv: "Uppföljningar", en: "Follow-ups" })}
+      objekt="konversationer"
+      rubrik={text({ sv: "Konversationer", en: "Conversations" })}
+      flikar={<Flikrad nyckel="leads/uppfoljningar" bas={bas} />}
       vyrad={
         smal ? (
           <Selector

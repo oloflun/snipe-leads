@@ -85,7 +85,7 @@ def test_en_andrad_nod_faller_artikeln(monkeypatch):
 
 def test_sidtabellen_ar_grafens():
     assert snajp_hjalp.CRM_SIDOR == hjalp_funktionsgraf.crm_sidor()
-    assert snajp_hjalp.CRM_SIDOR["leads/utkast"] == "Leads › Utkast"
+    assert snajp_hjalp.CRM_SIDOR["leads/utkast"] == "Leads › Leads › Utkast"
     assert snajp_hjalp.CRM_SIDOR["admin/kunder"] == "Plattform › Kunder"
     # Kontots sektioner har inget eget sidnamn: de heter Inställningar.
     assert "installningar/plan" not in snajp_hjalp.CRM_SIDOR
