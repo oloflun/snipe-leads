@@ -25,7 +25,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida } from "@/components/leads/sidindelning";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Helmejl, Sparrad } from "@/components/crm/app/iris/Kontaktspar";
-import { Kolumnrubrik, Lankpiller, Postchip, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Lankpiller, MedSkal, Postchip, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useNotiser } from "@/components/crm/app/Notiser";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -191,6 +191,9 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const demo = dashboardvy === "demo";
   // Samtalet har inget testläge i backenden (SamtalRequest avvisar okända fält): stängt under kundbesök och i läsrollen.
   const skriv = useSkrivratt();
+  // Gör till lead startar utkastkedjan och kräver körrätt, som Kör Iris (backenden prövar
+  // kora_iris sedan samlingsgranskningens S2). Skälet står synligt bredvid knappen.
+  const korIris = useRollratt("kora_iris");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
 
@@ -336,7 +339,7 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
   async function gorLead(rad: Samtalsrad) {
     const pid = rad.prospect_id;
-    if (gorar.has(pid) || !skriv.far) return;
+    if (gorar.has(pid) || !korIris.far) return;
     const namn = rad.company_name ?? okant;
     setGorar((nu) => new Set(nu).add(pid));
     try {
@@ -445,22 +448,24 @@ export function SamtalVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     (r: Samtalsrad) =>
       r.kan_bli_lead ? (
         <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
-          <Button
-            label={text({ sv: "Gör till lead", en: "Make it a lead" })}
-            aria-label={text({ sv: `Gör till lead: ${r.company_name ?? okant}`, en: `Make it a lead: ${r.company_name ?? okant}` })}
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={UserRoundPlus} size="sm" />}
-            isLoading={gorar.has(r.prospect_id)}
-            isDisabled={!skriv.far || gorar.has(r.prospect_id)}
-            tooltip={skriv.skal ?? text({ sv: "Iris skriver ett utkast till adressen. Utkastet granskas innan något skickas.", en: "Iris writes a draft to the address. The draft is reviewed before anything is sent." })}
-            onClick={() => void gorLead(r)}
-          />
+          <MedSkal ratt={korIris}>
+            <Button
+              label={text({ sv: "Gör till lead", en: "Make it a lead" })}
+              aria-label={text({ sv: `Gör till lead: ${r.company_name ?? okant}`, en: `Make it a lead: ${r.company_name ?? okant}` })}
+              variant="secondary"
+              size="sm"
+              icon={<Icon icon={UserRoundPlus} size="sm" />}
+              isLoading={gorar.has(r.prospect_id)}
+              isDisabled={!korIris.far || gorar.has(r.prospect_id)}
+              tooltip={korIris.skal ?? text({ sv: "Iris skriver ett utkast till adressen. Utkastet granskas innan något skickas.", en: "Iris writes a draft to the address. The draft is reviewed before anything is sent." })}
+              onClick={() => void gorLead(r)}
+            />
+          </MedSkal>
         </span>
       ) : null,
-    // gorLead läser tillståndet vid klicket; gorar och skrivrätten styr knappen.
+    // gorLead läser tillståndet vid klicket; gorar och körrätten styr knappen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text, okant, gorar, skriv.far, skriv.skal]
+    [text, okant, gorar, korIris.far, korIris.skal]
   );
 
   const kolumner = useMemo<TableColumn<Samtalsrad>[]>(() => {

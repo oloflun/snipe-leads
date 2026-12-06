@@ -67,6 +67,8 @@ test("vyernas knappar prövar rollen med rätt handling", () => {
     ["components/crm/app/iris/ProdukterVy.tsx", /useRollratt\("produkter"\)/],
     ["components/crm/app/iris/ProduktVy.tsx", /useRollratt\("produkter"\)[\s\S]*useRollratt\("kora_iris"\)/],
     ["components/crm/app/iris/Ansvarig.tsx", /useRollratt\("ansvarig"\)/],
+    // Gör till lead startar utkastkedjan: körrätt, med skälet synligt (samlingsgranskningens S2).
+    ["components/crm/app/iris/SamtalVy.tsx", /const korIris = useRollratt\("kora_iris"\)[\s\S]*<MedSkal ratt=\{korIris\}>\s*<Button\s+label=\{text\(\{ sv: "Gör till lead"/],
     ["components/crm/app/iris/LeadPanel.tsx", /<Ansvarig\b/],
     // Länkarna till Iris inställningar (sektionen hör till foretag) visas bara för den som får öppna den.
     ["components/crm/app/iris/KorningarVy.tsx", /useRollenSer\("foretag"\)[\s\S]*serInstallningar \? \(\s*<Button[^\n]*installningar\/iris/],
