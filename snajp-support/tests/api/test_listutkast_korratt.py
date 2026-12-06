@@ -66,3 +66,35 @@ async def test_utkast_i_mangd_kraver_korratt_och_hoppar_over_bolag_utanfor_insyn
             assert koade == [["Exempelbolaget AB"]]
             assert str(ids["b"]["prospekt"]) not in svar.text and B_NAMN[0] not in svar.text
             assert svar.json()["hoppade"].get("utanfor_insyn") == 1
+
+
+@pytest.mark.anyio
+async def test_en_skyddad_lista_tas_bort_bara_av_agare_och_admin():
+    """Orkestratörens beslut efter granskningen av samlat (småsak 8): körrätt
+    räcker för en vanlig lista men inte för kundens skyddade uteslutningslista."""
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", timeout=30) as client:
+            svar = await client.post("/api/keys", headers=MASTER, json={"tenant_name": f"Skyddad {uuid.uuid4().hex[:6]}"})
+            kund, tid = {"X-API-Key": svar.json()["api_key"]}, svar.json()["tenant_id"]
+            storage = app.state.storage
+            ids = await _bygg(storage, tid)
+            saljare = {**kund, **_saljare(ids["produkt_a"], kor_iris=True)}
+            admin = {**kund, "X-Snajp-User": KIM, "X-Snajp-Roll": "admin"}
+
+            vanlig = await storage.create_lead_list(tid, titel="Ringlistan", icp={}, antal=1)
+            await storage.set_lead_list_status(tid, vanlig["id"], status="klar")
+            svar = await client.delete(f"/api/leads/listor/{vanlig['id']}", headers=saljare)
+            assert svar.status_code == 200, svar.text
+
+            from tests.leads.test_skyddad_lista import _rad
+            salt = (await client.get("/api/leads/uteslutning", headers=kund)).json()["salt"]
+            skapad = await client.post("/api/leads/uteslutning", headers=kund,
+                                       json={"titel": "Kunder", "rader": [_rad(salt, namn="Kunden AB")]})
+            assert skapad.status_code == 201, skapad.text
+            skyddad = skapad.json()["list"]
+            assert skyddad["skyddad"] is True
+            nekad = await client.delete(f"/api/leads/listor/{skyddad['id']}", headers=saljare)
+            assert nekad.status_code == 403 and nekad.json()["detail"]["code"] == "roll_saknar_ratt", nekad.text
+            assert await storage.get_lead_list(tid, skyddad["id"])
+            svar = await client.delete(f"/api/leads/listor/{skyddad['id']}", headers=admin)
+            assert svar.status_code == 200, svar.text
