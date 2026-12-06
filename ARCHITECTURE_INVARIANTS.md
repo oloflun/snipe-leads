@@ -1411,14 +1411,18 @@ lämnas vidare orörda.
 Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
 
-### INV-SEC-019 — Varje läsning av kunddata följer användarens insyn
-Varje metod i `snajp-support/app/storage/postgres.py` som läser prospekt,
-trådar, meddelanden, kön eller körningar anropar ett av omfångsvillkoren
-(`_omfang_...`) eller står i `app/storage/omfangsregister.py:OSKOPADE_LASNINGAR`
-med skäl. Minneslagrets tvilling till en filtrerande metod filtrerar likadant
-(`_omfangsfilter`, eller prövar omfånget själv). Omfånget kommer ur
-`require_tenant` (rubrikerna `X-Snajp-User`, `X-Snajp-Roll`, `X-Snajp-Insyn`,
-bara med en nyckel med fullt omfång) och står i en kontextvariabel
+### INV-SEC-019 — Varje läsning och skrivning av kunddata följer användarens insyn
+Tabellerna tas ur migrationerna: `prospects`, varje tabell med en kolumn
+`prospect_id`, och varje tabell som pekar på en sådan (granskningen M2). Varje
+metod i `snajp-support/app/storage/postgres.py` som läser eller skriver dem
+anropar ett av omfångsvillkoren (`_omfang_...`) eller står i
+`app/storage/omfangsregister.py` (`OSKOPADE_LASNINGAR`, `OSKOPADE_SKRIVNINGAR`)
+med skäl. Egen SQL utanför lagringen (CRM:ets tidslinje och kundlista) filtrerar
+likadant eller står i `EGEN_SQL_UTAN_INSYN`. Minneslagrets tvilling till en
+filtrerande metod filtrerar likadant (`_omfangsfilter`, eller prövar omfånget
+själv). Omfånget kommer ur
+`require_tenant` och `require_crm_nyckel` (rubrikerna `X-Snajp-User`,
+`X-Snajp-Roll`, `X-Snajp-Insyn`, bara med en nyckel med fullt omfång) och står i en kontextvariabel
 (`app/omfang.py`); utan användare ser anropet hela kunden som förut.
 Varför: planen P11. En säljare med insyn i produkt A ska aldrig få en rad ur
 produkt B, på någon väg. Filtret sitter i lagringen och inte i vägarna,
@@ -1428,8 +1432,9 @@ Test: snajp-support/tests/invariants/test_inv_sec_019.py
 Införd: 2026-12-06 · Upphävs endast genom waiver
 
 ### INV-SEC-020 — Varje skrivväg har en handling i rolltabellen, och jobben bär inte begärans filter
-Varje skrivande kundväg (POST, PUT, PATCH, DELETE under `require_tenant`)
-hör till en handling i `app/roller.py:SKRIVHANDLINGAR`. En läsare får 403
+Varje skrivande kundväg (POST, PUT, PATCH, DELETE under `require_tenant`
+eller `require_crm_nyckel`, alltså också CRM-API:t, granskningen M1) hör till
+en handling i `app/roller.py:SKRIVHANDLINGAR`. En läsare får 403
 `lasroll` på varje skrivning, en roll utan handlingen 403 `roll_saknar_ratt`,
 och ett id utanför insynen 404 `finns_inte` (samma svar som ett id som inte
 finns). Varje `create_task`/`ensure_future` i `app/` lindar jobbet i

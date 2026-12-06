@@ -7,6 +7,30 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Roller och insyn (P11): granskningens rättningar (orkestratören)
+
+Granskningen av P11 hittade vägar förbi insynen och rollen. Orkestratören beslutade att allt
+rättas nu, inte före release. Resonemanget, i beslutets ord: rollen och insynen ska tvingas
+i backenden på varje väg, och en lista över skyddade tabeller eller åtgärder som skrivs för hand
+glömmer nästa tabell. Därför tas listorna fram mekaniskt.
+
+**Insynen gäller varje tabell som bär ett lead**, tagen ur migrationerna (INV-SEC-019), också
+CRM-API:t och dess egna SQL-frågor (M1, M2). Ersätter beslutet nedan om att listorna, CRM:et
+och kampanjerna inte filtreras.
+
+**Serveråtgärderna prövar rolltabellen** (INV-SEC-022, M4). `arLasare` ensam räcker inte.
+Onboardingen är ägarens och görs en gång; paketen är ägarens och namnet ägarens och adminens,
+prövat i databasfunktionen.
+
+**En inbjudan löses in bara med länkens token** (S3). Resonemanget: kontot skapas utan att
+adressen bekräftas, så adressen ensam bevisar ingenting. Den nyaste öppna inbjudan vinner.
+Inbjudningsmejlen har ett tak på 20 per arbetsyta och dygn (S3, S10). En äldre inbjudan utan
+token löses inte in: bjud in igen. Kod: migration 196 punkt 8 och 9, `lib/inbjudan.ts`,
+`app/inbjudan/[token]/route.ts`.
+
+**En saknad roll är en läsare i webben som i backenden** (S9); det äldre `member` är admin.
+**Ansvarig måste vara medlem** (S11, 422 `inte_medlem`).
+
 ## 2026-12-06 — Roller och insyn (P11): rolltabellen, insynen och vad som inte filtreras (agenten, väntar på Anton)
 
 Planen står i `docs/plan-buddy/p11.md` med frågorna till Anton överst. Beslutsfattaren är den
@@ -32,12 +56,12 @@ hade varit ett tyst beslut om kundens data.
 
 **Listor, CRM:et och Kampanjer filtreras inte på insyn i den här omgången** (fråga 3). Planen
 nämner prospekt, trådar, kö och körningar, och de filtreras. En säljare med insyn i A ser alltså
-B:s ringlistor och kampanjnamn, men inga B-leads genom dem.
+B:s ringlistor och kampanjnamn, men inga B-leads genom dem. *Ersatt samma dag av granskningens rättningar ovan (M1, M2).*
 
 **Bara ägare och admin byter ett leads ansvariga** (fråga 4). Den som lägger till leadet eller
 startar körningen blir ansvarig. Backenden prövar inte att ett nytt ansvarig-id är en medlem i
 arbetsytan (den vet inget om medlemmarna); webben erbjuder bara medlemmarna. Ett id som inte
-längre pekar på någon visas som en medlem som inte längre är med.
+längre pekar på någon visas som en medlem som inte längre är med. *Delvis ersatt samma dag: backenden prövar nu att id:t är en medlem (S11, 422 `inte_medlem`).*
 
 **Bokföring och kvitton räknas som företagsuppgifter** (fråga 5): bara ägare och admin skriver där.
 Agentsajternas biljett (bokföring, leads, support) ges bara till ägare och admin, eftersom
