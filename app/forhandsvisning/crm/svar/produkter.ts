@@ -204,7 +204,8 @@ function medLage(p: Produktrad) {
 }
 
 function upplaggUt(u: Upplaggsrad) {
-  const tak = u.falt ? LANGDTAK[u.falt.langd] : u.bas === "b" ? 70 : 140;
+  // A och B har inget tak i svaret, som i upplagg.for_kunden: deras längd sätts av Snajp.
+  const tak = u.falt ? LANGDTAK[u.falt.langd] : null;
   let exempel = u.exempel;
   // Ett prov som pågått i över fem minuter är avbrutet (upplaggsexempel.for_kunden).
   if (exempel?.status === "pagar" && exempel.startad_at && Date.now() - Date.parse(exempel.startad_at) > 5 * 60_000) exempel = { ...exempel, status: "avbrutet" };

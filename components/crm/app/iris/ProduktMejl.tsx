@@ -44,6 +44,7 @@ import {
   flyttaDel,
   fyndtext,
   kvarTillUtslag,
+  langdtext,
   procent,
   testlage,
   upplaggUtanErbjudande,
@@ -198,7 +199,7 @@ export function ProduktMejl({ produkt, skriv, andrad, bas = "/dashboard" }: Read
         </span>
       )
     },
-    { key: "ordtak", header: <Kolumnrubrik ikon={Weight}>{text({ sv: "Längd", en: "Length" })}</Kolumnrubrik>, width: pixel(168), renderCell: (u) => <span className="text-[0.875rem] tabular-nums text-ink2">{text({ sv: `Högst ${tal(u.ordtak)} ord`, en: `At most ${tal(u.ordtak)} words` })}</span> },
+    { key: "ordtak", header: <Kolumnrubrik ikon={Weight}>{text({ sv: "Längd", en: "Length" })}</Kolumnrubrik>, width: pixel(168), renderCell: (u) => <span className="text-[0.875rem] tabular-nums text-ink2">{text(langdtext(u, tal))}</span> },
     { key: "lage", header: <Kolumnrubrik ikon={Star}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(300), renderCell: etiketter }
   ];
 
@@ -427,7 +428,7 @@ function UpplaggPanel({
             hasDivider={false}
             startContent={<Objektikon ikon={last ? Lock : Sparkles} ton={last ? "mineral" : "ockra"} storlek={32} />}
             title={<span className="crm-postnamn">{titel}</span>}
-            subtitle={upplagg ? <span className="text-[0.8125rem] text-ink-muted">{`${text(BASNAMN[upplagg.bas])}. ${text({ sv: `Högst ${tal(upplagg.ordtak)} ord.`, en: `At most ${tal(upplagg.ordtak)} words.` })}`}</span> : undefined}
+            subtitle={upplagg ? <span className="text-[0.8125rem] text-ink-muted">{`${text(BASNAMN[upplagg.bas])}. ${text(langdtext(upplagg, tal))}.`}</span> : undefined}
             onOpenChange={(o) => !o && stang()}
           />
         }
