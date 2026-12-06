@@ -281,7 +281,7 @@ async def require_bookkeeping_tenant(
     return tenant
 
 
-#: Felkoderna från `require_agare`, med text på båda språken i samma form som
+#: Felkoderna från `require_mejlratt`, med text på båda språken i samma form som
 #: vägarnas egna fel (`detail.code`, `meddelande`, `message`, `message_en`).
 _AGARFEL: dict[str, tuple[str, str]] = {
     "demo": ("I demon ändras ingenting.", "Nothing is changed in the demo."),
@@ -289,9 +289,11 @@ _AGARFEL: dict[str, tuple[str, str]] = {
         "Under ett kundbesök ändras inte kundens mejlinställningar.",
         "The customer's email settings are not changed during a customer visit.",
     ),
+    # Koden heter som förut (gränssnittet och förhandsvisningen läser den), men
+    # sedan beslutet 2026-12-06 släpper den igenom ägare och admin.
     "bara_agare": (
-        "Bara arbetsytans ägare kan ändra hur ni skickar mejl.",
-        "Only the workspace owner can change how you send email.",
+        "Bara arbetsytans ägare och admin kan ändra hur ni skickar mejl.",
+        "Only the workspace owner and admins can change how you send email.",
     ),
 }
 
@@ -305,7 +307,7 @@ def _agarfel(kod: str) -> HTTPException:
 
 #: Det FastAPI läser som falskt i en bool-parameter. Allt annat som står i
 #: `is_test` räknas som kundbesök (andra rättningsrundan av P2 2026-12-06):
-#: FastAPI läser yes, on, t och y som sant, och require_agare godtog förut
+#: FastAPI läser yes, on, t och y som sant, och ägarkontrollen godtog förut
 #: bara true och 1, så en annan stavning nådde ägarkontrollen.
 _FALSKT = frozenset({"0", "off", "f", "false", "n", "no"})
 
@@ -315,21 +317,24 @@ def ar_kundbesok(request: Request) -> bool:
     return any(v.strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
 
 
-async def require_agare(
+async def require_mejlratt(
     request: Request,
     x_api_key: str | None = Header(default=None),
     x_snajp_user: str | None = Header(default=None),
     x_snajp_demo: str | None = Header(default=None),
 ) -> dict:
-    """Kundens nyckel, och den inloggade är arbetsytans ägare (P2, tillägg A
-    punkt 2; granskningen 2026-12-05). För vägarna som ändrar hur kunden
-    skickar: mejlvalet, avsändarna och egen domän.
+    """Kundens nyckel, och den inloggade får handlingen `mejl` i rolltabellen:
+    ägare och admin (P2, tillägg A punkt 2; P11; orkestratörens beslut
+    2026-12-06, docs/BESLUT.md). För vägarna som ändrar hur kunden skickar:
+    mejlvalet, avsändarna och egen domän. Säljare och läsare nekas.
 
     Rollen läses som de nyare vägarna läser den inloggade: Next-proxyn sätter
     X-Snajp-User ur sessionen (aldrig från klienten), och huvudet når hit bara
     med kundens egen nyckel, som bara webbservern har. Rollen slås upp i
     arbetsytan (`list_notismottagare`, samma uppslag som kalenderns värdar).
-    Utan huvud, med ett okänt id eller en annan roll än `owner`: 403.
+    Rollen räknas ur det lagrade värdet med `roller.roll_ur` (`member` är admin),
+    så att rubriken från proxyn aldrig höjer den. Utan huvud, med ett okänt id
+    eller en roll utan `mejl`: 403.
 
     Aldrig med demonyckeln (den står som standardvärde i källkoden), aldrig i
     en demoarbetsyta (X-Snajp-Demo) och aldrig under ett kundbesök (proxyn
@@ -346,6 +351,8 @@ async def require_agare(
     except ValueError:
         raise _agarfel("bara_agare") from None
     medlemmar = await request.app.state.storage.list_notismottagare(tenant["tenant_id"])
-    if not any(str(m.get("user_id")) == anvandare and m.get("roll") == "owner" for m in medlemmar):
+    if not any(
+        str(m.get("user_id")) == anvandare and roller.far(roller.roll_ur(m.get("roll")), "mejl") for m in medlemmar
+    ):
         raise _agarfel("bara_agare")
     return tenant

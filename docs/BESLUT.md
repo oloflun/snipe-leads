@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Ägare och admin väljer hur kunden skickar mejl (orkestratören, i samlingsgrenen)
+
+**Beslutet:** handlingen `mejl` i rolltabellen gäller också mejlvalet, avsändarna och egen
+domän. Ägare och admin får ändra dem; säljare och läsare nekas som förut, och demonyckeln,
+en demoarbetsyta och ett kundbesök skriver aldrig. Ersätter P2:s regel att bara ägaren
+väljer (avsnittet "P2 rättningsrunda" nedan, fynd 2, 3 och 12).
+
+**Resonemanget:** P2 punkt 7 sa redan att admin läggs till när rollen finns, och P11:s tabell
+ger `mejl` till ägare och admin. När spåren slogs ihop gällde båda grindarna på samma väg, så
+i praktiken bara ägaren: den strängare regeln vann av en slump, inte av ett beslut. En admin
+ska kunna göra allt utom betalningen (P11), och hur kunden skickar är ingen betalning.
+
+**I koden:** backendens `deps.require_agare` heter `require_mejlratt` och prövar den lagrade
+rollen med `roller.far(roller.roll_ur(roll), "mejl")` (`member` räknas som admin, P11 val 1;
+rubriken från proxyn kan inte höja rollen). Webbens `farValjaMejlvag` och proxyns `mejlsparr`
+(`lib/crm/mejl.ts`) frågar `far(roll, "mejl")`. Felkoden heter fortfarande `bara_agare`,
+eftersom gränssnittet och förhandsvisningen läser den, men texten säger ägare och admin.
+Texterna för den som inte får välja säger "ägare eller en admin" på båda språken. Prövat i
+`tests/test_mejl_agarskap.py` och `lib/crm/mejl.test.ts`.
+
 ## 2026-12-06 — P3 och P4 efter granskningen: orkestratörens beslut och agentens val
 
 En oberoende granskning av P3 och P4 hittade två saker som måste rättas och sex som också

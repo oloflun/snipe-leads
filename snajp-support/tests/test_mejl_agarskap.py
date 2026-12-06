@@ -1,5 +1,6 @@
-"""Bara arbetsytans ägare ändrar hur kunden skickar, också i backenden
-(granskningen av P2 2026-12-05, fynd 2, 3 och 12).
+"""Bara arbetsytans ägare och admin ändrar hur kunden skickar, också i backenden
+(granskningen av P2 2026-12-05, fynd 2, 3 och 12; admin sedan orkestratörens
+beslut 2026-12-06, rolltabellens handling `mejl`).
 
 Före rättningen satt ägarregeln bara i Next-proxyn (`lib/crm/mejl.ts: mejlsparr`).
 Backenden tog demonyckeln, som står som standardvärde i källkoden (prov test_05
@@ -9,7 +10,8 @@ helst med kundens nyckel, genom den generella proxyn.
 Nu läser backenden rollen så som de nyare vägarna gör: Next-proxyn skickar den
 inloggades id i X-Snajp-User (satt ur sessionen, aldrig från klienten), och
 backenden slår upp personens roll i arbetsytan (`list_notismottagare`, samma
-uppslag som kalenderns värdar). Bara `owner` skriver. Demonyckeln, demoarbetsytan
+uppslag som kalenderns värdar). Ägare och admin skriver (`member` räknas som
+admin, P11 val 1); säljare och läsare gör det inte. Demonyckeln, demoarbetsytan
 (X-Snajp-Demo) och kundbesöket (`is_test`) skriver aldrig.
 """
 
@@ -29,8 +31,10 @@ from app.storage.memory import MemoryStorage
 pytestmark = pytest.mark.anyio
 
 AGARE = "00000000-0000-4000-a000-00000000a6a1"
-SALJARE = "00000000-0000-4000-a000-00000000a6a2"
+MEDLEM = "00000000-0000-4000-a000-00000000a6a2"
 LASARE = "00000000-0000-4000-a000-00000000a6a3"
+ADMIN = "00000000-0000-4000-a000-00000000a6a4"
+SALJARE = "00000000-0000-4000-a000-00000000a6a5"
 
 
 @pytest.fixture
@@ -62,8 +66,10 @@ async def _kund(app: FastAPI, tenant_id: str | None = None) -> tuple[str, str]:
     storage.tenants[tenant_id]["mejlval"] = None
     storage.notismottagare[tenant_id] = [
         {"user_id": AGARE, "email": "agare@exempel.test", "roll": "owner"},
-        {"user_id": SALJARE, "email": "saljare@exempel.test", "roll": "member"},
+        {"user_id": MEDLEM, "email": "medlem@exempel.test", "roll": "member"},
         {"user_id": LASARE, "email": "lasare@exempel.test", "roll": "viewer"},
+        {"user_id": ADMIN, "email": "admin@exempel.test", "roll": "admin"},
+        {"user_id": SALJARE, "email": "saljare@exempel.test", "roll": "saljare"},
     ]
     nyckel = f"snajp_live_{uuid.uuid4().hex}"
     await storage.create_api_key(tenant_id, tenant_name="Exempelbolaget AB", raw_key=nyckel)
@@ -72,7 +78,7 @@ async def _kund(app: FastAPI, tenant_id: str | None = None) -> tuple[str, str]:
 
 #: Rollen Next-proxyn skickar för personen (omfangsrubriker, planen P11): det lagrade
 #: värdet genom app.roller.roll_ur, så `member` är admin. Ett okänt id får ingen roll.
-PROXYNS_ROLL = {AGARE: "agare", SALJARE: "admin", LASARE: "lasare"}
+PROXYNS_ROLL = {AGARE: "agare", MEDLEM: "admin", LASARE: "lasare", ADMIN: "admin", SALJARE: "saljare"}
 
 
 def _klient(app: FastAPI, nyckel: str, **huvuden: str) -> AsyncClient:
@@ -123,7 +129,7 @@ async def test_demoarbetsytan_skriver_aldrig(app):
 
 
 @pytest.mark.parametrize("anvandare", [SALJARE, LASARE, None, "inte-ett-id", str(uuid.uuid4())])
-async def test_bara_agaren_skriver(app, anvandare):
+async def test_saljare_lasare_och_okanda_skriver_aldrig(app, anvandare):
     tid, nyckel = await _kund(app)
     rad = await _snajprad(app, tid)
     huvuden = {"X-Snajp-User": anvandare} if anvandare else {}
@@ -131,19 +137,22 @@ async def test_bara_agaren_skriver(app, anvandare):
         svar = await _skrivningar(k, rad)
     assert [s.status_code for s in svar] == [403] * 4, [s.text for s in svar]
     detalj = svar[0].json()["detail"]
-    # Läsaren och en person utan roll stoppas redan av rolltabellen (P11, `lasroll`);
-    # en admin som inte är ägare når ägarkontrollen (`bara_agare`).
-    assert detalj["code"] in ("bara_agare", "lasroll") and detalj["meddelande"]
+    # Läsaren, säljaren och en person utan roll stoppas redan av rolltabellen (P11,
+    # `lasroll` för läsaren, `roll_saknar_ratt` för säljaren); når anropet mejlkontrollen
+    # svarar den `bara_agare`.
+    assert detalj["code"] in ("bara_agare", "lasroll", "roll_saknar_ratt") and detalj["meddelande"]
     if detalj["code"] == "bara_agare":
         assert detalj["message_en"]
     assert app.state.storage.tenants[tid]["mejlval"] is None
     assert getattr(app.state.storage, "_sending_domains", {}).get(tid) is None
 
 
-async def test_agaren_skriver(app):
+@pytest.mark.parametrize("anvandare", [AGARE, ADMIN, MEDLEM])
+async def test_agaren_och_admin_skriver(app, anvandare):
+    """Orkestratörens beslut 2026-12-06: handlingen `mejl` är ägarens och adminens."""
     tid, nyckel = await _kund(app)
     rad = await _snajprad(app, tid)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": anvandare}) as k:
         svar = await _skrivningar(k, rad)
     assert [s.status_code for s in svar] == [200] * 4, [s.text for s in svar]
     assert app.state.storage.tenants[tid]["mejlval"] == "snajp_adress"
@@ -163,7 +172,7 @@ async def test_kundbesoket_skriver_aldrig(app):
 
 @pytest.mark.parametrize("stavning", ["yes", "on", "YES", "On", "True", "1", "t", "y"])
 async def test_kundbesoket_skriver_aldrig_hur_is_test_an_stavas(app, stavning):
-    """Andra rättningsrundan (2026-12-06): require_agare godtog bara true och 1,
+    """Andra rättningsrundan (2026-12-06): ägarkontrollen godtog bara true och 1,
     medan FastAPI läser yes, on och fler som sant. Med en annan stavning nådde
     ett kundbesök ägarkontrollen i stället för att nekas (granskarens prov2)."""
     tid, nyckel = await _kund(app)
@@ -193,3 +202,17 @@ async def test_domanen_tar_inga_okanda_falt(app):
         )
     assert svar.status_code == 422
     assert getattr(app.state.storage, "_sending_domains", {}).get(tid) is None
+
+
+async def test_mejlkontrollen_laser_den_lagrade_rollen_inte_rubriken(app):
+    """En säljare som skickar rollen admin i rubriken skriver ändå inte: kontrollen
+    slår upp den lagrade rollen (rubriken kan bara begränsa, aldrig höja)."""
+    from app.api import deps
+
+    tid, nyckel = await _kund(app)
+    rad = await _snajprad(app, tid)
+    async with _klient(app, nyckel, **{"X-Snajp-User": SALJARE, "X-Snajp-Roll": "admin"}) as k:
+        svar = await _skrivningar(k, rad)
+    assert [s.status_code for s in svar] == [403] * 4
+    assert {s.json()["detail"]["code"] for s in svar} == {"bara_agare"}
+    assert "admin" in deps._AGARFEL["bara_agare"][0] and "admins" in deps._AGARFEL["bara_agare"][1]

@@ -22,7 +22,7 @@ from app.storage.memory import MemoryStorage
 pytestmark = pytest.mark.anyio
 
 DOMAN = "utskick.test"
-#: Arbetsytans ägare: skrivningarna kräver rollen i backenden (deps.require_agare,
+#: Arbetsytans ägare: skrivningarna kräver rollen i backenden (deps.require_mejlratt,
 #: prövat i tests/test_mejl_agarskap.py). Next-proxyn sätter X-Snajp-User ur sessionen.
 AGARE = "00000000-0000-4000-a000-00000000a6a1"
 

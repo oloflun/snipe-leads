@@ -57,7 +57,7 @@ function oversikt(mer: Partial<Mejloversikt> = {}): Mejloversikt {
   };
 }
 
-const agare: Valjarlage = { signedIn: true, arLasare: false, arAgare: true, impersonation: null, isDemo: false, vy: "admin", products: ["leads"] };
+const agare: Valjarlage = { signedIn: true, arLasare: false, roll: "agare", impersonation: null, isDemo: false, vy: "admin", products: ["leads"] };
 
 test("de tre sätten har ett namn, en mening och en tid, på båda språken", () => {
   assert.deepEqual([...MEJLVAL].sort(), ["egen_doman", "inkorg", "snajp_adress"]);
@@ -174,11 +174,14 @@ test("domänens läge och formulärets fel", () => {
   assert.deepEqual(Object.keys(fel).sort(), ["doman", "lokaldel", "svar"]);
 });
 
-test("bara ägaren får välja: inte läsrollen, säljaren, kundbesöket eller en demo", () => {
+test("ägaren och admin får välja: inte läsrollen, säljaren, kundbesöket eller en demo", () => {
   assert.equal(farValjaMejlvag(agare), true);
-  // Förhandsvisningens läge sätter inte `arAgare`: okänt räknas som ägare, som i testläget.
-  assert.equal(farValjaMejlvag({ ...agare, arAgare: undefined }), true);
-  assert.equal(farValjaMejlvag({ ...agare, arAgare: false }), false);
+  // Orkestratörens beslut 2026-12-06: rolltabellens `mejl` är ägarens och adminens.
+  assert.equal(farValjaMejlvag({ ...agare, roll: "admin" }), true);
+  assert.equal(farValjaMejlvag({ ...agare, roll: "saljare" }), false);
+  assert.equal(farValjaMejlvag({ ...agare, roll: "lasare" }), false);
+  // Förhandsvisningens läge sätter inte rollen: okänd begränsar inte, som i testläget.
+  assert.equal(farValjaMejlvag({ ...agare, roll: undefined }), true);
   assert.equal(farValjaMejlvag({ ...agare, arLasare: true }), false);
   assert.equal(farValjaMejlvag({ ...agare, impersonation: { slug: "x" } }), false);
   assert.equal(farValjaMejlvag({ ...agare, isDemo: true }), false);
@@ -191,20 +194,24 @@ test("rutan visas bara när valet är tomt, arbetsytan har Leads och den som tit
   assert.equal(visaMejlrutan(agare, null), false);
   assert.equal(visaMejlrutan(agare, oversikt({ mejlval: "snajp_adress" })), false);
   assert.equal(visaMejlrutan({ ...agare, products: ["support"] }, oversikt()), false);
-  assert.equal(visaMejlrutan({ ...agare, arAgare: false }, oversikt()), false);
+  assert.equal(visaMejlrutan({ ...agare, roll: "saljare" }, oversikt()), false);
+  assert.equal(visaMejlrutan({ ...agare, roll: "admin" }, oversikt()), true);
   assert.equal(visaMejlrutan({ ...agare, arLasare: true }, oversikt()), false);
   assert.equal(visaMejlrutan({ ...agare, impersonation: {} }, oversikt()), false);
 });
 
-test("proxyns spärr: alla läser, bara ägaren ändrar valet och avsändarna", () => {
-  const medlem = { roll: "member", impersonerar: false };
-  assert.equal(mejlsparr("GET", medlem), null);
+test("proxyns spärr: alla läser, ägare och admin ändrar valet och avsändarna", () => {
+  const saljare = { roll: "saljare", impersonerar: false };
+  assert.equal(mejlsparr("GET", saljare), null);
   assert.equal(mejlsparr("PUT", { roll: "owner", impersonerar: false }), null);
-  const nej = mejlsparr("PUT", medlem);
+  // Beslutet 2026-12-06: admin, och `member` som räknas som admin (P11 val 1), får skriva.
+  assert.equal(mejlsparr("PUT", { roll: "admin", impersonerar: false }), null);
+  assert.equal(mejlsparr("PUT", { roll: "member", impersonerar: false }), null);
+  const nej = mejlsparr("PUT", saljare);
   assert.equal(nej?.status, 403);
   assert.equal(nej?.kropp.kod, "bara_agare");
-  assert.match(String((nej?.kropp.detail as { meddelande: string }).meddelande), /^Be arbetsytans ägare välja hur ni skickar/);
-  assert.equal(mejlsparr("put", medlem)?.status, 403);
+  assert.match(String((nej?.kropp.detail as { meddelande: string }).meddelande), /^Be arbetsytans ägare eller en admin välja hur ni skickar/);
+  assert.equal(mejlsparr("put", saljare)?.status, 403);
   assert.equal(mejlsparr("DELETE", { roll: "", impersonerar: false })?.status, 403);
   // Läsrollen och kundbesöket får sina egna besked längre in (kundproxyn och backenden).
   assert.equal(mejlsparr("PUT", { roll: "viewer", impersonerar: false }), null);
@@ -367,7 +374,7 @@ test("bara synliga fält räknas som ändrade, och ett dolt fält ger aldrig ett
 // kunde vara öppna samtidigt.
 test("rutan prövar igen efter ett fel, och autopilotfrågan väntar tills valet är känt och gjort", async () => {
   const { mejlrutansLage, MEJLRUTAN_OMFORSOK_MS } = await import("./mejl.ts");
-  const agare: Parameters<typeof mejlrutansLage>[0] = { signedIn: true, arLasare: false, arAgare: true, isDemo: false, vy: "kund", products: ["leads"] };
+  const agare: Parameters<typeof mejlrutansLage>[0] = { signedIn: true, arLasare: false, roll: "agare", isDemo: false, vy: "kund", products: ["leads"] };
   const utanVal = { mejlval: null } as unknown as Parameters<typeof mejlrutansLage>[1];
   const medVal = { mejlval: "snajp_adress" } as unknown as Parameters<typeof mejlrutansLage>[1];
   assert.equal(mejlrutansLage(agare, null), "okand");
@@ -450,13 +457,13 @@ test("Era avsändare och Från bryter inte adressen med break-all, och adressen 
 // vid valen sa "En admin ... Be arbetsytans ägare." Den som inte får välja får
 // ingen länk, en mening om vem som gör det, och en rad vid valen.
 test("den som inte får välja får ingen länk i varningen, och vem som ändrar står vid valen", () => {
-  assert.equal(BE_AGAREN.mejlval.sv, "Be arbetsytans ägare välja hur ni skickar.");
-  assert.equal(BE_AGAREN.mejlval.en, "Ask the workspace owner to choose how you send.");
+  assert.equal(BE_AGAREN.mejlval.sv, "Be arbetsytans ägare eller en admin välja hur ni skickar.");
+  assert.equal(BE_AGAREN.mejlval.en, "Ask the workspace owner or an admin to choose how you send.");
   for (const n of ["mejlval", "saknas", "svarsvag"] as const) {
     assert.match(BE_AGAREN[n].sv, /^Be arbetsytans ägare /);
     assert.match(BE_AGAREN[n].en, /^Ask the workspace owner /);
   }
-  assert.equal(BARA_AGAREN_ANDRAR.sv, "Bara arbetsytans ägare kan ändra hur ni skickar.");
+  assert.equal(BARA_AGAREN_ANDRAR.sv, "Bara arbetsytans ägare och admin kan ändra hur ni skickar.");
   const sektion = readFileSync(new URL("../../components/crm/app/installningar/MejlSektion.tsx", import.meta.url), "utf8");
   const idag = sektion.slice(sektion.indexOf("function IdagKort("), sektion.indexOf("<MetadataList", sektion.indexOf("function IdagKort(")));
   assert.match(idag, /useFarValjaMejlvag\(\)/);

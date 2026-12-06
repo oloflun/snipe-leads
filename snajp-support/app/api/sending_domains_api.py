@@ -2,7 +2,7 @@
 
 Att lägga till, ersätta och kontrollera domänen ändrar vilken adress kundens
 utskick går från. Därför samma regel som mejlvalet, i backenden
-(`deps.require_agare`, granskningen av P2 2026-12-05): bara arbetsytans ägare,
+(`deps.require_mejlratt`, granskningen av P2 2026-12-05; ägare och admin sedan beslutet 2026-12-06),
 aldrig demonyckeln, en demoarbetsyta eller ett kundbesök. Läsningen är öppen
 för kundens nyckel."""
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,7 +11,7 @@ import logging
 
 from ..sending_domains import DomanFel, apply_domain_event, apply_email_event, create_domain, get_config, verify_domain, verify_webhook
 from .. import testlage
-from .deps import require_agare, require_tenant
+from .deps import require_mejlratt, require_tenant
 router=APIRouter()
 class DomainCreate(BaseModel):
     # Okända fält nekas (422): kroppen ska aldrig kunna bära status eller kund.
@@ -50,7 +50,7 @@ def _domanfel(e: DomanFel) -> HTTPException:
 
 
 @router.post('/api/sending-domain', dependencies=[Depends(testlage.sparr)])
-async def create(payload:DomainCreate,request:Request,tenant:dict=Depends(require_agare)):
+async def create(payload:DomainCreate,request:Request,tenant:dict=Depends(require_mejlratt)):
     if payload.is_test:
         raise HTTPException(403, {"kod": "kundbesok", "code": "kundbesok",
             "message": "The customer's email settings are not changed during a customer visit.",
@@ -62,7 +62,7 @@ async def create(payload:DomainCreate,request:Request,tenant:dict=Depends(requir
 async def get(request:Request,tenant:dict=Depends(require_tenant)):
     return {'domain':await get_config(request.app.state.storage,tenant['tenant_id'])}
 @router.post('/api/sending-domain/verify', dependencies=[Depends(testlage.sparr)])
-async def verify(request:Request,tenant:dict=Depends(require_agare)):
+async def verify(request:Request,tenant:dict=Depends(require_mejlratt)):
     try:return await verify_domain(request.app.state.storage,tenant['tenant_id'])
     except ValueError as e:
         raise _fel(404, "ingen_doman", "Ingen egen domän är tillagd än.", "No custom domain has been added yet.") from e

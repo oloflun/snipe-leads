@@ -1755,8 +1755,8 @@ function lage(l: Forhandslage): DashboardState {
     vy: l.besok ? "kund" : l.demo === "vy" ? "demo" : "admin",
     impersonation: l.besok ? { slug: "exempelbolaget", namn: "Exempelbolaget AB" } : null,
     arLasare: l.lasare,
-    // Bara säljarens läge säger något om ägarskapet: annars okänt, som räknas som ägare (lib/crm/mejl.ts).
-    ...(l.saljare ? { arAgare: false } : {}),
+    // Bara säljarens läge säger något om rollen: annars okänd, som inte begränsar (lib/crm/mejl.ts).
+    ...(l.saljare ? { arAgare: false, roll: "saljare" as const } : {}),
     initialScope: "both"
   };
 }

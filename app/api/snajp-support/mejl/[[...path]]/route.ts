@@ -11,8 +11,9 @@ import { proxyAsTenant } from "../../_auth";
  * (snajp-support/app/api/mejl.py).
  *
  * En egen route, före den generella (`../[...path]/route.ts`), för att valet av hur
- * kunden skickar bara får göras av arbetsytans ägare (tillägg A punkt 2). Alla inloggade
- * läser; en skrivning från någon annan än ägaren svarar 403 `bara_agare` innan något når
+ * kunden skickar bara får göras av arbetsytans ägare och admin (tillägg A punkt 2,
+ * rolltabellens `mejl`, beslutet 2026-12-06). Alla inloggade läser; en skrivning från
+ * någon annan svarar 403 `bara_agare` innan något når
  * backenden (lib/crm/mejl.ts: `mejlsparr`, prövad i mejl.test.ts). Läsrollen och kundbesöket
  * släpps vidare till `proxyAsTenant` och backenden, som svarar med sina egna besked
  * (`lasroll`, `kundbesok`). Den generella proxyn nekar varje annan skrivning av samma väg

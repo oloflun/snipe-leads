@@ -13,7 +13,7 @@ Domänens DNS-poster och kontrollen ligger kvar i `/api/sending-domain`
 därifrån.
 
 Kundens nyckel (`require_tenant`) för läsningen. Skrivningarna kräver
-arbetsytans ägare i backenden (`deps.require_agare`), inte bara i Next-proxyn
+handlingen `mejl`, ägare eller admin, i backenden (`deps.require_mejlratt`), inte bara i Next-proxyn
 (app/api/snajp-support/mejl/[[...path]]/route.ts): demonyckeln, en
 demoarbetsyta och ett kundbesök (`is_test`, som proxyn lägger på) skriver
 aldrig. Ett kundbesök hade varit plattformsadminens val i kundens utskick.
@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..leads import avsandare as avsandarval
-from .deps import require_agare, require_tenant
+from .deps import require_mejlratt, require_tenant
 
 router = APIRouter()
 
@@ -143,7 +143,7 @@ async def valj(
     request: Request,
     payload: MejlvalRequest,
     is_test: bool = Query(default=False),
-    tenant: dict = Depends(require_agare),
+    tenant: dict = Depends(require_mejlratt),
 ) -> dict:
     """Sparar valet. Tills egen domän eller inkorg är klar går mejlen från
     kundens Snajp-adress (tillägg A punkt 4). Den har ingen brevlåda, så utan
@@ -180,7 +180,7 @@ async def andra_avsandare(
     avsandare_id: str,
     payload: AvsandareRequest,
     is_test: bool = Query(default=False),
-    tenant: dict = Depends(require_agare),
+    tenant: dict = Depends(require_mejlratt),
 ) -> dict:
     if is_test or payload.is_test:
         raise _fel("kundbesok")

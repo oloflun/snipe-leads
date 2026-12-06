@@ -117,14 +117,14 @@ test("kravlänken leder till fältet, och den som inte får välja får veta att
   // Säljaren och läsaren får ingen länk som inte hjälper, utan beskedet (tillägg A punkt 6).
   const utan = kravlank(mejlval, "/dashboard", ["leads"], false);
   assert.equal(utan?.href, null);
-  // En roll, den som gäller i dag: ägaren (bildfynd B7).
-  assert.equal(utan?.not?.sv, "Be arbetsytans ägare välja hur ni skickar under Inställningar, Mejl.");
-  assert.equal(utan?.not?.en, "Ask the workspace owner to choose how you send under Settings, Email.");
-  // De andra kraven som bara ägaren åtgärdar säger samma sak med sina ord.
+  // Rollerna som får välja: ägaren och admin (bildfynd B7; beslutet 2026-12-06 lade till admin).
+  assert.equal(utan?.not?.sv, "Be arbetsytans ägare eller en admin välja hur ni skickar under Inställningar, Mejl.");
+  assert.equal(utan?.not?.en, "Ask the workspace owner or an admin to choose how you send under Settings, Email.");
+  // De andra kraven som ägaren och admin åtgärdar säger samma sak med sina ord.
   const svar = kravlank({ ...mejlval, nyckel: "svarsvag" }, "/dashboard", ["leads"], false);
   assert.equal(svar?.href, null);
-  assert.equal(svar?.not?.sv, "Be arbetsytans ägare göra det under Inställningar, Mejl.");
-  assert.doesNotMatch(svar?.not?.sv ?? "", /admin/);
+  assert.equal(svar?.not?.sv, "Be arbetsytans ägare eller en admin göra det under Inställningar, Mejl.");
+  assert.match(svar?.not?.en ?? "", /owner or an admin/);
   // Kundens egna fält: länken, för alla.
   const namn: Kravsvar = { nyckel: "foretagsnamn", atgardas_av: "kund", atgard: { etikett: L("Fyll i"), sektion: "foretaget", flik: null, ankare: "foretagsnamn" } };
   assert.equal(kravlank(namn, "/dashboard", ["leads"], false)?.href, "/dashboard/installningar/foretaget#foretagsnamn");
@@ -156,11 +156,11 @@ test("kravet läses ur felsvaret när ett utskick i mängd stoppas (409 krav)", 
 test("kravets text på Godkänn säger kort att ägaren väljer, för den som inte får", () => {
   const k = { ...krav("mejlval", { atgardas_av: "agare" }), lage: { sv: "Ni har inte valt hur ni skickar mejl.", en: "You have not chosen how you send email." } };
   assert.equal(kravtext(k, true).sv, "Ni har inte valt hur ni skickar mejl.");
-  assert.equal(kravtext(k, false).sv, "Inget mejl går ut förrän ni valt hur ni skickar. Be arbetsytans ägare välja under Inställningar, Mejl.");
-  assert.equal(kravtext(k, false).en, "No email goes out until you have chosen how you send. Ask the workspace owner to choose under Settings, Email.");
+  assert.equal(kravtext(k, false).sv, "Inget mejl går ut förrän ni valt hur ni skickar. Be arbetsytans ägare eller en admin välja under Inställningar, Mejl.");
+  assert.equal(kravtext(k, false).en, "No email goes out until you have chosen how you send. Ask the workspace owner or an admin to choose under Settings, Email.");
   // De andra kraven som bara ägaren åtgärdar: läget och en mening om ägaren.
   const svar = { ...krav("svarsvag", { atgardas_av: "agare" }), lage: { sv: "Svaren har ingenstans att ta vägen.", en: "Replies have nowhere to go." } };
-  assert.equal(kravtext(svar, false).sv, "Svaren har ingenstans att ta vägen. Be arbetsytans ägare göra det under Inställningar, Mejl.");
+  assert.equal(kravtext(svar, false).sv, "Svaren har ingenstans att ta vägen. Be arbetsytans ägare eller en admin göra det under Inställningar, Mejl.");
   // Ett krav kunden själv åtgärdar får ingen sådan rad.
   assert.equal(kravtext(krav("foretagsnamn"), false).sv, krav("foretagsnamn").lage.sv);
 });

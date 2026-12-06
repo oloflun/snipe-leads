@@ -11,6 +11,7 @@
  * Ren fil utan beroenden utöver typer.
  */
 import type { Localized } from "@/lib/i18n";
+import { far, rollUr, type Roll } from "../auth/roller.ts";
 import { ADMIN_VALJER } from "./beredskap.ts";
 
 export type Mejlval = "egen_doman" | "inkorg" | "snajp_adress";
@@ -207,15 +208,15 @@ export const HINDERTEXT: Record<Exclude<Mejlhinder, null>, { rubrik: Localized; 
  * Godkänn (bildfynd B6 och B7, granskningen av P2 2026-12-05).
  */
 export const BE_AGAREN: Record<Exclude<Mejlhinder, null>, Localized> = {
-  mejlval: { sv: "Be arbetsytans ägare välja hur ni skickar.", en: "Ask the workspace owner to choose how you send." },
-  saknas: { sv: "Be arbetsytans ägare göra klart avsändaren.", en: "Ask the workspace owner to finish setting up the sender." },
-  svarsvag: { sv: "Be arbetsytans ägare ange vart svaren går.", en: "Ask the workspace owner to set where replies go." }
+  mejlval: { sv: "Be arbetsytans ägare eller en admin välja hur ni skickar.", en: "Ask the workspace owner or an admin to choose how you send." },
+  saknas: { sv: "Be arbetsytans ägare eller en admin göra klart avsändaren.", en: "Ask the workspace owner or an admin to finish setting up the sender." },
+  svarsvag: { sv: "Be arbetsytans ägare eller en admin ange vart svaren går.", en: "Ask the workspace owner or an admin to set where replies go." }
 };
 
 /** Raden vid valen för den som inte får ändra dem (bildfynd B6). */
 export const BARA_AGAREN_ANDRAR: Localized = {
-  sv: "Bara arbetsytans ägare kan ändra hur ni skickar.",
-  en: "Only the workspace owner can change how you send."
+  sv: "Bara arbetsytans ägare och admin kan ändra hur ni skickar.",
+  en: "Only the workspace owner and admins can change how you send."
 };
 
 /** Vart svaren går i dag, som en mening. */
@@ -500,7 +501,8 @@ export function rensadDoman(text: string): string {
 export type Valjarlage = {
   signedIn: boolean;
   arLasare: boolean;
-  arAgare?: boolean;
+  /** Rolltabellens roll (lib/auth/roller.ts). Utelämnad (förhandsvisningen, testläget): ingen begränsning härifrån. */
+  roll?: Roll;
   impersonation?: unknown;
   isDemo: boolean;
   vy: "admin" | "demo" | "kund";
@@ -508,13 +510,15 @@ export type Valjarlage = {
 };
 
 /**
- * Får den som tittar välja hur kunden skickar (tillägg A punkt 2)? Ägaren, och
- * admin när rollen finns (P11). Aldrig läsrollen, en säljare, ett kundbesök eller
- * en demo. Hövlighet i gränssnittet: spärren sitter i proxyn
- * (app/api/snajp-support/mejl/[[...path]]/route.ts, `mejlsparr` nedan).
+ * Får den som tittar välja hur kunden skickar (tillägg A punkt 2)? Rolltabellens
+ * handling `mejl`: ägare och admin (P11; orkestratörens beslut 2026-12-06,
+ * docs/BESLUT.md). Aldrig läsrollen, en säljare, ett kundbesök eller en demo.
+ * Hövlighet i gränssnittet: spärren sitter i proxyn
+ * (app/api/snajp-support/mejl/[[...path]]/route.ts, `mejlsparr` nedan) och i backenden.
  */
 export function farValjaMejlvag(l: Valjarlage): boolean {
-  return l.signedIn && !l.arLasare && l.arAgare !== false && !l.impersonation && !l.isDemo && l.vy !== "demo";
+  const rollen = l.roll === undefined || far(l.roll, "mejl");
+  return l.signedIn && !l.arLasare && rollen && !l.impersonation && !l.isDemo && l.vy !== "demo";
 }
 
 /** Ska rutan Välj hur ni skickar visas? Bara för den som får välja, med Leads, och bara när valet är tomt. */
@@ -549,7 +553,8 @@ export type Mejlsparr = { status: 403; kropp: Record<string, unknown> } | null;
 
 /**
  * Proxyns spärr för mejlinställningarna: läsningar går igenom för alla, men bara
- * ägaren ändrar valet och avsändarna, och aldrig i en demo. Läsrollen och
+ * ägare och admin (handlingen `mejl`, `member` räknas som admin) ändrar valet och
+ * avsändarna, och aldrig i en demo. Läsrollen och
  * kundbesöket släpps vidare härifrån: kundproxyn svarar läsrollen 403 `lasroll`,
  * och backenden svarar kundbesöket 403 `kundbesok`, med sina egna texter.
  */
@@ -568,7 +573,7 @@ export function mejlsparr(metod: string, vem: { roll: string; impersonerar: bool
       }
     };
   }
-  if (vem.roll === "owner") return null;
+  if (far(rollUr(vem.roll), "mejl")) return null;
   return {
     status: 403,
     kropp: {

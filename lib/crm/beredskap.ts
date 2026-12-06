@@ -102,17 +102,17 @@ export type Kravlank = { nyckel: string; etikett: Localized; href: string | null
  * "ägaren" i samma besked (bildfynd B7, granskningen av P2 2026-12-05).
  */
 export const ADMIN_VALJER: Localized = {
-  sv: "Be arbetsytans ägare välja hur ni skickar under Inställningar, Mejl.",
-  en: "Ask the workspace owner to choose how you send under Settings, Email."
+  sv: "Be arbetsytans ägare eller en admin välja hur ni skickar under Inställningar, Mejl.",
+  en: "Ask the workspace owner or an admin to choose how you send under Settings, Email."
 };
 const ADMIN_ATGARDAR: Localized = {
-  sv: "Be arbetsytans ägare göra det under Inställningar, Mejl.",
-  en: "Ask the workspace owner to do it under Settings, Email."
+  sv: "Be arbetsytans ägare eller en admin göra det under Inställningar, Mejl.",
+  en: "Ask the workspace owner or an admin to do it under Settings, Email."
 };
 /** Kravet Välj hur ni skickar för den som inte får välja, i två meningar (bildfynd B7). */
 const SALJARE_MEJLVAL: Localized = {
-  sv: "Inget mejl går ut förrän ni valt hur ni skickar. Be arbetsytans ägare välja under Inställningar, Mejl.",
-  en: "No email goes out until you have chosen how you send. Ask the workspace owner to choose under Settings, Email."
+  sv: "Inget mejl går ut förrän ni valt hur ni skickar. Be arbetsytans ägare eller en admin välja under Inställningar, Mejl.",
+  en: "No email goes out until you have chosen how you send. Ask the workspace owner or an admin to choose under Settings, Email."
 };
 const SNAJP_ORDNAR: Localized = { sv: "Snajp ordnar det.", en: "Snajp sorts it out." };
 
