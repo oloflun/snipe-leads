@@ -195,7 +195,7 @@ async function startsidaFor(userId: string | null, nextPath: string): Promise<st
     // dagens arbetsyta med nödbromsen dragen (lib/crm/omdirigering.ts).
     return "/dashboard";
   }
-  // Med tvånget påslaget (TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN) har en admin
+  // Med tvånget påslaget (SNAJP_ADMIN_KRAVER_TVAFAKTOR=1) har en admin
   // utan tvåfaktor ingen adminrätt förrän inrullningen är gjord.
   if (await saknarKravdTvafaktor(userId)) {
     return "/settings/tvafaktor";

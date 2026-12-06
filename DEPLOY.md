@@ -582,6 +582,61 @@ uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript
 `scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
 (ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
 
+## Isoleringens flaggor: `SUPPORTATKOMST_KRAVS` och `SNAJP_ADMIN_KRAVER_TVAFAKTOR` (av) ▸ Anton
+
+Byggda i planen P10 (`docs/plan-buddy/p10.md`, steg 6 till 8), **av i varje miljö**. Att slå
+på dem är Antons beslut. Ingen av dem behöver ett nytt bygge: båda läses vid varje fråga, så
+en ändrad variabel gäller efter tjänstens omstart (som Railway gör när variabeln sparas).
+
+### `SUPPORTATKOMST_KRAVS`: kunden avgör om Snajps personal får öppna arbetsytan
+
+| | |
+|---|---|
+| Var | **Både** `api` och `web`, samma namn och samma värde. Bara den ena ger halva spärren: `web` stoppar kundbesöket, `api` adminytans vägar till kundinnehåll |
+| Värde | `1` är på (`web` godtar också `true`; `api` läser den som pydantic-bool). Utan variabel: av |
+| Av (i dag) | Ingenting nekas. Kunden kan ändå öppna och stänga åtkomsten under Inställningar › Säkerhet och se åtkomstloggen, och texten där säger rakt ut att tillståndet inte krävs ännu |
+| På | Ett kundbesök hos en kund utan gällande åtkomst nekas: Byt kund och Öppna svarar "Kunden har inte tillåtit supportåtkomst", och en öppen flik får 403 `supportatkomst_saknas` vid nästa anrop. Adminytans vägar som läser kundens innehåll (`api/admin.py`: `KUNDINNEHALL`, alltså inkorgen, utkasten, leadsunderlaget, bolagets kedja och kunskapsbasprovet) svarar 403 med samma kod. Kundlistan, förbrukningen, händelserna och paketen berörs inte. Demokontot berörs aldrig |
+
+**Vem som stängs ute:** Snajps personal, från varje kund som inte öppnat åtkomsten. Kunden
+själv märker ingenting.
+
+**Gjort först, i den här ordningen:**
+
+1. Migration 201 är körd i miljön (`python scripts/railway_migrate.py --env <miljö>`, torrkörning
+   först). Utan `supportatkomst_galler` kan frågan inte ställas, och svaret är då nej för varje
+   kund (spärren släpper aldrig igenom det den inte kan läsa).
+2. Varje kund som har ett pågående ärende hos supporten har fått veta att de öppnar åtkomsten
+   under Inställningar › Säkerhet, och de som behöver hjälp har gjort det.
+3. Sätt variabeln på `api` och `web` i samma veva. Pröva med en testkund: utan åtkomst ska
+   Byt kund ge beskedet, med åtkomst ska besöket öppnas och raderna stå i kundens åtkomstlogg.
+
+Tillbaka: ta bort variabeln på båda tjänsterna.
+
+### `SNAJP_ADMIN_KRAVER_TVAFAKTOR`: plattformsadmin måste ha tvåstegsverifiering
+
+| | |
+|---|---|
+| Var | `web` |
+| Värde | Exakt `1` är på. Allt annat (`true`, `ja`, tomt, ingen variabel) är av, så att ett skrivfel inte tyst stänger ute någon |
+| Av (i dag) | Tvåstegsverifieringen är valfri. Den som slagit på den måste ange koden vid inloggningen ändå |
+| På | En plattformsadmin utan aktiv tvåstegsverifiering har ingen adminrätt (`getPlatformAdmin()` svarar null: layouten, API-proxyn och varje admin-åtgärd). Efter inloggningen skickas hen till `/settings/tvafaktor`, som leder till Inställningar › Plattformen › Tvåstegsverifiering, där inrullningen går att göra (`getPlatformAdminUtanTvafaktorkrav`, prövat i `lib/auth/tvafaktor-inrullning.test.ts`) |
+
+**Vem som stängs ute:** varje plattformsadmin utan aktiv tvåstegsverifiering, tills hen rullat
+in. Kunderna berörs inte. **Värst drabbad:** en admin som bara loggar in med Google eller
+Microsoft. Inrullningen kräver lösenordet (`paborjaInrullning`: `kraver_losenord`), så ett
+konto utan lösenord kan inte rulla in och blir utan adminrätt.
+
+**Gjort först:**
+
+1. Varje plattformsadmin har ett lösenord, och har slagit på tvåstegsverifieringen under
+   Inställningar › Plattformen › Tvåstegsverifiering, med återställningskoderna sparade.
+   Kontrollera i databasen att varje rad i `platform_admins` har en aktiv rad i `tvafaktor`.
+2. Ägarrollen vet hur en admin som tappat både telefonen och koderna släpps in igen (`AUTH.md`,
+   raden som tar bort `tvafaktor`-raden).
+3. Sätt variabeln på `web`. Logga in som admin: utan kod ska adminytan inte öppnas.
+
+Tillbaka: ta bort variabeln.
+
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med

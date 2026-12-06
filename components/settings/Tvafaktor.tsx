@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
  * Fyra lägen: av, inrullning (QR-kod, manuell nyckel och en kod ur appen),
  * återställningskoderna (visas EN gång, direkt efter aktiveringen) och på
  * (avstängning kräver en giltig kod). Valfritt: tvånget är Antons beslut och
- * styrs av `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN`.
+ * styrs av flaggan `SNAJP_ADMIN_KRAVER_TVAFAKTOR` (lib/auth/tvafaktor-krypto.ts).
  */
 
 const T = {
