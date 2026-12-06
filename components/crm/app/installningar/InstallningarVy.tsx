@@ -71,11 +71,11 @@ export function InstallningarVy({
   provperiodatgard?: Provperiodatgard;
 }>) {
   const router = useRouter();
-  const { products, addons, isPlatformAdmin, vy, impersonation, arLasare } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, impersonation, arLasare, roll } = useDashboard();
   const post = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === sektion);
   const tillaten = useMemo(
-    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare }),
-    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare]
+    () => post != null && sektionTillaten(post, { products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll }),
+    [post, products, addons, isPlatformAdmin, vy, adminUtanTvafaktorkrav, impersonation, arLasare, roll]
   );
 
   useEffect(() => {

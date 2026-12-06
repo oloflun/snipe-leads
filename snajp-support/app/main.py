@@ -57,6 +57,7 @@ from .api import (
     leads,
     leads_autopilot,
     leads_kampanjer,
+    leads_produkter,
     leads_konversationer,
     leads_massatgard,
     leads_suite,
@@ -485,6 +486,11 @@ app = FastAPI(title="Snajp-Support", version="0.1.0", lifespan=lifespan)
 from .matning import Matning  # noqa: E402
 
 app.add_middleware(Matning)
+# Roller och insyn (planen P11): omfånget nollas runt varje begäran, så att en
+# testklient som kör appen i testets egen uppgift inte bär det vidare.
+from .omfang import OmfangsMiddleware  # noqa: E402
+
+app.add_middleware(OmfangsMiddleware)
 # Ytterst (läggs till sist): id:t ska finnas innan något annat loggar, och
 # sättas på svaret även när ett inre lager svarar. Se app/sparning.py.
 app.add_middleware(Sparning)
@@ -525,6 +531,8 @@ app.include_router(kunskap_v1.router)
 app.include_router(beredskap.router)
 # Inställningar › Mejl och rutan Välj hur ni skickar (P2): /api/mejl.
 app.include_router(mejl.router)
+# Produkter, upplägg och test (planen P6, migration 195). Före leads.router.
+app.include_router(leads_produkter.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
 # Gör till lead: ett ringbolag blir ett Iris-lead på kundens klick (P8, regel 24).

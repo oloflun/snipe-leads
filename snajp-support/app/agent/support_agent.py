@@ -51,6 +51,7 @@ from .step_runner import RunTrace, run_step
 from .support_playbook import SUPPORT_V1
 from .tools import strip_markdown
 from .vision import describe_image
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.support-agent")
 
@@ -1332,7 +1333,7 @@ async def run_support_agent(
         except Exception:  # noqa: BLE001 — en trasig eller hängd klassare får inte fälla ärendet
             return 0.0, 0.0
 
-    klassning = asyncio.create_task(_klassa())
+    klassning = asyncio.create_task(omfang.bakgrund(_klassa()))
     await asyncio.sleep(0)
 
     case_context = (
@@ -2764,12 +2765,12 @@ async def run_support_agent(
         tackta_turer = tidigare_post.tackta_turer if tidigare_post else 0
         if (turantal_nu - tackta_turer) >= arbetsminne.UPPDATERA_MIN_NYA_TURER:
             asyncio.create_task(
-                arbetsminne.uppdatera_arbetsminne(
+                omfang.bakgrund(arbetsminne.uppdatera_arbetsminne(
                     tenant_id,
                     customer["id"],
                     alla_rader=alla_rader_nu,
                     turantal=turantal_nu,
-                )
+                ))
             )
 
     latency_ms = int((time.monotonic() - started) * 1000)

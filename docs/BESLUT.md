@@ -147,6 +147,51 @@ Orkestratörens beslut (Sebbes agent), med skälen:
    som inte rapporterat på en kvart. Skäl: projektregeln 2026-10-10 om förlopp; ett svep som aldrig tar
    slut är inget förlopp.
 
+## 2026-12-06 — Produkten som projekt (P6): produktbeslut och granskningens rättelser (agenten, väntar på Anton)
+
+Planen står i `docs/plan-buddy/p6.md` med alla val (1 till 34) och frågorna som väntar på Anton
+överst. Här står de val som ändrar vad kunden ser eller hur något mäts. Beslutsfattaren är
+byggande agenten, efter granskningen samma dag; Anton kan ändra vart och ett.
+
+**Ett uttryckligt A eller B på ett lead i ett test tar leadet ur testet** (granskningen, M2).
+Valet vid Skapa utkast och Skriv om börjar alltid på produktens upplägg och minns ingenting.
+Resonemanget: ett minnet A gick före produktens test för varje följande lead, så att testet
+tystnade utan att kunden märkte det. Den som ändå väljer A eller B har bett om just den
+omskrivningen; en spärr (409) hade stoppat ett rimligt val, och att låta tråden stå kvar i armen
+hade gett armen mejl skrivna i ett annat upplägg. Panelen säger Tråden lämnar testet före valet.
+Kod: `app/leads/upplagg.py:spara_val`, `storage.byt_trad_upplagg`, `lib/leads/struktur.ts:STANDARDVAL`.
+
+**Automatiska utkast följer produkten** (granskningen, S1). Standardvärdet A i barnjobbet,
+utkastkedjan och autopilotens start är borta. Resonemanget: ett standardvärde som valts för den
+gamla ordningen blev ett uttryckligt val som gick före produktens test för varje inkorgslead.
+
+**Ett möte räknas i testet bara för trådens eget möte och efter trådens första utskick**
+(granskningen, S2). Resonemanget: ett möte som bokades innan mejlet gick ut är inte mejlets, och
+ett möte med ett annat lead är inte trådens. Bara produkttestets mätning räknar `lead_moten`;
+mätningen av erbjudanden och A/B är oförändrad tills Anton svarat (T4 i p6.md).
+
+**En arm med erbjudande kräver ett upplägg som bär delen Erbjudande, och två armar får inte vara
+lika** (granskningen, S3). Resonemanget: annars skriver armarna samma mejl och testet mäter slumpen.
+
+**Erbjudanden visas bara inuti en produkt** (val 18). Resonemanget: produkten är projektet, och ett
+erbjudande hör till det kunden säljer. Sidformen med jämförelsen av A och B står kvar omonterad i
+`Erbjudanden.tsx` tills Anton sagt ja till att ta bort den.
+
+**Vad ni säljer i Iris inställningar är en läsvy** (val 24). Resonemanget: kundens segment är nu
+produkternas tillsammans; ett segment sparat i den gamla formen hade hamnat på den första produkten
+utan att det syntes. Läsvyn länkar till produkterna.
+
+**Automationens sparade A eller B står kvar tills kunden trycker Låt produkten avgöra** (val 25).
+Resonemanget: ett val kunden gjort ska inte byta betydelse i det tysta. Testvyn säger i stället att
+automationens leads skrivs i A eller B och inte räknas i testet, med en länk dit (granskningen, T1).
+
+**Strukturjämförelsen finns inte längre i CRM:et** (val 26). Mätningen av upplägg sker i produktens
+test; jämförelsen av A mot B finns kvar i backenden (`GET /leads/erbjudanden`) och i den äldre
+arbetsytan.
+
+**Visa exempel visar sina fynd och fel på kundens språk** (granskningen, S4). Felet är en kod
+(`tidsgrans`, `leverantor`, `okant`), aldrig felklassens namn, och varje fynd har en engelsk text.
+
 ## 2026-12-05 — P1 Redo att skicka: valen i bygget och rättningarna efter granskningen (agentens val, Antons plan)
 
 Planen 2026-12-04 (P1) säger målet: en kund med bara Leads går från onboarding till första
@@ -375,8 +420,6 @@ webbläsare, kört mot en riktig modell eller en databas.
 (ändpunkterna, taken, flaggan), `app/leads/context_pack.py` och `app/leads/produktkalla.py` (vad Iris får),
 migrationerna 191 och 192, `lib/snajp/skanningsprofiler.ts` (vad knapparna och onboardingen skickar).
 Gränssnittet byggs i nästa steg av en annan agent, efter `docs/plan-buddy/p7.md`.
-
----
 
 ## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
 

@@ -28,6 +28,7 @@ from .schemas import (
     KbSkannaRequest,
     KbStartfelRequest,
 )
+from .. import omfang
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -900,7 +901,7 @@ async def skanna_webbplats(
                 return await _svar_pagar(storage, tenant_id, webbplats)
         job_id = await request.app.state.jobs.create(tenant_id=tenant_id, status="queued")
         uppgift = asyncio.create_task(
-            _kor_skanning(
+            omfang.bakgrund(_kor_skanning(
                 request.app.state,
                 job_id,
                 webbplats,
@@ -914,7 +915,7 @@ async def skanna_webbplats(
                 direkt=direkt,
                 marke=marke,
                 js_tillaten=not demo,
-            )
+            ))
         )
     except BaseException:
         _slapp(tenant_id, marke)

@@ -32,6 +32,7 @@ from ..leads import utkaststatus
 from . import dubbelstart
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.api.kampanjer")
 router = APIRouter()
@@ -245,7 +246,7 @@ async def _skapa_kampanj(request: Request, payload: KampanjRequest, tenant: dict
         "totalt": len(prospekt),
     }
     await _spara_kampanj(storage, tenant_id, kampanj)
-    uppgift = asyncio.create_task(_kor_kampanj(storage, tenant_id, kampanj, prospekt, is_test))
+    uppgift = asyncio.create_task(omfang.bakgrund(_kor_kampanj(storage, tenant_id, kampanj, prospekt, is_test)))
     # Referensen hålls tills uppgiften är klar; annars kan den skräpsamlas mitt i.
     _uppgifter.add(uppgift)
     uppgift.add_done_callback(_uppgifter.discard)

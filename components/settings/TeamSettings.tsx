@@ -22,7 +22,7 @@ export function TeamSettings() {
   const { text } = useLocale();
   const [members, setMembers] = useState<TeamMember[] | null>(null);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("member");
+  const [role, setRole] = useState("saljare");
   const [error, setError] = useState<Localized | null>(null);
   const [message, setMessage] = useState<Localized | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -116,8 +116,10 @@ export function TeamSettings() {
                   {member.role === "owner"
                     ? text({ sv: "Ägare", en: "Owner" })
                     : member.role === "viewer"
-                      ? text({ sv: "Läsbehörighet", en: "Read only" })
-                      : text({ sv: "Medlem", en: "Member" })}
+                      ? text({ sv: "Läsare", en: "Read only" })
+                      : member.role === "saljare"
+                        ? text({ sv: "Säljare", en: "Sales" })
+                        : text({ sv: "Admin", en: "Admin" })}
                   {member.status === "invited" ? text({ sv: " · inbjuden", en: " · invited" }) : null}
                 </span>
                 {member.status === "invited" ? (
@@ -165,11 +167,12 @@ export function TeamSettings() {
               onChange={(event) => setRole(event.target.value)}
               className="h-12 border border-ink/15 bg-paper2/70 px-4 outline-none focus:border-ochre"
             >
-              <option value="member">{text({ sv: "Medlem", en: "Member" })}</option>
-              <option value="owner">{text({ sv: "Ägare", en: "Owner" })}</option>
-              {/* Läsrollen: extern kontakt (t.ex. kundens pilotansvarige) som
-                  följer allt men inte kan ändra något. Spärren är serverside. */}
-              <option value="viewer">{text({ sv: "Läsbehörighet", en: "Read only" })}</option>
+              {/* Rolltabellen (planen P11): ingen bjuds in som ägare. Insynen
+                  väljs i inställningarnas Team; här får säljaren och läsaren
+                  standardinsynen. Spärren är serverside. */}
+              <option value="saljare">{text({ sv: "Säljare", en: "Sales" })}</option>
+              <option value="admin">{text({ sv: "Admin", en: "Admin" })}</option>
+              <option value="viewer">{text({ sv: "Läsare", en: "Read only" })}</option>
             </select>
           </label>
 

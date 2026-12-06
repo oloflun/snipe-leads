@@ -1,3 +1,4 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 import { requireSnajpTenant, SnajpTenantError, svarForTenantfel } from "@/lib/snajp/tenant";
@@ -71,7 +72,7 @@ async function vidarebefordra(
         method: metod,
         headers: {
           "X-API-Key": tenant.apiKey,
-          "X-Snajp-User": tenant.userId,
+          ...omfangsrubriker(tenant),
           ...(inkommandeTyp ? { "Content-Type": inkommandeTyp } : {})
         },
         body: utgaendeKropp,

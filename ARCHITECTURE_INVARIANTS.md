@@ -1023,6 +1023,21 @@ Referens: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
 Test: snajp-support/tests/leads/test_utkastfacit_2026_10_16.py
 Införd: 2026-10-16 · Upphävs endast genom waiver
 
+### INV-LEADS-UPPLAGG-001 — Ett eget mejlupplägg är data i ärendet, och A och B är låsta
+Ett eget upplägg (`leads_upplagg.bas = 'eget'`, planen P6) byggs till ett
+promptblock av `app/leads/upplagg.py:block` ur fält med fasta val. Reglerna är
+vår text. Kundens instruktion och förebild läggs sist, inramade med
+`wrap_untrusted_content`, och blocket går bara in i ärendet (`case_context`)
+för utkaststeget och humanizern, aldrig i en systemprompt. Uppläggets namn
+står aldrig i prompten. A och B bygger inget block ur fälten: de skrivs av
+`erbjudanden.block` och `utkaststruktur.block` med oförändrad text, och ett
+utkast i A eller B får tecken för tecken samma anrop till modellen som före
+uppläggen. Varför: kundens fritext är opålitlig (INV-SEC-009), och nivån i A
+och B är låst av INV-LEADS-UTKAST-002; en kund som bygger ett eget upplägg får
+varken styra reglerna eller flytta A och B.
+Test: snajp-support/tests/agent/test_utkast_upplagg.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
 ### INV-SVAR-001 — En avregistrering spärrar alltid avsändarens adress
 När ett svar på ett utskick klassas som avregistrering, eller som ett andra nej,
 spärrar `app/leads/svar.py:hantera_prospektsvar` mejlets avsändare

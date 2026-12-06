@@ -1,0 +1,232 @@
+-- 196: roller och insyn (planen docs/PLAN-BUDDY-2026-12-04.md, P11; stegspecen
+-- docs/plan-buddy/p11.md).
+--
+-- Rolltabellen (ägare, admin, säljare, läsare) står i app/roller.py och
+-- lib/auth/roller.ts. Lagrade värden i profiles.role och workspace_invites.role:
+-- 'owner', 'admin', 'saljare', 'viewer' (läsaren), och det äldre 'member' som
+-- räknas som admin (fråga 1 till Anton i p11.md). Kolumnerna är text utan
+-- check-villkor, och triggern on_auth_user_created för rollen vidare oförändrad.
+--
+-- 1. prospects.ansvarig_anvandare: användaren (auth.users.id) som leadet hör
+--    till. Sätts av den som startade körningen eller lade till bolaget, och kan
+--    ändras av ägare och admin. En säljare med "bara tilldelade" ser bara sina.
+--    Ingen främmande nyckel mot auth.users: en medlem som lämnar ska inte ta
+--    leadet med sig eller stoppa en radering.
+-- 2. medlemsinsyn: en säljares och läsares insyn, per arbetsyta och adress, så
+--    att den gäller både en inbjudan och en medlem. `produkter` null betyder
+--    alla produkter. Saknas raden har användaren alla produkter, inte bara
+--    tilldelade och ingen körrätt.
+-- 3. current_user_kan_hantera_team(): ägare och admin (och 'member').
+-- 4. Inbjudningarna: ägare och admin får bjuda in och ta bort en obrukad
+--    inbjudan. Ingen bjuder in en ny ägare. Ersätter 032:s ägarpolicyer.
+-- 5. satt_medlemsroll(medlem, roll): byter rollen på en medlem i den egna
+--    arbetsytan. Webbens roll har ingen update-rätt på profiles, så bytet går
+--    genom funktionen, som prövar villkoren i databasen.
+-- 6. satt_medlemsinsyn(medlem, ...) och medlemmarnas_insyn(): insynen för en
+--    medlem, nyckad på medlemmens id. Adressen läses i databasen och lämnar
+--    aldrig auth-schemat: teamlistan visar namnet, inte adressen.
+--
+-- Additiv och idempotent: körs den om rörs ingen befintlig rad.
+
+-- 1. Ansvarig för ett lead.
+alter table public.prospects add column if not exists ansvarig_anvandare uuid;
+create index if not exists prospects_ansvarig_idx
+  on public.prospects (tenant_id, ansvarig_anvandare) where ansvarig_anvandare is not null;
+
+-- 3. Vem som hanterar teamet.
+create or replace function public.current_user_kan_hantera_team()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.profiles
+     where id = nullif(current_setting('app.user_id', true), '')::uuid
+       and role in ('owner', 'admin', 'member')
+  )
+$$;
+
+revoke execute on function public.current_user_kan_hantera_team() from public;
+
+-- 2. Insynen.
+create table if not exists public.medlemsinsyn (
+  workspace_id     uuid not null references public.workspaces(id) on delete cascade,
+  email            text not null check (email = lower(btrim(email)) and length(email) between 3 and 320),
+  produkter        uuid[],
+  bara_tilldelade  boolean not null default false,
+  far_kora_iris    boolean not null default false,
+  updated_by       uuid,
+  updated_at       timestamptz not null default now(),
+  primary key (workspace_id, email),
+  constraint medlemsinsyn_produkter_max check (produkter is null or cardinality(produkter) <= 200)
+);
+
+alter table public.medlemsinsyn enable row level security;
+alter table public.medlemsinsyn force row level security;
+
+-- Läsning: den egna raden (proxyn läser användarens insyn), och hela arbetsytans
+-- för den som hanterar teamet.
+drop policy if exists medlemsinsyn_las on public.medlemsinsyn;
+create policy medlemsinsyn_las on public.medlemsinsyn
+  for select
+  using (
+    workspace_id = public.current_workspace_id()
+    and (
+      public.current_user_kan_hantera_team()
+      or email = (
+        select lower(u.email) from auth.users u
+         where u.id = nullif(current_setting('app.user_id', true), '')::uuid
+      )
+    )
+  );
+
+drop policy if exists medlemsinsyn_skriv on public.medlemsinsyn;
+create policy medlemsinsyn_skriv on public.medlemsinsyn
+  for all
+  using (workspace_id = public.current_workspace_id() and public.current_user_kan_hantera_team())
+  with check (workspace_id = public.current_workspace_id() and public.current_user_kan_hantera_team());
+
+-- 4. Inbjudningarna: ägare och admin, aldrig en ny ägare.
+drop policy if exists workspace_owners_write_invites on public.workspace_invites;
+drop policy if exists workspace_team_write_invites on public.workspace_invites;
+create policy workspace_team_write_invites on public.workspace_invites
+  for insert
+  with check (
+    workspace_id = public.current_workspace_id()
+    and public.current_user_kan_hantera_team()
+    and role in ('admin', 'saljare', 'viewer')
+  );
+
+drop policy if exists workspace_owners_delete_invites on public.workspace_invites;
+drop policy if exists workspace_team_delete_invites on public.workspace_invites;
+create policy workspace_team_delete_invites on public.workspace_invites
+  for delete
+  using (
+    workspace_id = public.current_workspace_id()
+    and public.current_user_kan_hantera_team()
+    and accepted_at is null
+  );
+
+-- 5. Rollbytet. Svarar med en kod som webben visar som mening:
+--    'ok', 'nekad' (anroparen hanterar inte teamet), 'finns_inte' (ingen medlem
+--    i den egna arbetsytan), 'agare' (ägarens roll byts inte), 'sig_sjalv',
+--    'okand_roll'.
+create or replace function public.satt_medlemsroll(medlem uuid, ny_roll text)
+returns text
+language plpgsql
+security definer
+volatile
+set search_path = public, pg_temp
+as $$
+declare
+  anropare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+  arbetsyta uuid;
+  nuvarande text;
+begin
+  if ny_roll is null or ny_roll not in ('admin', 'saljare', 'viewer') then
+    return 'okand_roll';
+  end if;
+  if anropare is null or not public.current_user_kan_hantera_team() then
+    return 'nekad';
+  end if;
+  if medlem = anropare then
+    return 'sig_sjalv';
+  end if;
+  select workspace_id into arbetsyta from public.profiles where id = anropare;
+  select role into nuvarande from public.profiles
+   where id = medlem and workspace_id = arbetsyta;
+  if not found then
+    return 'finns_inte';
+  end if;
+  if nuvarande = 'owner' then
+    return 'agare';
+  end if;
+  update public.profiles set role = ny_roll where id = medlem and workspace_id = arbetsyta;
+  return 'ok';
+end;
+$$;
+
+revoke execute on function public.satt_medlemsroll(uuid, text) from public;
+
+-- 6. Insynen för en medlem. Svarar 'ok', 'nekad', 'finns_inte' eller
+--    'ser_allt' (ägare och admin har alltid hela insynen).
+create or replace function public.satt_medlemsinsyn(
+  medlem uuid, ny_produkter uuid[], ny_bara_tilldelade boolean, ny_far_kora_iris boolean
+)
+returns text
+language plpgsql
+security definer
+volatile
+set search_path = public, pg_temp
+as $$
+declare
+  anropare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+  arbetsyta uuid;
+  medlemsroll text;
+  adress text;
+begin
+  if anropare is null or not public.current_user_kan_hantera_team() then
+    return 'nekad';
+  end if;
+  select workspace_id into arbetsyta from public.profiles where id = anropare;
+  select p.role, lower(btrim(u.email)) into medlemsroll, adress
+    from public.profiles p join auth.users u on u.id = p.id
+   where p.id = medlem and p.workspace_id = arbetsyta;
+  if not found or adress is null or adress = '' then
+    return 'finns_inte';
+  end if;
+  if medlemsroll in ('owner', 'admin', 'member') then
+    return 'ser_allt';
+  end if;
+  insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
+  values (arbetsyta, adress, ny_produkter, coalesce(ny_bara_tilldelade, false), coalesce(ny_far_kora_iris, false), anropare, now())
+  on conflict (workspace_id, email) do update
+     set produkter = excluded.produkter,
+         bara_tilldelade = excluded.bara_tilldelade,
+         far_kora_iris = excluded.far_kora_iris,
+         updated_by = excluded.updated_by,
+         updated_at = now();
+  return 'ok';
+end;
+$$;
+
+revoke execute on function public.satt_medlemsinsyn(uuid, uuid[], boolean, boolean) from public;
+
+-- Medlemmarnas insyn i den egna arbetsytan, per medlems id, för den som
+-- hanterar teamet. Tomt för alla andra.
+create or replace function public.medlemmarnas_insyn()
+returns table (medlem uuid, produkter uuid[], bara_tilldelade boolean, far_kora_iris boolean)
+language sql
+security definer
+stable
+set search_path = public, pg_temp
+as $$
+  select p.id, i.produkter, i.bara_tilldelade, i.far_kora_iris
+    from public.profiles p
+    join auth.users u on u.id = p.id
+    join public.medlemsinsyn i
+      on i.workspace_id = p.workspace_id and i.email = lower(btrim(u.email))
+   where public.current_user_kan_hantera_team()
+     and p.workspace_id = (
+       select workspace_id from public.profiles
+        where id = nullif(current_setting('app.user_id', true), '')::uuid
+     )
+$$;
+
+revoke execute on function public.medlemmarnas_insyn() from public;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'snajp_web') then
+    execute 'grant execute on function public.current_user_kan_hantera_team() to snajp_web';
+    execute 'grant execute on function public.satt_medlemsroll(uuid, text) to snajp_web';
+    execute 'grant execute on function public.satt_medlemsinsyn(uuid, uuid[], boolean, boolean) to snajp_web';
+    execute 'grant execute on function public.medlemmarnas_insyn() to snajp_web';
+    execute 'grant select, insert, update, delete on public.medlemsinsyn to snajp_web';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    execute 'grant execute on function public.current_user_kan_hantera_team() to authenticated';
+  end if;
+end $$;

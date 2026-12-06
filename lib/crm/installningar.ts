@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import type { AddonKey } from "@/lib/addons";
 import type { ProductKey } from "@/lib/routes";
+import { far, type Roll } from "../auth/roller.ts";
 import { plattformsvy } from "./plattformen.ts";
 import { INSTALLNINGSGRUPPER, SEKTIONSALIAS, SEKTIONSDATA, type Sektionsdata } from "./vyregister.ts";
 
@@ -106,6 +107,8 @@ export type Installningslage = {
   arLasare?: boolean;
   /** Arbetsytan skapades som testkund (`useTestlage().testlage?.testkund`). Saknas: ingen testkund. */
   testkund?: boolean;
+  /** Rolltabellens roll i den egna arbetsytan (planen P11). Saknas i kundbesöket, demon och förhandsvisningen. */
+  roll?: Roll;
 };
 
 /**
@@ -116,6 +119,15 @@ export function harSektionensProdukt(sektion: Pick<Sektionsdata, "produkt" | "pr
   if (sektion.produkt && !products.includes(sektion.produkt)) return false;
   if (sektion.produkter && !sektion.produkter.some((p) => products.includes(p))) return false;
   return true;
+}
+
+/**
+ * Rollen i den egna arbetsytan får sektionens handling. Utan handling, eller utan
+ * känd roll (kundbesöket, demon), avgör sektionens övriga villkor.
+ */
+function rollenFar(sektion: Installningssektion, lage: Installningslage): boolean | null {
+  if (!sektion.handling || !lage.roll) return null;
+  return far(lage.roll, sektion.handling);
 }
 
 /**
@@ -131,7 +143,11 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
   // som i dag (IN-009). Att visa Team för kunder är Antons beslut (app-08, Oklarhet 1).
   const vy = lage.isPlatformAdmin ? lage.vy : "kund";
   if (sektion.adminOnly && !plattformsvy({ ...lage, vy })) return false;
-  if (sektion.doldIDemo && vy !== "admin") return false;
+  // Planen P11: Team syns för kundens ägare och admin (rolltabellens `team`), inte bara för
+  // plattformsadmin. Demovyn döljer den som förut.
+  const rollen = rollenFar(sektion, lage);
+  if (rollen === false) return false;
+  if (sektion.doldIDemo && vy !== "admin" && !(rollen === true && lage.vy !== "demo")) return false;
   if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.barTestkund && lage.testkund !== true) return false;
@@ -154,6 +170,7 @@ export function sektionTillaten(sektion: Installningssektion, lage: Installnings
   if (!harSektionensProdukt(sektion, lage.products)) return false;
   if (sektion.tillagg && !lage.addons.includes(sektion.tillagg)) return false;
   if (sektion.doldIDemo && lage.vy === "demo") return false;
+  if (rollenFar(sektion, lage) === false) return false;
   return true;
 }
 

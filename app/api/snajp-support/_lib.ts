@@ -1,3 +1,4 @@
+import type { Omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { getTenant } from "@/lib/tenants";
 import { budgetFor, tidsgransbesked } from "@/lib/snajp/proxybudget";
@@ -165,14 +166,20 @@ function paus(attempt: number): Promise<void> {
  * mellanlagring återanvänder det åt en annan session (kunddemon 2026-11-24,
  * INV-SEC-014). Ett extra skydd: klienterna hämtar redan med no-store.
  */
+/**
+ * `omfang` är användarens rubriker (lib/snajp/omfangsrubriker.ts): användare,
+ * roll och insyn, som backenden tvingar (planen P11). Ett anrop utan dem är
+ * ett maskinanrop utan användare. Ett bart användar-id går inte att skicka:
+ * backenden hade gjort det till en läsare utan insyn.
+ */
 export async function proxyWithApiKey(
   path: string,
   init: RequestInit,
   apiKey: string,
-  userId?: string,
+  omfang?: Omfangsrubriker,
   isDemo?: boolean
 ) {
-  const svar = await vidarebefordraMedNyckel(path, init, apiKey, userId, isDemo);
+  const svar = await vidarebefordraMedNyckel(path, init, apiKey, omfang, isDemo);
   svar.headers.set("Cache-Control", "private, no-store");
   svar.headers.set("Vary", "Cookie");
   return svar;
@@ -182,7 +189,7 @@ async function vidarebefordraMedNyckel(
   path: string,
   init: RequestInit,
   apiKey: string,
-  userId?: string,
+  omfang?: Omfangsrubriker,
   isDemo?: boolean
 ) {
   const metod = String(init.method ?? "GET").toUpperCase();
@@ -220,9 +227,9 @@ async function vidarebefordraMedNyckel(
         headers: {
           "Content-Type": "application/json",
           "X-API-Key": apiKey,
-          // Enbart till timtaket per användare. Sätts efter sessionen, aldrig
-          // från klienten — och backenden kan bara BEGRÄNSA på den, inte höja.
-          ...(userId ? { "X-Snajp-User": userId } : {}),
+          // Användare, roll och insyn (P11). Sätts efter sessionen, aldrig
+          // från klienten, och backenden kan bara BEGRÄNSA på dem, inte höja.
+          ...(omfang ?? {}),
           ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
           ...adminHuvud,
           ...(init.headers ?? {})

@@ -130,7 +130,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
         "content": (
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
-            "utkast till mejl. I Snajp CRM har Leads nio sidor:\n"
+            "utkast till mejl. I Snajp CRM har Leads tio sidor:\n"
             "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
             "senaste fyra veckorna och Möten bokade, där äldre möten som saknar en bekräftad tid står "
             "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
@@ -149,7 +149,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Uppföljningar: bolag som fått mejl utan att svara.\n"
             "• Körningar: varje körning med förlopp och utfall.\n"
             "• Listor: beställda och importerade listor, och er kundlista.\n"
-            "• Kampanjer: utskick till en lista ni redan har, och erbjudandena Iris får använda."
+            "• Produkter: det ni säljer, var produkt med sin målgrupp, sina erbjudanden, sina mejl "
+            "och sina körningar.\n"
+            "• Kampanjer: utskick till en lista ni redan har."
         ),
     },
     {
@@ -160,7 +162,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "yta": "crm",
         "kallor": (f"{_IRIS}/KorIris.tsx", f"{_IRIS}/KorningVy.tsx", f"{_IRIS}/KorningarVy.tsx",
                    f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/StrukturVal.tsx"),
-        "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Mejlens struktur",
+        "etiketter": ("Kör Iris", "Antal leads", "Omfattning", "Research och utkast", "Bara research", "Produkt",
+                      "Iris väljer för varje bolag",
                       "Filtrera", "Egna bolag", "Starta körningen", "Pausa", "Fortsätt körningen", "Avbryt körningen",
                       "Tratten", "Kontaktade", "Bokade möten"),
         "content": (
@@ -168,8 +171,10 @@ PRODUKTHJALP_CRM: list[dict] = [
             "målgrupp, researchar dem och skriver utkast.\n"
             "1. Gå till Leads › Översikt eller Leads › Körningar och tryck Kör Iris.\n"
             "2. Fyll i Antal leads, 1 till 200. Talet räknar leverbara leads, inte bolag som "
-            "prövas. Välj Omfattning: Research och utkast, eller Bara research. Med utkast väljer "
-            "du också Mejlens struktur.\n"
+            "prövas. Välj Omfattning: Research och utkast, eller Bara research. Har ni fler än en "
+            "produkt väljer du också Produkt: en av dem, eller Iris väljer för varje bolag. Mejlen "
+            "skrivs i produktens upplägg, och en körning för en viss produkt letar i produktens "
+            "målgrupp.\n"
             "3. Vill du snäva in just den här körningen trycker du Filtrera. Där kan du också lägga "
             "in Egna bolag. Filtret gäller bara körningen och ändrar inte den sparade målgruppen. "
             "Utan filter letar Iris i den sparade målgruppen.\n"
@@ -329,14 +334,13 @@ PRODUKTHJALP_CRM: list[dict] = [
         ),
     },
     {
-        "title": "Snajp CRM: Kampanjer och erbjudanden",
+        "title": "Snajp CRM: Kampanjer",
         "noder": ("vy:leads/kampanjer",),
         "kontrolltal": "60900fd60932",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_IRIS}/KampanjerVy.tsx", f"{_IRIS}/Erbjudanden.tsx"),
-        "etiketter": ("Ny kampanj", "Kampanjens namn", "Ämnesrad", "Text efter hälsningen", "Skapa kampanj",
-                      "Erbjudanden", "Nytt erbjudande", "Mejlets form", "Lägg till erbjudandet"),
+        "kallor": (f"{_IRIS}/KampanjerVy.tsx",),
+        "etiketter": ("Ny kampanj", "Kampanjens namn", "Ämnesrad", "Text efter hälsningen", "Skapa kampanj"),
         "content": (
             "Leads › Kampanjer är ett utskick till en lista ni redan har.\n"
             "1. Tryck Ny kampanj.\n"
@@ -347,14 +351,55 @@ PRODUKTHJALP_CRM: list[dict] = [
             "och sedan er text, utan research. Högst 1 000 mottagare. Bolag utan mejladress, "
             "dubbletter och bolag som redan har ett utkast som väntar hoppas över. Utkasten hamnar "
             "i granskningen under Leads › Utkast, och inget skickas förrän ni godkänt dem.\n"
-            "Erbjudanden, på samma sida, är de erbjudanden Iris får använda i mejlen. Iris fördelar "
-            "de påslagna erbjudandena mellan bolagen efter vikten och mäter vad som ger svar. "
-            "Erbjudandet styr hela mejlet, och mejlet lovar bara det som står i villkoren. "
-            "Ändringar gäller nya utkast. Tryck Nytt erbjudande, ge det ett namn, välj Mejlets "
-            "form och vikten och skriv ett villkor per produkt. Ett tomt fält betyder att "
-            "erbjudandet inte används för den produkten. Tryck Lägg till erbjudandet. Ett "
-            "erbjudande kallas ledande först när skillnaden håller statistiskt, tidigast efter 30 "
-            "skickade."
+            "Erbjudandena Iris får använda i mejlen står per produkt, under Leads › Produkter, "
+            "fliken Erbjudanden."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Produkter, målgrupp, erbjudanden, mejl och test",
+        "noder": ("vy:leads/produkter",),
+        "kontrolltal": "cef3b722adf5",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/ProdukterVy.tsx", f"{_IRIS}/ProduktVy.tsx", f"{_IRIS}/ProduktMejl.tsx",
+                   f"{_IRIS}/Erbjudanden.tsx", "lib/crm/iris/produkter.ts"),
+        "etiketter": ("Lägg till produkt", "Spara produkten", "Målgrupp", "Lägg till segment", "Spara målgruppen",
+                      "Erbjudanden", "Nytt erbjudande", "Mejlets form", "Lägg till erbjudandet",
+                      "Mejl", "Nytt upplägg", "Gör till standard", "Visa exempel", "Starta ett test", "Avsluta testet",
+                      "Kör Iris för produkten", "Ta tillbaka produkten"),
+        "content": (
+            "Under Leads › Produkter står det ni säljer, en produkt i taget. Har ni en enda "
+            "produkt öppnas den direkt. Tryck Lägg till produkt för en ny, med namnet och nyttan "
+            "för kunden. En produkt har fem flikar:\n"
+            "• Översikt: namnet, nyttan, det Iris ska veta om produkten och upp till fem länkar. "
+            "Tryck Spara produkten. Här står också vilket mejlupplägg som skriver mejlen just nu.\n"
+            "• Målgrupp: branscherna produkten säljs till, i den ordning de passar bäst, och om den "
+            "säljs till offentlig sektor och skolor. Tryck Lägg till segment och sedan Spara "
+            "målgruppen. När Iris körs för produkten blir segmenten körningens branscher.\n"
+            "• Erbjudanden: de erbjudanden Iris får använda i produktens mejl. Iris fördelar de "
+            "påslagna erbjudandena mellan bolagen efter vikten och mäter vad som ger svar. "
+            "Erbjudandet styr hela mejlet, och mejlet lovar bara det som står i villkoren. Tryck "
+            "Nytt erbjudande, ge det ett namn, välj Mejlets form och vikten och skriv villkoren. "
+            "Tryck Lägg till erbjudandet. Ett erbjudande kallas ledande först när skillnaden "
+            "håller statistiskt, tidigast efter 30 skickade.\n"
+            "• Mejl: uppläggen, alltså hur mejlen är byggda. A är Snajps utförliga mejl och B "
+            "Snajps korta. De två är låsta. Tryck Nytt upplägg för att bygga ett eget av fälten: "
+            "längd, öppning, delarna i ordning, avslut, ämnesrad, en egen instruktion och ett mejl "
+            "att ta efter tonen i. Gör till standard väljer upplägget som skriver nya utkast. Visa "
+            "exempel skriver ett prov i det sparade upplägget mot ett bolag ur era senaste "
+            "körningar. Inget köas och inget skickas, och provet står kvar om du laddar om sidan. "
+            "Starta ett test prövar två till fyra upplägg mot varandra, gärna med var sitt "
+            "erbjudande: nya leads för produkten fördelas mellan dem efter vikten. Ett upplägg "
+            "kallas ledande först när skillnaden håller statistiskt, tidigast efter 30 skickade "
+            "per upplägg. Ett upplägg som ingår i ett test går inte att ändra förrän du trycker "
+            "Avsluta testet. När du skapar eller skriver om ett utkast börjar valet alltid på "
+            "produktens upplägg. Väljer du A eller B för ett lead som står i testet lämnar leadet "
+            "testet och räknas inte i det.\n"
+            "• Körningar: körningarna som beställts för produkten. Kör Iris för produkten startar "
+            "en körning i produktens målgrupp, och mejlen skrivs om just den produkten.\n"
+            "Ändringar gäller nya utkast. En arkiverad produkt används inte i nya körningar och "
+            "avslutar sitt test. Den står under Arkiverade, och Ta tillbaka produkten gör den "
+            "aktiv igen."
         ),
     },
     {
@@ -391,7 +436,7 @@ PRODUKTHJALP_CRM: list[dict] = [
         "etiketter": ("Iris inställningar", "Målgrupp och automation", "Profil och målgrupp", "Vad ni säljer",
                       "Automation", "Överlämning", "Utskick", "Önskemål", "Spara målgruppen",
                       "Hur långt agenterna får gå", "Bara utkast", "Första kontakten", "Till bokat möte",
-                      "Produkter och målsegment", "Lägg till produkt", "Spara produkter och målsegment",
+                      "Produkter och målgrupp", "Till produkterna", "Låt produkten avgöra",
                       "Förhandsgranska", "Mötena", "Vem håller mötena", "Mötets längd", "Mötesdagar", "Förvald form"),
         "content": (
             "Iris inställningar nås på tre sätt: i menyn under ert företagsnamn överst i "
@@ -403,10 +448,13 @@ PRODUKTHJALP_CRM: list[dict] = [
             "står också Hur långt agenterna får gå: Bara utkast, Första kontakten eller Till bokat "
             "möte. Med Bara utkast skickas ingenting förrän du godkänt det. Med Första kontakten "
             "skickar agenten första mejlet själv, och uppföljningarna väntar på dig.\n"
-            "• Vad ni säljer: Produkter och målsegment. Tryck Lägg till produkt, fyll i produkten "
-            "och tryck Spara produkter och målsegment. Ändringen gäller från nästa körning.\n"
+            "• Vad ni säljer: Produkter och målgrupp visar era produkter med var sin målgrupp. "
+            "Produkterna, målgrupperna och erbjudandena ändrar ni under Leads › Produkter: tryck "
+            "Till produkterna.\n"
             "• Automation: autopiloten, förbedömningen, och om utkast och uppföljningar ska skrivas "
-            "automatiskt för varje typ av lead.\n"
+            "automatiskt för varje typ av lead. Mejlen i automatiska körningar skrivs i varje "
+            "produkts upplägg. Har ni valt A eller B här tidigare gäller det valet tills ni trycker "
+            "Låt produkten avgöra, och de leaden räknas inte i produktens test.\n"
             "• Överlämning: när Iris lämnar över till dig, till exempel vid ett svar om pris och "
             "budget. Här står också Mötena: Vem håller mötena (den valda, annars arbetsytans ägare), "
             "Mötets längd, Mötesdagar, de tidigaste och senaste tiderna och Förvald form. Iris "

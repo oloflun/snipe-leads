@@ -126,6 +126,20 @@ kundens och ändamålet kundens försäljning.
 Kunden är ansvarig, vi är biträde. **Avsändaridentiteten i varje utskick är
 kundens** — se de sex spärrarna i `snajp-support/app/leads/send_guard.py`.
 
+Produkterna och mejluppläggen (migration 195, planen P6) är kundens egna
+beskrivningar och bär ingen personuppgift som fält: `leads_produkter`
+(namn, nytta, instruktion, länkar, målgrupp), `leads_upplagg` (fasta val,
+kundens instruktion och förebild, provutkastet i `exempel`) och
+`leads_tester` (armar och vikter). Två fält är **fritext där en
+personuppgift kan stå**: uppläggets förebild (ett mejl kunden klistrar in som
+tonexempel, högst 1 500 tecken) och provutkastet i `exempel`, som skrivs till
+ett bolag ur kundens senaste körning och då kan bära kontaktpersonens namn.
+Gränssnittet ber kunden ta bort namn och kontaktuppgifter till andra personer
+ur förebilden; den gallras inte särskilt. Båda går till Vertex AI som vilket
+utkast som helst och raderas med kunden. Leadets produkt och trådens
+upplägg och testarm står i `prospects.produkt_id` och
+`outreach_threads.upplagg_id`, `test_id`, `test_arm`.
+
 ### B3. Bokföringsagenten
 
 | | |

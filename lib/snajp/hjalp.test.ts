@@ -453,7 +453,9 @@ test("ägarkontrollen: rätt användare får sitt jobb, annan användare och man
   assert.equal(egen.status, 200);
   assert.equal(senasteAnrop()?.path, `/api/jobs/${JOBB}`);
   assert.equal(senasteAnrop()?.key, "hjalpnyckel");
-  assert.equal(senasteAnrop()?.user, ID.userId);
+  // Användaren som säljare i hjälpens arbetsyta, utan insynsrubrik (planen P11):
+  // hjälpen ger aldrig ägarens rätt i Snajps egen kund.
+  assert.deepEqual(senasteAnrop()?.user, { "X-Snajp-User": ID.userId, "X-Snajp-Roll": "saljare" });
 
   // En annan kund med Adas token: 404, och backenden nås aldrig.
   g.__context = sessionFor(ANNAN);

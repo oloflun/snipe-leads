@@ -44,7 +44,7 @@ export type Automation = {
   per_typ: Record<LeadTyp, PerTyp>;
   jev_bortval: boolean;
   autopilot: { pa: boolean; leads_per_dag: number };
-  struktur: "a" | "b";
+  struktur: "produkt" | "a" | "b";
 };
 export type CrmSynk = { leverantor: "hubspot" | "pipedrive" | null; integration_id: string | null };
 
@@ -134,7 +134,7 @@ export type Konfigandring = Partial<{
   autonomy: Autonomi;
   icp: Partial<Icp>;
   eskalering: Partial<Eskalering>;
-  automation: Partial<{ per_typ: Partial<Record<LeadTyp, Partial<PerTyp>>>; jev_bortval: boolean; autopilot: Partial<Automation["autopilot"]>; struktur: "a" | "b" }>;
+  automation: Partial<{ per_typ: Partial<Record<LeadTyp, Partial<PerTyp>>>; jev_bortval: boolean; autopilot: Partial<Automation["autopilot"]>; struktur: "produkt" | "a" | "b" }>;
   crm_synk: CrmSynk;
   signatur: Signaturfalt & { aktiv: boolean };
   produkter: Produkt[];

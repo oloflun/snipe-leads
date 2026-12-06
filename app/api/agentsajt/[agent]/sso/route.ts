@@ -19,6 +19,11 @@ import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
 
 export const runtime = "nodejs";
 
+/** Rollerna som får biljetten till en agentsajt. */
+function agentsajtensRoll(roll: string): boolean {
+  return roll === "agare" || roll === "admin";
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ agent: string }> }
@@ -39,11 +44,12 @@ export async function GET(
   if (hemlighet && backend) {
     try {
       const tenant = await requireSnajpTenant();
-      // Läsrollen stannar i huvudappen: support-webb-portalen har ingen
-      // rollmodell (en biljett ger full redigeringsrätt där), så en viewer
-      // som fick biljetten hade kunnat skriva bakvägen. Journalen och
-      // inkorgen finns i huvudappens läsytor.
-      if (tenant.roll === "viewer") {
+      // Bara ägare och admin får biljetten: support-webb-portalen har ingen
+      // rollmodell (en biljett ger full redigeringsrätt och hela kundens
+      // data där), så en läsare hade kunnat skriva bakvägen och en säljare
+      // hade sett mer än sin insyn (planen P11). Journalen och inkorgen
+      // finns i huvudappens ytor, som följer rollen.
+      if (!agentsajtensRoll(tenant.omfang.roll)) {
         return NextResponse.json({ error: "Hittades inte." }, { status: 404 });
       }
       const biljett = skapaBokforingsBiljett(

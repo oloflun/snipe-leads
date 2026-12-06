@@ -44,6 +44,8 @@ UNDANTAG = {
     "agent_skill_packs.playbook_name": "Playbookens namn.",
     "agent_skill_files.namespace": "Skillkatalogens namnrymd.",
     "offers.name": "Erbjudandets namn.",
+    "leads_produkter.namn": "Produktens namn (migration 195).",
+    "leads_upplagg.namn": "Mejluppläggets namn (migration 195).",
     "ss_integrations.namn": "Integrationens namn.",
     "ss_integrations.hemlighetsnamn": "Namn på krypterade nycklar, inte värden.",
     "ss_channel_connections.namn": "Kanalanslutningens namn.",

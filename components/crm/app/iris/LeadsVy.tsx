@@ -444,10 +444,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const personligaStopp = stopparPersonliga(beredskap);
   const [bekraftas, setBekraftas] = useState<Bekraftas | null>(null);
   const [flyttaProv, setFlyttaProv] = useState(false);
-  const [struktur, setStruktur] = useState<"a" | "b">("a");
-  useEffect(() => {
-    void import("@/lib/leads/struktur").then((m) => setStruktur(m.lasStruktur()));
-  }, []);
+  // Börjar alltid på produktens upplägg och minns inte mellan sessioner (granskningen av P6, M2).
+  const [struktur, setStruktur] = useState<"produkt" | "a" | "b">("produkt");
 
   const valt = useMemo(() => urval.filter((p) => valda.has(p.id)), [urval, valda]);
 
@@ -1155,16 +1153,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       </div>
     ) : null;
 
-  // Utkastets struktur, A eller B, vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074). Minns per webbläsare.
-  const strukturval = (
-    <StrukturVal
-      value={struktur}
-      onChange={(v) => {
-        setStruktur(v);
-        void import("@/lib/leads/struktur").then((m) => m.sparaStruktur(v));
-      }}
-    />
-  );
+  // Utkastets upplägg vid varje Skapa utkast, Skapa om och Bearbeta om (LR-074, planen P6): produktens som
+  // standard, A eller B uttryckligen. Några av de valda kan stå i ett test, och ett uttryckligt val tar dem ur det.
+  const strukturval = <StrukturVal value={struktur} onChange={setStruktur} iTest="kanske" />;
 
   // ---- Bekräftelsen (LR-057) ---------------------------------------------------------
   const bekr = (() => {

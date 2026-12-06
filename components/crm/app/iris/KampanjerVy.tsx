@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, CircleCheck, CircleSlash, FilePen, Hash, Megaphone, MessageSquareReply, Plus, SearchX, Send, Tag, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -24,10 +24,10 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
-import { ErbjudandenSida } from "@/components/crm/app/iris/Erbjudanden";
-import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, Vyval, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
 import { unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
+import { adress } from "@/lib/crm/adress";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -49,13 +49,6 @@ import {
 } from "@/lib/crm/iris/kampanjer";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
-
-/** Sidans två vyer, i adressen som `?vy=` (Kampanjer = ingen parameter). */
-export type Kampanjvy = "kampanjer" | "erbjudanden";
-const VYNAMN: Record<Kampanjvy, Localized> = {
-  kampanjer: { sv: "Kampanjer", en: "Campaigns" },
-  erbjudanden: { sv: "Erbjudanden", en: "Offers" }
-};
 
 /** Kampanjernas förlopp hämtas om så här ofta medan någon köar utkast eller ett utskick går (LU-161, som dagens vy). */
 const POLL_MS = 4000;
@@ -139,7 +132,8 @@ const hoppadeText = (hoppade: Record<string, number> | undefined, tal: (n: numbe
 
 /**
  * Iris › Kampanjer (steg 4.10, LU-160 till LU-162): massutskick till en lista
- * kunden redan har, och vyn Erbjudanden (`?vy=erbjudanden`, `Erbjudanden.tsx`).
+ * kunden redan har. Vyn Erbjudanden (`?vy=erbjudanden`) flyttade till produkternas
+ * flik Erbjudanden i planen P6; en gammal länk leds dit.
  * Beteendet följer dagens `components/leads/Kampanjer.tsx`; formen är
  * verktygslådans: sidhuvud med Ny kampanj, vyrad, tabell (rader på telefon),
  * räknefot, kampanjens panel (`?kampanj=<id>`) och dialogen i BolagFormulars form.
@@ -180,13 +174,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       : skickaRatt;
 
   // ---- Vyn i adressen -------------------------------------------------------------------
-  const adressensVy = params?.get("vy") === "erbjudanden" ? "erbjudanden" : "kampanjer";
-  const [vy, setVyState] = useState<Kampanjvy>(adressensVy);
-  useEffect(() => setVyState(adressensVy), [adressensVy]);
-  const setVy = (v: Kampanjvy) => {
-    setVyState(v);
-    skrivAdress({ vy: v === "kampanjer" ? null : v, kampanj: null, erbjudande: null });
-  };
+  // Erbjudandena står under Leads › Produkter sedan planen P6: en gammal länk dit byter adress.
+  const router = useRouter();
+  const tillErbjudandena = params?.get("vy") === "erbjudanden";
+  useEffect(() => {
+    if (tillErbjudandena) router.replace(`${adress(bas, "leads/produkter")}?flik=erbjudanden`);
+  }, [tillErbjudandena, router, bas]);
 
   // ---- Kampanjerna --------------------------------------------------------------------------
   const [data, setData] = useState<Kampanjsvar | null>(null);
@@ -428,27 +421,6 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [utfall]);
 
-  const vyvalet = smal ? (
-    <Selector
-      label={text({ sv: "Vy", en: "View" })}
-      isLabelHidden
-      variant="secondary"
-      size="md"
-      value={vy}
-      onChange={(v) => v && setVy(v as Kampanjvy)}
-      options={(["kampanjer", "erbjudanden"] as const).map((v) => ({ value: v, label: text(VYNAMN[v]) }))}
-    />
-  ) : (
-    <Vyval
-      value={vy}
-      onChange={setVy}
-      label={text({ sv: "Vy", en: "View" })}
-      val={(["kampanjer", "erbjudanden"] as const).map((v) => ({ v, namn: text(VYNAMN[v]), antal: v === "kampanjer" && data ? tal(data.kampanjer.length) : undefined }))}
-    />
-  );
-
-  // Sidhuvudet räknar kampanjerna i båda vyerna.
-  if (vy === "erbjudanden") return <ErbjudandenSida vyval={vyvalet} antal={data ? tal(data.kampanjer.length) : undefined} bas={bas} />;
 
   // ---- Raden ---------------------------------------------------------------------------------------
   const statusEtikett = (k: Kampanj) => {
@@ -581,7 +553,6 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
         rubrik={text({ sv: "Kampanjer", en: "Campaigns" })}
         antal={data ? tal(data.kampanjer.length) : undefined}
         atgarder={nyKnapp("primary")}
-        vyrad={vyvalet}
         vyradHoger={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
             <div className="w-full min-w-0 sm:w-[220px] sm:flex-none">

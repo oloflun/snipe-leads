@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import HTTPException
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.bakgrund")
 
@@ -103,7 +104,7 @@ async def starta(
             if _pagaende.get(nyckel) == job_id:
                 _pagaende.pop(nyckel, None)
 
-    uppgift = asyncio.create_task(_kor())
+    uppgift = asyncio.create_task(omfang.bakgrund(_kor()))
     _uppgifter.add(uppgift)
     uppgift.add_done_callback(_uppgifter.discard)
     return job_id, False

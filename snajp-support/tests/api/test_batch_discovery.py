@@ -322,10 +322,10 @@ async def test_strukturvalet_vid_kor_iris_nar_varje_barnjobb(live_llm, monkeypat
                     },
                 )
                 assert svar.status_code == 202, svar.text
-                assert svar.json()["struktur"] == (struktur or "a")
+                assert svar.json()["struktur"] == struktur
                 klart = await _vanta_jobb(client, svar.json()["jobs"][0]["job_id"])
                 assert klart["status"] == "completed", klart
                 await asyncio.sleep(0.05)
             ogiltig = await client.post("/api/leads/runs/batch", headers=DEMO, json={"limit": 1, "struktur": "c"})
             assert ogiltig.status_code == 422
-    assert sedda == ["b", "a"]
+    assert sedda == ["b", None]

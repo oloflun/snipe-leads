@@ -56,6 +56,7 @@ from typing import Any
 from . import felrapport
 from .config import get_settings
 from .notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
+from . import omfang
 
 logger = logging.getLogger("snajp-support.demoforfragan")
 
@@ -193,7 +194,7 @@ async def _rapportera_fel(storage: Any, feltyp: str, referens: str | None = None
 
 
 def _i_bakgrunden(koroutin) -> None:
-    uppgift = asyncio.create_task(koroutin)
+    uppgift = asyncio.create_task(omfang.bakgrund(koroutin))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)
 

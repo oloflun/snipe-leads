@@ -140,6 +140,7 @@ TABELLER = [
     ("lead_list_items", "contact_email", "Listrad (sökt, kombinerad, importerad eller från CRM)."),
     ("ss_avregistreringslankar", "email", "Avregistreringslänk."),
     ("workspace_invites", "email", "Inbjudan till en arbetsyta som aldrig accepterades."),
+    ("medlemsinsyn", "email", "Insyn för en medlem eller inbjudan (produkter, bara tilldelade, körrätt)."),
     ("saljlista", "kontaktmail", "Säljlistan (kontaktperson, nummer, anteckningar)."),
     ("demo_requests", "epost", "Demoförfrågan från webbplatsen."),
     ("ss_customer_contacts", "mejl", "Kontaktperson hos en kund i kundregistret."),
@@ -276,6 +277,8 @@ FRITEXT = [
     ("demo_requests", "meddelande"),
     ("leads_sidcache", "innehall"),
     ("prompt_lager", "text"),
+    # Mejluppläggen (195): kundens egen instruktion och förebild, och provutkastets text.
+    ("leads_upplagg", "concat_ws(' ', falt::text, exempel::text)"),
     # Snajp CRM (160): kundens egna fält, och fältvärden som synken inte kunde tolka.
     ("crm_bolag", "extra::text"),
     ("crm_personer", "extra::text"),

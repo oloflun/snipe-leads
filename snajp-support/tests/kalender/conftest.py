@@ -46,6 +46,7 @@ class Kund:
         huvuden = {"X-API-Key": self.nyckel}
         if user_id:
             huvuden["X-Snajp-User"] = user_id
+            huvuden["X-Snajp-Roll"] = "agare"  # webbens proxy skickar rollen (P11)
         return AsyncClient(transport=ASGITransport(app=self.app), base_url="http://test", headers=huvuden)
 
 

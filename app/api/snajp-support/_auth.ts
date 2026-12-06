@@ -1,3 +1,4 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
 import { medTestflagga } from "@/lib/crm/testflagga";
@@ -21,6 +22,14 @@ export const IDENTITET_HUVUD = "X-Snajp-Identitet";
  */
 export const UTSKICK_VAGAR =
   /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
+
+/**
+ * Läsningar som annars skriver (granskningen av P6): GET /api/leads/produkter
+ * flyttar kundens gamla produktlista till tabellen. En läsning som kunden inte
+ * gör själv (kundbesök, läsrollen) får `is_test`, och backenden flyttar då
+ * inget. Bara de här vägarna: `is_test` på en annan GET gömmer skarpa rader.
+ */
+export const LASNING_UTAN_FLYTT = /^\/api\/leads\/produkter(\?|$)/;
 
 /**
  * Varje svar bär identiteten, även felsvaren: en utgången session svarar 401,
@@ -119,7 +128,16 @@ async function vidarebefordra(path: string, init: RequestInit) {
       }
     }
 
-    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, tenant.userId, tenant.isDemo);
+    if (
+      !arSkrivning &&
+      (tenant.impersonerar || tenant.roll === LASROLL) &&
+      LASNING_UTAN_FLYTT.test(backendPath) &&
+      !backendPath.includes("is_test=")
+    ) {
+      backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
+    }
+
+    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, omfangsrubriker(tenant), tenant.isDemo);
   } catch (error) {
     if (error instanceof SnajpTenantError) {
       // `kod` går med, så att gränssnittet kan skilja "inte aktiverad ännu"

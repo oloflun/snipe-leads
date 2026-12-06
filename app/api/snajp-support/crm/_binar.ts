@@ -1,3 +1,4 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
 import { SnajpTenantError, snajpIdentitet, svarForTenantfel, type SnajpTenant } from "@/lib/snajp/tenant";
@@ -50,7 +51,7 @@ export async function vidarebefordraBilaga(request: NextRequest, tenant: SnajpTe
       method: metod,
       headers: {
         "X-API-Key": tenant.apiKey,
-        "X-Snajp-User": tenant.userId,
+        ...omfangsrubriker(tenant),
         ...(tenant.isDemo ? { "X-Snajp-Demo": "true" } : {}),
         ...(metod === "POST" && typ ? { "Content-Type": typ } : {}),
         ...(idempotens ? { "Idempotency-Key": idempotens } : {})

@@ -47,6 +47,7 @@ from typing import Any
 
 from .config import get_settings
 from .notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
+from . import omfang
 
 logger = logging.getLogger("snajp-support.felrapport")
 
@@ -227,7 +228,7 @@ async def rapportera(
         arende = await storage.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
         _nya.append(nu)
         _sedda[gjorde] = (nu, arende["nummer"])
-        uppgift = asyncio.create_task(_mejla(arende["nummer"], arende["id"], gjorde))
+        uppgift = asyncio.create_task(omfang.bakgrund(_mejla(arende["nummer"], arende["id"], gjorde)))
         _pagaende.add(uppgift)
         uppgift.add_done_callback(_pagaende.discard)
         return arende["nummer"]
@@ -240,7 +241,7 @@ def rapportera_i_bakgrunden(storage: Any, **falt: Any) -> None:
     """Som `rapportera`, utan att svaret väntar på den. Referensen håller
     uppgiften vid liv (asyncio.create_task är svag)."""
     try:
-        uppgift = asyncio.create_task(rapportera(storage, **falt))
+        uppgift = asyncio.create_task(omfang.bakgrund(rapportera(storage, **falt)))
     except RuntimeError:  # ingen händelseloop: inget att rapportera ifrån
         return
     _pagaende.add(uppgift)

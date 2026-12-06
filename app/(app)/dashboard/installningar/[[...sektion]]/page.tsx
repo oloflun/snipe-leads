@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
+import { far } from "@/lib/auth/roller";
 import { APPENS_BAS } from "@/lib/crm/adress";
 import { FORSTA_SEKTION, harSektionensProdukt, sektionForVag, sektionsalias, sektionsvag } from "@/lib/crm/installningar";
 import { plattformsvy } from "@/lib/crm/plattformen";
@@ -69,6 +70,9 @@ export default async function Page({
   if (sektion.tillagg && !state.addons.includes(sektion.tillagg)) notFound();
   // Team listar arbetsytans riktiga medlemsadresser och visas aldrig i demovyn (IN-009).
   if (sektion.doldIDemo && state.vy === "demo") notFound();
+  // Planen P11: en sektion som hör till en handling i rolltabellen (Team) öppnas bara
+  // när rollen i den egna arbetsytan får den. Serveråtgärderna prövar samma sak.
+  if (sektion.handling && state.roll && !far(state.roll, sektion.handling)) notFound();
 
   return <InstallningarVy sektion={sektion.nyckel} adminUtanTvafaktorkrav={adminUtanTvafaktorkrav} />;
 }
