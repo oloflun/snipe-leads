@@ -57,6 +57,8 @@ const REGISTER: Record<string, string> = {
     "Det publika CRM-API:t: anroparens egen nyckel går vidare oförändrad, och backenden prövar nyckelns omfång och rollen (INV-SEC-020).",
   "app/api/email-studio/route.ts:POST":
     "Skriver om en text i modellen och svarar med den. Sparar inget i arbetsytan.",
+  "app/api/avregistrera/[kod]/route.ts:POST":
+    "Avregistreringen med ett klick (RFC 8058): mottagaren har inget konto och ingen roll, koden i adressen avgör vilken adress som spärras.",
   "app/api/felrapport/route.ts:POST": "Felrapporten till Snajp: rör ingen kunddata och ingen inställning.",
   "app/api/snajp-support/chat/route.ts:POST":
     "Den publika supportchatten på kundens sajt: besökaren har ingen roll, kunden avgörs av kantproxyn.",
