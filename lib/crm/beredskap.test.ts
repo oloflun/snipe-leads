@@ -350,3 +350,27 @@ test("ett fel vid sitt fält upprepas inte vid knappen", () => {
   assert.match(kort, /faltAttRatta\(Object\.keys\(fel\)\.length\)/);
   assert.doesNotMatch(kort, /Ett fält behöver rättas/);
 });
+
+// Bildfynd B4 (granskningen av P2 2026-12-05): användaren tryckte Godkänn och
+// skicka i kampanjens panel, och stoppet ritades i listan bakom panelen,
+// avklippt. Utfallet visas där användaren startade det: i panelens fot,
+// ovanför knapparna, som konversationen gör.
+test("kampanjens stopp står i panelen när panelen är öppen, inte i listan bakom", () => {
+  const vy = readFileSync(new URL("../../components/crm/app/iris/KampanjerVy.tsx", import.meta.url), "utf8");
+  const skicka = vy.slice(vy.indexOf("async function skickaKampanjen"), vy.indexOf("function stoppIPanel"));
+  assert.match(skicka, /stoppIPanel\(id, /, "startfelet går inte till panelen");
+  assert.doesNotMatch(skicka, /\bsag\(\{ fel: true/, "startfelet ritas fortfarande i listan");
+  const panel = vy.slice(vy.indexOf("function KampanjPanel("));
+  const fot = panel.slice(panel.indexOf("footer={"));
+  assert.match(fot, /data-kampanjstopp/);
+  assert.ok(fot.indexOf("data-kampanjstopp") < fot.indexOf("<HStack"), "stoppet står inte ovanför knapparna");
+  assert.match(fot, /<Kravlankar lankar=\{stopp\.lankar\} \/>/);
+});
+
+// B4, andra halvan: utkastlistans felrad (från en åtgärd på flera markerade)
+// ritades avklippt bakom den öppna utkastpanelen, där kravet redan står. Raden
+// döljs medan panelen är öppen och kommer tillbaka när den stängs.
+test("utkastlistans felrad ritas inte bakom den öppna utkastpanelen", () => {
+  const vy = readFileSync(new URL("../../components/crm/app/iris/UtkastVy.tsx", import.meta.url), "utf8");
+  assert.match(vy, /\{besked && !oppen \? \(/);
+});

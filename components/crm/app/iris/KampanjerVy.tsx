@@ -292,8 +292,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   };
   const stang = () => {
     setOppenId(null);
+    setPanelstopp(null);
     skrivAdress({ kampanj: null });
   };
+  // Ett stopp när utskicket startas från panelen står i panelens fot, där knappen
+  // trycktes, inte i listan bakom panelen (bildfynd B4, granskningen av P2).
+  const [panelstopp, setPanelstopp] = useState<Panelstopp | null>(null);
 
   // ---- Ny kampanj --------------------------------------------------------------------------------
   const [ny, setNy] = useState(false);
@@ -372,6 +376,7 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
     const { id, namn } = bekrafta;
     setBekrafta(null);
     setUtskick((u) => ({ ...u, [id]: null }));
+    setPanelstopp(null);
     stangUtfall(id);
     // Knappen som öppnade bekräftelsen är upptagen nu: fokus till förloppet i panelen.
     window.setTimeout(() => document.getElementById(FORLOPP_ID)?.focus({ preventScroll: true }), 60);
@@ -382,8 +387,15 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
     } catch (e) {
       setUtskick((u) => utan(u, id));
       // Stoppat före start (409 `krav`: mejlvalet är inte gjort): kravet följer med felet.
-      sag({ fel: true, text: felText(e, text), lankar: unikaKravlankar([kravlankFor(e instanceof IrisFel ? e.krav : null)]) });
+      stoppIPanel(id, { text: felText(e, text), lankar: unikaKravlankar([kravlankFor(e instanceof IrisFel ? e.krav : null)]) });
     }
+  }
+  // Panelen är öppen för kampanjen: stoppet står där. Annars i listan, som förut.
+  function stoppIPanel(id: string, b: { text: string; lankar?: Kravlank[] }) {
+    if (oppenId === id) {
+      setPanelstopp({ id, ...b });
+      setStatusbesked(b.text);
+    } else sag({ fel: true, ...b });
   }
 
   // Ett nytt utfall sägs upp i statusregionen; bannern står kvar tills den stängs.
@@ -702,6 +714,8 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
         skicka={skicka}
         skickar={oppenId != null && oppenId in utskick}
         forlopp={oppenId != null ? (utskick[oppenId] ?? null) : null}
+        stopp={panelstopp && panelstopp.id === oppenId ? panelstopp : null}
+        stangStopp={() => setPanelstopp(null)}
         stang={stang}
         oppnaSkicka={(id) => void oppnaSkicka(id)}
       />
@@ -745,6 +759,9 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
 // Kampanjens panel (?kampanj=<id>)
 // ---------------------------------------------------------------------------------------------
 
+/** Ett stopp vid start som hör till kampanjens panel (bildfynd B4). */
+type Panelstopp = { id: string; text: string; lankar?: Kravlank[] };
+
 const ETIKETT_BRED = { position: "start" as const, width: 160 };
 const ETIKETT_SMAL = { position: "start" as const, width: 136 };
 
@@ -755,6 +772,8 @@ function KampanjPanel({
   skicka,
   skickar,
   forlopp,
+  stopp,
+  stangStopp,
   stang,
   oppnaSkicka
 }: Readonly<{
@@ -764,6 +783,8 @@ function KampanjPanel({
   skicka: Skrivratt;
   skickar: boolean;
   forlopp: Utskicksforlopp | null;
+  stopp: Panelstopp | null;
+  stangStopp: () => void;
   stang: () => void;
   oppnaSkicka: (id: string) => void;
 }>) {
@@ -925,6 +946,17 @@ function KampanjPanel({
                       {forlopp ? text({ sv: `Skickar ${tal(forlopp.klara)} av ${tal(forlopp.totalt)}`, en: `Sending ${tal(forlopp.klara)} of ${tal(forlopp.totalt)}` }) : text({ sv: "Utskicket startar", en: "The send is starting" })}
                     </Text>
                     <ProgressBar label={text({ sv: "Utskickets förlopp", en: "Send progress" })} isLabelHidden value={forlopp?.klara ?? 0} max={Math.max(forlopp?.totalt ?? 1, 1)} />
+                  </div>
+                ) : null}
+                {stopp ? (
+                  <div data-kampanjstopp>
+                    <Banner
+                      status="error"
+                      container="card"
+                      title={stopp.text}
+                      description={stopp.lankar?.length ? <Kravlankar lankar={stopp.lankar} /> : undefined}
+                      endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={stangStopp} />}
+                    />
                   </div>
                 ) : null}
                 <HStack gap={2} vAlign="center" justify="between" wrap="wrap">

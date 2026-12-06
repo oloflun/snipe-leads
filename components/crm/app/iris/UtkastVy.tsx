@@ -978,7 +978,9 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         <div role="status" className="sr-only">
           {statusbesked}
         </div>
-        {besked ? (
+        {/* Medan ett utkast är öppet står panelen över listan: raden döljs i stället för att
+            klippas bakom panelen, och kommer tillbaka när panelen stängs (bildfynd B4). */}
+        {besked && !oppen ? (
           <div className="px-4 pt-3 sm:px-6">
             <Banner
               status={besked.fel ? "error" : "success"}
