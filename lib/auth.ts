@@ -83,12 +83,17 @@ async function findUserByEmail(email: string): Promise<UserRow | null> {
 /**
  * Hashen av inbjudans token ur kakan som länken lade (app/inbjudan/[token]),
  * eller null (granskningen S3). Leverantörens adress löser inte in en
- * inbjudan ensam, lika lite som lösenordsvägens.
+ * inbjudan ensam, lika lite som lösenordsvägens. Kakan töms som i
+ * lösenordsvägen: en token används en gång och ligger inte kvar i
+ * webbläsaren efter inloggningen (andra granskningen).
  */
 async function inbjudanUrKakan(): Promise<string | null> {
   try {
     const { cookies } = await import("next/headers");
-    const token = (await cookies()).get(INBJUDNINGSKAKA)?.value;
+    const burk = await cookies();
+    const token = burk.get(INBJUDNINGSKAKA)?.value;
+    if (!token) return null;
+    burk.delete(INBJUDNINGSKAKA);
     return arInbjudningstoken(token) ? inbjudningshash(token) : null;
   } catch {
     return null;
@@ -97,6 +102,8 @@ async function inbjudanUrKakan(): Promise<string | null> {
 
 /** Skapar användaren om den saknas. Används av OAuth, där lösenord inte finns. */
 async function upsertOAuthUser(email: string, fullName: string | null): Promise<UserRow> {
+  // Läses (och töms) före kontrollen: också ett konto som redan finns lämnar inte kakan kvar.
+  const inbjudan = await inbjudanUrKakan();
   const existing = await findUserByEmail(email);
   if (existing) {
     return existing;
@@ -105,7 +112,7 @@ async function upsertOAuthUser(email: string, fullName: string | null): Promise<
     `insert into auth.users (email, raw_user_meta_data, email_confirmed_at)
      values ($1, jsonb_strip_nulls(jsonb_build_object('full_name', $2::text, 'inbjudan', $3::text)), now())
      returning id, email, encrypted_password, raw_user_meta_data`,
-    [email, fullName, await inbjudanUrKakan()]
+    [email, fullName, inbjudan]
   );
   return rows[0];
 }
