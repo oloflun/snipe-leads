@@ -391,3 +391,41 @@ async def test_mottagarens_kundlista_haller_bolaget_utanfor_veckolistan(pool_pa,
     await webbpool.fordela(storage)
     assert {i["company_name"] for i in storage.lead_list_items
             if i["tenant_id"] == alunix["id"] and i["list_id"] != kunder["id"]} == {"Fria Bolaget AB"}
+
+
+@pytest.mark.anyio
+async def test_bakatfyllnaden_tar_aldrig_kallkundens_kundlista(pool_pa, monkeypatch):
+    """Granskningen av P10 2026-12-06, fynd 1c: bakåtfyllnaden läste varje lista
+    hos källkunden, också kundlistan (`kalla='crm'`), och kundens egna kunder hamnade
+    i poolen och i en webbyrås veckolista. Kundlistan och en skyddad lista är kundens
+    spärr, aldrig källa; en vanlig leadslista är det."""
+    storage = MemoryStorage()
+    kalla = await storage.create_tenant(slug="redovisning", name="Källa")
+    alunix = await storage.create_tenant(slug="alunix", name="Alunix")
+    kunder = await storage.create_lead_list(kalla["id"], titel="Befintliga kunder", icp={}, antal=1, kalla="crm")
+    await storage.add_lead_list_item(kalla["id"], list_id=kunder["id"], company_name="Källans Kund AB",
+                                     website="https://kallanskund.se", ort="Göteborg")
+    skyddad = await storage.skapa_skyddad_lista(kalla["id"], titel="Skyddad")
+    # En skyddad lista bär inga rader; skulle en ändå hamna där får den inte bli källa.
+    await storage.add_lead_list_item(kalla["id"], list_id=skyddad["id"], company_name="Skyddad Kund AB",
+                                     website="https://skyddadkund.se", ort="Göteborg")
+    leads = await storage.create_lead_list(kalla["id"], titel="Bygg i Göteborg", icp={}, antal=1)
+    await storage.add_lead_list_item(kalla["id"], list_id=leads["id"], company_name="Listans Lead AB",
+                                     website="https://listanslead.se", ort="Göteborg")
+
+    per_kund = await webbpool._kandidater_per_kund(storage)
+    namn = {r["company_name"] for r in per_kund.get(str(kalla["id"]), [])}
+    assert namn == {"Listans Lead AB"}
+
+    async def bedom_en(rad, befintlig=None):
+        return {"webbniva": "akut", "modernitet": 2, "brister": ["Liten text"]}
+
+    monkeypatch.setattr(webbpool, "bedom_en", bedom_en)
+    for rad in per_kund[str(kalla["id"])]:
+        await storage.webbpool_spara(rad)
+    await webbpool.bedom(storage, [r["doman"] for r in per_kund[str(kalla["id"])]], str(kalla["id"]),
+                         utan_dygnstak=True)
+    await webbpool.fordela(storage)
+    fatt = {i["company_name"] for i in storage.lead_list_items if i["tenant_id"] == alunix["id"]}
+    assert "Källans Kund AB" not in fatt and "Skyddad Kund AB" not in fatt
+    assert "Listans Lead AB" in fatt
