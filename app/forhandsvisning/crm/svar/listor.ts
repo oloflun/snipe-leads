@@ -93,7 +93,24 @@ laggForhandslista(
 );
 laggForhandslista(
   { id: lid(3), titel: "Ej kvalificerade, Iris 2026-11-25", antal: 6, status: "klar", kalla: "sok", created_at: iso(96), completed_at: iso(96) },
-  Array.from({ length: 6 }, (_, i) => forhandsrad(i + 6, { website: null, contact_email: null, signal: "ring", signal_detalj: "VD namngiven i registret", extra: { anstallda: i % 3 === 0 ? 1 : 4 + i, omsattning: 2_400_000 + i * 300_000 } }))
+  // Efterkontrollens spår (P8) på listspårets rader: tre kontrollerade, en som prövas igen och två utan spår.
+  Array.from({ length: 6 }, (_, i) =>
+    forhandsrad(i + 6, {
+      website: null,
+      contact_email: null,
+      signal: "ring",
+      signal_detalj: "VD namngiven i registret",
+      extra: { anstallda: i % 3 === 0 ? 1 : 4 + i, omsattning: 2_400_000 + i * 300_000 },
+      kontaktspar: [
+        { v: 1, tid: iso(95), nar: "efter_korning", utfall: "ingen_sajt", webbplats: null, kontakt: null, steg: [{ steg: "register", kallor: ["register", "allabolag", "hitta"], provat: [], traff: null }, { steg: "gissning", provat: [], tysta: 15, traff: null }, { steg: "sokning", provat: [{ url: "https://foretagskatalog.test/bolag/123", utfall: "inte_bolagets" }], traff: null }], kostnad: { sokningar: 1, js_sidor: 0 }, stangt: [], ofullstandig: false, omprova: false },
+        { v: 1, tid: iso(95.5), nar: "fore_placering", utfall: "ingen_sajt", webbplats: null, kontakt: null, steg: [], kostnad: { sokningar: 0, js_sidor: 0 }, stangt: [{ steg: "kontroll", skal: "tid" }], ofullstandig: true, omprova: true },
+        { v: 1, tid: iso(20), nar: "dagligt", utfall: "ingen_sajt", webbplats: null, kontakt: null, steg: [{ steg: "gissning", provat: [{ url: "https://exempelsajt.test", utfall: "svarar_inte" }, { url: "https://exempelsajt.test/om", utfall: "inte_startsida" }], tysta: 3, traff: null }], kostnad: { sokningar: 0, js_sidor: 0 }, stangt: [], ofullstandig: false, omprova: false },
+        null,
+        { v: 1, tid: iso(94), nar: "efter_korning", utfall: "ingen_sajt", webbplats: null, kontakt: null, steg: [{ steg: "gissning", provat: [{ url: "https://namne-exempel.test", utfall: "fel_bolag" }, { url: "https://namne-exempel.com", utfall: "annan_ort" }], tysta: 8, traff: null }, { steg: "sokning", provat: [], traff: null }], kostnad: { sokningar: 1, js_sidor: 0 }, stangt: [{ steg: "sokning", skal: "kredit_slut" }], ofullstandig: false, omprova: false },
+        null
+      ][i]
+    })
+  )
 );
 laggForhandslista({ id: lid(5), titel: "Restaurang i Göteborg", antal: 40, status: "byggs", kalla: "sok", created_at: iso(0.05) }, []);
 BYGGS_KLAR_VID[lid(5)] = nu + 25_000;

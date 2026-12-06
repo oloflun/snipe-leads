@@ -8,6 +8,9 @@
  * - `POST /leads/korningar/{id}/utkast/skriv` (202 `{ count, jobs }`), `/utkast/skicka-jobb` (202 `{ job_id, pagar }`)
  * - `POST /leads/runs/batch` (202 `fase: soker`, pydantic-422 med `loc`, storleksfelet som text)
  * - `GET  /leads/jobb/{id}`: sökjobbet, egna bolags researchjobb och utskicket med `forlopp`
+ * - Efterkontrollen (P8): den klara körningen …003 bär `korning.efterkontroll`, klar som standard.
+ *   `?efterkontroll=pagar` (svepet går, ett bolag per fyra sekunder), `?efterkontroll=fallen`, och
+ *   `?listspar=fel` ger `korning.listspar_fel`.
  *
  * Leadsen är samma påhittade bolag som Iris leads och utkast (svar/iris.ts), så att
  * ett godkännande här syns i Utkast och i leadets panel. Den pågående körningen
@@ -118,6 +121,52 @@ function svaraForslag(metod: string, kropp: Record<string, unknown>): Response {
     else if (kropp.val === "pa") FORSLAG.av = false;
   }
   return json(forslag());
+}
+
+/** Testläget i adressen. Aldrig i den publika demon (/demo). */
+const adresslage = (nyckel: string) =>
+  typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get(nyckel);
+
+/** När sidan laddades: svepet i läget `pagar` räknar härifrån. */
+const svepStart = Date.now();
+
+/** Efterkontrollen på den klara körningen (p8.md steg 5), i läget adressen säger. */
+function efterkontroll(): Record<string, unknown> {
+  const l = adresslage("efterkontroll");
+  const fore = { provade: 9, till_iris: 2, sokningar: 4, js_sidor: 3 };
+  if (l === "pagar") {
+    const klara = Math.min(6, 1 + Math.floor((Date.now() - svepStart) / 4000));
+    const klar = klara >= 6;
+    return {
+      status: klar ? "klar" : "pagar",
+      totalt: 6,
+      klara,
+      hittade: { mejl: klara >= 3 ? 1 : 0, telefon: 0, sajt: klara >= 2 ? 1 : 0 },
+      kostnad: { sokningar: 1, js_sidor: 0 },
+      stangt: [],
+      fore_placering: fore,
+      startad: iso(0.02),
+      klar_at: klar ? new Date().toISOString() : null
+    };
+  }
+  if (l === "fallen") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, kostnad: { sokningar: 1, js_sidor: 0 }, stangt: [], fore_placering: fore, startad: iso(49.9), klar_at: iso(49.8), fel: "TimeoutError" };
+  return {
+    status: "klar",
+    totalt: 6,
+    klara: 6,
+    hittade: { mejl: 2, telefon: 0, sajt: 3 },
+    kostnad: { sokningar: 3, js_sidor: 2 },
+    stangt: [{ steg: "sokning", skal: "tak" }],
+    fore_placering: fore,
+    startad: iso(49.9),
+    klar_at: iso(49.7)
+  };
+}
+
+/** Körningen med efterkontrollen och listspårets fel, för den klara körningen …003. */
+function medEfterkontroll(rad: Liggarrad): Liggarrad {
+  if (rad.job_id !== "00000000-0000-4000-7000-000000000003" || !rad.korning) return rad;
+  return { ...rad, korning: { ...rad.korning, efterkontroll: efterkontroll(), ...(adresslage("listspar") === "fel" ? { listspar_fel: "UndefinedColumnError" } : {}) } };
 }
 
 const LIGGAREN: Liggarrad[] = [
@@ -340,7 +389,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
 
   if (v === "/korningar" && metod === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 20)));
-    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...r, korning: utanListor(r.korning) })), autopilot: autopilotlage() }));
+    return vanta(() => json({ korningar: LIGGAREN.slice(0, limit).map((r) => ({ ...medEfterkontroll(r), korning: utanListor(medEfterkontroll(r).korning) })), autopilot: autopilotlage() }));
   }
 
   // Starten: 202 innan sökningen, sökjobbet blir klart efter några sekunder.
@@ -426,7 +475,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   const k = rad.korning;
   const del = m[2];
 
-  if (!del && metod === "GET") return vanta(() => json(rad));
+  if (!del && metod === "GET") return vanta(() => json(medEfterkontroll(rad)));
   if (del === "utkast" && metod === "GET") return vanta(() => json({ ...(k ? leadsFor(k) : { leads: [], antal: { kan_skrivas: 0 } }), signatur: SIGNATUR }));
 
   if (del === "utkast/skriv" && metod === "POST") {
