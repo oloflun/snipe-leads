@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PAKET, PRODUKTER_FOR_PAKET } from "../pricing.ts";
-import { skanningskropp, skanningsprofiler, startforsoketSparas } from "./skanningsprofiler.ts";
+import { sidkropp, skanningskropp, skanningsprofiler, startforsoketSparas } from "./skanningsprofiler.ts";
 
 test("en kund med bara Leads får säljfakta ur sin webbplats", () => {
   assert.deepEqual(skanningsprofiler(PRODUKTER_FOR_PAKET.leads), ["salj"]);
@@ -59,4 +59,20 @@ test("varje paket i prislistan startar en hämtning", () => {
 test("produkter som inte läser webbplatsen ger ingen profil", () => {
   assert.deepEqual(skanningsprofiler(["bookkeeping"]), []);
   assert.deepEqual(skanningsprofiler([]), []);
+});
+
+test("Lägg till sida skickar bara adresserna, med kundens profiler och utan webbplats", () => {
+  assert.deepEqual(sidkropp([" https://exempel.test/om ", ""], PRODUKTER_FOR_PAKET.leads), {
+    spara: true,
+    startad_av: "kund",
+    adresser: ["https://exempel.test/om"],
+    profiler: ["salj"]
+  });
+});
+
+test("Hämta om märker anropet, så att källan inte räknas som tillagd av kunden", () => {
+  const k = sidkropp(["https://exempel.test/priser"], null, true);
+  assert.equal(k.hamta_om, true);
+  assert.deepEqual(k.profiler, ["support", "salj"]);
+  assert.equal("webbplats" in k, false);
 });

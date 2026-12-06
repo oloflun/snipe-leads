@@ -46,6 +46,28 @@ export function skanningskropp(webbplats: string, produkter: readonly string[] |
   return kropp;
 }
 
+/** Det Lägg till sida och Hämta om skickar: bara adresserna, webbplatsen tar backenden ur kundens egen (P7). */
+export type Sidkropp = {
+  spara: true;
+  startad_av: "kund";
+  adresser: string[];
+  hamta_om?: true;
+  profiler?: Skanningsprofil[];
+};
+
+/**
+ * Kroppen bakom Lägg till sida (`hamtaOm` falskt) och Hämta om på en källa,
+ * med kundens profiler som en hel hämtning. `hamta_om` skickas bara när den är
+ * sann: då märks källan inte som tillagd av kunden.
+ */
+export function sidkropp(adresser: readonly string[], produkter: readonly string[] | null, hamtaOm = false): Sidkropp {
+  const profiler = skanningsprofiler(produkter);
+  const kropp: Sidkropp = { spara: true, startad_av: "kund", adresser: adresser.map((a) => a.trim()).filter(Boolean) };
+  if (hamtaOm) kropp.hamta_om = true;
+  if (profiler.length > 0) kropp.profiler = profiler;
+  return kropp;
+}
+
 /**
  * Ska onboardingens startförsök sparas som en rad med skäl?
  *

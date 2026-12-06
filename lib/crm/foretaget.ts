@@ -20,7 +20,8 @@ import { CrmFel } from "@/lib/crm/api";
 import { installningsAnrop } from "@/lib/crm/iris/installningar";
 import type { Andring, Bakning, Dokumentlage, Forhandsgranskningsanrop } from "@/lib/crm/onskemal";
 import type { Localized } from "@/lib/i18n";
-import { skanningskropp } from "@/lib/snajp/skanningsprofiler";
+import { KANDA_KODER, kodtext, type Belagg, type Forlopp } from "@/lib/crm/saljfakta";
+import { sidkropp, skanningskropp } from "@/lib/snajp/skanningsprofiler";
 
 // ---------------------------------------------------------------------------
 // Vad ni säljer
@@ -80,9 +81,24 @@ export type Artikel = {
   /** Exempelbasen i en testarbetsyta. Försvinner när eget innehåll läggs till (SU-133). */
   is_placeholder: boolean;
   created_at: string | null;
+  /** Säljfakta (migration 191, P7): ett av de sex slagen, null för en säljartikel från före P7. */
+  slag?: string | null;
+  /** Kundens produkt faktan gäller, null för hela företaget. */
+  produkt?: string | null;
+  /** Varje faktum med sitt ordagranna citat och sidan det står på. */
+  belagg?: Belagg[] | null;
+  /**
+   * `webbplats`: lagd direkt ur onboardingens första hämtning, inte granskad av kunden (märket
+   * "från webbplatsen"). `forslag`: ett förslag kunden lagt till. null: kundens egen.
+   */
+  ursprung?: "webbplats" | "forslag" | null;
+  uppdaterad_at?: string | null;
 };
 
-export type NyArtikel = { title: string; content: string; category?: string };
+/** Märket "från webbplatsen": tillagd direkt, inte granskad. Kunden ska se den och kunna ta bort den (p7.md). */
+export const arOgranskad = (a: Pick<Artikel, "ursprung">) => a.ursprung === "webbplats";
+
+export type NyArtikel = { title: string; content: string; category?: string; slag?: string; produkt?: string };
 
 /** `POST /kb`: de sparade, och hur många som fick en sökvektor (SU-123). */
 export type Sparsvar = { created: Artikel[]; embeddings: number; utan_vektor: number };
@@ -100,6 +116,45 @@ export type Skanning = {
   fel: string | null;
   startad_at: string;
   klar_at: string | null;
+  /** P7: vad hämtningen tog ut (`support`, `salj`) och vilka enskilda sidor den gällde. */
+  profiler?: string[] | null;
+  adresser?: string[] | null;
+  /** Under hämtningen; null innan första sidan är läst. */
+  forlopp?: Forlopp | null;
+  /** När den är klar. */
+  utfall?: Hamtutfall | null;
+  /** Vid `fel` (migration 192): se lib/crm/saljfakta.ts. null för rader från före 192. */
+  fel_kod?: string | null;
+};
+
+/** Hämtningens utfall (`skanning.utfall`, p7.md "Förlopp och utfall"). */
+export type Hamtutfall = {
+  profiler?: string[];
+  adresser?: string[];
+  sidor?: {
+    lasta?: { url: string; via?: string; lasbar?: boolean }[];
+    blockerade?: string[];
+    fel?: { url: string; orsak?: string }[];
+    over_sidtaket?: string[];
+    tiden_ute?: string[];
+    over_anropstaket?: string[];
+  } | null;
+  js?: { lage?: string; behovde?: string[]; hamtade?: string[]; ej_hamtade?: string[]; anrop?: number; misslyckade?: number } | null;
+  support?: { forslag?: number; redan_fanns?: number } | null;
+  salj?: {
+    fakta?: number;
+    per_slag?: Record<string, number>;
+    kasserade_antal?: number;
+    kasserade?: { slag?: string; text?: string; source_url?: string; skal?: string; kod?: string }[];
+    oforandrade?: number;
+    foraldrade?: { artikel_id?: string; title?: string; text?: string; citat?: string; source_url?: string }[];
+    foreslagna_produkter?: { namn: string; fakta?: number; kallor?: string[]; beskrivning?: string }[];
+    tillagda?: number;
+    forslag?: number;
+    andrade?: number;
+    redan_fanns?: number;
+    direkt?: boolean;
+  } | null;
 };
 
 /** Ett förslag som väntar på kundens beslut (`ss_kb_forslag`, status `vantar`). */
@@ -113,7 +168,34 @@ export type Forslag = {
   varningar: string[];
   /** Var förslaget kom ifrån (migration 157). `chatt` är Hjälprutan. */
   kalla?: "skanning" | "chatt" | "agent";
+  /** Säljfakta (P7). Ett supportförslag har null här. */
+  slag?: string | null;
+  produkt?: string | null;
+  belagg?: Belagg[] | null;
+  /** Ett förslag som ändrar en artikel: den gamla bredvid (null för ett nytt förslag). */
+  ersatter_artikel_id?: string | null;
+  ersatter?: (Pick<Artikel, "id" | "title" | "content" | "source_url" | "slag" | "produkt" | "belagg" | "ursprung" | "created_at" | "uppdaterad_at">) | null;
 };
+
+/** Svaret på en start (`POST /kb/skanna`, 202). `kod: "pagar"`: en hämtning pågår redan, ingen ny startades. */
+export type Startsvar = { job_id: string | null; status: string; webbplats: string; skanning: Skanning | null; kod?: string; profiler?: string[]; adresser?: string[]; direkt?: boolean };
+
+/** Luckorna per produkt (`GET /kb/salj/luckor`). */
+export type Lucka = { produkt: string | null; kand: boolean; finns: Record<string, number>; vantar: Record<string, number>; saknas: string[] };
+export type Luckor = {
+  slag: { slag: string; rubrik: string }[];
+  foretaget: Lucka;
+  produkter: Lucka[];
+  fakta_utan_produkt: { produkt: string; artiklar: number; forslag: number }[];
+  utan_slag: number;
+};
+
+/** Källorna (`GET /kb/kallor`). */
+export type Kalla = { url: string; artiklar: number; forslag: number; tillagd_av_kund: boolean; senast_hamtad: string | null; via: string | null; lasbar: boolean | null };
+export type Kallor = { webbplats: string | null; kallor: Kalla[]; tillagda: number; tillagda_tak: number };
+
+/** Flytten (`POST /kb/salj/produkt`). */
+export type Flyttsvar = { fran: string; till: string | null; flyttade: number; forslag: number; krockar: { artikel_id?: string; forslag_id?: string; title: string; slag?: string; kod: string }[] };
 
 export type Forslagslage = { skanning: Skanning | null; forslag: Forslag[] };
 export type Beslutssvar = { tillagda: string[]; avvisade: string[]; fanns_redan: string[] };
@@ -142,10 +224,22 @@ export const kb = {
    * supporthämtningen, också den som bara har Leads.
    */
   skanna: (webbplats: string, produkter: readonly string[] | null) =>
-    installningsAnrop<{ status: string; webbplats: string; skanning: Skanning | null }>("/kb/skanna", {
+    installningsAnrop<Startsvar>("/kb/skanna", {
       method: "POST",
       body: JSON.stringify(skanningskropp(webbplats, produkter))
     }),
+  /**
+   * Lägg till sida och Hämta om (P7): bara de här sidorna hämtas, ingen
+   * genomsökning. Webbplatsen utelämnas: backenden tar kundens egen.
+   */
+  sidor: (adresser: readonly string[], produkter: readonly string[] | null, hamtaOm = false) =>
+    installningsAnrop<Startsvar>("/kb/skanna", {
+      method: "POST",
+      body: JSON.stringify(sidkropp(adresser, produkter, hamtaOm))
+    }),
+  luckor: () => installningsAnrop<Luckor>("/kb/salj/luckor"),
+  kallor: () => installningsAnrop<Kallor>("/kb/kallor"),
+  flytta: (fran: string, till: string | null) => installningsAnrop<Flyttsvar>("/kb/salj/produkt", { method: "POST", body: JSON.stringify({ fran, till }) }),
   besluta: (ids: string[], beslut: "lagg_till" | "avvisa") =>
     installningsAnrop<Beslutssvar>("/kb/forslag/beslut", { method: "POST", body: JSON.stringify({ ids, beslut }) })
 };
@@ -156,8 +250,9 @@ const KB_BESKED: Localized[] = [
   { sv: "För många skanningar den senaste timmen. Försök igen senare.", en: "Too many scans in the last hour. Try again later." }
 ];
 
-/** Felets text. Backendens kända meningar får sitt engelska par. */
+/** Felets text. Ett nej med kod får kodens text (lib/crm/saljfakta.ts); backendens kända meningar sitt engelska par. */
 export function kbFeltext(e: unknown): Localized {
+  if (e instanceof CrmFel && e.kod && KANDA_KODER.includes(e.kod)) return kodtext(e.kod, e.detalj ?? {}, e.text);
   if (e instanceof CrmFel) return KB_BESKED.find((b) => b.sv === e.text.sv) ?? e.text;
   return { sv: "Det gick inte. Försök igen om en stund.", en: "It did not work. Try again in a moment." };
 }
