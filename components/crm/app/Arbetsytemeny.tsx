@@ -18,6 +18,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { SNAJP_SUPPORT_EPOST } from "@/components/snajp/AgentMenu";
 import { readJsonBody } from "@/lib/http/json";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { SUPPORTATKOMST_SAKNAS } from "@/lib/snajp/supportatkomst";
 import type { Tema } from "@/lib/tema";
 
 /**
@@ -199,12 +200,13 @@ type Kund = { slug: string; name: string };
 function BytKundDialog({ oppen, stang }: Readonly<{ oppen: boolean; stang: () => void }>) {
   const { text } = useLocale();
   const { impersonation } = useDashboard();
-  const { bytVy } = useSkaletsAtgarder();
+  const { bytVy, kanBesoka } = useSkaletsAtgarder();
   const [sok, setSok] = useState("");
   const [kunder, setKunder] = useState<Kund[] | null>(null);
   const [fel, setFel] = useState(false);
   const [byter, setByter] = useState<string | null>(null);
-  const [bytFel, setBytFel] = useState(false);
+  // "fel": bytet gick inte. "nekad": kunden har inte gett supportåtkomst (planen P10, steg 6).
+  const [bytFel, setBytFel] = useState<"fel" | "nekad" | null>(null);
   // Ökas av Försök igen, så att hämtningen körs om utan att dialogen stängs.
   const [forsok, setForsok] = useState(0);
 
@@ -241,24 +243,34 @@ function BytKundDialog({ oppen, stang }: Readonly<{ oppen: boolean; stang: () =>
   const avbryt = () => {
     if (byter) return;
     setSok("");
-    setBytFel(false);
+    setBytFel(null);
     stang();
   };
 
   async function valj(kund: Kund) {
     setByter(kund.slug);
-    setBytFel(false);
+    setBytFel(null);
+    // Kräver kunden supportåtkomst och har inte gett den öppnas ingenting. Servern
+    // nekar ändå (bytVy och getSnajpTenant); frågan först ger rätt besked.
+    const far = await kanBesoka(kund.slug).catch(() => true);
+    if (!far) {
+      setByter(null);
+      setBytFel("nekad");
+      return;
+    }
     const bytt = await bytVy(`kund:${kund.slug}`).catch(() => false);
     // Lyckat byte laddar om sidan. Annars står dialogen kvar med beskedet.
     if (!bytt) {
       setByter(null);
-      setBytFel(true);
+      setBytFel("fel");
     }
   }
 
   const status = byter
     ? text({ sv: "Öppnar kundens arbetsyta.", en: "Opening the customer's workspace." })
-    : bytFel
+    : bytFel === "nekad"
+      ? text(SUPPORTATKOMST_SAKNAS)
+      : bytFel
       ? text({ sv: "Kunden gick inte att öppna. Försök igen.", en: "The customer could not be opened. Try again." })
       : kunder && traffar.length === 0
         ? text({ sv: "Ingen kund matchade.", en: "No customer matched." })

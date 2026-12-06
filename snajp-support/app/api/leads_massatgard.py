@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..leads.scheduler import avbryt_utskick_for_prospekt
-from .deps import kraev_uuid, require_tenant
+from .deps import kraev_uuid, neka_kundbesok, require_tenant
 
 router = APIRouter()
 
@@ -93,7 +93,16 @@ async def radera_prospekt(
     return {"raderade": sorted(raderade), "vagrade": vagrade}
 
 
-@router.delete("/api/leads/listor/{list_id}")
+@router.delete(
+    "/api/leads/listor/{list_id}",
+    # Under ett kundbesök raderas ingen lista (P10, granskningen 2026-12-06, fynd 2a):
+    # kundlistan, skyddad eller läsbar, är kundens spärr, och en raderad lista
+    # släpper bolagen igen. Proxyn lägger `?is_test=true` på varje skrivning då.
+    dependencies=[Depends(neka_kundbesok(
+        "Du tittar som kunden. En lista tas bara bort av kunden själv.",
+        "You are viewing as the customer. Only the customer deletes a list.",
+    ))],
+)
 async def ta_bort_lista(
     request: Request, list_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:

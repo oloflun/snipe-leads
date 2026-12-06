@@ -432,6 +432,17 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     byggd: true
   },
   {
+    nyckel: "sakerhet",
+    grupp: "kontot",
+    namn: { sv: "Säkerhet", en: "Security" },
+    beskrivning: {
+      sv: "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
+      en: "Whether Snajp support may open the workspace, and the log of every time someone has."
+    },
+    // Planen P10, steg 7: SakerhetSektion.tsx, supportåtkomsten och åtkomstloggen (snajp-support/app/api/sakerhet.py).
+    byggd: true
+  },
+  {
     nyckel: "dataskydd",
     grupp: "kontot",
     namn: { sv: "Dataskydd", en: "Data protection" },

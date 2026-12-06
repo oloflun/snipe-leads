@@ -25,6 +25,10 @@ export type BokforingsBiljett = {
   b: string;
   s: string;
   n: string;
+  /** Kundbesök (P10): portalen läser bara, och sessionen lever högst till `t`. */
+  v?: true;
+  /** Besökets slut i epoch-ms (supportåtkomstens, lib/agentsajt-besok.ts). */
+  t?: number;
   exp: number;
 };
 

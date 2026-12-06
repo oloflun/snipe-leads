@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -399,7 +400,7 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     på prospects ska behöva läggas till på ETT ställe, inte fyra. Fyra platser
     som måste ändras tillsammans är hur den här buggen såg ut från början.
     """
-    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar")
+    return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision", "kontaktspar", "handelser")
 
 
 def _utan_nul(varde: Any) -> Any:
@@ -4478,6 +4479,9 @@ class PostgresStorage:
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         # Dynamisk SET-lista: en PATCH ska kunna sätta ETT fält utan att nolla
@@ -4496,6 +4500,10 @@ class PostgresStorage:
             "contact_role": contact_role,
             "contact_level": contact_level,
             "contact_form_url": contact_form_url,
+            # Kontaktens källa (migration 203, P12): sätts bara av sources/kaspr.berika.
+            "kontakt_kalla": kontakt_kalla,
+            "kontakt_hamtad_at": kontakt_hamtad_at,
+            "kontakt_profil_url": kontakt_profil_url,
         }
         fields = {name: value for name, value in updates.items() if value is not None}
         if not fields:
@@ -4718,14 +4726,14 @@ class PostgresStorage:
         # påfyllt lead behåller sin bedömning och bär flaggan och skälet
         # (pafylld, pafylld_skal står i BEDOMNINGSFALT, base.py).
         fields = {f: bedomning[f] for f in BEDOMNINGSFALT if bedomning.get(f) is not None}
-        for falt in ("score_breakdown", "jev", "signaler", "webbrevision"):
+        for falt in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser"):
             if falt in fields:
                 fields[falt] = json.dumps(fields[falt], ensure_ascii=False)
         if not fields:
             return await self.get_prospect(tenant_id, prospect_id)
         # Kolumnnamnen kommer ur BEDOMNINGSFALT, aldrig ur anroparen.
         assignments = ", ".join(
-            f"{name} = ${index}" + ("::jsonb" if name in ("score_breakdown", "jev", "signaler", "webbrevision") else "")
+            f"{name} = ${index}" + ("::jsonb" if name in ("score_breakdown", "jev", "signaler", "webbrevision", "handelser") else "")
             for index, name in enumerate(fields, start=3)
         )
         async with self._scoped(tenant_id) as conn:
@@ -4844,14 +4852,26 @@ class PostgresStorage:
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         # Sammandraget läser inte input/output/step_log alls (samma skäl som
         # i list_agent_runs_all): 50 hela rader var 8,5 MB som lästes ur
         # TOAST, avkodades och kodades om för en lista med mätvärden.
         kolumner = ", ".join(AGENT_RUN_SAMMANDRAG) if sammandrag else "*"
         async with self._scoped(tenant_id) as conn:
-            if agent_type:
+            if prospect_id:
+                # Ett bolags körningar, i kundens omfång (INV-SEC-016): utkastets
+                # underlag och V2-utkastets struktur läste förut utan kund.
+                records = await conn.fetch(
+                    f"""select {kolumner} from agent_runs
+                       where tenant_id = $1 and prospect_id = $2::uuid and ($3::text is null or agent_type = $3)
+                       order by created_at desc limit $4""",
+                    tenant_id,
+                    prospect_id,
+                    agent_type,
+                    limit,
+                )
+            elif agent_type:
                 records = await conn.fetch(
                     f"""select {kolumner} from agent_runs where tenant_id = $1 and agent_type = $2
                        order by created_at desc limit $3""",
@@ -5656,14 +5676,113 @@ class PostgresStorage:
                 json.dumps(utkast, ensure_ascii=False) if utkast is not None else None,
             )
 
+    # -- Skyddad uteslutningslista (migration 200) --------------------------
+    #
+    # Läsningarna tål att tabellerna saknas: upptagna.hamta läser dem före
+    # varje skrivning i en körning, och koden får ligga före migrationen.
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                salt = await conn.fetchval("select salt from uteslutning_salt where tenant_id = $1", tenant_id)
+                if salt or not skapa:
+                    return salt
+                # Två samtidiga första läsningar: den som kommer sist får den förstas salt.
+                await conn.execute(
+                    "insert into uteslutning_salt (tenant_id, salt) values ($1, $2) on conflict (tenant_id) do nothing",
+                    tenant_id,
+                    secrets.token_hex(32),
+                )
+                return await conn.fetchval("select salt from uteslutning_salt where tenant_id = $1", tenant_id)
+        except asyncpg.UndefinedTableError:
+            return None
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """insert into lead_lists (tenant_id, titel, icp, antal, kalla, skyddad, status, completed_at)
+                   values ($1, $2, '{}', 1, 'crm', true, 'klar', now())
+                   returning *""",
+                tenant_id,
+                titel,
+            )
+        return _avkoda_jsonb(_row(record), "icp", "importinfo")
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        lagda = 0
+        async with self._scoped(tenant_id) as conn:
+            for summor in rader:
+                # Samma bolag två gånger i SAMMA lista blir en rad: en befintlig rad
+                # som redan bär varje summa. Mellan listor dedupliceras inget, så att
+                # en ny version av listan bär hela kundbasen när den gamla raderas.
+                status = await conn.execute(
+                    """insert into uteslutning_summor (tenant_id, list_id, summor)
+                       select $1::uuid, $2::uuid, $3::text[]
+                        where not exists (select 1 from uteslutning_summor s
+                                           where s.tenant_id = $1::uuid and s.list_id = $2::uuid
+                                             and s.summor @> $3::text[])""",
+                    tenant_id,
+                    list_id,
+                    summor,
+                )
+                lagda += int(str(status).rsplit(" ", 1)[-1] or 0)
+        return lagda
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                records = await conn.fetch(
+                    "select unnest(summor) as summa from uteslutning_summor where tenant_id = $1", tenant_id
+                )
+        except asyncpg.UndefinedTableError:
+            return []
+        return [r["summa"] for r in records]
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                records = await conn.fetch(
+                    "select list_id, count(*)::int as antal from uteslutning_summor where tenant_id = $1 group by list_id",
+                    tenant_id,
+                )
+        except asyncpg.UndefinedTableError:
+            return {}
+        return {str(r["list_id"]): r["antal"] for r in records}
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                return bool(await conn.fetchval(
+                    "select exists (select 1 from uteslutning_summor where tenant_id = $1 and summor && $2::text[])",
+                    tenant_id,
+                    summor,
+                ))
+        except asyncpg.UndefinedTableError:
+            return False
+
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """select i.company_name, i.orgnr, 'crm' as kalla, i.list_id, i.website, i.contact_email
+                     from lead_list_items i join lead_lists l on l.id = i.list_id
+                    where i.tenant_id = $1 and l.kalla = 'crm'""",
+                tenant_id,
+            )
+        return [_row(r) for r in records]
+
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                """select company_name, orgnr, 'lead' as kalla, null::uuid as list_id
+                # Webbplats och mejl följer bara med för kundlistans rader: domänen
+                # utesluter för kundens kunder, aldrig för leads (upptagna.py, P10).
+                """select company_name, orgnr, 'lead' as kalla, null::uuid as list_id,
+                          null::text as website, null::text as contact_email
                      from prospects where tenant_id = $1
                    union
                    select i.company_name, i.orgnr,
-                          case when l.kalla = 'crm' then 'crm' else 'lead' end, i.list_id
+                          case when l.kalla = 'crm' then 'crm' else 'lead' end, i.list_id,
+                          case when l.kalla = 'crm' then i.website end,
+                          case when l.kalla = 'crm' then i.contact_email end
                      from lead_list_items i join lead_lists l on l.id = i.list_id
                     where i.tenant_id = $1""",
                 tenant_id,
@@ -6760,6 +6879,27 @@ class PostgresStorage:
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) -----------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        # agent_configs har tvingad RLS och snajp_app är nobypassrls (010): en
+        # fråga utan app.tenant_id ser inga rader. Därför en anslutning och en
+        # transaktion där kontexten sätts om per kund, i stället för en
+        # scoped anslutning per kund (granskningen 2026-12-06, N+1).
+        ut: dict[str, dict[str, Any]] = {}
+        if not tenant_ids:
+            return ut
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                for tid in tenant_ids:
+                    await conn.fetchval("select set_config('app.tenant_id', $1, true)", str(tid))
+                    v = await conn.fetchval(
+                        "select settings from agent_configs where tenant_id = $1 and agent_type = $2",
+                        str(tid),
+                        agent_type,
+                    )
+                    if v is not None:
+                        ut[str(tid)] = json.loads(v) if isinstance(v, str) else dict(v)
+        return ut
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         async with self._scoped(tenant_id) as conn:
             value = await conn.fetchval(
@@ -7116,6 +7256,20 @@ class PostgresStorage:
             rader = await conn.fetch("select version from supabase_migrations.schema_migrations")
         return [r["version"] for r in rader]
 
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        async with self.pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    """
+                    select exists (
+                      select 1 from information_schema.columns
+                      where table_schema = 'public' and table_name = 'prospects' and column_name = $1
+                    )
+                    """,
+                    namn,
+                )
+            )
+
     async def spegel_info(self) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
             finns = await conn.fetchval("select to_regclass('public.mirror_meta') is not null")
@@ -7393,6 +7547,49 @@ class PostgresStorage:
                 json.dumps(detail or {}, ensure_ascii=False),
                 run_id,
             )
+
+    # -- Supportåtkomsten (migration 201) -----------------------------------
+    #
+    # I kundens omfång: radnivåskyddet på ss_supportatkomst släpper bara
+    # kundens egen rad, och kundens_atkomstlogg kräver samma omfång.
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                record = await conn.fetchrow(
+                    "select tillaten_till, satt_av, updated_at from ss_supportatkomst where tenant_id = $1", tenant_id
+                )
+        except asyncpg.UndefinedTableError:
+            return None
+        return _row(record) if record else None
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """insert into ss_supportatkomst (tenant_id, tillaten_till, satt_av, updated_at)
+                   values ($1, $2, $3, now())
+                   on conflict (tenant_id) do update
+                     set tillaten_till = excluded.tillaten_till, satt_av = excluded.satt_av, updated_at = now()
+                   returning tillaten_till, satt_av, updated_at""",
+                tenant_id,
+                tillaten_till,
+                satt_av,
+            )
+        return _row(record)
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                rader = await conn.fetch(
+                    "select nar, kanal, atgard, resurs, aktor from public.kundens_atkomstlogg($1::uuid, $2)",
+                    tenant_id,
+                    limit,
+                )
+        except asyncpg.UndefinedFunctionError:
+            return []
+        return [_row(r) for r in rader]
 
     # -- Åtkomstloggen (migration 123) --------------------------------------
     #

@@ -309,9 +309,10 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kontrolltal": "a89613a64701",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx", "lib/addons.ts"),
+        "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx",
+                   f"{_IRIS}/SkyddadLista.tsx", "lib/addons.ts"),
         "etiketter": ("Beställ en lista", "Importera lista", "Befintliga kunder", "Ladda upp kundlista", "Ladda ner CSV",
-                      "Leadslistor", "Kombinera"),
+                      "Leadslistor", "Kombinera", "Skyddad", "Läsbar", "Står bolaget på listan?"),
         "content": (
             "Under Leads › Listor står egna listor ur ert CRM eller ett kalkylblad, och listor ni "
             "beställt. Varje bolag i en lista öppnas som ett lead, och Skapa utkast gör samma "
@@ -326,7 +327,12 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Granskningen säger varför en rad hoppas över.\n"
             "• Befintliga kunder: med Ladda upp kundlista laddar ni upp er kundlista. Iris och "
             "listorna hoppar sedan över de bolagen, så att ni aldrig får en befintlig kund som "
-            "lead.\n"
+            "lead. Listan lagras Skyddad om ni inte väljer annat: webbläsaren räknar om "
+            "organisationsnummer, namn och webbadress till kontrollsummor, och bara summorna "
+            "sparas. En skyddad lista går inte att läsa eller ladda ner i efterhand, men öppnad "
+            "svarar den ja eller nej på Står bolaget på listan? för ett bolag i taget. Välj Läsbar om ni vill "
+            "arbeta kunderna i Snajp CRM. En läsbar lista blir skyddad genom att ni laddar upp "
+            "filen igen som Skyddad och tar bort den gamla.\n"
             "Att beställa och importera listor hör till tillägget Leadslistor. Befintliga kunder "
             "finns utan tillägget.\n"
             "En öppnad lista har Ladda ner CSV, Processa om och Skapa utkast. Markera två eller "
@@ -483,13 +489,13 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Företaget: Företaget, Vad ni säljer, Kunskapsbas, Så ska agenten låta och Mejl. Under "
             "Mejl väljer ni hur era mejl skickas och kopplar era inkorgar.\n"
             "• Iris: Målgrupp och automation.\n"
-            "• Support: När agenten får svara själv, Kanaler och Integrationer.\n"
-            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema och Dataskydd. "
+            "• Support: När agenten får svara själv, Inkorgar, Kanaler och Integrationer.\n"
+            "• Kontot: Team, Plan och fakturering, Tillägg, Notiser, Kalender, Tema, Säkerhet och Dataskydd. "
             "Fakturering hittar du alltså under Kontot: Plan och fakturering visar ert paket, "
             "priset står i ert avtal och ingen kortbetalning görs i appen. Under Team bjuder "
             "arbetsytans ägare in kollegor med Bjud in. Tillägg visar vilka tillägg ni har, "
-            "Notiser, Kalender och Tema gäller bara dig, och Dataskydd säger hur ni skickar vidare en "
-            "begäran om en persons uppgifter.\n"
+            "Notiser, Kalender och Tema gäller bara dig, Säkerhet avgör om Snajps support får öppna "
+            "arbetsytan, och Dataskydd säger hur ni skickar vidare en begäran om en persons uppgifter.\n"
             "Under Företaget står kortet Uppgifter i utskicken: Företagsnamn, Org.nr, Postadress och "
             "Integritetspolicy, som foten under varje leadsmejl visar. Ändra och tryck Spara "
             "uppgifterna. Utan företagsnamnet stoppas varje utskick, och utan länken till er "
@@ -1036,5 +1042,28 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kallor": ("lib/crm/vyregister.ts",),
         "etiketter": ("Admin-översikt", "Paket och avtal", "Logg", "Globala agentinstruktioner", "Tvåstegsverifiering"),
         "content": "",
+    },
+    {
+        # Planen P10, steg 7: supportåtkomsten och åtkomstloggen. Varje mening går att belägga i
+        # SakerhetSektion.tsx, lib/crm/sakerhet.ts och snajp-support/app/api/sakerhet.py.
+        "title": "Snajp CRM: Säkerhet, supportåtkomst och åtkomstlogg",
+        "noder": ("installning:sakerhet",),
+        "kontrolltal": "10bd5c3f96dc",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/SakerhetSektion.tsx", "lib/crm/sakerhet.ts", "lib/crm/vyregister.ts"),
+        "etiketter": ("Säkerhet", "Supportåtkomst", "Åtkomstlogg", "1 dag", "7 dagar", "30 dagar", "Stäng"),
+        "content": (
+            "Under Inställningar › Kontot › Säkerhet avgör ni om Snajps support får öppna er "
+            "arbetsyta, och ser varje gång någon hos Snajp har läst eller ändrat något hos er.\n"
+            "• Supportåtkomst: tryck 1 dag, 7 dagar eller 30 dagar så får Snajps support öppna "
+            "arbetsytan så länge. Stäng stänger den direkt. Den som har läsbehörighet ser läget men "
+            "ändrar det inte, och Snajp kan inte öppna åtkomsten åt sig själv.\n"
+            "• Står det att ert tillstånd inte krävs ännu kan Snajps support öppna arbetsytan utan "
+            "det. Valet sparas ändå, och varje besök står i loggen.\n"
+            "• Åtkomstlogg: de senaste 100 gångerna Snajps personal läst eller ändrat något hos er, "
+            "med när, vad och var. Loggen visar aldrig innehållet och aldrig vem hos Snajp, bara "
+            "Snajp support eller Snajps system."
+        ),
     },
 ]

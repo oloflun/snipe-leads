@@ -7,6 +7,7 @@
  * hellre en rå kod än en gissad förklaring.
  */
 import type { Localized } from "@/lib/i18n";
+import { SUPPORTATKOMST_SAKNAS } from "../snajp/supportatkomst.ts";
 
 /** Varför en hel post hoppades över eller krockade (`orsak`). */
 export const ORSAKER: Record<string, Localized> = {
@@ -259,7 +260,9 @@ export const PROXYKODER: Record<string, Localized> = {
   nyckel_saknas: {
     sv: "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
     en: "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
-  }
+  },
+  // Kundbesök utan kundens supportåtkomst (planen P10, migration 201; lib/snajp/tenant.ts).
+  supportatkomst_saknas: SUPPORTATKOMST_SAKNAS
 };
 
 // ---------------------------------------------------------------------------

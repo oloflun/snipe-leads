@@ -16,17 +16,26 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { useToast } from "@astryxdesign/core/Toast";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { useLocale } from "@/lib/i18n";
+import { besoksbesked } from "@/lib/snajp/supportatkomst";
 
 /** `ikon`: bara ögat, med hela meningen som namn och tips (kundtabellen och telefonens sidhuvud). */
 export function OppnaKund({ slug, namn, variant = "ghost", ikon = false }: Readonly<{ slug: string; namn: string; variant?: "ghost" | "secondary"; ikon?: boolean }>) {
   const { text } = useLocale();
-  const { bytVy } = useSkaletsAtgarder();
+  const { bytVy, kanBesoka } = useSkaletsAtgarder();
   const visa = useToast();
   const [oppnar, setOppnar] = useState(false);
 
   async function oppna() {
     if (oppnar) return;
     setOppnar(true);
+    // Supportåtkomsten (planen P10): utan kundens tillstånd öppnas inget, och beskedet säger varför.
+    // En fråga som inte gick fram är inget nej från kunden och får ett eget besked.
+    const besked = besoksbesked(await kanBesoka(slug).catch(() => null));
+    if (besked) {
+      setOppnar(false);
+      visa({ type: "error", body: text(besked), uniqueID: "crm-oppna-kund" });
+      return;
+    }
     const bytt = await bytVy(`kund:${slug}`).catch(() => false);
     if (!bytt) {
       setOppnar(false);

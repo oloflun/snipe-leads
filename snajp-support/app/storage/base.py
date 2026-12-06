@@ -122,6 +122,8 @@ BEDOMNINGSFALT = (
     # ur källmaterialet när registret (081) saknade den.
     "lagesbeskrivning",
     "signaler",
+    # Migration 204 (P9): bolagets händelser med källa (app/leads/sources/handelser.py).
+    "handelser",
     "contact_phone",
     "niva",
     "score_total",
@@ -158,7 +160,7 @@ LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
-RIKTADE_INSTALLNINGAR = ("testlage",)
+RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad")
 
 
 class Storage(Protocol):
@@ -227,6 +229,11 @@ class Storage(Protocol):
     async def list_mailboxes(self, tenant_id: str) -> list[dict[str, Any]]: ...
 
     # -- Spegel och flytt (migration 085, plan del E) ------------------------
+
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        """Finns kolumnen på public.prospects i den här miljön? För flytten, som
+        vägrar ett lead vars fält inte går att spara i main (K1, migration 203)."""
+        ...
 
     async def spegel_info(self) -> dict[str, Any] | None:
         """Markören spegelskriptet sätter (scripts/railway_seed_dev.py,
@@ -1480,11 +1487,14 @@ class Storage(Protocol):
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Kundens körningar, nyast först. `sammandrag` ger bara mätvärdena
         (AGENT_RUN_SAMMANDRAG): indata, utdata och stegloggen väger i snitt
-        54 kB per rad och bär agentens promptar."""
+        54 kB per rad och bär agentens promptar. `prospect_id`: bara ett bolags
+        körningar (utkastets underlag, V2-utkastets struktur). Läser i kundens
+        omfång; kundvägar använder den här och aldrig `list_agent_runs_all`
+        (INV-SEC-016)."""
         ...
 
     async def hamta_agent_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
@@ -1897,6 +1907,46 @@ class Storage(Protocol):
     ) -> None:
         """Sätter (eller nollar) listradens utkast (migration 106,
         app/leads/listutkast.py)."""
+        ...
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        """Kundens salt för den skyddade uteslutningslistan (migration 200):
+        64 hextecken. Med `skapa` skapas det vid första läsningen; det byts
+        aldrig, eftersom varje sparad summa är räknad med det."""
+        ...
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        """En skyddad uteslutningslista: `kalla='crm'`, `skyddad=true`,
+        status klar. Dess rader är summor (`lagg_uteslutningssummor`), aldrig
+        rader i lead_list_items."""
+        ...
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        """Lägger en rad per bolag (dess summor) och returnerar hur många som
+        lades. Ett bolag vars summor redan står på en rad i SAMMA lista hoppas
+        över; mellan listor dedupliceras inget."""
+        ...
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        """Varje summa i kundens skyddade listor, platt. Tom lista också när
+        tabellen saknas (koden får ligga före migrationen)."""
+        ...
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        """Antal bolag per skyddad lista: `{list_id: antal}`."""
+        ...
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        """Står någon av summorna i kundens skyddade listor?"""
+        ...
+
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Raderna i kundens uppladdade kundlistor (`lead_lists.kalla='crm'`),
+        i formen `lista_upptagna_bolag` lämnar: `company_name`, `orgnr`,
+        `website`, `contact_email`, `kalla='crm'` och `list_id`. Sändspärren
+        läser dem vid varje utskick (app/leads/upptagna.py:
+        kund_enligt_listan), så läsningen bär bara kundlistan, inte varje
+        prospekt och listrad."""
         ...
 
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
@@ -2400,6 +2450,9 @@ class Storage(Protocol):
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         """Fas B:s bedömning (icp_fit, qualified, disqualifiers) landar här,
@@ -2417,6 +2470,11 @@ class Storage(Protocol):
         skrapade källmaterialet och kan hitta en namngiven person där den
         breda `hitta_bolag()`-sökningen bara verifierade en rollbaserad
         adress. Se `app/agent/leads_agent.py::_uppgradera_kontakt`.
+
+        `kontakt_kalla`/`kontakt_hamtad_at`/`kontakt_profil_url` (migration 203,
+        P12): varifrån kontakten kom när det inte är bolagets sajt eller
+        registret. Bara `sources/kaspr.berika` skriver dem; foten och
+        leadpanelen läser källan.
 
         `status_kalla` (migration 086): när `status` ändrar prospektets status
         skrivs en rad i `prospect_status_logg` med `kalla` — här och bara här,
@@ -2713,6 +2771,13 @@ class Storage(Protocol):
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) ------------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        """De givna kundernas inställningar för agenten, tenant_id → settings,
+        över en anslutning. Bara för plattformsadmin (Admin › Kunder läser
+        autopilotens läge för alla kunder; granskningen 2026-12-06, N+1). Kunder
+        utan rad saknas i svaret."""
+        ...
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         """agent_configs.settings, eller {} om raden saknas. En saknad rad är
         inte ett fel — den betyder att kunden aldrig rört inställningarna, och
@@ -2863,6 +2928,22 @@ class Storage(Protocol):
         run_id: str | None = None,
         detail: dict[str, Any] | None = None,
     ) -> None: ...
+
+    # -- Supportåtkomsten (migration 201, app/api/sakerhet.py) --------------
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        """Kundens rad: `{tillaten_till, satt_av, updated_at}`, eller None när
+        kunden aldrig har satt något (eller tabellen saknas)."""
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        """Sätter till när Snajps personal får öppna arbetsytan. None stänger.
+        Anropas bara i kundens eget namn (aldrig under ett kundbesök)."""
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Kundens rader ur åtkomstloggen, nyast först: `{nar, kanal, atgard,
+        resurs, aktor}`. `aktor` är `support` eller `system`, aldrig ett id."""
 
     # -- Åtkomstloggen (migration 123, app/api/adminlogg.py) ----------------
 

@@ -410,7 +410,8 @@ async def _lagg_i_lista(storage: Any, tenant: dict[str, Any], rader: list[dict[s
     sedda = await upptagna.hamta(storage, tenant_id)
     nya = []
     for rad in rader:
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        # Också på domänen (P10): mottagarens kund kan heta något annat i registret.
+        if upptagna.upptagen_rad(sedda, rad) or upptagna.upptagen(sedda, None, None, webbplats=rad.get("doman")):
             continue
         sedda |= upptagna.bolagsnycklar([rad])
         nya.append(rad)
@@ -485,7 +486,8 @@ _bakatfyll: dict[str, Any] = {}
 
 async def _kandidater_per_kund(storage: Any) -> dict[str, list[dict[str, Any]]]:
     """Poolrader för varje kunds leads och listrader med webbplats, per
-    källkund. Webbyråer och mottagare är aldrig källa (utesluten_kalla)."""
+    källkund. Webbyråer och mottagare är aldrig källa (utesluten_kalla), och
+    kundens kundlista och skyddade listor är det aldrig heller."""
     ut: dict[str, list[dict[str, Any]]] = {}
     kolumner = ["company_name", "website", "orgnr", "ort", "postnr", "lan", "sni"]
     for tenant in await storage.list_tenants():
@@ -504,7 +506,10 @@ async def _kandidater_per_kund(storage: Any) -> dict[str, list[dict[str, Any]]]:
                 break
             offset += 500
         for lista in await storage.list_lead_lists(tid, limit=500):
-            if lista.get("kalla") == "webbpool":
+            # Webbpoolens egna listor är inte kundens fynd. Kundlistan (`crm`) och en
+            # skyddad lista är kundens egna kunder, kundens spärr: de lämnar aldrig
+            # kunden, inte heller som bolagsnivå (granskningen av P10 2026-12-06).
+            if lista.get("kalla") in ("webbpool", "crm") or lista.get("skyddad"):
                 continue
             for item in await storage.list_lead_list_items(tid, str(lista["id"]), med_flyttade=True):
                 rad = bolagsrad(item, "lista")

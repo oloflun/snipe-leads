@@ -1,0 +1,362 @@
+{
+  "om": "Provvektorer för den skyddade uteslutningslistan (migration 200). Läses av snajp-support/tests/leads/test_skyddad_lista.py och lib/leads/uteslutning.test.ts: webbläsaren och servern ska räkna samma nycklar och summor. Bolagen är påhittade. Fälten i `in` är radens; `foraldrar: true` betyder en fråga i rutan \"Står bolaget på listan?\", där varje överordnad domän också prövas (granskningen 2026-12-06, 2e). Nycklarna i de nya fallen är skrivna för hand och summorna räknade direkt ur dem.",
+  "salt": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "fall": [
+    {
+      "in": {
+        "namn": "Byggarna Berggren AB",
+        "orgnr": "556036-0793",
+        "webbplats": "https://www.Byggarna-Berggren.se/om-oss",
+        "epost": "info@byggarna-berggren.se"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:byggarna berggren",
+        "doman:byggarna-berggren.se"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "ad8e3840e049e857d9841742c7b9e94192bea8dc5cbe8b0d91ebdcd56722b9c0",
+        "4853aa02d133b8fca4e157fa96f221d8b9de44501027f6ae66f321341ca43574"
+      ]
+    },
+    {
+      "in": {
+        "namn": "byggarna berggren",
+        "orgnr": "5560360793"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:byggarna berggren"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "ad8e3840e049e857d9841742c7b9e94192bea8dc5cbe8b0d91ebdcd56722b9c0"
+      ]
+    },
+    {
+      "in": {
+        "namn": "AB Volvo (publ)",
+        "orgnr": "SE556012579001"
+      },
+      "nycklar": [
+        "orgnr:5560125790",
+        "namn:volvo"
+      ],
+      "summor": [
+        "bdde083a5e1d0eb143c2cfab0e953d5450621f35a9d604cb1ac6a8085305f787",
+        "8174922c1b1c414cbd1a1a483351d4ed8498fd05c917b6f7f2c64501f5b5d226"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Åkesson & Söner Handelsbolag",
+        "orgnr": "5560160680.0"
+      },
+      "nycklar": [
+        "orgnr:5560160680",
+        "namn:åkesson och söner"
+      ],
+      "summor": [
+        "74354ae2af51b6a44db9a121b94c09c771e21ddc6f67fe861ac6c72b345dafec",
+        "47d646fd012a3f808ab1bb39fbdbcaef9bacd28837c2d587562686b4060c3ee3"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Östra Kök i Umeå Aktiebolag",
+        "webbplats": "ostrakok.se"
+      },
+      "nycklar": [
+        "namn:östra kök i umeå",
+        "doman:ostrakok.se"
+      ],
+      "summor": [
+        "0656a182e2553042177ad5629bb4a3b56b9be7338865ed3f35a0aa8ec1830361",
+        "63aa3edd4d8c9036d53b03fb9a607f7adc987962b316bb19bcb703b998dc8071"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Müller Straße KB",
+        "orgnr": "165560004615",
+        "epost": "Anna.Muller@Muller-Strasse.DE"
+      },
+      "nycklar": [
+        "orgnr:5560004615",
+        "namn:müller strasse",
+        "doman:muller-strasse.de"
+      ],
+      "summor": [
+        "b808ccab277a86123268df5fbebaabf139c4ca76464027b54b2d0845d52f2bfe",
+        "b4c262f1b9f7ee1654b3711c5d2a2fbb3b430d5f371ef533c84104d007a70331",
+        "3987c3c265d35340e4dd2eda17939f9d7146044cf2b96eef0457f0b3981aa959"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Bygg HB i likvidation",
+        "webbplats": "HTTP://bygg.example.nu:8080/kontakt?x=1#y"
+      },
+      "nycklar": [
+        "namn:bygg",
+        "doman:bygg.example.nu"
+      ],
+      "summor": [
+        "e66f67823a03936df851d272ed322934a40db092a5c71616f7e6993340981acd",
+        "0ae7a0b25ceb2b818fe6e5f55cc517d31fcd8bea01fa8bd4fc1a507bdf2fab7c"
+      ]
+    },
+    {
+      "in": {
+        "namn": "  Kund   med\tmellanrum  ",
+        "orgnr": "12345",
+        "webbplats": "inte en adress"
+      },
+      "nycklar": [
+        "namn:kund med mellanrum"
+      ],
+      "summor": [
+        "57e4ea199043ec73c71d23aa052c3e04314008503d641d69279bc5e00aa67c24"
+      ]
+    },
+    {
+      "in": {
+        "namn": "3:e Våningen Ek. För.",
+        "epost": "firman@gmail.com",
+        "webbplats": "www.3evaningen.se"
+      },
+      "nycklar": [
+        "namn:3 e våningen",
+        "doman:3evaningen.se",
+        "doman:gmail.com"
+      ],
+      "summor": [
+        "3efb4ebefddb68f3ab080d22dcf9b18b4c2a6c861f0cde0ce30c86bc58cfd6a7",
+        "45b3822ab11e50e756b066d69b4a182ae5da5aaf9031a74a5f1f12da1eb600fb",
+        "b90f202f7f3d938d9b2b04e8ffb649ca947bde0114c36319a47998f8a2bdc957"
+      ]
+    },
+    {
+      "in": {
+        "namn": "",
+        "orgnr": "556703-7485"
+      },
+      "nycklar": [
+        "orgnr:5567037485"
+      ],
+      "summor": [
+        "5b7cf1b49fb938e8f230a219003ca108e3c976d850b5ae212fbc9eca3d5b1fc0"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Café-Lyx_Nord AB",
+        "webbplats": "https://användare:hemligt@cafe-lyx.se/"
+      },
+      "nycklar": [
+        "namn:café lyx_nord",
+        "doman:cafe-lyx.se"
+      ],
+      "summor": [
+        "85fded3fd1b9e4e5cbb51e7ebc72a956a043e4258e74a4f7a6ac26b42a60d62b",
+        "ac6fa5c21dd4f7dad03aa1568fd7d43753c608baaaf732d5a1510af5bab792eb"
+      ]
+    },
+    {
+      "in": {
+        "namn": "AB",
+        "orgnr": null
+      },
+      "nycklar": [
+        "namn:ab"
+      ],
+      "summor": [
+        "995cf25a93896559bfe816bb3b60a9289081569ec92f52157e41d75bb6b153f5"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Åkeri Öst AB",
+        "webbplats": "https://www.Åkeriöst.se/",
+        "epost": "info@xn--kerist-hua4l.se"
+      },
+      "nycklar": [
+        "namn:åkeri öst",
+        "doman:xn--kerist-hua4l.se"
+      ],
+      "summor": [
+        "2823fc054d2e48fd9aef62b18752260a27bc2b04264a36b9f17c79b568a3bbda",
+        "a9ae4a1c2eee9b8f5648cb02d60f488ddb46389308938070be34681c28ca478e"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Exempel A.B.",
+        "webbplats": "//www.exempel.se/sida"
+      },
+      "nycklar": [
+        "namn:exempel",
+        "doman:exempel.se"
+      ],
+      "summor": [
+        "7d9ccfc2ba503732d70cce98162331a265e47d1ef25dc738d7bacd42ef273ef6",
+        "d2de97eae169dc38a283419305b3efa61bb939f76b5b653418d0e886fb988ed0"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Aktiebolaget Momsen",
+        "orgnr": "SE16556036079301"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:momsen"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "aec40368a5a60c5d66ddd3e5c3e4434c22067195e0450d9c2463287cef9ea217"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Ｂｙｇｇ Ａ．Ｂ．",
+        "orgnr": "５５６０３６－０７９３"
+      },
+      "nycklar": [
+        "orgnr:5560360793",
+        "namn:bygg"
+      ],
+      "summor": [
+        "021a9f5254f7be69f43e17485eddd1322951ff64c61040ca86b2ee2078b4b3d2",
+        "e66f67823a03936df851d272ed322934a40db092a5c71616f7e6993340981acd"
+      ]
+    },
+    {
+      "in": {
+        "namn": "A. B. Volvo",
+        "webbplats": "ＷＷＷ.Volvo.se"
+      },
+      "nycklar": [
+        "namn:volvo",
+        "doman:volvo.se"
+      ],
+      "summor": [
+        "8174922c1b1c414cbd1a1a483351d4ed8498fd05c917b6f7f2c64501f5b5d226",
+        "d7ff4fd1a284d1fcfa8f3158ab27726b73f29aceabed171ee5b5fbd6e27bbdc2"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Brit Ltd",
+        "webbplats": "co.uk",
+        "epost": "info@shop.brit.co.uk"
+      },
+      "nycklar": [
+        "namn:brit ltd",
+        "doman:shop.brit.co.uk"
+      ],
+      "summor": [
+        "b2f753776361861e32ba27783a3c735ac05a28e20d1b4a017ebc8a178d3e7a2a",
+        "d1542a8c1ccfb84d75a98a99d1748ee3083d4ba2b5d1fe2842452d7e1c701239"
+      ]
+    },
+    {
+      "in": {
+        "webbplats": "https://a.b.c.d.e.f.g.byggarna.se/x",
+        "foraldrar": true
+      },
+      "nycklar": [
+        "doman:a.b.c.d.e.f.g.byggarna.se",
+        "doman:d.e.f.g.byggarna.se",
+        "doman:e.f.g.byggarna.se",
+        "doman:f.g.byggarna.se",
+        "doman:g.byggarna.se",
+        "doman:byggarna.se"
+      ],
+      "summor": [
+        "8ea2847e3f5fef64ee4a21fddde3e995a8e2f653d7ece6dd3da3a884b56c19f6",
+        "25291d3de1ed80629c644636229504ed1f3117d7ea73b096b476d5dfd452c308",
+        "ef874a14c4f6d812b8c500d3e5dcce3b91cef27ca95df0eef3f641e8edeeedfc",
+        "183eb8c20fb2220fd700c8f4b1dfc2153e86fda0cd87cc7a065f3a86d1e3571d",
+        "0e58788ced2b6382ce075a718ceac824b5ae00342c67232dbba6e8d5caefc468",
+        "2ddb981a166c40a1458ddb5d8af01e27636d2197a351b589da9303a28fd9af95"
+      ]
+    },
+    {
+      "in": {
+        "epost": "anna@sub.brit.co.uk",
+        "webbplats": "brit.co.uk",
+        "foraldrar": true
+      },
+      "nycklar": [
+        "doman:brit.co.uk",
+        "doman:sub.brit.co.uk"
+      ],
+      "summor": [
+        "a5b266e2ecd92d0c99aec9523f13e117cf3c5e9ec4bd08bb6f517ac50baef9b9",
+        "1b16c5379433c62b35c9ecac625e609cea7fcb9442fb72ffac137961f98334ea"
+      ]
+    },
+    {
+      "in": {
+        "namn": "Åkeri",
+        "webbplats": "shop.åkeri.se",
+        "foraldrar": true
+      },
+      "nycklar": [
+        "namn:åkeri",
+        "doman:shop.xn--keri-poa.se",
+        "doman:xn--keri-poa.se"
+      ],
+      "summor": [
+        "1bd7a19e052451a63f7aa164dcb6d57d3f62e3ee5ca2dc11c19877d0242b74e4",
+        "71b3479b131b83622c372ddb3d68dfa1c8b1403e493dc0bc245f4ad9ea8b3713",
+        "486e2e36e749f50f3d010f4b0db2e0d0e3a3d6ea7e868ad0ad1f694a5edfd4a4"
+      ]
+    }
+  ],
+  "domankandidater": [
+    {
+      "vard": "byggarna.se",
+      "kandidater": [
+        "byggarna.se"
+      ]
+    },
+    {
+      "vard": "shop.byggarna.se",
+      "kandidater": [
+        "shop.byggarna.se",
+        "byggarna.se"
+      ]
+    },
+    {
+      "vard": "x.foo.co.uk",
+      "kandidater": [
+        "x.foo.co.uk",
+        "foo.co.uk"
+      ]
+    },
+    {
+      "vard": "co.uk",
+      "kandidater": []
+    },
+    {
+      "vard": "kund.netlify.app",
+      "kandidater": [
+        "kund.netlify.app"
+      ]
+    },
+    {
+      "vard": "a.b.c.d.e.f.g.h.byggarna.se",
+      "kandidater": [
+        "a.b.c.d.e.f.g.h.byggarna.se",
+        "e.f.g.h.byggarna.se",
+        "f.g.h.byggarna.se",
+        "g.h.byggarna.se",
+        "h.byggarna.se",
+        "byggarna.se"
+      ]
+    }
+  ]
+}

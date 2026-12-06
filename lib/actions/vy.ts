@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { getPlatformAdmin } from "@/lib/auth/admin";
 import { sqlAsUser } from "@/lib/db";
 import { VY_COOKIE, kundVyVarde } from "@/lib/vy";
+import { kundbesokFarOppnas } from "@/lib/snajp/supportatkomstDb";
 
 /**
  * Byter mellan den skarpa adminytan och demovyn.
@@ -47,6 +48,12 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
     if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) {
       return { url: null };
     }
+    // Supportåtkomsten (planen P10): med flaggan SUPPORTATKOMST_KRAVS på öppnas
+    // ingen kund som inte själv tillåtit åtkomst. Knapparna frågar
+    // `supportatkomstFor` först för att kunna säga varför; det här är spärren.
+    if (!(await kundbesokFarOppnas(admin.userId, slug))) {
+      return { url: null };
+    }
 
     (await cookies()).set(VY_COOKIE, kundVyVarde(slug), {
       path: "/",
@@ -82,4 +89,16 @@ export async function bytVy(formData: FormData): Promise<{ url: string | null }>
   // Demovyn landar på översikten och adminvyn i Admin-översikten (steg 7).
   if (till === "demo") return { url: "/dashboard" };
   return { url: "/admin" };
+}
+
+/**
+ * Får plattformsadmin öppna kunden just nu (planen P10, migration 201)? Frågas
+ * av Öppna och Byt kund innan besöket startas, så att ett nej kan förklaras med
+ * kundens val i stället för "gick inte att öppna". Flaggan SUPPORTATKOMST_KRAVS
+ * av: alltid ja. Den som inte är plattformsadmin får alltid nej.
+ */
+export async function supportatkomstFor(slug: string): Promise<boolean> {
+  const admin = await getPlatformAdmin();
+  if (!admin || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return false;
+  return kundbesokFarOppnas(admin.userId, slug);
 }

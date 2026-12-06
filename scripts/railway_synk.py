@@ -136,7 +136,13 @@ SYNK: dict[str, str] = {
     "outreach_threads": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "outreach_messages": f"x.thread_id in ({_TEST_TRADAR})",
     "send_queue": f"x.thread_id in ({_TEST_TRADAR})",
-    "lead_lists": "x.is_test",
+    # En skyddad uteslutningslista (migration 200) speglas aldrig: kundens
+    # kundlista ska inte finnas i testmiljön, inte heller som antal och titel.
+    # Kolumnen läses ur radens JSON, så att villkoret går också mot en miljö
+    # där migrationen inte körts än. Summorna och saltet (uteslutning_summor,
+    # uteslutning_salt) står med flit inte här: det som inte står i SYNK
+    # kopieras inte (tests/test_railway_synk.py).
+    "lead_lists": "(x.is_test or coalesce((to_jsonb(x.*) ->> 'skyddad')::boolean, false))",
     "lead_list_items": "x.list_id in (select id from public.lead_lists where is_test)",
     "lead_samtal": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "lead_anteckningar": f"x.prospect_id in ({_TEST_PROSPEKT})",

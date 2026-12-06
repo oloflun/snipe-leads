@@ -480,3 +480,111 @@ def test_importera_tar_emot_ett_farskt_paket(client):
     svar = client.post("/api/admin/flytt/importera", content=kropp, headers=huvud)
     assert svar.status_code == 200, svar.text
     assert svar.json() == {"rader": [], "importerade": 0}
+
+
+async def test_en_skyddad_lista_flyttas_inte_till_main(client):
+    """Granskningen 2026-12-06 (3d): en skyddad lista bär inga rader, bara
+    summor räknade med developments salt. Flyttad hade den blivit en tom läsbar
+    lista i main och kundens spärr hade inte följt med. Paketet vägras med en
+    felkod och ett besked på båda språken: listan laddas upp på nytt i main.
+    Mottagaren vägrar också, om ett paket ändå bär en."""
+    storage = app.state.storage
+    lista = await storage.skapa_skyddad_lista(DEFAULT_TENANT_ID, titel="Befintliga kunder")
+    svar = client.post("/api/admin/flytt/paket", headers=_master(client),
+                       json={"slug": _slug(client), "typ": "lista", "ids": [lista["id"]]})
+    assert svar.status_code == 409, svar.text
+    detalj = svar.json()["detail"]
+    assert detalj["code"] == "skyddad_lista"
+    assert "Ladda upp listan på nytt i main" in detalj["meddelande"] and "upload" in detalj["message"].lower()
+
+    from datetime import datetime, timezone
+
+    paket = {"version": 1, "typ": "lista", "tenant_slug": _slug(client), "tenant_id": DEFAULT_TENANT_ID,
+             "fran": "development", "skapad": datetime.now(timezone.utc).isoformat(), "poster": [
+                 {"ref_id": "x", "lista": {"titel": "Smugglad", "skyddad": True, "kalla": "crm"}, "rader": []}]}
+    kropp = json.dumps(paket, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    ut = client.post("/api/admin/flytt/importera", content=kropp, headers={
+        "Content-Type": "application/json", admin_flytt.SIGNATURHUVUD: admin_flytt.signera(paket, get_settings().flytt_nyckel)})
+    assert ut.json()["rader"][0]["resultat"] == "fel", ut.text
+    assert not [x for x in await storage.list_lead_lists(DEFAULT_TENANT_ID, limit=500) if x.get("titel") == "Smugglad"]
+
+
+# -- Kontaktens källa följer med (granskningen 2026-12-06, K1) ----------------
+#
+# Foten byggs om vid godkännandet i main ur prospektets källa. Utan fälten i
+# paketet landade ett Kaspr-lead i main utan källa, och foten byttes till
+# "offentliga företagsuppgifter" fast adressen kom från Kaspr.
+
+
+async def _kaspr_lead(storage, namn: str) -> dict:
+    p = await storage.create_prospect(
+        DEFAULT_TENANT_ID, company_name=namn, contact_email="kim.exempel@exempelbolaget.test", origin="iris",
+    )
+    await storage.update_prospect(
+        DEFAULT_TENANT_ID, p["id"], kontakt_kalla="kaspr", kontakt_hamtad_at="2026-12-07T09:00:00+00:00",
+        kontakt_profil_url="https://www.linkedin.com/in/kim-exempel",
+    )
+    return p
+
+
+def _importera(client, paket: dict):
+    kropp = json.dumps(paket, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return client.post("/api/admin/flytt/importera", content=kropp, headers={
+        "Content-Type": "application/json", admin_flytt.SIGNATURHUVUD: admin_flytt.signera(paket, get_settings().flytt_nyckel)})
+
+
+async def test_kontaktens_kalla_foljer_med_ett_enskilt_lead(client, monkeypatch):
+    from app.agent.leads_tools import lagstadgad_fot
+
+    monkeypatch.setenv("PUBLIK_BAS_URL", "https://snajp.se")  # foten kräver avregistreringslänkens bas
+    get_settings.cache_clear()
+
+    storage = app.state.storage
+    p = await _kaspr_lead(storage, "Källbolaget AB")
+    paket = client.post("/api/admin/flytt/paket", headers=_master(client),
+                        json={"slug": _slug(client), "typ": "prospekt", "ids": [p["id"]]}).json()["paket"]
+    flyttad = paket["poster"][0]["prospekt"][0]
+    assert flyttad["kontakt_kalla"] == "kaspr" and flyttad["kontakt_profil_url"].endswith("/kim-exempel")
+    flyttad["company_name"] = "Källbolaget Main AB"
+    ut = _importera(client, paket)
+    assert ut.status_code == 200 and ut.json()["importerade"] == 1, ut.text
+    ny = await storage.get_prospect(DEFAULT_TENANT_ID, ut.json()["rader"][0]["id"])
+    assert ny["kontakt_kalla"] == "kaspr"
+    assert str(ny["kontakt_hamtad_at"]).startswith("2026-12-07")
+    assert ny["kontakt_profil_url"] == "https://www.linkedin.com/in/kim-exempel"
+    fot = await lagstadgad_fot(storage, DEFAULT_TENANT_ID, ny["contact_email"], "Hej,\n\nText.", kontakt_kalla=ny["kontakt_kalla"])
+    assert "Kaspr" in fot
+
+
+async def test_kontaktens_kalla_foljer_med_korningen(client):
+    storage = app.state.storage
+    p = await _kaspr_lead(storage, "Körningskällan AB")
+    paket = await admin_flytt._bygg_paket(storage, {"id": DEFAULT_TENANT_ID, "slug": "x"}, "prospekt", [str(p["id"])])
+    post = {"ref_id": "jobb-kalla-1", "korning": {"job_id": "jobb-kalla-1"},
+            "prospekt": [{**paket["poster"][0]["prospekt"][0], "company_name": "Körningskällan Main AB"}]}
+    await admin_flytt._importera_korning(storage, DEFAULT_TENANT_ID, post, "development")
+    ny = next(x for x in await storage.list_prospects(DEFAULT_TENANT_ID, limit=500) if x["company_name"] == "Körningskällan Main AB")
+    assert ny["kontakt_kalla"] == "kaspr"
+
+
+async def test_main_utan_migration_203_vagrar_ett_lead_med_kalla(client, monkeypatch):
+    """Saknas kolumnerna i main hade leadet landat utan källa. Hellre 409 med skälet."""
+    storage = app.state.storage
+    p = await _kaspr_lead(storage, "Utan Kolumn AB")
+    paket = client.post("/api/admin/flytt/paket", headers=_master(client),
+                        json={"slug": _slug(client), "typ": "prospekt", "ids": [p["id"]]}).json()["paket"]
+    paket["poster"][0]["prospekt"][0]["company_name"] = "Utan Kolumn Main AB"
+
+    async def saknas(namn: str) -> bool:
+        return namn not in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
+
+    monkeypatch.setattr(storage, "har_prospektkolumn", saknas)
+    ut = _importera(client, paket)
+    assert ut.status_code == 409 and "203" in ut.json()["detail"]
+    assert not [x for x in await storage.list_prospects(DEFAULT_TENANT_ID, limit=500) if x["company_name"] == "Utan Kolumn Main AB"]
+    # Ett lead utan källa flyttas som förut, också utan kolumnerna.
+    q = await storage.create_prospect(DEFAULT_TENANT_ID, company_name="Utan Källa AB", origin="iris")
+    paket = client.post("/api/admin/flytt/paket", headers=_master(client),
+                        json={"slug": _slug(client), "typ": "prospekt", "ids": [q["id"]]}).json()["paket"]
+    paket["poster"][0]["prospekt"][0]["company_name"] = "Utan Källa Main AB"
+    assert _importera(client, paket).json()["importerade"] == 1

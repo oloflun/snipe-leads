@@ -88,3 +88,17 @@ async def logga_masteranrop(request: Request) -> None:
             anrops_id(),
             exc_info=True,
         )
+
+
+async def logga_for_kund(request: Request, tenant_id: str) -> None:
+    """En rad till i audit_logs, med kunden: för en väg där kunden inte står i
+    sökvägen eller frågesträngen men avgörs av det som läses (`/runs/{id}`, den
+    globala körningslistan). Raden `logga_masteranrop` redan skrev saknar kunden,
+    och kunden ser bara rader med sitt id (kundens_atkomstlogg). Granskningen av P10
+    2026-12-06, fynd 1d. Kastar aldrig."""
+    try:
+        rad = {**beskriv_anrop(request), "tenant_id": _uuid(tenant_id)}
+        if rad["tenant_id"]:
+            await request.app.state.storage.logga_adminatkomst(**rad)
+    except Exception:  # noqa: BLE001 — loggen får aldrig fälla adminanropet
+        logger.warning("Åtkomstloggen kunde inte skrivas för kunden (anrop %s).", anrops_id(), exc_info=True)

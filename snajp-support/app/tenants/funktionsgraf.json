@@ -1175,6 +1175,26 @@
       }
     },
     {
+      "id": "installning:sakerhet",
+      "slag": "installning",
+      "namn": {
+        "sv": "Säkerhet",
+        "en": "Security"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Säkerhet",
+        "en": "Settings › Account › Security"
+      },
+      "adress": "/dashboard/installningar/sakerhet",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
+        "en": "Whether Snajp support may open the workspace, and the log of every time someone has."
+      }
+    },
+    {
       "id": "installning:dataskydd",
       "slag": "installning",
       "namn": {
@@ -1602,6 +1622,20 @@
       "text": {
         "sv": "Arbetsytan gick inte att öppna just nu. Felet ligger hos oss och är loggat. Försök igen om en stund.",
         "en": "The workspace could not be opened right now. The fault is ours and has been logged. Try again in a moment."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "kod:supportatkomst_saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "supportatkomst_saknas",
+        "en": "supportatkomst_saknas"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
+        "en": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."
       },
       "vem": "alla"
     },

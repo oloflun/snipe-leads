@@ -86,6 +86,22 @@ def policyrad(foretagsnamn: str, policy_url: str) -> str:
     return f"Så behandlar {foretagsnamn} personuppgifter: {policy_url.strip()}"
 
 
+#: Fotens källa per `prospects.kontakt_kalla` (migration 203, P12). GDPR art. 14.2 f:
+#: när uppgiften inte kommer från personen själv ska mejlet säga varifrån den kom, och
+#: Kasprs villkor (15.2) lägger samma skyldighet på den som använder deras data. Ett nytt
+#: värde i migrationens check kräver en rad här; utan den skrivs källan aldrig.
+KALLOR: dict[str | None, str] = {
+    None: "offentliga företagsuppgifter",
+    "kaspr": "Kaspr, en leverantör av yrkesmässiga kontaktuppgifter,",
+}
+
+
+def fotkalla(kontakt_kalla: str | None) -> str:
+    """Källan i fotens mening ("hämtad ur …") för leadets kontaktkälla. En okänd källa
+    ger standardtexten; checken i migration 203 släpper inte in någon annan än `kaspr`."""
+    return KALLOR.get(kontakt_kalla or None, KALLOR[None])
+
+
 def bygg_fot(
     *,
     foretagsnamn: str,

@@ -62,6 +62,7 @@ import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
 import { svaraProdukter } from "./svar/produkter";
+import { svaraSakerhet } from "./svar/sakerhet";
 import { svaraWebblank } from "./svar/webblank";
 import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
@@ -1653,6 +1654,9 @@ function fangaAnrop() {
     if (kopplingar) return kopplingar;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
+    // Inställningar › Säkerhet (planen P10, steg 7): `/sakerhet` har inga andra svar (svar/sakerhet.ts).
+    const sakerhet = iForhandsvisning ? svaraSakerhet(url, init) : null;
+    if (sakerhet) return sakerhet;
     // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.
     const arenden = iForhandsvisning ? svaraArenden(url, init) : null;
     if (arenden) return arenden;
@@ -1763,6 +1767,10 @@ function lage(l: Forhandslage): DashboardState {
  * banderollen och menyn går att följa. Utloggningen gör ingenting här.
  */
 const FORHANDSATGARDER: Partial<Skalatgarder> = {
+  // `?supportatkomst=nej` visar adminens besked när kunden inte gett supportåtkomst (P10 steg 6).
+  async kanBesoka() {
+    return new URL(window.location.href).searchParams.get("supportatkomst") !== "nej";
+  },
   async bytVy(varde) {
     const url = new URL(window.location.href);
     for (const p of ["besok", "demo", "vy", "roll"]) url.searchParams.delete(p);

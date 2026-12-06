@@ -123,3 +123,16 @@ def test_med_egna_kolumner_behaller_befintliga_rader_sina_varden_och_nya_far_sta
     # Rad a skrivs med sitt behållna värde, rad b med bara källans kolumner.
     varden = [p[0] for f, p in mal.fragor if f.startswith("insert into")]
     assert '"svarsklass": "positivt"' in varden[0] and '"id": "b"' in varden[1] and "svarsklass" not in varden[1]
+
+
+def test_den_skyddade_uteslutningslistan_speglas_aldrig():
+    """Kundens kundlista ska inte finnas i testmiljön (P10, migration 200):
+    summorna och saltet står inte bland de synkade tabellerna, och en skyddad
+    lista räknas som en rad som aldrig synkas. Den som lägger tabellerna i
+    SYNK fäller testet och får läsa docs/plan-buddy/p10.md först."""
+    assert "uteslutning_summor" not in synk.SYNK
+    assert "uteslutning_salt" not in synk.SYNK
+    assert "skyddad" in synk.SYNK["lead_lists"]
+    # Supportåtkomsten (migration 201) är kundens beslut i produktionen och
+    # hör inte heller hemma i en spegel.
+    assert "ss_supportatkomst" not in synk.SYNK

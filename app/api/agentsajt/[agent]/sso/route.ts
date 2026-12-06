@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AGENTSAJTER, arAgentSajt, externUrlFor } from "@/lib/agentsajt";
+import { besoksgrans, type Atkomstsvar } from "@/lib/agentsajt-besok";
 import { skapaBokforingsBiljett } from "@/lib/bokforing/sso";
 import { resolveDashboardState } from "@/lib/data/dashboard";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
+import { supportatkomstKravs } from "@/lib/snajp/supportatkomst";
 import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
 
 /**
@@ -52,12 +55,29 @@ export async function GET(
       if (!agentsajtensRoll(tenant.omfang.roll)) {
         return NextResponse.json({ error: "Hittades inte." }, { status: 404 });
       }
+      // Under ett kundbesök får adminen en biljett med kundens nyckel till agentsajten,
+      // märkt som besök och med ett slut (granskningen av P10 2026-12-06, fynd 1b):
+      // portalen läser då bara, och sessionen lever högst till supportåtkomstens slut
+      // (lib/agentsajt-besok.ts). Utan gällande åtkomst och med tvånget på ges ingen
+      // biljett. Själva överlämningen blir en rad i kundens åtkomstlogg (steg 7).
+      let besok: { v: true; t: number } | null = null;
+      if (tenant.impersonerar) {
+        const till = besoksgrans({
+          atkomst: await lasAtkomst(backend, tenant.apiKey),
+          kravsWebb: supportatkomstKravs(),
+          nu: Date.now()
+        });
+        if (till === null) return NextResponse.redirect(externUrl, 303);
+        besok = { v: true, t: till };
+        await loggaOmKundbesok(tenant, "GET", `/agentsajt/${agent}`);
+      }
       const biljett = skapaBokforingsBiljett(
         {
           k: tenant.apiKey,
           b: backend.replace(/\/$/, ""),
           s: tenant.slug,
-          n: workspaceName || tenant.slug
+          n: workspaceName || tenant.slug,
+          ...(besok ?? {})
         },
         hemlighet
       );
@@ -71,4 +91,22 @@ export async function GET(
   // 303 och inte 307: målet ska alltid hämtas med GET, och webbläsaren ska
   // inte cacha ett hopp vars biljett är färskvara.
   return NextResponse.redirect(mal, 303);
+}
+
+/**
+ * Kundens supportåtkomst ur backenden, med kundens egen nyckel. `null` när svaret
+ * inte går att läsa: besoksgrans ger då ingen biljett med tvånget på.
+ */
+async function lasAtkomst(backend: string, nyckel: string): Promise<Atkomstsvar | null> {
+  try {
+    const svar = await fetch(`${backend.replace(/\/$/, "")}/api/sakerhet/supportatkomst`, {
+      headers: { "X-API-Key": nyckel },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000)
+    });
+    // En otolkbar kropp blir null, precis som ett nätfel.
+    return svar.ok ? ((await svar.json().catch(() => null)) as Atkomstsvar | null) : null;
+  } catch {
+    return null;
+  }
 }

@@ -79,6 +79,9 @@ def _force_simulation_mode(monkeypatch):
         # kvalificerade bolag. Tom = av; dess tester sätter "1" och ett
         # påhittat nät.
         "LEADS_EFTERKONTROLL",
+        # Händelser per bolag (app/leads/sources/handelser.py, P9): platsannonser,
+        # pressflöden och en grundad sökning per prospekt. Tom = av.
+        "LEADS_HANDELSER",
         "TYPESAFE_API_KEY",
         "IRIS_JEV",
         # Vertex-kontot: med JSON-nyckeln i .env tar bolagssökningen

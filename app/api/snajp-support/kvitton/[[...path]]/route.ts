@@ -1,6 +1,7 @@
 import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDashboardState } from "@/lib/data/dashboard";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError, svarForTenantfel } from "@/lib/snajp/tenant";
 import { SNAJP_SUPPORT_URL } from "../../_lib";
 import { komprimera } from "@/lib/http/komprimera";
@@ -54,6 +55,9 @@ async function vidarebefordra(
   if (sparr) {
     return NextResponse.json(sparr.kropp, { status: sparr.status });
   }
+
+  // Kundbesöket loggas i kundens åtkomstlogg, som i kundproxyn (_auth.ts, planen P10 steg 7).
+  await loggaOmKundbesok(tenant, metod, backendPath(path, request.nextUrl.search));
 
   const inkommandeTyp = request.headers.get("content-type");
   const utgaendeKropp = metod === "POST" ? await request.arrayBuffer() : undefined;

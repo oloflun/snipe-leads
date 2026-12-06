@@ -120,11 +120,14 @@ Tvåstegsverifiering (`/admin/installningar/tvafaktor`,
 
   Samma rad är vägen tillbaka för en admin som tappat både telefonen och
   återställningskoderna. Den körs aldrig av en agent utan ägarens uppdrag.
-- **Tvånget** är av: `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN = false` i
-  `lib/auth/tvafaktor-krypto.ts`. Att slå på det är Antons beslut. Med `true` har
-  en plattformsadmin utan aktiv tvåfaktor ingen adminrätt (`getPlatformAdmin()`
-  svarar null, alltså layouten, API-proxyn och varje admin-action), skickas
-  efter inloggningen till `/settings/tvafaktor` och når bara inrullningen.
+- **Tvånget** är av: flaggan `SNAJP_ADMIN_KRAVER_TVAFAKTOR` på tjänsten `web`
+  saknas (`tvafaktorKravsForPlattformsadmin()` i `lib/auth/tvafaktor-krypto.ts`, sedan
+  planen P10 steg 8; förut konstanten `TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN`). Att slå
+  på det är Antons beslut. Med exakt `1` har en plattformsadmin utan aktiv tvåfaktor
+  ingen adminrätt (`getPlatformAdmin()` svarar null, alltså layouten, API-proxyn och
+  varje admin-action), skickas efter inloggningen till `/settings/tvafaktor` och når
+  bara inrullningen. En admin utan lösenord (bara Google eller Microsoft) kan inte
+  rulla in. Vad som ska vara gjort först: `DEPLOY.md`, Isoleringens flaggor.
 - Ett uppslagsfel mot tvåfaktortabellen vid inloggningen kastar (fail closed).
   Undantaget är en databas där migration 128 ännu inte körts: då kan ingen ha
   tvåfaktor, och inloggningen går som förut.

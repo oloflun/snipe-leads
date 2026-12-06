@@ -116,6 +116,24 @@ async def _kor_send_guard(storage, tenant_id: str, thread: dict, message: dict, 
     noll = await mottagarens_sparrar(storage, tenant_id, thread)
     if noll is not None:
         return noll
+    # Kundens uppladdade kundlista (P10, app/leads/upptagna.py): ett bolag som
+    # står där får inget säljmejl, inte heller ett utkast som godkändes före
+    # uppladdningen. Här och inte i mottagarens_sparrar: en kalenderinbjudan
+    # till ett bokat möte ska inte stoppas av att bolaget blivit kund. Går
+    # listan inte att läsa väntar utskicket, som för behandlingsbegränsningen.
+    from . import upptagna
+
+    try:
+        ar_kund = await upptagna.kund_enligt_listan(storage, tenant_id, thread)
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte läsa kundlistan för %s", tenant_id)
+        return GuardBeslut(SG_KOLA_OM, "kundlista_okand", "Kundlistan gick inte att läsa; utskicket väntar.")
+    if ar_kund:
+        return GuardBeslut(
+            SG_BLOCKERA,
+            "kundlista",
+            "Bolaget står i er kundlista och får inga utskick.",
+        )
     return await _sex_reglerna(storage, tenant_id, thread, message, now=now, direkt=direkt)
 
 
@@ -163,12 +181,15 @@ async def mottagarens_sparrar(storage, tenant_id: str, thread: dict) -> GuardBes
                 "Inget utskick förrän begränsningen hävts.",
             )
         # Den gemensamma spärren (migration 166): en spärrad domän stoppar
-        # varje adress på den. Spärrlistans enskilda adresser följer med
+        # varje adress på den och på domänerna under den (`kund.se` stoppar
+        # `vd@mail.kund.se`), skriven som punycode eller inte (P10, granskningen
+        # 2026-12-06). Spärrlistans enskilda adresser följer med
         # kontakta_inte_adresser in i regel 3 nedan.
         if "@" in mottagare:
             from ..crm import sparr as crm_sparr
+            from .upptagna import doman_listad
 
-            if mottagare.rsplit("@", 1)[1] in await crm_sparr.sparrade_domaner(storage, tenant_id):
+            if doman_listad(mottagare, await crm_sparr.sparrade_domaner(storage, tenant_id)):
                 return GuardBeslut(
                     SG_BLOCKERA,
                     "sparrad_doman",
@@ -402,7 +423,14 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # Alltid, inte bara när foten saknas: lagstadgad_fot byter en föråldrad
     # fot (byggd innan kundregistret fylldes, utan policyrad) mot den
     # aktuella. Idempotent — samma underlag ger samma text.
-    ny = await lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny, sprak=sprak_h)
+    ny = await lagstadgad_fot(
+        storage,
+        tenant_id,
+        svarsadress.mottagare(thread),
+        ny,
+        sprak=sprak_h,
+        kontakt_kalla=prospekt.get("kontakt_kalla"),
+    )
     if ny != message["body"]:
         await storage.update_outreach_message_text(
             tenant_id, message["id"], subject=message.get("subject") or "", body=ny

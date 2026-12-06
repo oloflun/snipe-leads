@@ -11,6 +11,7 @@ import functools
 import hashlib
 import json
 import re
+import secrets
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -290,6 +291,8 @@ class MemoryStorage:
         self.agent_runs: dict[str, list[dict[str, Any]]] = {}
         #: Åtkomstloggen (audit_logs, migration 123): en post per master-anrop.
         self.adminlogg: list[dict[str, Any]] = []
+        #: Supportåtkomsten per kund (migration 201).
+        self.supportatkomster: dict[str, dict[str, Any]] = {}
         #: prompt_lager (migration 101): {hash: text}, global som tabellen.
         self.prompt_lager: dict[str, str] = {}
         # Leads-jobbens liggare (INV-JOB-002, migration 059). Nycklad på
@@ -472,6 +475,9 @@ class MemoryStorage:
         return [str(t["id"]) for t in self.tenants.values()]
 
     # -- Inkorgar -----------------------------------------------------------
+
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        return True  # minneslagret har varje fält
 
     async def spegel_info(self) -> dict[str, Any] | None:
         return None  # minneslagret speglas aldrig
@@ -3320,6 +3326,9 @@ class MemoryStorage:
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         prospect = await self.get_prospect(tenant_id, prospect_id)
@@ -3352,6 +3361,9 @@ class MemoryStorage:
             ("contact_role", contact_role),
             ("contact_level", contact_level),
             ("contact_form_url", contact_form_url),
+            ("kontakt_kalla", kontakt_kalla),
+            ("kontakt_hamtad_at", kontakt_hamtad_at),
+            ("kontakt_profil_url", kontakt_profil_url),
         ):
             if value is not None:
                 prospect[field] = value
@@ -3594,11 +3606,13 @@ class MemoryStorage:
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         runs = self.agent_runs.get(tenant_id, [])
         if agent_type:
             runs = [r for r in runs if r["agent_type"] == agent_type]
+        if prospect_id:
+            runs = [r for r in runs if str(r.get("prospect_id") or "") == str(prospect_id)]
         runs = sorted(runs, key=lambda r: r["created_at"], reverse=True)[:limit]
         if sammandrag:
             return [{k: r.get(k) for k in AGENT_RUN_SAMMANDRAG} for r in runs]
@@ -3996,6 +4010,8 @@ class MemoryStorage:
             "felorsak": None,
             "is_test": is_test,
             "kalla": kalla,
+            # Skyddad uteslutningslista (migration 200): kolumnens standardvärde.
+            "skyddad": False,
             "kallistor": list(kallistor) if kallistor else None,
             "kontaktfilter": kontaktfilter,
             # jsonb (152): en kopia, som Postgres, så att anroparens dict inte delas.
@@ -4257,13 +4273,69 @@ class MemoryStorage:
             if str(i["id"]) == str(item_id) and i["tenant_id"] == tenant_id:
                 i["utkast"] = json.loads(json.dumps(utkast)) if utkast is not None else None
 
+    # -- Skyddad uteslutningslista (migration 200), som i PostgresStorage ----
+
+    def _uteslutning(self) -> dict[str, Any]:
+        return self.__dict__.setdefault("_uteslutningsdata", {"salt": {}, "summor": []})
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        salter = self._uteslutning()["salt"]
+        if tenant_id not in salter and skapa:
+            salter[tenant_id] = secrets.token_hex(32)
+        return salter.get(tenant_id)
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        lista = await self.create_lead_list(tenant_id, titel=titel, icp={}, antal=1, kalla="crm")
+        for rad in self.lead_lists.get(tenant_id, []):
+            if rad["id"] == lista["id"]:
+                rad.update(skyddad=True, status="klar", completed_at=_now())
+                return dict(rad)
+        return lista
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        for summor in rader:
+            # Postgres-villkoren (migration 200): 1–4 summor, 64 hextecken var.
+            if not 1 <= len(summor) <= 4 or any(not re.fullmatch(r"[0-9a-f]{64}", s) for s in summor):
+                raise ValueError("uteslutning_summor: en rad bär 1–4 summor på 64 hextecken.")
+        lagrade = self._uteslutning()["summor"]
+        lagda = 0
+        for summor in rader:
+            # Samma bolag två gånger i SAMMA lista blir en rad: en befintlig rad
+            # som redan bär varje summa. Mellan listor dedupliceras inget, så att
+            # en ny version av listan bär hela kundbasen när den gamla raderas.
+            if any(
+                r["tenant_id"] == tenant_id and r["list_id"] == list_id and set(summor) <= set(r["summor"])
+                for r in lagrade
+            ):
+                continue
+            lagrade.append({"tenant_id": tenant_id, "list_id": list_id, "summor": list(summor)})
+            lagda += 1
+        return lagda
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        return [s for r in self._uteslutning()["summor"] if r["tenant_id"] == tenant_id for s in r["summor"]]
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        ut: dict[str, int] = {}
+        for r in self._uteslutning()["summor"]:
+            if r["tenant_id"] == tenant_id:
+                ut[r["list_id"]] = ut.get(r["list_id"], 0) + 1
+        return ut
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        return any(r["tenant_id"] == tenant_id and set(r["summor"]) & set(summor) for r in self._uteslutning()["summor"])
+
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        return [r for r in await self.lista_upptagna_bolag(tenant_id) if r["kalla"] == "crm" and r["list_id"]]
+
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
         from ..crm.lagring import upptagen_rad as _crm_upptagen_rad
 
         crm = {r["id"] for r in self.lead_lists.get(tenant_id, []) if r.get("kalla") == "crm"}
         return [
             *(
-                {"company_name": p.get("company_name"), "orgnr": p.get("orgnr"), "kalla": "lead", "list_id": None}
+                {"company_name": p.get("company_name"), "orgnr": p.get("orgnr"), "kalla": "lead", "list_id": None,
+                 "website": None, "contact_email": None}
                 for p in self.prospects.get(tenant_id, [])
             ),
             *(
@@ -4272,6 +4344,9 @@ class MemoryStorage:
                     "orgnr": i.get("orgnr"),
                     "kalla": "crm" if i["list_id"] in crm else "lead",
                     "list_id": i["list_id"],
+                    # Bara för kundlistans rader, som i PostgresStorage.
+                    "website": i.get("website") if i["list_id"] in crm else None,
+                    "contact_email": i.get("contact_email") if i["list_id"] in crm else None,
                 }
                 for i in self.lead_list_items
                 if i["tenant_id"] == tenant_id
@@ -4298,8 +4373,10 @@ class MemoryStorage:
         if not any(r["id"] == list_id for r in listor):
             return False
         self.lead_lists[tenant_id] = [r for r in listor if r["id"] != list_id]
-        # on delete cascade (060): raderna följer med.
+        # on delete cascade (060): raderna följer med, och summorna (200).
         await self.rensa_lead_list_items(tenant_id, list_id)
+        data = self._uteslutning()
+        data["summor"] = [r for r in data["summor"] if not (r["tenant_id"] == tenant_id and r["list_id"] == list_id)]
         return True
 
     async def stada_hangande_leadsjobb(
@@ -5133,6 +5210,13 @@ class MemoryStorage:
 
     # -- Agentkonfiguration (autonomi + ICP) --------------------------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        onskade = {str(t) for t in tenant_ids}
+        return {
+            str(tid): dict(v) for (tid, typ), v in self.agent_settings.items()
+            if typ == agent_type and str(tid) in onskade
+        }
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         return dict(self.agent_settings.get((tenant_id, agent_type), {}))
 
@@ -5447,6 +5531,41 @@ class MemoryStorage:
             }
         )
 
+    # -- Supportåtkomsten (migration 201) -----------------------------------
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        rad = self.supportatkomster.get(tenant_id)
+        return dict(rad) if rad else None
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        rad = {"tillaten_till": tillaten_till, "satt_av": satt_av, "updated_at": _now()}
+        self.supportatkomster[tenant_id] = rad
+        return dict(rad)
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        # Samma regler som databasfunktionerna (201): åtgärden ur kanal och
+        # metod, aktören utan id. Minneslagret känner inga plattformsadmins,
+        # så en rad med admin-id räknas som en person hos Snajp.
+        ut = []
+        for rad in reversed(self.adminlogg):
+            if rad.get("tenant_id") != tenant_id:
+                continue
+            metod = (rad.get("metod") or "").upper()
+            atgard = (
+                "fraga" if rad["kanal"] == "kund"
+                else "oppna" if rad["kanal"] == "kundbesok" and not metod
+                else "las" if metod in ("GET", "HEAD", "OPTIONS") else "andra"
+            )
+            ut.append({
+                "nar": rad["created_at"], "kanal": rad["kanal"], "atgard": atgard, "resurs": rad["resurs"],
+                "aktor": "kund" if rad["kanal"] == "kund" else "support" if rad.get("admin_user_id") else "system",
+            })
+            if len(ut) >= max(1, min(limit, 500)):
+                break
+        return ut
+
     # -- Åtkomstloggen (migration 123) --------------------------------------
     #
     # Samma fält som funktionen skriver; gallringen och kontrollen mot
@@ -5463,7 +5582,7 @@ class MemoryStorage:
         entity_id: str | None = None,
         request_id: str | None = None,
     ) -> None:
-        if kanal not in ("master", "kundbesok"):
+        if kanal not in ("master", "kundbesok", "kund"):
             raise ValueError(f"okänd kanal {kanal!r}")
         self.adminlogg.append(
             {

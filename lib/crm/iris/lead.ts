@@ -59,7 +59,7 @@ export type Jev = {
 };
 
 /** Hela prospektet (`GET /leads/prospects/{id}`): det lådan läser. */
-export type LeadPost = Lead & {
+export type LeadPost = Lead & import("@/lib/crm/iris/kontaktkalla").Kontaktkallfalt & {
   contact_role?: string | null;
   sni?: string | null;
   orgnr?: string | null;

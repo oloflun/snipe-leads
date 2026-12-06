@@ -295,8 +295,9 @@ async def tidigare(storage, tenant_id: str, prospect_id: str) -> Struktur:
     """Strukturen leadets senaste utkast skrevs i, eller A. Läses ur
     utkastets agent_runs-post; kastar aldrig."""
     try:
-        runs = await storage.list_agent_runs_all(
-            tenant_id=tenant_id, agent_type="leads_outreach", prospect_id=prospect_id, limit=1
+        # I kundens omfång (INV-SEC-016): leadsjobbet är en kundväg.
+        runs = await storage.list_agent_runs(
+            tenant_id, agent_type="leads_outreach", prospect_id=prospect_id, limit=1
         )
     except Exception:  # noqa: BLE001 — ett läsfel ska ge dagens beteende, inte fälla jobbet
         return STANDARD

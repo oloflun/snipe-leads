@@ -15,6 +15,7 @@ import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektio
 import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
 import { ProvperiodSektion, type Provperiodatgard } from "@/components/crm/app/installningar/ProvperiodSektion";
 import { RostSektion } from "@/components/crm/app/installningar/RostSektion";
+import { SakerhetSektion } from "@/components/crm/app/installningar/SakerhetSektion";
 import { TeamSektion } from "@/components/crm/app/installningar/TeamSektion";
 import { TemaSektion } from "@/components/crm/app/installningar/TemaSektion";
 import { TillaggSektion } from "@/components/crm/app/installningar/TillaggSektion";
@@ -103,6 +104,7 @@ export function InstallningarVy({
       {post.nyckel === "notiser" ? <NotiserSektion kalla={notiskalla} /> : null}
       {post.nyckel === "kalender" ? <KalenderSektion bas={bas} /> : null}
       {post.nyckel === "tema" ? <TemaSektion /> : null}
+      {post.nyckel === "sakerhet" ? <SakerhetSektion /> : null}
       {post.nyckel === "dataskydd" ? <DataskyddSektion /> : null}
       {post.nyckel === "plattformen/instruktioner" ? <InstruktionerSektion kalla={instruktionskalla} /> : null}
       {post.nyckel === "plattformen/tvasteg" ? <TvastegSektion kalla={tvastegskalla} /> : null}

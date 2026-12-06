@@ -192,6 +192,118 @@ arbetsytan.
 **Visa exempel visar sina fynd och fel på kundens språk** (granskningen, S4). Felet är en kod
 (`tidsgrans`, `leverantor`, `okant`), aldrig felklassens namn, och varje fynd har en engelsk text.
 
+## 2026-12-06 — Kaspr byggt men avslaget (P12, tillägg C; agenten inom Antons ram)
+
+**Antons beslut 2026-12-04:** "Bygg ut infrastrukturen och förbered raderna i
+integritetspolicyn, men vänta med att lägga till Kaspr som källa tills det är driftsatt och
+provat i development." Instruktionen: brytare per kund, av som standard, som inte går att
+slå på i gränssnittet; bara jobbadresser; källan, datumet och profilen på prospektet;
+foten och leadpanelen säger källan; policytexterna som utkast; inget anrop till Kaspr.
+
+**Agentens val, som Anton kan ändra:**
+- **Bara jobbadressen begärs** (`dataToGet: ["workEmail"]`), inte telefon. Kasprs `phones`
+  skiljer inte på växel och privat mobil, så ett nummer går inte att styrka som
+  yrkesuppgift, och planens regel är "bara jobbadress, aldrig privat". Telefon är fråga 4 i
+  `docs/plan-buddy/p12.md`.
+- **En adress godtas bara på bolagets egen domän** (`discovery.ar_arbetsmejl`), också när
+  Kaspr kallar den professionell. Kasprs eget exempel har en jobbadress hos ett annat bolag.
+- **Bolagets sajt och registret går före:** Kaspr frågas bara när leadet saknar adress.
+- **Brytaren är en riktad inställning** (`RIKTADE_INSTALLNINGAR`, samma mekanism som
+  testläget): kundens sparning kan inte slå på den, och ingen kod sätter den. Brytaren kräver
+  också nyckeln och att kundens policy är bekräftad (det nya kravet i beredskapen).
+- **Foten byter källa, inte mening:** "hämtad ur Kaspr, en leverantör av yrkesmässiga
+  kontaktuppgifter," i stället för planens omformulerade mening, så att sändspärrens regel 4
+  och fotens test gäller oförändrade.
+- **Policyutkastet stryker telefon och Kasprs källor** mot planens text (skälen i
+  `docs/plan-buddy/p12-policyutkast.md`): vi begär ingen telefon, och CNIL:s beslut i mars
+  2026 säger att Kaspr slutat samla från LinkedIn, så vi skriver inte Kasprs källor åt dem.
+- **Sajten ändras inte nu:** "köper inga listor" är sant så länge brytaren är av.
+
+**Det som kan stoppa bygget:** Kasprs villkor 14.2 förbjuder att lämna datan till tredje
+part, vilket Snajps kunder är. Det kräver ett avtal med Kaspr eller en nyckel per kund
+(fråga 1 i p12.md). Ingen KASPR-nyckel finns i `.env.deploy`.
+
+**I koden:** `snajp-support/app/leads/sources/kaspr.py`, migration 203,
+`app/leads/utskicksfot.py:fotkalla`, `app/agent/leads_tools.py:lagstadgad_fot`,
+`lib/crm/iris/kontaktkalla.ts`, `components/crm/app/iris/LeadPanel.tsx`. Test:
+`tests/leads/test_kaspr.py`, `tests/test_kontaktens_kalla_migration.py`,
+`lib/crm/iris/kontaktkalla.test.ts`.
+
+## 2026-12-06 — Autopiloten i Admin › Kunder (tillägg E, agenten)
+
+**Beställningen** (instruktionen 2026-12-04, tillägg E): Admin › Kunder får en kolumn som
+visar vilka kunder som har autopiloten på, så att det syns vem som får körningar innan
+`LEADS_AUTOPILOT` ändras.
+
+**Agentens val, som Anton kan ändra:**
+- **Samma sanning som autopiloten.** Läget räknas i backenden (`autopilot.adminlage`) ur
+  samma tre lås som svepet: kundens val, testläget och miljöns `LEADS_AUTOPILOT`, i samma
+  ordning som `autopilot.lage`. Webben avgör ingen regel, den sätter ord på läget.
+- **Fyra lägen och ett okänt.** På (får körningar), Väntar (på hos kunden men av globalt:
+  startar när låset slås på), Testläge (startar inget, inte heller när låset slås på) och
+  Av. Går kundens inställningar inte att läsa blir läget Okänt, aldrig Av: listan ska inte
+  säga att en kund saknar körningar när den inte vet det.
+- **En mening över tabellen** räknar hur många som får körningar nu och hur många som har
+  den på men väntar på låset. Det är frågan beställningen ställde.
+- Ingen dagsdetalj (startad i dag, dagstak, uppföljningar) i listan: den står där
+  körningarna visas, hos kunden.
+
+**I koden:** `snajp-support/app/leads/autopilot.py:adminlage`, `app/api/admin.py:list_tenants`
+(fältet `autopilot`), `lib/crm/adminkunder.ts:autopilotcell/autopilotsummering`,
+`components/crm/app/admin/kunder/KunderVy.tsx`. Test:
+`tests/api/test_admin_autopilot.py`, `lib/crm/adminkunder.test.ts`.
+
+## 2026-12-06 — P10 efter granskningen: kundbesöket, domänerna och gallringen (orkestratören och agenten)
+
+Granskningen av P10 (isoleringen som går att visa, gren `buddy/p10`) hittade att
+kundbesökets spärrar gick att kringgå och att domänjämförelsen missade vanliga skrivsätt.
+Orkestratören beslutade om rättningen (punkterna märkta så); resten är agentens val på
+vägen, med skälet. Inget är släppt, och frågorna till Anton står överst i
+`docs/plan-buddy/p10.md`.
+
+- **Kundbesöket nekas på två ställen (orkestratören).** Backenden nekar en skrivning när
+  frågesträngen bär `is_test=true`, oavsett kroppen, och proxyn nekar under ett kundbesök en
+  skrivning vars kropp inte är ett JSON-objekt. Skäl: en kropp i UTF-16 gick förbi proxyns
+  märkning och gav kundbesöket kundens egen rätt att öppna supportåtkomsten. Följd (agenten):
+  också en filuppladdning genom proxyn nekas under ett besök; det är kundens sak.
+- **Agentsajten under ett kundbesök (orkestratören, agentens utformning).** Biljetten märks
+  som besök och bär åtkomstens slut. Agentsajtens proxy släpper bara GET och HEAD i ett
+  besök, frågar om åtkomsten med 30 sekunders minne och stänger sessionen när den gått ut.
+  Med flaggan av är ett besök högst en timme. Skäl: förut gav biljetten kundens nyckel i 12
+  timmar utan märkning.
+- **Körningarna och kunddata utan supportåtkomst (agenten).** Listan över körningar
+  strippas på innehåll (in- och utdata) i stället för att nekas, eftersom adminytan behöver
+  kostnad, tider och fel för driften. En enskild körning nekas utan åtkomst och skrivs annars
+  i kundens åtkomstlogg. Kunddataregistret står kvar som drift; bara organisationsnumret som
+  härleddes ur affärskontexten grindas. Skäl: det är innehållet, inte att en körning finns,
+  som är kundens.
+- **Frågan "Står bolaget på listan?" har ett tak (orkestratören).** 30 frågor per kund och
+  timme, räknat i lagringen, och varje fråga står i kundens åtkomstlogg som "Ert konto".
+  Skäl: utan tak gick listan att pröva bolag för bolag. Följd (agenten): kanalen `kund` i
+  `audit_logs` (migration 201) och gallringen av loggen sker sällan (1 %), inte vid varje rad.
+- **Domänerna (orkestratören).** Punycode på båda sidor, en underdomän känns igen mot den
+  listade domänen (aldrig tvärtom), och en listad domän måste ha två etiketter och får inte
+  vara ett flernivåsuffix ur en liten fast lista (`co.uk`, `com.au`, plattformar som
+  `netlify.app`). Ingen extern suffixlista. Följd (agenten): en fråga prövar högst sex
+  domäner (den egna och de närmast roten), och taket per fråga höjdes från sex till åtta
+  summor. Sändspärrens domänspärr känner också igen underdomäner; spår A:s egen
+  kontroll-API (`/v1/suppressions/check`) gör det inte, och det står som krav vid
+  sammanslagningen.
+- **CRM-bolag med nummer och prospekt utesluter inte på domän (orkestratören, ur beslutet
+  2026-11-26 och P10:s val 1).** Skäl: numret avgör för ett bolag med nummer, och ett lead
+  utesluter aldrig på domän, annars fäller det koncernbolagen.
+- **Skyddade listor gallras aldrig (orkestratören).** I main lika väl som i spegeln
+  (migration 202). Skäl: listan bär bara summor och är kundens spärr; försvinner den släpps
+  bolagen igen. Läsbara kundlistor gallras som förut, och frågan om dem står hos Anton.
+- **En skyddad lista flyttas inte till main (orkestratören).** 409 med felkod och besked på
+  båda språken: listan laddas upp på nytt i main. Skäl: summorna är räknade med
+  testmiljöns salt och hade blivit en tom läsbar lista.
+- **Flaggan `SUPPORTATKOMST_KRAVS` tolkas lika i api och web (orkestratören).** Bara `1` och
+  `true`. Skäl: pydantic läste `yes` och `on` som på medan webben läste dem som av.
+- **Kundens åtkomstlogg utan sökväg (orkestratören, bildfynd B1 och B2).** Kolumnen Väg är
+  borta ur kundens vy; "Vad" säger det kunden behöver. Kortet Supportåtkomst säger tiden en
+  gång.
+
 ## 2026-12-05 — P1 Redo att skicka: valen i bygget och rättningarna efter granskningen (agentens val, Antons plan)
 
 Planen 2026-12-04 (P1) säger målet: en kund med bara Leads går från onboarding till första

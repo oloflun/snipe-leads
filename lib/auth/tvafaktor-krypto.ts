@@ -32,11 +32,23 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomInt, rand
 
 /**
  * Antonbeslut, inte agentens: ska plattformsadmin MÅSTE ha tvåfaktor?
- * `false` (standard): tvåfaktor är valfritt. `true`: en plattformsadmin utan
- * aktiv tvåfaktor förlorar adminrätten (`getPlatformAdmin()` svarar null) tills
- * inrullningen är gjord, och skickas efter inloggningen till inrullningen.
+ * Flaggan `SNAJP_ADMIN_KRAVER_TVAFAKTOR` på tjänsten `web` (planen P10, steg 8):
+ * `1` slår på tvånget, allt annat (och ingen variabel alls, standard) lämnar det
+ * valfritt. På: en plattformsadmin utan aktiv tvåfaktor förlorar adminrätten
+ * (`getPlatformAdmin()` svarar null) tills inrullningen är gjord, och skickas
+ * efter inloggningen till inrullningen, som nås ändå
+ * (`getPlatformAdminUtanTvafaktorkrav`). Hur och när den slås på: DEPLOY.md,
+ * Isoleringens flaggor.
+ *
+ * En funktion och inte en konstant: värdet läses vid varje fråga, så att en
+ * ändrad variabel gäller efter omstarten utan nytt bygge. Bara exakt `1`, så
+ * att `true`, `ja` eller ett skrivfel inte tyst slår på något.
  */
-export const TVAFAKTOR_KRAVS_FOR_PLATTFORMSADMIN = false;
+export const TVAFAKTOR_FLAGGA = "SNAJP_ADMIN_KRAVER_TVAFAKTOR";
+
+export function tvafaktorKravsForPlattformsadmin(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return (env[TVAFAKTOR_FLAGGA] ?? "").trim() === "1";
+}
 
 const INFO_HEMLIGHET = "snajp/tvafaktor/totp-hemlighet/v1";
 const INFO_ATERSTALLNING = "snajp/tvafaktor/aterstallningskod/v1";

@@ -47,6 +47,7 @@ _ATTGORA = "Snajp CRM: Att göra, det som väntar på ditt beslut"
 _PROV = "Snajp CRM: Starta provperioden, från testkonto till alla funktioner"
 _FEL = "Rapportera ett fel i Snajp, och vad som händer sedan"
 _LOSEN = "Byta eller återställa lösenordet"
+_SAKERHET = "Snajp CRM: Säkerhet, supportåtkomst och åtkomstlogg"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -55,6 +56,9 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/att-gora", "Vad väntar på mig?", _ATTGORA),
     ("/dashboard", "Var ser jag allt som väntar på mitt beslut?", _ATTGORA),
     ("/dashboard/installningar/provperiod", "Hur startar jag provperioden?", _PROV),
+    # Planen P10, steg 7.
+    ("/dashboard/installningar/sakerhet", "Hur ger jag Snajps support åtkomst?", _SAKERHET),
+    ("/dashboard", "Vem hos Snajp har läst våra uppgifter?", _SAKERHET),
     ("/dashboard", "Hur kommer jag ur testläget?", _PROV),
     ("/dashboard/leads", "Hur kör jag Iris?", _KOR),
     ("/dashboard/leads", "Hur startar jag en körning?", _KOR),

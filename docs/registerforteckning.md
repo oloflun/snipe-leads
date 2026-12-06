@@ -167,6 +167,23 @@ leverantörerna och klienterna satts i backendens miljö (`DEPLOY.md`).
 | **Var i systemet** | `kalenderkopplingar`, `kalender_tillstand` (migration 181), `lead_moten.extern_leverantor`/`extern_id`/`plats`, `kalender_utskick` (migration 182). Koden: `snajp-support/app/kalender/` |
 | **Säkerhetsåtgärder** | Nycklarna krypteras med INTEGRATION_NYCKEL och loggas aldrig (testat). Snävaste behörigheterna (Google `calendar.events.owned` och `calendar.freebusy`; Microsoft `Calendars.ReadWrite` och `offline_access`). Ingen synk till development. Inbjudan går genom samma spärrar som ett utskick (testläget, Kontakta inte, begränsad behandling, spegelmarkören) |
 
+### B5. Kundlistan, supportåtkomsten och åtkomstloggen (planen P10, 2026-12-05)
+
+Byggt på grenen `buddy/p10`, inte släppt. Underlaget för kunden:
+[`docs/SA-SKYDDAR-VI-ER-DATA.md`](SA-SKYDDAR-VI-ER-DATA.md).
+
+| | |
+|---|---|
+| **Personuppgiftsansvarig** | Kunden |
+| **Ändamål** | Hålla kundens egna kunder utanför Iris körningar och utskick (kundlistan); låta kunden avgöra om Snajps personal får öppna arbetsytan och se när det skett (supportåtkomsten och åtkomstloggen) |
+| **Kategorier av registrerade** | Kundens kunder (bolag; för en enskild firma kan organisationsnumret vara ett personnummer). Snajps plattformsadmin, i åtkomstloggen |
+| **Kategorier av uppgifter** | Skyddad kundlista: bara kontrollsummor (HMAC-SHA256 med kundens salt) över organisationsnummer, namn och domän, räknade i kundens webbläsare; ingen klartext når servern. Läsbar kundlista: som B2 (`lead_list_items`). Supportåtkomsten: till när, ingen person. Åtkomstloggen: tid, kanal, åtgärd och ruttens mall, adminens id (visas aldrig för kunden) |
+| **Mottagare (underbiträden)** | Railway (databas). Ingenting går till en språkmodell |
+| **Tredjelandsöverföring** | Som Railway i tabellen överst |
+| **Lagringstid** | Skyddad lista: tills kunden raderar den (en gammal skyddad lista räknas som tom av gallringen i migration 119, se `docs/compliance/datamangder.md`). Saltet och supportåtkomsten: så länge kunden finns. Åtkomstloggen: 365 dagar (migration 123) |
+| **Var i systemet** | `lead_lists.skyddad`, `uteslutning_summor`, `uteslutning_salt` (migration 200), `ss_supportatkomst` och funktionerna `supportatkomst_galler`, `logga_kundbesok`, `kundens_atkomstlogg` (migration 201), `audit_logs` |
+| **Säkerhetsåtgärder** | Radnivåskydd per kund; webbrollen har ingen rättighet på de nya tabellerna; saltet i en egen tabell som approllen inte kan ändra; den skyddade listan speglas aldrig till development; summorna loggas aldrig. Supportåtkomsten ändras bara av kunden, och tvånget slås på med `SUPPORTATKOMST_KRAVS` (av i dag, `DEPLOY.md`). Kundbesökets läsningar och ändringar loggas en och en |
+
 ---
 
 ## C. Vad som saknas

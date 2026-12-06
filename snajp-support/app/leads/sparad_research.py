@@ -134,8 +134,9 @@ async def las(storage, tenant_id: str, prospect_id: str) -> dict[str, Any] | Non
 
     Bedömningen (qualified, icp_fit, disqualifiers) tas alltid ur prospektraden:
     den är leadets gällande bedömning, även om någon ändrat den efter körningen."""
-    runs = await storage.list_agent_runs_all(
-        tenant_id=tenant_id, agent_type="leads_research", prospect_id=prospect_id, limit=1
+    # I kundens omfång (INV-SEC-016): vägen nås från kundens utkastvy.
+    runs = await storage.list_agent_runs(
+        tenant_id, agent_type="leads_research", prospect_id=prospect_id, limit=1
     )
     if not runs:
         return None

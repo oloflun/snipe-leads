@@ -3156,7 +3156,7 @@ async def _samla_korningens_prospekt(
         try:
             # Prospekt, listrader och CRM-kunder (app/leads/upptagna.py): Iris
             # hämtar aldrig ett bolag som redan ligger i en lista.
-            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id)
+            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id, kanal="mejl")
             async with samla_anrop(storage, tenant_id, is_test=bool(payload.is_test), input_text="bolagssökning"):
                 fynd = await hitta_bolag(sok_icp, saknas, uteslut_namn=uteslut_namn, profil=profil)
         except DiscoveryError as fel:
@@ -3169,7 +3169,7 @@ async def _samla_korningens_prospekt(
             if forfiltrera(profil, bolag, exclude_domains=sok_icp.get("exclude_domains")):
                 continue
             # Sista kontrollen före skrivningen, se _fyll_pa.
-            if upptagna.upptagen(await upptagna.hamta(storage, tenant_id), bolag.get("company_name"), bolag.get("orgnr")):
+            if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), bolag):
                 continue
             skapade.append(await _skapa_prospekt_ur_kandidat(storage, tenant_id, bolag, origin_fynd))
 
@@ -3901,7 +3901,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
             # det körningen redan prövat. Listspårets bolag (även ringlistan
             # och de som prövas om, som inte står i tratten) prövas inte igen
             # i samma körning; de som prövas om är fria i nästa.
-            uteslut = await upptagna.hamta(storage, tenant_id) | {
+            uteslut = await upptagna.hamta(storage, tenant_id, kanal="mejl") | {
                 str(t.get("namn") or "") for t in k["tratt"]
             } | {str(r.get("company_name") or "") for r in k.get("listspar") or []} | (
                 await _andra_korningars_bolag(storage, tenant_id, batch_id)
@@ -3957,9 +3957,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Sista kontrollen mot listorna (Antons krav 2026-10-06): mängden
         # lästes när sökrundan började, och ett listbygge som körts sedan dess
         # kan ha tagit samma bolag. Läses om precis före skrivningen.
-        if upptagna.upptagen(
-            await upptagna.hamta(storage, tenant_id), kandidat.get("company_name"), kandidat.get("orgnr")
-        ):
+        if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), kandidat):
             k["tratt"].append({"namn": kandidat.get("company_name"), "steg": "dubblett",
                                "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
             continue
@@ -4317,7 +4315,7 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
             if spar == "prova_om":
                 fordelning["tak" if rad.get("tak") else "prova_om"] += 1
                 continue
-            if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+            if upptagna.upptagen_rad(sedda, rad):
                 continue
             sedda |= upptagna.bolagsnycklar([rad])
             if spar == "ring":
@@ -5633,6 +5631,11 @@ async def lista_leadslistor(request: Request, tenant: dict = Depends(require_ten
 
     storage = request.app.state.storage
     listor = await storage.list_lead_lists(tenant["tenant_id"])
+    # En skyddad uteslutningslista (migration 200) har inga rader i
+    # lead_list_items: antalet bolag räknas ur summorna.
+    if any(l.get("skyddad") for l in listor):
+        antal = await storage.rakna_uteslutningssummor(tenant["tenant_id"])
+        listor = [{**l, "item_count": antal.get(str(l["id"]), 0)} if l.get("skyddad") else l for l in listor]
     # En webbpoolslistas källa röjer poolen (CLAUDE.md, webbplatsbedömningen är hemlig).
     if not await webbpool.far_se(storage, tenant["tenant_id"]):
         listor = [webbpool.dolj_lista(l) for l in listor]
@@ -6272,7 +6275,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         if traffar is None:
             async with samla_anrop(storage, tenant_id, input_text="listsökning"):
                 traffar = await hitta_bolag(icp, int(lista["antal"]), uteslut_namn=uteslut)
-        traffar = [t for t in traffar if not upptagna.upptagen(uteslut, t.get("company_name"), t.get("orgnr"))]
+        traffar = [t for t in traffar if not upptagna.upptagen_rad(uteslut, t)]
         rader: list[dict] = []
         geografi = (icp.get("geography") or [None])[0] if isinstance(icp.get("geography"), list) else icp.get("geography")
         for traff in traffar:
@@ -6324,7 +6327,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         sista = await upptagna.hamta(storage, tenant_id)
         unika: list[dict] = []
         for traff in rader:
-            if upptagna.upptagen(sista, traff.get("company_name"), traff.get("orgnr")):
+            if upptagna.upptagen_rad(sista, traff):
                 continue
             sista |= upptagna.bolagsnycklar([traff])
             unika.append(traff)

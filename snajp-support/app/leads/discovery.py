@@ -1922,3 +1922,27 @@ async def sok_webbplats(
     _SOKNING_ANROPAD.set(False)
     url = await sla_upp_webbplats(company_name, geografi=geografi)
     return url, _SENASTE_UPPSLAGSFEL.get(), _SOKNING_ANROPAD.get()
+
+
+async def sok_bolagsnyheter(company_name: str, geografi: str | None = None) -> list[dict[str, Any]]:
+    """Nyheter om ett namngivet bolag (P9, app/leads/sources/handelser.py): en lista med
+    rubrik, datum och url, eller tom. Indata är bara bolagsnamnet och orten, som i
+    sla_upp_webbplats (INV-DATA-007). Modellens svar är påståenden: händelsekällan godtar
+    en träff bara när rubriken nämner bolaget och adressen svarar."""
+    namn = company_name.strip()
+    if not namn:
+        return []
+    var = f" i {geografi}" if geografi else " i Sverige"
+    prompt = (
+        f"Vilka nyheter har publicerats om det svenska bolaget {namn}{var} det senaste halvåret? "
+        "Bara artiklar och pressmeddelanden som handlar om just det bolaget (order, "
+        "nyanställningar, nya lokaler, förvärv, nya tjänster), inte katalogsidor, "
+        "bolagsregister eller sociala medier. Svara med en JSON-lista, högst fem objekt: "
+        '[{"rubrik":"...","datum":"YYYY-MM-DD","url":"https://..."}]. '
+        "Bara adresser du har sett i sökresultaten. Hittar du inget, returnera []."
+    )
+    try:
+        text = await _gemini_med_sokning(prompt)
+    except DiscoveryError:
+        return []
+    return [r for r in _plocka_json(text) if isinstance(r, dict)]

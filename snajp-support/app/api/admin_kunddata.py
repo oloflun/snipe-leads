@@ -62,6 +62,13 @@ async def _harledd_orgnr(storage, tenant_id: str) -> str | None:
     return traff.group(1) if traff else None
 
 
+async def _far_lasa_innehall(storage, tenant_id: str) -> bool:
+    from .. import supportatkomst
+    from ..config import get_settings
+
+    return not get_settings().supportatkomst_kravs or await supportatkomst.galler(storage, tenant_id)
+
+
 @router.get("/tenants/{tenant_id}/kunddata")
 async def hamta_kunddata(request: Request, tenant_id: str) -> dict:
     """Registerraden med härledda värden pålagda, plus kontaktpersonerna."""
@@ -74,7 +81,10 @@ async def hamta_kunddata(request: Request, tenant_id: str) -> dict:
         varde = detaljer.get(namn)
         falt[namn] = {"varde": varde, "kalla": "manuell" if varde is not None else None}
 
-    if falt["orgnr"]["varde"] is None:
+    # Registret är Snajps eget (fakturering) och visas alltid. Affärskontexten är
+    # kundens innehåll: med flaggan SUPPORTATKOMST_KRAVS på härleds numret ur den
+    # bara när kunden tillåtit åtkomst (granskningen av P10 2026-12-06, fynd 1d).
+    if falt["orgnr"]["varde"] is None and await _far_lasa_innehall(storage, tenant_id):
         harledd = await _harledd_orgnr(storage, tenant_id)
         if harledd:
             falt["orgnr"] = {"varde": harledd, "kalla": "onboarding"}

@@ -3,7 +3,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import NextLink from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarClock, Combine, Download, ExternalLink, FileUp, Hash, List as ListIcon, MoreHorizontal, Plus, SearchX, Send, Tag, Trash2, Upload, Users } from "lucide-react";
+import { CalendarClock, Combine, Download, ExternalLink, FileUp, Hash, List as ListIcon, MoreHorizontal, Plus, SearchX, Send, ShieldCheck, Tag, Trash2, Upload, Users } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -24,6 +24,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { ListImport } from "@/components/crm/app/iris/ListImport";
 import { SaljlistaSida } from "@/components/crm/app/iris/Saljlista";
+import { SkyddadLista } from "@/components/crm/app/iris/SkyddadLista";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { Testlagesrad, useTaketText, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
@@ -315,8 +316,23 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
   }
 
   const listvag = (l: Lista) => `${bas}/leads/listor/${encodeURIComponent(l.id)}`;
+  // En skyddad kundlista har inga rader att visa: den öppnas här i vyn (`?skyddad=<id>`), inte på listans sida.
+  const [skyddadId, setSkyddadId] = useState<string | null>(params?.get("skyddad") ?? null);
+  const oppnaSkyddad = (id: string | null) => {
+    setSkyddadId(id);
+    skrivAdress({ skyddad: id });
+  };
+  // Frågan "Står bolaget på listan?" ställs bara av kunden själv: under ett kundbesök nekar backenden den
+  // (annars kunde Snajp pröva bolag efter bolag), och läsrollens anrop stoppas i proxyn.
+  const fragaratt: Skrivratt = impersonation
+    ? { far: false, skal: text({ sv: "Du tittar som kunden. Bara kunden själv kan fråga om ett bolag står på en skyddad lista.", en: "You are viewing as the customer. Only the customer can ask whether a company is on a protected list." }) }
+    : arLasare
+      ? { far: false, skal: text({ sv: "Du har läsbehörighet. Frågan ställs av den som får ändra i arbetsytan.", en: "You have read access. The question is asked by someone who may change the workspace." }) }
+      : { far: true, skal: null };
+  const skyddadLista = useMemo(() => (skyddadId ? ((listor ?? []).find((l) => l.id === skyddadId && l.skyddad) ?? null) : null), [listor, skyddadId]);
   const oppnaLista = (l: Lista) => {
-    if (l.status === "klar") router.push(listvag(l));
+    if (l.skyddad) oppnaSkyddad(l.id);
+    else if (l.status === "klar") router.push(listvag(l));
   };
 
   // ---- Raden ----------------------------------------------------------------------------------
@@ -337,7 +353,8 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
   const radmeny = (l: Lista): DropdownMenuOption[] => [
     ...(l.status === "klar" ? [{ label: text({ sv: "Öppna listan", en: "Open the list" }), icon: <Icon icon={ExternalLink} size="sm" />, onClick: () => oppnaLista(l) }] : []),
     // Testläget (TESTLAGE.md § 1.5): CSV:n byggs i webbläsaren och kopian går till en annan kund, så valen stängs här med skälet.
-    ...(l.status === "klar"
+    // En skyddad lista har ingen export: servern har bara kontrollsummorna.
+    ...(l.status === "klar" && !l.skyddad
       ? [{ label: text({ sv: "Ladda ner CSV", en: "Download CSV" }), icon: <Icon icon={Download} size="sm" />, isDisabled: !exportratt.far, description: exportratt.skal ?? undefined, onClick: () => void laddaNerLista(l) }]
       : []),
     // Kundens befintliga kundbas (`crm`) och en webbpoollista (`webbpool`, själva bedömningen) förs aldrig
@@ -368,7 +385,12 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
         renderCell: (l) => (
           <span className="flex min-w-0 flex-col items-start">
             <span className="flex min-w-0 max-w-full items-center gap-2">
-              {l.status === "klar" ? (
+              {l.skyddad ? (
+                <button type="button" onClick={() => oppnaSkyddad(l.id)} className="crm-chip inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-[6px] pl-1 pr-2">
+                  <Objektikon ikon={ShieldCheck} ton="bla" storlek={20} />
+                  <span className="min-w-0 truncate text-[0.875rem] font-semibold text-ink">{l.titel}</span>
+                </button>
+              ) : l.status === "klar" ? (
                 <NextLink href={listvag(l)} className="crm-chip inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-[6px] pl-1 pr-2">
                   <Objektikon ikon={ListIcon} ton="bla" storlek={20} />
                   <span className="min-w-0 truncate text-[0.875rem] font-semibold text-ink">{l.titel}</span>
@@ -380,6 +402,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
                 </span>
               )}
               {l.is_test ? <span className="shrink-0"><Badge variant="neutral" label={text({ sv: "Test", en: "Test" })} /></span> : null}
+              {l.skyddad ? <span className="shrink-0"><Badge variant="neutral" label={text({ sv: "Skyddad", en: "Protected" })} /></span> : null}
             </span>
             {l.status === "fel" && l.felorsak ? (
               <span className="max-w-full truncate pl-8 text-[0.8125rem] text-danger" title={l.felorsak}>
@@ -634,6 +657,12 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
                       sv: "Egna listor ur ert CRM eller ett kalkylblad, och listor ni beställt. Varje bolag öppnas som ett lead, och Skapa utkast gör samma research och utkast som för Iris-leads.",
                       en: "Your own lists from your CRM or a spreadsheet, and lists you have ordered. Each company opens as a lead, and Create drafts runs the same research and drafts as for Iris leads."
                     })}
+                {vy === "kunder" && kundlistor.some((l) => !l.skyddad)
+                  ? ` ${text({
+                      sv: "En läsbar lista blir skyddad genom att ni laddar upp filen igen som Skyddad och tar bort den gamla.",
+                      en: "A readable list becomes protected when you upload the file again as Protected and delete the old one."
+                    })}`
+                  : null}
               </p>
               {fel && !listor ? (
                 <div className="p-4 sm:p-6">
@@ -656,7 +685,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
                               l.status === "fel" && l.felorsak ? (
                                 <span className="text-danger">{l.felorsak}</span>
                               ) : (
-                                [kallText(l, text), typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 rad", en: "1 row" }) : text({ sv: `${tal(l.item_count)} rader`, en: `${tal(l.item_count)} rows` })) : null, datumText(l.completed_at ?? l.created_at, locale)].filter(Boolean).join(" · ")
+                                [l.skyddad ? text({ sv: "Skyddad", en: "Protected" }) : kallText(l, text), typeof l.item_count === "number" ? (l.item_count === 1 ? text({ sv: "1 rad", en: "1 row" }) : text({ sv: `${tal(l.item_count)} rader`, en: `${tal(l.item_count)} rows` })) : null, datumText(l.completed_at ?? l.created_at, locale)].filter(Boolean).join(" · ")
                               )
                             }
                             startContent={
@@ -665,7 +694,7 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
                               </span>
                             }
                             endContent={statusEtikett(l)}
-                            onClick={l.status === "klar" ? () => oppnaLista(l) : undefined}
+                            onClick={l.status === "klar" || l.skyddad ? () => oppnaLista(l) : undefined}
                           />
                         ))}
                       </List>
@@ -717,6 +746,8 @@ export function ListorVy({ bas = "/dashboard", saljkalla, tillKund }: Readonly<{
           if (flyttad) void hamta();
         }} />
       ) : null}
+
+      <SkyddadLista lista={skyddadLista} fraga={fragaratt} stang={() => oppnaSkyddad(null)} />
 
       <Bekraftelse
         oppen={taBort != null}

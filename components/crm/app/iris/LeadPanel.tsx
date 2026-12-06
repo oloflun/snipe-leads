@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  BadgeInfo,
   ArrowRightLeft,
   Ban,
   Building2,
@@ -83,6 +84,7 @@ import {
   type LeadSvar,
   type Webbrevision
 } from "@/lib/crm/iris/lead";
+import { kontaktkalla } from "@/lib/crm/iris/kontaktkalla";
 import { barWebb } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -215,6 +217,8 @@ export function LeadPanel({
   const test = visad?.origin === "test";
   const exempel = visad?.origin === "example";
   const skriv = test ? testratt : register;
+  // Kontaktens källa (P12, migration 203): Kaspr sägs vid namn, som i mejlets fot.
+  const kallan = post ? kontaktkalla(post) : null;
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
     <MetadataListItem label={text(etikett)} icon={ikon(i)}>
@@ -542,6 +546,21 @@ export function LeadPanel({
                               )
                             )}
                             {rad({ sv: "E-post", en: "Email" }, Mail, visad.contact_email ? <Lankpiller slag="epost" varde={visad.contact_email} passiv={kontaktasInte} /> : varde(null))}
+                            {kallan
+                              ? rad(
+                                  { sv: "Kontaktens källa", en: "Contact source" },
+                                  BadgeInfo,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    <Kallpiller kalla={kallan.namn} />
+                                    {kallan.hamtad ? (
+                                      <span className="text-[0.8125rem] text-ink-muted">
+                                        {text({ sv: "hämtad ", en: "obtained " })}
+                                        <Timestamp value={kallan.hamtad} format="date" hasTooltip={false} color="secondary" />
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                )
+                              : null}
                             {rad({ sv: "Telefon", en: "Phone" }, Phone, visad.contact_phone ? <Lankpiller slag="telefon" varde={visad.contact_phone} passiv={kontaktasInte} /> : varde(null))}
                             {/* Någon annan än kontakten har svarat (fel 4, migration 175): Iris svar går dit. Kontakten ovan står kvar. */}
                             {post?.svarade_senast
@@ -697,7 +716,22 @@ export function LeadPanel({
                           <MetadataList label={ETIKETT}>
                             {rad({ sv: "Typ", en: "Type" }, Plug, <Kallpiller kalla={text(LEAD_TYP_ETIKETT[leadTyp(visad.origin)])} />)}
                             {rad({ sv: "Hittad", en: "Found" }, CalendarPlus, visad.created_at ? <Timestamp value={visad.created_at} format="date_time" hasTooltip={false} color="primary" /> : varde(null))}
+                            {kallan ? rad({ sv: "Kontaktperson från", en: "Contact person from" }, BadgeInfo, <Kallpiller kalla={kallan.namn} />) : null}
+                            {kallan ? rad({ sv: "Hämtad", en: "Obtained" }, Clock, kallan.hamtad ? <Timestamp value={kallan.hamtad} format="date_time" hasTooltip={false} color="primary" /> : varde(null)) : null}
+                            {kallan
+                              ? rad(
+                                  { sv: "Profil som frågades", en: "Profile queried" },
+                                  Link2,
+                                  // Som text, inte länk: adressen är bara det värde som skickades till källan.
+                                  varde(kallan.profil ? <span className="break-all">{kallan.profil}</span> : null)
+                                )
+                              : null}
                           </MetadataList>
+                          {kallan ? (
+                            <Text type="supporting" color="secondary">
+                              {text(kallan.forklaring)} {text(kallan.fot)}
+                            </Text>
+                          ) : null}
                           {svar && svar.sources.length ? (
                             <ul className="crm-kallkort flex flex-col gap-1.5 rounded-[16px] p-4" aria-label={text({ sv: "Källor", en: "Sources" })}>
                               {svar.sources.map((u) => (
@@ -714,7 +748,9 @@ export function LeadPanel({
                             <Text color="secondary">{svar ? text({ sv: "Inga källor sparade.", en: "No sources saved." }) : text({ sv: "Hämtar källorna.", en: "Loading the sources." })}</Text>
                           )}
                           <Text type="supporting" color="secondary">
-                            {text({ sv: "Källorna är sidorna Iris läste. Bolagets kontaktuppgifter kommer därifrån.", en: "The sources are the pages Iris read. The company's contact details come from there." })}
+                            {kallan
+                              ? text({ sv: "Källorna är sidorna Iris läste. Kontaktpersonen kommer från källan ovan.", en: "The sources are the pages Iris read. The contact person comes from the source above." })
+                              : text({ sv: "Källorna är sidorna Iris läste. Bolagets kontaktuppgifter kommer därifrån.", en: "The sources are the pages Iris read. The company's contact details come from there." })}
                           </Text>
                         </div>
                       ) : null}
