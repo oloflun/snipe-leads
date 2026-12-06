@@ -284,11 +284,11 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
   };
 
   const kolumner: TableColumn<Teammedlem>[] = [
-    { key: "label", header: <Kolumnrubrik ikon={Users}>{text({ sv: "Person", en: "Person" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 240 }), renderCell: namncell },
-    { key: "role", header: <Kolumnrubrik ikon={Shield}>{text({ sv: "Roll", en: "Role" })}</Kolumnrubrik>, width: pixel(130), renderCell: rollcell },
-    { key: "insyn", header: <Kolumnrubrik ikon={Eye}>{text({ sv: "Insyn", en: "Access" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 200 }), renderCell: insyncell },
-    { key: "status", header: <Kolumnrubrik ikon={CircleDot}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(190), renderCell: lagecell },
-    { key: "id", header: <span className="sr-only">{text({ sv: "Åtgärder", en: "Actions" })}</span>, width: pixel(120), renderCell: atgardscell }
+    { key: "label", header: <Kolumnrubrik ikon={Users}>{text({ sv: "Person", en: "Person" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 200 }), renderCell: namncell },
+    { key: "role", header: <Kolumnrubrik ikon={Shield}>{text({ sv: "Roll", en: "Role" })}</Kolumnrubrik>, width: pixel(120), renderCell: rollcell },
+    { key: "insyn", header: <Kolumnrubrik ikon={Eye}>{text({ sv: "Insyn", en: "Access" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 180 }), renderCell: insyncell },
+    { key: "status", header: <Kolumnrubrik ikon={CircleDot}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(180), renderCell: lagecell },
+    { key: "id", header: <span className="sr-only">{text({ sv: "Åtgärder", en: "Actions" })}</span>, width: pixel(140), renderCell: atgardscell }
   ];
 
   const rakning = teamrakning(lista ?? []);
