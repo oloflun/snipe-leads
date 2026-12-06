@@ -101,6 +101,36 @@ class LoggingSendProvider:
 _RADBRYTANDE = frozenset("\r\n\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
 
 
+#: Tecken som aldrig står i ett avsändarnamn: de bryter adressens form
+#: (`<>"`, `\\`) och kan få mottagarens klient att visa en annan adress.
+_NAMNETS_FORBJUDNA = frozenset('<>"\\')
+
+
+def tvatta_avsandarnamn(namn: str | None) -> str | None:
+    """Avsändarnamnet utan `<>"\\` och styr- och formattecken (Unicode Cc och
+    Cf, bland dem riktningsväxlare som vänder texten), med blanktecken
+    hopvikta. Resend-vägen satte förut ihop `namn <adress>` ordagrant: ett namn
+    som `Vd <vd@banken.test>` gav en From med två adresser (granskningen av P2
+    2026-12-05, läst men inte provad). None står kvar som None."""
+    if namn is None:
+        return None
+    import unicodedata
+
+    ren = "".join(
+        " " if unicodedata.category(t) in ("Cc", "Cf") and t.isspace() else t
+        for t in str(namn)
+        if t not in _NAMNETS_FORBJUDNA and not (unicodedata.category(t) in ("Cc", "Cf") and not t.isspace())
+    )
+    return " ".join(ren.split())
+
+
+def _fran_med_namn(namn: str | None, adress: str) -> str:
+    """From för Resend: namnet inom citattecken, så att ett komma eller en
+    punkt i namnet aldrig läses som en adresslista."""
+    ren = tvatta_avsandarnamn(namn)
+    return f'"{ren}" <{adress}>' if ren else adress
+
+
 def vagra_radbrytning(
     *, to: str | None = None, subject: str | None = None, from_email: str | None = None,
     from_name: str | None = None, reply_to: str | None = None, headers: dict[str, str] | None = None,
@@ -171,7 +201,7 @@ class SmtpMailer:
         # alltid, app/leads/avsandare.py), annars plattformens för Snajps egna
         # mejl (notiser, kontomejl).
         fran = from_email or self.avsandare
-        namn = from_name if from_name is not None else self.avsandarnamn
+        namn = tvatta_avsandarnamn(from_name if from_name is not None else self.avsandarnamn)
         meddelande["From"] = formataddr((namn, fran)) if namn else fran
         meddelande["To"] = to
         if reply_to:
@@ -316,7 +346,7 @@ class DryRunMailer:
                     # det är dem ett kundutskick granskas på (P2). Utan
                     # lämnad avsändare säger filen det rakt ut.
                     "From: " + (
-                        (formataddr((from_name, from_email)) if from_name else from_email)
+                        (formataddr((tvatta_avsandarnamn(from_name), from_email)) if tvatta_avsandarnamn(from_name) else from_email)
                         if from_email else "(ingen avsändare lämnad)"
                     ),
                     f"To: {to}",
@@ -399,7 +429,7 @@ class ResendMailer:
         self.avsandarnamn = avsandarnamn
 
     def _from(self) -> str:
-        return f"{self.avsandarnamn} <{self.avsandare}>" if self.avsandarnamn else self.avsandare
+        return _fran_med_namn(self.avsandarnamn, self.avsandare)
 
     async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, idempotensnyckel: str | None = None, bilagor: list[Bilaga] | None = None) -> str | None:
         adress = (to or "").strip()
@@ -415,7 +445,7 @@ class ResendMailer:
         import httpx
         actual_from = from_email or self.avsandare
         display = from_name if from_name is not None else self.avsandarnamn
-        payload = {"from": f"{display} <{actual_from}>" if display else actual_from, "to": [adress], "subject": subject, "text": body}
+        payload = {"from": _fran_med_namn(display, actual_from), "to": [adress], "subject": subject, "text": body}
         if html:
             # text + html tillsammans ger multipart/alternative hos Resend —
             # textdelen förblir den granskade texten, HTML-delen bär logotypen.

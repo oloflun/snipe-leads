@@ -167,6 +167,7 @@ async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str
 
     # Svarsbrevlådan är ingen av kundens inkorgar.
     mejl.mailbox_id = None
+    reservid_for_svarsbrevladan(mejl)
     rad = await ingest_email(storage, tenant_id, mejl)
     if rad is None:
         return _utfall("dublett", tenant_id, thread_id)
@@ -184,6 +185,17 @@ async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str
         logger.exception("Svaret %s hos %s gick inte att hantera", rad["id"], tenant_id)
     vidare = await _skicka_vidare(storage, tenant_id, mejl, provider, trad=trad)
     return _utfall("svar", tenant_id, thread_id, vidare)
+
+
+def reservid_for_svarsbrevladan(mejl: InboundEmail) -> None:
+    """Ett mejl utan Message-ID får `imap-<uid>` av hämtningen, och kundens
+    egen inkorg ger samma form. Med samma UID i båda föll svaret som dublett
+    hos kunden (unikt per kund och id). Svarsbrevlådans reserv-id får därför
+    ett eget prefix; ett riktigt Message-ID rörs inte (granskningen av P2
+    2026-12-05, läst men inte provad)."""
+    uid = str(mejl.imap_uid or "").strip()
+    if uid and mejl.provider_message_id == f"imap-{uid}":
+        mejl.provider_message_id = f"snajp-svar-{uid}"
 
 
 async def _till_kunden(

@@ -164,6 +164,11 @@ _SENAST_ANVAND_S = 300.0
 _SPEGEL_VALFRIA = ("lage", "synkad_at", "senaste_forsok_at", "senaste_utfall", "senaste_antal")
 
 
+def _utan_nul(varde: Any) -> Any:
+    """Text utan NUL (Postgres vägrar det i text); annat som det är."""
+    return varde.replace(chr(0), "") if isinstance(varde, str) else varde
+
+
 def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
     if record is None:
         return None
@@ -5329,6 +5334,11 @@ class PostgresStorage:
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
     ) -> dict[str, Any] | None:
+        # Postgres vägrar NUL i text, och ett mejl med NUL stoppade annars
+        # hämtningen (granskningen av P2 2026-12-05, läst men inte provad).
+        provider_message_id, from_email, from_name, subject, body_text = (
+            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text)
+        )
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
