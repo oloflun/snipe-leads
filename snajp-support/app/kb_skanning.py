@@ -1436,6 +1436,18 @@ def _plocka_json(text: str) -> dict:
 #: Anropstaket när säljprofilen är med: fyrtio sidor ryms inte i fyra anrop.
 SALJ_MAX_LLM_ANROP = 8
 
+#: Antons ord 2026-12-07: "Att sidor lästes men inte rymdes är inte okej." En
+#: sida som hämtningen läst ska också gå igenom uttaget. Taket följer därför
+#: antalet lästa sidor (ett anrop per 24 000 tecken), och det här är bara
+#: kostnadsspärren: fyrtio sidor (sidtaket) om tre stycken var ryms alltid.
+HART_MAX_LLM_ANROP = 40
+
+
+def anropstak(antal_batcher: int) -> int:
+    """Ren funktion: så många anrop som de lästa sidorna behöver, högst
+    HART_MAX_LLM_ANROP."""
+    return min(antal_batcher, HART_MAX_LLM_ANROP)
+
 #: Ett citat ska gå att känna igen på sidan: minst så många tecken och ord.
 CITAT_MIN_TECKEN = 20
 CITAT_MIN_ORD = 3
@@ -1831,10 +1843,10 @@ async def utkast_med_llm(
     i samma anrop."""
     profiler = normalisera_profiler(profiler)
     salj, support = "salj" in profiler, "support" in profiler
-    tak = SALJ_MAX_LLM_ANROP if salj else MAX_LLM_ANROP
     utkast = Utkast()
     sidor = [s for s in genomsokning.sidor if len(s.text) >= 40]
     batcher = packa_anrop([d for sida in sidor for d in dela_sida(sida)])
+    tak = anropstak(len(batcher))
     for batch in batcher[tak:]:
         utkast.ej_utkastade.extend(d.sida.url for d in batch)
     if salj:

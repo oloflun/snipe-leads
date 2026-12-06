@@ -22,14 +22,14 @@ import { OsparatSkydd } from "@/components/crm/app/installningar/Osparat";
 import { ArtikelPanel, harGattUt } from "@/components/crm/app/installningar/kunskapsbas/ArtikelPanel";
 import { NyArtikel } from "@/components/crm/app/installningar/kunskapsbas/NyArtikel";
 import { Uppladdning, type Uppladdningsutfall } from "@/components/crm/app/installningar/kunskapsbas/Uppladdning";
-import { Saljfakta } from "@/components/crm/app/installningar/kunskapsbas/Saljfakta";
+import { LaggTillSida, startbesked } from "@/components/crm/app/installningar/kunskapsbas/LaggTillSida";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Webbplatsforslag, useSkanning } from "@/components/crm/app/installningar/kunskapsbas/Webbplatsforslag";
 import { KATEGORI, vard } from "@/components/settings/WebbplatsForslag";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel, dagtext } from "@/lib/crm/api";
 import { arOgranskad, kb, kbFeltext, type Artikel, type Sparsvar } from "@/lib/crm/foretaget";
 import { slagnamn } from "@/lib/crm/saljfakta";
-import { skanningsprofiler } from "@/lib/snajp/skanningsprofiler";
 import { useLocale, type Localized } from "@/lib/i18n";
 // .crm-uppgiftstitel och .crm-tabellram, också när sidan öppnas direkt.
 import "@/components/crm/app/crm-vyer.css";
@@ -48,8 +48,8 @@ import "@/components/crm/app/crm-vyer.css";
  *   Läget hämtas här, så att antalet står i vyvalet och förloppet följs medan
  *   man står på Artiklar.
  *
- * - Säljfakta (P7, bara med Leads): luckorna per produkt och källorna, med Lägg
- *   till sida, Hämta om och Skriv själv (kunskapsbas/Saljfakta.tsx).
+ * Säljfakta är ingen egen flik sedan 2026-12-07 (Antons ord): Lägg till sida står
+ *   under Ny artikel, och hämtningens förlopp och utfall under Förslag.
  *
  * Märket "från webbplatsen" (P7): säljfakta som onboardingens första hämtning
  * lade till direkt, ogranskade, bär märket i listan och i panelen, och en ruta
@@ -61,7 +61,9 @@ import "@/components/crm/app/crm-vyer.css";
  * bort (`POST /kb`, `DELETE /kb/{id}`).
  */
 
-type Flik = "artiklar" | "forslag" | "salj";
+// Säljfakta är ingen egen flik sedan 2026-12-07 (Antons ord: den tillför inget annat än förvirring).
+// Sidorna läggs till under Ny artikel, och utfallet står under Förslag.
+type Flik = "artiklar" | "forslag";
 
 const UPPLADDNING_NYCKEL = "snajp.crm.kb.uppladdning";
 
@@ -98,15 +100,13 @@ function Innehall() {
   const smal = useSmal();
   const medel = useMedel();
   const skriv = useSkrivratt("stangt");
-  const { impersonation, workspaceName, products } = useDashboard();
-  // Säljfaktan är Iris underlag: fliken finns för en kund med Leads (samma profiler som hämtningen).
-  const harSalj = skanningsprofiler(products).includes("salj");
+  const { impersonation, workspaceName } = useDashboard();
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
 
   const [artiklar, setArtiklar] = useState<Artikel[] | null>(null);
   const [laddfel, setLaddfel] = useState<unknown>(null);
   const [sok, setSok] = useState("");
-  const [dialog, setDialog] = useState<"ny" | "ladda" | "senaste" | null>(null);
+  const [dialog, setDialog] = useState<"ny" | "sida" | "ladda" | "senaste" | null>(null);
   const [tasBort, setTasBort] = useState<Artikel | null>(null);
   const [tarBort, setTarBort] = useState(false);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
@@ -117,7 +117,7 @@ function Innehall() {
   const { lage: skanning, fel: skanningsfel, ladda: laddaSkanning } = useSkanning();
 
   const onskad = params?.get("flik");
-  const flik: Flik = onskad === "forslag" ? "forslag" : onskad === "salj" && harSalj ? "salj" : "artiklar";
+  const flik: Flik = onskad === "forslag" ? "forslag" : "artiklar";
   const artikelId = params?.get("artikel") ?? null;
   // Bara artiklarna från webbplatsen (märket), från rutan över listan eller hämtningens utfall.
   const baraWebbplats = params?.get("urval") === "webbplats";
@@ -305,21 +305,27 @@ function Innehall() {
       onClick={() => setDialog("ladda")}
     />
   );
+  // Ny artikel: skriv en själv, eller lägg till en sida från webbplatsen (Antons ord 2026-12-07).
+  // Samma meny på Artiklar och Förslag, eftersom huvudet är gemensamt.
   const nyArtikel = (
-    <Button
-      variant="primary"
-      label={text({ sv: "Ny artikel", en: "New article" })}
-      icon={<Icon icon={Plus} size="sm" />}
-      isDisabled={!skriv.far}
-      tooltip={skriv.skal ?? undefined}
-      onClick={() => setDialog("ny")}
+    <DropdownMenu
+      button={{
+        label: text({ sv: "Ny artikel", en: "New article" }),
+        variant: "primary",
+        icon: <Icon icon={Plus} size="sm" />,
+        isDisabled: !skriv.far,
+        tooltip: skriv.skal ?? undefined
+      }}
+      items={[
+        { label: text({ sv: "Skriv en artikel", en: "Write an article" }), onClick: () => setDialog("ny") },
+        { label: text({ sv: "Lägg till sida från webbplatsen", en: "Add a page from the website" }), onClick: () => setDialog("sida") }
+      ]}
     />
   );
 
   const flikar: { v: Flik; namn: string; antal?: string }[] = [
     { v: "artiklar", namn: text({ sv: "Artiklar", en: "Articles" }), antal: artiklar ? tal(artiklar.length) : undefined },
     { v: "forslag", namn: text({ sv: "Förslag", en: "Suggestions" }), antal: antalForslag ? tal(antalForslag) : undefined },
-    ...(harSalj ? [{ v: "salj" as Flik, namn: text({ sv: "Säljfakta", en: "Sales facts" }) }] : [])
   ];
   const byt = (ny: Flik) => satt({ flik: ny === "artiklar" ? null : ny, artikel: null, urval: null });
 
@@ -546,14 +552,6 @@ function Innehall() {
           {webbplatsruta}
           {artikelvy}
         </>
-      ) : flik === "salj" ? (
-        <Saljfakta
-          skanning={skanning?.skanning ?? null}
-          laddaOmSkanning={laddaSkanning}
-          skriv={skriv}
-          artiklarAndrade={() => void hamta()}
-          visaArtiklar={() => satt({ flik: null, urval: "webbplats", artikel: null })}
-        />
       ) : (
         <Webbplatsforslag
           skanning={skanning}
@@ -567,6 +565,18 @@ function Innehall() {
 
       <ArtikelPanel artikel={oppen} stang={() => satt({ artikel: null })} taBort={(a) => setTasBort(a)} skriv={skriv} />
       <NyArtikel oppen={dialog === "ny"} stang={() => setDialog(null)} sparad={sparad} skriv={skriv} />
+      <LaggTillSida
+        oppen={dialog === "sida"}
+        vard={skanning?.skanning?.webbplats ? vard(skanning.skanning.webbplats) : null}
+        skriv={skriv}
+        stang={() => setDialog(null)}
+        startad={(svar, antal) => {
+          // Förloppet och utfallet står under Förslag, där hämtningens rad visas (regeln 2026-10-10).
+          setBesked(startbesked(svar, antal));
+          void laddaSkanning();
+          satt({ flik: "forslag", artikel: null, urval: null });
+        }}
+      />
       <Uppladdning
         oppen={dialog === "ladda" || dialog === "senaste"}
         visa={dialog === "senaste" ? senaste : null}

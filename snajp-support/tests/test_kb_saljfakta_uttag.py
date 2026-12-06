@@ -241,7 +241,10 @@ async def test_supportprofilen_ensam_ar_dagens_prompt_och_dagens_utfall():
 
 
 @pytest.mark.anyio
-async def test_anropstaket_ar_atta_med_saljprofilen_och_fyra_utan():
+async def test_varje_last_sida_gar_igenom_uttaget():
+    """Anton 2026-12-07: en sida som lästs men inte rymts i uttaget är inte okej.
+    Tolv sidor om ett anrop var ger tolv anrop och ingen sida utanför, med och
+    utan säljprofilen."""
     g = ks.Genomsokning(webbplats=SAJT)
     g.sidor = [
         # Tre stycken om 8 000 tecken per sida: precis ett anrop per sida.
@@ -250,10 +253,16 @@ async def test_anropstaket_ar_atta_med_saljprofilen_och_fyra_utan():
     ]
     mottagna: list[tuple[str, str]] = []
     utkast = await ks.utkast_med_llm(g, "Nordväxel", _stubbe({"fakta": []}, mottagna), profiler=("salj",))
-    assert ks.SALJ_MAX_LLM_ANROP == 8 and utkast.anrop == 8 and len(utkast.ej_utkastade) == 4
+    assert utkast.anrop == 12 and utkast.ej_utkastade == []
     mottagna.clear()
     utkast = await ks.utkast_med_llm(g, "Nordväxel", _stubbe({"artiklar": []}, mottagna))
-    assert ks.MAX_LLM_ANROP == 4 and utkast.anrop == 4 and len(utkast.ej_utkastade) == 8
+    assert utkast.anrop == 12 and utkast.ej_utkastade == []
+
+
+def test_kostnadsspärren_rymmer_hela_sidtaket():
+    assert ks.anropstak(12) == 12
+    assert ks.anropstak(500) == ks.HART_MAX_LLM_ANROP
+    assert ks.HART_MAX_LLM_ANROP >= ks.SALJ_MAX_SIDOR
 
 
 # --- Knytningen till produkt --------------------------------------------------
