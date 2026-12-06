@@ -40,6 +40,8 @@ import {
   Megaphone,
   Newspaper,
   Share2,
+  ExternalLink,
+  ListChecks,
   type LucideIcon
 } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -89,7 +91,8 @@ import {
   type Webbrevision
 } from "@/lib/crm/iris/lead";
 import { kontaktkalla } from "@/lib/crm/iris/kontaktkalla";
-import { handelser as handelserAv } from "@/lib/crm/iris/handelser";
+import { hamtningen, handelser as handelserAv } from "@/lib/crm/iris/handelser";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { barWebb } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -226,8 +229,11 @@ export function LeadPanel({
   const skriv = test ? testratt : register;
   // Kontaktens källa (P12, migration 203): Kaspr sägs vid namn, som i mejlets fot.
   const kallan = post ? kontaktkalla(post) : null;
-  // Bolagets händelser med källa (P9, migration 204; lib/crm/iris/handelser.ts).
+  // Bolagets händelser med källa (P9, migration 204; lib/crm/iris/handelser.ts), och när de
+  // hämtades. Källornas skäl bara för plattformsadmin (lib/crm/drift.ts), också i ett kundbesök.
+  const { isPlatformAdmin } = useDashboard();
   const handelser = post ? handelserAv(post) : [];
+  const hamtning = post ? hamtningen(post, isPlatformAdmin) : null;
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
     <MetadataListItem label={text(etikett)} icon={ikon(i)}>
@@ -593,33 +599,71 @@ export function LeadPanel({
                             {rad({ sv: "Anställda", en: "Employees" }, Users, varde(post?.anstallda == null ? null : <span className="tabular-nums">{post.anstallda.toLocaleString(sprak)}</span>))}
                           </MetadataList>
 
-                          {/* Händelser hos bolaget (P9): typ, rubrik som länk, datum och källa. Bara när det finns några. */}
-                          {handelser.length ? (
+                          {/* Händelser hos bolaget (P9): kort typ som etikett, rubriken som länk, datum · källa, och
+                              domänen på egen rad efter en ikon (granskningen S6, S7). Avsnittet står alltid, så att det
+                              syns om händelserna hämtats (S5). */}
+                          {hamtning ? (
                             <MetadataList title={text({ sv: "Händelser", en: "Events" })} label={ETIKETT}>
-                              {handelser.map((h) => (
-                                <Fragment key={h.adress}>
-                                {rad(
-                                  h.typ,
-                                  HANDELSEIKON[h.slag] ?? Newspaper,
-                                  <span className="crm-varde flex min-w-0 flex-col gap-0.5">
-                                    <a href={h.adress} target="_blank" rel="noopener noreferrer" className="crm-tidslinje-lank text-ink2">
-                                      {h.rubrik}
-                                    </a>
-                                    <span className="text-[0.8125rem] text-ink-muted">
-                                      {h.datum ? (
-                                        <>
-                                          <Timestamp value={h.datum} format="date" hasTooltip={false} color="secondary" />
-                                          {" · "}
-                                        </>
-                                      ) : null}
-                                      {text(h.kalla)}
+                              {handelser.map((h, i) => (
+                                <Fragment key={`${i}-${h.adress}`}>
+                                  {rad(
+                                    h.kort,
+                                    HANDELSEIKON[h.slag] ?? Newspaper,
+                                    <span className="crm-varde flex min-w-0 flex-col gap-0.5">
+                                      <a href={h.adress} target="_blank" rel="noopener noreferrer" className="crm-tidslinje-lank text-ink2">
+                                        {h.rubrik}
+                                      </a>
+                                      <span className="text-[0.8125rem] text-ink-muted">
+                                        {h.datum ? (
+                                          <>
+                                            <Timestamp value={h.datum} format="date" hasTooltip={false} color="secondary" />
+                                            {" · "}
+                                          </>
+                                        ) : null}
+                                        {text(h.kalla)}
+                                      </span>
+                                      <span className="flex min-w-0 items-center gap-1 text-[0.8125rem] text-ink-muted" title={h.vard}>
+                                        <Icon icon={ExternalLink} size="xsm" color="inherit" />
+                                        <span className="truncate">{h.doman}</span>
+                                      </span>
                                     </span>
-                                    {/* Vart länken går; på en egen rad som klipps, så att ett långt värdnamn inte bryts mitt i. */}
-                                    <span className="block truncate text-[0.8125rem] text-ink-muted">{h.doman}</span>
-                                  </span>
-                                )}
+                                  )}
                                 </Fragment>
                               ))}
+                              {rad(
+                                { sv: "Hämtat", en: "Fetched" },
+                                Clock,
+                                <span className="crm-varde text-ink-muted">
+                                  {!hamtning.hamtad ? (
+                                    text({ sv: "Inte hämtat ännu.", en: "Not fetched yet." })
+                                  ) : (
+                                    <>
+                                      {/* Datumet i meningen med meningens stil (en Timestamp hade bytt storlek mitt i). */}
+                                      {handelser.length ? null : text({ sv: "Inga händelser hittades, ", en: "No events found, " })}
+                                      {hamtning.datum
+                                        ? new Date(hamtning.datum).toLocaleDateString(sprak, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Stockholm" })
+                                        : null}
+                                      {"."}
+                                      {hamtning.ofullstandig && !isPlatformAdmin ? ` ${text({ sv: "Alla källor gick inte att läsa.", en: "Not every source could be read." })}` : null}
+                                    </>
+                                  )}
+                                </span>
+                              )}
+                              {hamtning.kallor.length
+                                ? rad(
+                                    { sv: "Källor", en: "Sources" },
+                                    ListChecks,
+                                    <span className="crm-varde flex min-w-0 flex-col gap-0.5 text-[0.8125rem] text-ink-muted">
+                                      {hamtning.kallor.map((k, i) => (
+                                        <span key={i}>
+                                          {`${text(k.namn)}: ${text(k.text)}`}
+                                          {k.antal ? ` (${k.antal})` : null}
+                                          {k.cache ? text({ sv: ", ur cachen", en: ", from the cache" }) : null}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  )
+                                : null}
                             </MetadataList>
                           ) : null}
 
