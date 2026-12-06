@@ -22,6 +22,7 @@ import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
 import { LAGE, arbetar, felText, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
+import { LeadsGenvag } from "@/components/crm/app/Flikrad";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
 
@@ -549,6 +550,7 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       antal={rader ? tal(rader.length) : undefined}
       atgarder={
         <>
+          <LeadsGenvag bas={bas} />
           {/* Iris inställningar (steg 4.5) nås härifrån och ur arbetsyteväxlarens meny, inte som en egen post. */}
           {serInstallningar ? (
             <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />

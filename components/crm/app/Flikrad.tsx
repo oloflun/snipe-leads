@@ -1,6 +1,7 @@
 "use client";
 
 import NextLink from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { OBJEKT, useSmal } from "@/components/crm/app/kit";
@@ -56,6 +57,25 @@ export function KorningarGenvag({ bas }: Readonly<{ bas: string }>) {
       icon={<Icon icon={OBJEKT.korningar.ikon} size="sm" />}
       isIconOnly={smal}
       href={adress(bas, "leads/korningar")}
+    />
+  );
+}
+
+/**
+ * Tillbaka från Körningar till Leads (Antons beställning 2026-12-07): motsatsen till KorningarGenvag, på
+ * samma plats i Körningars sidhuvud, så att man kommer tillbaka med ett klick.
+ */
+export function LeadsGenvag({ bas }: Readonly<{ bas: string }>) {
+  const { text } = useLocale();
+  const smal = useSmal();
+  return (
+    <Button
+      variant="secondary"
+      label={text({ sv: "Leads", en: "Leads" })}
+      aria-label={text({ sv: "Tillbaka till Leads", en: "Back to Leads" })}
+      icon={<Icon icon={ArrowLeft} size="sm" />}
+      isIconOnly={smal}
+      href={adress(bas, "leads/alla")}
     />
   );
 }
