@@ -7,6 +7,29 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Rättningen efter granskningen av P9 och tillägg D (orkestratörens beslut)
+
+**Beslutet:** granskningens tre måsten, sju skall och småsaker rättas före något annat i P9.
+
+**Skälen, fynd för fynd:**
+- **Händelserna tar aldrig ScrapeGraphs krediter (M1).** Nyhetssökningen räknades i samma
+  tak som sidorna och skärmbilden: en webbyråkund kunde bli utan bildbedömning, och en
+  körning tappade en registersida per sökning. Nu egna räknare och tak.
+- **Nyhetssökningen är av tills den mätts (M2).** Listpriset ger ungefär en fördubbling per
+  lead, och development deployar sig själv med riktiga kunders leads. De gratis källorna
+  är på. När den slås på gäller tak per körning och per kund och dygn, tagna atomiskt, och
+  tokens räknas i leadsbudgeten.
+- **En nyhet ska gälla bolaget och ha en källa bakom sig (M3, S1).** Delord ("Nord" i
+  "Nordea") släpptes igenom, en påhittad adress på en sajt som omdirigerar "svarade", och
+  en nyhet utan datum godtogs hur gammal den än var. Nu hela namnet som ord, datum, och en
+  adress bland sökningens egna källor som svarar 2xx.
+- **Varje hämtning syns (S5, Antons regel 2026-10-10 om att följa flödet).** Kunden ser när
+  och om något hittades; källornas skäl är drift och visas bara för plattformsadmin, som i
+  P7/P8. Fråga 2 i p9.md ber Anton bekräfta gränsen.
+- **Övrigt:** annonsens arbetsgivare ska vara leadet (S2), Apifys tak räknas på körningen
+  och håller under samtidighet (S3), en avslagen källa ger aldrig cachade inlägg (S4),
+  domänen visas så att den riktiga syns (S6), och etiketten bär ett kort ord (S7).
+
 ## 2026-12-06 — Händelser per bolag, och LinkedIn-inlägg byggda men avslagna (P9, tillägg D; agenten inom Antons ram)
 
 **Beställningen:** planens P9 och instruktionens tillägg D. Ett lead ska bära det som hänt
