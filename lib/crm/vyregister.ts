@@ -24,7 +24,7 @@ import type { ProductKey } from "@/lib/routes";
 /** CRM:ets vyer. Samma nycklar som adressen: `/dashboard/<vy>`. */
 export type Objekt =
   | "oversikt" | "attgora" | "bolag" | "personer" | "affarer" | "uppgifter" | "kalender" | "leads" | "utkast"
-  | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "arenden" | "testchatt"
+  | "korningar" | "konversationer" | "uppfoljningar" | "samtal" | "listor" | "kampanjer" | "produkter" | "arenden" | "testchatt"
   | "overlamnade" | "larande" | "kvitton" | "synk" | "sparrar" | "utvecklare" | "installningar" | "paket" | "logg";
 
 /** Vyernas namn, som verktygslådan (components/crm/app/kit.tsx: OBJEKT) och menyn visar dem. */
@@ -44,6 +44,7 @@ export const OBJEKTNAMN: Record<Objekt, Localized> = {
   samtal: { sv: "Samtal", en: "Calls" },
   listor: { sv: "Listor", en: "Lists" },
   kampanjer: { sv: "Kampanjer", en: "Campaigns" },
+  produkter: { sv: "Produkter", en: "Products" },
   arenden: { sv: "Ärenden", en: "Cases" },
   testchatt: { sv: "Testchatt", en: "Test chat" },
   overlamnade: { sv: "Överlämnade", en: "Handed over" },
@@ -169,6 +170,9 @@ export const NAVDATA: Navdata[] = [
   fran("listor", "leads", { nyckel: "leads/listor", produkt: "leads" }),
   // Steg 4.10: Iris kampanjer och erbjudanden, två vyer av samma sida (components/crm/app/iris/KampanjerVy.tsx).
   fran("kampanjer", "leads", { nyckel: "leads/kampanjer", produkt: "leads" }),
+  // Planen P6 steg 7: produkten som projekt, med målgrupp, erbjudanden, mejlupplägg, test och körningar
+  // (components/crm/app/iris/ProdukterVy.tsx och ProduktVy.tsx, `leads/produkter/<id>`).
+  fran("produkter", "leads", { nyckel: "leads/produkter", produkt: "leads" }),
   // Support (produkten Support). Översikten först, sedan ärendena (steg 5.7).
   {
     nyckel: "support",

@@ -468,6 +468,25 @@
       ]
     },
     {
+      "id": "vy:leads/produkter",
+      "slag": "vy",
+      "namn": {
+        "sv": "Produkter",
+        "en": "Products"
+      },
+      "meny": {
+        "sv": "Leads › Produkter",
+        "en": "Leads › Products"
+      },
+      "adress": "/dashboard/leads/produkter",
+      "vem": "alla",
+      "iMenyn": true,
+      "byggd": true,
+      "kraver": {
+        "produkt": "leads"
+      }
+    },
+    {
       "id": "vy:support",
       "slag": "vy",
       "namn": {

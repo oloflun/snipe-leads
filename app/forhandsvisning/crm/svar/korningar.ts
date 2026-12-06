@@ -130,7 +130,7 @@ const LIGGAREN: Liggarrad[] = [
     updated_at: iso(0.01),
     completed_at: null,
     error: null,
-    korning: korning({ autopilot: true, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
+    korning: korning({ autopilot: true, produkt_id: "00000000-0000-4000-e500-000000000001", struktur: null, mal: 10, levererade: 4, undersokta: 23, pagaende: 2, rundor: 3, utskick: { kontaktade: 3, uppfoljningar: 2, svar: 1, moten: 0 }, overrides: { geography: ["Umeå", "Luleå"], anstallda_min: 5 }, tratt: tratt(9), jobs: jobb([1, 3, 6, 9, 11, 0]) })
   },
   {
     job_id: "00000000-0000-4000-7000-000000000002",
@@ -153,6 +153,8 @@ const LIGGAREN: Liggarrad[] = [
     completed_at: iso(50),
     error: null,
     korning: korning({
+      // Körningen för Företagsväxeln (svar/produkter.ts), skriven i det låsta upplägget A.
+      produkt_id: "00000000-0000-4000-e500-000000000001",
       mal: 5,
       levererade: 5,
       undersokta: 18,
@@ -228,6 +230,14 @@ const LIGGAREN: Liggarrad[] = [
     korning: korning({ mal: 20, levererade: 2, undersokta: 11, rundor: 2, klar: true, slut_orsak: "avbruten", styrning: "avbruten", sammanfattning: "11 undersökta, 9 bortvalda → 2 Iris-leads. Avbruten av er.", sammanfattning_en: "11 examined, 9 rejected → 2 Iris leads. Cancelled by you.", tratt: tratt(9, 2), jobs: jobb([28, 20]) })
   }
 ];
+
+/**
+ * Produktens körningar (`GET /leads/produkter/{id}/korningar`, svar/produkter.ts): samma sammandrag
+ * som listan, bara raderna vars tillstånd bär produkten.
+ */
+export function korningarForProdukt(produktId: string) {
+  return LIGGAREN.filter((r) => r.korning && r.korning.produkt_id === produktId).map((r) => ({ ...r, korning: utanListor(r.korning) }));
+}
 
 /** Jobben `GET /leads/jobb/{id}` svarar för: sökjobb, researchjobb och utskick. */
 type Jobb = { klart: number; status?: "failed"; error?: string; result: () => Record<string, unknown>; forlopp?: { klara: number; totalt: number }; steg?: () => void };
@@ -378,7 +388,9 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
         });
         JOBB.set(id, { klart: Date.now() + 3000, result: () => ({ jobs: barn }), steg: () => Object.assign(rad, { status: "completed", completed_at: new Date().toISOString() }) });
       } else {
-        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur: kropp.struktur === "b" ? "b" : "a", overrides: o, undersokta: 0, jobs: [] });
+        // Planen P6: `struktur` är a, b, ett uppläggs id eller utelämnad (produkten avgör), och `produkt_id` följer med.
+        const struktur = typeof kropp.struktur === "string" && kropp.struktur && kropp.struktur !== "produkt" ? kropp.struktur : null;
+        const k = korning({ mal: limit, scope: String(kropp.scope ?? "research_and_draft"), struktur, produkt_id: typeof kropp.produkt_id === "string" ? kropp.produkt_id : null, overrides: o, undersokta: 0, jobs: [] });
         JOBB.set(id, {
           klart: Date.now() + 6000,
           result: () => ({ korning: k, jobs: [] }),
@@ -392,7 +404,7 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
           }
         });
       }
-      return json({ jobs: [{ job_id: id }], scope: kropp.scope, count: 0, overrides: o, is_test: false, struktur: kropp.struktur, fase: "soker" }, 202);
+      return json({ jobs: [{ job_id: id }], scope: kropp.scope, count: 0, overrides: o, is_test: false, struktur: kropp.struktur ?? null, produkt_id: kropp.produkt_id ?? null, fase: "soker" }, 202);
     }, 600);
   }
 

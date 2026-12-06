@@ -25,6 +25,8 @@ import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
 import { ListaVy } from "@/components/crm/app/iris/ListaVy";
 import { ListorVy } from "@/components/crm/app/iris/ListorVy";
 import { KampanjerVy } from "@/components/crm/app/iris/KampanjerVy";
+import { ProdukterVy } from "@/components/crm/app/iris/ProdukterVy";
+import { ProduktVy } from "@/components/crm/app/iris/ProduktVy";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
@@ -57,6 +59,7 @@ import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
+import { svaraProdukter } from "./svar/produkter";
 import { svaraWebblank } from "./svar/webblank";
 import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
@@ -1656,6 +1659,9 @@ function fangaAnrop() {
     // Tillägget Spårad webbplatslänk (svar/webblank.ts): före kampanjerna, under samma `/leads`.
     const webblank = iForhandsvisning ? svaraWebblank(url, init) : null;
     if (webblank) return webblank;
+    // Produkterna, uppläggen och testen (planen P6 steg 7), med lägena i adressen (svar/produkter.ts).
+    const produkter = iForhandsvisning ? svaraProdukter(url, init) : null;
+    if (produkter) return produkter;
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
@@ -1776,6 +1782,8 @@ export function CrmForhandsvisning({
   // En väg som ingen vy här visar än faller tillbaka på översikten, som förut.
   // `leads/korningar/<id>`: körningens egen sida (steg 4.4).
   const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
+  // `leads/produkter/<id>`: produktens sida med flikarna (planen P6 steg 7).
+  const produktId = vy.startsWith("leads/produkter/") ? decodeURIComponent(vy.slice("leads/produkter/".length)) : null;
   // `leads/listor/<id>`: listans egen sida (steg 4.9).
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
@@ -1787,7 +1795,7 @@ export function CrmForhandsvisning({
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
   const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
-  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : produktId ? "leads/produkt" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
   // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
   // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
   const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
@@ -1846,6 +1854,8 @@ export function CrmForhandsvisning({
         {visad === "leads/samtal" ? <SamtalVy bas={bas} /> : null}
         {visad === "leads/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
         {visad === "leads/kampanjer" ? <KampanjerVy bas={bas} /> : null}
+        {visad === "leads/produkter" ? <ProdukterVy bas={bas} /> : null}
+        {visad === "leads/produkt" && produktId ? <ProduktVy key={produktId} id={produktId} bas={bas} /> : null}
         {visad === "leads/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
         {visad === "leads/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
         {/* I appen ritar app/(app)/dashboard/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}

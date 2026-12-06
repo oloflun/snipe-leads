@@ -122,7 +122,7 @@ PRODUKTHJALP_CRM: list[dict] = [
                       "Utkast", "Uppföljningar", "Körningar", "Listor", "Kampanjer"),
         "content": (
             "Leads är Iris, leadsagenten som hittar bolag, läser deras webbplatser och skriver "
-            "utkast till mejl. I Snajp CRM har Leads nio sidor:\n"
+            "utkast till mejl. I Snajp CRM har Leads tio sidor:\n"
             "• Översikt (Leads-översikt): nyckeltalen Att bearbeta, Utkast att granska, svaren de "
             "senaste fyra veckorna och Möten bokade, där äldre möten som saknar en bekräftad tid står "
             "som en egen delsiffra. Därunder står Svar som väntar på dig, Senaste "
@@ -139,6 +139,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Uppföljningar: bolag som fått mejl utan att svara.\n"
             "• Körningar: varje körning med förlopp och utfall.\n"
             "• Listor: beställda och importerade listor, och er kundlista.\n"
+            "• Produkter: det ni säljer, var produkt med sin målgrupp, sina erbjudanden, sina mejl "
+            "och sina körningar.\n"
             "• Kampanjer: utskick till en lista ni redan har, och erbjudandena Iris får använda."
         ),
     },
@@ -339,6 +341,43 @@ PRODUKTHJALP_CRM: list[dict] = [
             "erbjudandet inte används för den produkten. Tryck Lägg till erbjudandet. Ett "
             "erbjudande kallas ledande först när skillnaden håller statistiskt, tidigast efter 30 "
             "skickade."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Produkter, målgrupp, mejl och test",
+        "noder": ("vy:leads/produkter",),
+        "kontrolltal": "cef3b722adf5",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/ProdukterVy.tsx", f"{_IRIS}/ProduktVy.tsx", f"{_IRIS}/ProduktMejl.tsx", "lib/crm/iris/produkter.ts"),
+        "etiketter": ("Lägg till produkt", "Spara produkten", "Målgrupp", "Lägg till segment", "Spara målgruppen",
+                      "Mejl", "Nytt upplägg", "Gör till standard", "Visa exempel", "Starta ett test", "Avsluta testet",
+                      "Ta tillbaka produkten"),
+        "content": (
+            "Under Leads › Produkter står det ni säljer, en produkt i taget. Har ni en enda "
+            "produkt öppnas den direkt. Tryck Lägg till produkt för en ny, med namnet och nyttan "
+            "för kunden. En produkt har fem flikar:\n"
+            "• Översikt: namnet, nyttan, det Iris ska veta om produkten och upp till fem länkar. "
+            "Tryck Spara produkten. Här står också vilket mejlupplägg som skriver mejlen just nu.\n"
+            "• Målgrupp: branscherna produkten säljs till, i den ordning de passar bäst, och om den "
+            "säljs till offentlig sektor och skolor. Tryck Lägg till segment och sedan Spara "
+            "målgruppen. När Iris körs för produkten blir segmenten körningens branscher.\n"
+            "• Erbjudanden: erbjudandenas villkor för just den produkten.\n"
+            "• Mejl: uppläggen, alltså hur mejlen är byggda. A är Snajps utförliga mejl och B "
+            "Snajps korta. De två är låsta. Tryck Nytt upplägg för att bygga ett eget av fälten: "
+            "längd, öppning, delarna i ordning, avslut, ämnesrad, en egen instruktion och ett mejl "
+            "att ta efter tonen i. Gör till standard väljer upplägget som skriver nya utkast. Visa "
+            "exempel skriver ett prov i det sparade upplägget mot ett bolag ur era senaste "
+            "körningar. Inget köas och inget skickas, och provet står kvar om du laddar om sidan. "
+            "Starta ett test prövar två till fyra upplägg mot varandra, gärna med var sitt "
+            "erbjudande: nya leads för produkten fördelas mellan dem efter vikten. Ett upplägg "
+            "kallas ledande först när skillnaden håller statistiskt, tidigast efter 30 skickade "
+            "per upplägg. Ett upplägg som ingår i ett test går inte att ändra förrän du trycker "
+            "Avsluta testet.\n"
+            "• Körningar: körningarna som beställts för produkten.\n"
+            "Ändringar gäller nya utkast. En arkiverad produkt används inte i nya körningar och "
+            "avslutar sitt test. Den står under Arkiverade, och Ta tillbaka produkten gör den "
+            "aktiv igen."
         ),
     },
     {

@@ -16,6 +16,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   Ban,
+  Box,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -107,6 +108,9 @@ export const OBJEKT: Record<Objekt, { ton: Ton; ikon: LucideIcon; namn: Localize
   listor: { ton: "bla", ikon: List, namn: OBJEKTNAMN.listor },
   // Iris kampanjer och erbjudanden (/dashboard/leads/kampanjer, steg 4.10): sigill, som Konversationer, med megafonen.
   kampanjer: { ton: "sigill", ikon: Megaphone, namn: OBJEKTNAMN.kampanjer },
+  // Iris produkter (/dashboard/leads/produkter, planen P6 steg 7): ockra med lådan, det kunden säljer. Står längst ned i
+  // Iris-sektionen, under Kampanjernas sigill, och möter Leads ockra först fem poster upp.
+  produkter: { ton: "ockra", ikon: Box, namn: OBJEKTNAMN.produkter },
   // Kundtjänstens ärenden (/dashboard/support/arenden, steg 5.7): mossa, som kategorin Support, med inkorgen.
   arenden: { ton: "mossa", ikon: Inbox, namn: OBJEKTNAMN.arenden },
   // Kundtjänstens testchatt (/dashboard/support/testchatt, steg 5.8): blått, bredvid ärendenas mossa, med pratbubblan.
