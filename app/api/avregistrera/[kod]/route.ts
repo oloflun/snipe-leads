@@ -21,9 +21,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ko
 
 /**
  * GET avregistrerar ingen: länkskanners och förhandsvisningar följer adresser i mejl,
- * och RFC 8058 kräver POST just därför. Mottagaren som klickar själv går till
- * `/a/<kod>`, som har en knapp.
+ * och RFC 8058 kräver POST just därför. Ett mejlprogram utan one-click öppnar däremot
+ * List-Unsubscribe-adressen i webbläsaren (RFC 2369), och den människan skickas vidare
+ * till `/a/<kod>`, som har knappen (granskningen 2026-12-06, S4; förut en tom 405).
+ * Omdirigeringen har ingen sidoeffekt.
  */
-export function GET() {
-  return new Response(null, { status: 405, headers: { Allow: "POST" } });
+export async function GET(_request: Request, { params }: { params: Promise<{ kod: string }> }) {
+  const { kod } = await params;
+  return new Response(null, { status: 303, headers: { Location: `/a/${encodeURIComponent(kod)}` } });
 }

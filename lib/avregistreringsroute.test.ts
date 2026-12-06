@@ -16,8 +16,17 @@ test("ett klick utan bekräftelse finns bara som POST: GET avregistrerar ingen",
   const route = las("../app/api/avregistrera/[kod]/route.ts");
   assert.match(route, /export async function POST/);
   assert.match(route, /losIn\(/);
-  assert.match(route, /export function GET[\s\S]*status: 405/);
-  assert.doesNotMatch(route.split("export function GET")[1] ?? "", /losIn/);
+  assert.doesNotMatch(route.split("export async function GET")[1] ?? route.split("export function GET")[1] ?? "", /losIn/);
+});
+
+test("GET på List-Unsubscribe-adressen leder människan till sidan med knappen (303 till /a/<kod>)", () => {
+  // Granskningen 2026-12-06, S4: klienter utan one-click öppnar adressen i webbläsaren
+  // (RFC 2369). Förut fick mottagaren en tom 405. 303 har ingen sidoeffekt, så en
+  // länkskanner avregistrerar fortfarande ingen.
+  const get = las("../app/api/avregistrera/[kod]/route.ts").split(/export (?:async )?function GET/)[1] ?? "";
+  assert.match(get, /status: 303/);
+  assert.match(get, /Location: `\/a\/\$\{encodeURIComponent\(kod\)\}`/);
+  assert.doesNotMatch(get, /405/);
 });
 
 test("provlänken /a/prov avregistrerar aldrig och säger att det är ett prov, på båda språken", () => {
