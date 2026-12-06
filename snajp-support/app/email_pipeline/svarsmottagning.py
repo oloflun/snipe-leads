@@ -221,8 +221,13 @@ def bygg_kopia(mejl: InboundEmail, *, bolag: str | None = None) -> tuple[str, st
     av den."""
     from ..notifications.kundnotis import AMNESMARKOR, AVSANDARRAD
 
+    # Ämnet och namnet görs till en rad: ett vikt ämne bär CR/LF kvar, och en
+    # kodad radbrytning kan bära in en egen rubrik (granskningen av P2
+    # 2026-12-05, fynd 6). Vikningen sker före klippningen.
     fran = " ".join(str(mejl.from_name or "").split())
-    vem = f"{fran} <{mejl.from_email}>" if fran else str(mejl.from_email)
+    amne = " ".join(str(mejl.subject or "").split())
+    adress = " ".join(str(mejl.from_email or "").split())
+    vem = f"{fran} <{adress}>" if fran else adress
     om = f" från {bolag}" if bolag else ""
     rader = [
         AVSANDARRAD["sv"],
@@ -233,13 +238,13 @@ def bygg_kopia(mejl: InboundEmail, *, bolag: str | None = None) -> tuple[str, st
         "A reply to one of your outreach emails. Reply to this email to answer the sender directly.",
         "",
         f"Från / From: {vem}",
-        f"Ämne / Subject: {mejl.subject or ''}",
+        f"Ämne / Subject: {amne}",
         "",
         "-----",
         "",
         str(mejl.body_text or ""),
     ]
-    return f"{AMNESMARKOR} Svar: {(mejl.subject or '').strip()[:150]}".rstrip(), "\n".join(rader)
+    return f"{AMNESMARKOR} Svar: {amne[:150]}".rstrip(), "\n".join(rader)
 
 
 async def _skicka_vidare(

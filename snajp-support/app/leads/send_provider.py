@@ -97,6 +97,28 @@ class LoggingSendProvider:
         )
 
 
+#: Tecken som avslutar en rubrikrad, eller som en mejlserver kan läsa så.
+_RADBRYTANDE = frozenset("\r\n\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def vagra_radbrytning(
+    *, to: str | None = None, subject: str | None = None, from_email: str | None = None,
+    from_name: str | None = None, reply_to: str | None = None, headers: dict[str, str] | None = None,
+) -> None:
+    """Kastar ValueError när en rubrik bär en radbrytning. Varje sändare prövar
+    det före nätet (granskningen av P2 2026-12-05, fynd 6): en radbrytning i
+    ämnet eller ett namn kan bära in en egen rubrik ("Bcc: ..."), och Resend
+    får rubrikerna som JSON utan egen prövning. ValueError som sändarnas
+    adresskontroll, så att utskicket räknas som avvisat och inte prövas om
+    (scheduler._ar_avvisat). Värdet står inte i felet."""
+    falt = [("To", to), ("Subject", subject), ("From", from_email), ("From-namn", from_name), ("Reply-To", reply_to)]
+    for namn, varde in (headers or {}).items():
+        falt += [("med ett rubriknamn som", namn), (str(namn)[:40], varde)]
+    for namn, varde in falt:
+        if varde is not None and any(t in _RADBRYTANDE for t in str(varde)):
+            raise ValueError(f"Rubriken {namn} bär en radbrytning — inget skickat.")
+
+
 class SmtpMailer:
     """Riktig sändning över SMTP. Kastar vid fel — med flit.
 
@@ -208,6 +230,9 @@ class SmtpMailer:
             # saknar prospect_email, och det värdet ska stoppas HÄR — synligt
             # — inte bli ett kryptiskt 501 från servern.
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        vagra_radbrytning(
+            to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
         try:
             await asyncio.wait_for(
                 asyncio.to_thread(
@@ -272,6 +297,9 @@ class DryRunMailer:
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
+        vagra_radbrytning(
+            to=to, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
         self.outbox.mkdir(parents=True, exist_ok=True)
         nu = datetime.now(timezone.utc)
         filnamn = f"{nu:%Y%m%dT%H%M%S%f}-{_filnamnssaker(to)}.eml"
@@ -377,6 +405,9 @@ class ResendMailer:
         adress = (to or "").strip()
         if not adress or "@" not in adress:
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        vagra_radbrytning(
+            to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
 
         import hashlib
         import json
