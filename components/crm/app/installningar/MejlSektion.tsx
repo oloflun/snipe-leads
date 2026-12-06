@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AtSign, CornerUpLeft, Eye, Send } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -24,6 +24,7 @@ import {
   HINDERTEXT,
   SVARSADRESS_FEL,
   VALT,
+  adressdelar,
   aktivAvsandare,
   avsandarandring,
   franrad,
@@ -134,8 +135,8 @@ function IdagKort({ o }: Readonly<{ o: Mejloversikt }>) {
         ) : null}
         <MetadataList label={{ position: smal ? "top" : "start", width: 160 }}>
           <MetadataListItem label={text({ sv: "Från", en: "From" })} icon={ikon(Send)}>
-            <span data-mejl="fran" className={fran ? "break-all font-semibold text-ink" : "text-ink-muted"}>
-              {fran || text({ sv: "Ingen avsändare än", en: "No sender yet" })}
+            <span data-mejl="fran" className={fran ? "break-words font-semibold text-ink" : "text-ink-muted"}>
+              {fran ? <Adress text={fran} /> : text({ sv: "Ingen avsändare än", en: "No sender yet" })}
             </span>
           </MetadataListItem>
           <MetadataListItem label={text({ sv: "Svaren går", en: "Replies go" })} icon={ikon(CornerUpLeft)}>
@@ -404,7 +405,10 @@ function SvarKort({ o, skriv, satt }: Readonly<{ o: Mejloversikt; skriv: Skrivra
             <ul className="flex flex-col divide-y divide-ink/[0.08]" data-mejl="avsandare">
               {o.avsandare.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[0.875rem]">
-                  <span className="min-w-0 flex-1 break-all text-ink">{a.adress}</span>
+                  {/* Egen rad över hela bredden på smal skärm, etiketterna under (bildfynd B3). */}
+                  <span className="min-w-0 basis-full break-words text-ink sm:basis-0 sm:flex-1">
+                    <Adress text={a.adress} />
+                  </span>
                   <span className="text-ink-muted">{text(SLAGNAMN[a.slag])}</span>
                   {a.standard ? (
                     <span className="inline-flex items-baseline gap-2 text-ink2">
@@ -442,5 +446,22 @@ function SvarKort({ o, skriv, satt }: Readonly<{ o: Mejloversikt; skriv: Skrivra
         </Utfallsrad>
       </form>
     </Panelkort>
+  );
+}
+
+/**
+ * En adress som bara bryts före `<` och `@` (lib/crm/mejl.ts: adressdelar). Förut
+ * bröt break-all den mitt i domänen på mobil (bildfynd B3, granskningen av P2).
+ */
+function Adress({ text }: Readonly<{ text: string }>) {
+  return (
+    <>
+      {adressdelar(text).map((del, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <wbr /> : null}
+          {del}
+        </Fragment>
+      ))}
+    </>
   );
 }

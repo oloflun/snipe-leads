@@ -16,6 +16,7 @@ import { nekasIGenerellaProxyn } from "./kvittosparr.ts";
 import {
   MEJLVAL,
   SATT,
+  adressdelar,
   aktivAvsandare,
   dnsrader,
   domanfel,
@@ -415,4 +416,29 @@ test("rutans rubrik fokuseras utan att rita en ram", () => {
   assert.match(regel[1], /box-shadow:\s*none/);
   const ruta = readFileSync(new URL("../../components/crm/app/mejl/ValjMejlvag.tsx", import.meta.url), "utf8");
   assert.match(ruta, /<Dialog isOpen[\s\S]{0,200}?className="crm-mejlvalsruta"/);
+});
+
+// Bildfynd B3 (granskningen av P2 2026-12-05): på mobil bröts adresserna mitt i
+// ord ("support@exempelbolaget.te / st", "@utskick.exempe / l.test"). Adressen
+// får bara brytas före `<` och `@`; domänen hålls ihop.
+test("en adress bryts före < och @, aldrig mitt i domänen", () => {
+  assert.deepEqual(adressdelar("Exempelbolaget AB <exempelbolaget@utskick.exempel.test>"), [
+    "Exempelbolaget AB ",
+    "<exempelbolaget",
+    "@utskick.exempel.test>"
+  ]);
+  assert.deepEqual(adressdelar("support@exempelbolaget.test"), ["support", "@exempelbolaget.test"]);
+  assert.deepEqual(adressdelar(""), []);
+});
+
+test("Era avsändare och Från bryter inte adressen med break-all, och adressen tar en egen rad på smal skärm", () => {
+  const sektion = readFileSync(new URL("../../components/crm/app/installningar/MejlSektion.tsx", import.meta.url), "utf8");
+  const fran = sektion.match(/<span data-mejl="fran"[^\n]*/);
+  assert.ok(fran);
+  assert.doesNotMatch(fran[0], /break-all/);
+  const lista = sektion.slice(sektion.indexOf('data-mejl="avsandare"'), sektion.indexOf("</ul>", sektion.indexOf('data-mejl="avsandare"')));
+  assert.doesNotMatch(lista, /break-all/);
+  assert.match(lista, /basis-full/);
+  assert.match(sektion, /<Adress text=\{a\.adress\} \/>/);
+  assert.match(sektion, /<Adress text=\{fran\} \/>/);
 });

@@ -233,6 +233,15 @@ export function franrad(namn: string | null | undefined, adress: string | null |
 }
 
 /**
+ * En adress i delar som får brytas mellan sig: före `<` och före `@`. Ytan
+ * ritar en `<wbr>` mellan delarna, så att en smal skärm bryter där och aldrig
+ * mitt i domänen (bildfynd B3, granskningen av P2 2026-12-05).
+ */
+export function adressdelar(text: string): string[] {
+  return text ? text.split(/(?=[<@])/) : [];
+}
+
+/**
  * Avsändaren ett skickat mejl gick med, som leadets historik bär den
  * (`GET /leads/prospects/{id}/tidslinje`, snajp-support/app/leads/avsandare.py:
  * `skickat_fran`). Sparad på mejlet när det gick, inte läst ur dagens inställningar.
