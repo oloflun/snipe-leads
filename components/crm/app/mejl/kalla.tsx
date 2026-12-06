@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { meddelaBeredskapAndrad } from "@/components/crm/app/beredskap";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { MEJL_ANDRAT, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
+import { MEJL_ANDRAT, Svarsordning, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
 import { useLocale } from "@/lib/i18n";
 import { useSkrivratt, type Skrivratt } from "@/components/crm/app/kit";
 
@@ -43,22 +43,25 @@ export function useMejloversikt(pa = true) {
   const [oversikt, setOversikt] = useState<Mejloversikt | null>(null);
   const [fel, setFel] = useState<unknown>(null);
   const [laddar, setLaddar] = useState(false);
+  // Ett svar i fel ordning skriver aldrig över ett nyare läge (lib/crm/mejl.ts: Svarsordning).
+  const [ordning] = useState(() => new Svarsordning());
 
   const hamta = useCallback(async () => {
     if (!pa) return null;
+    const nr = ordning.start();
     setLaddar(true);
     setFel(null);
     try {
       const o = await mejlanrop.oversikt();
-      setOversikt(o);
+      if (ordning.galler(nr)) setOversikt(o);
       return o;
     } catch (orsak) {
-      setFel(orsak);
+      if (ordning.galler(nr)) setFel(orsak);
       return null;
     } finally {
-      setLaddar(false);
+      if (ordning.galler(nr)) setLaddar(false);
     }
-  }, [pa]);
+  }, [pa, ordning]);
 
   useEffect(() => {
     void hamta();
@@ -67,17 +70,22 @@ export function useMejloversikt(pa = true) {
   useEffect(() => {
     const vidAndring = (h: Event) => {
       const o = (h as CustomEvent<Mejloversikt>).detail;
-      if (o && typeof o === "object") setOversikt(o);
+      if (!o || typeof o !== "object") return;
+      ordning.skrivet();
+      setOversikt(o);
+      setLaddar(false);
     };
     window.addEventListener(MEJL_ANDRAT, vidAndring);
     return () => window.removeEventListener(MEJL_ANDRAT, vidAndring);
-  }, []);
+  }, [ordning]);
 
   /** En skrivning svarade med den nya översikten: den gäller här och överallt annars. */
   const satt = useCallback((o: Mejloversikt) => {
+    ordning.skrivet();
     setOversikt(o);
+    setLaddar(false);
     meddelaMejlAndrat(o);
-  }, []);
+  }, [ordning]);
 
   return { oversikt, fel, laddar, hamta, satt };
 }

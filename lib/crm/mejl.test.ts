@@ -324,3 +324,21 @@ test("Kontrollera visar utfallet", () => {
   const vy = readFileSync(new URL("../../components/crm/app/mejl/EgenDoman.tsx", import.meta.url), "utf8");
   assert.match(vy, /kontrollutfall\(/, "ytan visar utfallet");
 });
+
+// Granskningen av P2 2026-12-05, fynd 14: en GET som startade före en sparning
+// kunde komma tillbaka efter den och skriva över det nya läget med det gamla.
+test("ett svar som kommer i fel ordning kastas, och en skrivning går före en pågående läsning", async () => {
+  const { Svarsordning } = await import("./mejl.ts");
+  const o = new Svarsordning();
+  const forsta = o.start();
+  const andra = o.start();
+  assert.equal(o.galler(forsta), false, "den äldre läsningen kastas");
+  assert.equal(o.galler(andra), true);
+  const lasning = o.start();
+  o.skrivet();
+  assert.equal(o.galler(lasning), false, "en läsning som startade före sparningen kastas");
+  const kalla = readFileSync(new URL("../../components/crm/app/mejl/kalla.tsx", import.meta.url), "utf8");
+  assert.match(kalla, /new Svarsordning\(\)/);
+  assert.match(kalla, /galler\(nr\)/);
+  assert.match(kalla, /\.skrivet\(\)/);
+});

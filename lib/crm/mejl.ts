@@ -356,6 +356,33 @@ export function domanlage(status: string | null | undefined): { ton: Ton; text: 
 }
 
 /**
+ * Ordningen mellan översiktens läsningar och skrivningar. Bara den senast
+ * startade läsningen får sätta läget, och en skrivning (vars svar är det nya
+ * läget) gör varje pågående läsning inaktuell. Förut kunde en GET som startade
+ * före en sparning komma tillbaka efter den och skriva över det nya läget med
+ * det gamla (granskningen av P2 2026-12-05, fynd 14).
+ */
+export class Svarsordning {
+  private nr = 0;
+
+  /** En läsning startar: numret den ska visa upp när svaret kommer. */
+  start(): number {
+    this.nr += 1;
+    return this.nr;
+  }
+
+  /** Får svaret på läsning `nr` sättas? */
+  galler(nr: number): boolean {
+    return nr === this.nr;
+  }
+
+  /** Ett nyare läge kom från en skrivning: pågående läsningar kastas. */
+  skrivet(): void {
+    this.nr += 1;
+  }
+}
+
+/**
  * Raden vid Kontrollera efter kontrollen, ur domänens status som den läses om
  * (granskningen av P2 2026-12-05, fynd 8). Förut stod "Kontrollen är startad"
  * oavsett vad leverantören svarade.
