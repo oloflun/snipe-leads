@@ -13,7 +13,6 @@ import {
   omradeText,
   vadText,
   sakerhetsratt,
-  sparatText,
   tidText,
   type Atkomstrad,
   type Supportatkomst
@@ -62,11 +61,6 @@ test("bara kunden själv ändrar, och skälet följer med", () => {
   assert.deepEqual(sakerhetsratt({ ...kund, publikDemo: true }), { far: false, skal: "demo" });
 });
 
-test("utfallet efter ett val", () => {
-  assert.equal(sparatText(0, ALDRIG, "sv", NU).sv, "Supportåtkomsten är stängd.");
-  assert.equal(sparatText(7, PA, "sv", NU).sv, "Supportåtkomsten är öppen till 13 dec. 11:00.");
-});
-
 test("loggens rader i ord, aldrig vem hos Snajp", () => {
   const rad = (r: Partial<Atkomstrad>): Atkomstrad => ({ nar: null, kanal: "kundbesok", atgard: "las", resurs: "/api/leads/prospects/{id}", aktor: "support", ...r });
   assert.equal(atgardText(rad({ atgard: "oppna" })).sv, "Öppnade arbetsytan");
@@ -113,4 +107,14 @@ test("ett öppnande utan styrkt person står som Snajp, inte som systemet", () =
   const oppna: Atkomstrad = { nar: null, kanal: "kundbesok", atgard: "oppna", resurs: "arbetsyta:acme", aktor: "system" };
   assert.deepEqual(aktorText(oppna), { sv: "Snajp", en: "Snajp" });
   assert.equal(aktorText({ ...oppna, atgard: "las", kanal: "master" }).sv, "Snajps system");
+});
+
+// Bildfynden B1 och B2 (granskningen 2026-12-06): kunden ser vad som lästes, inte
+// backendens sökväg, och kortet Supportåtkomst säger tiden en gång.
+test("kundens åtkomstlogg visar ingen sökväg, och kortet upprepar inte tiden", async () => {
+  const { readFileSync } = await import("node:fs");
+  const kalla = readFileSync(new URL("../../components/crm/app/installningar/SakerhetSektion.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(kalla, /key: "resurs"/);
+  assert.doesNotMatch(kalla, /r\.resurs/);
+  assert.doesNotMatch(kalla, /sparatText/);
 });

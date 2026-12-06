@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Clock, Eye, FileClock, MapPin, User } from "lucide-react";
+import { Clock, Eye, FileClock, User } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -25,7 +25,6 @@ import {
   kanalText,
   lageText,
   sakerhetsratt,
-  sparatText,
   tidText,
   vadText,
   type Atkomstrad,
@@ -92,8 +91,9 @@ function Supportatkomstpanel() {
     setUtfall(null);
     try {
       const nytt = await installningsAnrop<Supportatkomst>("/sakerhet/supportatkomst", { method: "PUT", body: JSON.stringify({ dagar }) });
+      // Inget besked med tiden bredvid knapparna: rubriken ovan säger den redan
+      // (bildfynd B2). Märket och rubriken byts när svaret kommer.
       setLage(nytt);
-      setUtfall({ text: sparatText(dagar, nytt, locale), fel: false });
     } catch (orsak) {
       setUtfall({ text: felbesked(orsak), fel: true });
     } finally {
@@ -209,7 +209,7 @@ function Atkomstloggpanel() {
     {
       key: "atgard",
       header: <Kolumnrubrik ikon={Eye}>{text({ sv: "Vad", en: "What" })}</Kolumnrubrik>,
-      width: proportional(1, { minWidth: 200 }),
+      width: proportional(2, { minWidth: 200 }),
       renderCell: (r) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-ink">{vad(r)}</span>
@@ -217,19 +217,15 @@ function Atkomstloggpanel() {
         </span>
       )
     },
-    {
-      key: "resurs",
-      header: <Kolumnrubrik ikon={MapPin}>{text({ sv: "Väg", en: "Route" })}</Kolumnrubrik>,
-      width: proportional(1, { minWidth: 200 }),
-      renderCell: (r) => <code className="crm-kod inline-block max-w-full truncate align-middle">{r.resurs ?? ""}</code>
-    }
+    // Ingen kolumn för sökvägen (bildfynd B1, granskningen 2026-12-06): "Vad" säger
+    // det kunden behöver, och backendens adresser är inget kunden kan läsa.
   ];
 
   let innehall: ReactNode;
   if (hamtfel) {
     innehall = <Felruta fel={hamtfel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />;
   } else if (!rader) {
-    innehall = <Tabellskelett rader={3} kolumner={smal ? 2 : 4} markering={false} label={text({ sv: "Hämtar åtkomstloggen", en: "Loading the access log" })} />;
+    innehall = <Tabellskelett rader={3} kolumner={smal ? 2 : 3} markering={false} label={text({ sv: "Hämtar åtkomstloggen", en: "Loading the access log" })} />;
   } else if (rader.length === 0) {
     innehall = (
       <div className="py-6">
@@ -248,7 +244,7 @@ function Atkomstloggpanel() {
       <div className="-mx-2">
         <List hasDividers density="balanced">
           {rader.map((r, i) => (
-            <ListItem key={i} label={vad(r)} description={`${tidText(r.nar, locale)} · ${text(aktorText(r))} · ${r.resurs ?? ""}`} />
+            <ListItem key={i} label={vad(r)} description={`${tidText(r.nar, locale)} · ${text(aktorText(r))} · ${text(kanalText(r))}`} />
           ))}
         </List>
       </div>

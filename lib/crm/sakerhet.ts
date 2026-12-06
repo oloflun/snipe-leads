@@ -157,13 +157,6 @@ export function betydelse(s: Supportatkomst): Text {
   };
 }
 
-/** Utfallet efter ett val, i samma ord som läget. */
-export function sparatText(dagar: Dagar, s: Supportatkomst, sprak: "sv" | "en", nu = new Date()): Text {
-  if (dagar === 0) return { sv: "Supportåtkomsten är stängd.", en: "Support access is closed." };
-  const till = tidText(s.tillaten_till, sprak, nu);
-  return { sv: `Supportåtkomsten är öppen till ${till}.`, en: `Support access is open until ${till}.` };
-}
-
 // ---------------------------------------------------------------------------
 // Loggens rader i ord
 // ---------------------------------------------------------------------------
